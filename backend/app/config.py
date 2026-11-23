@@ -350,6 +350,7 @@ def _load_toml() -> dict:
     flat["grafana_dashboard_mysqld_uid"] = dashboards.get("mysqld_uid", "afterglow-mysqld")
     flat["grafana_dashboard_proxysql_uid"] = dashboards.get("proxysql_uid", "afterglow-proxysql")
     flat["grafana_dashboard_memcached_uid"] = dashboards.get("memcached_uid", "afterglow-memcached")
+    flat["grafana_dashboard_valkey_uid"] = dashboards.get("valkey_uid", "kolla-valkey")
     flat["grafana_dashboard_etcd_uid"] = dashboards.get("etcd_uid", "afterglow-etcd")
     flat["grafana_dashboard_haproxy_uid"] = dashboards.get("haproxy_uid", "afterglow-haproxy")
     flat["grafana_dashboard_libvirt_uid"] = dashboards.get("libvirt_uid", "afterglow-libvirt")
@@ -810,6 +811,7 @@ class Settings(BaseSettings):
     grafana_dashboard_mysqld_uid: str = "afterglow-mysqld"
     grafana_dashboard_proxysql_uid: str = "afterglow-proxysql"
     grafana_dashboard_memcached_uid: str = "afterglow-memcached"
+    grafana_dashboard_valkey_uid: str = "kolla-valkey"
     grafana_dashboard_etcd_uid: str = "afterglow-etcd"
     grafana_dashboard_haproxy_uid: str = "afterglow-haproxy"
     grafana_dashboard_libvirt_uid: str = "afterglow-libvirt"

@@ -306,6 +306,7 @@ export const adminNavSections: NavSection[] = [
       { label: 'HAProxy', href: '/admin/monitoring/haproxy', icon: navIcons.balance, service: null },
       { label: 'RabbitMQ', href: '/admin/monitoring/rabbitmq', icon: navIcons.queue, service: null },
       { label: 'Memcached', href: '/admin/monitoring/memcached', icon: navIcons.cache, service: null },
+      { label: 'Valkey', href: '/admin/monitoring/valkey', icon: navIcons.cache, service: null },
       { label: 'etcd', href: '/admin/monitoring/etcd', icon: navIcons.key, service: null },
       { label: 'Libvirt', href: '/admin/monitoring/libvirt', icon: navIcons.cpu, service: null },
       { label: 'OpenStack', href: '/admin/monitoring/openstack', icon: navIcons.layers, service: null },

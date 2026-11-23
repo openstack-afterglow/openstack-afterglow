@@ -218,6 +218,7 @@ monitoring:
     mysqldUid: "afterglow-mysqld"
     proxysqlUid: "afterglow-proxysql"
     memcachedUid: "afterglow-memcached"
+    valkeyUid: "kolla-valkey"
     etcdUid: "afterglow-etcd"
     haproxyUid: "afterglow-haproxy"
     libvirtUid: "afterglow-libvirt"

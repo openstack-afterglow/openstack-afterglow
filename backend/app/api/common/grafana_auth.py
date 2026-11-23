@@ -28,6 +28,7 @@ async def get_grafana_dashboards(
             "mysqld": settings.grafana_dashboard_mysqld_uid,
             "proxysql": settings.grafana_dashboard_proxysql_uid,
             "memcached": settings.grafana_dashboard_memcached_uid,
+            "valkey": settings.grafana_dashboard_valkey_uid,
             "etcd": settings.grafana_dashboard_etcd_uid,
             "haproxy": settings.grafana_dashboard_haproxy_uid,
             "libvirt": settings.grafana_dashboard_libvirt_uid,

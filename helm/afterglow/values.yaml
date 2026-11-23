@@ -748,6 +748,7 @@ monitoring:
     mysqldUid: "afterglow-mysqld"
     proxysqlUid: "afterglow-proxysql" # Existing ProxySQL dashboard in the configured Grafana
     memcachedUid: "afterglow-memcached"
+    valkeyUid: "kolla-valkey" # Existing Valkey / Sentinel dashboard in the configured Grafana
     etcdUid: "afterglow-etcd"
     haproxyUid: "afterglow-haproxy"
     libvirtUid: "afterglow-libvirt"

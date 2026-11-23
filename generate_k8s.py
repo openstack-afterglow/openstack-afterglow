@@ -1137,6 +1137,9 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
         f"memcached_uid = {_toml_str(dashboards.get('memcached_uid', 'afterglow-memcached'))}"
     )
     lines.append(
+        f"valkey_uid = {_toml_str(dashboards.get('valkey_uid', 'kolla-valkey'))}"
+    )
+    lines.append(
         f"etcd_uid = {_toml_str(dashboards.get('etcd_uid', 'afterglow-etcd'))}"
     )
     lines.append(

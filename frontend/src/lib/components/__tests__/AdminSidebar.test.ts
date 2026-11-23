@@ -266,7 +266,7 @@ describe('administrator global navigation', () => {
 			'/admin/topology', '/admin/networks', '/admin/floating-ips', '/admin/routers', '/admin/loadbalancers', '/admin/ports', '/admin/waygate',
 			'/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/stats', '/admin/chat/quotas', '/admin/chat/models', '/admin/chat/tools',
 			'/admin/libraries', '/admin/secrets', '/admin/monitoring', '/admin/monitoring/node', '/admin/monitoring/aodh', '/admin/monitoring/gnocchi',
-			'/admin/monitoring/mysql', '/admin/monitoring/proxysql', '/admin/monitoring/haproxy', '/admin/monitoring/rabbitmq', '/admin/monitoring/memcached',
+			'/admin/monitoring/mysql', '/admin/monitoring/proxysql', '/admin/monitoring/haproxy', '/admin/monitoring/rabbitmq', '/admin/monitoring/memcached', '/admin/monitoring/valkey',
 			'/admin/monitoring/etcd', '/admin/monitoring/libvirt', '/admin/monitoring/openstack', '/admin/monitoring/ceph',
 			'/admin/services', '/admin/system-info', '/admin/events', '/admin/orphans', '/admin/notion', '/admin/announcements', '/admin/settings',
 			'/admin/users', '/admin/projects', '/admin/quotas', '/admin/groups', '/admin/roles', '/admin/system-admins',

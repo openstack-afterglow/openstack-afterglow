@@ -556,6 +556,7 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
                 "mysqld_uid",
                 "proxysql_uid",
                 "memcached_uid",
+                "valkey_uid",
                 "etcd_uid",
                 "haproxy_uid",
                 "libvirt_uid",

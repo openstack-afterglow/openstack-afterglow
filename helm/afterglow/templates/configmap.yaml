@@ -397,6 +397,7 @@ data:
     mysqld_uid = {{ .Values.monitoring.dashboards.mysqldUid | quote }}
     proxysql_uid = {{ .Values.monitoring.dashboards.proxysqlUid | quote }}
     memcached_uid = {{ .Values.monitoring.dashboards.memcachedUid | quote }}
+    valkey_uid = {{ .Values.monitoring.dashboards.valkeyUid | quote }}
     etcd_uid = {{ .Values.monitoring.dashboards.etcdUid | quote }}
     haproxy_uid = {{ .Values.monitoring.dashboards.haproxyUid | quote }}
     libvirt_uid = {{ .Values.monitoring.dashboards.libvirtUid | quote }}

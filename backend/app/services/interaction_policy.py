@@ -88,6 +88,7 @@ STATIC_SEGMENTS = frozenset(
         "temperatures",
         "mysql",
         "memcached",
+        "valkey",
         "libvirt",
         "haproxy",
         "etcd",

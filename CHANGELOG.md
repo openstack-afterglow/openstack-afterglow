@@ -15,6 +15,8 @@
 - The landing, login and console entry screens share the same top bar and the same artwork stage (signature, wordmark, one-line lead, footer line). Selecting Open console keeps the login page still while that stage only narrows into the left panel like a curtain, uncovering the sign-in form; going back widens it to the full screen again.
 - After a password or SSO sign-in, the login stage widens to the full width under the same top bar, shows the sign-in verified and opening workspace states, and fades out once the console has actually opened. There is no fake progress or extra wait; with reduced motion the page changes without the effect.
 - Below 1024px the sign-in, sign-up, account recovery and sign-out screens use the landing stage as their background with the form in a centered card that leaves space above and below. The auth footer bar is gone (its text moved below the form), and the landing top bar gained the theme selector.
+- 관리자 **모니터링 → Valkey**(`/admin/monitoring/valkey`)를 추가했습니다. 운영 Grafana의 `kolla-valkey`(Valkey / Overview · 성능 · 복제) 대시보드를 임베드하며 서버·DB는 전체로 시작합니다. 대시보드 UID는 `GRAFANA_DASHBOARD_VALKEY_UID` → `[monitoring.dashboards].valkey_uid` → `kolla-valkey` 순으로 정하고 Kubernetes 생성기·Helm(`monitoring.dashboards.valkeyUid`)에도 같은 설정을 추가했습니다. DB 마이그레이션은 없습니다.
+- Added admin **Monitoring → Valkey** (`/admin/monitoring/valkey`). It embeds the existing Grafana `kolla-valkey` dashboard (Valkey / Overview · performance · replication) with every server and DB selected. The dashboard UID resolves from `GRAFANA_DASHBOARD_VALKEY_UID`, then `[monitoring.dashboards].valkey_uid`, then `kolla-valkey`, and the Kubernetes generator and Helm (`monitoring.dashboards.valkeyUid`) carry the same setting. No database migration.
 
 ## [1.32.33] - 2026-11-23
 

@@ -196,7 +196,7 @@ Grafana 기본 URL과 대시보드 UID 매핑을 반환합니다. 미설정 시 
   "dashboards": {
     "node": "...", "node-temperatures": "kolla-node-temperatures",
     "rabbitmq": "...", "mysqld": "...", "proxysql": "afterglow-proxysql",
-    "memcached": "...",
+    "memcached": "...", "valkey": "kolla-valkey",
     "etcd": "...", "haproxy": "...", "libvirt": "...", "openstack": "...",
     "ceph": "...", "instance-cpu": "...", "instance-gpu": "..."
   }
@@ -214,6 +214,10 @@ Grafana 기본 URL과 대시보드 UID 매핑을 반환합니다. 미설정 시 
 관리자 메뉴 **모니터링 → 서버 온도** (`/admin/monitoring/temperatures`, 노드 다음)는 `node-temperatures` 키의 **서버 온도 / CPU · 메모리 · 전체 센서** 대시보드를 같은 fill iframe으로 표시합니다. 기본 최근 6시간·브라우저 시간대·자동 새로고침이며 job/instance/chip/sensor는 전체로 시작하고 Grafana 안에서 필터를 변경할 수 있습니다. Datasource는 Grafana에 저장된 기본 선택을 사용합니다.
 
 UID 우선순위는 `GRAFANA_DASHBOARD_NODE_TEMPERATURES_UID` → `[monitoring.dashboards].node_temperatures_uid` → `kolla-node-temperatures`입니다. Kubernetes 생성기와 Helm `monitoring.dashboards.nodeTemperaturesUid`를 동기화합니다. 기존 `[monitoring].grafana_base_url`·CSP·관리자 접근 경계·테마를 재사용하며 새 exporter나 대시보드를 생성하지 않습니다.
+
+관리자 메뉴 **모니터링 → Valkey** (`/admin/monitoring/valkey`, Memcached 다음)는 `valkey` 키의 **Valkey / Overview · 성능 · 복제** 대시보드를 같은 fill iframe으로 표시합니다. 기본 최근 1시간·브라우저 시간대·자동 새로고침이며 서버(`hostname`)와 DB(`db`)는 전체로 시작하고 Grafana 안에서 필터를 변경할 수 있습니다. Datasource는 Grafana에 저장된 기본 선택을 사용합니다.
+
+UID 우선순위는 `GRAFANA_DASHBOARD_VALKEY_UID` → `[monitoring.dashboards].valkey_uid` → `kolla-valkey`입니다. Kubernetes 생성기와 Helm `monitoring.dashboards.valkeyUid`를 동기화합니다. 대시보드는 `valkey-server`·`valkey-sentinel` job을 수집하는 기존 Prometheus 데이터소스에 의존하며, Afterglow는 exporter나 대시보드를 새로 생성하지 않고 기존 `[monitoring].grafana_base_url`·CSP·관리자 접근 경계·테마를 재사용합니다.
 
 ---
 

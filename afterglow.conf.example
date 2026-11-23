@@ -741,6 +741,7 @@ rabbitmq_uid = "afterglow-rabbitmq"
 mysqld_uid = "afterglow-mysqld"
 proxysql_uid = "afterglow-proxysql"  # 기존 ProxySQL — MariaDB 접속 경로 대시보드
 memcached_uid = "afterglow-memcached"
+valkey_uid = "kolla-valkey"  # 기존 Grafana Valkey / Sentinel 대시보드
 etcd_uid = "afterglow-etcd"
 haproxy_uid = "afterglow-haproxy"
 libvirt_uid = "afterglow-libvirt"
