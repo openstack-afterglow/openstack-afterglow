@@ -242,12 +242,17 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
     Ordinary routes retain Keystone rescope. Native package routes preserve the
     original subject; only a live system administrator may select another target.
     """
+    import jwt
+
     from app.services import jwt_service
     from app.services.session_store import get_session
 
     try:
         payload = jwt_service.verify_access(bearer_token)
-    except Exception:
+    except Exception as exc:
+        if not isinstance(exc, jwt.ExpiredSignatureError):
+            # A rejected signature, clock skew or malformed claim is otherwise invisible.
+            _logger.warning("Access JWT rejected: %s", type(exc).__name__)
         raise HTTPException(status_code=401, detail="유효하지 않은 액세스 토큰")
 
     refresh_jti = payload.get("rjti")

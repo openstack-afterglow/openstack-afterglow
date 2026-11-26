@@ -803,7 +803,7 @@ Shared mapped 재발 복구는 operator의 실제 Kolla 선언·mapping JSON·re
 
 설정 기반 연결 확장은 위 registry/allowlist·generic UI/authorize/callback 구조를 그대로 사용한다. 도메인 이름·특정 ID·GitLab host로 분기하지 않고 각 인스턴스의 issuer/client/native IdP·protocol을 읽는다. 같은 issuer/application도 별도 키와 protocol/mapping으로 선택할 수 있으며 최종 native user-domain·federation binding 검사는 유지한다. 새 OIDC/GitHub 옵션은 Config/Secret·allowlist·native federation/callback 준비와 process 재시작으로 추가하고, 새로운 wire protocol은 별도 verifier 구현이 필요하다. 이번 후속 작업은 앱 source/schema/dependency/topology 영향 없이 예시·운영 계약과 소비자 회귀를 보완했다. 임의 두 도메인의 독립 mapping·설정만으로 세 번째 옵션 추가·기존 revision 보존·native mismatch 거부와 compiled UI를 격리 HTTP에서 확인했으며 합성 upstream과 실제 사용자 session 수용은 구분한다. 공유 index/global review marker와 기존 gate 차단 상태는 보존한다.
 
-Browser access/refresh 검증은 `jwt_service`의 `algorithms=["HS256"]` 단일 allow-list와 서버 secret을 사용한다. Backend dependency floor는 PyJWT `>=2.15.0`(PEM guard와 unsigned payload recursion), AnyIO `>=4.14.2`(IDNA hostname), urllib3 `>=2.8.0`(response/proxy TLS), AsyncSSH `>=2.24.0`과 pypdf `==6.19.0`이다. API 이미지는 이 runtime graph를 설치하고, Notion worker는 같은 lock에서 `--only-group worker`로 HTTPX/OpenStack에 필요한 AnyIO·urllib3만 선택하며 API-only JWT/SSH/PDF package를 추가하지 않는다. TLS verify·설정 CA·endpoint/project ownership은 바꾸지 않는다. Frontend의 sanitizer/TOML/SSR serializer·test-runner floor와 CLI/operator urllib3 floor도 각 manifest/lock에 동기화한다. 구조 영향 없는 dependency 보안 갱신이며 library fix의 실행 증거와 실제 운영 exploitability를 구분한다. 상세 floor와 ownership은 [`docs/security.md`](docs/security.md)에 기록한다.
+Browser access/refresh 검증은 `jwt_service`의 `algorithms=["HS256"]` 단일 allow-list와 서버 secret을 사용한다. `iat`는 최대 30초 미래까지 허용해 round-robin 컨트롤러의 clock skew를 흡수하고, expiration 검증은 엄격하게 유지한다. JWT rejection 로그에는 토큰 값 없이 예외 종류만 기록한다. Backend dependency floor는 PyJWT `>=2.15.0`(PEM guard와 unsigned payload recursion), AnyIO `>=4.14.2`(IDNA hostname), urllib3 `>=2.8.0`(response/proxy TLS), AsyncSSH `>=2.24.0`과 pypdf `==6.19.0`이다. API 이미지는 이 runtime graph를 설치하고, Notion worker는 같은 lock에서 `--only-group worker`로 HTTPX/OpenStack에 필요한 AnyIO·urllib3만 선택하며 API-only JWT/SSH/PDF package를 추가하지 않는다. TLS verify·설정 CA·endpoint/project ownership은 바꾸지 않는다. Frontend의 sanitizer/TOML/SSR serializer·test-runner floor와 CLI/operator urllib3 floor도 각 manifest/lock에 동기화한다. 구조 영향 없는 authentication bugfix이며 상세는 [`docs/deployment.md`](docs/deployment.md)를 따른다.
 
 ### 개인 MCP 연결·공개 리소스
 
@@ -2321,9 +2321,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d42dafa7982437a24204341d71d6bb115bb10933244a655cc20ede9d549032f6",
-  "reviewed_at": "2026-11-28T07:29:03Z",
-  "summary": "Shared EntryTopbar/EntryStage for landing, auth shell and console entry; entry scenes change only stage width"
+  "source_sha256": "2652862a5694a6aef2ef791d739a8256097f351953c3a916daf387048624d677",
+  "reviewed_at": "2026-11-26T22:50:09Z",
+  "summary": "JWT auth bugfix: 30-second future-iat tolerance for access and refresh verification; strict exp; token-free rejection diagnostics."
 }
 ```
 <!-- architecture-review:end -->

@@ -737,9 +737,13 @@ async def _refresh_token(
     기존 JTI는 즉시 삭제하지만 30초 동안 새 세션의 수명·출처 검증을 통과하면
     이미 발급한 동일 응답만 재전송한다. 새 세션 폐기·추가 회전 후에는 401이다.
     """
+    import jwt
+
     try:
         r_payload = jwt_service.verify_refresh(req.refresh_token)
-    except Exception:
+    except Exception as exc:
+        if not isinstance(exc, jwt.ExpiredSignatureError):
+            _logger.warning("Refresh JWT rejected: %s", type(exc).__name__)
         raise HTTPException(status_code=401, detail="유효하지 않은 refresh 토큰")
 
     r_jti = r_payload["jti"]

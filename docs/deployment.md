@@ -568,6 +568,10 @@ Native 설정·키 repository를 먼저 보존하고 controller 전체의 key re
 
 Refresh receipt는 rotation과 같은 Redis Lua commit에 최대30초 보관하며 exact successor·원래 수명·current native/provider authority를 다시 확인한 뒤만 같은 응답을 돌려줍니다. 구형 writer는 receipt를 발행하지 않으므로 mixed-version에서는 복구가 완전하지 않습니다. 동일 backend cohort로 전환하고 기존 Redis primary/DB·namespace·signing/encryption keys를 유지합니다. 새 SQL migration은 없습니다. 비동기 replica가 commit을 잃는 failover는 receipt로 보장하지 않습니다.
 
+### Multi-controller JWT clock tolerance
+
+Kolla HAProxy round-robins API requests across controllers; access and refresh JWTs may therefore be issued and verified on hosts with small clock differences. `jwt_service` permits `iat` up to 30 seconds in the future, while keeping `exp` verification strict. Larger skew remains an authentication failure and should be corrected through controller time synchronization. Access/refresh JWT rejection logs include only the exception class, never the token. This does not share session state or replace the shared Valkey Sentinel requirement.
+
 근거: [Keystone 원래 만료 보존](https://docs.openstack.org/keystone/2025.2/_modules/keystone/auth/plugins/token.html), [Kolla Keystone 변수](https://docs.openstack.org/kolla-ansible/2025.2/reference/shared-services/keystone-guide.html), [stock retention 계산](https://opendev.org/openstack/kolla-ansible/raw/branch/stable/2025.2/ansible/roles/keystone/templates/keystone.conf.j2).
 
 ### 공통·도메인별 로그인 공급자

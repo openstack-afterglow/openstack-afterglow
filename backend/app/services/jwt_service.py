@@ -21,6 +21,23 @@ def _secret() -> str:
     return get_settings().secret_key
 
 
+# 컨트롤러는 라운드로빈 뒤의 별도 호스트다. 시계가 앞선 호스트가 서명한 토큰을
+# 다른 호스트가 "아직 유효하지 않음(iat)"으로 거부하면 로그인이 풀린다. iat만
+# 제한된 범위에서 허용하고 exp는 엄격하게 유지한다.
+IAT_SKEW_LEEWAY_SECONDS = 30
+
+
+def _decode(token: str) -> dict:
+    payload = jwt.decode(token, _secret(), algorithms=["HS256"], options={"verify_iat": False})
+    iat = payload.get("iat")
+    if iat is not None:
+        if isinstance(iat, bool) or not isinstance(iat, int | float):
+            raise jwt.InvalidIssuedAtError("Issued At claim (iat) must be a number")
+        if iat > datetime.now(UTC).timestamp() + IAT_SKEW_LEEWAY_SECONDS:
+            raise jwt.ImmatureSignatureError("The token is not yet valid (iat)")
+    return payload
+
+
 def sign_access(
     user_id: str,
     username: str,
@@ -65,7 +82,7 @@ def verify_access(token: str) -> dict:
         jwt.ExpiredSignatureError: 만료된 토큰
         jwt.InvalidTokenError: 서명 오류 등 기타 JWT 오류
     """
-    return jwt.decode(token, _secret(), algorithms=["HS256"])
+    return _decode(token)
 
 
 def sign_refresh(user_id: str, *, expires_at: int | None = None) -> tuple[str, str, int]:
@@ -98,7 +115,7 @@ def verify_refresh(token: str) -> dict:
         jwt.ExpiredSignatureError: 만료된 토큰
         jwt.InvalidTokenError: 서명 오류 또는 type != refresh
     """
-    payload = jwt.decode(token, _secret(), algorithms=["HS256"])
+    payload = _decode(token)
     if payload.get("type") != "refresh":
         raise jwt.InvalidTokenError("type field is not 'refresh'")
     return payload

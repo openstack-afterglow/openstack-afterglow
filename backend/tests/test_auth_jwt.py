@@ -135,6 +135,56 @@ class TestJwtService:
         assert payload["jti"] == jti
         assert payload["type"] == "refresh"
 
+    def test_access_and_refresh_allow_bounded_clock_skew(self):
+        import jwt
+
+        from app.services.jwt_service import IAT_SKEW_LEEWAY_SECONDS, verify_access, verify_refresh
+
+        key = "test-secret-key-for-jwt-tests"
+        now = int(time.time())
+        access = jwt.encode(
+            {"sub": "u1", "iat": now + 5, "exp": now + 3600},
+            key,
+            algorithm="HS256",
+        )
+        refresh = jwt.encode(
+            {"sub": "u1", "iat": now + 5, "exp": now + 3600, "type": "refresh"},
+            key,
+            algorithm="HS256",
+        )
+        assert verify_access(access)["sub"] == "u1"
+        assert verify_refresh(refresh)["sub"] == "u1"
+
+        future = now + IAT_SKEW_LEEWAY_SECONDS + 5
+        far_future_access = jwt.encode(
+            {"sub": "u1", "iat": future, "exp": now + 3600},
+            key,
+            algorithm="HS256",
+        )
+        far_future_refresh = jwt.encode(
+            {"sub": "u1", "iat": future, "exp": now + 3600, "type": "refresh"},
+            key,
+            algorithm="HS256",
+        )
+        with pytest.raises(jwt.ImmatureSignatureError):
+            verify_access(far_future_access)
+        with pytest.raises(jwt.ImmatureSignatureError):
+            verify_refresh(far_future_refresh)
+
+    def test_iat_must_be_numeric(self):
+        import jwt
+
+        from app.services.jwt_service import verify_access
+
+        now = int(time.time())
+        token = jwt.encode(
+            {"sub": "u1", "iat": "not-a-timestamp", "exp": now + 3600},
+            "test-secret-key-for-jwt-tests",
+            algorithm="HS256",
+        )
+        with pytest.raises(jwt.InvalidIssuedAtError):
+            verify_access(token)
+
     def test_browser_tokens_cannot_outlive_native_or_absolute_deadline(self):
         from app.services.jwt_service import sign_access, sign_refresh, verify_access, verify_refresh
 
