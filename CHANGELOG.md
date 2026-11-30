@@ -7,8 +7,12 @@
 
 ## [Unreleased]
 
+## [1.32.34] - 2026-11-30
+
 ### Added
 
+- 관리자 **모니터링 → Valkey**(`/admin/monitoring/valkey`)를 추가했습니다. 운영 Grafana의 `kolla-valkey`(Valkey / Overview · 성능 · 복제) 대시보드를 임베드하며 서버·DB는 전체로 시작합니다. 대시보드 UID는 `GRAFANA_DASHBOARD_VALKEY_UID` → `[monitoring.dashboards].valkey_uid` → `kolla-valkey` 순으로 정하고 Kubernetes 생성기·Helm(`monitoring.dashboards.valkeyUid`)에도 같은 설정을 추가했습니다. DB 마이그레이션은 없습니다.
+- Added admin **Monitoring → Valkey** (`/admin/monitoring/valkey`). It embeds the existing Grafana `kolla-valkey` dashboard (Valkey / Overview · performance · replication) with every server and DB selected. The dashboard UID resolves from `GRAFANA_DASHBOARD_VALKEY_UID`, then `[monitoring.dashboards].valkey_uid`, then `kolla-valkey`, and the Kubernetes generator and Helm (`monitoring.dashboards.valkeyUid`) carry the same setting. No database migration.
 - 메인·로그인·콘솔 진입 화면이 같은 상단 바와 같은 그림 화면(서명, 워드마크, 한 줄 소개, 하단 문구)을 씁니다. 메인에서 콘솔 접속을 누르면 로그인 화면은 제자리에 있고, 같은 그림 화면이 폭만 줄며 왼쪽 영역으로 걷혀 로그인 창을 드러냅니다. 메인으로 돌아갈 때는 다시 화면 폭으로 넓어집니다.
 - 비밀번호나 SSO로 로그인하면 로그인 화면의 그림이 같은 상단 바 아래에서 전체 폭으로 넓어지며 로그인 확인·작업 공간 열기 상태를 보여 주고, 콘솔이 실제로 열린 뒤 사라집니다. 가짜 진행률이나 추가 대기는 없으며, 동작 줄이기 설정에서는 효과 없이 이동합니다.
 - 1024px보다 좁은 화면에서는 로그인·회원가입·계정 찾기·로그아웃 화면의 배경이 메인 화면과 같은 그림 화면이고, 입력 영역은 위아래 여백이 있는 가운데 카드로 표시됩니다. 인증 화면 하단 바는 없어지고 그 문구는 입력 영역 아래로 옮겼으며, 메인 화면 상단 바에도 테마 선택이 생겼습니다.
@@ -16,12 +20,9 @@
 - After a password or SSO sign-in, the login stage widens to the full width under the same top bar, shows the sign-in verified and opening workspace states, and fades out once the console has actually opened. There is no fake progress or extra wait; with reduced motion the page changes without the effect.
 - Below 1024px the sign-in, sign-up, account recovery and sign-out screens use the landing stage as their background with the form in a centered card that leaves space above and below. The auth footer bar is gone (its text moved below the form), and the landing top bar gained the theme selector.
 
-## [1.32.34] - 2026-11-30
 
 ### Changed
 
-- 관리자 **모니터링 → Valkey**(`/admin/monitoring/valkey`)를 추가했습니다. 운영 Grafana의 `kolla-valkey`(Valkey / Overview · 성능 · 복제) 대시보드를 임베드하며 서버·DB는 전체로 시작합니다. 대시보드 UID는 `GRAFANA_DASHBOARD_VALKEY_UID` → `[monitoring.dashboards].valkey_uid` → `kolla-valkey` 순으로 정하고 Kubernetes 생성기·Helm(`monitoring.dashboards.valkeyUid`)에도 같은 설정을 추가했습니다. DB 마이그레이션은 없습니다.
-- Added admin **Monitoring → Valkey** (`/admin/monitoring/valkey`). It embeds the existing Grafana `kolla-valkey` dashboard (Valkey / Overview · performance · replication) with every server and DB selected. The dashboard UID resolves from `GRAFANA_DASHBOARD_VALKEY_UID`, then `[monitoring.dashboards].valkey_uid`, then `kolla-valkey`, and the Kubernetes generator and Helm (`monitoring.dashboards.valkeyUid`) carry the same setting. No database migration.
 - 컨트롤러 호스트 사이의 시계 차이로 로그인이 풀리던 문제를 줄이기 위해 access·refresh JWT의 `iat`가 미래여도 30초까지는 허용합니다. `exp`는 그대로 엄격하게 검증하며, 거부된 토큰은 토큰 값 없이 예외 종류만 로그에 남깁니다(만료는 기록하지 않음). 설정·DB 변경은 없습니다.
 - Access and refresh JWTs whose `iat` is in the future are now accepted within 30 seconds, so clock skew between controller hosts no longer drops sessions. `exp` stays strictly verified, and a rejected token is logged by exception class only, never the token itself (expiry is not logged). No configuration or database change.
 

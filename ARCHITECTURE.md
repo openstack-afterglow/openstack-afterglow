@@ -2322,7 +2322,7 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "f05e02579848d630294454ba25e0527f19da91966e6a5de1f8dbd3833c012801",
-  "reviewed_at": "2026-11-30T17:16:51Z",
+  "reviewed_at": "2026-11-30T20:25:08Z",
   "summary": "Afterglow 1.32.34 release candidate: unified landing/login/console entry experience; admin Valkey Grafana page; bounded 30-second future JWT iat tolerance with strict exp. No schema changes."
 }
 ```
