@@ -146,6 +146,8 @@ router.include_router(usage_schedules_router)
 
 _DATA_SHARE_METADATA_KEY = "afterglow_data_share_ids"
 _LEGACY_DATA_SHARE_METADATA_KEY = "union_data_share_ids"
+# Set on synchronous create when a period beyond one month was requested: "submitted" or "failed".
+USAGE_REQUEST_HEADER = "X-Afterglow-Usage-Request"
 
 
 def _data_share_metadata_value(server) -> str:
@@ -547,6 +549,7 @@ async def revert_owned_resize(
 async def create_instance(
     request: Request,
     req: CreateInstanceRequest,
+    response: Response,
     conn: openstack.connection.Connection = Depends(get_os_conn_write),
     token_info: dict = Depends(require_project_write),
 ):
@@ -737,7 +740,11 @@ async def create_instance(
         await invalidate(f"afterglow:nova:{project_id}:servers")
         await cache_invalidation.invalidate_mutation_count("nova", project_id)
         await emit_experience(experience, "stage.completed", stage="native", status="accepted", resource_ref=server.id)
-        await instance_usage_governance.submit_creation_request(conn, server_id, req.name, usage_intent, token_info)
+        usage_request = await instance_usage_governance.submit_creation_request(
+            conn, server_id, req.name, usage_intent, token_info
+        )
+        if usage_request:
+            response.headers[USAGE_REQUEST_HEADER] = usage_request
         return server
 
     except Exception as e:
@@ -1067,8 +1074,12 @@ async def create_instance_async(
             await emit_experience(
                 experience, "stage.completed", stage="native", status="accepted", resource_ref=server_id
             )
-            await instance_usage_governance.submit_creation_request(conn, server_id, req.name, usage_intent, token_info)
-            yield send_progress(ProgressStep.COMPLETED, 100, "인스턴스 생성 완료", instance_id=server_id)
+            usage_request = await instance_usage_governance.submit_creation_request(
+                conn, server_id, req.name, usage_intent, token_info
+            )
+            yield send_progress(
+                ProgressStep.COMPLETED, 100, "인스턴스 생성 완료", instance_id=server_id, usage_request=usage_request
+            )
 
         except Exception as e:
             await emit_experience(

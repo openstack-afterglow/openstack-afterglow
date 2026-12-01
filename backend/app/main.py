@@ -562,7 +562,7 @@ async def cors_middleware(request: Request, call_next):
         response.headers["Access-Control-Allow-Credentials"] = "true"
         response.headers["Access-Control-Allow-Methods"] = _CORS_ALLOW_METHODS
         response.headers["Access-Control-Allow-Headers"] = _CORS_ALLOW_HEADERS
-        response.headers["Access-Control-Expose-Headers"] = "X-Request-Id, Server-Timing"
+        response.headers["Access-Control-Expose-Headers"] = "X-Request-Id, Server-Timing, X-Afterglow-Usage-Request"
         response.headers["Vary"] = "Origin"
     return response
 

@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 from app.models.compute import CreateInstanceRequest, FlavorInfo, InstanceInfo
 from app.services.gpu_inventory import is_gpu_flavor, require_gpu_quota
@@ -229,6 +229,7 @@ async def test_cpu_flavor_bypasses_gpu_quota_check():
     ):
         result = await create_instance(
             request=MagicMock(),
+            response=Response(),
             req=req,
             conn=conn,
             token_info={"token": "t", "project_id": "proj-123"},
@@ -285,6 +286,7 @@ async def test_gpu_quota_allow_reaches_mutation_boundary():
     ):
         result = await create_instance(
             request=MagicMock(),
+            response=Response(),
             req=req,
             conn=conn,
             token_info={"token": "t", "project_id": "proj-123"},
@@ -339,6 +341,7 @@ async def test_nonstandard_flavor_name_gpu_quota_checked():
         with pytest.raises(HTTPException) as exc_info:
             await create_instance(
                 request=MagicMock(),
+                response=Response(),
                 req=req,
                 conn=conn,
                 token_info={"token": "t", "project_id": "proj-123"},
@@ -390,6 +393,7 @@ async def test_sync_instance_creation_gpu_quota_denial_prevents_mutation():
         with pytest.raises(HTTPException) as exc_info:
             await create_instance(
                 request=MagicMock(),
+                response=Response(),
                 req=req,
                 conn=conn,
                 token_info={"token": "t", "project_id": "proj-123"},
@@ -442,6 +446,7 @@ async def test_sync_instance_creation_name_only_gpu_quota_unavailable_returns_50
         with pytest.raises(HTTPException) as exc_info:
             await create_instance(
                 request=MagicMock(),
+                response=Response(),
                 req=req,
                 conn=conn,
                 token_info={"token": "t", "project_id": "proj-123"},
@@ -496,6 +501,7 @@ async def test_sync_instance_creation_gpu_quota_authority_unavailable_returns_50
         with pytest.raises(HTTPException) as exc_info:
             await create_instance(
                 request=MagicMock(),
+                response=Response(),
                 req=req,
                 conn=conn,
                 token_info={"token": "t", "project_id": "proj-123"},

@@ -42,6 +42,8 @@ export interface ConsumeResult {
   ready: boolean;
   revision: string;
   project_id: string;
+  /** Set when a period beyond one month was requested: whether its approval request was submitted. */
+  usage_request?: 'submitted' | 'failed' | null;
 }
 export interface CloudRequest {
   revision: string;

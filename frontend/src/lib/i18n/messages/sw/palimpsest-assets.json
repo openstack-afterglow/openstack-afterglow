@@ -78,5 +78,8 @@
 	"cloud.cleanup": "Safisha rasilimali za kazi",
 	"cloud.cleanupConfirm": "Ungependa kusafisha VM, bandari, diski inayoweza kuandikwa na ruhusa za kusoma tu zilizobaki za kazi #{id}? Rasilimali zilizofutwa haziwezi kurejeshwa.",
 	"local.unpackPrerequisite": "Hatua hizi zinahitaji bundle unpack iliyoongezwa kwenye msimbo wa sasa. Usidhani mteja0.3.5 uliotolewa kwenye mwongozo unayo. Baada ya toleo linalolingana au usakinishaji wa msimbo uliokaguliwa, thibitisha palimpsest bundle unpack --help inafaulu.",
-	"local.unpackConfirmed": "Nimethibitisha kuwa mteja wangu anatumia bundle unpack"
+	"local.unpackConfirmed": "Nimethibitisha kuwa mteja wangu anatumia bundle unpack",
+	"cloud.usageRequestSubmitted": "Kipindi cha matumizi ulichoomba kimetumwa kwa wasimamizi wa mfumo kwa idhini. Ratiba ya kawaida ya mwezi mmoja inatumika hadi kiidhinishwe.",
+	"cloud.usageRequestFailed": "Instansi imeundwa, lakini ombi la idhini la kipindi cha matumizi zaidi ya mwezi mmoja halikuweza kutumwa. Ratiba ya kawaida ya mwezi mmoja inatumika sasa; omba tena kupitia Ongeza muda.",
+	"cloud.usageRequestRetry": "Omba tena"
 }

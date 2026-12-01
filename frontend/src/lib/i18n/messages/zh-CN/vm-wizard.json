@@ -357,5 +357,8 @@
 	"image.columns.hash": "哈希值",
 	"image.columns.uploadedAt": "上传时间",
 	"image.columns.size": "大小",
-	"image.empty": "没有符合条件的镜像"
+	"image.empty": "没有符合条件的镜像",
+	"toast.usageRequestSubmitted": "已将所请求的使用期限作为系统管理员审批请求提交。批准前适用默认的一个月计划。",
+	"toast.usageRequestFailed": "实例已创建，但未能提交超过一个月的使用期限审批请求。当前适用默认的一个月计划，请在“延长期限”中重新申请。",
+	"toast.usageRequestRetry": "重新申请"
 }

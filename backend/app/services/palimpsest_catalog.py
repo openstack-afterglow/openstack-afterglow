@@ -408,6 +408,8 @@ def consume_dto(row):
         "status": row.status,
         "ready": row.status == "active",
         "transport": row.transport,
+        # "submitted"/"failed" when a period beyond one month was requested; None otherwise.
+        "usage_request": snapshot.get("usage_request"),
         "created_at": iso(row.created_at),
         "completed_at": iso(row.completed_at),
         "error_message": "Provisioning did not complete; inspect this job before retrying"

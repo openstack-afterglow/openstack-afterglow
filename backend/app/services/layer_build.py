@@ -816,6 +816,7 @@ async def _update_consume_db(
     error_message: str | None = None,
     server_name: str | None = None,
     completed: bool = False,
+    usage_request: str | None = None,
 ) -> None:
     from sqlalchemy import select
 
@@ -869,6 +870,9 @@ async def _update_consume_db(
             row.error_message = error_message
         if completed:
             row.completed_at = datetime.now(UTC)
+        if usage_request is not None:
+            # Reassign so SQLAlchemy persists the JSON change; read by the catalog consume status.
+            row.resource_snapshot = {**(row.resource_snapshot or {}), "usage_request": usage_request}
         if binding is not None:
             await binding.lease.check()
         await session.commit()
@@ -2952,6 +2956,19 @@ async def run_layer_consume(
                 if proven_by_ssh or (lease_task is not None and lease_task.done()):
                     raise
                 _logger.warning("[layer_consume] temporary guest SSH key removal failed", exc_info=True)
+        if usage_requester is not None and usage_intent is not None:
+            from app.services.instance_usage_governance import submit_creation_request
+
+            # Record the outcome before the job turns active so the first ready poll already carries it.
+            outcome = await submit_creation_request(
+                owned_compute_conn, server_id, server_name, usage_intent, usage_requester
+            )
+            if outcome is not None:
+                try:
+                    await _update_consume_db(consume_db_id, usage_request=outcome)
+                except Exception:
+                    # The VM and the request (if any) already exist; losing this hint must not fail the job.
+                    _logger.warning("[layer_consume] usage request outcome could not be recorded", exc_info=True)
         if run_id:
             lease_task.cancel()
             lease_result = (await asyncio.gather(lease_task, return_exceptions=True))[0]
@@ -2961,10 +2978,6 @@ async def run_layer_consume(
             await consume_resources.disposition(consume_db_id, run_id, "active", status="active", completed=True)
         else:
             await _update_consume_db(consume_db_id, status="active", completed=True)
-        if usage_requester is not None and usage_intent is not None:
-            from app.services.instance_usage_governance import submit_creation_request
-
-            await submit_creation_request(owned_compute_conn, server_id, server_name, usage_intent, usage_requester)
         _logger.info("[layer_consume] 소비 VM 생성: %s (%s), profile=%s", server_name, server_id, profile_name)
         return server_id
 

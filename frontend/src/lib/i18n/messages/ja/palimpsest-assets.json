@@ -78,5 +78,8 @@
 	"cloud.cleanup": "作業リソースを整理",
 	"cloud.cleanupConfirm": "作業 #{id} に残る VM、ポート、書き込みボリューム、読み取り専用アクセス権を整理しますか？削除したリソースは復元できません。",
 	"local.unpackPrerequisite": "この展開・実行手順には現在の作業ソースで追加した bundle unpack が必要です。案内の公開版0.3.5に含まれるとは限りません。対応版または確認済みソースを導入し、palimpsest bundle unpack --help の成功を確認してください。",
-	"local.unpackConfirmed": "導入済みクライアントの bundle unpack 対応を確認しました"
+	"local.unpackConfirmed": "導入済みクライアントの bundle unpack 対応を確認しました",
+	"cloud.usageRequestSubmitted": "希望した利用期間はシステム管理者の承認リクエストとして送信しました。承認されるまでは既定の1か月の予定が適用されます。",
+	"cloud.usageRequestFailed": "インスタンスは作成されましたが、1か月を超える利用期間の承認リクエストを送信できませんでした。現在は既定の1か月の予定が適用されています。期間延長から再度リクエストしてください。",
+	"cloud.usageRequestRetry": "再リクエスト"
 }

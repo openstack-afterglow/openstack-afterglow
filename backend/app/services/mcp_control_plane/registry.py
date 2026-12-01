@@ -733,6 +733,10 @@ class VmCreateArguments(McpDomainArguments):
 
 class VmCreateOutput(VmSummaryOutput):
     requested_action: Literal["create"]
+    usage_request: Literal["submitted", "failed"] | None = Field(
+        default=None,
+        description="Set when a period beyond one month was requested: whether its system-admin approval request was submitted.",
+    )
 
 
 async def _vm_create_preview(context: ConsumerCloudContext, arguments: VmCreateArguments) -> McpMutationPreview:

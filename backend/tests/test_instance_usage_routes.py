@@ -343,10 +343,13 @@ async def test_user_create_long_schedule_defaults_and_submits_without_rollback(
             "usage_schedule": {"expires_at": expiry.isoformat(), "reason": reason},
         },
     )
+    outcome = "failed" if submission_fails else "submitted"
     if route.endswith("/async"):
         assert response.status_code == 200 and '"step":"completed"' in response.text, response.text
+        assert f'"usage_request":"{outcome}"' in response.text
     else:
         assert response.status_code == 201 and response.json()["id"] == INSTANCE, response.text
+        assert response.headers[instances.USAGE_REQUEST_HEADER] == outcome
     schedule = usage.parse_schedule(usage_cloud)
     assert datetime.fromisoformat(schedule.expires_at) == usage.calendar_month_after(
         datetime.fromisoformat(schedule.starts_at)

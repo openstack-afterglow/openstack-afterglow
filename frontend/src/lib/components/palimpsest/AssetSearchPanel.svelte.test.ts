@@ -367,6 +367,17 @@ it('reopens the same catalog asset with archive and retained disks after an acce
   expect(vi.mocked(assetApi.consume).mock.lastCall![3].usage_schedule).toEqual({ expires_at: null, expiry_action: 'shelve', delete_volumes: false, reason: '' });
 });
 
+it('warns on the operation card when the long-period approval request could not be submitted', async () => {
+  const { submit } = await catalogCloudForm();
+  await fireEvent.click(submit);
+  await screen.findByRole('heading', { name: 'Cloud operation #72' });
+  vi.mocked(assetApi.consumeStatus).mockResolvedValue({ consume_id: 72, server_id: 'server-72', status: 'active', ready: true, revision: otherDigest, project_id: identity.projectId, usage_request: 'failed' });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Refresh status' }));
+  const retry = await screen.findByRole('link', { name: assetText('cloud.usageRequestRetry') });
+  expect(retry.getAttribute('href')).toBe('/dashboard/compute/instances/server-72#usage-schedule');
+  expect(retry.closest('.alert')!.textContent).toContain(assetText('cloud.usageRequestFailed'));
+});
+
 it('rechecks the clock at catalog submission when an explicitly selected deadline expires while idle', async () => {
   const { modal, submit } = await catalogCloudForm();
   const deadline = new Date(Date.now() + 120_000);

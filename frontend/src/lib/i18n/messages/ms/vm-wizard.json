@@ -357,5 +357,8 @@
 	"image.columns.hash": "Cincangan",
 	"image.columns.uploadedAt": "Masa dimuat naik",
 	"image.columns.size": "Saiz",
-	"image.empty": "Tiada imej sepadan dengan kriteria"
+	"image.empty": "Tiada imej sepadan dengan kriteria",
+	"toast.usageRequestSubmitted": "Tempoh penggunaan yang diminta telah dihantar kepada pentadbir sistem untuk kelulusan. Jadual lalai sebulan digunakan sehingga diluluskan.",
+	"toast.usageRequestFailed": "Instans telah dicipta, tetapi permintaan kelulusan untuk tempoh penggunaan melebihi sebulan tidak dapat dihantar. Jadual lalai sebulan digunakan sekarang; minta semula melalui Lanjutkan tempoh.",
+	"toast.usageRequestRetry": "Minta semula"
 }

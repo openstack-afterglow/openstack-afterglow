@@ -357,5 +357,8 @@
 	"image.columns.hash": "해시값",
 	"image.columns.uploadedAt": "업로드 시각",
 	"image.columns.size": "용량",
-	"image.empty": "조건에 맞는 이미지가 없습니다"
+	"image.empty": "조건에 맞는 이미지가 없습니다",
+	"toast.usageRequestSubmitted": "요청한 사용 기간은 시스템 관리자 승인 요청으로 보냈습니다. 승인 전까지는 기본 한 달 일정이 적용됩니다.",
+	"toast.usageRequestFailed": "인스턴스는 만들어졌지만 한 달을 넘는 사용 기간 승인 요청을 보내지 못했습니다. 지금은 기본 한 달 일정이 적용되어 있으니 기간 연장에서 다시 요청하세요.",
+	"toast.usageRequestRetry": "다시 요청"
 }

@@ -357,5 +357,8 @@
 	"image.columns.hash": "Hash",
 	"image.columns.uploadedAt": "Lastet opp",
 	"image.columns.size": "Størrelse",
-	"image.empty": "Ingen avbilder samsvarer med kriteriene"
+	"image.empty": "Ingen avbilder samsvarer med kriteriene",
+	"toast.usageRequestSubmitted": "Den forespurte bruksperioden er sendt til systemadministratorer for godkjenning. Standardplanen på én måned gjelder til den er godkjent.",
+	"toast.usageRequestFailed": "Instansen ble opprettet, men godkjenningsforespørselen for bruksperioden utover én måned kunne ikke sendes. Standardplanen på én måned gjelder nå; be om det igjen fra Forleng periode.",
+	"toast.usageRequestRetry": "Be om igjen"
 }

@@ -78,5 +78,8 @@
 	"cloud.cleanup": "Bersihkan sumber tugas",
 	"cloud.cleanupConfirm": "Bersihkan VM, port, volum boleh tulis dan kebenaran baca sahaja yang dikekalkan oleh tugas #{id}? Sumber yang dipadam tidak boleh dipulihkan.",
 	"local.unpackPrerequisite": "Langkah buka dan jalankan ini memerlukan bundle unpack yang ditambah dalam sumber kerja semasa. Jangan anggap klien0.3.5 yang diterbitkan dalam panduan menyertakannya. Pasang keluaran sepadan atau sumber disemak, kemudian sahkan palimpsest bundle unpack --help berjaya.",
-	"local.unpackConfirmed": "Saya mengesahkan klien dipasang menyokong bundle unpack"
+	"local.unpackConfirmed": "Saya mengesahkan klien dipasang menyokong bundle unpack",
+	"cloud.usageRequestSubmitted": "Tempoh penggunaan yang diminta telah dihantar kepada pentadbir sistem untuk kelulusan. Jadual lalai sebulan digunakan sehingga diluluskan.",
+	"cloud.usageRequestFailed": "Instans telah dicipta, tetapi permintaan kelulusan untuk tempoh penggunaan melebihi sebulan tidak dapat dihantar. Jadual lalai sebulan digunakan sekarang; minta semula melalui Lanjutkan tempoh.",
+	"cloud.usageRequestRetry": "Minta semula"
 }

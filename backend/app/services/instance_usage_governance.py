@@ -313,9 +313,13 @@ async def _submit_pending(
 
 
 async def submit_creation_request(conn, instance_id, instance_name, intent, token_info):
-    """Best-effort submission after successful creation, outside its provisioning decisions."""
+    """Best-effort submission after successful creation, outside its provisioning decisions.
+
+    Returns ``None`` when no long period was requested, else ``"submitted"`` or ``"failed"`` so
+    the creating surface can tell the user whether the approval request exists.
+    """
     if intent is None:
-        return
+        return None
     from app.api.common.activity_recorder import rec
 
     status, extra = "success", None
@@ -344,6 +348,7 @@ async def submit_creation_request(conn, instance_id, instance_name, intent, toke
         )
     except Exception as exc:
         _logger.warning("Usage extension activity for instance %s failed (%s)", instance_id, type(exc).__name__)
+    return "submitted" if status == "success" else "failed"
 
 
 async def change_schedule(

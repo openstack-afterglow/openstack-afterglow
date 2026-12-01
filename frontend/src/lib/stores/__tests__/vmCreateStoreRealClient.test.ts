@@ -7,6 +7,7 @@ import { siteConfig } from '$lib/config/site';
 import { api } from '$lib/api/client';
 import { t } from '$lib/i18n/ns/vm-wizard';
 import { get } from 'svelte/store';
+import { toast } from '../toast';
 import { goto } from '$app/navigation';
 import { captureFlowExperience } from './experienceFlowHarness';
 
@@ -310,6 +311,49 @@ describe('VM create real API-client scope races', () => {
 		} finally {
 			captured.collector.destroy();
 			vi.restoreAllMocks();
+		}
+	});
+
+	it.each([
+		['failed', 'warning', 'toast.usageRequestFailed'],
+		['submitted', 'info', 'toast.usageRequestSubmitted'],
+	] as const)('tells the user when the long-period approval request was %s after creation', async (outcome, type, key) => {
+		const createFlavor = {
+			id: 'source-flavor', name: 'source-flavor', vcpus: 1, ram: 1024, disk: 20,
+			eligibility: {
+				selectable: true, blockers: [],
+				requirements: { instances: 1, cores: 1, ram_mb: 1024, gpus: {} },
+				remaining: { instances: 5, cores: 8, ram_mb: 8192, gpus: {} },
+				capacity: { status: 'available', checked_at: '2026-10-01T00:00:00Z', candidate_hosts: 1, cpu_resource_class: 'VCPU', remaining_vcpus: 8, remaining_ram_mb: 8192 },
+			},
+		};
+		const completed = { step: 'completed', progress: 100, message: 'done', instance_id: 'vm-1', usage_request: outcome };
+		vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+			const url = new URL(String(input));
+			if (url.pathname === '/api/v1/flavors') return jsonResponse([createFlavor]);
+			if (url.pathname === '/api/v1/instances/async') {
+				return new Response(`data: ${JSON.stringify(completed)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+			}
+			return jsonResponse(url.pathname === '/api/v1/dashboard/quotas' ? {} : []);
+		}));
+		for (const item of get(toast)) toast.remove(item.id);
+		render(VmCreateStoreLoadWrapper);
+		await fireEvent.click(screen.getByTestId('init'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('source-flavor'));
+		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		await fireEvent.click(screen.getByTestId('step-six'));
+		await fireEvent.click(screen.getByTestId('deploy'));
+		await vi.waitFor(() => expect(get(toast).some(item => item.message === t(key))).toBe(true));
+		const notice = get(toast).find(item => item.message === t(key))!;
+		expect(notice.type).toBe(type);
+		if (outcome === 'failed') {
+			// Stays until dismissed and reopens the extension dialog for that instance.
+			expect(notice.duration).toBe(0);
+			vi.mocked(goto).mockClear();
+			notice.action!.onClick();
+			expect(goto).toHaveBeenCalledWith('/dashboard/compute/instances/vm-1#usage-schedule');
+		} else {
+			expect(notice.action).toBeUndefined();
 		}
 	});
 

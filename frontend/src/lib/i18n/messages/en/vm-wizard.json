@@ -357,5 +357,8 @@
 	"image.columns.hash": "Hash",
 	"image.columns.uploadedAt": "Uploaded at",
 	"image.columns.size": "Size",
-	"image.empty": "No images match the criteria"
+	"image.empty": "No images match the criteria",
+	"toast.usageRequestSubmitted": "The requested usage period was sent to system administrators for approval. The default one-month schedule applies until it is approved.",
+	"toast.usageRequestFailed": "The instance was created, but the approval request for the usage period beyond one month could not be sent. The default one-month schedule applies now; request it again from Extend period.",
+	"toast.usageRequestRetry": "Request again"
 }

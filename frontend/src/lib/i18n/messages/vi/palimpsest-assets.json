@@ -78,5 +78,8 @@
 	"cloud.cleanup": "Dọn tài nguyên tác vụ",
 	"cloud.cleanupConfirm": "Dọn máy ảo, cổng, ổ đĩa có thể ghi và quyền chỉ đọc còn được tác vụ #{id} giữ lại? Không thể khôi phục tài nguyên đã xóa.",
 	"local.unpackPrerequisite": "Các bước giải nén và chạy này cần bundle unpack vừa thêm vào mã nguồn hiện tại. Không mặc định máy khách0.3.5 trong hướng dẫn đã có lệnh này. Sau khi cài bản tương ứng hoặc mã nguồn đã kiểm tra, hãy xác nhận palimpsest bundle unpack --help thành công.",
-	"local.unpackConfirmed": "Tôi đã xác nhận máy khách đã cài hỗ trợ bundle unpack"
+	"local.unpackConfirmed": "Tôi đã xác nhận máy khách đã cài hỗ trợ bundle unpack",
+	"cloud.usageRequestSubmitted": "Thời hạn sử dụng đã yêu cầu được gửi tới quản trị viên hệ thống để phê duyệt. Lịch mặc định một tháng được áp dụng cho đến khi được duyệt.",
+	"cloud.usageRequestFailed": "Máy ảo đã được tạo nhưng không gửi được yêu cầu phê duyệt cho thời hạn sử dụng trên một tháng. Hiện đang áp dụng lịch mặc định một tháng; hãy yêu cầu lại tại Gia hạn.",
+	"cloud.usageRequestRetry": "Yêu cầu lại"
 }

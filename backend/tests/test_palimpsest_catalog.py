@@ -371,7 +371,7 @@ async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service
     monkeypatch.setattr(consume, "current_writer", AsyncMock())
     monkeypatch.setattr(consume, "require_action", AsyncMock())
     monkeypatch.setattr(flavor_eligibility, "release_admission", AsyncMock())
-    submit = AsyncMock()
+    submit = AsyncMock(return_value="failed")
     monkeypatch.setattr(instance_usage_governance, "submit_creation_request", submit)
     state["shares"]["catalog-root"] = {
         "id": "catalog-root",
@@ -485,6 +485,8 @@ async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service
             assert instance_id == stored.server_id and actor == requester
             assert intent.expires_at == requested.expires_at and intent.revision == schedule.revision
             assert schedule.reason == requested.reason
+            assert stored.resource_snapshot["usage_request"] == "failed"
+            assert service.consume_dto(stored)["usage_request"] == "failed"
         else:
             submit.assert_not_awaited()
         assert state["unexpected"] == []

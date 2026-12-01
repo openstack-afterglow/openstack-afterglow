@@ -78,5 +78,8 @@
 	"cloud.cleanup": "Rydd opp i jobbressurser",
 	"cloud.cleanupConfirm": "Vil du rydde opp i VM, port, skrivbart volum og lesetilganger som jobb #{id} har beholdt? Slettede ressurser kan ikke gjenopprettes.",
 	"local.unpackPrerequisite": "Disse utpakkings- og kjørestegene krever bundle unpack fra denne arbeidskilden. Ikke anta at den publiserte0.3.5-klienten i veiledningen har kommandoen. Installer en samsvarende utgivelse eller gjennomgått kilde, og kontroller at palimpsest bundle unpack --help lykkes.",
-	"local.unpackConfirmed": "Jeg har bekreftet at min installerte klient støtter bundle unpack"
+	"local.unpackConfirmed": "Jeg har bekreftet at min installerte klient støtter bundle unpack",
+	"cloud.usageRequestSubmitted": "Den forespurte bruksperioden er sendt til systemadministratorer for godkjenning. Standardplanen på én måned gjelder til den er godkjent.",
+	"cloud.usageRequestFailed": "Instansen ble opprettet, men godkjenningsforespørselen for bruksperioden utover én måned kunne ikke sendes. Standardplanen på én måned gjelder nå; be om det igjen fra Forleng periode.",
+	"cloud.usageRequestRetry": "Be om igjen"
 }

@@ -357,5 +357,8 @@
 	"image.columns.hash": "Giá trị băm",
 	"image.columns.uploadedAt": "Thời điểm tải lên",
 	"image.columns.size": "Dung lượng",
-	"image.empty": "Không có ảnh máy nào phù hợp với tiêu chí"
+	"image.empty": "Không có ảnh máy nào phù hợp với tiêu chí",
+	"toast.usageRequestSubmitted": "Thời hạn sử dụng đã yêu cầu được gửi tới quản trị viên hệ thống để phê duyệt. Lịch mặc định một tháng được áp dụng cho đến khi được duyệt.",
+	"toast.usageRequestFailed": "Máy ảo đã được tạo nhưng không gửi được yêu cầu phê duyệt cho thời hạn sử dụng trên một tháng. Hiện đang áp dụng lịch mặc định một tháng; hãy yêu cầu lại tại Gia hạn.",
+	"toast.usageRequestRetry": "Yêu cầu lại"
 }

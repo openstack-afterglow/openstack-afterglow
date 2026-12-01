@@ -277,6 +277,11 @@
         <h3 class="text-sm font-semibold">{t('cloud.operation', { id: assets.consume.consume_id })}</h3>
         <StatusChip status={assets.consume.status} />
         <p class="text-sm text-ink-2">{assets.consume.ready ? t('cloud.ready') : t('cloud.pending')}</p>
+        {#if assets.consume.usage_request === 'failed'}
+          <Alert tone="warning">{t('cloud.usageRequestFailed')}{#if assets.consume.server_id} <a class="underline" href={`/dashboard/compute/instances/${encodeURIComponent(assets.consume.server_id)}#usage-schedule`}>{t('cloud.usageRequestRetry')}</a>{/if}</Alert>
+        {:else if assets.consume.usage_request === 'submitted'}
+          <Alert tone="info">{t('cloud.usageRequestSubmitted')}</Alert>
+        {/if}
         <div class="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" disabled={!!assets.busy.status || !!assets.busy.cleanup} onclick={() => assets.refreshConsume()}>{t('refresh')}</Button>
           <Button variant="link" href={assets.consume.server_id ? `/dashboard/compute/instances/${encodeURIComponent(assets.consume.server_id)}` : '/dashboard/compute/instances'}>{t('cloud.instances')}</Button>

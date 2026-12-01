@@ -22,6 +22,8 @@
 - Each network in the topology grid now has a switch, and instances, load balancers, routers and floating IPs connect to it. With the upper right as north the grid reads Internet → external switch → router → internal switch, and an instance on two networks sits where the two network areas overlap.
 - 한 달을 넘는 사용 기간은 시스템 관리자 승인 요청으로 보내집니다. 연장은 현재 만료일의 한 달 뒤를 넘기면 승인 전까지 기존 일정이 유지되고, 생성은 사유와 함께 고르면 VM을 기본 한 달 일정으로 만든 뒤 요청한 기간을 승인 요청으로 보냅니다. 관리자 페이지에서 만들거나 수정할 때는 한 달을 넘는 기간도 바로 적용됩니다.
 - Usage periods longer than one month become a system-administrator approval request. An extension past one month from the current expiry keeps the current schedule until approved; on creation, a longer period chosen with a reason starts the VM with the default month and requests the rest. Creating or editing from the admin pages applies longer periods directly.
+- 생성할 때 한 달을 넘는 기간의 승인 요청을 보내지 못하면 VM 생성 화면과 카탈로그 작업 카드에 경고가 나타나고, 인스턴스의 기간 연장 창으로 바로 가서 다시 요청할 수 있습니다. 요청을 보냈을 때도 승인 대기 안내가 표시됩니다.
+- If the approval request for a period beyond one month cannot be sent at creation, the VM create flow and the catalog operation card now show a warning with a link to the instance's Extend period dialog to request again. A successful submission shows an approval-pending notice.
 
 ## [1.32.34] - 2026-11-30
 

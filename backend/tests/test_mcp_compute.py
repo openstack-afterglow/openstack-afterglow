@@ -618,12 +618,14 @@ async def test_vm_create_long_schedule_passes_default_revision_to_system_submiss
     conn, arguments, state, *_ = create_cloud
     requested_expiry = datetime.now(UTC).replace(microsecond=0) + timedelta(days=90)
     reason = "Long model evaluation"
-    submit = AsyncMock()
+    submit = AsyncMock(return_value="failed")
     monkeypatch.setattr(instance_usage_governance, "submit_creation_request", submit)
     result = await request_project_server_create(
         conn, **arguments, usage_schedule={"expires_at": requested_expiry.isoformat(), "reason": reason}
     )
     schedule = instance_usage.parse_schedule({"id": result["id"], "metadata": state["create_bodies"][0]["metadata"]})
+    # The agent learns that the approval request is missing even though the VM exists.
+    assert result["usage_request"] == "failed"
     assert datetime.fromisoformat(schedule.expires_at) == instance_usage.calendar_month_after(
         datetime.fromisoformat(schedule.starts_at)
     )

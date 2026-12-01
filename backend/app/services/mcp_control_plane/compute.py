@@ -666,9 +666,11 @@ async def request_project_server_create(
         server, usage_intent = await run_sdk(
             _create_server, conn, project_id=project_id, expected_flavor=flavor, **arguments
         )
-        await instance_usage_governance.submit_creation_request(
+        usage_request = await instance_usage_governance.submit_creation_request(
             conn, server["id"], server["name"], usage_intent, {"project_id": project_id, "user_id": user_id}
         )
+        if usage_request:
+            server = {**server, "usage_request": usage_request}
         return server
     except McpComputeError:
         raise

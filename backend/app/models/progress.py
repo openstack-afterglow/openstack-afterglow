@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -21,3 +22,5 @@ class ProgressMessage(BaseModel):
     instance_id: str | None = None
     error: str | None = None
     elapsed_seconds: float | None = None  # 단계 시작부터 경과 시간
+    # Only on COMPLETED when a period beyond one month was requested at creation.
+    usage_request: Literal["submitted", "failed"] | None = None

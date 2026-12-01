@@ -357,5 +357,8 @@
 	"image.columns.hash": "ハッシュ値",
 	"image.columns.uploadedAt": "アップロード日時",
 	"image.columns.size": "サイズ",
-	"image.empty": "条件に一致するイメージがありません"
+	"image.empty": "条件に一致するイメージがありません",
+	"toast.usageRequestSubmitted": "希望した利用期間はシステム管理者の承認リクエストとして送信しました。承認されるまでは既定の1か月の予定が適用されます。",
+	"toast.usageRequestFailed": "インスタンスは作成されましたが、1か月を超える利用期間の承認リクエストを送信できませんでした。現在は既定の1か月の予定が適用されています。期間延長から再度リクエストしてください。",
+	"toast.usageRequestRetry": "再リクエスト"
 }

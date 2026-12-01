@@ -78,5 +78,8 @@
 	"cloud.cleanup": "清理任务资源",
 	"cloud.cleanupConfirm": "是否清理任务 #{id} 保留的虚拟机、端口、可写卷及只读访问权限？已删除的资源无法恢复。",
 	"local.unpackPrerequisite": "这些解包与运行步骤需要当前工作源码新增的 bundle unpack。不要假定指南中的已发布0.3.5客户端包含它。安装匹配版本或经审核的源码后，请确认 palimpsest bundle unpack --help 成功。",
-	"local.unpackConfirmed": "我已确认本机客户端支持 bundle unpack"
+	"local.unpackConfirmed": "我已确认本机客户端支持 bundle unpack",
+	"cloud.usageRequestSubmitted": "已将所请求的使用期限作为系统管理员审批请求提交。批准前适用默认的一个月计划。",
+	"cloud.usageRequestFailed": "实例已创建，但未能提交超过一个月的使用期限审批请求。当前适用默认的一个月计划，请在“延长期限”中重新申请。",
+	"cloud.usageRequestRetry": "重新申请"
 }

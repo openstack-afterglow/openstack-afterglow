@@ -48,6 +48,24 @@ interface ProgressMessage {
 	instance_id?: string;
 	error?: string;
 	elapsed_seconds?: number | null;
+	/** Only on `completed` when a period beyond one month was requested at creation. */
+	usage_request?: 'submitted' | 'failed' | null;
+}
+
+/**
+ * The VM exists either way; tell the user whether the long-period approval request also exists.
+ * A failure stays on screen until dismissed and offers the extension dialog to request again.
+ */
+function announceUsageRequest(data: ProgressMessage) {
+	if (data.usage_request === 'submitted') {
+		toast.info(t('toast.usageRequestSubmitted'), 8000);
+	} else if (data.usage_request === 'failed') {
+		const id = data.instance_id;
+		toast.warning(t('toast.usageRequestFailed'), 0, id ? {
+			label: t('toast.usageRequestRetry'),
+			onClick: () => void goto(`/dashboard/compute/instances/${encodeURIComponent(id)}#usage-schedule`),
+		} : undefined);
+	}
 }
 
 interface ProjectInfo { id: string; name: string; domain_id?: string | null; domain_name?: string | null; }
@@ -1458,6 +1476,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 							if (data.step === 'completed') {
 								if (data.instance_id) createdInstance.id = data.instance_id;
 								toast.success(t('toast.created'));
+								announceUsageRequest(data);
 								experienceMessage(observing ? context : undefined, { ...resolveExperienceMessage('vm-wizard', 'toast.created'), tone: 'success' });
 								deployContext = undefined;
 								// 완료 보고는 root layout 의 Toast 가 이어받는다. 타이머로 사용자를 이동시키지 않는다 (WCAG 2.2.1).

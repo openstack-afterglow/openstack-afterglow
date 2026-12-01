@@ -78,5 +78,8 @@
 	"cloud.cleanup": "Clean up operation resources",
 	"cloud.cleanupConfirm": "Clean up any VM, port, writable volume and read-only access grants retained by operation #{id}? Deleted resources cannot be restored.",
 	"local.unpackPrerequisite": "These unpack/run steps require bundle unpack, added in the current working source. Do not assume the guide’s published 0.3.5 client includes it. After a matching client release or reviewed source installation, verify palimpsest bundle unpack --help succeeds.",
-	"local.unpackConfirmed": "I verified that my installed client supports bundle unpack"
+	"local.unpackConfirmed": "I verified that my installed client supports bundle unpack",
+	"cloud.usageRequestSubmitted": "The requested usage period was sent to system administrators for approval. The default one-month schedule applies until it is approved.",
+	"cloud.usageRequestFailed": "The instance was created, but the approval request for the usage period beyond one month could not be sent. The default one-month schedule applies now; request it again from Extend period.",
+	"cloud.usageRequestRetry": "Request again"
 }
