@@ -5,6 +5,7 @@ import { page } from '$app/stores';
 import type { DockerfileLintResponse } from '$lib/components/admin/libraries/DockerfileLintPanel.svelte';
 import { auth } from '$lib/stores/auth';
 import { defaultUsageDraft, toLocalDateTime } from '$lib/utils/instanceUsage';
+import { chooseExpiryAction, chosenExpiryAction, pickDateTime } from '$lib/components/ui/__tests__/dateTimePickerHarness';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError: class ApiError extends Error { status = 500; } }));
@@ -454,7 +455,7 @@ describe('administrator Dockerfile lint', () => {
         }
     });
 
-    it('requires an extension reason and propagates only explicit deletion consent for inline consumers', async () => {
+    it('caps inline consumer deadlines at the default and propagates only explicit deletion consent', async () => {
         await studio();
         await fireEvent.input(screen.getByLabelText('Layer prefix *'), { target: { value: 'sample' } });
         await vi.advanceTimersByTimeAsync(600);
@@ -462,22 +463,21 @@ describe('administrator Dockerfile lint', () => {
         await chooseConsumerFlavor('소비 VM Flavor ID *', 'Large CPU');
         await fireEvent.input(screen.getByLabelText('소비 VM SSH 공개키 (키페어가 없을 때 필수)'), { target: { value: 'ssh-ed25519 AAAA' } });
         const submit = screen.getByRole('button', { name: 'Dockerfile 빌드 시작' });
-        const later = new Date(defaultUsageDraft().defaultExpiresAt); later.setUTCDate(later.getUTCDate() + 2);
-        await fireEvent.input(document.querySelector('#dockerfile-usage-expires')!, { target: { value: toLocalDateTime(later.toISOString()) } });
-        expect(submit.hasAttribute('disabled')).toBe(true);
-        await fireEvent.click(submit);
-        expect(mocks.post.mock.calls.some(([path]) => path === '/api/v1/palimpsest/builds/dockerfile')).toBe(false);
-        await fireEvent.input(document.querySelector('#dockerfile-usage-reason')!, { target: { value: '  Continuing research  ' } });
-        await fireEvent.change(document.querySelector('#dockerfile-usage-action')!, { target: { value: 'delete' } });
+        const after = new Date(defaultUsageDraft().defaultExpiresAt); after.setUTCDate(after.getUTCDate() + 1);
+        await expect(pickDateTime('dockerfile-usage-expires', toLocalDateTime(after.toISOString()))).rejects.toThrow();
+        const sooner = new Date(defaultUsageDraft().defaultExpiresAt); sooner.setUTCDate(sooner.getUTCDate() - 2);
+        await pickDateTime('dockerfile-usage-expires', toLocalDateTime(sooner.toISOString()));
+        expect(document.querySelector('#dockerfile-usage-reason')).toBeNull();
+        await chooseExpiryAction('dockerfile-usage', 'delete');
         const consent = screen.getByRole('checkbox', { name: /연결된 모든 볼륨/ }) as HTMLInputElement;
         expect(consent.checked).toBe(false);
         await fireEvent.click(consent);
         mocks.post.mockImplementation(async (path: string) => path === lintPath ? valid : { id: 60, profile_name: 'sample', status: 'running' });
         await fireEvent.click(submit);
         await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/palimpsest/builds/dockerfile', expect.objectContaining({ consumer: expect.objectContaining({
-            usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: 'Continuing research' },
+            usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: '' },
         }) }), 'token', 'project'));
-        expect((document.querySelector('#dockerfile-usage-action') as HTMLSelectElement).value).toBe('shelve');
+        expect(chosenExpiryAction('dockerfile-usage')).toBe('shelve');
     });
 
     it('resets import-consumer consent for changed flavors, execution target and same-tick scope ABA', async () => {
@@ -485,14 +485,14 @@ describe('administrator Dockerfile lint', () => {
         const targets = within(screen.getByRole('group', { name: 'Dockerfile 실행 목표' }));
         await fireEvent.click(targets.getByRole('button', { name: '인스턴스까지 생성' }));
         await chooseConsumerFlavor('소비 VM Flavor ID *', 'Training GPU');
-        await fireEvent.change(document.querySelector('#dockerfile-usage-action')!, { target: { value: 'delete' } });
+        await chooseExpiryAction('dockerfile-usage', 'delete');
         await fireEvent.click(screen.getByRole('checkbox', { name: /연결된 모든 볼륨/ }));
         await chooseConsumerFlavor('소비 VM Flavor ID *', 'Large CPU');
-        expect((document.querySelector('#dockerfile-usage-action') as HTMLSelectElement).value).toBe('shelve');
-        await fireEvent.change(document.querySelector('#dockerfile-usage-action')!, { target: { value: 'delete' } });
+        expect(chosenExpiryAction('dockerfile-usage')).toBe('shelve');
+        await chooseExpiryAction('dockerfile-usage', 'delete');
         await fireEvent.click(targets.getByRole('button', { name: '레이어만 빌드' }));
         await fireEvent.click(targets.getByRole('button', { name: '인스턴스까지 생성' }));
-        expect((document.querySelector('#dockerfile-usage-action') as HTMLSelectElement).value).toBe('shelve');
+        expect(chosenExpiryAction('dockerfile-usage')).toBe('shelve');
         auth.update(state => ({ ...state, projectId: 'other-project' }));
         auth.update(state => ({ ...state, projectId: 'project' }));
         await vi.advanceTimersByTimeAsync(0);
@@ -501,7 +501,7 @@ describe('administrator Dockerfile lint', () => {
         await fireEvent.click(screen.getByRole('button', { name: '기존 Dockerfile' }));
         await fireEvent.click(screen.getByRole('button', { name: '편집기로 계속' }));
         await chooseConsumerFlavor('소비 VM Flavor ID *', 'Training GPU');
-        expect((document.querySelector('#dockerfile-usage-action') as HTMLSelectElement).value).toBe('shelve');
+        expect(chosenExpiryAction('dockerfile-usage')).toBe('shelve');
     });
 
     it('sends a default schedule for the selected historical artifact and resets after changing jobs', async () => {
@@ -514,10 +514,10 @@ describe('administrator Dockerfile lint', () => {
         await fireEvent.click(screen.getByRole('button', { name: '이 작업의 artifact로 VM 생성' }));
         await chooseConsumerFlavor('Flavor ID *', 'Training GPU');
         await fireEvent.input(screen.getByLabelText('SSH 공개키 (키페어가 없을 때 필수)'), { target: { value: 'ssh-ed25519 AAAA' } });
-        await fireEvent.change(document.querySelector('#history-usage-action')!, { target: { value: 'delete' } });
+        await chooseExpiryAction('history-usage', 'delete');
         await fireEvent.click(screen.getByRole('button', { name: '작업 #43 상세' }));
         await fireEvent.click(screen.getByRole('button', { name: '이 작업의 artifact로 VM 생성' }));
-        expect((document.querySelector('#history-usage-action') as HTMLSelectElement).value).toBe('shelve');
+        expect(chosenExpiryAction('history-usage')).toBe('shelve');
         mocks.post.mockImplementation(async (path: string) => path.endsWith('/consume') ? { consume_id: 20, server_id: 'vm-20' } : valid);
         await fireEvent.click(screen.getByRole('button', { name: '선택한 작업으로 VM 생성' }));
         await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/admin/libraries/consume', {

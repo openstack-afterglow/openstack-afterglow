@@ -98,6 +98,8 @@
 		if (view !== 'grid' || !data) return null;
 		const scene = topologyIsoScene(data, $auth.projectId, {
 			unresolvedAddress: (address) => t('grid.unresolvedAddress', { address }),
+			internet: isoText('kind.internet'),
+			switch: isoText('kind.switch'),
 		});
 		return {
 			...scene,
@@ -105,6 +107,8 @@
 				{ label: t('network.external'), kind: 'platform', tone: 'gateway' },
 				{ label: t('network.shared'), kind: 'platform', tone: 'shared' },
 				{ label: t('network.internal'), kind: 'platform', tone: 'internal' },
+				{ label: isoText('kind.internet'), kind: 'node', tone: 'external' },
+				{ label: isoText('kind.switch'), kind: 'node', tone: 'internal' },
 				{ label: t('grid.router'), kind: 'node', tone: 'router' },
 				{ label: isoText('kind.database'), kind: 'node', tone: 'internal-2' },
 				{ label: t('laneLegend.lbMember'), kind: 'edge', tone: 'accent' },
@@ -115,6 +119,7 @@
 
 	function onSelectGrid(id: string) {
 		if (id.startsWith('network:')) onSelectNetwork(id.slice('network:'.length));
+		else if (id.startsWith('switch:')) onSelectNetwork(id.slice('switch:'.length));
 		else if (data?.instances.some((item) => item.id === id)) onSelectInstance(id);
 		else if (data?.routers.some((item) => item.id === id)) onSelectRouter(id);
 		else {

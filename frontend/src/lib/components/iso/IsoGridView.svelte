@@ -11,7 +11,7 @@
 	import type { IsoNodeKind, IsoScene } from './types';
 
 	const nodeKinds = {
-		instance: 'instance', router: 'router', loadbalancer: 'loadbalancer', database: 'database',
+		instance: 'instance', router: 'router', switch: 'switch', loadbalancer: 'loadbalancer', database: 'database',
 		gateway: 'gateway', 'vpn-server': 'vpnServer', peer: 'peer', 'peer-group': 'peerGroup',
 		internet: 'internet', cidr: 'cidr', 'floating-ip': 'floatingIp', port: 'port',
 		'security-group': 'securityGroup', volume: 'volume', 'file-share': 'fileShare', 'k8s-service': 'k8sService',

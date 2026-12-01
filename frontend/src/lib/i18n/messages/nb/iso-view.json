@@ -43,5 +43,6 @@
   "kind.externalNetwork": "Eksternt nettverk",
   "kind.sharedNetwork": "Delt nettverk",
   "kind.internalNetwork": "Internt nettverk",
-  "status.inactive": "Inaktiv"
+  "status.inactive": "Inaktiv",
+  "kind.switch": "Svitsj"
 }

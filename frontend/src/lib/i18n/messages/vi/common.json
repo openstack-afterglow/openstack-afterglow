@@ -120,5 +120,10 @@
 	"visibility.private": "Riêng tư",
 	"mime.folder": "Thư mục",
 	"terminal.inputAria": "Đầu vào của thiết bị đầu cuối",
-	"terminal.tooMuchOutput": "Có quá nhiều nội dung đầu ra để đọc qua thông báo. Hãy di chuyển thủ công đến từng hàng để đọc."
+	"terminal.tooMuchOutput": "Có quá nhiều nội dung đầu ra để đọc qua thông báo. Hãy di chuyển thủ công đến từng hàng để đọc.",
+	"dateTimePicker.previousMonth": "Tháng trước",
+	"dateTimePicker.nextMonth": "Tháng sau",
+	"dateTimePicker.calendar": "Ngày",
+	"dateTimePicker.hour": "Giờ",
+	"dateTimePicker.minute": "Phút"
 }

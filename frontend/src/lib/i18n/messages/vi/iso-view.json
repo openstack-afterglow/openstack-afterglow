@@ -43,5 +43,6 @@
   "kind.externalNetwork": "Mạng ngoài",
   "kind.sharedNetwork": "Mạng dùng chung",
   "kind.internalNetwork": "Mạng nội bộ",
-  "status.inactive": "Không hoạt động"
+  "status.inactive": "Không hoạt động",
+  "kind.switch": "Bộ chuyển mạch"
 }

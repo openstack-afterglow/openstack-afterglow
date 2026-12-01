@@ -12,6 +12,7 @@ export const toneVars: Record<IsoTone, string> = {
 export const glyphs: Record<IsoNodeKind, string> = {
 	instance: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1m4-10h5m-5 10h5',
 	router: 'M3 7h17m-4-4 4 4-4 4m5 6H4m4-4-4 4 4 4',
+	switch: 'M3 8h18v8H3zM6 12h1m3 0h1m3 0h1m3 0h1M7 8V5m5 3V5m5 3V5',
 	loadbalancer: 'M10 2h4v4h-4zM2 16h4v4H2zM10 16h4v4h-4zM18 16h4v4h-4zM12 6v10M4 16v-5h16v5',
 	database: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0zm0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
 	gateway: 'M3 21h18M6 21V6l12-3v18M9 13h6m-2-2 2 2-2 2',

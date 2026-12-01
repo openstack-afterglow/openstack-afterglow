@@ -120,5 +120,10 @@
 	"visibility.private": "비공개",
 	"mime.folder": "폴더",
 	"terminal.inputAria": "터미널 입력",
-	"terminal.tooMuchOutput": "알림으로 읽기에는 출력이 너무 많습니다. 행으로 직접 이동하여 읽으세요"
+	"terminal.tooMuchOutput": "알림으로 읽기에는 출력이 너무 많습니다. 행으로 직접 이동하여 읽으세요",
+	"dateTimePicker.previousMonth": "이전 달",
+	"dateTimePicker.nextMonth": "다음 달",
+	"dateTimePicker.calendar": "날짜",
+	"dateTimePicker.hour": "시",
+	"dateTimePicker.minute": "분"
 }

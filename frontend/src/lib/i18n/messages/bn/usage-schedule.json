@@ -97,5 +97,9 @@
 	"request.rejected": "প্রত্যাখ্যাত",
 	"request.stale": "পুরোনো — নতুন অনুরোধ দিন",
 	"request.uncertain": "অনিশ্চিত — প্রশাসকের যাচাই প্রয়োজন",
-	"loadMore": "আরও অনুরোধ লোড করুন"
+	"loadMore": "আরও অনুরোধ লোড করুন",
+	"actionShelve": "আর্কাইভ",
+	"actionDelete": "মুছুন",
+	"deleteWarning": "মুছে ফেলার সতর্কতা",
+	"pickerRange": "{start} থেকে {end} পর্যন্ত সময় বেছে নিন।"
 }

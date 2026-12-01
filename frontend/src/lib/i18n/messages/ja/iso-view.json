@@ -43,5 +43,6 @@
   "kind.externalNetwork": "外部ネットワーク",
   "kind.sharedNetwork": "共有ネットワーク",
   "kind.internalNetwork": "内部ネットワーク",
-  "status.inactive": "無効"
+  "status.inactive": "無効",
+  "kind.switch": "スイッチ"
 }

@@ -97,5 +97,9 @@
 	"request.rejected": "Ditolak",
 	"request.stale": "Permintaan lapuk — hantar semula",
 	"request.uncertain": "Tidak pasti — perlu penyelarasan pentadbir",
-	"loadMore": "Muatkan lebih banyak permintaan"
+	"loadMore": "Muatkan lebih banyak permintaan",
+	"actionShelve": "Arkib",
+	"actionDelete": "Padam",
+	"deleteWarning": "Amaran tindakan padam",
+	"pickerRange": "Pilih masa dari {start} hingga {end}."
 }

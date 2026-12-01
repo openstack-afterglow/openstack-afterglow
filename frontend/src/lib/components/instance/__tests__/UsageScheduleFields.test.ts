@@ -1,68 +1,122 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UsageScheduleFields from '../UsageScheduleFields.svelte';
+import { t } from '$lib/i18n/ns/usage-schedule';
+import type { UsageScheduleDraft } from '$lib/types/instanceUsage';
 import { defaultUsageDraft } from '$lib/utils/instanceUsage';
+import { chooseExpiryAction, chosenExpiryAction, pickedDateTime } from '$lib/components/ui/__tests__/dateTimePickerHarness';
+
+// Vitest pins TZ=Asia/Seoul: 2030-03-10T00:00Z is 09:00 local, so the earliest pick is 09:01.
+const NOW = '2030-03-10T00:00:00Z';
+const CURRENT = '2030-03-20T03:00:00Z';
+const editing = (): UsageScheduleDraft => ({ expiresLocal: '2030-03-20T12:00', defaultExpiresAt: CURRENT, expiryAction: 'shelve', deleteVolumes: false, reason: '' });
+const day = (container: HTMLElement, key: string) => container.querySelector<HTMLButtonElement>(`[data-day="${key}"]`);
+
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date(NOW));
+});
+afterEach(() => vi.useRealTimers());
 
 describe('usage schedule fields', () => {
 	it.each([undefined, true])('flattens notices only when its owner opts in (flat=%s)', (flat) => {
 		const value = { ...defaultUsageDraft(), expiryAction: 'delete' as const, expiresLocal: '' };
 		const { container } = render(UsageScheduleFields, { value, onchange: vi.fn(), flat });
 		const alerts = container.querySelectorAll('.alert');
-		expect(alerts.length).toBe(2);
+		expect(alerts.length).toBe(1);
 		for (const alert of alerts) expect(alert.classList.contains('alert-flat')).toBe(flat === true);
 	});
 
-	it('offers no volume deletion for default archive and requires separate consent for delete', async () => {
-		const draft = defaultUsageDraft();
+	it('offers future minutes only, up to one calendar month past the current expiry', async () => {
+		const { container } = render(UsageScheduleFields, { value: editing(), onchange: vi.fn(), currentExpiry: CURRENT, idPrefix: 'range' });
+		expect(day(container, '2030-03-09')!.disabled).toBe(true);
+		expect(day(container, '2030-03-10')!.disabled).toBe(false);
+		expect(container.querySelector<HTMLButtonElement>('[aria-label="이전 달"]')!.disabled).toBe(true);
+		await fireEvent.click(container.querySelector('[aria-label="다음 달"]')!);
+		expect(day(container, '2030-04-20')!.disabled).toBe(false);
+		expect(day(container, '2030-04-21')!.disabled).toBe(true);
+		expect(container.querySelector<HTMLButtonElement>('[aria-label="다음 달"]')!.disabled).toBe(true);
+		expect(container.querySelector('#range-expires-range')!.textContent).toContain('2030');
+	});
+
+	it('clamps a picked day into the window and publishes immutable local minutes', async () => {
+		const draft = editing();
 		const onchange = vi.fn();
-		const { container, rerender } = render(UsageScheduleFields, { value: draft, onchange });
+		const { container, rerender } = render(UsageScheduleFields, { value: draft, onchange, currentExpiry: CURRENT });
+		await fireEvent.click(day(container, '2030-03-10')!);
+		// 12:00 on the first day is still selectable; an earlier hour on that day is not.
+		expect(onchange.mock.lastCall![0].expiresLocal).toBe('2030-03-10T12:00');
+		await rerender({ value: { ...draft, expiresLocal: '2030-03-10T12:00' }, onchange, currentExpiry: CURRENT });
+		expect(container.querySelector<HTMLButtonElement>('[data-hour="8"]')!.disabled).toBe(true);
+		expect(container.querySelector<HTMLButtonElement>('[data-hour="9"]')!.disabled).toBe(false);
+		await fireEvent.click(container.querySelector('[data-hour="9"]')!);
+		expect(onchange.mock.lastCall![0].expiresLocal).toBe('2030-03-10T09:01');
+		expect(draft.expiresLocal).toBe('2030-03-20T12:00');
+	});
+
+	it('switches the expiry action with blocks and requires separate volume consent for delete', async () => {
+		const onchange = vi.fn();
+		const { container, rerender } = render(UsageScheduleFields, { value: defaultUsageDraft(), onchange, idPrefix: 'act' });
+		expect(chosenExpiryAction('act')).toBe('shelve');
 		expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-		await fireEvent.change(container.querySelector('select')!, { target: { value: 'delete' } });
+		await chooseExpiryAction('act', 'delete');
 		const deleting = onchange.mock.lastCall![0];
 		expect(deleting).toMatchObject({ expiryAction: 'delete', deleteVolumes: false });
-		await rerender({ value: deleting, onchange });
+		await rerender({ value: deleting, onchange, idPrefix: 'act' });
 		const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 		expect(checkbox.checked).toBe(false);
 		await fireEvent.click(checkbox);
 		expect(onchange.mock.lastCall![0].deleteVolumes).toBe(true);
-		await rerender({ value: { ...deleting, deleteVolumes: true }, onchange });
-		await fireEvent.change(container.querySelector('select')!, { target: { value: 'shelve' } });
+		await rerender({ value: { ...deleting, deleteVolumes: true }, onchange, idPrefix: 'act' });
+		await chooseExpiryAction('act', 'shelve');
 		expect(onchange.mock.lastCall![0]).toMatchObject({ expiryAction: 'shelve', deleteVolumes: false });
 	});
 
-	it('labels native date input and disables every editing control for read-only or pending state', () => {
+	it('reveals the delete warning on hover and pins it on click until Escape', async () => {
+		const { container, getByRole, queryByRole } = render(UsageScheduleFields, { value: { ...defaultUsageDraft(), expiryAction: 'delete' }, onchange: vi.fn() });
+		const trigger = getByRole('button', { name: t('deleteWarning') });
+		expect(queryByRole('tooltip')).toBeNull();
+		await fireEvent.pointerEnter(trigger.parentElement!);
+		expect(getByRole('tooltip').textContent).toContain(t('destructive'));
+		await fireEvent.pointerLeave(trigger.parentElement!);
+		expect(queryByRole('tooltip')).toBeNull();
+		await fireEvent.click(trigger);
+		await fireEvent.pointerLeave(trigger.parentElement!);
+		expect(getByRole('tooltip').textContent).toContain(t('storageScope'));
+		expect(trigger.getAttribute('aria-expanded')).toBe('true');
+		await fireEvent.keyDown(trigger, { key: 'Escape' });
+		expect(queryByRole('tooltip')).toBeNull();
+		expect(container.querySelector('.alert')).toBeNull();
+	});
+
+	it('labels the picker group and disables every editing control for read-only or pending state', () => {
 		const { container } = render(UsageScheduleFields, { value: defaultUsageDraft(), onchange: vi.fn(), disabled: true, idPrefix: 'readonly' });
-		const date = container.querySelector<HTMLInputElement>('#readonly-expires')!;
-		expect(date.type).toBe('datetime-local');
+		const picker = container.querySelector<HTMLElement>('#readonly-expires')!;
+		expect(picker.getAttribute('role')).toBe('group');
+		expect(picker.getAttribute('aria-label')).toBe(t('expires'));
 		expect(container.querySelector('label[for="readonly-expires"]')).not.toBeNull();
-		expect(date.getAttribute('aria-describedby')).toBe('readonly-expires-message');
-		for (const control of container.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) expect(control.disabled).toBe(true);
+		expect(picker.getAttribute('aria-describedby')).toBe('readonly-expires-message readonly-expires-range');
+		for (const control of container.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) expect(control.disabled).toBe(true);
 	});
 
-	it('shows the reason only for an extended expiry or an existing reason', async () => {
+	it('asks for a reason only after extending past the current expiry or with an existing reason', async () => {
 		const onchange = vi.fn();
-		const { container, rerender } = render(UsageScheduleFields, { value: defaultUsageDraft(), onchange });
+		const props = { onchange, currentExpiry: CURRENT, idPrefix: 'extend' };
+		const { container, rerender } = render(UsageScheduleFields, { value: editing(), ...props });
 		expect(container.querySelector('input[type="text"]')).toBeNull();
-		await fireEvent.input(container.querySelector('input[type="datetime-local"]')!, { target: { value: '2035-12-31T15:45' } });
-		await rerender({ value: onchange.mock.lastCall![0], onchange });
-		expect(container.querySelector('input[type="text"]')).not.toBeNull();
-		await rerender({ value: { ...defaultUsageDraft(), reason: 'kept' }, onchange });
-		expect(container.querySelector('input[type="text"]')).not.toBeNull();
-		await rerender({ value: defaultUsageDraft(), onchange });
-		expect(container.querySelector('input[type="text"]')).toBeNull();
-	});
-
-	it('publishes immutable local datetime and long reason changes without truncating UTF-8 input', async () => {
-		const draft = defaultUsageDraft();
-		const onchange = vi.fn();
-		const { container, rerender } = render(UsageScheduleFields, { value: draft, onchange });
-		await fireEvent.input(container.querySelector('input[type="datetime-local"]')!, { target: { value: '2035-12-31T15:45' } });
-		expect(onchange.mock.lastCall![0].expiresLocal).toBe('2035-12-31T15:45');
-		expect(draft.expiresLocal).not.toBe('2035-12-31T15:45');
-		await rerender({ value: onchange.mock.lastCall![0], onchange });
+		await fireEvent.click(container.querySelector('[aria-label="다음 달"]')!);
+		for (const [selector, expected] of [['[data-day="2030-04-02"]', '2030-04-02T12:00'], ['[data-hour="15"]', '2030-04-02T15:00'], ['[data-minute="45"]', '2030-04-02T15:45']]) {
+			await fireEvent.click(container.querySelector(selector)!);
+			expect(onchange.mock.lastCall![0].expiresLocal).toBe(expected);
+			await rerender({ value: onchange.mock.lastCall![0], ...props });
+		}
+		expect(pickedDateTime('extend-expires')).toBe('2030-04-02T15:45');
 		const longReason = '가'.repeat(100);
 		await fireEvent.input(container.querySelector('input[type="text"]')!, { target: { value: longReason } });
 		expect(onchange.mock.lastCall![0].reason).toBe(longReason);
-		expect(draft.reason).toBe('');
+		await rerender({ value: { ...editing(), reason: 'kept' }, onchange, currentExpiry: CURRENT, idPrefix: 'extend' });
+		expect(container.querySelector('input[type="text"]')).not.toBeNull();
+		await rerender({ value: editing(), onchange, currentExpiry: CURRENT, idPrefix: 'extend' });
+		expect(container.querySelector('input[type="text"]')).toBeNull();
 	});
 });

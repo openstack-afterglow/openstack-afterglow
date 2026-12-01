@@ -97,5 +97,9 @@
 	"request.rejected": "Đã từ chối",
 	"request.stale": "Yêu cầu cũ — hãy gửi mới",
 	"request.uncertain": "Chưa rõ — cần quản trị viên đối soát",
-	"loadMore": "Tải thêm yêu cầu"
+	"loadMore": "Tải thêm yêu cầu",
+	"actionShelve": "Lưu trữ",
+	"actionDelete": "Xóa",
+	"deleteWarning": "Cảnh báo khi xóa",
+	"pickerRange": "Chọn thời điểm từ {start} đến {end}."
 }

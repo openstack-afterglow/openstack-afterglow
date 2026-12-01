@@ -120,5 +120,10 @@
 	"visibility.private": "私有",
 	"mime.folder": "文件夹",
 	"terminal.inputAria": "终端输入",
-	"terminal.tooMuchOutput": "输出过多，无法全部朗读。请手动切换到各行查看"
+	"terminal.tooMuchOutput": "输出过多，无法全部朗读。请手动切换到各行查看",
+	"dateTimePicker.previousMonth": "上个月",
+	"dateTimePicker.nextMonth": "下个月",
+	"dateTimePicker.calendar": "日期",
+	"dateTimePicker.hour": "时",
+	"dateTimePicker.minute": "分"
 }

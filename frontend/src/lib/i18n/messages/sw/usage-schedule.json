@@ -97,5 +97,9 @@
 	"request.rejected": "Imekataliwa",
 	"request.stale": "Ombi la zamani — tuma jipya",
 	"request.uncertain": "Haijulikani — msimamizi ahakikishe",
-	"loadMore": "Pakia maombi zaidi"
+	"loadMore": "Pakia maombi zaidi",
+	"actionShelve": "Hifadhi",
+	"actionDelete": "Futa",
+	"deleteWarning": "Tahadhari ya kufuta",
+	"pickerRange": "Chagua muda kati ya {start} na {end}."
 }

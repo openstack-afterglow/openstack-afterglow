@@ -120,5 +120,10 @@
 	"visibility.private": "Private",
 	"mime.folder": "Folder",
 	"terminal.inputAria": "Terminal input",
-	"terminal.tooMuchOutput": "Too much output to announce, navigate to rows manually to read"
+	"terminal.tooMuchOutput": "Too much output to announce, navigate to rows manually to read",
+	"dateTimePicker.previousMonth": "Previous month",
+	"dateTimePicker.nextMonth": "Next month",
+	"dateTimePicker.calendar": "Date",
+	"dateTimePicker.hour": "Hour",
+	"dateTimePicker.minute": "Minute"
 }

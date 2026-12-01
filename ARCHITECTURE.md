@@ -307,6 +307,8 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 인스턴스 상세는 `InstanceDetailPanel`이 하나의 `createInstanceUsageController`를 소유해 생성일 아래 만료일·만료 동작 표시와 header의 기간 연장 modal(`UsageScheduleSection`)이 같은 조회 결과를 공유한다. `#usage-schedule` 알림 링크는 modal을 한 번 열고, 사용 기간 조회 실패는 패널에서 오류와 재시도를 표시해 자동 보류·삭제 대상이 만료 정보 없이 보이지 않게 한다. 인스턴스 상세의 파일 스토리지 접근 권한·Afterglow 정보(union strategy/libraries) 섹션은 제거했으며 해당 backend API는 유지한다.
 
+사용 기간 입력(`UsageScheduleFields`)은 공통 [`DateTimePicker.svelte`](frontend/src/lib/components/ui/DateTimePicker.svelte)로 항상 펼친 달력과 시·분 열을 보인다. 선택 가능 범위는 현재 시각(및 등록 시각)+1분부터, 기존 일정은 현재 만료일의 UTC 한 달력 월 뒤까지이고 새 일정은 생성 시점 기본 만료일까지다. 이 범위는 backend `instance_usage` 연장 상한과 같으며 `usageDraftError`·서버 검증은 그대로 최종 판정한다. 만료 시 동작은 `ToggleGroup` 두 블록(보관/삭제)이고 삭제 선택 시 경고 아이콘 tooltip이 되돌릴 수 없음과 저장소 범위를 설명한다. 생성 화면에서 기본값보다 긴 만료일과 사유를 함께 보내는 경로는 UI에서 더 이상 선택할 수 없다.
+
 볼륨 백업·스냅샷 화면은 이미지 저장소와 같은 원본 볼륨 카드→URL `volume` query 상세 구조다. 카드는 볼륨명(목록에 없으면 삭제된 볼륨과 짧은 ID), 포인트 수, 최신 생성 시각, 자동 정책 상태를 보이고 상세는 toolbar에 목록 복귀와 볼륨명을 두고 그 볼륨의 자동 정책과 포인트별 생성 시각·자동/수동(주기)·전체/증분·생성자·상태를 보인다. 포인트가 없고 열 필터도 없으면 빈 상태 문구만 표시한다. 생성자는 Cinder `user_id`(백업 microversion 3.56, 스냅샷 3.41 명시 요청)를 현재 프로젝트 `projectAuthority.members`로만 이름 해석하고 거절되면 짧은 ID를 표시한다. 자동/수동과 주기는 `auto_backup`의 기존 소유권 분류(정확한 metadata·이름 규칙, prefix 단독 불인정)를 공개한 단일 분류기가 결정한다. 수동 백업 생성은 같은 볼륨의 사용 가능한 전체 백업이 없으면 증분을 막는다. Cinder 스냅샷에는 전체/증분 선택이 없으므로 화면은 copy-on-write 증분만 명시하고 독립 사본은 전체 백업으로 안내한다. 자동 스냅샷 정책 목록은 백업과 같이 `GET /api/v1/volume-snapshots/auto-snapshot/configs`(기존 POST 읽기에서 전환, `{volume_id}` 경로보다 먼저 등록)로 읽어 mutation으로 취급된 POST가 동시 GET을 회수하지 않게 한다.
 
 볼륨 백업·스냅샷 화면의 카드 목록은 복구 지점이 하나 이상 있는 볼륨만 보인다(`listedRecoveryGroups`). 지점이 없는 볼륨은 저장된 자동 정책이 있어도 목록에서 빠지지만, 전체 group 집합은 그대로 유지하므로 `?volume=`·`?auto-backup=` URL(볼륨 목록의 자동 백업 설정 링크 포함)과 생성 직후 상세 이동은 어떤 볼륨이든 열린다. 백업·스냅샷은 볼륨 목록(또는 화면의 생성 버튼)에서 만들면 그때 목록에 나타난다. 목록이 비면 검색어가 없을 때 `backupGroups.empty`/`snapshotGroups.empty`가, 검색 중이면 `page.noMatches`가 표시된다.
@@ -1849,7 +1851,7 @@ openstacksdk `Proxy.request`의 raw `get/put/delete` 기본값은 `raise_exc=Fal
 
 사용자 `/dashboard/network/topology`에서는 저장된 `topology.view`가 없을 때 등각 그리드를 표시한다. 레인 [`GlobalTopology.svelte`](frontend/src/lib/components/GlobalTopology.svelte)와 편집 [`TopologyCanvas.svelte`](frontend/src/lib/components/topology/canvas/TopologyCanvas.svelte)는 기존 선택·편집 동작을 유지하며, `/admin/topology`는 캔버스를 기본으로 `grid` 값을 지원하지 않는다. 그리드의 리소스 버튼은 기존 상세 `SlidePanel`과 인텐트 prefetch를 호출한다.
 
-[`topologyIsoScene.ts`](frontend/src/lib/components/topology/topologyIsoScene.ts)는 같은 `TopologyData`를 사용자 프로젝트의 등각 `IsoScene`으로 변환한다. 외부망 slab 뒤에서 라우터·연결된 서브넷의 망으로 이어진다. 인스턴스/DB/LB는 기본 네트워크에 배치하고 추가 연결, LB 멤버, 할당 Floating IP 경로를 그린다. 명시적 `network_id`가 없으면 유일한 이름이나 고정 IP의 유일한 CIDR 일치만 허용한다. 모호한 주소는 연결선을 그리지 않고 배지에 남긴다. 공유망은 원 소유권을 바꾸지 않고 표현한다.
+[`topologyIsoScene.ts`](frontend/src/lib/components/topology/topologyIsoScene.ts)는 같은 `TopologyData`를 사용자 프로젝트의 등각 `IsoScene`으로 변환한다. 위쪽 오른편을 북쪽으로 두고 인터넷 구름(`internet`) → 외부망 tier → 라우터 행 → 테넌트망 tier 순으로 배치한다. 망마다 slab 북쪽에 스위치 노드(`switch:<networkId>`)가 있으며 인스턴스/DB/LB NIC, 라우터 gateway·interface, Floating IP 경로는 모두 해당 스위치에 연결한다. 라우터는 slab 밖에서 연결한 스위치들의 x 평균 아래에 둔다. 같은 tier의 두 망에만 연결된 워크로드는 greedy path cover로 이웃한 두 slab의 겹침 영역에 놓고, 그 밖의 다중 연결은 첫 망에 두고 모든 스위치로 연결한다. 명시적 `network_id`가 없으면 유일한 이름이나 고정 IP의 유일한 CIDR 일치만 허용한다. 모호한 주소는 연결선을 그리지 않고 배지에 남긴다. 공유망은 원 소유권을 바꾸지 않고 표현하며 인터넷 구름에는 외부망 스위치만 연결한다. 페이지는 스위치 선택을 해당 망 선택으로 처리한다.
 
 공유 [`IsoGridView.svelte`](frontend/src/lib/components/iso/IsoGridView.svelte)는 토폴로지·인스턴스 네트워크·Waygate의 순수 scene 계약을 렌더한다. `layout.ts`의 cell packing·투영·장애물 점수 기반 routing은 scene 변경 시에만 계산하며 pan/zoom은 별도 카메라 상태다. 초기 fit은 데이터 변화에 따라 맞추고 수동 이동 후 일반 refresh로는 바꾸지 않는다. `fitKey`로 scope 변경을 알린다. 경로의 점은 구성 경로를 나타내며 실측 사용량이나 도달성 검증이 아니다. 접근성 경로 목록에도 동일한 의미를 제공하며 일시 정지·reduced motion·문서 비가시성·viewport 교차 상태·96개 packet 한도를 적용한다. 기존 topology/traffic API·정책·mutation은 그대로다.
 
@@ -2321,9 +2323,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f05e02579848d630294454ba25e0527f19da91966e6a5de1f8dbd3833c012801",
-  "reviewed_at": "2026-11-30T20:54:00Z",
-  "summary": "Afterglow 1.32.34 published: entry experience, Valkey Grafana, bounded JWT iat skew. Release OpenSpec receipt archived; no schema or production deployment."
+  "source_sha256": "03c5b4783224023ceb427aefc1a2456ce5c9f9908dff00f5077b69d007d35f8d",
+  "reviewed_at": "2026-12-01T11:45:12Z",
+  "summary": "Usage-period DateTimePicker, expiry-action switch, topology grid switches and Internet chain"
 }
 ```
 <!-- architecture-review:end -->

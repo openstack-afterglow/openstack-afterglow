@@ -6,6 +6,9 @@ import { initLocale } from '$lib/i18n/runtime.svelte';
 import { t } from '$lib/i18n/ns/usage-schedule';
 import type { UsageScheduleInfo } from '$lib/types/instanceUsage';
 import { calendarMonthAfter, fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
+import { chooseExpiryAction, expiryActionButtons, pickDateTime, pickedDateTime } from '$lib/components/ui/__tests__/dateTimePickerHarness';
+
+const EXPIRES = 'usage-schedule-edit-expires';
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), withExperience() { return this; } }));
 vi.mock('$lib/api/client', () => ({
@@ -60,7 +63,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		await ready();
 		const section = container.querySelector('#usage-schedule')!;
 		expect(section.classList.contains('border')).toBe(true);
-		expect(section.querySelectorAll('.alert').length).toBeGreaterThan(0);
+		expect(screen.getByRole('button', { name: t('deleteWarning') })).toBeTruthy();
 		expect(section.querySelector('.alert:not(.alert-flat)')).toBeNull();
 		expect(screen.getByRole('checkbox', { name: t('deleteVolumes') })).toBeTruthy();
 	});
@@ -87,8 +90,8 @@ describe('usage schedule detail with its real controller and fields', () => {
 		render(UsageScheduleSection, props);
 		await ready();
 		await fireEvent.click(screen.getByRole('button', { name: t('extend') }));
-		const expires = document.querySelector<HTMLInputElement>('#usage-schedule-edit-expires')!;
-		expect(expires.value).toBe(toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at)).toISOString()));
+		const expected = toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at)).toISOString());
+		expect(pickedDateTime(EXPIRES)).toBe(expected);
 		expect(saveButton().disabled).toBe(true);
 		expect(screen.getByText(t('reasonRequired'))).toBeTruthy();
 		expect(transport.put).not.toHaveBeenCalled();
@@ -96,7 +99,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(saveButton().disabled).toBe(false);
 		await fireEvent.click(saveButton());
 		await screen.findByText(t('saved'));
-		expect(transport.put.mock.calls[0][1]).toMatchObject({ expires_at: fromLocalDateTime(expires.value), reason: 'Experiment continuation', revision: 'revision-a', delete_volumes: false });
+		expect(transport.put.mock.calls[0][1]).toMatchObject({ expires_at: fromLocalDateTime(expected), reason: 'Experiment continuation', revision: 'revision-a', delete_volumes: false });
 		await fireEvent.click(saveButton());
 		await waitFor(() => expect(transport.put).toHaveBeenCalledTimes(2));
 		expect(transport.put.mock.calls[1][1].revision).toBe('revision-b');
@@ -108,27 +111,29 @@ describe('usage schedule detail with its real controller and fields', () => {
 		const button = screen.getByRole('button', { name: t('extend') });
 		await fireEvent.click(button);
 		await fireEvent.click(button);
-		expect(document.querySelector<HTMLInputElement>('#usage-schedule-edit-expires')!.value)
-			.toBe(toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at)).toISOString()));
+		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at)).toISOString()));
 		expect(screen.getByText(t('reasonFollowup'))).toBeTruthy();
 	});
 
-	it('shortens an active future deadline but refuses dates before enrollment or over the extension cap', async () => {
+	it('shortens an active future deadline and offers nothing before enrollment or over the extension cap', async () => {
 		render(UsageScheduleSection, props);
 		await ready();
-		const input = document.querySelector<HTMLInputElement>('#usage-schedule-edit-expires')!;
-		await fireEvent.input(input, { target: { value: toLocalDateTime('2099-01-15T10:20:00Z') } });
+		const shorter = toLocalDateTime('2099-01-15T10:20:00Z');
+		await pickDateTime(EXPIRES, shorter);
 		expect(saveButton().disabled).toBe(false);
 		await fireEvent.click(saveButton());
 		await screen.findByText(t('saved'));
-		expect(transport.put.mock.calls[0][1].expires_at).toBe(fromLocalDateTime(input.value));
-		await fireEvent.input(input, { target: { value: toLocalDateTime('2099-01-01T10:19:00Z') } });
-		expect(saveButton().disabled).toBe(true);
-		expect(screen.getByText(t('beforeStart'))).toBeTruthy();
-		await fireEvent.input(input, { target: { value: toLocalDateTime('2099-04-01T10:20:00Z') } });
-		expect(screen.getByText(t('extensionLimit'))).toBeTruthy();
-		await fireEvent.submit(screen.getByRole('form', { name: t('edit') }));
-		expect(transport.put).toHaveBeenCalledTimes(1);
+		expect(transport.put.mock.calls[0][1].expires_at).toBe(fromLocalDateTime(shorter));
+		const picker = document.getElementById(EXPIRES)!;
+		await pickDateTime(EXPIRES, toLocalDateTime('2099-01-01T12:00:00Z'));
+		// Enrollment started 2099-01-01T10:20:30Z (19:20 in Seoul): earlier hours that day are not offered.
+		expect(picker.querySelector<HTMLButtonElement>('[data-hour="18"]')!.disabled).toBe(true);
+		expect(picker.querySelector<HTMLButtonElement>('.picker-nav')!.disabled).toBe(true);
+		await fireEvent.click(picker.querySelectorAll<HTMLButtonElement>('.picker-nav')[1]);
+		// The saved 2099-01-15 expiry caps an extension at 2099-02-15 19:20 local.
+		expect(picker.querySelector<HTMLButtonElement>('[data-day="2099-02-15"]')!.disabled).toBe(false);
+		expect(picker.querySelector<HTMLButtonElement>('[data-day="2099-02-16"]')!.disabled).toBe(true);
+		expect(picker.querySelectorAll<HTMLButtonElement>('.picker-nav')[1].disabled).toBe(true);
 	});
 
 	it('shows a pending request separately without changing effective expiry or announcing save success', async () => {
@@ -146,7 +151,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		await screen.findByText(t('pendingSubmitted'), { exact: false });
 		expect(screen.getByText(t('pendingWarning'), { exact: false })).toBeTruthy();
 		expect(screen.queryByText(t('saved'))).toBeNull();
-		expect(document.querySelector<HTMLInputElement>('#usage-schedule-edit-expires')!.value).toBe(toLocalDateTime(schedule().expires_at));
+		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(schedule().expires_at));
 		expect(document.querySelector(`time[datetime=\"${schedule().expires_at}\"]`)).toBeTruthy();
 		expect(screen.getByRole('link', { name: t('reviewTitle') }).getAttribute('href')).toBe('/dashboard/usage#usage-extension-review');
 		expect(onUpdated).not.toHaveBeenCalled();
@@ -166,17 +171,18 @@ describe('usage schedule detail with its real controller and fields', () => {
 	it('requires explicit attached-volume consent and clears it when the action changes', async () => {
 		render(UsageScheduleSection, props);
 		await ready();
-		const action = screen.getByRole('combobox', { name: t('action') });
-		await fireEvent.change(action, { target: { value: 'delete' } });
+		await chooseExpiryAction('usage-schedule-edit', 'delete');
 		const consent = screen.getByRole<HTMLInputElement>('checkbox', { name: t('deleteVolumes') });
 		expect(consent.checked).toBe(false);
-		expect(screen.getByText(t('destructive'))).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: t('deleteWarning') }));
+		expect(screen.getByRole('tooltip').textContent).toContain(t('destructive'));
 		await fireEvent.click(consent);
 		await fireEvent.click(saveButton());
 		await screen.findByText(t('saved'));
 		expect(transport.put.mock.calls[0][1]).toMatchObject({ expiry_action: 'delete', delete_volumes: true });
-		await fireEvent.change(action, { target: { value: 'shelve' } });
-		await fireEvent.change(action, { target: { value: 'delete' } });
+		await chooseExpiryAction('usage-schedule-edit', 'shelve');
+		expect(screen.queryByRole('button', { name: t('deleteWarning') })).toBeNull();
+		await chooseExpiryAction('usage-schedule-edit', 'delete');
 		expect(screen.getByRole<HTMLInputElement>('checkbox', { name: t('deleteVolumes') }).checked).toBe(false);
 	});
 
@@ -212,7 +218,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 			await screen.findByText(t(`state.${state}`));
 			expect(screen.getByText('Native attachment ownership is unverified.')).toBeTruthy();
 			expect(saveButton().disabled).toBe(true);
-			expect(screen.getByRole<HTMLSelectElement>('combobox', { name: t('action') }).disabled).toBe(true);
+			for (const button of Object.values(expiryActionButtons('usage-schedule-edit'))) expect(button.disabled).toBe(true);
 			await fireEvent.submit(screen.getByRole('form', { name: t('edit') }));
 			expect(transport.put).not.toHaveBeenCalled();
 		},

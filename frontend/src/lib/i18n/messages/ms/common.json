@@ -120,5 +120,10 @@
 	"visibility.private": "Peribadi",
 	"mime.folder": "Folder",
 	"terminal.inputAria": "Input terminal",
-	"terminal.tooMuchOutput": "Output terlalu banyak untuk dibacakan sebagai pemberitahuan. Pergi ke baris secara manual untuk membacanya"
+	"terminal.tooMuchOutput": "Output terlalu banyak untuk dibacakan sebagai pemberitahuan. Pergi ke baris secara manual untuk membacanya",
+	"dateTimePicker.previousMonth": "Bulan sebelumnya",
+	"dateTimePicker.nextMonth": "Bulan seterusnya",
+	"dateTimePicker.calendar": "Tarikh",
+	"dateTimePicker.hour": "Jam",
+	"dateTimePicker.minute": "Minit"
 }

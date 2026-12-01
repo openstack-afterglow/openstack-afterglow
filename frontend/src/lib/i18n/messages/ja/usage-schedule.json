@@ -97,5 +97,9 @@
 	"request.rejected": "却下済み",
 	"request.stale": "古い申請 — 再申請してください",
 	"request.uncertain": "結果不明 — 管理者による確認が必要",
-	"loadMore": "申請をさらに読み込む"
+	"loadMore": "申請をさらに読み込む",
+	"actionShelve": "アーカイブ",
+	"actionDelete": "削除",
+	"deleteWarning": "削除時の注意",
+	"pickerRange": "{start}から{end}まで選択できます。"
 }

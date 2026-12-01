@@ -120,5 +120,10 @@
 	"visibility.private": "ব্যক্তিগত",
 	"mime.folder": "ফোল্ডার",
 	"terminal.inputAria": "টার্মিনাল ইনপুট",
-	"terminal.tooMuchOutput": "বিজ্ঞপ্তি হিসেবে পড়ে শোনানোর জন্য আউটপুট অনেক বেশি। পড়তে সারিগুলোতে সরাসরি যান।"
+	"terminal.tooMuchOutput": "বিজ্ঞপ্তি হিসেবে পড়ে শোনানোর জন্য আউটপুট অনেক বেশি। পড়তে সারিগুলোতে সরাসরি যান।",
+	"dateTimePicker.previousMonth": "আগের মাস",
+	"dateTimePicker.nextMonth": "পরের মাস",
+	"dateTimePicker.calendar": "তারিখ",
+	"dateTimePicker.hour": "ঘণ্টা",
+	"dateTimePicker.minute": "মিনিট"
 }

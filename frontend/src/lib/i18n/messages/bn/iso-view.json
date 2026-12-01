@@ -43,5 +43,6 @@
   "kind.externalNetwork": "বাহ্যিক নেটওয়ার্ক",
   "kind.sharedNetwork": "শেয়ার করা নেটওয়ার্ক",
   "kind.internalNetwork": "অভ্যন্তরীণ নেটওয়ার্ক",
-  "status.inactive": "নিষ্ক্রিয়"
+  "status.inactive": "নিষ্ক্রিয়",
+  "kind.switch": "সুইচ"
 }

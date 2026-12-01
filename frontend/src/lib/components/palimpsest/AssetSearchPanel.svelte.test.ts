@@ -15,6 +15,7 @@ import PackagesPage from '../../../routes/palimpsest/packages/+page.svelte';
 import type { ReusableAsset, CloudEnvironment } from '$lib/api/palimpsestAssets';
 import { refreshAuthState } from '$lib/utils/authSession';
 import { defaultUsageDraft, toLocalDateTime } from '$lib/utils/instanceUsage';
+import { chooseExpiryAction, chosenExpiryAction, pickDateTime } from '$lib/components/ui/__tests__/dateTimePickerHarness';
 import { t as commonText } from '$lib/i18n/ns/common';
 import { t as assetText } from '$lib/i18n/ns/palimpsest-assets';
 
@@ -301,7 +302,7 @@ async function catalogCloudForm() {
 
 it('sends the creation-clock calendar-month default, archive and retained volumes from the catalog form', async () => {
   const { submit } = await catalogCloudForm();
-  expect((document.querySelector('#asset-usage-action') as HTMLSelectElement).value).toBe('shelve');
+  expect(chosenExpiryAction('asset-usage')).toBe('shelve');
   expect(screen.queryByRole('checkbox', { name: 'Also permanently delete all attached volumes' })).toBeNull();
   await fireEvent.click(submit);
   expect(assetApi.consume).toHaveBeenCalledWith(identity, expect.any(AbortSignal), 'managed-training', expect.objectContaining({
@@ -309,32 +310,31 @@ it('sends the creation-clock calendar-month default, archive and retained volume
   }));
 });
 
-it('blocks a later catalog deadline without a reason and sends changed deletion consent explicitly', async () => {
+it('offers no catalog deadline past the one-month default and sends a shortened deadline with changed deletion consent', async () => {
   const { submit } = await catalogCloudForm();
-  const later = new Date(defaultUsageDraft().defaultExpiresAt); later.setUTCDate(later.getUTCDate() + 2);
-  await fireEvent.input(document.querySelector('#asset-usage-expires')!, { target: { value: toLocalDateTime(later.toISOString()) } });
-  expect(submit.disabled).toBe(true);
-  await fireEvent.click(submit);
-  expect(assetApi.consume).not.toHaveBeenCalled();
-  await fireEvent.input(document.querySelector('#asset-usage-reason')!, { target: { value: '  Continuing research  ' } });
-  await fireEvent.change(document.querySelector('#asset-usage-action')!, { target: { value: 'delete' } });
+  const after = new Date(defaultUsageDraft().defaultExpiresAt); after.setUTCDate(after.getUTCDate() + 1);
+  await expect(pickDateTime('asset-usage-expires', toLocalDateTime(after.toISOString()))).rejects.toThrow();
+  const sooner = new Date(defaultUsageDraft().defaultExpiresAt); sooner.setUTCDate(sooner.getUTCDate() - 2);
+  await pickDateTime('asset-usage-expires', toLocalDateTime(sooner.toISOString()));
+  expect(document.querySelector('#asset-usage-reason')).toBeNull();
+  await chooseExpiryAction('asset-usage', 'delete');
   const consent = screen.getByRole('checkbox', { name: 'Also permanently delete all attached volumes' }) as HTMLInputElement;
   expect(consent.checked).toBe(false);
   await fireEvent.click(consent);
   expect(submit.disabled).toBe(false);
   await fireEvent.click(submit);
   expect(assetApi.consume).toHaveBeenCalledWith(identity, expect.any(AbortSignal), 'managed-training', expect.objectContaining({
-    usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: 'Continuing research' },
+    usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: '' },
   }));
 });
 
 it('resets catalog consent after changed flavors and immediately drops drafts on same-tick actor ABA', async () => {
   const { modal } = await catalogCloudForm();
-  await fireEvent.change(document.querySelector('#asset-usage-action')!, { target: { value: 'delete' } });
+  await chooseExpiryAction('asset-usage', 'delete');
   await fireEvent.click(screen.getByRole('checkbox', { name: 'Also permanently delete all attached volumes' }));
   await fireEvent.click(within(modal).getByLabelText('Flavor'));
   await fireEvent.click(screen.getByRole('option', { name: /Large CPU/ }));
-  expect((document.querySelector('#asset-usage-action') as HTMLSelectElement).value).toBe('shelve');
+  expect(chosenExpiryAction('asset-usage')).toBe('shelve');
   const current = get(auth);
   auth.set({ ...current, projectId: 'project-b' });
   auth.set(current);
@@ -346,7 +346,7 @@ it('resets catalog consent after changed flavors and immediately drops drafts on
 
 it('reopens the same catalog asset with archive and retained disks after an accepted launch becomes active', async () => {
   const { submit } = await catalogCloudForm();
-  await fireEvent.change(document.querySelector('#asset-usage-action')!, { target: { value: 'delete' } });
+  await chooseExpiryAction('asset-usage', 'delete');
   await fireEvent.click(screen.getByRole('checkbox', { name: 'Also permanently delete all attached volumes' }));
   await fireEvent.click(submit);
   await screen.findByRole('heading', { name: 'Cloud operation #72' });
@@ -359,7 +359,7 @@ it('reopens the same catalog asset with archive and retained disks after an acce
   await vi.waitFor(() => expect((reopen as HTMLButtonElement).disabled).toBe(false));
   await fireEvent.click(reopen);
   const modal = await screen.findByRole('dialog', { name: 'Create cloud instance' });
-  expect((document.querySelector('#asset-usage-action') as HTMLSelectElement).value).toBe('shelve');
+  expect(chosenExpiryAction('asset-usage')).toBe('shelve');
   expect(within(modal).queryByRole('checkbox', { name: 'Also permanently delete all attached volumes' })).toBeNull();
   await vi.waitFor(() => expect(assetApi.resources).toHaveBeenCalledTimes(2));
   await fireEvent.click(within(modal).getByRole('button', { name: 'Create cloud instance' }));
@@ -369,7 +369,7 @@ it('reopens the same catalog asset with archive and retained disks after an acce
 it('rechecks the clock at catalog submission when an explicitly selected deadline expires while idle', async () => {
   const { modal, submit } = await catalogCloudForm();
   const deadline = new Date(Date.now() + 120_000);
-  await fireEvent.input(document.querySelector('#asset-usage-expires')!, { target: { value: toLocalDateTime(deadline.toISOString()) } });
+  await pickDateTime('asset-usage-expires', toLocalDateTime(deadline.toISOString()));
   expect(submit.disabled).toBe(false);
   vi.useFakeTimers({ toFake: ['Date'] });
   try {

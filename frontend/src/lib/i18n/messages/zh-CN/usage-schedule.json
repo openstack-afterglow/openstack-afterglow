@@ -97,5 +97,9 @@
 	"request.rejected": "已拒绝",
 	"request.stale": "申请已过期 — 请重新申请",
 	"request.uncertain": "结果不确定 — 需管理员核对",
-	"loadMore": "加载更多申请"
+	"loadMore": "加载更多申请",
+	"actionShelve": "归档",
+	"actionDelete": "删除",
+	"deleteWarning": "删除操作注意事项",
+	"pickerRange": "可选择 {start} 至 {end}。"
 }

@@ -43,5 +43,6 @@
   "kind.externalNetwork": "Rangkaian luaran",
   "kind.sharedNetwork": "Rangkaian kongsi",
   "kind.internalNetwork": "Rangkaian dalaman",
-  "status.inactive": "Tidak aktif"
+  "status.inactive": "Tidak aktif",
+  "kind.switch": "Suis"
 }

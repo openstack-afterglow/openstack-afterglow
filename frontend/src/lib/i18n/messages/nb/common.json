@@ -120,5 +120,10 @@
 	"visibility.private": "Privat",
 	"mime.folder": "Mappe",
 	"terminal.inputAria": "Terminalinndata",
-	"terminal.tooMuchOutput": "For mye utdata til å lese opp. Naviger manuelt til radene for å lese."
+	"terminal.tooMuchOutput": "For mye utdata til å lese opp. Naviger manuelt til radene for å lese.",
+	"dateTimePicker.previousMonth": "Forrige måned",
+	"dateTimePicker.nextMonth": "Neste måned",
+	"dateTimePicker.calendar": "Dato",
+	"dateTimePicker.hour": "Time",
+	"dateTimePicker.minute": "Minutt"
 }

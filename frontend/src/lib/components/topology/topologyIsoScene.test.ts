@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeFixture, mkNet, P, OTHER } from './canvas/__tests__/fixtures';
-import { topologyIsoScene, topologyPlatformId } from './topologyIsoScene';
+import { TOPOLOGY_INTERNET_ID, topologyIsoScene, topologyPlatformId, topologySwitchId } from './topologyIsoScene';
 import type { TopologyData } from '$lib/types/topology';
 
 const empty: TopologyData = { networks: [], routers: [], instances: [], floating_ips: [] };
@@ -19,7 +19,7 @@ describe('topology isometric adapter', () => {
 		expect(edges.find(({ id }) => id === 'nic:vm-app-01:net-mgmt')?.inactive).toBe(expected === 'off');
 	});
 
-	it('packs a multi-homed workload onto one slab and connects all extra networks', () => {
+	it('packs a 3-homed workload onto one slab and wires every NIC to its network switch', () => {
 		const data = makeFixture();
 		data.instances.find(({ id }) => id === 'vm-db-01')!.is_database = true;
 		const { nodes, platforms, edges } = topologyIsoScene(data, P);
@@ -30,19 +30,52 @@ describe('topology isometric adapter', () => {
 		expect(slab).toMatchObject({ label: 'app-net', sublabel: '10.10.2.0/24' });
 		expect(db.x).toBeGreaterThan(slab.x);
 		expect(db.x).toBeLessThan(slab.x + slab.w);
-		expect(edges.filter(({ from }) => from === db.id).map(({ to }) => to)).toEqual(['network:net-mgmt', 'network:net-web']);
+		expect(edges.filter(({ from }) => from === db.id).map(({ to }) => to)).toEqual(['switch:net-app', 'switch:net-mgmt', 'switch:net-web']);
 	});
 
-	it('bridges the reported external gateway to the router and its tenant networks', () => {
+	it('puts one switch inside every network slab', () => {
+		const { nodes, platforms } = topologyIsoScene(makeFixture(), P);
+		for (const slab of platforms) {
+			const sw = nodes.find(({ id }) => id === topologySwitchId(slab.id.slice('network:'.length)))!;
+			expect(sw).toMatchObject({ kind: 'switch', platformId: slab.id, tone: slab.tone });
+			expect(sw.x).toBeGreaterThan(slab.x);
+			expect(sw.x).toBeLessThan(slab.x + slab.w);
+			expect(sw.y).toBeGreaterThan(slab.y);
+			expect(sw.y).toBeLessThan(slab.y + slab.h);
+		}
+	});
+
+	it('places a dual-homed workload in the overlap of both network slabs', () => {
+		const { nodes, platforms, edges } = topologyIsoScene(makeFixture(), P);
+		const vm = nodes.find(({ id }) => id === 'vm-app-01')!;
+		for (const id of ['net-app', 'net-mgmt']) {
+			const slab = platforms.find((platform) => platform.id === topologyPlatformId(id))!;
+			expect(vm.x).toBeGreaterThan(slab.x);
+			expect(vm.x).toBeLessThan(slab.x + slab.w);
+			expect(vm.y).toBeGreaterThan(slab.y);
+			expect(vm.y).toBeLessThan(slab.y + slab.h);
+		}
+		expect(edges.filter(({ from }) => from === vm.id).map(({ to }) => to)).toEqual(['switch:net-app', 'switch:net-mgmt']);
+	});
+
+	it('chains internet → external switch → router → tenant switches from north to south', () => {
 		const { nodes, platforms, edges } = topologyIsoScene(makeFixture(), P);
 		const gateway = platforms.find(({ id }) => id === 'network:net-pub')!;
-		expect(gateway).toMatchObject({ tone: 'gateway', style: 'slab', y: 0 });
-		expect(nodes.find(({ id }) => id === 'rtr-edge')?.y).toBeGreaterThan(gateway.y);
+		const cloud = nodes.find(({ id }) => id === TOPOLOGY_INTERNET_ID)!;
+		const router = nodes.find(({ id }) => id === 'rtr-edge')!;
+		const web = platforms.find(({ id }) => id === 'network:net-web')!;
+		expect(gateway).toMatchObject({ tone: 'gateway', style: 'slab' });
+		expect(cloud).toMatchObject({ kind: 'internet', interactive: false });
+		expect(cloud.y).toBeLessThan(gateway.y);
+		expect(router.y).toBeGreaterThan(gateway.y + gateway.h);
+		expect(web.y).toBeGreaterThan(router.y);
 		expect(edges).toEqual(expect.arrayContaining([
-			expect.objectContaining({ from: gateway.id, to: 'rtr-edge', label: '203.0.113.10' }),
-			expect.objectContaining({ from: 'rtr-edge', to: 'network:net-web', label: '10.10.1.1' }),
-			expect.objectContaining({ from: 'rtr-edge', to: 'network:net-app', label: '10.10.2.1' }),
+			expect.objectContaining({ from: TOPOLOGY_INTERNET_ID, to: 'switch:net-pub' }),
+			expect.objectContaining({ from: 'switch:net-pub', to: 'rtr-edge', label: '203.0.113.10' }),
+			expect.objectContaining({ from: 'rtr-edge', to: 'switch:net-web', label: '10.10.1.1' }),
+			expect.objectContaining({ from: 'rtr-edge', to: 'switch:net-app', label: '10.10.2.1' }),
 		]));
+		expect(edges.some(({ from, to }) => from === TOPOLOGY_INTERNET_ID && to === 'switch:net-transit')).toBe(false);
 	});
 
 	it('preserves load balancer VIPs and links to VM and address-only members', () => {
@@ -65,7 +98,7 @@ describe('topology isometric adapter', () => {
 		data.floating_ips.push({ id: 'free', port_id: null, fixed_ip_address: null, floating_ip_address: '203.0.113.200', floating_network_id: 'net-pub', status: 'DOWN' });
 		const { nodes, edges } = topologyIsoScene(data, P);
 		expect(nodes.find(({ id }) => id === 'vm-web-01')?.badges).toEqual([{ text: '203.0.113.101', tone: 'external' }]);
-		expect(edges.find(({ id }) => id === 'fip:fip-1')).toMatchObject({ from: 'network:net-pub', to: 'vm-web-01', label: '203.0.113.101' });
+		expect(edges.find(({ id }) => id === 'fip:fip-1')).toMatchObject({ from: 'switch:net-pub', to: 'vm-web-01', label: '203.0.113.101' });
 		expect(nodes.find(({ id }) => id === 'fip:free')).toMatchObject({ platformId: 'network:net-pub', status: 'off', interactive: false });
 		expect(edges.some(({ id }) => id === 'fip:free')).toBe(false);
 	});
@@ -99,10 +132,10 @@ describe('topology isometric adapter', () => {
 			] }],
 		};
 		const scene = topologyIsoScene(data, P, { unresolvedAddress: (value) => `${value} · unresolved` });
-		if (resolved) expect(scene.edges).toMatchObject([{ from: 'vm', to: topologyPlatformId(resolved), label: addr }]);
+		if (resolved) expect(scene.edges.map(({ to, label }) => [to, label])).toEqual([[topologySwitchId('primary'), undefined], [topologySwitchId(resolved), addr]]);
 		else {
-			expect(scene.edges).toHaveLength(0);
-			expect(scene.nodes[0]).toMatchObject({ platformId: 'network:primary', badges: [{ text: `${addr} · unresolved`, tone: 'neutral' }] });
+			expect(scene.edges.map(({ to }) => to)).toEqual([topologySwitchId('primary')]);
+			expect(scene.nodes.find(({ id }) => id === 'vm')).toMatchObject({ platformId: 'network:primary', badges: [{ text: `${addr} · unresolved`, tone: 'neutral' }] });
 		}
 	});
 });

@@ -43,5 +43,6 @@
   "kind.externalNetwork": "외부 네트워크",
   "kind.sharedNetwork": "공유 네트워크",
   "kind.internalNetwork": "내부 네트워크",
-  "status.inactive": "비활성"
+  "status.inactive": "비활성",
+  "kind.switch": "스위치"
 }

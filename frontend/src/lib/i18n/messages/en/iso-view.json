@@ -43,5 +43,6 @@
   "kind.externalNetwork": "External network",
   "kind.sharedNetwork": "Shared network",
   "kind.internalNetwork": "Internal network",
-  "status.inactive": "Inactive"
+  "status.inactive": "Inactive",
+  "kind.switch": "Switch"
 }

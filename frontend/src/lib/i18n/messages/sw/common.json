@@ -120,5 +120,10 @@
 	"visibility.private": "Ya faragha",
 	"mime.folder": "Folda",
 	"terminal.inputAria": "Ingizo la terminali",
-	"terminal.tooMuchOutput": "Matokeo ni mengi mno kutangazwa; nenda kwenye safu mlalo mwenyewe ili kuyasoma"
+	"terminal.tooMuchOutput": "Matokeo ni mengi mno kutangazwa; nenda kwenye safu mlalo mwenyewe ili kuyasoma",
+	"dateTimePicker.previousMonth": "Mwezi uliopita",
+	"dateTimePicker.nextMonth": "Mwezi ujao",
+	"dateTimePicker.calendar": "Tarehe",
+	"dateTimePicker.hour": "Saa",
+	"dateTimePicker.minute": "Dakika"
 }

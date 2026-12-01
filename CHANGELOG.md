@@ -7,6 +7,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 사용 기간 종료일은 직접 입력하지 않고 항상 펼쳐진 달력과 시·분 목록에서 고릅니다. 지금 이후부터, 기존 일정은 현재 만료일의 한 달 뒤까지, 새 일정은 기본 만료일까지만 선택할 수 있으며 선택 가능 범위를 함께 표시합니다.
+- The usage-period end is picked from an always-visible calendar with hour and minute lists instead of being typed. Only times after now can be chosen, up to one month past the current expiry (new schedules: up to the default expiry), and the allowed range is shown next to the picker.
+- 만료 시 동작은 **보관 / 삭제** 두 블록 스위치로 고릅니다. 삭제를 고르면 옆에 경고 아이콘이 나타나며, 마우스를 올리거나 누르면 되돌릴 수 없는 삭제와 저장소 범위 안내를 보여 줍니다.
+- The expiry action is chosen with an **Archive / Delete** two-block switch. Choosing Delete shows a warning icon beside it; hovering or clicking it reveals the irreversible-deletion and storage-scope notes.
+- 토폴로지 그리드의 네트워크마다 스위치가 있고 인스턴스·로드밸런서·라우터·Floating IP는 스위치에 연결됩니다. 오른쪽 위를 북쪽으로 인터넷 → 외부망 스위치 → 라우터 → 내부망 스위치 순서로 배치하며, 두 네트워크에 연결된 인스턴스는 두 네트워크 영역이 겹친 곳에 놓입니다.
+- Each network in the topology grid now has a switch, and instances, load balancers, routers and floating IPs connect to it. With the upper right as north the grid reads Internet → external switch → router → internal switch, and an instance on two networks sits where the two network areas overlap.
+
 ## [1.32.34] - 2026-11-30
 
 ### Added

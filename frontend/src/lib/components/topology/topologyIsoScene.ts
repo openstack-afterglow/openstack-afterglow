@@ -1,11 +1,21 @@
 import type { TopologyData, TopologyIpAddress, TopologyNetwork } from '$lib/types/topology';
-import { packNodes, stackPlatforms } from '../iso/layout';
+import { packNodes } from '../iso/layout';
 import type { IsoEdge, IsoNode, IsoPlatform, IsoScene, IsoStatus, IsoTone } from '../iso/types';
 
 export const topologyPlatformId = (id: string) => `network:${id}`;
+/** Each network slab carries one switch; NICs, the router and the internet uplink attach to it. */
+export const topologySwitchId = (id: string) => `switch:${id}`;
+export const TOPOLOGY_INTERNET_ID = 'internet';
 type DraftNode = Omit<IsoNode, 'x' | 'y'>;
-type SceneText = { unresolvedAddress: (address: string) => string };
+type SceneText = { unresolvedAddress: (address: string) => string; internet?: string; switch?: string };
 type ParsedAddress = { bits: 32 | 128; value: bigint };
+
+/** Overlap strip shared by two adjacent slabs; it holds the workloads attached to both networks. */
+const STRIP = 1.4;
+/** Row reserved at the north edge of every slab for its switch. */
+const SWITCH_ROW = 1.15;
+const ROUTER_GAP = 1.8;
+const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 function statusOf(status?: string | null): IsoStatus {
 	switch (status) {
@@ -53,7 +63,10 @@ function contains(address: ParsedAddress, cidr: string) {
 	return (network.value >> shift) === (address.value >> shift);
 }
 
-/** Read-only diagram: an attachment is drawn only when the API resolves a unique endpoint. */
+/**
+ * Read-only diagram: an attachment is drawn only when the API resolves a unique endpoint.
+ * North is the upper right (−y): internet cloud → external switches → routers → tenant switches.
+ */
 export function topologyIsoScene(data: TopologyData, projectId: string | null, text?: SceneText): IsoScene {
 	const networks = data.networks.filter((network) => network.is_external || network.is_shared || network.project_id === projectId);
 	const netById = new Map(networks.map((network) => [network.id, network]));
@@ -65,6 +78,7 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 	const platforms: IsoPlatform[] = [];
 	const edges: IsoEdge[] = [];
 	const routerBlocks: DraftNode[] = [];
+	const routerLinks = new Map<string, string[]>();
 	const detached: DraftNode[] = [];
 	for (const net of data.networks) {
 		const group = byName.get(net.name) ?? [];
@@ -99,13 +113,15 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 		const gateway = router.external_gateway_network_id;
 		const status = statusOf(router.status);
 		const inactive = status === 'off' || status === 'error';
+		const linked: string[] = [];
 		routerBlocks.push({
 			id: router.id, kind: 'router', tone: 'router', status, label: router.name || router.id,
 			badges: [router.is_ha && 'HA', router.is_distributed && 'DVR', router.enable_snat && 'SNAT']
 				.filter((value): value is string => typeof value === 'string').map((text) => ({ text, tone: 'neutral' })),
 		});
 		if (gateway && netById.get(gateway)?.is_external) {
-			edges.push({ id: `gateway:${router.id}:${gateway}`, from: topologyPlatformId(gateway), to: router.id,
+			linked.push(gateway);
+			edges.push({ id: `gateway:${router.id}:${gateway}`, from: topologySwitchId(gateway), to: router.id,
 				kind: 'link', tone: 'gateway', bidirectional: true, label: router.external_gateway_ips.join(' · ') || undefined, inactive });
 		}
 		const ipsByNet = new Map<string, string[]>();
@@ -121,15 +137,18 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 			ipsByNet.set(netId, ips);
 		}
 		for (const [netId, ips] of ipsByNet) {
-			edges.push({ id: `router:${router.id}:${netId}`, from: router.id, to: topologyPlatformId(netId),
+			linked.push(netId);
+			edges.push({ id: `router:${router.id}:${netId}`, from: router.id, to: topologySwitchId(netId),
 				kind: 'link', tone: 'router', bidirectional: true, inactive, label: [...new Set(ips)].join(' · ') || undefined });
 		}
+		routerLinks.set(router.id, linked);
 	}
 
 	const instanceBlocks = new Map<string, DraftNode>();
 	const lbBlocks = new Map<string, DraftNode>();
 	const ownersByPort = new Map<string, DraftNode>();
 	const ownersByFloatingAddress = new Map<string, Set<DraftNode>>();
+	const homed: { block: DraftNode; attachments: string[] }[] = [];
 	for (const instance of data.instances) {
 		if (instance.project_id && instance.project_id !== projectId) continue;
 		const block: DraftNode = { id: instance.id, kind: instance.is_database ? 'database' : 'instance',
@@ -161,11 +180,38 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 			block.sublabel = first;
 			for (const ip of remaining) block.badges!.push({ text: ip, tone: 'neutral' });
 		}
-		place(block, primary);
-		for (const extra of attachments.slice(1)) {
-			edges.push({ id: `nic:${instance.id}:${extra}`, from: instance.id, to: topologyPlatformId(extra),
-				kind: 'link', tone: tones.get(extra) ?? 'internal', inactive: block.status === 'off' || block.status === 'error', label: addressesByNet.get(extra)?.join(' · ') });
+		const inactive = block.status === 'off' || block.status === 'error';
+		for (const netId of attachments) {
+			edges.push({ id: `nic:${instance.id}:${netId}`, from: instance.id, to: topologySwitchId(netId),
+				kind: 'link', tone: tones.get(netId) ?? 'internal', inactive,
+				label: netId === primary ? undefined : addressesByNet.get(netId)?.join(' · ') });
 		}
+		homed.push({ block, attachments });
+	}
+
+	// Two networks sharing a workload become neighbours whose slabs overlap; the workload sits in the overlap.
+	const external = networks.filter((net) => net.is_external);
+	const tenant = networks.filter((net) => !net.is_external);
+	const pairWeight = new Map<string, number>();
+	for (const { attachments } of homed) {
+		if (attachments.length !== 2) continue;
+		const [a, b] = attachments;
+		if (!!netById.get(a)?.is_external !== !!netById.get(b)?.is_external) continue;
+		pairWeight.set(pairKey(a, b), (pairWeight.get(pairKey(a, b)) ?? 0) + 1);
+	}
+	const externalChains = chainNetworks(external, pairWeight);
+	const tenantChains = chainNetworks(tenant, pairWeight);
+	const adjacent = new Set<string>();
+	for (const chain of [...externalChains, ...tenantChains]) {
+		for (let i = 1; i < chain.length; i++) adjacent.add(pairKey(chain[i - 1].id, chain[i].id));
+	}
+	const strips = new Map<string, DraftNode[]>();
+	for (const { block, attachments } of homed) {
+		const key = attachments.length === 2 ? pairKey(attachments[0], attachments[1]) : '';
+		if (key && adjacent.has(key)) {
+			block.platformId = topologyPlatformId(attachments[0]);
+			strips.set(key, [...(strips.get(key) ?? []), block]);
+		} else place(block, attachments[0]);
 	}
 
 	for (const lb of data.load_balancers ?? []) {
@@ -177,6 +223,10 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 		if (lb.vip_port_id) ownersByPort.set(lb.vip_port_id, block);
 		const netId = lb.vip_network_id && netById.has(lb.vip_network_id) ? lb.vip_network_id : lb.vip_subnet_id ? subnetToNet.get(lb.vip_subnet_id) : undefined;
 		place(block, netId);
+		if (netId && netById.has(netId)) {
+			edges.push({ id: `nic:${lb.id}:${netId}`, from: lb.id, to: topologySwitchId(netId), kind: 'link', tone: tones.get(netId) ?? 'internal',
+				inactive: block.status === 'off' || block.status === 'error' });
+		}
 		for (const member of lb.members) {
 			const instance = member.server_id ? instanceBlocks.get(member.server_id) : undefined;
 			const to = instance?.id ?? `member:${lb.id}:${member.id}`;
@@ -194,7 +244,7 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 	for (const fip of data.floating_ips) {
 		if (fip.project_id && fip.project_id !== projectId) continue;
 		reportedFloatingAddresses.add(fip.floating_ip_address);
-		const external = fip.floating_network_id && netById.get(fip.floating_network_id)?.is_external ? fip.floating_network_id : undefined;
+		const externalNet = fip.floating_network_id && netById.get(fip.floating_network_id)?.is_external ? fip.floating_network_id : undefined;
 		const directOwner = fip.instance_id ? (instanceBlocks.get(fip.instance_id) ?? lbBlocks.get(fip.instance_id)) : undefined;
 		const floatingOwners = ownersByFloatingAddress.get(fip.floating_ip_address);
 		const owner = directOwner ?? (fip.port_id ? ownersByPort.get(fip.port_id) : undefined)
@@ -202,11 +252,11 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 		const status = statusOf(fip.status);
 		if (!owner) {
 			place({ id: `fip:${fip.id}`, kind: 'floating-ip', tone: 'external', size: 'sm', label: fip.floating_ip_address,
-				status, interactive: false }, external);
+				status, interactive: false }, externalNet);
 			continue;
 		}
 		if (!owner.badges?.some(({ text }) => text === fip.floating_ip_address)) owner.badges?.push({ text: fip.floating_ip_address, tone: 'external' });
-		if (external) edges.push({ id: `fip:${fip.id}`, from: topologyPlatformId(external), to: owner.id, kind: 'flow',
+		if (externalNet) edges.push({ id: `fip:${fip.id}`, from: topologySwitchId(externalNet), to: owner.id, kind: 'flow',
 			tone: 'external', directed: true, inactive: status === 'off' || status === 'error', label: fip.floating_ip_address });
 	}
 	const legacyEdgeIds = new Set<string>();
@@ -217,38 +267,147 @@ export function topologyIsoScene(data: TopologyData, projectId: string | null, t
 			const id = `fip-legacy:${instance.id}:${ip.addr}`;
 			if (legacyEdgeIds.has(id)) continue;
 			legacyEdgeIds.add(id);
-			edges.push({ id, from: topologyPlatformId(ip.network_id), to: instance.id,
+			edges.push({ id, from: topologySwitchId(ip.network_id), to: instance.id,
 				kind: 'flow', tone: 'external', directed: true, label: ip.addr });
 		}
 	}
 
-	const packed = networks.map((net) => ({ net, pack: packNodes(scopes.get(net.id)!.length) }));
-	const external = packed.filter(({ net }) => net.is_external);
-	const tenant = packed.filter(({ net }) => !net.is_external);
-	const routerSlots = routerBlocks.map(() => ({ w: 1.6, h: 1.45 }));
-	const detachedSlots = detached.length ? [packNodes(detached.length)] : [];
-	const [externalOrigins, routerOrigins, tenantOrigins, detachedOrigins] = stackPlatforms([
-		external.map(({ pack }) => pack), routerSlots, tenant.map(({ pack }) => pack), detachedSlots,
-	]);
-	function putNetworks(groups: typeof packed, origins: typeof externalOrigins) {
-		for (const [i, { net, pack }] of groups.entries()) {
-			const { x, y } = origins[i];
+	// Lay each tier out relative to its own origin first; routers then align under the switches they join.
+	const externalTier = layoutTier(externalChains, scopes, strips);
+	const tenantTier = layoutTier(tenantChains, scopes, strips);
+	const switchX = new Map([...externalTier.switches, ...tenantTier.switches]);
+	let depth = 0;
+	const cloudY = external.length ? 0.72 : null;
+	if (external.length) depth = 1.6;
+	const externalY = depth;
+	if (external.length) depth += externalTier.height + 1;
+	const routerY = depth;
+	if (routerBlocks.length) depth += 1.6;
+	const tenantY = depth;
+	if (tenant.length) depth += tenantTier.height + 1;
+
+	function putTier(tier: TierLayout, y0: number) {
+		for (const slab of tier.slabs) {
+			const { net } = slab;
 			platforms.push({ id: topologyPlatformId(net.id), label: net.name || net.id,
 				sublabel: net.subnet_details.map(({ cidr }) => cidr).join(' · ') || undefined,
 				kind: net.is_external ? 'external-network' : net.is_shared ? 'shared-network' : 'internal-network',
-				tone: tones.get(net.id)!, style: 'slab', x, y, w: pack.w, h: pack.h });
-			scopes.get(net.id)!.forEach((node, index) => nodes.push({ ...node, x: x + pack.positions[index].x, y: y + pack.positions[index].y }));
+				tone: tones.get(net.id)!, style: 'slab', x: slab.x, y: y0 + slab.y, w: slab.w, h: slab.h });
+			const sw = tier.switches.get(net.id)!;
+			const switchLabel = text?.switch ?? 'Switch';
+			nodes.push({ id: topologySwitchId(net.id), kind: 'switch', tone: tones.get(net.id)!, size: 'sm', label: switchLabel,
+				ariaLabel: `${switchLabel}, ${net.name || net.id}`, platformId: topologyPlatformId(net.id), x: sw.x, y: y0 + sw.y });
+		}
+		for (const placed of tier.nodes) nodes.push({ ...placed.node, x: placed.x, y: y0 + placed.y });
+	}
+	putTier(externalTier, externalY);
+	if (cloudY !== null) {
+		const xs = external.map((net) => switchX.get(net.id)!.x);
+		nodes.push({ id: TOPOLOGY_INTERNET_ID, kind: 'internet', tone: 'external', label: text?.internet ?? 'Internet', interactive: false,
+			x: xs.reduce((sum, x) => sum + x, 0) / xs.length, y: cloudY });
+		for (const net of external) {
+			edges.push({ id: `uplink:${net.id}`, from: TOPOLOGY_INTERNET_ID, to: topologySwitchId(net.id), kind: 'link', tone: 'gateway' });
 		}
 	}
-	putNetworks(external, externalOrigins);
-	for (const [index, block] of routerBlocks.entries()) {
-		const origin = routerOrigins[index];
-		nodes.push({ ...block, x: origin.x + 0.8, y: origin.y + 0.72 });
+	const desired = routerBlocks.map((block, index) => {
+		const xs = (routerLinks.get(block.id) ?? []).map((id) => switchX.get(id)?.x).filter((x): x is number => x !== undefined);
+		return { block, x: xs.length ? xs.reduce((sum, x) => sum + x, 0) / xs.length : index * ROUTER_GAP + 0.8 };
+	}).sort((a, b) => a.x - b.x);
+	let previous = -Infinity;
+	for (const { block, x } of desired) {
+		previous = Math.max(x, previous + ROUTER_GAP);
+		nodes.push({ ...block, x: previous, y: routerY + 0.72 });
 	}
-	putNetworks(tenant, tenantOrigins);
-	if (detachedSlots.length) {
-		const { x, y } = detachedOrigins[0];
-		detached.forEach((node, index) => nodes.push({ ...node, x: x + detachedSlots[0].positions[index].x, y: y + detachedSlots[0].positions[index].y }));
+	putTier(tenantTier, tenantY);
+	if (detached.length) {
+		const pack = packNodes(detached.length);
+		detached.forEach((node, index) => nodes.push({ ...node, x: pack.positions[index].x, y: depth + pack.positions[index].y }));
 	}
 	return { nodes, platforms, edges };
+}
+
+/** Greedy path cover: heavier shared-workload pairs become neighbours, never forming a cycle or a branch. */
+function chainNetworks(tier: TopologyNetwork[], weights: Map<string, number>): TopologyNetwork[][] {
+	const index = new Map(tier.map((net, i) => [net.id, i]));
+	const next = new Map<string, string>();
+	const prev = new Map<string, string>();
+	const root = new Map(tier.map((net) => [net.id, net.id]));
+	const find = (id: string): string => (root.get(id) === id ? id : find(root.get(id)!));
+	const pairs = [...weights.entries()].map(([key, weight]) => ({ ids: key.split('|'), weight }))
+		.filter(({ ids }) => ids.every((id) => index.has(id)))
+		.sort((a, b) => b.weight - a.weight || Math.min(...a.ids.map((id) => index.get(id)!)) - Math.min(...b.ids.map((id) => index.get(id)!)));
+	const degree = new Map<string, number>();
+	for (const { ids: [a, b] } of pairs) {
+		if ((degree.get(a) ?? 0) >= 2 || (degree.get(b) ?? 0) >= 2 || find(a) === find(b)) continue;
+		// Orient so each chain stays a simple list: append to a tail, prepend to a head.
+		let [left, right] = [a, b];
+		if (next.has(left) || prev.has(right)) [left, right] = [b, a];
+		if (next.has(left) || prev.has(right)) continue;
+		next.set(left, right);
+		prev.set(right, left);
+		degree.set(a, (degree.get(a) ?? 0) + 1);
+		degree.set(b, (degree.get(b) ?? 0) + 1);
+		root.set(find(a), find(b));
+	}
+	const byId = new Map(tier.map((net) => [net.id, net]));
+	const chains: TopologyNetwork[][] = [];
+	for (const net of tier) {
+		if (prev.has(net.id)) continue;
+		const chain: TopologyNetwork[] = [];
+		for (let id: string | undefined = net.id; id; id = next.get(id)) chain.push(byId.get(id)!);
+		chains.push(chain);
+	}
+	return chains.sort((a, b) => Math.min(...a.map(({ id }) => index.get(id)!)) - Math.min(...b.map(({ id }) => index.get(id)!)));
+}
+
+type TierSlab = { net: TopologyNetwork; x: number; y: number; w: number; h: number };
+type TierNode = { node: DraftNode; x: number; y: number };
+type TierLayout = { slabs: TierSlab[]; nodes: TierNode[]; switches: Map<string, { x: number; y: number }>; height: number };
+
+/** Place chains in wrapping rows; slabs of one chain overlap by one strip each. Coordinates are tier-relative. */
+function layoutTier(chains: TopologyNetwork[][], scopes: Map<string, DraftNode[]>, strips: Map<string, DraftNode[]>): TierLayout {
+	const slabs: TierSlab[] = [];
+	const placed: TierNode[] = [];
+	const switches = new Map<string, { x: number; y: number }>();
+	const stripHeight = (key: string) => {
+		const count = strips.get(key)?.length ?? 0;
+		return count ? SWITCH_ROW + 0.5 + 1.2 * count : 0;
+	};
+	const planned = chains.map((chain) => {
+		let width = 0;
+		let height = 0;
+		const parts = chain.map((net, j) => {
+			const pack = packNodes(scopes.get(net.id)!.length);
+			const left = j > 0 ? STRIP : 0;
+			const right = j < chain.length - 1 ? STRIP : 0;
+			const leftKey = j > 0 ? pairKey(chain[j - 1].id, net.id) : '';
+			const rightKey = j < chain.length - 1 ? pairKey(net.id, chain[j + 1].id) : '';
+			const h = Math.max(SWITCH_ROW + pack.h, leftKey ? stripHeight(leftKey) : 0, rightKey ? stripHeight(rightKey) : 0);
+			const offset = width - left;
+			width = offset + left + pack.w + right;
+			height = Math.max(height, h);
+			return { net, pack, left, right, rightKey, h, offset };
+		});
+		return { parts, width, height };
+	});
+	const rowWidth = Math.max(10, Math.sqrt(planned.reduce((area, { width, height }) => area + (width + 1) * (height + 1), 0)));
+	let x = 0;
+	let y = 0;
+	let rowHeight = 0;
+	for (const { parts, width, height } of planned) {
+		if (x && x + width > rowWidth) {
+			y += rowHeight + 1;
+			x = rowHeight = 0;
+		}
+		for (const { net, pack, left, right, rightKey, h, offset } of parts) {
+			const sx = x + offset;
+			slabs.push({ net, x: sx, y, w: left + pack.w + right, h });
+			switches.set(net.id, { x: sx + left + pack.w / 2, y: y + 0.75 });
+			scopes.get(net.id)!.forEach((node, i) => placed.push({ node, x: sx + left + pack.positions[i].x, y: y + SWITCH_ROW + pack.positions[i].y }));
+			(rightKey ? strips.get(rightKey) ?? [] : []).forEach((node, i) => placed.push({ node, x: sx + left + pack.w + STRIP / 2, y: y + SWITCH_ROW + 0.85 + 1.2 * i }));
+		}
+		x += width + 1;
+		rowHeight = Math.max(rowHeight, height);
+	}
+	return { slabs, nodes: placed, switches, height: rowHeight ? y + rowHeight : 0 };
 }

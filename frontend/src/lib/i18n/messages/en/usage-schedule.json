@@ -97,5 +97,9 @@
 	"request.rejected": "Rejected",
 	"request.stale": "Stale — submit a fresh request",
 	"request.uncertain": "Uncertain — administrator reconciliation required",
-	"loadMore": "Load more requests"
+	"loadMore": "Load more requests",
+	"actionShelve": "Archive",
+	"actionDelete": "Delete",
+	"deleteWarning": "Delete action warning",
+	"pickerRange": "Choose a time from {start} to {end}."
 }

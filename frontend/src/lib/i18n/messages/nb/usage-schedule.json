@@ -97,5 +97,9 @@
 	"request.rejected": "Avvist",
 	"request.stale": "Foreldet — send en ny forespørsel",
 	"request.uncertain": "Usikkert — administrator må avklare",
-	"loadMore": "Last inn flere forespørsler"
+	"loadMore": "Last inn flere forespørsler",
+	"actionShelve": "Arkiver",
+	"actionDelete": "Slett",
+	"deleteWarning": "Advarsel om sletting",
+	"pickerRange": "Velg et tidspunkt fra {start} til {end}."
 }

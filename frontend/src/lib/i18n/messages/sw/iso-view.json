@@ -43,5 +43,6 @@
   "kind.externalNetwork": "Mtandao wa nje",
   "kind.sharedNetwork": "Mtandao shirikishi",
   "kind.internalNetwork": "Mtandao wa ndani",
-  "status.inactive": "Haifanyi kazi"
+  "status.inactive": "Haifanyi kazi",
+  "kind.switch": "Swichi"
 }

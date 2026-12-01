@@ -120,5 +120,10 @@
 	"visibility.private": "非公開",
 	"mime.folder": "フォルダー",
 	"terminal.inputAria": "ターミナル入力",
-	"terminal.tooMuchOutput": "出力が多すぎるため読み上げられません。行を移動して手動で読んでください"
+	"terminal.tooMuchOutput": "出力が多すぎるため読み上げられません。行を移動して手動で読んでください",
+	"dateTimePicker.previousMonth": "前の月",
+	"dateTimePicker.nextMonth": "次の月",
+	"dateTimePicker.calendar": "日付",
+	"dateTimePicker.hour": "時",
+	"dateTimePicker.minute": "分"
 }

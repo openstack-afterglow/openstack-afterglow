@@ -27,6 +27,7 @@ export type IsoTone =
 export type IsoNodeKind =
 	| 'instance'
 	| 'router'
+	| 'switch'
 	| 'loadbalancer'
 	| 'database'
 	| 'gateway'

@@ -43,5 +43,6 @@
   "kind.externalNetwork": "外部网络",
   "kind.sharedNetwork": "共享网络",
   "kind.internalNetwork": "内部网络",
-  "status.inactive": "未启用"
+  "status.inactive": "未启用",
+  "kind.switch": "交换机"
 }
