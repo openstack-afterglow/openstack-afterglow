@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_BETA_FEATURES } from '$lib/stores/betaFeatures';
 import { adminNavSections, allNavItems, isNavSectionActive } from './nav';
 import { initLocale } from '$lib/i18n/runtime.svelte';
-import { isProjectAgnosticPath } from './routes';
+import { derivePageTitle, isProjectAgnosticPath } from './routes';
 
 beforeEach(() => initLocale('ko'));
 afterEach(() => initLocale('ko'));
@@ -58,6 +58,7 @@ describe('allNavItems service inheritance', () => {
 
   it.each([
     ['/admin/drover', '/admin/containers'],
+    ['/admin/usage-requests', '/admin/instances'],
     ['/admin/drover/templates', '/admin/containers'],
     ['/admin/system-info', '/admin/services'],
     ['/admin/drover/cluster-1', '/admin/containers'],
@@ -81,6 +82,14 @@ describe('allNavItems service inheritance', () => {
       expect(adminItems.find(item => item.href === href)).toMatchObject({ sectionKey: 'sections.identity', service: null });
       expect(userItems.some(item => item.href === href)).toBe(false);
     }
+  });
+
+  it('exposes usage period approvals next to instances only in administrator navigation', () => {
+    const items = allNavItems(true, DEFAULT_BETA_FEATURES);
+    const index = items.findIndex(item => item.href === '/admin/instances');
+    expect(items[index + 1]).toMatchObject({ href: '/admin/usage-requests', sectionKey: 'sections.compute', label: '사용 기간 승인' });
+    expect(derivePageTitle('/admin/usage-requests')).toBe('사용 기간 승인');
+    expect(allNavItems(false, DEFAULT_BETA_FEATURES).some(item => item.href === '/admin/usage-requests')).toBe(false);
   });
 
   it('exposes system information only in the administrator System category', () => {

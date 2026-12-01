@@ -356,12 +356,13 @@ async def test_private_inventory_forwards_search_without_changing_scope(monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("long_schedule", [False, True])
 async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service_scope(
-    catalog_db, layer_provider, monkeypatch
+    catalog_db, layer_provider, monkeypatch, long_schedule
 ):
     from fakeredis.aioredis import FakeRedis
 
-    from app.services import flavor_eligibility
+    from app.services import flavor_eligibility, instance_usage, instance_usage_governance
     from app.services.work_dispatcher import WorkDispatcher
 
     state, connection = layer_provider
@@ -370,6 +371,8 @@ async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service
     monkeypatch.setattr(consume, "current_writer", AsyncMock())
     monkeypatch.setattr(consume, "require_action", AsyncMock())
     monkeypatch.setattr(flavor_eligibility, "release_admission", AsyncMock())
+    submit = AsyncMock()
+    monkeypatch.setattr(instance_usage_governance, "submit_creation_request", submit)
     state["shares"]["catalog-root"] = {
         "id": "catalog-root",
         "name": "catalog-root",
@@ -432,13 +435,17 @@ async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service
     await dispatcher.__aenter__()
     await dispatcher.publish([f"consume:{consume_id}"])
     claim = await dispatcher.claim(90)
+    requester = {"project_id": PROVIDER_PROJECT, "user_id": "catalog-user"}
+    requested = catalog.UsageScheduleRequest.model_validate(
+        {"expires_at": "2099-01-01T00:00:00Z", "reason": "Long environment run"} if long_schedule else {}
+    )
     spec = SimpleNamespace(
         revision=snapshot["revision"],
         server_name="catalog-caller",
         flavor_id="catalog-flavor",
         network_id="catalog-network",
         ssh_username="ubuntu",
-        usage_schedule=catalog.UsageScheduleRequest(),
+        usage_schedule=requested,
     )
     try:
         await consume._execute(
@@ -448,7 +455,7 @@ async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service
             caller,
             share,
             object(),
-            {},
+            requester,
             profile.id,
             spec,
             snapshot["artifacts"],
@@ -467,6 +474,19 @@ async def test_caller_dispatcher_runs_real_consume_and_sql_with_distinct_service
         assert metadata["afterglow_usage_source"] == "created"
         assert metadata["afterglow_usage_action"] == "shelve"
         assert metadata["afterglow_usage_delete_volumes"] == "false"
+        schedule = instance_usage.parse_schedule({"id": stored.server_id, "metadata": metadata})
+        assert (
+            schedule.expires_at
+            == instance_usage.calendar_month_after(instance_usage.aware_timestamp(schedule.starts_at)).isoformat()
+        )
+        if long_schedule:
+            submit.assert_awaited_once()
+            _, instance_id, _, intent, actor = submit.await_args.args
+            assert instance_id == stored.server_id and actor == requester
+            assert intent.expires_at == requested.expires_at and intent.revision == schedule.revision
+            assert schedule.reason == requested.reason
+        else:
+            submit.assert_not_awaited()
         assert state["unexpected"] == []
     finally:
         await redis.close()

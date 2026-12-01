@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -608,6 +609,30 @@ async def test_vm_create_first_native_create_contains_validated_schedule(create_
     assert schedule.expiry_action == action and schedule.delete_volumes is delete_volumes
     assert schedule.reason == "scheduled study" and schedule.source == "created" and schedule.state == "active"
     assert state["reservations"] == set()
+
+
+@pytest.mark.asyncio
+async def test_vm_create_long_schedule_passes_default_revision_to_system_submission(create_cloud, monkeypatch):
+    from app.services import instance_usage, instance_usage_governance
+
+    conn, arguments, state, *_ = create_cloud
+    requested_expiry = datetime.now(UTC).replace(microsecond=0) + timedelta(days=90)
+    reason = "Long model evaluation"
+    submit = AsyncMock()
+    monkeypatch.setattr(instance_usage_governance, "submit_creation_request", submit)
+    result = await request_project_server_create(
+        conn, **arguments, usage_schedule={"expires_at": requested_expiry.isoformat(), "reason": reason}
+    )
+    schedule = instance_usage.parse_schedule({"id": result["id"], "metadata": state["create_bodies"][0]["metadata"]})
+    assert datetime.fromisoformat(schedule.expires_at) == instance_usage.calendar_month_after(
+        datetime.fromisoformat(schedule.starts_at)
+    )
+    assert schedule.reason == reason
+    submit.assert_awaited_once()
+    _, instance_id, _, intent, requester = submit.await_args.args
+    assert instance_id == result["id"]
+    assert intent.revision == schedule.revision and intent.expires_at == requested_expiry
+    assert requester == {"user_id": arguments["user_id"], "project_id": arguments["project_id"]}
 
 
 @pytest.mark.asyncio

@@ -120,7 +120,7 @@
 	}
 	async function review(request: UsageExtensionRequest, decision: 'approve' | 'reject') {
 		const value = owner();
-		if (!confirmed || busy || loading || !value.token || !eligible(value) || !request.can_review || request.status !== 'pending'
+		if (!confirmed || busy || loading || !value.token || !eligible(value) || request.approval !== 'domain' || !request.can_review || request.status !== 'pending'
 			|| !requests?.some(row => row.id === request.id && row.revision === request.revision)) return;
 		busy = true; mutationError = ''; notice = '';
 		abort = new AbortController();
@@ -130,7 +130,7 @@
 				{ signal: abort.signal, replayOnUnauthorized: false });
 			if (!current(value)) return;
 			if (result.id !== request.id || result.project_id !== request.project_id || result.domain_id !== request.domain_id
-				|| result.instance_id !== request.instance_id || !result.revision
+				|| result.instance_id !== request.instance_id || result.approval !== 'domain' || !result.revision
 				|| !['applying', 'approved', 'rejected', 'stale', 'uncertain'].includes(result.status)) throw new Error('Request scope mismatch');
 			requests = requests!.map(row => row.id === result.id ? result : row);
 			notice = ['approved', 'rejected'].includes(result.status) ? t('reviewSaved') : '';
@@ -198,7 +198,10 @@
 		<article class="min-w-0 space-y-3 border-t border-line pt-4" aria-label={request.instance_name || request.instance_id}>
 			<div class="flex flex-wrap items-start justify-between gap-2">
 				<div class="min-w-0"><h3 class="break-words text-sm font-semibold text-ink-0">{request.instance_name || request.instance_id}</h3><p class="break-all text-xs text-ink-2">{request.instance_id}</p></div>
-				<Pill tone={request.status === 'approved' ? 'success' : ['uncertain', 'stale'].includes(request.status) ? 'danger' : 'neutral'} class="max-w-full whitespace-normal">{t(`request.${request.status}`)}</Pill>
+				<div class="flex flex-wrap gap-2">
+					<Pill tone="neutral" class="max-w-full whitespace-normal">{t(request.approval === 'system' ? 'approvalSystem' : 'approvalDomain')}</Pill>
+					<Pill tone={request.status === 'approved' ? 'success' : ['uncertain', 'stale'].includes(request.status) ? 'danger' : 'neutral'} class="max-w-full whitespace-normal">{t(`request.${request.status}`)}</Pill>
+				</div>
 			</div>
 			<dl class="grid min-w-0 gap-3 text-sm md:grid-cols-2">
 				<div><dt class="text-ink-2">{t('requestProject')}</dt><dd class="break-all text-ink-0">{request.project_id}</dd></div>
@@ -206,7 +209,7 @@
 				<div><dt class="text-ink-2">{t('requestedExpiry')}</dt><dd class="tabular-nums text-ink-0"><time datetime={request.expires_at}>{date(request.expires_at)}</time></dd></div>
 				<div><dt class="text-ink-2">{t('requestReason')}</dt><dd class="whitespace-pre-wrap text-ink-0">{request.reason}</dd></div>
 			</dl>
-			{#if request.can_review && request.status === 'pending'}
+			{#if request.approval === 'domain' && request.can_review && request.status === 'pending'}
 				<div class="flex flex-wrap gap-2">
 					<Button class="min-h-11 max-w-full whitespace-normal" disabled={busy || loading || !confirmed} onclick={() => void review(request, 'approve')}>{t('approve')}</Button>
 					<Button variant="secondary" class="min-h-11 max-w-full whitespace-normal" disabled={busy || loading || !confirmed} onclick={() => void review(request, 'reject')}>{t('reject')}</Button>

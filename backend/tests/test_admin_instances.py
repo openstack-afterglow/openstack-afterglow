@@ -334,7 +334,11 @@ async def test_admin_gpu_only_has_userdata_without_layer_health_or_metadata(admi
             wraps=cloudinit.generate_userdata,
         ) as mock_generate,
     ):
-        resp = await admin_client.post("/api/v1/admin/instances/async", json=_BASE_PAYLOAD)
+        expiry = "2099-01-01T00:00:00+00:00"
+        resp = await admin_client.post(
+            "/api/v1/admin/instances/async",
+            json={**_BASE_PAYLOAD, "usage_schedule": {"expires_at": expiry, "reason": "Admin-approved evaluation"}},
+        )
 
     assert resp.status_code == 200, resp.text
     mock_generate.assert_called_once()
@@ -342,3 +346,4 @@ async def test_admin_gpu_only_has_userdata_without_layer_health_or_metadata(admi
     create_kwargs = mock_create_server.call_args.kwargs
     assert create_kwargs["userdata"] is not None
     assert not any(key.startswith("union_") for key in create_kwargs["metadata"])
+    assert create_kwargs["metadata"]["afterglow_usage_expires_at"] == expiry

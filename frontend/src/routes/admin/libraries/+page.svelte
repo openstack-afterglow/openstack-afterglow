@@ -1460,7 +1460,7 @@
                 <section class="min-w-0 space-y-3 md:col-span-2" aria-label={usageText('title')}>
                   <h3 class="text-sm font-semibold">{usageText('title')}</h3>
                   <p class="text-sm text-ink-2">{usageText('required')}</p>
-                  <UsageScheduleFields value={dockerfileUsage} onchange={(value) => dockerfileUsage = value} disabled={importSubmitting} idPrefix="dockerfile-usage" />
+                  <UsageScheduleFields admin value={dockerfileUsage} onchange={(value) => dockerfileUsage = value} disabled={importSubmitting} idPrefix="dockerfile-usage" />
                 </section>
               {/if}
             </div>
@@ -1768,7 +1768,7 @@
                       <section class="min-w-0 space-y-3 md:col-span-2" aria-label={usageText('title')}>
                         <h3 class="text-sm font-semibold">{usageText('title')}</h3>
                         <p class="text-sm text-ink-2">{usageText('required')}</p>
-                        <UsageScheduleFields value={historyUsage} onchange={(value) => historyUsage = value} disabled={historyConsumeSubmitting} idPrefix="history-usage" />
+                        <UsageScheduleFields admin value={historyUsage} onchange={(value) => historyUsage = value} disabled={historyConsumeSubmitting} idPrefix="history-usage" />
                       </section>
                     {/if}
                     {#if historyConsumeError}<div class="md:col-span-2"><Alert tone="danger">{historyConsumeError}</Alert></div>{/if}

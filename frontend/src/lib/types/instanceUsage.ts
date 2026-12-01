@@ -45,6 +45,7 @@ export interface UsageExtensionRequest {
 	schedule_revision: string;
 	policy_revision: string;
 	revision: string;
+	approval: 'domain' | 'system';
 	status: 'pending' | 'applying' | 'approved' | 'rejected' | 'stale' | 'uncertain';
 	reviewed_by: string | null;
 	reviewed_at: string | null;

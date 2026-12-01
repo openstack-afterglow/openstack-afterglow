@@ -63,6 +63,7 @@
 	"items.loadBalancers": "Bộ cân bằng tải",
 	"items.securityGroups": "Nhóm bảo mật",
 	"items.allInstances": "Tất cả phiên bản máy",
+	"items.usageRequests": "Phê duyệt thời hạn sử dụng",
 	"items.flavors": "Cấu hình phiên bản",
 	"items.hypervisors": "Trình giám sát máy ảo",
 	"items.allVolumes": "Tất cả ổ đĩa",

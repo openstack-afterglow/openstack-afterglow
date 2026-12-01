@@ -1,8 +1,9 @@
-"""Native schedules and durable, domain-governed extension approvals."""
+"""Native schedules and durable domain and system extension approvals."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.encoders import jsonable_encoder
@@ -143,11 +144,36 @@ async def review_extension_request(
     token_info: dict = Depends(get_token_info),
 ):
     result = await governance.review_request(conn, token_info, request_id, req)
+    return await _record_review(conn, token_info, req, result)
+
+
+@admin_router.get("/usage-extension-requests")
+async def get_system_extension_requests(
+    status: Literal["pending", "all"] = "pending",
+    limit: int = Query(50, ge=1, le=100),
+    cursor: str | None = None,
+    conn=Depends(get_admin_os_conn),
+):
+    return await governance.list_system_requests(conn, status=status, limit=limit, cursor=cursor)
+
+
+@admin_router.post("/usage-extension-requests/{request_id}/review")
+async def review_system_extension_request(
+    request_id: str,
+    req: UsageExtensionReview,
+    conn=Depends(get_admin_os_conn),
+    token_info: dict = Depends(get_token_info),
+):
+    result = await governance.review_request(conn, token_info, request_id, req, system_admin=True)
+    return await _record_review(conn, token_info, req, result)
+
+
+async def _record_review(conn, token_info, req, result):
     if result["status"] == "approved":
         await invalidate(f"afterglow:nova:{result['project_id']}:instances")
         await invalidate(f"afterglow:nova:{result['project_id']}:servers")
     await rec(
-        token_info,
+        {**token_info, "project_id": result["project_id"]},
         conn,
         resource_type="instance",
         resource_id=result["instance_id"],
@@ -164,12 +190,14 @@ async def get_usage_schedule(instance_id: str, conn=Depends(get_os_conn)):
     return usage.parse_schedule(await read_server(conn, instance_id))
 
 
-async def _change(conn, instance_id, req, token_info, *, extend: bool):
+async def _change(conn, instance_id, req, token_info, *, extend: bool, system_admin: bool = False):
     server = await read_server(conn, instance_id)
     if not extend:
         # A schedule can stop or delete the VM at expiry; extension only prolongs it.
         ensure_server_not_waygate_managed(server)
-    schedule = await governance.change_schedule(conn, server, req, token_info, extension_only=extend)
+    schedule = await governance.change_schedule(
+        conn, server, req, token_info, extension_only=extend, system_admin=system_admin
+    )
     if isinstance(schedule, dict) and schedule.get("status") == "pending":
         await rec(
             token_info,
@@ -245,7 +273,7 @@ async def update_admin_usage_schedule(
     token_info: dict = Depends(get_token_info),
 ):
     async with _admin_target(executor, instance_id, token_info) as conn:
-        return await _change(conn, instance_id, req, token_info, extend=False)
+        return await _change(conn, instance_id, req, token_info, extend=False, system_admin=True)
 
 
 @admin_router.post("/instances/{instance_id}/usage-schedule/extend", response_model=UsageScheduleInfo)
@@ -256,4 +284,4 @@ async def extend_admin_usage_schedule(
     token_info: dict = Depends(get_token_info),
 ):
     async with _admin_target(executor, instance_id, token_info) as conn:
-        return await _change(conn, instance_id, req, token_info, extend=True)
+        return await _change(conn, instance_id, req, token_info, extend=True, system_admin=True)

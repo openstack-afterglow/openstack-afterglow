@@ -57,13 +57,15 @@ describe('native usage policy presentation', () => {
 		expect(usageDraftError(draft, schedule.expires_at, now, schedule.starts_at)).toBeNull();
 	});
 
-	it('caps each extension at one UTC calendar month from the effective expiry', () => {
+	it('accepts extensions beyond a UTC calendar month only with a reason', () => {
 		const draft = scheduleDraft(schedule);
 		draft.reason = 'Research continues';
 		draft.expiresLocal = toLocalDateTime('2026-03-28T12:34:00Z');
 		expect(usageDraftError(draft, schedule.expires_at, now)).toBeNull();
 		draft.expiresLocal = toLocalDateTime('2026-03-28T12:35:00Z');
-		expect(usageDraftError(draft, schedule.expires_at, now)).toBe('extensionLimit');
+		expect(usageDraftError(draft, schedule.expires_at, now)).toBeNull();
+		draft.reason = '';
+		expect(usageDraftError(draft, schedule.expires_at, now)).toBe('reasonRequired');
 		draft.expiresLocal = toLocalDateTime('2026-01-31T12:34:00Z');
 		expect(usageDraftError(draft, schedule.expires_at, now - 60000, schedule.starts_at)).toBe('beforeStart');
 		draft.expiresLocal = toLocalDateTime('2026-01-31T12:33:00Z');

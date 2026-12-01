@@ -275,7 +275,7 @@ function applyCloudInitPreset(event: Event) {
 	<section class="mb-6 space-y-4 border-b border-line pb-6" aria-labelledby="create-usage-title">
 		<h3 id="create-usage-title" class="text-sm font-semibold text-ink-0">{tu('title')}</h3>
 		<p class="text-sm leading-relaxed text-ink-2">{tu('required')}</p>
-		<UsageScheduleFields value={$wizard.usageSchedule} onchange={(usageSchedule) => wizard.update(w => ({ ...w, usageSchedule }))} idPrefix="create-usage" />
+		<UsageScheduleFields admin={s.adminMode} value={$wizard.usageSchedule} onchange={(usageSchedule) => wizard.update(w => ({ ...w, usageSchedule }))} idPrefix="create-usage" />
 	</section>
 {/if}
 

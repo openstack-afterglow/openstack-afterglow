@@ -63,6 +63,7 @@
 	"items.loadBalancers": "Lastbalanserere",
 	"items.securityGroups": "Sikkerhetsgrupper",
 	"items.allInstances": "Alle instanser",
+	"items.usageRequests": "Godkjenning av bruksperioder",
 	"items.flavors": "Instansspesifikasjoner",
 	"items.hypervisors": "Hypervisorer",
 	"items.allVolumes": "Alle volumer",

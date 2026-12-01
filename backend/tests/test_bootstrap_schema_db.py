@@ -10,7 +10,7 @@ import os
 from datetime import datetime
 
 import pytest
-from sqlalchemy import inspect, select, text
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from scripts.baseline_migrations import MigrationLedgerError
@@ -104,19 +104,18 @@ async def _seed_governance_rows(engine, metadata):
         )
 
 
-async def _governance_snapshot(engine, metadata):
+async def _governance_snapshot(engine):
     async with engine.connect() as conn:
         rows = {}
         ddl = {}
         for name in _GOVERNANCE_TABLES:
-            table = metadata.tables[name]
-            rows[name] = [dict(row) for row in (await conn.execute(select(table))).mappings()]
+            rows[name] = [dict(row) for row in (await conn.execute(text(f"SELECT * FROM `{name}`"))).mappings()]
             ddl[name] = (await conn.exec_driver_sql(f"SHOW CREATE TABLE `{name}`")).one()[1]
         return rows, ddl
 
 
 @pytest.mark.parametrize("existing_governance", [False, True], ids=["fresh", "existing-sql108"])
-async def test_canonical_bootstrap_creates_sql108_and_repeats_without_changing_rows(
+async def test_canonical_bootstrap_upgrades_legacy_approval_and_repeats_without_changing_rows(
     canonical_schema, existing_governance
 ):
     url, engine, metadata = canonical_schema
@@ -125,7 +124,7 @@ async def test_canonical_bootstrap_creates_sql108_and_repeats_without_changing_r
             for statement in load_sql108():
                 await conn.exec_driver_sql(statement)
         await _seed_governance_rows(engine, metadata)
-        before = await _governance_snapshot(engine, metadata)
+        before, _ = await _governance_snapshot(engine)
 
     # No metadata override: exercise the exact canonical SQL106/107/108 path
     # used by deployment, including registered-model creation and schema lock.
@@ -143,14 +142,15 @@ async def test_canonical_bootstrap_creates_sql108_and_repeats_without_changing_r
         }
 
     if existing_governance:
-        assert await _governance_snapshot(engine, metadata) == before
+        before["instance_usage_extension_requests"][0]["approval"] = "domain"
+        assert (await _governance_snapshot(engine))[0] == before
     else:
         await _seed_governance_rows(engine, metadata)
-        before = await _governance_snapshot(engine, metadata)
+    before = await _governance_snapshot(engine)
     assert len(before[0]["instance_usage_policies"]) == 1
     assert len(before[0]["instance_usage_extension_requests"]) == 1
     assert await bootstrap_database(url) is False
-    assert await _governance_snapshot(engine, metadata) == before
+    assert await _governance_snapshot(engine) == before
 
 
 async def test_read_only_verifier_rejects_missing_and_incompatible_schema_without_repair(canonical_schema):
@@ -161,17 +161,17 @@ async def test_read_only_verifier_rejects_missing_and_incompatible_schema_withou
         assert await conn.run_sync(lambda sync: inspect(sync).get_table_names()) == []
     await bootstrap_database(url)
     await _seed_governance_rows(engine, metadata)
-    before = await _governance_snapshot(engine, metadata)
+    before = await _governance_snapshot(engine)
     await verify_database(url)
-    assert await _governance_snapshot(engine, metadata) == before
+    assert await _governance_snapshot(engine) == before
     async with engine.begin() as conn:
         await conn.exec_driver_sql(
             "ALTER TABLE instance_usage_extension_requests DROP INDEX idx_instance_usage_request_target"
         )
-    incompatible = await _governance_snapshot(engine, metadata)
+    incompatible = await _governance_snapshot(engine)
     with pytest.raises(MigrationLedgerError):
         await verify_database(url)
-    assert await _governance_snapshot(engine, metadata) == incompatible
+    assert await _governance_snapshot(engine) == incompatible
 
 
 @pytest.mark.parametrize(
@@ -206,11 +206,11 @@ async def test_canonical_bootstrap_refuses_incompatible_sql108_without_repairing
     await _seed_governance_rows(engine, metadata)
     async with engine.begin() as conn:
         await conn.exec_driver_sql(incompatible_ddl)
-    before = await _governance_snapshot(engine, metadata)
+    before = await _governance_snapshot(engine)
 
     with pytest.raises(MigrationLedgerError, match=error):
         await bootstrap_database(url)
 
     # CREATE IF NOT EXISTS must not disguise an incompatible existing schema;
     # rejection must leave the original rows and incompatible DDL intact.
-    assert await _governance_snapshot(engine, metadata) == before
+    assert await _governance_snapshot(engine) == before

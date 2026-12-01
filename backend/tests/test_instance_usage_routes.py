@@ -7,8 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.api.common import activity_recorder
 from app.api.compute import instances, usage_schedules
 from app.api.identity import admin_instances
 from app.models.compute import FlavorInfo
@@ -287,6 +290,81 @@ async def test_required_schedule_rejected_before_allocation(admin_client, monkey
     assert response.status_code == 422
     placement.assert_not_awaited()
     allocation.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ROUTES[:2])
+@pytest.mark.parametrize("submission_fails", [False, True])
+async def test_user_create_long_schedule_defaults_and_submits_without_rollback(
+    client, mock_conn, usage_cloud, governance_store, monkeypatch, route, submission_fails
+):
+    from app.services import flavor_eligibility
+    from tests.test_instances import make_instance
+
+    expiry = usage.calendar_month_after(NOW) + timedelta(days=2)
+    reason = "Experiments need two extra days"
+    flavor = FlavorInfo(id="small", name="small", vcpus=2, ram=4096, disk=0)
+
+    def create(_conn, **kwargs):
+        usage_cloud.name = kwargs["name"]
+        usage_cloud.metadata = kwargs["metadata"]
+        return make_instance(INSTANCE)
+
+    observed_activity = AsyncMock()
+    rollback = MagicMock()
+    monkeypatch.setattr(
+        flavor_eligibility, "admit_flavor", AsyncMock(return_value=SimpleNamespace(gpu_requested=False))
+    )
+    monkeypatch.setattr(flavor_eligibility, "release_admission", AsyncMock())
+    monkeypatch.setattr(instances.nova, "list_flavors", lambda _conn: [flavor])
+    monkeypatch.setattr(instances.nova, "create_server", create)
+    monkeypatch.setattr(instances.nova, "delete_server", rollback)
+    monkeypatch.setattr(
+        instances.cinder, "create_volume_from_image", lambda *_args, **_kwargs: SimpleNamespace(id="boot")
+    )
+    monkeypatch.setattr(instances.cinder, "rename_volume", MagicMock())
+    monkeypatch.setattr(instances.neutron, "list_networks", lambda _conn: [])
+    monkeypatch.setattr(instances.instance_orch, "compute_effective_security_groups", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        instances, "_resolve_create_placement", AsyncMock(side_effect=lambda req, *_: (req, None, None))
+    )
+    monkeypatch.setattr(activity_recorder, "rec", observed_activity)
+    if submission_fails:
+        monkeypatch.setattr(
+            governance, "_commit_request", AsyncMock(side_effect=HTTPException(503, "storage unavailable"))
+        )
+    response = await client.post(
+        route,
+        json={
+            "name": "new-usage-vm",
+            "flavor_id": flavor.id,
+            "image_id": "image",
+            "network_id": "network",
+            "usage_schedule": {"expires_at": expiry.isoformat(), "reason": reason},
+        },
+    )
+    if route.endswith("/async"):
+        assert response.status_code == 200 and '"step":"completed"' in response.text, response.text
+    else:
+        assert response.status_code == 201 and response.json()["id"] == INSTANCE, response.text
+    schedule = usage.parse_schedule(usage_cloud)
+    assert datetime.fromisoformat(schedule.expires_at) == usage.calendar_month_after(
+        datetime.fromisoformat(schedule.starts_at)
+    )
+    assert schedule.reason == reason
+    async with governance_store() as session:
+        row = (await session.execute(select(InstanceUsageExtensionRequest))).scalar_one_or_none()
+        if submission_fails:
+            assert row is None
+        else:
+            assert row.approval == "system" and row.status == "pending"
+            assert row.schedule_revision == schedule.revision and row.reason == reason
+            assert row.expires_at.replace(tzinfo=UTC) == expiry
+    observed_activity.assert_awaited_once()
+    assert observed_activity.await_args.kwargs["action"] == "instance.usage.extension.request"
+    assert observed_activity.await_args.kwargs["status"] == ("failed" if submission_fails else "success")
+    rollback.assert_not_called()
+    mock_conn.compute.set_server_metadata.assert_not_called()
 
 
 @pytest.mark.asyncio

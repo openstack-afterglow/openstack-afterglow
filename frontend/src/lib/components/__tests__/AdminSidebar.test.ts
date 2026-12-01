@@ -261,7 +261,7 @@ describe('administrator global navigation', () => {
 		render(AdminSidebar);
 		const menu = await openCatalog();
 		for (const href of [
-			'/admin', '/admin/instances', '/admin/flavors', '/admin/images', '/admin/hypervisors',
+			'/admin', '/admin/instances', '/admin/usage-requests', '/admin/flavors', '/admin/images', '/admin/hypervisors',
 			'/admin/volumes', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage',
 			'/admin/topology', '/admin/networks', '/admin/floating-ips', '/admin/routers', '/admin/loadbalancers', '/admin/ports', '/admin/waygate',
 			'/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/stats', '/admin/chat/quotas', '/admin/chat/models', '/admin/chat/tools',
@@ -297,6 +297,7 @@ describe('administrator contextual navigation ownership', () => {
 		['/admin/chat/tools/tool-1', '/admin/chat/tools', '/admin/chat/models'],
 		['/admin/waygate/vpn-1', '/admin/waygate', '/admin/networks'],
 		['/admin/flavors/flavor-1', '/admin/flavors', '/admin/instances'],
+		['/admin/usage-requests', '/admin/usage-requests', '/admin/instances'],
 		['/admin/monitoring/proxysql', '/admin/monitoring/proxysql', '/admin/monitoring/mysql'],
 		['/admin/monitoring/aodh', '/admin/monitoring/aodh', '/admin/monitoring/gnocchi'],
 		['/admin/monitoring/aodh/settings', '/admin/monitoring/aodh', '/admin/monitoring/gnocchi'],

@@ -11,6 +11,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -31,6 +32,7 @@ from app.services import instance_usage as usage
 DEFAULT_REVISION = "0" * 32
 WRITE_ROLES = {"admin", "manager", "member", "project_owner", "project_admin", "project_member"}
 REVIEW_ROLES = {"admin", "project_owner", "project_admin"}
+_logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -122,6 +124,7 @@ def request_dto(row, can_review=False):
             "schedule_revision",
             "policy_revision",
             "revision",
+            "approval",
             "status",
             "reviewed_by",
             "reviewed_at",
@@ -263,7 +266,89 @@ class _GovernedUsageLease:
         return True
 
 
-async def change_schedule(conn, server, request, token_info, *, extension_only=False):
+async def _submit_pending(
+    session, conn, fresh, schedule, update, expiry, *, scope, user_id, policy_revision, approval, lease
+):
+    cloud, domain, project, instance = scope
+    pending = (
+        await session.scalars(
+            select(Extension).where(
+                Extension.cloud_id == cloud,
+                Extension.project_id == project,
+                Extension.instance_id == instance,
+                Extension.status == "pending",
+            )
+        )
+    ).all()
+    for previous in pending:
+        if (
+            approval == "domain"
+            and previous.approval == approval
+            and previous.schedule_revision == schedule.revision
+            and previous.policy_revision == policy_revision
+        ):
+            raise HTTPException(409, "An extension request is already pending for this schedule")
+        previous.status, previous.revision = "stale", secrets.token_hex(16)
+    intent = Extension(
+        id=secrets.token_hex(16),
+        cloud_id=cloud,
+        domain_id=domain,
+        project_id=project,
+        instance_id=instance,
+        instance_name=identity_roles._field(fresh, "name"),
+        requested_by=user_id,
+        requested_at=datetime.now(UTC),
+        expires_at=expiry,
+        reason=update.reason,
+        schedule_revision=schedule.revision,
+        policy_revision=policy_revision,
+        revision=secrets.token_hex(16),
+        approval=approval,
+        status="pending",
+    )
+    session.add(intent)
+    await usage._assert_lease(conn, fresh, lease)
+    await _commit_request(session)
+    return intent
+
+
+async def submit_creation_request(conn, instance_id, instance_name, intent, token_info):
+    """Best-effort submission after successful creation, outside its provisioning decisions."""
+    if intent is None:
+        return
+    from app.api.common.activity_recorder import rec
+
+    status, extra = "success", None
+    try:
+        fresh = await usage.sdk_call(usage.safe_compute_proxy(conn).get_server, instance_id)
+        usage.require_server_scope(conn, fresh, instance_id)
+        result = await change_schedule(conn, fresh, intent, token_info, extension_only=True, initial_request=True)
+        row = result["request"]
+        extra = {"request_id": row["id"], "expires_at": row["expires_at"]}
+    except Exception as exc:
+        status = "failed"
+        _logger.warning(
+            "Usage extension request after instance %s creation failed (%s)", instance_id, type(exc).__name__
+        )
+    try:
+        await rec(
+            token_info,
+            conn,
+            resource_type="instance",
+            resource_id=instance_id,
+            resource_name=instance_name,
+            action="instance.usage.extension.request",
+            status=status,
+            extra=extra,
+            error_message="Initial usage extension request could not be submitted" if status == "failed" else None,
+        )
+    except Exception as exc:
+        _logger.warning("Usage extension activity for instance %s failed (%s)", instance_id, type(exc).__name__)
+
+
+async def change_schedule(
+    conn, server, request, token_info, *, extension_only=False, system_admin=False, initial_request=False
+):
     project = usage.require_server_scope(conn, server)
     instance = identity_roles._field(server, "id")
     update = (
@@ -279,14 +364,23 @@ async def change_schedule(conn, server, request, token_info, *, extension_only=F
             fresh = await usage.sdk_call(usage.safe_compute_proxy(conn).get_server, instance)
             usage.require_server_scope(conn, fresh, instance)
             schedule = usage.parse_schedule(fresh)
-            expiry = usage.validate_schedule_update(schedule, update, extension_only=extension_only)
+            expiry = usage.validate_schedule_update(
+                schedule, update, extension_only=extension_only, allow_beyond_month=True
+            )
+            previous_expiry = aware_timestamp(schedule.expires_at)
+            extending = expiry > previous_expiry
+            beyond_month = extending and expiry > usage.calendar_month_after(previous_expiry)
             async with session_scope() as session:
                 cloud = await cloud_id(conn)
                 row = await policy_row(session, cloud, domain)
                 if await unresolved(session, cloud, project, instance):
                     raise HTTPException(409, "An uncertain extension requires explicit operator reconciliation")
-                extending = expiry > aware_timestamp(schedule.expires_at)
-                if extending and row is not None and row.review_required:
+                approval = None
+                if initial_request or (beyond_month and not system_admin):
+                    approval = "system"
+                elif extending and not beyond_month and row is not None and row.review_required:
+                    approval = "domain"
+                if approval is not None:
                     access = await live_access(token_info["user_id"], domain, project)
                     if not access["write"]:
                         raise HTTPException(403, "Native project write authority is required to request an extension")
@@ -298,48 +392,22 @@ async def change_schedule(conn, server, request, token_info, *, extension_only=F
                         "delete_volumes" in update.model_fields_set and update.delete_volumes != schedule.delete_volumes
                     ):
                         raise HTTPException(422, "Save expiry action changes separately before requesting an extension")
-                    pending = (
-                        (
-                            await session.execute(
-                                select(Extension).where(
-                                    Extension.cloud_id == cloud,
-                                    Extension.project_id == project,
-                                    Extension.instance_id == instance,
-                                    Extension.status == "pending",
-                                )
-                            )
-                        )
-                        .scalars()
-                        .all()
+                    intent = await _submit_pending(
+                        session,
+                        conn,
+                        fresh,
+                        schedule,
+                        update,
+                        expiry,
+                        scope=(cloud, domain, project, instance),
+                        user_id=token_info["user_id"],
+                        policy_revision=row.revision if approval == "domain" else DEFAULT_REVISION,
+                        approval=approval,
+                        lease=_GovernedUsageLease(lease, graph),
                     )
-                    for previous in pending:
-                        if previous.schedule_revision == schedule.revision and previous.policy_revision == row.revision:
-                            raise HTTPException(409, "An extension request is already pending for this schedule")
-                        previous.status = "stale"
-                        previous.revision = secrets.token_hex(16)
-                    intent = Extension(
-                        id=secrets.token_hex(16),
-                        cloud_id=cloud,
-                        domain_id=domain,
-                        project_id=project,
-                        instance_id=instance,
-                        instance_name=identity_roles._field(fresh, "name"),
-                        requested_by=token_info["user_id"],
-                        requested_at=datetime.now(UTC),
-                        expires_at=expiry,
-                        reason=update.reason,
-                        schedule_revision=schedule.revision,
-                        policy_revision=row.revision,
-                        revision=secrets.token_hex(16),
-                        status="pending",
-                    )
-                    session.add(intent)
-                    await graph.assert_owned()
-                    await usage._assert_lease(conn, fresh, lease)
-                    await _commit_request(session)
                     return {
                         "status": "pending",
-                        "request": request_dto(intent, access["review"]),
+                        "request": request_dto(intent, approval == "domain" and access["review"]),
                         "schedule": schedule.model_dump(),
                     }
                 intent = None
@@ -374,6 +442,7 @@ async def change_schedule(conn, server, request, token_info, *, extension_only=F
                         now=None,
                         lease=_GovernedUsageLease(lease, graph),
                         extension_only=extension_only,
+                        allow_beyond_month=system_admin,
                     )
                 except Exception:
                     if intent is not None:
@@ -416,14 +485,31 @@ def _read_cursor(value):
 
 
 async def list_requests(conn, token_info, *, domain_id=None, project_id=None, limit=50, cursor=None):
+    _check_limit(limit)
+    domain, project, access = await selected_scope(conn, token_info, domain_id=domain_id, project_id=project_id)
+    filters = [Extension.domain_id == domain]
+    if project:
+        filters.append(Extension.project_id == project)
+    return await _list_queue(conn, filters, limit, cursor, can_review=access["review"], approval="domain")
+
+
+async def list_system_requests(conn, *, status="pending", limit=50, cursor=None):
+    _check_limit(limit)
+    filters = [Extension.approval == "system"]
+    if status == "pending":
+        filters.append(Extension.status == "pending")
+    return await _list_queue(conn, filters, limit, cursor, can_review=True, approval="system")
+
+
+def _check_limit(limit):
     if type(limit) is not int or not 1 <= limit <= 100:
         raise HTTPException(422, "Usage extension queue limit must be between 1 and 100")
-    domain, project, access = await selected_scope(conn, token_info, domain_id=domain_id, project_id=project_id)
+
+
+async def _list_queue(conn, filters, limit, cursor, *, can_review, approval):
     rank = case((Extension.status == "pending", 0), else_=1)
     async with session_scope() as session:
-        query = select(Extension).where(Extension.cloud_id == await cloud_id(conn), Extension.domain_id == domain)
-        if project:
-            query = query.where(Extension.project_id == project)
+        query = select(Extension).where(Extension.cloud_id == await cloud_id(conn), *filters)
         if cursor is not None:
             previous_rank, stamp, identifier = _read_cursor(cursor)
             query = query.where(
@@ -444,27 +530,35 @@ async def list_requests(conn, token_info, *, domain_id=None, project_id=None, li
         )
         page = rows[:limit]
         return {
-            "items": [request_dto(row, access["review"]) for row in page],
+            "items": [request_dto(row, can_review and row.approval == approval) for row in page],
             "next_cursor": _queue_cursor(page[-1]) if len(rows) > limit else None,
         }
 
 
-async def review_request(conn, token_info, request_id, req):
+async def review_request(conn, token_info, request_id, req, *, system_admin=False):
     async with governance_lock() as graph, session_scope() as session:
         row = await session.get(Extension, request_id, populate_existing=True)
         if row is None or row.cloud_id != await cloud_id(conn):
             raise HTTPException(404, "Extension request not found")
-        require_working_domain(token_info, row.domain_id)
-        access = await live_access(token_info["user_id"], row.domain_id, row.project_id)
-        if not access["review"]:
-            raise HTTPException(403, "Exact domain manager or project administrator authority is required")
+        if system_admin:
+            if row.approval != "system":
+                raise HTTPException(404, "Extension request not found")
+        else:
+            require_working_domain(token_info, row.domain_id)
+            if row.approval != "domain":
+                raise HTTPException(403, "System administrator approval is required")
+            access = await live_access(token_info["user_id"], row.domain_id, row.project_id)
+            if not access["review"]:
+                raise HTTPException(403, "Exact domain manager or project administrator authority is required")
         if row.revision != req.revision or row.status != "pending":
             raise HTTPException(409, "Extension request changed or is not pending")
-        policy = await policy_row(session, row.cloud_id, row.domain_id)
-        if policy is None or not policy.review_required or policy.revision != row.policy_revision:
-            row.status, row.revision = "stale", secrets.token_hex(16)
-            await _commit_request(session)
-            raise HTTPException(409, "Extension policy changed; submit a new request")
+        if not system_admin:
+            policy = await policy_row(session, row.cloud_id, row.domain_id)
+            if policy is None or not policy.review_required or policy.revision != row.policy_revision:
+                row.status, row.revision = "stale", secrets.token_hex(16)
+                await graph.assert_owned()
+                await _commit_request(session)
+                raise HTTPException(409, "Extension policy changed; submit a new request")
         if req.decision == "reject":
             row.status, row.revision = "rejected", secrets.token_hex(16)
             row.reviewed_by, row.reviewed_at = token_info["user_id"], datetime.now(UTC)
@@ -483,6 +577,8 @@ async def review_request(conn, token_info, request_id, req):
             async with usage.usage_lease(target, row.project_id, row.instance_id) as lease:
                 if lease is None:
                     raise HTTPException(409, "Usage schedule is busy or coordination is unavailable")
+                if await unresolved(session, row.cloud_id, row.project_id, row.instance_id):
+                    raise HTTPException(409, "An uncertain extension requires explicit operator reconciliation")
                 fresh = await usage.sdk_call(usage.safe_compute_proxy(target).get_server, row.instance_id)
                 usage.require_server_scope(target, fresh, row.instance_id)
                 update = UsageScheduleUpdate(
@@ -493,9 +589,13 @@ async def review_request(conn, token_info, request_id, req):
                     revision=row.schedule_revision,
                 )
                 try:
-                    usage.validate_schedule_update(usage.parse_schedule(fresh), update, extension_only=True)
+                    usage.validate_schedule_update(
+                        usage.parse_schedule(fresh), update, extension_only=True, allow_beyond_month=system_admin
+                    )
                 except HTTPException:
                     row.status, row.revision = "stale", secrets.token_hex(16)
+                    await graph.assert_owned()
+                    await usage._assert_lease(target, fresh, lease)
                     await _commit_request(session)
                     raise
                 # This durable non-replayable state survives cancellation,
@@ -515,6 +615,7 @@ async def review_request(conn, token_info, request_id, req):
                         now=None,
                         lease=_GovernedUsageLease(lease, graph),
                         extension_only=True,
+                        allow_beyond_month=system_admin,
                     )
                 except Exception:
                     row.status, row.revision = "uncertain", secrets.token_hex(16)

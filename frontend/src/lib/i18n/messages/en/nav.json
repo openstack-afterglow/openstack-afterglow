@@ -63,6 +63,7 @@
 	"items.loadBalancers": "Load balancers",
 	"items.securityGroups": "Security groups",
 	"items.allInstances": "All instances",
+	"items.usageRequests": "Usage period approvals",
 	"items.flavors": "Instance specifications",
 	"items.hypervisors": "Hypervisors",
 	"items.allVolumes": "All volumes",

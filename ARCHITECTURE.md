@@ -307,7 +307,7 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 인스턴스 상세는 `InstanceDetailPanel`이 하나의 `createInstanceUsageController`를 소유해 생성일 아래 만료일·만료 동작 표시와 header의 기간 연장 modal(`UsageScheduleSection`)이 같은 조회 결과를 공유한다. `#usage-schedule` 알림 링크는 modal을 한 번 열고, 사용 기간 조회 실패는 패널에서 오류와 재시도를 표시해 자동 보류·삭제 대상이 만료 정보 없이 보이지 않게 한다. 인스턴스 상세의 파일 스토리지 접근 권한·Afterglow 정보(union strategy/libraries) 섹션은 제거했으며 해당 backend API는 유지한다.
 
-사용 기간 입력(`UsageScheduleFields`)은 공통 [`DateTimePicker.svelte`](frontend/src/lib/components/ui/DateTimePicker.svelte)로 항상 펼친 달력과 시·분 열을 보인다. 선택 가능 범위는 현재 시각(및 등록 시각)+1분부터다. 기존 일정은 현재 만료일의 UTC 한 달력 월 뒤까지로 backend `instance_usage` 연장 상한과 같고, 이 상한이 이미 지난 일정은 선택기를 비활성화하고 선택 가능한 시간이 없다고 안내한다. 새 일정은 상한이 없으며 생성 시점 기본 만료일(한 달)보다 늦으면 기존처럼 사유 입력란이 나타나고 사유가 있어야 제출된다. `usageDraftError`·서버 검증이 최종 판정한다. 만료 시 동작은 `ToggleGroup` 두 블록(보관/삭제)이고 삭제 선택 시 경고 아이콘 tooltip이 되돌릴 수 없음과 저장소 범위를 설명한다.
+사용 기간 입력(`UsageScheduleFields`)은 공통 [`DateTimePicker.svelte`](frontend/src/lib/components/ui/DateTimePicker.svelte)로 항상 펼친 달력과 시·분 열을 보이며 현재 시각(및 등록 시각)+1분 이후 상한 없이 고른다. 한 달 기준은 기존 일정은 현재 만료일의 UTC 한 달력 월 뒤, 새 일정은 생성 시점 기본 만료일이다. 사용자 경로에서 이를 넘기면 [`instance_usage_governance.change_schedule`](backend/app/services/instance_usage_governance.py)이 도메인 정책과 무관하게 `approval=system` 대기 요청을 만들고 202로 응답하며 Nova 일정은 바꾸지 않는다. 사용자 생성 경로(동기/비동기 생성, 카탈로그 소비, MCP 생성)는 `prepare_user_creation`으로 VM을 기본 한 달 일정으로 만든 뒤 생성된 revision에 묶인 `system` 요청을 best-effort로 제출하며 실패해도 VM을 되돌리지 않는다. 관리자 생성·관리자 라이브러리 소비·`/api/v1/admin/instances/{id}/usage-schedule[/extend]`는 `allow_beyond_month`로 바로 적용한다. 시스템 관리자는 `/admin/usage-requests`에서 `GET/POST /api/v1/admin/usage-extension-requests[/{id}/review]`(require_admin)로 `system` 요청만 승인·거절하고, 승인은 도메인 검토와 같은 applying/uncertain/approved fence와 schedule revision 검증을 따른다. 도메인·프로젝트 검토 목록은 `system` 요청을 읽기 전용으로 보이고 결정할 수 없다. 요청 테이블의 `approval` 열은 SQL111이 추가한다. 만료 시 동작은 `ToggleGroup` 두 블록(보관/삭제)이고 삭제 선택 시 경고 아이콘 tooltip이 되돌릴 수 없음과 저장소 범위를 설명한다.
 
 볼륨 백업·스냅샷 화면은 이미지 저장소와 같은 원본 볼륨 카드→URL `volume` query 상세 구조다. 카드는 볼륨명(목록에 없으면 삭제된 볼륨과 짧은 ID), 포인트 수, 최신 생성 시각, 자동 정책 상태를 보이고 상세는 toolbar에 목록 복귀와 볼륨명을 두고 그 볼륨의 자동 정책과 포인트별 생성 시각·자동/수동(주기)·전체/증분·생성자·상태를 보인다. 포인트가 없고 열 필터도 없으면 빈 상태 문구만 표시한다. 생성자는 Cinder `user_id`(백업 microversion 3.56, 스냅샷 3.41 명시 요청)를 현재 프로젝트 `projectAuthority.members`로만 이름 해석하고 거절되면 짧은 ID를 표시한다. 자동/수동과 주기는 `auto_backup`의 기존 소유권 분류(정확한 metadata·이름 규칙, prefix 단독 불인정)를 공개한 단일 분류기가 결정한다. 수동 백업 생성은 같은 볼륨의 사용 가능한 전체 백업이 없으면 증분을 막는다. Cinder 스냅샷에는 전체/증분 선택이 없으므로 화면은 copy-on-write 증분만 명시하고 독립 사본은 전체 백업으로 안내한다. 자동 스냅샷 정책 목록은 백업과 같이 `GET /api/v1/volume-snapshots/auto-snapshot/configs`(기존 POST 읽기에서 전환, `{volume_id}` 경로보다 먼저 등록)로 읽어 mutation으로 취급된 POST가 동시 GET을 회수하지 않게 한다.
 
@@ -2323,9 +2323,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9729eee651d7e6cebda7f4697a2d99fa625e8d082c3d124d33b5a8f0f906bb03",
-  "reviewed_at": "2026-12-01T13:33:25Z",
-  "summary": "Usage picker: uncapped creation with reason; empty extension window message"
+  "source_sha256": "5e2335e72dd4c7011dfadb587a6fb4be108c6cdab8ffcc32323ebf7239c19370",
+  "reviewed_at": "2026-12-01T16:02:28Z",
+  "summary": "System-admin approval for usage schedules beyond one month; admin direct long periods"
 }
 ```
 <!-- architecture-review:end -->

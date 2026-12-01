@@ -10,10 +10,14 @@ from urllib.parse import quote
 from fastapi import HTTPException
 
 from app.models.compute import FlavorInfo
-from app.models.instance_usage import UsageScheduleRequest
-from app.services import flavor_eligibility
+from app.models.instance_usage import UsageScheduleRequest, UsageScheduleUpdate
+from app.services import flavor_eligibility, instance_usage_governance
 from app.services.instance_names import ensure_unique_instance_name, normalize_requested_instance_name
-from app.services.instance_usage import creation_metadata, require_resume_schedule
+from app.services.instance_usage import (
+    prepare_user_creation,
+    require_creation_schedule_current,
+    require_resume_schedule,
+)
 from app.services.mcp_control_plane.sdk import _drain, check_mutation_dispatch, run_sdk
 from app.services.waygate_managed import WaygateManagedResourceError, require_server_not_waygate_managed
 
@@ -385,7 +389,7 @@ def _prepare_server_create(
     delete_boot_volume_on_termination: bool,
     availability_zone: str | None,
     usage_schedule: UsageScheduleRequest | None = None,
-) -> tuple[dict[str, Any], FlavorInfo, dict[str, str]]:
+) -> tuple[dict[str, Any], FlavorInfo, dict[str, str], UsageScheduleUpdate | None]:
     from app.services.mcp_control_plane.instance_management import _get_security_group
     from app.services.mcp_control_plane.network_management import _alias, _network
 
@@ -432,7 +436,7 @@ def _prepare_server_create(
         value = _field(native_flavor, field_name)
         if type(value) is not int or value < (0 if field_name == "disk" else 1):
             raise McpComputeError("Nova flavor capacity is malformed")
-    metadata = creation_metadata(flavor, usage_schedule)
+    metadata, usage_intent = prepare_user_creation(flavor, usage_schedule)
     for field_name, available in (("min_disk", boot_volume_size_gb), ("min_ram", flavor.ram)):
         required = _field(image, field_name)
         if type(required) is not int or required < 0 or required > available:
@@ -483,6 +487,7 @@ def _prepare_server_create(
         },
         flavor,
         metadata,
+        usage_intent,
     )
 
 
@@ -530,7 +535,7 @@ async def preview_project_server_create(
         groups = _creation_group_ids(security_group_ids)
         schedule = _creation_schedule(usage_schedule)
         zone = await _server_create_zone(conn, availability_zone)
-        plan, flavor, _ = await run_sdk(
+        plan, flavor, _, _ = await run_sdk(
             _prepare_server_create,
             conn,
             project_id=project_id,
@@ -564,8 +569,10 @@ async def preview_project_server_create(
         raise McpComputeError("Nova server creation preview is unavailable") from exc
 
 
-def _create_server(conn: Any, *, project_id: str, expected_flavor: FlavorInfo, **arguments: Any) -> dict[str, Any]:
-    plan, flavor, metadata = _prepare_server_create(conn, project_id=project_id, **arguments)
+def _create_server(
+    conn: Any, *, project_id: str, expected_flavor: FlavorInfo, **arguments: Any
+) -> tuple[dict[str, Any], UsageScheduleUpdate | None]:
+    plan, flavor, metadata, usage_intent = _prepare_server_create(conn, project_id=project_id, **arguments)
     if flavor != expected_flavor:
         raise McpComputeError("Nova flavor changed after creation admission")
     body = {
@@ -589,6 +596,7 @@ def _create_server(conn: Any, *, project_id: str, expected_flavor: FlavorInfo, *
             }
         ],
     }
+    require_creation_schedule_current(metadata)
     check_mutation_dispatch()
     created = conn.compute.create_server(**body)
     server_id = _required_string(created, "id")
@@ -607,7 +615,7 @@ def _create_server(conn: Any, *, project_id: str, expected_flavor: FlavorInfo, *
     safe_server = _safe_server(server, project_id=project_id)
     if safe_server["id"] != server_id:
         raise McpComputeError("Nova created server identity cannot be proven")
-    return {**safe_server, "requested_action": "create"}
+    return {**safe_server, "requested_action": "create"}, usage_intent
 
 
 async def request_project_server_create(
@@ -645,7 +653,7 @@ async def request_project_server_create(
             usage_schedule=schedule,
         )
         arguments["delete_boot_volume_on_termination"] = delete_boot_volume_on_termination
-        _, flavor, _ = await run_sdk(_prepare_server_create, conn, project_id=project_id, **arguments)
+        _, flavor, _, _ = await run_sdk(_prepare_server_create, conn, project_id=project_id, **arguments)
         admission_task = asyncio.create_task(
             flavor_eligibility.admit_flavor(
                 conn,
@@ -655,7 +663,13 @@ async def request_project_server_create(
             )
         )
         await _owned_policy_result(admission_task)
-        return await run_sdk(_create_server, conn, project_id=project_id, expected_flavor=flavor, **arguments)
+        server, usage_intent = await run_sdk(
+            _create_server, conn, project_id=project_id, expected_flavor=flavor, **arguments
+        )
+        await instance_usage_governance.submit_creation_request(
+            conn, server["id"], server["name"], usage_intent, {"project_id": project_id, "user_id": user_id}
+        )
+        return server
     except McpComputeError:
         raise
     except Exception as exc:

@@ -2068,7 +2068,7 @@ async def run_layer_build(build_db_id: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def _consume_creation_metadata(conn, flavor, request) -> dict[str, str]:
+async def _consume_creation_schedule(conn, flavor, request, *, user_creation: bool = False):
     from app.services import instance_usage
 
     if request is not None and not isinstance(request, UsageScheduleRequest):
@@ -2083,7 +2083,9 @@ async def _consume_creation_metadata(conn, flavor, request) -> dict[str, str]:
         "ram": flavor.ram,
         "extra_specs": dict(specs),
     }
-    return instance_usage.creation_metadata(actual, request)
+    if user_creation:
+        return instance_usage.prepare_user_creation(actual, request)
+    return instance_usage.creation_metadata(actual, request), None
 
 
 async def resolve_layer_consume_resource_snapshot(
@@ -2107,7 +2109,7 @@ async def resolve_layer_consume_resource_snapshot(
             raise ResourcePolicyValidationError(f"플레이버를 찾을 수 없습니다: {flavor_ref!r}")
         # Admission validates the request, but delayed imports start their default
         # month only when the actual consumer allocates, never at job enqueue.
-        await _consume_creation_metadata(conn, flavor, usage_schedule)
+        await _consume_creation_schedule(conn, flavor, usage_schedule)
         service_project = (await get_policy_snapshot(("openstack.service_project",)))["openstack.service_project"]
         if service_project is None:
             raise ResourcePolicyValidationError("required resource policy is not configured: openstack.service_project")
@@ -2291,13 +2293,15 @@ async def run_layer_consume(
     resolved_artifacts: list[dict] | None = None,
     transport: str = "nfs",
     usage_schedule: dict | UsageScheduleRequest | None = None,
+    usage_requester: dict | None = None,
 ) -> str:
     """Create a layer consumer VM.
 
     Admin callers keep the historical default: service-project compute and Manila.
     Public callers pass a caller-scoped compute connection plus the service-project
     Manila connection and concrete artifact ids so authorization cannot drift to a
-    newer unpublished artifact with the same name.
+    newer unpublished artifact with the same name. They also pass the requester
+    identity so initial schedules beyond one month are submitted for approval.
     """
     from sqlalchemy import select as _select
 
@@ -2548,7 +2552,9 @@ async def run_layer_consume(
         actual_flavor = await _consume_sdk(compute_proxy.get_flavor, resolved_flavor_id)
         if actual_flavor is None or str(actual_flavor.id) != str(resolved_flavor_id):
             raise HTTPException(422, "Consumer flavor is unavailable")
-        usage_metadata = await _consume_creation_metadata(owned_compute_conn, actual_flavor, usage_schedule)
+        usage_metadata, usage_intent = await _consume_creation_schedule(
+            owned_compute_conn, actual_flavor, usage_schedule, user_creation=usage_requester is not None
+        )
         if transport == "block":
             block_proxy = await _consume_sdk(lambda: owned_compute_conn.block_storage)
             project_id = await _consume_sdk(
@@ -2955,6 +2961,10 @@ async def run_layer_consume(
             await consume_resources.disposition(consume_db_id, run_id, "active", status="active", completed=True)
         else:
             await _update_consume_db(consume_db_id, status="active", completed=True)
+        if usage_requester is not None and usage_intent is not None:
+            from app.services.instance_usage_governance import submit_creation_request
+
+            await submit_creation_request(owned_compute_conn, server_id, server_name, usage_intent, usage_requester)
         _logger.info("[layer_consume] 소비 VM 생성: %s (%s), profile=%s", server_name, server_id, profile_name)
         return server_id
 

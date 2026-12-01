@@ -101,19 +101,41 @@ def _metadata(*, now, expires_at, request, source):
 
 
 def creation_metadata(flavor, request: UsageScheduleRequest | None, *, now: datetime | None = None) -> dict[str, str]:
+    """Create the requested schedule directly for an admin creation path."""
+    metadata, _ = _creation_schedule(flavor, request, now=now, direct=True)
+    return metadata
+
+
+def prepare_user_creation(
+    flavor, request: UsageScheduleRequest | None, *, now: datetime | None = None
+) -> tuple[dict[str, str], UsageScheduleUpdate | None]:
+    """Default long schedules to one month and bind their request to the created revision."""
+    return _creation_schedule(flavor, request, now=now, direct=False)
+
+
+def _creation_schedule(flavor, request, *, now, direct):
     if request is None:
         if requires_schedule(flavor):
             raise HTTPException(422, "This flavor requires an explicit usage schedule")
-        return {}
+        return {}, None
     if not isinstance(request, UsageScheduleRequest):
         raise HTTPException(422, "Invalid usage schedule")
     clock = _clock(now)
-    expiry = request.expires_at or calendar_month_after(clock)
+    default_expiry = calendar_month_after(clock)
+    expiry = request.expires_at or default_expiry
     if expiry <= clock:
         raise HTTPException(422, "Usage schedule expiry must be in the future")
-    if expiry > calendar_month_after(clock) and not request.reason:
+    beyond_month = expiry > default_expiry
+    if beyond_month and not request.reason:
         raise HTTPException(422, "An initial schedule beyond one calendar month requires a reason")
-    return _metadata(now=clock, expires_at=expiry, request=request, source="created")
+    pending = beyond_month and not direct
+    metadata = _metadata(now=clock, expires_at=default_expiry if pending else expiry, request=request, source="created")
+    intent = (
+        UsageScheduleUpdate(expires_at=expiry, reason=request.reason, revision=metadata[METADATA_PREFIX + "revision"])
+        if pending
+        else None
+    )
+    return metadata, intent
 
 
 def adoption_metadata(*, now: datetime | None = None, reference_at: datetime | str | None = None) -> dict[str, str]:
@@ -516,7 +538,12 @@ async def write_schedule_metadata(conn, server, changes: dict, *, lease, adoptio
 
 
 def validate_schedule_update(
-    schedule: UsageScheduleInfo | None, request: UsageScheduleUpdate, *, now=None, extension_only=False
+    schedule: UsageScheduleInfo | None,
+    request: UsageScheduleUpdate,
+    *,
+    now=None,
+    extension_only=False,
+    allow_beyond_month=False,
 ) -> datetime:
     """Validate effective expiry before either requesting review or mutating Nova."""
     if schedule is None:
@@ -535,7 +562,7 @@ def validate_schedule_update(
         raise HTTPException(422, "An extension must move expiry forward")
     if extending and (expiry <= clock or not request.reason):
         raise HTTPException(422, "An extension requires a future expiry and a reason")
-    if extending and expiry > calendar_month_after(previous):
+    if extending and not allow_beyond_month and expiry > calendar_month_after(previous):
         raise HTTPException(422, "An extension cannot exceed one calendar month from the existing expiry")
     if schedule.state in {"blocked", "complete"} and (not extending or expiry <= clock):
         raise HTTPException(409, "Resuming a completed or blocked schedule requires a future extension")
@@ -546,7 +573,7 @@ def validate_schedule_update(
     return expiry
 
 
-async def _update_locked(conn, server, request, *, user_id, now, lease, extension_only=False):
+async def _update_locked(conn, server, request, *, user_id, now, lease, extension_only=False, allow_beyond_month=False):
     identifier = _field(server, "id")
     try:
         fresh = await sdk_call(safe_compute_proxy(conn).get_server, identifier)
@@ -555,7 +582,9 @@ async def _update_locked(conn, server, request, *, user_id, now, lease, extensio
     require_server_scope(conn, fresh, identifier)
     schedule = parse_schedule(fresh)
     clock = _clock(now)
-    expiry = validate_schedule_update(schedule, request, now=clock, extension_only=extension_only)
+    expiry = validate_schedule_update(
+        schedule, request, now=clock, extension_only=extension_only, allow_beyond_month=allow_beyond_month
+    )
     extending = expiry > aware_timestamp(schedule.expires_at)
     try:
         actor = metadata_text(user_id)

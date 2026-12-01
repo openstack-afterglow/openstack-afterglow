@@ -40,6 +40,7 @@ class InstanceUsageExtensionRequest(Base):
     schedule_revision: Mapped[str] = mapped_column(CHAR(32), nullable=False)
     policy_revision: Mapped[str] = mapped_column(CHAR(32), nullable=False)
     revision: Mapped[str] = mapped_column(CHAR(32), nullable=False)
+    approval: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, server_default="domain")
     status: Mapped[str] = mapped_column(VARCHAR(16), nullable=False)
     reviewed_by: Mapped[str | None] = mapped_column(VARCHAR(64))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1011,6 +1011,18 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (profile === 'admin' && pathname === '/api/v1/admin/instances/health') return state.admin.instanceHealth;
 	if (profile === 'admin' && pathname === '/api/v1/admin/timeseries/instances') return state.admin.instanceTimeseries;
 	if (profile === 'admin' && pathname === '/api/v1/admin/hypervisors') return state.admin.hypervisors;
+	if (profile === 'admin' && pathname === '/api/v1/admin/usage-extension-requests') {
+		// Synthetic system-approval queue: one pending long-period request and one decided one.
+		const base = { domain_id: 'mock-domain', project_id: 'mock-project', requested_by: 'demo-user', schedule_revision: 'a'.repeat(32),
+			policy_revision: '0'.repeat(32), approval: 'system' as const };
+		const items = [
+			{ ...base, id: '1'.repeat(32), instance_id: 'mock-instance-4', instance_name: 'sample-ml-notebook', requested_at: '2026-11-28T02:00:00Z',
+				expires_at: '2027-03-31T00:00:00Z', reason: 'GPU training through Q1', revision: 'b'.repeat(32), status: 'pending', reviewed_by: null, reviewed_at: null, can_review: true },
+			{ ...base, id: '2'.repeat(32), instance_id: 'mock-instance-1', instance_name: 'sample-project-alpha', requested_at: '2026-11-20T09:30:00Z',
+				expires_at: '2027-02-15T00:00:00Z', reason: 'Semester-long course lab', revision: 'c'.repeat(32), status: 'approved', reviewed_by: 'mock-admin', reviewed_at: '2026-11-21T01:00:00Z', can_review: false },
+		];
+		return { items: params.get('status') === 'all' ? items : items.filter((item) => item.status === 'pending'), next_cursor: null };
+	}
 
 	if (profile === 'admin' && ['/api/v1/admin/all-volumes', '/api/v1/admin/volumes/status-summary'].includes(pathname)) {
 		const domain = params.get('domain_id');

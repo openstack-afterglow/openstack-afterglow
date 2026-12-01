@@ -223,6 +223,7 @@ export const adminNavSections: NavSection[] = [
     icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2',
     items: [
       withLabel('items.allInstances', { href: '/admin/instances', icon: navIcons.instances, service: null }),
+      withLabel('items.usageRequests', { href: '/admin/usage-requests', icon: navIcons.activity, service: null }),
       withLabel('items.flavors', { href: '/admin/flavors', icon: navIcons.cpu, service: null }),
       withLabel('items.images', { href: '/admin/images', icon: navIcons.image, service: null }),
       withLabel('items.hypervisors', { href: '/admin/hypervisors', icon: navIcons.monitor, service: null }),

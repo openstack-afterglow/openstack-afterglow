@@ -7,14 +7,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- 관리자 **컴퓨트 → 사용 기간 승인**(`/admin/usage-requests`)에서 한 달을 넘는 사용 기간 요청을 대기 중/전체로 보고 승인하거나 거절할 수 있습니다.
+- Added admin **Compute → Usage period approvals** (`/admin/usage-requests`) to review, approve or reject usage-period requests longer than one month, filtered by pending or all.
+
 ### Changed
 
-- 사용 기간 종료일은 직접 입력하지 않고 항상 펼쳐진 달력과 시·분 목록에서 고릅니다. 지금 이후만 선택할 수 있고, 기존 일정 연장은 현재 만료일의 한 달 뒤까지입니다. 새로 만들 때는 기본 만료일(한 달)보다 늦은 날짜도 고를 수 있으며 이때는 사유를 입력해야 합니다. 선택 가능 범위를 함께 표시하고, 연장할 수 있는 시간이 남지 않은 일정은 그렇다고 안내합니다.
-- The usage-period end is picked from an always-visible calendar with hour and minute lists instead of being typed. Only times after now can be chosen, and extending an existing schedule stops one month past the current expiry. When creating, a date later than the default one-month expiry can still be chosen with a reason. The allowed range is shown next to the picker, and a schedule with no time left to extend says so.
+- 사용 기간 종료일은 직접 입력하지 않고 항상 펼쳐진 달력과 시·분 목록에서 고릅니다. 지금 이후 날짜를 제한 없이 고를 수 있고 선택 가능 범위와 한 달 기준을 함께 표시합니다.
+- The usage-period end is picked from an always-visible calendar with hour and minute lists instead of being typed. Any time after now can be chosen, and the picker shows the allowed range and the one-month threshold.
 - 만료 시 동작은 **보관 / 삭제** 두 블록 스위치로 고릅니다. 삭제를 고르면 옆에 경고 아이콘이 나타나며, 마우스를 올리거나 누르면 되돌릴 수 없는 삭제와 저장소 범위 안내를 보여 줍니다.
 - The expiry action is chosen with an **Archive / Delete** two-block switch. Choosing Delete shows a warning icon beside it; hovering or clicking it reveals the irreversible-deletion and storage-scope notes.
 - 토폴로지 그리드의 네트워크마다 스위치가 있고 인스턴스·로드밸런서·라우터·Floating IP는 스위치에 연결됩니다. 오른쪽 위를 북쪽으로 인터넷 → 외부망 스위치 → 라우터 → 내부망 스위치 순서로 배치하며, 두 네트워크에 연결된 인스턴스는 두 네트워크 영역이 겹친 곳에 놓입니다.
 - Each network in the topology grid now has a switch, and instances, load balancers, routers and floating IPs connect to it. With the upper right as north the grid reads Internet → external switch → router → internal switch, and an instance on two networks sits where the two network areas overlap.
+- 한 달을 넘는 사용 기간은 시스템 관리자 승인 요청으로 보내집니다. 연장은 현재 만료일의 한 달 뒤를 넘기면 승인 전까지 기존 일정이 유지되고, 생성은 사유와 함께 고르면 VM을 기본 한 달 일정으로 만든 뒤 요청한 기간을 승인 요청으로 보냅니다. 관리자 페이지에서 만들거나 수정할 때는 한 달을 넘는 기간도 바로 적용됩니다.
+- Usage periods longer than one month become a system-administrator approval request. An extension past one month from the current expiry keeps the current schedule until approved; on creation, a longer period chosen with a reason starts the VM with the default month and requests the rest. Creating or editing from the admin pages applies longer periods directly.
 
 ## [1.32.34] - 2026-11-30
 

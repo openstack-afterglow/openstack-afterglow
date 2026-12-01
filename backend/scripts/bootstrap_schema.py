@@ -1,9 +1,10 @@
-"""Canonical bootstrap: missing tables and explicitly pinned SQL106/107/108.
+"""Canonical bootstrap: missing tables and explicitly pinned SQL106/107/108/111.
 
 This is not a historical migration runner or a migration-ledger baseline.
 MariaDB executes pinned SQL106; MySQL uses its reviewed state-driven equivalent.
 DDL commits implicitly; schema-before-writer backup and rollback prerequisites
 remain mandatory. SQL107 is diagnostic-only; SQL108 adds usage governance tables.
+SQL111 adds the approval scope to existing usage request tables.
 """
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ _SQL107_SHA256 = "1ce65e8130e89107a765dfec5ae3d31d431343f864e93bbf0e2e93b8fdfb88
 _SQL108_ID = "108-instance-usage-governance"
 _SQL108_PATH = "backend/migrations/108_instance_usage_governance.sql"
 _SQL108_SHA256 = "fc7f6c0d7e6dcf7162a16af0f7e330eaca24bc60ff2196faf617ecd1b4cfa467"
+_SQL111_ID = "111-instance-usage-approval"
+_SQL111_PATH = "backend/migrations/111_instance_usage_approval.sql"
+_SQL111_SHA256 = "6025fc86642c165e1e7d8c4b7d14b3324c17a444359604cb130749b32347213a"
+_USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
     {
@@ -107,6 +112,17 @@ def load_sql108() -> list[str]:
     if len(names) != len(_USAGE_GOVERNANCE_TABLES) or set(names) != _USAGE_GOVERNANCE_TABLES:
         raise MigrationLedgerError("SQL108 table set does not match")
     return statements
+
+
+def load_sql111() -> str:
+    """Admit only the immutable approval column upgrade."""
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL111_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL111_PATH, _SQL111_SHA256):
+        raise MigrationLedgerError("SQL111 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "111_instance_usage_approval.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL111_SHA256:
+        raise MigrationLedgerError("SQL111 immutable payload checksum does not match")
+    return payload.decode("utf-8").strip().removesuffix(";")
 
 
 def _check_signature(expression: str) -> tuple:
@@ -475,7 +491,7 @@ def model_metadata() -> MetaData:
     return Base.metadata
 
 
-def _verify_sql107(sync, metadata: MetaData, *, tables=_EXPERIENCE_TABLES) -> None:
+def _verify_sql107(sync, metadata: MetaData, *, tables=_EXPERIENCE_TABLES, allow_sql111_upgrade=False) -> None:
     """Refuse incompatible existing tables; CREATE IF NOT EXISTS cannot fix them."""
     inspector = inspect(sync)
     database = sync.execute(text("SELECT DATABASE()")).scalar_one()
@@ -489,7 +505,10 @@ def _verify_sql107(sync, metadata: MetaData, *, tables=_EXPERIENCE_TABLES) -> No
     for name in sorted(tables):
         expected = metadata.tables[name]
         columns = {column["name"]: column for column in inspector.get_columns(name)}
-        if set(columns) != set(expected.c.keys()):
+        expected_names = set(expected.c.keys())
+        if name == _USAGE_REQUESTS and allow_sql111_upgrade and "approval" not in columns:
+            expected_names.remove("approval")
+        if set(columns) != expected_names:
             raise MigrationLedgerError(f"SQL107 column set is incompatible: {name}")
         # MariaDB JSON is LONGTEXT plus an inline JSON-validity check; MySQL
         # native JSON enforces validity itself and has no such inline check.
@@ -520,6 +539,8 @@ def _verify_sql107(sync, metadata: MetaData, *, tables=_EXPERIENCE_TABLES) -> No
                 ).mappings()
             }
         for column in expected.c:
+            if column.name not in expected_names:
+                continue
             actual = columns[column.name]
             if bool(actual["nullable"]) != column.nullable:
                 raise MigrationLedgerError(f"SQL107 nullability is incompatible: {name}.{column.name}")
@@ -549,6 +570,8 @@ def _verify_sql107(sync, metadata: MetaData, *, tables=_EXPERIENCE_TABLES) -> No
                     raise MigrationLedgerError(f"SQL107 JSON guard is incompatible: {name}.{column.name}")
             elif native_type != normalized_type(expected_type):
                 raise MigrationLedgerError(f"SQL107 type is incompatible: {name}.{column.name}")
+            if name == _USAGE_REQUESTS and column.name == "approval" and actual["default"] != "'domain'":
+                raise MigrationLedgerError("SQL111 approval default is incompatible")
         if inspector.get_pk_constraint(name)["constrained_columns"] != [column.name for column in expected.primary_key]:
             raise MigrationLedgerError(f"SQL107 primary key is incompatible: {name}")
         expected_indexes = {
@@ -606,6 +629,9 @@ async def ensure_sql107(conn: AsyncConnection, metadata: MetaData) -> None:
 async def ensure_sql108(conn: AsyncConnection, metadata: MetaData) -> None:
     for statement in load_sql108():
         await conn.exec_driver_sql(statement)
+    columns = await conn.run_sync(lambda sync: inspect(sync).get_columns(_USAGE_REQUESTS))
+    if not any(column["name"] == "approval" for column in columns):
+        await conn.exec_driver_sql(load_sql111())
     await conn.run_sync(lambda sync: _verify_sql107(sync, metadata, tables=_USAGE_GOVERNANCE_TABLES))
 
 
@@ -638,7 +664,11 @@ async def _preflight_existing(
                 _check_signature(expression)
     if canonical:
         for tables in (_EXPERIENCE_TABLES, _USAGE_GOVERNANCE_TABLES):
-            await conn.run_sync(lambda sync, tables=tables: _verify_sql107(sync, metadata, tables=tables & existing))
+            await conn.run_sync(
+                lambda sync, tables=tables: _verify_sql107(
+                    sync, metadata, tables=tables & existing, allow_sql111_upgrade=True
+                )
+            )
 
 
 async def bootstrap_database(
@@ -661,6 +691,7 @@ async def bootstrap_database(
     if metadata is None:
         load_sql107()
         load_sql108()
+        load_sql111()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -689,6 +720,7 @@ async def verify_database(database_url: str) -> None:
     load_sql106()
     load_sql107()
     load_sql108()
+    load_sql111()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:

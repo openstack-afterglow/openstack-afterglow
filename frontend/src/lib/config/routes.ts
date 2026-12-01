@@ -30,6 +30,7 @@ const ROUTE_LABEL_KEYS: Record<string, NavMessage> = {
   // Compute
   compute: 'routes.compute',
   instances: 'routes.instances',
+  'usage-requests': 'items.usageRequests',
   keypairs: 'routes.keypairs',
   images: 'routes.images',
   flavors: 'routes.flavors',

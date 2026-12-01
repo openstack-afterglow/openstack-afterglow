@@ -63,6 +63,7 @@
 	"items.loadBalancers": "Visawazisha mzigo",
 	"items.securityGroups": "Vikundi vya usalama",
 	"items.allInstances": "Instansi zote",
+	"items.usageRequests": "Idhini ya muda wa matumizi",
 	"items.flavors": "Vipimo vya instansi",
 	"items.hypervisors": "Hypervisor",
 	"items.allVolumes": "Volumu zote",

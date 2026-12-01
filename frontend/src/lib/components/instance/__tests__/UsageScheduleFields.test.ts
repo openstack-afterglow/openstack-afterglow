@@ -27,16 +27,18 @@ describe('usage schedule fields', () => {
 		for (const alert of alerts) expect(alert.classList.contains('alert-flat')).toBe(flat === true);
 	});
 
-	it('offers future minutes only, up to one calendar month past the current expiry', async () => {
+	it('offers future minutes without a cap and explains the one-month approval threshold', async () => {
 		const { container } = render(UsageScheduleFields, { value: editing(), onchange: vi.fn(), currentExpiry: CURRENT, idPrefix: 'range' });
 		expect(day(container, '2030-03-09')!.disabled).toBe(true);
 		expect(day(container, '2030-03-10')!.disabled).toBe(false);
 		expect(container.querySelector<HTMLButtonElement>('[aria-label="이전 달"]')!.disabled).toBe(true);
 		await fireEvent.click(container.querySelector('[aria-label="다음 달"]')!);
 		expect(day(container, '2030-04-20')!.disabled).toBe(false);
-		expect(day(container, '2030-04-21')!.disabled).toBe(true);
-		expect(container.querySelector<HTMLButtonElement>('[aria-label="다음 달"]')!.disabled).toBe(true);
-		expect(container.querySelector('#range-expires-range')!.textContent).toContain('2030');
+		expect(day(container, '2030-04-21')!.disabled).toBe(false);
+		expect(container.querySelector<HTMLButtonElement>('[aria-label="다음 달"]')!.disabled).toBe(false);
+		const range = container.querySelector('#range-expires-range')!.textContent!;
+		expect(range).toMatch(/2030\. 4\. 20\..*12:00/);
+		expect(range).toContain(t('approvalSystem'));
 	});
 
 	it('lets a new schedule pick past its one-month default and then asks for a reason', async () => {
@@ -52,14 +54,29 @@ describe('usage schedule fields', () => {
 		await fireEvent.click(day(container, '2030-05-20')!);
 		await rerender({ value: onchange.mock.lastCall![0], ...props });
 		expect(container.querySelector('input[type="text"]')).not.toBeNull();
-		expect(container.querySelector('.alert')!.textContent).toContain(t('reasonRequired'));
+		expect(container.textContent).toContain(t('approvalNotice'));
+		expect(container.textContent).toContain(t('reasonRequired'));
 	});
 
-	it('states that nothing is selectable once a month past an old expiry has passed', () => {
+	it('allows a new future date on an old expired schedule', () => {
 		const old = '2030-01-20T03:00:00Z';
-		const { container } = render(UsageScheduleFields, { value: { ...editing(), expiresLocal: '2030-01-20T12:00', defaultExpiresAt: old }, onchange: vi.fn(), currentExpiry: old, idPrefix: 'old' });
-		expect(container.querySelector('#old-expires-range')!.textContent).toBe(t('pickerNone'));
-		for (const button of container.querySelectorAll<HTMLButtonElement>('#old-expires button')) expect(button.disabled).toBe(true);
+		const { container } = render(UsageScheduleFields, { value: { ...editing(), expiresLocal: '2030-03-20T12:00', defaultExpiresAt: old }, onchange: vi.fn(), currentExpiry: old });
+		expect(day(container, '2030-03-20')!.disabled).toBe(false);
+		expect(container.textContent).toContain(t('approvalNotice'));
+	});
+
+	it.each([undefined, CURRENT])('explains direct admin scheduling and still requires a reason (current expiry %s)', (currentExpiry) => {
+		const value = { ...defaultUsageDraft(), expiresLocal: '2030-05-21T12:00' };
+		const { container } = render(UsageScheduleFields, { value, onchange: vi.fn(), currentExpiry, admin: true });
+		expect(container.querySelector('#usage-schedule-expires-range')?.textContent).toContain('한 달 제한 없이');
+		expect(container.textContent).not.toContain(t('approvalNotice'));
+		expect(container.textContent).not.toContain(t('extensionLimitHelp'));
+		expect(container.textContent).toContain(t('reasonRequired'));
+	});
+
+	it.each([['2030-04-20T12:00', false], ['2030-04-20T12:01', true]] as const)('matches the precise threshold at %s', (expiresLocal, approval) => {
+		const { queryByText } = render(UsageScheduleFields, { value: { ...editing(), expiresLocal }, onchange: vi.fn(), currentExpiry: CURRENT });
+		expect(!!queryByText(t('approvalNotice'))).toBe(approval);
 	});
 
 	it('clamps a picked day into the window and publishes immutable local minutes', async () => {

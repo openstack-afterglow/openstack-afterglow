@@ -305,7 +305,7 @@
 </div>
 
 <Modal open={showUsageModal} dismissible={!usage.saving} labelledBy="usage-schedule-title" onClose={() => { showUsageModal = false; }}>
-	<UsageScheduleSection controller={usage} canWrite={$canWrite} waygateLocked={s.waygateLocked} onClose={() => { showUsageModal = false; }} />
+	<UsageScheduleSection controller={usage} {adminMode} canWrite={$canWrite} waygateLocked={s.waygateLocked} onClose={() => { showUsageModal = false; }} />
 </Modal>
 {#if showMigrateModal}
 	<MigrateModal type={migrateType} onClose={() => { showMigrateModal = false; }} />

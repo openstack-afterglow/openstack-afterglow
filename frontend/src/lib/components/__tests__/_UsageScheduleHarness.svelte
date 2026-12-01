@@ -17,4 +17,4 @@
 	});
 </script>
 
-<UsageScheduleSection {controller} {canWrite} {waygateLocked} />
+<UsageScheduleSection {controller} {adminMode} {canWrite} {waygateLocked} />

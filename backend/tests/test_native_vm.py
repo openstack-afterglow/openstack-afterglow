@@ -299,7 +299,9 @@ def test_native_boot_runs_canonical_bootstrap_before_writers_and_fails_closed(
         config.load_raw_toml.cache_clear()
 
 
-@pytest.mark.parametrize("damage", [None, "manifest", "missing_sql108", "changed_sql108"])
+@pytest.mark.parametrize(
+    "damage", [None, "manifest", "missing_sql108", "changed_sql108", "missing_sql111", "changed_sql111"]
+)
 def test_native_image_packages_complete_canonical_migrations(tmp_path, damage):
     repository = _PATH.parents[2]
     dockerfile = (repository / "Dockerfile").read_text()
@@ -320,6 +322,11 @@ def test_native_image_packages_complete_canonical_migrations(tmp_path, damage):
     elif damage == "changed_sql108":
         with (migrations / "108_instance_usage_governance.sql").open("a") as handle:
             handle.write("\n-- checksum drift\n")
+    elif damage == "missing_sql111":
+        (migrations / "111_instance_usage_approval.sql").unlink()
+    elif damage == "changed_sql111":
+        with (migrations / "111_instance_usage_approval.sql").open("a") as handle:
+            handle.write("\n-- checksum drift\n")
     environment = dict(os.environ, PYTHONPATH=str(tmp_path))
     result = subprocess.run(
         [
@@ -327,9 +334,10 @@ def test_native_image_packages_complete_canonical_migrations(tmp_path, damage):
             "-c",
             "import json\n"
             "from scripts.baseline_migrations import MIGRATIONS, load_manifest\n"
-            "from scripts.bootstrap_schema import load_sql106, load_sql107, load_sql108\n"
+            "from scripts.bootstrap_schema import load_sql106, load_sql107, load_sql108, load_sql111\n"
             "print(json.dumps({'directory': str(MIGRATIONS), 'ids': [m.logical_id for m in load_manifest()], "
-            "'sql106': len(load_sql106()), 'sql107': len(load_sql107()), 'sql108': load_sql108()}))\n",
+            "'sql106': len(load_sql106()), 'sql107': len(load_sql107()), "
+            "'sql108': load_sql108(), 'sql111': load_sql111()}))\n",
         ],
         cwd=tmp_path,
         env=environment,
@@ -345,9 +353,12 @@ def test_native_image_packages_complete_canonical_migrations(tmp_path, damage):
         assert result.returncode == 0, result.stderr
         packaged = json.loads(result.stdout)
         assert Path(packaged["directory"]) == migrations
-        assert {"106-mcp-oauth-ongoing", "107-experience-events", "108-instance-usage-governance"} <= set(
-            packaged["ids"]
-        )
+        assert {
+            "106-mcp-oauth-ongoing",
+            "107-experience-events",
+            "108-instance-usage-governance",
+            "111-instance-usage-approval",
+        } <= set(packaged["ids"])
         assert packaged["sql106"] > 0
         assert packaged["sql107"] == 6
         assert len(packaged["sql108"]) == 2
@@ -355,3 +366,4 @@ def test_native_image_packages_complete_canonical_migrations(tmp_path, damage):
             "CREATE TABLE IF NOT EXISTS instance_usage_policies",
             "CREATE TABLE IF NOT EXISTS instance_usage_extension_requests",
         }
+        assert "ADD COLUMN approval VARCHAR(16) NOT NULL DEFAULT 'domain'" in packaged["sql111"]

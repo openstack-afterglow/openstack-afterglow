@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { t as usageScheduleT } from '$lib/i18n/ns/usage-schedule';
 
 const mocks = vi.hoisted(() => {
 	function store<T>(initial: T) {
@@ -107,7 +108,7 @@ describe('usage loading boundaries', () => {
 		mocks.auth.set({ ...authContext, isDomainManager: true, projectId: null, projectName: null });
 		render(Page);
 		expect(await screen.findByRole('heading', { name: '사용 기간 연장 요청' })).toBeTruthy();
-		expect(await screen.findByText('현재 도메인 정책에 따라 연장을 자동 적용합니다.')).toBeTruthy();
+		expect(await screen.findByText(usageScheduleT('automatic'))).toBeTruthy();
 		expect(screen.queryByText('추세 메트릭을 불러오는 중...')).toBeNull();
 		expect(screen.queryByRole('button', { name: '30d' })).toBeNull();
 		expect(mocks.get).not.toHaveBeenCalled();

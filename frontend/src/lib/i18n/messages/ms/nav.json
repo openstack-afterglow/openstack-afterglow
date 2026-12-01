@@ -63,6 +63,7 @@
 	"items.loadBalancers": "Pengimbang beban",
 	"items.securityGroups": "Kumpulan keselamatan",
 	"items.allInstances": "Semua instans",
+	"items.usageRequests": "Kelulusan tempoh penggunaan",
 	"items.flavors": "Spesifikasi instans",
 	"items.hypervisors": "Hipervisor",
 	"items.allVolumes": "Semua volum",

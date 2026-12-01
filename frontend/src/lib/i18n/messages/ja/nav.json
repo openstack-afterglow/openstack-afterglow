@@ -63,6 +63,7 @@
 	"items.loadBalancers": "ロードバランサー",
 	"items.securityGroups": "セキュリティーグループ",
 	"items.allInstances": "全インスタンス",
+	"items.usageRequests": "利用期間の承認",
 	"items.flavors": "インスタンス仕様",
 	"items.hypervisors": "ハイパーバイザー",
 	"items.allVolumes": "全ボリューム",

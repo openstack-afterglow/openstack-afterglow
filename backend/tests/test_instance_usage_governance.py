@@ -21,6 +21,7 @@ from tests.test_instance_usage_routes import INSTANCE, PROJECT
 
 DOMAIN = "default"
 BASE = "/api/v1/instances"
+ADMIN_QUEUE = "/api/v1/admin/usage-extension-requests"
 
 governance_store = usage_fixtures.governance_store
 usage_cloud = usage_fixtures.usage_cloud
@@ -44,11 +45,15 @@ async def manual(factory):
         await session.commit()
 
 
-def extension(native):
+def extension(native, *, beyond_month=False):
     schedule = usage.parse_schedule(native)
+    expiry = datetime.fromisoformat(schedule.expires_at)
+    requested = (
+        usage.calendar_month_after(expiry) + timedelta(seconds=1) if beyond_month else expiry + timedelta(days=7)
+    )
     return {
         "revision": schedule.revision,
-        "expires_at": (datetime.fromisoformat(schedule.expires_at) + timedelta(days=7)).isoformat(),
+        "expires_at": requested.isoformat(),
         "reason": "Long-running evaluation",
     }
 
@@ -87,6 +92,7 @@ async def test_every_schedule_route_holds_native_expiry_pending(
     assert response.status_code == 202, response.text
     data = response.json()
     assert data["status"] == data["request"]["status"] == "pending"
+    assert data["request"]["approval"] == "domain"
     assert data["schedule"]["revision"] == before["afterglow_usage_revision"]
     assert data["schedule"]["expires_at"] == usage.parse_schedule(usage_cloud).expires_at
     assert usage_cloud.metadata == before
@@ -96,12 +102,143 @@ async def test_every_schedule_route_holds_native_expiry_pending(
 
 
 @pytest.mark.asyncio
-async def test_pending_refuses_bundled_destructive_action(client, mock_conn, usage_cloud, governance_store):
+@pytest.mark.parametrize("method, suffix", [("put", ""), ("post", "/extend")])
+@pytest.mark.parametrize("manual_policy", [False, True])
+async def test_long_user_extension_requires_system_approval(
+    client, mock_conn, usage_cloud, governance_store, method, suffix, manual_policy
+):
+    if manual_policy:
+        await manual(governance_store)
+    before = usage.parse_schedule(usage_cloud)
+    payload = extension(usage_cloud, beyond_month=True)
+    response = await getattr(client, method)(f"{BASE}/{INSTANCE}/usage-schedule{suffix}", json=payload)
+    assert response.status_code == 202, response.text
+    data = response.json()
+    assert data["schedule"] == before.model_dump()
+    assert data["request"]["approval"] == "system"
+    assert data["request"]["can_review"] is False
+    assert data["request"]["expires_at"] == payload["expires_at"]
+    assert data["request"]["schedule_revision"] == before.revision
+    async with governance_store() as session:
+        assert (await session.get(Extension, data["request"]["id"])).status == "pending"
+    mock_conn.compute.set_server_metadata.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method, suffix", [("put", ""), ("post", "/extend")])
+async def test_admin_applies_long_extension_even_under_manual_domain_policy(
+    admin_client, mock_conn, usage_cloud, governance_store, method, suffix
+):
+    await manual(governance_store)
+    payload = extension(usage_cloud, beyond_month=True)
+    response = await getattr(admin_client, method)(
+        f"/api/v1/admin/instances/{INSTANCE}/usage-schedule{suffix}", json=payload
+    )
+    assert response.status_code == 200, response.text
+    assert usage.parse_schedule(usage_cloud).expires_at == payload["expires_at"]
+    mock_conn.compute.set_server_metadata.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_system_queue_filters_by_approval_and_only_admin_can_decide(
+    client, admin_client, mock_conn, usage_cloud, monkeypatch
+):
+    monkeypatch.setattr(governance, "live_access", AsyncMock(return_value=access(manager=True)))
+    assert (
+        await client.post(f"{BASE}/{INSTANCE}/usage-schedule/extend", json=extension(usage_cloud))
+    ).status_code == 200
+    mock_conn.compute.set_server_metadata.reset_mock()
+    path = f"{BASE}/{INSTANCE}/usage-schedule/extend"
+    submitted = await client.post(path, json=extension(usage_cloud, beyond_month=True))
+    row = submitted.json()["request"]
+    assert (await review(client, row)).status_code == 403
+    domain = await client.get(f"{BASE}/usage-extension-requests", params={"domain_id": DOMAIN})
+    assert domain.json()["items"][0]["id"] == row["id"]
+    assert domain.json()["items"][0]["can_review"] is False
+    assert {item["approval"] for item in domain.json()["items"]} == {"domain", "system"}
+
+    review_path = f"{ADMIN_QUEUE}/{row['id']}/review"
+    decision = {"decision": "approve", "revision": row["revision"]}
+    listed = await admin_client.get(ADMIN_QUEUE, params={"status": "all"})
+    assert listed.json() == {"items": [{**row, "can_review": True}], "next_cursor": None}
+    mock_conn.compute.set_server_metadata.assert_not_called()
+
+    approved = await admin_client.post(review_path, json=decision)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["can_review"] is False
+    assert usage.parse_schedule(usage_cloud).expires_at == row["expires_at"]
+    mock_conn.compute.set_server_metadata.assert_called_once()
+
+    submitted = await client.post(path, json=extension(usage_cloud, beyond_month=True))
+    next_row = submitted.json()["request"]
+    page = (await admin_client.get(ADMIN_QUEUE, params={"status": "all", "limit": 1})).json()
+    assert [item["id"] for item in page["items"]] == [next_row["id"]]
+    later = (await admin_client.get(ADMIN_QUEUE, params={"status": "all", "cursor": page["next_cursor"]})).json()
+    assert [item["id"] for item in later["items"]] == [row["id"]]
+    rejected = await admin_client.post(
+        f"{ADMIN_QUEUE}/{next_row['id']}/review", json={"decision": "reject", "revision": next_row["revision"]}
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "rejected"
+    assert (await admin_client.get(ADMIN_QUEUE)).json()["items"] == []
+    mock_conn.compute.set_server_metadata.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_member_cannot_list_or_review_system_queue(client, usage_cloud):
+    row_id = "f" * 32
+    assert (await client.get(ADMIN_QUEUE)).status_code == 403
+    assert (
+        await client.post(f"{ADMIN_QUEUE}/{row_id}/review", json={"decision": "approve", "revision": row_id})
+    ).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_system_approval_rechecks_requester_and_native_revision(
+    client, admin_client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    submitted = await client.post(
+        f"{BASE}/{INSTANCE}/usage-schedule/extend", json=extension(usage_cloud, beyond_month=True)
+    )
+    assert submitted.status_code == 202
+    row = submitted.json()["request"]
+    path = f"{ADMIN_QUEUE}/{row['id']}/review"
+    body = {"decision": "approve", "revision": row["revision"]}
+    monkeypatch.setattr(governance, "live_access", AsyncMock(return_value=access(write=False)))
+    assert (await admin_client.post(path, json=body)).status_code == 403
+    monkeypatch.setattr(governance, "live_access", AsyncMock(return_value=access()))
+    usage_cloud.metadata["afterglow_usage_revision"] = "f" * 32
+    assert (await admin_client.post(path, json=body)).status_code == 409
+    async with governance_store() as session:
+        assert (await session.get(Extension, row["id"])).status == "stale"
+    mock_conn.compute.set_server_metadata.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_resubmitting_long_extension_stales_older_pending_request(client, usage_cloud, governance_store):
+    endpoint = f"{BASE}/{INSTANCE}/usage-schedule/extend"
+    payload = extension(usage_cloud, beyond_month=True)
+    first = await client.post(endpoint, json=payload)
+    replacement = await client.post(endpoint, json={**payload, "reason": "Updated plan"})
+    assert first.status_code == replacement.status_code == 202
+    async with governance_store() as session:
+        older = await session.get(Extension, first.json()["request"]["id"])
+        latest = await session.get(Extension, replacement.json()["request"]["id"])
+        assert older.status == "stale" and older.revision != first.json()["request"]["revision"]
+        assert latest.status == "pending" and latest.reason == "Updated plan"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("beyond_month", [False, True])
+async def test_pending_refuses_bundled_destructive_action(
+    client, mock_conn, usage_cloud, governance_store, beyond_month
+):
     await manual(governance_store)
     response = await client.put(
         f"{BASE}/{INSTANCE}/usage-schedule",
         json={
-            **extension(usage_cloud),
+            **extension(usage_cloud, beyond_month=beyond_month),
             "expiry_action": "delete",
             "delete_volumes": True,
         },
@@ -358,6 +495,15 @@ def test_sql108_is_pinned_and_only_adds_governance_tables():
     metadata = model_metadata()
     assert "instance_usage_policies" in metadata.tables
     assert "instance_usage_extension_requests" in metadata.tables
+
+
+def test_sql111_is_pinned_and_matches_governance_model():
+    from scripts.bootstrap_schema import load_sql111, model_metadata
+
+    assert "ADD COLUMN approval VARCHAR(16) NOT NULL DEFAULT 'domain'" in load_sql111()
+    approval = model_metadata().tables["instance_usage_extension_requests"].c.approval
+    assert not approval.nullable
+    assert approval.server_default.arg == "domain"
 
 
 @pytest.mark.asyncio

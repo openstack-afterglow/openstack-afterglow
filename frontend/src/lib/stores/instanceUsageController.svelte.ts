@@ -142,6 +142,7 @@ export function createInstanceUsageController(options: {
 				: await request.put<UsageScheduleInfo | UsageExtensionPending>(path(owner), payload, owner.token, scope, requestOptions);
 			if (!current(owner) || !options.canWrite()) { experienceDiscarded(experience, disposed ? 'unmounted' : 'scope_changed'); return; }
 			const pending = 'status' in result && result.status === 'pending' ? result : null;
+			if (pending && owner.admin) throw new Error('Unexpected administrative schedule approval');
 			const effective = pending ? pending.schedule : result as UsageScheduleInfo;
 			if (effective.instance_id !== owner.id || (pending && (pending.request.instance_id !== owner.id
 				|| pending.request.project_id !== owner.project || pending.request.status !== 'pending'

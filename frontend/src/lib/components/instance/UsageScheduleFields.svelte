@@ -3,32 +3,30 @@
 	import { t } from '$lib/i18n/ns/usage-schedule';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { UsageScheduleDraft } from '$lib/types/instanceUsage';
-	import { calendarMonthAfter, usageDraftError, toLocalDateTime } from '$lib/utils/instanceUsage';
-	let { value, onchange, disabled = false, currentExpiry, startsAt, idPrefix = 'usage-schedule', extensionOnly = false, flat = false }: {
+	import { calendarMonthAfter, fromLocalDateTime, usageDraftError, toLocalDateTime } from '$lib/utils/instanceUsage';
+	let { value, onchange, disabled = false, currentExpiry, startsAt, idPrefix = 'usage-schedule', extensionOnly = false, flat = false, admin = false }: {
 		value: UsageScheduleDraft; onchange: (value: UsageScheduleDraft) => void;
 		disabled?: boolean; currentExpiry?: string; startsAt?: string; idPrefix?: string;
 		/** Only a later expiry and its reason can change (Waygate gateways); the expiry action stays as is. */
 		extensionOnly?: boolean;
 		/** Flatten feedback only when these fields already belong to a section surface. */
 		flat?: boolean;
+		admin?: boolean;
 	} = $props();
 	const error = $derived(usageDraftError(value, currentExpiry, Date.now(), startsAt));
 	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const extended = $derived(value.expiresLocal > toLocalDateTime(currentExpiry ?? value.defaultExpiresAt));
 	const reasonBytes = $derived(new TextEncoder().encode(value.reason.trim()).length);
-	// Selectable window: strictly after now (and the start). An edit stops one calendar month past the
-	// current expiry (backend extension cap); a new schedule is uncapped, but past its one-month
-	// default it needs a reason (usageDraftError `reasonRequired`).
 	const openedAt = Date.now();
 	const earliest = $derived(new Date(Math.max(openedAt, startsAt ? Date.parse(startsAt) || 0 : 0) + 60_000));
-	const latest = $derived(currentExpiry ? calendarMonthAfter(new Date(currentExpiry)) : null);
-	// A schedule that expired more than a month ago has no later minute the backend accepts.
-	const selectable = $derived(!latest || latest > earliest);
+	const approvalLimit = $derived(currentExpiry ? calendarMonthAfter(new Date(currentExpiry)) : new Date(value.defaultExpiresAt));
+	const needsApproval = $derived(!admin && Date.parse(fromLocalDateTime(value.expiresLocal) ?? '') > approvalLimit.getTime());
 	const rangeText = $derived.by(() => {
 		const format = new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' });
-		if (!selectable) return t('pickerNone');
-		if (!latest) return t('pickerFrom', { start: format.format(earliest), default: format.format(new Date(value.defaultExpiresAt)) });
-		return t('pickerRange', { start: format.format(earliest), end: format.format(latest) });
+		const start = format.format(earliest);
+		if (admin) return t('pickerAdmin', { start });
+		const limit = format.format(approvalLimit);
+		return currentExpiry ? t('pickerExtend', { start, limit }) : t('pickerFrom', { start, default: limit });
 	});
 	let warningOpen = $state(false);
 	let warningPinned = $state(false);
@@ -36,16 +34,17 @@
 
 <div class="min-w-0 space-y-4">
 	<Field label={t('expires')} for="{idPrefix}-expires" required help={t('timezone', { zone })}>
-		<DateTimePicker id="{idPrefix}-expires" value={value.expiresLocal} disabled={disabled || !selectable} ariaLabel={t('expires')}
-			min={toLocalDateTime(earliest.toISOString())} max={latest ? toLocalDateTime(latest.toISOString()) : undefined}
-			ariaDescribedby="{idPrefix}-expires-message {idPrefix}-expires-range" invalid={['invalidDate', 'pastDate', 'shorterDate', 'beforeStart', 'extensionLimit'].includes(error ?? '')}
+		<DateTimePicker id="{idPrefix}-expires" value={value.expiresLocal} {disabled} ariaLabel={t('expires')}
+			min={toLocalDateTime(earliest.toISOString())}
+			ariaDescribedby="{idPrefix}-expires-message {idPrefix}-expires-range" invalid={['invalidDate', 'pastDate', 'shorterDate', 'beforeStart'].includes(error ?? '')}
 			onchange={(expiresLocal) => onchange({ ...value, expiresLocal })} />
 		<p id="{idPrefix}-expires-range" class="text-xs leading-relaxed text-ink-2">{rangeText}</p>
 	</Field>
 	{#if !currentExpiry && value.expiresLocal === toLocalDateTime(value.defaultExpiresAt)}
 		<p class="text-xs leading-relaxed text-ink-2">{t('defaultDate')}</p>
 	{/if}
-	{#if currentExpiry}<p class="text-xs leading-relaxed text-ink-2">{t('extensionLimitHelp')}</p>{/if}
+	{#if currentExpiry && !admin}<p class="text-xs leading-relaxed text-ink-2">{t('extensionLimitHelp')}</p>{/if}
+	{#if needsApproval}<Alert {flat} tone="info">{t('approvalNotice')}</Alert>{/if}
 	{#if !extensionOnly}
 	<Field label={t('action')} for="{idPrefix}-action">
 		<div class="flex min-w-0 items-center gap-2">

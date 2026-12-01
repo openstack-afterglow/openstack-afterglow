@@ -63,6 +63,7 @@
 	"items.loadBalancers": "লোড ব্যালেন্সার",
 	"items.securityGroups": "নিরাপত্তা গ্রুপ",
 	"items.allInstances": "সকল ইনস্ট্যান্স",
+	"items.usageRequests": "ব্যবহারের মেয়াদ অনুমোদন",
 	"items.flavors": "ইনস্ট্যান্সের স্পেসিফিকেশন",
 	"items.hypervisors": "হাইপারভাইজার",
 	"items.allVolumes": "সকল ভলিউম",

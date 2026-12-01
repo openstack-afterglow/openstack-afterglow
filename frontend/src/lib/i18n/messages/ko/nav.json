@@ -63,6 +63,7 @@
 	"items.loadBalancers": "로드밸런서",
 	"items.securityGroups": "보안 그룹",
 	"items.allInstances": "전체 인스턴스",
+	"items.usageRequests": "사용 기간 승인",
 	"items.flavors": "인스턴스 사양",
 	"items.hypervisors": "하이퍼바이저",
 	"items.allVolumes": "전체 볼륨",

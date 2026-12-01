@@ -98,11 +98,11 @@ async def admit(request, info, profile_id, spec):
         flavor = next((row for row in flavors if row.id == spec.flavor_id), None)
         if flavor is None:
             raise HTTPException(422, "Flavor is unavailable in the current project")
-        from app.services.instance_usage import creation_metadata
+        from app.services.instance_usage import prepare_user_creation
 
         # Validate before capacity admission or durable allocation. This is only
         # request admission; the launcher recomputes a null default at execution.
-        creation_metadata(flavor, spec.usage_schedule)
+        prepare_user_creation(flavor, spec.usage_schedule)
         await layer_build.validate_consume_image_identity(conn, snapshot["artifacts"])
         public_key = spec.ssh_public_key
         if spec.key_name and not public_key:
@@ -259,6 +259,7 @@ async def _execute(
                     resolved_artifacts=artifacts,
                     transport="nfs",
                     usage_schedule=spec.usage_schedule,
+                    usage_requester=info,
                 ),
                 assignment,
             )

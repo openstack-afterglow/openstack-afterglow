@@ -73,6 +73,7 @@ from app.services import (
     github_ssh,
     glance,
     instance_usage,
+    instance_usage_governance,
     keystone,
     manila,
     neutron,
@@ -577,7 +578,7 @@ async def create_instance(
     flavor = next((f for f in flavors if f.id == req.flavor_id), None)
     if flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
-    usage_metadata = instance_usage.creation_metadata(flavor, req.usage_schedule)
+    usage_metadata, usage_intent = instance_usage.prepare_user_creation(flavor, req.usage_schedule)
     req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
         req,
         conn,
@@ -736,6 +737,7 @@ async def create_instance(
         await invalidate(f"afterglow:nova:{project_id}:servers")
         await cache_invalidation.invalidate_mutation_count("nova", project_id)
         await emit_experience(experience, "stage.completed", stage="native", status="accepted", resource_ref=server.id)
+        await instance_usage_governance.submit_creation_request(conn, server_id, req.name, usage_intent, token_info)
         return server
 
     except Exception as e:
@@ -855,7 +857,7 @@ async def create_instance_async(
     sse_flavor = next((flavor for flavor in sse_flavors if flavor.id == req.flavor_id), None)
     if sse_flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
-    usage_metadata = instance_usage.creation_metadata(sse_flavor, req.usage_schedule)
+    usage_metadata, usage_intent = instance_usage.prepare_user_creation(sse_flavor, req.usage_schedule)
     req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
         req,
         conn,
@@ -1065,6 +1067,7 @@ async def create_instance_async(
             await emit_experience(
                 experience, "stage.completed", stage="native", status="accepted", resource_ref=server_id
             )
+            await instance_usage_governance.submit_creation_request(conn, server_id, req.name, usage_intent, token_info)
             yield send_progress(ProgressStep.COMPLETED, 100, "인스턴스 생성 완료", instance_id=server_id)
 
         except Exception as e:

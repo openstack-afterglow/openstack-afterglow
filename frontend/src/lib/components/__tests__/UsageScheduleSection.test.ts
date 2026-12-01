@@ -115,7 +115,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(screen.getByText(t('reasonFollowup'))).toBeTruthy();
 	});
 
-	it('shortens an active future deadline and offers nothing before enrollment or over the extension cap', async () => {
+	it('shortens an active future deadline and does not offer a deadline before enrollment', async () => {
 		render(UsageScheduleSection, props);
 		await ready();
 		const shorter = toLocalDateTime('2099-01-15T10:20:00Z');
@@ -130,25 +130,28 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(picker.querySelector<HTMLButtonElement>('[data-hour="18"]')!.disabled).toBe(true);
 		expect(picker.querySelector<HTMLButtonElement>('.picker-nav')!.disabled).toBe(true);
 		await fireEvent.click(picker.querySelectorAll<HTMLButtonElement>('.picker-nav')[1]);
-		// The saved 2099-01-15 expiry caps an extension at 2099-02-15 19:20 local.
-		expect(picker.querySelector<HTMLButtonElement>('[data-day="2099-02-15"]')!.disabled).toBe(false);
-		expect(picker.querySelector<HTMLButtonElement>('[data-day="2099-02-16"]')!.disabled).toBe(true);
-		expect(picker.querySelectorAll<HTMLButtonElement>('.picker-nav')[1].disabled).toBe(true);
+		expect(picker.querySelector<HTMLButtonElement>('[data-day="2099-02-16"]')!.disabled).toBe(false);
+		expect(picker.querySelectorAll<HTMLButtonElement>('.picker-nav')[1].disabled).toBe(false);
 	});
 
-	it('shows a pending request separately without changing effective expiry or announcing save success', async () => {
+	it.each(['domain', 'system'] as const)('shows a pending %s request without changing effective expiry or announcing save success', async approval => {
 		transport.put.mockImplementationOnce(async (_path, payload) => ({
 			status: 'pending', schedule: schedule(),
 			request: { id: 'request-a', instance_id: 'vm-a', project_id: 'project-a', expires_at: payload.expires_at,
-				status: 'pending', reason: payload.reason },
+				status: 'pending', approval, reason: payload.reason },
 		}));
 		const onUpdated = vi.fn();
 		render(UsageScheduleSection, { ...props, onUpdated });
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: t('extend') }));
+		if (approval === 'system') {
+			await pickDateTime(EXPIRES, toLocalDateTime('2099-04-01T10:20:00Z'));
+			expect(screen.getByText(t('approvalNotice'))).toBeTruthy();
+		} else {
+			await fireEvent.click(screen.getByRole('button', { name: t('extend') }));
+		}
 		await reason('Continue research');
 		await fireEvent.click(saveButton());
-		await screen.findByText(t('pendingSubmitted'), { exact: false });
+		await screen.findByText(t(approval === 'system' ? 'pendingSystem' : 'pendingSubmitted'), { exact: false });
 		expect(screen.getByText(t('pendingWarning'), { exact: false })).toBeTruthy();
 		expect(screen.queryByText(t('saved'))).toBeNull();
 		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(schedule().expires_at));
@@ -279,13 +282,18 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(screen.queryByRole('form')).toBeNull();
 	});
 
-	it('uses the administrator API and authenticated header project, not the target owner as credential scope', async () => {
+	it('applies a long extension directly through the administrator API using the authenticated header project', async () => {
 		render(UsageScheduleSection, { ...props, projectId: 'native-owner', adminMode: true });
 		await ready();
 		expect(transport.get).toHaveBeenCalledWith('/api/v1/admin/instances/vm-a/usage-schedule', 'token-a', 'project-a', expect.objectContaining({ cache: 'no-store' }));
+		const later = '2099-04-01T10:20:00.000Z';
+		await pickDateTime(EXPIRES, toLocalDateTime(later));
+		await reason('Continue research');
+		expect(screen.queryByText(t('approvalNotice'))).toBeNull();
 		await fireEvent.click(saveButton());
 		await screen.findByText(t('saved'));
 		expect(transport.put.mock.calls[0][0]).toBe('/api/v1/admin/instances/vm-a/usage-schedule');
+		expect(transport.put.mock.calls[0][1].expires_at).toBe(later);
 		expect(transport.put.mock.calls[0][3]).toBe('project-a');
 	});
 

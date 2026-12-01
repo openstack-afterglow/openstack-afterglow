@@ -63,6 +63,7 @@
 	"items.loadBalancers": "负载均衡器",
 	"items.securityGroups": "安全组",
 	"items.allInstances": "全部实例",
+	"items.usageRequests": "使用期限审批",
 	"items.flavors": "实例规格",
 	"items.hypervisors": "虚拟机管理器",
 	"items.allVolumes": "全部卷",

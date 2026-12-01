@@ -25,7 +25,7 @@ const policy = (overrides: Partial<UsageExtensionPolicy> = {}): UsageExtensionPo
 const request = (overrides: Partial<UsageExtensionRequest> = {}): UsageExtensionRequest => ({
 	id: 'request-a', domain_id: 'working-domain', project_id: 'project-a', instance_id: 'vm-a', instance_name: 'Research VM',
 	requested_by: 'actor-a', requested_at: '2099-01-01T00:00:00Z', expires_at: '2099-03-01T00:00:00Z', reason: 'Continue research',
-	schedule_revision: 'schedule-a', policy_revision: 'policy-a', revision: 'request-revision-a', status: 'pending',
+	schedule_revision: 'schedule-a', policy_revision: 'policy-a', revision: 'request-revision-a', status: 'pending', approval: 'domain',
 	reviewed_by: null, reviewed_at: null, can_review: false, ...overrides,
 });
 function reads(nextPolicy = policy(), items = [request()], next_cursor: string | null = null) {
@@ -53,11 +53,22 @@ describe('usage extension policy and reviewer queue', () => {
 		expect(transport.get).toHaveBeenCalledWith(requestsPath, 'token-a', 'project-a', expect.objectContaining({ cache: 'no-store' }));
 	});
 
+	it('labels system requests and never offers domain review actions on them', async () => {
+		auth.update(value => ({ ...value, isDomainManager: true }));
+		reads(policy(), [request({ approval: 'system', can_review: true })]);
+		render(UsageExtensionReview); await ready();
+		expect(screen.getByText(t('approvalSystem'))).toBeTruthy();
+		expect(screen.queryByRole('button', { name: t('approve') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('reject') })).toBeNull();
+		expect(transport.post).not.toHaveBeenCalled();
+	});
+
 	it.each(['approve', 'reject'] as const)('lets an exact project administrator %s without entering the system-admin console', async decision => {
 		auth.update(value => ({ ...value, roles: ['project_admin'] }));
 		reads(policy(), [request({ can_review: true })]);
 		transport.post.mockResolvedValue(request({ can_review: false, status: decision === 'approve' ? 'approved' : 'rejected', revision: 'reviewed' }));
 		render(UsageExtensionReview); await ready();
+		expect(screen.getByText(t('approvalDomain'))).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: t(decision) }));
 		await screen.findByText(t('reviewSaved'));
 		expect(transport.post).toHaveBeenCalledWith(`${requestsPath}/request-a/review`, { decision, revision: 'request-revision-a' },
@@ -282,7 +293,7 @@ describe('usage extension policy and reviewer queue', () => {
 	it.each(['ko', 'en', 'ja', 'zh-CN', 'bn', 'ms', 'nb', 'sw', 'vi'] as const)('provides policy, review and follow-up copy in %s', async locale => {
 		initLocale(locale); render(UsageExtensionReview); await ready();
 		expect(screen.getByRole('heading', { name: t('reviewTitle') })).toBeTruthy();
-		for (const key of ['extensionLimit', 'reasonFollowup', 'pendingWarning', 'policyHelp', 'request.uncertain', 'loadMore'] as const) {
+		for (const key of ['extensionLimitHelp', 'approvalSystem', 'reasonFollowup', 'pendingWarning', 'policyHelp', 'request.uncertain', 'loadMore'] as const) {
 			expect(t(key)).not.toBe(key);
 		}
 	});
