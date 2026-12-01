@@ -101,5 +101,7 @@
 	"actionShelve": "Hifadhi",
 	"actionDelete": "Futa",
 	"deleteWarning": "Tahadhari ya kufuta",
-	"pickerRange": "Chagua muda kati ya {start} na {end}."
+	"pickerRange": "Chagua muda kati ya {start} na {end}.",
+	"pickerFrom": "Chagua muda baada ya {start}. Muda baada ya tarehe ya kawaida ya kuisha ({default}) unahitaji sababu.",
+	"pickerNone": "Hakuna muda unaoweza kuchaguliwa: mwezi mmoja baada ya tarehe ya sasa ya kuisha umeshapita."
 }

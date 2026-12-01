@@ -101,5 +101,7 @@
 	"actionShelve": "Arkiver",
 	"actionDelete": "Slett",
 	"deleteWarning": "Advarsel om sletting",
-	"pickerRange": "Velg et tidspunkt fra {start} til {end}."
+	"pickerRange": "Velg et tidspunkt fra {start} til {end}.",
+	"pickerFrom": "Velg et tidspunkt etter {start}. Et tidspunkt etter standard utløp ({default}) krever en begrunnelse.",
+	"pickerNone": "Ingen tidspunkt kan velges: én måned etter gjeldende utløp er allerede passert."
 }

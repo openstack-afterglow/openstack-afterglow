@@ -9,8 +9,8 @@
 
 ### Changed
 
-- 사용 기간 종료일은 직접 입력하지 않고 항상 펼쳐진 달력과 시·분 목록에서 고릅니다. 지금 이후부터, 기존 일정은 현재 만료일의 한 달 뒤까지, 새 일정은 기본 만료일까지만 선택할 수 있으며 선택 가능 범위를 함께 표시합니다.
-- The usage-period end is picked from an always-visible calendar with hour and minute lists instead of being typed. Only times after now can be chosen, up to one month past the current expiry (new schedules: up to the default expiry), and the allowed range is shown next to the picker.
+- 사용 기간 종료일은 직접 입력하지 않고 항상 펼쳐진 달력과 시·분 목록에서 고릅니다. 지금 이후만 선택할 수 있고, 기존 일정 연장은 현재 만료일의 한 달 뒤까지입니다. 새로 만들 때는 기본 만료일(한 달)보다 늦은 날짜도 고를 수 있으며 이때는 사유를 입력해야 합니다. 선택 가능 범위를 함께 표시하고, 연장할 수 있는 시간이 남지 않은 일정은 그렇다고 안내합니다.
+- The usage-period end is picked from an always-visible calendar with hour and minute lists instead of being typed. Only times after now can be chosen, and extending an existing schedule stops one month past the current expiry. When creating, a date later than the default one-month expiry can still be chosen with a reason. The allowed range is shown next to the picker, and a schedule with no time left to extend says so.
 - 만료 시 동작은 **보관 / 삭제** 두 블록 스위치로 고릅니다. 삭제를 고르면 옆에 경고 아이콘이 나타나며, 마우스를 올리거나 누르면 되돌릴 수 없는 삭제와 저장소 범위 안내를 보여 줍니다.
 - The expiry action is chosen with an **Archive / Delete** two-block switch. Choosing Delete shows a warning icon beside it; hovering or clicking it reveals the irreversible-deletion and storage-scope notes.
 - 토폴로지 그리드의 네트워크마다 스위치가 있고 인스턴스·로드밸런서·라우터·Floating IP는 스위치에 연결됩니다. 오른쪽 위를 북쪽으로 인터넷 → 외부망 스위치 → 라우터 → 내부망 스위치 순서로 배치하며, 두 네트워크에 연결된 인스턴스는 두 네트워크 영역이 겹친 곳에 놓입니다.

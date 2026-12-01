@@ -310,13 +310,14 @@ it('sends the creation-clock calendar-month default, archive and retained volume
   }));
 });
 
-it('offers no catalog deadline past the one-month default and sends a shortened deadline with changed deletion consent', async () => {
+it('blocks a later catalog deadline without a reason and sends changed deletion consent explicitly', async () => {
   const { submit } = await catalogCloudForm();
-  const after = new Date(defaultUsageDraft().defaultExpiresAt); after.setUTCDate(after.getUTCDate() + 1);
-  await expect(pickDateTime('asset-usage-expires', toLocalDateTime(after.toISOString()))).rejects.toThrow();
-  const sooner = new Date(defaultUsageDraft().defaultExpiresAt); sooner.setUTCDate(sooner.getUTCDate() - 2);
-  await pickDateTime('asset-usage-expires', toLocalDateTime(sooner.toISOString()));
-  expect(document.querySelector('#asset-usage-reason')).toBeNull();
+  const later = new Date(defaultUsageDraft().defaultExpiresAt); later.setUTCDate(later.getUTCDate() + 2);
+  await pickDateTime('asset-usage-expires', toLocalDateTime(later.toISOString()));
+  expect(submit.disabled).toBe(true);
+  await fireEvent.click(submit);
+  expect(assetApi.consume).not.toHaveBeenCalled();
+  await fireEvent.input(document.querySelector('#asset-usage-reason')!, { target: { value: '  Continuing research  ' } });
   await chooseExpiryAction('asset-usage', 'delete');
   const consent = screen.getByRole('checkbox', { name: 'Also permanently delete all attached volumes' }) as HTMLInputElement;
   expect(consent.checked).toBe(false);
@@ -324,7 +325,7 @@ it('offers no catalog deadline past the one-month default and sends a shortened 
   expect(submit.disabled).toBe(false);
   await fireEvent.click(submit);
   expect(assetApi.consume).toHaveBeenCalledWith(identity, expect.any(AbortSignal), 'managed-training', expect.objectContaining({
-    usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: '' },
+    usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: 'Continuing research' },
   }));
 });
 

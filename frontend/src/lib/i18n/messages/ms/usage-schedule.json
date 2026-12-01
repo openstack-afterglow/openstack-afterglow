@@ -101,5 +101,7 @@
 	"actionShelve": "Arkib",
 	"actionDelete": "Padam",
 	"deleteWarning": "Amaran tindakan padam",
-	"pickerRange": "Pilih masa dari {start} hingga {end}."
+	"pickerRange": "Pilih masa dari {start} hingga {end}.",
+	"pickerFrom": "Pilih masa selepas {start}. Masa selepas tarikh tamat lalai ({default}) memerlukan sebab.",
+	"pickerNone": "Tiada masa boleh dipilih: sebulan selepas tarikh tamat semasa telah berlalu."
 }

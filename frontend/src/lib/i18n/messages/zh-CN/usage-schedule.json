@@ -101,5 +101,7 @@
 	"actionShelve": "归档",
 	"actionDelete": "删除",
 	"deleteWarning": "删除操作注意事项",
-	"pickerRange": "可选择 {start} 至 {end}。"
+	"pickerRange": "可选择 {start} 至 {end}。",
+	"pickerFrom": "可选择 {start} 之后的时间。晚于默认到期时间（{default}）时需要填写理由。",
+	"pickerNone": "没有可选择的时间：当前到期时间后一个月已经过去。"
 }

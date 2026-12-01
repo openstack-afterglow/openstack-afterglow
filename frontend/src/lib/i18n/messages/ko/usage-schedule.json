@@ -101,5 +101,7 @@
 	"actionShelve": "보관",
 	"actionDelete": "삭제",
 	"deleteWarning": "삭제 동작 주의사항",
-	"pickerRange": "{start}부터 {end}까지 선택할 수 있습니다."
+	"pickerRange": "{start}부터 {end}까지 선택할 수 있습니다.",
+	"pickerFrom": "{start} 이후를 선택할 수 있습니다. 기본 만료일({default})보다 늦으면 사유를 입력해야 합니다.",
+	"pickerNone": "선택할 수 있는 시간이 없습니다. 현재 만료일의 한 달 뒤가 이미 지났습니다."
 }

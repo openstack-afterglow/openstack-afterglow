@@ -455,7 +455,7 @@ describe('administrator Dockerfile lint', () => {
         }
     });
 
-    it('caps inline consumer deadlines at the default and propagates only explicit deletion consent', async () => {
+    it('requires an extension reason and propagates only explicit deletion consent for inline consumers', async () => {
         await studio();
         await fireEvent.input(screen.getByLabelText('Layer prefix *'), { target: { value: 'sample' } });
         await vi.advanceTimersByTimeAsync(600);
@@ -463,11 +463,12 @@ describe('administrator Dockerfile lint', () => {
         await chooseConsumerFlavor('소비 VM Flavor ID *', 'Large CPU');
         await fireEvent.input(screen.getByLabelText('소비 VM SSH 공개키 (키페어가 없을 때 필수)'), { target: { value: 'ssh-ed25519 AAAA' } });
         const submit = screen.getByRole('button', { name: 'Dockerfile 빌드 시작' });
-        const after = new Date(defaultUsageDraft().defaultExpiresAt); after.setUTCDate(after.getUTCDate() + 1);
-        await expect(pickDateTime('dockerfile-usage-expires', toLocalDateTime(after.toISOString()))).rejects.toThrow();
-        const sooner = new Date(defaultUsageDraft().defaultExpiresAt); sooner.setUTCDate(sooner.getUTCDate() - 2);
-        await pickDateTime('dockerfile-usage-expires', toLocalDateTime(sooner.toISOString()));
-        expect(document.querySelector('#dockerfile-usage-reason')).toBeNull();
+        const later = new Date(defaultUsageDraft().defaultExpiresAt); later.setUTCDate(later.getUTCDate() + 2);
+        await pickDateTime('dockerfile-usage-expires', toLocalDateTime(later.toISOString()));
+        expect(submit.hasAttribute('disabled')).toBe(true);
+        await fireEvent.click(submit);
+        expect(mocks.post.mock.calls.some(([path]) => path === '/api/v1/palimpsest/builds/dockerfile')).toBe(false);
+        await fireEvent.input(document.querySelector('#dockerfile-usage-reason')!, { target: { value: '  Continuing research  ' } });
         await chooseExpiryAction('dockerfile-usage', 'delete');
         const consent = screen.getByRole('checkbox', { name: /연결된 모든 볼륨/ }) as HTMLInputElement;
         expect(consent.checked).toBe(false);
@@ -475,7 +476,7 @@ describe('administrator Dockerfile lint', () => {
         mocks.post.mockImplementation(async (path: string) => path === lintPath ? valid : { id: 60, profile_name: 'sample', status: 'running' });
         await fireEvent.click(submit);
         await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/palimpsest/builds/dockerfile', expect.objectContaining({ consumer: expect.objectContaining({
-            usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: '' },
+            usage_schedule: { expires_at: expect.any(String), expiry_action: 'delete', delete_volumes: true, reason: 'Continuing research' },
         }) }), 'token', 'project'));
         expect(chosenExpiryAction('dockerfile-usage')).toBe('shelve');
     });

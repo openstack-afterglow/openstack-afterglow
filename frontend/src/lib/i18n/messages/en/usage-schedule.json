@@ -101,5 +101,7 @@
 	"actionShelve": "Archive",
 	"actionDelete": "Delete",
 	"deleteWarning": "Delete action warning",
-	"pickerRange": "Choose a time from {start} to {end}."
+	"pickerRange": "Choose a time from {start} to {end}.",
+	"pickerFrom": "Choose a time after {start}. A time later than the default expiry ({default}) needs a reason.",
+	"pickerNone": "No time can be chosen: one month past the current expiry has already passed."
 }

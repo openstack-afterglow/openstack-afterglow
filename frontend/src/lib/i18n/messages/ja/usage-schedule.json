@@ -101,5 +101,7 @@
 	"actionShelve": "アーカイブ",
 	"actionDelete": "削除",
 	"deleteWarning": "削除時の注意",
-	"pickerRange": "{start}から{end}まで選択できます。"
+	"pickerRange": "{start}から{end}まで選択できます。",
+	"pickerFrom": "{start}以降を選択できます。既定の期限（{default}）より後にする場合は理由が必要です。",
+	"pickerNone": "選択できる時刻がありません。現在の期限から1か月後がすでに過ぎています。"
 }

@@ -101,5 +101,7 @@
 	"actionShelve": "Lưu trữ",
 	"actionDelete": "Xóa",
 	"deleteWarning": "Cảnh báo khi xóa",
-	"pickerRange": "Chọn thời điểm từ {start} đến {end}."
+	"pickerRange": "Chọn thời điểm từ {start} đến {end}.",
+	"pickerFrom": "Chọn thời điểm sau {start}. Thời điểm muộn hơn hạn mặc định ({default}) cần có lý do.",
+	"pickerNone": "Không có thời điểm nào để chọn: đã quá một tháng sau hạn hiện tại."
 }

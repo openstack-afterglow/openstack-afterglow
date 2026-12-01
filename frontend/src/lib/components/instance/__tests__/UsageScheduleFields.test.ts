@@ -39,6 +39,29 @@ describe('usage schedule fields', () => {
 		expect(container.querySelector('#range-expires-range')!.textContent).toContain('2030');
 	});
 
+	it('lets a new schedule pick past its one-month default and then asks for a reason', async () => {
+		const onchange = vi.fn();
+		const props = { onchange, idPrefix: 'create' };
+		const { container, rerender } = render(UsageScheduleFields, { value: defaultUsageDraft(), ...props });
+		const range = container.querySelector('#create-expires-range')!.textContent!;
+		expect(range).toMatch(/2030\. 3\. 10\..*9:01/);
+		expect(range).toMatch(/2030\. 4\. 10\..*9:00/);
+		// The picker opens on the default's month (April); May is past the one-month default.
+		await fireEvent.click(container.querySelector('[aria-label="다음 달"]')!);
+		expect(day(container, '2030-05-20')!.disabled).toBe(false);
+		await fireEvent.click(day(container, '2030-05-20')!);
+		await rerender({ value: onchange.mock.lastCall![0], ...props });
+		expect(container.querySelector('input[type="text"]')).not.toBeNull();
+		expect(container.querySelector('.alert')!.textContent).toContain(t('reasonRequired'));
+	});
+
+	it('states that nothing is selectable once a month past an old expiry has passed', () => {
+		const old = '2030-01-20T03:00:00Z';
+		const { container } = render(UsageScheduleFields, { value: { ...editing(), expiresLocal: '2030-01-20T12:00', defaultExpiresAt: old }, onchange: vi.fn(), currentExpiry: old, idPrefix: 'old' });
+		expect(container.querySelector('#old-expires-range')!.textContent).toBe(t('pickerNone'));
+		for (const button of container.querySelectorAll<HTMLButtonElement>('#old-expires button')) expect(button.disabled).toBe(true);
+	});
+
 	it('clamps a picked day into the window and publishes immutable local minutes', async () => {
 		const draft = editing();
 		const onchange = vi.fn();
