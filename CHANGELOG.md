@@ -7,10 +7,14 @@
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-04 (UTC)
+
 ### Added
 
 - 관리자 **컴퓨트 → 사용 기간 승인**(`/admin/usage-requests`)에서 한 달을 넘는 사용 기간 요청을 대기 중/전체로 보고 승인하거나 거절할 수 있습니다.
 - Added admin **Compute → Usage period approvals** (`/admin/usage-requests`) to review, approve or reject usage-period requests longer than one month, filtered by pending or all.
+- 인스턴스 상세에 게스트의 마지막 부팅 시각을 추가했습니다. 만료가 7일 이내인 일정은 대시보드, 목록과 상세에 경고로 표시합니다.
+- Instance details show the last observed guest boot. Usage schedules expiring within seven days appear on the dashboard, in lists, and in details.
 
 ### Changed
 
@@ -24,6 +28,10 @@
 - Usage periods longer than one month become a system-administrator approval request. An extension past one month from the current expiry keeps the current schedule until approved; on creation, a longer period chosen with a reason starts the VM with the default month and requests the rest. Creating or editing from the admin pages applies longer periods directly.
 - 생성할 때 한 달을 넘는 기간의 승인 요청을 보내지 못하면 VM 생성 화면과 카탈로그 작업 카드에 경고가 나타나고, 인스턴스의 기간 연장 창으로 바로 가서 다시 요청할 수 있습니다. 요청을 보냈을 때도 승인 대기 안내가 표시됩니다.
 - If the approval request for a period beyond one month cannot be sent at creation, the VM create flow and the catalog operation card now show a warning with a link to the instance's Extend period dialog to request again. A successful submission shows an approval-pending notice.
+- 전환 중인 인스턴스·볼륨·컨테이너·데이터베이스·로드밸런서는 해당 항목만 약 4초 간격으로 갱신합니다. 디스크 할당량은 차트 대신 자동 단위가 적용된 최신 수치로 표시합니다.
+- Refresh individual transitioning instances, volumes, containers, databases, and load balancers about every four seconds. Display the latest disk allocation as a scaled number rather than a chart.
+- 사용 기간 승인 저장소는 SQL 111의 `approval` 열을 필요로 합니다. 기존 승인 행에는 `domain` 기본값이 적용됩니다.
+- Usage approvals require the `approval` column from SQL 111. Existing approval rows default to `domain`.
 
 ## [1.32.34] - 2026-11-30
 

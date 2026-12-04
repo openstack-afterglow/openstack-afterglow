@@ -178,6 +178,8 @@ Native mutation은 redirect/reauth/connect/status retry 없이 호출하며 forc
 
 연장 정책은 기본 자동 승인이고 도메인 manager가 수동 검토로 전환할 수 있습니다. 각 연장은 기존 종료일에서 최대 한 UTC calendar month이며 사유가 필요합니다. 승인 대기는 기존 만료를 늦추지 않습니다. `applying`/`uncertain`은 Nova와 SQL의 실제 결과를 확인하기 전 재전송하거나 성공으로 처리하지 마세요. SQL 정책 저장소 장애는 fail-closed입니다. 현재 source 검증만으로 실제 운영 Nova의 fixed-admin executor 권한이나 SQL108 적용·양방향 호환성을 보장하지 않습니다.
 
+Afterglow 1.33.0은 SQL `111-instance-usage-approval`로 기존 연장 요청에 `approval VARCHAR(16) NOT NULL DEFAULT 'domain'`을 추가합니다. 기존 행을 시스템 요청으로 재분류하지 않습니다. 운영 DB의 실제 컬럼·정의와 복구 지점을 확인하고, 구형 검토 writer가 새 `system` 요청을 처리하지 못하도록 새 API cohort가 준비되기 전 승인 쓰기를 열지 않습니다. Kolla의 canonical bootstrap은 검증된 SQL 111을 상태에 따라 적용하지만, 공유 writer 검토·복구 검증이나 실제 승인 경로 smoke를 대체하지 않습니다. 롤백 시 기존 열을 삭제하거나 시스템 요청을 도메인 요청으로 바꾸지 않습니다.
+
 운영1.32.8에서 enable 후에도 미등록이면 native cycle 로그를 먼저 구분하세요. `get_admin_connection_for_project`→`_prove_project`의 Keystone401은 설정 미반영과 다르며, source는 기존 governance와 같은 fixed-admin executor/target binding으로 수정합니다. 고정 관리자 인증과 exact VM GET 성공은 비밀번호 오류와 구분하는 읽기 증거일 뿐 metadata 쓰기 권한·운영 적용 완료의 증거가 아닙니다. 수정 release의 모든 writer와 cleanup 경로를 함께 검증·전환하고 기존 만료 일정의 영향도 먼저 확인합니다. 날짜 수동 삽입, 기존 metadata 삭제/초기화, 예외 무시·role 확대를 우회 조치로 사용하지 마세요.
 
 이 절은 local source 계약이며 운영 적용·실제 cloud acceptance를 기록하지 않습니다. 승인된 DMSLab 배포는 아래 기존 **compute 전체 → control 전체**의 두 native Kolla reconfigure 명령과 사전 복구/공유 writer 조건을 그대로 따릅니다. 개별 controller 제한·임의 option/timeout·명령 성공만으로 대체하지 않고 대상별 image digest/health/readiness·인증 경로와 실제 schedule/volume 안전 동작을 별도 확인해야 합니다. 이 문서 갱신은 배포나 cloud 작업을 수행하지 않습니다.
