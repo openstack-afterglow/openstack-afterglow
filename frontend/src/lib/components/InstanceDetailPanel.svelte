@@ -17,6 +17,7 @@
 	import NetworkSection from '$lib/components/instance/NetworkSection.svelte';
 	import VolumesSection from '$lib/components/instance/VolumesSection.svelte';
 	import UsageScheduleSection from '$lib/components/instance/UsageScheduleSection.svelte';
+	import UsageExpiryNotice from '$lib/components/instance/UsageExpiryNotice.svelte';
 	import { createInstanceUsageController } from '$lib/stores/instanceUsageController.svelte';
 	import MigrateModal from '$lib/components/instance/MigrateModal.svelte';
 	import PasswordModal from '$lib/components/instance/PasswordModal.svelte';
@@ -212,7 +213,10 @@
 		bind:intervalSeconds={s.detailPollAr.intervalSeconds}
 		intervalOptions={s.detailPollAr.intervalOptions}
 		refreshing={s.refreshing}
-		onManualRefresh={s.manualRefresh}
+		onManualRefresh={() => {
+			void s.manualRefresh();
+			if (usageOwnerReady && !showUsageModal) void usage.refresh();
+		}}
 	/>
 {/snippet}
 
@@ -251,6 +255,14 @@
 			onOpenUsageModal={canOpenUsage ? () => { showUsageModal = true; } : undefined}
 			refresh={headerOwnsRefresh ? refreshControl : undefined}
 		/>
+
+		{#if usageOwnerReady && !usage.error && usage.schedule?.state === 'active'}
+			<UsageExpiryNotice
+				expiresAt={usage.schedule.expires_at}
+				action={usage.schedule.expiry_action}
+				onExtend={canOpenUsage && !usage.loading && !usage.saving ? () => { showUsageModal = true; } : undefined}
+			/>
+		{/if}
 
 		{#if s.instance.status === 'SHUTOFF'}
 			<Alert tone="warning" class="mb-4">{t('panel.stoppedQuotaWarning')}</Alert>

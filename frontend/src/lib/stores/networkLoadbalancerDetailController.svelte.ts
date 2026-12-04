@@ -5,12 +5,16 @@ import { goto } from '$app/navigation';
 import type { LoadBalancerDetail, Listener, Pool, Member, LbStatusNode } from '$lib/types/loadbalancer';
 import { isDroverLoadBalancer, loadBalancerDeleteConfirmation } from '$lib/utils/droverLoadBalancer';
 import { toast } from '$lib/stores/toast';
-import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
+import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { isPendingLoadBalancer, mergeLoadBalancerStatus } from '$lib/utils/loadBalancerStatus';
 
 export interface NetworkLbDetailOpts {
   lbId: () => string;
   token: () => string | undefined;
   projectId: () => string | undefined;
+  owner?: () => string;
+  autoRefresh?: () => boolean;
 }
 
 export function createNetworkLoadbalancerDetailController(opts: NetworkLbDetailOpts) {
@@ -27,28 +31,49 @@ export function createNetworkLoadbalancerDetailController(opts: NetworkLbDetailO
   const id = opts.lbId;
   const tok = opts.token;
   const pid = opts.projectId;
+  const readOwner = () => JSON.stringify([opts.owner?.(), id(), pid(), !!tok()]);
+  let readVersion = $state(0);
+  let loadedOwner = $state('');
+  if (opts.autoRefresh) {
+    createTargetedRefresh<LoadBalancerDetail>({
+      enabled: () => !!opts.autoRefresh?.() && !!tok() && !!pid() && !loading && loadedOwner === readOwner(),
+      scope: () => `${readOwner()}:${readVersion}`,
+      targets: () => lb && lb.id === id() && isPendingLoadBalancer(lb.status) ? [lb.id] : [],
+      read: (lbId, signal) => api.get(`/api/v1/loadbalancers/${encodeURIComponent(lbId)}`, tok(), pid(), { cache: 'no-store', signal }),
+      apply: (_, observed) => { if (lb) lb = mergeLoadBalancerStatus(lb, observed); },
+    });
+  }
 
   async function fetchAll(force = false, experience: ExperienceContext | undefined = beginExperienceLoad('network', 'resource.detail')) {
+    const base = `/api/v1/loadbalancers/${id()}`;
+    const token = tok();
+    const projectId = pid();
+    const owner = readOwner();
+    const version = ++readVersion;
+    const current = () => readVersion === version && readOwner() === owner;
     loading = true;
     error = '';
     experienceState(experience, 'loading');
     await Promise.allSettled([
-      api.withExperience(experience).get<LoadBalancerDetail>(`/api/v1/loadbalancers/${id()}`, tok(), pid(), { refresh: force })
+      api.withExperience(experience).get<LoadBalancerDetail>(base, token, projectId, { refresh: force })
         .then(async v => {
+          if (!current()) return;
           lb = v;
-          loading = false;
+          loadedOwner = owner;
+          statusTree = null;
           if (v.status === 'ERROR') {
-            await api.withExperience(experience).get<LbStatusNode>(`/api/v1/loadbalancers/${id()}/status`, tok(), pid(), { refresh: force })
-              .then(tree => { statusTree = tree; })
+            await api.withExperience(experience).get<LbStatusNode>(`${base}/status`, token, projectId, { refresh: force })
+              .then(tree => { if (current()) statusTree = tree; })
               .catch(() => {});
           }
         })
-        .catch(e => { error = e instanceof ApiError ? e.message : tr('lb.errors.loadFailed'); loading = false; }),
-      api.withExperience(experience).get<Listener[]>(`/api/v1/loadbalancers/${id()}/listeners`, tok(), pid(), { refresh: force })
-        .then(v => { listeners = v; }).catch(() => {}),
-      api.withExperience(experience).get<Pool[]>(`/api/v1/loadbalancers/${id()}/pools`, tok(), pid(), { refresh: force })
-        .then(v => { pools = v; }).catch(() => {}),
+        .catch(e => { if (current()) error = e instanceof ApiError ? e.message : tr('lb.errors.loadFailed'); }),
+      api.withExperience(experience).get<Listener[]>(`${base}/listeners`, token, projectId, { refresh: force })
+        .then(v => { if (current()) listeners = v; }).catch(() => {}),
+      api.withExperience(experience).get<Pool[]>(`${base}/pools`, token, projectId, { refresh: force })
+        .then(v => { if (current()) pools = v; }).catch(() => {}),
     ]);
+    if (!current()) { experienceDiscarded(experience, 'stale'); return; }
     loading = false;
     if (error || experience?.action !== 'create') experienceState(experience, error ? 'error' : lb ? 'ready' : 'empty');
     if (experience) void experienceApplied(experience);

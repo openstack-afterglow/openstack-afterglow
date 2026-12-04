@@ -49,6 +49,7 @@ from app.services import (
     hypervisor_removal,
     hypervisor_review,
     instance_recovery,
+    instance_usage,
     library_builder,
     manila,
     native_telemetry,
@@ -1312,12 +1313,14 @@ async def list_all_instances(
                         "id": s.get("id", ""),
                         "name": s.get("name") or "",
                         "status": s.get("status") or "",
+                        "task_state": s.get("OS-EXT-STS:task_state"),
                         **directory.owner(s),
                         "user_id": s.get("user_id"),
                         "flavor": flavor.get("original_name") or flavor.get("id") or "",
                         "flavor_display_name": _server_flavor_display_name(flavor),
                         "host": server_host,
                         "created_at": s.get("created"),
+                        "usage_expires_at": instance_usage.inventory_expiry(s),
                         "fault": fault_info,
                     }
                 )
@@ -2037,6 +2040,8 @@ async def admin_overview_domains(
 @router.get("/volumes/{volume_id}", dependencies=[Depends(require_admin)])
 async def get_admin_volume(volume_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """볼륨 상세 조회 (관리자)."""
+    from openstack.exceptions import NotFoundException, ResourceNotFound
+
     try:
 
         def _get():
@@ -2058,6 +2063,8 @@ async def get_admin_volume(volume_id: str, conn: openstack.connection.Connection
             }
 
         return await asyncio.to_thread(_get)
+    except (NotFoundException, ResourceNotFound) as exc:
+        raise HTTPException(status_code=404, detail="볼륨을 찾을 수 없습니다") from exc
     except Exception:
         _logger.warning("볼륨 상세 조회 실패", exc_info=True)
         raise HTTPException(status_code=500, detail="볼륨 상세 조회 실패")

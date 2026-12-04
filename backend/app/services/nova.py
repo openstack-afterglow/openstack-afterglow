@@ -14,7 +14,7 @@ from openstack.resource import Resource
 if TYPE_CHECKING:
     import openstack
 
-from app.models.compute import FlavorInfo, InstanceInfo, IpAddress
+from app.models.compute import FlavorInfo, InstanceInfo, InstanceStatus, IpAddress
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.image_refs import image_reference_fields
 from app.services.ssh_access import GITHUB_LOGIN_METADATA_KEY, SSH_ACCESS_MODE_METADATA_KEY
@@ -896,6 +896,21 @@ def force_complete_live_migration(
     conn.compute.force_complete_server_migration(migration_id, server_id)
 
 
+def _server_task_state(server) -> str | None:
+    task_state = getattr(server, "task_state", None)
+    return task_state if isinstance(task_state, str) else None
+
+
+def server_status(server) -> InstanceStatus:
+    """Project the status fields from an already-read native server."""
+    return InstanceStatus(
+        id=server.id,
+        project_id=getattr(server, "project_id", None) or getattr(server, "tenant_id", None),
+        status=server.status,
+        task_state=_server_task_state(server),
+    )
+
+
 def _server_to_info(s) -> InstanceInfo:
     ips = []
     for net_name, net_addrs in (s.addresses or {}).items():
@@ -945,6 +960,7 @@ def _server_to_info(s) -> InstanceInfo:
         id=s.id,
         name=s.name,
         status=s.status,
+        task_state=_server_task_state(s),
         image_id=image_id,
         flavor_id=flavor_id,
         flavor_name=flavor_name,

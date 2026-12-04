@@ -67,6 +67,7 @@
 	"console.loadingContent": "로딩 중...",
 	"info.title": "기본 정보",
 	"info.createdAt": "생성일",
+	"info.lastBootAt": "마지막 부팅 시각",
 	"info.image": "이미지",
 	"info.bootFromVolume": "볼륨에서 부팅",
 	"info.flavor": "인스턴스 사양 (Flavor)",

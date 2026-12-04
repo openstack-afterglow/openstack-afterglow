@@ -5,6 +5,7 @@ import type { Instance } from '$lib/types/compute';
 
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(), post: vi.fn(), delete: vi.fn(), confirm: vi.fn(), error: vi.fn(),
+	autoRefreshActive: false,
 	refresh: undefined as undefined | (() => Promise<void>),
 }));
 vi.mock('$lib/api/client', () => ({
@@ -23,7 +24,7 @@ vi.mock('$lib/utils/swr.svelte', () => ({ createSwr: () => ({ swrGet: () => null
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: (refresh: () => Promise<void>) => {
 		mocks.refresh = refresh;
-		return { active: false, intervalSeconds: 10, intervalOptions: [10, 15, 30, 60], setBoost: vi.fn() };
+		return { active: mocks.autoRefreshActive, intervalSeconds: 10, intervalOptions: [10, 15, 30, 60] };
 	},
 }));
 
@@ -74,6 +75,7 @@ describe('consumer instance list lifecycle safety', () => {
 		volumes = [];
 		volumeReadFails = false;
 		mocks.error.mockReset();
+		mocks.autoRefreshActive = false;
 		wizardOpen.set(false);
 		sidebarOpen.close();
 		mockPage.set({ url: new URL('http://localhost/dashboard/compute/instances'), data: {} });
@@ -87,6 +89,58 @@ describe('consumer instance list lifecycle safety', () => {
 		mocks.confirm.mockReset().mockResolvedValue(true);
 	});
 	afterEach(() => { wizardOpen.set(false); sidebarOpen.close(); });
+
+	it('updates only the visible transitioning VM at 4 seconds without list or metrics reads', async () => {
+		mocks.autoRefreshActive = true;
+		const transitioning = { ...instance('vm-a', 'ACTIVE'), task_state: 'powering-off', created_at: '2026-11-02T00:00:00Z' };
+		const waiting = instance('vm-waiting', 'VERIFY_RESIZE');
+		const offPage = { ...instance('vm-off-page', 'BUILD'), created_at: '2026-10-01T00:00:00Z' };
+		rows = [
+			transitioning,
+			...Array.from({ length: 19 }, (_, index) => ({
+				...instance(`vm-stable-${index}`),
+				...(index === 0 ? waiting : {}),
+				created_at: '2026-11-01T00:00:00Z',
+			})),
+			offPage,
+		];
+		mocks.get.mockImplementation((path: string) => {
+			if (path.endsWith('/status')) return Promise.resolve({ id: 'vm-a', project_id: 'project-a', status: 'SHUTOFF', task_state: null });
+			return Promise.resolve(path.endsWith('metrics-summary-batch') ? { monitoring_available: false, instances: {} } : rows);
+		});
+		vi.useFakeTimers();
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+		const view = render(Page);
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.getByTestId('instance-summary').textContent).toBe(t('list.summary', { total: 21, active: 1, errors: 0 }));
+			expect(screen.queryByRole('button', { name: 'vm-off-page' })).toBeNull();
+			mocks.get.mockClear();
+
+			await vi.advanceTimersByTimeAsync(3_999);
+			expect(mocks.get).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(mocks.get).toHaveBeenCalledExactlyOnceWith('/api/v1/instances/vm-a/status', 'token-a', 'project-a', {
+				cache: 'no-store', signal: expect.any(AbortSignal),
+			});
+			expect(screen.getByTestId('instance-summary').textContent).toBe(t('list.summary', { total: 21, active: 0, errors: 0 }));
+			expect(screen.getByRole('button', { name: 'vm-a' })).toBeTruthy();
+			await vi.advanceTimersByTimeAsync(4_000);
+			expect(mocks.get).toHaveBeenCalledOnce();
+			rows = rows.map(row => row.id === 'vm-a' ? { ...row, status: 'SHUTOFF', task_state: null } : row);
+			await mocks.refresh!();
+			expect(mocks.get).toHaveBeenCalledWith('/api/v1/instances', 'token-a', 'project-a', { refresh: true });
+			mocks.get.mockClear();
+			await mocks.refresh!();
+			expect(mocks.get).toHaveBeenCalledWith('/api/v1/instances', 'token-a', 'project-a', undefined);
+		} finally {
+			view.unmount();
+			hidden.mockRestore();
+			online.mockRestore();
+			vi.useRealTimers();
+		}
+	});
 
 	it.each([false, true])('opens the existing VM wizard from the instance page with tutorial=%s', async tutorial => {
 		mockPage.set({

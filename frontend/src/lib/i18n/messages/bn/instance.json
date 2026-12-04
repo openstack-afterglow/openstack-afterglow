@@ -67,6 +67,7 @@
 	"console.loadingContent": "লোড হচ্ছে...",
 	"info.title": "প্রাথমিক তথ্য",
 	"info.createdAt": "তৈরির তারিখ",
+	"info.lastBootAt": "সর্বশেষ বুটের সময়",
 	"info.image": "ইমেজ",
 	"info.bootFromVolume": "ভলিউম থেকে বুট",
 	"info.flavor": "ফ্লেভার",

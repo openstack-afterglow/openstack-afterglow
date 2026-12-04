@@ -1,5 +1,7 @@
 import { getContext, setContext } from 'svelte';
 import { api, ApiError } from '$lib/api/client';
+import { isContainerTransition, readContainerStatus } from '$lib/api/containerStatus';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
 import type { ZunContainerDetail } from '$lib/types/zunContainer';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { t } from '$lib/i18n/ns/containers-shell';
@@ -10,6 +12,7 @@ interface Options {
 	adminMode: () => boolean;
 	token: () => string | undefined;
 	projectId: () => string | undefined;
+	owner?: () => string;
 	onClose?: () => void;
 	onRefresh?: () => void;
 }
@@ -25,6 +28,23 @@ function createContainerDetailController(opts: Options) {
 	let actionError = $state('');
 
 	const apiBase = $derived(opts.adminMode() ? '/api/v1/admin/containers' : '/api/v1/containers');
+	const owner = $derived(JSON.stringify([opts.owner?.(), opts.projectId(), apiBase, opts.containerId()]));
+	let loadedOwner = $state('');
+	let loadGeneration = $state(0);
+	let reconcileStatus = false;
+
+	function watchStatus(active: () => boolean) {
+		createTargetedRefresh({
+			enabled: () => active() && !!opts.token() && owner === loadedOwner && !loading && !error && !actioning,
+			scope: () => JSON.stringify([owner, loadGeneration]),
+			targets: () => container?.uuid === opts.containerId() && isContainerTransition(container.status) ? [container.uuid] : [],
+			read: (id, signal) => readContainerStatus(api, apiBase, id, opts.token(), opts.projectId(), signal),
+			apply(_id, detail) {
+				if (container?.status !== detail?.status) reconcileStatus = true;
+				container = detail;
+			},
+		});
+	}
 
 	function applied(ctx: ExperienceContext | undefined, state: 'ready' | 'empty' | 'error' | 'disabled') {
 		experienceState(ctx, state);
@@ -33,18 +53,33 @@ function createContainerDetailController(opts: Options) {
 	}
 
 	async function fetchContainer(force = false, context?: ExperienceContext) {
+		const snapshot = owner;
+		const generation = ++loadGeneration;
+		const current = () => owner === snapshot && loadGeneration === generation;
+		if (loadedOwner !== snapshot) {
+			reconcileStatus = false;
+			container = null;
+			logs = '';
+			logsOpen = false;
+			logsLoading = false;
+			loadedOwner = snapshot;
+		}
 		const ctx = context ?? (force ? beginExperienceAction('container', 'refresh', 'resource.detail') : beginExperienceLoad('container', 'resource.detail'));
 		experienceState(ctx, 'loading');
 		loading = true;
 		error = '';
 		try {
-			container = await api.withExperience(ctx).get<ZunContainerDetail>(`${apiBase}/${opts.containerId()}`, opts.token(), opts.projectId(), { refresh: force });
+			const detail = await api.withExperience(ctx).get<ZunContainerDetail>(`${apiBase}/${opts.containerId()}`, opts.token(), opts.projectId(), { refresh: force || reconcileStatus });
+			if (!current()) return;
+			reconcileStatus = false;
+			container = detail;
 			applied(ctx, container ? 'ready' : 'empty');
 		} catch (e) {
+			if (!current()) return;
 			error = e instanceof ApiError ? t('container.fetchFailedDetail', { message: e.message }) : t('container.serverError');
 			applied(ctx, 'error');
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -53,17 +88,20 @@ function createContainerDetailController(opts: Options) {
 	}
 
 	async function loadLogs(ctx: ExperienceContext | undefined) {
+		const snapshot = owner;
 		experienceState(ctx, 'loading');
 		logsLoading = true;
 		try {
 			const res = await api.withExperience(ctx).get<{ logs: string }>(`${apiBase}/${opts.containerId()}/logs`, opts.token(), opts.projectId());
+			if (snapshot !== owner) return;
 			logs = res.logs;
 			applied(ctx, logs ? 'ready' : 'empty');
 		} catch {
+			if (snapshot !== owner) return;
 			logs = t('container.logsFailed');
 			applied(ctx, 'error');
 		} finally {
-			logsLoading = false;
+			if (snapshot === owner) logsLoading = false;
 		}
 	}
 
@@ -119,6 +157,7 @@ function createContainerDetailController(opts: Options) {
 		get logsOpen() { return logsOpen; },
 		get actioning() { return actioning; },
 		get actionError() { return actionError; },
+		watchStatus,
 		fetchContainer,
 		fetchLogs,
 		handleAction,

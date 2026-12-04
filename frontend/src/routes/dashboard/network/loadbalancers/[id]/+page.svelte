@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { goto } from '$app/navigation';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { createNetworkLoadbalancerDetailController } from '$lib/stores/networkLoadbalancerDetailController.svelte';
@@ -17,10 +18,13 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 
+	const owner = $derived(`${sessionScopeKey($auth)}:${Boolean($auth.token)}`);
 	const ctrl = createNetworkLoadbalancerDetailController({
 		lbId: () => $page.params.id!,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
+		owner: () => owner,
+		autoRefresh: (): boolean => ar.active,
 	});
 
 	const ar = createAutoRefresh((force) => ctrl.fetchAll(force), {
@@ -31,7 +35,10 @@
 		intervalOptions: [10, 15, 30, 60],
 	});
 
-	$effect(() => { if ($auth.projectId) untrack(() => ctrl.fetchAll()); });
+	$effect(() => {
+		owner;
+		if ($page.params.id && $auth.projectId && untrack(() => $auth.token)) untrack(() => ctrl.fetchAll());
+	});
 	$effect(() => { ctrl.loadPoolMembers(); });
 	provideTableViewVisibility(() => !ctrl.error && ctrl.lb?.id === $page.params.id);
 </script>

@@ -27,6 +27,14 @@
 	<span class="block text-xs text-ink-2">{tu('action')}: {tu(schedule.expiry_action === 'delete' ? 'delete' : 'shelve')}</span>
 {/snippet}
 
+{#snippet lastBoot()}
+	{#if s.instance!.last_boot_at}
+		<time datetime={s.instance!.last_boot_at}>{s.formatDate(s.instance!.last_boot_at)}</time>
+	{:else}
+		—
+	{/if}
+{/snippet}
+
 <div class="motion-enter bg-surface-base border border-line rounded-lg p-6 mb-4">
 	<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-4">{t('info.title')}</h2>
 	<ResponsiveTable embedded>
@@ -39,6 +47,7 @@
 						<div><dt class="text-ink-2">ID</dt><dd class="break-all font-mono">{s.instance!.id}</dd></div>
 						<div><dt class="text-ink-2">{t('info.createdAt')}</dt><dd>{s.formatDate(s.instance!.created_at)}</dd></div>
 						{#if usageSchedule}<div><dt class="text-ink-2">{tu('expiryDate')}</dt><dd>{@render expiry(usageSchedule)}</dd></div>{/if}
+						<div><dt class="text-ink-2">{t('info.lastBootAt')}</dt><dd>{@render lastBoot()}</dd></div>
 						{#if !isWindows}<div><dt class="text-ink-2">{t(githubLogin ? 'info.githubSsh' : 'info.keyPair')}</dt><dd class="break-all font-mono">{#if githubLogin}@{githubLogin}{:else}{s.instance!.key_name ?? '-'}{/if}</dd></div>{/if}
 						{#if showHost && s.instance!.host}<div><dt class="text-ink-2">{t('info.host')}</dt><dd class="break-all font-mono">{s.instance!.host}</dd></div>{/if}
 						{#if s.ownerDisplay}<div><dt class="text-ink-2">{t('info.creator')}</dt><dd class="break-all">{s.ownerDisplay}</dd></div>{/if}
@@ -59,6 +68,10 @@
 				<dt class="mt-3 text-xs text-ink-2 mb-0.5">{tu('expiryDate')}</dt>
 				<dd class="text-sm text-ink-2">{@render expiry(usageSchedule)}</dd>
 			{/if}
+		</div>
+		<div>
+			<dt class="text-xs text-ink-2 mb-0.5">{t('info.lastBootAt')}</dt>
+			<dd class="text-sm text-ink-2">{@render lastBoot()}</dd>
 		</div>
 		<div>
 			<dt class="text-xs text-ink-2 mb-0.5">{t('info.image')}</dt>

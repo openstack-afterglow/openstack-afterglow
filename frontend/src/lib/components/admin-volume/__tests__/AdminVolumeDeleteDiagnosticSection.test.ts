@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { readable } from 'svelte/store';
+import { t } from '$lib/i18n/ns/admin-storage';
+import { ApiError } from '$lib/api/client';
 import type { AdminVolumeDetail, VolumeDeleteDiagnostic, VolumeDeleteRecoveryResult } from '$lib/types/volume';
 
 const mocks = vi.hoisted(() => ({
@@ -31,6 +34,10 @@ vi.mock('$lib/api/client', () => {
 		},
 	};
 });
+
+vi.mock('$lib/stores/authDisplayContext', () => ({
+	authDisplayContext: readable({ key: 'admin-volume-test-owner', ready: true }),
+}));
 
 import AdminVolumeDetailPanel from '../../AdminVolumeDetailPanel.svelte';
 
@@ -158,7 +165,7 @@ function mockVolumeGets(volume: AdminVolumeDetail, diagnostic?: VolumeDeleteDiag
 	});
 }
 
-function renderPanel(overrides: Partial<{ onClose: () => void; onRefresh: () => void }> = {}) {
+function renderPanel(overrides: Partial<{ onClose: () => void; onRefresh: () => void; fastRefreshEnabled: boolean }> = {}) {
 	return render(AdminVolumeDetailPanel, {
 		props: {
 			volumeId: 'vol-1',
@@ -166,6 +173,7 @@ function renderPanel(overrides: Partial<{ onClose: () => void; onRefresh: () => 
 			projectId: 'test-project',
 			onClose: overrides.onClose ?? vi.fn(),
 			onRefresh: overrides.onRefresh ?? vi.fn(),
+			fastRefreshEnabled: overrides.fastRefreshEnabled ?? false,
 		},
 	});
 }
@@ -403,6 +411,37 @@ describe('AdminVolumeDeleteDiagnosticSection', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: '강제 삭제 실행' }));
 		await screen.findByText('verified_deleted=false');
 		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('retains unverified recovery evidence when targeted readback reports Cinder absence', async () => {
+		vi.useFakeTimers();
+		const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		const volume = { ...baseVolume, status: 'deleting' };
+		const diagnostic = { ...recoverableDiagnostic, status: 'deleting' };
+		mockVolumeGets(volume, diagnostic);
+		const regularGet = mocks.apiGet.getMockImplementation()!;
+		mocks.apiGet.mockImplementation((path: string, token?: string, project?: string, options?: { cache?: string }) =>
+			options?.cache === 'no-store' ? Promise.reject(new ApiError(404, 'missing')) : regularGet(path, token, project, options));
+		mocks.confirmDialog.mockResolvedValue(true);
+		mocks.apiPost.mockResolvedValue({ ...residueRecoveryResult, diagnostic });
+		const onClose = vi.fn();
+		const panel = renderPanel({ onClose, fastRefreshEnabled: true });
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			await fireEvent.click(screen.getByRole('button', { name: '강제 삭제 실행' }));
+			await vi.advanceTimersByTimeAsync(4000);
+
+			expect(screen.getByText(t('volumeDetail.lookupFailed', { status: 404 }))).toBeTruthy();
+			expect(screen.getByText('backend_verification=residue')).toBeTruthy();
+			expect(screen.getByText(diagnostic.root_cause_code)).toBeTruthy();
+			expect((screen.getByRole('button', { name: '강제 삭제 실행' }) as HTMLButtonElement).disabled).toBe(true);
+			expect(onClose).not.toHaveBeenCalled();
+			expect(mocks.apiGet.mock.calls.filter(([, , , options]) => options?.cache === 'no-store')).toHaveLength(1);
+		} finally {
+			panel.unmount();
+			hidden.mockRestore();
+			vi.useRealTimers();
+		}
 	});
 
 	it('keeps error reset idempotent and never substitutes error_deleting for error', async () => {

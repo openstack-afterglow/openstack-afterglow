@@ -6,14 +6,19 @@
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { untrack } from 'svelte';
+	import { createTopologyLoadBalancerStatus } from '$lib/stores/topologyLoadBalancerStatus.svelte';
 
 	let {
-		lb,
+		lb: snapshot,
+		autoRefresh = false,
 		onClose,
 	}: {
 		lb: TopologyLoadBalancer;
+		autoRefresh?: boolean;
 		onClose: () => void;
 	} = $props();
+	const status = createTopologyLoadBalancerStatus(() => snapshot, () => autoRefresh);
+	const lb = $derived(status.row);
 	const listenerColumns = (): TableColumn<TopologyLoadBalancer['listeners'][number]>[] => [
 		{ key: 'name', label: tc('table.name'), value: row => row.name || row.id },
 		{ key: 'protocol', label: tr('securityGroup.rules.protocol'), value: row => row.protocol },

@@ -1,17 +1,18 @@
 """Explicit admin transport and native parent/child fences for shared VM details."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from openstack.block_storage.v3.volume import Volume
 from openstack.compute.v2.server import Server
+from openstack.exceptions import HttpException, ResourceNotFound
 from openstack.network.v2.floating_ip import FloatingIP
 from openstack.network.v2.network import Network
 from openstack.network.v2.port import Port
 from openstack.network.v2.security_group import SecurityGroup
 
-from app.api.deps import get_os_conn
+from app.api.deps import get_admin_os_conn, get_os_conn
 from app.api.identity import admin_instances
 from app.main import app
 from app.services import nova
@@ -107,6 +108,7 @@ def native_detail(mock_conn, monkeypatch):
     "suffix",
     [
         "",
+        "/status",
         "/interfaces",
         "/volumes",
         "/available-volumes",
@@ -128,6 +130,108 @@ def native_detail(mock_conn, monkeypatch):
 async def test_admin_instance_reads_deny_ordinary_members(client, suffix):
     response = await client.get(f"/api/v1/admin/instances/vm{suffix}")
     assert response.status_code == 403
+    if suffix == "/status":
+        assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_admin_instance_status_uses_fixed_executor_and_skips_full_detail(
+    admin_client, mock_conn, native_detail, monkeypatch
+):
+    native_detail.server.status = "ACTIVE"
+    native_detail.server.task_state = "migrating"
+    mock_conn.session.auth.get_access.return_value = SimpleNamespace(
+        project_id="fixed-admin-executor",
+        auth_token="synthetic-executor-token",
+        project_scoped=True,
+        system_scoped=False,
+        is_admin_project=True,
+        role_names=["admin"],
+        _data={"token": {"is_admin_project": True}},
+    )
+    app.dependency_overrides.pop(get_admin_os_conn)
+
+    async def reject_caller_transport():
+        pytest.fail("Admin instance status used the caller's provider connection")
+
+    app.dependency_overrides[get_os_conn] = reject_caller_transport
+    executor = MagicMock(return_value=mock_conn)
+    monkeypatch.setattr("app.api.deps.keystone.get_admin_project_connection", executor)
+    full_projection = MagicMock(side_effect=AssertionError("status must not project full detail"))
+    monkeypatch.setattr(nova, "_server_to_info", full_projection)
+    query = AsyncMock()
+    monkeypatch.setattr("app.services.instance_boot.query_instant_multi", query)
+
+    response = await admin_client.get("/api/v1/admin/instances/vm/status", headers={"X-Project-ID": "forged-project"})
+
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json() == {
+        "id": "vm",
+        "project_id": "foreign-project",
+        "status": "ACTIVE",
+        "task_state": "migrating",
+    }
+    executor.assert_called_once_with()
+    mock_conn.close.assert_called_once_with()
+    assert mock_conn._afterglow_project_id == "test-project-123"
+    assert mock_conn._afterglow_authenticated_project_id == "fixed-admin-executor"
+    assert mock_conn.compute.mock_calls == [call.get_server("vm")]
+    assert mock_conn.block_storage.mock_calls == []
+    assert mock_conn.network.mock_calls == []
+    full_projection.assert_not_called()
+    query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value", [("id", "wrong-vm"), ("project_id", None)])
+async def test_admin_instance_status_requires_native_identity(admin_client, native_detail, field, value):
+    setattr(native_detail.server, field, value)
+    response = await admin_client.get("/api/v1/admin/instances/vm/status")
+    assert response.status_code == 409
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("native_failure", "expected"),
+    [
+        (ResourceNotFound("missing"), 404),
+        (HttpException(message="unavailable", http_status=503), 502),
+        (TimeoutError, 502),
+    ],
+    ids=["missing", "native-503", "timeout"],
+)
+async def test_admin_instance_status_distinguishes_nova_unavailability(
+    admin_client, mock_conn, native_failure, expected
+):
+    mock_conn.compute.get_server.side_effect = native_failure
+    response = await admin_client.get("/api/v1/admin/instances/vm/status")
+    assert response.status_code == expected
+    assert response.headers["Cache-Control"] == "no-store"
+    if expected == 404:
+        assert response.json()["detail"]["code"] == "instance_not_found"
+    else:
+        assert "instance_not_found" not in response.text
+    mock_conn.compute.get_server.assert_called_once_with("vm")
+
+
+@pytest.mark.asyncio
+async def test_admin_guest_boot_uses_native_server_project(admin_client, native_detail, monkeypatch):
+    server = native_detail.server
+    server.id = "0f6a5081-0b0e-465f-91c6-eb142b1fdcb5"
+    server.status = "ACTIVE"
+    monkeypatch.setattr(nova, "list_volume_attachments", lambda *_: [])
+    query = AsyncMock(return_value=[({"instance_id": server.id, "project_id": server.project_id}, 1704153600.0)])
+    monkeypatch.setattr("app.services.instance_boot.query_instant_multi", query)
+    path = f"/api/v1/admin/instances/{server.id}"
+
+    response = await admin_client.get(path, headers={"X-Project-ID": "forged-project"})
+    assert response.status_code == 200, response.text
+    assert response.json()["last_boot_at"] == "2024-01-02T00:00:00+00:00"
+    assert response.headers["Cache-Control"] == "no-store"
+    query.assert_awaited_once()
+    assert f'instance_id="{server.id}",project_id="{server.project_id}"' in query.await_args.args[0]
 
 
 @pytest.mark.asyncio

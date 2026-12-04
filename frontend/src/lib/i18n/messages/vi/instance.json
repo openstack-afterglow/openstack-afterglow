@@ -67,6 +67,7 @@
 	"console.loadingContent": "Đang tải...",
 	"info.title": "Thông tin cơ bản",
 	"info.createdAt": "Ngày tạo",
+	"info.lastBootAt": "Lần khởi động gần nhất",
 	"info.image": "Hình ảnh",
 	"info.bootFromVolume": "Khởi động từ ổ đĩa",
 	"info.flavor": "Cấu hình máy",

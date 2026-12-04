@@ -307,6 +307,10 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 인스턴스 상세는 `InstanceDetailPanel`이 하나의 `createInstanceUsageController`를 소유해 생성일 아래 만료일·만료 동작 표시와 header의 기간 연장 modal(`UsageScheduleSection`)이 같은 조회 결과를 공유한다. `#usage-schedule` 알림 링크는 modal을 한 번 열고, 사용 기간 조회 실패는 패널에서 오류와 재시도를 표시해 자동 보류·삭제 대상이 만료 정보 없이 보이지 않게 한다. 인스턴스 상세의 파일 스토리지 접근 권한·Afterglow 정보(union strategy/libraries) 섹션은 제거했으며 해당 backend API는 유지한다.
 
+사용자 `/instances` 및 관리자 `/admin/all-instances` 목록의 `usage_expires_at`은 기존 Nova 행에서 `instance_usage.inventory_expiry`가 검증한 적용 중 일정이며 별도 VM 조회를 하지 않는다. 승인 대기 날짜를 사용하지 않는다. `UsageExpiryNotice`는 동일한 7일·3일·1일 기준을 사용자/관리자 행의 `Pill`과 상세 `Alert`에 적용한다. 상세는 `createInstanceUsageController`의 현재 일정을 사용하며, 대시보드 상단은 활성 프로젝트 `UsageScheduleReminders` 조회·알림 권한 경계를 그대로 쓴다.
+
+사용자/관리자 인스턴스 상세의 `last_boot_at`은 인가 후 `instance_boot.guest_last_boot_at`이 기존 Prometheus의 VM·프로젝트 라벨과 최근 표본을 검증해 노출한다. Nova 정보 캐시에 넣지 않고 기존 상세 polling에서 새로 읽으며, 게스트 관측 불가 시 생성·요청 시각으로 대체하지 않는다. `MetricsPanel`은 기존 Gnocchi byte 시계열에서 디스크 할당량의 최신 유효 표본만 `GiB` 등 자동 단위의 수치로 그린다. 변경으로 새 datastore·API 경로·배포 구성은 추가하지 않는다.
+
 사용 기간 입력(`UsageScheduleFields`)은 공통 [`DateTimePicker.svelte`](frontend/src/lib/components/ui/DateTimePicker.svelte)로 항상 펼친 달력과 시·분 열을 보이며 현재 시각(및 등록 시각)+1분 이후 상한 없이 고른다. 한 달 기준은 기존 일정은 현재 만료일의 UTC 한 달력 월 뒤, 새 일정은 생성 시점 기본 만료일이다. 사용자 경로에서 이를 넘기면 [`instance_usage_governance.change_schedule`](backend/app/services/instance_usage_governance.py)이 도메인 정책과 무관하게 `approval=system` 대기 요청을 만들고 202로 응답하며 Nova 일정은 바꾸지 않는다. 사용자 생성 경로(동기/비동기 생성, 카탈로그 소비, MCP 생성)는 `prepare_user_creation`으로 VM을 기본 한 달 일정으로 만든 뒤 생성된 revision에 묶인 `system` 요청을 best-effort로 제출하며 실패해도 VM을 되돌리지 않는다. 관리자 생성·관리자 라이브러리 소비·`/api/v1/admin/instances/{id}/usage-schedule[/extend]`는 `allow_beyond_month`로 바로 적용한다. 시스템 관리자는 `/admin/usage-requests`에서 `GET/POST /api/v1/admin/usage-extension-requests[/{id}/review]`(require_admin)로 `system` 요청만 승인·거절하고, 승인은 도메인 검토와 같은 applying/uncertain/approved fence와 schedule revision 검증을 따른다. 도메인·프로젝트 검토 목록은 `system` 요청을 읽기 전용으로 보이고 결정할 수 없다. 요청 테이블의 `approval` 열은 SQL111이 추가한다. 만료 시 동작은 `ToggleGroup` 두 블록(보관/삭제)이고 삭제 선택 시 경고 아이콘 tooltip이 되돌릴 수 없음과 저장소 범위를 설명한다.
 
 생성 직후 `system` 요청 제출 결과(`submit_creation_request`의 `submitted`/`failed`)는 생성 화면으로 돌아간다. 비동기 생성은 `completed` 진행 메시지의 `usage_request`, 동기 생성은 `X-Afterglow-Usage-Request` 응답 헤더(CORS 노출), 카탈로그 소비는 `LayerConsume.resource_snapshot.usage_request`를 consume 상태 응답으로, MCP `vm_create`는 출력 `usage_request`로 전달한다. 카탈로그 소비는 작업을 active로 바꾸기 전에 결과를 기록해 첫 준비 완료 조회에 포함하며 기록 실패는 작업을 실패시키지 않는다. VM 생성 화면은 실패 시 사용자가 닫을 때까지 남는 경고 toast와 `#usage-schedule` 기간 연장 대화상자로 가는 동작을, 카탈로그 작업 카드는 같은 링크가 있는 경고 `Alert`를 보인다.
@@ -322,6 +326,10 @@ MCP 볼륨 백업 도구(`afterglow_volume_backup_get`·`_list`와 삭제 미리
 볼륨 목록 요약(`VolumeSummaryCards`)은 볼륨 용량·개수·연결·할당량에 더해 스냅샷 개수·용량과 백업 개수·용량을 보인다. 백업은 `volumesController`가 `GET /api/v1/volumes/backups`를 새 요청 seq로 읽으며(`fetchBackups`, 프로젝트 전환 시 리셋) 실패하면 `page.backupsUnavailable`과 `—`로 표시한다. Cinder의 백업·스냅샷 `size`는 원본 볼륨 크기이므로 합계는 실제 소비량이 아니며 title로 안내한다.
 
 표 새로고침은 전체 목록을 다시 불러오는 것이 아니라 바뀐 행만 갱신하는 계약이다. 새로고침 경로는 이미 목록이 있으면 loader로 바꾸지 않아야 하며(`admin/floating-ips`·사용자 활동 패널을 이 기준으로 고쳤다) 범위(domain/project) 전환만 비운다. 키가 있는 `{#each}`의 행 루트에는 `$lib/utils/rowMotion`을 둔다: 표 행 `<tr>`은 `in:rowEnter out:rowExit use:rowChanged={row}`, `display: grid` 블록 행은 여기에 `animate:rowReflow`를 더한다. 새 행 fade-in, 사라진 행 fade-out, (grid 행만) 나머지 형제 FLIP 이동, 값(JSON signature)이 바뀐 행 1회 배경 강조다. `<tr>`에는 `animate:`를 쓰지 않는다: Svelte가 퇴장 행을 `position: absolute`로 고정해 table layout에서 빠지고 셀 폭이 내용 폭으로 무너지는 것을 실제 브라우저에서 관측했다(grid 행은 폭·열이 유지됨). Svelte 전환은 로컬이라 첫 렌더는 움직이지 않고, 지연(deferred) 전환이 같은 업데이트의 모든 행이 등록된 뒤 평가되는 점을 이용해 한 번에 `ROW_MOTION_BATCH_LIMIT`(6)행을 넘는 교체(페이지 이동·필터·scope 전환)는 모션 없이 즉시 바뀌어 표가 잠시 두 배가 되지 않는다. 모션 줄이기·Web Animations 부재 환경은 즉시 전환이다. 모바일 카드, 형제 행이 있는 행(`HostHealthPanel`), 안정 키가 없는 목록은 적용하지 않는다. 토큰 갱신이 사용자·프로젝트 소유자 키를 바꾸는 일부 페이지(`$auth` 원본을 추적하는 effect)는 의도된 소유권 fence로 이번 변경 범위 밖이다.
+
+전환 상태의 자동 갱신은 일반 목록·상세 주기를 바꾸지 않는다. `createTargetedRefresh`는 현재 페이지의 전환 행 또는 열린 전환 리소스의 단건 읽기만 라운드 완료 후 4초에 예약한다. 최대 동시 요청은 화면별 4개이며, 안정화·갱신 끄기·페이지/소유 범위 변경·백그라운드·오프라인 상태에서는 중단하거나 보류한다. 응답 적용 전에 소유/대상과 전체 새로고침 세대를 다시 검사하며 타임아웃이나 조회 불가를 삭제로 해석하지 않는다. Nova는 단건 `GET .../instances/{id}/status`로 권한 있는 서버의 `status`와 `task_state`만 읽어 상세 메트릭·볼륨·포트 등과 분리한다.
+
+개별 조회는 마지막으로 요청한 행 다음부터 순환한다. 일반 목록 조회가 진행 중인 라운드를 취소해도 다음 대상은 유지하므로 목록 끝의 전환 행이 매번 건너뛰어지지 않는다. 취소된 응답의 폐기와 동시 요청 상한은 그대로 적용한다.
 
 자동 백업 정책은 일별 증분·주별/월별 전체를 사용한다. 증분 부모는 Cinder가 같은 볼륨의 최신 사용 가능한 백업(수동 포함)에서 고르며 Afterglow는 부모 ID를 지정하지 않는다. 마지막 owned 전체 이후 증분이 일별 보관 개수-1에 도달하거나 그 이후 체인에 수동·미완료·불명확 포인트가 섞이면 새 전체로 회전해 체인 길이를 보관 창 안으로 제한한다. 보관 정리는 자식부터 최신 `has_dependent_backups`가 명확히 false일 때만 삭제하고, 수동 백업이 의존하는 owned 부모는 `retained_over_limit`로 남긴다. 비동기 Cinder 삭제 완료를 기다리는 drain은 시한이 있으며 시한이 지나도 삭제 대기 포인트를 삭제됨으로 간주하지 않는다. 스냅샷 lane은 같은 엔진의 CoW 전용 경로로 변화가 없다.
 
@@ -2325,9 +2333,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5b5077e4948da711a49f1786c066e2fe3253f6a7cf5d5b2e99eda90004ddc77c",
-  "reviewed_at": "2026-12-01T16:30:27Z",
-  "summary": "Creation-time usage approval request outcome notice"
+  "source_sha256": "daf54d7a7b554e43967c0d9faf1a030d531fb883f7fd77f910145151fd156ee2",
+  "reviewed_at": "2026-12-04T14:39:53Z",
+  "summary": "Review instance boot, expiry notices, disk snapshots, and fair per-resource transitional polling."
 }
 ```
 <!-- architecture-review:end -->

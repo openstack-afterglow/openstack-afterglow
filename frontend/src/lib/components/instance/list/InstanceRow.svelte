@@ -11,6 +11,7 @@
 	import { consumerInstanceFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { createdInstance } from '$lib/tutorial/createdInstance.svelte';
 	import { mobileViewport } from '$lib/utils/mobileViewport';
+	import UsageExpiryNotice from '$lib/components/instance/UsageExpiryNotice.svelte';
 
 	const strategyKeys: Record<string, 'row.strategy.prebuilt' | 'row.strategy.dynamic'> = {
 		prebuilt: 'row.strategy.prebuilt',
@@ -72,6 +73,7 @@
 		</div>
 		{#if !mobileViewport.current}<ResourceIdentifier id={instance.id} />{/if}
 		{@render waygateBadge()}
+		{#if instance.usage_expires_at}<UsageExpiryNotice expiresAt={instance.usage_expires_at} />{/if}
 		{#if acting}<LoadingState variant="control" label={t('rowActions.processing')} />{/if}
 		{#if !mobileViewport.current}
 			<div class="line-clamp-2 text-xs text-ink-2 break-words" title={instance.image_name ?? t('row.bootFromVolume')}>{instance.image_name ?? t('row.bootFromVolume')}</div>
@@ -102,6 +104,7 @@
 		</button>
 		<ResourceIdentifier id={instance.id} />
 		{@render waygateBadge()}
+		{#if instance.usage_expires_at}<UsageExpiryNotice expiresAt={instance.usage_expires_at} />{/if}
 	</td>
 	<td>
 		<StatusChip status={instance.status} kind="server" class="max-w-full truncate" />

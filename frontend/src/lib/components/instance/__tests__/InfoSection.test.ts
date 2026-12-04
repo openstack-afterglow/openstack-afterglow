@@ -6,10 +6,16 @@ import type { Writable } from 'svelte/store';
 import type { Instance } from '$lib/types/compute';
 import type { InstanceDetailController } from '$lib/stores/instanceDetailController.svelte';
 import { initLocale } from '$lib/i18n/runtime.svelte';
+import { t } from '$lib/i18n/ns/instance';
 import { t as tp } from '$lib/i18n/ns/compute-pools';
 
 const { mockControllerRef } = vi.hoisted(() => ({
 	mockControllerRef: { current: undefined as unknown },
+}));
+const viewport = vi.hoisted(() => ({ desktop: true }));
+
+vi.mock('$lib/utils/tableBreakpoint', () => ({
+	tableDesktop: { get current() { return viewport.desktop; } },
 }));
 
 vi.mock('$lib/stores/instanceDetailController.svelte', () => ({
@@ -18,16 +24,19 @@ vi.mock('$lib/stores/instanceDetailController.svelte', () => ({
 
 import InfoSection from '../InfoSection.svelte';
 
-const sampleInstance = {
+const sampleInstance: Instance = {
 	id: 'inst-12345',
 	name: 'test-vm',
 	status: 'ACTIVE',
 	created_at: '2026-08-31T00:00:00Z',
+	ip_addresses: [],
 	image_name: 'Ubuntu 24.04',
 	flavor_name: 'm1.small',
+	union_libraries: [],
+	union_strategy: null,
 	key_name: 'my-keypair',
 	host: 'compute-node-01',
-} as Instance;
+};
 let controllerState: Writable<InstanceDetailController>;
 
 function renderInfoSection(props?: { showHost?: boolean; adminMode?: boolean }, overrides: Partial<InstanceDetailController> = {}) {
@@ -49,12 +58,32 @@ function renderInfoSection(props?: { showHost?: boolean; adminMode?: boolean }, 
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	viewport.desktop = true;
 	initLocale('ko');
 });
 
 afterEach(() => {
 	cleanup();
 	initLocale('ko');
+});
+
+describe('InfoSection guest last boot', () => {
+	it.each([true, false])('renders missing and refreshed boot observations (desktop=%s)', async (desktop) => {
+		viewport.desktop = desktop;
+		const { container } = renderInfoSection();
+		const label = screen.getByText(t('info.lastBootAt'));
+		const value = label.nextElementSibling;
+		expect(container.querySelector('[data-responsive-view]')?.getAttribute('data-responsive-view')).toBe(desktop ? 'table' : 'cards');
+		if (!desktop) expect(label.closest('details')).not.toBeNull();
+		expect(value?.textContent?.trim()).toBe('—');
+
+		for (const last_boot_at of ['2026-09-01T12:00:00+00:00', '2026-09-02T12:00:00+00:00', null]) {
+			controllerState.update(state => ({ ...state, instance: { ...state.instance!, last_boot_at } }));
+			await tick();
+			expect(value?.querySelector('time')?.getAttribute('datetime') ?? null).toBe(last_boot_at);
+			expect(value?.textContent?.trim()).toBe(last_boot_at ?? '—');
+		}
+	});
 });
 
 describe('InfoSection host visibility', () => {

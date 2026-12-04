@@ -11,6 +11,8 @@
   import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+  import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+  import { isContainerTransition, readContainerStatus } from '$lib/api/containerStatus';
   import type { ZunContainerDetail } from '$lib/types/zunContainer';
   import ContainerDetailHeader from '$lib/components/dashboard/containers/instances/id/ContainerDetailHeader.svelte';
   import ContainerDetailGrid from '$lib/components/dashboard/containers/instances/id/ContainerDetailGrid.svelte';
@@ -33,7 +35,7 @@
   let activeScope = $state.raw<DetailReadScope | null>(null);
   let live = true;
   let controller = new AbortController();
-  let detailGeneration = 0;
+  let detailGeneration = $state(0);
   let logsGeneration = 0;
   const scopeCurrent = $derived(activeScope !== null && isCurrentScope(activeScope));
   function isCurrentScope(scope: DetailReadScope) {
@@ -140,6 +142,18 @@
     intervalOptions: [10, 15, 30, 60],
     invokeOnMount: false,
     enabled: () => scopeCurrent && !loading && container !== null && !logsLoading,
+  });
+
+  // The logs preference controls logs only; status has no periodic view refresh here.
+  createTargetedRefresh({
+    enabled: () => scopeCurrent && !loading && !actioning && !error,
+    scope: () => `${$readScope.revision}:${detailGeneration}`,
+    targets: () => container?.uuid === containerId && isContainerTransition(container.status) ? [container.uuid] : [],
+    read: (id, signal) => readContainerStatus(api, '/api/v1/containers', id, $auth.token ?? undefined, $auth.projectId ?? undefined, signal),
+    apply(_id, detail) {
+      container = detail;
+      if (!detail) showConsole = false;
+    },
   });
 
 </script>

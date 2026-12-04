@@ -1,11 +1,16 @@
 """인스턴스 API 단위 테스트."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import pytest
+from openstack.compute.v2.server import Server
+from openstack.exceptions import HttpException
 
 from app.models.compute import InstanceInfo
+from app.models.instance_usage import UsageScheduleRequest
+from app.services import instance_usage
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -56,13 +61,110 @@ def make_instance(instance_id: str = "inst-1", name: str = "test-vm", status: st
     )
 
 
+_BOOT_SERVER_ID = "d9f25bc1-cc96-473d-ac24-b649b567be1b"
+_BOOT_PROJECT_ID = "test-project-123"
+_BOOT_LABELS = {"instance_id": _BOOT_SERVER_ID, "project_id": _BOOT_PROJECT_ID}
+_FIRST_BOOT = 1704153600.0
+_REBOOT = 1704240000.0
+_BOOT_QUERY = "app.services.instance_boot.query_instant_multi"
+
+
+@pytest.fixture
+def boot_detail(monkeypatch):
+    server = make_instance(instance_id=_BOOT_SERVER_ID)
+    server.project_id = _BOOT_PROJECT_ID
+    # Every poll gets the same cached Nova metadata, but must query Prometheus anew.
+    cached_metadata = server.model_dump()
+    monkeypatch.setattr("app.api.compute.instances.nova.get_server", lambda *_: server)
+    monkeypatch.setattr("app.api.compute.instances.cached_call", AsyncMock(return_value=cached_metadata))
+    return cached_metadata
+
+
+@pytest.mark.asyncio
+async def test_get_instance_refreshes_guest_boot_after_reboot(client, boot_detail):
+    with patch(
+        _BOOT_QUERY,
+        new_callable=AsyncMock,
+        side_effect=[
+            [({**_BOOT_LABELS, "job": "first"}, _FIRST_BOOT), ({**_BOOT_LABELS, "job": "second"}, _FIRST_BOOT)],
+            [(_BOOT_LABELS, _REBOOT)],
+        ],
+    ) as query:
+        first = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+        second = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    assert first.status_code == second.status_code == 200
+    assert first.json()["last_boot_at"] == "2024-01-02T00:00:00+00:00"
+    assert second.json()["last_boot_at"] == "2024-01-03T00:00:00+00:00"
+    assert first.json()["created_at"] == second.json()["created_at"] == boot_detail["created_at"]
+    assert boot_detail["last_boot_at"] is None
+    assert first.headers["Cache-Control"] == second.headers["Cache-Control"] == "no-store"
+    selector = f'node_boot_time_seconds{{instance_id="{_BOOT_SERVER_ID}",project_id="{_BOOT_PROJECT_ID}"}}'
+    assert query.await_count == 2
+    for request in query.await_args_list:
+        assert request.args == (f"{selector} and (((time() - timestamp({selector})) >= 0) <= 120)",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "samples",
+    [
+        [],
+        [({**_BOOT_LABELS, "project_id": "other-project"}, _FIRST_BOOT)],
+        [({**_BOOT_LABELS, "instance_id": "other-server"}, _FIRST_BOOT)],
+        [({"instance_id": _BOOT_SERVER_ID}, _FIRST_BOOT)],
+        [(_BOOT_LABELS, 0)],
+        [(_BOOT_LABELS, float("nan"))],
+        [(_BOOT_LABELS, float("inf"))],
+        [(_BOOT_LABELS, 7258118400.0)],
+        [(_BOOT_LABELS, _FIRST_BOOT), (_BOOT_LABELS, _REBOOT)],
+    ],
+    ids=[
+        "missing-or-stale",
+        "wrong-project",
+        "wrong-server",
+        "missing-project",
+        "zero",
+        "nan",
+        "infinite",
+        "future",
+        "conflict",
+    ],
+)
+async def test_get_instance_keeps_unverified_guest_boot_unknown(client, boot_detail, samples):
+    with patch(_BOOT_QUERY, new_callable=AsyncMock, return_value=samples):
+        resp = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    assert resp.status_code == 200
+    assert resp.json()["last_boot_at"] is None
+    assert resp.json()["created_at"] == boot_detail["created_at"]
+
+
+@pytest.mark.asyncio
+async def test_get_instance_survives_guest_boot_monitoring_unavailable(client, boot_detail):
+    with patch(_BOOT_QUERY, new_callable=AsyncMock, side_effect=TimeoutError):
+        resp = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    assert resp.status_code == 200
+    assert resp.json()["last_boot_at"] is None
+    assert resp.json()["created_at"] == boot_detail["created_at"]
+
+
 # ────── GET 목록 & 상세 ──────
 
 
 @pytest.mark.asyncio
 async def test_list_instances(client, mock_conn):
+    metadata, pending = instance_usage.prepare_user_creation(
+        None,
+        UsageScheduleRequest(expires_at=datetime(2027, 2, 1, tzinfo=UTC), reason="Benchmark"),
+        now=datetime(2026, 12, 1, tzinfo=UTC),
+    )
     with (
-        patch("app.api.compute.instances.nova.list_servers", return_value=[make_instance()]),
+        patch(_BOOT_QUERY, new_callable=AsyncMock) as query,
+        patch(
+            "app.api.compute.instances.nova.list_servers",
+            return_value=[
+                make_instance(_BOOT_SERVER_ID).model_copy(update={"project_id": _BOOT_PROJECT_ID, "metadata": metadata})
+            ],
+        ),
         patch("app.api.compute.instances.nova.list_flavors", return_value=[]),
         patch("app.api.compute.instances.glance.list_images", return_value=[]),
         patch("app.api.compute.instances.nova.list_volume_attachments", return_value=[]),
@@ -70,7 +172,94 @@ async def test_list_instances(client, mock_conn):
     ):
         resp = await client.get("/api/v1/instances")
     assert resp.status_code == 200
-    assert isinstance(resp.json(), list)
+    assert pending is not None
+    assert resp.json()[0]["usage_expires_at"] == "2027-01-01T00:00:00+00:00"
+    query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refresh", [False, True])
+async def test_get_instance_keeps_fresh_status_when_detail_fields_are_cached(client, boot_detail, refresh):
+    boot_detail.update(status="REBOOT", task_state="rebooting")
+    with (
+        patch("app.api.compute.instances.cached_call", AsyncMock(return_value=boot_detail)) as cached,
+        patch(_BOOT_QUERY, new_callable=AsyncMock, return_value=[]),
+    ):
+        response = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}", params={"refresh": str(refresh).lower()})
+    assert response.status_code == 200
+    assert response.json()["status"] == "ACTIVE"
+    assert response.json()["task_state"] is None
+    assert response.json()["created_at"] == boot_detail["created_at"]
+    assert boot_detail["task_state"] == "rebooting"
+    cached.assert_awaited_once()
+    assert cached.await_args.kwargs["refresh"] is refresh
+
+
+@pytest.mark.asyncio
+async def test_instance_status_reads_only_current_owned_nova_state(client, mock_conn):
+    native = Server.existing(
+        id="inst-1",
+        project_id=_BOOT_PROJECT_ID,
+        status="ACTIVE",
+        **{"OS-EXT-STS:task_state": "rebooting"},
+    )
+    mock_conn.compute.get_server.return_value = native
+    with (
+        patch("app.services.nova._server_to_info") as full_projection,
+        patch(_BOOT_QUERY, new_callable=AsyncMock) as query,
+    ):
+        first = await client.get("/api/v1/instances/inst-1/status")
+        native.task_state = None
+        second = await client.get("/api/v1/instances/inst-1/status")
+
+    assert first.status_code == second.status_code == 200
+    assert first.headers["Cache-Control"] == second.headers["Cache-Control"] == "no-store"
+    active = {"id": "inst-1", "project_id": _BOOT_PROJECT_ID, "status": "ACTIVE"}
+    assert first.json() == {**active, "task_state": "rebooting"}
+    assert second.json() == {**active, "task_state": None}
+    assert mock_conn.compute.mock_calls == [call.get_server("inst-1"), call.get_server("inst-1")]
+    assert mock_conn.block_storage.mock_calls == []
+    assert mock_conn.image.mock_calls == []
+    full_projection.assert_not_called()
+    query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_instance_status_hides_foreign_project_even_with_forged_header(client, mock_conn):
+    mock_conn.compute.get_server.return_value = Server.existing(
+        id="inst-1", project_id="foreign-project", status="ACTIVE", task_state="rebooting"
+    )
+    response = await client.get("/api/v1/instances/inst-1/status", headers={"X-Project-ID": "foreign-project"})
+    assert response.status_code == 404
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json()["detail"]["code"] == "instance_not_found"
+    assert "foreign-project" not in response.text
+    mock_conn.compute.get_server.assert_called_once_with("inst-1")
+
+
+@pytest.mark.asyncio
+async def test_instance_status_does_not_report_a_different_server(client, mock_conn):
+    mock_conn.compute.get_server.return_value = Server.existing(
+        id="different-id", project_id=_BOOT_PROJECT_ID, status="MIGRATING"
+    )
+    response = await client.get("/api/v1/instances/inst-1/status")
+    assert response.status_code == 409
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "different-id" not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("native_status", "expected"), [(404, 404), (403, 404), (503, 503)])
+async def test_instance_status_distinguishes_nova_unavailability(client, mock_conn, native_status, expected):
+    mock_conn.compute.get_server.side_effect = HttpException(message="native failure", http_status=native_status)
+    response = await client.get("/api/v1/instances/inst-1/status")
+    assert response.status_code == expected
+    assert response.headers["Cache-Control"] == "no-store"
+    if expected == 404:
+        assert response.json()["detail"]["code"] == "instance_not_found"
+    else:
+        assert "instance_not_found" not in response.text
+    mock_conn.compute.get_server.assert_called_once_with("inst-1")
 
 
 @pytest.mark.asyncio
@@ -91,10 +280,14 @@ async def test_get_instance_other_project_returns_404(client, mock_conn):
     from unittest.mock import MagicMock
 
     foreign = MagicMock()
-    foreign.id = "inst-foreign"
+    foreign.id = _BOOT_SERVER_ID
     foreign.project_id = "other-project-999"  # mock_conn 의 test-project-123 과 다름
-    with patch("app.api.compute.instances.nova.get_server", return_value=foreign):
-        resp = await client.get("/api/v1/instances/inst-foreign")
+    with (
+        patch("app.api.compute.instances.nova.get_server", return_value=foreign),
+        patch(_BOOT_QUERY, new_callable=AsyncMock) as query,
+    ):
+        resp = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    query.assert_not_awaited()
     assert resp.status_code == 404
 
 
@@ -338,8 +531,6 @@ async def test_get_console_log_full(client, mock_conn):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [403, 404, 409])
 async def test_get_console_log_preserves_native_unavailable_status(client, mock_conn, status):
-    from openstack.exceptions import HttpException
-
     error = HttpException(message="native", http_status=status)
     with patch("app.api.compute.instances.nova.get_console_output", side_effect=error):
         resp = await client.get("/api/v1/instances/inst-1/log")
@@ -349,8 +540,6 @@ async def test_get_console_log_preserves_native_unavailable_status(client, mock_
 
 @pytest.mark.asyncio
 async def test_get_console_log_unexpected_native_error_stays_500(client, mock_conn):
-    from openstack.exceptions import HttpException
-
     error = HttpException(message="native", http_status=503)
     with patch("app.api.compute.instances.nova.get_console_output", side_effect=error):
         resp = await client.get("/api/v1/instances/inst-1/log")

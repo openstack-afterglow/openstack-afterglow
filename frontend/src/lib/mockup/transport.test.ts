@@ -992,6 +992,12 @@ describe('mockup transport', () => {
 			'GET', '/api/v1/admin/all-instances?status=SHUTOFF&project_id=mock-project-2',
 		);
 		expect(instances).toMatchObject({ count: 1, items: [{ id: 'mock-instance-4', status: 'SHUTOFF' }] });
+		expect(await maybeMockJson('GET', '/api/v1/admin/instances/mock-instance-4/status')).toEqual({
+			id: 'mock-instance-4', project_id: 'mock-project-2', status: 'SHUTOFF', task_state: null,
+		});
+		await expect(maybeMockJson('GET', '/api/v1/admin/instances/missing/status')).rejects.toMatchObject({
+			status: 404, code: 'instance_not_found',
+		});
 		expect(await maybeMockJson('GET', '/api/v1/admin/instances/health')).toMatchObject({ total: 3, gpu_count: 1 });
 		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/timeseries/instances')).toHaveLength(7);
 		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/hypervisors')).toHaveLength(3);

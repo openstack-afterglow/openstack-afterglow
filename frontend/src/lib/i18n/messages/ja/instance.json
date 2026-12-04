@@ -67,6 +67,7 @@
 	"console.loadingContent": "読み込み中...",
 	"info.title": "基本情報",
 	"info.createdAt": "作成日時",
+	"info.lastBootAt": "最終起動時刻",
 	"info.image": "イメージ",
 	"info.bootFromVolume": "ボリュームから起動",
 	"info.flavor": "フレーバー",

@@ -67,6 +67,7 @@
 	"console.loadingContent": "Laster inn...",
 	"info.title": "Grunnleggende informasjon",
 	"info.createdAt": "Opprettet",
+	"info.lastBootAt": "Siste oppstart",
 	"info.image": "Avbild",
 	"info.bootFromVolume": "Start opp fra volum",
 	"info.flavor": "Instanstype",

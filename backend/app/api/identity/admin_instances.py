@@ -28,6 +28,7 @@ from app.models.compute import (
     AttachVolumeRequest,
     CreateInstanceRequest,
     InstanceInfo,
+    InstanceStatus,
     StorageAttachRequest,
     UpdateSecurityGroupsRequest,
     UpdateVolumeAttachmentRequest,
@@ -702,15 +703,21 @@ def _exact(resource, resource_id: str, project_id: str | None = None):
     return resource
 
 
-def _server(conn, instance_id: str):
+def _read_server(conn, instance_id: str):
     try:
         raw = conn.compute.get_server(instance_id)
     except ResourceNotFound as exc:
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다") from exc
     except HttpException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다") from exc
         raise HTTPException(status_code=403 if exc.status_code == 403 else 502, detail="인스턴스 조회 실패") from exc
     _exact(raw, instance_id)
-    return nova._server_to_info(raw)
+    return raw
+
+
+def _server(conn, instance_id: str):
+    return nova._server_to_info(_read_server(conn, instance_id))
 
 
 def _ports(conn, server):
@@ -814,16 +821,41 @@ async def _audit_instance_mutation(
 
 
 @router.get("/instances/{instance_id}", response_model=InstanceInfo, dependencies=[Depends(require_admin)])
-async def get_admin_instance(instance_id: str, conn=Depends(get_admin_os_conn)):
+async def get_admin_instance(instance_id: str, response: Response, conn=Depends(get_admin_os_conn)):
     from app.api.compute.instances import _resolve_instance_detail
+    from app.services.instance_boot import guest_last_boot_at
 
     def fetch():
         server = _server(conn, instance_id)
         # The shared resolver reads boot-volume metadata: fence it before resolving.
         _attached_volumes(conn, server)
-        return _resolve_instance_detail(server, conn)
+        return server, _resolve_instance_detail(server, conn)
 
-    return await asyncio.to_thread(fetch)
+    server, detail = await asyncio.to_thread(fetch)
+    response.headers["Cache-Control"] = "no-store"
+    return {**detail, "last_boot_at": await guest_last_boot_at(server.id, server.project_id)}
+
+
+async def get_admin_instance_status(instance_id: str, conn=Depends(get_admin_os_conn)) -> InstanceStatus:
+    from app.api.compute.instances import _instance_status_not_found
+
+    try:
+        server = await asyncio.to_thread(_read_server, conn, instance_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise _instance_status_not_found() from exc
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="인스턴스 조회 실패") from exc
+    return nova.server_status(server)
+
+
+router.add_api_route(
+    "/instances/{instance_id}/status",
+    get_admin_instance_status,
+    methods=["GET"],
+    route_class_override=_PrivateMetricsRoute,
+)
 
 
 @router.get("/instances/{instance_id}/interfaces", dependencies=[Depends(require_admin)])

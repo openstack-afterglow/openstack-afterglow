@@ -491,6 +491,8 @@
 		{k3sDisabled}
 	/>
 
+	<UsageScheduleReminders hideEmpty />
+
 	<section aria-label={t('overview.trend')} class="min-w-0 space-y-3">
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 class="text-sm font-semibold text-ink-0">{t('overview.trend')}</h2>
@@ -606,8 +608,6 @@
 					</ul>
 				{/if}
 			</div>
-
-			<UsageScheduleReminders />
 
 			<QuotaUsageCard
 				quotas={quotasState.data}

@@ -6,14 +6,18 @@
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { api as baseApi, ApiError } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
 	const api = createAdminInventoryApi(baseApi);
 	onDestroy(api.dispose);
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { isDatabaseInstanceTransition, readDatabaseInstanceStatus } from '$lib/api/databaseInstanceStatus';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import DbCreatePanel from '$lib/components/database/DbCreatePanel.svelte';
 	import type { DbInstance } from '$lib/types/database';
@@ -55,19 +59,31 @@
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
+	const owner = $derived(JSON.stringify([$adminInventoryScope.revision, $authDisplayContext.key]));
+	let loadGeneration = $state(0);
+	let reconcileStatus = false;
 
 
 	async function load(force = false) {
+		const generation = ++loadGeneration;
+		const requestedOwner = owner;
+		const current = () => api.isCurrent() && generation === loadGeneration && owner === requestedOwner;
 		if (instances.length === 0) loading = true;
 		else refreshing = true;
 		loadError = null;
 		try {
-			instances = await api.get<DbInstance[]>('/api/v1/admin/database-instances', token, projectId, { refresh: force });
+			const rows = await api.get<DbInstance[]>('/api/v1/admin/database-instances', token, projectId, { refresh: force || reconcileStatus });
+			if (current()) {
+				reconcileStatus = false;
+				instances = rows;
+			}
 		} catch (error) {
-			loadError = error instanceof ApiError ? error.message : tr('instances.listFailed');
+			if (current()) loadError = error instanceof ApiError ? error.message : tr('instances.listFailed');
 		} finally {
-			loading = false;
-			refreshing = false;
+			if (current()) {
+				loading = false;
+				refreshing = false;
+			}
 		}
 	}
 
@@ -107,6 +123,25 @@
 		defaultActive: true,
 		defaultInterval: 15,
 		intervalOptions: [10, 15, 30, 60]
+	});
+
+	const statusTargets = $derived(instances.filter((row) => row.project_id && isDatabaseInstanceTransition(row.status)).map((row) => row.id));
+	createTargetedRefresh({
+		enabled: () => ar.active && !!token && api.isCurrent() && $adminInventoryScope.revision === api.filter.revision && !loading && !refreshing,
+		scope: () => JSON.stringify([owner, loadGeneration]),
+		targets: () => statusTargets,
+		read: (id, signal) => readDatabaseInstanceStatus(api, '/api/v1/admin/database-instances', id, token, projectId, signal),
+		apply(id, detail) {
+			const index = instances.findIndex((row) => row.id === id);
+			if (index === -1) return;
+			if (!detail) {
+				reconcileStatus = true;
+				instances.splice(index, 1);
+			} else if (detail.project_id === instances[index].project_id && instances[index].status !== detail.status) {
+				reconcileStatus = true;
+				instances[index].status = detail.status;
+			}
+		},
 	});
 
 	onMount(load);

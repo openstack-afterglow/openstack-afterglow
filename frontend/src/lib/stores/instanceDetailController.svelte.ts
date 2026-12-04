@@ -3,6 +3,8 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import { auth, canWrite } from '$lib/stores/auth';
 import { api, ApiError } from '$lib/api/client';
 import { createAutoRefresh, type AutoRefreshController } from '$lib/utils/autoRefresh.svelte';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { readInstanceStatus } from '$lib/api/instanceStatus';
 import { isTransitional, RESIZABLE_STATUSES } from '$lib/utils/instanceStatus';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { confirmInstanceDeletion } from '$lib/utils/instanceDeleteConfirmation';
@@ -73,6 +75,7 @@ interface InstanceMutationContext {
 export function createInstanceDetailController(opts: InstanceDetailControllerOpts): InstanceDetailController {
 	const identity = fromStore(auth);
 	const writePermission = fromStore(canWrite);
+	const selectionRevision = fromStore(instanceDetailSelectionRevision);
 	// Domain state
 	let instance = $state<Instance | null>(null);
 	let floatingIps = $state<FloatingIpDetail[]>([]);
@@ -93,7 +96,9 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	let error = $state('');
 	// A failed background refresh keeps the last loaded instance on screen.
 	let refreshError = $state('');
-	let fetchGeneration = 0;
+	let fetchGeneration = $state(0);
+	let fullReadPending = $state(false);
+	let isDetailOwnerCurrent = $state<(() => boolean) | null>(null);
 	let deleting = $state(false);
 	let actioning = $state<string | null>(null);
 	let consoleLog = $state('');
@@ -110,7 +115,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	let renameError = $state('');
 	let renameLoading = $state(false);
 	let renameGeneration = 0;
-	let renameAuthEpoch = 0;
+	let renameAuthEpoch = $state(0);
 	let renameContext: { id: string; projectId: string; ownProjectId: string | undefined; adminMode: boolean; token: string; userId: string | null | undefined; epoch: number } | null = null;
 	const canRename = $derived(
 		writePermission.current && !!identity.current.token && !!instance && instance.id === opts.instanceId()
@@ -134,7 +139,11 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	const unsubscribeRenameSelection = instanceDetailSelectionRevision.subscribe(() => {
 		if (renameContext) closeRename();
 	});
-	onDestroy(() => { unsubscribeRenameAuth(); unsubscribeRenamePermission(); unsubscribeRenameSelection(); closeRename(); });
+	onDestroy(() => {
+		unsubscribeRenameAuth(); unsubscribeRenamePermission(); unsubscribeRenameSelection();
+		renameAuthEpoch++;
+		closeRename();
+	});
 	$effect.pre(() => {
 		const id = opts.instanceId();
 		const projectId = opts.effectiveProjectId();
@@ -197,6 +206,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 				return;
 			}
 			++fetchGeneration;
+			fullReadPending = false;
 			loading = false;
 			refreshing = false;
 			instance = { ...instance!, name: result.name };
@@ -273,9 +283,35 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		intervalOptions: [10, 15, 30, 60],
 	});
 
-	// 인스턴스 상태가 전이 중이면 상세 폴링을 4초로 가속, 안정되면 해제
-	$effect(() => {
-		detailPollAr.setBoost(isTransitional(instance?.status) ? 4 : null);
+	createTargetedRefresh({
+		enabled: () => detailPollAr.active && !!identity.current.token && !fullReadPending
+			&& !mutationBusy() && !migrateLoading && !renameLoading
+			&& (!opts.adminMode() || identity.current.isSystemAdmin === true)
+			&& isDetailOwnerCurrent?.() === true,
+		scope: () => JSON.stringify([
+			fetchGeneration, renameAuthEpoch, selectionRevision.current,
+			opts.instanceId(), opts.effectiveProjectId(), opts.adminMode(),
+		]),
+		targets: () => instance && instance.id === opts.instanceId()
+			&& !!instance.project_id && instance.project_id === opts.effectiveProjectId()
+			&& isTransitional(instance.status, instance.task_state) ? [instance.id] : [],
+		read: (id, signal) => readInstanceStatus(id, opts.adminMode(), tok(), detailProjectId(), signal),
+		apply: (id, status) => {
+			if (!instance || instance.id !== id || isDetailOwnerCurrent?.() !== true) return;
+			if (status === null) {
+				++fetchGeneration;
+				isDetailOwnerCurrent = null;
+				instance = null;
+				opts.onDelete();
+				return;
+			}
+			if (status.id !== id || status.project_id !== instance.project_id) return;
+			instance.status = status.status;
+			instance.task_state = status.task_state;
+			if (!isTransitional(status.status, status.task_state)) {
+				void fetchInstance(id, { silent: true, statusReconcile: true });
+			}
+		},
 	});
 
 	// Token/projectId helpers (read at call time — not reactive)
@@ -293,12 +329,12 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		const transportProjectId = detailProjectId();
 		const ownProjectId = ownPid();
 		const epoch = renameAuthEpoch;
-		const selection = get(instanceDetailSelectionRevision);
+		const selection = selectionRevision.current;
 		return { id, token, adminMode, transportProjectId, ownProjectId, current: () => opts.instanceId() === id
 			&& tok() === token && opts.adminMode() === adminMode && opts.effectiveProjectId() === projectId
 			&& detailProjectId() === transportProjectId && renameAuthEpoch === epoch
 			&& ownPid() === ownProjectId
-			&& get(instanceDetailSelectionRevision) === selection };
+			&& selectionRevision.current === selection };
 	}
 
 	// Utility functions
@@ -321,12 +357,14 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	}
 
 	// Core fetch
-	async function fetchInstance(id: string, fetchOpts?: { silent?: boolean; refreshSecurityGroups?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
+	async function fetchInstance(id: string, fetchOpts?: { silent?: boolean; refreshSecurityGroups?: boolean; statusReconcile?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
 		if (renameContext && (renameContext.id !== id || renameContext.projectId !== opts.effectiveProjectId() || renameContext.adminMode !== opts.adminMode())) closeRename();
-		++passwordPrecheckGeneration;
-		passwordPrecheck = null;
-		passwordPrecheckLoading = false;
-		passwordPrecheckError = '';
+		if (!fetchOpts?.statusReconcile) {
+			++passwordPrecheckGeneration;
+			passwordPrecheck = null;
+			passwordPrecheckLoading = false;
+			passwordPrecheckError = '';
+		}
 		if (fetchOpts?.silent) {
 			refreshing = true;
 		} else {
@@ -347,7 +385,9 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		const transportProjectId = detailProjectId();
 		const base = instancePath(id, requestAdminMode);
 		const readContext = captureReadContext();
-		const generation = ++fetchGeneration;
+		// Callers may start a fetch from an effect. Fence polling without subscribing that effect to its own requests.
+		const generation = untrack(() => ++fetchGeneration);
+		fullReadPending = true;
 		const ownsRequest = () => (
 			generation === fetchGeneration
 			&& opts.instanceId() === id
@@ -360,7 +400,9 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 
 		experienceState(experience, 'loading');
 		const request = api.withExperience(experience);
-		const instancePromise = request.get<Instance>(base, requestToken, transportProjectId);
+		const instancePromise = fetchOpts?.statusReconcile
+			? request.get<Instance>(base, requestToken, transportProjectId, { refresh: true })
+			: request.get<Instance>(base, requestToken, transportProjectId);
 		const fipsPromise = request.get<FloatingIpDetail[]>(requestAdminMode ? `${base}/floating-ips` : '/api/v1/networks/floating-ips', requestToken, transportProjectId).catch(() => []);
 		const interfacesPromise = request.get<PortInfo[]>(`${base}/interfaces`, requestToken, transportProjectId).catch(() => []);
 		const volumesPromise = request.get<VolumeAttachment[]>(`${base}/volumes`, requestToken, transportProjectId).then((value) => {
@@ -426,6 +468,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 			const loadedInstance = await instancePromise;
 			if (!ownsRequest()) { experienceDiscarded(experience, 'stale'); return; }
 			instance = loadedInstance;
+			isDetailOwnerCurrent = readContext.current;
 			error = '';
 			refreshError = '';
 			if (experience?.action !== 'create') experienceState(experience, 'ready');
@@ -452,6 +495,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 			} else experienceDiscarded(experience, 'stale');
 		} finally {
 			if (ownsRequest()) {
+				fullReadPending = false;
 				if (fetchOpts?.silent) refreshing = false;
 				else loading = false;
 			}

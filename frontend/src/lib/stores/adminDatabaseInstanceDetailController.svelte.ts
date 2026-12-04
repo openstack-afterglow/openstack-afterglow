@@ -1,6 +1,8 @@
 import { t as tr } from '$lib/i18n/ns/database';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { api, ApiError } from '$lib/api/client';
+import { isDatabaseInstanceTransition, readDatabaseInstanceStatus } from '$lib/api/databaseInstanceStatus';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
 import { goto } from '$app/navigation';
 import type { DbInstance, DbDatabase, DbUser, DbBackup } from '$lib/types/database';
 import { toast } from '$lib/stores/toast';
@@ -10,6 +12,7 @@ export interface AdminDbInstanceDetailOpts {
   instanceId: () => string;
   token: () => string | undefined;
   projectId: () => string | undefined;
+  owner?: () => string;
 }
 
 export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanceDetailOpts) {
@@ -41,8 +44,23 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
   const pid = opts.projectId;
 
   const canMutate = $derived(instance?.id === id() && !!instance?.project_id && instance.project_id === pid());
+  const owner = $derived(JSON.stringify([opts.owner?.(), pid(), id()]));
+  let loadedOwner = $state('');
+  let loadGeneration = $state(0);
 
-  // No mounted/generation owner exists here: record actual assignment, not DOM commit.
+  function watchStatus() {
+    createTargetedRefresh({
+      enabled: () => !!tok() && loadedOwner === owner && !loading && !loadError && !deleting,
+      scope: () => JSON.stringify([owner, loadGeneration]),
+      targets: () => instance?.id === id() && !!instance.project_id && isDatabaseInstanceTransition(instance.status) ? [instance.id] : [],
+      read: (resourceId, signal) => readDatabaseInstanceStatus(api, '/api/v1/admin/database-instances', resourceId, tok(), pid(), signal),
+      apply(_id, detail) {
+        if (!detail || detail.project_id === instance?.project_id) instance = detail;
+      },
+    });
+  }
+
+  // Record actual assignments, not DOM commits.
   // The collector still fences the captured authenticated owner.
   function observe(action: ExperienceAction) {
     const experience = action === 'load'
@@ -59,23 +77,36 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
   }
 
   async function loadAll() {
+    const requestedOwner = owner;
+    const generation = ++loadGeneration;
+    const current = () => owner === requestedOwner && loadGeneration === generation;
+    if (loadedOwner !== requestedOwner) {
+      instance = null;
+      databases = [];
+      users = [];
+      backups = [];
+      rootInfo = null;
+      loadError = databasesReadError = usersReadError = backupsReadError = '';
+      loadedOwner = requestedOwner;
+    }
     const observation = observe('load');
     loading = true;
     experienceState(observation.experience, 'loading');
     await Promise.allSettled([
       observation.request.get<DbInstance>(`/api/v1/admin/database-instances/${id()}`, tok(), pid())
-        .then(v => { instance = v; loadError = ''; })
-        .catch(e => { instance = null; loadError = e instanceof ApiError ? e.message : tr('errors.failed'); }),
+        .then(v => { if (current()) { instance = v; loadError = ''; } })
+        .catch(e => { if (current()) { instance = null; loadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
       observation.request.get<DbDatabase[]>(`/api/v1/admin/database-instances/${id()}/databases`, tok(), pid())
-        .then(v => { databases = v; databasesReadError = ''; })
-        .catch(e => { databases = []; databasesReadError = e instanceof ApiError ? e.message : tr('errors.failed'); }),
+        .then(v => { if (current()) { databases = v; databasesReadError = ''; } })
+        .catch(e => { if (current()) { databases = []; databasesReadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
       observation.request.get<DbUser[]>(`/api/v1/admin/database-instances/${id()}/users`, tok(), pid())
-        .then(v => { users = v; usersReadError = ''; })
-        .catch(e => { users = []; usersReadError = e instanceof ApiError ? e.message : tr('errors.failed'); }),
+        .then(v => { if (current()) { users = v; usersReadError = ''; } })
+        .catch(e => { if (current()) { users = []; usersReadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
       observation.request.get<DbBackup[]>(`/api/v1/admin/database-instances/${id()}/backups`, tok(), pid())
-        .then(v => { backups = v; backupsReadError = ''; })
-        .catch(e => { backups = []; backupsReadError = e instanceof ApiError ? e.message : tr('errors.failed'); }),
+        .then(v => { if (current()) { backups = v; backupsReadError = ''; } })
+        .catch(e => { if (current()) { backups = []; backupsReadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
     ]);
+    if (!current()) return;
     loading = false;
     observation.applied(loadError || databasesReadError || usersReadError || backupsReadError ? 'error' : instance ? 'ready' : 'empty');
   }
@@ -239,6 +270,7 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
     get deletingBackup() { return deletingBackup; },
     get restoringBackup() { return restoringBackup; },
     get deleting() { return deleting; },
+    watchStatus,
     loadAll,
     deleteInstance,
     enableRoot,

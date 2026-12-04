@@ -95,7 +95,7 @@ describe('source-owned cloud experience results', () => {
     expect(JSON.stringify([...replay.state.mock.calls, ...replay.applied.mock.calls, ...replay.discarded.mock.calls])).not.toContain('canary');
   });
 
-  it('records a late real load-balancer assignment as applied rather than inventing a product discard', async () => {
+  it('discards a load-balancer response superseded by a newer full read', async () => {
     const older = Promise.withResolvers<LoadBalancerDetail>();
     const newer = Promise.withResolvers<LoadBalancerDetail>();
     let reads = 0;
@@ -112,11 +112,10 @@ describe('source-owned cloud experience results', () => {
     expect(controller.lb?.name).toBe('new-name-canary');
     older.resolve(value('old-name-canary'));
     await oldRead;
-    // This controller has no product request-generation fence. Do not disguise its actual write.
-    expect(controller.lb?.name).toBe('old-name-canary');
-    expect(replay.applied.mock.calls.map(call => call[0])).toEqual([newContext, oldContext]);
+    expect(controller.lb?.name).toBe('new-name-canary');
+    expect(replay.applied.mock.calls.map(call => call[0])).toEqual([newContext]);
     expect(replay.applied.mock.calls.every(call => call.length === 1)).toBe(true);
-    expect(replay.discarded).not.toHaveBeenCalled();
+    expect(replay.discarded).toHaveBeenCalledWith(oldContext, 'stale');
     expect(JSON.stringify([...replay.state.mock.calls, ...replay.applied.mock.calls])).not.toContain('canary');
   });
 

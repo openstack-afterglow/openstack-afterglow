@@ -25,12 +25,13 @@ vi.mock('$lib/api/waygate', () => ({
   deleteServer: vi.fn(async () => undefined),
   listClients: vi.fn(async () => []),
 }));
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { writable, type Writable } from 'svelte/store';
 import { observedProjectPermissions, serviceCapabilities } from '$lib/stores/servicePermissions';
 import type { PermissionState } from '$lib/stores/servicePermissions';
 import { auth } from '$lib/stores/auth';
+import { api } from '$lib/api/client';
 import NetworksTableCard from '../networks/NetworksTableCard.svelte';
 import FloatingIpCard from '../networks/FloatingIpCard.svelte';
 import RouterCardGrid from '$lib/components/network/routers/RouterCardGrid.svelte';
@@ -140,6 +141,39 @@ describe('network bulk selection controls', () => {
     expect(screen.getByRole('checkbox', { name: '전체 보안 그룹 선택' })).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: 'default 선택' }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: 'custom 선택' }) as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('leaves user load balancers on the standard schedule when polling is Off', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const active = 'autoRefresh.dashboard-network-lb.active';
+    const interval = 'autoRefresh.dashboard-network-lb.interval';
+    try {
+      localStorage.setItem(active, 'false');
+      auth.update(state => ({ ...state, token: 'token', projectId: 'project' }));
+      const pending = { id: 'pending', name: 'edge', status: 'PENDING_DELETE', operating_status: 'OFFLINE', project_id: 'project' };
+      vi.mocked(api.get).mockClear()
+        .mockResolvedValueOnce([pending])
+        .mockResolvedValueOnce({ ...pending, status: 'DELETED' });
+      render(LoadBalancerPage);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(api.get).toHaveBeenCalledTimes(1);
+      expect(api.get).toHaveBeenLastCalledWith('/api/v1/loadbalancers', 'token', 'project', undefined);
+      await fireEvent.change(screen.getByRole('combobox', { name: tc('autoRefresh.label') }), { target: { value: '30' } });
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(api.get).toHaveBeenCalledTimes(2);
+      expect(api.get).toHaveBeenLastCalledWith('/api/v1/loadbalancers/pending', 'token', 'project', { cache: 'no-store', signal: expect.any(AbortSignal) });
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(api.get).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      hidden.mockRestore();
+      online.mockRestore();
+      localStorage.removeItem(active);
+      localStorage.removeItem(interval);
+      vi.useRealTimers();
+    }
   });
 
   it('renders load balancer route selection controls and excludes protected resources', async () => {

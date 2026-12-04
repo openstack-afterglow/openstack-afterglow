@@ -38,6 +38,7 @@
 		projectId: () => $auth.projectId ?? undefined,
 	});
 	onDestroy(ctrl.dispose);
+	const selectedLbSnapshot = $derived(ctrl.data?.load_balancers?.find((lb) => lb.id === ctrl.selectedLB?.id));
 
 	// 뷰 선택(레인 | 캔버스)은 localStorage 'topology.view' 에 저장한다. 기본은 캔버스.
 	let view = $state<TopologyView>(DEFAULT_TOPOLOGY_VIEW);
@@ -199,9 +200,9 @@
 	</SlidePanel>
 {/if}
 
-{#if ctrl.selectedLB}
+{#if selectedLbSnapshot}
 	<SlidePanel onClose={() => ctrl.selectedLB = null} ariaLabel={t('topology.loadBalancerDetailLabel')} width="w-full md:w-[60vw] max-w-2xl">
-		<TopologyLBPanel lb={ctrl.selectedLB} onClose={() => ctrl.selectedLB = null} />
+		<TopologyLBPanel lb={selectedLbSnapshot} autoRefresh={ar.active && !ctrl.refreshing} onClose={() => ctrl.selectedLB = null} />
 	</SlidePanel>
 {/if}
 

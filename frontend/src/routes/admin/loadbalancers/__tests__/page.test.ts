@@ -24,7 +24,7 @@ vi.mock('$lib/stores/confirm.svelte', () => ({
   confirmDialog: vi.fn(async () => true),
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '$lib/api/client';
 import { auth } from '$lib/stores/auth';
@@ -116,5 +116,37 @@ describe('Admin LoadBalancer Page and Protection', () => {
       expect(api.delete).toHaveBeenCalledWith('/api/v1/loadbalancers/lb-2', 'admin-token', 'admin-proj');
       expect(onDeleted).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('refreshes only pending rows through the admin item route and preserves inventory ownership', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    try {
+      const foreign = { ...ordinaryLb, id: 'foreign', name: 'foreign-lb', project_id: 'other-project', status: 'PENDING_UPDATE' };
+      vi.mocked(api.get)
+        .mockResolvedValueOnce([
+          { ...ordinaryLb, project_id: 'admin-proj' },
+          { ...protectedLb, project_id: 'admin-proj', status: 'ERROR' },
+          foreign,
+        ])
+        .mockResolvedValueOnce({ ...foreign, name: 'unscoped name', status: 'ACTIVE', operating_status: 'OFFLINE' });
+      render(AdminLoadBalancerPage);
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(api.get).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(api.get).toHaveBeenCalledTimes(2);
+      expect(api.get).toHaveBeenLastCalledWith('/api/v1/admin/loadbalancers/foreign', 'admin-token', 'admin-proj', { cache: 'no-store', signal: expect.any(AbortSignal) });
+      expect((screen.getByRole('checkbox', { name: 'foreign-lb 선택' }) as HTMLInputElement).disabled).toBe(true);
+      expect(screen.queryByText('unscoped name')).toBeNull();
+      expect(screen.queryByText('PENDING_UPDATE')).toBeNull();
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(api.get).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      hidden.mockRestore();
+      online.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

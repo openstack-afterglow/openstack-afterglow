@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { t } from '$lib/i18n/ns/containers-shell';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { createContainerDetailController, provideContainerDetailController } from '$lib/stores/containerDetailController.svelte';
 	import ContainerDetailHeader from '$lib/components/container/ContainerDetailHeader.svelte';
@@ -19,11 +22,14 @@
 
 	let { containerId, onClose, adminMode = false, onRefresh }: Props = $props();
 
+	const owner = $derived(JSON.stringify([$authDisplayContext.key, adminMode ? $adminInventoryScope.revision : null]));
+
 	const s = createContainerDetailController({
 		containerId: () => containerId,
 		adminMode: () => adminMode,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
+		owner: () => owner,
 		onClose: () => onClose?.(),
 		onRefresh: () => onRefresh?.(),
 	});
@@ -36,9 +42,13 @@
 		defaultInterval: 10,
 		intervalOptions: [10, 15, 30, 60],
 	});
+	s.watchStatus(() => ar.active);
 
 	$effect(() => {
-		if (containerId) s.fetchContainer();
+		void owner;
+		void adminMode;
+		void $auth.token;
+		if (containerId) untrack(() => { void s.fetchContainer(); });
 	});
 </script>
 
@@ -55,6 +65,8 @@
 			<ContainerBasicInfoSection />
 			<ContainerNetworkSection />
 			<ContainerLogsSection />
+		{:else}
+			<p role="status" class="text-ink-2 text-sm">{t('instances.empty.title')}</p>
 		{/if}
 	</div>
 </div>

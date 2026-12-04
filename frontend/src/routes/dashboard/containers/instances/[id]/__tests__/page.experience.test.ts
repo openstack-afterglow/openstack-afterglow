@@ -76,6 +76,28 @@ afterEach(() => {
 	vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear();
 });
 
+it('polls only transitional container status without enabling logs refresh', async () => {
+	localStorage.setItem('autoRefresh.dashboard-container-logs.active', 'false');
+	let statusReads = 0;
+	respond = url => url.pathname.endsWith('/logs')
+		? json({ logs: 'one log read' })
+		: json({ ...container, status: ++statusReads === 1 ? 'Creating' : 'Running' });
+	capture('/dashboard/containers/instances/:id');
+	render(ContainerPage);
+	await settle();
+	expect(screen.getByText('Creating')).toBeTruthy();
+	expect(requests.map(r => r.url.pathname)).toEqual(['/api/v1/containers/resource-a', '/api/v1/containers/resource-a/logs']);
+
+	await vi.advanceTimersByTimeAsync(4_000);
+	await settle();
+	expect(screen.getByText('Running')).toBeTruthy();
+	await vi.advanceTimersByTimeAsync(30_000);
+	await settle();
+	expect(requests.map(r => r.url.pathname)).toEqual([
+		'/api/v1/containers/resource-a', '/api/v1/containers/resource-a/logs', '/api/v1/containers/resource-a',
+	]);
+});
+
 for (const c of cases) describe(`${c.kind} mounted legacy detail ownership`, () => {
 	beforeEach(() => {
 		localStorage.setItem(`autoRefresh.${c.key}.active`, 'false');

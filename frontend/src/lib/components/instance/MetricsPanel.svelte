@@ -7,6 +7,7 @@
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import GrafanaEmbed from '$lib/components/monitoring/GrafanaEmbed.svelte';
 	import { t } from '$lib/i18n/ns/instance';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { AnimatedNumber, Button } from '$lib/components/ui';
@@ -134,6 +135,27 @@
 		if (b >= 1_000_000) return `${(b / 1_000_000).toFixed(1)}MB/s`;
 		if (b >= 1_000) return `${(b / 1_000).toFixed(1)}KB/s`;
 		return `${b.toFixed(0)}B/s`;
+	}
+
+	function latestDiskAllocation(samples: Series[]): number | null {
+		let latest: number | null = null;
+		let latestTimestamp = -Infinity;
+		for (const { ts, value } of samples) {
+			if (!Number.isFinite(ts) || ts < latestTimestamp || value == null || !Number.isFinite(value) || value < 0) continue;
+			latest = value;
+			latestTimestamp = ts;
+		}
+		return latest;
+	}
+
+	function formatDiskAllocation(bytes: number): string {
+		const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+		let unit = 0;
+		while (bytes >= 1024 && unit < units.length - 1) {
+			bytes /= 1024;
+			unit += 1;
+		}
+		return `${bytes.toLocaleString(intlLocale(), { maximumFractionDigits: 2 })} ${units[unit]}`;
 	}
 
 
@@ -270,6 +292,22 @@
 			{@const m = metrics[chart.key]}
 			{@const ex = chart.extraKey ? metrics[chart.extraKey] : null}
 			<div data-instance-metric={chart.key} class={embedded ? 'min-w-0 border-t border-line pt-4' : 'bg-surface-base border border-line rounded-lg p-4'}>
+				{#if chart.key === 'disk_allocation'}
+					{@const latest = m.data === null ? null : latestDiskAllocation(m.data)}
+					<div class="flex min-h-6 items-center justify-between mb-2">
+						<span class="text-xs font-semibold text-ink-2">{chart.title}</span>
+						{#if latest !== null}
+							<span class="text-sm font-bold text-ink-0">{formatDiskAllocation(latest)}</span>
+						{/if}
+					</div>
+					{#if m.data === null}
+						<LoadingState variant="inline" label={t('metrics.loading')} />
+					{:else if latest === null}
+						<p class="text-ink-2 text-xs">{m.status === 'not_collected' ? t('metrics.empty') : m.error ?? t('metrics.empty')}</p>
+					{:else if m.status === 'partial'}
+						<p class="mb-2 text-xs text-state-warning-text" aria-live="polite">{statusLabel('partial')}</p>
+					{/if}
+				{:else}
 				<div class="flex min-h-6 items-center justify-between mb-2">
 					<span class="text-xs font-semibold text-ink-2">{chart.title}</span>
 					{#if m.data && m.data.length > 0}
@@ -324,6 +362,7 @@
 					</div>
 				{/if}
 				</div>
+				{/if}
 			</div>
 		{/each}
 	</div>

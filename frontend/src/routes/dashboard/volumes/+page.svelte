@@ -19,6 +19,8 @@
   import SnapshotListTable from '$lib/components/volume/SnapshotListTable.svelte';
   import SlidePanel from '$lib/components/SlidePanel.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+  import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+  import { isVolumeTransition, readVolumeForRefresh } from '$lib/utils/volumeRefresh';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import { Alert, Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
   import VolumesTabs from '$lib/components/volume/VolumesTabs.svelte';
@@ -42,6 +44,7 @@
   const ctrl = createVolumesController({
     token: () => $auth.token ?? undefined,
     projectId: () => $auth.projectId ?? undefined,
+    owner: () => $authDisplayContext.key,
     volumeSnapshotsEnabled: () => $betaFeatures.volumeSnapshots,
   });
   onDestroy(() => ctrl.destroy());
@@ -51,6 +54,7 @@
   let search = $state('');
   let pageSize = $state(20);
   let currentPage = $state(1);
+  let pageRevision = $state(0);
   const volumeColumns = $derived<TableColumn<Volume>[]>([
     { key: 'name', label: t('listTable.name'), value: row => row.name },
     { key: 'size', label: t('listTable.size'), value: row => row.size },
@@ -75,8 +79,14 @@
   const selectableVolumeIds = $derived(new Set(pageVolumes.filter((volume) => volume.attachments.length === 0).map((volume) => volume.id)));
   const selectableSnapshotIds = $derived(new Set(pageSnapshots.map((snapshot) => snapshot.id)));
 
+  function setPage(next: number) {
+    if (currentPage === next) return;
+    currentPage = next;
+    pageRevision += 1;
+  }
+
   function resetListPage() {
-    currentPage = 1;
+    setPage(1);
     volumeSelection.clear();
     snapshotSelection.clear();
     ctrl.openActionMenu = null;
@@ -102,7 +112,7 @@
   });
   $effect(() => {
     const lastPage = Math.max(1, Math.ceil(resultCount / pageSize));
-    if (currentPage > lastPage) currentPage = lastPage;
+    if (currentPage > lastPage) setPage(lastPage);
   });
 
 
@@ -154,6 +164,15 @@
     defaultInterval: 10,
     intervalOptions: [10, 15, 30, 60],
   });
+  createTargetedRefresh({
+    enabled: () => ar.active && $authDisplayContext.ready && ctrl.tab === 'volumes'
+      && !ctrl.loading && !ctrl.error && !ctrl.volumeReadPending,
+    scope: () => JSON.stringify([$authDisplayContext.key, ctrl.volumesRequestSeq, ctrl.tab, pageRevision,
+      pageSize, search, volumeView.sort, volumeView.filters]),
+    targets: () => pageVolumes.filter(volume => isVolumeTransition(volume.status)).map(volume => volume.id),
+    read: (id, signal) => readVolumeForRefresh(id, $auth.token ?? undefined, $auth.projectId ?? undefined, signal),
+    apply: ctrl.applyVolumeObservation,
+  });
   $effect(() => {
     const volumeIds = pageVolumes.map((volume) => volume.id);
     const snapshotIds = pageSnapshots.map((snapshot) => snapshot.id);
@@ -163,15 +182,21 @@
     });
   });
 
-  let lastProjectId: string | null | undefined;
+  let lastOwner = '';
+  let lastToken: string | null | undefined;
   $effect(() => {
-    const projectId = $auth.projectId;
+    const { key, ready, project } = $authDisplayContext;
+    const token = $auth.token;
+    if (key === lastOwner && token === lastToken) return;
     untrack(() => {
-      volumeSelection.clear();
-      snapshotSelection.clear();
-      if (lastProjectId !== undefined && lastProjectId !== projectId) ctrl.resetProjectScope();
-      lastProjectId = projectId;
-      if (!projectId) return;
+      if (lastOwner !== key) {
+        volumeSelection.clear();
+        snapshotSelection.clear();
+        if (lastOwner) ctrl.resetProjectScope();
+      }
+      lastOwner = key;
+      lastToken = token;
+      if (!ready || !project) return;
       ctrl.loading = true;
       void ctrl.fetchAll();
     });
@@ -312,7 +337,7 @@
     {#if ctrl.tab === 'volumes' || (!ctrl.snapshotsLoading && !ctrl.snapshotsError)}
     <footer class="flex flex-wrap items-end justify-between gap-3" data-testid="project-volume-footer">
       <Field label={t('page.pageSize')} for="project-volume-page-size"><SelectInput id="project-volume-page-size" value={String(pageSize)} onchange={(event) => { pageSize = Number((event.target as HTMLSelectElement).value); resetListPage(); }}>{#each [10, 20, 30] as size}<option value={String(size)}>{size}</option>{/each}</SelectInput></Field>
-      <Pagination class="!mt-0" page={currentPage} totalPages={Math.max(1, Math.ceil(resultCount / pageSize))} hasPrev={currentPage > 1} hasNext={currentPage * pageSize < resultCount} note={t('page.resultCount', { filtered: resultCount, total: ctrl.tab === 'volumes' ? ctrl.volumes.length : ctrl.snapshots.length })} onPrev={() => { currentPage -= 1; volumeSelection.clear(); snapshotSelection.clear(); }} onNext={() => { currentPage += 1; volumeSelection.clear(); snapshotSelection.clear(); }} />
+      <Pagination class="!mt-0" page={currentPage} totalPages={Math.max(1, Math.ceil(resultCount / pageSize))} hasPrev={currentPage > 1} hasNext={currentPage * pageSize < resultCount} note={t('page.resultCount', { filtered: resultCount, total: ctrl.tab === 'volumes' ? ctrl.volumes.length : ctrl.snapshots.length })} onPrev={() => { setPage(currentPage - 1); volumeSelection.clear(); snapshotSelection.clear(); }} onNext={() => { setPage(currentPage + 1); volumeSelection.clear(); snapshotSelection.clear(); }} />
     </footer>
     {/if}
   {/if}

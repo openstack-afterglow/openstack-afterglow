@@ -2,6 +2,8 @@ import { t as tr } from '$lib/i18n/ns/database';
 import { getContext, setContext } from 'svelte';
 import { api, ApiError } from '$lib/api/client';
 import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { isDatabaseInstanceTransition, readDatabaseInstanceStatus } from '$lib/api/databaseInstanceStatus';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { toast } from '$lib/stores/toast';
 import type { DbInstance, DbFlavor, DbDatabase, DbUser, DbBackup } from '$lib/types/database';
@@ -15,6 +17,7 @@ export interface DbInstanceDetailControllerOpts {
 	instanceId: () => string;
 	token: () => string | undefined;
 	projectId: () => string | undefined;
+	owner?: () => string;
 	onDeleted?: () => void;
 }
 
@@ -83,7 +86,7 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 			applied(state: 'ready' | 'empty' | 'error') {
 				if (!ctx) return;
 				if (ctx.action !== 'create' || state === 'error') experienceState(ctx, state);
-				// Preserve actual assignments; this controller has no mounted-result guard.
+				// Collection records assignments carrying the current logical owner.
 				void experienceApplied(ctx);
 			},
 		};
@@ -191,8 +194,27 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		intervalOptions: [10, 15, 30, 60],
 	});
 
+	const owner = $derived(JSON.stringify([opts.owner?.(), opts.projectId(), opts.instanceId()]));
+	let loadedOwner = $state('');
+	let loadGeneration = $state(0);
+	let reconcileStatus = false;
+	createTargetedRefresh({
+		enabled: () => ar.active && !!opts.token() && loadedOwner === owner && !loading && !instanceReadError && !deleting,
+		scope: () => JSON.stringify([owner, loadGeneration]),
+		targets: () => instance?.id === opts.instanceId() && isDatabaseInstanceTransition(instance.status) ? [instance.id] : [],
+		read: (id, signal) => readDatabaseInstanceStatus(api, '/api/v1/database-instances', id, opts.token(), opts.projectId(), signal),
+		apply(_id, detail) {
+			if (instance?.status !== detail?.status) reconcileStatus = true;
+			instance = detail;
+		},
+	});
+
 	// Handlers
 	async function loadAll(parent?: ExperienceContext) {
+		const requestedOwner = owner;
+		const generation = ++loadGeneration;
+		const current = () => owner === requestedOwner && loadGeneration === generation;
+		loadedOwner = requestedOwner;
 		const ctx = parent ?? beginExperienceLoad('database', 'resource.detail');
 		const detail = observe('load', ctx);
 		const dbs = observe('load', ctx);
@@ -208,39 +230,48 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		instanceReadError = '';
 		loading = true;
 		await Promise.allSettled([
-			detail.client.get<DbInstance>(`/api/v1/database-instances/${id}`, tok, proj)
-				.then(v => { instance = v; instanceReadError = ''; loading = false; detail.applied(v ? 'ready' : 'empty'); })
+			detail.client.get<DbInstance>(`/api/v1/database-instances/${id}`, tok, proj, reconcileStatus ? { refresh: true } : undefined)
+				.then(v => {
+					if (!current()) return;
+					reconcileStatus = false;
+					instance = v; instanceReadError = ''; loading = false;
+					detail.applied(v ? 'ready' : 'empty');
+				})
 				.catch((error) => {
+					if (!current()) return;
 					instance = null;
 					instanceReadError = error instanceof ApiError && error.status === 404 ? '' : tr('instances.loadFailed');
 					loading = false;
 					detail.applied(instanceReadError ? 'error' : 'empty');
 				}),
 			dbs.client.get<DbDatabase[]>(`/api/v1/database-instances/${id}/databases`, tok, proj)
-				.then(v => { databases = v; dbs.applied(v.length ? 'ready' : 'empty'); })
+				.then(v => { if (current()) { databases = v; dbs.applied(v.length ? 'ready' : 'empty'); } })
 				.catch(() => {}),
 			userList.client.get<DbUser[]>(`/api/v1/database-instances/${id}/users`, tok, proj)
-				.then(v => { users = v; userList.applied(v.length ? 'ready' : 'empty'); })
+				.then(v => { if (current()) { users = v; userList.applied(v.length ? 'ready' : 'empty'); } })
 				.catch(() => {}),
 			backupList.client.get<DbBackup[]>(`/api/v1/database-instances/${id}/backups`, tok, proj)
-				.then(v => { backups = v; backupList.applied(v.length ? 'ready' : 'empty'); })
+				.then(v => { if (current()) { backups = v; backupList.applied(v.length ? 'ready' : 'empty'); } })
 				.catch(() => {}),
 			flavors.length === 0
 				? flavorList.client.get<DbFlavor[]>('/api/v1/database-instances/flavors', tok, proj)
-					.then(v => { flavors = v; flavorList.applied(v.length ? 'ready' : 'empty'); })
+					.then(v => { if (current()) { flavors = v; flavorList.applied(v.length ? 'ready' : 'empty'); } })
 					.catch(() => {})
 				: Promise.resolve(),
 			floating.client.get<FloatingIp[]>('/api/v1/networks/floating-ips', tok, proj)
-				.then(v => { floatingIps = v; floating.applied(v.length ? 'ready' : 'empty'); })
+				.then(v => { if (current()) { floatingIps = v; floating.applied(v.length ? 'ready' : 'empty'); } })
 				.catch(() => {}),
 			auto.client.get<AutoBackupConfig>(`/api/v1/database-instances/${id}/auto-backup`, tok, proj)
-				.then(v => { autoBackupConfig = v; auto.applied('ready'); })
-				.catch(() => { autoBackupConfig = null; auto.applied('error'); }),
+				.then(v => { if (current()) { autoBackupConfig = v; auto.applied('ready'); } })
+				.catch(() => { if (current()) { autoBackupConfig = null; auto.applied('error'); } }),
 		]);
-		loading = false;
+		if (current()) loading = false;
 	}
 
 	function reset() {
+		loadGeneration += 1;
+		loadedOwner = '';
+		reconcileStatus = false;
 		instance = null;
 		instanceReadError = '';
 		databases = [];

@@ -20,6 +20,7 @@ describe('AdminInstanceTable', () => {
 			flavor: 'm1.small',
 			host: 'host-1',
 			created_at: '2026-06-01T00:00:00Z',
+			usage_expires_at: new Date(Date.now() + 6 * 86_400_000).toISOString(),
 		};
 		const onOpen = vi.fn();
 
@@ -33,6 +34,7 @@ describe('AdminInstanceTable', () => {
 				onToggleAll: vi.fn(),
 			},
 		});
+		expect(await screen.findByText('7일 이내 만료')).toBeTruthy();
 
 		await fireEvent.click(screen.getByRole('button', { name: 'vm-one' }));
 		expect(onOpen).toHaveBeenCalledTimes(1);

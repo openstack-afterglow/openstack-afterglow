@@ -3,6 +3,8 @@
 	import { t } from '$lib/i18n/ns/volume';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { createVolumeDetailController, provideVolumeDetailController } from '$lib/stores/volumeDetailController.svelte';
 	import type { Volume } from '$lib/types/volume';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -30,6 +32,7 @@
 	let backupTarget = $state<Volume | null>(null);
 	let snapshotTarget = $state<Volume | null>(null);
 	let transferTarget = $state<Volume | null>(null);
+	const panelOwner = $derived(JSON.stringify([sessionScopeKey($auth), $authDisplayContext.ready]));
 
 	function refreshAfterAction() {
 		void s.loadAll();
@@ -45,6 +48,10 @@
 		volumeId: () => volumeId,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
+		owner: () => panelOwner,
+		fastOwner: () => $authDisplayContext.key,
+		fastRefreshEnabled: () => ar.active && $authDisplayContext.ready,
+		refreshKey: () => refreshKey,
 		onDeleted: () => onDeleted?.(),
 		onClose: () => onClose?.(),
 		onRenamed: (volume) => onRenamed?.(volume),
@@ -62,15 +69,12 @@
 		intervalOptions: [10, 15, 30, 60],
 	});
 
-	// Reset only when the displayed volume or project changes; a token rotation
-	// must not blank the panel, and later refreshes pick up the new token.
+	// Keep the panel open for permission updates and token rotation within the same login.
 	let loadedScope = '';
 	$effect(() => {
 		const id = volumeId;
-		const token = $auth.token;
-		const projectId = $auth.projectId ?? '';
-		if (!id || !token) return;
-		const scope = `${projectId}\u0000${id}`;
+		const ready = $authDisplayContext.ready;
+		const scope = JSON.stringify([id, panelOwner]);
 		if (scope === loadedScope) return;
 		loadedScope = scope;
 		untrack(() => {
@@ -79,7 +83,7 @@
 			snapshotTarget = null;
 			transferTarget = null;
 			s.reset();
-			void s.loadAll();
+			if (id && ready) void s.loadAll();
 		});
 	});
 

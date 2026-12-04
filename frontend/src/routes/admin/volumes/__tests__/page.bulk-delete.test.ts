@@ -16,7 +16,7 @@ vi.mock('$lib/api/client', () => ({
 	api: { get: mocks.get, post: mocks.post, prefetch: mocks.prefetch },
 	ApiError: class ApiError extends Error {},
 }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }) }));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }), authReady: writable(true), projectSwitching: writable(false) }));
 vi.mock('$lib/stores/projectNames', async () => {
 	const names = writable(new Map<string, string>());
 	return { projectNames: Object.assign(names, { load: vi.fn().mockResolvedValue(new Map<string, string>()) }) };

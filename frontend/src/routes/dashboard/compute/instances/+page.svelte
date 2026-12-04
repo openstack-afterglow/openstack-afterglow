@@ -14,6 +14,8 @@
 	import { invalidateInstanceDetailSelection } from '$lib/stores/instanceDetailController.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { readInstanceStatus } from '$lib/api/instanceStatus';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import { Alert, Button, EmptyState, PageHeader, PageShell, ResourceToolbar, SelectInput, Pagination } from '$lib/components/ui';
 	import { openWizard, wizardOpen } from '$lib/stores/wizard';
@@ -57,7 +59,9 @@
 	let underutilized = $state<Record<string, boolean>>({});
 	const selection = createResourceSelection();
 	let bulkActioning = $state(false);
-	let loadGeneration = 0;
+	let loadGeneration = $state(0);
+	let listPending = $state(false);
+	let listNeedsFreshRead = false;
 	let viewAssignment = 0;
 	let scopeRevision = $state(0);
 	let instancesRevision = $state(-1);
@@ -92,6 +96,7 @@
 		const requestRevision = scopeRevision;
 		const current = () => generation === loadGeneration && requestRevision === scopeRevision
 			&& ($auth.token ?? undefined) === requestToken && ($auth.projectId ?? undefined) === requestProjectId;
+		listPending = true;
 		if (loading || refreshing) experienceState(experience, 'loading');
 		const cached = swrGet<Instance[]>(path);
 		if (cached && instances.length === 0) {
@@ -102,7 +107,8 @@
 			experienceState(experience, cached.length ? 'ready' : 'empty');
 			if (experience) void experienceApplied(experience, { transport: 'cache' }, () => current() && viewAssignment === assignment);
 		}
-		const listPromise = api.withExperience(experience).get<Instance[]>(path, requestToken, requestProjectId, opts);
+		const listPromise = api.withExperience(experience).get<Instance[]>(path, requestToken, requestProjectId,
+			listNeedsFreshRead ? { refresh: true } : opts);
 		const summaryPromise = fetchSummaryBatch(requestToken, requestProjectId, generation, opts, experience);
 		try {
 			const fetchedInstances = await listPromise;
@@ -113,6 +119,7 @@
 				|| ($auth.projectId ?? undefined) !== requestProjectId
 			) { experienceDiscarded(experience, 'stale'); return; }
 			instances = fetchedInstances;
+			listNeedsFreshRead = false;
 			instancesRevision = requestRevision;
 			selection.retain(fetchedInstances.map((instance) => instance.id));
 			swrSet(path, instances);
@@ -135,6 +142,7 @@
 		} finally {
 			if (generation === loadGeneration && requestRevision === scopeRevision
 				&& ($auth.token ?? undefined) === requestToken && ($auth.projectId ?? undefined) === requestProjectId) {
+				listPending = false;
 				loading = false;
 			}
 		}
@@ -198,10 +206,27 @@
 		intervalOptions: [10, 15, 30, 60],
 	});
 
-	// 전이 중 인스턴스가 있으면 4초 가속, 모두 안정되면 해제
-	$effect(() => {
-		const hasTransitional = instances.some(i => isTransitional(i.status));
-		ar.setBoost(hasTransitional ? 4 : null);
+	createTargetedRefresh({
+		enabled: () => ar.active && !!$auth.token && !!$auth.projectId
+			&& !loading && !listPending && instancesRevision === scopeRevision,
+		scope: () => `${scopeRevision}:${loadGeneration}`,
+		targets: () => visibleInstances.filter(row => row.project_id === $auth.projectId
+			&& isTransitional(row.status, row.task_state)).map(row => row.id),
+		read: (id, signal) => readInstanceStatus(id, false, $auth.token ?? undefined, $auth.projectId ?? undefined, signal),
+		apply: (id, status) => {
+			const row = visibleInstances.find(row => row.id === id);
+			if (!row?.project_id || row.project_id !== $auth.projectId) return;
+			if (status === null) {
+				listNeedsFreshRead = true;
+				instances = instances.filter(row => row.id !== id);
+				selection.remove([id]);
+				swrSet('/api/v1/instances', instances);
+			} else if (status.id === id && status.project_id === row.project_id) {
+				if (row.status !== status.status || row.task_state !== status.task_state) listNeedsFreshRead = true;
+				row.status = status.status;
+				row.task_state = status.task_state;
+			}
+		},
 	});
 
 	async function startInstance(id: string) {
@@ -209,7 +234,6 @@
 		const experience = beginExperienceAction('compute', 'start', 'resource.list');
 		try {
 			await apiMut(t('list.startInstance'), () => api.withExperience(experience).post(`/api/v1/instances/${id}/start`, {}, $auth.token ?? undefined, $auth.projectId ?? undefined));
-			ar.setBoost(4);
 			await fetchInstances(undefined, experience);
 		} catch {
 			experienceState(experience, 'error');
@@ -227,7 +251,6 @@
 		const experience = beginExperienceAction('compute', 'stop', 'resource.list');
 		try {
 			await apiMut(t('list.stopInstance'), () => api.withExperience(experience).post(`/api/v1/instances/${id}/stop`, {}, token, projectId));
-			ar.setBoost(4);
 			await fetchInstances(undefined, experience);
 		} catch {
 			experienceState(experience, 'error');
@@ -309,7 +332,6 @@
 		try {
 			if ($auth.projectId === projectId) {
 				selection.remove(successfulIds);
-				ar.setBoost(4);
 				await fetchInstances(undefined, experience);
 			}
 		} finally {
@@ -420,6 +442,8 @@
 		void scopeRevision;
 		untrack(() => {
 			loadGeneration += 1;
+			listPending = false;
+			listNeedsFreshRead = false;
 			selection.clear();
 			currentPage = 1;
 			selectedInstanceId = null;

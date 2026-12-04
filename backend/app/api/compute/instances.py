@@ -36,6 +36,7 @@ from app.api.common.owner_check import (
     assert_project_resource_owner,
     native_resource_read_failure,
 )
+from app.api.compute.instance_metrics import _PrivateMetricsRoute
 from app.api.compute.usage_schedules import read_server as read_usage_server
 from app.api.compute.usage_schedules import router as usage_schedules_router
 from app.api.deps import (
@@ -61,6 +62,7 @@ from app.models.compute import (
     GitHubSshUserHistory,
     InstanceInfo,
     InstanceNameRequest,
+    InstanceStatus,
     StorageAttachRequest,
     UpdateSecurityGroupsRequest,
     UpdateVolumeAttachmentRequest,
@@ -206,6 +208,7 @@ def _resolve_names(servers: list, conn) -> list[dict]:
     result = []
     for s in servers:
         d = s.model_dump()
+        d["usage_expires_at"] = instance_usage.inventory_expiry(s)
         # flavor_name: _server_to_info에서 original_name으로 이미 설정된 경우 유지,
         # 없으면 flavor_id로 lookup (구형 마이크로버전)
         if not d.get("flavor_name") and s.flavor_id:
@@ -337,9 +340,13 @@ def _resolve_instance_detail(server, conn) -> dict:
 @router.get("/{instance_id}", response_model=InstanceInfo)
 async def get_instance(
     instance_id: str,
+    response: Response,
     conn: openstack.connection.Connection = Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
+    cm: CacheMode = Depends(cache_mode),
 ):
+    from app.services.instance_boot import guest_last_boot_at
+
     pid = conn._afterglow_project_id
     try:
         server = await asyncio.to_thread(nova.get_server, conn, instance_id)
@@ -356,13 +363,59 @@ async def get_instance(
         resource_ref=reference,
     )
     try:
-        return await cached_call(
+        detail = await cached_call(
             f"afterglow:nova:{pid}:instance:{instance_id}",
             ttl_fast(),
             lambda: _resolve_instance_detail(server, conn),
+            refresh=cm.refresh,
         )
     except Exception:
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
+
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        **detail,
+        "status": server.status,
+        "task_state": server.task_state,
+        "last_boot_at": await guest_last_boot_at(server.id, server.project_id),
+    }
+
+
+def _instance_status_not_found() -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail={"code": "instance_not_found", "message": "인스턴스를 찾을 수 없습니다"},
+    )
+
+
+async def get_instance_status(
+    instance_id: str,
+    conn: openstack.connection.Connection = Depends(get_os_conn),
+    token_info: dict = Depends(get_token_info),
+) -> InstanceStatus:
+    try:
+        server = await asyncio.to_thread(conn.compute.get_server, instance_id)
+    except Exception as exc:
+        error = native_resource_read_failure(
+            exc, not_found_detail="인스턴스를 찾을 수 없습니다", unavailable_detail="인스턴스를 확인할 수 없습니다"
+        )
+        if error.status_code == 404:
+            error = _instance_status_not_found()
+        raise error from exc
+    if server is None:
+        raise _instance_status_not_found()
+    try:
+        assert_instance_owner(server, conn, token_info)
+    except HTTPException as exc:
+        raise _instance_status_not_found() from exc
+    if getattr(server, "id", None) != instance_id:
+        raise HTTPException(status_code=409, detail="리소스 식별자가 일치하지 않습니다")
+    return nova.server_status(server)
+
+
+router.add_api_route(
+    "/{instance_id}/status", get_instance_status, methods=["GET"], route_class_override=_PrivateMetricsRoute
+)
 
 
 async def _rename_instance(conn, server: InstanceInfo, name: str) -> dict:

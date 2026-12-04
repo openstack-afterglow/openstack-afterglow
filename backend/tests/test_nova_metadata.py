@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from openstack.compute.v2.server import Server
 
 from app.services import nova
 from app.services.nova import _server_to_info
@@ -76,6 +77,14 @@ def _ssh_server(metadata, key_name=None):
         # Deliberately ignored: legacy servers must not infer GitHub access.
         user_data="#cloud-config\nssh_import_id:\n  - gh:LegacyAccount\n",
     )
+
+
+@pytest.mark.parametrize("task_state", ["rebooting", None])
+def test_server_info_preserves_nova_task_state_for_active_servers(task_state):
+    server = Server.existing(id="server-1", name="test-vm", status="ACTIVE", **{"OS-EXT-STS:task_state": task_state})
+    info = _server_to_info(server)
+    assert info.status == "ACTIVE"
+    assert info.task_state == task_state
 
 
 @pytest.mark.parametrize(

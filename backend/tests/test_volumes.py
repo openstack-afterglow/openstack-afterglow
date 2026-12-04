@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from openstack.exceptions import ForbiddenException, NotFoundException, ResourceNotFound
 
 from app.main import app
 
@@ -81,6 +82,28 @@ async def test_get_volume(client, mock_conn):
         resp = await client.get("/api/v1/volumes/vol-1")
     assert resp.status_code == 200
     assert resp.json()["id"] == "vol-1"
+
+
+@pytest.fixture(params=[("client", "/api/v1"), ("admin_client", "/api/v1/admin")])
+def volume_detail_actor(request):
+    fixture, prefix = request.param
+    return request.getfixturevalue(fixture), prefix
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [(ResourceNotFound, 404), (NotFoundException, 404), (ForbiddenException, 500), (TimeoutError, 500)],
+)
+async def test_volume_detail_only_maps_sdk_not_found_to_absence(volume_detail_actor, mock_conn, failure, status):
+    mock_conn.block_storage.get_volume.side_effect = failure("private upstream diagnostic")
+    actor, prefix = volume_detail_actor
+
+    response = await actor.get(f"{prefix}/volumes/vol-1")
+
+    assert response.status_code == status
+    assert response.json() == {"detail": "볼륨을 찾을 수 없습니다" if status == 404 else "내부 서버 오류"}
+    mock_conn.block_storage.get_volume.assert_called_once_with("vol-1")
 
 
 @pytest.mark.asyncio

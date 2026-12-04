@@ -7,6 +7,7 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { api as baseApi } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
 	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
@@ -19,6 +20,8 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ResourceToolbar from '$lib/components/ui/ResourceToolbar.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { ADMIN_VOLUME_REFRESH_KEY, isVolumeTransition, readVolumeForRefresh } from '$lib/utils/volumeRefresh';
 	import { createIntentPrefetchScheduler } from '$lib/utils/intentPrefetch';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import { openWizard } from '$lib/stores/wizard';
@@ -124,14 +127,15 @@
 	let forceDeleteVolume = $state<AdminVolume | null>(null);
 	let transferVolume = $state<AdminVolume | null>(null);
 	let receiveTransfer = $state(false);
-	let loadGeneration = 0;
+	let loadGeneration = $state(0);
+	let publishedOwner = $state('');
 	let resultBoundary = 0;
 	let statusSummaryGeneration = 0;
 	let timeseriesGeneration = 0;
 	let bulkDeleting = $state(false);
 	let creationDeleteFailures = $state<Pick<AdminVolume, 'id' | 'name'>[]>([]);
 	let projectEffectReady = $state(false);
-	let lastProjectId = $state<string | undefined>(undefined);
+	let lastOwner = '';
 	const selection = createResourceSelection();
 
 	const token = $derived($auth.token ?? undefined);
@@ -266,11 +270,13 @@
 
 	async function load(marker?: string, opts?: { clearSelection?: boolean; refresh?: boolean }) {
 		const generation = ++loadGeneration;
+		const owner = $authDisplayContext.key;
 		const requestToken = $auth.token ?? undefined;
 		const requestProjectId = $auth.projectId ?? undefined;
 		const requestPageSize = pageSize;
 		const requestPath = listPath(marker);
 		const owns = () => api.isCurrent() && generation === loadGeneration
+			&& $authDisplayContext.key === owner
 			&& ($auth.token ?? undefined) === requestToken
 			&& ($auth.projectId ?? undefined) === requestProjectId
 			&& pageSize === requestPageSize
@@ -289,6 +295,7 @@
 		try {
 			const res = await api.get<PagedResponse<AdminVolume>>(requestPath, requestToken, requestProjectId, opts?.refresh ? { refresh: true } : undefined);
 			if (!owns()) return;
+			publishedOwner = owner;
 			allVolumes = res.items;
 			nextMarker = res.next_marker;
 			selection.retain(res.items.map((volume) => volume.id));
@@ -366,28 +373,62 @@
 
 	const ar = createAutoRefresh(
 		async () => { await Promise.allSettled([load(markerStack[markerStack.length - 1]), loadTimeseries(tsRange, { background: true }), loadStatusSummary({ background: true })]); },
-		{ storageKey: 'admin-volumes', defaultActive: true, defaultInterval: 30, intervalOptions: [15, 30, 60], invokeOnMount: false },
+		{ storageKey: ADMIN_VOLUME_REFRESH_KEY, defaultActive: true, defaultInterval: 30, intervalOptions: [15, 30, 60], invokeOnMount: false },
 	);
 
+	createTargetedRefresh({
+		enabled: () => ar.active && api.isCurrent() && $authDisplayContext.ready
+			&& publishedOwner === $authDisplayContext.key && view === 'volumes'
+			&& !loading && !refreshing && !inventoryError,
+		scope: () => JSON.stringify([$authDisplayContext.key, scopeRevision, loadGeneration, view,
+			listPath(markerStack[markerStack.length - 1]), nameSearch, tableView.sort, tableView.filters]),
+		targets: () => tableView.rows.filter(volume => isVolumeTransition(volume.status)).map(volume => volume.id),
+		read: (id, signal) => readVolumeForRefresh(id, token, projectId, signal, true),
+		apply: (id, result) => {
+			const index = allVolumes.findIndex(volume => volume.id === id);
+			if (index === -1) return;
+			if (result === null) {
+				allVolumes.splice(index, 1);
+				if (id === nextMarker) {
+					nextMarker = null;
+					nextPrefetch.cancel();
+				}
+				return;
+			}
+			const row = allVolumes[index];
+			if (result.id !== id || (row.project_id && result.project_id && row.project_id !== result.project_id)) return;
+			allVolumes[index] = {
+				...row, name: result.name, status: result.status, size: result.size,
+				volume_type: result.volume_type || row.volume_type,
+				bootable: result.bootable ?? row.bootable,
+			};
+		},
+	});
+
 	$effect(() => {
-		const currentProjectId = $auth.projectId ?? undefined;
-		if (!projectEffectReady) return;
-		if (currentProjectId === lastProjectId) return;
-		lastProjectId = currentProjectId;
+		const { key, ready } = $authDisplayContext;
+		if (!projectEffectReady || key === lastOwner) return;
+		lastOwner = key;
 		untrack(() => {
 			resetResultBoundary();
 			statusSummary = null;
+			if (!ready) {
+				allVolumes = [];
+				loading = true;
+				return;
+			}
 			void load(undefined, { clearSelection: true });
 			void loadTimeseries(tsRange);
 			void loadStatusSummary();
-			projectNames.load($auth.token ?? undefined, currentProjectId);
+			projectNames.load(token, projectId);
 		});
 	});
 
 	onMount(() => {
 		if (window.matchMedia('(max-width: 767px)').matches) pageSize = 10;
-		lastProjectId = $auth.projectId ?? undefined;
+		lastOwner = $authDisplayContext.key;
 		projectEffectReady = true;
+		if (!$authDisplayContext.ready) return;
 		void load(undefined, { clearSelection: true });
 		void loadTimeseries(tsRange);
 		void loadStatusSummary();
@@ -529,6 +570,7 @@
 		volumeId={selectedVolumeId}
 		{token}
 		{projectId}
+		fastRefreshEnabled={ar.active}
 		onClose={() => { selectedVolumeId = null; }}
 		onRefresh={() => load(markerStack[markerStack.length - 1])}
 	/>

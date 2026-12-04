@@ -547,6 +547,7 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 | 경로 (`/api/v1/admin` 기준) | 계약 |
 | --- | --- |
 | `GET /instances/{id}` 및 `/interfaces`, `/volumes`, `/available-volumes`, `/security-groups`, `/floating-ips`, `/networks`, `/owner` | 실제 Nova owner와 port/volume/SG/FIP 연결을 native metadata로 대조합니다. Browser project hint는 권한 근거가 아닙니다. |
+| `GET /instances/{id}/status` | 전환 중인 서버 한 개의 `id`, `project_id`, `status`, `task_state`만 읽습니다. 기존 관리자 executor 경계와 exact server ID 검증을 유지하며 관련 리소스는 조회하지 않습니다. |
 | `GET /instances/{id}/console`, `/log`, `/resize-flavors`, `/admin-password/precheck` | 기존 상세 기능을 관리자 경로로 복구합니다. `/instances/health`는 dynamic ID보다 먼저 등록합니다. |
 | `GET /instances/{id}/metrics-batch`, `/metrics-summary` | 서버 식별은 executor, Gnocchi credential은 caller-native를 유지하며 오류에도 no-store입니다. |
 | `GET /images/{id}` 및 `GET/POST /images/{id}/members`, `DELETE /images/{id}/members/{member}` | exact native image/owner 및 member/image 연결을 검증합니다. UI의 상세·공개 범위·삭제·properties도 관리자 URL을 사용하고 삭제 후 모든 프로젝트 이미지 목록 cache를 무효화합니다. |
@@ -564,6 +565,8 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 
 `all-instances`는 모든 scope에서 complete Nova inventory에 `domain_id/project_id/host/status/name`을 AND로 적용합니다. `name`은 이름 또는 전체 ID의 literal 부분 검색입니다. `all-volumes`도 complete Cinder inventory에 동일한 소유 scope와 `status`, `name`(이름/ID), `volume_type`, `min_size`, `max_size`(GiB 정수)를 적용합니다. `min_size > max_size`는422입니다. 두 row 형식 모두 native 소유 `domain_id/domain_name/project_name/owner_status`를 포함합니다. URL의 domain/project query는 공용 관측 picker와 동기화되며 filter 변경은 열린 상세·선택·marker도 초기화합니다.
 
+`all-instances`의 `usage_expires_at`은 현재 적용 중인 유효한 일정의 UTC 만료 시각이며, 없으면 `null`입니다. 목록 범위는 바뀌지 않으며 인스턴스별 일정 조회를 추가하지 않습니다. 관리자 상세의 `last_boot_at`은 [사용자 상세와 같은 게스트 측정값 계약](instances.md#get-apiv1instancesinstance_id)을 따릅니다.
+
 두 목록의 `sort`는 `created_desc`(기본, 최신순), `created_asc`(오래된순), `name_asc`, `name_desc`입니다. 전체 필터 결과를 정렬한 **뒤** `limit`+`marker`를 적용하며, 정렬을 바꾸면 marker를 생략해 첫 페이지부터 조회해야 합니다. 날짜는 native 생성 시각을 UTC로 비교하고 timezone 없는 Cinder 시각도 UTC로 해석합니다. 없거나 해석할 수 없는 시각은 두 날짜 방향 모두 마지막에 둡니다. 이름은 대소문자 구분 없는 문자열 순서이며 같은 값은 UUID 오름차순으로 고정합니다. 지원하지 않는 `sort`는422입니다. UI는 정렬 선택을 새로고침에도 유지하고 변경 시 이전 page·선택·prefetch·늦은 응답을 폐기합니다.
 
 사용자·프로젝트·그룹·credential·chat quota의 기존 **필수 identity-domain** 경계는 유지합니다. 이 도메인은 프로젝트 소유 도메인과 다른 의미이며 검증된 사용자의 account-wide quota 상세를 임의의 project-domain으로 잘라 표시하지 않습니다. 글로벌 설정·물리 인프라·catalog 기록에 의미 없는 도메인 필터를 추가하지 않습니다.
@@ -577,7 +580,7 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
   "items": [
     {"id": "uuid", "name": "vm", "status": "ACTIVE", "project_id": "uuid",
      "user_id": "uuid", "flavor": "m1.small", "host": "compute01",
-     "created_at": "2024-01-01T00:00:00Z", "fault": null}
+     "created_at": "2024-01-01T00:00:00Z", "usage_expires_at": null, "fault": null}
   ],
   "next_marker": "uuid-or-null",
   "count": 20
@@ -681,6 +684,8 @@ Nova의 초 단위 타임스탬프만으로 같은 초 안에서 요청 전후 �
 | `DELETE` | `/api/v1/admin/volumes/transfer/{transfer_id}` | 관리자 명시 취소 | 자동 취소/재전송 없음 |
 | `GET` | `/api/v1/admin/volumes/{volume_id}/delete-diagnostics` | 삭제 실패 원인 진단 | - |
 | `POST` | `/api/v1/admin/volumes/{volume_id}/recover-delete` | 진단 기반 상태 복구/강제 제거 | 선택적 `{mode,confirm_volume_id,expected_status}`; 생성 쓰기는 두 모드 모두 정확한 확인 필수 |
+
+볼륨 단건 조회에서 Cinder가 삭제 또는 부재를 확인하면 `404`이며, 조회 장애를 부재로 돌려주지 않습니다. 진행 중인 행의 자동 갱신은 이 단건 응답만 적용합니다.
 
 **제한**: `force-delete` / `reset-status`는 Cinder의 정상 상태 전이를 우회하므로 데이터 정합성 위험이 있습니다. 오류 상태 복구 용도로만 사용하고, `extend`는 축소가 불가능합니다.
 

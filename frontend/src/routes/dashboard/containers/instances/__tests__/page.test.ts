@@ -21,6 +21,8 @@ vi.mock('$lib/api/client', () => ({
 }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token', projectId: 'project' }),
+	authReady: writable(true),
+	projectSwitching: writable(false),
 }));
 
 import Page from '../+page.svelte';
@@ -38,6 +40,40 @@ const container: ZunContainer = {
 };
 
 describe('container instances page', () => {
+	it('reconciles the settled targeted status with the next scheduled fresh inventory read', async () => {
+		vi.useFakeTimers();
+		const activeKey = 'autoRefresh.dashboard-zun-containers.active';
+		const intervalKey = 'autoRefresh.dashboard-zun-containers.interval';
+		localStorage.setItem(activeKey, 'true');
+		localStorage.setItem(intervalKey, '10');
+		const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		const transitioning = { ...container, status: 'Creating' };
+		const envelope = { service_available: true, message: '' };
+		const list = '/api/v1/containers';
+		api.get.mockImplementation((path, _token, _project, options) => Promise.resolve(
+			path === list
+				? { ...envelope, items: [options?.refresh ? container : transitioning] }
+				: container,
+		));
+		const rendered = render(Page);
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			await vi.advanceTimersByTimeAsync(4_000);
+			expect(rendered.container.querySelector('[title="Running"]')).toBeTruthy();
+			expect(api.get.mock.calls.filter(([path]) => path === list)).toHaveLength(1);
+
+			await vi.advanceTimersByTimeAsync(6_000);
+			expect(api.get).toHaveBeenLastCalledWith(list, 'token', 'project', { refresh: true });
+			expect(rendered.container.querySelector('[title="Running"]')).toBeTruthy();
+		} finally {
+			rendered.unmount();
+			localStorage.removeItem(activeKey);
+			localStorage.removeItem(intervalKey);
+			visibility.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
 	beforeEach(() => {
 		goto.mockReset();
 		api.get.mockReset().mockResolvedValue({ items: [container], service_available: true, message: '' });

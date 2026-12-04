@@ -2,8 +2,9 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { createAdminDatabaseInstanceDetailController } from '$lib/stores/adminDatabaseInstanceDetailController.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import DbInstanceHeader from '$lib/components/admin/database-instances/id/DbInstanceHeader.svelte';
@@ -17,9 +18,14 @@
 		instanceId: () => $page.params.id!,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
+		owner: () => $authDisplayContext.key,
 	});
 
-	onMount(ctrl.loadAll);
+	ctrl.watchStatus();
+	$effect(() => {
+		void $authDisplayContext.key;
+		if ($page.params.id) untrack(() => { void ctrl.loadAll(); });
+	});
 </script>
 
 <PageShell>

@@ -48,6 +48,7 @@
 	let selectedInstanceId = $state<string | null>(null);
 	let selectedRouterId = $state<string | null>(null);
 	let selectedLB = $state<TopologyLoadBalancer | null>(null);
+	const selectedLbSnapshot = $derived(data?.load_balancers?.find((lb) => lb.id === selectedLB?.id));
 	let selectedNetworkId = $state<string | null>(null);
 	let showNetworkCreate = $state(false);
 	let showRouterCreate = $state(false);
@@ -539,9 +540,9 @@
 	</SlidePanel>
 {/if}
 
-{#if selectedLB}
+{#if selectedLbSnapshot}
 	<SlidePanel onClose={() => selectedLB = null} ariaLabel={t('topology.loadBalancerDetailLabel')} width="w-full md:w-[60vw] max-w-2xl">
-		<LoadBalancerDetailPanel lb={selectedLB} onClose={() => selectedLB = null} />
+		<LoadBalancerDetailPanel lb={selectedLbSnapshot} autoRefresh={ar.active && !refreshing} onClose={() => selectedLB = null} />
 	</SlidePanel>
 {/if}
 

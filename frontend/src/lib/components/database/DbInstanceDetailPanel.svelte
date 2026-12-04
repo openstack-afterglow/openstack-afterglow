@@ -26,6 +26,7 @@
 		instanceId: () => instanceId,
 		token: () => token,
 		projectId: () => projectId,
+		owner: () => $authDisplayContext.key,
 		onDeleted: () => onDeleted?.(),
 	});
 	provideDbInstanceDetailController(s);

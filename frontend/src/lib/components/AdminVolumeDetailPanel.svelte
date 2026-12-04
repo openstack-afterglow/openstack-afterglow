@@ -13,6 +13,7 @@
 	import AdminVolumeTransferModal from '$lib/components/admin/volumes/AdminVolumeTransferModal.svelte';
 	import type { AdminVolumeDetail } from '$lib/types/volume';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 	let transferVolume = $state<Pick<AdminVolumeDetail, 'id' | 'name' | 'status'> | null>(null);
 
@@ -22,15 +23,18 @@
 		onRefresh?: () => void;
 		token?: string;
 		projectId?: string;
+		fastRefreshEnabled?: boolean;
 	}
 
-	let { volumeId, onClose, onRefresh, token, projectId }: Props = $props();
+	let { volumeId, onClose, onRefresh, token, projectId, fastRefreshEnabled = false }: Props = $props();
 	const tableOwner = $derived(JSON.stringify([volumeId, projectId, $auth.sessionId, $auth.userId, $auth.identityDomainId, $auth.domainId, $auth.projectId, $auth.isSystemAdmin, !!$auth.token, !!token]));
 
 	const s = createAdminVolumeDetailController({
 		volumeId: () => volumeId,
 		token: () => token,
 		projectId: () => projectId,
+		owner: () => $authDisplayContext.key,
+		fastRefreshEnabled: () => fastRefreshEnabled && $authDisplayContext.ready,
 		onClose: () => onClose?.(),
 		onRefresh: () => onRefresh?.(),
 	});
@@ -44,19 +48,22 @@
 	<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto {s.loading && !s.volume ? '' : 'p-4 sm:p-5 space-y-4'}">
 		{#if s.loading && !s.volume}
 			<LoadingState variant="surface" label={t('volumeDetail.loading')} />
-		{:else if s.error}
-			<div class="text-red-400 text-sm">{s.error}</div>
-		{:else if s.volume}
+		{:else}
+			{#if s.error}<div class="text-red-400 text-sm">{s.error}</div>{/if}
 			<div class="motion-stagger space-y-4">
-				<AdminVolumeStatusBar />
-				{#if (s.volume.status === 'available' && s.volume.attachments.length === 0) || s.volume.status === 'awaiting-transfer'}
-					<Button variant="outline" onclick={() => { transferVolume = { id: s.volume!.id, name: s.volume!.name, status: s.volume!.status }; }}>{t('volumeList.action.transfer')}</Button>
+				{#if s.volume && !s.error}
+					<AdminVolumeStatusBar />
+					{#if (s.volume.status === 'available' && s.volume.attachments.length === 0) || s.volume.status === 'awaiting-transfer'}
+						<Button variant="outline" onclick={() => { transferVolume = { id: s.volume!.id, name: s.volume!.name, status: s.volume!.status }; }}>{t('volumeList.action.transfer')}</Button>
+					{/if}
 				{/if}
-				{#if s.deleteDiagnostic || s.diagnosticLoading || s.diagnosticError || s.recoveryResult}
+				{#if s.recoveryResult || (s.volume && !s.error && (s.canDiagnose || s.deleteDiagnostic || s.diagnosticLoading || s.diagnosticError))}
 					<AdminVolumeDeleteDiagnosticSection />
 				{/if}
-				<AdminVolumeBasicInfoSection />
-				<AdminVolumePropertiesSection />
+				{#if s.volume && !s.error}
+					<AdminVolumeBasicInfoSection />
+					<AdminVolumePropertiesSection />
+				{/if}
 			</div>
 		{/if}
 		{#key tableOwner}

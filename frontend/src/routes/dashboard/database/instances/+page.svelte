@@ -11,6 +11,8 @@
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import BulkSelectionOverlay, { type BulkSelectionAction } from '$lib/components/ui/BulkSelectionOverlay.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { isDatabaseInstanceTransition, readDatabaseInstanceStatus } from '$lib/api/databaseInstanceStatus';
 	import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
 	import { executeBulkMutations } from '$lib/utils/bulkActions';
 	import DbCreatePanel from '$lib/components/database/DbCreatePanel.svelte';
@@ -72,47 +74,38 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 
 	let inventoryLoaded = $state(false);
-	async function load() {
+	let loadGeneration = $state(0);
+	let reconcileStatus = false;
+	async function load(force = false) {
+		const generation = ++loadGeneration;
 		if (!inventoryLoaded) loading = true;
 		else refreshing = true;
 		const tokenSnapshot = $auth.token ?? undefined;
 		const projectSnapshot = $auth.projectId ?? undefined;
 		const ownerSnapshot = $authDisplayContext.key;
+		const current = () => displayOwner === ownerSnapshot && generation === loadGeneration;
 		try {
-			const nextInstances = await api.get<DbInstance[]>('/api/v1/database-instances', tokenSnapshot, projectSnapshot);
-			if ($auth.projectId !== projectSnapshot || $authDisplayContext.key !== ownerSnapshot) return;
+			const nextInstances = await api.get<DbInstance[]>('/api/v1/database-instances', tokenSnapshot, projectSnapshot,
+				force || reconcileStatus ? { refresh: true } : undefined);
+			if (!current()) return;
+			reconcileStatus = false;
 			instances = nextInstances;
 			inventoryLoaded = true;
 			selection.retain(nextInstances.map((instance) => instance.id));
 		} catch {
-			if ($auth.projectId === projectSnapshot && $authDisplayContext.key === ownerSnapshot) {
+			if (current()) {
 				instances = [];
 				selection.clear();
 			}
 		} finally {
-			if ($auth.projectId === projectSnapshot && $authDisplayContext.key === ownerSnapshot) {
+			if (current()) {
 				loading = false;
 				refreshing = false;
 			}
 		}
 	}
 
-	async function forceRefresh() {
-		const tokenSnapshot = $auth.token ?? undefined;
-		const projectSnapshot = $auth.projectId ?? undefined;
-		const ownerSnapshot = $authDisplayContext.key;
-		refreshing = true;
-		try {
-			const nextInstances = await api.get<DbInstance[]>('/api/v1/database-instances', tokenSnapshot, projectSnapshot, { refresh: true });
-			if ($auth.projectId !== projectSnapshot || $authDisplayContext.key !== ownerSnapshot) return;
-			instances = nextInstances;
-			selection.retain(nextInstances.map((instance) => instance.id));
-		} catch {
-			if ($auth.projectId === projectSnapshot && $authDisplayContext.key === ownerSnapshot) instances = [];
-		} finally {
-			if ($auth.projectId === projectSnapshot && $authDisplayContext.key === ownerSnapshot) refreshing = false;
-		}
-	}
+	const forceRefresh = () => load(true);
 
 	async function deleteInstance(id: string, name: string) {
 		if (!await confirmDialog(tr('instances.deleteConfirm', { name: name || id.slice(0, 8) }))) return;
@@ -177,11 +170,35 @@
 	});
 	const displayOwner = $derived($authDisplayContext.key);
 
+	const statusTargets = $derived(instances.filter((row) => isDatabaseInstanceTransition(row.status)).map((row) => row.id));
+	createTargetedRefresh({
+		enabled: () => ar.active && $authDisplayContext.ready && !loading && !refreshing,
+		scope: () => JSON.stringify([displayOwner, loadGeneration, selectedInstanceId]),
+		targets: () => statusTargets,
+		read: (id, signal) => readDatabaseInstanceStatus(api, '/api/v1/database-instances', id, token, projectId, signal),
+		apply(id, detail) {
+			const index = instances.findIndex((row) => row.id === id);
+			if (index === -1) return;
+			if (detail) {
+				if (instances[index].status !== detail.status) reconcileStatus = true;
+				instances[index].status = detail.status;
+			} else {
+				reconcileStatus = true;
+				instances.splice(index, 1);
+				selection.remove([id]);
+			}
+		},
+	});
+
 	$effect(() => {
 		void displayOwner;
 		untrack(() => {
 			instances = [];
+			reconcileStatus = false;
 			inventoryLoaded = false;
+			loadGeneration += 1;
+			refreshing = false;
+			loading = $authDisplayContext.ready;
 			search = '';
 			view.reset();
 			selection.clear();

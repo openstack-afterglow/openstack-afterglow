@@ -67,6 +67,7 @@
 	"console.loadingContent": "正在加载...",
 	"info.title": "基本信息",
 	"info.createdAt": "创建时间",
+	"info.lastBootAt": "上次启动时间",
 	"info.image": "镜像",
 	"info.bootFromVolume": "从卷启动",
 	"info.flavor": "实例类型",

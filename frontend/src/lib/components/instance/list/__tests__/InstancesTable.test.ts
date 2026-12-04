@@ -68,6 +68,16 @@ function renderTable(overrides: Partial<{
 }
 
 describe('InstancesTable selection', () => {
+	it.each([true, false])('flags only the row expiring this week in desktop=%s', async desktop => {
+		const expiry = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+		renderTable({ instances: [
+			{ ...instances[0], usage_expires_at: expiry(6) },
+			{ ...instances[1], usage_expires_at: expiry(8) },
+		] });
+		await setDesktop(desktop);
+		const notice = await screen.findByText('7일 이내 만료');
+		expect(notice.closest(desktop ? 'tr' : 'article')?.textContent).toContain('first-instance');
+	});
 	it.each([true, false])('renders verified specs and historical names without changing row identity in desktop=%s', async desktop => {
 		const onSelect = vi.fn();
 		const cpu = { ...instances[0], flavor_name: 'm1.small', flavor_display_name: 'cpu.2c_1.5g' };

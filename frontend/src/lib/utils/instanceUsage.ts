@@ -100,7 +100,11 @@ export type UsageUrgency = 'week' | 'threeDays' | 'oneDay' | 'expired' | 'attent
 export function scheduleUrgency(schedule: UsageScheduleInfo, now = Date.now()): UsageUrgency | null {
 	if (schedule.last_error || !['active', 'complete'].includes(schedule.state)) return 'attention';
 	if (schedule.state === 'complete') return null;
-	const remaining = Date.parse(schedule.expires_at) - now;
+	return expiryUrgency(schedule.expires_at, now);
+}
+
+export function expiryUrgency(expiresAt: string, now = Date.now()): UsageUrgency | null {
+	const remaining = Date.parse(expiresAt) - now;
 	if (!Number.isFinite(remaining)) return 'attention';
 	if (remaining <= 0) return 'expired';
 	if (remaining <= 86400000) return 'oneDay';

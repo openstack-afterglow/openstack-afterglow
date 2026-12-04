@@ -2,6 +2,9 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { t } from '$lib/i18n/ns/network-resources';
   import { auth } from '$lib/stores/auth';
+  import { untrack } from 'svelte';
+  import { sessionScopeKey } from '$lib/utils/authSession';
+  import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import {
     createLoadbalancerDetailController,
@@ -21,11 +24,14 @@
 
   let { lbId, isAdmin = false, onClose, onDeleted }: Props = $props();
 
+  const owner = $derived(`${sessionScopeKey($auth)}:${Boolean($auth.token)}:${isAdmin ? $adminInventoryScope.revision : ''}`);
   const s = createLoadbalancerDetailController({
     lbId: () => lbId,
     token: () => $auth.token ?? undefined,
     projectId: () => $auth.projectId ?? undefined,
     adminMode: () => isAdmin,
+    owner: () => owner,
+    autoRefresh: (): boolean => ar.active,
     onDeleted: () => onDeleted?.(),
     onClose: () => onClose?.(),
   });
@@ -40,7 +46,8 @@
   });
 
   $effect(() => {
-    if (lbId && $auth.token && (isAdmin || $auth.projectId)) s.fetchAll();
+    owner;
+    if (lbId && (isAdmin || $auth.projectId) && untrack(() => $auth.token)) untrack(() => s.fetchAll());
   });
 </script>
 

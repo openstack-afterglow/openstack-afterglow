@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from openstack.exceptions import HttpException
+from openstack.exceptions import HttpException, NotFoundException, ResourceNotFound
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.common.activity_recorder import rec
@@ -74,10 +74,13 @@ async def _assert_volume_owner(
     token_info: dict,
     *,
     strict: bool = False,
+    preserve_native_error: bool = False,
 ):
     try:
         v = await asyncio.to_thread(conn.block_storage.get_volume, volume_id)
     except Exception:
+        if preserve_native_error:
+            raise
         raise HTTPException(status_code=404, detail="볼륨을 찾을 수 없습니다")
     check_owner = assert_project_resource_owner if strict else assert_resource_owner
     check_owner(v, conn, token_info, not_found_detail="볼륨을 찾을 수 없습니다")
@@ -113,9 +116,9 @@ async def get_volume(
     conn: openstack.connection.Connection = Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
-    owned = await _assert_volume_owner(conn, volume_id, token_info)
     experience = capture_experience_context(feature="block_storage", action="inspect", component="resource.detail")
     try:
+        owned = await _assert_volume_owner(conn, volume_id, token_info, preserve_native_error=True)
         result = await asyncio.to_thread(cinder.get_volume, conn, volume_id)
         reference = volume_id if _resource_project_id(owned) == conn._afterglow_project_id else None
         await emit_experience(
@@ -126,8 +129,12 @@ async def get_volume(
             resource_ref=reference,
         )
         return result
-    except Exception:
-        raise HTTPException(status_code=404, detail="볼륨을 찾을 수 없습니다")
+    except (NotFoundException, ResourceNotFound) as exc:
+        raise HTTPException(status_code=404, detail="볼륨을 찾을 수 없습니다") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="볼륨 상세 조회 실패") from exc
 
 
 class RenameVolumeRequest(BaseModel):

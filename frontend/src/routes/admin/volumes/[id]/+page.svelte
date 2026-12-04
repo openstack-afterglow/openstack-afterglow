@@ -5,6 +5,7 @@
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError } from '$lib/api/client';
@@ -20,6 +21,8 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import AdminVolumeDetailSlide from '$lib/components/admin/volumes/AdminVolumeDetailSlide.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { ADMIN_VOLUME_REFRESH_KEY, isVolumeTransition, readVolumeForRefresh } from '$lib/utils/volumeRefresh';
 
 	const volumeId = $derived($page.params.id);
 	const token = $derived($auth.token ?? undefined);
@@ -34,16 +37,59 @@
 	let showExtend = $state(false);
 	let extending = $state(false);
 	let showDiagnostic = $state(false);
+	let generation = $state(0);
+	let volumeReadPending = $state(false);
+	let observedScope = $state('');
+	let fastRefreshEnabled = $state(false);
+	const owner = $derived(JSON.stringify([volumeId, $authDisplayContext.key]));
+
+	$effect(() => {
+		const key = `autoRefresh.${ADMIN_VOLUME_REFRESH_KEY}.active`;
+		const readPreference = () => { fastRefreshEnabled = localStorage.getItem(key) !== 'false'; };
+		function onStorage(event: StorageEvent) {
+			if (event.key === key || event.key === null) readPreference();
+		}
+		readPreference();
+		window.addEventListener('storage', onStorage);
+		return () => window.removeEventListener('storage', onStorage);
+	});
+
+	createTargetedRefresh({
+		enabled: () => fastRefreshEnabled && $authDisplayContext.ready && observedScope === owner
+			&& !showDiagnostic && !volumeReadPending && !deleting && !extending && !resetting,
+		scope: () => JSON.stringify([owner, generation]),
+		targets: () => volume && volume.id === volumeId && isVolumeTransition(volume.status) ? [volume.id] : [],
+		read: (id, signal) => readVolumeForRefresh(id, token, projectId, signal, true),
+		apply: (id, result) => {
+			if (result === null) {
+				volume = null;
+				error = t('volumeDetail.lookupFailed', { status: 404 });
+			} else if (result.id === id) {
+				volume = { ...volume!, ...result };
+				error = '';
+			}
+		},
+	});
 
 	async function fetchVolume() {
-		if (!volumeId) return;
+		if (!volumeId || !$authDisplayContext.ready) return;
+		const scope = owner;
+		const gen = ++generation;
+		volumeReadPending = true;
 		try {
-			volume = await api.get<AdminVolumeDetail>(`/api/v1/admin/volumes/${volumeId}`, token, projectId);
+			const result = await api.get<AdminVolumeDetail>(`/api/v1/admin/volumes/${volumeId}`, token, projectId);
+			if (scope !== owner || gen !== generation) return;
+			observedScope = scope;
+			volume = result;
 			error = '';
 		} catch (e) {
+			if (scope !== owner || gen !== generation) return;
 			error = e instanceof ApiError ? t('volumeDetail.lookupFailed', { status: e.status }) : t('volumeDetail.serverError');
 		} finally {
-			loading = false;
+			if (gen === generation) {
+				volumeReadPending = false;
+				loading = false;
+			}
 		}
 	}
 
@@ -94,9 +140,13 @@
 	}
 
 	$effect(() => {
-		if (!$auth.projectId || !volumeId) return;
+		owner;
+		const ready = $authDisplayContext.ready;
 		loading = true;
-		untrack(() => { fetchVolume(); projectNames.load(token, projectId); });
+		volume = null;
+		error = '';
+		showDiagnostic = false;
+		if (ready) untrack(() => { void fetchVolume(); projectNames.load(token, projectId); });
 	});
 </script>
 
@@ -125,5 +175,5 @@
 <AdminVolumeExtendModal bind:open={showExtend} currentSize={volume?.size ?? 0} {extending} onExtend={extendVolume} />
 <AdminVolumeResetStatusModal bind:open={showReset} {resetting} onReset={resetVolumeStatus} />
 {#if showDiagnostic && volumeId}
-	<AdminVolumeDetailSlide {volumeId} {token} {projectId} onClose={() => { showDiagnostic = false; }} onRefresh={() => { void fetchVolume(); }} />
+	<AdminVolumeDetailSlide {volumeId} {token} {projectId} {fastRefreshEnabled} onClose={() => { showDiagnostic = false; }} onRefresh={() => { void fetchVolume(); }} />
 {/if}

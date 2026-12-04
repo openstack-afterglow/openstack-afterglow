@@ -6,6 +6,7 @@
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { untrack } from 'svelte';
   import { auth } from '$lib/stores/auth';
+  import { authDisplayContext } from '$lib/stores/authDisplayContext';
   import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
@@ -14,6 +15,8 @@
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
   import BulkSelectionOverlay, { type BulkSelectionAction } from '$lib/components/ui/BulkSelectionOverlay.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+  import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+  import { isContainerTransition, readContainerStatus } from '$lib/api/containerStatus';
   import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
   import { executeBulkMutations, partitionBulkIds } from '$lib/utils/bulkActions';
   import { buildContainerCreatePayload } from '$lib/utils/containerCreatePayload';
@@ -26,8 +29,9 @@
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
   import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  const inventoryOwner = $derived(JSON.stringify([$auth.sessionId, $auth.userId, $auth.identityDomainId, $auth.domainId, $auth.projectId, !!$auth.token, $auth.isSystemAdmin, $auth.isDomainManager, $auth.canWrite, ($auth.roles ?? []).toSorted()]));
-  let loadGeneration = 0;
+  const inventoryOwner = $derived($authDisplayContext.key);
+  let loadGeneration = $state(0);
+  let loadingInventory = $state(false);
   let containers = $state<ZunContainer[]>([]);
   let search = $state('');
   const columns = (): TableColumn<ZunContainer>[] => [
@@ -58,13 +62,17 @@
   const stopIds = $derived(new Set(containers.filter((container) => container.status === 'Running').map((container) => container.uuid)));
   $effect(() => { selection.retain(view.rows.map(row => row.uuid)); });
 
+  let reconcileStatus = false;
   async function fetchContainers(opts?: { refresh?: boolean }) {
     const owner = inventoryOwner;
     const generation = ++loadGeneration;
     const current = () => owner === inventoryOwner && generation === loadGeneration;
+    loadingInventory = true;
     try {
-      const resp = parseContainerListResponse(await api.get<unknown>('/api/v1/containers', $auth.token ?? undefined, $auth.projectId ?? undefined, opts));
+      const resp = parseContainerListResponse(await api.get<unknown>('/api/v1/containers', $auth.token ?? undefined,
+        $auth.projectId ?? undefined, reconcileStatus ? { refresh: true } : opts));
       if (!current()) return;
+      reconcileStatus = false;
       containers = resp.items;
       selection.retain(resp.items.map((container) => container.uuid));
       serviceAvailable = resp.service_available;
@@ -74,7 +82,10 @@
     } catch (e) {
       if (current()) error = e instanceof ApiError ? t('instances.errors.listLoadFailed', { status: e.status, message: e.message }) : t('instances.errors.server');
     } finally {
-      if (current()) loading = false;
+      if (current()) {
+        loading = false;
+        loadingInventory = false;
+      }
     }
   }
 
@@ -200,10 +211,33 @@
     intervalOptions: [10, 15, 30, 60],
   });
 
+  const statusTargets = $derived(containers.filter((row) => isContainerTransition(row.status)).map((row) => row.uuid));
+  createTargetedRefresh({
+    enabled: () => ar.active && $authDisplayContext.ready && serviceAvailable && !loadingInventory,
+    scope: () => JSON.stringify([inventoryOwner, loadGeneration]),
+    targets: () => statusTargets,
+    read: (id, signal) => readContainerStatus(api, '/api/v1/containers', id, $auth.token ?? undefined, $auth.projectId ?? undefined, signal),
+    apply(id, detail) {
+      const index = containers.findIndex((row) => row.uuid === id);
+      if (index === -1) return;
+      if (!detail) {
+        reconcileStatus = true;
+        containers.splice(index, 1);
+        selection.remove([id]);
+      } else {
+        if (containers[index].status !== detail.status || containers[index].status_reason !== detail.status_reason) reconcileStatus = true;
+        containers[index].status = detail.status;
+        containers[index].status_reason = detail.status_reason;
+      }
+    },
+  });
+
   $effect(() => {
     void inventoryOwner;
     untrack(() => {
       loadGeneration += 1;
+      loadingInventory = false;
+      reconcileStatus = false;
       selection.clear();
       search = '';
       view.reset();

@@ -67,6 +67,7 @@
 	"console.loadingContent": "Loading...",
 	"info.title": "Basic information",
 	"info.createdAt": "Created",
+	"info.lastBootAt": "Last boot time",
 	"info.image": "Image",
 	"info.bootFromVolume": "Boot from volume",
 	"info.flavor": "Flavor",

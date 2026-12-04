@@ -67,6 +67,7 @@
 	"console.loadingContent": "Inapakia...",
 	"info.title": "Taarifa za msingi",
 	"info.createdAt": "Iliundwa",
+	"info.lastBootAt": "Wakati wa kuwashwa mara ya mwisho",
 	"info.image": "Image",
 	"info.bootFromVolume": "Washa kutoka kwenye volumu",
 	"info.flavor": "Flavor",

@@ -5,9 +5,12 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/admin-system';
 	import { onDestroy, onMount } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { api as baseApi } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
 	const api = createAdminInventoryApi(baseApi);
 	onDestroy(api.dispose);
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -16,6 +19,8 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { isContainerTransition, readContainerStatus } from '$lib/api/containerStatus';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -63,18 +68,33 @@
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
+	const owner = $derived(JSON.stringify([$adminInventoryScope.revision, $authDisplayContext.key]));
+	let loadGeneration = $state(0);
+	const unobservable = new SvelteSet<string>();
+	let reconcileStatus = false;
 
 	async function load(force = false) {
+		const generation = ++loadGeneration;
+		const requestedOwner = owner;
+		const current = () => api.isCurrent() && generation === loadGeneration && owner === requestedOwner;
 		if (containers.length === 0) loading = true;
 		else refreshing = true;
 		inventoryError = '';
 		try {
-			containers = await api.get<AdminContainer[]>('/api/v1/admin/all-containers', token, projectId, { refresh: force });
+			const rows = await api.get<AdminContainer[]>('/api/v1/admin/all-containers', token, projectId, { refresh: force || reconcileStatus });
+			if (current()) {
+				reconcileStatus = false;
+				containers = rows;
+				unobservable.clear();
+			}
 		} catch (reason) {
+			if (!current()) return;
 			containers = []; inventoryError = reason instanceof Error ? reason.message : scopeT('state.unavailable');
 		} finally {
-			loading = false;
-			refreshing = false;
+			if (current()) {
+				loading = false;
+				refreshing = false;
+			}
 		}
 	}
 
@@ -84,6 +104,25 @@
 		defaultActive: true,
 		defaultInterval: 15,
 		intervalOptions: [10, 15, 30, 60]
+	});
+
+	const statusTargets = $derived(containers.filter((row) => row.project_id && isContainerTransition(row.status) && !unobservable.has(row.uuid)).map((row) => row.uuid));
+	createTargetedRefresh({
+		enabled: () => ar.active && !!token && api.isCurrent() && $adminInventoryScope.revision === api.filter.revision && !loading && !refreshing,
+		scope: () => JSON.stringify([owner, loadGeneration, selectedContainerId]),
+		targets: () => statusTargets,
+		read: (id, signal) => readContainerStatus(api, '/api/v1/admin/containers', id, token, projectId, signal),
+		apply(id, detail) {
+			const index = containers.findIndex((row) => row.uuid === id);
+			if (index === -1) return;
+			// Zun uses the same opaque 404 for native denial and missing resources.
+			// The inventory still owns row presence; stop observing this snapshot.
+			if (!detail || detail.project_id !== containers[index].project_id) unobservable.add(id);
+			else if (containers[index].status !== detail.status) {
+				reconcileStatus = true;
+				containers[index].status = detail.status;
+			}
+		},
 	});
 
 	onMount(load);

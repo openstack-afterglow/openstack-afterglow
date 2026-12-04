@@ -5,9 +5,11 @@ import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { toast } from '$lib/stores/toast';
 import type { LoadBalancerDetail, Listener, Pool, Member, LbStatusNode } from '$lib/types/loadbalancer';
 import { isDroverLoadBalancer, loadBalancerDeleteConfirmation } from '$lib/utils/droverLoadBalancer';
-import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
+import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 import { createTableView } from '$lib/utils/tableView.svelte';
 import { listenerColumns, poolColumns, memberColumns } from '$lib/utils/loadBalancerTableColumns';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { isPendingLoadBalancer, mergeLoadBalancerStatus } from '$lib/utils/loadBalancerStatus';
 
 export function provisioningColor(status: string): string {
   return status === 'ERROR' ? 'text-red-400' : 'text-gray-400';
@@ -18,6 +20,8 @@ export interface LoadbalancerDetailControllerOpts {
   token: () => string | undefined;
   projectId: () => string | undefined;
   adminMode?: () => boolean;
+  owner?: () => string;
+  autoRefresh?: () => boolean;
   onDeleted?: () => void;
   onClose?: () => void;
 }
@@ -55,6 +59,18 @@ export function createLoadbalancerDetailController(opts: LoadbalancerDetailContr
   const isProtected = $derived(isDroverLoadBalancer(lb));
   const canMutate = $derived(!opts.adminMode?.() || (lb?.id === opts.lbId() && !!lb?.project_id && lb.project_id === opts.projectId()));
   const readBase = () => opts.adminMode?.() ? '/api/v1/admin/loadbalancers' : '/api/v1/loadbalancers';
+  const readOwner = () => JSON.stringify([opts.owner?.(), opts.lbId(), opts.projectId(), !!opts.token(), readBase()]);
+  let readVersion = $state(0);
+  let loadedOwner = $state('');
+  if (opts.autoRefresh) {
+    createTargetedRefresh<LoadBalancerDetail>({
+      enabled: () => !!opts.autoRefresh?.() && !!opts.token() && !loading && loadedOwner === readOwner(),
+      scope: () => `${readOwner()}:${readVersion}`,
+      targets: () => lb && lb.id === opts.lbId() && isPendingLoadBalancer(lb.status) ? [lb.id] : [],
+      read: (id, signal) => api.get(`${readBase()}/${encodeURIComponent(id)}`, opts.token(), opts.projectId(), { cache: 'no-store', signal }),
+      apply: (_, observed) => { if (lb) lb = mergeLoadBalancerStatus(lb, observed); },
+    });
+  }
   // selectedPoolId 변화 시 멤버 fetch (token/projectId는 untrack)
   $effect(() => {
     const poolId = selectedPoolId;
@@ -79,35 +95,41 @@ export function createLoadbalancerDetailController(opts: LoadbalancerDetailContr
     const id = opts.lbId();
     const t = opts.token();
     const pid = opts.projectId();
+    const base = readBase();
+    const owner = readOwner();
+    const version = ++readVersion;
+    const current = () => readVersion === version && readOwner() === owner;
     experienceState(experience, 'loading');
     loading = true;
     try {
       const [lbData, listenersData, poolsData] = await Promise.all([
-        api.withExperience(experience).get<LoadBalancerDetail>(`${readBase()}/${id}`, t, pid, { refresh: force }),
-        api.withExperience(experience).get<Listener[]>(`${readBase()}/${id}/listeners`, t, pid, { refresh: force }),
-        api.withExperience(experience).get<Pool[]>(`${readBase()}/${id}/pools`, t, pid, { refresh: force }),
+        api.withExperience(experience).get<LoadBalancerDetail>(`${base}/${id}`, t, pid, { refresh: force }),
+        api.withExperience(experience).get<Listener[]>(`${base}/${id}/listeners`, t, pid, { refresh: force }),
+        api.withExperience(experience).get<Pool[]>(`${base}/${id}/pools`, t, pid, { refresh: force }),
       ]);
+      if (!current()) { experienceDiscarded(experience, 'stale'); return; }
       lb = lbData;
+      loadedOwner = owner;
       listeners = listenersData;
       pools = poolsData;
       error = '';
       statusTree = null;
       if (lbData.status === 'ERROR') {
         await api.withExperience(experience)
-          .get<LbStatusNode>(`${readBase()}/${id}/status`, t, pid, { refresh: force })
-          .then((tree) => {
-            statusTree = tree;
-          })
-          .catch(() => { statusTree = null; });
+          .get<LbStatusNode>(`${base}/${id}/status`, t, pid, { refresh: force })
+          .then((tree) => { if (current()) statusTree = tree; })
+          .catch(() => {});
+        if (!current()) { experienceDiscarded(experience, 'stale'); return; }
       }
       if (experience?.action !== 'create') experienceState(experience, lb ? 'ready' : 'empty');
       if (experience) void experienceApplied(experience);
     } catch (e) {
+      if (!current()) { experienceDiscarded(experience, 'stale'); return; }
       error = e instanceof ApiError ? e.message : tr('lb.errors.loadFailed');
       experienceState(experience, 'error');
       if (experience) void experienceApplied(experience);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 

@@ -50,6 +50,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `GET` | `/api/v1/instances` | 인스턴스 목록 (단기 캐시) |
 | `GET` | `/api/v1/instances/availability-zones` | 가용 영역 목록 |
 | `GET` | `/api/v1/instances/{instance_id}` | 특정 인스턴스 상세 정보 |
+| `GET` | `/api/v1/instances/{instance_id}/status` | 해당 인스턴스의 현재 Nova 상태와 작업 상태만 조회 |
 | `PUT` | `/api/v1/instances/{instance_id}/name` | 소유 프로젝트 인스턴스의 표시 이름 변경 |
 | `POST` | `/api/v1/instances` | 인스턴스 동기 생성 (5/분) |
 | `POST` | `/api/v1/instances/async` | 인스턴스 SSE 비동기 생성 |
@@ -75,6 +76,8 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `flavor_id` / `flavor_name` | string \| null | 플레이버 |
 | `ip_addresses` | array | `{addr, type("fixed"\|"floating"), network_name}` |
 | `created_at` | string \| null | 생성 일시 (ISO 8601) |
+| `usage_expires_at` | string \| null | 적용 중인 유효한 사용 일정의 만료 시각(UTC ISO 8601). 미등록·비활성·검증 실패는 null이며 승인 대기 요청의 날짜는 포함하지 않음 |
+| `last_boot_at` | string \| null | 상세 조회에서만 관측하는 게스트의 마지막 부팅 시각(UTC ISO 8601). 수집 불가 시 null |
 | `metadata` | object | Nova 서버 메타데이터 |
 | `union_libraries` | array[string] | Union Mount 라이브러리 목록 |
 | `union_strategy` | string \| null | `prebuilt` \| `dynamic` |
@@ -103,6 +106,8 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 
 특정 인스턴스의 상세 정보를 반환합니다.
 
+`last_boot_at`은 소유권 확인 후 해당 인스턴스 UUID와 프로젝트에 일치하는 Prometheus `node_boot_time_seconds`의 최근 표본에서 읽습니다. 수집되지 않았거나 표본이 오래됐거나 서로 일치하지 않으면 `null`입니다. Nova 생성 시각, 재부팅 요청 시각, 하이퍼바이저 부팅 시각은 대신 쓰지 않습니다. 관리자 상세에도 같은 계약을 적용합니다.
+
 | 파라미터 | 위치 | 타입 | 필수 | 설명 |
 |----------|------|------|------|------|
 | `instance_id` | path | string | 예 | 인스턴스 UUID |
@@ -110,6 +115,10 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 **응답 (200 OK)** — `InstanceInfo` (위 표 참조)
 
 **오류**: `404 Not Found` — 인스턴스가 없거나 타 프로젝트 소유
+
+### GET /api/v1/instances/{instance_id}/status
+
+전환 중인 인스턴스 한 개를 빠르게 새로고침하기 위한 읽기입니다. `id`, `project_id`, `status`, `task_state`(작업이 없으면 `null`)를 반환합니다. 기본 상태가 `ACTIVE`인 동안에도 Nova가 `task_state`로 재부팅·이전 등의 작업을 보고할 수 있습니다. 게스트 메트릭이나 연결 리소스는 조회하지 않습니다. 응답은 캐시하지 않으며 관리자 경로는 `/api/v1/admin/instances/{instance_id}/status`입니다.
 
 ### PUT /api/v1/instances/{instance_id}/name
 
@@ -694,6 +703,8 @@ Infrastructure Grafana catalog `GET /api/v1/grafana/dashboards`는 fresh system-
 **오류**: `422` — `metrics` 비어 있음/알 수 없는 키. 지표별 `status`는 `available`, `partial`, `not_collected`, `not_configured`, `forbidden`, `unavailable`입니다. `source`는 `gnocchi`, `prometheus`, null이며 `native_status`는 fallback 뒤에도 native 판정을 보존합니다. `error`는 안전한 코드뿐이며 upstream 본문을 반환하지 않습니다. 빈 표본은 실측 0이 아닙니다. 정상·오류 응답 모두 `Cache-Control: no-store`입니다.
 
 Native CPU는 ns counter의 인접 차이를 경과 시간과 같은 시점의 vCPU로 정규화합니다. Guest RAM은 `memory.usage / memory`, 상주 메모리는 별도 `MiB`이며 게스트 실사용으로 간주하지 않습니다. Disk/NIC byte·request·packet와 swap counter는 reset/gap을 건너뛴 rate(`B/s`, `request/s`, `packet/s`, `MiB/s`)입니다. `disk_allocation`은 현재 `instance_disk`의 `disk.device.allocation` 합계(`B`)이며 filesystem 사용률과 다릅니다. Archive mean에서 계산한 rate는 추정값입니다. 긴 구간은 광고된 archive tier의 provider-side mean resampling을 사용하고, 부족한 fine tier 대신 최대 세 tier 중 한 tier의 최선 coverage를 보존합니다. 서로 다른 tier를 혼합하지 않습니다.
+
+인스턴스 상세의 성능 모니터링은 디스크 할당량을 선택 구간 내 최신 유효한 관측값 한 개로 표시합니다. 화면에서 B/KiB/MiB/GiB/TiB/PiB로 자동 변환하며 API의 단위와 이력은 그대로 유지합니다.
 
 Resampling이 counter reset/gap이나 vCPU resize를 평균으로 숨기지 않도록 native granularity의 bounded window를 추가 검증하고 영향받은 coarse bucket을 제외합니다. 이 검증이 거절되거나 제한에 걸리면 연속 rate를 만들어내지 않습니다. 알려진 불연속은 다른 malformed/archive 진단과 독립적으로 archive 재시도를 중단하므로 더 거친 tier로 reset을 덮지 않습니다. 정지된 resource의 오래된 기록은 wall-clock 나이만으로 거부하지 않으며, 요청보다 retention이 짧아도 실제 남은 표본은 partial로 보존합니다.
 

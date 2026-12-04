@@ -5,6 +5,8 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { api as baseApi, ApiError } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
 	const api = createAdminInventoryApi(baseApi);
@@ -15,6 +17,8 @@
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import LoadBalancerDetailPanel from '$lib/components/LoadBalancerDetailPanel.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { isPendingLoadBalancer, mergeLoadBalancerStatus } from '$lib/utils/loadBalancerStatus';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { toast } from '$lib/stores/toast';
 	import BulkSelectionOverlay from '$lib/components/ui/BulkSelectionOverlay.svelte';
@@ -44,7 +48,7 @@
 		searchable: (row) => [row.id, row.name, row.project_id, row.vip_address, row.status, row.operating_status].filter((value) => value != null).map(String) });
 	let viewOwner = '';
 	$effect(() => {
-		const owner = JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)]);
+		const owner = listOwner;
 		if (owner !== viewOwner) { viewOwner = owner; search = ''; view.reset(); }
 	});
 	let loadbalancers = $state<LoadBalancer[]>([]);
@@ -59,18 +63,30 @@
 	const indeterminate = $derived(selectedCount > 0 && !allSelected);
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
+	const listOwner = $derived(`${sessionScopeKey($auth)}:${Boolean(token)}:${$adminInventoryScope.revision}`);
+	let loadedOwner = $state('');
+	let listVersion = $state(0);
+	let listReading = $state(false);
 
 	async function fetchLoadbalancers(opts?: { refresh?: boolean }) {
+		const owner = listOwner;
+		const version = ++listVersion;
+		const current = () => api.isCurrent() && version === listVersion && owner === listOwner;
+		listReading = true;
 		try {
-			loadbalancers = await api.get<LoadBalancer[]>('/api/v1/admin/all-loadbalancers', token, projectId, opts);
+			const rows = await api.get<LoadBalancer[]>('/api/v1/admin/all-loadbalancers', token, projectId, opts);
+			if (!current()) return;
+			loadbalancers = rows;
+			loadedOwner = owner;
 			if (selection.count > 0) {
 				selection.retain(loadbalancers.filter((lb) => !isDroverLoadBalancer(lb) && !!lb.project_id && lb.project_id === $auth.projectId).map((lb) => lb.id));
 			}
 			error = '';
 		} catch (e) {
+			if (!current()) return;
 			error = e instanceof ApiError ? e.message : t('loadbalancersPage.error.server');
 		} finally {
-			loading = false;
+			if (current()) { loading = false; listReading = false; }
 		}
 	}
 
@@ -99,6 +115,16 @@
 		invokeOnMount: false,
 		defaultInterval: 30,
 		intervalOptions: [15, 30, 60]
+	});
+	createTargetedRefresh<LoadBalancer>({
+		enabled: () => ar.active && !!token && !listReading && loadedOwner === listOwner && api.isCurrent(),
+		scope: () => `${listOwner}:${listVersion}`,
+		targets: () => loadbalancers.filter((lb) => isPendingLoadBalancer(lb.status)).map((lb) => lb.id),
+		read: (id, signal) => api.get(`/api/v1/admin/loadbalancers/${encodeURIComponent(id)}`, token, projectId, { cache: 'no-store', signal }),
+		apply: (id, observed) => {
+			const index = loadbalancers.findIndex((lb) => lb.id === id);
+			if (index !== -1) loadbalancers[index] = mergeLoadBalancerStatus(loadbalancers[index], observed);
+		},
 	});
 
 	function openLbPanel(id: string) {

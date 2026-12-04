@@ -11,7 +11,7 @@
 	const s = useAdminVolumeDetailController();
 	let confirming = $state(false);
 	const busy = $derived(confirming || s.recovering || s.diagnosticLoading);
-	const allowed = $derived(!!s.deleteDiagnostic?.recovery_available && !s.diagnosticError
+	const allowed = $derived(!!s.volume && !!s.deleteDiagnostic?.recovery_available && !s.diagnosticError
 		&& s.deleteDiagnostic.root_cause_code !== 'creation_active_watcher');
 	const canReset = $derived(allowed && (s.deleteDiagnostic?.root_cause_code === 'creation_stalled' || s.deleteDiagnostic?.status === 'error'));
 	const creationStatus = $derived(s.deleteDiagnostic?.status === 'creating' || s.deleteDiagnostic?.status === 'downloading');
@@ -73,7 +73,7 @@
 			<h3 class="text-sm font-semibold text-ink-0"><span aria-hidden="true">1. </span>{t('diagnostic.title')}</h3>
 			<p class="diagnostic-muted text-xs mt-1">{t('diagnostic.description')}</p>
 		</div>
-		<Button variant="outline" disabled={busy} onclick={() => s.fetchDeleteDiagnostic({ refresh: true })}>
+		<Button variant="outline" disabled={busy || !s.volume} onclick={() => s.fetchDeleteDiagnostic({ refresh: true })}>
 			{#if s.diagnosticLoading}<LoadingState variant="control" label="" />{/if}{s.diagnosticLoading ? t('diagnostic.running') : t('diagnostic.runAgain')}
 		</Button>
 	</div>

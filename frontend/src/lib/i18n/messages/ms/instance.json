@@ -67,6 +67,7 @@
 	"console.loadingContent": "Sedang memuatkan...",
 	"info.title": "Maklumat asas",
 	"info.createdAt": "Dicipta",
+	"info.lastBootAt": "Masa but terakhir",
 	"info.image": "Imej",
 	"info.bootFromVolume": "But daripada volum",
 	"info.flavor": "Flavor",

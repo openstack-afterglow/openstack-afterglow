@@ -1010,6 +1010,17 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	}
 	if (profile === 'admin' && pathname === '/api/v1/admin/instances/health') return state.admin.instanceHealth;
 	if (profile === 'admin' && pathname === '/api/v1/admin/timeseries/instances') return state.admin.instanceTimeseries;
+	const instanceStatus = pathname.match(/^\/api\/v1\/(admin\/)?instances\/([^/]+)\/status$/);
+	if (method === 'GET' && instanceStatus) {
+		const admin = Boolean(instanceStatus[1]);
+		if (admin && profile !== 'admin') throw new ApiError(403, 'Administrator access required.');
+		const id = decodeURIComponent(instanceStatus[2]);
+		const item = admin
+			? state.admin.instances.find(row => row.id === id)
+			: state.instances.find(row => row.id === id && row.project_id === (requestProjectId ?? state.selectedProjectId));
+		if (!item) throw new ApiError(404, 'Instance not found.', 'instance_not_found');
+		return { id, project_id: item.project_id, status: item.status, task_state: item.task_state ?? null };
+	}
 	if (profile === 'admin' && pathname === '/api/v1/admin/hypervisors') return state.admin.hypervisors;
 	if (profile === 'admin' && pathname === '/api/v1/admin/usage-extension-requests') {
 		// Synthetic system-approval queue: one pending long-period request and one decided one.
@@ -1210,13 +1221,20 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (method === 'GET' && pathname === '/api/v1/instances') return state.instances;
 	if (method === 'GET' && pathname === '/api/v1/instances/availability-zones') return [{ name: 'nova', available: true }];
 	if (method === 'GET' && pathname === '/api/v1/instances/metrics-summary-batch') return { monitoring_available: true, instances: instanceMetrics(state.instances.map((item) => item.id)) };
+	function demoUsageSchedule(item: (typeof state.instances)[number]) {
+		if (!item.usage_expires_at) return null;
+		return { instance_id: item.id, instance_name: item.name, starts_at: NOW_ISO, expires_at: item.usage_expires_at, expiry_action: 'shelve',
+			delete_volumes: false, reason: '', revision: 'tutorial-1', state: 'active', source: 'created', last_error: null };
+	}
+	if (method === 'GET' && pathname === '/api/v1/instances/usage-schedules') {
+		return { schedules: state.instances.filter(item => item.project_id === requestProjectId).map(demoUsageSchedule).filter(Boolean), errors: [] };
+	}
 	const usageSchedule = pathname.match(/^\/api\/v1\/instances\/([^/]+)\/usage-schedule$/);
 	if (method === 'GET' && usageSchedule) {
 		const instanceId = decodeURIComponent(usageSchedule[1]);
-		if (!state.instances.some((item) => item.id === instanceId)) throw new ApiError(404, 'Instance not found.');
-		// A fixed synthetic schedule so the tutorial shows the expiry and the extend dialog.
-		return { instance_id: instanceId, starts_at: '2026-07-09T00:00:00Z', expires_at: '2026-12-31T00:00:00Z', expiry_action: 'shelve',
-			delete_volumes: false, reason: '', revision: 'tutorial-1', state: 'active', source: 'created', last_error: null };
+		const item = state.instances.find(item => item.id === instanceId);
+		if (!item) throw new ApiError(404, 'Instance not found.');
+		return demoUsageSchedule(item);
 	}
 	const instanceAction = pathname.match(/^\/api\/v1\/instances\/([^/]+)\/(start|stop|shelve|unshelve)$/);
 	if (method === 'POST' && instanceAction) {

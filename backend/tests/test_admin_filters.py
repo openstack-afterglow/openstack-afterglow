@@ -137,6 +137,45 @@ async def test_all_instances_status_filter(admin_client, mock_conn):
 
 
 @pytest.mark.asyncio
+async def test_all_instances_projects_native_task_state_for_active_rows(admin_client, mock_conn):
+    data = _make_servers_response()
+    data["servers"].append({**data["servers"][0], "id": "inst-2"})
+    data["servers"][0]["OS-EXT-STS:task_state"] = "migrating"
+    mock_conn.compute.get_endpoint.return_value = "http://nova"
+    mock_conn.session.get.return_value = _make_session_response(data)
+
+    response = await admin_client.get("/api/v1/admin/all-instances?status=ACTIVE")
+
+    assert response.status_code == 200
+    assert {row["id"]: (row["status"], row["task_state"]) for row in response.json()["items"]} == {
+        "inst-1": ("ACTIVE", "migrating"),
+        "inst-2": ("ACTIVE", None),
+    }
+
+
+@pytest.mark.asyncio
+async def test_all_instances_projects_valid_applied_expiry(admin_client, mock_conn):
+    from datetime import UTC, datetime
+
+    from app.services.instance_usage import adoption_metadata
+
+    response = _make_servers_response()
+    server = response["servers"][0]
+    server["metadata"] = adoption_metadata(now=datetime(2026, 12, 1, tzinfo=UTC))
+    response["servers"].append(
+        {**server, "id": "inst-bad", "metadata": {"afterglow_usage_expires_at": "2026-12-08T00:00:00Z"}}
+    )
+    mock_conn.compute.get_endpoint.return_value = "http://nova"
+    mock_conn.session.get.return_value = _make_session_response(response)
+    result = await admin_client.get("/api/v1/admin/all-instances")
+    assert result.status_code == 200
+    assert {row["id"]: row["usage_expires_at"] for row in result.json()["items"]} == {
+        "inst-1": "2027-01-01T00:00:00+00:00",
+        "inst-bad": None,
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("extra_specs", "display_name"),
     [({}, "mem.4c_32g"), (None, None), ({"pci_passthrough:alias": "graphics:1"}, None)],

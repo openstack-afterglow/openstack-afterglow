@@ -6,7 +6,7 @@ import { tick } from 'svelte';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), prefetch: vi.fn(), post: vi.fn(), refresh: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: mocks }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project', userId: 'admin' }) }));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project', userId: 'admin' }), authReady: writable(true), projectSwitching: writable(false) }));
 vi.mock('$lib/stores/projectNames', async () => {
 	const names = writable(new Map<string, string>());
 	return { projectNames: Object.assign(names, { load: vi.fn().mockResolvedValue(new Map()) }) };

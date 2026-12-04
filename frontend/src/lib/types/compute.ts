@@ -8,12 +8,15 @@ export interface Instance {
   id: string;
   name: string;
   status: string;
+  task_state?: string | null;
   image_name: string | null;
   os_type?: string | null;
   flavor_name: string | null;
   flavor_display_name?: string | null;
   ip_addresses: IpAddress[];
   created_at: string | null;
+  last_boot_at?: string | null;
+  usage_expires_at?: string | null;
   union_libraries: string[];
   union_strategy: string | null;
   union_upper_volume_id?: string | null;
@@ -30,6 +33,13 @@ export interface Instance {
   host?: string | null;  // 현재 하이퍼바이저 호스트 (관리자 스코프에서만 채워짐)
   /** Full Waygate gateway marker; such VMs are controllable only through Waygate. Missing → false. */
   waygate_managed?: boolean;
+}
+
+export interface InstanceStatus {
+  id: string;
+  project_id: string | null;
+  status: string;
+  task_state: string | null;
 }
 
 export interface DashboardSummary {

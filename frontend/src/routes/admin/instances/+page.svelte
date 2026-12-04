@@ -10,6 +10,7 @@
 	import { auth } from '$lib/stores/auth';
 	import { api as baseApi } from '$lib/api/client';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
+	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
 	const api = createAdminInventoryApi(baseApi);
 	onDestroy(api.dispose);
 	import TimeSeriesChart from '$lib/components/TimeSeriesChart.svelte';
@@ -18,6 +19,8 @@
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { readInstanceStatus } from '$lib/api/instanceStatus';
 	import { createIntentPrefetchScheduler } from '$lib/utils/intentPrefetch';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import { openWizard } from '$lib/stores/wizard';
@@ -103,7 +106,7 @@
 	let recoveryInst = $state<AdminInstance | null>(null);
 	let projectEffectReady = $state(false);
 	let lastProjectId = $state<string | undefined>(undefined);
-	let loadGeneration = 0;
+	let loadGeneration = $state(0);
 	let scopeRevision = $state(0);
 	let instancesRevision = $state(-1);
 	let instancesPath = $state('');
@@ -119,7 +122,8 @@
 	}
 	const canBulkDelete = $derived(targetsStopped([...selection.ids]));
 
-	const selectableIds = $derived(new Set(view.rows.map((instance) => instance.id)));
+	const visibleInstances = $derived(nativeStatus ? view.rows.filter(row => row.status === nativeStatus) : view.rows);
+	const selectableIds = $derived(new Set(visibleInstances.map((instance) => instance.id)));
 	$effect(() => { const ids = [...selectableIds]; untrack(() => selection.retain(ids)); });
 	const projectId = $derived($auth.projectId ?? undefined);
 	const nextPrefetch = createIntentPrefetchScheduler();
@@ -228,9 +232,27 @@
 		{ storageKey: 'admin-instances', defaultActive: true, defaultInterval: 15, intervalOptions: [10, 15, 30, 60], invokeOnMount: false }
 	);
 
-	$effect(() => {
-		const hasTransitional = allInstances.some(i => isTransitional(i.status));
-		ar.setBoost(hasTransitional ? 4 : null);
+	createTargetedRefresh({
+		enabled: () => ar.active && !!token && $auth.isSystemAdmin && api.isCurrent() && !loading && !refreshing
+			&& instancesRevision === scopeRevision && instancesPath === listPath(markerStack.at(-1)),
+		scope: () => `${$adminInventoryScope.revision}:${scopeRevision}:${loadGeneration}`,
+		targets: () => visibleInstances.filter(row => !!row.project_id && isTransitional(row.status, row.task_state)).map(row => row.id),
+		read: (id, signal) => readInstanceStatus(id, true, token, projectId, signal),
+		apply: (id, status) => {
+			const row = visibleInstances.find(row => row.id === id);
+			if (!row?.project_id || !api.isCurrent()) return;
+			if (status === null) {
+				allInstances = allInstances.filter(row => row.id !== id);
+				selection.remove([id]);
+				if (nextMarker === id) {
+					nextPrefetch.cancel();
+					nextMarker = null;
+				}
+			} else if (status.id === id && status.project_id === row.project_id) {
+				row.status = status.status;
+				row.task_state = status.task_state;
+			}
+		},
 	});
 	$effect(() => {
 		const currentProjectId = $auth.projectId ?? undefined;
@@ -291,7 +313,6 @@
 			if (failed > 0) toast.error(t('instances.bulk.failedCount', { count: failed }));
 			if (($auth.projectId ?? undefined) === requestProjectId) {
 				selection.remove(successfulIds);
-				ar.setBoost(4);
 				void load(markerStack[markerStack.length - 1]);
 			}
 		} catch {
@@ -369,14 +390,14 @@
 	{:else if loading}
 		<LoadingState variant="surface" />
 	{:else}
-		{#if view.rows.length === 0}
+		{#if visibleInstances.length === 0}
 			<EmptyState headline={t(nameSearch || nativeName || nativeStatus || nativeHost || Object.keys(view.filters).length ? 'instances.page.filteredEmpty' : 'instances.page.empty')} description={t(nameSearch || nativeName || nativeStatus || nativeHost || Object.keys(view.filters).length ? 'instances.page.filteredEmptyDescription' : 'instances.page.emptyDescription')}>
 				{#snippet cta()}{#if nameSearch || nativeName || nativeStatus || nativeHost || Object.keys(view.filters).length}<Button variant="secondary" onclick={() => { nameSearch = ''; nativeName = ''; nativeStatus = ''; nativeHost = ''; nativeSort = 'created_desc'; view.reset(); onFilterChange(); }}>{t('instances.page.clearFilters')}</Button>{/if}{/snippet}
 			</EmptyState>
 		{/if}
 		<div data-tour="admin-compute-ready">
 		<AdminInstanceTable
-			instances={view.rows}
+			instances={visibleInstances}
 			{view}
 			selectedIds={selection.ids}
 			{selectableIds}

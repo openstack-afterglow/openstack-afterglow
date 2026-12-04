@@ -201,6 +201,13 @@ class GitHubSshProfile(BaseModel):
     verified_at: str
 
 
+class InstanceStatus(BaseModel):
+    id: str
+    project_id: str | None
+    status: str
+    task_state: str | None
+
+
 class InstanceInfo(BaseModel):
     # Native server flavor snapshot is admission-only, never part of the public API/cache.
     _flavor_snapshot: dict | None = PrivateAttr(default=None)
@@ -208,6 +215,7 @@ class InstanceInfo(BaseModel):
     id: str
     name: str
     status: str
+    task_state: str | None = None
     image_id: str | None = None
     image_name: str | None = None
     os_type: str | None = None
@@ -216,6 +224,8 @@ class InstanceInfo(BaseModel):
     flavor_display_name: str | None = None
     ip_addresses: list[IpAddress] = []
     created_at: str | None = None
+    last_boot_at: str | None = None
+    usage_expires_at: str | None = None
     metadata: dict = {}
     # Union 전용 메타데이터
     union_libraries: list[str] = []

@@ -188,6 +188,17 @@ def parse_schedule(server) -> UsageScheduleInfo | None:
         raise HTTPException(409, "Native usage schedule metadata is invalid; it was not reset") from None
 
 
+def inventory_expiry(server) -> str | None:
+    """Project only the applied expiry of a valid, active schedule into inventory rows."""
+    try:
+        schedule = parse_schedule(server)
+    except HTTPException:
+        # A malformed schedule must not take the whole inventory offline.
+        # The detailed schedule and project reminder APIs still surface the conflict.
+        return None
+    return schedule.expires_at if schedule and schedule.state == "active" else None
+
+
 def require_creation_schedule_current(metadata: Mapping, *, now: datetime | None = None) -> None:
     """Revalidate frozen enrollment immediately before the first Nova create."""
     schedule = parse_schedule({"id": "pending-instance", "metadata": metadata})

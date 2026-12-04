@@ -3,11 +3,15 @@ import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import { api, ApiError } from '$lib/api/client';
 import type { AdminVolumeDetail, VolumeDeleteDiagnostic, VolumeDeleteRecoveryResult, VolumeDeleteRecoveryMode } from '$lib/types/volume';
 import { beginExperienceAction, beginExperienceLoad, experienceState, experienceApplied, experienceDiscarded, type ExperienceContext } from '$lib/utils/experience';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { isVolumeTransition, readVolumeForRefresh } from '$lib/utils/volumeRefresh';
 
 interface Options {
 	volumeId: () => string;
 	token: () => string | undefined;
 	projectId: () => string | undefined;
+	owner: () => string;
+	fastRefreshEnabled: () => boolean;
 	onClose?: () => void;
 	onRefresh?: () => void;
 }
@@ -34,19 +38,40 @@ function createAdminVolumeDetailController(opts: Options) {
 	let diagnosticScope = '';
 	let mounted = true;
 	onDestroy(() => { mounted = false; });
-	const currentScope = () => JSON.stringify([mounted, opts.volumeId(), opts.token(), opts.projectId()]);
+	const currentScope = () => JSON.stringify([mounted, opts.volumeId(), opts.token(), opts.projectId(), opts.owner()]);
 	let recovering = $state(false);
-	let lastVolumeId = '';
+	let generation = $state(0);
+	let volumeReadPending = $state(false);
+	let diagnosticRevision = 0;
+	let lastScope = '';
+
+	createTargetedRefresh({
+		enabled: () => opts.fastRefreshEnabled() && !volumeReadPending && !recovering && lastScope === currentScope(),
+		scope: () => JSON.stringify([currentScope(), generation]),
+		targets: () => volume && volume.id === opts.volumeId() && isVolumeTransition(volume.status) ? [volume.id] : [],
+		read: (id, signal) => readVolumeForRefresh(id, opts.token(), opts.projectId(), signal, true),
+		apply: (id, result) => {
+			if (result !== null && result.id !== id) return;
+			if (volume?.status !== result?.status) {
+				diagnosticRevision += 1;
+				diagnosticScope = '';
+				// Cinder absence does not verify the recovery operation's backend cleanup.
+				if (result !== null || !recoveryResult) deleteDiagnostic = null;
+				diagnosticLoading = false;
+				diagnosticError = '';
+			}
+			volume = result === null ? null : { ...volume!, ...result };
+			error = result === null ? t('volumeDetail.lookupFailed', { status: 404 }) : '';
+		},
+	});
 
 	$effect(() => {
 		const volumeId = opts.volumeId();
-		opts.token();
-		opts.projectId();
+		const scope = currentScope();
 		diagnosticLoading = false;
 		diagnosticScope = '';
-		if (!volumeId) return;
-		if (volumeId !== lastVolumeId) {
-			lastVolumeId = volumeId;
+		if (scope !== lastScope) {
+			lastScope = scope;
 			deleteDiagnostic = null;
 			diagnosticError = '';
 			recoveryResult = null;
@@ -54,35 +79,47 @@ function createAdminVolumeDetailController(opts: Options) {
 		loading = true;
 		error = '';
 		volume = null;
-		untrack(() => { void fetchVolume(); });
+		if (volumeId && opts.token()) untrack(() => { void fetchVolume(); });
 	});
 
 	// Keep diagnostics and confirmed mutations bound to the selected volume and request scope.
 	async function fetchVolume() {
 		const scope = currentScope();
+		const gen = ++generation;
+		volumeReadPending = true;
+		const owns = () => scope === currentScope() && gen === generation;
 		const experience = beginExperienceLoad('admin', 'resource.detail');
 		const request = experience ? api.withExperience(experience) : api;
 		experienceState(experience, 'loading');
 		try {
 			const currentVolume = await request.get<AdminVolumeDetail>(`/api/v1/admin/volumes/${opts.volumeId()}`, opts.token(), opts.projectId());
-			if (scope !== currentScope()) { experienceDiscarded(experience, 'scope_changed'); return; }
+			if (!owns()) { experienceDiscarded(experience, 'scope_changed'); return; }
 			volume = currentVolume;
+			error = '';
+			volumeReadPending = false;
+			loading = false;
 			experienceState(experience, currentVolume ? 'ready' : 'empty');
+			const needsDiagnostic = Object.hasOwn(diagnosticStatuses, currentVolume.status.toLowerCase());
 			void experienceApplied(experience);
-			if (diagnosticStatuses[(currentVolume.status || '').toLowerCase()]) {
+			if (needsDiagnostic) {
 				await fetchDeleteDiagnosticWithExperience(undefined, experience);
 			} else {
+				diagnosticScope = '';
+				diagnosticLoading = false;
 				deleteDiagnostic = null;
 				diagnosticError = '';
 				recoveryResult = null;
 			}
 		} catch (e) {
-			if (scope !== currentScope()) { experienceDiscarded(experience, 'scope_changed'); return; }
+			if (!owns()) { experienceDiscarded(experience, 'scope_changed'); return; }
 			error = e instanceof ApiError ? e.message : t('volumeDetail.loadFailed');
 			experienceState(experience, 'error');
 			void experienceApplied(experience);
 		} finally {
-			if (scope === currentScope()) loading = false;
+			if (owns()) {
+				volumeReadPending = false;
+				loading = false;
+			}
 		}
 	}
 
@@ -99,6 +136,9 @@ function createAdminVolumeDetailController(opts: Options) {
 		diagnosticLoading = true;
 		diagnosticError = '';
 		const scope = currentScope();
+		const gen = generation;
+		const revision = ++diagnosticRevision;
+		const owns = () => scope === currentScope() && gen === generation && revision === diagnosticRevision;
 		try {
 			const diagnostic = await request.get<VolumeDeleteDiagnostic>(
 				`/api/v1/admin/volumes/${volumeId}/delete-diagnostics`,
@@ -106,19 +146,19 @@ function createAdminVolumeDetailController(opts: Options) {
 				opts.projectId(),
 				requestOpts
 			);
-			if (scope !== currentScope()) return;
+			if (!owns()) return;
 			deleteDiagnostic = diagnostic;
 			diagnosticScope = scope;
 			experienceState(experience, deleteDiagnostic ? 'ready' : 'empty');
 			void experienceApplied(experience);
 		} catch (e) {
-			if (scope !== currentScope()) { experienceDiscarded(experience, 'scope_changed'); return; }
+			if (!owns()) { experienceDiscarded(experience, 'scope_changed'); return; }
 			diagnosticScope = '';
 			diagnosticError = e instanceof ApiError ? e.message : t('diagnostic.loadFailed');
 			experienceState(experience, 'error');
 			void experienceApplied(experience);
 		} finally {
-			if (scope === currentScope()) diagnosticLoading = false;
+			if (owns()) diagnosticLoading = false;
 		}
 	}
 
@@ -186,6 +226,7 @@ function createAdminVolumeDetailController(opts: Options) {
 
 	return {
 		get volume() { return volume; },
+		get canDiagnose() { return !!volume && Object.hasOwn(diagnosticStatuses, volume.status.toLowerCase()); },
 		get loading() { return loading; },
 		get error() { return error; },
 		get deleteDiagnostic() { return deleteDiagnostic; },

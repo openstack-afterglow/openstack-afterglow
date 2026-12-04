@@ -191,6 +191,7 @@ function instance(id: string, name: string, status: string, fixed: string, float
 }
 
 function seedState(): MockupState {
+	const usageExpiry = new Date(Math.max(Date.now(), Date.parse(NOW)) + 5 * 86_400_000).toISOString();
 	const instances = [
 		instance('mock-instance-1', 'sample-project-alpha', 'ACTIVE', '192.0.2.24', '203.0.113.216', 'cpu.8c_32g'),
 		instance('mock-instance-2', 'sample-project-beta', 'ACTIVE', '192.0.2.25', '203.0.113.221', 'cpu.4c_8g'),
@@ -201,6 +202,8 @@ function seedState(): MockupState {
 		instance('mock-instance-7', 'sample-database', 'ACTIVE', '192.0.2.71', null, 'cpu.4c_16g'),
 		instance('mock-instance-8', 'sample-observer', 'SHUTOFF', '192.0.2.72', '203.0.113.230', 'cpu.2c_4g'),
 	];
+	instances[0].usage_expires_at = usageExpiry;
+	instances[0].last_boot_at = '2026-07-09T04:20:00Z';
 
 	const networks = [
 		{ id: 'mock-net-private', name: 'sample-private', status: 'ACTIVE', is_external: false, is_shared: false, project_id: PROJECT_ID, mtu: 1450, subnet_details: [{ id: 'mock-subnet-private', name: 'sample-private-subnet', cidr: '192.0.2.0/24', ip_version: 4, gateway_ip: '192.0.2.1', dhcp_enabled: true }] },
@@ -231,7 +234,7 @@ function seedState(): MockupState {
 	];
 
 	const adminInstances: AdminInstance[] = [
-		{ id: 'mock-instance-1', name: 'sample-project-alpha', status: 'ACTIVE', project_id: PROJECT_ID, user_id: 'mock-user-1', flavor: 'cpu.8c_32g', host: 'sample-hypervisor-a', created_at: '2026-07-02T08:30:00Z' },
+		{ id: 'mock-instance-1', name: 'sample-project-alpha', status: 'ACTIVE', project_id: PROJECT_ID, user_id: 'mock-user-1', flavor: 'cpu.8c_32g', host: 'sample-hypervisor-a', created_at: '2026-07-02T08:30:00Z', usage_expires_at: usageExpiry },
 		{ id: 'mock-instance-4', name: 'sample-ml-notebook', status: 'SHUTOFF', project_id: 'mock-project-2', user_id: 'mock-user-2', flavor: 'gpu.8c_64g_a10', host: 'sample-hypervisor-gpu', created_at: '2026-07-04T12:00:00Z' },
 		{ id: 'mock-instance-6', name: 'sample-batch-worker', status: 'ERROR', project_id: 'mock-project-3', user_id: 'mock-user-3', flavor: 'cpu.4c_8g', host: 'sample-hypervisor-b', created_at: '2026-07-08T21:10:00Z', fault: 'Sample scheduler retry exhausted' },
 	];

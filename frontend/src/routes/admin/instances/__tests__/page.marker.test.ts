@@ -4,13 +4,18 @@ import { writable } from 'svelte/store';
 import { t as commonT } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/admin-compute';
 
-const { mockGet, mockPrefetch } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrefetch: vi.fn() }));
+const { mockGet, mockPrefetch, polling } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrefetch: vi.fn(), polling: { active: false } }));
 
-vi.mock('$lib/api/client', () => ({ api: { get: mockGet, prefetch: mockPrefetch, post: vi.fn() } }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }) }));
+vi.mock('$lib/api/client', () => ({
+	api: { get: mockGet, prefetch: mockPrefetch, post: vi.fn() },
+	ApiError: class ApiError extends Error {
+		constructor(public status: number, message: string, public code: string) { super(message); }
+	},
+}));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project', isSystemAdmin: true }) }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: () => ({
-		active: false,
+		active: polling.active,
 		intervalSeconds: 15,
 		intervalOptions: [10, 15, 30, 60],
 		setBoost: vi.fn(),
@@ -18,10 +23,12 @@ vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 }));
 
 import Page from '../+page.svelte';
+import { ApiError } from '$lib/api/client';
 
 describe('admin instance marker generation', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
+		polling.active = false;
 		vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
 		mockGet.mockReset();
 		mockPrefetch.mockReset().mockResolvedValue(undefined);
@@ -61,6 +68,26 @@ describe('admin instance marker generation', () => {
 		expect(screen.queryByText('Stale instance')).toBeNull();
 		expect(mockPrefetch).toHaveBeenCalledOnce();
 		expect(mockPrefetch.mock.calls[0][0]).toBe('/api/v1/admin/all-instances?limit=10&sort=created_desc&marker=new-marker');
+	});
+
+	it('invalidates a deleted next marker without refreshing the inventory early', async () => {
+		polling.active = true;
+		mockGet.mockImplementation(async (path: string) => {
+			if (path.startsWith('/api/v1/admin/all-instances')) return {
+				items: [{ id: 'removing', name: 'Removing VM', status: 'DELETING', project_id: 'project' }],
+				next_marker: 'removing',
+			};
+			if (path.endsWith('/removing/status')) throw new ApiError(404, 'gone', 'instance_not_found');
+			if (path.endsWith('/health')) return null;
+			return [];
+		});
+		render(Page);
+		await vi.waitFor(() => expect(screen.getByText('Removing VM')).toBeTruthy());
+		const next = screen.getByRole<HTMLButtonElement>('button', { name: commonT('pagination.next') });
+		expect(next.disabled).toBe(false);
+		await vi.advanceTimersByTimeAsync(4_000);
+		expect(next.disabled).toBe(true);
+		expect(mockGet.mock.calls.filter(([path]) => path.startsWith('/api/v1/admin/all-instances'))).toHaveLength(1);
 	});
 
 	it('resets the marker on sort changes and discards stale sorted pages and prefetches', async () => {

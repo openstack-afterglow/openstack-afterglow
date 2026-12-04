@@ -232,8 +232,22 @@ describe('MetricsPanel', () => {
 		batch.metrics.memory = { series: [], error: null, source: 'gnocchi', unit: '%', status: 'not_collected', native_status: 'not_collected' };
 		batch.metrics.disk_read = { ...batch.metrics.disk_read, source: 'libvirt', native_status: 'forbidden' };
 		batch.metrics.memory_resident = { ...batch.metrics.cpu, series: [{ ts: 1700000000, value: 512 }], unit: 'MiB' };
-		batch.metrics.disk_allocation = { ...batch.metrics.cpu, series: [{ ts: 1700000000, value: 8192 }], unit: 'B' };
-		mockGet.mockImplementation((url: string) => Promise.resolve(url.includes('metrics-summary') ? { monitoring_available: true, stats: {} } : batch));
+		batch.metrics.disk_allocation = {
+			...batch.metrics.cpu,
+			series: [
+				{ ts: 1700000060, value: 1073741561856 },
+				{ ts: 1700000090, value: null },
+				{ ts: 1700000120, value: -1 },
+				{ ts: 1700000150, value: Infinity },
+				{ ts: 1700000000, value: 8192 },
+			],
+			unit: 'B',
+			status: 'partial',
+		};
+		mockGet.mockImplementation((url: string) => Promise.resolve(url.includes('metrics-summary') ? {
+			monitoring_available: true,
+			stats: { disk_allocation: { min: 8192, avg: 32768, max: 1073741561856 } },
+		} : batch));
 		render(MetricsPanel, { props: { instanceId: 'inst-1' } });
 		await screen.findByRole('group', { name: t('metrics.cpuUsage') });
 		expect(within(metricCard('cpu')).getAllByText('0.0%').length).toBeGreaterThan(0);
@@ -242,11 +256,36 @@ describe('MetricsPanel', () => {
 		expect(screen.queryByText(t('metrics.status', { status: 'available' }))).toBeNull();
 		expect(document.querySelector('details')).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('metrics.nativeMeasurements') }));
-		for (const [key, value] of [['memory_resident', '512.0 MiB'], ['disk_allocation', '8192.0 B']]) {
-			await screen.findByRole('group', { name: key === 'memory_resident' ? t('metrics.memoryResident') : t('metrics.diskAllocation') });
-			expect(within(metricCard(key)).getAllByText(value).length).toBeGreaterThan(0);
-		}
-		expect(screen.queryByText('8192.0 B/s')).toBeNull();
+		await screen.findByRole('group', { name: t('metrics.memoryResident') });
+		expect(within(metricCard('memory_resident')).getAllByText('512.0 MiB').length).toBeGreaterThan(0);
+		const disk = metricCard('disk_allocation');
+		expect(within(disk).getByText('1,000 GiB')).toBeTruthy();
+		expect(within(disk).getByText(t('metrics.status', { status: 'partial' }))).toBeTruthy();
+		expect(within(disk).queryByRole('group')).toBeNull();
+		expect(disk.querySelector('svg, details, strong')).toBeNull();
+	});
+
+	it.each([
+		{ value: 0, status: 'available', error: null },
+		{ value: null, status: 'not_collected', error: 'prometheus_unavailable' },
+		{ value: null, status: 'unavailable', error: 'telemetry unavailable' },
+	])('keeps disk allocation loading and $status states distinct', async ({ value, status, error }) => {
+		const response = Promise.withResolvers<BatchFixture>();
+		mockGet.mockImplementation((url: string) => url.includes('metrics-summary')
+			? Promise.resolve({ monitoring_available: false, stats: {} })
+			: response.promise);
+		render(MetricsPanel, { props: { instanceId: 'inst-1' } });
+		await fireEvent.click(await screen.findByRole('button', { name: t('metrics.nativeMeasurements') }));
+		const disk = within(metricCard('disk_allocation'));
+		expect(disk.getByText(t('metrics.loading'))).toBeTruthy();
+
+		const batch = makeBatchResponse(FAKE_SERIES);
+		batch.metrics.disk_allocation = { ...batch.metrics.cpu, series: [{ ts: 1700000000, value }], unit: 'B', status, error };
+		response.resolve(batch);
+		const expected = status === 'available' ? '0 B' : status === 'not_collected' ? t('metrics.empty') : error!;
+		expect(await disk.findByText(expected)).toBeTruthy();
+		expect(disk.queryByText(t('metrics.loading'))).toBeNull();
+		if (value === null) expect(disk.queryByText('0 B')).toBeNull();
 	});
 
 	it('warns only when a measurement covers part of the range', async () => {

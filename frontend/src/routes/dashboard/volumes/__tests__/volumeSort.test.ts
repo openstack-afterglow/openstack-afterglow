@@ -6,7 +6,7 @@ import { initLocale } from '$lib/i18n/runtime.svelte';
 import { t } from '$lib/i18n/ns/volume';
 import { t as commonT } from '$lib/i18n/ns/common';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), prefetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), prefetch: vi.fn(), normalRefresh: vi.fn(), active: false }));
 vi.mock('$lib/api/client', () => {
 	class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 	return { api: mocks, ApiError };
@@ -17,9 +17,14 @@ vi.mock('$lib/stores/auth', () => ({
 	authReady: writable(true), getAuthVerificationEpoch: () => 1,
 }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
-	createAutoRefresh: (refresh: (force?: boolean) => Promise<void>) => ({ active: false, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60], refresh: () => refresh(true) }),
+	createAutoRefresh: (refresh: (force?: boolean) => Promise<void>) => {
+		mocks.normalRefresh.mockImplementation(() => refresh());
+		return { active: mocks.active, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60], refresh: () => refresh(true) };
+	},
 }));
 vi.mock('$lib/stores/betaFeatures', () => ({ betaFeatures: writable({ volumeSnapshots: true }) }));
+
+import { ApiError } from '$lib/api/client';
 
 import Page from '../+page.svelte';
 
@@ -33,6 +38,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.active = false;
 	initLocale('ko');
 	inventory = [makeVolume('vol-b', 'Bravo', '2026-10-01T00:00:00Z'), makeVolume('vol-a', 'Alpha', '2026-10-03T00:00:00Z'), makeVolume('vol-c', 'Charlie', null)];
 	mocks.get.mockImplementation((path: string) => {
@@ -41,7 +47,11 @@ beforeEach(() => {
 		return Promise.resolve([]);
 	});
 });
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 describe('project volume list sorting', () => {
 	it('cycles column ordering without mutating inventory and retains sorting through refresh and snapshot tabs', async () => {
@@ -87,6 +97,46 @@ describe('project volume list sorting', () => {
 		expect(screen.getByTestId('project-volume-footer').textContent).toContain(t('page.resultCount', { filtered: 1, total: 25 }));
 		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/volumes')).toHaveLength(1);
 		expect(mocks.post).not.toHaveBeenCalled();
+	});
+
+	it('polls only visible transitions and keeps the row after a transient read failure', async () => {
+		mocks.active = true;
+		vi.useFakeTimers();
+		vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		inventory = Array.from({ length: 21 }, (_, index) => makeVolume(
+			`vol-${String(index).padStart(2, '0')}`, `Dataset ${index}`, null,
+		));
+		inventory[0].status = 'extending';
+		inventory[1].status = 'awaiting-transfer';
+		inventory[20].status = 'creating';
+		const existingGet = mocks.get.getMockImplementation()!;
+		const read = vi.fn()
+			.mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
+			.mockResolvedValueOnce({ ...inventory[0], status: 'available', name: 'Extended disk', size: 40 });
+		mocks.get.mockImplementation((path: string) => path.startsWith('/api/v1/volumes/vol-') ? read() : existingGet(path));
+
+		render(Page);
+		await vi.advanceTimersByTimeAsync(3999);
+		expect(read).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(mocks.get).toHaveBeenCalledWith('/api/v1/volumes/vol-00', 'token', 'project-a', {
+			cache: 'no-store', signal: expect.any(AbortSignal),
+		});
+		expect(screen.getByRole('button', { name: 'Dataset 0' })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(screen.getByRole('button', { name: 'Extended disk' })).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(8000);
+		expect(read).toHaveBeenCalledTimes(2);
+		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/volumes')).toHaveLength(1);
+		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/volume-snapshots')).toHaveLength(1);
+
+		inventory[0] = { ...inventory[0], status: 'available', name: 'Extended disk', size: 40 };
+		await mocks.normalRefresh();
+		expect(mocks.get).toHaveBeenLastCalledWith('/api/v1/dashboard/quotas', 'token', 'project-a', undefined);
+		const listCalls = () => mocks.get.mock.calls.filter(([path]) => path === '/api/v1/volumes');
+		expect(listCalls().at(-1)?.[3]).toMatchObject({ refresh: true });
+		await mocks.normalRefresh();
+		expect(listCalls().at(-1)?.[3]).toBeUndefined();
 	});
 
 	it('does not present snapshot or quota failures as successful empty observations', async () => {

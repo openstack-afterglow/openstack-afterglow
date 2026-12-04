@@ -15,6 +15,7 @@ interface VolumeQuotas { storage: { volumes: QuotaItem; gigabytes: QuotaItem; };
 export interface VolumesControllerOpts {
   token: () => string | undefined;
   projectId: () => string | undefined;
+  owner?: () => string;
   volumeSnapshotsEnabled?: () => boolean;
 }
 
@@ -32,7 +33,8 @@ export function bootFromVolume(vol: Volume) {
 }
 
 export function createVolumesController(opts: VolumesControllerOpts) {
-  const { swrGet, swrSet } = createSwr(opts.projectId);
+  const readOwner = opts.owner ?? opts.projectId;
+  const { swrGet, swrSet } = createSwr(readOwner);
   let volumes = $state<Volume[]>([]);
   let snapshots = $state<Snapshot[]>([]);
   let loading = $state(true);
@@ -64,7 +66,9 @@ export function createVolumesController(opts: VolumesControllerOpts) {
   const volumeSnapshotsOn = () => opts.volumeSnapshotsEnabled?.() ?? true;
   // Only the newest list request may write state, so a slow pre-rename or
   // previous-project response cannot overwrite fresher data.
-  let volumesRequestSeq = 0;
+  let volumesRequestSeq = $state(0);
+  let volumeReadPending = $state(false);
+  let volumeListNeedsRefresh = false;
   let snapshotsRequestSeq = 0;
   let backupsRequestSeq = 0;
   let quotasRequestSeq = 0;
@@ -80,11 +84,13 @@ export function createVolumesController(opts: VolumesControllerOpts) {
   async function fetchVolumes(manual = false, context?: ExperienceContext, createdVolumeId?: string) {
     const path = '/api/v1/volumes';
     const seq = ++volumesRequestSeq;
+    volumeReadPending = true;
     const project = opts.projectId();
     const token = opts.token();
+    const owner = readOwner();
     const revision = scopeRevision;
     const owns = () => !destroyed && seq === volumesRequestSeq && revision === scopeRevision
-      && project === opts.projectId() && token === opts.token();
+      && project === opts.projectId() && token === opts.token() && owner === readOwner();
     const loadContext = destroyed ? undefined : beginExperienceLoad('block_storage', 'resource.list');
     const explicitContext = context?.segmentId === loadContext?.segmentId ? context : undefined;
     if (pendingCreation && (pendingCreation.context.segmentId !== loadContext?.segmentId
@@ -105,15 +111,18 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     const cached = swrGet<Volume[]>(path);
     if (cached && volumes.length === 0) volumes = cached;
     if (manual) refreshing = true;
+    // Revalidate at the regular cadence rather than resurrecting an older cached list.
+    const refresh = manual || volumeListNeedsRefresh;
     try {
       const fresh = await api.get<Volume[]>(path, token, project,
-        readContext ? { ...(manual ? { refresh: true } : {}), experience: readContext } : manual ? { refresh: true } : undefined);
-      if (seq !== volumesRequestSeq) {
+        readContext ? { ...(refresh ? { refresh: true } : {}), experience: readContext } : refresh ? { refresh: true } : undefined);
+      if (!owns()) {
         experienceDiscarded(readContext, destroyed ? 'unmounted'
           : project !== opts.projectId() || revision !== scopeRevision ? 'scope_changed' : 'stale');
         return;
       }
       volumes = fresh;
+      volumeListNeedsRefresh = false;
       swrSet(path, volumes);
       error = '';
       loading = false;
@@ -152,7 +161,7 @@ export function createVolumesController(opts: VolumesControllerOpts) {
         }
       }
     } catch (e) {
-      if (seq !== volumesRequestSeq) {
+      if (!owns()) {
         experienceDiscarded(readContext, destroyed ? 'unmounted'
           : project !== opts.projectId() || revision !== scopeRevision ? 'scope_changed' : 'stale');
         return;
@@ -164,6 +173,7 @@ export function createVolumesController(opts: VolumesControllerOpts) {
       await experienceApplied(readContext, undefined, owns);
     } finally {
       if (seq === volumesRequestSeq) {
+        volumeReadPending = false;
         loading = false;
         refreshing = false;
       }
@@ -301,9 +311,27 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     void fetchVolumes();
   }
 
+  function applyVolumeObservation(id: string, result: Volume | null) {
+    const index = volumes.findIndex(volume => volume.id === id);
+    if (index === -1) return;
+    if (result === null) {
+      volumeListNeedsRefresh = true;
+      volumes.splice(index, 1);
+    } else {
+      if (result.id !== id) return;
+      if (volumes[index].status !== result.status) volumeListNeedsRefresh = true;
+      volumes[index] = { ...volumes[index], ...result };
+    }
+    swrSet('/api/v1/volumes', volumes);
+  }
+
   /** Drop per-project UI targets so a project switch never acts on the previous tenant's volume. */
   function resetProjectScope() {
     scopeRevision += 1;
+    volumesRequestSeq += 1;
+    volumes = [];
+    volumeReadPending = false;
+    volumeListNeedsRefresh = false;
     experienceDiscarded(pendingCreation?.context, 'scope_changed');
     pendingCreation = undefined;
     snapshotsRequestSeq += 1;
@@ -335,6 +363,9 @@ export function createVolumesController(opts: VolumesControllerOpts) {
 
   return {
     get volumes() { return volumes; },
+    get volumeReadPending() { return volumeReadPending; },
+    get volumesRequestSeq() { return volumesRequestSeq; },
+    applyVolumeObservation,
     get snapshots() { return snapshots; },
     get backups() { return backups; },
     get backupsLoading() { return backupsLoading; },

@@ -16,13 +16,15 @@
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
   import SelectionToolbar from '$lib/components/ui/SelectionToolbar.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+  import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+  import { isPendingLoadBalancer, mergeLoadBalancerStatus } from '$lib/utils/loadBalancerStatus';
   import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
   import { executeBulkMutations } from '$lib/utils/bulkActions';
   import { toast } from '$lib/stores/toast';
   import { isDroverLoadBalancer } from '$lib/utils/droverLoadBalancer';
   import { t } from '$lib/i18n/ns/network-pages';
   import { CompactResourceCard, Button } from '$lib/components/ui';
-  import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
+  import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
   import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
@@ -47,7 +49,9 @@
   let error = $state('');
   let selection = createResourceSelection();
   let busy = $state(false);
-  let stateVersion = 0;
+  let stateVersion = $state(0);
+  let loadedOwner = $state('');
+  let listReading = $state(false);
   let live = true;
   onDestroy(() => { live = false; });
   let search = $state('');
@@ -91,26 +95,29 @@
   }
 
   async function fetchLoadbalancers(opts?: { refresh?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('network', 'resource.list')) {
-    const projectId = $auth.projectId, userId = $auth.userId;
-    let appliedVersion = 0;
-    const current = () => live && appliedVersion === stateVersion && $auth.projectId === projectId && $auth.userId === userId;
+    const owner = viewOwner;
+    const version = ++stateVersion;
+    const current = () => live && version === stateVersion && viewOwner === owner;
+    listReading = true;
     if (loading) experienceState(experience, 'loading');
     try {
-      loadbalancers = await api.withExperience(experience).get<LoadBalancer[]>('/api/v1/loadbalancers', $auth.token ?? undefined, $auth.projectId ?? undefined, opts);
+      const rows = await api.withExperience(experience).get<LoadBalancer[]>('/api/v1/loadbalancers', $auth.token ?? undefined, $auth.projectId ?? undefined, opts);
+      if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+      loadbalancers = rows;
+      loadedOwner = owner;
       if (selection.count > 0) {
         selection.retain(loadbalancers.filter((lb) => !isDroverLoadBalancer(lb)).map((lb) => lb.id));
       }
       error = '';
-      appliedVersion = ++stateVersion;
       experienceState(experience, loadbalancers.length ? 'ready' : 'empty');
       if (experience) void experienceApplied(experience, {}, current);
     } catch (e) {
+      if (!current()) { experienceDiscarded(experience, 'stale'); return; }
       error = e instanceof ApiError ? t('loadBalancers.error.fetchFailed', { status: e.status }) : t('loadBalancers.error.server');
-      appliedVersion = ++stateVersion;
       experienceState(experience, 'error');
       if (experience) void experienceApplied(experience, {}, current);
     } finally {
-      loading = false;
+      if (current()) { loading = false; listReading = false; }
     }
   }
 
@@ -122,15 +129,26 @@
     invokeOnMount: false,
   });
 
-  const viewOwner = $derived(sessionScopeKey($auth));
+  const viewOwner = $derived(`${sessionScopeKey($auth)}:${Boolean($auth.token)}`);
+  createTargetedRefresh<LoadBalancer>({
+    enabled: () => ar.active && !!$auth.token && !!$auth.projectId && !listReading && loadedOwner === viewOwner,
+    scope: () => `${viewOwner}:${stateVersion}`,
+    targets: () => loadbalancers.filter((lb) => isPendingLoadBalancer(lb.status)).map((lb) => lb.id),
+    read: (id, signal) => api.get(`/api/v1/loadbalancers/${encodeURIComponent(id)}`, $auth.token ?? undefined, $auth.projectId ?? undefined, { cache: 'no-store', signal }),
+    apply: (id, observed) => {
+      const index = loadbalancers.findIndex((lb) => lb.id === id);
+      if (index !== -1) loadbalancers[index] = mergeLoadBalancerStatus(loadbalancers[index], observed);
+    },
+  });
   $effect(() => {
     viewOwner;
-    const pid = untrack(() => $auth.projectId);
-    if (!pid) return;
+    const authorized = untrack(() => !!$auth.projectId && !!$auth.token);
     untrack(() => {
+      loadbalancers = [];
+      selectedLbId = null;
       selection.clear();
       search = ''; view.reset();
-      void fetchLoadbalancers();
+      if (authorized) void fetchLoadbalancers();
     });
   });
 </script>

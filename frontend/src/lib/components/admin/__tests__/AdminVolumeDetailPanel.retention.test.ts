@@ -7,7 +7,7 @@ import type { AdminVolumeDetail } from '$lib/types/volume';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, withExperience() { return this; } }, ApiError: class extends Error {} }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'auth-token', sessionId: 'session', userId: 'admin', projectId: 'home', isSystemAdmin: true }), projectSwitching: writable(false) }));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'auth-token', sessionId: 'session', userId: 'admin', projectId: 'home', isSystemAdmin: true }), authReady: writable(true), projectSwitching: writable(false) }));
 vi.mock('$lib/stores/projectNames', () => ({ projectNames: writable(new Map<string, string>()) }));
 import Panel from '../../AdminVolumeDetailPanel.svelte';
 

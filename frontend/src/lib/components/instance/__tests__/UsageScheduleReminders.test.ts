@@ -47,6 +47,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('project usage reminders', () => {
+	it('shows the overview card when the applied expiry enters the reminder window', async () => {
+		get.mockResolvedValue(result([schedule({ expires_at: new Date(now + 8 * day).toISOString() })]));
+		render(UsageScheduleReminders, { hideEmpty: true });
+		await tick();
+		expect(screen.queryByRole('region', { name: 'reminders' })).toBeNull();
+
+		vi.setSystemTime(now + day);
+		window.dispatchEvent(new Event('focus'));
+		await screen.findByText('Scheduled instance');
+		expect(screen.getByText('week')).toBeTruthy();
+	});
 	it('waits for authoritative authentication, token and project rather than showing an empty list', async () => {
 		authReady.set(false);
 		auth.update(state => ({ ...state, token: null, projectId: null }));

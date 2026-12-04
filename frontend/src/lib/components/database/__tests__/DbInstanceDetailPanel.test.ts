@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, tick } from 'svelte';
 import { ApiError } from '$lib/api/client';
 import type * as ClientModule from '$lib/api/client';
@@ -7,18 +7,24 @@ import { t } from '$lib/i18n/ns/database';
 import DbInstanceDetailPanel from '../DbInstanceDetailPanel.svelte';
 import { t as common } from '$lib/i18n/ns/common';
 
-const transport = vi.hoisted(() => ({ get: vi.fn() }));
+const transport = vi.hoisted(() => ({ get: vi.fn(), autoRefresh: false }));
 vi.mock('$lib/api/client', async (importOriginal) => {
 	const actual = await importOriginal<typeof ClientModule>();
 	return { ...actual, api: { get: transport.get, withExperience() { return this; } } };
 });
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
-	createAutoRefresh: () => ({ active: false, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60] }),
+	createAutoRefresh: () => ({ active: transport.autoRefresh, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60] }),
 }));
 vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: vi.fn() }));
 vi.mock('$lib/stores/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 beforeEach(() => { vi.clearAllMocks(); });
+afterEach(() => {
+	cleanup();
+	transport.autoRefresh = false;
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 function serveEmptyCatalog(status: number) {
 	const reads = new Map<string, number>();
@@ -43,6 +49,31 @@ async function settleAssignments() {
 }
 
 describe('database detail read lifecycle', () => {
+	it('reads only the transitioning instance, passing no-store and stopping when it disappears', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		transport.autoRefresh = true;
+		const detail = '/api/v1/database-instances/db-a';
+		transport.get.mockImplementation((path, _token, _project, options) => {
+			if (path !== detail) return Promise.resolve([]);
+			if (options?.cache === 'no-store') return Promise.reject(new ApiError(404, 'missing'));
+			return Promise.resolve({ id: 'db-a', name: 'transitioning-db', status: 'BUILD',
+				datastore: { type: 'mysql', version: '8.0' }, flavor_id: 'small', size: 20, created_at: '2026-01-01T00:00:00Z' });
+		});
+		render(DbInstanceDetailPanel, { instanceId: 'db-a', token: 'token-a', projectId: 'project-a' });
+		await settleAssignments();
+		expect(screen.getByText('transitioning-db')).toBeTruthy();
+		const initialReads = transport.get.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(4_000);
+		await settleAssignments();
+		expect(transport.get.mock.calls.slice(initialReads)).toEqual([
+			[detail, 'token-a', 'project-a', expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) })],
+		]);
+		expect(screen.getByText(t('instance.notFound'))).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(8_000);
+		expect(transport.get).toHaveBeenCalledTimes(initialReads + 1);
+	});
+
 	it.each([404, 503])('does not reload after an empty flavor response and keeps HTTP%s outcome honest', async (status) => {
 		const reads = serveEmptyCatalog(status);
 		render(DbInstanceDetailPanel, { instanceId: 'db-a', token: 'token-a', projectId: 'project-a' });

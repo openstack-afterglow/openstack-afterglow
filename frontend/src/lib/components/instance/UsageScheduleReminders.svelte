@@ -16,7 +16,7 @@
 
 	type Scope = { key: string; project: string | null; ready: boolean };
 
-	let { class: className = '' }: { class?: string } = $props();
+	let { class: className = '', hideEmpty = false }: { class?: string; hideEmpty?: boolean } = $props();
 	let schedules = $state<UsageScheduleInfo[]>([]);
 	let rowErrors = $state<ScheduleError[]>([]);
 	let loading = $state(true);
@@ -112,6 +112,7 @@
 	});
 </script>
 
+{#if !hideEmpty || error || reminders.length || rowErrors.length}
 <Card padding="lg" class={className}>
 	<section aria-label={t('reminders')} class="min-w-0 space-y-3">
 		<SectionHeader title={t('reminders')}>
@@ -158,3 +159,4 @@
 		{/if}
 	</section>
 </Card>
+{/if}
