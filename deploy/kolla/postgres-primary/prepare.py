@@ -324,6 +324,14 @@ def scram_verifier(data):
 
 # Do not select Config.Env, dump inspect, or forward psql/Docker diagnostics.
 INSPECT = r'{"id":{{json .Id}},"image":{{json .Image}},"running":{{json .State.Running}},"mounts":{{json .Mounts}}}'
+FILE_IDENTITY = """
+SELECT json_build_object(
+ 'data', current_setting('data_directory'), 'hba', current_setting('hba_file'),
+ 'config', current_setting('config_file'), 'ident', current_setting('ident_file'),
+ 'port', current_setting('port')::int,
+ 'loaded_us', (extract(epoch FROM pg_conf_load_time()) * 1000000)::bigint
+);
+"""
 STATE = f"""
 WITH file_settings AS MATERIALIZED (SELECT * FROM pg_file_settings)
 SELECT json_build_object(
@@ -503,6 +511,22 @@ valid() {
 }
 digest() { hash=$(sha256sum < "$1") && printf '%s\n' "${hash%% *}"; }
 check() { valid "$1" && test "$(digest "$1")" = "$2"; }
+auth_syntax() {
+    for auth_file in pg_hba.conf pg_ident.conf; do
+        valid "$auth_file" || return 1
+        awk '
+            {
+                line = $0
+                # PostgreSQL joins physical lines before interpreting comments.
+                if (line ~ /\\[[:space:]]*$/) exit 1
+                sub(/#.*/, "", line)
+                sub(/^[[:space:]]+/, "", line)
+                if (tolower(line) ~ /^include/ || index(line, "@") || index(line, "\\") ||
+                    index(line, sprintf("%c", 34)) || index(line, sprintf("%c", 39))) exit 1
+            }
+        ' "$auth_file" || return 1
+    done
+}
 absent() { test ! -e "$1" && test ! -L "$1"; }
 root_ok() {
     test "$(pwd -P)" = "$pgdata" && test "$(stat -c %u .)" = "$(id -u)" || return 1
@@ -554,13 +578,8 @@ case "$1" in
         valid postgresql.auto.conf
         valid postgresql.conf
         valid pg_ident.conf
-        # Reject include directives and @file expansion even when the files are empty.
-        if grep -E '^[[:space:]]*include|^[[:space:]]*[^#[:space:]].*@|afterglow-replication-preparation' pg_hba.conf >/dev/null; then
-            exit 1
-        else
-            test "$?" = 1
-        fi
-        if grep -E '^[[:space:]]*include' pg_ident.conf >/dev/null; then
+        auth_syntax
+        if grep -F 'afterglow-replication-preparation' pg_hba.conf >/dev/null; then
             exit 1
         else
             test "$?" = 1
@@ -602,6 +621,9 @@ case "$1" in
         (set -C; cat > "$tls/$2")
         sync "$tls/$2" "$tls"
         digest "$tls/$2"
+        ;;
+    auth_syntax)
+        auth_syntax
         ;;
     hba_check)
         check pg_hba.conf "$2"
@@ -668,11 +690,15 @@ class Primary:
         return self.json(label, self.psql(), b"SET search_path TO pg_catalog, pg_temp;\n" + query.encode("ascii"))
 
     def state(self):
+        # pg_hba_file_rules follows configured references; inspect syntax before calling it.
+        self.files("auth_syntax")
         return self.sql("reading PostgreSQL primary state", STATE)
 
     def files(self, action, *arguments, data=None):
-        label = ("checking PostgreSQL PID 1, diagnostic environment and source files" if action == "inspect"
-                 else f"file operation {action}")
+        label = {
+            "inspect": "checking PostgreSQL PID 1, diagnostic environment and source files",
+            "auth_syntax": "checking that PostgreSQL authentication files use standalone rules",
+        }.get(action, f"file operation {action}")
         return self.run(label, self.exec("sh", "-c", FS, "primary-files", self.pgdata, MARK, TLS, "/proc/1",
                                         action, *arguments), data)
 
@@ -683,19 +709,22 @@ class Primary:
                 and re.fullmatch(r"[a-f0-9]{64}", info.get("id", "")), "container is not running the expected image")
         self.container = info["id"]
         self.port = args.socket_port
+        identity = self.sql("reading PostgreSQL configuration paths", FILE_IDENTITY)
+        self.pgdata = identity["data"]
+        expected_mount(info, args, self.pgdata)
+        require(identity["hba"] == f"{self.pgdata}/{HBA}" and identity["config"] == f"{self.pgdata}/postgresql.conf"
+                and identity["ident"] == f"{self.pgdata}/pg_ident.conf",
+                "HBA, ident and PostgreSQL configuration must be standard files directly in PGDATA")
+        require(identity["port"] == self.port, "the supplied socket port does not match the primary")
+        digests = self.files("inspect", str(identity["loaded_us"])).decode("ascii").splitlines()
+        require(len(digests) == 4 and all(re.fullmatch(r"[0-9a-f]{64}", d) for d in digests), "invalid file snapshot")
         state = self.state()
+        require(all(state[field] == identity[field] for field in identity),
+                "PostgreSQL configuration paths or reload time changed while checking source files")
         source_state(state, args.system_identifier, args.server_name)
         self.tls_probe_address(state["listen"])
         wal_floor(state, args.wal_keep_size_mb)
-        self.pgdata = state["data"]
-        expected_mount(info, args, self.pgdata)
-        require(state["hba"] == f"{self.pgdata}/{HBA}" and state["config"] == f"{self.pgdata}/postgresql.conf"
-                and state["ident"] == f"{self.pgdata}/pg_ident.conf",
-                "HBA, ident and PostgreSQL configuration must be standard files directly in PGDATA")
-        require(state["port"] == self.port, "the supplied socket port does not match the primary")
         rules = source_rules(state, args.socket_database)
-        digests = self.files("inspect", str(state["loaded_us"])).decode("ascii").splitlines()
-        require(len(digests) == 4 and all(re.fullmatch(r"[0-9a-f]{64}", d) for d in digests), "invalid file snapshot")
         self.check_tls_probe_support()
         current = self.state()
         require(current == state, "PostgreSQL changed while checking source configuration")

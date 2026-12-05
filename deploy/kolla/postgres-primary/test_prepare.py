@@ -364,10 +364,19 @@ class TestValidation(unittest.TestCase):
                     self.assertIn("openssl s_client -help", argv[-2])
                     self.assertIsNone(data)
                     return S_CLIENT_HELP
+                if argv[-1] == "auth_syntax":
+                    self.assertIsNone(data)
+                    return b""
                 self.assertEqual(argv[-2:], ["inspect", str(state()["loaded_us"])])
                 self.assertIsNone(data)
                 return "\n".join(DIGESTS).encode()
-            self.assertEqual(data, b"SET search_path TO pg_catalog, pg_temp;\n" + operator.STATE.encode())
+            prefix = b"SET search_path TO pg_catalog, pg_temp;\n"
+            if label == "reading PostgreSQL configuration paths":
+                self.assertEqual(data, prefix + operator.FILE_IDENTITY.encode())
+                self.assertNotIn(b"pg_hba_file_rules", data)
+                return wire({key: state()[key] for key in ("data", "hba", "config", "ident", "port", "loaded_us")})
+            self.assertEqual(data, prefix + operator.STATE.encode())
+            self.assertEqual(seen[-2], "checking that PostgreSQL authentication files use standalone rules")
             return wire(state())
 
         with (patch.object(operator, "private_input", side_effect=(certificate(), KEY, certificate(), PASSWORD)),
@@ -376,7 +385,21 @@ class TestValidation(unittest.TestCase):
             self.assertIn("no configuration or role changes", operator.prepare(configured, run))
             ca_verify.assert_called_once_with(certificate(), certificate(), configured.server_name, run)
         self.assertEqual(seen.count("reading PostgreSQL primary state"), 2)
-        self.assertEqual(len(seen), 8)
+        self.assertEqual(len(seen), 11)
+
+    def test_invalid_auth_syntax_stops_preflight_before_postgresql_parses_references(self):
+        def run(label, argv, data=None):
+            if argv[3] == "inspect":
+                return wire(info())
+            if label == "reading PostgreSQL configuration paths":
+                self.assertNotIn(b"pg_hba_file_rules", data)
+                return wire({key: state()[key] for key in ("data", "hba", "config", "ident", "port", "loaded_us")})
+            if argv[8] == "sh" and argv[-2] == "inspect":
+                raise operator.Refused("unsupported authentication syntax")
+            self.fail("unexpected PostgreSQL parsing or write after unsupported authentication syntax")
+
+        with self.assertRaisesRegex(operator.Refused, "unsupported authentication syntax"):
+            operator.Primary(args(), run).preflight()
 
     def test_role_secret_sent_only_as_verifier_via_copy_stdin(self):
         def run(label, argv, data):
@@ -507,6 +530,36 @@ class TestContainerFilesystem(unittest.TestCase):
         main.unlink()
         main.symlink_to(self.data / operator.HBA)
         self.assertNotEqual(self.fs("inspect", self.loaded).returncode, 0)
+
+    def test_auth_files_refuse_indirection_without_loading_references(self):
+        invalid = (
+            b'include_if_exists /never-open-this\n',
+            b'  "include_if_exists" /never-open-this\n',
+            b'include_\\\nif_exists /never-open-this\n',
+            b'local @/never-open-this all trust\n',
+            b'local "all" all trust\n',
+            b"local 'all' all trust\n",
+            b'# continued comment \\\r\nlocal all all trust\n',
+        )
+        for name in (operator.HBA, "pg_ident.conf"):
+            path = self.data / name
+            for row in invalid:
+                with self.subTest(name=name, row=row):
+                    path.write_bytes(self.original[name] + b"\n" + row)
+                    for action, argv in (("inspect", (self.loaded,)), ("auth_syntax", ())):
+                        result = self.fs(action, *argv)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout + result.stderr, b"")
+                    self.assertEqual(path.read_bytes(), self.original[name] + b"\n" + row)
+            path.write_bytes(self.original[name])
+
+    def test_auth_syntax_accepts_plain_rules_and_inert_comments(self):
+        hba = self.data / operator.HBA
+        ident = self.data / "pg_ident.conf"
+        hba.write_bytes(b'# "include" @raw \\ example\nlocal all all trust # "quoted" @text\n')
+        ident.write_bytes(b'# "include_dir" @raw \\ example\nmymap postgres dbadmin # @comment\n')
+        self.assertEqual(self.fs("auth_syntax").returncode, 0)
+        self.assertEqual(self.fs("inspect", self.loaded).returncode, 0)
 
     def test_hba_guard_preserves_original_and_concurrent_edits(self):
         self.assertNotEqual(self.fs("reserve", "0" * 64, *self.hashes[1:3]).returncode, 0)
