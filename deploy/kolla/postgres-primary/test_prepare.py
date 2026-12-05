@@ -474,10 +474,21 @@ class TestContainerFilesystem(unittest.TestCase):
             file.write_bytes(data)
             file.chmod(0o600)
         self.loaded = "2000000000000000"
+        self.proc = self.data / "fake-pid1"
+        self.proc.mkdir()
+        self.env = self.proc / "environ"
+        self.env.write_bytes(b"UNRELATED=redacted-fixture\0")
+        postgres = self.proc / "postgres"
+        postgres.touch()
+        postgres.chmod(0o700)
+        (self.proc / "exe").symlink_to(postgres)
+        (self.data / "postmaster.pid").write_text("1\n")
 
     def fs(self, action, *argv, data=b""):
+        env = os.environ | {"PATH": f"{self.proc}:{os.environ['PATH']}"}
         return subprocess.run(["sh", "-c", operator.FS, "primary-files", str(self.data), operator.MARK, operator.TLS,
-                               action, *argv], input=data, capture_output=True, timeout=3, check=False)
+                               str(self.proc), action, *argv], input=data, capture_output=True, env=env,
+                              timeout=3, check=False)
 
     def test_read_only_then_refuse_marker_or_symlink(self):
         before = sorted(self.data.iterdir())
@@ -524,6 +535,30 @@ class TestContainerFilesystem(unittest.TestCase):
         self.assertEqual(self.fs("reload_guard", config, hba, ident).returncode, 0)
         (self.data / "pg_ident.conf").write_bytes(b"# concurrent identity-map edit\n")
         self.assertNotEqual(self.fs("reload_guard", config, hba, ident).returncode, 0)
+
+    def test_postmaster_environment_is_checked_without_disclosing_it(self):
+        hba, _, config, ident = self.hashes
+        for failure in (b"LANGUAGE=de\0", b"LANGUAGE=\n\0", b"LANGUAGE=\0LANGUAGE=ko\0", None):
+            with self.subTest(failure=failure):
+                if failure is None:
+                    self.env.unlink()
+                else:
+                    self.env.write_bytes(b"UNRELATED=redacted-fixture\0" + failure)
+                for action, arguments in (("inspect", (self.loaded,)), ("reload_guard", (config, hba, ident)),
+                                          ("reserve", self.hashes[:3])):
+                    result = self.fs(action, *arguments)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout + result.stderr, b"")
+                self.assertFalse((self.data / operator.TLS).exists())
+        self.env.write_bytes(b"LANGUAGE=\0UNRELATED=redacted-fixture\0")
+        self.assertEqual(self.fs("inspect", self.loaded).returncode, 0)
+        self.assertEqual(self.fs("reload_guard", config, hba, ident).returncode, 0)
+        (self.data / "postmaster.pid").write_text("42\n")
+        self.assertNotEqual(self.fs("inspect", self.loaded).returncode, 0)
+        (self.data / "postmaster.pid").write_text("1\n")
+        (self.proc / "exe").unlink()
+        (self.proc / "exe").symlink_to("/bin/sh")
+        self.assertNotEqual(self.fs("inspect", self.loaded).returncode, 0)
 
 
 if __name__ == "__main__":

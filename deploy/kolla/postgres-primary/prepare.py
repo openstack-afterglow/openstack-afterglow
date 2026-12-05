@@ -493,8 +493,8 @@ FS = r'''
 set -eu
 export LC_ALL=C
 umask 077
-pgdata=$1 marker=$2 tls=$3
-shift 3
+pgdata=$1 marker=$2 tls=$3 proc_pid1=$4
+shift 4
 cd "$pgdata"
 valid() {
     test -f "$1" && test ! -L "$1" && test "$(stat -c %h "$1")" = 1 \
@@ -507,6 +507,27 @@ absent() { test ! -e "$1" && test ! -L "$1"; }
 root_ok() {
     test "$(pwd -P)" = "$pgdata" && test "$(stat -c %u .)" = "$(id -u)" || return 1
     case "$(stat -c %a .)" in 700|750) ;; *) return 1 ;; esac
+}
+postmaster_environment() {
+    test -f postmaster.pid && test ! -L postmaster.pid || return 1
+    IFS= read -r postmaster_pid < postmaster.pid || return 1
+    test "$postmaster_pid" = 1 || return 1
+    postgres=$(command -v postgres) || return 1
+    test "$proc_pid1/exe" -ef "$postgres" || return 1
+    # Check only whether a NUL-separated LANGUAGE entry has any value, even a newline.
+    # The sentinel distinguishes end-of-file from an unreadable or failed procfs read.
+    { od -An -v -tx1 < "$proc_pid1/environ" && printf '%s\n' end_of_environment; } 2>/dev/null |
+        awk '
+            $0 == "end_of_environment" { complete = 1; next }
+            {
+                for (i = 1; i <= NF; i++) {
+                    if ($i == "00") { prefix = ""; count = 0 }
+                    else if (count < 9) { prefix = prefix $i; count++ }
+                    else if (prefix == "4c414e47554147453d") { nonempty_language = 1 }
+                }
+            }
+            END { exit !(complete && !nonempty_language) }
+        '
 }
 replace_hba() {
     expected=$1 proposed=$2
@@ -525,6 +546,7 @@ replace_hba() {
 root_ok
 case "$1" in
     inspect)
+        postmaster_environment
         absent "$marker"
         absent "$tls"
         for leftover in ./.afterglow-hba.*; do absent "$leftover"; done
@@ -555,6 +577,7 @@ case "$1" in
         command -v openssl >/dev/null
         ;;
     reserve)
+        postmaster_environment
         check pg_hba.conf "$2"
         check postgresql.auto.conf "$3"
         check postgresql.conf "$4"
@@ -584,15 +607,18 @@ case "$1" in
         check pg_hba.conf "$2"
         ;;
     reload_guard)
+        postmaster_environment
         check postgresql.conf "$2"
         check pg_hba.conf "$3"
         check pg_ident.conf "$4"
         ;;
     install)
+        postmaster_environment
         check postgresql.conf "$4"
         replace_hba "$2" "$3"
         ;;
     restore)
+        postmaster_environment
         if check pg_hba.conf "$2"; then exit 0; fi
         replace_hba "$3" "$2"
         ;;
@@ -645,8 +671,9 @@ class Primary:
         return self.sql("reading PostgreSQL primary state", STATE)
 
     def files(self, action, *arguments, data=None):
-        label = "checking file identities, permissions, TLS directory and marker" if action == "inspect" else f"file operation {action}"
-        return self.run(label, self.exec("sh", "-c", FS, "primary-files", self.pgdata, MARK, TLS,
+        label = ("checking PostgreSQL PID 1, diagnostic environment and source files" if action == "inspect"
+                 else f"file operation {action}")
+        return self.run(label, self.exec("sh", "-c", FS, "primary-files", self.pgdata, MARK, TLS, "/proc/1",
                                         action, *arguments), data)
 
     def preflight(self):
