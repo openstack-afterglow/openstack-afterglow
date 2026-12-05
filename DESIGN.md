@@ -766,7 +766,7 @@ Type is declared in `rem` rather than arbitrary `text-[Npx]` values, and every n
 
 ## Explicit appearance and paired-theme acceptance
 
-ThemeSelect replaces console/docs cyclic buttons with light/dark/system choices, current check and resolved system outcome. Native details, Arrow/Home/End, Escape/outside/Tab dismissal and focus restoration reuse LocaleSelect conventions. Media changes update resolved system appearance without changing the stored preference; obsolete cycle API is removed.
+ThemeSelect replaces console/docs cyclic buttons with light/dark/system choices, current check and resolved system outcome. Native details, Arrow/Home/End, Escape/outside/Tab dismissal and focus restoration reuse LocaleSelect conventions. Media changes update resolved system appearance without changing the stored preference; obsolete cycle API is removed. Below 768px (`SYSTEM_THEME_ONLY_QUERY`) there is no theme control: ThemeSelect is hidden in the entry bar and docs header, the console profile menu omits its dark switch, and the page always follows the device's light/dark setting (`effectiveTheme` = `system`). A stored light/dark choice is kept and applies again on wider screens.
 
 Verify the same instance reference in both themes, white editable versus gray readonly/disabled controls, hover/selection/focus, actual state-text/wash contrast and200% zoom. Charts use weak area fills, distinct strokes and12px-or-larger axes/legends with accessible source data. Light topology uses a white board, weak grid/zones, ownership-first domain/project disclosures, selected direct-neighbor emphasis and low-zoom count summaries. Ownership never establishes connectivity.
 

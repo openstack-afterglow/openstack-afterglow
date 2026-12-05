@@ -74,6 +74,8 @@
 
 <style>
 	.theme-select { position: relative; flex-shrink: 0; }
+	/* Phones follow the system theme (stores/theme.ts SYSTEM_THEME_ONLY_QUERY), so the control is not shown. */
+	@media (max-width: 767px) { .theme-select { display: none; } }
 	.theme-trigger { display: flex; width: 2.75rem; height: 2.75rem; align-items: center; justify-content: center; list-style: none; cursor: pointer; border-radius: var(--radius-md); color: var(--color-ink-2); transition: color var(--motion-duration-fast), background-color var(--motion-duration-fast); }
 	.theme-trigger::-webkit-details-marker { display: none; }
 	svg { width: 1rem; height: 1rem; flex-shrink: 0; }

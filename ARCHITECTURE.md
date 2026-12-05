@@ -337,7 +337,7 @@ MCP 볼륨 백업 도구(`afterglow_volume_backup_get`·`_list`와 삭제 미리
 
 콘솔 정보 위계 변경은 공통 `AutoRefreshControl`의 한 select, `ResourceIdentifier`, 문맥별 StatusChip, semantic editable/input과 light/dark token·typography·row/control geometry를 재사용한다. 인스턴스·네트워크·볼륨은 compact 요약→도구→표/카드→하단 페이지를 우선하며 추이는 접힘/용량 분석으로 옮긴다. Complete-project 배열의 표시 paging과 관리자 native marker paging은 별개로 유지하고 필터/page 변경은 숨겨진 선택을 제거한다. 기존 shared 상세 경로/권한·mutation fence를 새 표시 구조로 대체하지 않는다.
 
-`ConsoleNavigation`은 기능별 localized metadata를 sidebar/drawer/command palette에서 공유한다. Global drawer의 기본 제공 visible overview는 항상 펼친 Hub로 맨 위에 두고 그 아래에는 현재 보이는 catalog와 교차한 계정/home UUID·user/admin별 display-only 즐겨찾기를 노출한다. Hub를 중복 추가하거나 숨기지 않으며 recent는 Hub 위에 나타나지 않는다. 관리자·사용자의 모든 서비스 catalog는 초기·재열기·actor 변경에서 펼쳐 카테고리를 노출하고 개별 group 하위 목적지만 접힘으로 시작한다. 검색·명시 토글은 유지한다. 이 기본 노출/즐겨찾기 명칭 수정은 display state만 바꾸며 API·권한·schema·설정·서비스 구조에는 영향 없다. Contextual service sidebar·compact rail·mobile focus/권한/service/beta gating은 유지하며 기존 `pinned` 저장 path가 권위가 되지 않는다. `ThemeSelect`는 explicit light/dark/system과 OS 적용 결과를 제공하며 기존 resolvedTheme listener를 재사용한다. Cloud Shell의 xterm/socket과 Drover의 조회 오류·native summary/disclosure 경계는 그대로다.
+`ConsoleNavigation`은 기능별 localized metadata를 sidebar/drawer/command palette에서 공유한다. Global drawer의 기본 제공 visible overview는 항상 펼친 Hub로 맨 위에 두고 그 아래에는 현재 보이는 catalog와 교차한 계정/home UUID·user/admin별 display-only 즐겨찾기를 노출한다. Hub를 중복 추가하거나 숨기지 않으며 recent는 Hub 위에 나타나지 않는다. 관리자·사용자의 모든 서비스 catalog는 초기·재열기·actor 변경에서 펼쳐 카테고리를 노출하고 개별 group 하위 목적지만 접힘으로 시작한다. 검색·명시 토글은 유지한다. 이 기본 노출/즐겨찾기 명칭 수정은 display state만 바꾸며 API·권한·schema·설정·서비스 구조에는 영향 없다. Contextual service sidebar·compact rail·mobile focus/권한/service/beta gating은 유지하며 기존 `pinned` 저장 path가 권위가 되지 않는다. `ThemeSelect`는 explicit light/dark/system과 OS 적용 결과를 제공하며 기존 resolvedTheme listener를 재사용한다. 768px 미만(`stores/theme.ts` `SYSTEM_THEME_ONLY_QUERY`, 2026-12-05)에서는 `themeFollowsSystemOnly`가 true가 되어 `effectiveTheme`이 `system`으로 고정되고 `resolvedTheme`은 OS 설정만 따른다. 저장된 `afterglow_theme`은 지우지 않아 넓은 화면에서 다시 적용된다. 같은 폭에서 `ThemeSelect`(entry bar·docs)는 CSS로 숨고 `HeaderAccountControls` 프로필 메뉴의 다크 모드 스위치는 렌더링하지 않는다. Cloud Shell의 xterm/socket과 Drover의 조회 오류·native summary/disclosure 경계는 그대로다.
 
 Dashboard의 loading/ready/empty/error는 같은 CPU·메모리·filesystem slot과 recent/aside grid를 유지한다. 성공한 empty inventory/alerts/reminders는 background poll에서 skeleton으로 교체하지 않으며 첫 조회와 실패를 구분한다. Onboarding은 recent slot 안에서 인스턴스 페이지로 이동한다. 공통 sidebar/drawer는 생성 action을 소유하지 않고 parent 탐색인 모든 서비스와 동일 backup glyph를 재사용한다. VM tutorial은 실제 instance-page 생성 버튼과 완료 후 현재 inventory를 기다린다.
 
@@ -2336,9 +2336,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ad9762067ccff96e1d4c4f7df3fced6f4e41f1bfdbb43c602ef8a67ea4ca8221",
-  "reviewed_at": "2026-12-05T08:33:41Z",
-  "summary": "Entry stages share one viewport scale frame for the Afterglow ring and glyphs, centre-anchored columns and a shared clock"
+  "source_sha256": "73a07bff6cada0b4e9cde5c67f4f8accba7fe5972ac3f8ba32f01a498fc3f91c",
+  "reviewed_at": "2026-12-05T12:14:30Z",
+  "summary": "Phones follow the system theme: theme controls hidden below 768px, stored preference kept for wider screens"
 }
 ```
 <!-- architecture-review:end -->

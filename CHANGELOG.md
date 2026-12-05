@@ -9,6 +9,8 @@
 
 ### Changed
 
+- 모바일(768px 미만)에서는 우측 상단 색상 테마 버튼과 프로필 메뉴의 다크 모드 스위치를 표시하지 않고, 항상 기기의 라이트·다크 설정(시스템 테마)을 따릅니다. 넓은 화면에서 고른 테마는 그대로 저장되어 넓은 화면에서 다시 적용됩니다.
+- On phones (below 768px) the top-right color theme button and the profile menu's dark mode switch are hidden, and the page always follows the device's light/dark setting (system theme). A theme chosen on a wider screen stays saved and applies again there.
 - 메인·로그인·콘솔 진입 화면의 원과 문자 크기가 화면 크기에 맞춰 자연스럽게 커지고 작아지며, 화면 비율이 달라도 세 화면에서 같은 크기·같은 순간으로 그려집니다. 넓은 화면은 같은 그림의 양옆을 더 보여 줄 뿐입니다.
 - The ring and glyphs on the landing, login and console entry screens now grow and shrink smoothly with the viewport and are drawn at the same size and moment on all three at any aspect ratio; a wider screen only shows more of the same picture at the sides.
 

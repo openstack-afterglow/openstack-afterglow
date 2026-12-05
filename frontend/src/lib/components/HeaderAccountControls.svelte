@@ -2,7 +2,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import { page } from '$app/stores';
 	import ProfileImage from '$lib/components/account/ProfileImage.svelte';
-	import { theme, resolvedTheme } from '$lib/stores/theme';
+	import { theme, resolvedTheme, themeFollowsSystemOnly } from '$lib/stores/theme';
 	import { t } from '$lib/i18n/ns/shell';
 	import { t as tn } from '$lib/i18n/ns/nav';
 	import { t as tAccount } from '$lib/i18n/ns/account';
@@ -181,6 +181,8 @@
 						{/if}
 					</a>
 				{/each}
+				<!-- Phones follow the system theme (stores/theme.ts), so there is no switch to offer there. -->
+				{#if !$themeFollowsSystemOnly}
 				<button
 					type="button"
 					role="menuitemcheckbox"
@@ -196,6 +198,7 @@
 						<span class="absolute top-0.5 size-3.5 rounded-full bg-surface-raised shadow-sm transition-[left] motion-reduce:transition-none {dark ? 'left-[1.125rem]' : 'left-0.5'}"></span>
 					</span>
 				</button>
+				{/if}
 				<div role="separator" class="my-1 border-t border-line"></div>
 				<button
 					type="button"
