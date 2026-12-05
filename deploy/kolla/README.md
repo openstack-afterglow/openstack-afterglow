@@ -738,6 +738,32 @@ frontend through Kolla's default router branch. That route forwards only to the
 backend's `/api/v1/install/*` endpoints through `BACKEND_INTERNAL_ORIGIN`, so no
 HAProxy rule is needed.
 
+### Exact-Host External Frontend Override
+
+Kolla's stock single external frontend (`haproxy_external_frontend.cfg.j2`) picks the
+backend with `map_dom`, which matches by domain suffix. An apex entry such as the
+Alertmanager hostname `dmslab.re.kr` then captures every public subdomain whose map
+entry sits after it (the 2026-11-20 ingress incident). The stock template cannot be
+configured to avoid this, so DMS Lab uses
+[`config/haproxy/services.d/external-frontend.cfg`](config/haproxy/services.d/external-frontend.cfg),
+a Jinja override that matches the complete hostname (`field(1,:)` plus `map_str`) and
+falls back to `afterglow-public_back` when the Afterglow public route and frontend
+are enabled.
+
+Install it on the deployment host as
+`/etc/kolla/config/haproxy/services.d/external-frontend.cfg`. Kolla's `loadbalancer`
+config first renders the stock file and then copies every
+`config/haproxy/services.d/*.cfg` over it under the same name, so the override wins
+on every run. A check-mode (`-C -D`) run therefore reports the stock task as
+`changed` while the override task is `ok`; that is an artifact of check mode, not a
+pending change. The final file must be identical to the deployed one. Kolla restarts
+HAProxy only when its compared configuration changes, which happens once after the
+override or another `services.d` file really changes.
+
+After editing the override, confirm on a controller that
+`docker exec haproxy grep map_str /etc/haproxy/services.d/external-frontend.cfg`
+matches and that every enabled public hostname still reaches its own backend.
+
 ### Lumen PostgreSQL Mode
 
 `lumen_postgres_mode` is an explicit mutually exclusive choice for Lumen's LangGraph checkpointer:
