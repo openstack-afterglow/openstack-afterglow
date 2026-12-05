@@ -2,7 +2,7 @@ import { cleanup, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import AfterglowOrbit from '../AfterglowOrbit.svelte';
-import { afterglowGeometry, createAfterglowScene } from '../afterglowLoadingScene';
+import { afterglowCell, afterglowColumnRange, afterglowGeometry, createAfterglowScene } from '../afterglowLoadingScene';
 
 let hidden: boolean;
 let intersect: IntersectionObserverCallback;
@@ -207,5 +207,63 @@ describe('authored Afterglow glyph scene', () => {
 		expect(container.querySelector('.afterglow-orbit')?.getAttribute('data-renderer')).toBe('fallback');
 		expect(frames.size).toBe(0);
 		expect(ongeometry).toHaveBeenCalledWith(afterglowGeometry(320, 480));
+	});
+});
+
+describe('shared entry scale frame', () => {
+	const glyphs = () => vi.mocked(context.fillText).mock.calls.map(([character, x, y]) => ({ character: String(character), x: Number(x), y: Number(y) }));
+
+	it('sizes the ring from the basis frame, uncapped, and keeps the fixed cap only for box-sized scenes', () => {
+		const frame = { width: 720, height: 836 };
+		expect(afterglowGeometry(1440, 836, frame).radius).toBe(afterglowGeometry(720, 836, frame).radius);
+		expect(afterglowGeometry(1440, 836, frame).radius).toBe(180);
+		expect(afterglowGeometry(2800, 1376, { width: 1527, height: 1376 }).radius).toBeCloseTo(1376 * .218);
+		expect(afterglowGeometry(2800, 1376).radius).toBe(235);
+		expect(afterglowCell(2560, { width: 1396, height: 1016 })).toBe(afterglowCell(1396, { width: 1396, height: 1016 }));
+	});
+
+	it('numbers glyph columns from the centre so a narrower stage is a centre crop of a wider one', () => {
+		const wide = afterglowColumnRange(1440, 7);
+		const narrow = afterglowColumnRange(720, 7);
+		expect(wide.first).toBe(-wide.last);
+		expect(narrow.first).toBeGreaterThanOrEqual(wide.first);
+		expect(narrow.last).toBeLessThanOrEqual(wide.last);
+
+		const canvas = document.createElement('canvas');
+		const host = document.createElement('span');
+		const scene = createAfterglowScene(canvas, host)!;
+		const frame = { width: 720, height: 836 };
+		const central = (width: number) => {
+			vi.mocked(context.fillText).mockClear();
+			scene.resize(width, 836, 1, frame);
+			scene.draw(12.5);
+			return glyphs()
+				.map((glyph) => ({ ...glyph, x: Math.round((glyph.x - width / 2) * 100) / 100 }))
+				.filter((glyph) => Math.abs(glyph.x) < 300)
+				.map((glyph) => `${glyph.character}@${glyph.x},${glyph.y}`)
+				.sort();
+		};
+		const fromWide = central(1440);
+		expect(fromWide.length).toBeGreaterThan(0);
+		const fromNarrow = central(720);
+		expect(fromNarrow).toEqual(fromWide);
+	});
+
+	it('measures the host-declared frame and reads the page clock when asked', () => {
+		vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+			return (this.classList.contains('afterglow-orbit__basis') ? { width: 160, height: 480 } : { width: 320, height: 480 }) as DOMRect;
+		});
+		vi.spyOn(performance, 'now').mockReturnValue(12_000);
+		const ongeometry = vi.fn();
+		render(AfterglowOrbit, { basis: true, sharedClock: true, ongeometry });
+		expect(ongeometry).toHaveBeenLastCalledWith(afterglowGeometry(320, 480, { width: 160, height: 480 }));
+		const shared = glyphs();
+		cleanup(); vi.mocked(context.fillText).mockClear();
+		render(AfterglowOrbit, { basis: true });
+		const ownClock = glyphs();
+		cleanup(); vi.mocked(context.fillText).mockClear();
+		render(AfterglowOrbit, { basis: true, sharedClock: true });
+		expect(glyphs()).toEqual(shared);
+		expect(ownClock).not.toEqual(shared);
 	});
 });

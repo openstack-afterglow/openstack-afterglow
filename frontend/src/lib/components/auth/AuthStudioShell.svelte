@@ -68,6 +68,7 @@
 		background: var(--color-surface-canvas);
 		color: var(--color-ink-0);
 	}
+	/* Column split mirrors `--entry-stage-narrow-width` (layout.css), the stage artwork's scale frame. */
 	.auth-layout { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; min-width: 0; height: 100%; }
 	.auth-identity { position: relative; min-width: 0; min-height: 0; }
 

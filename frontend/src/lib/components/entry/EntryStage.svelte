@@ -30,7 +30,7 @@
 </script>
 
 <div class="entry-stage" {...rest}>
-	<AfterglowOrbit active={motion} {interactive} />
+	<AfterglowOrbit active={motion} {interactive} basis sharedClock />
 	<div class="entry-stage-bar">
 		<span class="entry-stage-signature" aria-hidden="true"><i></i>{t('landing.story.hero.signature')}</span>
 		{#if motionToggle}
@@ -64,6 +64,11 @@
 		background: var(--afterglow-artwork-base);
 		color: var(--afterglow-artwork-ink);
 		font-family: var(--font-sans);
+		/* One scale frame for every entry stage: the narrowest stage width the layout shows at this viewport
+		   (layout.css) and the stage height. The ring and glyphs size from it, so landing, login and console
+		   entry draw the same picture at any ratio and a wider stage only reveals more of it at the sides. */
+		--afterglow-basis-width: var(--entry-stage-narrow-width);
+		--afterglow-basis-height: calc(100dvh - var(--entry-nav-height));
 	}
 	.entry-stage-bar, .entry-stage-footer {
 		position: absolute;

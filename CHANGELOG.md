@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 메인·로그인·콘솔 진입 화면의 원과 문자 크기가 화면 크기에 맞춰 자연스럽게 커지고 작아지며, 화면 비율이 달라도 세 화면에서 같은 크기·같은 순간으로 그려집니다. 넓은 화면은 같은 그림의 양옆을 더 보여 줄 뿐입니다.
+- The ring and glyphs on the landing, login and console entry screens now grow and shrink smoothly with the viewport and are drawn at the same size and moment on all three at any aspect ratio; a wider screen only shows more of the same picture at the sides.
+
 ## [1.33.0] - 2026-12-04 (UTC)
 
 ### Added
