@@ -100,9 +100,10 @@ def arguments(argv):
     parser.add_argument("--password-file", required=True, help="0600 file; 20–256 printable ASCII characters")
     parser.add_argument("--receipt-dir", required=True, help="fresh root-owned 0700 host directory outside PGDATA")
     parser.add_argument("--exclusive-config", action="store_true",
-                        help="confirm exclusive control of configuration edits, reloads, and creation or DDL of the dedicated role")
+                        help="required for both modes: confirm no concurrent configuration edits, reloads, "
+                             "or DDL affecting the dedicated role; does not acquire a lock")
     args = parser.parse_args(argv)
-    require(args.mode != "apply" or args.exclusive_config, "apply requires --exclusive-config during the entire operation")
+    require(args.exclusive_config, "dry-run and apply require --exclusive-config during the entire operation")
     require(re.fullmatch(IMAGE, args.expected_image), "expected image must be an immutable image content ID")
     require(re.fullmatch(r"[1-9][0-9]{0,19}", args.system_identifier)
             and int(args.system_identifier) < 2**64, "invalid PostgreSQL system identifier")
@@ -520,7 +521,7 @@ auth_syntax() {
                 # PostgreSQL joins physical lines before interpreting comments.
                 if (line ~ /\\[[:space:]]*$/) exit 1
                 sub(/#.*/, "", line)
-                sub(/^[[:space:]]+/, "", line)
+                sub(/^[[:space:],]+/, "", line)
                 if (tolower(line) ~ /^include/ || index(line, "@") || index(line, "\\") ||
                     index(line, sprintf("%c", 34)) || index(line, sprintf("%c", 39))) exit 1
             }

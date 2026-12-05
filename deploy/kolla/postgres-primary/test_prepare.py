@@ -39,8 +39,8 @@ def certificate(ip=b"\x0a\x14\x00\x0b", dns=b"primary.example"):
     return b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(fixture) + b"\n-----END CERTIFICATE-----\n"
 
 
-def args(mode="dry-run", *extra):
-    options = ["--exclusive-config"] if mode == "apply" else []
+def args(mode="dry-run", *extra, exclusive=True):
+    options = ["--exclusive-config"] if exclusive else []
     return operator.arguments([mode, "--container", "primary", "--expected-image", IMAGE, "--volume", "existing",
                                "--system-identifier", SYSTEM, "--socket-user", "postgres", "--socket-database", "postgres",
                                "--server-name", "10.20.0.11", "--replica", PEERS[0], "--replica", PEERS[1],
@@ -82,6 +82,13 @@ def wire(value):
 
 
 class TestValidation(unittest.TestCase):
+    def test_both_modes_require_operator_exclusivity(self):
+        for mode in ("dry-run", "apply"):
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(operator.Refused, "require --exclusive-config"):
+                    args(mode, exclusive=False)
+                self.assertTrue(args(mode).exclusive_config)
+
     def test_exact_distinct_unicast_ipv4(self):
         self.assertEqual(operator.ipv4_pair(PEERS), PEERS)
         for peer in (PEERS[0], "10.20.0.13", "10.20.0.0/24", "::1/32", "127.0.0.1/32", "255.255.255.255/32",
@@ -534,6 +541,7 @@ class TestContainerFilesystem(unittest.TestCase):
     def test_auth_files_refuse_indirection_without_loading_references(self):
         invalid = (
             b'include_if_exists /never-open-this\n',
+            b' , , include_if_exists /never-open-this\n',
             b'  "include_if_exists" /never-open-this\n',
             b'include_\\\nif_exists /never-open-this\n',
             b'local @/never-open-this all trust\n',

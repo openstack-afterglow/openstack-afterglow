@@ -6,10 +6,10 @@ Before applying, verify a recoverable backup and the exact primary container, im
 
 Exclude other configuration writers, reloads, and creation or modification of the dedicated replication role for the entire operation. `--exclusive-config` records that operator precondition; it is not a distributed lock and cannot stop an uncooperative administrator. The operator must also prevent a concurrent Kolla deployment.
 
-Run the same arguments first with `dry-run`, then with `apply --exclusive-config`:
+Run the same arguments first with `dry-run --exclusive-config`, then with `apply --exclusive-config`:
 
 ```sh
-sudo python3 deploy/kolla/postgres-primary/prepare.py dry-run \
+sudo python3 deploy/kolla/postgres-primary/prepare.py dry-run --exclusive-config \
   --container "$PG_CONTAINER" --expected-image "$PG_IMAGE_ID" \
   --volume "$PG_VOLUME" --system-identifier "$PG_SYSTEM_ID" \
   --socket-user "$PG_ADMIN_USER" --socket-database "$PG_DATABASE" \
