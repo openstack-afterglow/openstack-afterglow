@@ -7,8 +7,21 @@
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-05 (UTC)
+
+### Added
+
+- GPU 게스트용 DCGM 설치 스크립트를 Afterglow와 같은 주소의 `/install-gpu-monitoring.sh`로 내려받을 수 있습니다. Ubuntu 22.04/24.04에서 GPU 모델·드라이버 상태를 확인하고 DCGM 4와 exporter를 설치하며, 기존 DCGM 3 패키지는 `--migrate-dcgm`을 지정해야 교체합니다.
+- Added the GPU guest DCGM installer, downloadable from the same origin at `/install-gpu-monitoring.sh`. On Ubuntu 22.04/24.04 it checks the GPU model and driver health, installs DCGM 4 and the exporter, and replaces legacy DCGM 3 packages only when `--migrate-dcgm` is given.
+- GPU 인스턴스 Grafana 대시보드를 Helm과 Kubernetes `grafana-dashboards` ConfigMap에 함께 제공합니다.
+- The GPU instance Grafana dashboard is now packaged in both the Helm chart and the Kubernetes `grafana-dashboards` ConfigMap.
+- Lumen PostgreSQL 운영자용 도구를 추가했습니다. 기존 primary에 TLS와 복제 전용 계정을 준비하고, 서로 다른 두 컨트롤러에 비동기 standby를 만듭니다. 운영자가 직접 실행하는 도구이며 Kolla `reconfigure`가 적용하지 않고, 자동 승격과 애플리케이션 경로 전환은 포함하지 않습니다.
+- Added operator tooling for Lumen PostgreSQL: it prepares TLS and a dedicated replication role on the existing primary and creates asynchronous standbys on two different controllers. It is run by an operator, is not applied by Kolla `reconfigure`, and includes no automatic promotion or application routing change.
+
 ### Changed
 
+- Prometheus 서비스 디스커버리가 Nova UUID를 `instance_id` 라벨로 전달하고, Helm의 수집 주소는 `/api/v1/sd/prometheus/targets`를 사용합니다. 인스턴스 지표 API는 기존 DCGM 카운터와 비율·바이트 카운터를 모두 인식합니다.
+- Prometheus service discovery now passes the Nova UUID as the `instance_id` label, and Helm scrapes `/api/v1/sd/prometheus/targets`. The instance metrics API accepts both legacy and ratio/byte DCGM counters.
 - 모바일(768px 미만)에서는 우측 상단 색상 테마 버튼과 프로필 메뉴의 다크 모드 스위치를 표시하지 않고, 항상 기기의 라이트·다크 설정(시스템 테마)을 따릅니다. 넓은 화면에서 고른 테마는 그대로 저장되어 넓은 화면에서 다시 적용됩니다.
 - On phones (below 768px) the top-right color theme button and the profile menu's dark mode switch are hidden, and the page always follows the device's light/dark setting (system theme). A theme chosen on a wider screen stays saved and applies again there.
 - 메인·로그인·콘솔 진입 화면의 원과 문자 크기가 화면 크기에 맞춰 자연스럽게 커지고 작아지며, 화면 비율이 달라도 세 화면에서 같은 크기·같은 순간으로 그려집니다. 넓은 화면은 같은 그림의 양옆을 더 보여 줄 뿐입니다.

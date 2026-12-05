@@ -153,6 +153,8 @@ API/standalone worker는 `utils/structured_logging.py`의 public `JSONFormatter/
 
 Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승인 변경을 발행한다. 사용 기간 승인 API의 신규 writer에는 SQL111의 additive `approval` 열이 필요하며 구형 도메인 검토 writer와 새 시스템 검토 writer의 혼용은 지원하지 않는다. 복구 지점·schema 선행 조건과 기존 Kolla 운영 경계는 [배포 가이드](docs/deployment.md#인스턴스-사용-일정-운영-source-only)를 따른다. 이 항목은 운영 배포 결과가 아니다.
 
+Afterglow 1.34.0은 GPU 게스트 DCGM 설치 스크립트(`frontend/static/install-gpu-monitoring.sh`, adapter-node가 `build/client`에서 SSR hook 이전에 제공)·Prometheus SD의 Nova `instance_id` 라벨과 `/api/v1/sd` 수집 경로·인스턴스 지표의 기존/비율·바이트 DCGM 카운터 수용·Helm 및 Kubernetes GPU 대시보드 번들, Lumen PostgreSQL 운영자 전용 standby 도구(`deploy/kolla/postgres-primary`, `postgres-standbys`), 모바일 시스템 테마와 진입 화면 공통 scale frame을 발행한다. 새 SQL migration은 없고(마지막은 111) Kolla `reconfigure`는 standby 도구를 적용하지 않으며 자동 승격·애플리케이션 DB 경로 전환은 포함하지 않는다. 이 항목은 운영 배포를 기록하지 않는다.
+
 Notion worker 종료는 dependency timeout의 일시적 `Task.cancelling()` 상태를 shutdown 요청으로 간주하지 않는다. 각 drain이 자기 취소를 한 번 요청하고 실제 HTTP/SDK 완료까지 shield한 뒤 target/output lease를 해제한다. 공통 dispatcher cleanup은 진입 전 pending 취소와 cleanup 중 취소를 모두 호출자에게 전달하되 자식만 취소된 경우와 구분한다. 이 수정은 새 background role/schema·토큰 권위 cache·운영 설정을 추가하지 않는다.
 
 `PRODUCT.md`는 사용자 확인을 거친 범용 클라우드 소비자 우선·클라우드/AI 통합 workspace라는 제품 맥락을 기록하며 구현 정본이나 `DESIGN.md`의 시각 권위를 대체하지 않는다. `.impeccable/config.json`은 랜딩·쇼케이스의 image-first 제작 기본값만, `frontend/.impeccable/live/config.json`은 SvelteKit live entry만 소유한다. Live injection은 init에서 실행하지 않는다. 승인된 개발 CSP 예외는 정확히 `http://localhost:8400`이다. `svelte.config.js`의 development-only script source와 `hooks.server.ts`의 `$app/environment.dev` script/connect source에만 추가하고 nonce/hash·기존 runtime API/WebSocket origins와 production CSP는 보존한다. Backend/API·권한·DB/schema·배포 topology에는 영향이 없다.
@@ -2341,9 +2343,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "15770c9cc8151d34c9d6fde75440f30785bc82b22a37618aa3e492cbfe65340a",
-  "reviewed_at": "2026-12-05T14:20:41Z",
-  "summary": "GPU guest monitoring reviewed against source: canonical installer served from frontend/static via adapter-node before SSR hooks, Prometheus SD exposes Nova instance_id on /api/v1/sd, instance metrics accept legacy and ratio/byte DCGM counters, and the GPU dashboard is packaged into Helm and the single Kubernetes grafana-dashboards ConfigMap. Lumen PostgreSQL standby tooling is unchanged."
+  "source_sha256": "c06c2229a8334e8ddd61e5168970018d8c8f794a48167dcafcdf5befdacc19e2",
+  "reviewed_at": "2026-12-05T15:24:52Z",
+  "summary": "Afterglow 1.34.0 metadata release reviewed against source: package, lock and Helm versions synchronized to 1.34.0; ARCHITECTURE.md records what the release publishes (GPU guest installer and dashboard bundle, Prometheus SD instance_id on /api/v1/sd, DCGM counter variants, operator-only Lumen PostgreSQL standby tooling, mobile system theme and entry scale frame); no new SQL migration, topology, or runtime authority."
 }
 ```
 <!-- architecture-review:end -->
