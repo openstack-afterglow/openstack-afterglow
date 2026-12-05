@@ -2337,9 +2337,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "73a07bff6cada0b4e9cde5c67f4f8accba7fe5972ac3f8ba32f01a498fc3f91c",
-  "reviewed_at": "2026-12-05T12:14:30Z",
-  "summary": "Phones follow the system theme: theme controls hidden below 768px, stored preference kept for wider screens"
+  "source_sha256": "ff80ec1b21908bba39dddd60ec53c400979222e94785a01dc517c25f60c58120",
+  "reviewed_at": "2026-12-05T13:10:11Z",
+  "summary": "Lumen PostgreSQL primary preparation and two-standby tooling reviewed against source after rebasing onto frontend theme and entry-artwork commits: ARCHITECTURE.md records the TLS/replication-role helper, verify-full streaming, loopback standbys, unchanged application DSN, and deferred promotion/routing; no structure change from the exclusive-config guard."
 }
 ```
 <!-- architecture-review:end -->
