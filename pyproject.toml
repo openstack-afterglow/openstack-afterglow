@@ -45,6 +45,8 @@ include = ["/share/afterglow/kolla/**"]
 "deploy/kolla/patch_stock_site.py" = "share/afterglow/kolla/patch_stock_site.py"
 "deploy/kolla/operator/pyproject.toml" = "share/afterglow/kolla/operator/pyproject.toml"
 "deploy/kolla/operator/uv.lock" = "share/afterglow/kolla/operator/uv.lock"
+"deploy/kolla/postgres-primary" = "share/afterglow/kolla/postgres-primary"
+"deploy/kolla/postgres-standbys" = "share/afterglow/kolla/postgres-standbys"
 "deploy/kolla/operator/README.md" = "share/afterglow/kolla/operator/README.md"
 "deploy/kolla/operator/afterglow_kolla_operator" = "share/afterglow/kolla/operator/afterglow_kolla_operator"
 
@@ -72,4 +74,6 @@ include = [
     "/deploy/kolla/operator/uv.lock",
     "/deploy/kolla/operator/README.md",
     "/deploy/kolla/operator/afterglow_kolla_operator/**",
+    "/deploy/kolla/postgres-primary/**",
+    "/deploy/kolla/postgres-standbys/**",
 ]
