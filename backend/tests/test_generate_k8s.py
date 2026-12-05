@@ -1,5 +1,6 @@
 """generate_k8s.py 단위 테스트."""
 
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -912,3 +913,23 @@ def test_auth_absent_adds_no_secret_keys_or_workload_patches():
     assert "auth" not in tomllib.loads(configmap["data"]["afterglow.conf"])
     assert not any(key.startswith("AUTH__") for key in secret["stringData"])
     assert "patches" not in yaml.safe_load(artifacts["kustomization.yaml"])
+
+
+def test_render_artifacts_includes_gpu_dashboard_in_existing_configmap():
+    cfg = {"app": {"secret_key": "0123456789abcdef0123456789abcdef"}}
+    artifacts = render_artifacts(cfg)
+
+    configmap = yaml.safe_load(artifacts["monitoring/grafana/configmap-dashboards.yaml"])
+    dashboard = json.loads(configmap["data"]["instance-gpu.json"])
+    assert dashboard["uid"] == "afterglow-instance-gpu"
+    panels = {panel["id"]: panel for panel in dashboard["panels"]}
+    assert "DCGM_FI_DEV_GPU_UTIL_RATIO" in panels[5]["targets"][0]["expr"]
+    assert "DCGM_FI_DEV_FB_CAPACITY_BYTES" in panels[6]["targets"][0]["expr"]
+
+    monitoring = yaml.safe_load(artifacts["monitoring/kustomization.yaml"])
+    assert "configMapGenerator" not in monitoring
+    deployment = yaml.safe_load(artifacts["monitoring/grafana/deployment.yaml"])
+    volume = next(
+        item for item in deployment["spec"]["template"]["spec"]["volumes"] if item["name"] == "grafana-dashboards"
+    )
+    assert volume["configMap"]["name"] == "grafana-dashboards"

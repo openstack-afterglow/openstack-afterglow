@@ -1531,7 +1531,7 @@ def render_grafana_deployment(cfg: dict, namespace: str = "afterglow") -> str:
 
 
 def _application_sources(template: Path) -> dict[str, str]:
-    """Follow the existing local resource lists, never arbitrary checkout files."""
+    """Follow local Kustomize resources and generated files, never arbitrary checkout paths."""
     files: dict[str, str] = {}
 
     def include(path: Path) -> None:

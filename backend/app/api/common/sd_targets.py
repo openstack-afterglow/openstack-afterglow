@@ -75,6 +75,7 @@ def _collect_targets() -> list[dict]:
 
         base_labels = {
             "instance": s.name or s.id,
+            "instance_id": s.id,
             "project_id": s.project_id or "",
             "flavor": flavor_name,
             "gpu": "true" if is_gpu else "false",

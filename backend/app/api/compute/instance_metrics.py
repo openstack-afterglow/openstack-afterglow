@@ -123,9 +123,18 @@ def _build_expr(metric: str, instance_id: str) -> str:
     if metric == "disk_write":
         return f"sum by (instance_id) (rate(node_disk_written_bytes_total{{{sel}}}[2m]))"
     if metric == "gpu_util":
-        return f"avg by (instance_id) (DCGM_FI_DEV_GPU_UTIL{{{sel}}})"
+        return (
+            f"(avg by (instance_id) (DCGM_FI_DEV_GPU_UTIL{{{sel}}})) "
+            f"or (avg by (instance_id) (DCGM_FI_DEV_GPU_UTIL_RATIO{{{sel}}}) * 100)"
+        )
     if metric == "gpu_mem":
-        return f"avg by (instance_id) (DCGM_FI_DEV_FB_USED{{{sel}}} / DCGM_FI_DEV_FB_TOTAL{{{sel}}}) * 100"
+        return (
+            f"(avg by (instance_id) (DCGM_FI_DEV_FB_USED{{{sel}}} / "
+            f"(DCGM_FI_DEV_FB_USED{{{sel}}} + DCGM_FI_DEV_FB_FREE{{{sel}}} + "
+            f"DCGM_FI_DEV_FB_RESERVED{{{sel}}})) * 100) "
+            f"or (avg by (instance_id) (DCGM_FI_DEV_FB_USED_BYTES{{{sel}}} / "
+            f"DCGM_FI_DEV_FB_CAPACITY_BYTES{{{sel}}}) * 100)"
+        )
     raise ValueError(f"unknown metric: {metric}")
 
 

@@ -162,6 +162,26 @@ describe('authenticated project-independent account and domain surfaces', () => 
 	});
 });
 
+
+describe('authenticated fallback for script paths', () => {
+	// adapter-node serves static client files before SSR hooks. These tests cover paths that miss that asset handler.
+	it.each([
+		'/install-gpu-monitoring.sh',
+		'/other.sh',
+		'/install/other.sh',
+		'/install/other.ps1',
+		'/install-gpu-monitoring.sh/extra',
+		'/install-gpu-monitoring.shx',
+	])('requires authentication for unhandled script path %s', async (path) => {
+		const { handle } = await loadHandle();
+		const request = createRequest(`https://frontend.example.com${path}`);
+		const response = await handle({ event: request.event, resolve: request.resolve });
+		expect(response.status).toBe(302);
+		expect(response.headers.get('Location')).toBe('/login');
+		expect(request.resolve).not.toHaveBeenCalled();
+	});
+});
+
 describe('public service documentation', () => {
 	it.each(['/docs', '/docs/nova', '/docs/lumen?tutorial=on', '/docs/waygate?tutorial=admin'])(
 		'serves %s without a session or tutorial redirect', async (path) => {

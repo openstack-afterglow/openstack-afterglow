@@ -1513,6 +1513,10 @@ Resolved libraries are the ownership signal for the retained in-guest layer boot
 현재 일반 VM wizard와 사용자/admin 일반 생성 API는 library/squashfs 소비 및 비동작 HA 선택·상태·payload를 받지 않는다. 위 retained layer bootstrap은 독립 관리자 Palimpsest 파이프라인의 경계이며 일반 VM의 숨은 대체 경로가 아니다. 공개 `/api/v1/libraries/squashfs` router는 제거했고 이미지/기존 부팅 볼륨·flavor admission·GitHub/키페어 SSH·GPU·직접 Manila 데이터 mount는 보존한다. `/api/v1/libraries` 독립 파일 스토리지 카탈로그와 관리자 Palimpsest build/import/consume·프로젝트 패키지는 유지한다.
 
 Managed cloud-config always renders `packages` as a YAML list. No-feature creates use empty `packages`, `write_files`, and `runcmd` lists. In the ordinary cloud-config path, GPU bootstrap and direct Manila data mounts stay independent of layer selection: GPU creates write `/opt/afterglow/install_gpu_monitoring.sh`, configure the NVIDIA CUDA repository with fail-closed `amd64 → x86_64` and `arm64 → sbsa` mapping, install `datacenter-gpu-manager` plus `datacenter-gpu-manager-exporter`, and enable the vendor `nvidia-dcgm` and `nvidia-dcgm-exporter` units; data-mount creates write only their mount script/unit. These are generated-userdata contracts for newly created VMs and do not retrofit existing guests. Palimpsest/SquashFS artifact production and external consumption remain separate from whether a VM request selected retained libraries.
+The canonical installer is `frontend/static/install-gpu-monitoring.sh`, served by SvelteKit adapter-node at `/install-gpu-monitoring.sh` from the same origin. It detects GPU model, OS, architecture and driver health; retains a healthy driver unless upgrade is explicit; supports a forced Ubuntu driver branch; and installs DCGM 4 core/exporter only after driver health succeeds. Replacing conflicting legacy DCGM packages requires `--migrate-dcgm`. The API and Grafana queries accept legacy DCGM 4.8 utilization/framebuffer counters and newer ratio/byte counters; the installer requires utilization and framebuffer samples before reporting ready. Prometheus discovery includes Nova UUID as `instance_id`, and exporter ingress remains restricted to the configured scrape CIDR.
+The adapter-node handler serves `build/client` before prerendered and SSR handlers, so static delivery of the canonical installer depends on that file being present in the deployed image. Requests served from `build/client` bypass `hooks.server.ts`; a missing-asset request that falls through to SSR retains session authentication.
+The repository cannot attribute a production login redirect from source alone: a missing built asset and an ingress/proxy redirect remain distinct possible causes until the deployed image and response chain are inspected.
+The GPU instance dashboard is canonical under `monitoring/grafana/provisioning/dashboards/instance-gpu.json`. Helm packages a verified copy from `files/dashboards`; the Kubernetes `grafana-dashboards` ConfigMap includes its verified JSON copy. Grafana retains a single ConfigMap volume, so the documented direct `kubectl apply -f .../monitoring/grafana/` workflow does not depend on a parent Kustomize generator.
 
 #### Windows 최초 부팅 비밀번호
 
@@ -2337,9 +2341,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ff80ec1b21908bba39dddd60ec53c400979222e94785a01dc517c25f60c58120",
-  "reviewed_at": "2026-12-05T13:10:11Z",
-  "summary": "Lumen PostgreSQL primary preparation and two-standby tooling reviewed against source after rebasing onto frontend theme and entry-artwork commits: ARCHITECTURE.md records the TLS/replication-role helper, verify-full streaming, loopback standbys, unchanged application DSN, and deferred promotion/routing; no structure change from the exclusive-config guard."
+  "source_sha256": "15770c9cc8151d34c9d6fde75440f30785bc82b22a37618aa3e492cbfe65340a",
+  "reviewed_at": "2026-12-05T14:20:41Z",
+  "summary": "GPU guest monitoring reviewed against source: canonical installer served from frontend/static via adapter-node before SSR hooks, Prometheus SD exposes Nova instance_id on /api/v1/sd, instance metrics accept legacy and ratio/byte DCGM counters, and the GPU dashboard is packaged into Helm and the single Kubernetes grafana-dashboards ConfigMap. Lumen PostgreSQL standby tooling is unchanged."
 }
 ```
 <!-- architecture-review:end -->

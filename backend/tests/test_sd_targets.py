@@ -8,6 +8,7 @@ _NODE_TARGET = {
     "targets": ["10.0.0.1:9100"],
     "labels": {
         "instance": "vm-1",
+        "instance_id": "vm-uuid-1",
         "project_id": "proj-1",
         "flavor": "m1.medium",
         "gpu": "false",
@@ -19,6 +20,7 @@ _GPU_NODE_TARGET = {
     "targets": ["10.0.1.1:9100"],
     "labels": {
         "instance": "gpu-vm",
+        "instance_id": "gpu-vm-uuid",
         "project_id": "proj-1",
         "flavor": "gpu.a100x1_80gb",
         "gpu": "true",
@@ -30,6 +32,7 @@ _GPU_DCGM_TARGET = {
     "targets": ["10.0.1.1:9400"],
     "labels": {
         "instance": "gpu-vm",
+        "instance_id": "gpu-vm-uuid",
         "project_id": "proj-1",
         "flavor": "gpu.a100x1_80gb",
         "gpu": "true",
@@ -114,6 +117,7 @@ async def test_sd_targets_gpu_instance_produces_two_entries(client, mock_conn):
     targets_ports = {g["targets"][0].split(":")[1] for g in data}
     assert targets_ports == {"9100", "9400"}
     for lbl in [g["labels"] for g in data]:
+        assert lbl["instance_id"] == "gpu-vm-uuid"
         assert lbl["gpu"] == "true"
 
 
@@ -172,3 +176,4 @@ async def test_collect_targets_uses_config_ports():
     ports = {g["targets"][0].split(":")[1] for g in result}
     assert "9200" in ports  # custom node_exporter_port
     assert "9500" in ports  # custom dcgm_exporter_port (GPU VM이므로)
+    assert {group["labels"]["instance_id"] for group in result} == {"vm-uuid"}
