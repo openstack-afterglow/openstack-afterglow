@@ -211,7 +211,18 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 - GPU VM은 `/opt/afterglow/install_gpu_monitoring.sh`가 NVIDIA CUDA repository의 `datacenter-gpu-manager`와 `datacenter-gpu-manager-exporter` 패키지를 설치하고 vendor `nvidia-dcgm`/`nvidia-dcgm-exporter` unit을 활성화합니다. repository architecture는 `amd64 → x86_64`, `arm64 → sbsa`만 허용하고 그 외에는 설치를 중단합니다.
 - Ubuntu 22.04/24.04 GPU 게스트는 Afterglow와 같은 origin의 `https://cloud.dmslab.re.kr/install-gpu-monitoring.sh`에서 설치기를 받을 수 있습니다. 정적 원본은 `frontend/static/install-gpu-monitoring.sh`이며 기존 cloud-init과 별개입니다. 스크립트는 GPU 모델, OS release, architecture, NVIDIA 드라이버 상태를 표시합니다. 동작 중인 드라이버는 기본 유지하며, `--upgrade`는 Ubuntu 권장 드라이버를 선택하고 `--driver-version <branch>`는 지정한 branch를 요청합니다. 드라이버가 정상 동작한 뒤에만 DCGM을 설정하며, 변경 후 재부팅이 필요할 수 있습니다. 방화벽은 변경하지 않으며 TCP/9400은 기존 Prometheus scrape CIDR로 제한해야 합니다.
 - 기존 cloud-init의 DCGM 3 package와 새 DCGM 4 core가 충돌하면 스크립트는 기존 package를 자동 제거하지 않습니다. 상태를 확인하고 `--migrate-dcgm`을 명시해 재실행하면 NVIDIA 드라이버는 보존하면서 legacy DCGM package 교체를 승인합니다.
-- 실행 예: `curl --fail --location --show-error --silent https://cloud.dmslab.re.kr/install-gpu-monitoring.sh | sudo bash`. `--upgrade`, `--driver-version <branch>`, `--migrate-dcgm`은 `sudo bash -s -- ...`로 전달합니다. 새 URL은 frontend image가 배포된 뒤 제공됩니다. 프론트엔드는 이 정확한 경로만 로그인 없이 허용하며, 다른 `.sh` 경로는 계속 인증을 요구합니다.
+- 실행 예: `curl --fail --location --show-error --silent https://cloud.dmslab.re.kr/install-gpu-monitoring.sh | sudo bash -s -- --afterglow-url https://cloud.dmslab.re.kr`. `--upgrade`, `--driver-version <branch>`, `--migrate-dcgm`도 같은 `bash -s -- ...`로 전달합니다. 스크립트는 frontend 이미지의 `build/client` 정적 파일로 제공되므로 로그인이 필요 없습니다. 이미지에 파일이 없으면 SSR 인증으로 넘어가 `/login`으로 리다이렉트됩니다.
+- `--afterglow-url`(또는 `AFTERGLOW_URL`)을 주면 exporter가 준비된 뒤 설치기가 인스턴스 ID(OpenStack 메타데이터 서비스)를 `POST /api/v1/sd/dcgm/register`로 보고합니다. 서버가 Nova에서 IP를 읽어 9400 포트의 GPU 샘플을 직접 확인한 경우에만 등록하며, 실패하거나 URL이 없어도 설치는 실패하지 않고 경고만 출력합니다. 이미 정상 동작 중인 게스트에 재실행하면 설치 없이 재등록합니다.
+- **최신 드라이버 확인**: `bash install-gpu-monitoring.sh --check`는 root 없이도 실행되며 아무것도 변경하지 않습니다. 로드된 드라이버, 설치된 패키지, Ubuntu 권장 패키지·버전, 설치 가능한 가장 높은 브랜치를 출력합니다. 종료 코드는 0(최신), 10(업데이트 가능), 11(동작하는 드라이버 없음)입니다.
+- **업데이트/재설치**: `--upgrade`는 Ubuntu 권장 드라이버로 올리고, `--driver-version <branch>`는 특정 브랜치를 고정합니다. `--reinstall-driver`는 설치된 드라이버 패키지(및 대응하는 `nvidia-dkms-*`)를 `apt-get install --reinstall`로 다시 설치합니다(purge하지 않으므로 container toolkit 등 다른 NVIDIA 패키지는 유지). 사용자 확인이 필요하므로 `--yes`를 주거나 터미널에서 실행해야 합니다. 드라이버가 바뀌면 실행 중인 DCGM 서비스를 재시작합니다. `--skip-monitoring`은 드라이버 단계만 수행합니다.
+- **TUI**: 저장한 파일로 `sudo bash install-gpu-monitoring.sh --tui`를 실행하면 whiptail/dialog(없으면 번호 입력)로 현재 상태를 보여 주고, 드라이버 유지/권장 버전 업데이트/브랜치 선택/재설치, DCGM 설치 여부, Afterglow URL을 차례로 묻고 요약을 확인한 뒤 적용합니다. 취소하면 아무것도 바꾸지 않습니다. 입력은 `/dev/tty`에서 읽으며 `curl | bash -s` 스트리밍 실행에서의 TUI 동작은 검증하지 않았으므로 파일로 내려받아 실행하세요.
+- **cloud-init 무인 설치**: `--unattended`는 `--yes`를 포함하고 needrestart·apt 대화상자를 끄며 dpkg 잠금을 최대 600초 기다립니다. `--reboot`를 더하면 드라이버 적용에 재부팅이 필요할 때 스크립트를 `/var/lib/afterglow-gpu`에 저장하고 일회성 systemd 유닛을 등록한 뒤 재부팅하며, 부팅 후 자동으로 이어서 완료하고 유닛과 상태를 지웁니다(재개 실행에서는 `--reboot`/`--reinstall-driver`를 제거해 반복을 막습니다). 예:
+  ```yaml
+  #cloud-config
+  runcmd:
+    - curl -fsSL -o /root/install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh
+    - bash /root/install-gpu-monitoring.sh --unattended --reboot --afterglow-url https://cloud.dmslab.re.kr > /var/log/afterglow-gpu-install.log 2>&1
+  ```
 - Prometheus service discovery는 Nova UUID를 `instance_id` label로 전달합니다. instance metrics API와 GPU Grafana 패널은 이 label로 DCGM series를 선택합니다. Helm은 mount된 `/api/v1/sd/prometheus/targets` 경로를 사용합니다.
 - GPU Grafana 대시보드는 canonical `monitoring/grafana/provisioning/dashboards/instance-gpu.json`의 검증된 복사본을 Helm dashboard bundle과 기존 Kubernetes `grafana-dashboards` ConfigMap에 포함합니다. 따라서 문서화된 `kubectl apply -f deploy/k8s-template/monitoring/grafana/` 경로에서도 별도 부모 Kustomize generator 없이 함께 적용됩니다.
 

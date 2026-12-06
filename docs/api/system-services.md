@@ -137,8 +137,9 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/api/v1/sd/prometheus/targets` | 각 VM의 node_exporter/dcgm_exporter 타깃 |
+| `GET` | `/api/v1/sd/prometheus/targets` | 각 VM의 node_exporter/dcgm_exporter 타깃 (GPU flavor 또는 자가 등록 VM) |
 | `GET` | `/api/v1/sd/prometheus/libvirt-targets` | compute 노드별 libvirt_exporter 타깃 |
+| `POST` | `/api/v1/sd/dcgm/register` | GPU 게스트 설치기의 dcgm_exporter 자가 등록 (인증 값 없음, 서버 검증) |
 
 ### GET /api/v1/sd/prometheus/targets
 
@@ -170,6 +171,21 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
 compute 노드별 `host_ip:libvirt_exporter_port`를 단일 그룹으로 노출합니다. libvirt_exporter는 hypervisor 측에서 실행되므로 게스트 OS의 node_exporter 설치 여부와 무관하게 모든 VM 메트릭을 커버합니다.
 
 > kolla `enable_prometheus_libvirt_exporter: yes` 설정 후 reconfigure가 필요합니다.
+
+### POST /api/v1/sd/dcgm/register
+
+GPU 게스트 설치기(`install-gpu-monitoring.sh --afterglow-url ...`)가 호출합니다. 요청 본문은 `{"instance_id": "<Nova UUID>"}` 하나뿐이며 Bearer 토큰이 없습니다. 서버는 본문 값을 신뢰하지 않습니다. Nova admin 연결로 인스턴스의 상태(`ACTIVE`)와 fixed IP를 읽고, 그 IP의 dcgm_exporter 포트(`/metrics`)에서 `DCGM_FI_DEV_GPU_UTIL` 샘플을 직접 확인한 경우에만 Redis 해시 `afterglow:sd:dcgm:registered`에 등록합니다. IP와 label은 전부 Nova 값이고 요청 값은 인스턴스 식별에만 쓰입니다. 분당 10회로 제한됩니다.
+
+| 상태 | 의미 |
+|------|------|
+| `200` | `{"instance_id", "target", "registered": true}` |
+| `404` | Nova에 없는 인스턴스 |
+| `409` | `ACTIVE`가 아니거나 fixed IP 없음 |
+| `422` | UUID 형식이 아닌 `instance_id` |
+| `502` | Afterglow가 exporter 포트에서 GPU 메트릭을 확인하지 못함 (보안 그룹·exporter 상태) |
+| `503` | Nova 조회 또는 등록 저장소 장애 |
+
+등록된 인스턴스는 `GET /api/v1/sd/prometheus/targets`에 `job=dcgm_exporter`, `registered="true"` 그룹으로 즉시 추가됩니다(이미 GPU flavor로 노출된 VM은 중복하지 않음). Nova 목록에서 사라진 인스턴스의 등록은 10분 이상 지난 뒤 SD 조회 때 정리됩니다. Prometheus가 이 엔드포인트를 `http_sd_configs`로 읽을 때만 효과가 있습니다(Helm 기본). Kolla의 `openstack_sd_configs` job은 이 목록을 사용하지 않습니다.
 
 ---
 
