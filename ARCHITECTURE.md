@@ -2347,9 +2347,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a29705e2bf9e9febdff0e51ac617b203d7e7d5ff58c2dcfa98767c5702b70668",
-  "reviewed_at": "2026-12-06T08:06:11Z",
-  "summary": "GPU installer driver variant order -open, -server-open, plain, -server"
+  "source_sha256": "70f449200fa27094a60b96a1aeacc17b001c241815c496dee83c205ed663623e",
+  "reviewed_at": "2026-12-06T08:21:51Z",
+  "summary": "GPU installer modes and driver variant order reviewed against source after rebase onto origin/dev"
 }
 ```
 <!-- architecture-review:end -->
