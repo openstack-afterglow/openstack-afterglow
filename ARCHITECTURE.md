@@ -2348,8 +2348,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "70f449200fa27094a60b96a1aeacc17b001c241815c496dee83c205ed663623e",
-  "reviewed_at": "2026-12-06T08:21:51Z",
-  "summary": "GPU installer modes and driver variant order reviewed against source after rebase onto origin/dev"
+  "reviewed_at": "2026-12-06T10:26:16Z",
+  "summary": "GPU installer SD self-registration deployed to production and archived; production evidence recorded"
 }
 ```
 <!-- architecture-review:end -->
