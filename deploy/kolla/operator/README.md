@@ -12,7 +12,7 @@ Kolla environment.
 | --- | --- | --- |
 | `drover` | `drover` | `0.2.25` |
 | `lumen` | `lumen` | `0.3.1` |
-| `waygate` | `waygate` | `0.2.0` |
+| `waygate` | `waygate` | `0.3.8` |
 | `palimpsest-client` | `palimpsest` | `0.3.3` (PyPI) |
 
 Each root wheel owns its role files. The separately installed
