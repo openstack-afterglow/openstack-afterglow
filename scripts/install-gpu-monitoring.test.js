@@ -190,7 +190,7 @@ function guest(t, overrides = {}, skipCommands = []) {
 	]) {
 		if (!skipCommands.includes(command)) fs.symlinkSync(shim, path.join(dir, command))
 	}
-	for (const command of ["cat", "grep", "mktemp", "rm", "touch", "mkdir", "cp", "chmod"]) {
+	for (const command of ["cat", "grep", "mktemp", "rm", "touch", "mkdir", "cp", "chmod", "sort"]) {
 		const tool = ["/usr/bin", "/bin"].map((base) => path.join(base, command))
 			.find((filename) => fs.existsSync(filename))
 		assert.ok(tool, `missing test utility ${command}`)
@@ -731,8 +731,8 @@ test("--check names the same newest package whatever order ubuntu-drivers lists 
 		["nvidia-driver-580", "nvidia-driver-580-server-open", "nvidia-driver-580-open", "nvidia-driver-580-server"],
 	]
 	for (const [overrides, expected] of [
-		// Same version everywhere: the plain package wins the tie.
-		[{}, /Newest branch\s+: nvidia-driver-580 580\.196\.11 /],
+		// Same version everywhere: -open wins the tie (-open, -server-open, plain, -server).
+		[{}, /Newest branch\s+: nvidia-driver-580-open 580\.196\.11 /],
 		// A higher candidate version beats the plain package.
 		[{ TEST_CANDIDATES: "nvidia-driver-580-server=580.196.12-0ubuntu1" }, /Newest branch\s+: nvidia-driver-580-server 580\.196\.12 /],
 	]) {
@@ -749,4 +749,20 @@ test("--check names the same newest package whatever order ubuntu-drivers lists 
 			assert.match(result.stdout, expected, names.join(","))
 		}
 	}
+})
+
+test("--tui lists driver packages by branch, then -open, -server-open, plain, -server", (t) => {
+	const result = guest(t, {
+		TEST_TUI_ANSWERS: ["branch", "nvidia-driver-580-open", "no", "no"].join("\n"),
+		TEST_RECOMMENDATIONS: [
+			"driver   : nvidia-driver-580 - distro non-free",
+			"driver   : nvidia-driver-570-open - distro non-free",
+			"driver   : nvidia-driver-580-server - distro non-free",
+			"driver   : nvidia-driver-580-server-open - distro non-free recommended",
+			"driver   : nvidia-driver-580-open - distro non-free",
+			"driver   : nvidia-driver-570 - distro non-free",
+		].join("\n"),
+	})(["--tui"])
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.calls, /--menu Choose the driver package to install\. 20 78 10 nvidia-driver-580-open 580-open nvidia-driver-580-server-open 580-server-open nvidia-driver-580 580 nvidia-driver-580-server 580-server nvidia-driver-570-open 570-open nvidia-driver-570 570\n/)
 })

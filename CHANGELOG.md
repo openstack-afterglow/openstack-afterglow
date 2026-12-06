@@ -13,6 +13,8 @@
 - The GPU installer accepts `--afterglow-url` (or `AFTERGLOW_URL`) and registers the instance with Afterglow service discovery once the exporter is ready; the server registers it only after reading the IP from Nova and probing port 9400 itself. A failed registration never fails the install.
 - GPU 설치 스크립트에 `--check`(최신 드라이버 확인, 종료 코드 0/10/11), `--reinstall-driver`, `--yes`, `--skip-monitoring`, 대화형 `--tui`(whiptail/dialog/번호 입력), cloud-init용 `--unattended` 및 재부팅 후 자동 이어하기 `--reboot`를 추가했습니다.
 - The GPU installer gains `--check` (latest-driver check, exit codes 0/10/11), `--reinstall-driver`, `--yes`, `--skip-monitoring`, an interactive `--tui` (whiptail/dialog/plain prompts), and `--unattended` for cloud-init with `--reboot` to resume automatically after the required reboot.
+- GPU 설치 스크립트의 드라이버 패키지 표시 순서를 `-open` → `-server-open` → plain → `-server`로 정했고, `--check`의 최신 패키지 선택이 ubuntu-drivers 출력 순서에 좌우되지 않게 했습니다.
+- The GPU installer lists driver packages as `-open`, `-server-open`, plain, `-server` within a branch, and `--check` picks the newest package independent of ubuntu-drivers output order.
 
 ## [1.34.0] - 2026-12-05 (UTC)
 

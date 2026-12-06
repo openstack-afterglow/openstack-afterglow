@@ -183,9 +183,30 @@ installed_driver_package() {
     awk '$1 == "ii" && $2 ~ /^nvidia-driver-[0-9]+(-server(-open)?|-open)?$/ {print $2; exit}' || true
 }
 
-# Newest package in a newline-separated nvidia-driver-* list: highest branch, then highest
-# candidate version within the branch, then plain < -open < -server < -server-open, so the
-# result does not depend on the order ubuntu-drivers lists the packages.
+# Display and tie-break order of the variants of one driver branch:
+# -open (0) < -server-open (1) < plain (2) < -server (3).
+driver_rank() {
+  case ${1#nvidia-driver-} in
+    *-server-open) printf 1 ;;
+    *-open) printf 0 ;;
+    *-server) printf 3 ;;
+    *) printf 2 ;;
+  esac
+}
+
+# Newline-separated nvidia-driver-* list: highest branch first, then -open, -server-open, plain, -server.
+sorted_driver_packages() {
+  local package branch
+  while read -r package; do
+    [[ -n $package ]] || continue
+    branch=${package#nvidia-driver-}
+    branch=${branch%%-*}
+    printf '%s %s %s\n' "$branch" "$(driver_rank "$package")" "$package"
+  done <<< "$1" | sort -k1,1nr -k2,2n -k3,3 | awk '{print $3}'
+}
+
+# Newest package in the list: highest branch, then highest candidate version within the branch,
+# then the variant order above, so the result does not depend on the order ubuntu-drivers lists them.
 newest_driver_package() {
   local package best= best_branch=-1 best_version= best_rank=0 branch rank version candidate take
   while read -r package; do
@@ -193,12 +214,7 @@ newest_driver_package() {
     branch=${package#nvidia-driver-}
     branch=${branch%%-*}
     (( branch >= best_branch )) || continue
-    case ${package#nvidia-driver-"$branch"} in
-      '') rank=0 ;;
-      -open) rank=1 ;;
-      -server) rank=2 ;;
-      *) rank=3 ;;
-    esac
+    rank=$(driver_rank "$package")
     candidate=$(candidate_version "$package") || candidate=
     version=$(version_core "$candidate")
     take=0
@@ -496,7 +512,7 @@ run_tui() {
       items=()
       while read -r package; do
         [[ -z $package ]] || items+=("$package" "${package#nvidia-driver-}")
-      done <<< "$available_pkgs"
+      done <<< "$(sorted_driver_packages "$available_pkgs")"
       package=$(ui_menu 'Driver branch' 'Choose the driver package to install.' "${items[@]}")
       forced_branch=${package#nvidia-driver-}
       upgrade=1
