@@ -1666,6 +1666,30 @@ Kolla의 monitor 이름으로 현재 master를 찾습니다. `redis_url`은 사�
 
 서비스 카탈로그 검증은 [등록 튜토리얼](openstack-service-catalog.md)을 참고하세요.
 
+### GPU DCGM 수집을 Afterglow 서비스 디스커버리로 전환 (Kolla Prometheus)
+
+DMSLab 운영의 `dgcm-exporter.yml`은 `openstack_sd_configs`의 `__meta_openstack_instance_flavor`를 `(?i).*gpu.*`로 거르지만, 현재 이 SD는 flavor 이름이 아니라 flavor UUID를 돌려주므로 어떤 GPU 인스턴스도 맞지 않습니다. Afterglow의 `GET /api/v1/sd/prometheus/targets`는 Nova의 flavor 이름과 설치기 자가 등록(`POST /api/v1/sd/dcgm/register`)을 모두 반영하므로 `http_sd_configs`로 읽는 새 job을 추가합니다. 버전 관리되는 파일은 `deploy/kolla/config/prometheus/prometheus.yml.d/dcgm-afterglow-sd.yml`입니다.
+
+사전 조건과 주의:
+
+- 운영 `afterglow.conf`의 `[monitoring] sd_token`이 비어 있으면(`""`) SD 엔드포인트는 503입니다. 줄 끝의 "secret.yaml에서 주입" 주석은 실제 주입을 의미하지 않습니다. 강한 무작위 값(`openssl rand -hex 32`)을 정하고 **같은 값**을 두 곳에 둡니다: `/etc/kolla/config/afterglow/backend/afterglow.conf`의 `sd_token`(0600)과 `/etc/kolla/config/afterglow/secrets.yml`의 `afterglow_monitoring_sd_token`. 값은 출력·커밋하지 않습니다. 변수가 없으면 템플릿 렌더링이 실패하므로 인증 없이 긁지 않습니다.
+- 기존 `dcgm-exporter-internal/external` job은 건드리지 않습니다. 새 job이 확인된 뒤 flavor 이름 매칭이 다시 맞기 시작해 같은 VM이 두 job에서 수집되는 일(job 라벨만 다른 중복 시리즈)이 없도록 `dgcm-exporter.yml`을 비활성화할지 결정합니다.
+- Prometheus가 `/etc/kolla/config/prometheus/prometheus.yml.d/`의 파일을 병합하므로 `kolla-ansible reconfigure --tags prometheus`가 prometheus_server를 컨트롤러별로 재시작합니다. 짧은 수집 공백이 생길 수 있습니다.
+
+적용 순서(별도 승인된 변경 창에서):
+
+```bash
+source /etc/kolla/.venv/bin/activate && cd /etc/kolla
+B=/etc/kolla/afterglow-release-backups/dcgm-http-sd-$(date -u +%Y%m%dT%H%M%SZ); sudo install -d -m 700 $B
+sudo cp -p config/afterglow/backend/afterglow.conf config/afterglow/secrets.yml $B/; cp -a config/prometheus/prometheus.yml.d $B/
+# 1) 토큰을 두 곳에 설정(값 출력 금지) 2) 새 job 파일 배치
+# (저장소의 dcgm-afterglow-sd.yml을 배포 호스트로 복사해 config/prometheus/prometheus.yml.d/ 에 0664로 둔다)
+kolla-ansible reconfigure -i multinode --limit control --tags afterglow --skip-tags haproxy    # backend가 토큰을 읽음
+kolla-ansible reconfigure -i multinode --limit control --tags prometheus                       # 새 job 적용
+```
+
+검증: Bearer 토큰으로 SD 엔드포인트가 200과 `dcgm_exporter` 그룹을 반환하는지, Prometheus `/api/v1/targets`의 `scrapePool=dcgm-exporter-afterglow-sd`가 `up`인지, 등록된 GPU 게스트의 `DCGM_FI_DEV_GPU_UTIL{instance_id="<uuid>"}` 시리즈가 보이는지 확인합니다. 롤백은 백업한 `prometheus.yml.d`와 `afterglow.conf`/`secrets.yml`을 복원하고 같은 두 reconfigure를 반복합니다(새 파일을 지우면 job이 사라집니다).
+
 ---
 
 ## 전역 Cloud Shell 선택 배포

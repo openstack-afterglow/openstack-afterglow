@@ -15,6 +15,8 @@
 - The GPU installer gains `--check` (latest-driver check, exit codes 0/10/11), `--reinstall-driver`, `--yes`, `--skip-monitoring`, an interactive `--tui` (whiptail/dialog/plain prompts), and `--unattended` for cloud-init with `--reboot` to resume automatically after the required reboot.
 - GPU 설치 스크립트의 드라이버 패키지 표시 순서를 `-open` → `-server-open` → plain → `-server`로 정했고, `--check`의 최신 패키지 선택이 ubuntu-drivers 출력 순서에 좌우되지 않게 했습니다.
 - The GPU installer lists driver packages as `-open`, `-server-open`, plain, `-server` within a branch, and `--check` picks the newest package independent of ubuntu-drivers output order.
+- Kolla Prometheus용 운영 override `dcgm-afterglow-sd.yml`(Afterglow 서비스 디스커버리를 `http_sd_configs`로 읽는 DCGM job)와 적용·검증·롤백 절차를 추가했습니다. 운영 적용은 별도 승인된 변경 창에서 합니다.
+- Added the Kolla Prometheus override `dcgm-afterglow-sd.yml` (a DCGM job reading Afterglow service discovery through `http_sd_configs`) with apply, verify and rollback steps; production application needs a separately approved change window.
 
 ## [1.34.0] - 2026-12-05 (UTC)
 
