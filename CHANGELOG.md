@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- GPU 설치 스크립트에 `--afterglow-url`(또는 `AFTERGLOW_URL`)을 추가했습니다. exporter가 준비되면 인스턴스 ID를 Afterglow 서비스 디스커버리에 스스로 등록하며, 서버가 Nova의 IP와 9400 포트의 GPU 메트릭을 직접 확인한 경우에만 등록합니다. 실패해도 설치는 실패하지 않습니다.
+- The GPU installer accepts `--afterglow-url` (or `AFTERGLOW_URL`) and registers the instance with Afterglow service discovery once the exporter is ready; the server registers it only after reading the IP from Nova and probing port 9400 itself. A failed registration never fails the install.
+- GPU 설치 스크립트에 `--check`(최신 드라이버 확인, 종료 코드 0/10/11), `--reinstall-driver`, `--yes`, `--skip-monitoring`, 대화형 `--tui`(whiptail/dialog/번호 입력), cloud-init용 `--unattended` 및 재부팅 후 자동 이어하기 `--reboot`를 추가했습니다.
+- The GPU installer gains `--check` (latest-driver check, exit codes 0/10/11), `--reinstall-driver`, `--yes`, `--skip-monitoring`, an interactive `--tui` (whiptail/dialog/plain prompts), and `--unattended` for cloud-init with `--reboot` to resume automatically after the required reboot.
+
 ## [1.34.0] - 2026-12-05 (UTC)
 
 ### Added

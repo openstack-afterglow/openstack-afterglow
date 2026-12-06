@@ -2347,9 +2347,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c0aa47f25ec0a15edc6184e227284c9d43fa0e7415872485a978193245fba267",
-  "reviewed_at": "2026-12-05T16:54:59Z",
-  "summary": "Version-controlled the DMS Lab exact-host external HAProxy frontend override (deploy/kolla/config/haproxy/services.d/external-frontend.cfg) that Kolla's custom services.d copy applies over the stock map_dom frontend; documented its stock-then-override ordering, check-mode artifact, and HAProxy restart rule in ARCHITECTURE.md and the Kolla README; added a rendered-template contract test. No runtime, topology, schema, or packaged operator content changes."
+  "source_sha256": "7f0a1f663c8790a61b4fa755e9a6c437b23bd560dcafb3c5fb67bb4b5bcc2c78",
+  "reviewed_at": "2026-12-06T08:03:15Z",
+  "summary": "GPU installer driver check/reinstall/TUI/unattended reboot-resume and SD self-registration reviewed against source"
 }
 ```
 <!-- architecture-review:end -->
