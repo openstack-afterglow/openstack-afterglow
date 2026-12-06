@@ -1673,7 +1673,7 @@ DMSLab 운영의 `dgcm-exporter.yml`은 `openstack_sd_configs`의 `__meta_openst
 사전 조건과 주의:
 
 - 운영 `afterglow.conf`의 `[monitoring] sd_token`이 비어 있으면(`""`) SD 엔드포인트는 503입니다. 줄 끝의 "secret.yaml에서 주입" 주석은 실제 주입을 의미하지 않습니다. 강한 무작위 값(`openssl rand -hex 32`)을 정하고 **같은 값**을 두 곳에 둡니다: `/etc/kolla/config/afterglow/backend/afterglow.conf`의 `sd_token`(0600)과 `/etc/kolla/config/afterglow/secrets.yml`의 `afterglow_monitoring_sd_token`. 값은 출력·커밋하지 않습니다. 변수가 없으면 템플릿 렌더링이 실패하므로 인증 없이 긁지 않습니다.
-- 기존 `dcgm-exporter-internal/external` job은 건드리지 않습니다. 새 job이 확인된 뒤 flavor 이름 매칭이 다시 맞기 시작해 같은 VM이 두 job에서 수집되는 일(job 라벨만 다른 중복 시리즈)이 없도록 `dgcm-exporter.yml`을 비활성화할지 결정합니다.
+- 기존 `dcgm-exporter-internal/external` job(`dgcm-exporter.yml`)은 flavor UUID 때문에 아무것도 맞지 않았고, 새 job 확인 뒤 같은 VM이 두 job에서 수집되는 중복 시리즈를 막으려고 DMSLab 운영에서는 이 파일을 `prometheus.yml.d` 밖(`/etc/kolla/config/prometheus/disabled/`)으로 옮기고 `reconfigure --tags prometheus`를 다시 실행했습니다(2026-12-06). 되돌리려면 파일을 `prometheus.yml.d`로 복원하고 같은 reconfigure를 실행합니다.
 - Prometheus가 `/etc/kolla/config/prometheus/prometheus.yml.d/`의 파일을 병합하므로 `kolla-ansible reconfigure --tags prometheus`가 prometheus_server를 컨트롤러별로 재시작합니다. 짧은 수집 공백이 생길 수 있습니다.
 
 적용 순서(별도 승인된 변경 창에서):
