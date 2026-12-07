@@ -2349,9 +2349,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5491ba3a4fbcd2f722a5c3f2edabbb5fd17631dee62e7e18c5a576c3478c42ce",
-  "reviewed_at": "2026-12-06T12:50:20Z",
-  "summary": "Merge origin/main into dev: Waygate v0.3.8 operator pin from main, Palimpsest client 0.3.3 from dev, lock regenerated"
+  "source_sha256": "81770660ba9730721d3884963db086a6ee2f135f7f89fc861b7548ea81232729",
+  "reviewed_at": "2026-12-07T11:18:42Z",
+  "summary": "생성 산출물 experience catalog를 dev HEAD의 i18n 키 3개(usage-schedule) 기준으로 재생성했다. 소스 동작·구조 변경 없음."
 }
 ```
 <!-- architecture-review:end -->
