@@ -55,12 +55,14 @@ function durations(): Record<string, number> {
 	return JSON.parse(screen.getByTestId('step-elapsed').textContent ?? '{}');
 }
 
-async function start(adminMode = false) {
+async function start(adminMode = false, staleSnapshot = false) {
 	if (adminMode) { auth.update(value => ({ ...value, isSystemAdmin: true })); authReady.set(true); }
 	render(VmCreateStoreLoadWrapper, { adminMode });
 	await fireEvent.click(screen.getByTestId('init'));
 	await vi.advanceTimersByTimeAsync(0);
 	await fireEvent.click(screen.getByTestId('select-first-flavor'));
+	// Submit trusts a capacity snapshot read within the last 20 s; tests of the submit-time read age it first.
+	if (staleSnapshot) vi.setSystemTime(Date.now() + 60_000);
 	await fireEvent.click(screen.getByTestId('deploy'));
 	await vi.advanceTimersByTimeAsync(0);
 }
@@ -160,7 +162,7 @@ describe('VM creation semantic experience from the real store and SSE consumer',
 	afterEach(() => captured.collector.destroy());
 
 	it('retains one action across awaited capacity admission and actual progress application, without payload text', async () => {
-		await start();
+		await start(false, true);
 		const capacity = mocks.apiGet.mock.calls.find(call => call[3]?.experience);
 		const postContext = mocks.fetchWithAuth.mock.calls[0][4].experience;
 		expect(capacity?.[3].experience).toBe(postContext);
@@ -243,6 +245,7 @@ describe('VM creation semantic experience from the real store and SSE consumer',
 		await fireEvent.click(screen.getByTestId('init'));
 		await vi.advanceTimersByTimeAsync(0);
 		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		vi.setSystemTime(Date.now() + 60_000);
 		const capacity = Promise.withResolvers<unknown>();
 		mocks.apiGet.mockImplementationOnce(() => capacity.promise);
 		void fireEvent.click(screen.getByTestId('deploy'));

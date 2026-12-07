@@ -241,6 +241,10 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 
 	let deployController: AbortController | null = null;
 	let deployContext: ExperienceContext | undefined;
+	// The server admits the flavor again when the VM is created, so a capacity snapshot this young is trusted at submit.
+	const SUBMIT_SNAPSHOT_MAX_AGE_MS = 20_000;
+	let flavorSnapshotAt = 0;
+	let flavorWarmRefresh: Promise<boolean> | null = null;
 	function resetFlavorRefresh() {
 		flavorRefreshSeq += 1;
 		flavorRefreshController?.abort();
@@ -249,6 +253,8 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		flavorRefreshError = null;
 		flavorBackgroundRefreshing = false;
 		flavorBackgroundRefreshError = null;
+		flavorSnapshotAt = 0;
+		flavorWarmRefresh = null;
 	}
 	function advanceProjectGeneration() {
 		projectLoadController.abort();
@@ -756,7 +762,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			'flavors',
 			scope.key,
 			scope.request,
-			value => { flavors = value; },
+			value => { flavors = value; flavorSnapshotAt = Date.now(); },
 			() => scope.isCurrent() && refreshSeq === flavorRefreshSeq,
 		);
 	}
@@ -792,6 +798,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 			const value = await scope.request(controller.signal, mode === 'manual');
 			if (!isCurrent()) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return false; }
 			flavors = value;
+			flavorSnapshotAt = Date.now();
 			optionStatus.flavors = 'loaded';
 			// Keep the prior UUID for the explicit warning, but readiness derives from
 			// this replacement snapshot and blocks every later step and dispatch.
@@ -821,6 +828,24 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 				flavorRefreshController = null;
 			}
 		}
+	}
+
+	function flavorSnapshotFresh(): boolean {
+		return optionStatus.flavors === 'loaded' && !flavorRefreshError && !flavorBackgroundRefreshError && flavorSnapshotAt > 0
+			&& Date.now() - flavorSnapshotAt <= SUBMIT_SNAPSHOT_MAX_AGE_MS;
+	}
+
+	/**
+	 * Entering review re-reads capacity in the background, so the create click is not made to wait for it.
+	 * Only a healthy snapshot is warmed: after any refresh error the submit-time re-read stays as it was.
+	 */
+	function warmFlavorSnapshot() {
+		if (destroyed || flavorWarmRefresh || flavorSnapshotFresh()) return;
+		if (optionStatus.flavors !== 'loaded' || flavorRefreshError || flavorBackgroundRefreshError) return;
+		const warm: Promise<boolean> = refreshFlavorOptions('periodic').finally(() => {
+			if (flavorWarmRefresh === warm) flavorWarmRefresh = null;
+		});
+		flavorWarmRefresh = warm;
 	}
 
 
@@ -1123,6 +1148,7 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		if (destroyed) return;
 		if (step === 1) void loadBootOptions();
 		if (step === 2) void loadFlavorOptions();
+		if (step === 6) warmFlavorSnapshot();
 		if (step === 5) {
 			void loadConfigurationOptions();
 			void loadFileStorages();
@@ -1283,7 +1309,10 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 		experienceState(context, 'loading', 1);
 		let refreshed = false;
 		try {
-			refreshed = await refreshFlavorOptions('submit', context);
+			// A snapshot read on entering review (or still in flight) stands in for the old unconditional re-read.
+			refreshed = flavorSnapshotFresh();
+			if (!refreshed && flavorWarmRefresh) refreshed = (await flavorWarmRefresh) && flavorSnapshotFresh();
+			if (!refreshed) refreshed = await refreshFlavorOptions('submit', context);
 		} finally {
 			submitChecking = false;
 		}

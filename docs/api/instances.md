@@ -237,7 +237,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 - `422 Unprocessable Entity` — `admin_pass` 길이/제어 문자 또는 요청 모델 오류, `github_username` 형식 오류, GitHub 사용자/조직 부적합, 공개 SSH 키 없음
 - `429 Too Many Requests` — GitHub API 요청 한도 도달(`Retry-After` 헤더 포함)
 - `503 Service Unavailable` — GPU flavor의 호스트 capacity·쿼터·AZ 정책 또는 GitHub 정보를 검증할 수 없어 생성 전에 차단
-- `500 Internal Server Error` — 생성 실패(리소스는 역순 롤백됨). 비관리자에게는 상세 원인이 숨겨집니다
+- `500 Internal Server Error` — 생성 실패(리소스는 역순 롤백됨). 비관리자에게는 상세 원인이 숨겨집니다. 시스템 관리자에게는 Nova `fault` 메시지가 HTML 없는 한 줄(300자 이내)로 표시되며, ERROR 직후에는 fault가 아직 기록되지 않았을 수 있어 최대 3회 다시 읽습니다. Nova가 fault를 남기지 않았으면 그 사실과 서버 ID가 표시됩니다
 
 ### POST /api/v1/instances/async
 
@@ -270,7 +270,7 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 | `ATTACHING_VOLUME` | 95 → 100% | upper·추가·신규 볼륨 연결 |
 | `FLOATING_IP_CREATING` | 100% | Floating IP 생성·연결 (tenant 네트워크 선택 시) |
 | `COMPLETED` | 100% | 완료. `instance_id` 포함 |
-| `FAILED` | — | 실패. `error` 포함(비관리자에게는 generic 메시지) |
+| `FAILED` | — | 실패. `error` 포함(비관리자에게는 generic 메시지, 시스템 관리자에게는 위 500 항목과 같은 Nova fault 한 줄 또는 "fault를 기록하지 않았습니다" 안내) |
 
 **실패 시 롤백**
 

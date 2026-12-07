@@ -20,6 +20,13 @@
 - Kolla Prometheus용 운영 override `dcgm-afterglow-sd.yml`(Afterglow 서비스 디스커버리를 `http_sd_configs`로 읽는 DCGM job)와 적용·검증·롤백 절차를 추가했습니다. 운영 적용은 별도 승인된 변경 창에서 합니다.
 - Added the Kolla Prometheus override `dcgm-afterglow-sd.yml` (a DCGM job reading Afterglow service discovery through `http_sd_configs`) with apply, verify and rollback steps; production application needs a separately approved change window.
 
+### Changed
+
+- VM 생성 실패 시 시스템 관리자에게 보이는 원인이 `Server:… transitioned to failure state ERROR` 대신 Nova `fault` 메시지로 표시됩니다. ERROR 직후 fault가 늦게 기록되는 경우를 위해 서버를 최대 3회 다시 읽고, 502 같은 HTML 오류 페이지는 평문 한 줄로 정리합니다. Nova가 fault를 남기지 않으면 그 사실과 서버 ID를 표시합니다. 비관리자 메시지는 바뀌지 않습니다.
+- For system administrators, a failed VM create now shows the Nova `fault` message instead of `Server:… transitioned to failure state ERROR`. The server is re-read up to three times because Nova can record the fault just after the ERROR state, and HTML error pages such as a 502 are reduced to one plain line. When Nova recorded no fault, the message says so and includes the server ID. The non-administrator message is unchanged.
+- VM 생성 마법사에서 `생성`을 누른 뒤 요청이 시작되기까지의 대기를 줄였습니다. 검토 단계에 들어갈 때 flavor 용량을 백그라운드로 미리 읽고, 마지막 성공 조회가 20초 이내면 제출 때 다시 읽지 않습니다(운영 측정: 이 조회가 4.5–5.3초, 클릭마다 직렬). 서버의 최종 용량 확인은 그대로입니다. 생성 요청 처리에서는 이름·GitHub 확인과 flavor 목록 조회를 동시에 실행합니다.
+- Starting a VM from the wizard now waits less before the request begins. Entering the review step reads flavor capacity in the background, and submit skips the re-read when the last successful read is under 20 seconds old (measured in production: that read takes 4.5–5.3 s and ran serially on every click). The server's final capacity admission is unchanged. The create request now runs the name/GitHub check and the flavor list read at the same time.
+
 ## [1.34.0] - 2026-12-05 (UTC)
 
 ### Added
