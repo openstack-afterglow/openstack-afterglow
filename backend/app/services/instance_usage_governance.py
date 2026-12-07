@@ -351,6 +351,146 @@ async def submit_creation_request(conn, instance_id, instance_name, intent, toke
     return "submitted" if status == "success" else "failed"
 
 
+async def _deferred_intents(session, cloud, project, instance):
+    return (
+        await session.scalars(
+            select(Extension)
+            .where(
+                Extension.cloud_id == cloud,
+                Extension.project_id == project,
+                Extension.instance_id == instance,
+                Extension.status == "deferred",
+            )
+            .order_by(Extension.requested_at.desc())
+        )
+    ).all()
+
+
+async def _defer_extension(
+    session, graph, conn, fresh, lease, schedule, update, expiry, *, scope, user_id, policy_revision
+):
+    """Record a no-approval extension of an offloaded server; Nova cannot take it yet."""
+    cloud, domain, project, instance = scope
+    for previous in await _deferred_intents(session, cloud, project, instance):
+        previous.status, previous.revision = "stale", secrets.token_hex(16)
+    intent = Extension(
+        id=secrets.token_hex(16),
+        cloud_id=cloud,
+        domain_id=domain,
+        project_id=project,
+        instance_id=instance,
+        instance_name=identity_roles._field(fresh, "name"),
+        requested_by=user_id,
+        requested_at=datetime.now(UTC),
+        expires_at=expiry,
+        reason=update.reason,
+        schedule_revision=schedule.revision,
+        policy_revision=policy_revision,
+        revision=secrets.token_hex(16),
+        approval="none",
+        status="deferred",
+    )
+    session.add(intent)
+    await graph.assert_owned()
+    await usage._assert_lease(conn, fresh, lease)
+    await _commit_request(session)
+    return {"status": "deferred", "request": request_dto(intent), "schedule": schedule.model_dump()}
+
+
+def _intent_update(intent, schedule):
+    stamp = intent.expires_at
+    return UsageScheduleUpdate(
+        expires_at=aware_timestamp(stamp.replace(tzinfo=UTC) if stamp.tzinfo is None else stamp),
+        reason=intent.reason,
+        revision=schedule.revision,
+    )
+
+
+async def restore_with_deferred(conn, server, token_info) -> bool:
+    """Restore an archived server and apply its deferred extension.
+
+    Returns False without touching Nova when there is no deferred extension, so the
+    caller keeps the ordinary resume guard. The slow Nova restore polls under the usage
+    lease only; the cloud-wide identity graph lock is taken afterwards, just to apply
+    and finalize the intent. The extension is written only after Nova reports ACTIVE;
+    a failed or slow restore leaves the intent deferred and Nova unwritten.
+    """
+    status = identity_roles._field(server, "status")
+    if status not in {"SHELVED_OFFLOADED", "ACTIVE"}:
+        return False
+    project = usage.require_server_scope(conn, server)
+    instance = identity_roles._field(server, "id")
+    cloud = await cloud_id(conn)
+    async with session_scope() as session:
+        if not await _deferred_intents(session, cloud, project, instance):
+            return False
+    async with usage.usage_lease(conn, project, instance) as lease:
+        if lease is None:
+            raise HTTPException(409, "Usage schedule is busy or coordination is unavailable")
+        fresh = await usage.sdk_call(usage.safe_compute_proxy(conn).get_server, instance)
+        usage.require_server_scope(conn, fresh, instance)
+        async with session_scope() as session:
+            intents = await _deferred_intents(session, cloud, project, instance)
+            if not intents:
+                return False
+            try:
+                usage.validate_schedule_update(
+                    usage.effective_schedule(usage.parse_schedule(fresh), fresh, restoring=True),
+                    _intent_update(intents[0], usage.parse_schedule(fresh)),
+                    extension_only=True,
+                    allow_beyond_month=True,
+                )
+            except HTTPException:
+                return False  # The schedule moved on (extended elsewhere); keep the ordinary guard.
+        if usage.is_offloaded(fresh):
+            fresh = await usage.restore_offloaded(conn, fresh, lease)
+        async with governance_lock() as graph, session_scope() as session:
+            if await unresolved(session, cloud, project, instance):
+                raise HTTPException(409, "An uncertain extension requires explicit operator reconciliation")
+            intents = await _deferred_intents(session, cloud, project, instance)
+            if not intents:
+                return False
+            intent = intents[0]
+            fresh = await usage.sdk_call(usage.safe_compute_proxy(conn).get_server, instance)
+            usage.require_server_scope(conn, fresh, instance)
+            schedule = usage.effective_schedule(usage.parse_schedule(fresh), fresh, restoring=True)
+            update = _intent_update(intent, schedule)
+            try:
+                usage.validate_schedule_update(schedule, update, extension_only=True, allow_beyond_month=True)
+            except HTTPException:
+                intent.status, intent.revision = "stale", secrets.token_hex(16)
+                await graph.assert_owned()
+                await usage._assert_lease(conn, fresh, lease)
+                await _commit_request(session)
+                return False
+            governed = _GovernedUsageLease(lease, graph)
+            intent.status, intent.revision = "applying", secrets.token_hex(16)
+            await graph.assert_owned()
+            await usage._assert_lease(conn, fresh, lease)
+            await _commit_request(session)
+            try:
+                result = await usage._update_locked(
+                    conn,
+                    fresh,
+                    update,
+                    user_id=intent.requested_by,
+                    now=None,
+                    lease=governed,
+                    extension_only=True,
+                    allow_beyond_month=True,
+                    restoring=True,
+                )
+            except Exception:
+                intent.status, intent.revision = "uncertain", secrets.token_hex(16)
+                await _commit_request(session)
+                raise
+            intent.status, intent.revision = "approved", secrets.token_hex(16)
+            intent.applied_schedule = result.model_dump()
+            await graph.assert_owned()
+            await _commit_request(session)
+            return True
+
+
 async def change_schedule(
     conn, server, request, token_info, *, extension_only=False, system_admin=False, initial_request=False
 ):
@@ -368,7 +508,7 @@ async def change_schedule(
                 raise HTTPException(409, "Usage schedule is busy or coordination is unavailable")
             fresh = await usage.sdk_call(usage.safe_compute_proxy(conn).get_server, instance)
             usage.require_server_scope(conn, fresh, instance)
-            schedule = usage.parse_schedule(fresh)
+            schedule = usage.effective_schedule(usage.parse_schedule(fresh), fresh)
             expiry = usage.validate_schedule_update(
                 schedule, update, extension_only=extension_only, allow_beyond_month=True
             )
@@ -415,6 +555,24 @@ async def change_schedule(
                         "request": request_dto(intent, approval == "domain" and access["review"]),
                         "schedule": schedule.model_dump(),
                     }
+                if usage.is_offloaded(fresh):
+                    if not extending:
+                        raise HTTPException(
+                            409, "An archived instance can only be extended; restore it to change other settings"
+                        )
+                    return await _defer_extension(
+                        session,
+                        graph,
+                        conn,
+                        fresh,
+                        lease,
+                        schedule,
+                        update,
+                        expiry,
+                        scope=(cloud, domain, project, instance),
+                        user_id=token_info["user_id"],
+                        policy_revision=row.revision if row else DEFAULT_REVISION,
+                    )
                 intent = None
                 if extending:
                     intent = Extension(
@@ -595,7 +753,10 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
                 )
                 try:
                     usage.validate_schedule_update(
-                        usage.parse_schedule(fresh), update, extension_only=True, allow_beyond_month=system_admin
+                        usage.effective_schedule(usage.parse_schedule(fresh), fresh),
+                        update,
+                        extension_only=True,
+                        allow_beyond_month=system_admin,
                     )
                 except HTTPException:
                     row.status, row.revision = "stale", secrets.token_hex(16)
@@ -603,6 +764,15 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
                     await usage._assert_lease(target, fresh, lease)
                     await _commit_request(session)
                     raise
+                if usage.is_offloaded(fresh):
+                    # Nova refuses metadata writes while offloaded; the reviewed
+                    # expiry waits as a durable intent until the owner restores the VM.
+                    row.status, row.revision = "deferred", secrets.token_hex(16)
+                    row.reviewed_by, row.reviewed_at = token_info["user_id"], datetime.now(UTC)
+                    await graph.assert_owned()
+                    await usage._assert_lease(target, fresh, lease)
+                    await _commit_request(session)
+                    return request_dto(row)
                 # This durable non-replayable state survives cancellation,
                 # process death, lost Nova responses, and SQL finalization loss.
                 row.status, row.revision = "applying", secrets.token_hex(16)

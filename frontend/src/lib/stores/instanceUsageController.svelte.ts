@@ -141,11 +141,11 @@ export function createInstanceUsageController(options: {
 				? await request.post<UsageScheduleInfo | UsageExtensionPending>(`${path(owner)}/extend`, payload, owner.token, scope, requestOptions)
 				: await request.put<UsageScheduleInfo | UsageExtensionPending>(path(owner), payload, owner.token, scope, requestOptions);
 			if (!current(owner) || !options.canWrite()) { experienceDiscarded(experience, disposed ? 'unmounted' : 'scope_changed'); return; }
-			const pending = 'status' in result && result.status === 'pending' ? result : null;
-			if (pending && owner.admin) throw new Error('Unexpected administrative schedule approval');
+			const pending = 'status' in result && (result.status === 'pending' || result.status === 'deferred') ? result : null;
+			if (pending && pending.status === 'pending' && owner.admin) throw new Error('Unexpected administrative schedule approval');
 			const effective = pending ? pending.schedule : result as UsageScheduleInfo;
 			if (effective.instance_id !== owner.id || (pending && (pending.request.instance_id !== owner.id
-				|| pending.request.project_id !== owner.project || pending.request.status !== 'pending'
+				|| (!owner.admin && pending.request.project_id !== owner.project) || pending.request.status !== pending.status
 				|| effective.expires_at !== previous.expires_at || effective.revision !== previous.revision))) throw new Error('Schedule identity mismatch');
 			schedule = effective;
 			pendingRequest = pending?.request ?? null;

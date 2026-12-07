@@ -624,7 +624,8 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		actioning = action;
 		const experience = beginExperienceAction('compute', action === 'reboot' ? 'restart' : action === 'shelve' || action === 'unshelve' ? 'update' : action, 'resource.detail');
 		try {
-			await api.withExperience(experience).post(`${instancePath(context.id, context.adminMode)}/${action}`, {}, context.token, context.ownProjectId);
+			// An archived restore waits for Nova (up to 5 min) before the deferred extension is applied.
+			await api.withExperience(experience).post(`${instancePath(context.id, context.adminMode)}/${action}`, {}, context.token, context.ownProjectId, ...(action === 'unshelve' ? [{ timeoutMs: 330_000 }] : []));
 			if (ownsMutationContext(context, false)) await fetchInstance(context.id, { silent: true }, experience);
 			else experienceDiscarded(experience, 'scope_changed');
 		} catch (e) {

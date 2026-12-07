@@ -23,6 +23,8 @@ export interface UsageScheduleInfo extends UsageScheduleRequest {
 	extended_by?: string | null;
 	instance_name?: string;
 	server_name?: string;
+	/** The server is offloaded: Nova accepts no metadata write until it is restored. */
+	archived?: boolean;
 }
 
 export interface UsageExtensionPolicy {
@@ -45,8 +47,8 @@ export interface UsageExtensionRequest {
 	schedule_revision: string;
 	policy_revision: string;
 	revision: string;
-	approval: 'domain' | 'system';
-	status: 'pending' | 'applying' | 'approved' | 'rejected' | 'stale' | 'uncertain';
+	approval: 'domain' | 'system' | 'none';
+	status: 'pending' | 'deferred' | 'applying' | 'approved' | 'rejected' | 'stale' | 'uncertain';
 	reviewed_by: string | null;
 	reviewed_at: string | null;
 	can_review: boolean;
@@ -58,7 +60,7 @@ export interface UsageExtensionPage {
 }
 
 export interface UsageExtensionPending {
-	status: 'pending';
+	status: 'pending' | 'deferred';
 	request: UsageExtensionRequest;
 	schedule: UsageScheduleInfo;
 }

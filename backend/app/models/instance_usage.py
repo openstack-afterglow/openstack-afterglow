@@ -88,6 +88,7 @@ class UsageScheduleExtension(BaseModel):
     expires_at: AwareDatetime
     reason: str = Field(strict=True)
     revision: str = Field(strict=True)
+    restore: bool = Field(default=False, strict=True)
 
     @field_validator("expires_at", mode="before")
     @classmethod
@@ -127,6 +128,7 @@ class UsageScheduleInfo(BaseModel):
     extended_by: str | None = None
     instance_name: str | None = None
     server_name: str | None = None
+    archived: bool = False
 
     @field_validator("starts_at", "expires_at", "extended_at")
     @classmethod

@@ -167,7 +167,8 @@ describe('instance lifecycle action admission', () => {
 		status = nextStatus;
 		const s = await setup();
 		await s.performAction(action);
-		expect(mockPost).toHaveBeenCalledWith(`/api/v1/instances/vm/${action}`, {}, 'token', 'own-project');
+		// An archived restore may wait on Nova for minutes, so unshelve alone gets a longer request timeout.
+		expect(mockPost).toHaveBeenCalledWith(`/api/v1/instances/vm/${action}`, {}, 'token', 'own-project', ...(action === 'unshelve' ? [{ timeoutMs: 330_000 }] : []));
 		if (action === 'stop') expect(confirmDialog).toHaveBeenCalledWith(expect.stringContaining(t('panel.stoppedQuotaWarning')));
 	});
 

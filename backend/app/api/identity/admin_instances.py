@@ -1049,7 +1049,18 @@ async def shelve_admin_instance(instance_id: str, conn=Depends(get_admin_os_conn
 
 
 @router.post("/instances/{instance_id}/unshelve", status_code=204, dependencies=[Depends(_audit_instance_mutation)])
-async def unshelve_admin_instance(instance_id: str, conn=Depends(get_admin_os_conn)):
+async def unshelve_admin_instance(
+    instance_id: str, conn=Depends(get_admin_os_conn), token_info: dict = Depends(get_token_info)
+):
+    server = await asyncio.to_thread(_server, conn, instance_id)
+    # An archived instance can carry a deferred extension; applying it needs the owner project's scope.
+    from app.api.compute.usage_schedules import _admin_target
+    from app.services import instance_usage_governance
+
+    async with _admin_target(conn, instance_id, token_info) as target:
+        if await instance_usage_governance.restore_with_deferred(target, server, token_info):
+            await _invalidate_detail(server)
+            return
     await _admin_action(conn, instance_id, "unshelve")
 
 

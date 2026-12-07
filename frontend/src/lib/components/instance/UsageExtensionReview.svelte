@@ -131,9 +131,9 @@
 			if (!current(value)) return;
 			if (result.id !== request.id || result.project_id !== request.project_id || result.domain_id !== request.domain_id
 				|| result.instance_id !== request.instance_id || result.approval !== 'domain' || !result.revision
-				|| !['applying', 'approved', 'rejected', 'stale', 'uncertain'].includes(result.status)) throw new Error('Request scope mismatch');
+				|| !['applying', 'approved', 'deferred', 'rejected', 'stale', 'uncertain'].includes(result.status)) throw new Error('Request scope mismatch');
 			requests = requests!.map(row => row.id === result.id ? result : row);
-			notice = ['approved', 'rejected'].includes(result.status) ? t('reviewSaved') : '';
+			notice = ['approved', 'deferred', 'rejected'].includes(result.status) ? t('reviewSaved') : '';
 		} catch (cause) {
 			if (current(value)) { confirmed = false; mutationError = cause instanceof ApiError ? cause.message : t('operationFailed'); }
 		} finally { if (current(value)) busy = false; }
