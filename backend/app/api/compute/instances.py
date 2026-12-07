@@ -2012,12 +2012,16 @@ async def _simple_action(
     except Exception:
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
     assert_instance_owner(server, conn, token_info)
-    if action_name in {"instance.start", "instance.unshelve"}:
+    restored = False
+    if action_name == "instance.unshelve":
+        restored = await instance_usage_governance.restore_with_deferred(conn, server, token_info)
+    if action_name in {"instance.start", "instance.unshelve"} and not restored:
         instance_usage.require_resume_schedule(server)
     if action_name == "instance.shelve":
         ensure_server_not_waygate_managed(server)
     try:
-        await asyncio.to_thread(nova_fn, conn, instance_id)
+        if not restored:
+            await asyncio.to_thread(nova_fn, conn, instance_id)
         await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
         await invalidate(f"afterglow:nova:{pid}:instances")
         await invalidate(f"afterglow:nova:{pid}:servers")

@@ -396,3 +396,164 @@ async def test_manual_volume_change_cannot_pass_scheduler_lease_or_pending_marke
     attach.assert_not_called()
     detach.assert_not_called()
     flag.assert_not_called()
+
+
+def _offload(native, *, marker="shelve_requested"):
+    native.status = "SHELVED_OFFLOADED"
+    native.task_state = None
+    native.metadata["afterglow_usage_state"] = marker
+    native.metadata["afterglow_usage_starts_at"] = (NOW - timedelta(days=30)).isoformat()
+    native.metadata["afterglow_usage_expires_at"] = (NOW - timedelta(hours=1)).isoformat()
+
+
+def _restorable(mock_conn, native, monkeypatch, *, outcome="ACTIVE"):
+    monkeypatch.setattr(instances.nova, "get_server", lambda _conn, _id: deepcopy(native))
+
+    def unshelve(server_id):
+        assert server_id == INSTANCE
+        native.status = outcome
+
+    mock_conn.compute.unshelve_server = MagicMock(side_effect=unshelve)
+    return mock_conn.compute.unshelve_server
+
+
+@pytest.mark.asyncio
+async def test_offloaded_server_reports_complete_and_archived_despite_shelve_marker(client, usage_cloud):
+    _offload(usage_cloud)
+    body = (await client.get(f"/api/v1/instances/{INSTANCE}/usage-schedule")).json()
+    assert body["state"] == "complete" and body["archived"] is True
+    # Only the offloaded outcome reconciles the marker: an ACTIVE server keeps it locked.
+    usage_cloud.status = "ACTIVE"
+    body = (await client.get(f"/api/v1/instances/{INSTANCE}/usage-schedule")).json()
+    assert body["state"] == "shelve_requested" and body["archived"] is False
+
+
+@pytest.mark.asyncio
+async def test_extending_offloaded_server_is_deferred_without_a_nova_write(
+    client, mock_conn, usage_cloud, governance_store
+):
+    _offload(usage_cloud)
+    before = deepcopy(usage_cloud.metadata)
+    current = (await client.get(f"/api/v1/instances/{INSTANCE}/usage-schedule")).json()
+    response = await client.post(
+        f"/api/v1/instances/{INSTANCE}/usage-schedule/extend",
+        json={
+            "expires_at": (NOW + timedelta(days=10)).isoformat(),
+            "reason": "need it",
+            "revision": current["revision"],
+        },
+    )
+    assert response.status_code == 202 and response.json()["status"] == "deferred"
+    mock_conn.compute.set_server_metadata.assert_not_called()
+    assert usage_cloud.metadata == before
+    async with governance_store() as session:
+        row = (await session.execute(select(InstanceUsageExtensionRequest))).scalar_one()
+        assert row.status == "deferred" and row.approval == "none" and row.reason == "need it"
+    # Non-extension edits cannot be saved while Nova refuses metadata writes.
+    refused = await client.put(
+        f"/api/v1/instances/{INSTANCE}/usage-schedule",
+        json={"revision": current["revision"], "expiry_action": "delete"},
+    )
+    assert refused.status_code == 409
+    mock_conn.compute.set_server_metadata.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_unshelve_restores_then_applies_the_deferred_extension(
+    client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    monkeypatch.setattr(usage, "RESTORE_POLL_SECONDS", 0)
+    _offload(usage_cloud)
+    current = (await client.get(f"/api/v1/instances/{INSTANCE}/usage-schedule")).json()
+    expiry = (NOW + timedelta(days=10)).replace(microsecond=0)
+    deferred = await client.post(
+        f"/api/v1/instances/{INSTANCE}/usage-schedule/extend",
+        json={"expires_at": expiry.isoformat(), "reason": "need it", "revision": current["revision"]},
+    )
+    assert deferred.status_code == 202
+    unshelve = _restorable(mock_conn, usage_cloud, monkeypatch)
+    response = await client.post(f"/api/v1/instances/{INSTANCE}/unshelve")
+    assert response.status_code == 204, response.text
+    unshelve.assert_called_once_with(INSTANCE)
+    schedule = usage.parse_schedule(usage_cloud)
+    assert schedule.state == "active" and datetime.fromisoformat(schedule.expires_at) == expiry
+    assert usage_cloud.metadata["preserve"] == "unrelated"
+    async with governance_store() as session:
+        row = (await session.execute(select(InstanceUsageExtensionRequest))).scalar_one()
+        assert row.status == "approved" and row.applied_schedule["expires_at"] == schedule.expires_at
+
+
+@pytest.mark.asyncio
+async def test_failed_restore_keeps_the_extension_deferred_and_writes_nothing(
+    client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    monkeypatch.setattr(usage, "RESTORE_POLL_SECONDS", 0)
+    _offload(usage_cloud)
+    current = (await client.get(f"/api/v1/instances/{INSTANCE}/usage-schedule")).json()
+    await client.post(
+        f"/api/v1/instances/{INSTANCE}/usage-schedule/extend",
+        json={
+            "expires_at": (NOW + timedelta(days=10)).isoformat(),
+            "reason": "need it",
+            "revision": current["revision"],
+        },
+    )
+    _restorable(mock_conn, usage_cloud, monkeypatch, outcome="SHELVED_OFFLOADED")  # Nova fell back: no capacity
+    before = deepcopy(usage_cloud.metadata)
+    response = await client.post(f"/api/v1/instances/{INSTANCE}/unshelve")
+    assert response.status_code == 409
+    mock_conn.compute.set_server_metadata.assert_not_called()
+    assert usage_cloud.metadata == before
+    async with governance_store() as session:
+        row = (await session.execute(select(InstanceUsageExtensionRequest))).scalar_one()
+        assert row.status == "deferred"
+
+
+@pytest.mark.asyncio
+async def test_unshelve_without_a_deferred_extension_still_requires_a_prior_extension(
+    client, mock_conn, usage_cloud, monkeypatch
+):
+    _offload(usage_cloud)
+    unshelve = _restorable(mock_conn, usage_cloud, monkeypatch)
+    response = await client.post(f"/api/v1/instances/{INSTANCE}/unshelve")
+    assert response.status_code == 409
+    unshelve.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_restore_wait_does_not_hold_the_cloud_wide_identity_lock(
+    client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    held = {"now": False, "during_unshelve": None}
+
+    @asynccontextmanager
+    async def tracked_lock():
+        held["now"] = True
+        try:
+            yield SimpleNamespace(assert_owned=AsyncMock())
+        finally:
+            held["now"] = False
+
+    monkeypatch.setattr(governance, "governance_lock", tracked_lock)
+    monkeypatch.setattr(usage, "RESTORE_POLL_SECONDS", 0)
+    _offload(usage_cloud)
+    current = (await client.get(f"/api/v1/instances/{INSTANCE}/usage-schedule")).json()
+    await client.post(
+        f"/api/v1/instances/{INSTANCE}/usage-schedule/extend",
+        json={
+            "expires_at": (NOW + timedelta(days=10)).isoformat(),
+            "reason": "need it",
+            "revision": current["revision"],
+        },
+    )
+    unshelve = _restorable(mock_conn, usage_cloud, monkeypatch)
+    inner = unshelve.side_effect
+
+    def observe(server_id):
+        held["during_unshelve"] = held["now"]
+        return inner(server_id)
+
+    unshelve.side_effect = observe
+    assert (await client.post(f"/api/v1/instances/{INSTANCE}/unshelve")).status_code == 204
+    assert held["during_unshelve"] is False
+    assert usage.parse_schedule(usage_cloud).state == "active"

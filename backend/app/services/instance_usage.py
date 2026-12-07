@@ -221,6 +221,83 @@ def require_resume_schedule(server, *, now: datetime | None = None) -> None:
         raise HTTPException(409, "Usage schedule has expired; extend it before resuming this instance")
 
 
+def _task_state(server):
+    return _field(server, "task_state") or _field(server, "OS-EXT-STS:task_state")
+
+
+def is_offloaded(server) -> bool:
+    """Native shelve-offload finished and nothing is acting on the server."""
+    return _field(server, "status") == "SHELVED_OFFLOADED" and not _task_state(server)
+
+
+_SHELVE_MARKERS = frozenset({"shelve_requested", "offload_requested"})
+
+
+def effective_schedule(schedule: UsageScheduleInfo | None, server, *, restoring: bool = False):
+    """Reconcile a shelve marker with the native outcome Nova already reached.
+
+    Nova refuses metadata writes while a server is SHELVED_OFFLOADED, so the
+    scheduler can never advance a shelve marker to ``complete`` once the
+    offload finished. That native status is the definitive outcome of the
+    request, so the schedule is reported as complete. With ``restoring`` the
+    caller holds the usage lease for an explicit extend-and-restore, so a
+    marker left by a request that no longer runs (the server is ACTIVE with no
+    task) is equally dead. Without it, a committed dispatch is never overridden.
+    """
+    if schedule is None or schedule.state not in _SHELVE_MARKERS:
+        return schedule
+    status = _field(server, "status")
+    if is_offloaded(server) or (restoring and status == "ACTIVE" and not _task_state(server)):
+        return schedule.model_copy(update={"state": "complete"})
+    return schedule
+
+
+def parse_effective_schedule(server) -> UsageScheduleInfo | None:
+    schedule = effective_schedule(parse_schedule(server), server)
+    if schedule is not None and is_offloaded(server):
+        return schedule.model_copy(update={"archived": True})
+    return schedule
+
+
+RESTORE_WAIT_SECONDS = 300
+RESTORE_POLL_SECONDS = 3
+
+
+async def restore_offloaded(conn, server, lease, *, wait=None, poll=None):
+    """Unshelve an offloaded server and wait until it is ACTIVE, holding the usage lease.
+
+    The schedule cannot be written until Nova leaves SHELVED_OFFLOADED, so the
+    caller extends only after this returns. A server that falls back to
+    SHELVED_OFFLOADED (for example no valid host for its flavor) leaves the
+    schedule untouched and is reported, never retried here.
+    """
+    identifier = _field(server, "id")
+    await _assert_lease(conn, server, lease)
+    proxy = safe_compute_proxy(conn)
+    await sdk_call(proxy.unshelve_server, identifier)
+    wait, poll = RESTORE_WAIT_SECONDS if wait is None else wait, RESTORE_POLL_SECONDS if poll is None else poll
+    deadline = asyncio.get_running_loop().time() + wait
+    reverted = 0
+    while True:
+        await asyncio.sleep(poll)
+        if not await lease.current():
+            raise HTTPException(409, "Usage schedule operation lease is no longer current")
+        fresh = await sdk_call(proxy.get_server, identifier)
+        require_server_scope(conn, fresh, identifier)
+        status = _field(fresh, "status")
+        if status == "ACTIVE" and not _task_state(fresh):
+            return fresh
+        if status == "ERROR":
+            raise HTTPException(502, "Nova failed to restore the instance; the usage schedule was not changed")
+        reverted = reverted + 1 if is_offloaded(fresh) else 0
+        if reverted >= 2:
+            raise HTTPException(
+                409, "Nova could not restore the archived instance (no capacity?); the usage schedule was not changed"
+            )
+        if asyncio.get_running_loop().time() >= deadline:
+            raise HTTPException(504, "Instance restore did not finish in time; retry the extension to complete it")
+
+
 async def _drain(work):
     """Repeated cancellation must not free a lease while an SDK write runs."""
     while not work.done():
@@ -584,14 +661,16 @@ def validate_schedule_update(
     return expiry
 
 
-async def _update_locked(conn, server, request, *, user_id, now, lease, extension_only=False, allow_beyond_month=False):
+async def _update_locked(
+    conn, server, request, *, user_id, now, lease, extension_only=False, allow_beyond_month=False, restoring=False
+):
     identifier = _field(server, "id")
     try:
         fresh = await sdk_call(safe_compute_proxy(conn).get_server, identifier)
     except Exception:
         raise HTTPException(502, "Native usage schedule could not be read") from None
     require_server_scope(conn, fresh, identifier)
-    schedule = parse_schedule(fresh)
+    schedule = effective_schedule(parse_schedule(fresh), fresh, restoring=restoring)
     clock = _clock(now)
     expiry = validate_schedule_update(
         schedule, request, now=clock, extension_only=extension_only, allow_beyond_month=allow_beyond_month

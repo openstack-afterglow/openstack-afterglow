@@ -57,7 +57,7 @@
 		{#if controller.error}<Alert flat tone="danger">{controller.error}</Alert>{/if}
 		{#if controller.saved}<Alert flat tone="success">{t('saved')}</Alert>{/if}
 		{#if controller.pendingRequest}
-			<Alert flat tone="info">{t(controller.pendingRequest.approval === 'system' ? 'pendingSystem' : 'pendingSubmitted')}<br />{t('pendingWarning')}</Alert>
+			<Alert flat tone="info">{#if controller.pendingRequest.status === 'deferred'}{t('deferredSubmitted')}{:else}{t(controller.pendingRequest.approval === 'system' ? 'pendingSystem' : 'pendingSubmitted')}<br />{t('pendingWarning')}{/if}</Alert>
 			<p class="text-sm text-ink-1">{t('requestedExpiry')}: <time datetime={controller.pendingRequest.expires_at}>{formatDate(controller.pendingRequest.expires_at)}</time></p>
 		{/if}
 
@@ -82,6 +82,7 @@
 			{:else}<p class="text-sm text-ink-2">{t('retain')}</p>{/if}
 			{#if schedule.expiry_action === 'delete'}<p class="text-xs leading-relaxed text-ink-2">{t('storageScope')}</p>{/if}
 			<p class="text-sm text-ink-2">{t('noResume')}</p>
+			{#if schedule.archived}<Alert flat tone="info">{t('archivedHint')}</Alert>{/if}
 			{#if !adminMode}
 				<p class="text-sm text-ink-2">{t('policyHelp')}</p>
 				<a href="/dashboard/usage#usage-extension-review" class="inline-flex min-h-11 items-center text-sm text-accent underline underline-offset-4">{t('reviewTitle')}</a>

@@ -187,7 +187,7 @@ async def _record_review(conn, token_info, req, result):
 
 @router.get("/{instance_id}/usage-schedule", response_model=UsageScheduleInfo | None)
 async def get_usage_schedule(instance_id: str, conn=Depends(get_os_conn)):
-    return usage.parse_schedule(await read_server(conn, instance_id))
+    return usage.parse_effective_schedule(await read_server(conn, instance_id))
 
 
 async def _change(conn, instance_id, req, token_info, *, extend: bool, system_admin: bool = False):
@@ -198,7 +198,7 @@ async def _change(conn, instance_id, req, token_info, *, extend: bool, system_ad
     schedule = await governance.change_schedule(
         conn, server, req, token_info, extension_only=extend, system_admin=system_admin
     )
-    if isinstance(schedule, dict) and schedule.get("status") == "pending":
+    if isinstance(schedule, dict) and schedule.get("status") in {"pending", "deferred"}:
         await rec(
             token_info,
             conn,
@@ -248,7 +248,7 @@ async def extend_usage_schedule(
 
 @admin_router.get("/instances/{instance_id}/usage-schedule", response_model=UsageScheduleInfo | None)
 async def get_admin_usage_schedule(instance_id: str, conn=Depends(get_admin_os_conn)):
-    return usage.parse_schedule(await read_server(conn, instance_id, project_scoped=False))
+    return usage.parse_effective_schedule(await read_server(conn, instance_id, project_scoped=False))
 
 
 @asynccontextmanager

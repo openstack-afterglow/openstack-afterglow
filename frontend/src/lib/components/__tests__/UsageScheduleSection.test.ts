@@ -160,6 +160,26 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(onUpdated).not.toHaveBeenCalled();
 	});
 
+	it('tells the owner an archived instance extension is scheduled for restore and keeps the saved notice off', async () => {
+		transport.get.mockResolvedValue(schedule({ state: 'complete', archived: true, source: 'adopted' }));
+		transport.put.mockImplementationOnce(async (_path, payload) => ({
+			status: 'deferred', schedule: schedule({ state: 'complete', archived: true, source: 'adopted' }),
+			request: { id: 'request-a', instance_id: 'vm-a', project_id: 'project-a', expires_at: payload.expires_at,
+				status: 'deferred', approval: 'none', reason: payload.reason },
+		}));
+		const onUpdated = vi.fn();
+		render(UsageScheduleSection, { ...props, onUpdated });
+		await screen.findByText(t('archivedHint'));
+		await fireEvent.click(screen.getByRole('button', { name: t('extend') }));
+		await reason('Resume the archived run');
+		await ready();
+		await fireEvent.click(saveButton());
+		await screen.findByText(t('deferredSubmitted'));
+		expect(screen.queryByText(t('saved'))).toBeNull();
+		expect(screen.queryByText(t('pendingWarning'), { exact: false })).toBeNull();
+		expect(onUpdated).not.toHaveBeenCalled();
+	});
+
 	it('keeps overlong multibyte reasons visible and refuses extension submission', async () => {
 		render(UsageScheduleSection, props);
 		await ready();
@@ -295,6 +315,24 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(transport.put.mock.calls[0][0]).toBe('/api/v1/admin/instances/vm-a/usage-schedule');
 		expect(transport.put.mock.calls[0][1].expires_at).toBe(later);
 		expect(transport.put.mock.calls[0][3]).toBe('project-a');
+	});
+
+	it('shows a scheduled extension, not a failure, when an administrator extends an archived instance', async () => {
+		transport.get.mockResolvedValue(schedule({ state: 'complete', archived: true, source: 'adopted' }));
+		transport.put.mockImplementationOnce(async (_path, payload) => ({
+			status: 'deferred', schedule: schedule({ state: 'complete', archived: true, source: 'adopted' }),
+			request: { id: 'request-a', instance_id: 'vm-a', project_id: 'native-owner', expires_at: payload.expires_at,
+				status: 'deferred', approval: 'none', reason: payload.reason },
+		}));
+		render(UsageScheduleSection, { ...props, projectId: 'native-owner', adminMode: true });
+		await screen.findByText(t('archivedHint'));
+		await pickDateTime(EXPIRES, toLocalDateTime('2099-04-01T10:20:00.000Z'));
+		await reason('Restore for the audit');
+		await fireEvent.click(saveButton());
+		await screen.findByText(t('deferredSubmitted'));
+		expect(transport.put.mock.calls[0][0]).toBe('/api/v1/admin/instances/vm-a/usage-schedule');
+		expect(screen.queryByText(t('saveFailed'))).toBeNull();
+		expect(screen.queryByText(t('saved'))).toBeNull();
 	});
 
 	it('discards A→B→A old reads and never rejoins the original pending lookup', async () => {
