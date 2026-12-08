@@ -120,6 +120,7 @@ AFTERGLOW_PACKAGE_ROOT=$(
 ) || die "Unable to resolve the active Kolla environment's package data directory."
 AFTERGLOW_ROLE_TARGET="$AFTERGLOW_PACKAGE_ROOT/ansible/roles/afterglow"
 AFTERGLOW_SITE_TARGET="$AFTERGLOW_PACKAGE_ROOT/site.yml"
+AFTERGLOW_HOST_TARGET="$AFTERGLOW_PACKAGE_ROOT/host-bootstrap.yml"
 AFTERGLOW_LEGACY_ROLE_TARGET="${AFTERGLOW_LEGACY_ROLE_TARGET:-}"
 AFTERGLOW_LEGACY_SITE_TARGET="${AFTERGLOW_LEGACY_SITE_TARGET:-}"
 if [[ -n "$REPO_DIR" ]]; then
@@ -158,9 +159,10 @@ remove_afterglow_link() {
 
 check_afterglow_link "$AFTERGLOW_ROLE_TARGET" "$ROLES_DIR/afterglow" "$AFTERGLOW_LEGACY_ROLE_TARGET"
 check_afterglow_link "$AFTERGLOW_SITE_TARGET" "$KOLLA_DIR/ansible/afterglow-site.yml" "$AFTERGLOW_LEGACY_SITE_TARGET"
+check_afterglow_link "$AFTERGLOW_HOST_TARGET" "$KOLLA_DIR/ansible/afterglow-host-bootstrap.yml" ""
 
-# Remove the site import before its target so an interruption can never leave a
-# dangling import in Kolla's stock playbook.
+# Remove host and site imports before their targets so an interruption cannot
+# leave dangling imports in Kolla's stock playbooks.
 KOLLA_CONFIG_DIR="${KOLLA_CONFIG_PATH:-/etc/kolla}"
 MULTINODE_INVENTORY="$KOLLA_CONFIG_DIR/multinode"
 DEFAULT_INVENTORY="$KOLLA_CONFIG_DIR/ansible/inventory/all-in-one"
@@ -169,13 +171,18 @@ PLUGIN_GLOBALS="$PLUGIN_CONFIG_ROOT/globals.yml"
 PLUGIN_SECRETS="$PLUGIN_CONFIG_ROOT/secrets.yml"
 GLOBALS_D="$KOLLA_CONFIG_DIR/globals.d"
 STOCK_SITE="$KOLLA_DIR/ansible/site.yml"
+STOCK_HOST="$KOLLA_DIR/ansible/kolla-host.yml"
 
 [[ -f "$STOCK_SITE" ]] || die "Kolla stock site.yml을 찾을 수 없습니다: $STOCK_SITE"
-"$KOLLA_PYTHON" "$SCRIPT_DIR/patch_stock_site.py" remove "$STOCK_SITE" || \
+[[ -f "$STOCK_HOST" ]] || die "Kolla stock kolla-host.yml을 찾을 수 없습니다: $STOCK_HOST"
+("$KOLLA_PYTHON" "$SCRIPT_DIR/patch_stock_site.py" remove "$STOCK_HOST" --host-bootstrap) || \
+  die "Afterglow bootstrap-servers import 제거 실패"
+("$KOLLA_PYTHON" "$SCRIPT_DIR/patch_stock_site.py" remove "$STOCK_SITE") || \
   die "Afterglow stock site.yml import 제거 실패"
 
 # Remove only stable symlinks after the stock import is gone. The private
 # package-owned role and aggregate remain installed for future reinstallation.
+remove_afterglow_link "$AFTERGLOW_HOST_TARGET" "$KOLLA_DIR/ansible/afterglow-host-bootstrap.yml" ""
 remove_afterglow_link "$AFTERGLOW_SITE_TARGET" "$KOLLA_DIR/ansible/afterglow-site.yml" "$AFTERGLOW_LEGACY_SITE_TARGET"
 remove_afterglow_link "$AFTERGLOW_ROLE_TARGET" "$ROLES_DIR/afterglow" "$AFTERGLOW_LEGACY_ROLE_TARGET"
 
@@ -188,8 +195,8 @@ remove_symlink_safe "$PLUGIN_SECRETS" "$GLOBALS_D/91-openstack-afterglow-secrets
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo " Afterglow integration wiring removed."
-echo " The installer-owned stock site.yml import, default inventory link, globals.d"
-echo " links, and stable Afterglow role/aggregate links were removed."
+echo " The installer-owned stock site.yml and kolla-host.yml imports, default"
+echo " inventory links, globals.d links, and stable Afterglow role/playbook links were removed."
 echo " Package-owned Afterglow assets and sibling roles, multinode inventory,"
 echo " plugin configuration, databases, containers, images, and source checkouts"
 echo " remain UNTOUCHED."

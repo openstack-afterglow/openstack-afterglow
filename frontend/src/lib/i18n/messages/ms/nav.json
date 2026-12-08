@@ -41,6 +41,7 @@
 	"items.activity": "Aktiviti",
 	"items.topology": "Topologi",
 	"items.instances": "Instans",
+	"items.gpuReservations": "Tempahan GPU",
 	"items.images": "Imej",
 	"items.volumeList": "Volum",
 	"items.volumeBackups": "Sandaran volum",

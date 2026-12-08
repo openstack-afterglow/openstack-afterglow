@@ -41,6 +41,7 @@
 	"items.activity": "Aktivitet",
 	"items.topology": "Topologi",
 	"items.instances": "Instanser",
+	"items.gpuReservations": "GPU-reservasjoner",
 	"items.images": "Avbilder",
 	"items.volumeList": "Volumer",
 	"items.volumeBackups": "Volumsikkerhetskopier",

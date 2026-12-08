@@ -64,6 +64,8 @@ MetricKey = Literal[
     "disk_write",
     "gpu_util",
     "gpu_mem",
+    "gpu_temp",
+    "disk_usage",
     "disk_read_iops",
     "disk_write_iops",
     "network_rx_packets",
@@ -75,8 +77,10 @@ MetricKey = Literal[
 ]
 
 _VALID_METRICS: frozenset[str] = frozenset(get_args(MetricKey))
-_GPU_METRICS: frozenset[str] = frozenset({"gpu_util", "gpu_mem"})
-_PROM_METRICS = frozenset({"cpu", "memory", "network_rx", "network_tx", "disk_read", "disk_write"}) | _GPU_METRICS
+_GPU_METRICS: frozenset[str] = frozenset({"gpu_util", "gpu_mem", "gpu_temp"})
+_PROM_METRICS = (
+    frozenset({"cpu", "memory", "network_rx", "network_tx", "disk_read", "disk_write", "disk_usage"}) | _GPU_METRICS
+)
 _UNITS = {
     "cpu": "%",
     "memory": "%",
@@ -86,6 +90,8 @@ _UNITS = {
     "disk_write": "B/s",
     "gpu_util": "%",
     "gpu_mem": "%",
+    "gpu_temp": "°C",
+    "disk_usage": "%",
     "disk_read_iops": "request/s",
     "disk_write_iops": "request/s",
     "network_rx_packets": "packet/s",
@@ -114,6 +120,12 @@ def _build_expr(metric: str, instance_id: str) -> str:
         return f'100 - (avg by (instance_id) (rate(node_cpu_seconds_total{{{sel},mode="idle"}}[2m])) * 100)'
     if metric == "memory":
         return f"(1 - node_memory_MemAvailable_bytes{{{sel}}} / node_memory_MemTotal_bytes{{{sel}}}) * 100"
+    if metric == "disk_usage":
+        root = r',mountpoint="/",fstype!~"^(tmpfs|overlay|squashfs|proc|sysfs|cgroup2?|devtmpfs|devpts|autofs|tracefs|securityfs|pstore)$"'
+        return (
+            f"avg by (instance_id) (100 * (1 - "
+            f"node_filesystem_avail_bytes{{{sel}{root}}} / node_filesystem_size_bytes{{{sel}{root}}}))"
+        )
     if metric == "network_rx":
         return f'sum by (instance_id) (rate(node_network_receive_bytes_total{{{sel},device!~"{exclude_ifaces}"}}[2m]))'
     if metric == "network_tx":
@@ -135,6 +147,8 @@ def _build_expr(metric: str, instance_id: str) -> str:
             f"or (avg by (instance_id) (DCGM_FI_DEV_FB_USED_BYTES{{{sel}}} / "
             f"DCGM_FI_DEV_FB_CAPACITY_BYTES{{{sel}}}) * 100)"
         )
+    if metric == "gpu_temp":
+        return f"avg by (instance_id) (DCGM_FI_DEV_GPU_TEMP{{{sel}}})"
     raise ValueError(f"unknown metric: {metric}")
 
 
@@ -163,7 +177,7 @@ def _build_libvirt_expr(metric: str, instance_id: str) -> str | None:
         return f"sum by (instance_id) (rate(libvirt_domain_block_stats_read_bytes_total[2m]) {join})"
     if metric == "disk_write":
         return f"sum by (instance_id) (rate(libvirt_domain_block_stats_write_bytes_total[2m]) {join})"
-    return None  # gpu_util, gpu_mem — DCGM 전용, libvirt 대체 불가
+    return None  # gpu_util, gpu_mem, gpu_temp — DCGM only, libvirt fallback unavailable
 
 
 def _resolve_server(conn, instance_id: str):

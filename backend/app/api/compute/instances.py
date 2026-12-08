@@ -635,6 +635,15 @@ async def create_instance(
     if flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
     usage_metadata, usage_intent = instance_usage.prepare_user_creation(flavor, req.usage_schedule)
+    scope = getattr(request, "scope", None)
+    request_state = scope.get("state") if isinstance(scope, dict) else None
+    reservation_id = request_state.get("gpu_reservation_id") if isinstance(request_state, dict) else None
+    if reservation_id is not None:
+        try:
+            reservation_id = str(UUID(reservation_id))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=500, detail="Invalid internal GPU reservation context") from None
+        usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
     req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
         req,
         conn,
@@ -642,7 +651,11 @@ async def create_instance(
     )
     try:
         admission = await admit_flavor(
-            conn, conn._afterglow_project_id, flavor, availability_zone=compute_availability_zone
+            conn,
+            conn._afterglow_project_id,
+            flavor,
+            availability_zone=compute_availability_zone,
+            exclude_gpu_reservation_id=reservation_id,
         )
     except (FlavorEligibilityDenied, GpuQuotaDenied) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -730,6 +743,8 @@ async def create_instance(
 
         meta = github_ssh_metadata(req.github_username)
         meta.update(usage_metadata)
+        if reservation_id is not None:
+            meta["afterglow_gpu_reservation_id"] = reservation_id
 
         if data_mounts_info:
             meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
@@ -882,6 +897,36 @@ async def create_instance(
                 raise asyncio.CancelledError
         except Exception:
             logger.warning("GPU quota reservation release failed", exc_info=True)
+
+
+async def create_instance_for_gpu_reservation(
+    req: CreateInstanceRequest,
+    conn: openstack.connection.Connection,
+    token_info: dict,
+    reservation_id: str,
+):
+    """Run the standard create safeguards from a trusted reservation worker."""
+    from inspect import unwrap
+
+    request = Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "server": ("localhost", 443),
+            "client": ("127.0.0.1", 1),
+            "root_path": "",
+            "path": "/api/v1/instances",
+            "raw_path": b"/api/v1/instances",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+    request.state.gpu_reservation_id = reservation_id
+    endpoint = unwrap(create_instance)
+    return await endpoint(request, req, Response(), conn, token_info)
 
 
 @router.post("/async")

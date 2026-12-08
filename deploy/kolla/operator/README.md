@@ -22,7 +22,7 @@ Kolla links to those private assets; it does not install the role contents into
 Kolla's stable link paths. Sibling roles use their root service distributions,
 not separate sibling `*-kolla` packages. Installing a package does not make its
 role a Kolla default dependency. The aggregate playbook dispatches enabled
-plugin roles only after the installer registers its additive stock `site.yml` import.
+plugin roles only after the installer registers its additive `site.yml` import; the installer also registers a separate opt-in compute-host import in Kolla's `kolla-host.yml` for `bootstrap-servers`.
 
 The operator manifest and `afterglow-kolla` deployment-assets package require Python 3.11+.
 
@@ -228,10 +228,12 @@ The stable links are:
   `<environment-prefix>/share/afterglow/kolla/ansible/roles/afterglow`
 - `<kolla-share>/ansible/afterglow-site.yml` ->
   `<environment-prefix>/share/afterglow/kolla/site.yml`
+- `<kolla-share>/ansible/afterglow-host-bootstrap.yml` ->
+  `<environment-prefix>/share/afterglow/kolla/host-bootstrap.yml`
 
 Wheel installation never writes through those Kolla links into an old checkout.
 The installer never replaces sibling role directories or foreign Afterglow
-paths. Both Afterglow links are preflighted before either is changed.
+paths. The role and both playbook links are preflighted before any is changed.
 
 For a known legacy Afterglow checkout, set
 `AFTERGLOW_REPO_DIR=/absolute/path/to/the/legacy/afterglow` on the installer

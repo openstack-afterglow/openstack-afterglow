@@ -36,12 +36,25 @@ export interface UsageSummary {
 }
 
 export interface TimeseriesRow {
-	bucket: string; // "YYYY-MM" | "YYYY-MM-DD" | "YYYY-MM-DD HH:00:00"
+	bucket: string;
 	source: string;
 	total_tokens: number;
 	credited_cost: number;
 	request_count: number;
+	model_name?: string | null;
+	api_key_id?: number | null;
+	name?: string | null;
+	key_prefix?: string | null;
 	credited_cost_by_payer?: Partial<Record<BillingScope, number>>;
+}
+
+export interface ModelUsage {
+	model_name: string;
+	prompt_tokens: number;
+	completion_tokens: number;
+	total_tokens: number;
+	credited_cost: number;
+	request_count: number;
 }
 
 export interface KeyUsage {

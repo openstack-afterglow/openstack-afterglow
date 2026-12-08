@@ -41,6 +41,7 @@
 	"items.activity": "কার্যক্রম",
 	"items.topology": "টপোলজি",
 	"items.instances": "ইনস্ট্যান্স",
+	"items.gpuReservations": "জিপিইউ সংরক্ষণ",
 	"items.images": "ইমেজ",
 	"items.volumeList": "ভলিউম তালিকা",
 	"items.volumeBackups": "ভলিউম ব্যাকআপ",

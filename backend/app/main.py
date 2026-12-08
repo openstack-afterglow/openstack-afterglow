@@ -77,6 +77,7 @@ from app.api.compute import (
     instances_router,
     keypairs_router,
 )
+from app.api.compute.gpu_reservations import router as gpu_reservations_router
 
 _mark("api.compute")
 
@@ -245,6 +246,7 @@ async def creation_validation_exception_handler(request: Request, exc: RequestVa
     sensitive_creation = request.method == "POST" and path in {
         "/api/v1/instances",
         "/api/v1/instances/async",
+        "/api/v1/gpu-reservations",
         "/api/v1/admin/instances/async",
     }
     if not (sensitive_creation or sensitive_credential):
@@ -253,7 +255,7 @@ async def creation_validation_exception_handler(request: Request, exc: RequestVa
     # default handler encodes raw input (including the whole body on model errors)
     # and ctx; omit both for every error, not just those located at admin_pass.
     detail = [{"type": error["type"], "loc": error["loc"], "msg": error["msg"]} for error in exc.errors()]
-    return JSONResponse(status_code=422, content={"detail": detail})
+    return JSONResponse(status_code=422, content={"detail": detail}, headers={"Cache-Control": "no-store"})
 
 
 @app.exception_handler(HTTPException)
@@ -411,6 +413,7 @@ _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/object-storage", "object_storage"),
     ("/api/v1/instances/cloud-init", "cloud_init_snippet"),
     ("/api/v1/instances", "instance"),
+    ("/api/v1/gpu-reservations", "gpu_reservation"),
     ("/api/v1/keypairs", "keypair"),
     ("/api/v1/networks", "network"),
     ("/api/v1/cloud-shell", "cloud_shell"),
@@ -805,6 +808,7 @@ app.include_router(admin_worker_runtime_router, prefix="/api/v1/admin", tags=["a
 app.include_router(admin_flavors_router, prefix="/api/v1/admin", tags=["admin-flavors"])
 app.include_router(compute_pools_router, prefix="/api/v1", tags=["compute-pools"])
 app.include_router(gpu_quota_requests_router, prefix="/api/v1", tags=["gpu-quota-requests"])
+app.include_router(gpu_reservations_router, prefix="/api/v1", tags=["gpu-reservations"])
 app.include_router(managed_flavors_router, prefix="/api/v1", tags=["flavor-automation"])
 app.include_router(admin_identity_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_backup_account_router, prefix="/api/v1/admin", tags=["admin-backup-system-account"])
@@ -1487,6 +1491,9 @@ async def start_background_workers():
         from app.services.mail_delivery import scheduler_loop as mail_delivery_loop
 
         roles["email-delivery"] = mail_delivery_loop
+        from app.services.gpu_reservations import scheduler_loop as gpu_reservation_scheduler_loop
+
+        roles["gpu-reservations"] = gpu_reservation_scheduler_loop
     if _db_cfg.openstack_notifications_enabled:
         if not _db_cfg.database_url:
             raise RuntimeError("OpenStack notification collection requires a persistent database")

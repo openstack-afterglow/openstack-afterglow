@@ -42,14 +42,14 @@ const FAKE_SERIES = [
 	{ ts: 1700000030, value: 45.0 },
 ];
 
-const ALL_METRIC_KEYS = ['cpu', 'memory', 'network_rx', 'network_tx', 'disk_read', 'disk_write', 'gpu_util', 'gpu_mem'];
+const ALL_METRIC_KEYS = ['cpu', 'memory', 'disk_usage', 'network_rx', 'network_tx', 'disk_read', 'disk_write', 'gpu_util', 'gpu_mem', 'gpu_temp'];
 
 interface BatchFixture {
 	metrics: Record<string, { series: { ts: number; value: number | null }[]; error: string | null; source: string | null; unit: string; status: string; native_status: string | null }>;
 }
 function makeBatchResponse(series: { ts: number; value: number | null }[]): BatchFixture {
 	const metrics: BatchFixture['metrics'] = {};
-	for (const k of ALL_METRIC_KEYS) metrics[k] = { series, error: null, source: 'gnocchi', unit: k.startsWith('network_') || k.startsWith('disk_') ? 'B/s' : '%', status: series.length ? 'available' : 'not_collected', native_status: series.length ? 'available' : 'not_collected' };
+	for (const k of ALL_METRIC_KEYS) metrics[k] = { series, error: null, source: k.startsWith('gpu_') ? 'prometheus' : 'gnocchi', unit: k === 'gpu_temp' ? '°C' : k === 'disk_usage' ? '%' : k.startsWith('network_') || k.startsWith('disk_') ? 'B/s' : '%', status: series.length ? 'available' : 'not_collected', native_status: series.length ? 'available' : 'not_collected' };
 	return { metrics };
 }
 
@@ -69,7 +69,7 @@ describe('MetricsPanel', () => {
 		const { container } = render(MetricsPanel, { instanceId: 'inst-1', embedded });
 		await screen.findByRole('group', { name: t('metrics.cpuUsage') });
 		const charts = container.querySelectorAll('[data-instance-metric]');
-		expect(charts.length).toBe(4);
+		expect(charts.length).toBe(5);
 		for (const chart of charts) {
 			expect(chart.classList.contains('border')).toBe(!embedded);
 			expect(chart.classList.contains('border-t')).toBe(embedded);
@@ -111,25 +111,40 @@ describe('MetricsPanel', () => {
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/instances/foreign-vm/metrics-summary?range=1h', 'test-token', 'test-project');
 		expect(mockGet.mock.calls.every(([path, , project]) => path.startsWith('/api/v1/admin/') && project === 'test-project')).toBe(true);
 	});
-	it('renders 4 base charts for non-GPU instance', async () => {
+	it('renders 5 base charts for non-GPU instance', async () => {
 		mockAllMetrics();
 
 		render(MetricsPanel, { props: { instanceId: 'inst-1', isGpu: false } });
 
 		expect(await screen.findByRole('group', { name: t('metrics.cpuUsage') })).toBeTruthy();
 		expect(await screen.findByRole('group', { name: t('metrics.memoryUsage') })).toBeTruthy();
+		expect(await screen.findByRole('group', { name: t('metrics.diskUsage') })).toBeTruthy();
 		expect(await screen.findByRole('group', { name: t('metrics.networkIo') })).toBeTruthy();
 		expect(await screen.findByRole('group', { name: t('metrics.diskIo') })).toBeTruthy();
 	});
 
-	it('renders 6 charts for GPU instance', async () => {
+	it('renders and requests temperature telemetry for GPU instances', async () => {
 		mockAllMetrics();
 
-		render(MetricsPanel, { props: { instanceId: 'inst-gpu', isGpu: true } });
+		const { container } = render(MetricsPanel, { props: { instanceId: 'inst-gpu', isGpu: true } });
 
-		expect(await screen.findByRole('group', { name: t('metrics.cpuUsage') })).toBeTruthy();
+		expect(await screen.findByRole('group', { name: t('metrics.gpuTemperature') })).toBeTruthy();
 		expect(await screen.findByRole('group', { name: t('metrics.gpuUsage') })).toBeTruthy();
 		expect(await screen.findByRole('group', { name: t('metrics.gpuMemory') })).toBeTruthy();
+		expect(container.querySelectorAll('[data-instance-metric]')).toHaveLength(8);
+		expect(mockGet.mock.calls.some(([path]) =>
+			typeof path === 'string' && path.includes('metrics-batch?') && path.includes('gpu_temp'),
+		)).toBe(true);
+	});
+
+	it('requests guest root filesystem usage as its own percentage metric', async () => {
+		mockAllMetrics();
+		render(MetricsPanel, { props: { instanceId: 'inst-1' } });
+
+		await screen.findByRole('group', { name: t('metrics.diskUsage') });
+		expect(mockGet.mock.calls.some(([path]) =>
+			typeof path === 'string' && path.includes('metrics-batch?') && path.includes('disk_usage'),
+		)).toBe(true);
 	});
 
 	it('shows empty state when series is empty', async () => {

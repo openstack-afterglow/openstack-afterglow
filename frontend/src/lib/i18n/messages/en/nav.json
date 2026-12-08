@@ -41,6 +41,7 @@
 	"items.activity": "Activity",
 	"items.topology": "Topology",
 	"items.instances": "Instances",
+	"items.gpuReservations": "GPU reservations",
 	"items.images": "Images",
 	"items.volumeList": "Volumes",
 	"items.volumeBackups": "Volume backups",

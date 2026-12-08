@@ -16,6 +16,7 @@ _K8S_GPU_CONFIGMAP = _REPO_ROOT / "deploy/k8s-template/monitoring/grafana/config
 def test_instance_gpu_queries_support_legacy_and_current_dcgm_counters():
     utilization = _build_expr("gpu_util", "gpu-instance")
     memory = _build_expr("gpu_mem", "gpu-instance")
+    temperature = _build_expr("gpu_temp", "gpu-instance")
 
     assert "DCGM_FI_DEV_GPU_UTIL{" in utilization
     assert "DCGM_FI_DEV_GPU_UTIL_RATIO{" in utilization
@@ -26,6 +27,8 @@ def test_instance_gpu_queries_support_legacy_and_current_dcgm_counters():
     assert "DCGM_FI_DEV_FB_USED_BYTES{" in memory
     assert "DCGM_FI_DEV_FB_CAPACITY_BYTES{" in memory
     assert "DCGM_FI_DEV_FB_TOTAL" not in memory
+    assert "DCGM_FI_DEV_GPU_TEMP" in temperature
+    assert 'instance_id="gpu-instance"' in temperature
 
 
 def test_gpu_dashboard_distribution_copies_match_canonical_uid_and_queries():

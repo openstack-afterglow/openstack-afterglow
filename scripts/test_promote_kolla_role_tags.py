@@ -243,6 +243,10 @@ class PromotionIntegrationTests(unittest.TestCase):
                 package_root / "ansible/roles/afterglow",
             )
             self.assertEqual((ansible_root / "afterglow-site.yml").readlink(), package_root / "site.yml")
+            self.assertEqual(
+                (ansible_root / "afterglow-host-bootstrap.yml").readlink(),
+                package_root / "host-bootstrap.yml",
+            )
         finally:
             _PROMOTER.SERVICES.clear()
             _PROMOTER.SERVICES.update(orig_services)
@@ -300,6 +304,7 @@ class PromotionIntegrationTests(unittest.TestCase):
         for relative in (
             "ansible/roles/afterglow",
             "site.yml",
+            "host-bootstrap.yml",
             "read_locked_version.py",
             "normalize_stock_globals.py",
             "patch_stock_site.py",
@@ -353,6 +358,7 @@ class PromotionIntegrationTests(unittest.TestCase):
 
         (share_dir / "ansible").mkdir(parents=True, exist_ok=True)
         (share_dir / "ansible/site.yml").write_text("---\n- import_playbook: gather-facts.yml\n", encoding="utf-8")
+        (share_dir / "ansible/kolla-host.yml").write_text("---\n- import_playbook: gather-facts.yml\n", encoding="utf-8")
         (etc_kolla / "multinode").write_text("[control]\ncontroller\n", encoding="utf-8")
         (etc_kolla / "globals.yml").write_text("kolla_base: true\n", encoding="utf-8")
         (plugin_root / "globals.yml").write_text("enable_afterglow: true\n", encoding="utf-8")

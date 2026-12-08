@@ -41,6 +41,7 @@
 	"items.activity": "Hoạt động",
 	"items.topology": "Cấu trúc liên kết",
 	"items.instances": "Phiên bản máy",
+	"items.gpuReservations": "Đặt chỗ GPU",
 	"items.images": "Ảnh máy",
 	"items.volumeList": "Danh sách ổ đĩa",
 	"items.volumeBackups": "Bản sao lưu ổ đĩa",

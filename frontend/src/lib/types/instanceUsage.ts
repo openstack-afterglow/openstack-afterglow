@@ -1,4 +1,4 @@
-export type UsageExpiryAction = 'shelve' | 'delete';
+export type UsageExpiryAction = 'shelve' | 'delete' | 'warn';
 
 export const USAGE_STATES = ['active', 'blocked', 'shelve_requested', 'offload_requested', 'stop_requested',
 	'volume_flags_requested', 'volumes_ready', 'delete_requested', 'complete', 'unknown'] as const;
@@ -17,7 +17,7 @@ export interface UsageScheduleInfo extends UsageScheduleRequest {
 	starts_at: string;
 	revision: string;
 	state: UsageState;
-	source: 'created' | 'adopted';
+	source: 'created' | 'adopted' | 'gpu-reservation';
 	last_error: string | null;
 	extended_at?: string | null;
 	extended_by?: string | null;

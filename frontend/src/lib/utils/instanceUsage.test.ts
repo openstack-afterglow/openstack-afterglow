@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarMonthAfter, defaultUsageDraft, fromLocalDateTime, requiresUsageSchedule, scheduleDraft, scheduleUrgency, toLocalDateTime, usageDraftError, usagePayload } from './instanceUsage';
+import { calendarMonthAfter, defaultUsageDraft, fromLocalDateTime, requiresUsageSchedule, scheduleDraft, scheduleUrgency, toLocalDateTime, usageDraftError, usagePayload, validUsageSchedule } from './instanceUsage';
 import type { UsageScheduleInfo } from '$lib/types/instanceUsage';
 
 const now = Date.parse('2026-01-31T12:34:56Z');
@@ -9,6 +9,21 @@ const schedule: UsageScheduleInfo = {
 };
 
 describe('native usage policy presentation', () => {
+
+	it('accepts reservation-owned warning schedules without allowing disk deletion', () => {
+		expect(validUsageSchedule({
+			...schedule,
+			source: 'gpu-reservation',
+			expiry_action: 'warn',
+			delete_volumes: false,
+		})).toBe(true);
+		expect(validUsageSchedule({
+			...schedule,
+			source: 'gpu-reservation',
+			expiry_action: 'warn',
+			delete_volumes: true,
+		})).toBe(false);
+	});
 	it.each([
 		[{ vcpus: 11, ram: 65535 }, false], [{ vcpus: 12, ram: 1024 }, true], [{ vcpus: 1, ram: 65536 }, true],
 		[{ is_gpu: true }, true], [{ gpu_count: 1 }, false], [{ name: 'gpu.small' }, true], [{ name: 'g1.small' }, true],

@@ -178,6 +178,33 @@ def adoption_settings(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_gpu_reservation_warning_expiry_keeps_instance_and_volumes_running():
+    native = Native(schedule=False)
+    warning = UsageScheduleRequest.model_construct(
+        expires_at=NOW - timedelta(minutes=1),
+        expiry_action="warn",
+        delete_volumes=False,
+        reason="GPU reservation ended",
+    )
+    metadata = usage.creation_metadata(
+        {"vcpus": 12},
+        warning,
+        now=NOW - timedelta(hours=1),
+    )
+    metadata[usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    native.server["metadata"].update(metadata)
+
+    await cycle(native, clock=NOW)
+
+    schedule = usage.parse_schedule(native.server)
+    assert schedule.state == "complete"
+    assert schedule.source == "gpu-reservation"
+    assert native.server["status"] == "ACTIVE"
+    assert native.actions == []
+    assert native.flag_writes == []
+
+
+@pytest.mark.asyncio
 async def test_adoption_elapsed_during_native_reads_rejects_stale_tick_clock(adoption_settings, monkeypatch):
     adoption_settings.instance_usage_adoption_reference_at = "2026-09-30T00:00:00Z"
     monkeypatch.setattr(scheduler, "_clock", lambda now=None: NOW + timedelta(days=2))
@@ -924,3 +951,61 @@ async def test_startup_opt_in_controls_real_native_census_and_expiry(monkeypatch
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         main._background_tasks.clear()
+
+
+def _reservation_owned_native(*, status="SHELVED", reservation_id="reservation-one"):
+    native = Native(schedule=False, status=status)
+    warning = UsageScheduleRequest.model_construct(
+        expires_at=NOW - timedelta(minutes=1),
+        expiry_action="warn",
+        delete_volumes=False,
+        reason="GPU reservation ended",
+    )
+    metadata = usage.creation_metadata({"vcpus": 12}, warning, now=NOW - timedelta(hours=1))
+    metadata[usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    metadata[usage.METADATA_PREFIX + "action"] = "shelve"
+    metadata[usage.METADATA_PREFIX + "state"] = "shelve_requested"
+    metadata["afterglow_gpu_reservation_id"] = reservation_id
+    native.server["metadata"].update(metadata)
+    return native
+
+
+@pytest.mark.asyncio
+async def test_gpu_reclaimer_advances_existing_shelve_without_restarting_it():
+    native = _reservation_owned_native()
+    native.add_volume(flag=True)
+
+    def offload(server_id):
+        native._action("offload", server_id)
+        native.server["status"] = "SHELVED_OFFLOADED"
+
+    native.shelve_offload_server = offload
+    result = await scheduler.reclaim_gpu_reservation_instance(
+        native,
+        "reservation-one",
+        PROJECT,
+        SERVER,
+        now=NOW,
+        redis=Redis(),
+    )
+
+    assert result == "SHELVED_OFFLOADED"
+    assert native.actions == ["offload"]
+    assert native.flag_writes == []
+    assert native.volumes["boot"]["id"] == "boot"
+
+
+@pytest.mark.asyncio
+async def test_gpu_reclaimer_refuses_different_reservation_marker():
+    native = _reservation_owned_native(reservation_id="reservation-other")
+    with pytest.raises(RuntimeError, match="exact GPU reservation"):
+        await scheduler.reclaim_gpu_reservation_instance(
+            native,
+            "reservation-one",
+            PROJECT,
+            SERVER,
+            now=NOW,
+            redis=Redis(),
+        )
+    assert native.actions == []
+    assert native.flag_writes == []

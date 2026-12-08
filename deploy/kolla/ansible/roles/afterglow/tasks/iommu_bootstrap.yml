@@ -1,0 +1,282 @@
+---
+- name: Configure compute-host IOMMU and Nova-approved GPU VFIO binding
+  when: afterglow_iommu_enabled | bool
+  block:
+    - name: Validate supported operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family in ['Debian', 'RedHat']
+        fail_msg: "IOMMU bootstrap supports Debian- and RedHat-family compute hosts only."
+
+    - name: Detect compute CPU vendor
+      ansible.builtin.command:
+        argv:
+          - lscpu
+          - --json
+      register: afterglow_lscpu
+      changed_when: false
+
+    - name: Read CPU vendor identifier
+      ansible.builtin.set_fact:
+        afterglow_cpu_vendor_id: >-
+          {{ (afterglow_lscpu.stdout | from_json).lscpu
+             | selectattr('field', 'equalto', 'Vendor ID:')
+             | map(attribute='data') | first | default('') | trim }}
+
+    - name: Require supported Intel or AMD CPU vendor
+      ansible.builtin.assert:
+        that:
+          - afterglow_cpu_vendor_id in ['GenuineIntel', 'AuthenticAMD']
+        fail_msg: "Cannot select safe IOMMU kernel parameters for CPU vendor {{ afterglow_cpu_vendor_id | default('unknown') }}."
+
+    - name: Select vendor-specific IOMMU kernel parameters
+      ansible.builtin.set_fact:
+        afterglow_iommu_kernel_params: >-
+          {{ (['intel_iommu=on'] if afterglow_cpu_vendor_id == 'GenuineIntel'
+              else ['amd_iommu=on']) + ['iommu=pt'] }}
+
+    - name: Resolve Kolla and Nova PCI device specifications
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ role_path }}/files/resolve_nova_pci_specs.py"
+          - "{{ node_custom_config | default('/etc/kolla/config') }}"
+          - "{{ inventory_hostname }}"
+        stdin: "{{ nova_pci_passthrough_whitelist | default([]) | to_json }}"
+      delegate_to: localhost
+      become: false
+      register: afterglow_nova_pci_specs
+      changed_when: false
+
+    - name: Require an explicit Nova PCI allow-list
+      ansible.builtin.assert:
+        that:
+          - afterglow_nova_pci_specs.stdout | from_json | length > 0
+        fail_msg: >-
+          No Nova PCI device_spec or Kolla nova_pci_passthrough_whitelist was found.
+          Configure the GPU allow-list before enabling Afterglow IOMMU bootstrap.
+
+    - name: Discover GPU cards and their PCI functions
+      block:
+        - name: Copy Nova PCI specifications to a private temporary file
+          ansible.builtin.copy:
+            content: "{{ afterglow_nova_pci_specs.stdout }}"
+            dest: /run/afterglow-nova-pci-specs.json
+            owner: root
+            group: root
+            mode: "0600"
+
+        - name: Copy GPU PCI discovery helper
+          ansible.builtin.copy:
+            src: "{{ role_path }}/files/discover_gpu_pci_functions.py"
+            dest: /run/afterglow-discover-gpu-pci-functions.py
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Expand Nova-selected GPUs to all functions in each PCI slot
+          ansible.builtin.command:
+            argv:
+              - python3
+              - /run/afterglow-discover-gpu-pci-functions.py
+              - /run/afterglow-nova-pci-specs.json
+          register: afterglow_gpu_pci_discovery
+          changed_when: false
+
+        - name: Store Nova-selected GPU PCI IDs and functions
+          ansible.builtin.set_fact:
+            afterglow_vfio_pci_ids: "{{ (afterglow_gpu_pci_discovery.stdout | from_json).ids }}"
+            afterglow_vfio_pci_functions: "{{ (afterglow_gpu_pci_discovery.stdout | from_json).functions }}"
+
+        - name: Require discovered GPU functions
+          ansible.builtin.assert:
+            that:
+              - afterglow_vfio_pci_ids | length > 0
+              - afterglow_vfio_pci_functions | length > 0
+            fail_msg: "Nova PCI specifications did not resolve to bindable GPU functions."
+      always:
+        - name: Remove temporary Nova PCI specifications
+          ansible.builtin.file:
+            path: /run/afterglow-nova-pci-specs.json
+            state: absent
+
+        - name: Remove temporary GPU discovery helper
+          ansible.builtin.file:
+            path: /run/afterglow-discover-gpu-pci-functions.py
+            state: absent
+
+    - name: Build vendor and GPU-specific kernel arguments
+      ansible.builtin.set_fact:
+        afterglow_vfio_pci_ids_csv: "{{ afterglow_vfio_pci_ids | join(',') }}"
+        afterglow_boot_kernel_params: >-
+          {{ afterglow_iommu_kernel_params
+             + ['vfio-pci.ids=' ~ (afterglow_vfio_pci_ids | join(','))] }}
+
+    - name: Preflight Debian GRUB and initramfs tools
+      when: ansible_os_family == 'Debian'
+      block:
+        - name: Count Debian GRUB_CMDLINE_LINUX declarations
+          ansible.builtin.command:
+            argv:
+              - grep
+              - -Ec
+              - '^GRUB_CMDLINE_LINUX="[^"]*"$'
+              - /etc/default/grub
+          register: afterglow_grub_cmdline_count
+          changed_when: false
+          failed_when: false
+
+        - name: Check Debian GRUB and initramfs files
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop:
+            - /etc/default/grub
+            - /etc/initramfs-tools/modules
+            - /usr/sbin/update-grub
+            - /usr/sbin/update-initramfs
+          register: afterglow_debian_boot_paths
+
+        - name: Require unambiguous Debian boot configuration
+          ansible.builtin.assert:
+            that:
+              - afterglow_grub_cmdline_count.stdout | int == 1
+              - afterglow_debian_boot_paths.results[0].stat.isreg | default(false)
+              - afterglow_debian_boot_paths.results[2].stat.executable | default(false)
+              - afterglow_debian_boot_paths.results[3].stat.executable | default(false)
+            fail_msg: >-
+              Expected one quoted GRUB_CMDLINE_LINUX declaration and the GRUB/initramfs
+              tools; refusing to modify an ambiguous or unsupported host.
+
+    - name: Preflight RedHat-family GRUB and initramfs tools
+      when: ansible_os_family == 'RedHat'
+      block:
+        - name: Read RedHat-family GRUB boot entries
+          ansible.builtin.command:
+            argv:
+              - grubby
+              - --info=ALL
+          register: afterglow_grubby_info
+          changed_when: false
+
+        - name: Check dracut configuration directory and command
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop:
+            - /etc/dracut.conf.d
+            - /usr/bin/dracut
+          register: afterglow_redhat_boot_paths
+
+        - name: Require supported RedHat-family initramfs tooling
+          ansible.builtin.assert:
+            that:
+              - afterglow_redhat_boot_paths.results[0].stat.isdir | default(false)
+              - afterglow_redhat_boot_paths.results[1].stat.executable | default(false)
+            fail_msg: "Expected dracut and /etc/dracut.conf.d; refusing to modify this host."
+
+    - name: Load VFIO modules on the next boot
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/afterglow-vfio.conf
+        content: |
+          vfio
+          vfio_iommu_type1
+          vfio_pci
+        owner: root
+        group: root
+        mode: "0644"
+      register: afterglow_vfio_modules_load
+
+    - name: Configure exact Nova-approved VFIO PCI IDs
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/afterglow-vfio.conf
+        content: "options vfio-pci ids={{ afterglow_vfio_pci_ids_csv }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+      register: afterglow_vfio_modprobe
+
+    - name: Apply Debian GRUB and initramfs settings
+      when: ansible_os_family == 'Debian'
+      block:
+        - name: Add missing IOMMU and VFIO parameters to Debian GRUB
+          ansible.builtin.lineinfile:
+            path: /etc/default/grub
+            regexp: '^(GRUB_CMDLINE_LINUX=")(?![^"]*\b{{ item | regex_escape }}\b)([^"]*)(")$'
+            line: '\1\2 {{ item }}\3'
+            backrefs: true
+          loop: "{{ afterglow_boot_kernel_params }}"
+          register: afterglow_grub_cmdline_updates
+
+        - name: Ensure VFIO modules are included in Debian initramfs
+          ansible.builtin.blockinfile:
+            path: /etc/initramfs-tools/modules
+            create: true
+            owner: root
+            group: root
+            mode: "0644"
+            marker: "# {mark} AFTERGLOW VFIO MODULES"
+            block: |
+              vfio
+              vfio_iommu_type1
+              vfio_pci
+          register: afterglow_initramfs_modules
+
+        - name: Update Debian GRUB configuration
+          ansible.builtin.command: update-grub
+          when: afterglow_grub_cmdline_updates.changed
+
+        - name: Rebuild Debian initramfs when VFIO boot settings change
+          ansible.builtin.command:
+            argv:
+              - update-initramfs
+              - -u
+              - -k
+              - all
+          when: >-
+            afterglow_grub_cmdline_updates.changed
+            or afterglow_initramfs_modules.changed
+            or afterglow_vfio_modules_load.changed
+            or afterglow_vfio_modprobe.changed
+
+    - name: Apply RedHat-family GRUB and initramfs settings
+      when: ansible_os_family == 'RedHat'
+      block:
+        - name: Collect existing RedHat-family kernel arguments
+          ansible.builtin.set_fact:
+            afterglow_grubby_args: "{{ afterglow_grubby_info.stdout | regex_findall('(?m)^args=\"([^\"]*)\"$') }}"
+
+        - name: Add missing IOMMU and VFIO parameters to RedHat-family boot entries
+          ansible.builtin.command:
+            argv:
+              - grubby
+              - --update-kernel=ALL
+              - "--args={{ item }}"
+          loop: "{{ afterglow_boot_kernel_params }}"
+          register: afterglow_grubby_updates
+          when: >-
+            afterglow_grubby_args | length == 0 or
+            (afterglow_grubby_args
+            | select('search', '(?<!\\S)' ~ (item | regex_escape) ~ '(?!\\S)')
+            | list | length) < (afterglow_grubby_args | length)
+
+        - name: Configure VFIO modules in dracut
+          ansible.builtin.copy:
+            dest: /etc/dracut.conf.d/afterglow-vfio.conf
+            content: |
+              add_drivers+=" vfio vfio_iommu_type1 vfio_pci "
+              install_items+=" /etc/modprobe.d/afterglow-vfio.conf "
+            owner: root
+            group: root
+            mode: "0644"
+          register: afterglow_dracut_config
+
+        - name: Rebuild RedHat-family initramfs when VFIO boot settings change
+          ansible.builtin.command:
+            argv:
+              - dracut
+              - --force
+              - --regenerate-all
+          when: >-
+            (afterglow_grubby_updates.changed | default(false))
+            or afterglow_dracut_config.changed
+            or afterglow_vfio_modules_load.changed
+            or afterglow_vfio_modprobe.changed

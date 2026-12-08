@@ -301,6 +301,25 @@ async def test_volume_parent_fences_reject_before_return_or_mutation(admin_clien
     assert response.status_code == 409
     mock_conn.block_storage.extend_volume.assert_not_called()
 
+@pytest.mark.asyncio
+async def test_shelved_offloaded_detail_reads_allow_reserved_volume_but_mutations_keep_fence(
+    admin_client, mock_conn, native_detail
+):
+    native_detail.server.status = "SHELVED_OFFLOADED"
+    native_detail.volume.status = "reserved"
+    native_detail.volume.attachments = []
+    response = await admin_client.get("/api/v1/admin/instances/vm")
+    assert response.status_code == 200
+    response = await admin_client.get("/api/v1/admin/instances/vm/volumes")
+    assert response.status_code == 200
+    assert [item["volume_id"] for item in response.json()] == ["volume"]
+
+    response = await admin_client.get("/api/v1/admin/instances/vm/admin-password/precheck")
+    assert response.status_code == 409
+
+    native_detail.volume.project_id = "other-project"
+    assert (await admin_client.get("/api/v1/admin/instances/vm/volumes")).status_code == 409
+
 
 @pytest.mark.asyncio
 async def test_foreign_group_on_owned_port_is_not_disclosed(admin_client, native_detail):

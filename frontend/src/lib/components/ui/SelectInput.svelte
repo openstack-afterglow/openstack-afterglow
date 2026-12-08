@@ -2,8 +2,9 @@
 	import type { Snippet } from 'svelte';
 
 	interface Props {
-		value?: string;
 		id?: string;
+		value?: string;
+		name?: string;
 		disabled?: boolean;
 		required?: boolean;
 		class?: string;
@@ -17,6 +18,7 @@
 	let {
 		value = $bindable(''),
 		id,
+		name,
 		disabled = false,
 		required = false,
 		class: className = '',
@@ -29,7 +31,7 @@
 	const describedBy = $derived(ariaDescribedBy ?? (id ? `${id}-message` : undefined));
 </script>
 
-<select {id} bind:value {disabled} {required} {onchange} aria-label={ariaLabel} aria-describedby={describedBy} aria-invalid={ariaInvalid || undefined} class="control select-input {className}">
+<select {id} {name} bind:value {disabled} {required} {onchange} aria-label={ariaLabel} aria-describedby={describedBy} aria-invalid={ariaInvalid || undefined} class="control select-input {className}">
 	{@render children()}
 </select>
 

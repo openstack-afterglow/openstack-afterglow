@@ -19,6 +19,17 @@
 - The GPU installer lists driver packages as `-open`, `-server-open`, plain, `-server` within a branch, and `--check` picks the newest package independent of ubuntu-drivers output order.
 - Kolla Prometheus용 운영 override `dcgm-afterglow-sd.yml`(Afterglow 서비스 디스커버리를 `http_sd_configs`로 읽는 DCGM job)와 적용·검증·롤백 절차를 추가했습니다. 운영 적용은 별도 승인된 변경 창에서 합니다.
 - Added the Kolla Prometheus override `dcgm-afterglow-sd.yml` (a DCGM job reading Afterglow service discovery through `http_sd_configs`) with apply, verify and rollback steps; production application needs a separately approved change window.
+- 도메인 GPU 예약에서 승인 GPU flavor와 부팅 옵션을 선택해 예약 시각에 Afterglow VM을 생성합니다. 용량이 있으면 최대 10분 먼저 시작하고, 없으면 예약 시각까지 대기합니다. 후속 예약이 필요로 할 때만 이전 예약 소유 VM을 shelve-offload하며, 예약 종료 후에는 VM·디스크를 보존하고 경고합니다.
+- Added domain-scoped GPU reservations that create an Afterglow VM from an approved GPU flavor and boot options. Capacity permits launch up to 10 minutes early; otherwise launch waits for the booking time. A later booking may shelve-offload only an earlier reservation-owned VM; expiry leaves the VM and disks intact and warns the user.
+- 인스턴스 메트릭에 게스트 root filesystem 사용률과 DCGM 평균 GPU 온도를 추가했습니다. GPU 사용률·GPU 메모리·디스크/네트워크 I/O와 함께 상세 화면에서 확인합니다.
+- Added guest root filesystem usage and average DCGM GPU temperature to instance metrics alongside GPU utilization, GPU memory, and disk/network I/O.
+- Kolla `bootstrap-servers`는 CPU vendor와 Nova GPU allow-list를 자동 확인해 GPU 카드의 PCI function ID를 `vfio-pci`에 설정하고 GRUB·initramfs를 갱신합니다. compute host는 재부팅하지 않으며, allow-list 밖에 동일 PCI ID가 있으면 자동 바인딩을 거부합니다.
+- Kolla `bootstrap-servers` detects the CPU vendor and Nova GPU allow-list, binds all same-slot GPU function IDs to `vfio-pci`, and updates GRUB and initramfs without rebooting compute hosts. It fails closed when the selected PCI IDs also occur outside the approved GPU slots.
+
+### Changed
+
+- 관리형 GPU flavor는 GPU PCI alias만 요청합니다. Nova는 오디오 companion alias를 별도 카드에서 선택할 수 있으므로 새 정책 저장은 오디오 companion을 거부하며, 기존 프로필은 관리자가 오디오 항목을 해제해 저장해야 합니다.
+- Managed GPU flavors now request only the GPU PCI alias. Because Nova may select an audio companion alias from a different card, new policy saves reject audio companions; administrators must remove audio entries from existing profiles.
 
 ## [1.34.0] - 2026-12-05 (UTC)
 

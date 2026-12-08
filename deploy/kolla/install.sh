@@ -146,12 +146,14 @@ PLUGIN_GLOBALS="$PLUGIN_CONFIG_ROOT/globals.yml"
 PLUGIN_SECRETS="$PLUGIN_CONFIG_ROOT/secrets.yml"
 GLOBALS_D="$KOLLA_CONFIG_DIR/globals.d"
 STOCK_SITE="$KOLLA_DIR/ansible/site.yml"
+STOCK_HOST="$KOLLA_DIR/ansible/kolla-host.yml"
 
 [[ -r "$MULTINODE_INVENTORY" ]] || die "Kolla multinode inventory를 읽을 수 없습니다: $MULTINODE_INVENTORY"
 [[ -r "$PLUGIN_GLOBALS" ]] || die "Afterglow globals를 읽을 수 없습니다: $PLUGIN_GLOBALS"
 [[ -r "$PLUGIN_SECRETS" ]] || die "Afterglow secrets를 읽을 수 없습니다: $PLUGIN_SECRETS"
 [[ -r "$KOLLA_CONFIG_DIR/globals.yml" ]] || die "Kolla globals.yml을 읽을 수 없습니다: $KOLLA_CONFIG_DIR/globals.yml"
 [[ -f "$STOCK_SITE" ]] || die "Kolla stock site.yml을 찾을 수 없습니다: $STOCK_SITE"
+[[ -f "$STOCK_HOST" ]] || die "Kolla stock kolla-host.yml을 찾을 수 없습니다: $STOCK_HOST"
 
 # Resolve private package assets using the active Kolla interpreter. The wheel
 # never writes into Kolla's stable symlink paths or an operator's checkout.
@@ -195,7 +197,11 @@ required = (
     "ansible/roles/afterglow/tasks/deploy.yml",
     "ansible/roles/afterglow/defaults/main.yml",
     "ansible/roles/afterglow/templates/afterglow.conf.j2",
+    "ansible/roles/afterglow/tasks/iommu_bootstrap.yml",
+    "ansible/roles/afterglow/files/resolve_nova_pci_specs.py",
+    "ansible/roles/afterglow/files/discover_gpu_pci_functions.py",
     "site.yml",
+    "host-bootstrap.yml",
     "read_locked_version.py",
     "normalize_stock_globals.py",
     "patch_stock_site.py",
@@ -215,8 +221,10 @@ PY
 ) || die "Install the root afterglow-kolla package into the active Kolla environment with no legacy openstack-afterglow distribution remaining before running install.sh."
 AFTERGLOW_ROLE_TARGET="$AFTERGLOW_PACKAGE_ROOT/ansible/roles/afterglow"
 AFTERGLOW_SITE_TARGET="$AFTERGLOW_PACKAGE_ROOT/site.yml"
+AFTERGLOW_HOST_TARGET="$AFTERGLOW_PACKAGE_ROOT/host-bootstrap.yml"
 AFTERGLOW_ROLE_LINK="$ROLES_DIR/afterglow"
 AFTERGLOW_SITE_LINK="$KOLLA_DIR/ansible/afterglow-site.yml"
+AFTERGLOW_HOST_LINK="$KOLLA_DIR/ansible/afterglow-host-bootstrap.yml"
 AFTERGLOW_LEGACY_ROLE_TARGET="${AFTERGLOW_LEGACY_ROLE_TARGET:-}"
 AFTERGLOW_LEGACY_SITE_TARGET="${AFTERGLOW_LEGACY_SITE_TARGET:-}"
 if [[ -n "$REPO_DIR" ]]; then
@@ -384,8 +392,10 @@ PY
 
 check_afterglow_link "$AFTERGLOW_ROLE_TARGET" "$AFTERGLOW_ROLE_LINK" "$AFTERGLOW_LEGACY_ROLE_TARGET"
 check_afterglow_link "$AFTERGLOW_SITE_TARGET" "$AFTERGLOW_SITE_LINK" "$AFTERGLOW_LEGACY_SITE_TARGET"
+check_afterglow_link "$AFTERGLOW_HOST_TARGET" "$AFTERGLOW_HOST_LINK" ""
 install_afterglow_link "$AFTERGLOW_ROLE_TARGET" "$AFTERGLOW_ROLE_LINK" "$AFTERGLOW_LEGACY_ROLE_TARGET"
 install_afterglow_link "$AFTERGLOW_SITE_TARGET" "$AFTERGLOW_SITE_LINK" "$AFTERGLOW_LEGACY_SITE_TARGET"
+install_afterglow_link "$AFTERGLOW_HOST_TARGET" "$AFTERGLOW_HOST_LINK" ""
 
 # A prior manual installation appended the complete plugin globals as a second
 # YAML document. Kolla accepts only one document for -e @globals.yml. Remove
@@ -412,19 +422,20 @@ mkdir -p "$(dirname "$DEFAULT_INVENTORY")" "$GLOBALS_D"
 create_symlink_safe "$MULTINODE_INVENTORY" "$DEFAULT_INVENTORY" "Kolla default multinode inventory"
 create_symlink_safe "$PLUGIN_GLOBALS" "$GLOBALS_D/90-openstack-afterglow-globals.yml" "Afterglow globals.d override"
 create_symlink_safe "$PLUGIN_SECRETS" "$GLOBALS_D/91-openstack-afterglow-secrets.yml" "Afterglow secrets globals.d override"
-"$KOLLA_PYTHON" "$AFTERGLOW_PACKAGE_ROOT/patch_stock_site.py" install "$STOCK_SITE" || \
+("$KOLLA_PYTHON" "$AFTERGLOW_PACKAGE_ROOT/patch_stock_site.py" install "$STOCK_SITE") || \
   die "Afterglow stock site.yml import 설치 실패"
-
+("$KOLLA_PYTHON" "$AFTERGLOW_PACKAGE_ROOT/patch_stock_site.py" install "$STOCK_HOST" --host-bootstrap) || \
+  die "Afterglow bootstrap-servers import 설치 실패"
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo " Afterglow and sibling package-owned Kolla assets integrated."
-echo " The installer owns only its marked stock site.yml import, default"
-echo " inventory link, globals.d links, and stable Afterglow role/playbook links."
-echo " All service role contents and the aggregate playbook are package-owned."
-echo ""
+echo " The installer owns marked imports in stock site.yml and kolla-host.yml,"
+echo " default inventory links, globals.d links, and stable Afterglow playbooks."
 echo " Activate the Kolla virtualenv, then from $KOLLA_CONFIG_DIR deploy with:"
 echo " kolla-ansible deploy -i multinode"
 echo " Custom service and HAProxy plays request sudo; CLI --become is not required."
+echo " Opt-in IOMMU configuration runs on compute hosts with kolla-ansible bootstrap-servers."
+echo " It updates host boot configuration without rebooting or binding PCI IDs."
 echo ""
 echo " For a service-scoped configuration update, use:"
 echo " kolla-ansible reconfigure \\"

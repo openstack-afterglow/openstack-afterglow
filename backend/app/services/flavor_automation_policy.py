@@ -215,6 +215,14 @@ async def update_profiles(conn, *, revision, gpu_profiles, token_info):
         profiles = validate_profiles(gpu_profiles)
     except (ValueError, ValidationError):
         raise HTTPException(422, "flavor_automation_profiles_invalid") from None
+    # A GPU's HDMI audio function never needs to be attached: only the GPU function is passed through,
+    # and a separate audio alias request lets Nova allocate it from a different physical card.
+    if any(
+        resource != profile["resource_class"] and _audio_companion(alias, resource)
+        for profile in profiles
+        for alias, resource in profile["alias_resource_classes"].items()
+    ):
+        raise HTTPException(422, "flavor_automation_audio_companion_rejected")
     async with identity_roles._graph_lock(conn) as lease:
         await _authorize(token_info)
         policy = await load_policy()

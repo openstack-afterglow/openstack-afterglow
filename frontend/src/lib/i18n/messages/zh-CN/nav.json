@@ -41,6 +41,7 @@
 	"items.activity": "活动",
 	"items.topology": "拓扑",
 	"items.instances": "实例",
+	"items.gpuReservations": "GPU 预约",
 	"items.images": "镜像",
 	"items.volumeList": "卷列表",
 	"items.volumeBackups": "卷备份",

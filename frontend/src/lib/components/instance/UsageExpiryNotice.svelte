@@ -20,12 +20,12 @@
 
 	let { expiresAt, action, onExtend }: {
 		expiresAt: string;
-		action?: 'shelve' | 'delete';
+		action?: 'shelve' | 'delete' | 'warn';
 		onExtend?: () => void;
 	} = $props();
-
 	const urgency = $derived($now ? expiryUrgency(expiresAt, $now) : null);
-	const tone = $derived(urgency === 'expired' ? 'danger' : 'warning');
+	const tone = $derived(action === 'warn' ? 'warning' : urgency === 'expired' ? 'danger' : 'warning');
+
 </script>
 
 {#if urgency && urgency !== 'attention'}

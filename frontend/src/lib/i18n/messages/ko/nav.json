@@ -41,6 +41,7 @@
 	"items.activity": "활동",
 	"items.topology": "토폴로지",
 	"items.instances": "인스턴스",
+	"items.gpuReservations": "GPU 예약",
 	"items.images": "이미지",
 	"items.volumeList": "볼륨 목록",
 	"items.volumeBackups": "볼륨 백업",

@@ -12,7 +12,8 @@ export function validUsageSchedule(row: UsageScheduleInfo): boolean {
 		&& /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
 	return awareDate(row.starts_at) && awareDate(row.expires_at)
 		&& USAGE_STATES.includes(row.state)
-		&& ['created', 'adopted'].includes(row.source) && ['shelve', 'delete'].includes(row.expiry_action)
+		&& ['created', 'adopted', 'gpu-reservation'].includes(row.source)
+		&& ['shelve', 'delete', 'warn'].includes(row.expiry_action)
 		&& typeof row.delete_volumes === 'boolean' && (row.expiry_action === 'delete' || !row.delete_volumes)
 		&& typeof row.revision === 'string' && row.revision.length > 0 && typeof row.reason === 'string'
 		&& (row.last_error === null || typeof row.last_error === 'string');

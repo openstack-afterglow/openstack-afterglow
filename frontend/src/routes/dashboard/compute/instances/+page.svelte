@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/stores';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/instance';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -67,6 +68,12 @@
 	let instancesRevision = $state(-1);
 	const unsubscribeAuth = auth.subscribe(() => { scopeRevision += 1; });
 	onDestroy(() => { unsubscribeAuth(); scopeRevision += 1; });
+
+	$effect(() => {
+		const requestedId = $page.url.searchParams.get('instance');
+		if (!requestedId || loading || instancesRevision !== scopeRevision) return;
+		if (instances.some((instance) => instance.id === requestedId)) selectedInstanceId = requestedId;
+	});
 
 	function targetsAllowed(ids: readonly string[], action: 'start' | 'stop' | 'delete' | 'shelve' | 'unshelve') {
 		if (!$auth.token || !$canWrite || instancesRevision !== scopeRevision || ids.length === 0) return false;

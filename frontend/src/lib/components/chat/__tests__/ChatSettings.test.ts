@@ -111,12 +111,13 @@ describe('ChatSettings usage views', () => {
 		mocks.get.mockReset();
 		mocks.get.mockImplementation(async (path: string) => {
 			const view = path.includes('scope=domain') ? 'domain' : 'self';
-			if (path.startsWith('/api/v1/chat/usage/timeseries')) return { view, series: [
-				{ bucket: '2026-11-01', source: 'web', total_tokens: 10, credited_cost: 3, request_count: 2, credited_cost_by_payer: { user: 1, domain: 2 } },
+			if (path.startsWith('/api/v1/chat/usage/timeseries')) return { view, group_by: 'model', series: [
+				{ bucket: '2026-11-01', source: 'all', model_name: 'test-model', total_tokens: 10, credited_cost: 3, request_count: 2, credited_cost_by_payer: { user: 1, domain: 2 } },
 			] };
 			if (path.startsWith('/api/v1/chat/usage/keys')) return { view, keys: [
 				{ api_key_id: 4, name: view === 'domain' ? null : 'CLI', key_prefix: null, billing_scope: view === 'domain' ? 'domain' : 'user', total_tokens: 3, credited_cost: 1, request_count: 1 },
 			] };
+			if (path.startsWith('/api/v1/chat/usage/models')) return { view, models: [{ model_name: 'test-model', total_tokens: 4, prompt_tokens: 3, completion_tokens: 1, credited_cost: 1, request_count: 1 }] };
 			if (path.startsWith('/api/v1/chat/usage')) return summary(view);
 			return [];
 		});
@@ -145,10 +146,11 @@ describe('ChatSettings usage views', () => {
 		await screen.findByText('CLI');
 		mocks.get.mockClear();
 		await fireEvent.click(within(views).getByRole('button', { name: t('usage.view.domain') }));
-		await waitFor(() => expect(usageCalls()).toHaveLength(4));
+		await waitFor(() => expect(usageCalls()).toHaveLength(5));
 		expect(usageCalls().sort()).toEqual([
-			'/api/v1/chat/usage/keys?scope=domain',
-			'/api/v1/chat/usage/timeseries?bucket=day&range=30d&scope=domain',
+			'/api/v1/chat/usage/keys?range=30d&scope=domain',
+			'/api/v1/chat/usage/models?range=30d&scope=domain',
+			'/api/v1/chat/usage/timeseries?bucket=day&range=30d&group_by=model&scope=domain',
 			'/api/v1/chat/usage?scope=domain',
 			'/api/v1/chat/usage?scope=domain',
 		]);

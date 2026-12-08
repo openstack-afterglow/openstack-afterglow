@@ -120,9 +120,10 @@ async def test_metrics_prom_unavailable(client):
 
 
 @pytest.mark.anyio
-async def test_metrics_gpu_on_non_gpu_instance(client):
+@pytest.mark.parametrize("metric", ["gpu_util", "gpu_mem", "gpu_temp"])
+async def test_gpu_metrics_reject_non_gpu_instance(client, metric):
     with patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE):
-        resp = await client.get("/api/v1/instances/inst-1/metrics?metric=gpu_util&range=1h")
+        resp = await client.get(f"/api/v1/instances/inst-1/metrics?metric={metric}&range=1h")
     assert resp.status_code == 400
 
 
@@ -134,6 +135,56 @@ async def test_metrics_gpu_on_gpu_instance(client):
     ):
         resp = await client.get("/api/v1/instances/inst-gpu/metrics?metric=gpu_util&range=1h")
     assert resp.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_gpu_temperature_uses_dcgm_temperature_samples(client):
+    query = AsyncMock(return_value=_FAKE_SERIES)
+    with (
+        patch("app.api.compute.instance_metrics.nova.get_server", return_value=_GPU_INSTANCE),
+        patch("app.api.compute.instance_metrics.query_range", new=query),
+    ):
+        response = await client.get("/api/v1/instances/inst-gpu/metrics?metric=gpu_temp&range=1h")
+
+    assert response.status_code == 200
+    assert response.json()["unit"] == "°C"
+    assert response.json()["series"] == _FAKE_SERIES
+    expression = query.await_args.args[0]
+    assert "DCGM_FI_DEV_GPU_TEMP" in expression
+    assert 'instance_id="inst-gpu"' in expression
+
+
+@pytest.mark.anyio
+async def test_metrics_guest_root_filesystem_usage_uses_real_filesystem_measurements(client):
+    query = AsyncMock(return_value=_FAKE_SERIES)
+    with (
+        patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
+        patch("app.api.compute.instance_metrics.query_range", new=query),
+    ):
+        response = await client.get("/api/v1/instances/inst-1/metrics?metric=disk_usage&range=1h")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["unit"] == "%"
+    assert body["status"] == "available"
+    assert body["series"] == _FAKE_SERIES
+    expression = query.await_args.args[0]
+    assert "node_filesystem_avail_bytes" in expression
+    assert "node_filesystem_size_bytes" in expression
+    assert 'mountpoint="/"' in expression
+
+
+@pytest.mark.anyio
+async def test_metrics_guest_root_filesystem_usage_does_not_fabricate_zero(client):
+    with (
+        patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
+        patch("app.api.compute.instance_metrics.query_range", new=AsyncMock(return_value=[])),
+    ):
+        response = await client.get("/api/v1/instances/inst-1/metrics?metric=disk_usage&range=1h")
+
+    assert response.status_code == 200
+    assert response.json()["series"] == []
+    assert response.json()["status"] == "not_collected"
 
 
 def test_step_calculation():
@@ -202,11 +253,12 @@ async def test_batch_skips_gpu_on_non_gpu(client):
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
         patch("app.api.compute.instance_metrics.query_range", new=AsyncMock(return_value=[])),
     ):
-        resp = await client.get("/api/v1/instances/inst-1/metrics-batch?metrics=cpu,gpu_util&range=1h")
+        resp = await client.get("/api/v1/instances/inst-1/metrics-batch?metrics=cpu,gpu_util,gpu_temp&range=1h")
     assert resp.status_code == 200
     body = resp.json()
     assert "cpu" in body["metrics"]
     assert "gpu_util" not in body["metrics"]
+    assert "gpu_temp" not in body["metrics"]
 
 
 @pytest.mark.anyio

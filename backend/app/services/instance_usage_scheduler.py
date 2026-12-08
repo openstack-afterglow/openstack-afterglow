@@ -476,6 +476,10 @@ async def _cycle(conn, project_id, server_id, clock, redis):
         server, info = await _current(conn, lease, project_id, server_id, revision=info.revision, due=clock)
         status = _status(server)
         proxy = usage.safe_compute_proxy(conn)
+        if info.expiry_action == "warn":
+            if info.state not in _IN_FLIGHT | {"complete"}:
+                await _mark(conn, server, lease, "complete")
+            return
         try:
             if info.expiry_action == "shelve":
                 if status == "SHELVED_OFFLOADED":
@@ -561,6 +565,49 @@ async def _cycle(conn, project_id, server_id, clock, redis):
                         "Native operation or safety proof failed; inspect native status before reconciliation",
                     )
             raise
+
+
+async def reclaim_gpu_reservation_instance(conn, reservation_id, project_id, server_id, *, now=None, redis=None):
+    """Shelf-offload only the exact reservation-owned instance, with normal safety fences."""
+    if not all(_identifier(value) for value in (reservation_id, project_id, server_id)):
+        raise ValueError("GPU reservation reclamation identity is invalid")
+    clock = _clock(now)
+    await usage.sdk_call(usage.prove_project_scope, conn, project_id)
+    async with usage.usage_lease(conn, project_id, server_id, redis=redis) as lease:
+        if lease is None:
+            return "busy"
+        proxy = usage.safe_compute_proxy(conn)
+        server = await usage.sdk_call(proxy.get_server, server_id)
+        if _project(server) != project_id or _value(server, "id") != server_id:
+            raise RuntimeError("Reservation-owned server identity or project changed")
+        usage.require_server_scope(conn, server, server_id)
+        metadata = _value(server, "metadata", {})
+        if not isinstance(metadata, Mapping) or metadata.get("afterglow_gpu_reservation_id") != reservation_id:
+            raise RuntimeError("Server is not owned by the exact GPU reservation")
+        info = usage.parse_schedule(server)
+        if info is None:
+            raise RuntimeError("Reservation-owned instance schedule is unavailable")
+        status = _status(server)
+        if status == "SHELVED_OFFLOADED":
+            return status
+        advance_shelve = info.state == "shelve_requested" and status == "SHELVED"
+        if info.state in _IN_FLIGHT and not advance_shelve:
+            return "pending"
+        if info.expiry_action not in {"warn", "shelve"}:
+            raise RuntimeError("Reservation-owned instance has an unsupported expiry action")
+        if not advance_shelve:
+            changes = {
+                usage.METADATA_PREFIX + "action": "shelve",
+                usage.METADATA_PREFIX + "expires_at": clock.isoformat(),
+                usage.METADATA_PREFIX + "revision": secrets.token_hex(16),
+                usage.METADATA_PREFIX + "state": "complete",
+                usage.METADATA_PREFIX + "last_error": "",
+            }
+            await usage.write_schedule_metadata(conn, server, changes, lease=lease)
+    await _cycle(conn, project_id, server_id, clock, redis if redis is not None else await _get_redis())
+    server = await usage.sdk_call(proxy.get_server, server_id)
+    usage.require_server_scope(conn, server, server_id)
+    return _status(server)
 
 
 async def _schedule_tick(dispatcher, census_connection_factory=None, now=None):

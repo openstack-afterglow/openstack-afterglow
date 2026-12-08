@@ -119,15 +119,28 @@ describe('retained host and GPU approval controls', () => {
 		auth.update(state => ({ ...state, projectId: 'other-project' })); view.unmount(); pending.resolve({ ...snapshot(), revision: 999 }); await Promise.resolve();
 		expect(changed).not.toHaveBeenCalled(); expect(screen.queryByText(t('revision', { revision: 999 }))).toBeNull();
 	});
-	it('creates exact GPU and audio mappings without JSON and keeps blank display name optional', async () => {
+	it('creates GPU-only mappings and keeps blank display name optional', async () => {
 		mocks.put.mockImplementation((_path, body) => Promise.resolve({ ...snapshot(), revision: 8, gpu_profiles: body.gpu_profiles }));
 		render(FlavorAutomationPolicyPanel); await screen.findByText(t('profilesEmpty')); await addTemplate();
 		await fireEvent.input(screen.getByLabelText(t('profileDisplayName')), { target: { value: '' } });
-		await fireEvent.click(screen.getByRole('checkbox', { name: /RTX-3060-Audio/ }));
+		expect(screen.queryByRole('checkbox', { name: /RTX-3060-Audio/ })).toBeNull();
 		expect(screen.queryByLabelText(t('profileSpecs'))).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('saveProfiles') }));
 		await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
-		expect(mocks.put.mock.calls[0][1].gpu_profiles[0]).toEqual({ name: '3060lhr', display_name: '3060lhr', enabled: false, resource_class: 'CUSTOM_PCI_10DE_2504', resource_requirements: { CUSTOM_PCI_10DE_2504: 1, CUSTOM_PCI_10DE_228E: 1 }, extra_specs: { 'pci_passthrough:alias': 'RTX-3060-LHR:1,RTX-3060-Audio:1' }, alias_resource_classes: { 'RTX-3060-LHR': 'CUSTOM_PCI_10DE_2504', 'RTX-3060-Audio': 'CUSTOM_PCI_10DE_228E' } });
+		expect(mocks.put.mock.calls[0][1].gpu_profiles[0]).toEqual({ name: '3060lhr', display_name: '3060lhr', enabled: false, resource_class: 'CUSTOM_PCI_10DE_2504', resource_requirements: { CUSTOM_PCI_10DE_2504: 1 }, extra_specs: { 'pci_passthrough:alias': 'RTX-3060-LHR:1' }, alias_resource_classes: { 'RTX-3060-LHR': 'CUSTOM_PCI_10DE_2504' } });
+	});
+	it('keeps a stored audio companion visible so an administrator can remove it', async () => {
+		const legacy = { name: '3060lhr', display_name: 'RTX 3060', enabled: true, resource_class: 'CUSTOM_PCI_10DE_2504', resource_requirements: { CUSTOM_PCI_10DE_2504: 1, CUSTOM_PCI_10DE_228E: 1 }, extra_specs: { 'pci_passthrough:alias': 'RTX-3060-LHR:1,RTX-3060-Audio:1' }, alias_resource_classes: { 'RTX-3060-LHR': 'CUSTOM_PCI_10DE_2504', 'RTX-3060-Audio': 'CUSTOM_PCI_10DE_228E' } };
+		mocks.get.mockImplementation(path => Promise.resolve(path.endsWith('/pci-devices') ? pciSnapshot() : { ...snapshot(), gpu_profiles: [legacy] }));
+		mocks.put.mockImplementation((_path, body) => Promise.resolve({ ...snapshot(), revision: 8, gpu_profiles: body.gpu_profiles }));
+		render(FlavorAutomationPolicyPanel); await screen.findByLabelText(t('pciGeneratedPayload'));
+		const group = screen.getByRole('group', { name: '3060lhr' });
+		const audio = within(group).getByRole('checkbox', { name: /RTX-3060-Audio/ }) as HTMLInputElement;
+		expect(audio.checked).toBe(true);
+		await fireEvent.click(audio);
+		await fireEvent.click(screen.getByRole('button', { name: t('saveProfiles') }));
+		await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+		expect(mocks.put.mock.calls[0][1].gpu_profiles[0].extra_specs).toEqual({ 'pci_passthrough:alias': 'RTX-3060-LHR:1' });
 	});
 	it('shows configured aliases without inventory and nullable allocated use without claiming zero', async () => {
 		render(FlavorAutomationPolicyPanel); await screen.findByText(t('profilesEmpty'));
@@ -174,7 +187,10 @@ describe('retained host and GPU approval controls', () => {
 	});
 	it.each(['primary', 'companion'] as const)('requires distinct explicit consent for an unclassified %s role and resets consent after alias changes', async role => {
 		const devices = pciSnapshot();
-		devices.aliases.push({ name: 'New-device', vendor_id: '1234', product_id: '5678', resource_class: 'CUSTOM_PCI_1234_5678', kind: 'unknown', device_name: null, selectable: true, mapped_groups: [] });
+		devices.aliases.push(
+			{ name: 'New-device', vendor_id: '1234', product_id: '5678', resource_class: 'CUSTOM_PCI_1234_5678', kind: 'unknown', device_name: null, selectable: true, mapped_groups: [] },
+			{ name: 'New-device-2', vendor_id: '1234', product_id: '5679', resource_class: 'CUSTOM_PCI_1234_5679', kind: 'unknown', device_name: null, selectable: true, mapped_groups: [] },
+		);
 		mocks.get.mockImplementation(path => Promise.resolve(path.endsWith('/pci-devices') ? devices : snapshot()));
 		mocks.put.mockImplementation((_path, body) => Promise.resolve({ ...snapshot(), revision: 8, gpu_profiles: body.gpu_profiles }));
 		render(FlavorAutomationPolicyPanel); await screen.findByText(t('profilesEmpty'));
@@ -188,7 +204,7 @@ describe('retained host and GPU approval controls', () => {
 		expect((screen.getByRole('checkbox', { name: t('approveProfile') }) as HTMLInputElement).checked).toBe(false);
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('pciConfirmUnknown') }));
 		expect((save as HTMLButtonElement).disabled).toBe(false);
-		await fireEvent.click(screen.getByRole('checkbox', { name: /RTX-3060-Audio/ }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: /New-device-2/ }));
 		expect((screen.getByRole('checkbox', { name: t('pciConfirmUnknown') }) as HTMLInputElement).checked).toBe(false);
 		expect((save as HTMLButtonElement).disabled).toBe(true);
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('pciConfirmUnknown') })); await fireEvent.click(save);
@@ -212,21 +228,13 @@ describe('retained host and GPU approval controls', () => {
 		await waitFor(() => expect((screen.getByRole('button', { name: t('refresh') }) as HTMLButtonElement).disabled).toBe(false));
 		expect(mocks.put.mock.calls[0][1].gpu_profiles[0]).toEqual(custom);
 		expect(within(screen.getByRole('group', { name: '3060lhr' })).getByRole('button', { name: t('pciPrimaryAlias') })).toBeTruthy();
-		await fireEvent.click(within(screen.getByRole('group', { name: '3060lhr' })).getByRole('checkbox', { name: /RTX-3060-Audio/ }));
-		await fireEvent.click(screen.getByRole('button', { name: t('saveProfiles') }));
-		await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
-		expect(mocks.put.mock.calls[1][1].gpu_profiles[0]).toEqual(custom);
-		expect(mocks.put.mock.calls[1][1].gpu_profiles[1].extra_specs).toEqual({ 'pci_passthrough:alias': 'RTX-3060-LHR:1,RTX-3060-Audio:1' });
-		await waitFor(() => expect((screen.getByRole('button', { name: t('refresh') }) as HTMLButtonElement).disabled).toBe(false));
+		expect(within(screen.getByRole('group', { name: '3060lhr' })).queryByRole('checkbox', { name: /RTX-3060-Audio/ })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('refresh') }));
 		await waitFor(() => expect(mocks.get.mock.calls.filter(([path]) => path === root + '/policy')).toHaveLength(2));
 		const restored = await screen.findByRole('group', { name: '3060lhr' });
 		expect(within(restored).queryByLabelText(t('profileSpecs'))).toBeNull();
-		await fireEvent.click(within(restored).getByRole('checkbox', { name: /RTX-3060-Audio/ }));
-		await fireEvent.click(screen.getByRole('button', { name: t('saveProfiles') }));
-		await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(3));
-		expect(mocks.put.mock.calls[2][1].gpu_profiles[0]).toEqual(custom);
-		expect(mocks.put.mock.calls[2][1].gpu_profiles[1].extra_specs).toEqual({ 'pci_passthrough:alias': 'RTX-3060-LHR:1' });
+		expect(within(restored).queryByRole('checkbox', { name: /RTX-3060-Audio/ })).toBeNull();
+		expect(mocks.put).toHaveBeenCalledTimes(1);
 	});
 	it.each(['ready', 'partial', 'unavailable'] as const)('summarizes %s PCI diagnostics locally without exposing backend messages or traces', async state => {
 		const devices = pciSnapshot();

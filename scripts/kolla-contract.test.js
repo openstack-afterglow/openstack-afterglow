@@ -56,6 +56,7 @@ function createInstalledServiceFixtures(directory, rolesDir, pythonPath, customP
 	for (const relativePath of [
 		"ansible/roles/afterglow",
 		"site.yml",
+		"host-bootstrap.yml",
 		"install.sh",
 		"uninstall.sh",
 		"read_locked_version.py",
@@ -96,6 +97,9 @@ function createInstalledServiceFixtures(directory, rolesDir, pythonPath, customP
 	)
 	fs.mkdirSync(path.dirname(pythonPath), { recursive: true })
 	fs.writeFileSync(pythonPath, '#!/usr/bin/env bash\nexport PYTHONPATH="${KOLLA_TEST_METADATA:?}"\nexec "${KOLLA_TEST_PYTHON:?}" "$@"\n', { mode: 0o755 })
+	const kollaAnsibleDirectory = path.join(directory, "share", "kolla-ansible", "ansible")
+	fs.mkdirSync(kollaAnsibleDirectory, { recursive: true })
+	fs.writeFileSync(path.join(kollaAnsibleDirectory, "kolla-host.yml"), "---\n- import_playbook: gather-facts.yml\n")
 	return metadataDir
 }
 
@@ -144,6 +148,7 @@ for directory in (direct, source):
             matches = [entry for entry in names if entry.endswith(prefix + name)]
             assert len(matches) == 1 and archive.read(matches[0]) == content, name
         assert any(entry.endswith("share/afterglow/kolla/site.yml") for entry in names)
+        assert any(entry.endswith("share/afterglow/kolla/host-bootstrap.yml") for entry in names)
         assert any(entry.endswith("share/afterglow/kolla/install.sh") for entry in names)
         for name in ("passwords.afterglow.additions.yml", "operator/afterglow_kolla_operator/generate_ingress_secret.py"):
             matches = [entry for entry in names if entry.endswith("share/afterglow/kolla/" + name)]
@@ -236,7 +241,7 @@ test("Afterglow public hostname is routed by Kolla's external HAProxy frontend",
 	assert.match(defaults, /^afterglow_mcp_public_url: ""$/m)
 })
 
-test("Kolla installer safely patches the standard playbook import", () => {
+test("Kolla installer safely patches the standard site and host playbook imports", () => {
 	const patcher = path.join(rootDir, "deploy/kolla/patch_stock_site.py")
 	const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "afterglow-kolla-site-"))
 	const sitePath = path.join(temporaryDirectory, "site.yml")
@@ -249,6 +254,14 @@ test("Kolla installer safely patches the standard playbook import", () => {
 			assert.equal(result.status, 0, result.stderr)
 		}
 		assert.equal(fs.readFileSync(sitePath, "utf8"), original)
+		const hostPath = path.join(temporaryDirectory, "kolla-host.yml")
+		const hostOriginal = "---\n- import_playbook: gather-facts.yml\n"
+		fs.writeFileSync(hostPath, hostOriginal)
+		for (const action of ["install", "install", "remove"]) {
+			const result = spawnSync("python3", [patcher, action, hostPath, "--host-bootstrap"], { encoding: "utf8" })
+			assert.equal(result.status, 0, result.stderr)
+		}
+		assert.equal(fs.readFileSync(hostPath, "utf8"), hostOriginal)
 		const globalsPath = path.join(temporaryDirectory, "globals.yml")
 		const pluginGlobalsPath = path.join(temporaryDirectory, "afterglow-globals.yml")
 		const backupPath = path.join(temporaryDirectory, "globals.yml.before-afterglow-dedup")
@@ -263,6 +276,12 @@ test("Kolla installer safely patches the standard playbook import", () => {
 		assert.equal(fs.readFileSync(backupPath, "utf8"), `${stockGlobals}\n---\n${pluginGlobals}`)
 		const uninstall = readRepoFile("deploy/kolla/uninstall.sh")
 		const installer = readRepoFile("deploy/kolla/install.sh")
+		assert.match(installer, /patch_stock_site\.py" install "\$STOCK_HOST" --host-bootstrap/)
+		assert.match(uninstall, /patch_stock_site\.py" remove "\$STOCK_HOST" --host-bootstrap/)
+		assert.ok(
+			uninstall.indexOf('patch_stock_site.py" remove "$STOCK_HOST" --host-bootstrap') <
+				uninstall.indexOf('remove_afterglow_link "$AFTERGLOW_HOST_TARGET"')
+		)
 		assert.match(installer, /for inventory_vars_dir in group_vars host_vars/)
 		assert.match(uninstall, /default group_vars/)
 		assert.match(uninstall, /default host_vars/)
@@ -317,6 +336,31 @@ test("Kolla installer safely patches the standard playbook import", () => {
 	} finally {
 		fs.rmSync(temporaryDirectory, { recursive: true, force: true })
 	}
+})
+
+test("Kolla bootstrap auto-selects CPU and Nova GPU functions without rebooting", () => {
+	const hostPlaybook = readRepoFile("deploy/kolla/host-bootstrap.yml")
+	const tasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/iommu_bootstrap.yml")
+	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
+	const installer = readRepoFile("deploy/kolla/install.sh")
+
+	assert.match(hostPlaybook, /hosts: compute/)
+	assert.match(hostPlaybook, /tasks_from: iommu_bootstrap/)
+	assert.match(defaults, /^afterglow_iommu_enabled: false$/m)
+	assert.match(tasks, /lscpu/)
+	assert.match(tasks, /resolve_nova_pci_specs\.py/)
+	assert.match(tasks, /discover_gpu_pci_functions\.py/)
+	assert.match(tasks, /vfio-pci\.ids=/)
+	assert.match(tasks, /update-initramfs/)
+	assert.match(tasks, /dracut/)
+	assert.doesNotMatch(tasks, /ansible\.builtin\.reboot/)
+	assert.match(installer, /ansible\/roles\/afterglow\/files\/resolve_nova_pci_specs\.py/)
+	assert.match(installer, /ansible\/roles\/afterglow\/files\/discover_gpu_pci_functions\.py/)
+})
+
+test("Nova PCI specs select every same-slot function and reject ID collisions", () => {
+	const result = spawnSync("python3", ["scripts/test_kolla_pci_vfio.py"], { cwd: rootDir, encoding: "utf8" })
+	assert.equal(result.status, 0, result.stderr || result.stdout)
 })
 
 test("Kolla installer loads plugin variables from the standard config root", () => {
@@ -380,6 +424,10 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 			path.join(kollaAnsiblePath, "ansible", "site.yml"),
 			"---\n- import_playbook: gather-facts.yml\n"
 		)
+		fs.writeFileSync(
+			path.join(kollaAnsiblePath, "ansible", "kolla-host.yml"),
+			"---\n- import_playbook: gather-facts.yml\n"
+		)
 		fs.writeFileSync(path.join(kollaConfigPath, "multinode"), "[control]\ncontroller\n")
 		fs.writeFileSync(path.join(kollaConfigPath, "globals.yml"), "kolla_base: true\n")
 		fs.writeFileSync(pluginGlobals, "enable_afterglow: true\n", { mode: 0o640 })
@@ -394,6 +442,10 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 			})
 			assert.equal(result.status, 0, result.stderr)
 		}
+		assert.equal(
+			fs.readlinkSync(path.join(kollaAnsiblePath, "ansible", "afterglow-host-bootstrap.yml")),
+			path.join(temporaryDirectory, "share", "afterglow", "kolla", "host-bootstrap.yml")
+		)
 
 		assert.equal(fs.readlinkSync(globalsLink), pluginGlobals)
 		assert.equal(fs.readlinkSync(secretsLink), pluginSecrets)
@@ -407,6 +459,10 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 			env: commandEnvironment,
 		})
 		assert.equal(uninstallResult.status, 0, uninstallResult.stderr)
+		assert.throws(
+			() => fs.lstatSync(path.join(kollaAnsiblePath, "ansible", "afterglow-host-bootstrap.yml")),
+			{ code: "ENOENT" }
+		)
 		assert.throws(() => fs.lstatSync(globalsLink), { code: "ENOENT" })
 		assert.throws(() => fs.lstatSync(secretsLink), { code: "ENOENT" })
 		assert.equal(fs.existsSync(pluginGlobals), true)
@@ -688,7 +744,9 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		const siteLink = path.join(kollaAnsiblePath, "ansible/afterglow-site.yml")
 		const roleTarget = path.join(packageRoot, "ansible/roles/afterglow")
 		const siteTarget = path.join(packageRoot, "site.yml")
+		const hostLink = path.join(kollaAnsiblePath, "ansible/afterglow-host-bootstrap.yml")
 		// Only exact checkout-owned legacy links may migrate to package assets.
+		const hostTarget = path.join(packageRoot, "host-bootstrap.yml")
 		fs.symlinkSync(path.join(rootDir, "deploy/kolla/ansible/roles/afterglow"), roleLink)
 		fs.symlinkSync(path.join(rootDir, "deploy/kolla/site.yml"), siteLink)
 		const installer = path.join(rootDir, "deploy/kolla/install.sh")
@@ -704,11 +762,13 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		fs.writeFileSync(path.join(legacyDistInfo, "METADATA"), legacyMetadata)
 		fs.writeFileSync(path.join(legacyDistInfo, "RECORD"), sharedRecord)
 		const originalStockSite = fs.readFileSync(path.join(kollaAnsiblePath, "ansible/site.yml"))
+		const originalStockHost = fs.readFileSync(path.join(kollaAnsiblePath, "ansible/kolla-host.yml"))
 		for (const renamedInstalled of [true, false]) {
 			const savedDistInfo = path.join(temporaryDirectory, "saved-renamed-metadata")
 			if (!renamedInstalled) fs.renameSync(packageDistInfo, savedDistInfo)
 			for (const command of [installer, path.join(packageRoot, "install.sh")]) {
 				const refusal = spawnSync("bash", [command], { encoding: "utf8", env: commandEnvironment })
+				assert.deepEqual(fs.readFileSync(path.join(kollaAnsiblePath, "ansible/kolla-host.yml")), originalStockHost)
 				assert.notEqual(refusal.status, 0, `legacy distribution must be refused with renamedInstalled=${renamedInstalled}`)
 				assert.match(refusal.stderr, /Legacy openstack-afterglow distribution is still installed\./)
 				assert.match(refusal.stderr, /afterglow-kolla/)
@@ -738,6 +798,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		}
 		assert.equal(fs.readlinkSync(roleLink), roleTarget)
 		assert.equal(fs.readlinkSync(siteLink), siteTarget)
+		assert.equal(fs.readlinkSync(hostLink), hostTarget)
 		const result = spawnSync("bash", [path.join(packageRoot, "uninstall.sh")], {
 			encoding: "utf8", env: { ...commandEnvironment, AFTERGLOW_REPO_DIR: "" },
 		})
@@ -748,8 +809,12 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		}
 		for (const [file, content] of originalFiles) assert.deepEqual(fs.readFileSync(file), content, file)
 		assert.throws(() => fs.lstatSync(siteLink), { code: "ENOENT" })
+		assert.throws(() => fs.lstatSync(hostLink), { code: "ENOENT" })
+		assert.deepEqual(fs.readFileSync(path.join(kollaAnsiblePath, "ansible/kolla-host.yml")), originalStockHost)
 		const stockSite = path.join(kollaAnsiblePath, "ansible/site.yml")
 		const stockContent = fs.readFileSync(stockSite, "utf8")
+		const stockHost = path.join(kollaAnsiblePath, "ansible/kolla-host.yml")
+		const stockHostContent = originalStockHost.toString("utf8")
 		// Real operators may have migrated the role and site from different
 		// release checkouts. Explicit targets must authorize each exact link.
 		const legacyRoleTarget = path.join(temporaryDirectory, "legacy-role-release/deploy/kolla/ansible/roles/afterglow")
@@ -777,6 +842,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 						assert.equal(fs.readlinkSync(roleLink), legacyRoleTarget)
 						assert.equal(fs.readlinkSync(siteLink), legacySiteTarget)
 						assert.equal(fs.readFileSync(stockSite, "utf8"), stockContent)
+						assert.equal(fs.readFileSync(stockHost, "utf8"), stockHostContent)
 					}
 				}
 			}
@@ -787,6 +853,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 				assert.equal(installed.status, 0, installed.stderr)
 				assert.equal(fs.readlinkSync(roleLink), roleTarget)
 				assert.equal(fs.readlinkSync(siteLink), siteTarget)
+				assert.equal(fs.readlinkSync(hostLink), hostTarget)
 			}
 			const removed = spawnSync("bash", [path.join(packageRoot, "uninstall.sh")], {
 				encoding: "utf8", env: mixedEnvironment,
@@ -794,6 +861,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 			assert.equal(removed.status, 0, removed.stderr)
 			assert.throws(() => fs.lstatSync(roleLink), { code: "ENOENT" })
 			assert.throws(() => fs.lstatSync(siteLink), { code: "ENOENT" })
+			assert.throws(() => fs.lstatSync(hostLink), { code: "ENOENT" })
 			assert.equal(fs.readFileSync(path.join(legacyRoleTarget, "operator-owned"), "utf8"), "preserve old role\n")
 			assert.equal(fs.readFileSync(legacySiteTarget, "utf8"), "preserve old site\n")
 			for (const [file, content] of originalFiles) assert.deepEqual(fs.readFileSync(file), content, file)
@@ -801,6 +869,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		for (const [foreignLink, foreignTarget, ownedLink, ownedTarget] of [
 			[roleLink, roleTarget, siteLink, siteTarget],
 			[siteLink, siteTarget, roleLink, roleTarget],
+			[hostLink, hostTarget, roleLink, roleTarget],
 		]) {
 			for (const kind of ["relative-alias", "dangling", "regular-path"]) {
 				fs.symlinkSync(ownedTarget, ownedLink)
@@ -835,6 +904,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		assert.equal(legacyUninstall.status, 0, legacyUninstall.stderr)
 		assert.throws(() => fs.lstatSync(roleLink), { code: "ENOENT" })
 		assert.throws(() => fs.lstatSync(siteLink), { code: "ENOENT" })
+		assert.throws(() => fs.lstatSync(hostLink), { code: "ENOENT" })
 		for (const [file, content] of originalFiles) assert.deepEqual(fs.readFileSync(file), content, file)
 	} finally {
 		fs.rmSync(temporaryDirectory, { recursive: true, force: true })

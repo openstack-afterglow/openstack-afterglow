@@ -24,7 +24,7 @@
 	}
 
 	type RangeKey = '15m' | '1h' | '6h' | '24h' | '7d';
-	type MetricKey = 'cpu' | 'memory' | 'network_rx' | 'network_tx' | 'disk_read' | 'disk_write' | 'gpu_util' | 'gpu_mem' | 'disk_read_iops' | 'disk_write_iops' | 'network_rx_packets' | 'network_tx_packets' | 'memory_resident' | 'disk_allocation' | 'memory_swap_in' | 'memory_swap_out';
+	type MetricKey = 'cpu' | 'memory' | 'network_rx' | 'network_tx' | 'disk_read' | 'disk_write' | 'gpu_util' | 'gpu_mem' | 'gpu_temp' | 'disk_usage' | 'disk_read_iops' | 'disk_write_iops' | 'network_rx_packets' | 'network_tx_packets' | 'memory_resident' | 'disk_allocation' | 'memory_swap_in' | 'memory_swap_out';
 
 	interface Series {
 		ts: number;
@@ -55,8 +55,8 @@
 	type Metadata = { source?: string | null; unit?: string; status?: string; native_status?: string | null };
 	type MetricState = Metadata & { data: Series[] | null; error: string | null };
 	type MetricResponse = Metadata & { series: Series[]; error: string | null };
-	const baseMetrics: MetricKey[] = ['cpu', 'memory', 'network_rx', 'network_tx', 'disk_read', 'disk_write'];
-	const gpuMetrics: MetricKey[] = ['gpu_util', 'gpu_mem'];
+	const baseMetrics: MetricKey[] = ['cpu', 'memory', 'disk_usage', 'network_rx', 'network_tx', 'disk_read', 'disk_write'];
+	const gpuMetrics: MetricKey[] = ['gpu_util', 'gpu_mem', 'gpu_temp'];
 	const nativeMetrics: MetricKey[] = ['disk_read_iops', 'disk_write_iops', 'network_rx_packets', 'network_tx_packets', 'memory_resident', 'disk_allocation', 'memory_swap_in', 'memory_swap_out'];
 	function emptyMetrics(): Record<string, MetricState> {
 		return Object.fromEntries([...baseMetrics, ...gpuMetrics, ...nativeMetrics].map((key) => [key, { data: null, error: null }]));
@@ -172,6 +172,7 @@
 	const CHARTS: ChartSpec[] = [
 		{ key: 'cpu', get title() { return t('metrics.cpuUsage'); }, color: 'var(--color-accent)', unit: '%', yMax: 100 },
 		{ key: 'memory', get title() { return t('metrics.memoryUsage'); }, color: 'var(--color-state-success)', unit: '%', yMax: 100 },
+		{ key: 'disk_usage', get title() { return t('metrics.diskUsage'); }, color: 'var(--color-accent-2)', unit: '%', yMax: 100 },
 		{ key: 'network_rx', get title() { return t('metrics.networkIo'); }, color: 'var(--color-accent)', unit: 'B/s', extraKey: 'network_tx', extraColor: 'var(--color-state-danger)' },
 		{ key: 'disk_read', get title() { return t('metrics.diskIo'); }, color: 'var(--color-accent-2)', unit: 'B/s', extraKey: 'disk_write', extraColor: 'var(--color-state-warning)' },
 	];
@@ -179,6 +180,7 @@
 	const GPU_CHARTS: ChartSpec[] = [
 		{ key: 'gpu_util', get title() { return t('metrics.gpuUsage'); }, color: 'var(--color-accent-2)', unit: '%', yMax: 100 },
 		{ key: 'gpu_mem', get title() { return t('metrics.gpuMemory'); }, color: 'var(--color-state-warning)', unit: '%', yMax: 100 },
+		{ key: 'gpu_temp', get title() { return t('metrics.gpuTemperature'); }, color: 'var(--color-state-danger)', unit: '°C' },
 	];
 
 	const NATIVE_CHARTS: ChartSpec[] = [

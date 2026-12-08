@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-UsageAction = Literal["shelve", "delete"]
+UsageAction = Literal["shelve", "delete", "warn"]
 UsageState = Literal[
     "active",
     "blocked",
@@ -68,6 +68,8 @@ class UsageScheduleRequest(BaseModel):
     def explicit_deletion_action(self):
         if self.delete_volumes and self.expiry_action != "delete":
             raise ValueError("Volume deletion requires the delete expiry action")
+        if self.expiry_action == "warn":
+            raise ValueError("Warning-only expiry is reserved for GPU reservations")
         return self
 
 
@@ -122,7 +124,7 @@ class UsageScheduleInfo(BaseModel):
     reason: str
     revision: str
     state: UsageState
-    source: Literal["created", "adopted"]
+    source: Literal["created", "adopted", "gpu-reservation"]
     last_error: str | None = None
     extended_at: str | None = None
     extended_by: str | None = None

@@ -33,6 +33,7 @@ include = ["/share/afterglow/kolla/**"]
 [tool.hatch.build.targets.wheel.shared-data]
 "deploy/kolla/ansible/roles/afterglow" = "share/afterglow/kolla/ansible/roles/afterglow"
 "deploy/kolla/site.yml" = "share/afterglow/kolla/site.yml"
+"deploy/kolla/host-bootstrap.yml" = "share/afterglow/kolla/host-bootstrap.yml"
 "deploy/kolla/playbooks" = "share/afterglow/kolla/playbooks"
 "deploy/kolla/inventory" = "share/afterglow/kolla/inventory"
 "deploy/kolla/ansible.cfg" = "share/afterglow/kolla/ansible.cfg"
@@ -60,6 +61,7 @@ include = [
     "/LICENSE",
     "/deploy/kolla/ansible/roles/afterglow/**",
     "/deploy/kolla/site.yml",
+    "/deploy/kolla/host-bootstrap.yml",
     "/deploy/kolla/playbooks/**",
     "/deploy/kolla/inventory/**",
     "/deploy/kolla/ansible.cfg",

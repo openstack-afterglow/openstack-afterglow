@@ -41,6 +41,7 @@
 	"items.activity": "アクティビティ",
 	"items.topology": "トポロジー",
 	"items.instances": "インスタンス",
+	"items.gpuReservations": "GPU予約",
 	"items.images": "イメージ",
 	"items.volumeList": "ボリューム一覧",
 	"items.volumeBackups": "ボリュームバックアップ",

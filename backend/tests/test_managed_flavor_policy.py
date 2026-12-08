@@ -45,6 +45,13 @@ def profile():
         "alias_resource_classes": {"exact-gpu": GPU, "exact-audio": AUDIO},
     }
 
+def gpu_only_profile():
+    value = profile()
+    value["resource_requirements"] = {GPU: 1}
+    value["extra_specs"] = {"pci_passthrough:alias": "exact-gpu:1", "hw:cpu_policy": "shared"}
+    value["alias_resource_classes"] = {"exact-gpu": GPU}
+    return value
+
 
 @pytest.fixture
 async def environment(monkeypatch, tmp_path):
@@ -112,15 +119,25 @@ async def test_put_profiles_preserves_hosts_and_rejects_stale_revision(admin_cli
     discovered = await admin_client.post("/api/v1/admin/flavor-automation/discover")
     assert discovered.status_code == 200 and discovered.json()["revision"] == 1
     response = await admin_client.put(
-        "/api/v1/admin/flavor-automation/policy", json={"revision": 1, "gpu_profiles": [profile()]}
+        "/api/v1/admin/flavor-automation/policy", json={"revision": 1, "gpu_profiles": [gpu_only_profile()]}
     )
     assert response.status_code == 200
     result = response.json()
     assert result["revision"] == 2 and result["hosts"] == discovered.json()["hosts"]
-    assert result["gpu_profiles"] == [profile()]
+    assert result["gpu_profiles"] == [gpu_only_profile()]
     stale = await admin_client.put("/api/v1/admin/flavor-automation/policy", json={"revision": 1, "gpu_profiles": []})
     assert stale.status_code == 409
     assert await svc.load_policy() == result
+
+
+@pytest.mark.asyncio
+async def test_put_profiles_rejects_audio_companion(admin_client, environment):
+    response = await admin_client.put(
+        "/api/v1/admin/flavor-automation/policy", json={"revision": 0, "gpu_profiles": [profile()]}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "flavor_automation_audio_companion_rejected"
+    assert await svc.load_policy() == svc._default()
 
 
 @pytest.mark.asyncio
@@ -256,7 +273,7 @@ async def test_revoked_authority_or_lost_lease_prevents_policy_mutation(environm
     before = await svc.load_policy()
     monkeypatch.setattr(svc, "_authorize", AsyncMock(side_effect=[None, HTTPException(403, "revoked")]))
     with pytest.raises(HTTPException) as error:
-        await svc.update_profiles(object(), revision=0, gpu_profiles=[profile()], token_info={"user_id": "admin"})
+        await svc.update_profiles(object(), revision=0, gpu_profiles=[gpu_only_profile()], token_info={"user_id": "admin"})
     assert error.value.status_code == 403 and await svc.load_policy() == before
     monkeypatch.setattr(svc, "_authorize", AsyncMock())
     environment.lease.assert_owned.side_effect = HTTPException(409, "lease lost")

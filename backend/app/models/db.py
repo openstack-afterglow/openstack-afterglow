@@ -692,3 +692,53 @@ class GpuQuotaReservation(Base):
             "expires_at",
         ),
     )
+
+
+class GpuReservation(Base):
+    """Durable user request to allocate an approved GPU profile during a window."""
+
+    __tablename__ = "gpu_reservations"
+
+    reservation_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    project_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    user_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    gpu_profile: Mapped[str] = mapped_column(VARCHAR(128), nullable=False)
+    resource_class: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    profile_fingerprint: Mapped[str] = mapped_column(CHAR(64), nullable=False)
+    gpu_count: Mapped[int] = mapped_column(INT, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
+    status: Mapped[str] = mapped_column(VARCHAR(24), nullable=False, default="scheduled")
+    instance_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    instance_request: Mapped[dict] = mapped_column(JSON, nullable=False)
+    last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
+    resource_released_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    revision: Mapped[str] = mapped_column(CHAR(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+    __table_args__ = (
+        Index(
+            "idx_gpu_reservations_profile_window",
+            "domain_id",
+            "resource_class",
+            "starts_at",
+            "ends_at",
+            "status",
+        ),
+        Index("idx_gpu_reservations_project_start", "project_id", "starts_at", "status"),
+        Index("idx_gpu_reservations_domain_start", "domain_id", "starts_at", "reservation_id"),
+        Index("idx_gpu_reservations_due", "status", "starts_at"),
+        Index("idx_gpu_reservations_instance", "instance_id"),
+    )
+
+
+class GpuReservationCapacityLock(Base):
+    """Transactional mutex for overlap checks on one domain GPU resource class."""
+
+    __tablename__ = "gpu_reservation_capacity_locks"
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    resource_class: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    touched_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)

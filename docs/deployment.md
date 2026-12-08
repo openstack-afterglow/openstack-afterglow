@@ -126,7 +126,7 @@ Memory 자동 사양 확장은 GPU 없는CPU당4/8/16GiB와 신규 `mem.*` 이�
 
 저장 이력과 native flavor는 같은 원자적 transaction이 아닙니다. Native 요청 이후 오류·응답 불명은 생성 실패의 증거가 아니며 exact UUID·claim·native spec/ACL을 먼저 읽어 확인하고 blind replay/삭제로 복구하지 마세요. Graph lease는 협조하는 Afterglow writer만 조정하며 외부 Nova writer와 SQL/Redis/native 사이의 원자적 commit은 제공하지 않습니다. Browser 자원 초안은 이 브라우저의 actor/home/target/surface에 속하고 권한·비밀·사용 일정 동의는 저장하지 않습니다. 이 source 변경은 운영 서비스 교체·공유 DB/native 쓰기·실제 GPU guest scheduling qualification을 수행하지 않습니다.
 
-Placement는 보고된 PCI resource provider의 사용량만 보여줍니다. 미보고 장치·조회 실패는0이 아니며, 별도 GPU/audio alias 요청은 Nova가 같은 물리 카드의 두 기능을 함께 선택한다는 보장이 아닙니다. 실제 동반 부착과 guest 드라이버는 운영 환경에서 검증해야 합니다.
+별도 GPU/audio alias 요청은 Nova가 같은 물리 카드의 두 기능을 함께 선택한다는 보장이 없으므로 managed GPU flavor는 GPU alias만 요청합니다. Canonical OpenStack 예시도 단일 GPU alias를 설정하고 guest에서 GPU PCI function만 확인합니다. 같은 IOMMU group의 오디오 function은 guest alias에서 제외해도 host VFIO 바인딩·group viability 검토가 필요할 수 있습니다. 기존 저장 프로필의 audio companion은 관리자 정책 화면에서 해제하고 다시 저장하세요. 이 source 변경은 기존 Nova flavor나 운영 host 설정을 자동 변경하지 않으며 실제 guest scheduling은 운영 환경에서 별도 검증해야 합니다.
 
 Keystone `afterglow_compute_pool`은 Afterglow 정책 권위입니다. CPU/RAM 한도 부재는 추가 domain 제한 없음이며 native project quota는 여전히 검사합니다. Explicit disabled pool은 Afterglow 신규 요청을 차단하지만 직접 CLI/API나 다른 서비스를 전역 집행하지 않습니다. 동시 외부 요청까지 원자적 domain quota를 보장하지 않으며 Placement allocations를 직접 쓰거나 실패 작업의 allocation을 추정 삭제하지 않습니다. 일시적인 가용량 부족은 카탈로그 삭제/ACL 회수 근거가 아닙니다.
 
@@ -137,6 +137,19 @@ GPU 추가 요청 기능은 별도의 additive `104_gpu_quota_requests.sql`과 m
 요청 저장·검토의 SQL 응답이 끊기거나 timeout되면 기록이 없다고 가정하지 않습니다. 새 목록에서 정확한 요청과 결정을 확인하고 필요한 경우 DB 소유자가 원래 transaction 종료를 확인합니다. 자동으로 같은 요청을 재전송하거나 요청 이력을 삭제해 복구하지 않습니다. 외부 Keystone 변경은 같은 lease로 직렬화되지 않으므로 수동 quota 검토 중 해당 정책을 동시에 변경하지 않는 운영 절차가 필요합니다.
 
 Rollback은 먼저 automation을 비활성화하고 진행 중 작업·exact flavor/spec/ACL과 두 RuntimeSetting key를 보존·대조해야 합니다. 새 정책을 이해하지 못하는 old writer를 enabled automation과 혼용하지 마세요. 실제 GPU passthrough·운영 cloud 수용은 격리 HTTP/브라우저 증거와 별도입니다.
+### Kolla compute-host IOMMU bootstrap (opt-in)
+
+After the plugin installer registers its import in Kolla's stock `kolla-host.yml`, `kolla-ansible bootstrap-servers -i multinode` runs the Afterglow host setup on inventory group `compute`. It is disabled by default. Set `afterglow_iommu_enabled: true` in the targeted compute host_vars/group_vars.
+
+The setup detects `GenuineIntel` or `AuthenticAMD` from `lscpu`, then selects matching IOMMU flags. It resolves GPU allow-lists from Kolla's `nova_pci_passthrough_whitelist` variable and Nova override sources under `node_custom_config` in Kolla merge order. Only PCI Display Controller (`0x03`) and Processing Accelerator (`0x12`) functions are treated as GPUs; a Nova alias alone is not a host device allow-list.
+
+For each selected GPU slot, it includes all functions with the same `domain:bus:slot`, then writes their vendor/device ID pairs to `vfio-pci.ids`, modprobe configuration, and boot arguments. If an ID appears in a PCI slot outside the Nova-selected set, bootstrap stops before modifying host files instead of binding an unapproved device.
+
+Debian-family hosts update GRUB and initramfs; RedHat-family hosts update boot entries with `grubby` and rebuild initramfs with `dracut`. VFIO modules are included in initramfs and configured for module loading. Bootstrap never reboots; all settings take effect at the next operator-planned reboot. Initramfs rebuilding is required so VFIO IDs can claim devices before native GPU drivers.
+
+This automates same-slot GPU functions only. It does not take over unrelated devices sharing an IOMMU group. Inspect group membership and host driver state after reboot: an unrelated group member still bound to a native driver may make VFIO assignment fail. This source change does not execute bootstrap or prove guest passthrough.
+
+
 ### 로컬 Compose PCI snapshot 연결
 
 개발 backend는 루트 `nova-pci-aliases/`를 `/app/nova-pci-aliases/`에 read-only로 mount합니다. 원본 Nova 설정을 복사하지 말고 `deploy/kolla/ansible/roles/afterglow/files/snapshot_nova_pci_aliases.py`의 collect/aggregate 절차로 모든 authoritative controller의 공개 alias만 정제하여 `aliases.json`으로 저장하세요. Controller 전체의 동일한 관측이어야 ready이며, 빈 디렉터리·불완전 snapshot은 그대로 unavailable입니다. Directory mount이므로 이후 snapshot의 원자적 교체는 backend 재기동 없이 읽힙니다.

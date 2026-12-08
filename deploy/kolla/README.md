@@ -23,13 +23,14 @@ not grant sudo or change global Ansible settings.
 ## Architecture & Integration Principles
 
 1. **Standard Kolla Invocation**:
-   - The installer appends one marker-delimited `afterglow-site.yml` import to
-     Kolla's installed `site.yml`. It refuses malformed or unexpected markers.
+   - The installer appends an owned `afterglow-site.yml` import to Kolla's
+     `site.yml` and an `afterglow-host-bootstrap.yml` import to `kolla-host.yml`.
+     The latter lets `bootstrap-servers` run opt-in compute-host setup.
    - It links Kolla's default `all-in-one` inventory path to `/etc/kolla/multinode`
      and also links `group_vars` and `host_vars`, preserving normal Kolla
      inventory variable discovery.
    - `kolla-ansible reconfigure -i multinode --tag afterglow,lumen,drover,palimpsest,waygat` selects all five enabled services without a wrapper. `waygat` is an explicit Waygate selection tag, including its application image preparation and HAProxy tasks; `waygate` remains the canonical role/inventory name and also works as a tag.
-   - A Kolla package reinstall can remove the installed stock-site import while leaving all role links valid. Rerun the official installer, then inspect this command with `--list-tasks`; successful stock-only output is a silent integration failure, not a custom-service rollout.
+   - A Kolla package reinstall can remove either managed import while leaving role/playbook links. Rerun installer, then inspect `site.yml` and `kolla-host.yml` before lifecycle or bootstrap commands.
 2. **Plugin-owned Variables**:
    - Settings and secrets remain in `/etc/kolla/config/afterglow/globals.yml`
      (mode `0640`) and `/etc/kolla/config/afterglow/secrets.yml` (mode `0600`).
@@ -96,8 +97,8 @@ bash "$AFTERGLOW_KOLLA_ROOT/install.sh"
   distribution that shares the Palimpsest role files.
 - Stable aggregate-playbook link: `$KOLLA_DIR/ansible/afterglow-site.yml` ->
   `<environment-prefix>/share/afterglow/kolla/site.yml`.
-- One marker-delimited `afterglow-site.yml` import in
-  `$KOLLA_DIR/ansible/site.yml`.
+- Marker-delimited imports in `$KOLLA_DIR/ansible/site.yml` and
+  `$KOLLA_DIR/ansible/kolla-host.yml`.
 - Default inventory link:
   `/etc/kolla/ansible/inventory/all-in-one` -> `/etc/kolla/multinode`.
 - Inventory-variable directory links:
@@ -110,7 +111,7 @@ bash "$AFTERGLOW_KOLLA_ROOT/install.sh"
   `globals.yml` only after a parsed-mapping equality check; the original is
   retained as `globals.yml.before-afterglow-dedup`.
 
-*Safety Check*: If any managed target conflicts or a `site.yml` marker is
+*Safety Check*: If any managed target conflicts or either playbook marker is
 unexpected, `install.sh` aborts rather than replacing it.
 
 The `afterglow-kolla` root distribution owns the private asset tree, not the
@@ -796,9 +797,31 @@ KOLLA_ANSIBLE_DIR=/etc/kolla/.venv/share/kolla-ansible \
 bash /etc/kolla/.venv/share/afterglow/kolla/install.sh
 ```
 
-The installer fails rather than replacing conflicting links or unexpected `site.yml` marker content. If it finds a legacy second YAML document in `/etc/kolla/globals.yml`, it removes it only when its parsed mapping exactly matches `/etc/kolla/config/afterglow/globals.yml`, preserving a backup beside the stock file.
+The installer fails rather than replacing conflicting links or unexpected marker content in stock `site.yml` or `kolla-host.yml`. It also installs an opt-in compute-host IOMMU import for `bootstrap-servers`. If it finds a legacy second YAML document in `/etc/kolla/globals.yml`, it removes it only when its parsed mapping exactly matches `/etc/kolla/config/afterglow/globals.yml`, preserving a backup beside the stock file.
 
-> **Note on Kolla Integration:** Stock Kolla-Ansible site playbooks do not auto-discover custom roles. Custom service roles execute through standard `kolla-ansible` commands only after `install.sh` appends the `afterglow-site.yml` import to Kolla's installed `site.yml`. Uninstalled environments will not execute custom roles automatically.
+> **Note on Kolla Integration:** Stock Kolla-Ansible playbooks do not auto-discover custom roles. The installer adds a marker-delimited `afterglow-site.yml` import to `site.yml` for service lifecycle commands and an `afterglow-host-bootstrap.yml` import to `kolla-host.yml` for `bootstrap-servers`. Uninstalled environments do not run these custom tasks.
+
+### Opt-in compute-host IOMMU bootstrap
+
+The installer also adds an owned import to Kolla's stock `kolla-host.yml`, which is the playbook used by `kolla-ansible bootstrap-servers`. The imported play targets only inventory group `compute`; IOMMU configuration is disabled unless explicitly enabled for the target host/group.
+
+Set `afterglow_iommu_enabled: true` in host_vars or group_vars for GPU compute hosts. Bootstrap identifies `GenuineIntel` or `AuthenticAMD` from `lscpu` and selects matching IOMMU kernel parameters automatically.
+
+GPU selection comes from Kolla's `nova_pci_passthrough_whitelist` global or Nova PCI override files under `node_custom_config`, following Kolla merge order. The supported files are `global.conf`, `nova.conf`, `nova/nova-compute.conf`, `nova/<host>/nova.conf`, and `nova/<host>/nova-compute.conf`. The bootstrap filters Nova specs to PCI Display Controller (`0x03`) and Processing Accelerator (`0x12`) devices; a `pci.alias` alone is not a host allow-list.
+
+For each Nova-selected GPU, bootstrap finds all PCI functions sharing its `domain:bus:slot` and writes their vendor/device IDs to `vfio-pci.ids` in GRUB and `/etc/modprobe.d/afterglow-vfio.conf`. If any resulting ID also exists outside selected GPU slots, it fails before host changes rather than binding an unapproved device.
+
+Debian-family hosts update GRUB and initramfs with `update-grub` and `update-initramfs`. RedHat-family hosts use `grubby` and `dracut`. Bootstrap also configures `modules-load.d` and includes VFIO modules in initramfs. It does **not** reboot; all binding and IOMMU changes take effect on the next planned reboot.
+
+This binds same-slot functions only. It does not automatically bind unrelated devices that share the GPU's IOMMU group. Check group membership after reboot; a native-driver device elsewhere in the group can still prevent VFIO assignment. PCI override entries must be static JSON; unresolved Jinja selectors fail closed.
+
+Run the standard host bootstrap from `/etc/kolla`:
+
+```bash
+kolla-ansible bootstrap-servers -i multinode
+```
+
+Bootstrap fails closed if no GPU PCI device spec is available or selectors match no GPU. PCI JSON in Nova override files must be static JSON; unresolved Jinja expressions are rejected.
 
 ### Post-Installer Standard Kolla Commands
 

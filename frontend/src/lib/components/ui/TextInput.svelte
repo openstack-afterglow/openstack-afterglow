@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	interface Props {
-		value?: string;
 		id?: string;
+		value?: string;
+		name?: string;
 		type?: 'text' | 'password' | 'number' | 'email' | 'search' | 'url';
 		placeholder?: string;
 		disabled?: boolean;
@@ -23,8 +24,9 @@
 	}
 
 	let {
-		value = $bindable(''),
 		id,
+		value = $bindable(''),
+		name,
 		type = 'text',
 		placeholder,
 		disabled = false,
@@ -48,6 +50,7 @@
 
 <input
 	bind:this={element}
+	{name}
 	{id}
 	{type}
 	bind:value

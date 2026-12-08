@@ -740,14 +740,19 @@ def _port_info(port):
     }
 
 
-def _attached_volumes(conn, server):
+def _attached_volumes(conn, server, *, allow_shelved_offloaded_read=False):
     result = []
     for attachment in nova.list_volume_attachments(conn, server.id):
         if attachment.get("server_id") != server.id:
             raise HTTPException(status_code=409, detail="볼륨 연결의 인스턴스가 일치하지 않습니다")
         volume_id = attachment.get("volume_id")
         volume = _exact(conn.block_storage.get_volume(volume_id), volume_id, server.project_id)
-        if not any(_field(item, "server_id") == server.id for item in (_field(volume, "attachments") or [])):
+        # Shelve offload detaches compute without removing Nova's BDM or the reserved Cinder attachment.
+        # Cinder's normal attachments list omits reserved entries; permit that mismatch only for reads.
+        offloaded_read = allow_shelved_offloaded_read and server.status == "SHELVED_OFFLOADED"
+        if not offloaded_read and not any(
+            _field(item, "server_id") == server.id for item in (_field(volume, "attachments") or [])
+        ):
             raise HTTPException(status_code=409, detail="볼륨이 인스턴스에 연결되어 있지 않습니다")
         result.append({**attachment, "name": volume.name, "size": volume.size, "status": volume.status})
     return result
@@ -828,7 +833,7 @@ async def get_admin_instance(instance_id: str, response: Response, conn=Depends(
     def fetch():
         server = _server(conn, instance_id)
         # The shared resolver reads boot-volume metadata: fence it before resolving.
-        _attached_volumes(conn, server)
+        _attached_volumes(conn, server, allow_shelved_offloaded_read=True)
         return server, _resolve_instance_detail(server, conn)
 
     server, detail = await asyncio.to_thread(fetch)
@@ -865,7 +870,9 @@ async def get_admin_instance_interfaces(instance_id: str, conn=Depends(get_admin
 
 @router.get("/instances/{instance_id}/volumes", dependencies=[Depends(require_admin)])
 async def get_admin_instance_volumes(instance_id: str, conn=Depends(get_admin_os_conn)):
-    return await asyncio.to_thread(lambda: _attached_volumes(conn, _server(conn, instance_id)))
+    return await asyncio.to_thread(
+        lambda: _attached_volumes(conn, _server(conn, instance_id), allow_shelved_offloaded_read=True)
+    )
 
 
 @router.get("/instances/{instance_id}/available-volumes", dependencies=[Depends(require_admin)])

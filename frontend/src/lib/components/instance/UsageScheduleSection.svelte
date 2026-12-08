@@ -66,7 +66,7 @@
 			<div class="flex min-w-0 flex-wrap items-center gap-2">
 				<Pill tone={locked || schedule.last_error || schedule.state === 'blocked' ? 'danger' : schedule.state === 'complete' ? 'neutral' : 'info'}
 					class="max-w-full whitespace-normal text-xs">{t(`state.${schedule.state}`)}</Pill>
-				<p class="min-w-0 text-sm text-ink-2">{t(schedule.source === 'adopted' ? 'sourceAdopted' : 'sourceCreated')}</p>
+				<p class="min-w-0 text-sm text-ink-2">{t(schedule.source === 'gpu-reservation' ? 'sourceReservation' : schedule.source === 'adopted' ? 'sourceAdopted' : 'sourceCreated')}</p>
 			</div>
 			<dl class="grid min-w-0 grid-cols-1 gap-4 text-sm md:grid-cols-2">
 				<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('starts')}</dt>
@@ -74,7 +74,7 @@
 				<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('expires')}</dt>
 					<dd class="tabular-nums text-ink-0"><time datetime={schedule.expires_at}>{formatDate(schedule.expires_at)}</time></dd></div>
 				<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('action')}</dt>
-					<dd class="text-ink-0">{t(schedule.expiry_action === 'delete' ? 'delete' : 'shelve')}</dd></div>
+					<dd class="text-ink-0">{t(schedule.expiry_action === 'delete' ? 'delete' : schedule.expiry_action === 'warn' ? 'warn' : 'shelve')}</dd></div>
 				{#if schedule.reason}<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('lastReason')}</dt>
 					<dd class="whitespace-pre-wrap text-ink-0">{schedule.reason}</dd></div>{/if}
 			</dl>
@@ -89,7 +89,10 @@
 			{/if}
 			{#if schedule.last_error}<Alert flat tone="danger">{schedule.last_error}</Alert>{/if}
 			{#if locked}<Alert flat tone="danger">{t('locked')}</Alert>{/if}
-			{#if !canWrite}
+			{#if schedule.source === 'gpu-reservation'}
+				<Alert flat tone="info">{t('reservationManaged')}</Alert>
+				<Button href="/dashboard/compute/gpu-reservations" variant="outline" size="sm" class="min-h-11 whitespace-normal">{t('reservationManage')}</Button>
+			{:else if !canWrite}
 				<p class="text-sm text-ink-2">{t('readonly')}</p>
 			{:else}
 				{#if waygateLocked}<WaygateManagedNote flat />{/if}

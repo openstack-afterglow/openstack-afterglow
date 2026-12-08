@@ -191,7 +191,8 @@ function metricSeries(scale: number): { ts: number; value: number }[] {
 function mockMetric(key: string) {
 	const units: Record<string, string> = {
 		cpu: '%', memory: '%', network_rx: 'B/s', network_tx: 'B/s', disk_read: 'B/s', disk_write: 'B/s',
-		gpu_util: '%', gpu_mem: '%', disk_read_iops: 'request/s', disk_write_iops: 'request/s',
+		disk_usage: '%', gpu_util: '%', gpu_mem: '%', gpu_temp: '°C',
+		disk_read_iops: 'request/s', disk_write_iops: 'request/s',
 		network_rx_packets: 'packet/s', network_tx_packets: 'packet/s', memory_resident: 'MiB',
 		disk_allocation: 'B', memory_swap_in: 'MiB/s', memory_swap_out: 'MiB/s',
 	};

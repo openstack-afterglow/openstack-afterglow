@@ -41,6 +41,7 @@
 	"items.activity": "Shughuli",
 	"items.topology": "Topolojia",
 	"items.instances": "Instansi",
+	"items.gpuReservations": "Nafasi za GPU",
 	"items.images": "Image",
 	"items.volumeList": "Volumu",
 	"items.volumeBackups": "Nakala rudufu za volumu",

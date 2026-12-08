@@ -343,6 +343,7 @@ async def evaluate_project_flavors(
     supported_hosts: list[dict] | None = None,
     capacity_regions: dict[str, list[dict]] | None = None,
     resize_capacity: bool = False,
+    exclude_gpu_reservation_id: str | None = None,
 ) -> list[FlavorInfo]:
     """Attach eligibility to project-visible flavors using one snapshot per authority.
 
@@ -368,6 +369,21 @@ async def evaluate_project_flavors(
         pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
     except compute_pools.ComputePoolUnavailable:
         pool_unavailable = True
+    if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
+        reservation_resources = {
+            resource: 1 for resource, kind in pool_snapshot.get("_resource_kinds", {}).items() if kind == "gpu"
+        }
+        if reservation_resources:
+            from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
+
+            try:
+                pool_snapshot = await reserve_unlaunched_gpu_capacity(
+                    pool_snapshot,
+                    reservation_resources,
+                    exclude_reservation_id=exclude_gpu_reservation_id,
+                )
+            except compute_pools.ComputePoolUnavailable:
+                pool_unavailable = True
     try:
         compute_quota = await run_native(nova.get_project_quota, conn, project_id, strict=True)
     except Exception:
@@ -485,6 +501,7 @@ async def require_flavor_eligible(
     allow_gpu_authority_fallback: bool = False,
     check_capacity: bool = False,
     availability_zone: str | None = None,
+    exclude_gpu_reservation_id: str | None = None,
 ) -> FlavorEligibility:
     evaluated = await evaluate_project_flavors(
         conn,
@@ -494,6 +511,7 @@ async def require_flavor_eligible(
         current_flavor=current_flavor,
         check_capacity=check_capacity,
         availability_zone=availability_zone,
+        exclude_gpu_reservation_id=exclude_gpu_reservation_id,
     )
     eligibility = evaluated[0].eligibility
     assert eligibility is not None
@@ -516,6 +534,7 @@ async def admit_flavor(
     count: int = 1,
     current_flavor: Any | None = None,
     availability_zone: str | None = None,
+    exclude_gpu_reservation_id: str | None = None,
 ) -> FlavorAdmission:
     """Check Afterglow policy plus native quota/capacity; Nova owns actual allocation."""
     from app.services.gpu_inventory import require_gpu_quota
@@ -529,6 +548,7 @@ async def admit_flavor(
         allow_gpu_authority_fallback=True,
         check_capacity=current_flavor is None and count == 1,
         availability_zone=availability_zone,
+        exclude_gpu_reservation_id=exclude_gpu_reservation_id,
     )
     if eligibility.quota_scope == "domain":
         # Pool admission already checked the exact approved resource classes.

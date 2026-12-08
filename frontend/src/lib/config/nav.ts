@@ -107,6 +107,7 @@ export const userNavSections: NavSection[] = [
     icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2',
     items: [
       withLabel('items.instances', { href: '/dashboard/compute/instances', icon: navIcons.instances, service: null }),
+      withLabel('items.gpuReservations', { href: '/dashboard/compute/gpu-reservations', icon: navIcons.cpu, service: null }),
       withLabel('items.images', { href: '/dashboard/compute/images', icon: navIcons.image, service: null }),
     ],
   }),

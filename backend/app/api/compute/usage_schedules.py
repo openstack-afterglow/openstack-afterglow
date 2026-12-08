@@ -192,6 +192,9 @@ async def get_usage_schedule(instance_id: str, conn=Depends(get_os_conn)):
 
 async def _change(conn, instance_id, req, token_info, *, extend: bool, system_admin: bool = False):
     server = await read_server(conn, instance_id)
+    metadata = _field(server, "metadata")
+    if isinstance(metadata, dict) and metadata.get("afterglow_gpu_reservation_id"):
+        raise HTTPException(409, "gpu_reservation_managed_schedule")
     if not extend:
         # A schedule can stop or delete the VM at expiry; extension only prolongs it.
         ensure_server_not_waygate_managed(server)
