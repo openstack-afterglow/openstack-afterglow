@@ -106,6 +106,15 @@ describe('chatContracts', () => {
 	});
 
 
+	it('accepts document citation locations by path, page, line and quote', () => {
+		expect(parseChatPartsStrict([{ type: 'citation', citation_id: 'c1', source_kind: 'document', path: 'docs/runbook.pdf', page: 3, line_start: 12, line_end: 14, quote: '정확한 구문' }])).toEqual([
+			{ type: 'citation', citation_id: 'c1', source_kind: 'document', path: 'docs/runbook.pdf', page: 3, line_start: 12, line_end: 14, quote: '정확한 구문' }
+		]);
+		expect(() => parseChatPartsStrict([{ type: 'citation', citation_id: 'c2', source_kind: 'document' }])).toThrow(ChatContractError);
+		expect(() => parseChatPartsStrict([{ type: 'citation', citation_id: 'c3', source_kind: 'document', path: 'a.md', line_start: 5, line_end: 2 }])).toThrow(ChatContractError);
+		expect(() => parseChatPartsStrict([{ type: 'citation', citation_id: 'c4', source_kind: 'document', path: 'a.md', page: 0 }])).toThrow(ChatContractError);
+	});
+
 	it('rejects unknown input parts but safely degrades display parts', () => {
 		expect(() => parseChatPartsStrict([{ type: 'future_provider_block', secret: 'never render' }])).toThrow(ChatContractError);
 		expect(parseChatPartsForDisplay([{ type: 'future_provider_block', secret: 'never render' }])).toEqual([

@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initLocale } from '$lib/i18n/runtime.svelte';
 import ChatMessage from '../ChatMessage.svelte';
+import { citationHref } from '$lib/api/chatCitations';
+import { messageSources } from '$lib/api/chatSourceIndex';
 
 function props(source_kind: 'web' | 'data_source', url: string) {
 	return {
@@ -27,7 +29,9 @@ describe('registered citation link and Markdown copy consumers', () => {
 		const url = `https://git.example/org/repo/blob/main/data.csv${suffix}`;
 		const input = props('data_source', url);
 		render(ChatMessage, input);
-		expect(screen.getByRole('link', { name: /Dataset/ }).getAttribute('href')).toBe(url);
+		// 링크는 답변 하단 스트립이 여는 출처 패널(문서 탭)에 있다 — 패널과 같은 경로로 확인한다.
+		const [record] = messageSources(input.message).documents;
+		expect(record && citationHref(record)).toBe(url);
 		await fireEvent.click(screen.getByRole('button', { name: '복사' }));
 		expect(input.onCopy).toHaveBeenCalledWith(expect.stringContaining(`[Dataset](<${url}>)`));
 		expect(input.onCopy.mock.calls[0][0].startsWith('**Answer**')).toBe(true);

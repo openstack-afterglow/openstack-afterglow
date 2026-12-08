@@ -12,6 +12,8 @@
 		timestampLabel?: string | null;
 		footer?: Snippet;
 		footerVisible?: boolean;
+		/** 내용과 무관하게 최대 읽기 폭을 차지한다(스트리밍 중 폭이 출렁이지 않게). */
+		fill?: boolean;
 		children: Snippet;
 	}
 
@@ -24,11 +26,12 @@
 		timestampLabel = null,
 		footer,
 		footerVisible = false,
+		fill = false,
 		children
 	}: Props = $props();
 </script>
 
-<article class="chat chat-message chat-{align}" aria-label={ariaLabel}>
+<article class="chat chat-message chat-{align}" class:chat-fill={fill} aria-label={ariaLabel}>
 	<header class="chat-header">
 		<span>{label}</span>
 		{#if metadata}
@@ -97,6 +100,15 @@
 	}
 	.chat-start .chat-bubble {
 		border-bottom-left-radius: var(--chat-message-directional-corner);
+	}
+	.chat-fill .chat-bubble {
+		inline-size: min(92%, var(--chat-message-assistant-max-inline));
+	}
+	@media (max-width: 47.9375rem) {
+		.chat-fill .chat-bubble {
+			inline-size: 100%;
+			max-width: 100%;
+		}
 	}
 	:global(:root.light) .chat-start .chat-bubble {
 		border-color: var(--color-line-2);

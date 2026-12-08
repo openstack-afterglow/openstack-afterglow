@@ -13,6 +13,15 @@ export interface Citation {
 	snippet?: string | null;
 	observed_at?: string;
 	provenance?: Record<string, unknown>;
+	/** 문서 내부 경로(워크스페이스 파일 경로·첨부 파일명). document_index 대신 locator 로 쓸 수 있다. */
+	path?: string | null;
+	/** 1부터 시작하는 페이지 번호. */
+	page?: number | null;
+	/** 1부터 시작하는 줄 범위. line_end 가 없으면 한 줄. */
+	line_start?: number | null;
+	line_end?: number | null;
+	/** 답변이 근거로 삼은 원문 구문(정확 인용). */
+	quote?: string | null;
 }
 export const SOURCE_IDENTIFIER = /^[A-Za-z0-9_-]{1,200}$/;
 const ASSET_IDENTIFIER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -90,8 +99,50 @@ export function citationSourceLabel(citation: Citation): string {
 		case 'asset': return t('citations.asset');
 	}
 }
+/** 경로의 마지막 구간(파일명). */
+export function pathBasename(path: string): string {
+	const trimmed = path.replace(/[\\/]+$/, '');
+	return trimmed.split(/[\\/]/).at(-1) || trimmed;
+}
+
+/** 문서 위치 표기 — "p.3 · 12–14행". 위치 정보가 없으면 null. */
+export function citationLocation(c: Citation): string | null {
+	const parts: string[] = [];
+	if (c.page) parts.push(t('citations.page', { page: c.page }));
+	if (c.line_start) {
+		parts.push(
+			c.line_end && c.line_end > c.line_start
+				? t('citations.lines', { start: c.line_start, end: c.line_end })
+				: t('citations.line', { line: c.line_start })
+		);
+	}
+	return parts.length ? parts.join(' · ') : null;
+}
+
+/** 출처 중복 제거 키. 문서는 같은 파일이라도 위치가 다르면 별도 항목이다. */
+export function citationKey(c: Citation): string {
+	const base = c.source_kind === 'data_source' && c.source_id ? `data_source:${c.source_id}`
+		: c.url ? `${c.source_kind}:${c.url}`
+		: c.source_id ? `${c.source_kind}:${c.source_id}`
+		: c.asset_id ? `asset:${c.asset_id}`
+		: c.path ? `document:path:${c.path}`
+		: `document:${c.document_index}`;
+	return c.source_kind === 'document' && (c.page || c.line_start)
+		? `${base}:${c.page ?? ''}:${c.line_start ?? ''}:${c.line_end ?? ''}`
+		: base;
+}
+
+function positiveInt(value: unknown): number | null {
+	return Number.isInteger(value) && (value as number) >= 1 ? (value as number) : null;
+}
+
+function nonEmpty(value: unknown): string | null {
+	return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
 export function citationLabel(c: Citation): string {
 	if (c.title?.trim()) return c.title.trim();
+	if (c.source_kind === 'document' && c.path) return pathBasename(c.path);
 	if (c.source_kind === 'document' && c.document_index !== undefined) return t('citations.document', { index: c.document_index + 1 });
 	return c.source_id ?? c.asset_id ?? (c.url ? citationDomain(c.url) : c.citation_id ?? t('message.sources'));
 }
@@ -115,13 +166,25 @@ export function normalizeCitations(value: unknown): Citation[] {
 		}
 		if (c.provenance && typeof c.provenance === 'object' && !Array.isArray(c.provenance)) citation.provenance = c.provenance as Record<string, unknown>;
 		if (Number.isInteger(c.document_index) && (c.document_index as number) >= 0) citation.document_index = c.document_index as number;
+		const quote = nonEmpty(c.quote);
+		if (quote) citation.quote = quote;
+		if (kind === 'document') {
+			const path = nonEmpty(c.path);
+			const page = positiveInt(c.page);
+			const lineStart = positiveInt(c.line_start);
+			const lineEnd = lineStart !== null ? positiveInt(c.line_end) : null;
+			if (path) citation.path = path;
+			if (page) citation.page = page;
+			if (lineStart) citation.line_start = lineStart;
+			if (lineStart && lineEnd && lineEnd >= lineStart) citation.line_end = lineEnd;
+		}
 		if (typeof c.url === 'string') {
 			citation.url = c.url;
 			if (!isPortableCitationHttpUrl(c.url) && !citationAssetFallback(citation)) continue;
 		}
 		if (kind === 'web' && !citation.url) continue;
 		if (kind === 'asset' && (!citation.asset_id || !SOURCE_IDENTIFIER.test(citation.asset_id))) continue;
-		if (kind === 'document' && citation.document_index === undefined && !citation.source_id && !citation.asset_id) continue;
+		if (kind === 'document' && citation.document_index === undefined && !citation.source_id && !citation.asset_id && !citation.path) continue;
 		if (!['web', 'document', 'asset'].includes(kind as string) && !citation.source_id) continue;
 		out.push(citation);
 	}
@@ -161,11 +224,7 @@ export function aggregateCitations(messages: { citations?: unknown; parts?: unkn
 	for (const message of messages) {
 		const canonical = Array.isArray(message.parts) ? message.parts.filter((part) => part && typeof part === 'object' && part.type === 'citation') : [];
 		for (const citation of normalizeCitations([...(Array.isArray(message.citations) ? message.citations : []), ...canonical])) {
-			const key = citation.source_kind === 'data_source' && citation.source_id ? `data_source:${citation.source_id}`
-				: citation.url ? `${citation.source_kind}:${citation.url}`
-				: citation.source_id ? `${citation.source_kind}:${citation.source_id}`
-				: citation.asset_id ? `asset:${citation.asset_id}`
-				: `document:${citation.document_index}`;
+			const key = citationKey(citation);
 			const existing = bySource.get(key);
 			if (!existing) bySource.set(key, citation);
 			else {
@@ -175,6 +234,7 @@ export function aggregateCitations(messages: { citations?: unknown; parts?: unkn
 					if (!existing[key] && citation[key]) existing[key] = citation[key];
 				}
 				if (!existing.provenance && citation.provenance) existing.provenance = citation.provenance;
+				if (!existing.quote && citation.quote) existing.quote = citation.quote;
 			}
 		}
 	}

@@ -19,8 +19,10 @@
 		toolNameFromResultMeta,
 		type ToolActivityItem
 	} from '$lib/api/chatToolActivity';
-	import { aggregateCitations, citationHref, citationLabel, citationSourceLabel, copyMarkdownWithCitations } from '$lib/api/chatCitations';
+	import { aggregateCitations, copyMarkdownWithCitations } from '$lib/api/chatCitations';
 	import type { RunActivityItem } from '$lib/api/chatRunReducer';
+	import { hasAnySource, messageSources } from '$lib/api/chatSourceIndex';
+	import ChatSourceStrip from './ChatSourceStrip.svelte';
 
 	interface Props {
 		message: ChatMessage & { streaming?: boolean };
@@ -49,6 +51,10 @@
 		/** 에이전트 바인딩 중 — 모델 선택 대신 단순 재생성만 */
 		modelLocked?: boolean;
 		modelDisplayName?: string | null;
+		/** 출처 패널이 지금 이 답변을 보여주는 중인지. */
+		sourcesExpanded?: boolean;
+		/** 하단 출처 스트립 → 우측 출처 패널(이 답변 범위)을 연다. */
+		onOpenSources?: (tab: 'search' | 'web' | 'documents') => void;
 		onCopy: (text: string) => void;
 		onRegenerate: (model: AvailableModel | null) => void;
 		onRetry: () => void;
@@ -74,6 +80,8 @@
 		runDisabled = false,
 		modelLocked = false,
 		modelDisplayName = null,
+		sourcesExpanded = false,
+		onOpenSources,
 		onCopy,
 		onRegenerate,
 		onRetry,
@@ -105,6 +113,11 @@
 			.map((item) => !streaming && item.running ? { ...item, running: false, status: 'unknown' as const } : item) : []
 	);
 	const citations = $derived(!isUser && !isTool ? aggregateCitations([message]) : []);
+	// 답변 근거(인용 출처 + 검색어 + 열람 페이지). 하단 스트립과 우측 패널이 같은 계산을 쓴다.
+	const sources = $derived(
+		!isUser && !isTool ? messageSources({ ...message, activityItems, toolItems }) : null
+	);
+	const showSourceStrip = $derived(sources !== null && hasAnySource(sources) && Boolean(onOpenSources));
 	const toolResultItem = $derived<ToolActivityItem | null>(
 		isTool
 			? {
@@ -155,6 +168,7 @@
 		timestamp={message.created_at}
 		timestampLabel={displayTime}
 		footerVisible={!streaming}
+		fill={!isUser}
 	>
 		{#if isUser}
 			<div class="user-text">{message.content}</div>
@@ -162,36 +176,6 @@
 				<ExecutionTimeline items={activityItems} active={false} animate={false} />
 			{/if}
 		{:else}
-			{#if citations.length}
-				<section class="sources" aria-label={t('message.sources')}>
-					<div class="sources-label">
-						<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						{t('message.sourceCount', { count: citations.length })}
-					</div>
-					<ol class="sources-list">
-						{#each citations as c, i (`${c.source_kind}:${c.url ?? c.document_index}:${i}`)}
-							{@const href = citationHref(c)}
-							<li>
-								{#if href}
-									<a {href} target={href.startsWith('/lumen/sources/') ? undefined : '_blank'} rel="noopener noreferrer nofollow" title={c.url}>
-										<span class="src-num">{i + 1}</span>
-										<span class="src-label">{citationLabel(c)}</span>
-										<span class="src-domain">{citationSourceLabel(c)}</span>
-										{#if c.snippet}<span class="src-snippet">{c.snippet}</span>{/if}
-									</a>
-								{:else}
-									<div class="source-document" title={c.snippet ?? undefined}>
-										<span class="src-num">{i + 1}</span>
-										<span class="src-label">{citationLabel(c)}</span>
-										<span class="src-domain">{citationSourceLabel(c)}</span>
-										{#if c.snippet}<span class="src-snippet">{c.snippet}</span>{/if}
-									</div>
-								{/if}
-							</li>
-						{/each}
-					</ol>
-				</section>
-			{/if}
 			{#if message.execution?.activity_status === 'unavailable'}
 				<p class="mb-3 text-[length:var(--type-support)] text-state-warning-text" role="status">{studioText('executionTimeline.unavailable')}</p>
 			{/if}
@@ -222,6 +206,9 @@
 					{#if ttftText && metricsText} · {/if}
 					{metricsText}
 				</div>
+			{/if}
+			{#if showSourceStrip && sources && onOpenSources}
+				<ChatSourceStrip {sources} expanded={sourcesExpanded} onOpen={onOpenSources} />
 			{/if}
 		{/if}
 
@@ -371,92 +358,6 @@
 		color: var(--color-ink-2);
 		font-variant-numeric: tabular-nums;
 	}
-	.sources {
-		margin-bottom: 0.75rem;
-		padding-bottom: 0.75rem;
-		border-bottom: 1px solid var(--color-line);
-	}
-	.sources-label {
-		display: flex;
-		align-items: center;
-		gap: 0.3rem;
-		font-size: 0.75rem;
-		font-weight: 600;
-		color: var(--color-ink-2);
-		margin-bottom: 0.4rem;
-	}
-	.sources-list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		overflow-x: auto;
-		gap: 0.5rem;
-		padding-bottom: 0.25rem;
-		scroll-snap-type: x proximity;
-}
-	.sources-list li {
-		flex: 0 0 min(16rem, 85%);
-		min-width: 0;
-		scroll-snap-align: start;
-	}
-	.sources-list a,
-	.source-document {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		align-content: start;
-		gap: 0.25rem 0.5rem;
-		padding: 0.5rem;
-		min-height: 4.5rem;
-		height: 100%;
-		border: 1px solid var(--color-line);
-		border-radius: 0.5rem;
-		text-decoration: none;
-		color: var(--color-ink-1);
-		font-size: 0.8125rem;
-	}
-	.sources-list a:hover,
-	.sources-list a:focus-visible {
-		background: var(--color-surface-sunken);
-	}
-	.src-num {
-		flex-shrink: 0;
-		min-width: 1.1rem;
-		height: 1.1rem;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: 0.3rem;
-		background: var(--color-surface-sunken);
-		border: 1px solid var(--color-line);
-		font-size: 0.75rem;
-		color: var(--color-ink-2);
-		font-variant-numeric: tabular-nums;
-	}
-	.src-label {
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-	.src-domain {
-		grid-column: 2;
-		min-width: 0;
-		overflow-wrap: anywhere;
-		font-size: 0.75rem;
-		color: var(--color-ink-2);
-	}
-	.src-snippet {
-		grid-column: 2;
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		overflow: hidden;
-		overflow-wrap: anywhere;
-		font-size: 0.75rem;
-		line-height: 1.5;
-		color: var(--color-ink-2);
-	}
-	.sources-list a:visited .src-label { color: var(--color-accent-2); }
 	.tool-wrap {
 		max-width: min(92%, 52rem);
 	}
