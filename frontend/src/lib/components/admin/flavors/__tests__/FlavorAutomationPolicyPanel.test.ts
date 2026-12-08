@@ -133,7 +133,7 @@ describe('retained host and GPU approval controls', () => {
 		const legacy = { name: '3060lhr', display_name: 'RTX 3060', enabled: true, resource_class: 'CUSTOM_PCI_10DE_2504', resource_requirements: { CUSTOM_PCI_10DE_2504: 1, CUSTOM_PCI_10DE_228E: 1 }, extra_specs: { 'pci_passthrough:alias': 'RTX-3060-LHR:1,RTX-3060-Audio:1' }, alias_resource_classes: { 'RTX-3060-LHR': 'CUSTOM_PCI_10DE_2504', 'RTX-3060-Audio': 'CUSTOM_PCI_10DE_228E' } };
 		mocks.get.mockImplementation(path => Promise.resolve(path.endsWith('/pci-devices') ? pciSnapshot() : { ...snapshot(), gpu_profiles: [legacy] }));
 		mocks.put.mockImplementation((_path, body) => Promise.resolve({ ...snapshot(), revision: 8, gpu_profiles: body.gpu_profiles }));
-		render(FlavorAutomationPolicyPanel); await screen.findByLabelText(t('pciGeneratedPayload'));
+		render(FlavorAutomationPolicyPanel); await screen.findByText(t('pciGeneratedPayload'));
 		const group = screen.getByRole('group', { name: '3060lhr' });
 		const audio = within(group).getByRole('checkbox', { name: /RTX-3060-Audio/ }) as HTMLInputElement;
 		expect(audio.checked).toBe(true);
@@ -197,8 +197,8 @@ describe('retained host and GPU approval controls', () => {
 		await fireEvent.click(screen.getByRole('button', { name: t('addProfile') }));
 		await fireEvent.input(screen.getByLabelText(t('profileSlug')), { target: { value: 'new-device' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('pciPrimaryAlias') }));
-		await fireEvent.click(await screen.findByRole('option', { name: role === 'primary' ? /New-device/ : /RTX-3060-LHR/ }));
-		if (role === 'companion') await fireEvent.click(screen.getByRole('checkbox', { name: /New-device/ }));
+		await fireEvent.click(await screen.findByRole('option', { name: role === 'primary' ? /New-device(?!-2)/ : /RTX-3060-LHR/ }));
+		if (role === 'companion') await fireEvent.click(screen.getByRole('checkbox', { name: /New-device(?!-2)/ }));
 		const save = screen.getByRole('button', { name: t('saveProfiles') });
 		expect((save as HTMLButtonElement).disabled).toBe(true);
 		expect((screen.getByRole('checkbox', { name: t('approveProfile') }) as HTMLInputElement).checked).toBe(false);

@@ -301,6 +301,7 @@ async def test_volume_parent_fences_reject_before_return_or_mutation(admin_clien
     assert response.status_code == 409
     mock_conn.block_storage.extend_volume.assert_not_called()
 
+
 @pytest.mark.asyncio
 async def test_shelved_offloaded_detail_reads_allow_reserved_volume_but_mutations_keep_fence(
     admin_client, mock_conn, native_detail

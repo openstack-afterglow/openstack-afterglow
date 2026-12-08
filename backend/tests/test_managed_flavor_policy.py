@@ -45,6 +45,7 @@ def profile():
         "alias_resource_classes": {"exact-gpu": GPU, "exact-audio": AUDIO},
     }
 
+
 def gpu_only_profile():
     value = profile()
     value["resource_requirements"] = {GPU: 1}
@@ -273,7 +274,9 @@ async def test_revoked_authority_or_lost_lease_prevents_policy_mutation(environm
     before = await svc.load_policy()
     monkeypatch.setattr(svc, "_authorize", AsyncMock(side_effect=[None, HTTPException(403, "revoked")]))
     with pytest.raises(HTTPException) as error:
-        await svc.update_profiles(object(), revision=0, gpu_profiles=[gpu_only_profile()], token_info={"user_id": "admin"})
+        await svc.update_profiles(
+            object(), revision=0, gpu_profiles=[gpu_only_profile()], token_info={"user_id": "admin"}
+        )
     assert error.value.status_code == 403 and await svc.load_policy() == before
     monkeypatch.setattr(svc, "_authorize", AsyncMock())
     environment.lease.assert_owned.side_effect = HTTPException(409, "lease lost")

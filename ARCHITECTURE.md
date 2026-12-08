@@ -2367,9 +2367,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "66380e4174374f317bf04a495068f7b09b284164f908767327b7ff8b481930dd",
-  "reviewed_at": "2026-12-08T01:47:45Z",
-  "summary": "Afterglow 1.35.0 metadata release reviewed against source: package, lock and Helm versions synchronized to 1.35.0; ARCHITECTURE.md records what the release publishes (GPU reservations and migration 112, metrics, chat usage breakdown, GPU-alias-only flavors, archived VM extension, installer options, operator-packaged opt-in IOMMU bootstrap)."
+  "source_sha256": "d79000a79fdb68dfb55ac1d153c8be5c88f6377cbb0588b08f17f4491a7b987a",
+  "reviewed_at": "2026-12-08T03:30:12Z",
+  "summary": "Afterglow 1.35.0 gate fixes reviewed: ruff formatting of two backend tests and disambiguated selectors in the flavor policy panel tests; no runtime, schema, or topology change. ARCHITECTURE.md release note stays accurate."
 }
 ```
 <!-- architecture-review:end -->
