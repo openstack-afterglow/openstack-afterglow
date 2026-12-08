@@ -68,6 +68,7 @@
             group: root
             mode: "0600"
           check_mode: false
+          changed_when: false
 
         - name: Copy GPU PCI discovery helper
           ansible.builtin.copy:
@@ -77,6 +78,7 @@
             group: root
             mode: "0700"
           check_mode: false
+          changed_when: false
 
         - name: Expand Nova-selected GPUs to all functions in each PCI slot
           ansible.builtin.command:
@@ -105,12 +107,14 @@
             path: /run/afterglow-nova-pci-specs.json
             state: absent
           check_mode: false
+          changed_when: false
 
         - name: Remove temporary GPU discovery helper
           ansible.builtin.file:
             path: /run/afterglow-discover-gpu-pci-functions.py
             state: absent
           check_mode: false
+          changed_when: false
 
     - name: Build vendor and GPU-specific kernel arguments
       ansible.builtin.set_fact:

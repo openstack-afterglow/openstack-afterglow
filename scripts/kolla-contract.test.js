@@ -369,6 +369,8 @@ test("Kolla IOMMU play edits GRUB through the helper, replaces stale vfio ids an
 	assert.match(tasks, /stdin_add_newline: false/)
 	// Every read-only probe must still run under --check so a preview does not fail on missing output.
 	assert.ok((tasks.match(/check_mode: false/g) || []).length >= 9, "read-only probes must set check_mode: false")
+	// Temporary /run files and read-only probes must not make a converged host report changes.
+	assert.ok((tasks.match(/changed_when: false/g) || []).length >= 9, "probes and temporary files must set changed_when: false")
 	// Stale ids elsewhere would win on the kernel command line or in modprobe.d.
 	assert.match(tasks, /Disable legacy modprobe\.d lines that only set vfio-pci ids/)
 	assert.match(tasks, /afterglow_legacy_vfio_ids_only\.changed/)

@@ -2369,9 +2369,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9eff58960123911707f17e67bbc423536ce91af2cd93d4556669cb1c0a926429",
-  "reviewed_at": "2026-12-08T05:48:12Z",
-  "summary": "Afterglow 1.35.1 patch reviewed against source: the opt-in Kolla IOMMU/VFIO play now writes subsystem-qualified vfio-pci ids, computes Debian GRUB arguments with update_grub_cmdline.py across both command-line variables (replace, not append), disables stale vfio-pci ids in other modprobe.d files, and runs its read-only probes under --check. ARCHITECTURE.md, Kolla README and deployment guide updated; no application code, schema, or topology change."
+  "source_sha256": "a26271f73fb48c0fb43e0dd579c0ba55b57a0e3c2e99ab7449f12461fb91378d",
+  "reviewed_at": "2026-12-08T06:04:47Z",
+  "summary": "1.35.1 follow-up: the IOMMU play's temporary /run discovery files and read-only probes report changed_when false so a converged host shows changed=0; verified by two real applies in a throwaway Ubuntu container. No application, schema or topology change."
 }
 ```
 <!-- architecture-review:end -->
