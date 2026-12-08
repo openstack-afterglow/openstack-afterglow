@@ -5,18 +5,20 @@ import { writable } from 'svelte/store';
 vi.mock('$lib/stores/projectNames', () => ({ projectNames: writable(new Map<string, string>()) }));
 
 import AdminVolumeTable from '../AdminVolumeTable.svelte';
+import { createTableView } from '$lib/utils/tableView.svelte';
+import type { AdminVolume } from '$lib/types/volume';
 
 const volumes = [
-	{ id: 'vol-1', name: 'first-volume', status: 'available', size: 10, project_id: 'project-1', created_at: '2026-09-01' },
-	{ id: 'vol-2', name: 'second-volume', status: 'in-use', size: 20, project_id: 'project-2', created_at: '2026-09-02' },
+	{ id: 'vol-1', name: 'first-volume', status: 'available', size: 10, volume_type: 'fast', project_id: 'project-1', project_name: 'Native project', domain_id: 'domain-1', domain_name: 'Research', owner_status: 'known' as const, created_at: '2026-09-01' },
+	{ id: 'vol-2', name: 'second-volume', status: 'in-use', size: 20, volume_type: null, project_id: 'project-2', project_name: null, domain_id: null, domain_name: null, owner_status: 'deleted_project' as const, created_at: '2026-09-02' },
 ];
 
 function props(selectedIds: ReadonlySet<string>, onToggleSelect = vi.fn(), onToggleAll = vi.fn()) {
 	return {
 		volumes,
+		view: createTableView<AdminVolume>({ rows: () => volumes, columns: () => [{ key: 'name', label: 'Name', value: row => row.name }] }),
 		selectedVolumeId: null,
 		openActionMenu: null,
-		copiedProjectId: null,
 		selectedIds,
 		selectableIds: new Set(volumes.map((volume) => volume.id)),
 		selectionDisabled: false,
@@ -25,7 +27,6 @@ function props(selectedIds: ReadonlySet<string>, onToggleSelect = vi.fn(), onTog
 		onToggleAll,
 		onActionMenuOpen: vi.fn(),
 		onActionMenuClose: vi.fn(),
-		onCopyProjectId: vi.fn(),
 		onEdit: vi.fn(),
 		onExtend: vi.fn(),
 		onTransfer: vi.fn(),
@@ -51,6 +52,21 @@ describe('AdminVolumeTable selection', () => {
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'first-volume 선택' }));
 		expect(onToggleAll).toHaveBeenCalledOnce();
 		expect(onToggleSelect).toHaveBeenCalledWith('vol-1');
+		expect(screen.getByText('Research')).toBeTruthy();
+		expect(screen.getByText('Native project')).toBeTruthy();
+		expect(screen.getByText('삭제된 프로젝트')).toBeTruthy();
+		expect(screen.getByText('fast')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'first-volume' })).toBeTruthy();
 		view.unmount();
+	});
+
+	it.each(['creating', 'downloading'])('routes %s rows to diagnostics without offering legacy force delete', async (status) => {
+		const row = { ...volumes[0], status };
+		const callbacks = props(new Set());
+		render(AdminVolumeTable, { ...callbacks, volumes: [row], openActionMenu: row.id });
+		await fireEvent.click(screen.getByRole('button', { name: '복구 진단' }));
+		expect(callbacks.onSelect).toHaveBeenCalledWith(row.id);
+		expect(callbacks.onForceDelete).not.toHaveBeenCalled();
+		expect(screen.queryByRole('button', { name: '강제삭제' })).toBeNull();
 	});
 });

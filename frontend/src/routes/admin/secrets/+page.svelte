@@ -1,19 +1,32 @@
 <script lang="ts">
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/admin-system';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
 	import { toast } from '$lib/stores/toast';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
-	import { secretsApi } from '$lib/api/secrets';
-	import { ApiError } from '$lib/api/client';
-	import { untrack } from 'svelte';
+	import { api as baseApi, ApiError } from '$lib/api/client';
+	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
+	const api = createAdminInventoryApi(baseApi);
+	import { onDestroy, untrack } from 'svelte';
+	onDestroy(api.dispose);
 	import { betaFeatures } from '$lib/stores/betaFeatures';
 	import BetaFeatureGate from '$lib/components/ui/BetaFeatureGate.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import { createTableView } from '$lib/utils/tableView.svelte';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
 	interface ProjectQuota {
 		project_id: string;
@@ -30,6 +43,19 @@
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let error = $state('');
+	let search = $state('');
+	const view = createTableView<ProjectQuota>({
+		rows: () => quotas,
+		search: () => search,
+		searchable: (q) => [q.project_id, q.project_quotas.secrets ?? -1, q.project_quotas.orders ?? -1, q.project_quotas.containers ?? -1].map(String),
+		locale: intlLocale,
+		columns: () => [
+			{ key: 'project', label: t('secrets.projectId'), value: (q) => q.project_id },
+			{ key: 'secrets', label: t('secrets.secrets'), value: (q) => q.project_quotas.secrets ?? -1 },
+			{ key: 'orders', label: t('secrets.orders'), value: (q) => q.project_quotas.orders ?? -1 },
+			{ key: 'containers', label: t('secrets.containers'), value: (q) => q.project_quotas.containers ?? -1 },
+		],
+	});
 
 	// 쿼터 설정 모달
 	let showSetQuota = $state(false);
@@ -38,6 +64,7 @@
 	let editOrders = $state<number | null>(null);
 	let editContainers = $state<number | null>(null);
 	let submitting = $state(false);
+	let resettingProjects = $state<Record<string, boolean>>({});
 	const keyManagerEnabled = $derived(
 		$betaFeatures.keyManager || ($page.data.mockup?.active === true && $page.data.mockup.profile === 'admin'),
 	);
@@ -55,7 +82,7 @@
 			return;
 		}
 		try {
-			quotas = (await secretsApi.listProjectQuotas($auth.token ?? undefined, $auth.projectId ?? undefined)) as ProjectQuota[];
+			quotas = await api.get<ProjectQuota[]>('/api/v1/admin/key-manager/project-quotas', $auth.token ?? undefined, $auth.projectId ?? undefined);
 			error = '';
 		} catch (e) {
 			error = e instanceof ApiError ? (e.message || t('secrets.loadFailed', { status: e.status })) : t('secrets.serverError');
@@ -104,11 +131,12 @@
 		if (editOrders !== null) body.orders = editOrders;
 		if (editContainers !== null) body.containers = editContainers;
 		try {
-			await secretsApi.setProjectQuota(editProjectId, body, $auth.token ?? undefined, $auth.projectId ?? undefined);
+			await api.put(`/api/v1/admin/key-manager/project-quotas/${encodeURIComponent(editProjectId)}`, body, $auth.token ?? undefined, $auth.projectId ?? undefined);
 			toast.success(t('secrets.setSuccess'));
 			showSetQuota = false;
 			await fetchQuotas();
 		} catch (e) {
+			if (!api.isCurrent()) return;
 			toast.error(t('secrets.setFailed', { message: e instanceof ApiError ? e.message : String(e) }));
 		} finally {
 			submitting = false;
@@ -117,12 +145,16 @@
 
 	async function handleResetQuota(projectId: string) {
 		if (!keyManagerEnabled) return;
+		resettingProjects[projectId] = true;
 		try {
-			await secretsApi.deleteProjectQuota(projectId, $auth.token ?? undefined, $auth.projectId ?? undefined);
+			await api.delete(`/api/v1/admin/key-manager/project-quotas/${encodeURIComponent(projectId)}`, $auth.token ?? undefined, $auth.projectId ?? undefined);
 			toast.success(t('secrets.resetSuccess'));
 			await fetchQuotas();
 		} catch (e) {
+			if (!api.isCurrent()) return;
 			toast.error(t('secrets.resetFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+		} finally {
+			delete resettingProjects[projectId];
 		}
 	}
 
@@ -136,9 +168,9 @@
 </script>
 
 {#if !keyManagerEnabled}
-	<div class="p-4 md:p-8">
+	<PageShell>
 		<BetaFeatureGate title={t('secrets.betaTitle')} />
-	</div>
+	</PageShell>
 {:else}
 <FormModal
 	bind:open={showSetQuota}
@@ -148,6 +180,14 @@
 	onSubmit={handleSetQuota}
 	onClose={() => { showSetQuota = false; }}
 >
+	{#snippet actions()}
+		<Button variant="secondary" onclick={() => { showSetQuota = false; }} disabled={submitting}>{tc('actions.cancel')}</Button>
+		<Button variant="primary" onclick={handleSetQuota} disabled={submitting}>
+			{#if submitting}
+				<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{t('secrets.saving')}</span></span>
+			{:else}{t('secrets.save')}{/if}
+		</Button>
+	{/snippet}
 	<div class="space-y-4">
 		<div class="text-xs text-ink-2 font-mono">{editProjectId}</div>
 		<p class="text-xs text-ink-2">{t('secrets.quotaHelp')}</p>
@@ -166,7 +206,7 @@
 	</div>
 </FormModal>
 
-<div class="p-4 md:p-8">
+<PageShell>
 	<div data-tour="admin-key-manager-header">
 	<PageHeader breadcrumb={t('secrets.breadcrumb')} title={t('secrets.title')}>
 		{#snippet actions()}
@@ -185,42 +225,76 @@
 	{#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 
 	<div data-tour="admin-key-manager-table">
+	<div class="mb-4 space-y-3">
+		<RegexSearch id="admin-secrets-search" bind:value={search} label={tc('table.search')} />
+		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
+	</div>
 	{#if loading}
-		<LoadingSkeleton variant="table" rows={4} />
-	{:else if quotas.length === 0}
+		<LoadingState variant="surface" />
+	{:else if view.rows.length === 0}
 		<div class="text-center py-16 text-ink-2" data-tour="admin-key-manager-ready">
 			<div class="text-4xl mb-3">📊</div>
-			<p class="text-sm">{t('secrets.empty')}</p>
+			<p class="text-sm">{quotas.length ? tc('table.noMatches') : t('secrets.empty')}</p>
 		</div>
 	{:else}
-		<div class="overflow-x-auto" data-tour="admin-key-manager-ready">
+		<div data-tour="admin-key-manager-ready">
+		<ResponsiveTable>
+			{#snippet cards()}
+				{#each view.rows as q, index (q.project_id)}
+					<CompactResourceCard>
+						<div><span class="text-xs text-ink-2">{t('secrets.projectId')}</span><p class="font-mono font-medium">{q.project_id}</p></div>
+						<dl>
+							<div><dt>{t('secrets.secrets')}</dt><dd>{q.project_quotas.secrets ?? -1}</dd></div>
+							<div><dt>{t('secrets.orders')}</dt><dd>{q.project_quotas.orders ?? -1}</dd></div>
+							<div><dt>{t('secrets.containers')}</dt><dd>{q.project_quotas.containers ?? -1}</dd></div>
+						</dl>
+						{#snippet actions()}
+							<div class="flex flex-wrap gap-2" data-tour={index === 0 ? 'admin-key-manager-actions' : undefined}>
+								<Button variant="secondary" size="sm" onclick={() => openEdit(q)}>{t('secrets.configure')}</Button>
+								<Button variant="subtle" size="sm" onclick={() => handleResetQuota(q.project_id)} disabled={resettingProjects[q.project_id]}>
+									{#if resettingProjects[q.project_id]}
+										<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{t('secrets.resetting')}</span></span>
+									{:else}{t('secrets.reset')}{/if}
+								</Button>
+							</div>
+						{/snippet}
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
+			<div class="overflow-x-auto">
 			<table class="w-full text-sm">
 				<thead>
 					<tr class="text-left text-ink-2 border-b border-line-2">
-						<th class="pb-3 pr-4 font-medium">{t('secrets.projectId')}</th>
-						<th class="pb-3 pr-4 font-medium">{t('secrets.secrets')}</th>
-						<th class="pb-3 pr-4 font-medium">{t('secrets.orders')}</th>
-						<th class="pb-3 pr-4 font-medium">{t('secrets.containers')}</th>
+						<TableColumnHeader {view} columnKey="project" />
+						<TableColumnHeader {view} columnKey="secrets" />
+						<TableColumnHeader {view} columnKey="orders" />
+						<TableColumnHeader {view} columnKey="containers" />
 						<th class="pb-3 font-medium">{t('secrets.action')}</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
-					{#each quotas as q, index}
-						<tr class="hover:bg-surface-sunken/30">
+					{#each view.rows as q, index (q.project_id)}
+						<tr class="hover:bg-surface-sunken/30" in:rowEnter out:rowExit use:rowChanged={q}>
 							<td class="py-3 pr-4 font-mono text-xs text-ink-2">{q.project_id}</td>
 							<td class="py-3 pr-4 text-ink-2">{q.project_quotas.secrets ?? -1}</td>
 							<td class="py-3 pr-4 text-ink-2">{q.project_quotas.orders ?? -1}</td>
 							<td class="py-3 pr-4 text-ink-2">{q.project_quotas.containers ?? -1}</td>
 							<td class="py-3 flex gap-3" data-tour={index === 0 ? 'admin-key-manager-actions' : undefined}>
 								<button onclick={() => openEdit(q)} class="text-xs text-warm-text hover:text-warm-text-hover">{t('secrets.configure')}</button>
-								<button onclick={() => handleResetQuota(q.project_id)} class="text-xs text-ink-2 hover:text-ink-1">{t('secrets.reset')}</button>
+								<button onclick={() => handleResetQuota(q.project_id)} disabled={resettingProjects[q.project_id]} class="text-xs text-ink-2 hover:text-ink-1">
+									{#if resettingProjects[q.project_id]}
+										<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{t('secrets.resetting')}</span></span>
+									{:else}{t('secrets.reset')}{/if}
+								</button>
 							</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
+			</div>
+		</ResponsiveTable>
 		</div>
 	{/if}
 	</div>
-</div>
+</PageShell>
 {/if}

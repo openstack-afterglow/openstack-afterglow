@@ -1,325 +1,254 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import { isSystemAccount } from '$lib/utils/systemAccount';
+	import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t } from '$lib/i18n/ns/account';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import { t as td } from '$lib/i18n/ns/domain-iam';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { auth } from '$lib/stores/auth';
+	import { onDestroy, untrack } from 'svelte';
+	import { derived } from 'svelte/store';
+	import { auth, canManageDomain } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import type { ProjectManagerMember, ProjectInvitation } from '$lib/types/project';
+	import type { ProjectAccessMember, AssignableProjectRoles, EligibleProjectUser, Project } from '$lib/types/project';
+	import type { IamSession } from '$lib/api/domainIam';
+	import { projectAuthority } from '$lib/api/projectAuthority';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import SelectInput from '$lib/components/ui/SelectInput.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
+	import { createTableView } from '$lib/utils/tableView.svelte';
+	import { sessionScopeKey } from '$lib/utils/authSession';
+	import ProjectMemberRolesModal from './ProjectMemberRolesModal.svelte';
+	import ProjectLifecycleSection from './ProjectLifecycleSection.svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
+	import { canManageProject, projectPermissions, refreshProjectPermissions } from '$lib/stores/servicePermissions';
+	import { authReady, projectSwitching, logoutInProgress } from '$lib/stores/auth';
+	let assignable = $state<AssignableProjectRoles | null>(null);
+	let editMember = $state<ProjectAccessMember | null>(null);
+	const actorOwner = $derived(assignable?.is_owner === true);
 
-	type Tab = 'members' | 'invitations';
-
-	let activeTab = $state<Tab>('members');
 	let projectId = $derived($auth.projectId ?? '');
+	type Scope = { token: string; projectId: string; userId: string | null; domainId: string; identityDomainId?: string | null; sessionId?: string; session: IamSession };
+	let scope = $state.raw<Scope | null>(null);
+	let membersRequest = 0;
+	const uid = $props.id();
+	let eligible = $state<EligibleProjectUser[]>([]);
+	let selectedUser = $state('');
+	const activeProject = $derived<Project | null>(scope ? { id: scope.projectId, name: $auth.projectName || scope.projectId, description: '', domain_id: scope.domainId, enabled: true, created_at: null } : null);
 
 	// ── 멤버 탭 ───────────────────────────────────────────────────────────────
-	let members = $state<ProjectManagerMember[]>([]);
+	let members = $state<ProjectAccessMember[]>([]);
 	let membersLoading = $state(false);
+	let membersFresh = $state(false);
 	let membersError = $state('');
+	let managingUserId = $state<string | null>(null);
+	let search = $state('');
+	const defaultMembers = $derived(members.toSorted((a, b) => (a.source === 'group' ? 1 : 0) - (b.source === 'group' ? 1 : 0)));
+	const view = createTableView<ProjectAccessMember>({
+		locale: () => intlLocale(),
+		rows: () => defaultMembers,
+		search: () => search,
+		searchable: row => [row.user_id, row.username ?? '', row.email ?? '', row.group_name ?? '', row.source ?? '', ...(row.roles ?? []), ...row.direct_roles.map(role => role.name)],
+		columns: () => [
+			{ key: 'user', label: t('projectSettings.user'), value: row => row.username || row.user_id },
+			{ key: 'id', label: 'ID', value: row => row.user_id },
+			{ key: 'email', label: t('projectSettings.email'), value: row => row.email },
+			{ key: 'role', label: t('projectSettings.role'), value: row => row.is_owner ? 'owner' : row.is_manager ? 'admin' : 'member' },
+			{ key: 'direct', label: tc('table.directRoles'), value: row => row.direct_roles.map(role => role.name).join(', ') || null, filterValues: row => row.direct_roles.map(role => role.name) },
+			{ key: 'effective', label: tc('table.effectiveRoles'), value: row => row.roles?.join(', ') || null, filterValues: row => row.roles ?? [] },
+			{ key: 'group', label: t('projectSettings.affiliation'), value: row => row.group_name },
+		],
+	});
+	let viewOwner = '';
 
-	async function loadMembers() {
-		if (!projectId) return;
+	async function loadMembers(context: Scope) {
+		if (scope !== context) return;
+		const request = ++membersRequest;
 		membersLoading = true;
+		membersFresh = false;
 		membersError = '';
 		try {
-			const data = await api.get<{ items: ProjectManagerMember[] }>(
-				`/api/v1/projects/${projectId}/members`,
-				$auth.token ?? undefined
-			);
-			members = data.items;
+			const [data, catalog, users] = await Promise.all([
+				api.get<{ items: ProjectAccessMember[] }>(`/api/v1/projects/${context.projectId}/members`, context.token, context.projectId, { refresh: true }),
+				api.get<AssignableProjectRoles>(`/api/v1/projects/${context.projectId}/assignable-roles`, context.token, context.projectId, { refresh: true }),
+				projectAuthority(context.session, context.projectId).eligibleUsers(context.projectId)
+			]);
+			if (scope === context && request === membersRequest) { members = data.items; assignable = catalog; eligible = users.filter(row => row.enabled && !isSystemAccount(row)); membersFresh = true; if (!eligible.some(row => row.id === selectedUser)) selectedUser = ''; }
 		} catch (e) {
-			membersError = e instanceof ApiError ? e.message : t('projectSettings.membersFailed');
+			if (scope === context && request === membersRequest) {
+				membersError = e instanceof ApiError ? e.message : t('projectSettings.membersFailed');
+			}
 		} finally {
-			membersLoading = false;
+			if (scope === context && request === membersRequest) membersLoading = false;
 		}
 	}
 
-	async function promoteManager(userId: string) {
+	function canEdit(member: ProjectAccessMember): boolean {
+		return !isSystemAccount(member) && $canManageProject && assignable !== null && !['group', 'inherited'].includes(member.source ?? '') && ((actorOwner) || !member.is_owner);
+	}
+	function addMember() {
+		if (!scope?.session.canSubmit() || managingUserId || !membersFresh || !assignable) return;
+		const user = eligible.find(row => row.id === selectedUser); if (!user) return;
+		const existing = members.find(row => row.user_id === user.id);
+		if (isSystemAccount(user) || isSystemAccount(existing) || (existing?.is_owner && !actorOwner)) return;
+		editMember = existing ? { ...existing, source: existing.direct_role_ids.length ? existing.source : 'mixed' } : {
+			user_id: user.id, username: user.name, email: user.email, source: 'direct', is_owner: false, is_manager: false,
+			roles: [], direct_role_ids: [], direct_roles: [], effective_role_ids: [], external_role_ids: []
+		};
+		membersError = '';
+	}
+	async function saveMemberRoles(roleIds: string[]) {
+		const context = scope;
+		const member = editMember;
+		if (!context || !context.session.canSubmit() || !member || !canEdit(member) || managingUserId || !membersFresh) return;
+		managingUserId = member.user_id; membersError = '';
 		try {
-			await api.post(`/api/v1/projects/${projectId}/managers/${userId}`, {}, $auth.token ?? undefined);
-			await loadMembers();
+			await api.put(`/api/v1/projects/${context.projectId}/members/${encodeURIComponent(member.user_id)}/roles`, { role_ids: roleIds }, context.token, context.projectId, { replayOnUnauthorized: false });
+			if (scope === context) { editMember = null; await Promise.all([loadMembers(context), refreshProjectPermissions()]); }
 		} catch (e) {
-			membersError = e instanceof ApiError ? e.message : t('projectSettings.promoteFailed');
-		}
+			if (scope === context) membersError = e instanceof Error ? e.message : t('projectSettings.saveRolesFailed');
+		} finally { if (scope === context) managingUserId = null; }
 	}
-
-	async function demoteManager(userId: string) {
+	async function removeMember(member: ProjectAccessMember) {
+		const context = scope;
+		if (!context || !context.session.canSubmit() || !canEdit(member) || member.is_owner || managingUserId || !membersFresh || (member.is_manager && !actorOwner)) return;
+		if (!await confirmDialog(t('projectSettings.removeMemberConfirm', { user: member.username || member.user_id }), { confirmLabel: t('projectSettings.removeMember') })) return;
+		if (scope !== context || !context.session.canSubmit() || !canEdit(member) || member.is_owner || !members.includes(member) || managingUserId || !membersFresh || (member.is_manager && !actorOwner)) return;
+		managingUserId = member.user_id;
 		try {
-			await api.delete(`/api/v1/projects/${projectId}/managers/${userId}`, $auth.token ?? undefined);
-			await loadMembers();
+			await api.delete(`/api/v1/projects/${context.projectId}/members/${encodeURIComponent(member.user_id)}`, context.token, context.projectId, { replayOnUnauthorized: false });
+			if (scope === context) await Promise.all([loadMembers(context), refreshProjectPermissions()]);
 		} catch (e) {
-			membersError = e instanceof ApiError ? e.message : t('projectSettings.demoteFailed');
-		}
+			if (scope === context) membersError = e instanceof Error ? e.message : t('projectSettings.removeMemberFailed');
+		} finally { if (scope === context) managingUserId = null; }
 	}
 
-	// ── 초대 탭 ───────────────────────────────────────────────────────────────
-	let invitations = $state<ProjectInvitation[]>([]);
-	let invitationsLoading = $state(false);
-	let invitationsError = $state('');
-	let inviteEmail = $state('');
-	let inviteRole = $state('member');
-	let inviting = $state(false);
-	let inviteSuccess = $state('');
 
-	async function loadInvitations() {
-		if (!projectId) return;
-		invitationsLoading = true;
-		invitationsError = '';
-		try {
-			const data = await api.get<{ items: ProjectInvitation[] }>(
-				`/api/v1/projects/${projectId}/invitations`,
-				$auth.token ?? undefined
-			);
-			invitations = data.items;
-		} catch (e) {
-			invitationsError = e instanceof ApiError ? e.message : t('projectSettings.invitationsFailed');
-		} finally {
-			invitationsLoading = false;
-		}
-	}
-
-	async function sendInvitation() {
-		if (!inviteEmail.trim() || inviting) return;
-		inviting = true;
-		invitationsError = '';
-		inviteSuccess = '';
-		try {
-			await api.post(
-				`/api/v1/projects/${projectId}/invitations`,
-				{ email: inviteEmail.trim(), keystone_role: inviteRole },
-				$auth.token ?? undefined
-			);
-			inviteEmail = '';
-			inviteSuccess = t('projectSettings.sent');
-			await loadInvitations();
-		} catch (e) {
-			invitationsError = e instanceof ApiError ? e.message : t('projectSettings.sendFailed');
-		} finally {
-			inviting = false;
-		}
-	}
-
-	async function revokeInvitation(invId: number) {
-		try {
-			await api.delete(
-				`/api/v1/projects/${projectId}/invitations/${invId}`,
-				$auth.token ?? undefined
-			);
-			await loadInvitations();
-		} catch (e) {
-			invitationsError = e instanceof ApiError ? e.message : t('projectSettings.revokeFailed');
-		}
-	}
-
-	// ── 탭 전환 ───────────────────────────────────────────────────────────────
-	$effect(() => {
-		if (activeTab === 'members') loadMembers();
-		else loadInvitations();
+	// Observe every transition synchronously, including A → B → A before effects run.
+	// A fresh object fences old work even when the token/project values return to A.
+	const unsubscribe = derived([auth, authReady, projectSwitching, logoutInProgress], ([state, ready, switching, loggingOut]) => ({ state, active: ready && !switching && !loggingOut })).subscribe(({ state, active }) => {
+		const nextViewOwner = active ? sessionScopeKey(state) : '';
+		if (nextViewOwner !== viewOwner) { viewOwner = nextViewOwner; search = ''; view.reset(); }
+		if (active && scope?.token === state.token && scope?.projectId === state.projectId && scope?.userId === state.userId && scope?.domainId === state.domainId && scope?.identityDomainId === state.identityDomainId && scope?.sessionId === state.sessionId) return;
+		const context: Scope | null = active && state.token && state.projectId && state.domainId && state.userId
+			? { token: state.token, projectId: state.projectId, userId: state.userId, domainId: state.domainId, identityDomainId: state.identityDomainId, sessionId: state.sessionId,
+				session: { token: () => state.token!, userId: state.userId, domainId: state.domainId,
+					isCurrent: () => scope === context, canSubmit: () => scope === context && $authReady && !$projectSwitching && !$logoutInProgress && $canManageProject } } : null;
+		scope = context;
+		members = [];
+		membersLoading = false;
+		membersError = '';
+		managingUserId = null;
+		assignable = null; editMember = null;
+		eligible = []; selectedUser = ''; membersFresh = false;
 	});
 
-	function statusLabel(status: string): string {
-		const map: Record<string, string> = {
-			pending: t('projectSettings.pending'),
-			accepted: t('projectSettings.accepted'),
-			declined: t('projectSettings.declined'),
-			expired: t('projectSettings.expired'),
-			revoked: t('projectSettings.revoked'),
-			no_user: t('projectSettings.noUser'),
-		};
-		return map[status] ?? status;
-	}
+	onDestroy(() => {
+		unsubscribe();
+		scope = null;
+	});
 
-	function statusColor(status: string): string {
-		if (status === 'accepted') return 'text-green-400 bg-green-500/10';
-		if (status === 'pending') return 'text-yellow-400 bg-yellow-500/10';
-		if (status === 'no_user') return 'text-ink-2 bg-surface-selected/10';
-		return 'text-red-400 bg-red-500/10';
-	}
 
-	function fmtDate(iso: string): string {
-		return new Date(iso).toLocaleDateString(intlLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
-	}
+	$effect(() => {
+		const context = scope;
+		const allowed = $canManageProject;
+		if (context && allowed) untrack(() => { void loadMembers(context); });
+	});
+
 </script>
 
-<div class="bg-surface-base border border-line rounded-xl p-5">
+<div class="motion-fade bg-surface-base border border-line rounded-xl p-5">
 	<div class="mb-4">
-		<h3 class="text-sm font-semibold text-ink-0">{t('projectSettings.title')}</h3>
+		<h2 class="text-sm font-semibold text-ink-0">{t('projectSettings.title')}</h2>
 		{#if projectId}
 			<p class="text-xs text-ink-2 mt-0.5">{projectId}</p>
 		{/if}
 	</div>
+	{#if $canManageDomain}<div class="mb-4"><Button href="/dashboard/iam/users" variant="secondary" size="sm">{td('invitations')}</Button></div>{/if}
+	{#if $projectPermissions.loading}<LoadingState variant="inline" label={t('projectSettings.checkingPermissions')}  />{/if}
+	{#if $projectPermissions.error}<p role="alert" class="text-sm text-state-danger-text">{$projectPermissions.error}</p><Button variant="secondary" size="sm" onclick={() => { void refreshProjectPermissions(); }}>{t('projectSettings.recheckPermissions')}</Button>{/if}
 
 	{#if !projectId}
 		<div class="text-ink-2 text-xs text-center py-6">{t('projectSettings.noProject')}</div>
-	{:else}
-		<!-- 탭 -->
-		<div class="flex gap-1 mb-5 border-b border-line">
-			<button
-				onclick={() => (activeTab = 'members')}
-				class="px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px {activeTab === 'members' ? 'border-action-warm text-warm-text' : 'border-transparent text-ink-2 hover:text-ink-0'}"
-			>
-				{t('projectSettings.members')}
-			</button>
-			<button
-				onclick={() => (activeTab = 'invitations')}
-				class="px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px {activeTab === 'invitations' ? 'border-action-warm text-warm-text' : 'border-transparent text-ink-2 hover:text-ink-0'}"
-			>
-				{t('projectSettings.invitations')}
-			</button>
-		</div>
-
-		<!-- ── 멤버 탭 ─────────────────────────────────────────────────────────── -->
-		{#if activeTab === 'members'}
+	{:else if $canManageProject}
+			{#if scope && activeProject}
+				{#key scope}<ProjectLifecycleSection session={scope.session} project={activeProject} callerProject={scope.projectId} blocked={!$canManageProject} onChanged={() => { if (scope) { void loadMembers(scope); void refreshProjectPermissions(); } }} onDeleted={() => { members = []; assignable = null; membersFresh = false; void refreshProjectPermissions(); }} />{/key}
+			{/if}
+			<div class="my-4 grid items-end gap-3 md:grid-cols-2"><Field label={td('user')} for={`${uid}-member`} help={td('eligibleUsersHelp')}><SelectInput id={`${uid}-member`} bind:value={selectedUser} disabled={membersLoading || managingUserId !== null}><option value="">{td('selectUser')}</option>{#each eligible as row (row.id)}<option value={row.id}>{row.name} · {row.email || row.id}</option>{/each}</SelectInput></Field><div><Button variant="secondary" disabled={!membersFresh || managingUserId !== null || !selectedUser} onclick={addMember}>{td('assignRoles')}</Button></div></div>
 			{#if membersError}
 				<div class="text-sm text-red-400 mb-4">{membersError}</div>
+				{#if !membersFresh && scope}<Button variant="secondary" size="sm" disabled={membersLoading} onclick={() => { if (scope) void loadMembers(scope); }}>{t('projectSettings.retry')}</Button>{/if}
 			{/if}
 
-			{#if membersLoading}
-				<div class="space-y-2">
-					{#each [1, 2, 3] as _}
-						<div class="h-12 bg-surface-sunken rounded-lg animate-pulse"></div>
-					{/each}
-				</div>
-			{:else if members.length === 0}
-				<div class="text-ink-2 text-sm text-center py-12">{t('projectSettings.noMembers')}</div>
+			{#if managingUserId}<LoadingState variant="inline" label={tc('state.processing')}  />{/if}
+			{#if membersLoading && members.length > 0}<LoadingState variant="inline" label={tc('state.loading')}  />{/if}
+			<RegexSearch id={`${uid}-search`} bind:value={search} />
+			<TableViewControls {view} />
+			{#if membersLoading && members.length === 0}
+				<LoadingState variant="section" label={tc('state.loading')}  />
 			{:else}
-				<div class="bg-surface-sunken/50 border border-line-2 rounded-xl overflow-hidden">
+				{#if members.length === 0}<div class="text-ink-2 text-sm text-center py-12">{t('projectSettings.noMembers')}</div>
+				{:else if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
+				<ResponsiveTable embedded class="mt-3">{#snippet cards()}
+					{#each view.rows as m (m.user_id)}<CompactResourceCard>
+						<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{m.username || m.user_id}</h3><span class="text-xs">{m.is_owner ? 'owner' : m.is_manager ? 'admin' : 'member'}</span></div><p class="text-sm break-all">{m.email || '—'}</p>{#if m.group_name}<p class="text-xs text-ink-2">{m.group_name}</p>{/if}
+						<SystemAccountNotice identity={m} />
+						{#snippet details()}<p class="text-xs [overflow-wrap:anywhere]">{t('projectSettings.directRoles', { roles: m.direct_roles.map(role => role.name).join(', ') || '—' })}</p><p class="text-xs [overflow-wrap:anywhere]">{t('projectSettings.effectiveRoles', { roles: (m.roles ?? []).join(', ') || '—' })}</p>{/snippet}
+						{#snippet actions()}{#if canEdit(m)}<Button variant="secondary" size="sm" disabled={managingUserId !== null || !membersFresh} onclick={() => { editMember = m; membersError = ''; }}>{t('projectSettings.editRoles')}</Button>{#if !m.is_owner && (actorOwner || !m.is_manager)}<Button variant="danger" size="sm" disabled={managingUserId !== null || !membersFresh || !(m.direct_role_ids?.length)} onclick={() => removeMember(m)}>{t('projectSettings.removeMember')}</Button>{/if}{:else if ['group', 'inherited'].includes(m.source ?? '')}<span class="text-xs text-ink-2">{t('projectSettings.inheritedReadOnly')}</span>{/if}{/snippet}
+					</CompactResourceCard>{/each}
+				{/snippet}
+				<TableShell>
 					<table class="w-full text-sm">
 						<thead>
 							<tr class="border-b border-line-2 text-xs text-ink-2 uppercase tracking-wide">
-								<th class="text-left px-4 py-3">{t('projectSettings.user')}</th>
-								<th class="text-left px-4 py-3">{t('projectSettings.email')}</th>
-								<th class="text-left px-4 py-3">{t('projectSettings.role')}</th>
-								<th class="text-left px-4 py-3">{t('projectSettings.affiliation')}</th>
+								<th class="text-left px-4 py-3" aria-sort={view.direction('user')}><div class="flex flex-wrap gap-2"><TableColumnControl {view} columnKey="user" /><TableColumnControl {view} columnKey="id" /></div></th>
+								<TableColumnHeader {view} columnKey="email" class="text-left px-4 py-3" />
+								<th class="text-left px-4 py-3" aria-sort={view.direction('role')}><div class="flex flex-wrap gap-2"><TableColumnControl {view} columnKey="role" /><TableColumnControl {view} columnKey="direct" /><TableColumnControl {view} columnKey="effective" /></div></th>
+								<TableColumnHeader {view} columnKey="group" class="text-left px-4 py-3" />
 								<th class="px-4 py-3"></th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-line">
-							{#each members.slice().sort((a, b) => (a.source === 'group' ? 1 : 0) - (b.source === 'group' ? 1 : 0)) as m (m.user_id)}
-								<tr class="hover:bg-surface-selected/40 transition-colors">
-									<td class="px-4 py-3 font-medium text-ink-0">{m.username || m.user_id}</td>
+							{#each view.rows as m (m.user_id)}
+								<tr class="hover:bg-surface-selected/40 transition-colors" in:rowEnter out:rowExit use:rowChanged={m}>
+									<td class="px-4 py-3 font-medium text-ink-0">{m.username || m.user_id}<SystemAccountNotice identity={m} /></td>
 									<td class="px-4 py-3 text-ink-2">{m.email || '—'}</td>
 									<td class="px-4 py-3">
-										{#if m.is_manager}
-											<span class="text-xs px-2 py-0.5 rounded bg-action-warm/15 text-warm-text border border-action-warm/30 font-medium">{t('projectSettings.administrator')}</span>
-										{:else}
-											<span class="text-ink-2 text-xs">{t('projectSettings.member')}</span>
-										{/if}
+										<span class="text-xs text-ink-2">{m.is_owner ? 'owner' : m.is_manager ? 'admin' : 'member'}</span>
+										<details class="mt-1 text-xs text-ink-2"><summary>{t('projectSettings.directEffectiveRoles')}</summary><p class="[overflow-wrap:anywhere]">{t('projectSettings.directRoles', { roles: m.direct_roles.map(role => role.name).join(', ') || '—' })}</p><p class="[overflow-wrap:anywhere]">{t('projectSettings.effectiveRoles', { roles: (m.roles ?? []).join(', ') || '—' })}</p></details>
 									</td>
 									<td class="px-4 py-3">
-										{#if m.source === 'group' && m.group_name}
+										{#if m.group_name}
 											<span class="text-xs px-2 py-0.5 rounded bg-action-warm/10 text-warm-text border border-action-warm/20 font-medium">{m.group_name}</span>
 										{/if}
 									</td>
 									<td class="px-4 py-3 text-right">
-										{#if m.source !== 'group' && m.user_id !== $auth.userId}
-											{#if m.is_manager}
-												<button
-													onclick={() => demoteManager(m.user_id)}
-													class="text-xs text-ink-2 hover:text-red-400 transition-colors"
-												>
-													{t('projectSettings.removeAdministrator')}
-												</button>
-											{:else}
-												<button
-													onclick={() => promoteManager(m.user_id)}
-													class="text-xs text-ink-2 hover:text-warm-text-hover transition-colors"
-												>
-													{t('projectSettings.assignAdministrator')}
-												</button>
-											{/if}
-										{/if}
+										{#if canEdit(m)}
+											<Button variant="secondary" size="sm" disabled={managingUserId !== null || !membersFresh} onclick={() => { editMember = m; membersError = ''; }}>{t('projectSettings.editRoles')}</Button>
+											{#if !m.is_owner && (actorOwner || !m.is_manager)}<Button variant="danger" size="sm" disabled={managingUserId !== null || !membersFresh || !(m.direct_role_ids?.length)} onclick={() => removeMember(m)}>{t('projectSettings.removeMember')}</Button>{/if}
+										{:else if ['group', 'inherited'].includes(m.source ?? '')}<span class="text-xs text-ink-2">{t('projectSettings.inheritedReadOnly')}</span>{/if}
 									</td>
 								</tr>
 							{/each}
 						</tbody>
 					</table>
-				</div>
+				</TableShell>
+				</ResponsiveTable>
 			{/if}
-		{/if}
 
-		<!-- ── 초대 탭 ─────────────────────────────────────────────────────────── -->
-		{#if activeTab === 'invitations'}
-			<!-- 초대 발송 폼 -->
-			<div class="bg-surface-sunken/50 border border-line-2 rounded-xl p-4 mb-5">
-				<h4 class="text-sm font-medium text-ink-0 mb-3">{t('projectSettings.newInvitation')}</h4>
-				<div class="flex gap-2">
-					<input
-						bind:value={inviteEmail}
-						type="email"
-						placeholder="user@example.com"
-						class="flex-1 bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-sm text-ink-0 placeholder-ink-3 focus:outline-none focus:border-action-warm transition-colors"
-						onkeydown={(e) => e.key === 'Enter' && sendInvitation()}
-					/>
-					<select
-						bind:value={inviteRole}
-						class="bg-surface-sunken border border-line-2 rounded-lg px-3 py-2 text-sm text-ink-0 focus:outline-none focus:border-action-warm transition-colors"
-					>
-						<option value="member">{t('projectSettings.memberRole')}</option>
-						<option value="reader">{t('projectSettings.readerRole')}</option>
-					</select>
-					<button
-						onclick={sendInvitation}
-						disabled={!inviteEmail.trim() || inviting}
-						class="px-4 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-action-warm/40 disabled:cursor-not-allowed text-action-on-warm text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-					>
-						{inviting ? t('projectSettings.sending') : t('projectSettings.send')}
-					</button>
-				</div>
-				{#if inviteSuccess}
-					<div class="mt-2 text-xs text-green-400">{inviteSuccess}</div>
-				{/if}
-				{#if invitationsError}
-					<div class="mt-2 text-xs text-red-400">{invitationsError}</div>
-				{/if}
-			</div>
-
-			<!-- 초대 목록 -->
-			{#if invitationsLoading}
-				<div class="space-y-2">
-					{#each [1, 2] as _}
-						<div class="h-12 bg-surface-sunken rounded-lg animate-pulse"></div>
-					{/each}
-				</div>
-			{:else if invitations.length === 0}
-				<div class="text-ink-2 text-sm text-center py-8">{t('projectSettings.noInvitations')}</div>
-			{:else}
-				<div class="bg-surface-sunken/50 border border-line-2 rounded-xl overflow-hidden">
-					<table class="w-full text-sm">
-						<thead>
-							<tr class="border-b border-line-2 text-xs text-ink-2 uppercase tracking-wide">
-								<th class="text-left px-4 py-3">{t('projectSettings.email')}</th>
-								<th class="text-left px-4 py-3">{t('projectSettings.role')}</th>
-								<th class="text-left px-4 py-3">{t('projectSettings.status')}</th>
-								<th class="text-left px-4 py-3">{t('projectSettings.expires')}</th>
-								<th class="px-4 py-3"></th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-line">
-							{#each invitations as inv (inv.id)}
-								<tr class="hover:bg-surface-selected/40 transition-colors">
-									<td class="px-4 py-3 font-medium text-ink-0">{inv.invited_email}</td>
-									<td class="px-4 py-3 text-ink-2">{inv.keystone_role}</td>
-									<td class="px-4 py-3">
-										<span class="text-xs px-2 py-0.5 rounded font-medium {statusColor(inv.status)}">
-											{statusLabel(inv.status)}
-										</span>
-									</td>
-									<td class="px-4 py-3 text-ink-2 text-xs">{fmtDate(inv.expires_at)}</td>
-									<td class="px-4 py-3 text-right">
-										{#if inv.status === 'pending'}
-											<button
-												onclick={() => revokeInvitation(inv.id)}
-												class="text-xs text-ink-2 hover:text-red-400 transition-colors"
-											>
-												{t('projectSettings.cancel')}
-											</button>
-										{/if}
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-			{/if}
-		{/if}
+	{:else if !$projectPermissions.loading && !$projectPermissions.error}
+		<p class="text-sm text-ink-2">{t('projectSettings.managerRequired')}</p>
 	{/if}
 </div>
+
+{#if editMember && assignable && $canManageProject}
+	<ProjectMemberRolesModal member={editMember} roles={assignable.roles} busy={managingUserId !== null} submitDisabled={!membersFresh || !scope?.session.canSubmit()} error={membersError} onSave={saveMemberRoles} onClose={() => { if (!managingUserId) editMember = null; }} />
+{/if}

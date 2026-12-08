@@ -1,9 +1,12 @@
 <script lang="ts">
-	import { usageTone } from '$lib/design/tokens';
+	import BklitChart from '$lib/components/charts/BklitChart.svelte';
+	import { TONE_CSS_VAR, usageTone, type DesignTone } from '$lib/design/tokens';
+	import { t } from '$lib/i18n/ns/common';
 
 	interface Props {
 		percent: number;
 		thresholds?: { warning: number; danger: number };
+		tone?: DesignTone;
 		label: string;
 		valueText: string;
 		class?: string;
@@ -12,38 +15,41 @@
 	let {
 		percent,
 		thresholds = { warning: 80, danger: 95 },
+		tone: requestedTone,
 		label,
 		valueText,
 		class: className = ''
 	}: Props = $props();
 
-	const clampedPercent = $derived(
-		Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.round(percent))) : 0
-	);
-	const tone = $derived(usageTone(clampedPercent, thresholds));
+	const observedPercent = $derived(Number.isFinite(percent) ? percent : null);
+	const clampedPercent = $derived(observedPercent == null ? 0 : Math.max(0, Math.min(100, observedPercent)));
+	const tone = $derived(requestedTone ?? (observedPercent == null ? 'neutral' : usageTone(observedPercent, thresholds)));
 </script>
 
 <span
 	class="usage-ring {className}"
 	data-tone={tone}
-	role="meter"
-	aria-label={label}
-	aria-valuemin="0"
-	aria-valuemax="100"
-	aria-valuenow={clampedPercent}
-	aria-valuetext={valueText}
+	role={observedPercent == null ? 'group' : 'meter'}
+	aria-label={observedPercent == null ? `${label}: ${valueText} · ${t('quota.unknown')}` : label}
+	aria-valuemin={observedPercent == null ? undefined : Math.min(0, observedPercent)}
+	aria-valuemax={observedPercent == null ? undefined : Math.max(100, observedPercent)}
+	aria-valuenow={observedPercent ?? undefined}
+	aria-valuetext={observedPercent == null ? undefined : valueText}
 >
-	<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-		<circle class="track" cx="10" cy="10" r="8" pathLength="100" />
-		<circle
-			class="fill"
-			cx="10"
-			cy="10"
-			r="8"
-			pathLength="100"
-			stroke-dasharray={`${clampedPercent} ${100 - clampedPercent}`}
-		/>
-	</svg>
+	<BklitChart
+		spec={{
+			kind: 'ring',
+			value: clampedPercent,
+			max: 100,
+			size: 18,
+			stroke: 2.25,
+			color: TONE_CSS_VAR[tone],
+			track: 'var(--color-line-2)',
+		}}
+		height={18}
+		width={18}
+		decorative
+	/>
 </span>
 
 <style>
@@ -52,25 +58,5 @@
 		width: 1.125rem;
 		height: 1.125rem;
 		flex: 0 0 auto;
-		color: var(--color-accent);
-	}
-	.usage-ring[data-tone='warning'] { color: var(--color-state-warning); }
-	.usage-ring[data-tone='danger'] { color: var(--color-state-danger); }
-	.usage-ring svg {
-		display: block;
-		width: 100%;
-		height: 100%;
-		transform: rotate(-90deg);
-	}
-	.track,
-	.fill {
-		fill: none;
-		stroke-width: 2.5;
-	}
-	.track { stroke: var(--color-line-2); }
-	.fill {
-		stroke: currentColor;
-		stroke-linecap: round;
-		transition: stroke-dasharray var(--motion-duration-base) var(--motion-ease-standard), stroke var(--motion-duration-fast) var(--motion-ease-standard);
 	}
 </style>

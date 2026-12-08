@@ -15,9 +15,9 @@ afterglow에는 역사적으로 레이어 관련 코드가 **세 갈래**로 자
 
 | 세대 | 모델 (`backend/app/models/db.py`) | 주요 코드 | API | 상태 |
 |------|-----------------------------------|-----------|-----|------|
-| 1세대 "library" | `LibraryRecipe`(236) `LibraryBuild`(261) `LibraryCatalog`(694) | `services/library_builder.py`, `library_recipes.py` | `/api/v1/libraries` | VM 생성 위저드가 사용 중 |
+| 1세대 "library" | `LibraryRecipe`(236) `LibraryBuild`(261) `LibraryCatalog`(694) | `services/library_builder.py`, `library_recipes.py` | `/api/v1/libraries` | 독립 파일 스토리지 카탈로그 보존; 일반 VM wizard 소비 선택은 제거 |
 | 2세대 "union" | `UnionLayer`(492) `UnionTemplate`(542) `UnionUserMount`(562) | `services/union_layers.py`, `scripts/layerbuild.py`, `scripts/envmgr-*.sh` | `/api/v1/union` | 코드만 존재, 인프라 미배포 |
-| 3세대 "squashfs" | `LayerBuild`(296) `LayerConsume`(350) `LayerArtifact`(373) `LayerProfile`(469) | `services/layer_build.py`, `layer_builder.py`, `recipe_blocks.py`, `cloud_init_builder.py`, `dockerfile_import.py`, `builder_vm.py`, `manila.py` | `/api/v1/admin/libraries`, `/api/v1/libraries/squashfs` | **실제 배포·운영 중** |
+| 3세대 "squashfs" | `LayerBuild`(296) `LayerConsume`(350) `LayerArtifact`(373) `LayerProfile`(469) | `services/layer_build.py`, `layer_builder.py`, `recipe_blocks.py`, `cloud_init_builder.py`, `dockerfile_import.py`, `builder_vm.py`, `manila.py` | `/api/v1/admin/libraries` | 관리자 빌드·소비 보존; 공개 `/api/v1/libraries/squashfs` 제거 (local source) |
 
 3세대 운영 상태는 기존 squashfs 경로도 포함한다. 아래 4.4의 Dockerfile 전체-root/Cinder-upper 경로는 DMSLab OpenStack에서 루트·단계 빌드, 캐시 재사용, SSH 소비 VM(`afterglow-pal-proof-20260927`, `c8b5e99e-83b5-4199-8f9f-dec2343e759d`), 재부팅 후 overlay/upper 영속성, 임시 빌더 정리까지 검증했다. Afterglow 1.29.0 백엔드·워커·프런트엔드는 Kolla에 배포되었지만, 운영자의 인증된 Dockerfile 빌드·소비 화면과 API는 아직 검증되지 않았다.
 
@@ -27,7 +27,7 @@ afterglow에는 역사적으로 레이어 관련 코드가 **세 갈래**로 자
 |------|------|
 | 3세대 squashfs 파이프라인 | **흡수** — Palimpsest 코어다. 코드 경로와 스토리지 전략을 유지한 채 확장한다 |
 | 2세대 union | **폐기** — `/api/v1/union` 표면과 `union_layers.py`·`layerbuild.py`·`envmgr-*.sh`를 제거한다. 다만 `union.md`의 설계 원칙(content-addressable, single-parent, 3-lock, GC 규칙)과 결정적 해시 개념은 Palimpsest로 이식한다. `union_*` 테이블은 데이터 보존을 위해 남긴다 |
-| 1세대 library | **보존, 범위 밖** — VM 생성 위저드가 쓰는 카탈로그다. 건드리지 않는다 |
+| 1세대 library | 독립 파일 스토리지 카탈로그는 **보존**한다. 일반 VM 생성 위저드의 library 소비 옵션·호출은 제거했다. |
 
 > **읽는 순서**: 이 문서 → `docs/squashfs-layer-pipeline.md`(운영 중인 파이프라인의 상세) → `union.md`
 > (설계 원칙의 출처, 단 구현 현황 서술은 낡았음).
@@ -121,7 +121,12 @@ NFS의 마운트 옵션 교체가 아니라 **다른 스토리지 토폴로지**
 
 ## 4.4. Dockerfile 로 레이어 빌드
 
-Dockerfile 한 편은 Glance 이미지 전체 루트(`dockerfile-root` squashfs)에서 시작하는 레이어 체인이다. FROM만 있어도 전체 루트 artifact와 profile을 만든다. 이후 지원하는 명령 하나마다 변경분(`dockerfile` squashfs) 한 개를 봉인한다. 임시 builder 자체의 `/usr`나 부팅 후 변경된 root를 FROM의 대체물로 사용하지 않는다.
+관리자 `/admin/libraries`는 레이어 탐색을 기본으로 열며 `tab=catalog|studio|profiles|artifacts|builds|instances`로 작업을 구분한다. **빌드 생성**은 실제 active 기반 이미지, 정확한 봉인 profile/digest, 또는 기존 Dockerfile의 명시 선택에서 시작한다. 새 이미지 선택은 해당 UUID를 FROM에 넣어 기존 lint가 같은 이미지를 해석했는지 확인한다. Profile 선택은 실제 child-first leaf와 완전한 artifact 계보/digest를 확인한 뒤 digest-pinned FROM을 사용하며 legacy/불명 profile을 임의 기반으로 바꾸지 않는다. 선택 전에는 기본 FROM 오류를 표시하지 않지만 선택·편집한 문서의 실제 lint 오류는 보존한다.
+
+Studio의 `step=editor`는 검증된 in-memory source 선택 이후에만 열린다. 기반을 다시 고르면 첫 FROM만 교체/추가하고 기존 RUN·ENV·WORKDIR 본문은 유지한다. URL·파일·직접 작성·고정 GitHub 입력과 기존 빌드/VM 생성 API는 그대로다. 뒤로/앞으로·작업 탭 전환은 자동 저장·빌드·VM 생성이 아니며 레이어 검색과 과거 작업/프로필/아티팩트/실행 기록의 기존 권한·불변 ID·오류·정리 경계를 유지한다.
+
+
+Glance 이미지 기반 Dockerfile은 전체 루트(`dockerfile-root` squashfs)에서 시작하는 레이어 체인이고, 이후 지원하는 명령마다 변경분(`dockerfile` squashfs) 한 개를 봉인한다. 현재 native lint와 Studio의 plan/build 입장에는 FROM 외에 RUN·COPY·ADD·ENV·WORKDIR 같은 레이어 생성 명령이 최소 하나 필요하다. FROM-only도 정확한 기반 이미지를 해석할 수 있지만 문서 전체는 valid=false이며, source 선택 뒤 editor에서 실제 진단을 유지한 채 본문을 작성한다. FROM 해결 성공을 빌드 가능으로 바꾸지 않는다. 임시 builder 자체의 `/usr`나 부팅 후 변경된 root를 FROM의 대체물로 사용하지 않는다.
 
 | 소스 | 엔드포인트 | 빌드 컨텍스트 |
 |---|---|---|
@@ -172,7 +177,7 @@ Glance 조회 장애는 인라인 plan/build에서 내부 오류나 자격 증�
 
 빌드는 service-project 일회용 Ubuntu builder에 **부팅하지 않은** Glance→Cinder 볼륨 복제본을 attach하고, 볼륨 serial을 확인해 read-only로 mount한다. `/dev`, `/proc`, `/sys`, cloud-init state, 머신 ID, SSH host/private key를 제외하고 전체 root squashfs를 별도 Manila NFS share에 만든다. builder는 root와 각 명령의 OverlayFS upper 변경분을 개별 share에 쓰고 byte SHA-256·MD5·size를 계산한다. 모든 단계가 성공한 뒤 첫 번째 share에 token-bound manifest를 원자적으로 저장하고 Nova console에도 보고를 시도한다. 정상 SHUTOFF를 확인한 다음 console 출력 여부와 무관하게 일회용 SSH VM에 각 share의 read-only 권한만 부여해 NFS manifest의 token·순서를 확인하고 모든 실제 squashfs 바이트의 SHA-256·MD5·size를 다시 검증한다. 실패·누락은 봉인하지 않는다. 검증 뒤 검증 VM/접근 권한, builder 접근 권한 및 임시 Nova/Cinder/Neutron 자원을 정리한 다음에만 root→명령 순서의 parent/chain digest와 profile을 한 DB 트랜잭션으로 봉인한다. 실패한 미봉인 share는 정리한다.
 
-DMSLab Nova는 Cinder volume UUID의 하이픈을 포함한 앞 20자만 virtio serial로 노출한다. Builder와 소비 guest는 `/dev/vdX` 순서를 가정하지 않고, serial에서 하이픈을 제거한 hex 접두사(최소 17자)를 지정된 volume UUID와 대조한다. 부트 디스크·불일치·중복을 제외하며 root 복제본은 Ubuntu 파일시스템만 읽기 전용 mount하고 upper는 빈 전용 디스크만 포맷한다.
+DMSLab에서 관측한 virtio serial은 Cinder UUID의 하이픈 포함 앞 20자다. 소비 helper는 `/dev/vdX` 순서 대신 전체 UUID, compact UUID 또는 정확히 20자인 dashed/compact 접두사를 전체 공급된 volume ID inventory와 대조한다. 여러 ID/장치에 맞는 접두사는 거부한다. 실제 whole-disk `virtio_blk`와 kernel RO를 lower마다 확인하고 부트 디스크·layer ID와 충돌하는 upper는 포맷하지 않는다.
 
 Glance 복제본은 builder 부트 이미지의 파일시스템 UUID를 그대로 가진다. `findmnt SOURCE /`가 복제본을 부트 장치로 잘못 나타내는 환경에서 builder는 실제 `/` mount의 `MAJ:MIN`과 각 block device의 `MAJ:MIN`을 비교한다. 유일한 부트 디스크를 확인하지 못하면 안전하게 거부한다.
 
@@ -181,6 +186,10 @@ Glance 복제본은 builder 부트 이미지의 파일시스템 UUID를 그대�
 Manila가 동일 share에 반환한 여러 NFS export 위치는 builder 입력/출력과 일회용 검증 VM에서 순서대로 시도한다. 각 mount 최대 15초, 전체 180초·12회전 이내이며 모든 위치가 실패하면 봉인을 거부한다. 검증 manifest 또는 byte digest가 틀리면 mount 성공과 무관하게 봉인을 거부한다. `ENV` delta는 일반 SSH의 비로그인 명령에 `sshd SetEnv`, login shell과 대화형 세션에 profile script, systemd 서비스에 `DefaultEnvironment`로 전달한다. `WORKDIR`는 이후 `RUN`과 대화형 로그인 셸의 시작 디렉터리이며 비로그인 SSH 명령에 임의 `cd`를 강제하지 않는다.
 
 두 import API의 선택적 `consumer`는 flavor, network, server 이름과 SSH keypair 또는 public key를 받는다. SSH 공개키와 placement는 인증된 관리자 요청 중 확정하며 비밀키는 저장하지 않는다. import 응답은 `consumer_requested`, `consumer_status`, `consume_id`를 제공하고 완료 뒤 `/api/v1/admin/libraries/consumes/{id}`로 작업을 추적한다. 소비 VM은 child-first 변경분들과 전체 root를 NFS read-only·digest 검증 후 합성하고 전용 쓰기 upper를 사용한다. `/var/lib/cloud`와 머신 identity는 원래 bootstrap disk에서 유지한다. 활성화는 initramfs root overlay 부팅·재부팅 뒤 health token이 관측될 때에만 완료된다. SSH username에 `root`는 허용하지 않는다. 이미지 내용 실행과 NFS export는 관리자 권한·service project 정책에 한정한다.
+
+관리자 `POST /api/v1/admin/libraries/consume`는 `transport: "nfs" | "block"`을 받으며 생략 시 `nfs`다. 다른 값과 명시적 null은 거부한다. 두 import API가 공유하는 `DockerfileConsumerRequest`도 같은 transport를 받지만, 즉시 import+block 소비는 **관리자 인가 후, GitHub 다운로드·Glance/부모 계획 전에 422**로 거부한다. 먼저 import를 봉인하고 정확한 `import_id`로 별도 block consume을 요청해야 한다. 일반 사용자는 기존 403을 유지한다. `/api/v1/palimpsest/builds/dockerfile`도 이 관리자 경계를 재사용하며 일반 사용자 native consume endpoint를 추가하지 않는다. 명시적으로 전달된 compute 연결을 다른 service 연결로 바꾸지 않으며 인증 project·연결 marker·service-project snapshot과 `expected_project_id`를 일치시킨 뒤 run을 admission한다.
+
+`089_layer_block_consumes.sql`은 `layer_consumes.transport VARCHAR(16) NOT NULL DEFAULT 'nfs'`, nullable `run_id CHAR(32)`, `resources JSON`, `cleanup_state VARCHAR(32)`를 추가한다. 기존 행은 NFS이며 lifecycle ledger 필드는 기존 행과 생성 직후에 null일 수 있다. `resources`는 소비 lifecycle이 관리하는 내구성 ledger이며 자원 인증/권한 계약이 아니다. 소비 행의 `project_id`는 확정된 service-project snapshot에서 가져오고, share가 아직 없는 생성 시점에는 `share_id`를 빈 문자열로 기록한다. 새 ORM/writer 실행 전에 manifest에 등록된 migration 적용이 필요하며, 기존 writer는 새 컬럼의 기본값/null을 사용할 수 있다. 운영 schema·mixed-version·rollback 검증은 이 문서 변경으로 입증하지 않는다.
 
 전체 루트 소비자는 첫 부팅 시 각 share의 Manila NFS export 후보를 순서대로 시도하고 실제 `.sqsh` digest를 검증해 Cinder `blobs/`에 보관한 뒤 NFS를 해제한다. root fstab에 NFS 자동 마운트를 남기지 않으므로 다음 부팅은 해당 로컬 blob으로만 진행한다. 기존 `/usr` 전용 소비자의 fstab 마운트 동작은 유지한다.
 
@@ -193,6 +202,19 @@ Nova console이 없는 설치에서는 root 소비 VM의 guest health unit이 ov
 소비 생성은 별도의 빈 Cinder volume(`upper_volume_size_gb`)을 먼저 준비하고 Nova server의 비부팅 block-device mapping(`boot_index=-1`, `delete_on_termination=true`)으로 붙인다. 첫 부팅 guest는 volume UUID의 serial과 부팅 디스크가 아닌 빈 장치를 검증한 뒤 **그 volume만** ext4로 포맷한다. NFS의 모든 `.sqsh`는 SHA-256 검증 후 같은 volume의 `blobs/`에 복사하며 upper/work도 그곳에 둔다. `layer-identity-merge.py`는 부팅하지 않은 Glance 루트에 아직 없는 첫 부팅 cloud-init SSH 계정(`ubuntu` 등)을 실제 소비자 `/`의 `/etc/{passwd,shadow,group,gshadow}`에서 `$ROOT_UPPER/etc`로 병합하고 `/home/<user>` 및 `.ssh` 소유권을 맞춘다. `$ROOT_UPPER/etc/fstab`에는 `/boot`·`/boot/efi`만 남기고 `multi-user.target.wants/layer-{activate,health}.service`와 `initramfs-tools` hook(`prereqs` 인자 처리 포함)을 보존한다. initramfs는 저장된 파일시스템 UUID로 volume을 mount해 네트워크 없이 child-first root stack을 구성한다. Nova 생성 전 실패하면 Cinder volume·port·access rule을 정리하고, 생성 후 health 실패는 VM과 진단 가능한 attached volume을 보존한다. 기존 `/usr` profile은 이 부팅 경로와 volume allocation을 사용하지 않는다.
 
 Image-backed 부트와 별도 upper를 함께 요청할 때는 Nova BDM에 Glance 이미지와 일치하는 `image→local, boot_index=0` 항목, 그리고 `volume→volume, boot_index=-1` upper 항목을 모두 보낸다. 비부팅 볼륨만 BDM으로 전달하면 실제 Nova가 부트 순서를 거부한다.
+
+### Cinder/RBD block 소비
+
+관리자 `PUT /api/v1/admin/libraries/artifacts/{artifact_id}/block-source?store_id=<rbd-store>&member_project_id=<project>`의 body는 봉인된 원래 SquashFS 바이트다. 길이·SHA-256·magic 검증을 provider/DB 변경보다 먼저 완료한다. `088_layer_block_sources.sql`의 nullable `layer_artifacts.block_source`에 artifact/blob/chain/길이와 owner/store/member, 미리 정한 Glance UUID·upload UUID를 기록한 뒤 raw/bare 원본을 게시한다. 재시도는 같은 내구성 UUID를 회수하며 임의 새 이미지로 대체하지 않는다. GET 같은 경로는 source 상태를 반환한다. Glance 원본은 protected/shared이며 member 프로젝트의 실제 acceptance와 정책은 별도 prerequisite다. 일반 artifact DELETE는 source reservation이 있으면 409이고, reservation이 없는 share DELETE도 같은 artifact row lock을 사용한다. 요청 취소 시 provider thread와 SQL 처분을 drain할 때까지 그 lock을 유지한다.
+
+Block consume은 검증한 RBD volume type·실제 프로젝트 quota와 봉인 source를 사용해 **VM별** image-backed layer 볼륨을 만든다. 레이어 readonly flag를 확인한 뒤 `boot_index=-1`으로 attach하고 writable upper는 별도 빈 volume이다. Lower는 sealed 길이만 SHA-256으로 확인하고 raw device를 read-only SquashFS로 직접 mount한다. SquashFS 파일 복사·loop mount·네트워크/NFS fallback을 사용하지 않는다. root→delta IDs는 DB에 보존하고 mount manifest만 child-first로 뒤집는다. 공급자가 RBD·원본 visibility·readonly를 증명하지 못하면 실패하며 NFS로 자동 전환하지 않는다.
+
+Upper는 부트 ancestry·모든 layer ID와의 alias·whole-disk/driver/RW·partition/signature를 검사하고 **전체 디스크가 zero인지** 확인한 뒤 정확한 장치만 ext4로 포맷한다. 재부팅은 Cinder identity를 다시 resolve하고 저장된 ext4 UUID를 확인하며 serial 없는 장치/partition까지 포함해 중복 FSUUID를 거부한다. initramfs hook은 `prereqs`에서 즉시 끝나고 Bash/GNU·block/ancestry helper 및 `virtio_blk`, `squashfs`, `overlay`, `ext4` 모듈을 명시적으로 포함한다. 런타임 config/manifest/upper identity는 mounted bootstrap root에서 읽으며 build-host의 임시 config 복사에 의존하지 않는다.
+
+`layer_consume_resources`는 CREATE 전에 intent/name/ownership metadata를 commit하고 CREATE의 transport/status 재시도를 끈다. 응답 유실은 UUID discovery를 위한 pending으로 보존하며 확정된 HTTP rejection만 rejected로 기록한다. Cleanup은 row lock으로 새 원장과 병합해 concurrent rejection/deleted 증거를 되돌리지 않는다. 단건·bulk VM 삭제와 관리자 `DELETE /api/v1/admin/libraries/consumes/{id}`가 동일한 cleanup을 사용한다. 정확한 managed Manila grant denial이 실패/pending이면 VM·tracking·원장을 유지하고, 인가된 callback이 없는 자동 cleanup도 해당 grant를 버리지 않는다. 소유 FIP를 아직 bound된 port로 발견·DELETE·정확한 404 확인한 뒤 Nova와 port를 제거한다. 불확실한 CREATE/discovery/delete 결과는 재시도 가능한 pending으로 남고 외부/다른 run 자원과 공유 Glance source는 지우지 않는다.
+
+Opt-in smoke는 `backend/.venv/bin/python scripts/layer-block-smoke.py --help`를 따른다. 기본은 기존 consume 관찰이며 `--exercise`와 `--cleanup`이 생성/회수의 명시적 선택이다. 원본 SDK scope와 `--expected-project`를 먼저 대조하고 token을 출력/파일로 저장하거나 helper/payload를 cloud로 전송하지 않는다. 로컬 SDK/SQL/TCG 증거와 실제 Cinder/RBD·Glance membership·cloud-init/SSH·운영 acceptance는 [`testing.md`](testing.md)에 구분한다.
+
 
 ### 🔴 보안
 
@@ -209,6 +231,19 @@ GitHub context는 커밋 SHA를 고정하고 archive path traversal·link·speci
 일반 legacy JWT Hub 경로는 설정 URL 또는 caller catalog를 사용하지만, browser package BFF와 native key gateway는
 신뢰된 `SERVICE_PALIMPSEST_INTERNAL_URL` / `[services] palimpsest_internal_url`이 필수이고 없거나 비면 503이다.
 이전 Afterglow 로컬 설정 `[palimpsest] hub_local_path`는 현행 Hub 활성화 조건이 아니다.
+
+### 대시보드의 Hub 이미지/레이어
+
+`/palimpsest/packages`의 기본 **Hub 이미지/레이어** 탭은 현재 호출자가 볼 수 있는 기존 Hub metadata를 읽는다. 별도 **네이티브 패키지** 탭의403은 그 탭에만 표시하며 **로컬 사용 가이드**도 계속 열 수 있다. 관리자 빌드·소비 스튜디오를 이 페이지의 VM 실행 기능으로 대신하지 않는다.
+
+Exact name, SHA-256 접두사4–64hex, kind·architecture·disk format으로 서버 검색한다.50개+lookahead1개 페이지이며 표시된 항목 수·offset은 전체 inventory 수가 아니다. Shared/public artifact는 다른 project 소유라도 Hub가 허용한 가시성대로 보인다. 상세에서 전체 digest·JSON·ancestor chain/완전성을 확인하고, incomplete/orphan 레이어에는 VM 실행 버튼을 제공하지 않는다.
+
+최근 build/export는 각각 최대20개이며 status·제공된 progress/error·시작/완료 시각과 마지막 성공 관측만 표시한다. 누락된 계측을0%/정상으로 바꾸지 않고, 실패·권한 거부·directory 장애·정상 빈 목록을 구별한다. 선택적30초 자동 갱신은 hidden tab에서 멈추며 요청이 겹치지 않는다.
+
+Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언어로 표시한다. Hub가 timezone 없는 ISO datetime을 반환해도 UTC로 읽고, 명시적 timezone과 마지막 성공 관측의 epoch가 가리키는 실제 시각은 보존한다.
+
+현재 JWT·user·project와 permission snapshot/Hub capability가 모두 유효해야 액션을 사용한다. 갱신·권한 조회 pending/error에서는 이전 데이터와 액션을 가리고, token/filter/ABA 전환의 늦은 응답은 버린다.64MiB 이하는 인증된 stream·길이·SHA-256 검증 후 저장하며 손상/크기 초과/미지원 브라우저/권한 변화에는 저장하지 않는다. 더 큰 파일의 CLI 경로는 아래 로컬 가이드의 원본 user/project 검증을 먼저 통과해야 한다.
+
 
 ### 저장 배치
 
@@ -231,6 +266,7 @@ Afterglow는 인증된 BFF로 바이트를 스트리밍한다. Afterglow 백엔�
 
 | 메서드·경로 | 하는 일 |
 |---|---|
+| `GET /api/v1/palimpsest/hub/me` | 현재 Hub user/project·실제 legacy capabilities. Browser JWT와 현재 service/system 권한 필요, `private, no-store` |
 | `GET /api/v1/palimpsest/hub/layers` | 검색 — `digest` · `digest_prefix` · `md5` · `chain_id` · `name` · `kind` · `parent_digest` |
 | `GET /hub/images` | **베이스 cloud image 목록** — `ubuntu_base` · `arch` · `os_variant` · `disk_format` |
 | `GET /hub/layers/{digest}` | 상세 + 조상 요약 + `chain_complete` |
@@ -283,17 +319,52 @@ mediaType 은 프로젝트 고유값을 쓴다 — 표준 도구가 squashfs 를
   (로컬에서 빌드해 올리는 경로는 `scripts/palimpsest.py` 로 이미 가능하다.)
 - Swift/S3 드라이버, 레이어 서명(cosign 등), `/v2/` OCI Distribution 호환 레지스트리.
 
+## 4.6a. 이름 기반 에셋 탐색과 관리자 계보 (2026-10-25 source)
+
+Palimpsest는 하나의 저장소가 아니다. Afterglow가 관리하는 Manila layer/profile/build 기록, 독립 Hub의 digest 레이어·전체 번들, 현재 프로젝트의 native OCI/runtime package는 서로 다른 정본·권한·배포 경계를 가진다. `/palimpsest/packages`의 첫 탭 **에셋 찾기**는 이름 검색을 각 정본 API에 병렬 전송하고 **공개·공유 묶음 / 프로젝트 패키지 / 클라우드 환경** 결과와 오류·빈 페이지를 독립적으로 표시한다. Torch·TensorFlow 같은 패키지 이름과 태그를 private registry 전체에서 서버 검색하며 현재 namespace·key/action ceiling 밖은 조회하지 않는다. Docker Hub 연합 검색은 포함하지 않으므로 외부 registry latency를 내부 검색에 합치지 않는다. 기존 Hub 상세·package/access-key·로컬 안내 탭도 유지한다.
+
+### 실제 조회·사용 API
+
+| Afterglow 경로 | 정본과 계약 |
+| --- | --- |
+| `GET /api/v1/admin/palimpsest/catalog?source=managed\|hub&q=&limit=&offset=` | Managed는 side-effect-free local SQL, Hub는 원본 human subject의 새 native `/v1/admin/catalog/layers`; 시스템 관리자 목록·상세만 전체 비공개 레이어 조회 허용 |
+| `GET /api/v1/admin/palimpsest/catalog/{id}?source=...` | 실제 부모·루트→직계부모 ancestors·direct children·묶음 참조와 recorded/unrecorded origin. Managed ID와 Hub digest는 별개 namespace |
+| `GET /api/v1/palimpsest/catalog/assets?q=&limit=&offset=` | Native `/v1/catalog/assets`: 현재 native policy로 허용된 공개/site/project/shared leaf의 complete chain. 숨겨진 자식으로 공개 부모를 숨기거나 private 부모를 유출하지 않음 |
+| `GET /api/v1/palimpsest/packages?q=&cursor=` | Native 현재-project package inventory의 이름·태그 substring 검색, namespace·scope·query에 묶인 cursor |
+| `GET /api/v1/palimpsest/catalog/environments?q=&limit=&offset=` | 공개·봉인된 managed profile을 exact artifact snapshot/revision으로 투영. 최신 sealed private artifact 뒤의 이전 public 버전으로 fallback하지 않음 |
+| `POST /api/v1/palimpsest/catalog/environments/{id}/consume` | 명시한 revision·flavor·network·SSH 설정으로 **현재 caller 프로젝트**에 생성; quota·fresh authority·공개 전체 chain을 다시 검증. `202/ready=false`는 준비 성공이 아님 |
+| `GET /api/v1/palimpsest/catalog/environments/consumes/{id}` | 현재 프로젝트의 실제 SQL/journal 상태만 읽으며 provisioning을 시작하거나 재전송하지 않음 |
+| `DELETE /api/v1/palimpsest/catalog/environments/consumes/{id}` | 명시적 정리 요청. Exact owner/marker와 journal 증거로 VM·RO grants·port·upper·FIP의 제거를 관측한 뒤에만 `deleted`. 불명 CREATE는 반복하지 않음 |
+
+검색은 literal 대소문자 무시 부분 일치이고 wildcard를 escape한다. `q`는128자, page limit은100이하다. Native asset pagination은 **SQL candidate leaf 페이지**다. Private/missing/cyclic chain을 제외한 결과가0개여도 `has_more/next_offset`이 있으면 다음 페이지를 열 수 있다. 각 요청은 그 candidate page만 검증하고 depth64 초과를 명시적으로 거부하며 이전 페이지부터 전체 inventory를 재스캔하지 않는다. 표시된 수는 페이지 결과 수이지 전체 수가 아니다.
+
+### 출처는 증거 수준을 보존한다
+
+관리자 route는 catalog를 Dockerfile studio보다 먼저 보여 준다. Managed artifact의 own `build_id`와 exact import artifact/build receipt, Hub의 완료 build output 또는 image-export result가 연결되어야 **빌드 기록 있음 / 이미지 내보내기**로 표시한다. Cached artifact를 참조한 나중 작업은 생성 출처가 아니다. Upload/import가 생성 origin을 보존하지 않은 기존 행은 **출처 미확인·unrecorded**이며, 단지 build link가 없다는 이유로 가져온 레이어라고 단정하지 않는다. Raw recipe·Dockerfile 본문·내부 경로·credential은 catalog DTO에 포함하지 않는다. 관리자 전체 visibility는 현재 작업 프로젝트에 따라 바뀌지 않는 public/site/shared/private 값이다.
+
+### 로컬과 클라우드의 사용 가능성은 별개다
+
+- Hub의 `chain_complete`는 부모 관계가 완전하다는 뜻이며 부팅 가능성은 아니다. `local_supported/local_reason`은 visible raw/qcow2 base와 알려진 일치 architecture를 확인한 metadata eligibility다. 실제 bytes 검증·설치된 host/backend·VM readiness는 별도다. `size_bytes`는 포함할 base와 layer의 콘텐츠 합계이며 tar/config/index framing은 포함하지 않는다.
+- Hub 전체 번들은 original SDK의 `palimpsest bundle pull <선택 digest> --include-base --output ./palimpsest-bundle` → `palimpsest run ./palimpsest-bundle --name palimpsest-app`로 이어진다. 사용자가 레이어 digest를 직접 고를 필요는 없으며 UI가 선택한 opaque identity를 명령에 넣는다. 원본 Hub 연결과 로컬 인증은 먼저 설정한다.
+- Private native package는 namespace/이름/선택 버전의 불변 참조로 `palimpsest pull ...@sha256:... --output ./palimpsest-runtime.oci.tar` → **새 native CLI** `palimpsest bundle unpack ./palimpsest-runtime.oci.tar --output ./palimpsest-bundle` → `palimpsest run ...`을 사용한다. Unpack은 standard directory markers만 허용하고 graph/digest를 안전하게 검증·원자적으로 추출한다. `uv tool` 환경과 무관한 system Python import를 안내하지 않는다. 이 명령을 포함한 클라이언트 발행/검증된 source 설치는 별도 선행 조건이며 기존 안내의0.3.5 wheel에 있다고 주장하지 않는다. UI는 `bundle unpack --help` 확인을 명시적으로 요구한다.
+- OCI-image package는 cloud-image/runtime-bundle과 다르며 `oci-root`의 Linux amd64/KVM 제한을 명시한다. Apple Silicon 호환이나 native Hub VM API를 가정하지 않는다. 모호한 multi-root package와 호환되지 않는 base/architecture는 기존 SDK가 거부하며 임의 root를 선택하지 않는다.
+- 브라우저 다운로드는 streaming reader로64MiB 상한과 actor/session/permission body fence를 지킨다. 큰 ML 환경은 CLI 전송으로 안내하고 raw secret을 URL·명령·storage에 넣지 않는다. 임의 resource name은 shell/path로 삽입하지 않는다.
+- 클라우드 생성은 호환되는 published managed 환경만 기존 caller compute/service Manila 분리 runner로 실행한다. Hub/private package를 자동으로 관리형 profile이나 provider 이미지로 위장하지 않는다. Native Hub 등록만으로 Nova materialization이 완료되는 것은 아니며, 동일한 전체 content의 cloud preparation은 운영자 작업이다.
+- Accepted cloud receipt·unknown-outcome lock은 정상 JWT refresh·일시적 권한 확인 장애와 workspace 탭 변경에서 유지하고 권한이 미확인일 때만 숨긴다. Project/user/session 변경은 늦은 결과를 폐기한다. 원래 key issuance/once-only secret은 기존 마스킹·폐기 경계를 유지한다.
+
+Caller NFS consume은 기존 SQL `LayerConsume`과 Redis work journal을 사용하고 assignment/lease를 유지한다. 일반·bulk·admin·MCP VM 삭제와 외부 삭제 사후 정리는 exact captured share/rule/IP 및 caller resource ID·owner/marker를 확인한다. SDK 호출이 drain되기 전에 connection/lease를 해제하지 않는다. Unknown CREATE는 fresh exact 관측으로 존재/부재를 판정하고 재생하지 않으며, 새 명시적 정리 요청의 idempotent DELETE도 같은 exact 자원을 다시 관측한 뒤에만 재제출한다. GET에서는 migration/bootstrap·cloud/SQL 상태 갱신을 하지 않는다. 새 SQL model/schema·운영 IAM 변경은 없다.
+
+**배포 경계:** Afterglow BFF/UI와 matching Palimpsest Hub/client source가 함께 검증되어야 한다. 이 source 변경만으로 이미 실행 중인 Hub API/worker/client가 갱신되었다고 판단하지 않는다. 실제 서비스·DB·SDK/TCP·합성 cloud/browser와 운영 VM/사용자 수용의 범위는 `docs/testing.md`에 분리한다.
+
 ## 4.6. 프로젝트 패키지와 내 접근 키 (`/palimpsest/packages`)
 
-사용자 Palimpsest 메뉴의 **프로젝트 패키지**는 선택한 프로젝트의 **비공개 Hub inventory**다.
-OCI 이미지와 런타임 번들을 조회하며, CLI로 게시한 패키지는 별도 승인 없이 나타난다.
-관리자 `/admin/libraries`의 Dockerfile 빌드·artifact/profile·VM 소비 파이프라인이나 기존 VM 위저드의
-library 카탈로그를 대체하지 않는다. 관리자 화면의 **프로젝트 패키지 / 접근 키** 링크도 이 페이지로 연결된다.
+사용자 Palimpsest 메뉴는 Hub·네이티브 패키지·로컬 가이드 workspace를 연다. 이 절의 **네이티브 패키지**는 선택한 프로젝트의 **비공개 inventory**이며 OCI 이미지·런타임 번들과 CLI로 게시한 패키지를 조회한다. 보호된 administrator/service identity의 native403을 우회하지 않는다. 관리자 `/admin/libraries`의 Dockerfile 빌드·artifact/profile·VM 소비 파이프라인이나 기존 VM 위저드의 library 카탈로그를 대체하지 않는다.
 
 - **목록**: `xl` 이상은 **패키지 / 유형**, **태그 / digest**, **플랫폼**,
   **검증된 크기 / 최근 게시**, **작업**의 다섯 열 표이고, 그 아래는 카드다.
   표의 태그·최근 digest는 앞 19자(`sha256:` + 앞 12자리 hex) 뒤에 `…`를 붙여 줄인다.
   title·카드·상세·복사 값은 전체 digest를 유지한다. 크기는 최신 버전의 검증된 descriptor graph 크기다.
+  검색은 이미 로드된 이름·namespace·태그·digest·플랫폼만 대상으로 하며 서버 전체 검색이 아니다. 다음 cursor가 있으면 검색 결과0건에서도 더 불러오기를 사용할 수 있다.
 - **상세 / 이력**: 버전 이력과 태그 해석, 전체 root digest·플랫폼·게시자/시각·미디어 유형,
   graph/다운로드 크기, 클라이언트 출처 정보와 검증된 descriptor graph를 보여 준다.
   이 root digest는 패키지 버전 식별자이며 위의 단일 `.sqsh` blob digest와 구별한다.
@@ -310,6 +381,7 @@ library 카탈로그를 대체하지 않는다. 관리자 화면의 **프로젝�
   UUID로만 한정하지 않는 opaque 식별자이며 정규화·소문자 변환·하이픈 제거 없이 정확히 비교한다.
 - **내 접근 키**: `/api/v1/palimpsest/package-keys`로 현재 프로젝트에서 **인증된 본인이 소유한 키만**
   발급·목록·폐기한다(프로젝트 소유자/관리자라는 이유로 다른 사용자의 키를 관리하지 않는다).
+  목록에는 secret과 별개인 공개 `key_id` UUID와 복사 동작을 표시한다. 이 값은 native CLI `--username`이며 private key 값이 아니다.
   발급은 `keys_issue`로 제한하며 정확한 패키지 이름 또는 명시적 전체 프로젝트 범위, 패키지/캐시별 읽기·쓰기,
   1–90일 만료를 선택한다. 쓰기 위임에는 `packages_write`가 필요하다. secret은 발급 응답에서 한 번만 표시하고
   브라우저 메모리에만 보관하며, 명시적 닫기·탭/페이지 이동·pagehide·프로젝트 전환·로그아웃에서 화면 상태를 폐기한다.
@@ -320,13 +392,22 @@ library 카탈로그를 대체하지 않는다. 관리자 화면의 **프로젝�
   다시 표시하지 못하게 한다. 같은 project/user의 JWT 갱신 자체는 identity 전환으로 취급하지 않는다.
   공유 전환 상태는 selector의 unmount/remount에도 유지하여 동시 rescope를 막습니다. 전환 중 로그아웃·identity 변경이 있었다면 같은 사용자·프로젝트로 재로그인해도 이전 전환 응답을 적용하지 않고, 동일 identity의 JWT refresh는 허용합니다.
 
+### 프로젝트 package 서비스 등급
+
+Native Palimpsest의 `oslo.policy`와 운영자 `policy.yaml`이 package action을 평가합니다. `palimpsest_admin/editor/user/reader`는 독립 role로 직접 사용하며 상속 leaf 또는 native member/reader를 추가 생성·요구하지 않습니다. 기본 세부 grant에서 `palimpsest-inventory_reader`는 metadata/manifest, `palimpsest-download_user`는 package/layer/blob 다운로드, `palimpsest-publish_editor`는 게시·tag·build-cache 쓰기, `palimpsest-keys_editor`는 본인 키 발급, `palimpsest-keys_admin`은 본인 키 폐기를 허용합니다. 운영자는 action별로 override할 수 있지만 project/namespace/package·user ownership과 machine/key ceiling은 유지됩니다.
+
+키의 요청 actions는 발급자의 현재 native 정책에서 허용한 download/publish의 부분집합이어야 합니다. Publish-only 키는 download 권한을 얻지 않으며 현재 owner 권한·policy 변경은 기존 키·다운로드 ticket 사용에도 반영됩니다. Project 서비스 admin이나 package key로 verified human system-only builder/GC·삭제 경계 또는 OpenStack VM 실행 권한을 얻지 않습니다.
+
+같은 user/project의 JWT 갱신이나 permission directory 장애는 확정 회수가 아닙니다. 기존 목록·초안·일회성 secret은 메모리에 유지하고 secret은 숨긴 뒤 현재 keys/action 권한이 복구되면 다시 표시합니다. 발급/위임 leaf의 확정 회수는 secret과 진행 중 발급 epoch를 폐기하므로 권한 재부여만으로 되살아나지 않습니다. 그 외 명시적 닫기·탭/페이지 이동·scope 전환의 기존 폐기 규칙은 유지합니다.
+
+
 브라우저 package 경로는 단일 Bearer access JWT만 받고 `ppk_v1_` 키와 `X-Auth-Token` 입력은 거부한다.
 BFF는 JWT·세션·선택 프로젝트의 정확한 project/user ID를 대조하고 원본 세션 Keystone subject token을 Hub에
 전달한다. 이 경로는 token exchange·admin override·project rescope·세션 token/scope 재작성을 하지 않는다.
 일반 ProjectSelector의 프로젝트 전환은 별도 인증 동작이며, 패키지 요청이 scope를 바꾸는 것과 구별한다.
 namespace 등록·키 소유권/위임 권한의 최종 인가는 Hub가 수행하고, Afterglow는 성공 응답의 소유권을 대조한다.
 
-일반 JWT의 `/api/v1/palimpsest/hub/...` catch-all은 기존 root/health·layers·images·image-exports·uploads·bundles·builds만 허용합니다. Native projects·keys·cache control과 `/auth/me`는 token exchange·rescope·upstream 호출 전에 403으로 거부합니다. Native browser 작업은 위 dedicated BFF를 사용하고, 기존 unauthenticated export-ticket 다운로드는 유지합니다.
+일반 JWT의 `/api/v1/palimpsest/hub/...` catch-all은 기존 root/health·layers·images·image-exports·uploads·bundles·builds와 읽기 전용 `/me`만 허용합니다. `/me`는 검증된 시스템 관리자 또는 현재 Palimpsest service 권한으로 제한됩니다. Native projects·keys·cache control과 `/auth/me`는 token exchange·rescope·upstream 호출 전에403으로 거부합니다. Native browser 작업은 위 dedicated BFF를 사용하고 기존 unauthenticated export-ticket 다운로드는 유지합니다.
 
 Native CLI key gateway는 단일 `Bearer ppk_v1_…`와 method/path allowlist를 사용합니다. 단일 `X-Project-Id`는 Hub로 그대로 전달해 key의 실제 scope와 대조하며, 같은 값의 중복 헤더도 401로 거부합니다. Browser JWT·Keystone 자격을 이 경로와 혼용하지 않습니다. 두 package transport는 명시적으로 설정된 trusted internal Hub URL만 사용하고 redirect 없이 `private, no-store`로 응답합니다. HTTPS는 `os_cacert` 또는 시스템 CA로 항상 검증하며 `os_insecure`로 비활성화하지 않습니다. CA/client 초기화나 transport 오류는 자격·내부 예외를 노출하지 않고 503으로 반환합니다.
 
@@ -336,6 +417,17 @@ Native CLI key gateway는 단일 `Bearer ppk_v1_…`와 method/path allowlist를
 `frontend/src/lib/stores/palimpsestPackagesController.svelte.ts`, `frontend/src/lib/api/palimpsestPackages.ts`,
 `backend/app/api/palimpsest/{packages,package_keys}.py`와 독립 Hub의 package registry/config.
 이 절은 현재 소스 계약을 설명하며 운영 환경의 실시간 검증 결과를 주장하지 않는다.
+
+## 4.7. 로컬 사용 가이드
+
+페이지의 가이드는 `uv tool install --python 3.11 "palimpsest-client==0.3.5"`와 version 확인, macOS Apple Silicon의 Lima/VZ·Linux KVM·Windows의 지원 경계를 설명한다. CLI 설치만으로 VM prerequisites가 설치되거나 Hub 서버를 설치하는 것은 아니다. Afterglow browser JWT, 원본 Keystone token, native package key는 다른 자격이며 URL·명령 인자·화면/공유 파일에 secret을 넣지 않는다.
+
+복사한 SDK 명령은 사용자의 private `./clouds.yaml`에서 지정 cloud를 읽고 HTTPS·`verify=True`·`insecure=False`로 원본 계정을 인증한다. 선택 프로젝트와 SDK token의 project를 비교하고 token은 출력/파일 저장하지 않고 같은 child 환경에만 넘긴다. 기존 `PALIMPSEST_PACKAGE_KEY`를 제거해 자격 도메인을 혼용하지 않는다. Legacy `image/layer ls/pull`은 `PALIMPSEST_PROJECT_ID`로 scope되지 않으므로 bounded/no-redirect Hub `/v1/me`의 default user/project도 원본 access와 대조한다. 불일치하면 실행하지 말고 project-scoped local web action을 선택한다.
+
+원격 inventory는 `palimpsest image ls --limit 20`/`palimpsest layer ls --limit 20`, 다운로드는 실제 canonical digest의 `image/layer pull`과 `--output ./downloads`다. `--output`은 디렉터리이며 handler가 digest 기반 파일명을 만든다. `palimpsest store ls --kind image`와 `palimpsest ps`는 로컬 상태다. 기본 `palimpsest web`은 foreground·read-only이고 종료 시 서버도 끝난다. 원격 다운로드 등 제어는 같은 SDK subprocess에서 명시적으로 선택한 `web --allow-control`을 사용해야 하며 Afterglow의 원격 작업 상태와 로컬 VM 상태를 동일시하지 않는다.
+
+Native package login은 검증된 `package_authority`·namespace와 **명시적으로 확인한 같은 HTTPS authority의 API base**를 요구한다. Authority만으로 `/api/v1/palimpsest/hub`나 `/v1`을 추측하지 않는다. IPv6 authority도 shell quote하며 `registry add ... && palimpsest login --registry dmslab --username <공개 key_id>`로 실행한다. 기존 alias가 있으면 add 실패 뒤 login하지 않고 설정을 확인한다. 키 값은 CLI private prompt/승인된 helper로 제공하며 snippet에 넣지 않는다. Native 보호 identity 정책과 발급자·scope·action 검사는 별도로 유지한다.
+
 
 ## 5. OverlayFS 제약 (변하지 않는 규칙)
 

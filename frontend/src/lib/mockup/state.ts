@@ -1,53 +1,116 @@
+import type { ApplicationCredential } from '$lib/types/adminCredential';
+import type { FileStorage } from '$lib/types/fileStorage';
+import type { VolumeSnapshot } from '$lib/types/volume';
+import type { DbBackup, DbInstance } from '$lib/types/database';
+import type { Cluster } from '$lib/types/cluster';
+import type { Keypair } from '$lib/types/keypair';
+import type { SecurityGroup } from '$lib/types/securityGroup';
+import type { SecretInfo } from '$lib/api/secrets';
+import type { VolumeBackup } from '$lib/types/volume';
+import type { AnnouncementAdmin } from '$lib/types/announcements';
+import type { Flavor, FlavorOption } from '$lib/types/flavor';
+import type { PortInfo } from '$lib/types/networks';
+import type { Group } from '$lib/types/adminGroup';
+import type { ZunContainer } from '$lib/types/zunContainer';
+import type { SwiftContainer } from '$lib/types/objectStorage';
 import type { Instance } from '$lib/types/compute';
-import type { AdminVolume, AdminVolumeDetail, AdminVolumeStatusSummary, Volume, VolumeDeleteDiagnostic } from '$lib/types/volume';
+import type { AdminVolume, AdminVolumeDetail, Volume, VolumeDeleteDiagnostic } from '$lib/types/volume';
 import type { DashboardQuotas } from '$lib/types/quotas';
 import type { TopologyData, TopologyTraffic } from '$lib/types/topology';
 import type { K3sCluster } from '$lib/types/k3s';
-import type { Overview, ProjectUsage, VersionInfo } from '$lib/types/adminOverview';
+import type { Overview, DomainUsage, VersionInfo } from '$lib/types/adminOverview';
 import type { Project } from '$lib/stores/auth';
 import type { AdminInstance, TsPoint } from '$lib/types/adminInstance';
 import type { EndpointGroup, NetworkAgent, Service, StoragePool } from '$lib/types/adminServices';
-import type { User } from '$lib/types/common';
+import type { SwiftContainer as OwnedSwiftContainer, User } from '$lib/types/common';
 import type { ZunContainerDetail } from '$lib/types/zunContainer';
 import type { MonitoringSummary } from '$lib/components/admin/monitoring/MonitoringSummaryTab.svelte';
+import type { McpClientObservation } from '$lib/components/account/McpAccessSection.svelte';
+import type { ComputePool } from '$lib/api/computePools';
+import type { FlavorAutomationStatus, FlavorAutomationPolicy } from '$lib/api/flavorAutomation';
+import type { AdminDomain } from '$lib/api/domains';
 
 const NOW = '2026-07-09T00:00:00Z';
 const PROJECT_ID = 'mock-project-1';
+
+// Identity group of the mock domain with its member user ids; seed groups are fixtures the tutorial never deletes.
+export type MockAdminGroup = Group & { member_ids: string[]; seed: boolean };
+// Keystone role row as stored by the roles fixture; links and flags are derived per read like the backend catalog.
+export interface MockAdminRole { id: string; name: string; description: string; domain_id: string | null; implied_role_ids: string[]; seed: boolean }
+// Identity domain row; seed domains are fixtures the tutorial never edits.
+export type MockAdminDomain = AdminDomain & { seed: boolean };
 
 interface MockMcpAccessRecord {
 	id: string;
 	grant_id: string;
 	name: string;
+	owner_project_id: string;
+	owner_project_name: string;
 	source: 'personal_token' | 'oauth';
 	access_level: 'read' | 'manage';
+	project_scope: 'current' | 'selected' | 'all';
+	project_ids: string[];
+	projects: { id: string; name: string }[];
 	status: 'active' | 'revoked';
 	visible_prefix: string | null;
 	issued_at: string | null;
-	expires_at: string;
+	expires_at: string | null;
 	last_used_at: string | null;
 	revoked_at: string | null;
 	is_lumen_default: boolean;
+	client_observations: McpClientObservation[];
 }
 
 interface MockupState {
+	computePools: Record<string, ComputePool>;
+	flavorAutomation: FlavorAutomationStatus;
+	flavorAutomationPolicy: FlavorAutomationPolicy;
 	projects: Project[];
 	selectedProjectId: string;
 	tutorialStatuses: Record<string, 'completed' | 'dismissed'>;
 	mcpAccess: {
 		personalTokens: MockMcpAccessRecord[];
 		oauthGrants: MockMcpAccessRecord[];
+		lumenDefaults: Record<string, string[]>;
+		cloudApprovals: Record<string, { access_level: 'read' | 'manage'; expires_at: string }>;
 	};
 	instances: Instance[];
 	volumes: Volume[];
+	objectContainers: SwiftContainer[];
+	objectTrash: SwiftContainer[];
+	// Buckets in the administrator's own project account (admin profile); soft deletes keep the row with is_deleted.
+	adminObjectContainers: OwnedSwiftContainer[];
+	keypairs: Keypair[];
+	securityGroups: SecurityGroup[];
+	containers: ZunContainer[];
+	adminApplicationCredentials: ApplicationCredential[];
+	fileShares: FileStorage[];
+	volumeSnapshots: VolumeSnapshot[];
+	dbInstances: DbInstance[];
+	dbBackups: DbBackup[];
+	magnumClusters: Cluster[];
+	secrets: SecretInfo[];
+	volumeBackups: VolumeBackup[];
+	adminAnnouncements: AnnouncementAdmin[];
+	adminFlavors: Flavor[];
+	composedFlavors: FlavorOption[];
+	// Unbound ports created on the admin ports page; device-owned ports are derived from topology.
+	adminPorts: PortInfo[];
+	// IDs of users created on the admin users page; they live in admin.users and only these are deletable.
+	adminCreatedUserIds: string[];
+	adminGroups: MockAdminGroup[];
+	adminRoles: MockAdminRole[];
+	adminDomains: MockAdminDomain[];
 	k3sClusters: K3sCluster[];
 	topology: TopologyData;
 	traffic: TopologyTraffic;
 	quotas: DashboardQuotas;
 	admin: {
 		overview: Overview;
-		projects: ProjectUsage[];
+		domains: DomainUsage[];
 		version: VersionInfo;
-		notifications: { severity: string; message: string; target: string; href: string }[];
+		notifications: { notifications: { type: 'error' | 'resource' | 'k3s' | 'network'; severity: 'high' | 'warning' | 'info'; message: string; count: number; available?: boolean }[]; total: number };
+		recentEvents: { id: number; created_at: string; username: string; project_id: string; user_id: string; service: string; page: string; source: string; resource_type: string; resource_id: string; resource_name: string; action: string; status: 'started' | 'success' | 'failed'; error_message: string | null }[];
 		identitySummary: {
 			user_count: number;
 			project_count: number;
@@ -61,7 +124,6 @@ interface MockupState {
 		instanceTimeseries: TsPoint[];
 		hypervisors: { id: string; name: string }[];
 		volumes: AdminVolume[];
-		volumeStatusSummary: AdminVolumeStatusSummary;
 		volumeTimeseries: TsPoint[];
 		volumeDetails: Record<string, AdminVolumeDetail>;
 		volumeDeleteDiagnostics: Record<string, VolumeDeleteDiagnostic>;
@@ -100,6 +162,7 @@ interface MockupState {
 			storage_pools: StoragePool[];
 		};
 		users: User[];
+		systemAdminIds: string[];
 		userActivity: { id: number; created_at: string; username: string; action: string; resource_name: string | null; status: string }[];
 	};
 }
@@ -109,6 +172,7 @@ function instance(id: string, name: string, status: string, fixed: string, float
 		id,
 		name,
 		status,
+		project_id: PROJECT_ID,
 		image_name: 'Ubuntu 24.04 LTS',
 		flavor_name: flavor,
 		ip_addresses: [
@@ -127,6 +191,7 @@ function instance(id: string, name: string, status: string, fixed: string, float
 }
 
 function seedState(): MockupState {
+	const usageExpiry = new Date(Math.max(Date.now(), Date.parse(NOW)) + 5 * 86_400_000).toISOString();
 	const instances = [
 		instance('mock-instance-1', 'sample-project-alpha', 'ACTIVE', '192.0.2.24', '203.0.113.216', 'cpu.8c_32g'),
 		instance('mock-instance-2', 'sample-project-beta', 'ACTIVE', '192.0.2.25', '203.0.113.221', 'cpu.4c_8g'),
@@ -137,11 +202,13 @@ function seedState(): MockupState {
 		instance('mock-instance-7', 'sample-database', 'ACTIVE', '192.0.2.71', null, 'cpu.4c_16g'),
 		instance('mock-instance-8', 'sample-observer', 'SHUTOFF', '192.0.2.72', '203.0.113.230', 'cpu.2c_4g'),
 	];
+	instances[0].usage_expires_at = usageExpiry;
+	instances[0].last_boot_at = '2026-07-09T04:20:00Z';
 
 	const networks = [
-		{ id: 'mock-net-private', name: 'sample-private', status: 'ACTIVE', is_external: false, is_shared: false, project_id: PROJECT_ID, mtu: 1450, subnet_details: [{ id: 'mock-subnet-private', name: 'sample-private-subnet', cidr: '192.0.2.0/24', gateway_ip: '192.0.2.1', dhcp_enabled: true }] },
-		{ id: 'mock-net-data', name: 'sample-data', status: 'ACTIVE', is_external: false, is_shared: true, project_id: PROJECT_ID, mtu: 1450, subnet_details: [{ id: 'mock-subnet-data', name: 'sample-data-subnet', cidr: '198.51.100.0/24', gateway_ip: '198.51.100.1', dhcp_enabled: true }] },
-		{ id: 'mock-net-public', name: 'sample-external', status: 'ACTIVE', is_external: true, is_shared: true, project_id: null, mtu: 1500, subnet_details: [{ id: 'mock-subnet-public', name: 'sample-external-subnet', cidr: '203.0.113.0/24', gateway_ip: '203.0.113.1', dhcp_enabled: false }] },
+		{ id: 'mock-net-private', name: 'sample-private', status: 'ACTIVE', is_external: false, is_shared: false, project_id: PROJECT_ID, mtu: 1450, subnet_details: [{ id: 'mock-subnet-private', name: 'sample-private-subnet', cidr: '192.0.2.0/24', ip_version: 4, gateway_ip: '192.0.2.1', dhcp_enabled: true }] },
+		{ id: 'mock-net-data', name: 'sample-data', status: 'ACTIVE', is_external: false, is_shared: true, project_id: PROJECT_ID, mtu: 1450, subnet_details: [{ id: 'mock-subnet-data', name: 'sample-data-subnet', cidr: '198.51.100.0/24', ip_version: 4, gateway_ip: '198.51.100.1', dhcp_enabled: true }] },
+		{ id: 'mock-net-public', name: 'sample-external', status: 'ACTIVE', is_external: true, is_shared: true, project_id: null, mtu: 1500, subnet_details: [{ id: 'mock-subnet-public', name: 'sample-external-subnet', cidr: '203.0.113.0/24', ip_version: 4, gateway_ip: '203.0.113.1', dhcp_enabled: false }] },
 	];
 
 	const routers = [
@@ -167,14 +234,14 @@ function seedState(): MockupState {
 	];
 
 	const adminInstances: AdminInstance[] = [
-		{ id: 'mock-instance-1', name: 'sample-project-alpha', status: 'ACTIVE', project_id: PROJECT_ID, user_id: 'mock-user-1', flavor: 'cpu.8c_32g', host: 'sample-hypervisor-a', created_at: '2026-07-02T08:30:00Z' },
+		{ id: 'mock-instance-1', name: 'sample-project-alpha', status: 'ACTIVE', project_id: PROJECT_ID, user_id: 'mock-user-1', flavor: 'cpu.8c_32g', host: 'sample-hypervisor-a', created_at: '2026-07-02T08:30:00Z', usage_expires_at: usageExpiry },
 		{ id: 'mock-instance-4', name: 'sample-ml-notebook', status: 'SHUTOFF', project_id: 'mock-project-2', user_id: 'mock-user-2', flavor: 'gpu.8c_64g_a10', host: 'sample-hypervisor-gpu', created_at: '2026-07-04T12:00:00Z' },
 		{ id: 'mock-instance-6', name: 'sample-batch-worker', status: 'ERROR', project_id: 'mock-project-3', user_id: 'mock-user-3', flavor: 'cpu.4c_8g', host: 'sample-hypervisor-b', created_at: '2026-07-08T21:10:00Z', fault: 'Sample scheduler retry exhausted' },
 	];
 	const adminVolumes: AdminVolume[] = [
-		{ id: 'mock-admin-volume-available', name: 'sample-dataset-ready', status: 'available', size: 200, project_id: PROJECT_ID, project_name: 'sample-project-alpha', created_at: '2026-07-01T10:00:00Z', bootable: false },
-		{ id: 'mock-admin-volume-in-use', name: 'sample-notebook-root', status: 'in-use', size: 120, project_id: 'mock-project-2', project_name: 'sample-project-beta', created_at: '2026-07-03T11:30:00Z', bootable: true },
-		{ id: 'mock-admin-volume-error', name: 'sample-recovery-volume', status: 'error', size: 80, project_id: 'mock-project-3', project_name: 'sample-ci-runner', created_at: '2026-07-06T16:45:00Z', bootable: false },
+		{ id: 'mock-admin-volume-available', name: 'sample-dataset-ready', status: 'available', size: 200, project_id: PROJECT_ID, project_name: 'sample-project-alpha', domain_id: 'mock-domain', domain_name: 'Demo', owner_status: 'known', volume_type: 'ceph-ssd', created_at: '2026-07-01T10:00:00Z', bootable: false },
+		{ id: 'mock-admin-volume-in-use', name: 'sample-notebook-root', status: 'in-use', size: 120, project_id: 'mock-project-2', project_name: 'sample-project-beta', domain_id: 'mock-domain', domain_name: 'Demo', owner_status: 'known', volume_type: 'ceph-ssd', created_at: '2026-07-03T11:30:00Z', bootable: true },
+		{ id: 'mock-admin-volume-error', name: 'sample-recovery-volume', status: 'error', size: 80, project_id: 'mock-project-3', project_name: 'sample-ci-runner', domain_id: 'mock-domain', domain_name: 'Demo', owner_status: 'known', volume_type: 'ceph-ssd', created_at: '2026-07-06T16:45:00Z', bootable: false },
 	];
 	const baseImage = {
 		id: 'fixture-image-ubuntu',
@@ -218,21 +285,35 @@ function seedState(): MockupState {
 	];
 
 	return {
+		computePools: {},
+		flavorAutomation: { enabled: false, revision: 0, last_run: null, status: 'disabled', error: null, readiness: { verified: true, reason: 'Synthetic tutorial policy only; no native cloud qualification or writes.' }, items: [], diagnostics: [{ code: 'synthetic_fixture', message: 'Tutorial fixture; no native deployment qualification or cloud writes.' }] },
+		flavorAutomationPolicy: { revision: 0, gpu_profiles: [], hosts: [
+			{ id: 'mock-host-down', name: 'sample-compute-down', removed: false, observed_at: NOW, state: 'down', status: 'disabled', cpu: { total: 32 }, ram: { total: 131072 }, gpu: { CUSTOM_PCI_10DE_2504: 2 } },
+			{ id: 'mock-host-missing', name: 'sample-compute-missing', removed: false, observed_at: NOW, state: 'missing', cpu: { total: 16 }, ram: { total: 65536 }, gpu: {} },
+			{ id: 'mock-host-removed', name: 'sample-compute-removed', removed: true, observed_at: NOW, state: 'up', cpu: { total: 16 }, ram: { total: 65536 }, gpu: { CUSTOM_PCI_10DE_2684: 1 } }
+		] },
 		projects: [
-			{ id: PROJECT_ID, name: 'sample-project-alpha', description: '튜토리얼 기본 프로젝트', domain_name: 'Sample Research Org', last_accessed_at: '2026-07-08T23:00:00Z' },
-			{ id: 'mock-project-2', name: 'sample-project-beta', description: 'GPU 워크로드 데모', domain_name: 'Sample Research Org', last_accessed_at: '2026-07-08T12:30:00Z' },
-			{ id: 'mock-project-3', name: 'sample-ci-runner', description: 'CI runner demo', domain_name: 'Sample Research Org', last_accessed_at: '2026-07-07T18:00:00Z' },
+			{ id: PROJECT_ID, name: 'sample-project-alpha', description: '튜토리얼 기본 프로젝트', domain_name: 'Demo', last_accessed_at: '2026-07-08T23:00:00Z' },
+			{ id: 'mock-project-2', name: 'sample-project-beta', description: 'GPU 워크로드 데모', domain_name: 'Demo', last_accessed_at: '2026-07-08T12:30:00Z' },
+			{ id: 'mock-project-3', name: 'sample-ci-runner', description: 'CI runner demo', domain_name: 'Demo', last_accessed_at: '2026-07-07T18:00:00Z' },
 		],
 		selectedProjectId: PROJECT_ID,
 		tutorialStatuses: {},
 		mcpAccess: {
+			lumenDefaults: { [PROJECT_ID]: ['mock-mcp-token-lumen'] },
+			cloudApprovals: {},
 			personalTokens: [
 				{
 					id: 'mock-mcp-token-lumen',
 					grant_id: 'mock-mcp-grant-lumen',
 					name: 'Lumen',
+					owner_project_id: PROJECT_ID,
+					owner_project_name: 'sample-project-alpha',
 					source: 'personal_token',
 					access_level: 'read',
+					project_scope: 'current',
+					project_ids: [PROJECT_ID],
+					projects: [{ id: PROJECT_ID, name: 'sample-project-alpha' }],
 					status: 'active',
 					visible_prefix: 'mcp_mock_lumen_',
 					issued_at: NOW,
@@ -240,6 +321,10 @@ function seedState(): MockupState {
 					last_used_at: '2026-07-08T18:30:00Z',
 					revoked_at: null,
 					is_lumen_default: true,
+					client_observations: [
+						{ client_name: 'Lumen', client_version: '1.0', product: 'Lumen', kind: 'agent', identity_source: 'client_info', browser: null, os: null, first_seen_at: '2026-07-06T12:00:00Z', last_seen_at: '2026-07-08T18:30:00Z' },
+						{ client_name: null, client_version: null, product: null, kind: 'unknown', identity_source: 'unknown', browser: null, os: null, first_seen_at: '2026-07-07T09:00:00Z', last_seen_at: '2026-07-08T12:00:00Z' },
+					],
 				},
 			],
 			oauthGrants: [
@@ -247,8 +332,13 @@ function seedState(): MockupState {
 					id: 'mock-mcp-oauth-desktop',
 					grant_id: 'mock-mcp-oauth-grant-desktop',
 					name: 'Desktop MCP client',
+					owner_project_id: PROJECT_ID,
+					owner_project_name: 'sample-project-alpha',
 					source: 'oauth',
 					access_level: 'read',
+					project_scope: 'selected',
+					project_ids: [PROJECT_ID, 'mock-project-2'],
+					projects: [{ id: PROJECT_ID, name: 'sample-project-alpha' }, { id: 'mock-project-2', name: 'sample-project-beta' }],
 					status: 'active',
 					visible_prefix: null,
 					issued_at: '2026-07-06T12:00:00Z',
@@ -256,13 +346,54 @@ function seedState(): MockupState {
 					last_used_at: '2026-07-08T16:15:00Z',
 					revoked_at: null,
 					is_lumen_default: false,
+					client_observations: [
+						{ client_name: 'Desktop MCP client', client_version: '2.1', product: 'Desktop MCP client', kind: 'agent', identity_source: 'client_info', browser: null, os: 'macOS 15', first_seen_at: '2026-07-06T12:00:00Z', last_seen_at: '2026-07-08T16:15:00Z' },
+						{ client_name: null, client_version: null, product: 'Chrome', kind: 'browser', identity_source: 'user_agent', browser: 'Chrome 138', os: 'Windows 11', first_seen_at: '2026-07-07T10:00:00Z', last_seen_at: '2026-07-08T14:00:00Z' },
+						{ client_name: null, client_version: null, product: null, kind: 'unknown', identity_source: 'unknown', browser: null, os: null, first_seen_at: '2026-07-07T14:00:00Z', last_seen_at: '2026-07-08T10:00:00Z' },
+					],
 				},
 			],
 		},
 		instances,
+		objectContainers: [{ name: 'sample-artifacts', count: 12, bytes: 734003200 }],
+		objectTrash: [],
+		adminObjectContainers: [],
+		keypairs: [{ name: 'demo-keypair', fingerprint: 'd4:1f:3a:9c:52:7e:08:b1:6d:2a:94:c3:5f:e0:17:8b', type: 'ssh' }],
+		securityGroups: [{ id: 'mock-sg-default', name: 'default', description: 'Mock default SG', rules: [{ id: 'mock-rule-ssh', direction: 'ingress', protocol: 'tcp', port_range_min: 22, port_range_max: 22, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' }, { id: 'mock-rule-v6', direction: 'egress', protocol: null, port_range_min: null, port_range_max: null, remote_ip_prefix: '::/0', remote_group_id: null, ethertype: 'IPv6' }] }],
+		containers: [],
+		adminApplicationCredentials: [{ id: 'mock-app-cred-1', domain_id: 'mock-domain', user_id: 'mock-admin-1', name: 'ci-deploy', description: 'Sample CI deployment credential', project_id: 'mock-admin-project', expires_at: '2027-01-31T00:00:00.000Z', unrestricted: false, roles: [{ id: 'mock-role-member', name: 'member' }] }],
+		fileShares: [{ id: 'mock-share-1', name: 'demo-dataset', status: 'available', size: 200, share_proto: 'CEPHFS', export_locations: ['192.0.2.10:6789:/volumes/demo-dataset'], metadata: {}, project_id: PROJECT_ID, created_at: NOW, is_public: false, library_name: null, library_version: null, built_at: null, progress: '100%', user_id: 'mock-user-1', user_name: 'demo-user', access_rules_status: 'active', host: 'sample-manila-host', availability_zone: 'nova', share_type_name: 'cephfs', share_network_id: null, export_location_details: [{ path: '192.0.2.10:6789:/volumes/demo-dataset', preferred: true, share_instance_id: null }] }],
+		volumeSnapshots: [{ id: 'mock-volume-snapshot-1', name: 'root-disk-before-upgrade', status: 'available', volume_id: 'mock-volume-1', size: 80, description: '', created_at: '2026-07-08T20:00:00Z', project_id: PROJECT_ID }],
+		dbInstances: [{ id: 'mock-trove-instance-1', name: 'sample-customer-mysql', status: 'ACTIVE', datastore: { type: 'mysql', version: '8.0' }, flavor_id: '101', flavor_ram: 2048, flavor_vcpus: 2, size: 20, created_at: NOW, hostname: 'sample-customer-mysql.internal', ip: '192.0.2.41', ips: ['192.0.2.41'], address_map: { private: ['192.0.2.41'] }, volume_used: 4.25 }],
+		dbBackups: [{ id: 'mock-trove-backup-1', name: 'sample-customer-mysql-weekly', description: 'Seeded weekly backup', status: 'COMPLETED', instance_id: 'mock-trove-instance-1', size: 0.42, created_at: '2026-07-08T21:00:00Z', datastore: { type: 'mysql', version: '8.0' } }],
+		magnumClusters: [{ id: 'mock-magnum-cluster-1', name: 'sample-magnum-k8s', status: 'CREATE_COMPLETE', status_reason: null, cluster_template_id: 'mock-magnum-template-k8s', master_count: 1, node_count: 2, api_address: 'https://192.0.2.70:6443', coe_version: 'v1.30.4', keypair: null, create_timeout: null, created_at: NOW, updated_at: NOW, stack_id: 'mock-magnum-cluster-1-stack' }],
+		secrets: [{ id: 'mock-secret-api', name: 'tutorial-api-password', secret_type: 'passphrase', status: 'ACTIVE', algorithm: null, bit_length: null, mode: null, created: NOW, expires: null, content_types: { default: 'text/plain' }, system_managed: false }, { id: 'mock-secret-cert', name: 'tutorial-tls-certificate', secret_type: 'certificate', status: 'ACTIVE', algorithm: null, bit_length: null, mode: null, created: NOW, expires: '2026-12-31T23:59:59Z', content_types: { default: 'application/pkix-cert' }, system_managed: true }],
+		volumeBackups: [{ id: 'mock-backup-1', name: 'scratch-weekly', description: null, volume_id: 'mock-volume-2', status: 'available', size: 200, created_at: '2026-07-08T22:00:00Z', is_incremental: false, has_dependent_backups: false }],
+		adminAnnouncements: [{ id: 1, created_at: '2026-07-08T09:00:00Z', updated_at: '2026-07-08T09:00:00Z', created_by_user_id: 'mock-admin-1', created_by_username: 'demo-admin', title: 'Scheduled storage maintenance', body: 'Ceph storage nodes are patched on Saturday 02:00-04:00 UTC.', severity: 'warning', target_type: 'all', target_id: null, starts_at: null, ends_at: null, is_active: true }],
+		adminFlavors: [
+			{ id: 'mock-managed-cpu-4', name: 'cpu.4c_8g', vcpus: 4, ram: 8192, disk: 0, is_public: false, description: 'Synthetic managed shape; native publication unverified.', is_gpu: false, gpu_count: 0, gpu_primary_aliases: [], frontend_visible: true, extra_specs: { 'afterglow:managed_by': 'domain-compute-v1', 'afterglow:access_mode': 'domain_quota', 'afterglow:frontend_visible': 'true' } },
+			{ id: 'mock-flavor-small', name: 'sample.2c_4g', vcpus: 2, ram: 4096, disk: 40, is_public: true, description: null, is_gpu: false, gpu_count: 0, gpu_primary_aliases: [], frontend_visible: true, extra_specs: {} },
+		],
+		composedFlavors: [],
+		adminPorts: [],
+		adminCreatedUserIds: [],
+		adminGroups: [
+			{ id: 'mock-group-researchers', name: 'sample-researchers', description: 'Sample research team', domain_id: 'mock-domain', created_at: '2026-06-12T00:00:00Z', member_ids: ['mock-user-2'], seed: true },
+			{ id: 'mock-group-operators', name: 'sample-operators', description: 'Sample platform operators', domain_id: 'mock-domain', created_at: '2026-06-02T00:00:00Z', member_ids: ['mock-user-1'], seed: true },
+		],
+		adminRoles: [
+			{ id: 'mock-role-admin', name: 'admin', description: '', domain_id: null, implied_role_ids: ['mock-role-manager'], seed: true },
+			{ id: 'mock-role-manager', name: 'manager', description: '', domain_id: null, implied_role_ids: ['mock-role-member'], seed: true },
+			{ id: 'mock-role-member', name: 'member', description: '', domain_id: null, implied_role_ids: ['mock-role-reader'], seed: true },
+			{ id: 'mock-role-reader', name: 'reader', description: '', domain_id: null, implied_role_ids: [], seed: true },
+			{ id: 'mock-role-project-member', name: 'project_member', description: 'Sample project member role', domain_id: null, implied_role_ids: ['mock-role-member'], seed: true },
+			{ id: 'mock-role-ops-audit', name: 'ops-audit_reader', description: 'Sample read-only audit role', domain_id: null, implied_role_ids: [], seed: true },
+			{ id: 'mock-role-retired-lumen', name: 'lumen_reader', description: 'Former Lumen service role', domain_id: null, implied_role_ids: [], seed: true },
+		],
+		adminDomains: [{ id: 'mock-domain', name: 'Demo', enabled: true, description: '', seed: true }],
 		volumes: [
-			{ id: 'mock-volume-1', name: 'root-disk', status: 'in-use', size: 80, volume_type: 'ceph-ssd', attachments: [{ server_id: 'mock-instance-1', device: '/dev/vda' }], bootable: true },
-			{ id: 'mock-volume-2', name: 'scratch', status: 'available', size: 200, volume_type: 'ceph-ssd', attachments: [], bootable: false },
+			{ id: 'mock-volume-1', name: 'root-disk', status: 'in-use', size: 80, volume_type: 'ceph-ssd', attachments: [{ server_id: 'mock-instance-1', device: '/dev/vda' }], bootable: true, created_at: '2026-07-02T08:30:00Z' },
+			{ id: 'mock-volume-2', name: 'scratch', status: 'available', size: 200, volume_type: 'ceph-ssd', attachments: [], bootable: false, created_at: '2026-07-08T21:10:00Z' },
 		],
 		k3sClusters: [
 			{ id: 'mock-k3s-1', name: 'sample-cluster-alpha', status: 'ACTIVE', status_reason: null, server_vm_id: 'mock-instance-1', agent_vm_ids: ['mock-instance-2', 'mock-instance-3'], agent_count: 2, api_address: 'https://192.0.2.24:6443', server_ip: '192.0.2.24', network_id: 'mock-net-private', key_name: 'sample-keypair', k3s_version: 'v1.30.4+k3s1', created_at: NOW, updated_at: NOW, deleted_at: null, deleted_by_user_id: null, deleted_reason: null, master_count: 1, stampede_enabled: true },
@@ -297,23 +428,29 @@ function seedState(): MockupState {
 		},
 		quotas: {
 			compute: { instances: { limit: 30, in_use: 8 }, cores: { limit: 128, in_use: 36 }, ram: { limit: 262144, in_use: 86016 } },
+			native_compute: { instances: { limit: 30, in_use: 8 }, cores: { limit: 128, in_use: 36 }, ram: { limit: 262144, in_use: 86016 } },
 			storage: { volumes: { limit: 60, in_use: 14 }, gigabytes: { limit: 8000, in_use: 1250 } },
 			network: { floatingip: { limit: 16, in_use: 3 } },
 			file_storage: { shares: { limit: 12, in_use: 4 }, gigabytes: { limit: 4096, in_use: 780 } },
+			database: { instances_count: null },
+			object_storage: null,
+			unavailable_sections: ['database', 'object_storage'],
+			disabled_sections: [],
 		},
 		admin: {
-			overview: { hypervisor_count: 7, running_vms: 46, gpu_instances: 8, instance_stats: { total: 58, active: 46, shutoff: 9, error: 3, other: 0 }, vcpus: { total: 768, allowed: 620, used: 312 }, ram_gb: { total: 2048, used: 890 }, disk_gb: { total: 78000, used: 31200 }, containers_count: 12, file_storage_count: 9, database_instances_count: 5, object_storage_containers_count: 18 },
-			projects: [
-				{ project_id: PROJECT_ID, project_name: 'sample-project-alpha', cpu: { used: 36, quota: 128 }, ram_mb: { used: 86016, quota: 262144 }, instances: { used: 8, quota: 30 }, disk_gb: { used: 1250, quota: 8000 }, gpu_instances: 1 },
-				{ project_id: 'mock-project-2', project_name: 'sample-project-beta', cpu: { used: 72, quota: 160 }, ram_mb: { used: 196608, quota: 393216 }, instances: { used: 14, quota: 40 }, disk_gb: { used: 2600, quota: 12000 }, gpu_instances: 4 },
-				{ project_id: 'mock-project-3', project_name: 'sample-ci-runner', cpu: { used: 24, quota: 80 }, ram_mb: { used: 49152, quota: 131072 }, instances: { used: 11, quota: 25 }, disk_gb: { used: 900, quota: 4000 }, gpu_instances: 0 },
-				{ project_id: 'mock-project-4', project_name: 'sample-visual-research', cpu: { used: 96, quota: 192 }, ram_mb: { used: 262144, quota: 524288 }, instances: { used: 16, quota: 50 }, disk_gb: { used: 4200, quota: 16000 }, gpu_instances: 3 },
+			overview: { collected_at: NOW, unavailable_sections: [], disabled_sections: [], hypervisor_count: 7, running_vms: 46, gpu_instances: 8, instance_stats: { total: 58, active: 46, shutoff: 9, error: 3, other: 0 }, vcpus: { total: 768, allowed: 620, used: 312 }, ram_gb: { total: 2048, used: 890 }, disk_gb: { total: 78000, used: 31200, volumes: 30000, images: 1200 }, containers_count: 12, file_storage_count: 9, database_instances_count: 5, object_storage_containers_count: 18, object_storage_unreadable_accounts: 0 },
+			domains: [
+				{ domain_id: 'mock-domain', domain_name: 'Demo', owner_status: 'known', project_ids: [PROJECT_ID, 'mock-project-2', 'mock-project-3', 'mock-project-4'], project_count: 4, instances: 49, vcpus: 228, ram_mb: 593920, gpu_instances: 8, volumes: 20, volume_gb: 8950, attached_volumes: 14, attached_gb: 7200, available_volumes: 6, available_gb: 1750 },
 			],
 			version: { platform: { backend_version: '0.0.0-mock' }, runtime: { python_version: '3.12.8', uptime_seconds: 864000 }, dependencies: { fastapi: '0.125.0', openstacksdk: '3.3.0' }, git: { commit: 'mockup', tag: 'v0.0.0-mock', branch: 'mockup' } },
-			notifications: [
-				{ severity: 'critical', message: 'sample-compute-node-a GPU 온도가 임계치에 접근했습니다.', target: 'sample-compute-node-a', href: '/admin/monitoring' },
-				{ severity: 'warning', message: 'sample-project-beta RAM quota 사용률 80% 초과', target: 'mock-project-2', href: '/admin/projects' },
-				{ severity: 'info', message: '야간 백업 검증이 완료되었습니다.', target: 'sample-backup', href: '/admin/services' },
+			notifications: { notifications: [
+				{ type: 'error', severity: 'high', message: '오류 상태 인스턴스 3개', count: 3 },
+				{ type: 'resource', severity: 'warning', message: 'RAM 10% 미만 호스트 1개', count: 1 },
+				{ type: 'k3s', severity: 'info', message: '대기/오류 k3s 클러스터 2개', count: 2, available: true },
+			], total: 3 },
+			recentEvents: [
+				{ id: 1001, created_at: NOW, username: 'sample-admin', project_id: PROJECT_ID, user_id: 'mock-user-1', service: 'compute', page: '/admin/instances', source: 'afterglow', resource_type: 'instance', resource_id: 'mock-instance-6', resource_name: 'sample-batch-worker', action: 'create', status: 'failed', error_message: 'Synthetic scheduler capacity failure' },
+				{ id: 1000, created_at: '2026-07-08T23:30:00Z', username: 'sample-researcher', project_id: PROJECT_ID, user_id: 'mock-user-2', service: 'storage', page: '/admin/volumes', source: 'afterglow', resource_type: 'volume', resource_id: 'mock-admin-volume-available', resource_name: 'sample-dataset-ready', action: 'create', status: 'success', error_message: null },
 			],
 			identitySummary: { user_count: 128, project_count: 24, role_count: 9, group_count: 14, recent_users: [{ id: 'mock-user-1', name: 'sample-user' }, { id: 'mock-user-2', name: 'sample-researcher' }], recent_projects: [{ id: PROJECT_ID, name: 'sample-project-alpha' }, { id: 'mock-project-4', name: 'sample-visual-research' }] },
 			instances: adminInstances,
@@ -333,14 +470,6 @@ function seedState(): MockupState {
 				{ id: 'mock-hypervisor-gpu', name: 'sample-hypervisor-gpu' },
 			],
 			volumes: adminVolumes,
-			volumeStatusSummary: {
-				total: 3,
-				statuses: [
-					{ status: 'available', count: 1 },
-					{ status: 'in-use', count: 1 },
-					{ status: 'error', count: 1 },
-				],
-			},
 			volumeTimeseries: [
 				{ ts: 1783036800, total: 28, available: 11, in_use: 16, error: 1 },
 				{ ts: 1783123200, total: 29, available: 12, in_use: 16, error: 1 },
@@ -454,10 +583,12 @@ function seedState(): MockupState {
 				storage_pools: [{ name: 'sample-storage-a@ceph#rbd', volume_backend_name: 'ceph', driver_version: '3.0.0', storage_protocol: 'ceph', vendor_name: 'Open Source', total_capacity_gb: 16000, free_capacity_gb: 8800, allocated_capacity_gb: 7200 }],
 			},
 			users: [
-				{ id: 'mock-user-1', name: 'sample-admin', email: 'sample-admin@example.test', enabled: true, domain_id: 'default', default_project_id: PROJECT_ID, created_at: '2026-06-01T00:00:00Z', first_seen: '2026-06-01T00:00:00Z', last_seen: NOW },
-				{ id: 'mock-user-2', name: 'sample-researcher', email: 'sample-researcher@example.test', enabled: true, domain_id: 'default', default_project_id: 'mock-project-2', created_at: '2026-06-10T00:00:00Z', first_seen: '2026-06-11T00:00:00Z', last_seen: '2026-07-08T12:00:00Z' },
-				{ id: 'mock-user-3', name: 'sample-disabled', email: 'sample-disabled@example.test', enabled: false, domain_id: 'default', default_project_id: 'mock-project-3', created_at: '2026-06-20T00:00:00Z', first_seen: '2026-06-21T00:00:00Z', last_seen: '2026-06-30T00:00:00Z' },
+				{ id: 'mock-user-1', name: 'sample-admin', email: 'sample-admin@example.test', enabled: true, domain_id: 'mock-domain', default_project_id: PROJECT_ID, created_at: '2026-06-01T00:00:00Z', first_seen: '2026-06-01T00:00:00Z', last_seen: NOW },
+				{ id: 'mock-user-2', name: 'sample-researcher', email: 'sample-researcher@example.test', enabled: true, domain_id: 'mock-domain', default_project_id: 'mock-project-2', created_at: '2026-06-10T00:00:00Z', first_seen: '2026-06-11T00:00:00Z', last_seen: '2026-07-08T12:00:00Z' },
+				{ id: 'mock-user-3', name: 'sample-disabled', email: 'sample-disabled@example.test', enabled: false, domain_id: 'mock-domain', default_project_id: 'mock-project-3', created_at: '2026-06-20T00:00:00Z', first_seen: '2026-06-21T00:00:00Z', last_seen: '2026-06-30T00:00:00Z' },
+				{ id: 'mock-admin-1', name: 'demo-admin', email: 'demo-admin@example.test', enabled: true, domain_id: 'mock-domain', default_project_id: 'mock-admin-project', created_at: '2026-06-01T00:00:00Z', first_seen: '2026-06-01T00:00:00Z', last_seen: NOW },
 			],
+			systemAdminIds: ['mock-admin-1'],
 			userActivity: [
 				{ id: 1, created_at: '2026-07-08T12:00:00Z', username: 'sample-researcher', action: '사용자 수정', resource_name: 'sample-researcher', status: 'success' },
 				{ id: 2, created_at: '2026-07-07T09:30:00Z', username: 'sample-admin', action: '사용자 생성', resource_name: 'sample-disabled', status: 'success' },

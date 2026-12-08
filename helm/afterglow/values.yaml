@@ -4,6 +4,21 @@
 # 환경별 오버라이드: values-dev.yaml / values-prod.yaml
 # =============================================================================
 
+# [DEFAULT].debug: application diagnostics only; logging controls the root level.
+# Do not inject a default DEBUG environment variable that would override TOML.
+debug: false
+
+# Global native schedule writer; enable only for the verified shared cloud Redis cohort.
+instanceUsage:
+  schedulerEnabled: false
+  # Empty: per-enrollment month. Otherwise exact UTC calendar month after this aware instant.
+  # New adoption fails closed once that common expiry is reached; existing schedules stay native.
+  adoptionReferenceAt: ""
+
+# Machine identity/IAM/quota writer; explicitly enable only for one shared Redis cohort.
+backupSystemAccount:
+  enabled: false
+
 # -----------------------------------------------------------------------------
 # 이미지
 # -----------------------------------------------------------------------------
@@ -27,7 +42,6 @@ image:
 replicaCount:
   backend: 2
   frontend: 2
-  worker: 1
   notionWorker: 1
   redis: 3
   sentinel: 3
@@ -44,11 +58,6 @@ workerRuntime:
   reconcileInterval: 30
   failClosed: true
   workers:
-    drover:
-      enabled: true
-      desiredReplicas: 1
-      maxReplicas: 1
-      module: app.worker
     notionWorker:
       enabled: true
       desiredReplicas: 1
@@ -66,7 +75,7 @@ workerRuntime:
     # 마운트합니다 (fsGroup 1000 쓰기 허용, PVC/hostPath 미사용, 파드 수명주기 종속 휘발성 스토리지).
     logsMount: /app/logs
     logsHostPath: ""
-    envAllowlist: "AFTERGLOW_ENV,AFTERGLOW_ALLOW_INSECURE,SECRET_KEY,OS_PASSWORD,DATABASE_URL,K3S_KUBECONFIG_ENCRYPTION_KEY,PROMETHEUS_PASSWORD,GITLAB_OIDC_CLIENT_SECRET,NOTION_CONFIG_ENCRYPTION_KEY"
+    envAllowlist: "AFTERGLOW_ENV,AFTERGLOW_ALLOW_INSECURE,SECRET_KEY,OS_PASSWORD,DATABASE_URL,K3S_KUBECONFIG_ENCRYPTION_KEY,PROMETHEUS_PASSWORD,NOTION_CONFIG_ENCRYPTION_KEY"
   kubernetes:
     namespace: ""
     serviceAccountName: afterglow-backend-worker-runtime
@@ -94,13 +103,23 @@ ingress:
 secrets:
   osPassword: ""
   secretKey: ""
-  gitlabOidcClientSecret: ""
   k3sKubeconfigEncryptionKey: ""
+  k3sGpuAdmissionToken: ""
+  lumenMcpServiceToken: ""
+  lumenIngressSecret: ""
+  cephRbdKeyring: ""
   databaseUrl: ""
   prometheusPassword: ""
   monitoringSDToken: ""
+  infrastructureTopologyObservers: []
+  infrastructureFabricTargets: [] # Protected SNMPv3 authPriv targets; never put credentials in monitoring values.
+  trafficAnalyticsHmacKey: ""
+  trafficAnalyticsFrontendIngestKey: ""
   notionConfigEncryptionKey: ""
   smtpPassword: ""
+  imapPassword: ""
+  # Nested AUTH__PROVIDERS__<KEY>__CLIENT_SECRET environment names -> secret values.
+  authProviders: {}
   # 멀티라인 PEM 키: |로 시작하는 블록 스칼라로 입력
   builderSshPrivateKey: ""
   # Grafana 관리자 비밀번호 (반드시 배포 시 --set으로 주입)
@@ -137,6 +156,16 @@ openstack:
   # S3 (CSP frame-src용)
   s3Endpoint: "https://s3.dmslab.re.kr"
 
+# Public Ceph RBD configuration; keyring bytes belong only in secrets.cephRbdKeyring.
+ceph:
+  rbdConfContent: ""
+  rbdConfPath: ""
+  rbdKeyringPath: ""
+  rbdClientName: "client.afterglow-rbd"
+  rbdClusterFsid: ""
+  rbdCommandTimeoutSeconds: 30
+  rbdVolumePools: {}
+
 # -----------------------------------------------------------------------------
 # [app]
 # -----------------------------------------------------------------------------
@@ -150,6 +179,7 @@ app:
   refreshIntervalMs: 5000
   frontendBaseUrl: ""
   publicApiBase: ""
+  # Actual Ingress peer IPs/CIDRs; also passed to Uvicorn FORWARDED_ALLOW_IPS.
   trustedProxies: "127.0.0.1/32,::1/128"
 
 # -----------------------------------------------------------------------------
@@ -175,10 +205,9 @@ cache:
 # [session]
 # -----------------------------------------------------------------------------
 session:
-  timeoutSeconds: 3600
+  timeoutSeconds: 604800
   warningBeforeSeconds: 300
-  absoluteTimeout: 14400
-  jwtAccessTtl: 900
+  jwtAccessTtl: 3600
   jwtRefreshTtl: 604800
   tokenIpBindingMode: "subnet"
 
@@ -541,18 +570,25 @@ services:
   trove: false
   barbican: false
   mcp: false
+  # Public Lumen base without /v1; empty disables automatic CLI setup.
+  lumenExternalUrl: ""
 
 # -----------------------------------------------------------------------------
 # [cloud_shell]
 # -----------------------------------------------------------------------------
 cloudShell:
   serviceProjectId: ""
-  image: ""
+  # Production must override this development tag with a published manifest digest.
+  image: "ghcr.io/openstack-afterglow/openstack-client:slim"
+  # Empty uses Zun's default. Explicit policies require Zun's admin policy permission.
+  imagePullPolicy: ""
+  # Optional private-registry UUID owned by the dedicated Cloud Shell project.
+  registryId: ""
   # Containers and home volumes live in serviceProjectId, never in user projects.
   # Empty networkId uses that project's external-connected default network.
   networkId: ""
-  # "default" resolves the dedicated project's default group with its existing rules
-  # (no egress-only guarantee). Explicit overrides must be owned by that project.
+  # Selected group must have no ingress or remote-group rules; ordinary default
+  # groups with lateral ingress are rejected. Egress SGs alone do not deny metadata.
   securityGroup: "default"
   authUrl: ""
   interface: "public"
@@ -560,11 +596,18 @@ cloudShell:
   homeSizeGib: 5
   cpu: 1.0
   memoryMib: 1024
+  # Must match native driver deny routes; append operator management CIDRs.
+  blockedCidrs: ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"]
   idleTimeoutSeconds: 1200
   maxSessionSeconds: 3600
   ticketTtlSeconds: 60
   reconcileIntervalSeconds: 60
   zunWebsocketOrigin: ""
+
+# File-managed login methods; generated from [auth] without client secrets.
+auth:
+  configToml: ""
+  providerKeys: []
 
 # -----------------------------------------------------------------------------
 # [mcp]
@@ -638,18 +681,6 @@ cors:
   origins: "https://afterglow.example.com,http://localhost:3080,http://127.0.0.1:3080"
 
 # -----------------------------------------------------------------------------
-# [gitlab_oidc]
-# -----------------------------------------------------------------------------
-gitlabOidc:
-  enabled: false
-  gitlabUrl: "https://gitlab.com"
-  clientId: ""
-  idpId: "gitlab"
-  protocolId: "openid"
-  redirectUri: ""
-  scopes: "openid email profile read_user"
-
-# -----------------------------------------------------------------------------
 # [smtp]
 # -----------------------------------------------------------------------------
 smtp:
@@ -660,15 +691,45 @@ smtp:
   fromAddress: "noreply@afterglow.example.com"
   fromName: "Afterglow"
   useTls: true
+  useSsl: false
+  security: "" # Explicit starttls/tls/none; empty preserves legacy useTls/useSsl mapping.
   timeoutSeconds: 10
   invitation:
     tokenExpiryDays: 7
 
+# Optional read-only test receipt mailbox; credentials are always in secrets.
+imap:
+  enabled: false
+  host: ""
+  port: 993
+  username: ""
+  security: "tls"
+  mailbox: "INBOX"
+  timeoutSeconds: 10
 # -----------------------------------------------------------------------------
 # [monitoring]
 # -----------------------------------------------------------------------------
+
 monitoring:
   enabled: true
+  hostHealthcheckEnabled: true
+  hostHealthcheckTargets: []
+  infrastructureTopologyEnabled: false
+  infrastructureTopologyTraceTargets: []
+  infrastructureTopologyPeerTargets: []
+  infrastructureTopologyRetentionSeconds: 3600
+  infrastructureFabric:
+    revision: 0 # Increment on every source/credential edit, including disabling targets.
+    pollIntervalSeconds: 10
+    freshnessSeconds: 30
+    timeoutSeconds: 2
+    retries: 1
+    concurrency: 4
+    pollBudgetSeconds: 30
+    maxPorts: 256
+    maxNeighbors: 256
+    maxVarbinds: 16384
+    retentionSeconds: 3600
   prometheusBaseUrl: "http://prometheus:9090"
   prometheusUsername: ""
   scrapeCidr: ""
@@ -682,10 +743,12 @@ monitoring:
   grafanaBaseUrl: ""
   dashboards:
     nodeUid: "afterglow-node"
+    nodeTemperaturesUid: "kolla-node-temperatures" # Existing server-temperature dashboard in the configured Grafana
     rabbitmqUid: "afterglow-rabbitmq"
     mysqldUid: "afterglow-mysqld"
     proxysqlUid: "afterglow-proxysql" # Existing ProxySQL dashboard in the configured Grafana
     memcachedUid: "afterglow-memcached"
+    valkeyUid: "kolla-valkey" # Existing Valkey / Sentinel dashboard in the configured Grafana
     etcdUid: "afterglow-etcd"
     haproxyUid: "afterglow-haproxy"
     libvirtUid: "afterglow-libvirt"
@@ -710,6 +773,23 @@ monitoring:
     # 개발 환경에서만 true로 설정할 것
     disableSecurityPlugin: false
 
+# Default-off structural experience diagnostics. Retention never schedules deletion.
+experience:
+  enabled: false
+  anonymousReadEnabled: false
+  detailRetentionDays: 30
+  aggregateRetentionDays: 90
+
+trafficAnalytics:
+  enabled: false
+  retentionDays: 30
+  geoipMmdb: "" # Complete operator-supplied offline IPv4/IPv6 country MMDB, mounted read-only.
+  geoipExistingClaim: "" # Optional pre-provisioned read-only country.mmdb PVC; mount path /etc/afterglow/geoip.
+  clusterCidrs: []
+  backendTrustedProxyCidrs: []
+  frontendTrustedProxyCidrs: []
+  siteCountry: ""
+
 # -----------------------------------------------------------------------------
 # [notion]
 # -----------------------------------------------------------------------------
@@ -725,7 +805,6 @@ logging: {}
 # [security]
 # -----------------------------------------------------------------------------
 security:
-  adminLegacyProjectPolicy: false
   loginMaxAttempts: 10
   loginLockoutSeconds: 300
   loginBackoffBase: 2
@@ -747,13 +826,6 @@ resources:
       cpu: "50m"
     limits:
       memory: "512Mi"
-      cpu: "300m"
-  worker:
-    requests:
-      memory: "128Mi"
-      cpu: "50m"
-    limits:
-      memory: "256Mi"
       cpu: "300m"
   notionWorker:
     requests:

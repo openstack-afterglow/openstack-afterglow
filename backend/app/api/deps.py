@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import math
 import re
 import time
 from collections.abc import AsyncGenerator
@@ -13,16 +14,26 @@ from fastapi import Depends, Header, HTTPException, Query, Request
 
 from app.config import get_settings
 from app.services import keystone
-from app.services.cache import cached_call, invalidate
+from app.services.cache import invalidate
+from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
 
 if TYPE_CHECKING:
     import openstack
 
 _logger = logging.getLogger(__name__)
 
-# 토큰 검증 결과 캐시 TTL — Keystone revoke / logout 후 공격자에게 노출되는 window 를
-# 60초로 제한. 이전엔 ttl_static() (300s) 였음.
-_TOKEN_CACHE_TTL = 60
+
+def _account_mcp_management_request(request: Request) -> bool:
+    """Only exact account list/revoke routes may ignore workspace selection."""
+    path = getattr(getattr(request, "url", None), "path", "")
+    method = getattr(request, "method", "")
+    if method == "GET":
+        return path in {"/api/v1/auth/mcp-tokens", "/api/v1/auth/mcp-oauth/grants"}
+    return (
+        method == "DELETE"
+        and path != "/api/v1/auth/mcp-tokens/lumen-default"
+        and re.fullmatch(r"/api/v1/auth/(?:mcp-tokens|mcp-oauth/grants)/[^/]+", path) is not None
+    )
 
 
 def validate_keystone_id(value: object) -> str:
@@ -48,11 +59,11 @@ def _validate_cache_key(token_hash: str, project_id: str) -> str:
     return f"afterglow:session:{token_hash}:{project_id or 'noscope'}"
 
 
-async def _cached_validate(token: str, project_id: str) -> dict:
-    """토큰 검증 결과를 Redis에 짧게 캐시 (TTL 60s). logout/revoke 시 invalidate."""
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    cache_key = _validate_cache_key(token_hash, project_id)
-    return await cached_call(cache_key, _TOKEN_CACHE_TTL, lambda: keystone.validate_token(token, project_id=project_id))
+async def _cached_validate(token: str, project_id: str, *, operation=None) -> dict:
+    """Read current native proof/roles; never reuse a revoked scoped credential."""
+    if operation is not None:
+        return await operation.run(keystone.validate_session, token, project_id=project_id, operation=operation)
+    return await asyncio.to_thread(keystone.validate_session, token, project_id=project_id)
 
 
 async def invalidate_token_cache(token: str, project_id: str | None) -> None:
@@ -73,25 +84,36 @@ async def invalidate_token_cache(token: str, project_id: str | None) -> None:
             _logger.warning("토큰 캐시 invalidate 실패 (%s)", key, exc_info=True)
 
 
-async def _check_session_timeout(token_hash: str, project_id: str) -> None:
-    """세션 시작 시간이 없으면 기록하고, 있으면 타임아웃 여부를 체크."""
-    from app.services.cache import _get_redis  # 지연 임포트
+async def _check_session_timeout(
+    token_hash: str,
+    project_id: str,
+    *,
+    refresh_jti: str,
+    session: dict,
+    issued_at: float,
+) -> float:
+    """Enforce the original login's lifetime across refresh and project changes.
 
-    settings = get_settings()
-    timeout = settings.session_timeout_seconds
-    key = _session_key(token_hash, project_id)
+    Legacy records are migrated from their existing marker or signed JWT iat.
+    Deleting an expired refresh record prevents retries from recreating a start.
+    """
+    from app.services.session_store import delete_session, ensure_session_started_at
+
     try:
-        r = await _get_redis()
-        start_bytes = await r.get(key)
-        now = time.time()
-        if start_bytes is None:
-            # 첫 요청 — 세션 시작 시간 기록 (TTL = timeout + 여유 60s)
-            await r.setex(key, timeout + 60, str(now))
-        else:
-            start = float(start_bytes)
-            if now - start > timeout:
-                await r.delete(key)
+        start = session.get("started_at")
+        if start is None:
+            if not math.isfinite(float(issued_at)) or float(issued_at) <= 0:
+                raise ValueError("Session issue time is invalid")
+            start = await ensure_session_started_at(refresh_jti, project_id, issued_at)
+            if start is None:
                 raise HTTPException(status_code=401, detail="세션이 만료되었습니다. 다시 로그인해 주세요.")
+        start = float(start)
+        if not math.isfinite(start) or start <= 0:
+            raise ValueError("Session start time is invalid")
+        if time.time() >= start + get_settings().session_timeout_seconds:
+            await delete_session(refresh_jti)
+            raise HTTPException(status_code=401, detail="세션이 만료되었습니다. 다시 로그인해 주세요.")
+        return start
     except HTTPException:
         raise
     except Exception:
@@ -100,20 +122,137 @@ async def _check_session_timeout(token_hash: str, project_id: str) -> None:
         raise HTTPException(status_code=503, detail="세션 유효성을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.")
 
 
+async def get_native_operation(request: Request):
+    """Own one native client/read phase through the dependency call chain."""
+    from app.services.native_operation import NativeOperation
+
+    operation = NativeOperation()
+    # Only these consumers reuse authentication observations. Identity
+    # mutation handlers retain their separate fresh guard operations.
+    path = request.url.path
+    share = (
+        (request.method == "GET" and path == "/api/v1/projects/capabilities")
+        or path == "/api/v1/chat"
+        or path.startswith("/api/v1/chat/")
+    )
+    if share:
+        request.state._authority_operation = operation
+    try:
+        yield operation
+    finally:
+        request.state._authority_operation = None
+        request.state._authority_owner = None
+        try:
+            await operation.run(operation.close)
+        except Exception as exc:
+            # Provider close errors can include credentials and endpoint URLs.
+            # Preserve the traceback without logging the provider's exception text.
+            safe_error = RuntimeError("Native request operation cleanup failed")
+            _logger.warning(
+                "Native request operation cleanup failed", exc_info=(RuntimeError, safe_error, exc.__traceback__)
+            )
+
+
+def request_native_operation(request: Request, token_info: dict):
+    """Reuse only the exact principal bound by this request's authentication."""
+    from app.api.identity.auth import _domain_metadata_owner
+
+    operation = getattr(request.state, "_authority_operation", None)
+    owner = getattr(request.state, "_authority_owner", None)
+    return operation if operation is not None and owner == _domain_metadata_owner(token_info) else None
+
+
 async def _resolve_jwt_token_info(
-    request, bearer_token: str, x_project_id: str | None, *, preserve_original: bool = False
+    request, bearer_token: str, x_project_id: str | None, *, preserve_original: bool = False, operation=None
 ) -> dict:
+    if operation is None:
+        from app.services.native_operation import NativeOperation
+
+        async with NativeOperation() as operation:
+            return await _resolve_jwt_token_info(
+                request, bearer_token, x_project_id, preserve_original=preserve_original, operation=operation
+            )
+    return await _resolve_jwt_with_operation(request, bearer_token, x_project_id, preserve_original, operation)
+
+
+async def _resolve_jwt_with_operation(request, bearer_token, x_project_id, preserve_original, operation):
+    principal = await _resolve_jwt_session(
+        request, bearer_token, x_project_id, preserve_original=preserve_original, operation=operation
+    )
+    subject = operation.subjects.get(principal.get("token"))
+    if subject is not None:
+        request.state._afterglow_native_access = subject[0]
+    if request.method == "GET" and getattr(getattr(request, "url", None), "path", "") == "/api/v1/auth/me":
+        from app.api.identity.auth import (
+            _AuthenticatedDomainMetadata,
+            _domain_metadata,
+            _domain_metadata_owner,
+        )
+
+        # Materialize only /me's directory while its validated native reads
+        # are still owned here. No operation/client escapes to the handler.
+        if principal.get("_live_system_admin") is True:
+            # require_admin owns a separate fresh guard; do not reuse reads
+            # from before that boundary for its returned principal.
+            operation.invalidate()
+        metadata = await _domain_metadata(
+            principal["user_id"],
+            principal["identity_domain_id"],
+            principal.get("is_system_admin") is True,
+            operation=operation,
+        )
+        principal["_authenticated_domain_metadata"] = _AuthenticatedDomainMetadata(
+            _domain_metadata_owner(principal), metadata
+        )
+    return principal
+
+
+async def _load_backup_system_identity():
+    from app.services import backup_system_account
+
+    if getattr(get_settings(), "backup_system_account_enabled", False):
+        try:
+            # Each worker must observe newly provisioned/recreated canonical IDs
+            # before synchronous Personal authority checks consume their cache.
+            await backup_system_account.load_account()
+        except Exception:
+            # Keep only the last verified ID; never infer an exemption from a
+            # failed read. Cold Personal checks stay strict, while unrelated
+            # native human authority remains available for operator recovery.
+            return
+
+
+async def _assert_interactive_subject(info):
+    from app.services import backup_system_account
+
+    # Native validation has already established username and immutable home.
+    # Ordinary humans need no additional fixed-admin directory lookup.
+    if (
+        info.get("user_id") == backup_system_account.cached_managed_user_id()
+        or info.get("username") == backup_system_account.ACCOUNT_NAME
+    ):
+        await backup_system_account.assert_login_allowed(
+            user_id=info.get("user_id"), username=info.get("username"), domain_id=info.get("identity_domain_id")
+        )
+
+
+async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_original, operation) -> dict:
     """Bearer access JWT 검증 → Redis 세션 조회 → token_info dict 반환.
 
     Ordinary routes retain Keystone rescope. Native package routes preserve the
-    original session subject and permit X-Project-Id only as an exact assertion.
+    original subject; only a live system administrator may select another target.
     """
+    import jwt
+
     from app.services import jwt_service
     from app.services.session_store import get_session
 
     try:
         payload = jwt_service.verify_access(bearer_token)
-    except Exception:
+    except Exception as exc:
+        if not isinstance(exc, jwt.ExpiredSignatureError):
+            # A rejected signature, clock skew or malformed claim is otherwise invisible.
+            _logger.warning("Access JWT rejected: %s", type(exc).__name__)
         raise HTTPException(status_code=401, detail="유효하지 않은 액세스 토큰")
 
     refresh_jti = payload.get("rjti")
@@ -131,11 +270,71 @@ async def _resolve_jwt_token_info(
     if sess is None:
         raise HTTPException(status_code=401, detail="세션이 만료되었습니다. 다시 로그인해 주세요.")
 
+    domain_id = sess.get("domain_id")
+    if not isinstance(domain_id, str) or not domain_id:
+        raise HTTPException(status_code=401, detail="세션의 도메인을 확인할 수 없습니다. 다시 로그인해 주세요.")
+    identity_domain_id = sess.get("identity_domain_id") or domain_id
+    if not isinstance(identity_domain_id, str) or not identity_domain_id:
+        raise HTTPException(status_code=401, detail="Session identity domain is unavailable")
+    if sess.get("user_id") != payload.get("sub") or sess.get("project_id", "") != payload.get("project_id", ""):
+        raise HTTPException(status_code=401, detail="세션 범위가 액세스 토큰과 일치하지 않습니다.")
+    if sess.get("blacklisted"):
+        raise HTTPException(status_code=401, detail="세션이 차단되었습니다.")
+    from keystoneauth1.exceptions.http import Unauthorized
+
+    # Migrate legacy scoped records before any endpoint can mutate its own roles.
+    # Invalid native login proof wins over project/domain authorization errors.
+    try:
+        root = await _cached_validate(sess["keystone_token"], "", operation=operation)
+    except Unauthorized as exc:
+        raise HTTPException(401, "Native login proof is invalid; log in again") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Native login verification is unavailable") from exc
+    if root.get("user_id") != payload["sub"] or root.get("identity_domain_id") != identity_domain_id:
+        raise HTTPException(403, "Native login identity does not match the session")
+    await _assert_interactive_subject(root)
+    from app.services.session_store import update_session_token
+
+    try:
+        persisted = await update_session_token(
+            refresh_jti, root["session_token"], expected_token=sess["keystone_token"]
+        )
+    except Exception as exc:
+        raise HTTPException(503, "Native login proof persistence is unavailable") from exc
+    if not persisted:
+        current = await get_session(refresh_jti)
+        if current is None or current.get("blacklisted"):
+            raise HTTPException(401, "Session is no longer active")
+        immutable = ("user_id", "project_id", "domain_id", "identity_domain_id", "family_id")
+        if any(current.get(key) != sess.get(key) for key in immutable):
+            raise HTTPException(401, "Session identity changed")
+        try:
+            root = await _cached_validate(current["keystone_token"], "", operation=operation)
+        except Unauthorized as exc:
+            raise HTTPException(401, "Native login proof is invalid") from exc
+        if root["user_id"] != payload["sub"] or root["identity_domain_id"] != identity_domain_id:
+            raise HTTPException(403, "Native login identity does not match the session")
+        sess = current
+    else:
+        sess["keystone_token"] = root["session_token"]
+    from app.services.domain_scope import assert_domain_resource, assert_project_domain, domain_context
+
+    # Authority observations belong only to this authentication operation.
+    context = await operation.run(domain_context, payload["sub"], domain_id, operation=operation)
+    assert_domain_resource(identity_domain_id, context.get("identity_domain_id"))
     # ── 세션 타임아웃 검증 (JWT 경로) ─────────────────────────────────────────
-    # refresh_jti를 해시해 X-Auth-Token 경로와 동일한 _check_session_timeout 재사용
+    # 최초 로그인 시작시간은 회전/프로젝트 전환 뒤에도 동일하다.
     _rjti_hash = hashlib.sha256(refresh_jti.encode()).hexdigest()
     _sess_project_id = sess.get("project_id", x_project_id or "")
-    await _check_session_timeout(_rjti_hash, _sess_project_id)
+    started_at = await _check_session_timeout(
+        _rjti_hash,
+        _sess_project_id,
+        refresh_jti=refresh_jti,
+        session=sess,
+        issued_at=payload.get("iat", 0),
+    )
 
     # ── 블랙리스트 검사 ─────────────────────────────────────────────────────
     if sess.get("blacklisted"):
@@ -206,119 +405,179 @@ async def _resolve_jwt_token_info(
             status_code=503, detail="토큰 바인딩 검사를 완료할 수 없습니다. 잠시 후 다시 시도해 주세요."
         )
 
+    from app.api.identity.auth import _enforce_session_policy
+    from app.services.domain_auth import DomainAuthError
+
+    try:
+        await _enforce_session_policy(sess, {**root, **context})
+    except DomainAuthError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
     if preserve_original:
-        project_id = validate_keystone_id(payload.get("project_id"))
-        user_id = validate_keystone_id(payload.get("sub"))
-        if (
-            validate_keystone_id(sess.get("project_id")) != project_id
-            or validate_keystone_id(sess.get("user_id")) != user_id
-            or (x_project_id is not None and validate_keystone_id(x_project_id) != project_id)
-        ):
-            raise HTTPException(status_code=403, detail="Package session/project scope does not match the access JWT")
-        original_token = sess.get("keystone_token")
-        if not isinstance(original_token, str) or not original_token:
-            raise HTTPException(status_code=401, detail="Original Keystone subject is unavailable")
-        # Hub validates this original subject and fresh membership; never exchange
-        # it, use admin override, or overwrite the session on this package path.
-        return {
-            "token": original_token,
-            "user_id": user_id,
-            "username": payload.get("username", ""),
+        selected = x_project_id if x_project_id is not None else sess.get("target_project_id")
+        requested_project = payload.get("project_id", "") if selected is None else selected
+        system_admin = await operation.run(keystone._is_system_admin, payload["sub"], operation=operation)
+        path = getattr(getattr(request, "url", None), "path", "")
+        projectless_catalog = (
+            requested_project == ""
+            and getattr(request, "method", "") == "GET"
+            and re.fullmatch(r"/api/v1/admin/palimpsest/catalog(?:/(?:[1-9][0-9]*|sha256:[0-9a-f]{64}))?", path)
+            is not None
+        )
+        # Only these global read handlers may carry an empty logical target.
+        # Fresh require_admin below still verifies the original human/native
+        # authority; package and all consumer routes retain mandatory IDs.
+        project_id = "" if projectless_catalog and system_admin else validate_keystone_id(requested_project)
+        if not system_admin and project_id != payload.get("project_id", ""):
+            raise HTTPException(403, "Package session/project scope does not match the access JWT")
+        if project_id:
+            await operation.run(assert_project_domain, domain_id, project_id, operation=operation)
+        try:
+            native = await _cached_validate(root["session_token"], payload.get("project_id", ""), operation=operation)
+        except Unauthorized as exc:
+            raise HTTPException(401, "Native login proof is invalid") from exc
+        principal = {
+            **native,
+            **context,
+            "session_token": root["session_token"],
             "project_id": project_id,
-            "connection_project_id": project_id,
-            "project_name": payload.get("project_name", ""),
+            "connection_project_id": payload.get("project_id", ""),
             "refresh_jti": refresh_jti,
+            "started_at": started_at,
             "auth_method": sess.get("auth_method", "password"),
+            "provider_id": sess.get("provider_id", ""),
+            "provider_revision": sess.get("provider_revision"),
+            "provider_domain_id": sess.get("provider_domain_id", ""),
+            "login_email": sess.get("login_email", ""),
         }
+        return await require_admin(principal) if system_admin else principal
 
-    jwt_project_id = payload.get("project_id", "")
-    home_project_id = jwt_project_id or sess.get("project_id", "")
+    home_project_id = payload.get("project_id", "")
+    account_mcp = _account_mcp_management_request(request)
+    logical_workspace = isinstance(sess.get("target_project_id"), str)
+    target_project_id = (
+        "" if account_mcp else x_project_id or (sess["target_project_id"] if logical_workspace else home_project_id)
+    )
+    if x_project_id is not None and not account_mcp:
+        validate_keystone_id(x_project_id)
+    path = getattr(getattr(request, "url", None), "path", "")
+    # Ordinary service pages use the caller's ordinary project role, even for system admins;
+    # only explicit service admin subpaths keep the system-scoped elevation.
+    service_admin_path = re.match(r"/api/v1/(?:chat|k3s|waygate|palimpsest)/admin(?:/|$)", path) is not None
+    context_path = account_mcp or path in {
+        "/api/v1/auth/me",
+        "/api/v1/auth/domains",
+        "/api/v1/auth/workspaces",
+        "/api/v1/auth/token/workspace",
+        "/api/v1/auth/token/domain",
+        "/api/v1/auth/token/project",
+        "/api/v1/auth/sessions",
+        "/api/v1/auth/projects",
+        "/api/v1/auth/projects/recent",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+    }
+    # These handlers independently prove current domain-manager or exact-project
+    # authority; they must remain reachable when the selected project was lost.
+    context_path = context_path or (
+        (path == "/api/v1/instances/usage-extension-policy" and request.method in {"GET", "PUT"})
+        or (path == "/api/v1/instances/usage-extension-requests" and request.method == "GET")
+        or (
+            request.method == "POST"
+            and re.fullmatch(r"/api/v1/instances/usage-extension-requests/[0-9a-f]{32}/review", path) is not None
+        )
+    )
+    context_path = context_path or (
+        request.method == "DELETE" and re.fullmatch(r"/api/v1/auth/sessions/[^/]+", path) is not None
+    )
+    is_system_admin = await operation.run(keystone._is_system_admin, payload["sub"], operation=operation)
+    if logical_workspace and not is_system_admin and not account_mcp:
+        raise HTTPException(status_code=403, detail="Current system administrator authority is required")
+    admin_context = is_system_admin and logical_workspace and context_path and not account_mcp
+    service_admin = is_system_admin and service_admin_path
+    if service_admin:
+        await operation.run(assert_project_domain, domain_id, target_project_id, operation=operation)
+    admin_target = bool(
+        not account_mcp
+        and (target_project_id != home_project_id or logical_workspace)
+        and is_system_admin
+        and (path.startswith("/api/v1/admin/") or service_admin_path or admin_context)
+    )
+    if target_project_id and not admin_target and not service_admin:
+        await operation.run(assert_project_domain, domain_id, target_project_id, operation=operation)
+        if not context_path:
+            from app.services.domain_projects import assert_project_membership
 
+            await operation.run(assert_project_membership, payload["sub"], target_project_id, operation=operation)
     from keystoneauth1.exceptions.http import Unauthorized
 
-    is_foreign_target = bool(x_project_id and x_project_id != jwt_project_id)
-
-    if is_foreign_target:
-        # 1. foreign X-Project-Id 요청 시 JWT/session home project 검증 우선 진행
-        try:
-            home_info = await _cached_validate(sess["keystone_token"], home_project_id)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            if isinstance(exc, Unauthorized):
-                raise HTTPException(status_code=401, detail="세션이 만료되었습니다. 다시 로그인해 주세요.")
-            _logger.error("Keystone validation transient error on home project: %s", exc, exc_info=True)
-            raise HTTPException(status_code=503, detail="인증 검증 서비스 일시적 오류. 잠시 후 다시 시도해 주세요.")
-
-        if home_info.get("is_system_admin", False):
-            # 2. System admin override: target rescope 생략하고 home token 및 권한 재사용, logical project_id만 target 설정
-            info = home_info
-            logical_project_id = x_project_id
-            connection_project_id = info.get("project_id", home_project_id)
-            project_name = ""
-        else:
-            # 3. Non-admin: target rescope 시도 (Unauthorized 시 403 반환)
-            try:
-                target_info = await _cached_validate(sess["keystone_token"], x_project_id)
-            except HTTPException:
-                raise
-            except Exception as exc:
-                if isinstance(exc, Unauthorized):
-                    raise HTTPException(status_code=403, detail="해당 프로젝트에 대한 접근 권한이 없습니다.")
-                _logger.error("Keystone validation transient error on target rescope: %s", exc, exc_info=True)
-                raise HTTPException(status_code=503, detail="인증 검증 서비스 일시적 오류. 잠시 후 다시 시도해 주세요.")
-
-            info = target_info
-            logical_project_id = info.get("project_id", x_project_id)
-            connection_project_id = logical_project_id
-            project_name = info.get("project_name", "")
-
-            # X-Project-Id로 실제 rescope가 발생한 비관리자 접근 기록 (fire-and-forget)
-            user_id_for_record = info.get("user_id", payload.get("sub", ""))
-            if user_id_for_record:
-                from app.services.recent_projects import record_project_access
-
-                asyncio.create_task(record_project_access(user_id_for_record, x_project_id))
-    else:
-        effective_project_id = x_project_id or home_project_id
-        try:
-            info = await _cached_validate(sess["keystone_token"], effective_project_id)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            if isinstance(exc, Unauthorized):
-                raise HTTPException(status_code=401, detail="세션이 만료되었습니다. 다시 로그인해 주세요.")
-            _logger.error("Keystone validation transient error: %s", exc, exc_info=True)
-            raise HTTPException(status_code=503, detail="인증 검증 서비스 일시적 오류. 잠시 후 다시 시도해 주세요.")
-
-        logical_project_id = info.get("project_id", effective_project_id)
-        connection_project_id = logical_project_id
-        project_name = info.get("project_name", payload.get("project_name", ""))
-
-    # validate_token은 POST /v3/auth/tokens으로 새 Keystone 토큰을 발급한다.
-    # 새 토큰이 원본과 다르면 Redis 세션에 역기록해 Keystone TTL 만료 문제를 방지.
-    new_ks_token = info.get("token", "")
-    if new_ks_token and new_ks_token != sess.get("keystone_token"):
-        from app.services.session_store import update_session_token
-
-        asyncio.create_task(
-            _run_best_effort(
-                update_session_token(refresh_jti, new_ks_token),
-                "session Keystone token update",
-            )
+    validation_project_id = home_project_id if admin_target else target_project_id
+    try:
+        info = await _cached_validate(root["session_token"], validation_project_id, operation=operation)
+    except keystone.ProjectAccessDenied:
+        explicit_project_change = (
+            x_project_id is not None
+            and x_project_id != home_project_id
+            and (not logical_workspace or x_project_id != target_project_id)
         )
+        if not context_path or explicit_project_change or (admin_target and not logical_workspace):
+            raise
+        # Auth context remains usable to choose another project; no grants or
+        # stale project roles are created when only the selected project is lost.
+        info = {**root, "project_id": "", "project_name": "", "roles": []}
+        validation_project_id = ""
+        if admin_target:
+            await operation.run(assert_project_domain, domain_id, target_project_id, operation=operation)
+        else:
+            target_project_id = ""
+    except HTTPException:
+        raise
+    except Unauthorized as exc:
+        raise HTTPException(401, "Native login proof is invalid; log in again") from exc
+    except Exception:
+        _logger.error("Keystone validation unavailable", exc_info=True)
+        raise HTTPException(status_code=503, detail="인증 검증 서비스 일시적 오류. 잠시 후 다시 시도해 주세요.")
+    if info.get("user_id") != payload["sub"] or info.get("project_id", "") != validation_project_id:
+        raise HTTPException(status_code=403, detail="Keystone token subject or project does not match")
+    assert_domain_resource(identity_domain_id, info.get("identity_domain_id"))
+    if info.get("project_id"):
+        if not admin_target:
+            assert_domain_resource(domain_id, info.get("domain_id"))
+    else:
+        # Native unscoped validation derives home, not the selected workspace.
+        # Prove that home before applying independently authorized context.
+        assert_domain_resource(identity_domain_id, info.get("domain_id"))
+        info = {**info, **context}
+    from app.api.identity.auth import _enforce_session_policy
 
-    return {
+    try:
+        await _enforce_session_policy(sess, {**info, **context})
+    except DomainAuthError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    logical_project_id = target_project_id
+    connection_project_id = info.get("project_id", "")
+    project_name = "" if admin_target else info.get("project_name", "")
+    if admin_target and logical_workspace and target_project_id == sess["target_project_id"]:
+        project_name = sess.get("target_project_name", "")
+
+    principal = {
         "token": info["token"],
+        "session_token": root["session_token"],
         "user_id": info.get("user_id", payload.get("sub", "")),
         "username": info.get("username", payload.get("username", "")),
         "project_id": logical_project_id,
         "connection_project_id": connection_project_id,
         "project_name": project_name,
         "roles": info.get("roles", []),
-        "is_system_admin": info.get("is_system_admin", False),
+        "is_system_admin": is_system_admin,
+        **context,
         "refresh_jti": refresh_jti,
+        "started_at": started_at,
         "auth_method": sess.get("auth_method", "password"),
+        "provider_id": sess.get("provider_id", ""),
+        "provider_revision": sess.get("provider_revision"),
+        "provider_domain_id": sess.get("provider_domain_id", ""),
+        "login_email": sess.get("login_email", ""),
         # 출처 필드 — switch_project 원본 운반용
         "origin_ip": sess.get("origin_ip", ""),
         "origin_fp": sess.get("origin_fp", ""),
@@ -326,14 +585,29 @@ async def _resolve_jwt_token_info(
         "device_type": sess.get("device_type", ""),
         "os": sess.get("os", ""),
     }
+    if service_admin or admin_context:
+        return await require_admin(principal)
+    return principal
 
 
 async def get_token_info(
     request: Request,
     authorization: str | None = Header(None),
     x_project_id: str | None = Header(None),
+    operation=Depends(get_native_operation, scope="function"),
 ) -> dict:
-    """모든 인증 필요 엔드포인트에서 사용하는 Depends 함수.
+    """FastAPI dependency owning the request's native read phase."""
+    return await resolve_token_info(request, authorization, x_project_id, operation=operation)
+
+
+async def resolve_token_info(
+    request: Request,
+    authorization: str | None,
+    x_project_id: str | None = None,
+    *,
+    operation=None,
+) -> dict:
+    """인증 dependency와 명시적 endpoint 호출이 공유하는 일반 함수.
 
     Authorization: Bearer <access_jwt> — JWT 경로만 지원.
 
@@ -342,8 +616,17 @@ async def get_token_info(
     """
     if authorization and authorization.startswith("Bearer "):
         bearer = authorization[7:]
+        started = time.perf_counter()
         try:
-            info = await _resolve_jwt_token_info(request, bearer, x_project_id)
+            await _load_backup_system_identity()
+            info = await _resolve_jwt_token_info(request, bearer, x_project_id, operation=operation)
+            await _assert_interactive_subject(info)
+            if operation is not None and getattr(request.state, "_authority_operation", None) is operation:
+                from app.api.identity.auth import _domain_metadata_owner
+
+                if info.get("_live_system_admin") is True:
+                    operation.invalidate()
+                request.state._authority_owner = _domain_metadata_owner(info)
             request.state.token_info = info
             return info
         except HTTPException:
@@ -351,41 +634,97 @@ async def get_token_info(
         except Exception as exc:
             _logger.error("Unexpected error in get_token_info: %s", exc, exc_info=True)
             raise HTTPException(status_code=503, detail="인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.")
+        finally:
+            request.state.auth_ms = (time.perf_counter() - started) * 1000
     raise HTTPException(status_code=401, detail="Authorization Bearer 토큰이 필요합니다")
 
 
-def require_admin(token_info: dict = Depends(get_token_info)):
-    """시스템 관리자(admin 프로젝트의 admin role 보유자)가 아니면 403 반환."""
-    if not token_info.get("is_system_admin", False):
-        raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다")
+async def require_admin(token_info: dict = Depends(get_token_info)) -> dict:
+    """Never let a cached grant authorize a persistent administrative mutation."""
+    from keystoneauth1.exceptions.http import Unauthorized
+
+    from app.services.domain_scope import assert_token_context, domain_context
+
+    denied = {"code": "system_admin_required", "message": "Current system:all administrator authority is required"}
+    if token_info.get("is_system_admin") is not True:
+        raise HTTPException(status_code=403, detail=denied)
+    user_id, domain_id = token_info.get("user_id"), token_info.get("domain_id")
+    if not user_id or not domain_id:
+        raise HTTPException(status_code=403, detail=denied)
+    try:
+        from app.services.native_operation import NativeOperation
+
+        # A new guard gets fresh native authority; only its own duplicate reads
+        # and service authentication share the short-lived operation.
+        async with NativeOperation() as operation:
+            context = await operation.run(domain_context, user_id, domain_id, operation=operation)
+            project_id = token_info.get("connection_project_id", token_info.get("project_id", ""))
+            native = await operation.run(
+                keystone.validate_token, token_info["token"], project_id=project_id, operation=operation
+            )
+            await operation.run(
+                assert_token_context,
+                native,
+                user_id=user_id,
+                domain_id=native.get("domain_id"),
+                project_id=project_id,
+                identity_domain_id=token_info["identity_domain_id"],
+                operation=operation,
+            )
+            if not await operation.run(keystone._is_system_admin, user_id, operation=operation):
+                raise HTTPException(status_code=403, detail=denied)
+    except Unauthorized as exc:
+        raise HTTPException(status_code=401, detail="Native administrator session is invalid; log in again") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Administrator authority is unavailable") from exc
+    token_info.update(context)
+    token_info["roles"] = native.get("roles", [])
+    token_info["is_system_admin"] = True
+    token_info["_live_system_admin"] = True
+    return token_info
+
+
+async def require_domain_manager(token_info: dict = Depends(get_token_info)) -> dict:
+    from app.services.domain_scope import domain_context
+
+    if not token_info.get("domain_id"):
+        raise HTTPException(status_code=403, detail="An authoritative domain context is required")
+    context = await asyncio.to_thread(domain_context, token_info["user_id"], token_info["domain_id"])
+    if not context["is_domain_manager"]:
+        raise HTTPException(status_code=403, detail="Default project manager authority is required")
+    return {**token_info, **context}
 
 
 async def require_project_manager(
     project_id: str,
     token_info: dict = Depends(get_token_info),
 ) -> dict:
-    """현재 프로젝트의 manager가 아니면 403. system admin은 bypass.
+    """Require current Keystone project management; legacy DB rows never authorize."""
+    from app.services.domain_scope import assert_project_domain
 
-    엔드포인트에서 Path 파라미터로 project_id를 직접 전달받아 사용:
-        manager = await require_project_manager(project_id, token_info=Depends(get_token_info))
-    또는 헬퍼 함수로 직접 호출:
-        await check_project_manager(project_id, token_info, session)
-    """
-    if token_info.get("is_system_admin", False):
+    await asyncio.to_thread(assert_project_domain, token_info.get("domain_id", ""), project_id)
+    if token_info.get("is_system_admin") is True:
         return token_info
+    if token_info.get("project_id") != project_id:
+        raise HTTPException(status_code=403, detail="프로젝트 관리에는 현재 프로젝트 범위가 필요합니다")
+    from app.services.project_service import get_project_access
 
-    from app.database import get_session_factory
-    from app.services.project_service import is_project_manager
-
-    factory = get_session_factory()
-    if factory is None:
-        raise HTTPException(status_code=503, detail="DB를 사용할 수 없습니다")
-
-    async with factory() as session:
-        if not await is_project_manager(project_id, token_info["user_id"], session):
-            raise HTTPException(status_code=403, detail="프로젝트 관리자 권한이 필요합니다")
-
+    access = await get_project_access(project_id, token_info["user_id"])
+    if not access["is_manager"]:
+        raise HTTPException(status_code=403, detail="프로젝트 관리자 권한이 필요합니다")
     return token_info
+
+
+def has_project_write_permission(token_info: dict) -> bool:
+    """Compute project authority; domain-only sessions never grant project writes."""
+    if not token_info.get("project_id"):
+        return False
+    if token_info.get("is_system_admin") is True:
+        return True
+    roles = {r.lower() for r in token_info.get("roles", []) if isinstance(r, str)}
+    return bool(roles & PROJECT_WRITE_ROLE_NAMES)
 
 
 def require_project_write(token_info: dict = Depends(get_token_info)) -> dict:
@@ -395,11 +734,7 @@ def require_project_write(token_info: dict = Depends(get_token_info)) -> dict:
     - role에 'admin' 또는 'member'가 포함된 경우: 허용
     - role에 'reader'만 있거나 쓰기 권한이 없는 경우: 403 Forbidden
     """
-    if token_info.get("is_system_admin", False):
-        return token_info
-
-    roles = {r.lower() for r in token_info.get("roles", []) if isinstance(r, str)}
-    if roles & {"admin", "member"}:
+    if has_project_write_permission(token_info):
         return token_info
 
     raise HTTPException(
@@ -414,33 +749,39 @@ async def get_caller_project_permissions(
 ) -> dict:
     """호출자의 특정 프로젝트(또는 현재 컨텍스트)에 대한 실효 권한과 역할을 반환."""
     effective_project_id = project_id or token_info.get("project_id") or ""
-    raw_roles = token_info.get("roles", [])
-    roles = [r.lower() for r in raw_roles if isinstance(r, str)]
-    is_sys_admin = bool(token_info.get("is_system_admin", False))
+    from app.services.domain_scope import assert_project_domain
+    from app.services.project_service import get_project_access
+    from app.services.service_authorization import service_permission_snapshot
+
+    if token_info.get("is_system_admin") is True and token_info.get("_live_system_admin") is not True:
+        await require_admin(token_info)
+
+    await asyncio.to_thread(assert_project_domain, token_info.get("domain_id", ""), effective_project_id)
+
+    access = await get_project_access(effective_project_id, token_info["user_id"])
+    roles = access["roles"]
+    is_sys_admin = token_info.get("is_system_admin") is True
+    principal = {**token_info, "project_id": effective_project_id, "roles": roles}
     role_set = set(roles)
 
-    can_write = is_sys_admin or bool(role_set & {"admin", "member"})
+    can_write = has_project_write_permission({**principal, "is_system_admin": False})
     is_reader = not can_write and ("reader" in role_set or len(role_set) == 0)
 
-    is_mgr = is_sys_admin
-    if not is_mgr and effective_project_id:
-        from app.database import get_session_factory
-        from app.services.project_service import is_project_manager
+    is_mgr = access["is_manager"]
 
-        factory = get_session_factory()
-        if factory is not None:
-            try:
-                async with factory() as session:
-                    is_mgr = await is_project_manager(effective_project_id, token_info["user_id"], session)
-            except Exception:
-                _logger.warning("Failed to check project manager status for permissions", exc_info=True)
+    from app.services.identity_roles import visible_role_names
+
+    native_permissions, permission_errors = await service_permission_snapshot(principal)
 
     return {
         "project_id": effective_project_id,
         "user_id": token_info.get("user_id", ""),
-        "roles": roles,
+        "roles": await visible_role_names(roles, is_sys_admin),
         "is_system_admin": is_sys_admin,
         "is_manager": is_mgr,
+        "is_owner": access["is_owner"],
+        "service_permissions": native_permissions,
+        "service_permission_errors": permission_errors,
         "is_reader": is_reader,
         "can_read": True,
         "can_write": can_write,
@@ -448,6 +789,7 @@ async def get_caller_project_permissions(
 
 
 async def get_os_conn(
+    request: Request,
     token_info: dict = Depends(get_token_info),
 ) -> AsyncGenerator[openstack.connection.Connection, None]:
     """openstacksdk Connection 객체를 반환하는 Depends 함수.
@@ -461,14 +803,84 @@ async def get_os_conn(
     project_id = token_info["project_id"]
     connection_project_id = token_info.get("connection_project_id", project_id)
     is_system_admin = token_info.get("is_system_admin", False)
+    conn = None
     try:
-        conn = keystone.get_openstack_connection(scoped_token, connection_project_id)
+        if not connection_project_id and _account_mcp_management_request(request):
+            # Account cleanup uses only this authenticated human's unscoped
+            # credential; no selected project or administrative fallback.
+            scoped_token = token_info["session_token"]
+            conn = keystone.get_openstack_connection(scoped_token, "")
+        elif not connection_project_id:
+            if not request.url.path.startswith("/api/v1/admin/"):
+                raise HTTPException(status_code=403, detail="A project scope is required")
+            if token_info.get("_live_system_admin") is not True:
+                await require_admin(token_info)
+            is_system_admin = True
+            conn = await asyncio.to_thread(keystone.get_openstack_connection, scoped_token, "", system_scope=True)
+            # Force the caller-token exchange here so denials are classified at
+            # the boundary, not deferred until a later native operation.
+            access = await asyncio.to_thread(conn.session.auth.get_access, conn.session)
+            if (
+                access.system_scoped is not True
+                or access.user_id != token_info["user_id"]
+                or access.user_domain_id != token_info["identity_domain_id"]
+            ):
+                raise HTTPException(status_code=503, detail="Native system scope does not match the caller")
+            scoped_token = access.auth_token
+        else:
+            native_access = getattr(request.state, "_afterglow_native_access", None)
+            if native_access is None:
+                conn = keystone.get_openstack_connection(scoped_token, connection_project_id)
+            else:
+                if (
+                    native_access.user_id != token_info["user_id"]
+                    or native_access.user_domain_id != token_info["identity_domain_id"]
+                ):
+                    raise HTTPException(status_code=503, detail="Native connection identity does not match the caller")
+                conn = keystone.get_openstack_connection(
+                    scoped_token, connection_project_id, native_access=native_access
+                )
         conn._afterglow_token = scoped_token
+        # The verified unscoped human login proof remains the source for MCP
+        # target-project token derivation; a project token may forbid rescoping.
+        conn._afterglow_session_token = token_info.get("session_token")
         conn._afterglow_project_id = project_id
         conn._afterglow_authenticated_project_id = connection_project_id
         conn._afterglow_is_system_admin = is_system_admin
+        # Native Nova's admin policy can expose all private flavors even without
+        # system:all. This flag only adds a target-project ACL check; never authority.
+        conn._afterglow_compute_admin = (is_system_admin and not connection_project_id) or any(
+            isinstance(role, str) and role.lower() == "admin" for role in token_info.get("roles", [])
+        )
+        conn._afterglow_domain_id = token_info["domain_id"]
+        conn._afterglow_domain_name = token_info["domain_name"]
+        conn._afterglow_identity_domain_id = token_info["identity_domain_id"]
         conn._afterglow_user_id = token_info.get("user_id", "")
+    except HTTPException:
+        if conn is not None:
+            await asyncio.to_thread(conn.close)
+        raise
     except Exception as exc:
+        if conn is not None:
+            await asyncio.to_thread(conn.close)
+        from keystoneauth1.exceptions.http import Forbidden, Unauthorized
+
+        if isinstance(exc, (Forbidden, Unauthorized)):
+            if not connection_project_id:
+                try:
+                    current_admin = await asyncio.to_thread(keystone._is_system_admin, token_info["user_id"])
+                except Exception as authority_error:
+                    raise HTTPException(503, "Administrator authority is unavailable") from authority_error
+                if not current_admin:
+                    raise HTTPException(
+                        403,
+                        {
+                            "code": "system_admin_required",
+                            "message": "Current system:all administrator authority is required",
+                        },
+                    ) from exc
+            if isinstance(exc, Unauthorized):
+                raise HTTPException(status_code=401, detail="Native authentication session is invalid") from exc
         _logger.error("OpenStack connection creation failed in get_os_conn: %s", exc, exc_info=True)
         raise HTTPException(status_code=503, detail="OpenStack 연결 생성 실패. 잠시 후 다시 시도해 주세요.")
 
@@ -476,6 +888,57 @@ async def get_os_conn(
         yield conn
     finally:
         await asyncio.to_thread(conn.close)
+
+
+async def get_admin_os_conn(
+    token_info: dict = Depends(require_admin),
+) -> AsyncGenerator[openstack.connection.Connection, None]:
+    """Execute provider administration in the configured native admin project.
+
+    Fresh caller system authority authorizes this bounded service execution;
+    neither the caller's personal token nor a request-selected project supplies
+    the provider credential. Logical workspace and actor metadata stay caller-owned.
+    """
+    conn = None
+    try:
+        try:
+            conn = await asyncio.to_thread(keystone.get_admin_project_connection)
+            access = await asyncio.to_thread(conn.session.auth.get_access, conn.session)
+            project_id = access.project_id
+            token = access.auth_token
+            # Keystone may omit this legacy marker (including for its admin
+            # project). AccessInfo supplies the native default True; an explicit
+            # false, null or non-boolean marker must still be rejected.
+            native_token = access._data.get("token", {})
+            if (
+                access.project_scoped is not True
+                or access.system_scoped is not False
+                or not isinstance(project_id, str)
+                or not project_id.strip()
+                or not isinstance(token, str)
+                or not token.strip()
+                or access.is_admin_project is not True
+                or native_token.get("is_admin_project", True) is not True
+                or not any(isinstance(role, str) and role.lower() == "admin" for role in access.role_names or [])
+            ):
+                raise HTTPException(status_code=503, detail="Native administrator project scope is invalid")
+            conn._afterglow_token = token
+            conn._afterglow_project_id = token_info["project_id"]
+            conn._afterglow_authenticated_project_id = project_id
+            conn._afterglow_is_system_admin = True
+            conn._afterglow_compute_admin = True
+            conn._afterglow_domain_id = token_info["domain_id"]
+            conn._afterglow_domain_name = token_info["domain_name"]
+            conn._afterglow_identity_domain_id = token_info["identity_domain_id"]
+            conn._afterglow_user_id = token_info.get("user_id", "")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Administrator provider connection is unavailable") from exc
+        yield conn
+    finally:
+        if conn is not None:
+            await asyncio.to_thread(conn.close)
 
 
 async def get_os_conn_write(

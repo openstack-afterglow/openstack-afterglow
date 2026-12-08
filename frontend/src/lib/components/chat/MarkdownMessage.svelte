@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { renderMarkdown, highlightCodeBlocks } from '$lib/api/chatMarkdown';
 	import { enhanceChatMarkdown } from '$lib/api/chatRichOutput';
@@ -8,12 +9,13 @@
 		content: string;
 		/** 스트리밍 중이면 코드 하이라이트를 미룬다(델타마다 재하이라이트 방지). */
 		streaming?: boolean;
+		citations?: unknown;
 	}
-	let { content, streaming = false }: Props = $props();
+	let { content, streaming = false, citations = [] }: Props = $props();
 
 	let host = $state<HTMLDivElement | null>(null);
 	// 스트리밍 중에는 캐시 미사용(매 델타 partial), 완료 후에는 content-keyed 캐시로 재파싱 방지.
-	const html = $derived(renderMarkdown(content, { cache: !streaming }));
+	const html = $derived(renderMarkdown(content, { cache: !streaming, citations }));
 
 
 	async function copyCode(button: HTMLButtonElement, code: string) {
@@ -78,10 +80,11 @@
 	});
 </script>
 
-<div bind:this={host} class="md-body" class:streaming>
+<div bind:this={host} class="md-body">
 	<!-- renderMarkdown 이 DOMPurify.sanitize 로 살균한 HTML -->
 	{@html html}
 </div>
+{#if streaming && content.length > 0}<LoadingState variant="inline" label="" aria-hidden="true" />{/if}
 
 <style>
 	.md-body {
@@ -90,17 +93,6 @@
 		color: var(--color-ink-1);
 		word-break: break-word;
 		overflow-wrap: anywhere;
-	}
-	.md-body.streaming::after {
-		content: '';
-		display: inline-block;
-		width: 0.45rem;
-		height: 1.05em;
-		margin-left: 0.14rem;
-		vertical-align: -0.16em;
-		border-radius: 1px;
-		background: var(--color-accent);
-		animation: stream-cursor-blink 0.9s steps(1, end) infinite;
 	}
 	.md-body :global(.math-display) {
 		display: block;
@@ -131,12 +123,6 @@
 	}
 	.md-body :global(pre[data-mermaid-error]) {
 		border-color: var(--color-state-warning);
-	}
-	@keyframes stream-cursor-blink {
-		50% { opacity: 0; }
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.md-body.streaming::after { animation: none; }
 	}
 	.md-body :global(p) {
 		margin: 0 0 0.75em;
@@ -183,7 +169,7 @@
 	.md-body :global(blockquote) {
 		margin: 0 0 0.75em;
 		padding: 0.25em 0 0.25em 0.9em;
-		border-left: 3px solid var(--color-line-2);
+		border-left: 1px solid var(--color-line-2);
 		color: var(--color-ink-2);
 	}
 	.md-body :global(hr) {

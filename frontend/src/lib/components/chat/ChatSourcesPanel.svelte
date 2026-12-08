@@ -6,8 +6,8 @@
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import Tabs from '$lib/components/ui/Tabs.svelte';
 	import SourceMonogram from '$lib/components/ui/SourceMonogram.svelte';
-	import { citationDomain, citationLabel, citationLocation } from '$lib/api/chatCitations';
-	import { domainMonogram, sourceTone, type MessageSources } from '$lib/api/chatSourceIndex';
+	import { citationDomain, citationHref, citationLabel, citationLocation, citationSourceLabel } from '$lib/api/chatCitations';
+	import { documentIdentity, domainMonogram, sourceTone, type MessageSources } from '$lib/api/chatSourceIndex';
 	import { taskLabelForTool } from '$lib/api/chatTaskLabels';
 	import { t } from '$lib/i18n/ns/chat-panel';
 
@@ -94,12 +94,15 @@
 										<ul class="result-chips">
 											{#each search.resultUrls as url (url)}
 												{@const domain = citationDomain(url)}
-												<li>
-													<a href={url} target="_blank" rel="noopener noreferrer nofollow" title={url}>
-														<SourceMonogram kind="web" monogram={domainMonogram(domain)} tone={sourceTone(domain)} />
-														<span>{domain}</span>
-													</a>
-												</li>
+												{@const resultHref = citationHref({ source_kind: 'web', url })}
+												{#if resultHref}
+													<li>
+														<a href={resultHref} target="_blank" rel="noopener noreferrer nofollow" title={url}>
+															<SourceMonogram kind="web" monogram={domainMonogram(domain)} tone={sourceTone(domain)} />
+															<span>{domain}</span>
+														</a>
+													</li>
+												{/if}
 											{/each}
 										</ul>
 									{/if}
@@ -113,6 +116,7 @@
 					{:else}
 						<ol class="list">
 							{#each sources.web as entry, index (entry.key)}
+								{@const webHref = citationHref({ source_kind: 'web', url: entry.url })}
 								<li class="web-item">
 									<div class="row-head">
 										<SourceMonogram kind="web" size="md" monogram={domainMonogram(entry.domain)} tone={sourceTone(entry.domain)} />
@@ -125,10 +129,15 @@
 												{#if entry.status === 'running'}<span class="state running">{t('sources.statusRunning')}</span>{/if}
 												{#if entry.status === 'failed'}<span class="state failed">{t('sources.statusFailed')}</span>{/if}
 											</p>
-											<a class="source-link" href={entry.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={t('sources.openInNewTab', { title: entry.title ?? entry.domain })}>
-												<span class="title">{entry.title ?? entry.domain}</span>
-												<span class="url">{entry.url}</span>
-											</a>
+											{#if webHref}
+												<a class="source-link" href={webHref} target={webHref.startsWith('/lumen/sources/') ? undefined : '_blank'} rel="noopener noreferrer nofollow" aria-label={t('sources.openInNewTab', { title: entry.title ?? entry.domain })}>
+													<span class="title">{entry.title ?? entry.domain}</span>
+													<span class="url">{entry.url}</span>
+												</a>
+											{:else}
+												<p class="title">{entry.title ?? entry.domain}</p>
+												<p class="url">{entry.url}</p>
+											{/if}
 										</div>
 									</div>
 									{#if entry.quote}
@@ -156,17 +165,24 @@
 						<p class="empty">{t('sources.emptyDocuments')}</p>
 					{:else}
 						<ol class="list">
-							{#each sources.documents as doc, index (`${doc.path ?? doc.document_index}:${doc.page ?? ''}:${doc.line_start ?? ''}:${index}`)}
+							{#each sources.documents as doc, index (`${documentIdentity(doc)}:${doc.page ?? ''}:${doc.line_start ?? ''}:${index}`)}
 								{@const location = citationLocation(doc)}
+								{@const href = citationHref(doc)}
 								<li class="doc-item">
 									<div class="row-head">
-										<SourceMonogram kind="document" size="md" tone={sourceTone(doc.path ?? `index:${doc.document_index}`)} />
+										<SourceMonogram kind="document" size="md" tone={sourceTone(documentIdentity(doc))} />
 										<div class="min-w-0 grow">
 											<p class="meta">
 												<span class="num">{index + 1}</span>
-												<span>{doc.path ? t('sources.tabDocuments') : t('message.inputDocument')}</span>
+												<span>{doc.path ? t('sources.tabDocuments') : citationSourceLabel(doc)}</span>
 											</p>
-											<p class="title">{citationLabel(doc)}</p>
+											{#if href}
+												<a class="source-link" {href} target={href.startsWith('/lumen/sources/') ? undefined : '_blank'} rel="noopener noreferrer nofollow">
+													<span class="title">{citationLabel(doc)}</span>
+												</a>
+											{:else}
+												<p class="title">{citationLabel(doc)}</p>
+											{/if}
 											{#if doc.path}<p class="path">{doc.path}</p>{/if}
 											{#if location}
 												<p class="location"><span class="sr-only">{t('sources.location')}: </span>{location}</p>

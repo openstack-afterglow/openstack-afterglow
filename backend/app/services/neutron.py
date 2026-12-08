@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import ipaddress
 import logging as _logging
+from bisect import bisect_right
 from typing import TYPE_CHECKING, Any
+
+from openstack.exceptions import ResourceNotFound
 
 if TYPE_CHECKING:
     import openstack
@@ -23,11 +26,13 @@ from app.models.storage import (
     RouterInterface,
     SubnetDetail,
     SubnetIpAllocation,
+    SubnetIpUsage,
     TopologyData,
     TopologyNetwork,
     TopologyRouter,
 )
 from app.services.parallel import run_parallel
+from app.services.waygate_managed import is_waygate_managed_security_group
 
 _ROUTER_IFACE_OWNERS = [
     "network:router_interface",
@@ -101,6 +106,7 @@ def _serialize_network_detail(conn: openstack.connection.Connection, n: Any) -> 
                     name=s.name or "",
                     cidr=s.cidr or "",
                     gateway_ip=s.gateway_ip,
+                    ip_version=s.ip_version,
                     dhcp_enabled=bool(s.is_dhcp_enabled),
                 )
             )
@@ -182,27 +188,141 @@ def _ip_address_key(ip_str: str) -> tuple[int, int, str]:
         return (99, 0, str(ip_str))
 
 
+def _resource_field(resource: Any, field: str, default: Any = None) -> Any:
+    return resource.get(field, default) if isinstance(resource, dict) else getattr(resource, field, default)
+
+
+def _subnet_address(
+    value: Any, cidr: ipaddress.IPv4Network | ipaddress.IPv6Network, *, require_membership: bool = True
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    if not isinstance(value, str) or "%" in value:
+        raise ValueError("Malformed Neutron subnet IP address")
+    address = ipaddress.ip_address(value)
+    if address.version != cidr.version:
+        raise ValueError("Neutron subnet IP address has the wrong IP version")
+    if require_membership and address not in cidr:
+        raise ValueError("Neutron subnet IP address does not belong to its CIDR")
+    return address
+
+
+def _subnet_ip_usage(
+    pools: list[AllocationPool],
+    allocated: set[int],
+    gateway: int | None,
+    allocation_mode: str,
+) -> SubnetIpUsage:
+    # Inclusive integer intervals keep even IPv6 /64 pools bounded by provider data size.
+    intervals: list[tuple[int, int]] = []
+    for start, end in sorted((int(ipaddress.ip_address(p.start)), int(ipaddress.ip_address(p.end))) for p in pools):
+        if intervals and start <= intervals[-1][1] + 1:
+            intervals[-1] = (intervals[-1][0], max(intervals[-1][1], end))
+        else:
+            intervals.append((start, end))
+    starts = [start for start, _ in intervals]
+
+    def in_pool(address: int) -> bool:
+        index = bisect_right(starts, address) - 1
+        return index >= 0 and address <= intervals[index][1]
+
+    total = sum(end - start + 1 for start, end in intervals)
+    allocated_pool = sum(in_pool(address) for address in allocated)
+    reserved = int(gateway is not None and gateway not in allocated and in_pool(gateway))
+    return SubnetIpUsage(
+        total_pool_ips=str(total),
+        allocated_ips=str(len(allocated)),
+        allocated_pool_ips=str(allocated_pool),
+        reserved_pool_ips=str(reserved),
+        available_pool_ips=str(total - allocated_pool - reserved) if allocation_mode == "pool" else None,
+        outside_pool_ips=str(len(allocated) - allocated_pool),
+        allocation_mode=allocation_mode,
+    )
+
+
+def _subnet_device_names(conn, ports: list[AdminSubnetPort]) -> tuple[dict[tuple[str, str], str | None], bool]:
+    names: dict[tuple[str, str], str | None] = {}
+    available = True
+    for port in ports:
+        if not port.device_id:
+            continue
+        if port.device_owner.startswith("compute:"):
+            kind = "compute"
+        elif (
+            port.device_owner.startswith("network:router")
+            or port.device_owner == "network:ha_router_replicated_interface"
+        ):
+            kind = "router"
+        else:
+            continue
+        key = (kind, port.device_id)
+        if key in names:
+            continue
+        names[key] = None
+        try:
+            if kind == "compute":
+                device = conn.compute.get_server(port.device_id)
+            else:
+                device = conn.network.get_router(port.device_id)
+            name = _resource_field(device, "name")
+            if _resource_field(device, "id") != port.device_id or not isinstance(name, str):
+                raise ValueError("Referenced Neutron device name unavailable")
+            names[key] = name or None
+        except Exception:
+            available = False
+    return names, available
+
+
 def get_admin_subnet_detail(conn: openstack.connection.Connection, subnet_id: str) -> AdminSubnetDetail:
+    from openstack.exceptions import HttpException
+
+    from app.services.project_deletion import _native_admin
+
+    # Platform administrator assignments do not make this provider token admin-wide.
+    if not _native_admin(conn):
+        raise HttpException(
+            "Native administrator context is required for complete subnet IP inventory", http_status=403
+        )
+
     subnet = conn.network.get_subnet(subnet_id)
     network = conn.network.get_network(subnet.network_id)
 
-    raw_pools = getattr(subnet, "allocation_pools", []) or []
+    cidr_value = _resource_field(subnet, "cidr")
+    if not isinstance(cidr_value, str):
+        raise ValueError("Malformed Neutron subnet CIDR")
+    cidr = ipaddress.ip_network(cidr_value)
+    ip_ver = _resource_field(subnet, "ip_version")
+    if ip_ver not in (4, 6) or ip_ver != cidr.version:
+        raise ValueError("Neutron subnet IP version does not match its CIDR")
+    gw_ip = _resource_field(subnet, "gateway_ip")
+    gateway = _subnet_address(gw_ip, cidr, require_membership=False) if gw_ip is not None else None
+    allocation_mode = "pool"
+    if ip_ver == 6:
+        address_mode = _resource_field(subnet, "ipv6_address_mode")
+        ra_mode = _resource_field(subnet, "ipv6_ra_mode")
+        for mode in (address_mode, ra_mode):
+            if mode not in (None, "", "dhcpv6-stateful", "slaac", "dhcpv6-stateless"):
+                raise ValueError("Malformed Neutron IPv6 address mode")
+        if address_mode in ("slaac", "dhcpv6-stateless"):
+            allocation_mode = address_mode
+        elif ra_mode in ("slaac", "dhcpv6-stateless"):
+            allocation_mode = ra_mode
+
+    raw_pools = _resource_field(subnet, "allocation_pools")
+    if not isinstance(raw_pools, (list, tuple)):
+        raise ValueError("Malformed Neutron allocation pools")
     allocation_pools: list[AllocationPool] = []
-    for p in raw_pools:
-        if isinstance(p, dict):
-            s_ip = p.get("start")
-            e_ip = p.get("end")
-        else:
-            s_ip = getattr(p, "start", None)
-            e_ip = getattr(p, "end", None)
-        if s_ip and e_ip:
-            allocation_pools.append(AllocationPool(start=str(s_ip), end=str(e_ip)))
+    for pool in raw_pools:
+        start = _subnet_address(_resource_field(pool, "start"), cidr)
+        end = _subnet_address(_resource_field(pool, "end"), cidr)
+        if int(start) > int(end):
+            raise ValueError("Neutron allocation pool start exceeds end")
+        allocation_pools.append(AllocationPool(start=str(start), end=str(end)))
     allocation_pools.sort(key=lambda ap: _ip_address_key(ap.start))
 
     raw_ports = list(conn.network.ports(network_id=subnet.network_id))
     subnet_ports: list[AdminSubnetPort] = []
     allocations: list[SubnetIpAllocation] = []
     dhcp_ports: list[tuple[Any, list[str]]] = []
+    allocated_addresses: set[int] = set()
 
     for port in raw_ports:
         port_id = getattr(port, "id", "") or (port.get("id") if isinstance(port, dict) else "")
@@ -226,22 +346,23 @@ def get_admin_subnet_detail(conn: openstack.connection.Connection, subnet_id: st
             or (port.get("binding:host_id") or port.get("binding_host_id") if isinstance(port, dict) else None)
         )
 
-        fixed_ips = getattr(port, "fixed_ips", []) or (port.get("fixed_ips") if isinstance(port, dict) else []) or []
-        subnet_ips: list[str] = []
-        for f in fixed_ips:
-            if isinstance(f, dict):
-                f_sub = f.get("subnet_id")
-                f_ip = f.get("ip_address")
-            else:
-                f_sub = getattr(f, "subnet_id", None)
-                f_ip = getattr(f, "ip_address", None)
-            if f_sub == subnet_id and f_ip:
-                subnet_ips.append(str(f_ip))
+        fixed_ips = _resource_field(port, "fixed_ips")
+        if not isinstance(fixed_ips, (list, tuple)):
+            raise ValueError("Malformed Neutron port fixed IPs")
+        subnet_ips_set: set[str] = set()
+        for fixed_ip in fixed_ips:
+            fixed_subnet = _resource_field(fixed_ip, "subnet_id")
+            if not isinstance(fixed_subnet, str) or not fixed_subnet:
+                raise ValueError("Malformed Neutron fixed IP subnet ID")
+            if fixed_subnet == subnet_id:
+                address = _subnet_address(_resource_field(fixed_ip, "ip_address"), cidr)
+                subnet_ips_set.add(str(address))
+                allocated_addresses.add(int(address))
 
-        if not subnet_ips:
+        if not subnet_ips_set:
             continue
 
-        subnet_ips.sort(key=_ip_address_key)
+        subnet_ips = sorted(subnet_ips_set, key=_ip_address_key)
 
         subnet_ports.append(
             AdminSubnetPort(
@@ -275,6 +396,23 @@ def get_admin_subnet_detail(conn: openstack.connection.Connection, subnet_id: st
 
     subnet_ports.sort(key=lambda p: p.id)
     allocations.sort(key=lambda a: (_ip_address_key(a.ip_address), a.port_id))
+
+    device_names, device_names_available = _subnet_device_names(conn, subnet_ports)
+    for items in (subnet_ports, allocations):
+        for item in items:
+            if item.device_owner.startswith("compute:"):
+                kind = "compute"
+            elif (
+                item.device_owner.startswith("network:router")
+                or item.device_owner == "network:ha_router_replicated_interface"
+            ):
+                kind = "router"
+            else:
+                continue
+            item.device_name = device_names.get((kind, item.device_id))
+    ip_usage = _subnet_ip_usage(
+        allocation_pools, allocated_addresses, int(gateway) if gateway is not None else None, allocation_mode
+    )
 
     dhcp_agent_data_available = True
     agents = []
@@ -391,8 +529,6 @@ def get_admin_subnet_detail(conn: openstack.connection.Connection, subnet_id: st
         or getattr(subnet, "tenant_id", None)
         or (subnet.get("project_id") or subnet.get("tenant_id") if isinstance(subnet, dict) else None)
     )
-    gw_ip = getattr(subnet, "gateway_ip", None) or (subnet.get("gateway_ip") if isinstance(subnet, dict) else None)
-    ip_ver = getattr(subnet, "ip_version", 4) or (subnet.get("ip_version") if isinstance(subnet, dict) else 4) or 4
     dhcp_en = getattr(subnet, "is_dhcp_enabled", None)
     if dhcp_en is None:
         dhcp_en = getattr(subnet, "enable_dhcp", True)
@@ -405,10 +541,12 @@ def get_admin_subnet_detail(conn: openstack.connection.Connection, subnet_id: st
         network_id=network.id if hasattr(network, "id") else network["id"],
         network_name=getattr(network, "name", "") or (network.get("name") if isinstance(network, dict) else "") or "",
         project_id=proj_id,
-        cidr=getattr(subnet, "cidr", "") or (subnet.get("cidr") if isinstance(subnet, dict) else "") or "",
-        gateway_ip=str(gw_ip) if gw_ip else None,
-        ip_version=int(ip_ver),
+        cidr=cidr_value,
+        gateway_ip=str(gateway) if gateway is not None else None,
+        ip_version=ip_ver,
         dhcp_enabled=bool(dhcp_en),
+        ip_usage=ip_usage,
+        device_names_available=device_names_available,
         allocation_pools=allocation_pools,
         ports=subnet_ports,
         allocations=allocations,
@@ -449,6 +587,7 @@ def create_subnet(
         name=s.name or "",
         cidr=s.cidr or "",
         gateway_ip=s.gateway_ip,
+        ip_version=s.ip_version,
         dhcp_enabled=bool(s.is_dhcp_enabled),
     )
 
@@ -477,6 +616,7 @@ def update_subnet(
         name=s.name or "",
         cidr=s.cidr or "",
         gateway_ip=s.gateway_ip,
+        ip_version=s.ip_version,
         dhcp_enabled=bool(s.is_dhcp_enabled),
     )
 
@@ -486,12 +626,16 @@ def create_port(
     network_id: str,
     name: str,
     security_group_ids: list[str] | None = None,
+    *,
+    description: str | None = None,
 ) -> dict:
     """Neutron 포트를 생성하고 { id, fixed_ip } 를 반환한다.
 
     IP 예약 후 server에 attach 할 수 있어 Manila access rule에 고정 IP를 사전 등록할 때 사용.
     """
     kwargs: dict = {"network_id": network_id, "name": name}
+    if description is not None:
+        kwargs["description"] = description
     if security_group_ids:
         # Neutron 포트 API의 security_groups는 UUID 문자열 리스트를 요구한다.
         # dict({"id": ...}) 형식은 400 "is not a valid UUID"로 거부됨.
@@ -507,7 +651,7 @@ def delete_port(conn: openstack.connection.Connection, port_id: str) -> None:
     conn.network.delete_port(port_id, ignore_missing=True)
 
 
-def cleanup_instance_fips(conn: openstack.connection.Connection, instance_id: str) -> None:
+def cleanup_instance_fips(conn: openstack.connection.Connection, instance_id: str, *, strict: bool = False) -> None:
     """인스턴스 포트에 연결된 Floating IP만 해제하고 삭제한다.
 
     Neutron /v2.0/floatingips 는 device_id 필터를 지원하지 않으므로
@@ -517,21 +661,43 @@ def cleanup_instance_fips(conn: openstack.connection.Connection, instance_id: st
     try:
         ports = list(conn.network.ports(device_id=instance_id))
     except Exception:
+        if strict:
+            raise
         log.warning("cleanup_instance_fips: 포트 조회 실패 (instance=%s)", instance_id, exc_info=True)
         return
+    if strict:
+        ports = [p for p in ports if p.device_id == instance_id]
+        project_id = conn.session.get_project_id()
+        if not project_id or any(p.project_id != project_id for p in ports):
+            raise RuntimeError("floating IP port ownership differs from consumer")
     port_ids = {p.id for p in ports}
     if not port_ids:
         return
     try:
         fips = [f for f in conn.network.ips() if f.port_id in port_ids]
     except Exception:
+        if strict:
+            raise
         log.warning("cleanup_instance_fips: FIP 조회 실패 (instance=%s)", instance_id, exc_info=True)
         return
     for fip in fips:
         try:
+            if strict:
+                if fip.project_id != project_id:
+                    raise RuntimeError("foreign consumer floating IP")
+                # Keep the port binding discoverable if DELETE is rejected or
+                # its outcome is unknown; do not disassociate it first.
+                conn.network.delete_ip(fip.id, ignore_missing=True)
+                try:
+                    conn.network.get_ip(fip.id)
+                except ResourceNotFound:
+                    continue
+                raise RuntimeError("floating IP deletion not observed")
             conn.network.update_ip(fip.id, port_id=None)
             conn.network.delete_ip(fip.id, ignore_missing=True)
         except Exception:
+            if strict:
+                raise
             log.warning("cleanup_instance_fips: FIP %s 정리 실패", fip.id, exc_info=True)
 
 
@@ -769,7 +935,9 @@ def _normalize_router_routes(raw_routes: Any) -> list[dict]:
     return routes
 
 
-def build_compute_port_index(conn: openstack.connection.Connection) -> dict[tuple[str, str], dict]:
+def build_compute_port_index(
+    conn: openstack.connection.Connection, *, ports: list | None = None
+) -> dict[tuple[str, str], dict]:
     """compute 포트를 한 번 순회해 (device_id, ip_address) → 포트 메타 인덱스를 만든다.
 
     토폴로지 핸들러(user/admin)가 인스턴스 ip_addresses 에 network_id/port_id/mac_address 를
@@ -778,7 +946,7 @@ def build_compute_port_index(conn: openstack.connection.Connection) -> dict[tupl
     (``device_owner`` prefix 매칭이 필요해 서버측 device_owner 필터는 쓰지 않는다).
     """
     index: dict[tuple[str, str], dict] = {}
-    for p in conn.network.ports(fields=_COMPUTE_PORT_FIELDS):
+    for p in ports if ports is not None else conn.network.ports(fields=_COMPUTE_PORT_FIELDS):
         dev_owner = p.device_owner or ""
         if not p.device_id or not dev_owner.startswith("compute:"):
             continue
@@ -796,6 +964,24 @@ def build_compute_port_index(conn: openstack.connection.Connection) -> dict[tupl
 def get_topology(
     conn: openstack.connection.Connection, *, include_provider: bool = False, project_id: str | None = None
 ) -> TopologyData:
+    return _collect_topology(conn, include_provider=include_provider, project_id=project_id)[0]
+
+
+def get_topology_snapshot(conn: openstack.connection.Connection) -> tuple[TopologyData, dict, list]:
+    """Admin-only request snapshot: one port enumeration and fresh subnet ownership.
+
+    Raw subnets are returned to the caller, never stored in the structural cache.
+    """
+    return _collect_topology(conn, include_provider=True, collect_compute_ports=True)
+
+
+def _collect_topology(
+    conn: openstack.connection.Connection,
+    *,
+    include_provider: bool = False,
+    project_id: str | None = None,
+    collect_compute_ports: bool = False,
+) -> tuple[TopologyData, dict, list]:
     """배치 조회로 전체 토폴로지 데이터를 수집. 독립 조회는 스레드로 동시에 수행한다.
 
     ``project_id`` 가 주어지면 Floating IP는 해당 프로젝트 소유분만 조회한다(사용자 scope).
@@ -806,16 +992,34 @@ def get_topology(
     """
     # 1. 서로 의존하지 않는 조회(네트워크/서브넷/라우터/FIP/라우터 인터페이스 포트)를 동시에 수행.
     #    직렬 호출은 각 응답 시간이 그대로 합산돼 대규모 클라우드에서 토폴로지 응답이 수 초로 늘어난다.
-    iface_port_calls = [
-        (lambda owner=owner: list(conn.network.ports(device_owner=owner))) for owner in _ROUTER_IFACE_OWNERS
-    ]
+    iface_port_calls = (
+        [lambda: list(conn.network.ports(fields=_COMPUTE_PORT_FIELDS))]
+        if collect_compute_ports
+        else [(lambda owner=owner: list(conn.network.ports(device_owner=owner))) for owner in _ROUTER_IFACE_OWNERS]
+    )
     all_networks, all_subnets, all_routers, floating_ips, *iface_port_groups = run_parallel(
         lambda: list(conn.network.networks()),
         lambda: list(conn.network.subnets()),
         lambda: list(conn.network.routers()),
-        lambda: list_floating_ips(conn, project_id),
+        lambda: (
+            [_fip_to_info(fip) for fip in conn.network.ips()]
+            if collect_compute_ports
+            else list_floating_ips(conn, project_id)
+        ),
         *iface_port_calls,
     )
+    port_index = {}
+    if collect_compute_ports:
+        ports = iface_port_groups[0]
+        port_index = build_compute_port_index(conn, ports=ports)
+        iface_port_groups = [[port for port in ports if port.device_owner in _ROUTER_IFACE_OWNERS]]
+        compute_ports = {
+            port.id: port.device_id
+            for port in ports
+            if port.device_id and (port.device_owner or "").startswith("compute:")
+        }
+        for floating_ip in floating_ips:
+            floating_ip.instance_id = compute_ports.get(floating_ip.port_id)
 
     # 2. 서브넷 → 맵 구축
     subnet_map: dict[str, SubnetDetail] = {}  # subnet_id → SubnetDetail
@@ -826,6 +1030,7 @@ def get_topology(
             name=s.name or "",
             cidr=s.cidr or "",
             gateway_ip=s.gateway_ip,
+            ip_version=s.ip_version,
             dhcp_enabled=bool(s.is_dhcp_enabled),
         )
         subnet_network_map[s.id] = s.network_id
@@ -925,18 +1130,16 @@ def get_topology(
         else:
             topo_networks.append(TopologyNetwork(**base_fields))
 
-    if include_provider:
-        return AdminTopologyData(
+    topology_type = AdminTopologyData if include_provider else TopologyData
+    return (
+        topology_type(
             networks=topo_networks,
             routers=topo_routers,
             instances=[],  # API 핸들러에서 nova 데이터 주입
             floating_ips=floating_ips,
-        )
-    return TopologyData(
-        networks=topo_networks,
-        routers=topo_routers,
-        instances=[],  # API 핸들러에서 nova 데이터 주입
-        floating_ips=floating_ips,
+        ),
+        port_index,
+        all_subnets,
     )
 
 
@@ -1093,6 +1296,7 @@ def _sg_to_dict(sg) -> dict:
         "id": sg.id,
         "name": sg.name,
         "description": sg.description,
+        "waygate_managed": is_waygate_managed_security_group(sg.name),
         "rules": [
             {
                 "id": r["id"],
@@ -1116,8 +1320,15 @@ def list_security_groups(conn: openstack.connection.Connection, project_id: str 
     return [_sg_to_dict(sg) for sg in conn.network.security_groups(**kwargs)]
 
 
-def create_security_group(conn: openstack.connection.Connection, name: str, description: str = "") -> dict:
-    sg = conn.network.create_security_group(name=name, description=description)
+def create_security_group(
+    conn: openstack.connection.Connection, name: str, description: str = "", *, project_id: str | None = None
+) -> dict:
+    attrs = {"name": name, "description": description}
+    if project_id is not None:
+        attrs["project_id"] = project_id
+    sg = conn.network.create_security_group(**attrs)
+    if project_id is not None and sg.project_id != project_id:
+        raise ValueError("Created security group has an unexpected project")
     return _sg_to_dict(sg)
 
 
@@ -1135,6 +1346,8 @@ def create_security_group_rule(
     remote_ip_prefix: str | None = None,
     ethertype: str = "IPv4",
     remote_group_id: str | None = None,
+    *,
+    project_id: str | None = None,
 ) -> dict:
     kwargs: dict = {
         "security_group_id": sg_id,
@@ -1151,6 +1364,8 @@ def create_security_group_rule(
         kwargs["remote_ip_prefix"] = remote_ip_prefix
     if remote_group_id:
         kwargs["remote_group_id"] = remote_group_id
+    if project_id is not None:
+        kwargs["project_id"] = project_id
     rule = conn.network.create_security_group_rule(**kwargs)
     return {
         "id": rule.id,
@@ -1263,7 +1478,7 @@ def _ensure_single_port_ingress_sg(
     existing = next((sg for sg in sgs if sg["name"] == sg_name), None)
 
     if existing is None:
-        sg = create_security_group(conn, sg_name, description)
+        sg = create_security_group(conn, sg_name, description, project_id=project_id)
         sg_id = sg["id"]
         existing_rules: list[dict] = []
     else:
@@ -1285,6 +1500,7 @@ def _ensure_single_port_ingress_sg(
             port_range_min=port,
             port_range_max=port,
             remote_ip_prefix=scrape_cidr,
+            project_id=project_id,
         )
 
     return sg_name

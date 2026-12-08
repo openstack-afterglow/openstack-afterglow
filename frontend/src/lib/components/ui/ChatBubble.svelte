@@ -110,6 +110,9 @@
 			max-width: 100%;
 		}
 	}
+	:global(:root.light) .chat-start .chat-bubble {
+		border-color: var(--color-line-2);
+	}
 	.chat-end .chat-bubble {
 		max-width: min(82%, var(--chat-message-user-max-inline));
 		border-color: var(--color-accent);

@@ -1,7 +1,8 @@
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import ChatWindow from '../ChatWindow.svelte';
+import { freshMessageEntrance } from '../messageMotion';
 
 const callbacks = {
 	onCopy: () => {},
@@ -12,6 +13,79 @@ const callbacks = {
 };
 
 describe('ChatWindow', () => {
+	it('shows one honest legacy call when canonical and compatibility fields describe the same unfinished tool', () => {
+		const message = {
+			id: 'interrupted', conversation_id: 'conversation', parent_id: null, role: 'assistant' as const,
+			content: '', created_at: null, status: 'canceled' as const,
+			tool_calls: [{ id: 'call-1', name: 'lookup', args: '{"query":"recorded"}' }],
+			parts: [{ type: 'tool_call', call_id: 'call-1', name: 'lookup', arguments: { query: 'recorded' }, status: 'running' }]
+		};
+		const { container, getByText, queryByText } = render(ChatWindow, { activePath: [message], models: [], ...callbacks });
+		expect(container.querySelectorAll('.tool-card')).toHaveLength(1);
+		expect(getByText('확인되지 않음')).toBeTruthy();
+		expect(queryByText('완료')).toBeNull();
+		expect(container.querySelector('.execution-timeline, .running, [role="status"]')).toBeNull();
+	});
+
+	it('waits before offering an empty conversation and retains readable messages during refresh', async () => {
+		const view = render(ChatWindow, {
+			activePath: [], models: [], empty: true, loadingHistory: true,
+			starterPrompts: [{ label: '프로젝트 현황', prompt: '현재 프로젝트를 요약해 주세요.' }],
+			...callbacks
+		});
+		expect(view.getByRole('status')).toBeTruthy();
+		expect(view.queryByRole('heading')).toBeNull();
+		expect(view.queryByRole('button', { name: '프로젝트 현황' })).toBeNull();
+		await view.rerender({ loadingHistory: false });
+		expect(view.queryByRole('status')).toBeNull();
+		expect(view.getByRole('button', { name: '프로젝트 현황' })).toBeTruthy();
+		const saved = { id: 'saved', conversation_id: 'conversation', parent_id: null, role: 'user' as const, content: '읽고 있던 질문', created_at: null };
+		await view.rerender({ activePath: [saved], empty: false, loadingHistory: true });
+		expect(view.getByText(saved.content)).toBeTruthy();
+		expect(view.getByRole('status')).toBeTruthy();
+		await view.rerender({ loadingHistory: false });
+		expect(view.getByText(saved.content)).toBeTruthy();
+		expect(view.queryByRole('status')).toBeNull();
+	});
+
+	it('animates only fresh sends once, never loaded history, prepend, version switches or remounts', async () => {
+		const history = { id: 'history', conversation_id: 'conversation', parent_id: null, role: 'user' as const, content: '저장된 질문', created_at: null };
+		const view = render(ChatWindow, { activePath: [history], models: [], conversationKey: 'conversation', ...callbacks });
+		const entrances = () => view.container.querySelectorAll('[data-history-message-id].motion-enter');
+		expect(entrances()).toHaveLength(0);
+		const older = { ...history, id: 'older', content: '이전 질문' };
+		await view.rerender({ activePath: [older, history], loadingHistory: true });
+		expect(entrances()).toHaveLength(0);
+		const user = { ...history, id: 'new-user', content: '새 질문', sessionEntrance: freshMessageEntrance() };
+		const reply = { ...history, id: 'draft', role: 'assistant' as const, content: '', streaming: true, sessionEntrance: freshMessageEntrance() };
+		await view.rerender({ activePath: [history, user, reply], loadingHistory: false });
+		expect(entrances()).toHaveLength(2);
+		const replyNode = view.container.querySelector('[data-history-message-id="draft"]');
+		await view.rerender({ activePath: [history, user, { ...reply, id: 'server-reply', content: '답변 토큰' }] });
+		expect(view.container.querySelector('[data-history-message-id="server-reply"]')).toBe(replyNode);
+		for (const node of entrances()) await fireEvent(node, new Event('animationend', { bubbles: true }));
+		expect(entrances()).toHaveLength(0);
+		await view.rerender({ activePath: [{ ...history, id: 'other-version' }] });
+		expect(entrances()).toHaveLength(0);
+		await view.rerender({ activePath: [history, user, reply], conversationKey: 'other-project' });
+		expect(entrances()).toHaveLength(0);
+		view.unmount();
+		const reload = render(ChatWindow, { activePath: [history, user, reply], models: [], ...callbacks });
+		expect(reload.container.querySelectorAll('[data-history-message-id].motion-enter')).toHaveLength(0);
+	});
+
+	it('shows exactly one first-token indicator and suppresses duplicate window activity', async () => {
+		const reply = { id: 'reply', conversation_id: 'conversation', parent_id: null, role: 'assistant' as const, content: '', streaming: true, created_at: null };
+		const view = render(ChatWindow, { activePath: [reply], models: [], ...callbacks });
+		expect(view.getByRole('status').textContent).toContain('응답을 준비하는 중');
+		await view.rerender({ activePath: [{ ...reply, reasoning: '답변을 생각합니다' }], agentActivity: { label: '응답 작성 중', startedAt: new Date().toISOString() } });
+		expect(view.getByRole('status').textContent).toContain('추론 중');
+		expect(view.queryByText('응답을 준비하는 중')).toBeNull();
+		expect(view.queryByText('응답 작성 중')).toBeNull();
+		await view.rerender({ activePath: [reply] });
+		expect(view.getByRole('status').textContent).toContain('응답 작성 중');
+	});
+
 	it('shows a source strip below the answer and opens that answer\'s sources', async () => {
 		const message = {
 			id: 'answer', conversation_id: 'conversation', parent_id: null,
@@ -214,7 +288,7 @@ describe('ChatWindow', () => {
 		});
 
 		expect(container.querySelectorAll('article.chat')).toHaveLength(2);
-		const summary = getByLabelText('작업 내역 열기');
+		const summary = container.querySelector('.execution-timeline > summary') as HTMLElement;
 		expect((summary.closest('details') as HTMLDetailsElement).open).toBe(false);
 		await fireEvent.click(summary);
 		expect(getByText('MCP · Notion')).toBeTruthy();
@@ -305,35 +379,41 @@ describe('ChatWindow', () => {
 		expect(getByRole('button', { name: '새 응답 따라가기' })).toBeTruthy();
 	});
 
-	it('uses explicit bidirectional controls and preserves a visible message anchor', async () => {
-		let top = 100;
-		const onLoadBefore = vi.fn(async () => { top = 140; });
-		const onLoadAfter = vi.fn(async () => {});
-		const onLoadFirst = vi.fn(async () => true);
-		const onLoadLatest = vi.fn(async () => true);
-		const message = {
-			id: 'answer', conversation_id: 'conversation', parent_id: null,
-			role: 'assistant' as const, content: 'bounded history', created_at: null
-		};
+	it('loads scroll edges once while pending and preserves the visible message offset', async () => {
+		let release!: () => void;
+		let top = 80;
+		const onLoadBefore = vi.fn(() => new Promise<void>((resolve) => {
+			release = () => { top = 180; resolve(); };
+		}));
+		const onLoadAfter = vi.fn(async () => { top = 40; });
+		const message = { id: 'retained', conversation_id: 'conversation', parent_id: null,
+			role: 'user' as const, content: '보존할 기록', created_at: null };
 		const view = render(ChatWindow, {
 			activePath: [message], models: [], hasBefore: true, hasAfter: true,
-			onLoadBefore, onLoadAfter, onLoadFirst, onLoadLatest, ...callbacks
+			onLoadBefore, onLoadAfter, ...callbacks
 		});
+		await tick();
 		const scroll = view.container.querySelector('.scroll') as HTMLDivElement;
-		const anchor = view.container.querySelector('[data-history-message-id="answer"]') as HTMLDivElement;
-		Object.defineProperty(scroll, 'scrollTop', { configurable: true, value: 50, writable: true });
+		const anchor = view.container.querySelector('[data-history-message-id="retained"]') as HTMLElement;
+		Object.defineProperties(scroll, {
+			scrollHeight: { configurable: true, value: 1000 },
+			clientHeight: { configurable: true, value: 200 }
+		});
 		vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
-		vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() => ({ top, bottom: top + 20 } as DOMRect));
-
-		expect(view.getByRole('button', { name: '처음' })).toBeTruthy();
-		expect(view.getByRole('button', { name: '최신' })).toBeTruthy();
+		vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() => ({ top, bottom: top + 30 } as DOMRect));
+		scroll.scrollTop = 300;
 		await fireEvent.scroll(scroll);
 		expect(onLoadBefore).not.toHaveBeenCalled();
-
-		const beforeNavigation = scroll.scrollTop;
-		await fireEvent.click(view.getByRole('button', { name: '이전' }));
+		scroll.scrollTop = 0;
+		await fireEvent.scroll(scroll);
+		await fireEvent.scroll(scroll);
 		expect(onLoadBefore).toHaveBeenCalledOnce();
-		expect(scroll.scrollTop).toBe(beforeNavigation + 40);
+		release();
+		await waitFor(() => expect(scroll.scrollTop).toBe(100));
+		scroll.scrollTop = 800;
+		await fireEvent.scroll(scroll);
+		await waitFor(() => expect(onLoadAfter).toHaveBeenCalledOnce());
+		await waitFor(() => expect(scroll.scrollTop).toBe(660));
 	});
 
 	it('shows a latest-window action when a run completes off-window', () => {
@@ -343,7 +423,7 @@ describe('ChatWindow', () => {
 		};
 		const view = render(ChatWindow, {
 			activePath: [message], models: [], hasAfter: true, newHistoryActivity: true,
-			onLoadLatest: vi.fn(async () => true), onLoadFirst: vi.fn(async () => true), ...callbacks
+			onLoadLatest: vi.fn(async () => true), ...callbacks
 		});
 		expect(view.getByText('새 응답이 도착했습니다.')).toBeTruthy();
 		expect(view.getByRole('button', { name: '최신 응답 보기' })).toBeTruthy();

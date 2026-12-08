@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     import openstack
 
 from app.models.compute import ImageDetail, ImageInfo
 from app.services.image_refs import image_reference_fields, normalize_image_reference
+
+# Glance property values accepted by the typed upload/update API. Empty strings
+# clear a declaration; `none` explicitly declares no bundled GPU driver.
+GpuVendor = Literal["nvidia", "amd", "intel", ""]
+GpuDriver = Literal["nvidia", "nvidia-grid", "nouveau", "amdgpu", "i915", "xe", "none", ""]
 
 
 def list_images(conn: openstack.connection.Connection, project_id: str | None = None) -> list[ImageInfo]:
@@ -31,8 +36,12 @@ def list_images(conn: openstack.connection.Connection, project_id: str | None = 
                 min_disk=img.min_disk or 0,
                 min_ram=img.min_ram or 0,
                 disk_format=img.disk_format,
-                os_type=props.get("os_type"),
+                os_type=props.get("os_type", getattr(img, "os_type", None)),
                 os_distro=os_distro,
+                gpu_vendor=props.get("gpu_vendor"),
+                gpu_driver=props.get("gpu_driver"),
+                windows_initial_password_method=props.get("windows_initial_password_method"),
+                os_admin_user=props.get("os_admin_user", getattr(img, "os_admin_user", None)),
                 created_at=str(img.created_at) if img.created_at else None,
                 owner=getattr(img, "owner", None) or getattr(img, "project_id", None),
                 visibility=getattr(img, "visibility", None),
@@ -72,7 +81,13 @@ def get_image(conn: openstack.connection.Connection, image_id: str) -> ImageDeta
 
     # SDK 가 Image 본문 필드로 따로 노출하는 키들을 properties 에 병합 (OpenStack CLI 와 동일한 뷰)
     _sdk_fields: dict = {
+        "os_type": getattr(img, "os_type", None),
+        "os_admin_user": getattr(img, "os_admin_user", None),
         "os_distro": getattr(img, "os_distro", None),
+        "img_config_drive": getattr(img, "needs_config_drive", None),
+        "hw_machine_type": getattr(img, "hw_machine_type", None),
+        "os_secure_boot": getattr(img, "needs_secure_boot", None),
+        "hw_qemu_guest_agent": getattr(img, "hw_qemu_guest_agent", None),
         "os_hash_algo": getattr(img, "hash_algo", None),
         "os_hash_value": getattr(img, "hash_value", None),
         "direct_url": getattr(img, "direct_url", None),
@@ -96,6 +111,10 @@ def get_image(conn: openstack.connection.Connection, image_id: str) -> ImageDeta
         disk_format=img.disk_format,
         os_type=raw_props.get("os_type"),
         os_distro=os_distro,
+        gpu_vendor=raw_props.get("gpu_vendor"),
+        gpu_driver=raw_props.get("gpu_driver"),
+        windows_initial_password_method=raw_props.get("windows_initial_password_method"),
+        os_admin_user=raw_props.get("os_admin_user"),
         created_at=str(img.created_at) if img.created_at else None,
         owner=getattr(img, "owner", None) or getattr(img, "project_id", None),
         visibility=getattr(img, "visibility", None),
@@ -117,7 +136,7 @@ _ALLOWED_DISK_FORMATS: frozenset[str] = frozenset(
 )
 
 _UPLOAD_PROPERTY_WHITELIST: frozenset[str] = frozenset(
-    {"os_distro", "os_version", "hw_disk_bus", "hw_qemu_guest_agent"}
+    {"os_distro", "os_version", "hw_disk_bus", "hw_qemu_guest_agent", "gpu_vendor", "gpu_driver"}
 )
 
 
@@ -154,6 +173,77 @@ def delete_image(conn: openstack.connection.Connection, image_id: str) -> None:
     conn.image.delete_image(image_id, ignore_missing=False)
 
 
+def get_source_image(conn, image_id: str) -> dict | None:
+    """Fetch uncached provider fields with the supplied identity only."""
+    response = conn.image.get(f"/images/{image_id}", raise_exc=False)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+def allocate_source_image(conn, image_id: str, name: str, properties: dict) -> dict:
+    """The caller durably reserves this UUID before allocation."""
+    response = conn.image.post(
+        "/images",
+        json={
+            "id": image_id,
+            "name": name,
+            "disk_format": "raw",
+            "container_format": "bare",
+            "visibility": "shared",
+            "protected": True,
+            **properties,
+        },
+        connect_retries=0,
+        status_code_retries=0,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def upload_source_image(conn, image_id: str, data, size_bytes: int, store_id: str) -> None:
+    response = conn.image.put(
+        f"/images/{image_id}/file",
+        data=data,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(size_bytes),
+            "X-Image-Meta-Store": store_id,
+        },
+    )
+    response.raise_for_status()
+
+
+def validate_rbd_store(conn, store_id: str) -> None:
+    # Basic /info/stores omits type. Detailed discovery is policy-protected;
+    # unsupported/denied discovery is not evidence and never triggers fallback.
+    response = conn.image.get("/info/stores/detail")
+    response.raise_for_status()
+    matches = [store for store in response.json().get("stores", []) if store.get("id") == store_id]
+    if len(matches) != 1 or matches[0].get("type") != "rbd":
+        raise ValueError("selected Glance store must be an explicitly discovered RBD store")
+
+
+def verify_source_bytes(conn, image_id: str, digest: str, size_bytes: int) -> None:
+    import hashlib
+
+    response = conn.image.get(f"/images/{image_id}/file", stream=True)
+    try:
+        response.raise_for_status()
+        sha = hashlib.sha256()
+        length = 0
+        for chunk in response.iter_content(chunk_size=1024 * 1024):
+            length += len(chunk)
+            if length > size_bytes:
+                raise ValueError("source length exceeds sealed artifact")
+            sha.update(chunk)
+        if length != size_bytes or "sha256:" + sha.hexdigest() != digest:
+            raise ValueError("source bytes differ from sealed artifact")
+    finally:
+        response.close()
+
+
 def deactivate_image(conn: openstack.connection.Connection, image_id: str) -> None:
     conn.image.deactivate_image(image_id)
 
@@ -171,6 +261,8 @@ def update_image_metadata(
     min_disk: int | None = None,
     min_ram: int | None = None,
     visibility: str | None = None,
+    gpu_vendor: str | None = None,
+    gpu_driver: str | None = None,
 ) -> ImageInfo:
     """이미지 메타데이터 업데이트 (소유한 이미지만 가능)."""
     kwargs: dict = {}
@@ -186,6 +278,21 @@ def update_image_metadata(
         kwargs["min_ram"] = min_ram
     if visibility is not None:
         kwargs["visibility"] = visibility
+    if gpu_vendor is not None:
+        kwargs["gpu_vendor"] = gpu_vendor
+    if gpu_driver is not None:
+        kwargs["gpu_driver"] = gpu_driver
+    if gpu_vendor is not None or gpu_driver is not None:
+        # SDK update_image drops unknown custom properties. A single native
+        # JSON Patch keeps mixed standard/GPU metadata updates together.
+        # RFC 6902 `add` replaces an existing object member as well as adding it.
+        conn.image.patch(
+            f"/images/{image_id}",
+            json=[{"op": "add", "path": f"/{key}", "value": value} for key, value in kwargs.items()],
+            headers={"Content-Type": "application/openstack-images-v2.1-json-patch"},
+            raise_exc=True,
+        )
+        return get_image(conn, image_id)
     img = conn.image.update_image(image_id, **kwargs)
     props = img.properties or {}
     display_name, repository, tag = image_reference_fields(getattr(img, "name", None))
@@ -200,8 +307,12 @@ def update_image_metadata(
         min_disk=img.min_disk or 0,
         min_ram=img.min_ram or 0,
         disk_format=img.disk_format,
-        os_type=props.get("os_type"),
+        os_type=props.get("os_type", getattr(img, "os_type", None)),
         os_distro=od,
+        gpu_vendor=props.get("gpu_vendor"),
+        gpu_driver=props.get("gpu_driver"),
+        windows_initial_password_method=props.get("windows_initial_password_method"),
+        os_admin_user=props.get("os_admin_user", getattr(img, "os_admin_user", None)),
         created_at=str(img.created_at) if img.created_at else None,
         owner=getattr(img, "owner", None) or getattr(img, "project_id", None),
         visibility=getattr(img, "visibility", None),
@@ -280,10 +391,12 @@ def update_image_properties(
         patch_ops.append({"op": "remove", "path": f"/{k}"})
 
     if patch_ops:
+        # The SDK endpoint already includes /v2; raw proxy calls do not raise by default.
         conn.image.patch(
-            f"/v2/images/{image_id}",
+            f"/images/{image_id}",
             json=patch_ops,
             headers={"Content-Type": "application/openstack-images-v2.1-json-patch"},
+            raise_exc=True,
         )
 
     return get_image(conn, image_id)
@@ -327,14 +440,18 @@ def remove_image_member(conn: openstack.connection.Connection, image_id: str, me
     conn.image.remove_member(member_id, image_id)
 
 
-def get_total_image_bytes(conn) -> int:
-    """active 상태 모든 이미지의 size 합 (bytes). 실패 시 0."""
+def get_total_image_bytes(conn, *, strict: bool = False) -> int:
+    """Sum active image bytes; strict reads preserve inventory failures."""
     total = 0
     try:
         for img in conn.image.images():
             if getattr(img, "status", None) != "active":
                 continue
-            total += int(getattr(img, "size", 0) or 0)
+            value = getattr(img, "size", None)
+            if strict and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+                raise ValueError("Image size unavailable")
+            total += int(value or 0)
     except Exception:
-        pass
+        if strict:
+            raise
     return total

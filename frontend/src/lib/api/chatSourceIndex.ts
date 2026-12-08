@@ -191,27 +191,38 @@ function toolEvidence(message: SourceMessage): ToolEvidence[] {
 export interface SourceMessage {
 	id?: string;
 	citations?: unknown;
+	parts?: unknown;
 	tool_calls?: unknown;
 	activityItems?: RunActivityItem[];
 	toolItems?: ToolActivityItem[];
 	tool_items?: ToolActivityItem[];
-	execution?: { activity?: RunActivityItem[] } | null;
+	execution?: { activity?: RunActivityItem[] | null } | null;
+}
+
+/** 같은 문서(위치만 다른 인용 포함)를 하나로 셀 때 쓰는 식별자. */
+export function documentIdentity(doc: Citation): string {
+	return doc.path ?? doc.source_id ?? doc.asset_id ?? doc.url ?? `index:${doc.document_index}`;
 }
 
 /** 한 답변 메시지의 근거를 모은다. */
 export function messageSources(message: SourceMessage): MessageSources {
-	const citations = normalizeCitations(message.citations);
+	// 저장된 citations 와 정식 parts 의 citation 을 함께 읽는다(aggregateCitations 와 같은 입력).
+	const canonical = Array.isArray(message.parts)
+		? message.parts.filter((part) => part && typeof part === 'object' && (part as { type?: unknown }).type === 'citation')
+		: [];
+	const citations = normalizeCitations([...(Array.isArray(message.citations) ? message.citations : []), ...canonical]);
 	const searches: SearchQueryEntry[] = [];
 	const web = new Map<string, WebSourceEntry>();
 	const documents = new Map<string, Citation>();
 
 	for (const citation of citations) {
-		if (citation.source_kind === 'document') {
+		// 웹이 아닌 출처(문서·데이터 소스·도구 결과·사용자 입력·자산)는 문서 탭에 모은다.
+		if (citation.source_kind !== 'web' || !citation.url) {
 			const key = citationKey(citation);
 			if (!documents.has(key)) documents.set(key, { ...citation });
 			continue;
 		}
-		const url = citation.url!;
+		const url = citation.url;
 		if (web.has(url)) continue;
 		web.set(url, {
 			key: `web:${url}`,
@@ -338,7 +349,7 @@ export function sourceBadges(sources: MessageSources, limit = 5): SourceBadge[] 
 	}
 	const seenDocs = new Set<string>();
 	for (const doc of sources.documents) {
-		const id = doc.path ?? `index:${doc.document_index}`;
+		const id = documentIdentity(doc);
 		if (seenDocs.has(id)) continue;
 		seenDocs.add(id);
 		badges.push({ key: citationKey(doc), kind: 'document', label: id, tone: sourceTone(id) });
@@ -349,6 +360,6 @@ export function sourceBadges(sources: MessageSources, limit = 5): SourceBadge[] 
 /** 서로 다른 출처 도메인/문서 수 — 스트립의 "N곳" 표기용. */
 export function distinctOriginCount(sources: MessageSources): number {
 	const domains = new Set(sources.web.map((entry) => entry.domain));
-	const docs = new Set(sources.documents.map((doc) => doc.path ?? `index:${doc.document_index}`));
+	const docs = new Set(sources.documents.map(documentIdentity));
 	return domains.size + docs.size;
 }

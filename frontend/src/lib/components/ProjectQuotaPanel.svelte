@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { fly, fade } from 'svelte/transition';
 	import { api, ApiError } from '$lib/api/client';
-	import { MOTION_DURATION_MS } from '$lib/design/tokens';
-	import { motionDuration } from '$lib/utils/motion';
 	import { t } from '$lib/i18n/ns/shared';
 	import { t as tc } from '$lib/i18n/ns/common';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import UsageBar from '$lib/components/ui/UsageBar.svelte';
 
 	interface QuotaItem {
 		limit: number;
@@ -96,19 +95,6 @@
 		}
 	}
 
-	function usageBar(inUse: number, limit: number): number {
-		if (limit <= 0) return 0;
-		return Math.min(100, Math.round((inUse / limit) * 100));
-	}
-
-	function usageGrad(inUse: number, limit: number): string {
-		if (limit <= 0) return '#374151';
-		const pct = (inUse / limit) * 100;
-		if (pct >= 95) return 'var(--gradient-usage-danger)';
-		if (pct >= 80) return 'var(--gradient-usage-warning)';
-		return 'var(--gradient-usage)';
-	}
-
 	function limitLabel(limit: number): string {
 		return limit === -1 ? '∞' : String(limit);
 	}
@@ -116,8 +102,7 @@
 
 <!-- 오버레이 -->
 <div
-	class="fixed inset-0 bg-surface-scrim-soft z-[var(--z-panel)]"
-	transition:fade={{ duration: motionDuration(MOTION_DURATION_MS.base) }}
+	class="motion-fade fixed inset-0 bg-surface-scrim-soft z-[var(--z-panel)]"
 	role="button"
 	tabindex="0"
 	aria-label={t('quotaPanel.closeOverlay')}
@@ -126,8 +111,7 @@
 ></div>
 
 <!-- 슬라이드 패널 -->
-<div class="fixed right-0 top-0 h-full w-[440px] bg-surface-canvas border-l border-line z-[var(--z-modal)] flex flex-col shadow-[var(--shadow-restraint)]"
-	transition:fly={{ x: 440, duration: motionDuration(MOTION_DURATION_MS.panel), opacity: 1 }}>
+<div class="motion-enter fixed right-0 top-0 h-full w-[440px] bg-surface-canvas border-l border-line z-[var(--z-modal)] flex flex-col shadow-[var(--shadow-restraint)]">
 	<!-- 헤더 -->
 	<div class="flex items-center justify-between px-5 py-4 border-b border-line flex-shrink-0">
 		<div>
@@ -141,9 +125,9 @@
 		>×</button>
 	</div>
 
-	<div class="flex-1 overflow-y-auto p-5 space-y-5">
-		{#if loading}
-			<div class="text-ink-2 text-sm">{t('quotaPanel.loading')}</div>
+	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto {loading && !quota ? '' : 'p-5 space-y-5'}">
+		{#if loading && !quota}
+			<LoadingState variant="section" label={t('quotaPanel.loading')} />
 		{:else if error && !quota}
 			<div class="text-red-400 text-sm">{error}</div>
 		{:else if quota}
@@ -158,12 +142,7 @@
 							<span class="text-xs text-ink-2">{t('quotaPanel.usage', { used: quota.compute.instances?.in_use ?? 0, limit: limitLabel(quota.compute.instances?.limit ?? -1) })}</span>
 						</div>
 						{#if (quota.compute.instances?.limit ?? -1) > 0}
-							<div class="w-full h-1 bg-surface-sunken rounded-full overflow-hidden mb-2">
-								<div
-									class="h-full rounded-full transition-all"
-									style="width: {usageBar(quota.compute.instances?.in_use ?? 0, quota.compute.instances?.limit ?? 0)}%; background: {usageGrad(quota.compute.instances?.in_use ?? 0, quota.compute.instances?.limit ?? 0)}"
-								></div>
-							</div>
+							<UsageBar class="mb-2" value={quota.compute.instances?.in_use ?? 0} max={quota.compute.instances?.limit} showValue={false} size="xs" />
 						{/if}
 						<input
 							id="q-instances"
@@ -182,12 +161,7 @@
 							<span class="text-xs text-ink-2">{t('quotaPanel.usage', { used: quota.compute.cores?.in_use ?? 0, limit: limitLabel(quota.compute.cores?.limit ?? -1) })}</span>
 						</div>
 						{#if (quota.compute.cores?.limit ?? -1) > 0}
-							<div class="w-full h-1 bg-surface-sunken rounded-full overflow-hidden mb-2">
-								<div
-									class="h-full rounded-full transition-all"
-									style="width: {usageBar(quota.compute.cores?.in_use ?? 0, quota.compute.cores?.limit ?? 0)}%; background: {usageGrad(quota.compute.cores?.in_use ?? 0, quota.compute.cores?.limit ?? 0)}"
-								></div>
-							</div>
+							<UsageBar class="mb-2" value={quota.compute.cores?.in_use ?? 0} max={quota.compute.cores?.limit} showValue={false} size="xs" />
 						{/if}
 						<input
 							id="q-cores"
@@ -205,12 +179,7 @@
 							<span class="text-xs text-ink-2">{t('quotaPanel.usageMb', { used: quota.compute.ram?.in_use ?? 0, limit: limitLabel(quota.compute.ram?.limit ?? -1) })}</span>
 						</div>
 						{#if (quota.compute.ram?.limit ?? -1) > 0}
-							<div class="w-full h-1 bg-surface-sunken rounded-full overflow-hidden mb-2">
-								<div
-									class="h-full rounded-full transition-all"
-									style="width: {usageBar(quota.compute.ram?.in_use ?? 0, quota.compute.ram?.limit ?? 0)}%; background: {usageGrad(quota.compute.ram?.in_use ?? 0, quota.compute.ram?.limit ?? 0)}"
-								></div>
-							</div>
+							<UsageBar class="mb-2" value={quota.compute.ram?.in_use ?? 0} max={quota.compute.ram?.limit} showValue={false} size="xs" />
 						{/if}
 						<input
 							id="q-ram"
@@ -234,12 +203,7 @@
 							<span class="text-xs text-ink-2">{t('quotaPanel.usage', { used: quota.volume.volumes?.in_use ?? 0, limit: limitLabel(quota.volume.volumes?.limit ?? -1) })}</span>
 						</div>
 						{#if (quota.volume.volumes?.limit ?? -1) > 0}
-							<div class="w-full h-1 bg-surface-sunken rounded-full overflow-hidden mb-2">
-								<div
-									class="h-full rounded-full transition-all"
-									style="width: {usageBar(quota.volume.volumes?.in_use ?? 0, quota.volume.volumes?.limit ?? 0)}%; background: {usageGrad(quota.volume.volumes?.in_use ?? 0, quota.volume.volumes?.limit ?? 0)}"
-								></div>
-							</div>
+							<UsageBar class="mb-2" value={quota.volume.volumes?.in_use ?? 0} max={quota.volume.volumes?.limit} showValue={false} size="xs" />
 						{/if}
 						<input
 							id="q-volumes"
@@ -257,12 +221,7 @@
 							<span class="text-xs text-ink-2">{t('quotaPanel.usageGb', { used: quota.volume.gigabytes?.in_use ?? 0, limit: limitLabel(quota.volume.gigabytes?.limit ?? -1) })}</span>
 						</div>
 						{#if (quota.volume.gigabytes?.limit ?? -1) > 0}
-							<div class="w-full h-1 bg-surface-sunken rounded-full overflow-hidden mb-2">
-								<div
-									class="h-full rounded-full transition-all"
-									style="width: {usageBar(quota.volume.gigabytes?.in_use ?? 0, quota.volume.gigabytes?.limit ?? 0)}%; background: {usageGrad(quota.volume.gigabytes?.in_use ?? 0, quota.volume.gigabytes?.limit ?? 0)}"
-								></div>
-							</div>
+							<UsageBar class="mb-2" value={quota.volume.gigabytes?.in_use ?? 0} max={quota.volume.gigabytes?.limit} showValue={false} size="xs" />
 						{/if}
 						<input
 							id="q-gigabytes"
@@ -292,7 +251,11 @@
 				disabled={saving}
 				class="w-full bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:cursor-not-allowed text-action-on-warm text-sm font-medium py-2 rounded-lg transition-colors"
 			>
-				{saving ? t('quotaPanel.saving') : t('quotaPanel.save')}
+				{#if saving}
+					<LoadingState variant="control" label={t('quotaPanel.saving')} />
+				{:else}
+					{t('quotaPanel.save')}
+				{/if}
 			</button>
 		</div>
 	{/if}

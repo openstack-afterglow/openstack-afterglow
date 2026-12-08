@@ -4,9 +4,11 @@
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
   import SelectionToolbar from '$lib/components/ui/SelectionToolbar.svelte';
   import type { FloatingIp } from '$lib/types/networks';
+  import { Button } from '$lib/components/ui';
 
   let {
     floatingIps,
+    emptyLabel = t('floatingIpCard.empty'),
     hasExternalNetwork,
     selectedIds,
     selectableIds,
@@ -16,6 +18,7 @@
     onAllocateClick,
   }: {
     floatingIps: FloatingIp[];
+    emptyLabel?: string;
     hasExternalNetwork: boolean;
     selectedIds: ReadonlySet<string>;
     selectableIds: ReadonlySet<string>;
@@ -31,8 +34,8 @@
 </script>
 
 <div class="bg-surface-base border border-line rounded-lg p-5">
-  <div class="flex items-center mb-3.5">
-    <div class="flex items-center gap-3">
+  <div class="flex flex-wrap items-center gap-2 mb-3.5">
+    <div class="flex min-w-0 flex-wrap items-center gap-3">
       <div class="text-ink-0 text-[15px] font-semibold">{t('floatingIpCard.title')}</div>
       {#if floatingIps.length > 0}
         <SelectionToolbar
@@ -47,21 +50,16 @@
       {/if}
     </div>
     <div class="ml-auto flex gap-2">
-      <button
-        onclick={onAllocateClick}
-        disabled={!hasExternalNetwork}
-        class="px-3 py-1.5 text-[13px] bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm font-medium rounded-lg transition-colors"
-        title={!hasExternalNetwork ? t('floatingIpCard.noExternal') : t('floatingIpCard.allocate')}
-      >{t('floatingIpCard.allocateButton')}</button>
+      <Button variant="secondary" size="sm" onclick={onAllocateClick} disabled={!hasExternalNetwork} title={!hasExternalNetwork ? t('floatingIpCard.noExternal') : t('floatingIpCard.allocate')}>{t('floatingIpCard.allocateButton')}</Button>
     </div>
   </div>
   {#if floatingIps.length === 0}
-    <div class="text-center py-8 text-ink-2 text-sm">{t('floatingIpCard.empty')}</div>
+    <div class="text-center py-8 text-ink-2 text-sm">{emptyLabel}</div>
   {:else}
-    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+    <div class="motion-stagger divide-y divide-line">
       {#each floatingIps as fip (fip.id)}
         <div
-          class="resource-selection-surface bg-[#0B1220] border border-line rounded-lg p-3 flex items-center gap-3"
+          class="resource-selection-surface px-3 py-3 flex flex-wrap items-center gap-3"
           data-selected={selectedIds.has(fip.id)}
         >
           <SelectionCheckbox

@@ -1,66 +1,12 @@
 # ---------------------------------------------------------------------------
-# Structured JSON logging
+# Shared API / worker structured logging
 # ---------------------------------------------------------------------------
 import logging
 import os
 
-_STANDARD_LOG_KEYS = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__)
+from app.utils import structured_logging
 
-
-class _JSONFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        entry: dict = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        for k, v in record.__dict__.items():
-            if k not in _STANDARD_LOG_KEYS and k != "message":
-                entry[k] = v
-        if record.exc_info and record.exc_info[0]:
-            entry["exception"] = self.formatException(record.exc_info)
-        return json.dumps(entry, ensure_ascii=False, default=str)
-
-
-def _setup_logging() -> None:
-    from app.config import get_settings
-    from app.utils.daily_size_handler import DailySizeHandler
-    from app.utils.log import SensitiveDataFilter
-
-    cfg = get_settings()
-
-    sensitive_filter = SensitiveDataFilter()
-    formatter = _JSONFormatter()
-    root = logging.getLogger()
-    root.handlers.clear()
-
-    stream_handler = logging.StreamHandler()
-    stream_handler.setFormatter(formatter)
-    stream_handler.addFilter(sensitive_filter)
-    root.addHandler(stream_handler)
-
-    try:
-        file_handler = DailySizeHandler(
-            log_directory=cfg.log_directory,
-            max_bytes=cfg.log_max_bytes,
-            encoding="utf-8",
-        )
-        file_handler.setFormatter(formatter)
-        file_handler.addFilter(sensitive_filter)
-        root.addHandler(file_handler)
-    except OSError:
-        pass  # 로그 디렉터리 생성/접근 불가 시 파일 핸들러 없이 진행
-
-    level = getattr(logging, cfg.log_level.upper(), logging.INFO)
-    root.setLevel(level)
-    logging.getLogger("openstack").setLevel(logging.WARNING)
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
-    logging.getLogger("keystoneauth1").setLevel(logging.WARNING)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-
-
-_setup_logging()
+structured_logging.setup_logging(entrypoint="api")
 _logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -81,10 +27,8 @@ def _mark(label: str) -> None:
 # stdlib
 # ---------------------------------------------------------------------------
 import asyncio
-import json
 import re
 import time
-from datetime import UTC, datetime
 
 _mark("stdlib")
 
@@ -93,6 +37,8 @@ _mark("stdlib")
 # ---------------------------------------------------------------------------
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler as _default_http_handler
+from fastapi.exception_handlers import request_validation_exception_handler as _default_validation_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -113,6 +59,9 @@ from app.api.common import (
     tutorial_status_router,
     user_dashboard_router,
 )
+from app.api.common.experience import router as experience_router
+from app.api.common.interactions import router as interactions_router
+from app.api.common.lumen_installers import build_lumen_installer_router
 from app.api.common.metrics import record_request as _record_request
 
 _mark("api.common")
@@ -128,6 +77,7 @@ from app.api.compute import (
     instances_router,
     keypairs_router,
 )
+from app.api.compute.gpu_reservations import router as gpu_reservations_router
 
 _mark("api.compute")
 
@@ -138,35 +88,70 @@ from app.api.container import clusters_router, containers_router
 
 _mark("api.container")
 from app.api.cloud_shell import router as cloud_shell_router
+from app.api.common.traffic_analytics import (
+    admin_router as admin_traffic_router,
+)
+from app.api.common.traffic_analytics import (
+    ingest_router as traffic_ingest_router,
+)
 
 # ---------------------------------------------------------------------------
 # app.api.identity (admin, auth, sub-routers)
 # ---------------------------------------------------------------------------
-from app.api.identity import admin_router, auth_router, gitlab_auth_router, mcp_access_router
+from app.api.identity import admin_router, auth_router, mcp_access_router
+from app.api.identity.account_recovery import router as account_recovery_router
 from app.api.identity.admin_activity import router as admin_activity_router
 from app.api.identity.admin_announcements import router as admin_announcements_router
+from app.api.identity.admin_backup_account import router as admin_backup_account_router
+from app.api.identity.admin_credentials import router as admin_credentials_router
 from app.api.identity.admin_dashboard import router as admin_dashboard_router
+from app.api.identity.admin_experience import router as admin_experience_router
 from app.api.identity.admin_flavors import router as admin_flavors_router
 from app.api.identity.admin_gpu import router as admin_gpu_router
+from app.api.identity.admin_host_health import router as admin_host_health_router
 from app.api.identity.admin_identity import router as admin_identity_router
 from app.api.identity.admin_images import router as admin_images_router
+from app.api.identity.admin_infrastructure_topology import router as admin_infrastructure_topology_router
 from app.api.identity.admin_instances import router as admin_instances_router
+from app.api.identity.admin_mail_delivery import router as admin_mail_delivery_router
+from app.api.identity.admin_mail_settings import router as admin_mail_settings_router
 from app.api.identity.admin_notion import router as admin_notion_router
 from app.api.identity.admin_orphans import router as admin_orphans_router
+from app.api.identity.admin_password_reset import router as admin_password_reset_router
+from app.api.identity.admin_resource_details import router as admin_resource_details_router
 from app.api.identity.admin_resource_policies import router as admin_resource_policies_router
 from app.api.identity.admin_secrets import router as admin_secrets_router
 from app.api.identity.admin_services import router as admin_services_router
+from app.api.identity.admin_telemetry import router as admin_telemetry_router
 from app.api.identity.admin_worker_runtime import router as admin_worker_runtime_router
-from app.api.identity.invitations import router as invitations_router
+from app.api.identity.compute_pools import router as compute_pools_router
+from app.api.identity.domain_auth import iam_router as domain_policy_router
+from app.api.identity.domain_auth import public_router as domain_auth_router
+from app.api.identity.domain_quotas import router as domain_quotas_router
+from app.api.identity.domains import router as admin_domains_router
+from app.api.identity.enrollment_policy import router as enrollment_policy_router
+from app.api.identity.gpu_quota_requests import router as gpu_quota_requests_router
+from app.api.identity.iam import router as iam_router
+from app.api.identity.login_monitoring import router as login_monitoring_router
+from app.api.identity.managed_flavors import router as managed_flavors_router
+from app.api.identity.onboarding import router as onboarding_router
+from app.api.identity.organization_bindings import router as organization_bindings_router
 from app.api.identity.profile import router as profile_router
 from app.api.identity.profile_activity import router as profile_activity_router
+from app.api.identity.profile_mail import router as profile_mail_router
+from app.api.identity.profile_password import admin_router as admin_profile_password_router
+from app.api.identity.profile_password import router as profile_password_router
 from app.api.identity.projects import router as projects_router
+from app.api.identity.vpn_reserved_ranges import router as vpn_reserved_ranges_router
 from app.api.mcp import auth_router as mcp_oauth_router
 from app.api.mcp import root_router as mcp_root_router
 from app.api.mcp import router as mcp_router
 from app.api.mcp_lumen import router as mcp_lumen_router
+from app.api.monitoring.host_observations import HostObservationBodyLimit
+from app.api.monitoring.host_observations import router as host_observations_router
 from app.api.union.layer_ops import router as admin_libraries_router
-from app.api.union.layer_public import router as squashfs_libraries_router
+from app.middleware.experience import ExperienceMiddleware
+from app.middleware.traffic_analytics import TrafficAnalyticsMiddleware
 from app.services.mcp_control_plane.transport import (
     install_mcp_route,
     mcp_paths,
@@ -202,6 +187,7 @@ _mark("api.k3s_network_storage")
 # ---------------------------------------------------------------------------
 from app.api.deps import get_token_info
 from app.rate_limit import limiter
+from app.utils.request_logging import ProbeCompletionLogMiddleware, is_successful_probe, log_request
 from app.utils.version import read_app_version
 
 _mark("misc")
@@ -235,22 +221,67 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 install_mcp_route(app)
 
 
+@app.exception_handler(RequestValidationError)
+async def creation_validation_exception_handler(request: Request, exc: RequestValidationError):
+    """Keep creation passwords and credential secrets out of validation responses."""
+    path = request.url.path.rstrip("/")
+    if any(path == base or path.startswith(base + "/") for base in ("/api/v1/auth", "/api/v1/iam")):
+        return JSONResponse(
+            status_code=422, content={"detail": "identity_invalid_input"}, headers={"Cache-Control": "no-store"}
+        )
+    if path.startswith("/api/v1/monitoring/host-observations/"):
+        return JSONResponse(
+            status_code=422, content={"detail": "observation_validation_failed"}, headers={"Cache-Control": "no-store"}
+        )
+    sensitive_credential = request.method in {"POST", "PUT", "PATCH"} and any(
+        path == base or path.startswith(base + "/")
+        for base in (
+            "/api/v1/admin/application-credentials",
+            "/api/v1/admin/user-credentials",
+            "/api/v1/admin/users",
+            "/api/v1/profile/password",
+            "/api/v1/admin/email",
+        )
+    )
+    sensitive_creation = request.method == "POST" and path in {
+        "/api/v1/instances",
+        "/api/v1/instances/async",
+        "/api/v1/gpu-reservations",
+        "/api/v1/admin/instances/async",
+    }
+    if not (sensitive_creation or sensitive_credential):
+        return await _default_validation_handler(request, exc)
+    # Pydantic hide_input_in_errors protects str(exc), not errors(). FastAPI's
+    # default handler encodes raw input (including the whole body on model errors)
+    # and ctx; omit both for every error, not just those located at admin_pass.
+    detail = [{"type": error["type"], "loc": error["loc"], "msg": error["msg"]} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail}, headers={"Cache-Control": "no-store"})
+
+
 @app.exception_handler(HTTPException)
 async def sanitized_http_exception_handler(request: Request, exc: HTTPException):
-    """Return safe 5xx details; log only status and route metadata, never exception text."""
-    # Only client-visible failure detail is eligible for the audit record.
-    if (exc.status_code < 500 or getattr(exc, "_afterglow_safe_public_detail", False)) and isinstance(exc.detail, str):
-        request.state.audit_error = exc.detail
+    """Return safe 5xx details; log structural diagnostics, never exception text."""
+    # Audit only server-owned structural classifications, never public detail:
+    # even a 4xx message can contain an upstream credential or attempted username.
+    request.state.audit_error_code = f"http_{exc.status_code}"
     if exc.status_code >= 500:
         _logger.error(
             "HTTP error",
+            exc_info=(type(exc), exc, exc.__traceback__),
             extra={"status": exc.status_code, "method": _safe_method(request.method), "path": _route_template(request)},
         )
         detail = exc.detail if getattr(exc, "_afterglow_safe_public_detail", False) else "내부 서버 오류"
-        return JSONResponse(status_code=exc.status_code, content={"detail": detail})
+        # Preserve only the route's explicit privacy policy, not arbitrary
+        # upstream/authentication headers carried by an HTTPException.
+        no_store = any(
+            name.lower() == "cache-control" and value == "no-store" for name, value in (exc.headers or {}).items()
+        )
+        headers = {"Cache-Control": "no-store"} if no_store else None
+        return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=headers)
     if exc.status_code == 400:
         _logger.warning(
             "HTTP error",
+            exc_info=(type(exc), exc, exc.__traceback__),
             extra={"status": 400, "method": _safe_method(request.method), "path": _route_template(request)},
         )
     return await _default_http_handler(request, exc)
@@ -280,6 +311,7 @@ if _ClientDisconnect is not None:
 
 from app.services.activity import _audit_ctx, service_for_resource
 from app.services.activity import record as _record_activity
+from app.services.activity import record_request_observations as _record_request_observations
 
 
 @app.exception_handler(Exception)
@@ -287,6 +319,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     """처리되지 않은 예외를 로그에 기록하고 500을 반환."""
     _logger.error(
         "Unhandled exception",
+        exc_info=(type(exc), exc, exc.__traceback__),
         extra={
             "method": _safe_method(request.method),
             "path": _route_template(request),
@@ -304,19 +337,27 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # 등록되지 않은 경로는 자동 로깅 제외 (allowlist 방식 — denylist 누락 위험 없음).
 _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/chat/admin/providers", "llm_provider"),
+    ("/api/v1/chat/admin/domain-pools", "chat_domain_pool"),
     ("/api/v1/chat/admin/title-model", "llm_model"),
     ("/api/v1/chat/admin/memory-model", "llm_model"),
     ("/api/v1/chat/admin/models", "llm_model"),
     ("/api/v1/chat/admin/mcp-servers", "chat_mcp_server"),
+    ("/api/v1/chat/admin/mcp-registry", "chat_mcp_connection"),
     ("/api/v1/chat/admin/custom-tools", "chat_custom_tool"),
     ("/api/v1/chat/code-workspaces", "chat_code_workspace"),
     ("/api/v1/chat/git-credentials", "chat_git_credential"),
     ("/api/v1/chat/agents", "chat_agent"),
     ("/api/v1/chat/workspaces", "chat_workspace"),
     ("/api/v1/chat/memories", "chat_memory"),
+    ("/api/v1/chat/vault/notes", "chat_vault_note"),
+    ("/api/v1/chat/vault", "chat_vault_note"),
     ("/api/v1/chat/conversations", "chat_conversation"),
     ("/api/v1/chat/mcp-servers", "chat_mcp_server"),
+    ("/api/v1/chat/mcp-connections", "chat_mcp_connection"),
+    ("/api/v1/chat/domains", "chat_mcp_connection"),
     ("/api/v1/chat/custom-tools", "chat_custom_tool"),
+    ("/api/v1/chat/service-keys", "chat_service_key"),
+    ("/api/v1/chat/domain-pool", "chat_domain_pool"),
     ("/api/v1/chat/api-keys", "chat_api_key"),
     ("/api/v1/chat/runs", "chat_run"),
     ("/api/v1/chat/assets", "chat_asset"),
@@ -325,6 +366,8 @@ _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/auth/mcp-tokens", "mcp_grant"),
     ("/api/v1/volumes/backups", "volume_backup"),
     ("/api/v1/admin/announcements", "announcement"),
+    ("/api/v1/admin/gpu-quota-requests", "gpu_quota_request"),
+    ("/api/v1/iam/gpu-quota-requests", "gpu_quota_request"),
     ("/api/v1/volume-snapshots", "volume_snapshot"),
     ("/api/v1/share-snapshots", "share_snapshot"),
     ("/api/v1/share-networks", "share_network"),
@@ -336,27 +379,41 @@ _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/admin/worker-runtime", "worker_runtime"),
     ("/api/v1/admin/resource-policies", "resource_policy"),
     ("/api/v1/admin/libraries", "union_layer"),
-    ("/api/v1/libraries/squashfs", "union_layer"),
     ("/api/v1/admin/palimpsest", "palimpsest_layer"),
     ("/api/v1/palimpsest/package-keys", "palimpsest_package_key"),
     ("/api/v1/palimpsest/packages", "palimpsest_package"),
     ("/api/v1/palimpsest", "palimpsest_layer"),
     ("/api/v1/admin/images", "image"),
     ("/api/v1/admin/instances", "instance"),
+    ("/api/v1/admin/file-storage", "file_storage"),
+    ("/api/v1/admin/loadbalancers", "load_balancer"),
+    ("/api/v1/admin/database-instances", "database"),
+    ("/api/v1/admin/hypervisors", "hypervisor"),
     ("/api/v1/admin/volumes", "volume"),
     ("/api/v1/admin/networks", "network"),
     ("/api/v1/admin/floating-ips", "floating_ip"),
     ("/api/v1/admin/flavors", "flavor"),
+    ("/api/v1/admin/application-credentials", "application_credential"),
+    ("/api/v1/admin/user-credentials", "user_credential"),
     ("/api/v1/admin/users", "user"),
     ("/api/v1/admin/projects", "project"),
+    ("/api/v1/admin/domains", "domain"),
+    ("/api/v1/admin/enrollment-policy", "enrollment_policy"),
+    ("/api/v1/admin/signup-requests", "signup_request"),
+    ("/api/v1/iam/login-policy", "domain_login_policy"),
+    ("/api/v1/iam/vpn-reserved-ranges", "domain_vpn_reserved_ranges"),
+    ("/api/v1/iam/providers", "domain_provider"),
+    ("/api/v1/iam/invitations", "invitation"),
+    ("/api/v1/iam/users", "user"),
+    ("/api/v1/iam/projects", "project"),
     ("/api/v1/waygate/servers", "waygate_server"),
     ("/api/v1/loadbalancers", "load_balancer"),
     ("/api/v1/k3s/clusters", "container_cluster"),
     ("/api/v1/file-storage", "file_storage"),
     ("/api/v1/object-storage", "object_storage"),
-    ("/api/v1/invitations", "invitation"),
     ("/api/v1/instances/cloud-init", "cloud_init_snippet"),
     ("/api/v1/instances", "instance"),
+    ("/api/v1/gpu-reservations", "gpu_reservation"),
     ("/api/v1/keypairs", "keypair"),
     ("/api/v1/networks", "network"),
     ("/api/v1/cloud-shell", "cloud_shell"),
@@ -379,6 +436,14 @@ def _resource_for_path(path: str) -> tuple[str, str | None] | None:
         if path.startswith(prefix):
             rest = path[len(prefix) :].lstrip("/")
             rid = rest.split("/")[0] if rest else None
+            if rtype == "chat_vault_note":
+                if path != prefix and not path.startswith(f"{prefix}/"):
+                    continue
+                if prefix.endswith("/notes"):
+                    if rid and (len(rid) > 20 or not (rid.isascii() and rid.isdecimal())):
+                        rid = None
+                elif rest not in {"profile", "coding-standards", "short-term"}:
+                    rid = None
             return (rtype, rid or None)
     return None
 
@@ -425,24 +490,47 @@ async def request_logging_middleware(request: Request, call_next):
     try:
         response = await call_next(request)
         status = response.status_code
+        # Numeric server work only: no URL, identity, token, query or cache key.
+        existing_st = response.headers.get("Server-Timing")
+        app_st = f"app;dur={(time.perf_counter() - start) * 1000:.2f}"
+        # get_token_info's own duration (JWT, session, native identity/scope checks), so a slow
+        # authenticated route can be split into "auth" and handler work without a profiler.
+        auth_ms = getattr(request.state, "auth_ms", None)
+        parts = [app_st]
+        if isinstance(auth_ms, float):
+            parts.append(f"auth;dur={auth_ms:.2f}")
+        if existing_st:
+            parts.append(existing_st)
+        response.headers["Server-Timing"] = ", ".join(parts)
         return response
     finally:
         duration_ms = (time.perf_counter() - start) * 1000
         method = _safe_method(request.method)
         path = _route_template(request)
         _record_request(method, path, status, duration_ms)
-        _logger.info(
-            "request",
-            extra={"method": method, "path": path, "status": status, "duration_ms": round(duration_ms, 2)},
-        )
+        # Successful probe headers alone are not completion proof. The outer
+        # ASGI observer logs them after the final send, including broken streams.
+        if not is_successful_probe(method, path, status):
+            request_id = getattr(request.state, "request_id", None) or getattr(
+                request.state, "experience_request_id", None
+            )
+            log_request(_logger, method, path, status, duration_ms, request_id)
 
 
-_CORS_ALLOW_HEADERS = "Content-Type, X-Project-Id, X-Afterglow-Page, Authorization, Idempotency-Key, Last-Event-ID"
+_CORS_ALLOW_HEADERS = (
+    "Content-Type, X-Project-Id, X-Afterglow-Page, X-Afterglow-Interaction-Id, "
+    "Authorization, Idempotency-Key, Last-Event-ID, "
+    "X-Afterglow-Experience-Segment, X-Afterglow-Experience-Page-View, "
+    "X-Afterglow-Experience-Action, X-Afterglow-Experience-Event, "
+    "X-Afterglow-Experience-Trace, X-Afterglow-Experience-Span, X-Afterglow-Experience-Attempt"
+)
 _CORS_ALLOW_METHODS = "GET, POST, PUT, DELETE, OPTIONS, PATCH"
 
 
 def _is_mcp_no_cors_path(path: str) -> bool:
-    return any(path == resource_path or path.startswith(f"{resource_path}/oauth/") for resource_path in mcp_paths())
+    return any(
+        path == resource_path or path.startswith(f"{resource_path.rstrip('/')}/oauth/") for resource_path in mcp_paths()
+    )
 
 
 def _get_allowed_origins() -> set[str]:
@@ -477,80 +565,186 @@ async def cors_middleware(request: Request, call_next):
         response.headers["Access-Control-Allow-Credentials"] = "true"
         response.headers["Access-Control-Allow-Methods"] = _CORS_ALLOW_METHODS
         response.headers["Access-Control-Allow-Headers"] = _CORS_ALLOW_HEADERS
-        response.headers["Access-Control-Expose-Headers"] = "X-Request-Id"
+        response.headers["Access-Control-Expose-Headers"] = "X-Request-Id, Server-Timing, X-Afterglow-Usage-Request"
         response.headers["Vary"] = "Origin"
     return response
 
 
 @app.middleware("http")
 async def activity_audit_middleware(request: Request, call_next):
-    """Record authenticated resource mutations, including rejected/failed attempts.
+    """Structural request/auth observations with authoritative business terminals.
 
-    Explicit endpoint records own their result; never duplicate one in middleware.
-    A streaming endpoint must record its terminal result itself: a 200 handshake
-    is not evidence that the operation succeeded.
+    No body, raw URL, response payload or exception message enters this channel.
+    Successful uncorrelated polling is excluded; all API failures remain visible.
+    Browser collection itself is excluded, including its errors, to avoid recursion.
     """
     from uuid import uuid4
 
+    from app.services.interaction_policy import canonical_page, interaction_id
+    from app.utils.auth_diagnostics import safe_error_type
+
+    path = request.url.path
+    if not path.startswith("/api/") or path.rstrip("/") in {
+        "/api/v1/activity/interactions",
+        "/api/v1/activity/experience-events",
+        "/api/v1/activity/experience-contract",
+        "/api/v1/admin/experiences",
+        "/api/v1/admin/experiences/export",
+        "/api/v1/admin/experiences/segments",
+    }:
+        return await call_next(request)
+    started = time.perf_counter()
     is_mut = request.method in ("POST", "PUT", "PATCH", "DELETE")
-    mapped = _resource_for_path(request.url.path) if is_mut else None
-    page = request.headers.get("X-Afterglow-Page", "")
-    if len(page) > 255 or not re.fullmatch(r"/(?:dashboard|admin|account)(?:/[a-z0-9_:\-]*)?", page):
-        page = ""
-    holder: dict = {"logged": False}
-    if mapped:
-        holder["request_id"] = f"req-{uuid4().hex}"
-        holder["service"] = service_for_resource(mapped[0])
-        holder["source"] = "afterglow"
-        holder["page"] = page or None
+    mapped = _resource_for_path(path) if is_mut else None
+    auth_request = is_mut and path.startswith("/api/v1/auth/")
+    correlation = interaction_id(request.headers.get("X-Afterglow-Interaction-Id"))
+    try:
+        page = canonical_page(request.headers.get("X-Afterglow-Page", ""))
+    except ValueError:
+        page = None
+    metadata = {"method": _safe_method(request.method)}
+    if correlation:
+        metadata["interaction_id"] = correlation
+    request_id = getattr(request.state, "experience_request_id", None)
+    if not isinstance(request_id, str) or not re.fullmatch(r"req-[a-f0-9]{32}", request_id):
+        request_id = f"req-{uuid4().hex}"
+    holder: dict = {
+        "logged": False,
+        "request_id": request_id,
+        "service": service_for_resource(mapped[0]) if mapped else "keystone" if auth_request else "afterglow",
+        "source": "afterglow",
+        "page": page,
+        "metadata": metadata,
+        "request": request,
+        "started": started,
+    }
+    request.state.request_id = request_id
+    # Share only the existing holder; experience reads its verified actor/ID,
+    # never request/body/diagnostic contents. No additional auth or DB lookup.
+    request.state.experience_audit_context = holder
 
-    async def record_outcome(status_code: int, *, streaming: bool = False, raised: bool = False) -> None:
-        if not mapped or streaming:
+    async def record_outcome(status_code: int, *, streaming: bool = False, error_type: str | None = None) -> None:
+        failed = status_code >= 400
+        intermediate_failure = any(status == "failed" for status, _ in holder.get("stages", ()))
+        selected = bool(mapped or auth_request or correlation or failed or intermediate_failure)
+        if not selected:
             return
-        outcome = "failed" if status_code >= 400 else "started" if status_code == 202 else "success"
-        if holder.get("recorded_status") == outcome or (outcome == "started" and holder["logged"]):
+        # Authentication dependencies set token_info only after verified proof.
+        # Login successes may instead supply a trusted actor via explicit record().
+        info = getattr(request.state, "token_info", None) or holder.get("actor") or {}
+        if not info.get("user_id") and not (auth_request or correlation or failed or intermediate_failure):
             return
-
-        info = getattr(request.state, "token_info", None)
-        if not info or not info.get("project_id") or not info.get("user_id"):
-            return
-        rtype, rid = mapped
-        path_parts = request.url.path.rstrip("/").split("/")
-        operation = path_parts[-1] if rid and path_parts[-1] != rid else None
-        verb = {"POST": "create", "PUT": "update", "PATCH": "update", "DELETE": "delete"}[request.method]
-        action = f"{rtype}.{operation or verb}"
-        # Never persist exception text or response bodies: either may contain secrets.
-        detail = getattr(request.state, "audit_error", None) if outcome == "failed" and not raised else None
-        try:
-            await _record_activity(
-                project_id=info["project_id"],
-                user_id=info["user_id"],
-                username=info.get("username", ""),
-                resource_type=rtype,
-                action=action,
-                status=outcome,
-                resource_id=rid,
-                error_message=detail,
-                http_status=status_code,
-                request_id=holder["request_id"],
-                service=holder["service"],
-                page=page or None,
-                source="afterglow",
+        outcome = "failed" if failed else "started" if status_code == 202 else "success"
+        route = _route_template(request)
+        common = {**metadata, "route": route}
+        for stage_status, stage_metadata in holder.get("stages", ()):
+            if stage_status == "failed" and stage_metadata.get("stage") == "request":
+                for key in ("error_type", "error_code"):
+                    if key in stage_metadata:
+                        common[key] = stage_metadata[key]
+        duration = round((time.perf_counter() - started) * 1000, 3)
+        if failed:
+            common["error_code"] = f"http_{status_code}"
+        if error_type:
+            common["error_type"] = error_type
+        identity = {
+            "project_id": info.get("project_id", ""),
+            "user_id": info.get("user_id", ""),
+            "username": info.get("username", ""),
+        }
+        rtype, rid = mapped if mapped else ("auth" if auth_request else "request", None)
+        if not info.get("user_id") or rtype in {
+            "cloud_shell",
+            "invitation",
+            "secret",
+            "secret_container",
+            "secret_order",
+            "chat_git_credential",
+            "chat_api_key",
+            "chat_service_key",
+            "application_credential",
+            "user_credential",
+            "palimpsest_package_key",
+        }:
+            rid = None
+        # Only source route literals can become operation names, never raw IDs.
+        operation = route.rstrip("/").split("/")[-1]
+        verb = {"POST": "create", "PUT": "update", "PATCH": "update", "DELETE": "delete"}.get(request.method, "read")
+        action = f"{rtype}.{operation if rid and re.fullmatch(r'[a-z][a-z_-]{0,30}', operation) else verb}"
+        if auth_request:
+            auth_actions = {
+                "/api/v1/auth/login": "login",
+                "/api/v1/auth/providers/callback": "login",
+                "/api/v1/auth/providers/entry": "login",
+                "/api/v1/auth/personal-project/recovery": "login",
+                "/api/v1/auth/logout": "logout",
+                "/api/v1/auth/logout-all": "logout_all",
+                "/api/v1/auth/refresh": "refresh",
+            }
+            action = auth_actions.get(
+                route, f"auth.{operation}" if re.fullmatch(r"[a-z][a-z_-]{0,30}", operation) else "auth.request"
             )
-        except Exception:
-            _logger.warning("activity audit write failed", exc_info=True)
 
-    tok = _audit_ctx.set(holder) if is_mut else None
+        observations = []
+
+        def emit(status: str, extra: dict, *, stage_event: bool = False) -> None:
+            observations.append(
+                {
+                    **identity,
+                    "resource_type": rtype,
+                    "action": f"{rtype}.stage" if stage_event else action,
+                    "status": status,
+                    "resource_id": rid,
+                    "error_message": None,
+                    "http_status": status_code if not stage_event or extra.get("stage") == "request" else None,
+                    "request_id": holder["request_id"],
+                    "service": holder["service"],
+                    "page": page,
+                    "source": "afterglow",
+                    "extra": extra,
+                }
+            )
+
+        if auth_request:
+            emit("started", {**common, "stage": "request_started", "duration_ms": 0}, stage_event=True)
+        for status, stage in holder.get("stages", ()):
+            if stage.get("stage") != "request" and (status == "failed" or auth_request or correlation):
+                emit(status, {**common, **stage}, stage_event=True)
+        if holder.get("stages_truncated"):
+            emit("started", {**common, "stage": "stages_truncated"}, stage_event=True)
+        recorded_statuses = holder.get("statuses", set())
+        terminal_owned = (
+            "failed" in recorded_statuses or outcome in recorded_statuses or (outcome == "started" and holder["logged"])
+        )
+        # Explicit business failures win over HTTP2xx; stream200 is not completion.
+        if not terminal_owned and not (streaming and not failed):
+            emit(outcome, {**common, "stage": "request", "duration_ms": duration})
+        try:
+            if len(observations) == 1:
+                await _record_activity(**observations[0])
+            elif observations:
+                await _record_request_observations(observations)
+        except Exception:
+            _logger.warning("activity audit write failed")
+
+    tok = _audit_ctx.set(holder)
+
+    def close_context() -> None:
+        metadata["route"] = _route_template(request)
+        holder.pop("request", None)
+        holder["closed"] = True
+        _audit_ctx.reset(tok)
+
     try:
         response = await call_next(request)
-    except Exception:
-        await record_outcome(500, raised=True)
+    except BaseException as exc:
+        close_context()
+        await record_outcome(500, error_type=safe_error_type(exc))
         raise
-    finally:
-        if tok is not None:
-            _audit_ctx.reset(tok)
-
-    if mapped:
+    else:
+        close_context()
+    selected = mapped or auth_request or correlation or response.status_code >= 400
+    if selected:
         response.headers["X-Request-Id"] = holder["request_id"]
     await record_outcome(
         response.status_code, streaming=response.headers.get("content-type", "").startswith("text/event-stream")
@@ -561,6 +755,34 @@ async def activity_audit_middleware(request: Request, call_next):
 app.middleware("http")(request_logging_middleware)
 
 
+@app.middleware("http")
+async def credential_response_cache_policy(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path.rstrip("/")
+    if any(
+        path == base or path.startswith(base + "/")
+        for base in (
+            "/api/v1/admin/application-credentials",
+            "/api/v1/admin/user-credentials",
+            "/api/v1/admin/users",
+            "/api/v1/admin/email",
+            "/api/v1/profile/email-notifications",
+            "/api/v1/auth",
+            "/api/v1/iam",
+            "/api/v1/admin/domains",
+        )
+    ):
+        if "no-store" not in response.headers.get("Cache-Control", ""):
+            response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+app.add_middleware(HostObservationBodyLimit)
+app.add_middleware(TrafficAnalyticsMiddleware)
+app.add_middleware(ExperienceMiddleware)
+app.add_middleware(ProbeCompletionLogMiddleware)
+
 # Identity
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(mcp_access_router, prefix="/api/v1/auth", tags=["mcp-access"])
@@ -568,28 +790,58 @@ app.include_router(mcp_router, prefix="/api/v1/mcp", tags=["mcp"])
 app.include_router(mcp_lumen_router, prefix="/api/v1/mcp/lumen", tags=["mcp-lumen"])
 app.include_router(mcp_root_router, tags=["mcp"])
 app.include_router(mcp_oauth_router, prefix="/api/v1/auth", tags=["mcp-oauth"])
-# OIDC/OAuth API routes follow the project-wide /api/v1 mount rule.
-app.include_router(gitlab_auth_router, prefix="/api/v1/auth", tags=["auth-oidc"])
-# admin_instances_router를 admin_router보다 먼저 등록 (정적 경로 /instances/async 우선 매칭)
+app.include_router(domain_auth_router, prefix="/api/v1/auth", tags=["auth-domain"])
+app.include_router(onboarding_router, prefix="/api/v1/auth", tags=["auth-onboarding"])
+app.include_router(account_recovery_router, prefix="/api/v1/auth", tags=["auth-recovery"])
+app.include_router(domain_policy_router, prefix="/api/v1/iam", tags=["iam-login-policy"])
+app.include_router(iam_router, prefix="/api/v1/iam", tags=["iam"])
+app.include_router(domain_quotas_router, prefix="/api/v1", tags=["domain-quotas"])
+app.include_router(vpn_reserved_ranges_router, prefix="/api/v1", tags=["domain-network-policy"])
+app.include_router(admin_dashboard_router, prefix="/api/v1/admin", tags=["admin-dashboard"])
+# Static /instances/health must precede the instance-ID route; async precedes the legacy admin router.
 app.include_router(admin_instances_router, prefix="/api/v1/admin", tags=["admin-instances"])
 app.include_router(admin_router, prefix="/api/v1/admin", tags=["admin"])
+app.include_router(admin_resource_details_router, prefix="/api/v1/admin", tags=["admin-resource-details"])
 app.include_router(admin_services_router, prefix="/api/v1/admin", tags=["admin-services"])
+app.include_router(admin_telemetry_router, prefix="/api/v1/admin/telemetry", tags=["admin-telemetry"])
 app.include_router(admin_worker_runtime_router, prefix="/api/v1/admin", tags=["admin-worker-runtime"])
 app.include_router(admin_flavors_router, prefix="/api/v1/admin", tags=["admin-flavors"])
+app.include_router(compute_pools_router, prefix="/api/v1", tags=["compute-pools"])
+app.include_router(gpu_quota_requests_router, prefix="/api/v1", tags=["gpu-quota-requests"])
+app.include_router(gpu_reservations_router, prefix="/api/v1", tags=["gpu-reservations"])
+app.include_router(managed_flavors_router, prefix="/api/v1", tags=["flavor-automation"])
 app.include_router(admin_identity_router, prefix="/api/v1/admin", tags=["admin-identity"])
+app.include_router(admin_backup_account_router, prefix="/api/v1/admin", tags=["admin-backup-system-account"])
+app.include_router(admin_password_reset_router, prefix="/api/v1/admin", tags=["admin-identity"])
+app.include_router(admin_mail_settings_router, prefix="/api/v1/admin", tags=["admin-email"])
+app.include_router(admin_mail_delivery_router, prefix="/api/v1/admin", tags=["admin-email"])
+app.include_router(organization_bindings_router, prefix="/api/v1/admin", tags=["organization-bindings"])
+app.include_router(admin_domains_router, prefix="/api/v1/admin", tags=["admin-domains"])
+app.include_router(admin_credentials_router, prefix="/api/v1/admin", tags=["admin-credentials"])
+app.include_router(enrollment_policy_router, prefix="/api/v1/admin", tags=["admin-enrollment"])
+app.include_router(admin_host_health_router, prefix="/api/v1/admin", tags=["admin-host-health"])
+app.include_router(admin_infrastructure_topology_router, prefix="/api/v1/admin", tags=["admin-infrastructure-topology"])
+app.include_router(host_observations_router, prefix="/api/v1/monitoring", tags=["host-observations"])
+app.include_router(admin_traffic_router, prefix="/api/v1/admin/monitoring/traffic", tags=["admin-traffic"])
+app.include_router(traffic_ingest_router, prefix="/api/v1/monitoring/traffic", tags=["traffic"])
+app.include_router(login_monitoring_router, prefix="/api/v1/admin/monitoring/logins", tags=["admin-login-monitoring"])
 app.include_router(admin_gpu_router, prefix="/api/v1/admin", tags=["admin-gpu"])
 app.include_router(admin_libraries_router, prefix="/api/v1/admin/libraries", tags=["admin-libraries"])
 app.include_router(admin_notion_router, prefix="/api/v1/admin", tags=["admin-notion"])
 app.include_router(admin_images_router, prefix="/api/v1/admin", tags=["admin-images"])
 app.include_router(admin_resource_policies_router, prefix="/api/v1/admin", tags=["admin-resource-policies"])
 app.include_router(profile_router, prefix="/api/v1/profile", tags=["profile"])
+app.include_router(profile_password_router, prefix="/api/v1/profile", tags=["profile"])
+app.include_router(profile_mail_router, prefix="/api/v1/profile", tags=["profile"])
+app.include_router(admin_profile_password_router, prefix="/api/v1/admin/identity", tags=["admin-identity"])
 app.include_router(profile_activity_router, prefix="/api/v1/profile/activity", tags=["profile-activity"])
 app.include_router(admin_activity_router, prefix="/api/v1/admin", tags=["admin-activity"])
+app.include_router(interactions_router, prefix="/api/v1/activity", tags=["activity"])
+app.include_router(experience_router, prefix="/api/v1/activity", tags=["experience"])
+app.include_router(admin_experience_router, prefix="/api/v1/admin", tags=["experience"])
 app.include_router(admin_orphans_router, prefix="/api/v1/admin", tags=["admin-orphans"])
-app.include_router(admin_dashboard_router, prefix="/api/v1/admin", tags=["admin-dashboard"])
 app.include_router(admin_announcements_router, prefix="/api/v1/admin/announcements", tags=["admin-announcements"])
 app.include_router(projects_router, prefix="/api/v1/projects", tags=["projects"])
-app.include_router(invitations_router, prefix="/api/v1/invitations", tags=["invitations"])
 # Compute
 app.include_router(images_router, prefix="/api/v1/images", tags=["images"])
 app.include_router(flavors_router, prefix="/api/v1/flavors", tags=["flavors"])
@@ -659,6 +911,13 @@ from app.api.palimpsest import (  # noqa: E402
     palimpsest_package_keys_router,
     palimpsest_packages_router,
 )
+from app.api.palimpsest.catalog import admin_router as palimpsest_catalog_admin_router  # noqa: E402
+from app.api.palimpsest.catalog import router as palimpsest_catalog_router  # noqa: E402
+
+app.include_router(
+    palimpsest_catalog_admin_router, prefix="/api/v1/admin/palimpsest/catalog", tags=["palimpsest-catalog"]
+)
+app.include_router(palimpsest_catalog_router, prefix="/api/v1/palimpsest/catalog", tags=["palimpsest-catalog"])
 
 app.include_router(palimpsest_layers_router, prefix="/api/v1/palimpsest", tags=["palimpsest"])
 app.include_router(palimpsest_hub_router, prefix="/api/v1/palimpsest/hub", tags=["palimpsest-hub"])
@@ -673,11 +932,13 @@ if _svc_cfg.service_trove_enabled:
 
     app.include_router(trove_router, prefix="/api/v1/database-instances", tags=["database"])
 if _svc_cfg.service_swift_enabled:
+    from app.api.object_storage.containers import inventory_router as swift_inventory_router
     from app.api.object_storage.containers import router as swift_router
     from app.api.object_storage.thumbnails import router as swift_thumbnail_router
     from app.api.object_storage.upload import router as swift_upload_router
 
     app.include_router(swift_router, prefix="/api/v1/object-storage", tags=["object-storage"])
+    app.include_router(swift_inventory_router, prefix="/api/v1/admin/object-storage", tags=["admin-object-storage"])
     app.include_router(swift_thumbnail_router, prefix="/api/v1/object-storage", tags=["object-storage"])
     app.include_router(swift_upload_router, prefix="/api/v1/object-storage", tags=["object-storage-upload"])
 if _svc_cfg.service_barbican_enabled:
@@ -701,11 +962,11 @@ app.include_router(announcements_router, prefix="/api/v1/announcements", tags=["
 app.include_router(tutorial_status_router, prefix="/api/v1/tutorials", tags=["tutorials"])
 app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["dashboard"])
 app.include_router(metrics_router, prefix="/api/v1/metrics", tags=["metrics"])
-app.include_router(squashfs_libraries_router, prefix="/api/v1/libraries/squashfs", tags=["squashfs-libraries"])
 app.include_router(libraries_router, prefix="/api/v1/libraries", tags=["libraries"])
 app.include_router(sd_targets_router, prefix="/api/v1/sd", tags=["sd-targets"])
 app.include_router(grafana_auth_router, prefix="/api/v1/grafana", tags=["grafana-auth"])
 app.include_router(site_router, prefix="/api/v1/site-config", tags=["site"])
+app.include_router(build_lumen_installer_router(_svc_cfg.service_lumen_external_url))
 app.include_router(user_dashboard_router, prefix="/api/v1/user-dashboard", tags=["user-dashboard"])
 
 
@@ -737,6 +998,30 @@ async def health_detail(token_info: dict = Depends(get_token_info)):
 # ---------------------------------------------------------------------------
 
 
+async def _background_sdk(function, *args, **kwargs):
+    from app.services.work_dispatcher import run_sync
+
+    return await run_sync(function, *args, **kwargs)
+
+
+async def _open_background_connection(factory, *args, **kwargs):
+    from app.services.work_dispatcher import open_connection
+
+    return await open_connection(factory, *args, **kwargs)
+
+
+async def _close_background_connection(conn):
+    from app.services.work_dispatcher import close_connection
+
+    await close_connection(conn)
+
+
+async def _background_checkpoint():
+    from app.services.work_dispatcher import checkpoint
+
+    await checkpoint()
+
+
 async def _collect_snapshot() -> None:
     """관리자 자격으로 리소스 현황을 수집하여 Redis 시계열에 저장."""
     from app.config import get_settings
@@ -744,9 +1029,10 @@ async def _collect_snapshot() -> None:
 
     settings = get_settings()
     try:
-        import openstack
+        from app.services import native_transport
 
-        conn = openstack.connect(
+        conn = await _open_background_connection(
+            native_transport.connect,
             auth_url=settings.os_auth_url,
             username=settings.os_username,
             password=settings.os_password,
@@ -832,17 +1118,20 @@ async def _collect_snapshot() -> None:
 
             from app.database import get_session_factory
 
-            counts: dict[str, int] = {}
-            try:
-                for s in conn.compute.servers(all_projects=True, details=True):
-                    libs_str = (s.metadata or {}).get("union_libraries", "")
-                    for lib in libs_str.split(","):
-                        lib = lib.strip()
-                        if lib:
-                            key = f"lib:{lib}"
-                            counts[key] = counts.get(key, 0) + 1
-            except Exception:
-                pass
+            def _nova_library_usage():
+                counts: dict[str, int] = {}
+                try:
+                    for server in conn.compute.servers(all_projects=True, details=True):
+                        for library_id in (server.metadata or {}).get("union_libraries", "").split(","):
+                            library_id = library_id.strip()
+                            if library_id:
+                                key = f"lib:{library_id}"
+                                counts[key] = counts.get(key, 0) + 1
+                except Exception:
+                    pass
+                return counts
+
+            counts = await _background_sdk(_nova_library_usage)
             try:
                 factory = get_session_factory()
                 if factory:
@@ -864,19 +1153,24 @@ async def _collect_snapshot() -> None:
                 pass
             return counts
 
-        inst_data = await asyncio.to_thread(_count_instances)
-        vol_data = await asyncio.to_thread(_count_volumes)
+        inst_data = await _background_sdk(_count_instances)
+        vol_data = await _background_sdk(_count_volumes)
         if settings.service_manila_enabled:
-            file_storage_data = await asyncio.to_thread(_count_file_storages)
+            file_storage_data = await _background_sdk(_count_file_storages)
         else:
             file_storage_data = {"total": 0}
-        net_data = await asyncio.to_thread(_count_networks)
+        net_data = await _background_sdk(_count_networks)
         lib_usage_data = await _count_library_usage()
 
+        await _background_checkpoint()
         await timeseries.record_snapshot("instances", inst_data)
+        await _background_checkpoint()
         await timeseries.record_snapshot("volumes", vol_data)
+        await _background_checkpoint()
         await timeseries.record_snapshot("file_storage", file_storage_data)
+        await _background_checkpoint()
         await timeseries.record_snapshot("networks", net_data)
+        await _background_checkpoint()
         await timeseries.record_snapshot("library_usage", lib_usage_data)
 
         _logger.info(
@@ -891,7 +1185,7 @@ async def _collect_snapshot() -> None:
         _logger.warning("시계열 스냅샷 수집 오류", exc_info=True)
     finally:
         try:
-            await asyncio.to_thread(conn.close)
+            await _close_background_connection(conn)
         except Exception:
             pass
 
@@ -915,6 +1209,7 @@ async def _mcp_cleanup_loop() -> None:
 
             session_factory = get_session_factory()
             if session_factory is not None:
+                await _background_checkpoint()
                 await sweep_delegated_authority(session_factory)
         except Exception:
             _logger.warning("MCP delegated-authority cleanup failed", exc_info=True)
@@ -949,7 +1244,7 @@ async def _trash_cleanup_loop() -> None:
             cutoff = int(_time.time()) - retention_days * 86400
 
             try:
-                project_ids: set[str] = await asyncio.to_thread(list_all_project_ids)
+                project_ids: set[str] = await _background_sdk(list_all_project_ids)
             except Exception:
                 _logger.warning("trash_cleanup: 프로젝트 목록 조회 실패", exc_info=True)
                 project_ids = set()
@@ -958,7 +1253,7 @@ async def _trash_cleanup_loop() -> None:
                 if not pid:
                     continue
                 try:
-                    conn = await asyncio.to_thread(get_admin_connection_for_project, pid)
+                    conn = await _open_background_connection(get_admin_connection_for_project, pid)
                 except Exception:
                     _logger.debug("trash_cleanup: 프로젝트 %s 연결 실패", pid, exc_info=True)
                     continue
@@ -967,7 +1262,7 @@ async def _trash_cleanup_loop() -> None:
                     # 컨테이너 목록 조회 (step 1·reconcile 공유)
                     all_containers: list = []
                     try:
-                        all_containers = await asyncio.to_thread(swift.list_containers, conn, False, True)
+                        all_containers = await _background_sdk(swift.list_containers, conn, False, True)
                     except Exception:
                         _logger.debug("trash_cleanup: pid=%s 컨테이너 목록 조회 실패", pid, exc_info=True)
 
@@ -981,7 +1276,7 @@ async def _trash_cleanup_loop() -> None:
                             # C-2: 이미 빈 trash 버킷은 즉시 정리
                             if trash_count == 0:
                                 try:
-                                    await asyncio.to_thread(swift.delete_container, conn, tc["name"])
+                                    await _background_sdk(swift.delete_container, conn, tc["name"])
                                     _logger.info(
                                         "trash_cleanup: 빈 휴지통 버킷 삭제 pid=%s bucket=%s",
                                         pid,
@@ -996,7 +1291,7 @@ async def _trash_cleanup_loop() -> None:
                                     )
                                 continue
                             try:
-                                result = await asyncio.to_thread(
+                                result = await _background_sdk(
                                     swift.purge_expired_trash_objects, conn, origin, retention_days
                                 )
                                 if result["purged"]:
@@ -1009,7 +1304,7 @@ async def _trash_cleanup_loop() -> None:
                                 # C-2: purge 후 trash 버킷이 비었으면 삭제
                                 if trash_count >= 0 and len(result.get("purged", [])) >= trash_count:
                                     try:
-                                        await asyncio.to_thread(swift.delete_container, conn, tc["name"])
+                                        await _background_sdk(swift.delete_container, conn, tc["name"])
                                         _logger.info(
                                             "trash_cleanup: 빈 휴지통 버킷 삭제 pid=%s bucket=%s",
                                             pid,
@@ -1045,10 +1340,11 @@ async def _trash_cleanup_loop() -> None:
                             if cname in current_redis_map:
                                 continue  # 이미 Redis에 있음
                             try:
-                                meta_epoch = await asyncio.to_thread(swift.get_container_deleted_at, conn, cname)
+                                meta_epoch = await _background_sdk(swift.get_container_deleted_at, conn, cname)
                             except Exception:
                                 continue
                             if meta_epoch is not None:
+                                await _background_checkpoint()
                                 await _mark_container_deleted(pid, cname, meta_epoch, retention_days)
                                 reconciled += 1
                                 _logger.info(
@@ -1072,13 +1368,14 @@ async def _trash_cleanup_loop() -> None:
                         for cname, epoch in deleted_map.items():
                             if epoch <= cutoff:
                                 try:
-                                    await asyncio.to_thread(swift.delete_container, conn, cname)
+                                    await _background_sdk(swift.delete_container, conn, cname)
                                     _logger.info("trash_cleanup: 버킷 영구 삭제 pid=%s name=%s", pid, cname)
                                 except Exception:
                                     _logger.debug(
                                         "trash_cleanup: 버킷 삭제 실패 pid=%s name=%s", pid, cname, exc_info=True
                                     )
                                 finally:
+                                    await _background_checkpoint()
                                     await _unmark_container_deleted(pid, cname)
                     except Exception:
                         _logger.debug("trash_cleanup: pid=%s 버킷 휴지통 처리 실패", pid, exc_info=True)
@@ -1087,40 +1384,10 @@ async def _trash_cleanup_loop() -> None:
                     import contextlib as _cl
 
                     with _cl.suppress(Exception):
-                        await asyncio.to_thread(conn.close)
+                        await _close_background_connection(conn)
 
         except Exception:
             _logger.warning("trash_cleanup: 루프 오류", exc_info=True)
-        await asyncio.sleep(3600)  # 1시간
-
-
-async def _auto_backup_loop() -> None:
-    """1시간 간격으로 자동 백업 설정이 있는 볼륨에 대해 백업 사이클 실행."""
-    await asyncio.sleep(60)  # 시작 후 1분 대기
-    while True:
-        try:
-            from app.services import auto_backup as _ab
-            from app.services.keystone import get_admin_connection_for_project
-
-            configs = await _ab.list_all_auto_backup_configs()
-            if configs:
-                _logger.info("auto_backup: %d개 볼륨 자동 백업 시작", len(configs))
-                for cfg in configs:
-                    project_id = cfg.get("project_id")
-                    volume_id = cfg.get("volume_id")
-                    if not project_id or not volume_id:
-                        continue
-                    try:
-                        conn = await asyncio.to_thread(get_admin_connection_for_project, project_id)
-                        await _ab.run_backup_cycle(conn, project_id, volume_id, cfg)
-                    except Exception:
-                        _logger.warning(
-                            "auto_backup: 백업 사이클 실패 (volume=%s)",
-                            volume_id,
-                            exc_info=True,
-                        )
-        except Exception:
-            _logger.warning("auto_backup: 루프 오류", exc_info=True)
         await asyncio.sleep(3600)  # 1시간
 
 
@@ -1160,13 +1427,18 @@ async def _deferred_load_gpu_catalog() -> None:
     _logger.warning("GPU 장치 카탈로그 DB 로드 최종 실패 — 내장/config 카탈로그로 동작")
 
 
-_cloud_shell_reconcile_task: asyncio.Task[None] | None = None
+_background_tasks: set[asyncio.Task[None]] = set()
 _notification_collector = None
+
+
+def _start_background(coroutine, *, name: str) -> None:
+    _background_tasks.add(asyncio.create_task(coroutine, name=name))
 
 
 @app.on_event("startup")
 async def start_background_workers():
-    global _cloud_shell_reconcile_task, _notification_collector
+    global _notification_collector
+    roles = {"snapshot": _snapshot_loop}
     # Redis 연결 pre-warm (첫 health check 지연 방지)
     try:
         from app.services.cache import _get_redis
@@ -1175,6 +1447,15 @@ async def start_background_workers():
         await r.ping()
     except Exception:
         pass
+    from app.services.backup_system_account import load_account
+
+    try:
+        await load_account()
+    except Exception:
+        _logger.warning("Backup system account identity unavailable during startup")
+    from app.services.backup_account_reconciler import scheduler_loop as backup_account_reconciliation_loop
+
+    _start_background(backup_account_reconciliation_loop(), name="backup-system-account-reconciliation")
 
     # DB 초기화 (database.url 설정 시)
     from app.database import init_db
@@ -1192,9 +1473,27 @@ async def start_background_workers():
         if _db_cfg.database_auto_create_tables:
             # create_tables()를 await하지 않고 백그라운드 태스크로 실행해
             # API가 DB DDL 완료를 기다리지 않고 즉시 요청을 받을 수 있게 한다.
-            asyncio.create_task(_deferred_create_tables())
+            _start_background(_deferred_create_tables(), name="database-initialization")
         else:
-            asyncio.create_task(_deferred_load_gpu_catalog())
+            _start_background(_deferred_load_gpu_catalog(), name="gpu-catalog-initialization")
+        from app.services.layer_consume_resources import reconciliation_loop as consume_reconciliation_loop
+
+        roles["block-consumer-reconciliation"] = consume_reconciliation_loop
+        from app.services.managed_flavors import reconciliation_loop as flavor_reconciliation_loop
+
+        roles["managed-flavor-reconciliation"] = flavor_reconciliation_loop
+        from app.services.resource_policy_reconciliation import reconciliation_loop as policy_reconciliation_loop
+
+        roles["resource-policy-reconciliation"] = policy_reconciliation_loop
+        from app.services.flavor_discovery import discovery_loop as flavor_discovery_loop
+
+        roles["flavor-discovery"] = flavor_discovery_loop
+        from app.services.mail_delivery import scheduler_loop as mail_delivery_loop
+
+        roles["email-delivery"] = mail_delivery_loop
+        from app.services.gpu_reservations import scheduler_loop as gpu_reservation_scheduler_loop
+
+        roles["gpu-reservations"] = gpu_reservation_scheduler_loop
     if _db_cfg.openstack_notifications_enabled:
         if not _db_cfg.database_url:
             raise RuntimeError("OpenStack notification collection requires a persistent database")
@@ -1202,43 +1501,63 @@ async def start_background_workers():
 
         _notification_collector = await start_notification_collector(_db_cfg)
 
-    asyncio.create_task(_snapshot_loop())
-    asyncio.create_task(_auto_backup_loop())
+    from app.services.auto_backup import scheduler_loop
+    from app.services.auto_snapshot import scheduler_loop as snapshot_scheduler_loop
+    from app.services.infrastructure_fabric import monitoring_loop as fabric_monitoring_loop
+
+    _start_background(scheduler_loop(), name="volume-backup-dispatch")
+    _start_background(snapshot_scheduler_loop(), name="volume-snapshot-dispatch")
+    if _db_cfg.instance_usage_scheduler_enabled:
+        from app.services.instance_usage_scheduler import scheduler_loop as instance_usage_scheduler_loop
+
+        _start_background(instance_usage_scheduler_loop(), name="instance-usage-dispatch")
+    # Register empty generations too, so disabling sources fences an older replica.
+    _start_background(fabric_monitoring_loop(settings=_db_cfg), name="physical-fabric-observation")
+    if _db_cfg.monitoring_host_healthcheck_enabled:
+        from app.services.host_health import monitoring_loop
+
+        roles["host-health"] = monitoring_loop
     if _svc_cfg.service_swift_enabled:
-        asyncio.create_task(_trash_cleanup_loop())
+        roles["swift-trash-cleanup"] = _trash_cleanup_loop
     if _svc_cfg.service_mcp_enabled:
         await start_mcp_transport()
-        asyncio.create_task(_mcp_cleanup_loop())
+        roles["mcp-cleanup"] = _mcp_cleanup_loop
     if _svc_cfg.service_cloud_shell_enabled:
-        from app.services.cloud_shell import reconcile_once, reconciliation_loop
+        from app.services.cloud_shell import reconciliation_loop
 
-        try:
-            await reconcile_once()
-        except Exception:
-            _logger.warning("Cloud Shell startup reconciliation failed closed", exc_info=True)
-        _cloud_shell_reconcile_task = asyncio.create_task(reconciliation_loop())
+        roles["cloud-shell-reconciliation"] = reconciliation_loop
 
     if _db_cfg.worker_runtime_mode != "static" and _db_cfg.worker_runtime_reconcile_interval > 0:
         from app.services.worker_runtime import reconcile_loop
 
-        asyncio.create_task(reconcile_loop())
+        # Local Engines and Kubernetes namespaces have independent target pools.
+        _start_background(reconcile_loop(), name="worker-runtime-target-reconciliation")
 
-    from app.services.library_builder import _build_worker, reconcile_orphan_builds
+    if _db_cfg.database_url:
+        from app.services.library_builder import build_worker_loop
 
-    asyncio.create_task(reconcile_orphan_builds())
-    asyncio.create_task(_build_worker())
+        _start_background(build_worker_loop(), name="library-build-dispatch")
+
+    from app.services.work_dispatcher import run_roles
+
+    _start_background(run_roles(roles), name="api-background-roles")
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    global _cloud_shell_reconcile_task, _notification_collector
+    global _notification_collector
     from app.database import close_db
-    from app.services import prom_query
+    from app.services import native_transport, prom_query
 
-    if _cloud_shell_reconcile_task is not None:
-        _cloud_shell_reconcile_task.cancel()
-        await asyncio.gather(_cloud_shell_reconcile_task, return_exceptions=True)
-        _cloud_shell_reconcile_task = None
+    tasks = tuple(_background_tasks)
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    _background_tasks.clear()
+    from app.services import host_health
+
+    await host_health.aclose_client()
 
     from app.services.openstack_notifications import stop_notification_collector
 
@@ -1247,3 +1566,6 @@ async def shutdown_event():
     await stop_mcp_transport()
     await close_db()
     await prom_query.aclose_client()
+    # Only after all existing owners have drained. Failed shutdown falls back
+    # to process-exit cleanup rather than closing another owner's live pools.
+    native_transport.close_pools()

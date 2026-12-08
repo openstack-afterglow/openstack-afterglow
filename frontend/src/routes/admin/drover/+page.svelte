@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/drover-pages';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
-	import { api } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import { api, ApiError } from '$lib/api/client';
+	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { projectNames } from '$lib/stores/projectNames';
 	import K3sClusterDetailPanel from '$lib/components/K3sClusterDetailPanel.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -13,7 +16,16 @@
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
-	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
+ import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+ import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import ClusterFailure from '$lib/components/dashboard/drover/ClusterFailure.svelte';
+	import { Alert, Button } from '$lib/components/ui';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import { createTableView } from '$lib/utils/tableView.svelte';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 
 	interface AdminK3sCluster {
 		id: string;
@@ -32,46 +44,84 @@
 	let clusters = $state<AdminK3sCluster[]>([]);
 	let loading = $state(true);
 	let refreshing = $state(false);
-	let statusFilter = $state<'all' | 'active' | 'pending' | 'error' | 'deleted'>('all');
+	let error = $state('');
+	let loadGeneration = 0;
+	onDestroy(() => { loadGeneration++; });
+	const privateScope = createPrivateViewScope();
+	let nativeStatuses = $state<string[] | null>(null);
+	let search = $state('');
+	const view = createTableView<AdminK3sCluster>({
+		rows: () => clusters,
+		search: () => search,
+		searchable: (c) => [c.name, c.id, c.status, c.project_id, c.project_id ? $projectNames.get(c.project_id) : '', c.server_ip, c.agent_count, c.k3s_version, c.created_at, c.status_reason].map((value) => String(value ?? '')),
+		locale: intlLocale,
+		columns: () => [
+			{ key: 'name', label: t('form.name'), value: (c) => c.name },
+			{
+				key: 'status', label: t('admin.status'), value: (c) => c.status,
+				filterMode: 'multiple',
+				filterOptions: () => [...new Set([
+					'ACTIVE', 'CREATING', 'PROVISIONING', 'SCALING', 'DELETING', 'ERROR', 'FAILED', 'DELETED',
+					...clusters.map((cluster) => cluster.status).filter(Boolean),
+				])].map((status) => ({ value: status, label: status, count: null })),
+				filterSelection: () => nativeStatuses,
+				onFilterChange: setNativeStatuses,
+			},
+			{ key: 'project', label: t('admin.project'), value: (c) => c.project_id ? ($projectNames.get(c.project_id) ?? c.project_id) : null },
+			{ key: 'serverIp', label: t('admin.serverIp'), value: (c) => c.server_ip },
+			{ key: 'nodes', label: t('admin.nodes'), value: (c) => c.agent_vm_ids?.length ?? 0 },
+			{ key: 'version', label: t('admin.version'), value: (c) => c.k3s_version },
+			{ key: 'created', label: t('admin.created'), value: (c) => c.created_at },
+		],
+	});
 	// 슬라이드 패널
 	let selectedClusterId = $state<string | null>(null);
+	let selectedProjectId = $state<string | null>(null);
 
 	function openClusterPanel(id: string) {
+		const projectId = clusters.find(cluster => cluster.id === id)?.project_id;
+		if (!projectId) return;
+		selectedProjectId = projectId;
 		selectedClusterId = id;
 	}
 
 	function closeClusterPanel() {
 		selectedClusterId = null;
+		selectedProjectId = null;
 	}
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	async function load() {
+	async function load(force = false) {
+		const generation = ++loadGeneration;
+		const requestToken = token;
+		const requestProject = projectId;
+		const requestScope = $privateScope;
+		const owns = () => generation === loadGeneration && requestScope === $privateScope && !!token;
 		if (clusters.length === 0) loading = true;
 		else refreshing = true;
 		try {
 			let url = '/api/v1/admin/k3s-clusters';
 			const params = new URLSearchParams();
-			if (statusFilter === 'active') params.set('status', 'ACTIVE');
-			else if (statusFilter === 'pending') params.set('status', 'CREATING,PROVISIONING,SCALING,DELETING');
-			else if (statusFilter === 'error') params.set('status', 'ERROR,FAILED');
-			else if (statusFilter === 'deleted') {
-				params.set('include_deleted', 'true');
-				params.set('status', 'DELETED');
-			}
+			// A nonempty comma is parsed by native Drover as an empty status set.
+			if (nativeStatuses !== null) params.set('status', nativeStatuses.length ? nativeStatuses.join(',') : ',');
+			if (nativeStatuses?.includes('DELETED')) params.set('include_deleted', 'true');
 			if (params.toString()) url += `?${params.toString()}`;
-			clusters = await api.get<AdminK3sCluster[]>(url, token, projectId);
-		} catch {
-			clusters = [];
+			const response = await api.get<AdminK3sCluster[]>(url, requestToken, requestProject, { refresh: force });
+			if (!owns()) return;
+			clusters = response;
+			error = '';
+		} catch (caught) {
+			if (owns()) error = caught instanceof ApiError ? caught.message : t('clusterError.loadFailed');
 		} finally {
-			loading = false;
-			refreshing = false;
+			if (owns()) { loading = false; refreshing = false; }
 		}
 	}
 
-	function setStatusFilter(filter: typeof statusFilter) {
-		statusFilter = filter;
+	function setNativeStatuses(values: string[] | null) {
+		nativeStatuses = values === null ? null : [...values];
+		clusters = [];
 		void load();
 	}
 
@@ -92,62 +142,61 @@
 <!-- 슬라이드 패널 -->
 {#if selectedClusterId}
 	<SlidePanel onClose={closeClusterPanel} ariaLabel={t('cluster.detailLabel')}>
-		<K3sClusterDetailPanel clusterId={selectedClusterId} onClose={closeClusterPanel} adminMode={true} />
+		<K3sClusterDetailPanel clusterId={selectedClusterId} adminProjectId={selectedProjectId ?? undefined} onClose={closeClusterPanel} adminMode={true} />
 	</SlidePanel>
 {/if}
 
-<div class="p-4 md:p-8 max-w-7xl mx-auto">
-	<PageHeader breadcrumb="DROVER" title={t('cluster.title')}>
+<PageShell>
+	<PageHeader breadcrumb="Kubernetes · Drover" title={t('cluster.title')}>
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
 				refreshing={loading || refreshing}
-				onManualRefresh={load}
+				onManualRefresh={ar.refresh}
 			/>
 		{/snippet}
 	</PageHeader>
-	<div class="mb-4 flex min-w-0 items-center gap-2">
-		<span class="shrink-0 text-xs text-ink-2">{t('admin.statusFilter')}</span>
-		<div class="min-w-0 overflow-x-auto pb-1">
-			<ToggleGroup
-				value={statusFilter}
-				options={[
-					{ value: 'all', label: t('admin.all') },
-					{ value: 'active', label: t('admin.active') },
-					{ value: 'pending', label: t('admin.pending') },
-					{ value: 'error', label: t('admin.error') },
-					{ value: 'deleted', label: t('admin.deleted') }
-				]}
-				onchange={(value) => setStatusFilter(value as typeof statusFilter)}
-				size="xs"
-				ariaLabel={t('admin.statusFilterLabel')}
-			/>
-		</div>
+	<div class="mb-4 space-y-3">
+		<RegexSearch id="admin-drover-search" bind:value={search} label={tc('table.search')} />
+		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 
+	{#if error}<Alert tone="danger" title={t('clusterError.loadFailed')} class="mb-4">{#if error !== t('clusterError.loadFailed')}{error}{/if}{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => load(true)} disabled={refreshing}>{t('clusterError.reload')}</Button>{/snippet}</Alert>{/if}
 	{#if loading}
-		<LoadingSkeleton variant="table" rows={5} />
-	{:else if clusters.length === 0}
-		<EmptyState headline={t('cluster.empty')} />
-	{:else}
+		<LoadingState variant="surface" />
+	{:else if view.rows.length === 0 && !error}
+		<EmptyState headline={clusters.length ? tc('table.noMatches') : t('cluster.empty')} />
+	{:else if view.rows.length > 0}
+  <ResponsiveTable>
+   {#snippet cards()}
+    {#each view.rows as c (c.id)}
+     <CompactResourceCard>
+      <div class="flex flex-wrap items-start gap-2"><button onclick={() => openClusterPanel(c.id)} class="min-w-0 break-all text-left font-medium">{c.name}</button><StatusChip status={c.status} /></div>
+      <p class="text-xs text-ink-2 break-all">{t('admin.project')}: {c.project_id ? ($projectNames.get(c.project_id) ?? c.project_id.slice(0, 8)) : '-'}</p><p class="text-xs">{t('admin.nodeCount', { current: c.agent_vm_ids?.length ?? 0, total: c.agent_count })} · {c.k3s_version || '-'}</p>
+					{#if c.status_reason && (c.status === 'ERROR' || c.status === 'FAILED')}<ClusterFailure reason={c.status_reason} />{/if}
+					{#snippet details()}<p class="text-xs font-mono break-all">{t('admin.serverIp')}: {c.server_ip || '-'}</p><p class="text-xs">{t('admin.created')}: {c.created_at ? c.created_at.slice(0, 10) : '-'}</p>{#if c.status_reason && c.status !== 'ERROR' && c.status !== 'FAILED'}<p class="text-xs break-all">{c.status_reason}</p>{/if}{/snippet}
+     </CompactResourceCard>
+    {/each}
+   {/snippet}
 		<TableShell density="compact">
 			<table class="min-w-[58rem] text-sm">
 				<thead>
 					<tr class="text-xs uppercase tracking-wide">
-						<th>{t('form.name')}</th>
-						<th>{t('admin.status')}</th>
-						<th>{t('admin.project')}</th>
-						<th>{t('admin.serverIp')}</th>
-						<th>{t('admin.nodes')}</th>
-						<th>{t('admin.version')}</th>
-						<th>{t('admin.created')}</th>
+						<TableColumnHeader {view} columnKey="name" />
+						<TableColumnHeader {view} columnKey="status" />
+						<TableColumnHeader {view} columnKey="project" />
+						<TableColumnHeader {view} columnKey="serverIp" />
+						<TableColumnHeader {view} columnKey="nodes" />
+						<TableColumnHeader {view} columnKey="version" />
+						<TableColumnHeader {view} columnKey="created" />
 					</tr>
 				</thead>
 				<tbody>
-					{#each clusters as c (c.id)}
+					{#each view.rows as c (c.id)}
 						<tr
+							in:rowEnter out:rowExit use:rowChanged={c}
 							class="cursor-pointer text-xs transition-colors focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
 							onclick={() => openClusterPanel(c.id)}
 							onkeydown={(e) => e.key === 'Enter' && openClusterPanel(c.id)}
@@ -158,7 +207,7 @@
 									{c.name}
 								</span>
 								{#if c.status_reason}
-									<div class="mt-0.5 max-w-40 truncate text-xs text-ink-2">{c.status_reason}</div>
+									{#if c.status === 'ERROR' || c.status === 'FAILED'}<ClusterFailure reason={c.status_reason} />{:else}<p class="mt-0.5 max-w-prose whitespace-pre-wrap text-[0.8125rem] text-ink-2">{c.status_reason}</p>{/if}
 								{/if}
 							</td>
 							<td>
@@ -176,5 +225,6 @@
 				</tbody>
 			</table>
 		</TableShell>
+  </ResponsiveTable>
 	{/if}
-</div>
+</PageShell>

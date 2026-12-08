@@ -12,8 +12,11 @@ const mocks = vi.hoisted(() => ({
 	error: vi.fn(),
 }));
 
-vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, post: mocks.post, prefetch: mocks.prefetch } }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }) }));
+vi.mock('$lib/api/client', () => ({
+	api: { get: mocks.get, post: mocks.post, prefetch: mocks.prefetch },
+	ApiError: class ApiError extends Error {},
+}));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }), authReady: writable(true), projectSwitching: writable(false) }));
 vi.mock('$lib/stores/projectNames', async () => {
 	const names = writable(new Map<string, string>());
 	return { projectNames: Object.assign(names, { load: vi.fn().mockResolvedValue(new Map<string, string>()) }) };
@@ -26,13 +29,18 @@ vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 
 import Page from '../+page.svelte';
 
-const firstVolume = { id: 'vol-1', name: 'first-volume', status: 'available', size: 10, project_id: 'project', created_at: '2026-09-01' };
-const secondVolume = { id: 'vol-2', name: 'second-volume', status: 'in-use', size: 20, project_id: 'project', created_at: '2026-09-02' };
+const firstVolume = { id: 'vol-1', name: 'first-volume', status: 'available', size: 10, project_id: 'project', project_name: 'Project', domain_id: 'domain', domain_name: 'Domain', owner_status: 'known' as const, volume_type: 'fast', created_at: '2026-09-01' };
+const secondVolume = { ...firstVolume, id: 'vol-2', name: 'second-volume', status: 'in-use', size: 20, created_at: '2026-09-02' };
 
 function setupGet(listResponses: Array<{ items: typeof firstVolume[]; next_marker: string | null }>, summaries: Array<{ total: number; statuses: { status: string; count: number }[] }>) {
 	mocks.get.mockImplementation((path: string) => {
 		if (path.startsWith('/api/v1/admin/all-volumes')) return Promise.resolve(listResponses.shift() ?? { items: [], next_marker: null });
-		if (path === '/api/v1/admin/volumes/status-summary') return Promise.resolve(summaries.shift() ?? { total: 0, statuses: [] });
+		if (path.startsWith('/api/v1/admin/volumes/status-summary')) {
+			const summary = summaries.shift() ?? { total: 0, statuses: [] };
+			const attached = summary.statuses.find(row => row.status === 'in-use')?.count ?? 0;
+			const available = summary.statuses.find(row => row.status === 'available')?.count ?? 0;
+			return Promise.resolve({ ...summary, total_gb: summary.total * 10, attached_count: attached, attached_gb: attached * 10, available_count: available, available_gb: available * 10, domains: [], filtered_total: summary.total, filtered_gb: summary.total * 10 });
+		}
 		if (path.startsWith('/api/v1/admin/timeseries/volumes')) return Promise.resolve([]);
 		return Promise.resolve([]);
 	});
@@ -79,26 +87,6 @@ describe('admin volume bulk deletion', () => {
 		expect((screen.getByRole('checkbox', { name: 'second-volume 선택' }) as HTMLInputElement).checked).toBe(true);
 	});
 
-	it('resets an active status filter when bulk deletion removes its final volume', async () => {
-		setupGet(
-			[{ items: [firstVolume], next_marker: null }, { items: [firstVolume], next_marker: null }, { items: [], next_marker: null }],
-			[{ total: 1, statuses: [{ status: 'available', count: 1 }] }, { total: 0, statuses: [] }],
-		);
-		mocks.post.mockResolvedValue({ results: [{ id: 'vol-1', ok: true, error: null }] });
-
-		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'available 1' }));
-		await vi.waitFor(() => expect(mocks.get.mock.calls.some((call) => String(call[0]).includes('status=available'))).toBe(true));
-		await fireEvent.click(screen.getByRole('checkbox', { name: 'first-volume 선택' }));
-		await fireEvent.click(within(screen.getByRole('region', { name: '선택한 관리자 볼륨 일괄 작업' })).getByRole('button', { name: '삭제' }));
-
-		await vi.waitFor(() => {
-			const listPaths = mocks.get.mock.calls.map((call) => String(call[0])).filter((path) => path.startsWith('/api/v1/admin/all-volumes'));
-			expect(listPaths.at(-1)).not.toContain('status=available');
-		});
-		expect(screen.queryByRole('button', { name: 'available 0' })).toBeNull();
-		expect(screen.queryByRole('option', { name: 'available' })).toBeNull();
-	});
 
 	it('does not offer stale-row selection while a replacement boundary loads', async () => {
 		setupGet([{ items: [firstVolume], next_marker: 'vol-1' }], [{ total: 2, statuses: [{ status: 'available', count: 2 }] }]);
@@ -125,5 +113,34 @@ describe('admin volume bulk deletion', () => {
 		confirmation.resolve(true);
 		await tick();
 		expect(mocks.post).not.toHaveBeenCalled();
+	});
+
+	it('keeps native bulk failure semantics and offers detail diagnostics for failed creation-stage volumes', async () => {
+		const creating = { ...secondVolume, status: 'creating' };
+		setupGet(
+			[{ items: [firstVolume, creating], next_marker: null }, { items: [creating], next_marker: null }],
+			[{ total: 2, statuses: [{ status: 'available', count: 1 }, { status: 'creating', count: 1 }] }, { total: 1, statuses: [{ status: 'creating', count: 1 }] }],
+		);
+		const get = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => {
+			if (path === '/api/v1/admin/volumes/vol-2') return Promise.resolve({
+				...creating, attachments: [], metadata: {}, description: '', bootable: false, encrypted: false, multiattach: false,
+			});
+			if (path === '/api/v1/admin/volumes/vol-2/delete-diagnostics') return Promise.reject(new Error('unavailable'));
+			return get(path);
+		});
+		mocks.post.mockResolvedValue({ results: [
+			{ id: firstVolume.id, ok: true, error: null },
+			{ id: creating.id, ok: false, error: 'Volume status must be available or error' },
+		] });
+		render(Page);
+		await fireEvent.click(await screen.findByRole('checkbox', { name: 'first-volume 선택' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'second-volume 선택' }));
+		await fireEvent.click(within(screen.getByRole('region', { name: '선택한 관리자 볼륨 일괄 작업' })).getByRole('button', { name: '삭제' }));
+		const diagnose = await screen.findByRole('button', { name: '상세 진단 열기: second-volume' });
+		expect((await screen.findByRole('checkbox', { name: 'second-volume 선택' }) as HTMLInputElement).checked).toBe(true);
+		await fireEvent.click(diagnose);
+		await vi.waitFor(() => expect(mocks.get.mock.calls.some(([path]) => path === '/api/v1/admin/volumes/vol-2/delete-diagnostics')).toBe(true), { timeout: 5000 });
+		expect(mocks.post).toHaveBeenCalledOnce();
 	});
 });

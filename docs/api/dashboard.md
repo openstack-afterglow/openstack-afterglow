@@ -39,11 +39,16 @@ nav_order: 70
 > 태그: `dashboard`  
 > 기본 경로: `/api/v1/dashboard`
 
+메인 UI는 최초 loading·성공 empty·일부 telemetry·실패 상태에서도 같은 metric slot과 recent/aside grid를 유지한다. Background refresh는 확인된 empty/기존 측정값을 skeleton으로 교체하지 않으며 오류는 별도 표시한다. 첫 인스턴스 안내는 실제 성공한 total0에서만 recent section에 나타나고 생성 작업은 인스턴스 페이지로 연결한다. VM 메트릭 페이지는 현재 프로젝트 Nova UUID에 대해 기존 instance metrics API를 사용하며 infrastructure Grafana node dashboard를 사용하지 않는다.
+
+프로젝트 개요 쿼터 카드의 CPU/RAM 사용량은 공유 pool 사용 시에도 선택 프로젝트의 `project_in_use`다. API의 domain-scope `in_use`는 도메인 전체 소비이며 카드 분자로 사용하지 않는다. `native_project_limit`은 overview에도 보존하고, 카드 한도는 native project limit·domain limit·project cap의 유한 최소값(모두 무제한이면 무제한)이다. `available`은 다른 프로젝트 소비도 반영한 실제 공유 잔여량이며 프로젝트 소비나 고정 한도로 합성하지 않는다. 프로젝트 사용량이 미확인이면 도메인 소비·0으로 보정하지 않는다.
+
 ### 엔드포인트 목록
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | `GET` | `/api/v1/dashboard/summary` | 인스턴스 수, 컴퓨트/스토리지 한도, GPU 사용량 |
+| `GET` | `/api/v1/dashboard/snapshot` | 메인 화면의 summary·quotas를 한 번의 현재 인증 검증으로 조회 |
 | `GET` | `/api/v1/dashboard/config` | 프론트엔드 설정 (새로고침 간격 등) |
 | `GET` | `/api/v1/dashboard/quotas` | 프로젝트 쿼터 조회 |
 | `GET` | `/api/v1/dashboard/gpu-available` | GPU 가용량 조회 |
@@ -85,6 +90,12 @@ nav_order: 70
 | `storage` | object | Cinder 스토리지 쿼터 및 사용량 |
 | `gpu_used` | integer | 사용 중인 GPU 인스턴스 수 |
 
+### GET /api/v1/dashboard/snapshot
+
+메인 화면은 summary와 quota의 공통 권위를 한 HTTP 요청 안에서 검증합니다. `recent_limit`은5–12(기본12)이고 `cache=true`·`refresh=true`는 기존 Redis source cache 의미를 유지합니다. 응답은 `{summary:{data,error},quotas:{data,error}}`이며 `data`는 각 `view=overview` 계약과 같습니다. 한 source가 실패해도 다른 section은 유지하고 실패 section만 `data:null,error:"summary_unavailable"|"quotas_unavailable"`로 반환합니다. 빈/0으로 보정하거나 private native 오류를 공개하지 않습니다. 인증 실패는 여전히 요청 전체401/403/503입니다.
+
+브라우저 응답은 `private, no-store`이며 K3s·telemetry·announcements는 독립적으로 표시합니다. Core 두 section은 느린 쪽이 정리된 뒤 함께 도착하는 대신 중복 native authentication graph를 제거합니다. Telemetry의 기존 no-store·partial 출처 계약은 유지합니다. API의 숫자 `Server-Timing: app;dur=<ms>`는 헤더 생성 전 backend 처리 시간이며 브라우저 TTFB/전송/렌더 시간과 다릅니다. 스트림 전체 실행 시간이나 OpenStack 단독 latency로 해석하지 않습니다.
+
 ### GET /api/v1/dashboard/config
 
 프론트엔드에서 사용하는 설정값을 반환합니다.
@@ -116,14 +127,21 @@ nav_order: 70
 | 그룹 | full 응답 항목 |
 |---|---|
 | `compute` | `instances`, `cores`, `ram`, `key_pairs`, `server_groups` |
+| `native_compute` | Full 응답 전용. 같은 현재 프로젝트에서 이미 조회한 원래 Nova `instances`, `cores`, `ram` 등 native quota·사용량. Domain/effective projection 전의 관측이며 VM 생성 wizard의 native quota preview에 사용 |
 | `storage` | `volumes`, `gigabytes`, `snapshots`, `backups`, `backup_gigabytes` |
 | `network` | `floatingip`, `network`, `subnet`, `port`, `router`, `security_group`, `security_group_rule` |
 | `file_storage` | Manila 활성 시 `shares`, `gigabytes`, `share_networks`, `snapshot_gigabytes` |
 | `gpu`, `gpu_available` | Afterglow GPU 타입별 쿼터와 조회 성공 여부 |
-| `object_storage` | Swift의 `container_count`, `object_count`, `bytes_used` 통계 |
-| `database` | Trove의 `instances_count` 통계 |
+| `object_storage` | Swift 통계 `{container_count, object_count, bytes_used}` 또는 `null`(조회 불가·비활성) |
+| `database` | `{instances_count: 정수 또는 null}`. 실제 정상 빈 목록은0이며 조회 불가·비활성은 `null` |
+| `unavailable_sections` | 활성 서비스 중 조회 실패한 `database`·`object_storage` 이름 배열. 정상 core quota는 보존 |
+| `disabled_sections` | 설정상 비활성인 `database`·`object_storage` 이름 배열. 해당 native 조회는 실행하지 않음 |
 
-프론트엔드는 Manila·Swift·Trove를 사이트 서비스 설정으로 게이트하고, 부분 응답에서 `{limit, in_use}`가 없는 항목은 표시하지 않습니다. 사용량 보고서의 `compute_available=false` 또는 `storage_available=false`이면 해당 full 응답 그룹을 표시하지 않아 정규화된 0/무제한 값을 정상 쿼터로 오인하지 않습니다. 키페어는 사용자 범위 리소스이며 Nova 프로젝트 쿼터에서 사용량을 제공하지 않으므로 **사용자별 한도만** 표시합니다. Swift·Trove는 쿼터 비율이 아닌 개수/용량 통계입니다. 보고서와 현황은 별도로 응답을 반영하므로 이 요청이 지연되어도 보고서를 먼저 표시하고, 실패하면 현황 섹션에 경고를 표시합니다. RAM 한도 그래프는 MB에서 소수 GB로 변환한 값으로 비율을 계산합니다.
+프론트엔드는 Manila·Swift·Trove를 사이트 서비스 설정으로 게이트하고, 부분 응답에서 `{limit, in_use}`가 없는 항목은 표시하지 않습니다. 사용량 보고서의 `compute_available=false` 또는 `storage_available=false`이면 해당 full 응답 그룹을 표시하지 않아 정규화된 0/무제한 값을 정상 쿼터로 오인하지 않습니다. Swift·Trove는 활성인데 읽을 수 없으면 기존 조회 불가 문구, 비활성이면 비활성 문구를 표시하며 실제0과 구분합니다. 두 선택 서비스 중 하나 또는 둘 다 실패해도 독립적으로 정상인 core quota와 보고서는 유지합니다. 키페어는 사용자 범위 리소스이며 Nova 프로젝트 쿼터에서 사용량을 제공하지 않으므로 **사용자별 한도만** 표시합니다. Swift·Trove는 쿼터 비율이 아닌 개수/용량 통계입니다. 보고서와 현황은 별도로 응답을 반영하므로 이 요청이 지연되어도 보고서를 먼저 표시하고, core 요청 자체가 실패하면 현황 섹션에 경고를 표시합니다. RAM 한도 그래프는 MB에서 소수 GB로 변환한 값으로 비율을 계산합니다.
+
+`compute`는 기존 domain pool/effective 한도와 검증 실패 시 CPU/RAM `null` 계약을 유지합니다. `native_compute`는 pool의 active/paused/unavailable 여부로 덮어쓰지 않고 같은 Nova 응답에서 사용량을 확인한 정수 쌍만 분리하므로 공용 domain 사용량을 프로젝트 사용량으로 오인하지 않습니다. `limit=-1`은 무제한이지만 `in_use`는 실제 관측값이며, native source 부재를 domain 수치·0/무제한으로 대체하지 않습니다. 누락/잘못된 항목은 생략하고 실패한 HTTP 관측은 `null`이며, 기존 limits fallback은 실제 인증 프로젝트 일치가 입증된 경우의 관측만 사용합니다. Full source cache는 `afterglow:dashboard:{project_id}:quotas:native-v2`로 과거 fake0 payload와 분리하고 기존 quota/pool 변경 무효화에 참여합니다. Strict Trove는 native 실패·누락된 collection을, strict Swift는404 외의 native 실패·불완전/음수 usage header를 정상0으로 바꾸지 않습니다. Swift native404의 계정 미초기화는 기존대로 알려진0입니다. `view=overview`에는 이 full 전용 availability 계약을 추가하지 않습니다. 새 권한·DB schema·quota 변경은 없습니다.
+
+Strict Trove count는 native next-link의 동일 authority·project/path·진전 marker만 인정하고 원래 proxy의 `/instances` 상대 경로로 다음 page를 조회합니다. Native가 HTTP 응답에 HTTPS 링크를 광고해도 metadata만 검증하며 그 URL로 연결하거나 redirect하지 않습니다. 삭제 상태 행만 있는 첫 page를 정상0으로 확정하지 않고 전체 page를 합산하며100page/10000row·중복/loop·잘못된 continuation 경계를 넘으면 부분 개수 대신 조회 불가로 처리합니다.
 
 ### GET /api/v1/dashboard/gpu-available
 
@@ -142,6 +160,11 @@ Nova 총합 키는 `total_hours`, `total_vcpus_usage`, `total_memory_mb_usage`, 
 ### GET /api/v1/dashboard/usage-stats
 
 기간별 인스턴스 시간과 vCPU 시간을 반환합니다. `vcpu_hours`는 Nova SDK의 `total_vcpus_usage`에서 읽습니다.
+
+### Native 실측 추세와 인스턴스 사용률
+
+`GET /api/v1/dashboard/metrics/trend`와 `GET /api/v1/dashboard/usage-spark`는 현재 프로젝트에 속한 native instance/child resource의 CPU·guest RAM·network 실측을 우선 사용하고 지표별 Prometheus fallback을 유지합니다. 각 출력은 `source`, `unit`, `status`, `native_status`를 보존하며 부족한 시점은 null gap으로 남깁니다. Network 추세는 `KiB/s`이고 guest filesystem 사용률은 native disk allocation으로 대체하지 않습니다. `usage-stats`의 인스턴스별 실측에도 같은 출처·상태를 표시하지만 Nova instance/vCPU-hour와 quota allocation의 의미는 유지합니다. Native 응답은 전역 dashboard cache에서 재생하지 않고 no-store로 전달합니다. 연결의 실제 인증 프로젝트가 요청 범위와 맞지 않으면 native 열거하지 않습니다. Browser는 token/identity/project/instance/range 전환 즉시 이전 private 그래프를 가리고 늦은 응답을 폐기합니다.
+
 
 ### GET /api/v1/dashboard/usage-report
 
@@ -209,8 +232,6 @@ GPU 스펙은 기존 `parse_gpu_demand`의 alias/이름 규칙을 재사용합�
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | `GET` | `/api/v1/libraries` | 라이브러리 카탈로그 목록 |
-| `GET` | `/api/v1/libraries/shares` | 사전 빌드된 Manila share 목록 |
-| `POST` | `/api/v1/libraries/validate` | 라이브러리 호환성 검증 |
 
 ### GET /api/v1/libraries
 
@@ -250,44 +271,6 @@ Afterglow 라이브러리 카탈로그를 반환합니다. 각 라이브러리�
 | `depends_on` | array[string] | 의존하는 다른 라이브러리 ID |
 | `file_storage_id` | string\|null | 사전 빌드된 share UUID. 없으면 `null` |
 | `available_prebuilt` | boolean | 사전 빌드 share 사용 가능 여부 |
-
-### GET /api/v1/libraries/shares
-
-사전 빌드된 Manila share 목록을 반환합니다. 관리자가 빌드한 라이브러리 share를 확인할 수 있습니다.
-
-**응답 (200 OK)** — 배열
-
-### POST /api/v1/libraries/validate
-
-라이브러리 조합의 호환성을 검증합니다. Ubuntu 버전, Python 버전 충돌 등을 감지합니다.
-
-**요청 본문**
-
-```json
-{
-  "library_ids": ["python311", "pytorch"]
-}
-```
-
-| 필드 | 타입 | 필수 | 설명 |
-|------|------|------|------|
-| `library_ids` | array[string] | 예 | 검증할 라이브러리 ID 목록 |
-
-**응답 (200 OK)**
-
-```json
-{
-  "valid": true,
-  "conflicts": [],
-  "warnings": []
-}
-```
-
-| 필드 | 타입 | 설명 |
-|------|------|------|
-| `valid` | boolean | 호환성 검증 통과 여부 |
-| `conflicts` | array | 충돌 목록 (빈 배열이면 문제 없음) |
-| `warnings` | array | 경고 목록 (빈 배열이면 문제 없음) |
 
 ---
 

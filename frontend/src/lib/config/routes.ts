@@ -6,6 +6,17 @@ import { t } from '$lib/i18n/ns/nav';
 
 type NavMessage = Parameters<typeof t>[0];
 
+const PROJECT_AGNOSTIC_ROUTES = ['/', '/login', '/logout', '/auth/callback', '/select-project', '/select-domain', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
+
+/** Account settings and domain IAM need no project; usage/admin retain their authority guards. */
+export function isProjectAgnosticPath(pathname: string, isSystemAdmin: boolean, isDomainManager: boolean): boolean {
+  return PROJECT_AGNOSTIC_ROUTES.includes(pathname)
+    || pathname === '/dashboard/account' || pathname.startsWith('/dashboard/account/')
+    || pathname === '/dashboard/iam' || pathname.startsWith('/dashboard/iam/')
+    || (isDomainManager && pathname === '/dashboard/usage')
+    || (isSystemAdmin && (pathname === '/admin' || pathname.startsWith('/admin/')));
+}
+
 /** Resolve translated segments at call time to follow the active language. */
 const ROUTE_LABEL_KEYS: Record<string, NavMessage> = {
   // Top level
@@ -19,6 +30,7 @@ const ROUTE_LABEL_KEYS: Record<string, NavMessage> = {
   // Compute
   compute: 'routes.compute',
   instances: 'routes.instances',
+  'usage-requests': 'items.usageRequests',
   keypairs: 'routes.keypairs',
   images: 'routes.images',
   flavors: 'routes.flavors',
@@ -69,6 +81,7 @@ const ROUTE_LABEL_KEYS: Record<string, NavMessage> = {
   // Admin
   monitoring: 'routes.monitoring',
   services: 'routes.services',
+  'system-info': 'items.systemInfo',
   notion: 'routes.notion',
   settings: 'routes.settings',
   users: 'routes.users',
@@ -76,6 +89,11 @@ const ROUTE_LABEL_KEYS: Record<string, NavMessage> = {
   quotas: 'routes.quotas',
   groups: 'routes.groups',
   roles: 'routes.roles',
+  'application-credentials': 'items.applicationCredentials',
+  'user-credentials': 'items.userCredentials',
+  'infrastructure-topology': 'items.infrastructureTopology',
+  traffic: 'items.trafficAnalytics',
+  logins: 'items.loginMonitoring',
   announcements: 'routes.announcements',
 };
 

@@ -5,6 +5,13 @@
 	import InstanceIpCell from './InstanceIpCell.svelte';
 	import InstanceRowActions from './InstanceRowActions.svelte';
 	import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import { ResourceIdentifier } from '$lib/components/ui';
+	import { consumerInstanceFlavorLabel } from '$lib/utils/flavorDisplay';
+	import { createdInstance } from '$lib/tutorial/createdInstance.svelte';
+	import { mobileViewport } from '$lib/utils/mobileViewport';
+	import UsageExpiryNotice from '$lib/components/instance/UsageExpiryNotice.svelte';
 
 	const strategyKeys: Record<string, 'row.strategy.prebuilt' | 'row.strategy.dynamic'> = {
 		prebuilt: 'row.strategy.prebuilt',
@@ -17,6 +24,8 @@
 		selected = false,
 		selectable = true,
 		selectionDisabled = false,
+		compact = false,
+		acting = $bindable(false),
 		onSelect,
 		onAction,
 		onToggleSelect,
@@ -26,13 +35,54 @@
 		selected?: boolean;
 		selectable?: boolean;
 		selectionDisabled?: boolean;
+		compact?: boolean;
+		acting?: boolean;
 		onSelect: (id: string) => void;
-		onAction: (kind: 'console' | 'shelve' | 'unshelve' | 'delete', instance: Instance) => Promise<void>;
+		onAction: (kind: 'console' | 'shelve' | 'unshelve' | 'delete' | 'start' | 'stop', instance: Instance) => Promise<void>;
 		onToggleSelect: () => void;
 	} = $props();
+	// Tutorial anchor only on the tut- instance the instance-detail-delete tour just created.
+	const tourCreated = $derived(createdInstance.id === instance.id && instance.name.startsWith('tut-') ? 'instance-created-row' : undefined);
 </script>
 
-<tr class="instance-row resource-selection-surface" data-selected={selected}>
+{#snippet waygateBadge()}
+	{#if instance.waygate_managed}
+		<span class="inline-flex shrink-0 rounded border border-line-2 bg-surface-selected px-1.5 py-0.5 text-xs font-medium text-ink-1" title={t('waygate.managedNote')} data-testid="waygate-managed-badge">{t('waygate.badge')}</span>
+	{/if}
+{/snippet}
+
+{#snippet cardActions()}<InstanceRowActions {instance} {onAction} bind:acting />{/snippet}
+{#snippet cardDetails()}
+	<dl class="space-y-2 text-xs">
+		<div><dt class="text-ink-2">ID</dt><dd><ResourceIdentifier id={instance.id} compact={false} /></dd></div>
+		<div><dt class="text-ink-2">IP</dt><dd class="space-y-1 break-all font-mono">{#each instance.ip_addresses as ip}<p>{ip.addr} · {ip.network_name} · {ip.type}</p>{:else}—{/each}</dd></div>
+		<div><dt class="text-ink-2">{t('table.library')}</dt><dd class="break-all">{instance.union_libraries.filter(Boolean).join(', ') || '—'}</dd></div>
+		<div><dt class="text-ink-2">{t('table.strategy')}</dt><dd>{instance.union_strategy ? (strategyKeys[instance.union_strategy] ? t(strategyKeys[instance.union_strategy]) : instance.union_strategy) : '—'}</dd></div>
+	</dl>
+{/snippet}
+
+{#if compact}
+	<!-- Mobile (<768px) cards keep only name, status, flavor, IP and actions, with the menu in the name row;
+	     image, ID, the details disclosure and the footer action row stay on tablet. -->
+	<CompactResourceCard {selected} actions={mobileViewport.current ? undefined : cardActions} details={mobileViewport.current ? undefined : cardDetails}>
+		<div class="flex min-w-0 gap-2 {mobileViewport.current ? 'items-center' : 'items-start'}">
+			<SelectionCheckbox checked={selected} disabled={!selectable || selectionDisabled} unavailable={!selectable} title={!selectable ? t('row.selectionUnavailable') : undefined} onclick={onToggleSelect} ariaLabel={t('row.select', { name: instance.name || instance.id })} />
+			<button type="button" data-tour={tourCreated} onclick={() => onSelect(instance.id)} title={instance.name || instance.id} class="min-h-11 min-w-0 flex-1 text-left font-medium text-ink-0 underline-offset-4 hover:text-warm-text-hover hover:underline"><span class="line-clamp-2 break-words">{instance.name || instance.id.slice(0, 8)}</span></button>
+			<StatusChip status={instance.status} kind="server" />
+			{#if mobileViewport.current}<div class="shrink-0">{@render cardActions()}</div>{/if}
+		</div>
+		{#if !mobileViewport.current}<ResourceIdentifier id={instance.id} />{/if}
+		{@render waygateBadge()}
+		{#if instance.usage_expires_at}<UsageExpiryNotice expiresAt={instance.usage_expires_at} />{/if}
+		{#if acting}<LoadingState variant="control" label={t('rowActions.processing')} />{/if}
+		{#if !mobileViewport.current}
+			<div class="line-clamp-2 text-xs text-ink-2 break-words" title={instance.image_name ?? t('row.bootFromVolume')}>{instance.image_name ?? t('row.bootFromVolume')}</div>
+		{/if}
+		<div class="text-xs text-ink-2 break-words"><span class="line-clamp-2">{consumerInstanceFlavorLabel(instance)}</span>{#if isUnderutilized}<span class="text-warm-text">{t('row.resizeRecommended')}</span>{/if}</div>
+		<p class="break-all font-mono text-xs text-ink-2">{instance.ip_addresses.find((ip) => ip.type === 'floating')?.addr ?? instance.ip_addresses[0]?.addr ?? '—'}</p>
+	</CompactResourceCard>
+{:else}
+<tr class="motion-fade instance-row resource-selection-surface" data-selected={selected}>
 	<td class="text-left">
 		<SelectionCheckbox
 			checked={selected}
@@ -46,38 +96,39 @@
 	<td>
 		<button
 			type="button"
+			data-tour={tourCreated}
 			onclick={() => onSelect(instance.id)}
-			class="flex min-w-0 items-center gap-2.5 text-left text-ink-0 transition-colors hover:text-warm-text-hover"
+			class="flex min-w-0 max-w-full items-center gap-2.5 text-left text-ink-0 underline-offset-4 transition-colors hover:text-warm-text-hover hover:underline"
 		>
-			<span class="flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-sunken">
-				<svg class="size-3.5 text-ink-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"/>
-				</svg>
-			</span>
-			<span class="max-w-56 truncate font-medium">{instance.name}</span>
+			<span class="max-w-56 truncate font-medium" title={instance.name || instance.id}>{instance.name || instance.id.slice(0, 8)}</span>
 		</button>
+		<ResourceIdentifier id={instance.id} />
+		{@render waygateBadge()}
+		{#if instance.usage_expires_at}<UsageExpiryNotice expiresAt={instance.usage_expires_at} />{/if}
 	</td>
-	<td><StatusChip status={instance.status} class="max-w-full truncate" /></td>
+	<td>
+		<StatusChip status={instance.status} kind="server" class="max-w-full truncate" />
+		{#if acting}<div class="mt-1"><LoadingState variant="control" label={t('rowActions.processing')} /></div>{/if}
+	</td>
 	<td class="text-xs">
-		<div class="truncate text-ink-2">{instance.image_name ?? t('row.bootFromVolume')}</div>
-		{#if instance.flavor_name}
+		<div class="truncate text-ink-2" title={instance.image_name ?? undefined}>{instance.image_name ?? t('row.bootFromVolume')}</div>
 			<div class="mt-0.5 flex items-center gap-1.5 text-ink-2">
-				<span class="truncate">{instance.flavor_name}</span>
+				<span class="min-w-0 truncate" title={consumerInstanceFlavorLabel(instance)}>{consumerInstanceFlavorLabel(instance)}</span>
 				{#if isUnderutilized}
 					<span class="shrink-0 rounded border border-action-warm/60 bg-surface-selected px-1.5 py-0.5 text-xs font-medium text-warm-text">{t('row.resizeRecommended')}</span>
 				{/if}
 			</div>
-		{/if}
 	</td>
 	<td class="text-xs"><InstanceIpCell addresses={instance.ip_addresses} /></td>
 	<td>
 		<div class="flex flex-wrap gap-1">
 			{#each instance.union_libraries.filter(Boolean) as lib}
-				<span class="rounded bg-surface-selected px-1.5 py-0.5 text-xs text-ink-1">{lib}</span>
+				<span class="max-w-full break-all rounded bg-surface-selected px-1.5 py-0.5 text-xs text-ink-1">{lib}</span>
 			{/each}
 		</div>
 	</td>
-	<td class="text-xs text-ink-2">{instance.union_strategy ? (strategyKeys[instance.union_strategy] ? t(strategyKeys[instance.union_strategy]) : instance.union_strategy) : '—'}</td>
-	<InstanceRowActions {instance} {onAction} />
+	<td class="break-words text-xs text-ink-2">{instance.union_strategy ? (strategyKeys[instance.union_strategy] ? t(strategyKeys[instance.union_strategy]) : instance.union_strategy) : '—'}</td>
+	<td class="text-right"><InstanceRowActions {instance} {onAction} bind:acting /></td>
 </tr>
+{/if}
 

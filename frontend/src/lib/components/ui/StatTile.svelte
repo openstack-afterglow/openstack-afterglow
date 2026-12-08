@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import AnimatedNumber from './AnimatedNumber.svelte';
+  import BklitChart from '$lib/components/charts/BklitChart.svelte';
 
-  type Accent = 'blue' | 'cyan' | 'violet' | 'emerald' | 'amber' | 'teal' | 'rose' | 'indigo' | 'admin-tone';
+  type Accent = 'neutral' | 'blue' | 'cyan' | 'violet' | 'emerald' | 'amber' | 'teal' | 'rose' | 'indigo' | 'admin-tone';
 
   interface Props {
     label: string;
@@ -37,6 +39,7 @@
   const displayUnit = $derived(unit ?? suffix);
 
   const TONE_MAP: Record<Accent, string> = {
+    neutral: 'icon-neutral',
     blue: 'icon-accent',
     cyan: 'icon-info',
     violet: 'icon-accent2',
@@ -50,6 +53,7 @@
 
   const chipClass = $derived(iconBgClass ?? TONE_MAP[accent] ?? TONE_MAP.blue);
   const TILE_TONE_MAP: Record<Accent, string> = {
+    neutral: 'tile-neutral',
     blue: 'tile-accent',
     cyan: 'tile-info',
     violet: 'tile-accent2',
@@ -66,11 +70,11 @@
 
   const pct = $derived(
     progress && progress.max > 0
-      ? Math.min(100, Math.round((progress.value / progress.max) * 100))
+      ? Math.max(0, Math.min(100, Math.round((progress.value / progress.max) * 100)))
       : 0
   );
-  const progressTone = $derived(
-    pct > 80 ? 'progress-danger' : pct > 60 ? 'progress-warning' : 'progress-accent'
+  const progressColor = $derived(
+    pct > 80 ? 'var(--color-state-danger)' : pct > 60 ? 'var(--color-state-warning)' : 'var(--color-accent)'
   );
 </script>
 
@@ -83,13 +87,13 @@
   <div class="stat-body">
     <div class="stat-label">{label}</div>
     <div class="stat-value-row">
-      <div class="stat-value">{value}</div>
+      <div class="stat-value">{#if typeof value === 'number'}<AnimatedNumber {value} />{:else}{value}{/if}</div>
       {#if displayUnit}<div class="stat-unit">{displayUnit}</div>{/if}
       {#if delta}<div class="stat-delta">{delta}</div>{/if}
     </div>
     {#if progress && progress.max > 0}
-      <div class="progress-track">
-        <div class="progress-bar {progressTone}" style="width:{pct}%"></div>
+      <div class="mt-2" role="meter" aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct} aria-valuetext={`${progress.value} / ${progress.max}`}>
+        <BklitChart spec={{ kind: 'gauge', value: pct, color: progressColor }} height={4} decorative />
       </div>
     {:else if footer}
       <div class="stat-footer">
@@ -133,6 +137,15 @@
     --stat-tile-tone: var(--color-accent-2);
     --stat-tile-ring: color-mix(in oklab, var(--color-accent-2) 30%, transparent);
   }
+  .tile-neutral {
+    --stat-tile-tone: var(--color-ink-2);
+    --stat-tile-ring: var(--color-line-2);
+  }
+  .icon-neutral {
+    background: var(--color-surface-sunken);
+    border-color: var(--color-line);
+    color: var(--color-ink-2);
+  }
   .tile-success {
     --stat-tile-tone: var(--color-state-success);
     --stat-tile-ring: color-mix(in oklab, var(--color-state-success) 30%, transparent);
@@ -158,7 +171,7 @@
     min-width: 0;
   }
   .stat-label {
-    font-size: 0.75rem;
+    font-size: var(--type-support);
     letter-spacing: -0.01em;
     font-weight: 500;
     color: var(--color-ink-2);
@@ -174,32 +187,20 @@
     font-size: 1.75rem;
     font-weight: 700;
     line-height: 1;
+    font-variant-numeric: tabular-nums;
     color: var(--color-ink-0);
   }
   .stat-unit {
-    font-size: 0.75rem;
+    font-size: var(--type-support);
     color: var(--color-ink-2);
   }
   .stat-delta {
     margin-left: auto;
-    font-size: 0.6875rem;
+    font-size: var(--type-support);
     font-weight: 500;
-    color: var(--color-state-success);
+    color: var(--color-state-success-text);
   }
   .stat-footer { margin-top: 0.25rem; }
-  .progress-track {
-    margin-top: 0.5rem;
-    width: 100%;
-    height: 0.25rem;
-    overflow: hidden;
-    border-radius: 999px;
-    background: var(--color-surface-sunken);
-  }
-  .progress-bar {
-    height: 0.25rem;
-    border-radius: 999px;
-    transition: width var(--motion-duration-base) var(--motion-ease-standard);
-  }
   .icon-chip {
     width: 2.25rem;
     height: 2.25rem;
@@ -252,7 +253,4 @@
     border-color: var(--admin-tone-ring);
     color: var(--admin-tone);
   }
-  .progress-accent { background: var(--color-accent); }
-  .progress-warning { background: var(--color-state-warning); }
-  .progress-danger { background: var(--color-state-danger); }
 </style>

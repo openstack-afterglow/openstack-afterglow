@@ -1,5 +1,13 @@
 <script lang="ts">
+ import { authDisplayContext } from '$lib/stores/authDisplayContext';
+ import { intlLocale } from '$lib/i18n/runtime.svelte';
+ import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+ import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+ import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/file-storage';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { toast } from '$lib/stores/toast';
   import { auth } from '$lib/stores/auth';
@@ -15,6 +23,7 @@
   import { createCoalescedRefresh } from '$lib/utils/coalescedRefresh';
   import FileStorageWizard from '$lib/components/file-storage/wizard/FileStorageWizard.svelte';
   import FileStorageCard from '$lib/components/file-storage/FileStorageCard.svelte';
+  import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
   import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
   import { executeBulkMutations } from '$lib/utils/bulkActions';
   import { Alert, BulkSelectionOverlay, Button, EmptyState, PageHeader, PageShell, ResourceToolbar, SelectionToolbar } from '$lib/components/ui';
@@ -39,9 +48,22 @@
 
   let selectedId = $state<string | null>(null);
   let showWizard = $state(false);
+  // Only the share created in this page session gets the tutorial delete anchor.
+  let lastCreatedId = $state<string | null>(null);
   const selection = createResourceSelection();
-  const selectableIds = $derived(new Set(fileStorages.map((storage) => storage.id)));
+  let search = $state('');
+ const columns = $derived<TableColumn<FileStorage>[]>([
+  { key: 'name', label: t('networkTable.name'), value: row => row.name },
+  { key: 'status', label: t('info.status'), value: row => row.status },
+  { key: 'size', label: t('info.size'), value: row => row.size },
+  { key: 'protocol', label: t('info.protocol'), value: row => row.share_proto },
+  { key: 'type', label: t('info.shareType'), value: row => row.share_type_name },
+  { key: 'created', label: t('info.createdAt'), value: row => row.created_at },
+ ]);
+ const view = createTableView({ locale: intlLocale,rows: () => fileStorages, columns: () => columns, search: () => search, searchable: row => [row.name, row.id, row.status, row.share_proto, row.share_type_name, row.library_name].map(value => String(value ?? ''))});
+ const selectableIds = $derived(new Set(view.rows.map((storage) => storage.id)));
   let bulkBusy = $state(false);
+ $effect(() => { const ids = selectableIds; untrack(() => selection.retain(ids)); });
 
   function openDetailPanel(id: string) {
     selectedId = id;
@@ -65,7 +87,7 @@
       swrSet(path, fileStorages);
       error = '';
     } catch (e) {
-      if (!cached) error = e instanceof ApiError ? t('errors.loadWithStatus', { status: e.status }) : t('errors.server');
+      error = e instanceof ApiError ? t('errors.loadWithStatus', { status: e.status }) : t('errors.server');
     } finally {
       loading = false;
     }
@@ -125,6 +147,7 @@
       fetchQuota(),
     ]);
   });
+  $effect(() => () => refresh.dispose());
 
   const ar = createAutoRefresh(() => refresh.run(false), {
     storageKey: 'dashboard-file-storage-list',
@@ -138,24 +161,33 @@
     const pid = $auth.projectId;
     untrack(() => {
       selection.clear();
+      lastCreatedId = null;
       if (!pid) return;
       void refresh.run();
     });
   });
+ let viewOwner = '';
+ $effect(() => authDisplayContext.subscribe(({ key }) => {
+  if (viewOwner === key) return;
+  viewOwner = key;
+  untrack(() => { search = ''; view.reset(); });
+ }));
 </script>
 
 <FileStorageWizard
   bind:open={showWizard}
-  onCreated={() => refresh.invalidate()}
+  onCreated={(created) => { lastCreatedId = created.id; void refresh.invalidate(); }}
 />
 
 <PageShell class="bulk-selection-page space-y-4">
   <PageHeader breadcrumb={t('list.breadcrumb')} title={t('list.title')}>
     {#snippet actions()}
-      <Button onclick={() => (showWizard = true)} onintent={prefetchCreateMetadata} variant="primary">{t('list.createAction')}</Button>
+      <TutorialStartButton tour="file-storage" compactOnMobile />
+      <Button onclick={() => (showWizard = true)} onintent={prefetchCreateMetadata} variant="primary" dataTour="file-storage-create-open">{t('list.createAction')}</Button>
     {/snippet}
   </PageHeader>
   <ResourceToolbar label={t('list.toolbar')}>
+ {#snippet filters()}<RegexSearch id="file-storage-search" bind:value={search} /><TableViewControls {view} class="" />{/snippet}
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}
@@ -167,27 +199,26 @@
     {/snippet}
   </ResourceToolbar>
 
+  {#if !loading && fileStorages.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
 
+  <div data-tour="file-storage-list" class="space-y-4">
   {#if loading}
-    <div class="grid grid-cols-2 gap-3.5">
-      {#each [1, 2, 3, 4] as _}
-        <div class="animate-pulse bg-surface-base border border-line rounded-lg h-40"></div>
-      {/each}
-    </div>
+    <LoadingState variant="surface" label={tc('state.loadingNamed', { name: t('list.title') })} />
   {:else if fileStorages.length === 0}
     <EmptyState headline={t('list.empty')} description={t('list.emptyDescription')}>
       {#snippet cta()}<Button onclick={() => (showWizard = true)} variant="primary">{t('list.createCta')}</Button>{/snippet}
     </EmptyState>
   {:else}
     <SelectionToolbar label={t('list.title')} ariaLabel={t('list.selectAll')} checked={selectableIds.size > 0 && [...selectableIds].every((id) => selection.has(id))} indeterminate={selection.count > 0 && ![...selectableIds].every((id) => selection.has(id))} selectedCount={selection.count} disabled={bulkBusy} onToggle={() => selection.toggleAll(selectableIds)} />
-    <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-      {#each fileStorages as fs (fs.id)}
+    <div class="motion-stagger mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      {#each view.rows as fs (fs.id)}
         <FileStorageCard
           {fs}
           quotaLimit={quota?.gigabytes?.limit ?? 0}
           {copiedExport}
           {deleting}
+          tourDelete={fs.id === lastCreatedId && (fs.status === 'available' || fs.status === 'error')}
           selected={selection.has(fs.id)}
           selectionDisabled={bulkBusy}
           onToggleSelect={() => selection.toggle(fs.id)}
@@ -198,6 +229,7 @@
       {/each}
     </div>
   {/if}
+  </div>
   <BulkSelectionOverlay count={selection.count} ariaLabel={t('list.bulkActions')} actions={[{ key: 'delete', label: t('actions.delete'), tone: 'danger', onAction: bulkDelete }]} busy={bulkBusy} onClear={() => selection.clear()} />
 </PageShell>
 

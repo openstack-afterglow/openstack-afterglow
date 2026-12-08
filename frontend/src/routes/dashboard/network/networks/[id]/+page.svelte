@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-pages';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
@@ -6,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import NetworkTopology from '$lib/components/NetworkTopology.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import type { NetworkDetail, RouterListItem } from '$lib/types/networks';
@@ -15,6 +17,7 @@
 	import SubnetTableSection from '$lib/components/dashboard/networks/SubnetTableSection.svelte';
 	import ConnectedRouterTable from '$lib/components/dashboard/networks/ConnectedRouterTable.svelte';
 	import { toast } from '$lib/stores/toast';
+	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 
 	let network = $state<NetworkDetail | null>(null);
 	let loading = $state(true);
@@ -30,7 +33,7 @@
 		!!network && network.project_id === $auth.projectId && !network.is_external,
 	);
 	const managedRouters = $derived(
-		routers.filter((router) => $auth.isSystemAdmin || (router.project_id && router.project_id === $auth.projectId))
+		routers.filter((router) => router.project_id && router.project_id === $auth.projectId)
 	);
 
 	async function fetchRouters() {
@@ -41,9 +44,9 @@
 		}
 	}
 
-	async function refreshCurrentNetwork() {
+	async function refreshCurrentNetwork(force = false) {
 		const id = $page.params.id;
-		if (id) await fetchNetwork(id);
+		if (id) await fetchNetwork(id, force);
 	}
 
 	const ar = createAutoRefresh(refreshCurrentNetwork, {
@@ -62,14 +65,15 @@
 			fetchRouters();
 		});
 	});
-	async function fetchNetwork(id: string) {
-		loading = true;
+	async function fetchNetwork(id: string, force = false) {
+		if (network?.id !== id) network = null;
+		loading = !network;
 		error = '';
 		try {
 			network = await api.get<NetworkDetail>(
 				`/api/v1/networks/${id}`,
 				$auth.token ?? undefined,
-				$auth.projectId ?? undefined
+				$auth.projectId ?? undefined, { refresh: force }
 			);
 		} catch (e) {
 			error = e instanceof ApiError ? t('networkDetail.loadFailed', { status: e.status, error: e.message }) : t('networkDetail.serverError');
@@ -165,7 +169,7 @@
 		if (!canManageNetwork || !routerId || !subnetId) return false;
 		const targetRouter = network?.routers.find((r) => r.id === routerId);
 		if (!targetRouter) return false;
-		if (!($auth.isSystemAdmin || (targetRouter.project_id && targetRouter.project_id === $auth.projectId))) {
+		if (!targetRouter.project_id || targetRouter.project_id !== $auth.projectId) {
 			toast.warning(t('networkDetail.onlyOwnedDisconnect'));
 			return false;
 		}
@@ -191,6 +195,7 @@
 	async function saveSubnet(subnetId: string, form: { name: string; gateway: string; dhcp: boolean }): Promise<boolean> {
 		if (!canManageNetwork) return false;
 		editSubnetError = '';
+		savingSubnet = true;
 		try {
 			await api.put(
 				`/api/v1/networks/subnets/${subnetId}`,
@@ -226,9 +231,10 @@
 			toast.error(t('networkDetail.subnetDeleteFailed', { error: e instanceof ApiError ? e.message : String(e) }));
 		}
 	}
+	provideTableViewVisibility(() => !error && !loading && network?.id === $page.params.id);
 </script>
 
-<div class="p-4 md:p-6 max-w-5xl mx-auto">
+<PageShell>
 	<div class="mb-6">
 		<a href="/dashboard/network/networks" class="text-ink-2 hover:text-ink-1 text-sm transition-colors">
 			{t('networkDetail.back')}
@@ -237,9 +243,13 @@
 
 	{#if error}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{error}</div>
-	{:else if loading}
-		<LoadingSkeleton variant="card" rows={5} />
-	{:else if network}
+	{/if}
+	{#if loading && !network}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
+	{/if}
+	{#if network}
+	{#key `${$auth.projectId ?? ''}:${network.id}`}
+	<div hidden={Boolean(error) || loading}>
 		<NetworkDetailHeader
 			{network}
 			{deleting}
@@ -247,7 +257,7 @@
 			bind:arActive={ar.active}
 			bind:arInterval={ar.intervalSeconds}
 			arIntervalOptions={ar.intervalOptions}
-			onManualRefresh={refreshCurrentNetwork}
+			onManualRefresh={ar.refresh}
 			canManage={canManageNetwork}
 			onDelete={deleteNetwork}
 		/>
@@ -281,9 +291,11 @@
 			canManage={canManageNetwork}
 			connecting={connectingRouter}
 			projectId={$auth.projectId}
-			isSystemAdmin={$auth.isSystemAdmin}
+			isSystemAdmin={false}
 			onConnect={connectRouter}
 			onDisconnect={disconnectRouter}
 		/>
+	</div>
+	{/key}
 	{/if}
-</div>
+</PageShell>

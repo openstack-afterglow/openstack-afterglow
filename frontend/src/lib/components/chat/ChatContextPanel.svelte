@@ -56,7 +56,15 @@
 					</div>
 				{/if}
 				{#if segments.length}
-					<div class="segment-bar mt-3" role="img" aria-label={t('context.compositionAria', { items: segments.map((segment) => `${label(segment.id)} ${ratio.format(segment.percent)}%`).join(', ') })}>
+					<div
+						class="segment-bar mt-3"
+						role="meter"
+						aria-label={t(complete ? 'context.inputShare' : 'context.knownInputShare')}
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={knownInput !== null && fullLimit ? knownInput / fullLimit * 100 : undefined}
+						aria-valuetext={t('context.compositionAria', { items: segments.map((segment) => `${label(segment.id)} ${ratio.format(segment.percent)}%`).join(', ') })}
+					>
 						{#each segments as segment (segment.id)}
 							<span class="segment tone-{segment.tone}" style:inline-size={`${segment.percent}%`} title={`${label(segment.id)} · ${tokens(segment.tokens)}`}></span>
 						{/each}

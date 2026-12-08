@@ -1,7 +1,16 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t } from '$lib/i18n/ns/network-resources';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import type { NetworkRouterInfo, RouterListItem } from '$lib/types/networks';
 	import Button from '$lib/components/ui/Button.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let {
 		routers,
@@ -27,6 +36,14 @@
 	let showConnectForm = $state(false);
 	let selectedRouterId = $state('');
 	let selectedSubnetId = $state('');
+	const pending = createPendingAction();
+	const connectingRouter = $derived(pending.isActive('connect', connecting));
+	const columns = (): TableColumn<NetworkRouterInfo>[] => [
+		{ key: 'name', label: t('network.labels.name'), value: row => row.name },
+		{ key: 'gateway', label: t('network.routers.externalGateway'), value: row => row.external_gateway_network_id },
+		{ key: 'subnets', label: t('network.routers.connectedSubnets'), value: row => row.connected_subnet_ids.map(id => subnets.find(subnet => subnet.id === id)?.name || id).join(', ') || null, filterValues: row => row.connected_subnet_ids.length ? row.connected_subnet_ids : [null], format: value => subnets.find(subnet => subnet.id === value)?.name || String(value ?? '—') },
+	];
+	const view = createTableView({ rows: () => routers, columns });
 
 	function openConnect() {
 		selectedRouterId = availableRouters[0]?.id ?? '';
@@ -35,8 +52,9 @@
 	}
 
 	async function handleConnect() {
-		if (!selectedRouterId || !selectedSubnetId || !onConnect) return;
-		const ok = await onConnect(selectedRouterId, selectedSubnetId);
+		const connect = onConnect;
+		if (!selectedRouterId || !selectedSubnetId || !connect) return;
+		const ok = await pending.run('connect', () => connect(selectedRouterId, selectedSubnetId));
 		if (ok) {
 			showConnectForm = false;
 			selectedRouterId = '';
@@ -60,7 +78,7 @@
 	</div>
 
 	{#if showConnectForm && canManage}
-		<div class="mb-4 bg-surface-sunken rounded-lg p-4 space-y-3">
+		<div class="motion-enter mb-4 bg-surface-sunken rounded-lg p-4 space-y-3">
 			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 				<div>
 					<label class="block text-xs text-ink-2 mb-1">{t('network.routers.select')}
@@ -100,27 +118,48 @@
 					variant="accent"
 					onclick={handleConnect}
 					disabled={!selectedRouterId || !selectedSubnetId || connecting}
-				>{connecting ? t('network.actions.connecting') : t('network.actions.connect')}</Button>
+					ariaBusy={connectingRouter}
+				>{#if connectingRouter}<LoadingState variant="control" label="" />{/if}{connectingRouter ? t('network.actions.connecting') : t('network.actions.connect')}</Button>
 			</div>
 		</div>
 	{/if}
 
+	<TableViewControls {view} class={routers.length ? 'lg:hidden' : ''} />
+	{#if routers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if routers.length > 0}
+		<ResponsiveTable embedded>
+			{#snippet cards()}
+				{#each view.rows as router (router.id)}
+					<CompactResourceCard>
+						<p class="font-medium">{router.name || router.id.slice(0, 12)}</p>
+						<p class="text-xs text-ink-2">{t('network.routers.subnetCount', { count: router.connected_subnet_ids.length })}</p>
+						{#snippet details()}<dl><div><dt>{t('network.labels.id')}</dt><dd>{router.id}</dd></div><div><dt>{t('network.routers.externalGateway')}</dt><dd>{router.external_gateway_network_id || '-'}</dd></div><div><dt>{t('network.routers.connectedSubnets')}</dt><dd>{router.connected_subnet_ids.map((sid) => subnets.find((subnet) => subnet.id === sid)?.name || sid).join(', ') || '-'}</dd></div></dl>{/snippet}
+						{#snippet actions()}
+							{#if canManage && onDisconnect && (isSystemAdmin || (router.project_id && router.project_id === projectId))}
+								{#each router.connected_subnet_ids as sid}
+									{@const disconnecting = pending.isActive(`disconnect:${router.id}:${sid}`, connecting)}
+									<Button variant="danger-outline" size="xs" onclick={() => pending.run(`disconnect:${router.id}:${sid}`, () => onDisconnect?.(router.id, sid))} disabled={connecting} ariaBusy={disconnecting}>{#if disconnecting}<LoadingState variant="control" label="" />{/if}{disconnecting ? tc('state.processing') : router.connected_subnet_ids.length > 1 ? t('network.routers.disconnectNamed', { name: subnets.find((subnet) => subnet.id === sid)?.name || sid.slice(0, 6) }) : t('network.actions.disconnect')}</Button>
+								{/each}
+							{/if}
+						{/snippet}
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
 		<div class="overflow-x-auto">
 		<table class="w-full text-sm">
 			<thead>
 				<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-					<th class="text-left py-2 pr-6">{t('network.labels.name')}</th>
-					<th class="text-left py-2 pr-6">{t('network.routers.externalGateway')}</th>
-					<th class="text-left py-2 pr-6">{t('network.routers.connectedSubnets')}</th>
+					<TableColumnHeader {view} columnKey="name" />
+					<TableColumnHeader {view} columnKey="gateway" />
+					<TableColumnHeader {view} columnKey="subnets" />
 					{#if canManage && onDisconnect}
 						<th class="text-right py-2">{t('network.labels.actions')}</th>
 					{/if}
 				</tr>
 			</thead>
 			<tbody>
-				{#each routers as router}
-					<tr class="border-b border-line/50">
+				{#each view.rows as router (router.id)}
+					<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={router}>
 						<td class="py-2 pr-6 text-ink-2"><span class="max-md:block max-md:max-w-[66vw] max-md:truncate" title={router.name || router.id}>{router.name || router.id.slice(0, 12) + '…'}</span></td>
 						<td class="py-2 pr-6">
 							{#if router.external_gateway_network_id}
@@ -148,13 +187,15 @@
 								{#if isSystemAdmin || (router.project_id && router.project_id === projectId)}
 									<div class="flex items-center justify-end gap-1">
 										{#each router.connected_subnet_ids as sid}
+											{@const disconnecting = pending.isActive(`disconnect:${router.id}:${sid}`, connecting)}
 											<Button
 												variant="danger-outline"
 												size="xs"
-												onclick={() => onDisconnect?.(router.id, sid)}
+												onclick={() => pending.run(`disconnect:${router.id}:${sid}`, () => onDisconnect?.(router.id, sid))}
 												disabled={connecting}
+												ariaBusy={disconnecting}
 											>
-												{router.connected_subnet_ids.length > 1 ? t('network.routers.disconnectNamed', { name: subnets.find((s) => s.id === sid)?.name || sid.slice(0, 6) }) : t('network.actions.disconnect')}
+												{#if disconnecting}<LoadingState variant="control" label="" />{/if}{disconnecting ? tc('state.processing') : router.connected_subnet_ids.length > 1 ? t('network.routers.disconnectNamed', { name: subnets.find((s) => s.id === sid)?.name || sid.slice(0, 6) }) : t('network.actions.disconnect')}
 											</Button>
 										{/each}
 									</div>
@@ -168,6 +209,7 @@
 			</tbody>
 		</table>
 		</div>
+		</ResponsiveTable>
 	{:else}
 		<p class="text-sm text-ink-2">{t('network.routers.emptySentence')}</p>
 	{/if}

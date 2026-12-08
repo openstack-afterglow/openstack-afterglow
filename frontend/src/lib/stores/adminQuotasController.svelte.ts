@@ -1,36 +1,29 @@
-export interface FlavorReconcileOperation {
-  flavor_id: string;
-  flavor_name: string;
-  gpu_demand: Record<string, number>;
-  desired_access: boolean;
-  current_access: boolean;
-  action: 'add' | 'remove' | 'none';
-  applied?: boolean;
-}
-
-export interface FlavorReconcileResponse {
-  project_id: string;
-  applied: boolean;
-  status: 'ok' | 'partial';
-  operations: FlavorReconcileOperation[];
-  errors: Array<{ flavor_id?: string; flavor_name?: string; code: string; action?: string }>;
-  enforcement_scope: string;
-}
-
+import { onDestroy } from 'svelte';
+import { auth, projectSwitching, logoutInProgress } from '$lib/stores/auth';
+import { projectNames, type AdminProjectName } from '$lib/stores/projectNames';
+import { domainsApi, type AdminDomain } from '$lib/api/domains';
+import { t as td } from '$lib/i18n/ns/domain-admin';
 import { api, ApiError } from '$lib/api/client';
-import type { Project, Quotas, QuotaUpdateResponse, GpuQuota, GpuDefaultQuota } from '$lib/types/quotas';
+import type { Quotas, QuotaUpdateResponse } from '$lib/types/quotas';
 import { t } from '$lib/i18n/ns/admin-identity';
+import { beginExperienceAction, beginExperienceLoad, experienceState, experienceApplied, experienceDiscarded, type ExperienceContext } from '$lib/utils/experience';
 
 export interface AdminQuotasControllerOpts {
   token: () => string | undefined;
   projectId: () => string | undefined;
+  userId?: () => string | undefined;
 }
 
 export interface AdminQuotasController {
-  readonly projects: Project[];
+  readonly projects: AdminProjectName[];
+  readonly domains: AdminDomain[];
+  selectedDomainId: string;
+  readonly scopeRevision: number;
+  readonly domainsLoading: boolean;
+  readonly domainsError: string;
+  readonly projectsError: string;
+  loadDomains: () => Promise<void>;
   selectedProjectId: string;
-  selectedProjectName: string;
-  projectSearch: string;
   readonly quotas: Quotas | null;
   readonly loading: boolean;
   readonly refreshing: boolean;
@@ -41,27 +34,8 @@ export interface AdminQuotasController {
   readonly saveSuccess: string;
   readonly sectionErrors: Record<string, string>;
   readonly sectionSuccesses: Record<string, string>;
-  readonly gpuQuotaMap: Record<string, GpuQuota>;
-  readonly gpuDefaultMap: Record<string, number>;
-  readonly allGpuTypes: string[];
-  readonly gpuQuotaRows: GpuQuota[];
-  readonly gpuQuotaLoading: boolean;
-  readonly gpuQuotaError: string;
-  readonly gpuDefaultLoading: boolean;
-  readonly gpuDefaultError: string;
-  readonly gpuDefaultSuccess: string;
-  readonly gpuQuotas: GpuQuota[];
-  readonly reconcilePreview: FlavorReconcileResponse | null;
-  readonly reconcileLoading: boolean;
-  loadReconcilePreview: (gpuLimits?: Record<string, number>) => Promise<void>;
   loadProjects: () => Promise<void>;
-  loadGpuAliases: () => Promise<void>;
-  loadGpuDefaults: (opts?: { background?: boolean }) => Promise<void>;
   loadQuotas: (opts?: { preserveStatus?: boolean; background?: boolean }) => Promise<boolean>;
-  loadGpuQuotas: (opts?: { background?: boolean }) => Promise<void>;
-  setGpuDefault: (gpuType: string, limit: number) => Promise<void>;
-  setGpuQuota: (gpuType: string, limit: number) => Promise<void>;
-  deleteGpuQuota: (gpuType: string) => Promise<void>;
   saveSectionQuotas: (
     section: 'compute' | 'volume' | 'network' | 'file_storage',
     changes: Record<string, number>,
@@ -69,10 +43,15 @@ export interface AdminQuotasController {
 }
 
 export function createAdminQuotasController(opts: AdminQuotasControllerOpts): AdminQuotasController {
-  let projects = $state<Project[]>([]);
+  let directory = $state<AdminProjectName[]>([]);
+  let domains = $state<AdminDomain[]>([]);
+  let selectedDomainId = $state('');
+  let scopeRevision = $state(0);
+  let domainsLoading = $state(false);
+  let domainsError = $state('');
+  let projectsError = $state('');
+  const projects = $derived(selectedDomainId ? directory.filter(project => project.domain_id === selectedDomainId) : directory);
   let selectedProjectId = $state('');
-  let selectedProjectName = $state('');
-  let projectSearch = $state('');
   let quotas = $state<Quotas | null>(null);
   let loading = $state(true);
   let refreshing = $state(false);
@@ -83,94 +62,116 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
   let saveSuccess = $state('');
   let sectionErrors = $state<Record<string, string>>({});
   let sectionSuccesses = $state<Record<string, string>>({});
-  let gpuAliases = $state<string[]>([]);
-  let gpuQuotas = $state<GpuQuota[]>([]);
-  let gpuDefaults = $state<GpuDefaultQuota[]>([]);
-  let gpuQuotaLoading = $state(false);
-  let gpuQuotaError = $state('');
-  let gpuDefaultLoading = $state(false);
-  let gpuDefaultError = $state('');
-  let gpuDefaultSuccess = $state('');
-  let gpuQuotaGeneration = 0;
   let quotaGeneration = 0;
   let saveGeneration = 0;
-  let reconcilePreview = $state<FlavorReconcileResponse | null>(null);
-  let reconcileLoading = $state(false);
+  let directoryGeneration = 0;
+  let domainsGeneration = 0;
+  let authorityEpoch = 0;
+  let disposed = false;
 
-  const gpuQuotaMap = $derived(Object.fromEntries(gpuQuotas.map(q => [q.gpu_type, q])));
-  const gpuDefaultMap = $derived(Object.fromEntries(gpuDefaults.map(q => [q.gpu_type, q.limit])));
-  const allGpuTypes = $derived(
-    [...new Set([...gpuAliases, ...gpuDefaults.map(d => d.gpu_type), ...gpuQuotas.map(q => q.gpu_type)])].sort()
-  );
-  const gpuQuotaRows = $derived(
-    allGpuTypes.map((gpuType): GpuQuota => {
-      const current = gpuQuotaMap[gpuType];
-      if (current) return current;
-      const limit = gpuDefaultMap[gpuType] ?? 0;
-      return {
-        gpu_type: gpuType,
-        limit,
-        in_use: 0,
-        available: limit === -1 ? -1 : limit,
-      };
-    }),
-  );
 
   const tok = opts.token;
   const pid = opts.projectId;
 
+  function clearProjectResults() {
+    ++scopeRevision;
+    ++quotaGeneration; ++saveGeneration;
+    quotas = null; quotaLoading = false;
+    saving = false; savingSection = null;
+    saveError = ''; saveSuccess = ''; sectionErrors = {}; sectionSuccesses = {};
+  }
+
+  function captureContext(projectScoped = true) {
+    const token = tok(), projectId = pid(), epoch = authorityEpoch;
+    const revision = scopeRevision;
+    return {
+      token, projectId,
+      owns: () => !disposed && epoch === authorityEpoch && token === tok() && projectId === pid()
+        && (!projectScoped || revision === scopeRevision),
+    };
+  }
+
+  let authority: string | undefined;
+  const unsubscribeAuth = auth.subscribe(state => {
+    const next = JSON.stringify([!!state.token, state.sessionId, state.userId, state.identityDomainId, state.domainId, state.projectId, state.isSystemAdmin]);
+    if (authority === next) return;
+    const initial = authority === undefined;
+    authority = next;
+    if (!initial) resetAuthority();
+  });
+  const unsubscribeSwitching = projectSwitching.subscribe(active => { if (active) resetAuthority(); });
+  const unsubscribeLogout = logoutInProgress.subscribe(active => { if (active) resetAuthority(); });
+  function resetAuthority() {
+    ++authorityEpoch;
+    clearProjectResults();
+    directory = []; domains = []; selectedDomainId = ''; selectedProjectId = '';
+    projectsError = ''; domainsError = ''; domainsLoading = false; loading = false; refreshing = false;
+  }
+  onDestroy(() => {
+    disposed = true; ++authorityEpoch;
+    unsubscribeAuth(); unsubscribeSwitching(); unsubscribeLogout();
+  });
+
+  async function loadDomains() {
+    const context = captureContext(false), generation = ++domainsGeneration;
+    const owns = () => context.owns() && generation === domainsGeneration;
+    const experience = beginExperienceLoad('iam', 'resource.list');
+    experienceState(experience, 'loading');
+    domainsLoading = true; domainsError = '';
+    try {
+      const response = experience ? await domainsApi.list(context, { experience }) : await domainsApi.list(context);
+      if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+      domains = response.items;
+      experienceState(experience, domains.length ? 'ready' : 'empty');
+      void experienceApplied(experience, {}, owns);
+    } catch (error) {
+      if (owns()) { domains = []; domainsError = error instanceof ApiError ? error.message : td('scope.loadFailed'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+      else experienceDiscarded(experience, 'stale');
+    } finally { if (owns()) domainsLoading = false; }
+  }
+
   async function loadProjects() {
-    if (projects.length === 0) loading = true;
+    const context = captureContext(false), generation = ++directoryGeneration;
+    const owns = () => context.owns() && generation === directoryGeneration;
+    const experience = beginExperienceLoad('iam', 'resource.list');
+    experienceState(experience, 'loading');
+    if (directory.length === 0) loading = true;
     else refreshing = true;
+    projectsError = '';
     try {
-      const res = await api.get<{ id: string; name: string }[]>('/api/v1/admin/projects/names', tok(), pid());
-      projects = res || [];
-    } catch { projects = []; }
-    finally { loading = false; refreshing = false; }
-  }
-
-  async function loadGpuAliases() {
-    try {
-      const res = await api.get<{ aliases: string[] }>('/api/v1/admin/gpu-aliases', tok(), pid());
-      gpuAliases = res.aliases ?? [];
+      const result = experience
+        ? await projectNames.loadMetadata(context.token, context.projectId, opts.userId?.(), false, experience)
+        : await projectNames.loadMetadata(context.token, context.projectId, opts.userId?.());
+      if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+      directory = [...result.projects];
+      if (result.failed) projectsError = t('quotaPage.unavailable');
+      if (selectedProjectId && !projects.some(project => project.id === selectedProjectId)) {
+        selectedProjectId = ''; clearProjectResults();
+      }
+      experienceState(experience, result.failed ? 'error' : directory.length ? 'ready' : 'empty');
+      void experienceApplied(experience, {}, owns);
     } catch {
-      gpuAliases = [];
-    }
+      if (owns()) { directory = []; selectedProjectId = ''; clearProjectResults(); projectsError = t('quotaPage.unavailable'); experienceState(experience, 'error'); void experienceApplied(experience, {}, owns); }
+      else experienceDiscarded(experience, 'stale');
+    } finally { if (owns()) { loading = false; refreshing = false; } }
   }
 
-  async function loadGpuDefaults(opts?: { background?: boolean }) {
-    if (!opts?.background) { gpuDefaultLoading = true; }
-    gpuDefaultError = '';
-    try {
-      gpuDefaults = await api.get<GpuDefaultQuota[]>('/api/v1/admin/gpu-quotas/defaults', tok(), pid());
-    } catch (e) {
-      gpuDefaultError = e instanceof ApiError ? e.message : t('quotaController.defaultsLoadFailed');
-      gpuDefaults = [];
-    } finally { if (!opts?.background) gpuDefaultLoading = false; }
-  }
-
-  async function setGpuDefault(gpuType: string, limit: number) {
-    gpuDefaultError = ''; gpuDefaultSuccess = '';
-    try {
-      await api.put('/api/v1/admin/gpu-quotas/defaults', { gpu_type: gpuType, limit }, tok(), pid());
-      gpuDefaultSuccess = t('quotaController.defaultsSaved');
-      await loadGpuDefaults({ background: true });
-      if (selectedProjectId) await loadGpuQuotas({ background: true });
-    } catch (e) {
-      gpuDefaultError = e instanceof ApiError ? e.message : t('quotaController.defaultsSetFailed');
-    }
-  }
 
   async function loadQuotas(opts?: { preserveStatus?: boolean; background?: boolean }): Promise<boolean> {
+    return loadQuotasWithExperience(opts);
+  }
+
+  async function loadQuotasWithExperience(opts?: { preserveStatus?: boolean; background?: boolean }, inherited?: ExperienceContext): Promise<boolean> {
     const targetProjectId = selectedProjectId;
+    const context = captureContext();
     const requestToken = tok();
     const requestProjectId = pid();
     const generation = ++quotaGeneration;
-    const owns = () => generation === quotaGeneration
-      && selectedProjectId === targetProjectId
-      && tok() === requestToken
-      && pid() === requestProjectId;
-    if (!targetProjectId) { quotas = null; quotaLoading = false; return false; }
+    const owns = () => generation === quotaGeneration && context.owns() && selectedProjectId === targetProjectId;
+    const experience = inherited ?? beginExperienceLoad('admin', 'resource.detail');
+    const request = experience ? api.withExperience(experience) : api;
+    if (!targetProjectId) { quotas = null; quotaLoading = false; experienceState(experience, 'disabled'); void experienceApplied(experience, {}, owns); return false; }
+    experienceState(experience, 'loading');
     if (!opts?.background) quotaLoading = true;
     if (!opts?.preserveStatus) {
       saveError = '';
@@ -178,103 +179,38 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
       sectionErrors = {};
       sectionSuccesses = {};
     }
-    const quotaPromise = api.get<Quotas>(`/api/v1/admin/quotas/${targetProjectId}`, requestToken, requestProjectId);
-    if (!opts?.background) void loadGpuQuotas();
+    const quotaPromise = request.get<Quotas>(`/api/v1/admin/quotas/${targetProjectId}`, requestToken, requestProjectId);
     try {
       const loadedQuotas = await quotaPromise;
-      if (!owns()) return false;
+      if (!owns()) { experienceDiscarded(experience, 'stale'); return false; }
       quotas = loadedQuotas;
-      if (!opts?.background) void loadReconcilePreview();
+      experienceState(experience, loadedQuotas.errors && Object.keys(loadedQuotas.errors).length ? 'error' : 'ready');
+      void experienceApplied(experience, {}, owns);
       return true;
     } catch {
-      if (owns() && !opts?.background) quotas = null;
+      if (owns()) {
+        if (!opts?.background) quotas = null;
+        experienceState(experience, 'error');
+        void experienceApplied(experience, {}, owns);
+      } else experienceDiscarded(experience, 'stale');
       return false;
     } finally {
       if (owns()) quotaLoading = false;
     }
   }
 
-  async function loadGpuQuotas(opts?: { background?: boolean }) {
-    const targetProjectId = selectedProjectId;
-    const requestToken = tok();
-    const requestProjectId = pid();
-    const generation = ++gpuQuotaGeneration;
-    const owns = () => generation === gpuQuotaGeneration
-      && selectedProjectId === targetProjectId
-      && tok() === requestToken
-      && pid() === requestProjectId;
-    if (!targetProjectId) { gpuQuotas = []; gpuQuotaLoading = false; return; }
-    if (!opts?.background) { gpuQuotaLoading = true; }
-    gpuQuotaError = '';
-    try {
-      const loaded = await api.get<GpuQuota[]>(`/api/v1/admin/gpu-quotas/${targetProjectId}`, requestToken, requestProjectId);
-      if (owns()) gpuQuotas = loaded;
-    } catch (e) {
-      if (!owns()) return;
-      gpuQuotaError = e instanceof ApiError ? e.message : t('quotaController.gpuLoadFailed');
-      gpuQuotas = [];
-    } finally {
-      if (owns()) gpuQuotaLoading = false;
-    }
-    void loadReconcilePreview();
-  }
-
-  async function setGpuQuota(gpuType: string, limit: number) {
-    if (!selectedProjectId) return;
-    gpuQuotaError = '';
-    try {
-      await api.put(`/api/v1/admin/gpu-quotas/${selectedProjectId}`, { gpu_type: gpuType, limit }, tok(), pid());
-      await loadGpuQuotas({ background: true });
-    } catch (e) {
-      gpuQuotaError = e instanceof ApiError ? e.message : t('quotaController.gpuSetFailed');
-    }
-  }
-
-  async function deleteGpuQuota(gpuType: string) {
-    if (!selectedProjectId) return;
-    try {
-      await api.delete(`/api/v1/admin/gpu-quotas/${selectedProjectId}/${encodeURIComponent(gpuType)}`, tok(), pid());
-      await loadGpuQuotas({ background: true });
-    } catch (e) {
-      gpuQuotaError = e instanceof ApiError ? e.message : t('quotaController.gpuDeleteFailed');
-    }
-  }
-
-  async function loadReconcilePreview(gpuLimits?: Record<string, number>) {
-    const targetProjectId = selectedProjectId;
-    if (!targetProjectId) {
-      reconcilePreview = null;
-      return;
-    }
-    reconcileLoading = true;
-    try {
-      const res = await api.post<FlavorReconcileResponse>(
-        '/api/v1/admin/flavors/access-reconcile',
-        { project_id: targetProjectId, apply: false, gpu_limits: gpuLimits },
-        tok(),
-        pid(),
-      );
-      if (selectedProjectId === targetProjectId) reconcilePreview = res;
-    } catch {
-      if (selectedProjectId === targetProjectId) reconcilePreview = null;
-    } finally {
-      if (selectedProjectId === targetProjectId) reconcileLoading = false;
-    }
-  }
 
   async function saveSectionQuotas(
     section: 'compute' | 'volume' | 'network' | 'file_storage',
     changes: Record<string, number>,
   ): Promise<{ success: boolean; status?: string; updated?: string[]; errors?: Record<string, string>; refreshed?: boolean; refreshError?: string }> {
     const targetProjectId = selectedProjectId;
+    const context = captureContext();
     const requestToken = tok();
     const requestProjectId = pid();
     const generation = quotaGeneration;
     const saveRequest = ++saveGeneration;
-    const validContext = () => saveRequest === saveGeneration
-      && selectedProjectId === targetProjectId
-      && tok() === requestToken
-      && pid() === requestProjectId;
+    const validContext = () => saveRequest === saveGeneration && context.owns() && selectedProjectId === targetProjectId;
     const owns = () => generation === quotaGeneration && validContext();
 
     if (!targetProjectId || !owns()) {
@@ -284,6 +220,9 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
     if (Object.keys(changes).length === 0) {
       return { success: false };
     }
+    const experience = beginExperienceAction('admin', 'update', 'resource.detail');
+    const request = experience ? api.withExperience(experience) : api;
+    experienceState(experience, 'loading');
 
     const payload = changes;
 
@@ -299,7 +238,7 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
     saveSuccess = '';
 
     try {
-      const res = await api.put<QuotaUpdateResponse>(
+      const res = await request.put<QuotaUpdateResponse>(
         `/api/v1/admin/quotas/${targetProjectId}`,
         payload,
         requestToken,
@@ -307,33 +246,43 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
       );
 
       if (!owns()) {
+        experienceDiscarded(experience, 'stale');
         return { success: false };
       }
 
       const sectionErr = res.errors?.[section];
       if (res.updated?.includes(section) && !sectionErr) {
-        const refreshed = await loadQuotas({ preserveStatus: true, background: true });
-        if (!validContext()) return { ...res, success: false };
+        const refreshed = await loadQuotasWithExperience({ preserveStatus: true, background: true }, experience);
+        if (!validContext()) { experienceDiscarded(experience, 'scope_changed'); return { ...res, success: false }; }
         if (refreshed) {
           sectionSuccesses = { ...sectionSuccesses, [section]: t('quotaController.saved') };
           saveSuccess = t('quotaController.saved');
+          experienceState(experience, 'ready');
+          void experienceApplied(experience, {}, validContext);
           return { ...res, success: true, refreshed: true };
         }
         const refreshError = t('quotaController.refreshFailed');
         sectionErrors = { ...sectionErrors, [section]: refreshError };
         saveError = refreshError;
+        experienceState(experience, 'error');
+        void experienceApplied(experience, {}, validContext);
         return { ...res, success: true, refreshed: false, refreshError };
       }
       const errMsg = sectionErr || Object.values(res.errors ?? {}).join(', ') || t('quotaController.partialSaveFailed');
       sectionErrors = { ...sectionErrors, [section]: errMsg };
       saveError = errMsg;
+      experienceState(experience, 'error');
+      void experienceApplied(experience, {}, owns);
       return { ...res, success: false };
     } catch (e) {
       if (validContext()) {
         const errMsg = e instanceof ApiError ? e.message : t('quotaController.saveFailed');
         sectionErrors = { ...sectionErrors, [section]: errMsg };
         saveError = errMsg;
+        experienceState(experience, 'error');
+        void experienceApplied(experience, {}, validContext);
       }
+      else experienceDiscarded(experience, 'scope_changed');
       return { success: false };
     } finally {
       if (validContext()) {
@@ -346,26 +295,30 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
 
   return {
     get projects() { return projects; },
-    get selectedProjectId() { return selectedProjectId; },
-    set selectedProjectId(v: string) {
-      if (selectedProjectId !== v) {
-        selectedProjectId = v;
-        ++quotaGeneration;
-        ++saveGeneration;
-        quotas = null;
-        quotaLoading = !!v;
-        saving = false;
-        savingSection = null;
-        saveError = '';
-        saveSuccess = '';
-        sectionErrors = {};
-        sectionSuccesses = {};
+    get domains() { return domains; },
+    get domainsLoading() { return domainsLoading; },
+    get domainsError() { return domainsError; },
+    get projectsError() { return projectsError; },
+    get scopeRevision() { return scopeRevision; },
+    get selectedDomainId() { return selectedDomainId; },
+    set selectedDomainId(value: string) {
+      if (value === selectedDomainId) return;
+      selectedDomainId = value;
+      clearProjectResults();
+      if (!projects.some(project => project.id === selectedProjectId)) {
+        selectedProjectId = '';
       }
     },
-    get selectedProjectName() { return selectedProjectName; },
-    set selectedProjectName(v: string) { selectedProjectName = v; },
-    get projectSearch() { return projectSearch; },
-    set projectSearch(v: string) { projectSearch = v; },
+    loadDomains,
+    get selectedProjectId() { return selectedProjectId; },
+    set selectedProjectId(v: string) {
+      const next = selectedDomainId && !projects.some(project => project.id === v) ? '' : v;
+      if (selectedProjectId !== next) {
+        selectedProjectId = next;
+        clearProjectResults();
+        quotaLoading = !!next;
+      }
+    },
     get quotas() { return quotas; },
     get loading() { return loading; },
     get refreshing() { return refreshing; },
@@ -376,27 +329,8 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
     get saveSuccess() { return saveSuccess; },
     get sectionErrors() { return sectionErrors; },
     get sectionSuccesses() { return sectionSuccesses; },
-    get gpuQuotaMap() { return gpuQuotaMap; },
-    get gpuDefaultMap() { return gpuDefaultMap; },
-    get allGpuTypes() { return allGpuTypes; },
-    get gpuQuotaRows() { return gpuQuotaRows; },
-    get gpuQuotaLoading() { return gpuQuotaLoading; },
-    get gpuQuotaError() { return gpuQuotaError; },
-    get gpuDefaultLoading() { return gpuDefaultLoading; },
-    get gpuDefaultError() { return gpuDefaultError; },
-    get gpuDefaultSuccess() { return gpuDefaultSuccess; },
-    get gpuQuotas() { return gpuQuotas; },
-    get reconcilePreview() { return reconcilePreview; },
-    get reconcileLoading() { return reconcileLoading; },
-    loadReconcilePreview,
     loadProjects,
-    loadGpuAliases,
-    loadGpuDefaults,
     loadQuotas,
-    loadGpuQuotas,
-    setGpuDefault,
-    setGpuQuota,
-    deleteGpuQuota,
     saveSectionQuotas,
   };
 }

@@ -1,6 +1,6 @@
+import { grantLumen, setVerifiedLumenActor } from './lumenPermissionFixture';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { auth } from '$lib/stores/auth';
 import ChatPanel from '../ChatPanel.svelte';
 
 const mocks = vi.hoisted(() => ({
@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('$lib/api/client', () => ({
 	api: {
+		withExperience() { return this; },
 		get: mocks.get,
 		post: mocks.post,
 		patch: mocks.patch,
@@ -57,7 +58,7 @@ vi.mock('$lib/api/chatStream', () => ({
 }));
 beforeEach(() => {
 	vi.clearAllMocks();
-	auth.set({
+	setVerifiedLumenActor({
 		token: 'test-token',
 		refreshToken: null,
 		accessExpiresAt: null,
@@ -68,7 +69,7 @@ beforeEach(() => {
 		availableProjects: [],
 		roles: ['member'],
 		isSystemAdmin: false,
-		federated: false
+		federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false
 	});
 
 	vi.stubGlobal('matchMedia', (query: string) => ({
@@ -100,7 +101,7 @@ beforeEach(() => {
 		if (path === '/api/v1/chat/workspaces') return [];
 		if (path === '/api/v1/chat/agents') return [];
 		if (path === '/api/v1/chat/tools') return [];
-		if (path === '/api/v1/chat/mcp-servers') return [];
+		if (path === '/api/v1/chat/mcp-servers?active_only=true') return [];
 		if (path === '/api/v1/chat/runs?active=true') return [];
 		if (path.includes('/messages')) {
 			return { messages: [], tree_nodes: [], active_leaf_id: null, has_more: false, next_before_id: null };
@@ -111,6 +112,24 @@ beforeEach(() => {
 });
 
 describe('ChatPanel conversation deletion confirmation', () => {
+	it('does not treat resources admin as history deletion authority', async () => {
+		grantLumen('lumen-resources_admin');
+		render(ChatPanel);
+		await screen.findByText('기존 중요한 대화');
+		const button = screen.getAllByRole('button', { name: '대화 삭제' })[0];
+		expect(button.hasAttribute('disabled')).toBe(true);
+		await fireEvent.click(button);
+		expect(mocks.delete).not.toHaveBeenCalled();
+	});
+
+	it('allows a history editor to delete without resource administration', async () => {
+		grantLumen('lumen-history_editor');
+		mocks.confirmDialog.mockResolvedValueOnce(true);
+		render(ChatPanel);
+		await screen.findByText('기존 중요한 대화');
+		await fireEvent.click(screen.getAllByRole('button', { name: '대화 삭제' })[0]);
+		await waitFor(() => expect(mocks.delete).toHaveBeenCalled());
+	});
 	it('prompts confirmation with title and cancels deletion when user rejects', async () => {
 		mocks.confirmDialog.mockResolvedValueOnce(false);
 		render(ChatPanel);

@@ -1,4 +1,8 @@
-"""Afterglow browser proxy contracts for the extracted Lumen service."""
+"""Lumen transport contracts with synthetic native identity and upstream I/O.
+
+Project membership is synthetic; native account/home/token/system-grant and
+service action guards remain live for administrator transport cases.
+"""
 
 import asyncio
 import gzip
@@ -11,8 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient, Headers
 from httpx import Request as HttpxRequest
 from httpx import Response as HttpxResponse
@@ -23,11 +26,51 @@ from app.main import app
 from app.services.service_proxy import proxy, proxy_passthrough
 
 
+@pytest.fixture(autouse=True)
+def current_access(monkeypatch):
+    """Current native project membership, not stale token-role authority."""
+    access = {"roles": ["member"]}
+
+    async def get_project_access(project_id, user_id):
+        assert (project_id, user_id) == ("project-1", "user-1")
+        return access
+
+    monkeypatch.setattr("app.services.project_service.get_project_access", get_project_access)
+    return access
+
+
+@pytest.fixture
+def current_system_admin(auth_directory, native_auth):
+    native_auth.user_id = "user-1"
+    native_auth.token = "caller-token"
+    auth_directory.users["user-1"]["domain_id"] = "default"
+    auth_directory.projects["project-1"] = {
+        "id": "project-1",
+        "name": "Project",
+        "domain_id": "default",
+        "enabled": True,
+    }
+    auth_directory.assignments.append(
+        {"user": {"id": "user-1"}, "role": {"id": "admin-role"}, "scope": {"system": {"all": True}}}
+    )
+    auth_directory.grants["user-1"] = ["project-1"]
+
+
 @pytest.fixture
 async def api_client():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
     app.dependency_overrides.pop(get_token_info, None)
+
+
+@pytest.fixture
+def decisions_policy():
+    with patch(
+        "app.api.lumen.proxy.get_policy_capabilities",
+        new_callable=AsyncMock,
+        return_value={"capabilities": ["lumen-chat_user"]},
+    ) as policy:
+        yield policy
 
 
 async def _authenticated(request: Request) -> dict:
@@ -36,9 +79,19 @@ async def _authenticated(request: Request) -> dict:
         "project_id": "project-1",
         "user_id": "user-1",
         "username": "user",
+        "domain_id": "default",
+        "identity_domain_id": "default",
         "roles": ["member"],
     }
     request.state.token_info = token_info
+    request.state.user_id = token_info["user_id"]
+    return token_info
+
+
+async def _authenticated_system_admin(request: Request) -> dict:
+    """Supply the candidate flag; the real guard still revalidates native authority."""
+    token_info = await _authenticated(request)
+    token_info["is_system_admin"] = True
     return token_info
 
 
@@ -85,102 +138,76 @@ def test_lumen_feature_gate_routes_inclusion():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "method,path,upstream_path,body",
-    [
-        ("get", "/api/v1/chat/conversations", "/v1/conversations", None),
-        ("post", "/api/v1/chat/conversations", "/v1/conversations", {"title": "New Chat"}),
-        ("get", "/api/v1/chat/agents", "/v1/agents", None),
-        ("delete", "/api/v1/chat/conversations/conv-1", "/v1/conversations/conv-1", None),
-        ("get", "/api/v1/chat/workspaces", "/v1/workspaces", None),
-        ("get", "/api/v1/chat/models", "/v1/chat/models", None),
-        (
-            "post",
-            "/api/v1/chat/images/generations",
-            "/v1/chat/images/generations",
-            {"model_id": "image-1", "prompt": "sunrise", "size": "1024x1024", "quality": "high", "n": 1},
-        ),
-        (
-            "post",
-            "/api/v1/chat/images/edits",
-            "/v1/chat/images/edits",
-            {"model_id": "image-1", "prompt": "sunrise", "input_asset_id": "f6d18ec7-c8d8-4db8-9bd7-2dceb0f0f68e"},
-        ),
-        ("patch", "/api/v1/chat/api-keys/7", "/v1/api-keys/7", {"name": "laptop"}),
-        (
-            "post",
-            "/api/v1/chat/claude-gateway/authorize",
-            "/v1/claude-gateway/authorize",
-            {"user_code": "ABCD-2345", "action": "approve"},
-        ),
-        (
-            "put",
-            "/api/v1/chat/admin/quotas/user-1",
-            "/v1/admin/quotas/user-1",
-            {"monthly_credit_limit": "5000", "weekly_credit_limit": None},
-        ),
-        (
-            "put",
-            "/api/v1/chat/admin/quotas/defaults",
-            "/v1/admin/quotas/defaults",
-            {"monthly_credit_limit": "100000"},
-        ),
-        (
-            "delete",
-            "/api/v1/chat/admin/quotas/user-1",
-            "/v1/admin/quotas/user-1",
-            None,
-        ),
-        (
-            "get",
-            "/api/v1/chat/admin/stats/users/user-1?range=30d&source=web",
-            "/v1/admin/stats/users/user-1",
-            None,
-        ),
-        (
-            "get",
-            "/api/v1/chat/admin/providers/billing",
-            "/v1/admin/providers/billing",
-            None,
-        ),
-    ],
-)
-async def test_browser_routes_proxy_to_lumen_service(api_client, method, path, upstream_path, body):
-    app.dependency_overrides[get_token_info] = _authenticated
-    forwarded = JSONResponse(status_code=200, content={"forwarded": True})
-    with patch("app.api.lumen.proxy.proxy", new=AsyncMock(return_value=forwarded)) as proxy_call:
-        call = getattr(api_client, method)
-        response = await (call(path, json=body) if body is not None else call(path))
-
-    assert response.status_code == 200
-    assert response.json() == {"forwarded": True}
-    service_type, request, upstream = proxy_call.await_args.args
-    assert service_type == "lumen"
-    assert upstream == upstream_path
-    assert request.state.token_info["token"] == "caller-token"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("path", "request_body", "request_type", "response_body", "response_type"),
+    ("method", "path", "upstream_path", "request_body", "response_body", "response_type"),
     [
         (
+            "POST",
             "audio/speech",
-            b'{"model_id":1,"input":"hello"}',
-            "application/json",
+            "/v1/chat/audio/speech",
+            b'{"model_id":"12","model_row_id":12,"input":"hello","voice":"alloy"}',
             b"\x00\xffID3\x01\x80",
             "audio/mpeg",
         ),
         (
+            "POST",
             "audio/transcriptions",
-            b'{"model_id":1,"input_asset_id":"f6d18ec7-c8d8-4db8-9bd7-2dceb0f0f68e"}',
-            "application/json",
+            "/v1/chat/audio/transcriptions",
+            b'{"model_row_id":23,"input_asset_id":"f6d18ec7-c8d8-4db8-9bd7-2dceb0f0f68e"}',
             b'{"text":"hello"}',
+            "application/json",
+        ),
+        (
+            "POST",
+            "images/generations",
+            "/v1/chat/images/generations",
+            b'{"model_row_id":34, "prompt":"A blue square"}',
+            b'{"run_id":"image-run"}',
+            "application/json",
+        ),
+        (
+            "POST",
+            "images/edits",
+            "/v1/chat/images/edits",
+            b'{"model_row_id":34,"input_asset_id":"f6d18ec7-c8d8-4db8-9bd7-2dceb0f0f68e","prompt":"Make it red"}',
+            b'{"run_id":"image-run"}',
+            "application/json",
+        ),
+        (
+            "POST",
+            "temp-completions",
+            "/v1/temp-completions",
+            b'{"model_id":"configured-model","model_row_id":45,"parts":[{"type":"text","text":"hello"}]}',
+            b'{"run_id":"chat-run"}',
+            "application/json",
+        ),
+        (
+            "POST",
+            "conversations/42/runs/chat-run/retry",
+            "/v1/conversations/42/runs/chat-run/retry",
+            b'{"model_row_id":45}',
+            b'{"run_id":"retried-run"}',
+            "application/json",
+        ),
+        (
+            "POST",
+            "agents",
+            "/v1/agents",
+            b'{"name":"Agent","model_name":"configured-model","model_row_id":45}',
+            b'{"id":1}',
+            "application/json",
+        ),
+        (
+            "PATCH",
+            "agents/1",
+            "/v1/agents/1",
+            b'{"model_name":"configured-model","model_row_id":56}',
+            b'{"id":1}',
             "application/json",
         ),
     ],
 )
-async def test_audio_routes_preserve_bytes_types_and_caller_scope(
-    api_client, path, request_body, request_type, response_body, response_type
+async def test_model_routes_preserve_bytes_types_and_caller_scope(
+    api_client, method, path, upstream_path, request_body, response_body, response_type
 ):
     app.dependency_overrides[get_token_info] = _authenticated
     received = []
@@ -198,26 +225,282 @@ async def test_audio_routes_preserve_bytes_types_and_caller_scope(
         patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
         patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
     ):
-        response = await api_client.post(
+        response = await api_client.request(
+            method,
             f"/api/v1/chat/{path}",
             content=request_body,
             headers={
-                "content-type": request_type,
+                "content-type": "application/json",
                 "authorization": "Bearer browser-jwt",
-                "idempotency-key": "audio-request-1",
+                "idempotency-key": "model-request-1",
             },
         )
 
     assert response.status_code == 200
     assert response.content == response_body
     assert response.headers["content-type"] == response_type
-    method, url, headers, body = received.pop()
-    assert (method, url, body) == ("POST", f"http://isolated.test/v1/chat/{path}", request_body)
-    assert headers["content-type"] == request_type
-    assert headers["idempotency-key"] == "audio-request-1"
+    forwarded_method, url, headers, body = received.pop()
+    assert (forwarded_method, url, body) == (method, f"http://isolated.test{upstream_path}", request_body)
+    assert headers["content-type"] == "application/json"
+    assert headers["idempotency-key"] == "model-request-1"
     assert headers["x-auth-token"] == "caller-token"
     assert headers["x-project-id"] == "project-1"
     assert "authorization" not in headers
+
+
+@pytest.mark.asyncio
+async def test_embedding_playground_proxy_uses_native_route_and_no_store(api_client, current_access):
+    app.dependency_overrides[get_token_info] = _authenticated
+    current_access["roles"].append("lumen-chat_user")
+    request_body = b'{"model_id":1,"input":["hello"],"dimensions":3}'
+    response_body = b'{"model_id":1,"model":"embed","dimensions":3,"embeddings":[],"usage":{"prompt_tokens":1}}'
+    received = []
+
+    async def handler(request):
+        received.append((str(request.url), await request.aread()))
+        return HttpxResponse(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(response_body))
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.post(
+            "/api/v1/chat/embeddings", content=request_body, headers={"content-type": "application/json"}
+        )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert received == [("http://isolated.test/v1/chat/embeddings", request_body)]
+
+
+@pytest.mark.asyncio
+async def test_decisions_proxy_preserves_wire_scope_and_private_response(api_client, current_access, decisions_policy):
+    app.dependency_overrides[get_token_info] = _authenticated
+    current_access["roles"].append("lumen-chat_user")
+    body = (
+        b'{"model":"gpt-6-luna","model_row_id":67,"input":"Synthetic",'
+        b'"questions":[{"type":"predicate","instructions":"Is it text?"}]}'
+    )
+    result = b'{"model":"gpt-6-luna","answers":[{"type":"predicate","probability":0.9}],"cost_usd":"0.000001"}'
+    received = []
+
+    async def handler(request):
+        received.append((request.method, str(request.url), request.headers, await request.aread()))
+        return HttpxResponse(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(result))
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream) as create_upstream,
+    ):
+        response = await api_client.post(
+            "/api/v1/chat/decisions",
+            content=body,
+            headers={"content-type": "application/json", "authorization": "Bearer synthetic-browser"},
+        )
+    assert response.status_code == 200
+    assert response.content == result
+    assert response.headers["cache-control"] == "no-store"
+    method, url, headers, forwarded = received.pop()
+    assert (method, url, forwarded) == ("POST", "http://isolated.test/v1/chat/decisions", body)
+    assert headers["x-auth-token"] == "caller-token"
+    assert headers["x-project-id"] == "project-1"
+    assert "authorization" not in headers
+    assert create_upstream.call_args.kwargs["timeout"].read == 125.0
+    decisions_policy.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("granted", "declared_size", "status"), [(True, 20 * 1024 * 1024 + 1, 413), (False, 1, 403)])
+async def test_decisions_proxy_rejects_without_reading_body(
+    api_client, current_access, decisions_policy, granted, declared_size, status
+):
+    app.dependency_overrides[get_token_info] = _authenticated
+    current_access["roles"].append("lumen-chat_user")
+    if not granted:
+        decisions_policy.return_value = {"capabilities": []}
+
+    body_read = False
+
+    async def input_chunks():
+        nonlocal body_read
+        body_read = True
+        yield b"x"
+
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        response = await api_client.post(
+            "/api/v1/chat/decisions",
+            content=input_chunks(),
+            headers={"content-type": "application/json", "content-length": str(declared_size)},
+        )
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    assert not body_read
+    endpoint.assert_not_called()
+    if granted:
+        assert response.json() == {"detail": "decision_request_too_large"}
+        decisions_policy.assert_not_awaited()
+    else:
+        decisions_policy.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra", "status"),
+    [(0, 200), (1, 413)],
+)
+async def test_decisions_proxy_bounds_streamed_body_without_content_length(
+    api_client, current_access, decisions_policy, extra, status
+):
+    app.dependency_overrides[get_token_info] = _authenticated
+    current_access["roles"].append("lumen-chat_user")
+    size = 20 * 1024 * 1024
+    block = b"x" * (1024 * 1024)
+    prefix = b'{"model":"lumen/14/7","input":"'
+    suffix = b'","questions":{}}'
+    remainder = size + extra - len(prefix) - len(suffix) - 19 * len(block)
+
+    async def input_chunks():
+        decisions_policy.assert_awaited_once()
+        yield prefix
+        for _ in range(19):
+            yield block
+        yield block[:remainder]
+        yield suffix
+
+    async def handler(request):
+        body = await request.aread()
+        assert len(body) == size
+        assert body.startswith(prefix) and body.endswith(suffix)
+        return HttpxResponse(200, stream=httpx.ByteStream(b"{}"))
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1") as endpoint,
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.post(
+            "/api/v1/chat/decisions", content=input_chunks(), headers={"content-type": "application/json"}
+        )
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    if extra:
+        endpoint.assert_not_called()
+        assert response.json() == {"detail": "decision_request_too_large"}
+    else:
+        endpoint.assert_called_once()
+    await upstream.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "detail"), [(422, "decision_input_modality_unsupported"), (400, "image_safety")])
+async def test_gemini_decisions_preserves_upstream_error_code(
+    api_client, current_access, decisions_policy, status, detail
+):
+    app.dependency_overrides[get_token_info] = _authenticated
+    current_access["roles"].append("lumen-chat_user")
+    body = {"model": "lumen/14/7", "input": [{"type": "image", "data": "aGk=", "mime_type": "image/png"}]}
+
+    async def handler(request):
+        assert str(request.url) == "http://isolated.test/v1/chat/decisions"
+        assert json.loads(await request.aread()) == body
+        return HttpxResponse(
+            status,
+            headers={"content-type": "application/json"},
+            stream=httpx.ByteStream(json.dumps({"detail": detail}).encode()),
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.post("/api/v1/chat/decisions", json=body)
+    assert response.status_code == status
+    assert response.json() == {"detail": detail}
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_native_catalog_requires_current_system_admin_and_preserves_filter(api_client, current_system_admin):
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
+    catalog = {"schema_version": 1, "catalog_version": "2026-11-17", "providers": []}
+    received = []
+
+    async def handler(request):
+        received.append((request.method, str(request.url), request.headers))
+        return HttpxResponse(
+            200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(json.dumps(catalog).encode())
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.get("/api/v1/chat/admin/models/native-catalog?provider_type=openai")
+    assert response.status_code == 200
+    assert response.json() == catalog
+    assert response.headers["cache-control"] == "no-store"
+    method, url, headers = received.pop()
+    assert (method, url) == ("GET", "http://isolated.test/v1/admin/models/native-catalog?provider_type=openai")
+    assert headers["x-auth-token"] == "caller-token"
+    assert headers["x-project-id"] == "project-1"
+
+
+@pytest.mark.asyncio
+async def test_native_catalog_denies_non_admin_before_upstream(api_client):
+    app.dependency_overrides[get_token_info] = _authenticated
+    with patch("app.services.service_proxy._get_internal_endpoint", new=AsyncMock()) as endpoint:
+        response = await api_client.get("/api/v1/chat/admin/models/native-catalog")
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+    endpoint.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["decisions", "admin/models/native-catalog"])
+async def test_new_model_routes_require_session(api_client, path):
+    with patch("app.api.lumen.proxy.proxy", new=AsyncMock()) as forwarded:
+        response = await api_client.request("POST" if path == "decisions" else "GET", f"/api/v1/chat/{path}", json={})
+    assert response.status_code == 401
+    assert response.headers["cache-control"] == "no-store"
+    forwarded.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "allow"),
+    [
+        ("GET", "decisions", "POST"),
+        ("PUT", "decisions", "POST"),
+        ("POST", "admin/models/native-catalog", "GET"),
+        ("PATCH", "admin/models/native-catalog", "GET"),
+    ],
+)
+async def test_new_model_routes_reject_wrong_methods(api_client, method, path, allow):
+    app.dependency_overrides[get_token_info] = _authenticated
+    with patch("app.api.lumen.proxy.proxy", new=AsyncMock()) as forwarded:
+        response = await api_client.request(method, f"/api/v1/chat/{path}")
+    assert response.status_code == 405
+    assert response.headers["allow"] == allow
+    assert response.headers["cache-control"] == "no-store"
+    forwarded.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "providers"), ("GET", "providers/openai"), ("POST", "import")],
+)
+async def test_retired_models_dev_browser_routes_never_forward(api_client, method, path):
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
+    with patch("app.api.lumen.proxy.proxy", new=AsyncMock()) as forwarded:
+        response = await api_client.request(method, f"/api/v1/chat/admin/models/pricing/models-dev/{path}")
+    assert response.status_code == 404
+    assert response.headers["cache-control"] == "no-store"
+    forwarded.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -282,9 +565,15 @@ async def test_lumen_mcp_oauth_callback_proxies_unauthenticated_with_cookies():
 async def test_lumen_proxy_sse_streaming_non_buffering():
     req = _make_dummy_request(
         path="/api/v1/chat/runs/run-123/events",
-        headers={"X-Auth-Token": "token-1", "X-Project-Id": "proj-1"},
+        headers={
+            "X-Auth-Token": "forged-token",
+            "X-Project-Id": "forged-project",
+            "X-Target-Project-Id": "forged-target",
+            "X-User-Id": "forged-user",
+            "X-Roles": "admin",
+        },
     )
-    req.state.token_info = {"token": "token-1", "project_id": "proj-1"}
+    req.state.token_info = {"token": "caller-token", "project_id": "project-1", "user_id": "user-1"}
 
     chunk2_released = asyncio.Event()
 
@@ -317,8 +606,13 @@ async def test_lumen_proxy_sse_streaming_non_buffering():
             response = await proxy("lumen", req, "/v1/runs/run-123/events")
 
     assert len(sent_requests) == 1
-    _, stream = sent_requests[0]
+    sent_request, stream = sent_requests[0]
     assert stream is True
+    assert sent_request.headers["x-auth-token"] == "caller-token"
+    assert sent_request.headers["x-project-id"] == "project-1"
+    assert "x-target-project-id" not in sent_request.headers
+    assert "x-user-id" not in sent_request.headers
+    assert "x-roles" not in sent_request.headers
 
     iterator = response.body_iterator
     chunk1 = await anext(iterator)
@@ -329,12 +623,20 @@ async def test_lumen_proxy_sse_streaming_non_buffering():
     chunk2_released.set()
     chunk2 = await anext(iterator)
     assert chunk2 == b"data: chunk 2\n\n"
+    with pytest.raises(StopAsyncIteration):
+        await anext(iterator)
+    mock_client.aclose.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_lumen_proxy_streams_owned_asset_download_without_redirect():
     req = _make_dummy_request(path="/api/v1/chat/assets/asset-1/download")
-    req.state.token_info = {"token": "caller-token", "project_id": "project-1"}
+    req.state.token_info = {
+        "token": "caller-token",
+        "project_id": "project-1",
+        "connection_project_id": "connection-project",
+        "user_id": "user-1",
+    }
 
     async def mock_aiter_raw():
         yield b"name,value\n"
@@ -359,7 +661,7 @@ async def test_lumen_proxy_streams_owned_asset_download_without_redirect():
     mock_client.send = AsyncMock(return_value=upstream_response)
     mock_client.aclose = AsyncMock()
 
-    with patch("app.services.service_proxy._get_internal_endpoint", return_value="http://lumen.internal"):
+    with patch("app.services.service_proxy._get_internal_endpoint", return_value="http://lumen.internal") as endpoint:
         with patch("httpx.AsyncClient", return_value=mock_client):
             response = await proxy("lumen", req, "/v1/assets/asset-1/download")
 
@@ -370,6 +672,11 @@ async def test_lumen_proxy_streams_owned_asset_download_without_redirect():
     assert b"".join([chunk async for chunk in response.body_iterator]) == b"name,value\nlatency,12\n"
     upstream_response.aclose.assert_awaited_once()
     mock_client.aclose.assert_awaited_once()
+    endpoint.assert_called_once_with("caller-token", "connection-project", "lumen")
+    sent_request = mock_client.send.await_args.args[0]
+    assert sent_request.headers["x-auth-token"] == "caller-token"
+    assert sent_request.headers["x-project-id"] == "connection-project"
+    assert sent_request.headers["x-target-project-id"] == "project-1"
 
 
 @pytest.mark.asyncio
@@ -377,7 +684,7 @@ async def test_lumen_proxy_preserves_compressed_stream_bytes():
     original = b"data: compressed first delta\n\n"
     encoded = gzip.compress(original)
     req = _make_dummy_request(path="/api/v1/chat/runs/run-1/events")
-    req.state.token_info = {"token": "caller-token", "project_id": "project-1"}
+    req.state.token_info = {"token": "caller-token", "project_id": "project-1", "user_id": "user-1"}
     upstream = AsyncClient(
         transport=httpx.MockTransport(
             lambda request: HttpxResponse(
@@ -402,10 +709,13 @@ async def test_lumen_proxy_preserves_compressed_stream_bytes():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("resource", ["conversations/42", "temp-threads/thread-1"])
 @pytest.mark.parametrize("operation", ["context-preview", "compactions"])
-async def test_context_routes_preserve_post_body_and_idempotency(api_client, resource, operation):
+async def test_context_routes_preserve_post_body_and_idempotency(api_client, current_access, resource, operation):
     app.dependency_overrides[get_token_info] = _authenticated
+    if operation == "compactions":
+        current_access["roles"].append("lumen-chat_user")
     request_body = {"model_id": "configured-model"}
     if operation == "context-preview":
+        request_body["model_row_id"] = 78
         request_body["parts"] = [{"type": "text", "text": "unsent draft"}]
     else:
         request_body["expected_context_revision"] = "revision-1"
@@ -445,7 +755,7 @@ async def test_context_routes_preserve_post_body_and_idempotency(api_client, res
     [
         (
             "POST",
-            "/api/v1/chat/admin/providers/7/auth/device",
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device",
             {},
             201,
             {
@@ -459,7 +769,7 @@ async def test_context_routes_preserve_post_body_and_idempotency(api_client, res
         ),
         (
             "POST",
-            "/api/v1/chat/admin/providers/7/auth/device/opaque-attempt/poll",
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device/opaque-attempt/poll",
             {},
             200,
             {
@@ -471,14 +781,14 @@ async def test_context_routes_preserve_post_body_and_idempotency(api_client, res
         ),
         (
             "DELETE",
-            "/api/v1/chat/admin/providers/7/auth/device/opaque-attempt",
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device/opaque-attempt",
             None,
             204,
             None,
         ),
         (
             "PUT",
-            "/api/v1/chat/admin/providers/8/auth/token",
+            "/api/v1/chat/admin/providers/8/accounts/12/credentials/18/auth/token",
             {"token": "sk-ant-oat01-contract-fixture-token", "expires_at": None},
             200,
             {
@@ -490,7 +800,7 @@ async def test_context_routes_preserve_post_body_and_idempotency(api_client, res
         ),
         (
             "DELETE",
-            "/api/v1/chat/admin/providers/8/auth",
+            "/api/v1/chat/admin/providers/8/accounts/12/credentials/18/auth",
             None,
             204,
             None,
@@ -499,13 +809,14 @@ async def test_context_routes_preserve_post_body_and_idempotency(api_client, res
 )
 async def test_subscription_auth_routes_preserve_method_body_response_and_no_store(
     api_client,
+    current_system_admin,
     method,
     path,
     body,
     status_code,
     response_body,
 ):
-    app.dependency_overrides[get_token_info] = _authenticated
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
     received = []
 
     async def handler(request):
@@ -555,8 +866,10 @@ async def test_subscription_auth_routes_preserve_method_body_response_and_no_sto
         (503, "subscription_upstream_unavailable"),
     ],
 )
-async def test_subscription_auth_proxy_preserves_safe_error_and_no_store(api_client, status_code, code):
-    app.dependency_overrides[get_token_info] = _authenticated
+async def test_subscription_auth_proxy_preserves_safe_error_and_no_store(
+    api_client, current_system_admin, status_code, code
+):
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
     error_body = {"detail": {"code": code, "message": "구독 인증 요청을 계속할 수 없습니다"}}
 
     def handler(_request):
@@ -571,7 +884,9 @@ async def test_subscription_auth_proxy_preserves_safe_error_and_no_store(api_cli
         patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
         patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
     ):
-        response = await api_client.post("/api/v1/chat/admin/providers/7/auth/device", json={})
+        response = await api_client.post(
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device", json={}
+        )
 
     assert response.status_code == status_code
     assert response.headers["cache-control"] == "no-store"
@@ -579,9 +894,9 @@ async def test_subscription_auth_proxy_preserves_safe_error_and_no_store(api_cli
 
 
 @pytest.mark.asyncio
-async def test_provider_discovery_preserves_safe_failure_without_session_unauthorized(api_client):
+async def test_provider_discovery_preserves_safe_failure_without_session_unauthorized(api_client, current_system_admin):
     """Provider-key rejection is not a browser session 401 or a successful fallback list."""
-    app.dependency_overrides[get_token_info] = _authenticated
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
     body = {
         "provider_id": 7,
         "models": [],
@@ -666,6 +981,7 @@ _CACHE_PRICED_MODEL = {
 )
 async def test_admin_model_routes_forward_cache_price_fields_byte_exact(
     api_client,
+    current_system_admin,
     method,
     path,
     body,
@@ -673,7 +989,7 @@ async def test_admin_model_routes_forward_cache_price_fields_byte_exact(
     response_body,
 ):
     """The BFF has no model schema: optional cache prices, including explicit nulls, pass through."""
-    app.dependency_overrides[get_token_info] = _authenticated
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
     request_bytes = json.dumps(body).encode() if body is not None else b""
     response_bytes = json.dumps(response_body).encode()
     received = []
@@ -702,6 +1018,132 @@ async def test_admin_model_routes_forward_cache_price_fields_byte_exact(
     assert forwarded_method == method
     assert forwarded_path == f"/v1{path.removeprefix('/api/v1/chat')}"
     assert forwarded_bytes == request_bytes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resource", ["runs/run-1/events", "assets/asset-1/download"])
+@pytest.mark.parametrize("user_id", [None, ""])
+async def test_stream_proxy_requires_validated_identity_before_catalog(resource, user_id):
+    request = _make_dummy_request(path=f"/api/v1/chat/{resource}")
+    request.state.token_info = {"token": "caller-token", "project_id": "project-1", "user_id": user_id}
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint") as endpoint,
+        patch("app.services.service_proxy.httpx.AsyncClient") as client,
+        pytest.raises(HTTPException) as failure,
+    ):
+        await proxy("lumen", request, f"/v1/{resource}")
+
+    assert failure.value.status_code == 401
+    endpoint.assert_not_called()
+    client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_current_access_failure_never_falls_back_to_token_roles(api_client, monkeypatch):
+    async def stale_reader(request: Request):
+        token_info = await _authenticated(request)
+        token_info["roles"] = ["admin", "member"]
+        return token_info
+
+    app.dependency_overrides[get_token_info] = stale_reader
+    lookup = AsyncMock(side_effect=HTTPException(status_code=503, detail="Current access unavailable"))
+    monkeypatch.setattr("app.services.project_service.get_project_access", lookup)
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint") as endpoint,
+        patch("app.services.service_proxy.httpx.AsyncClient") as client,
+    ):
+        response = await api_client.get("/api/v1/chat/models")
+
+    assert response.status_code == 503
+    # The registered BFF error handler intentionally hides private provider details.
+    assert response.json() == {"detail": "내부 서버 오류"}
+    lookup.assert_awaited_once_with("project-1", "user-1")
+    endpoint.assert_not_called()
+    client.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/v1/chat/admin/providers/7/accounts"),
+        ("POST", "/api/v1/chat/admin/providers/7/accounts"),
+        ("PATCH", "/api/v1/chat/admin/providers/7/accounts/11"),
+        ("DELETE", "/api/v1/chat/admin/providers/7/accounts/11"),
+        ("GET", "/api/v1/chat/admin/providers/7/accounts/11/usage"),
+        ("GET", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/relays?limit=10"),
+        ("POST", "/api/v1/chat/admin/providers/7/accounts/11/credentials"),
+        ("PATCH", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17"),
+        ("DELETE", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17"),
+        ("POST", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/probe"),
+        ("PUT", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/token"),
+        ("DELETE", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth"),
+        ("POST", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device"),
+        ("POST", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device/attempt/poll"),
+        ("DELETE", "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device/attempt"),
+        ("PATCH", "/api/v1/chat/admin/providers/7"),
+        ("GET", "/api/v1/chat/admin/models"),
+    ],
+)
+async def test_admin_routes_reject_project_roles_and_forged_authority(api_client, current_access, method, path):
+    async def project_admin(request: Request):
+        token_info = await _authenticated(request)
+        token_info["roles"] = ["admin", "project_owner", "lumen-resources_admin"]
+        return token_info
+
+    app.dependency_overrides[get_token_info] = project_admin
+    current_access["roles"] = ["member", "admin", "project_owner", "lumen-resources_admin"]
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint") as endpoint,
+        patch("app.services.service_proxy.httpx.AsyncClient") as client,
+    ):
+        response = await api_client.request(
+            method,
+            path,
+            headers={"X-Roles": "admin", "X-Is-System-Admin": "true", "X-User-Id": "root"},
+        )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "시스템 관리자 권한이 필요합니다"}
+    if "/providers/" in path:
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["pragma"] == "no-cache"
+    endpoint.assert_not_called()
+    client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_stream_failure_propagates_and_closes_upstream():
+    request = _make_dummy_request(path="/api/v1/chat/runs/run-1/events")
+    request.state.token_info = {"token": "caller-token", "project_id": "project-1", "user_id": "user-1"}
+
+    async def broken_stream():
+        yield b"data: first delta\n\n"
+        raise httpx.ReadError("upstream stream failed")
+
+    upstream_response = MagicMock(spec=HttpxResponse)
+    upstream_response.status_code = 200
+    upstream_response.headers = Headers({"content-type": "text/event-stream"})
+    upstream_response.aiter_raw = broken_stream
+    upstream_response.aclose = AsyncMock()
+    client = MagicMock()
+    client.build_request.side_effect = lambda method, url, headers, content: HttpxRequest(
+        method, url, headers=headers, content=content
+    )
+    client.send = AsyncMock(return_value=upstream_response)
+    client.aclose = AsyncMock()
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=client),
+    ):
+        response = await proxy("lumen", request, "/v1/runs/run-1/events")
+
+    iterator = response.body_iterator
+    assert await anext(iterator) == b"data: first delta\n\n"
+    with pytest.raises(httpx.ReadError, match="upstream stream failed"):
+        await anext(iterator)
+    upstream_response.aclose.assert_awaited_once()
+    client.aclose.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -751,3 +1193,328 @@ def test_afterglow_chat_boundary_has_no_ai_runtime_dependencies():
         "lumen-sdk",
     }
     assert dependency_names.isdisjoint(forbidden_deps)
+
+
+@pytest.mark.asyncio
+async def test_account_mutation_rejects_cookie_and_forged_native_auth_without_browser_bearer(api_client):
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        response = await api_client.post(
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials",
+            json={"name": "private", "api_key": "synthetic-secret-never-echo"},
+            headers={
+                "Cookie": "access_token=forged; session=forged",
+                "Origin": "https://attacker.invalid",
+                "X-Auth-Token": "forged-native-admin-token",
+                "X-Is-System-Admin": "true",
+                "X-Project-Id": "forged-project",
+            },
+        )
+    assert response.status_code == 401
+    assert response.headers["cache-control"] == "no-store"
+    assert "synthetic-secret-never-echo" not in response.text
+    endpoint.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_account_mutation_revalidates_revoked_system_grant(api_client, current_system_admin, auth_directory):
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
+    # The browser's candidate flag survives, but the current native grant does not.
+    auth_directory.assignments.clear()
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint") as endpoint,
+        patch("app.services.service_proxy.httpx.AsyncClient") as client,
+    ):
+        response = await api_client.delete("/api/v1/chat/admin/providers/7/accounts/11/credentials/17")
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+    endpoint.assert_not_called()
+    client.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [200, 403, 404, 409, 422, 503])
+async def test_private_account_response_is_not_cacheable_even_without_native_cache_headers(
+    api_client, current_system_admin, status_code, caplog
+):
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
+    secret = "synthetic-write-only-upstream-key"
+    result = {"api_key_configured": True} if status_code == 200 else {"detail": "Credential request rejected"}
+    received = []
+
+    async def handler(request):
+        received.append(request)
+        assert json.loads(await request.aread())["api_key"] == secret
+        return HttpxResponse(
+            status_code,
+            headers={"content-type": "application/json", "cache-control": "public, max-age=3600"},
+            stream=httpx.ByteStream(json.dumps(result).encode()),
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.patch(
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials/17",
+            json={"api_key": secret},
+            headers={
+                "Authorization": "Bearer browser-jwt",
+                "X-Auth-Token": "forged-token",
+                "X-Project-Id": "forged-project",
+                "X-Target-Project-Id": "forged-target",
+                "X-User-Id": "forged-user",
+                "X-Roles": "admin",
+                "Cookie": "provider_key=private-cookie",
+            },
+        )
+    assert response.status_code == status_code
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["pragma"] == "no-cache"
+    assert secret not in response.text
+    assert secret not in caplog.text
+    assert len(received) == 1
+    headers = received[0].headers
+    assert headers["x-auth-token"] == "caller-token"
+    assert headers["x-project-id"] == "project-1"
+    assert all(
+        name not in headers for name in ("authorization", "cookie", "x-target-project-id", "x-user-id", "x-roles")
+    )
+
+
+@pytest.mark.asyncio
+async def test_private_account_transport_failure_does_not_log_url_or_exception_secrets(
+    api_client, current_system_admin, caplog
+):
+    app.dependency_overrides[get_token_info] = _authenticated_system_admin
+    secret = "synthetic-private-url-and-exception-key"
+
+    def handler(request):
+        raise httpx.ConnectError(f"transport rejected {secret}", request=request)
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.post(
+            "/api/v1/chat/admin/providers/7/accounts/11/credentials",
+            json={"name": "new", "api_key": secret},
+        )
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert secret not in response.text
+    assert secret not in caplog.text
+    assert "provider administration failed" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "api-keys"),
+        ("POST", "service-keys"),
+        ("PATCH", "domain-pool"),
+        ("GET", "admin/domain-pools"),
+        ("PATCH", "admin/domain-pools/domain-1"),
+        ("POST", "admin/domain-pools/domain-1/topups"),
+        ("GET", "admin/domain-pools/domain-1/topups/topup-test-id"),
+        ("GET", "admin/service-keys"),
+    ],
+)
+async def test_lumen_key_billing_routes_require_session(api_client, method, path):
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        response = await api_client.request(method, f"/api/v1/chat/{path}")
+    assert response.status_code == 401
+    assert response.headers["cache-control"] == "no-store"
+    endpoint.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "admin/domain-pools"),
+        ("PATCH", "admin/domain-pools/domain-1"),
+        ("POST", "admin/domain-pools/domain-1/topups"),
+        ("GET", "admin/domain-pools/domain-1/topups/topup-test-id"),
+        ("GET", "admin/service-keys"),
+    ],
+)
+async def test_lumen_key_billing_admin_routes_deny_project_members(api_client, method, path):
+    app.dependency_overrides[get_token_info] = _authenticated
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        response = await api_client.request(method, f"/api/v1/chat/{path}")
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+    endpoint.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["service-keys", "domain-pool"])
+async def test_lumen_key_billing_manager_routes_deny_stale_or_spoofed_authority(api_client, path):
+    app.dependency_overrides[get_token_info] = _authenticated
+    with (
+        patch("app.services.domain_scope.domain_context", return_value={"is_domain_manager": False}) as context,
+        patch("app.services.service_proxy._get_internal_endpoint") as endpoint,
+    ):
+        response = await api_client.get(f"/api/v1/chat/{path}", headers={"X-Is-Domain-Manager": "true"})
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+    context.assert_called_once_with("user-1", "default")
+    endpoint.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "status", "body", "reply"),
+    [
+        ("GET", "api-keys", 200, None, []),
+        ("GET", "api-keys/issuance-policy", 200, None, {"allowed_scopes": ["models:read"]}),
+        ("POST", "api-keys", 201, {"name": "CLI"}, {"key": "issued-once-fixture"}),
+        ("DELETE", "api-keys/12", 204, None, None),
+        ("GET", "service-keys", 200, None, []),
+        ("GET", "service-keys/issuance-policy", 200, None, {"allowed_scopes": ["models:read", "decisions:write"]}),
+        ("POST", "service-keys", 201, {"name": "Job"}, {"key": "issued-once-fixture"}),
+        ("DELETE", "service-keys/7", 204, None, None),
+        ("GET", "domain-pool", 200, None, {"domain_id": "default", "balance_credits": "3"}),
+        ("PATCH", "domain-pool", 409, {"manager_monthly_limit_credits": "5"}, {"detail": "domain_credit_insufficient"}),
+        ("GET", "admin/domain-pools", 200, None, {"items": []}),
+        ("PATCH", "admin/domain-pools/domain-1", 200, {"is_active": False}, {"is_active": False}),
+        (
+            "POST",
+            "admin/domain-pools/domain-1/topups",
+            409,
+            {"amount_credits": "1.5", "note": "test receipt"},
+            {"detail": {"code": "idempotency_key_reused_with_different_intent"}},
+        ),
+        ("GET", "admin/domain-pools/domain-1/topups/topup-test-id", 200, None, {"found": False, "entry": None}),
+        (
+            "GET",
+            "admin/service-keys?owner_domain_id=domain-1&before_id=10",
+            200,
+            None,
+            {"items": [], "next_before_id": None},
+        ),
+    ],
+)
+async def test_lumen_key_billing_transport_preserves_scope_and_codes(
+    api_client, current_system_admin, method, path, status, body, reply
+):
+    app.dependency_overrides[get_token_info] = (
+        _authenticated_system_admin if path.startswith("admin/") else _authenticated
+    )
+
+    async def handler(request):
+        assert request.method == method
+        assert str(request.url) == f"http://isolated.test/v1/{path}"
+        assert request.headers["x-auth-token"] == "caller-token"
+        assert request.headers["x-project-id"] == "project-1"
+        assert "x-domain-id" not in request.headers
+        if path.endswith("/topups"):
+            assert request.headers["idempotency-key"] == "topup-test-id"
+        if body is not None:
+            assert json.loads(await request.aread()) == body
+        return HttpxResponse(
+            status,
+            headers={"content-type": "application/json", "cache-control": "public, max-age=60"},
+            stream=httpx.ByteStream(b"" if reply is None else json.dumps(reply).encode()),
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.api.lumen.proxy.require_domain_manager", new_callable=AsyncMock) as manager_guard,
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.request(
+            method,
+            f"/api/v1/chat/{path}",
+            json=body,
+            headers={"X-Domain-Id": "spoofed-domain", "Idempotency-Key": "topup-test-id"},
+        )
+    assert manager_guard.await_count == (1 if path.startswith(("service-keys", "domain-pool")) else 0)
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    if reply is None:
+        assert not response.content
+    else:
+        assert response.json() == reply
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        ("GET", "service-keys/7", 405),
+        ("POST", "service-keys/issuance-policy", 405),
+        ("POST", "admin/domain-pools/a/topup", 404),
+        ("POST", "admin/domain-pools/a/topups/topup-test-id", 405),
+        ("GET", f"admin/domain-pools/a/topups/{'k' * 121}", 404),
+        ("GET", "admin/domain-pools/a/topups/key.with.dots", 404),
+        ("POST", "domain-pool", 405),
+    ],
+)
+async def test_lumen_key_billing_allowlist_denies_unknown_paths_and_methods(api_client, method, path, status):
+    app.dependency_overrides[get_token_info] = _authenticated
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        response = await api_client.request(method, f"/api/v1/chat/{path}")
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    endpoint.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_lumen_key_billing_transport_does_not_log_private_exception(api_client, caplog):
+    app.dependency_overrides[get_token_info] = _authenticated
+    private = "private-native-fixture"
+
+    def handler(request):
+        raise httpx.ConnectError(f"transport rejected {private}", request=request)
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.post("/api/v1/chat/api-keys", json={"name": "CLI"})
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert private not in response.text
+    assert private not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "usage?scope=domain",
+        "usage/timeseries?bucket=day&range=30d&scope=domain",
+        "usage/keys?scope=domain",
+        "usage/records?limit=50&source=api&scope=domain",
+    ],
+)
+async def test_lumen_usage_forwards_domain_scope_and_refusal(api_client, path):
+    app.dependency_overrides[get_token_info] = _authenticated
+
+    async def handler(request):
+        assert request.method == "GET"
+        assert str(request.url) == f"http://isolated.test/v1/{path}"
+        assert request.headers["x-auth-token"] == "caller-token"
+        assert request.headers["x-project-id"] == "project-1"
+        # Lumen alone decides live domain-manager authority for the pool view.
+        return HttpxResponse(
+            403,
+            headers={"content-type": "application/json", "cache-control": "public, max-age=60"},
+            stream=httpx.ByteStream(b'{"detail":"domain_manager_required"}'),
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.get(f"/api/v1/chat/{path}")
+    assert response.status_code == 403
+    assert response.json() == {"detail": "domain_manager_required"}
+    assert response.headers["cache-control"] == "no-store"

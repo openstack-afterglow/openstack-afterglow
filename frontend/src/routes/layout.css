@@ -78,6 +78,8 @@
   --color-surface-raised: #1c1d20;
   --color-surface-sunken: #242529;
   --color-surface-selected: color-mix(in oklab, var(--color-ink-0) 7%, var(--color-surface-base));
+  --color-surface-input: var(--color-surface-sunken);
+  --color-surface-input-disabled: var(--color-surface-base);
   --color-surface-scrim: rgb(0 0 0 / 60%);
   --color-surface-scrim-soft: rgb(0 0 0 / 50%);
   /* Ink */
@@ -108,13 +110,12 @@
   /* State */
   --color-state-success: #5ddca0;
   --color-state-success-text: var(--color-state-success);
-  /* Semantic tones need a text sibling: the raw tone is tuned as a FILL, and on a light surface —
-     including the 12% wash Alert paints behind its own copy — it lands below AA. Dark passes, so
-     dark aliases the tone and only :root.light carries a darker value. */
+  /* Semantic tones need a text sibling: fills do not guarantee readable text over their washes.
+     Neutral uses the muted-ink role in both themes; the other dark tones retain their hue. */
   --color-state-warning-text: var(--color-state-warning);
   --color-state-danger-text: var(--color-state-danger);
   --color-state-info-text: var(--color-state-info);
-  --color-state-neutral-text: var(--color-state-neutral);
+  --color-state-neutral-text: var(--color-ink-2);
   --color-state-warning: #f4b85a;
   --color-state-danger: #f06b6b;
   --color-state-info: #5ed4e4;
@@ -147,6 +148,14 @@
 
 /* Runtime design variables */
 :root {
+  --type-console-title: 1.5rem;
+  --type-body: 0.875rem;
+  --type-support: 0.8125rem;
+  --type-identifier: 0.75rem;
+  --control-height: 2.25rem;
+  --control-touch-height: 2.75rem;
+  --table-row-height: 2.75rem;
+  --table-row-compact-height: 2.25rem;
   --admin-tone: var(--color-state-warning);
   --admin-tone-soft: color-mix(in oklab, var(--color-state-warning) 14%, transparent);
   --admin-tone-ring: color-mix(in oklab, var(--color-state-warning) 30%, transparent);
@@ -217,6 +226,7 @@
   /* Overlay stacking */
   /* Application geometry */
   --app-header-height: 3rem;
+  --app-content-max-width: 80rem;
   --app-sidebar-width: 15rem;
   --app-sidebar-collapsed-width: 3.5rem;
   --app-sidebar-offset: var(--app-sidebar-width);
@@ -233,10 +243,23 @@
   --motion-duration-base: 160ms;
   --motion-duration-panel: 200ms;
   --motion-duration-data: 500ms;
-  --motion-duration-status-pulse: 1400ms;
+  /* Route-scene choreography: landing → login morph and the console entry overlay. */
+  --motion-duration-scene: 720ms;
   --motion-ease-standard: ease;
   --motion-ease-out: ease-out;
   --motion-ease-in-out: ease-in-out;
+  --motion-duration-shimmer: 1600ms;
+  --motion-duration-stagger: 40ms;
+  --motion-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  /* Highlight swept across an in-flight fill; light on both themes because fills are saturated. */
+  --motion-sheen: rgb(255 255 255 / 32%);
+  /* Authored glyph artwork follows the selected console palette and appearance.
+     The canvas caches resolved colors until the root theme/style changes. */
+  --afterglow-artwork-base: var(--color-surface-canvas);
+  --afterglow-artwork-warm: var(--color-warm-text);
+  --afterglow-artwork-light: var(--color-warm-2);
+  --afterglow-artwork-ink: var(--color-ink-0);
+  --afterglow-artwork-muted: var(--color-ink-2);
 }
 
 :root[data-console-sidebar="hidden"] {
@@ -500,9 +523,11 @@ body {
      링은 표면 위 2px 스페이서를 건너뛰므로 경계선보다 높은 대비가 필요하다. 다크 정의는 건드리지 않는다. */
   --focus-ring: 0 0 0 2px var(--color-surface-base), 0 0 0 4px var(--color-ink-2);
   --color-surface-canvas: #f2f3f6;
-  --color-surface-base: #f7f8fa;
-  --color-surface-raised: #fefeff;
+  --color-surface-base: #ffffff;
+  --color-surface-raised: #ffffff;
   --color-surface-sunken: #eeeff3;
+  --color-surface-input: #ffffff;
+  --color-surface-input-disabled: var(--color-surface-sunken);
   --color-surface-selected: color-mix(in oklab, var(--color-ink-0) 5%, var(--color-surface-base));
   --color-line: #dcdee2;
   --color-line-2: #7c8089;
@@ -516,6 +541,8 @@ body {
   --color-warm-2: #c2410c;
   --color-warm-text: #c2410c;
   --color-action-on-warm: #18191b;
+  /* A light warm fill carries dark text, so hover lightens rather than reducing its contrast. */
+  --color-action-warm-hover: color-mix(in oklab, var(--color-warm) 88%, var(--color-surface-base));
   --color-state-success: #0f8f53;
   --color-state-success-text: #0b6b3e;
   --color-state-warning-text: #7a5208;
@@ -544,14 +571,14 @@ body {
   --color-topology-link: #868b94;
   --color-topology-gateway: #8a5a2b;
   --color-topology-internal-2: #6b3fc4;
-  --topology-zone-fill-alpha: 6%;
-  --topology-zone-fill-alpha-active: 12%;
+  --topology-zone-fill-alpha: 4%;
+  --topology-zone-fill-alpha-active: 8%;
   --color-topology-grid-minor: #f0f1f4;
   --color-topology-grid-major: #e4e6ea;
-  /* 랜딩 플레이트(인라인 SVG) 레터박스 배경 — 라이트 모드에서 밝은 표면으로 전환 */
+  /* Public editorial media remaps to the active light surface. */
   --color-surface-editorial-media: #eef0f4;
   /* 배경 색상 오버라이드 */
-  --tw-bg-base: #f7f8fa;
+  --tw-bg-base: var(--color-surface-base);
 }
 
 /* Legacy light-mode compatibility overrides — do not add new rules here unless paired with visual debt baseline update */
@@ -586,22 +613,37 @@ body {
 
 /* 입력 필드 */
 :root.light input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
-  background-color: var(--color-surface-sunken);
+  background-color: var(--color-surface-input);
   border-color: var(--color-line-2);
   color: var(--color-ink-0);
 }
-:root.light input:not([type="checkbox"]):not([type="radio"]):not([type="range"])::placeholder {
+:root :is(input, textarea)::placeholder {
   color: var(--color-ink-2);
+  opacity: 1;
 }
 :root.light textarea {
-  background-color: var(--color-surface-sunken);
+  background-color: var(--color-surface-input);
   border-color: var(--color-line-2);
   color: var(--color-ink-0);
 }
 :root.light select {
-  background-color: var(--color-surface-sunken);
+  background-color: var(--color-surface-input);
   border-color: var(--color-line-2);
   color: var(--color-ink-0);
+}
+
+:root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):is(:disabled, [readonly]),
+:root textarea:is(:disabled, [readonly]),
+:root select:disabled {
+  background-color: var(--color-surface-input-disabled);
+  color: var(--color-ink-2);
+  border-color: var(--color-line);
+  opacity: 1;
+}
+
+:root.light :is(input, textarea, select):not(.control):not(.search-select-input):focus-visible {
+  outline: 2px solid var(--color-ink-2);
+  outline-offset: 2px;
 }
 
 /* 코드/pre 블록 */
@@ -639,15 +681,15 @@ body {
    ============================================================ */
 
 /* 초록 계열 (ACTIVE, Running, available) */
-:root.light .text-green-400 { color: #16a34a !important; }
+:root.light .text-green-400 { color: var(--color-state-success-text) !important; }
 :root.light .bg-green-900\/30 { background-color: rgba(22,163,74,0.1) !important; }
 :root.light .border-green-800 { border-color: #86efac !important; }
-:root.light .text-green-300 { color: #15803d !important; }
-:root.light .hover\:text-green-300:hover { color: #15803d !important; }
+:root.light .text-green-300 { color: var(--color-state-success-text) !important; }
+:root.light .hover\:text-green-300:hover { color: var(--color-state-success-text) !important; }
 :root.light .border-green-900 { border-color: #bbf7d0 !important; }
 
 /* 노란 계열 (PENDING, creating, 경고) */
-:root.light .text-yellow-400 { color: #b45309 !important; }
+:root.light .text-yellow-400 { color: var(--color-state-warning-text) !important; }
 :root.light .bg-yellow-900\/30 { background-color: rgba(180,83,9,0.08) !important; }
 :root.light .border-yellow-700 { border-color: #fcd34d !important; }
 :root.light .text-yellow-300 { color: #92400e !important; }
@@ -661,22 +703,22 @@ body {
 :root.light .border-yellow-800\/40 { border-color: #fcd34d !important; }
 
 /* 빨간 계열 (ERROR, 삭제, 에러) */
-:root.light .text-red-400 { color: #dc2626 !important; }
+:root.light .text-red-400 { color: var(--color-state-danger-text) !important; }
 :root.light .bg-red-900\/30 { background-color: rgba(220,38,38,0.08) !important; }
 :root.light .bg-red-900\/40 { background-color: rgba(220,38,38,0.08) !important; }
 :root.light .bg-red-900\/20 { background-color: rgba(220,38,38,0.06) !important; }
 :root.light .border-red-700 { border-color: #fca5a5 !important; }
 :root.light .border-red-800 { border-color: #fca5a5 !important; }
 :root.light .border-red-900 { border-color: #fecaca !important; }
-:root.light .text-red-300 { color: #dc2626 !important; }
-:root.light .hover\:text-red-300:hover { color: #b91c1c !important; }
+:root.light .text-red-300 { color: var(--color-state-danger-text) !important; }
+:root.light .hover\:text-red-300:hover { color: var(--color-state-danger-text) !important; }
 :root.light .hover\:border-red-700:hover { border-color: #f87171 !important; }
 
 /* 주황 계열 (Deleting, 중지) */
-:root.light .text-orange-400 { color: #ea580c !important; }
+:root.light .text-orange-400 { color: var(--color-warm-text) !important; }
 :root.light .bg-orange-900\/30 { background-color: rgba(234,88,12,0.08) !important; }
 :root.light .border-orange-800 { border-color: #fdba74 !important; }
-:root.light .hover\:text-orange-300:hover { color: #c2410c !important; }
+:root.light .hover\:text-orange-300:hover { color: var(--color-warm-text-hover) !important; }
 
 /* 파란 계열 (Created, active link, blue buttons) */
 :root.light .text-blue-400 { color: #2563eb !important; }
@@ -858,12 +900,6 @@ body {
 :root.light .text-rose-300 { color: #e11d48 !important; }
 :root.light .hover\:text-rose-300:hover { color: #be123c !important; }
 
-/* GitLab 버튼 색상 유지 */
-:root.light .bg-\[\#FC6D26\] { background-color: #FC6D26 !important; }
-:root.light .hover\:bg-\[\#E24329\]:hover { background-color: #E24329 !important; }
-:root.light .bg-\[\#FC6D26\] .text-white,
-:root.light .bg-\[\#FC6D26\].text-white { color: #ffffff !important; }
-
 /* 파란 버튼 위 흰색 텍스트 복원 */
 :root.light button.bg-blue-600,
 :root.light a.bg-blue-600 { color: #ffffff !important; }
@@ -948,27 +984,6 @@ body {
 .driver-popover.afterglow-tour .driver-popover-arrow-side-top.driver-popover-arrow { border-top-color: var(--color-surface-raised); }
 .driver-popover.afterglow-tour .driver-popover-arrow-side-bottom.driver-popover-arrow { border-bottom-color: var(--color-surface-raised); }
 
-/* Landing plate graphics — theme-aware inline SVG palette.
-   Presentation attributes (fill=/stroke=) do not resolve var(), so colors are
-   applied via these fill/stroke classes. Global (not Svelte-scoped) because the
-   markup is injected with {@html}. Every color maps to a theme token that flips
-   between dark and light mode, so the plates follow the active theme. */
-.plate-graphic .pf-canvas { fill: var(--color-surface-canvas); }
-.plate-graphic .pf-surface { fill: var(--color-surface-raised); }
-.plate-graphic .pf-line { fill: var(--color-line-2); }
-.plate-graphic .pf-ink { fill: var(--color-ink-0); }
-.plate-graphic .pf-warm { fill: var(--color-warm); }
-.plate-graphic .pf-accent { fill: var(--color-accent); }
-.plate-graphic .pf-violet { fill: var(--color-accent-2); }
-.plate-graphic .pf-green { fill: var(--color-state-success); }
-.plate-graphic .ps-canvas { stroke: var(--color-surface-canvas); }
-.plate-graphic .ps-surface { stroke: var(--color-surface-raised); }
-.plate-graphic .ps-line { stroke: var(--color-line-2); }
-.plate-graphic .ps-ink { stroke: var(--color-ink-0); }
-.plate-graphic .ps-warm { stroke: var(--color-warm); }
-.plate-graphic .ps-accent { stroke: var(--color-accent); }
-.plate-graphic .ps-violet { stroke: var(--color-accent-2); }
-.plate-graphic .ps-green { stroke: var(--color-state-success); }
 
 /* Shared selectable resource treatment. */
 .resource-selection-surface[data-selected='true'] {
@@ -986,13 +1001,319 @@ body {
   }
 }
 
+/* ============================================================
+   Shared motion vocabulary — DESIGN.md › Motion.
+   Entrances fill `backwards`: once they finish nothing stays applied, so a fixed descendant gets its
+   viewport containing block back and a later inline transform is not overridden. Loops come to rest
+   on their base style because the reduced-motion block below runs every animation once for 0.01ms;
+   each looping element's base style is therefore its meaningful static frame.
+   ============================================================ */
+@keyframes motion-enter {
+  from { opacity: 0; transform: translate(var(--motion-enter-x, 0), var(--motion-enter-offset, 0.375rem)); }
+}
+@keyframes motion-fade {
+  from { opacity: 0; }
+}
+@keyframes motion-pop {
+  from { opacity: 0; transform: scale(0.94); }
+}
+@keyframes motion-slide-left {
+  from { transform: translateX(100%); }
+}
+/* Editorial objects assemble as opaque solids; never fade their individual faces. */
+@keyframes motion-assemble {
+  from { transform: translate(var(--motion-assemble-x, 0), var(--motion-assemble-y, 0)) rotate(var(--motion-assemble-angle, 0deg)); }
+  to { transform: translate(0, 0) rotate(0deg); }
+}
+@keyframes motion-grow-x {
+  from { transform: scaleX(0); }
+}
+@keyframes motion-grow-y {
+  from { transform: scaleY(0); }
+}
+@keyframes motion-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+/* SVG paint, never geometry: draw-in needs pathLength="1"; flow marches one 2+8 dash period. */
+@keyframes motion-draw {
+  from { stroke-dashoffset: 1; }
+}
+@keyframes motion-flow {
+  to { stroke-dashoffset: -10; }
+}
+
+.motion-enter,
+.motion-stagger > * {
+  animation: motion-enter var(--motion-duration-panel) var(--motion-ease-emphasized) backwards;
+  animation-delay: calc(var(--motion-duration-stagger) * var(--motion-index, 0));
+}
+.motion-fade {
+  animation: motion-fade var(--motion-duration-panel) var(--motion-ease-out) backwards;
+  animation-delay: calc(var(--motion-duration-stagger) * var(--motion-index, 0));
+}
+.motion-pop {
+  animation: motion-pop var(--motion-duration-panel) var(--motion-ease-emphasized) backwards;
+  animation-delay: calc(var(--motion-duration-stagger) * var(--motion-index, 0));
+}
+.motion-slide-left {
+  animation: motion-slide-left var(--motion-duration-panel) var(--motion-ease-emphasized) backwards;
+}
+.motion-assemble {
+  animation: motion-assemble calc(var(--motion-duration-data) * 3) var(--motion-ease-emphasized) backwards;
+  animation-delay: calc(var(--motion-duration-stagger) * var(--motion-index, 0));
+}
+/* Stagger caps at eight steps (MOTION_STAGGER_LIMIT) so a long list never waits more than a beat. */
+.motion-stagger > :nth-child(2) { --motion-index: 1; }
+.motion-stagger > :nth-child(3) { --motion-index: 2; }
+.motion-stagger > :nth-child(4) { --motion-index: 3; }
+.motion-stagger > :nth-child(5) { --motion-index: 4; }
+.motion-stagger > :nth-child(6) { --motion-index: 5; }
+.motion-stagger > :nth-child(7) { --motion-index: 6; }
+.motion-stagger > :nth-child(8) { --motion-index: 7; }
+.motion-stagger > :nth-child(n + 9) { --motion-index: 8; }
+.motion-draw {
+  stroke-dasharray: 1;
+  animation: motion-draw var(--motion-duration-data) var(--motion-ease-emphasized) backwards;
+  animation-delay: calc(var(--motion-duration-stagger) * var(--motion-index, 0));
+}
+.motion-flow {
+  stroke-dasharray: 2 8;
+  animation: motion-flow var(--motion-duration-shimmer) linear infinite;
+}
+
+/* Public entry bar (lib/components/entry/EntryTopbar.svelte): the landing, the auth shell and the console
+   entry overlay render the same bar at the same height and pad their content by it.
+   `--entry-stage-narrow-width` is the narrowest EntryStage width the layout shows at this viewport (the
+   AuthStudioShell identity column; full width below 1024px). Every entry stage scales its artwork from it. */
+:root {
+  --entry-nav-height: 6.5rem;
+  --entry-stage-narrow-width: 100vw;
+}
+@media (min-width: 1024px) {
+  :root {
+    --entry-nav-height: 4rem;
+    --entry-stage-narrow-width: 50vw;
+  }
+}
+@media (min-width: 1600px) {
+  :root {
+    --entry-stage-narrow-width: calc(100vw * 1.2 / 2.2);
+  }
+}
+@media (max-width: 1023px) and (max-height: 620px) {
+  :root {
+    --entry-nav-height: 3.5rem;
+  }
+}
+
+/* Route scenes (lib/utils/routeScene.ts, lib/stores/consoleEntry.ts). View-transition names exist only
+   while a scene runs. Landing, login and the console entry overlay are one design: the same bar
+   (EntryTopbar) over the same Afterglow stage (EntryStage). A scene changes only the stage width:
+   - auth-enter narrows the full-width landing stage to the login identity side and uncovers the form
+     beside it; auth-leave widens it back; console-enter widens the identity stage to the full screen
+     (ConsoleEntryTransition owns the stage once `data-route-scene-swapped` is set) while the panel leaves.
+   - The stage picture (AfterglowOrbit) is one layer shown at its own pixel size and clipped by the
+     moving window (`object-fit: none`). afterglowGeometry keeps the ring at the same place relative to
+     its window, so the ring travels with the window centre instead of being redrawn.
+   - Every stage part is its own layer at its own size (`--stage-vt-*`, read by EntryStage): signature
+     and motion control keep their edge, wordmark and lead keep the centre, footer keeps its edges.
+     Identical parts simply travel; the lead cross-fades when its words differ; parts only one side has
+     (landing actions, motion control in the overlay) fade where they are.
+   - The bar is identical, so it holds still and only the actions that differ cross-fade.
+   - Below 1024px the stage is the full background on both sides and the task is a card attached to the
+     bottom edge (a layer that slides in or out); the wordmark and lead fade because the card covers them.
+   Incoming named elements must survive the scene: during console-enter only outgoing elements are named
+   besides the overlay, because the login page may be replaced mid-scene. `detached` skips the stage
+   morph when the hero was off screen. Reduced motion never starts a scene. */
+:root[data-route-scene]:not([data-route-scene-art='detached']):not([data-route-scene-swapped]) [data-route-scene-part='art'] > .afterglow-orbit,
+:root[data-route-scene='console-enter'][data-route-scene-swapped] [data-console-entry-part='art'] > .afterglow-orbit {
+  view-transition-name: afterglow-art;
+}
+:root[data-route-scene]:not([data-route-scene-art='detached']):not([data-route-scene-swapped]) [data-route-scene-part='art'],
+:root[data-route-scene='console-enter'][data-route-scene-swapped] [data-console-entry-part='art'] {
+  --stage-vt-signature: stage-signature;
+  --stage-vt-motion: stage-motion;
+  --stage-vt-wordmark: stage-wordmark;
+  --stage-vt-lead: stage-lead;
+  --stage-vt-actions: stage-actions;
+  --stage-vt-footer-start: stage-footer-start;
+  --stage-vt-footer-end: stage-footer-end;
+}
+/* Wide layouts: in landing ↔ login the panel is part of the still login page that the stage uncovers or
+   covers, so it is only its own layer when it leaves during console-enter. Below 1024px the panel is a
+   card above the full-background stage, so it is a layer in every scene. */
+:root[data-route-scene='console-enter']:not([data-route-scene-swapped]) [data-route-scene-part='panel'] {
+  view-transition-name: auth-panel;
+}
+@media (max-width: 1023px) {
+  :root[data-route-scene^='auth-'] [data-route-scene-part='panel'] {
+    view-transition-name: auth-panel;
+  }
+}
+:root[data-route-scene^='auth-'] [data-route-scene-part='topbar'],
+:root[data-route-scene='console-enter']:not([data-route-scene-swapped]) [data-route-scene-part='topbar'],
+:root[data-route-scene='console-enter'][data-route-scene-swapped] [data-console-entry-part='topbar'] {
+  view-transition-name: site-topbar;
+}
+:root[data-route-scene^='auth-'] [data-route-scene-part='brand'],
+:root[data-route-scene='console-enter']:not([data-route-scene-swapped]) [data-route-scene-part='brand'],
+:root[data-route-scene='console-enter'][data-route-scene-swapped] [data-console-entry-part='brand'] {
+  view-transition-name: site-brand;
+}
+::view-transition-group(*) {
+  animation-duration: var(--motion-duration-scene);
+  animation-timing-function: var(--motion-ease-emphasized);
+}
+::view-transition-group(afterglow-art) {
+  overflow: clip;
+}
+/* Page body. Only the stage moves; the page under it holds still, like a curtain over a set:
+   auth-enter shows the login page at once beneath the landing stage, which draws back into the
+   identity side and uncovers the form; auth-leave keeps the login page still while the stage widens
+   over it; console-enter keeps the login page still until the widening stage has covered it. Without
+   the stage morph (`detached`) the bodies cross-fade. */
+:root[data-route-scene^='auth-']::view-transition-old(root) {
+  animation: route-scene-fade-out calc(var(--motion-duration-scene) * 0.35) var(--motion-ease-out) both;
+}
+:root[data-route-scene^='auth-']::view-transition-new(root) {
+  animation: route-scene-fade-in-late var(--motion-duration-scene) var(--motion-ease-out) both;
+}
+:root[data-route-scene='auth-enter']:not([data-route-scene-art='detached'])::view-transition-new(root) {
+  animation: none;
+}
+:root[data-route-scene='auth-leave']::view-transition-old(root) {
+  animation: none;
+}
+:root[data-route-scene='console-enter']::view-transition-old(root) {
+  animation: none;
+}
+:root[data-route-scene='console-enter']::view-transition-new(root) {
+  animation: none;
+  opacity: 0;
+}
+/* Stage picture: the larger picture stays visible, clipped by the moving window. */
+::view-transition-old(afterglow-art),
+::view-transition-new(afterglow-art) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  mix-blend-mode: normal;
+}
+:root[data-route-scene='auth-enter']::view-transition-old(afterglow-art) {
+  animation: none;
+}
+:root[data-route-scene='auth-enter']::view-transition-new(afterglow-art) {
+  animation: route-scene-art-settle var(--motion-duration-scene) linear both;
+}
+:root[data-route-scene='auth-leave']::view-transition-old(afterglow-art),
+:root[data-route-scene='console-enter']::view-transition-old(afterglow-art) {
+  animation: route-scene-art-handoff var(--motion-duration-scene) linear both;
+}
+:root[data-route-scene='auth-leave']::view-transition-new(afterglow-art),
+:root[data-route-scene='console-enter']::view-transition-new(afterglow-art) {
+  animation: none;
+}
+/* Stage parts and the bar: content at its own size (never stretched) while the box travels. */
+::view-transition-old(stage-signature), ::view-transition-new(stage-signature),
+::view-transition-old(stage-motion), ::view-transition-new(stage-motion),
+::view-transition-old(stage-wordmark), ::view-transition-new(stage-wordmark),
+::view-transition-old(stage-lead), ::view-transition-new(stage-lead),
+::view-transition-old(stage-actions), ::view-transition-new(stage-actions),
+::view-transition-old(stage-footer-start), ::view-transition-new(stage-footer-start),
+::view-transition-old(stage-footer-end), ::view-transition-new(stage-footer-end),
+::view-transition-old(site-topbar), ::view-transition-new(site-topbar),
+::view-transition-old(site-brand), ::view-transition-new(site-brand) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+}
+::view-transition-old(site-topbar), ::view-transition-new(site-topbar) {
+  object-position: left top;
+  animation-duration: calc(var(--motion-duration-scene) * 0.6);
+}
+::view-transition-old(site-brand), ::view-transition-new(site-brand) {
+  object-position: left center;
+}
+/* A part only one side has fades where it is: early when leaving, late when arriving. */
+::view-transition-old(stage-signature):only-child, ::view-transition-old(stage-motion):only-child,
+::view-transition-old(stage-wordmark):only-child, ::view-transition-old(stage-lead):only-child,
+::view-transition-old(stage-actions):only-child, ::view-transition-old(stage-footer-start):only-child,
+::view-transition-old(stage-footer-end):only-child {
+  animation: route-scene-fade-out calc(var(--motion-duration-scene) * 0.3) var(--motion-ease-out) both;
+}
+::view-transition-new(stage-signature):only-child, ::view-transition-new(stage-motion):only-child,
+::view-transition-new(stage-wordmark):only-child, ::view-transition-new(stage-lead):only-child,
+::view-transition-new(stage-footer-start):only-child, ::view-transition-new(stage-footer-end):only-child {
+  animation: route-scene-fade-in-late var(--motion-duration-scene) var(--motion-ease-out) both;
+}
+/* The lead changes its words and the action row empties or fills (the empty row keeps its box, so it
+   travels too): the old content leaves early, the new arrives late. */
+::view-transition-old(stage-lead), ::view-transition-old(stage-actions) {
+  animation: route-scene-fade-out calc(var(--motion-duration-scene) * 0.35) var(--motion-ease-out) both;
+}
+::view-transition-new(stage-lead), ::view-transition-new(stage-actions) {
+  animation: route-scene-fade-in-late var(--motion-duration-scene) var(--motion-ease-out) both;
+}
+/* The console entry status runs its own entrance on the live element. */
+:root[data-route-scene='console-enter']::view-transition-new(stage-lead),
+:root[data-route-scene='console-enter']::view-transition-new(stage-actions) {
+  animation: none;
+}
+/* Card (below 1024px, auth scenes) and the leaving panel (console-enter) stay attached to the stage edge. */
+:root[data-route-scene='auth-enter']::view-transition-new(auth-panel) {
+  animation: route-scene-panel-in var(--motion-duration-scene) var(--motion-ease-emphasized) both;
+}
+:root[data-route-scene='auth-leave']::view-transition-old(auth-panel),
+:root[data-route-scene='console-enter']::view-transition-old(auth-panel) {
+  animation: route-scene-panel-out var(--motion-duration-scene) var(--motion-ease-emphasized) both;
+}
+:root {
+  --route-scene-panel-offset: translateX(100%);
+}
+@media (max-width: 1023px) {
+  :root {
+    --route-scene-panel-offset: translateY(100vh);
+  }
+}
+@keyframes route-scene-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes route-scene-fade-in-late {
+  0%, 45% { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes route-scene-art-settle {
+  0%, 78% { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes route-scene-art-handoff {
+  from { opacity: 1; }
+  15%, to { opacity: 0; }
+}
+@keyframes route-scene-panel-in {
+  from { transform: var(--route-scene-panel-offset); }
+  to { transform: none; }
+}
+@keyframes route-scene-panel-out {
+  from { transform: none; }
+  to { transform: var(--route-scene-panel-offset); }
+}
+/* Console entry (ConsoleEntryTransition): the auth form steps aside while the stage widens over it. */
+:root[data-console-entry] [data-route-scene-part='panel'] > * {
+  animation: route-scene-panel-out calc(var(--motion-duration-scene) * 0.6) var(--motion-ease-emphasized) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-duration-fast: 0.01ms;
     --motion-duration-base: 0.01ms;
     --motion-duration-panel: 0.01ms;
     --motion-duration-data: 0.01ms;
-    --motion-duration-status-pulse: 0.01ms;
+    --motion-duration-scene: 0.01ms;
+    --motion-duration-shimmer: 0.01ms;
+    --motion-duration-stagger: 0ms;
     --default-transition-duration: 0.01ms;
     --default-animation-duration: 0.01ms;
   }
@@ -1010,4 +1331,36 @@ body {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
   }
+}
+
+/* Bklit registry variables are private to charts, not a second app theme. */
+@layer components {
+  .bklit-chart {
+    width: 100%;
+    min-width: 0;
+    --chart-1: var(--color-chart-1);
+    --chart-2: var(--color-chart-2);
+    --chart-3: var(--color-chart-3);
+    --chart-4: var(--color-chart-4);
+    --chart-5: var(--color-chart-5);
+    --chart-6: var(--color-chart-6);
+    --chart-background: var(--color-surface-base);
+    --chart-foreground: var(--color-ink-0);
+    --chart-foreground-muted: var(--color-ink-2);
+    --chart-line-primary: var(--color-chart-1);
+    --chart-line-secondary: var(--color-chart-2);
+    --chart-crosshair: var(--color-ink-2);
+    --chart-grid: var(--color-line);
+    --chart-label: var(--color-ink-2);
+    --chart-tooltip-background: var(--color-surface-raised);
+    --chart-tooltip-foreground: var(--color-ink-0);
+    --chart-tooltip-muted: var(--color-ink-2);
+    --border: var(--color-line-2);
+    --background: var(--color-surface-base);
+    --foreground: var(--color-ink-0);
+    --muted: var(--color-surface-sunken);
+    --muted-foreground: var(--color-ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .bklit-chart-plot { position: relative; width: 100%; min-width: 0; }
 }

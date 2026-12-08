@@ -39,18 +39,27 @@ export function taskLabelForTool(toolName: string): string {
 	return humanizeIdentifier(toolName) || t('task.tool');
 }
 
-/** Only task-bearing run stages may be presented as live user activity. */
+/** Labels describe observed executor stages, never private model reasoning. */
 export function taskLabelForStage(stage: RunStage, toolName: string | null): string | null {
 	if (stage === 'tool_execution' && toolName) return t('task.inProgress', { task: taskLabelForTool(toolName) });
 	if (stage === 'awaiting_input') return t('task.awaitingApproval');
-	return null;
+	switch (stage) {
+		case 'queued': return t('task.stageQueued');
+		case 'model_request': return t('task.stageModelRequest');
+		case 'model_response': return t('task.stageModelResponse');
+		case 'response_writing': return t('task.stageResponseWriting');
+		case 'finalizing': return t('task.stageFinalizing');
+		default: return null;
+	}
 }
 
 export function taskLabelForContext(
 	phase: 'compacting' | 'compacted',
-	cause: ContextUpdatedPayload['cause']
+	cause: ContextUpdatedPayload['cause'],
+	running = true
 ): string {
 	const automatic = cause === 'automatic';
+	if (phase === 'compacting' && !running) return t('task.compactionStarted');
 	if (phase === 'compacting') return automatic ? t('task.autoCompacting') : t('task.compacting');
 	return automatic ? t('task.autoCompacted') : t('task.compacted');
 }

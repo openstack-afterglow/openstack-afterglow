@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -17,6 +20,11 @@
 	import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
 	import { executeBulkMutations, partitionBulkIds } from '$lib/utils/bulkActions';
 	import { t } from '$lib/i18n/ns/network-pages';
+	import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import { t as tr } from '$lib/i18n/ns/network-resources';
+	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 
 	function emptyRule(): SecurityGroupRuleDraft {
 		return { direction: 'ingress', protocol: '', port_range_min: '', port_range_max: '', remote_ip_prefix: '', remote_group_id: '', ethertype: 'IPv4' };
@@ -35,21 +43,43 @@
 	let sgError = $state('');
 	let showSgModal = $state(false);
 	let selectedSg = $state<string | null>(null);
+	const ruleViewState = $state<TableViewState>({ sort: null, filters: {} });
 	let addRuleOpen = $state(false);
 	let originalRuleId = $state<string | null>(null);
+	let originalRuleRemoved = $state(false);
 	let targetType = $state<'cidr' | 'group'>('cidr');
 	let ruleForm = $state<SecurityGroupRuleDraft>(emptyRule());
 	let sgCreating = $state(false);
 	let sgCreateError = $state('');
+	let lastCreated = $state<string | null>(null);
 	let projectGeneration = 0;
 	let groupRequest = 0;
 	let quotaRequest = 0;
 	let instanceRequest = 0;
+	let search = $state('');
+	const columns = (): TableColumn<SecurityGroup>[] => [
+		{ key: 'name', label: tr('network.labels.name'), value: row => row.name },
+		{ key: 'description', label: t('securityGroupCreate.description'), value: row => row.description },
+		{ key: 'rules', label: t('securityGroupRules.rulesLabel'), value: row => row.rules.length },
+	];
+	const view = createTableView({ rows: () => securityGroups, columns, search: () => search, searchable: row => [row.id, row.name, row.description ?? ''] });
+	// The default group and Waygate-owned groups cannot be deleted here.
+	const visibleSelectableIds = $derived(new Set(view.rows.filter(row => row.name !== 'default' && !row.waygate_managed).map(row => row.id)));
+	$effect(() => { const ids = visibleSelectableIds; untrack(() => selection.retain(ids)); });
 
-	let selectableIds = $derived(new Set(securityGroups.filter((group) => group.name !== 'default').map((group) => group.id)));
+	let selectableIds = $derived(new Set(securityGroups.filter((group) => group.name !== 'default' && !group.waygate_managed).map((group) => group.id)));
 	let curSg = $derived(securityGroups.find((group) => group.id === selectedSg) ?? null);
 	let canCreateGroup = $derived(quota !== null && (quota.security_group.limit < 0 || quota.security_group.in_use < quota.security_group.limit));
 	let canCreateRule = $derived(quota !== null && (quota.security_group_rule.limit < 0 || quota.security_group_rule.in_use < quota.security_group_rule.limit));
+	let canSaveRule = $derived(quota !== null && (quota.security_group_rule.limit < 0 || quota.security_group_rule.in_use - (originalRuleId && !originalRuleRemoved ? 1 : 0) < quota.security_group_rule.limit));
+
+	function mutationMessage(e: unknown): string {
+		if (e instanceof ApiError && e.code === 'waygate_managed_resource') return t('securityGroups.waygateManagedNote');
+		return e instanceof ApiError ? e.message : String(e);
+	}
+	function waygateManaged(sgId: string): boolean {
+		return !!securityGroups.find((group) => group.id === sgId)?.waygate_managed;
+	}
 
 	async function fetchSecurityGroups(opts?: { refresh?: boolean }) {
 		const project = $auth.projectId;
@@ -61,7 +91,6 @@
 			securityGroups = groups;
 			sgError = '';
 			if (selection.count > 0) selection.retain(groups.map((group) => group.id));
-			if (selectedSg && !groups.some((group) => group.id === selectedSg)) selectedSg = null;
 			if (!selectedSg && groups.length > 0 && window.matchMedia('(min-width: 768px)').matches) selectedSg = groups[0].id;
 		} catch (e) {
 			if (generation === projectGeneration && request === groupRequest) sgError = e instanceof ApiError ? t('securityGroups.loadStatusFailed', { status: e.status, message: e.message }) : t('securityGroups.loadFailed');
@@ -106,7 +135,7 @@
 	async function refreshResources(opts?: { refresh?: boolean }) {
 		const previousSelection = selectedSg;
 		await Promise.all([fetchSecurityGroups(opts), fetchQuota()]);
-		if (selectedSg && selectedSg === previousSelection) await fetchInstances(selectedSg);
+		if (selectedSg && selectedSg === previousSelection && securityGroups.some(group => group.id === selectedSg)) await fetchInstances(selectedSg);
 	}
 
 	async function forceRefresh() {
@@ -156,12 +185,13 @@
 		sgCreating = true;
 		sgCreateError = '';
 		try {
-			await api.post('/api/v1/security-groups', form, $auth.token ?? undefined, $auth.projectId ?? undefined);
+			const created = await api.post<SecurityGroup>('/api/v1/security-groups', form, $auth.token ?? undefined, $auth.projectId ?? undefined);
+			lastCreated = created.id;
 			showSgModal = false;
 			await refreshResources();
 			return true;
 		} catch (e) {
-			sgCreateError = e instanceof ApiError ? e.message : t('securityGroups.createFailed');
+			sgCreateError = e instanceof ApiError ? mutationMessage(e) : t('securityGroups.createFailed');
 			return false;
 		} finally {
 			sgCreating = false;
@@ -169,25 +199,28 @@
 	}
 
 	async function deleteSecurityGroup(sgId: string, name: string) {
-		if (!await confirmDialog(t('securityGroups.deleteConfirm', { name }))) return;
+		if (waygateManaged(sgId) || !await confirmDialog(t('securityGroups.deleteConfirm', { name }))) return;
 		try {
 			await api.delete(`/api/v1/security-groups/${sgId}`, $auth.token ?? undefined, $auth.projectId ?? undefined);
 			if (selectedSg === sgId) selectedSg = null;
 			await refreshResources();
 		} catch (e) {
-			toast.error(t('securityGroups.deleteFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('securityGroups.deleteFailed', { message: mutationMessage(e) }));
 		}
 	}
 
 	function startAddRule() {
+		if (sgCreating || curSg?.waygate_managed) return;
 		ruleForm = emptyRule();
 		targetType = 'cidr';
 		originalRuleId = null;
+		originalRuleRemoved = false;
 		sgCreateError = '';
 		addRuleOpen = true;
 	}
 
 	function editRule(rule: SecurityGroupRule) {
+		if (sgCreating || curSg?.waygate_managed) return;
 		ruleForm = {
 			direction: rule.direction,
 			protocol: rule.protocol ?? '',
@@ -199,6 +232,7 @@
 		};
 		targetType = rule.remote_group_id ? 'group' : 'cidr';
 		originalRuleId = rule.id;
+		originalRuleRemoved = false;
 		sgCreateError = '';
 		addRuleOpen = true;
 	}
@@ -206,6 +240,7 @@
 	function cancelAddRule() {
 		addRuleOpen = false;
 		originalRuleId = null;
+		originalRuleRemoved = false;
 		sgCreateError = '';
 	}
 
@@ -213,8 +248,28 @@
 		return /^[0-9]+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535;
 	}
 
-	async function addSgRule(sgId: string) {
-		if (!canCreateRule) { sgCreateError = t('securityGroups.ruleQuotaRequired'); return; }
+	function cidrVersion(value: string): 'IPv4' | 'IPv6' | null {
+		const [address, prefix, ...extra] = value.split('/');
+		if (extra.length > 0) return null;
+		const ipv4 = (ip: string) => /^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/.test(ip) && ip.split('.').every((part) => Number(part) <= 255);
+		if (ipv4(address)) {
+			if (prefix === undefined || (/^[0-9]+$/.test(prefix) && Number(prefix) <= 32)) return 'IPv4';
+			if (ipv4(prefix)) {
+				const mask = prefix.split('.').reduce((bits, part) => (bits << 8) | Number(part), 0) >>> 0;
+				const inverse = ~mask >>> 0;
+				if ((inverse & (inverse + 1)) === 0 || (mask & (mask + 1)) === 0) return 'IPv4';
+			}
+			return null;
+		}
+		if (!/^[0-9a-f:.]+$/i.test(address) || !address.includes(':') || (prefix !== undefined && (!/^[0-9]+$/.test(prefix) || Number(prefix) > 128))) return null;
+		try { new URL(`http://[${address}]/`); return 'IPv6'; }
+		catch { return null; }
+	}
+
+	async function saveSgRule(sgId: string) {
+		if (sgCreating || waygateManaged(sgId)) return;
+		if (!canSaveRule) { sgCreateError = t('securityGroups.ruleQuotaRequired'); return; }
+		const original = securityGroups.find((group) => group.id === sgId)?.rules.find((rule) => rule.id === originalRuleId);
 		const body: Record<string, unknown> = { direction: ruleForm.direction, ethertype: ruleForm.ethertype };
 		if (ruleForm.protocol) body.protocol = ruleForm.protocol;
 		if (ruleForm.protocol === 'tcp' || ruleForm.protocol === 'udp') {
@@ -225,6 +280,13 @@
 				return;
 			}
 			if (min) { body.port_range_min = Number(min); body.port_range_max = max ? Number(max) : Number(min); }
+		} else if (original && ruleForm.protocol === original.protocol) {
+			if (original.port_range_min !== null) body.port_range_min = original.port_range_min;
+			if (original.port_range_max !== null) body.port_range_max = original.port_range_max;
+		}
+		if (ruleForm.remote_group_id && ruleForm.remote_ip_prefix.trim()) {
+			sgCreateError = t('securityGroups.remoteTargetConflict');
+			return;
 		}
 		if (targetType === 'group') {
 			if (!ruleForm.remote_group_id || !securityGroups.some((group) => group.id === ruleForm.remote_group_id)) {
@@ -234,40 +296,87 @@
 			body.remote_group_id = ruleForm.remote_group_id;
 		} else {
 			body.remote_ip_prefix = ruleForm.remote_ip_prefix.trim() || (ruleForm.ethertype === 'IPv6' ? '::/0' : '0.0.0.0/0');
+			const version = cidrVersion(body.remote_ip_prefix as string);
+			if (!version) { sgCreateError = t('securityGroups.invalidCidr'); return; }
+			if (version !== ruleForm.ethertype) { sgCreateError = t('securityGroups.cidrVersionMismatch'); return; }
 		}
+		const editingRuleId = originalRuleId;
+		const originalBody = original ? {
+			direction: original.direction, ethertype: original.ethertype, protocol: original.protocol,
+			port_range_min: original.port_range_min, port_range_max: original.port_range_max,
+			remote_group_id: original.remote_group_id,
+			remote_ip_prefix: original.remote_group_id ? null : original.remote_ip_prefix ?? (original.ethertype === 'IPv6' ? '::/0' : '0.0.0.0/0'),
+		} : null;
+		if (originalBody && !originalRuleRemoved && Object.entries(originalBody).every(([key, value]) => value === (body[key] ?? null))) {
+			cancelAddRule();
+			return;
+		}
+		const missing = !!editingRuleId && !originalRuleRemoved && !original;
+		const token = $auth.token ?? undefined;
+		const project = $auth.projectId ?? undefined;
+		const generation = projectGeneration;
+		let removed = originalRuleRemoved;
+		const removeFirst = !!editingRuleId && !removed && !missing && !canCreateRule;
+		let created = false;
 		sgCreating = true;
 		sgCreateError = '';
 		try {
-			await api.post(`/api/v1/security-groups/${sgId}/rules`, body, $auth.token ?? undefined, $auth.projectId ?? undefined);
-			cancelAddRule();
-			await refreshResources();
+			if (removeFirst) {
+				await api.delete(`/api/v1/security-groups/${sgId}/rules/${editingRuleId}`, token, project);
+				removed = true;
+				if (generation === projectGeneration && selectedSg === sgId) originalRuleRemoved = true;
+			}
+			await api.post(`/api/v1/security-groups/${sgId}/rules`, body, token, project);
+			created = true;
+			if (editingRuleId && !removed && !missing) await api.delete(`/api/v1/security-groups/${sgId}/rules/${editingRuleId}`, token, project);
+			if (generation === projectGeneration) {
+				if (selectedSg === sgId) cancelAddRule();
+				await refreshResources({ refresh: true });
+			}
 		} catch (e) {
-			sgCreateError = e instanceof ApiError ? e.message : t('securityGroups.addRuleFailed');
+			if (removed && originalBody) {
+				try {
+					const restored = await api.post<SecurityGroupRule>(`/api/v1/security-groups/${sgId}/rules`, originalBody, token, project);
+					removed = false;
+					if (generation === projectGeneration && selectedSg === sgId) {
+						originalRuleId = restored.id;
+						originalRuleRemoved = false;
+					}
+				} catch { /* Report the lost-rule state below; never present a failed restore as success. */ }
+			}
+			const message = mutationMessage(e);
+			const failure = editingRuleId
+				? t(created ? 'securityGroups.removeReplacedRuleFailed' : removed ? 'securityGroups.replaceRuleFailed' : 'securityGroups.saveRuleFailed', { message })
+				: e instanceof ApiError ? mutationMessage(e) : t('securityGroups.addRuleFailed');
+			if (generation === projectGeneration) {
+				if (created && selectedSg === sgId) cancelAddRule();
+				if (removed || originalBody || created) await refreshResources({ refresh: true });
+			}
+			if (generation === projectGeneration && selectedSg === sgId) sgCreateError = failure;
+			else toast.error(failure);
 		} finally {
 			sgCreating = false;
 		}
 	}
 
 	async function deleteSgRule(sgId: string, ruleId: string): Promise<boolean> {
+		if (waygateManaged(sgId)) return false;
 		try {
 			await api.delete(`/api/v1/security-groups/${sgId}/rules/${ruleId}`, $auth.token ?? undefined, $auth.projectId ?? undefined);
-			if (originalRuleId === ruleId) originalRuleId = null;
+			if (originalRuleId === ruleId) cancelAddRule();
 			await refreshResources();
 			return true;
 		} catch (e) {
-			toast.error(t('securityGroups.deleteRuleFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('securityGroups.deleteRuleFailed', { message: mutationMessage(e) }));
 			return false;
 		}
 	}
 
-	async function removeOriginalRule(sgId: string) {
-		if (!originalRuleId) return;
-		if (!await confirmDialog(t('securityGroups.removeOriginalConfirm'))) return;
-		await deleteSgRule(sgId, originalRuleId);
-	}
 
+	const viewOwner = $derived(sessionScopeKey($auth));
 	$effect(() => {
-		const pid = $auth.projectId;
+		viewOwner;
+		const pid = untrack(() => $auth.projectId);
 		untrack(() => {
 			projectGeneration++;
 			groupRequest++;
@@ -278,6 +387,7 @@
 			instances = [];
 			selectedSg = null;
 			selection.clear();
+			search = ''; view.reset();
 			cancelAddRule();
 			loading = !!pid;
 			if (pid) void refreshResources();
@@ -285,9 +395,12 @@
 	});
 
 	$effect(() => {
-		const pid = $auth.projectId;
+		viewOwner;
+		const pid = untrack(() => $auth.projectId);
 		const id = selectedSg;
 		untrack(() => {
+			ruleViewState.sort = null;
+			ruleViewState.filters = {};
 			instanceRequest++;
 			instances = [];
 			instancesError = '';
@@ -298,11 +411,12 @@
 	});
 </script>
 
-<div class="bulk-selection-page p-4 md:p-6">
+<PageShell class="bulk-selection-page">
 	<PageHeader breadcrumb={t('securityGroups.breadcrumb')} title={t('securityGroups.title')}>
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} {refreshing} onManualRefresh={forceRefresh} />
-			<button type="button" onclick={() => { showSgModal = true; sgCreateError = ''; }} disabled={!canCreateGroup} title={!canCreateGroup ? t('securityGroups.quotaUnavailable') : undefined} class="bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm px-4 py-2 rounded-lg transition-colors disabled:opacity-50">{t('securityGroups.create')}</button>
+			<TutorialStartButton tour="security-groups" compactOnMobile />
+			<button type="button" data-tour="security-groups-create-open" onclick={() => { showSgModal = true; sgCreateError = ''; }} disabled={!canCreateGroup} title={!canCreateGroup ? t('securityGroups.quotaUnavailable') : undefined} class="bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm px-4 py-2 rounded-lg transition-colors disabled:opacity-50">{t('securityGroups.create')}</button>
 		{/snippet}
 	</PageHeader>
 
@@ -310,26 +424,34 @@
 		{#if quota}
 			<div class="bg-surface-base border border-line rounded-lg p-3"><QuotaBar label={t('securityGroups.groupQuota')} used={quota.security_group.in_use} limit={quota.security_group.limit} size="sm" /></div>
 			<div class="bg-surface-base border border-line rounded-lg p-3"><QuotaBar label={t('securityGroups.ruleQuota')} used={quota.security_group_rule.in_use} limit={quota.security_group_rule.limit} size="sm" /></div>
+		{:else if quotaError}
+			<p role="alert" class="text-sm text-ink-2 sm:col-span-2">{t('securityGroups.quotaError', { message: quotaError })}</p>
 		{:else}
-			<p role={quotaError ? 'alert' : undefined} class="text-sm text-ink-2 sm:col-span-2">{quotaError ? t('securityGroups.quotaError', { message: quotaError }) : t('securityGroups.quotaLoading')}</p>
+			<div class="sm:col-span-2"><LoadingState variant="section" label={t('securityGroups.quotaLoading')}  /></div>
 		{/if}
 	</div>
+	<RegexSearch id="security-group-search" bind:value={search} />
+	<TableViewControls {view} class="" />
+	{#if securityGroups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 	{#if sgError}<p role="alert" class="text-sm text-state-danger-text mb-4">{sgError}</p>{/if}
+	<div data-tour="security-groups-list">
 	{#if loading}
-		<LoadingSkeleton variant="table" rows={5} />
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('securityGroups.title') })} />
 	{:else if securityGroups.length === 0}
 		<div class="text-center py-20 text-ink-2"><div class="text-lg">{t('securityGroups.empty')}</div></div>
 	{:else}
 		<div class="security-group-workspace">
 			<div class="security-group-list">
-				<SecurityGroupList groups={securityGroups} bind:selectedSg selectedIds={selection.ids} {selectableIds} selectionDisabled={busy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} />
+				<SecurityGroupList groups={view.rows} bind:selectedSg highlightId={lastCreated} selectedIds={selection.ids} selectableIds={visibleSelectableIds} selectionDisabled={busy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(visibleSelectableIds)} />
 			</div>
 			{#if curSg}
 				<SecurityGroupRulesPanel
-					group={curSg} groups={securityGroups} {instances} {instancesError} {instancesLoading}
-					{addRuleOpen} {originalRuleId} addingRule={sgCreating} canAddRule={canCreateRule} addError={sgCreateError} bind:ruleForm bind:targetType
+					viewState={ruleViewState}
+					group={curSg} groups={securityGroups} {instances} {instancesError} {instancesLoading} highlightDelete={curSg.id === lastCreated}
+					{addRuleOpen} {originalRuleId} addingRule={sgCreating} canSaveRule={canSaveRule} addError={sgCreateError} bind:ruleForm bind:targetType
+					requiresRemovalFirst={originalRuleId !== null && !originalRuleRemoved && quota !== null && !canCreateRule && curSg.rules.some((rule) => rule.id === originalRuleId)}
 					onStartAdd={startAddRule} onEditRule={editRule} onCancelAdd={cancelAddRule}
-					onAddRule={() => addSgRule(curSg!.id)} onRemoveOriginal={() => removeOriginalRule(curSg!.id)}
+					onSaveRule={() => saveSgRule(curSg!.id)}
 					onDeleteRule={async (id) => { await deleteSgRule(curSg!.id, id); }}
 					onDeleteGroup={() => deleteSecurityGroup(curSg!.id, curSg!.name)}
 					onSelectGroup={(id) => { if (securityGroups.some((group) => group.id === id)) selectedSg = id; }}
@@ -340,7 +462,8 @@
 			{/if}
 		</div>
 	{/if}
-</div>
+	</div>
+</PageShell>
 
 <BulkSelectionOverlay count={selection.count} ariaLabel={t('securityGroups.bulkActions')} actions={[{ key: 'delete', label: t('securityGroups.delete'), tone: 'danger', disabled: partitionBulkIds(selection.ids, selectableIds).eligible.length === 0, onAction: bulkDeleteGroups }]} {busy} onClear={() => selection.clear()} />
 <SecurityGroupCreateModal bind:open={showSgModal} creating={sgCreating} error={sgCreateError} onCreate={createSecurityGroup} />

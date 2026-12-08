@@ -16,7 +16,7 @@ from sqlalchemy import (
     Index,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.mysql import MEDIUMTEXT
+from sqlalchemy.dialects.mysql import DATETIME, MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -39,7 +39,7 @@ class McpOwnerLock(Base):
 
 
 class McpDelegatedGrant(Base):
-    """Server-held, project-fixed Keystone application-credential delegation."""
+    """Server-held delegated authority with an immutable approved-project snapshot."""
 
     __tablename__ = "mcp_delegated_grants"
 
@@ -50,28 +50,65 @@ class McpDelegatedGrant(Base):
     display_name: Mapped[str] = mapped_column(VARCHAR(100), nullable=False)
     source: Mapped[str] = mapped_column(VARCHAR(20), nullable=False)
     access_level: Mapped[str] = mapped_column(VARCHAR(10), nullable=False)
+    project_scope: Mapped[str] = mapped_column(VARCHAR(20), nullable=False, default="current", server_default="current")
+    approved_projects: Mapped[list | None] = mapped_column(JSON)
+    oauth_ongoing: Mapped[bool] = mapped_column(BOOLEAN, nullable=False, default=False, server_default="0")
+    issued_role_ceiling: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(VARCHAR(10), nullable=False, default="pending")
     application_credential_id: Mapped[str | None] = mapped_column(VARCHAR(128))
     credential_ciphertext: Mapped[str | None] = mapped_column(MEDIUMTEXT)
     credential_epoch: Mapped[int] = mapped_column(BIGINT, nullable=False, default=1)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql").with_variant(DATETIME(fsp=6), "mariadb")
+    )
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cleanup_pending: Mapped[bool] = mapped_column(BOOLEAN, nullable=False, default=False)
     cleanup_last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     orphan_recovery_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     orphan_recovery_nonce: Mapped[str | None] = mapped_column(CHAR(36))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    client_observations: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
     __table_args__ = (
-        CheckConstraint("source IN ('personal_token', 'oauth')", name="chk_mcp_grant_source"),
+        CheckConstraint("source IN ('personal_token', 'oauth', 'lumen')", name="chk_mcp_grant_source"),
         CheckConstraint("access_level IN ('read', 'manage')", name="chk_mcp_grant_access"),
+        CheckConstraint("project_scope IN ('current', 'selected', 'all')", name="chk_mcp_grant_project_scope"),
         CheckConstraint("status IN ('pending', 'active', 'revoked', 'expired')", name="chk_mcp_grant_status"),
+        CheckConstraint(
+            "expires_at IS NOT NULL OR source = 'personal_token' OR (source = 'oauth' AND oauth_ongoing = 1)",
+            name="chk_mcp_grant_expiry",
+        ),
+        CheckConstraint(
+            "oauth_ongoing = 0 OR (source = 'oauth' AND expires_at IS NULL "
+            "AND COALESCE(LOWER(JSON_TYPE(issued_role_ceiling)) = 'object', 0))",
+            name="chk_mcp_grant_ongoing",
+        ),
         Index("idx_mcp_grants_owner_status", "owner_user_id", "owner_project_id", "status"),
         Index("idx_mcp_grants_expiry", "expires_at", "status"),
     )
+
+
+class McpProjectCredential(Base):
+    """Restricted project credentials beyond the grant's original home credential.
+
+    Rows are reserved before Keystone I/O so ambiguous or partial creation remains
+    recoverable by deterministic name. Secrets are bound to grant/user/project.
+    """
+
+    __tablename__ = "mcp_project_credentials"
+
+    grant_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("mcp_delegated_grants.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    upstream_credential_name: Mapped[str] = mapped_column(VARCHAR(128), nullable=False, unique=True)
+    application_credential_id: Mapped[str | None] = mapped_column(VARCHAR(128))
+    credential_ciphertext: Mapped[str | None] = mapped_column(MEDIUMTEXT)
+    cleanup_pending: Mapped[bool] = mapped_column(BOOLEAN, nullable=False, default=True, server_default="1")
 
 
 class McpPersonalToken(Base):
@@ -93,14 +130,14 @@ class McpPersonalToken(Base):
 
 
 class McpLumenSelection(Base):
-    """Exactly one selected active personal-token grant per user/project."""
+    """Active personal-token or internal Lumen grants enabled for Lumen, several per user/project."""
 
     __tablename__ = "mcp_lumen_selections"
 
     owner_user_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
     owner_project_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
     grant_id: Mapped[str] = mapped_column(
-        CHAR(36), ForeignKey("mcp_delegated_grants.id", ondelete="RESTRICT"), nullable=False
+        CHAR(36), ForeignKey("mcp_delegated_grants.id", ondelete="RESTRICT"), primary_key=True, nullable=False
     )
     selected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
@@ -190,7 +227,10 @@ class McpOAuthToken(Base):
     resource: Mapped[str] = mapped_column(VARCHAR(2048), nullable=False)
     scopes: Mapped[list] = mapped_column(JSON, nullable=False)
     generation: Mapped[int] = mapped_column(BIGINT, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql").with_variant(DATETIME(fsp=6), "mariadb"),
+        nullable=True,
+    )
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -198,6 +238,7 @@ class McpOAuthToken(Base):
 
     __table_args__ = (
         CheckConstraint("token_type IN ('access', 'refresh')", name="chk_mcp_oauth_token_type"),
+        CheckConstraint("expires_at IS NOT NULL OR token_type = 'refresh'", name="chk_mcp_oauth_token_expiry"),
         Index("idx_mcp_oauth_tokens_family", "family_id", "token_type", "generation"),
         Index("idx_mcp_oauth_tokens_expiry", "expires_at", "token_type"),
     )

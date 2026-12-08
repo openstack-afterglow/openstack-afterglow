@@ -18,9 +18,11 @@ afterglow_backend_image_ref: "{{ 'afterglow-local/backend:' ~ (afterglow_source_
 afterglow_frontend_image_ref: "{{ 'afterglow-local/frontend:' ~ (afterglow_source_version | truncate(12, True, '')) if (afterglow_source_mode | bool) else (afterglow_frontend_image ~ ':' ~ afterglow_image_tag) }}"
 afterglow_worker_image_ref: "{{ 'afterglow-local/worker:' ~ (afterglow_source_version | truncate(12, True, '')) if (afterglow_source_mode | bool) else (afterglow_worker_image ~ ':' ~ afterglow_image_tag) }}"
 
-# Zun workload image for the browser Cloud Shell. Production deployments must
-# pin the published multi-architecture manifest by digest.
-afterglow_cloud_shell_image: ""
+# Zun workload default; enabled deployments freeze this tag to a digest before
+# validation and runtime rendering through the canonical image resolver.
+afterglow_cloud_shell_image: "ghcr.io/openstack-afterglow/openstack-client:slim"
+afterglow_cloud_shell_image_pull_policy: ""
+afterglow_cloud_shell_registry_id: ""
 
 # ── 토글 (DMSLab 기본: backend/frontend만 활성화) ────────────────────────────
 enable_afterglow: "no"
@@ -28,6 +30,10 @@ enable_afterglow_backend: "{{ enable_afterglow }}"
 enable_afterglow_frontend: "{{ enable_afterglow }}"
 enable_afterglow_notion_worker: "no"
 
+
+# Host IOMMU and GPU VFIO setup is opt-in and runs only from bootstrap-servers.
+# CPU vendor and Nova-approved PCI specs are detected on each compute host.
+afterglow_iommu_enabled: false
 # ── 사전조건 실행 여부 ────────────────────────────────────────────────────────
 afterglow_run_preconditions: true
 
@@ -41,12 +47,22 @@ afterglow_runtime_config_dir: "{{ afterglow_config_dir }}/generated"
 afterglow_operator_config_source: "{{ afterglow_config_dir }}/backend/afterglow.conf"
 afterglow_operator_frontend_config_source: "{{ afterglow_config_dir }}/frontend/afterglow.conf"
 afterglow_generated_config_name: "afterglow.generated.conf"
-afterglow_operator_config_name: "afterglow.operator.generated.conf"
-afterglow_kolla_config_name: "afterglow.zz-kolla.generated.conf"
-afterglow_operator_config_staging_path: "/tmp/{{ afterglow_operator_config_name }}.sanitized"
-afterglow_operator_frontend_config_name: "afterglow.frontend.operator.generated.conf"
-afterglow_operator_frontend_config_staging_path: "/tmp/{{ afterglow_operator_frontend_config_name }}.projected"
 afterglow_frontend_config_name: "afterglow.frontend.generated.conf"
+# Closed sanitized observation only; never bind controller Nova configuration.
+afterglow_nova_pci_alias_snapshot_dir: "{{ afterglow_runtime_config_dir }}/nova-pci-aliases"
+afterglow_nova_pci_alias_snapshot_path: "{{ afterglow_nova_pci_alias_snapshot_dir }}/aliases.json"
+
+# The ingestion key is server-only and must match the backend protected TOML
+# traffic_analytics.frontend_ingest_key. Keep it in a protected secrets override.
+afterglow_traffic_analytics_ingest_key: ""
+afterglow_traffic_analytics_ingest_url: "http://{{ afterglow_backend_listen_address }}:{{ afterglow_backend_listen_port }}/api/v1/monitoring/traffic/events"
+# Adapter ADDRESS_HEADER stays unset: getClientAddress must remain the socket peer.
+afterglow_traffic_analytics_peer_is_socket: true
+# Deploy a checksum-pinned complete offline country DB at this operator-owned path.
+afterglow_traffic_analytics_geoip_mmdb_source: ""
+afterglow_traffic_analytics_geoip_mmdb_sha256: ""
+afterglow_traffic_analytics_geoip_mmdb_runtime_path: "{{ afterglow_runtime_config_dir }}/traffic-country.mmdb"
+afterglow_traffic_analytics_geoip_mmdb_path: "/etc/afterglow/geoip/country.mmdb"
 
 # ── 로그 디렉토리 소유권 ──────────────────────────────────────────────────────
 afterglow_log_owner_uid: 1000
@@ -60,15 +76,20 @@ afterglow_frontend_port: 3080
 afterglow_backend_listen_address: "{{ 'api' | kolla_address(inventory_hostname) }}"
 afterglow_frontend_listen_address: "{{ 'api' | kolla_address(inventory_hostname) }}"
 afterglow_backend_listen_port: 18000
+afterglow_backend_workers: 1
 afterglow_frontend_listen_port: 18081
+
+# Host networking must trust only actual HAProxy peers, not every caller.
+# Override for operator-managed ingress outside the loadbalancer inventory.
+afterglow_backend_forwarded_allow_ips: "127.0.0.1,::1{% for host in groups['loadbalancer'] %},{{ 'api' | kolla_address(host) }}{% endfor %}"
 
 # ── URL 및 엔드포인트 ────────────────────────────────────────────────────────
 afterglow_public_api_base: "{{ internal_protocol | default('http') }}://{{ kolla_internal_fqdn | default(kolla_internal_vip_address) }}:{{ afterglow_backend_port }}"
 afterglow_openstack_interface: "{{ openstack_interface | default('internal') }}"
 afterglow_public_endpoint_url: "{{ public_protocol | default('https') }}://{{ kolla_external_fqdn | default('localhost') }}"
 # Optional Kolla external-VIP route. The plugin-owned fragment receives the
-# public host and dispatches /api/ to the API backend and all other paths to
-# the frontend backend without modifying Kolla's stock HAProxy templates.
+# public host and dispatches /api/, /mcp and discovery to the API backend;
+# other paths go to the frontend without modifying stock HAProxy templates.
 afterglow_public_haproxy_enabled: false
 afterglow_public_haproxy_fqdn: ""
 afterglow_public_haproxy_router_port: 18082
@@ -82,13 +103,13 @@ afterglow_database_admin_user: "{{ database_user }}"
 afterglow_database_admin_password: "{{ database_password }}"
 afterglow_database_name: "afterglow"
 afterglow_database_user: "afterglow"
-afterglow_database_url: "mysql+aiomysql://{{ afterglow_database_user }}:{{ afterglow_database_password }}@{{ afterglow_database_address }}:{{ afterglow_database_port }}/{{ afterglow_database_name }}"
+afterglow_database_url: "mysql+aiomysql://{{ afterglow_database_user | urlencode | replace('/', '%2F') }}:{{ afterglow_database_password | default('') | urlencode | replace('/', '%2F') }}@{{ afterglow_database_address }}:{{ afterglow_database_port }}/{{ afterglow_database_name }}"
 
 afterglow_valkey_host: "{{ 'api' | kolla_address(groups['valkey'][0]) }}"
 afterglow_valkey_port: "{{ valkey_server_port }}"
 afterglow_valkey_password: "{{ valkey_master_password | default('') }}"
 afterglow_redis_db_index: 5
-afterglow_redis_url: "redis://default:{{ afterglow_valkey_password }}@{{ afterglow_valkey_host }}:{{ afterglow_valkey_port }}/{{ afterglow_redis_db_index }}"
+afterglow_redis_url: "redis://default:{{ afterglow_valkey_password | urlencode | replace('/', '%2F') }}@{{ afterglow_valkey_host }}:{{ afterglow_valkey_port }}/{{ afterglow_redis_db_index }}"
 afterglow_sentinel_enabled: true
 afterglow_sentinel_master_name: "{{ valkey_sentinel_monitor_name }}"
 afterglow_sentinel_hosts: "{% for host in groups['valkey'] %}{{ 'api' | kolla_address(host) }}:{{ valkey_sentinel_port }}{{ ',' if not loop.last else '' }}{% endfor %}"
@@ -109,8 +130,8 @@ afterglow_openstack_cacert: "{{ openstack_cacert | default('') }}"
 # The dedicated project and its network, router, and security groups are
 # operator-owned. This role resolves and validates them but never creates or
 # deletes them. An empty network ID lets the backend select the dedicated
-# project's default external-connected network; the security group defaults
-# to that project's own "default" group and its existing rules.
+# project's default external-connected network; the selected security group must
+# have no ingress/remote-group rules (ordinary default ingress is rejected).
 afterglow_cloud_shell_project_name: "afterglow-cloud-shell"
 afterglow_cloud_shell_project_id: ""
 afterglow_cloud_shell_network_id: ""
@@ -121,6 +142,8 @@ afterglow_cloud_shell_volume_type: ""
 afterglow_cloud_shell_home_size_gib: 5
 afterglow_cloud_shell_cpu: 1.0
 afterglow_cloud_shell_memory_mib: 1024
+# Keep identical to the native extension deny list on every eligible compute.
+afterglow_cloud_shell_blocked_cidrs: ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"]
 afterglow_cloud_shell_idle_timeout_seconds: 1200
 afterglow_cloud_shell_max_session_seconds: 3600
 afterglow_cloud_shell_ticket_ttl_seconds: 60
@@ -184,12 +207,16 @@ afterglow_service_waygate_enabled: true
 afterglow_service_palimpsest_enabled: false
 afterglow_service_chat_enabled: true
 afterglow_service_mcp_enabled: true
+# Native default; exact operator TOML keys take precedence, including empty URL.
+afterglow_mcp_public_url: ""
+# Package routes need a trusted URL; use the explicitly configured Hub public endpoint.
+# Empty keeps the detailed operator TOML authoritative; there is no catalog fallback.
+afterglow_service_palimpsest_internal_url: "{{ palimpsest_public_endpoint_url | default('') }}"
 # Shared only with the Lumen workload for the internal delegated-MCP bridge.
 afterglow_lumen_mcp_service_token: ""
-# K3s internal API credentials remain empty until supplied by the operator
-# secrets layer. Prechecks reject empty values before any container restart.
+# The K3s GPU admission credential remains empty until supplied by the operator
+# secrets layer. Prechecks reject an empty value before any container restart.
 afterglow_k3s_gpu_admission_token: ""
-afterglow_k3s_provisioning_token: ""
 
 # ── GHCR imagePullSecret ──────────────────────────────────────────────────────
 afterglow_image_pull_secret_b64: ""
@@ -202,21 +229,24 @@ afterglow_services:
     enabled: "{{ enable_afterglow_backend | bool }}"
     image: "{{ afterglow_backend_image_ref }}"
     network_mode: host
-    command: ["uvicorn", "app.main:app", "--host", "{{ afterglow_backend_listen_address }}", "--port", "{{ afterglow_backend_listen_port | string }}"]
+    command: ["uvicorn", "app.middleware.traffic_address:create_app", "--factory", "--host", "{{ afterglow_backend_listen_address }}", "--port", "{{ afterglow_backend_listen_port | string }}", "--workers", "{{ afterglow_backend_workers | string }}", "--no-proxy-headers"]
     restart_policy: unless-stopped
     groups: ["0"]
     volumes: >-
       {{
         [
           afterglow_runtime_config_dir ~ '/' ~ afterglow_generated_config_name ~ ':/app/afterglow.conf:ro',
-          afterglow_runtime_config_dir ~ '/' ~ afterglow_operator_config_name ~ ':/app/' ~ afterglow_operator_config_name ~ ':ro',
-          afterglow_runtime_config_dir ~ '/' ~ afterglow_kolla_config_name ~ ':/app/' ~ afterglow_kolla_config_name ~ ':ro',
+          afterglow_nova_pci_alias_snapshot_dir ~ ':/app/nova-pci-aliases:ro',
           'kolla_logs:/var/log/kolla/'
         ] + (
           [
             afterglow_rbd_conf_source ~ ':/etc/ceph/ceph.conf:ro',
             afterglow_rbd_keyring_source ~ ':/etc/ceph/ceph.client.afterglow-rbd.keyring:ro'
           ] if afterglow_rbd_conf_source and afterglow_rbd_keyring_source else []
+        ) + (
+          [
+            afterglow_traffic_analytics_geoip_mmdb_runtime_path ~ ':' ~ afterglow_traffic_analytics_geoip_mmdb_path ~ ':ro'
+          ] if afterglow_traffic_analytics_geoip_mmdb_source else []
         )
       }}
     healthcheck:
@@ -235,6 +265,8 @@ afterglow_services:
         frontend_http_extra:
           - "option forwardfor"
         backend_http_extra:
+          - "http-request set-log-level silent if { path_beg /api/v1/auth/ }"
+          - "http-request set-log-level silent if { path /api/v1/cloud-shell/ws }"
           - "option httpchk GET /api/v1/health"
           - "http-check expect status 200"
   afterglow-frontend:
@@ -264,6 +296,7 @@ afterglow_services:
         frontend_http_extra:
           - "option forwardfor"
         backend_http_extra:
+          - "http-request set-log-level silent if { path_beg /auth/callback /recover/ /registrations/ /invitations/ }"
           - "option httpchk GET /"
           - "http-check expect status 200"
   afterglow-notion-worker:
@@ -277,47 +310,27 @@ afterglow_services:
     groups: ["0"]
     volumes:
       - "{{ afterglow_runtime_config_dir }}/{{ afterglow_generated_config_name }}:/app/afterglow.conf:ro"
-      - "{{ afterglow_runtime_config_dir }}/{{ afterglow_operator_config_name }}:/app/{{ afterglow_operator_config_name }}:ro"
-      - "{{ afterglow_runtime_config_dir }}/{{ afterglow_kolla_config_name }}:/app/{{ afterglow_kolla_config_name }}:ro"
       - "kolla_logs:/var/log/kolla/"
 
 
-# Keep runtime environments outside afterglow_services. Kolla's generic
-# HAProxy tasks print service-map items, so embedding credentials there would
-# expose them in normal Ansible output.
+# Keep runtime environments outside afterglow_services: Kolla's generic HAProxy
+# tasks print service-map items. Settings come from protected effective TOML;
+# only launcher-owned proxy trust belongs in the backend environment.
 afterglow_service_environments:
   afterglow-backend:
-    DATABASE_URL: "{{ afterglow_database_url }}"
-    REDIS_URL: "{{ afterglow_redis_url }}"
-    OS_PASSWORD: "{{ afterglow_admin_keystone_password }}"
-    OS_INTERFACE: "{{ afterglow_openstack_interface }}"
-    SECRET_KEY: "{{ afterglow_secret_key }}"
-    PUBLIC_API_BASE: "{{ afterglow_public_api_base }}"
-    ORIGIN: "{{ afterglow_public_endpoint_url }}"
-    K3S_KUBECONFIG_ENCRYPTION_KEY: "{{ afterglow_kubeconfig_encryption_key }}"
-    K3S_GPU_ADMISSION_TOKEN: "{{ afterglow_k3s_gpu_admission_token }}"
-    K3S_PROVISIONING_TOKEN: "{{ afterglow_k3s_provisioning_token }}"
-    LUMEN_MCP_SERVICE_TOKEN: "{{ afterglow_lumen_mcp_service_token }}"
-    OS_SERVICE_PROJECT_ID: "{{ afterglow_service_project_id }}"
-    UNION_LAYER_STORE_RW_SHARE_ID: "{{ afterglow_share_layer_store_rw_id }}"
-    UNION_LAYER_STORE_RO_SHARE_ID: "{{ afterglow_share_layer_store_ro_id }}"
-    UNION_MANIFEST_STORE_SHARE_ID: "{{ afterglow_share_manifest_store_id }}"
-    UNION_METADATA_STORE_SHARE_ID: "{{ afterglow_share_metadata_store_id }}"
+    FORWARDED_ALLOW_IPS: "{{ afterglow_backend_forwarded_allow_ips }}"
+  afterglow-notion-worker: {}
   afterglow-frontend:
-    ORIGIN: "{{ afterglow_public_endpoint_url }}"
-    PUBLIC_API_BASE: "{{ afterglow_public_api_base }}"
+    ORIGIN: "{{ afterglow_effective_frontend_config.app.frontend_base_url }}"
+    PUBLIC_API_BASE: "{{ afterglow_effective_frontend_config.app.public_api_base }}"
+    BACKEND_INTERNAL_ORIGIN: "http://{{ afterglow_backend_listen_address | put_address_in_context('url') }}:{{ afterglow_backend_listen_port }}"
     HOST: "{{ afterglow_frontend_listen_address }}"
     PORT: "{{ afterglow_frontend_listen_port | string }}"
     LOG_DIRECTORY: "/var/log/kolla/afterglow"
     LOG_MAX_BYTES: "52428800"
-  afterglow-notion-worker:
-    DATABASE_URL: "{{ afterglow_database_url }}"
-    REDIS_URL: "{{ afterglow_redis_url }}"
-    OS_PASSWORD: "{{ afterglow_admin_keystone_password }}"
-    OS_INTERFACE: "{{ afterglow_openstack_interface }}"
-    K3S_KUBECONFIG_ENCRYPTION_KEY: "{{ afterglow_kubeconfig_encryption_key }}"
-    K3S_GPU_ADMISSION_TOKEN: "{{ afterglow_k3s_gpu_admission_token }}"
-    K3S_PROVISIONING_TOKEN: "{{ afterglow_k3s_provisioning_token }}"
+    TRAFFIC_ANALYTICS_INGEST_URL: "{{ afterglow_effective_config.traffic_analytics.frontend_ingest_url }}"
+    TRAFFIC_ANALYTICS_INGEST_KEY: "{{ afterglow_effective_config.traffic_analytics.frontend_ingest_key }}"
+    TRAFFIC_ANALYTICS_PEER_IS_SOCKET: "{{ afterglow_effective_config.traffic_analytics.peer_is_socket | bool | string | lower }}"
 # Kolla's external frontend map selects one backend per host. This synthetic
 # service supplies that backend; it is never passed to the container start loop.
 afterglow_public_haproxy_services:

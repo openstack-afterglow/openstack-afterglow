@@ -1,9 +1,23 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
 import ExecutionTimeline from '../ExecutionTimeline.svelte';
+import type { RunActivityItem } from '$lib/api/chatRunReducer';
 
-it('shows user-facing tasks while hiding backend lifecycle stages', async () => {
-	const { getByText, queryByText } = render(ExecutionTimeline, {
+it('enters streamed steps and pops live completion without replaying stored history', async () => {
+	const running: RunActivityItem = { id: 'context:1', kind: 'context', seq: 1, createdAt: '2026-07-26T00:00:00Z', phase: 'compacting', cause: 'automatic', beforeTokens: 12000, afterTokens: null };
+	const done: RunActivityItem = { ...running, id: 'context:2', seq: 2, phase: 'compacted', afterTokens: 7000 };
+	const view = render(ExecutionTimeline, { items: [], active: true });
+	await view.rerender({ items: [running] });
+	expect(view.container.querySelector('li.motion-enter')).toBeTruthy();
+	await view.rerender({ items: [running, done] });
+	expect(view.container.querySelector('.timeline-check.motion-pop')).toBeTruthy();
+	view.unmount();
+	const stored = render(ExecutionTimeline, { items: [running, done], active: false });
+	expect(stored.container.querySelector('.motion-enter, .motion-pop')).toBeNull();
+});
+
+it('shows observed model lifecycle steps alongside tools without inventing reasoning', async () => {
+	const { getByText } = render(ExecutionTimeline, {
 		active: true,
 		items: [
 			{
@@ -56,8 +70,8 @@ it('shows user-facing tasks while hiding backend lifecycle stages', async () => 
 		]
 	});
 
-	expect(queryByText('모델 응답을 처리함')).toBeNull();
-	expect(queryByText('응답을 작성함')).toBeNull();
+	expect(getByText('모델 응답 수신')).toBeTruthy();
+	expect(getByText('답변 작성')).toBeTruthy();
 	await fireEvent.click(getByText('추론 과정'));
 	expect(getByText('검색 범위를 정리합니다.')).toBeTruthy();
 	await fireEvent.click(getByText('웹 검색'));
@@ -94,13 +108,11 @@ it('keeps completed execution details closed until each nested disclosure is ope
 		]
 	});
 
-	const timeline = getByLabelText('작업 내역 열기');
+	const timeline = container.querySelector('.execution-timeline > summary') as HTMLElement;
 	expect((timeline.closest('details') as HTMLDetailsElement).open).toBe(false);
 	await fireEvent.click(timeline);
-	const category = getByText('MCP · 문서');
-	expect((category.closest('details') as HTMLDetailsElement).open).toBe(false);
-	await fireEvent.click(category);
-	expect((category.closest('details') as HTMLDetailsElement).open).toBe(true);
+	expect(getByText('MCP · 문서').closest('.tool-category')).toBeTruthy();
+	expect(container.querySelector('.tool-category details')).toBeNull();
 	const toolButton = container.querySelector('.tool-head') as HTMLButtonElement;
 	expect(toolButton.getAttribute('aria-expanded')).toBe('false');
 	await fireEvent.click(toolButton);
@@ -140,7 +152,7 @@ it('renders durable generated files as owned download actions', async () => {
 		]
 	});
 
-	await fireEvent.click(getByLabelText('작업 내역 열기'));
+	await fireEvent.click(container.querySelector('.execution-timeline > summary') as HTMLElement);
 	await fireEvent.click(getByText('워크스페이스'));
 	await fireEvent.click(container.querySelector('.tool-head') as HTMLButtonElement);
 
@@ -203,12 +215,12 @@ it('shows automatic context compaction start and completion activity', () => {
 			}
 		]
 	});
-	expect(getByText('컨텍스트 자동 압축 중')).toBeTruthy();
+	expect(getByText('컨텍스트 압축 시작')).toBeTruthy();
 	expect(getByText('컨텍스트 자동 압축 완료')).toBeTruthy();
 });
 
-it('hides unfinished context compaction after its run ends', () => {
-	const { queryByText } = render(ExecutionTimeline, {
+it('retains an unfinished recorded context transition without claiming it is still running', () => {
+	const { queryByText, getByText, container } = render(ExecutionTimeline, {
 		active: false,
 		items: [
 			{
@@ -224,20 +236,27 @@ it('hides unfinished context compaction after its run ends', () => {
 		]
 	});
 	expect(queryByText('컨텍스트 자동 압축 중')).toBeNull();
+	expect(getByText('컨텍스트 압축 시작')).toBeTruthy();
+	expect(container.querySelector('.live, [role="status"]')).toBeNull();
 });
 
-it('opens while running with the live step and collapses when the run finishes', async () => {
-	const items = [
-		{
-			id: 'tool:call-live', kind: 'tool' as const, seq: 1, createdAt: '2026-07-26T00:00:00Z', callId: 'call-live',
-			name: 'managed_web_search', source: 'managed' as const, category: '관리형 도구', arguments: { query: 'x' },
-			status: 'running' as const, content: [], errorCode: null, durationMs: null
-		}
-	];
-	const view = render(ExecutionTimeline, { active: true, items });
-	const details = view.getByLabelText('작업 내역 열기').closest('details') as HTMLDetailsElement;
-	await waitFor(() => expect(details.open).toBe(true));
-	expect(details.querySelector('.summary-live')?.textContent).toBe('웹 검색');
-	await view.rerender({ active: false, items: [{ ...items[0], status: 'completed' as const, createdAt: '2026-07-26T00:00:00Z' }] });
-	await waitFor(() => expect(details.open).toBe(false));
+it('does not turn a started tool without a result into completed or still-running history', () => {
+	const { container, getByText, queryByText } = render(ExecutionTimeline, {
+		active: false,
+		items: [
+			{
+				id: 'tool:pending', kind: 'tool', seq: 1, createdAt: '2026-11-03T00:00:00Z',
+				callId: 'pending', name: 'lookup', source: 'builtin', category: 'Tools',
+				arguments: { query: 'recorded' }, status: 'running', content: [], errorCode: null, durationMs: null
+			},
+			{
+				id: 'terminal:2', kind: 'terminal', seq: 2, createdAt: '2026-11-03T00:00:01Z',
+				status: 'canceled', errorCode: 'canceled', message: 'recorded cancellation'
+			}
+		]
+	});
+	expect(getByText('확인되지 않음')).toBeTruthy();
+	expect(queryByText('완료')).toBeNull();
+	expect(queryByText('실행 중…')).toBeNull();
+	expect(container.querySelector('.running, .live')).toBeNull();
 });

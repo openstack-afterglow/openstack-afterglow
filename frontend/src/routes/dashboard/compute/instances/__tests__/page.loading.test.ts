@@ -6,11 +6,12 @@ import type { Instance } from '$lib/types/compute';
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
 
 vi.mock('$lib/api/client', () => ({
-	api: { get: mockGet, post: vi.fn(), delete: vi.fn() },
+	api: { get: mockGet, post: vi.fn(), delete: vi.fn(), withExperience() { return this; } },
 	ApiError: class ApiError extends Error { status = 500; },
 }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token-a', projectId: 'project-a' }),
+	canWrite: writable(true),
 }));
 vi.mock('$lib/utils/swr.svelte', () => ({
 	createSwr: () => ({ swrGet: () => null, swrSet: vi.fn() }),
@@ -48,7 +49,7 @@ describe('instance list loading graph', () => {
 	it('starts list and metrics together and releases the page when the list settles', async () => {
 		const list = Promise.withResolvers<Instance[]>();
 		const metrics = Promise.withResolvers<{
-			prometheus_available: boolean;
+			monitoring_available: boolean;
 			instances: Record<string, never>;
 		}>();
 		mockGet.mockImplementation((path: string) => path.endsWith('metrics-summary-batch')

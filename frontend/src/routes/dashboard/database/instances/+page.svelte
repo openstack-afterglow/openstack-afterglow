@@ -1,14 +1,18 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
 	import { pushState } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import BulkSelectionOverlay, { type BulkSelectionAction } from '$lib/components/ui/BulkSelectionOverlay.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+	import { isDatabaseInstanceTransition, readDatabaseInstanceStatus } from '$lib/api/databaseInstanceStatus';
 	import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
 	import { executeBulkMutations } from '$lib/utils/bulkActions';
 	import DbCreatePanel from '$lib/components/database/DbCreatePanel.svelte';
@@ -18,6 +22,11 @@
 	import type { DbInstance } from '$lib/types/database';
 	import { toast } from '$lib/stores/toast';
 	import { Button, EmptyState, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { createTableView } from '$lib/utils/tableView.svelte';
+	import { dbInstanceColumns } from '$lib/utils/databaseTableColumns';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 
 	let instances = $state<DbInstance[]>([]);
 	let loading = $state(true);
@@ -25,10 +34,24 @@
 	let deleting = $state<string | null>(null);
 	let restarting = $state<string | null>(null);
 	let showCreatePanel = $state(false);
+	// The instance this page just created; only its row carries the tutorial delete anchor.
+	let lastCreatedId = $state<string | null>(null);
 	let selectedInstanceId = $state<string | null>(null);
 	const selection = createResourceSelection();
 	let bulkBusy = $state(false);
-	const selectableIds = $derived(new Set(instances.map((instance) => instance.id)));
+	let search = $state('');
+	const view = createTableView({
+		rows: () => instances,
+		columns: dbInstanceColumns,
+		search: () => search,
+		searchable: (row) => [row.name, row.id, row.status, row.datastore?.type ?? '', row.datastore?.version ?? '', String(row.size ?? ''), row.created_at],
+		locale: intlLocale,
+	});
+	const selectableIds = $derived(new Set(view.rows.map((instance) => instance.id)));
+	$effect(() => {
+		const visibleIds = view.rows.map((instance) => instance.id);
+		untrack(() => selection.retain(visibleIds));
+	});
 
 	function prefetchCreateMetadata() {
 		const token = $auth.token ?? undefined;
@@ -39,7 +62,7 @@
 
 	function openPanel(id: string) {
 		selectedInstanceId = id;
-		pushState(`/dashboard/database/instances/${id}`, { instanceId: id });
+		pushState(`/dashboard/database/instances/${id}`, {});
 	}
 
 	function closePanel() {
@@ -50,44 +73,39 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	async function load() {
-		if (instances.length === 0) loading = true;
+	let inventoryLoaded = $state(false);
+	let loadGeneration = $state(0);
+	let reconcileStatus = false;
+	async function load(force = false) {
+		const generation = ++loadGeneration;
+		if (!inventoryLoaded) loading = true;
 		else refreshing = true;
 		const tokenSnapshot = $auth.token ?? undefined;
 		const projectSnapshot = $auth.projectId ?? undefined;
+		const ownerSnapshot = $authDisplayContext.key;
+		const current = () => displayOwner === ownerSnapshot && generation === loadGeneration;
 		try {
-			const nextInstances = await api.get<DbInstance[]>('/api/v1/database-instances', tokenSnapshot, projectSnapshot);
-			if ($auth.projectId !== projectSnapshot) return;
+			const nextInstances = await api.get<DbInstance[]>('/api/v1/database-instances', tokenSnapshot, projectSnapshot,
+				force || reconcileStatus ? { refresh: true } : undefined);
+			if (!current()) return;
+			reconcileStatus = false;
 			instances = nextInstances;
+			inventoryLoaded = true;
 			selection.retain(nextInstances.map((instance) => instance.id));
 		} catch {
-			if ($auth.projectId === projectSnapshot) {
+			if (current()) {
 				instances = [];
 				selection.clear();
 			}
 		} finally {
-			if ($auth.projectId === projectSnapshot) {
+			if (current()) {
 				loading = false;
 				refreshing = false;
 			}
 		}
 	}
 
-	async function forceRefresh() {
-		const tokenSnapshot = $auth.token ?? undefined;
-		const projectSnapshot = $auth.projectId ?? undefined;
-		refreshing = true;
-		try {
-			const nextInstances = await api.get<DbInstance[]>('/api/v1/database-instances', tokenSnapshot, projectSnapshot, { refresh: true });
-			if ($auth.projectId !== projectSnapshot) return;
-			instances = nextInstances;
-			selection.retain(nextInstances.map((instance) => instance.id));
-		} catch {
-			if ($auth.projectId === projectSnapshot) instances = [];
-		} finally {
-			if ($auth.projectId === projectSnapshot) refreshing = false;
-		}
-	}
+	const forceRefresh = () => load(true);
 
 	async function deleteInstance(id: string, name: string) {
 		if (!await confirmDialog(tr('instances.deleteConfirm', { name: name || id.slice(0, 8) }))) return;
@@ -150,17 +168,46 @@
 		defaultInterval: 15,
 		intervalOptions: [10, 15, 30, 60],
 	});
+	const displayOwner = $derived($authDisplayContext.key);
+
+	const statusTargets = $derived(instances.filter((row) => isDatabaseInstanceTransition(row.status)).map((row) => row.id));
+	createTargetedRefresh({
+		enabled: () => ar.active && $authDisplayContext.ready && !loading && !refreshing,
+		scope: () => JSON.stringify([displayOwner, loadGeneration, selectedInstanceId]),
+		targets: () => statusTargets,
+		read: (id, signal) => readDatabaseInstanceStatus(api, '/api/v1/database-instances', id, token, projectId, signal),
+		apply(id, detail) {
+			const index = instances.findIndex((row) => row.id === id);
+			if (index === -1) return;
+			if (detail) {
+				if (instances[index].status !== detail.status) reconcileStatus = true;
+				instances[index].status = detail.status;
+			} else {
+				reconcileStatus = true;
+				instances.splice(index, 1);
+				selection.remove([id]);
+			}
+		},
+	});
 
 	$effect(() => {
-		const pid = $auth.projectId;
-		instances = [];
-		selection.clear();
-		if (!pid) return;
-		untrack(() => load());
+		void displayOwner;
+		untrack(() => {
+			instances = [];
+			reconcileStatus = false;
+			inventoryLoaded = false;
+			loadGeneration += 1;
+			refreshing = false;
+			loading = $authDisplayContext.ready;
+			search = '';
+			view.reset();
+			selection.clear();
+			if ($authDisplayContext.ready) void load();
+		});
 	});
 </script>
 
-<DbCreatePanel bind:open={showCreatePanel} onCreated={load} />
+<DbCreatePanel bind:open={showCreatePanel} onCreatedId={(id) => (lastCreatedId = id)} onCreated={load} />
 
 {#if selectedInstanceId}
 	<SlidePanel onClose={closePanel} ariaLabel={tr('instances.detail')} width="w-full md:w-[70vw] max-w-4xl">
@@ -177,10 +224,12 @@
 <PageShell class="bulk-selection-page space-y-4">
 	<PageHeader breadcrumb={tr('breadcrumbs.instances')} title={tr('instances.title')}>
 		{#snippet actions()}
-			<Button onclick={() => (showCreatePanel = true)} onintent={prefetchCreateMetadata} variant="primary">{tr('actions.createInstance')}</Button>
+			<TutorialStartButton tour="database-instances" compactOnMobile />
+			<Button onclick={() => (showCreatePanel = true)} onintent={prefetchCreateMetadata} variant="primary" dataTour="database-instances-create-open">{tr('actions.createInstance')}</Button>
 		{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={tr('instances.toolbar')}>
+		<RegexSearch id="database-instances-search" bind:value={search} />
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}
@@ -193,24 +242,29 @@
 	</ResourceToolbar>
 
 	{#if loading}
-		<LoadingSkeleton variant="table" rows={5} />
-	{:else if instances.length === 0}
-		<EmptyState headline={tr('instances.empty')} description={tr('instances.emptyHelp')} />
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: tr('instances.title') })} />
 	{:else}
-		<DbInstancesTable
-			{instances}
-			{refreshing}
-			{restarting}
-			{deleting}
-			selectedIds={selection.ids}
-			selectableIds={selectableIds}
-			selectionDisabled={bulkBusy}
-			onToggleSelect={(id) => selection.toggle(id)}
-			onToggleAll={() => selection.toggleAll(selectableIds)}
-			onOpen={openPanel}
-			onRestart={restartInstance}
-			onDelete={deleteInstance}
-		/>
+		{#if instances.length === 0}
+			<EmptyState headline={tr('instances.empty')} description={tr('instances.emptyHelp')} />
+		{/if}
+		<div data-tour="database-instances-list">
+			<DbInstancesTable
+				{instances}
+				{view}
+				{refreshing}
+				{restarting}
+				{deleting}
+				highlightId={lastCreatedId}
+				selectedIds={selection.ids}
+				selectableIds={selectableIds}
+				selectionDisabled={bulkBusy}
+				onToggleSelect={(id) => selection.toggle(id)}
+				onToggleAll={() => selection.toggleAll(selectableIds)}
+				onOpen={openPanel}
+				onRestart={restartInstance}
+				onDelete={deleteInstance}
+			/>
+		</div>
 		<BulkSelectionOverlay count={selection.count} ariaLabel={tr('instances.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
 	{/if}
 </PageShell>

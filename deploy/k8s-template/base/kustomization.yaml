@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - namespace.yaml
+  - backend/schema-job.yaml
   - backend/deployment.yaml
   - backend/service.yaml
   - frontend/deployment.yaml
@@ -13,5 +14,4 @@ resources:
   - redis/service.yaml
   - redis/sentinel-deployment.yaml
   - redis/sentinel-service.yaml
-  - worker/deployment.yaml
   - worker/notion-deployment.yaml

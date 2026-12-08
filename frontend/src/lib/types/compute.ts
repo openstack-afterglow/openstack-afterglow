@@ -8,10 +8,15 @@ export interface Instance {
   id: string;
   name: string;
   status: string;
+  task_state?: string | null;
   image_name: string | null;
+  os_type?: string | null;
   flavor_name: string | null;
+  flavor_display_name?: string | null;
   ip_addresses: IpAddress[];
   created_at: string | null;
+  last_boot_at?: string | null;
+  usage_expires_at?: string | null;
   union_libraries: string[];
   union_strategy: string | null;
   union_upper_volume_id?: string | null;
@@ -21,7 +26,20 @@ export interface Instance {
   image_id?: string | null;
   flavor_id?: string | null;
   key_name?: string | null;
+  ssh_access_mode?: 'github' | null;
+  github_login?: string | null;
+  user_id?: string | null;
+  project_id?: string | null;
   host?: string | null;  // 현재 하이퍼바이저 호스트 (관리자 스코프에서만 채워짐)
+  /** Full Waygate gateway marker; such VMs are controllable only through Waygate. Missing → false. */
+  waygate_managed?: boolean;
+}
+
+export interface InstanceStatus {
+  id: string;
+  project_id: string | null;
+  status: string;
+  task_state: string | null;
 }
 
 export interface DashboardSummary {
@@ -31,7 +49,7 @@ export interface DashboardSummary {
 
 export type DashboardRecentInstance = Pick<
   Instance,
-  'id' | 'name' | 'status' | 'flavor_name' | 'ip_addresses' | 'created_at'
+  'id' | 'name' | 'status' | 'flavor_name' | 'flavor_display_name' | 'ip_addresses' | 'created_at'
 >;
 
 export interface DashboardOverviewSummary {
@@ -78,6 +96,11 @@ export interface ImageInfo {
   tags?: string[];
   os_distro?: string | null;
   os_version?: string | null;
-  os_type?: string;
+  os_type?: string | null;
+  /** Explicit Glance metadata; absent/unknown values do not establish driver suitability. */
+  gpu_vendor?: string | null;
+  gpu_driver?: string | null;
+  windows_initial_password_method?: string | null;
+  os_admin_user?: string | null;
   properties?: Record<string, unknown> | null;
 }

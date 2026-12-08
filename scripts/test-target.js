@@ -18,6 +18,14 @@ function expandChatBackendSelectors() {
 		.sort();
 }
 
+function expandMcpBackendSelectors() {
+	return fs
+		.readdirSync(path.join(backendDir, "tests"), { withFileTypes: true })
+		.filter((entry) => entry.isFile() && /^test_mcp_.*\.py$/.test(entry.name))
+		.map((entry) => `tests/${entry.name}`)
+		.sort();
+}
+
 function expandDbBackendSelectors() {
 	const testsDir = path.join(backendDir, "tests");
 	return fs
@@ -44,24 +52,74 @@ function expandChatFrontendSelectors() {
 	selectors.push("src/routes/__tests__/chat-gated-surfaces.test.ts");
 	const componentTests = "src/lib/components/chat/__tests__";
 	if (fs.existsSync(path.join(frontendDir, componentTests))) selectors.push(componentTests);
+	for (const adminChatTests of ["src/lib/components/admin/chat/__tests__", "src/routes/admin/chat/__tests__"]) {
+		if (fs.existsSync(path.join(frontendDir, adminChatTests))) selectors.push(adminChatTests);
+	}
 	return selectors;
 }
 
 const targets = {
+	mcp: {
+		description: "Consumer MCP registry, delegated authority, SDK adapters and HTTP transport",
+		liveServices: "none",
+		backend: {
+			selectors: expandMcpBackendSelectors,
+			extraArgs: ["-m", "not db and not contract"]
+		},
+		frontend: {
+			selectors: [
+				"src/lib/components/account/__tests__/McpAccessSection.test.ts",
+				"src/lib/components/account/__tests__/McpAccessConfirmation.test.ts"
+			]
+		}
+	},
 	auth: {
 		description: "Login/logout, token, session, site-config auth surfaces",
 		liveServices: "none",
 		backend: {
 			selectors: [
 				"tests/test_auth_endpoints.py",
+				"tests/test_auth_domain_boundaries.py",
+				"tests/test_auth_rotation_security.py",
+				"tests/test_auth_diagnostics.py",
+				"tests/test_domain_auth.py",
+				"tests/test_canonical_federation.py",
+				"tests/test_native_oidc.py",
+				"tests/test_organization_provisioning.py",
+				"tests/test_account_recovery.py",
+				"tests/test_profile_password_creation.py",
+				"tests/test_profile_password_state.py",
+				"tests/test_profile_password_token_validation.py",
+				"tests/test_admin_password_reset.py",
+				"tests/test_password_transport.py",
+				"tests/test_password_email_recipient.py",
+				"tests/test_public_signup.py",
+				"tests/test_enrollment_policy.py",
+				"tests/test_personal_login_defaults.py",
+				"tests/test_personal_quota_convergence.py",
+				"tests/test_profile.py",
+				"tests/test_profile_images.py",
 				"tests/test_auth_jwt.py",
+				"tests/test_role_visibility.py",
 				"tests/test_auth_security.py",
 				"tests/test_jwt_session_timeout.py",
 				"tests/test_session_device.py",
 				"tests/test_session_security.py",
+				"tests/test_session_family_revocation.py",
+				"tests/test_session_shell_cleanup.py",
 				"tests/test_token_binding.py",
 				"tests/test_x_auth_token_removal.py",
 				"tests/test_login_guard.py",
+				"tests/test_login_native_operation.py",
+				"tests/test_login_graph_contention.py",
+				"tests/test_provider_graph_contention.py",
+				"tests/test_auth_login_proof.py",
+				"tests/test_domain_scope_operation.py",
+				"tests/test_workspace_directory.py",
+				"tests/test_project_display.py",
+				"tests/test_keystone_endpoint_selection.py",
+				"tests/test_native_transport.py",
+				"tests/test_keystone_service_connection_regression.py",
 				"tests/test_keystone_system_scope.py"
 			]
 		},
@@ -70,10 +128,41 @@ const targets = {
 				"src/lib/stores/__tests__/auth.test.ts",
 				"src/lib/stores/__tests__/auth.security.test.ts",
 				"src/lib/stores/__tests__/auth.sync.test.ts",
+				"src/lib/stores/__tests__/profileImage.test.ts",
+				"src/lib/components/account/__tests__/ProfileImages.test.ts",
+				"src/lib/components/account/__tests__/LoginPreferenceSection.test.ts",
+				"src/lib/components/account/__tests__/AccountPending.test.ts",
+				"src/lib/components/admin/users/__tests__/AdminUserEditModal.test.ts",
+				"src/lib/components/admin/__tests__/PersonalQuotaConvergence.test.ts",
+				"src/lib/utils/__tests__/freshLoginDestination.test.ts",
 				"src/lib/api/__tests__/client.authRedirect.test.ts",
 				"src/lib/utils/__tests__/authFlow.test.ts",
+				"src/lib/utils/__tests__/authSession.test.ts",
+				"src/lib/utils/__tests__/authVerification.test.ts",
+				"src/lib/utils/__tests__/sessionRefreshLifecycle.test.ts",
+				"src/lib/utils/logout.test.ts",
+				"src/lib/utils/logout.client.test.ts",
+				"src/routes/logout/LogoutPage.test.ts",
+				"src/lib/components/account/__tests__/SecuritySection.test.ts",
+				"src/hooks.server.test.ts",
+				"src/lib/tutorial/__tests__/status.test.ts",
+				"src/routes/select-domain/DomainSelection.test.ts",
+				"src/lib/components/__tests__/ProjectSelector.test.ts",
+				"src/lib/components/account/__tests__/PersonalProjectLabelSection.test.ts",
+				"src/lib/components/__tests__/CmdPaletteSurface.test.ts",
+				"src/lib/components/__tests__/AdminSidebar.test.ts",
+				"src/lib/stores/__tests__/servicePermissions.test.ts",
+				"src/lib/stores/__tests__/workspaceController.test.ts",
+				"src/lib/components/auth/__tests__/DomainOnboarding.test.ts",
+				"src/lib/components/auth/__tests__/OnboardingAccountForm.test.ts",
+				"src/lib/components/auth/__tests__/AccountRecovery.test.ts",
+				"src/lib/components/admin/__tests__/AdminEnrollmentPolicyPanel.test.ts",
+				"src/lib/utils/projectDeletionContinuation.test.ts",
+				"src/routes/auth/callback/ProviderCallback.test.ts",
+				"src/lib/stores/__tests__/projectList.test.ts",
+				"src/lib/api/__tests__/client.authRecovery.test.ts",
+				"src/lib/components/auth/__tests__/LoginPage.test.ts",
 				"src/lib/components/auth/__tests__/LoginBrandHeader.test.ts",
-				"src/routes/__tests__/gitlab-auth-paths.test.ts",
 				"src/lib/config/site.test.ts"
 			]
 		}
@@ -85,8 +174,45 @@ const targets = {
 			selectors: [
 				"tests/test_admin_write.py",
 				"tests/test_admin_identity.py",
+				"tests/test_admin_password_reset.py",
+				"tests/test_admin_user_deletion.py",
+				"tests/test_admin_credentials.py",
 				"tests/test_admin_identity_inventory.py",
+				"tests/test_admin_identity_domain_scope.py",
+				"tests/test_admin_group_identity_home.py",
+				"tests/test_admin_domains.py",
+				"tests/test_admin_domain_resources.py",
+				"tests/test_admin_resource_scope.py",
+				"tests/test_admin_resource_details.py",
+				"tests/test_admin_images.py",
+				"tests/test_admin_filters.py",
+				"tests/test_domain_iam.py",
+				"tests/test_domain_iam_invitation_projects.py",
+				"tests/test_domain_membership.py",
+				"tests/test_domain_projects.py",
+				"tests/test_personal_domains.py",
+				"tests/test_personal_quota_convergence.py",
+				"tests/test_personal_member_authority.py",
+				"tests/test_organization_provisioning.py",
+				"tests/test_admin_enrollment_recovery.py",
+				"tests/test_domain_quotas.py",
+				"tests/test_gpu_quota_requests.py",
+				"tests/test_domain_quota_native.py",
+				"tests/test_domain_quota_monitoring.py",
+				"tests/test_default_domain_policy.py",
+				"tests/test_admin_hypervisor_removal.py",
 				"tests/test_project_self_service.py",
+				"tests/test_project_display.py",
+				"tests/test_project_authority_lifecycle.py",
+				"tests/test_project_membership_roles.py",
+				"tests/test_project_deletion.py",
+				"tests/test_project_deletion_optional.py",
+				"tests/test_project_cleanup.py",
+				"tests/test_project_cleanup_optional.py",
+				"tests/test_identity_roles.py",
+				"tests/test_identity_graph_wait.py",
+				"tests/test_role_visibility.py",
+				"tests/test_rbac_project_roles.py",
 				"tests/test_database_owner_check.py",
 				"tests/test_file_storage_owner_check.py",
 				"tests/test_network_owner_check.py",
@@ -96,19 +222,133 @@ const targets = {
 				"tests/test_endpoint_inventory.py",
 				"tests/test_api_v1_legacy_compat.py"
 			]
+		},
+		frontend: {
+			selectors: [
+				"src/routes/admin/AdminReadiness.test.ts",
+				"src/lib/stores/__tests__/adminCredentialsController.test.ts",
+				"src/lib/api/__tests__/adminCredentials.test.ts",
+				"src/lib/api/__tests__/domainIam.test.ts",
+				"src/lib/api/gpuQuotaRequests.test.ts",
+				"src/lib/api/__tests__/workspaceIam.test.ts",
+				"src/lib/api/__tests__/workspaceIamTransport.test.ts",
+				"src/lib/components/account/__tests__/ProjectLifecycleSection.test.ts",
+				"src/lib/components/account/__tests__/ProjectMemberRolesModal.test.ts",
+				"src/lib/components/admin/projects/__tests__/AdminProjectAccessModal.test.ts",
+				"src/lib/components/admin/projects/__tests__/AdminProjectDeleteModal.test.ts",
+				"src/lib/components/admin/projects/__tests__/ProjectResourceMonitor.test.ts",
+				"src/lib/components/account/__tests__/PersonalProjectLabelSection.test.ts",
+				"src/lib/stores/__tests__/servicePermissions.test.ts",
+				"src/lib/components/iam/__tests__/DomainIam.test.ts",
+				"src/lib/components/iam/__tests__/GpuQuotaRequests.test.ts",
+				"src/lib/components/admin/quotas/__tests__/QuotaScopes.test.ts",
+				"src/lib/components/iam/__tests__/IamProjects.test.ts",
+				"src/lib/components/iam/__tests__/ProjectIamConsole.test.ts",
+				"src/lib/stores/__tests__/projectManagement.test.ts",
+				"src/lib/components/iam/__tests__/IamInvitationProjects.test.ts",
+				"src/lib/components/iam/__tests__/Monitoring.test.ts",
+				"src/lib/components/iam/__tests__/QuotaEditor.test.ts",
+				"src/lib/components/admin/domains/DomainMonitoring.test.ts",
+				"src/lib/components/admin/domains/DomainInventory.test.ts",
+				"src/lib/components/admin/users/__tests__/UserDomainManagers.test.ts",
+				"src/lib/components/admin/groups/__tests__/GroupCard.test.ts",
+				"src/lib/components/admin/groups/__tests__/AdminGroupsPage.test.ts",
+				"src/lib/components/admin/groups/__tests__/AdminGroupsPage.transport.test.ts",
+				"src/lib/components/admin/users/__tests__/AdminUserCreateModal.test.ts",
+				"src/lib/components/admin/users/__tests__/AdminUserEditModal.test.ts",
+				"src/lib/components/admin/users/__tests__/AdminUserDeleteModal.test.ts",
+				"src/lib/components/admin/users/__tests__/AdminUsersPage.delete.test.ts",
+				"src/routes/admin/chat/quotas/__tests__/page.test.ts",
+				"src/lib/components/admin/roles/__tests__/catalog.test.ts",
+				"src/routes/admin/roles/__tests__/page.boundaries.test.ts"
+			]
+		}
+	},
+	monitoring: {
+		description: "Native OpenStack telemetry, Aodh alarms/Gnocchi administration, fallback metrics, host/peer observations, paths, traffic, and login sessions",
+		liveServices: "none (native Redis is exercised separately by the functional profile)",
+		backend: {
+			selectors: [
+				"tests/test_native_telemetry.py",
+				"tests/test_instance_metrics.py",
+				"tests/test_instance_metrics_summary.py",
+				"tests/test_dashboard_metrics.py",
+				"tests/test_dashboard_usage_spark.py",
+				"tests/test_dashboard_usage_stats.py",
+				"tests/test_admin_monitoring.py",
+				"tests/test_admin_telemetry.py",
+				"tests/test_host_health.py",
+				"tests/test_host_health_config.py",
+				"tests/test_monitoring_config.py",
+				"tests/test_host_observer.py",
+				"tests/test_infrastructure_topology.py",
+				"tests/test_topology_flows.py",
+				"tests/test_flow_collector.py",
+				"tests/test_infrastructure_fabric.py",
+				"tests/test_traffic_analytics.py",
+				"tests/test_login_monitoring.py",
+				"tests/test_admin_events.py",
+				"tests/test_activity_middleware.py",
+				"tests/test_activity_log.py",
+				"tests/test_activity_integration.py",
+				"tests/test_activity_silent_skip.py",
+				"tests/test_interaction_audit.py",
+			]
+		},
+		frontend: {
+			selectors: [
+				"src/lib/components/instance/__tests__/MetricsPanel.test.ts",
+				"src/lib/components/__tests__/InstanceDetailPanel.lifecycle.test.ts",
+				"src/routes/dashboard/compute/instances/__tests__/page.lifecycle.test.ts",
+				"src/routes/dashboard/compute/instances/__tests__/page.loading.test.ts",
+				"src/routes/dashboard/__tests__/dashboard.test.ts",
+				"src/routes/dashboard/usage/__tests__/page.test.ts",
+				"src/lib/components/admin/monitoring/MonitoringSummaryTab.test.ts",
+				"src/lib/components/admin/monitoring/InstanceMetricsTab.test.ts",
+				"src/routes/admin/monitoring/page.test.ts",
+				"src/lib/components/admin/telemetry",
+				"src/lib/api/__tests__/adminTelemetry.test.ts",
+				"src/routes/admin/monitoring/aodh/settings/page.test.ts",
+				"src/lib/config/nav.test.ts",
+				"src/lib/components/__tests__/AdminSidebar.test.ts",
+				"src/lib/components/admin/hypervisors/HostHealthPanel.test.ts",
+				"src/lib/components/admin/infrastructure-topology/__tests__",
+				"src/lib/stores/__tests__/infrastructureTopologyController.test.ts",
+				"src/lib/components/admin/traffic/__tests__",
+				"src/routes/admin/monitoring/traffic/page.test.ts",
+				"src/lib/types/trafficAnalytics.test.ts",
+				"src/lib/server/trafficReporter.test.ts",
+				"src/hooks.server.test.ts",
+				"src/lib/stores/__tests__/loginMonitoringController.test.ts",
+				"src/lib/api/__tests__/loginMonitoring.test.ts",
+				"src/routes/admin/events/__tests__/page.test.ts",
+				"src/routes/dashboard/activity/__tests__/page.test.ts",
+				"src/lib/utils/__tests__/interactionAudit.test.ts",
+				"src/lib/components/__tests__/Sidebar.test.ts"
+			]
 		}
 	},
 	config: {
-		description: "afterglow.conf, K8s config generation, cache, frontend runtime config",
+		description: "afterglow.conf, setup, Kolla/K8s/Helm generation, cache, frontend runtime config",
 		liveServices: "none",
 		backend: {
 			selectors: [
 				"tests/test_afterglow_conf_config.py",
+				"tests/test_monitoring_config.py",
 				"tests/contracts/test_ingress_root_path_coverage.py",
+				"tests/contracts/test_proxy_scheme.py",
 				"tests/test_config_insecure_guard.py",
 				"tests/test_config_keystone_url.py",
 				"tests/test_config_layer_images.py",
 				"tests/test_generate_k8s.py",
+				"tests/test_config2helm.py",
+				"tests/test_generate_helm_application.py",
+				"tests/test_generated_debug_config.py",
+				"tests/test_generation_config.py",
+				"tests/test_kolla_effective_config.py",
+				"tests/test_kolla_frontend_config_renderer.py",
+				"tests/test_setup_workflow.py",
+				"tests/test_setup_entrypoint.py",
 				"tests/test_cache_abstraction.py",
 				"tests/test_cache_opt_in.py",
 				"tests/test_cache_ttl_policy.py"
@@ -122,7 +362,7 @@ const targets = {
 		description: "Cloud Shell config, lifecycle, tickets, isolation, and protocol",
 		liveServices: "none",
 		backend: {
-			selectors: ["tests/test_cloud_shell.py", "tests/test_cloud_shell_live_safety.py"]
+			selectors: ["tests/test_cloud_shell.py", "tests/test_cloud_shell_authority.py", "tests/test_session_shell_cleanup.py", "tests/test_cloud_shell_security.py", "tests/test_cloud_shell_security_config.py", "tests/test_cloud_shell_ticket_logging.py", "tests/test_cloud_shell_live_safety.py"]
 		},
 		frontend: {
 			selectors: [
@@ -166,37 +406,114 @@ const targets = {
 		backend: {
 			selectors: [
 				"tests/test_instances.py",
+				"tests/test_admin_instance_details.py",
+				"tests/test_instance_volume_protection.py",
+				"tests/test_instance_usage.py",
+				"tests/test_instance_usage_routes.py",
+				"tests/test_instance_usage_scheduler.py",
+				"tests/test_instance_usage_scheduler_native_http.py",
+				"tests/test_instance_usage_scheduler_operator_native_http.py",
+				"tests/test_instance_usage_catalog_operator_native_http.py",
+				"tests/test_instance_usage_cleanup.py",
+				"tests/test_image_gpu_metadata.py",
+				"tests/test_glance_properties_native_http.py",
 				"tests/test_flavors.py",
+				"tests/test_flavor_composition.py",
+				"tests/test_flavor_presentation.py",
+				"tests/test_admin_flavor_access.py",
+				"tests/test_admin_flavors.py",
 				"tests/test_flavor_eligibility.py",
+				"tests/test_compute_pools.py",
+				"tests/test_gpu_quota_requests.py",
+				"tests/test_compute_pool_consumers.py",
+				"tests/test_domain_pool_flavor_eligibility.py",
+				"tests/test_managed_flavors.py",
+				"tests/test_manual_cpu_executor.py",
+				"tests/test_managed_flavor_inventory.py",
+				"tests/test_managed_flavor_ownership.py",
+				"tests/test_managed_flavor_policy.py",
+				"tests/test_pci_device_inventory.py",
+				"tests/test_resource_policy_runtime_settings.py",
 				"tests/test_flavor_capacity.py",
+				"tests/test_flavor_discovery.py",
 				"tests/test_flavor_capacity_admission.py",
+				"tests/test_resource_policy_reconciliation.py",
+				"tests/test_runtime_settings_importer.py",
 				"tests/test_gpu_quota_resilience.py",
 				"tests/test_instance_names.py",
 				"tests/test_instance_health.py",
 				"tests/test_instance_metrics.py",
 				"tests/test_instance_metrics_summary.py",
 				"tests/test_instance_password.py",
+				"tests/test_instance_operating_system.py",
+				"tests/test_windows_instance_password.py",
+				"tests/test_admin_instance_password.py",
+				"tests/test_instance_password_validation.py",
+				"tests/test_windows_image_metadata.py",
 				"tests/test_instance_boot_from_volume.py",
-				"tests/test_instance_existing_upper.py",
 				"tests/test_instance_scheduling.py",
 				"tests/test_instances_data_mounts.py",
+				"tests/test_instance_storage_delete.py",
+				"tests/test_data_mount_subnet_cidrs.py",
 				"tests/test_instances_no_libraries.py",
 				"tests/test_bulk_instance_action.py",
 				"tests/test_admin_instances.py",
 				"tests/test_admin_instances_health.py",
 				"tests/test_admin_instance_recovery.py",
+				"tests/test_admin_host_control.py",
+				"tests/test_admin_hypervisor_removal.py",
+				"tests/test_hypervisor_removal.py",
 				"tests/test_admin_resize.py",
-				"tests/test_instance_resize.py"
+				"tests/test_instance_resize.py",
+				"tests/test_vm_github_ssh_history.py",
+				"tests/test_nova_metadata.py",
+				"tests/test_github_ssh_access.py"
 			]
 		},
 		frontend: {
 			selectors: [
 				"src/lib/components/instance/__tests__",
 				"src/lib/components/wizard/__tests__/SelectFlavor.test.ts",
-				"src/lib/stores/__tests__/vmCreateStore.test.ts",
+				"src/lib/components/wizard/__tests__/FlavorComposer.test.ts",
+				"src/lib/components/iam/__tests__/ComputePoolPanel.test.ts",
+				"src/lib/components/iam/__tests__/GpuQuotaRequests.test.ts",
+				"src/lib/api/gpuQuotaRequests.test.ts",
+				"src/lib/components/admin/quotas/__tests__/QuotaScopes.test.ts",
+				"src/lib/components/admin/flavors/__tests__/FlavorAutomationPanel.test.ts",
+				"src/lib/components/admin/flavors/__tests__/FlavorAutomationPolicyPanel.test.ts",
+				"src/lib/api/flavorAutomation.test.ts",
+				"src/lib/mockup/computePools.test.ts",
+				"src/routes/admin/flavors/page.lifecycle.test.ts",
+				"src/lib/api/__tests__/computePools.test.ts",
+				"src/lib/components/wizard/__tests__/SelectImage.test.ts",
+				"src/lib/utils/imageRecommendation.test.ts",
+				"src/lib/tutorial/__tests__/engine.test.ts",
+				"src/lib/components/wizard/__tests__/WizardStep5Config.test.ts",
+				"src/lib/components/wizard/__tests__/WizardStep6Review.test.ts",
+				"src/lib/components/wizard/__tests__/WizardFooter.test.ts",
+				"src/lib/components/wizard/__tests__/WizardStepper.test.ts",
+				"src/lib/stores/__tests__/wizard.test.ts",
+				"src/lib/stores/__tests__/flavorComposer.test.ts",
+				"src/lib/components/wizard/__tests__/VmDeployProgress.test.ts",
 				"src/lib/stores/__tests__/vmCreateStoreLoad.test.ts",
 				"src/lib/stores/__tests__/vmCreateStoreRealClient.test.ts",
+				"src/lib/stores/__tests__/vmCreateStoreProgress.test.ts",
+				"src/lib/stores/__tests__/vmCreatePassword.test.ts",
+				"src/lib/stores/__tests__/vmCreateUsageSchedule.test.ts",
+				"src/lib/components/__tests__/UsageScheduleSection.test.ts",
+				"src/lib/stores/__tests__/usageScheduleBell.test.ts",
+				"src/lib/components/notifications/AnnouncementBellButton.test.ts",
+				"src/lib/components/admin/flavors/__tests__/FlavorUsageRequirement.test.ts",
+				"src/lib/utils/instanceUsage.test.ts",
+				"src/lib/utils/__tests__/instanceCreate.test.ts",
 				"src/lib/components/admin/__tests__/AdminInstanceTable.test.ts",
+				"src/routes/admin/hypervisors/__tests__",
+				"src/lib/stores/__tests__/instanceDetailController.password.test.ts",
+				"src/lib/stores/__tests__/instanceDetailController.actions.test.ts",
+				"src/lib/components/__tests__/InstanceDetailPanel.lifecycle.test.ts",
+				"src/lib/components/instance/list/__tests__/InstancesTable.test.ts",
+				"src/routes/dashboard/compute/instances/__tests__",
+				"src/routes/admin/instances/__tests__",
 				"src/lib/stores/__tests__/instanceDetailController.resize.test.ts"
 			]
 		}
@@ -208,12 +525,19 @@ const targets = {
 			selectors: [
 				"tests/test_volumes.py",
 				"tests/test_volume_backups.py",
+				"tests/test_auto_backup.py",
+				"tests/test_auto_snapshot.py",
+				"tests/test_work_dispatcher.py",
+				"tests/test_auto_backup_distributed.py",
+				"tests/test_auto_backup_native_http.py",
 				"tests/test_ceph_rbd.py",
 				"tests/test_volume_delete_recovery.py",
 				"tests/test_volume_extend.py",
 				"tests/test_volume_owner_check.py",
 				"tests/test_volume_snapshots.py",
 				"tests/test_volume_transfer.py",
+				"tests/test_admin_volume_transfer.py",
+				"tests/test_admin_volume_transfer_native_http.py",
 				"tests/test_admin_volume_delete.py",
 				"tests/test_file_storage.py",
 				"tests/test_file_storage_owner_check.py",
@@ -230,6 +554,7 @@ const targets = {
 				"tests/test_create_access_rule_metadata.py",
 				"tests/test_cinder_pools.py",
 				"tests/test_swift_count_all_projects.py",
+				"tests/test_admin_swift_inventory.py",
 				"tests/test_swift_owner_metadata.py"
 			]
 		},
@@ -240,6 +565,15 @@ const targets = {
 				"src/lib/components/admin/file-storage/__tests__",
 				"src/lib/components/volume/__tests__/VolumeSummaryCards.test.ts",
 				"src/lib/components/volume/__tests__/VolumeBulkSelection.test.ts",
+				"src/lib/components/volume/__tests__/VolumeExtendModal.test.ts",
+				"src/lib/components/volume/__tests__/VolumeBackupConsent.test.ts",
+				"src/lib/components/volume/__tests__/VolumeTransferModal.test.ts",
+				"src/lib/components/__tests__/VolumeDetailPanel.test.ts",
+				"src/routes/dashboard/volumes/__tests__/volumeRenameParity.test.ts",
+				"src/routes/dashboard/volumes/__tests__/volumeTransferLifecycle.test.ts",
+				"src/routes/dashboard/volumes/backups/__tests__",
+				"src/routes/admin/object-storage/page.inventory-boundary.test.ts",
+				"src/lib/mockup/transport.test.ts",
 				"src/lib/api/__tests__/client.upload.test.ts"
 			]
 		}
@@ -252,18 +586,20 @@ const targets = {
 				"tests/test_common_libraries_squashfs.py",
 				"tests/test_layer_ops.py",
 				"tests/test_layer_build.py",
+				"tests/test_layer_build_ownership.py",
 				"tests/test_layer_consume.py",
 				"tests/test_libraries.py",
 				"tests/test_library_builder.py",
+				"tests/test_build_work.py",
+				"tests/test_build_admission_durable.py",
 				"tests/test_library_usage.py",
 				"tests/test_dockerfile_import.py",
+				"tests/test_dockerfile_verify.py",
 				"tests/test_recipe_blocks.py",
 				"tests/test_reconcile_builds.py",
-				"tests/test_existing_share_build.py",
 				"tests/test_ephemeral_build_orchestration.py",
 				"tests/test_ephemeral_builder_vm.py",
 				"tests/test_ephemeral_mount.py",
-				"tests/test_prebuilt_nfs_auto_grant.py",
 				"tests/test_smoke_mount_heat.py",
 				"tests/test_smoke_mount_tofu.py",
 				"tests/test_config_layer_images.py"
@@ -272,8 +608,7 @@ const targets = {
 		frontend: {
 			selectors: [
 				"src/routes/admin/libraries/__tests__/dockerfile-lint.test.ts",
-				"src/lib/components/admin/libraries/__tests__/DockerfileLintPanel.test.ts",
-				"src/lib/components/wizard/__tests__/vm-create-squashfs-beta.test.ts"
+				"src/lib/components/admin/libraries/__tests__/DockerfileLintPanel.test.ts"
 			]
 		}
 	},
@@ -298,7 +633,12 @@ const targets = {
 			selectors: [
 				"tests/test_worker_runtime.py",
 				"tests/test_worker_runtime_templates.py",
-				"tests/test_notion_worker.py"
+				"tests/test_notion_worker.py",
+				"tests/test_work_dispatcher.py",
+				"tests/test_db_auto_backup.py",
+				"tests/test_db_auto_backup_native_http.py",
+				"tests/test_database_auto_backup.py",
+				"tests/test_trove_backup.py"
 			]
 		}
 	},
@@ -335,7 +675,7 @@ const targets = {
 		}
 	},
 	palimpsest: {
-		description: "Palimpsest BFF proxy, layer management, and digest tests",
+		description: "Palimpsest native catalog, caller environments, packages, proxy and layer management",
 		liveServices: "none",
 		backend: {
 			selectors: [
@@ -343,7 +683,27 @@ const targets = {
 				"tests/test_palimpsest_api.py",
 				"tests/test_palimpsest_kvm.py",
 				"tests/test_palimpsest_dockerfile.py",
-				"tests/test_palimpsest_digest.py"
+				"tests/test_palimpsest_digest.py",
+				"tests/test_palimpsest_catalog.py",
+				"tests/test_palimpsest_catalog_cleanup.py",
+				"tests/test_palimpsest_packages.py",
+				"tests/test_palimpsest_authorization.py",
+				"tests/test_build_work.py",
+				"tests/test_layer_build_ownership.py"
+			]
+		},
+		frontend: {
+			selectors: [
+				"src/lib/api/__tests__/palimpsestCatalog.test.ts",
+				"src/lib/api/__tests__/palimpsestAssets.test.ts",
+				"src/lib/api/__tests__/palimpsestHub.test.ts",
+				"src/lib/stores/palimpsestAssetsController.svelte.test.ts",
+				"src/lib/stores/palimpsestHubController.svelte.test.ts",
+				"src/lib/stores/palimpsestPackagesController.svelte.test.ts",
+				"src/lib/components/admin/libraries/__tests__/PalimpsestCatalogPanel.test.ts",
+				"src/lib/components/palimpsest/AssetSearchPanel.svelte.test.ts",
+				"src/routes/admin/libraries/__tests__",
+				"src/routes/palimpsest/packages/__tests__"
 			]
 		}
 	},
@@ -372,6 +732,7 @@ const targets = {
 				"tests/contracts/test_service_sdk_dependency_sources.py",
 				"tests/contracts/test_mcp_stage2_adapters.py",
 				"tests/contracts/test_ingress_root_path_coverage.py",
+				"tests/contracts/test_proxy_scheme.py",
 				"tests/contracts/test_k3s_shell_proxy.py",
 				"tests/contracts/test_mcp_lumen_bridge.py"
 			],

@@ -2,34 +2,125 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+from fastapi import HTTPException
+from openstack.resource import Resource
 
 if TYPE_CHECKING:
     import openstack
 
-from app.models.compute import FlavorInfo, InstanceInfo, IpAddress
+from app.models.compute import FlavorInfo, InstanceInfo, InstanceStatus, IpAddress
+from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.image_refs import image_reference_fields
+from app.services.ssh_access import GITHUB_LOGIN_METADATA_KEY, SSH_ACCESS_MODE_METADATA_KEY
 
 _logger = logging.getLogger(__name__)
 
 
+def _validated_flavor_specs(specs) -> dict[str, str]:
+    if not isinstance(specs, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) for key, value in specs.items()
+    ):
+        raise HTTPException(503, "Native flavor extra specs are invalid")
+    return dict(specs)
+
+
+def native_flavor_extra_specs(compute, flavor_id: str) -> dict[str, str]:
+    """Require the native envelope; SDK defaults cannot prove an empty catalog."""
+    response = compute.get(
+        f"/flavors/{quote(str(flavor_id), safe='')}/os-extra_specs",
+        redirect=False,
+        allow_reauth=False,
+        connect_retries=0,
+        status_code_retries=0,
+    )
+    if type(response.status_code) is not int or not 200 <= response.status_code < 300:
+        raise HTTPException(503, "Native flavor extra specs are unavailable")
+    try:
+        payload = response.json()
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(503, "Native flavor extra specs are invalid") from exc
+    if not isinstance(payload, dict) or "extra_specs" not in payload:
+        raise HTTPException(503, "Native flavor extra specs are missing")
+    links = payload.get("links")
+    if (
+        payload.get("truncated")
+        or payload.get("limited")
+        or payload.get("extra_specs_links")
+        or (links is not None and (not isinstance(links, dict) or links.get("next")))
+    ):
+        raise HTTPException(503, "Native flavor extra specs are incomplete")
+    return _validated_flavor_specs(payload["extra_specs"])
+
+
+def flavor_extra_specs(compute, flavor) -> dict[str, str]:
+    """Use explicit native fields, never a descriptor's absent-field default."""
+    if isinstance(flavor, Resource):
+        fields = flavor._body.attributes
+    elif isinstance(flavor, Mapping):
+        fields = flavor
+    else:
+        fields = vars(flavor)
+    if "extra_specs" in fields:
+        return _validated_flavor_specs(fields["extra_specs"])
+    identity = flavor.get("id") if isinstance(flavor, Mapping) else flavor.id
+    return native_flavor_extra_specs(compute, identity)
+
+
+def _requires_flavor_access_check(conn) -> bool:
+    native_admin = getattr(conn, "_afterglow_compute_admin", None)
+    return native_admin if type(native_admin) is bool else getattr(conn, "_afterglow_is_system_admin", False) is True
+
+
+def _project_visible_flavors(conn, flavors, project_id):
+    rows = list(flavors)
+    if project_id is None or not _requires_flavor_access_check(conn):
+        return rows
+    private = [flavor for flavor in rows if getattr(flavor, "is_public", None) is not True]
+
+    def allowed(flavor):
+        access = conn.compute.get_flavor_access(flavor.id)
+        return str(flavor.id), any(
+            (entry.get("tenant_id") or entry.get("project_id")) == project_id for entry in access
+        )
+
+    # One authenticated operation owns this connection and drains all workers
+    # before it returns. Never cache these authorization decisions.
+    with ThreadPoolExecutor(max_workers=min(8, len(private)) or 1) as workers:
+        grants = dict(workers.map(allowed, private))
+    return [flavor for flavor in rows if getattr(flavor, "is_public", None) is True or grants[str(flavor.id)]]
+
+
+def project_flavor_visibility(conn: openstack.connection.Connection) -> dict[str, bool]:
+    """Read current native visibility; an administrator's catalog is not target access."""
+    rows = _project_visible_flavors(conn, conn.compute.flavors(is_public=None), conn._afterglow_project_id)
+    return {str(flavor.id): getattr(flavor, "is_public", None) is True for flavor in rows}
+
+
 def list_flavors(conn: openstack.connection.Connection) -> list[FlavorInfo]:
+    """Project-visible choices; native administrator catalogs require explicit target ACLs."""
+    return _list_flavors(conn, project_id=conn._afterglow_project_id)
+
+
+def list_catalog_flavors(conn: openstack.connection.Connection) -> list[FlavorInfo]:
+    """Operator inventory only; never use this global catalog for project admission."""
+    return _list_flavors(conn, project_id=None)
+
+
+def _list_flavors(conn: openstack.connection.Connection, *, project_id: str | None) -> list[FlavorInfo]:
     flavors = []
-    # is_public=None → 공개 + 접근 권한이 부여된 비공개 플레이버 모두 반환
-    for f in conn.compute.flavors(is_public=None):
-        extra = dict(f.extra_specs) if f.extra_specs else {}
-        # List API는 extra_specs를 포함하지 않을 수 있으므로 개별 조회 fallback
-        if not extra:
-            try:
-                detail = conn.compute.get_flavor(f.id)
-                extra = dict(detail.extra_specs) if detail.extra_specs else {}
-            except Exception:
-                pass
+    for f in _project_visible_flavors(conn, conn.compute.flavors(is_public=None), project_id):
+        extra = flavor_extra_specs(conn.compute, f)
         flavors.append(
             FlavorInfo(
                 id=f.id,
                 name=f.name,
+                display_name=canonical_cpu_display_name(f.name, f.vcpus, f.ram, extra),
                 vcpus=f.vcpus,
                 ram=f.ram,
                 disk=f.disk,
@@ -50,6 +141,15 @@ def list_servers(conn: openstack.connection.Connection) -> list[InstanceInfo]:
 def get_server(conn: openstack.connection.Connection, server_id: str) -> InstanceInfo:
     s = conn.compute.get_server(server_id)
     return _server_to_info(s)
+
+
+def rename_server(conn: openstack.connection.Connection, server_id: str, name: str) -> InstanceInfo:
+    """Update Nova's display name only; guest hostname and power state are unchanged."""
+    conn.compute.update_server(server_id, name=name)
+    server = get_server(conn, server_id)
+    if server.id != server_id or server.name != name:
+        raise RuntimeError("Nova did not confirm the requested instance name")
+    return server
 
 
 def create_server(
@@ -117,7 +217,7 @@ def list_volume_attachments(conn: openstack.connection.Connection, server_id: st
             "volume_id": a.volume_id,
             "device": a.device,
             "server_id": a.server_id,
-            "delete_on_termination": getattr(a, "delete_on_termination", False),
+            "delete_on_termination": getattr(a, "delete_on_termination", None),
         }
         for a in conn.compute.volume_attachments(server_id)
     ]
@@ -183,13 +283,19 @@ def get_project_limits(conn: openstack.connection.Connection) -> dict:
 _NOVA_QUOTA_KEYS = ("instances", "cores", "ram", "key_pairs", "server_groups")
 
 
-def get_project_quota(conn: openstack.connection.Connection, project_id: str, *, strict: bool = False) -> dict:
+def get_project_quota(
+    conn: openstack.connection.Connection, project_id: str, *, strict: bool = False, include_native: bool = False
+) -> dict:
     """프로젝트의 상세 Nova 할당량 (usage 포함).
 
     ``strict`` is reserved for dashboard overview callers.  It rejects
     malformed usage-bearing raw quota data before legacy sentinel
     normalization, while default callers retain the historic REST-to-limits
     fallback behavior and complete wire shape.
+
+    ``include_native`` returns a composite ``compute`` / ``native_compute``
+    projection from the same reads. Legacy sentinels remain in ``compute``;
+    only observed, valid usage pairs enter ``native_compute``.
     """
 
     def _normalize(q) -> dict:
@@ -210,7 +316,10 @@ def get_project_quota(conn: openstack.connection.Connection, project_id: str, *,
             or isinstance(in_use, bool)
         ):
             raise ValueError(f"Nova quota data is malformed for {key}")
-        return {"limit": limit, "in_use": in_use}
+        reserved = q.get("reserved", 0)
+        if type(reserved) is not int or reserved < 0:
+            raise ValueError(f"Nova quota reservations are malformed for {key}")
+        return {"limit": limit, "in_use": in_use, **({"reserved": reserved} if "reserved" in q else {})}
 
     def _strict_limits_entry(limits, limit_attr: str, used_attr: str, key: str) -> dict:
         limit = getattr(limits, limit_attr, None)
@@ -218,6 +327,23 @@ def get_project_quota(conn: openstack.connection.Connection, project_id: str, *,
         if limit is None or in_use is None:
             raise ValueError(f"Nova limits usage is missing for {key}")
         return _strict_entry({"limit": limit, "in_use": in_use}, key)
+
+    def _projection(legacy: dict, entry, *, available: bool = True) -> dict:
+        if not include_native:
+            return legacy
+        native = {} if available else None
+        if native is not None:
+            for key in ("instances", "cores", "ram"):
+                try:
+                    pair = entry(key)
+                    if type(pair["limit"]) is not int or pair["limit"] < -1:
+                        raise ValueError("Invalid native quota limit")
+                    if type(pair["in_use"]) is not int or pair["in_use"] < 0:
+                        raise ValueError("Invalid native quota usage")
+                    native[key] = pair
+                except ValueError:
+                    continue
+        return {"compute": legacy, "native_compute": native}
 
     try:
         compute_endpoint = conn.compute.get_endpoint()
@@ -232,7 +358,14 @@ def get_project_quota(conn: openstack.connection.Connection, project_id: str, *,
             raise ValueError("Nova quota_set is malformed")
         if strict:
             return {key: _strict_entry(qs.get(key), key) for key in ("instances", "cores", "ram")}
-        return {k: _normalize(qs.get(k)) for k in _NOVA_QUOTA_KEYS}
+        legacy = {k: _normalize(qs.get(k)) for k in _NOVA_QUOTA_KEYS}
+        native_available = True
+        if include_native:
+            try:
+                resp.raise_for_status()
+            except Exception:
+                native_available = False
+        return _projection(legacy, lambda key: _strict_entry(qs.get(key), key), available=native_available)
     except Exception as exc:
         # A successful but incomplete/malformed detailed response is never
         # converted into a fake zero for strict overview callers.  Legacy
@@ -240,6 +373,9 @@ def get_project_quota(conn: openstack.connection.Connection, project_id: str, *,
         # failures may use that usage-bearing fallback too.
         if strict and isinstance(exc, ValueError):
             raise
+        authenticated_project = getattr(conn, "_afterglow_authenticated_project_id", None)
+        if strict and isinstance(authenticated_project, str) and authenticated_project != project_id:
+            raise ValueError("Nova target project usage is unavailable") from exc
         _logger.warning("Nova quota_set 조회 실패 — limits API로 fallback", exc_info=True)
         limits = conn.compute.get_limits()
         absolute = limits.absolute
@@ -249,7 +385,7 @@ def get_project_quota(conn: openstack.connection.Connection, project_id: str, *,
                 "cores": _strict_limits_entry(absolute, "max_total_cores", "total_cores_used", "cores"),
                 "ram": _strict_limits_entry(absolute, "max_total_ram_size", "total_ram_used", "ram"),
             }
-        return {
+        legacy = {
             "instances": {
                 "limit": getattr(absolute, "max_total_instances", -1),
                 "in_use": getattr(absolute, "total_instances_used", 0),
@@ -265,6 +401,16 @@ def get_project_quota(conn: openstack.connection.Connection, project_id: str, *,
             "key_pairs": {"limit": getattr(absolute, "max_total_keypairs", -1), "in_use": 0},
             "server_groups": {"limit": getattr(absolute, "max_server_groups", -1), "in_use": 0},
         }
+        attributes = {
+            "instances": ("max_total_instances", "total_instances_used"),
+            "cores": ("max_total_cores", "total_cores_used"),
+            "ram": ("max_total_ram_size", "total_ram_used"),
+        }
+        return _projection(
+            legacy,
+            lambda key: _strict_limits_entry(absolute, *attributes[key], key),
+            available=isinstance(authenticated_project, str) and authenticated_project == project_id,
+        )
 
 
 def parse_nova_timestamp(value: object) -> datetime | None:
@@ -381,7 +527,7 @@ def delete_server(conn: openstack.connection.Connection, server_id: str) -> None
         # 이미 삭제됐거나 존재하지 않으면 무시 (404 ResourceNotFound, 409 Conflict)
         err_str = str(e).lower()
         if "404" in err_str or "not found" in err_str or "409" in err_str or "conflict" in err_str:
-            _logger.debug("delete_server %s: already gone or conflict, ignoring (%s)", server_id, e)
+            _logger.debug("delete_server %s: already gone or conflict, ignoring", server_id)
             return
         raise
 
@@ -503,45 +649,59 @@ def change_server_password(
 
 def get_server_image_meta(conn: openstack.connection.Connection, server_id: str) -> dict:
     """서버의 부트 이미지 메타데이터 조회.
-    Returns: {"qga_enabled": bool, "os_admin_user": str|None, "image_id": str|None, "image_name": str|None}
-    볼륨 부팅 인스턴스는 cinder volume_image_metadata에서 fallback.
+    Returns: qga_enabled, os_admin_user, image_id, image_name, os_type.
+    볼륨 부팅은 Nova 루트 장치 또는 유일한 Cinder bootable 볼륨의 메타데이터를 사용한다.
     """
-    from app.services import cinder  # 순환 임포트 방지
 
     s = conn.compute.get_server(server_id)
     image_id = s.image.get("id") if isinstance(s.image, dict) else None
 
     if not image_id:
-        # 볼륨 부팅: /dev/vda 볼륨의 image_metadata에서 조회
+        # root_device_name은 관리자에게만 노출될 수 있다. 장치명으로 루트를 추측하지 않는다.
         try:
+            root_device = getattr(s, "root_device_name", None)
+            boot_volume = None
             for att in conn.compute.volume_attachments(server_id):
-                if getattr(att, "device", "") == "/dev/vda":
-                    meta = cinder.get_volume_image_metadata(conn, att.volume_id)
-                    if meta:
-                        return {
-                            "qga_enabled": str(meta.get("hw_qemu_guest_agent", "")).lower() in ("yes", "true", "1"),
-                            "os_admin_user": meta.get("os_admin_user"),
-                            "image_id": meta.get("image_id"),
-                            "image_name": image_reference_fields(meta.get("image_name"))[0] or None,
-                        }
+                if root_device and getattr(att, "device", None) != root_device:
+                    continue
+                volume = conn.block_storage.get_volume(att.volume_id)
+                if not root_device and volume.is_bootable is not True:
+                    continue
+                if boot_volume is not None:
+                    boot_volume = None
+                    break
+                boot_volume = volume
+            meta = getattr(boot_volume, "volume_image_metadata", None)
+            if isinstance(meta, dict) and meta:
+                return {
+                    "qga_enabled": str(meta.get("hw_qemu_guest_agent", "")).lower() in ("yes", "true", "1"),
+                    "os_admin_user": meta.get("os_admin_user"),
+                    "os_type": meta.get("os_type").strip().lower() or None
+                    if isinstance(meta.get("os_type"), str)
+                    else None,
+                    "image_id": meta.get("image_id"),
+                    "image_name": image_reference_fields(meta.get("image_name"))[0] or None,
+                }
         except Exception:
             pass
-        return {"qga_enabled": False, "os_admin_user": None, "image_id": None, "image_name": None}
+        return {"qga_enabled": False, "os_admin_user": None, "image_id": None, "image_name": None, "os_type": None}
 
     try:
         img = conn.image.get_image(image_id)
         props = dict(img.properties or {})
         qga = props.get("hw_qemu_guest_agent") or getattr(img, "hw_qemu_guest_agent", None)
         admin_user = props.get("os_admin_user") or getattr(img, "os_admin_user", None)
+        os_type = props.get("os_type") or getattr(img, "os_type", None)
         return {
             "qga_enabled": str(qga or "").lower() in ("yes", "true", "1"),
             "os_admin_user": admin_user,
+            "os_type": os_type.strip().lower() or None if isinstance(os_type, str) else None,
             "image_id": image_id,
             "image_name": image_reference_fields(getattr(img, "name", None))[0] or None,
         }
     except Exception:
         _logger.warning("이미지 메타 조회 실패 server=%s image=%s", server_id, image_id, exc_info=True)
-        return {"qga_enabled": False, "os_admin_user": None, "image_id": image_id, "image_name": None}
+        return {"qga_enabled": False, "os_admin_user": None, "image_id": image_id, "image_name": None, "os_type": None}
 
 
 def extract_cpu_model(h: dict) -> str | None:
@@ -647,13 +807,16 @@ def get_server_migration_status(conn: openstack.connection.Connection, server_id
     """인스턴스의 현재 호스트 + 진행 중 마이그레이션 상태를 반환한다.
 
     MIGRATING 중이면 source→dest·메모리 진행률을 포함한다.
-    진행 중이 아니고 최근 마이그레이션이 error 상태였다면 실패 사유를 반환한다.
-    예외는 fail-soft(빈 결과)로 처리해 폴링을 안전하게 유지한다.
+    진행 중이 아니면 최근 실패 마이그레이션의 레코드를 반환한다.
+    기존 error 필드는 Nova fault이며 마이그레이션 실패 원인이 아니다.
     """
-    result: dict = {"host": None, "migration": None, "error": None}
+    result: dict = {"server_id": server_id, "host": None, "migration": None, "error": None}
     try:
         srv = conn.compute.get_server(server_id)
         result["host"] = getattr(srv, "compute_host", None)
+        fault = getattr(srv, "fault", None)
+        if isinstance(fault, dict) and fault.get("message"):
+            result["error"] = str(fault["message"])
     except Exception:
         pass
 
@@ -674,38 +837,30 @@ def get_server_migration_status(conn: openstack.connection.Connection, server_id
                 "type": getattr(m, "migration_type", None),
                 "memory_percent": memory_percent,
             }
+            result["error"] = None
             return result
     except Exception:
         pass
 
-    # 진행 중이 아닌 경우 — 최근 실패 사유 회수
     try:
-        fault = getattr(conn.compute.get_server(server_id), "fault", None)
-        if fault:
-            msg = fault.get("message") if isinstance(fault, dict) else getattr(fault, "message", None)
-            if msg:
-                result["error"] = str(msg)
-                return result
-    except Exception:
-        pass
-
-    try:
-        # os-migrations에서 최근 error 항목 확인
-        migs = list(conn.compute.migrations(instance_uuid=server_id))
-        # 최신 순으로 정렬 후 error 상태 탐색
+        # os-migrations에서 최근 실패 레코드 확인
+        migs = list(conn.compute.migrations(server_id=server_id))
         migs.sort(key=lambda x: getattr(x, "created_at", "") or "", reverse=True)
-        for mg in migs[:3]:
-            if (getattr(mg, "status", "") or "").lower() == "error":
-                dest = getattr(mg, "dest_compute", None)
-                if dest:
-                    result["migration"] = {
-                        "id": getattr(mg, "id", None),
-                        "source": getattr(mg, "source_compute", None),
-                        "dest": dest,
-                        "status": "error",
-                        "type": getattr(mg, "migration_type", None),
-                        "memory_percent": None,
-                    }
+        for mg in migs:
+            status = (getattr(mg, "status", "") or "").lower()
+            if status == "error" or (
+                mg.migration_type == "live-migration" and status in {"failed", "cancelled", "canceled"}
+            ):
+                result["migration"] = {
+                    "id": mg.id,
+                    "source": mg.source_compute,
+                    "dest": mg.dest_compute,
+                    "status": "error",
+                    "type": mg.migration_type,
+                    "memory_percent": None,
+                    "created_at": mg.created_at,
+                    "updated_at": mg.updated_at,
+                }
                 break
     except Exception:
         pass
@@ -741,6 +896,21 @@ def force_complete_live_migration(
     conn.compute.force_complete_server_migration(migration_id, server_id)
 
 
+def _server_task_state(server) -> str | None:
+    task_state = getattr(server, "task_state", None)
+    return task_state if isinstance(task_state, str) else None
+
+
+def server_status(server) -> InstanceStatus:
+    """Project the status fields from an already-read native server."""
+    return InstanceStatus(
+        id=server.id,
+        project_id=getattr(server, "project_id", None) or getattr(server, "tenant_id", None),
+        status=server.status,
+        task_state=_server_task_state(server),
+    )
+
+
 def _server_to_info(s) -> InstanceInfo:
     ips = []
     for net_name, net_addrs in (s.addresses or {}).items():
@@ -758,10 +928,24 @@ def _server_to_info(s) -> InstanceInfo:
     image_id = s.image.get("id") if isinstance(s.image, dict) else None
     flavor_id = None
     flavor_name = None
-    if isinstance(s.flavor, dict):
-        flavor_id = s.flavor.get("id")
-        # 마이크로버전 2.47+에서는 "id" 없이 "original_name"만 반환
-        flavor_name = s.flavor.get("original_name")
+    flavor_display_name = None
+    flavor_snapshot = None
+    # Resource descriptors normalize embedded Flavor values (including absent or
+    # malformed extra_specs) into defaults. Only the native body is evidence.
+    native_flavor = s._body.attributes.get("flavor") if isinstance(s, Resource) else s.flavor
+    if isinstance(native_flavor, Resource):
+        native_flavor = native_flavor._body.attributes
+    if isinstance(native_flavor, dict):
+        flavor_id = native_flavor.get("id")
+        flavor_name = native_flavor.get("original_name")
+        if flavor_name:
+            # SDK Flavor.id aliases original_name in Nova 2.47+; that is not a native ID.
+            if flavor_id == flavor_name:
+                flavor_id = None
+            flavor_snapshot = {key: native_flavor.get(key) for key in ("vcpus", "ram", "disk", "extra_specs")}
+            flavor_display_name = canonical_cpu_display_name(
+                flavor_name, native_flavor.get("vcpus"), native_flavor.get("ram"), native_flavor.get("extra_specs")
+            )
 
     fault = None
     if s.status == "ERROR":
@@ -772,13 +956,15 @@ def _server_to_info(s) -> InstanceInfo:
     _h = getattr(s, "compute_host", None)
     host = _h if isinstance(_h, str) else None
 
-    return InstanceInfo(
+    info = InstanceInfo(
         id=s.id,
         name=s.name,
         status=s.status,
+        task_state=_server_task_state(s),
         image_id=image_id,
         flavor_id=flavor_id,
         flavor_name=flavor_name,
+        flavor_display_name=flavor_display_name,
         ip_addresses=ips,
         created_at=str(s.created_at) if s.created_at else None,
         metadata=meta,
@@ -790,11 +976,14 @@ def _server_to_info(s) -> InstanceInfo:
         union_upper_volume_id=(
             meta.get("union_upper_volume_id") if meta.get("union_upper_volume_id") not in {None, "", "none"} else None
         ),
-        scheduling=meta.get("scheduling"),
         key_name=getattr(s, "key_name", None),
+        ssh_access_mode="github" if meta.get(SSH_ACCESS_MODE_METADATA_KEY) == "github" else None,
+        github_login=meta.get(GITHUB_LOGIN_METADATA_KEY) or None,
         user_id=getattr(s, "user_id", None),
         project_id=getattr(s, "project_id", None) or getattr(s, "tenant_id", None),
         fault=fault,
         # 관리자 스코프에서만 채워짐 (OS-EXT-SRV-ATTR:host → compute_host)
         host=host,
     )
+    info._flavor_snapshot = flavor_snapshot
+    return info

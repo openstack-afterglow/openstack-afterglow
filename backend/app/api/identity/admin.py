@@ -1,19 +1,39 @@
 from __future__ import annotations
 
 import asyncio
-import itertools
 import logging
-import re
+import math
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
+from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from anyio import CancelScope
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from redis.exceptions import LockNotOwnedError
 
 from app.api.common.activity_recorder import rec
-from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info, require_admin
+from app.api.common.admin_resource_scope import (
+    AdminResourceScope,
+    admin_resource_scope,
+    domain_totals,
+    field,
+    inventory_directory,
+    page,
+)
+from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, get_os_conn, get_token_info, require_admin
+from app.api.storage.volumes import (
+    AcceptVolumeTransferRequest,
+    CreateVolumeTransferRequest,
+    VolumeTransferRoute,
+    _invalidate_transfer_accept,
+    _transfer_call,
+)
 from app.config import get_settings
+from app.models.compute import InstanceNameRequest
 from app.models.storage import (
     AdminNetworkDetail,
     AdminSubnetDetail,
@@ -26,27 +46,38 @@ from app.models.storage import (
     VolumeDeleteRecoveryResult,
 )
 from app.services import (
+    hypervisor_removal,
+    hypervisor_review,
     instance_recovery,
+    instance_usage,
     library_builder,
     manila,
+    native_telemetry,
     neutron,
     nova,
+    nova_hosts,
     trove,
     volume_delete_recovery,
+    volume_transfers,
+    vpn_reserved_ranges,
 )
 from app.services import libraries as lib_svc
-from app.services.cache import _get_redis, cached_call, invalidate, ttl_fast, ttl_normal, ttl_slow
+from app.services.cache import _get_redis, cached_call, invalidate, ttl_fast, ttl_normal
 from app.services.cache import invalidation as cache_invalidation
+from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.keystone import get_drover_proxy
-from app.services.octavia import get_topology_lbs
+from app.services.octavia import TopologyLoadBalancersUnavailable, get_topology_lbs
 
 # FastAPI-free 인벤토리 유틸리티로 이동됨 — admin.py 내부 호출 + 하위 호환 재export.
-from app.services.openstack_inventory import _fetch_hypervisors_raw
+from app.services.openstack_inventory import _fetch_hypervisors_raw, list_servers_complete
 from app.services.parallel import run_parallel
+from app.services.service_versions import ServiceVersions, observe_service_versions
 from app.utils.version import read_app_version
 
 if TYPE_CHECKING:
     import openstack
+
+    from app.services.swift import AccountContainerCount
 
 _logger = logging.getLogger(__name__)
 
@@ -54,16 +85,19 @@ router = APIRouter()
 
 
 @router.get("/file-storage", response_model=list[FileStorageInfo], dependencies=[Depends(require_admin)])
-async def list_admin_file_storages(conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def list_admin_file_storages(
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
+):
     """모든 Union 관련 파일 스토리지 목록 (prebuilt + dynamic)."""
-    return manila.list_file_storages(conn)
+    return scope.filter(await asyncio.to_thread(manila.list_file_storages, conn))
 
 
 @router.post("/file-storage/build", status_code=202, dependencies=[Depends(require_admin)])
 async def trigger_build(
     library_id: str,
     auto_install: bool = Query(False, description="Cloud-init VM으로 자동 패키지 설치"),
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """
     사전 빌드 파일 스토리지 생성 트리거.
@@ -87,13 +121,19 @@ async def trigger_build(
         raise HTTPException(status_code=409, detail=f"이미 존재하는 사전 빌드 파일 스토리지: {existing[0].id}")
 
     if auto_install:
+        from sqlalchemy.exc import SQLAlchemyError
+
         try:
             result = await library_builder.queue_build(library_id)
             return result
         except RuntimeError as e:
             msg = str(e)
-            status_code = 409 if "이미" in msg else 400
+            status_code = 409 if "이미" in msg else 503
             raise HTTPException(status_code=status_code, detail=msg)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="빌드 DB를 사용할 수 없습니다") from exc
 
     file_storage = manila.create_file_storage(
         conn,
@@ -113,45 +153,39 @@ async def trigger_build(
 
 @router.get("/file-storage/builds", dependencies=[Depends(require_admin)])
 async def list_active_builds():
-    """빌드 목록 조회 (DB 기반, 인메모리 캐시 병합)."""
-    from app.database import get_session_factory, is_db_available
+    """Return persisted build status without a process-local fallback."""
+    from sqlalchemy import select
 
-    result: list[dict] = []
-    if is_db_available():
-        try:
-            from sqlalchemy import select
+    from app.database import get_session_factory
+    from app.models.db import LibraryBuild
 
-            from app.models.db import LibraryBuild
-
-            factory = get_session_factory()
-            if factory:
-                async with factory() as session:
-                    rows = (
-                        (await session.execute(select(LibraryBuild).order_by(LibraryBuild.created_at.desc()).limit(20)))
-                        .scalars()
-                        .all()
-                    )
-                    for r in rows:
-                        result.append(
-                            {
-                                "id": r.id,
-                                "library_id": r.library_id,
-                                "file_storage_id": r.file_storage_id,
-                                "server_id": r.server_id,
-                                "status": r.status,
-                                "progress_step": r.progress_step,
-                                "progress_pct": r.progress_pct,
-                                "error_message": r.error_message,
-                                "started_at": r.started_at.isoformat() + "Z" if r.started_at else None,
-                                "completed_at": r.completed_at.isoformat() + "Z" if r.completed_at else None,
-                            }
-                        )
-        except Exception:
-            pass
-    if not result:
-        # DB 사용 불가 시 인메모리 폴백
-        return library_builder.get_active_builds()
-    return result
+    factory = get_session_factory()
+    if factory is None:
+        raise HTTPException(status_code=503, detail="DB가 초기화되지 않았습니다")
+    try:
+        async with factory() as session:
+            rows = (
+                (await session.execute(select(LibraryBuild).order_by(LibraryBuild.created_at.desc()).limit(20)))
+                .scalars()
+                .all()
+            )
+            return [
+                {
+                    "id": row.id,
+                    "library_id": row.library_id,
+                    "file_storage_id": row.file_storage_id,
+                    "server_id": row.server_id,
+                    "status": row.status,
+                    "progress_step": row.progress_step,
+                    "progress_pct": row.progress_pct,
+                    "error_message": row.error_message,
+                    "started_at": row.started_at.isoformat() + "Z" if row.started_at else None,
+                    "completed_at": row.completed_at.isoformat() + "Z" if row.completed_at else None,
+                }
+                for row in rows
+            ]
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="빌드 DB를 조회할 수 없습니다") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -159,74 +193,75 @@ async def list_active_builds():
 # ---------------------------------------------------------------------------
 
 
+def _overview_number(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError("Invalid overview inventory quantity")
+    return value
+
+
 def _fetch_overview_hypervisors(conn) -> dict:
-    """하이퍼바이저 집계 데이터 수집."""
-    try:
-        data = _fetch_hypervisors_raw(conn)
-        return {
-            "host_count": len(data) or 1,
-            "used_vcpus": sum(h.get("vcpus_used", 0) or 0 for h in data),
-            "total_ram_mb": sum(h.get("memory_mb", 0) or 0 for h in data),
-            "used_ram_mb": sum(h.get("memory_mb_used", 0) or 0 for h in data),
-            "running_vms": sum(h.get("running_vms", 0) or 0 for h in data),
-            "total_vcpus": sum(h.get("vcpus", 0) or 0 for h in data),
-        }
-    except Exception:
-        _logger.warning("하이퍼바이저 집계 실패", exc_info=True)
-        return {
-            "host_count": 0,
-            "used_vcpus": 0,
-            "total_ram_mb": 0,
-            "used_ram_mb": 0,
-            "running_vms": 0,
-            "total_vcpus": 0,
-        }
+    """Nova allocation/inventory counters, not measured guest utilization."""
+    data = _fetch_hypervisors_raw(conn, strict=True)
+    return {
+        "host_count": len(data),
+        "used_vcpus": sum(_overview_number(h.get("vcpus_used")) for h in data),
+        "total_ram_mb": sum(_overview_number(h.get("memory_mb")) for h in data),
+        "used_ram_mb": sum(_overview_number(h.get("memory_mb_used")) for h in data),
+        "running_vms": sum(_overview_number(h.get("running_vms")) for h in data),
+        "total_vcpus": sum(_overview_number(h.get("vcpus")) for h in data),
+    }
 
 
 def _fetch_overview_disk(conn) -> dict:
-    """클러스터 등록 Cinder 풀 총용량 vs (볼륨 + 이미지) 사용량."""
+    """Keep each source independently known; never turn a failed read into zero."""
     from app.services.cinder import list_storage_pools
     from app.services.glance import get_total_image_bytes
 
-    total_disk = 0.0
+    result = {"total_disk": None, "volume_gb": None, "image_gb": None, "used_disk": None}
     try:
-        for p in list_storage_pools(conn):
-            total_disk += p.get("total_capacity_gb", 0) or 0
+        result["total_disk"] = round(
+            sum(_overview_number(p["total_capacity_gb"]) for p in list_storage_pools(conn, strict=True)), 2
+        )
     except Exception:
-        pass
-
-    used_disk = 0.0
+        _logger.warning("Overview pool capacity unavailable", exc_info=True)
     try:
-        for v in conn.block_storage.volumes(all_projects=True):
-            used_disk += v.size or 0
+        result["volume_gb"] = round(
+            sum(_overview_number(v.size) for v in conn.block_storage.volumes(all_projects=True)), 2
+        )
     except Exception:
-        pass
-
+        _logger.warning("Overview provisioned volume capacity unavailable", exc_info=True)
     try:
-        used_disk += round(get_total_image_bytes(conn) / (1024**3), 2)
+        result["image_gb"] = round(get_total_image_bytes(conn, strict=True) / (1024**3), 2)
     except Exception:
-        pass
-
-    return {"used_disk": round(used_disk, 2), "total_disk": round(total_disk, 2)}
+        _logger.warning("Overview image bytes unavailable", exc_info=True)
+    if result["volume_gb"] is not None and result["image_gb"] is not None:
+        result["used_disk"] = round(result["volume_gb"] + result["image_gb"], 2)
+    return result
 
 
 def _fetch_overview_placement(conn) -> dict:
-    """Placement API에서 물리 코어 수 및 allocation_ratio 수집."""
+    """Inventory totals and configured allocation-ratio capacity; not policy ceilings."""
     physical_vcpus = 0
     allowed_vcpus_total = 0
-    try:
-        placement_ep = conn.placement.get_endpoint()
-        rps_resp = conn.session.get(f"{placement_ep}/resource_providers")
-        rps = rps_resp.json().get("resource_providers", [])
-        for rp in rps:
-            inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/inventories")
-            vcpu_inv = inv_resp.json().get("inventories", {}).get("VCPU", {})
-            inv_total = vcpu_inv.get("total", 0)
-            inv_ratio = vcpu_inv.get("allocation_ratio", 1.0)
-            physical_vcpus += inv_total
-            allowed_vcpus_total += int(inv_total * inv_ratio)
-    except Exception:
-        _logger.warning("Placement API CPU 조회 실패", exc_info=True)
+    placement_ep = conn.placement.get_endpoint().rstrip("/")
+    rps_resp = conn.session.get(f"{placement_ep}/resource_providers")
+    rps_resp.raise_for_status()
+    rps = rps_resp.json()["resource_providers"]
+    if not isinstance(rps, list):
+        raise ValueError("Invalid Placement provider inventory")
+    for rp in rps:
+        inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/inventories")
+        inv_resp.raise_for_status()
+        inventories = inv_resp.json()["inventories"]
+        if not isinstance(inventories, dict):
+            raise ValueError("Invalid Placement inventories")
+        vcpu_inv = inventories.get("VCPU")
+        if vcpu_inv is None:
+            continue
+        inv_total = _overview_number(vcpu_inv.get("total"))
+        inv_ratio = _overview_number(vcpu_inv.get("allocation_ratio"))
+        physical_vcpus += inv_total
+        allowed_vcpus_total += int(inv_total * inv_ratio)
     return {"physical_vcpus": physical_vcpus, "allowed_vcpus": allowed_vcpus_total}
 
 
@@ -234,87 +269,46 @@ def _fetch_overview_servers(conn) -> dict:
     """Nova 서버 목록에서 GPU 인스턴스 수 + 상태별 집계."""
     gpu_instances = 0
     instance_stats = {"total": 0, "active": 0, "shutoff": 0, "error": 0, "other": 0}
-    try:
-        _ep = conn.compute.get_endpoint()
-        _params = {"all_tenants": "1", "limit": "1000"}
-        _resp = conn.session.get(
-            f"{_ep}/servers/detail",
-            params=_params,
-            headers={"OpenStack-API-Version": "compute 2.53"},
-        )
-        for s in _resp.json().get("servers", []):
-            flavor = s.get("flavor") or {}
-            fname = (flavor.get("original_name") or flavor.get("id") or "").lower()
-            instance_stats["total"] += 1
-            st = (s.get("status") or "").upper()
-            if st == "ACTIVE":
-                instance_stats["active"] += 1
-            elif st == "SHUTOFF":
-                instance_stats["shutoff"] += 1
-            elif st == "ERROR":
-                instance_stats["error"] += 1
-            else:
-                instance_stats["other"] += 1
-            # SHELVED/SHELVED_OFFLOADED는 실제 호스트 할당이 없으므로 GPU 사용량에서 제외
-            if "gpu" in fname and st in ("ACTIVE", "SHUTOFF", "PAUSED", "SUSPENDED", "RESIZE"):
-                gpu_instances += 1
-    except Exception:
-        _logger.warning("서버 집계 실패", exc_info=True)
+    for s in list_servers_complete(conn):
+        flavor = s.get("flavor") or {}
+        fname = (flavor.get("original_name") or flavor.get("id") or "").lower()
+        instance_stats["total"] += 1
+        st = (s.get("status") or "").upper()
+        bucket = {"ACTIVE": "active", "SHUTOFF": "shutoff", "ERROR": "error"}.get(st, "other")
+        instance_stats[bucket] += 1
+        if "gpu" in fname and st in ("ACTIVE", "SHUTOFF", "PAUSED", "SUSPENDED", "RESIZE"):
+            gpu_instances += 1
     return {"gpu_instances": gpu_instances, "instance_stats": instance_stats}
 
 
-def _fetch_overview_containers(conn) -> int:
-    """Zun 컨테이너 수 수집."""
+def _fetch_overview_containers(conn) -> int | None:
     if not get_settings().service_zun_enabled:
-        return 0
-    try:
-        from app.services.zun import list_containers_admin
+        return None
+    from app.services.zun import list_containers_admin
 
-        return len(list_containers_admin(conn))
-    except Exception:
-        return 0
+    return len(list_containers_admin(conn))
 
 
-def _fetch_overview_file_storage(conn) -> int:
-    """Manila 파일 스토리지 수 수집."""
+def _fetch_overview_file_storage(conn) -> int | None:
     if not get_settings().service_manila_enabled:
-        return 0
-    try:
-        return len(manila.list_file_storages(conn, all_tenants=True))
-    except Exception:
-        return 0
+        return None
+    return len(manila.list_file_storages(conn, all_tenants=True))
 
 
-def _fetch_overview_database_instances(conn) -> int:
-    """Trove DB 인스턴스 수 수집."""
+def _fetch_overview_database_instances(conn) -> int | None:
     if not get_settings().service_trove_enabled:
-        return 0
-    try:
-        from app.services.trove import count_instances
+        return None
+    from app.services.trove import list_instances_admin_all_projects
 
-        return count_instances(conn)
-    except Exception:
-        return 0
+    return len(list_instances_admin_all_projects(conn))
 
 
-def _fetch_overview_object_storage(conn) -> int:
-    """Swift 오브젝트 스토리지 컨테이너 수 수집 — admin scope cross-project 합산.
-
-    swift 계정은 프로젝트별로 분리되므로 admin 본인 프로젝트의 conn.object_store만
-    보면 다른 프로젝트의 버킷이 누락된다. admin 토큰으로 fan-out 해서 모든 프로젝트의
-    버킷 수를 합산해야 admin overview 의 의미와 맞다.
-    """
+def _fetch_overview_object_storage(conn) -> AccountContainerCount | None:
     if not get_settings().service_swift_enabled:
-        return 0
-    try:
-        from app.services.swift import count_containers_all_projects
+        return None
+    from app.services.swift import count_containers_all_projects
 
-        admin_token = getattr(conn, "_afterglow_token", "") or ""
-        if not admin_token:
-            return 0
-        return count_containers_all_projects(admin_token)
-    except Exception:
-        return 0
+    return count_containers_all_projects(conn)
 
 
 # ---------------------------------------------------------------------------
@@ -402,9 +396,43 @@ def _count_identity_users_projects() -> tuple[int, int]:
         return 0, 0
 
 
-@router.get("/overview", dependencies=[Depends(require_admin)])
+class OverviewCpu(BaseModel):
+    total: float | None
+    allowed: float | None
+    used: float | None
+
+
+class OverviewMemory(BaseModel):
+    total: float | None
+    used: float | None
+
+
+class OverviewDisk(OverviewMemory):
+    volumes: float | None
+    images: float | None
+
+
+class AdminOverviewResponse(BaseModel):
+    collected_at: datetime
+    unavailable_sections: list[str]
+    disabled_sections: list[str]
+    hypervisor_count: int | None
+    running_vms: int | None
+    gpu_instances: int | None
+    instance_stats: dict[str, int] | None
+    vcpus: OverviewCpu
+    ram_gb: OverviewMemory
+    disk_gb: OverviewDisk
+    containers_count: int | None
+    file_storage_count: int | None
+    database_instances_count: int | None
+    object_storage_containers_count: int | None
+    object_storage_unreadable_accounts: int | None
+
+
+@router.get("/overview", dependencies=[Depends(require_admin)], response_model=AdminOverviewResponse)
 async def admin_overview(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn), cm: CacheMode = Depends(cache_mode)
 ):
     """하이퍼바이저 및 전체 리소스 집계."""
     try:
@@ -420,38 +448,72 @@ async def admin_overview(
                 f_db = executor.submit(_fetch_overview_database_instances, conn)
                 f_os = executor.submit(_fetch_overview_object_storage, conn)
 
-            hyp = f_hyp.result(timeout=15)
-            disk = f_disk.result(timeout=15)
-            cpu = f_cpu.result(timeout=15)
-            srv = f_srv.result(timeout=15)
-            ctr = f_ctr.result(timeout=15)
-            fs = f_fs.result(timeout=15)
-            db = f_db.result(timeout=15)
-            os_count = f_os.result(timeout=15)
+            unavailable: list[str] = []
+            settings = get_settings()
+            disabled = [
+                name
+                for name, enabled in (
+                    ("containers", settings.service_zun_enabled),
+                    ("file_storage", settings.service_manila_enabled),
+                    ("database", settings.service_trove_enabled),
+                    ("object_storage", settings.service_swift_enabled),
+                )
+                if not enabled
+            ]
 
-            # Placement 실패 시 hypervisor 데이터로 fallback
-            physical_vcpus = cpu["physical_vcpus"]
-            allowed_vcpus = cpu["allowed_vcpus"]
-            if physical_vcpus == 0 and hyp["total_vcpus"] > 0:
-                physical_vcpus = hyp["total_vcpus"]
-                allowed_vcpus = hyp["total_vcpus"]
+            def observed(name, future):
+                try:
+                    return future.result(timeout=15)
+                except Exception:
+                    unavailable.append(name)
+                    _logger.warning("Overview %s collection failed", name, exc_info=True)
+                    return None
+
+            hyp = observed("hypervisors", f_hyp)
+            disk = observed("storage", f_disk)
+            cpu = observed("placement", f_cpu)
+            srv = observed("instances", f_srv)
+            ctr = observed("containers", f_ctr)
+            fs = observed("file_storage", f_fs)
+            db = observed("database", f_db)
+            os_count = observed("object_storage", f_os)
+            disk = disk or {"total_disk": None, "used_disk": None, "volume_gb": None, "image_gb": None}
+            for key in ("total_disk", "volume_gb", "image_gb"):
+                if disk[key] is None:
+                    unavailable.append(f"storage.{key}")
 
             return {
-                "hypervisor_count": hyp["host_count"],
-                "running_vms": hyp["running_vms"],
-                "gpu_instances": srv["gpu_instances"],
-                "instance_stats": srv["instance_stats"],
-                "vcpus": {"total": physical_vcpus, "allowed": allowed_vcpus, "used": hyp["used_vcpus"]},
-                "ram_gb": {"total": round(hyp["total_ram_mb"] / 1024, 1), "used": round(hyp["used_ram_mb"] / 1024, 1)},
-                "disk_gb": {"total": disk["total_disk"], "used": disk["used_disk"]},
+                "collected_at": datetime.now(UTC).isoformat(),
+                "unavailable_sections": unavailable,
+                "disabled_sections": disabled,
+                "hypervisor_count": hyp["host_count"] if hyp else None,
+                "running_vms": hyp["running_vms"] if hyp else None,
+                "gpu_instances": srv["gpu_instances"] if srv else None,
+                "instance_stats": srv["instance_stats"] if srv else None,
+                "vcpus": {
+                    "total": cpu["physical_vcpus"] if cpu else None,
+                    "allowed": cpu["allowed_vcpus"] if cpu else None,
+                    "used": hyp["used_vcpus"] if hyp else None,
+                },
+                "ram_gb": {
+                    "total": round(hyp["total_ram_mb"] / 1024, 1) if hyp else None,
+                    "used": round(hyp["used_ram_mb"] / 1024, 1) if hyp else None,
+                },
+                "disk_gb": {
+                    "total": disk["total_disk"],
+                    "used": disk["used_disk"],
+                    "volumes": disk["volume_gb"],
+                    "images": disk["image_gb"],
+                },
                 "containers_count": ctr,
                 "file_storage_count": fs,
                 "database_instances_count": db,
-                "object_storage_containers_count": os_count,
+                "object_storage_containers_count": os_count.container_count if os_count is not None else None,
+                "object_storage_unreadable_accounts": os_count.unreadable_accounts if os_count is not None else None,
             }
 
         return await cached_call(
-            "afterglow:admin:overview", ttl_normal(), _collect, enabled=cm.enabled, refresh=cm.refresh
+            "afterglow:admin:overview:v3", ttl_normal(), _collect, enabled=cm.enabled, refresh=cm.refresh
         )
     except Exception:
         _logger.warning("admin overview 조회 실패", exc_info=True)
@@ -508,7 +570,10 @@ def _collect_network_block(conn) -> dict:
 
 @router.get("/monitoring/summary", dependencies=[Depends(require_admin)])
 async def get_monitoring_summary(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    telemetry_conn: openstack.connection.Connection = Depends(get_os_conn),
+    cm: CacheMode = Depends(cache_mode),
 ):
     """분야별 통합 모니터링 요약 — Compute/Storage/Network/Containers/Data Services/Identity.
 
@@ -517,6 +582,16 @@ async def get_monitoring_summary(
     """
 
     async def _collect() -> dict:
+        unavailable: list[str] = []
+
+        def observed(name, collector):
+            try:
+                return collector(conn)
+            except Exception:
+                unavailable.append(name)
+                _logger.warning("Monitoring %s collection failed", name, exc_info=True)
+                return None
+
         # 1차: 동기 SDK 호출들을 ThreadPool 병렬로 (asyncio.to_thread + gather)
         (
             hyp_data,
@@ -536,11 +611,11 @@ async def get_monitoring_summary(
             identity_pair,
         ) = await asyncio.gather(
             asyncio.to_thread(_fetch_hypervisors_raw, conn),
-            asyncio.to_thread(_fetch_overview_servers, conn),
+            asyncio.to_thread(observed, "instances", _fetch_overview_servers),
             asyncio.to_thread(_collect_storage_block, conn),
             asyncio.to_thread(_collect_network_block, conn),
-            asyncio.to_thread(_fetch_overview_containers, conn),
-            asyncio.to_thread(_fetch_overview_file_storage, conn),
+            asyncio.to_thread(observed, "containers", _fetch_overview_containers),
+            asyncio.to_thread(observed, "file_storage", _fetch_overview_file_storage),
             asyncio.to_thread(_count_volume_snapshots, conn),
             asyncio.to_thread(_count_volume_backups, conn),
             asyncio.to_thread(_count_share_snapshots, conn),
@@ -555,7 +630,7 @@ async def get_monitoring_summary(
         # Drover owns the authoritative cross-project cluster inventory.
         k3s_available = True
         try:
-            clusters = await asyncio.to_thread(get_drover_proxy(conn).admin_clusters)
+            clusters = await asyncio.to_thread(get_drover_proxy(telemetry_conn).admin_clusters)
         except Exception:
             clusters = []
             k3s_available = False
@@ -564,6 +639,7 @@ async def get_monitoring_summary(
 
         hyp_up = sum(1 for h in hyp_data if h.get("state") == "up")
         result: dict = {
+            "unavailable_sections": unavailable,
             "compute": {
                 "hypervisors_total": len(hyp_data),
                 "hypervisors_up": hyp_up,
@@ -572,8 +648,8 @@ async def get_monitoring_summary(
                 "memory_used_mb": sum(h.get("memory_mb_used", 0) or 0 for h in hyp_data),
                 "memory_total_mb": sum(h.get("memory_mb", 0) or 0 for h in hyp_data),
                 "running_vms": sum(h.get("running_vms", 0) or 0 for h in hyp_data),
-                "instance_stats": srv_data.get("instance_stats", {}),
-                "gpu_instances": srv_data.get("gpu_instances", 0),
+                "instance_stats": srv_data["instance_stats"] if srv_data is not None else None,
+                "gpu_instances": srv_data["gpu_instances"] if srv_data is not None else None,
             },
             "storage": {
                 **storage_block,
@@ -606,10 +682,15 @@ async def get_monitoring_summary(
         }
         return result
 
+    response.headers["Cache-Control"] = "no-store"
     try:
-        return await cached_call(
-            "afterglow:admin:monitoring", ttl_normal(), _collect, enabled=cm.enabled, refresh=cm.refresh
+        now = int(time.time())
+        inventory, telemetry = await asyncio.gather(
+            cached_call("afterglow:admin:monitoring", ttl_normal(), _collect, enabled=cm.enabled, refresh=cm.refresh),
+            native_telemetry.system_series(conn, start_ts=now - 3600, end_ts=now, step_s=60),
         )
+        # Keep measurements uncached even with the verified administrator executor.
+        return {**inventory, "telemetry": telemetry}
     except Exception:
         _logger.warning("monitoring summary 조회 실패", exc_info=True)
         raise HTTPException(status_code=500, detail="모니터링 요약 조회 실패")
@@ -617,7 +698,7 @@ async def get_monitoring_summary(
 
 @router.get("/hypervisors", dependencies=[Depends(require_admin)])
 async def list_hypervisors(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn), cm: CacheMode = Depends(cache_mode)
 ):
     """컴퓨트 하이퍼바이저 목록."""
     try:
@@ -672,73 +753,187 @@ async def list_hypervisors(
         raise HTTPException(status_code=500, detail="하이퍼바이저 조회 실패")
 
 
-_NOVA_HOST_HEADERS = {"OpenStack-API-Version": "compute 2.53"}
-_HOST_SERVER_PAGE_SIZE = 200
-
-
-def _nova_hypervisor(conn, hypervisor_id: str) -> dict:
-    endpoint = conn.compute.get_endpoint()
-    response = conn.session.get(f"{endpoint}/os-hypervisors/{hypervisor_id}", headers=_NOVA_HOST_HEADERS)
-    response.raise_for_status()
-    hypervisor = response.json()["hypervisor"]
-    if str(hypervisor.get("id")) != hypervisor_id:
-        raise HTTPException(status_code=409, detail="하이퍼바이저 ID가 일치하지 않습니다")
-    return hypervisor
-
-
-def _nova_compute_service(conn, hypervisor: dict) -> dict:
-    """Resolve the service by both Nova's hypervisor mapping and its exact host/binary."""
-    service = hypervisor.get("service") or {}
-    service_id, host = service.get("id"), service.get("host")
-    if not service_id or not host:
-        raise HTTPException(status_code=409, detail="컴퓨트 서비스를 확인할 수 없습니다")
-    endpoint = conn.compute.get_endpoint()
-    response = conn.session.get(
-        f"{endpoint}/os-services",
-        params={"host": host, "binary": "nova-compute"},
-        headers=_NOVA_HOST_HEADERS,
-    )
-    response.raise_for_status()
-    matches = [
-        item
-        for item in response.json()["services"]
-        if str(item.get("id")) == str(service_id) and item.get("host") == host and item.get("binary") == "nova-compute"
-    ]
-    if len(matches) != 1:
-        raise HTTPException(status_code=409, detail="컴퓨트 서비스 매핑을 확인할 수 없습니다")
-    return matches[0]
-
-
-def _host_servers(conn, host: str):
-    """Read every admin-scoped Nova page, including deployments that cap the requested limit."""
-    endpoint = conn.compute.get_endpoint()
-    marker = None
-    seen: set[str] = set()
-    while True:
-        params = {"all_tenants": "1", "host": host, "limit": str(_HOST_SERVER_PAGE_SIZE)}
-        if marker:
-            params["marker"] = marker
-        response = conn.session.get(f"{endpoint}/servers/detail", params=params, headers=_NOVA_HOST_HEADERS)
-        response.raise_for_status()
-        page = response.json()["servers"]
-        if not isinstance(page, list):
-            raise ValueError("Invalid server page")
-        for server in page:
-            server_id = server.get("id")
-            if not server_id or server_id in seen:
-                raise ValueError("Invalid server pagination")
-            seen.add(server_id)
-            yield server
-        if not page:
-            return
-        marker = page[-1]["id"]
-
-
 async def _invalidate_host_caches():
     await invalidate("afterglow:admin:hypervisors*")
     await invalidate("afterglow:admin:monitoring*")
     await invalidate("afterglow:admin:overview*")
     await invalidate("afterglow:admin:services*")
+
+
+@router.post("/hypervisors/{hypervisor_id}/removal-check", dependencies=[Depends(require_admin)])
+async def check_hypervisor_removal(
+    hypervisor_id: str,
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    token_info: dict = Depends(get_token_info),
+):
+    """Read uncached host evidence; only a safe snapshot gets a one-use approval."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        async with hypervisor_review.host_operation_lock(conn, hypervisor_id) as lease:
+            report = await hypervisor_review.host_work(hypervisor_removal.inspect_host, conn, hypervisor_id)
+            await hypervisor_review.enrich_uptime(conn, report)
+            await lease.assert_owned()
+            ticket, expires = None, None
+            if report["eligible"]:
+                ticket, expires = await hypervisor_review.issue_review(
+                    conn, token_info, report, hypervisor_removal.review_fingerprint(report)
+                )
+    except HTTPException:
+        raise
+    except Exception:
+        _logger.warning("하이퍼바이저 제거 점검 실패: %s", hypervisor_id, exc_info=True)
+        raise HTTPException(status_code=502, detail="Nova·Placement 제거 점검을 완료할 수 없습니다") from None
+    await rec(
+        token_info,
+        conn,
+        resource_type="hypervisor",
+        action="hypervisor.removal_check",
+        resource_id=hypervisor_id,
+        resource_name=report["hostname"],
+        extra={"checked_at": report["checked_at"], "eligible": report["eligible"], "checks": report["checks"]},
+    )
+    return {"report": report, "review_token": ticket, "expires_at": expires}
+
+
+class HypervisorRemovalRequest(BaseModel):
+    review_token: str = Field(min_length=32, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    confirm_hostname: str = Field(min_length=1, max_length=255)
+    reason: str = Field(min_length=1, max_length=1000)
+    reviewed_metadata: bool = Field(strict=True)
+    compute_stopped: bool = Field(strict=True)
+
+
+@router.post("/hypervisors/{hypervisor_id}/remove", dependencies=[Depends(require_admin)])
+async def remove_hypervisor(
+    hypervisor_id: str,
+    req: HypervisorRemovalRequest,
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    token_info: dict = Depends(get_token_info),
+):
+    """Remove only a reviewed, empty, stopped Nova compute registration."""
+    response.headers["Cache-Control"] = "no-store"
+    if not req.reviewed_metadata or not req.compute_stopped or not req.reason.strip():
+        raise HTTPException(
+            status_code=422, detail="메타데이터 검토·실제 nova-compute 중지 확인과 제거 사유가 필요합니다"
+        )
+    review, report, result = None, None, None
+    failure = None
+    mutation_attempted = False
+    try:
+        async with hypervisor_review.host_operation_lock(conn, hypervisor_id) as lease:
+            review = await hypervisor_review.consume_review(conn, token_info, hypervisor_id, req.review_token)
+            if req.confirm_hostname != review["hostname"]:
+                raise HTTPException(status_code=409, detail="입력한 호스트명이 점검 대상과 일치하지 않습니다")
+            report = await hypervisor_review.host_work(hypervisor_removal.inspect_host, conn, hypervisor_id)
+            if not report["eligible"]:
+                raise HTTPException(
+                    status_code=409, detail="호스트에 제거 차단 조건이 있습니다. 최신 메타데이터를 다시 점검하세요"
+                )
+            if (
+                report["hostname"] != req.confirm_hostname
+                or report["service"]["id"] != review["service_id"]
+                or hypervisor_removal.review_fingerprint(report) != review["fingerprint"]
+            ):
+                raise HTTPException(
+                    status_code=409, detail="점검 이후 호스트 메타데이터가 변경되었습니다. 다시 점검·승인하세요"
+                )
+            await lease.assert_owned()
+            await rec(
+                token_info,
+                conn,
+                resource_type="hypervisor",
+                action="hypervisor.remove",
+                status="started",
+                resource_id=hypervisor_id,
+                resource_name=report["hostname"],
+                extra={
+                    "reason": req.reason.strip(),
+                    "service_id": report["service"]["id"],
+                    "reviewed_at": review["checked_at"],
+                    "reviewed_checks": review["checks"],
+                    "fresh_checked_at": report["checked_at"],
+                    "fresh_checks": report["checks"],
+                    "reviewed_metadata": True,
+                    "compute_stopped": True,
+                },
+            )
+            await lease.assert_owned()
+            hypervisor_review.assert_review_current(review)
+
+            def _delete():
+                deletion = conn.session.delete(
+                    f"{conn.compute.get_endpoint()}/os-services/{report['service']['id']}",
+                    headers=nova_hosts.NOVA_HOST_HEADERS,
+                )
+                deletion.raise_for_status()
+                if deletion.status_code != 204:
+                    raise HTTPException(status_code=502, detail="Nova 제거 응답을 확인할 수 없습니다")
+
+            mutation_attempted = True
+            await hypervisor_review.host_work(_delete)
+            try:
+                result = await hypervisor_review.host_work(hypervisor_removal.verify_removal, conn, report)
+            except Exception:
+                _logger.warning("하이퍼바이저 제거 후 검증 실패: %s", hypervisor_id, exc_info=True)
+                result = {
+                    "status": "removal_unverified",
+                    "verified": False,
+                    "hypervisor_id": hypervisor_id,
+                    "hostname": report["hostname"],
+                    "service_id": report["service"]["id"],
+                    "detail": "Nova 제거는 접수되었지만 잔여 등록 상태를 검증하지 못했습니다. 수동 확인하세요",
+                    "checks": [
+                        {
+                            "code": "verification",
+                            "label": "제거 후 검증",
+                            "state": "unknown",
+                            "detail": "Nova·Placement 잔여 등록 조회 실패",
+                        }
+                    ],
+                }
+            return result
+    except HTTPException as exc:
+        failure = exc.detail
+        raise
+    except Exception as exc:
+        upstream_status = getattr(exc, "status_code", None) or getattr(
+            getattr(exc, "response", None), "status_code", None
+        )
+        failure = (
+            "Nova가 호스트 제거를 거부했습니다. 남은 인스턴스·이주 작업을 다시 확인하세요"
+            if upstream_status == 409
+            else "Nova 호스트 제거 또는 최신 상태 조회 실패. 재요청 전에 등록 상태를 확인하세요"
+        )
+        _logger.warning("하이퍼바이저 제거 실패: %s", hypervisor_id, exc_info=True)
+        raise HTTPException(status_code=409 if upstream_status == 409 else 502, detail=failure) from None
+    finally:
+        with CancelScope(shield=True):
+            if mutation_attempted:
+                try:
+                    await _invalidate_host_caches()
+                    await invalidate("afterglow:admin:gpu*")
+                except Exception:
+                    _logger.warning("하이퍼바이저 제거 후 캐시 무효화 실패: %s", hypervisor_id, exc_info=True)
+            await rec(
+                token_info,
+                conn,
+                resource_type="hypervisor",
+                action="hypervisor.remove",
+                status="success" if result and result["verified"] else "failed",
+                resource_id=hypervisor_id,
+                resource_name=report["hostname"] if report else None,
+                error_message=failure or (result["detail"] if result and not result["verified"] else None),
+                extra={
+                    "reason": req.reason.strip(),
+                    "mutation_attempted": mutation_attempted,
+                    "reviewed_at": review["checked_at"] if review else None,
+                    "reviewed_checks": review["checks"] if review else None,
+                    "fresh_checks": report["checks"] if report else None,
+                    "result": result,
+                },
+            )
 
 
 class HypervisorSchedulingRequest(BaseModel):
@@ -748,20 +943,26 @@ class HypervisorSchedulingRequest(BaseModel):
 
 @router.put("/hypervisors/{hypervisor_id}/service", dependencies=[Depends(require_admin)])
 async def set_hypervisor_scheduling(
-    hypervisor_id: str, req: HypervisorSchedulingRequest, conn: openstack.connection.Connection = Depends(get_os_conn)
+    hypervisor_id: str,
+    req: HypervisorSchedulingRequest,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """Change only this hypervisor's verified nova-compute scheduling status."""
     if req.status == "disabled" and not (req.reason or "").strip():
         raise HTTPException(status_code=422, detail="비활성화 사유가 필요합니다")
 
     def _update():
-        hypervisor = _nova_hypervisor(conn, hypervisor_id)
-        service = _nova_compute_service(conn, hypervisor)
+        hypervisor = nova_hosts.get_hypervisor(conn, hypervisor_id)
+        service = nova_hosts.get_compute_service(conn, hypervisor)
         endpoint = conn.compute.get_endpoint()
         body = {"status": req.status}
         if req.status == "disabled":
             body["disabled_reason"] = req.reason.strip()
-        response = conn.session.put(f"{endpoint}/os-services/{service['id']}", json=body, headers=_NOVA_HOST_HEADERS)
+        if lease.lost:
+            raise HTTPException(status_code=409, detail="호스트 작업 잠금을 잃었습니다")
+        response = conn.session.put(
+            f"{endpoint}/os-services/{service['id']}", json=body, headers=nova_hosts.NOVA_HOST_HEADERS
+        )
         response.raise_for_status()
         updated = response.json()["service"]
         return {
@@ -773,7 +974,9 @@ async def set_hypervisor_scheduling(
         }
 
     try:
-        result = await asyncio.to_thread(_update)
+        async with hypervisor_review.host_operation_lock(conn, hypervisor_id) as lease:
+            await lease.assert_owned()
+            result = await hypervisor_review.host_work(_update)
     except HTTPException:
         raise
     except Exception:
@@ -800,13 +1003,15 @@ class HypervisorRelocateRequest(BaseModel):
 
 @router.post("/hypervisors/{hypervisor_id}/relocate", dependencies=[Depends(require_admin)])
 async def relocate_hypervisor_servers(
-    hypervisor_id: str, req: HypervisorRelocateRequest, conn: openstack.connection.Connection = Depends(get_os_conn)
+    hypervisor_id: str,
+    req: HypervisorRelocateRequest,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """Submit per-server Nova requests; never represent a request as completed migration."""
 
     def _request():
-        hypervisor = _nova_hypervisor(conn, hypervisor_id)
-        service = _nova_compute_service(conn, hypervisor)
+        hypervisor = nova_hosts.get_hypervisor(conn, hypervisor_id)
+        service = nova_hosts.get_compute_service(conn, hypervisor)
         if not _source_ready(hypervisor, service, req.mode):
             raise HTTPException(status_code=409, detail="소스 호스트 상태 또는 스케줄링 상태가 올바르지 않습니다")
         if req.mode == "evacuate" and not req.fenced:
@@ -816,25 +1021,47 @@ async def relocate_hypervisor_servers(
         endpoint = conn.compute.get_endpoint()
         result = {"source_host": host, "mode": req.mode, "items": []}
         # Fully enumerate before dispatch; a failed page must not cause a partial batch.
-        servers = list(_host_servers(conn, host))
+        servers = list(nova_hosts.host_servers(conn, host))
         # A long paginated scan can outlive a scheduling or host-state change.
-        current = _nova_hypervisor(conn, hypervisor_id)
-        current_service = _nova_compute_service(conn, current)
+        current = nova_hosts.get_hypervisor(conn, hypervisor_id)
+        current_service = nova_hosts.get_compute_service(conn, current)
         if (
             not _source_ready(current, current_service, req.mode)
             or current_service.get("host") != host
             or current_service.get("id") != service["id"]
         ):
             raise HTTPException(status_code=409, detail="목록 조회 중 소스 호스트 상태가 변경되었습니다")
+        if lease.lost:
+            raise HTTPException(status_code=409, detail="호스트 작업 잠금을 잃었습니다")
         for item in servers:
             server_id = item["id"]
             entry = {"id": server_id, "name": item.get("name", "")}
             action_name = None
+            if lease.lost:
+                result["items"].append(
+                    {
+                        **entry,
+                        "action": None,
+                        "outcome": "skipped",
+                        "detail": "호스트 작업 잠금을 잃어 요청하지 않았습니다",
+                    }
+                )
+                continue
             try:
                 # The list can be stale; re-read each item immediately before requesting the action.
-                response = conn.session.get(f"{endpoint}/servers/{server_id}", headers=_NOVA_HOST_HEADERS)
+                response = conn.session.get(f"{endpoint}/servers/{server_id}", headers=nova_hosts.NOVA_HOST_HEADERS)
                 response.raise_for_status()
                 server = response.json()["server"]
+                if lease.lost:
+                    result["items"].append(
+                        {
+                            **entry,
+                            "action": None,
+                            "outcome": "skipped",
+                            "detail": "호스트 작업 잠금을 잃어 요청하지 않았습니다",
+                        }
+                    )
+                    continue
                 if server.get("id") != server_id or server.get("OS-EXT-SRV-ATTR:host") != host:
                     result["items"].append(
                         {**entry, "action": None, "outcome": "skipped", "detail": "소스 호스트에서 이동되었습니다"}
@@ -864,7 +1091,7 @@ async def relocate_hypervisor_servers(
                     action = conn.session.post(
                         f"{endpoint}/servers/{server_id}/action",
                         json={"evacuate": {}},
-                        headers=_NOVA_HOST_HEADERS,
+                        headers=nova_hosts.NOVA_HOST_HEADERS,
                     )
                     action.raise_for_status()
                 result["items"].append(
@@ -878,7 +1105,9 @@ async def relocate_hypervisor_servers(
         return result
 
     try:
-        result = await asyncio.to_thread(_request)
+        async with hypervisor_review.host_operation_lock(conn, hypervisor_id) as lease:
+            await lease.assert_owned()
+            result = await hypervisor_review.host_work(_request)
     except HTTPException:
         raise
     except Exception:
@@ -889,26 +1118,51 @@ async def relocate_hypervisor_servers(
     return result
 
 
+def _server_flavor_display_name(flavor):
+    """Display only a CPU flavor proven by this server's native snapshot."""
+    if not isinstance(flavor, dict):
+        return None
+    return canonical_cpu_display_name(
+        flavor.get("original_name"), flavor.get("vcpus"), flavor.get("ram"), flavor.get("extra_specs")
+    )
+
+
 @router.get("/hypervisors/{hypervisor_id}", dependencies=[Depends(require_admin)])
-async def get_hypervisor_detail(hypervisor_id: str, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def get_hypervisor_detail(hypervisor_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """하이퍼바이저 상세 정보 + 해당 호스트의 VM 목록."""
     try:
 
         def _get():
             endpoint = conn.compute.get_endpoint()
-            h = _nova_hypervisor(conn, hypervisor_id)
-            svc = _nova_compute_service(conn, h)
+            h = nova_hosts.get_hypervisor(conn, hypervisor_id)
+            svc = nova_hosts.get_compute_service(conn, h)
             hostname = h.get("hypervisor_hostname", "")
+            directory = inventory_directory(conn)
+            host_servers = [
+                s for s in nova_hosts.host_servers(conn, svc["host"]) if s.get("OS-EXT-SRV-ATTR:host") == svc["host"]
+            ]
+            flavors = {}
+            if any(not (s.get("flavor") or {}).get("original_name") for s in host_servers):
+                try:
+                    flavors = {f.id: f.name for f in conn.compute.flavors(details=True, is_public=None)}
+                except Exception:
+                    _logger.debug("Hypervisor flavor names unavailable; retaining native IDs", exc_info=True)
             servers = [
                 {
                     "id": s.get("id", ""),
                     "name": s.get("name", ""),
                     "status": s.get("status", ""),
-                    "project_id": s.get("tenant_id", "") or s.get("project_id", ""),
-                    "flavor": (s.get("flavor") or {}).get("original_name", ""),
+                    **directory.owner(s),
+                    "flavor_id": (s.get("flavor") or {}).get("id"),
+                    "flavor_name": (s.get("flavor") or {}).get("original_name")
+                    or flavors.get((s.get("flavor") or {}).get("id")),
+                    "flavor_display_name": _server_flavor_display_name(s.get("flavor")),
+                    "flavor": (s.get("flavor") or {}).get("original_name")
+                    or flavors.get((s.get("flavor") or {}).get("id"))
+                    or (s.get("flavor") or {}).get("id")
+                    or "",
                 }
-                for s in _host_servers(conn, svc["host"])
-                if s.get("OS-EXT-SRV-ATTR:host") == svc["host"]
+                for s in host_servers
             ]
             # uptime 조회
             uptime_str = ""
@@ -918,6 +1172,7 @@ async def get_hypervisor_detail(hypervisor_id: str, conn: openstack.connection.C
                     f"{endpoint}/os-hypervisors/{hypervisor_id}/uptime",
                     headers={"OpenStack-API-Version": "compute 2.53"},
                 )
+                ut_resp.raise_for_status()
                 ut_data = ut_resp.json().get("hypervisor", {})
                 uptime_str = ut_data.get("uptime", "")
                 host_time_str = ut_data.get("host_time", "")
@@ -948,6 +1203,10 @@ async def get_hypervisor_detail(hypervisor_id: str, conn: openstack.connection.C
                 "host_time": host_time_str,
                 "uptime": uptime_str,
                 "service_host": svc["host"],
+                "service_id": str(svc["id"]),
+                "service_updated_at": svc.get("updated_at"),
+                "service_state": svc.get("state"),
+                "forced_down": svc.get("forced_down"),
                 "vcpus": vcpus_total,
                 "vcpus_used": h.get("vcpus_used", 0) or 0,
                 "vcpus_allowed": int(vcpus_total * vcpu_ratio),
@@ -962,10 +1221,43 @@ async def get_hypervisor_detail(hypervisor_id: str, conn: openstack.connection.C
                 "servers": servers,
             }
 
-        return await asyncio.to_thread(_get)
+        detail = await asyncio.to_thread(_get)
+        detail["uptime_observed_at"] = None
+        if detail["uptime"]:
+            detail["uptime_observed_at"] = await hypervisor_review.remember_uptime(
+                conn, hypervisor_id, detail["service_id"], detail["uptime"], detail["host_time"]
+            )
+        return detail
+    except HTTPException:
+        raise
     except Exception:
         _logger.warning("하이퍼바이저 상세 조회 실패", exc_info=True)
         raise HTTPException(status_code=500, detail="하이퍼바이저 상세 조회 실패")
+
+
+ResourceSort = Literal["created_desc", "created_asc", "name_asc", "name_desc"]
+
+
+def _sort_resource_items(items: list[dict], sort: ResourceSort) -> list[dict]:
+    direction = -1 if sort.endswith("_desc") else 1
+    if sort.startswith("name_"):
+        # Stable ID order remains ascending even when names descend.
+        items.sort(key=lambda row: row["id"])
+        items.sort(key=lambda row: row["name"].lower(), reverse=direction == -1)
+        return items
+
+    def key(row):
+        value = row.get("created_at")
+        try:
+            created = datetime.fromisoformat(value)
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            return (False, direction * created.timestamp(), row["id"])
+        except (TypeError, ValueError, OverflowError):
+            return (True, 0, row["id"])
+
+    items.sort(key=key)
+    return items
 
 
 @router.get("/all-instances", dependencies=[Depends(require_admin)])
@@ -973,35 +1265,42 @@ async def list_all_instances(
     limit: int = Query(default=20, ge=1, le=100),
     marker: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
+    domain_id: str | None = Query(None, min_length=1),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
     host: str | None = Query(default=None),
     status: str | None = Query(default=None),
     name: str | None = Query(default=None),
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    sort: ResourceSort = Query(default="created_desc"),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """전체 프로젝트의 인스턴스 목록 (페이지네이션)."""
     try:
 
         def _list():
-            endpoint = conn.compute.get_endpoint()
-            params: dict = {"all_tenants": "1", "limit": str(limit)}
-            if marker:
-                params["marker"] = marker
+            from app.services.openstack_inventory import list_servers_complete
+
+            directory = inventory_directory(conn)
+            params: dict = {}
             if project_id:
                 params["tenant_id"] = project_id
             if host:
                 params["host"] = host
             if status:
                 params["status"] = status
-            if name:
-                params["name"] = ".*" + re.escape(name) + ".*"
-            resp = conn.session.get(
-                f"{endpoint}/servers/detail",
-                params=params,
-                headers={"OpenStack-API-Version": "compute 2.53"},
-            )
-            servers = resp.json().get("servers", [])
+            servers = scope.filter(list_servers_complete(conn, params))
+            servers = [
+                s
+                for s in servers
+                if (not host or (s.get("OS-EXT-SRV-ATTR:host") or s.get("host")) == host)
+                and (not status or (s.get("status") or "").casefold() == status.casefold())
+                and (
+                    not name
+                    or name.casefold() in str(s.get("name") or "").casefold()
+                    or name.casefold() in str(s.get("id") or "").casefold()
+                )
+            ]
             items = []
-            for s in servers[:limit]:
+            for s in servers:
                 fault_info = None
                 if (s.get("status") or "").upper() == "ERROR":
                     fault = s.get("fault") or {}
@@ -1014,48 +1313,85 @@ async def list_all_instances(
                         "id": s.get("id", ""),
                         "name": s.get("name") or "",
                         "status": s.get("status") or "",
-                        "project_id": s.get("tenant_id") or s.get("project_id"),
+                        "task_state": s.get("OS-EXT-STS:task_state"),
+                        **directory.owner(s),
                         "user_id": s.get("user_id"),
                         "flavor": flavor.get("original_name") or flavor.get("id") or "",
+                        "flavor_display_name": _server_flavor_display_name(flavor),
                         "host": server_host,
                         "created_at": s.get("created"),
+                        "usage_expires_at": instance_usage.inventory_expiry(s),
                         "fault": fault_info,
                     }
                 )
-            next_marker = items[-1]["id"] if len(items) == limit else None
-            return {"items": items, "next_marker": next_marker, "count": len(items)}
+            return page(_sort_resource_items(items, sort), limit, marker)
 
         return await asyncio.to_thread(_list)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="전체 인스턴스 조회 실패")
 
 
 @router.get("/volumes/status-summary", dependencies=[Depends(require_admin)])
 async def get_volume_status_summary(
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
+    status: str | None = Query(None),
+    name: str | None = Query(None),
+    volume_type: str | None = Query(None),
+    min_size: int | None = Query(None, ge=0),
+    max_size: int | None = Query(None, ge=0),
 ):
     """전체 프로젝트의 Cinder 볼륨 상태별 개수."""
     try:
 
         def _collect():
+            directory = inventory_directory(conn)
+            volumes = scope.filter(conn.block_storage.volumes(details=True, all_projects=True))
+            domains = domain_totals(directory, [], volumes, scope)
             counts: dict[str, int] = {}
-            total = 0
-            for volume in conn.block_storage.volumes(details=True, all_projects=True):
-                status = (getattr(volume, "status", None) or "unknown").lower()
-                counts[status] = counts.get(status, 0) + 1
-                total += 1
+            for volume in volumes:
+                state = (field(volume, "status") or "unknown").lower()
+                counts[state] = counts.get(state, 0) + 1
+            filtered = _filter_admin_volumes(volumes, status, name, volume_type, min_size, max_size)
             return {
-                "total": total,
+                "total": len(volumes),
+                "total_gb": sum(row["volume_gb"] for row in domains),
+                "attached_count": sum(row["attached_volumes"] for row in domains),
+                "attached_gb": sum(row["attached_gb"] for row in domains),
+                "available_count": sum(row["available_volumes"] for row in domains),
+                "available_gb": sum(row["available_gb"] for row in domains),
+                "filtered_total": len(filtered),
+                "filtered_gb": sum(field(v, "size") for v in filtered),
+                "domains": domains,
                 "statuses": [
-                    {"status": status, "count": count}
-                    for status, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+                    {"status": state, "count": count}
+                    for state, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
                 ],
             }
 
         return await asyncio.to_thread(_collect)
+    except HTTPException:
+        raise
     except Exception:
         _logger.warning("볼륨 상태 요약 조회 실패", exc_info=True)
         raise HTTPException(status_code=500, detail="볼륨 상태 요약 조회 실패")
+
+
+def _filter_admin_volumes(volumes, status, name, volume_type, min_size, max_size):
+    if min_size is not None and max_size is not None and min_size > max_size:
+        raise HTTPException(422, "inventory_size_range_invalid")
+    text = name.casefold() if name else None
+    return [
+        v
+        for v in volumes
+        if (not status or str(field(v, "status") or "").casefold() == status.casefold())
+        and (not text or any(text in str(field(v, key) or "").casefold() for key in ("id", "name")))
+        and (not volume_type or str(field(v, "volume_type") or "").casefold() == volume_type.casefold())
+        and (min_size is None or field(v, "size") >= min_size)
+        and (max_size is None or field(v, "size") <= max_size)
+    ]
 
 
 @router.get("/all-volumes", dependencies=[Depends(require_admin)])
@@ -1063,45 +1399,49 @@ async def list_all_volumes(
     limit: int = Query(default=20, ge=1, le=100),
     marker: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
+    domain_id: str | None = Query(None, min_length=1),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
     status: str | None = Query(default=None),
     name: str | None = Query(default=None),
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    volume_type: str | None = Query(None),
+    min_size: int | None = Query(None, ge=0),
+    max_size: int | None = Query(None, ge=0),
+    sort: ResourceSort = Query(default="created_desc"),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """전체 프로젝트의 볼륨 목록 (페이지네이션)."""
     try:
 
         def _list():
-            kwargs: dict = {"details": True, "all_projects": True, "limit": limit}
-            if marker:
-                kwargs["marker"] = marker
-            if project_id:
-                kwargs["project_id"] = project_id
-            if status:
-                kwargs["status"] = status
-            if name:
-                kwargs["name~"] = name
+            directory = inventory_directory(conn)
+            volumes = scope.filter(conn.block_storage.volumes(details=True, all_projects=True))
+            volumes = _filter_admin_volumes(volumes, status, name, volume_type, min_size, max_size)
             items = [
                 {
-                    "id": v.id,
-                    "name": v.name or "",
-                    "status": v.status or "",
-                    "size": v.size,
-                    "project_id": getattr(v, "project_id", None),
-                    "created_at": str(v.created_at) if getattr(v, "created_at", None) else None,
+                    "id": field(v, "id"),
+                    "name": field(v, "name") or "",
+                    "status": field(v, "status") or "",
+                    "size": field(v, "size"),
+                    "volume_type": field(v, "volume_type") or "",
+                    **directory.owner(v),
+                    "created_at": str(field(v, "created_at")) if field(v, "created_at") else None,
                 }
-                for v in itertools.islice(conn.block_storage.volumes(**kwargs), limit)
+                for v in volumes
             ]
-            next_marker = items[-1]["id"] if len(items) == limit else None
-            return {"items": items, "next_marker": next_marker, "count": len(items)}
+            return page(_sort_resource_items(items, sort), limit, marker)
 
         return await asyncio.to_thread(_list)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="전체 볼륨 조회 실패")
 
 
 @router.get("/all-containers", dependencies=[Depends(require_admin)])
 async def list_all_containers(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 컨테이너 목록 (Zun)."""
     if not get_settings().service_zun_enabled:
@@ -1109,13 +1449,14 @@ async def list_all_containers(
     from app.services.zun import ZunServiceUnavailable, list_containers_admin
 
     try:
-        return await cached_call(
+        result = await cached_call(
             "afterglow:admin:containers",
             ttl_normal(),
             lambda: list_containers_admin(conn),
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
+        return scope.filter(result)
     except ZunServiceUnavailable:
         return []
     except Exception:
@@ -1125,25 +1466,30 @@ async def list_all_containers(
 @router.get("/containers/{container_id}", dependencies=[Depends(require_admin)])
 async def get_admin_container(
     container_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """관리자용 컨테이너 단건 조회."""
     if not get_settings().service_zun_enabled:
         raise HTTPException(status_code=503, detail="Zun 서비스가 비활성화되어 있습니다")
+    from app.api.common.owner_check import native_resource_read_failure
     from app.services.zun import ZunServiceUnavailable, get_container
 
     try:
         return await asyncio.to_thread(get_container, conn, container_id)
     except ZunServiceUnavailable:
         raise HTTPException(status_code=503, detail="컨테이너 서비스를 사용할 수 없습니다")
-    except Exception:
-        raise HTTPException(status_code=404, detail="컨테이너를 찾을 수 없습니다")
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc,
+            not_found_detail="컨테이너를 찾을 수 없습니다",
+            unavailable_detail="컨테이너 서비스에 연결할 수 없습니다",
+        )
 
 
 @router.get("/containers/{container_id}/logs", dependencies=[Depends(require_admin)])
 async def get_admin_container_logs(
     container_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """관리자용 컨테이너 로그 조회."""
     if not get_settings().service_zun_enabled:
@@ -1162,7 +1508,7 @@ async def get_admin_container_logs(
 @router.post("/containers/{container_id}/start", dependencies=[Depends(require_admin)])
 async def start_admin_container(
     container_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """관리자용 컨테이너 시작."""
     if not get_settings().service_zun_enabled:
@@ -1180,7 +1526,7 @@ async def start_admin_container(
 @router.post("/containers/{container_id}/stop", dependencies=[Depends(require_admin)])
 async def stop_admin_container(
     container_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """관리자용 컨테이너 중지."""
     if not get_settings().service_zun_enabled:
@@ -1198,7 +1544,7 @@ async def stop_admin_container(
 @router.delete("/containers/{container_id}", status_code=204, dependencies=[Depends(require_admin)])
 async def delete_admin_container(
     container_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """관리자용 컨테이너 삭제."""
     if not get_settings().service_zun_enabled:
@@ -1214,19 +1560,22 @@ async def delete_admin_container(
 
 @router.get("/all-file-storages", dependencies=[Depends(require_admin)])
 async def list_all_file_storages(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 파일 스토리지 목록 (Manila)."""
     if not get_settings().service_manila_enabled:
         return []
     try:
-        return await cached_call(
+        result = await cached_call(
             "afterglow:admin:file_storages",
             ttl_normal(),
             lambda: manila.list_file_storages(conn, None, True),
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
+        return scope.filter(result)
     except Exception:
         raise HTTPException(status_code=500, detail="파일 스토리지 조회 실패")
 
@@ -1238,7 +1587,7 @@ async def list_all_file_storages(
 )
 async def get_file_storage_delete_diagnostics(
     file_storage_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """관리자용 Manila share 삭제 실패 진단."""
     try:
@@ -1261,7 +1610,7 @@ async def get_file_storage_delete_diagnostics(
 )
 async def force_delete_file_storage(
     file_storage_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
     """관리자용 Manila share 강제 삭제."""
@@ -1328,11 +1677,16 @@ async def force_delete_file_storage(
 
 @router.get("/topology", response_model=AdminTopologyData, dependencies=[Depends(require_admin)])
 async def admin_topology(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 네트워크/라우터/인스턴스 토폴로지 (네트워크에 provider 세그먼트 메타 포함)."""
+    fresh_subnets: list | None = None
 
     def _fetch():
+        nonlocal fresh_subnets
+
         # Trove 미배포/조회 실패는 정상 → 전부 is_database=False.
         def _db_ips() -> set:
             try:
@@ -1341,14 +1695,14 @@ async def admin_topology(
                 _logger.debug("Trove 토폴로지 IP 조회 실패 — is_database 표시 생략", exc_info=True)
                 return set()
 
-        # 서로 의존하지 않는 OpenStack 조회는 동시에 수행한다 — 직렬 호출은 응답 시간이 그대로 합산된다.
-        # port_index: (device_id, ip) → {network_id, port_id, mac_address}
-        topo, port_index, db_ips, servers = run_parallel(
-            lambda: neutron.get_topology(conn, include_provider=True),
-            lambda: neutron.build_compute_port_index(conn),
+        # The network snapshot reuses one native port listing for router interfaces
+        # and compute NICs; ownership rows remain local to this request.
+        snapshot, db_ips, servers = run_parallel(
+            lambda: neutron.get_topology_snapshot(conn),
             _db_ips,
             lambda: list(conn.compute.servers(details=True, all_projects=True)),
         )
+        topo, port_index, fresh_subnets = snapshot
 
         def _ip_entry(server_id: str, net_name: str, addr: dict) -> dict:
             port = port_index.get((server_id, addr["addr"]), {})
@@ -1382,6 +1736,9 @@ async def admin_topology(
                 )
             )
         topo.instances = instances
+        names = {instance.id: instance.name for instance in instances}
+        for floating_ip in topo.floating_ips:
+            floating_ip.instance_name = names.get(floating_ip.instance_id)
         topo.load_balancers = get_topology_lbs(
             conn,
             project_id=None,
@@ -1390,11 +1747,46 @@ async def admin_topology(
         return topo.model_dump()
 
     try:
-        return await cached_call(
-            "afterglow:admin:topology", ttl_normal(), _fetch, enabled=cm.enabled, refresh=cm.refresh
+        result, directory = await asyncio.gather(
+            cached_call("afterglow:admin:topology", ttl_normal(), _fetch, enabled=cm.enabled, refresh=cm.refresh),
+            asyncio.to_thread(inventory_directory, conn),
+            return_exceptions=True,
         )
+        # Settle both reads before releasing the request-owned connection.
+        if isinstance(result, BaseException):
+            raise result
+        if isinstance(directory, BaseException):
+            raise directory
+        result = {
+            **result,
+            "networks": [{**network, **directory.owner(network)} for network in result.get("networks", [])],
+        }
+        if scope.project_ids is None:
+            return result
+        scoped = {
+            key: scope.filter(result.get(key, []))
+            for key in ("networks", "routers", "instances", "floating_ips", "load_balancers")
+        }
+        # A cache hit still needs fresh native ownership; a miss already collected
+        # the exact same request's subnets and must not enumerate them twice.
+        if fresh_subnets is None:
+            fresh_subnets = await asyncio.to_thread(lambda: list(conn.network.subnets()))
+        subnet_ids = {subnet.id for subnet in fresh_subnets if scope.includes(subnet)}
+        scoped["networks"] = [
+            {
+                **network,
+                "subnet_details": [
+                    subnet for subnet in network.get("subnet_details", []) if subnet.get("id") in subnet_ids
+                ],
+            }
+            for network in scoped["networks"]
+        ]
+        return scoped
     except HTTPException:
         raise
+    except TopologyLoadBalancersUnavailable as exc:
+        _logger.warning("Octavia topology is unavailable", exc_info=True)
+        raise HTTPException(503, "topology_load_balancers_unavailable") from exc
     except Exception:
         _logger.exception("토폴로지 조회 실패")
         raise HTTPException(status_code=500, detail="토폴로지 조회 실패")
@@ -1404,9 +1796,14 @@ async def admin_topology(
 async def get_timeseries(
     resource_type: str,
     range: str = Query(default="7d", pattern="^(1d|2d|7d|30d)$"),
+    domain_id: str | None = Query(None, min_length=1),
+    project_id: str | None = Query(None, min_length=1),
 ):
     """리소스 유형별 시계열 스냅샷 반환."""
     from app.services import timeseries
+
+    if domain_id is not None or project_id is not None:
+        raise HTTPException(422, "inventory_timeseries_scope_unsupported")
 
     valid = {"instances", "volumes", "file_storage", "networks", "library_usage"}
     if resource_type not in valid:
@@ -1416,92 +1813,132 @@ async def get_timeseries(
 
 @router.get("/all-networks", dependencies=[Depends(require_admin)])
 async def list_all_networks(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 네트워크 목록."""
     try:
-        return await cached_call(
+        result = await cached_call(
             "afterglow:admin:networks",
             ttl_normal(),
             lambda: neutron.list_networks(conn, None),
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
+        return scope.filter(result)
     except Exception:
         raise HTTPException(status_code=500, detail="네트워크 목록 조회 실패")
 
 
+@router.get("/all-subnets", dependencies=[Depends(require_admin)])
+async def list_all_subnets(
+    conn=Depends(get_admin_os_conn),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
+):
+    def _list():
+        return [
+            {
+                "id": subnet.id,
+                "name": subnet.name or "",
+                "network_id": subnet.network_id,
+                "cidr": subnet.cidr,
+                "gateway_ip": subnet.gateway_ip,
+                "project_id": getattr(subnet, "project_id", None),
+            }
+            for subnet in conn.network.subnets()
+            if scope.includes(subnet)
+        ]
+
+    return await asyncio.to_thread(_list)
+
+
 @router.get("/all-loadbalancers", dependencies=[Depends(require_admin)])
 async def list_all_loadbalancers(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 로드밸런서 목록."""
     from app.services import octavia
 
     try:
-        return await cached_call(
+        result = await cached_call(
             "afterglow:admin:loadbalancers",
             ttl_normal(),
             lambda: octavia.list_load_balancers(conn, project_id=None),
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
+        return scope.filter(result)
     except Exception:
         raise HTTPException(status_code=500, detail="로드밸런서 목록 조회 실패")
 
 
 @router.get("/all-floating-ips", dependencies=[Depends(require_admin)])
 async def list_all_floating_ips(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 Floating IP 목록."""
     try:
-        return await cached_call(
+        result = await cached_call(
             "afterglow:admin:floating_ips",
             ttl_fast(),
             lambda: neutron.list_floating_ips(conn, None),
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
+        return scope.filter(result)
     except Exception:
         raise HTTPException(status_code=500, detail="Floating IP 목록 조회 실패")
 
 
 @router.get("/all-routers", dependencies=[Depends(require_admin)])
 async def list_all_routers(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 라우터 목록."""
     try:
-        return await cached_call(
+        result = await cached_call(
             "afterglow:admin:routers",
             ttl_normal(),
             lambda: neutron.list_routers(conn, None),
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
+        return scope.filter(result)
     except Exception:
         raise HTTPException(status_code=500, detail="라우터 목록 조회 실패")
 
 
 @router.get("/all-ports", dependencies=[Depends(require_admin)])
 async def list_all_ports(
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     limit: int = Query(default=20, ge=1, le=100),
     marker: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
+    domain_id: str | None = Query(None, min_length=1),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 포트 목록 (페이지네이션)."""
     try:
 
         def _list():
             kwargs: dict = {"limit": limit}
-            if marker:
+            if domain_id:
+                kwargs.pop("limit")
+            if marker and not domain_id:
                 kwargs["marker"] = marker
             if project_id:
                 kwargs["project_id"] = project_id
             items = []
             for p in conn.network.ports(**kwargs):
+                if domain_id and not scope.includes(p):
+                    continue
                 items.append(
                     {
                         "id": p.id,
@@ -1515,12 +1952,16 @@ async def list_all_ports(
                         "project_id": getattr(p, "project_id", None),
                     }
                 )
-                if len(items) >= limit:
+                if not domain_id and len(items) >= limit:
                     break
+            if domain_id:
+                return page(items, limit, marker)
             next_marker = items[-1]["id"] if len(items) == limit else None
             return {"items": items, "next_marker": next_marker, "count": len(items)}
 
         return await asyncio.to_thread(_list)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="포트 목록 조회 실패")
 
@@ -1535,7 +1976,7 @@ class CreatePortRequest(BaseModel):
 @router.post("/ports", dependencies=[Depends(require_admin)], status_code=201)
 async def create_port(
     req: CreatePortRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """포트 생성 (관리자)."""
     try:
@@ -1568,89 +2009,27 @@ async def create_port(
         raise HTTPException(status_code=400, detail="포트 생성 실패")
 
 
-@router.get("/overview/projects", dependencies=[Depends(require_admin)])
-async def admin_overview_projects(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+@router.get("/overview/domains", dependencies=[Depends(require_admin)])
+async def admin_overview_domains(
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
-    """프로젝트별 리소스 사용량 및 쿼터."""
+    """Complete inventory allocation by native project-owning domain, never user home."""
+    from app.services.openstack_inventory import list_servers_complete
+
+    def _collect():
+        directory = inventory_directory(conn)
+        servers = scope.filter(list_servers_complete(conn))
+        volumes = scope.filter(conn.block_storage.volumes(details=True, all_projects=True))
+        return domain_totals(directory, servers, volumes, scope)
+
     try:
-
-        def _collect():
-            # 프로젝트별 GPU 인스턴스 수 집계
-            gpu_by_project: dict = {}
-            try:
-                endpoint = conn.compute.get_endpoint()
-                params = {"all_tenants": "1", "limit": "1000"}
-                resp = conn.session.get(
-                    f"{endpoint}/servers/detail",
-                    params=params,
-                    headers={"OpenStack-API-Version": "compute 2.53"},
-                )
-                for s in resp.json().get("servers", []):
-                    # SHELVED/SHELVED_OFFLOADED는 실제 호스트 할당이 없으므로 제외
-                    st = (s.get("status") or "").upper()
-                    if st not in ("ACTIVE", "SHUTOFF", "PAUSED", "SUSPENDED", "RESIZE"):
-                        continue
-                    pid = s.get("tenant_id") or s.get("project_id") or ""
-                    fname = (s.get("flavor") or {}).get("original_name") or ""
-                    if "gpu" in fname.lower():
-                        gpu_by_project[pid] = gpu_by_project.get(pid, 0) + 1
-            except Exception:
-                pass
-
-            compute_endpoint = conn.compute.get_endpoint()
-            bs_endpoint = conn.block_storage.get_endpoint()
-            projects = list(conn.identity.projects())
-
-            def _fetch_project_quota(p) -> dict:
-                pid = p.id
-                row: dict = {
-                    "project_id": pid,
-                    "project_name": p.name or "",
-                    "cpu": {"used": 0, "quota": -1},
-                    "ram_mb": {"used": 0, "quota": -1},
-                    "instances": {"used": 0, "quota": -1},
-                    "disk_gb": {"used": 0, "quota": -1},
-                    "gpu_instances": gpu_by_project.get(pid, 0),
-                }
-                try:
-                    cq_resp = conn.session.get(f"{compute_endpoint}/os-quota-sets/{pid}/detail")
-                    qs = cq_resp.json().get("quota_set", {})
-                    cores = qs.get("cores", {})
-                    ram = qs.get("ram", {})
-                    instances = qs.get("instances", {})
-                    row["cpu"] = {"used": cores.get("in_use", 0), "quota": cores.get("limit", -1)}
-                    row["ram_mb"] = {"used": ram.get("in_use", 0), "quota": ram.get("limit", -1)}
-                    row["instances"] = {"used": instances.get("in_use", 0), "quota": instances.get("limit", -1)}
-                except Exception:
-                    pass
-                try:
-                    bq_resp = conn.session.get(f"{bs_endpoint}/os-quota-sets/{pid}", params={"usage": "true"})
-                    bqs = bq_resp.json().get("quota_set", {})
-                    gb = bqs.get("gigabytes", {})
-                    gb_used = gb.get("in_use", 0) if isinstance(gb, dict) else 0
-                    gb_limit = gb.get("limit", -1) if isinstance(gb, dict) else -1
-                    row["disk_gb"] = {"used": gb_used, "quota": gb_limit}
-                except Exception:
-                    pass
-                return row
-
-            with ThreadPoolExecutor(max_workers=8) as executor:
-                futures = [executor.submit(_fetch_project_quota, p) for p in projects]
-            result = []
-            for f in futures:
-                try:
-                    result.append(f.result(timeout=15))
-                except Exception:
-                    pass
-            return result
-
-        return await cached_call(
-            "afterglow:admin:overview_projects", ttl_slow(), _collect, enabled=cm.enabled, refresh=cm.refresh
-        )
-    except Exception:
-        _logger.warning("프로젝트별 리소스 조회 실패", exc_info=True)
-        raise HTTPException(status_code=500, detail="프로젝트별 리소스 조회 실패")
+        return await asyncio.to_thread(_collect)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _logger.warning("도메인 리소스 조회 실패", exc_info=True)
+        raise HTTPException(503, "inventory_resources_unavailable") from exc
 
 
 # ===========================================================================
@@ -1659,8 +2038,10 @@ async def admin_overview_projects(
 
 
 @router.get("/volumes/{volume_id}", dependencies=[Depends(require_admin)])
-async def get_admin_volume(volume_id: str, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def get_admin_volume(volume_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """볼륨 상세 조회 (관리자)."""
+    from openstack.exceptions import NotFoundException, ResourceNotFound
+
     try:
 
         def _get():
@@ -1682,6 +2063,8 @@ async def get_admin_volume(volume_id: str, conn: openstack.connection.Connection
             }
 
         return await asyncio.to_thread(_get)
+    except (NotFoundException, ResourceNotFound) as exc:
+        raise HTTPException(status_code=404, detail="볼륨을 찾을 수 없습니다") from exc
     except Exception:
         _logger.warning("볼륨 상세 조회 실패", exc_info=True)
         raise HTTPException(status_code=500, detail="볼륨 상세 조회 실패")
@@ -1727,7 +2110,7 @@ class BulkDeleteVolumesResponse(BaseModel):
 async def update_volume(
     volume_id: str,
     req: UpdateVolumeRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 이름/설명 수정."""
 
@@ -1757,6 +2140,13 @@ async def update_volume(
 
 
 _ERROR_STATUSES = {"error", "deleting", "error_deleting", "error_extending", "error_restoring", "error_managing"}
+_VOLUME_RECOVERY_MUTATION_ACTIONS = {
+    "reset_state",
+    "restore_name_mapping",
+    "cleanup_stale_name_mapping",
+    "reset_attach_status",
+    "force_delete",
+}
 
 
 async def _invalidate_volume_recovery_caches(project_id: str | None) -> None:
@@ -1778,7 +2168,7 @@ async def _invalidate_volume_recovery_caches(project_id: str | None) -> None:
 )
 async def get_volume_delete_diagnostics(
     volume_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 삭제 실패 원인과 Cinder/Ceph 안전 조건을 진단한다 (관리자)."""
     try:
@@ -1792,6 +2182,20 @@ async def get_volume_delete_diagnostics(
         raise HTTPException(status_code=500, detail="볼륨 삭제 진단 실패")
 
 
+class VolumeRecoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    mode: Literal["recover", "force_delete"]
+    confirm_volume_id: str | None = Field(default=None, min_length=1, max_length=255)
+    expected_status: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @model_validator(mode="after")
+    def require_delete_confirmation(self) -> VolumeRecoveryRequest:
+        if self.mode == "force_delete" and (self.confirm_volume_id is None or self.expected_status is None):
+            raise ValueError("Explicit force-delete requires volume ID and status confirmation")
+        return self
+
+
 @router.post(
     "/volumes/{volume_id}/recover-delete",
     response_model=VolumeDeleteRecoveryResult,
@@ -1799,11 +2203,13 @@ async def get_volume_delete_diagnostics(
 )
 async def recover_delete_volume(
     volume_id: str,
+    req: VolumeRecoveryRequest | None = None,
     verify_timeout_seconds: int = Query(default=30, ge=0, le=120),
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
-    """관리자 force-delete 단일 경로를 실행하고 설정된 Ceph backend까지 검증한다."""
+    """관리자 복구 또는 명시적 force-delete를 잠금과 최신 상태 검증 아래 실행한다."""
+    mode = req.mode if req is not None else "force_delete"
     lock_key = f"afterglow:volume-recovery:lock:{volume_id}"
     try:
         redis = await _get_redis()
@@ -1814,11 +2220,14 @@ async def recover_delete_volume(
         raise HTTPException(status_code=409, detail="볼륨 삭제 복구가 이미 진행 중입니다")
 
     try:
+        kwargs = {"verify_timeout_seconds": verify_timeout_seconds}
+        if req is not None:
+            kwargs.update(req.model_dump())
         result = await asyncio.to_thread(
             volume_delete_recovery.recover_delete_volume,
             conn,
             volume_id,
-            verify_timeout_seconds=verify_timeout_seconds,
+            **kwargs,
         )
         if result.status in {
             "deleted",
@@ -1826,7 +2235,10 @@ async def recover_delete_volume(
             "delete_submitted",
             "backend_residue",
             "backend_unverified",
-        }:
+            "state_reset",
+        } or any(
+            step.status == "success" and step.action in _VOLUME_RECOVERY_MUTATION_ACTIONS for step in result.steps
+        ):
             await _invalidate_volume_recovery_caches(result.diagnostic.project_id)
         try:
             await rec(
@@ -1834,7 +2246,7 @@ async def recover_delete_volume(
                 conn,
                 resource_type="volume",
                 action="volume.recover_delete",
-                status="success" if result.status in {"deleted", "already_deleted"} else "failed",
+                status="success" if result.status in {"deleted", "already_deleted", "state_reset"} else "failed",
                 resource_id=volume_id,
                 error_message=(
                     result.status
@@ -1842,6 +2254,9 @@ async def recover_delete_volume(
                     else None
                 ),
                 extra={
+                    "mode": mode,
+                    "previous_status": result.previous_status,
+                    "final_status": result.final_status,
                     "result": result.status,
                     "verified_deleted": result.verified_deleted,
                     "root_cause": result.diagnostic.root_cause_code,
@@ -1854,6 +2269,21 @@ async def recover_delete_volume(
         except Exception:
             pass
         return result
+    except volume_delete_recovery.VolumeRecoveryConflict:
+        try:
+            await rec(
+                token_info,
+                conn,
+                resource_type="volume",
+                action="volume.recover_delete",
+                status="failed",
+                resource_id=volume_id,
+                error_message="volume_recovery_conflict",
+                extra={"mode": mode, "previous_status": None},
+            )
+        except Exception:
+            pass
+        raise HTTPException(status_code=409, detail="볼륨 상태 또는 확인 정보가 변경되었습니다. 다시 진단하세요.")
     except HTTPException:
         raise
     except Exception:
@@ -1865,6 +2295,7 @@ async def recover_delete_volume(
                 action="volume.recover_delete",
                 status="failed",
                 resource_id=volume_id,
+                extra={"mode": mode, "previous_status": None},
             )
         except Exception:
             pass
@@ -1924,7 +2355,7 @@ def _delete_admin_volume(conn, volume_id: str) -> str | None:
 )
 async def bulk_delete_admin_volumes(
     body: BulkDeleteVolumesRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
     """Delete up to 50 volumes in request order without stopping after an individual failure."""
@@ -1962,7 +2393,7 @@ async def bulk_delete_admin_volumes(
 @router.delete("/volumes/{volume_id}", dependencies=[Depends(require_admin)], status_code=204)
 async def delete_volume(
     volume_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 삭제. error* 상태이면 force-delete로 자동 폴백하여 Cinder DB를 정리한다."""
     try:
@@ -1975,7 +2406,7 @@ async def delete_volume(
 @router.post("/volumes/{volume_id}/force-delete", dependencies=[Depends(require_admin)], status_code=204)
 async def force_delete_admin_volume(
     volume_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨을 강제 삭제한다. status 무관, attachments 있으면 거부."""
     from openstack.exceptions import ResourceNotFound
@@ -2014,7 +2445,7 @@ async def force_delete_admin_volume(
 async def extend_volume(
     volume_id: str,
     req: ExtendVolumeRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 용량 확장."""
 
@@ -2037,7 +2468,7 @@ async def extend_volume(
 async def reset_volume_status(
     volume_id: str,
     req: ResetVolumeStatusRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 상태 초기화."""
 
@@ -2074,7 +2505,7 @@ class EvacuateRequest(BaseModel):
 async def list_compute_hosts(
     server_id: str | None = Query(None),
     cpu_filter: bool = Query(True),
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """마이그레이션 가능한 컴퓨트 호스트 목록.
 
@@ -2099,7 +2530,7 @@ async def list_compute_hosts(
 async def live_migrate_instance(
     server_id: str,
     req: LiveMigrateRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """인스턴스 라이브 마이그레이션."""
     try:
@@ -2114,7 +2545,7 @@ async def live_migrate_instance(
 async def cold_migrate_instance(
     server_id: str,
     req: ColdMigrateRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """인스턴스 콜드 마이그레이션. host를 지정하면 해당 호스트로 이동한다."""
     try:
@@ -2129,7 +2560,7 @@ async def cold_migrate_instance(
 async def evacuate_instance(
     server_id: str,
     req: EvacuateRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """호스트 장애 인스턴스 강제 이주(evacuate).
 
@@ -2146,7 +2577,7 @@ async def evacuate_instance(
 @router.get("/instances/{server_id}/migration-status", dependencies=[Depends(require_admin)])
 async def get_migration_status(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """인스턴스의 현재 호스트 + 진행 중 마이그레이션 상태 조회.
 
@@ -2159,7 +2590,7 @@ async def get_migration_status(
 @router.post("/instances/{server_id}/live-migrate/abort", dependencies=[Depends(require_admin)])
 async def abort_live_migration(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """진행 중 라이브 마이그레이션 중단."""
     try:
@@ -2173,7 +2604,7 @@ async def abort_live_migration(
 @router.post("/instances/{server_id}/live-migrate/force-complete", dependencies=[Depends(require_admin)])
 async def force_complete_live_migration(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """진행 중 라이브 마이그레이션 강제 완료."""
     try:
@@ -2184,10 +2615,25 @@ async def force_complete_live_migration(
         raise HTTPException(status_code=400, detail=nova._extract_os_error(e))
 
 
+@router.put("/instances/{server_id}/name", dependencies=[Depends(require_admin)])
+async def rename_admin_instance(
+    server_id: str,
+    req: InstanceNameRequest,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+):
+    from app.api.compute.instances import _rename_instance
+
+    try:
+        server = await asyncio.to_thread(nova.get_server, conn, server_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다") from exc
+    return await _rename_instance(conn, server, req.name)
+
+
 @router.post("/instances/{server_id}/confirm-resize", dependencies=[Depends(require_admin)])
 async def confirm_resize_instance(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """콜드 마이그레이션 후 리사이즈 확인."""
     try:
@@ -2207,24 +2653,51 @@ class ResizeRequest(BaseModel):
 async def resize_instance(
     server_id: str,
     req: ResizeRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
-    """인스턴스 플레이버 변경 (cold resize). 완료 후 confirm-resize 또는 revert-resize 필요."""
+    """Apply the target project's eligibility before native cold resize."""
+    from app.api.identity.admin_instances import _server
+    from app.services import instance_resize
+    from app.services.flavor_eligibility import (
+        FlavorEligibilityDenied,
+        FlavorEligibilityUnavailable,
+        is_flavor_frontend_visible,
+        require_flavor_eligible,
+    )
+
+    server = await asyncio.to_thread(_server, conn, server_id)
+    instance_resize.require_resizable(server)
+    flavors = await asyncio.to_thread(nova._list_flavors, conn, project_id=server.project_id)
+    resize = instance_resize.target_for(server, flavors)
+    current = resize.current
+    target = next((f for f in flavors if f.id == req.flavor_id and is_flavor_frontend_visible(f)), None)
+    if target is None:
+        raise HTTPException(400, "Invalid flavor ID")
+    blockers = instance_resize.target_blockers(target, resize)
+    if blockers:
+        raise HTTPException(409, ", ".join(blocker.code for blocker in blockers))
+    try:
+        await require_flavor_eligible(conn, server.project_id, target, current_flavor=current)
+    except FlavorEligibilityDenied as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except FlavorEligibilityUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
     try:
         await asyncio.to_thread(nova.resize_server, conn, server_id, req.flavor_id)
-        project_id = token_info.get("project_id", "")
-        await invalidate(f"afterglow:nova:{project_id}:instances:*")
-        return {"status": "resizing"}
-    except Exception as e:
-        _logger.warning("리사이즈 실패: %s", e)
-        raise HTTPException(status_code=400, detail="리사이즈 실패")
+    except Exception as exc:
+        _logger.warning("리사이즈 실패: %s", exc)
+        raise HTTPException(status_code=400, detail="리사이즈 실패") from exc
+    from app.api.compute.instances import _invalidate_resized_instance
+
+    await _invalidate_resized_instance(server.project_id, server_id)
+    return {"status": "resizing"}
 
 
 @router.post("/instances/{server_id}/revert-resize", dependencies=[Depends(require_admin)])
 async def revert_resize_instance(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
     """리사이즈 취소 — VERIFY_RESIZE 상태에서 이전 플레이버로 복귀."""
@@ -2246,12 +2719,14 @@ async def revert_resize_instance(
 @router.get("/instances/{server_id}/recovery-analysis", dependencies=[Depends(require_admin)])
 async def get_recovery_analysis(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
-    """ERROR 인스턴스 진단 — 안전 검사 5종 + 시나리오 판정 + 복구 권장 단계 반환.
+    """ERROR 인스턴스 진단 — 안전 증거, 시나리오 및 복구 계획 반환.
 
     ERROR 상태가 아닌 경우에도 200을 반환하며 checks의 is_error_state 항목에 반영된다.
     """
+    response.headers["Cache-Control"] = "no-store"
     try:
         return await asyncio.to_thread(instance_recovery.analyze_error_instance, conn, server_id)
     except Exception as e:
@@ -2259,84 +2734,261 @@ async def get_recovery_analysis(
         raise HTTPException(status_code=500, detail="복구 분석 중 오류가 발생했습니다")
 
 
+@router.get("/instances/{server_id}/recovery-status", dependencies=[Depends(require_admin)])
+async def get_instance_recovery_status(
+    server_id: str,
+    requested_at: AwareDatetime,
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    unconfirmed_action: Literal["hard_reboot", "reset_server_state"] | None = None,
+    observation_may_recover: bool = True,
+):
+    """Read a single fresh Nova state without repeating any recovery action."""
+    response.headers["Cache-Control"] = "no-store"
+    return await asyncio.to_thread(
+        instance_recovery.get_recovery_status,
+        conn,
+        server_id,
+        requested_at,
+        unconfirmed_action,
+        observation_may_recover,
+    )
+
+
+class RecoverInstanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    plan_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+_INSTANCE_RECOVERY_LOCK_SECONDS = 600
+_INSTANCE_RECOVERY_LOCK_IO_SECONDS = 3
+
+
+def _recovery_http_error(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
 @router.post("/instances/{server_id}/recover", dependencies=[Depends(require_admin)])
 async def recover_instance(
     server_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    request: RecoverInstanceRequest,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
     """ERROR 인스턴스 복구 실행.
 
     실행 직전 안전 검사를 서버측에서 재수행한다(fail-closed).
     auto_executable=False이면 409를 반환하고 아무 작업도 수행하지 않는다.
-    성공·실패 모두 활동 기록에 남긴다.
+    요청 수락과 Nova에서 관찰한 복구 결과를 구분하여 활동 기록에 남긴다.
     """
+    lock_key = f"afterglow:instance-recovery:lock:{server_id.lower()}"
     try:
-        result = await asyncio.to_thread(instance_recovery.execute_recovery, conn, server_id)
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:
-        _logger.warning("복구 실행 실패: %s", e)
-        raise HTTPException(status_code=500, detail="복구 실행 중 오류가 발생했습니다")
-
-    status = "success" if result.get("executed") else "error"
-    try:
-        await rec(
-            token_info,
-            conn,
-            resource_type="instance",
-            action="recover",
-            status=status,
-            resource_id=server_id,
-            extra={"scenario": result.get("scenario"), "steps": result.get("steps")},
-        )
+        async with asyncio.timeout(_INSTANCE_RECOVERY_LOCK_IO_SECONDS):
+            redis = await _get_redis()
+            lock = redis.lock(lock_key, timeout=_INSTANCE_RECOVERY_LOCK_SECONDS, blocking=False)
+            acquired = await lock.acquire(token=uuid4().hex)
     except Exception:
-        pass  # 활동 기록 실패는 복구 결과에 영향을 주지 않는다
+        raise _recovery_http_error(503, "RECOVERY_UNAVAILABLE", "인스턴스 복구 잠금을 확보할 수 없습니다") from None
+    if not acquired:
+        raise _recovery_http_error(409, "RECOVERY_IN_PROGRESS", "인스턴스 복구가 이미 진행 중입니다")
 
+    async def renew_lock() -> None:
+        try:
+            async with asyncio.timeout(_INSTANCE_RECOVERY_LOCK_IO_SECONDS):
+                await lock.reacquire()
+        except LockNotOwnedError:
+            raise _recovery_http_error(
+                409, "RECOVERY_LOCK_LOST", "인스턴스 복구 잠금이 만료되었습니다. 다시 점검하세요"
+            ) from None
+        except Exception:
+            raise _recovery_http_error(503, "RECOVERY_UNAVAILABLE", "인스턴스 복구 잠금을 확인할 수 없습니다") from None
+
+    loop = asyncio.get_running_loop()
+
+    def before_write() -> None:
+        # The SDK work runs in a thread; Redis stays on the request event loop.
+        asyncio.run_coroutine_threadsafe(renew_lock(), loop).result()
+
+    async def run_and_record():
+        try:
+            result = await asyncio.to_thread(
+                instance_recovery.execute_recovery,
+                conn,
+                server_id,
+                plan_fingerprint=request.plan_fingerprint,
+                before_write=before_write,
+            )
+            if result["recovered"]:
+                status = "success"
+            elif (not result["executed"] and not result["unconfirmed_action"]) or (
+                result["observation_terminal"] and result["observed_status"] == "ERROR"
+            ):
+                status = "failed"
+            else:
+                status = "observed"
+            try:
+                async with asyncio.timeout(5):
+                    await rec(
+                        token_info,
+                        conn,
+                        resource_type="instance",
+                        action="recover",
+                        status=status,
+                        resource_id=server_id,
+                        extra={**result, "plan_fingerprint": request.plan_fingerprint},
+                    )
+            except Exception:
+                _logger.warning("인스턴스 복구 활동 기록 실패: %s", server_id)
+            return result
+        except HTTPException:
+            raise
+        except instance_recovery.RecoveryConflict as exc:
+            raise _recovery_http_error(409, exc.code, str(exc)) from None
+        except Exception as exc:
+            _logger.warning("복구 실행 실패: %s", exc)
+            raise HTTPException(status_code=500, detail="복구 실행 중 오류가 발생했습니다") from None
+        finally:
+            try:
+                # Redis releases atomically only if this token still owns the lock.
+                async with asyncio.timeout(_INSTANCE_RECOVERY_LOCK_IO_SECONDS):
+                    await lock.release()
+            except Exception:
+                _logger.warning("인스턴스 복구 잠금 해제 실패: %s", server_id)
+
+    work = asyncio.create_task(run_and_record())
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        # Complete upstream writes, observations and the audit before releasing the lease.
+        with CancelScope(shield=True):
+            while not work.done():
+                try:
+                    await asyncio.shield(work)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not work.cancelled():
+                work.exception()
+        raise
+
+
+_volume_transfer_router = APIRouter(route_class=VolumeTransferRoute)
+
+
+class AdminCreateVolumeTransferRequest(CreateVolumeTransferRequest):
+    model_config = {"extra": "forbid"}
+
+
+class AdminAcceptVolumeTransferRequest(AcceptVolumeTransferRequest):
+    model_config = {"extra": "forbid"}
+
+    target_domain_id: str = Field(..., min_length=1, max_length=64)
+    target_project_id: str = Field(..., min_length=1, max_length=64)
+
+
+async def _admin_transfer_source(conn, volume_id: str):
+    volume = await _transfer_call(conn.block_storage.get_volume, volume_id)
+    await _transfer_call(volume_transfers.required_id, volume, "id", volume_id)
+    owner = await _transfer_call(volume_transfers.volume_owner, volume)
+    try:
+        await volume_transfers.assert_unmanaged(volume, owner)
+    except volume_transfers.TransferError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from None
+    return owner
+
+
+async def _record_admin_transfer(admin, conn, action: str, resource_id: str):
+    # Audit availability must not discard an already-issued once-only key.
+    try:
+        await rec(admin, conn, resource_type="volume", action=action, status="success", resource_id=resource_id)
+    except Exception:
+        _logger.warning("Administrator volume transfer audit recording unavailable")
+
+
+@_volume_transfer_router.post("/volumes/{volume_id}/transfer", status_code=201)
+async def transfer_volume(
+    volume_id: str,
+    req: AdminCreateVolumeTransferRequest | None = None,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    _admin: dict = Depends(require_admin),
+):
+    """Issue a native source-owner transfer; expose its key only once, privately."""
+    owner = await _admin_transfer_source(conn, volume_id)
+    try:
+        result = await _transfer_call(
+            volume_transfers.create_on_connection, conn, volume_id, owner, req.name if req else None
+        )
+        await _record_admin_transfer(_admin, conn, "volume.transfer_create", volume_id)
+        return result
+    finally:
+        # An unobserved create may already have locked the source volume.
+        await _invalidate_transfer_accept(owner)
+        await _invalidate_volume_recovery_caches(owner)
+
+
+@_volume_transfer_router.post("/volumes/transfer/{transfer_id}/accept")
+async def accept_admin_volume_transfer(
+    transfer_id: str,
+    req: AdminAcceptVolumeTransferRequest,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    admin: dict = Depends(require_admin),
+):
+    """Accept with the original human's verified target-project credential."""
+    await _transfer_call(volume_transfers.exact_transfer_id, transfer_id)
+    _, volume, source = await _transfer_call(volume_transfers.pending, conn, transfer_id)
+    await _admin_transfer_source(conn, volume_transfers.required_id(volume, "id"))
+    target = await _transfer_call(
+        volume_transfers.admin_destination, conn, admin, req.target_domain_id, req.target_project_id
+    )
+    try:
+        result, source = await _transfer_call(
+            volume_transfers.accept_on_connection,
+            target,
+            conn,
+            req.target_project_id,
+            transfer_id,
+            req.auth_key,
+            accepting=True,
+        )
+    finally:
+        await asyncio.to_thread(target.close)
+        await _invalidate_volume_recovery_caches(source)
+        await _invalidate_volume_recovery_caches(req.target_project_id)
+    await _invalidate_transfer_accept(source)
+    await _invalidate_transfer_accept(req.target_project_id)
+    await _record_admin_transfer(admin, conn, "volume.transfer_accept", transfer_id)
     return result
 
 
-class VolumeTransferRequest(BaseModel):
-    target_project_id: str
-
-
-@router.post("/volumes/{volume_id}/transfer", dependencies=[Depends(require_admin)])
-async def transfer_volume(
+@_volume_transfer_router.get("/volumes/{volume_id}/transfers")
+async def recover_admin_volume_transfer(
     volume_id: str,
-    req: VolumeTransferRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    _admin: dict = Depends(require_admin),
 ):
-    """볼륨을 다른 프로젝트로 이전 (관리자 전용)."""
+    return await _transfer_call(volume_transfers.admin_pending_for_volume, conn, volume_id)
+
+
+@_volume_transfer_router.delete("/volumes/transfer/{transfer_id}", status_code=204)
+async def cancel_admin_volume_transfer(
+    transfer_id: str,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    _admin: dict = Depends(require_admin),
+):
+    await _transfer_call(volume_transfers.exact_transfer_id, transfer_id)
+    _, volume, owner = await _transfer_call(volume_transfers.pending, conn, transfer_id)
+    await _admin_transfer_source(conn, volume_transfers.required_id(volume, "id"))
     try:
+        await _transfer_call(volume_transfers.admin_cancel, conn, transfer_id, owner)
+        await _record_admin_transfer(_admin, conn, "volume.transfer_cancel", transfer_id)
+    finally:
+        await _invalidate_transfer_accept(owner)
+        await _invalidate_volume_recovery_caches(owner)
 
-        def _transfer():
-            bs_endpoint = conn.block_storage.get_endpoint()
-            # 1. 이전 생성
-            create_resp = conn.session.post(
-                f"{bs_endpoint}/os-volume-transfer",
-                json={"transfer": {"name": f"admin-transfer-{volume_id[:8]}", "volume_id": volume_id}},
-            )
-            transfer = create_resp.json().get("transfer", {})
-            transfer_id = transfer.get("id")
-            auth_key = transfer.get("auth_key")
-            if not transfer_id or not auth_key:
-                raise Exception("이전 생성 실패: transfer_id 또는 auth_key를 받지 못했습니다")
-            # 2. 대상 프로젝트 범위로 이전 수락
-            accept_resp = conn.session.post(
-                f"{bs_endpoint}/os-volume-transfer/{transfer_id}/accept",
-                json={"accept": {"auth_key": auth_key}},
-                endpoint_override=None,
-                headers={"X-Project-Id": req.target_project_id},
-            )
-            result = accept_resp.json().get("transfer", {})
-            return {"status": "transferred", "volume_id": result.get("volume_id", volume_id)}
 
-        return await asyncio.to_thread(_transfer)
-    except Exception as e:
-        _logger.warning("볼륨 이전 실패", exc_info=True)
-        _logger.warning("볼륨 이전 실패: %s", e)
-
-        raise HTTPException(status_code=400, detail="볼륨 이전 실패")
+router.include_router(_volume_transfer_router)
 
 
 # ===========================================================================
@@ -2376,7 +3028,7 @@ class UpdatePortRequest(BaseModel):
 
 
 @router.get("/networks/{network_id}", dependencies=[Depends(require_admin)], response_model=AdminNetworkDetail)
-async def get_admin_network(network_id: str, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def get_admin_network(network_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """네트워크 상세 조회 (관리자)."""
     try:
         return await asyncio.to_thread(neutron.get_admin_network_detail, conn, network_id)
@@ -2385,7 +3037,7 @@ async def get_admin_network(network_id: str, conn: openstack.connection.Connecti
 
 
 @router.get("/subnets/{subnet_id}", dependencies=[Depends(require_admin)], response_model=AdminSubnetDetail)
-async def get_admin_subnet(subnet_id: str, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def get_admin_subnet(subnet_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """서브넷 상세 조회 (관리자)."""
     from openstack.exceptions import HttpException, NotFoundException, ResourceNotFound
 
@@ -2409,9 +3061,12 @@ async def get_admin_subnet(subnet_id: str, conn: openstack.connection.Connection
 @router.post("/networks", dependencies=[Depends(require_admin)], status_code=201)
 async def create_network(
     req: CreateNetworkRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """네트워크 생성 (선택적으로 서브넷 포함)."""
+    if req.cidr:
+        # Admin networks are provider/platform networks that may be (or later become) shared.
+        await vpn_reserved_ranges.require_platform_subnet_allowed(cidr=req.cidr)
 
     def _create():
         try:
@@ -2452,7 +3107,7 @@ async def create_network(
 async def update_network(
     network_id: str,
     req: UpdateNetworkRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """네트워크 수정."""
 
@@ -2485,7 +3140,7 @@ async def update_network(
 @router.delete("/networks/{network_id}", dependencies=[Depends(require_admin)], status_code=204)
 async def delete_network(
     network_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """네트워크 삭제."""
 
@@ -2506,7 +3161,7 @@ async def delete_network(
 @router.post("/floating-ips", dependencies=[Depends(require_admin)], status_code=201)
 async def create_floating_ip(
     req: CreateFloatingIpRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """Floating IP 생성."""
 
@@ -2535,7 +3190,7 @@ async def create_floating_ip(
 @router.delete("/floating-ips/{fip_id}", dependencies=[Depends(require_admin)], status_code=204)
 async def delete_floating_ip(
     fip_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """Floating IP 삭제."""
 
@@ -2556,7 +3211,7 @@ async def delete_floating_ip(
 @router.post("/routers", dependencies=[Depends(require_admin)], status_code=201)
 async def create_router(
     req: CreateRouterRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """라우터 생성."""
 
@@ -2588,7 +3243,7 @@ async def create_router(
 async def update_router(
     router_id: str,
     req: UpdateRouterRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """라우터 수정."""
 
@@ -2620,7 +3275,7 @@ async def update_router(
 @router.delete("/routers/{router_id}", dependencies=[Depends(require_admin)], status_code=204)
 async def delete_router(
     router_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """라우터 삭제."""
 
@@ -2642,7 +3297,7 @@ async def delete_router(
 async def update_port(
     port_id: str,
     req: UpdatePortRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """포트 수정 (이름)."""
 
@@ -2672,7 +3327,7 @@ async def update_port(
 @router.delete("/ports/{port_id}", dependencies=[Depends(require_admin)], status_code=204)
 async def delete_port(
     port_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """포트 삭제."""
 
@@ -2701,16 +3356,16 @@ class GpuQuotaRequest(BaseModel):
 
 
 @router.get("/gpu-aliases", dependencies=[Depends(require_admin)])
-async def get_gpu_aliases():
+async def get_gpu_aliases(conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """클러스터의 모든 GPU PCI alias 목록 반환 (flavor + Placement API 통합, admin connection 사용)."""
     from app.services.gpu_inventory import get_all_gpu_aliases
 
-    aliases = await get_all_gpu_aliases()
+    aliases = await get_all_gpu_aliases(conn)
     return {"aliases": aliases}
 
 
 @router.get("/gpu-quotas/defaults", dependencies=[Depends(require_admin)])
-async def get_default_gpu_quotas(conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def get_default_gpu_quotas(conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """전체 프로젝트 기본 GPU quota 조회."""
     try:
         from app.services.gpu_quota import DEFAULT_PROJECT_ID, get_project_gpu_quotas
@@ -2721,7 +3376,9 @@ async def get_default_gpu_quotas(conn: openstack.connection.Connection = Depends
 
 
 @router.put("/gpu-quotas/defaults", dependencies=[Depends(require_admin)])
-async def set_default_gpu_quota(req: GpuQuotaRequest, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def set_default_gpu_quota(
+    req: GpuQuotaRequest, conn: openstack.connection.Connection = Depends(get_admin_os_conn)
+):
     """전체 프로젝트 기본 GPU quota 설정 (upsert)."""
     try:
         from app.services.gpu_quota import DEFAULT_PROJECT_ID, set_project_gpu_quota
@@ -2736,7 +3393,7 @@ async def set_default_gpu_quota(req: GpuQuotaRequest, conn: openstack.connection
 
 
 @router.delete("/gpu-quotas/defaults/{gpu_type}", dependencies=[Depends(require_admin)], status_code=204)
-async def delete_default_gpu_quota(gpu_type: str, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def delete_default_gpu_quota(gpu_type: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """전체 프로젝트 기본 GPU quota 삭제 (기본값 0으로 복귀)."""
     try:
         from app.services.gpu_quota import DEFAULT_PROJECT_ID, delete_project_gpu_quota
@@ -2748,7 +3405,7 @@ async def delete_default_gpu_quota(gpu_type: str, conn: openstack.connection.Con
 
 
 @router.get("/gpu-quotas/{project_id}", dependencies=[Depends(require_admin)])
-async def get_gpu_quotas(project_id: str, conn: openstack.connection.Connection = Depends(get_os_conn)):
+async def get_gpu_quotas(project_id: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)):
     """프로젝트의 GPU quota 목록 + 현재 사용량 조회."""
     try:
         from app.services.gpu_quota import get_effective_gpu_quota_status
@@ -2760,7 +3417,7 @@ async def get_gpu_quotas(project_id: str, conn: openstack.connection.Connection 
 
 @router.put("/gpu-quotas/{project_id}", dependencies=[Depends(require_admin)])
 async def set_gpu_quota(
-    project_id: str, req: GpuQuotaRequest, conn: openstack.connection.Connection = Depends(get_os_conn)
+    project_id: str, req: GpuQuotaRequest, conn: openstack.connection.Connection = Depends(get_admin_os_conn)
 ):
     """프로젝트의 GPU quota 설정 (upsert)."""
     try:
@@ -2777,7 +3434,7 @@ async def set_gpu_quota(
 
 @router.delete("/gpu-quotas/{project_id}/{gpu_type}", dependencies=[Depends(require_admin)], status_code=204)
 async def delete_gpu_quota(
-    project_id: str, gpu_type: str, conn: openstack.connection.Connection = Depends(get_os_conn)
+    project_id: str, gpu_type: str, conn: openstack.connection.Connection = Depends(get_admin_os_conn)
 ):
     """프로젝트의 특정 GPU quota 삭제 (기본값으로 폴백)."""
     try:
@@ -2797,6 +3454,18 @@ _admin_start_time: float = __import__("time").time()
 
 
 _backend_version: str = read_app_version()
+
+
+@router.get("/service-versions", response_model=ServiceVersions, dependencies=[Depends(require_admin)])
+async def admin_service_versions(
+    request: Request,
+    token_info: dict = Depends(require_admin),
+    conn: openstack.connection.Connection = Depends(get_os_conn),
+):
+    """Observe advertised native API versions without inferring software releases."""
+    return await observe_service_versions(
+        conn, token_info, native_access=getattr(request.state, "_afterglow_native_access", None)
+    )
 
 
 @router.get("/version", dependencies=[Depends(require_admin)])
