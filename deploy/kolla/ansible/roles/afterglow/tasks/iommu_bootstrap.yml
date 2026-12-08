@@ -15,6 +15,7 @@
           - --json
       register: afterglow_lscpu
       changed_when: false
+      check_mode: false
 
     - name: Read CPU vendor identifier
       ansible.builtin.set_fact:
@@ -47,6 +48,7 @@
       become: false
       register: afterglow_nova_pci_specs
       changed_when: false
+      check_mode: false
 
     - name: Require an explicit Nova PCI allow-list
       ansible.builtin.assert:
@@ -65,6 +67,7 @@
             owner: root
             group: root
             mode: "0600"
+          check_mode: false
 
         - name: Copy GPU PCI discovery helper
           ansible.builtin.copy:
@@ -73,6 +76,7 @@
             owner: root
             group: root
             mode: "0700"
+          check_mode: false
 
         - name: Expand Nova-selected GPUs to all functions in each PCI slot
           ansible.builtin.command:
@@ -82,6 +86,7 @@
               - /run/afterglow-nova-pci-specs.json
           register: afterglow_gpu_pci_discovery
           changed_when: false
+          check_mode: false
 
         - name: Store Nova-selected GPU PCI IDs and functions
           ansible.builtin.set_fact:
@@ -99,11 +104,13 @@
           ansible.builtin.file:
             path: /run/afterglow-nova-pci-specs.json
             state: absent
+          check_mode: false
 
         - name: Remove temporary GPU discovery helper
           ansible.builtin.file:
             path: /run/afterglow-discover-gpu-pci-functions.py
             state: absent
+          check_mode: false
 
     - name: Build vendor and GPU-specific kernel arguments
       ansible.builtin.set_fact:
@@ -115,17 +122,6 @@
     - name: Preflight Debian GRUB and initramfs tools
       when: ansible_os_family == 'Debian'
       block:
-        - name: Count Debian GRUB_CMDLINE_LINUX declarations
-          ansible.builtin.command:
-            argv:
-              - grep
-              - -Ec
-              - '^GRUB_CMDLINE_LINUX="[^"]*"$'
-              - /etc/default/grub
-          register: afterglow_grub_cmdline_count
-          changed_when: false
-          failed_when: false
-
         - name: Check Debian GRUB and initramfs files
           ansible.builtin.stat:
             path: "{{ item }}"
@@ -136,16 +132,15 @@
             - /usr/sbin/update-initramfs
           register: afterglow_debian_boot_paths
 
-        - name: Require unambiguous Debian boot configuration
+        - name: Require Debian GRUB and initramfs tools
           ansible.builtin.assert:
             that:
-              - afterglow_grub_cmdline_count.stdout | int == 1
               - afterglow_debian_boot_paths.results[0].stat.isreg | default(false)
               - afterglow_debian_boot_paths.results[2].stat.executable | default(false)
               - afterglow_debian_boot_paths.results[3].stat.executable | default(false)
             fail_msg: >-
-              Expected one quoted GRUB_CMDLINE_LINUX declaration and the GRUB/initramfs
-              tools; refusing to modify an ambiguous or unsupported host.
+              Expected /etc/default/grub and the GRUB/initramfs tools;
+              refusing to modify an unsupported host.
 
     - name: Preflight RedHat-family GRUB and initramfs tools
       when: ansible_os_family == 'RedHat'
@@ -157,6 +152,7 @@
               - --info=ALL
           register: afterglow_grubby_info
           changed_when: false
+          check_mode: false
 
         - name: Check dracut configuration directory and command
           ansible.builtin.stat:
@@ -194,16 +190,64 @@
         mode: "0644"
       register: afterglow_vfio_modprobe
 
+    - name: Find legacy vfio-pci ids options in other modprobe.d files
+      ansible.builtin.find:
+        paths: /etc/modprobe.d
+        patterns: "*.conf"
+        excludes:
+          - afterglow-vfio.conf
+        contains: '^\s*options\s+vfio[-_]pci\b.*\bids='
+      register: afterglow_legacy_vfio_modprobe_files
+
+    # modprobe merges every options line and the kernel command line wins last, so a stale
+    # ids= elsewhere would bind or miss the wrong devices. Keep a backup beside each file.
+    - name: Disable legacy modprobe.d lines that only set vfio-pci ids
+      ansible.builtin.replace:
+        path: "{{ item.path }}"
+        regexp: '^(\s*options\s+vfio[-_]pci\s+ids=\S+\s*)$'
+        replace: '# disabled by Afterglow IOMMU bootstrap: \1'
+        backup: true
+      loop: "{{ afterglow_legacy_vfio_modprobe_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: afterglow_legacy_vfio_ids_only
+
+    - name: Remove legacy ids from modprobe.d vfio-pci lines that set other options too
+      ansible.builtin.replace:
+        path: "{{ item.path }}"
+        regexp: '^(\s*options\s+vfio[-_]pci\b.*?)\s+ids=\S+(.*)$'
+        replace: '\1\2'
+        backup: true
+      loop: "{{ afterglow_legacy_vfio_modprobe_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: afterglow_legacy_vfio_ids_mixed
+
     - name: Apply Debian GRUB and initramfs settings
       when: ansible_os_family == 'Debian'
       block:
-        - name: Add missing IOMMU and VFIO parameters to Debian GRUB
-          ansible.builtin.lineinfile:
-            path: /etc/default/grub
-            regexp: '^(GRUB_CMDLINE_LINUX=")(?![^"]*\b{{ item | regex_escape }}\b)([^"]*)(")$'
-            line: '\1\2 {{ item }}\3'
-            backrefs: true
-          loop: "{{ afterglow_boot_kernel_params }}"
+        - name: Read Debian GRUB defaults
+          ansible.builtin.slurp:
+            src: /etc/default/grub
+          register: afterglow_grub_defaults
+
+        - name: Compute Debian GRUB kernel arguments
+          ansible.builtin.command:
+            argv: "{{ ['python3', role_path ~ '/files/update_grub_cmdline.py'] + afterglow_boot_kernel_params }}"
+            stdin: "{{ afterglow_grub_defaults.content | b64decode }}"
+            stdin_add_newline: false
+          delegate_to: localhost
+          become: false
+          check_mode: false
+          changed_when: false
+          register: afterglow_grub_plan
+
+        - name: Apply Debian GRUB kernel arguments
+          ansible.builtin.copy:
+            content: "{{ (afterglow_grub_plan.stdout | from_json).content }}"
+            dest: /etc/default/grub
+            backup: true
+          when: (afterglow_grub_plan.stdout | from_json).changed
           register: afterglow_grub_cmdline_updates
 
         - name: Ensure VFIO modules are included in Debian initramfs
@@ -236,6 +280,8 @@
             or afterglow_initramfs_modules.changed
             or afterglow_vfio_modules_load.changed
             or afterglow_vfio_modprobe.changed
+            or afterglow_legacy_vfio_ids_only.changed
+            or afterglow_legacy_vfio_ids_mixed.changed
 
     - name: Apply RedHat-family GRUB and initramfs settings
       when: ansible_os_family == 'RedHat'
@@ -243,6 +289,22 @@
         - name: Collect existing RedHat-family kernel arguments
           ansible.builtin.set_fact:
             afterglow_grubby_args: "{{ afterglow_grubby_info.stdout | regex_findall('(?m)^args=\"([^\"]*)\"$') }}"
+            afterglow_grubby_stale_vfio_ids: >-
+              {{ afterglow_grubby_info.stdout
+                 | regex_findall('(?<!\\S)vfio-pci\\.ids=\\S+(?=[\\s"]|$)')
+                 | map('regex_replace', '"$', '')
+                 | reject('equalto', 'vfio-pci.ids=' ~ afterglow_vfio_pci_ids_csv)
+                 | unique
+                 | list }}
+
+        - name: Remove superseded vfio-pci.ids from RedHat-family boot entries
+          ansible.builtin.command:
+            argv:
+              - grubby
+              - --update-kernel=ALL
+              - "--remove-args={{ item }}"
+          loop: "{{ afterglow_grubby_stale_vfio_ids }}"
+          register: afterglow_grubby_stale_removals
 
         - name: Add missing IOMMU and VFIO parameters to RedHat-family boot entries
           ansible.builtin.command:
@@ -253,6 +315,7 @@
           loop: "{{ afterglow_boot_kernel_params }}"
           register: afterglow_grubby_updates
           when: >-
+            afterglow_grubby_stale_vfio_ids | length > 0 or
             afterglow_grubby_args | length == 0 or
             (afterglow_grubby_args
             | select('search', '(?<!\\S)' ~ (item | regex_escape) ~ '(?!\\S)')
@@ -280,3 +343,6 @@
             or afterglow_dracut_config.changed
             or afterglow_vfio_modules_load.changed
             or afterglow_vfio_modprobe.changed
+            or afterglow_legacy_vfio_ids_only.changed
+            or afterglow_legacy_vfio_ids_mixed.changed
+            or (afterglow_grubby_stale_removals.changed | default(false))

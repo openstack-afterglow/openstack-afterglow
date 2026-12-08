@@ -811,11 +811,19 @@ Set `afterglow_iommu_enabled: true` in host_vars or group_vars for GPU compute h
 
 GPU selection comes from Kolla's `nova_pci_passthrough_whitelist` global or Nova PCI override files under `node_custom_config`, following Kolla merge order. The supported files are `global.conf`, `nova.conf`, `nova/nova-compute.conf`, `nova/<host>/nova.conf`, and `nova/<host>/nova-compute.conf`. The bootstrap filters Nova specs to PCI Display Controller (`0x03`) and Processing Accelerator (`0x12`) devices; a `pci.alias` alone is not a host allow-list.
 
-For each Nova-selected GPU, bootstrap finds all PCI functions sharing its `domain:bus:slot` and writes their vendor/device IDs to `vfio-pci.ids` in GRUB and `/etc/modprobe.d/afterglow-vfio.conf`. If any resulting ID also exists outside selected GPU slots, it fails before host changes rather than binding an unapproved device.
+For each Nova-selected GPU, bootstrap finds all PCI functions sharing its `domain:bus:slot` and writes `vfio-pci.ids` to GRUB and `/etc/modprobe.d/afterglow-vfio.conf`. Each entry is `vendor:device:subvendor:subdevice` (for example `10de:2504:7377:2000`), so two cards with the same vendor/device ID but different subsystem IDs are told apart: only the approved card is bound. If a function outside the selected slots still matches an entry (same subsystem too, or an unreadable subsystem), it fails before host changes rather than binding an unapproved device.
+
+Kernel arguments are edited by `files/update_grub_cmdline.py`. On Debian-family hosts every existing `vfio-pci.ids=` token in `GRUB_CMDLINE_LINUX` **and** `GRUB_CMDLINE_LINUX_DEFAULT` is removed and one current token is written to `GRUB_CMDLINE_LINUX`; other arguments (`quiet`, `modprobe.blacklist=...`, an existing `intel_iommu=` or `iommu=` value) stay untouched. An existing `...=off` IOMMU argument is refused, and an unsupported or ambiguous GRUB file (single-quoted, assigned twice) fails closed. Other `/etc/modprobe.d/*.conf` files that set `options vfio-pci ids=` are neutralized (the line is commented, or only the `ids=` option is removed) with a backup beside each file, because modprobe merges them with the kernel command line. RedHat-family hosts remove superseded `vfio-pci.ids` arguments with `grubby --remove-args` before adding the current one (not exercised against a RedHat host).
+
+Preview before enabling: the read-only probes run under `--check`, so this shows every GRUB, modprobe and initramfs edit for one host without changing it (it only creates and removes two temporary files under `/run`):
+
+```bash
+kolla-ansible bootstrap-servers -i multinode --limit dms-compute3 --skip-tags baremetal --check --diff -e afterglow_iommu_enabled=true
+```
 
 Debian-family hosts update GRUB and initramfs with `update-grub` and `update-initramfs`. RedHat-family hosts use `grubby` and `dracut`. Bootstrap also configures `modules-load.d` and includes VFIO modules in initramfs. It does **not** reboot; all binding and IOMMU changes take effect on the next planned reboot.
 
-This binds same-slot functions only. It does not automatically bind unrelated devices that share the GPU's IOMMU group. Check group membership after reboot; a native-driver device elsewhere in the group can still prevent VFIO assignment. PCI override entries must be static JSON; unresolved Jinja selectors fail closed.
+This binds same-slot functions only. It does not automatically bind unrelated devices that share the GPU's IOMMU group. Check group membership after reboot; a native-driver device elsewhere in the group can still prevent VFIO assignment. A host with two identical cards (same IDs **and** subsystem IDs) of which only one is approved cannot be expressed with `vfio-pci.ids`; approve both cards in Nova or bind the second one by hand. PCI override entries must be static JSON; unresolved Jinja selectors fail closed.
 
 Run the standard host bootstrap from `/etc/kolla`:
 
