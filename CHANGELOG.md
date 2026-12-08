@@ -7,6 +7,17 @@
 
 ## [Unreleased]
 
+## [1.35.1] - 2026-12-08 (UTC)
+
+### Fixed
+
+- Kolla `bootstrap-servers`의 IOMMU/VFIO 설정이 `GRUB_CMDLINE_LINUX_DEFAULT`에 이미 있는 `vfio-pci.ids`를 교체하지 않고 `GRUB_CMDLINE_LINUX`에 중복으로 덧붙이던 문제를 고쳤습니다. 이제 두 변수의 기존 `vfio-pci.ids`를 하나의 현재 값으로 교체하고, 다른 `/etc/modprobe.d` 파일에 남은 `vfio-pci` `ids=`는 백업 후 무력화합니다.
+- Fixed Kolla `bootstrap-servers` IOMMU/VFIO setup appending a duplicate `vfio-pci.ids` to `GRUB_CMDLINE_LINUX` instead of replacing the one already in `GRUB_CMDLINE_LINUX_DEFAULT`. Existing values in both variables are now replaced by one current value, and stale `vfio-pci` `ids=` options in other `/etc/modprobe.d` files are disabled with a backup.
+- `vfio-pci.ids`를 `vendor:device:subvendor:subdevice`로 기록해, 같은 vendor/device ID를 가진 카드 중 Nova가 승인한 카드만 묶을 수 있습니다. 같은 subsystem의 미승인 장치가 남으면 호스트를 바꾸기 전에 거부합니다.
+- `vfio-pci.ids` is now written as `vendor:device:subvendor:subdevice`, so only the Nova-approved card is bound when another card shares the vendor/device ID. A remaining unapproved device with the same subsystem still stops the play before any host change.
+- 읽기 전용 probe가 `--check`에서도 실행되어 `kolla-ansible bootstrap-servers --check --diff`가 호스트를 바꾸지 않고 GRUB·modprobe·initramfs 변경을 미리 보여 줍니다.
+- Read-only probes now run under `--check`, so `kolla-ansible bootstrap-servers --check --diff` previews GRUB, modprobe and initramfs changes without modifying the host.
+
 ## [1.35.0] - 2026-12-08 (UTC)
 
 ### Added

@@ -356,6 +356,32 @@ test("Kolla bootstrap auto-selects CPU and Nova GPU functions without rebooting"
 	assert.doesNotMatch(tasks, /ansible\.builtin\.reboot/)
 	assert.match(installer, /ansible\/roles\/afterglow\/files\/resolve_nova_pci_specs\.py/)
 	assert.match(installer, /ansible\/roles\/afterglow\/files\/discover_gpu_pci_functions\.py/)
+	assert.match(installer, /ansible\/roles\/afterglow\/files\/update_grub_cmdline\.py/)
+})
+
+test("Kolla IOMMU play edits GRUB through the helper, replaces stale vfio ids and previews safely in check mode", () => {
+	const tasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/iommu_bootstrap.yml")
+
+	// The previous lineinfile edit only looked at GRUB_CMDLINE_LINUX and appended duplicates.
+	assert.doesNotMatch(tasks, /ansible\.builtin\.lineinfile/)
+	assert.match(tasks, /update_grub_cmdline\.py/)
+	assert.match(tasks, /ansible\.builtin\.slurp/)
+	assert.match(tasks, /stdin_add_newline: false/)
+	// Every read-only probe must still run under --check so a preview does not fail on missing output.
+	assert.ok((tasks.match(/check_mode: false/g) || []).length >= 9, "read-only probes must set check_mode: false")
+	// Temporary /run files and read-only probes must not make a converged host report changes.
+	assert.ok((tasks.match(/changed_when: false/g) || []).length >= 9, "probes and temporary files must set changed_when: false")
+	// Stale ids elsewhere would win on the kernel command line or in modprobe.d.
+	assert.match(tasks, /Disable legacy modprobe\.d lines that only set vfio-pci ids/)
+	assert.match(tasks, /afterglow_legacy_vfio_ids_only\.changed/)
+	assert.match(tasks, /--remove-args=\{\{ item \}\}/)
+})
+
+test("Kolla IOMMU helper tests cover subsystem ids, GRUB replacement and legacy modprobe cleanup", () => {
+	const source = readRepoFile("scripts/test_kolla_pci_vfio.py")
+	for (const name of ["GrubCmdlineTests", "LegacyModprobeIdsTests", "test_same_id_cards_with_different_subsystems_are_told_apart"]) {
+		assert.match(source, new RegExp(name))
+	}
 })
 
 test("Nova PCI specs select every same-slot function and reject ID collisions", () => {

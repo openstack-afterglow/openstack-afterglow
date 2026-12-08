@@ -200,6 +200,7 @@ required = (
     "ansible/roles/afterglow/tasks/iommu_bootstrap.yml",
     "ansible/roles/afterglow/files/resolve_nova_pci_specs.py",
     "ansible/roles/afterglow/files/discover_gpu_pci_functions.py",
+    "ansible/roles/afterglow/files/update_grub_cmdline.py",
     "site.yml",
     "host-bootstrap.yml",
     "read_locked_version.py",

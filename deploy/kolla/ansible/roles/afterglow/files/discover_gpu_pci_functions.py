@@ -34,6 +34,17 @@ def _slot(bdf: str) -> str:
     return ":".join(_address_fields(bdf)[:3])
 
 
+def _read_subsystem(path: Path):
+    """Return (subsystem_vendor, subsystem_device), or None when sysfs does not expose them."""
+    try:
+        return (
+            _normalize_id((path / "subsystem_vendor").read_text(encoding="ascii").strip(), "subsystem_vendor"),
+            _normalize_id((path / "subsystem_device").read_text(encoding="ascii").strip(), "subsystem_device"),
+        )
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
 def _read_device(path: Path) -> dict:
     bdf = path.name.lower()
     _address_fields(bdf)
@@ -47,10 +58,28 @@ def _read_device(path: Path) -> dict:
         "address": bdf,
         "vendor_id": vendor,
         "product_id": product,
+        "subsystem": _read_subsystem(path),
         "class": f"0x{pci_class:06x}",
         "is_gpu": ((pci_class >> 16) & 0xFF) in _GPU_BASE_CLASSES,
         "slot": _slot(bdf),
     }
+
+
+def _vfio_id(device: dict) -> str:
+    """vfio-pci ``ids`` entry: vendor:device plus the subsystem pair when the kernel exposes it."""
+    base = f"{device['vendor_id']}:{device['product_id']}"
+    if device["subsystem"] is None:
+        return base
+    return f"{base}:{device['subsystem'][0]}:{device['subsystem'][1]}"
+
+
+def _id_collides(selected: dict, other: dict) -> bool:
+    """True when binding ``selected``'s vfio-pci ID would also match ``other``."""
+    if (selected["vendor_id"], selected["product_id"]) != (other["vendor_id"], other["product_id"]):
+        return False
+    if selected["subsystem"] is None or other["subsystem"] is None:
+        return True
+    return selected["subsystem"] == other["subsystem"]
 
 
 def _normalize_glob_component(value: str, width: int, maximum: int) -> str:
@@ -152,19 +181,13 @@ def discover(specs, sysfs_root: Path = Path("/sys/bus/pci/devices")) -> dict:
         key=lambda device: device["address"],
     )
     selected_addresses = {device["address"] for device in functions}
-    ids = sorted({f"{device['vendor_id']}:{device['product_id']}" for device in functions})
-    for pci_id in ids:
-        vendor, product = pci_id.split(":", 1)
-        outside = sorted(
-            device["address"]
-            for device in devices.values()
-            if device["vendor_id"] == vendor
-            and device["product_id"] == product
-            and device["address"] not in selected_addresses
-        )
+    outside_devices = [device for device in devices.values() if device["address"] not in selected_addresses]
+    ids = sorted({_vfio_id(device) for device in functions})
+    for device in functions:
+        outside = sorted(other["address"] for other in outside_devices if _id_collides(device, other))
         if outside:
             raise ValueError(
-                f"PCI ID {pci_id} also exists outside Nova-selected GPU slots at {', '.join(outside)}; "
+                f"PCI ID {_vfio_id(device)} also exists outside Nova-selected GPU slots at {', '.join(outside)}; "
                 "refusing vfio-pci.ids because it would bind unapproved devices"
             )
     return {
