@@ -2370,8 +2370,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "068e8b1510ce152190d907580d43e9fff375f8e46a425460d74eb77e935dffd6",
-  "reviewed_at": "2026-12-08T06:25:39Z",
-  "summary": "Composer model and effort menu replaces the header model button; recent quick models; merged dev 1.35.1 kolla IOMMU follow-ups"
+  "reviewed_at": "2026-12-08T06:49:53Z",
+  "summary": "Lumen chat evidence, live status and composer model menu; merged dev 1.35.1 release evidence"
 }
 ```
 <!-- architecture-review:end -->
