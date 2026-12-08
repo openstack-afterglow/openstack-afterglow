@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-08 (UTC)
+
 ### Added
 
 - 만료되어 보관(offload)된 인스턴스도 사용 기간을 연장할 수 있습니다. Nova가 보관 상태에서 metadata 쓰기를 거부하므로 연장은 예약으로 저장되고, 인스턴스를 복원(unshelve)하면 복원이 ACTIVE로 확인된 뒤 적용됩니다. 복원이 실패하면 연장은 예약으로 남고 일정은 바뀌지 않습니다.
@@ -23,6 +25,8 @@
 - Added domain-scoped GPU reservations that create an Afterglow VM from an approved GPU flavor and boot options. Capacity permits launch up to 10 minutes early; otherwise launch waits for the booking time. A later booking may shelve-offload only an earlier reservation-owned VM; expiry leaves the VM and disks intact and warns the user.
 - 인스턴스 메트릭에 게스트 root filesystem 사용률과 DCGM 평균 GPU 온도를 추가했습니다. GPU 사용률·GPU 메모리·디스크/네트워크 I/O와 함께 상세 화면에서 확인합니다.
 - Added guest root filesystem usage and average DCGM GPU temperature to instance metrics alongside GPU utilization, GPU memory, and disk/network I/O.
+- 채팅 사용량 화면에 기간(1일–1년)·버킷·그룹을 고르는 모델별·API 키별 시간순 차트와 모델 합계, API 키 표를 추가했습니다. 집계는 Lumen 사용량 API가 제공하며 도메인 보기에서는 다른 구성원의 키 이름과 접두사를 계속 가립니다.
+- The chat usage panel gains time-series charts by model and API key with selectable period (1 day to 1 year), bucket and grouping, plus model totals and an API-key table. Aggregation comes from the Lumen usage API; the domain view still masks other members' key names and prefixes.
 - Kolla `bootstrap-servers`는 CPU vendor와 Nova GPU allow-list를 자동 확인해 GPU 카드의 PCI function ID를 `vfio-pci`에 설정하고 GRUB·initramfs를 갱신합니다. compute host는 재부팅하지 않으며, allow-list 밖에 동일 PCI ID가 있으면 자동 바인딩을 거부합니다.
 - Kolla `bootstrap-servers` detects the CPU vendor and Nova GPU allow-list, binds all same-slot GPU function IDs to `vfio-pci`, and updates GRUB and initramfs without rebooting compute hosts. It fails closed when the selected PCI IDs also occur outside the approved GPU slots.
 

@@ -153,6 +153,8 @@ API/standalone worker는 `utils/structured_logging.py`의 public `JSONFormatter/
 
 Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승인 변경을 발행한다. 사용 기간 승인 API의 신규 writer에는 SQL111의 additive `approval` 열이 필요하며 구형 도메인 검토 writer와 새 시스템 검토 writer의 혼용은 지원하지 않는다. 복구 지점·schema 선행 조건과 기존 Kolla 운영 경계는 [배포 가이드](docs/deployment.md#인스턴스-사용-일정-운영-source-only)를 따른다. 이 항목은 운영 배포 결과가 아니다.
 
+Afterglow 1.35.0은 도메인 GPU 예약(`gpu_reservations`, migration 112, `gpu-reservations` worker와 `/api/v1/gpu-reservations`)·인스턴스 디스크/DCGM 온도 지표·채팅 사용량 모델/API 키 집계·GPU alias 전용 관리형 flavor·보관 VM 사용 기간 연장·GPU 설치 스크립트 `--afterglow-url` 자가 등록과 `--check/--tui/--unattended` 옵션, 그리고 `kolla-ansible bootstrap-servers`가 compute 그룹에서 실행하는 opt-in IOMMU/VFIO host play(`host-bootstrap.yml`, `afterglow_iommu_enabled`, 기본 비활성, 재부팅 없음)를 `afterglow-kolla` operator 패키지에 담아 발행한다. 새 SQL migration은 112 하나이며 운영 적용·compute 호스트 IOMMU 활성화는 릴리스와 별개로 승인된 변경이다.
+
 Afterglow 1.34.0은 GPU 게스트 DCGM 설치 스크립트(`frontend/static/install-gpu-monitoring.sh`, adapter-node가 `build/client`에서 SSR hook 이전에 제공)·Prometheus SD의 Nova `instance_id` 라벨과 `/api/v1/sd` 수집 경로·인스턴스 지표의 기존/비율·바이트 DCGM 카운터 수용·Helm 및 Kubernetes GPU 대시보드 번들, Lumen PostgreSQL 운영자 전용 standby 도구(`deploy/kolla/postgres-primary`, `postgres-standbys`), 모바일 시스템 테마와 진입 화면 공통 scale frame을 발행한다. 새 SQL migration은 없고(마지막은 111) Kolla `reconfigure`는 standby 도구를 적용하지 않으며 자동 승격·애플리케이션 DB 경로 전환은 포함하지 않는다. 이 항목은 운영 배포를 기록하지 않는다.
 
 DMS Lab 공개 ingress는 Kolla stock 단일 external frontend(`map_dom`, 도메인 접미사 매칭) 위에 `deploy/kolla/config/haproxy/services.d/external-frontend.cfg` 오버라이드를 적용한다. Kolla `loadbalancer`는 stock 템플릿을 먼저 렌더링하고 `/etc/kolla/config/haproxy/services.d/*.cfg`를 같은 파일명으로 다시 덮어쓰므로 최종 파일은 완전한 호스트명(`field(1,:)`+`map_str`)으로 backend를 고르고, Afterglow 공개 route·frontend가 켜져 있으면 기본 backend가 `afterglow-public_back`이다(2026-11-20 apex Alertmanager 항목의 suffix 섀도잉 사고 대응). check 모드는 stock 작업을 changed, 오버라이드 작업을 ok로 보고하는 착시이며 실제 실행의 최종 내용은 같다. HAProxy는 Kolla `compare_container`가 컨테이너 안 설정 차이를 보고할 때만 재시작된다. 템플릿 렌더 계약은 `backend/tests/test_haproxy_external_frontend_override.py`가 검증한다.
@@ -2365,9 +2367,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "aa96e7fea7f22e48b313a4739392fdb346bdbc45926f06066089c91155691aae",
-  "reviewed_at": "2026-12-08T01:46:57Z",
-  "summary": "Integrated the remaining dev work: domain GPU reservations with the gpu-reservations worker and migration 112, guest disk and DCGM temperature metrics, chat usage model/API-key breakdown, GPU-alias-only managed flavors, archived VM usage extension, and the opt-in Kolla bootstrap-servers IOMMU/VFIO host play shipped in the afterglow-kolla operator package. Reviewed ARCHITECTURE.md against the current source; sections for reservations, metrics, usage, flavor policy and Kolla IOMMU are updated."
+  "source_sha256": "66380e4174374f317bf04a495068f7b09b284164f908767327b7ff8b481930dd",
+  "reviewed_at": "2026-12-08T01:47:45Z",
+  "summary": "Afterglow 1.35.0 metadata release reviewed against source: package, lock and Helm versions synchronized to 1.35.0; ARCHITECTURE.md records what the release publishes (GPU reservations and migration 112, metrics, chat usage breakdown, GPU-alias-only flavors, archived VM extension, installer options, operator-packaged opt-in IOMMU bootstrap)."
 }
 ```
 <!-- architecture-review:end -->
