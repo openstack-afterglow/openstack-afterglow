@@ -34,6 +34,11 @@ enable_afterglow_notion_worker: "no"
 # Host IOMMU and GPU VFIO setup is opt-in and runs only from bootstrap-servers.
 # CPU vendor and Nova-approved PCI specs are detected on each compute host.
 afterglow_iommu_enabled: false
+# Read-only verdict whether each GPU's IOMMU group stays viable without the audio companion alias (README: GPU-only flavors).
+afterglow_gpu_group_preflight: false
+afterglow_gpu_group_preflight_require_ready: false
+# Controller directory that receives <host>.json verdicts for files/gpu_flavor_audio_alias.py (empty: do not save).
+afterglow_gpu_group_preflight_report_dir: ""
 # ── 사전조건 실행 여부 ────────────────────────────────────────────────────────
 afterglow_run_preconditions: true
 

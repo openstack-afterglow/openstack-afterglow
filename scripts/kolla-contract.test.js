@@ -389,6 +389,34 @@ test("Nova PCI specs select every same-slot function and reject ID collisions", 
 	assert.equal(result.status, 0, result.stderr || result.stdout)
 })
 
+test("Kolla GPU group preflight is opt-in, read-only and shipped with the gated flavor tool", () => {
+	const tasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/gpu_group_preflight.yml")
+	const hostPlaybook = readRepoFile("deploy/kolla/host-bootstrap.yml")
+	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
+	const installer = readRepoFile("deploy/kolla/install.sh")
+
+	assert.match(hostPlaybook, /tasks_from: gpu_group_preflight/)
+	assert.match(defaults, /^afterglow_gpu_group_preflight: false$/m)
+	assert.match(defaults, /^afterglow_gpu_group_preflight_require_ready: false$/m)
+	assert.match(tasks, /when: afterglow_gpu_group_preflight \| bool/)
+	// A verdict must never change a host: no boot edits, no reboot, no rebinding.
+	assert.doesNotMatch(tasks, /ansible\.builtin\.reboot|update-grub|update-initramfs|dracut|lineinfile|driver_override|unbind/)
+	// Probes and temporary /run files must run under --check and must not make hosts report changes.
+	assert.ok((tasks.match(/check_mode: false/g) || []).length >= 9, "every probe and temporary file must set check_mode: false")
+	assert.ok((tasks.match(/changed_when: false/g) || []).length >= 9, "every probe and temporary file must report no change")
+	assert.match(tasks, /failed_when: afterglow_gpu_group_preflight_run\.rc not in \[0, 3\]/)
+	for (const file of ["tasks/gpu_group_preflight.yml", "files/gpu_group_preflight.py", "files/gpu_flavor_audio_alias.py"]) {
+		assert.match(installer, new RegExp(`ansible/roles/afterglow/${file.replace(".", "\\.")}`))
+	}
+})
+
+test("GPU group preflight and gated flavor tool tests pass", () => {
+	for (const file of ["scripts/test_gpu_group_preflight.py", "scripts/test_gpu_flavor_audio_alias.py"]) {
+		const result = spawnSync("python3", [file], { cwd: rootDir, encoding: "utf8" })
+		assert.equal(result.status, 0, `${file}: ${result.stderr || result.stdout}`)
+	}
+})
+
 test("Kolla installer loads plugin variables from the standard config root", () => {
 	const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "afterglow-kolla-install-"))
 	const kollaConfigPath = path.join(temporaryDirectory, "etc", "kolla")

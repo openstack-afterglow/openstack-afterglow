@@ -9,3 +9,8 @@
       ansible.builtin.include_role:
         name: afterglow
         tasks_from: iommu_bootstrap
+
+    - name: Report whether GPU IOMMU groups allow GPU-only passthrough
+      ansible.builtin.include_role:
+        name: afterglow
+        tasks_from: gpu_group_preflight
