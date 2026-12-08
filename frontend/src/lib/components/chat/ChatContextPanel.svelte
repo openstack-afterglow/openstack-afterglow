@@ -6,9 +6,12 @@
 	import { t } from '$lib/i18n/ns/chat-panel';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 
-	let { state, explanation, onClose }: {
+	import { contextFreePercent, contextSegments, type ChatTokenUsage } from '$lib/api/chatTokenUsage';
+
+	let { state, explanation, usage = null, onClose }: {
 		state: ContextState | null;
 		explanation: string;
+		usage?: ChatTokenUsage | null;
 		onClose: () => void;
 	} = $props();
 
@@ -28,6 +31,9 @@
 	const complete = $derived(breakdown?.complete !== false && state?.measurement !== 'unknown' && knownInput !== null);
 	const remaining = $derived(complete && state?.input_budget != null ? Math.max(0, state.input_budget - knownInput!) : null);
 	const measurement = $derived(t(state?.measurement === 'tokenizer' ? 'context.measurement.tokenizer' : state?.measurement === 'estimated' ? 'context.measurement.estimated' : 'context.measurement.unknown'));
+	const segments = $derived(contextSegments(state));
+	const freePercent = $derived(contextFreePercent(state));
+	const segmentTone = (id: string) => segments.find((segment) => segment.id === id)?.tone ?? null;
 	const label = (id: string) => labelKeys[id] ? t(labelKeys[id]) : id;
 	const tokens = (value: number | null) => value === null ? t('context.unknownTokens') : format.format(value);
 	const share = (value: number | null) => value === null || fullLimit === null ? t('context.unknownShare') : t('context.share', { percent: ratio.format(value / fullLimit * 100) });
@@ -49,6 +55,16 @@
 						<UsageBar percent={knownInput / fullLimit * 100} label={t(complete ? 'context.inputShare' : 'context.knownInputShare')} showValue={false} size="sm" />
 					</div>
 				{/if}
+				{#if segments.length}
+					<div class="segment-bar mt-3" role="img" aria-label={t('context.compositionAria', { items: segments.map((segment) => `${label(segment.id)} ${ratio.format(segment.percent)}%`).join(', ') })}>
+						{#each segments as segment (segment.id)}
+							<span class="segment tone-{segment.tone}" style:inline-size={`${segment.percent}%`} title={`${label(segment.id)} · ${tokens(segment.tokens)}`}></span>
+						{/each}
+					</div>
+					{#if freePercent !== null}
+						<p class="mt-1 text-xs text-ink-2">{t('context.freeSpace', { percent: ratio.format(freePercent) })}</p>
+					{/if}
+				{/if}
 				<p class="mt-2 text-xs leading-relaxed text-ink-2">{t('context.inputBudget', { tokens: tokens(state.input_budget) })}</p>
 			</div>
 
@@ -64,7 +80,7 @@
 					{#each included as component (component.id)}
 						<details class="py-1">
 							<summary class="grid min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto_4rem] items-center gap-2 rounded-md text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-line-2">
-								<span class="min-w-0 break-words font-medium">{label(component.id)} <span class="font-normal text-ink-2">({tokens(component.count)})</span></span>
+								<span class="min-w-0 break-words font-medium">{#if segmentTone(component.id) !== null}<span class="legend-dot tone-{segmentTone(component.id)}" aria-hidden="true"></span>{/if}{label(component.id)} <span class="font-normal text-ink-2">({tokens(component.count)})</span></span>
 								<span class="font-mono tabular-nums">{component.measurement === 'estimated' && component.tokens !== null ? t('context.estimatedTokens', { tokens: tokens(component.tokens) }) : tokens(component.tokens)}</span>
 								<span class="text-right font-mono tabular-nums text-ink-2">{share(component.tokens)}</span>
 							</summary>
@@ -113,6 +129,23 @@
 			<p class="mt-4 break-all text-xs leading-relaxed text-ink-2">{t('context.model', { model: state.model_name })}<br />{t('context.revision', { revision: state.revision })}</p>
 		{/if}
 
+		{#if usage}
+			<section class="mt-5 border-t border-line pt-4" aria-labelledby="chat-token-usage-heading">
+				<h3 id="chat-token-usage-heading" class="text-xs font-semibold text-ink-0">{t('context.usageTitle')}</h3>
+				<dl class="mt-3 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-4 gap-y-2 text-xs">
+					<span aria-hidden="true"></span><span class="text-right text-ink-2" aria-hidden="true">{t('context.usageInput')}</span><span class="text-right text-ink-2" aria-hidden="true">{t('context.usageOutput')}</span>
+					<dt>{t('context.usageConversation', { count: usage.responses })}</dt>
+					<dd class="text-right font-mono tabular-nums" aria-label={t('context.usageInput')}>{format.format(usage.conversation.input)}</dd>
+					<dd class="text-right font-mono tabular-nums" aria-label={t('context.usageOutput')}>{format.format(usage.conversation.output)}</dd>
+					{#if usage.last}
+						<dt>{usage.live ? t('context.usageLive') : t('context.usageLast')}</dt>
+						<dd class="text-right font-mono tabular-nums" aria-label={t('context.usageInput')}>{format.format(usage.last.input)}</dd>
+						<dd class="text-right font-mono tabular-nums" aria-label={t('context.usageOutput')}>{format.format(usage.last.output)}</dd>
+					{/if}
+				</dl>
+			</section>
+		{/if}
+
 		<div class="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
 			<Button href="/dashboard/chat/settings?section=memory" variant="ghost" size="sm" class="min-h-11">{t('context.viewMemory')}</Button>
 			<Button href="/dashboard/chat/settings?section=tools" variant="ghost" size="sm" class="min-h-11">{t('context.viewTools')}</Button>
@@ -122,3 +155,35 @@
 		<p class="mt-3 text-xs leading-relaxed text-ink-2">{t('context.billingNotice')}</p>
 	</section>
 </SlidePanel>
+
+<style>
+	.segment-bar {
+		display: flex;
+		block-size: 0.5rem;
+		overflow: hidden;
+		border-radius: 999px;
+		background: var(--color-surface-sunken);
+		gap: 1px;
+	}
+	.segment { block-size: 100%; min-inline-size: 2px; background: var(--segment-tone); }
+	.legend-dot {
+		display: inline-block;
+		inline-size: 0.55rem;
+		block-size: 0.55rem;
+		margin-inline-end: 0.4rem;
+		border-radius: 2px;
+		background: var(--segment-tone);
+		vertical-align: baseline;
+	}
+	.tone-0 { --segment-tone: var(--color-accent); }
+	.tone-1 { --segment-tone: var(--color-warm); }
+	.tone-2 { --segment-tone: var(--color-state-success); }
+	.tone-3 { --segment-tone: var(--color-state-warning); }
+	.tone-4 { --segment-tone: var(--color-accent-2); }
+	.tone-5 { --segment-tone: var(--color-state-info); }
+	.tone-6 { --segment-tone: var(--color-state-danger); }
+	.tone-7 { --segment-tone: var(--color-state-neutral); }
+	@media (forced-colors: active) {
+		.segment, .legend-dot { border: 1px solid CanvasText; }
+	}
+</style>

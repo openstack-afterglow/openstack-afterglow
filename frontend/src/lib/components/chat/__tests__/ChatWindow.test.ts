@@ -12,7 +12,7 @@ const callbacks = {
 };
 
 describe('ChatWindow', () => {
-	it('shows safe ordered sources above the corresponding answer while streaming and after reload', async () => {
+	it('shows a source strip below the answer and opens that answer\'s sources', async () => {
 		const message = {
 			id: 'answer', conversation_id: 'conversation', parent_id: null,
 			role: 'assistant' as const, content: '검색으로 확인한 답변입니다.', created_at: null,
@@ -23,14 +23,35 @@ describe('ChatWindow', () => {
 				{ source_kind: 'document', document_index: 0, title: '첨부 문서' }
 			]
 		};
-		const view = render(ChatWindow, { activePath: [message], models: [], ...callbacks });
-		const source = view.getByRole('link', { name: /Barbican 가이드/ });
-		expect(source.getAttribute('href')).toBe('https://docs.openstack.org/barbican/');
-		expect(source.compareDocumentPosition(view.getByText(message.content)) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+		const onOpenSources = vi.fn();
+		const view = render(ChatWindow, { activePath: [message], models: [], onOpenSources, ...callbacks });
+		const strip = view.getByRole('button', { name: '이 답변의 출처 보기' });
+		expect(strip.textContent).toContain('출처 2개');
+		expect(view.getByText(message.content).compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 		expect(view.queryByText('실행 금지')).toBeNull();
-		expect(view.getByText('첨부 문서').closest('a')).toBeNull();
-		await view.rerender({ activePath: [{ ...message, streaming: false }] });
-		expect(view.getByRole('link', { name: /Barbican 가이드/ }).compareDocumentPosition(view.getByText(message.content)) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+		await fireEvent.click(strip);
+		expect(onOpenSources).toHaveBeenCalledWith('answer', 'web');
+		await view.rerender({ activePath: [{ ...message, streaming: false }], onOpenSources, sourcesMessageId: 'answer' });
+		expect(view.getByRole('button', { name: '이 답변의 출처 보기' }).getAttribute('aria-expanded')).toBe('true');
+	});
+
+	it('marks messages that arrived after the last seen message with a new divider', async () => {
+		localStorage.setItem('afterglow.chat.lastSeen.conversation-u', 'm1');
+		const base = { conversation_id: 'conversation-u', parent_id: null, created_at: null };
+		const view = render(ChatWindow, {
+			activePath: [
+				{ ...base, id: 'm1', role: 'user' as const, content: '이전 질문' },
+				{ ...base, id: 'm2', role: 'assistant' as const, content: '읽지 않은 답변' }
+			],
+			models: [],
+			conversationKey: 'conversation-u',
+			...callbacks
+		});
+		await tick();
+		const divider = view.getByRole('separator', { name: '새로운' });
+		expect(divider.compareDocumentPosition(view.getByText('읽지 않은 답변')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+		expect(divider.compareDocumentPosition(view.getByText('이전 질문')) & Node.DOCUMENT_POSITION_PRECEDING).not.toBe(0);
+		localStorage.removeItem('afterglow.chat.lastSeen.conversation-u');
 	});
 
 	it('shows manual context compaction as chat-window activity before other run activity', () => {

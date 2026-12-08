@@ -5,7 +5,8 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import { type AvailableModel, type ChatMessage as ChatMsg } from '$lib/api/chatTree';
 	import { projectMessagesForDisplay } from '$lib/api/chatTree';
-	import type { StreamMetrics } from '$lib/api/chatMetrics';
+	import { formatMetrics, type StreamMetrics } from '$lib/api/chatMetrics';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { toolActivityFromCanonicalParts, type ToolActivityItem } from '$lib/api/chatToolActivity';
 	import type { RunActivityItem } from '$lib/api/chatRunReducer';
 
@@ -55,6 +56,10 @@
 		onRetry: (messageId: string) => void;
 		onFork: (messageId: string) => void;
 		onSwitchVersion: (messageId: string, direction: -1 | 1) => void;
+		/** 메시지 하단 출처 스트립 → 우측 출처 패널(해당 답변 범위). */
+		onOpenSources?: (messageId: string, tab: 'search' | 'web' | 'documents') => void;
+		/** 출처 패널이 보여주는 답변 id(대화 전체면 null). */
+		sourcesMessageId?: string | null;
 	}
 	let {
 		activePath,
@@ -78,6 +83,8 @@
 		onLoadBefore,
 		onLoadAfter,
 		onLoadFirst,
+		onOpenSources,
+		sourcesMessageId = null,
 		onLoadLatest,
 		onCopy,
 		onRegenerate,
@@ -134,6 +141,97 @@
 	}
 
 	const displayedPath = $derived<DisplayMessage[]>(projectMessagesForDisplay(activePath) as DisplayMessage[]);
+
+	// ── 읽지 않은 변경 표시 ──────────────────────────────────────────────
+	// 대화별 "마지막으로 본 메시지"를 브라우저에 기억하고, 다시 열거나 탭으로 돌아왔을 때
+	// 그 뒤에 도착한 첫 메시지 위에 "새로운" 구분선을 그린다.
+	const LAST_SEEN_PREFIX = 'afterglow.chat.lastSeen.';
+	let pageVisible = $state(typeof document === 'undefined' ? true : document.visibilityState !== 'hidden');
+	let unreadAnchorId = $state<string | null>(null);
+	let seenId = $state<string | null>(null);
+	let unreadResolvedFor = '';
+	let hiddenSeenId: string | null = null;
+
+	function isPersisted(message: DisplayMessage): boolean {
+		return !message.streaming && !message.id.startsWith('tmp-');
+	}
+	function readLastSeen(key: string): string | null {
+		try {
+			return localStorage.getItem(LAST_SEEN_PREFIX + key);
+		} catch {
+			return null;
+		}
+	}
+	function writeLastSeen(key: string, id: string) {
+		try {
+			localStorage.setItem(LAST_SEEN_PREFIX + key, id);
+		} catch {
+			/* storage 차단 시 세션 안에서만 추적 */
+		}
+	}
+	function firstAfter(id: string | null): string | null {
+		if (!id) return null;
+		const index = displayedPath.findIndex((message) => message.id === id);
+		return index >= 0 && index < displayedPath.length - 1 ? displayedPath[index + 1].id : null;
+	}
+
+	$effect(() => {
+		const onVisibility = () => {
+			const visible = document.visibilityState !== 'hidden';
+			if (!visible) hiddenSeenId = seenId;
+			else if (hiddenSeenId && hiddenSeenId !== latestPersistedId) unreadAnchorId = firstAfter(hiddenSeenId);
+			pageVisible = visible;
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		return () => document.removeEventListener('visibilitychange', onVisibility);
+	});
+
+	const latestPersistedId = $derived(displayedPath.findLast((message) => isPersisted(message))?.id ?? null);
+
+	$effect(() => {
+		const key = conversationKey;
+		if (!key || loading || displayedPath.length === 0 || unreadResolvedFor === key) return;
+		unreadResolvedFor = key;
+		const stored = readLastSeen(key);
+		seenId = stored;
+		unreadAnchorId = firstAfter(stored);
+	});
+	$effect(() => {
+		if (!conversationKey) {
+			unreadResolvedFor = '';
+			unreadAnchorId = null;
+			seenId = null;
+		}
+	});
+	// 맨 아래를 보고 있고 탭이 보이는 동안 도착한 메시지는 "본 것"으로 기록한다.
+	$effect(() => {
+		const key = conversationKey;
+		const latest = latestPersistedId;
+		if (!key || !latest || !followingLatest || !pageVisible || unreadResolvedFor !== key) return;
+		seenId = latest;
+		writeLastSeen(key, latest);
+	});
+	/** 스크롤을 올려 읽는 동안 새로 도착한 메시지 수. */
+	const unseenCount = $derived.by(() => {
+		if (followingLatest || !seenId) return 0;
+		const index = displayedPath.findIndex((message) => message.id === seenId);
+		return index < 0 ? 0 : displayedPath.slice(index + 1).filter((message) => message.role !== 'user').length;
+	});
+
+	// ── 스트리밍 진행 상태 ──────────────────────────────────────────────
+	const liveMessage = $derived(displayedPath.findLast((message) => message.streaming) ?? null);
+	const liveStatus = $derived.by(() => {
+		if (!liveMessage) return null;
+		const tools = (liveMessage.activityItems ?? []).filter((item) => item.kind === 'tool');
+		const toolTotal = tools.length || (liveMessage.toolItems?.length ?? 0);
+		const toolDone = tools.length
+			? tools.filter((item) => item.kind === 'tool' && item.status !== 'running').length
+			: (liveMessage.toolItems ?? []).filter((item) => !item.running).length;
+		const output = typeof liveMessage.token_completion === 'number' ? liveMessage.token_completion : null;
+		const metrics = formatMetrics(liveMessage.metrics ?? null);
+		return { toolTotal, toolDone, output, metrics, writing: liveMessage.content.length > 0 };
+	});
+	const tokenFormat = $derived(new Intl.NumberFormat(intlLocale()));
 
 	function scrollToLatest() {
 		const el = scrollEl;
@@ -266,6 +364,11 @@
 					</div>
 				{/if}
 				{#each displayedPath as msg (msg.id)}
+					{#if msg.id === unreadAnchorId}
+						<div class="unread-divider" role="separator" aria-label={t('window.unreadDivider')}>
+							<span>{t('window.unreadDivider')}</span>
+						</div>
+					{/if}
 					<div data-history-message-id={msg.id}>
 						<ChatMessage
 							message={msg}
@@ -279,6 +382,8 @@
 							hasPreviousVersion={msg.branch?.previous_id !== null && msg.branch?.previous_id !== undefined}
 							hasNextVersion={msg.branch?.next_id !== null && msg.branch?.next_id !== undefined}
 							modelDisplayName={modelDisplay(msg.model_name)}
+							sourcesExpanded={sourcesMessageId === msg.id}
+							onOpenSources={onOpenSources ? (tab) => onOpenSources(msg.id, tab) : undefined}
 							{onCopy}
 							onRegenerate={(model) => onRegenerate(msg.id, model)}
 							onRetry={() => onRetry(msg.id)}
@@ -298,6 +403,13 @@
 						<span class="spinner"></span>
 						<span>{agentActivity.label}</span>
 						<span class="activity-elapsed" aria-hidden="true">· {activityElapsed(agentActivity.startedAt)}</span>
+						{#if liveStatus}
+							<span class="live-facts" aria-hidden="true">
+								{#if liveStatus.toolTotal > 0}<span>{t('window.liveTools', { done: liveStatus.toolDone, total: liveStatus.toolTotal })}</span>{/if}
+								{#if liveStatus.output !== null}<span>{t('window.liveOutputTokens', { tokens: tokenFormat.format(liveStatus.output) })}</span>{/if}
+								{#if liveStatus.metrics}<span>{liveStatus.metrics}</span>{/if}
+							</span>
+						{/if}
 					</div>
 				{:else if toolActivity}
 					<div class="tool-activity" role="status" aria-live="polite">
@@ -312,7 +424,7 @@
 	{#if !empty && !followingLatest}
 		<div class="latest-control">
 			<Button variant="accent" size="sm" onclick={() => hasAfter ? jumpHistory('latest') : scrollToLatest()}>
-				{hasAfter ? t('window.goToLatestHistory') : busy ? t('window.followResponse') : t('window.goToLatestMessage')}
+				{hasAfter ? t('window.goToLatestHistory') : unseenCount > 0 ? t('window.newMessages', { count: unseenCount }) : busy ? t('window.followResponse') : t('window.goToLatestMessage')}
 			</Button>
 		</div>
 	{/if}
@@ -448,6 +560,7 @@
 	.agent-activity,
 	.context-activity {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
 		font-size: 0.78rem;
@@ -460,6 +573,34 @@
 	}
 	.context-activity {
 		color: var(--color-accent);
+	}
+	.unread-divider {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		margin: 0.5rem 0;
+		color: var(--color-warm-text);
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+	.unread-divider::before,
+	.unread-divider::after {
+		content: '';
+		flex: 1 1 auto;
+		block-size: 1px;
+		background: color-mix(in oklab, var(--color-warm) 55%, transparent);
+	}
+	.live-facts {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 0 0.5rem;
+		color: var(--color-ink-2);
+		font-size: 0.75rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.live-facts > span::before {
+		content: '·';
+		margin-inline-end: 0.5rem;
 	}
 	.activity-elapsed {
 		color: var(--color-ink-2);

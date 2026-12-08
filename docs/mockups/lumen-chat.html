@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lumen 채팅 목업 — 작업 내역 · 출처 · 컨텍스트</title>
+<style>
+	/* Afterglow 토큰(DESIGN.md) 사본 — 목업 전용. */
+	:root {
+		--canvas: #101113; --base: #151618; --raised: #1c1d20; --sunken: #242529; --selected: #1f2023;
+		--ink-0: #f4f4f5; --ink-1: #d5d6da; --ink-2: #999ca5; --line: #2b2d31; --line-2: #727680;
+		--accent: #7da3ff; --accent-2: #9f7df0; --warm: #f4976c; --warm-text: #f4976c;
+		--success: #5ddca0; --warning: #f4b85a; --danger: #f06b6b; --info: #5ed4e4; --neutral: #8a93a4;
+		--focus: 0 0 0 2px var(--base), 0 0 0 4px var(--line-2);
+		--shadow: 0 18px 48px rgb(0 0 0 / 45%);
+		color-scheme: dark;
+	}
+	:root.light {
+		--canvas: #f2f3f6; --base: #f7f8fa; --raised: #fefeff; --sunken: #eeeff3; --selected: #e9eaee;
+		--ink-0: #19191c; --ink-1: #34353a; --ink-2: #575b64; --line: #dcdee2; --line-2: #7c8089;
+		--accent: #3352cf; --accent-2: #6b3fc4; --warm: #ea580c; --warm-text: #c2410c;
+		--success: #0f8f53; --warning: #96690b; --danger: #cf2b2b; --info: #0e7a8c; --neutral: #6f747d;
+		--shadow: 0 18px 48px rgb(0 0 0 / 14%);
+		color-scheme: light;
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--canvas); color: var(--ink-1); font: 14px/1.6 "Pretendard Variable", system-ui, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+	button { font: inherit; color: inherit; }
+	button:focus-visible, a:focus-visible, summary:focus-visible { outline: none; box-shadow: var(--focus); }
+	a { color: var(--accent); }
+	.app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); height: 100vh; }
+	/* sidebar */
+	.side { border-right: 1px solid var(--line); background: var(--base); padding: 0.9rem 0.6rem; display: flex; flex-direction: column; gap: 0.25rem; }
+	.side h1 { font-size: 0.95rem; color: var(--ink-0); margin: 0 0.4rem 0.8rem; display: flex; align-items: center; gap: 0.45rem; }
+	.logo { width: 1.3rem; height: 1.3rem; border-radius: 0.4rem; background: linear-gradient(135deg, var(--warm), var(--accent-2)); }
+	.conv { display: flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.6rem; border-radius: 0.375rem; font-size: 0.8125rem; color: var(--ink-1); border: 0; background: none; text-align: left; cursor: pointer; }
+	.conv.active { background: var(--selected); color: var(--ink-0); }
+	.conv .dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--warm); margin-left: auto; }
+	.conv .spin { margin-left: auto; }
+	.side .label { font-size: 0.7rem; color: var(--ink-2); margin: 0.8rem 0.6rem 0.2rem; }
+	/* main */
+	.main { display: flex; flex-direction: column; min-width: 0; position: relative; }
+	header.top { display: flex; align-items: center; gap: 0.5rem; padding: 0.65rem 1rem; border-bottom: 1px solid var(--line); background: var(--base); }
+	header.top .title { color: var(--ink-0); font-weight: 600; margin-right: auto; display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+	.pill { font-size: 0.6875rem; padding: 0.05rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); }
+	.pill.live { color: var(--warm-text); border-color: color-mix(in oklab, var(--warm) 50%, transparent); }
+	.hbtn { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0.25rem 0.65rem; border: 1px solid var(--line-2); border-radius: 0.375rem; background: transparent; font-size: 0.75rem; cursor: pointer; }
+	.hbtn:hover, .hbtn[aria-expanded="true"] { background: var(--sunken); }
+	.hbtn .count { min-width: 1.15rem; height: 1.15rem; border-radius: 999px; background: var(--accent); color: #07111f; display: inline-flex; align-items: center; justify-content: center; font-size: 0.6875rem; font-weight: 700; }
+	.ctx-mini { width: 2.6rem; height: 0.35rem; border-radius: 999px; overflow: hidden; display: inline-flex; background: var(--sunken); gap: 1px; }
+	.scroll { flex: 1; overflow-y: auto; }
+	.stream { max-width: 50rem; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; display: flex; flex-direction: column; gap: 1.4rem; }
+	/* messages */
+	.msg-user { align-self: flex-end; max-width: 80%; background: var(--sunken); color: var(--ink-0); padding: 0.6rem 0.9rem; border-radius: 0.875rem 0.875rem 0.25rem 0.875rem; white-space: pre-line; }
+	.msg-ai { display: flex; flex-direction: column; }
+	.meta { display: flex; align-items: center; gap: 0.45rem; font-size: 0.75rem; color: var(--ink-2); margin-bottom: 0.4rem; }
+	.meta b { color: var(--ink-0); font-weight: 600; }
+	.answer h3 { color: var(--ink-0); font-size: 0.95rem; margin: 0.9rem 0 0.3rem; }
+	.answer p { margin: 0.4rem 0; }
+	.answer ul, .answer ol { margin: 0.3rem 0; padding-left: 1.3rem; }
+	.answer code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.8125rem; background: var(--sunken); padding: 0.05rem 0.3rem; border-radius: 0.25rem; }
+	.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 1.05rem; height: 1.05rem; padding: 0 0.2rem; margin: 0 0.1rem; border-radius: 0.25rem; background: var(--sunken); border: 1px solid var(--line); font-size: 0.625rem; color: var(--ink-1); vertical-align: 0.15em; cursor: pointer; }
+	.cite:hover { border-color: var(--line-2); color: var(--ink-0); }
+	.caret { display: inline-block; width: 0.5rem; height: 1rem; background: var(--warm); vertical-align: text-bottom; animation: blink 1s steps(2) infinite; }
+	@keyframes blink { 50% { opacity: 0; } }
+	/* timeline */
+	details.timeline { margin: 0 0 0.75rem; border: 1px solid var(--line); border-radius: 0.65rem; background: color-mix(in oklab, var(--sunken) 76%, transparent); }
+	details.timeline > summary { display: flex; align-items: center; gap: 0.45rem; padding: 0.55rem 0.7rem; cursor: pointer; list-style: none; font-size: 0.75rem; color: var(--ink-2); }
+	details.timeline > summary::-webkit-details-marker { display: none; }
+	.mark { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--info); flex: none; }
+	.mark.live { background: var(--warm); animation: pulse 1.2s ease-in-out infinite; }
+	@keyframes pulse { 50% { opacity: 0.35; } }
+	.tl-title { font-weight: 650; color: var(--ink-1); }
+	.tl-live { color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.chev { margin-left: auto; transition: transform 0.15s; }
+	details[open] > summary .chev { transform: rotate(180deg); }
+	.steps { list-style: none; margin: 0; padding: 0 0.7rem 0.7rem 1.35rem; }
+	.steps li { position: relative; padding: 0.15rem 0 0.5rem 0.8rem; border-left: 1px solid var(--line); font-size: 0.78rem; }
+	.steps li:last-child { padding-bottom: 0; }
+	.steps li::before { content: ""; position: absolute; left: -0.27rem; top: 0.5rem; width: 0.44rem; height: 0.44rem; border-radius: 50%; background: var(--info); box-shadow: 0 0 0 2px var(--sunken); }
+	.steps li.live::before { background: var(--warm); box-shadow: 0 0 0 3px color-mix(in oklab, var(--warm) 25%, transparent); }
+	.steps li.fail::before { background: var(--danger); }
+	.step-head { display: flex; align-items: center; gap: 0.4rem; color: var(--ink-1); }
+	.step-head .dur { margin-left: auto; color: var(--ink-2); font-variant-numeric: tabular-nums; font-size: 0.7rem; }
+	.step-sub { color: var(--ink-2); font-size: 0.74rem; }
+	.q { color: var(--ink-0); }
+	.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+	.chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.5rem 0.1rem 0.2rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.6875rem; color: var(--ink-1); text-decoration: none; background: var(--base); }
+	.thinking { color: var(--ink-2); font-style: italic; font-size: 0.76rem; }
+	/* monogram */
+	.mono { --t: var(--accent); display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.25rem; height: 1.25rem; border-radius: 999px; background: color-mix(in oklab, var(--t) 24%, var(--raised)); color: var(--ink-0); font-size: 0.625rem; font-weight: 650; }
+	.mono.md { width: 1.75rem; height: 1.75rem; font-size: 0.8125rem; }
+	.mono.doc { border-radius: 0.25rem; }
+	.mono.stk { box-shadow: 0 0 0 2px var(--base); margin-left: -0.3rem; }
+	.mono svg { width: 60%; height: 60%; }
+	.t0 { --t: var(--accent); } .t1 { --t: var(--accent-2); } .t2 { --t: var(--warm); } .t3 { --t: var(--info); } .t4 { --t: var(--success); } .t5 { --t: var(--warning); } .ts { --t: var(--neutral); }
+	/* source strip */
+	.strip { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.55rem; margin-top: 0.75rem; padding: 0.3rem 0.7rem 0.3rem 0.65rem; border: 1px solid var(--line); border-radius: 999px; background: var(--base); font-size: 0.75rem; cursor: pointer; }
+	.strip:hover, .strip[aria-expanded="true"] { background: var(--sunken); border-color: var(--line-2); }
+	.strip .stack { display: inline-flex; padding-left: 0.3rem; }
+	.strip b { color: var(--ink-0); font-weight: 600; }
+	.strip .sec { color: var(--ink-2); }
+	.actions { display: flex; gap: 0.15rem; margin-top: 0.4rem; color: var(--ink-2); font-size: 0.7rem; align-items: center; }
+	.act { width: 1.75rem; height: 1.75rem; border: 0; border-radius: 0.45rem; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink-2); }
+	.act:hover { background: var(--sunken); color: var(--ink-0); }
+	/* unread divider */
+	.unread { display: flex; align-items: center; gap: 0.75rem; color: var(--warm-text); font-size: 0.75rem; font-weight: 600; }
+	.unread::before, .unread::after { content: ""; flex: 1; height: 1px; background: color-mix(in oklab, var(--warm) 55%, transparent); }
+	/* live status */
+	.live-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.8125rem; color: var(--ink-2); }
+	.live-status .facts span::before { content: "·"; margin: 0 0.45rem; }
+	.facts { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+	.spin { width: 0.8rem; height: 0.8rem; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
+	@keyframes spin { to { transform: rotate(360deg); } }
+	.latest { position: absolute; left: 50%; transform: translateX(-50%); bottom: 7.2rem; padding: 0.4rem 0.9rem; border-radius: 999px; border: 1px solid var(--line-2); background: var(--raised); box-shadow: var(--shadow); font-size: 0.78rem; cursor: pointer; display: none; }
+	.latest.show { display: inline-flex; }
+	/* composer */
+	.composer { padding: 0.75rem 1.25rem 1rem; }
+	.box { max-width: 50rem; margin: 0 auto; border: 1px solid var(--line-2); border-radius: 0.875rem; background: var(--base); padding: 0.6rem 0.75rem; }
+	.box textarea { width: 100%; background: none; border: 0; resize: none; color: var(--ink-0); font: inherit; outline: none; }
+	.box .row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--ink-2); }
+	.ring { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--sunken) 0); }
+	.send { margin-left: auto; width: 2rem; height: 2rem; border-radius: 50%; border: 0; background: var(--warm); color: #18191b; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+	.send.stop { background: var(--ink-0); }
+	/* slide panels */
+	.scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 35%); display: none; }
+	.scrim.show { display: block; }
+	aside.panel { position: fixed; top: 0; right: 0; height: 100vh; width: min(27rem, 100vw); background: var(--raised); border-left: 1px solid var(--line); box-shadow: var(--shadow); transform: translateX(105%); transition: transform 0.2s ease; display: flex; flex-direction: column; z-index: 5; }
+	aside.panel.show { transform: none; }
+	.p-head { display: flex; align-items: flex-start; gap: 0.6rem; padding: 1rem 1rem 0.5rem; }
+	.p-head h2 { margin: 0; font-size: 1rem; color: var(--ink-0); }
+	.p-head p { margin: 0.3rem 0 0; font-size: 0.75rem; color: var(--ink-2); }
+	.p-head .x { margin-left: auto; }
+	.scope { margin-left: auto; font-size: 0.72rem; }
+	.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); padding: 0 1rem; }
+	.tab { min-height: 2.5rem; padding: 0.5rem 0.7rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--ink-2); font-size: 0.8125rem; cursor: pointer; }
+	.tab[aria-selected="true"] { color: var(--ink-0); border-color: var(--warm); }
+	.p-body { overflow-y: auto; padding: 0.25rem 1rem 1.5rem; flex: 1; }
+	.list { list-style: none; margin: 0; padding: 0; }
+	.list > li { padding: 0.9rem 0; border-bottom: 1px solid var(--line); }
+	.list > li.flash { animation: flash 1.4s ease; }
+	@keyframes flash { 0% { background: color-mix(in oklab, var(--warm) 22%, transparent); } 100% { background: transparent; } }
+	.rh { display: flex; gap: 0.65rem; align-items: flex-start; }
+	.rmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; font-size: 0.75rem; color: var(--ink-2); }
+	.num { min-width: 1.1rem; height: 1.1rem; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 0.25rem; background: var(--sunken); font-size: 0.6875rem; }
+	.tag { padding: 0 0.35rem; border-radius: 999px; background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--ink-1); font-size: 0.6875rem; }
+	.tag.sub { background: var(--sunken); }
+	.rtitle { display: block; color: var(--accent); font-weight: 500; text-decoration: none; }
+	.rtitle:hover { text-decoration: underline; }
+	.rurl, .rpath { display: block; font-size: 0.6875rem; color: var(--ink-2); word-break: break-all; }
+	.rpath { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+	.loc { display: inline-flex; margin-top: 0.35rem; padding: 0.1rem 0.45rem; border: 1px solid var(--line); border-radius: 0.25rem; font-size: 0.6875rem; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+	.quote { margin: 0.6rem 0 0 2.4rem; padding: 0.45rem 0.65rem; border-left: 3px solid var(--warm); border-radius: 0 0.375rem 0.375rem 0; background: color-mix(in oklab, var(--warm) 9%, transparent); font-size: 0.8125rem; color: var(--ink-0); }
+	.quote mark { background: color-mix(in oklab, var(--warm) 35%, transparent); color: inherit; border-radius: 2px; }
+	.ctxline { margin: 0.4rem 0 0 2.4rem; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.72rem; color: var(--ink-2); border: 1px solid var(--line); border-radius: 0.375rem; overflow: hidden; }
+	.ctxline div { display: grid; grid-template-columns: 2.4rem 1fr; }
+	.ctxline span:first-child { color: var(--ink-2); text-align: right; padding-right: 0.5rem; background: var(--sunken); }
+	.ctxline .hit { background: color-mix(in oklab, var(--warm) 12%, transparent); color: var(--ink-0); }
+	.snip { margin: 0.5rem 0 0 2.4rem; font-size: 0.8125rem; color: var(--ink-2); }
+	details.more { margin: 0.5rem 0 0 2.4rem; font-size: 0.8125rem; color: var(--ink-2); }
+	details.more summary { cursor: pointer; color: var(--accent); font-size: 0.75rem; list-style: none; }
+	details.more p { margin: 0.35rem 0 0; white-space: pre-line; }
+	.query { margin: 0.1rem 0 0; color: var(--ink-0); font-weight: 600; }
+	.rchips { margin: 0.5rem 0 0 2.4rem; }
+	/* context panel */
+	.big { display: flex; justify-content: space-between; align-items: baseline; margin-top: 0.75rem; }
+	.big strong { font-family: "IBM Plex Mono", ui-monospace, monospace; color: var(--ink-0); font-size: 1rem; }
+	.seg { display: flex; height: 0.55rem; border-radius: 999px; overflow: hidden; background: var(--sunken); gap: 1px; margin-top: 0.6rem; }
+	.seg span { height: 100%; }
+	.legend { list-style: none; margin: 0.8rem 0 0; padding: 0; }
+	.legend li { display: grid; grid-template-columns: 0.7rem minmax(0, 1fr) auto 3.4rem; gap: 0.5rem; align-items: center; padding: 0.3rem 0; font-size: 0.8rem; }
+	.legend .sw { width: 0.55rem; height: 0.55rem; border-radius: 2px; }
+	.legend .n { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.75rem; text-align: right; }
+	.legend .pc { color: var(--ink-2); font-size: 0.75rem; text-align: right; }
+	.legend li.muted { color: var(--ink-2); }
+	.legend details summary { cursor: pointer; list-style: none; }
+	.legend .items { grid-column: 2 / -1; font-size: 0.72rem; color: var(--ink-2); padding-left: 0.6rem; border-left: 1px solid var(--line); margin: 0.2rem 0 0.3rem; }
+	.sect { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.9rem; }
+	.sect h3 { margin: 0 0 0.5rem; font-size: 0.78rem; color: var(--ink-0); }
+	.usage { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.35rem 1rem; font-size: 0.78rem; }
+	.usage .h { color: var(--ink-2); text-align: right; font-size: 0.7rem; }
+	.usage .v { font-family: "IBM Plex Mono", ui-monospace, monospace; text-align: right; }
+	.usage .live { color: var(--warm-text); }
+	.note { font-size: 0.72rem; color: var(--ink-2); margin-top: 0.6rem; }
+	.toolbar { position: fixed; left: 1rem; bottom: 1rem; display: flex; gap: 0.4rem; z-index: 6; }
+	.toolbar button { font-size: 0.72rem; padding: 0.3rem 0.6rem; border-radius: 999px; border: 1px solid var(--line-2); background: var(--raised); cursor: pointer; }
+	@media (max-width: 767px) { .app { grid-template-columns: 1fr; } .side { display: none; } .hbtn .lbl { display: none; } }
+	@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+	<nav class="side" aria-label="대화 목록">
+		<h1><span class="logo" aria-hidden="true"></span>Afterglow Lumen</h1>
+		<button class="conv">＋ 새 대화</button>
+		<div class="label">오늘</div>
+		<button class="conv active">Nova 라이브 마이그레이션 점검 <span class="spin" title="응답 생성 중"></span></button>
+		<button class="conv">Cinder 백업 정책 정리 <span class="dot" title="읽지 않은 응답"></span></button>
+		<button class="conv">Octavia 인증서 교체</button>
+		<div class="label">지난 7일</div>
+		<button class="conv">Kolla 업그레이드 체크리스트</button>
+	</nav>
+
+	<div class="main">
+		<header class="top">
+			<div class="title">Nova 라이브 마이그레이션 점검 <span class="pill live" id="livePill">응답 생성 중</span></div>
+			<button class="hbtn" id="ctxBtn" aria-haspopup="dialog" aria-expanded="false" title="컨텍스트 사용량과 구성 보기">
+				<span class="ctx-mini" aria-hidden="true"><span style="width:24%;background:var(--accent)"></span><span style="width:11%;background:var(--warm)"></span><span style="width:5%;background:var(--success)"></span><span style="width:4%;background:var(--warning)"></span><span style="width:2%;background:var(--accent-2)"></span></span>
+				<span class="lbl">컨텍스트</span> <span id="ctxPct">46%</span>
+			</button>
+			<button class="hbtn" id="srcBtn" aria-haspopup="dialog" aria-expanded="false" title="이 대화의 출처 보기">
+				<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" stroke-linecap="round"/></svg>
+				<span class="lbl">출처</span> <span class="count" id="srcCount">7</span>
+			</button>
+		</header>
+
+		<div class="scroll" id="scroll">
+			<div class="stream" id="stream">
+				<div class="msg-user">compute-03 노드를 점검 모드로 바꾸기 전에 라이브 마이그레이션이 가능한지 확인해 줘. 공식 문서 기준으로.</div>
+
+				<!-- 완료된 답변: 작업 내역은 접힘, 최종 결과, 하단 출처 스트립 -->
+				<div class="msg-ai">
+					<div class="meta"><b>Afterglow</b> · Claude Sonnet · 12:24</div>
+					<details class="timeline">
+						<summary aria-label="작업 내역 열기"><span class="mark"></span><span class="tl-title">실행 기록</span><span>5개 단계</span><span>· 18초</span>
+							<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round"/></svg></summary>
+						<ol class="steps">
+							<li><div class="step-head">추론 과정</div><div class="thinking">공식 요구사항(공유 스토리지, CPU 호환성)과 현재 노드 상태를 함께 확인해야 한다…</div></li>
+							<li><div class="step-head">웹 검색 <span class="dur">1.2초</span></div><div class="step-sub">검색어 <span class="q">“nova live migration requirements shared storage”</span></div>
+								<div class="chips"><span class="chip"><span class="mono t3">O</span>docs.openstack.org</span><span class="chip"><span class="mono t1">R</span>access.redhat.com</span><span class="chip"><span class="mono t4">W</span>wiki.openstack.org</span></div></li>
+							<li><div class="step-head">웹 페이지 확인 <span class="dur">0.8초</span></div><div class="step-sub">docs.openstack.org/nova/latest/admin/live-migration-usage.html</div></li>
+							<li><div class="step-head">Cloud · Hypervisor Show <span class="dur">0.3초</span></div><div class="step-sub">compute-03 · running_vms 14 · cpu_info Cascadelake</div></li>
+							<li><div class="step-head">문서 검색 (워크스페이스) <span class="dur">0.4초</span></div><div class="step-sub">검색어 <span class="q">“점검 모드 runbook”</span> · 2건</div></li>
+						</ol>
+					</details>
+					<div class="answer">
+						<p>결론부터: <b>compute-03은 라이브 마이그레이션 가능</b>하지만, 인스턴스 2개는 로컬 디스크라 <code>--block-migrate</code>가 필요합니다.</p>
+						<h3>확인한 조건</h3>
+						<ul>
+							<li>공유 스토리지(Ceph RBD) 사용 인스턴스는 일반 라이브 마이그레이션 대상입니다<span class="cite" data-src="w1">1</span>.</li>
+							<li>대상 호스트와 CPU 모델이 호환되어야 하며 현재 클러스터는 <code>cpu_mode=custom</code>으로 통일되어 있습니다<span class="cite" data-src="w2">2</span>.</li>
+							<li>내부 runbook은 점검 전 <code>nova-compute</code> 서비스를 disable 하도록 정하고 있습니다<span class="cite" data-src="d1">3</span>.</li>
+						</ul>
+						<h3>권장 순서</h3>
+						<ol><li><code>openstack compute service set --disable compute-03 nova-compute</code></li><li>공유 스토리지 인스턴스 12개 라이브 마이그레이션</li><li>로컬 디스크 인스턴스 2개 블록 마이그레이션</li></ol>
+					</div>
+					<button class="strip" data-msg="m1" aria-haspopup="dialog" aria-expanded="false" aria-label="이 답변의 출처 보기">
+						<span class="stack"><span class="mono stk t3">O</span><span class="mono stk t1">R</span><span class="mono stk t4">W</span><span class="mono stk doc t2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg></span></span>
+						<b>출처 5개</b><span class="sec">· 검색 2회</span><span class="sec">· 4곳에서 확인</span>
+						<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round"/></svg>
+					</button>
+					<div class="actions"><button class="act" title="복사">⧉</button><button class="act" title="다시 생성">↻</button><button class="act" title="여기서 분기">⑂</button><span>· 입력 18,402 / 출력 612 토큰 · 41 tok/s</span></div>
+				</div>
+
+				<!-- 사용자가 아직 확인하지 않은 변경 -->
+				<div class="unread" role="separator" aria-label="새로운">새로운</div>
+
+				<div class="msg-user">블록 마이그레이션 대상 2개는 어떤 인스턴스야? 다운타임 예상도 같이 알려줘.</div>
+
+				<!-- 스트리밍 중 답변 -->
+				<div class="msg-ai" id="liveMsg">
+					<div class="meta"><b>Afterglow</b> · Claude Sonnet · 지금</div>
+					<details class="timeline" id="liveTimeline" open>
+						<summary aria-label="작업 내역 열기"><span class="mark live" id="liveMark"></span><span class="tl-title">실행 기록</span><span id="liveSteps">1개 단계</span><span class="tl-live" id="liveLabel" aria-live="polite">추론 중</span>
+							<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round"/></svg></summary>
+						<ol class="steps" id="liveList"></ol>
+					</details>
+					<div class="answer" id="liveAnswer"></div>
+					<div id="liveStrip"></div>
+				</div>
+
+				<div class="live-status" id="liveStatus" role="status" aria-live="polite" aria-atomic="true">
+					<span class="spin"></span><span id="statusLabel">요청을 이해하는 중</span><span class="facts" aria-hidden="true"><span id="statusElapsed">0초</span><span id="statusTools">도구 0/0 완료</span><span id="statusTokens">출력 0 토큰</span><span id="statusRate">— tok/s</span></span>
+				</div>
+			</div>
+		</div>
+		<button class="latest" id="latestBtn">새 메시지 1개 보기 ↓</button>
+
+		<div class="composer">
+			<div class="box">
+				<textarea rows="2" placeholder="Lumen에게 메시지 보내기"></textarea>
+				<div class="row">＋ 첨부 · 웹 검색 켜짐 · 도구 3
+					<span style="margin-left:auto;display:inline-flex;align-items:center;gap:0.35rem" title="컨텍스트 46%"><span class="ring" style="--p:46"></span><span id="ctxPct2">46%</span></span>
+					<button class="send stop" id="sendBtn" title="중지">■</button>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+
+<!-- 출처 패널 -->
+<aside class="panel" id="srcPanel" role="dialog" aria-labelledby="srcTitle" aria-modal="false">
+	<div class="p-head">
+		<div><h2 id="srcTitle">대화 전체 근거</h2><p>답변이 확인한 검색어·웹 페이지·문서 위치입니다. 원문은 새 탭에서 열립니다.</p></div>
+		<button class="hbtn scope" id="scopeBtn" hidden>대화 전체 보기</button>
+		<button class="hbtn x" data-close aria-label="출처 닫기">✕</button>
+	</div>
+	<div class="tabs" role="tablist" aria-label="출처 종류">
+		<button class="tab" role="tab" data-tab="search" aria-selected="false">검색 <span id="cSearch"></span></button>
+		<button class="tab" role="tab" data-tab="web" aria-selected="true">웹 페이지 <span id="cWeb"></span></button>
+		<button class="tab" role="tab" data-tab="documents" aria-selected="false">문서 <span id="cDoc"></span></button>
+	</div>
+	<div class="p-body" id="srcBody" role="tabpanel"></div>
+</aside>
+
+<!-- 컨텍스트 패널 -->
+<aside class="panel" id="ctxPanel" role="dialog" aria-labelledby="ctxTitle" aria-modal="false">
+	<div class="p-head">
+		<div><h2 id="ctxTitle">컨텍스트</h2><p>다음 요청에 포함될 입력과 그 구성입니다. 토크나이저 측정값입니다.</p></div>
+		<button class="hbtn x" data-close aria-label="닫기">✕</button>
+	</div>
+	<div class="p-body">
+		<div class="big"><span style="font-size:0.75rem;color:var(--ink-2)">포함된 입력 · 토크나이저</span><strong><span id="ctxUsed">92,480</span> / 200,000</strong></div>
+		<div class="seg" role="img" aria-label="컨텍스트 구성">
+			<span style="width:23.9%;background:var(--accent)" title="메시지"></span>
+			<span style="width:11.5%;background:var(--warm)" title="MCP 도구"></span>
+			<span style="width:4.8%;background:var(--success)" title="도구"></span>
+			<span style="width:3.7%;background:var(--warning)" title="시스템 프롬프트"></span>
+			<span style="width:1.5%;background:var(--accent-2)" title="스킬"></span>
+			<span style="width:0.9%;background:var(--info)" title="워크스페이스"></span>
+		</div>
+		<div class="note">46% 사용 · 남은 입력 여유 45.3% · 출력 예약 16,000 · 안전 예약 3,000</div>
+		<ul class="legend">
+			<li><span class="sw" style="background:var(--accent)"></span><details><summary>메시지 (28)</summary><div class="items">사용자 14 · 어시스턴트 12 · 도구 결과 2 — 가장 큰 항목: live-migration-usage.html 열람 결과 4,120</div></details><span class="n">47,800</span><span class="pc">23.9%</span></li>
+			<li><span class="sw" style="background:var(--warm)"></span><details><summary>MCP 도구 (51)</summary><div class="items">afterglow-cloud 38 · github 9 · docs 4</div></details><span class="n">23,000</span><span class="pc">11.5%</span></li>
+			<li><span class="sw" style="background:var(--success)"></span><details><summary>도구 (6)</summary><div class="items">managed_web_search · managed_web_fetch · memory_search · code_interpreter …</div></details><span class="n">9,600</span><span class="pc">4.8%</span></li>
+			<li><span class="sw" style="background:var(--warning)"></span><span>시스템 프롬프트</span><span class="n">7,400</span><span class="pc">3.7%</span></li>
+			<li><span class="sw" style="background:var(--accent-2)"></span><details><summary>스킬 (3)</summary><div class="items">openstack-runbook · incident-report · kolla-upgrade</div></details><span class="n">3,000</span><span class="pc">1.5%</span></li>
+			<li><span class="sw" style="background:var(--info)"></span><span>워크스페이스 · 메모리</span><span class="n">1,680</span><span class="pc">0.9%</span></li>
+			<li class="muted"><span class="sw" style="background:var(--sunken)"></span><span>지연 로드 도구 (104) — 필요 시 포함</span><span class="n">70,000</span><span class="pc">—</span></li>
+		</ul>
+		<div class="sect">
+			<h3>토큰 사용량</h3>
+			<div class="usage">
+				<span></span><span class="h">입력</span><span class="h">출력</span>
+				<span>대화 누적 (응답 12개)</span><span class="v">214,930</span><span class="v">9,812</span>
+				<span>마지막 응답</span><span class="v">18,402</span><span class="v">612</span>
+				<span class="live">진행 중 응답</span><span class="v live" id="uLiveIn">19,040</span><span class="v live" id="uLiveOut">0</span>
+			</div>
+			<div class="note">비용은 제공자 공식 청구와 별도로 Lumen 원장 기준입니다. 응답이 끝나면 다시 측정됩니다.</div>
+		</div>
+		<div class="sect">
+			<h3>모델</h3>
+			<div class="note" style="margin:0">claude-sonnet · revision 7f3a…c21 · 자동 압축 임계 80%</div>
+		</div>
+	</div>
+</aside>
+
+<div class="toolbar">
+	<button id="themeBtn">라이트/다크</button>
+	<button id="replayBtn">스트림 다시 재생</button>
+</div>
+
+<script>
+	// ── 목업 데이터 ───────────────────────────────────────────
+	const SOURCES = {
+		m1: {
+			searches: [
+				{ q: 'nova live migration requirements shared storage', tool: '웹 검색', results: ['docs.openstack.org', 'access.redhat.com', 'wiki.openstack.org'] },
+				{ q: '점검 모드 runbook', tool: '문서 검색 (워크스페이스)', results: [] }
+			],
+			web: [
+				{ id: 'w1', domain: 'docs.openstack.org', m: 'O', t: 3, title: 'Live-migrate instances — Nova documentation', url: 'https://docs.openstack.org/nova/latest/admin/live-migration-usage.html', cited: true, fetched: true,
+					quote: 'Shared storage: All instance storage is on a shared file system or block storage.',
+					preview: 'Live-migrating an instance means moving its virtual machine to a different OpenStack Compute server while the instance continues running. Before starting a live-migration, review the chapter Configure live migrations. It covers the configuration settings required to enable live-migration, but also reasons for migrations and non-live-migration options.\n\nThe instructions below cover shared-storage and volume-backed migration. To block-migrate instances, add the command-line option --block-migrate to the nova live-migration command, and --block-migration to the openstack server migrate command.' },
+				{ id: 'w2', domain: 'docs.openstack.org', m: 'O', t: 3, title: 'Configure live migrations', url: 'https://docs.openstack.org/nova/latest/admin/configuring-migrations.html', cited: true, fetched: false,
+					quote: 'The CPU model of the destination host must be compatible with the source.', preview: 'Migration enables an administrator to move a virtual machine instance from one compute host to another…' },
+				{ id: 'w3', domain: 'access.redhat.com', m: 'R', t: 1, title: 'Migrating virtual machine instances between Compute nodes', url: 'https://access.redhat.com/documentation/', cited: false, fetched: true, preview: '검색 결과에서 열람만 하고 답변에는 인용하지 않은 페이지입니다. 사전 점검 체크리스트(서비스 disable, 인스턴스 목록 확인)를 담고 있습니다.' },
+				{ id: 'w4', domain: 'wiki.openstack.org', m: 'W', t: 4, title: 'Nova/LiveMigration', url: 'https://wiki.openstack.org/wiki/Nova', cited: false, fetched: false, preview: '검색 결과 상위 노출 — 열람하지 않음.' }
+			],
+			documents: [
+				{ id: 'd1', title: '점검 모드 Runbook', path: 'workspace/ops/runbooks/compute-maintenance.pdf', page: 3, lines: [12, 14],
+					context: [[11, '2. 점검 대상 노드 확인'], [12, '3. 점검 전 nova-compute 서비스를 반드시 disable 한다.'], [13, '   openstack compute service set --disable <host> nova-compute'], [14, '4. 실행 중 인스턴스를 라이브 마이그레이션한다.'], [15, '5. 로컬 디스크 인스턴스는 블록 마이그레이션한다.']],
+					quote: '점검 전 nova-compute 서비스를 반드시 <mark>disable</mark> 한다.' }
+			]
+		},
+		m2: { searches: [], web: [], documents: [] }
+	};
+	const LIVE_STEPS = [
+		{ at: 600, label: '추론 중', html: '<div class="step-head">추론 과정</div><div class="thinking">블록 마이그레이션 대상은 로컬 디스크 인스턴스… 하이퍼바이저 서버 목록부터 조회.</div>' },
+		{ at: 1800, label: 'Cloud · Server List 진행 중', html: '<div class="step-head">Cloud · Server List <span class="dur">0.6초</span></div><div class="step-sub">host=compute-03 · 14건 · boot_from_volume=false 2건</div>', tool: true },
+		{ at: 3200, label: '웹 검색 진행 중', html: '<div class="step-head">웹 검색 <span class="dur">1.1초</span></div><div class="step-sub">검색어 <span class="q">“nova block migration downtime estimate”</span></div><div class="chips"><span class="chip"><span class="mono t3">O</span>docs.openstack.org</span><span class="chip"><span class="mono t0">S</span>superuser.openinfra.dev</span></div>', tool: true, search: { q: 'nova block migration downtime estimate', tool: '웹 검색', results: ['docs.openstack.org', 'superuser.openinfra.dev'] } },
+		{ at: 4600, label: '웹 페이지 확인 진행 중', html: '<div class="step-head">웹 페이지 확인 <span class="dur">0.9초</span></div><div class="step-sub">superuser.openinfra.dev/articles/live-migration-tuning/</div>', tool: true,
+			web: { id: 'w5', domain: 'superuser.openinfra.dev', m: 'S', t: 0, title: 'Tuning live migration in production', url: 'https://superuser.openinfra.dev/articles/live-migration-tuning/', cited: true, fetched: true, quote: 'Block migration time is dominated by disk size and available bandwidth.', preview: '블록 마이그레이션 시간은 디스크 크기와 가용 대역폭이 좌우한다. 10GbE 기준 100GB 디스크는 약 2–3분…' } }
+	];
+	const ANSWER = [
+		'<p>블록 마이그레이션이 필요한 인스턴스는 <b>2개</b>입니다<span class="cite" data-src="w5">1</span>.</p>',
+		'<ul><li><code>build-runner-07</code> — 로컬 디스크 80GB, 예상 1분 50초 내외</li>',
+		'<li><code>legacy-ldap-01</code> — 로컬 디스크 160GB, 예상 3분 30초 내외</li></ul>',
+		'<p>라이브 마이그레이션 자체는 인스턴스를 멈추지 않으며, 체감 다운타임은 최종 메모리 전환 구간의 <b>수백 ms</b> 수준입니다. 디스크 복사 동안 I/O 지연은 늘 수 있으니 업무 외 시간을 권장합니다.</p>'
+	];
+
+	// ── 출처 패널 ─────────────────────────────────────────────
+	const $ = (s, r = document) => r.querySelector(s);
+	let scope = null, tab = 'web';
+	const allSources = () => {
+		const out = { searches: [], web: [], documents: [] };
+		for (const s of Object.values(SOURCES)) { out.searches.push(...s.searches); for (const w of s.web) if (!out.web.some((x) => x.url === w.url)) out.web.push(w); out.documents.push(...s.documents); }
+		return out;
+	};
+	const docIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>';
+	function renderSources(flashId) {
+		const s = scope ? SOURCES[scope] : allSources();
+		$('#srcTitle').textContent = scope ? '이 답변의 근거' : '대화 전체 근거';
+		$('#scopeBtn').hidden = !scope;
+		$('#cSearch').textContent = s.searches.length; $('#cWeb').textContent = s.web.length; $('#cDoc').textContent = s.documents.length;
+		document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+		let html = '';
+		if (tab === 'search') {
+			html = s.searches.length ? '<ol class="list">' + s.searches.map((q) => `<li><div class="rh"><span class="mono md ts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span><div><p class="query">“${q.q}”</p><div class="rmeta">도구 ${q.tool}${q.results.length ? ` · 결과 ${q.results.length}곳` : ''}</div></div></div>${q.results.length ? '<div class="chips rchips">' + q.results.map((d) => `<a class="chip" href="#"><span class="mono t3">${d[0].toUpperCase()}</span>${d}</a>`).join('') + '</div>' : ''}</li>`).join('') + '</ol>'
+				: '<p class="snip" style="margin:2rem 0">이 범위에서 수행한 검색이 없습니다.</p>';
+		} else if (tab === 'web') {
+			html = s.web.length ? '<ol class="list">' + s.web.map((w, i) => `<li id="src-${w.id}"><div class="rh"><span class="mono md t${w.t}">${w.m}</span><div style="min-width:0"><div class="rmeta"><span class="num">${i + 1}</span>${w.domain}${w.cited ? '<span class="tag">인용</span>' : ''}${w.fetched ? '<span class="tag sub">열람</span>' : ''}</div><a class="rtitle" href="${w.url}" target="_blank" rel="noopener noreferrer">${w.title}</a><span class="rurl">${w.url}</span></div></div>${w.quote ? `<blockquote class="quote">${w.quote}</blockquote>` : ''}${w.preview.length > 160 ? `<details class="more"><summary>내용 보기 (열람한 본문 ${w.preview.length}자)</summary><p>${w.preview}</p></details>` : `<p class="snip">${w.preview}</p>`}</li>`).join('') + '</ol>'
+				: '<p class="snip" style="margin:2rem 0">확인하거나 인용한 웹 페이지가 없습니다.</p>';
+		} else {
+			html = s.documents.length ? '<ol class="list">' + s.documents.map((d, i) => `<li id="src-${d.id}"><div class="rh"><span class="mono md doc t2">${docIcon}</span><div style="min-width:0"><div class="rmeta"><span class="num">${i + 1}</span>문서</div><div style="color:var(--ink-0);font-weight:500">${d.title}</div><span class="rpath">${d.path}</span><span class="loc">p.${d.page} · ${d.lines[0]}–${d.lines[1]}행</span></div></div><blockquote class="quote">${d.quote}</blockquote><div class="ctxline">${d.context.map(([n, l]) => `<div class="${n >= d.lines[0] && n <= d.lines[1] ? 'hit' : ''}"><span>${n}</span><span>${l}</span></div>`).join('')}</div></li>`).join('') + '</ol>'
+				: '<p class="snip" style="margin:2rem 0">인용한 문서가 없습니다.</p>';
+		}
+		$('#srcBody').innerHTML = html;
+		if (flashId) { const el = document.getElementById('src-' + flashId); if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'center' }); } }
+		document.querySelectorAll('.strip').forEach((b) => b.setAttribute('aria-expanded', String($('#srcPanel').classList.contains('show') && scope === b.dataset.msg)));
+		$('#srcBtn').setAttribute('aria-expanded', String($('#srcPanel').classList.contains('show') && !scope));
+		$('#srcCount').textContent = allSources().web.length + allSources().documents.length;
+	}
+	function openPanel(id) { closePanels(); $(id).classList.add('show'); $('#scrim').classList.add('show'); }
+	function closePanels() { document.querySelectorAll('aside.panel').forEach((p) => p.classList.remove('show')); $('#scrim').classList.remove('show'); $('#ctxBtn').setAttribute('aria-expanded', 'false'); renderSources(); }
+	function openSources(msg, t, flash) { scope = msg; tab = t; openPanel('#srcPanel'); renderSources(flash); }
+	$('#srcBtn').onclick = () => openSources(null, 'web');
+	$('#scopeBtn').onclick = () => { scope = null; renderSources(); };
+	$('#ctxBtn').onclick = () => { openPanel('#ctxPanel'); $('#ctxBtn').setAttribute('aria-expanded', 'true'); };
+	$('#scrim').onclick = closePanels;
+	document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closePanels));
+	document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; renderSources(); }));
+	document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanels(); });
+	document.addEventListener('click', (e) => {
+		const strip = e.target.closest('.strip'); if (strip) return openSources(strip.dataset.msg, 'web');
+		const cite = e.target.closest('.cite'); if (cite) { const id = cite.dataset.src; const msg = cite.closest('#liveMsg') ? 'm2' : 'm1'; return openSources(msg, id.startsWith('d') ? 'documents' : 'web', id); }
+	});
+	$('#themeBtn').onclick = () => document.documentElement.classList.toggle('light');
+
+	// ── 스트리밍 재생 ─────────────────────────────────────────
+	let timers = [], startedAt = 0, tickTimer = null;
+	function play() {
+		timers.forEach(clearTimeout); clearInterval(tickTimer); timers = [];
+		SOURCES.m2 = { searches: [], web: [], documents: [] };
+		$('#liveList').innerHTML = ''; $('#liveAnswer').innerHTML = ''; $('#liveStrip').innerHTML = '';
+		$('#liveTimeline').open = true; $('#liveMark').classList.add('live'); $('#liveStatus').style.display = '';
+		$('#livePill').style.display = ''; $('#sendBtn').className = 'send stop'; $('#sendBtn').textContent = '■';
+		let tools = 0, done = 0, tokens = 0; startedAt = Date.now();
+		const facts = () => { $('#statusTools').textContent = `도구 ${done}/${tools} 완료`; $('#statusTokens').textContent = `출력 ${tokens.toLocaleString()} 토큰`; $('#uLiveOut').textContent = tokens.toLocaleString(); };
+		tickTimer = setInterval(() => { $('#statusElapsed').textContent = Math.floor((Date.now() - startedAt) / 1000) + '초'; }, 250);
+		LIVE_STEPS.forEach((step, i) => timers.push(setTimeout(() => {
+			const prev = $('#liveList li.live'); if (prev) { prev.classList.remove('live'); if (LIVE_STEPS[i - 1]?.tool) done++; }
+			const li = document.createElement('li'); li.className = 'live'; li.innerHTML = step.html; $('#liveList').appendChild(li);
+			if (step.tool) tools++;
+			if (step.search) SOURCES.m2.searches.push(step.search);
+			if (step.web) SOURCES.m2.web.push(step.web);
+			$('#liveSteps').textContent = `${i + 1}개 단계`; $('#liveLabel').textContent = step.label; $('#statusLabel').textContent = step.label;
+			facts(); renderStrip(); renderSources();
+		}, step.at)));
+		// 답변 토큰 스트림
+		const html = ANSWER.join(''); const startAt = 6000; const chunk = 6;
+		timers.push(setTimeout(() => {
+			const prev = $('#liveList li.live'); if (prev) { prev.classList.remove('live'); done++; }
+			$('#liveLabel').textContent = '답변 작성 중'; $('#statusLabel').textContent = '답변 작성 중'; $('#statusRate').textContent = '43 tok/s'; facts();
+			let pos = 0;
+			const step = () => {
+				pos = Math.min(html.length, pos + chunk);
+				while (pos < html.length && html.lastIndexOf('<', pos) > html.lastIndexOf('>', pos)) pos++;
+				$('#liveAnswer').innerHTML = html.slice(0, pos) + (pos < html.length ? '<span class="caret"></span>' : '');
+				tokens += 2; facts(); followIfNeeded();
+				if (pos < html.length) timers.push(setTimeout(step, 40)); else finish();
+			};
+			step();
+		}, startAt));
+	}
+	function finish() {
+		clearInterval(tickTimer);
+		$('#liveMark').classList.remove('live');
+		$('#liveLabel').textContent = '· ' + Math.round((Date.now() - startedAt) / 1000) + '초';
+		setTimeout(() => ($('#liveTimeline').open = false), 600); // 끝나면 자동으로 접는다
+		$('#liveStatus').style.display = 'none'; $('#livePill').style.display = 'none';
+		$('#sendBtn').className = 'send'; $('#sendBtn').textContent = '↑';
+		$('#ctxPct').textContent = '48%'; $('#ctxPct2').textContent = '48%';
+		renderStrip(true);
+	}
+	function renderStrip() {
+		const s = SOURCES.m2; const n = s.web.length + s.documents.length;
+		if (!n && !s.searches.length) { $('#liveStrip').innerHTML = ''; return; }
+		const domains = [...new Map(s.web.map((w) => [w.domain, w])).values()];
+		$('#liveStrip').innerHTML = `<button class="strip" data-msg="m2" aria-haspopup="dialog" aria-expanded="false" aria-label="이 답변의 출처 보기"><span class="stack">${domains.map((w) => `<span class="mono stk t${w.t}">${w.m}</span>`).join('') || '<span class="mono ts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span>'}</span>${n ? `<b>출처 ${n}개</b>` : ''}${s.searches.length ? `<span class="sec">· 검색 ${s.searches.length}회</span>` : ''}${domains.length ? `<span class="sec">· ${domains.length}곳에서 확인</span>` : ''}<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round"/></svg></button>`;
+	}
+	// 스크롤을 올려 읽는 중이면 따라가지 않고 "새 메시지" 버튼을 띄운다.
+	const scroller = $('#scroll');
+	let following = true;
+	scroller.addEventListener('scroll', () => { following = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 64; $('#latestBtn').classList.toggle('show', !following); });
+	function followIfNeeded() { if (following) scroller.scrollTop = scroller.scrollHeight; }
+	$('#latestBtn').onclick = () => { scroller.scrollTop = scroller.scrollHeight; };
+	$('#replayBtn').onclick = play;
+	renderSources();
+	play();
+</script>
+</body>
+</html>

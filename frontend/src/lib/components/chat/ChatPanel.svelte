@@ -25,7 +25,8 @@
 		type StreamMetrics
 	} from '$lib/api/chatMetrics';
 	import type { ToolActivityItem } from '$lib/api/chatToolActivity';
-	import { aggregateCitations } from '$lib/api/chatCitations';
+	import { conversationSources, messageSources, sourceCount } from '$lib/api/chatSourceIndex';
+	import { tokenUsageFromMessages } from '$lib/api/chatTokenUsage';
 	import { effortForModel, normalizeEffort } from '$lib/api/chatEffort';
 	import { createChatRevealBuffer } from '$lib/api/chatRevealBuffer';
 	import { createChatRunAttachment } from '$lib/api/chatRunAttachment';
@@ -255,6 +256,9 @@
 	let projectsInitialWorkspaceId = $state<number | null>(null);
 	let createProjectDialogOpen = $state(false);
 	let sourcesOpen = $state(false);
+	/** 출처 패널 범위: 특정 답변 id, null 이면 대화 전체. */
+	let sourcesMessageId = $state<string | null>(null);
+	let sourcesTab = $state<'search' | 'web' | 'documents'>('web');
 	let modelPickerOpen = $state(false);
 	function openSettings(section = 'usage') {
 		void goto(`/dashboard/chat/settings?section=${section}`);
@@ -558,8 +562,44 @@
 		manualCompacting && contextPhase === 'compacting' ? t('panel.compact.activity') : null
 	);
 	// 대화 전체 출처(중복 제거) — 헤더 "출처" 버튼 + 패널 공유
-	const allCitations = $derived(aggregateCitations(displayPath));
 	const countFormatter = $derived(new Intl.NumberFormat(intlLocale(), { useGrouping: false }));
+	const allSources = $derived(conversationSources(displayPath));
+	let contextInfoOpen = $state(false);
+	const tokenUsage = $derived.by(() => {
+		const usage = tokenUsageFromMessages(displayPath);
+		return { ...usage, live: streaming };
+	});
+	const contextPercentLabel = $derived(
+		contextState && contextState.utilization !== null && contextState.measurement !== 'unknown'
+			? countFormatter.format(Math.max(0, Math.round(contextState.utilization * 100)))
+			: null
+	);
+	const scopedSourceMessage = $derived(
+		sourcesMessageId ? displayPath.find((message) => message.id === sourcesMessageId) ?? null : null
+	);
+	const panelSources = $derived(scopedSourceMessage ? messageSources(scopedSourceMessage) : allSources);
+	function openMessageSources(messageId: string, tab: 'search' | 'web' | 'documents') {
+		if (sourcesOpen && sourcesMessageId === messageId && sourcesTab === tab) {
+			sourcesOpen = false;
+			return;
+		}
+		sourcesMessageId = messageId;
+		sourcesTab = tab;
+		sourcesOpen = true;
+	}
+	function toggleConversationSources() {
+		if (sourcesOpen && sourcesMessageId === null) {
+			sourcesOpen = false;
+			return;
+		}
+		sourcesMessageId = null;
+		sourcesTab = allSources.web.length ? 'web' : allSources.documents.length ? 'documents' : 'search';
+		sourcesOpen = true;
+	}
+	function closeSources() {
+		sourcesOpen = false;
+		sourcesMessageId = null;
+	}
 
 	function tempId(): string {
 		return `tmp-${tmpSeq++}`;
@@ -1802,6 +1842,9 @@
 						(approval) => approval.runId !== descriptor.run_id || approval.callId !== evt.payload.call_id
 					);
 				} else if (evt.type === 'usage.updated') {
+					// 라이브 토큰 사용량 — 컨텍스트 패널의 "진행 중 응답" 행과 대화 누적에 반영된다.
+					draft.token_prompt = evt.payload.prompt_tokens;
+					draft.token_completion = evt.payload.completion_tokens;
 					latestMetrics = computeMetrics(
 						evt.payload.completion_tokens,
 						firstTokenMs,
@@ -2518,9 +2561,15 @@
 					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/images')} title={t('panel.studio.openImages')}>{t('panel.studio.images')}</button>
 					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/audio')} title={t('panel.studio.openAudio')}>{t('panel.studio.audio')}</button>
 					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/realtime')} title={t('panel.studio.openRealtime')}>{t('panel.studio.realtime')}</button>
-					<button type="button" class="sources-btn" onclick={() => (sourcesOpen = !sourcesOpen)} aria-haspopup="dialog" aria-expanded={sourcesOpen} aria-controls="chat-sources-panel" title={t('panel.sources.show')}>
+					{#if hasContextScope}
+						<button type="button" class="sources-btn" onclick={() => (contextInfoOpen = !contextInfoOpen)} aria-haspopup="dialog" aria-expanded={contextInfoOpen} aria-controls="chat-context-detail" title={t('panel.context.show')}>
+							<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6" stroke-linecap="round" /></svg>
+							{contextPercentLabel === null ? t('panel.context.label') : t('panel.context.percent', { percent: contextPercentLabel })}
+						</button>
+					{/if}
+					<button type="button" class="sources-btn" onclick={toggleConversationSources} aria-haspopup="dialog" aria-expanded={sourcesOpen && sourcesMessageId === null} aria-controls="chat-sources-panel" title={t('panel.sources.show')}>
 						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						{t('panel.sources.count', { count: countFormatter.format(allCitations.length) })}
+						{t('panel.sources.count', { count: countFormatter.format(sourceCount(allSources)) })}
 					</button>
 				{#if tempMode || !tempToggleLocked}
 					<button
@@ -2573,6 +2622,8 @@
 			onRetry={retryFailedTurn}
 			onFork={fork}
 			onSwitchVersion={switchVersion}
+			onOpenSources={openMessageSources}
+			sourcesMessageId={sourcesOpen ? sourcesMessageId : null}
 		/>
 
 		{#each pendingToolApprovals as approval (approval.runId + approval.callId)}
@@ -2606,6 +2657,8 @@
 					reasoningNoneSupported={selectedModelObj?.reasoning_none_supported === true}
 					{streaming}
 					{contextState}
+					bind:contextInfoOpen
+					{tokenUsage}
 					hasContextScope={hasContextScope}
 					contextLoading={contextLoading}
 					contextPhase={contextPhase}
@@ -2651,7 +2704,15 @@
 	onChanged={loadAgents}
 />
 <AgentHubModal open={agentHubOpen} onClose={() => (agentHubOpen = false)} onCloned={loadAgents} />
-<ChatSourcesPanel open={sourcesOpen} citations={allCitations} onClose={() => (sourcesOpen = false)} />
+<ChatSourcesPanel
+	open={sourcesOpen}
+	sources={panelSources}
+	scope={scopedSourceMessage ? 'message' : 'conversation'}
+	tab={sourcesTab}
+	onTabChange={(tab) => (sourcesTab = tab)}
+	onShowConversation={() => (sourcesMessageId = null)}
+	onClose={closeSources}
+/>
 <ModelPickerOverlay
 	open={modelPickerOpen}
 	{models}

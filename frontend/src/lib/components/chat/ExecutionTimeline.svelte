@@ -2,7 +2,7 @@
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import type { RunActivityItem } from '$lib/api/chatRunReducer';
 	import type { ToolActivityItem } from '$lib/api/chatToolActivity';
-	import { taskLabelForContext, taskLabelForStage } from '$lib/api/chatTaskLabels';
+	import { taskLabelForContext, taskLabelForStage, taskLabelForTool } from '$lib/api/chatTaskLabels';
 	import ToolCategoryGroup from './ToolCategoryGroup.svelte';
 	import ThinkingBlock from './ThinkingBlock.svelte';
 
@@ -16,9 +16,21 @@
 		| { kind: 'item'; item: Exclude<RunActivityItem, { kind: 'tool' }> }
 		| { kind: 'tool-group'; id: string; category: string; items: Extract<RunActivityItem, { kind: 'tool' }>[] };
 	let open = $state(false);
+	// 사용자가 직접 펼치거나 접으면 그 선택을 존중하고, 아니면 진행 중엔 펼치고 끝나면 접는다(Claude/ChatGPT 방식).
+	let userToggled = false;
+	let wasActive = false;
 	$effect(() => {
-		if (active) open = true;
+		if (active && !wasActive) {
+			open = true;
+			userToggled = false;
+		} else if (!active && wasActive && !userToggled) {
+			open = false;
+		}
+		wasActive = active;
 	});
+	function onSummaryClick() {
+		userToggled = true;
+	}
 
 	const orderedItems = $derived([...items].sort((left, right) => left.seq - right.seq));
 	const taskItems = $derived(
@@ -102,14 +114,37 @@
 	}
 
 	const entries = $derived(timelineEntries(taskItems));
+	/** 진행 중 요약 줄에 보일 현재 단계 — 마지막 live 항목. */
+	const liveLabel = $derived.by(() => {
+		if (!active) return null;
+		for (let index = orderedItems.length - 1; index >= 0; index--) {
+			const item = orderedItems[index];
+			if (item.kind === 'tool' && item.status === 'running') return taskLabelForTool(item.name);
+			if (item.kind === 'stage') return taskLabelForStage(item.stage, item.toolName);
+			if (item.kind === 'reasoning' && item.active) return t('executionTimeline.working');
+		}
+		return t('executionTimeline.working');
+	});
+	const elapsedSeconds = $derived.by(() => {
+		if (active || orderedItems.length < 2) return null;
+		const first = Date.parse(orderedItems[0].createdAt);
+		const last = Date.parse(orderedItems[orderedItems.length - 1].createdAt);
+		if (!Number.isFinite(first) || !Number.isFinite(last) || last <= first) return null;
+		return Math.max(1, Math.round((last - first) / 1000));
+	});
 </script>
 
 {#if entries.length}
 	<details class="execution-timeline" bind:open>
-		<summary aria-label={t('executionTimeline.openHistory')}>
-			<span class="summary-mark" aria-hidden="true"></span>
+		<summary aria-label={t('executionTimeline.openHistory')} onclick={onSummaryClick}>
+			<span class="summary-mark" class:live={active} aria-hidden="true"></span>
 			<span class="summary-title">{t('executionTimeline.history')}</span>
 			<span class="summary-count">{t('executionTimeline.steps', { count: taskItems.length })}</span>
+			{#if liveLabel}
+				<span class="summary-live" aria-live="polite">{liveLabel}</span>
+			{:else if elapsedSeconds !== null}
+				<span class="summary-count">· {t('executionTimeline.elapsed', { seconds: elapsedSeconds })}</span>
+			{/if}
 			<svg class="summary-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
 				<path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
 			</svg>
@@ -174,6 +209,21 @@
 	.summary-count {
 		color: var(--color-ink-2);
 	}
+	.summary-mark.live {
+		background: var(--color-warm);
+		animation: pulse 1.2s ease-in-out infinite;
+	}
+	.summary-live {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--color-ink-1);
+	}
+	@keyframes pulse {
+		0%, 100% { opacity: 1; }
+		50% { opacity: 0.35; }
+	}
 	.summary-chevron {
 		margin-left: auto;
 		color: var(--color-ink-2);
@@ -220,6 +270,9 @@
 	@media (prefers-reduced-motion: reduce) {
 		.summary-chevron {
 			transition: none;
+		}
+		.summary-mark.live {
+			animation: none;
 		}
 	}
 </style>

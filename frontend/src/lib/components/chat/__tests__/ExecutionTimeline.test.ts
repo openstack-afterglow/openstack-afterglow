@@ -225,3 +225,19 @@ it('hides unfinished context compaction after its run ends', () => {
 	});
 	expect(queryByText('컨텍스트 자동 압축 중')).toBeNull();
 });
+
+it('opens while running with the live step and collapses when the run finishes', async () => {
+	const items = [
+		{
+			id: 'tool:call-live', kind: 'tool' as const, seq: 1, createdAt: '2026-07-26T00:00:00Z', callId: 'call-live',
+			name: 'managed_web_search', source: 'managed' as const, category: '관리형 도구', arguments: { query: 'x' },
+			status: 'running' as const, content: [], errorCode: null, durationMs: null
+		}
+	];
+	const view = render(ExecutionTimeline, { active: true, items });
+	const details = view.getByLabelText('작업 내역 열기').closest('details') as HTMLDetailsElement;
+	await waitFor(() => expect(details.open).toBe(true));
+	expect(details.querySelector('.summary-live')?.textContent).toBe('웹 검색');
+	await view.rerender({ active: false, items: [{ ...items[0], status: 'completed' as const, createdAt: '2026-07-26T00:00:00Z' }] });
+	await waitFor(() => expect(details.open).toBe(false));
+});

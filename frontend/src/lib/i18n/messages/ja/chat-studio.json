@@ -453,5 +453,7 @@
 	"imageStudio.style.watercolor": "水彩",
 	"imageStudio.style.illustration": "イラスト",
 	"imageStudio.style.threeDimensional": "3D",
-	"imageStudio.style.pixelArt": "ピクセルアート"
+	"imageStudio.style.pixelArt": "ピクセルアート",
+	"executionTimeline.working": "作業中",
+	"executionTimeline.elapsed": "{seconds}秒"
 }

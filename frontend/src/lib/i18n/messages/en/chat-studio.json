@@ -453,5 +453,7 @@
 	"imageStudio.style.watercolor": "Watercolor",
 	"imageStudio.style.illustration": "Illustration",
 	"imageStudio.style.threeDimensional": "3D",
-	"imageStudio.style.pixelArt": "Pixel art"
+	"imageStudio.style.pixelArt": "Pixel art",
+	"executionTimeline.working": "Working",
+	"executionTimeline.elapsed": "{seconds}s"
 }

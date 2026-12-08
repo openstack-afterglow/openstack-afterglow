@@ -36,7 +36,7 @@ export type ChatPart =
 	| { type: 'file'; asset_id: string; mime_type: string; name: string; size_bytes: number }
 	| { type: 'tool_call'; call_id: string; name: string; arguments: Record<string, unknown>; status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' }
 	| { type: 'tool_result'; call_id: string; name: string; content: ChatPart[]; is_error: boolean }
-	| { type: 'citation'; citation_id: string; source_kind: 'web' | 'document'; url?: string; document_index?: number; title?: string; snippet?: string; start_index?: number; end_index?: number }
+	| { type: 'citation'; citation_id: string; source_kind: 'web' | 'document'; url?: string; document_index?: number; path?: string; page?: number; line_start?: number; line_end?: number; quote?: string; title?: string; snippet?: string; start_index?: number; end_index?: number }
 	| { type: 'structured'; schema_name: string; schema_version: string; value: unknown; valid: boolean; validation_error?: string }
 	| { type: 'reasoning'; text: string; visibility: 'user' };
 
@@ -302,9 +302,17 @@ function chatPart(value: unknown, depth: number, display: boolean): DisplayChatP
 			if (sourceKind === null) throw new ChatContractError('invalid citation source_kind');
 			const url = text(source.url, 'url', { optional: true });
 			const documentIndex = source.document_index === undefined ? undefined : integer(source.document_index, 'document_index');
-			if ((sourceKind === 'web' && !url) || (sourceKind === 'document' && documentIndex === undefined)) {
+			const path = text(source.path, 'path', { optional: true });
+			if ((sourceKind === 'web' && !url) || (sourceKind === 'document' && documentIndex === undefined && !path)) {
 				throw new ChatContractError('citation is missing its source locator');
 			}
+			const page = source.page === undefined ? undefined : integer(source.page, 'page');
+			const lineStart = source.line_start === undefined ? undefined : integer(source.line_start, 'line_start');
+			const lineEnd = source.line_end === undefined ? undefined : integer(source.line_end, 'line_end');
+			if ((page !== undefined && page < 1) || (lineStart !== undefined && lineStart < 1) || (lineEnd !== undefined && (lineStart === undefined || lineEnd < lineStart))) {
+				throw new ChatContractError('invalid citation document location');
+			}
+			const quote = text(source.quote, 'quote', { optional: true });
 			const startIndex = source.start_index === undefined ? undefined : integer(source.start_index, 'start_index');
 			const endIndex = source.end_index === undefined ? undefined : integer(source.end_index, 'end_index');
 			if ((startIndex === undefined) !== (endIndex === undefined) || (startIndex !== undefined && endIndex !== undefined && startIndex > endIndex)) {
@@ -316,6 +324,11 @@ function chatPart(value: unknown, depth: number, display: boolean): DisplayChatP
 				source_kind: sourceKind,
 				...(url ? { url } : {}),
 				...(documentIndex !== undefined ? { document_index: documentIndex } : {}),
+				...(path ? { path } : {}),
+				...(page !== undefined ? { page } : {}),
+				...(lineStart !== undefined ? { line_start: lineStart } : {}),
+				...(lineEnd !== undefined ? { line_end: lineEnd } : {}),
+				...(quote ? { quote } : {}),
 				...(text(source.title, 'title', { optional: true }) ? { title: text(source.title, 'title', { optional: true })! } : {}),
 				...(text(source.snippet, 'snippet', { optional: true }) ? { snippet: text(source.snippet, 'snippet', { optional: true })! } : {}),
 				...(startIndex !== undefined ? { start_index: startIndex, end_index: endIndex! } : {})

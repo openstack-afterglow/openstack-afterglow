@@ -16,6 +16,7 @@
 	import UsageRing from '$lib/components/ui/UsageRing.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ChatContextPanel from './ChatContextPanel.svelte';
+	import type { ChatTokenUsage } from '$lib/api/chatTokenUsage';
 
 	export type ComposerCommand = {
 		id: string;
@@ -41,6 +42,10 @@
 		contextBeforeTokens?: number | null;
 		contextAfterTokens?: number | null;
 		contextError?: string | null;
+		/** 컨텍스트 상세 패널 열림(bindable) — 헤더 컨텍스트 버튼과 공유. */
+		contextInfoOpen?: boolean;
+		/** 대화 누적·최근 실행 토큰 사용량 — 컨텍스트 패널에 표시. */
+		tokenUsage?: ChatTokenUsage | null;
 		/** 현재 모델 능력 — effort 선택기·배지·첨부 게이팅. */
 		modelCaps?: ModelCapabilities | null;
 		/** Lumen `reasoning_none_supported` — true일 때만 effort "없음"을 노출. */
@@ -81,6 +86,8 @@
 		contextBeforeTokens = null,
 		contextAfterTokens = null,
 		contextError = null,
+		contextInfoOpen = $bindable(false),
+		tokenUsage = null,
 		placeholder,
 		modelCaps = null,
 		reasoningNoneSupported = false,
@@ -108,7 +115,6 @@
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let effortOpen = $state(false);
 	let plusOpen = $state(false);
-	let contextInfoOpen = $state(false);
 	let dragOver = $state(false);
 	const searchGate = $derived(modelCaps?.feature_gates?.web_search);
 	const hasNativeSearch = $derived(Boolean(modelCaps?.web_search) && searchGate?.mode === 'native');
@@ -764,7 +770,7 @@
 </div>
 
 {#if contextInfoOpen}
-	<ChatContextPanel state={contextError ? null : contextState} explanation={contextDetail} onClose={() => (contextInfoOpen = false)} />
+	<ChatContextPanel state={contextError ? null : contextState} explanation={contextDetail} usage={tokenUsage} onClose={() => (contextInfoOpen = false)} />
 {/if}
 
 <style>
