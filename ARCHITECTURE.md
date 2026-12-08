@@ -2367,9 +2367,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d79000a79fdb68dfb55ac1d153c8be5c88f6377cbb0588b08f17f4491a7b987a",
-  "reviewed_at": "2026-12-08T03:30:12Z",
-  "summary": "Afterglow 1.35.0 gate fixes reviewed: ruff formatting of two backend tests and disambiguated selectors in the flavor policy panel tests; no runtime, schema, or topology change. ARCHITECTURE.md release note stays accurate."
+  "source_sha256": "3001ccf351c6e20488b1a7b8c160cdbba48df0c3f24a6a3fb093961abacff5dc",
+  "reviewed_at": "2026-12-08T04:21:35Z",
+  "summary": "Post-release 1.35.0 docs: installer IOMMU message corrected (it does update vfio-pci.ids, without rebooting), README note on the installer's globals.d link to config/afterglow/globals.yml, and release evidence recorded in the OpenSpec change. No runtime behavior change."
 }
 ```
 <!-- architecture-review:end -->

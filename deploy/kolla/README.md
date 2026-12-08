@@ -799,6 +799,8 @@ bash /etc/kolla/.venv/share/afterglow/kolla/install.sh
 
 The installer fails rather than replacing conflicting links or unexpected marker content in stock `site.yml` or `kolla-host.yml`. It also installs an opt-in compute-host IOMMU import for `bootstrap-servers`. If it finds a legacy second YAML document in `/etc/kolla/globals.yml`, it removes it only when its parsed mapping exactly matches `/etc/kolla/config/afterglow/globals.yml`, preserving a backup beside the stock file.
 
+> **Review `config/afterglow/globals.yml` before the first install of this version.** The installer links it as `/etc/kolla/globals.d/90-openstack-afterglow-globals.yml` when the link is absent, which makes every variable in that file effective for all later Kolla runs. A file kept from an older install can carry stale values (for example old `*_image_tag` values; later `zz*` pins still win) and variables that were previously only role defaults, such as Drover or Waygate feature flags. Before running `install.sh` on a host that has no such link, compare the file with the effective globals. If it is stale, remove the new link after the installer finishes and before any `reconfigure`; the installer does not need the link to register the `site.yml` and `kolla-host.yml` imports. Re-running the installer recreates the link.
+
 > **Note on Kolla Integration:** Stock Kolla-Ansible playbooks do not auto-discover custom roles. The installer adds a marker-delimited `afterglow-site.yml` import to `site.yml` for service lifecycle commands and an `afterglow-host-bootstrap.yml` import to `kolla-host.yml` for `bootstrap-servers`. Uninstalled environments do not run these custom tasks.
 
 ### Opt-in compute-host IOMMU bootstrap
