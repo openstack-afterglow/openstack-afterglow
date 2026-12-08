@@ -61,7 +61,7 @@
 					<h2 id="chat-sources-heading">
 						{scope === 'message' ? t('sources.messageTitle') : t('sources.conversationTitle')}
 					</h2>
-					<p class="panel-desc">{t('sources.description')}</p>
+					<p class="panel-desc">{scope === 'message' ? t('sources.messageDescription') : t('sources.description')}</p>
 				</div>
 				{#if scope === 'message' && onShowConversation}
 					<button type="button" class="scope-btn" onclick={onShowConversation}>{t('sources.showConversation')}</button>

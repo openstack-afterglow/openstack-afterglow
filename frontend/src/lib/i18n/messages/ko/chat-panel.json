@@ -374,11 +374,9 @@
 	"context.usageConversation": "대화 누적 (응답 {count}개)",
 	"context.usageLive": "진행 중 응답",
 	"context.usageLast": "마지막 응답",
-	"panel.context.show": "컨텍스트 사용량과 구성 보기",
-	"panel.context.label": "컨텍스트",
-	"panel.context.percent": "컨텍스트 {percent}%",
 	"window.unreadDivider": "새로운",
 	"window.liveTools": "도구 {done}/{total} 완료",
 	"window.liveOutputTokens": "출력 {tokens} 토큰",
-	"window.newMessages": "새 메시지 {count}개 보기"
+	"window.newMessages": "새 메시지 {count}개 보기",
+	"sources.messageDescription": "이 답변이 확인한 검색어·웹 페이지·문서 위치입니다. 원문은 새 탭에서 열립니다."
 }

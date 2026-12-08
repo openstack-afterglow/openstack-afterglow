@@ -136,6 +136,7 @@
 		timestamp={message.created_at}
 		timestampLabel={displayTime}
 		footerVisible={!streaming}
+		fill={!isUser}
 	>
 		{#if isUser}
 			<div class="user-text">{message.content}</div>

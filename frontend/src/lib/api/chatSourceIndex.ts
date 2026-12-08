@@ -306,12 +306,21 @@ export function sourceTone(value: string): number {
 	return hash % SOURCE_TONE_COUNT;
 }
 
-/** 도메인 첫 글자(서브도메인 www/docs/en 등 제외) 대문자 모노그램. */
+const SECOND_LEVEL_SUFFIXES = new Set(['co', 'com', 'ac', 'go', 'or', 'ne', 'net', 'org', 'gov', 'edu']);
+
+/** 등록 도메인의 이름 부분 — docs.openstack.org → openstack, news.naver.co.kr → naver. */
+export function registrableName(domain: string): string {
+	const labels = domain.toLowerCase().split('.').filter(Boolean);
+	if (labels.length < 2) return labels[0] ?? domain;
+	const secondLast = labels.at(-2)!;
+	const countryTld = labels.at(-1)!.length === 2;
+	if (countryTld && labels.length >= 3 && SECOND_LEVEL_SUFFIXES.has(secondLast)) return labels.at(-3)!;
+	return secondLast;
+}
+
+/** 등록 도메인 이름의 첫 글자 대문자 모노그램(사이트 브랜드에 가깝게). */
 export function domainMonogram(domain: string): string {
-	const labels = domain.split('.').filter(Boolean);
-	const generic = new Set(['www', 'docs', 'doc', 'en', 'ko', 'm', 'api', 'blog', 'developer', 'developers']);
-	const meaningful = labels.length > 2 ? labels.find((label, index) => index < labels.length - 2 && !generic.has(label)) ?? labels.at(-2) : labels[0];
-	const letter = (meaningful ?? domain).match(/[\p{L}\p{N}]/u)?.[0] ?? '?';
+	const letter = registrableName(domain).match(/[\p{L}\p{N}]/u)?.[0] ?? '?';
 	return letter.toUpperCase();
 }
 

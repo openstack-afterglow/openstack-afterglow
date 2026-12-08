@@ -42,8 +42,6 @@
 		contextBeforeTokens?: number | null;
 		contextAfterTokens?: number | null;
 		contextError?: string | null;
-		/** 컨텍스트 상세 패널 열림(bindable) — 헤더 컨텍스트 버튼과 공유. */
-		contextInfoOpen?: boolean;
 		/** 대화 누적·최근 실행 토큰 사용량 — 컨텍스트 패널에 표시. */
 		tokenUsage?: ChatTokenUsage | null;
 		/** 현재 모델 능력 — effort 선택기·배지·첨부 게이팅. */
@@ -86,7 +84,6 @@
 		contextBeforeTokens = null,
 		contextAfterTokens = null,
 		contextError = null,
-		contextInfoOpen = $bindable(false),
 		tokenUsage = null,
 		placeholder,
 		modelCaps = null,
@@ -111,6 +108,7 @@
 	}: Props = $props();
 	const shownPlaceholder = $derived(placeholder ?? t('input.placeholder'));
 
+	let contextInfoOpen = $state(false);
 	let ta = $state<HTMLTextAreaElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let effortOpen = $state(false);
@@ -1345,6 +1343,31 @@
 	}
 
 	@media (max-width: 47.9375rem) {
+		/* 모바일: + 버튼·능력 배지·전송 컨트롤을 한 줄에 둔다. 배지가 넘치면 가로로 스크롤한다. */
+		.toolbar {
+			flex-wrap: nowrap;
+		}
+		.tb-left {
+			flex: 1 1 0;
+			flex-wrap: nowrap;
+		}
+		.tb-left :global(.badges) {
+			flex-shrink: 1;
+			flex-wrap: nowrap;
+			min-width: 0;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+		/* 좁은 폭에서는 능력 배지를 아이콘만 보인다(이름은 title 로 남는다). */
+		.tb-left :global(.badges .label) {
+			display: none;
+		}
+		.tb-left :global(.badges) {
+			gap: 0.2rem;
+		}
+		.tb-left :global(.badges .badge) {
+			padding-inline: 0.3rem;
+		}
 		.tool-shell,
 		.send,
 		.effort-btn {

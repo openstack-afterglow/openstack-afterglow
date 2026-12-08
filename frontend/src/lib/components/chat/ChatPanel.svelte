@@ -564,16 +564,11 @@
 	// 대화 전체 출처(중복 제거) — 헤더 "출처" 버튼 + 패널 공유
 	const countFormatter = $derived(new Intl.NumberFormat(intlLocale(), { useGrouping: false }));
 	const allSources = $derived(conversationSources(displayPath));
-	let contextInfoOpen = $state(false);
 	const tokenUsage = $derived.by(() => {
 		const usage = tokenUsageFromMessages(displayPath);
 		return { ...usage, live: streaming };
 	});
-	const contextPercentLabel = $derived(
-		contextState && contextState.utilization !== null && contextState.measurement !== 'unknown'
-			? countFormatter.format(Math.max(0, Math.round(contextState.utilization * 100)))
-			: null
-	);
+
 	const scopedSourceMessage = $derived(
 		sourcesMessageId ? displayPath.find((message) => message.id === sourcesMessageId) ?? null : null
 	);
@@ -2561,12 +2556,6 @@
 					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/images')} title={t('panel.studio.openImages')}>{t('panel.studio.images')}</button>
 					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/audio')} title={t('panel.studio.openAudio')}>{t('panel.studio.audio')}</button>
 					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/realtime')} title={t('panel.studio.openRealtime')}>{t('panel.studio.realtime')}</button>
-					{#if hasContextScope}
-						<button type="button" class="sources-btn" onclick={() => (contextInfoOpen = !contextInfoOpen)} aria-haspopup="dialog" aria-expanded={contextInfoOpen} aria-controls="chat-context-detail" title={t('panel.context.show')}>
-							<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6" stroke-linecap="round" /></svg>
-							{contextPercentLabel === null ? t('panel.context.label') : t('panel.context.percent', { percent: contextPercentLabel })}
-						</button>
-					{/if}
 					<button type="button" class="sources-btn" onclick={toggleConversationSources} aria-haspopup="dialog" aria-expanded={sourcesOpen && sourcesMessageId === null} aria-controls="chat-sources-panel" title={t('panel.sources.show')}>
 						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" stroke-linecap="round" stroke-linejoin="round" /></svg>
 						{t('panel.sources.count', { count: countFormatter.format(sourceCount(allSources)) })}
@@ -2657,7 +2646,6 @@
 					reasoningNoneSupported={selectedModelObj?.reasoning_none_supported === true}
 					{streaming}
 					{contextState}
-					bind:contextInfoOpen
 					{tokenUsage}
 					hasContextScope={hasContextScope}
 					contextLoading={contextLoading}
@@ -2889,7 +2877,8 @@
 		margin-inline: 0;
 	}
 	.chat-workspace :global(.composer) {
-		width: min(100%, 64rem);
+		/* 메시지 열(52rem)과 같은 폭 + composer 좌우 패딩 */
+		width: min(100%, 54rem);
 		margin-inline: auto;
 	}
 	.chat-workspace.temp-mode {

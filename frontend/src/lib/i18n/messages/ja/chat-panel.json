@@ -374,11 +374,9 @@
 	"context.usageConversation": "会話の累計（応答 {count}件）",
 	"context.usageLive": "進行中の応答",
 	"context.usageLast": "最後の応答",
-	"panel.context.show": "コンテキスト使用量と構成を表示",
-	"panel.context.label": "コンテキスト",
-	"panel.context.percent": "コンテキスト {percent}%",
 	"window.unreadDivider": "新着",
 	"window.liveTools": "ツール {done}/{total} 完了",
 	"window.liveOutputTokens": "出力 {tokens} トークン",
-	"window.newMessages": "新着メッセージ {count}件を表示"
+	"window.newMessages": "新着メッセージ {count}件を表示",
+	"sources.messageDescription": "この回答が確認した検索語・ウェブページ・ドキュメントの位置です。原文は新しいタブで開きます。"
 }

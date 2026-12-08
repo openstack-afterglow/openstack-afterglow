@@ -8,4 +8,5 @@
 - [x] 헤더 컨텍스트 버튼, `ChatContextPanel` 구성 막대·토큰 사용량(`chatTokenUsage.ts`) + 테스트
 - [x] ko/en/ja/zh-CN 카탈로그, `i18n:check`
 - [x] `ARCHITECTURE.md`·`DESIGN.md` 갱신, 목업 `docs/mockups/lumen-chat.html`
+- [x] 실제 컴포넌트로 빌드한 목업(`npm run mockup:chat`)으로 테마·데스크톱·라이트·모바일 화면 점검 및 어긋난 UI 수정
 - [ ] 실제 Lumen 연동 화면에서 문서 위치 필드 반환 확인(Lumen 작업 후)

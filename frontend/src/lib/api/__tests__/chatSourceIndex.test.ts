@@ -77,5 +77,7 @@ describe('chatSourceIndex', () => {
 		expect(badges).toHaveLength(1);
 		expect(badges[0]).toMatchObject({ kind: 'web', domain: 'openstack.org', monogram: 'O' });
 		expect(domainMonogram('docs.openstack.org')).toBe('O');
+		expect(domainMonogram('access.redhat.com')).toBe('R');
+		expect(domainMonogram('news.naver.co.kr')).toBe('N');
 	});
 });

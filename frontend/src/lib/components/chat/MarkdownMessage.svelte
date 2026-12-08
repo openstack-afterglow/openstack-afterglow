@@ -161,6 +161,11 @@
 		margin: 0 0 0.75em;
 		padding-left: 1.4em;
 	}
+	/* Tailwind preflight 가 list-style 을 지우므로 마크다운 목록 기호를 되살린다. */
+	.md-body :global(ul) { list-style: disc; }
+	.md-body :global(ol) { list-style: decimal; }
+	.md-body :global(ul ul) { list-style: circle; }
+	.md-body :global(li::marker) { color: var(--color-ink-2); }
 	.md-body :global(li) {
 		margin: 0.2em 0;
 	}
@@ -267,6 +272,11 @@
 		border: 1px solid var(--color-line);
 		padding: 0.35em 0.65em;
 		text-align: left;
+	}
+	/* 표는 가로 스크롤되므로 머리글·식별자(code)는 줄바꿈해 쪼개지 않는다. */
+	.md-body :global(th),
+	.md-body :global(td code) {
+		white-space: nowrap;
 	}
 	.md-body :global(th) {
 		background: var(--color-surface-sunken);

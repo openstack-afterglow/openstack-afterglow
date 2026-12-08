@@ -512,8 +512,9 @@
 	}
 	.latest-control {
 		position: absolute;
-		right: 1.25rem;
+		left: 50%;
 		bottom: 1.25rem;
+		transform: translateX(-50%);
 		z-index: 2;
 	}
 	.welcome {

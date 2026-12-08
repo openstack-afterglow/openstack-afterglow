@@ -374,11 +374,9 @@
 	"context.usageConversation": "对话累计（{count} 个回复）",
 	"context.usageLive": "进行中的回复",
 	"context.usageLast": "最近一次回复",
-	"panel.context.show": "查看上下文用量与构成",
-	"panel.context.label": "上下文",
-	"panel.context.percent": "上下文 {percent}%",
 	"window.unreadDivider": "新消息",
 	"window.liveTools": "工具 {done}/{total} 已完成",
 	"window.liveOutputTokens": "输出 {tokens} 令牌",
-	"window.newMessages": "查看 {count} 条新消息"
+	"window.newMessages": "查看 {count} 条新消息",
+	"sources.messageDescription": "此回答查看过的搜索词、网页和文档位置。原文将在新标签页中打开。"
 }

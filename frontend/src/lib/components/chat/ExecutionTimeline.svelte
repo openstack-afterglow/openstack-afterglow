@@ -152,7 +152,6 @@
 		<ol aria-label={t('executionTimeline.history')}>
 			{#each entries as entry (entry.kind === 'tool-group' ? entry.id : entry.item.id)}
 				<li class:live={entry.kind === 'tool-group' ? entry.items.some((item) => isLive(item)) : isLive(entry.item)}>
-					<span class="timeline-dot" aria-hidden="true"></span>
 					<div class="timeline-entry">
 						{#if entry.kind === 'tool-group'}
 							<ToolCategoryGroup
@@ -194,8 +193,7 @@
 	summary::-webkit-details-marker {
 		display: none;
 	}
-	.summary-mark,
-	.timeline-dot {
+	.summary-mark {
 		flex: 0 0 auto;
 		width: 0.45rem;
 		height: 0.45rem;
@@ -234,27 +232,29 @@
 	}
 	ol {
 		margin: 0;
-		padding: 0 0.65rem 0.65rem 1.35rem;
+		padding: 0 0.65rem 0.5rem;
 		list-style: none;
+		border-top: 1px solid var(--color-line);
 	}
+	/* 각 항목(그룹·추론·단계)이 자기 점/아이콘을 가지므로 바깥 레일 점은 두지 않는다. */
 	li {
 		position: relative;
-		min-height: 1.8rem;
-		padding: 0.12rem 0 0.42rem 0.7rem;
-		border-left: 1px solid var(--color-line);
+		padding: 0.1rem 0;
 	}
-	li:last-child {
-		padding-bottom: 0;
+	.stage-label {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
 	}
-	.timeline-dot {
-		position: absolute;
-		left: -0.26rem;
-		top: 0.47rem;
-		width: 0.44rem;
-		height: 0.44rem;
-		border: 2px solid var(--color-surface-sunken);
+	.stage-label::before {
+		content: '';
+		flex: 0 0 auto;
+		width: 0.4rem;
+		height: 0.4rem;
+		border-radius: 50%;
+		background: var(--color-state-info);
 	}
-	li.live .timeline-dot {
+	li.live .stage-label::before {
 		background: var(--color-warm);
 		box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-warm) 20%, transparent);
 	}
@@ -266,6 +266,27 @@
 	.timeline-entry :global(.thinking-block),
 	.timeline-entry :global(.tool-card) {
 		margin: 0;
+	}
+	/* 타임라인 안에서는 카드 속 카드를 만들지 않는다 — 그룹/추론은 테두리 없이 줄로 읽힌다. */
+	.timeline-entry :global(.tool-category),
+	.timeline-entry :global(.think) {
+		border: none;
+		background: transparent;
+	}
+	.timeline-entry :global(.tool-category > summary),
+	.timeline-entry :global(.think-head) {
+		padding-inline: 0;
+	}
+	.timeline-entry :global(.think) {
+		margin: 0;
+	}
+	.timeline-entry :global(.think-body) {
+		border-top: none;
+		padding: 0 0 0.35rem 1.4rem;
+	}
+	.timeline-entry :global(.tool-list) {
+		border-top: none;
+		padding: 0.15rem 0 0.35rem;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.summary-chevron {

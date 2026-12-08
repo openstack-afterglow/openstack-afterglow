@@ -59,7 +59,7 @@
 			<span class="secondary">{t('message.stripSearches', { count: sources.searches.length })}</span>
 		{/if}
 		{#if origins > 0}
-			<span class="secondary">{t('message.stripOrigins', { count: origins })}</span>
+			<span class="secondary origins">{t('message.stripOrigins', { count: origins })}</span>
 		{/if}
 	</span>
 	<svg class="chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -106,10 +106,12 @@
 	}
 	.summary {
 		display: inline-flex;
-		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0 0.45rem;
 		min-inline-size: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 	.primary {
 		font-weight: 600;
@@ -128,6 +130,10 @@
 	.chevron {
 		flex: 0 0 auto;
 		color: var(--color-ink-2);
+	}
+	/* 좁은 화면에서는 두 줄로 접히지 않게 "N곳에서 확인"을 숨긴다(패널에서 다시 볼 수 있음). */
+	@media (max-width: 30rem) {
+		.origins { display: none; }
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.source-strip { transition: none; }

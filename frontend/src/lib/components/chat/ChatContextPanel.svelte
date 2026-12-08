@@ -50,7 +50,7 @@
 					<span class="text-xs text-ink-2">{t('context.inputSummary', { kind: complete ? 'included' : 'known', measurement })}</span>
 					<strong class="font-mono text-base tabular-nums text-ink-0">{tokens(knownInput)} / {tokens(fullLimit)}</strong>
 				</div>
-				{#if knownInput !== null && fullLimit !== null}
+				{#if knownInput !== null && fullLimit !== null && segments.length === 0}
 					<div class="mt-3">
 						<UsageBar percent={knownInput / fullLimit * 100} label={t(complete ? 'context.inputShare' : 'context.knownInputShare')} showValue={false} size="sm" />
 					</div>
@@ -61,9 +61,10 @@
 							<span class="segment tone-{segment.tone}" style:inline-size={`${segment.percent}%`} title={`${label(segment.id)} · ${tokens(segment.tokens)}`}></span>
 						{/each}
 					</div>
-					{#if freePercent !== null}
-						<p class="mt-1 text-xs text-ink-2">{t('context.freeSpace', { percent: ratio.format(freePercent) })}</p>
-					{/if}
+					<p class="mt-2 flex flex-wrap justify-between gap-2 text-xs text-ink-2">
+						<span>{t(complete ? 'context.inputShare' : 'context.knownInputShare')} · {share(knownInput)}</span>
+						{#if freePercent !== null}<span>{t('context.freeSpace', { percent: ratio.format(freePercent) })}</span>{/if}
+					</p>
 				{/if}
 				<p class="mt-2 text-xs leading-relaxed text-ink-2">{t('context.inputBudget', { tokens: tokens(state.input_budget) })}</p>
 			</div>
