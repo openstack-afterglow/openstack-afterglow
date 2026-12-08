@@ -17,6 +17,7 @@ export default defineConfig({
 	plugins: [tailwindcss(), svelte({ configFile: false, compilerOptions: { runes: true } })],
 	resolve: {
 		alias: [
+			{ find: '$lib/stores/servicePermissions', replacement: here('./stubs/service-permissions.ts') },
 			{ find: /^\$lib\//, replacement: here('../../src/lib/') },
 			{ find: '$app/environment', replacement: here('./stubs/app-environment.ts') },
 			{ find: '$app/navigation', replacement: here('./stubs/app-navigation.ts') },

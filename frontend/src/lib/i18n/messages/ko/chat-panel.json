@@ -412,5 +412,7 @@
 	"window.liveTools": "도구 {done}/{total} 완료",
 	"window.liveOutputTokens": "출력 {tokens} 토큰",
 	"window.newMessages": "새 메시지 {count}개 보기",
-	"sources.messageDescription": "이 답변이 확인한 검색어·웹 페이지·문서 위치입니다. 원문은 새 탭에서 열립니다."
+	"sources.messageDescription": "이 답변이 확인한 검색어·웹 페이지·문서 위치입니다. 원문은 새 탭에서 열립니다.",
+	"input.modelMenu": "모델 및 추론 강도",
+	"input.moreModels": "더 많은 모델"
 }

@@ -412,5 +412,7 @@
 	"window.liveTools": "Công cụ {done}/{total} hoàn tất",
 	"window.liveOutputTokens": "{tokens} token đầu ra",
 	"window.newMessages": "{count, plural, one {Xem # tin nhắn mới} other {Xem # tin nhắn mới}}",
-	"sources.messageDescription": "Các tìm kiếm, trang web và vị trí tài liệu mà câu trả lời này đã kiểm tra. Bản gốc mở trong tab mới."
+	"sources.messageDescription": "Các tìm kiếm, trang web và vị trí tài liệu mà câu trả lời này đã kiểm tra. Bản gốc mở trong tab mới.",
+	"input.modelMenu": "Mô hình và mức suy luận",
+	"input.moreModels": "Thêm mô hình"
 }

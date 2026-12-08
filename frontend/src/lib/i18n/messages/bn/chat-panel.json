@@ -412,5 +412,7 @@
 	"window.liveTools": "টুল {done}/{total} সম্পন্ন",
 	"window.liveOutputTokens": "{tokens} আউটপুট টোকেন",
 	"window.newMessages": "{count, plural, other {#টি নতুন বার্তা দেখুন}}",
-	"sources.messageDescription": "এই উত্তর যে অনুসন্ধান, ওয়েব পেজ ও নথির অবস্থান যাচাই করেছে। মূল উৎস নতুন ট্যাবে খোলে।"
+	"sources.messageDescription": "এই উত্তর যে অনুসন্ধান, ওয়েব পেজ ও নথির অবস্থান যাচাই করেছে। মূল উৎস নতুন ট্যাবে খোলে।",
+	"input.modelMenu": "মডেল ও যুক্তির মাত্রা",
+	"input.moreModels": "আরও মডেল"
 }

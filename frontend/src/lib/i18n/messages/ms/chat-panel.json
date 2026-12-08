@@ -412,5 +412,7 @@
 	"window.liveTools": "Alat {done}/{total} selesai",
 	"window.liveOutputTokens": "{tokens} token output",
 	"window.newMessages": "{count, plural, one {Lihat # mesej baharu} other {Lihat # mesej baharu}}",
-	"sources.messageDescription": "Carian, halaman web dan lokasi dokumen yang disemak oleh jawapan ini. Sumber asal dibuka dalam tab baharu."
+	"sources.messageDescription": "Carian, halaman web dan lokasi dokumen yang disemak oleh jawapan ini. Sumber asal dibuka dalam tab baharu.",
+	"input.modelMenu": "Model dan tahap penaakulan",
+	"input.moreModels": "Lebih banyak model"
 }

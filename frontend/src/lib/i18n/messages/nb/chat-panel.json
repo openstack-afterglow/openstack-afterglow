@@ -412,5 +412,7 @@
 	"window.liveTools": "Verktøy {done}/{total} ferdig",
 	"window.liveOutputTokens": "{tokens} utdatatokener",
 	"window.newMessages": "{count, plural, one {Vis # ny melding} other {Vis # nye meldinger}}",
-	"sources.messageDescription": "Søk, nettsider og dokumentplasseringer dette svaret sjekket. Originaler åpnes i en ny fane."
+	"sources.messageDescription": "Søk, nettsider og dokumentplasseringer dette svaret sjekket. Originaler åpnes i en ny fane.",
+	"input.modelMenu": "Modell og resonneringsnivå",
+	"input.moreModels": "Flere modeller"
 }

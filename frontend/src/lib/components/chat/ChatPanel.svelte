@@ -43,6 +43,7 @@
 	import type { ToolActivityItem } from '$lib/api/chatToolActivity';
 	import { conversationSources, messageSources, sourceCount } from '$lib/api/chatSourceIndex';
 	import { tokenUsageFromMessages } from '$lib/api/chatTokenUsage';
+	import { quickModels, readRecentModels, rememberRecentModel } from '$lib/api/chatRecentModels';
 	import { aggregateCitations } from '$lib/api/chatCitations';
 	import { normalizeEffort } from '$lib/api/chatEffort';
 	import { persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
@@ -87,7 +88,6 @@
 	import ChatWindow from './ChatWindow.svelte';
 	import { freshMessageEntrance, type MessageEntrance } from './messageMotion';
 	import ChatInput, { type ComposerCommand } from './ChatInput.svelte';
-	import ModelCapabilityBadges from './ModelCapabilityBadges.svelte';
 	import AgentPicker from './AgentPicker.svelte';
 	import AgentManagerModal from './AgentManagerModal.svelte';
 	import AgentHubModal from './AgentHubModal.svelte';
@@ -413,7 +413,12 @@
 		} catch {
 			/* localStorage 불가 환경 무시 */
 		}
+		recentModelIds = rememberRecentModel(typeof localStorage === 'undefined' ? null : localStorage, model.id);
 	}
+
+	// 입력창 모델 메뉴의 빠른 목록: 현재 모델 → 최근 고른 모델 → 카탈로그 순(준비된 모델만).
+	let recentModelIds = $state<number[]>(typeof localStorage === 'undefined' ? [] : readRecentModels(localStorage));
+	const composerModels = $derived(quickModels(models, selectedModelObj?.id ?? null, recentModelIds, modelBillingReady));
 
 	/** Applies a candidate selection, never keeping a model Lumen would refuse for domain billing. */
 	function selectReadyModel(candidate: AvailableModel | null | undefined) {
@@ -3230,17 +3235,6 @@
 			<header class="head">
 			<div class="head-center">
 				<div class="head-controls">
-					<button
-						type="button"
-						class="model-btn"
-						disabled={streaming || modelLocked}
-						onclick={() => (modelPickerOpen = true)}
-						title={t('panel.model.select')}
-					>
-						<span class="model-btn-name">{modelLabel}</span>
-						<span class="model-btn-caps"><ModelCapabilityBadges caps={selectedModelObj?.capabilities} size="xs" iconsOnly /></span>
-						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-					</button>
 					<AgentPicker
 						{agents}
 						{activeAgent}
@@ -3362,6 +3356,13 @@
 					{projectId}
 					modelCaps={selectedModelObj?.capabilities}
 					reasoningNoneSupported={selectedModelObj?.reasoning_none_supported === true}
+					{modelLabel}
+					quickModels={composerModels}
+					selectedModelId={selectedModelObj?.id ?? null}
+					{modelLocked}
+					isModelSelectable={modelBillingReady}
+					onSelectModel={chooseModel}
+					onMoreModels={() => (modelPickerOpen = true)}
 					{streaming}
 					{contextState}
 					{tokenUsage}
@@ -3450,7 +3451,6 @@
 		border-color: var(--color-line-2);
 	}
 	:global(:root.light) .compact-history-toggle,
-	:global(:root.light) .model-btn,
 	:global(:root.light) .sources-btn {
 		border-color: var(--color-line-2);
 	}
@@ -3691,36 +3691,6 @@
 	.composer-meta :global(.wsp .chev) {
 		margin-left: 0;
 	}
-	.model-btn {
-		display: inline-flex;
-		flex: 1 1 12rem;
-		align-items: center;
-		gap: 0.4rem;
-		min-width: 0;
-		max-width: 20rem;
-		border-radius: 0.6rem;
-		border: 1px solid var(--color-line);
-		background: var(--color-surface-raised);
-		color: var(--color-ink-0);
-		font-size: 0.82rem;
-		font-weight: 600;
-		cursor: pointer;
-		transition: border-color 0.15s, background 0.15s;
-	}
-	.model-btn:hover:not(:disabled) {
-		border-color: var(--color-accent);
-	}
-	.model-btn:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
-	}
-	.model-btn-name {
-		flex: 1 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
 	.temp-btn {
 		display: inline-flex;
 		flex: 0 0 2.35rem;
@@ -3789,13 +3759,6 @@
 		border-color: var(--color-accent);
 		color: var(--color-ink-0);
 	}
-	.model-btn-caps {
-		display: inline-flex;
-		flex: 0 0 auto;
-	}
-	.model-btn-caps :global(.badges) {
-		flex-wrap: nowrap;
-	}
 	.head-controls :global(.agent-picker) {
 		flex: 0 0 auto;
 	}
@@ -3815,14 +3778,6 @@
 		}
 		.head-controls {
 			gap: 0.3rem;
-		}
-		.model-btn {
-			max-width: 11rem;
-			padding: 0.4rem 0.55rem;
-		}
-		/* 능력 배지는 입력창 하단(Vision/Think/Tools)에 이미 표시 — 헤더에선 숨김 */
-		.model-btn-caps {
-			display: none;
 		}
 	}
 	@media (max-width: 767px) {

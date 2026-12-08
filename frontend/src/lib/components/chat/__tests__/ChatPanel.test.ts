@@ -99,6 +99,13 @@ function event(seq: number, type: string, payload: object) {
 	});
 }
 
+
+/** 입력창 모델 메뉴를 열고 "더 많은 모델"로 전체 모델 선택 창을 연다. */
+async function openModelPicker(trigger: HTMLElement) {
+	await fireEvent.click(trigger);
+	await fireEvent.click(await screen.findByRole('menuitem', { name: '더 많은 모델' }));
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	sessionStorage.clear();
@@ -229,7 +236,7 @@ describe('ChatPanel', () => {
 	it('persists the exact provider row and sends it after remount', async () => {
 		loadDuplicateCatalog();
 		const original = render(ChatPanel);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Shared model · Provider A' }));
+		await openModelPicker(await screen.findByRole('button', { name: 'Shared model · Provider A' }));
 		const picker = within(screen.getByRole('dialog'));
 		await fireEvent.click(picker.getByRole('button', { name: /Provider B/ }));
 		await fireEvent.click(picker.getByRole('button', { name: 'Shared model 모델 선택' }));
@@ -262,13 +269,14 @@ describe('ChatPanel', () => {
 			? project === 'project-2' ? pendingModels : Promise.resolve(models)
 			: fallback(path, token, project));
 		render(ChatPanel);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Shared model · Provider A' }));
+		await openModelPicker(await screen.findByRole('button', { name: /^Shared model · Provider A/ }));
 		const picker = within(screen.getByRole('dialog'));
 		await fireEvent.click(picker.getByRole('button', { name: /Provider B/ }));
 		await fireEvent.click(picker.getByRole('button', { name: 'Shared model 모델 선택' }));
 		await fireEvent.click(await screen.findByRole('button', { name: 'Search 웹 검색' }));
-		await fireEvent.click(screen.getByTitle('추론 강도'));
-		await fireEvent.click(screen.getByRole('option', { name: '높음' }));
+		await fireEvent.click(screen.getByTitle('모델 및 추론 강도'));
+		await fireEvent.click(await screen.findByRole('menuitem', { name: /^추론 강도/ }));
+		await fireEvent.click(await screen.findByRole('menuitemradio', { name: '높음' }));
 		const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
 		await fireEvent.input(composer, { target: { value: 'Keep provider B' } });
 
@@ -277,9 +285,9 @@ describe('ChatPanel', () => {
 		setVerifiedLumenActor({ ...get(auth), projectId: 'project-2', token: 'selected-token' });
 		projectSwitching.set(false);
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/chat/models', 'selected-token', 'project-2'));
-		expect(screen.queryByRole('button', { name: 'Shared model · Provider B' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^Shared model · Provider B/ })).toBeNull();
 		resolveProjectModels(models);
-		await screen.findByRole('button', { name: 'Shared model · Provider B' });
+		await screen.findByRole('button', { name: /^Shared model · Provider B/ });
 		expect(screen.getByRole('textbox')).toBe(composer);
 		expect(composer.value).toBe('Keep provider B');
 		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/chat/conversations')).toHaveLength(1);
@@ -305,7 +313,7 @@ describe('ChatPanel', () => {
 		loadDuplicateCatalog();
 		localStorage.setItem('chat:lastModel', 'shared-model');
 		render(ChatPanel);
-		await fireEvent.click(screen.getByTitle('모델 선택'));
+		await openModelPicker(screen.getByTitle('모델 및 추론 강도'));
 		const picker = within(screen.getByRole('dialog'));
 		const choices = await picker.findAllByRole('button', { name: 'Shared model 모델 선택' });
 		expect(choices.every((choice) => choice.getAttribute('aria-pressed') === 'false')).toBe(true);
@@ -327,7 +335,7 @@ describe('ChatPanel', () => {
 	it('defaults to the first domain-billing-ready model and shows unready rows disabled with a reason', async () => {
 		loadBillingCatalog(billingRows);
 		render(ChatPanel);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Model 2' }));
+		await openModelPicker(await screen.findByRole('button', { name: 'Model 2' }));
 		const picker = within(screen.getByRole('dialog'));
 		const unready = picker.getByRole('button', { name: 'Model 1 모델 선택' });
 		expect(unready.getAttribute('aria-disabled')).toBe('true');
@@ -1095,7 +1103,7 @@ describe('ChatPanel', () => {
 		mocks.get.mockImplementation((path: string, ...args: unknown[]) =>
 			path === '/api/v1/chat/models' ? Promise.resolve(catalog) : fallback(path, ...args));
 		render(ChatPanel);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Model 1' }));
+		await openModelPicker(await screen.findByRole('button', { name: 'Model 1' }));
 		catalog = [{ id: 2, model_name: 'new-opaque-id', display_name: 'New model' }, ...catalog];
 		invalidateChatModels();
 		expect(await screen.findByText('New model')).toBeTruthy();
@@ -1139,7 +1147,7 @@ describe('ChatPanel', () => {
 				? Promise.reject(new mocks.ApiError('secret upstream body', 503))
 				: fallback(path, ...args));
 		render(ChatPanel);
-		await fireEvent.click(screen.getByRole('button', { name: /모델/ }));
+		await openModelPicker(screen.getByTitle('모델 및 추론 강도'));
 		expect(await screen.findByText(/HTTP 503/)).toBeTruthy();
 		expect(screen.queryByText(/secret upstream body/)).toBeNull();
 	});
@@ -2215,7 +2223,7 @@ describe('ChatPanel failed-read presentation evidence', () => {
 		const view = render(ChatPanel);
 		try {
 			if (read === 'history') await fireEvent.click(await screen.findByText('읽기 실패 대화'));
-			else if (lifetime === 'visible') await fireEvent.click(await screen.findByTitle('모델 선택'));
+			else if (lifetime === 'visible') await openModelPicker(await screen.findByTitle('모델 및 추론 강도'));
 			await waitFor(() => expect(mocks.get.mock.calls.some(([path]) => isTarget(String(path)))).toBe(true));
 			await collector.flush();
 			const loading = rows.find((row) => row.feature === 'lumen' && row.event_type === 'view.state_changed' && row.payload.state === 'loading' && row.payload.step === (read === 'models' ? 0 : 1));

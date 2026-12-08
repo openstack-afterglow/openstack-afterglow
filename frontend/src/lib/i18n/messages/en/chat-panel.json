@@ -412,5 +412,7 @@
 	"window.liveTools": "Tools {done}/{total} done",
 	"window.liveOutputTokens": "{tokens} output tokens",
 	"window.newMessages": "{count, plural, one {View # new message} other {View # new messages}}",
-	"sources.messageDescription": "Searches, web pages and document locations this answer checked. Originals open in a new tab."
+	"sources.messageDescription": "Searches, web pages and document locations this answer checked. Originals open in a new tab.",
+	"input.modelMenu": "Model and reasoning effort",
+	"input.moreModels": "More models"
 }

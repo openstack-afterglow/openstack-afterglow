@@ -412,5 +412,7 @@
 	"window.liveTools": "ツール {done}/{total} 完了",
 	"window.liveOutputTokens": "出力 {tokens} トークン",
 	"window.newMessages": "新着メッセージ {count}件を表示",
-	"sources.messageDescription": "この回答が確認した検索語・ウェブページ・ドキュメントの位置です。原文は新しいタブで開きます。"
+	"sources.messageDescription": "この回答が確認した検索語・ウェブページ・ドキュメントの位置です。原文は新しいタブで開きます。",
+	"input.modelMenu": "モデルと推論の強さ",
+	"input.moreModels": "その他のモデル"
 }

@@ -8,7 +8,11 @@
 	import ChatWindow from '$lib/components/chat/ChatWindow.svelte';
 	import ChatInput from '$lib/components/chat/ChatInput.svelte';
 	import ChatSourcesPanel from '$lib/components/chat/ChatSourcesPanel.svelte';
-	import ModelCapabilityBadges from '$lib/components/chat/ModelCapabilityBadges.svelte';
+	import AgentPicker from '$lib/components/chat/AgentPicker.svelte';
+	import ModelPickerOverlay from '$lib/components/chat/ModelPickerOverlay.svelte';
+	import { quickModels, readRecentModels, rememberRecentModel } from '$lib/api/chatRecentModels';
+	import { normalizeEffort } from '$lib/api/chatEffort';
+	import type { AvailableModel } from '$lib/api/chatTree';
 	import { conversationSources, messageSources, sourceCount } from '$lib/api/chatSourceIndex';
 	import { tokenUsageFromMessages } from '$lib/api/chatTokenUsage';
 	import type { ChatMessage } from '$lib/api/chatTree';
@@ -35,8 +39,33 @@
 		activityItems?: RunActivityItem[];
 	};
 
-	const modelCaps = { streaming: true, reasoning: true, tool_call: true, web_search: true, web_fetch: true, attachment: true, mcp: true };
-	const models = [{ model_name: 'claude-sonnet', display_name: 'Claude Sonnet', capabilities: modelCaps }] as never[];
+	const baseCaps = { streaming: true, reasoning: true, tool_call: true, web_search: true, web_fetch: true, attachment: true, mcp: true };
+	const effortCaps = (values: string[]) => ({ ...baseCaps, reasoning_options: [{ type: 'effort', values }] });
+	function row(id: number, model_name: string, display_name: string, provider: string, values: string[] | null, sort_order: number): AvailableModel {
+		return {
+			id, model_name, display_name, provider, api_provider: provider, provider_id: provider === 'anthropic' ? 1 : 2, provider_type: 'openai',
+			provider_sort_order: provider === 'anthropic' ? 0 : 1, sort_order, context_limit: 200000,
+			capabilities: values ? effortCaps(values) : { ...baseCaps, reasoning: false }
+		} as unknown as AvailableModel;
+	}
+	const models: AvailableModel[] = [
+		row(1, 'claude-sonnet', 'Claude Sonnet', 'anthropic', ['low', 'medium', 'high'], 0),
+		row(2, 'claude-opus', 'Claude Opus', 'anthropic', ['low', 'medium', 'high', 'max'], 1),
+		row(3, 'claude-haiku', 'Claude Haiku', 'anthropic', null, 2),
+		row(4, 'gpt-5', 'GPT-5', 'openai', ['low', 'medium', 'high'], 0),
+		row(5, 'gpt-5-mini', 'GPT-5 mini', 'openai', ['low', 'medium', 'high'], 1)
+	];
+	let selectedModelId = $state(1);
+	let modelPickerOpen = $state(false);
+	let recentModelIds = $state<number[]>(typeof localStorage === 'undefined' ? [] : readRecentModels(localStorage));
+	const selectedModel = $derived(models.find((model) => model.id === selectedModelId) ?? models[0]);
+	const modelCaps = $derived(selectedModel.capabilities);
+	const composerModels = $derived(quickModels(models, selectedModelId, recentModelIds, () => true));
+	function chooseModel(model: AvailableModel) {
+		selectedModelId = model.id;
+		recentModelIds = rememberRecentModel(typeof localStorage === 'undefined' ? null : localStorage, model.id);
+		effort = normalizeEffort(effort, model.capabilities, false);
+	}
 
 	let messages = $state<DisplayMessage[]>([userQuestion, firstAnswer, followUp]);
 	let streaming = $state(false);
@@ -49,7 +78,7 @@
 	let sidebarOpen = $state(typeof window === 'undefined' || window.matchMedia('(min-width: 1024px)').matches);
 	let input = $state('');
 	let light = $state(false);
-	let effort = $state<string | null>('auto');
+	let effort = $state<string | null>('medium');
 	let searchEnabled = $state(true);
 	let timers: number[] = [];
 
@@ -220,11 +249,7 @@
 			<header class="head">
 				<div class="head-center">
 					<div class="head-controls">
-						<button type="button" class="model-btn" disabled={streaming} title={t('panel.model.select')}>
-							<span class="model-btn-name">Claude Sonnet</span>
-							<span class="model-btn-caps"><ModelCapabilityBadges caps={modelCaps} size="xs" iconsOnly /></span>
-							<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						</button>
+						<AgentPicker agents={[]} activeAgent={null} disabled={streaming} onBind={() => {}} onUnbind={() => {}} onManage={() => {}} onHub={() => {}} />
 					</div>
 				</div>
 				<div class="head-right">
@@ -257,6 +282,11 @@
 						bind:searchEnabled
 						{streaming}
 						{modelCaps}
+						modelLabel={selectedModel.display_name}
+						quickModels={composerModels}
+						{selectedModelId}
+						onSelectModel={chooseModel}
+						onMoreModels={() => (modelPickerOpen = true)}
 						contextState={context}
 						hasContextScope
 						{tokenUsage}
@@ -270,6 +300,14 @@
 		</section>
 	</div>
 </div>
+
+<ModelPickerOverlay
+	open={modelPickerOpen}
+	{models}
+	value={selectedModelId}
+	onSelect={chooseModel}
+	onClose={() => (modelPickerOpen = false)}
+/>
 
 <ChatSourcesPanel
 	open={sourcesOpen}
@@ -422,32 +460,6 @@
 		gap: 0.5rem;
 		min-width: 0;
 	}
-	.model-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4rem;
-		min-width: 0;
-		max-width: 20rem;
-		min-height: 2.75rem;
-		padding: 0.3rem 0.7rem;
-		border-radius: 0.6rem;
-		border: 1px solid var(--color-line);
-		background: var(--color-surface-raised);
-		color: var(--color-ink-0);
-		font-size: 0.82rem;
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.model-btn:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
-	}
-	.model-btn-caps {
-		display: inline-flex;
-	}
-	@media (max-width: 640px) {
-		.model-btn-caps { display: none; }
-	}
 	.head-right {
 		display: flex;
 		align-items: center;
@@ -485,7 +497,7 @@
 		width: 100%;
 	}
 	.chat-workspace :global(.composer) {
-		width: min(100%, 54rem);
+		width: min(100%, var(--app-content-max-width));
 		margin-inline: auto;
 	}
 	@media (max-width: 767px) {

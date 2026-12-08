@@ -21,6 +21,8 @@
 	} from '$lib/api/chatAttachments';
 	import { toast } from '$lib/stores/toast';
 	import ModelCapabilityBadges from './ModelCapabilityBadges.svelte';
+	import ComposerModelMenu from './ComposerModelMenu.svelte';
+	import type { AvailableModel } from '$lib/api/chatTree';
 	import UsageRing from '$lib/components/ui/UsageRing.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -58,6 +60,14 @@
 		modelCaps?: ModelCapabilities | null;
 		/** Lumen `reasoning_none_supported` — true일 때만 effort "없음"을 노출. */
 		reasoningNoneSupported?: boolean;
+		/** 입력창 오른쪽 아래 모델·강도 메뉴. onSelectModel 이 있으면 강도 버튼 대신 이 메뉴를 쓴다. */
+		modelLabel?: string;
+		quickModels?: AvailableModel[];
+		selectedModelId?: number | null;
+		modelLocked?: boolean;
+		isModelSelectable?: (model: AvailableModel) => boolean;
+		onSelectModel?: (model: AvailableModel) => void;
+		onMoreModels?: () => void;
 		searchEnabled?: boolean;
 	/** 선택된 thinking effort(auto=provider 기본, none=명시적 비활성). */
 	effort?: string | null;
@@ -100,6 +110,13 @@
 		placeholder,
 		modelCaps = null,
 		reasoningNoneSupported = false,
+		modelLabel = '',
+		quickModels = [],
+		selectedModelId = null,
+		modelLocked = false,
+		isModelSelectable,
+		onSelectModel,
+		onMoreModels,
 		searchEnabled = $bindable(false),
 		effort = $bindable(null),
 		attachments = $bindable([]),
@@ -728,7 +745,7 @@
 			}}
 		></textarea>
 
-		<div class="toolbar">
+		<div class="toolbar" class:with-model-menu={Boolean(onSelectModel)}>
 			<div class="tb-left">
 				<div class="plus" title={!hasPlus ? attachmentUnavailableReason : undefined}>
 					<button
@@ -875,7 +892,21 @@
 					</div>
 				{/if}
 
-				{#if showEffort}
+				{#if onSelectModel}
+					<ComposerModelMenu
+						label={modelLabel}
+						models={quickModels}
+						selectedId={selectedModelId}
+						{effort}
+						{effortOptions}
+						{modelLocked}
+						{streaming}
+						isSelectable={isModelSelectable}
+						{onSelectModel}
+						onEffort={(value) => (effort = value)}
+						onMoreModels={() => onMoreModels?.()}
+					/>
+				{:else if showEffort}
 					<div class="effort">
 						<button
 							type="button"
@@ -1509,6 +1540,10 @@
 		}
 		/* 좁은 폭에서는 능력 배지를 아이콘만 보인다(이름은 title 로 남는다). */
 		.tb-left :global(.badges .label) {
+			display: none;
+		}
+		/* 모델 메뉴가 있으면 모바일에서는 배지를 숨긴다 — 모델 이름·강도가 그 자리를 쓴다. */
+		.toolbar.with-model-menu .tb-left :global(.badges) {
 			display: none;
 		}
 		.tb-left :global(.badges) {
