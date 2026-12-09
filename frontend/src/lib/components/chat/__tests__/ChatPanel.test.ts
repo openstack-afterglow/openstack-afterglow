@@ -233,6 +233,50 @@ describe('ChatPanel', () => {
 			? Promise.resolve(duplicateRows) : fallback(path, ...rest));
 	}
 
+	const tierRows = [
+		{ id: 1, provider_id: 11, provider: 'Provider A', model_name: 'model-1', display_name: 'Model 1', tiers: [{ tier: 'default', position: 2 }, { tier: 'smol', position: 1 }] },
+		{ id: 2, provider_id: 11, provider: 'Provider A', model_name: 'model-2', display_name: 'Model 2', tiers: [{ tier: 'default', position: 1 }] }
+	];
+
+	it('starts on the default tier primary and sends the tier so its chain is the fallback', async () => {
+		loadBillingCatalog(tierRows);
+		render(ChatPanel);
+		await screen.findByRole('button', { name: 'Model 2' });
+		mocks.post.mockResolvedValue({ id: 'tier-conversation', model_name: 'model-2', workspace_id: null });
+		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Use the default tier' } });
+		await fireEvent.click(screen.getByRole('button', { name: '전송' }));
+		await waitFor(() => expect(mocks.createRun.mock.calls[0]?.[1]).toMatchObject({
+			model_id: 'model-2', model_row_id: 2, features: { model_tier: 'default' }
+		}));
+	});
+
+	it('selecting a tier switches to its primary and sends that tier', async () => {
+		loadBillingCatalog(tierRows);
+		render(ChatPanel);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Model 2' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: /소형/ }));
+		await screen.findByRole('button', { name: 'Model 1' });
+		expect(localStorage.getItem('chat:lastTier')).toBe('smol');
+		mocks.post.mockResolvedValue({ id: 'smol-conversation', model_name: 'model-1', workspace_id: null });
+		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Use the small tier' } });
+		await fireEvent.click(screen.getByRole('button', { name: '전송' }));
+		await waitFor(() => expect(mocks.createRun.mock.calls[0]?.[1]).toMatchObject({ model_row_id: 1, features: { model_tier: 'smol' } }));
+	});
+
+	it('picking a model by name drops the tier so no fallback chain is sent', async () => {
+		localStorage.setItem('chat:lastTier', 'default');
+		loadBillingCatalog(tierRows);
+		render(ChatPanel);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Model 2' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Model 1' }));
+		expect(localStorage.getItem('chat:lastTier')).toBeNull();
+		mocks.post.mockResolvedValue({ id: 'named-conversation', model_name: 'model-1', workspace_id: null });
+		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Use the named model' } });
+		await fireEvent.click(screen.getByRole('button', { name: '전송' }));
+		await waitFor(() => expect(mocks.createRun.mock.calls[0]?.[1]).toMatchObject({ model_row_id: 1 }));
+		expect(mocks.createRun.mock.calls[0][1].features.model_tier).toBeUndefined();
+	});
+
 	it('persists the exact provider row and sends it after remount', async () => {
 		loadDuplicateCatalog();
 		const original = render(ChatPanel);

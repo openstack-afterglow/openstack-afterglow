@@ -73,4 +73,20 @@ describe('ComposerModelMenu', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Opus 5.5' }));
 		expect(screen.queryByRole('menuitem', { name: /추론 강도/ })).toBeNull();
 	});
+
+	it('lists tiers with their primary model, checks the active tier and selects a tier without a model pick', async () => {
+		const tiers = [{ tier: 'default' as const, primary: models[0] }, { tier: 'smol' as const, primary: models[2] }];
+		const onSelectTier = vi.fn();
+		const { props } = setup({ tiers, selectedTier: 'default', onSelectTier });
+		await fireEvent.click(screen.getByRole('button', { name: 'Opus 5.5 중간' }));
+		expect(screen.getByRole('menuitemradio', { name: /기본/ }).getAttribute('aria-checked')).toBe('true');
+		const small = screen.getByRole('menuitemradio', { name: /소형/ });
+		expect(small.getAttribute('aria-checked')).toBe('false');
+		expect(small.textContent).toContain('Sonnet 5.5');
+		// A tier choice is the selection, so the same model listed below is not checked as a plain pick.
+		expect(screen.getAllByRole('menuitemradio', { name: /Opus 5.5/ }).filter((item) => item.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+		await fireEvent.click(small);
+		expect(onSelectTier).toHaveBeenCalledWith('smol');
+		expect(props.onSelectModel).not.toHaveBeenCalled();
+	});
 });

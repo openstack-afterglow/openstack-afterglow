@@ -23,6 +23,7 @@
 	import ModelCapabilityBadges from './ModelCapabilityBadges.svelte';
 	import ComposerModelMenu from './ComposerModelMenu.svelte';
 	import type { AvailableModel } from '$lib/api/chatTree';
+	import type { ModelTier } from '$lib/api/modelTiers';
 	import UsageRing from '$lib/components/ui/UsageRing.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -64,6 +65,9 @@
 		modelLabel?: string;
 		quickModels?: AvailableModel[];
 		selectedModelId?: number | null;
+		tierOptions?: { tier: ModelTier; primary: AvailableModel }[];
+		selectedTier?: ModelTier | null;
+		onSelectTier?: (tier: ModelTier) => void;
 		modelLocked?: boolean;
 		isModelSelectable?: (model: AvailableModel) => boolean;
 		onSelectModel?: (model: AvailableModel) => void;
@@ -113,6 +117,9 @@
 		modelLabel = '',
 		quickModels = [],
 		selectedModelId = null,
+		tierOptions = [],
+		selectedTier = null,
+		onSelectTier,
 		modelLocked = false,
 		isModelSelectable,
 		onSelectModel,
@@ -897,6 +904,9 @@
 						label={modelLabel}
 						models={quickModels}
 						selectedId={selectedModelId}
+						tiers={tierOptions}
+						{selectedTier}
+						{onSelectTier}
 						{effort}
 						{effortOptions}
 						{modelLocked}

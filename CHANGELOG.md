@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 채팅 모델 추천(순위·기본 모델·fallback group)을 모델 등급으로 대체했다. 관리자가 `exp`(전문)·`slow`(고급)·`default`(기본)·`smol`(소형) 등급마다 순서 있는 fallback 체인을 정하고, 검색·이미지·TTS·STT·실시간·임베딩·결정 역할마다 해당 종류에서 기본 모델을 고른다. 작성창 메뉴에서 등급을 고를 수 있고 등급의 나머지 모델이 출력 시작 전 실행 오류의 fallback이 된다. Lumen의 모델 등급 API(migration 043)가 필요하며, 1.36.0과 함께 배포된 Lumen 0.6.22의 추천 API와는 호환되지 않으므로 두 서비스를 함께 배포해야 한다.
+- Replaced chat model recommendations (rank, default model, fallback group) with model tiers. Administrators set an ordered fallback chain for each of `exp` (specialist), `slow` (advanced), `default` and `smol` (small) and pick one default model per search, image, TTS, STT, realtime, embedding and decision role from models of that kind. The composer menu offers the tiers, and the rest of a tier's chain is the pre-output execution fallback. This requires Lumen's model tier API (migration 043) and is not compatible with the Lumen 0.6.22 recommendation API, so both services must ship together.
+
 ## [1.36.0] - 2026-12-09 (UTC)
 
 ### Added

@@ -47,6 +47,7 @@
 	import { aggregateCitations } from '$lib/api/chatCitations';
 	import { normalizeEffort } from '$lib/api/chatEffort';
 	import { defaultChatModel, persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
+	import { availableTiers, persistTier, readStoredTier, tierPosition, tierPrimary, type ModelTier } from '$lib/api/modelTiers';
 	import {
 		agentModelBlockedMessage,
 		domainBillingAdmissionMessage,
@@ -200,6 +201,8 @@
 	let modelsError = $state('');
 	let modelRequestGeneration = 0;
 	let selectedModelId = $state<number | null>(null);
+	/** Administrator tier chosen in the model menu; its chain is the run's pre-output fallback. */
+	let selectedTier = $state<ModelTier | null>(null);
 	/** Explains why a remembered or conversation model was replaced (domain billing not ready). */
 	let modelNotice = $state<string | null>(null);
 	let effort = $state('auto'); // auto=provider 기본, none=명시적 비활성.
@@ -270,6 +273,7 @@
 			features.web_search.mode = 'native';
 			features.web_search.provider_id = null;
 		}
+		if (model && selectedTier && tierPosition(model, selectedTier) !== null) features.model_tier = selectedTier;
 		features.tool_policy.enabled_tool_ids =
 			selectedToolIds === null ? null : selectedToolIds.map(String);
 		features.tool_policy.enabled_mcp_ids = selectedMcpIds;
@@ -404,12 +408,16 @@
 		if (normalized !== effort) effort = normalized;
 	});
 
-	function chooseModel(model: AvailableModel) {
+	function chooseModel(model: AvailableModel, tier: ModelTier | null = null) {
 		if (!modelBillingReady(model)) return;
 		selectedModelId = model.id;
+		selectedTier = tier;
 		modelNotice = null;
 		try {
-			if (typeof localStorage !== 'undefined') persistChatModel(localStorage, model.id);
+			if (typeof localStorage !== 'undefined') {
+				persistChatModel(localStorage, model.id);
+				persistTier(localStorage, tier);
+			}
 		} catch {
 			/* localStorage 불가 환경 무시 */
 		}
@@ -419,6 +427,12 @@
 	// 입력창 모델 메뉴의 빠른 목록: 현재 모델 → 최근 고른 모델 → 카탈로그 순(준비된 모델만).
 	let recentModelIds = $state<number[]>(typeof localStorage === 'undefined' ? [] : readRecentModels(localStorage));
 	const composerModels = $derived(quickModels(models, selectedModelObj?.id ?? null, recentModelIds, modelBillingReady));
+	const tierOptions = $derived(availableTiers(models, modelBillingReady));
+
+	function chooseTier(tier: ModelTier) {
+		const primary = tierPrimary(models, tier, modelBillingReady);
+		if (primary) chooseModel(primary, tier);
+	}
 
 	/** Applies a candidate selection, never keeping a model Lumen would refuse for domain billing. */
 	function selectReadyModel(candidate: AvailableModel | null | undefined) {
@@ -1241,6 +1255,9 @@
 					// Browser storage is optional.
 				}
 				selectReadyModel(saved === undefined ? defaultChatModel(models, modelBillingReady) : saved);
+				const restoredModel = resolveCatalogModel(models, selectedModelId);
+				const storedTier = saved === undefined ? 'default' : typeof localStorage === 'undefined' ? null : readStoredTier(localStorage);
+				selectedTier = restoredModel && storedTier && tierPosition(restoredModel, storedTier) !== null ? storedTier : null;
 				syncSelectedModel();
 			} else if (!modelBillingReady(selected)) {
 				selectReadyModel(selected);
@@ -1580,7 +1597,10 @@
 		allMessages = [];
 		activeConvId = conv.id;
 		if (historyOwner) saveActiveConversationId(historyOwner, conv.id);
-		if (conv.model_name) selectedModelId = resolveCatalogModel(models, null, conv.model_name)?.id ?? null;
+		if (conv.model_name) {
+			selectedModelId = resolveCatalogModel(models, null, conv.model_name)?.id ?? null;
+			selectedTier = null;
+		}
 		error = null;
 		contextError = null;
 		contextPhase = 'ready';
@@ -3359,9 +3379,12 @@
 					{modelLabel}
 					quickModels={composerModels}
 					selectedModelId={selectedModelObj?.id ?? null}
+					{tierOptions}
+					{selectedTier}
+					onSelectTier={chooseTier}
 					{modelLocked}
 					isModelSelectable={modelBillingReady}
-					onSelectModel={chooseModel}
+					onSelectModel={(model) => chooseModel(model)}
 					onMoreModels={() => (modelPickerOpen = true)}
 					{streaming}
 					{contextState}
@@ -3425,7 +3448,7 @@
 	open={modelPickerOpen}
 	{models}
 	value={selectedModelObj?.id ?? null}
-	onSelect={chooseModel}
+	onSelect={(model) => chooseModel(model)}
 	onClose={() => (modelPickerOpen = false)}
 	onRefresh={() => void loadModels()}
 	refreshing={modelsRefreshing}

@@ -414,5 +414,9 @@
 	"window.newMessages": "{count, plural, one {Xem # tin nhắn mới} other {Xem # tin nhắn mới}}",
 	"sources.messageDescription": "Các tìm kiếm, trang web và vị trí tài liệu mà câu trả lời này đã kiểm tra. Bản gốc mở trong tab mới.",
 	"input.modelMenu": "Mô hình và mức suy luận",
-	"input.moreModels": "Thêm mô hình"
+	"input.moreModels": "Thêm mô hình",
+	"input.tier.exp": "Chuyên sâu",
+	"input.tier.slow": "Nâng cao",
+	"input.tier.default": "Mặc định",
+	"input.tier.smol": "Nhỏ"
 }

@@ -17,7 +17,7 @@ Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 �
 Decisions BFF는 Lumen 서비스 권한을 확인한 뒤에만 본문을 읽는다. 20 MiB를 초과하는 `Content-Length`는 즉시 413으로 응답하며, 길이를 알 수 없는 스트림에도 실제 바이트 제한을 적용한다. BFF의 upstream 읽기 타임아웃은 125초, Studio의 요청 기한은 150초다. Decision 전용 목록 장애는 기존 OpenAI 모델을 숨기지 않으며, Gemini capability 조회의 422는 Lumen 업데이트 필요 상태로 표시한다.
 
 **공급자별 모델 식별 — source/local:** 채팅·에이전트·Studio 선택기는 `/api/v1/chat/models`의 종류별 레코드를 공급자 ID로 묶고 모델 레코드 ID로 선택한다. 채팅은 `chat:lastModelId`를 저장하고 기존 이름이 하나의 행에만 일치할 때만 이관한다. 새 dashboard 실행은 기존 모델 선택자와 `model_row_id`를 함께 전송한다. 임베딩은 기존 정수 `model_id`를 유지한다. 이전 실행 재시도에서 `model_row_id`는 불변 실행 스냅샷을 확인하는 값이며, 현재 선택으로 경로를 바꾸지 않는다. Lumen이 모델·기능·단가·권한을 검증하며 Afterglow에는 새 레지스트리나 DB 스키마가 없다.
-**Lumen 채팅 모델 추천 — source/local:** Lumen이 `recommend_rank`, `is_default_chat`, `fallback_group`과 관리자 전용 `GET|PUT /api/v1/chat/admin/model-recommendations`을 소유한다. Afterglow 관리 화면에서 순위·기본 모델·동급 fallback group을 설정한다. 저장된 사용자의 유효한 선택을 우선하고, 없으면 관리자가 정한 기본 모델, 이어 준비된 첫 추천 모델을 사용한다. 추론 강도 기본값은 `auto`다. Lumen 내구성 실행은 응답/도구 출력 전에만 같은 그룹의 허용된 모델로 전환하며 journal과 이력에 fallback·실제 `message.model_name`을 기록하되 최초 `execution.model_row_id`를 보존한다. `ExecutionTimeline`은 펼친 이력을 최대 `min(18rem, 50vh)` 높이의 내부 스크롤 영역으로 제한한다. Lumen 변경은 별도 worktree에 있으며 공유 checkout 통합·배포는 완료되지 않았다.
+**Lumen 채팅 모델 등급 — source/local:** Lumen이 관리자 전용 `GET|PUT /api/v1/chat/admin/model-tiers`와 모델 응답의 `tiers`·`role_defaults`를 소유한다(migration 043). 관리 화면(`ModelTiersSettings`)에서 `exp`(전문)·`slow`(고급)·`default`(기본)·`smol`(소형) 네 등급을 각각 순서 있는 모델 체인으로 정하고, 검색·이미지·TTS·STT·실시간·임베딩·결정 역할마다 해당 종류의 기본 모델 하나를 정한다. 체인의 첫 모델이 등급의 주 모델이고 나머지는 fallback이며, 한 모델이 여러 등급에 들어갈 수 있다. 역할 기본 모델은 같은 종류(검색은 웹 검색 가능한 텍스트 모델)에서만 고른다. 작성창 메뉴는 사용 가능한 주 모델이 있는 등급을 먼저 보여 주고, 등급을 고르면 그 주 모델을 선택하며 요청에 `features.model_tier`를 싣는다. 모델을 이름으로 직접 고르면 등급을 해제하고 fallback 없이 실행한다. 저장된 사용자의 유효한 선택을 우선하고, 없으면 `default` 등급의 사용 가능한 첫 모델을 쓴다. 추론 강도 기본값은 `auto`다. Lumen 내구성 실행은 응답/도구 출력 전에만 같은 등급 체인의 다음 모델로 전환하며 journal과 이력에 fallback·실제 `message.model_name`을 기록하되 최초 `execution.model_row_id`를 보존한다. `ExecutionTimeline`은 펼친 이력을 최대 `min(18rem, 50vh)` 높이의 내부 스크롤 영역으로 제한한다. Lumen 변경은 별도 worktree에 있으며 공유 checkout 통합·배포는 완료되지 않았다.
 
 **MCP 카탈로그·관리형 도구 선택 — source/local:** `ChatExtensionsManager`가 기존 설정/도구 경로에 `ChatMcpGallery`를 넣는다. 브라우저 `/api/v1/chat/*`는 기존 caller-token BFF로 Lumen `/v1/*`에 전달하며, 조직 연결 관리 권한·구성원 여부는 매 요청 Lumen이 다시 판정한다. 인증 없는 실제 OAuth callback은 generic proxy보다 먼저 mount되고 no-store를 적용한다. 채팅의 관리형 도구 선택은 사용자·범위별 선호로 저장되고, 실행 요청에는 정확한 sandbox 도구 이름만 실어 원격 MCP ID와 섞지 않는다. 오래된 admission 응답은 generation fence로 버린다.
 
@@ -2396,9 +2396,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "652285c39496360c8a5e5599634543d0df92ace8e2ea60bc0679e253e2293c42",
-  "reviewed_at": "2026-12-09T16:06:07Z",
-  "summary": "1.36.0 rollout evidence recorded in the archived release OpenSpec; no source or architecture change"
+  "source_sha256": "05ada7de746a8dacf2fcde774c6b8f4bfae9b35eaa8437beebba83c38889a802",
+  "reviewed_at": "2026-12-09T17:24:04Z",
+  "summary": "Chat model tiers: admin tier chains and role defaults, composer tier menu, features.model_tier, tutorial mock; replaces model recommendations"
 }
 ```
 <!-- architecture-review:end -->

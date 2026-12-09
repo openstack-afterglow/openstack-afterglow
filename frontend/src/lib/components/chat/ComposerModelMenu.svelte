@@ -3,6 +3,7 @@
 	import { t } from '$lib/i18n/ns/chat-panel';
 	import { effortLabel } from '$lib/api/chatEffort';
 	import type { AvailableModel } from '$lib/api/chatTree';
+	import type { ModelTier } from '$lib/api/modelTiers';
 
 	/**
 	 * 입력창 오른쪽 아래의 모델·추론 강도 메뉴.
@@ -14,6 +15,10 @@
 		/** 빠른 선택 모델(현재 모델 포함, 최대 4개). */
 		models: AvailableModel[];
 		selectedId: number | null;
+		/** Administrator tiers that currently have a usable model, each with the model it resolves to. */
+		tiers?: { tier: ModelTier; primary: AvailableModel }[];
+		selectedTier?: ModelTier | null;
+		onSelectTier?: (tier: ModelTier) => void;
 		effort: string | null;
 		effortOptions: string[];
 		/** 에이전트가 모델을 고정한 경우 — 강도만 바꿀 수 있다. */
@@ -29,6 +34,9 @@
 		label,
 		models,
 		selectedId,
+		tiers = [],
+		selectedTier = null,
+		onSelectTier,
 		effort,
 		effortOptions,
 		modelLocked = false,
@@ -79,6 +87,12 @@
 	function pickModel(model: AvailableModel) {
 		if (modelDisabled || !isSelectable(model)) return;
 		onSelectModel(model);
+		close();
+	}
+
+	function pickTier(tier: ModelTier) {
+		if (modelDisabled) return;
+		onSelectTier?.(tier);
 		close();
 	}
 
@@ -158,8 +172,28 @@
 				{#if modelLocked}
 					<p class="hint">{t('panel.model.agentControls')}</p>
 				{/if}
+				{#if tiers.length && onSelectTier}
+					{#each tiers as entry (entry.tier)}
+						{@const tierSelected = entry.tier === selectedTier}
+						<button
+							type="button"
+							class="item"
+							role="menuitemradio"
+							aria-checked={tierSelected}
+							disabled={!tierSelected && (modelDisabled || !isSelectable(entry.primary))}
+							onclick={() => (tierSelected ? close() : pickTier(entry.tier))}
+						>
+							<span class="item-label">{t(`input.tier.${entry.tier}`)}</span>
+							<span class="value">{entry.primary.display_name || entry.primary.model_name}</span>
+							{#if tierSelected}
+								<svg class="check" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M20 6L9 17l-5-5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+							{/if}
+						</button>
+					{/each}
+					<div class="sep" role="separator"></div>
+				{/if}
 				{#each models as model, index (model.id)}
-					{@const selected = model.id === selectedId}
+					{@const selected = model.id === selectedId && selectedTier === null}
 					<button
 						type="button"
 						class="item"
