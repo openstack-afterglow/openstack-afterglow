@@ -10,7 +10,11 @@
 - [x] Docs: `deploy/kolla/README.md`, `ARCHITECTURE.md` (restamp), `CHANGELOG.md`.
 - [x] `npm run test:gate`, commit and push to `dev` (`b67ef7fc`; `--models` allow-list follow-up in the next commit).
 - [x] Root causes of the two creation failures found (below) and the 15-creation test repeated: 15/15.
-- [ ] Production flavor change limited to the models whose creation was verified (`10de:1b06`, `10de:2487`): refresh preflight, `apply --models` with backup, verify with a real VM on each edited flavor.
+- [x] Production flavor change limited to the models whose creation was verified (`10de:1b06`, `10de:2487`): preflight refreshed (12 hosts, `failed=0 changed=0`), `apply --models 10de:1b06 10de:2487` updated 11 manual flavors (1080 Ti x1/x2: 7, RTX 3060 x1/x2: 4) after writing the backup, read-back matched, re-plan shows no `would_update`. Real VMs from the edited flavors `gpu.1080ti_4c_8g`, `gpu.1080tix2_8c_16g`, `gpu.3060_8c_16g` and `gpu.3060x2_8c_32g` (scheduler-chosen hosts) all passed: one or two function-0 hostdevs, matching VGA count, no audio function, `nvidia-smi` lists every GPU.
+- [ ] Administrator saves the flavor-automation profile without audio entries so reconciliation publishes GPU-only managed flavors (62 managed flavors of the two verified models).
+- [ ] Not ready, left unchanged: RTX 3090 Ti (`10de:2203`, compute5), RTX 3090 (`10de:2204`, compute11 and 13), RTX 3060 LHR (`10de:2504`, compute10), RTX 4090 (`10de:2684`, compute6) need the IOMMU play and a reboot first. TITAN X (`10de:1b00`) and RTX 2000 Ada (`10de:28b0`) are ready but their guest creation has not been verified.
+
+Rollback of the manual flavors: `gpu_flavor_audio_alias.py restore --backup /etc/kolla/afterglow-release-backups/gpu-alias-20261209/flavors.json` on the deploy host.
 
 ## Evidence
 
