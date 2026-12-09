@@ -340,7 +340,13 @@ def _check_scope(project_id, token_info):
 
 
 async def _domain_access(
-    project_id, token_info, domain_management=False, user_id=None, *, _allow_native_admin_removal=False
+    project_id,
+    token_info,
+    domain_management=False,
+    user_id=None,
+    *,
+    _allow_native_admin_removal=False,
+    _additive_only=False,
 ):
     """Resolve object boundaries and explicit live domain authority, never token claims."""
     from app.services.domain_scope import assert_domain_resource, domain_context
@@ -382,6 +388,7 @@ async def _domain_access(
             domain_id,
             credentials=False,
             membership_project_id=project_id if _allow_native_admin_removal else None,
+            additive_only=_additive_only,
         ):
             raise HTTPException(status_code=403, detail="Privileged accounts are read-only in domain IAM")
     return True
@@ -677,6 +684,7 @@ async def replace_member_roles(
                 domain_management,
                 user_id,
                 _allow_native_admin_removal=admin_only_removal,
+                _additive_only=not (current - desired),
             )
         for rid in desired - current:
             await _provider_call(domain_projects.assert_manager_assignment, project_id, rid, catalog=catalog, ks=ks)
@@ -906,11 +914,13 @@ async def _eligible_user(ks, domain_id, user_id):
 
 
 async def eligible_project_users(project_id, token_info):
+    """Return enabled, non-system members of this domain's Default project."""
     authority = await _domain_access(project_id, token_info)
     ks = await _provider_call(keystone._get_admin_ks_client)
     catalog = await _provider_call(identity_roles._trusted_catalog)
     effective = await _provider_call(_assignment_rows, ks, project_id, effective=True)
     _authorize(project_id, token_info, effective, catalog, domain_authority=authority)
+    from app.services import domain_projects
     from app.services.domain_iam import directory_users
     from app.services.domain_scope import resolve_domain
 
@@ -919,6 +929,13 @@ async def eligible_project_users(project_id, token_info):
         users = [await _provider_call(ks.users.get, token_info["user_id"])]
     else:
         users = await directory_users(token_info["domain_id"])
+        default = await _provider_call(domain_projects.default_project, token_info["domain_id"], ks=ks)
+        if default is None:
+            users = []
+        else:
+            default_rows = await _provider_call(domain_projects._effective, ks, default["id"], catalog)
+            default_members = {_principal(row, "user") for row in default_rows}
+            users = [user for user in users if identity_roles._field(user, "id") in default_members]
     return [
         {
             "id": identity_roles._field(user, "id"),

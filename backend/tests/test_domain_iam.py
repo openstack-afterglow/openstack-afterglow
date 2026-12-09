@@ -607,6 +607,43 @@ async def test_native_admin_removal_exception_preserves_other_privileged_identit
 
 
 @pytest.mark.asyncio
+async def test_domain_manager_may_add_project_grants_to_system_admin(directory):
+    # Grants-only edits give a system administrator nothing it lacks and leave
+    # every existing grant intact; removals keep the full guard (test above).
+    directory.system_admins.add("member")
+    result = await project_service.replace_member_roles(
+        PROJECT, "member", [rid("project_member"), rid("project_admin")], manager(), domain_management=True
+    )
+    assert rid("project_admin") in result["direct_role_ids"]
+    assert ("grant", "member", rid("project_admin")) in directory.calls
+    assert not [call for call in directory.calls if call[0] == "revoke"]
+
+
+@pytest.mark.asyncio
+async def test_system_admin_listed_in_effective_assignments_is_still_additive_only(directory):
+    # Live Keystone may include the system admin grant in the effective view.
+    directory.system_admins.add("member")
+    listing = directory.ks.role_assignments.list
+
+    def effective(*args, **kwargs):
+        rows = list(listing(*args, **kwargs))
+        if kwargs.get("effective") and kwargs.get("user") == "member":
+            rows.append({"user": {"id": "member"}, "role": {"id": rid("admin")}, "scope": {"system": {"all": True}}})
+        return rows
+
+    directory.ks.role_assignments.list = effective
+    result = await project_service.replace_member_roles(
+        PROJECT, "member", [rid("project_member"), rid("project_admin")], manager(), domain_management=True
+    )
+    assert rid("project_admin") in result["direct_role_ids"]
+    with pytest.raises(HTTPException) as denied:
+        await project_service.replace_member_roles(
+            PROJECT, "member", [rid("project_admin")], manager(), domain_management=True
+        )
+    assert denied.value.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_privileged_domain_manager_may_raise_own_project_grade(directory):
     # A system administrator who manages this domain was read-only to themselves.
     # Self-edits grant nothing to another account; native admin stays removal-only.

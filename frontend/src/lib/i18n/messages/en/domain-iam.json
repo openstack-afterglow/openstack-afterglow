@@ -87,6 +87,7 @@
 	"inviteHelp": "Invitations are created only after email delivery succeeds. Existing accounts accept using their original home-domain identity; passwords and home domains stay unchanged. Without an additional project, the user still receives reader access to this domain's Default.",
 	"inviteSent": "Invitation email sent.",
 	"selectRoles": "Choose invitation roles",
+	"inviteToDomain": "Invite to domain",
 	"sendInvite": "Send invitation email",
 	"expires": "Expires",
 	"revoke": "Revoke invitation",

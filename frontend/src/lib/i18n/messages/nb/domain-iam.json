@@ -87,6 +87,7 @@
 	"inviteHelp": "Invitasjoner opprettes først etter at e-posten er sendt. Eksisterende kontoer godtar med sin opprinnelige identitet fra hjemdomenet. Passord og hjemdomener forblir uendret. Uten et ekstra prosjekt får brukeren likevel lesertilgang til Default i dette domenet.",
 	"inviteSent": "Invitasjon sendt på e-post.",
 	"selectRoles": "Velg invitasjonsroller",
+	"inviteToDomain": "Inviter til domenet",
 	"sendInvite": "Send invitasjon på e-post",
 	"expires": "Utløper",
 	"revoke": "Tilbakekall invitasjon",

@@ -42,6 +42,7 @@
 	let error = $state('');
 	let modalError = $state('');
 	let notice = $state('');
+	let invitationForm = $state<HTMLFormElement>();
 	const valid = $derived(!roleLoading.length && Object.entries(selected).every(([id, roles]) => catalogs[id] && roles.some(role => catalogs[id].roles.some(row => row.id === role && ['member', 'reader', 'project_admin', 'project_member', 'project_reader'].includes(row.name.toLowerCase())))));
 	function current() { return live && session.isCurrent(); }
 	function fail(cause: unknown) { if (!current()) return; error = iamErrorMessage(cause, t('saveFailed')); if (cause instanceof ApiError && cause.status === 403) onDenied(); }
@@ -56,8 +57,15 @@
 	}
 	function prepare(event: SubmitEvent) {
 		event.preventDefault();
-		if (!current() || !session.canSubmit() || blocked || busy || loading || !email.trim()) return;
+		if (!current() || !session.canSubmit() || blocked || busy || loading || !email.trim() || !invitationForm?.reportValidity()) return;
 		close(); recipient = email.trim(); choosing = true; error = ''; notice = '';
+	}
+	async function sendDomainInvite() {
+		if (!current() || !session.canSubmit() || blocked || busy || loading || !email.trim() || !invitationForm?.reportValidity()) return;
+		busy = true; error = ''; notice = '';
+		try { await client.invite(email.trim(), []); if (current()) { email = ''; notice = t('inviteSent'); await load(); } }
+		catch (cause) { fail(cause); }
+		finally { if (current()) busy = false; }
 	}
 	async function toggleProject(id: string, checked: boolean) {
 		if (!current() || busy || blocked) return;
@@ -108,9 +116,9 @@
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
 	{#if loading}<LoadingState variant={rows.length ? 'inline' : 'surface'} label={t('loading')}  />{/if}
-	<Card><form class="space-y-4" onsubmit={prepare}>
+	<Card><form bind:this={invitationForm} class="space-y-4" onsubmit={prepare}>
 		<Field label={t('email')} required for={`${uid}-email`}><TextInput id={`${uid}-email`} type="email" bind:value={email} required disabled={blocked || busy || loading} autocomplete="off" /></Field>
-		<Button type="submit" variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('sendInvite')}</Button>
+		<div class="flex flex-wrap gap-2"><Button type="button" onclick={() => void sendDomainInvite()} variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('inviteToDomain')}</Button><Button type="submit" variant="secondary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('sendInvite')}</Button></div>
 	</form></Card>
 	<div><Button variant="secondary" disabled={busy || loading} onclick={load}>{t('refresh')}</Button></div>
 	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />

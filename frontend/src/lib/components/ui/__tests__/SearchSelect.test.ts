@@ -3,9 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import SearchSelect from '../SearchSelect.svelte';
 
 const options = [
-	{ value: 'user-1', label: 'dustywindow', description: 'user-1' },
-	{ value: 'user-2', label: 'LeeSongHeon', description: 'user-2' },
-	{ value: 'user-3', label: 'afterglow-admin', description: 'user-3' },
+	{ value: 'user-1', label: 'dustywindow', description: 'user-1 · dustywindow@example.com' },
+	{ value: 'user-2', label: 'LeeSongHeon', description: 'user-2 · leeh@example.com' },
+	{ value: 'user-3', label: 'afterglow-admin', description: 'user-3 · admin@example.com' },
 ];
 import { t } from '$lib/i18n/ns/common';
 
@@ -15,7 +15,7 @@ describe('SearchSelect', () => {
 		render(SearchSelect, { id: 'regex-picker', options, ariaLabel: 'Resource', searchPlaceholder: 'Find resource', onchange });
 		await fireEvent.click(screen.getByRole('button', { name: 'Resource' }));
 		const search = screen.getByRole('combobox', { name: 'Find resource' });
-		await fireEvent.input(search, { target: { value: '^(leesongheon|user-3)$' } });
+		await fireEvent.input(search, { target: { value: '^(leesongheon|user-3 · admin@example.com)$' } });
 		expect(screen.queryByRole('option', { name: /dustywindow/ })).toBeNull();
 		expect(screen.getByRole('option', { name: /LeeSongHeon/ })).toBeTruthy();
 		expect(screen.getByRole('option', { name: /afterglow-admin/ })).toBeTruthy();
@@ -50,6 +50,16 @@ describe('SearchSelect', () => {
 		await fireEvent.click(screen.getByRole('option', { name: /LeeSongHeon/ }));
 		expect(onchange).toHaveBeenCalledWith('user-2');
 		expect(screen.queryByRole('listbox')).toBeNull();
+	});
+	it('filters user choices by email as well as ID', async () => {
+		const onchange = vi.fn();
+		render(SearchSelect, { id: 'user-picker', options, ariaLabel: 'User', searchPlaceholder: 'Search users', onchange });
+		await fireEvent.click(screen.getByRole('button', { name: 'User' }));
+		const search = screen.getByRole('combobox', { name: 'Search users' });
+		await fireEvent.input(search, { target: { value: 'leeh@example.com' } });
+		expect(screen.queryByRole('option', { name: /dustywindow/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('option', { name: /LeeSongHeon/ }));
+		expect(onchange).toHaveBeenCalledWith('user-2');
 	});
 
 	it('supports keyboard navigation and restores focus after selection', async () => {

@@ -13,6 +13,10 @@
 - Added a read-only `gpu_group_preflight` (`afterglow_gpu_group_preflight`) to the Kolla host play. For every Nova-approved GPU it checks that each endpoint in the IOMMU group (PCI bridges ignored) is on `vfio-pci` and survives a reboot through the `vfio-pci.ids` of the running kernel command line; a host that only has a runtime `driver_override` is reported as not ready. Verdicts are saved as JSON per host and per GPU model.
 - `gpu_flavor_audio_alias.py`가 GPU flavor의 오디오 PCI alias 제거를 계획·적용·복원합니다. 모든 compute 호스트의 최신 preflight 보고서가 없으면 실행하지 않고, 해당 모델을 가진 모든 호스트가 준비된 모델만 대상으로 하며, 수동 flavor만 백업·읽기 확인과 함께 수정합니다. Afterglow 관리형 flavor는 관리자가 프로필을 저장하도록 안내합니다. `--models`로 생성 검증을 마친 모델만 대상으로 제한할 수 있습니다.
 - `gpu_flavor_audio_alias.py` plans, applies and restores the removal of audio PCI aliases from GPU flavors. It refuses to run without a fresh preflight report for every compute host, only targets models that are ready on every host carrying them, edits manual flavors only (with a backup file and read-back) and tells administrators to save the profile for Afterglow-managed flavors. `--models` restricts it to models whose guest creation has been verified.
+- 프로젝트 멤버 선택기에서 사용자 이름·이메일·ID를 검색할 수 있습니다. 후보는 해당 도메인의 Default 프로젝트에 가입한 활성 사용자로 제한합니다. 사용자 IAM 초대 탭에는 프로젝트 역할 없이 도메인 Default에 초대하는 직접 작업을 추가했습니다.
+- Project member selectors now search user name, email and ID, restricted to active members of the domain's Default project. Domain IAM invitations gain a direct domain-only action that grants Default reader access after acceptance.
+- 시스템 관리자 권한만 가진 사용자에게 프로젝트 멤버 역할을 추가할 때 "Privileged accounts are read-only in domain IAM"으로 거부되던 문제를 고쳤습니다. 기존 역할을 제거하는 편집과 native admin/service 역할 보유 계정의 보호는 유지됩니다.
+- Domain managers can again add project member roles to users whose only privilege is system administrator authority instead of being rejected with "Privileged accounts are read-only in domain IAM". Edits that remove grants and accounts holding native admin/service roles stay protected.
 
 ## [1.35.1] - 2026-12-08 (UTC)
 

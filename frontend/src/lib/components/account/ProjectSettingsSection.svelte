@@ -17,7 +17,7 @@
 	import { projectAuthority } from '$lib/api/projectAuthority';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import SelectInput from '$lib/components/ui/SelectInput.svelte';
+	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
@@ -182,7 +182,7 @@
 			{#if scope && activeProject}
 				{#key scope}<ProjectLifecycleSection session={scope.session} project={activeProject} callerProject={scope.projectId} blocked={!$canManageProject} onChanged={() => { if (scope) { void loadMembers(scope); void refreshProjectPermissions(); } }} onDeleted={() => { members = []; assignable = null; membersFresh = false; void refreshProjectPermissions(); }} />{/key}
 			{/if}
-			<div class="my-4 grid items-end gap-3 md:grid-cols-2"><Field label={td('user')} for={`${uid}-member`} help={td('eligibleUsersHelp')}><SelectInput id={`${uid}-member`} bind:value={selectedUser} disabled={membersLoading || managingUserId !== null}><option value="">{td('selectUser')}</option>{#each eligible as row (row.id)}<option value={row.id}>{row.name} · {row.email || row.id}</option>{/each}</SelectInput></Field><div><Button variant="secondary" disabled={!membersFresh || managingUserId !== null || !selectedUser} onclick={addMember}>{td('assignRoles')}</Button></div></div>
+			<div class="my-4 grid items-end gap-3 md:grid-cols-2"><Field label={td('user')} for={`${uid}-member`} help={td('eligibleUsersHelp')}><SearchSelect id={`${uid}-member`} value={selectedUser} options={eligible.map(row => ({ value: row.id, label: row.name || row.id, description: `${row.email || '—'} · ${row.id}` }))} disabled={membersLoading || managingUserId !== null} placeholder={td('selectUser')} ariaLabel={td('user')} onchange={value => selectedUser = value} /></Field><div><Button variant="secondary" disabled={!membersFresh || managingUserId !== null || !selectedUser} onclick={addMember}>{td('assignRoles')}</Button></div></div>
 			{#if membersError}
 				<div class="text-sm text-red-400 mb-4">{membersError}</div>
 				{#if !membersFresh && scope}<Button variant="secondary" size="sm" disabled={membersLoading} onclick={() => { if (scope) void loadMembers(scope); }}>{t('projectSettings.retry')}</Button>{/if}

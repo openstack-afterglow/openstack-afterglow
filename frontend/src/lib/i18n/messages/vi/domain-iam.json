@@ -87,6 +87,7 @@
 	"inviteHelp": "Lời mời chỉ được tạo sau khi gửi email thành công. Tài khoản hiện có chấp nhận bằng danh tính miền gốc ban đầu; mật khẩu và miền gốc không thay đổi. Dù không chọn thêm dự án, người dùng vẫn nhận quyền reader vào Default của miền này.",
 	"inviteSent": "Đã gửi email mời.",
 	"selectRoles": "Chọn vai trò cho lời mời",
+	"inviteToDomain": "Mời vào miền",
 	"sendInvite": "Gửi email mời",
 	"expires": "Hết hạn",
 	"revoke": "Thu hồi lời mời",

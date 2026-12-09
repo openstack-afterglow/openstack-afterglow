@@ -282,6 +282,26 @@ async def test_project_admin_adds_only_joined_users_without_foreign_credential_m
 
 
 @pytest.mark.asyncio
+async def test_project_member_candidates_are_limited_to_default_project(directory):
+    from types import SimpleNamespace
+
+    directory.default_direct.extend(
+        [
+            assignment("foreign", "project_reader", project_id="default-project"),
+            assignment("domain-manager", "project_reader", project_id="default-project"),
+        ]
+    )
+    directory.users["project-only"] = SimpleNamespace(
+        id="project-only", name="Project only", email="project-only@other.test", enabled=True, domain_id="other"
+    )
+    directory.direct.append(assignment("project-only", "project_reader"))
+    async with AsyncClient(transport=ASGITransport(app=app_for("admin")), base_url="http://test") as client:
+        response = await client.get(f"/api/v1/projects/{PROJECT}/eligible-users")
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()] == ["domain-manager", "foreign"]
+
+
+@pytest.mark.asyncio
 async def test_unavailable_resource_connection_never_calls_project_delete(directory, monkeypatch):
     from unittest.mock import Mock
 

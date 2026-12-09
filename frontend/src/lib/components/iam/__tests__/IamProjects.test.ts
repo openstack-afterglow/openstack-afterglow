@@ -156,7 +156,8 @@ describe('project members slide-in', () => {
 		const panel = slideOver();
 		expect(within(panel).getByText(t('membersTitle', { project: 'Project A' }))).toBeTruthy();
 		await within(panel).findByText('Alice');
-		await fireEvent.change(within(panel).getByLabelText('사용자'), { target: { value: joined.id } });
+		await fireEvent.click(within(panel).getByRole('button', { name: '사용자' }));
+		await fireEvent.click(await screen.findByRole('option', { name: new RegExp(joined.name) }));
 		await fireEvent.click(within(panel).getByRole('button', { name: '사용자 역할 할당' }));
 		const dialog = slideOver();
 		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /project_member/ }));

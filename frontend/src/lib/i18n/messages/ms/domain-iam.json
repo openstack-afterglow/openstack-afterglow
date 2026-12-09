@@ -87,6 +87,7 @@
 	"inviteHelp": "Jemputan hanya dicipta selepas e-mel berjaya dihantar. Akaun sedia ada menerima jemputan menggunakan identiti domain asalnya; kata laluan dan domain asal tidak berubah. Tanpa projek tambahan, pengguna tetap menerima akses reader kepada Default dalam domain ini.",
 	"inviteSent": "E-mel jemputan dihantar.",
 	"selectRoles": "Pilih peranan jemputan",
+	"inviteToDomain": "Jemput ke domain",
 	"sendInvite": "Hantar e-mel jemputan",
 	"expires": "Tamat tempoh",
 	"revoke": "Batalkan jemputan",

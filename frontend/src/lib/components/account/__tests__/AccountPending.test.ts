@@ -495,8 +495,10 @@ describe('account controls follow real pending work', () => {
 		api.get.mockImplementation((path: string) => Promise.resolve(authorityFixture(path) ?? (path.endsWith('/assignable-roles') ? { is_owner: true, can_manage_owners: true, roles: [{ id: 'reader-id', name: 'project_reader', area: 'project', grade: 'reader', implied_role_ids: [], inherited_role_ids: [] }] } : { items: [] })));
 		api.put.mockResolvedValue({});
 		render(ProjectSettingsSection);
-		await screen.findByRole('option', { name: 'Joined user · joined@example.com' });
-		await fireEvent.change(screen.getByLabelText('사용자'), { target: { value: 'joined-user' } });
+		const picker = screen.getByRole('button', { name: '사용자' });
+		await waitFor(() => expect((picker as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(picker);
+		await fireEvent.click(await screen.findByRole('option', { name: /Joined user.*joined@example.com/ }));
 		await fireEvent.click(screen.getByRole('button', { name: '사용자 역할 할당' }));
 		await fireEvent.click(screen.getByRole('checkbox', { name: /^project_reader/ }));
 		await fireEvent.click(screen.getByRole('button', { name: '역할 저장' }));

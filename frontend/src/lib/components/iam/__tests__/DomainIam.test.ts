@@ -309,6 +309,14 @@ describe('project grant and invitation boundaries', () => {
 		expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/v1/iam/invitations', { email: 'new@example.com', projects: [{ project_id: 'project-a', role_ids: ['role-a'] }] }, 'token', undefined, { replayOnUnauthorized: false });
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
+	it('sends a domain-only invitation directly from the user management page', async () => {
+		api.post.mockResolvedValue(invitation);
+		render(IamInvitations, { session, onDenied: vi.fn() }); await screen.findByText('invitee@example.com');
+		await fireEvent.input(screen.getByRole('textbox', { name: /^이메일/ }), { target: { value: 'joined@example.com' } });
+		await fireEvent.click(screen.getByRole('button', { name: ti('inviteToDomain') }));
+		expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/v1/iam/invitations', { email: 'joined@example.com', projects: [] }, 'token', undefined, { replayOnUnauthorized: false });
+		expect(screen.queryByRole('dialog')).toBeNull();
+	});
 	it('sends Default-only invitations only after modal confirmation without fetching a role catalog', async () => {
 		api.post.mockResolvedValue(invitation);
 		render(IamInvitations, { session, onDenied: vi.fn() }); await screen.findByText('invitee@example.com');

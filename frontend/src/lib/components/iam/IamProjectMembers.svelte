@@ -19,7 +19,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
-	import SelectInput from '$lib/components/ui/SelectInput.svelte';
+	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import ProjectMemberRolesModal from '$lib/components/account/ProjectMemberRolesModal.svelte';
@@ -102,7 +102,7 @@
 		<Alert tone="info">{t('rolesHelp')}</Alert>
 		<div class="grid items-end gap-4 md:grid-cols-[1fr_auto]">
 			<Field label={t('user')} for={`${uid}-user`} help={t('eligibleUsersHelp')}>
-				<SelectInput id={`${uid}-user`} bind:value={user} disabled={busy || loading}><option value="">{t('selectUser')}</option>{#each users as row (row.id)}<option value={row.id}>{row.name} · {row.email || row.id}</option>{/each}</SelectInput>
+				<SearchSelect id={`${uid}-user`} value={user} options={users.map(row => ({ value: row.id, label: row.name || row.id, description: `${row.email || '—'} · ${row.id}` }))} disabled={busy || loading} placeholder={t('selectUser')} ariaLabel={t('user')} onchange={value => user = value} />
 			</Field>
 			<div><Button variant="primary" disabled={blocked || !session.canSubmit() || busy || loading || !user} onclick={assign}>{t('assignRoles')}</Button></div>
 		</div>

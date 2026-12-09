@@ -87,6 +87,7 @@
 	"inviteHelp": "邮件发送成功后才会创建邀请。现有账户使用原所属域身份登录后接受邀请，密码和账户所属域不变。即使不选择附加项目，用户仍会获得此域 Default 的读取权限。",
 	"inviteSent": "邀请邮件已发送。",
 	"selectRoles": "选择邀请角色",
+	"inviteToDomain": "邀请加入域",
 	"sendInvite": "发送邀请邮件",
 	"expires": "到期时间",
 	"revoke": "撤销邀请",

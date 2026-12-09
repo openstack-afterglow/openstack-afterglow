@@ -74,7 +74,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 | `GET` | `/api/v1/projects/{project_id}/permissions` | 필요 | 같은 working domain 프로젝트 역할 및 실효 권한 |
 | `GET` | `/api/v1/projects/{project_id}/members` | 도메인 manager 또는 현재 프로젝트 owner/admin | 직접·유효·그룹·상속 멤버 |
 | `GET` | `/api/v1/projects/{project_id}/assignable-roles` | 동일 | 안전한 역할 ID 카탈로그; owner 제외 |
-| `GET` | `/api/v1/projects/{project_id}/eligible-users` | 동일 | enabled home/joined 사용자 목록 |
+| `GET` | `/api/v1/projects/{project_id}/eligible-users` | 동일 | 활성 Default 프로젝트의 effective 멤버만 반환; Personal은 본인만 |
 | `PUT` | `/api/v1/projects/{project_id}/members/{user_id}/roles` | 동일, 등급 ceiling 적용 | `{role_ids:[...]}`; 관리 가능한 직접 역할 교체 |
 | `DELETE` | `/api/v1/projects/{project_id}/members/{user_id}` | 동일, 등급 ceiling 적용 | 직접 역할만 제거; `200` |
 | `GET` | `/api/v1/projects/{project_id}/ownership` | 도메인 manager 또는 현재 프로젝트 owner/admin | native 소유권·durable operation·액션 가능 여부 |
@@ -281,7 +281,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 
 ## GET /api/v1/projects/{project_id}/eligible-users
 
-같은 관리 경계로 현재 working domain의 enabled home/joined directory를 반환합니다. 본문·검색 query·pagination 계약은 없으며, 현재 프로젝트에 아직 직접 할당이 없는 사용자도 포함합니다. `200`은 wrapper 없는 배열입니다.
+같은 관리 경계로 현재 working domain의 eligible 후보를 반환합니다. 조직/legacy 후보는 현재 도메인의 enabled canonical `Default` 프로젝트에서 effective membership이 확인된 사용자만 포함합니다. Default가 없는 도메인은 빈 배열이며 Personal은 본인만 반환합니다. 현재 대상 프로젝트의 멤버 여부와 무관하게 Default 멤버를 후보로 반환하며, 검색 query·pagination 계약 없이 wrapper 없는 배열을 반환합니다. 프로젝트 IAM 화면은 공통 `SearchSelect`에서 이름, 이메일, native user ID를 검색합니다.
 
 ```json
 [
@@ -289,7 +289,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 ]
 ```
 
-위 다섯 필드만 반환하며 password/provider/credential/protected-account inventory가 아닙니다. 외부 사용자는 현재 enabled 프로젝트의 실제 native membership provenance로 가입을 확인하고 manager access용 private projection만으로 외부 가입을 만들지 않습니다. 오류는 `403` scope/관리 권한 거부, `404` native 대상 부재, `503` directory/provenance/graph 불가입니다. 목록은 snapshot이며 쓰기 시점에 대상 가입/활성을 다시 검사합니다.
+위 다섯 필드만 반환하며 password/provider/credential/protected-account inventory가 아닙니다. 외부 사용자는 Default 프로젝트의 실제 effective membership provenance로 가입을 확인하고 manager access용 private projection만으로 외부 가입을 만들지 않습니다. 오류는 `403` scope/관리 권한 거부, `404` native 대상 부재, `503` directory/provenance/graph 불가입니다. 목록은 snapshot이며 쓰기 시점에 대상 가입/활성을 다시 검사합니다.
 
 ### 프로젝트 이메일 초대의 현재 경계
 

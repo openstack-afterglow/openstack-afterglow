@@ -73,7 +73,9 @@ async def resource(kind, resource_id, domain_id):
     return obj
 
 
-async def protected_user(user, domain_id, *, credentials=True, system_services=False, membership_project_id=None):
+async def protected_user(
+    user, domain_id, *, credentials=True, system_services=False, membership_project_id=None, additive_only=False
+):
     uid = _field(user, "id")
     if not isinstance(uid, str) or not uid:
         raise HTTPException(503, "Identity protection metadata is unavailable")
@@ -89,7 +91,12 @@ async def protected_user(user, domain_id, *, credentials=True, system_services=F
         return True
     # Effective Keystone listings omit system grants. Protect those accounts
     # through the existing exact raw-system resolver, never a token claim.
-    if await _provider_call(domain_scope.has_scope_authority, uid):
+    # A grants-only membership edit gives a system administrator nothing it
+    # lacks and changes none of its existing grants, so system authority alone
+    # does not block it. Native admin/service roles, removals and every
+    # credential edit keep the full guard.
+    additive_only = additive_only and not credentials
+    if not additive_only and await _provider_call(domain_scope.has_scope_authority, uid):
         return True
     catalog = await _provider_call(identity_roles._trusted_catalog)
     by_id = {role["id"]: role for role in catalog}
@@ -128,6 +135,10 @@ async def protected_user(user, domain_id, *, credentials=True, system_services=F
                 and by_id.get(project_service._principal(row, "role"), {}).get("name", "").casefold() == "admin"
             )
         ]
+    if additive_only:
+        # Some Keystone versions list system grants in the effective view. A
+        # grants-only edit ignores them the same way it ignores the raw check.
+        assignments = [row for row in assignments if "system" not in _field(row, "scope", {})]
     expanded = project_service._expanded_role_ids(assignments, catalog, uid)
     if system_services:
         # Deletion additionally protects service-only raw system grants, which
