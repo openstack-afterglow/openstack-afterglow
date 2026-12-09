@@ -789,8 +789,12 @@ async def _config_discovery(issuer_url: str, *, cached: bool) -> tuple[str, Oidc
     hit = _discovery_cache.get(issuer_url)
     if hit is not None and time.monotonic() - hit[0] < _DISCOVERY_FRESH_SECONDS:
         return hit[1], hit[2]
-    # One refresh per issuer; concurrent requests wait for it instead of each resolving DNS.
-    async with _discovery_flights.setdefault(issuer_url, asyncio.Lock()):
+    # One refresh per issuer. While it runs, every other request serves the stale entry at once
+    # instead of queueing behind a refresh that may be waiting out an IdP/DNS stall.
+    flight = _discovery_flights.setdefault(issuer_url, asyncio.Lock())
+    if hit is not None and flight.locked() and time.monotonic() - hit[0] < _DISCOVERY_STALE_SECONDS:
+        return hit[1], hit[2]
+    async with flight:
         hit = _discovery_cache.get(issuer_url)
         if hit is not None and time.monotonic() - hit[0] < _DISCOVERY_FRESH_SECONDS:
             return hit[1], hit[2]

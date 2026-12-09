@@ -3,6 +3,7 @@ OIDC tokens and a scripted IdP/Keystone wire. No real provider or cloud is used.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -2312,3 +2313,26 @@ async def test_stale_discovery_keeps_sessions_alive_only_while_refresh_fails(env
     monkeypatch.setattr(svc, "_DISCOVERY_STALE_SECONDS", 0.0)
     with pytest.raises(svc.DomainAuthProviderError):
         await svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example")
+
+
+async def test_only_the_refreshing_request_waits_while_others_get_stale_discovery(env, monkeypatch):
+    configure_file_auth(env.settings, default=["corp"])
+    row = await svc._load_provider("dom-a", "cfg:corp")
+    await svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example")
+    monkeypatch.setattr(svc, "_DISCOVERY_FRESH_SECONDS", 0.0)
+    flight = svc._discovery_flights[next(iter(svc._discovery_cache))]
+    await flight.acquire()  # a refresh is in flight, e.g. stuck on a stalled IdP or DNS lookup
+    try:
+        env.wire.idp.requests.clear()
+        served = await asyncio.wait_for(
+            svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example"), timeout=1
+        )
+        assert served.revision == row.revision and _discovery_requests(env) == []
+        # With no usable stale entry a request has nothing to serve and must wait for the refresh.
+        monkeypatch.setattr(svc, "_DISCOVERY_STALE_SECONDS", 0.0)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(
+                svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example"), timeout=0.2
+            )
+    finally:
+        flight.release()
