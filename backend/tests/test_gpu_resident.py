@@ -21,6 +21,7 @@ from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateResidentReservationRequest,
     GpuReservationMode,
+    UpdateResidentReservationRequest,
     normalize_ssh_public_key,
 )
 from app.services import gpu_access, gpu_keys, gpu_resident
@@ -551,6 +552,7 @@ def test_ssh_command_is_visible_only_to_the_reservation_owner():
         revision="b" * 32,
         access_user="alice",
         floating_ip="203.0.113.7",
+        note=None,
     )
     owner = base._dto(row, project_id=PROJECT, user_id=USER, now=now)
     assert owner["access"] == {"user": "alice", "host": "203.0.113.7", "command": "ssh alice@203.0.113.7"}
@@ -756,3 +758,56 @@ async def test_key_endpoints_are_private_to_the_caller_and_never_echo_a_rejected
     assert (await _call(app, "DELETE", "/api/v1/gpu-reservations/keys/not-a-hash")).status_code == 422
     assert (await _call(app, "DELETE", f"/api/v1/gpu-reservations/keys/{'a' * 64}")).status_code == 200
     delete.assert_awaited_once()
+
+
+async def test_a_reservation_note_is_trimmed_shown_to_everyone_and_replaced_on_edit(store):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+    body = {
+        "resident_id": lane.resident_id,
+        "starts_at": start.isoformat(),
+        "ends_at": (start + timedelta(hours=1)).isoformat(),
+        "ssh_public_key": RSA,
+    }
+    created = await gpu_resident.create_resident_reservation(
+        object(), TOKEN, CreateResidentReservationRequest.model_validate({**body, "note": "  LLM 파인튜닝  "})
+    )
+    assert created["note"] == "LLM 파인튜닝"
+    other_project = {**TOKEN, "project_id": "project-2", "user_id": "user-2"}
+    rows = (
+        await base.list_reservations(
+            object(), other_project, starts_at=start - timedelta(hours=1), ends_at=start + timedelta(hours=3)
+        )
+    )["items"]
+    assert [row["note"] for row in rows] == ["LLM 파인튜닝"]
+
+    edited = await gpu_resident.update_resident_reservation(
+        object(),
+        TOKEN,
+        created["reservation_id"],
+        UpdateResidentReservationRequest.model_validate(
+            {
+                "revision": created["revision"],
+                "starts_at": body["starts_at"],
+                "ends_at": body["ends_at"],
+                "ssh_public_key": RSA,
+                "note": "   ",
+            }
+        ),
+    )
+    assert edited["note"] is None
+
+
+def test_a_reservation_note_is_bounded_and_single_line():
+    start = datetime(2030, 1, 1, tzinfo=UTC)
+    body = {
+        "resident_id": str(uuid4()),
+        "starts_at": start.isoformat(),
+        "ends_at": (start + timedelta(hours=1)).isoformat(),
+        "ssh_public_key": RSA,
+    }
+    assert CreateResidentReservationRequest.model_validate({**body, "note": "x" * 120}).note == "x" * 120
+    for note in ("x" * 121, "line\nbreak"):
+        with pytest.raises(ValidationError):
+            CreateResidentReservationRequest.model_validate({**body, "note": note})

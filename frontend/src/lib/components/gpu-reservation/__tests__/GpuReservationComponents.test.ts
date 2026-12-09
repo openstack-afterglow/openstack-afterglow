@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { writable } from 'svelte/store';
 import { ApiError } from '$lib/api/errors';
 import { t as tc } from '$lib/i18n/ns/common';
@@ -39,6 +40,7 @@ function reservation(overrides: Partial<GpuReservation> = {}): GpuReservation {
 		gpu_profile: 'H100',
 		gpu_count: 1,
 		starts_at: iso(-HOUR),
+		note: null,
 		ends_at: iso(2 * HOUR),
 		status: 'active',
 		revision: 'b'.repeat(32),
@@ -145,6 +147,30 @@ describe('GpuResidentTimeline', () => {
 		expect(other.getAttribute('aria-pressed')).toBe('false');
 		await fireEvent.click(other);
 		expect(props.onselect).toHaveBeenCalledWith('res-other');
+	});
+
+	it('shows the public note without exposing another owner and filters unbooked instances', async () => {
+		mount({
+			username: 'signed-in-reader',
+			reservations: [reservation({ can_manage: false, note: 'Paper experiment', access: null })],
+		});
+		expect(within(blocks()[0]).getByText(`${t('timeline.otherReservation')} · Paper experiment`)).toBeTruthy();
+		expect(blocks()[0].textContent).not.toContain('signed-in-reader');
+		expect(laneTrack('gpu-b')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('checkbox', { name: t('timeline.bookedOnly') }));
+		expect(screen.queryByRole('group', { name: t('timeline.lane', { name: 'gpu-b' }) })).toBeNull();
+		await fireEvent.input(screen.getByRole('searchbox', { name: t('timeline.search') }), { target: { value: 'gpu-b' } });
+		expect(screen.getByText(t('timeline.noMatches'))).toBeTruthy();
+	});
+
+	it('switches between the schedule grid and the reservation list', async () => {
+		mount({ list: createRawSnippet(() => ({ render: () => '<p>Reservation history</p>' })) });
+		await fireEvent.click(screen.getByRole('button', { name: t('timeline.listView') }));
+		expect(screen.getByText('Reservation history')).toBeTruthy();
+		expect(screen.queryByRole('region', { name: t('timeline.gridView') })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: t('timeline.gridView') }));
+		expect(screen.queryByText('Reservation history')).toBeNull();
+		expect(laneTrack('gpu-a')).toBeTruthy();
 	});
 
 	it('shows the latest measured value and never invents numbers for a lane without data', () => {
@@ -299,10 +325,11 @@ describe('Resident booking dialog', () => {
 		const { onsaved } = openBooking(null, defaultResidentSelection(NOW + HOUR), [], [sshKey]);
 		expect(screen.getByRole<HTMLInputElement>('radio', { name: t('keys.title') }).checked).toBe(true);
 		expect(screen.getByRole<HTMLOptionElement>('option', { name: /Lab key.*SHA256:example1/ }).selected).toBe(true);
+		await fireEvent.input(screen.getByRole('textbox', { name: t('reserve.note') }), { target: { value: '  Training run  ' } });
 		await fireEvent.click(saveButton());
 		await waitFor(() => expect(onsaved).toHaveBeenCalled());
 		expect(mockPost.mock.calls[0][0]).toBe(residentPath);
-		expect(mockPost.mock.calls[0][1]).toMatchObject({ key_id: sshKey.key_id });
+		expect(mockPost.mock.calls[0][1]).toMatchObject({ key_id: sshKey.key_id, note: 'Training run' });
 		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('key_name');
 		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('ssh_public_key');
 	});
@@ -345,7 +372,7 @@ describe('Resident booking dialog', () => {
 		openBooking(null, draft);
 		const maxHours = MAX_RESERVATION_MS / HOUR;
 		const quick = within(screen.getByRole('group', { name: t('reserve.quickDuration') }));
-		await fireEvent.click(quick.getByRole('button', { name: t('reserve.hours', { hours: maxHours }) }));
+		await fireEvent.click(quick.getByRole('button', { name: t('reserve.maxDays') }));
 		expect(Date.parse(fromLocalDateTime(endInput().value)!) - Date.parse(fromLocalDateTime(startInput().value)!)).toBe(MAX_RESERVATION_MS);
 		expect(saveButton().disabled).toBe(false);
 		await fireEvent.input(endInput(), { target: { value: toLocalDateTime(new Date(draft.start + MAX_RESERVATION_MS + HOUR).toISOString()) } });
@@ -372,17 +399,20 @@ describe('Resident booking dialog', () => {
 
 	it('allows a future owner to edit or cancel and saves against the opened revision', async () => {
 		mockPut.mockResolvedValue({});
-		const editing = reservation({ status: 'scheduled', starts_at: iso(2 * HOUR), ends_at: iso(3 * HOUR), instance_id: null });
+		const editing = reservation({ status: 'scheduled', starts_at: iso(2 * HOUR), ends_at: iso(3 * HOUR), instance_id: null, note: 'Paper experiment' });
 		const { onsaved } = openBooking(editing, undefined, [editing]);
 		expect(screen.getByRole('dialog', { name: t('reserve.editTitle') })).toBeTruthy();
 		expect(startInput().disabled).toBe(false);
 		expect(endInput().disabled).toBe(false);
 		expect(screen.getByRole('button', { name: t('reserve.cancelBooking') })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: t('reserve.finishNow') })).toBeNull();
+		const noteInput = screen.getByRole<HTMLInputElement>('textbox', { name: t('reserve.note') });
+		expect(noteInput.value).toBe('Paper experiment');
+		await fireEvent.input(noteInput, { target: { value: '  Updated experiment  ' } });
 		await fireEvent.click(saveButton());
 		await waitFor(() => expect(onsaved).toHaveBeenCalled());
 		expect(mockPut).toHaveBeenCalledWith(`/api/v1/gpu-reservations/resident/${editing.reservation_id}`, {
-			revision: editing.revision, starts_at: editing.starts_at, ends_at: editing.ends_at, key_name: 'research-key',
+			revision: editing.revision, starts_at: editing.starts_at, ends_at: editing.ends_at, key_name: 'research-key', note: 'Updated experiment',
 		}, 'test-token', 'test-project');
 	});
 
@@ -392,6 +422,7 @@ describe('Resident booking dialog', () => {
 		const { onsaved } = openBooking(editing);
 		expect(startInput().disabled).toBe(true);
 		expect(endInput().disabled).toBe(true);
+		expect(screen.getByRole<HTMLInputElement>('textbox', { name: t('reserve.note') }).disabled).toBe(true);
 		expect(screen.queryByRole('button', { name: ti('gpuReservation.save') })).toBeNull();
 		expect(screen.queryByRole('button', { name: t('reserve.cancelBooking') })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('reserve.finishNow') }));

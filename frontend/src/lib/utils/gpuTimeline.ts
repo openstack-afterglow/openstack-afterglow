@@ -3,7 +3,7 @@ import type { MetricPoint } from '$lib/types/gpuReservation';
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-export const TIMELINE_RANGES = ['6h', '1d', '3d', '1w', '4w'] as const;
+export const TIMELINE_RANGES = ['6h', '1d', '3d', '1w', '2w', '4w'] as const;
 export type TimelineRange = (typeof TIMELINE_RANGES)[number];
 
 /** Past is shown as measured history; future as reservations only. */
@@ -11,7 +11,8 @@ const RANGES: Record<TimelineRange, { past: number; future: number; tick: number
 	'6h': { past: 2 * HOUR, future: 4 * HOUR, tick: HOUR },
 	'1d': { past: 12 * HOUR, future: 12 * HOUR, tick: 3 * HOUR },
 	'3d': { past: DAY, future: 2 * DAY, tick: 6 * HOUR },
-	'1w': { past: 2 * DAY, future: 5 * DAY, tick: 12 * HOUR },
+	'1w': { past: 2 * DAY, future: 5 * DAY, tick: 6 * HOUR },
+	'2w': { past: 5 * DAY, future: 9 * DAY, tick: 12 * HOUR },
 	'4w': { past: 14 * DAY, future: 14 * DAY, tick: 2 * DAY },
 };
 
@@ -56,6 +57,11 @@ export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 
 export function percentAt(at: number, window: TimelineWindow): number {
 	return ((at - window.start) / (window.end - window.start)) * 100;
+}
+
+/** Display shorthand for a reported IPv4 address, never an invented internal address. */
+export function residentIpSuffix(address?: string | null): string {
+	return address?.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}(\.\d{1,3})$/)?.[1] ?? '';
 }
 
 export interface TimelineBlock {

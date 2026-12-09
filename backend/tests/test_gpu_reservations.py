@@ -45,6 +45,7 @@ def _reservation(*, project_id=PROJECT, user_id=USER, status="scheduled", starts
         access_user="research-user",
         ssh_public_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPrivateKeyMaterialForTestsOnly00",
         floating_ip="203.0.113.10",
+        note=None,
     )
 
 

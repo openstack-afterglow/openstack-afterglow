@@ -39,6 +39,7 @@ export interface GpuReservation {
 	gpu_count: number;
 	starts_at: string;
 	ends_at: string;
+	note: string | null;
 	status: string;
 	revision: string | null;
 	instance_id: string | null;

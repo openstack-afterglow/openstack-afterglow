@@ -760,6 +760,8 @@ VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(syst
 
 **사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 한계: 등록한 키 전체를 한 계정에 모두 싣는 방식은 기존 VM에 배포된 에이전트를 바꿔야 해서 구현하지 않았다.
 
+**예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
+
 SQL과 Redis 세션 저장소 사이에 원자적 다중 저장소 commit은 없다. 쓰기 완료 직전 세션 서명과 graph lease를 다시 확인해 대기 중 회수를 차단하지만, 마지막 확인 뒤 외부 세션 회수나 native 정책 쓰기까지 같은 transaction으로 묶는 보장은 아니다.
 
 GPU 요청 세션 fence는 사용자·도메인·프로젝트·family·scope revision·provider binding을 비교하되 정상 인증 중 같은 Redis record에서 갱신되는 Keystone root token의 바이트 값은 세대 식별자로 쓰지 않는다. Root proof는 비어 있지 않은 문자열이어야 하고 별도 native subject/권위 검증은 유지한다. 세션 삭제·차단·scope/provider 변경은 계속 거부한다.
@@ -2393,9 +2395,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9931bbea2f8878313b35cbf736ed4ccd92b61f1794831f1d1a55ee07a2e03c87",
-  "reviewed_at": "2026-12-09T10:17:36Z",
-  "summary": "GPU reservations: manager-only settings and resident management, per-project resident specs, booking dialog and a per-user SSH key registry"
+  "source_sha256": "efd1cd7a13d9bfae25205088d962ff9b0239776de0f75b9cd4fd3d2de907cf4d",
+  "reviewed_at": "2026-12-09T10:36:54Z",
+  "summary": "GPU reservations: schedule layout and booking dialog aligned with the reference app, reservation note (migration 115)"
 }
 ```
 <!-- architecture-review:end -->

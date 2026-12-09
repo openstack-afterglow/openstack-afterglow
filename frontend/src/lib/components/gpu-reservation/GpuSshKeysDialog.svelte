@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
 	import { api } from '$lib/api/client';
-	import { Alert, Button, Card, Field, Modal, TextareaInput, TextInput } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, Modal, Pill, TextInput } from '$lib/components/ui';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -109,8 +109,9 @@
 </script>
 
 <Modal open={true} onClose={onclose} dismissible={!busy} labelledBy={`${id}-title`}>
-	<Card surface="modal" padding="lg" class="w-[min(38rem,calc(100vw_-_2rem))]">
+	<Card surface="modal" padding="lg" class="w-[min(44rem,calc(100vw_-_2rem))]">
 		<h2 bind:this={title} id={`${id}-title`} tabindex="-1" class="text-lg font-semibold text-ink-0">{t('keys.title')}</h2>
+		<p class="mt-3 text-sm text-ink-2">{t('keys.lead')}</p>
 		{#if loading && !registry}
 			<p class="mt-2 text-sm text-ink-2" role="status">{tc('state.loading')}</p>
 		{/if}
@@ -118,7 +119,11 @@
 			<Alert tone="warning" class="mt-3">{t('keys.loadFailed')}</Alert>
 		{/if}
 		{#if registry}
-			<p class="mt-2 text-sm text-ink-2" role="status">{registry.keys.length ? t('keys.count', { count: registry.keys.length }) : t('keys.empty')} · {t('keys.limit', { limit: registry.limit })}</p>
+			<section aria-labelledby={`${id}-public-keys`} class="mt-3 space-y-3 rounded-md border border-line p-3">
+				<div class="flex flex-wrap items-center gap-2">
+					<h3 id={`${id}-public-keys`} class="text-sm font-semibold text-ink-0">{t('keys.publicTitle')}</h3>
+					<div role="status"><Pill size="xs">{registry.keys.length ? t('keys.count', { count: registry.keys.length }) : t('keys.empty')}</Pill> <span class="text-xs text-ink-2">{t('keys.limit', { limit: registry.limit })}</span></div>
+				</div>
 			{#if registry.keys.length}
 				<ul class="mt-3 divide-y divide-line rounded-md border border-line px-3">
 					{#each registry.keys as key (key.key_id)}
@@ -141,16 +146,25 @@
 					</div>
 				</div>
 			{:else}
-				<form class="mt-5 space-y-3 border-t border-line pt-4" onsubmit={addKey} aria-busy={busy}>
-					<Field for={`${id}-key`} label={t('reserve.publicKey')} help={t('reserve.publicKeyHint')} error={invalidKey ? t('reserve.publicKeyInvalid') : undefined} required>
-						<TextareaInput id={`${id}-key`} bind:value={publicKey} rows={3} maxlength={1400} disabled={busy || loading} ariaInvalid={invalidKey} required />
-					</Field>
+				<form class="space-y-3" onsubmit={addKey} aria-busy={busy}>
+					<div class="flex flex-wrap items-end gap-2">
+						<div class="min-w-0 flex-1 basis-64">
+							<Field for={`${id}-key`} label={t('reserve.publicKey')} error={invalidKey ? t('reserve.publicKeyInvalid') : undefined} required>
+								<textarea id={`${id}-key`} bind:value={publicKey} rows={2} maxlength={1400}
+									class="w-full resize-y rounded-md border border-line-2 bg-surface-input px-3 py-2 font-mono text-sm text-ink-0"
+									placeholder={t('keys.placeholder')} disabled={busy || loading} aria-invalid={invalidKey || undefined}
+									aria-describedby={invalidKey ? `${id}-key-message` : `${id}-key-help`} required></textarea>
+							</Field>
+						</div>
+						<Button type="submit" disabled={!publicKey.trim() || busy || loading} ariaBusy={busy}>{t('keys.add')}</Button>
+					</div>
 					<Field for={`${id}-comment`} label={t('keys.label')}>
 						<TextInput id={`${id}-comment`} bind:value={comment} maxlength={128} disabled={busy || loading} autocomplete="off" />
 					</Field>
-					<Button type="submit" disabled={!publicKey.trim() || busy || loading} ariaBusy={busy}>{t('keys.add')}</Button>
 				</form>
 			{/if}
+				<p id={`${id}-key-help`} class="text-xs leading-relaxed text-ink-2">{t('keys.copyHelp')}</p>
+			</section>
 		{/if}
 		{#if error}<Alert tone="danger" class="mt-3">{error}</Alert>{/if}
 		<div class="mt-5 flex flex-wrap justify-end gap-2">

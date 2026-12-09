@@ -31,7 +31,7 @@ describe('timeline window', () => {
 		for (const tick of ticks) {
 			expect(tick.at).toBeGreaterThanOrEqual(window.start);
 			expect(tick.at).toBeLessThanOrEqual(window.end);
-			expect(new Date(tick.at).getHours() % 12).toBe(0);
+			expect(new Date(tick.at).getHours() % 6).toBe(0);
 			expect(tick.major).toBe(new Date(tick.at).getHours() === 0);
 		}
 	});

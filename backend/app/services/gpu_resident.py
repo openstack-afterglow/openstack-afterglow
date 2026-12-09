@@ -304,6 +304,7 @@ async def create_resident_reservation(
                 and existing.starts_at == base._db_time(start)
                 and existing.ends_at == base._db_time(end)
                 and existing.ssh_public_key == public_key
+                and existing.note == request.note
             ):
                 return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
             raise HTTPException(409, "gpu_reservation_idempotency_conflict")
@@ -331,6 +332,7 @@ async def create_resident_reservation(
             resident_id=resident_id,
             access_user=access_user,
             ssh_public_key=public_key,
+            note=request.note,
             floating_ip=resident.floating_ip,
             revision=secrets.token_hex(16),
             created_at=base._db_time(now),
@@ -380,6 +382,7 @@ async def update_resident_reservation(
         row.starts_at = base._db_time(start)
         row.ends_at = base._db_time(end)
         row.ssh_public_key = public_key
+        row.note = request.note
         row.access_user = gpu_access.linux_username(token_info.get("username"), user_id)
         row.revision = secrets.token_hex(16)
         row.updated_at = base._db_time(now)

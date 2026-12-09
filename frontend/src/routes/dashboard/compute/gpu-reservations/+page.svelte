@@ -100,7 +100,7 @@
 	let metrics = $state<ResidentLaneMetrics[]>([]);
 	let metricsError = $state(false);
 	let metricsStep = $state(60);
-	let range = $state<TimelineRange>('3d');
+	let range = $state<TimelineRange>('1w');
 	let timelineOffset = $state(0);
 	let now = $state(Date.now());
 	let selectedId = $state<string | null>(null);
@@ -574,6 +574,7 @@
 </svelte:head>
 
 <PageShell class="space-y-5 pb-24">
+	{#if mode !== 'resident'}
 	<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
 		{#snippet actions()}
 			{#if $auth.token && $auth.projectId}
@@ -581,7 +582,8 @@
 			{/if}
 		{/snippet}
 	</PageHeader>
-	<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{mode === 'resident' ? tr('intro.resident') : t('gpuReservation.intro')}</p>
+		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
+	{/if}
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
@@ -589,13 +591,14 @@
 	{/if}
 	{#if actionError}<Alert tone="danger">{actionError}</Alert>{/if}
 
-	{#if settings?.can_manage}
-		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
-	{/if}
 
 	{#if mode === 'resident'}
 		<GpuResidentTimeline
 			lanes={residents}
+			{flavors}
+			username={$auth.username}
+			list={reservationList}
+			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
 			{metrics}
 			{metricsError}
 			stepSeconds={metricsStep}
@@ -716,7 +719,11 @@
 			</section>
 		{/if}
 	{/if}
+	{#if settings?.can_manage}
+		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+	{/if}
 
+	{#snippet reservationList()}
 	<section aria-labelledby="gpu-reservations-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<div>
@@ -738,6 +745,7 @@
 								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{row.gpu_profile} ×{row.gpu_count}</span>{#if residentName(row.resident_id)}<span class="text-sm text-ink-2">{residentName(row.resident_id)}</span>{/if}</div>
 								<p class="mt-2 text-sm tabular-nums text-ink-2">{formatDate(row.starts_at)} – {formatDate(row.ends_at)}</p>
 								{#if row.instance_request?.name}<p class="mt-1 text-sm text-ink-2">{row.instance_request.name}</p>{/if}
+								{#if row.note}<p class="mt-1 break-words text-sm text-ink-1">{row.note}</p>{/if}
 								{#if row.mode === 'on_demand' && row.can_manage && row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
 							</div>
 							<div class="flex flex-wrap gap-2">
@@ -774,6 +782,8 @@
 			{/if}
 		{/if}
 	</section>
+	{/snippet}
+	{#if mode !== 'resident'}{@render reservationList()}{/if}
 </PageShell>
 
 {#if bookingDraft || selected?.mode === 'resident'}

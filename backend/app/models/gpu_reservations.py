@@ -290,6 +290,23 @@ class ResidentAccessKey(BaseModel):
         return self
 
 
+MAX_NOTE_LENGTH = 120
+
+
+class ResidentBooking(ResidentAccessKey):
+    """A resident reservation's access key plus the short label shown on the timeline."""
+
+    note: str | None = None
+
+    @field_validator("note")
+    @classmethod
+    def validate_note(cls, value: str | None) -> str | None:
+        value = value.strip() if value else None
+        if value and (len(value) > MAX_NOTE_LENGTH or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+            raise ValueError("note is invalid")
+        return value or None
+
+
 def _validate_resident_window(start: datetime, end: datetime) -> None:
     start, end = start.astimezone(UTC), end.astimezone(UTC)
     if end <= start:
@@ -298,7 +315,7 @@ def _validate_resident_window(start: datetime, end: datetime) -> None:
         raise ValueError("GPU reservations cannot exceed 48 hours")
 
 
-class CreateResidentReservationRequest(ResidentAccessKey):
+class CreateResidentReservationRequest(ResidentBooking):
     reservation_id: UUID = Field(default_factory=uuid4)
     resident_id: UUID
     starts_at: AwareDatetime
@@ -315,7 +332,7 @@ class CreateResidentReservationRequest(ResidentAccessKey):
         return self
 
 
-class UpdateResidentReservationRequest(ResidentAccessKey):
+class UpdateResidentReservationRequest(ResidentBooking):
     revision: str
     starts_at: AwareDatetime
     ends_at: AwareDatetime
