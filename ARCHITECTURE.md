@@ -156,6 +156,8 @@ Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승
 
 Afterglow 1.36.0은 minor release다. 관리자 채팅 모델 추천 설정(순서·기본 모델·같은 그룹 fallback)과 추천 순서를 쓰는 모델 선택기·fallback 실행 기록, 사용자 쿼터 화면의 한도 대비 사용률·지갑/도메인 풀 결제 분할을 게시한다. 모두 Lumen 0.6.22(추가형 migration 041)가 제공하는 API에 의존하며 Afterglow BFF·migration·저장소 구조는 변하지 않는다. Lumen 0.6.22를 먼저 배포해야 한다.
 
+Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
+
 Afterglow 1.35.4는 patch release다. 읽기 전용(GET/HEAD) 관리자 요청의 `require_admin`이 같은 요청의 인증 단계가 읽은 계정·도메인·프로젝트 권한 provenance를 다시 읽지 않고(native token 교환과 exact system:all grant는 별도 fresh operation으로 항상 재확인, 변경 요청·직접 호출은 기존 fresh guard 유지), 관리자 의존성의 admin-project 연결이 요청마다 password 로그인을 하지 않고 공유 서비스 token을 재사용한다. 요청 간 권한 cache는 없다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
 Afterglow 1.35.3은 patch release다. 관리자·manager 쿼터 저장이 graph lease 대기자로 등록되어 백그라운드 flavor reconcile이 lease를 보유해도 최대 15초 기다리고, 운영자 설정 OIDC provider의 session policy 검사는 issuer discovery를 프로세스별 300초 캐시(갱신 중·실패 시 최대 1시간 된 metadata 즉시 사용)로 처리하며 DNS-pinned transport의 `TimeoutError`를 provider 오류로 변환한다. 관리자 쿼터 화면은 예산·미정산·lease 점유 409 원인을 지원 언어별로 보여 준다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
@@ -2396,9 +2398,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "05ada7de746a8dacf2fcde774c6b8f4bfae9b35eaa8437beebba83c38889a802",
-  "reviewed_at": "2026-12-09T17:24:04Z",
-  "summary": "Chat model tiers: admin tier chains and role defaults, composer tier menu, features.model_tier, tutorial mock; replaces model recommendations"
+  "source_sha256": "836b20e7ea721e8b3f4b28211c9b6fe8c544464dcf076a3b010fb81775bcff2c",
+  "reviewed_at": "2026-12-09T17:46:44Z",
+  "summary": "Afterglow 1.36.1 patch release metadata: versions synchronized, CHANGELOG and ARCHITECTURE record model tiers; depends on Lumen 0.6.23; no BFF/storage/migration change"
 }
 ```
 <!-- architecture-review:end -->

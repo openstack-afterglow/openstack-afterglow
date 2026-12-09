@@ -7,10 +7,25 @@
 
 ## [Unreleased]
 
+## [1.36.1] - 2026-12-10 (UTC)
+
 ### Changed
 
 - 채팅 모델 추천(순위·기본 모델·fallback group)을 모델 등급으로 대체했다. 관리자가 `exp`(전문)·`slow`(고급)·`default`(기본)·`smol`(소형) 등급마다 순서 있는 fallback 체인을 정하고, 검색·이미지·TTS·STT·실시간·임베딩·결정 역할마다 해당 종류에서 기본 모델을 고른다. 작성창 메뉴에서 등급을 고를 수 있고 등급의 나머지 모델이 출력 시작 전 실행 오류의 fallback이 된다. Lumen의 모델 등급 API(migration 043)가 필요하며, 1.36.0과 함께 배포된 Lumen 0.6.22의 추천 API와는 호환되지 않으므로 두 서비스를 함께 배포해야 한다.
 - Replaced chat model recommendations (rank, default model, fallback group) with model tiers. Administrators set an ordered fallback chain for each of `exp` (specialist), `slow` (advanced), `default` and `smol` (small) and pick one default model per search, image, TTS, STT, realtime, embedding and decision role from models of that kind. The composer menu offers the tiers, and the rest of a tier's chain is the pre-output execution fallback. This requires Lumen's model tier API (migration 043) and is not compatible with the Lumen 0.6.22 recommendation API, so both services must ship together.
+
+### Added
+
+- 작성창 모델 메뉴에서 전문·고급·기본·소형 등급을 고를 수 있습니다. 등급을 고르면 그 등급의 주 모델이 선택되고 나머지 모델이 출력 시작 전 실행 오류의 fallback이 됩니다. 관리자 모델 설정에서 등급별 모델 순서와 검색·이미지·TTS·STT·실시간·임베딩·결정 역할별 기본 모델을 정합니다. Lumen 0.6.23 이상이 필요합니다.
+- The composer model menu offers the Specialist, Advanced, Default and Small tiers. Choosing a tier selects its primary model and makes the rest of the chain the pre-output execution fallback. Administrators set each tier's model order and one default model per search, image, TTS, STT, realtime, embedding and decision role in the model settings. Requires Lumen 0.6.23 or later.
+
+### Deprecated / Removed
+
+- 0.6.22 모델 추천 설정(순위·기본 모델·fallback group)과 추천 순서를 쓰는 모델 선택기를 제거했습니다. Lumen 0.6.23과 함께 배포해야 합니다. / Removed the 1.36.0 model recommendation settings (rank, default model, fallback group) and the recommendation-ordered picker; deploy together with Lumen 0.6.23.
+
+### DB
+
+- Afterglow migration 없음. Lumen migration 042·043은 Lumen 0.6.23에 포함됩니다. / No Afterglow migration. Lumen migrations 042 and 043 ship with Lumen 0.6.23.
 
 ## [1.36.0] - 2026-12-09 (UTC)
 
