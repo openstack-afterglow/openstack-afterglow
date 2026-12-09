@@ -29,6 +29,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parseaddr
@@ -64,6 +65,13 @@ _MAX_EMAIL_DOMAINS = 100
 _MAX_SCOPES = 20
 _MAX_RESPONSE_BYTES = 1024 * 1024
 _HTTP_TIMEOUT = httpx.Timeout(15.0, connect=10.0)
+# Configured providers are re-read on every authenticated request. Discovery is cached per
+# process so an unrelated IdP stall cannot take every API call down; a stale entry is served
+# only while a refresh fails, and never for the login/authorize/callback flows.
+_DISCOVERY_FRESH_SECONDS = 300.0
+_DISCOVERY_STALE_SECONDS = 3600.0
+_discovery_cache: dict[str, tuple[float, str, OidcMetadata]] = {}
+_discovery_flights: dict[str, asyncio.Lock] = {}
 _JWT_LEEWAY_SECONDS = 60
 _ALLOWED_JWT_ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA")
 _JWT_KEY_TYPES = {alg: "RSA" for alg in _ALLOWED_JWT_ALGORITHMS if alg[:2] in ("RS", "PS")} | {
@@ -768,7 +776,38 @@ async def _bind_config_discovery(fingerprint: str, metadata: OidcMetadata) -> No
         )
 
 
-async def _load_config_provider(domain_id: str, provider_id: str) -> DomainIdentityProvider | None:
+async def _config_discovery(issuer_url: str, *, cached: bool) -> tuple[str, OidcMetadata]:
+    """Validated issuer plus its metadata; ``cached`` serves the per-process session-check cache."""
+
+    async def fetch() -> tuple[str, OidcMetadata]:
+        issuer = await _check_public_url(issuer_url, field="issuer_url")
+        async with _provider_client() as client:
+            return issuer, await _discover(client, issuer)
+
+    if not cached:
+        return await fetch()
+    hit = _discovery_cache.get(issuer_url)
+    if hit is not None and time.monotonic() - hit[0] < _DISCOVERY_FRESH_SECONDS:
+        return hit[1], hit[2]
+    # One refresh per issuer; concurrent requests wait for it instead of each resolving DNS.
+    async with _discovery_flights.setdefault(issuer_url, asyncio.Lock()):
+        hit = _discovery_cache.get(issuer_url)
+        if hit is not None and time.monotonic() - hit[0] < _DISCOVERY_FRESH_SECONDS:
+            return hit[1], hit[2]
+        try:
+            issuer, metadata = await fetch()
+        except (DomainAuthProviderError, DomainAuthUnavailable):
+            if hit is None or time.monotonic() - hit[0] >= _DISCOVERY_STALE_SECONDS:
+                raise
+            logger.warning("identity provider discovery refresh failed; serving the previous metadata")
+            return hit[1], hit[2]
+        _discovery_cache[issuer_url] = (time.monotonic(), issuer, metadata)
+        return issuer, metadata
+
+
+async def _load_config_provider(
+    domain_id: str, provider_id: str, *, cached_discovery: bool = False
+) -> DomainIdentityProvider | None:
     provider = _selected_config_providers(domain_id).get(provider_id)
     if provider is None:
         return None
@@ -784,9 +823,7 @@ async def _load_config_provider(domain_id: str, provider_id: str) -> DomainIdent
     discovery_fingerprint = None
     metadata = None
     if provider.kind == "oidc":
-        issuer = await _check_public_url(provider.issuer_url, field="issuer_url")
-        async with _provider_client() as client:
-            metadata = await _discover(client, issuer)
+        issuer, metadata = await _config_discovery(provider.issuer_url, cached=cached_discovery)
         discovery_fingerprint = _config_fingerprint(
             {"issuer_url": issuer, "client_id": provider.client_id, "client_secret": secret}
         )
@@ -1004,7 +1041,9 @@ async def delete_provider(domain_id: str, provider_id: str) -> None:
         raise _storage_failure(exc) from exc
 
 
-async def _load_provider(domain_id: str, provider_id: str) -> DomainIdentityProvider | None:
+async def _load_provider(
+    domain_id: str, provider_id: str, *, cached_discovery: bool = False
+) -> DomainIdentityProvider | None:
     if not isinstance(provider_id, str) or not provider_id or len(provider_id) > 36:
         return None
     if provider_id.startswith(_CONFIG_PROVIDER_PREFIX):
@@ -1017,7 +1056,7 @@ async def _load_provider(domain_id: str, provider_id: str) -> DomainIdentityProv
                 )
         except SQLAlchemyError as exc:
             raise _storage_failure(exc) from exc
-        return await _load_config_provider(domain_id, provider_id)
+        return await _load_config_provider(domain_id, provider_id, cached_discovery=cached_discovery)
     try:
         async with _factory()() as session:
             row = await session.get(DomainIdentityProvider, provider_id)
@@ -1031,7 +1070,7 @@ async def _load_provider(domain_id: str, provider_id: str) -> DomainIdentityProv
 async def require_provider(domain_id: str, provider_id: str, revision: int, email: str) -> DomainIdentityProvider:
     """Session refresh authority for a provider-bound session (fail closed)."""
     domain_id = _require_domain_id(domain_id)
-    row = await _load_provider(domain_id, provider_id)
+    row = await _load_provider(domain_id, provider_id, cached_discovery=True)
     if row is None or not _configured(row):
         raise DomainAuthDenied("Login provider is disabled or removed", code="provider_disabled")
     if not isinstance(revision, int) or int(row.revision) != revision:
@@ -1236,7 +1275,9 @@ async def _provider_json(
         response = await client.request(method, url, **kwargs)
     except ssrf.SsrfBlocked as exc:
         raise DomainAuthProviderError(f"{what} is not a permitted destination", code="unsafe_url") from exc
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, TimeoutError) as exc:
+        # The DNS-pinned transport can raise a bare TimeoutError while resolving, which httpx
+        # does not wrap; it used to escape as an unhandled authentication 503.
         logger.warning("identity provider %s request failed: %s", what, type(exc).__name__)
         raise DomainAuthProviderError(f"Identity provider {what} request failed") from exc
     if response.status_code != 200:

@@ -53,18 +53,17 @@ async def budget(tmp_path, monkeypatch):
     }
     writes, commits = [], []
     lease = SimpleNamespace(assert_owned=AsyncMock())
-    busy = False
+    gate = asyncio.Lock()
+    lock_requests = []
 
     @asynccontextmanager
-    async def lock(_):
-        nonlocal busy
-        if busy:
+    async def lock(_, *, wait=False):
+        # Mirrors identity_roles._graph_lock: fail fast unless the caller registers as a waiter.
+        lock_requests.append(wait)
+        if gate.locked() and not wait:
             raise HTTPException(409, "busy")
-        busy = True
-        try:
+        async with gate:
             yield lease
-        finally:
-            busy = False
 
     def read(_, pid, section):
         if section not in {"compute", "volume"}:
@@ -94,7 +93,15 @@ async def budget(tmp_path, monkeypatch):
         service.domain_iam, "context", AsyncMock(return_value={"domain_id": DOMAIN, "is_domain_manager": True})
     )
     state = SimpleNamespace(
-        factory=factory, conn=conn, projects=projects, limits=limits, writes=writes, lease=lease, commits=commits
+        factory=factory,
+        conn=conn,
+        projects=projects,
+        limits=limits,
+        writes=writes,
+        lease=lease,
+        commits=commits,
+        gate=gate,
+        lock_requests=lock_requests,
     )
     yield state
     await engine.dispose()
@@ -149,6 +156,22 @@ async def test_explicit_unlimited_policy_preserves_native_unlimited(budget):
     assert result["status"] == "updated"
     snapshot = await service.snapshot(budget.conn, DOMAIN)
     assert snapshot["allocations"]["instances"] == {"limit": -1, "status": "unlimited", "within_budget": True}
+
+
+@pytest.mark.asyncio
+async def test_quota_update_waits_for_a_held_graph_lease_instead_of_failing_fast(budget):
+    """A background reconciler holding the lease used to turn every admin quota save into a 409."""
+    await policy(budget, ceiling=-1)
+    await budget.gate.acquire()
+    save = asyncio.create_task(service.update_project(budget.conn, "a", {"instances": 5}))
+    try:
+        await asyncio.sleep(0.05)
+        assert not save.done() and budget.writes == []
+    finally:
+        budget.gate.release()
+    result = await asyncio.wait_for(save, 5)
+    assert result["status"] == "updated" and budget.limits["a"]["instances"] == 5
+    assert budget.lock_requests == [True]
 
 
 @pytest.mark.asyncio

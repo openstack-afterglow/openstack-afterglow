@@ -18,6 +18,13 @@
 - 시스템 관리자 권한만 가진 사용자에게 프로젝트 멤버 역할을 추가할 때 "Privileged accounts are read-only in domain IAM"으로 거부되던 문제를 고쳤습니다. 기존 역할을 제거하는 편집과 native admin/service 역할 보유 계정의 보호는 유지됩니다.
 - Domain managers can again add project member roles to users whose only privilege is system administrator authority instead of being rejected with "Privileged accounts are read-only in domain IAM". Edits that remove grants and accounts holding native admin/service roles stay protected.
 
+### Fixed
+
+- 관리자 쿼터 저장이 백그라운드 flavor 자동 reconcile의 role-graph lease 점유 때문에 `409 Another role change is in progress`로 자주 거부되던 문제를 고쳤습니다. 이제 쿼터 저장은 최대 15초 lease를 기다립니다. 화면은 예산 초과·검증 불가·미정산 작업·lease 점유 409의 원인을 지원 언어별 메시지로 표시하며, 더 이상 일반 "저장에 실패했습니다"로 가리지 않습니다.
+- Admin quota saves are no longer frequently rejected with `409 Another role change is in progress` while the background flavor reconciler holds the role-graph lease; they now wait up to 15 seconds for it. The screen shows the real cause of budget-exceeded, unverifiable, unresolved-operation and lease-busy 409s in every supported language instead of the generic "Failed to save".
+- OIDC 설정 provider의 issuer discovery가 모든 인증 요청마다 실행되어, IdP 또는 DNS가 잠깐 느려지면 무관한 API 전체가 "인증 서비스를 사용할 수 없습니다" 503으로 11~46초 지연 후 실패하던 문제를 고쳤습니다. session 검사용 discovery를 300초 캐시하고 갱신 실패 시 최대 1시간 된 metadata를 사용하며, DNS 확인 timeout은 일반 인증 503이 아니라 provider 오류로 처리합니다. 로그인·callback 흐름은 계속 최신 discovery를 읽습니다.
+- OIDC discovery for operator-configured providers ran on every authenticated request, so a brief IdP or DNS stall made unrelated API calls fail with "The authentication service is unavailable" 503s after 11–46 seconds. Session checks now cache discovery for 300 seconds and fall back to metadata up to one hour old while a refresh fails, and a DNS-resolution timeout is handled as a provider error instead of a generic authentication 503. Login and callback flows still read fresh discovery.
+
 ## [1.35.1] - 2026-12-08 (UTC)
 
 ### Fixed

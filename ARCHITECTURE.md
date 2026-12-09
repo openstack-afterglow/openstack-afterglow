@@ -720,6 +720,8 @@ Mounted chooser의 알려진 대상은 domain directory와 workspace를 병행 �
 
 `domain_quotas`의 domain quota는 **Afterglow가 변경하는 native 프로젝트 limit 합계의 allocation budget**이지 cloud-wide 실제 사용량 cap이 아니다. System-admin은 domain ceiling, manager는 future-only project defaults와 해당 domain native project limits를 관리한다. Disabled project도 합계에 포함하고0/무제한(-1)/unknown을 구분한다. 공유 renewable graph lease→SQL intent→각 service native write→readback 순서로 모든 first-party 생성·활성화·기존 admin quota/compute-policy writer를 직렬화한다. Partial/unknown은 서비스별 실제 결과와 durable operation으로 남고 applying/unknown은 새 할당을 차단한다. System-admin의 원래 호출 종료 확인 뒤 exact readback reconciliation만 fence를 해제하며 외부 native 관리자의 drift는 감지·표시한다.
 
+Admin·manager 쿼터 writer(`domain_quotas.update_project`)는 graph lease를 대기자(`wait=True`)로 잡는다. 관리 대상 flavor 자동 reconcile 같은 백그라운드 holder는 전체 pass 동안 lease를 보유하고 대기자에게만 settled boundary에서 양보하므로, fail-fast writer는 pass마다 `409 Another role change is in progress`로 거부됐다. 대기는 최대 15초이며 그 뒤에도 점유 중이면 같은 409로 실패한다.
+
 Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 active/paused/GPU-only pool에서도 모두 유지한다. Pool metadata로 cores/ram을 숨기거나 제거하지 않고 disabled 신규 프로젝트에 native defaults를 적용/readback한 뒤 enable한다. Native quota와 Afterglow usage cap은 별도 권위이므로 pool 조회 실패는 검증된 native quota editor를 막지 않는다. 기존 예산/사용량·reservation/unknown journal·exact caller/domain·revision·native readback 안전장치는 유지하며 자동 quota 증액이나 pool metadata 변경은 없다.
 
 `services/compute_pools.py`는 Keystone domain extra `afterglow_compute_pool`의 schema1·revision·limits·선택적 project_limits를 **Afterglow 제어 정책**으로 읽는다. CPU=VCPU+PCPU, RAM=MEMORY_MB이며 GPU는 관리자가 승인한 정확한 PCI resource class만 계상하고 명시 companion은 GPU 수에서 제외한다. 완전한 Keystone directory와 표준 Placement usage를 확인하며 응답은 `policy_ready`, `control_scope=afterglow`, 승인 `gpu_profiles`를 제공한다. CPU/RAM domain 한도 부재는 추가 제한 없음(-1), explicit0은 거부이고 GPU 한도 부재는0이다. Native 프로젝트 CPU/RAM quota도 독립적으로 검사하고 dashboard available은 native project 잔여량·domain 잔여량·project cap의 교집합이다. System-admin만 domain pool, exact-domain manager/system-admin만 project cap을 변경하며 native metadata readback·graph lease·revision·unknown outcome을 보존한다. Paused는 Afterglow의 신규 admission을 막으며 직접 Nova CLI/API에 대한 전역 강제 집행을 뜻하지 않는다.
@@ -825,6 +827,8 @@ Directory·refresh·명시 scope 변경도 요청 소유 `NativeOperation`의 �
 Browser `loginAuthState`의 exact one-use mapping만 `setLoginAuth`에서 transient fresh-login proof를 만든다. Root `authVerification`과 admin guard가 이를 재사용해 즉시 반복하던 `/auth/me`를 생략한다. Proof는 저장하지 않으며 reload·raw/copy/reuse·mock-to-real·token/user/home/working/project 변화는 세대 fence로 무효화한다. Exact owner-bound native refresh/rescope mapping은 이미 준비된 consumer만 원자적으로 유지하고 새 token proof는 만들지 않아 `/me`가 계속 실행된다. 오래된 성공·401·retry는 새 login/same-token ABA에 적용되지 않는다.
 
 Domain provider secret은 domain/provider-bound encrypted write-only 값이다. OIDC discovery-pinned endpoints·DNS-pinned transport·signed issuer/audience/expiry/nonce·verified email, GitHub verified primary email과 native Keystone federation subject/domain을 검증한다. Cookie-bound one-use Redis state는 provider revision·PKCE와 결합하고 SameSite=Lax를 유지한다. Genuinely cross-site callback fetch는503 `cross_site_callback_unsupported`이며 first-party API proxy가 필요하다. 실제 native session issuance가 성공한 exact provider revision만 password 제거의 대체 login 근거가 된다. Security edit은 verification을 지우고 endpoint/issuer 변경은 replacement secret을 요구한다. Revision race 뒤 생성된 session은 폐기한다.
+
+Operator 설정(`cfg:`) OIDC provider는 모든 인증 요청의 session policy 검사(`require_provider`)에서 다시 로드된다. 이 경로의 issuer discovery는 프로세스별로 300초 캐시하고 issuer별 single-flight로 갱신하며, 갱신이 실패하는 동안에만 최대 1시간 된 이전 metadata를 쓴다. Authorize/callback/verify 흐름은 캐시하지 않아 discovery 변경이 가려지지 않는다. DNS-pinned transport의 bare `TimeoutError`는 `DomainAuthProviderError`(502)로 변환되어 일반 인증 503이 되지 않는다. Revision·`_bind_config_discovery` 고정은 그대로 유지한다.
 
 Operator registry provider는 선택적으로 `native_mapping={mode="ephemeral",mapping_id,sha256,account_domain_id,personal_domain_id}`를 지정해 이미 배포된 Keystone 소유 identity/project/grant 경로를 사용한다. SQL/tenant provider에는 이 신뢰를 부여하지 않는다. Registry issuer/client/IdP/protocol·ID-token 검증 뒤 schema_version/rules 전체 canonical JSON SHA-256과 native protocol remote_id_attribute를 대조하고 변경·불완전한 readback은503으로 거부한다. Mapping 자체를 수정하거나 예전 local-user 규칙으로 복구하지 않는다. 이 경로는 Keystone가 선택한 Accounts user의 exact ID/home/name/email·stable subject를 재검증하고 기존 Personal primary를 우선 재사용한다. 없을 때만 digest-pinned mapping의 signed username project를 sole direct member·lease·owner/primary readback으로 증명해 기존 project provenance를 기록한다. Definitively deleted old accepted intent만 새 primary 증명 뒤 취소하고 이전 receipt/history는 보존한다. Password 후보에서는 native federation-only shadow를 구분하되 명시 local-password 계정은 유지한다. 다른 provider의 account entry/link 정책은 기존대로이며 native pin 변경은 provider revision/state를 무효화한다. Host/domain/client ID의 application source 상수나 mapping 정책 복제는 추가하지 않는다.
 
@@ -1936,7 +1940,7 @@ Instance TOP의 lane 순번·개수는 동일 `edge.netId` 안에서만 계산�
 
 ### 관리자 프로젝트별 리소스 쿼터
 
-`/admin/quotas`는 Nova 인스턴스·vCPU·RAM 및 지원하는 서버/주입 리소스, Cinder 볼륨·스냅샷·총 GiB, Neutron 네트워크·서브넷·포트·라우터·Floating IP·보안 그룹/규칙, Manila share·용량·스냅샷·연결 네트워크·그룹 관련 쿼터를 서비스별로 편집한다. `/api/v1/admin/quotas/{project_id}`는 권한을 가진 관리자만 대상 프로젝트의 상세 `limit/in_use`를 조회한다. 미지원 개별 항목은 입력을 비활성화하고, 서비스 조회 실패나 비활성 Manila는 null/availability/errors로 구분하므로 조회 불능을 남은 쿼터 0으로 취급하지 않는다. 수정은 저장한 섹션의 변경 필드만 전달하며 멀티서비스 요청은 원자적이지 않다. API는 성공한 섹션과 실패 코드를 구분해 돌려주고 관리자 화면은 성공을 재조회 후에만 표시한다. 사용자 보안 그룹 쿼터도 Neutron 상세 응답을 다시 읽으며 GPU/flavor 정책은 독립 경로로 남긴다.
+`/admin/quotas`는 Nova 인스턴스·vCPU·RAM 및 지원하는 서버/주입 리소스, Cinder 볼륨·스냅샷·총 GiB, Neutron 네트워크·서브넷·포트·라우터·Floating IP·보안 그룹/규칙, Manila share·용량·스냅샷·연결 네트워크·그룹 관련 쿼터를 서비스별로 편집한다. `/api/v1/admin/quotas/{project_id}`는 권한을 가진 관리자만 대상 프로젝트의 상세 `limit/in_use`를 조회한다. 미지원 개별 항목은 입력을 비활성화하고, 서비스 조회 실패나 비활성 Manila는 null/availability/errors로 구분하므로 조회 불능을 남은 쿼터 0으로 취급하지 않는다. 수정은 저장한 섹션의 변경 필드만 전달하며 멀티서비스 요청은 원자적이지 않다. API는 성공한 섹션과 실패 코드를 구분해 돌려주고 관리자 화면은 성공을 재조회 후에만 표시한다. 쿼터 예산 fence의 409 응답은 도메인 ceiling 초과·검증 불가·미정산 작업 사유를 localized message로 표시한다. 사용자 보안 그룹 쿼터도 Neutron 상세 응답을 다시 읽으며 GPU/flavor 정책은 독립 경로로 남긴다.
 
 ## Data and contracts
 
@@ -2381,9 +2385,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3dacc905b749a92f758ae703beb672080a5c53b07b4d73fdecd341cede593884",
-  "reviewed_at": "2026-12-09T07:41:03Z",
-  "summary": "Regenerate the experience catalog from committed sources only; no architecture change"
+  "source_sha256": "d2e85186b09d7ac7692bb3ed7f4e98debf7a11af02dcf6d595febbd45b020443",
+  "reviewed_at": "2026-12-09T08:15:49Z",
+  "summary": "Quota PUT waits for the graph lease; session-policy OIDC discovery is cached with bounded stale-on-error and bare DNS TimeoutError maps to a provider error; admin quota UI localizes lease/budget 409s; experience catalog regenerated."
 }
 ```
 <!-- architecture-review:end -->

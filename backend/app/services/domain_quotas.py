@@ -371,7 +371,9 @@ async def _apply(conn, domain_id, project_id, values, *, lease, require_disabled
 @identity_roles._complete_mutation
 async def update_project(conn, project_id, values, *, domain_id=None, token_info=None):
     values = validate_limits(values, allow_empty=False)
-    async with identity_roles._graph_lock(conn) as lease:
+    # Background reconcilers hold this lease for whole passes and only yield to
+    # registered waiters, so a fail-fast writer was rejected for the full pass.
+    async with identity_roles._graph_lock(conn, wait=True) as lease:
         if token_info is not None:
             context = await domain_iam.context(token_info)
             if context["domain_id"] != domain_id:

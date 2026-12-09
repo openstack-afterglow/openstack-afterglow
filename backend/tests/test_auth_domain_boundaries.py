@@ -448,7 +448,7 @@ async def test_provider_bound_session_rotates_canonical_context_and_obeys_revoca
         _organization=None,
     )
 
-    async def load_provider(domain_id, provider_id):
+    async def load_provider(domain_id, provider_id, **_):
         return provider if domain_id == "tenant-a" and provider_id == provider.id else None
 
     monkeypatch.setattr(domain_auth, "_load_provider", load_provider)
@@ -1863,7 +1863,7 @@ def provider_login_env(domain_client, monkeypatch):
     )
     policy_origins = []
 
-    async def load_provider(did, pid):
+    async def load_provider(did, pid, **_):
         policy_origins.append(did)
         return provider if did == "tenant-b" and pid == provider.id else None
 

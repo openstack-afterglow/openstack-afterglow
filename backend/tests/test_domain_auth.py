@@ -2268,3 +2268,47 @@ async def test_api_file_login_session_revision_survives_real_rotation(api, env, 
                 provider_origin, current["provider_id"], current["provider_revision"], current["login_email"]
             )
         assert refresh.value.code == "provider_changed"
+
+
+def _discovery_requests(env):
+    return [r for r in env.wire.idp.requests if str(r.url).endswith("/.well-known/openid-configuration")]
+
+
+async def test_session_checks_reuse_cached_discovery_while_login_flows_stay_fresh(env):
+    configure_file_auth(env.settings, default=["corp"])
+    row = await svc._load_provider("dom-a", "cfg:corp")
+    env.wire.idp.requests.clear()
+    for _ in range(3):
+        await svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example")
+    assert len(_discovery_requests(env)) == 1
+    # Authorize/callback keep re-reading the issuer so a changed destination is never masked.
+    await svc._load_provider("dom-a", "cfg:corp")
+    assert len(_discovery_requests(env)) == 2
+
+
+def _stalled_idp(monkeypatch):
+    def stalled(request):
+        # The DNS-pinned transport raises a bare TimeoutError that httpx does not wrap.
+        raise TimeoutError("dns resolution stalled")
+
+    monkeypatch.setattr(svc, "_provider_transport", lambda: httpx.MockTransport(stalled))
+
+
+async def test_stalled_idp_is_a_provider_error_not_an_unhandled_timeout(env, monkeypatch):
+    configure_file_auth(env.settings, default=["corp"])
+    _stalled_idp(monkeypatch)
+    with pytest.raises(svc.DomainAuthProviderError):
+        await svc.require_provider("dom-a", "cfg:corp", 1, "Dev@corp.example")
+
+
+async def test_stale_discovery_keeps_sessions_alive_only_while_refresh_fails(env, monkeypatch):
+    configure_file_auth(env.settings, default=["corp"])
+    row = await svc._load_provider("dom-a", "cfg:corp")
+    await svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example")
+    monkeypatch.setattr(svc, "_DISCOVERY_FRESH_SECONDS", 0.0)
+    _stalled_idp(monkeypatch)
+    served = await svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example")
+    assert served.revision == row.revision
+    monkeypatch.setattr(svc, "_DISCOVERY_STALE_SECONDS", 0.0)
+    with pytest.raises(svc.DomainAuthProviderError):
+        await svc.require_provider("dom-a", "cfg:corp", row.revision, "Dev@corp.example")

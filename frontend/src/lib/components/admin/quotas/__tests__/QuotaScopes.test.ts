@@ -1,3 +1,5 @@
+import { ApiError } from '$lib/api/client';
+
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +14,7 @@ import QuotasPage from '../../../../../routes/admin/quotas/+page.svelte';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), metadata: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
 	api: { get: mocks.get, post: mocks.post, put: mocks.put, delete: vi.fn() },
-	ApiError: class ApiError extends Error {},
+	ApiError: class ApiError extends Error { constructor(public status: number, message: string) { super(message); } },
 }));
 vi.mock('$lib/stores/projectNames', () => ({ projectNames: { loadMetadata: mocks.metadata } }));
 const originalAuth = get(auth);
@@ -135,5 +137,28 @@ describe('quota domain and dependent project pickers', () => {
 		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/admin/quotas/p-a')).toHaveLength(2);
 		expect(get(auth).projectId).toBe('admin-project');
 		expect(get(auth).domainId).toBe('admin-domain');
+	});
+	it.each([
+		['quota_budget_exceeded:port', () => t('quotaController.budgetExceeded', { field: 'port' })],
+		['Another role change is in progress', () => t('quotaController.graphBusy')],
+	] as const)('shows the localized reason when a quota save returns 409 %s', async (detail, expected) => {
+		mocks.get.mockImplementation((path: string) => {
+			if (path.startsWith('/api/v1/admin/gpu-quota-requests?')) return Promise.resolve({ items: [], next_cursor: null });
+			if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true }] });
+			if (path.endsWith('/compute-pool')) return Promise.resolve({ domain_id: 'd-a', state: 'unmanaged', revision: 0, enabled: false, limits: {}, project_limits: {}, usage: {}, available: {}, projects: [], policy_ready: false, control_scope: 'afterglow' });
+			if (path === '/api/v1/admin/quotas/p-a') return Promise.resolve({ compute: null, volume: null, network: { port: { limit: 10, in_use: 0 }, network: { limit: 5, in_use: 0 }, subnet: { limit: 5, in_use: 0 }, router: { limit: 5, in_use: 0 }, floatingip: { limit: 5, in_use: 0 }, security_group: { limit: 5, in_use: 0 }, security_group_rule: { limit: 50, in_use: 0 } }, file_storage: null });
+			return Promise.resolve({});
+		});
+		mocks.put.mockRejectedValue(new ApiError(409, detail));
+		render(QuotasPage);
+		await fireEvent.click(await screen.findByRole('button', { name: td('scope.domain') }));
+		await fireEvent.click(await screen.findByRole('option', { name: /Domain A/ }));
+		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
+		await fireEvent.click(await screen.findByRole('option', { name: /p-a/ }));
+		const port = await screen.findByTestId('quota-network-port');
+		await fireEvent.input(port, { target: { value: '11' } });
+		await fireEvent.click(screen.getByTestId('save-network-btn'));
+		await screen.findByText(expected());
+		expect(screen.queryByText(t('quotaForm.saveFailed'))).toBeNull();
 	});
 });

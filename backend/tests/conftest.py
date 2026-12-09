@@ -466,6 +466,18 @@ def _reset_settings_cache():
 
 
 @pytest.fixture(autouse=True)
+def _reset_provider_discovery_cache():
+    """The per-process OIDC discovery cache must never leak one test's IdP document into another."""
+    from app.services import domain_auth
+
+    domain_auth._discovery_cache.clear()
+    domain_auth._discovery_flights.clear()
+    yield
+    domain_auth._discovery_cache.clear()
+    domain_auth._discovery_flights.clear()
+
+
+@pytest.fixture(autouse=True)
 def _reset_rate_limiter():
     """각 테스트 전에 rate limiter storage를 리셋하여 테스트 간 간섭 방지."""
     from app.rate_limit import limiter

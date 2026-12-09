@@ -41,6 +41,26 @@ export interface AdminQuotasController {
     changes: Record<string, number>,
   ) => Promise<{ success: boolean; status?: string; updated?: string[]; errors?: Record<string, string>; refreshed?: boolean; refreshError?: string }>;
 }
+/** Details of a 409 from the shared role-graph lease (another administrative write holds it). */
+const GRAPH_LEASE_CONFLICTS: Record<string, true> = {
+  'Another role change is in progress': true,
+  'Role graph lock expired; reload and retry': true,
+  'Role graph wait expired; retry': true,
+};
+
+/** Translate stable quota-fence details while preserving unrelated API errors. */
+function quotaSaveErrorMessage(e: unknown): string {
+  if (!(e instanceof ApiError)) return t('quotaController.saveFailed');
+  if (e.status === 409) {
+    const [code, field = ''] = e.message.split(':');
+    if (code === 'quota_budget_exceeded') return t('quotaController.budgetExceeded', { field });
+    if (code === 'quota_budget_unverifiable') return t('quotaController.budgetUnverifiable', { field });
+    if (code === 'quota_native_operation_unresolved') return t('quotaController.operationUnresolved');
+    if (Object.hasOwn(GRAPH_LEASE_CONFLICTS, e.message)) return t('quotaController.graphBusy');
+  }
+  return e.message;
+}
+
 
 export function createAdminQuotasController(opts: AdminQuotasControllerOpts): AdminQuotasController {
   let directory = $state<AdminProjectName[]>([]);
@@ -276,13 +296,14 @@ export function createAdminQuotasController(opts: AdminQuotasControllerOpts): Ad
       return { ...res, success: false };
     } catch (e) {
       if (validContext()) {
-        const errMsg = e instanceof ApiError ? e.message : t('quotaController.saveFailed');
+        const errMsg = quotaSaveErrorMessage(e);
         sectionErrors = { ...sectionErrors, [section]: errMsg };
         saveError = errMsg;
         experienceState(experience, 'error');
         void experienceApplied(experience, {}, validContext);
+        return { success: false, errors: { [section]: errMsg } };
       }
-      else experienceDiscarded(experience, 'scope_changed');
+      experienceDiscarded(experience, 'scope_changed');
       return { success: false };
     } finally {
       if (validContext()) {
