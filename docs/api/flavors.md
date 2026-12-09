@@ -249,7 +249,7 @@ Placement capacity는 `(total − reserved) × allocation_ratio`입니다. VM �
 
 2026-10-01 당시 private-heavy fresh 목록의 HTTP42회는 Nova facts3, Placement root 목록1, allocation candidates17, provider inventory13, resource-class 확인8이었다. GPU 단일 admission은 facts3+root1+candidates1+inventory1이었다. 별도 신규 연결 token 발급0.49–0.61초와 warm token services0.14–0.22초를 포함해 이 표본6회로 p95를 주장하지 않는다. 당시에는 추가 조회 병렬화가 없고15초 polling이10초 TTL보다 길어 보통 fresh 비용을 지불했다. 현재 구현은 background 저장 관측과 최대8개의 native ACL 병렬 읽기를 사용하므로 이 역사적 TTL/warm 비용을 현재 목록 지연으로 해석하지 않는다.
 
-목록은 **advisory snapshot**입니다. 기본15초 자동 갱신·수동 새로고침·검토 단계 진입 시 사전 갱신·제출 직전 목록 갱신은 모두 유효한 저장 관측(용량 최대30초·metadata90초)을 다시 읽으며 native 전체 수집을 강제하지 않습니다. 제출은 마지막 성공 snapshot이 20초 이내이고 갱신 오류가 없으면 목록을 다시 읽지 않으며, 검토 단계 진입 시 시작한 읽기가 진행 중이면 그 결과를 기다립니다. 수동·제출 갱신 중이거나 실패하면 진행을 보류하고 자동 갱신은 기존 선택을 유지합니다. **실제 생성 API의 admission만 native flavor·현재 quota·host capacity를 fresh로 다시 검증**합니다. 목록 조회와 제출 사이 결과가 달라질 수 있으며 Nova의 최종 atomic allocation이나 GPU 예약을 대신하지 않습니다. Resize 증분 수요와 K3s batch admission에는 create-only 목록 판정을 재사용하지 않습니다.
+목록은 **advisory snapshot**입니다. 기본15초 자동 갱신·수동 새로고침·검토 단계 진입 시·체류 중 12초마다 사전 갱신·제출 직전 목록 갱신은 모두 유효한 저장 관측(용량 최대30초·metadata90초)을 다시 읽으며 native 전체 수집을 강제하지 않습니다. 제출은 마지막 성공 snapshot이 20초 이내이고 갱신 오류가 없으면 목록을 다시 읽지 않으며, 검토 단계 진입 시 시작한 읽기가 진행 중이면 그 결과를 기다립니다. 수동·제출 갱신 중이거나 실패하면 진행을 보류하고 자동 갱신은 기존 선택을 유지합니다. **실제 생성 API의 admission만 native flavor·현재 quota·host capacity를 fresh로 다시 검증**합니다. 목록 조회와 제출 사이 결과가 달라질 수 있으며 Nova의 최종 atomic allocation이나 GPU 예약을 대신하지 않습니다. Resize 증분 수요와 K3s batch admission에는 create-only 목록 판정을 재사용하지 않습니다.
 
 ## GET /api/v1/admin/instances/flavors-for-project
 

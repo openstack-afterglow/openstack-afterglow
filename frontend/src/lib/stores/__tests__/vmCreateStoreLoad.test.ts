@@ -904,6 +904,67 @@ describe('VM create option loading boundaries', () => {
 		expect(flavorCalls()).toHaveLength(2);
 	});
 
+	describe('while the review step stays open', () => {
+		beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] }); });
+		afterEach(() => { vi.useRealTimers(); });
+
+		async function openReview() {
+			render(VmCreateStoreLoadWrapper);
+			await fireEvent.click(screen.getByTestId('init'));
+			await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+			await fireEvent.click(screen.getByTestId('select-first-flavor'));
+			await fireEvent.click(screen.getByTestId('step-six'));
+		}
+
+		it('keeps the capacity snapshot fresh so a click after a long read makes no new capacity call', async () => {
+			api.get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/flavors?capacity=create' ? [capacityFlavor('f1')] : []));
+			fetchWithAuth.mockReturnValue(deferred<Response>().promise);
+			await openReview();
+			const enteredWith = flavorCalls().length;
+
+			// Two minutes of reading the summary, in steps shorter than the review timer.
+			for (let i = 0; i < 12; i += 1) await vi.advanceTimersByTimeAsync(10_000);
+			expect(flavorCalls().length).toBeGreaterThan(enteredWith + 5);
+
+			const beforeClick = flavorCalls().length;
+			await fireEvent.click(screen.getByTestId('deploy'));
+			await vi.waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+			expect(flavorCalls()).toHaveLength(beforeClick);
+		});
+
+		it('stops re-reading after a failed read and after leaving review, so the click falls back to the blocking read', async () => {
+			let calls = 0;
+			api.get.mockImplementation((path: string) => {
+				if (path !== '/api/v1/flavors?capacity=create') return Promise.resolve([]);
+				calls += 1;
+				return calls === 2 ? Promise.reject(new ApiError(503, 'placement down')) : Promise.resolve([capacityFlavor('f1')]);
+			});
+			fetchWithAuth.mockReturnValue(deferred<Response>().promise);
+			await openReview();
+			await vi.advanceTimersByTimeAsync(12_000);
+			await vi.waitFor(() => expect(screen.getByTestId('background-refresh-error').textContent).not.toBe('none'));
+			const afterFailure = flavorCalls().length;
+
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(flavorCalls()).toHaveLength(afterFailure);
+
+			await fireEvent.click(screen.getByTestId('step-five'));
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(flavorCalls()).toHaveLength(afterFailure);
+		});
+
+		it('stops the timer when the user leaves review', async () => {
+			api.get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/flavors?capacity=create' ? [capacityFlavor('f1')] : []));
+			await openReview();
+			await vi.advanceTimersByTimeAsync(12_000);
+			await fireEvent.click(screen.getByTestId('step-five'));
+			const afterLeaving = flavorCalls().length;
+
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(flavorCalls()).toHaveLength(afterLeaving);
+		});
+	});
+
 	it('returns to the flavor step without creating when the review-entry read blocks the selection', async () => {
 		let calls = 0;
 		api.get.mockImplementation((path: string) => {

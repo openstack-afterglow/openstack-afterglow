@@ -1484,7 +1484,7 @@ Aggregate metadata는 Nova와 같이 쉼표로 나누고 공백을 제거한 후
 - 전체 카탈로그와 raw host 관측은 configured cloud/region/interface/operator scope로 구분한 내부 key에만 저장한다. 응답에는 현재 target에서 보이는 flavor와 필요한 판정만 내보내고 host/provider raw 기록은 노출하지 않는다. Private ACL은 최대8개 bounded read로 확인하지만 캐시하지 않는다. Admission은 이 목록을 권위로 쓰지 않고 계속 fresh native 단건 검증을 수행한다. 새 SQL schema나 설정 필드는 없다.
 관리자 수동 extra-spec POST/DELETE 성공도 기존 `afterglow:nova:*:flavors` 무효화에 참여한다. 이 wildcard는 background metadata key를 포함하지만 외부 native 쓰기·이미 수집 중인 다른 프로세스의 재게시까지 원자적으로 fence하지 않는다.
 - 2026-10-01 운영 전체 79 flavor 읽기 전용 측정: 이전 27.0초/HTTP 170회 → shape 공유 후 cold 4.4초/52회. 당시 3.5초는 단일 admission이 아니라 전체 카탈로그 fresh 평가였다. 실패 shape 캐시 후 일반 프로젝트의 가시 catalog를 access 목록으로 재구성해 추가 측정했다: private-heavy 61 flavor/17 shape cold 3.64초·warm 0.00초, fresh 6회 중앙값 2.90초(HTTP 42회), 단일 GPU admission 0.45초(6회·HTTP 6회); public-only 18 flavor/1 shape fresh 중앙값 0.77초(HTTP 18회). 인증 token 발급 0.49–0.61초. tenant-authenticated 목록·쿼터 endpoint 전체 지연과 p95는 측정하지 않았다. 상세 표본·비용은 [`docs/api/flavors.md`](docs/api/flavors.md)에 기록한다. 추가 조회 병렬화는 적용하지 않았다.
-이전 항목의 추가 병렬화 미적용·10초 warm 수치는2026-10-01의 역사적 구현에 한정한다. 현재 private ACL은 최대8개 동시 확인한다. Wizard의 수동/제출 직전 목록 갱신도 bounded 저장 관측을 다시 읽는 advisory 경로이며 실제 생성 admission만 native fresh이다. 제출은 이 읽기를 항상 기다리지 않는다. `vmCreateStore`는 마지막 성공 snapshot이 20초 이내이고 갱신 오류가 없으면 재조회 없이 진행하고, 검토 단계에 들어갈 때 정상 상태의 snapshot을 백그라운드로 미리 갱신하며 제출이 진행 중인 그 읽기에 합류한다. 갱신 오류가 있거나 snapshot이 오래되면 기존처럼 제출 때 재조회하며, 새로 막힌 선택은 flavor 단계로 되돌린다. 서버의 생성 admission은 그대로 fresh로 다시 검증한다.
+이전 항목의 추가 병렬화 미적용·10초 warm 수치는2026-10-01의 역사적 구현에 한정한다. 현재 private ACL은 최대8개 동시 확인한다. Wizard의 수동/제출 직전 목록 갱신도 bounded 저장 관측을 다시 읽는 advisory 경로이며 실제 생성 admission만 native fresh이다. 제출은 이 읽기를 항상 기다리지 않는다. `vmCreateStore`는 마지막 성공 snapshot이 20초 이내이고 갱신 오류가 없으면 재조회 없이 진행하고, 검토 단계에 들어갈 때와 그 단계에 머무는 동안 12초마다 정상 상태의 snapshot을 백그라운드로 미리 갱신하며(15초 자동 갱신은 flavor 단계에만 있다) 제출이 진행 중인 그 읽기에 합류한다. 갱신 오류가 있거나 snapshot이 오래되면 기존처럼 제출 때 재조회하며, 새로 막힌 선택은 flavor 단계로 되돌린다. 서버의 생성 admission은 그대로 fresh로 다시 검증한다.
 
 Placement는 호스트 합계만 제공하므로 단일 NUMA 셀 요청은 같은 shape로 평가하고 `numa_unverified`를 붙인다(`hw:numa_nodes=1`, `hw:mem_page_size=small|any`, dedicated CPU의 암묵적 셀). 모든 생성은 NUMA와 무관하게 Placement 호스트 할당을 통과해야 하므로 합계 부족(`insufficient`)은 확정 거부다. 합계 적합은 허용하되 셀과 GPU NUMA 근접성은 Nova `NUMATopologyFilter`가 결정한다. `hw:numa_nodes>1`, hugepage `large`/명시 page size, mixed CPU, 셀별 수동 배치, operator 조건, 매핑할 수 없는 PCI alias, 등록되지 않은 resource class와 운영자 권한·응답 이상·시간 초과는 `unavailable`이다. 운영 Placement는 등록되지 않은 class에 allocation candidates HTTP 400을 반환한다. `unavailable`은 flavor 종류와 무관하게 생성을 차단한다. 운영자 자격증명·Placement 장애나 기본 AZ 정책 누락 동안에는 Afterglow 생성 경로 전체가 막히며, 확인되지 않은 snapshot으로 Nova에 생성을 요청하지 않는다(2026-10-02 사용자 결정). `capabilities:cpu_info:<field>` 단순 일치는 hypervisor `cpu_info`로 ComputeCapabilitiesFilter와 같게 판정한다. 카탈로그(기본값·`config.gpu.toml`·DB overlay)가 alias 없이 이름만 둔 GPU HDMI audio function은 `<chip>-audio` alias를 정규화한 장치 이름으로 매핑한다. 누락된 GA104/GA106 audio 기본 항목을 추가해 해당 function이 GPU inventory에서 GPU로 집계되지 않는다.
 
@@ -2353,9 +2353,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d46929102b01ce4d70db67c19dea2f3b244be919caeb2c3c34bd3d1ceda39d69",
-  "reviewed_at": "2026-12-07T11:08:40Z",
-  "summary": "VM 생성 실패 원인 문구(nova_failure, 동기·SSE 두 실패 블록)와 SSE 생성 사전 처리의 GitHub·이름 확인/flavor 목록 병렬화(배치 해석은 부작용 때문에 검증 뒤 유지), wizard 제출 시 20초 이내 capacity snapshot 재사용과 검토 단계 사전 갱신을 검토했다. 생성 산출물 experience catalog는 dev HEAD의 i18n 키 3개 추가분을 반영해 재생성했다. DB/schema·설정·서비스/권한/배포 구조 영향 없음. 서버 admission은 그대로 fresh."
+  "source_sha256": "6d73c1cc4320fd472e234e615266bb802eb0559ea7d4bdc6ab3023ec7c401419",
+  "reviewed_at": "2026-12-09T09:39:56Z",
+  "summary": "Keep the review-step capacity snapshot fresh with a 12 s timer so the create click does not wait for a re-read"
 }
 ```
 <!-- architecture-review:end -->

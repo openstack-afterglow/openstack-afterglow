@@ -243,6 +243,8 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 	let deployContext: ExperienceContext | undefined;
 	// The server admits the flavor again when the VM is created, so a capacity snapshot this young is trusted at submit.
 	const SUBMIT_SNAPSHOT_MAX_AGE_MS = 20_000;
+	// Shorter than the max age even with a slow (~5 s) capacity read, so a click always finds a usable or in-flight snapshot.
+	const REVIEW_WARM_INTERVAL_MS = 12_000;
 	let flavorSnapshotAt = 0;
 	let flavorWarmRefresh: Promise<boolean> | null = null;
 	function resetFlavorRefresh() {
@@ -838,15 +840,27 @@ export function createVmCreateStore(opts: VmCreateOpts) {
 	/**
 	 * Entering review re-reads capacity in the background, so the create click is not made to wait for it.
 	 * Only a healthy snapshot is warmed: after any refresh error the submit-time re-read stays as it was.
+	 * `keepFresh` re-reads even a still-fresh snapshot; the review timer uses it so the snapshot never ages out.
 	 */
-	function warmFlavorSnapshot() {
-		if (destroyed || flavorWarmRefresh || flavorSnapshotFresh()) return;
+	function warmFlavorSnapshot(keepFresh = false) {
+		if (destroyed || flavorWarmRefresh || (!keepFresh && flavorSnapshotFresh())) return;
 		if (optionStatus.flavors !== 'loaded' || flavorRefreshError || flavorBackgroundRefreshError) return;
 		const warm: Promise<boolean> = refreshFlavorOptions('periodic').finally(() => {
 			if (flavorWarmRefresh === warm) flavorWarmRefresh = null;
 		});
 		flavorWarmRefresh = warm;
 	}
+
+	// The 15 s capacity auto-refresh lives in the flavor step; nothing else refreshes while the user reads the review,
+	// so a snapshot would age past SUBMIT_SNAPSHOT_MAX_AGE_MS and bring back the blocking re-read on click.
+	$effect(() => {
+		if (wizardState.step !== 6) return;
+		const timer = setInterval(() => {
+			if (deploying || submitChecking) return;
+			warmFlavorSnapshot(true);
+		}, REVIEW_WARM_INTERVAL_MS);
+		return () => clearInterval(timer);
+	});
 
 
 	async function loadConfigurationOptions() {
