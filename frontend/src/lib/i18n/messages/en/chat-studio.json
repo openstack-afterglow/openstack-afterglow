@@ -178,6 +178,7 @@
 	"createProject.cancel": "Cancel",
 	"createProject.creating": "Creating…",
 	"adminQuotas.weeklyWithinMonthly": "Unlimited within the monthly limit",
+	"adminQuotas.payerSplit": "Wallet {wallet} · Domain pool {domain}",
 	"adminQuotas.unlimited": "Unlimited",
 	"adminQuotas.loadFailed": "Failed to load quotas",
 	"adminQuotas.invalidCredit": "Enter a number greater than 0 (up to 8 decimal places)",

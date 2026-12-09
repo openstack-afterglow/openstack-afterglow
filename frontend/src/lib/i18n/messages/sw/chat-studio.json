@@ -178,6 +178,7 @@
 	"createProject.cancel": "Ghairi",
 	"createProject.creating": "Inaunda…",
 	"adminQuotas.weeklyWithinMonthly": "Bila kikomo ndani ya kikomo cha mwezi",
+	"adminQuotas.payerSplit": "Pochi {wallet} · Hazina ya kikoa {domain}",
 	"adminQuotas.unlimited": "Bila kikomo",
 	"adminQuotas.loadFailed": "Imeshindwa kupakia viwango vya mgao",
 	"adminQuotas.invalidCredit": "Weka namba kubwa kuliko 0 (hadi tarakimu 8 baada ya nukta ya desimali)",

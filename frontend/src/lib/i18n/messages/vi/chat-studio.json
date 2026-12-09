@@ -178,6 +178,7 @@
 	"createProject.cancel": "Hủy",
 	"createProject.creating": "Đang tạo…",
 	"adminQuotas.weeklyWithinMonthly": "Không giới hạn trong hạn mức hằng tháng",
+	"adminQuotas.payerSplit": "Ví {wallet} · Quỹ domain {domain}",
 	"adminQuotas.unlimited": "Không giới hạn",
 	"adminQuotas.loadFailed": "Không thể tải hạn ngạch",
 	"adminQuotas.invalidCredit": "Nhập số lớn hơn 0 (tối đa 8 chữ số thập phân)",

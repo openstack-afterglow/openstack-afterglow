@@ -115,6 +115,15 @@
 		return percent >= 100 ? 'danger' : percent >= 80 ? 'warm' : 'accent';
 	}
 
+	/** Who paid this period's usage: the personal wallet or the domain credit pool. Null until Lumen reports the split. */
+	function payerSplit(row: QuotaRow, period: 'month' | 'week'): string | null {
+		const quota = row.quota;
+		const wallet = quota?.[`${period}_wallet_credited_cost`];
+		const domain = quota?.[`${period}_domain_credited_cost`];
+		if (wallet === undefined || domain === undefined || !(Number(wallet) + Number(domain) > 0)) return null;
+		return t('adminQuotas.payerSplit', { wallet: formatCredit(wallet, '0'), domain: formatCredit(domain, '0') });
+	}
+
 	function weeklyLabel(row: QuotaRow): string {
 		const weekly = weeklyLimit(row);
 		if (weekly !== null && Number(weekly) > 0) return formatCredit(weekly);
@@ -410,6 +419,7 @@
 										<span class="shrink-0 text-xs tabular-nums text-[var(--color-ink-3)]">{percent}%</span>
 									</div>
 								{/if}
+								{#if payerSplit(row, 'month')}<p class="mt-1 text-xs tabular-nums text-[var(--color-ink-3)]">{payerSplit(row, 'month')}</p>{/if}
 							</td>
 							<td data-label={t('adminQuotas.weeklyLimit')}>
 								<div class="flex items-center gap-2">
@@ -428,6 +438,7 @@
 										<span class="shrink-0 text-xs tabular-nums text-[var(--color-ink-3)]">{percent}%</span>
 									</div>
 								{/if}
+								{#if payerSplit(row, 'week')}<p class="mt-1 text-xs tabular-nums text-[var(--color-ink-3)]">{payerSplit(row, 'week')}</p>{/if}
 							</td>
 							<td class="actions-cell" data-label={t('adminQuotas.actions')}>
 								<div class="flex flex-wrap gap-2">
