@@ -190,5 +190,7 @@
 	"keys.lead": "Manage the SSH public keys you can use when booking resident instances.",
 	"keys.publicTitle": "My SSH public keys",
 	"keys.placeholder": "ssh-ed25519 AAAA… name (one line from ~/.ssh/id_ed25519.pub on your computer)",
-	"keys.copyHelp": "The key is copied when the booking is saved. Deleting a key does not change existing bookings. Never paste a private key."
+	"keys.copyHelp": "The key is copied when the booking is saved. Deleting a key does not change existing bookings. Never paste a private key.",
+	"reserve.save": "Save",
+	"reserve.sshKeyField": "SSH key"
 }

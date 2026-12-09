@@ -15,6 +15,8 @@
 - GPU reservations: click or drag an empty slot on the timeline to open a **Register usage** dialog with quick durations, edit locks (before start / **Finish now** while running / read-only after) and access details. A new **My SSH keys** list (up to 20 public keys) can be picked per reservation. Password login, post-reservation retention and account deletion are not included.
 - GPU 예약: 예약에 짧은 **메모**(최대 120자)를 적으면 타임라인 막대에 함께 표시됩니다. 메모는 같은 도메인의 모든 사용자에게 보입니다.
 - GPU reservations: a reservation can carry a short **note** (up to 120 characters) that the timeline shows next to the booking; every user in the domain can see it.
+- GPU 예약: 상주 예약 막대와 예약 창에 **예약자 이름**(Linux 계정 이름)이 표시됩니다. 같은 도메인의 모든 사용자에게 보이며, SSH 키·IP·접속 명령은 계속 예약한 본인에게만 보입니다.
+- GPU reservations: resident reservations now show **who booked them** (the Linux account name) on timeline blocks and in the dialog. Every user in the domain sees it; SSH keys, IPs and connection commands stay visible to the booker only.
 
 ## [1.35.3] - 2026-12-09 (UTC)
 

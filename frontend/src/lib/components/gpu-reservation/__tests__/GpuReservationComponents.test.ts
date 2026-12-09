@@ -5,7 +5,6 @@ import { writable } from 'svelte/store';
 import { ApiError } from '$lib/api/errors';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/gpu-reservation';
-import { t as ti } from '$lib/i18n/ns/instance';
 import type { GpuReservation, GpuSshKey, GpuSshKeyRegistry, ResidentInstance, ResidentLaneMetrics } from '$lib/types/gpuReservation';
 import { defaultResidentSelection, MAX_RESERVATION_MS, type ReservationSelection } from '$lib/utils/gpuReservationWindow';
 import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
@@ -84,7 +83,7 @@ function openBooking(editing: GpuReservation | null, draft?: ReservationSelectio
 
 const startInput = () => document.querySelector<HTMLInputElement>('#gpu-resident-start')!;
 const endInput = () => document.querySelector<HTMLInputElement>('#gpu-resident-end')!;
-const saveButton = () => screen.getByRole<HTMLButtonElement>('button', { name: ti('gpuReservation.save') });
+const saveButton = () => screen.getByRole<HTMLButtonElement>('button', { name: t('reserve.save') });
 const label = (status: string) => `status:${status}`;
 const blocks = () => screen.getAllByRole('button').filter((button) => button.classList.contains('block'));
 const laneTrack = (name: string) => screen.getByRole('group', { name: t('timeline.lane', { name }) });
@@ -149,12 +148,16 @@ describe('GpuResidentTimeline', () => {
 		expect(props.onselect).toHaveBeenCalledWith('res-other');
 	});
 
-	it('shows the public note without exposing another owner and filters unbooked instances', async () => {
+	it('names the booker and shows the public note on other users’ blocks, never their key or address', async () => {
 		mount({
 			username: 'signed-in-reader',
-			reservations: [reservation({ can_manage: false, note: 'Paper experiment', access: null })],
+			reservations: [
+				reservation({ can_manage: false, note: 'Paper experiment', access: null, booked_by: 'lab-user' }),
+				reservation({ reservation_id: 'res-unnamed', can_manage: false, access: null, booked_by: null, starts_at: iso(7_200_000), ends_at: iso(10_800_000) }),
+			],
 		});
-		expect(within(blocks()[0]).getByText(`${t('timeline.otherReservation')} · Paper experiment`)).toBeTruthy();
+		expect(within(blocks()[0]).getByText('lab-user · Paper experiment')).toBeTruthy();
+		expect(within(blocks()[1]).getByText(t('timeline.otherReservation'))).toBeTruthy();
 		expect(blocks()[0].textContent).not.toContain('signed-in-reader');
 		expect(laneTrack('gpu-b')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('checkbox', { name: t('timeline.bookedOnly') }));
@@ -423,7 +426,7 @@ describe('Resident booking dialog', () => {
 		expect(startInput().disabled).toBe(true);
 		expect(endInput().disabled).toBe(true);
 		expect(screen.getByRole<HTMLInputElement>('textbox', { name: t('reserve.note') }).disabled).toBe(true);
-		expect(screen.queryByRole('button', { name: ti('gpuReservation.save') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('reserve.save') })).toBeNull();
 		expect(screen.queryByRole('button', { name: t('reserve.cancelBooking') })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('reserve.finishNow') }));
 		expect(mockPost).not.toHaveBeenCalled();
@@ -438,12 +441,13 @@ describe('Resident booking dialog', () => {
 		expect(endInput().disabled).toBe(true);
 		expect(screen.queryByRole('button', { name: t('reserve.finishNow') })).toBeNull();
 		expect(screen.queryByRole('button', { name: t('reserve.cancelBooking') })).toBeNull();
-		expect(screen.queryByRole('button', { name: ti('gpuReservation.save') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('reserve.save') })).toBeNull();
 		expect(screen.getByText(t('access.phaseEnded'))).toBeTruthy();
 	});
 
-	it('shows no owner access block or mutations on someone else’s reservation', () => {
-		openBooking(reservation({ can_manage: false, revision: null }));
+	it('shows no owner access block or mutations on someone else’s reservation, but names who booked it', () => {
+		openBooking(reservation({ can_manage: false, revision: null, booked_by: 'lab-user' }));
+		expect(document.querySelector<HTMLInputElement>('#gpu-resident-username')?.value).toBe('lab-user');
 		expect(startInput().disabled).toBe(true);
 		expect(screen.queryByRole('heading', { name: t('access.title') })).toBeNull();
 		expect(screen.queryByText('203.0.113.7')).toBeNull();

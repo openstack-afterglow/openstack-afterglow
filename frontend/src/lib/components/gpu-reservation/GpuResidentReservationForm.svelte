@@ -69,6 +69,7 @@
 	const hasReadyLane = $derived(residents.some((row) => row.status !== 'removing'));
 	const level = $derived(editing ? residentMutationLevel(editing, now) : 0);
 	const editable = $derived($canWrite && level === 0);
+	const bookerName = $derived(!editing || editing.can_manage ? ($auth.username ?? '') : (editing.booked_by ?? ''));
 	const finishable = $derived($canWrite && level === 1);
 	const start = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? ''));
 	const end = $derived(Date.parse(fromLocalDateTime(endsLocal) ?? ''));
@@ -193,9 +194,9 @@
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
 		<form class="mt-4 space-y-3" aria-busy={saving} onsubmit={submit}>
 			{#if !editing && !hasReadyLane && !loading}<Alert tone="warning">{t('reserve.noLanes')}</Alert>{/if}
-			{#if !editing || editing.can_manage}
+			{#if bookerName}
 				<Field label={t('reserve.username')} for="gpu-resident-username">
-					<input id="gpu-resident-username" type="text" class="booking-time" value={$auth.username ?? ''} readonly />
+					<input id="gpu-resident-username" type="text" class="booking-time" value={bookerName} readonly />
 				</Field>
 			{/if}
 			<Field label={t('reserve.lane')} for="gpu-resident-lane" required={editable && !editing}>
@@ -249,7 +250,7 @@
 						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'paste'} onchange={() => (chosenKeySource = 'paste')} />{t('reserve.pastedKey')}</label>
 					</div>
 					{#if keySource === 'registry'}
-						<Field label={ti('gpuReservation.sshKey')} for="gpu-resident-key-id" required>
+						<Field label={t('reserve.sshKeyField')} for="gpu-resident-key-id" required>
 							<SelectInput id="gpu-resident-key-id" name="key_id" value={registryKeyId}
 								onchange={(event) => (selectedKeyId = (event.currentTarget as HTMLSelectElement).value)} required disabled={!registeredKeys.length}>
 								<option value="">{registeredKeys.length ? ti('gpuReservation.selectKey') : t('keys.empty')}</option>
@@ -295,7 +296,7 @@
 						<Button variant="danger-outline" disabled={blocked} onclick={() => (confirming = finishable ? 'finish' : 'cancel')}>{t(finishable ? 'reserve.finishNow' : 'reserve.cancelBooking')}</Button>
 					{/if}
 					<Button variant="secondary" disabled={saving} onclick={oncancel}>{editable ? tc('actions.cancel') : t('access.close')}</Button>
-					{#if editable}<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{ti('gpuReservation.save')}</Button>{/if}
+					{#if editable}<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{t('reserve.save')}</Button>{/if}
 				{/if}
 			</div>
 		</form>

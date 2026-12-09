@@ -190,5 +190,7 @@
 	"keys.lead": "常駐インスタンスの予約に使う SSH 公開キーを登録・管理します。",
 	"keys.publicTitle": "自分の SSH 公開キー",
 	"keys.placeholder": "ssh-ed25519 AAAA… 名前（自分の PC の ~/.ssh/id_ed25519.pub の1行）",
-	"keys.copyHelp": "予約の保存時にキーがコピーされます。キーを削除しても既存の予約は変わりません。秘密キーは貼り付けないでください。"
+	"keys.copyHelp": "予約の保存時にキーがコピーされます。キーを削除しても既存の予約は変わりません。秘密キーは貼り付けないでください。",
+	"reserve.save": "保存",
+	"reserve.sshKeyField": "SSH キー"
 }

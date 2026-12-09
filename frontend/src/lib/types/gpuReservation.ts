@@ -40,6 +40,8 @@ export interface GpuReservation {
 	starts_at: string;
 	ends_at: string;
 	note: string | null;
+	/** Resident reservations only: the Linux account name of whoever booked it. Never a key, IP or command. */
+	booked_by?: string | null;
 	status: string;
 	revision: string | null;
 	instance_id: string | null;

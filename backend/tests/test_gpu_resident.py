@@ -781,6 +781,10 @@ async def test_a_reservation_note_is_trimmed_shown_to_everyone_and_replaced_on_e
         )
     )["items"]
     assert [row["note"] for row in rows] == ["LLM 파인튜닝"]
+    assert created["booked_by"].startswith("alice") and rows[0]["booked_by"] == created["booked_by"]
+    assert (
+        rows[0]["access"] is None and rows[0]["revision"] is None
+    )  # identity label only; key, IP and command stay private
 
     edited = await gpu_resident.update_resident_reservation(
         object(),

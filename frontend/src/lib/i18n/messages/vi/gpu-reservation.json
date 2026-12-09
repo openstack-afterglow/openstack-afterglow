@@ -190,5 +190,7 @@
 	"keys.lead": "Quản lý các khóa công khai SSH dùng khi đặt máy ảo thường trú.",
 	"keys.publicTitle": "Khóa công khai SSH của tôi",
 	"keys.placeholder": "ssh-ed25519 AAAA… tên (một dòng từ ~/.ssh/id_ed25519.pub trên máy của bạn)",
-	"keys.copyHelp": "Khóa được sao chép khi lưu lượt đặt. Việc xóa khóa không thay đổi lượt đặt hiện có. Không bao giờ dán khóa riêng tư."
+	"keys.copyHelp": "Khóa được sao chép khi lưu lượt đặt. Việc xóa khóa không thay đổi lượt đặt hiện có. Không bao giờ dán khóa riêng tư.",
+	"reserve.save": "Lưu",
+	"reserve.sshKeyField": "Khóa SSH"
 }

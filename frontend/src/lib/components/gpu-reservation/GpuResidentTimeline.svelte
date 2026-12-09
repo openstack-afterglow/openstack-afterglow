@@ -148,7 +148,7 @@
 	]);
 
 	const dateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short' }));
-	const hourFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', hourCycle: 'h23' }));
+	const hourLabel = (at: number) => String(new Date(at).getHours()).padStart(2, '0');
 	const clockFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
 	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
 	const durationFormat = $derived(new Intl.NumberFormat(intlLocale(), { style: 'unit', unit: 'hour', unitDisplay: 'short', maximumFractionDigits: 2 }));
@@ -280,12 +280,14 @@
 		{#if viewMode === 'grid'}
 			<div class="w-full sm:w-56"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 			<div class="flex items-center gap-2 text-sm text-ink-2">
-				<label for="gpu-timeline-sort">{t('timeline.sort')}</label>
-				<SelectInput id="gpu-timeline-sort" bind:value={sort}>
-					<option value="name">{t('timeline.sortName')}</option>
-					<option value="gpus">{t('timeline.sortGpu')}</option>
-					<option value="bookings">{t('timeline.sortBookings')}</option>
-				</SelectInput>
+				<label class="shrink-0 whitespace-nowrap" for="gpu-timeline-sort">{t('timeline.sort')}</label>
+				<div class="w-44">
+					<SelectInput id="gpu-timeline-sort" bind:value={sort}>
+						<option value="name">{t('timeline.sortName')}</option>
+						<option value="gpus">{t('timeline.sortGpu')}</option>
+						<option value="bookings">{t('timeline.sortBookings')}</option>
+					</SelectInput>
+				</div>
 			</div>
 			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={bookedOnly} />{t('timeline.bookedOnly')}</label>
 			<label class="flex min-h-9 items-center gap-1.5 text-sm text-ink-1"><input type="checkbox" bind:checked={compact} />{t('timeline.compact')}</label>
@@ -322,7 +324,7 @@
 					{#if !ticks[0]?.major && range !== '4w'}<span class="axis-date first-date">{dateFormat.format(view.start)}</span>{/if}
 					{#each ticks as tick (tick.at)}
 						{#if tick.major}<span class="axis-date" style:left="{percentAt(tick.at, view)}%">{dateFormat.format(tick.at)}</span>{/if}
-						{#if range !== '4w'}<span class="axis-tick" style:left="{percentAt(tick.at, view)}%">{hourFormat.format(tick.at)}</span>{/if}
+						{#if range !== '4w'}<span class="axis-tick" style:left="{percentAt(tick.at, view)}%">{hourLabel(tick.at)}</span>{/if}
 					{/each}
 					{#if nowInView}<span class="axis-now" style:left="{nowPercent}%">{t('timeline.now')} {clockFormat.format(now)}</span>{/if}
 				</div>
@@ -388,7 +390,7 @@
 						{/if}
 						{#each laneBlocks(lane.resident_id) as item (item.row.reservation_id)}
 							{@const own = item.row.can_manage}
-							{@const who = own ? username || t('timeline.ownReservation') : t('timeline.otherReservation')}
+							{@const who = own ? username || t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
 							{@const caption = item.row.note ? `${who} · ${item.row.note}` : who}
 							{@const duration = durationFormat.format((Date.parse(item.row.ends_at) - Date.parse(item.row.starts_at)) / HOUR_MS)}
 							{@const description = t('timeline.blockLabel', { status: caption, start: timeFormat.format(Date.parse(item.row.starts_at)), end: timeFormat.format(Date.parse(item.row.ends_at)) })}
@@ -644,7 +646,7 @@
 		padding: 0 0.5rem;
 		border: 1px solid var(--color-line-2);
 		border-radius: 0.375rem;
-		background: color-mix(in oklab, var(--color-chart-1) 28%, var(--color-surface-base));
+		background: color-mix(in oklab, var(--color-chart-1) 52%, var(--color-surface-base));
 		color: var(--color-ink-0);
 		font-size: var(--type-support);
 		text-align: left;
@@ -653,7 +655,7 @@
 		cursor: pointer;
 	}
 	.block-own {
-		background: color-mix(in oklab, var(--color-chart-1) 38%, var(--color-surface-base));
+		background: color-mix(in oklab, var(--color-chart-1) 72%, var(--color-surface-base));
 		border-color: color-mix(in oklab, var(--color-chart-1) 65%, transparent);
 		color: var(--color-ink-0);
 		font-weight: 600;

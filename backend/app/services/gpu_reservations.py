@@ -203,6 +203,7 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         "starts_at": _iso(row.starts_at),
         "ends_at": _iso(row.ends_at),
         "note": row.note,
+        "booked_by": row.access_user if row.mode == "resident" else None,
         "status": row.status if own_project else ("reserved" if row.status in _HELD else "closed"),
         "revision": row.revision if own_reservation else None,
         "instance_id": row.instance_id if own_project else None,

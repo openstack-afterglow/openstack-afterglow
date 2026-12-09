@@ -762,6 +762,8 @@ VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(syst
 
 **예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
 
+**예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
+
 SQL과 Redis 세션 저장소 사이에 원자적 다중 저장소 commit은 없다. 쓰기 완료 직전 세션 서명과 graph lease를 다시 확인해 대기 중 회수를 차단하지만, 마지막 확인 뒤 외부 세션 회수나 native 정책 쓰기까지 같은 transaction으로 묶는 보장은 아니다.
 
 GPU 요청 세션 fence는 사용자·도메인·프로젝트·family·scope revision·provider binding을 비교하되 정상 인증 중 같은 Redis record에서 갱신되는 Keystone root token의 바이트 값은 세대 식별자로 쓰지 않는다. Root proof는 비어 있지 않은 문자열이어야 하고 별도 native subject/권위 검증은 유지한다. 세션 삭제·차단·scope/provider 변경은 계속 거부한다.
@@ -2395,9 +2397,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "efd1cd7a13d9bfae25205088d962ff9b0239776de0f75b9cd4fd3d2de907cf4d",
-  "reviewed_at": "2026-12-09T10:36:54Z",
-  "summary": "GPU reservations: schedule layout and booking dialog aligned with the reference app, reservation note (migration 115)"
+  "source_sha256": "47c9a46ab1268c223bb726b6b6a83a122db04bbd6dcd4a5d101de18fc76cfe88",
+  "reviewed_at": "2026-12-09T11:07:35Z",
+  "summary": "GPU reservations: booker names on resident reservations, rendered-UI fixes (toolbar, axis, bars, save label)"
 }
 ```
 <!-- architecture-review:end -->

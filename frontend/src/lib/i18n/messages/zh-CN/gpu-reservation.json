@@ -190,5 +190,7 @@
 	"keys.lead": "登记和管理预约常驻实例时可用的 SSH 公钥。",
 	"keys.publicTitle": "我的 SSH 公钥",
 	"keys.placeholder": "ssh-ed25519 AAAA… 名称（本机 ~/.ssh/id_ed25519.pub 中的一行）",
-	"keys.copyHelp": "保存预约时会复制密钥。删除密钥不会改变现有预约。请勿粘贴私钥。"
+	"keys.copyHelp": "保存预约时会复制密钥。删除密钥不会改变现有预约。请勿粘贴私钥。",
+	"reserve.save": "保存",
+	"reserve.sshKeyField": "SSH 密钥"
 }

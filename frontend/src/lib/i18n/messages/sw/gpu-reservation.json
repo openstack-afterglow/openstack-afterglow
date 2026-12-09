@@ -190,5 +190,7 @@
 	"keys.lead": "Dhibiti funguo za umma za SSH unazotumia kuhifadhi mifano ya kudumu.",
 	"keys.publicTitle": "Funguo zangu za umma za SSH",
 	"keys.placeholder": "ssh-ed25519 AAAA… jina (mstari mmoja kutoka ~/.ssh/id_ed25519.pub kwenye kompyuta yako)",
-	"keys.copyHelp": "Ufunguo hunakiliwa unapohifadhi kipindi. Kufuta ufunguo hakubadilishi vipindi vilivyopo. Usiwahi kubandika ufunguo binafsi."
+	"keys.copyHelp": "Ufunguo hunakiliwa unapohifadhi kipindi. Kufuta ufunguo hakubadilishi vipindi vilivyopo. Usiwahi kubandika ufunguo binafsi.",
+	"reserve.save": "Hifadhi",
+	"reserve.sshKeyField": "Ufunguo wa SSH"
 }

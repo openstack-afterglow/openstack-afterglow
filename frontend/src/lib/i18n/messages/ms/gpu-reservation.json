@@ -190,5 +190,7 @@
 	"keys.lead": "Urus kunci awam SSH yang boleh digunakan ketika menempah instans sentiasa hidup.",
 	"keys.publicTitle": "Kunci awam SSH saya",
 	"keys.placeholder": "ssh-ed25519 AAAA… nama (satu baris daripada ~/.ssh/id_ed25519.pub pada komputer anda)",
-	"keys.copyHelp": "Kunci disalin apabila tempahan disimpan. Memadam kunci tidak mengubah tempahan sedia ada. Jangan tampal kunci peribadi."
+	"keys.copyHelp": "Kunci disalin apabila tempahan disimpan. Memadam kunci tidak mengubah tempahan sedia ada. Jangan tampal kunci peribadi.",
+	"reserve.save": "Simpan",
+	"reserve.sshKeyField": "Kunci SSH"
 }

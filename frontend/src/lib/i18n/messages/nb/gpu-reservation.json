@@ -190,5 +190,7 @@
 	"keys.lead": "Administrer de offentlige SSH-nøklene du kan bruke til å reservere faste instanser.",
 	"keys.publicTitle": "Mine offentlige SSH-nøkler",
 	"keys.placeholder": "ssh-ed25519 AAAA… navn (én linje fra ~/.ssh/id_ed25519.pub på maskinen din)",
-	"keys.copyHelp": "Nøkkelen kopieres når reservasjonen lagres. Sletting av en nøkkel endrer ikke eksisterende reservasjoner. Ikke lim inn en privat nøkkel."
+	"keys.copyHelp": "Nøkkelen kopieres når reservasjonen lagres. Sletting av en nøkkel endrer ikke eksisterende reservasjoner. Ikke lim inn en privat nøkkel.",
+	"reserve.save": "Lagre",
+	"reserve.sshKeyField": "SSH-nøkkel"
 }

@@ -129,7 +129,7 @@
 					{#each registry.keys as key (key.key_id)}
 						<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
 							<div class="min-w-0 flex-1 break-all">
-								<code class="font-mono text-ink-0">{key.key_type} {key.fingerprint}</code>{#if key.comment} <span class="text-ink-1">· {key.comment}</span>{/if}
+								<code class="font-mono text-ink-0">{key.key_type} {key.fingerprint}</code>{#if key.comment}<span class="ms-2 text-ink-1">· {key.comment}</span>{/if}
 								<time datetime={key.created_at} class="mt-1 block text-xs tabular-nums text-ink-2">{dateFormat.format(new Date(key.created_at))}</time>
 							</div>
 							<Button variant="danger-outline" size="sm" ariaLabel={t('keys.removeNamed', { key: key.comment || key.fingerprint })} disabled={loading || busy || !!confirming} onclick={(event) => void requestDelete(key, event)}>{t('keys.remove')}</Button>
