@@ -110,8 +110,12 @@ def model_readiness(reports: dict[str, dict]):
     return ready, hosts, audio_ids
 
 
-def plan(flavors, aliases, reports) -> dict:
+def plan(flavors, aliases, reports, models=None) -> dict:
+    """``models`` (optional ``vendor:product`` allow-list) limits which ready models may be edited."""
     ready, hosts, audio_ids = model_readiness(reports)
+    unknown = sorted(set(models or ()) - set(ready))
+    if unknown:
+        raise GateError(f"--models names models that no host report carries: {', '.join(unknown)}")
     rows = []
     for flavor in flavors:
         properties = parse_properties(flavor.get("Properties", flavor.get("properties")))
@@ -154,6 +158,8 @@ def plan(flavors, aliases, reports) -> dict:
                     blocked.append(f"{name}: model {model} not ready on {', '.join(not_ready)}")
             if blocked:
                 row.update(status="blocked", blocked=blocked)
+            elif models is not None and not set(row["models"]) <= set(models):
+                row["status"] = "not_selected"
             elif row["managed"]:
                 row["status"] = "admin_profile_save_required"
             else:
@@ -220,6 +226,7 @@ def main(argv=None) -> int:
     parser.add_argument("--flavors", type=Path, help="JSON from `openstack flavor list --long -f json` (default: query live)")
     parser.add_argument("--max-age-hours", type=float, default=6.0)
     parser.add_argument("--backup", type=Path, help="backup file written by apply and read by restore")
+    parser.add_argument("--models", nargs="+", metavar="VENDOR:PRODUCT", help="only edit flavors whose GPU models are all listed (models that are not ready stay blocked)")
     args = parser.parse_args(argv)
     try:
         if args.command == "restore":
@@ -234,7 +241,7 @@ def main(argv=None) -> int:
         hosts = [line.strip() for line in args.hosts.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
         reports = load_reports(args.reports, hosts, now=datetime.now(timezone.utc), max_age=timedelta(hours=args.max_age_hours))
         flavors = json.loads(args.flavors.read_text(encoding="utf-8")) if args.flavors else live_flavors(_run)
-        result = plan(flavors, read_aliases(args.aliases), reports)
+        result = plan(flavors, read_aliases(args.aliases), reports, args.models)
         if args.command == "plan":
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0

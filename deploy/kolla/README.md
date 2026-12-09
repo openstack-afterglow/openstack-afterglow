@@ -838,7 +838,7 @@ Bootstrap fails closed if no GPU PCI device spec is available or selectors match
 A flavor that requests both a GPU alias and its HDMI-audio alias (for example `GTX-1080ti:1,GP102-audio:1`) lets Nova claim the audio function from a **different card** than the GPU. One VM then holds both IOMMU groups and the next single-GPU VM on that host fails with `PCI device ... is in use by driver QEMU`. Requesting only the GPU alias avoids this, but only where VFIO can still open the GPU's IOMMU group without the audio function being passed through: every endpoint in the group must be bound to `vfio-pci` (or unbound) **and stay that way after a reboot**. On a host that is not ready (a runtime `driver_override` only, or the audio function still on `snd_hda_intel`) a GPU-only VM fails with `group is not viable`. Remove the audio alias only after every host that carries the GPU model passes the preflight below.
 
 1. Roll the IOMMU play out (previous section) and reboot each GPU host that is not ready.
-2. Collect read-only verdicts from **all** compute hosts. `-e afterglow_iommu_enabled=false` keeps the IOMMU play from running while the preflight runs:
+2. Before editing a flavor, create real GPU VMs from a temporary private flavor that requests only the GPU alias on every host that carries the model (guest sees one GPU and no audio function, `nvidia-smi` works). Wait at least two minutes after deleting VMs before the next batch on the same host: Nova can keep a deleted VM's GPU allocated in the compute node's PCI pool for up to about two minutes when the deletion finishes during a periodic resource audit, and a new request in that window fails with `Claim pci failed`. Then collect read-only verdicts from **all** compute hosts. `-e afterglow_iommu_enabled=false` keeps the IOMMU play from running while the preflight runs:
 
    ```bash
    kolla-ansible bootstrap-servers -i multinode --skip-tags baremetal \
@@ -854,12 +854,13 @@ A flavor that requests both a GPU alias and its HDMI-audio alias (for example `G
      --hosts compute-hosts.txt --aliases /etc/kolla/config/nova/nova-api.conf
    ```
 
-   Each flavor with an audio alias is reported as `would_update` (manual flavor of a ready model), `admin_profile_save_required` (Afterglow-managed flavor of a ready model), `blocked` (with the hosts that are not ready) or `only_audio_alias`.
+   Each flavor with an audio alias is reported as `would_update` (manual flavor of a ready model), `admin_profile_save_required` (Afterglow-managed flavor of a ready model), `blocked` (with the hosts that are not ready), `not_selected` (ready, but outside `--models`) or `only_audio_alias`. Pass `--models 10de:1b06 10de:2487` to limit `plan` and `apply` to models whose guest creation you have verified; every model must appear in a host report, and a model that is not ready stays blocked even when listed.
 4. Apply to the manual flavors of ready models. The backup is written before the first edit, each edit is read back, and the tool aborts if a flavor changed since the plan:
 
    ```bash
    python3 <role>/files/gpu_flavor_audio_alias.py apply --reports /tmp/gpu-preflight \
      --hosts compute-hosts.txt --aliases /etc/kolla/config/nova/nova-api.conf \
+     --models 10de:1b06 10de:2487 \
      --backup ~/gpu-alias-$(date +%Y%m%d).json
    ```
 

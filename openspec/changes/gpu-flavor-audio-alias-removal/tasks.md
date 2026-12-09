@@ -8,8 +8,9 @@
 - [x] Unit tests for both helpers (fixture sysfs trees, fake `openstack` runner) and contract assertions; mutation-checked (14 mutations of the gate conditions, all caught; bytecode caching disabled for the run).
 - [x] Run the preflight task on all twelve production hosts (`failed=0 changed=0`) and the planner as a dry run.
 - [x] Docs: `deploy/kolla/README.md`, `ARCHITECTURE.md` (restamp), `CHANGELOG.md`.
-- [ ] `npm run test:gate`, commit and push to `dev`.
-- [ ] Production flavor change for ready models only, after the owner confirms the creation evidence and the compute12 `04:00.0` finding below.
+- [x] `npm run test:gate`, commit and push to `dev` (`b67ef7fc`; `--models` allow-list follow-up in the next commit).
+- [x] Root causes of the two creation failures found (below) and the 15-creation test repeated: 15/15.
+- [ ] Production flavor change limited to the models whose creation was verified (`10de:1b06`, `10de:2487`): refresh preflight, `apply --models` with backup, verify with a real VM on each edited flavor.
 
 ## Evidence
 
@@ -29,6 +30,8 @@ Preflight on production, 2026-12-08 (read-only; the dry run listed 244 flavors w
 
 Dry-run plan: 120 managed flavors of ready models need an administrator profile save, 27 manual flavors of ready models would be updated, 68 managed and 29 manual flavors are blocked.
 
-Creation tests with temporary no-audio flavors on dms-compute3, 8 and 12 (strict, no retry): first run 13/15 (`No valid host` on compute8 and `Claim pci failed` on compute3, both same-host concurrent requests). Staggered rerun: see the vault entry in the completion report.
+Creation tests with temporary no-audio flavors on dms-compute3, 8 and 12 (strict, no retry): run 1 13/15 (`No valid host` on compute8 and `Claim pci failed` on compute3); staggered rerun 12/15 (compute12 card `04:00.0` twice, compute8 `Claim pci failed` once); after the causes below were handled, 15/15 with waves at least two minutes apart (every card of compute3, 8 and 12 was used; every guest saw one GPU and no audio function and `nvidia-smi` worked).
 
-compute12 note: a guest that loaded the NVIDIA driver on the RTX 3060 at `0000:04:00.0` was paused by QEMU (`vfio_err_notifier_handler ... Unrecoverable error`) while the host logged an AER completion timeout on root port `00:03.0`. This is a card/slot problem independent of the audio alias and must be understood before relying on compute12's second card.
+Cause 1, compute12 card `0000:04:00.0`: it worked for two VMs at 16:28 and 16:31 UTC, then every guest that loaded the NVIDIA driver was paused by QEMU (`vfio_err_notifier_handler ... Unrecoverable error`) with an AER completion timeout on root port `00:03.0`, nine times in a row. The QEMU command lines of a passing and a failing VM were identical. Function-level reset, keeping the device out of runtime suspend and the lack of any AER status on the endpoint did not change it; the host kernel refuses a single-function bus reset because `04:00.1` shares the bus. A reboot of the (empty) host recovered the card: two VMs passed on `04:00.0`, no AER event, and later waves used both cards. The GPU was therefore wedged, not misconfigured; the trigger that wedged it is not known.
+
+Cause 2, compute8 `Claim pci failed`: with debug logging, the failing claim showed `Dropped 2 device(s) due to mismatched PCI attribute(s)` and the periodic `Final resource view` showed `used_vcpus=0` but the GPU pool at `count=0` for about two minutes after the VMs were deleted. The Nova database released a GPU 6-12 s after a normal deletion (6 of 6 rounds). When the deletion started shortly before the periodic `update_available_resource` audit, so that it finished while the audit ran, the pool was left allocated in 2 of 5 rounds; deletions that started at the audit or well away from it never failed (0 of 6). The scheduler and Placement already considered the GPU free, so a request in that window is placed on the host and fails there, and with a forced host it ends in `ERROR`. It heals on its own, and is unrelated to the audio alias.

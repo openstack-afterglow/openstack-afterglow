@@ -11,8 +11,8 @@
 
 - Kolla 호스트 플레이에 읽기 전용 `gpu_group_preflight`(`afterglow_gpu_group_preflight`)를 추가했습니다. Nova가 승인한 GPU마다 IOMMU 그룹의 endpoint(PCI bridge 제외)가 `vfio-pci`에 묶여 있고 실행 중인 커널 command line의 `vfio-pci.ids`로 재부팅 후에도 유지되는지 판정하며, 런타임 `driver_override`만 있는 호스트는 준비되지 않은 것으로 보고합니다. 판정은 호스트와 GPU 모델별 JSON으로 저장할 수 있습니다.
 - Added a read-only `gpu_group_preflight` (`afterglow_gpu_group_preflight`) to the Kolla host play. For every Nova-approved GPU it checks that each endpoint in the IOMMU group (PCI bridges ignored) is on `vfio-pci` and survives a reboot through the `vfio-pci.ids` of the running kernel command line; a host that only has a runtime `driver_override` is reported as not ready. Verdicts are saved as JSON per host and per GPU model.
-- `gpu_flavor_audio_alias.py`가 GPU flavor의 오디오 PCI alias 제거를 계획·적용·복원합니다. 모든 compute 호스트의 최신 preflight 보고서가 없으면 실행하지 않고, 해당 모델을 가진 모든 호스트가 준비된 모델만 대상으로 하며, 수동 flavor만 백업·읽기 확인과 함께 수정합니다. Afterglow 관리형 flavor는 관리자가 프로필을 저장하도록 안내합니다.
-- `gpu_flavor_audio_alias.py` plans, applies and restores the removal of audio PCI aliases from GPU flavors. It refuses to run without a fresh preflight report for every compute host, only targets models that are ready on every host carrying them, edits manual flavors only (with a backup file and read-back) and tells administrators to save the profile for Afterglow-managed flavors.
+- `gpu_flavor_audio_alias.py`가 GPU flavor의 오디오 PCI alias 제거를 계획·적용·복원합니다. 모든 compute 호스트의 최신 preflight 보고서가 없으면 실행하지 않고, 해당 모델을 가진 모든 호스트가 준비된 모델만 대상으로 하며, 수동 flavor만 백업·읽기 확인과 함께 수정합니다. Afterglow 관리형 flavor는 관리자가 프로필을 저장하도록 안내합니다. `--models`로 생성 검증을 마친 모델만 대상으로 제한할 수 있습니다.
+- `gpu_flavor_audio_alias.py` plans, applies and restores the removal of audio PCI aliases from GPU flavors. It refuses to run without a fresh preflight report for every compute host, only targets models that are ready on every host carrying them, edits manual flavors only (with a backup file and read-back) and tells administrators to save the profile for Afterglow-managed flavors. `--models` restricts it to models whose guest creation has been verified.
 
 ## [1.35.1] - 2026-12-08 (UTC)
 

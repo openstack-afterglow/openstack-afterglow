@@ -203,6 +203,37 @@ class ApplyTests(unittest.TestCase):
         with self.assertRaisesRegex(TOOL.GateError, "read-back"):
             TOOL.apply_plan(self.result, run, self.backup)
 
+    def test_model_allow_list_leaves_other_ready_models_untouched(self):
+        aliases = {**ALIASES, "RTX-3060": "10de:2487", "GA104-audio": "10de:228b"}
+        flavors = self.flavors + [flavor("gpu.3060_8c_16g", "RTX-3060:1,GA104-audio:1")]
+        reports = {
+            "dms-compute3": report("dms-compute3", {"10de:1b06": True}),
+            "dms-compute12": report("dms-compute12", {"10de:2487": True}),
+            "dms-compute11": report("dms-compute11", {"10de:2204": False}),
+        }
+        result = TOOL.plan(flavors, aliases, reports, ["10de:1b06"])
+        status = {row["name"]: row["status"] for row in result["flavors"]}
+        self.assertEqual(status, {"gpu.1080ti_8c_16g": "would_update", "gpu.3060_8c_16g": "not_selected", "gpu.3090_8c_16g": "blocked"})
+        run = FakeOpenStack(flavors)
+        TOOL.apply_plan(result, run, self.backup)
+        self.assertEqual(run.alias["id-gpu.3060_8c_16g"], "RTX-3060:1,GA104-audio:1", "a ready model outside --models must stay untouched")
+
+    def test_model_allow_list_requires_every_model_of_a_mixed_flavor(self):
+        aliases = {**ALIASES, "RTX-3060": "10de:2487"}
+        flavors = [flavor("gpu.mixed", "GTX-1080ti:1,RTX-3060:1,GP102-audio:1")]
+        reports = {"dms-compute3": report("dms-compute3", {"10de:1b06": True}), "dms-compute12": report("dms-compute12", {"10de:2487": True})}
+        result = TOOL.plan(flavors, aliases, reports, ["10de:1b06"])
+        self.assertEqual(result["flavors"][0]["status"], "not_selected")
+        self.assertEqual(TOOL.plan(flavors, aliases, reports, ["10de:1b06", "10de:2487"])["flavors"][0]["status"], "would_update")
+
+    def test_model_allow_list_cannot_unblock_a_model_that_is_not_ready(self):
+        result = TOOL.plan(self.flavors, ALIASES, {"dms-compute11": report("dms-compute11", {"10de:2204": False})}, ["10de:2204"])
+        self.assertEqual({row["name"]: row["status"] for row in result["flavors"]}["gpu.3090_8c_16g"], "blocked")
+
+    def test_model_allow_list_with_an_unknown_model_is_an_error(self):
+        with self.assertRaisesRegex(TOOL.GateError, "10de:dead"):
+            TOOL.plan(self.flavors, ALIASES, {"dms-compute3": report("dms-compute3", {"10de:1b06": True})}, ["10de:dead"])
+
 
 if __name__ == "__main__":
     unittest.main()
