@@ -2385,9 +2385,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d2e85186b09d7ac7692bb3ed7f4e98debf7a11af02dcf6d595febbd45b020443",
-  "reviewed_at": "2026-12-09T08:15:49Z",
-  "summary": "Quota PUT waits for the graph lease; session-policy OIDC discovery is cached with bounded stale-on-error and bare DNS TimeoutError maps to a provider error; admin quota UI localizes lease/budget 409s; experience catalog regenerated."
+  "source_sha256": "5c5400c43ba88872a955b171023dd5b15cafc382ce24ee16391f251696b5a299",
+  "reviewed_at": "2026-12-09T08:38:31Z",
+  "summary": "Quota PUT waits for the graph lease; session-policy OIDC discovery is cached (stale served during refresh) and bare DNS TimeoutError maps to a provider error; admin quota UI localizes lease/budget 409s."
 }
 ```
 <!-- architecture-review:end -->
