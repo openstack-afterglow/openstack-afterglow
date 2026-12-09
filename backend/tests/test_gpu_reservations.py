@@ -40,6 +40,11 @@ def _reservation(*, project_id=PROJECT, user_id=USER, status="scheduled", starts
         last_error_code="private-error",
         resource_released_at=None,
         revision="b" * 32,
+        mode="on_demand",
+        resident_id=None,
+        access_user="research-user",
+        ssh_public_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPrivateKeyMaterialForTestsOnly00",
+        floating_ip="203.0.113.10",
     )
 
 
@@ -293,12 +298,18 @@ async def test_unknown_instance_create_outcome_is_recorded_without_replay(monkey
         reservation_id=reservation_id,
         instance_request=_instance_payload(),
         ends_at=(NOW + timedelta(hours=1)).replace(tzinfo=None),
+        access_user="research-user",
+        ssh_public_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPrivateKeyMaterialForTestsOnly00",
     )
 
     with pytest.raises(RuntimeError, match="native reply lost"):
         await gpu_reservations._create_reserved_instance(row, object(), {}, NOW)
 
     create.assert_awaited_once()
+    submitted = create.await_args.args[0]
+    assert submitted.usage_schedule.expiry_action == "warn"
+    assert '"name": "research-user"' in submitted.userdata
+    assert "ssh_authorized_keys" in submitted.userdata
     transition.assert_awaited_once()
     assert transition.await_args.args == (reservation_id, {"provisioning"}, "unknown")
     assert transition.await_args.kwargs["error_code"] == "gpu_reservation_creation_outcome_unknown"

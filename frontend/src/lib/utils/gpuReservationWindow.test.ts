@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { isValidSshPublicKey, nextQuarterHour, reservationWindowInvalid } from './gpuReservationWindow';
+import { toLocalDateTime } from './instanceUsage';
+
+const NOW = Date.parse('2026-12-09T03:07:00Z');
+const local = (offsetMs: number) => toLocalDateTime(new Date(NOW + offsetMs).toISOString());
+const HOUR = 3_600_000;
+
+describe('reservationWindowInvalid', () => {
+	it('accepts a future window up to 48 hours and rejects the boundaries', () => {
+		expect(reservationWindowInvalid(local(HOUR), local(2 * HOUR), NOW)).toBe(false);
+		expect(reservationWindowInvalid(local(HOUR), local(49 * HOUR), NOW)).toBe(false); // exactly 48 hours
+		expect(reservationWindowInvalid(local(HOUR), local(50 * HOUR), NOW)).toBe(true);
+		expect(reservationWindowInvalid(local(HOUR), local(HOUR), NOW)).toBe(true);
+		expect(reservationWindowInvalid(local(-HOUR), local(HOUR), NOW)).toBe(true);
+		expect(reservationWindowInvalid(local(15 * 24 * HOUR), local(15 * 24 * HOUR + HOUR), NOW)).toBe(true);
+		expect(reservationWindowInvalid('', local(HOUR), NOW)).toBe(true);
+	});
+});
+
+describe('nextQuarterHour', () => {
+	it('rounds up to the next quarter and never returns the current minute', () => {
+		const next = nextQuarterHour(Date.parse('2026-12-09T03:15:00Z'));
+		expect(next.getMinutes() % 15).toBe(0);
+		expect(next.getTime()).toBeGreaterThan(Date.parse('2026-12-09T03:15:00Z'));
+	});
+});
+
+describe('isValidSshPublicKey', () => {
+	const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPublicKeyMaterialForTestsOnly000000000000';
+	it('accepts a single key line with an optional comment', () => {
+		expect(isValidSshPublicKey(key)).toBe(true);
+		expect(isValidSshPublicKey(`${key} me@laptop`)).toBe(true);
+	});
+	it('rejects options, extra lines, private keys and other algorithms', () => {
+		expect(isValidSshPublicKey(`command="id" ${key}`)).toBe(false);
+		expect(isValidSshPublicKey(`${key}\n${key}`)).toBe(false);
+		expect(isValidSshPublicKey('-----BEGIN OPENSSH PRIVATE KEY-----')).toBe(false);
+		expect(isValidSshPublicKey('ssh-dss AAAAB3NzaC1kc3MAAAA')).toBe(false);
+	});
+});

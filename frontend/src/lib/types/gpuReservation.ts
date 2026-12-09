@@ -1,0 +1,87 @@
+export type GpuReservationMode = 'on_demand' | 'resident';
+
+export interface ReservationInstance {
+	name: string | null;
+	image_id: string;
+	flavor_id: string;
+	network_id: string | null;
+	key_name: string | null;
+	github_username: string | null;
+	availability_zone?: string | null;
+	security_groups?: string[];
+	boot_volume_size_gb?: number | null;
+}
+
+export interface ReservationAccess {
+	user: string;
+	host: string;
+	command: string | null;
+}
+
+export interface GpuReservation {
+	reservation_id: string;
+	mode: GpuReservationMode;
+	resident_id: string | null;
+	gpu_profile: string;
+	gpu_count: number;
+	starts_at: string;
+	ends_at: string;
+	status: string;
+	revision: string | null;
+	instance_id: string | null;
+	instance_request: Partial<ReservationInstance> | null;
+	last_error_code: string | null;
+	running_after_end: boolean;
+	can_manage: boolean;
+	access: ReservationAccess | null;
+}
+
+export interface ResidentInstance {
+	resident_id: string;
+	name: string;
+	gpu_profile: string;
+	gpu_count: number;
+	status: string;
+	ready: boolean;
+	project_id?: string;
+	instance_id?: string | null;
+	floating_ip?: string | null;
+	flavor_id?: string | null;
+	last_error_code?: string | null;
+}
+
+export interface GpuReservationSettings {
+	domain_id: string;
+	mode: GpuReservationMode;
+	can_manage: boolean;
+	resident_instances: ResidentInstance[];
+}
+
+export interface MetricPoint {
+	ts: number;
+	value: number;
+}
+
+export type TimelineMetricKey = 'gpu_util' | 'gpu_mem' | 'cpu' | 'memory';
+
+export interface TimelineMetric {
+	series: MetricPoint[];
+	unit: string;
+	status: string;
+}
+
+export interface ResidentLaneMetrics {
+	resident_id: string;
+	name: string;
+	gpu_profile: string;
+	gpu_count: number;
+	status: string;
+	metrics: Partial<Record<TimelineMetricKey, TimelineMetric>>;
+}
+
+export interface ResidentMetricsResponse {
+	from: string;
+	to: string;
+	step_s: number;
+	lanes: ResidentLaneMetrics[];
+}

@@ -644,6 +644,13 @@ async def create_instance(
         except (TypeError, ValueError):
             raise HTTPException(status_code=500, detail="Invalid internal GPU reservation context") from None
         usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    resident_id = request_state.get("gpu_resident_id") if isinstance(request_state, dict) else None
+    if resident_id is not None:
+        try:
+            resident_id = str(UUID(resident_id))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=500, detail="Invalid internal GPU resident context") from None
+        usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
     req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
         req,
         conn,
@@ -745,6 +752,8 @@ async def create_instance(
         meta.update(usage_metadata)
         if reservation_id is not None:
             meta["afterglow_gpu_reservation_id"] = reservation_id
+        if resident_id is not None:
+            meta["afterglow_gpu_resident_id"] = resident_id
 
         if data_mounts_info:
             meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
@@ -903,7 +912,9 @@ async def create_instance_for_gpu_reservation(
     req: CreateInstanceRequest,
     conn: openstack.connection.Connection,
     token_info: dict,
-    reservation_id: str,
+    reservation_id: str | None,
+    *,
+    resident_id: str | None = None,
 ):
     """Run the standard create safeguards from a trusted reservation worker."""
     from inspect import unwrap
@@ -924,7 +935,10 @@ async def create_instance_for_gpu_reservation(
             "headers": [],
         }
     )
-    request.state.gpu_reservation_id = reservation_id
+    if reservation_id is not None:
+        request.state.gpu_reservation_id = reservation_id
+    if resident_id is not None:
+        request.state.gpu_resident_id = resident_id
     endpoint = unwrap(create_instance)
     return await endpoint(request, req, Response(), conn, token_info)
 

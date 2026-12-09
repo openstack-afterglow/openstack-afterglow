@@ -738,6 +738,16 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 요청 DB transaction은 짧은 대기 한도를 두고 실패를503으로 보낸다. SQL commit 응답 유실은 실패·미저장으로 단정하지 않으며 검토 전 새 목록을 확인하고 자동 재전송하지 않는다. 외부 Keystone 관리자나 직접 SQL 쓰기는 Afterglow graph lease에 참여하지 않아 서로 다른 시스템의 마지막 readback과 commit을 원자적으로 묶지 못한다.
 
+**상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
+
+상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
+
+상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 시작 시각에 worker가 먼저 끝난 예약의 grant를 회수한 뒤 다음 grant를 Nova server metadata(`afterglow_access_*`, 값 255자 이하로 chunk)로 게시한다. 회수는 metadata의 예약 ID가 일치할 때만 지워 후속 grant를 지우지 않는다. 실행 중인 프로세스는 종료하지 않는다.
+
+VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(systemd timer 30초)가 link-local metadata만 읽는다. 에이전트는 Afterglow credential을 갖지 않으며, 만료 시각을 스스로 강제하고 metadata 서비스에 닿지 않아도 만료 후 키를 제거한다. 자신이 만든 계정만 관리하고 기존 계정·시스템 계정·예약 사용자 이름은 거부한다. 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: metadata 서비스가 없는 이미지는 접근 에이전트를 쓸 수 없고 Windows 이미지는 지원하지 않는다.
+
+`/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
+
 SQL과 Redis 세션 저장소 사이에 원자적 다중 저장소 commit은 없다. 쓰기 완료 직전 세션 서명과 graph lease를 다시 확인해 대기 중 회수를 차단하지만, 마지막 확인 뒤 외부 세션 회수나 native 정책 쓰기까지 같은 transaction으로 묶는 보장은 아니다.
 
 GPU 요청 세션 fence는 사용자·도메인·프로젝트·family·scope revision·provider binding을 비교하되 정상 인증 중 같은 Redis record에서 갱신되는 Keystone root token의 바이트 값은 세대 식별자로 쓰지 않는다. Root proof는 비어 있지 않은 문자열이어야 하고 별도 native subject/권위 검증은 유지한다. 세션 삭제·차단·scope/provider 변경은 계속 거부한다.

@@ -1,21 +1,37 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError } from '$lib/api/client';
+	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
+	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
+	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
+	import GpuResidentManager from '$lib/components/gpu-reservation/GpuResidentManager.svelte';
+	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
+	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
 	import { Alert, Button, DateTimePicker, Field, PageHeader, PageShell, Pill, SelectInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
+	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 	import { t } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth, canWrite } from '$lib/stores/auth';
 	import type { ImageInfo } from '$lib/types/compute';
 	import type { FlavorOption } from '$lib/types/flavor';
+	import type {
+		GpuReservation,
+		GpuReservationSettings,
+		ReservationInstance,
+		ResidentLaneMetrics,
+		ResidentMetricsResponse,
+	} from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import type { NetworkInfo } from '$lib/types/networks';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
+	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
+	import { MAX_HORIZON_MS, MAX_RESERVATION_MS, nextQuarterHour, reservationWindowInvalid } from '$lib/utils/gpuReservationWindow';
+	import { timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 
 	interface CapacityProfile {
@@ -36,37 +52,7 @@
 		policy_ready: boolean;
 		profiles: CapacityProfile[];
 	}
-	interface ReservationInstance {
-		name: string | null;
-		image_id: string;
-		flavor_id: string;
-		network_id: string | null;
-		key_name: string | null;
-		github_username: string | null;
-		availability_zone?: string | null;
-		security_groups?: string[];
-		boot_volume_size_gb?: number | null;
-	}
-	interface GpuReservation {
-		reservation_id: string;
-		gpu_profile: string;
-		gpu_count: number;
-		starts_at: string;
-		ends_at: string;
-		status: string;
-		revision: string | null;
-		instance_id: string | null;
-		instance_request: ReservationInstance | null;
-		running_after_end: boolean;
-		can_manage: boolean;
-	}
 
-	const nextQuarterHour = () => {
-		const date = new Date(Date.now() + 60_000);
-		date.setSeconds(0, 0);
-		date.setMinutes(Math.ceil(date.getMinutes() / 15) * 15);
-		return date;
-	};
 	const firstStart = nextQuarterHour();
 	const firstEnd = new Date(firstStart.getTime() + 60 * 60 * 1000);
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -74,7 +60,9 @@
 	const FUTURE_DAYS = 14;
 	const BOOKING_WINDOW_DAYS = 30;
 	const BOOKING_PAGE_SIZE = 50;
+	const METRICS_REFRESH_MS = 60_000;
 
+	let settings = $state<GpuReservationSettings | null>(null);
 	let capacity = $state<CapacitySnapshot | null>(null);
 	let reservations = $state<GpuReservation[]>([]);
 	let bookingPage = $state(1);
@@ -90,6 +78,16 @@
 	let scopeKey = '';
 	let unsubscribeAuth: (() => void) | undefined;
 	let dataScope = '';
+	let metricsTimer: ReturnType<typeof setInterval> | undefined;
+	let metricsGeneration = 0;
+
+	let metrics = $state<ResidentLaneMetrics[]>([]);
+	let metricsError = $state(false);
+	let metricsStep = $state(60);
+	let range = $state<TimelineRange>('3d');
+	let now = $state(Date.now());
+	let selectedId = $state<string | null>(null);
+	let editingResident = $state<GpuReservation | null>(null);
 
 	let editing = $state<GpuReservation | null>(null);
 	let flavorId = $state('');
@@ -103,6 +101,10 @@
 	let startsLocal = $state(toLocalDateTime(firstStart.toISOString()));
 	let endsLocal = $state(toLocalDateTime(firstEnd.toISOString()));
 
+	const mode = $derived(settings?.mode ?? 'on_demand');
+	const residents = $derived(settings?.resident_instances ?? []);
+	const residentReservations = $derived(reservations.filter((row) => row.mode === 'resident'));
+	const selected = $derived(reservations.find((row) => row.reservation_id === selectedId) ?? null);
 	const profileNames = $derived(new Set(
 		(capacity?.profiles ?? [])
 			.filter((profile) => profile.policy_ready && profile.domain_limit > 0 && (profile.project_limit > 0 || profile.project_limit === -1))
@@ -119,20 +121,12 @@
 		(bookingPage - 1) * BOOKING_PAGE_SIZE,
 		bookingPage * BOOKING_PAGE_SIZE,
 	));
-	const startMax = $derived(toLocalDateTime(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()));
+	const startMax = $derived(toLocalDateTime(new Date(Date.now() + MAX_HORIZON_MS).toISOString()));
 	const endMax = $derived.by(() => {
 		const start = fromLocalDateTime(startsLocal);
-		return start ? toLocalDateTime(new Date(Date.parse(start) + 48 * 60 * 60 * 1000).toISOString()) : undefined;
+		return start ? toLocalDateTime(new Date(Date.parse(start) + MAX_RESERVATION_MS).toISOString()) : undefined;
 	});
-	const windowInvalid = $derived.by(() => {
-		const start = fromLocalDateTime(startsLocal);
-		const end = fromLocalDateTime(endsLocal);
-		if (!start || !end) return true;
-		const startMs = Date.parse(start);
-		const endMs = Date.parse(end);
-		return startMs < Date.now() || startMs > Date.now() + 14 * 24 * 60 * 60 * 1000
-			|| endMs <= startMs || endMs - startMs > 48 * 60 * 60 * 1000;
-	});
+	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal));
 	const missingAccess = $derived(accessMode === 'key' ? !keyName : !githubUsername.trim());
 	const canSubmit = $derived(Boolean($canWrite && !loading && !saving && gpuFlavors.length > 0 && images.length > 0));
 
@@ -155,6 +149,14 @@
 		}
 	}
 
+	function modeName(value: string): string {
+		return value === 'resident' ? tr('mode.resident.name') : tr('mode.onDemand.name');
+	}
+
+	function residentName(residentId: string | null): string | null {
+		return residents.find((resident) => resident.resident_id === residentId)?.name ?? null;
+	}
+
 	function formatDate(value: string): string {
 		return new Intl.DateTimeFormat(intlLocale(), {
 			year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
@@ -163,10 +165,6 @@
 
 	function capacityValue(value: number | null): string {
 		return value === -1 ? '∞' : value === null ? '—' : String(value);
-	}
-
-	function errorText(value: unknown, fallback: string): string {
-		return value instanceof ApiError ? value.message : fallback;
 	}
 
 	async function loadAllReservations(token: string, projectId: string, request: number): Promise<GpuReservation[]> {
@@ -204,6 +202,52 @@
 		);
 	}
 
+	async function loadMetrics(): Promise<void> {
+		const token = $auth.token;
+		const projectId = $auth.projectId;
+		now = Date.now();
+		if (!token || !projectId || settings?.mode !== 'resident') {
+			metrics = [];
+			metricsError = false;
+			return;
+		}
+		const request = ++metricsGeneration;
+		const view = timelineWindow(range, now);
+		const params = new URLSearchParams({
+			from: new Date(view.start).toISOString(),
+			to: new Date(view.now).toISOString(),
+		});
+		try {
+			const result = await api.get<ResidentMetricsResponse>(
+				`/api/v1/gpu-reservations/resident-metrics?${params.toString()}`,
+				token,
+				projectId,
+				{ refresh: true },
+			);
+			if (request !== metricsGeneration || token !== $auth.token || projectId !== $auth.projectId) return;
+			metrics = result.lanes;
+			metricsStep = result.step_s;
+			metricsError = false;
+		} catch {
+			if (request === metricsGeneration) metricsError = true;
+		}
+	}
+
+	function resetScope(): void {
+		settings = null;
+		capacity = null;
+		reservations = [];
+		bookingPage = 1;
+		flavors = [];
+		images = [];
+		keypairs = [];
+		networks = [];
+		metrics = [];
+		metricsError = false;
+		selectedId = null;
+		editing = null;
+		editingResident = null;
+	}
 
 	async function loadData(): Promise<void> {
 		const token = $auth.token;
@@ -212,14 +256,7 @@
 		const request = ++generation;
 		if (!token || !projectId) {
 			dataScope = '';
-			capacity = null;
-			reservations = [];
-			bookingPage = 1;
-			flavors = [];
-			images = [];
-			keypairs = [];
-			networks = [];
-			editing = null;
+			resetScope();
 			error = '';
 			actionError = '';
 			loading = false;
@@ -228,14 +265,7 @@
 		const nextDataScope = `${userId ?? ''}:${projectId}`;
 		if (nextDataScope !== dataScope) {
 			dataScope = nextDataScope;
-			capacity = null;
-			reservations = [];
-			bookingPage = 1;
-			flavors = [];
-			images = [];
-			keypairs = [];
-			networks = [];
-			editing = null;
+			resetScope();
 			flavorId = '';
 			imageId = '';
 			networkId = '';
@@ -249,7 +279,8 @@
 		loading = true;
 		error = '';
 		try {
-			const [nextCapacity, nextReservations, nextFlavors, nextImages, nextKeypairs, nextNetworks] = await Promise.all([
+			const [nextSettings, nextCapacity, nextReservations, nextFlavors, nextImages, nextKeypairs, nextNetworks] = await Promise.all([
+				api.get<GpuReservationSettings>('/api/v1/gpu-reservations/settings', token, projectId, { refresh: true }),
 				api.get<CapacitySnapshot>('/api/v1/gpu-reservations/capacity', token, projectId),
 				loadAllReservations(token, projectId, request),
 				api.get<FlavorOption[]>('/api/v1/flavors', token, projectId, { refresh: true }),
@@ -258,6 +289,7 @@
 				api.get<NetworkInfo[]>('/api/v1/networks', token, projectId, { refresh: true }),
 			]);
 			if (request !== generation || token !== $auth.token || projectId !== $auth.projectId) return;
+			settings = nextSettings;
 			capacity = nextCapacity;
 			reservations = nextReservations;
 			bookingPage = 1;
@@ -268,9 +300,10 @@
 			if (!flavorId && gpuFlavors.length) flavorId = gpuFlavors[0].id;
 			if (!imageId && images.length) imageId = images[0].id;
 			if (!keyName && keypairs.length) keyName = keypairs[0].name;
+			void loadMetrics();
 		} catch (caught) {
 			if (request === generation && token === $auth.token && projectId === $auth.projectId) {
-				error = errorText(caught, t('gpuReservation.loadError'));
+				error = reservationErrorText(caught, t('gpuReservation.loadError'));
 			}
 		} finally {
 			if (request === generation) loading = false;
@@ -292,15 +325,21 @@
 	}
 
 	function editReservation(row: GpuReservation): void {
+		if (row.mode === 'resident') {
+			editingResident = row;
+			void tick().then(() => document.getElementById('gpu-resident-booking-title')?.scrollIntoView({ block: 'nearest' }));
+			return;
+		}
 		if (!row.instance_request || !row.revision) return;
+		const request = row.instance_request;
 		editing = row;
-		flavorId = row.instance_request.flavor_id;
-		imageId = row.instance_request.image_id;
-		networkId = row.instance_request.network_id ?? '';
-		instanceName = row.instance_request.name ?? '';
-		accessMode = row.instance_request.key_name ? 'key' : 'github';
-		keyName = row.instance_request.key_name ?? '';
-		githubUsername = row.instance_request.github_username ?? '';
+		flavorId = request.flavor_id ?? '';
+		imageId = request.image_id ?? '';
+		networkId = request.network_id ?? '';
+		instanceName = request.name ?? '';
+		accessMode = request.key_name ? 'key' : 'github';
+		keyName = request.key_name ?? '';
+		githubUsername = request.github_username ?? '';
 		startsLocal = toLocalDateTime(row.starts_at);
 		endsLocal = toLocalDateTime(row.ends_at);
 	}
@@ -342,26 +381,26 @@
 		saving = true;
 		try {
 			if (editing) {
-				await apiMut(t('gpuReservation.save'), () => api.put(
+				await apiMut(t('gpuReservation.save'), () => withLocalizedReservationErrors(() => api.put(
 					`/api/v1/gpu-reservations/${editing!.reservation_id}`,
 					{ revision: editing!.revision, starts_at: startsAt, ends_at: endsAt, instance: buildInstanceRequest() },
 					token,
 					projectId,
-				));
+				)));
 			} else {
 				const reservationId = crypto.randomUUID();
-				await apiMut(t('gpuReservation.reserve'), () => api.post(
+				await apiMut(t('gpuReservation.reserve'), () => withLocalizedReservationErrors(() => api.post(
 					'/api/v1/gpu-reservations',
 					{ reservation_id: reservationId, starts_at: startsAt, ends_at: endsAt, instance: buildInstanceRequest() },
 					token,
 					projectId,
 					{ idempotencyKey: reservationId },
-				));
+				)));
 			}
 			resetForm();
 			await loadData();
 		} catch (caught) {
-			actionError = errorText(caught, t('gpuReservation.actionFailed'));
+			actionError = reservationErrorText(caught, t('gpuReservation.actionFailed'));
 		} finally {
 			saving = false;
 		}
@@ -373,16 +412,29 @@
 		if (!token || !projectId || !row.can_manage) return;
 		actionError = '';
 		try {
-			await apiMut(action === 'cancel' ? tc('actions.cancel') : t('gpuReservation.finish'), () => api.post(
+			await apiMut(action === 'cancel' ? tc('actions.cancel') : t('gpuReservation.finish'), () => withLocalizedReservationErrors(() => api.post(
 				`/api/v1/gpu-reservations/${row.reservation_id}/${action}`,
 				{},
 				token,
 				projectId,
-			));
+			)));
 			await loadData();
 		} catch (caught) {
-			actionError = errorText(caught, t('gpuReservation.actionFailed'));
+			actionError = reservationErrorText(caught, t('gpuReservation.actionFailed'));
 		}
+	}
+
+	async function selectReservation(reservationId: string): Promise<void> {
+		selectedId = reservationId;
+		await tick();
+		const heading = document.getElementById('gpu-access-title');
+		heading?.scrollIntoView({ block: 'nearest' });
+		heading?.focus({ preventScroll: true });
+	}
+
+	function changeRange(next: TimelineRange): void {
+		range = next;
+		void loadMetrics();
 	}
 
 	function openInstance(instanceId: string): void {
@@ -396,10 +448,15 @@
 			scopeKey = nextScope;
 			void loadData();
 		});
+		metricsTimer = setInterval(() => {
+			if (document.visibilityState === 'visible') void loadMetrics();
+		}, METRICS_REFRESH_MS);
 	});
 	onDestroy(() => {
 		generation += 1;
+		metricsGeneration += 1;
 		unsubscribeAuth?.();
+		clearInterval(metricsTimer);
 	});
 </script>
 
@@ -407,9 +464,21 @@
 	<title>{t('gpuReservation.title')} · Afterglow</title>
 </svelte:head>
 
+{#snippet accessPanel()}
+	{#if selected}
+		<GpuAccessPanel
+			reservation={selected}
+			laneName={residentName(selected.resident_id)}
+			{statusLabel}
+			onclose={() => (selectedId = null)}
+			onopeninstance={openInstance}
+		/>
+	{/if}
+{/snippet}
+
 <PageShell class="space-y-5 pb-24">
 	<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')} />
-	<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
+	<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{mode === 'resident' ? tr('intro.resident') : t('gpuReservation.intro')}</p>
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
@@ -417,103 +486,141 @@
 	{/if}
 	{#if actionError}<Alert tone="danger">{actionError}</Alert>{/if}
 
-	<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
-		<h2 id="gpu-capacity-title" class="mb-3 text-lg font-semibold text-ink-0">{t('gpuReservation.capacity')}</h2>
-		{#if loading}
-			<LoadingState variant="surface" label={tc('state.loading')} />
-		{:else if capacity?.profiles.length}
-			<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-				{#each capacity.profiles as profile (profile.resource_class)}
-					<li class="min-w-0 rounded-md border border-line p-3">
-						<p class="font-medium text-ink-0">{profile.name}</p>
-						<p class="mt-1 text-sm text-ink-2">{t('gpuReservation.domainUsage', { used: capacityValue(profile.domain_in_use), limit: capacityValue(profile.domain_limit), available: capacityValue(profile.domain_available) })}</p>
-						<p class="text-xs text-ink-2">{t('gpuReservation.projectUsage', { used: capacityValue(profile.project_in_use), limit: capacityValue(profile.project_limit), available: capacityValue(profile.project_available) })}</p>
-					</li>
-				{/each}
-			</ul>
-		{:else}
-			<p class="text-sm text-ink-2">{t('gpuReservation.noProfiles')}</p>
+	{#if settings?.can_manage}
+		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+	{:else if settings}
+		<p class="text-sm text-ink-1"><span class="font-medium">{tr('mode.current', { mode: modeName(settings.mode) })}</span> · <span class="text-ink-2">{tr('mode.managerOnly')}</span></p>
+	{/if}
+
+	{#if mode === 'resident'}
+		<GpuResidentTimeline
+			lanes={residents}
+			{metrics}
+			{metricsError}
+			stepSeconds={metricsStep}
+			reservations={residentReservations}
+			{range}
+			{now}
+			{selectedId}
+			{statusLabel}
+			onrange={changeRange}
+			onselect={(id) => void selectReservation(id)}
+		/>
+		{@render accessPanel()}
+		{#if settings?.can_manage}
+			<GpuResidentManager {residents} {gpuFlavors} {images} {networks} {loading} onchanged={loadData} />
 		{/if}
-	</section>
+		<GpuResidentReservationForm
+			{residents}
+			{keypairs}
+			editing={editingResident}
+			{loading}
+			{timezone}
+			onsaved={async () => { editingResident = null; await loadData(); }}
+			oncancel={() => (editingResident = null)}
+		/>
+	{:else}
+		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
+			<h2 id="gpu-capacity-title" class="mb-3 text-lg font-semibold text-ink-0">{t('gpuReservation.capacity')}</h2>
+			{#if loading}
+				<LoadingState variant="surface" label={tc('state.loading')} />
+			{:else if capacity?.profiles.length}
+				<ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+					{#each capacity.profiles as profile (profile.resource_class)}
+						<li class="min-w-0 rounded-md border border-line p-3">
+							<p class="font-medium text-ink-0">{profile.name}</p>
+							<p class="mt-1 text-sm text-ink-2">{t('gpuReservation.domainUsage', { used: capacityValue(profile.domain_in_use), limit: capacityValue(profile.domain_limit), available: capacityValue(profile.domain_available) })}</p>
+							<p class="text-xs text-ink-2">{t('gpuReservation.projectUsage', { used: capacityValue(profile.project_in_use), limit: capacityValue(profile.project_limit), available: capacityValue(profile.project_available) })}</p>
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="text-sm text-ink-2">{t('gpuReservation.noProfiles')}</p>
+			{/if}
+		</section>
 
-	{#if $canWrite}
-		<section aria-labelledby="gpu-booking-title" aria-busy={saving} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
-			<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-				<div>
-					<h2 id="gpu-booking-title" class="text-lg font-semibold text-ink-0">{editing ? t('gpuReservation.edit') : t('gpuReservation.reserve')}</h2>
-					<p class="mt-1 text-sm text-ink-2">{t('gpuReservation.timezone', { zone: timezone })}</p>
-				</div>
-				{#if editing}<Button variant="subtle" onclick={resetForm}>{tc('actions.cancel')}</Button>{/if}
-			</div>
-			<form class="space-y-5" onsubmit={submitReservation}>
-				<input type="hidden" name="starts_at" value={fromLocalDateTime(startsLocal) ?? ''} />
-				<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
-				<div class="grid gap-4 md:grid-cols-2">
-					<Field label={t('gpuReservation.profile')} for="gpu-reservation-flavor" required>
-						<SelectInput id="gpu-reservation-flavor" name="flavor_id" bind:value={flavorId} required disabled={loading || gpuFlavors.length === 0}>
-							<option value="">{t('gpuReservation.selectProfile')}</option>
-							{#each gpuFlavors as flavor (flavor.id)}
-								{@const aliases = flavor.gpu_primary_aliases ?? []}
-								{@const profileName = aliases[0]?.profile_name}
-								{@const gpuCount = aliases.reduce((count, alias) => count + alias.count, 0)}
-								<option value={flavor.id}>{profileName} ×{gpuCount} · {consumerFlavorLabel(flavor)}</option>
-							{/each}
-						</SelectInput>
-					</Field>
-					<Field label={t('gpuReservation.image')} for="gpu-reservation-image" required>
-						<SelectInput id="gpu-reservation-image" name="image_id" bind:value={imageId} required disabled={loading || images.length === 0}>
-							<option value="">{t('gpuReservation.selectImage')}</option>
-							{#each images as image (image.id)}<option value={image.id}>{image.name || image.id}</option>{/each}
-						</SelectInput>
-					</Field>
-					<Field label={t('gpuReservation.network')} for="gpu-reservation-network">
-						<SelectInput id="gpu-reservation-network" name="network_id" bind:value={networkId} disabled={loading}>
-							<option value="">{t('gpuReservation.defaultNetwork')}</option>
-							{#each networks as network (network.id)}<option value={network.id}>{network.name || network.id}</option>{/each}
-						</SelectInput>
-					</Field>
-					<Field label={t('gpuReservation.name')} for="gpu-reservation-name">
-						<TextInput id="gpu-reservation-name" name="name" bind:value={instanceName} maxlength={64} />
-					</Field>
-				</div>
+		{@render accessPanel()}
 
-				<fieldset class="space-y-3">
-					<legend class="mb-2 text-sm font-medium text-ink-1">{t('gpuReservation.accessRequired')}</legend>
-					<div class="flex flex-wrap gap-4">
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-access" bind:group={accessMode} value="key" onchange={() => githubError = ''} />{t('gpuReservation.sshKey')}</label>
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-access" bind:group={accessMode} value="github" onchange={() => githubError = ''} />{t('gpuReservation.github')}</label>
+		{#if $canWrite}
+			<section aria-labelledby="gpu-booking-title" aria-busy={saving} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
+				<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+					<div>
+						<h2 id="gpu-booking-title" class="text-lg font-semibold text-ink-0">{editing ? t('gpuReservation.edit') : t('gpuReservation.reserve')}</h2>
+						<p class="mt-1 text-sm text-ink-2">{t('gpuReservation.timezone', { zone: timezone })}</p>
 					</div>
-					{#if accessMode === 'key'}
-						<Field label={t('gpuReservation.sshKey')} for="gpu-reservation-key" required>
-							<SelectInput id="gpu-reservation-key" name="key_name" bind:value={keyName} required disabled={loading || keypairs.length === 0}>
-								<option value="">{t('gpuReservation.selectKey')}</option>
-								{#each keypairs as keypair (keypair.name)}<option value={keypair.name}>{keypair.name}</option>{/each}
+					{#if editing}<Button variant="subtle" onclick={resetForm}>{tc('actions.cancel')}</Button>{/if}
+				</div>
+				<form class="space-y-5" onsubmit={submitReservation}>
+					<input type="hidden" name="starts_at" value={fromLocalDateTime(startsLocal) ?? ''} />
+					<input type="hidden" name="ends_at" value={fromLocalDateTime(endsLocal) ?? ''} />
+					<div class="grid gap-4 md:grid-cols-2">
+						<Field label={t('gpuReservation.profile')} for="gpu-reservation-flavor" required>
+							<SelectInput id="gpu-reservation-flavor" name="flavor_id" bind:value={flavorId} required disabled={loading || gpuFlavors.length === 0}>
+								<option value="">{t('gpuReservation.selectProfile')}</option>
+								{#each gpuFlavors as flavor (flavor.id)}
+									{@const aliases = flavor.gpu_primary_aliases ?? []}
+									{@const profileName = aliases[0]?.profile_name}
+									{@const gpuCount = aliases.reduce((count, alias) => count + alias.count, 0)}
+									<option value={flavor.id}>{profileName} ×{gpuCount} · {consumerFlavorLabel(flavor)}</option>
+								{/each}
 							</SelectInput>
 						</Field>
-					{:else}
-						<Field label={t('gpuReservation.github')} for="gpu-reservation-github" required error={githubError}>
-							<TextInput id="gpu-reservation-github" name="github_username" bind:value={githubUsername} maxlength={39} autocomplete="off" oninput={() => githubError = ''} required />
+						<Field label={t('gpuReservation.image')} for="gpu-reservation-image" required>
+							<SelectInput id="gpu-reservation-image" name="image_id" bind:value={imageId} required disabled={loading || images.length === 0}>
+								<option value="">{t('gpuReservation.selectImage')}</option>
+								{#each images as image (image.id)}<option value={image.id}>{image.name || image.id}</option>{/each}
+							</SelectInput>
 						</Field>
-					{/if}
-				</fieldset>
-				{#if missingAccess}<p class="text-sm text-warning">{t('gpuReservation.accessRequired')}</p>{/if}
+						<Field label={t('gpuReservation.network')} for="gpu-reservation-network">
+							<SelectInput id="gpu-reservation-network" name="network_id" bind:value={networkId} disabled={loading}>
+								<option value="">{t('gpuReservation.defaultNetwork')}</option>
+								{#each networks as network (network.id)}<option value={network.id}>{network.name || network.id}</option>{/each}
+							</SelectInput>
+						</Field>
+						<Field label={t('gpuReservation.name')} for="gpu-reservation-name">
+							<TextInput id="gpu-reservation-name" name="name" bind:value={instanceName} maxlength={64} />
+						</Field>
+					</div>
 
-				<div class="grid gap-5 xl:grid-cols-2">
-					<Field label={t('gpuReservation.start')} for="gpu-reservation-start" required>
-						<DateTimePicker id="gpu-reservation-start" value={startsLocal} min={toLocalDateTime(new Date().toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
-					</Field>
-					<Field label={t('gpuReservation.end')} for="gpu-reservation-end" required>
-						<DateTimePicker id="gpu-reservation-end" value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
-					</Field>
-				</div>
-				{#if windowInvalid}<p id="gpu-reservation-window-error" role="alert" class="text-sm text-danger">{t('gpuReservation.durationError')}</p>{/if}
-				{#if gpuFlavors.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noProfiles')}</Alert>{/if}
-				{#if images.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noImages')}</Alert>{/if}
-				<div class="flex flex-wrap gap-2">
-					<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{editing ? t('gpuReservation.save') : t('gpuReservation.reserve')}</Button>
-				</div>
-			</form>
-		</section>
+					<fieldset class="space-y-3">
+						<legend class="mb-2 text-sm font-medium text-ink-1">{t('gpuReservation.accessRequired')}</legend>
+						<div class="flex flex-wrap gap-4">
+							<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-access" bind:group={accessMode} value="key" onchange={() => githubError = ''} />{t('gpuReservation.sshKey')}</label>
+							<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-access" bind:group={accessMode} value="github" onchange={() => githubError = ''} />{t('gpuReservation.github')}</label>
+						</div>
+						{#if accessMode === 'key'}
+							<Field label={t('gpuReservation.sshKey')} for="gpu-reservation-key" required>
+								<SelectInput id="gpu-reservation-key" name="key_name" bind:value={keyName} required disabled={loading || keypairs.length === 0}>
+									<option value="">{t('gpuReservation.selectKey')}</option>
+									{#each keypairs as keypair (keypair.name)}<option value={keypair.name}>{keypair.name}</option>{/each}
+								</SelectInput>
+							</Field>
+						{:else}
+							<Field label={t('gpuReservation.github')} for="gpu-reservation-github" required error={githubError}>
+								<TextInput id="gpu-reservation-github" name="github_username" bind:value={githubUsername} maxlength={39} autocomplete="off" oninput={() => githubError = ''} required />
+							</Field>
+						{/if}
+					</fieldset>
+					{#if missingAccess}<p class="text-sm text-state-warning-text">{t('gpuReservation.accessRequired')}</p>{/if}
+					<p class="text-sm text-ink-2">{tr('reserve.accountNote')}</p>
+
+					<div class="grid gap-5 xl:grid-cols-2">
+						<Field label={t('gpuReservation.start')} for="gpu-reservation-start" required>
+							<DateTimePicker id="gpu-reservation-start" value={startsLocal} min={toLocalDateTime(new Date().toISOString())} max={startMax} onchange={(value) => startsLocal = value} ariaLabel={t('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+						</Field>
+						<Field label={t('gpuReservation.end')} for="gpu-reservation-end" required>
+							<DateTimePicker id="gpu-reservation-end" value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => endsLocal = value} ariaLabel={t('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-reservation-window-error' : undefined} invalid={windowInvalid} />
+						</Field>
+					</div>
+					{#if windowInvalid}<p id="gpu-reservation-window-error" role="alert" class="text-sm text-state-danger-text">{t('gpuReservation.durationError')}</p>{/if}
+					{#if gpuFlavors.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noProfiles')}</Alert>{/if}
+					{#if images.length === 0 && !loading}<Alert tone="warning">{t('gpuReservation.noImages')}</Alert>{/if}
+					<div class="flex flex-wrap gap-2">
+						<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{editing ? t('gpuReservation.save') : t('gpuReservation.reserve')}</Button>
+					</div>
+				</form>
+			</section>
+		{/if}
 	{/if}
 
 	<section aria-labelledby="gpu-reservations-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
@@ -534,12 +641,14 @@
 					<li class="min-w-0 rounded-md border border-line p-4">
 						<div class="flex flex-wrap items-start justify-between gap-3">
 							<div class="min-w-0">
-								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{row.gpu_profile} ×{row.gpu_count}</span></div>
+								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{row.gpu_profile} ×{row.gpu_count}</span>{#if residentName(row.resident_id)}<span class="text-sm text-ink-2">{residentName(row.resident_id)}</span>{/if}</div>
 								<p class="mt-2 text-sm tabular-nums text-ink-2">{formatDate(row.starts_at)} – {formatDate(row.ends_at)}</p>
 								{#if row.instance_request?.name}<p class="mt-1 text-sm text-ink-2">{row.instance_request.name}</p>{/if}
+								{#if row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
 							</div>
 							<div class="flex flex-wrap gap-2">
-								{#if row.instance_id}<Button variant="secondary" ariaLabel={`${t('gpuReservation.openInstance')} ${row.instance_request?.name ?? row.instance_id}`} onclick={() => openInstance(row.instance_id!)}>{t('gpuReservation.openInstance')}</Button>{/if}
+								{#if row.can_manage && row.status !== 'cancelled'}<Button variant="secondary" ariaLabel={`${tr('access.details')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void selectReservation(row.reservation_id)}>{tr('access.details')}</Button>{/if}
+								{#if row.instance_id && row.mode === 'on_demand' && row.can_manage}<Button variant="secondary" ariaLabel={`${t('gpuReservation.openInstance')} ${row.instance_request?.name ?? row.instance_id}`} onclick={() => openInstance(row.instance_id!)}>{t('gpuReservation.openInstance')}</Button>{/if}
 								{#if row.can_manage && ['scheduled', 'waiting_capacity'].includes(row.status)}
 									<Button variant="subtle" ariaLabel={`${t('gpuReservation.edit')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => editReservation(row)}>{t('gpuReservation.edit')}</Button>
 									<Button variant="danger-outline" ariaLabel={`${tc('actions.cancel')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'cancel')}>{tc('actions.cancel')}</Button>

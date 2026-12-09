@@ -717,6 +717,11 @@ class GpuReservation(Base):
     revision: Mapped[str] = mapped_column(CHAR(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+    mode: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="on_demand", server_default="on_demand")
+    resident_id: Mapped[str | None] = mapped_column(CHAR(36))
+    access_user: Mapped[str | None] = mapped_column(VARCHAR(32))
+    ssh_public_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
+    floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
 
     __table_args__ = (
         Index(
@@ -731,6 +736,7 @@ class GpuReservation(Base):
         Index("idx_gpu_reservations_domain_start", "domain_id", "starts_at", "reservation_id"),
         Index("idx_gpu_reservations_due", "status", "starts_at"),
         Index("idx_gpu_reservations_instance", "instance_id"),
+        Index("idx_gpu_reservations_resident_window", "resident_id", "starts_at", "ends_at", "status"),
     )
 
 
@@ -742,3 +748,43 @@ class GpuReservationCapacityLock(Base):
     domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
     resource_class: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
     touched_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+
+class GpuReservationDomainSettings(Base):
+    """Per-domain GPU reservation mode chosen by a domain manager."""
+
+    __tablename__ = "gpu_reservation_domain_settings"
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    mode: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="on_demand", server_default="on_demand")
+    updated_by: Mapped[str | None] = mapped_column(VARCHAR(64))
+    updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+
+class GpuResidentInstance(Base):
+    """Always-on pooled GPU VM that resident-mode reservations take turns using."""
+
+    __tablename__ = "gpu_resident_instances"
+
+    resident_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    project_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    created_by: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    name: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    gpu_profile: Mapped[str] = mapped_column(VARCHAR(128), nullable=False)
+    resource_class: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    gpu_count: Mapped[int] = mapped_column(INT, nullable=False)
+    profile_fingerprint: Mapped[str] = mapped_column(CHAR(64), nullable=False)
+    instance_request: Mapped[dict] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(VARCHAR(24), nullable=False, default="pending")
+    instance_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+    __table_args__ = (
+        UniqueConstraint("domain_id", "name", name="uq_gpu_resident_instances_name"),
+        Index("idx_gpu_resident_instances_domain", "domain_id", "status"),
+        Index("idx_gpu_resident_instances_instance", "instance_id"),
+    )

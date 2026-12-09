@@ -1,0 +1,57 @@
+import { ApiError } from '$lib/api/errors';
+import { t } from '$lib/i18n/ns/gpu-reservation';
+
+type ErrorKey = Parameters<typeof t>[0];
+
+const KNOWN: ReadonlySet<string> = new Set([
+	'gpu_reservation_domain_window_full',
+	'gpu_reservation_project_window_full',
+	'gpu_resident_window_taken',
+	'gpu_reservation_user_limit_reached',
+	'gpu_reservation_mode_has_open_reservations',
+	'gpu_reservation_mode_has_resident_instances',
+	'gpu_reservation_mode_resident',
+	'gpu_reservation_mode_on_demand',
+	'gpu_resident_mode_required',
+	'gpu_resident_name_taken',
+	'gpu_resident_limit_reached',
+	'gpu_resident_has_open_reservations',
+	'gpu_resident_not_found',
+	'gpu_reservation_key_unavailable',
+	'gpu_reservation_changed',
+	'gpu_reservation_not_editable',
+	'gpu_reservation_already_started',
+	'gpu_reservation_start_must_be_future',
+	'gpu_reservation_start_too_far',
+	'gpu_reservation_project_write_required',
+	'gpu_reservation_storage_unavailable',
+	'gpu_reservation_policy_unavailable',
+]);
+
+/** Localized text for a reservation API failure; raw server codes are never shown to people. */
+export function reservationErrorText(error: unknown, fallback: string): string {
+	if (error instanceof ApiError) {
+		if (KNOWN.has(error.message)) return t(`error.${error.message}` as ErrorKey);
+		if (error.status >= 400 && error.status < 500 && /^gpu_(reservation|resident)_[a-z_]+$/.test(error.message)) {
+			return t('error.generic');
+		}
+		return error.message || fallback;
+	}
+	return fallback;
+}
+
+/**
+ * Run a reservation mutation so every consumer, including the generic mutation toast, sees localized text
+ * instead of the server's internal code.
+ */
+export async function withLocalizedReservationErrors<T>(run: () => Promise<T>): Promise<T> {
+	try {
+		return await run();
+	} catch (caught) {
+		if (caught instanceof ApiError) {
+			const text = reservationErrorText(caught, caught.message);
+			if (text !== caught.message) throw new ApiError(caught.status, text, caught.code);
+		}
+		throw caught;
+	}
+}

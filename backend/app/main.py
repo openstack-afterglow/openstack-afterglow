@@ -243,12 +243,19 @@ async def creation_validation_exception_handler(request: Request, exc: RequestVa
             "/api/v1/admin/email",
         )
     )
-    sensitive_creation = request.method == "POST" and path in {
-        "/api/v1/instances",
-        "/api/v1/instances/async",
-        "/api/v1/gpu-reservations",
-        "/api/v1/admin/instances/async",
-    }
+    sensitive_creation = (
+        request.method == "POST"
+        and path
+        in {
+            "/api/v1/instances",
+            "/api/v1/instances/async",
+            "/api/v1/gpu-reservations",
+            "/api/v1/admin/instances/async",
+        }
+    ) or (
+        request.method in {"POST", "PUT"}
+        and (path == "/api/v1/gpu-reservations/resident" or path.startswith("/api/v1/gpu-reservations/resident/"))
+    )
     if not (sensitive_creation or sensitive_credential):
         return await _default_validation_handler(request, exc)
     # Pydantic hide_input_in_errors protects str(exc), not errors(). FastAPI's
