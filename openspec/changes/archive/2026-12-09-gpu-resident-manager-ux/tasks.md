@@ -8,6 +8,9 @@
 - [x] 타임라인에서 시작하는 등록 모달(빠른 길이·잠금 3단계·지금 끝내기)
 - [x] 모달 안 접속 정보(단계 배지·아이디·IP·SSH 명령 복사)
 - [x] 사용자별 SSH 키 저장소 (사용자 선택 `registry`): migration 114, `GET/POST/DELETE /gpu-reservations/keys`, 예약의 `key_id`, 키 관리 창
+- [x] 예약 메모(`note`, migration 115, 최대 120자, 도메인 전체 공개)
+- [x] 상주 예약 `booked_by`(예약자 Linux 계정 이름) 도메인 전체 공개; 키·IP·명령·revision은 본인만
+- [x] 렌더링 확인(Chromium 1620×1300·390×844)으로 툴바·시간축·막대·저장 라벨 수정
 - [x] 문서·ARCHITECTURE·CHANGELOG·테스트·`test:gate`
 
 ## 구현하지 않은 것

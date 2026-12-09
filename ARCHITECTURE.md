@@ -2411,8 +2411,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "5ca8b2ceea05b44d18d580eb87f07f0c17eaf68d0375703b26248e552ab052ec",
-  "reviewed_at": "2026-12-09T18:39:12Z",
-  "summary": "1.36.1 rollout evidence recorded in the archived release OpenSpec; no source or architecture change"
+  "reviewed_at": "2026-12-09T18:48:15Z",
+  "summary": "Archive gpu-resident-manager-ux OpenSpec change after merge"
 }
 ```
 <!-- architecture-review:end -->
