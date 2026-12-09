@@ -2394,8 +2394,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "7bd82bdbc94afe2b016101e5fcf27bed7a76ed93b890d90b10e24f0fd9b5a9e4",
-  "reviewed_at": "2026-12-09T09:56:17Z",
-  "summary": "1.35.4: read-only admin guard reuses same-request directory reads (token and system grant stay live); admin connection reuses shared service token."
+  "reviewed_at": "2026-12-09T10:38:00Z",
+  "summary": "1.35.4 rollout evidence recorded; no source or architecture change."
 }
 ```
 <!-- architecture-review:end -->
