@@ -207,6 +207,23 @@ describe('admin user quota page', () => {
 		});
 	});
 
+	it('shows each domain user actual usage against the provided limit', async () => {
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path.startsWith('/api/v1/admin/users?')
+			? users : { ...quotaList, items: [{ ...quota, month_credited_cost: '4200', week_credited_cost: '600', weekly_credit_limit: '1000', weekly_limit_source: 'user',
+				month_wallet_credited_cost: '200', month_domain_credited_cost: '4000', week_wallet_credited_cost: '600', week_domain_credited_cost: '0' }] }));
+		render(QuotaPage, { domainId: 'tenant-a' });
+		const alice = (await screen.findByText('alice')).closest('tr')!;
+		const bob = screen.getByText('bob').closest('tr')!;
+		expect(within(alice).getByRole('progressbar', { name: '이번 달 사용' }).getAttribute('aria-valuenow')).toBe('84');
+		expect(within(alice).getByRole('progressbar', { name: '이번 주 사용' }).getAttribute('aria-valuenow')).toBe('60');
+		expect(within(alice).getByText('4,200')).toBeTruthy();
+		expect(within(alice).getByText('지갑 200 · 도메인 풀 4,000')).toBeTruthy();
+		expect(within(alice).getByText('지갑 600 · 도메인 풀 0')).toBeTruthy();
+		// A user without a personal row still shows the system default as the provided limit with zero use.
+		expect(within(bob).getByRole('progressbar', { name: '이번 달 사용' }).getAttribute('aria-valuenow')).toBe('0');
+		expect(within(bob).queryByRole('progressbar', { name: '이번 주 사용' })).toBeNull();
+	});
+
 	it('preserves the default monthly cap when only the weekly limit is edited', async () => {
 		render(QuotaPage, { domainId: 'tenant-a' });
 

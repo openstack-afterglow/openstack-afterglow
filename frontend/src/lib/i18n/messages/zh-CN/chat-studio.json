@@ -178,6 +178,7 @@
 	"createProject.cancel": "取消",
 	"createProject.creating": "创建中…",
 	"adminQuotas.weeklyWithinMonthly": "月度限额内无限制",
+	"adminQuotas.payerSplit": "钱包 {wallet} · 域积分池 {domain}",
 	"adminQuotas.unlimited": "无限制",
 	"adminQuotas.loadFailed": "加载配额失败",
 	"adminQuotas.invalidCredit": "请输入大于 0 的数字（最多 8 位小数）",

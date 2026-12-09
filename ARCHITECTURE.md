@@ -1785,7 +1785,7 @@ At ≥768px, the settings route allocates the return action and settings body wi
 
 `ChatInput.svelte`는 기존 dark theme 스타일을 유지하면서 밝은 테마의 editor idle/focus, disabled send/attachment controls, placeholder·tool menu를 semantic surface/ink/line 토큰으로 구분한다. 로컬 Vite 튜토리얼 화면에서 모바일·데스크톱의 실제 밝은/어두운 작성창과 focus 경계를 확인했다. 튜토리얼의 chat service는 비활성화되므로 이 브라우저 경로는 실제 provider 전송이나 attachment 업로드 증거가 아니다.
 
-관리자 서비스 행은 user/project identity 변경 시 즉시 비우고 이전 요청의 결과를 차단한다. 같은 identity의 token 갱신은 기존 행을 유지하면서 요청 세대를 교체한다. 사용자 쿼터는 token 갱신 때 현재 marker/history를 유지하며 진행 중인 페이지 이동을 취소하지 않는다. Identity 변경과 unmount는 기존 요청을 무효화한다. API·storage·deployment 구조 변화는 없다.
+관리자 서비스 행은 user/project identity 변경 시 즉시 비우고 이전 요청의 결과를 차단한다. 같은 identity의 token 갱신은 기존 행을 유지하면서 요청 세대를 교체한다. 사용자 쿼터는 token 갱신 때 현재 marker/history를 유지하며 진행 중인 페이지 이동을 취소하지 않는다. 사용자별 이번 달·주 사용 크레딧 옆에 제공 한도 대비 사용률(`ProgressTrack`, 80% 이상 warm·100% 이상 danger)을 함께 보이며, 개인 행이 없는 사용자는 시스템 기본 한도 대비 0%로, 주간 한도가 없으면 주간 meter 없이 표시한다. Lumen이 `month_`·`week_`의 `wallet_credited_cost`/`domain_credited_cost`를 함께 보내면(개인 지갑 결제분과 도메인 크레딧 풀 결제분, 합이 기존 `*_credited_cost`) 사용량 아래에 두 몫을 나눠 보이고, 이 필드가 없는 이전 Lumen 응답에서는 분할 줄을 표시하지 않는다. Identity 변경과 unmount는 기존 요청을 무효화한다. API·storage·deployment 구조 변화는 없다.
 
 ### Palimpsest와 제거된 Union
 
@@ -2393,9 +2393,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7bd82bdbc94afe2b016101e5fcf27bed7a76ed93b890d90b10e24f0fd9b5a9e4",
-  "reviewed_at": "2026-12-09T10:38:00Z",
-  "summary": "1.35.4 rollout evidence recorded; no source or architecture change."
+  "source_sha256": "82d0927fdeca69dd37837951733c9b9460d7432be78b8107785287494bf1abbf",
+  "reviewed_at": "2026-12-09T10:45:53Z",
+  "summary": "integration of model reorder docs and quota usage meter/payer split on 1.35.4 dev; frontend-only plus docs/OpenSpec, no BFF/storage change"
 }
 ```
 <!-- architecture-review:end -->

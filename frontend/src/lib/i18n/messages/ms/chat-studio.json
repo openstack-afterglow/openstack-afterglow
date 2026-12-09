@@ -178,6 +178,7 @@
 	"createProject.cancel": "Batal",
 	"createProject.creating": "Sedang mencipta…",
 	"adminQuotas.weeklyWithinMonthly": "Tanpa had dalam had bulanan",
+	"adminQuotas.payerSplit": "Dompet {wallet} · Kumpulan domain {domain}",
 	"adminQuotas.unlimited": "Tanpa had",
 	"adminQuotas.loadFailed": "Gagal memuatkan kuota",
 	"adminQuotas.invalidCredit": "Masukkan nombor yang lebih besar daripada 0 (sehingga 8 tempat perpuluhan)",

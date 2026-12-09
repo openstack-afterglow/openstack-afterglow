@@ -178,6 +178,7 @@
 	"createProject.cancel": "বাতিল",
 	"createProject.creating": "তৈরি করা হচ্ছে…",
 	"adminQuotas.weeklyWithinMonthly": "মাসিক সীমার মধ্যে সীমাহীন",
+	"adminQuotas.payerSplit": "ওয়ালেট {wallet} · ডোমেইন পুল {domain}",
 	"adminQuotas.unlimited": "সীমাহীন",
 	"adminQuotas.loadFailed": "কোটা লোড করতে ব্যর্থ হয়েছে",
 	"adminQuotas.invalidCredit": "0-এর চেয়ে বড় সংখ্যা লিখুন (সর্বোচ্চ 8 দশমিক স্থান পর্যন্ত)",

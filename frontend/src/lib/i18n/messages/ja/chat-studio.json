@@ -178,6 +178,7 @@
 	"createProject.cancel": "キャンセル",
 	"createProject.creating": "作成中…",
 	"adminQuotas.weeklyWithinMonthly": "月間上限内で無制限",
+	"adminQuotas.payerSplit": "ウォレット {wallet} · ドメインプール {domain}",
 	"adminQuotas.unlimited": "無制限",
 	"adminQuotas.loadFailed": "クォータの読み込みに失敗しました",
 	"adminQuotas.invalidCredit": "0より大きい数値（小数点以下8桁まで）を入力してください",

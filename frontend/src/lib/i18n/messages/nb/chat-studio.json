@@ -178,6 +178,7 @@
 	"createProject.cancel": "Avbryt",
 	"createProject.creating": "Oppretter…",
 	"adminQuotas.weeklyWithinMonthly": "Ubegrenset innenfor månedsgrensen",
+	"adminQuotas.payerSplit": "Lommebok {wallet} · Domenepool {domain}",
 	"adminQuotas.unlimited": "Ubegrenset",
 	"adminQuotas.loadFailed": "Kunne ikke laste inn kvoter",
 	"adminQuotas.invalidCredit": "Angi et tall større enn 0 (med opptil 8 desimaler)",

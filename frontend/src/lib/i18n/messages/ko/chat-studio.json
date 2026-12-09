@@ -178,6 +178,7 @@
 	"createProject.cancel": "취소",
 	"createProject.creating": "생성 중…",
 	"adminQuotas.weeklyWithinMonthly": "월 한도 내 무제한",
+	"adminQuotas.payerSplit": "지갑 {wallet} · 도메인 풀 {domain}",
 	"adminQuotas.unlimited": "무제한",
 	"adminQuotas.loadFailed": "쿼터 조회 실패",
 	"adminQuotas.invalidCredit": "0보다 큰 숫자(소수 8자리 이하)를 입력하세요",
