@@ -47,6 +47,15 @@ export type RunActivityItem =
 	  }
 	| {
 			id: string;
+			kind: 'model_fallback';
+			seq: number;
+			createdAt: string;
+			from_model_row_id: number;
+			to_model_row_id: number;
+			reason_code: 'provider_unavailable' | 'rate_limited' | 'timeout' | 'model_unavailable';
+	  }
+	| {
+			id: string;
 			kind: 'context';
 			seq: number;
 			createdAt: string;
@@ -212,6 +221,20 @@ export function reduceRunEvent(state: RunViewState, event: ChatRunEvent): RunVie
 					createdAt: event.created_at,
 					stage: event.payload.stage,
 					toolName: event.payload.tool_name
+				}
+			];
+			break;
+		case 'model_fallback':
+			next.activity = [
+				...next.activity,
+				{
+					id: `model_fallback:${event.seq}`,
+					kind: 'model_fallback',
+					seq: event.seq,
+					createdAt: event.created_at,
+					from_model_row_id: event.payload.from_model_row_id,
+					to_model_row_id: event.payload.to_model_row_id,
+					reason_code: event.payload.reason_code
 				}
 			];
 			break;

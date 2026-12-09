@@ -16,6 +16,7 @@ export function activityIsRunning(item: RunActivityItem, items: RunActivityItem[
 	if (item.kind === 'approval') return item.decision === null && !items.some((next) => next.kind === 'terminal');
 	if (item.kind === 'terminal') return false;
 	if (item.kind === 'tool') return item.status === 'running';
+	if (item.kind === 'model_fallback') return false;
 	if (item.kind === 'reasoning') return item.active;
 	if (item.kind === 'context') return item.phase === 'compacting' && !items.some((next) => next.kind === 'context' && next.seq > item.seq);
 	return !items.some((next) => next.seq > item.seq);

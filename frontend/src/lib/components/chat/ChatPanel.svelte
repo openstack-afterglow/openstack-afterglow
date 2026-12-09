@@ -46,7 +46,7 @@
 	import { quickModels, readRecentModels, rememberRecentModel } from '$lib/api/chatRecentModels';
 	import { aggregateCitations } from '$lib/api/chatCitations';
 	import { normalizeEffort } from '$lib/api/chatEffort';
-	import { persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
+	import { defaultChatModel, persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
 	import {
 		agentModelBlockedMessage,
 		domainBillingAdmissionMessage,
@@ -1240,7 +1240,7 @@
 				} catch {
 					// Browser storage is optional.
 				}
-				selectReadyModel(saved);
+				selectReadyModel(saved === undefined ? defaultChatModel(models, modelBillingReady) : saved);
 				syncSelectedModel();
 			} else if (!modelBillingReady(selected)) {
 				selectReadyModel(selected);

@@ -2,7 +2,7 @@
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { t as panelText } from '$lib/i18n/ns/chat-panel';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { activityIsRunning, visibleActivityItems } from './chatActivityPresentation';
 	import type { RunActivityItem } from '$lib/api/chatRunReducer';
@@ -13,7 +13,6 @@
 	import ChildTaskActivity from './ChildTaskActivity.svelte';
 	import ChatToolApproval, { type ChatToolApproval as ApprovalRequest } from './ChatToolApproval.svelte';
 	import { prefersReducedMotion } from '$lib/utils/motion';
-
 	interface Props {
 		items: RunActivityItem[];
 		startedAt?: string | null;
@@ -22,8 +21,9 @@
 		approvalBusy?: boolean;
 		pendingApprovals?: readonly ApprovalRequest[];
 		onApprovalDecision?: (callId: string, decision: 'approve' | 'deny') => void;
+		models?: readonly { id: number; display_name: string; model_name: string }[];
 	}
-	let { items, startedAt = null, active = false, animate = active, approvalBusy = false, pendingApprovals = [], onApprovalDecision }: Props = $props();
+	let { items, startedAt = null, active = false, animate = active, approvalBusy = false, pendingApprovals = [], onApprovalDecision, models = [] }: Props = $props();
 	const motionEnabled = $derived(animate && !prefersReducedMotion());
 
 	type TimelineEntry =
@@ -89,6 +89,11 @@
 		return activityIsRunning(item, items, active);
 	}
 
+	function modelDisplayName(modelRowId: number): string {
+		const model = models.find((candidate) => candidate.id === modelRowId);
+		return model?.display_name ?? `#${modelRowId}`;
+	}
+
 	function toolItem(item: Extract<RunActivityItem, { kind: 'tool' }>): ToolActivityItem {
 		return {
 			id: item.callId,
@@ -139,6 +144,20 @@
 	}
 
 	const entries = $derived(timelineEntries(taskItems));
+
+	// 펼친 목록은 약 10줄 높이로 제한하고 나머지는 스크롤한다. 진행 중에는 사용자가 위로 올리지 않은 한 최신 줄을 따라간다.
+	let list = $state<HTMLOListElement | null>(null);
+	let followTail = true;
+	function onListScroll() {
+		if (list) followTail = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+	}
+	$effect(() => {
+		void entries.length;
+		if (!active || !open || !followTail) return;
+		void tick().then(() => {
+			if (list && followTail) list.scrollTop = list.scrollHeight;
+		});
+	});
 </script>
 
 {#if entries.length || actionableApprovals.length}
@@ -150,7 +169,8 @@
 				<path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
 			</svg>
 		</summary>
-		<ol role="list" aria-label={t('executionTimeline.history')}>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<ol role="list" aria-label={t('executionTimeline.history')} bind:this={list} onscroll={onListScroll} tabindex="0" class="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]">
 			{#each entries as entry (entry.kind === 'tool-group' ? entry.id : entry.item.id)}
 				<li class:motion-enter={motionEnabled && active && !(entry.kind === 'tool-group' ? initialIds.has(entry.items[0].id) : initialIds.has(entry.item.id))} class:live={entry.kind === 'tool-group' ? entry.items.some((item) => isLive(item)) : isLive(entry.item)}>
 					{#if entry.kind === 'item' && !isLive(entry.item) && (entry.item.kind === 'context' || entry.item.kind === 'stage')}
@@ -179,6 +199,14 @@
 							</details>
 						{:else if entry.item.kind === 'stage'}
 							<p class="stage-label">{#if isLive(entry.item)}<LoadingState variant="inline" label="" aria-hidden="true" /> {/if}{stageLabel(entry.item)}</p>
+						{:else if entry.item.kind === 'model_fallback'}
+							<p class="stage-label" data-model-fallback>
+								{t('executionTimeline.modelFallback', {
+									from: modelDisplayName(entry.item.from_model_row_id),
+									to: modelDisplayName(entry.item.to_model_row_id),
+									reason: entry.item.reason_code
+								})}
+							</p>
 						{:else if entry.item.kind === 'child'}
 							<ChildTaskActivity item={entry.item} />
 						{:else if entry.item.kind === 'terminal'}
@@ -284,6 +312,10 @@
 		margin: 0;
 		padding: 0 0.65rem 0.65rem 1.35rem;
 		list-style: none;
+		/* 약 10줄(줄당 약 1.8rem)만 보이고 더 긴 기록은 이 영역 안에서 스크롤한다. */
+		max-height: min(18rem, 50vh);
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	li {
 		position: relative;

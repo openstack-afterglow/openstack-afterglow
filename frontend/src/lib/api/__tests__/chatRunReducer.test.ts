@@ -41,6 +41,24 @@ describe('durable source and progress events', () => {
 	});
 });
 
+	it('replays model fallback events as visible activity without marking them live', () => {
+		const state = reduceRunEvent(createRunViewState('run-1'), event(1, 'model_fallback', {
+			kind: 'model_fallback',
+			from_model_row_id: 4,
+			to_model_row_id: 7,
+			reason_code: 'rate_limited'
+		}));
+		expect(state.activity).toEqual([{
+			id: 'model_fallback:1',
+			kind: 'model_fallback',
+			seq: 1,
+			createdAt: at,
+			from_model_row_id: 4,
+			to_model_row_id: 7,
+			reason_code: 'rate_limited'
+		}]);
+	});
+
 describe('chat run reducer', () => {
 	it('accumulates ordered deltas and replaces them with canonical completed parts', () => {
 		let state = createRunViewState('run-1');

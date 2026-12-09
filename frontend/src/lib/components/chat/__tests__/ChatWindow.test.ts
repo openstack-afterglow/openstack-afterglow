@@ -429,3 +429,25 @@ describe('ChatWindow', () => {
 		expect(view.getByRole('button', { name: '최신 응답 보기' })).toBeTruthy();
 	});
 });
+	it('labels a fallback response with its actual model, not the frozen selected row', () => {
+		const message = {
+			id: 'fallback-reply',
+			conversation_id: 'conversation',
+			parent_id: null,
+			role: 'assistant' as const,
+			content: 'Answer',
+			created_at: null,
+			model_name: 'gpt-luna',
+			execution: { model_row_id: 1 }
+		};
+		const view = render(ChatWindow, {
+			activePath: [message],
+			models: [
+				{ id: 1, provider_id: 1, provider_type: 'openai', provider_sort_order: 0, sort_order: 0, model_name: 'gpt-terra', display_name: 'GPT Terra' },
+				{ id: 2, provider_id: 1, provider_type: 'openai', provider_sort_order: 0, sort_order: 1, model_name: 'gpt-luna', display_name: 'GPT Luna' }
+			],
+			...callbacks
+		});
+		expect(view.getByText('GPT Luna')).toBeTruthy();
+		expect(view.queryByText('GPT Terra')).toBeNull();
+	});

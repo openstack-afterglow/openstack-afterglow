@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "Không thể tải nhật ký công việc. Bạn vẫn có thể đọc câu trả lời bên dưới.",
 	"executionTimeline.workingSeconds": "Đang làm việc trong {seconds} giây",
 	"executionTimeline.workedSeconds": "Đã làm việc trong {seconds} giây",
+	"executionTimeline.modelFallback": "Chuyển mô hình dự phòng: {from} → {to} ({reason})",
 	"executionTimeline.permission": "Quyền",
 	"executionTimeline.permissionExpired": "Yêu cầu phê duyệt này đã hết hạn.",
 	"executionTimeline.allowOnce": "Cho phép một lần",

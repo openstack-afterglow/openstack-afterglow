@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "The work log is unavailable. You can still read the answer below.",
 	"executionTimeline.workingSeconds": "Working for {seconds} seconds",
 	"executionTimeline.workedSeconds": "Worked for {seconds} seconds",
+	"executionTimeline.modelFallback": "Model fallback: {from} → {to} ({reason})",
 	"executionTimeline.permission": "Permission",
 	"executionTimeline.permissionExpired": "This approval request has expired.",
 	"executionTimeline.allowOnce": "Allow once",

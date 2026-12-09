@@ -154,7 +154,7 @@ describe("admin chat model prompt-cache pricing", () => {
       model(4),
     ]);
     render(ModelPage);
-    await screen.findByText("Claude 4");
+    await screen.findAllByText("Claude 4"); // also listed by the recommendation settings
     const lines = Array.from(document.querySelectorAll('[data-testid="model-cache-prices"]'), (node) => node.textContent?.replace(/\s+/g, " ").trim());
     expect(lines).toEqual([
       nativeT("price.cacheSummary", { read: "0.3", write: "3.75", long: "6" }),
@@ -247,7 +247,7 @@ describe("admin chat model prompt-cache pricing", () => {
       model(2, { cache_read_price_per_million: "0.0000000000" }),
     ]);
     render(ModelPage);
-    await screen.findByText("Claude 2");
+    await screen.findAllByText("Claude 2"); // also listed by the recommendation settings
     const lines = Array.from(document.querySelectorAll('[data-testid="model-cache-prices"]'), (node) => node.textContent?.replace(/\s+/g, " ").trim());
     expect(lines).toEqual([
       nativeT("price.cacheSummary", { read: "0", write: "3.75", long: "6" }),
@@ -353,7 +353,7 @@ describe("admin chat model prompt-cache pricing", () => {
   it("hides cache inputs and sends no cache keys when an older Lumen omitted them from the model", async () => {
     serve([legacyModel(1)]);
     render(ModelPage);
-    await screen.findByText("Claude 1");
+    await screen.findAllByText("Claude 1"); // also listed by the recommendation settings
     expect(screen.queryByText(t("configuration.cacheRatesUnsetCacheTokensAreBilledAt0"))).toBeNull();
     // Every loaded row is from the older Lumen, so the create form offers no cache inputs either.
     const creation = await openManualCreation();
@@ -377,7 +377,7 @@ describe("admin chat model prompt-cache pricing", () => {
   it("keeps the create form cache inputs while any loaded model supports cache pricing", async () => {
     serve([legacyModel(1), model(2)]);
     render(ModelPage);
-    await screen.findByText("Claude 2");
+    await screen.findAllByText("Claude 2"); // also listed by the recommendation settings
     await openManualCreation();
     expect(createCacheGroup()).not.toBeNull();
   });
@@ -428,7 +428,7 @@ describe("admin media model registration", () => {
   it("registers an image variant as a unit price without leaking token/cache fields", async () => {
     serve([], [openai]);
     render(ModelPage);
-    await screen.findByText("모델");
+    await screen.findAllByText("모델"); // also listed by the recommendation settings
     await openManualCreation();
     await fireEvent.change(screen.getByLabelText("모델 종류"), { target: { value: "image" } });
     await fireEvent.input(screen.getByPlaceholderText("모델명 (예: gpt-4o)"), { target: { value: "gpt-image-1" } });

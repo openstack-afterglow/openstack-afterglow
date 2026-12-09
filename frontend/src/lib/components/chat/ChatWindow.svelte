@@ -182,7 +182,10 @@
 
 
 	function modelDisplay(message: DisplayMessage): string | null {
-		return resolveCatalogModel(models, message.execution?.model_row_id, message.model_name)?.display_name ?? message.model_name ?? null;
+		return resolveCatalogModel(models, null, message.model_name)?.display_name
+			?? resolveCatalogModel(models, message.execution?.model_row_id)?.display_name
+			?? message.model_name
+			?? null;
 	}
 
 	const displayedPath = $derived<DisplayMessage[]>(projectMessagesForDisplay(activePath) as DisplayMessage[]);
@@ -482,6 +485,7 @@
 									items={run.message.activityItems ?? run.message.execution?.activity ?? []}
 									startedAt={run.message.execution?.started_at}
 									active={Boolean(run.message.streaming)} animate={false}
+									{models}
 									{approvalBusy} pendingApprovals={approvalsForRun(run.run_id)}
 									onApprovalDecision={onApprovalDecision ? (callId, decision) => onApprovalDecision?.(run.run_id, callId, decision) : undefined}
 								/>

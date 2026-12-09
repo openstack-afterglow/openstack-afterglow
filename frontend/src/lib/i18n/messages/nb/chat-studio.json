@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "Arbeidsloggen er utilgjengelig. Du kan fortsatt lese svaret nedenfor.",
 	"executionTimeline.workingSeconds": "Arbeider i {seconds} sekunder",
 	"executionTimeline.workedSeconds": "Arbeidet i {seconds} sekunder",
+	"executionTimeline.modelFallback": "Modellreserve: {from} → {to} ({reason})",
 	"executionTimeline.permission": "Tillatelse",
 	"executionTimeline.permissionExpired": "Denne godkjenningsforespørselen er utløpt.",
 	"executionTimeline.allowOnce": "Tillat én gang",

@@ -22,6 +22,28 @@ Afterglow 백엔드는 독자적인 AI 모델·에이전트 실행 엔진 및 �
 - 저장된 실행 재시도는 실행 이력에 제공된 `execution.model_row_id`를 원래 경로의 확인값으로 전송한다. 레거시 이력에 값이 없으면 빈 요청을 보내고 Lumen이 스냅샷으로 판단한다.
 - BFF는 기존 세션과 선택 프로젝트를 전달하며 Lumen이 활성 상태, 모델 종류, 기존 선택자 일치 및 실행 가능 여부를 검증한다.
 
+## Chat model recommendations
+
+The administrator configures recommendations through `PUT /api/v1/chat/admin/model-recommendations`:
+
+```json
+{
+  "items": [
+    { "model_id": 12, "fallback_group": "terra" },
+    { "model_id": 34, "fallback_group": "terra" }
+  ],
+  "default_model_id": 12
+}
+```
+
+Items are ordered by array position. Each model must be active and text-capable; ranks are unique and limited to 16. The default must be in the list. `GET` returns the current ordered list and default. The model catalog includes `recommend_rank`, `is_default_chat`, and `fallback_group`.
+
+The composer uses the ready saved choice first. Without a saved selection, it uses the configured default, then the first ranked ready recommendation. Reasoning effort defaults to `auto`.
+
+During durable chat execution, Lumen may try another eligible model only within the selected model's fallback group and only before assistant output or tool calls begin. Fallback never crosses groups. `model_fallback` is exposed as a named run SSE event and as a persisted `execution.activity` item. The response's `message.model_name` identifies the model that answered; `execution.model_row_id` retains the originally selected model.
+
+The expanded work log shows about ten standard-height rows at a time (`min(18rem, 50vh)`). Longer records scroll inside the log instead of extending the message page.
+
 ## Agent Vault
 
 채팅 설정의 **Agent Vault**는 대시보드 로그인 세션 전용이다. 같은 사용자의 도메인 노트는 해당 도메인의 프로젝트 간에 공유되며 전역 노트는 사용자의 다른 도메인에서도 보인다. 메모리는 대시보드 채팅에서만 사용하며 API 키와 외부 MCP로 조회할 수 없다.

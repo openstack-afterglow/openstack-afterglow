@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "Log kerja tidak tersedia. Anda masih boleh membaca jawapan di bawah.",
 	"executionTimeline.workingSeconds": "Bekerja selama {seconds} saat",
 	"executionTimeline.workedSeconds": "Telah bekerja selama {seconds} saat",
+	"executionTimeline.modelFallback": "Sandaran model: {from} → {to} ({reason})",
 	"executionTimeline.permission": "Kebenaran",
 	"executionTimeline.permissionExpired": "Permintaan kelulusan ini telah tamat tempoh.",
 	"executionTimeline.allowOnce": "Benarkan sekali",

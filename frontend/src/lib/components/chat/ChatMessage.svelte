@@ -173,14 +173,14 @@
 		{#if isUser}
 			<div class="user-text">{message.content}</div>
 			{#if visibleActivity.length}
-				<ExecutionTimeline items={activityItems} active={false} animate={false} />
+				<ExecutionTimeline items={activityItems} active={false} animate={false} {models} />
 			{/if}
 		{:else}
 			{#if message.execution?.activity_status === 'unavailable'}
 				<p class="mb-3 text-[length:var(--type-support)] text-state-warning-text" role="status">{studioText('executionTimeline.unavailable')}</p>
 			{/if}
 			{#if visibleActivity.length || pendingApprovals.length}
-				<ExecutionTimeline items={message.execution?.activity_status === 'unavailable' ? [] : activityItems} startedAt={message.execution?.started_at} active={streaming} animate={liveMotion} {approvalBusy} {pendingApprovals} {onApprovalDecision} />
+				<ExecutionTimeline items={message.execution?.activity_status === 'unavailable' ? [] : activityItems} startedAt={message.execution?.started_at} active={streaming} animate={liveMotion} {approvalBusy} {pendingApprovals} {onApprovalDecision} {models} />
 			{:else if message.execution?.activity_status !== 'unavailable'}
 				{#if reasoning}
 					<ThinkingBlock text={reasoning} active={reasoningActive} animate={liveMotion} />

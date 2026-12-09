@@ -12,6 +12,22 @@ export interface ModelCatalogRow {
 	model_name: string;
 	display_name: string;
 	domain_billing?: DomainBillingReadiness | null;
+	recommend_rank?: number | null;
+	is_default_chat?: boolean;
+	fallback_group?: string | null;
+}
+
+/** Pick the admin-designated chat model, then the first ranked recommendation, when no saved choice exists. */
+export function defaultChatModel<T extends ModelCatalogRow>(
+	models: readonly T[],
+	isReady: (model: T) => boolean = () => true
+): T | null {
+	const ready = models.filter(isReady);
+	return ready.find((model) => model.is_default_chat)
+		?? ready.filter((model) => model.recommend_rank != null)
+			.toSorted((a, b) => a.recommend_rank! - b.recommend_rank! || a.id - b.id)[0]
+		?? ready[0]
+		?? null;
 }
 
 export interface ModelProvider<T extends ModelCatalogRow> {

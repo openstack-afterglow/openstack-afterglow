@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "কাজের লগ পাওয়া যাচ্ছে না। নিচে উত্তরটি পড়তে পারবেন।",
 	"executionTimeline.workingSeconds": "{seconds} সেকেন্ড ধরে কাজ চলছে",
 	"executionTimeline.workedSeconds": "{seconds} সেকেন্ড কাজ করেছে",
+	"executionTimeline.modelFallback": "মডেল পরিবর্তন: {from} → {to} ({reason})",
 	"executionTimeline.permission": "অনুমতি",
 	"executionTimeline.permissionExpired": "এই অনুমোদনের অনুরোধের মেয়াদ শেষ হয়েছে।",
 	"executionTimeline.allowOnce": "একবার অনুমতি দিন",

@@ -239,6 +239,25 @@ it('retains an unfinished recorded context transition without claiming it is sti
 	expect(getByText('컨텍스트 압축 시작')).toBeTruthy();
 	expect(container.querySelector('.live, [role="status"]')).toBeNull();
 });
+it('shows model fallback with catalog display names', () => {
+	const { getByText } = render(ExecutionTimeline, {
+		active: false,
+		models: [
+			{ id: 4, display_name: 'GPT Terra', model_name: 'gpt-terra' },
+			{ id: 7, display_name: 'GPT Luna', model_name: 'gpt-luna' }
+		],
+		items: [{
+			id: 'model_fallback:3',
+			kind: 'model_fallback',
+			seq: 3,
+			createdAt: '2026-11-03T00:00:00Z',
+			from_model_row_id: 4,
+			to_model_row_id: 7,
+			reason_code: 'rate_limited'
+		}]
+	});
+	expect(getByText('모델 대체: GPT Terra → GPT Luna (rate_limited)')).toBeTruthy();
+});
 
 it('does not turn a started tool without a result into completed or still-running history', () => {
 	const { container, getByText, queryByText } = render(ExecutionTimeline, {

@@ -17,6 +17,7 @@ Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 �
 Decisions BFF는 Lumen 서비스 권한을 확인한 뒤에만 본문을 읽는다. 20 MiB를 초과하는 `Content-Length`는 즉시 413으로 응답하며, 길이를 알 수 없는 스트림에도 실제 바이트 제한을 적용한다. BFF의 upstream 읽기 타임아웃은 125초, Studio의 요청 기한은 150초다. Decision 전용 목록 장애는 기존 OpenAI 모델을 숨기지 않으며, Gemini capability 조회의 422는 Lumen 업데이트 필요 상태로 표시한다.
 
 **공급자별 모델 식별 — source/local:** 채팅·에이전트·Studio 선택기는 `/api/v1/chat/models`의 종류별 레코드를 공급자 ID로 묶고 모델 레코드 ID로 선택한다. 채팅은 `chat:lastModelId`를 저장하고 기존 이름이 하나의 행에만 일치할 때만 이관한다. 새 dashboard 실행은 기존 모델 선택자와 `model_row_id`를 함께 전송한다. 임베딩은 기존 정수 `model_id`를 유지한다. 이전 실행 재시도에서 `model_row_id`는 불변 실행 스냅샷을 확인하는 값이며, 현재 선택으로 경로를 바꾸지 않는다. Lumen이 모델·기능·단가·권한을 검증하며 Afterglow에는 새 레지스트리나 DB 스키마가 없다.
+**Lumen 채팅 모델 추천 — source/local:** Lumen이 `recommend_rank`, `is_default_chat`, `fallback_group`과 관리자 전용 `GET|PUT /api/v1/chat/admin/model-recommendations`을 소유한다. Afterglow 관리 화면에서 순위·기본 모델·동급 fallback group을 설정한다. 저장된 사용자의 유효한 선택을 우선하고, 없으면 관리자가 정한 기본 모델, 이어 준비된 첫 추천 모델을 사용한다. 추론 강도 기본값은 `auto`다. Lumen 내구성 실행은 응답/도구 출력 전에만 같은 그룹의 허용된 모델로 전환하며 journal과 이력에 fallback·실제 `message.model_name`을 기록하되 최초 `execution.model_row_id`를 보존한다. `ExecutionTimeline`은 펼친 이력을 최대 `min(18rem, 50vh)` 높이의 내부 스크롤 영역으로 제한한다. Lumen 변경은 별도 worktree에 있으며 공유 checkout 통합·배포는 완료되지 않았다.
 
 **MCP 카탈로그·관리형 도구 선택 — source/local:** `ChatExtensionsManager`가 기존 설정/도구 경로에 `ChatMcpGallery`를 넣는다. 브라우저 `/api/v1/chat/*`는 기존 caller-token BFF로 Lumen `/v1/*`에 전달하며, 조직 연결 관리 권한·구성원 여부는 매 요청 Lumen이 다시 판정한다. 인증 없는 실제 OAuth callback은 generic proxy보다 먼저 mount되고 no-store를 적용한다. 채팅의 관리형 도구 선택은 사용자·범위별 선호로 저장되고, 실행 요청에는 정확한 sandbox 도구 이름만 실어 원격 MCP ID와 섞지 않는다. 오래된 admission 응답은 generation fence로 버린다.
 
@@ -2393,9 +2394,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e2bd6a4cc7c469d2e574a50978d7b229869be58a833a81636060d8c9f71a3990",
-  "reviewed_at": "2026-12-09T11:46:43Z",
-  "summary": "quota page weekly meter uses wallet-paid usage (Lumen weekly limit covers own wallet only); ARCHITECTURE and OpenSpec updated; frontend-only"
+  "source_sha256": "d6c122dd22508feb67ed1ad98144b88720834d7f32d4470199d7479369b01347",
+  "reviewed_at": "2026-12-09T10:45:45Z",
+  "summary": "Reviewed model recommendation configuration, response fallback attribution, keyboard-accessible bounded run history, and service integration limits."
 }
 ```
 <!-- architecture-review:end -->

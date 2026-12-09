@@ -275,6 +275,7 @@ export type ChatRunEvent =
 	| EventBase<'run.started', { conversation_id: string | null; temp_thread_id: string | null; model_name: string; effective_features: Record<string, unknown>; run_kind: ChatRunKind }>
 	| EventBase<'run.stage.changed', { stage: RunStage; tool_name: string | null }>
 	| EventBase<'run.warning', { code: string; safe_message: string }>
+	| EventBase<'model_fallback', { kind: 'model_fallback'; from_model_row_id: number; to_model_row_id: number; reason_code: 'provider_unavailable' | 'rate_limited' | 'timeout' | 'model_unavailable' }>
 	| EventBase<'context.updated', ContextUpdatedPayload>
 	| EventBase<'message.created', { message_id: string; role: 'assistant' | 'tool'; parent_id: string | null }>
 	| EventBase<'part.delta', { message_id: string; part_index: number; part_type: 'text' | 'reasoning'; delta: string }>
@@ -624,6 +625,20 @@ export function parseChatRunEvent(value: unknown): ChatRunEvent {
 		case 'run.warning': {
 			exact(payload, ['code', 'safe_message'], 'run.warning payload');
 			return { ...base, type, payload: { code: text(payload.code, 'warning code')!, safe_message: text(payload.safe_message, 'safe message')! } };
+		}
+		case 'model_fallback': {
+			exact(payload, ['kind', 'from_model_row_id', 'to_model_row_id', 'reason_code'], 'model_fallback payload');
+			const from_model_row_id = integer(payload.from_model_row_id, 'from_model_row_id');
+			const to_model_row_id = integer(payload.to_model_row_id, 'to_model_row_id');
+			if (payload.kind !== 'model_fallback' || from_model_row_id < 1 || to_model_row_id < 1 || from_model_row_id === to_model_row_id) {
+				throw new ChatContractError('invalid model_fallback payload');
+			}
+			return { ...base, type, payload: {
+				kind: 'model_fallback',
+				from_model_row_id,
+				to_model_row_id,
+				reason_code: enumValue(payload.reason_code, ['provider_unavailable', 'rate_limited', 'timeout', 'model_unavailable'] as const, 'model fallback reason')
+			} };
 		}
 		case 'message.created': {
 			exact(payload, ['message_id', 'role', 'parent_id'], 'message.created payload');

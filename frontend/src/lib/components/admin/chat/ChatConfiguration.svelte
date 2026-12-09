@@ -203,6 +203,9 @@
 		effective_media_pricing?: MediaPricing | null;
 		is_title_model?: boolean;
 		is_memory_model?: boolean;
+		recommend_rank?: number | null;
+		is_default_chat?: boolean;
+		fallback_group?: string | null;
 		input_price_per_million: string | null;
 		output_price_per_million: string | null;
 		effective_input_price_per_million: string | null;
@@ -351,6 +354,9 @@
 	let registryScopeRevision = $state(0);
 	let accountScopeIdentity = '';
 	let models = $state<Model[]>([]);
+	let recommendationDrafts = $state<Record<number, { rank: string; fallbackGroup: string }>>({});
+	let defaultChatModelId = $state<number | null>(null);
+	let recommendationSaving = $state(false);
 	// An empty list cannot tell the Lumen version apart, so the create form keeps its cache inputs then.
 	const cachePricingAvailable = $derived(models.length === 0 || models.some(cachePricingSupported));
 	let loading = $state(true);
@@ -940,6 +946,13 @@
 			providers = ps.toSorted((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id);
 			if (mProviderId === '' && ps.length === 1) mProviderId = ps[0].id;
 			models = sortModels(ms);
+			recommendationDrafts = Object.fromEntries(models
+				.filter((model) => (model.model_kind ?? 'text') === 'text' && model.is_active)
+				.map((model) => [model.id, {
+					rank: model.recommend_rank == null ? '' : String(model.recommend_rank),
+					fallbackGroup: model.fallback_group ?? ''
+				}]));
+			defaultChatModelId = models.find((model) => model.is_default_chat)?.id ?? null;
 			rememberModelOrders(models);
 			uncertainRegistrations = Object.fromEntries(Object.entries(uncertainRegistrations).filter(([key]) => {
 				const [providerId, modelName] = JSON.parse(key) as [number, string];
@@ -1891,6 +1904,54 @@
 			toast.error(e instanceof ApiError ? e.message : t('configuration.couldNotSetTheTitleGenerationModel'));
 		}
 	}
+	function submitModelRecommendations(event: SubmitEvent) {
+		event.preventDefault();
+		void saveModelRecommendations();
+	}
+
+	async function saveModelRecommendations() {
+		const selected: { model_id: number; fallback_group: string | null; rank: number }[] = [];
+		for (const [idText, draft] of Object.entries(recommendationDrafts)) {
+			const rawRank = String(draft.rank ?? '').trim();
+			if (!rawRank) continue;
+			const rank = Number(rawRank);
+			const fallbackGroup = draft.fallbackGroup.trim() || null;
+			if (!Number.isSafeInteger(rank) || rank < 1 || rank > 16 || (fallbackGroup !== null && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(fallbackGroup))) {
+				toast.error(t('configuration.modelRecommendationInvalid'));
+				return;
+			}
+			selected.push({ model_id: Number(idText), fallback_group: fallbackGroup, rank });
+		}
+		selected.sort((a, b) => a.rank - b.rank || a.model_id - b.model_id);
+		if (selected.length > 16 || new Set(selected.map((item) => item.rank)).size !== selected.length ||
+			(defaultChatModelId !== null && !selected.some((item) => item.model_id === defaultChatModelId))) {
+			toast.error(t('configuration.modelRecommendationInvalid'));
+			return;
+		}
+		recommendationSaving = true;
+		try {
+			await api.put('/api/v1/chat/admin/model-recommendations', {
+				items: selected.map(({ model_id, fallback_group }) => ({ model_id, fallback_group })),
+				default_model_id: defaultChatModelId
+			}, token, projectId);
+			const ranks = new Map(selected.map((item, index) => [item.model_id, { rank: index + 1, fallback_group: item.fallback_group }]));
+			models = models.map((model) => {
+				const setting = ranks.get(model.id);
+				return {
+					...model,
+					recommend_rank: setting?.rank ?? null,
+					fallback_group: setting?.fallback_group ?? null,
+					is_default_chat: model.id === defaultChatModelId
+				};
+			});
+			invalidateChatModels();
+			toast.success(t('configuration.modelRecommendationsSaved'));
+		} catch (caught) {
+			toast.error(caught instanceof ApiError ? caught.message : t('configuration.modelRecommendationSaveFailed'));
+		} finally {
+			recommendationSaving = false;
+		}
+	}
 
 	$effect(() => {
 		void registryScopeRevision;
@@ -2291,6 +2352,35 @@
 		<p class="mb-3 text-xs text-[var(--color-ink-2)]">
 			{t('configuration.apiModelIdsAreUsedForExternalOpenaiAnd')}
 		</p>
+		<form id="model-recommendations-form" action="/admin/chat/models" method="post" class="mb-5 border-y border-[var(--color-line)] py-3" aria-labelledby="model-recommendations-title" onsubmit={submitModelRecommendations}>
+			<div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+				<div>
+					<h3 id="model-recommendations-title" class="text-sm font-semibold text-[var(--color-ink-1)]">{t('configuration.modelRecommendationsTitle')}</h3>
+					<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('configuration.modelRecommendationsHelp')}</p>
+				</div>
+				<Button type="submit" disabled={loading || recommendationSaving} ariaBusy={recommendationSaving}>
+					{#if recommendationSaving}<LoadingState variant="control" label="" aria-hidden="true" />{/if}
+					{recommendationSaving ? t('configuration.saving') : t('configuration.saveModelRecommendations')}
+				</Button>
+			</div>
+			<div class="hidden grid-cols-[minmax(0,1fr)_6rem_minmax(8rem,0.7fr)_minmax(10rem,1fr)] items-center gap-3 border-b border-[var(--color-line)] pb-2 text-xs font-semibold text-[var(--color-ink-2)] md:grid">
+				<span>{t('configuration.models')}</span>
+				<span>{t('configuration.modelRecommendationRank')}</span>
+				<span>{t('configuration.fallbackGroup')}</span>
+				<span>{t('configuration.defaultChatModel')}</span>
+			</div>
+			{#each models.filter((model) => (model.model_kind ?? 'text') === 'text' && model.is_active) as model (model.id)}
+				<div class="grid grid-cols-1 gap-3 border-b border-[var(--color-line)] py-3 last:border-b-0 md:grid-cols-[minmax(0,1fr)_6rem_minmax(8rem,0.7fr)_minmax(10rem,1fr)] md:items-center">
+					<span class="min-w-0 break-words text-sm text-[var(--color-ink-1)]">{displayModelTitle(model)}</span>
+					<div><label class="mb-1 block text-xs text-[var(--color-ink-2)] md:sr-only" for="model-recommend-rank-{model.id}">{t('configuration.modelRecommendationRank')} · {displayModelTitle(model)}</label><TextInput id="model-recommend-rank-{model.id}" name="recommend_rank_{model.id}" type="text" inputmode="numeric" maxlength={2} pattern="[1-9]|1[0-6]" bind:value={recommendationDrafts[model.id].rank} disabled={recommendationSaving} /></div>
+					<div><label class="mb-1 block text-xs text-[var(--color-ink-2)] md:sr-only" for="model-fallback-group-{model.id}">{t('configuration.fallbackGroup')} · {displayModelTitle(model)}</label><TextInput id="model-fallback-group-{model.id}" name="fallback_group_{model.id}" maxlength={64} bind:value={recommendationDrafts[model.id].fallbackGroup} disabled={recommendationSaving} /></div>
+					<label class="flex min-h-11 items-center gap-2 text-sm text-[var(--color-ink-1)]">
+						<input type="radio" name="default-chat-model" value={model.id} bind:group={defaultChatModelId} disabled={recommendationSaving} />
+						<span>{t('configuration.defaultChatModel')}</span>
+					</label>
+				</div>
+			{/each}
+		</form>
 		<div class="mb-4 flex flex-wrap items-end justify-between gap-3">
 			<Button onclick={openCreation} disabled={loading || providers.length === 0 || modelOrderBusy}>{t('configuration.addModel')}</Button>
 		</div>

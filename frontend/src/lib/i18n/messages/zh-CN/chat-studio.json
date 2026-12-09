@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "无法加载工作记录。您仍可阅读下方的回答。",
 	"executionTimeline.workingSeconds": "已工作 {seconds} 秒",
 	"executionTimeline.workedSeconds": "工作了 {seconds} 秒",
+	"executionTimeline.modelFallback": "模型回退：{from} → {to}（{reason}）",
 	"executionTimeline.permission": "权限",
 	"executionTimeline.permissionExpired": "此授权请求已过期。",
 	"executionTimeline.allowOnce": "仅允许这一次",

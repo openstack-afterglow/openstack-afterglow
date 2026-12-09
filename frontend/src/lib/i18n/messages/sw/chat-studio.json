@@ -63,6 +63,7 @@
 	"executionTimeline.unavailable": "Historia ya kazi haipatikani. Bado unaweza kusoma jibu hapa chini.",
 	"executionTimeline.workingSeconds": "Inafanya kazi kwa sekunde {seconds}",
 	"executionTimeline.workedSeconds": "Ilifanya kazi kwa sekunde {seconds}",
+	"executionTimeline.modelFallback": "Muundo wa akiba: {from} → {to} ({reason})",
 	"executionTimeline.permission": "Ruhusa",
 	"executionTimeline.permissionExpired": "Ombi hili la idhini limekwisha muda.",
 	"executionTimeline.allowOnce": "Ruhusu mara moja",

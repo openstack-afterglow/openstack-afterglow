@@ -12,6 +12,7 @@
 		step?: number;
 		min?: number;
 		max?: number;
+		pattern?: HTMLInputAttributes['pattern'];
 		autocomplete?: HTMLInputAttributes['autocomplete'];
 		inputmode?: 'text' | 'decimal' | 'numeric' | 'search' | 'email' | 'url' | 'tel';
 		element?: HTMLInputElement | null;
@@ -37,6 +38,7 @@
 		max,
 		autocomplete,
 		inputmode,
+		pattern,
 		ariaLabel,
 		ariaDescribedBy,
 		ariaInvalid = false,
@@ -63,6 +65,7 @@
 	{max}
 	{autocomplete}
 	{inputmode}
+	{pattern}
 	aria-label={ariaLabel}
 	aria-describedby={describedBy}
 	aria-invalid={ariaInvalid || undefined}
