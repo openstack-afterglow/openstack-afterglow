@@ -2397,8 +2397,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "652285c39496360c8a5e5599634543d0df92ace8e2ea60bc0679e253e2293c42",
-  "reviewed_at": "2026-12-09T14:44:10Z",
-  "summary": "Afterglow 1.36.0 minor release metadata: versions synchronized, CHANGELOG and ARCHITECTURE record model recommendations UI, quota usage meter/payer split and reorder behavior; depends on Lumen 0.6.22; no BFF/storage/migration change"
+  "reviewed_at": "2026-12-09T16:06:07Z",
+  "summary": "1.36.0 rollout evidence recorded in the archived release OpenSpec; no source or architecture change"
 }
 ```
 <!-- architecture-review:end -->
