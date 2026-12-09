@@ -153,6 +153,8 @@ API/standalone worker는 `utils/structured_logging.py`의 public `JSONFormatter/
 
 Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승인 변경을 발행한다. 사용 기간 승인 API의 신규 writer에는 SQL111의 additive `approval` 열이 필요하며 구형 도메인 검토 writer와 새 시스템 검토 writer의 혼용은 지원하지 않는다. 복구 지점·schema 선행 조건과 기존 Kolla 운영 경계는 [배포 가이드](docs/deployment.md#인스턴스-사용-일정-운영-source-only)를 따른다. 이 항목은 운영 배포 결과가 아니다.
 
+Afterglow 1.35.3은 patch release다. 관리자·manager 쿼터 저장이 graph lease 대기자로 등록되어 백그라운드 flavor reconcile이 lease를 보유해도 최대 15초 기다리고, 운영자 설정 OIDC provider의 session policy 검사는 issuer discovery를 프로세스별 300초 캐시(갱신 중·실패 시 최대 1시간 된 metadata 즉시 사용)로 처리하며 DNS-pinned transport의 `TimeoutError`를 provider 오류로 변환한다. 관리자 쿼터 화면은 예산·미정산·lease 점유 409 원인을 지원 언어별로 보여 준다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
+
 Afterglow 1.35.2는 도메인 GPU 예약 상주(resident) 모드(`gpu_resident_instances`·`gpu_reservation_domain_settings`와 `gpu_reservations` 확장 열을 만드는 additive SQL migration 113, 기존 on-demand 모드는 기본값)·프로젝트 멤버 후보의 Default 프로젝트 범위 제한과 이름·이메일·ID 검색 선택기·사용자 관리의 도메인 초대 버튼·system-admin 전용 계정에 대한 추가 전용 멤버 역할 허용(역할 제거와 native admin/service 보유 계정은 계속 보호)·Kolla GPU IOMMU 사전 점검과 오디오 alias 제거 도구를 발행한다. 이 항목은 운영 배포 결과가 아니며 migration 113은 서비스 시작 전에 Kolla bootstrap이 manifest의 checksum 검증 SQL을 적용한다.
 
 Afterglow 1.35.1은 1.35.0의 opt-in Kolla IOMMU/VFIO play를 고친 patch release다. play는 `vfio-pci.ids`를 `vendor:device:subvendor:subdevice`로 쓰므로 같은 vendor/device ID를 가진 두 카드(예: dms-compute10)도 subsystem으로 구분되고, 같은 subsystem의 미승인 장치가 남으면 여전히 호스트 변경 전에 거부한다. Debian GRUB 편집은 `lineinfile` 대신 `files/update_grub_cmdline.py`가 `GRUB_CMDLINE_LINUX`와 `GRUB_CMDLINE_LINUX_DEFAULT`를 모두 보고 기존 `vfio-pci.ids`를 하나로 교체하며, 다른 `/etc/modprobe.d` 파일의 낡은 `vfio-pci` `ids=`는 백업 후 무력화한다(커널 명령줄이 modprobe.d 옵션보다 나중에 적용되므로 중복 값은 마지막 값이 이긴다). 읽기 전용 probe는 `check_mode: false`라 `--check --diff`가 호스트를 바꾸지 않고 전체 편집을 미리 보여 준다. 앱 코드·스키마 변경은 없고 호스트 적용(`afterglow_iommu_enabled`)과 재부팅은 여전히 릴리스와 별개의 승인된 변경이다.
@@ -2387,9 +2389,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5c5400c43ba88872a955b171023dd5b15cafc382ce24ee16391f251696b5a299",
-  "reviewed_at": "2026-12-09T08:38:31Z",
-  "summary": "Quota PUT waits for the graph lease; session-policy OIDC discovery is cached (stale served during refresh) and bare DNS TimeoutError maps to a provider error; admin quota UI localizes lease/budget 409s."
+  "source_sha256": "c776e5a380d99a71d5afa5e608b27bd9f3ac4ffc23a2cf1ce4694b77b359c937",
+  "reviewed_at": "2026-12-09T08:40:28Z",
+  "summary": "1.35.3 release: quota PUT waits for the graph lease, OIDC discovery cache with stale serving, localized quota 409 messages; version sync."
 }
 ```
 <!-- architecture-review:end -->
