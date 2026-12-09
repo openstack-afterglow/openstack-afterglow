@@ -722,6 +722,7 @@ class GpuReservation(Base):
     access_user: Mapped[str | None] = mapped_column(VARCHAR(32))
     ssh_public_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
     floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    note: Mapped[str | None] = mapped_column(VARCHAR(120))
 
     __table_args__ = (
         Index(
@@ -788,3 +789,17 @@ class GpuResidentInstance(Base):
         Index("idx_gpu_resident_instances_domain", "domain_id", "status"),
         Index("idx_gpu_resident_instances_instance", "instance_id"),
     )
+
+
+class GpuUserSshKey(Base):
+    """A user's own SSH public key kept for GPU reservations; the private half never reaches Afterglow."""
+
+    __tablename__ = "gpu_user_ssh_keys"
+
+    user_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    key_id: Mapped[str] = mapped_column(CHAR(64), primary_key=True)
+    key_type: Mapped[str] = mapped_column(VARCHAR(48), nullable=False)
+    public_key: Mapped[str] = mapped_column(VARCHAR(1024), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    comment: Mapped[str | None] = mapped_column(VARCHAR(128))
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)

@@ -765,6 +765,14 @@ VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(syst
 
 `/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
 
+**GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
+
+**사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 한계: 등록한 키 전체를 한 계정에 모두 싣는 방식은 기존 VM에 배포된 에이전트를 바꿔야 해서 구현하지 않았다.
+
+**예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
+
+**예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
+
 SQL과 Redis 세션 저장소 사이에 원자적 다중 저장소 commit은 없다. 쓰기 완료 직전 세션 서명과 graph lease를 다시 확인해 대기 중 회수를 차단하지만, 마지막 확인 뒤 외부 세션 회수나 native 정책 쓰기까지 같은 transaction으로 묶는 보장은 아니다.
 
 GPU 요청 세션 fence는 사용자·도메인·프로젝트·family·scope revision·provider binding을 비교하되 정상 인증 중 같은 Redis record에서 갱신되는 Keystone root token의 바이트 값은 세대 식별자로 쓰지 않는다. Root proof는 비어 있지 않은 문자열이어야 하고 별도 native subject/권위 검증은 유지한다. 세션 삭제·차단·scope/provider 변경은 계속 거부한다.
@@ -2398,9 +2406,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "836b20e7ea721e8b3f4b28211c9b6fe8c544464dcf076a3b010fb81775bcff2c",
-  "reviewed_at": "2026-12-09T17:46:44Z",
-  "summary": "Afterglow 1.36.1 patch release metadata: versions synchronized, CHANGELOG and ARCHITECTURE record model tiers; depends on Lumen 0.6.23; no BFF/storage/migration change"
+  "source_sha256": "f7c4fab55b21bc50bba66b4959210326c5072953cee757c63c18b8ac5db06a34",
+  "reviewed_at": "2026-12-09T18:22:45Z",
+  "summary": "Merge task/gpu-resident-ux: GPU reservation resident manager UX, booking dialog, SSH key registry, notes and booker names; migrations 114/115"
 }
 ```
 <!-- architecture-review:end -->

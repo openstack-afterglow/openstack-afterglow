@@ -250,6 +250,7 @@ async def creation_validation_exception_handler(request: Request, exc: RequestVa
             "/api/v1/instances",
             "/api/v1/instances/async",
             "/api/v1/gpu-reservations",
+            "/api/v1/gpu-reservations/keys",
             "/api/v1/admin/instances/async",
         }
     ) or (

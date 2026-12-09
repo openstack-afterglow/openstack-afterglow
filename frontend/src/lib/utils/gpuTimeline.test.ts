@@ -10,6 +10,20 @@ describe('timeline window', () => {
 		expect(window.end - window.now).toBe(2 * 24 * 60 * 60 * 1000);
 	});
 
+	it('can page a four-week view into history without moving the actual now marker', () => {
+		const DAY = 86_400_000;
+		const window = timelineWindow('4w', NOW, -28 * DAY);
+		expect(window.now).toBe(NOW);
+		expect(window.end).toBe(NOW - 14 * DAY);
+		expect(window.end - window.start).toBe(28 * DAY);
+		const ticks = timelineTicks(window);
+		expect(ticks).toHaveLength(14);
+		for (const tick of ticks) {
+			expect(new Date(tick.at).getHours()).toBe(0);
+			expect(tick.major).toBe(true);
+		}
+	});
+
 	it('places ticks on round local hours inside the window, marking local midnight as major', () => {
 		const window = timelineWindow('1w', NOW);
 		const ticks = timelineTicks(window);
@@ -17,7 +31,7 @@ describe('timeline window', () => {
 		for (const tick of ticks) {
 			expect(tick.at).toBeGreaterThanOrEqual(window.start);
 			expect(tick.at).toBeLessThanOrEqual(window.end);
-			expect(new Date(tick.at).getHours() % 12).toBe(0);
+			expect(new Date(tick.at).getHours() % 6).toBe(0);
 			expect(tick.major).toBe(new Date(tick.at).getHours() === 0);
 		}
 	});

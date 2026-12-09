@@ -1,0 +1,17 @@
+{
+	"column.project": "Dự án",
+	"column.spec": "Thông số máy ảo",
+	"column.image": "Ảnh hệ điều hành",
+	"column.network": "Mạng",
+	"column.status": "Trạng thái",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "{value} GiB RAM",
+	"row.disk": "Ổ đĩa {value} GB",
+	"create.help": "Chọn dự án và thông số cho máy ảo thường trực. Máy ảo tiếp tục chạy và sử dụng hạn ngạch của dự án đã chọn.",
+	"create.noProjects": "Không có dự án nào khả dụng",
+	"create.optionsFailed": "Không tải được các tùy chọn tạo máy ảo cho dự án này.",
+	"create.readOnly": "Dự án này chỉ có quyền đọc. Hãy chọn dự án khác để tạo máy ảo.",
+	"create.gpuRequired": "Chọn cấu hình GPU cho máy ảo thường trực.",
+	"create.disk": "Ổ đĩa gốc (GB)"
+}

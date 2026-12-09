@@ -1,7 +1,65 @@
 import { fromLocalDateTime } from './instanceUsage';
+import type { GpuReservation } from '$lib/types/gpuReservation';
 
-export const MAX_RESERVATION_MS = 48 * 60 * 60 * 1000;
-export const MAX_HORIZON_MS = 14 * 24 * 60 * 60 * 1000;
+export const HOUR_MS = 3_600_000;
+export const MAX_RESERVATION_MS = 48 * HOUR_MS;
+export const MAX_HORIZON_MS = 14 * 24 * HOUR_MS;
+
+export const QUARTER_HOUR_MS = HOUR_MS / 4;
+const RESIDENT_RESERVATION_STATUSES: Partial<Record<string, true>> = {
+	scheduled: true, waiting_capacity: true, checking: true, preempting: true, provisioning: true,
+	starting: true, active: true, unknown: true, reserved: true,
+};
+
+export function statusHoldsResidentWindow(status: string): boolean {
+	return RESIDENT_RESERVATION_STATUSES[status] === true;
+}
+
+export interface ReservationSelection {
+	start: number;
+	end: number;
+}
+
+export function defaultResidentSelection(now: number): ReservationSelection {
+	const next = new Date(now);
+	next.setMinutes(60, 0, 0);
+	const start = next.getTime();
+	return { start, end: start + Math.min(24 * HOUR_MS, MAX_RESERVATION_MS) };
+}
+
+/** Half-open windows: adjacent bookings can share a boundary. */
+export function residentWindowTaken(
+	reservations: GpuReservation[],
+	residentId: string,
+	start: number,
+	end: number,
+	excludeId?: string,
+): boolean {
+	return reservations.some((row) => row.resident_id === residentId && row.reservation_id !== excludeId
+		&& statusHoldsResidentWindow(row.status)
+		&& Date.parse(row.starts_at) < end && Date.parse(row.ends_at) > start);
+}
+
+export function selectResidentWindow(anchor: number, cursor: number, now: number, dragging: boolean): ReservationSelection {
+	const snap = (time: number) => Math.round(time / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+	const earliest = Math.ceil(now / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+	const a = Math.max(earliest, snap(anchor));
+	const b = Math.max(earliest, snap(cursor));
+	if (!dragging) return { start: a, end: a + Math.min(3 * HOUR_MS, MAX_RESERVATION_MS) };
+	const start = Math.max(a - MAX_RESERVATION_MS, Math.min(a, b));
+	return {
+		start,
+		end: Math.min(start + MAX_RESERVATION_MS, Math.max(start + QUARTER_HOUR_MS, a, b)),
+	};
+}
+
+export function residentMutationLevel(row: GpuReservation, now: number): 0 | 1 | 2 {
+	if (!row.can_manage || Date.parse(row.ends_at) <= now) return 2;
+	if (Date.parse(row.starts_at) <= now) {
+		return row.instance_id && (row.status === 'active' || row.status === 'starting') ? 1 : 2;
+	}
+	return row.revision && !row.instance_id && (row.status === 'scheduled' || row.status === 'waiting_capacity') ? 0 : 2;
+}
 
 export function nextQuarterHour(now = Date.now()): Date {
 	const date = new Date(now + 60_000);

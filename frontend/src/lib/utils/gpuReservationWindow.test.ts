@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isValidSshPublicKey, nextQuarterHour, reservationWindowInvalid } from './gpuReservationWindow';
+import { isValidSshPublicKey, MAX_RESERVATION_MS, nextQuarterHour, reservationWindowInvalid, selectResidentWindow } from './gpuReservationWindow';
 import { toLocalDateTime } from './instanceUsage';
 
 const NOW = Date.parse('2026-12-09T03:07:00Z');
@@ -23,6 +23,21 @@ describe('nextQuarterHour', () => {
 		const next = nextQuarterHour(Date.parse('2026-12-09T03:15:00Z'));
 		expect(next.getMinutes() % 15).toBe(0);
 		expect(next.getTime()).toBeGreaterThan(Date.parse('2026-12-09T03:15:00Z'));
+	});
+});
+
+describe('resident timeline selection', () => {
+	it('rounds a past start up to a non-past quarter and keeps a positive window', () => {
+		const expectedStart = Date.parse('2026-12-09T03:15:00Z');
+		expect(selectResidentWindow(NOW - HOUR, NOW - 60_000, NOW, true)).toEqual({
+			start: expectedStart, end: expectedStart + 900_000,
+		});
+	});
+
+	it('caps both forward and reverse drags without displacing the starting edge', () => {
+		const anchor = Date.parse('2026-12-12T03:00:00Z');
+		expect(selectResidentWindow(anchor, anchor + 72 * HOUR, NOW, true)).toEqual({ start: anchor, end: anchor + MAX_RESERVATION_MS });
+		expect(selectResidentWindow(anchor, anchor - 72 * HOUR, NOW, true)).toEqual({ start: anchor - MAX_RESERVATION_MS, end: anchor });
 	});
 });
 

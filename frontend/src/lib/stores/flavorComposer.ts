@@ -70,7 +70,7 @@ function deriveOptions(snapshot: FlavorComposerSnapshot, tuple: FlavorCompositio
 }
 
 export interface FlavorComposerController extends Readable<ComposerState> {
-	configure(admin: boolean, targetProjectId: string | null): void;
+	configure(admin: boolean, targetProjectId: string | null, projectWrite?: boolean): void;
 	edit(patch: Partial<FlavorComposition>): void;
 	setQuantityPending(resource: keyof ComposerState['quantityPending'], pending: boolean): void;
 	selectGpu(profileId: string | null): void;
@@ -86,13 +86,12 @@ export interface FlavorComposerController extends Readable<ComposerState> {
 
 export function createFlavorComposer(
 	callbacks: { invalidate: () => void; authorityInvalidated?: () => void; scopeChanged?: () => void; scopeReady?: () => void; select: (flavor: FlavorOption) => void; restore: (id: string, mode: FlavorComposerMode) => void },
-	{ resizeInstanceId = null }: { resizeInstanceId?: string | null } = {},
+	{ resizeInstanceId = null, projectScoped = false }: { resizeInstanceId?: string | null; projectScoped?: boolean } = {},
 ): FlavorComposerController {
 	const state = writable<ComposerState>(initial());
-	// A resize composer is modal-scoped: it never persists, restores or claims the
-	// VM wizard's shared draft, active key or reset broadcast.
-	const resize = Boolean(resizeInstanceId);
-	let surface = { admin: false, targetProjectId: null as string | null, configured: false };
+	// Embedded forms don't share the VM wizard's persistent draft or reset broadcast.
+	const isolatedDraft = Boolean(resizeInstanceId) || projectScoped;
+	let surface = { admin: false, targetProjectId: null as string | null, projectWrite: undefined as boolean | undefined, configured: false };
 	let identity = '';
 	let storageKey: string | null = null;
 	let epoch = 0;
@@ -107,7 +106,7 @@ export function createFlavorComposer(
 	let snapshot: FlavorComposerSnapshot | null = null;
 	const initializedScopes = new Set<string>();
 	function persist() {
-		if (resize) return;
+		if (isolatedDraft) return;
 		const value = get(state);
 		writeResourceDraft(storageKey, { mode: value.mode, composition: value.composition, selectedId: value.selectedId });
 	}
@@ -115,19 +114,20 @@ export function createFlavorComposer(
 	function sync() {
 		if (destroyed || !surface.configured) return;
 		const actor = get(auth);
-		const target = surface.admin ? surface.targetProjectId : actor.projectId;
+		const target = surface.admin || projectScoped ? surface.targetProjectId : actor.projectId;
 		const draftKey = flavorResourceDraftKey(actor.userId, actor.identityDomainId, target, surface.admin);
-		const key = draftKey && resize ? `${draftKey}:resize:${resizeInstanceId}` : draftKey;
+		const key = draftKey && isolatedDraft ? `${draftKey}:${projectScoped ? 'selected-project' : `resize:${resizeInstanceId}`}` : draftKey;
 		const previousOperation = key ? writeOperations.get(key) : undefined;
 		if (key && previousOperation && previousOperation.login !== actor.sessionId) {
 			// New logical logins cannot recover the previous login's private receipt.
 			// Drop only its local lock, never replay its still-durable server intent.
 			writes.delete(key); writeTuples.delete(key); writeOperations.delete(key);
 		}
-		const writeAllowed = surface.admin ? actor.isSystemAdmin : (actor.canWrite ?? get(canWrite));
+		const writeAllowed = surface.admin ? actor.isSystemAdmin : projectScoped ? surface.projectWrite === true : (actor.canWrite ?? get(canWrite));
 		const nextIdentity = JSON.stringify([actor.sessionId, actor.userId, actor.identityDomainId, actor.domainId, actor.projectId, actor.isSystemAdmin, writeAllowed, actor.roles.toSorted(), Boolean(actor.token), surface.admin, target]);
-		const previousSelectionScopeChanged = resize ? false : claimResourceSelectionScope(nextIdentity);
-		const ready = Boolean(actor.token && key && get(authReady) && !get(logoutInProgress) && !get(projectSwitching) && (!surface.admin || actor.isSystemAdmin));
+		const previousSelectionScopeChanged = isolatedDraft ? false : claimResourceSelectionScope(nextIdentity);
+		const targetAvailable = !projectScoped || target === actor.projectId || actor.availableProjects.some(project => project.id === target);
+		const ready = Boolean(actor.token && key && targetAvailable && get(authReady) && !get(logoutInProgress) && !get(projectSwitching) && (!surface.admin || actor.isSystemAdmin));
 		const changed = nextIdentity !== identity;
 		if (changed || (wasReady && !ready)) {
 			epoch += 1;
@@ -137,8 +137,8 @@ export function createFlavorComposer(
 			if (identity || previousSelectionScopeChanged) callbacks.invalidate();
 			if (changed) {
 				if (identity) callbacks.scopeChanged?.();
-				identity = nextIdentity; storageKey = key; if (!resize) activateResourceDraft(key);
-				const draft = resize ? null : readResourceDraft(key);
+				identity = nextIdentity; storageKey = key; if (!isolatedDraft) activateResourceDraft(key);
+				const draft = isolatedDraft ? null : readResourceDraft(key);
 				const protectedTuple = key ? writeTuples.get(key) : undefined;
 				const initializationKey = JSON.stringify([actor.sessionId, key]);
 				const freshDirect = Boolean(key && !initializedScopes.has(initializationKey) && !protectedTuple && (!draft || draft.mode === 'compose'));
@@ -153,7 +153,7 @@ export function createFlavorComposer(
 				}
 			} else state.update(value => ({ ...value, quantityPending: initial().quantityPending, quantityRevision: epoch, options: null, history: [], ready: false, loading: false, refreshing: false, historyLoading: false, error: null, backgroundError: null, historyError: null, saveError: null }));
 		}
-		authority = ready ? { token: actor.token!, projectId: actor.projectId ?? '', targetProjectId: target!, admin: surface.admin, instanceId: resizeInstanceId } : null;
+		authority = ready ? { token: actor.token!, projectId: (projectScoped ? target : actor.projectId) ?? '', targetProjectId: target!, admin: surface.admin, instanceId: resizeInstanceId } : null;
 		state.update(value => ({ ...value, ready, canWrite: writeAllowed }));
 		if (ready && (!wasReady || changed)) {
 			const selected = get(state).selectedId;
@@ -173,16 +173,16 @@ export function createFlavorComposer(
 	}));
 	let resetRevision = get(resourceDraftReset);
 	stops.push(resourceDraftReset.subscribe(revision => {
-		if (resize || revision === resetRevision || destroyed) return;
+		if (isolatedDraft || revision === resetRevision || destroyed) return;
 		const previous = get(state);
 		resetRevision = revision; epoch += 1; abortReads(); saveController?.abort(); callbacks.invalidate();
 		const composition = { ...((storageKey ? writeTuples.get(storageKey) : undefined) ?? defaultFlavorComposition()) };
 		state.set({ ...initial(), quantityRevision: epoch, composition, draftScope: previous.draftScope, options: snapshot ? deriveOptions(snapshot, composition) : null, error: previous.error, backgroundError: previous.backgroundError, ready: Boolean(authority), canWrite: previous.canWrite, saving: storageKey ? writes.get(storageKey) === 'pending' : false, unknown: storageKey ? writes.get(storageKey) === 'unknown' : false });
 		if (authority) { if (!snapshot || previous.refreshing) void refresh('manual'); void loadHistory(); }
 	}));
-	function configure(admin: boolean, targetProjectId: string | null) {
-		if (surface.configured && surface.admin === admin && surface.targetProjectId === targetProjectId) return;
-		surface = { admin, targetProjectId, configured: true }; sync();
+	function configure(admin: boolean, targetProjectId: string | null, projectWrite?: boolean) {
+		if (surface.configured && surface.admin === admin && surface.targetProjectId === targetProjectId && surface.projectWrite === projectWrite) return;
+		surface = { admin, targetProjectId, projectWrite, configured: true }; sync();
 	}
 	async function refresh(mode: 'manual' | 'periodic' = 'manual') {
 		if (!authority || destroyed || get(state).saving) return false;
@@ -339,6 +339,6 @@ export function createFlavorComposer(
 			writes.set(key, 'unknown'); writeRevision.update(value => value + 1);
 		}
 	}
-	function destroy() { if (destroyed) return; destroyed = true; snapshot = null; epoch += 1; abortReads(); saveController?.abort(); stops.forEach(stop => stop()); if (!resize) activateResourceDraft(null); }
+	function destroy() { if (destroyed) return; destroyed = true; snapshot = null; epoch += 1; abortReads(); saveController?.abort(); stops.forEach(stop => stop()); if (!isolatedDraft) activateResourceDraft(null); }
 	return { subscribe: state.subscribe, configure, edit, setQuantityPending, selectGpu, setMode, refresh, loadHistory, save, canSave, rememberSelection, verifyUnknown, destroy };
 }

@@ -1,0 +1,17 @@
+{
+	"column.project": "Projek",
+	"column.spec": "Spesifikasi tika",
+	"column.image": "Imej sistem operasi",
+	"column.network": "Rangkaian",
+	"column.status": "Status",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "RAM {value} GiB",
+	"row.disk": "Cakera {value} GB",
+	"create.help": "Pilih projek dan spesifikasi untuk tika yang sentiasa berjalan. Tika ini menggunakan kuota projek yang dipilih.",
+	"create.noProjects": "Tiada projek tersedia",
+	"create.optionsFailed": "Pilihan penciptaan tika bagi projek ini tidak dapat dimuatkan.",
+	"create.readOnly": "Projek ini hanya boleh dibaca. Pilih projek lain untuk mencipta tika.",
+	"create.gpuRequired": "Pilih profil GPU untuk tika yang sentiasa berjalan.",
+	"create.disk": "Cakera akar (GB)"
+}

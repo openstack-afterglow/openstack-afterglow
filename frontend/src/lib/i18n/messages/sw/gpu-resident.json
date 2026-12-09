@@ -1,0 +1,17 @@
+{
+	"column.project": "Mradi",
+	"column.spec": "Vipimo vya kielelezo",
+	"column.image": "Picha ya mfumo endeshi",
+	"column.network": "Mtandao",
+	"column.status": "Hali",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "RAM ya GiB {value}",
+	"row.disk": "Diski ya GB {value}",
+	"create.help": "Chagua mradi na vipimo vya kielelezo kitakachoendelea kufanya kazi. Kitatumia mgao wa mradi uliochaguliwa.",
+	"create.noProjects": "Hakuna miradi inayopatikana",
+	"create.optionsFailed": "Imeshindwa kupakia chaguo za kuunda kielelezo katika mradi huu.",
+	"create.readOnly": "Mradi huu ni wa kusoma tu. Chagua mradi mwingine ili kuunda kielelezo.",
+	"create.gpuRequired": "Chagua wasifu wa GPU kwa kielelezo kitakachoendelea kufanya kazi.",
+	"create.disk": "Diski ya mzizi (GB)"
+}

@@ -18,6 +18,19 @@ export interface ReservationAccess {
 	command: string | null;
 }
 
+export interface GpuSshKey {
+	key_id: string;
+	key_type: string;
+	fingerprint: string;
+	comment: string | null;
+	created_at: string;
+}
+
+export interface GpuSshKeyRegistry {
+	keys: GpuSshKey[];
+	limit: number;
+}
+
 export interface GpuReservation {
 	reservation_id: string;
 	mode: GpuReservationMode;
@@ -26,6 +39,9 @@ export interface GpuReservation {
 	gpu_count: number;
 	starts_at: string;
 	ends_at: string;
+	note: string | null;
+	/** Resident reservations only: the Linux account name of whoever booked it. Never a key, IP or command. */
+	booked_by?: string | null;
 	status: string;
 	revision: string | null;
 	instance_id: string | null;
@@ -47,6 +63,9 @@ export interface ResidentInstance {
 	instance_id?: string | null;
 	floating_ip?: string | null;
 	flavor_id?: string | null;
+	image_id?: string | null;
+	network_id?: string | null;
+	boot_volume_size_gb?: number | null;
 	last_error_code?: string | null;
 }
 

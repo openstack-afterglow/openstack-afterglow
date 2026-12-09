@@ -1,164 +1,267 @@
 <script lang="ts">
+	import { onDestroy, untrack } from 'svelte';
 	import { api } from '$lib/api/client';
+	import { ApiError } from '$lib/api/errors';
 	import { apiMut } from '$lib/api/mutations';
-	import { Alert, Button, DateTimePicker, Field, SelectInput, TextareaInput } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, Modal, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { auth, canWrite } from '$lib/stores/auth';
-	import type { GpuReservation, ResidentInstance } from '$lib/types/gpuReservation';
+	import type { GpuReservation, GpuSshKey, ResidentInstance } from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import {
-		MAX_HORIZON_MS,
-		MAX_RESERVATION_MS,
-		isValidSshPublicKey,
-		nextQuarterHour,
-		reservationWindowInvalid,
+		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, isValidSshPublicKey,
+		residentMutationLevel, residentWindowTaken, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
+	import { residentIpSuffix } from '$lib/utils/gpuTimeline';
+	import GpuAccessPanel from './GpuAccessPanel.svelte';
+	import { registerGpuSshKey } from './gpuSshKeys';
 
 	interface Props {
 		residents: ResidentInstance[];
+		reservations: GpuReservation[];
 		keypairs: Keypair[];
+		registeredKeys: GpuSshKey[];
+		onopenkeys: () => void;
+		onkeyregistered: (key: GpuSshKey) => void;
 		editing: GpuReservation | null;
+		draft?: ReservationSelection & { residentId?: string };
 		loading: boolean;
+		now: number;
 		timezone: string;
+		statusLabel: (status: string) => string;
 		onsaved: () => void | Promise<void>;
 		oncancel: () => void;
 	}
 
-	let { residents, keypairs, editing, loading, timezone, onsaved, oncancel }: Props = $props();
+	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel }: Props = $props();
 
-	const firstStart = nextQuarterHour();
-	let residentId = $state('');
-	let keySource = $state<'keypair' | 'paste'>('keypair');
-	let keyName = $state('');
+	// The parent mounts a fresh dialog per selection; refreshes must not overwrite its draft or revision.
+	const initial = untrack(() => ({
+		revision: editing?.revision,
+		residentId: editing?.resident_id ?? draft?.residentId ?? residents.find((row) => row.status !== 'removing')?.resident_id ?? '',
+		start: editing?.starts_at ?? (draft ? new Date(draft.start).toISOString() : ''),
+		note: editing?.note ?? '',
+		end: editing?.ends_at ?? (draft ? new Date(draft.end).toISOString() : ''),
+		keyName: keypairs[0]?.name ?? '',
+	}));
+	let residentId = $state(initial.residentId);
+	let startsLocal = $state(toLocalDateTime(initial.start));
+	let endsLocal = $state(toLocalDateTime(initial.end));
+	let note = $state(initial.note);
+	let chosenKeySource = $state<'registry' | 'keypair' | 'paste' | null>(null);
+	let selectedKeyId = $state<string | null>(null);
+	let savePastedKey = $state(true);
+	let keyName = $state(initial.keyName);
 	let publicKey = $state('');
 	let publicKeyError = $state('');
-	let startsLocal = $state(toLocalDateTime(firstStart.toISOString()));
-	let endsLocal = $state(toLocalDateTime(new Date(firstStart.getTime() + 3_600_000).toISOString()));
-	let saving = $state(false);
 	let error = $state('');
+	let saving = $state(false);
+	let confirming = $state<'cancel' | 'finish' | null>(null);
+	let destroyed = false;
+	onDestroy(() => { destroyed = true; });
 
-	const readyResidents = $derived(residents.filter((resident) => resident.status !== 'removing'));
-	const windowInvalid = $derived(reservationWindowInvalid(startsLocal, endsLocal));
-	const startMax = $derived(toLocalDateTime(new Date(Date.now() + MAX_HORIZON_MS).toISOString()));
-	const endMax = $derived.by(() => {
-		const start = fromLocalDateTime(startsLocal);
-		return start ? toLocalDateTime(new Date(Date.parse(start) + MAX_RESERVATION_MS).toISOString()) : undefined;
-	});
-	const missingKey = $derived(keySource === 'keypair' ? !keyName : !publicKey.trim());
-	const canSubmit = $derived(Boolean($canWrite && !loading && !saving && residentId && !missingKey && !windowInvalid));
+	const titleId = $props.id();
+	const durations = [1, 6, 24, 48].filter((hours) => hours * HOUR_MS <= MAX_RESERVATION_MS);
+	const hasReadyLane = $derived(residents.some((row) => row.status !== 'removing'));
+	const level = $derived(editing ? residentMutationLevel(editing, now) : 0);
+	const editable = $derived($canWrite && level === 0);
+	const bookerName = $derived(!editing || editing.can_manage ? ($auth.username ?? '') : (editing.booked_by ?? ''));
+	const finishable = $derived($canWrite && level === 1);
+	const start = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? ''));
+	const end = $derived(Date.parse(fromLocalDateTime(endsLocal) ?? ''));
+	const laneAvailable = $derived(Boolean(editing || residents.some((row) => row.resident_id === residentId && row.status !== 'removing')));
+	const blocked = $derived(loading || saving);
+	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(start + MAX_RESERVATION_MS).toISOString()) : undefined);
+	const validationKey = $derived(windowError(now));
+	const keySource = $derived(chosenKeySource ?? (registeredKeys.length ? 'registry' : initial.keyName ? 'keypair' : 'paste'));
+	const registryKeyId = $derived(selectedKeyId ?? registeredKeys[0]?.key_id ?? '');
+	const cleanNote = $derived(note.trim());
+	const noteInvalid = $derived(/[\u0000-\u001f\u007f]/.test(cleanNote));
+	const canSubmit = $derived(editable && !blocked && !confirming && laneAvailable && !validationKey && !noteInvalid
+		&& (keySource === 'registry' ? registeredKeys.some((key) => key.key_id === registryKeyId)
+			: keySource === 'keypair' ? keypairs.some((row) => row.name === keyName) : Boolean(publicKey.trim())));
+	let lastCreate: { body: string; id: string } | undefined;
 
-	// A correction must clear the previous complaint instead of leaving it beside the fixed key.
 	$effect(() => {
 		publicKey;
 		publicKeyError = '';
 	});
 
-	$effect(() => {
-		if (!residentId && readyResidents.length) residentId = readyResidents[0].resident_id;
-		if (!keyName && keypairs.length) keyName = keypairs[0].name;
-		if (!keypairs.length && keySource === 'keypair') keySource = 'paste';
-	});
-
-	// Entering edit mode loads that reservation's window; the key must be chosen again.
-	$effect(() => {
-		if (!editing) return;
-		residentId = editing.resident_id ?? residentId;
-		startsLocal = toLocalDateTime(editing.starts_at);
-		endsLocal = toLocalDateTime(editing.ends_at);
-		error = '';
-	});
-
-	function reset(): void {
-		const start = nextQuarterHour();
-		startsLocal = toLocalDateTime(start.toISOString());
-		endsLocal = toLocalDateTime(new Date(start.getTime() + 3_600_000).toISOString());
-		publicKey = '';
-		publicKeyError = '';
-		error = '';
+	function windowError(at: number) {
+		if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 'reserve.endAfterStart';
+		if (end - start > MAX_RESERVATION_MS) return 'reserve.maxDuration';
+		if (start < Math.floor(at / 60_000) * 60_000) return 'error.gpu_reservation_start_must_be_future';
+		if (start > at + MAX_HORIZON_MS) return 'error.gpu_reservation_start_too_far';
+		if (residentWindowTaken(reservations, residentId, start, end, editing?.reservation_id)) return 'error.gpu_resident_window_taken';
+		return null;
 	}
 
-	async function submit(event: SubmitEvent): Promise<void> {
+	function quickDuration(hour: number): void {
+		if (Number.isFinite(start)) endsLocal = toLocalDateTime(new Date(start + hour * HOUR_MS).toISOString());
+	}
+
+	function reservationId(): string {
+		if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+		// randomUUID is secure-context-only; getRandomValues is also available on HTTP.
+		const bytes = crypto.getRandomValues(new Uint8Array(16));
+		bytes[6] = (bytes[6] & 15) | 64;
+		bytes[8] = (bytes[8] & 63) | 128;
+		const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+		return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+	}
+
+	async function mutate(run: (token: string, projectId: string) => Promise<unknown>): Promise<void> {
+		const { token, projectId, userId } = $auth;
+		if (!token || !projectId || blocked || !$canWrite) return;
+		saving = true;
+		error = '';
+		try {
+			await run(token, projectId);
+			if (!destroyed && $auth.userId === userId && $auth.projectId === projectId) await onsaved();
+		} catch (caught) {
+			error = reservationErrorText(caught, t('error.generic'));
+		} finally {
+			confirming = null;
+			saving = false;
+		}
+	}
+
+	function submit(event: SubmitEvent): void {
 		event.preventDefault();
-		if (!canSubmit) return;
+		if (!canSubmit || (editing && residentMutationLevel(editing, Date.now()) !== 0)) return;
+		const invalid = windowError(Date.now());
+		if (invalid) {
+			error = t(invalid, { hours: MAX_RESERVATION_MS / HOUR_MS });
+			return;
+		}
 		if (keySource === 'paste' && !isValidSshPublicKey(publicKey)) {
 			publicKeyError = t('reserve.publicKeyInvalid');
 			document.getElementById('gpu-resident-public-key')?.focus();
 			return;
 		}
-		const startsAt = fromLocalDateTime(startsLocal);
-		const endsAt = fromLocalDateTime(endsLocal);
-		const token = $auth.token;
-		const projectId = $auth.projectId;
-		if (!startsAt || !endsAt || !token || !projectId) return;
-		const key = keySource === 'keypair' ? { key_name: keyName } : { ssh_public_key: publicKey.trim() };
-		saving = true;
-		error = '';
-		try {
-			if (editing) {
-				await apiMut(t('reserve.title'), () => withLocalizedReservationErrors(() => api.put(
-					`/api/v1/gpu-reservations/resident/${editing!.reservation_id}`,
-					{ revision: editing!.revision, starts_at: startsAt, ends_at: endsAt, ...key },
-					token,
-					projectId,
-				)), { successMessage: t('reserve.done') });
-			} else {
-				const reservationId = crypto.randomUUID();
-				await apiMut(t('reserve.title'), () => withLocalizedReservationErrors(() => api.post(
-					'/api/v1/gpu-reservations/resident',
-					{ reservation_id: reservationId, resident_id: residentId, starts_at: startsAt, ends_at: endsAt, ...key },
-					token,
-					projectId,
-					{ idempotencyKey: reservationId },
-				)), { successMessage: t('reserve.done') });
+		const window = { starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), note: cleanNote || null };
+		const source = keySource;
+		const registerPasted = source === 'paste' && savePastedKey;
+		const pasted = source === 'paste' ? publicKey.trim() : '';
+		const row = editing;
+		const lane = residentId;
+		const userId = $auth.userId;
+		const key = source === 'registry' ? { key_id: registryKeyId }
+			: source === 'keypair' ? { key_name: keyName } : { ssh_public_key: pasted };
+		void mutate(async (token, projectId) => {
+			let bookingKey = key;
+			if (registerPasted) {
+				const registered = await registerGpuSshKey(pasted, token, projectId);
+				if (destroyed || $auth.userId !== userId || $auth.projectId !== projectId) return;
+				onkeyregistered(registered);
+				if (!$canWrite || !$auth.token) throw new ApiError(403, 'gpu_reservation_project_write_required');
+				token = $auth.token;
+				bookingKey = { key_id: registered.key_id };
 			}
-			reset();
-			await onsaved();
-		} catch (caught) {
-			error = reservationErrorText(caught, t('error.generic'));
-		} finally {
-			saving = false;
-		}
+			return apiMut(t('reserve.title'), () => withLocalizedReservationErrors(() => {
+				if (row) return api.put(
+					`/api/v1/gpu-reservations/resident/${row.reservation_id}`,
+					{ revision: initial.revision, ...window, ...bookingKey },
+					token,
+					projectId,
+				);
+				const body = { resident_id: lane, ...window, ...bookingKey };
+				const fingerprint = JSON.stringify(body);
+				if (lastCreate?.body !== fingerprint) lastCreate = { body: fingerprint, id: reservationId() };
+				const id = lastCreate.id;
+				return api.post('/api/v1/gpu-reservations/resident', { reservation_id: id, ...body }, token, projectId, { idempotencyKey: id });
+			}), { successMessage: t('reserve.done') });
+		});
+	}
+
+	function updateStatus(action: 'cancel' | 'finish'): void {
+		const row = editing;
+		if (!row || residentMutationLevel(row, Date.now()) !== (action === 'cancel' ? 0 : 1)) return;
+		void mutate((token, projectId) => apiMut(action === 'finish' ? t('reserve.finishNow') : t('reserve.cancelBooking'),
+			() => withLocalizedReservationErrors(() => api.post(
+				`/api/v1/gpu-reservations/${row.reservation_id}/${action}`, {}, token, projectId,
+			))));
 	}
 </script>
 
-{#if $canWrite}
-	<section aria-labelledby="gpu-resident-booking-title" aria-busy={saving} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
-		<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-			<div>
-				<h2 id="gpu-resident-booking-title" class="text-lg font-semibold text-ink-0">{editing ? ti('gpuReservation.edit') : t('reserve.title')}</h2>
-				<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
+<Modal open={true} onClose={oncancel} dismissible={!saving} labelledBy={titleId}>
+	<Card surface="modal" padding="md" class="w-[min(33rem,calc(100vw_-_2rem))]">
+		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
+		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
+		<form class="mt-4 space-y-3" aria-busy={saving} onsubmit={submit}>
+			{#if !editing && !hasReadyLane && !loading}<Alert tone="warning">{t('reserve.noLanes')}</Alert>{/if}
+			{#if bookerName}
+				<Field label={t('reserve.username')} for="gpu-resident-username">
+					<input id="gpu-resident-username" type="text" class="booking-time" value={bookerName} readonly />
+				</Field>
+			{/if}
+			<Field label={t('reserve.lane')} for="gpu-resident-lane" required={editable && !editing}>
+				<SelectInput id="gpu-resident-lane" name="resident_id" bind:value={residentId} required disabled={!editable || blocked || Boolean(editing)}>
+					{#if !residents.some((row) => row.resident_id === residentId)}
+						<option value={residentId}>{residentId || t('reserve.selectLane')}</option>
+					{/if}
+					{#each residents as resident (resident.resident_id)}
+						{#if resident.status !== 'removing' || resident.resident_id === residentId}
+							{@const suffix = residentIpSuffix(resident.floating_ip)}
+							<option value={resident.resident_id}>{resident.name}{suffix ? ` (${suffix})` : ''} · {resident.gpu_profile} ×{resident.gpu_count}</option>
+						{/if}
+					{/each}
+				</SelectInput>
+			</Field>
+			<fieldset>
+				<legend class="text-sm text-ink-2">{t('reserve.resource')}</legend>
+				<label class="flex min-h-8 items-center gap-2 text-sm text-ink-1"><input type="checkbox" checked disabled />GPU</label>
+			</fieldset>
+			<div class="grid gap-4 sm:grid-cols-2">
+				<Field label={t('reserve.start')} for="gpu-resident-start" required={editable}>
+					<input id="gpu-resident-start" type="datetime-local" bind:value={startsLocal} class="booking-time"
+						min={toLocalDateTime(new Date(now).toISOString())} max={toLocalDateTime(new Date(now + MAX_HORIZON_MS).toISOString())}
+						aria-describedby={editable && validationKey ? 'gpu-resident-window-error' : undefined} disabled={!editable || blocked} />
+				</Field>
+				<Field label={t('reserve.end')} for="gpu-resident-end" required={editable}>
+					<input id="gpu-resident-end" type="datetime-local" bind:value={endsLocal} class="booking-time"
+						min={startsLocal} max={endMax}
+						aria-describedby={editable && validationKey ? 'gpu-resident-window-error' : undefined} disabled={!editable || blocked} />
+				</Field>
 			</div>
-			{#if editing}<Button variant="subtle" onclick={() => { reset(); oncancel(); }}>{tc('actions.cancel')}</Button>{/if}
-		</div>
-
-		{#if readyResidents.length === 0 && !loading}
-			<Alert tone="warning">{t('reserve.noLanes')}</Alert>
-		{:else}
-			<form class="space-y-5" onsubmit={submit}>
-				<div class="grid gap-4 md:grid-cols-2">
-					<Field label={t('reserve.lane')} for="gpu-resident-lane" required>
-						<SelectInput id="gpu-resident-lane" name="resident_id" bind:value={residentId} required disabled={loading || Boolean(editing)}>
-							<option value="">{t('reserve.selectLane')}</option>
-							{#each readyResidents as resident (resident.resident_id)}
-								<option value={resident.resident_id}>{resident.name} · {resident.gpu_profile} ×{resident.gpu_count}</option>
-							{/each}
-						</SelectInput>
-					</Field>
+			{#if editable}
+				<div class="flex flex-wrap gap-2" role="group" aria-label={t('reserve.quickDuration')}>
+					<span class="self-center text-sm text-ink-2">{t('reserve.quickDuration')}:</span>
+					{#each durations as hours (hours)}
+						<Button variant="secondary" size="sm" disabled={blocked || !Number.isFinite(start)} onclick={() => quickDuration(hours)}>{hours === 24 ? t('reserve.day') : hours === 48 ? t('reserve.maxDays') : t('reserve.hours', { hours })}</Button>
+					{/each}
 				</div>
-
-				<fieldset class="space-y-3">
-					<legend class="mb-2 text-sm font-medium text-ink-1">{t('reserve.keySource')}</legend>
-					<div class="flex flex-wrap gap-4">
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" bind:group={keySource} value="keypair" disabled={keypairs.length === 0} onchange={() => (publicKeyError = '')} />{t('reserve.keypair')}</label>
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" bind:group={keySource} value="paste" onchange={() => (publicKeyError = '')} />{t('reserve.pastedKey')}</label>
+				{#if validationKey}<p id="gpu-resident-window-error" role="alert" class="text-sm text-state-danger-text">{t(validationKey, { hours: MAX_RESERVATION_MS / HOUR_MS })}</p>{/if}
+			{/if}
+			<Field label={t('reserve.note')} for="gpu-resident-note" error={noteInvalid ? t('reserve.noteInvalid') : undefined}>
+				<TextInput id="gpu-resident-note" bind:value={note} maxlength={120} disabled={!editable || blocked}
+					ariaInvalid={noteInvalid} placeholder={editable ? t('reserve.notePlaceholder') : undefined} />
+			</Field>
+			{#if editable}
+				<fieldset class="space-y-2" disabled={blocked}>
+					<legend class="text-sm font-medium text-ink-1">{t('reserve.keySource')}</legend>
+					<div class="flex flex-wrap gap-x-4">
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'registry'} onchange={() => (chosenKeySource = 'registry')} />{t('keys.title')}</label>
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'keypair'} disabled={keypairs.length === 0} onchange={() => (chosenKeySource = 'keypair')} />{t('reserve.keypair')}</label>
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'paste'} onchange={() => (chosenKeySource = 'paste')} />{t('reserve.pastedKey')}</label>
 					</div>
-					{#if keySource === 'keypair'}
+					{#if keySource === 'registry'}
+						<Field label={t('reserve.sshKeyField')} for="gpu-resident-key-id" required>
+							<SelectInput id="gpu-resident-key-id" name="key_id" value={registryKeyId}
+								onchange={(event) => (selectedKeyId = (event.currentTarget as HTMLSelectElement).value)} required disabled={!registeredKeys.length}>
+								<option value="">{registeredKeys.length ? ti('gpuReservation.selectKey') : t('keys.empty')}</option>
+								{#each registeredKeys as key (key.key_id)}
+									<option value={key.key_id}>{key.comment ? `${key.comment} · ` : ''}{key.key_type} {key.fingerprint}</option>
+								{/each}
+							</SelectInput>
+						</Field>
+					{:else if keySource === 'keypair'}
 						<Field label={ti('gpuReservation.sshKey')} for="gpu-resident-keypair" required>
-							<SelectInput id="gpu-resident-keypair" name="key_name" bind:value={keyName} required disabled={loading || keypairs.length === 0}>
+							<SelectInput id="gpu-resident-keypair" name="key_name" bind:value={keyName} required>
 								<option value="">{ti('gpuReservation.selectKey')}</option>
 								{#each keypairs as keypair (keypair.name)}<option value={keypair.name}>{keypair.name}</option>{/each}
 							</SelectInput>
@@ -167,22 +270,57 @@
 						<Field label={t('reserve.publicKey')} for="gpu-resident-public-key" required help={t('reserve.publicKeyHint')} error={publicKeyError}>
 							<TextareaInput id="gpu-resident-public-key" bind:value={publicKey} rows={3} maxlength={1400} required ariaInvalid={Boolean(publicKeyError)} />
 						</Field>
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" bind:checked={savePastedKey} />{t('keys.savePasted')}</label>
 					{/if}
 				</fieldset>
-				<p class="text-sm text-ink-2">{t('reserve.accountNote')}</p>
-
-				<div class="grid gap-5 xl:grid-cols-2">
-					<Field label={ti('gpuReservation.start')} for="gpu-resident-start" required>
-						<DateTimePicker id="gpu-resident-start" value={startsLocal} min={toLocalDateTime(new Date().toISOString())} max={startMax} onchange={(value) => (startsLocal = value)} ariaLabel={ti('gpuReservation.start')} ariaDescribedby={windowInvalid ? 'gpu-resident-window-error' : undefined} invalid={windowInvalid} />
-					</Field>
-					<Field label={ti('gpuReservation.end')} for="gpu-resident-end" required>
-						<DateTimePicker id="gpu-resident-end" value={endsLocal} min={startsLocal} max={endMax} onchange={(value) => (endsLocal = value)} ariaLabel={ti('gpuReservation.end')} ariaDescribedby={windowInvalid ? 'gpu-resident-window-error' : undefined} invalid={windowInvalid} />
-					</Field>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<p class="flex-1 text-xs text-ink-2">{t('reserve.noOverlap')} {t('reserve.noteVisibility')} {t('reserve.accountNote')}</p>
+					<Button variant="subtle" size="sm" disabled={saving} onclick={onopenkeys}>{t('keys.manage')}</Button>
 				</div>
-				{#if windowInvalid}<p id="gpu-resident-window-error" role="alert" class="text-sm text-state-danger-text">{ti('gpuReservation.durationError')}</p>{/if}
-				{#if error}<Alert tone="danger">{error}</Alert>{/if}
-				<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{editing ? ti('gpuReservation.save') : ti('gpuReservation.reserve')}</Button>
-			</form>
-		{/if}
-	</section>
-{/if}
+			{:else}
+				<p class="text-sm text-ink-2">{t(finishable ? 'reserve.finishOnly' : 'reserve.readOnly')}</p>
+			{/if}
+			{#if editing?.can_manage}
+				<GpuAccessPanel reservation={editing} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} embedded />
+			{/if}
+			{#if error}<Alert tone="danger">{error}</Alert>{/if}
+			{#if confirming}
+				<Alert tone="warning">{t(confirming === 'cancel' ? 'reserve.confirmCancel' : 'reserve.confirmFinish')}</Alert>
+			{/if}
+			<div class="flex flex-wrap justify-end gap-2">
+				{#if confirming && (confirming === 'finish' ? finishable : editable)}
+					<Button variant="secondary" disabled={saving} onclick={() => (confirming = null)}>{tc('actions.cancel')}</Button>
+					<Button variant="danger" disabled={blocked} ariaBusy={saving} onclick={() => confirming && updateStatus(confirming)}>{tc('actions.confirm')}</Button>
+				{:else}
+					{#if finishable || (editable && editing)}
+						<Button variant="danger-outline" disabled={blocked} onclick={() => (confirming = finishable ? 'finish' : 'cancel')}>{t(finishable ? 'reserve.finishNow' : 'reserve.cancelBooking')}</Button>
+					{/if}
+					<Button variant="secondary" disabled={saving} onclick={oncancel}>{editable ? tc('actions.cancel') : t('access.close')}</Button>
+					{#if editable}<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{t('reserve.save')}</Button>{/if}
+				{/if}
+			</div>
+		</form>
+	</Card>
+</Modal>
+
+<style>
+	.booking-time {
+		width: 100%;
+		min-width: 0;
+		min-height: var(--control-touch-height);
+		padding: 0.375rem 0.75rem;
+		border: 1px solid var(--color-line-2);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-input);
+		color: var(--color-ink-0);
+		font-size: var(--type-body);
+	}
+	.booking-time:focus-visible {
+		outline: none;
+		box-shadow: var(--focus-ring);
+	}
+	.booking-time:disabled {
+		background: var(--color-surface-input-disabled);
+		border-color: var(--color-line);
+	}
+</style>

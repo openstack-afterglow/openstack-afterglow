@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
@@ -8,7 +8,9 @@
 	import GpuResidentManager from '$lib/components/gpu-reservation/GpuResidentManager.svelte';
 	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
 	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
-	import { Alert, Button, DateTimePicker, Field, PageHeader, PageShell, Pill, SelectInput, TextInput } from '$lib/components/ui';
+	import GpuSshKeysDialog from '$lib/components/gpu-reservation/GpuSshKeysDialog.svelte';
+	import { GPU_SSH_KEYS_PATH } from '$lib/components/gpu-reservation/gpuSshKeys';
+	import { Alert, Button, DateTimePicker, Field, Modal, PageHeader, PageShell, Pill, SelectInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
@@ -20,9 +22,12 @@
 	import type {
 		GpuReservation,
 		GpuReservationSettings,
+		GpuSshKey,
+		GpuSshKeyRegistry,
 		ReservationInstance,
 		ResidentLaneMetrics,
 		ResidentMetricsResponse,
+		TimelineMetricKey,
 	} from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import type { NetworkInfo } from '$lib/types/networks';
@@ -30,7 +35,10 @@
 	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
-	import { MAX_HORIZON_MS, MAX_RESERVATION_MS, nextQuarterHour, reservationWindowInvalid } from '$lib/utils/gpuReservationWindow';
+	import {
+		MAX_HORIZON_MS, MAX_RESERVATION_MS, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid,
+		type ReservationSelection,
+	} from '$lib/utils/gpuReservationWindow';
 	import { timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 
@@ -61,6 +69,9 @@
 	const BOOKING_WINDOW_DAYS = 30;
 	const BOOKING_PAGE_SIZE = 50;
 	const METRICS_REFRESH_MS = 60_000;
+	const DAY_MS = 86_400_000;
+	const HISTORY_MS = HISTORY_DAYS * DAY_MS;
+	const MAX_METRICS_WINDOW_MS = 14 * DAY_MS;
 
 	let settings = $state<GpuReservationSettings | null>(null);
 	let capacity = $state<CapacitySnapshot | null>(null);
@@ -69,6 +80,11 @@
 	let flavors = $state<FlavorOption[]>([]);
 	let images = $state<ImageInfo[]>([]);
 	let keypairs = $state<Keypair[]>([]);
+	let keyRegistry = $state<GpuSshKeyRegistry | null>(null);
+	let keysLoading = $state(false);
+	let keysLoadFailed = $state(false);
+	let keysDialogOpen = $state(false);
+	let keysGeneration = 0;
 	let networks = $state<NetworkInfo[]>([]);
 	let loading = $state(true);
 	let error = $state('');
@@ -84,10 +100,11 @@
 	let metrics = $state<ResidentLaneMetrics[]>([]);
 	let metricsError = $state(false);
 	let metricsStep = $state(60);
-	let range = $state<TimelineRange>('3d');
+	let range = $state<TimelineRange>('1w');
+	let timelineOffset = $state(0);
 	let now = $state(Date.now());
 	let selectedId = $state<string | null>(null);
-	let editingResident = $state<GpuReservation | null>(null);
+	let bookingDraft = $state<(ReservationSelection & { residentId?: string }) | undefined>(undefined);
 
 	let editing = $state<GpuReservation | null>(null);
 	let flavorId = $state('');
@@ -149,10 +166,6 @@
 		}
 	}
 
-	function modeName(value: string): string {
-		return value === 'resident' ? tr('mode.resident.name') : tr('mode.onDemand.name');
-	}
-
 	function residentName(residentId: string | null): string | null {
 		return residents.find((resident) => resident.resident_id === residentId)?.name ?? null;
 	}
@@ -212,25 +225,96 @@
 			return;
 		}
 		const request = ++metricsGeneration;
-		const view = timelineWindow(range, now);
-		const params = new URLSearchParams({
-			from: new Date(view.start).toISOString(),
-			to: new Date(view.now).toISOString(),
-		});
+		const view = timelineWindow(range, now, timelineOffset);
+		const end = Math.min(view.end, now);
+		if (end <= view.start) {
+			metrics = [];
+			metricsError = false;
+			return;
+		}
+		const boundaries = end - view.start > MAX_METRICS_WINDOW_MS
+			? [view.start, Math.ceil((view.start + end) / 2), end]
+			: [view.start, end];
 		try {
-			const result = await api.get<ResidentMetricsResponse>(
-				`/api/v1/gpu-reservations/resident-metrics?${params.toString()}`,
-				token,
-				projectId,
-				{ refresh: true },
-			);
+			const results = await Promise.all(boundaries.slice(1).map((to, index) => {
+				const params = new URLSearchParams({
+					from: new Date(boundaries[index]).toISOString(),
+					to: new Date(to).toISOString(),
+				});
+				return api.get<ResidentMetricsResponse>(`/api/v1/gpu-reservations/resident-metrics?${params}`, token, projectId, { refresh: true });
+			}));
 			if (request !== metricsGeneration || token !== $auth.token || projectId !== $auth.projectId) return;
-			metrics = result.lanes;
-			metricsStep = result.step_s;
+			const [earlier, later] = results;
+			if (later) {
+				const byResident = new Map(earlier.lanes.map((lane) => [lane.resident_id, lane]));
+				for (const lane of later.lanes) {
+					const prior = byResident.get(lane.resident_id);
+					if (!prior) {
+						byResident.set(lane.resident_id, lane);
+						continue;
+					}
+					const merged = { ...prior.metrics, ...lane.metrics };
+					for (const key of Object.keys(lane.metrics) as TimelineMetricKey[]) {
+						const nextMetric = lane.metrics[key];
+						const priorSeries = prior.metrics[key]?.series;
+						if (!nextMetric || !priorSeries?.length) continue;
+						const last = priorSeries[priorSeries.length - 1].ts;
+						merged[key] = { ...nextMetric, series: [...priorSeries, ...nextMetric.series.filter((point) => point.ts > last)] };
+					}
+					byResident.set(lane.resident_id, { ...lane, metrics: merged });
+				}
+				metrics = [...byResident.values()];
+				metricsStep = Math.max(earlier.step_s, later.step_s);
+			} else {
+				metrics = earlier.lanes;
+				metricsStep = earlier.step_s;
+			}
 			metricsError = false;
 		} catch {
 			if (request === metricsGeneration) metricsError = true;
 		}
+	}
+
+	async function loadPersonalKeys(): Promise<void> {
+		const { token, projectId, userId } = $auth;
+		if (!token || !projectId) return;
+		const request = ++keysGeneration;
+		keysLoading = true;
+		keysLoadFailed = false;
+		try {
+			const registry = await api.get<GpuSshKeyRegistry>(GPU_SSH_KEYS_PATH, token, projectId, { refresh: true });
+			if (request === keysGeneration && $auth.userId === userId && $auth.projectId === projectId) keyRegistry = registry;
+		} catch {
+			if (request === keysGeneration) keysLoadFailed = true;
+		} finally {
+			if (request === keysGeneration) keysLoading = false;
+		}
+	}
+
+	function openPersonalKeys(): void {
+		if (!$auth.token || !$auth.projectId) return;
+		keysDialogOpen = true;
+		if (!keysLoading) void loadPersonalKeys();
+	}
+
+	function recordRegisteredKey(key: GpuSshKey): void {
+		if (!keyRegistry) {
+			void loadPersonalKeys();
+			return;
+		}
+		keysGeneration += 1;
+		keysLoading = false;
+		keysLoadFailed = false;
+		if (!keyRegistry.keys.some((entry) => entry.key_id === key.key_id)) {
+			keyRegistry = { ...keyRegistry, keys: [...keyRegistry.keys, key] };
+		}
+	}
+
+	function removeRegisteredKey(keyId: string): void {
+		keysGeneration += 1;
+		keysLoading = false;
+		keysLoadFailed = false;
+		if (keyRegistry) keyRegistry = { ...keyRegistry, keys: keyRegistry.keys.filter((key) => key.key_id !== keyId) };
 	}
 
 	function resetScope(): void {
@@ -241,12 +325,19 @@
 		flavors = [];
 		images = [];
 		keypairs = [];
+		keyRegistry = null;
+		keysLoading = false;
+		keysLoadFailed = false;
+		keysDialogOpen = false;
+		keysGeneration += 1;
 		networks = [];
 		metrics = [];
 		metricsError = false;
 		selectedId = null;
 		editing = null;
-		editingResident = null;
+		bookingDraft = undefined;
+		timelineOffset = 0;
+		metricsGeneration += 1;
 	}
 
 	async function loadData(): Promise<void> {
@@ -325,11 +416,6 @@
 	}
 
 	function editReservation(row: GpuReservation): void {
-		if (row.mode === 'resident') {
-			editingResident = row;
-			void tick().then(() => document.getElementById('gpu-resident-booking-title')?.scrollIntoView({ block: 'nearest' }));
-			return;
-		}
 		if (!row.instance_request || !row.revision) return;
 		const request = row.instance_request;
 		editing = row;
@@ -424,16 +510,37 @@
 		}
 	}
 
-	async function selectReservation(reservationId: string): Promise<void> {
+	function selectReservation(reservationId: string): void {
+		bookingDraft = undefined;
+		now = Date.now();
 		selectedId = reservationId;
-		await tick();
-		const heading = document.getElementById('gpu-access-title');
-		heading?.scrollIntoView({ block: 'nearest' });
-		heading?.focus({ preventScroll: true });
+	}
+
+	function openRegistration(residentId?: string, selection?: ReservationSelection): void {
+		if (!$canWrite || loading) return;
+		selectedId = null;
+		now = Date.now();
+		bookingDraft = { ...(selection ?? defaultResidentSelection(now)), residentId };
+	}
+
+	function closeBooking(): void {
+		selectedId = null;
+		bookingDraft = undefined;
 	}
 
 	function changeRange(next: TimelineRange): void {
 		range = next;
+		const home = timelineWindow(next, now);
+		timelineOffset = Math.min(now + MAX_HORIZON_MS - home.end, Math.max(now - HISTORY_MS - home.start, timelineOffset));
+		metrics = [];
+		metricsError = false;
+		void loadMetrics();
+	}
+
+	function navigateTimeline(offset: number): void {
+		timelineOffset = offset;
+		metrics = [];
+		metricsError = false;
 		void loadMetrics();
 	}
 
@@ -447,6 +554,7 @@
 			if (nextScope === scopeKey) return;
 			scopeKey = nextScope;
 			void loadData();
+			void loadPersonalKeys();
 		});
 		metricsTimer = setInterval(() => {
 			if (document.visibilityState === 'visible') void loadMetrics();
@@ -455,6 +563,7 @@
 	onDestroy(() => {
 		generation += 1;
 		metricsGeneration += 1;
+		keysGeneration += 1;
 		unsubscribeAuth?.();
 		clearInterval(metricsTimer);
 	});
@@ -464,21 +573,17 @@
 	<title>{t('gpuReservation.title')} · Afterglow</title>
 </svelte:head>
 
-{#snippet accessPanel()}
-	{#if selected}
-		<GpuAccessPanel
-			reservation={selected}
-			laneName={residentName(selected.resident_id)}
-			{statusLabel}
-			onclose={() => (selectedId = null)}
-			onopeninstance={openInstance}
-		/>
-	{/if}
-{/snippet}
-
 <PageShell class="space-y-5 pb-24">
-	<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')} />
-	<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{mode === 'resident' ? tr('intro.resident') : t('gpuReservation.intro')}</p>
+	{#if mode !== 'resident'}
+	<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
+		{#snippet actions()}
+			{#if $auth.token && $auth.projectId}
+				<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
+			{/if}
+		{/snippet}
+	</PageHeader>
+		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
+	{/if}
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
@@ -486,39 +591,33 @@
 	{/if}
 	{#if actionError}<Alert tone="danger">{actionError}</Alert>{/if}
 
-	{#if settings?.can_manage}
-		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
-	{:else if settings}
-		<p class="text-sm text-ink-1"><span class="font-medium">{tr('mode.current', { mode: modeName(settings.mode) })}</span> · <span class="text-ink-2">{tr('mode.managerOnly')}</span></p>
-	{/if}
 
 	{#if mode === 'resident'}
 		<GpuResidentTimeline
 			lanes={residents}
+			{flavors}
+			username={$auth.username}
+			list={reservationList}
+			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
 			{metrics}
 			{metricsError}
 			stepSeconds={metricsStep}
 			reservations={residentReservations}
 			{range}
 			{now}
+			offset={timelineOffset}
+			historyMs={HISTORY_MS}
+			canRegister={$canWrite && !loading}
 			{selectedId}
 			{statusLabel}
 			onrange={changeRange}
-			onselect={(id) => void selectReservation(id)}
+			onnavigate={navigateTimeline}
+			onregister={openRegistration}
+			onselect={selectReservation}
 		/>
-		{@render accessPanel()}
 		{#if settings?.can_manage}
-			<GpuResidentManager {residents} {gpuFlavors} {images} {networks} {loading} onchanged={loadData} />
+			<GpuResidentManager {residents} canManage={settings.can_manage} {loading} onchanged={loadData} />
 		{/if}
-		<GpuResidentReservationForm
-			{residents}
-			{keypairs}
-			editing={editingResident}
-			{loading}
-			{timezone}
-			onsaved={async () => { editingResident = null; await loadData(); }}
-			oncancel={() => (editingResident = null)}
-		/>
 	{:else}
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 			<h2 id="gpu-capacity-title" class="mb-3 text-lg font-semibold text-ink-0">{t('gpuReservation.capacity')}</h2>
@@ -538,8 +637,6 @@
 				<p class="text-sm text-ink-2">{t('gpuReservation.noProfiles')}</p>
 			{/if}
 		</section>
-
-		{@render accessPanel()}
 
 		{#if $canWrite}
 			<section aria-labelledby="gpu-booking-title" aria-busy={saving} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
@@ -622,7 +719,11 @@
 			</section>
 		{/if}
 	{/if}
+	{#if settings?.can_manage}
+		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+	{/if}
 
+	{#snippet reservationList()}
 	<section aria-labelledby="gpu-reservations-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<div>
@@ -644,15 +745,21 @@
 								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{row.gpu_profile} ×{row.gpu_count}</span>{#if residentName(row.resident_id)}<span class="text-sm text-ink-2">{residentName(row.resident_id)}</span>{/if}</div>
 								<p class="mt-2 text-sm tabular-nums text-ink-2">{formatDate(row.starts_at)} – {formatDate(row.ends_at)}</p>
 								{#if row.instance_request?.name}<p class="mt-1 text-sm text-ink-2">{row.instance_request.name}</p>{/if}
-								{#if row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
+								{#if row.booked_by}<p class="mt-1 text-sm text-ink-2">{row.booked_by}</p>{/if}
+								{#if row.note}<p class="mt-1 break-words text-sm text-ink-1">{row.note}</p>{/if}
+								{#if row.mode === 'on_demand' && row.can_manage && row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
 							</div>
 							<div class="flex flex-wrap gap-2">
-								{#if row.can_manage && row.status !== 'cancelled'}<Button variant="secondary" ariaLabel={`${tr('access.details')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void selectReservation(row.reservation_id)}>{tr('access.details')}</Button>{/if}
+								{#if row.mode === 'resident'}
+									<Button variant="secondary" ariaLabel={`${tr('reserve.view')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('reserve.view')}</Button>
+								{:else if row.can_manage && row.status !== 'cancelled'}
+									<Button variant="secondary" ariaLabel={`${tr('access.details')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => selectReservation(row.reservation_id)}>{tr('access.details')}</Button>
+								{/if}
 								{#if row.instance_id && row.mode === 'on_demand' && row.can_manage}<Button variant="secondary" ariaLabel={`${t('gpuReservation.openInstance')} ${row.instance_request?.name ?? row.instance_id}`} onclick={() => openInstance(row.instance_id!)}>{t('gpuReservation.openInstance')}</Button>{/if}
-								{#if row.can_manage && ['scheduled', 'waiting_capacity'].includes(row.status)}
+								{#if row.mode === 'on_demand' && row.can_manage && ['scheduled', 'waiting_capacity'].includes(row.status)}
 									<Button variant="subtle" ariaLabel={`${t('gpuReservation.edit')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => editReservation(row)}>{t('gpuReservation.edit')}</Button>
 									<Button variant="danger-outline" ariaLabel={`${tc('actions.cancel')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'cancel')}>{tc('actions.cancel')}</Button>
-								{:else if row.can_manage && ['active', 'starting'].includes(row.status) && Date.parse(row.starts_at) <= Date.now()}
+								{:else if row.mode === 'on_demand' && row.can_manage && ['active', 'starting'].includes(row.status) && Date.parse(row.starts_at) <= Date.now()}
 									<Button variant="danger-outline" ariaLabel={`${t('gpuReservation.finish')} ${row.gpu_profile} ${formatDate(row.starts_at)}`} onclick={() => void updateStatus(row, 'finish')}>{t('gpuReservation.finish')}</Button>
 								{/if}
 							</div>
@@ -676,4 +783,43 @@
 			{/if}
 		{/if}
 	</section>
+	{/snippet}
+	{#if mode !== 'resident'}{@render reservationList()}{/if}
 </PageShell>
+
+{#if bookingDraft || selected?.mode === 'resident'}
+	{#key selectedId ?? bookingDraft}
+		<GpuResidentReservationForm
+			{residents}
+			reservations={residentReservations}
+			{keypairs}
+			registeredKeys={keyRegistry?.keys ?? []}
+			onopenkeys={openPersonalKeys}
+			onkeyregistered={recordRegisteredKey}
+			editing={selected}
+			draft={bookingDraft}
+			loading={loading || keysLoading}
+			{now}
+			{timezone}
+			{statusLabel}
+			onsaved={async () => { closeBooking(); await loadData(); }}
+			oncancel={closeBooking}
+		/>
+	{/key}
+{:else if selected?.can_manage}
+	<Modal open={true} onClose={closeBooking} ariaLabel={tr('access.title')}>
+		<GpuAccessPanel reservation={selected} {statusLabel} {now} onclose={closeBooking} onopeninstance={openInstance} />
+	</Modal>
+{/if}
+
+{#if keysDialogOpen}
+	<GpuSshKeysDialog
+		registry={keyRegistry}
+		loading={keysLoading}
+		loadFailed={keysLoadFailed}
+		onclose={() => (keysDialogOpen = false)}
+		onreload={loadPersonalKeys}
+		onadded={recordRegisteredKey}
+		onremoved={removeRegisteredKey}
+	/>
+{/if}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -153,6 +155,57 @@ def normalize_ssh_public_key(value: str) -> str:
     return normalized
 
 
+_KEY_ID = re.compile(r"^[0-9a-f]{64}$")
+MAX_SSH_KEYS_PER_USER = 20
+
+
+def ssh_key_identity(normalized: str) -> tuple[str, str, str]:
+    """Return ``(key_id, key_type, fingerprint)`` for a normalized ``<type> <base64>`` public key.
+
+    ``key_id`` is the hex SHA-256 of the key blob and the stable handle; ``fingerprint`` is the ``SHA256:`` form that
+    ``ssh-keygen -lf`` prints, so a user can recognize their key.
+    """
+    key_type, blob_b64 = normalized.split(" ", 1)
+    try:
+        blob = base64.b64decode(blob_b64, validate=True)
+    except ValueError:
+        raise ValueError("ssh_public_key is not valid base64") from None
+    digest = hashlib.sha256(blob).digest()
+    return digest.hex(), key_type, "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+
+
+class AddGpuSshKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    public_key: str
+    comment: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_comment_from_key_line(cls, data):
+        # A pasted line may carry the usual trailing comment (user@host); keep it as the label.
+        if isinstance(data, dict) and isinstance(data.get("public_key"), str) and not data.get("comment"):
+            parts = data["public_key"].strip().split(" ", 2)
+            if len(parts) == 3 and parts[2].strip():
+                data = {**data, "comment": parts[2].strip()[:128]}
+        return data
+
+    @field_validator("public_key")
+    @classmethod
+    def validate_public_key(cls, value: str) -> str:
+        normalized = normalize_ssh_public_key(value)
+        ssh_key_identity(normalized)
+        return normalized
+
+    @field_validator("comment")
+    @classmethod
+    def validate_comment(cls, value: str | None) -> str | None:
+        value = value.strip() if value else None
+        if value and any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("comment must not contain control characters")
+        return value or None
+
+
 class GpuReservationMode(StrEnum):
     ON_DEMAND = "on_demand"
     RESIDENT = "resident"
@@ -205,12 +258,20 @@ class GpuResidentInstanceRequest(BaseModel):
 
 
 class ResidentAccessKey(BaseModel):
-    """SSH identity for a pooled VM: an existing Nova key pair name or a pasted public key."""
+    """SSH identity for a pooled VM: a registered key, an existing Nova key pair name or a pasted public key."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
+    key_id: str | None = None
     key_name: str | None = None
     ssh_public_key: str | None = None
+
+    @field_validator("key_id")
+    @classmethod
+    def validate_key_id(cls, value: str | None) -> str | None:
+        if value is not None and not _KEY_ID.fullmatch(value):
+            raise ValueError("key_id is invalid")
+        return value
 
     @field_validator("key_name")
     @classmethod
@@ -224,9 +285,26 @@ class ResidentAccessKey(BaseModel):
 
     @model_validator(mode="after")
     def require_one_key(self) -> ResidentAccessKey:
-        if bool(self.key_name) == bool(self.ssh_public_key):
-            raise ValueError("Provide exactly one of key_name or ssh_public_key")
+        if sum(bool(value) for value in (self.key_id, self.key_name, self.ssh_public_key)) != 1:
+            raise ValueError("Provide exactly one of key_id, key_name or ssh_public_key")
         return self
+
+
+MAX_NOTE_LENGTH = 120
+
+
+class ResidentBooking(ResidentAccessKey):
+    """A resident reservation's access key plus the short label shown on the timeline."""
+
+    note: str | None = None
+
+    @field_validator("note")
+    @classmethod
+    def validate_note(cls, value: str | None) -> str | None:
+        value = value.strip() if value else None
+        if value and (len(value) > MAX_NOTE_LENGTH or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+            raise ValueError("note is invalid")
+        return value or None
 
 
 def _validate_resident_window(start: datetime, end: datetime) -> None:
@@ -237,7 +315,7 @@ def _validate_resident_window(start: datetime, end: datetime) -> None:
         raise ValueError("GPU reservations cannot exceed 48 hours")
 
 
-class CreateResidentReservationRequest(ResidentAccessKey):
+class CreateResidentReservationRequest(ResidentBooking):
     reservation_id: UUID = Field(default_factory=uuid4)
     resident_id: UUID
     starts_at: AwareDatetime
@@ -254,7 +332,7 @@ class CreateResidentReservationRequest(ResidentAccessKey):
         return self
 
 
-class UpdateResidentReservationRequest(ResidentAccessKey):
+class UpdateResidentReservationRequest(ResidentBooking):
     revision: str
     starts_at: AwareDatetime
     ends_at: AwareDatetime

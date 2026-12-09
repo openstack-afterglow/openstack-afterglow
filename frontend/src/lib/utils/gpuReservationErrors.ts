@@ -26,13 +26,15 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_reservation_project_write_required',
 	'gpu_reservation_storage_unavailable',
 	'gpu_reservation_policy_unavailable',
+	'gpu_ssh_key_limit_reached',
+	'gpu_ssh_key_not_found',
 ]);
 
 /** Localized text for a reservation API failure; raw server codes are never shown to people. */
 export function reservationErrorText(error: unknown, fallback: string): string {
 	if (error instanceof ApiError) {
 		if (KNOWN.has(error.message)) return t(`error.${error.message}` as ErrorKey);
-		if (error.status >= 400 && error.status < 500 && /^gpu_(reservation|resident)_[a-z_]+$/.test(error.message)) {
+		if (error.status >= 400 && error.status < 500 && /^gpu_(reservation|resident|ssh_key)_[a-z_]+$/.test(error.message)) {
 			return t('error.generic');
 		}
 		return error.message || fallback;
