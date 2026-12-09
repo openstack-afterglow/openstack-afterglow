@@ -2390,8 +2390,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "c776e5a380d99a71d5afa5e608b27bd9f3ac4ffc23a2cf1ce4694b77b359c937",
-  "reviewed_at": "2026-12-09T08:40:28Z",
-  "summary": "1.35.3 release: quota PUT waits for the graph lease, OIDC discovery cache with stale serving, localized quota 409 messages; version sync."
+  "reviewed_at": "2026-12-09T09:25:19Z",
+  "summary": "1.35.3 rollout evidence recorded; no source or architecture change."
 }
 ```
 <!-- architecture-review:end -->
