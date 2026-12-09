@@ -7,6 +7,24 @@
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-09 (UTC)
+
+### Added
+- 관리자 모델 설정에서 채팅 모델 추천 순서, 기본 모델, 같은 그룹 fallback을 지정할 수 있습니다. 채팅 모델 선택기는 이 순서와 기본 모델을 사용하며, 실행 기록에 fallback 이벤트가 표시되고 펼친 실행 기록은 약 10행까지 보이고 내부 스크롤됩니다. Lumen 0.6.22 이상이 필요합니다.
+- Administrators can set the chat model recommendation order, the default model and same-group fallback in the model settings. The model picker uses that order and default, fallback events appear in the execution history, and the expanded history shows about ten rows with internal scrolling. Requires Lumen 0.6.22 or later.
+- 사용자 쿼터 화면에 월·주 사용량의 한도 대비 사용률과 개인 지갑·도메인 풀 결제 분할을 표시합니다(주간 한도는 개인 지갑 결제분만 집계). 분할 값은 Lumen 0.6.22부터 제공되며 이전 Lumen에서는 사용률만 표시됩니다.
+- The user quota page shows monthly and weekly usage against the provided limit and the split between personal wallet and domain pool payers (the weekly limit counts wallet-paid usage only). The split comes from Lumen 0.6.22; older Lumen shows the usage meter only.
+
+### Changed
+- 모델 순서 변경은 진행 중인 채팅 run이 있어도 저장됩니다(Lumen 0.6.22). 다른 변경으로 목록이 달라진 경우에만 충돌 안내가 표시됩니다.
+- Reordering models now saves even while a chat run is active (Lumen 0.6.22); the conflict notice appears only when the list changed underneath.
+
+### Deprecated / Removed
+- 없음 / None.
+
+### DB
+- Afterglow migration 없음. Lumen migration 041은 Lumen 0.6.22에 포함됩니다. / No Afterglow migration. Lumen migration 041 ships with Lumen 0.6.22.
+
 ## [1.35.4] - 2026-12-09 (UTC)
 
 ### Changed

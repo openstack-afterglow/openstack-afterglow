@@ -154,6 +154,8 @@ API/standalone worker는 `utils/structured_logging.py`의 public `JSONFormatter/
 
 Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승인 변경을 발행한다. 사용 기간 승인 API의 신규 writer에는 SQL111의 additive `approval` 열이 필요하며 구형 도메인 검토 writer와 새 시스템 검토 writer의 혼용은 지원하지 않는다. 복구 지점·schema 선행 조건과 기존 Kolla 운영 경계는 [배포 가이드](docs/deployment.md#인스턴스-사용-일정-운영-source-only)를 따른다. 이 항목은 운영 배포 결과가 아니다.
 
+Afterglow 1.36.0은 minor release다. 관리자 채팅 모델 추천 설정(순서·기본 모델·같은 그룹 fallback)과 추천 순서를 쓰는 모델 선택기·fallback 실행 기록, 사용자 쿼터 화면의 한도 대비 사용률·지갑/도메인 풀 결제 분할을 게시한다. 모두 Lumen 0.6.22(추가형 migration 041)가 제공하는 API에 의존하며 Afterglow BFF·migration·저장소 구조는 변하지 않는다. Lumen 0.6.22를 먼저 배포해야 한다.
+
 Afterglow 1.35.4는 patch release다. 읽기 전용(GET/HEAD) 관리자 요청의 `require_admin`이 같은 요청의 인증 단계가 읽은 계정·도메인·프로젝트 권한 provenance를 다시 읽지 않고(native token 교환과 exact system:all grant는 별도 fresh operation으로 항상 재확인, 변경 요청·직접 호출은 기존 fresh guard 유지), 관리자 의존성의 admin-project 연결이 요청마다 password 로그인을 하지 않고 공유 서비스 token을 재사용한다. 요청 간 권한 cache는 없다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
 Afterglow 1.35.3은 patch release다. 관리자·manager 쿼터 저장이 graph lease 대기자로 등록되어 백그라운드 flavor reconcile이 lease를 보유해도 최대 15초 기다리고, 운영자 설정 OIDC provider의 session policy 검사는 issuer discovery를 프로세스별 300초 캐시(갱신 중·실패 시 최대 1시간 된 metadata 즉시 사용)로 처리하며 DNS-pinned transport의 `TimeoutError`를 provider 오류로 변환한다. 관리자 쿼터 화면은 예산·미정산·lease 점유 409 원인을 지원 언어별로 보여 준다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
@@ -2394,9 +2396,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "15fd60f32bf560536182bfeaf9976872cc109a57b42cb2a1808af24a00cbc394",
-  "reviewed_at": "2026-12-09T14:35:26Z",
-  "summary": "admin-configured chat model recommendations UI (order, default, fallback groups), ranked picker, fallback events in execution timeline, ten-row scrolling history; tests for duplicate model names; experience catalog regenerated; BFF unchanged"
+  "source_sha256": "652285c39496360c8a5e5599634543d0df92ace8e2ea60bc0679e253e2293c42",
+  "reviewed_at": "2026-12-09T14:44:10Z",
+  "summary": "Afterglow 1.36.0 minor release metadata: versions synchronized, CHANGELOG and ARCHITECTURE record model recommendations UI, quota usage meter/payer split and reorder behavior; depends on Lumen 0.6.22; no BFF/storage/migration change"
 }
 ```
 <!-- architecture-review:end -->
