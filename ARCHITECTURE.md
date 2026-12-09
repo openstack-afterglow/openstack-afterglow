@@ -2413,8 +2413,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "49fda974423b81338d4c939bba0983f004c70aa70716da877136c2289ba38e7f",
-  "reviewed_at": "2026-12-09T18:51:14Z",
-  "summary": "Afterglow 1.36.2 patch release metadata and OpenSpec release change; migrations 114/115 additive"
+  "reviewed_at": "2026-12-09T19:26:15Z",
+  "summary": "Record Afterglow 1.36.2 rollout evidence (migrations 114/115 applied, pin, reconfigure, health)"
 }
 ```
 <!-- architecture-review:end -->
