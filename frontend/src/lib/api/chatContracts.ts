@@ -1,5 +1,6 @@
 /** Canonical chat wire contract and runtime parsers. No transport may bypass these parsers. */
 
+import type { ModelTier } from './modelTiers';
 import { t } from '$lib/i18n/ns/chat-panel';
 import { normalizeCitations, type CitationSourceKind } from './chatCitations';
 
@@ -99,6 +100,8 @@ export interface ChatFeatureOptions {
 	image_output?: { count: number; aspect_ratio: '1:1' | '16:9' | '9:16'; quality: 'standard' | 'high' };
 	audio_output?: { voice: string; format: 'mp3' | 'wav' | 'opus' };
 	video_output?: { duration_seconds: number; aspect_ratio: '16:9' | '9:16' };
+	/** Administrator tier: the rest of that tier's chain is this run's pre-output fallback. */
+	model_tier?: ModelTier;
 }
 
 export const defaultChatFeatureOptions = (): ChatFeatureOptions => ({

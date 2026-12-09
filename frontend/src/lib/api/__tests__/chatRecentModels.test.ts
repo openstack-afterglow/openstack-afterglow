@@ -28,16 +28,6 @@ describe('chatRecentModels', () => {
 		expect(quickModels(models, null, [], ready, 2).map((model) => model.id)).toEqual([1, 2]);
 	});
 
-	it('keeps ranked recommendations ahead of recents and selected model', () => {
-		const models = [
-			{ id: 1, recommend_rank: 2, ready: true },
-			{ id: 2, recommend_rank: 1, ready: true },
-			{ id: 3, ready: true },
-			{ id: 4, recommend_rank: 3, ready: false }
-		];
-		expect(quickModels(models, 3, [1], (model) => model.ready).map((model) => model.id)).toEqual([2, 1, 3]);
-	});
-
 	it('keeps the current model even when it is not ready, so the check mark stays truthful', () => {
 		const models = [{ id: 1, ready: false }, { id: 2, ready: true }];
 		expect(quickModels(models, 1, [], (model) => model.ready).map((model) => model.id)).toEqual([1, 2]);

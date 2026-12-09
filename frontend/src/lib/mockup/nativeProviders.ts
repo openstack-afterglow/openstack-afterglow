@@ -91,7 +91,12 @@ function initialModels(): Record<string, unknown>[] {
 	];
 }
 let models = initialModels();
-onMockupRevisionChange(() => { models = initialModels(); });
+const initialTiers = () => ({
+	tiers: { exp: [] as number[], slow: [] as number[], default: [43], smol: [] as number[] },
+	role_defaults: { search: null, image: null, tts: null, stt: null, realtime: null, embedding: null, decision: null } as Record<string, number | null>
+});
+let tiers = initialTiers();
+onMockupRevisionChange(() => { models = initialModels(); tiers = initialTiers(); });
 export function mockNativeProviders(method: string, path: string, params: URLSearchParams, body: unknown, profile: MockupProfileId): unknown | undefined {
 	if (path.startsWith('/api/v1/chat/admin/')) {
 		if (profile !== 'admin') throw new ApiError(403, 'Forbidden');
@@ -103,6 +108,17 @@ export function mockNativeProviders(method: string, path: string, params: URLSea
 		if (method === 'GET' && path === '/api/v1/chat/admin/providers') return providers;
 		if (method === 'GET' && path === '/api/v1/chat/admin/models') return models;
 		if (method === 'GET' && path === '/api/v1/chat/admin/providers/billing') return [];
+		if (path === '/api/v1/chat/admin/model-tiers') {
+			if (method === 'GET') return tiers;
+			if (method !== 'PUT') throw new ApiError(405, 'Method not allowed');
+			const next = body as { tiers?: Record<string, number[]>; role_defaults?: Record<string, number | null> } | null;
+			const known = new Set(models.filter(model => model.is_active && (model.model_kind ?? 'text') === 'text').map(model => model.id as number));
+			if (!next?.tiers || !next.role_defaults || Object.values(next.tiers).some(chain => !Array.isArray(chain) || new Set(chain).size !== chain.length || chain.some(id => !known.has(id)))) {
+				throw new ApiError(400, 'Invalid model tiers');
+			}
+			tiers = { tiers: { exp: [], slow: [], default: [], smol: [], ...next.tiers }, role_defaults: { ...initialTiers().role_defaults, ...next.role_defaults } };
+			return null;
+		}
 		const accountsPath = path.match(/^\/api\/v1\/chat\/admin\/providers\/7\/accounts(?:\/(\d+)\/usage)?$/);
 		if (method === 'GET' && accountsPath) {
 			if (accountsPath[1] === undefined) return tutorialAccounts;

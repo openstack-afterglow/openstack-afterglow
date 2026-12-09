@@ -414,5 +414,9 @@
 	"window.newMessages": "{count, plural, one {Tazama ujumbe mpya #} other {Tazama jumbe mpya #}}",
 	"sources.messageDescription": "Utafutaji, kurasa za wavuti na maeneo ya hati ambayo jibu hili lilikagua. Vyanzo asili hufunguka katika kichupo kipya.",
 	"input.modelMenu": "Modeli na kiwango cha kufikiri",
-	"input.moreModels": "Modeli zaidi"
+	"input.moreModels": "Modeli zaidi",
+	"input.tier.exp": "Mtaalamu",
+	"input.tier.slow": "Juu",
+	"input.tier.default": "Chaguomsingi",
+	"input.tier.smol": "Ndogo"
 }

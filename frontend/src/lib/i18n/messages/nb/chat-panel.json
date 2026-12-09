@@ -414,5 +414,9 @@
 	"window.newMessages": "{count, plural, one {Vis # ny melding} other {Vis # nye meldinger}}",
 	"sources.messageDescription": "Søk, nettsider og dokumentplasseringer dette svaret sjekket. Originaler åpnes i en ny fane.",
 	"input.modelMenu": "Modell og resonneringsnivå",
-	"input.moreModels": "Flere modeller"
+	"input.moreModels": "Flere modeller",
+	"input.tier.exp": "Spesialist",
+	"input.tier.slow": "Avansert",
+	"input.tier.default": "Standard",
+	"input.tier.smol": "Liten"
 }

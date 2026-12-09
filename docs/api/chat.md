@@ -22,25 +22,22 @@ Afterglow 백엔드는 독자적인 AI 모델·에이전트 실행 엔진 및 �
 - 저장된 실행 재시도는 실행 이력에 제공된 `execution.model_row_id`를 원래 경로의 확인값으로 전송한다. 레거시 이력에 값이 없으면 빈 요청을 보내고 Lumen이 스냅샷으로 판단한다.
 - BFF는 기존 세션과 선택 프로젝트를 전달하며 Lumen이 활성 상태, 모델 종류, 기존 선택자 일치 및 실행 가능 여부를 검증한다.
 
-## Chat model recommendations
+## Chat model tiers
 
-The administrator configures recommendations through `PUT /api/v1/chat/admin/model-recommendations`:
+The administrator configures four tiers and one default model per non-chat role through `PUT /api/v1/chat/admin/model-tiers`:
 
 ```json
 {
-  "items": [
-    { "model_id": 12, "fallback_group": "terra" },
-    { "model_id": 34, "fallback_group": "terra" }
-  ],
-  "default_model_id": 12
+  "tiers": { "exp": [12], "slow": [12, 34], "default": [34, 56], "smol": [78] },
+  "role_defaults": { "search": 34, "image": 90, "tts": null, "stt": null, "realtime": null, "embedding": 91, "decision": null }
 }
 ```
 
-Items are ordered by array position. Each model must be active and text-capable; ranks are unique and limited to 16. The default must be in the list. `GET` returns the current ordered list and default. The model catalog includes `recommend_rank`, `is_default_chat`, and `fallback_group`.
+Every tier and role key is required. A tier is an ordered chain of at most 16 distinct active text models: the first is the tier's primary model and the rest are its fallbacks, as in omp's role models with `retry.fallbackChains`. A model may appear in several tiers. A role default is `null` or an active model of the matching kind (`search` needs a text model with web search). `GET` returns the same shape. The model catalog includes each model's `tiers` (`[{ "tier", "position" }]`) and `role_defaults`.
 
-The composer uses the ready saved choice first. Without a saved selection, it uses the configured default, then the first ranked ready recommendation. Reasoning effort defaults to `auto`.
+The composer lists the tiers that have a usable primary model. Choosing a tier selects its primary and sends `features.model_tier`; choosing a model by name sends no tier and therefore no fallback. Without a saved selection the composer uses the first usable model of the `default` tier. Reasoning effort defaults to `auto`.
 
-During durable chat execution, Lumen may try another eligible model only within the selected model's fallback group and only before assistant output or tool calls begin. Fallback never crosses groups. `model_fallback` is exposed as a named run SSE event and as a persisted `execution.activity` item. The response's `message.model_name` identifies the model that answered; `execution.model_row_id` retains the originally selected model.
+During durable chat execution, Lumen may try the next usable model of the selected tier's chain, in order, and only before assistant output or tool calls begin. `model_fallback` is exposed as a named run SSE event and as a persisted `execution.activity` item. The response's `message.model_name` identifies the model that answered; `execution.model_row_id` retains the originally selected model.
 
 The expanded work log shows about ten standard-height rows at a time (`min(18rem, 50vh)`). Longer records scroll inside the log instead of extending the message page.
 

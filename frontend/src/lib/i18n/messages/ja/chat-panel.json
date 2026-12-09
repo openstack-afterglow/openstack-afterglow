@@ -414,5 +414,9 @@
 	"window.newMessages": "新着メッセージ {count}件を表示",
 	"sources.messageDescription": "この回答が確認した検索語・ウェブページ・ドキュメントの位置です。原文は新しいタブで開きます。",
 	"input.modelMenu": "モデルと推論の強さ",
-	"input.moreModels": "その他のモデル"
+	"input.moreModels": "その他のモデル",
+	"input.tier.exp": "専門",
+	"input.tier.slow": "高度",
+	"input.tier.default": "標準",
+	"input.tier.smol": "小型"
 }

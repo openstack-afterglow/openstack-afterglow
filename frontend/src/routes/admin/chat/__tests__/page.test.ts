@@ -276,24 +276,29 @@ describe("admin chat model pricing", () => {
     queueInitialLoads();
   });
 
-  it("saves ranked text models, fallback groups, and default model", async () => {
-    const { container } = render(ModelPage);
+  it("saves ordered tier chains and role defaults", async () => {
+    const stored = {
+      tiers: { exp: [], slow: [], default: [11], smol: [] },
+      role_defaults: { search: null, image: null, tts: null, stt: null, realtime: null, embedding: null, decision: null },
+    };
+    get.mockImplementation((path: string) => {
+      if (path === "/api/v1/chat/admin/providers") return Promise.resolve(provider ? [provider] : []);
+      if (path === "/api/v1/chat/admin/models") return Promise.resolve(models);
+      if (path === "/api/v1/chat/admin/models/title") return Promise.resolve({ model_id: null });
+      if (path === "/api/v1/chat/admin/model-tiers") return Promise.resolve(stored);
+      return Promise.resolve([]);
+    });
+    put.mockResolvedValue(undefined);
+    render(ModelPage);
     await screen.findAllByText("Test");
-    await fireEvent.input(screen.getByLabelText("추천 순위 · Test"), { target: { value: "1" } });
-    await fireEvent.input(screen.getByLabelText("Fallback group · Test"), { target: { value: "same-tier" } });
-    await fireEvent.input(screen.getByLabelText("추천 순위 · Manual"), { target: { value: "2" } });
-    await fireEvent.input(screen.getByLabelText("Fallback group · Manual"), { target: { value: "same-tier" } });
-    await fireEvent.click(container.querySelector('input[name="default-chat-model"][value="10"]')!);
-    await fireEvent.click(screen.getByRole("button", { name: "모델 추천 저장" }));
+    const addLabel = t("configuration.modelTierAddLabel", { tier: t("configuration.modelTier.default") });
+    await fireEvent.click(await screen.findByRole("button", { name: addLabel }));
+    await fireEvent.change(await screen.findByRole("combobox", { name: addLabel }), { target: { value: "10" } });
+    await fireEvent.click(screen.getByRole("button", { name: t("configuration.modelTierMoveUp", { model: "Test", tier: t("configuration.modelTier.default") }) }));
+    await fireEvent.click(screen.getByRole("button", { name: t("configuration.saveModelTiers") }));
     await waitFor(() => expect(put).toHaveBeenCalledWith(
-      "/api/v1/chat/admin/model-recommendations",
-      {
-        items: [
-          { model_id: 10, fallback_group: "same-tier" },
-          { model_id: 11, fallback_group: "same-tier" },
-        ],
-        default_model_id: 10,
-      },
+      "/api/v1/chat/admin/model-tiers",
+      { tiers: { exp: [], slow: [], default: [10, 11], smol: [] }, role_defaults: stored.role_defaults },
       "token",
       "project",
     ));
@@ -301,7 +306,7 @@ describe("admin chat model pricing", () => {
 
   it('keeps creation unmounted until requested and cancels without lookup or writes', async () => {
     render(ModelPage);
-    expect(await screen.findAllByText('Test')).toHaveLength(2);
+    await screen.findByText('Test');
     expect(screen.queryByLabelText('조회 프로바이더')).toBeNull();
     expect(screen.queryByPlaceholderText('모델명 (예: gpt-4o)')).toBeNull();
     expect(screen.queryByTestId('model-create-cache-prices')).toBeNull();
@@ -605,11 +610,11 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     render(ModelPage);
-    expect(await screen.findAllByText("sonar")).toHaveLength(2);
+    expect(await screen.findByText("sonar")).toBeTruthy();
     expect(
       screen.getByText("perplexity/sonar", { selector: "code" }),
     ).toBeTruthy();
-    expect(screen.getAllByText("deepseek-v4-flash-0731")).toHaveLength(2);
+    expect(screen.getByText("deepseek-v4-flash-0731")).toBeTruthy();
     expect(screen.getByText("Search")).toBeTruthy();
     expect(
       screen.getByText("perplexity/perplexity/deepseek-v4-flash-0731"),

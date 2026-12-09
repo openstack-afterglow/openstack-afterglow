@@ -414,5 +414,9 @@
 	"window.newMessages": "{count, plural, one {View # new message} other {View # new messages}}",
 	"sources.messageDescription": "Searches, web pages and document locations this answer checked. Originals open in a new tab.",
 	"input.modelMenu": "Model and reasoning effort",
-	"input.moreModels": "More models"
+	"input.moreModels": "More models",
+	"input.tier.exp": "Specialist",
+	"input.tier.slow": "Advanced",
+	"input.tier.default": "Default",
+	"input.tier.smol": "Small"
 }

@@ -32,7 +32,7 @@ export function rememberRecentModel(storage: StorageLike | null | undefined, id:
 	return next;
 }
 
-export function quickModels<T extends { id: number; recommend_rank?: number | null }>(
+export function quickModels<T extends { id: number }>(
 	models: T[],
 	selectedId: number | null,
 	recentIds: number[],
@@ -44,20 +44,8 @@ export function quickModels<T extends { id: number; recommend_rank?: number | nu
 	const push = (model: T | undefined) => {
 		if (model && out.length < limit && !out.includes(model) && (model.id === selectedId || isReady(model))) out.push(model);
 	};
-	const recommended = models
-		.filter((model) => model.recommend_rank != null)
-		.toSorted((a, b) => a.recommend_rank! - b.recommend_rank! || a.id - b.id);
-	if (recommended.length) {
-		const selected = byId.get(selectedId ?? -1);
-		const selectedIsRecommended = selected !== undefined && recommended.some((model) => model.id === selected.id);
-		const recommendationLimit = selected && !selectedIsRecommended ? Math.max(0, limit - 1) : limit;
-		for (const model of recommended.slice(0, recommendationLimit)) push(model);
-		push(selected);
-		for (const id of recentIds) push(byId.get(id));
-	} else {
-		push(byId.get(selectedId ?? -1));
-		for (const id of recentIds) push(byId.get(id));
-	}
+	push(byId.get(selectedId ?? -1));
+	for (const id of recentIds) push(byId.get(id));
 	for (const model of models) push(model);
 	return out;
 }

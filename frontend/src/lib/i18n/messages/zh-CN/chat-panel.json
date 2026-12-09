@@ -414,5 +414,9 @@
 	"window.newMessages": "查看 {count} 条新消息",
 	"sources.messageDescription": "此回答查看过的搜索词、网页和文档位置。原文将在新标签页中打开。",
 	"input.modelMenu": "模型与推理强度",
-	"input.moreModels": "更多模型"
+	"input.moreModels": "更多模型",
+	"input.tier.exp": "专业",
+	"input.tier.slow": "高级",
+	"input.tier.default": "默认",
+	"input.tier.smol": "小型"
 }
