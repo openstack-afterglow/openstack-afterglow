@@ -2394,9 +2394,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d6c122dd22508feb67ed1ad98144b88720834d7f32d4470199d7479369b01347",
-  "reviewed_at": "2026-12-09T10:45:45Z",
-  "summary": "Reviewed model recommendation configuration, response fallback attribution, keyboard-accessible bounded run history, and service integration limits."
+  "source_sha256": "15fd60f32bf560536182bfeaf9976872cc109a57b42cb2a1808af24a00cbc394",
+  "reviewed_at": "2026-12-09T14:35:26Z",
+  "summary": "admin-configured chat model recommendations UI (order, default, fallback groups), ranked picker, fallback events in execution timeline, ten-row scrolling history; tests for duplicate model names; experience catalog regenerated; BFF unchanged"
 }
 ```
 <!-- architecture-review:end -->
