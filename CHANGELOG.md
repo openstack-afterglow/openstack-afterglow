@@ -7,16 +7,28 @@
 
 ## [Unreleased]
 
+## [1.35.2] - 2026-12-09 (UTC)
+
 ### Added
 
+- 도메인 매니저가 GPU 예약 방식을 **비상주형**(예약마다 인스턴스 생성)과 **상주형**(GPU 인스턴스를 항상 켜 두고 시간대별로 공유) 중에서 고를 수 있습니다. 상주형은 인스턴스별 예약 타임라인에 GPU 사용률·VRAM·CPU·메모리 변화를 함께 보여 주고, 예약 시각에 로그인한 OpenStack 사용자 이름의 계정과 SSH 키를 인스턴스에 등록해 floating IP로 접속하는 `ssh` 명령을 소유자에게만 제공합니다. 비상주형 예약 인스턴스에도 floating IP와 같은 계정이 생깁니다. 새 SQL migration은 113입니다.
+- Domain managers can choose between **on-demand** GPU reservations (an instance per reservation) and **resident** mode (always-on GPU instances shared by time slot). Resident mode shows each instance's reservations with GPU utilization, VRAM, CPU and memory over time, publishes an account named after the logged-in OpenStack user and the requester's SSH key when the reservation starts, and gives only the owner a ready `ssh` command for the floating IP. On-demand reservation instances also get a floating IP and the same account. The new SQL migration is 113.
 - Kolla 호스트 플레이에 읽기 전용 `gpu_group_preflight`(`afterglow_gpu_group_preflight`)를 추가했습니다. Nova가 승인한 GPU마다 IOMMU 그룹의 endpoint(PCI bridge 제외)가 `vfio-pci`에 묶여 있고 실행 중인 커널 command line의 `vfio-pci.ids`로 재부팅 후에도 유지되는지 판정하며, 런타임 `driver_override`만 있는 호스트는 준비되지 않은 것으로 보고합니다. 판정은 호스트와 GPU 모델별 JSON으로 저장할 수 있습니다.
 - Added a read-only `gpu_group_preflight` (`afterglow_gpu_group_preflight`) to the Kolla host play. For every Nova-approved GPU it checks that each endpoint in the IOMMU group (PCI bridges ignored) is on `vfio-pci` and survives a reboot through the `vfio-pci.ids` of the running kernel command line; a host that only has a runtime `driver_override` is reported as not ready. Verdicts are saved as JSON per host and per GPU model.
 - `gpu_flavor_audio_alias.py`가 GPU flavor의 오디오 PCI alias 제거를 계획·적용·복원합니다. 모든 compute 호스트의 최신 preflight 보고서가 없으면 실행하지 않고, 해당 모델을 가진 모든 호스트가 준비된 모델만 대상으로 하며, 수동 flavor만 백업·읽기 확인과 함께 수정합니다. Afterglow 관리형 flavor는 관리자가 프로필을 저장하도록 안내합니다. `--models`로 생성 검증을 마친 모델만 대상으로 제한할 수 있습니다.
 - `gpu_flavor_audio_alias.py` plans, applies and restores the removal of audio PCI aliases from GPU flavors. It refuses to run without a fresh preflight report for every compute host, only targets models that are ready on every host carrying them, edits manual flavors only (with a backup file and read-back) and tells administrators to save the profile for Afterglow-managed flavors. `--models` restricts it to models whose guest creation has been verified.
 - 프로젝트 멤버 선택기에서 사용자 이름·이메일·ID를 검색할 수 있습니다. 후보는 해당 도메인의 Default 프로젝트에 가입한 활성 사용자로 제한합니다. 사용자 IAM 초대 탭에는 프로젝트 역할 없이 도메인 Default에 초대하는 직접 작업을 추가했습니다.
 - Project member selectors now search user name, email and ID, restricted to active members of the domain's Default project. Domain IAM invitations gain a direct domain-only action that grants Default reader access after acceptance.
+
+### Fixed
+
 - 시스템 관리자 권한만 가진 사용자에게 프로젝트 멤버 역할을 추가할 때 "Privileged accounts are read-only in domain IAM"으로 거부되던 문제를 고쳤습니다. 기존 역할을 제거하는 편집과 native admin/service 역할 보유 계정의 보호는 유지됩니다.
 - Domain managers can again add project member roles to users whose only privilege is system administrator authority instead of being rejected with "Privileged accounts are read-only in domain IAM". Edits that remove grants and accounts holding native admin/service roles stay protected.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
 
 ## [1.35.1] - 2026-12-08 (UTC)
 
