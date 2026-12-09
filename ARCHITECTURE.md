@@ -1482,6 +1482,10 @@ Drover·Lumen·Waygate·Palimpsest Hub의 소유권은 각 저장소의 native c
 
 `POST /api/v1/instances/async`는 SSE 응답을 열고, 필요하면 library/data Manila access rule을 준비한 뒤 Cinder boot/upper volume, cloud-init, Nova server, Neutron FIP를 순서대로 처리한다. 진행 이벤트는 클라이언트에게 API 단계만 알린다. 실패하면 [`instance_orch.rollback_instance`](backend/app/services/instance_orchestration.py)와 `create_instance_async`의 추적 목록으로 생성한 FIP·server·새 volume·access rule·dynamic share를 역순 best-effort 정리한다. 기존 volume이나 caller가 소유하지 않은 자원은 rollback에서 삭제하지 않는다. 단건 delete와 bulk delete도 FIP 및 관련 mount/access cleanup을 거치며, client disconnect는 서버의 이미 시작된 OpenStack 작업을 완료 신호로 바꾸지 않는다.
 
+VM 생성 실패의 원인 문구는 [`nova_failure.resolve_create_failure_detail`](backend/app/services/nova_failure.py)이 만든다. `wait_for_server`의 예외는 `Server:<id> transitioned to failure state ERROR`뿐이고 Nova는 ERROR 상태를 저장한 뒤 `fault`를 기록하므로, 동기·SSE 생성 실패 처리(`_creation_failure_detail`)는 서버를 최대 3회(0.5초, 1.0초 간격) 다시 읽어 fault를 찾고 HTML 태그를 제거한 300자 이내 평문으로 바꾼다. Nova가 fault를 남기지 않은 경우(예: Neutron API 5xx로 포트 할당과 정리가 모두 실패한 BuildAbort)에는 그 사실과 서버 ID를 덧붙인다. 이 문구는 기존에 `error_detail`이 노출되던 시스템 관리자 응답과 `instance.create` 활동 로그에만 들어가며 비관리자 generic 메시지와 Windows 비밀번호 오류 마스킹은 그대로다.
+
+`POST /api/v1/instances/async`의 SSE 응답은 사전 처리가 끝난 뒤에 시작된다. 이 사전 처리에서 GitHub 키·이름 유일성 확인과 `nova.list_flavors`는 서로의 결과가 필요 없는 읽기이므로 함께 실행하고, 실패는 이전 순차 흐름과 같은 순서로 다시 올린다(이름 오류가 flavor 오류보다 먼저). 배치 해석(`_resolve_create_placement`)은 기본 네트워크를 만들 수 있으므로 비밀번호·flavor·사용 기간 검증이 모두 끝난 뒤에 실행하고 병렬 대상에 넣지 않는다.
+
 공용 VM 생성 wizard의 표시 순서는 사양→이미지/기존 볼륨→설정→검토다. 기존 raw step ID는2→1→5→6이며 초기화·프로젝트 target 변경은 사양으로 돌아가고 motion 방향·stepper/tutorial은 표시 index를 사용한다. `SelectImage.selectedFlavor`와 `utils/imageRecommendation.ts`는 요청된 PCI GPU alias·native GPU 요구량/resource extra specs와 Glance의 명시적 `gpu_vendor`/`gpu_driver`로 안내한다. GPU 추천은 current active·관리자 검증된 이미지의 선언된 vendor/driver 일치이며 검증 approval은 mutable 드라이버 metadata 자체의 독립 인증이 아니다. CPU 일반 이미지 우선·선택한 GPU 이미지 오버헤드 경고, unknown vendor/no-match 및 수동 UUID 선택을 보존한다. `min_disk`는 Flavor의 nominal disk가 아니라 새 Cinder 부팅 볼륨의 선택 크기에 적용한다.
 
 VM 자원 직접 구성은 초기 `/flavors/composer-options` 또는 administrator의 명시 target `/admin/instances/flavor-composer-options`에서 CPU/RAM-only 및 모든 승인 GPU profile/count의 가용 snapshot을 한 번 읽는다. 응답의 각 variant는 동시에 성립하는 CPU/RAM region(min/max/step)들의 합집합이며 서로 다른 host의 CPU최대·RAM최대를 합쳐 가짜 조합을 만들지 않는다. 동일 eligible root의 current usage·inventory max_unit와 retained supported hardware min/step/max, GPU primary·companion과 numbered-group 한도, native/domain/project quota를 교차한다. 기존 capacity parser/snapshot/evaluator와 한 batch authority read를 공유하며 CPU×RAM Cartesian flavor catalog를 생성하지 않는다. Disabled/down/AZ/aggregate/native 매핑·정책·조회 불명은 available이 아니고 응답에는 host/provider 원문을 내보내지 않는다. Snapshot은 조회 시점 advisory이며 저장/실제 생성은 기존 fresh admission으로 재검증한다.
@@ -1535,7 +1539,7 @@ Aggregate metadata는 Nova와 같이 쉼표로 나누고 공백을 제거한 후
 - 전체 카탈로그와 raw host 관측은 configured cloud/region/interface/operator scope로 구분한 내부 key에만 저장한다. 응답에는 현재 target에서 보이는 flavor와 필요한 판정만 내보내고 host/provider raw 기록은 노출하지 않는다. Private ACL은 최대8개 bounded read로 확인하지만 캐시하지 않는다. Admission은 이 목록을 권위로 쓰지 않고 계속 fresh native 단건 검증을 수행한다. 새 SQL schema나 설정 필드는 없다.
 관리자 수동 extra-spec POST/DELETE 성공도 기존 `afterglow:nova:*:flavors` 무효화에 참여한다. 이 wildcard는 background metadata key를 포함하지만 외부 native 쓰기·이미 수집 중인 다른 프로세스의 재게시까지 원자적으로 fence하지 않는다.
 - 2026-10-01 운영 전체 79 flavor 읽기 전용 측정: 이전 27.0초/HTTP 170회 → shape 공유 후 cold 4.4초/52회. 당시 3.5초는 단일 admission이 아니라 전체 카탈로그 fresh 평가였다. 실패 shape 캐시 후 일반 프로젝트의 가시 catalog를 access 목록으로 재구성해 추가 측정했다: private-heavy 61 flavor/17 shape cold 3.64초·warm 0.00초, fresh 6회 중앙값 2.90초(HTTP 42회), 단일 GPU admission 0.45초(6회·HTTP 6회); public-only 18 flavor/1 shape fresh 중앙값 0.77초(HTTP 18회). 인증 token 발급 0.49–0.61초. tenant-authenticated 목록·쿼터 endpoint 전체 지연과 p95는 측정하지 않았다. 상세 표본·비용은 [`docs/api/flavors.md`](docs/api/flavors.md)에 기록한다. 추가 조회 병렬화는 적용하지 않았다.
-이전 항목의 추가 병렬화 미적용·10초 warm 수치는2026-10-01의 역사적 구현에 한정한다. 현재 private ACL은 최대8개 동시 확인한다. Wizard의 수동/제출 직전 목록 갱신도 bounded 저장 관측을 다시 읽는 advisory 경로이며 실제 생성 admission만 native fresh이다.
+이전 항목의 추가 병렬화 미적용·10초 warm 수치는2026-10-01의 역사적 구현에 한정한다. 현재 private ACL은 최대8개 동시 확인한다. Wizard의 수동/제출 직전 목록 갱신도 bounded 저장 관측을 다시 읽는 advisory 경로이며 실제 생성 admission만 native fresh이다. 제출은 이 읽기를 항상 기다리지 않는다. `vmCreateStore`는 마지막 성공 snapshot이 20초 이내이고 갱신 오류가 없으면 재조회 없이 진행하고, 검토 단계에 들어갈 때와 그 단계에 머무는 동안 12초마다 정상 상태의 snapshot을 백그라운드로 미리 갱신하며(15초 자동 갱신은 flavor 단계에만 있다) 제출이 진행 중인 그 읽기에 합류한다. 갱신 오류가 있거나 snapshot이 오래되면 기존처럼 제출 때 재조회하며, 새로 막힌 선택은 flavor 단계로 되돌린다. 서버의 생성 admission은 그대로 fresh로 다시 검증한다.
 
 Placement는 호스트 합계만 제공하므로 단일 NUMA 셀 요청은 같은 shape로 평가하고 `numa_unverified`를 붙인다(`hw:numa_nodes=1`, `hw:mem_page_size=small|any`, dedicated CPU의 암묵적 셀). 모든 생성은 NUMA와 무관하게 Placement 호스트 할당을 통과해야 하므로 합계 부족(`insufficient`)은 확정 거부다. 합계 적합은 허용하되 셀과 GPU NUMA 근접성은 Nova `NUMATopologyFilter`가 결정한다. `hw:numa_nodes>1`, hugepage `large`/명시 page size, mixed CPU, 셀별 수동 배치, operator 조건, 매핑할 수 없는 PCI alias, 등록되지 않은 resource class와 운영자 권한·응답 이상·시간 초과는 `unavailable`이다. 운영 Placement는 등록되지 않은 class에 allocation candidates HTTP 400을 반환한다. `unavailable`은 flavor 종류와 무관하게 생성을 차단한다. 운영자 자격증명·Placement 장애나 기본 AZ 정책 누락 동안에는 Afterglow 생성 경로 전체가 막히며, 확인되지 않은 snapshot으로 Nova에 생성을 요청하지 않는다(2026-10-02 사용자 결정). `capabilities:cpu_info:<field>` 단순 일치는 hypervisor `cpu_info`로 ComputeCapabilitiesFilter와 같게 판정한다. 카탈로그(기본값·`config.gpu.toml`·DB overlay)가 alias 없이 이름만 둔 GPU HDMI audio function은 `<chip>-audio` alias를 정규화한 장치 이름으로 매핑한다. 누락된 GA104/GA106 audio 기본 항목을 추가해 해당 function이 GPU inventory에서 GPU로 집계되지 않는다.
 
@@ -2406,9 +2410,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f7c4fab55b21bc50bba66b4959210326c5072953cee757c63c18b8ac5db06a34",
-  "reviewed_at": "2026-12-09T18:22:45Z",
-  "summary": "Merge task/gpu-resident-ux: GPU reservation resident manager UX, booking dialog, SSH key registry, notes and booker names; migrations 114/115"
+  "source_sha256": "5ca8b2ceea05b44d18d580eb87f07f0c17eaf68d0375703b26248e552ab052ec",
+  "reviewed_at": "2026-12-09T18:28:30Z",
+  "summary": "Merge task/vm-create-latency: Nova fault detail for admins and review-step request pre-warm; merged with GPU reservation UX"
 }
 ```
 <!-- architecture-review:end -->

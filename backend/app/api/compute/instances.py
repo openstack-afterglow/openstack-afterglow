@@ -80,6 +80,7 @@ from app.services import (
     manila,
     neutron,
     nova,
+    nova_failure,
     vm_cloud_init_library,
 )
 from app.services import instance_orchestration as instance_orch
@@ -110,6 +111,22 @@ from app.services.waygate_managed import (
 from app.services.work_dispatcher import drain_task, run_native
 
 logger = logging.getLogger(__name__)
+
+
+def _unwrap_preflight(outcome):
+    """Return a gathered preflight result, or raise the failure it captured."""
+    if isinstance(outcome, BaseException):
+        raise outcome
+    return outcome
+
+
+async def _creation_failure_detail(conn, server_id: str | None, fallback: str, experience) -> str:
+    """Nova fault text of a failed build; see ``nova_failure`` for why it is re-read."""
+
+    async def fetch(sid: str):
+        return await run_native(conn.compute.get_server, sid, experience=experience)
+
+    return await nova_failure.resolve_create_failure_detail(fetch, server_id, fallback)
 
 
 async def _record_cloud_init_history_best_effort(token_info: dict, userdata: str | None) -> None:
@@ -837,20 +854,7 @@ async def create_instance(
             if _m:
                 server_id = _m.group(1)
 
-        if server_id:
-            try:
-                srv = await run_native(conn.compute.get_server, server_id, experience=experience)
-                raw_fault = getattr(srv, "fault", None)
-                if raw_fault:
-                    fault_msg = (
-                        raw_fault.get("message", "")
-                        if isinstance(raw_fault, dict)
-                        else getattr(raw_fault, "message", "")
-                    )
-                    if fault_msg:
-                        error_detail = fault_msg
-            except Exception:
-                pass
+        error_detail = await _creation_failure_detail(conn, server_id, error_detail, experience)
         if req.admin_pass is not None:
             error_detail = PASSWORD_PROVISIONING_ERROR
         logger.error("인스턴스 생성 실패, rollback 시작: %s", error_detail)
@@ -952,15 +956,6 @@ async def create_instance_async(
     """SSE로 진행 상황을 스트리밍하는 비동기 인스턴스 생성."""
     experience = capture_experience_context(feature="compute", action="create", component="compute.create")
     settings = get_settings()
-    if req.admin_pass is None:
-        req = await _verify_github_ssh(req, token_info=token_info)
-    from app.services.instance_names import ensure_unique_instance_name
-
-    try:
-        req = req.model_copy(update={"name": await run_native(ensure_unique_instance_name, conn, req.name)})
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
     from app.services.flavor_eligibility import (
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
@@ -968,11 +963,32 @@ async def create_instance_async(
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
+    from app.services.instance_names import ensure_unique_instance_name
 
+    async def check_identity() -> CreateInstanceRequest:
+        checked = req
+        if checked.admin_pass is None:
+            checked = await _verify_github_ssh(checked, token_info=token_info)
+        try:
+            return checked.model_copy(
+                update={"name": await run_native(ensure_unique_instance_name, conn, checked.name)}
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # The GitHub/name check and the flavor list only read, and neither needs the other's result, so
+    # they run together. Placement stays after every validation: it can create the default network.
+    # Each failure is re-raised at the point the former sequential flow raised it.
+    identity, flavors_outcome = await asyncio.gather(
+        check_identity(),
+        run_native(nova.list_flavors, conn),
+        return_exceptions=True,
+    )
+    req = _unwrap_preflight(identity)
     password_plan = await run_native(preflight_password, conn, req)
     if req.admin_pass is not None:
         req = await _verify_github_ssh(req, token_info=token_info)
-    sse_flavors = await run_native(nova.list_flavors, conn)
+    sse_flavors = _unwrap_preflight(flavors_outcome)
     sse_flavor = next((flavor for flavor in sse_flavors if flavor.id == req.flavor_id), None)
     if sse_flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
@@ -1207,21 +1223,7 @@ async def create_instance_async(
                 if _m:
                     server_id = _m.group(1)
 
-            # ERROR 상태 서버의 fault 메시지를 우선 사용
-            if server_id:
-                try:
-                    srv = await run_native(conn.compute.get_server, server_id, experience=experience)
-                    raw_fault = getattr(srv, "fault", None)
-                    if raw_fault:
-                        fault_msg = (
-                            raw_fault.get("message", "")
-                            if isinstance(raw_fault, dict)
-                            else getattr(raw_fault, "message", "")
-                        )
-                        if fault_msg:
-                            error_detail = fault_msg
-                except Exception:
-                    pass
+            error_detail = await _creation_failure_detail(conn, server_id, error_detail, experience)
             if req.admin_pass is not None:
                 error_detail = PASSWORD_PROVISIONING_ERROR
             logger.error("인스턴스 생성 실패, rollback 시작: %s", error_detail)

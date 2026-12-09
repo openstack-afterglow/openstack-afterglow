@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { auth, authReady } from '../auth';
 import { DEFAULT_BETA_FEATURES, betaFeatures } from '../betaFeatures';
 import { resetWizard, wizard } from '../wizard';
@@ -29,6 +29,13 @@ function deferred<T>() {
 
 function jsonResponse(value: unknown): Response {
 	return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+// Submit trusts a capacity snapshot read within the last 20 s; tests of the submit-time read age it first.
+let clock: MockInstance<() => number> | undefined;
+function ageSnapshot(ms = 60_000) {
+	clock?.mockRestore();
+	clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + ms);
 }
 
 describe('VM create real API-client scope races', () => {
@@ -95,6 +102,7 @@ describe('VM create real API-client scope races', () => {
 		await fireEvent.click(screen.getByTestId('refresh-manual'));
 		await vi.waitFor(() => expect(screen.getByTestId('refreshing').textContent).toBe('idle'));
 		await fireEvent.click(screen.getByTestId('step-six'));
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		await vi.waitFor(() => expect(createRequests).toEqual([adminMode ? '/api/v1/admin/instances/async' : '/api/v1/instances/async']));
 		expect(capacityRequests.map(url => url.searchParams.get('refresh'))).toEqual([null, null, 'true', null]);
@@ -282,6 +290,7 @@ describe('VM create real API-client scope races', () => {
 			await fireEvent.click(screen.getByTestId('step-six'));
 			const beforeSubmit = requests.length;
 			holdCapacity = true;
+			ageSnapshot();
 			await fireEvent.click(screen.getByTestId('deploy'));
 			await vi.waitFor(() => expect(requests.slice(beforeSubmit).some(request => request.path.includes('capacity=create'))).toBe(true));
 			expect(requests.some(request => request.path === '/api/v1/instances/async')).toBe(false);

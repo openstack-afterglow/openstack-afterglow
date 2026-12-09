@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type * as ClientModule from '$lib/api/client';
 import { ApiError } from '$lib/api/client';
 import { auth, authReady } from '../auth';
@@ -74,6 +74,13 @@ function adminApi(flavorsFor: (projectId: string | null) => Promise<unknown>) {
 	};
 }
 
+// Submit trusts a capacity snapshot read within the last 20 s; tests of the stale path age it first.
+let clock: MockInstance<() => number> | undefined;
+function ageSnapshot(ms = 60_000) {
+	clock?.mockRestore();
+	clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + ms);
+}
+
 describe('VM create option loading boundaries', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -87,6 +94,7 @@ describe('VM create option loading boundaries', () => {
 			services: { ...config.services, manila: true },
 		}));
 	});
+	afterEach(() => { clock?.mockRestore(); clock = undefined; });
 	it('takes ordinary boots through flavor, image, configuration and review with stale beta preferences', async () => {
 		localStorage.setItem('afterglow.beta.libraryConsume', 'true');
 		localStorage.setItem('afterglow.beta.haDeploy', 'true');
@@ -542,6 +550,7 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('refreshing').textContent).toBe('idle'));
 		expect(screen.getByTestId('flavor-block').textContent).toBe('none');
 		await fireEvent.click(screen.getByTestId('step-six'));
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		await vi.waitFor(() => expect(screen.getByTestId('step').textContent).toBe('2'));
 		const requests = flavorCalls(url => url === path);
@@ -791,6 +800,7 @@ describe('VM create option loading boundaries', () => {
 		await fireEvent.click(screen.getByTestId('step-six'));
 		expect(screen.getByTestId('can-next').textContent).toBe('yes');
 
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		await vi.waitFor(() => expect(screen.getByTestId('step').textContent).toBe('2'));
 		expect(flavorCalls()).toHaveLength(2);
@@ -809,6 +819,7 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('private-choice'));
 		await fireEvent.click(screen.getByTestId('select-first-flavor'));
 		await fireEvent.click(screen.getByTestId('step-six'));
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		await vi.waitFor(() => expect(screen.getByTestId('step').textContent).toBe('2'));
 		expect(screen.getByTestId('selected-flavor').textContent).toBe('private-choice');
@@ -837,6 +848,7 @@ describe('VM create option loading boundaries', () => {
 		await fireEvent.click(screen.getByTestId('step-six'));
 		await fireEvent.click(screen.getByTestId('refresh-periodic'));
 
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		expect(flavorCalls()[1][3].signal.aborted).toBe(true);
 		expect(screen.getByTestId('background-refreshing').textContent).toBe('idle');
@@ -850,6 +862,127 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
 		expect(fetchWithAuth.mock.calls[0][0]).toBe('/api/v1/instances/async');
 		expect(screen.getByTestId('background-refresh-error').textContent).toBe('none');
+	});
+
+	it('submits without another capacity read when the snapshot was read moments ago', async () => {
+		api.get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/flavors?capacity=create' ? [capacityFlavor('f1')] : []));
+		fetchWithAuth.mockReturnValue(deferred<Response>().promise);
+		render(VmCreateStoreLoadWrapper);
+		await fireEvent.click(screen.getByTestId('init'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		await fireEvent.click(screen.getByTestId('step-six'));
+		await fireEvent.click(screen.getByTestId('deploy'));
+
+		await vi.waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+		expect(flavorCalls()).toHaveLength(1);
+	});
+
+	it('reads capacity in the background on entering review and the click joins that read', async () => {
+		const review = deferred<unknown[]>();
+		let calls = 0;
+		api.get.mockImplementation((path: string) => {
+			if (path !== '/api/v1/flavors?capacity=create') return Promise.resolve([]);
+			return ++calls === 1 ? Promise.resolve([capacityFlavor('f1')]) : review.promise;
+		});
+		fetchWithAuth.mockReturnValue(deferred<Response>().promise);
+		render(VmCreateStoreLoadWrapper);
+		await fireEvent.click(screen.getByTestId('init'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		ageSnapshot();
+		await fireEvent.click(screen.getByTestId('step-six'));
+		expect(flavorCalls()).toHaveLength(2);
+
+		await fireEvent.click(screen.getByTestId('deploy'));
+		expect(flavorCalls()).toHaveLength(2);
+		expect(flavorCalls()[1][3].signal.aborted).toBe(false);
+		expect(fetchWithAuth).not.toHaveBeenCalled();
+
+		review.resolve([capacityFlavor('f1')]);
+		await vi.waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+		expect(flavorCalls()).toHaveLength(2);
+	});
+
+	describe('while the review step stays open', () => {
+		beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] }); });
+		afterEach(() => { vi.useRealTimers(); });
+
+		async function openReview() {
+			render(VmCreateStoreLoadWrapper);
+			await fireEvent.click(screen.getByTestId('init'));
+			await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+			await fireEvent.click(screen.getByTestId('select-first-flavor'));
+			await fireEvent.click(screen.getByTestId('step-six'));
+		}
+
+		it('keeps the capacity snapshot fresh so a click after a long read makes no new capacity call', async () => {
+			api.get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/flavors?capacity=create' ? [capacityFlavor('f1')] : []));
+			fetchWithAuth.mockReturnValue(deferred<Response>().promise);
+			await openReview();
+			const enteredWith = flavorCalls().length;
+
+			// Two minutes of reading the summary, in steps shorter than the review timer.
+			for (let i = 0; i < 12; i += 1) await vi.advanceTimersByTimeAsync(10_000);
+			expect(flavorCalls().length).toBeGreaterThan(enteredWith + 5);
+
+			const beforeClick = flavorCalls().length;
+			await fireEvent.click(screen.getByTestId('deploy'));
+			await vi.waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+			expect(flavorCalls()).toHaveLength(beforeClick);
+		});
+
+		it('stops re-reading after a failed read and after leaving review, so the click falls back to the blocking read', async () => {
+			let calls = 0;
+			api.get.mockImplementation((path: string) => {
+				if (path !== '/api/v1/flavors?capacity=create') return Promise.resolve([]);
+				calls += 1;
+				return calls === 2 ? Promise.reject(new ApiError(503, 'placement down')) : Promise.resolve([capacityFlavor('f1')]);
+			});
+			fetchWithAuth.mockReturnValue(deferred<Response>().promise);
+			await openReview();
+			await vi.advanceTimersByTimeAsync(12_000);
+			await vi.waitFor(() => expect(screen.getByTestId('background-refresh-error').textContent).not.toBe('none'));
+			const afterFailure = flavorCalls().length;
+
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(flavorCalls()).toHaveLength(afterFailure);
+
+			await fireEvent.click(screen.getByTestId('step-five'));
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(flavorCalls()).toHaveLength(afterFailure);
+		});
+
+		it('stops the timer when the user leaves review', async () => {
+			api.get.mockImplementation((path: string) => Promise.resolve(path === '/api/v1/flavors?capacity=create' ? [capacityFlavor('f1')] : []));
+			await openReview();
+			await vi.advanceTimersByTimeAsync(12_000);
+			await fireEvent.click(screen.getByTestId('step-five'));
+			const afterLeaving = flavorCalls().length;
+
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(flavorCalls()).toHaveLength(afterLeaving);
+		});
+	});
+
+	it('returns to the flavor step without creating when the review-entry read blocks the selection', async () => {
+		let calls = 0;
+		api.get.mockImplementation((path: string) => {
+			if (path !== '/api/v1/flavors?capacity=create') return Promise.resolve([]);
+			return Promise.resolve([capacityFlavor('f1', ++calls === 1 ? 'available' : 'insufficient')]);
+		});
+		render(VmCreateStoreLoadWrapper);
+		await fireEvent.click(screen.getByTestId('init'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
+		await fireEvent.click(screen.getByTestId('select-first-flavor'));
+		ageSnapshot();
+		await fireEvent.click(screen.getByTestId('step-six'));
+		await vi.waitFor(() => expect(screen.getByTestId('flavor-block').textContent).toBe('capacity_insufficient'));
+
+		await fireEvent.click(screen.getByTestId('deploy'));
+		await vi.waitFor(() => expect(screen.getByTestId('step').textContent).toBe('2'));
+		expect(flavorCalls()).toHaveLength(2);
+		expect(fetchWithAuth).not.toHaveBeenCalled();
 	});
 
 	it('keeps initial and submit failures blocking without creating an instance', async () => {
@@ -874,6 +1007,7 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('f1'));
 		await fireEvent.click(screen.getByTestId('select-first-flavor'));
 		await fireEvent.click(screen.getByTestId('step-six'));
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		await vi.waitFor(() => expect(screen.getByTestId('step').textContent).toBe('2'));
 		expect(screen.getByTestId('refresh-error').textContent).toContain('503');
@@ -898,6 +1032,7 @@ describe('VM create option loading boundaries', () => {
 		await vi.waitFor(() => expect(screen.getByTestId('flavor').textContent).toBe('a-1'));
 		await fireEvent.click(screen.getByTestId('select-first-flavor'));
 		await fireEvent.click(screen.getByTestId('step-six'));
+		ageSnapshot();
 		await fireEvent.click(screen.getByTestId('deploy'));
 		await vi.waitFor(() => expect(aCalls).toBe(2));
 

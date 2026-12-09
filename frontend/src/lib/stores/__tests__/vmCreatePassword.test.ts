@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { api } from '$lib/api/client';
 import { auth, authReady } from '../auth';
 import { siteConfig } from '$lib/config/site';
@@ -83,7 +83,14 @@ beforeEach(() => {
 		return json([]);
 	}));
 });
-afterEach(() => { cleanup(); closeWizard(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); closeWizard(); vi.unstubAllGlobals(); clock?.mockRestore(); clock = undefined; });
+
+// Submit trusts a capacity snapshot read within the last 20 s; tests that hold the submit-time read age it first.
+let clock: MockInstance<() => number> | undefined;
+function ageSnapshot(ms = 60_000) {
+	clock?.mockRestore();
+	clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + ms);
+}
 
 async function start(adminMode = false, bootSource: 'image' | 'volume' = 'image') {
 	if (adminMode) { auth.update(value => ({ ...value, isSystemAdmin: true })); authReady.set(true); }
@@ -251,6 +258,7 @@ async function enter(password = " Secret'123 ", confirmation = password) {
 		await enter();
 		const pending = deferred<Response>();
 		refresh = () => pending.promise;
+		ageSnapshot();
 		const calls = flavorCalls;
 		const submission = store.deploy();
 		await vi.waitFor(() => expect(flavorCalls).toBeGreaterThan(calls));
@@ -456,6 +464,7 @@ describe('Image boot volume minimum', () => {
 		await tick();
 		const pending = deferred<Response>();
 		refresh = () => pending.promise;
+		ageSnapshot();
 		const calls = flavorCalls;
 		const submission = store.deploy();
 		await vi.waitFor(() => expect(flavorCalls).toBeGreaterThan(calls));
