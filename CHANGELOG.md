@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- GPU 예약: 예약 방식 선택과 상주 인스턴스 관리는 도메인 매니저에게만 보입니다. 상주 인스턴스를 만들 때 실행할 프로젝트를 고르고, VM 생성과 같은 방식으로 GPU·vCPU·RAM·디스크·이미지를 정하며, 목록에서 프로젝트·사양·상태·IP를 확인하고 제거합니다.
+- GPU 예약: 타임라인에서 빈 시간을 누르거나 끌어 **사용 등록** 창을 열고, 창에서 빠른 길이·수정 잠금(시작 전/사용 중 `지금 끝내기`/종료)·접속 정보를 다룹니다. 새 **내 SSH 키**(최대 20개)에 공개 키를 등록해 예약마다 고를 수 있습니다. 비밀번호 로그인·예약 뒤 보관·계정 삭제는 포함하지 않습니다.
+- GPU reservations: the reservation mode and resident-instance management are visible only to domain managers. A resident instance is created in a chosen project with the same GPU, vCPU, RAM, disk and image choices as VM creation, and the list shows project, spec, status and IP.
+- GPU reservations: click or drag an empty slot on the timeline to open a **Register usage** dialog with quick durations, edit locks (before start / **Finish now** while running / read-only after) and access details. A new **My SSH keys** list (up to 20 public keys) can be picked per reservation. Password login, post-reservation retention and account deletion are not included.
+
 ## [1.35.3] - 2026-12-09 (UTC)
 
 ### Fixed

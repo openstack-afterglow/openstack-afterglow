@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import AwareDatetime
 
 from app.api.deps import (
@@ -15,6 +15,7 @@ from app.api.deps import (
     require_project_write,
 )
 from app.models.gpu_reservations import (
+    AddGpuSshKeyRequest,
     CreateGpuReservationRequest,
     CreateResidentReservationRequest,
     GpuResidentInstanceRequest,
@@ -22,7 +23,7 @@ from app.models.gpu_reservations import (
     UpdateGpuReservationSettingsRequest,
     UpdateResidentReservationRequest,
 )
-from app.services import gpu_reservations, gpu_resident
+from app.services import gpu_keys, gpu_reservations, gpu_resident
 
 
 def _private(response: Response) -> None:
@@ -147,6 +148,27 @@ async def update_gpu_resident_reservation(
     token_info: dict = Depends(require_project_write),
 ):
     return await gpu_resident.update_resident_reservation(conn, token_info, reservation_id, request)
+
+
+@router.get("/gpu-reservations/keys")
+async def list_gpu_ssh_keys(token_info: dict = Depends(get_token_info)):
+    return await gpu_keys.list_keys(token_info)
+
+
+@router.post("/gpu-reservations/keys", status_code=201)
+async def add_gpu_ssh_key(
+    request: AddGpuSshKeyRequest,
+    token_info: dict = Depends(get_token_info),
+):
+    return await gpu_keys.add_key(token_info, request)
+
+
+@router.delete("/gpu-reservations/keys/{key_id}")
+async def delete_gpu_ssh_key(
+    key_id: str = Path(pattern=r"^[0-9a-f]{64}$"),
+    token_info: dict = Depends(get_token_info),
+):
+    return await gpu_keys.delete_key(token_info, key_id)
 
 
 # Registered last: a path parameter must not shadow the static /settings route.

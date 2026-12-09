@@ -1,0 +1,17 @@
+{
+	"column.project": "Prosjekt",
+	"column.spec": "Instansspesifikasjoner",
+	"column.image": "Operativsystemavbildning",
+	"column.network": "Nettverk",
+	"column.status": "Status",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "{value} GiB RAM",
+	"row.disk": "{value} GB disk",
+	"create.help": "Velg prosjekt og spesifikasjoner for instansen. Den kjører kontinuerlig og bruker kvoten til det valgte prosjektet.",
+	"create.noProjects": "Ingen tilgjengelige prosjekter",
+	"create.optionsFailed": "Kunne ikke laste alternativer for å opprette instanser i dette prosjektet.",
+	"create.readOnly": "Dette prosjektet er skrivebeskyttet. Velg et annet prosjekt for å opprette en instans.",
+	"create.gpuRequired": "Velg en GPU-profil for instansen som skal kjøre kontinuerlig.",
+	"create.disk": "Rotdisk (GB)"
+}

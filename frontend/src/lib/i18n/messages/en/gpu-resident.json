@@ -1,0 +1,17 @@
+{
+	"column.project": "Project",
+	"column.spec": "Instance specifications",
+	"column.image": "OS image",
+	"column.network": "Network",
+	"column.status": "Status",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "{value} GiB RAM",
+	"row.disk": "{value} GB disk",
+	"create.help": "Choose a project and specifications for the resident instance. It stays on and uses the selected project's quota.",
+	"create.noProjects": "No projects available",
+	"create.optionsFailed": "Could not load instance creation options for this project.",
+	"create.readOnly": "This project is read-only. Choose another project to create an instance.",
+	"create.gpuRequired": "Choose a GPU profile for the resident instance.",
+	"create.disk": "Root disk (GB)"
+}

@@ -1,0 +1,17 @@
+{
+	"column.project": "プロジェクト",
+	"column.spec": "インスタンスの仕様",
+	"column.image": "OS イメージ",
+	"column.network": "ネットワーク",
+	"column.status": "ステータス",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "RAM {value} GiB",
+	"row.disk": "ディスク {value} GB",
+	"create.help": "常時稼働インスタンスのプロジェクトと仕様を選択してください。インスタンスは稼働し続け、選択したプロジェクトのクォータを使用します。",
+	"create.noProjects": "利用できるプロジェクトはありません",
+	"create.optionsFailed": "このプロジェクトのインスタンス作成オプションを読み込めませんでした。",
+	"create.readOnly": "このプロジェクトは読み取り専用です。インスタンスを作成するには別のプロジェクトを選択してください。",
+	"create.gpuRequired": "常時稼働インスタンスに使用する GPU プロファイルを選択してください。",
+	"create.disk": "ルートディスク (GB)"
+}

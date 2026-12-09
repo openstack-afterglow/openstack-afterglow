@@ -28,7 +28,7 @@ from app.models.gpu_reservations import (
     GpuResidentInstanceRequest,
     UpdateResidentReservationRequest,
 )
-from app.services import compute_pools, gpu_access, identity_roles, nova
+from app.services import compute_pools, gpu_access, gpu_keys, identity_roles, nova
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import run_native
 
@@ -72,6 +72,9 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool) -> dict[str, Any]:
                 "instance_id": row.instance_id,
                 "floating_ip": row.floating_ip,
                 "flavor_id": row.instance_request.get("flavor_id"),
+                "image_id": row.instance_request.get("image_id"),
+                "network_id": row.instance_request.get("network_id"),
+                "boot_volume_size_gb": row.instance_request.get("boot_volume_size_gb"),
                 "last_error_code": row.last_error_code,
             }
         )
@@ -244,7 +247,9 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-async def _resolve_key(conn, request) -> str:
+async def _resolve_key(conn, token_info: dict, request) -> str:
+    if request.key_id:
+        return await gpu_keys.resolve_key(token_info, request.key_id)
     if request.ssh_public_key:
         return request.ssh_public_key
     return await gpu_access.resolve_public_key(conn, request.key_name)
@@ -280,7 +285,7 @@ async def create_resident_reservation(
     start, end = _window(request, now)
     await base._verify_project_writer(project_id, user_id)
     await base._verify_project_domain(project_id, domain_id)
-    public_key = await _resolve_key(conn, request)
+    public_key = await _resolve_key(conn, token_info, request)
     access_user = gpu_access.linux_username(token_info.get("username"), user_id)
     reservation_id, resident_id = str(request.reservation_id), str(request.resident_id)
     async with base._storage() as session:
@@ -346,7 +351,7 @@ async def update_resident_reservation(
     now = base._clock()
     start, end = _window(request, now)
     await base._verify_project_writer(project_id, user_id)
-    public_key = await _resolve_key(conn, request)
+    public_key = await _resolve_key(conn, token_info, request)
     async with base._storage() as session:
         preview = await session.get(GpuReservation, reservation_id)
         if (

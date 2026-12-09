@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { Alert, Pill, ToggleGroup } from '$lib/components/ui';
+	import { Alert, Button, Pill, TextInput, ToggleGroup } from '$lib/components/ui';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { residentStatusLabel } from '$lib/utils/residentStatus';
 	import type { GpuReservation, ResidentInstance, ResidentLaneMetrics } from '$lib/types/gpuReservation';
 	import {
+		HOUR_MS, MAX_HORIZON_MS, residentWindowTaken, selectResidentWindow,
+		statusHoldsResidentWindow, type ReservationSelection,
+	} from '$lib/utils/gpuReservationWindow';
+	import {
+		TIMELINE_RANGES,
 		clipBlock,
 		formatPercent,
 		latestValue,
@@ -24,9 +29,14 @@
 		reservations: GpuReservation[];
 		range: TimelineRange;
 		now: number;
+		offset: number;
+		historyMs: number;
+		canRegister: boolean;
 		selectedId: string | null;
 		statusLabel: (status: string) => string;
 		onrange: (range: TimelineRange) => void;
+		onnavigate: (offset: number) => void;
+		onregister: (residentId?: string, selection?: ReservationSelection) => void;
 		onselect: (reservationId: string) => void;
 	}
 
@@ -38,48 +48,124 @@
 		reservations,
 		range,
 		now,
+		offset,
+		historyMs,
+		canRegister,
 		selectedId,
 		statusLabel,
 		onrange,
+		onnavigate,
+		onregister,
 		onselect,
 	}: Props = $props();
 
 	let scroller = $state<HTMLDivElement>();
+	let search = $state('');
+	let selectionError = $state('');
+	let drag = $state<{ id: number; residentId: string; anchorX: number; anchor: number; selection: ReservationSelection | null } | null>(null);
+	let suppressClick = false;
 
 	// Start with "now" in view; a phone shows only a slice of the axis. Later refreshes never move the scroll.
 	$effect(() => {
 		range;
+		offset;
 		lanes.length;
 		const element = scroller;
 		if (!element) return;
 		void tick().then(() => {
 			const label = element.querySelector<HTMLElement>('.timeline-label')?.offsetWidth ?? 0;
 			const track = element.scrollWidth - label;
-			const target = label + (track * untrack(() => nowPercent)) / 100 - element.clientWidth * 0.5;
+			const target = label + (track * untrack(() => nowInView ? nowPercent : 15)) / 100 - element.clientWidth * 0.5;
 			element.scrollLeft = Math.max(0, target);
 		});
 	});
 
 	const CHART_WIDTH = 1000;
 	const CHART_HEIGHT = 48;
-	const view = $derived(timelineWindow(range, now));
+	const view = $derived(timelineWindow(range, now, offset));
 	const ticks = $derived(timelineTicks(view));
 	const nowPercent = $derived(percentAt(now, view));
+	const nowInView = $derived(nowPercent >= 0 && nowPercent <= 100);
+	const rangeIndex = $derived(TIMELINE_RANGES.indexOf(range));
+	const query = $derived(search.trim().toLocaleLowerCase(intlLocale()));
+	const visibleLanes = $derived(query ? lanes.filter((lane) => lane.name.toLocaleLowerCase(intlLocale()).includes(query)) : lanes);
+	const firstBookableLane = $derived(visibleLanes.find((lane) => lane.status !== 'removing'));
 	const metricsById = $derived(new Map(metrics.map((lane) => [lane.resident_id, lane])));
 	const rangeOptions = $derived([
+		{ value: '6h', label: t('timeline.rangeSixHours') },
 		{ value: '1d', label: t('timeline.rangeDay') },
 		{ value: '3d', label: t('timeline.rangeThreeDays') },
 		{ value: '1w', label: t('timeline.rangeWeek') },
+		{ value: '4w', label: t('timeline.rangeFourWeeks') },
 	]);
-	const live = new Set(['scheduled', 'waiting_capacity', 'active', 'reserved', 'unknown', 'completed']);
 
-	const dateLabel = (at: number) => new Intl.DateTimeFormat(intlLocale(), { month: 'short', day: 'numeric', weekday: 'short' }).format(new Date(at));
-	const hourLabel = (at: number) => new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', hour12: false }).format(new Date(at));
-	const timeLabel = (value: string) => new Intl.DateTimeFormat(intlLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+	const dateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'short', day: 'numeric', weekday: 'short' }));
+	const hourFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', hour12: false }));
+	const timeFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+	const durationFormat = $derived(new Intl.NumberFormat(intlLocale(), { style: 'unit', unit: 'hour', unitDisplay: 'short', maximumFractionDigits: 2 }));
+
+	function navigate(direction: -1 | 0 | 1): void {
+		selectionError = '';
+		const home = timelineWindow(range, now);
+		const shifted = offset + direction * (view.end - view.start) * 0.8;
+		onnavigate(direction === 0 ? 0 : Math.min(now + MAX_HORIZON_MS - home.end, Math.max(now - historyMs - home.start, shifted)));
+	}
+
+	function trackTime(target: EventTarget | null, x: number): number {
+		const bounds = (target as HTMLButtonElement).getBoundingClientRect();
+		const percent = Math.min(1, Math.max(0, (x - bounds.left) / bounds.width));
+		return view.start + (view.end - view.start) * percent;
+	}
+
+	function startDrag(event: PointerEvent, residentId: string): void {
+		suppressClick = false;
+		if (event.button !== 0 || event.pointerType === 'touch' || drag) return;
+		const target = event.currentTarget as HTMLButtonElement;
+		target.setPointerCapture?.(event.pointerId);
+		drag = { id: event.pointerId, residentId, anchorX: event.clientX, anchor: trackTime(target, event.clientX), selection: null };
+	}
+
+	function moveDrag(event: PointerEvent): void {
+		if (!drag || event.pointerId !== drag.id || (!drag.selection && Math.abs(drag.anchorX - event.clientX) <= 4)) return;
+		drag.selection = selectResidentWindow(drag.anchor, trackTime(event.currentTarget, event.clientX), Date.now(), true);
+	}
+
+	function finishDrag(event: PointerEvent): void {
+		if (!drag || event.pointerId !== drag.id) return;
+		moveDrag(event);
+		const { selection, residentId } = drag;
+		drag = null;
+		if (!selection) return;
+		suppressClick = true;
+		registerWindow(residentId, selection);
+	}
+
+	function registerWindow(residentId: string, selection: ReservationSelection): void {
+		const { start, end } = selection;
+		if (start > now + MAX_HORIZON_MS) {
+			selectionError = t('error.gpu_reservation_start_too_far');
+		} else if (residentWindowTaken(reservations, residentId, start, end)) {
+			selectionError = t('error.gpu_resident_window_taken');
+		} else {
+			selectionError = '';
+			onregister(residentId, selection);
+		}
+	}
+
+	function clickTrack(event: MouseEvent, residentId: string): void {
+		if (event.detail === 0) {
+			selectionError = '';
+			onregister(residentId);
+		} else if (!suppressClick) {
+			const at = trackTime(event.currentTarget, event.clientX);
+			registerWindow(residentId, selectResidentWindow(at, at, Date.now(), false));
+		}
+		suppressClick = false;
+	}
 
 	function laneBlocks(residentId: string) {
 		return reservations
-			.filter((row) => row.resident_id === residentId && live.has(row.status))
+			.filter((row) => row.resident_id === residentId && (statusHoldsResidentWindow(row.status) || row.status === 'completed' || row.status === 'closed'))
 			.map((row) => ({ row, block: clipBlock(row.starts_at, row.ends_at, view) }))
 			.filter((item): item is { row: GpuReservation; block: NonNullable<ReturnType<typeof clipBlock>> } => item.block !== null);
 	}
@@ -95,13 +181,34 @@
 			<h2 id="gpu-timeline-title" class="text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
 			<p class="mt-1 max-w-3xl text-sm text-ink-2">{t('timeline.description')}</p>
 		</div>
+		{#if canRegister}
+			<Button disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>{t('reserve.title')}</Button>
+		{/if}
+	</div>
+	<div class="mb-3 flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2" role="group" aria-label={t('timeline.navigation')}>
+			<Button variant="secondary" size="sm" disabled={view.start <= now - historyMs} onclick={() => navigate(-1)}>{t('timeline.previous')}</Button>
+			<Button variant="secondary" size="sm" onclick={() => navigate(0)}>{t('timeline.now')}</Button>
+			<Button variant="secondary" size="sm" disabled={view.end >= now + MAX_HORIZON_MS} onclick={() => navigate(1)}>{t('timeline.next')}</Button>
+		</div>
 		<ToggleGroup value={range} options={rangeOptions} onchange={(value) => onrange(value as TimelineRange)} ariaLabel={t('timeline.rangeLabel')} />
+		<div class="flex items-center gap-2" role="group" aria-label={t('timeline.zoom')}>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomOut')} disabled={rangeIndex === TIMELINE_RANGES.length - 1} onclick={() => onrange(TIMELINE_RANGES[rangeIndex + 1])}>−</Button>
+			<Button variant="secondary" size="sm" ariaLabel={t('timeline.zoomIn')} disabled={rangeIndex === 0} onclick={() => onrange(TIMELINE_RANGES[rangeIndex - 1])}>+</Button>
+		</div>
+	</div>
+	<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+		<p class="text-sm tabular-nums text-ink-1" aria-live="polite">{timeFormat.format(view.start)} – {timeFormat.format(view.end)}</p>
+		<div class="w-full sm:w-auto"><TextInput type="search" bind:value={search} ariaLabel={t('timeline.search')} placeholder={t('timeline.search')} /></div>
 	</div>
 
 	{#if metricsError}<Alert tone="warning" class="mb-3">{t('timeline.metricsError')}</Alert>{/if}
+	{#if selectionError}<Alert tone="warning" class="mb-3">{selectionError}</Alert>{/if}
 
 	{#if lanes.length === 0}
 		<p class="text-sm text-ink-2">{t('timeline.empty')}</p>
+	{:else if visibleLanes.length === 0}
+		<p class="text-sm text-ink-2">{t('timeline.noMatches')}</p>
 	{:else}
 		<ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2" aria-hidden="true">
 			<li class="flex items-center gap-1.5"><span class="legend-swatch" style:background="var(--color-chart-1)"></span>{t('timeline.gpuUtil')}</li>
@@ -113,12 +220,12 @@
 				<div class="timeline-label axis-corner"></div>
 				<div class="axis" aria-hidden="true">
 					{#each ticks as tick (tick.at)}
-						<span class="axis-tick" class:axis-major={tick.major} style:left="{percentAt(tick.at, view)}%">{tick.major ? dateLabel(tick.at) : hourLabel(tick.at)}</span>
+						<span class="axis-tick" class:axis-major={tick.major} style:left="{percentAt(tick.at, view)}%">{tick.major ? dateFormat.format(tick.at) : hourFormat.format(tick.at)}</span>
 					{/each}
-					<span class="axis-now" style:left="{nowPercent}%">{t('timeline.now')}</span>
+					{#if nowInView}<span class="axis-now" style:left="{nowPercent}%">{t('timeline.now')}</span>{/if}
 				</div>
 
-				{#each lanes as lane (lane.resident_id)}
+				{#each visibleLanes as lane (lane.resident_id)}
 					{@const series = metricsById.get(lane.resident_id)}
 					{@const util = sparkline(series?.metrics.gpu_util?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
 					{@const mem = sparkline(series?.metrics.gpu_mem?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
@@ -143,8 +250,24 @@
 						{#if !series || !series.metrics.gpu_util?.series.length}
 							<p class="no-data">{t('timeline.noMetrics')}</p>
 						{/if}
+						{#if canRegister && lane.status !== 'removing'}
+							<button type="button" class="track-create" aria-haspopup="dialog" aria-label={t('timeline.registerLane', { name: lane.name })}
+								onpointerdown={(event) => startDrag(event, lane.resident_id)} onpointermove={moveDrag} onpointerup={finishDrag}
+								onpointercancel={() => (drag = null)} onlostpointercapture={() => (drag = null)}
+								onclick={(event) => clickTrack(event, lane.resident_id)}
+							></button>
+						{/if}
+						{#if drag?.residentId === lane.resident_id && drag.selection}
+							{@const left = percentAt(drag.selection.start, view)}
+							{@const right = percentAt(drag.selection.end, view)}
+							<span class="selection" class:selection-taken={residentWindowTaken(reservations, lane.resident_id, drag.selection.start, drag.selection.end)}
+								style:left="{left}%" style:width="{right - left}%" aria-hidden="true"></span>
+						{/if}
 						{#each laneBlocks(lane.resident_id) as item (item.row.reservation_id)}
 							{@const own = item.row.can_manage}
+							{@const who = own ? t('timeline.ownReservation') : t('timeline.otherReservation')}
+							{@const duration = durationFormat.format((Date.parse(item.row.ends_at) - Date.parse(item.row.starts_at)) / HOUR_MS)}
+							{@const description = t('timeline.blockLabel', { status: own ? item.row.access?.user ?? who : who, start: timeFormat.format(Date.parse(item.row.starts_at)), end: timeFormat.format(Date.parse(item.row.ends_at)) })}
 							<button
 								type="button"
 								class="block"
@@ -155,14 +278,15 @@
 								style:left="{item.block.left}%"
 								style:width="{item.block.width}%"
 								aria-pressed={selectedId === item.row.reservation_id}
-								aria-label={t('timeline.blockLabel', { status: own ? t('timeline.ownReservation') : t('timeline.otherReservation'), start: timeLabel(item.row.starts_at), end: timeLabel(item.row.ends_at) })}
-								title="{statusLabel(item.row.status)} · {timeLabel(item.row.starts_at)} – {timeLabel(item.row.ends_at)}"
+								aria-haspopup="dialog"
+								aria-label={`${who} · ${description} · ${duration}`}
+								title={`${description} · ${duration} · ${statusLabel(item.row.status)}`}
 								onclick={() => onselect(item.row.reservation_id)}
 							>
-								<span class="block-text">{own ? t('timeline.ownReservation') : t('timeline.otherReservation')}</span>
+								<span class="block-text">{who}</span>
 							</button>
 						{/each}
-						<span class="track-now" style:left="{nowPercent}%" aria-hidden="true"></span>
+						{#if nowInView}<span class="track-now" style:left="{nowPercent}%" aria-hidden="true"></span>{/if}
 					</div>
 				{/each}
 			</div>
@@ -290,6 +414,29 @@
 		bottom: 0.75rem;
 		font-size: var(--type-support);
 		color: var(--color-ink-3);
+	}
+	.track-create {
+		position: absolute;
+		inset: 0;
+		cursor: crosshair;
+		user-select: none;
+	}
+	.track-create:focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: -2px;
+	}
+	.selection {
+		position: absolute;
+		top: 0.5rem;
+		height: 2.5rem;
+		background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+		border: 1px dashed var(--color-accent);
+		border-radius: 0.375rem;
+		pointer-events: none;
+	}
+	.selection-taken {
+		background: color-mix(in oklab, var(--color-state-danger) 30%, transparent);
+		border-color: var(--color-state-danger);
 	}
 	.legend-swatch {
 		display: inline-block;

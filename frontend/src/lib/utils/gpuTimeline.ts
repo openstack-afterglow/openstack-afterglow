@@ -3,13 +3,16 @@ import type { MetricPoint } from '$lib/types/gpuReservation';
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-export type TimelineRange = '1d' | '3d' | '1w';
+export const TIMELINE_RANGES = ['6h', '1d', '3d', '1w', '4w'] as const;
+export type TimelineRange = (typeof TIMELINE_RANGES)[number];
 
 /** Past is shown as measured history; future as reservations only. */
 const RANGES: Record<TimelineRange, { past: number; future: number; tick: number }> = {
+	'6h': { past: 2 * HOUR, future: 4 * HOUR, tick: HOUR },
 	'1d': { past: 12 * HOUR, future: 12 * HOUR, tick: 3 * HOUR },
 	'3d': { past: DAY, future: 2 * DAY, tick: 6 * HOUR },
 	'1w': { past: 2 * DAY, future: 5 * DAY, tick: 12 * HOUR },
+	'4w': { past: 14 * DAY, future: 14 * DAY, tick: 2 * DAY },
 };
 
 export interface TimelineWindow {
@@ -19,9 +22,9 @@ export interface TimelineWindow {
 	tick: number;
 }
 
-export function timelineWindow(range: TimelineRange, now: number): TimelineWindow {
+export function timelineWindow(range: TimelineRange, now: number, offset = 0): TimelineWindow {
 	const spec = RANGES[range];
-	return { start: now - spec.past, end: now + spec.future, now, tick: spec.tick };
+	return { start: now + offset - spec.past, end: now + offset + spec.future, now, tick: spec.tick };
 }
 
 export interface TimelineTick {
@@ -33,13 +36,20 @@ export interface TimelineTick {
 export function timelineTicks(window: TimelineWindow): TimelineTick[] {
 	const ticks: TimelineTick[] = [];
 	const first = new Date(window.start);
-	first.setMinutes(0, 0, 0);
+	if (window.tick >= DAY) first.setHours(0, 0, 0, 0);
+	else first.setMinutes(0, 0, 0);
 	let at = first.getTime();
-	// Align to the tick size in local time so labels fall on round hours.
-	while (new Date(at).getHours() % (window.tick / HOUR) !== 0) at += HOUR;
-	for (; at <= window.end; at += window.tick) {
-		if (at < window.start) continue;
-		ticks.push({ at, major: new Date(at).getHours() === 0 });
+	if (window.tick >= DAY) {
+		while (first.getTime() < window.start) first.setDate(first.getDate() + 1);
+		for (; first.getTime() <= window.end; first.setDate(first.getDate() + window.tick / DAY)) {
+			ticks.push({ at: first.getTime(), major: true });
+		}
+	} else {
+		// Walk actual hours with local labels so daylight-saving transitions retain midnight ticks.
+		for (; at <= window.end; at += HOUR) {
+			const hour = new Date(at).getHours();
+			if (at >= window.start && hour % (window.tick / HOUR) === 0) ticks.push({ at, major: hour === 0 });
+		}
 	}
 	return ticks;
 }

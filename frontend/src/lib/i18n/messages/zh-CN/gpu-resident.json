@@ -1,0 +1,17 @@
+{
+	"column.project": "项目",
+	"column.spec": "实例规格",
+	"column.image": "操作系统镜像",
+	"column.network": "网络",
+	"column.status": "状态",
+	"row.gpu": "{profile} × {count}",
+	"row.cpu": "{value} vCPU",
+	"row.ram": "内存 {value} GiB",
+	"row.disk": "磁盘 {value} GB",
+	"create.help": "为常驻实例选择项目和规格。实例会持续运行，并使用所选项目的配额。",
+	"create.noProjects": "没有可用的项目",
+	"create.optionsFailed": "无法加载此项目的实例创建选项。",
+	"create.readOnly": "此项目为只读。请选择其他项目以创建实例。",
+	"create.gpuRequired": "为常驻实例选择 GPU 配置。",
+	"create.disk": "根磁盘 (GB)"
+}

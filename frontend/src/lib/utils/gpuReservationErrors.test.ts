@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api/errors';
+import { t } from '$lib/i18n/ns/gpu-reservation';
 import { reservationErrorText, withLocalizedReservationErrors } from './gpuReservationErrors';
 
 describe('reservationErrorText', () => {
@@ -7,6 +8,12 @@ describe('reservationErrorText', () => {
 		const text = reservationErrorText(new ApiError(409, 'gpu_resident_window_taken'), 'fallback');
 		expect(text).not.toContain('gpu_resident');
 		expect(text).not.toBe('fallback');
+	});
+
+	it('explains the registry limit, missing key and unavailable booking key distinctly', () => {
+		expect(reservationErrorText(new ApiError(409, 'gpu_ssh_key_limit_reached'), 'fallback')).toBe(t('error.gpu_ssh_key_limit_reached'));
+		expect(reservationErrorText(new ApiError(404, 'gpu_ssh_key_not_found'), 'fallback')).toBe(t('error.gpu_ssh_key_not_found'));
+		expect(reservationErrorText(new ApiError(422, 'gpu_reservation_key_unavailable'), 'fallback')).toBe(t('error.gpu_reservation_key_unavailable'));
 	});
 
 	it('hides unknown reservation codes behind a generic message but keeps other errors', () => {

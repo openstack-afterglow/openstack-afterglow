@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
 import { ApiError } from '$lib/api/errors';
+import { t as tc } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/gpu-reservation';
-import type { GpuReservation, ResidentInstance, ResidentLaneMetrics } from '$lib/types/gpuReservation';
+import { t as ti } from '$lib/i18n/ns/instance';
+import type { GpuReservation, GpuSshKey, GpuSshKeyRegistry, ResidentInstance, ResidentLaneMetrics } from '$lib/types/gpuReservation';
+import { defaultResidentSelection, MAX_RESERVATION_MS, type ReservationSelection } from '$lib/utils/gpuReservationWindow';
+import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
 
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhost:8000' } }));
 
-const { mockPut } = vi.hoisted(() => ({ mockPut: vi.fn() }));
+const { mockPut, mockPost, mockDelete } = vi.hoisted(() => ({ mockPut: vi.fn(), mockPost: vi.fn(), mockDelete: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
-	api: { put: mockPut },
+	api: { put: mockPut, post: mockPost, delete: mockDelete },
 	ApiError: class ApiError extends Error {},
 }));
 vi.mock('$lib/stores/auth', () => ({
@@ -19,9 +23,11 @@ vi.mock('$lib/stores/auth', () => ({
 
 import GpuAccessPanel from '../GpuAccessPanel.svelte';
 import GpuModeSettings from '../GpuModeSettings.svelte';
+import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
 import GpuResidentTimeline from '../GpuResidentTimeline.svelte';
+import GpuSshKeysDialog from '../GpuSshKeysDialog.svelte';
 
-const NOW = Date.now();
+const NOW = Math.floor(Date.now() / 900_000) * 900_000;
 const HOUR = 3_600_000;
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
 
@@ -55,6 +61,28 @@ const lane = (id: string, name: string): ResidentInstance => ({
 	ready: true,
 });
 
+const keypairs = [{ name: 'research-key', fingerprint: 'fixture', type: 'ssh' }];
+const publicKeyLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA research@lab';
+const registryPath = '/api/v1/gpu-reservations/keys';
+const residentPath = '/api/v1/gpu-reservations/resident';
+const sshKey: GpuSshKey = {
+	key_id: 'a'.repeat(64), key_type: 'ssh-ed25519', fingerprint: 'SHA256:example1', comment: 'Lab key', created_at: iso(-HOUR),
+};
+
+function openBooking(editing: GpuReservation | null, draft?: ReservationSelection & { residentId?: string }, reservations: GpuReservation[] = [], registeredKeys: GpuSshKey[] = []) {
+	const onsaved = vi.fn();
+	const onkeyregistered = vi.fn();
+	const view = render(GpuResidentReservationForm, { props: {
+		residents: [lane('lane-1', 'gpu-a'), lane('lane-2', 'gpu-b')], reservations, keypairs,
+		registeredKeys, onopenkeys: vi.fn(), onkeyregistered,
+		editing, draft, loading: false, now: NOW, timezone: 'UTC', statusLabel: label, onsaved, oncancel: vi.fn(),
+	} });
+	return { ...view, onsaved, onkeyregistered };
+}
+
+const startInput = () => document.querySelector<HTMLInputElement>('#gpu-resident-start')!;
+const endInput = () => document.querySelector<HTMLInputElement>('#gpu-resident-end')!;
+const saveButton = () => screen.getByRole<HTMLButtonElement>('button', { name: ti('gpuReservation.save') });
 const label = (status: string) => `status:${status}`;
 const blocks = () => screen.getAllByRole('button').filter((button) => button.classList.contains('block'));
 const laneTrack = (name: string) => screen.getByRole('group', { name: t('timeline.lane', { name }) });
@@ -86,9 +114,14 @@ describe('GpuResidentTimeline', () => {
 			],
 			range: '3d' as const,
 			now: NOW,
+			offset: 0,
+			historyMs: 120 * 24 * HOUR,
+			canRegister: true,
 			selectedId: null,
 			statusLabel: label,
 			onrange: vi.fn(),
+			onnavigate: vi.fn(),
+			onregister: vi.fn(),
 			onselect: vi.fn(),
 			...extra,
 		};
@@ -137,9 +170,284 @@ describe('GpuResidentTimeline', () => {
 		expect(props.onrange).toHaveBeenCalledWith('1w');
 	});
 
+	function scheduleTrack(name: string) {
+		const track = screen.getByRole('button', { name: t('timeline.registerLane', { name }) });
+		vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 720 } as DOMRect);
+		return track;
+	}
+
+	it('opens a booking from a lane click with the right resident and snapped time', async () => {
+		mount({
+			onregister: (residentId: string, window: ReservationSelection) => openBooking(null, { ...window, residentId }),
+		});
+		await fireEvent.click(scheduleTrack('gpu-b'), { clientX: 321.4, detail: 1 });
+		const dialog = screen.getByRole('dialog', { name: t('reserve.title') });
+		expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: t('reserve.lane') }).value).toBe('lane-2');
+		expect(startInput().value).toBe(toLocalDateTime(iso(8.25 * HOUR)));
+		expect(endInput().value).toBe(toLocalDateTime(iso(11.25 * HOUR)));
+	});
+
+	it('rejects a drag across another owner’s booking, but opens the same window on a free lane', async () => {
+		mount({
+			onregister: (residentId: string, window: ReservationSelection) => openBooking(null, { ...window, residentId }),
+		});
+		async function drag(track: HTMLElement) {
+			const pointer = (type: string, clientX: number) => Object.assign(
+				new MouseEvent(type, { bubbles: true, button: 0, clientX }),
+				{ pointerId: 1, pointerType: 'mouse' },
+			);
+			await fireEvent(track, pointer('pointerdown', 272));
+			await fireEvent(track, pointer('pointermove', 311));
+			await fireEvent(track, pointer('pointerup', 311));
+		}
+		await drag(scheduleTrack('gpu-a'));
+		expect(screen.getByText(t('error.gpu_resident_window_taken'))).toBeTruthy();
+		expect(screen.queryByRole('dialog')).toBeNull();
+		await drag(scheduleTrack('gpu-b'));
+		expect(screen.getByRole('dialog', { name: t('reserve.title') })).toBeTruthy();
+		expect(startInput().value).toBe(toLocalDateTime(iso(3.25 * HOUR)));
+		expect(endInput().value).toBe(toLocalDateTime(iso(7 * HOUR)));
+	});
+
+	it('opens the default next-hour window without pointing at a time', async () => {
+		mount({
+			onregister: (residentId: string) => openBooking(null, { ...defaultResidentSelection(NOW), residentId }),
+		});
+		await fireEvent.click(screen.getByRole('button', { name: t('reserve.title') }));
+		expect(screen.getByRole('dialog', { name: t('reserve.title') })).toBeTruthy();
+		const start = new Date(startInput().value);
+		expect(start.getMinutes()).toBe(0);
+		expect(start.getTime()).toBeGreaterThan(NOW);
+		expect(new Date(endInput().value).getTime() - start.getTime()).toBe(24 * HOUR);
+	});
+
 	it('explains an empty domain instead of drawing an empty grid', () => {
 		mount({ lanes: [], metrics: [], reservations: [] });
 		expect(screen.getByText(t('timeline.empty'))).toBeTruthy();
+	});
+});
+
+describe('My SSH keys', () => {
+	beforeEach(() => {
+		mockPost.mockReset();
+		mockDelete.mockReset();
+	});
+
+	function openKeys() {
+		let registry: GpuSshKeyRegistry = { keys: [sshKey], limit: 20 };
+		const view = render(GpuSshKeysDialog, { props: {
+			registry, loading: false, loadFailed: false, onclose: vi.fn(), onreload: vi.fn(),
+			onadded: (key) => {
+				registry = { ...registry, keys: [...registry.keys, key] };
+				void view.rerender({ registry });
+			},
+			onremoved: (keyId) => {
+				registry = { ...registry, keys: registry.keys.filter((key) => key.key_id !== keyId) };
+				void view.rerender({ registry });
+			},
+		} });
+		return within(screen.getByRole('dialog', { name: t('keys.title') }));
+	}
+
+	it('lists the fingerprint and added time; deletes only after explaining existing reservations are unaffected', async () => {
+		mockDelete.mockResolvedValue(sshKey);
+		const dialog = openKeys();
+		const keyText = dialog.getByText(`${sshKey.key_type} ${sshKey.fingerprint}`);
+		expect(keyText.closest('li')?.querySelector('time')?.dateTime).toBe(sshKey.created_at);
+		expect(dialog.getByText(`· ${sshKey.comment}`)).toBeTruthy();
+		expect(dialog.getByRole('status').textContent).toContain(t('keys.count', { count: 1 }));
+		expect(dialog.getByRole('status').textContent).toContain(t('keys.limit', { limit: 20 }));
+		await fireEvent.click(dialog.getByRole('button', { name: t('keys.removeNamed', { key: sshKey.comment! }) }));
+		expect(dialog.getByText(t('keys.confirmRemove', { key: sshKey.comment! }))).toBeTruthy();
+		expect(mockDelete).not.toHaveBeenCalled();
+		await fireEvent.click(dialog.getByRole('button', { name: t('keys.remove') }));
+		expect(mockDelete).toHaveBeenCalledWith(`${registryPath}/${sshKey.key_id}`, 'test-token', 'test-project');
+		await waitFor(() => expect(dialog.getByRole('status').textContent).toContain(t('keys.empty')));
+	});
+
+	it('validates the pasted line, adds with an optional label, and handles the limit without losing input', async () => {
+		const added = { ...sshKey, key_id: 'b'.repeat(64), fingerprint: 'SHA256:example2', comment: 'Notebook' };
+		mockPost.mockRejectedValueOnce(new ApiError(409, 'gpu_ssh_key_limit_reached')).mockResolvedValueOnce(added);
+		const dialog = openKeys();
+		const keyText = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: t('reserve.publicKey') });
+		const add = dialog.getByRole('button', { name: t('keys.add') });
+		await fireEvent.input(keyText, { target: { value: 'not an OpenSSH public key' } });
+		await fireEvent.click(add);
+		expect(dialog.getByText(t('reserve.publicKeyInvalid'))).toBeTruthy();
+		expect(mockPost).not.toHaveBeenCalled();
+		await fireEvent.input(keyText, { target: { value: publicKeyLine } });
+		await fireEvent.input(dialog.getByRole('textbox', { name: t('keys.label') }), { target: { value: 'Notebook' } });
+		await fireEvent.click(add);
+		await dialog.findByText(t('error.gpu_ssh_key_limit_reached'));
+		expect(keyText.value).toBe(publicKeyLine);
+		expect(mockPost).toHaveBeenCalledWith(registryPath, { public_key: publicKeyLine, comment: 'Notebook' }, 'test-token', 'test-project');
+		await fireEvent.click(add);
+		expect(await dialog.findByText(`${added.key_type} ${added.fingerprint}`)).toBeTruthy();
+		expect(keyText.value).toBe('');
+		expect(dialog.getByRole('status').textContent).toContain(t('keys.count', { count: 2 }));
+	});
+});
+
+describe('Resident booking dialog', () => {
+	beforeEach(() => {
+		mockPost.mockReset();
+		mockPut.mockReset();
+	});
+
+	it('defaults to a registered key and uses its ID instead of the available Nova key pair', async () => {
+		mockPost.mockResolvedValue({});
+		const { onsaved } = openBooking(null, defaultResidentSelection(NOW + HOUR), [], [sshKey]);
+		expect(screen.getByRole<HTMLInputElement>('radio', { name: t('keys.title') }).checked).toBe(true);
+		expect(screen.getByRole<HTMLOptionElement>('option', { name: /Lab key.*SHA256:example1/ }).selected).toBe(true);
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost.mock.calls[0][0]).toBe(residentPath);
+		expect(mockPost.mock.calls[0][1]).toMatchObject({ key_id: sshKey.key_id });
+		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('key_name');
+		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('ssh_public_key');
+	});
+
+	it('waits for a saved key and sends only its ID when pasting with save enabled', async () => {
+		const { promise, resolve } = Promise.withResolvers<GpuSshKey>();
+		mockPost.mockReturnValueOnce(promise).mockResolvedValueOnce({});
+		const { onsaved, onkeyregistered } = openBooking(null, defaultResidentSelection(NOW + HOUR));
+		await fireEvent.click(screen.getByRole('radio', { name: t('reserve.pastedKey') }));
+		expect(screen.getByRole<HTMLInputElement>('checkbox', { name: t('keys.savePasted') }).checked).toBe(true);
+		await fireEvent.input(screen.getByRole('textbox', { name: t('reserve.publicKey') }), { target: { value: publicKeyLine } });
+		await fireEvent.click(saveButton());
+		expect(mockPost.mock.calls).toEqual([[registryPath, { public_key: publicKeyLine }, 'test-token', 'test-project']]);
+		resolve(sshKey);
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(onkeyregistered).toHaveBeenCalledWith(sshKey);
+		expect(mockPost.mock.calls[1][0]).toBe(residentPath);
+		expect(mockPost.mock.calls[1][1]).toMatchObject({ key_id: sshKey.key_id });
+		expect(mockPost.mock.calls[1][1]).not.toHaveProperty('ssh_public_key');
+	});
+
+	it('keeps the booking unsaved after a registry failure unless the user explicitly opts out of saving the key', async () => {
+		mockPost.mockRejectedValueOnce(new ApiError(409, 'gpu_ssh_key_limit_reached')).mockResolvedValueOnce({});
+		const { onsaved } = openBooking(null, defaultResidentSelection(NOW + HOUR));
+		await fireEvent.click(screen.getByRole('radio', { name: t('reserve.pastedKey') }));
+		await fireEvent.input(screen.getByRole('textbox', { name: t('reserve.publicKey') }), { target: { value: publicKeyLine } });
+		await fireEvent.click(saveButton());
+		await screen.findByText(t('error.gpu_ssh_key_limit_reached'));
+		expect(mockPost).toHaveBeenCalledTimes(1);
+		expect(onsaved).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('checkbox', { name: t('keys.savePasted') }));
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost.mock.calls[1][0]).toBe(residentPath);
+		expect(mockPost.mock.calls[1][1]).toMatchObject({ ssh_public_key: publicKeyLine });
+	});
+
+	it('prepares quick durations up to the backend limit and rejects a longer manual window', async () => {
+		const draft = defaultResidentSelection(NOW);
+		openBooking(null, draft);
+		const maxHours = MAX_RESERVATION_MS / HOUR;
+		const quick = within(screen.getByRole('group', { name: t('reserve.quickDuration') }));
+		await fireEvent.click(quick.getByRole('button', { name: t('reserve.hours', { hours: maxHours }) }));
+		expect(Date.parse(fromLocalDateTime(endInput().value)!) - Date.parse(fromLocalDateTime(startInput().value)!)).toBe(MAX_RESERVATION_MS);
+		expect(saveButton().disabled).toBe(false);
+		await fireEvent.input(endInput(), { target: { value: toLocalDateTime(new Date(draft.start + MAX_RESERVATION_MS + HOUR).toISOString()) } });
+		expect(screen.getByText(t('reserve.maxDuration', { hours: maxHours }))).toBeTruthy();
+		expect(saveButton().disabled).toBe(true);
+		await fireEvent.input(endInput(), { target: { value: startInput().value } });
+		expect(screen.getByText(t('reserve.endAfterStart'))).toBeTruthy();
+		expect(saveButton().disabled).toBe(true);
+	});
+
+	it('retries an unchanged booking with the same reservation ID and idempotency key', async () => {
+		mockPost.mockRejectedValueOnce(new ApiError(503, 'gpu_reservation_storage_unavailable')).mockResolvedValueOnce({});
+		const { onsaved } = openBooking(null, { ...defaultResidentSelection(NOW + HOUR), residentId: 'lane-2' });
+		await fireEvent.click(saveButton());
+		await screen.findByText(t('error.gpu_reservation_storage_unavailable'));
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		const [path, body, token, project, options] = mockPost.mock.calls[0];
+		expect(path).toBe('/api/v1/gpu-reservations/resident');
+		expect(body.reservation_id).toMatch(/^[a-f0-9-]{36}$/);
+		expect(options).toEqual({ idempotencyKey: body.reservation_id });
+		expect(mockPost.mock.calls[1]).toEqual([path, body, token, project, options]);
+	});
+
+	it('allows a future owner to edit or cancel and saves against the opened revision', async () => {
+		mockPut.mockResolvedValue({});
+		const editing = reservation({ status: 'scheduled', starts_at: iso(2 * HOUR), ends_at: iso(3 * HOUR), instance_id: null });
+		const { onsaved } = openBooking(editing, undefined, [editing]);
+		expect(screen.getByRole('dialog', { name: t('reserve.editTitle') })).toBeTruthy();
+		expect(startInput().disabled).toBe(false);
+		expect(endInput().disabled).toBe(false);
+		expect(screen.getByRole('button', { name: t('reserve.cancelBooking') })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: t('reserve.finishNow') })).toBeNull();
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPut).toHaveBeenCalledWith(`/api/v1/gpu-reservations/resident/${editing.reservation_id}`, {
+			revision: editing.revision, starts_at: editing.starts_at, ends_at: editing.ends_at, key_name: 'research-key',
+		}, 'test-token', 'test-project');
+	});
+
+	it('locks a running reservation and finishes it only after confirmation', async () => {
+		mockPost.mockResolvedValue({});
+		const editing = reservation();
+		const { onsaved } = openBooking(editing);
+		expect(startInput().disabled).toBe(true);
+		expect(endInput().disabled).toBe(true);
+		expect(screen.queryByRole('button', { name: ti('gpuReservation.save') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('reserve.cancelBooking') })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: t('reserve.finishNow') }));
+		expect(mockPost).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost).toHaveBeenCalledWith(`/api/v1/gpu-reservations/${editing.reservation_id}/finish`, {}, 'test-token', 'test-project');
+	});
+
+	it('makes an ended reservation read-only even before the next worker update', () => {
+		openBooking(reservation({ ends_at: iso(-60_000) }));
+		expect(startInput().disabled).toBe(true);
+		expect(endInput().disabled).toBe(true);
+		expect(screen.queryByRole('button', { name: t('reserve.finishNow') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('reserve.cancelBooking') })).toBeNull();
+		expect(screen.queryByRole('button', { name: ti('gpuReservation.save') })).toBeNull();
+		expect(screen.getByText(t('access.phaseEnded'))).toBeTruthy();
+	});
+
+	it('shows no owner access block or mutations on someone else’s reservation', () => {
+		openBooking(reservation({ can_manage: false, revision: null }));
+		expect(startInput().disabled).toBe(true);
+		expect(screen.queryByRole('heading', { name: t('access.title') })).toBeNull();
+		expect(screen.queryByText('203.0.113.7')).toBeNull();
+		expect(screen.queryByRole('button', { name: t('reserve.finishNow') })).toBeNull();
+	});
+
+	it('copies the external SSH address and account inside the modal without a secure clipboard', async () => {
+		vi.stubGlobal('isSecureContext', false);
+		const copied: string[] = [];
+		const execCommand = vi.fn((_command: string) => {
+			const selected = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
+			expect(selected.selectionEnd).toBe(selected.value.length);
+			copied.push(selected.value);
+			return true;
+		});
+		const original = Object.getOwnPropertyDescriptor(document, 'execCommand');
+		Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+		try {
+			openBooking(reservation());
+			const dialog = within(screen.getByRole('dialog', { name: t('reserve.editTitle') }));
+			expect(dialog.getByText(t('access.phaseActive'))).toBeTruthy();
+			expect(dialog.getByText(t('access.externalIp')).nextElementSibling?.textContent).toBe('203.0.113.7');
+			expect(dialog.getByText(t('access.internalIp')).nextElementSibling?.textContent).toBe(t('access.notReported'));
+			expect(dialog.getByText(t('access.registeredKey'))).toBeTruthy();
+			await fireEvent.click(dialog.getByRole('button', { name: t('access.copyAccount') }));
+			await fireEvent.click(dialog.getByRole('button', { name: t('access.copy') }));
+			expect(execCommand.mock.calls).toEqual([['copy'], ['copy']]);
+			expect(copied).toEqual(['alice', 'ssh alice@203.0.113.7']);
+			expect(dialog.getByRole('status').textContent).toContain(t('access.copied'));
+			expect(document.querySelector('[role="dialog"] textarea')).toBeNull();
+		} finally {
+			if (original) Object.defineProperty(document, 'execCommand', original);
+			else Reflect.deleteProperty(document, 'execCommand');
+			vi.unstubAllGlobals();
+		}
 	});
 });
 
@@ -147,12 +455,17 @@ describe('GpuAccessPanel', () => {
 	const writeText = vi.fn();
 	beforeEach(() => {
 		writeText.mockReset();
+		vi.stubGlobal('isSecureContext', true);
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		Reflect.deleteProperty(navigator, 'clipboard');
 	});
 
 	it('gives the owner a ready-to-run SSH command and confirms the copy', async () => {
 		writeText.mockResolvedValue(undefined);
-		render(GpuAccessPanel, { props: { reservation: reservation(), laneName: 'gpu-a', statusLabel: label, onclose: vi.fn() } });
+		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label } });
 		expect(screen.getByText('ssh alice@203.0.113.7')).toBeTruthy();
 		expect(screen.getByText(t('access.active'))).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: t('access.copy') }));
@@ -161,39 +474,18 @@ describe('GpuAccessPanel', () => {
 	});
 
 	it('tells the owner to copy by hand when the clipboard is refused', async () => {
-		writeText.mockImplementation(async () => {
-			throw new Error('denied');
-		});
-		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label, onclose: vi.fn() } });
+		writeText.mockRejectedValue(new Error('denied'));
+		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label } });
 		await fireEvent.click(screen.getByRole('button', { name: t('access.copy') }));
 		await waitFor(() => expect(screen.getByRole('status').textContent).toContain(t('access.copyFailed')));
 	});
 
-	it('shows nobody else the command, account or address', () => {
+	it('explains an upcoming grant and does not claim a connection when the host is unavailable', () => {
 		render(GpuAccessPanel, {
-			props: { reservation: reservation({ can_manage: false, access: null, status: 'reserved' }), statusLabel: label, onclose: vi.fn() },
+			props: { reservation: reservation({ status: 'scheduled', starts_at: iso(HOUR), ends_at: iso(3 * HOUR), access: null }), statusLabel: label },
 		});
-		expect(screen.getByText(t('access.otherUser'))).toBeTruthy();
-		expect(document.body.textContent).not.toContain('203.0.113.7');
-		expect(screen.queryByRole('button', { name: t('access.copy') })).toBeNull();
-	});
-
-	it('explains the upcoming grant before the reservation starts and the ended state after it', () => {
-		const upcoming = render(GpuAccessPanel, {
-			props: { reservation: reservation({ status: 'scheduled', starts_at: iso(HOUR), ends_at: iso(3 * HOUR) }), statusLabel: label, onclose: vi.fn() },
-		});
+		expect(screen.getByText(t('access.phaseScheduled'))).toBeTruthy();
 		expect(screen.getByText(t('access.scheduled'))).toBeTruthy();
-		upcoming.unmount();
-		render(GpuAccessPanel, {
-			props: { reservation: reservation({ status: 'completed', ends_at: iso(-60_000) }), statusLabel: label, onclose: vi.fn() },
-		});
-		expect(screen.getByText(t('access.ended'))).toBeTruthy();
-	});
-
-	it('does not claim a connection when the floating IP is not ready', () => {
-		render(GpuAccessPanel, {
-			props: { reservation: reservation({ mode: 'on_demand', status: 'waiting_capacity', access: null }), statusLabel: label, onclose: vi.fn() },
-		});
 		expect(screen.getByText(t('access.noHost'))).toBeTruthy();
 	});
 });
