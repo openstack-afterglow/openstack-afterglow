@@ -2379,9 +2379,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e21229e7ad800034ec06f19075d4d15ff81d4038fb37ca960940f44cdc3cafd6",
-  "reviewed_at": "2026-12-09T05:29:57Z",
-  "summary": "Add --models allow-list to the gated GPU flavor audio-alias tool"
+  "source_sha256": "0152de7143f4e11dfb81733490dd741e7df85b86299e8b6a15b5a459ad6d4661",
+  "reviewed_at": "2026-12-09T07:39:47Z",
+  "summary": "GPU reservation resident mode: domain mode selection, resident VM lanes with Nova-metadata SSH grants and in-VM agent, floating IP and owner-only ssh command, resident timeline with GPU metrics, migration 113"
 }
 ```
 <!-- architecture-review:end -->

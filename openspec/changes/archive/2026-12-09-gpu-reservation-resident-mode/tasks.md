@@ -7,4 +7,4 @@
 - [x] Add resident time-series API and responsive timeline, access panel, manager mode and resident panels, localized error codes and nine locale catalogs.
 - [x] Add pytest for lane exclusivity, mode switching, grant/revoke/handover, agent behavior and HTTP wiring; add Vitest for the timeline, access panel, mode panel, validators and error localization; run synthetic browser QA.
 - [x] Update `ARCHITECTURE.md`, `docs/user-guide.md`, `CHANGELOG.md`; run architecture stamp/check.
-- [ ] Commit only after `npm run test:gate` is green. It stops in this checkout at failures that reproduce on clean HEAD with the same local config (installer and local-services JS suites, `test_host_health`, `test_site_branding`), plus `IamProjects.test.ts` in an IAM area that has uncommitted changes not made for this feature.
+- [x] Commit to `dev` with the existing local-config test failures (installer and local-services JS suites, `test_host_health`, `test_site_branding`) recorded in the commit message, as the user approved; the full gate stays red until those are fixed.
