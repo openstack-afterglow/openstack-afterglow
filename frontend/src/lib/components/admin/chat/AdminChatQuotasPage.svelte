@@ -29,6 +29,7 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import Pagination from '$lib/components/ui/Pagination.svelte';
+	import ProgressTrack from '$lib/components/ui/ProgressTrack.svelte';
 	import TextInput from '$lib/components/ui/TextInput.svelte';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -101,8 +102,21 @@
 		return row.quota?.monthly_credit_limit ?? quotaList.default_monthly_credit_limit;
 	}
 
+	function weeklyLimit(row: QuotaRow): string | null {
+		return row.quota?.weekly_credit_limit ?? quotaList.default_weekly_credit_limit;
+	}
+
+	function usagePercent(used: string | undefined, limit: string | null): number | null {
+		if (limit === null || !(Number(limit) > 0)) return null;
+		return Math.round((Number(used ?? '0') / Number(limit)) * 100);
+	}
+
+	function usageTone(percent: number): 'accent' | 'warm' | 'danger' {
+		return percent >= 100 ? 'danger' : percent >= 80 ? 'warm' : 'accent';
+	}
+
 	function weeklyLabel(row: QuotaRow): string {
-		const weekly = row.quota?.weekly_credit_limit ?? quotaList.default_weekly_credit_limit;
+		const weekly = weeklyLimit(row);
 		if (weekly !== null && Number(weekly) > 0) return formatCredit(weekly);
 		return monthlyLimit(row) !== null ? t('adminQuotas.weeklyWithinMonthly') : t('adminQuotas.unlimited');
 	}
@@ -389,6 +403,13 @@
 								<button type="button" class="tabular-nums text-[var(--color-accent)] hover:underline" onclick={() => (usageRow = row)} aria-label={t('adminQuotas.viewMonthlyUsage', { name: row.user.name })}>
 									{formatCredit(row.quota?.month_credited_cost ?? '0', '0')}
 								</button>
+								{#if usagePercent(row.quota?.month_credited_cost, monthlyLimit(row)) !== null}
+									{@const percent = usagePercent(row.quota?.month_credited_cost, monthlyLimit(row))!}
+									<div class="mt-1 flex items-center gap-2">
+										<ProgressTrack value={percent} tone={usageTone(percent)} size="xs" label={t('adminQuotas.monthlyUsage')} valueText={`${percent}%`} />
+										<span class="shrink-0 text-xs tabular-nums text-[var(--color-ink-3)]">{percent}%</span>
+									</div>
+								{/if}
 							</td>
 							<td data-label={t('adminQuotas.weeklyLimit')}>
 								<div class="flex items-center gap-2">
@@ -400,6 +421,13 @@
 								<button type="button" class="tabular-nums text-[var(--color-accent)] hover:underline" onclick={() => (usageRow = row)} aria-label={t('adminQuotas.viewWeeklyUsage', { name: row.user.name })}>
 									{formatCredit(row.quota?.week_credited_cost ?? '0', '0')}
 								</button>
+								{#if usagePercent(row.quota?.week_credited_cost, weeklyLimit(row)) !== null}
+									{@const percent = usagePercent(row.quota?.week_credited_cost, weeklyLimit(row))!}
+									<div class="mt-1 flex items-center gap-2">
+										<ProgressTrack value={percent} tone={usageTone(percent)} size="xs" label={t('adminQuotas.weeklyUsage')} valueText={`${percent}%`} />
+										<span class="shrink-0 text-xs tabular-nums text-[var(--color-ink-3)]">{percent}%</span>
+									</div>
+								{/if}
 							</td>
 							<td class="actions-cell" data-label={t('adminQuotas.actions')}>
 								<div class="flex flex-wrap gap-2">
