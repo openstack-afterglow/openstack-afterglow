@@ -106,6 +106,11 @@
 		return row.quota?.weekly_credit_limit ?? quotaList.default_weekly_credit_limit;
 	}
 
+	/** Lumen enforces the weekly limit on the user's own wallet only; domain-pool spend counts toward the monthly limit alone. */
+	function weeklyLimitedUsage(row: QuotaRow): string | undefined {
+		return row.quota?.week_wallet_credited_cost ?? row.quota?.week_credited_cost;
+	}
+
 	function usagePercent(used: string | undefined, limit: string | null): number | null {
 		if (limit === null || !(Number(limit) > 0)) return null;
 		return Math.round((Number(used ?? '0') / Number(limit)) * 100);
@@ -431,8 +436,8 @@
 								<button type="button" class="tabular-nums text-[var(--color-accent)] hover:underline" onclick={() => (usageRow = row)} aria-label={t('adminQuotas.viewWeeklyUsage', { name: row.user.name })}>
 									{formatCredit(row.quota?.week_credited_cost ?? '0', '0')}
 								</button>
-								{#if usagePercent(row.quota?.week_credited_cost, weeklyLimit(row)) !== null}
-									{@const percent = usagePercent(row.quota?.week_credited_cost, weeklyLimit(row))!}
+								{#if usagePercent(weeklyLimitedUsage(row), weeklyLimit(row)) !== null}
+									{@const percent = usagePercent(weeklyLimitedUsage(row), weeklyLimit(row))!}
 									<div class="mt-1 flex items-center gap-2">
 										<ProgressTrack value={percent} tone={usageTone(percent)} size="xs" label={t('adminQuotas.weeklyUsage')} valueText={`${percent}%`} />
 										<span class="shrink-0 text-xs tabular-nums text-[var(--color-ink-3)]">{percent}%</span>

@@ -224,6 +224,17 @@ describe('admin user quota page', () => {
 		expect(within(bob).queryByRole('progressbar', { name: '이번 주 사용' })).toBeNull();
 	});
 
+	it('measures the weekly limit against wallet-paid usage only, as Lumen enforces it', async () => {
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path.startsWith('/api/v1/admin/users?')
+			? users : { ...quotaList, items: [{ ...quota, weekly_credit_limit: '1000', weekly_limit_source: 'user', month_credited_cost: '1600', week_credited_cost: '1500',
+				month_wallet_credited_cost: '500', month_domain_credited_cost: '1100', week_wallet_credited_cost: '400', week_domain_credited_cost: '1100' }] }));
+		render(QuotaPage, { domainId: 'tenant-a' });
+		const alice = (await screen.findByText('alice')).closest('tr')!;
+		// 1,500 credits in total exceed the 1,000 weekly limit, but only the 400 wallet-paid ones count against it.
+		expect(within(alice).getByRole('progressbar', { name: '이번 주 사용' }).getAttribute('aria-valuenow')).toBe('40');
+		expect(within(alice).getByText('지갑 400 · 도메인 풀 1,100')).toBeTruthy();
+	});
+
 	it('preserves the default monthly cap when only the weekly limit is edited', async () => {
 		render(QuotaPage, { domainId: 'tenant-a' });
 
