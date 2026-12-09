@@ -156,6 +156,8 @@ Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승
 
 Afterglow 1.36.0은 minor release다. 관리자 채팅 모델 추천 설정(순서·기본 모델·같은 그룹 fallback)과 추천 순서를 쓰는 모델 선택기·fallback 실행 기록, 사용자 쿼터 화면의 한도 대비 사용률·지갑/도메인 풀 결제 분할을 게시한다. 모두 Lumen 0.6.22(추가형 migration 041)가 제공하는 API에 의존하며 Afterglow BFF·migration·저장소 구조는 변하지 않는다. Lumen 0.6.22를 먼저 배포해야 한다.
 
+Afterglow 1.36.2는 patch release다. GPU 예약의 상주 인스턴스 관리를 도메인 매니저에게만 보이고, 상주 인스턴스를 프로젝트별 사양(VM 생성과 같은 사양 선택)으로 만들며, 타임라인에서 시작하는 예약 창·사용자별 SSH 키 저장소(migration 114)·예약 메모(migration 115)·상주 예약자 이름 표시를 추가한다. VM 생성 실패의 Nova `fault` 상세와 생성 마법사 검토 단계의 요청 사전 준비도 포함한다. 두 migration은 추가형이며 새 API보다 먼저 적용해야 한다.
+
 Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
 
 Afterglow 1.35.4는 patch release다. 읽기 전용(GET/HEAD) 관리자 요청의 `require_admin`이 같은 요청의 인증 단계가 읽은 계정·도메인·프로젝트 권한 provenance를 다시 읽지 않고(native token 교환과 exact system:all grant는 별도 fresh operation으로 항상 재확인, 변경 요청·직접 호출은 기존 fresh guard 유지), 관리자 의존성의 admin-project 연결이 요청마다 password 로그인을 하지 않고 공유 서비스 token을 재사용한다. 요청 간 권한 cache는 없다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
@@ -2410,9 +2412,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5ca8b2ceea05b44d18d580eb87f07f0c17eaf68d0375703b26248e552ab052ec",
-  "reviewed_at": "2026-12-09T18:48:15Z",
-  "summary": "Archive gpu-resident-manager-ux OpenSpec change after merge"
+  "source_sha256": "49fda974423b81338d4c939bba0983f004c70aa70716da877136c2289ba38e7f",
+  "reviewed_at": "2026-12-09T18:51:14Z",
+  "summary": "Afterglow 1.36.2 patch release metadata and OpenSpec release change; migrations 114/115 additive"
 }
 ```
 <!-- architecture-review:end -->

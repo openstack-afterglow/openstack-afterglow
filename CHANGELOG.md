@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.36.2] - 2026-12-09 (UTC)
+
 ### Added
 
 - GPU 예약: 예약 방식 선택과 상주 인스턴스 관리는 도메인 매니저에게만 보입니다. 상주 인스턴스를 만들 때 실행할 프로젝트를 고르고, VM 생성과 같은 방식으로 GPU·vCPU·RAM·디스크·이미지를 정하며, 목록에서 프로젝트·사양·상태·IP를 확인하고 제거합니다.
@@ -24,6 +26,15 @@
 - For system administrators, a failed VM create now shows the Nova `fault` message instead of `Server:… transitioned to failure state ERROR`. The server is re-read up to three times because Nova can record the fault just after the ERROR state, and HTML error pages such as a 502 are reduced to one plain line. When Nova recorded no fault, the message says so and includes the server ID. The non-administrator message is unchanged.
 - VM 생성 마법사에서 `생성`을 누른 뒤 요청이 시작되기까지의 대기를 줄였습니다. 검토 단계에 들어갈 때와 그 단계에 머무는 동안 약 12초마다 flavor 용량을 백그라운드로 읽어 두고, 마지막 성공 조회가 20초 이내면 제출 때 다시 읽지 않습니다(운영 측정: 이 조회가 4.5–5.3초, 클릭마다 직렬). 이전 갱신이 실패했거나 사용자가 다른 단계에서 돌아와 조회가 오래됐다면 제출 때 예전처럼 다시 읽습니다. 서버의 최종 용량 확인은 그대로입니다. 생성 요청 처리에서는 이름·GitHub 확인과 flavor 목록 조회를 동시에 실행합니다.
 - Starting a VM from the wizard now waits less before the request begins. On entering the review step, and about every 12 seconds while the user stays on it, flavor capacity is read in the background; submit skips the re-read when the last successful read is under 20 seconds old (measured in production: that read takes 4.5–5.3 s and ran serially on every click). After a failed refresh, or when the last read is older than that, submit re-reads as before. The server's final capacity admission is unchanged. The create request now runs the name/GitHub check and the flavor list read at the same time.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration `114_gpu_user_ssh_keys`(새 테이블 `gpu_user_ssh_keys`)와 `115_gpu_reservation_note`(`gpu_reservations.note` 컬럼)가 추가되었습니다. 둘 다 추가형이며 새 API보다 먼저 적용해야 합니다. / Afterglow migrations `114_gpu_user_ssh_keys` (new table `gpu_user_ssh_keys`) and `115_gpu_reservation_note` (column `gpu_reservations.note`) are added. Both are additive and must be applied before the new API.
 
 ## [1.36.1] - 2026-12-10 (UTC)
 
