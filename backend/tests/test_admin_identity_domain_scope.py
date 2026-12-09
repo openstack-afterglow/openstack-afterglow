@@ -549,7 +549,7 @@ async def test_personal_member_admin_reads_use_independent_verified_executor(exe
     keystone._is_system_admin.assert_called_once_with("operator", operation=operation)
     assert domain_scope.domain_context.call_args.kwargs["operation"] is operation
     assert operation.reads == {} and operation.subjects == {}
-    keystone.get_admin_project_connection.assert_called_once_with()
+    keystone.get_admin_project_connection.assert_called_once_with(shared_token=True)
     native.close.assert_called_once_with()
     assert actor["roles"] == ["member"]
     assert actor["connection_project_id"] == "personal-project"
@@ -600,7 +600,7 @@ async def test_verified_executor_preserves_selected_domain_and_object_rejections
         response = await http.get("/api/v1/admin" + path, params={"domain_id": domain})
     assert response.status_code == status
     assert response.json()["detail"] == detail
-    keystone.get_admin_project_connection.assert_called_once_with()
+    keystone.get_admin_project_connection.assert_called_once_with(shared_token=True)
     native.close.assert_called_once_with()
     native.identity.users.assert_not_called()
     native.identity.group_users.assert_not_called()
@@ -697,7 +697,7 @@ async def test_cross_identity_membership_writes_use_executor_and_target_domain_a
         response = await http.request(method, "/api/v1/admin" + path, params=DOMAIN, json=body)
     assert response.status_code == (204 if path.startswith("/groups/") else 200), response.text
     change.assert_awaited_once_with(native, actor, *args, **kwargs)
-    keystone.get_admin_project_connection.assert_called_once_with()
+    keystone.get_admin_project_connection.assert_called_once_with(shared_token=True)
     native.close.assert_called_once_with()
     assert native._afterglow_authenticated_project_id == "configured-executor-project"
     assert actor["roles"] == ["member"]
@@ -715,7 +715,7 @@ async def test_selected_project_quota_uses_same_verified_executor_for_boundary_a
     assert response.status_code == 200
     read.assert_awaited_once_with(native, "p1")
     native.identity.get_project.assert_called_once_with("p1")
-    keystone.get_admin_project_connection.assert_called_once_with()
+    keystone.get_admin_project_connection.assert_called_once_with(shared_token=True)
     native.close.assert_called_once_with()
 
 

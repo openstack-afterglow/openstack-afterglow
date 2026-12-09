@@ -770,13 +770,35 @@ def get_cloud_shell_project_connection() -> openstack.connection.Connection:
     return conn
 
 
-def get_admin_project_connection() -> openstack.connection.Connection:
+def get_admin_project_connection(*, shared_token: bool = False) -> openstack.connection.Connection:
     """afterglow admin 크리덴셜로 admin 프로젝트에 스코프된 연결.
 
     Barbican project-quotas 등 admin 프로젝트 스코프가 필요한 cross-project 관리 API에 사용.
     사용자의 현재 프로젝트 선택과 무관하게 항상 admin 프로젝트로 스코프됨.
+
+    ``shared_token`` reuses the process-wide service AccessInfo (the one ``_get_admin_ks_client``
+    renews single-flight) instead of a new password login, which costs Keystone hundreds of
+    milliseconds per call. It is the same service credential and scope, never a user's.
     """
     settings = get_settings()
+    if shared_token:
+        import openstack
+
+        session = native_transport.create_session(
+            auth=_SharedServiceAuth(_service_token_cache(settings)), timeout=30, verify=settings.ssl_verify
+        )
+        try:
+            return openstack.connection.Connection(
+                session=session,
+                region_name=settings.os_region_name,
+                interface=settings.os_interface,
+                api_timeout=30,
+                verify=settings.ssl_verify,
+                **_owned_service_connection_options(settings),
+            )
+        except BaseException:
+            session.session.close()
+            raise
     return native_transport.connect(
         load_envvars=False,
         load_yaml_config=False,

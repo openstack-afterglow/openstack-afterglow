@@ -782,7 +782,7 @@ async def test_personal_admin_uses_explicit_project_executor_without_changing_wo
     provider = project_policy_provider
     executor = provider.connect(mutate=(lambda token: token.pop("is_admin_project")) if omit_legacy_marker else None)
     created = []
-    monkeypatch.setattr(keystone, "get_admin_project_connection", lambda: executor)
+    monkeypatch.setattr(keystone, "get_admin_project_connection", lambda **_: executor)
 
     def create(token, project, **kwargs):
         created.append((token, project, kwargs))
@@ -914,7 +914,7 @@ async def test_admin_provider_rejects_invalid_native_executor_before_inventory(
     tokens = await login(client, "manager", select_organization=False)
     provider = project_policy_provider
     connection = provider.connect(**native)
-    monkeypatch.setattr(keystone, "get_admin_project_connection", lambda: connection)
+    monkeypatch.setattr(keystone, "get_admin_project_connection", lambda **_: connection)
     async with AsyncClient(transport=ASGITransport(app=provider_admin_application()), base_url="http://test") as admin:
         result = await admin.get(
             "/api/v1/admin/provider-inventory", headers={"Authorization": f"Bearer {tokens['token']}"}
@@ -940,7 +940,7 @@ async def test_admin_provider_requires_live_caller_authority_before_executor_aut
     provider = project_policy_provider
     created = []
 
-    def executor():
+    def executor(**_):
         created.append(True)
         return provider.connect()
 
@@ -985,7 +985,7 @@ async def test_admin_provider_closes_executor_once_on_native_failure(
     else:
         # The dependency is valid; provider policy failure must still finalize it.
         provider.claims["native-executor-0"]["roles"] = [{"id": "member", "name": "member"}]
-    monkeypatch.setattr(keystone, "get_admin_project_connection", lambda: connection)
+    monkeypatch.setattr(keystone, "get_admin_project_connection", lambda **_: connection)
     transport = ASGITransport(app=provider_admin_application(), raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as admin:
         result = await admin.get(

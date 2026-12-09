@@ -137,11 +137,14 @@ async def get_native_operation(request: Request):
     )
     if share:
         request.state._authority_operation = operation
+    request.state._guard_operation = operation
     try:
         yield operation
     finally:
         request.state._authority_operation = None
         request.state._authority_owner = None
+        request.state._guard_operation = None
+        request.state._guard_principal = None
         try:
             await operation.run(operation.close)
         except Exception as exc:
@@ -151,6 +154,20 @@ async def get_native_operation(request: Request):
             _logger.warning(
                 "Native request operation cleanup failed", exc_info=(RuntimeError, safe_error, exc.__traceback__)
             )
+
+
+def _read_guard_operation(request, token_info: dict):
+    """The request's own authentication operation, for a read-only admin guard only.
+
+    Requires the exact principal dict this request's authentication produced, so a
+    mutation, a direct guard call, or a principal already proven by a live guard keeps
+    the fully fresh guard.
+    """
+    if request is None or request.method not in ("GET", "HEAD"):
+        return None
+    if getattr(request.state, "_guard_principal", None) is not token_info:
+        return None
+    return getattr(request.state, "_guard_operation", None)
 
 
 def request_native_operation(request: Request, token_info: dict):
@@ -628,6 +645,13 @@ async def resolve_token_info(
                     operation.invalidate()
                 request.state._authority_owner = _domain_metadata_owner(info)
             request.state.token_info = info
+            if (
+                operation is not None
+                and request.method in ("GET", "HEAD")
+                and getattr(request.state, "_guard_operation", None) is operation
+                and info.get("_live_system_admin") is not True
+            ):
+                request.state._guard_principal = info
             return info
         except HTTPException:
             raise
@@ -639,7 +663,7 @@ async def resolve_token_info(
     raise HTTPException(status_code=401, detail="Authorization Bearer 토큰이 필요합니다")
 
 
-async def require_admin(token_info: dict = Depends(get_token_info)) -> dict:
+async def require_admin(token_info: dict = Depends(get_token_info), request: Request = None) -> dict:
     """Never let a cached grant authorize a persistent administrative mutation."""
     from keystoneauth1.exceptions.http import Unauthorized
 
@@ -654,11 +678,10 @@ async def require_admin(token_info: dict = Depends(get_token_info)) -> dict:
     try:
         from app.services.native_operation import NativeOperation
 
-        # A new guard gets fresh native authority; only its own duplicate reads
-        # and service authentication share the short-lived operation.
-        async with NativeOperation() as operation:
+        project_id = token_info.get("connection_project_id", token_info.get("project_id", ""))
+
+        async def verify(operation):
             context = await operation.run(domain_context, user_id, domain_id, operation=operation)
-            project_id = token_info.get("connection_project_id", token_info.get("project_id", ""))
             native = await operation.run(
                 keystone.validate_token, token_info["token"], project_id=project_id, operation=operation
             )
@@ -671,8 +694,25 @@ async def require_admin(token_info: dict = Depends(get_token_info)) -> dict:
                 identity_domain_id=token_info["identity_domain_id"],
                 operation=operation,
             )
-            if not await operation.run(keystone._is_system_admin, user_id, operation=operation):
-                raise HTTPException(status_code=403, detail=denied)
+            return context, native
+
+        shared = _read_guard_operation(request, token_info)
+        if shared is not None:
+            # Read-only request: the directory provenance (domain/project membership, manager
+            # sets) that this same request's authentication just read is not read again. The
+            # token exchange and the system:all grant below are always live, so a revoked
+            # token or administrator grant is still refused.
+            context, native = await verify(shared)
+            async with NativeOperation() as fresh:
+                if not await fresh.run(keystone._is_system_admin, user_id, operation=fresh):
+                    raise HTTPException(status_code=403, detail=denied)
+        else:
+            # A new guard gets fresh native authority; only its own duplicate reads
+            # and service authentication share the short-lived operation.
+            async with NativeOperation() as operation:
+                context, native = await verify(operation)
+                if not await operation.run(keystone._is_system_admin, user_id, operation=operation):
+                    raise HTTPException(status_code=403, detail=denied)
     except Unauthorized as exc:
         raise HTTPException(status_code=401, detail="Native administrator session is invalid; log in again") from exc
     except HTTPException:
@@ -902,7 +942,7 @@ async def get_admin_os_conn(
     conn = None
     try:
         try:
-            conn = await asyncio.to_thread(keystone.get_admin_project_connection)
+            conn = await asyncio.to_thread(keystone.get_admin_project_connection, shared_token=True)
             access = await asyncio.to_thread(conn.session.auth.get_access, conn.session)
             project_id = access.project_id
             token = access.auth_token

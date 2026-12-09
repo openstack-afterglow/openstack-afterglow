@@ -7,6 +7,20 @@
 
 ## [Unreleased]
 
+## [1.35.4] - 2026-12-09 (UTC)
+
+### Changed
+
+- 관리자 페이지의 읽기 요청(GET/HEAD)이 인증 단계에서 이미 읽은 계정·도메인·프로젝트 권한 정보를 관리자 guard에서 다시 읽지 않습니다. Native token 교환과 system:all 관리자 권한은 여전히 매번 새로 읽어, 철회된 token이나 관리자 권한은 같은 요청 안에서도 거부됩니다. 변경 요청(POST/PUT/PATCH/DELETE)은 기존과 같이 모든 권한을 새로 읽습니다. 관리자 요청의 Keystone 조회가 대략 절반으로 줄어 관리자 화면 로딩이 빨라집니다.
+- 관리자 요청이 admin 프로젝트 연결을 만들 때 요청마다 서비스 계정 password 로그인을 하지 않고, 이미 공유 중인 서비스 계정 token을 재사용합니다(사용자 token이 아니며 만료 전 갱신, 거부 시 한 번만 교체).
+- Admin read requests (GET/HEAD) no longer re-read the account, domain and project authority that authentication already read in the same request. The native token exchange and the system:all administrator grant are still read fresh every time, so a revoked token or administrator grant is refused even within the same request. Mutating requests (POST/PUT/PATCH/DELETE) still re-read all authority. Roughly half of the Keystone reads of an admin request disappear, which speeds up admin pages.
+- Admin requests no longer perform a service-account password login for their admin-project connection; they reuse the service token that is already shared (never a user's token; renewed before expiry and replaced once when rejected).
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
 ## [1.35.3] - 2026-12-09 (UTC)
 
 ### Fixed

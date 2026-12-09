@@ -172,7 +172,7 @@ async def test_admin_instance_status_uses_fixed_executor_and_skips_full_detail(
         "status": "ACTIVE",
         "task_state": "migrating",
     }
-    executor.assert_called_once_with()
+    executor.assert_called_once_with(shared_token=True)
     mock_conn.close.assert_called_once_with()
     assert mock_conn._afterglow_project_id == "test-project-123"
     assert mock_conn._afterglow_authenticated_project_id == "fixed-admin-executor"

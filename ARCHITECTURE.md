@@ -153,6 +153,8 @@ API/standalone worker는 `utils/structured_logging.py`의 public `JSONFormatter/
 
 Afterglow 1.33.0은 인스턴스 운영 정보·전환 조회·사용 기간 승인 변경을 발행한다. 사용 기간 승인 API의 신규 writer에는 SQL111의 additive `approval` 열이 필요하며 구형 도메인 검토 writer와 새 시스템 검토 writer의 혼용은 지원하지 않는다. 복구 지점·schema 선행 조건과 기존 Kolla 운영 경계는 [배포 가이드](docs/deployment.md#인스턴스-사용-일정-운영-source-only)를 따른다. 이 항목은 운영 배포 결과가 아니다.
 
+Afterglow 1.35.4는 patch release다. 읽기 전용(GET/HEAD) 관리자 요청의 `require_admin`이 같은 요청의 인증 단계가 읽은 계정·도메인·프로젝트 권한 provenance를 다시 읽지 않고(native token 교환과 exact system:all grant는 별도 fresh operation으로 항상 재확인, 변경 요청·직접 호출은 기존 fresh guard 유지), 관리자 의존성의 admin-project 연결이 요청마다 password 로그인을 하지 않고 공유 서비스 token을 재사용한다. 요청 간 권한 cache는 없다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
+
 Afterglow 1.35.3은 patch release다. 관리자·manager 쿼터 저장이 graph lease 대기자로 등록되어 백그라운드 flavor reconcile이 lease를 보유해도 최대 15초 기다리고, 운영자 설정 OIDC provider의 session policy 검사는 issuer discovery를 프로세스별 300초 캐시(갱신 중·실패 시 최대 1시간 된 metadata 즉시 사용)로 처리하며 DNS-pinned transport의 `TimeoutError`를 provider 오류로 변환한다. 관리자 쿼터 화면은 예산·미정산·lease 점유 409 원인을 지원 언어별로 보여 준다. SQL migration과 설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
 Afterglow 1.35.2는 도메인 GPU 예약 상주(resident) 모드(`gpu_resident_instances`·`gpu_reservation_domain_settings`와 `gpu_reservations` 확장 열을 만드는 additive SQL migration 113, 기존 on-demand 모드는 기본값)·프로젝트 멤버 후보의 Default 프로젝트 범위 제한과 이름·이메일·ID 검색 선택기·사용자 관리의 도메인 초대 버튼·system-admin 전용 계정에 대한 추가 전용 멤버 역할 허용(역할 제거와 native admin/service 보유 계정은 계속 보호)·Kolla GPU IOMMU 사전 점검과 오디오 alias 제거 도구를 발행한다. 이 항목은 운영 배포 결과가 아니며 migration 113은 서비스 시작 전에 Kolla bootstrap이 manifest의 checksum 검증 SQL을 적용한다.
@@ -225,6 +227,8 @@ Notion worker도 공유 work-runtime의 Trove backup scheduler를 실행하며 `
 **권위 해석 요청 내 재사용 (2026-11-15, source/local):** `domain_projects._sources`와 `_accessible_domains`는 적용되는 모든 프로젝트의 독립 group exact/member 조회를 최대4개씩 같은 작업 안에서 선읽기한다. Disabled/account/foreign-personal project와 manager projection 제외 규칙을 먼저 반영하고 planner·fetch 실패는 기존 정렬 project/source 판정이 같은 순서로 다시 읽어 보고한다. 시스템 권위의 독립 group assignment 조회도 같은4개 상한을 사용하며 parent chain은 의존 관계 때문에 직렬이다. 권위·오류 우선순위·다음 요청의 철회 관측은 유지한다.
 
 `get_token_info`의 function-scoped yield dependency가 소유한 **전체** `NativeOperation`(client/catalog/reads)을 capabilities GET과 chat principal 해석에만 명시적으로 재사용한다. Bare read dictionary는 다른 client에 넘기지 않으며 identity-keyed manager/catalog 객체를 무효화·close까지 강하게 보존한다. Request state의 exact user/home/working domain/project/JTI/token/admin owner가 다른 principal의 재사용을 막고, service principal memo는 token/domain과 operation generation을 함께 검사한다. Identity mutation·workspace/provisioning·`require_admin`의 별도 fresh guard는 유지하고 operation close/drain은 streaming 전에 끝낸다. `get_policy_capabilities`는 현재 source에서 별도 principal 해석을 하지 않으며 원래 native policy HTTP 조회·deny·freshness를 유지한다. 요청 간 cache/TTL·schema·config·frontend·배포 topology 변경은 없다. 합성 endpoint call map·baseline/current 수치와 운영 미검증 범위는 `docs/testing.md`와 OpenSpec `reduce-authority-resolution-latency` 완료 기록에 둔다.
+
+읽기 전용(GET/HEAD) 관리자 요청의 `require_admin`은 같은 요청의 인증 `NativeOperation`이 방금 읽은 계정·도메인·프로젝트 provenance(`domain_context`, 멤버십, manager 집합)를 다시 읽지 않는다. 재사용은 `get_token_info`가 만든 정확한 principal 객체(`request.state._guard_principal`)와 GET/HEAD 요청일 때만이며, 변경 요청·직접 호출·이미 live guard를 거친 principal은 기존의 완전한 fresh guard를 유지한다. Native token 교환과 exact system:all 관리자 grant는 항상 별도 fresh `NativeOperation`에서 다시 읽으므로 철회된 token이나 grant는 같은 요청 안에서도 거부된다(`tests/test_admin_read_guard.py`). 요청 간 cache·TTL은 없다. 관리자 의존성 `get_admin_os_conn`의 admin-project 연결은 서비스 계정의 process-wide AccessInfo(`_service_token_cache`, 만료 300초 전 single-flight renewal)를 재사용해 요청마다 password 로그인(Keystone 수백 ms)을 하지 않으며 사용자 token이 아니고 401은 해당 token만 폐기한다. 합성 하네스에서 관리자 GET의 directory 호출은 82회에서 45회로 줄었다. 하지 않은 것: `domain_projects._accessible_domains`·`_sources`의 per-object group/project 읽기를 list 조회로 바꾸는 변경은 provenance의 exact 판정을 바꿀 수 있어 보류했고, 사용자 권한 관측의 TTL cache는 별도 승인 전까지 도입하지 않는다.
 
 `get_token_info`는 FastAPI dependency wrapper이고 일반 호출용 `resolve_token_info(..., operation=None)`가 인증 본체다. Experience·interaction ingestion과 Palimpsest legacy Hub의 명시 호출은 후자를 사용하여 `Depends` marker가 native operation으로 오인되지 않게 한다. 유효한 JWT를 실제 ingestion route로 통과시키는 회귀가 이 경계를 고정한다. 모든 manager/catalog identity key는 `memo_identity`에서 소유 객체를 보존한 뒤 생성한다.
 
@@ -2389,9 +2393,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c776e5a380d99a71d5afa5e608b27bd9f3ac4ffc23a2cf1ce4694b77b359c937",
-  "reviewed_at": "2026-12-09T09:25:19Z",
-  "summary": "1.35.3 rollout evidence recorded; no source or architecture change."
+  "source_sha256": "7bd82bdbc94afe2b016101e5fcf27bed7a76ed93b890d90b10e24f0fd9b5a9e4",
+  "reviewed_at": "2026-12-09T09:56:17Z",
+  "summary": "1.35.4: read-only admin guard reuses same-request directory reads (token and system grant stay live); admin connection reuses shared service token."
 }
 ```
 <!-- architecture-review:end -->

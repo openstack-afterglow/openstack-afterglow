@@ -200,3 +200,29 @@ def test_late_rejection_of_old_service_token_does_not_evict_new_one(native):
     cache.invalidate(old)
     assert cache.access().auth_token == replacement.auth_token
     assert native.password_logins == 2
+
+
+def test_shared_token_admin_connections_reuse_the_service_login_and_keep_the_admin_scope(native):
+    for _ in range(4):
+        conn = keystone.get_admin_project_connection(shared_token=True)
+        try:
+            access = conn.session.auth.get_access(conn.session)
+            assert (access.project_id, access.project_scoped, access.system_scoped) == ("admin-p", True, False)
+            assert access.role_names == ["admin"]
+        finally:
+            conn.close()
+    assert _list_domains() == ["default"]
+    assert native.password_logins == 1
+
+
+def test_shared_token_admin_connection_replaces_a_rejected_service_token_once(native):
+    conn = keystone.get_admin_project_connection(shared_token=True)
+    try:
+        first = conn.session.auth.get_access(conn.session).auth_token
+        native.revoke_all()
+        # Any call with the revoked token is rejected, the shared token is replaced, and the call retried.
+        assert conn.session.get(native.base + "/domains").status_code == 200
+        assert conn.session.auth.get_access(conn.session).auth_token != first
+    finally:
+        conn.close()
+    assert native.password_logins == 2
