@@ -158,7 +158,7 @@ Afterglow 1.36.0은 minor release다. 관리자 채팅 모델 추천 설정(순�
 
 Afterglow 1.36.2는 patch release다. GPU 예약의 상주 인스턴스 관리를 도메인 매니저에게만 보이고, 상주 인스턴스를 프로젝트별 사양(VM 생성과 같은 사양 선택)으로 만들며, 타임라인에서 시작하는 예약 창·사용자별 SSH 키 저장소(migration 114)·예약 메모(migration 115)·상주 예약자 이름 표시를 추가한다. VM 생성 실패의 Nova `fault` 상세와 생성 마법사 검토 단계의 요청 사전 준비도 포함한다. 두 migration은 추가형이며 새 API보다 먼저 적용해야 한다.
 
-Afterglow 1.37.0은 minor release다. 관리자 Lumen 메뉴를 프로바이더·모델·도구·채팅·사용자·도메인 통계 순서로 바꾸고, 사용자 쿼터를 `사용자 통계`(`/admin/chat/users`: 도메인 선택 없이 상위 사용자·서비스 키의 토큰·요청·크레딧과 한도 조정)로, 도메인 크레딧 풀을 `도메인 통계`(`/admin/chat/domains`: 도메인별 사용량·사용자 내역과 풀)로 바꾸며 서비스 키 인벤토리 화면을 없앤다. Lumen 0.6.24의 `user-usage`·`domain-usage`에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. workspace picker 표시 이름 prewarm(지연 개선)도 포함한다.
+Afterglow 1.37.0은 minor release다. 관리자 Lumen 메뉴를 프로바이더·모델·도구·채팅·사용자·도메인 통계 순서로 바꾸고, 사용자 쿼터를 `사용자 통계`(`/admin/chat/users`: 도메인 선택 없이 상위 사용자·서비스 키의 토큰·요청·크레딧과 한도 조정)로, 도메인 크레딧 풀을 `도메인 통계`(`/admin/chat/domains`: 도메인별 사용량·사용자 내역과 풀)로 바꾸며 서비스 키 인벤토리 화면을 없앤다. Lumen 0.6.24의 `user-usage`·`domain-usage`에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. workspace picker 표시 이름 prewarm(지연 개선)도 포함한다. 불변 tag `1.37.0`(`934b9d18`)을 2026-12-10 DMS Lab 컨트롤러 3대에 컨트롤러별 rolling reconfigure로 배포했다(Lumen 0.6.24가 먼저). 운영 화면의 인증된 렌더링은 아직 확인하지 않았다.
 
 Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
 
@@ -2419,8 +2419,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "6f77be85d149ca73d91b344bd3f95a2f59377391e598cfe181f3e7ee88ac3702",
-  "reviewed_at": "2026-12-10T14:11:02Z",
-  "summary": "Afterglow 1.37.0 minor release metadata: versions synchronized, CHANGELOG and ARCHITECTURE record user/domain statistics screens; depends on Lumen 0.6.24; no BFF/storage/migration change"
+  "reviewed_at": "2026-12-10T15:20:17Z",
+  "summary": "1.37.0 rollout evidence recorded in the archived release OpenSpec and ARCHITECTURE paragraph; no source change"
 }
 ```
 <!-- architecture-review:end -->
