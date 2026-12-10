@@ -57,6 +57,20 @@ def display_name(project, *, operation=None):
     return checked
 
 
+def warm_display_names(projects, *, operation):
+    """Fetch the exact native rows ``display_name`` will need, concurrently.
+
+    Latency only: ``display_name`` reads one exact project per SDK row, so a
+    listing of N projects costs N serial native round trips. The reads land in
+    this operation's memo under the key ``operation.get`` uses; failures are
+    left for ``display_name`` to re-read and report in order.
+    """
+    ids = [_field(project, "id") for project in projects if isinstance(project, SdkProject)]
+    domain_projects._warm_exact(
+        operation.ks.projects, [pid for pid in ids if isinstance(pid, str) and pid], reads=operation.reads
+    )
+
+
 def _snapshot(project_id, actor, operation):
     """Fresh native membership, identity/home and owner provenance, never JWT roles."""
     uid, did, home = (actor.get(key) for key in ("user_id", "domain_id", "identity_domain_id"))

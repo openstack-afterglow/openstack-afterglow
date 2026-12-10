@@ -1084,28 +1084,39 @@ async def list_domains(token_info: dict = Depends(get_token_info)):
         return await operation.run(_visible_domains, token_info["user_id"], operation=operation)
 
 
-def _workspace_projects(token: str, user_id: str, context: dict, *, operation: NativeOperation) -> list[dict]:
+def _workspace_projects(
+    token: str, user_id: str, context: dict, *, operation: NativeOperation, display_names: bool = True
+) -> list[dict]:
     """Read enabled projects from actual membership or current domain management."""
     domain_id = context["domain_id"]
     ks = operation.ks
     if context["is_domain_manager"]:
-        rows = []
         projects = operation.read(
             ("domain_projects", "project_list", domain_id), lambda: list(ks.projects.list(domain=domain_id))
         )
+        rows = []
+        enabled_projects = []
         for project in projects:
             assert_domain_resource(domain_id, _field(project, "domain_id"))
             if _field(project, "enabled") is True:
-                rows.append(
-                    {
-                        "id": _field(project, "id"),
-                        "name": project_display.display_name(project, operation=operation),
-                        "description": _field(project, "description", "") or "",
-                        "domain_id": domain_id,
-                        "domain_name": context["domain_name"],
-                        "enabled": True,
-                    }
-                )
+                enabled_projects.append(project)
+        if display_names:
+            # Prewarm exact rows together; display_name still validates each row
+            # in the original order and re-reads any failed warm-up.
+            project_display.warm_display_names(enabled_projects, operation=operation)
+        for project in enabled_projects:
+            rows.append(
+                {
+                    "id": _field(project, "id"),
+                    "name": project_display.display_name(project, operation=operation)
+                    if display_names
+                    else _field(project, "name"),
+                    "description": _field(project, "description", "") or "",
+                    "domain_id": domain_id,
+                    "domain_name": context["domain_name"],
+                    "enabled": True,
+                }
+            )
     else:
         rows = []
         for project in keystone.list_projects(token, domain_id, operation=operation):
@@ -1212,7 +1223,12 @@ async def browse_workspace(
 
             async def load_projects():
                 return await operation.run(
-                    _workspace_projects, token_info["token"], user_id, context, operation=operation
+                    _workspace_projects,
+                    token_info["token"],
+                    user_id,
+                    context,
+                    operation=operation,
+                    display_names=False,
                 )
 
             # Drain cancelled cache loaders before closing their native client.

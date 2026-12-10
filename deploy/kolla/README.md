@@ -765,6 +765,134 @@ After editing the override, confirm on a controller that
 `docker exec haproxy grep map_str /etc/haproxy/services.d/external-frontend.cfg`
 matches and that every enabled public hostname still reaches its own backend.
 
+### ProxySQL Per-Service Writer Affinity
+
+Kolla's ProxySQL role routes every OpenStack service to one Galera writer hostgroup
+(`0`, preferred node `dms-controller3`). Because MariaDB `mariadb_shard_id` is per
+host and `kolla_proxysql_config_sync` rebuilds `mysql_users`/`mysql_query_rules` from
+the per-service fragments, a second writer cannot be declared through Kolla
+variables. DMS Lab therefore overrides the start script,
+[`config/proxysql/proxysql_run.sh`](config/proxysql/proxysql_run.sh), which runs a
+fail-safe Python post-processor on the already merged `/etc/proxysql.cnf`:
+
+| Hostgroup | Writer (weight 100) | Fallbacks | Services |
+| --- | --- | --- | --- |
+| `0` (stock) | `dms-controller3` | c1, c2 (10) | keystone, nova, nova_api, placement, glance, barbican, heat, trove, horizon, masakari, `root_shard_0` |
+| `20` | `dms-controller1` | c2 (30), c3 (10) | neutron, designate, octavia, octavia_persistence, manila, cinder |
+| `30` | `dms-controller2` | c1 (30), c3 (10) | lumen_kolla, waygate_kolla, drover_kolla, afterglow_kolla, grafana, gnocchi, aodh, cloudkitty |
+| `90` | `dms-controller3` | TLS group, unchanged | `palimpsest_*` |
+
+Each service still has exactly one writer (`max_writers 1`), so Galera certification
+conflicts do not increase, and every group fails over to the next-highest weight. A
+service's users and schema rules always move together. If the stock layout is not
+exactly the expected three nodes, a hostgroup in `20-33` is already used, or anything
+else raises, the script logs `writer affinity NOT applied, stock config kept` to
+`/var/log/kolla/proxysql/proxysql.log` and ProxySQL starts with the stock single-writer
+layout.
+
+Install it on the deployment host as `/etc/kolla/config/proxysql/proxysql_run.sh`
+(Kolla copies it over the stock script on the next `reconfigure`; the file has no Jinja
+sequences, which `backend/tests/test_proxysql_writer_affinity.py` verifies). ProxySQL
+runs with `--initial`, so every start rebuilds from files and runtime-only admin edits
+are lost. Changing a running instance without a restart is therefore a separate,
+additive admin-port change (`INSERT` hostgroups 20/30 and the two galera groups, then
+per service `UPDATE mysql_users/mysql_query_rules` and `LOAD ... TO RUNTIME`);
+rollback is setting `default_hostgroup`/`destination_hostgroup` back to `0` for the
+rows pointing at 20 or 30. Existing client connections keep their hostgroup until the
+service's pool recycles them.
+
+Verify with `stats_mysql_connection_pool` (hostgroups 0, 20 and 30 each show one
+`ONLINE` writer with queries and `ConnERR` 0), per-node MariaDB
+`Threads_connected`, and `grep afterglow_affinity /var/log/kolla/proxysql/proxysql.log`
+after a restart.
+
+### uWSGI Start-Failure Recovery (`need-app`)
+
+Kolla's `service-uwsgi-config` template runs every API container with `lazy-apps = true`
+and `master = true` but no `need-app`. When the WSGI app cannot be loaded at container
+start (for example MariaDB or ProxySQL is unreachable), uWSGI logs
+`no app loaded. going in full dynamic mode`, the workers answer HTTP 500 forever, the
+master never exits, and neither systemd (`Restart=always` reacts to process exit only)
+nor Docker restarts the container, even after the database is back. This caused the
+2026-12-10 incident, where nova_api, neutron_server, cinder_api, placement_api and
+others had to be restarted by hand.
+
+The template has no operator hook, but it renders `service_uwsgi_config_env` as one
+`env = KEY=VALUE` line per entry and the role default is `{}`. DMS Lab sets it in
+`/etc/kolla/globals.yml` so the embedded newline adds the option to `[uwsgi]`. The
+versioned copy is
+[`config/snippets/globals-uwsgi-need-app.yml`](config/snippets/globals-uwsgi-need-app.yml):
+
+```yaml
+service_uwsgi_config_env:
+  AFTERGLOW_UWSGI_NEED_APP: "1\nneed-app = true"
+```
+
+With `need-app`, uWSGI exits (`*** no app loaded. GAME OVER ***`), the container stops,
+and `kolla-<container>-container.service` restarts it every `RestartSec` (11s) until the
+app loads. The unit's `StartLimitBurst=10` per 2 minutes would stop that loop for
+quickly failing services, so install
+[`config/systemd/10-afterglow-need-app-retry.conf`](config/systemd/10-afterglow-need-app-retry.conf)
+as `/etc/systemd/system/kolla-<container>-container.service.d/10-afterglow-need-app-retry.conf`
+on every controller for each uWSGI API container, then `systemctl daemon-reload`
+(containers: aodh_api, barbican_api, cinder_api, cloudkitty_api, designate_api,
+gnocchi_api, heat_api, heat_api_cfn, horizon, keystone, manila_api, masakari_api,
+neutron_server, nova_api, nova_metadata, octavia_api, placement_api, trove_api).
+
+Glance sets `service_uwsgi_config_env` itself (internal-TLS CA bundle), so it is not
+covered. A permanent code or config error now shows as a restart loop instead of a
+healthy-looking container that returns 500, which is the intended trade-off.
+
+Roll it out with `kolla-ansible reconfigure -i multinode --limit <controller> --tags
+<services>` one controller at a time, waiting for container health and HAProxy `UP`
+between controllers. Do not preview the Keystone role with `--limit` plus `-C`: its
+Fernet guard cannot see the running `keystone_fernet` container in check mode and
+fails; the real run passes. Verify with `grep need-app /etc/kolla/<svc>/<svc>-uwsgi.ini`.
+To roll back, remove the variable from `globals.yml`, delete the drop-ins, run
+`systemctl daemon-reload`, and reconfigure the same tags.
+
+### Memcached Entry TTL (`backend_expiration_time`)
+
+`oslo_cache.memcache_pool` writes with memcached TTL 0 unless
+`[cache] backend_expiration_time` is set. dogpile only expires entries logically after
+`[cache] expiration_time` (600s), so Keystone token models (~2.3 KB) and Nova cache
+values stayed in memcached until LRU eviction: after 17 days one node held 735K items
+(92% of 1 GiB), 80% of them older than three days, while nodes restarted a day earlier
+were nearly empty. DMS Lab sets `backend_expiration_time = 86400` in the components
+that write them, through Kolla per-component override files:
+
+- `/etc/kolla/config/keystone/keystone.conf`
+- `/etc/kolla/config/nova/nova-api.conf` and `/etc/kolla/config/nova/nova-metadata.conf`
+- `/etc/kolla/config/placement/placement-api.conf`
+
+The versioned fragment is
+[`config/snippets/oslo-cache-backend-expiration.conf`](config/snippets/oslo-cache-backend-expiration.conf).
+Those files also hold other site settings, so append the fragment instead of replacing
+them:
+
+```ini
+[cache]
+backend_expiration_time = 86400
+```
+
+The value must exceed `[cache] expiration_time` and every `*cache_time` option
+(oslo.cache rejects a smaller value). Do not put it in `global.conf`: services whose
+cache backend is not a memcached driver raise `ConfigurationError` when it is set.
+Entries written before the change keep TTL 0 until evicted or until memcached is
+restarted; verify new writes with `lru_crawler metadump all` (`exp=` is no longer `-1`).
+
+### Prometheus Retention
+
+`prometheus_cmdline_extras` in `globals.yml` (versioned copy:
+[`config/snippets/globals-prometheus-retention.yml`](config/snippets/globals-prometheus-retention.yml)) is
+`--query.timeout=1m --storage.tsdb.retention.time=90d --storage.tsdb.retention.size=150GB`.
+Retention used to be size-only (30GB), so Prometheus would delete the whole oldest block
+at once when the TSDB passed 30GB (about 10 days at ~1 GB/day). The size limit is now a
+guard above the 90-day window. Each controller runs its own independent TSDB; apply with
+`kolla-ansible reconfigure -i multinode --limit <controller> --tags prometheus` one
+controller at a time and wait for `Server is ready to receive web requests` (WAL replay
+took 2-4 minutes per node).
+
 ### Lumen PostgreSQL Mode
 
 `lumen_postgres_mode` is an explicit mutually exclusive choice for Lumen's LangGraph checkpointer:
