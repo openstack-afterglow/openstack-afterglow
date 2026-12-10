@@ -65,8 +65,8 @@ const defaultQuota = {
 	month_wallet_credited_cost: '0',
 	week_wallet_credited_cost: '0'
 };
-const alice = { user_id: 'u1', user_name: 'Alice', kind: 'user', domain_ids: ['tenant-a'], service_key: null, conversation_count: 4, last_used_at: null, quota, ...volume };
-const bob = { ...alice, user_id: 'u2', user_name: 'Bob', domain_ids: ['tenant-b'], conversation_count: 1, quota: defaultQuota, ...volume, prompt_tokens: 80, credited_cost: 3 };
+const alice = { user_id: 'u1', user_name: 'Alice', user_email: 'alice@example.test', user_domain_id: 'tenant-a', user_domain_name: 'Tenant A', user_enabled: true, identity_status: 'resolved', kind: 'user', domain_ids: ['tenant-a'], service_key: null, conversation_count: 4, last_used_at: null, quota, ...volume };
+const bob = { ...alice, user_id: 'u2', user_name: 'Bob', user_email: 'bob@example.test', domain_ids: ['tenant-b'], conversation_count: 1, quota: defaultQuota, ...volume, prompt_tokens: 80, credited_cost: 3 };
 const keyRow = {
 	user_id: 'lumen:key:7', user_name: 'nightly batch', kind: 'service_key', domain_ids: ['tenant-a'], conversation_count: 0, last_used_at: null, quota: null,
 	service_key: { api_key_id: 7, name: 'nightly batch', key_prefix: 'lmn_abc', owner_domain_id: 'tenant-a', is_active: true },
@@ -119,7 +119,31 @@ describe('admin user statistics page', () => {
 		expect(within(aliceRow).getByText(t('adminUserStats.tokenSplit', { input: '1,200', output: '300' }))).toBeTruthy();
 		expect(within(aliceRow).getByText('42.5')).toBeTruthy();
 		expect(within(aliceRow).getByText(t('adminUserStats.conversationCount', { count: '4' }))).toBeTruthy();
-		expect(within(aliceRow).getByText('Tenant A')).toBeTruthy();
+		expect(within(aliceRow).getByText(t('adminUserStats.homeDomain', { domain: 'Tenant A' }))).toBeTruthy();
+	});
+
+	it('identifies each person by name, email and home domain and flags unresolved identities', async () => {
+		const ghost = { ...alice, user_id: 'ghost-id-0001', user_name: null, user_email: null, user_domain_id: null, user_domain_name: null, user_enabled: null, identity_status: 'not_found', domain_ids: [] };
+		const flaky = { ...alice, user_id: 'flaky-id-0002', user_name: null, user_email: 'carol@example.test', user_enabled: false, identity_status: 'resolved', domain_ids: [] };
+		const lost = { ...alice, user_id: 'lost-id-00003', user_name: null, user_email: null, user_domain_id: null, user_domain_name: null, user_enabled: null, identity_status: 'unavailable', domain_ids: [] };
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path.startsWith('/api/v1/chat/admin/stats/user-usage?') ? response({ items: [alice, bob, ghost, flaky, lost] }) : { items: [] }));
+		render(UserStatsPage);
+
+		const aliceRow = await rowOf('Alice (u1)');
+		expect(within(aliceRow).getByText('alice@example.test')).toBeTruthy();
+		expect(within(aliceRow).getByText(t('adminUserStats.homeDomain', { domain: 'Tenant A' }))).toBeTruthy();
+		// Usage in the home domain alone is not repeated as a second domain line.
+		expect(within(aliceRow).queryByText(t('adminUserStats.usedIn', { domains: 'tenant-a' }))).toBeNull();
+		const bobRow = await rowOf('Bob (u2)');
+		expect(within(bobRow).getByText(t('adminUserStats.usedIn', { domains: 'tenant-b' }))).toBeTruthy();
+		// The label falls back to the email, then to the id; a missing Keystone user is flagged, an unreachable lookup is not called missing.
+		const emailOnly = await rowOf('carol@example.test (flaky-id)');
+		expect(within(emailOnly).getByText(t('adminUserStats.accountDisabled'))).toBeTruthy();
+		const missing = await rowOf('(ghost-id)');
+		expect(within(missing).getByText(t('adminUserStats.identityMissing'))).toBeTruthy();
+		const unavailable = await rowOf('(lost-id-)');
+		expect(within(unavailable).getByText(t('adminUserStats.identityUnavailable'))).toBeTruthy();
+		expect(within(unavailable).queryByText(t('adminUserStats.identityMissing'))).toBeNull();
 	});
 
 	it('shows a service key as one user row without personal quota actions', async () => {

@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "Aktive tjenestenøkler",
 	"adminDomainStats.usersLoadFailed": "Kunne ikke laste bruk per bruker.",
 	"adminUserStats.tokens": "Tokener",
-	"adminUserStats.tokenSplit": "Inn {input} · ut {output}"
+	"adminUserStats.tokenSplit": "Inn {input} · ut {output}",
+	"adminUserStats.identityMissing": "Finnes ikke i Keystone",
+	"adminUserStats.identityUnavailable": "Identitet utilgjengelig",
+	"adminUserStats.accountDisabled": "Deaktivert konto",
+	"adminUserStats.homeDomain": "Hører til {domain}",
+	"adminUserStats.usedIn": "Brukt i {domains}"
 }

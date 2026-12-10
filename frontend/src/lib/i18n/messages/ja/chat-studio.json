@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "アクティブなサービスキー",
 	"adminDomainStats.usersLoadFailed": "ユーザー別の使用量を読み込めませんでした。",
 	"adminUserStats.tokens": "トークン",
-	"adminUserStats.tokenSplit": "入力 {input} · 出力 {output}"
+	"adminUserStats.tokenSplit": "入力 {input} · 出力 {output}",
+	"adminUserStats.identityMissing": "Keystoneに存在しません",
+	"adminUserStats.identityUnavailable": "ID情報を確認できません",
+	"adminUserStats.accountDisabled": "無効なアカウント",
+	"adminUserStats.homeDomain": "所属 {domain}",
+	"adminUserStats.usedIn": "使用ドメイン {domains}"
 }

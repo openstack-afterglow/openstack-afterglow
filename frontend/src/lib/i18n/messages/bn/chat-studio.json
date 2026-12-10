@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "সক্রিয় সার্ভিস কী",
 	"adminDomainStats.usersLoadFailed": "ব্যবহারকারীভিত্তিক ব্যবহার লোড করা যায়নি।",
 	"adminUserStats.tokens": "টোকেন",
-	"adminUserStats.tokenSplit": "ইনপুট {input} · আউটপুট {output}"
+	"adminUserStats.tokenSplit": "ইনপুট {input} · আউটপুট {output}",
+	"adminUserStats.identityMissing": "Keystone-এ নেই",
+	"adminUserStats.identityUnavailable": "পরিচয় যাচাই করা যায়নি",
+	"adminUserStats.accountDisabled": "নিষ্ক্রিয় অ্যাকাউন্ট",
+	"adminUserStats.homeDomain": "অন্তর্ভুক্ত {domain}",
+	"adminUserStats.usedIn": "ব্যবহৃত ডোমেইন {domains}"
 }

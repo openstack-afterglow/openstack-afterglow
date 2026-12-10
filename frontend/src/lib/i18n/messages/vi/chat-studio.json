@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "Khóa dịch vụ hoạt động",
 	"adminDomainStats.usersLoadFailed": "Không thể tải mức dùng theo người dùng.",
 	"adminUserStats.tokens": "Mã thông báo",
-	"adminUserStats.tokenSplit": "Vào {input} · ra {output}"
+	"adminUserStats.tokenSplit": "Vào {input} · ra {output}",
+	"adminUserStats.identityMissing": "Không có trong Keystone",
+	"adminUserStats.identityUnavailable": "Không xác minh được danh tính",
+	"adminUserStats.accountDisabled": "Tài khoản bị vô hiệu hóa",
+	"adminUserStats.homeDomain": "Thuộc {domain}",
+	"adminUserStats.usedIn": "Đã dùng ở {domains}"
 }

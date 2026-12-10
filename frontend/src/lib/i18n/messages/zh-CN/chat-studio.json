@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "活跃服务密钥",
 	"adminDomainStats.usersLoadFailed": "无法加载各用户用量。",
 	"adminUserStats.tokens": "令牌",
-	"adminUserStats.tokenSplit": "输入 {input} · 输出 {output}"
+	"adminUserStats.tokenSplit": "输入 {input} · 输出 {output}",
+	"adminUserStats.identityMissing": "Keystone 中不存在",
+	"adminUserStats.identityUnavailable": "无法确认身份",
+	"adminUserStats.accountDisabled": "已停用账号",
+	"adminUserStats.homeDomain": "所属域 {domain}",
+	"adminUserStats.usedIn": "使用过的域 {domains}"
 }

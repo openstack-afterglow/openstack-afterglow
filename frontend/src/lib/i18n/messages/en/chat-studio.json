@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "Active service keys",
 	"adminDomainStats.usersLoadFailed": "Could not load usage by user.",
 	"adminUserStats.tokens": "Tokens",
-	"adminUserStats.tokenSplit": "In {input} · out {output}"
+	"adminUserStats.tokenSplit": "In {input} · out {output}",
+	"adminUserStats.identityMissing": "Not in Keystone",
+	"adminUserStats.identityUnavailable": "Identity unavailable",
+	"adminUserStats.accountDisabled": "Disabled account",
+	"adminUserStats.homeDomain": "Home: {domain}",
+	"adminUserStats.usedIn": "Used in {domains}"
 }

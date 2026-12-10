@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "Funguo za huduma hai",
 	"adminDomainStats.usersLoadFailed": "Imeshindwa kupakia matumizi kwa kila mtumiaji.",
 	"adminUserStats.tokens": "Tokeni",
-	"adminUserStats.tokenSplit": "Ingizo {input} · matokeo {output}"
+	"adminUserStats.tokenSplit": "Ingizo {input} · matokeo {output}",
+	"adminUserStats.identityMissing": "Haipo kwenye Keystone",
+	"adminUserStats.identityUnavailable": "Utambulisho haupatikani",
+	"adminUserStats.accountDisabled": "Akaunti imezimwa",
+	"adminUserStats.homeDomain": "Kikoa asili {domain}",
+	"adminUserStats.usedIn": "Imetumika katika {domains}"
 }

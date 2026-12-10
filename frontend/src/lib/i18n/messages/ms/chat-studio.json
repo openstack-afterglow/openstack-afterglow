@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "Kunci perkhidmatan aktif",
 	"adminDomainStats.usersLoadFailed": "Gagal memuatkan penggunaan mengikut pengguna.",
 	"adminUserStats.tokens": "Token",
-	"adminUserStats.tokenSplit": "Masuk {input} · keluar {output}"
+	"adminUserStats.tokenSplit": "Masuk {input} · keluar {output}",
+	"adminUserStats.identityMissing": "Tiada dalam Keystone",
+	"adminUserStats.identityUnavailable": "Identiti tidak dapat disahkan",
+	"adminUserStats.accountDisabled": "Akaun dilumpuhkan",
+	"adminUserStats.homeDomain": "Milik {domain}",
+	"adminUserStats.usedIn": "Digunakan di {domains}"
 }

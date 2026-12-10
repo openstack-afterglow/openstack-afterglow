@@ -272,13 +272,13 @@
 	const observationView0 = createObservationView(
 		() => items,
 		() => [
-			{ key: 'user', label: t('adminQuotas.user'), value: (row) => `${usageActorLabel(row)} ${row.user_id}` },
+			{ key: 'user', label: t('adminQuotas.user'), value: (row) => `${usageActorLabel(row)} ${row.user_email ?? ''} ${row.user_id}` },
 			{ key: 'tokens', label: t('adminUserStats.tokens'), value: (row) => row.total_tokens },
 			{ key: 'requests', label: t('adminUserStats.requests'), value: (row) => row.request_count },
 			{ key: 'credits', label: t('adminUserStats.credits'), value: (row) => row.credited_cost },
 			{ key: 'quota', label: t('adminUserStats.quotaUse'), value: (row) => (row.quota ? Number(row.quota.month_credited_cost) : null) }
 		],
-		(row) => [usageActorLabel(row), row.user_id, domainsOf(row)]
+		(row) => [usageActorLabel(row), row.user_email ?? '', row.user_id, domainsOf(row), row.user_domain_name ?? '']
 	);
 </script>
 
@@ -289,13 +289,23 @@
 		{#if row.kind === 'service_key'}
 			<Pill tone="info" size="xs">{t('adminUserStats.serviceKey')}</Pill>
 			{#if row.service_key && !row.service_key.is_active}<Pill tone="neutral" size="xs">{t('adminUserStats.keyInactive')}</Pill>{/if}
+		{:else}
+			{#if row.identity_status === 'not_found'}<Pill tone="warm" size="xs">{t('adminUserStats.identityMissing')}</Pill>{/if}
+			{#if row.identity_status === 'unavailable'}<Pill tone="neutral" size="xs">{t('adminUserStats.identityUnavailable')}</Pill>{/if}
+			{#if row.user_enabled === false}<Pill tone="neutral" size="xs">{t('adminUserStats.accountDisabled')}</Pill>{/if}
 		{/if}
 	</div>
+	{#if row.kind === 'user' && row.user_email}
+		<div class="break-all text-xs text-[var(--color-ink-2)]">{row.user_email}</div>
+	{/if}
+	{#if row.kind === 'user' && row.user_domain_id}
+		<div class="text-xs text-[var(--color-ink-3)]">{t('adminUserStats.homeDomain', { domain: row.user_domain_name || domainLabel(row.user_domain_id) })}</div>
+	{/if}
 	{#if row.kind === 'service_key' && row.service_key?.key_prefix}
 		<div class="text-xs text-[var(--color-ink-3)]"><code>{row.service_key.key_prefix}…</code></div>
 	{/if}
-	{#if row.domain_ids.length > 0}
-		<div class="text-xs text-[var(--color-ink-2)]">{domainsOf(row)}</div>
+	{#if row.domain_ids.length > 0 && !(row.domain_ids.length === 1 && row.domain_ids[0] === row.user_domain_id)}
+		<div class="text-xs text-[var(--color-ink-2)]">{t('adminUserStats.usedIn', { domains: domainsOf(row) })}</div>
 	{/if}
 	{#if row.last_used_at}
 		<div class="text-xs text-[var(--color-ink-3)]">{t('adminUserStats.lastUsed', { time: new Date(row.last_used_at).toLocaleString(intlLocale()) })}</div>
@@ -493,4 +503,4 @@
 	{/if}
 </Modal>
 
-<UserUsageDetailModal open={usageRow !== null} user={usageRow ? { id: usageRow.user_id, name: usageActorLabel(usageRow), email: '' } : null} onClose={() => (usageRow = null)} />
+<UserUsageDetailModal open={usageRow !== null} user={usageRow ? { id: usageRow.user_id, name: usageActorLabel(usageRow), email: usageRow.user_email ?? '' } : null} onClose={() => (usageRow = null)} />

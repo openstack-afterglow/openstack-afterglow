@@ -29,9 +29,18 @@ export interface UsageVolume {
 	domain_credited_cost: number;
 }
 
+/** `not_found` is a user Keystone no longer has; `unavailable` means the lookup failed, never that the user is gone. */
+export type IdentityStatus = 'resolved' | 'not_found' | 'unavailable';
+
 export interface UserUsageItem extends UsageVolume {
 	user_id: string;
 	user_name: string | null;
+	user_email?: string | null;
+	/** The user's own Keystone domain, which can differ from the domains they used Lumen in. */
+	user_domain_id?: string | null;
+	user_domain_name?: string | null;
+	user_enabled?: boolean | null;
+	identity_status?: IdentityStatus;
 	kind: 'user' | 'service_key';
 	domain_ids: string[];
 	service_key: ServiceKeyIdentity | null;
@@ -78,13 +87,13 @@ export function domainUsagePath(period: UsagePeriod): string {
 	return `/api/v1/chat/admin/stats/domain-usage?${new URLSearchParams({ period })}`;
 }
 
-/** A person by name and short id; a service key by its name, falling back to its visible prefix. */
-export function usageActorLabel(item: Pick<UserUsageItem, 'user_id' | 'user_name' | 'kind' | 'service_key'>): string {
+/** A person by name (else email) and short id; a service key by its name, falling back to its visible prefix. */
+export function usageActorLabel(item: Pick<UserUsageItem, 'user_id' | 'user_name' | 'user_email' | 'kind' | 'service_key'>): string {
 	if (item.kind === 'service_key') {
 		const key = item.service_key;
 		return key?.name?.trim() || (key?.key_prefix ? `${key.key_prefix}…` : `#${key?.api_key_id ?? item.user_id}`);
 	}
-	return adminIdentityLabel(item.user_name, item.user_id);
+	return adminIdentityLabel(item.user_name?.trim() || item.user_email, item.user_id);
 }
 
 export function formatCount(value: number): string {

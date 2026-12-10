@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.37.1] - 2026-12-10 (UTC)
+
+### Fixed
+- 사용자 통계: 사용자가 ID 앞 8자리로만 표시되던 문제를 고쳤습니다. 이제 이름, 이메일, 소속 도메인을 함께 보여 주고 이름이 없으면 이메일로 표시합니다. Keystone에 없는 사용자와 조회하지 못한 사용자, 비활성 계정을 구분해 표시하며 도메인 통계의 사용자 목록에도 이메일이 나옵니다. Lumen 0.6.25(`user-usage`의 `user_email` 등)가 필요하며 DB 변경은 없습니다.
+- User statistics: users were shown only by the first eight characters of their id. Each row now shows the name, email and home domain (the email stands in when there is no name), tells a user missing from Keystone from a lookup that failed and from a disabled account, and the domain statistics user list shows emails too. Requires Lumen 0.6.25 (`user_email` and related fields of `user-usage`); no database change.
+
 ## [1.37.0] - 2026-12-10 (UTC)
 
 ### Changed

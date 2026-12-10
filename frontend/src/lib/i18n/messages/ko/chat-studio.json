@@ -632,5 +632,10 @@
 	"adminDomainStats.activeServiceKeys": "활성 서비스 키",
 	"adminDomainStats.usersLoadFailed": "사용자별 사용량을 불러오지 못했습니다.",
 	"adminUserStats.tokens": "토큰",
-	"adminUserStats.tokenSplit": "입력 {input} · 출력 {output}"
+	"adminUserStats.tokenSplit": "입력 {input} · 출력 {output}",
+	"adminUserStats.identityMissing": "Keystone에 없음",
+	"adminUserStats.identityUnavailable": "신원 확인 불가",
+	"adminUserStats.accountDisabled": "비활성 계정",
+	"adminUserStats.homeDomain": "소속 {domain}",
+	"adminUserStats.usedIn": "사용한 도메인 {domains}"
 }

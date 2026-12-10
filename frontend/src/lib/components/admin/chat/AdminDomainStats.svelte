@@ -427,6 +427,8 @@
 								<td class="py-1.5 pr-3">
 									<span class="font-medium text-ink-1">{usageActorLabel(user)}</span>
 									{#if user.kind === 'service_key'}<Pill tone="info" size="xs" class="ml-2">{statsT('adminUserStats.serviceKey')}</Pill>{/if}
+									{#if user.kind === 'user' && user.identity_status === 'not_found'}<Pill tone="warm" size="xs" class="ml-2">{statsT('adminUserStats.identityMissing')}</Pill>{/if}
+									{#if user.kind === 'user' && user.user_email}<span class="block break-all text-xs text-ink-2">{user.user_email}</span>{/if}
 								</td>
 								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.prompt_tokens)}</td>
 								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.completion_tokens)}</td>
