@@ -644,5 +644,6 @@
 	"adminUserStats.personalKeyNote": "개인 키 사용은 도메인에 속하지 않고 소유자의 지갑에서 차감됩니다.",
 	"adminUserStats.requestSplit": "웹 {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "개인 API 키 사용량 (도메인 없음)",
-	"adminDomainStats.personalKeysHelp": "개인 API 키는 도메인이 아니라 키 소유자에게 속하며 소유자의 지갑에서 차감됩니다. 도메인 크레딧 풀과 위 도메인별 합계에는 포함되지 않습니다."
+	"adminDomainStats.personalKeysHelp": "개인 API 키는 도메인이 아니라 키 소유자에게 속하며 소유자의 지갑에서 차감됩니다. 도메인 크레딧 풀과 위 도메인별 합계에는 포함되지 않습니다.",
+	"adminDomainStats.personalKeyOwners": "이 키를 쓴 사용자"
 }

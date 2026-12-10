@@ -644,5 +644,6 @@
 	"adminUserStats.personalKeyNote": "個人キーの使用はドメインに属さず、所有者のウォレットから差し引かれます。",
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "個人APIキーの使用量（ドメインなし）",
-	"adminDomainStats.personalKeysHelp": "個人APIキーはドメインではなくキーの所有者に属し、所有者のウォレットから差し引かれます。ドメインのクレジットプールや上記のドメイン別合計には含まれません。"
+	"adminDomainStats.personalKeysHelp": "個人APIキーはドメインではなくキーの所有者に属し、所有者のウォレットから差し引かれます。ドメインのクレジットプールや上記のドメイン別合計には含まれません。",
+	"adminDomainStats.personalKeyOwners": "これらのキーを使ったユーザー"
 }

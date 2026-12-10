@@ -415,6 +415,11 @@ it('edits admin ceiling and active state on the exact domain', async () => {
 });
 
 it('shows each domain\'s usage with its pool and the unattributed history', async () => {
+	const owner = { user_id: 'john-id', user_name: 'johnit96', user_email: 'john@example.test', identity_status: 'resolved', kind: 'user', domain_ids: [], service_key: null, conversation_count: 0, last_used_at: null, quota: null, ...volume, request_count: 80008,
+		api_keys: [{ api_key_id: 61, name: 'john_api', key_kind: 'personal', request_count: 80008 }] };
+	const other = { ...owner, user_id: 'plain-id', user_name: 'plain', user_email: null, api_keys: [] };
+	const get = mocks.get.getMockImplementation()!;
+	mocks.get.mockImplementation(async (path: string) => path === `${base}/stats/user-usage?period=month&sort=requests&limit=100` ? { ...userUsage, domain_id: null, items: [owner, other] } : get(path));
 	render(AdminDomainPoolsPage);
 	await screen.findByText('Research lab');
 	const summary = within(card('Research lab')).getByTestId('domain-usage-summary');
@@ -428,6 +433,10 @@ it('shows each domain\'s usage with its pool and the unattributed history', asyn
 	const personal = screen.getByRole('heading', { name: statsT('adminDomainStats.personalKeysTitle') }).closest('.card') as HTMLElement;
 	expect(within(personal).getByText(statsT('adminDomainStats.personalKeysHelp'))).toBeTruthy();
 	expect(within(personal).getByText('29,410.23')).toBeTruthy();
+	// The card names who used those keys, and only users that actually used a personal key.
+	await within(personal).findByText(/johnit96/);
+	expect(within(personal).getByText(statsT('adminUserStats.personalKey', { name: 'john_api', count: '80,008' }))).toBeTruthy();
+	expect(within(personal).queryByText(/^plain/)).toBeNull();
 });
 
 it('lists who used how much in a domain, service keys included, and pages further users', async () => {

@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+## [1.37.4] - 2026-12-11 (UTC)
+
+### Fixed
+- 도메인 통계: 도메인이 없는 **개인 API 키 사용량** 카드가 그 키를 쓴 사용자(이름·이메일·키 이름·요청 수)를 직접 보여 줍니다. 개인 키 사용은 소유자 개인 지갑에서 차감되므로 도메인 풀이 아니라 개인으로 분류되며, 어느 사용자의 사용량인지 사용자 통계로 넘어가지 않고도 확인할 수 있습니다.
+- 1.37.3은 태그만 발행하고 운영에 배포하지 않았으며 이 릴리스에 포함됩니다. Lumen 0.6.26이 필요합니다. DB 변경은 없습니다.
+- Domain statistics: the no-domain **personal API key usage** card now names the users of those keys (name, email, key name, request count). Personal key usage is charged to the owner's personal wallet, so it is classified as personal rather than a domain pool, and the owner is visible without leaving the page.
+- 1.37.3 was tagged but never deployed to production; it is included in this release. Requires Lumen 0.6.26. No database change.
+
 ## [1.37.3] - 2026-12-11 (UTC)
 
 ### Fixed

@@ -37,6 +37,8 @@
 	let loading = $state(false);
 	let denied = $state(false);
 	const USER_PAGE = 25;
+	// Pseudo list key for the owners of no-domain personal API key usage (a user list that is not tied to a domain).
+	const PERSONAL_OWNERS = '__personal_key_owners__';
 	let period = $state<UsagePeriod>('month');
 	let usage = $state<DomainUsageItem[] | null>(null);
 	let usageError = $state(false);
@@ -116,11 +118,30 @@
 		userLists = {};
 		try {
 			const result = await api.get<DomainUsageResponse>(domainUsagePath(period), owner.token, owner.projectId, { cache: 'no-store', suppressAuthRedirect: true });
-			if (generation === usageGeneration && session()) usage = result.items;
+			if (generation === usageGeneration && session()) {
+				usage = result.items;
+				if (result.items.some((item) => item.unattributed === 'personal_key')) void loadPersonalOwners(generation);
+			}
 		} catch {
 			if (generation === usageGeneration && session()) { usage = null; usageError = true; }
 		} finally {
 			if (generation === usageGeneration && session()) usageLoading = false;
+		}
+	}
+
+	/** Who owns the personal API keys behind the no-domain usage: users whose requests used a personal key. */
+	async function loadPersonalOwners(generation: number) {
+		const owner = session();
+		if (!owner || denied) return;
+		userLists = { ...userLists, [PERSONAL_OWNERS]: { items: [], hasMore: false, loading: true, failed: false } };
+		try {
+			const result = await api.get<UserUsageResponse>(userUsagePath({ period, sort: 'requests', limit: 100 }), owner.token, owner.projectId, { cache: 'no-store', suppressAuthRedirect: true });
+			if (generation !== usageGeneration || !session()) return;
+			const items = result.items.filter((user) => user.kind === 'user' && (user.api_keys ?? []).some((key) => key.key_kind !== 'service'));
+			userLists = { ...userLists, [PERSONAL_OWNERS]: { items, hasMore: false, loading: false, failed: false } };
+		} catch {
+			if (generation !== usageGeneration || !session()) return;
+			userLists = { ...userLists, [PERSONAL_OWNERS]: { items: [], hasMore: false, loading: false, failed: true } };
 		}
 	}
 
@@ -429,6 +450,9 @@
 									{#if user.kind === 'service_key'}<Pill tone="info" size="xs" class="ml-2">{statsT('adminUserStats.serviceKey')}</Pill>{/if}
 									{#if user.kind === 'user' && user.identity_status === 'not_found'}<Pill tone="warm" size="xs" class="ml-2">{statsT('adminUserStats.identityMissing')}</Pill>{/if}
 									{#if user.kind === 'user' && user.user_email}<span class="block break-all text-xs text-ink-2">{user.user_email}</span>{/if}
+									{#each (user.kind === 'user' ? (user.api_keys ?? []).filter((key) => key.key_kind !== 'service') : []) as key (key.api_key_id)}
+										<span class="block text-xs text-ink-2">{statsT('adminUserStats.personalKey', { name: key.name || `#${key.api_key_id}`, count: formatCount(key.request_count) })}</span>
+									{/each}
 								</td>
 								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.prompt_tokens)}</td>
 								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.completion_tokens)}</td>
@@ -518,6 +542,10 @@
 					<h2 class="break-words text-base font-semibold text-ink-1">{statsT(item.unattributed === 'personal_key' ? 'adminDomainStats.personalKeysTitle' : 'adminDomainStats.unattributedTitle')}</h2>
 					<p class="mb-3 text-sm text-ink-2">{statsT(item.unattributed === 'personal_key' ? 'adminDomainStats.personalKeysHelp' : 'adminDomainStats.unattributedHelp')}</p>
 					{@render usageSummary(item)}
+					{#if item.unattributed === 'personal_key'}
+						<h3 class="mt-4 text-sm font-medium text-ink-1">{statsT('adminDomainStats.personalKeyOwners')}</h3>
+						{@render userList(PERSONAL_OWNERS)}
+					{/if}
 				</Card>
 			{/each}
 		</div>

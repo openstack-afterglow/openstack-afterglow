@@ -644,5 +644,6 @@
 	"adminUserStats.personalKeyNote": "Bruk av personlige nøkler tilhører ikke noe domene og belastes eierens lommebok.",
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Bruk av personlige API-nøkler (uten domene)",
-	"adminDomainStats.personalKeysHelp": "En personlig API-nøkkel tilhører eieren, ikke et domene, og belastes eierens lommebok. Den inngår verken i en domenekredittpott eller i domenesummene over."
+	"adminDomainStats.personalKeysHelp": "En personlig API-nøkkel tilhører eieren, ikke et domene, og belastes eierens lommebok. Den inngår verken i en domenekredittpott eller i domenesummene over.",
+	"adminDomainStats.personalKeyOwners": "Brukere av disse nøklene"
 }

@@ -644,5 +644,6 @@
 	"adminUserStats.personalKeyNote": "ব্যক্তিগত কী-এর ব্যবহার কোনো ডোমেইনের নয় এবং মালিকের ওয়ালেট থেকে কাটা হয়।",
 	"adminUserStats.requestSplit": "ওয়েব {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "ব্যক্তিগত API কী ব্যবহার (ডোমেইন নেই)",
-	"adminDomainStats.personalKeysHelp": "ব্যক্তিগত API কী ডোমেইনের নয়, মালিকের এবং মালিকের ওয়ালেট থেকে কাটা হয়। এটি কোনো ডোমেইনের ক্রেডিট পুল বা উপরের ডোমেইনভিত্তিক মোটে ধরা হয় না।"
+	"adminDomainStats.personalKeysHelp": "ব্যক্তিগত API কী ডোমেইনের নয়, মালিকের এবং মালিকের ওয়ালেট থেকে কাটা হয়। এটি কোনো ডোমেইনের ক্রেডিট পুল বা উপরের ডোমেইনভিত্তিক মোটে ধরা হয় না।",
+	"adminDomainStats.personalKeyOwners": "এই কী ব্যবহারকারীরা"
 }

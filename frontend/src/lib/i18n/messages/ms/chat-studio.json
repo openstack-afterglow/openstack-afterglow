@@ -644,5 +644,6 @@
 	"adminUserStats.personalKeyNote": "Penggunaan kunci peribadi tidak tergolong dalam mana-mana domain dan ditolak daripada dompet pemilik.",
 	"adminUserStats.requestSplit": "Web {web} · API {api}",
 	"adminDomainStats.personalKeysTitle": "Penggunaan kunci API peribadi (tiada domain)",
-	"adminDomainStats.personalKeysHelp": "Kunci API peribadi milik pemiliknya, bukan domain, dan ditolak daripada dompet pemilik. Ia tidak termasuk dalam kumpulan kredit domain atau jumlah domain di atas."
+	"adminDomainStats.personalKeysHelp": "Kunci API peribadi milik pemiliknya, bukan domain, dan ditolak daripada dompet pemilik. Ia tidak termasuk dalam kumpulan kredit domain atau jumlah domain di atas.",
+	"adminDomainStats.personalKeyOwners": "Pengguna kunci ini"
 }

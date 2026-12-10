@@ -164,6 +164,8 @@ Afterglow 1.37.2는 patch release다. 상주 GPU 인스턴스의 worker 작업�
 
 Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사용량을 개인 API 키 사용량(소유자 지갑 부담)과 도메인 미기록으로 나누고, 사용자 통계가 사용한 개인 API 키와 웹/API 요청 수를 보여 주며, 채팅 통계의 모델별 사용량을 상위 10개 우선·전체 보기로 바꾸고 사용자별 표를 없앤다. Lumen 0.6.26(`unattributed`, `api_keys`, 서비스 신원 이름 조회)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다.
 
+Afterglow 1.37.4는 patch release다. 도메인 통계의 개인 API 키 사용량(도메인 없음) 카드가 `user-usage`(period, sort=requests, limit=100)에서 개인 키를 쓴 사용자(`api_keys`의 `key_kind != service`)를 골라 이름·이메일·키 이름·요청 수를 보여 준다. 개인 키 사용은 소유자 개인 지갑 부담이므로 도메인 풀 귀속은 바꾸지 않는다. 1.37.3(태그만 발행, 운영 미배포)을 포함하며 Lumen 0.6.26에 의존한다. SQL migration과 BFF 구조 변경은 없다.
+
 Afterglow 1.37.1은 patch release다. 사용자 통계의 사용자를 ID 앞 8자리가 아니라 이름·이메일·소속 Keystone 도메인으로 식별하고(이름이 없으면 이메일), Keystone에 없는 사용자·조회 실패·비활성 계정을 구분해 표시하며 도메인 통계 사용자 목록에도 이메일을 보여 준다. Lumen 0.6.25의 `user-usage` 신원 필드(`user_email`·`user_domain_*`·`user_enabled`·`identity_status`)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. 불변 tag `1.37.1`(`d5298398`)을 2026-12-10 DMS Lab 컨트롤러 3대에 rolling reconfigure로 배포했다(Lumen 0.6.25가 먼저). 운영 화면의 인증된 렌더링은 사용자 확인 대상이다.
 
 Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
