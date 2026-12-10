@@ -806,6 +806,31 @@ Verify with `stats_mysql_connection_pool` (hostgroups 0, 20 and 30 each show one
 `Threads_connected`, and `grep afterglow_affinity /var/log/kolla/proxysql/proxysql.log`
 after a restart.
 
+The persisted override was verified on 2026-12-10 by restarting the standby ProxySQL
+instances (`systemctl restart kolla-proxysql-container.service` on dms-controller1 and
+dms-controller3): the log showed `afterglow_affinity ... applied: groups [20, 30], users
+moved 14, rules moved 20`, and the restarted runtime (users, query rules, Galera groups)
+was identical to the live runtime of the VIP holder. Do not restart the VIP holder's
+ProxySQL to check this: keepalived's `check_alive_proxysql` (`interval 2`, `fall 2`,
+`rise 10`) moves both VIPs away after about 4 seconds and back after about 20 seconds
+of healthy checks, which interrupts the public ingress twice. Simulate that node's start
+instead by running `kolla_proxysql_config_sync` and `proxysql_run.sh` in a throwaway
+container from the ProxySQL image against a copy of `/etc/kolla/proxysql`, with the
+listeners moved to loopback ports, and compare `runtime_mysql_users`,
+`runtime_mysql_query_rules` and `runtime_mysql_galera_hostgroups` with the live node.
+
+Keep every file in `/etc/kolla/proxysql/users/` and `rules/` a live fragment, including
+hidden ones. `kolla_proxysql_config_sync` reads the whole directory with `os.listdir`,
+and when two fragments define the same user the first one read wins, in an order that
+differs per node. A stale `.palimpsest.before-035` backup defined `palimpsest_kolla`
+with `default_hostgroup: 0` next to the live `palimpsest.yaml` (`90`), so the
+restarted dms-controller1 routed that user to the plaintext group while the other two
+nodes used the TLS group. The backup now lives in `/var/backups/proxysql-users/` on
+all three controllers; keep such backups outside the fragment directories. A restart
+logs `User <name> already exist, ignoring.` for every such duplicate, so any new
+warning of that kind (other than the known `Duplicate rule for user:nova`) means two
+fragments disagree.
+
 ### uWSGI Start-Failure Recovery (`need-app`)
 
 Kolla's `service-uwsgi-config` template runs every API container with `lazy-apps = true`

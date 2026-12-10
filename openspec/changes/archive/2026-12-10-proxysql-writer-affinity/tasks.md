@@ -6,4 +6,4 @@
 - [x] Persist `proxysql_run.sh` on the deploy host and the three controllers without restarting ProxySQL.
 - [x] Add `backend/tests/test_proxysql_writer_affinity.py` (`uv run pytest tests/test_proxysql_writer_affinity.py -q`).
 - [x] Update `deploy/kolla/README.md` and `ARCHITECTURE.md`.
-- [ ] First ProxySQL restart exercises the persisted override; verify `afterglow_affinity ... applied` in `proxysql.log`.
+- [x] Restart the standby ProxySQL instances (c1, c3): `afterglow_affinity ... applied` logged and runtime identical to the VIP holder; the VIP holder is verified by an offline start simulation instead of a restart (keepalived would move the VIPs). A stale `.palimpsest.before-035` fragment that made c1 route `palimpsest_kolla` to hostgroup 0 was moved out of `users/`.
