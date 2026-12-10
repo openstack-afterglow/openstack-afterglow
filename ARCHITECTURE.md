@@ -160,7 +160,7 @@ Afterglow 1.36.2는 patch release다. GPU 예약의 상주 인스턴스 관리�
 
 Afterglow 1.37.0은 minor release다. 관리자 Lumen 메뉴를 프로바이더·모델·도구·채팅·사용자·도메인 통계 순서로 바꾸고, 사용자 쿼터를 `사용자 통계`(`/admin/chat/users`: 도메인 선택 없이 상위 사용자·서비스 키의 토큰·요청·크레딧과 한도 조정)로, 도메인 크레딧 풀을 `도메인 통계`(`/admin/chat/domains`: 도메인별 사용량·사용자 내역과 풀)로 바꾸며 서비스 키 인벤토리 화면을 없앤다. Lumen 0.6.24의 `user-usage`·`domain-usage`에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. workspace picker 표시 이름 prewarm(지연 개선)도 포함한다. 불변 tag `1.37.0`(`934b9d18`)을 2026-12-10 DMS Lab 컨트롤러 3대에 컨트롤러별 rolling reconfigure로 배포했다(Lumen 0.6.24가 먼저). 운영 화면의 인증된 렌더링은 아직 확인하지 않았다.
 
-Afterglow 1.37.1은 patch release다. 사용자 통계의 사용자를 ID 앞 8자리가 아니라 이름·이메일·소속 Keystone 도메인으로 식별하고(이름이 없으면 이메일), Keystone에 없는 사용자·조회 실패·비활성 계정을 구분해 표시하며 도메인 통계 사용자 목록에도 이메일을 보여 준다. Lumen 0.6.25의 `user-usage` 신원 필드(`user_email`·`user_domain_*`·`user_enabled`·`identity_status`)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다.
+Afterglow 1.37.1은 patch release다. 사용자 통계의 사용자를 ID 앞 8자리가 아니라 이름·이메일·소속 Keystone 도메인으로 식별하고(이름이 없으면 이메일), Keystone에 없는 사용자·조회 실패·비활성 계정을 구분해 표시하며 도메인 통계 사용자 목록에도 이메일을 보여 준다. Lumen 0.6.25의 `user-usage` 신원 필드(`user_email`·`user_domain_*`·`user_enabled`·`identity_status`)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. 불변 tag `1.37.1`(`d5298398`)을 2026-12-10 DMS Lab 컨트롤러 3대에 rolling reconfigure로 배포했다(Lumen 0.6.25가 먼저). 운영 화면의 인증된 렌더링은 사용자 확인 대상이다.
 
 Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
 
@@ -2421,8 +2421,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "d37e0f1cb00fffbbee41152875264159bb26fe88f1990b52e639d335b7f3d628",
-  "reviewed_at": "2026-12-10T15:33:01Z",
-  "summary": "Afterglow 1.37.1 patch: user statistics identify users by name, email and home domain; versions synchronized; depends on Lumen 0.6.25; no BFF/storage/migration change"
+  "reviewed_at": "2026-12-10T16:19:57Z",
+  "summary": "1.37.1 rollout evidence recorded in the archived release OpenSpec and ARCHITECTURE; no source change"
 }
 ```
 <!-- architecture-review:end -->
