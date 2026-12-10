@@ -2429,8 +2429,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "0edb5af9443726d90cdbbed313cd309560463e9b7f478f63090cb6fb482ab70c",
-  "reviewed_at": "2026-12-10T16:52:54Z",
-  "summary": "Afterglow 1.37.3 patch: domain statistics split personal-key usage, user statistics key names, chat statistics top-10 models and layout fixes; versions synchronized; depends on Lumen 0.6.26; no BFF/storage/migration change"
+  "reviewed_at": "2026-12-10T17:18:50Z",
+  "summary": "Record Afterglow 1.37.2 rollout evidence (migration 116, trust delegation)"
 }
 ```
 <!-- architecture-review:end -->
