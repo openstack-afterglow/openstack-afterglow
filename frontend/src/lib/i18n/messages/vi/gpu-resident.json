@@ -13,5 +13,14 @@
 	"create.optionsFailed": "Không tải được các tùy chọn tạo máy ảo cho dự án này.",
 	"create.readOnly": "Dự án này chỉ có quyền đọc. Hãy chọn dự án khác để tạo máy ảo.",
 	"create.gpuRequired": "Chọn cấu hình GPU cho máy ảo thường trực.",
-	"create.disk": "Ổ đĩa gốc (GB)"
+	"create.disk": "Ổ đĩa gốc (GB)",
+	"detail.action": "Chi tiết",
+	"detail.title": "Chi tiết máy ảo thường trực",
+	"detail.back": "Quay lại lịch GPU",
+	"detail.instance": "Xem chi tiết máy ảo",
+	"detail.projectMismatch": "Chuyển sang dự án {project} để xem chi tiết máy ảo.",
+	"detail.notFound": "Không tìm thấy máy ảo thường trực.",
+	"detail.errorCode": "Mã lỗi",
+	"detail.bookings": "Tình trạng đặt chỗ",
+	"detail.emptyBookings": "Không có lượt đặt chỗ hiện tại hoặc sắp tới."
 }

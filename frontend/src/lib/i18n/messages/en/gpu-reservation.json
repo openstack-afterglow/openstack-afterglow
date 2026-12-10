@@ -54,7 +54,6 @@
 	"reserve.lane": "Instance",
 	"reserve.selectLane": "Select an instance",
 	"reserve.keySource": "SSH key source",
-	"reserve.keypair": "Saved key pair",
 	"reserve.pastedKey": "Paste a public key",
 	"reserve.publicKey": "SSH public key",
 	"reserve.publicKeyHint": "A single line starting with ssh-ed25519 or ssh-rsa. Never enter a private key.",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "A note cannot contain control characters.",
 	"reserve.notePlaceholder": "E.g. LLM fine-tuning or a paper experiment",
 	"reserve.noteVisibility": "The note is visible to users in this domain.",
-	"keys.lead": "Manage the SSH public keys you can use when booking resident instances.",
-	"keys.publicTitle": "My SSH public keys",
+	"keys.lead": "OpenStack key pairs are linked automatically. Register and manage extra SSH public keys here.",
+	"keys.publicTitle": "Extra public keys",
 	"keys.placeholder": "ssh-ed25519 AAAA… name (one line from ~/.ssh/id_ed25519.pub on your computer)",
 	"keys.copyHelp": "The key is copied when the booking is saved. Deleting a key does not change existing bookings. Never paste a private key.",
 	"reserve.save": "Save",
-	"reserve.sshKeyField": "SSH key"
+	"reserve.sshKeyField": "SSH key",
+	"keys.openstackTitle": "OpenStack key pairs (linked automatically)",
+	"keys.openstackLead": "Your OpenStack key pairs are linked automatically and can be picked when you book. Register extra public keys, such as one from another PC, below.",
+	"reserve.keypairLinked": "OpenStack key pairs are linked automatically. Add extra keys in Manage my SSH keys.",
+	"error.gpu_resident_delegation_unavailable": "Could not delegate resident instance management to the service. Try again with an account signed in to this project."
 }

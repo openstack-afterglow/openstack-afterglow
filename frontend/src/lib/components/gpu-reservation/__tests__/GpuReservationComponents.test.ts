@@ -132,6 +132,7 @@ describe('GpuResidentTimeline', () => {
 
 	it('draws only live reservations inside the window and distinguishes mine from others', () => {
 		mount();
+		expect(screen.getByRole('link', { name: 'gpu-a' }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/lane-1');
 		const drawn = blocks();
 		expect(drawn).toHaveLength(2);
 		expect(within(drawn[0]).getByText(t('timeline.ownReservation'))).toBeTruthy();
@@ -265,7 +266,7 @@ describe('My SSH keys', () => {
 	function openKeys() {
 		let registry: GpuSshKeyRegistry = { keys: [sshKey], limit: 20 };
 		const view = render(GpuSshKeysDialog, { props: {
-			registry, loading: false, loadFailed: false, onclose: vi.fn(), onreload: vi.fn(),
+			registry, keypairs, loading: false, loadFailed: false, onclose: vi.fn(), onreload: vi.fn(),
 			onadded: (key) => {
 				registry = { ...registry, keys: [...registry.keys, key] };
 				void view.rerender({ registry });
@@ -281,6 +282,8 @@ describe('My SSH keys', () => {
 	it('lists the fingerprint and added time; deletes only after explaining existing reservations are unaffected', async () => {
 		mockDelete.mockResolvedValue(sshKey);
 		const dialog = openKeys();
+		expect(dialog.getByRole('heading', { name: t('keys.openstackTitle') })).toBeTruthy();
+		expect(dialog.getByText('research-key')).toBeTruthy();
 		const keyText = dialog.getByText(`${sshKey.key_type} ${sshKey.fingerprint}`);
 		expect(keyText.closest('li')?.querySelector('time')?.dateTime).toBe(sshKey.created_at);
 		expect(dialog.getByText(`· ${sshKey.comment}`)).toBeTruthy();
@@ -323,15 +326,25 @@ describe('Resident booking dialog', () => {
 		mockPut.mockReset();
 	});
 
-	it('defaults to a registered key and uses its ID instead of the available Nova key pair', async () => {
+	it('links the OpenStack key pair automatically and lists extra registered keys in the same picker', async () => {
 		mockPost.mockResolvedValue({});
 		const { onsaved } = openBooking(null, defaultResidentSelection(NOW + HOUR), [], [sshKey]);
 		expect(screen.getByRole<HTMLInputElement>('radio', { name: t('keys.title') }).checked).toBe(true);
-		expect(screen.getByRole<HTMLOptionElement>('option', { name: /Lab key.*SHA256:example1/ }).selected).toBe(true);
+		expect(screen.queryByRole('radio', { name: /키페어|key pair/i })).toBeNull();
+		expect(screen.getByRole<HTMLOptionElement>('option', { name: 'research-key' }).selected).toBe(true);
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost.mock.calls[0][1]).toMatchObject({ key_name: 'research-key' });
+		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('key_id');
+	});
+
+	it('sends the registered key ID when an extra key is picked', async () => {
+		mockPost.mockResolvedValue({});
+		const { onsaved } = openBooking(null, defaultResidentSelection(NOW + HOUR), [], [sshKey]);
+		await fireEvent.change(screen.getByRole('combobox', { name: t('reserve.sshKeyField') }), { target: { value: `reg:${sshKey.key_id}` } });
 		await fireEvent.input(screen.getByRole('textbox', { name: t('reserve.note') }), { target: { value: '  Training run  ' } });
 		await fireEvent.click(saveButton());
 		await waitFor(() => expect(onsaved).toHaveBeenCalled());
-		expect(mockPost.mock.calls[0][0]).toBe(residentPath);
 		expect(mockPost.mock.calls[0][1]).toMatchObject({ key_id: sshKey.key_id, note: 'Training run' });
 		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('key_name');
 		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('ssh_public_key');

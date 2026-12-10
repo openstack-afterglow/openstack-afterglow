@@ -21,6 +21,17 @@ MAX_RESERVATION_HORIZON = timedelta(days=14)
 MAX_OPEN_RESERVATIONS_PER_USER = 6
 
 
+# Nova accepts letters, digits, spaces and "-_.@" in key pair names (e.g. "termius by jung").
+_KEYPAIR_NAME = re.compile(r"^[A-Za-z0-9_.@-](?:[A-Za-z0-9_.@ -]{0,253}[A-Za-z0-9_.@-])?$")
+
+
+def _keypair_name(value: str) -> str:
+    value = value.strip()
+    if not _KEYPAIR_NAME.fullmatch(value):
+        raise ValueError("key_name is invalid")
+    return value
+
+
 def _identifier(value: str, field: str) -> str:
     value = value.strip()
     if not _ID.fullmatch(value):
@@ -53,10 +64,15 @@ class GpuReservationInstanceRequest(BaseModel):
     def validate_required_ids(cls, value: str, info) -> str:
         return _identifier(value, info.field_name)
 
-    @field_validator("network_id", "key_name", "availability_zone")
+    @field_validator("network_id", "availability_zone")
     @classmethod
     def validate_optional_ids(cls, value: str | None, info) -> str | None:
         return _identifier(value, info.field_name) if value is not None else None
+
+    @field_validator("key_name")
+    @classmethod
+    def validate_key_name(cls, value: str | None) -> str | None:
+        return _keypair_name(value) if value is not None else None
 
     @field_validator("security_groups")
     @classmethod
@@ -276,7 +292,7 @@ class ResidentAccessKey(BaseModel):
     @field_validator("key_name")
     @classmethod
     def validate_key_name(cls, value: str | None) -> str | None:
-        return _identifier(value, "key_name") if value is not None else None
+        return _keypair_name(value) if value is not None else None
 
     @field_validator("ssh_public_key")
     @classmethod

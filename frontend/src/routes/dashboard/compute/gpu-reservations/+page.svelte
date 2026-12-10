@@ -41,6 +41,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
+	import { reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
 	interface CapacityProfile {
 		name: string;
@@ -150,21 +151,6 @@
 	$effect(() => {
 		if (accessMode !== 'github') githubError = '';
 	});
-
-	function statusLabel(status: string): string {
-		switch (status) {
-			case 'scheduled': return t('gpuReservation.status.scheduled');
-			case 'waiting_capacity': return t('gpuReservation.status.waiting');
-			case 'active': return t('gpuReservation.status.active');
-			case 'completed': return t('gpuReservation.status.completed');
-			case 'cancelled': return t('gpuReservation.status.cancelled');
-			case 'failed': return t('gpuReservation.status.failed');
-			case 'unknown': return t('gpuReservation.status.unknown');
-			case 'reserved': return t('gpuReservation.status.reserved');
-			case 'closed': return t('gpuReservation.status.closed');
-			default: return t('gpuReservation.status.other');
-		}
-	}
 
 	function residentName(residentId: string | null): string | null {
 		return residents.find((resident) => resident.resident_id === residentId)?.name ?? null;
@@ -814,6 +800,7 @@
 
 {#if keysDialogOpen}
 	<GpuSshKeysDialog
+		keypairs={keypairs}
 		registry={keyRegistry}
 		loading={keysLoading}
 		loadFailed={keysLoadFailed}

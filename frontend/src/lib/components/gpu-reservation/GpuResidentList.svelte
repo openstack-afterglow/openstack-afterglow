@@ -43,14 +43,14 @@
 			network: catalog?.networks.find(entry => entry.id === resident.network_id)?.name || resident.network_id,
 		};
 	}));
+
+	function detailHref(resident: ResidentInstance): string {
+		return `/dashboard/compute/gpu-reservations/resident/${encodeURIComponent(resident.resident_id)}`;
+	}
 </script>
 
 {#snippet instanceName(resident: ResidentInstance)}
-	{#if resident.instance_id}
-		<a class="break-words font-medium text-accent underline underline-offset-2" href={`/dashboard/compute/instances/${encodeURIComponent(resident.instance_id)}`}>{resident.name}</a>
-	{:else}
-		<span class="break-all font-medium text-ink-0">{resident.name}</span>
-	{/if}
+	<a class="break-words font-medium text-accent underline underline-offset-2" href={detailHref(resident)}>{resident.name}</a>
 {/snippet}
 
 {#snippet status(resident: ResidentInstance)}
@@ -61,8 +61,11 @@
 	{/if}
 {/snippet}
 
-{#snippet removeButton(resident: ResidentInstance)}
-	<Button variant="danger-outline" ariaLabel={`${tr('resident.remove')} ${resident.name}`} disabled={removing !== null || resident.status === 'removing'} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{tr('resident.remove')}</Button>
+{#snippet residentActions(resident: ResidentInstance)}
+	<div class="flex flex-wrap items-center gap-2">
+		<Button variant="secondary" size="sm" href={detailHref(resident)} ariaLabel={`${t('detail.action')}: ${resident.name}`}>{t('detail.action')}</Button>
+		<Button variant="danger-outline" size="sm" ariaLabel={`${tr('resident.remove')} ${resident.name}`} disabled={removing !== null || resident.status === 'removing'} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{tr('resident.remove')}</Button>
+	</div>
 {/snippet}
 
 {#if loading && residents.length === 0}
@@ -89,7 +92,7 @@
 							<div><dt>{t('column.network')}</dt><dd>{row.network ?? '—'}</dd></div>
 						</dl>
 					{/snippet}
-					{#snippet actions()}{@render removeButton(row.resident)}{/snippet}
+					{#snippet actions()}{@render residentActions(row.resident)}{/snippet}
 				</CompactResourceCard>
 			{/each}
 		{/snippet}
@@ -104,7 +107,7 @@
 						<th scope="col">{t('column.network')}</th>
 						<th scope="col">{t('column.status')}</th>
 						<th scope="col">{tr('resident.floatingIp')}</th>
-						<th scope="col"><span class="sr-only">{tr('resident.remove')}</span></th>
+						<th scope="col"><span class="sr-only">{t('detail.action')} / {tr('resident.remove')}</span></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -117,7 +120,7 @@
 							<td class="max-w-44 break-all">{row.network ?? '—'}</td>
 							<td>{@render status(row.resident)}</td>
 							<td class="font-mono">{row.resident.floating_ip ?? '—'}</td>
-							<td>{@render removeButton(row.resident)}</td>
+							<td>{@render residentActions(row.resident)}</td>
 						</tr>
 					{/each}
 				</tbody>

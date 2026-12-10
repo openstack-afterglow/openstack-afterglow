@@ -54,7 +54,6 @@
 	"reserve.lane": "Mfano",
 	"reserve.selectLane": "Chagua mfano",
 	"reserve.keySource": "Chanzo cha ufunguo wa SSH",
-	"reserve.keypair": "Jozi ya funguo iliyohifadhiwa",
 	"reserve.pastedKey": "Bandika ufunguo wa umma",
 	"reserve.publicKey": "Ufunguo wa umma wa SSH",
 	"reserve.publicKeyHint": "Mstari mmoja unaoanza na ssh-ed25519 au ssh-rsa. Usiweke ufunguo wa faragha.",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "Dokezo haliwezi kuwa na herufi za udhibiti.",
 	"reserve.notePlaceholder": "Mfano: urekebishaji wa LLM au jaribio la utafiti",
 	"reserve.noteVisibility": "Watumiaji wa kikoa hiki wanaweza kuona dokezo.",
-	"keys.lead": "Dhibiti funguo za umma za SSH unazotumia kuhifadhi mifano ya kudumu.",
-	"keys.publicTitle": "Funguo zangu za umma za SSH",
+	"keys.lead": "Jozi za funguo za OpenStack zinaunganishwa kiotomatiki. Sajili na udhibiti funguo za umma za SSH za ziada hapa.",
+	"keys.publicTitle": "Funguo za umma za ziada",
 	"keys.placeholder": "ssh-ed25519 AAAA… jina (mstari mmoja kutoka ~/.ssh/id_ed25519.pub kwenye kompyuta yako)",
 	"keys.copyHelp": "Ufunguo hunakiliwa unapohifadhi kipindi. Kufuta ufunguo hakubadilishi vipindi vilivyopo. Usiwahi kubandika ufunguo binafsi.",
 	"reserve.save": "Hifadhi",
-	"reserve.sshKeyField": "Ufunguo wa SSH"
+	"reserve.sshKeyField": "Ufunguo wa SSH",
+	"keys.openstackTitle": "Jozi za funguo za OpenStack (zimeunganishwa kiotomatiki)",
+	"keys.openstackLead": "Jozi zako za funguo za OpenStack zinaunganishwa kiotomatiki na unaweza kuzichagua unapohifadhi. Sajili funguo za umma za ziada, kama za kompyuta nyingine, hapa chini.",
+	"reserve.keypairLinked": "Jozi za funguo za OpenStack zinaunganishwa kiotomatiki. Ongeza funguo zaidi katika Dhibiti funguo zangu za SSH.",
+	"error.gpu_resident_delegation_unavailable": "Imeshindwa kukabidhi usimamizi wa instance ya kudumu kwa huduma. Jaribu tena kwa akaunti iliyoingia kwenye mradi huu."
 }

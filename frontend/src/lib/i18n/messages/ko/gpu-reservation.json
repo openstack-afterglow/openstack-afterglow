@@ -54,7 +54,6 @@
 	"reserve.lane": "인스턴스",
 	"reserve.selectLane": "인스턴스 선택",
 	"reserve.keySource": "SSH 키 입력 방식",
-	"reserve.keypair": "등록한 키페어",
 	"reserve.pastedKey": "공개 키 직접 입력",
 	"reserve.publicKey": "SSH 공개 키",
 	"reserve.publicKeyHint": "ssh-ed25519 또는 ssh-rsa로 시작하는 한 줄입니다. 개인 키는 입력하지 마세요.",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "메모에 제어 문자를 넣을 수 없습니다.",
 	"reserve.notePlaceholder": "예: LLM 파인튜닝, 논문 실험",
 	"reserve.noteVisibility": "메모는 이 도메인의 사용자에게 공개됩니다.",
-	"keys.lead": "상주 인스턴스를 예약할 때 사용할 내 SSH 공개키를 등록하고 관리합니다.",
-	"keys.publicTitle": "내 SSH 공개키",
+	"keys.lead": "OpenStack 키페어는 자동으로 연결됩니다. 추가로 쓸 SSH 공개키를 등록하고 관리합니다.",
+	"keys.publicTitle": "추가 공개키",
 	"keys.placeholder": "ssh-ed25519 AAAA… 이름 (내 PC의 ~/.ssh/id_ed25519.pub 내용 한 줄)",
 	"keys.copyHelp": "키는 예약을 저장할 때 해당 예약에 복사됩니다. 키를 삭제해도 기존 예약은 바뀌지 않습니다. 개인 키를 붙여넣지 마세요.",
 	"reserve.save": "저장",
-	"reserve.sshKeyField": "SSH 키"
+	"reserve.sshKeyField": "SSH 키",
+	"keys.openstackTitle": "OpenStack 키페어 (자동 연결)",
+	"keys.openstackLead": "OpenStack에 등록한 내 키페어는 자동으로 연결되어 예약할 때 바로 고를 수 있습니다. 다른 PC의 키처럼 추가로 쓸 공개키는 아래에 등록하세요.",
+	"reserve.keypairLinked": "OpenStack 키페어는 자동으로 연결됩니다. 추가 키는 내 SSH 키 관리에서 등록하세요.",
+	"error.gpu_resident_delegation_unavailable": "상주 인스턴스를 관리할 권한을 서비스에 위임하지 못했습니다. 이 프로젝트에서 직접 로그인한 계정으로 다시 시도하세요."
 }

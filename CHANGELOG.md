@@ -7,6 +7,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- GPU 예약: OpenStack에 등록한 키페어가 **내 SSH 키**에 자동으로 연결되고, 추가 공개 키와 함께 한 목록에서 고릅니다.
+- GPU reservations: your OpenStack key pairs are linked into **My SSH keys** automatically and are picked from one list together with extra public keys.
+- GPU 예약: 상주 인스턴스마다 상세 페이지(상태, 사양, Floating IP, 예약 현황, 같은 프로젝트일 때 인스턴스 상세로 이동)가 생겼습니다.
+- GPU reservations: each resident instance has a detail page (status, spec, floating IP, bookings, and a link to the instance detail when it is in the current project).
+
+### Fixed
+
+- GPU 예약: 상주 인스턴스가 테넌트 프로젝트에서 만들어지지 않던 문제를 고쳤습니다. 매니저가 추가할 때 Keystone trust로 권한을 위임하고, 이전에 추가한 상주 인스턴스는 제거한 뒤 다시 추가해야 합니다.
+- GPU reservations: resident instances were never created in tenant projects (Keystone 401). Adding one now delegates the manager's role through a Keystone trust; resident instances added before this release must be removed and added again.
+- GPU 예약: 공백이 있는 키페어 이름(예: `termius by jung`)으로 사용 등록이 422로 실패하던 문제를 고쳤습니다.
+- GPU reservations: booking with a key pair whose name contains spaces (e.g. `termius by jung`) no longer fails with 422.
+- GPU 예약: 상주 인스턴스를 추가한 뒤 사양 선택이 최소 사양으로 돌아가고 플레이버 목록과 할당량을 다시 불러옵니다.
+- GPU reservations: after adding a resident instance the spec picker resets to the minimum and the flavor list and quotas are reloaded.
+
+### DB
+
+- Afterglow migration `116_gpu_resident_trust`(`gpu_resident_instances.trust_id`, 추가형). / Afterglow migration `116_gpu_resident_trust` (`gpu_resident_instances.trust_id`, additive).
+
 ## [1.36.2] - 2026-12-09 (UTC)
 
 ### Added

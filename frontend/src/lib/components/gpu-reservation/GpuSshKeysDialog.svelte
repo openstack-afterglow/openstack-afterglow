@@ -7,12 +7,14 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth } from '$lib/stores/auth';
 	import type { GpuSshKey, GpuSshKeyRegistry } from '$lib/types/gpuReservation';
+	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText } from '$lib/utils/gpuReservationErrors';
 	import { isValidSshPublicKey } from '$lib/utils/gpuReservationWindow';
 	import { GPU_SSH_KEYS_PATH, registerGpuSshKey } from './gpuSshKeys';
 
 	interface Props {
 		registry: GpuSshKeyRegistry | null;
+		keypairs: Keypair[];
 		loading: boolean;
 		loadFailed: boolean;
 		onclose: () => void;
@@ -21,7 +23,7 @@
 		onremoved: (keyId: string) => void;
 	}
 
-	let { registry, loading, loadFailed, onclose, onreload, onadded, onremoved }: Props = $props();
+	let { registry, keypairs, loading, loadFailed, onclose, onreload, onadded, onremoved }: Props = $props();
 	const id = $props.id();
 	const dateFormat = $derived(new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }));
 	let publicKey = $state('');
@@ -118,6 +120,23 @@
 		{#if loadFailed}
 			<Alert tone="warning" class="mt-3">{t('keys.loadFailed')}</Alert>
 		{/if}
+		<section aria-labelledby={`${id}-openstack-keys`} class="mt-3 space-y-2 rounded-md border border-line p-3">
+			<div class="flex flex-wrap items-center gap-2">
+				<h3 id={`${id}-openstack-keys`} class="text-sm font-semibold text-ink-0">{t('keys.openstackTitle')}</h3>
+				<Pill size="xs">{keypairs.length ? t('keys.count', { count: keypairs.length }) : t('keys.empty')}</Pill>
+			</div>
+			<p class="text-xs leading-relaxed text-ink-2">{t('keys.openstackLead')}</p>
+			{#if keypairs.length}
+				<ul class="divide-y divide-line rounded-md border border-line px-3">
+					{#each keypairs as keypair (keypair.name)}
+						<li class="flex flex-wrap items-center gap-x-2 py-2 text-sm">
+							<span class="font-medium text-ink-0">{keypair.name}</span>
+							<code class="break-all font-mono text-xs text-ink-2">{keypair.type} {keypair.fingerprint}</code>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
 		{#if registry}
 			<section aria-labelledby={`${id}-public-keys`} class="mt-3 space-y-3 rounded-md border border-line p-3">
 				<div class="flex flex-wrap items-center gap-2">

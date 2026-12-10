@@ -13,5 +13,14 @@
 	"create.optionsFailed": "Imeshindwa kupakia chaguo za kuunda kielelezo katika mradi huu.",
 	"create.readOnly": "Mradi huu ni wa kusoma tu. Chagua mradi mwingine ili kuunda kielelezo.",
 	"create.gpuRequired": "Chagua wasifu wa GPU kwa kielelezo kitakachoendelea kufanya kazi.",
-	"create.disk": "Diski ya mzizi (GB)"
+	"create.disk": "Diski ya mzizi (GB)",
+	"detail.action": "Maelezo",
+	"detail.title": "Maelezo ya instansi ya kudumu",
+	"detail.back": "Rudi kwenye ratiba ya GPU",
+	"detail.instance": "Tazama maelezo ya instansi",
+	"detail.projectMismatch": "Badili hadi mradi wa {project} ili kuona maelezo ya instansi.",
+	"detail.notFound": "Instansi ya kudumu haikupatikana.",
+	"detail.errorCode": "Msimbo wa hitilafu",
+	"detail.bookings": "Nafasi zilizohifadhiwa",
+	"detail.emptyBookings": "Hakuna nafasi zilizohifadhiwa za sasa au zijazo."
 }

@@ -11,6 +11,7 @@ import asyncio
 import logging
 import math
 import secrets
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -79,6 +80,84 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool) -> dict[str, Any]:
             }
         )
     return data
+
+
+# ---------------------------------------------------------------------------
+# Delegation: the worker acts in the tenant project through a Keystone trust
+# ---------------------------------------------------------------------------
+
+
+def _delegated_roles(token_info: dict) -> list[str]:
+    roles = [role for role in token_info.get("roles", []) if isinstance(role, str) and role]
+    # Delegate the least that can run a VM when the caller has it; otherwise exactly what they hold.
+    return ["member"] if "member" in roles else sorted(set(roles))
+
+
+def _create_trust_sync(conn, trustor_id: str, trustee_id: str, project_id: str, roles: list[str]) -> str:
+    trust = conn.identity.create_trust(
+        trustor_user_id=trustor_id,
+        trustee_user_id=trustee_id,
+        project_id=project_id,
+        roles=[{"name": role} for role in roles],
+        impersonation=True,
+        allow_redelegation=False,
+    )
+    trust_id = base._native_field(trust, "id")
+    if not isinstance(trust_id, str) or not trust_id:
+        raise RuntimeError("trust has no id")
+    return trust_id
+
+
+async def _create_trust(conn, token_info: dict, project_id: str, user_id: str) -> str:
+    from app.services import keystone
+
+    roles = _delegated_roles(token_info)
+    if not roles:
+        raise HTTPException(409, "gpu_resident_delegation_unavailable")
+    try:
+        trustee_id = await run_native(keystone.service_user_id)
+        return await run_native(_create_trust_sync, conn, user_id, trustee_id, project_id, roles)
+    except HTTPException:
+        raise
+    except Exception:
+        _logger.warning("GPU resident delegation could not be created (project=%s)", project_id, exc_info=True)
+        raise HTTPException(409, "gpu_resident_delegation_unavailable") from None
+
+
+def _delete_trust_sync(trust_id: str) -> None:
+    from app.services import keystone
+
+    keystone._get_admin_ks_client().trusts.delete(trust_id)
+
+
+async def _delete_trust(trust_id: str | None) -> None:
+    if not trust_id:
+        return
+    try:
+        await run_native(_delete_trust_sync, trust_id)
+    except Exception:
+        # The trust only lets the service account act as the creator in one project; a leftover is inert once the
+        # resident row is gone, so removal never blocks on it.
+        _logger.warning("GPU resident delegation cleanup failed", exc_info=True)
+
+
+class ResidentDelegationMissing(Exception):
+    """A resident row created before delegation existed has no trust to act through."""
+
+
+@asynccontextmanager
+async def _resident_connection(row: GpuResidentInstance):
+    from app.services import keystone
+
+    if not row.trust_id:
+        raise ResidentDelegationMissing
+    conn = await asyncio.to_thread(keystone.get_trust_connection, row.trust_id)
+    conn._afterglow_project_id = row.project_id
+    conn._afterglow_authenticated_project_id = row.project_id
+    try:
+        yield conn
+    finally:
+        await run_native(conn.close)
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +263,7 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                 )
                 if (count or 0) >= MAX_RESIDENT_INSTANCES:
                     raise HTTPException(409, "gpu_resident_limit_reached")
+                trust_id = await _create_trust(conn, token_info, project_id, user_id)
                 row = GpuResidentInstance(
                     resident_id=resident_id,
                     domain_id=domain_id,
@@ -196,17 +276,22 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                     profile_fingerprint=fingerprint,
                     instance_request=manifest,
                     status="pending",
+                    trust_id=trust_id,
                     created_at=base._db_time(now),
                     updated_at=base._db_time(now),
                 )
                 session.add(row)
                 try:
                     await session.flush()
+                    await lease.assert_owned()
+                    result = _resident_dto(row, manager=True)
+                    await session.commit()
                 except IntegrityError:
+                    await _delete_trust(trust_id)
                     raise HTTPException(409, "gpu_resident_name_taken") from None
-                await lease.assert_owned()
-                result = _resident_dto(row, manager=True)
-                await session.commit()
+                except BaseException:
+                    await _delete_trust(trust_id)
+                    raise
                 return result
     except compute_pools.ComputePoolUnavailable as exc:
         raise HTTPException(503, "gpu_reservation_policy_unavailable") from exc
@@ -535,7 +620,7 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
             "roles": access["roles"],
             "is_system_admin": False,
         }
-        async with base._reservation_connection(row.project_id) as conn:
+        async with _resident_connection(row) as conn:
             _, flavor, profile, resource_class, amount, fingerprint, _, _ = await base._profile_for_flavor(
                 conn, row.project_id, row.instance_request["flavor_id"], row.domain_id
             )
@@ -612,6 +697,10 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
                 )
                 return
             await _set_resident(row.resident_id, {"provisioning"}, "starting", now=now, instance_id=server_id)
+    except ResidentDelegationMissing:
+        await _set_resident(
+            row.resident_id, {"provisioning"}, "error", now=now, error_code="gpu_resident_delegation_missing"
+        )
     except HTTPException as exc:
         await _set_resident(
             row.resident_id,
@@ -629,7 +718,7 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
 async def _reconcile_unknown(row: GpuResidentInstance, now: datetime) -> None:
     if row.updated_at > base._db_time(now - timedelta(minutes=2)):
         return
-    async with base._reservation_connection(row.project_id) as conn:
+    async with _resident_connection(row) as conn:
         matches = await _find_resident_servers(conn, row.resident_id)
     if len(matches) == 1:
         await _set_resident(
@@ -651,7 +740,7 @@ async def _reconcile_unknown(row: GpuResidentInstance, now: datetime) -> None:
 
 async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
     """Keep the registered VM running and reachable; never replace it silently."""
-    async with base._reservation_connection(row.project_id) as conn:
+    async with _resident_connection(row) as conn:
         try:
             server = await run_native(nova.get_server, conn, row.instance_id)
         except Exception:
@@ -705,7 +794,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
 async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) -> None:
     try:
         if row.instance_id:
-            async with base._reservation_connection(row.project_id) as conn:
+            async with _resident_connection(row) as conn:
                 try:
                     server = await run_native(nova.get_server, conn, row.instance_id)
                 except Exception:
@@ -733,11 +822,25 @@ async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) ->
             if stored is not None and stored.status == "removing":
                 await session.delete(stored)
                 await session.commit()
+                await _delete_trust(row.trust_id)
+    except ResidentDelegationMissing:
+        await _set_resident(
+            row.resident_id, {"removing"}, "error", now=now, error_code="gpu_resident_delegation_missing"
+        )
     except Exception:
         _logger.warning("GPU resident removal remains unresolved (resident=%s)", row.resident_id, exc_info=True)
 
 
 async def _advance_resident(row: GpuResidentInstance, now: datetime) -> None:
+    try:
+        await _advance_resident_state(row, now)
+    except ResidentDelegationMissing:
+        await _set_resident(
+            row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_delegation_missing"
+        )
+
+
+async def _advance_resident_state(row: GpuResidentInstance, now: datetime) -> None:
     if row.status == "removing":
         await _remove_resident_resources(row, now)
     elif row.status == "pending":
@@ -752,7 +855,7 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
     resident = await _read_resident(row.resident_id) if row.resident_id else None
     try:
         if resident is not None and resident.instance_id:
-            async with base._reservation_connection(resident.project_id) as conn:
+            async with _resident_connection(resident) as conn:
                 try:
                     server = await run_native(nova.get_server, conn, resident.instance_id)
                 except Exception:
@@ -809,7 +912,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         )
         return
     try:
-        async with base._reservation_connection(resident.project_id) as conn:
+        async with _resident_connection(resident) as conn:
             server = await run_native(nova.get_server, conn, resident.instance_id)
             metadata = base._native_field(server, "metadata", {})
             if (

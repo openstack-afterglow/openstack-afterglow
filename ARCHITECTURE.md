@@ -771,6 +771,10 @@ VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(syst
 
 **사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 한계: 등록한 키 전체를 한 계정에 모두 싣는 방식은 기존 VM에 배포된 에이전트를 바꿔야 해서 구현하지 않았다.
 
+**상주 인스턴스 위임(trust).** 상주 인스턴스의 생성·유지·접속 grant·제거는 사용자 요청 밖의 worker가 수행한다. 서비스 계정을 테넌트 프로젝트에 password-scope로 로그인시키면 멤버가 아니므로 Keystone이 401을 돌려주고(운영 2026-12-10 `GPU resident provisioning failed`의 원인), 서비스 계정을 멤버로 추가하는 방식은 프로젝트 멤버 목록과 상시 권한을 바꾸므로 쓰지 않는다. 대신 매니저가 상주 인스턴스를 추가하는 요청 안에서 그 매니저의 토큰으로 Keystone trust(trustor=매니저, trustee=서비스 계정, 해당 프로젝트, 매니저가 가진 `member` 역할 하나 또는 없으면 매니저 역할 그대로, `impersonation=true`, 재위임 금지, 만료 없음)를 만들고 migration `116`의 `gpu_resident_instances.trust_id`에 저장한다. Worker는 `keystone.get_trust_connection`으로 trust-scope 토큰을 받아 그 프로젝트에서 매니저로서 동작하므로 VM 소유자는 매니저다. Trust를 만들지 못하면 상주 인스턴스를 저장하지 않고 409 `gpu_resident_delegation_unavailable`을 돌려준다. `trust_id`가 없는 이전 행은 `error`/`gpu_resident_delegation_missing`으로 멈추고, VM이 없으면 제거할 수 있다. 제거가 끝나면 서비스 관리자 클라이언트로 trust 삭제를 시도하되 실패해도 제거를 막지 않는다. 매니저의 역할이 회수되면 trust 토큰 발급이 거부되어 worker 작업이 실패한다. 비상주(on-demand) 예약의 worker 연결은 이번 변경 범위가 아니다.
+
+**SSH 키 선택.** 예약 창의 **내 SSH 키**는 사용자의 OpenStack 키페어(`/api/v1/keypairs`, 자동 연결)와 `gpu_user_ssh_keys`에 추가한 공개 키를 한 목록에 묶는다. 키페어를 고르면 `key_name`, 추가 키를 고르면 `key_id`를 보낸다. `key_name` 검증은 Nova 키페어 이름 규칙(영문·숫자·공백·`-_.@`, 최대 255자, 앞뒤 공백 불가)을 따른다. 이전에는 일반 식별자 규칙을 써서 `termius by jung`처럼 공백이 있는 이름이 422로 거부됐다.
+
 **예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
 
 **예약자 표시.** 상주 예약 응답의 `booked_by`는 예약자의 Linux 계정 이름(`access_user`, Keystone 사용자 이름에서 유도한 값)이며 기준 일정표처럼 도메인 안의 모든 사용자에게 막대와 창에 표시된다. 같은 조직의 사용자끼리 누가 언제 쓰는지 조율하는 일정표의 목적 때문이며, 이전의 "다른 사용자 이름은 숨긴다" 설계를 상주 예약에 한해 바꾼 것이다. 상태 세부·`revision`·`access`(계정·키·IP·명령)는 여전히 본인에게만 나가고, 비상주(on-demand) 행의 `booked_by`는 항상 null이다.
@@ -2412,9 +2416,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "49fda974423b81338d4c939bba0983f004c70aa70716da877136c2289ba38e7f",
-  "reviewed_at": "2026-12-09T19:26:15Z",
-  "summary": "Record Afterglow 1.36.2 rollout evidence (migrations 114/115 applied, pin, reconfigure, health)"
+  "source_sha256": "b889b802f5ca9a2379f99f9c34e9073248f1478688c94ec21a2662655314096b",
+  "reviewed_at": "2026-12-10T08:30:50Z",
+  "summary": "GPU resident trust delegation (migration 116), Nova key_name rule, OpenStack keypairs in My SSH keys, resident detail route, composer reset, scroll fix"
 }
 ```
 <!-- architecture-review:end -->

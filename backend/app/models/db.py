@@ -781,6 +781,7 @@ class GpuResidentInstance(Base):
     instance_id: Mapped[str | None] = mapped_column(VARCHAR(64))
     floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
     last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
+    trust_id: Mapped[str | None] = mapped_column(VARCHAR(64))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
 

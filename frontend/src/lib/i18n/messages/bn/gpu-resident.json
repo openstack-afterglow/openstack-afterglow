@@ -13,5 +13,14 @@
 	"create.optionsFailed": "এই প্রকল্পে ইনস্ট্যান্স তৈরির বিকল্পগুলো লোড করা যায়নি।",
 	"create.readOnly": "এই প্রকল্পটি কেবল পঠনযোগ্য। ইনস্ট্যান্স তৈরি করতে অন্য প্রকল্প বেছে নিন।",
 	"create.gpuRequired": "সদা চালু ইনস্ট্যান্সের জন্য GPU প্রোফাইল বেছে নিন।",
-	"create.disk": "রুট ডিস্ক (GB)"
+	"create.disk": "রুট ডিস্ক (GB)",
+	"detail.action": "বিবরণ",
+	"detail.title": "স্থায়ী ইনস্ট্যান্সের বিবরণ",
+	"detail.back": "GPU সময়সূচিতে ফিরুন",
+	"detail.instance": "ইনস্ট্যান্সের বিবরণ দেখুন",
+	"detail.projectMismatch": "ইনস্ট্যান্সের বিবরণ দেখতে {project} প্রকল্পে যান।",
+	"detail.notFound": "স্থায়ী ইনস্ট্যান্সটি পাওয়া যায়নি।",
+	"detail.errorCode": "ত্রুটি কোড",
+	"detail.bookings": "বুকিংয়ের অবস্থা",
+	"detail.emptyBookings": "বর্তমান বা আসন্ন কোনো বুকিং নেই।"
 }

@@ -46,16 +46,15 @@
 		start: editing?.starts_at ?? (draft ? new Date(draft.start).toISOString() : ''),
 		note: editing?.note ?? '',
 		end: editing?.ends_at ?? (draft ? new Date(draft.end).toISOString() : ''),
-		keyName: keypairs[0]?.name ?? '',
 	}));
 	let residentId = $state(initial.residentId);
 	let startsLocal = $state(toLocalDateTime(initial.start));
 	let endsLocal = $state(toLocalDateTime(initial.end));
 	let note = $state(initial.note);
-	let chosenKeySource = $state<'registry' | 'keypair' | 'paste' | null>(null);
-	let selectedKeyId = $state<string | null>(null);
+	let chosenKeySource = $state<'mine' | 'paste' | null>(null);
+	// One list for both kinds: OpenStack key pairs are linked automatically, extra keys come from My SSH keys.
+	let selectedKey = $state<string | null>(null);
 	let savePastedKey = $state(true);
-	let keyName = $state(initial.keyName);
 	let publicKey = $state('');
 	let publicKeyError = $state('');
 	let error = $state('');
@@ -77,13 +76,16 @@
 	const blocked = $derived(loading || saving);
 	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(start + MAX_RESERVATION_MS).toISOString()) : undefined);
 	const validationKey = $derived(windowError(now));
-	const keySource = $derived(chosenKeySource ?? (registeredKeys.length ? 'registry' : initial.keyName ? 'keypair' : 'paste'));
-	const registryKeyId = $derived(selectedKeyId ?? registeredKeys[0]?.key_id ?? '');
+	const keyChoices = $derived([
+		...keypairs.map((row) => `kp:${row.name}`),
+		...registeredKeys.map((key) => `reg:${key.key_id}`),
+	]);
+	const keySource = $derived(chosenKeySource ?? (keyChoices.length ? 'mine' : 'paste'));
+	const myKey = $derived(selectedKey !== null && keyChoices.includes(selectedKey) ? selectedKey : (keyChoices[0] ?? ''));
 	const cleanNote = $derived(note.trim());
 	const noteInvalid = $derived(/[\u0000-\u001f\u007f]/.test(cleanNote));
 	const canSubmit = $derived(editable && !blocked && !confirming && laneAvailable && !validationKey && !noteInvalid
-		&& (keySource === 'registry' ? registeredKeys.some((key) => key.key_id === registryKeyId)
-			: keySource === 'keypair' ? keypairs.some((row) => row.name === keyName) : Boolean(publicKey.trim())));
+		&& (keySource === 'mine' ? Boolean(myKey) : Boolean(publicKey.trim())));
 	let lastCreate: { body: string; id: string } | undefined;
 
 	$effect(() => {
@@ -150,8 +152,8 @@
 		const row = editing;
 		const lane = residentId;
 		const userId = $auth.userId;
-		const key = source === 'registry' ? { key_id: registryKeyId }
-			: source === 'keypair' ? { key_name: keyName } : { ssh_public_key: pasted };
+		const key = source === 'paste' ? { ssh_public_key: pasted }
+			: myKey.startsWith('kp:') ? { key_name: myKey.slice(3) } : { key_id: myKey.slice(4) };
 		void mutate(async (token, projectId) => {
 			let bookingKey = key;
 			if (registerPasted) {
@@ -245,25 +247,26 @@
 				<fieldset class="space-y-2" disabled={blocked}>
 					<legend class="text-sm font-medium text-ink-1">{t('reserve.keySource')}</legend>
 					<div class="flex flex-wrap gap-x-4">
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'registry'} onchange={() => (chosenKeySource = 'registry')} />{t('keys.title')}</label>
-						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'keypair'} disabled={keypairs.length === 0} onchange={() => (chosenKeySource = 'keypair')} />{t('reserve.keypair')}</label>
+						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'mine'} onchange={() => (chosenKeySource = 'mine')} />{t('keys.title')}</label>
 						<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="radio" name="gpu-resident-key-source" checked={keySource === 'paste'} onchange={() => (chosenKeySource = 'paste')} />{t('reserve.pastedKey')}</label>
 					</div>
-					{#if keySource === 'registry'}
-						<Field label={t('reserve.sshKeyField')} for="gpu-resident-key-id" required>
-							<SelectInput id="gpu-resident-key-id" name="key_id" value={registryKeyId}
-								onchange={(event) => (selectedKeyId = (event.currentTarget as HTMLSelectElement).value)} required disabled={!registeredKeys.length}>
-								<option value="">{registeredKeys.length ? ti('gpuReservation.selectKey') : t('keys.empty')}</option>
-								{#each registeredKeys as key (key.key_id)}
-									<option value={key.key_id}>{key.comment ? `${key.comment} · ` : ''}{key.key_type} {key.fingerprint}</option>
-								{/each}
-							</SelectInput>
-						</Field>
-					{:else if keySource === 'keypair'}
-						<Field label={ti('gpuReservation.sshKey')} for="gpu-resident-keypair" required>
-							<SelectInput id="gpu-resident-keypair" name="key_name" bind:value={keyName} required>
-								<option value="">{ti('gpuReservation.selectKey')}</option>
-								{#each keypairs as keypair (keypair.name)}<option value={keypair.name}>{keypair.name}</option>{/each}
+					{#if keySource === 'mine'}
+						<Field label={t('reserve.sshKeyField')} for="gpu-resident-key-id" required help={keypairs.length ? t('reserve.keypairLinked') : undefined}>
+							<SelectInput id="gpu-resident-key-id" name="ssh_key" value={myKey}
+								onchange={(event) => (selectedKey = (event.currentTarget as HTMLSelectElement).value)} required disabled={!keyChoices.length}>
+								{#if !keyChoices.length}<option value="">{t('keys.empty')}</option>{/if}
+								{#if keypairs.length}
+									<optgroup label={t('keys.openstackTitle')}>
+										{#each keypairs as keypair (keypair.name)}<option value={`kp:${keypair.name}`}>{keypair.name}</option>{/each}
+									</optgroup>
+								{/if}
+								{#if registeredKeys.length}
+									<optgroup label={t('keys.publicTitle')}>
+										{#each registeredKeys as key (key.key_id)}
+											<option value={`reg:${key.key_id}`}>{key.comment ? `${key.comment} · ` : ''}{key.key_type} {key.fingerprint}</option>
+										{/each}
+									</optgroup>
+								{/if}
 							</SelectInput>
 						</Field>
 					{:else}

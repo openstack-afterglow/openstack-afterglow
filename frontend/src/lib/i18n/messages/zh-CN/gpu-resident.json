@@ -13,5 +13,14 @@
 	"create.optionsFailed": "无法加载此项目的实例创建选项。",
 	"create.readOnly": "此项目为只读。请选择其他项目以创建实例。",
 	"create.gpuRequired": "为常驻实例选择 GPU 配置。",
-	"create.disk": "根磁盘 (GB)"
+	"create.disk": "根磁盘 (GB)",
+	"detail.action": "详情",
+	"detail.title": "常驻实例详情",
+	"detail.back": "返回 GPU 排期",
+	"detail.instance": "查看实例详情",
+	"detail.projectMismatch": "切换到 {project} 项目即可查看实例详情。",
+	"detail.notFound": "未找到常驻实例。",
+	"detail.errorCode": "错误代码",
+	"detail.bookings": "预约情况",
+	"detail.emptyBookings": "没有正在进行或即将开始的预约。"
 }

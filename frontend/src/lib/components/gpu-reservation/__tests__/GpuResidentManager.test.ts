@@ -59,7 +59,7 @@ function options(path: string, _token: string, project: string) {
 	if (path.endsWith('/images')) return [{ id: `image-${project}`, name: `${project}-linux:v1`, repository: `${project}-linux`, tag: 'v1', status: 'active', min_disk: 32 }];
 	if (path.endsWith('/networks')) return [{ id: `net-${project}`, name: `${project} network` }];
 	if (path.endsWith('/permissions')) return { can_write: project !== 'beta' || betaWrite };
-	if (path.endsWith('/quotas')) return { storage: { gigabytes: { limit: 500, in_use: 50 } } };
+	if (path.endsWith('/quotas')) return { storage: { gigabytes: { limit: 500, in_use: mocks.post.mock.calls.some(([url]) => url === endpoint) ? 436 : 50 } } };
 	throw new Error(`Unexpected path ${path}`);
 }
 
@@ -157,6 +157,22 @@ describe('resident GPU manager', () => {
 			resident_id: residentId, name: 'Render station', flavor_id: 'managed-native', image_id: 'image-beta', network_id: 'net-beta',
 			boot_volume_size_gb: 96, availability_zone: null, security_groups: [],
 		}, 'access', 'beta', expect.objectContaining({ idempotencyKey: residentId })]);
+		expect(mocks.get).toHaveBeenCalledWith('/api/v1/flavors?capacity=create', 'access', 'beta', expect.objectContaining({ refresh: true }));
+		expect(mocks.get).toHaveBeenCalledWith('/api/v1/dashboard/quotas', 'access', 'beta', expect.objectContaining({ refresh: true }));
+		expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: tw('composer.cores') }).value).toBe('2');
+		expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: tw('composer.ram') }).value).toBe('1');
+		expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: tw('composer.gpuCount') }).value).toBe('0');
+		expect(screen.getByText(t('create.gpuRequired'))).toBeTruthy();
+		expect((await nameInput()).disabled).toBe(false);
+		expect((await nameInput()).value).toBe('');
+		expect(screen.getByRole<HTMLSelectElement>('combobox', { name: t('column.project') }).value).toBe('beta');
+		expect(screen.getByRole<HTMLSelectElement>('combobox', { name: tw('config.network.label') }).value).toBe('net-beta');
+		expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: t('create.disk') }).value).toBe('96');
+		await fireEvent.input(await nameInput(), { target: { value: 'Second station' } });
+		await selectGpu();
+		expect(add().disabled).toBe(true);
+		await fireEvent.input(screen.getByRole('spinbutton', { name: t('create.disk') }), { target: { value: '64' } });
+		await waitFor(() => expect(add().disabled).toBe(false));
 	});
 
 	it('does not confuse the active project write grant with a read-only target', async () => {
@@ -168,17 +184,22 @@ describe('resident GPU manager', () => {
 		expect(screen.queryByRole('button', { name: tr('resident.add') })).toBeNull();
 	});
 
-	it('lists project, specifications, status, floating IP, diagnostic code and the instance link', async () => {
-		render(GpuResidentManager, { residents: [resident], canManage: true, loading: false, onchanged: vi.fn() });
+	it('links ready and pending residents to GPU details and displays manager metadata', async () => {
+		const pending = { ...resident, resident_id: 'resident-pending', instance_id: null, name: 'Pending station', status: 'pending' };
+		render(GpuResidentManager, { residents: [resident, pending], canManage: true, loading: false, onchanged: vi.fn() });
 		const table = within(screen.getByRole('table', { name: tr('resident.title') }));
-		await table.findByText('alpha-linux:v1');
+		const readyRow = within((await table.findByRole('rowheader', { name: 'Lab station' })).closest('tr')!);
+		await readyRow.findByText('alpha-linux:v1');
 		for (const text of ['Research', 'H100 × 2', 'alpha network', '203.0.113.4', 'gpu_resident_instance_missing', tr('resident.status.error')]) {
-			expect(table.getByText(text)).toBeTruthy();
+			expect(readyRow.getByText(text)).toBeTruthy();
 		}
-		expect(table.getByText(new RegExp(t('row.cpu', { value: '8' })))).toBeTruthy();
-		expect(table.getByText(new RegExp(t('row.ram', { value: '16' })))).toBeTruthy();
-		expect(table.getByText(new RegExp(t('row.disk', { value: '128' })))).toBeTruthy();
-		expect(table.getByRole('link', { name: 'Lab station' }).getAttribute('href')).toBe('/dashboard/compute/instances/server-one');
+		expect(readyRow.getByText(new RegExp(t('row.cpu', { value: '8' })))).toBeTruthy();
+		expect(readyRow.getByText(new RegExp(t('row.ram', { value: '16' })))).toBeTruthy();
+		expect(readyRow.getByText(new RegExp(t('row.disk', { value: '128' })))).toBeTruthy();
+		const detail = '/dashboard/compute/gpu-reservations/resident/resident-one';
+		expect(readyRow.getByRole('link', { name: 'Lab station' }).getAttribute('href')).toBe(detail);
+		expect(readyRow.getByRole('link', { name: `${t('detail.action')}: Lab station` }).getAttribute('href')).toBe(detail);
+		expect(table.getByRole('link', { name: 'Pending station' }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/resident-pending');
 	});
 
 	it('requires the exact instance name before calling remove', async () => {

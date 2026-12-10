@@ -13,5 +13,14 @@
 	"create.optionsFailed": "Kunne ikke laste alternativer for å opprette instanser i dette prosjektet.",
 	"create.readOnly": "Dette prosjektet er skrivebeskyttet. Velg et annet prosjekt for å opprette en instans.",
 	"create.gpuRequired": "Velg en GPU-profil for instansen som skal kjøre kontinuerlig.",
-	"create.disk": "Rotdisk (GB)"
+	"create.disk": "Rotdisk (GB)",
+	"detail.action": "Detaljer",
+	"detail.title": "Detaljer for fast instans",
+	"detail.back": "Tilbake til GPU-planen",
+	"detail.instance": "Vis instansdetaljer",
+	"detail.projectMismatch": "Bytt til prosjektet {project} for å se instansdetaljene.",
+	"detail.notFound": "Fant ikke den faste instansen.",
+	"detail.errorCode": "Feilkode",
+	"detail.bookings": "Reservasjoner",
+	"detail.emptyBookings": "Ingen pågående eller kommende reservasjoner."
 }
