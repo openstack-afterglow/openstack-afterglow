@@ -2431,8 +2431,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "797d7d5771c18bd26b10ca25937da2587d911fd15d008d1151dbaa2c38e5212f",
-  "reviewed_at": "2026-12-10T17:31:06Z",
-  "summary": "Afterglow 1.37.4 patch: domain statistics personal API key card lists key owners; includes undeployed 1.37.3 changes; depends on Lumen 0.6.26; no BFF/storage/migration change"
+  "reviewed_at": "2026-12-10T17:59:39Z",
+  "summary": "Afterglow 1.37.4 rollout evidence recorded in archived release OpenSpec changes; no source change"
 }
 ```
 <!-- architecture-review:end -->
