@@ -146,6 +146,22 @@ describe('admin user statistics page', () => {
 		expect(within(unavailable).queryByText(t('adminUserStats.identityMissing'))).toBeNull();
 	});
 
+	it('tells personal API key use from web use and explains why no domain is listed', async () => {
+		const john = { ...alice, user_id: 'john-id-0001', user_name: 'johnit96', user_email: 'john@example.test', domain_ids: [], user_domain_id: 'accounts', user_domain_name: 'Accounts', web_request_count: 2, api_request_count: 80008, request_count: 80010,
+			api_keys: [{ api_key_id: 61, name: 'john_api', key_kind: 'personal', request_count: 80008 }] };
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path.startsWith('/api/v1/chat/admin/stats/user-usage?') ? response({ items: [john, alice] }) : { items: [] }));
+		render(UserStatsPage);
+
+		const row = await rowOf('johnit96 (john-id-)');
+		expect(within(row).getByText(t('adminUserStats.personalKey', { name: 'john_api', count: '80,008' }))).toBeTruthy();
+		expect(within(row).getByText(t('adminUserStats.personalKeyNote'))).toBeTruthy();
+		expect(within(row).getByText(t('adminUserStats.requestSplit', { web: '2', api: '80,008' }))).toBeTruthy();
+		// A user with no API use shows neither the key lines nor the split.
+		const web = await rowOf('Alice (u1)');
+		expect(within(web).queryByText(t('adminUserStats.personalKeyNote'))).toBeNull();
+		expect(web.textContent).not.toContain('API ');
+	});
+
 	it('shows a service key as one user row without personal quota actions', async () => {
 		render(UserStatsPage);
 		const row = await rowOf('nightly batch');

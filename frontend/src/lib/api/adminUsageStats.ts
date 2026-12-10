@@ -45,6 +45,10 @@ export interface UserUsageItem extends UsageVolume {
 	domain_ids: string[];
 	service_key: ServiceKeyIdentity | null;
 	conversation_count: number;
+	web_request_count?: number;
+	api_request_count?: number;
+	/** API keys this actor's requests used in the period; a personal key belongs to its owner, not to a domain. */
+	api_keys?: { api_key_id: number; name: string | null; key_kind: 'personal' | 'service' | null; request_count: number }[];
 	last_used_at: string | null;
 	/** Null for a service key: its limits belong to the owning domain, not to a personal wallet. */
 	quota: UserQuota | null;
@@ -67,6 +71,8 @@ export interface DomainUsageItem extends UsageVolume {
 	domain_id: string | null;
 	active_users: number;
 	active_service_keys: number;
+	/** For `domain_id: null`: personal API key usage (owner's wallet) or rows from before domains were recorded. */
+	unattributed?: 'personal_key' | 'legacy' | null;
 	pool: DomainPool | null;
 }
 

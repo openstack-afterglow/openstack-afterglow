@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "Utambulisho haupatikani",
 	"adminUserStats.accountDisabled": "Akaunti imezimwa",
 	"adminUserStats.homeDomain": "Kikoa asili {domain}",
-	"adminUserStats.usedIn": "Imetumika katika {domains}"
+	"adminUserStats.usedIn": "Imetumika katika {domains}",
+	"adminStats.showAllModels": "Onyesha zote ({count})",
+	"adminStats.showTopModels": "Onyesha {count} za juu pekee",
+	"adminUserStats.personalKey": "Ufunguo binafsi wa API {name} · maombi {count}",
+	"adminUserStats.personalKeyNote": "Matumizi ya ufunguo binafsi hayahusiani na kikoa chochote na hukatwa kwenye pochi ya mmiliki.",
+	"adminUserStats.requestSplit": "Wavuti {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "Matumizi ya funguo binafsi za API (bila kikoa)",
+	"adminDomainStats.personalKeysHelp": "Ufunguo binafsi wa API ni wa mmiliki wake, si wa kikoa, na hukatwa kwenye pochi ya mmiliki. Hauhesabiwi kwenye hazina ya salio ya kikoa wala jumla za vikoa hapo juu."
 }

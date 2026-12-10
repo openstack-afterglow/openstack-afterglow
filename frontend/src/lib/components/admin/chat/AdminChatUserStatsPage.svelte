@@ -307,6 +307,12 @@
 	{#if row.domain_ids.length > 0 && !(row.domain_ids.length === 1 && row.domain_ids[0] === row.user_domain_id)}
 		<div class="text-xs text-[var(--color-ink-2)]">{t('adminUserStats.usedIn', { domains: domainsOf(row) })}</div>
 	{/if}
+	{#each (row.kind === 'user' ? (row.api_keys ?? []).filter((key) => key.key_kind !== 'service') : []) as key (key.api_key_id)}
+		<div class="text-xs text-[var(--color-ink-2)]">{t('adminUserStats.personalKey', { name: key.name || `#${key.api_key_id}`, count: formatCount(key.request_count) })}</div>
+	{/each}
+	{#if row.kind === 'user' && (row.api_keys ?? []).some((key) => key.key_kind !== 'service') && row.domain_ids.length === 0}
+		<div class="text-xs text-[var(--color-ink-3)]">{t('adminUserStats.personalKeyNote')}</div>
+	{/if}
 	{#if row.last_used_at}
 		<div class="text-xs text-[var(--color-ink-3)]">{t('adminUserStats.lastUsed', { time: new Date(row.last_used_at).toLocaleString(intlLocale()) })}</div>
 	{/if}
@@ -445,6 +451,7 @@
 									<td data-label={t('adminUserStats.requests')} class="text-right tabular-nums">
 										{formatCount(row.request_count)}
 										<p class="text-xs text-[var(--color-ink-3)]">{t('adminUserStats.conversationCount', { count: formatCount(row.conversation_count) })}</p>
+										{#if (row.api_request_count ?? 0) > 0}<p class="text-xs text-[var(--color-ink-3)]">{t('adminUserStats.requestSplit', { web: formatCount(row.web_request_count ?? 0), api: formatCount(row.api_request_count ?? 0) })}</p>{/if}
 									</td>
 									<td data-label={t('adminUserStats.credits')} class="text-right tabular-nums">
 										<button type="button" class="text-[var(--color-accent)] hover:underline" onclick={() => (usageRow = row)} aria-label={t('adminQuotas.viewMonthlyUsage', { name: usageActorLabel(row) })}>{formatCredits(row.credited_cost)}</button>

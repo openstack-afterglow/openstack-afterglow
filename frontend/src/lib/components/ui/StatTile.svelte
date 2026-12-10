@@ -19,6 +19,8 @@
     children?: Snippet;
     class?: string;
     flat?: boolean;
+    /** Smaller value type for wide numbers in narrow tiles. */
+    compact?: boolean;
   }
 
   let {
@@ -33,6 +35,7 @@
     progress,
     footer,
     flat = false,
+    compact = false,
     class: className = '',
   }: Props = $props();
 
@@ -87,7 +90,7 @@
   <div class="stat-body">
     <div class="stat-label">{label}</div>
     <div class="stat-value-row">
-      <div class="stat-value">{#if typeof value === 'number'}<AnimatedNumber {value} />{:else}{value}{/if}</div>
+      <div class="stat-value" class:stat-value-compact={compact}>{#if typeof value === 'number'}<AnimatedNumber {value} />{:else}{value}{/if}</div>
       {#if displayUnit}<div class="stat-unit">{displayUnit}</div>{/if}
       {#if delta}<div class="stat-delta">{delta}</div>{/if}
     </div>
@@ -182,6 +185,10 @@
     gap: 0.5rem;
     margin-top: 0.125rem;
     flex-wrap: wrap;
+  }
+  .stat-value.stat-value-compact {
+    font-size: 1.375rem;
+    overflow-wrap: anywhere;
   }
   .stat-value {
     font-size: 1.75rem;

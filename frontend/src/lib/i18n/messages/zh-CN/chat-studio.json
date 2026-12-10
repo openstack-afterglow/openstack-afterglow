@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "无法确认身份",
 	"adminUserStats.accountDisabled": "已停用账号",
 	"adminUserStats.homeDomain": "所属域 {domain}",
-	"adminUserStats.usedIn": "使用过的域 {domains}"
+	"adminUserStats.usedIn": "使用过的域 {domains}",
+	"adminStats.showAllModels": "查看全部（{count} 个）",
+	"adminStats.showTopModels": "仅显示前 {count} 个",
+	"adminUserStats.personalKey": "个人 API 密钥 {name} · {count} 次",
+	"adminUserStats.personalKeyNote": "个人密钥的用量不属于任何域，从所有者的钱包扣除。",
+	"adminUserStats.requestSplit": "网页 {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "个人 API 密钥用量（无域）",
+	"adminDomainStats.personalKeysHelp": "个人 API 密钥属于其所有者而不是域，费用从所有者的钱包扣除，不计入任何域额度池和上方的各域合计。"
 }

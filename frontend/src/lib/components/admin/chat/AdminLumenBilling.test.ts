@@ -28,7 +28,8 @@ const domainUsage = {
 	period: 'month', since: '2026-12-01T00:00:00+00:00',
 	items: [
 		{ domain_id: 'domain-a', ...volume, active_users: 2, active_service_keys: 1, pool },
-		{ domain_id: null, ...volume, prompt_tokens: 9, completion_tokens: 1, total_tokens: 10, request_count: 1, credited_cost: 0.5, raw_cost: 0, domain_credited_cost: 0, active_users: 1, active_service_keys: 0, pool: null },
+		{ domain_id: null, unattributed: 'legacy', ...volume, prompt_tokens: 9, completion_tokens: 1, total_tokens: 10, request_count: 1, credited_cost: 0.5, raw_cost: 0, domain_credited_cost: 0, active_users: 1, active_service_keys: 0, pool: null },
+		{ domain_id: null, unattributed: 'personal_key', ...volume, prompt_tokens: 777000, completion_tokens: 1, total_tokens: 777001, request_count: 80008, credited_cost: 29410.23, raw_cost: 29.41, domain_credited_cost: 0, active_users: 1, active_service_keys: 0, pool: null },
 	],
 };
 const userUsage = {
@@ -422,7 +423,11 @@ it('shows each domain\'s usage with its pool and the unattributed history', asyn
 	expect(within(summary).getByText(statsT('adminUserStats.poolShare', { amount: '12' }), { exact: false })).toBeTruthy();
 	expect(within(card('Research lab')).getByText(t('domainBilling.balance'))).toBeTruthy();
 	expect(within(card('New lab')).getByText(statsT('adminDomainStats.noUsage'))).toBeTruthy();
+	// No-domain usage is two different things and is never called "before domains were recorded" when it is a personal key.
 	expect(screen.getByRole('heading', { name: statsT('adminDomainStats.unattributedTitle') })).toBeTruthy();
+	const personal = screen.getByRole('heading', { name: statsT('adminDomainStats.personalKeysTitle') }).closest('.card') as HTMLElement;
+	expect(within(personal).getByText(statsT('adminDomainStats.personalKeysHelp'))).toBeTruthy();
+	expect(within(personal).getByText('29,410.23')).toBeTruthy();
 });
 
 it('lists who used how much in a domain, service keys included, and pages further users', async () => {

@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "Identity unavailable",
 	"adminUserStats.accountDisabled": "Disabled account",
 	"adminUserStats.homeDomain": "Home: {domain}",
-	"adminUserStats.usedIn": "Used in {domains}"
+	"adminUserStats.usedIn": "Used in {domains}",
+	"adminStats.showAllModels": "Show all ({count})",
+	"adminStats.showTopModels": "Show top {count} only",
+	"adminUserStats.personalKey": "Personal API key {name} · {count} requests",
+	"adminUserStats.personalKeyNote": "Personal key usage belongs to no domain and is charged to the owner's wallet.",
+	"adminUserStats.requestSplit": "Web {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "Personal API key usage (no domain)",
+	"adminDomainStats.personalKeysHelp": "A personal API key belongs to its owner, not to a domain, and is charged to the owner's wallet. It is not part of any domain credit pool or of the domain totals above."
 }

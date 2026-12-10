@@ -162,6 +162,8 @@ Afterglow 1.37.0은 minor release다. 관리자 Lumen 메뉴를 프로바이더�
 
 Afterglow 1.37.2는 patch release다. 상주 GPU 인스턴스의 worker 작업을 매니저가 만든 Keystone trust로 수행하도록 바꿔(migration 116 `gpu_resident_instances.trust_id`) 테넌트 프로젝트에서 생성이 401로 멈추던 문제를 고치고, Nova 키페어 이름 검증, OpenStack 키페어 자동 연결, 상주 인스턴스 상세 페이지, 사양 선택 초기화, 페이지 스크롤 수정을 포함한다. trust가 없는 이전 상주 인스턴스는 `gpu_resident_delegation_missing` 오류가 되며 제거 후 다시 추가해야 한다.
 
+Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사용량을 개인 API 키 사용량(소유자 지갑 부담)과 도메인 미기록으로 나누고, 사용자 통계가 사용한 개인 API 키와 웹/API 요청 수를 보여 주며, 채팅 통계의 모델별 사용량을 상위 10개 우선·전체 보기로 바꾸고 사용자별 표를 없앤다. Lumen 0.6.26(`unattributed`, `api_keys`, 서비스 신원 이름 조회)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다.
+
 Afterglow 1.37.1은 patch release다. 사용자 통계의 사용자를 ID 앞 8자리가 아니라 이름·이메일·소속 Keystone 도메인으로 식별하고(이름이 없으면 이메일), Keystone에 없는 사용자·조회 실패·비활성 계정을 구분해 표시하며 도메인 통계 사용자 목록에도 이메일을 보여 준다. Lumen 0.6.25의 `user-usage` 신원 필드(`user_email`·`user_domain_*`·`user_enabled`·`identity_status`)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. 불변 tag `1.37.1`(`d5298398`)을 2026-12-10 DMS Lab 컨트롤러 3대에 rolling reconfigure로 배포했다(Lumen 0.6.25가 먼저). 운영 화면의 인증된 렌더링은 사용자 확인 대상이다.
 
 Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
@@ -2426,9 +2428,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "53f5f8fd414bf35ffb4af24bdd988e1e5dde9ba84d57b35c758ea474ff61211d",
-  "reviewed_at": "2026-12-10T16:39:18Z",
-  "summary": "Merge task/gpu-resident-followups; Afterglow 1.37.2 release metadata with migration 116 (resident trust)"
+  "source_sha256": "0edb5af9443726d90cdbbed313cd309560463e9b7f478f63090cb6fb482ab70c",
+  "reviewed_at": "2026-12-10T16:52:54Z",
+  "summary": "Afterglow 1.37.3 patch: domain statistics split personal-key usage, user statistics key names, chat statistics top-10 models and layout fixes; versions synchronized; depends on Lumen 0.6.26; no BFF/storage/migration change"
 }
 ```
 <!-- architecture-review:end -->

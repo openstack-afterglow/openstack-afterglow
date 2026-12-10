@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.37.3] - 2026-12-11 (UTC)
+
+### Fixed
+- 도메인 통계: 도메인이 없는 사용량을 "Lumen이 도메인을 기록하기 전" 하나로 묶던 것을 **개인 API 키 사용량**(소유자 지갑 부담, 도메인 풀 아님)과 **도메인 미기록**으로 나눕니다. 사용자 통계는 사용한 개인 API 키 이름과 웹/API 요청 수를 보여 줍니다.
+- 채팅 통계: 모델별 사용량은 상위 10개를 먼저 보여 주고 **전체 보기**에서 모두 엽니다(검색은 전체 모델에 적용). 사용자별 표를 없앴습니다. 지표 카드의 큰 숫자가 잘리던 것, 모델 표가 오른쪽으로 넘치던 것(열을 5개로 합침), 시간 축 라벨이 겹치던 것을 고쳤습니다.
+- Lumen 0.6.26(관리자 통계 이름·Keystone 클라이언트 재사용)이 필요합니다. DB 변경은 없습니다.
+- Domain statistics: usage with no domain was lumped into "before Lumen recorded domains"; it is now **personal API key usage** (charged to the owner's wallet, not a pool) and **no recorded domain**. User statistics show the personal API key names and the web/API request split.
+- Chat statistics: model usage shows the top 10 first and everything under **Show all** (search covers all models); the per-user table is gone. Clipped numbers in the metric tiles, the model table overflowing to the right (five columns now) and colliding time-axis labels are fixed.
+- Requires Lumen 0.6.26 (administrator statistics names, shared Keystone client). No database change.
+
 ## [1.37.2] - 2026-12-11 (UTC)
 
 ### Added

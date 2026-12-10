@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "পরিচয় যাচাই করা যায়নি",
 	"adminUserStats.accountDisabled": "নিষ্ক্রিয় অ্যাকাউন্ট",
 	"adminUserStats.homeDomain": "অন্তর্ভুক্ত {domain}",
-	"adminUserStats.usedIn": "ব্যবহৃত ডোমেইন {domains}"
+	"adminUserStats.usedIn": "ব্যবহৃত ডোমেইন {domains}",
+	"adminStats.showAllModels": "সব দেখুন ({count}টি)",
+	"adminStats.showTopModels": "শুধু শীর্ষ {count}টি দেখুন",
+	"adminUserStats.personalKey": "ব্যক্তিগত API কী {name} · {count}টি অনুরোধ",
+	"adminUserStats.personalKeyNote": "ব্যক্তিগত কী-এর ব্যবহার কোনো ডোমেইনের নয় এবং মালিকের ওয়ালেট থেকে কাটা হয়।",
+	"adminUserStats.requestSplit": "ওয়েব {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "ব্যক্তিগত API কী ব্যবহার (ডোমেইন নেই)",
+	"adminDomainStats.personalKeysHelp": "ব্যক্তিগত API কী ডোমেইনের নয়, মালিকের এবং মালিকের ওয়ালেট থেকে কাটা হয়। এটি কোনো ডোমেইনের ক্রেডিট পুল বা উপরের ডোমেইনভিত্তিক মোটে ধরা হয় না।"
 }

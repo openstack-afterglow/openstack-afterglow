@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "Identitet utilgjengelig",
 	"adminUserStats.accountDisabled": "Deaktivert konto",
 	"adminUserStats.homeDomain": "Hører til {domain}",
-	"adminUserStats.usedIn": "Brukt i {domains}"
+	"adminUserStats.usedIn": "Brukt i {domains}",
+	"adminStats.showAllModels": "Vis alle ({count})",
+	"adminStats.showTopModels": "Vis bare de {count} øverste",
+	"adminUserStats.personalKey": "Personlig API-nøkkel {name} · {count} forespørsler",
+	"adminUserStats.personalKeyNote": "Bruk av personlige nøkler tilhører ikke noe domene og belastes eierens lommebok.",
+	"adminUserStats.requestSplit": "Web {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "Bruk av personlige API-nøkler (uten domene)",
+	"adminDomainStats.personalKeysHelp": "En personlig API-nøkkel tilhører eieren, ikke et domene, og belastes eierens lommebok. Den inngår verken i en domenekredittpott eller i domenesummene over."
 }

@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "Không xác minh được danh tính",
 	"adminUserStats.accountDisabled": "Tài khoản bị vô hiệu hóa",
 	"adminUserStats.homeDomain": "Thuộc {domain}",
-	"adminUserStats.usedIn": "Đã dùng ở {domains}"
+	"adminUserStats.usedIn": "Đã dùng ở {domains}",
+	"adminStats.showAllModels": "Xem tất cả ({count})",
+	"adminStats.showTopModels": "Chỉ xem {count} mục đầu",
+	"adminUserStats.personalKey": "Khóa API cá nhân {name} · {count} yêu cầu",
+	"adminUserStats.personalKeyNote": "Mức dùng khóa cá nhân không thuộc miền nào và được trừ vào ví của chủ sở hữu.",
+	"adminUserStats.requestSplit": "Web {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "Mức dùng khóa API cá nhân (không có miền)",
+	"adminDomainStats.personalKeysHelp": "Khóa API cá nhân thuộc về chủ sở hữu chứ không thuộc miền nào và được trừ vào ví của chủ sở hữu. Mức dùng này không nằm trong quỹ tín dụng của miền hay tổng theo miền ở trên."
 }

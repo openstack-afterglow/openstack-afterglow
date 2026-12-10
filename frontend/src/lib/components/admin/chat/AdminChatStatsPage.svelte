@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
+	import { createObservationView, type ObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
@@ -29,7 +29,6 @@
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
 	import { usageChartWindow } from '$lib/utils/chatUsageChartWindow';
-	import { adminIdentityLabel } from '$lib/utils/adminIdentityLabel';
 	interface SourceStat {
 		source: string;
 		tokens: number;
@@ -58,16 +57,6 @@
 		request_count: number;
 		unpriced_requests: number;
 	}
-	interface UserStat {
-		user_id: string;
-		user_name?: string | null;
-		prompt_tokens: number;
-		completion_tokens: number;
-		total_tokens: number;
-		credited_cost: number;
-		raw_cost: number;
-		request_count: number;
-	}
 	interface MonthStat {
 		month: string;
 		ts: number;
@@ -94,7 +83,6 @@
 		by_model: ModelStat[];
 		monthly: MonthStat[];
 		timeseries: TimeStat[];
-		by_user: UserStat[];
 	}
 
 	const RANGES = [
@@ -112,7 +100,7 @@
 	let authorityRevision = $state(0);
 	let authorityKey = '';
 	let disposed = false;
-	const USER_PAGE = 20;
+	const MODEL_PREVIEW = 10;
 
 	let range = $state('30d');
 	let selectedModel = $state('');
@@ -121,14 +109,10 @@
 	let data = $state<StatsResponse | null>(null);
 	let timeSeries = $state<TimeStat[]>([]);
 	let loading = $state(false);
-	let loadingMore = $state(false);
 	let loadingTimeSeries = $state(false);
 	let timeSeriesError = $state<StatsFailure | null>(null);
 	let error = $state<StatsFailure | null>(null);
-	let userPageError = $state<StatsFailure | null>(null);
-	let userRows = $state<UserStat[]>([]);
-	let userOffset = $state(0);
-	let hasMoreUsers = $state(false);
+	let showAllModels = $state(false);
 
 	let loadGeneration = 0;
 	let timeSeriesGeneration = 0;
@@ -154,16 +138,12 @@
 		++loadGeneration;
 		++timeSeriesGeneration;
 		data = null;
-		userRows = [];
 		selectedModel = '';
-		userOffset = 0;
-		hasMoreUsers = false;
+		showAllModels = false;
 		timeSeries = [];
 		error = null;
 		timeSeriesError = null;
-		userPageError = null;
 		loading = false;
-		loadingMore = false;
 		loadingTimeSeries = false;
 	}
 	function authorityChanged() {
@@ -210,37 +190,14 @@
 		loading = true;
 		error = null;
 		try {
-			const qs = new URLSearchParams({ range, user_limit: String(USER_PAGE), bucket: chartBucket });
+			const qs = new URLSearchParams({ range, user_limit: '0', bucket: chartBucket });
 			const res = await api.get<StatsResponse>(adminInventoryPath(`/api/v1/chat/admin/stats?${qs}`, owner.scope), owner.token, owner.projectId);
 			if (!owner.current()) return;
 			data = res;
-			userRows = res.by_user ?? [];
-			userOffset = userRows.length;
-			hasMoreUsers = userRows.length >= USER_PAGE;
 		} catch (e) {
 			if (owner.current()) error = failure(e, t('adminStats.loadFailed'));
 		} finally {
 			if (owner.current()) loading = false;
-		}
-	}
-	async function loadMoreUsers() {
-		const owner = capture();
-		if (!owner || loading || loadingMore || !hasMoreUsers) return;
-		loadingMore = true;
-		userPageError = null;
-		try {
-			const qs = new URLSearchParams({ range, limit: String(USER_PAGE), offset: String(userOffset) });
-			const res = await api.get<{ users: UserStat[] }>(
-				adminInventoryPath(`/api/v1/chat/admin/stats/users?${qs}`, owner.scope), owner.token, owner.projectId);
-			if (!owner.current()) return;
-			const more = res.users ?? [];
-			userRows = [...userRows, ...more];
-			userOffset += more.length;
-			hasMoreUsers = more.length >= USER_PAGE;
-		} catch (e) {
-			if (owner.current()) userPageError = failure(e, t('adminStats.loadFailed'));
-		} finally {
-			if (owner.current()) loadingMore = false;
 		}
 	}
 	async function loadTimeSeries() {
@@ -360,7 +317,7 @@
 
 	const overview = $derived(data?.overview);
 	const models = $derived(data?.by_model ?? []);
-	const users = $derived(userRows);
+	const modelRows: ModelStat[] = $derived.by(() => (showAllModels || observationView0.search ? models : models.slice(0, MODEL_PREVIEW)));
 	const chartPoints = $derived(filledSeries(timeSeries));
 	const maxHourlyTokens = $derived(Math.max(1, ...chartPoints.map((point) => typeof point.total_tokens === 'number' && Number.isFinite(point.total_tokens) ? point.total_tokens : 0)));
 	const tokenChart: ChartSpec = $derived({
@@ -373,16 +330,27 @@
 		],
 		stacked: true,
 		orientation: 'vertical',
+		formatCategory: shortAxisLabel,
 		domain: [0, maxHourlyTokens],
 		formatValue: fmtInt,
 	});
+	/** Hourly axes show the time of day and only the date at midnight, so 48 labels neither collide nor truncate. */
+	function shortAxisLabel(value: string, context: 'axis' | 'detail'): string {
+		if (context === 'detail' || chartBucket === 'day' || chartBucket === 'month') return value;
+		const [date, time] = value.split(' ');
+		return !time ? value : time.startsWith('00:00') ? date : time;
+	}
 	const maxModelTokens = $derived(Math.max(1, ...models.map((m) => m.total_tokens)));
 	const hasData = $derived((overview?.request_count ?? 0) > 0);
 
 	const cardCls = 'rounded-xl border border-[var(--color-line)] bg-[var(--color-surface-base)]';
 
-	const observationView0 = createObservationView(() => (models), () => ([{ key: 'model', label: t('adminStats.model'), value: row => row.model_name }, { key: 'share', label: t('adminStats.share'), value: row => row.total_tokens / maxModelTokens }, { key: 'input', label: t('adminStats.input'), value: row => row.prompt_tokens }, { key: 'output', label: t('adminStats.output'), value: row => row.completion_tokens }, { key: 'tokens', label: t('adminStats.totalTokens'), value: row => row.total_tokens }, { key: 'requests', label: t('adminStats.requests'), value: row => row.request_count }, { key: 'credit', label: t('adminStats.credits'), value: row => row.credited_cost }, { key: 'cost', label: t('adminStats.cost'), value: row => row.raw_cost }, { key: 'unpriced', label: t('adminStats.unpriced'), value: row => row.unpriced_requests }]));
-	const observationView1 = createObservationView(() => (users), () => ([{ key: 'user', label: t('adminStats.user'), value: row => adminIdentityLabel(row.user_name, row.user_id) }, { key: 'input', label: t('adminStats.input'), value: row => row.prompt_tokens }, { key: 'output', label: t('adminStats.output'), value: row => row.completion_tokens }, { key: 'tokens', label: t('adminStats.totalTokens'), value: row => row.total_tokens }, { key: 'requests', label: t('adminStats.requests'), value: row => row.request_count }, { key: 'credit', label: t('adminStats.credits'), value: row => row.credited_cost }, { key: 'cost', label: t('adminStats.cost'), value: row => row.raw_cost }]));
+	const observationView0: ObservationView<ModelStat> = createObservationView(() => modelRows, () => [
+		{ key: 'model', label: t('adminStats.model'), value: row => row.model_name },
+		{ key: 'tokens', label: t('adminStats.totalTokens'), value: row => row.total_tokens },
+		{ key: 'requests', label: t('adminStats.requests'), value: row => row.request_count },
+		{ key: 'credit', label: t('adminStats.credits'), value: row => row.credited_cost }
+	]);
 </script>
 
 {#snippet failureNotice(problem: StatsFailure, retry: () => void)}
@@ -398,7 +366,7 @@
 				<summary class="cursor-pointer py-2">{usageT('stats.details')}</summary>
 				<pre class="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{problem.status ? `HTTP ${problem.status}\n` : ''}{problem.message}</pre>
 			</details>
-			<div><Button variant="secondary" onclick={retry} disabled={loading || loadingMore || loadingTimeSeries}>{usageT('stats.refresh')}</Button></div>
+			<div><Button variant="secondary" onclick={retry} disabled={loading || loadingTimeSeries}>{usageT('stats.refresh')}</Button></div>
 		</div>
 	</Alert>
 {/snippet}
@@ -437,14 +405,14 @@
 	{#if overview && !error}
 		{#if hasData}
 		<!-- KPI 카드 -->
-		<div class="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
-			<StatTile label={t('adminStats.inputTokens')} value={fmtInt(overview.prompt_tokens)} accent="neutral" />
-			<StatTile label={t('adminStats.outputTokens')} value={fmtInt(overview.completion_tokens)} accent="neutral" />
-			<StatTile label={t('adminStats.totalRequests')} value={fmtInt(overview.request_count)} accent="neutral" />
-			<StatTile label={t('adminStats.activeUsers')} value={fmtInt(overview.active_users)} accent="neutral" />
-			<StatTile label={t('adminStats.deductedCredits')} value={fmtCredit(overview.credited_cost)} accent="neutral" />
-			<StatTile label={t('adminStats.costUsd')} value={fmtUsd(overview.raw_cost)} accent="neutral" />
-			<StatTile label={t('adminStats.unpricedBilling')} value={fmtInt(overview.unpriced_requests)} accent="rose" />
+		<div class="mb-8 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+			<StatTile label={t('adminStats.inputTokens')} value={fmtInt(overview.prompt_tokens)} accent="neutral" compact />
+			<StatTile label={t('adminStats.outputTokens')} value={fmtInt(overview.completion_tokens)} accent="neutral" compact />
+			<StatTile label={t('adminStats.totalRequests')} value={fmtInt(overview.request_count)} accent="neutral" compact />
+			<StatTile label={t('adminStats.activeUsers')} value={fmtInt(overview.active_users)} accent="neutral" compact />
+			<StatTile label={t('adminStats.deductedCredits')} value={fmtCredit(overview.credited_cost)} accent="neutral" compact />
+			<StatTile label={t('adminStats.costUsd')} value={fmtUsd(overview.raw_cost)} accent="neutral" compact />
+			<StatTile label={t('adminStats.unpricedBilling')} value={fmtInt(overview.unpriced_requests)} accent="rose" compact />
 		</div>
 
 		<section class="{cardCls} mb-8 p-5">
@@ -516,82 +484,32 @@
 						<thead>
 							<tr class="text-xs uppercase tracking-wide">
 								<TableColumnHeader view={tableView} columnKey="model" />
-								<TableColumnHeader view={tableView} columnKey="share" />
-								<TableColumnHeader view={tableView} columnKey="input" />
-								<TableColumnHeader view={tableView} columnKey="output" />
 								<TableColumnHeader view={tableView} columnKey="tokens" />
 								<TableColumnHeader view={tableView} columnKey="requests" />
 								<TableColumnHeader view={tableView} columnKey="credit" />
-								<TableColumnHeader view={tableView} columnKey="cost" />
-								<TableColumnHeader view={tableView} columnKey="unpriced" />
 							</tr>
 						</thead>
 						<tbody>
 							{#each tableView.rows as m (m.model_name)}
 								<tr in:rowEnter out:rowExit use:rowChanged={m}>
-									<td class="text-sm font-medium text-[var(--color-ink-1)]">{m.model_name}</td>
-									<td class="w-32">
-										<div role="meter" aria-label={t('adminStats.modelShareLabel', { model: m.model_name })} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round((m.total_tokens / maxModelTokens) * 100)} aria-valuetext={t('adminStats.tokenCount', { count: fmtInt(m.total_tokens) })}>
+									<td class="min-w-28 max-w-[12rem] whitespace-normal break-words text-sm text-[var(--color-ink-1)]">
+										<span class="font-medium">{m.model_name}</span>
+										<div class="mt-1.5 w-28">
+											<div role="meter" aria-label={t('adminStats.modelShareLabel', { model: m.model_name })} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round((m.total_tokens / maxModelTokens) * 100)} aria-valuetext={t('adminStats.tokenCount', { count: fmtInt(m.total_tokens) })}>
 											<BklitChart spec={{ kind: 'gauge', value: (m.total_tokens / maxModelTokens) * 100, color: 'var(--color-accent)', track: 'var(--color-surface-sunken)' }} height={6} decorative />
 										</div>
+										</div>
 									</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtInt(m.prompt_tokens)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtInt(m.completion_tokens)}</td>
-									<td class="text-right text-sm font-medium text-[var(--color-ink-1)]">{fmtInt(m.total_tokens)}</td>
+									<td class="text-right text-sm tabular-nums">
+										<span class="block font-medium text-[var(--color-ink-1)]">{fmtInt(m.total_tokens)}</span>
+										<p class="ml-auto max-w-[10rem] whitespace-normal text-xs text-[var(--color-ink-3)]">{t('adminUserStats.tokenSplit', { input: fmtInt(m.prompt_tokens), output: fmtInt(m.completion_tokens) })}</p>
+									</td>
 									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtInt(m.request_count)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtCredit(m.credited_cost)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtUsd(m.raw_cost)}</td>
-									<td class="text-right text-sm text-[var(--color-state-warning)]">{fmtInt(m.unpriced_requests)}</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</TableShell>
-				</ResponsiveTable>
-{/snippet}
-</ObservationTable>
-		</section>
-
-		<!-- 사용자별 -->
-		<section>
-			{#snippet userUsageNote(text: string)}<span class="text-xs font-normal text-[var(--color-ink-2)]">{text}</span>{/snippet}
-			<h3 class="mb-3 text-sm font-semibold text-[var(--color-ink-1)]">
-				<RichText segments={t.rich('adminStats.userUsageTitle')} tags={{ note: userUsageNote }} />
-			</h3>
-			{#if users.length === 0}
-				<EmptyState headline={t('adminStats.userEmpty')} class="py-4 [&_.motion-enter]:animate-none" />
-			{/if}
-				<ObservationTable model={observationView1} loaded>
-{#snippet children(tableView)}
-<ResponsiveTable>
-					{#snippet cards()}
-						{#each tableView.rows as u (u.user_id)}<CompactResourceCard><p class="font-medium">{adminIdentityLabel(u.user_name, u.user_id)}</p><dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('adminStats.totalTokens')}</dt><dd>{fmtInt(u.total_tokens)}</dd></div><div><dt>{t('adminStats.credits')}</dt><dd>{fmtCredit(u.credited_cost)}</dd></div></dl>{#snippet details()}<p class="font-mono break-all">{u.user_id}</p><dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('adminStats.input')}</dt><dd>{fmtInt(u.prompt_tokens)}</dd></div><div><dt>{t('adminStats.output')}</dt><dd>{fmtInt(u.completion_tokens)}</dd></div><div><dt>{t('adminStats.requests')}</dt><dd>{fmtInt(u.request_count)}</dd></div><div><dt>{t('adminStats.cost')}</dt><dd>{fmtUsd(u.raw_cost)}</dd></div></dl>{/snippet}</CompactResourceCard>{/each}
-					{/snippet}
-				<TableShell>
-					<table>
-						<thead>
-							<tr class="text-xs uppercase tracking-wide">
-								<TableColumnHeader view={tableView} columnKey="user" />
-								<TableColumnHeader view={tableView} columnKey="input" />
-								<TableColumnHeader view={tableView} columnKey="output" />
-								<TableColumnHeader view={tableView} columnKey="tokens" />
-								<TableColumnHeader view={tableView} columnKey="requests" />
-								<TableColumnHeader view={tableView} columnKey="credit" />
-								<TableColumnHeader view={tableView} columnKey="cost" />
-							</tr>
-						</thead>
-						<tbody>
-							{#each tableView.rows as u (u.user_id)}
-								<tr in:rowEnter out:rowExit use:rowChanged={u}>
-									<td class="text-sm font-medium text-[var(--color-ink-1)]" title={u.user_id}>
-										{adminIdentityLabel(u.user_name, u.user_id)}
+									<td class="text-right text-sm tabular-nums text-[var(--color-ink-2)]">
+										{fmtCredit(m.credited_cost)}
+										<p class="text-xs text-[var(--color-ink-3)]">{fmtUsd(m.raw_cost)}</p>
+										{#if m.unpriced_requests > 0}<p class="text-xs text-[var(--color-state-warning)]">{t('adminStats.unpriced')} {fmtInt(m.unpriced_requests)}</p>{/if}
 									</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtInt(u.prompt_tokens)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtInt(u.completion_tokens)}</td>
-									<td class="text-right text-sm font-medium text-[var(--color-ink-1)]">{fmtInt(u.total_tokens)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtInt(u.request_count)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtCredit(u.credited_cost)}</td>
-									<td class="text-right text-sm text-[var(--color-ink-2)]">{fmtUsd(u.raw_cost)}</td>
 								</tr>
 							{/each}
 						</tbody>
@@ -600,16 +518,13 @@
 				</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-				{#if userPageError}
-					<div class="mt-3" data-testid="lumen-stats-user-page-error">{@render failureNotice(userPageError, () => { void loadMoreUsers(); })}</div>
-				{/if}
-				{#if hasMoreUsers && !userPageError}
-					<div class="mt-3 flex justify-center">
-						<Button variant="secondary" size="sm" onclick={loadMoreUsers} disabled={loadingMore} ariaBusy={loadingMore}>
-							{#if loadingMore}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{loadingMore ? t('adminStats.loading') : t('adminStats.loadMore')}
-						</Button>
-					</div>
-				{/if}
+			{#if models.length > MODEL_PREVIEW && !observationView0.search}
+				<div class="mt-3 flex justify-center">
+					<Button variant="secondary" size="sm" ariaExpanded={showAllModels} onclick={() => (showAllModels = !showAllModels)}>
+						{showAllModels ? t('adminStats.showTopModels', { count: MODEL_PREVIEW }) : t('adminStats.showAllModels', { count: models.length })}
+					</Button>
+				</div>
+			{/if}
 		</section>
 	{/if}
 </PageShell>

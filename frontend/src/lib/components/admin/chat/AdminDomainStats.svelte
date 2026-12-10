@@ -60,7 +60,7 @@
 			.map((domainId) => ({ domainId, name: domainById.get(domainId)?.name || domainId, pool: poolById.get(domainId), usage: usageById.get(domainId) }))
 			.sort((left, right) => (right.usage?.credited_cost ?? 0) - (left.usage?.credited_cost ?? 0) || left.name.localeCompare(right.name));
 	});
-	const unattributed = $derived((usage ?? []).find((item) => item.domain_id === null) ?? null);
+	const unattributed = $derived((usage ?? []).filter((item) => item.domain_id === null));
 	type Row = (typeof rows)[number];
 	let target = $state<{ domainId: string; name: string } | null>(null);
 	let mode = $state<'topup' | 'edit'>('topup');
@@ -513,13 +513,13 @@
 					{/if}
 				</Card>
 			{/each}
-			{#if unattributed}
+			{#each unattributed as item (item.unattributed ?? 'legacy')}
 				<Card>
-					<h2 class="break-words text-base font-semibold text-ink-1">{statsT('adminDomainStats.unattributedTitle')}</h2>
-					<p class="mb-3 text-sm text-ink-2">{statsT('adminDomainStats.unattributedHelp')}</p>
-					{@render usageSummary(unattributed)}
+					<h2 class="break-words text-base font-semibold text-ink-1">{statsT(item.unattributed === 'personal_key' ? 'adminDomainStats.personalKeysTitle' : 'adminDomainStats.unattributedTitle')}</h2>
+					<p class="mb-3 text-sm text-ink-2">{statsT(item.unattributed === 'personal_key' ? 'adminDomainStats.personalKeysHelp' : 'adminDomainStats.unattributedHelp')}</p>
+					{@render usageSummary(item)}
 				</Card>
-			{/if}
+			{/each}
 		</div>
 	{/if}
 

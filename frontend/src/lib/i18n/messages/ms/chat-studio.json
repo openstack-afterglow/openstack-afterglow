@@ -637,5 +637,12 @@
 	"adminUserStats.identityUnavailable": "Identiti tidak dapat disahkan",
 	"adminUserStats.accountDisabled": "Akaun dilumpuhkan",
 	"adminUserStats.homeDomain": "Milik {domain}",
-	"adminUserStats.usedIn": "Digunakan di {domains}"
+	"adminUserStats.usedIn": "Digunakan di {domains}",
+	"adminStats.showAllModels": "Papar semua ({count})",
+	"adminStats.showTopModels": "Papar {count} teratas sahaja",
+	"adminUserStats.personalKey": "Kunci API peribadi {name} · {count} permintaan",
+	"adminUserStats.personalKeyNote": "Penggunaan kunci peribadi tidak tergolong dalam mana-mana domain dan ditolak daripada dompet pemilik.",
+	"adminUserStats.requestSplit": "Web {web} · API {api}",
+	"adminDomainStats.personalKeysTitle": "Penggunaan kunci API peribadi (tiada domain)",
+	"adminDomainStats.personalKeysHelp": "Kunci API peribadi milik pemiliknya, bukan domain, dan ditolak daripada dompet pemilik. Ia tidak termasuk dalam kumpulan kredit domain atau jumlah domain di atas."
 }
