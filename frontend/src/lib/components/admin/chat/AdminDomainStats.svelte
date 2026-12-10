@@ -8,6 +8,11 @@
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { toast } from '$lib/stores/toast';
 	import { t } from '$lib/i18n/ns/chat-settings';
+	import { t as statsT } from '$lib/i18n/ns/chat-studio';
+	import {
+		domainUsagePath, formatCount, formatCredits, formatUsd, usageActorLabel, userUsagePath,
+		type DomainUsageItem, type DomainUsageResponse, type UsagePeriod, type UserUsageItem, type UserUsageResponse
+	} from '$lib/api/adminUsageStats';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
@@ -15,6 +20,7 @@
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
+	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import TextInput from '$lib/components/ui/TextInput.svelte';
 	import TextareaInput from '$lib/components/ui/TextareaInput.svelte';
 	import DomainPoolMetrics from '$lib/components/chat/DomainPoolMetrics.svelte';
@@ -30,12 +36,31 @@
 	let directoryError = $state(false);
 	let loading = $state(false);
 	let denied = $state(false);
+	const USER_PAGE = 25;
+	let period = $state<UsagePeriod>('month');
+	let usage = $state<DomainUsageItem[] | null>(null);
+	let usageError = $state(false);
+	let usageLoading = $state(false);
+	let usageGeneration = 0;
+	type DomainUsers = { items: UserUsageItem[]; hasMore: boolean; loading: boolean; failed: boolean };
+	let userLists = $state<Record<string, DomainUsers>>({});
+	let openUsers = $state<Record<string, boolean>>({});
+	const periodOptions = $derived([
+		{ value: 'month', label: statsT('adminUserStats.periodMonth') },
+		{ value: '7d', label: statsT('adminUserStats.period7d') },
+		{ value: '30d', label: statsT('adminUserStats.period30d') },
+		{ value: '90d', label: statsT('adminUserStats.period90d') }
+	] satisfies { value: UsagePeriod; label: string }[]);
 	const rows = $derived.by(() => {
 		const poolById = new Map(pools?.map((pool) => [pool.domain_id, pool]));
+		const usageById = new Map((usage ?? []).flatMap((item) => (item.domain_id === null ? [] : [[item.domain_id, item] as const])));
 		const domainById = new Map(domains.map((domain) => [domain.id, domain]));
-		const ids = new Set([...(poolById.keys()), ...Object.keys(pending), ...domains.filter((domain) => domain.enabled && domain.kind !== 'account').map((domain) => domain.id)]);
-		return [...ids].map((domainId) => ({ domainId, name: domainById.get(domainId)?.name || domainId, pool: poolById.get(domainId) }));
+		const ids = new Set([...(poolById.keys()), ...usageById.keys(), ...Object.keys(pending), ...domains.filter((domain) => domain.enabled && domain.kind !== 'account').map((domain) => domain.id)]);
+		return [...ids]
+			.map((domainId) => ({ domainId, name: domainById.get(domainId)?.name || domainId, pool: poolById.get(domainId), usage: usageById.get(domainId) }))
+			.sort((left, right) => (right.usage?.credited_cost ?? 0) - (left.usage?.credited_cost ?? 0) || left.name.localeCompare(right.name));
 	});
+	const unattributed = $derived((usage ?? []).find((item) => item.domain_id === null) ?? null);
 	type Row = (typeof rows)[number];
 	let target = $state<{ domainId: string; name: string } | null>(null);
 	let mode = $state<'topup' | 'edit'>('topup');
@@ -82,6 +107,50 @@
 		else { directoryError = true; domains = []; }
 	}
 
+	async function loadUsage() {
+		const owner = session();
+		if (!owner || denied) return;
+		const generation = ++usageGeneration;
+		usageLoading = true;
+		usageError = false;
+		userLists = {};
+		try {
+			const result = await api.get<DomainUsageResponse>(domainUsagePath(period), owner.token, owner.projectId, { cache: 'no-store', suppressAuthRedirect: true });
+			if (generation === usageGeneration && session()) usage = result.items;
+		} catch {
+			if (generation === usageGeneration && session()) { usage = null; usageError = true; }
+		} finally {
+			if (generation === usageGeneration && session()) usageLoading = false;
+		}
+	}
+
+	function changePeriod(value: string) {
+		period = value as UsagePeriod;
+		void loadUsage();
+	}
+
+	async function loadUsers(domainId: string, more = false) {
+		const owner = session();
+		const current = userLists[domainId];
+		if (!owner || denied || current?.loading) return;
+		const generation = usageGeneration;
+		userLists = { ...userLists, [domainId]: { items: more ? (current?.items ?? []) : [], hasMore: false, loading: true, failed: false } };
+		try {
+			const offset = more ? (current?.items.length ?? 0) : 0;
+			const result = await api.get<UserUsageResponse>(userUsagePath({ period, domainId, limit: USER_PAGE, offset }), owner.token, owner.projectId, { cache: 'no-store', suppressAuthRedirect: true });
+			if (generation !== usageGeneration || !session()) return;
+			userLists = { ...userLists, [domainId]: { items: [...(more ? (current?.items ?? []) : []), ...result.items], hasMore: result.has_more, loading: false, failed: false } };
+		} catch {
+			if (generation !== usageGeneration || !session()) return;
+			userLists = { ...userLists, [domainId]: { items: more ? (current?.items ?? []) : [], hasMore: false, loading: false, failed: true } };
+		}
+	}
+
+	function toggleUsers(domainId: string) {
+		openUsers = { ...openUsers, [domainId]: !openUsers[domainId] };
+		if (openUsers[domainId] && !userLists[domainId]) void loadUsers(domainId);
+	}
+
 	// Storage is the cross-tab source of truth: another tab may claim or resolve any slot.
 	function syncPending() {
 		const owner = session();
@@ -100,6 +169,7 @@
 	onMount(() => {
 		syncPending();
 		void load();
+		void loadUsage();
 		const onStorage = (event: StorageEvent) => { if (affectsPendingTopups(event.key)) syncPending(); };
 		const onVisible = () => { if (document.visibilityState === 'visible') syncPending(); };
 		window.addEventListener('storage', onStorage);
@@ -325,6 +395,58 @@
 	}
 </script>
 
+{#snippet usageSummary(item: DomainUsageItem)}
+	<dl class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="domain-usage-summary">
+		<div class="min-w-0"><dt class="text-xs text-ink-2">{statsT('adminUserStats.inputTokens')}</dt><dd class="mt-1 text-sm font-medium tabular-nums text-ink-1">{formatCount(item.prompt_tokens)}</dd></div>
+		<div class="min-w-0"><dt class="text-xs text-ink-2">{statsT('adminUserStats.outputTokens')}</dt><dd class="mt-1 text-sm font-medium tabular-nums text-ink-1">{formatCount(item.completion_tokens)}</dd></div>
+		<div class="min-w-0"><dt class="text-xs text-ink-2">{statsT('adminUserStats.requests')}</dt><dd class="mt-1 text-sm font-medium tabular-nums text-ink-1">{formatCount(item.request_count)}</dd></div>
+		<div class="min-w-0"><dt class="text-xs text-ink-2">{statsT('adminUserStats.credits')}</dt><dd class="mt-1 text-sm font-medium tabular-nums text-ink-1">{formatCredits(item.credited_cost)}<span class="block text-xs font-normal text-ink-2">{formatUsd(item.raw_cost)} · {statsT('adminUserStats.poolShare', { amount: formatCredits(item.domain_credited_cost) })}</span></dd></div>
+		<div class="min-w-0"><dt class="text-xs text-ink-2">{statsT('adminDomainStats.activeUsers')}</dt><dd class="mt-1 text-sm font-medium tabular-nums text-ink-1">{formatCount(item.active_users)}</dd></div>
+		<div class="min-w-0"><dt class="text-xs text-ink-2">{statsT('adminDomainStats.activeServiceKeys')}</dt><dd class="mt-1 text-sm font-medium tabular-nums text-ink-1">{formatCount(item.active_service_keys)}</dd></div>
+	</dl>
+{/snippet}
+{#snippet userList(domainId: string)}
+	{@const list = userLists[domainId]}
+	<div class="mt-3" data-testid="domain-user-usage">
+		{#if list?.failed}<Alert flat tone="danger">{statsT('adminDomainStats.usersLoadFailed')}</Alert>{/if}
+		{#if list && list.items.length > 0}
+			<div class="overflow-x-auto">
+				<table class="w-full text-sm">
+					<thead>
+						<tr class="text-left text-xs text-ink-2">
+							<th class="py-1 pr-3 font-medium">{statsT('adminQuotas.user')}</th>
+							<th class="py-1 pr-3 text-right font-medium">{statsT('adminUserStats.inputTokens')}</th>
+							<th class="py-1 pr-3 text-right font-medium">{statsT('adminUserStats.outputTokens')}</th>
+							<th class="py-1 pr-3 text-right font-medium">{statsT('adminUserStats.requests')}</th>
+							<th class="py-1 text-right font-medium">{statsT('adminUserStats.credits')}</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each list.items as user (user.user_id)}
+							<tr class="border-t border-line" data-user-id={user.user_id}>
+								<td class="py-1.5 pr-3">
+									<span class="font-medium text-ink-1">{usageActorLabel(user)}</span>
+									{#if user.kind === 'service_key'}<Pill tone="info" size="xs" class="ml-2">{statsT('adminUserStats.serviceKey')}</Pill>{/if}
+								</td>
+								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.prompt_tokens)}</td>
+								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.completion_tokens)}</td>
+								<td class="py-1.5 pr-3 text-right tabular-nums">{formatCount(user.request_count)}</td>
+								<td class="py-1.5 text-right tabular-nums">{formatCredits(user.credited_cost)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{:else if list && !list.loading && !list.failed}
+			<p class="text-sm text-ink-2">{statsT('adminUserStats.empty')}</p>
+		{/if}
+		{#if list?.loading}<LoadingState variant="inline" label={statsT('adminStats.loading')} class="mt-2 text-xs text-ink-2" />{/if}
+		{#if list?.hasMore && !list.loading}
+			<Button class="mt-2" size="sm" variant="secondary" onclick={() => loadUsers(domainId, true)}>{t('domainBilling.loadMore')}</Button>
+		{/if}
+	</div>
+{/snippet}
+
 {#if denied}
 	<Alert flat tone="danger">{t('domainBilling.adminDenied')}</Alert>
 {:else}
@@ -334,7 +456,14 @@
 	{#if Object.keys(pending).length}
 		<Alert class="mb-3" flat tone="warning">{t('domainBilling.topupUnconfirmed')}</Alert>
 	{/if}
-	<Button class="mb-3" variant="secondary" size="sm" disabled={loading || busy} onclick={load}>{t('apiKeys.guide.reload')}</Button>
+	{#if usageError}
+		<Alert class="mb-3" flat tone="danger">{statsT('adminDomainStats.usageLoadFailed')}</Alert>
+	{/if}
+	<div class="mb-3 flex flex-wrap items-center gap-3">
+		<ToggleGroup value={period} options={periodOptions} onchange={changePeriod} ariaLabel={statsT('adminUserStats.periodLabel')} />
+		<Button variant="secondary" size="sm" disabled={loading || busy || usageLoading} onclick={() => { void load(); void loadUsage(); }}>{t('apiKeys.guide.reload')}</Button>
+		{#if usageLoading && usage}<LoadingState variant="inline" label={statsT('adminStats.loading')} class="text-xs text-ink-2" />{/if}
+	</div>
 	{#if !pools && !poolError}
 		<LoadingState label={t('domainBilling.loading')} />
 	{:else if pools}
@@ -366,10 +495,29 @@
 							<Button size="sm" variant="ghost" disabled={busy || !retryRejected[row.domainId] || !rechecked[row.domainId]} onclick={() => discardPending(record)}>{t('domainBilling.discardPending')}</Button>
 						</div>
 					{/if}
+					{#if row.usage}
+						{@render usageSummary(row.usage)}
+					{:else if usage}
+						<p class="mb-3 text-sm text-ink-2">{statsT('adminDomainStats.noUsage')}</p>
+					{/if}
 					{#if row.pool}<DomainPoolMetrics pool={row.pool} />
 					{:else}<p class="text-sm text-ink-2">{t('domainBilling.notConfigured')}</p>{/if}
+					{#if row.usage}
+						<div class="mt-3 flex flex-wrap items-center gap-2">
+							<Button size="sm" variant="secondary" ariaExpanded={!!openUsers[row.domainId]} onclick={() => toggleUsers(row.domainId)}>{statsT(openUsers[row.domainId] ? 'adminDomainStats.hideUsers' : 'adminDomainStats.showUsers')}</Button>
+							<a class="text-sm text-[var(--color-accent)] hover:underline" href={`/admin/chat/users?${new URLSearchParams({ domain_id: row.domainId })}`}>{statsT('adminDomainStats.openUserStats')}</a>
+						</div>
+						{#if openUsers[row.domainId]}{@render userList(row.domainId)}{/if}
+					{/if}
 				</Card>
 			{/each}
+			{#if unattributed}
+				<Card>
+					<h2 class="break-words text-base font-semibold text-ink-1">{statsT('adminDomainStats.unattributedTitle')}</h2>
+					<p class="mb-3 text-sm text-ink-2">{statsT('adminDomainStats.unattributedHelp')}</p>
+					{@render usageSummary(unattributed)}
+				</Card>
+			{/if}
 		</div>
 	{/if}
 

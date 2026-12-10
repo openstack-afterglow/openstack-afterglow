@@ -73,9 +73,6 @@
 	"items.allContainers": "Tất cả vùng chứa",
 	"items.clusterTemplates": "Mẫu cụm",
 	"items.chatStats": "Thống kê trò chuyện",
-	"items.userQuotas": "Hạn ngạch người dùng",
-	"items.lumenDomainPools": "Quỹ tín dụng theo miền",
-	"items.lumenServiceKeys": "Danh sách khóa dịch vụ",
 	"items.modelSettings": "Cài đặt mô hình",
 	"items.providerSettings": "Cài đặt nhà cung cấp",
 	"items.toolSettings": "Cài đặt công cụ",
@@ -179,5 +176,7 @@
 	"search.loadingResources": "Đang tải tài nguyên…",
 	"search.noResources": "Không có tài nguyên phù hợp.",
 	"search.noServices": "Không có dịch vụ phù hợp.",
-	"search.resultCount": "{count} kết quả"
+	"search.resultCount": "{count} kết quả",
+	"items.userStats": "Thống kê người dùng",
+	"items.domainStats": "Thống kê miền"
 }

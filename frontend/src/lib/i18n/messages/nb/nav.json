@@ -73,9 +73,6 @@
 	"items.allContainers": "Alle containere",
 	"items.clusterTemplates": "Klyngemaler",
 	"items.chatStats": "Chatstatistikk",
-	"items.userQuotas": "Brukerkvoter",
-	"items.lumenDomainPools": "Kredittpotter for domener",
-	"items.lumenServiceKeys": "Oversikt over tjenestenøkler",
 	"items.modelSettings": "Modellinnstillinger",
 	"items.providerSettings": "Leverandørinnstillinger",
 	"items.toolSettings": "Verktøyinnstillinger",
@@ -179,5 +176,7 @@
 	"search.loadingResources": "Laster inn ressurser…",
 	"search.noResources": "Ingen samsvarende ressurser.",
 	"search.noServices": "Ingen samsvarende tjenester.",
-	"search.resultCount": "{count} treff"
+	"search.resultCount": "{count} treff",
+	"items.userStats": "Brukerstatistikk",
+	"items.domainStats": "Domenestatistikk"
 }

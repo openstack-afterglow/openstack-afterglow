@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { t } from '$lib/i18n/ns/chat-settings';
 import { initLocale } from '$lib/i18n/runtime.svelte';
 import { ApiError } from '$lib/api/client';
-import AdminDomainPoolsPage from '../../../../routes/admin/chat/domain-pools/+page.svelte';
-import AdminServiceKeysPage from '../../../../routes/admin/chat/service-keys/+page.svelte';
+import AdminDomainPoolsPage from '../../../../routes/admin/chat/domains/+page.svelte';
+import { t as statsT } from '$lib/i18n/ns/chat-studio';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), confirm: vi.fn(), success: vi.fn(), error: vi.fn(), dispatch: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
@@ -23,6 +23,22 @@ const pool = {
 };
 const domain = { id: 'domain-a', name: 'Research lab', enabled: true };
 const unfundedDomain = { id: 'domain-b', name: 'New lab', enabled: true };
+const volume = { prompt_tokens: 1200, completion_tokens: 300, total_tokens: 1500, request_count: 13, credited_cost: 42.5, raw_cost: 0.0425, domain_credited_cost: 12 };
+const domainUsage = {
+	period: 'month', since: '2026-12-01T00:00:00+00:00',
+	items: [
+		{ domain_id: 'domain-a', ...volume, active_users: 2, active_service_keys: 1, pool },
+		{ domain_id: null, ...volume, prompt_tokens: 9, completion_tokens: 1, total_tokens: 10, request_count: 1, credited_cost: 0.5, raw_cost: 0, domain_credited_cost: 0, active_users: 1, active_service_keys: 0, pool: null },
+	],
+};
+const userUsage = {
+	period: 'month', since: '2026-12-01T00:00:00+00:00', domain_id: 'domain-a', sort: 'cost', default_monthly_credit_limit: null,
+	credit_policy: { credit_per_usd: '1000', usd_per_credit: '0.001', formula: '' }, totals: { ...volume, active_users: 2 }, has_more: false,
+	items: [
+		{ user_id: 'u1', user_name: 'Alice', kind: 'user', domain_ids: ['domain-a'], service_key: null, conversation_count: 2, last_used_at: null, quota: null, ...volume },
+		{ user_id: 'lumen:key:7', user_name: 'nightly batch', kind: 'service_key', domain_ids: ['domain-a'], service_key: { api_key_id: 7, name: 'nightly batch', key_prefix: 'lmn_', owner_domain_id: 'domain-a', is_active: true }, conversation_count: 0, last_used_at: null, quota: null, ...volume, prompt_tokens: 50 },
+	],
+};
 
 function login(isSystemAdmin: boolean, userId = 'admin-fixture') {
 	setVerifiedLumenActor({
@@ -86,6 +102,8 @@ beforeEach(() => {
 	mocks.get.mockImplementation(async (path: string) => {
 		if (path === '/api/v1/admin/domains') return { items: [domain, unfundedDomain] };
 		if (path === `${base}/domain-pools`) return { items: [pool] };
+		if (path === `${base}/stats/domain-usage?period=month`) return domainUsage;
+		if (path.startsWith(`${base}/stats/user-usage?`)) return userUsage;
 		if (path.startsWith(`${base}/domain-pools/domain-a/topups/`)) return lookup;
 		throw new Error(`Unexpected GET ${path}`);
 	});
@@ -196,8 +214,7 @@ it('keeps no record for a first send aborted before dispatch', async () => {
 it('never requests admin inventory for a non-admin', () => {
 	login(false);
 	render(AdminDomainPoolsPage);
-	render(AdminServiceKeysPage);
-	expect(screen.getAllByText(t('domainBilling.adminDenied'))).toHaveLength(2);
+	expect(screen.getAllByText(t('domainBilling.adminDenied'))).toHaveLength(1);
 	expect(mocks.get).not.toHaveBeenCalled();
 });
 
@@ -396,13 +413,42 @@ it('edits admin ceiling and active state on the exact domain', async () => {
 	expect(mocks.patch).toHaveBeenCalledWith(`${base}/domain-pools/domain-a`, { admin_ceiling_credits: '12', is_active: false }, 'session-token', 'project-1', expect.anything());
 });
 
-it('shows metadata-only inventory and uses the native next cursor', async () => {
-	mocks.get.mockResolvedValueOnce({ items: [{ id: 8, key_kind: 'service', owner_domain_id: 'domain-a', created_by_user_id: 'creator', key_prefix: 'prefix-fixture', name: 'Background job', is_active: true, key: 'not-listable' }], next_before_id: 8 });
-	mocks.get.mockResolvedValueOnce({ items: [], next_before_id: null });
-	render(AdminServiceKeysPage);
-	await screen.findByText('Background job');
-	expect(screen.getByText('prefix-fixture…')).toBeTruthy();
-	expect(screen.queryByText('not-listable')).toBeNull();
-	await fireEvent.click(screen.getByRole('button', { name: t('domainBilling.loadMore') }));
-	await waitFor(() => expect(mocks.get).toHaveBeenLastCalledWith(`${base}/service-keys?limit=50&before_id=8`, 'session-token', 'project-1', expect.anything()));
+it('shows each domain\'s usage with its pool and the unattributed history', async () => {
+	render(AdminDomainPoolsPage);
+	await screen.findByText('Research lab');
+	const summary = within(card('Research lab')).getByTestId('domain-usage-summary');
+	expect(within(summary).getByText('1,200')).toBeTruthy();
+	expect(within(summary).getByText('42.5')).toBeTruthy();
+	expect(within(summary).getByText(statsT('adminUserStats.poolShare', { amount: '12' }), { exact: false })).toBeTruthy();
+	expect(within(card('Research lab')).getByText(t('domainBilling.balance'))).toBeTruthy();
+	expect(within(card('New lab')).getByText(statsT('adminDomainStats.noUsage'))).toBeTruthy();
+	expect(screen.getByRole('heading', { name: statsT('adminDomainStats.unattributedTitle') })).toBeTruthy();
+});
+
+it('lists who used how much in a domain, service keys included, and pages further users', async () => {
+	render(AdminDomainPoolsPage);
+	await screen.findByText('Research lab');
+	await fireEvent.click(within(card('Research lab')).getByRole('button', { name: statsT('adminDomainStats.showUsers') }));
+	const list = await within(card('Research lab')).findByTestId('domain-user-usage');
+	expect(mocks.get).toHaveBeenCalledWith(`/api/v1/chat/admin/stats/user-usage?period=month&sort=cost&limit=25&domain_id=domain-a`, 'session-token', 'project-1', expect.anything());
+	expect(within(list).getByText('Alice (u1)')).toBeTruthy();
+	const key = within(list).getByText('nightly batch').closest('tr') as HTMLElement;
+	expect(within(key).getByText(statsT('adminUserStats.serviceKey'))).toBeTruthy();
+	expect(within(key).getByText('50')).toBeTruthy();
+	expect(within(card('Research lab')).getByRole('link', { name: statsT('adminDomainStats.openUserStats') }).getAttribute('href')).toBe('/admin/chat/users?domain_id=domain-a');
+});
+
+it('reloads usage for another period and keeps pool management when usage fails', async () => {
+	render(AdminDomainPoolsPage);
+	await screen.findByText('Research lab');
+	mocks.get.mockImplementation(async (path: string) => {
+		if (path === '/api/v1/admin/domains') return { items: [domain, unfundedDomain] };
+		if (path === `${base}/domain-pools`) return { items: [pool] };
+		throw new ApiError(500, 'usage down');
+	});
+	await fireEvent.click(screen.getByRole('button', { name: statsT('adminUserStats.period7d') }));
+	await screen.findByText(statsT('adminDomainStats.usageLoadFailed'));
+	expect(mocks.get).toHaveBeenCalledWith(`${base}/stats/domain-usage?period=7d`, 'session-token', 'project-1', expect.anything());
+	expect(within(card('Research lab')).getByRole('button', { name: t('domainBilling.topup') })).toBeTruthy();
+	expect(within(card('Research lab')).getByText(t('domainBilling.balance'))).toBeTruthy();
 });

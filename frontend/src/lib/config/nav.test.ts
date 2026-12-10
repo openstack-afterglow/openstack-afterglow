@@ -49,7 +49,7 @@ describe('allNavItems service inheritance', () => {
 		for (const href of ['/admin/drover', '/admin/drover/templates']) {
 			expect(byHref.get(href)?.service).toBe('k3s');
 		}
-		for (const href of ['/admin/chat', '/admin/chat/stats', '/admin/chat/quotas', '/admin/chat/models', '/admin/chat/tools']) {
+		for (const href of ['/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains']) {
 			expect(byHref.get(href)?.service).toBe('chat');
 		}
 		expect(byHref.get('/admin/libraries')?.service).toBeNull();

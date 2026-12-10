@@ -199,7 +199,7 @@ const platformGuides: Readonly<Record<string, string>> = {
 	"메뉴가 보여도 provider 키, 활성 모델, 기능별 정확한 가격, worker·asset 저장소·검사기의 준비나 실제 생성 성공이 보장되지는 않습니다. 사용자가 provider의 비밀 키를 직접 브라우저 설정에 넣는 흐름은 아닙니다.": "メニューが表示されても、providerキー、有効なモデル、機能ごとの正確な価格、worker・assetストレージ・スキャナーの準備や、実際の生成の成功が保証されるわけではありません。ユーザーがproviderのシークレットキーを直接ブラウザーの設定に入力する仕組みではありません。",
 	"먼저 상단 프로젝트를 선택합니다. 채팅의 프로젝트(workspace)는 대화를 묶는 폴더 성격의 작업 공간이며 OpenStack 프로젝트 선택·권한·쿼터를 대신하지 않습니다.": "まず画面上部でプロジェクトを選択します。チャットの「プロジェクト（workspace）」は会話をまとめるフォルダーのような作業スペースであり、OpenStackのプロジェクト選択・権限・クォータの代わりにはなりません。",
 	"일반 사용자: 활성 모델 선택, 대화·Studio 사용, 본인 사용량 확인, 본인 일반 API 키 발급·한도 설정·폐기.": "一般ユーザー: 有効なモデルの選択、会話・Studioの利用、自分の使用量の確認、自分の通常APIキーの発行・上限設定・失効。",
-	"관리자 전용: /admin/chat의 provider credential·서비스 설정, /admin/chat/models의 모델·가격·활성 상태, /admin/chat/quotas의 사용자 쿼터 정책. 사용자 개인 API 키 한도 설정과 구분합니다.": "管理者専用: /admin/chatのprovider credential・サービス設定、/admin/chat/modelsのモデル・価格・有効状態、/admin/chat/quotasのユーザークォータポリシー。ユーザー個人のAPIキーの上限設定とは区別します。",
+	"관리자 전용: /admin/chat의 provider credential·서비스 설정, /admin/chat/models의 모델·가격·활성 상태, /admin/chat/users의 사용자·서비스 키 사용량과 쿼터 정책, /admin/chat/domains의 도메인별 사용량과 크레딧 풀. 사용자 개인 API 키 한도 설정과 구분합니다.": "管理者専用: /admin/chatのprovider credential・サービス設定、/admin/chat/modelsのモデル・価格・有効状態、/admin/chat/usersのユーザー・サービスキー別使用量とクォータポリシー、/admin/chat/domainsのドメイン別使用量とクレジットプール。ユーザー個人のAPIキーの上限設定とは区別します。",
 	"Lumen 채팅": "Lumenチャット",
 	"2. 모델 capability와 크레딧 한도 확인": "2. モデルのcapabilityとクレジット上限を確認する",
 	"모델 이름 대신 실제 기능을 확인합니다": "モデル名ではなく実際の機能を確認する",

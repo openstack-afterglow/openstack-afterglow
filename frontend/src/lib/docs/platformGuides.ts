@@ -368,7 +368,7 @@ export const platformGuides: DocGuide[] = [
 				bullets: [
 					'먼저 상단 프로젝트를 선택합니다. 채팅의 프로젝트(workspace)는 대화를 묶는 폴더 성격의 작업 공간이며 OpenStack 프로젝트 선택·권한·쿼터를 대신하지 않습니다.',
 					'일반 사용자: 활성 모델 선택, 대화·Studio 사용, 본인 사용량 확인, 본인 일반 API 키 발급·한도 설정·폐기.',
-					'관리자 전용: /admin/chat의 provider credential·서비스 설정, /admin/chat/models의 모델·가격·활성 상태, /admin/chat/quotas의 사용자 쿼터 정책. 사용자 개인 API 키 한도 설정과 구분합니다.'
+					'관리자 전용: /admin/chat의 provider credential·서비스 설정, /admin/chat/models의 모델·가격·활성 상태, /admin/chat/users의 사용자·서비스 키 사용량과 쿼터 정책, /admin/chat/domains의 도메인별 사용량과 크레딧 풀. 사용자 개인 API 키 한도 설정과 구분합니다.'
 				],
 				links: [{ label: 'Lumen 채팅', href: '/dashboard/chat' }, { label: 'IAM · 프로젝트 권한', href: '/docs/iam#lumen' }]
 			},

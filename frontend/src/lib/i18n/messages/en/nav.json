@@ -73,9 +73,6 @@
 	"items.allContainers": "All containers",
 	"items.clusterTemplates": "Cluster templates",
 	"items.chatStats": "Chat statistics",
-	"items.userQuotas": "User quotas",
-	"items.lumenDomainPools": "Domain credit pools",
-	"items.lumenServiceKeys": "Service key inventory",
 	"items.modelSettings": "Model settings",
 	"items.providerSettings": "Provider settings",
 	"items.toolSettings": "Tool settings",
@@ -179,5 +176,7 @@
 	"search.loadingResources": "Loading resources…",
 	"search.noResources": "No matching resources.",
 	"search.noServices": "No matching services.",
-	"search.resultCount": "{count} results"
+	"search.resultCount": "{count} results",
+	"items.userStats": "User statistics",
+	"items.domainStats": "Domain statistics"
 }

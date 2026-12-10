@@ -269,12 +269,11 @@ export const adminNavSections: NavSection[] = [
     icon: 'M8 10h8M8 14h5M21 12a9 9 0 01-9 9H3l2.4-4.8A9 9 0 1121 12z',
     items: [
       withLabel('items.providerSettings', { href: '/admin/chat', icon: navIcons.chat, service: 'chat' }),
-      withLabel('items.chatStats', { href: '/admin/chat/stats', icon: navIcons.chart, service: 'chat' }),
-      withLabel('items.userQuotas', { href: '/admin/chat/quotas', icon: navIcons.quota, service: 'chat' }),
-      withLabel('items.lumenDomainPools', { href: '/admin/chat/domain-pools', icon: navIcons.quota, service: 'chat' }),
-      withLabel('items.lumenServiceKeys', { href: '/admin/chat/service-keys', icon: navIcons.key, service: 'chat' }),
       withLabel('items.modelSettings', { href: '/admin/chat/models', icon: navIcons.sliders, service: 'chat' }),
       withLabel('items.toolSettings', { href: '/admin/chat/tools', icon: navIcons.tools, service: 'chat' }),
+      withLabel('items.chatStats', { href: '/admin/chat/stats', icon: navIcons.chart, service: 'chat' }),
+      withLabel('items.userStats', { href: '/admin/chat/users', icon: navIcons.quota, service: 'chat' }),
+      withLabel('items.domainStats', { href: '/admin/chat/domains', icon: navIcons.layers, service: 'chat' }),
     ],
   }),
   withLabel('sections.palimpsest', {

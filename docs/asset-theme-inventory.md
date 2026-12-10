@@ -71,7 +71,7 @@
 - `frontend/src/lib/components/admin/AdminLoginBrandingPanel.svelte`
 - `frontend/src/lib/components/admin/AdminResourcePoliciesPanel.svelte`
 - `frontend/src/lib/components/admin/PersonalQuotaConvergence.svelte`
-- `frontend/src/lib/components/admin/chat/AdminChatQuotasPage.svelte`
+- `frontend/src/lib/components/admin/chat/AdminChatUserStatsPage.svelte`
 - `frontend/src/lib/components/admin/chat/AdminChatStatsPage.svelte`
 - `frontend/src/lib/components/admin/chat/ChatConfiguration.svelte`
 - `frontend/src/lib/components/admin/chat/ModelKindEditor.svelte`
@@ -485,7 +485,7 @@
 
 ### 빈 화면 소비자 (42 files)
 
-- `frontend/src/lib/components/admin/chat/AdminChatQuotasPage.svelte`
+- `frontend/src/lib/components/admin/chat/AdminChatUserStatsPage.svelte`
 - `frontend/src/lib/components/admin/chat/AdminChatStatsPage.svelte`
 - `frontend/src/lib/components/admin/chat/ChatConfiguration.svelte`
 - `frontend/src/lib/components/admin/chat/UserUsageDetailModal.svelte`

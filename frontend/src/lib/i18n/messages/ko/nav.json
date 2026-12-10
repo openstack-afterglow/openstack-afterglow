@@ -73,9 +73,6 @@
 	"items.allContainers": "전체 컨테이너",
 	"items.clusterTemplates": "클러스터 템플릿",
 	"items.chatStats": "채팅 통계",
-	"items.userQuotas": "사용자 쿼터",
-	"items.lumenDomainPools": "도메인 크레딧 풀",
-	"items.lumenServiceKeys": "서비스 키 인벤토리",
 	"items.modelSettings": "모델 설정",
 	"items.providerSettings": "프로바이더 설정",
 	"items.toolSettings": "도구 설정",
@@ -179,5 +176,7 @@
 	"search.loadingResources": "리소스를 불러오는 중…",
 	"search.noResources": "일치하는 리소스가 없습니다.",
 	"search.noServices": "일치하는 서비스가 없습니다.",
-	"search.resultCount": "{count}개 결과"
+	"search.resultCount": "{count}개 결과",
+	"items.userStats": "사용자 통계",
+	"items.domainStats": "도메인 통계"
 }

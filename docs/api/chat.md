@@ -189,6 +189,8 @@ Afterglow 백엔드는 대부분의 `/api/v1/chat/{path}` 요청을 내부 Lumen
 | `GET /api/v1/chat/service-keys/issuance-policy` | `/v1/service-keys/issuance-policy` | 현재 도메인 매니저: 서비스 키 발급 가능 scope `{allowed_scopes}` |
 | `DELETE /api/v1/chat/service-keys/{id}` | `/v1/service-keys/{id}` | 현재 도메인 매니저: 서비스 키 폐기 |
 | `GET/PATCH /api/v1/chat/domain-pool` | `/v1/domain-pool` | 현재 도메인 매니저: 선불 잔액, 예약, 월간 사용량·한도·상한 조회; `manager_monthly_limit_credits` 변경 |
+| `GET /api/v1/chat/admin/stats/user-usage` | `/v1/admin/stats/user-usage` | 시스템 관리자: 필터 없이 이번 달(또는 `7d`·`30d`·`90d`) 상위 사용자·서비스 키의 토큰·요청·대화·크레딧·월/주 한도와 사용량. `domain_id`, `sort=cost\|tokens\|requests`, `limit`, `offset` 지원 |
+| `GET /api/v1/chat/admin/stats/domain-usage` | `/v1/admin/stats/domain-usage` | 시스템 관리자: 사용량이 있거나 선불 풀이 있는 모든 도메인의 사용량·활성 사용자/서비스 키·풀 |
 | `GET /api/v1/chat/admin/domain-pools` | `/v1/admin/domain-pools` | 시스템 관리자: 도메인 크레딧 풀 목록 |
 | `PATCH /api/v1/chat/admin/domain-pools/{domain_id}` | `/v1/admin/domain-pools/{domain_id}` | 시스템 관리자: `admin_ceiling_credits`·`is_active` 변경 |
 | `POST /api/v1/chat/admin/domain-pools/{domain_id}/topups` | `/v1/admin/domain-pools/{domain_id}/topups` | 시스템 관리자: `amount_credits`, 선택 `note`, 필수 `Idempotency-Key`로 충전 |
@@ -685,7 +687,9 @@ Discovery 응답은 generation, provider, token/project와 화면 수명으로 �
 
 ### 관리자 quota·사용량·provider 결제 화면
 
-`/admin/chat/quotas`는 Lumen quota envelope의 시스템 기본 월 한도와 각 사용자 개인 override를 분리해 표시한다. `기본값 복원`은 해당 지갑의 월·주간 설정만 `NULL` 상속 상태로 되돌리며 과거 usage ledger를 삭제하지 않는다. 독립 주간 ceiling이 없으면 **월 한도 내 무제한**으로 표시하지만 Lumen 월 admission은 계속 강제된다. 상단 환산 안내는 Lumen이 반환한 `credit_per_usd`, `usd_per_credit`, 공식 formula를 사용하므로 frontend 상수가 아니다.
+`/admin/chat/users`(사용자 통계)는 도메인을 고르지 않아도 `GET /api/v1/chat/admin/stats/user-usage`로 이번 달(`7일`·`30일`·`90일` 선택) 사용량이 많은 사용자와 서비스 키부터 보여 준다. 서비스 키는 Lumen 장부의 행위자(`lumen:key:<id>`)라 키 이름·prefix·소유 도메인과 함께 사용자 행으로 나오며 비용은 도메인 풀이 부담하므로 개인 한도 조정 대신 안내만 표시하고 키별 한도는 소유 도메인이 관리한다. 행마다 입력·출력·전체 token, 요청·대화 수, 차감 credit과 USD 원가, 도메인 풀 부담분, 마지막 사용 시각, 도메인을 보여 주고 도메인·정렬(금액/token/요청)로 좁힐 수 있다. 같은 행에서 Lumen quota envelope의 시스템 기본 월 한도와 사용자 개인 override를 분리해 월 한도 사용률·주간 한도를 보며 **한도 조정**과 **기본값 복원**을 한다. `기본값 복원`은 해당 지갑의 월·주간 설정만 `NULL` 상속 상태로 되돌리며 과거 usage ledger를 삭제하지 않는다. 독립 주간 ceiling이 없으면 **월 한도 내 무제한**으로 표시하지만 Lumen 월 admission은 계속 강제된다. 환산 안내는 Lumen이 반환한 `credit_per_usd`, `usd_per_credit`을 사용하므로 frontend 상수가 아니다. 이 목록은 사용 기록이 있는 행위자만 포함하므로 해당 기간에 쓰지 않은 사용자는 나오지 않고 기본 한도를 따른다.
+
+`/admin/chat/domains`(도메인 통계)는 `GET /api/v1/chat/admin/stats/domain-usage`로 도메인별 토큰·요청·크레딧·도메인 풀 부담분·활성 사용자와 서비스 키 수를 기간별로 보여 주고, 도메인 카드에서 **사용자별 사용량 보기**로 그 도메인의 사용자·서비스 키별 내역(`user-usage?domain_id=`)을 연다. 같은 카드에서 선불 풀을 충전하고 월 상한·활성 상태를 수정한다. Lumen이 도메인을 기록하기 전의 사용량은 별도 "도메인 미기록" 카드로 묶는다. 별도 서비스 키 인벤토리 화면은 없다: 서비스 키는 소유 도메인의 매니저가 관리하고 관리자는 사용자 통계·도메인 통계에서 사용량으로 본다.
 
 사용자 행의 **사용량**은 modal을 열어 `7d`, `30d`, `90d`, `1y`, 전체 기간과 web/API source를 필터링한다. 모델별 및 source별 aggregate와 timestamp, 입력/출력/총 token, raw USD, 차감 credit, API key attribution이 있는 cursor ledger를 표시한다. 숫자는 Lumen immutable usage log의 projection이며 Afterglow가 별도 accounting state를 저장하지 않는다.
 

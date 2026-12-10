@@ -258,7 +258,7 @@ const targets = {
 				"src/lib/components/admin/users/__tests__/AdminUserEditModal.test.ts",
 				"src/lib/components/admin/users/__tests__/AdminUserDeleteModal.test.ts",
 				"src/lib/components/admin/users/__tests__/AdminUsersPage.delete.test.ts",
-				"src/routes/admin/chat/quotas/__tests__/page.test.ts",
+				"src/routes/admin/chat/users/__tests__/page.test.ts",
 				"src/lib/components/admin/roles/__tests__/catalog.test.ts",
 				"src/routes/admin/roles/__tests__/page.boundaries.test.ts"
 			]

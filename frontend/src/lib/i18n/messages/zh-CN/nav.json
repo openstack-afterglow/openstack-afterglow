@@ -73,9 +73,6 @@
 	"items.allContainers": "全部容器",
 	"items.clusterTemplates": "集群模板",
 	"items.chatStats": "对话统计",
-	"items.userQuotas": "用户配额",
-	"items.lumenDomainPools": "域额度池",
-	"items.lumenServiceKeys": "服务密钥清单",
 	"items.modelSettings": "模型设置",
 	"items.providerSettings": "提供商设置",
 	"items.toolSettings": "工具设置",
@@ -179,5 +176,7 @@
 	"search.loadingResources": "正在加载资源…",
 	"search.noResources": "没有匹配的资源。",
 	"search.noServices": "没有匹配的服务。",
-	"search.resultCount": "{count} 个结果"
+	"search.resultCount": "{count} 个结果",
+	"items.userStats": "用户统计",
+	"items.domainStats": "域统计"
 }

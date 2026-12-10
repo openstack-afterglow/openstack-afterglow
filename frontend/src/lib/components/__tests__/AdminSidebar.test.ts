@@ -8,7 +8,7 @@ vi.mock('$app/environment', () => ({ browser: true }));
 vi.mock('$app/stores', async () => {
 	// Hoisted factories run before static imports initialize.
 	const { writable } = await import('svelte/store');
-	return { page: writable({ url: new URL('http://localhost/admin/chat/quotas'), data: {} }) };
+	return { page: writable({ url: new URL('http://localhost/admin/chat/users'), data: {} }) };
 });
 
 const viewport = vi.hoisted(() => ({ mobile: false }));
@@ -47,7 +47,7 @@ async function navigate(pathname: string, data: PageState['data'] = {}) {
 beforeEach(() => {
 	initLocale('ko');
 	for (const key of preferenceKeys) localStorage.removeItem(key);
-	mockPage.set({ url: new URL('http://localhost/admin/chat/quotas'), data: {} });
+	mockPage.set({ url: new URL('http://localhost/admin/chat/users'), data: {} });
 	initSiteConfig({ services: { chat: false, k3s: false, zun: false, waygate: false, manila: false, trove: false, swift: false } });
 	betaFeatures.set({ ...DEFAULT_BETA_FEATURES });
 	sidebarOpen.close();
@@ -246,12 +246,12 @@ describe('administrator global navigation', () => {
 		const authBefore = get(auth);
 		render(AdminSidebar);
 		await tick();
-		expect(destination(screen, '/admin/chat/quotas').getAttribute('aria-current')).toBe('page');
+		expect(destination(screen, '/admin/chat/users').getAttribute('aria-current')).toBe('page');
 		expect(queryDestination(screen, '/admin/instances')).toBeNull();
 		destination(await openCatalog(), '/admin/instances');
 		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 		expect(queryDestination(screen, '/admin/instances')).toBeNull();
-		expect(destination(screen, '/admin/chat/quotas').getAttribute('aria-current')).toBe('page');
+		expect(destination(screen, '/admin/chat/users').getAttribute('aria-current')).toBe('page');
 		expect(get(auth)).toEqual(authBefore);
 	});
 	it('makes all administration destinations reachable from the global drawer', async () => {
@@ -264,7 +264,7 @@ describe('administrator global navigation', () => {
 			'/admin', '/admin/instances', '/admin/usage-requests', '/admin/flavors', '/admin/images', '/admin/hypervisors',
 			'/admin/volumes', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage',
 			'/admin/topology', '/admin/networks', '/admin/floating-ips', '/admin/routers', '/admin/loadbalancers', '/admin/ports', '/admin/waygate',
-			'/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/stats', '/admin/chat/quotas', '/admin/chat/models', '/admin/chat/tools',
+			'/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains',
 			'/admin/libraries', '/admin/secrets', '/admin/monitoring', '/admin/monitoring/node', '/admin/monitoring/aodh', '/admin/monitoring/gnocchi',
 			'/admin/monitoring/mysql', '/admin/monitoring/proxysql', '/admin/monitoring/haproxy', '/admin/monitoring/rabbitmq', '/admin/monitoring/memcached', '/admin/monitoring/valkey',
 			'/admin/monitoring/etcd', '/admin/monitoring/libvirt', '/admin/monitoring/openstack', '/admin/monitoring/ceph',
@@ -282,7 +282,7 @@ describe('administrator global navigation', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(destination(screen, '/admin/users').getAttribute('aria-current')).toBe('page');
 		destination(screen, '/admin/projects');
-		expect(queryDestination(screen, '/admin/chat/quotas')).toBeNull();
+		expect(queryDestination(screen, '/admin/chat/users')).toBeNull();
 	});
 });
 
@@ -291,8 +291,9 @@ describe('administrator contextual navigation ownership', () => {
 		['/admin/drover', '/admin/drover', '/admin/drover/templates'],
 		['/admin/drover/templates/template-1', '/admin/drover/templates', '/admin/drover'],
 		['/admin/chat', '/admin/chat', '/admin/chat/stats'],
-		['/admin/chat/stats', '/admin/chat/stats', '/admin/chat/quotas'],
-		['/admin/chat/quotas/user-1', '/admin/chat/quotas', '/admin/chat/stats'],
+		['/admin/chat/stats', '/admin/chat/stats', '/admin/chat/users'],
+		['/admin/chat/users/user-1', '/admin/chat/users', '/admin/chat/stats'],
+		['/admin/chat/domains', '/admin/chat/domains', '/admin/chat/users'],
 		['/admin/chat/models/model-1', '/admin/chat/models', '/admin/chat/tools'],
 		['/admin/chat/tools/tool-1', '/admin/chat/tools', '/admin/chat/models'],
 		['/admin/waygate/vpn-1', '/admin/waygate', '/admin/networks'],
@@ -359,7 +360,7 @@ describe('administrator navigation visibility gates', () => {
 		expect(destination(screen, '/admin/networks').getAttribute('aria-current')).toBe('page');
 		expect(queryDestination(screen, '/admin/waygate')).toBeNull();
 		const menu = await openCatalog();
-		for (const href of ['/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/stats', '/admin/chat/quotas', '/admin/chat/models', '/admin/chat/tools', '/admin/waygate', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage']) expect(queryDestination(menu, href)).toBeNull();
+		for (const href of ['/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains', '/admin/waygate', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage']) expect(queryDestination(menu, href)).toBeNull();
 		for (const key of ['sections.lumen', 'sections.containers'] as const) expect(menu.queryByRole('button', { name: t(key) })).toBeNull();
 		for (const href of ['/admin/volumes', '/admin/networks']) destination(menu, href);
 	});
