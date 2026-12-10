@@ -54,7 +54,6 @@
 	"reserve.lane": "インスタンス",
 	"reserve.selectLane": "インスタンスを選択",
 	"reserve.keySource": "SSH キーの入力方法",
-	"reserve.keypair": "登録済みのキーペア",
 	"reserve.pastedKey": "公開鍵を直接入力",
 	"reserve.publicKey": "SSH 公開鍵",
 	"reserve.publicKeyHint": "ssh-ed25519 または ssh-rsa で始まる 1 行です。秘密鍵は入力しないでください。",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "メモに制御文字は使えません。",
 	"reserve.notePlaceholder": "例：LLM の微調整、論文の実験",
 	"reserve.noteVisibility": "メモはこのドメインのユーザーに公開されます。",
-	"keys.lead": "常駐インスタンスの予約に使う SSH 公開キーを登録・管理します。",
-	"keys.publicTitle": "自分の SSH 公開キー",
+	"keys.lead": "OpenStack キーペアは自動で連携されます。追加で使う SSH 公開鍵をここで登録・管理します。",
+	"keys.publicTitle": "追加の公開鍵",
 	"keys.placeholder": "ssh-ed25519 AAAA… 名前（自分の PC の ~/.ssh/id_ed25519.pub の1行）",
 	"keys.copyHelp": "予約の保存時にキーがコピーされます。キーを削除しても既存の予約は変わりません。秘密キーは貼り付けないでください。",
 	"reserve.save": "保存",
-	"reserve.sshKeyField": "SSH キー"
+	"reserve.sshKeyField": "SSH キー",
+	"keys.openstackTitle": "OpenStack キーペア (自動連携)",
+	"keys.openstackLead": "OpenStack に登録したキーペアは自動で連携され、予約時にすぐ選べます。別の PC の鍵など追加で使う公開鍵は下で登録してください。",
+	"reserve.keypairLinked": "OpenStack キーペアは自動で連携されます。追加の鍵は「SSH キーの管理」で登録してください。",
+	"error.gpu_resident_delegation_unavailable": "常駐インスタンスの管理権限をサービスに委任できませんでした。このプロジェクトにサインインしたアカウントで再試行してください。"
 }

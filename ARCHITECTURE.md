@@ -160,6 +160,8 @@ Afterglow 1.36.2는 patch release다. GPU 예약의 상주 인스턴스 관리�
 
 Afterglow 1.37.0은 minor release다. 관리자 Lumen 메뉴를 프로바이더·모델·도구·채팅·사용자·도메인 통계 순서로 바꾸고, 사용자 쿼터를 `사용자 통계`(`/admin/chat/users`: 도메인 선택 없이 상위 사용자·서비스 키의 토큰·요청·크레딧과 한도 조정)로, 도메인 크레딧 풀을 `도메인 통계`(`/admin/chat/domains`: 도메인별 사용량·사용자 내역과 풀)로 바꾸며 서비스 키 인벤토리 화면을 없앤다. Lumen 0.6.24의 `user-usage`·`domain-usage`에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. workspace picker 표시 이름 prewarm(지연 개선)도 포함한다. 불변 tag `1.37.0`(`934b9d18`)을 2026-12-10 DMS Lab 컨트롤러 3대에 컨트롤러별 rolling reconfigure로 배포했다(Lumen 0.6.24가 먼저). 운영 화면의 인증된 렌더링은 아직 확인하지 않았다.
 
+Afterglow 1.37.2는 patch release다. 상주 GPU 인스턴스의 worker 작업을 매니저가 만든 Keystone trust로 수행하도록 바꿔(migration 116 `gpu_resident_instances.trust_id`) 테넌트 프로젝트에서 생성이 401로 멈추던 문제를 고치고, Nova 키페어 이름 검증, OpenStack 키페어 자동 연결, 상주 인스턴스 상세 페이지, 사양 선택 초기화, 페이지 스크롤 수정을 포함한다. trust가 없는 이전 상주 인스턴스는 `gpu_resident_delegation_missing` 오류가 되며 제거 후 다시 추가해야 한다.
+
 Afterglow 1.37.1은 patch release다. 사용자 통계의 사용자를 ID 앞 8자리가 아니라 이름·이메일·소속 Keystone 도메인으로 식별하고(이름이 없으면 이메일), Keystone에 없는 사용자·조회 실패·비활성 계정을 구분해 표시하며 도메인 통계 사용자 목록에도 이메일을 보여 준다. Lumen 0.6.25의 `user-usage` 신원 필드(`user_email`·`user_domain_*`·`user_enabled`·`identity_status`)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다. 불변 tag `1.37.1`(`d5298398`)을 2026-12-10 DMS Lab 컨트롤러 3대에 rolling reconfigure로 배포했다(Lumen 0.6.25가 먼저). 운영 화면의 인증된 렌더링은 사용자 확인 대상이다.
 
 Afterglow 1.36.1은 patch release다. 1.36.0의 채팅 모델 추천 설정을 모델 등급(`exp`·`slow`·`default`·`smol`) 설정과 작성창 등급 메뉴로 대체하고 역할별 기본 모델 설정을 추가한다. Lumen 0.6.23(추가형 migration 042·043)이 제공하는 `/api/v1/chat/admin/model-tiers`에 의존하며 0.6.22의 추천 API와는 호환되지 않으므로 Lumen을 먼저 배포한다. Afterglow BFF·migration·저장소 구조는 변하지 않는다.
@@ -778,6 +780,10 @@ VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(syst
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
 **사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 한계: 등록한 키 전체를 한 계정에 모두 싣는 방식은 기존 VM에 배포된 에이전트를 바꿔야 해서 구현하지 않았다.
+
+**상주 인스턴스 위임(trust).** 상주 인스턴스의 생성·유지·접속 grant·제거는 사용자 요청 밖의 worker가 수행한다. 서비스 계정을 테넌트 프로젝트에 password-scope로 로그인시키면 멤버가 아니므로 Keystone이 401을 돌려주고(운영 2026-12-10 `GPU resident provisioning failed`의 원인), 서비스 계정을 멤버로 추가하는 방식은 프로젝트 멤버 목록과 상시 권한을 바꾸므로 쓰지 않는다. 대신 매니저가 상주 인스턴스를 추가하는 요청 안에서 그 매니저의 토큰으로 Keystone trust(trustor=매니저, trustee=서비스 계정, 해당 프로젝트, 매니저가 가진 `member` 역할 하나 또는 없으면 매니저 역할 그대로, `impersonation=true`, 재위임 금지, 만료 없음)를 만들고 migration `116`의 `gpu_resident_instances.trust_id`에 저장한다. Worker는 `keystone.get_trust_connection`으로 trust-scope 토큰을 받아 그 프로젝트에서 매니저로서 동작하므로 VM 소유자는 매니저다. Trust를 만들지 못하면 상주 인스턴스를 저장하지 않고 409 `gpu_resident_delegation_unavailable`을 돌려준다. `trust_id`가 없는 이전 행은 `error`/`gpu_resident_delegation_missing`으로 멈추고, VM이 없으면 제거할 수 있다. 제거가 끝나면 서비스 관리자 클라이언트로 trust 삭제를 시도하되 실패해도 제거를 막지 않는다. 매니저의 역할이 회수되면 trust 토큰 발급이 거부되어 worker 작업이 실패한다. 비상주(on-demand) 예약의 worker 연결은 이번 변경 범위가 아니다.
+
+**SSH 키 선택.** 예약 창의 **내 SSH 키**는 사용자의 OpenStack 키페어(`/api/v1/keypairs`, 자동 연결)와 `gpu_user_ssh_keys`에 추가한 공개 키를 한 목록에 묶는다. 키페어를 고르면 `key_name`, 추가 키를 고르면 `key_id`를 보낸다. `key_name` 검증은 Nova 키페어 이름 규칙(영문·숫자·공백·`-_.@`, 최대 255자, 앞뒤 공백 불가)을 따른다. 이전에는 일반 식별자 규칙을 써서 `termius by jung`처럼 공백이 있는 이름이 422로 거부됐다.
 
 **예약 메모.** Migration `115`의 `gpu_reservations.note`(최대 120자, 앞뒤 공백 제거, 제어 문자 거부, 빈 값은 null)는 상주 예약 `POST/PUT`의 선택 필드이며 타임라인 막대 옆에 표시된다. 사용자가 일부러 적는 라벨이라 도메인 안의 모든 사용자에게 `note`로 노출하는 것이 다른 예약 응답 필드와 다른 점이다(상태·계정·키·IP는 기존대로 본인에게만).
 
@@ -2420,9 +2426,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d37e0f1cb00fffbbee41152875264159bb26fe88f1990b52e639d335b7f3d628",
-  "reviewed_at": "2026-12-10T16:19:57Z",
-  "summary": "1.37.1 rollout evidence recorded in the archived release OpenSpec and ARCHITECTURE; no source change"
+  "source_sha256": "53f5f8fd414bf35ffb4af24bdd988e1e5dde9ba84d57b35c758ea474ff61211d",
+  "reviewed_at": "2026-12-10T16:39:18Z",
+  "summary": "Merge task/gpu-resident-followups; Afterglow 1.37.2 release metadata with migration 116 (resident trust)"
 }
 ```
 <!-- architecture-review:end -->

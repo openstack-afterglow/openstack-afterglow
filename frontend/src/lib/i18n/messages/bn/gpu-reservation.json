@@ -54,7 +54,6 @@
 	"reserve.lane": "ইনস্ট্যান্স",
 	"reserve.selectLane": "ইনস্ট্যান্স বেছে নিন",
 	"reserve.keySource": "SSH কী-এর উৎস",
-	"reserve.keypair": "সংরক্ষিত কী পেয়ার",
 	"reserve.pastedKey": "পাবলিক কী পেস্ট করুন",
 	"reserve.publicKey": "SSH পাবলিক কী",
 	"reserve.publicKeyHint": "ssh-ed25519 বা ssh-rsa দিয়ে শুরু একটি লাইন। প্রাইভেট কী দেবেন না।",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "নোটে নিয়ন্ত্রণ অক্ষর রাখা যাবে না।",
 	"reserve.notePlaceholder": "যেমন: LLM ফাইন-টিউনিং, গবেষণাপত্রের পরীক্ষা",
 	"reserve.noteVisibility": "এই ডোমেইনের ব্যবহারকারীরা নোটটি দেখতে পাবেন।",
-	"keys.lead": "স্থায়ী ইনস্ট্যান্স রিজার্ভ করার জন্য আপনার SSH পাবলিক কী পরিচালনা করুন।",
-	"keys.publicTitle": "আমার SSH পাবলিক কী",
+	"keys.lead": "OpenStack কী-পেয়ার স্বয়ংক্রিয়ভাবে যুক্ত। এখানে অতিরিক্ত SSH পাবলিক কী নিবন্ধন ও পরিচালনা করুন।",
+	"keys.publicTitle": "অতিরিক্ত পাবলিক কী",
 	"keys.placeholder": "ssh-ed25519 AAAA… নাম (আপনার কম্পিউটারের ~/.ssh/id_ed25519.pub থেকে এক লাইন)",
 	"keys.copyHelp": "রিজার্ভেশন সংরক্ষণের সময় কী কপি করা হয়। কী মুছলে বিদ্যমান রিজার্ভেশন বদলায় না। কখনো প্রাইভেট কী পেস্ট করবেন না।",
 	"reserve.save": "সংরক্ষণ",
-	"reserve.sshKeyField": "SSH কী"
+	"reserve.sshKeyField": "SSH কী",
+	"keys.openstackTitle": "OpenStack কী-পেয়ার (স্বয়ংক্রিয়ভাবে যুক্ত)",
+	"keys.openstackLead": "আপনার OpenStack কী-পেয়ারগুলো স্বয়ংক্রিয়ভাবে যুক্ত থাকে এবং বুকিংয়ের সময় বেছে নেওয়া যায়। অন্য পিসির কী-এর মতো অতিরিক্ত পাবলিক কী নিচে নিবন্ধন করুন।",
+	"reserve.keypairLinked": "OpenStack কী-পেয়ার স্বয়ংক্রিয়ভাবে যুক্ত। অতিরিক্ত কী \"আমার SSH কী পরিচালনা\"-তে যোগ করুন।",
+	"error.gpu_resident_delegation_unavailable": "স্থায়ী ইনস্ট্যান্স পরিচালনার অনুমতি সার্ভিসকে দেওয়া যায়নি। এই প্রজেক্টে সাইন ইন করা অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।"
 }

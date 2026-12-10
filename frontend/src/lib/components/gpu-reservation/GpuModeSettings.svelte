@@ -61,7 +61,8 @@
 <section aria-labelledby="gpu-mode-title" aria-busy={saving} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 	<h2 id="gpu-mode-title" class="text-lg font-semibold text-ink-0">{t('mode.title')}</h2>
 	<p class="mt-1 text-sm text-ink-2">{t('mode.description')}</p>
-	<form class="mt-4 space-y-4" onsubmit={apply}>
+	<!-- Contain the absolutely positioned legend inside the dashboard scroller. -->
+	<form class="relative mt-4 space-y-4" onsubmit={apply}>
 		<fieldset class="grid gap-3 md:grid-cols-2">
 			<legend class="sr-only">{t('mode.title')}</legend>
 			{#each options as option (option.value)}

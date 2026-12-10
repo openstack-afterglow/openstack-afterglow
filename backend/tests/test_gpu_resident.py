@@ -21,6 +21,7 @@ from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateResidentReservationRequest,
     GpuReservationMode,
+    ResidentAccessKey,
     UpdateResidentReservationRequest,
     normalize_ssh_public_key,
 )
@@ -31,6 +32,7 @@ from app.services.cloudinit import compose_userdata
 DOMAIN = "domain-1"
 PROJECT = "project-1"
 USER = "user-1"
+NOW = datetime.now(UTC)
 ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPublicKeyMaterialForTestsOnly000000000000"
 RSA = "ssh-rsa " + "A" * 740
 TOKEN = {
@@ -73,7 +75,9 @@ async def _seed_mode(factory, mode="resident"):
         await session.commit()
 
 
-async def _seed_resident(factory, *, name="lane-a", status="ready", instance_id="srv-a", floating_ip="203.0.113.7"):
+async def _seed_resident(
+    factory, *, name="lane-a", status="ready", instance_id="srv-a", floating_ip="203.0.113.7", trust_id="trust-a"
+):
     resident = GpuResidentInstance(
         resident_id=str(uuid4()),
         domain_id=DOMAIN,
@@ -88,6 +92,7 @@ async def _seed_resident(factory, *, name="lane-a", status="ready", instance_id=
         status=status,
         instance_id=instance_id,
         floating_ip=floating_ip,
+        trust_id=trust_id,
     )
     async with factory() as session:
         session.add(resident)
@@ -171,11 +176,13 @@ def vm(monkeypatch):
     state = SimpleNamespace(compute=compute, server=None, started=[], opened=0)
 
     @asynccontextmanager
-    async def connection(project_id):
+    async def connection(row):
+        if not row.trust_id:
+            raise gpu_resident.ResidentDelegationMissing
         state.opened += 1
-        yield SimpleNamespace(compute=compute, _afterglow_project_id=project_id)
+        yield SimpleNamespace(compute=compute, _afterglow_project_id=row.project_id)
 
-    monkeypatch.setattr(base, "_reservation_connection", connection)
+    monkeypatch.setattr(gpu_resident, "_resident_connection", connection)
     monkeypatch.setattr(gpu_resident.nova, "get_server", lambda conn, server_id: state.server)
     monkeypatch.setattr(gpu_resident.nova, "start_server", lambda conn, server_id: state.started.append(server_id))
     return state
@@ -815,3 +822,66 @@ def test_a_reservation_note_is_bounded_and_single_line():
     for note in ("x" * 121, "line\nbreak"):
         with pytest.raises(ValidationError):
             CreateResidentReservationRequest.model_validate({**body, "note": note})
+
+
+def test_nova_key_pair_names_with_spaces_are_accepted_but_not_control_characters():
+    assert ResidentAccessKey(key_name=" termius by jung ").key_name == "termius by jung"
+    for bad in ("bad\nname", " ", "a/b", "x" * 256):
+        with pytest.raises(ValidationError):
+            ResidentAccessKey(key_name=bad)
+
+
+class _TrustIdentity:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = []
+
+    def create_trust(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise RuntimeError("keystone refused")
+        return SimpleNamespace(id="trust-new")
+
+
+async def test_resident_delegation_trusts_only_the_creators_member_role(monkeypatch):
+    monkeypatch.setattr("app.services.keystone.service_user_id", lambda: "svc-user")
+    identity = _TrustIdentity()
+    trust = await gpu_resident._create_trust(
+        SimpleNamespace(identity=identity), {"roles": ["reader", "member", "project_owner"]}, PROJECT, USER
+    )
+    assert trust == "trust-new"
+    assert identity.calls == [
+        {
+            "trustor_user_id": USER,
+            "trustee_user_id": "svc-user",
+            "project_id": PROJECT,
+            "roles": [{"name": "member"}],
+            "impersonation": True,
+            "allow_redelegation": False,
+        }
+    ]
+
+
+async def test_resident_delegation_failure_is_a_clear_conflict(monkeypatch):
+    monkeypatch.setattr("app.services.keystone.service_user_id", lambda: "svc-user")
+    with pytest.raises(HTTPException) as caught:
+        await gpu_resident._create_trust(
+            SimpleNamespace(identity=_TrustIdentity(fail=True)), {"roles": ["member"]}, PROJECT, USER
+        )
+    assert (caught.value.status_code, caught.value.detail) == (409, "gpu_resident_delegation_unavailable")
+
+
+async def test_resident_without_delegation_fails_visibly_instead_of_retrying_forever(store, monkeypatch):
+    monkeypatch.setattr(base, "_verify_project_writer", AsyncMock(return_value={"roles": ["member"]}))
+    row = await _seed_resident(store, status="pending", instance_id=None, floating_ip=None, trust_id=None)
+    await gpu_resident._advance_resident(row, NOW)
+    async with store() as session:
+        stored = await session.get(GpuResidentInstance, row.resident_id)
+    assert (stored.status, stored.last_error_code) == ("error", "gpu_resident_delegation_missing")
+
+
+async def test_removing_an_undelegated_resident_without_a_vm_still_deletes_it(store):
+    row = await _seed_resident(store, status="removing", instance_id=None, floating_ip=None, trust_id=None)
+    await gpu_resident._advance_resident(row, NOW)
+    async with store() as session:
+        assert await session.get(GpuResidentInstance, row.resident_id) is None

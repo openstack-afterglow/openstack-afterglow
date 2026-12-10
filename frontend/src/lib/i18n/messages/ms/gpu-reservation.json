@@ -54,7 +54,6 @@
 	"reserve.lane": "Instans",
 	"reserve.selectLane": "Pilih instans",
 	"reserve.keySource": "Sumber kunci SSH",
-	"reserve.keypair": "Pasangan kunci tersimpan",
 	"reserve.pastedKey": "Tampal kunci awam",
 	"reserve.publicKey": "Kunci awam SSH",
 	"reserve.publicKeyHint": "Satu baris bermula dengan ssh-ed25519 atau ssh-rsa. Jangan masukkan kunci peribadi.",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "Nota tidak boleh mengandungi aksara kawalan.",
 	"reserve.notePlaceholder": "Contoh: penalaan halus LLM, eksperimen kajian",
 	"reserve.noteVisibility": "Nota boleh dilihat oleh pengguna dalam domain ini.",
-	"keys.lead": "Urus kunci awam SSH yang boleh digunakan ketika menempah instans sentiasa hidup.",
-	"keys.publicTitle": "Kunci awam SSH saya",
+	"keys.lead": "Pasangan kunci OpenStack dipautkan secara automatik. Daftar dan urus kunci awam SSH tambahan di sini.",
+	"keys.publicTitle": "Kunci awam tambahan",
 	"keys.placeholder": "ssh-ed25519 AAAA… nama (satu baris daripada ~/.ssh/id_ed25519.pub pada komputer anda)",
 	"keys.copyHelp": "Kunci disalin apabila tempahan disimpan. Memadam kunci tidak mengubah tempahan sedia ada. Jangan tampal kunci peribadi.",
 	"reserve.save": "Simpan",
-	"reserve.sshKeyField": "Kunci SSH"
+	"reserve.sshKeyField": "Kunci SSH",
+	"keys.openstackTitle": "Pasangan kunci OpenStack (dipautkan automatik)",
+	"keys.openstackLead": "Pasangan kunci OpenStack anda dipautkan secara automatik dan boleh dipilih semasa menempah. Daftarkan kunci awam tambahan, seperti dari PC lain, di bawah.",
+	"reserve.keypairLinked": "Pasangan kunci OpenStack dipautkan secara automatik. Tambah kunci lain dalam Urus kunci SSH saya.",
+	"error.gpu_resident_delegation_unavailable": "Tidak dapat mewakilkan pengurusan instans tetap kepada perkhidmatan. Cuba lagi dengan akaun yang log masuk ke projek ini."
 }

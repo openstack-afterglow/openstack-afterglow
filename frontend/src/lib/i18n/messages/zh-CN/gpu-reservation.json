@@ -54,7 +54,6 @@
 	"reserve.lane": "实例",
 	"reserve.selectLane": "选择实例",
 	"reserve.keySource": "SSH 密钥来源",
-	"reserve.keypair": "已保存的密钥对",
 	"reserve.pastedKey": "直接粘贴公钥",
 	"reserve.publicKey": "SSH 公钥",
 	"reserve.publicKeyHint": "以 ssh-ed25519 或 ssh-rsa 开头的单行内容。请勿输入私钥。",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "备注中不能包含控制字符。",
 	"reserve.notePlaceholder": "例如：大模型微调、论文实验",
 	"reserve.noteVisibility": "此域的用户可看到备注。",
-	"keys.lead": "登记和管理预约常驻实例时可用的 SSH 公钥。",
-	"keys.publicTitle": "我的 SSH 公钥",
+	"keys.lead": "OpenStack 密钥对会自动关联。在此注册和管理额外的 SSH 公钥。",
+	"keys.publicTitle": "额外公钥",
 	"keys.placeholder": "ssh-ed25519 AAAA… 名称（本机 ~/.ssh/id_ed25519.pub 中的一行）",
 	"keys.copyHelp": "保存预约时会复制密钥。删除密钥不会改变现有预约。请勿粘贴私钥。",
 	"reserve.save": "保存",
-	"reserve.sshKeyField": "SSH 密钥"
+	"reserve.sshKeyField": "SSH 密钥",
+	"keys.openstackTitle": "OpenStack 密钥对（自动关联）",
+	"keys.openstackLead": "您在 OpenStack 中的密钥对会自动关联，预约时可直接选择。如需使用其他电脑的密钥等额外公钥，请在下方注册。",
+	"reserve.keypairLinked": "OpenStack 密钥对会自动关联。额外的密钥请在“管理我的 SSH 密钥”中注册。",
+	"error.gpu_resident_delegation_unavailable": "无法将常驻实例的管理权限委托给服务。请使用已登录此项目的账号重试。"
 }

@@ -24,6 +24,7 @@
 		storage?: { gigabytes?: QuotaPair };
 	}
 	const FLAVORS = '/api/v1/flavors?capacity=create';
+	const QUOTAS = '/api/v1/dashboard/quotas';
 	const MAX_DISK = 16384;
 	const ownId = $props.id();
 
@@ -51,6 +52,7 @@
 	let error = $state('');
 	let pendingRequest: { fingerprint: string; id: string } | null = null;
 	let reload = $state(0);
+	let composerReset = $state(0);
 	const lifetime = new AbortController();
 	let flavorRequest: AbortController | null = null;
 
@@ -93,7 +95,7 @@
 				api.get<ImageInfo[]>('/api/v1/images', token, target, opts),
 				api.get<NetworkInfo[]>('/api/v1/networks', token, target, opts),
 				api.get<{ can_write: boolean }>('/api/v1/projects/current/permissions', token, target, { ...opts, refresh: true }),
-				api.get<Quotas>('/api/v1/dashboard/quotas', token, target, opts).catch(() => null),
+				api.get<Quotas>(QUOTAS, token, target, opts).catch(() => null),
 			]);
 			if (lifetime.signal.aborted) return;
 			catalog = { flavors, images, networks };
@@ -140,9 +142,9 @@
 		if (disk < minimum) disk = Math.ceil(minimum);
 	}
 
-	async function refreshFlavors(refreshMode: 'manual' | 'periodic', forSubmit = false): Promise<FlavorOption[] | null> {
+	async function refreshFlavors(refreshMode: 'manual' | 'periodic', allowWhileSaving = false): Promise<FlavorOption[] | null> {
 		const token = $auth.token;
-		if (!catalog || !token || lifetime.signal.aborted || (saving && !forSubmit)) return null;
+		if (!catalog || !token || lifetime.signal.aborted || (saving && !allowWhileSaving)) return null;
 		if (refreshMode === 'periodic' && refreshing) return null;
 		const target = projectId;
 		flavorRequest?.abort();
@@ -216,6 +218,22 @@
 			if (lifetime.signal.aborted) return;
 			pendingRequest = null;
 			name = '';
+			composer.setMode('compose');
+			composer.edit({ vcpus: 2, ram_mb: 1024, gpu_profile_id: null, gpu_count: 0 });
+			flavorId = null;
+			composed = null;
+			composerReset += 1;
+			if (!validDisk) disk = minDisk;
+			quotas = null;
+			const quotaToken = $auth.token;
+			await Promise.all([
+				refreshFlavors('manual', true),
+				composer.refresh('manual'),
+				quotaToken && api.get<Quotas>(QUOTAS, quotaToken, target, { signal: lifetime.signal, refresh: true })
+					.then(fresh => { if (!lifetime.signal.aborted) quotas = fresh; })
+					.catch(() => undefined),
+			]);
+			if (lifetime.signal.aborted) return;
 			await onchanged();
 		} catch (caught) {
 			if (!lifetime.signal.aborted) error = reservationErrorText(caught, tr('error.generic'));
@@ -252,12 +270,14 @@
 		</div>
 		<fieldset class="min-w-0 space-y-3" disabled={saving} inert={saving}>
 			<legend class="mb-2 font-medium text-ink-0">{t('column.spec')}</legend>
-			<FlavorComposer controller={composer} gpuOnly flavors={gpuFlavors} selectedId={flavorId} selectedName={selected?.name} onSelect={(id) => {
-				if (!gpuFlavors.some(flavor => flavor.id === id && flavorCreateBlock(flavor) === null)) return;
-				composed = null;
-				flavorId = id;
-				composer.rememberSelection(id);
-			}} {quota} bootVolumeSizeGb={validDisk ? disk : 0} {refreshing} {refreshError} onRefresh={refreshFlavors} />
+			{#key composerReset}
+				<FlavorComposer controller={composer} gpuOnly flavors={gpuFlavors} selectedId={flavorId} selectedName={selected?.name} onSelect={(id) => {
+					if (!gpuFlavors.some(flavor => flavor.id === id && flavorCreateBlock(flavor) === null)) return;
+					composed = null;
+					flavorId = id;
+					composer.rememberSelection(id);
+				}} {quota} bootVolumeSizeGb={validDisk ? disk : 0} {refreshing} {refreshError} onRefresh={refreshFlavors} />
+			{/key}
 			{#if needsGpu}<p class="text-sm text-ink-2">{t('create.gpuRequired')}</p>{/if}
 		</fieldset>
 		<fieldset class="min-w-0 space-y-3" disabled={saving} inert={saving}>

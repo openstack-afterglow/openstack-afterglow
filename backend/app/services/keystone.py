@@ -738,6 +738,45 @@ def get_admin_connection_for_project(project_id: str) -> openstack.connection.Co
     )
 
 
+def service_user_id() -> str:
+    """Keystone user ID of the configured Afterglow service account (the trustee of delegated work)."""
+    settings = get_settings()
+    session = native_transport.create_session(
+        auth=_SharedServiceAuth(_service_token_cache(settings)), timeout=15, verify=settings.ssl_verify
+    )
+    try:
+        user_id = session.get_user_id()
+    finally:
+        session.session.close()
+    if not isinstance(user_id, str) or not user_id:
+        raise RuntimeError("service account user ID is unavailable")
+    return user_id
+
+
+def get_trust_connection(trust_id: str) -> openstack.connection.Connection:
+    """Service-account connection scoped by a Keystone trust.
+
+    The trust carries the trustor's project and the roles they delegated, so background work runs in a tenant
+    project without the service account ever becoming a member of it.
+    """
+    settings = get_settings()
+    return native_transport.connect(
+        load_envvars=False,
+        load_yaml_config=False,
+        auth_url=settings.os_auth_url,
+        auth_type="password",
+        username=settings.os_username,
+        password=settings.os_password,
+        user_domain_name=settings.os_user_domain_name,
+        trust_id=trust_id,
+        region_name=settings.os_region_name,
+        interface=settings.os_interface,
+        api_timeout=30,
+        verify=settings.ssl_verify,
+        **_owned_service_connection_options(settings),
+    )
+
+
 def get_cloud_shell_project_connection() -> openstack.connection.Connection:
     """Return a service-account connection scoped only to the dedicated shell project.
 

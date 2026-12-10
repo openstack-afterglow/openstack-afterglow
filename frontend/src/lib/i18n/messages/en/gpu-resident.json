@@ -13,5 +13,14 @@
 	"create.optionsFailed": "Could not load instance creation options for this project.",
 	"create.readOnly": "This project is read-only. Choose another project to create an instance.",
 	"create.gpuRequired": "Choose a GPU profile for the resident instance.",
-	"create.disk": "Root disk (GB)"
+	"create.disk": "Root disk (GB)",
+	"detail.action": "Details",
+	"detail.title": "Resident instance details",
+	"detail.back": "Back to GPU schedule",
+	"detail.instance": "View instance details",
+	"detail.projectMismatch": "Switch to the {project} project to view instance details.",
+	"detail.notFound": "Resident instance not found.",
+	"detail.errorCode": "Error code",
+	"detail.bookings": "Reservations",
+	"detail.emptyBookings": "No current or upcoming reservations."
 }

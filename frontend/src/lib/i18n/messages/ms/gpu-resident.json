@@ -13,5 +13,14 @@
 	"create.optionsFailed": "Pilihan penciptaan tika bagi projek ini tidak dapat dimuatkan.",
 	"create.readOnly": "Projek ini hanya boleh dibaca. Pilih projek lain untuk mencipta tika.",
 	"create.gpuRequired": "Pilih profil GPU untuk tika yang sentiasa berjalan.",
-	"create.disk": "Cakera akar (GB)"
+	"create.disk": "Cakera akar (GB)",
+	"detail.action": "Butiran",
+	"detail.title": "Butiran tika pemastautin",
+	"detail.back": "Kembali ke jadual GPU",
+	"detail.instance": "Lihat butiran tika",
+	"detail.projectMismatch": "Tukar ke projek {project} untuk melihat butiran tika.",
+	"detail.notFound": "Tika pemastautin tidak ditemui.",
+	"detail.errorCode": "Kod ralat",
+	"detail.bookings": "Status tempahan",
+	"detail.emptyBookings": "Tiada tempahan semasa atau akan datang."
 }

@@ -340,7 +340,7 @@
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
 							<div class="flex items-baseline justify-between gap-2">
-								<p class="truncate text-sm font-semibold text-ink-0" title={lane.name}>{lane.name}</p>
+								<a class="truncate text-sm font-semibold text-accent underline underline-offset-2" href={`/dashboard/compute/gpu-reservations/resident/${encodeURIComponent(lane.resident_id)}`} title={lane.name}>{lane.name}</a>
 								{#if suffix}<span class="text-xs tabular-nums text-ink-2" title={lane.floating_ip ?? undefined}>{suffix}</span>{/if}
 							</div>
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>

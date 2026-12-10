@@ -54,7 +54,6 @@
 	"reserve.lane": "Máy ảo",
 	"reserve.selectLane": "Chọn máy ảo",
 	"reserve.keySource": "Nguồn khóa SSH",
-	"reserve.keypair": "Cặp khóa đã lưu",
 	"reserve.pastedKey": "Dán khóa công khai",
 	"reserve.publicKey": "Khóa công khai SSH",
 	"reserve.publicKeyHint": "Một dòng bắt đầu bằng ssh-ed25519 hoặc ssh-rsa. Không nhập khóa riêng tư.",
@@ -187,10 +186,14 @@
 	"reserve.noteInvalid": "Ghi chú không được chứa ký tự điều khiển.",
 	"reserve.notePlaceholder": "Ví dụ: tinh chỉnh LLM, thử nghiệm cho bài báo",
 	"reserve.noteVisibility": "Người dùng trong miền này có thể xem ghi chú.",
-	"keys.lead": "Quản lý các khóa công khai SSH dùng khi đặt máy ảo thường trú.",
-	"keys.publicTitle": "Khóa công khai SSH của tôi",
+	"keys.lead": "Cặp khóa OpenStack được liên kết tự động. Đăng ký và quản lý khóa công khai SSH bổ sung tại đây.",
+	"keys.publicTitle": "Khóa công khai bổ sung",
 	"keys.placeholder": "ssh-ed25519 AAAA… tên (một dòng từ ~/.ssh/id_ed25519.pub trên máy của bạn)",
 	"keys.copyHelp": "Khóa được sao chép khi lưu lượt đặt. Việc xóa khóa không thay đổi lượt đặt hiện có. Không bao giờ dán khóa riêng tư.",
 	"reserve.save": "Lưu",
-	"reserve.sshKeyField": "Khóa SSH"
+	"reserve.sshKeyField": "Khóa SSH",
+	"keys.openstackTitle": "Cặp khóa OpenStack (tự động liên kết)",
+	"keys.openstackLead": "Các cặp khóa OpenStack của bạn được liên kết tự động và có thể chọn khi đặt lịch. Đăng ký thêm khóa công khai, ví dụ từ máy tính khác, ở bên dưới.",
+	"reserve.keypairLinked": "Cặp khóa OpenStack được liên kết tự động. Thêm khóa khác trong Quản lý khóa SSH của tôi.",
+	"error.gpu_resident_delegation_unavailable": "Không thể ủy quyền quản lý phiên bản thường trực cho dịch vụ. Hãy thử lại bằng tài khoản đã đăng nhập vào dự án này."
 }
