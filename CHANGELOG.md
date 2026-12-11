@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-12-11 (UTC)
+
+Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메인은 "정보 없음"으로 표시됩니다. / Requires Lumen 0.6.28 (migration 044); with older Lumen the creation domain shows as unknown.
+
 ### Added
 
 - 채팅 설정의 개인 API 키와 서비스 키에 생성 도메인이 표시됩니다. 개인 키 목록은 현재 선택한 도메인으로 제한되지 않습니다.
