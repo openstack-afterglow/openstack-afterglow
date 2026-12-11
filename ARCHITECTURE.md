@@ -2463,8 +2463,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "db677dbb51851cf69623143ab117b6045b145db24d63cf99cd25799fa57b9bb7",
-  "reviewed_at": "2026-12-11T17:11:00Z",
-  "summary": "Restored the root layout mockupClientReady assignment that the previous console/popup commit removed; it gates the client login redirect and mock-profile entry. Added a root-layout guard test. No structure change."
+  "reviewed_at": "2026-12-11T19:26:03Z",
+  "summary": "1.40.1 rollout evidence recorded; no source or architecture change."
 }
 ```
 <!-- architecture-review:end -->
