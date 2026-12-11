@@ -883,11 +883,11 @@ To roll back, remove the variable from `globals.yml`, delete the drop-ins, run
 `[cache] expiration_time` (600s), so Keystone token models (~2.3 KB) and Nova cache
 values stayed in memcached until LRU eviction: after 17 days one node held 735K items
 (92% of 1 GiB), 80% of them older than three days, while nodes restarted a day earlier
-were nearly empty. DMS Lab sets `backend_expiration_time = 86400` in the components
-that write them, through Kolla per-component override files:
+were nearly empty. DMS Lab uses `backend_expiration_time = 86400` for Keystone and
+Placement, whose logical cache expirations remain below one day. These overrides live
+in Kolla per-component files:
 
 - `/etc/kolla/config/keystone/keystone.conf`
-- `/etc/kolla/config/nova/nova-api.conf` and `/etc/kolla/config/nova/nova-metadata.conf`
 - `/etc/kolla/config/placement/placement-api.conf`
 
 The versioned fragment is
@@ -905,6 +905,19 @@ The value must exceed `[cache] expiration_time` and every `*cache_time` option
 cache backend is not a memcached driver raise `ConfigurationError` when it is set.
 Entries written before the change keep TTL 0 until evicted or until memcached is
 restarted; verify new writes with `lru_crawler metadump all` (`exp=` is no longer `-1`).
+
+Nova needs a separate one-week (`WEEK = 604800`) backend TTL. Nova's EC2-ID cache sets
+`CONF.cache.expiration_time` to 604800; a lower `backend_expiration_time` makes every
+Nova metadata request fail with `ConfigurationError: backend_expiration_time should not
+be smaller than expiration_time`. DMS Lab applies
+[`config/snippets/nova-cache-backend-expiration.conf`](config/snippets/nova-cache-backend-expiration.conf)
+to `/etc/kolla/config/nova/nova-api.conf` and
+`/etc/kolla/config/nova/nova-metadata.conf`. Without the Nova-specific override, new
+guests fall back to cloud-init `DataSourceNone` and miss Nova-injected SSH keys and hostname.
+Reconfigure the full controller group with the Nova API deploy tag and one Ansible fork
+(`ANSIBLE_FORKS=1 kolla-ansible reconfigure -i multinode --limit control --tags nova-api-deploy`).
+Avoid the broader `nova` tag, which also selects database-bootstrap and cell tasks. Confirm
+each `nova_api` and `nova_metadata` container is healthy and all Nova HAProxy backends are `UP`.
 
 ### Prometheus Retention
 

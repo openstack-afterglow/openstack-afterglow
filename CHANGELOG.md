@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Nova 메타데이터: `backend_expiration_time=86400`이 Nova의 1주 EC2-ID 캐시 만료 시간보다 짧아 메타데이터 요청이 500을 반환하던 설정을 604800초로 수정했습니다. 세 컨트롤러의 재구성과 Nova API·메타데이터 HAProxy 상태를 확인했습니다.
+- Nova metadata: set `backend_expiration_time` to 604800 seconds to match Nova's one-week EC2-ID cache TTL; the previous 86400-second setting caused metadata HTTP 500 responses. Verified all three controller reconfigurations and Nova API/metadata HAProxy health.
+
 ### Added
 
 - 도메인 IAM: 사용자 관리에서 manager가 사용자의 기본 등급(reader·member·manager)을 바꿀 수 있습니다. manager 등급의 부여·회수·변경은 도메인마다 한 명인 **owner**만 할 수 있고, owner는 현재 manager 중 한 명에게 소유권을 이전하면 owner 권한을 잃고 manager로 남습니다. owner는 이전 전에는 등급 변경·비활성화·삭제·도메인에서 내보내기가 차단됩니다. 새 도메인의 생성자는 owner가 되며, 기존 도메인은 시스템 관리자가 `PUT /api/v1/admin/domains/{domain_id}/owner`로 owner를 지정해야 manager 등급을 바꿀 수 있습니다(`117_domain_owners.sql`, 추가 전용).

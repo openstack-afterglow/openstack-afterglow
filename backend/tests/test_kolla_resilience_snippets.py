@@ -7,8 +7,10 @@ import jinja2
 import yaml
 
 _SNIPPETS = Path(__file__).resolve().parents[2] / "deploy/kolla/config/snippets"
-# oslo.cache [cache] expiration_time default: dogpile's logical expiry.
+# oslo.cache default logical expiration; the general fragment must exceed this value.
 _OSLO_DEFAULT_EXPIRATION_TIME = 600
+# Nova's `nova.objects.ec2` cache uses `WEEK = 604800`.
+_NOVA_EC2_CACHE_TTL_SECONDS = 604800
 
 
 def _yaml(name: str) -> dict:
@@ -28,11 +30,18 @@ def test_uwsgi_env_entry_renders_a_need_app_option_inside_the_uwsgi_section() ->
     assert parser["uwsgi"]["env"] == "AFTERGLOW_UWSGI_NEED_APP=1"
 
 
-def test_memcached_backend_expiration_outlives_the_logical_cache_expiry() -> None:
+def test_memcached_backend_expiration_outlives_default_logical_expiry() -> None:
     parser = configparser.ConfigParser()
     parser.read_string((_SNIPPETS / "oslo-cache-backend-expiration.conf").read_text(encoding="utf-8"))
     # oslo.cache refuses a backend_expiration_time smaller than expiration_time.
     assert int(parser["cache"]["backend_expiration_time"]) > _OSLO_DEFAULT_EXPIRATION_TIME
+
+
+def test_nova_backend_expiration_covers_ec2_id_cache_lifetime() -> None:
+    parser = configparser.ConfigParser()
+    parser.read_string((_SNIPPETS / "nova-cache-backend-expiration.conf").read_text(encoding="utf-8"))
+    # nova.objects.ec2 sets CONF.cache.expiration_time to WEEK; oslo.cache rejects less than that.
+    assert int(parser["cache"]["backend_expiration_time"]) >= _NOVA_EC2_CACHE_TTL_SECONDS
 
 
 def test_prometheus_retention_is_time_based_with_a_larger_size_guard() -> None:
