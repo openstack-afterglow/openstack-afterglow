@@ -1351,7 +1351,7 @@ async def test_lumen_key_billing_admin_routes_deny_project_members(api_client, m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["service-keys", "domain-pool"])
+@pytest.mark.parametrize("path", ["service-keys", "service-keys/member-keys", "domain-pool"])
 async def test_lumen_key_billing_manager_routes_deny_stale_or_spoofed_authority(api_client, path):
     app.dependency_overrides[get_token_info] = _authenticated
     with (
@@ -1375,6 +1375,13 @@ async def test_lumen_key_billing_manager_routes_deny_stale_or_spoofed_authority(
         ("DELETE", "api-keys/12", 204, None, None),
         ("GET", "service-keys", 200, None, []),
         ("GET", "service-keys/issuance-policy", 200, None, {"allowed_scopes": ["models:read", "decisions:write"]}),
+        (
+            "GET",
+            "service-keys/member-keys",
+            200,
+            None,
+            [{"id": 9, "key_kind": "personal", "owner_user_name": "Member"}],
+        ),
         ("POST", "service-keys", 201, {"name": "Job"}, {"key": "issued-once-fixture"}),
         ("DELETE", "service-keys/7", 204, None, None),
         ("GET", "domain-pool", 200, None, {"domain_id": "default", "balance_credits": "3"}),
@@ -1448,6 +1455,11 @@ async def test_lumen_key_billing_transport_preserves_scope_and_codes(
     [
         ("GET", "service-keys/7", 405),
         ("POST", "service-keys/issuance-policy", 405),
+        ("POST", "service-keys/member-keys", 405),
+        ("DELETE", "service-keys/member-keys", 405),
+        ("DELETE", "service-keys/member-keys/9", 404),
+        ("GET", "service-keys/member-keys/unknown", 404),
+        ("GET", "api-keys/member-keys", 404),
         ("POST", "admin/domain-pools/a/topup", 404),
         ("POST", "admin/domain-pools/a/topups/topup-test-id", 405),
         ("GET", f"admin/domain-pools/a/topups/{'k' * 121}", 404),

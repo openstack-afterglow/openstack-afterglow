@@ -26,8 +26,8 @@ Lumen serves the HTTP formats used by the official OpenAI SDK, Anthropic SDK and
 
 ## Keys and billing
 
-1. Open **Chat settings → API keys** in the dashboard.
-2. Issue a personal key with **New API key**. Domain managers can issue a key under **Service keys** with **New service key**.
+1. To issue a personal key, open **Chat settings → API keys → New API key**. This tab lists only your own keys.
+2. To issue a service key, domain managers select a project in the domain and open **User & access management → API key management → Service keys → New service key**. The **Member personal keys** section is read-only and does not show full key values.
 3. Under **Permissions**, choose **All allowed** or select every permission in the table below with **Restricted**. Running every example in this guide needs `models:read`, `compat:completions:write`, `embeddings:write` and `compat:images:write`. Add `compat:audio:write` for the audio APIs. Permissions cannot be changed after issuance; issue a new key if one is missing.
 
    | Dashboard permission | Scope | Examples in this guide |

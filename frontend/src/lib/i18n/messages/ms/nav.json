@@ -96,6 +96,7 @@
 	"items.iamUsers": "Pengurusan pengguna",
 	"items.iamProjects": "Pengurusan projek",
 	"items.iamGroups": "Pengurusan kumpulan",
+	"items.iamApiKeys": "Pengurusan kunci API",
 	"items.projectSettings": "Tetapan projek",
 	"routes.dashboard": "Papan pemuka",
 	"routes.admin": "Pentadbir",

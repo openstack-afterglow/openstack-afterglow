@@ -96,6 +96,7 @@
 	"items.iamUsers": "用户管理",
 	"items.iamProjects": "项目管理",
 	"items.iamGroups": "用户组管理",
+	"items.iamApiKeys": "API 密钥管理",
 	"items.projectSettings": "项目设置",
 	"routes.dashboard": "仪表盘",
 	"routes.admin": "管理",

@@ -57,7 +57,6 @@ const pool = {
 	manager_monthly_limit_credits: null, admin_ceiling_credits: '9000000000.00000001', is_active: true,
 };
 const policyPath = '/api/v1/chat/api-keys/issuance-policy';
-const servicePolicyPath = '/api/v1/chat/service-keys/issuance-policy';
 const issuanceGrants = ['lumen-keys_editor', 'lumen-inventory_reader', 'lumen-chat_user', 'lumen-images_user', 'lumen-audio_user', 'lumen-tools_user'];
 
 function policy(grants = issuanceGrants, monthly: string | null = '1000', weekly: string | null = '250') {
@@ -79,10 +78,6 @@ function policy(grants = issuanceGrants, monthly: string | null = '1000', weekly
 
 function response(path: string, _project?: string) {
 	if (path === policyPath) return policy();
-	if (path === servicePolicyPath) return {
-		domain_id: 'domain-1', allowed_scopes: policy().allowed_scopes,
-		default_scopes: ['models:read', 'compat:completions:write'], scope_routes: {}
-	};
 	if (path.endsWith('/compat')) return discovery;
 	if (path.endsWith('/api-keys')) return [apiKey];
 	throw new Error(`Unexpected GET ${path}`);
@@ -243,58 +238,26 @@ describe('ChatApiKeysManager', () => {
 		}
 	});
 
-	it('lets a verified domain manager list, issue and revoke domain-owned keys', async () => {
+	it('keeps a domain manager’s personal settings private while retaining the domain pool', async () => {
 		setVerifiedLumenActor({ ...get(auth), isDomainManager: true });
-		let serviceKeys: unknown[] = [];
-		const serviceKey = { ...apiKey, id: 29, name: 'Nightly job', key_prefix: 'service-prefix', owner_domain_id: 'domain-1', key_kind: 'service', created_domain_name: 'Research Lab' };
 		mocks.get.mockImplementation(async (path: string) => {
-			if (path.endsWith('/service-keys')) return serviceKeys;
+			if (path.endsWith('/service-keys')) return [{ ...apiKey, name: 'Other user service key', key_kind: 'service', owner_domain_id: 'domain-1' }];
+			if (path.endsWith('/service-keys/member-keys')) return [{ ...apiKey, name: 'Other user personal key' }];
 			if (path.endsWith('/domain-pool')) return pool;
 			return response(path);
 		});
-		mocks.post.mockImplementation(async () => { serviceKeys = [serviceKey]; return { key: 'service-secret-fixture' }; });
-		mocks.delete.mockImplementation(async () => { serviceKeys = [{ ...serviceKey, is_active: false }]; });
 		render(ChatApiKeysManager);
-		const manager = await screen.findByRole('region', { name: t('apiKeys.serviceTitle') });
-		await within(manager).findByText(t('apiKeys.serviceEmpty'));
-		await fireEvent.click(within(manager).getByRole('button', { name: t('apiKeys.newServiceKey') }));
-		const dialog = await screen.findByRole('dialog', { name: t('apiKeys.newServiceKey') });
-		await within(dialog).findByRole('checkbox', { name: /decisions:write/ });
-		expect(within(dialog).getByText(t('apiKeys.toolsNotice'))).toBeTruthy();
-		await fireEvent.input(within(dialog).getByLabelText(t('apiKeys.nameLabel')), { target: { value: 'Nightly job' } });
-		await fireEvent.click(within(dialog).getByRole('checkbox', { name: /decisions:write/ }));
-		expect(within(dialog).getByRole('group', { name: t('apiKeys.serviceScopes') })).toBeTruthy();
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('apiKeys.serviceCreate') }));
-		await screen.findByText('service-secret-fixture');
-		expect(mocks.post).toHaveBeenCalledWith('/api/v1/chat/service-keys', {
-			name: 'Nightly job', scopes: ['models:read', 'compat:completions:write', 'decisions:write']
-		}, 'browser-token', 'project-1', expect.objectContaining(noReplay));
-		await fireEvent.click(screen.getByRole('button', { name: t('apiKeys.done') }));
-		expect(screen.queryByText('service-secret-fixture')).toBeNull();
-		await within(manager).findByText('Nightly job');
-		expect(within(manager).getByText('생성 도메인: Research Lab')).toBeTruthy();
-		await fireEvent.click(within(manager).getByRole('button', { name: t('apiKeys.revoke') }));
-		await within(manager).findByText(t('apiKeys.revoked'));
-		expect(mocks.delete).toHaveBeenCalledWith('/api/v1/chat/service-keys/29', 'browser-token', 'project-1', expect.objectContaining(noReplay));
-	});
-
-	it('uses the service key’s owning domain ID when no name is available', async () => {
-		const domainId = '9fedcba012345';
-		setVerifiedLumenActor({ ...get(auth), domainId, isDomainManager: true });
-		mocks.get.mockImplementation(async (path: string) => {
-			if (path.endsWith('/service-keys')) return [{ ...apiKey, owner_domain_id: domainId, key_kind: 'service' }];
-			if (path.endsWith('/domain-pool')) return { ...pool, domain_id: domainId };
-			return response(path);
-		});
-		render(ChatApiKeysManager);
-		const manager = await screen.findByRole('region', { name: t('apiKeys.serviceTitle') });
-		await within(manager).findByText('생성 도메인: 9fedcba0');
+		await screen.findByText(apiKey.name);
+		await screen.findByLabelText(t('domainBilling.managerLimit'));
+		expect(screen.queryByText('Other user service key')).toBeNull();
+		expect(screen.queryByText('Other user personal key')).toBeNull();
+		expect(screen.queryByRole('region', { name: t('apiKeys.serviceTitle') })).toBeNull();
+		expect(mocks.get.mock.calls.some(([path]) => path.startsWith('/api/v1/chat/service-keys'))).toBe(false);
 	});
 
 	it('checks eight-digit manager limits, supports zero, and reports native billing errors', async () => {
 		setVerifiedLumenActor({ ...get(auth), isDomainManager: true });
 		mocks.get.mockImplementation(async (path: string) => {
-			if (path.endsWith('/service-keys')) return [];
 			if (path.endsWith('/domain-pool')) return pool;
 			return response(path);
 		});
@@ -375,32 +338,6 @@ describe('ChatApiKeysManager', () => {
 		expect(offered).toEqual(['models:read', 'decisions:write', 'native:audio:write', 'future:model:write']);
 		expect(within(dialog).queryByText('compat:images:write')).toBeNull();
 		expect(within(dialog).getByText(t('apiKeys.toolsNotice'))).toBeTruthy();
-	});
-
-	it('offers service-key scopes from the service-key policy, not the manager personal policy', async () => {
-		setVerifiedLumenActor({ ...get(auth), isDomainManager: true });
-		mocks.get.mockImplementation(async (path: string) => {
-			if (path.endsWith('/service-keys')) return [];
-			if (path.endsWith('/domain-pool')) return pool;
-			// Defaults outside allowed_scopes are never preselected.
-			if (path === servicePolicyPath) return { allowed_scopes: ['models:read', 'embeddings:write'], default_scopes: ['models:read', 'compat:completions:write'] };
-			if (path === policyPath) return { ...policy(), allowed_scopes: ['compat:completions:write'] };
-			return response(path);
-		});
-		render(ChatApiKeysManager);
-		const manager = await screen.findByRole('region', { name: t('apiKeys.serviceTitle') });
-		await fireEvent.click(within(manager).getByRole('button', { name: t('apiKeys.newServiceKey') }));
-		const dialog = await screen.findByRole('dialog', { name: t('apiKeys.newServiceKey') });
-		await within(dialog).findByRole('checkbox', { name: /embeddings:write/ });
-		expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
-		expect(within(dialog).queryByText('compat:completions:write')).toBeNull();
-		await fireEvent.input(within(dialog).getByLabelText(t('apiKeys.nameLabel')), { target: { value: 'Embedder' } });
-		await fireEvent.click(within(dialog).getByRole('button', { name: t('apiKeys.serviceCreate') }));
-		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/chat/service-keys', {
-			name: 'Embedder', scopes: ['models:read']
-		}, 'browser-token', 'project-1', expect.objectContaining(noReplay)));
-		expect(mocks.get).toHaveBeenCalledWith(servicePolicyPath, 'browser-token', 'project-1', { refresh: true });
-		expect(mocks.get.mock.calls.some(([path]) => path === policyPath)).toBe(false);
 	});
 
 	it('never expands issuance beyond the policy scope ceiling even when project grants are broader', async () => {
