@@ -7,6 +7,8 @@ os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("JWT_ACCESS_TTL", "36000")
 os.environ.setdefault("JWT_REFRESH_TTL", "36000")
 os.environ.setdefault("SESSION_TIMEOUT_SECONDS", "36000")
+# Cookie refresh only accepts the configured frontend origin; the ASGI test client is http://test.
+os.environ.setdefault("FRONTEND_BASE_URL", "http://test:3080")
 os.environ.setdefault("K3S_KUBECONFIG_ENCRYPTION_KEY", "0123456789abcdef" * 4)
 os.environ.setdefault("SERVICE_BARBICAN_ENABLED", "true")
 os.environ.setdefault("SERVICE_MANILA_ENABLED", "true")
