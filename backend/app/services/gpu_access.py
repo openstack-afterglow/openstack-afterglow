@@ -100,6 +100,14 @@ def _ensure_floating_ip_sync(conn, server_id: str) -> str:
     if not ports:
         raise RuntimeError("instance has no network port")
     for port in ports:
+        # A port on an external (provider) network is already reachable at its fixed address; such networks have
+        # no router, so a floating IP can never be attached there.
+        network = conn.network.get_network(port.network_id)
+        if getattr(network, "is_router_external", False):
+            for item in port.fixed_ips or []:
+                if item.get("ip_address"):
+                    return item["ip_address"]
+    for port in ports:
         for existing in conn.network.ips(port_id=port.id):
             address = getattr(existing, "floating_ip_address", None)
             if address:
@@ -119,7 +127,7 @@ def _ensure_floating_ip_sync(conn, server_id: str) -> str:
 
 
 async def ensure_floating_ip(conn, server_id: str) -> str:
-    """Return the server's floating IP, allocating and attaching one when it has none."""
+    """Return the server's SSH address: its fixed IP on an external network, else a floating IP (allocated if none)."""
     return await run_native(_ensure_floating_ip_sync, conn, server_id)
 
 

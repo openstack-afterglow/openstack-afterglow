@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+## [1.38.2] - 2026-12-11 (UTC)
+
+### Fixed
+
+- GPU 예약: 외부(provider) 네트워크에 만든 상주 인스턴스가 Floating IP를 붙일 수 없어 **준비 중**에 머물던 문제를 고쳤습니다. 이런 네트워크에서는 인스턴스의 고정 IP를 접속 주소로 씁니다.
+- GPU reservations: a resident instance on an external (provider) network stayed **Starting** because no floating IP can be attached there; its fixed IP is now used as the SSH address.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration 없음. / No Afterglow migration.
+
 ## [1.38.0] - 2026-12-11 (UTC)
 
 Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메인은 "정보 없음"으로 표시됩니다. / Requires Lumen 0.6.28 (migration 044); with older Lumen the creation domain shows as unknown.

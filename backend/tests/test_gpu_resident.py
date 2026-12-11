@@ -914,3 +914,37 @@ def test_worker_gpu_creation_schedule_passes_the_pre_create_check_but_adopted_do
     with pytest.raises(HTTPException) as caught:
         instance_usage.require_creation_schedule_current(metadata)
     assert caught.value.status_code == 422
+
+
+class _Network:
+    def __init__(self, external, ports):
+        self.external = external
+        self._ports = ports
+        self.created = []
+
+    def ports(self, device_id):
+        return list(self._ports)
+
+    def get_network(self, network_id):
+        return SimpleNamespace(id=network_id, is_router_external=self.external.get(network_id, False))
+
+    def ips(self, port_id):
+        return []
+
+
+def test_resident_on_a_provider_network_is_reached_at_its_fixed_ip_without_a_floating_ip(monkeypatch):
+    port = SimpleNamespace(
+        id="port-1", network_id="provider", fixed_ips=[{"subnet_id": "s", "ip_address": "172.30.101.4"}]
+    )
+    network = _Network({"provider": True}, [port])
+    monkeypatch.setattr(
+        "app.services.neutron.create_floating_ip", lambda *args: (_ for _ in ()).throw(AssertionError("no fip"))
+    )
+    assert gpu_access._ensure_floating_ip_sync(SimpleNamespace(network=network), "srv-1") == "172.30.101.4"
+
+
+def test_resident_on_a_tenant_network_without_external_route_still_reports_unavailable(monkeypatch):
+    port = SimpleNamespace(id="port-1", network_id="tenant", fixed_ips=[{"subnet_id": "s", "ip_address": "10.0.0.5"}])
+    monkeypatch.setattr("app.services.neutron.find_external_network_for_subnets", lambda conn, subnets: None)
+    with pytest.raises(RuntimeError):
+        gpu_access._ensure_floating_ip_sync(SimpleNamespace(network=_Network({}, [port])), "srv-1")

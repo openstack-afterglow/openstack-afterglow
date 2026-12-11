@@ -166,6 +166,8 @@ Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사�
 
 Afterglow 1.37.6은 patch release다. 생성 직전 사용 기간 재확인(`require_creation_schedule_current`)이 `source == "created"`만 허용해, 예약·상주 GPU 생성 경로가 같은 요청 안에서 `source`를 `gpu-reservation`으로 바꾼 메타데이터를 422로 거부하고 VM을 롤백했다. 이제 `created`와 `gpu-reservation`을 생성 출처로 허용하고 `adopted` 등은 계속 거부한다. 스키마 변경은 없다.
 
+Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
+
 Afterglow 1.38.0은 minor release다. 채팅 설정의 개인 API 키와 서비스 키, 관리자 사용자 통계의 서비스 키 행이 Lumen 0.6.28의 `created_domain_id`/`created_domain_name`(키 발급 당시 활성 프로젝트의 도메인, 모르면 null)을 표시한다. 표시 전용이며 키 소유·청구·인가 경계와 BFF 구조는 바뀌지 않는다.
 
 Afterglow 1.37.5는 patch release다. 상주 GPU 인스턴스 생성 시 worker가 쓰는 경고 전용 사용 기간(`expiry_action=warn`, `model_construct`로 검증을 건너뜀)의 사유를 `None` 대신 고정 문구로 채운다. `None`이 Nova 메타데이터로 들어가 `parse_schedule`이 409를 돌려주고 생성 경로가 VM을 롤백해 상주 인스턴스가 `unknown`에 머물렀다. 스키마 변경은 없다.
@@ -2437,9 +2439,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b3c5770ec9b5f97395975785b01fa61f2f91a1ef42871da7d035c2bebd7fbfcc",
-  "reviewed_at": "2026-12-11T09:55:40Z",
-  "summary": "Afterglow 1.38.0: show API key creation domains from Lumen 0.6.28; display only; no BFF/storage change"
+  "source_sha256": "93363a134d2de3532492347ac475a2642c99cf4cfdb0dab1005f962ce81e1805",
+  "reviewed_at": "2026-12-11T10:32:02Z",
+  "summary": "Afterglow 1.38.2: resident GPU on external provider network uses its fixed IP as SSH address; tag 1.38.1 is a mistaken tag"
 }
 ```
 <!-- architecture-review:end -->
