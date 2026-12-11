@@ -166,6 +166,8 @@ Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사�
 
 Afterglow 1.37.6은 patch release다. 생성 직전 사용 기간 재확인(`require_creation_schedule_current`)이 `source == "created"`만 허용해, 예약·상주 GPU 생성 경로가 같은 요청 안에서 `source`를 `gpu-reservation`으로 바꾼 메타데이터를 422로 거부하고 VM을 롤백했다. 이제 `created`와 `gpu-reservation`을 생성 출처로 허용하고 `adopted` 등은 계속 거부한다. 스키마 변경은 없다.
 
+Afterglow 1.39.0은 minor release다. 채팅 설정의 API 키 탭은 본인 개인 키만 보여 주고, 서비스 키 관리와 같은 도메인 구성원의 개인 키 읽기 전용 목록은 도메인 관리자 전용 `/dashboard/iam/api-keys`(사용자·접근 관리 → API 키 관리)로 옮겼다. 이 목록은 Lumen 0.6.29의 `GET /v1/service-keys/member-keys`를 BFF가 `require_domain_manager` 뒤에서만 GET으로 전달한다.
+
 Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
 
 Afterglow 1.38.0은 minor release다. 채팅 설정의 개인 API 키와 서비스 키, 관리자 사용자 통계의 서비스 키 행이 Lumen 0.6.28의 `created_domain_id`/`created_domain_name`(키 발급 당시 활성 프로젝트의 도메인, 모르면 null)을 표시한다. 표시 전용이며 키 소유·청구·인가 경계와 BFF 구조는 바뀌지 않는다.
@@ -2442,9 +2444,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f957815522dd895190e828e61eba7f110edc087fb0468240c35a7a4e4ed2522b",
-  "reviewed_at": "2026-12-11T13:06:51Z",
-  "summary": "Separate Lumen personal settings from manager-only IAM key inventory and admit read-only member metadata under the existing domain-manager guard."
+  "source_sha256": "d830cd726d3888921e9a38432434e430de202bab97d874e32318ad8339c56c03",
+  "reviewed_at": "2026-12-11T13:08:46Z",
+  "summary": "Afterglow 1.39.0: manager-only API key inventory page; personal settings show own keys only; BFF forwards one read-only route"
 }
 ```
 <!-- architecture-review:end -->
