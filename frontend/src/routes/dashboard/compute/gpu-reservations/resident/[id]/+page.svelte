@@ -16,7 +16,7 @@
 	import type { NetworkInfo } from '$lib/types/networks';
 	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
-	import { reservationStatusLabel, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { reservationStatusLabel, residentErrorText, residentManagementLabel, residentStatusLabel } from '$lib/utils/residentStatus';
 
 	interface Details {
 		resident: ResidentInstance;
@@ -29,7 +29,7 @@
 
 	const scope = createPrivateViewScope();
 	let details = $state.raw<Details | null>(null);
-	let state = $state<'loading' | 'error' | 'missing' | 'ready'>('loading');
+	let loadState = $state<'loading' | 'error' | 'missing' | 'ready'>('loading');
 	let reload = $state(0);
 	const resident = $derived(details?.resident);
 	const projectId = $derived(resident?.project_id);
@@ -47,7 +47,7 @@
 		const id = $page.params.id;
 		const ready = $authReady;
 		const { token, projectId } = untrack(() => $auth);
-		state = 'loading';
+		loadState = 'loading';
 		details = null;
 		if (!ready || !token || !projectId || !id) return;
 		const request = new AbortController();
@@ -84,7 +84,7 @@
 			if (signal.aborted) return;
 			const resident = settings.resident_instances.find(row => row.resident_id === id);
 			if (!resident) {
-				state = 'missing';
+				loadState = 'missing';
 				return;
 			}
 			const resolveNames = settings.can_manage && resident.project_id === projectId;
@@ -99,9 +99,9 @@
 			]);
 			if (signal.aborted) return;
 			details = { resident, canManage: settings.can_manage, bookings, flavor, image: image || resident.image_id, network: network || resident.network_id };
-			state = 'ready';
+			loadState = 'ready';
 		} catch {
-			if (!signal.aborted) state = 'error';
+			if (!signal.aborted) loadState = 'error';
 		}
 	}
 </script>
@@ -113,6 +113,7 @@
 	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="break-words">
 		{#snippet actions()}
 			{#if resident}
+				{#if resident.management}<Pill tone="neutral">{residentManagementLabel(resident.management)}</Pill>{/if}
 				<Pill tone={resident.ready ? 'success' : resident.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(resident.status)}</Pill>
 			{/if}
 			{#if details?.canManage && sameProject && resident?.instance_id}
@@ -120,14 +121,14 @@
 			{/if}
 		{/snippet}
 	</PageHeader>
-	{#if state === 'loading'}
+	{#if loadState === 'loading'}
 		<LoadingState variant="section" />
-	{:else if state === 'error'}
+	{:else if loadState === 'error'}
 		<Alert tone="danger">
 			{ti('gpuReservation.loadError')}
 			{#snippet actions()}<Button variant="secondary" onclick={() => { reload += 1; }}>{tc('autoRefresh.refreshNow')}</Button>{/snippet}
 		</Alert>
-	{:else if state === 'missing'}
+	{:else if loadState === 'missing'}
 		<Alert tone="warning">{t('detail.notFound')}</Alert>
 	{:else if details && resident}
 		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
@@ -136,6 +137,10 @@
 				{@render summaryRow(ti('gpuReservation.profile'), t('row.gpu', { profile: resident.gpu_profile, count: number.format(resident.gpu_count) }))}
 				{#if details.canManage}
 					{@render summaryRow(t('column.project'), projectName)}
+					{#if resident.management === 'linked' && resident.instance_name}
+						{@render summaryRow(t('management.instance'), resident.instance_name)}
+					{/if}
+					{#if resident.ssh_user}{@render summaryRow(t('management.sshUser'), resident.ssh_user)}{/if}
 					<div class="min-w-0">
 						<dt class="text-sm text-ink-2">{t('column.spec')}</dt>
 						{#if details.flavor}
@@ -149,8 +154,8 @@
 					{@render summaryRow(t('column.image'), details.image)}
 					{@render summaryRow(t('column.network'), details.network)}
 					{@render summaryRow(tr('resident.floatingIp'), resident.floating_ip)}
-					{#if resident.status === 'error' && resident.last_error_code}
-						{@render summaryRow(t('detail.errorCode'), resident.last_error_code)}
+					{#if resident.last_error_code}
+						{@render summaryRow(t('management.error'), residentErrorText(resident.last_error_code))}
 					{/if}
 				{/if}
 			</dl>

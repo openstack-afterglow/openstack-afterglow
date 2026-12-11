@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "OpenStack 密钥对（自动关联）",
 	"keys.openstackLead": "您在 OpenStack 中的密钥对会自动关联，预约时可直接选择。如需使用其他电脑的密钥等额外公钥，请在下方注册。",
 	"reserve.keypairLinked": "OpenStack 密钥对会自动关联。额外的密钥请在“管理我的 SSH 密钥”中注册。",
-	"error.gpu_resident_delegation_unavailable": "无法将常驻实例的管理权限委托给服务。请使用已登录此项目的账号重试。"
+	"error.gpu_resident_delegation_unavailable": "无法将常驻实例的管理权限委托给服务。请使用已登录此项目的账号重试。",
+	"error.gpu_resident_instance_not_found": "在所选项目中找不到该实例。",
+	"error.gpu_resident_instance_not_gpu": "该实例的规格不含 GPU。",
+	"error.gpu_resident_instance_already_linked": "此实例已注册为常驻实例。",
+	"error.gpu_resident_instance_not_active": "请启动该实例后重试。",
+	"error.gpu_resident_no_reachable_address": "此实例没有可达的 IP 地址。需要浮动 IP 或外部网络上的固定 IP。",
+	"error.gpu_resident_management_account_invalid": "请使用此域的管理账号。",
+	"error.gpu_resident_management_ssh_unavailable": "管理 SSH 无法连接。请检查地址、账号、公钥和免密码 sudo 权限。",
+	"error.gpu_resident_host_key_mismatch": "实例的 SSH 主机密钥已更改。请核实实例身份和主机密钥。"
 }

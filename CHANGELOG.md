@@ -20,13 +20,88 @@
 
 ### Added
 
-- 도메인 IAM: 사용자 관리에서 manager가 사용자의 기본 등급(reader·member·manager)을 바꿀 수 있습니다. manager 등급의 부여·회수·변경은 도메인마다 한 명인 **owner**만 할 수 있고, owner는 현재 manager 중 한 명에게 소유권을 이전하면 owner 권한을 잃고 manager로 남습니다. owner는 이전 전에는 등급 변경·비활성화·삭제·도메인에서 내보내기가 차단됩니다. 새 도메인의 생성자는 owner가 되며, 기존 도메인은 시스템 관리자가 `PUT /api/v1/admin/domains/{domain_id}/owner`로 owner를 지정해야 manager 등급을 바꿀 수 있습니다(`117_domain_owners.sql`, 추가 전용).
+- 도메인 IAM: 사용자 관리에서 manager가 사용자의 기본 등급(reader·member·manager)을 바꿀 수 있습니다. manager 등급의 부여·회수·변경은 도메인마다 한 명인 **owner**만 할 수 있고, owner는 현재 manager 중 한 명에게 소유권을 이전하면 owner 권한을 잃고 manager로 남습니다. owner는 이전 전에는 등급 변경·비활성화·삭제·도메인에서 내보내기가 차단됩니다. 새 도메인의 생성자는 owner가 되며, 기존 도메인은 시스템 관리자가 `PUT /api/v1/admin/domains/{domain_id}/owner`로 owner를 지정해야 manager 등급을 바꿀 수 있습니다(`118_domain_owners.sql`, 추가 전용).
 
 ### Changed
 
 - 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone token 수명·Fernet key 보존(30일) 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.
 - Login session: access tokens last 1 hour and each refresh extends the session by 7 days, up to 30 days from the original login (previously a fixed 7 days). The refresh token now lives only in an HttpOnly cookie, and the response body's `refresh_token` is `null`. All tabs of a browser share one session, so new tabs and browser restarts stay signed in, and a project or domain switch in one tab applies to the others. Existing sessions need one re-login after deployment. Holding 30 days also requires rolling out a 30-day Keystone token lifetime and Fernet key retention. Refresh is accepted only from the configured frontend origin (`frontend_base_url`).
 - 도메인 IAM 표: 로딩 중에도 표 헤더를 가장 위에 두고 로딩 표시를 헤더 바로 아래에 보여 줍니다(사용자·그룹·그룹 멤버·프로젝트·프로젝트 멤버·초대·복구 표). 로그인 방법 표와 관리자·대시보드의 다른 표는 이번에 바꾸지 않았습니다.
+
+## [1.40.0] - 2026-12-11 (UTC)
+
+### Changed
+
+- 채팅 화면: 사용자 메시지만 오른쪽 말풍선으로 두고, AI 답변은 말풍선·테두리·배경 없이 입력창과 같은 가로 폭 전체에 표시합니다. 표와 코드 블록은 각자 안에서 가로 스크롤되며 페이지 폭을 넘기지 않습니다. 복사·재생성·도구 실행 기록 보기는 그대로 동작합니다.
+- 1.39.0은 롤아웃하지 않고 이 릴리스에 포함해 배포합니다(API 키 관리 페이지, Lumen 0.6.30 필요). / 1.39.0 was not rolled out separately; this release contains it and requires Lumen 0.6.30.
+
+## [1.39.0] - 2026-12-11 (UTC; tagged, superseded by 1.40.0 before rollout)
+
+### Changed
+
+- API 키 가시성: 채팅 설정의 API 키 탭은 로그인한 사용자 본인의 개인 키만 보여 줍니다. 서비스 키와 구성원의 개인 키는 도메인 관리자 전용 새 페이지 **사용자·접근 관리 → API 키 관리**(`/dashboard/iam/api-keys`)에서만 확인합니다. 서비스 키 발급·폐기도 이 페이지로 옮겼고, 구성원 개인 키는 소유자 이름·접두사·한도·사용량·상태만 읽기 전용으로 표시하며 시크릿은 어디에도 나오지 않습니다. 도메인 크레딧 풀 카드는 채팅 설정에 그대로 있습니다.
+
+Lumen 0.6.29가 필요합니다. 이전 Lumen이면 구성원 개인 키 목록 로드가 실패 상태로 표시됩니다. / Requires Lumen 0.6.29; with older Lumen the member-key list shows a load error.
+
+## [1.39.1] - 2026-12-11 (UTC)
+
+### Changed
+
+- 관리자 하이퍼바이저·GPU 호스트 목록이 캐시 TTL이 막 지난 시점의 폴링에서도 6~8초 걸리던 Nova/Placement 조회를 기다리지 않습니다. 만료 뒤 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고 서비스 계정 연결로 백그라운드에서 한 번만 갱신합니다. 수동 새로고침과 호스트 변경 직후에는 오래된 값을 쓰지 않으며, 응답 데이터의 나이는 최대 캐시 TTL의 두 배입니다.
+- 관리자 개요 화면은 주의 카드(개요·알림)를 먼저 요청하고 도메인 사용량·identity 요약·최근 이벤트는 그 요청이 끝난 뒤 요청합니다. 다섯 요청이 Keystone 권한 해석을 두고 서로 기다리던 것을 줄여 첫 화면이 더 빨리 나타납니다.
+- Admin hypervisor and GPU host lists no longer wait for the 6-8 s Nova/Placement collection when a poll arrives just after the cache TTL. For as long again after expiry the previous snapshot is returned at once and renewed once in the background on the service account's connection. Manual refresh and host changes never use a stale value, and data is at most twice the cache TTL old.
+- The admin overview requests its attention card (overview, notifications) first and the domain usage, identity summary and recent events after it has settled, instead of sending five requests that all wait on the same Keystone authority resolution.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+## [1.39.0] - 2026-12-11 (UTC)
+
+### Added
+
+- GPU 예약: 상주 인스턴스를 **새 인스턴스 만들기**(Afterglow가 생성·관리)와 **기존 인스턴스 연결**(같은 도메인의 기존 OpenStack GPU 인스턴스에 예약 일정만 적용) 두 방식으로 추가할 수 있습니다. 연결한 인스턴스는 제거해도 연결만 해제됩니다.
+- GPU reservations: resident instances can be added as **Create new instance** (created and managed by Afterglow) or **Link existing instance** (an existing OpenStack GPU instance in the same domain; only the schedule is applied). Removing a linked instance only unlinks it.
+
+### Changed
+
+- GPU 예약: 예약 계정과 SSH 키를 인스턴스 메타데이터 대신 Afterglow가 SSH로 직접 등록·회수합니다. 메타데이터 서비스가 없는 네트워크에서도 동작합니다. 관리용 계정(`agm_…`)과 SSH 키는 도메인마다 따로 만들어지고, 공개 키와 계정 이름은 매니저 화면에 표시됩니다.
+- GPU reservations: booking accounts and SSH keys are now installed and revoked by Afterglow over SSH instead of instance metadata, so they work on networks without a metadata service. The management account (`agm_…`) and SSH key are created separately for each domain; managers see the public key and account name.
+
+### Deprecated / Removed
+
+- 상주 인스턴스 안에서 메타데이터를 읽던 접근 에이전트를 없앴습니다. 1.39.0 이전에 만든 상주 인스턴스에는 관리 계정이 없으므로 제거 후 다시 추가해야 합니다.
+- Removed the in-VM metadata access agent for resident instances. Residents created before 1.39.0 have no management account and must be removed and added again.
+
+### DB
+
+- Afterglow migration `117_gpu_resident_management`(추가형: `gpu_resident_instances.management`·`ssh_user`·`ssh_host_key`, 테이블 `gpu_resident_management_keys`). / Additive migration `117_gpu_resident_management`.
+
+## [1.38.2] - 2026-12-11 (UTC)
+
+### Fixed
+
+- GPU 예약: 외부(provider) 네트워크에 만든 상주 인스턴스가 Floating IP를 붙일 수 없어 **준비 중**에 머물던 문제를 고쳤습니다. 이런 네트워크에서는 인스턴스의 고정 IP를 접속 주소로 씁니다.
+- GPU reservations: a resident instance on an external (provider) network stayed **Starting** because no floating IP can be attached there; its fixed IP is now used as the SSH address.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration 없음. / No Afterglow migration.
+
+## [1.38.0] - 2026-12-11 (UTC)
+
+Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메인은 "정보 없음"으로 표시됩니다. / Requires Lumen 0.6.28 (migration 044); with older Lumen the creation domain shows as unknown.
+
+### Added
+
+- 채팅 설정의 개인 API 키와 서비스 키에 생성 도메인이 표시됩니다. 개인 키 목록은 현재 선택한 도메인으로 제한되지 않습니다.
+- Chat settings show where each personal API key or service key was created. The current domain does not filter personal keys.
 
 ## [1.37.6] - 2026-12-11 (UTC)
 

@@ -7,6 +7,7 @@ import hashlib
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -240,8 +241,11 @@ class GpuResidentInstanceRequest(BaseModel):
 
     resident_id: UUID = Field(default_factory=uuid4)
     name: str
-    image_id: str
-    flavor_id: str
+    management: Literal["managed", "linked"] = "managed"
+    ssh_user: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
+    instance_id: str | None = None
+    image_id: str | None = None
+    flavor_id: str | None = None
     network_id: str | None = None
     availability_zone: str | None = None
     security_groups: list[str] = Field(default_factory=list, max_length=8)
@@ -255,12 +259,7 @@ class GpuResidentInstanceRequest(BaseModel):
             raise ValueError("name is required")
         return normalized
 
-    @field_validator("image_id", "flavor_id")
-    @classmethod
-    def validate_required_ids(cls, value: str, info) -> str:
-        return _identifier(value, info.field_name)
-
-    @field_validator("network_id", "availability_zone")
+    @field_validator("image_id", "flavor_id", "instance_id", "network_id", "availability_zone")
     @classmethod
     def validate_optional_ids(cls, value: str | None, info) -> str | None:
         return _identifier(value, info.field_name) if value is not None else None
@@ -271,6 +270,27 @@ class GpuResidentInstanceRequest(BaseModel):
         if len(values) != len(set(values)):
             raise ValueError("security_groups must not contain duplicates")
         return [_identifier(value, "security_group") for value in values]
+
+    @model_validator(mode="after")
+    def validate_management(self):
+        if self.management == "linked":
+            if not self.instance_id:
+                raise ValueError("instance_id is required for linked management")
+            if self.model_fields_set & {
+                "image_id",
+                "flavor_id",
+                "network_id",
+                "availability_zone",
+                "security_groups",
+                "boot_volume_size_gb",
+            }:
+                raise ValueError("VM creation fields are not allowed for linked management")
+        else:
+            if not self.image_id or not self.flavor_id:
+                raise ValueError("image_id and flavor_id are required for managed management")
+            if "instance_id" in self.model_fields_set:
+                raise ValueError("instance_id is not allowed for managed management")
+        return self
 
 
 class ResidentAccessKey(BaseModel):

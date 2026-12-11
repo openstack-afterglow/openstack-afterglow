@@ -4,12 +4,16 @@ import base64
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
+import yaml
 
-from app.models.compute import FlavorInfo, InstanceInfo
-from app.services import cloudinit
+from app.api.compute.instances import create_instance_for_gpu_reservation
+from app.models.compute import CreateInstanceRequest, FlavorInfo, InstanceInfo
+from app.services import cloudinit, gpu_access, gpu_resident, gpu_resident_ssh
 from app.services.resource_policies import ResourcePolicyValidationError
+from tests.conftest import make_token_info
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -101,8 +105,13 @@ async def test_async_placement_policy_failure_returns_safe_503(client):
 
 
 @pytest.mark.asyncio
-async def test_sync_ordinary_create_skips_library_side_effects(client, mock_conn):
-    """Ordinary sync create must not provision library shares or upper volumes."""
+@pytest.mark.parametrize("resident", [False, True], ids=["ordinary", "gpu-resident"])
+async def test_sync_create_skips_library_side_effects_and_enables_resident_config_drive(client, mock_conn, resident):
+    """Both paths keep storage lean; the resident's SSH cloud-config rides the config drive."""
+    resident_id = str(uuid4()) if resident else None
+    actor = make_token_info()
+    account = gpu_resident_ssh.management_account(actor["domain_id"])
+    public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPublicKeyMaterialForTestsOnly000000000000"
     with (
         patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor()]),
         patch(
@@ -130,17 +139,34 @@ async def test_sync_ordinary_create_skips_library_side_effects(client, mock_conn
         ),
         patch("app.api.compute.instances.manila.create_file_storage") as mock_manila,
         patch("app.api.compute.instances.cinder.create_empty_volume") as mock_upper,
+        patch("app.api.compute.instances._record_cloud_init_history_best_effort", new_callable=AsyncMock) as history,
     ):
-        resp = await client.post("/api/v1/instances", json=PAYLOAD)
-
-    assert resp.status_code == 201, resp.text
+        if resident:
+            request = CreateInstanceRequest.model_validate(PAYLOAD).model_copy(
+                update={
+                    "usage_schedule": gpu_resident._resident_usage_schedule(),
+                    "userdata": gpu_access.resident_management_userdata(account, public_key),
+                }
+            )
+            await create_instance_for_gpu_reservation(request, mock_conn, actor, None, resident_id=resident_id)
+        else:
+            resp = await client.post("/api/v1/instances", json=PAYLOAD)
+            assert resp.status_code == 201, resp.text
     mock_manila.assert_not_called()
     mock_upper.assert_not_called()
     create_kwargs = mock_create_server.call_args.kwargs
     assert create_kwargs["boot_volume_id"] == "boot-vol"
     assert create_kwargs["delete_boot_volume_on_termination"] is False
     assert create_kwargs["key_name"] == "mykey"
-    assert create_kwargs["userdata"] is None
+    assert create_kwargs["config_drive"] is resident
+    if resident:
+        config = yaml.safe_load(base64.b64decode(create_kwargs["userdata"]))
+        assert config["users"][1]["name"] == account
+        assert config["users"][1]["ssh_authorized_keys"] == [public_key]
+        assert create_kwargs["metadata"]["afterglow_gpu_resident_id"] == resident_id
+        history.assert_not_awaited()
+    else:
+        assert create_kwargs["userdata"] is None
     assert not any(key.startswith("union_") for key in create_kwargs["metadata"])
 
 

@@ -88,6 +88,22 @@ it('shows exact project metadata and current and upcoming bookings across cursor
 	})}`);
 });
 
+it('shows linked metadata and translates the management error before readiness', async () => {
+	mocks.get.mockImplementationOnce(async () => ({
+		mode: 'resident', can_manage: true, resident_instances: [{
+			...resident, status: 'starting', management: 'linked', instance_name: 'Existing GPU',
+			ssh_user: 'agm_1a2b3c4d5e', last_error_code: 'gpu_resident_host_key_mismatch',
+		}],
+	}));
+	render(Detail);
+	expect(await screen.findByText(t('management.linked'))).toBeTruthy();
+	expect(screen.getByText(tr('resident.status.starting'))).toBeTruthy();
+	expect(screen.getByText('Existing GPU')).toBeTruthy();
+	expect(screen.getByText('agm_1a2b3c4d5e')).toBeTruthy();
+	expect(screen.getByText(tr('error.gpu_resident_host_key_mismatch'))).toBeTruthy();
+	expect(screen.queryByText('gpu_resident_host_key_mismatch')).toBeNull();
+});
+
 it('shows foreign project identity and raw identifiers without loading its catalog', async () => {
 	auth.update(value => ({ ...value, projectId: 'beta', projectName: 'Rendering' }));
 	authReady.set(true);
@@ -113,7 +129,7 @@ it('shows reader-safe metadata and an empty booking state', async () => {
 	expect(await screen.findByText(t('detail.emptyBookings'))).toBeTruthy();
 	expect(screen.getByText('H100 × 2')).toBeTruthy();
 	expect(screen.queryByRole('link', { name: t('detail.instance') })).toBeNull();
-	for (const label of [t('column.project'), t('column.spec'), t('column.image'), t('column.network'), tr('resident.floatingIp'), t('detail.errorCode')]) {
+	for (const label of [t('column.project'), t('column.spec'), t('column.image'), t('column.network'), tr('resident.floatingIp'), t('management.error'), t('management.sshUser')]) {
 		expect(screen.queryByText(label)).toBeNull();
 	}
 });

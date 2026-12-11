@@ -779,6 +779,9 @@ class GpuResidentInstance(Base):
     instance_request: Mapped[dict] = mapped_column(JSON, nullable=False)
     status: Mapped[str] = mapped_column(VARCHAR(24), nullable=False, default="pending")
     instance_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    management: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="managed", server_default="managed")
+    ssh_user: Mapped[str] = mapped_column(VARCHAR(32), nullable=False, default="ubuntu", server_default="ubuntu")
+    ssh_host_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
     floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
     last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
     trust_id: Mapped[str | None] = mapped_column(VARCHAR(64))
@@ -790,6 +793,17 @@ class GpuResidentInstance(Base):
         Index("idx_gpu_resident_instances_domain", "domain_id", "status"),
         Index("idx_gpu_resident_instances_instance", "instance_id"),
     )
+
+
+class GpuResidentManagementKey(Base):
+    """One encrypted resident SSH keypair per Keystone domain."""
+
+    __tablename__ = "gpu_resident_management_keys"
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    public_key: Mapped[str] = mapped_column(VARCHAR(1024), nullable=False)
+    encrypted_private_key: Mapped[str] = mapped_column(TEXT, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
 
 
 class GpuUserSshKey(Base):

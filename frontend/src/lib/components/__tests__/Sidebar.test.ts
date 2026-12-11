@@ -277,11 +277,13 @@ describe('Sidebar global navigation', () => {
 		destination(menu, '/dashboard/iam/users');
 		destination(menu, '/dashboard/iam/projects');
 		destination(menu, '/dashboard/iam/groups');
+		destination(menu, '/dashboard/iam/api-keys');
 		expect(queryDestination(menu, '/admin')).toBeNull();
 		auth.update(current => ({ ...current, isDomainManager: false, isSystemAdmin: true }));
 		await tick();
 		expect(queryDestination(menu, '/dashboard/iam/users')).toBeNull();
 		expect(queryDestination(menu, '/dashboard/iam/groups')).toBeNull();
+		expect(queryDestination(menu, '/dashboard/iam/api-keys')).toBeNull();
 		destination(menu, '/dashboard/iam/projects');
 		(canManageOrganizationProjects as Writable<boolean>).set(false);
 		await tick();

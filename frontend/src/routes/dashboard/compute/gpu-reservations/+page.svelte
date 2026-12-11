@@ -602,7 +602,7 @@
 			onselect={selectReservation}
 		/>
 		{#if settings?.can_manage}
-			<GpuResidentManager {residents} canManage={settings.can_manage} {loading} onchanged={loadData} />
+			<GpuResidentManager {residents} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} />
 		{/if}
 	{:else}
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
@@ -709,7 +709,10 @@
 		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
 	{/if}
 
-	{#snippet reservationList()}
+	{#if mode !== 'resident'}{@render reservationList()}{/if}
+</PageShell>
+
+{#snippet reservationList()}
 	<section aria-labelledby="gpu-reservations-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<div>
@@ -769,9 +772,7 @@
 			{/if}
 		{/if}
 	</section>
-	{/snippet}
-	{#if mode !== 'resident'}{@render reservationList()}{/if}
-</PageShell>
+{/snippet}
 
 {#if bookingDraft || selected?.mode === 'resident'}
 	{#key selectedId ?? bookingDraft}

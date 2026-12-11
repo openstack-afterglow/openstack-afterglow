@@ -261,24 +261,13 @@
 <style>
 	.execution-timeline {
 		margin: 0 0 0.75rem;
-		border: 1px solid var(--color-line);
-		border-radius: var(--radius-lg);
-		background: transparent;
-	}
-	:global(:root.light) .execution-timeline {
-		border-color: var(--color-line-2);
-		background: var(--color-surface-sunken);
-	}
-	:global(:root.light) .execution-timeline:not([open]),
-	.execution-timeline:not([open]) {
-		border-color: transparent;
-		background: transparent;
+		min-inline-size: 0;
 	}
 	summary {
 		display: flex;
 		align-items: center;
 		gap: 0.45rem;
-		padding: 0.5rem 0.65rem;
+		padding-block: 0.35rem;
 		min-height: var(--control-touch-height);
 		overflow-wrap: anywhere;
 		cursor: pointer;
@@ -310,7 +299,7 @@
 	}
 	ol {
 		margin: 0;
-		padding: 0 0.65rem 0.65rem 1.35rem;
+		padding: 0 0 0.65rem 0.7rem;
 		list-style: none;
 		/* 약 10줄(줄당 약 1.8rem)만 보이고 더 긴 기록은 이 영역 안에서 스크롤한다. */
 		max-height: min(18rem, 50vh);

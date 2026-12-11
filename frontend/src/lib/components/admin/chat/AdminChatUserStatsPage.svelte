@@ -46,6 +46,7 @@
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import KeyCreationDomain from '$lib/components/chat/KeyCreationDomain.svelte';
 
 	let { initialDomainId = '' }: { initialDomainId?: string } = $props();
 	let alive = true;
@@ -305,6 +306,9 @@
 	{/if}
 	{#if row.kind === 'service_key' && row.service_key?.key_prefix}
 		<div class="text-xs text-[var(--color-ink-3)]"><code>{row.service_key.key_prefix}…</code></div>
+	{/if}
+	{#if row.kind === 'service_key' && row.service_key?.owner_domain_id}
+		<KeyCreationDomain domainId={row.service_key.owner_domain_id} domainName={domainNames.get(row.service_key.owner_domain_id)} />
 	{/if}
 	{#if row.domain_ids.length > 0 && !(row.domain_ids.length === 1 && row.domain_ids[0] === row.user_domain_id)}
 		<div class="text-xs text-[var(--color-ink-2)]">{t('adminUserStats.usedIn', { domains: domainsOf(row) })}</div>

@@ -786,7 +786,7 @@ async def create_instance(
             userdata=userdata,
             key_name=req.key_name,
             admin_pass=password_plan.nova_admin_pass(req.admin_pass),
-            config_drive=password_plan.config_drive,
+            config_drive=password_plan.config_drive or resident_id is not None,
             availability_zone=compute_availability_zone,
             metadata=meta,
             delete_boot_volume_on_termination=(
@@ -819,7 +819,7 @@ async def create_instance(
                 registration_id=protection_registration_id,
             )
 
-        if not password_plan.windows:
+        if not password_plan.windows and resident_id is None:
             await _record_cloud_init_history_best_effort(token_info, req.userdata)
         await rec(
             token_info,

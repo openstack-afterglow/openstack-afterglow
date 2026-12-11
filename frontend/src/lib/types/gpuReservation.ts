@@ -52,6 +52,8 @@ export interface GpuReservation {
 	access: ReservationAccess | null;
 }
 
+export type ResidentManagement = 'managed' | 'linked';
+
 export interface ResidentInstance {
 	resident_id: string;
 	name: string;
@@ -61,6 +63,9 @@ export interface ResidentInstance {
 	ready: boolean;
 	project_id?: string;
 	instance_id?: string | null;
+	management?: ResidentManagement;
+	ssh_user?: string;
+	instance_name?: string | null;
 	floating_ip?: string | null;
 	flavor_id?: string | null;
 	image_id?: string | null;
@@ -73,6 +78,8 @@ export interface GpuReservationSettings {
 	domain_id: string;
 	mode: GpuReservationMode;
 	can_manage: boolean;
+	management_account?: string | null;
+	management_public_key?: string | null;
 	resident_instances: ResidentInstance[];
 }
 

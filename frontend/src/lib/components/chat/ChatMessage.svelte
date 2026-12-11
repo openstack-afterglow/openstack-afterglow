@@ -150,32 +150,84 @@
 	}
 </script>
 
-{#if isTool}
-	<!-- 툴 결과 메시지 → 접이식 결과 카드 -->
-	<div class="row assistant">
-		<div class="tool-wrap">
-			{#if toolResultItem}
-				<ToolCallCard item={toolResultItem} />
+{#snippet footer()}
+	<div class="message-footer">
+		<div class="actions" class:retryable>
+			{#if hasPreviousVersion || hasNextVersion}
+				<div class="versions">
+					<button type="button" class="ver-arrow" disabled={!hasPreviousVersion || busy} onclick={onPrevVersion} aria-label={t('message.previousVersion')} title={t('message.previousVersion')}>
+						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					</button>
+					<span class="ver-count">{t('message.version')}</span>
+					<button type="button" class="ver-arrow" disabled={!hasNextVersion || busy} onclick={onNextVersion} aria-label={t('message.nextVersion')} title={t('message.nextVersion')}>
+						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					</button>
+				</div>
+			{/if}
+
+			<button type="button" class="act" onclick={copy} title={t('message.copy')} aria-label={t('message.copy')}>
+				{#if copied}
+					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+				{:else}
+					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+				{/if}
+			</button>
+
+			{#if retryable}
+				<span class="retry-note" role="status">{t('message.generationFailed')}</span>
+				<button type="button" class="act retry" disabled={busy || runDisabled} onclick={onRetry} title={t('message.resend')} aria-label={t('message.resend')}>
+					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4v6h6M20 20v-6h-6" stroke-linecap="round" stroke-linejoin="round" /><path d="M20 10a8 8 0 0 0-14.9-3M4 14a8 8 0 0 0 14.9 3" stroke-linecap="round" /></svg>
+				</button>
+			{/if}
+
+			{#if !isUser}
+				{#if modelLocked}
+					<button type="button" class="act" disabled={busy || runDisabled} onclick={() => onRegenerate(null)} title={t('message.regenerate')} aria-label={t('message.regenerate')}>
+						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4v6h6M20 20v-6h-6" stroke-linecap="round" stroke-linejoin="round" /><path d="M20 10a8 8 0 0 0-14.9-3M4 14a8 8 0 0 0 14.9 3" stroke-linecap="round" /></svg>
+					</button>
+				{:else}
+					<ModelSelector {models} value={resolveCatalogModel(models, message.execution?.model_row_id, message.model_name)?.id ?? null}
+						compact disabled={busy || runDisabled} onSelect={onRegenerate} align="left" />
+				{/if}
+				<button type="button" class="act" disabled={busy} onclick={onFork} title={t('message.forkHere')} aria-label={t('message.fork')}>
+					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="9" r="2.5" /><path d="M6 8.5v3a3 3 0 0 0 3 3h6M18 11.5v.5" stroke-linecap="round" /></svg>
+				</button>
 			{/if}
 		</div>
+		{#if !isUser && ttftText}
+			<span class="metric-tag" title={ttftExplanation} aria-label={ttftExplanation}>{ttftText}</span>
+		{/if}
+		{#if !isUser && metricsText}
+			<span class="metric-tag" title={t('message.generationSpeed')}>{metricsText}</span>
+		{/if}
 	</div>
-{:else}
+{/snippet}
+
+{#if toolResultItem}
+	<ToolCallCard item={toolResultItem} />
+{:else if isUser}
 	<ChatBubble
-		align={isUser ? 'end' : 'start'}
-		label={isUser ? t('message.me') : 'Afterglow'}
-		ariaLabel={isUser ? t('message.myMessage') : t('message.assistantResponse')}
-		metadata={isUser ? null : modelDisplayName}
+		align="end"
+		label={t('message.me')}
+		ariaLabel={t('message.myMessage')}
 		timestamp={message.created_at}
 		timestampLabel={displayTime}
 		footerVisible={!streaming}
-		fill={!isUser}
+		{footer}
 	>
-		{#if isUser}
-			<div class="user-text">{message.content}</div>
-			{#if visibleActivity.length}
-				<ExecutionTimeline items={activityItems} active={false} animate={false} {models} />
-			{/if}
-		{:else}
+		<div class="user-text">{message.content}</div>
+		{#if visibleActivity.length}
+			<ExecutionTimeline items={activityItems} active={false} animate={false} {models} />
+		{/if}
+	</ChatBubble>
+{:else}
+	<article class="chat assistant-turn" aria-label={t('message.assistantResponse')}>
+		<header class="assistant-meta">
+			<strong>Afterglow</strong>
+			{#if modelDisplayName}<span>{modelDisplayName}</span>{/if}
+			{#if message.created_at && displayTime}<time datetime={message.created_at}>{displayTime}</time>{/if}
+		</header>
+		<div class="assistant-body">
 			{#if message.execution?.activity_status === 'unavailable'}
 				<p class="mb-3 text-[length:var(--type-support)] text-state-warning-text" role="status">{studioText('executionTimeline.unavailable')}</p>
 			{/if}
@@ -210,72 +262,38 @@
 			{#if showSourceStrip && sources && onOpenSources}
 				<ChatSourceStrip {sources} expanded={sourcesExpanded} onOpen={onOpenSources} />
 			{/if}
+		</div>
+		{#if !streaming}
+			<footer>{@render footer()}</footer>
 		{/if}
-
-		{#snippet footer()}
-			<div class="message-footer">
-			<div class="actions" class:user={isUser} class:retryable>
-				{#if hasPreviousVersion || hasNextVersion}
-					<div class="versions">
-						<button type="button" class="ver-arrow" disabled={!hasPreviousVersion || busy} onclick={onPrevVersion} aria-label={t('message.previousVersion')} title={t('message.previousVersion')}>
-							<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						</button>
-						<span class="ver-count">{t('message.version')}</span>
-						<button type="button" class="ver-arrow" disabled={!hasNextVersion || busy} onclick={onNextVersion} aria-label={t('message.nextVersion')} title={t('message.nextVersion')}>
-							<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						</button>
-					</div>
-				{/if}
-
-				<button type="button" class="act" onclick={copy} title={t('message.copy')} aria-label={t('message.copy')}>
-					{#if copied}
-						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5" stroke-linecap="round" stroke-linejoin="round" /></svg>
-					{:else}
-						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
-					{/if}
-				</button>
-
-				{#if retryable}
-					<span class="retry-note" role="status">{t('message.generationFailed')}</span>
-					<button type="button" class="act retry" disabled={busy || runDisabled} onclick={onRetry} title={t('message.resend')} aria-label={t('message.resend')}>
-						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4v6h6M20 20v-6h-6" stroke-linecap="round" stroke-linejoin="round" /><path d="M20 10a8 8 0 0 0-14.9-3M4 14a8 8 0 0 0 14.9 3" stroke-linecap="round" /></svg>
-					</button>
-				{/if}
-
-				{#if !isUser}
-					{#if modelLocked}
-						<button type="button" class="act" disabled={busy || runDisabled} onclick={() => onRegenerate(null)} title={t('message.regenerate')} aria-label={t('message.regenerate')}>
-							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4v6h6M20 20v-6h-6" stroke-linecap="round" stroke-linejoin="round" /><path d="M20 10a8 8 0 0 0-14.9-3M4 14a8 8 0 0 0 14.9 3" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						</button>
-					{:else}
-						<ModelSelector {models} value={resolveCatalogModel(models, message.execution?.model_row_id, message.model_name)?.id ?? null}
-							compact disabled={busy || runDisabled} onSelect={onRegenerate} align="left" />
-					{/if}
-					<button type="button" class="act" disabled={busy} onclick={onFork} title={t('message.forkHere')} aria-label={t('message.fork')}>
-						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="9" r="2.5" /><path d="M6 8.5v3a3 3 0 0 0 3 3h6M18 11.5v.5" stroke-linecap="round" /></svg>
-					</button>
-				{/if}
-			</div>
-				{#if !isUser && ttftText}
-					<span class="metric-tag" title={ttftExplanation} aria-label={ttftExplanation}>{ttftText}</span>
-				{/if}
-				{#if !isUser && metricsText}
-					<span class="metric-tag" title={t('message.generationSpeed')}>{metricsText}</span>
-				{/if}
-			</div>
-		{/snippet}
-	</ChatBubble>
+	</article>
 {/if}
 
 <style>
-	.row {
-		display: flex;
-		flex-direction: column;
-		gap: 0.3rem;
-		max-width: 100%;
+	.assistant-turn {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--chat-message-gap);
+		min-inline-size: 0;
 	}
-	.row.assistant {
-		align-items: flex-start;
+	.assistant-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--chat-message-meta-gap);
+		font-size: var(--chat-message-meta-size);
+		line-height: 1.2;
+		color: var(--color-ink-2);
+		overflow-wrap: anywhere;
+	}
+	.assistant-meta strong {
+		font-weight: 600;
+	}
+	.assistant-meta time {
+		font-variant-numeric: tabular-nums;
+	}
+	.assistant-body {
+		min-inline-size: 0;
 	}
 	.message-footer {
 		display: flex;
@@ -290,15 +308,31 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.15rem;
-		opacity: 0;
-		transition: opacity 0.15s;
 	}
-	:global(.chat:hover) .actions,
-	.actions:focus-within {
-		opacity: 1;
+	@media (hover: hover) and (pointer: fine) {
+		.actions:not(.retryable) {
+			opacity: 0;
+		}
+		:global(.chat:hover) .actions,
+		:global(.chat:focus-within) .actions {
+			opacity: 1;
+		}
 	}
-	.actions.retryable {
-		opacity: 1;
+	@media (any-pointer: coarse) {
+		.act,
+		.ver-arrow {
+			min-inline-size: var(--control-touch-height);
+			min-block-size: var(--control-touch-height);
+		}
+		.actions:not(.retryable) {
+			opacity: 1;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.act,
+		.ver-arrow {
+			transition: none;
+		}
 	}
 	.retry-note {
 		font-size: 0.7rem;
@@ -357,9 +391,6 @@
 		font-size: 0.75rem;
 		color: var(--color-ink-2);
 		font-variant-numeric: tabular-nums;
-	}
-	.tool-wrap {
-		max-width: min(92%, 52rem);
 	}
 	.tool-cards {
 		display: flex;

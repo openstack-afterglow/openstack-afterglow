@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "Pasangan kunci OpenStack (dipautkan automatik)",
 	"keys.openstackLead": "Pasangan kunci OpenStack anda dipautkan secara automatik dan boleh dipilih semasa menempah. Daftarkan kunci awam tambahan, seperti dari PC lain, di bawah.",
 	"reserve.keypairLinked": "Pasangan kunci OpenStack dipautkan secara automatik. Tambah kunci lain dalam Urus kunci SSH saya.",
-	"error.gpu_resident_delegation_unavailable": "Tidak dapat mewakilkan pengurusan instans tetap kepada perkhidmatan. Cuba lagi dengan akaun yang log masuk ke projek ini."
+	"error.gpu_resident_delegation_unavailable": "Tidak dapat mewakilkan pengurusan instans tetap kepada perkhidmatan. Cuba lagi dengan akaun yang log masuk ke projek ini.",
+	"error.gpu_resident_instance_not_found": "Tika tidak ditemui dalam projek yang dipilih.",
+	"error.gpu_resident_instance_not_gpu": "Jenis tika ini tidak mempunyai GPU.",
+	"error.gpu_resident_instance_already_linked": "Tika ini sudah didaftarkan sebagai tika tetap.",
+	"error.gpu_resident_instance_not_active": "Mulakan tika dan cuba lagi.",
+	"error.gpu_resident_no_reachable_address": "Tika ini tiada alamat IP yang boleh dicapai. Ia memerlukan IP terapung atau IP tetap pada rangkaian luaran.",
+	"error.gpu_resident_management_account_invalid": "Gunakan akaun pengurusan domain ini.",
+	"error.gpu_resident_management_ssh_unavailable": "SSH pengurusan tidak dapat dicapai. Semak alamat, akaun, kunci awam dan sudo tanpa kata laluan.",
+	"error.gpu_resident_host_key_mismatch": "Kunci hos SSH tika telah berubah. Sahkan identiti tika dan kunci hos."
 }

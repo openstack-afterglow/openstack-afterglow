@@ -37,7 +37,7 @@ export async function readKeyIssuancePolicy(token: string, projectId: string): P
 
 /** Manager-only: scopes service-key creation accepts, independent of the manager's own project role. */
 export async function readServiceKeyIssuancePolicy(token: string, projectId: string): Promise<{ allowed: string[]; defaults: string[] }> {
-	const policy = await api.get<{ allowed_scopes: unknown; default_scopes?: unknown }>(`${lumenBrowserPath}/service-keys/issuance-policy`, token, projectId, { refresh: true });
+	const policy = await api.get<{ allowed_scopes: unknown; default_scopes?: unknown }>(`${lumenBrowserPath}/service-keys/issuance-policy`, token, projectId, { cache: 'no-store', suppressAuthRedirect: true });
 	const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((scope) => typeof scope === 'string');
 	if (!strings(policy?.allowed_scopes)) throw new Error('Invalid service key scope policy');
 	const allowed = policy.allowed_scopes;
@@ -49,6 +49,19 @@ export interface ServiceKey extends ApiKey {
 	key_kind: 'service';
 	owner_domain_id: string;
 	created_by_user_id: string | null;
+	created_by_user_name: string | null;
+}
+
+export interface MemberApiKey extends ApiKey {
+	key_kind: 'personal';
+	owner_domain_id: null;
+	owner_user_id: string;
+	owner_user_name: string | null;
+	created_by_user_id: string;
+}
+
+export function readMemberKeys(token: string, projectId: string): Promise<MemberApiKey[]> {
+	return api.get<MemberApiKey[]>(`${lumenBrowserPath}/service-keys/member-keys`, token, projectId, { cache: 'no-store', suppressAuthRedirect: true });
 }
 
 export interface DomainPool {

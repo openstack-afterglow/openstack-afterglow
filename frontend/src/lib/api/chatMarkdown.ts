@@ -7,7 +7,7 @@
  * - shiki 출력은 자체적으로 코드 텍스트를 HTML escape 하므로(XSS 안전) DOMPurify 를
  *   거치지 않고 삽입한다. 이렇게 해야 dual-theme 용 CSS 커스텀 프로퍼티가 제거되지 않는다.
  */
-import { marked, type TokenizerAndRendererExtension } from 'marked';
+import { marked, Renderer, type TokenizerAndRendererExtension } from 'marked';
 import DOMPurify from 'dompurify';
 import { citationAssetFallback, citationHref, normalizeCitations } from './chatCitations';
 
@@ -82,7 +82,14 @@ const mathInlineExtension: TokenizerAndRendererExtension = {
 	}
 };
 
-marked.use({ extensions: [mathBlockExtension, chatStrongExtension, mathInlineExtension] });
+marked.use({
+	extensions: [mathBlockExtension, chatStrongExtension, mathInlineExtension],
+	renderer: {
+		table(token) {
+			return `<div class="markdown-table-scroll" tabindex="0">${Renderer.prototype.table.call(this, token)}</div>`;
+		}
+	}
+});
 
 /**
  * 마크다운을 살균된 HTML 로 변환한다. 코드블록은 아직 하이라이트하지 않은

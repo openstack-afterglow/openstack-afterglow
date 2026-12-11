@@ -1,6 +1,6 @@
 # Tasks: domain-iam-owner-and-grades
 
-- [x] Migration `117_domain_owners.sql` + `manifest.txt`; `DomainOwner` model registered in `create_tables`.
+- [x] Migration `118_domain_owners.sql` + `manifest.txt`; `DomainOwner` model registered in `create_tables`.
 - [x] `services/domain_owner.py` (single-row owner store, row-locked succession, guards) and `services/domain_iam_grades.py` (grades, succession, system-admin designation).
 - [x] `/api/v1/iam/users` (grades), `PUT /users/{id}/grade`, `POST /ownership/transfer`; `/api/v1/admin/domains/{id}/owner` and `owner_user_id` on `/managers`.
 - [x] Owner guards: disable (`domain_iam.update_user`, admin update), delete (admin), evict (`domain_membership.remove_user`), manager revoke (`domain_projects.change_manager`); creator becomes owner in `create_domain`/`bootstrap_default`.

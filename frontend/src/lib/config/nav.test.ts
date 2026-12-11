@@ -106,12 +106,18 @@ describe('allNavItems service inheritance', () => {
     expect(manager.find(item => item.href === '/dashboard/iam/projects')).toMatchObject({ labelKey: 'items.iamProjects', capability: 'projectManagement' });
     expect(manager.find(item => item.href === '/dashboard/iam/groups')).toMatchObject({ labelKey: 'items.iamGroups', capability: 'domainManager', sectionKey: 'sections.domainIam' });
     expect(manager.findIndex(item => item.href === '/dashboard/iam/groups')).toBe(manager.findIndex(item => item.href === '/dashboard/iam/projects') + 1);
+    const inventory = '/dashboard/iam/api-keys';
+    expect(manager[manager.findIndex(item => item.href === '/dashboard/iam/groups') + 1]).toMatchObject({
+      href: inventory, labelKey: 'items.iamApiKeys', capability: 'domainManager', sectionKey: 'sections.domainIam',
+    });
     const creator = allNavItems(false, DEFAULT_BETA_FEATURES, { domainManager: false, projectManagement: true });
     expect(creator.some(item => item.href === '/dashboard/iam/users')).toBe(false);
     expect(creator.some(item => item.href === '/dashboard/iam/groups')).toBe(false);
+    expect(creator.some(item => item.href === inventory)).toBe(false);
     expect(creator.some(item => item.href === '/dashboard/iam/projects')).toBe(true);
     expect(creator.some(item => item.href.startsWith('/admin'))).toBe(false);
     expect(allNavItems(true, DEFAULT_BETA_FEATURES).find(item => item.href === '/admin/domains')).toMatchObject({ sectionKey: 'sections.identity' });
+    expect(allNavItems(true, DEFAULT_BETA_FEATURES, { domainManager: true, projectManagement: true }).some(item => item.href === inventory)).toBe(false);
   });
 
 

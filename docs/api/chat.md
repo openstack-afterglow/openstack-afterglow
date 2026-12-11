@@ -118,6 +118,17 @@ BFF·UI는 native capability 결과를 사용하고 표시 역할 배열/`can_wr
 
 개인 API 키는 프로젝트에 묶이지 않고 발급 사용자에게 귀속됩니다. 서비스 키는 도메인 소유이며 발급자가 도메인을 떠나도 유지됩니다. 두 키 종류 모두 모델 조회·채팅·임베딩·이미지·오디오·실시간·의사결정의 허용된 모델 API만 호출할 수 있습니다. 사용량 조회, native 이미지·실시간 run, 배치·파일, 클라우드 도구, 대화 이력, 메모리 및 키 관리에는 사용할 수 없습니다. 클라이언트가 요청에 선언하고 직접 실행하는 도구(OpenAI `function`·`custom`·`local_shell`·`apply_patch`·`environment.type: "local"`인 `shell`, Anthropic custom·`bash_*`·`text_editor_*`·`memory_*`, Gemini `functionDeclarations`)는 허용되며 Lumen은 도구 호출만 반환하고 실행하지 않습니다. 따라서 Codex CLI와 Claude Code는 개인 키로 동작합니다. 웹 검색·파일 검색·코드 실행·컴퓨터 사용·이미지 생성·MCP 같은 서버/호스팅 도구는 모든 키에서 크레딧 예약 전에 `403 server_tool_not_allowed_for_key`로 거부됩니다([도구 호출](../lumen-sdk.md#도구-호출)). 개인 키 발급 화면은 `GET /api/v1/chat/api-keys/issuance-policy`, 서비스 키 발급 화면은 `GET /api/v1/chat/service-keys/issuance-policy`의 `allowed_scopes`만 표시하며 별도 scope 목록을 두지 않습니다. 서비스 키 정책은 매니저 본인의 프로젝트 역할과 무관하게 서비스 키 발급이 허용하는 scope를 반환합니다. 개인 키의 발급 및 관리에는 계속 native keys action이 필요합니다. 서비스 키는 현재 도메인 매니저만 관리할 수 있습니다.
 
+`GET /api/v1/chat/api-keys`와 `GET /api/v1/chat/service-keys`의 각 항목에는 Lumen이 제공하는 다음 선택 필드가 포함됩니다.
+
+| 필드 | 형식 | 의미 |
+| --- | --- | --- |
+| `created_domain_id` | `string \| null` | 키 발급 당시 선택한 프로젝트의 Keystone 도메인 ID. 발급 도메인을 알 수 없는 기존 개인 키는 `null`. |
+| `created_domain_name` | `string \| null` | 해당 도메인의 표시 이름. 도메인을 알 수 없거나 현재 이름을 조회할 수 없으면 `null`. 서비스 키는 소유 도메인의 이름. |
+
+도메인 매니저용 서비스 키 목록은 `created_by_user_name`(표시 이름을 조회할 수 없으면 `null`)을 추가로 제공한다. `GET /api/v1/chat/service-keys/member-keys`는 현재 도메인을 소속 도메인으로 둔 구성원의 개인 키 공개 metadata 배열을 반환한다. 각 항목에는 `owner_user_id`와 `owner_user_name`(표시 이름을 조회할 수 없으면 `null`)이 포함된다. 평문 키는 반환하지 않으며 이 경로의 쓰기 메서드는 지원하지 않는다.
+
+개인 키 목록은 현재 프로젝트나 도메인으로 필터링하지 않습니다. 채팅 설정에서 이름이 없으면 ID의 앞 8자를 표시하며, ID가 없으면 생성 도메인 정보를 알 수 없다고 표시합니다. 서비스 키는 기존 `owner_domain_id`를 사용합니다. 이전 Lumen에서는 두 선택 필드가 생략될 수 있습니다.
+
 동일 user/project의 token 갱신·권한 확인 pending/error 동안 Studio는 입력·이미 표시한 결과 Blob을 메모리에 유지하되 미리보기/다운로드·새 액션을 숨기거나 차단합니다. 현재 권한이 복구되면 같은 Blob을 다시 보여 줍니다. 확인 중 완료한 새 응답은 게시하지 않으며 같은 입력의 명시적 재요청은 기존 idempotency intent를 재사용합니다. Native 사용 capability의 확정 회수와 user/project 전환은 해당 결과·요청·object URL을 폐기합니다.
 
 
@@ -187,6 +198,7 @@ Afterglow 백엔드는 대부분의 `/api/v1/chat/{path}` 요청을 내부 Lumen
 | `PATCH /api/v1/chat/api-keys/{id}/limits` | `/v1/api-keys/{id}/limits` | 본인 API 키의 월·주간 크레딧 한도 설정(`null`은 해제) |
 | `GET/POST /api/v1/chat/service-keys` | `/v1/service-keys` | 현재 도메인 매니저: 서비스 키 목록·발급 |
 | `GET /api/v1/chat/service-keys/issuance-policy` | `/v1/service-keys/issuance-policy` | 현재 도메인 매니저: 서비스 키 발급 가능 scope `{allowed_scopes}` |
+| `GET /api/v1/chat/service-keys/member-keys` | `/v1/service-keys/member-keys` | 현재 도메인 매니저: 구성원 개인 키의 읽기 전용 metadata |
 | `DELETE /api/v1/chat/service-keys/{id}` | `/v1/service-keys/{id}` | 현재 도메인 매니저: 서비스 키 폐기 |
 | `GET/PATCH /api/v1/chat/domain-pool` | `/v1/domain-pool` | 현재 도메인 매니저: 선불 잔액, 예약, 월간 사용량·한도·상한 조회; `manager_monthly_limit_credits` 변경 |
 | `GET /api/v1/chat/admin/stats/user-usage` | `/v1/admin/stats/user-usage` | 시스템 관리자: 필터 없이 이번 달(또는 `7d`·`30d`·`90d`) 상위 사용자·서비스 키의 토큰·요청·대화·크레딧·월/주 한도와 사용량. `domain_id`, `sort=cost\|tokens\|requests`, `limit`, `offset` 지원 |
@@ -536,7 +548,7 @@ claude
 
 ### API 키와 모델 ID
 
-1. **설정 → API 키 → 새 API 키** 또는 `/dashboard/chat/settings?section=apikeys`에서 개인 키를 발급한다. 프로젝트를 고르지 않고 현재 세션의 허용 scope, 선택적 이름, 만료, 월 크레딧 한도를 지정한다. 평문 키는 발급 직후 한 번만 표시한다. 폐기 키는 기본 숨김이며 만료와 폐기는 별도 상태다. 이름 변경과 월·주간 키 한도 수정은 같은 화면에서 수행한다. 현재 도메인 매니저는 **서비스 키**에서도 별도로 발급·폐기할 수 있다.
+1. **설정 → API 키 → 새 API 키** 또는 `/dashboard/chat/settings?section=apikeys`에서 개인 키를 발급한다. 프로젝트를 고르지 않고 현재 세션의 허용 scope, 선택적 이름, 만료, 월 크레딧 한도를 지정한다. 평문 키는 발급 직후 한 번만 표시한다. 폐기 키는 기본 숨김이며 만료와 폐기는 별도 상태다. 이름 변경과 월·주간 키 한도 수정은 같은 화면에서 수행하며 다른 사용자 키는 여기에 표시하지 않는다. 도메인 매니저는 **사용자·접근 관리 → API 키 관리**에서 서비스 키를 발급·폐기하거나 구성원 개인 키 metadata를 조회할 수 있다.
 2. 메시지 작성창의 **모델 선택**에서 원하는 모델 옆의 **ID 복사**를 누른다.
 3. 복사되는 **API ID**는 `api_model_name`이다. 표시 이름, 내부 숫자 ID, 운영용 `model_name`/LiteLLM route가 아니며 따옴표·`model=` 접두사를 포함하지 않는다.
 4. 목록의 **Provider**는 `api_provider`다. 같은 공개 API ID가 여러 provider에 있을 때 SDK 요청의 `provider` 선택자로 사용한다.

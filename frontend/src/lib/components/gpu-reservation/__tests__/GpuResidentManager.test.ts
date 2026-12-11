@@ -23,6 +23,8 @@ const base: FlavorComposition = { vcpus: 2, ram_mb: 1024, gpu_profile_id: null, 
 const gpu = { ...base, gpu_profile_id: 'h100', gpu_count: 1 };
 const initialAuth = get(auth);
 const projects = [{ id: 'alpha', name: 'Research' }, { id: 'beta', name: 'Rendering' }];
+const managementAccount = 'agm_1a2b3c4d5e';
+const managementPublicKey = 'ssh-ed25519 AAAA-test resident-management';
 
 function flavor(id: string, spec: FlavorComposition = gpu): FlavorOption {
 	return {
@@ -57,7 +59,25 @@ function options(path: string, _token: string, project: string) {
 	if (path.endsWith('/compositions')) return { items: saved };
 	if (path.includes('/flavors?capacity=create')) return [flavor(`gpu-${project}`, { ...gpu, vcpus: 8, ram_mb: 16384 }), flavor(`cpu-${project}`, base)];
 	if (path.endsWith('/images')) return [{ id: `image-${project}`, name: `${project}-linux:v1`, repository: `${project}-linux`, tag: 'v1', status: 'active', min_disk: 32 }];
-	if (path.endsWith('/networks')) return [{ id: `net-${project}`, name: `${project} network` }];
+	if (path.endsWith('/networks')) return [
+		{ id: `net-${project}`, name: `${project} network` },
+		{ id: 'provider', name: 'Provider', is_external: true, is_shared: false },
+	];
+	if (path === '/api/v1/instances') {
+		const server = {
+			status: 'ACTIVE', flavor_name: 'GPU H100',
+			ip_addresses: [{ addr: '10.0.0.5', type: 'fixed' }, { addr: '203.0.113.10', type: 'floating' }],
+		};
+		return [
+			{ ...server, id: `server-${project}`, name: `${project} GPU` },
+			{ ...server, id: 'server-one', name: 'Already linked' },
+			{ ...server, id: 'server-off', name: 'Stopped GPU', status: 'SHUTOFF' },
+			{ ...server, id: 'server-busy', name: 'Busy GPU', task_state: 'rebooting' },
+			{ ...server, id: 'server-unaddressed', name: 'GPU without address', ip_addresses: [] },
+			{ ...server, id: 'server-private', name: 'Private GPU', ip_addresses: [{ addr: '10.0.0.5', type: 'fixed', network_name: 'private' }] },
+			{ ...server, id: 'server-provider', name: 'Provider GPU', ip_addresses: [{ addr: '203.0.113.11', type: 'fixed', network_name: 'Provider' }] },
+		];
+	}
 	if (path.endsWith('/permissions')) return { can_write: project !== 'beta' || betaWrite };
 	if (path.endsWith('/quotas')) return { storage: { gigabytes: { limit: 500, in_use: mocks.post.mock.calls.some(([url]) => url === endpoint) ? 436 : 50 } } };
 	throw new Error(`Unexpected path ${path}`);
@@ -154,7 +174,7 @@ describe('resident GPU manager', () => {
 		const residentId = registered[1].resident_id;
 		expect(residentId).toMatch(/^[0-9a-f-]{36}$/);
 		expect(registered).toEqual([endpoint, {
-			resident_id: residentId, name: 'Render station', flavor_id: 'managed-native', image_id: 'image-beta', network_id: 'net-beta',
+			resident_id: residentId, management: 'managed', name: 'Render station', flavor_id: 'managed-native', image_id: 'image-beta', network_id: 'net-beta',
 			boot_volume_size_gb: 96, availability_zone: null, security_groups: [],
 		}, 'access', 'beta', expect.objectContaining({ idempotencyKey: residentId })]);
 		expect(mocks.get).toHaveBeenCalledWith('/api/v1/flavors?capacity=create', 'access', 'beta', expect.objectContaining({ refresh: true }));
@@ -182,6 +202,84 @@ describe('resident GPU manager', () => {
 		await selectProject('beta');
 		expect(await screen.findByText(t('create.readOnly'))).toBeTruthy();
 		expect(screen.queryByRole('button', { name: tr('resident.add') })).toBeNull();
+	});
+
+	it('links a usable instance in the selected project without sending managed creation fields', async () => {
+		const onchanged = vi.fn();
+		render(GpuResidentManager, {
+			residents: [{ ...resident, management: 'linked' }], managementAccount, managementPublicKey,
+			canManage: true, loading: false, onchanged,
+		});
+		await fireEvent.click(screen.getByRole('radio', { name: t('management.linked') }));
+		await screen.findByRole('option', { name: /alpha GPU/ });
+		await selectProject('beta');
+		const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: t('management.instance') });
+		const choices = within(picker);
+		expect(choices.getByRole('option', { name: 'beta GPU · GPU H100 · 203.0.113.10 · ACTIVE' })).toBeTruthy();
+		expect(choices.getByRole('option', { name: 'Provider GPU · GPU H100 · 203.0.113.11 · ACTIVE' })).toBeTruthy();
+		expect(choices.queryByRole('option', { name: /alpha GPU|Already linked|Stopped GPU|Busy GPU|GPU without address|Private GPU/ })).toBeNull();
+		expect(mocks.get).toHaveBeenCalledWith('/api/v1/instances', 'access', 'beta', expect.objectContaining({ refresh: true }));
+		expect(mocks.get).not.toHaveBeenCalledWith('/api/v1/images', 'access', 'beta', expect.anything());
+		expect(screen.queryByRole('textbox', { name: tr('resident.name') })).toBeNull();
+
+		const account = screen.getByRole<HTMLInputElement>('textbox', { name: t('management.sshUser') });
+		const link = screen.getByRole<HTMLButtonElement>('button', { name: t('management.link') });
+		expect(account.value).toBe(managementAccount);
+		await fireEvent.change(picker, { target: { value: 'server-beta' } });
+		await fireEvent.input(account, { target: { value: 'INVALID' } });
+		expect(link.disabled).toBe(true);
+		await fireEvent.input(account, { target: { value: 'gpu-admin' } });
+		expect(link.disabled).toBe(false);
+		await fireEvent.click(link);
+		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+
+		const residentId = mocks.post.mock.calls[0]?.[1].resident_id;
+		expect(residentId).toMatch(/^[0-9a-f-]{36}$/);
+		expect(mocks.post).toHaveBeenCalledExactlyOnceWith(endpoint, {
+			resident_id: residentId, management: 'linked', instance_id: 'server-beta', ssh_user: 'gpu-admin',
+		}, 'access', 'beta', expect.objectContaining({ idempotencyKey: residentId }));
+		expect(account.value).toBe(managementAccount);
+		expect(choices.queryByRole('option', { name: /beta GPU/ })).toBeNull();
+	});
+
+	it('displays and copies the domain account and key in either management mode', async () => {
+		const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+		try {
+			render(GpuResidentManager, { residents: [], managementAccount, managementPublicKey, canManage: true, loading: false, onchanged: vi.fn() });
+			expect(screen.getByText(managementAccount, { exact: true })).toBeTruthy();
+			expect(screen.getByText(managementPublicKey, { exact: true })).toBeTruthy();
+			expect(screen.getByText(t('management.managedHelp', { account: managementAccount }))).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: t('management.copyAccount') }));
+			await fireEvent.click(screen.getByRole('radio', { name: t('management.linked') }));
+			expect(screen.getByText(t('management.linkedHelp', { account: managementAccount }))).toBeTruthy();
+			await fireEvent.click(screen.getByRole('button', { name: t('management.copyPublicKey') }));
+			expect(writeText.mock.calls).toEqual([[managementAccount], [managementPublicKey]]);
+			expect(mocks.post).not.toHaveBeenCalled();
+		} finally {
+			if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+			else Reflect.deleteProperty(navigator, 'clipboard');
+		}
+	});
+
+	it('explains SSH readiness errors and confirms unlinking without deleting the instance', async () => {
+		render(ConfirmDialog);
+		render(GpuResidentManager, {
+			residents: [{ ...resident, management: 'linked', status: 'starting', last_error_code: 'gpu_resident_management_ssh_unavailable' }],
+			canManage: true, loading: false, onchanged: vi.fn(),
+		});
+		const table = within(screen.getByRole('table', { name: tr('resident.title') }));
+		expect(table.getByText(t('management.linked'))).toBeTruthy();
+		expect(table.getByText(tr('resident.status.starting'))).toBeTruthy();
+		expect(table.getByText(tr('error.gpu_resident_management_ssh_unavailable'))).toBeTruthy();
+		expect(table.queryByText('gpu_resident_management_ssh_unavailable')).toBeNull();
+		await fireEvent.click(table.getByRole('button', { name: `${t('management.unlink')} ${resident.name}` }));
+		expect(screen.getByText(t('management.unlinkConfirm', { name: resident.name }))).toBeTruthy();
+		expect(screen.queryByText(tr('resident.removeConfirm', { name: resident.name }))).toBeNull();
+		await fireEvent.input(screen.getByRole('textbox', { name: /Lab station/ }), { target: { value: resident.name } });
+		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
+		await waitFor(() => expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha'));
 	});
 
 	it('links ready and pending residents to GPU details and displays manager metadata', async () => {

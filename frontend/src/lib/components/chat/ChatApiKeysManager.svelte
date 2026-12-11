@@ -16,6 +16,7 @@
 	import Tabs from '$lib/components/ui/Tabs.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import ChatDomainCredentials from './ChatDomainCredentials.svelte';
+	import KeyCreationDomain from './KeyCreationDomain.svelte';
 	import ChatSdkExamples from './ChatSdkExamples.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
@@ -508,9 +509,9 @@ claude` : '');
 	{:else if visibleKeys.length === 0}
 		<p class="px-1 text-sm text-ink-2">{t('apiKeys.empty')}</p>
 	{:else}
-		<div class="space-y-2">
+		<ul class="space-y-2" role="list">
 			{#each visibleKeys as k (k.id)}
-				<div class="{cardCls} px-4 py-3">
+				<li class="{cardCls} px-4 py-3">
 					<div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
 						<div class="min-w-0">
 							<div class="flex items-center gap-2">
@@ -521,6 +522,7 @@ claude` : '');
 							<div class="mt-0.5 font-mono text-xs text-ink-2">
 								{k.key_prefix}…{#if k.last_used_at} · {t('apiKeys.lastUsed', { date: new Date(k.last_used_at).toLocaleString(intlLocale()) })}{:else} · {t('apiKeys.unused')}{/if}
 							</div>
+							<KeyCreationDomain domainId={k.created_domain_id} domainName={k.created_domain_name} />
 							<p class="mt-1 text-xs text-ink-2">{k.expires_at ? t('apiKeys.expiresAt', { date: new Date(k.expires_at).toLocaleString(intlLocale()) }) : t('apiKeys.expiry.never')}</p>
 							<div class="mt-1 text-xs tabular-nums text-[var(--color-ink-2)]">
 								{t('apiKeys.usage', { monthlyUsed: formatCredit(k.month_credited_cost, '0'), monthlyLimit: formatCredit(k.effective_monthly_credit_limit), weeklyUsed: formatCredit(k.week_credited_cost, '0'), weeklyLimit: formatCredit(k.effective_weekly_credit_limit) })}
@@ -592,9 +594,9 @@ claude` : '');
 							</div>
 						</form>
 					{/if}
-				</div>
+				</li>
 			{/each}
-		</div>
+		</ul>
 	{/if}
 
 	{#if $authDisplayContext.ready && !$logoutInProgress && $auth.isDomainManager && $auth.domainId}
