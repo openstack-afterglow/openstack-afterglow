@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "Jozi za funguo za OpenStack (zimeunganishwa kiotomatiki)",
 	"keys.openstackLead": "Jozi zako za funguo za OpenStack zinaunganishwa kiotomatiki na unaweza kuzichagua unapohifadhi. Sajili funguo za umma za ziada, kama za kompyuta nyingine, hapa chini.",
 	"reserve.keypairLinked": "Jozi za funguo za OpenStack zinaunganishwa kiotomatiki. Ongeza funguo zaidi katika Dhibiti funguo zangu za SSH.",
-	"error.gpu_resident_delegation_unavailable": "Imeshindwa kukabidhi usimamizi wa instance ya kudumu kwa huduma. Jaribu tena kwa akaunti iliyoingia kwenye mradi huu."
+	"error.gpu_resident_delegation_unavailable": "Imeshindwa kukabidhi usimamizi wa instance ya kudumu kwa huduma. Jaribu tena kwa akaunti iliyoingia kwenye mradi huu.",
+	"error.gpu_resident_instance_not_found": "Instansi haikupatikana kwenye mradi uliochaguliwa.",
+	"error.gpu_resident_instance_not_gpu": "Aina ya instansi hii haina GPU.",
+	"error.gpu_resident_instance_already_linked": "Instansi hii tayari imesajiliwa kama instansi ya kudumu.",
+	"error.gpu_resident_instance_not_active": "Anzisha instansi kisha ujaribu tena.",
+	"error.gpu_resident_no_reachable_address": "Instansi haina anwani ya IP inayoweza kufikiwa. Inahitaji IP inayoelea au IP isiyobadilika kwenye mtandao wa nje.",
+	"error.gpu_resident_management_account_invalid": "Tumia akaunti ya usimamizi wa kikoa hiki.",
+	"error.gpu_resident_management_ssh_unavailable": "SSH ya usimamizi haipatikani. Kagua anwani, akaunti, ufunguo wa umma na ruhusa ya sudo bila nenosiri.",
+	"error.gpu_resident_host_key_mismatch": "Ufunguo wa seva ya SSH wa instansi umebadilika. Thibitisha utambulisho wa instansi na ufunguo wa seva."
 }

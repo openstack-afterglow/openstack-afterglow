@@ -104,7 +104,9 @@ def _finite_capacity(snapshot: dict[str, Any], resource_class: str) -> tuple[int
     return domain_limit, min(domain_limit, project_limit)
 
 
-async def _profile_for_flavor(conn, project_id: str, flavor_id: str, expected_domain: str):
+async def _profile_for_flavor(
+    conn, project_id: str, flavor_id: str | None, expected_domain: str, *, native_flavor=None
+):
     try:
         snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
         if snapshot.get("domain_id") != expected_domain:
@@ -113,10 +115,12 @@ async def _profile_for_flavor(conn, project_id: str, flavor_id: str, expected_do
             raise HTTPException(409, "gpu_reservation_pool_inactive")
         if snapshot.get("policy_ready") is not True:
             raise HTTPException(503, "gpu_reservation_policy_unavailable")
-        flavors = await run_native(nova.list_flavors, conn)
-        flavor = next((item for item in flavors if item.id == flavor_id), None)
+        flavor = native_flavor
         if flavor is None:
-            raise HTTPException(422, "gpu_reservation_flavor_unavailable")
+            flavors = await run_native(nova.list_flavors, conn)
+            flavor = next((item for item in flavors if item.id == flavor_id), None)
+            if flavor is None:
+                raise HTTPException(422, "gpu_reservation_flavor_unavailable")
         capabilities = {
             "policy_ready": snapshot["policy_ready"],
             "gpu_profiles": snapshot.get("gpu_profiles", []),

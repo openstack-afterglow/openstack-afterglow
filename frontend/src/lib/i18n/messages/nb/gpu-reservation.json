@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "OpenStack-nøkkelpar (koblet automatisk)",
 	"keys.openstackLead": "OpenStack-nøkkelparene dine kobles automatisk og kan velges når du booker. Registrer ekstra offentlige nøkler, for eksempel fra en annen PC, nedenfor.",
 	"reserve.keypairLinked": "OpenStack-nøkkelpar kobles automatisk. Legg til flere nøkler under Administrer mine SSH-nøkler.",
-	"error.gpu_resident_delegation_unavailable": "Kunne ikke delegere administrasjon av den faste instansen til tjenesten. Prøv igjen med en konto som er logget inn i dette prosjektet."
+	"error.gpu_resident_delegation_unavailable": "Kunne ikke delegere administrasjon av den faste instansen til tjenesten. Prøv igjen med en konto som er logget inn i dette prosjektet.",
+	"error.gpu_resident_instance_not_found": "Instansen ble ikke funnet i det valgte prosjektet.",
+	"error.gpu_resident_instance_not_gpu": "Denne instanstypen har ingen GPU.",
+	"error.gpu_resident_instance_already_linked": "Instansen er allerede registrert som fast instans.",
+	"error.gpu_resident_instance_not_active": "Start instansen og prøv igjen.",
+	"error.gpu_resident_no_reachable_address": "Instansen mangler en tilgjengelig IP-adresse. Den trenger en flytende IP eller en fast IP på et eksternt nettverk.",
+	"error.gpu_resident_management_account_invalid": "Bruk administrasjonskontoen for dette domenet.",
+	"error.gpu_resident_management_ssh_unavailable": "SSH for administrasjon er utilgjengelig. Kontroller adresse, konto, offentlig nøkkel og sudo-tilgang uten passord.",
+	"error.gpu_resident_host_key_mismatch": "Instansens SSH-vertsnøkkel er endret. Kontroller instansens identitet og vertsnøkkel."
 }

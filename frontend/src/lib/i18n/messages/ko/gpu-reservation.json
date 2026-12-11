@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "OpenStack 키페어 (자동 연결)",
 	"keys.openstackLead": "OpenStack에 등록한 내 키페어는 자동으로 연결되어 예약할 때 바로 고를 수 있습니다. 다른 PC의 키처럼 추가로 쓸 공개키는 아래에 등록하세요.",
 	"reserve.keypairLinked": "OpenStack 키페어는 자동으로 연결됩니다. 추가 키는 내 SSH 키 관리에서 등록하세요.",
-	"error.gpu_resident_delegation_unavailable": "상주 인스턴스를 관리할 권한을 서비스에 위임하지 못했습니다. 이 프로젝트에서 직접 로그인한 계정으로 다시 시도하세요."
+	"error.gpu_resident_delegation_unavailable": "상주 인스턴스를 관리할 권한을 서비스에 위임하지 못했습니다. 이 프로젝트에서 직접 로그인한 계정으로 다시 시도하세요.",
+	"error.gpu_resident_instance_not_found": "선택한 프로젝트에서 인스턴스를 찾을 수 없습니다.",
+	"error.gpu_resident_instance_not_gpu": "이 인스턴스의 사양에는 GPU가 없습니다.",
+	"error.gpu_resident_instance_already_linked": "이미 상주 인스턴스로 등록되어 있습니다.",
+	"error.gpu_resident_instance_not_active": "인스턴스를 실행한 뒤 다시 시도하세요.",
+	"error.gpu_resident_no_reachable_address": "접속 가능한 IP 주소가 없습니다. 유동 IP 또는 외부 네트워크의 고정 IP가 필요합니다.",
+	"error.gpu_resident_management_account_invalid": "이 도메인의 관리 계정을 사용하세요.",
+	"error.gpu_resident_management_ssh_unavailable": "관리 SSH에 접속하지 못했습니다. 주소, 계정, 공개 키 및 비밀번호 없는 sudo 권한을 확인하세요.",
+	"error.gpu_resident_host_key_mismatch": "인스턴스의 SSH 호스트 키가 변경되었습니다. 인스턴스의 ID와 호스트 키를 확인하세요."
 }

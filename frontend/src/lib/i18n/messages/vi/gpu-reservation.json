@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "Cặp khóa OpenStack (tự động liên kết)",
 	"keys.openstackLead": "Các cặp khóa OpenStack của bạn được liên kết tự động và có thể chọn khi đặt lịch. Đăng ký thêm khóa công khai, ví dụ từ máy tính khác, ở bên dưới.",
 	"reserve.keypairLinked": "Cặp khóa OpenStack được liên kết tự động. Thêm khóa khác trong Quản lý khóa SSH của tôi.",
-	"error.gpu_resident_delegation_unavailable": "Không thể ủy quyền quản lý phiên bản thường trực cho dịch vụ. Hãy thử lại bằng tài khoản đã đăng nhập vào dự án này."
+	"error.gpu_resident_delegation_unavailable": "Không thể ủy quyền quản lý phiên bản thường trực cho dịch vụ. Hãy thử lại bằng tài khoản đã đăng nhập vào dự án này.",
+	"error.gpu_resident_instance_not_found": "Không tìm thấy máy ảo trong dự án đã chọn.",
+	"error.gpu_resident_instance_not_gpu": "Cấu hình của máy ảo này không có GPU.",
+	"error.gpu_resident_instance_already_linked": "Máy ảo này đã được đăng ký làm máy ảo thường trực.",
+	"error.gpu_resident_instance_not_active": "Hãy khởi động máy ảo rồi thử lại.",
+	"error.gpu_resident_no_reachable_address": "Máy ảo không có địa chỉ IP có thể truy cập. Cần IP nổi hoặc IP cố định trên mạng ngoài.",
+	"error.gpu_resident_management_account_invalid": "Hãy sử dụng tài khoản quản lý của miền này.",
+	"error.gpu_resident_management_ssh_unavailable": "Không thể kết nối SSH quản lý. Hãy kiểm tra địa chỉ, tài khoản, khóa công khai và quyền sudo không cần mật khẩu.",
+	"error.gpu_resident_host_key_mismatch": "Khóa máy chủ SSH của máy ảo đã thay đổi. Hãy xác minh danh tính máy ảo và khóa máy chủ."
 }

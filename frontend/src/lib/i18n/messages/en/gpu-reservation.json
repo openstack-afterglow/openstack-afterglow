@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "OpenStack key pairs (linked automatically)",
 	"keys.openstackLead": "Your OpenStack key pairs are linked automatically and can be picked when you book. Register extra public keys, such as one from another PC, below.",
 	"reserve.keypairLinked": "OpenStack key pairs are linked automatically. Add extra keys in Manage my SSH keys.",
-	"error.gpu_resident_delegation_unavailable": "Could not delegate resident instance management to the service. Try again with an account signed in to this project."
+	"error.gpu_resident_delegation_unavailable": "Could not delegate resident instance management to the service. Try again with an account signed in to this project.",
+	"error.gpu_resident_instance_not_found": "The instance was not found in the selected project.",
+	"error.gpu_resident_instance_not_gpu": "This instance’s flavor has no GPU.",
+	"error.gpu_resident_instance_already_linked": "This instance is already registered as a resident instance.",
+	"error.gpu_resident_instance_not_active": "Start the instance and try again.",
+	"error.gpu_resident_no_reachable_address": "The instance has no reachable IP address. It needs a floating IP or a fixed IP on an external network.",
+	"error.gpu_resident_management_account_invalid": "Use this domain’s management account.",
+	"error.gpu_resident_management_ssh_unavailable": "Management SSH is unavailable. Check the address, account, public key, and passwordless sudo.",
+	"error.gpu_resident_host_key_mismatch": "The instance’s SSH host key has changed. Verify the instance identity and host key."
 }

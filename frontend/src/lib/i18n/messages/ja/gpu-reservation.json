@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "OpenStack キーペア (自動連携)",
 	"keys.openstackLead": "OpenStack に登録したキーペアは自動で連携され、予約時にすぐ選べます。別の PC の鍵など追加で使う公開鍵は下で登録してください。",
 	"reserve.keypairLinked": "OpenStack キーペアは自動で連携されます。追加の鍵は「SSH キーの管理」で登録してください。",
-	"error.gpu_resident_delegation_unavailable": "常駐インスタンスの管理権限をサービスに委任できませんでした。このプロジェクトにサインインしたアカウントで再試行してください。"
+	"error.gpu_resident_delegation_unavailable": "常駐インスタンスの管理権限をサービスに委任できませんでした。このプロジェクトにサインインしたアカウントで再試行してください。",
+	"error.gpu_resident_instance_not_found": "選択したプロジェクトでインスタンスが見つかりません。",
+	"error.gpu_resident_instance_not_gpu": "このインスタンスのフレーバーに GPU がありません。",
+	"error.gpu_resident_instance_already_linked": "このインスタンスはすでに常駐インスタンスとして登録されています。",
+	"error.gpu_resident_instance_not_active": "インスタンスを起動してから再試行してください。",
+	"error.gpu_resident_no_reachable_address": "接続可能な IP アドレスがありません。Floating IP または外部ネットワークの固定 IP が必要です。",
+	"error.gpu_resident_management_account_invalid": "このドメインの管理アカウントを使用してください。",
+	"error.gpu_resident_management_ssh_unavailable": "管理用 SSH に接続できません。アドレス、アカウント、公開鍵、パスワードなしの sudo を確認してください。",
+	"error.gpu_resident_host_key_mismatch": "インスタンスの SSH ホスト鍵が変更されました。インスタンスの識別情報とホスト鍵を確認してください。"
 }

@@ -9,7 +9,7 @@
 	import type { FlavorOption } from '$lib/types/flavor';
 	import type { ResidentInstance } from '$lib/types/gpuReservation';
 	import type { NetworkInfo } from '$lib/types/networks';
-	import { residentStatusLabel } from '$lib/utils/residentStatus';
+	import { residentErrorText, residentManagementLabel, residentRemovalLabel, residentStatusLabel } from '$lib/utils/residentStatus';
 
 	interface Catalog {
 		flavors: FlavorOption[];
@@ -54,17 +54,21 @@
 {/snippet}
 
 {#snippet status(resident: ResidentInstance)}
+	<Pill tone="neutral">{residentManagementLabel(resident.management)}</Pill>
 	<Pill tone={resident.ready ? 'success' : resident.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(resident.status)}</Pill>
-	{#if resident.status === 'error'}
-		{#if resident.last_error_code}<p class="mt-1 break-all font-mono text-xs text-ink-2">{resident.last_error_code}</p>{/if}
+	{#if resident.last_error_code}
+		<p class="mt-1 max-w-52 break-words text-xs text-ink-2">{residentErrorText(resident.last_error_code)}</p>
+	{/if}
+	{#if resident.status === 'error' && resident.management !== 'linked'}
 		<p class="mt-1 max-w-52 text-xs text-ink-2">{tr('resident.needsAttention')}</p>
 	{/if}
 {/snippet}
 
 {#snippet residentActions(resident: ResidentInstance)}
+	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2">
 		<Button variant="secondary" size="sm" href={detailHref(resident)} ariaLabel={`${t('detail.action')}: ${resident.name}`}>{t('detail.action')}</Button>
-		<Button variant="danger-outline" size="sm" ariaLabel={`${tr('resident.remove')} ${resident.name}`} disabled={removing !== null || resident.status === 'removing'} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{tr('resident.remove')}</Button>
+		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || resident.status === 'removing'} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>
 {/snippet}
 

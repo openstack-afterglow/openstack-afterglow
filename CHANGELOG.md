@@ -7,6 +7,27 @@
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-11 (UTC)
+
+### Added
+
+- GPU 예약: 상주 인스턴스를 **새 인스턴스 만들기**(Afterglow가 생성·관리)와 **기존 인스턴스 연결**(같은 도메인의 기존 OpenStack GPU 인스턴스에 예약 일정만 적용) 두 방식으로 추가할 수 있습니다. 연결한 인스턴스는 제거해도 연결만 해제됩니다.
+- GPU reservations: resident instances can be added as **Create new instance** (created and managed by Afterglow) or **Link existing instance** (an existing OpenStack GPU instance in the same domain; only the schedule is applied). Removing a linked instance only unlinks it.
+
+### Changed
+
+- GPU 예약: 예약 계정과 SSH 키를 인스턴스 메타데이터 대신 Afterglow가 SSH로 직접 등록·회수합니다. 메타데이터 서비스가 없는 네트워크에서도 동작합니다. 관리용 계정(`agm_…`)과 SSH 키는 도메인마다 따로 만들어지고, 공개 키와 계정 이름은 매니저 화면에 표시됩니다.
+- GPU reservations: booking accounts and SSH keys are now installed and revoked by Afterglow over SSH instead of instance metadata, so they work on networks without a metadata service. The management account (`agm_…`) and SSH key are created separately for each domain; managers see the public key and account name.
+
+### Deprecated / Removed
+
+- 상주 인스턴스 안에서 메타데이터를 읽던 접근 에이전트를 없앴습니다. 1.39.0 이전에 만든 상주 인스턴스에는 관리 계정이 없으므로 제거 후 다시 추가해야 합니다.
+- Removed the in-VM metadata access agent for resident instances. Residents created before 1.39.0 have no management account and must be removed and added again.
+
+### DB
+
+- Afterglow migration `117_gpu_resident_management`(추가형: `gpu_resident_instances.management`·`ssh_user`·`ssh_host_key`, 테이블 `gpu_resident_management_keys`). / Additive migration `117_gpu_resident_management`.
+
 ### Changed
 
 - 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone `fernet_token_expiry` 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.

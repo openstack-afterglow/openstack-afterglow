@@ -195,5 +195,13 @@
 	"keys.openstackTitle": "OpenStack কী-পেয়ার (স্বয়ংক্রিয়ভাবে যুক্ত)",
 	"keys.openstackLead": "আপনার OpenStack কী-পেয়ারগুলো স্বয়ংক্রিয়ভাবে যুক্ত থাকে এবং বুকিংয়ের সময় বেছে নেওয়া যায়। অন্য পিসির কী-এর মতো অতিরিক্ত পাবলিক কী নিচে নিবন্ধন করুন।",
 	"reserve.keypairLinked": "OpenStack কী-পেয়ার স্বয়ংক্রিয়ভাবে যুক্ত। অতিরিক্ত কী \"আমার SSH কী পরিচালনা\"-তে যোগ করুন।",
-	"error.gpu_resident_delegation_unavailable": "স্থায়ী ইনস্ট্যান্স পরিচালনার অনুমতি সার্ভিসকে দেওয়া যায়নি। এই প্রজেক্টে সাইন ইন করা অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।"
+	"error.gpu_resident_delegation_unavailable": "স্থায়ী ইনস্ট্যান্স পরিচালনার অনুমতি সার্ভিসকে দেওয়া যায়নি। এই প্রজেক্টে সাইন ইন করা অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।",
+	"error.gpu_resident_instance_not_found": "নির্বাচিত প্রকল্পে ইনস্ট্যান্স খুঁজে পাওয়া যায়নি।",
+	"error.gpu_resident_instance_not_gpu": "এই ইনস্ট্যান্সের ফ্লেভারে GPU নেই।",
+	"error.gpu_resident_instance_already_linked": "এই ইনস্ট্যান্সটি ইতিমধ্যেই স্থায়ী ইনস্ট্যান্স হিসেবে নিবন্ধিত।",
+	"error.gpu_resident_instance_not_active": "ইনস্ট্যান্স চালু করে আবার চেষ্টা করুন।",
+	"error.gpu_resident_no_reachable_address": "ইনস্ট্যান্সের ব্যবহারযোগ্য IP ঠিকানা নেই। ফ্লোটিং IP বা বহিরাগত নেটওয়ার্কের ফিক্সড IP প্রয়োজন।",
+	"error.gpu_resident_management_account_invalid": "এই ডোমেইনের পরিচালনা অ্যাকাউন্ট ব্যবহার করুন।",
+	"error.gpu_resident_management_ssh_unavailable": "পরিচালনার SSH সংযোগ পাওয়া যাচ্ছে না। ঠিকানা, অ্যাকাউন্ট, পাবলিক কী ও পাসওয়ার্ড ছাড়া sudo ব্যবহারের অনুমতি যাচাই করুন।",
+	"error.gpu_resident_host_key_mismatch": "ইনস্ট্যান্সের SSH হোস্ট কী বদলেছে। ইনস্ট্যান্সের পরিচয় ও হোস্ট কী যাচাই করুন।"
 }

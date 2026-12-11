@@ -17,6 +17,14 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_resident_limit_reached',
 	'gpu_resident_has_open_reservations',
 	'gpu_resident_not_found',
+	'gpu_resident_instance_not_found',
+	'gpu_resident_instance_not_gpu',
+	'gpu_resident_instance_already_linked',
+	'gpu_resident_instance_not_active',
+	'gpu_resident_no_reachable_address',
+	'gpu_resident_management_account_invalid',
+	'gpu_resident_management_ssh_unavailable',
+	'gpu_resident_host_key_mismatch',
 	'gpu_reservation_key_unavailable',
 	'gpu_reservation_changed',
 	'gpu_reservation_not_editable',
@@ -30,10 +38,15 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_ssh_key_not_found',
 ]);
 
+export function reservationErrorCodeText(code: string): string | undefined {
+	if (KNOWN.has(code)) return t(`error.${code}` as ErrorKey);
+}
+
 /** Localized text for a reservation API failure; raw server codes are never shown to people. */
 export function reservationErrorText(error: unknown, fallback: string): string {
 	if (error instanceof ApiError) {
-		if (KNOWN.has(error.message)) return t(`error.${error.message}` as ErrorKey);
+		const text = reservationErrorCodeText(error.message);
+		if (text) return text;
 		if (error.status >= 400 && error.status < 500 && /^gpu_(reservation|resident|ssh_key)_[a-z_]+$/.test(error.message)) {
 			return t('error.generic');
 		}

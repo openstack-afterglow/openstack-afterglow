@@ -1,33 +1,43 @@
-"""Resident GPU reservation mode: lanes, SSH grants through Nova metadata, and the in-VM agent."""
+"""Resident GPU reservation lanes, lifecycle, and SSH booking keys."""
 
 import base64
 import json
 import re
+import shlex
+import subprocess
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import asyncssh
 import pytest
 import pytest_asyncio
 import yaml
 from fastapi import HTTPException
+from openstack.exceptions import ResourceNotFound
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance, GpuUserSshKey
+from app.models.db import (
+    GpuReservation,
+    GpuReservationDomainSettings,
+    GpuResidentInstance,
+    GpuResidentManagementKey,
+    GpuUserSshKey,
+)
 from app.models.gpu_reservations import (
     AddGpuSshKeyRequest,
     CreateResidentReservationRequest,
     GpuReservationMode,
+    GpuResidentInstanceRequest,
     ResidentAccessKey,
     UpdateResidentReservationRequest,
     normalize_ssh_public_key,
 )
-from app.services import gpu_access, gpu_keys, gpu_resident
+from app.services import gpu_access, gpu_keys, gpu_resident, gpu_resident_ssh
 from app.services import gpu_reservations as base
-from app.services.cloudinit import compose_userdata
 
 DOMAIN = "domain-1"
 PROJECT = "project-1"
@@ -52,7 +62,13 @@ def _naive(value: datetime) -> datetime:
 async def store(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'gpu.sqlite'}")
     async with engine.begin() as conn:
-        for model in (GpuReservation, GpuResidentInstance, GpuReservationDomainSettings, GpuUserSshKey):
+        for model in (
+            GpuReservation,
+            GpuResidentInstance,
+            GpuReservationDomainSettings,
+            GpuResidentManagementKey,
+            GpuUserSshKey,
+        ):
             await conn.run_sync(model.__table__.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(base, "get_session_factory", lambda: factory)
@@ -60,6 +76,7 @@ async def store(tmp_path, monkeypatch):
     monkeypatch.setattr(base, "_lock_profiles", AsyncMock())
     monkeypatch.setattr(base, "_verify_project_writer", AsyncMock(return_value={"roles": ["member"]}))
     monkeypatch.setattr(base, "_verify_project_domain", AsyncMock())
+    monkeypatch.setattr(gpu_resident_ssh.k3s_crypto, "_get_key", lambda: bytes(32))
 
     async def passthrough(fn, *args, **kwargs):
         return fn(*args, **kwargs)
@@ -76,11 +93,20 @@ async def _seed_mode(factory, mode="resident"):
 
 
 async def _seed_resident(
-    factory, *, name="lane-a", status="ready", instance_id="srv-a", floating_ip="203.0.113.7", trust_id="trust-a"
+    factory,
+    *,
+    name="lane-a",
+    status="ready",
+    instance_id="srv-a",
+    floating_ip="203.0.113.7",
+    trust_id="trust-a",
+    domain_id=DOMAIN,
+    management="managed",
+    ssh_host_key=None,
 ):
     resident = GpuResidentInstance(
         resident_id=str(uuid4()),
-        domain_id=DOMAIN,
+        domain_id=domain_id,
         project_id=PROJECT,
         created_by=USER,
         name=name,
@@ -92,6 +118,9 @@ async def _seed_resident(
         status=status,
         instance_id=instance_id,
         floating_ip=floating_ip,
+        management=management,
+        ssh_user=gpu_resident_ssh.management_account(domain_id),
+        ssh_host_key=ssh_host_key,
         trust_id=trust_id,
     )
     async with factory() as session:
@@ -113,10 +142,14 @@ async def test_resident_settings_only_expose_instance_specs_to_managers(store):
     managed = {row["resident_id"]: row for row in settings["resident_instances"]}
     assert {key: managed[current.resident_id][key] for key in spec} == spec
     assert {key: managed[old.resident_id][key] for key in spec} == dict.fromkeys(spec)
+    assert settings["management_account"] == gpu_resident_ssh.management_account(DOMAIN)
+    assert settings["management_public_key"].startswith("ssh-ed25519 ")
+    assert managed[current.resident_id]["management"] == "managed"
 
     settings = await gpu_resident.get_settings({**TOKEN, "is_domain_manager": False})
     assert {row["resident_id"] for row in settings["resident_instances"]} == {old.resident_id, current.resident_id}
     assert all(spec.keys().isdisjoint(row) for row in settings["resident_instances"])
+    assert {"management_account", "management_public_key"}.isdisjoint(settings)
 
 
 def _request(resident_id, *, start, hours=2, key=ED25519):
@@ -133,7 +166,7 @@ def _request(resident_id, *, start, hours=2, key=ED25519):
 async def _reservation_row(factory, resident, *, status, start, end, **extra):
     row = GpuReservation(
         reservation_id=str(uuid4()),
-        domain_id=DOMAIN,
+        domain_id=resident.domain_id,
         project_id=PROJECT,
         user_id=USER,
         gpu_profile="h100",
@@ -185,6 +218,25 @@ def vm(monkeypatch):
     monkeypatch.setattr(gpu_resident, "_resident_connection", connection)
     monkeypatch.setattr(gpu_resident.nova, "get_server", lambda conn, server_id: state.server)
     monkeypatch.setattr(gpu_resident.nova, "start_server", lambda conn, server_id: state.started.append(server_id))
+    state.host_key = asyncssh.generate_private_key("ssh-ed25519")
+    state.ssh_commands = []
+    state.ssh_auth = []
+    state.reject_command = False
+
+    async def run(command, *, input, **kwargs):
+        state.ssh_commands.append((command, input))
+        if state.reject_command:
+            raise OSError("guest command failed")
+
+    @asynccontextmanager
+    async def connect(host, *, username, client_keys, client_factory, **kwargs):
+        policy = client_factory()
+        if not policy.validate_host_public_key(host, host, 22, state.host_key):
+            raise asyncssh.HostKeyNotVerifiable("untrusted host key")
+        state.ssh_auth.append((host, username, client_keys[0].export_public_key().decode().strip()))
+        yield SimpleNamespace(run=run)
+
+    monkeypatch.setattr(gpu_resident_ssh.asyncssh, "connect", connect)
     return state
 
 
@@ -242,16 +294,6 @@ def test_resident_request_needs_exactly_one_key_source_and_bounded_window():
         )
 
 
-def test_access_metadata_fits_nova_limits_and_reassembles_the_key():
-    metadata = gpu_access.access_metadata("res-1", "alice", datetime(2030, 1, 1, tzinfo=UTC), RSA)
-    assert all(len(value) <= 255 for value in metadata.values())
-    chunks = [metadata[f"{gpu_access.KEY_PREFIX}{index}"] for index in range(len(metadata) - 3)]
-    assert "".join(chunks) == RSA
-    assert metadata[gpu_access.EXPIRES_KEY] == str(int(datetime(2030, 1, 1, tzinfo=UTC).timestamp()))
-    with pytest.raises(HTTPException):
-        gpu_access.access_metadata("res-1", "alice", datetime(2030, 1, 1, tzinfo=UTC), "x" * 1300)
-
-
 def test_on_demand_userdata_quotes_values_and_matches_requested_account():
     document = yaml.safe_load(gpu_access.on_demand_userdata("alice", public_key=ED25519, github_username=None))
     entry = document["users"][1]
@@ -263,79 +305,156 @@ def test_on_demand_userdata_quotes_values_and_matches_requested_account():
         gpu_access.on_demand_userdata("alice", public_key=None, github_username=None)
 
 
-def test_resident_agent_is_a_script_part_that_survives_managed_cloud_config():
-    import base64
-    import email
-
-    script = gpu_access.resident_agent_userdata()
-    assert script.startswith("#!/bin/bash")
-    managed = base64.b64encode(b"#cloud-config\nwrite_files: []\nruncmd: []\n").decode()
-    merged = email.message_from_bytes(base64.b64decode(compose_userdata(managed, script)))
-    assert [part.get_content_type() for part in merged.get_payload()] == ["text/cloud-config", "text/x-shellscript"]
-
-
-# --- the agent that runs inside the resident VM --------------------------------
-
-
-@pytest.fixture
-def agent(tmp_path, monkeypatch):
-    namespace = {"__name__": "agent_under_test"}
-    exec(compile(gpu_access.AGENT_SOURCE, "afterglow-access-agent", "exec"), namespace)
-    namespace["STATE_PATH"] = str(tmp_path / "state.json")
-    actions = []
-    namespace["grant"] = lambda entry, managed: actions.append(("grant", entry["user"], entry["key"]))
-    namespace["revoke"] = lambda user: actions.append(("revoke", user))
-    return SimpleNamespace(ns=namespace, actions=actions)
+def test_resident_management_userdata_keys_only_the_dedicated_account():
+    account = gpu_resident_ssh.management_account(DOMAIN)
+    document = yaml.safe_load(gpu_access.resident_management_userdata(account, ED25519))
+    assert document["users"] == [
+        "default",
+        {
+            "name": account,
+            "gecos": "Afterglow GPU reservation",
+            "shell": "/bin/bash",
+            "lock_passwd": True,
+            "sudo": "ALL=(ALL) NOPASSWD:ALL",
+            "ssh_authorized_keys": [ED25519],
+        },
+    ]
+    assert set(document) == {"users"}
 
 
-def _grant_meta(user="alice", expires=4_000_000_000, key=ED25519, reservation="res-1"):
-    meta = gpu_access.access_metadata(reservation, user, datetime.fromtimestamp(expires, UTC), key)
-    return dict(meta)
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"management": "linked"},
+        {"management": "linked", "instance_id": "srv", "network_id": None},
+        {"management": "linked", "instance_id": "srv", "image_id": "image"},
+        {"management": "linked", "instance_id": "srv", "ssh_user": "bad user"},
+        {"management": "managed", "flavor_id": "flavor"},
+        {"management": "managed", "flavor_id": "flavor", "image_id": "image", "instance_id": "srv"},
+    ],
+)
+def test_resident_management_mode_rejects_incompatible_parameters(fields):
+    with pytest.raises(ValidationError):
+        GpuResidentInstanceRequest(name="Lane", **fields)
 
 
-def test_agent_accepts_only_wellformed_unexpired_grants(agent):
-    parse = agent.ns["parse_grant"]
-    assert parse(_grant_meta(), 1_000)["user"] == "alice"
-    assert parse(_grant_meta(), 5_000_000_000) is None
-    for hostile_user in ("root", "Alice", "al ice", "ubuntu", "x;reboot", ""):
-        assert parse(_grant_meta(user=hostile_user), 1_000) is None
-    tampered = _grant_meta()
-    tampered[f"{gpu_access.KEY_PREFIX}0"] = 'command="id" ' + ED25519
-    assert parse(tampered, 1_000) is None
-    assert parse(_grant_meta(key=RSA), 1_000)["key"] == RSA
-    assert parse({}, 1_000) is None
+async def _pin_vm(lane, vm):
+    vm.server = _server(lane)
+    await gpu_resident_ssh.ensure_management_key(lane.domain_id)
+    await gpu_resident._maintain_resident(lane, NOW)
+    return await gpu_resident._read_resident(lane.resident_id)
 
 
-def test_agent_grants_then_revokes_when_metadata_disappears(agent, monkeypatch):
-    ns = agent.ns
-    meta = {"value": _grant_meta()}
-    ns["fetch_meta"] = lambda: meta["value"]
-    ns["main"]()
-    assert agent.actions == [("grant", "alice", ED25519)]
-    ns["main"]()
-    assert agent.actions == [("grant", "alice", ED25519)]  # unchanged grant is not rewritten
-    meta["value"] = {}
-    ns["main"]()
-    assert agent.actions[-1] == ("revoke", "alice")
-    ns["main"]()
-    assert agent.actions.count(("revoke", "alice")) == 1
+async def test_management_key_and_account_are_domain_isolated(store, vm):
+    public_a = await gpu_resident_ssh.ensure_management_key(DOMAIN)
+    domain_b = "domain-2"
+    public_b = await gpu_resident_ssh.ensure_management_key(domain_b)
+    assert public_a != public_b
+    assert await gpu_resident_ssh.ensure_management_key(DOMAIN) == public_a
+    lane = await _seed_resident(store, domain_id=domain_b, status="starting")
+    lane = await _pin_vm(lane, vm)
+    assert lane.status == "ready"
+    assert gpu_resident_ssh.management_account(DOMAIN) == "agm_06d968ff9f"
+    assert gpu_resident_ssh.management_account(DOMAIN) != lane.ssh_user
+    booking = await _reservation_row(store, lane, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
+    await gpu_resident._grant(booking, NOW)
+    await gpu_resident._revoke(await base._read_reservation(booking.reservation_id), NOW + timedelta(hours=1))
+    assert vm.ssh_auth == [(lane.floating_ip, lane.ssh_user, public_b)] * 3
+    async with store() as session:
+        key_b = await session.get(GpuResidentManagementKey, domain_b)
+        assert "PRIVATE KEY" not in key_b.encrypted_private_key
 
 
-def test_agent_hands_the_vm_to_the_next_user_and_enforces_expiry_offline(agent, monkeypatch):
-    ns = agent.ns
-    meta = {"value": _grant_meta(user="alice")}
-    ns["fetch_meta"] = lambda: meta["value"]
-    ns["main"]()
-    meta["value"] = _grant_meta(user="bob", reservation="res-2")
-    ns["main"]()
-    assert agent.actions == [("grant", "alice", ED25519), ("revoke", "alice"), ("grant", "bob", ED25519)]
-    # Metadata service unreachable: keep the grant until its own expiry, then withdraw it.
-    ns["fetch_meta"] = lambda: None
-    ns["main"]()
-    assert ("revoke", "bob") not in agent.actions
-    ns["time"] = SimpleNamespace(time=lambda: 5_000_000_000)
-    ns["main"]()
-    assert agent.actions[-1] == ("revoke", "bob")
+async def test_management_script_refuses_the_actual_linked_admin_login(store, vm):
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    lane.ssh_user = "custom_admin"
+    vm.ssh_commands.clear()
+    with pytest.raises(gpu_resident_ssh.ManagementSshError):
+        await gpu_resident_ssh.grant(lane, lane.floating_ip, str(uuid4()), lane.ssh_user, ED25519, NOW)
+    with pytest.raises(gpu_resident_ssh.ManagementSshError):
+        await gpu_resident_ssh.revoke(lane, lane.floating_ip, str(uuid4()), gpu_resident_ssh.management_account(DOMAIN))
+    assert not vm.ssh_commands
+
+
+def test_guest_script_rejects_unmanaged_account_and_revokes_only_matching_reservation(tmp_path):
+    home = tmp_path / "home"
+    state = tmp_path / "state"
+    home.mkdir()
+    account = home / "guest-account"
+    account.touch()
+    ssh = home / ".ssh"
+    ssh.mkdir()
+    authorized = ssh / "authorized_keys"
+    authorized.write_text("existing\n")
+    managed = state / "alice.uid"
+    current = "77badba3-a55d-4209-9055-e5ca55605a81"
+    stale = "77badba3-a55d-4209-9055-e5ca55605a82"
+    expires = "20350101000000Z"
+    # Execute the production Bash body against scratch files. Stub guest account utilities only.
+    fake_guest = r"""
+getent() {
+    [ -f "$HOME/guest-account" ] || return 2
+    printf 'alice:x:1001:1001::%s:/bin/bash\n' "$HOME"
+}
+id() { printf '1001\n'; }
+useradd() { touch "$HOME/guest-account"; }
+flock() { :; }
+usermod() { [ "$1" = --lock ] && touch "$HOME/guest-password-locked"; }
+runuser() { shift 3; "$@"; }
+mv() { shift; command mv -f "$@"; }
+export -f mv
+"""
+    script = fake_guest + gpu_resident_ssh.ACCESS_SCRIPT.replace(
+        "state=/var/lib/afterglow-resident-access", f"state={shlex.quote(str(state))}"
+    )
+
+    def run(action, reservation, key=""):
+        return subprocess.run(
+            ["/bin/bash", "-c", script, "bash", action, "alice", reservation, expires],
+            env={"HOME": str(home), "TMPDIR": str(tmp_path)},
+            input=key,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    assert run("grant", current, f"{ED25519}\n").returncode != 0
+    assert authorized.read_text() == "existing\n"
+    account.unlink()
+    assert run("grant", current, f"{ED25519}\n").returncode == 0
+    assert account.exists() and (home / "guest-password-locked").exists()
+    expected = f'expiry-time="{expires}" {ED25519}\n'
+    assert authorized.read_text() == expected
+    assert authorized.stat().st_mode & 0o777 == 0o600
+    assert ssh.stat().st_mode & 0o777 == 0o700
+    assert run("revoke", stale).returncode == 0
+    assert authorized.read_text() == expected
+    assert run("revoke", current).returncode == 0
+    assert authorized.read_text() == ""
+    assert managed.read_text() == "1001\n"
+
+
+async def test_readiness_requires_sudo_and_host_key_stays_pinned(store, vm):
+    lane = await _seed_resident(store, status="starting")
+    vm.reject_command = True
+    lane = await _pin_vm(lane, vm)
+    assert (lane.status, lane.last_error_code, lane.ssh_host_key) == ("starting", gpu_resident_ssh.UNAVAILABLE, None)
+    assert vm.ssh_commands == [("sudo -n true", "")]
+    vm.reject_command = False
+    lane = await _pin_vm(lane, vm)
+    assert lane.status == "ready"
+    pinned = lane.ssh_host_key
+    vm.host_key = asyncssh.generate_private_key("ssh-ed25519")
+    vm.ssh_auth.clear()
+    vm.ssh_commands.clear()
+    await gpu_resident._maintain_resident(lane, NOW)
+    changed = await gpu_resident._read_resident(lane.resident_id)
+    assert (changed.status, changed.last_error_code, changed.ssh_host_key) == (
+        "starting",
+        gpu_resident_ssh.HOST_KEY_MISMATCH,
+        pinned,
+    )
+    assert not vm.ssh_auth and not vm.ssh_commands
 
 
 # --- service behaviour --------------------------------------------------------
@@ -398,20 +517,25 @@ async def test_resident_reservations_require_resident_mode_and_existing_lane(sto
     assert unknown.value.status_code == 404
 
 
-async def test_grant_publishes_only_the_requesters_account_and_clears_stale_keys(store, vm):
-    lane = await _seed_resident(store)
-    vm.server = _server(lane, metadata={f"{gpu_access.KEY_PREFIX}3": "stale", "unrelated": "kept"})
+async def test_grant_pushes_only_the_booking_key_and_correct_user(store, vm):
+    lane = await _pin_vm(await _seed_resident(store), vm)
     now = datetime.now(UTC)
     row = await _reservation_row(
         store, lane, status="scheduled", start=now - timedelta(minutes=1), end=now + timedelta(hours=2)
     )
     await gpu_resident._grant(row, now)
-    assert [call[0] for call in vm.compute.calls] == ["delete", "set"]
-    assert vm.compute.calls[0][2] == [f"{gpu_access.KEY_PREFIX}3"]
-    published = vm.compute.calls[1][2]
-    assert published[gpu_access.USER_KEY] == "alice_kim_1a2b3c4d"
-    assert published[gpu_access.RESERVATION_KEY] == row.reservation_id
-    assert published[f"{gpu_access.KEY_PREFIX}0"] == ED25519
+    command, key = vm.ssh_commands[-1]
+    argv = shlex.split(command)
+    assert argv[:4] == ["sudo", "-n", "/bin/bash", "-c"]
+    assert argv[5:] == [
+        "bash",
+        "grant",
+        row.access_user,
+        row.reservation_id,
+        row.ends_at.strftime("%Y%m%d%H%M%SZ"),
+    ]
+    assert key == f"{ED25519}\n" and ED25519 not in command
+    assert not vm.compute.calls
     stored = await base._read_reservation(row.reservation_id)
     assert (stored.status, stored.instance_id, stored.floating_ip) == ("active", "srv-a", "203.0.113.7")
 
@@ -450,8 +574,8 @@ async def test_grant_refuses_a_server_that_is_not_the_registered_resident(store,
         )
 
 
-async def test_revoke_never_removes_a_successors_grant(store, vm):
-    lane = await _seed_resident(store)
+async def test_revoke_addresses_only_the_recorded_reservation_and_user(store, vm):
+    lane = await _pin_vm(await _seed_resident(store), vm)
     now = datetime.now(UTC)
     ended = await _reservation_row(
         store,
@@ -461,36 +585,40 @@ async def test_revoke_never_removes_a_successors_grant(store, vm):
         end=now - timedelta(minutes=1),
         instance_id="srv-a",
     )
-    vm.server = _server(lane, metadata={gpu_access.RESERVATION_KEY: "someone-else", gpu_access.USER_KEY: "bob"})
+    vm.ssh_commands.clear()
     await gpu_resident._revoke(ended, now)
     assert vm.compute.calls == []
     stored = await base._read_reservation(ended.reservation_id)
     assert stored.status == "completed" and stored.resource_released_at is not None
 
-    mine = await _reservation_row(
-        store,
-        lane,
-        status="active",
-        start=now - timedelta(hours=2),
-        end=now - timedelta(minutes=1),
-        instance_id="srv-a",
+    [(command, key)] = vm.ssh_commands
+    assert shlex.split(command)[5:] == ["bash", "revoke", ended.access_user, ended.reservation_id, ""]
+    assert not key
+
+
+async def test_ambiguous_ssh_grant_is_revoked_before_a_successor_uses_the_lane(store, vm):
+    await _seed_mode(store)
+    lane = await _pin_vm(await _seed_resident(store), vm)
+    start = NOW.replace(microsecond=0)
+    next_start = start + timedelta(minutes=30)
+    first = await _reservation_row(store, lane, status="scheduled", start=start, end=next_start)
+    successor = await _reservation_row(
+        store, lane, status="scheduled", start=next_start, end=next_start + timedelta(hours=1)
     )
-    vm.server = _server(
-        lane,
-        metadata={
-            gpu_access.RESERVATION_KEY: mine.reservation_id,
-            gpu_access.USER_KEY: "alice",
-            gpu_access.EXPIRES_KEY: "1",
-            f"{gpu_access.KEY_PREFIX}0": ED25519,
-        },
-    )
-    await gpu_resident._revoke(mine, now)
-    assert vm.compute.calls[0][2] == [
-        gpu_access.RESERVATION_KEY,
-        gpu_access.USER_KEY,
-        gpu_access.EXPIRES_KEY,
-        f"{gpu_access.KEY_PREFIX}0",
-    ]
+    vm.reject_command = True
+    await gpu_resident._grant(first, NOW)
+    claimed = await base._read_reservation(first.reservation_id)
+    assert (claimed.status, claimed.instance_id) == ("waiting_capacity", lane.instance_id)
+    await gpu_resident.resident_tick(now=next_start)
+    pending = await base._read_reservation(first.reservation_id)
+    assert (pending.status, pending.resource_released_at) == ("completed", None)
+    assert (await base._read_reservation(successor.reservation_id)).status == "waiting_capacity"
+    vm.reject_command = False
+    vm.ssh_commands.clear()
+    await gpu_resident.resident_tick(now=next_start + timedelta(seconds=1))
+    assert [shlex.split(cmd)[6] for cmd, _ in vm.ssh_commands[1:]] == ["revoke", "grant"]
+    assert (await base._read_reservation(first.reservation_id)).resource_released_at is not None
+    assert (await base._read_reservation(successor.reservation_id)).status == "active"
 
 
 async def test_tick_withdraws_finished_access_before_issuing_the_next_on_one_vm(store, monkeypatch):
@@ -520,6 +648,7 @@ async def test_resident_vm_is_kept_running_but_never_replaced(store, vm, native,
     await _seed_mode(store)
     lane = await _seed_resident(store, status="starting")
     vm.server = _server(lane, status=native)
+    await gpu_resident_ssh.ensure_management_key(lane.domain_id)
     await gpu_resident._maintain_resident(lane, datetime.now(UTC))
     stored = await gpu_resident._read_resident(lane.resident_id)
     assert stored.status == expected_status
@@ -530,12 +659,148 @@ async def test_missing_resident_vm_is_reported_not_recreated(store, vm, monkeypa
     lane = await _seed_resident(store, status="ready")
 
     def gone(conn, server_id):
-        raise RuntimeError("404")
+        raise ResourceNotFound("server gone")
 
     monkeypatch.setattr(gpu_resident.nova, "get_server", gone)
     await gpu_resident._maintain_resident(lane, datetime.now(UTC))
     stored = await gpu_resident._read_resident(lane.resident_id)
     assert (stored.status, stored.last_error_code) == ("error", "gpu_resident_instance_missing")
+
+
+@pytest.fixture
+def registry(vm, monkeypatch):
+    @asynccontextmanager
+    async def operator():
+        yield object()
+
+    @asynccontextmanager
+    async def graph_lock(_operator):
+        yield SimpleNamespace(assert_owned=AsyncMock())
+
+    monkeypatch.setattr(gpu_resident.compute_pools, "_operator", operator)
+    monkeypatch.setattr(gpu_resident.identity_roles, "_graph_lock", graph_lock)
+    monkeypatch.setattr(gpu_resident, "_create_trust", AsyncMock(return_value="new-trust"))
+    monkeypatch.setattr(gpu_resident, "_delete_trust", AsyncMock())
+    vm.server = SimpleNamespace(
+        name="Native VM",
+        project_id=PROJECT,
+        status="ACTIVE",
+        flavor_id=None,
+        flavor_name="h100",
+        _flavor_snapshot={"vcpus": 8, "ram": 32768, "disk": 50, "extra_specs": {"pci_passthrough:alias": "h100:1"}},
+    )
+    return vm
+
+
+def _link_request(**fields):
+    return GpuResidentInstanceRequest(name="Linked lane", management="linked", instance_id="srv-link", **fields)
+
+
+@pytest.mark.parametrize(
+    ("case", "code"),
+    [
+        ("missing", "gpu_resident_instance_not_found"),
+        ("other_project", "gpu_resident_instance_not_found"),
+        ("non_gpu", "gpu_resident_instance_not_gpu"),
+        ("duplicate", "gpu_resident_instance_already_linked"),
+    ],
+)
+async def test_link_rejects_ineligible_instance(store, registry, monkeypatch, case, code):
+    await _seed_mode(store)
+    if case == "missing":
+
+        def missing(*_):
+            raise ResourceNotFound("missing")
+
+        monkeypatch.setattr(gpu_resident.nova, "get_server", missing)
+    elif case == "other_project":
+        registry.server.project_id = "different-project"
+    elif case == "non_gpu":
+        monkeypatch.setattr(
+            base,
+            "_profile_for_flavor",
+            AsyncMock(side_effect=HTTPException(422, "gpu_reservation_requires_one_approved_gpu_profile")),
+        )
+    else:
+        await _seed_resident(store, management="linked", instance_id="srv-link")
+    with pytest.raises(HTTPException) as error:
+        await gpu_resident.add_resident(object(), TOKEN, _link_request())
+    assert (error.value.status_code, error.value.detail) == (409 if case == "duplicate" else 422, code)
+    if case != "duplicate":
+        gpu_resident._delete_trust.assert_awaited_once_with("new-trust")
+
+
+async def test_link_uses_trust_and_embedded_flavor_and_never_mutates_nova(store, registry, monkeypatch):
+    await _seed_mode(store)
+    profile = AsyncMock(return_value=(None, None, {"name": "h100"}, "CUSTOM_GPU", 1, "a" * 64, 2, 2))
+    monkeypatch.setattr(base, "_profile_for_flavor", profile)
+    resolve = AsyncMock(return_value=None)
+    monkeypatch.setattr(gpu_access, "linked_ssh_address", resolve)
+    allocate = AsyncMock()
+    monkeypatch.setattr(gpu_access, "ensure_floating_ip", allocate)
+    delete = AsyncMock()
+    monkeypatch.setattr(gpu_resident.nova, "delete_server", delete)
+    request = _link_request(ssh_user="vm_admin")
+    result = await gpu_resident.add_resident(object(), TOKEN, request)
+    assert registry.opened == 1
+    flavor = profile.await_args.kwargs["native_flavor"]
+    assert (flavor.id, flavor.extra_specs) == ("", {"pci_passthrough:alias": "h100:1"})
+    assert (result["instance_name"], result["management"], result["ssh_user"], result["status"]) == (
+        "Native VM",
+        "linked",
+        "vm_admin",
+        "starting",
+    )
+    assert await gpu_resident.add_resident(object(), TOKEN, request) == result
+    resident_id = result["resident_id"]
+    registry.server.status = "SHUTOFF"
+    await gpu_resident.resident_tick(now=NOW)
+    lane = await gpu_resident._read_resident(resident_id)
+    assert (lane.status, lane.last_error_code) == ("starting", "gpu_resident_instance_not_active")
+    resolve.assert_not_awaited()
+    registry.server.status = "ACTIVE"
+    await gpu_resident.resident_tick(now=NOW)
+    lane = await gpu_resident._read_resident(resident_id)
+    assert (lane.status, lane.last_error_code) == ("starting", "gpu_resident_no_reachable_address")
+    resolve.return_value = "203.0.113.8"
+    await gpu_resident.resident_tick(now=NOW)
+    lane = await gpu_resident._read_resident(resident_id)
+    assert (lane.status, lane.floating_ip) == ("ready", "203.0.113.8")
+    await gpu_resident.remove_resident(TOKEN, resident_id)
+    opened = registry.opened
+    await gpu_resident.resident_tick(now=NOW)
+    assert await gpu_resident._read_resident(resident_id) is None
+    assert registry.opened == opened and not registry.started
+    allocate.assert_not_awaited()
+    delete.assert_not_awaited()
+    gpu_resident._delete_trust.assert_awaited_once_with("new-trust")
+
+
+async def test_managed_provision_passes_domain_cloud_config_and_waits_for_ssh(store, registry, monkeypatch):
+    from app.api.compute import instances
+    from app.services import flavor_eligibility, instance_orchestration
+
+    await _seed_mode(store)
+    monkeypatch.setattr(
+        base,
+        "_profile_for_flavor",
+        AsyncMock(return_value=(None, None, {"name": "h100"}, "CUSTOM_GPU", 1, "a" * 64, 2, 2)),
+    )
+    monkeypatch.setattr(instance_orchestration, "resolve_availability_zones", AsyncMock(return_value=("", "")))
+    monkeypatch.setattr(flavor_eligibility, "require_flavor_eligible", AsyncMock())
+    create = AsyncMock(return_value={"id": "native-instance"})
+    monkeypatch.setattr(instances, "create_instance_for_gpu_reservation", create)
+    request = GpuResidentInstanceRequest(name="Managed lane", image_id="image-1", flavor_id="flavor-1")
+    await gpu_resident.add_resident(object(), TOKEN, request)
+    await gpu_resident.resident_tick(now=NOW)
+    (creation, *_), kw = create.call_args
+    account = gpu_resident_ssh.management_account(DOMAIN)
+    public_key = await gpu_resident_ssh.ensure_management_key(DOMAIN)
+    assert yaml.safe_load(creation.userdata)["users"][1]["ssh_authorized_keys"] == [public_key]
+    assert yaml.safe_load(creation.userdata)["users"][1]["name"] == account
+    assert "afterglow-access-agent" not in creation.userdata
+    lane = await gpu_resident._read_resident(kw["resident_id"])
+    assert (lane.status, lane.ssh_user, lane.instance_id) == ("starting", account, "native-instance")
 
 
 def test_ssh_command_is_visible_only_to_the_reservation_owner():

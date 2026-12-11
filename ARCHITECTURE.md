@@ -166,6 +166,8 @@ Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사�
 
 Afterglow 1.37.6은 patch release다. 생성 직전 사용 기간 재확인(`require_creation_schedule_current`)이 `source == "created"`만 허용해, 예약·상주 GPU 생성 경로가 같은 요청 안에서 `source`를 `gpu-reservation`으로 바꾼 메타데이터를 422로 거부하고 VM을 롤백했다. 이제 `created`와 `gpu-reservation`을 생성 출처로 허용하고 `adopted` 등은 계속 거부한다. 스키마 변경은 없다.
 
+Afterglow 1.39.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova metadata 에이전트에서 도메인별 관리 계정·키를 쓰는 SSH push로 바꾸고, 관리 모드(`managed`/`linked`)를 추가한다. 추가형 migration 117이 필요하다.
+
 Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
 
 Afterglow 1.38.0은 minor release다. 채팅 설정의 개인 API 키와 서비스 키, 관리자 사용자 통계의 서비스 키 행이 Lumen 0.6.28의 `created_domain_id`/`created_domain_name`(키 발급 당시 활성 프로젝트의 도메인, 모르면 null)을 표시한다. 표시 전용이며 키 소유·청구·인가 경계와 BFF 구조는 바뀌지 않는다.
@@ -784,9 +786,15 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
 
-상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 시작 시각에 worker가 먼저 끝난 예약의 grant를 회수한 뒤 다음 grant를 Nova server metadata(`afterglow_access_*`, 값 255자 이하로 chunk)로 게시한다. 회수는 metadata의 예약 ID가 일치할 때만 지워 후속 grant를 지우지 않는다. 실행 중인 프로세스는 종료하지 않는다.
+상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 실행 중인 프로세스는 종료하지 않는다.
 
-VM 안에서는 cloud-init **script part**가 설치한 소형 에이전트(systemd timer 30초)가 link-local metadata만 읽는다. 에이전트는 Afterglow credential을 갖지 않으며, 만료 시각을 스스로 강제하고 metadata 서비스에 닿지 않아도 만료 후 키를 제거한다. 자신이 만든 계정만 관리하고 기존 계정·시스템 계정·예약 사용자 이름은 거부한다. 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: metadata 서비스가 없는 이미지는 접근 에이전트를 쓸 수 없고 Windows 이미지는 지원하지 않는다.
+**상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_ssh.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키 한 줄만(`expiry-time` 옵션 포함) 사용자 권한으로 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 그 사용자의 `authorized_keys`를 비우고(키만, 프로세스·홈 유지) 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
+
+관리 접속은 **도메인마다 분리된** Ed25519 키쌍(migration `117` `gpu_resident_management_keys`, PK `domain_id`, 개인 키는 `k3s_crypto` 키로 AES-GCM 암호화하고 연관 데이터에 도메인 ID를 넣어 다른 도메인 행으로 바꿔치기할 수 없다)과 도메인별 관리 계정 `agm_` + `sha256(domain_id)` 앞 10자리를 쓴다. 키는 매니저가 처음 조회하거나 추가할 때 만들어지고, 상주 인스턴스 행의 `domain_id`로만 조회한다. 매니저 `settings` 응답에 `management_public_key`와 `management_account`가 나가며 개인 키는 어떤 응답에도 나가지 않는다. 첫 접속에서 받은 호스트 키를 `ssh_host_key`에 고정(TOFU)하고 이후 달라지면 `gpu_resident_host_key_mismatch`로 멈춘다. 상주 인스턴스는 `sudo -n true` 확인이 성공해야 `ready`가 되고, 실패하면 `starting`/`gpu_resident_management_ssh_unavailable`이다.
+
+**관리 모드(`management`).** `managed`: Afterglow가 VM을 만들고(Keystone trust), `config_drive=True`와 cloud-config로 도메인 관리 계정(비밀번호 잠금, `NOPASSWD` sudo)과 관리 공개 키를 넣는다. 제거하면 VM과 Afterglow가 만든 floating IP를 지운다. `linked`: 같은 도메인 프로젝트에 이미 있는 OpenStack 인스턴스를 연결해 스케줄러만 돌린다. 추가할 때 trust 연결로 서버 존재·프로젝트·GPU flavor(서버에 내장된 flavor 스냅샷 기준)·중복 연결을 확인하고, 이후 Afterglow는 VM을 만들거나 켜거나 끄거나 지우지 않고 floating IP도 만들지 않는다(주소는 기존 floating IP, 없으면 외부 네트워크 고정 IP, 둘 다 없으면 `gpu_resident_no_reachable_address`). 제거는 연결만 해제한다. 매니저는 인스턴스에 `management_account` 계정을 만들고 비밀번호 없는 sudo와 관리 공개 키를 넣어야 한다. 기존 행은 migration 117에서 `management='managed'`, `ssh_user`=도메인 관리 계정으로 채워지며, 그 전에 만든 VM에는 관리 계정이 없으므로 다시 만들어야 한다.
+
+비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
 
 `/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
 
@@ -2439,9 +2447,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d5e97a076eb7f82ecac63d197b80f93659aac4bd867272e63ac543fc07e4debe",
-  "reviewed_at": "2026-12-11T11:29:19Z",
-  "summary": "Merge origin/dev 1.38.2 with browser session sliding refresh + cookie refresh origin guard; no schema change"
+  "source_sha256": "4ce4dba6f05c5d33d0a0a9eea77805ee98b0eb07c3740e26c471cd7c79f80555",
+  "reviewed_at": "2026-12-11T13:29:40Z",
+  "summary": "Afterglow 1.39.0: resident SSH push with per-domain management account/key, managed/linked modes, migration 117"
 }
 ```
 <!-- architecture-review:end -->
