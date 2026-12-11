@@ -204,7 +204,8 @@ def require_creation_schedule_current(metadata: Mapping, *, now: datetime | None
     schedule = parse_schedule({"id": "pending-instance", "metadata": metadata})
     if schedule is None:
         return
-    if schedule.state != "active" or schedule.source != "created":
+    # The worker-owned GPU paths label their schedule "gpu-reservation" before this check; it is still a creation.
+    if schedule.state != "active" or schedule.source not in {"created", "gpu-reservation"}:
         raise HTTPException(422, "Instance creation requires its original active creation schedule")
     if aware_timestamp(schedule.expires_at) <= _clock(now):
         raise HTTPException(422, "Usage schedule expired while preparing creation; select a future expiry")

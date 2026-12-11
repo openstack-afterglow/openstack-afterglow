@@ -901,3 +901,16 @@ def test_resident_usage_schedule_writes_metadata_the_scheduler_can_read():
         gpu_resident.RESIDENT_USAGE_REASON,
         "gpu-reservation",
     )
+
+
+def test_worker_gpu_creation_schedule_passes_the_pre_create_check_but_adopted_does_not():
+    from app.services import instance_usage
+
+    flavor = SimpleNamespace(id="flavor-1", extra_specs={})
+    metadata, _ = instance_usage.prepare_user_creation(flavor, gpu_resident._resident_usage_schedule())
+    metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    instance_usage.require_creation_schedule_current(metadata)
+    metadata[instance_usage.METADATA_PREFIX + "source"] = "adopted"
+    with pytest.raises(HTTPException) as caught:
+        instance_usage.require_creation_schedule_current(metadata)
+    assert caught.value.status_code == 422

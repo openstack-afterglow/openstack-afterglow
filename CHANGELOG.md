@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+## [1.37.6] - 2026-12-11 (UTC)
+
+### Fixed
+
+- GPU 예약: 예약·상주 GPU 인스턴스를 만들 때 생성 직전 사용 기간 확인이 `gpu-reservation` 출처를 거부해(422) VM이 롤백되던 문제를 고쳤습니다. 대기 중인 상주 인스턴스는 worker가 다시 시도해 만들어집니다.
+- GPU reservations: the pre-create usage-schedule check rejected the worker's `gpu-reservation` source (422), so reserved and resident GPU VMs were rolled back. Waiting residents are retried and created.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration 없음. / No Afterglow migration.
+
 ## [1.37.5] - 2026-12-11 (UTC)
 
 ### Fixed

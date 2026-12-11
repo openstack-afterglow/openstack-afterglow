@@ -164,6 +164,8 @@ Afterglow 1.37.2는 patch release다. 상주 GPU 인스턴스의 worker 작업�
 
 Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사용량을 개인 API 키 사용량(소유자 지갑 부담)과 도메인 미기록으로 나누고, 사용자 통계가 사용한 개인 API 키와 웹/API 요청 수를 보여 주며, 채팅 통계의 모델별 사용량을 상위 10개 우선·전체 보기로 바꾸고 사용자별 표를 없앤다. Lumen 0.6.26(`unattributed`, `api_keys`, 서비스 신원 이름 조회)에 의존하므로 Lumen을 먼저 배포해야 하며 SQL migration과 BFF 구조 변경은 없다.
 
+Afterglow 1.37.6은 patch release다. 생성 직전 사용 기간 재확인(`require_creation_schedule_current`)이 `source == "created"`만 허용해, 예약·상주 GPU 생성 경로가 같은 요청 안에서 `source`를 `gpu-reservation`으로 바꾼 메타데이터를 422로 거부하고 VM을 롤백했다. 이제 `created`와 `gpu-reservation`을 생성 출처로 허용하고 `adopted` 등은 계속 거부한다. 스키마 변경은 없다.
+
 Afterglow 1.37.5는 patch release다. 상주 GPU 인스턴스 생성 시 worker가 쓰는 경고 전용 사용 기간(`expiry_action=warn`, `model_construct`로 검증을 건너뜀)의 사유를 `None` 대신 고정 문구로 채운다. `None`이 Nova 메타데이터로 들어가 `parse_schedule`이 409를 돌려주고 생성 경로가 VM을 롤백해 상주 인스턴스가 `unknown`에 머물렀다. 스키마 변경은 없다.
 
 Afterglow 1.37.4는 patch release다. 도메인 통계의 개인 API 키 사용량(도메인 없음) 카드가 `user-usage`(period, sort=requests, limit=100)에서 개인 키를 쓴 사용자(`api_keys`의 `key_kind != service`)를 골라 이름·이메일·키 이름·요청 수를 보여 준다. 개인 키 사용은 소유자 개인 지갑 부담이므로 도메인 풀 귀속은 바꾸지 않는다. 1.37.3(태그만 발행, 운영 미배포)을 포함하며 Lumen 0.6.26에 의존한다. SQL migration과 BFF 구조 변경은 없다.
@@ -2432,9 +2434,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ba19728909e69f1caf7790b9ee774edd46b79e0eedbb40e0046b6c901c4da0d2",
-  "reviewed_at": "2026-12-11T08:19:54Z",
-  "summary": "Afterglow 1.37.5: resident warn-only usage schedule reason fixed (was None, caused create rollback); no schema change"
+  "source_sha256": "53d071465241b82f2d55c33624c599f58a5e0ba24b027c851a7c110d5f636055",
+  "reviewed_at": "2026-12-11T09:30:14Z",
+  "summary": "Afterglow 1.37.6: pre-create usage schedule check accepts gpu-reservation source; no schema change"
 }
 ```
 <!-- architecture-review:end -->
