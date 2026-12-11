@@ -2451,9 +2451,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "aba9e4824cd6b2b737457d7e83eb430a4d2f03a5ba74015bf297d499f9d51bd7",
-  "reviewed_at": "2026-12-11T14:04:29Z",
-  "summary": "1.39.1: stale-while-revalidate for shared admin snapshots (hypervisors, gpu-hosts) renewed on the service connection; staged admin overview loading."
+  "source_sha256": "218b95ae5c5218fc5f643d718235e41ee7e77d2f5fc6843348096f2a1124ba05",
+  "reviewed_at": "2026-12-11T14:16:55Z",
+  "summary": "Backend test suite defaults FRONTEND_BASE_URL to the ASGI test host so the cookie refresh origin guard is exercised without a developer afterglow.conf; test-only, no runtime change"
 }
 ```
 <!-- architecture-review:end -->
