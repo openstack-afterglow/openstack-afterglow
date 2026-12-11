@@ -2462,9 +2462,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cfbcb7274a00af1d84870530b9c1629f3f2234249f36f8242b1bcae56d652d18",
-  "reviewed_at": "2026-12-11T17:03:49Z",
-  "summary": "Auth store: register focus/visibility marker renewal only where window/document listeners exist (test stubs)."
+  "source_sha256": "db677dbb51851cf69623143ab117b6045b145db24d63cf99cd25799fa57b9bb7",
+  "reviewed_at": "2026-12-11T17:11:00Z",
+  "summary": "Restored the root layout mockupClientReady assignment that the previous console/popup commit removed; it gates the client login redirect and mock-profile entry. Added a root-layout guard test. No structure change."
 }
 ```
 <!-- architecture-review:end -->

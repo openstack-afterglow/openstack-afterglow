@@ -361,6 +361,7 @@
 		// A console-log popup may lack the SSR marker while its opener still holds a live session.
 		const allowPeerWithoutMarker = /^\/dashboard\/compute\/instances\/[^/]+\/console-log$/.test(location.pathname);
 		if (!clientMockProfile) void restoreBrowserSession({ allowPeerWithoutMarker });
+		mockupClientReady = true;
 		experienceBootstrapSuppressed = false;
 		experienceCollector?.syncOwner();
 		experienceCollector?.navigate(get(page).route.id);
