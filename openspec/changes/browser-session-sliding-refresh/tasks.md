@@ -7,4 +7,4 @@
 - [x] Share the browser session across tabs (BroadcastChannel, Web Lock, restore on load).
 - [x] Update the backend pytest and frontend vitest coverage for cookie refresh, sliding expiry, cap, and tab sync.
 - [x] Update ARCHITECTURE, security, deployment, and auth API docs.
-- [ ] Native Keystone `fernet_token_expiry` 30-day rollout (separate operator approval).
+- [ ] Native Keystone 30-day token expiration and Fernet key retention rollout (separate operator approval).

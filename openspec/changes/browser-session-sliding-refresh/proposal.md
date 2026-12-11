@@ -20,4 +20,4 @@ Users were signed out unexpectedly. The browser kept both JWTs in tab-local sess
 
 - Backend auth endpoints, session store rotation script, settings defaults, and the example, Helm, Kolla, and K8s configs.
 - The frontend refresh coordinator, auth store, and layout route guard.
-- Existing sessions have no cookie and need one re-login after deployment. Holding 30 days requires the native Keystone `fernet_token_expiry` rollout, which needs separate approval.
+- Existing sessions have no cookie and need one re-login after deployment. Holding 30 days requires a native Keystone 30-day token expiration and Fernet key retention rollout, which needs separate approval.
