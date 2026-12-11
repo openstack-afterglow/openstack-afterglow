@@ -568,7 +568,7 @@ afterglow.openstack.conf  ← OpenStack 자격증명 오버라이드 (선택)
 
 Source 기본 `[session] jwt_access_ttl=3600`, `jwt_refresh_ttl=604800`, `timeout_seconds=2592000`은 access 1시간, refresh 미사용 허용 7일, 최초 로그인부터 절대 최대 30일입니다. Refresh·scope 전환은 refresh 만료를 지금부터 다시 7일로 연장하지만 30일 절대 수명과 native 만료는 넘지 않습니다. 더 짧은 명시 정책은 유지하며 backend는 절대 수명을 30일로 제한합니다. 기존 private TOML/환경의 override(예: `timeout_seconds=604800` 또는 3600)는 새 기본값으로 자동 대체되지 않습니다.
 
-Refresh JWT는 HttpOnly `afterglow_refresh` cookie(Path `/api/v1/auth`, SameSite=Strict)로만 전달됩니다. Frontend와 API가 다른 site이면 cookie가 전송되지 않으므로 같은 host(포트만 다름) 또는 first-party reverse proxy를 사용하고 `cors_origins`에 frontend origin을 둡니다. HTTPS 운영(`AFTERGLOW_ENV=production` 또는 https `public_api_base`)에서는 Secure로 발급합니다. 이 변경을 배포한 직후 기존 브라우저 세션은 cookie가 없으므로 access 만료 시 한 번 재로그인합니다.
+Refresh JWT는 HttpOnly `afterglow_refresh` cookie(Path `/api/v1/auth`, SameSite=Strict)로만 전달됩니다. Frontend와 API가 다른 site이면 cookie가 전송되지 않으므로 같은 host(포트만 다름) 또는 first-party reverse proxy를 사용하고 `cors_origins`에 frontend origin을 둡니다. `/auth/refresh`는 `frontend_base_url`과 정확히 같은 Origin만 받으므로 이 값이 실제 브라우저 origin과 일치해야 합니다. HTTPS 운영(`AFTERGLOW_ENV=production` 또는 https `public_api_base`)에서는 Secure로 발급합니다. 이 변경을 배포한 직후 기존 브라우저 세션은 cookie가 없으므로 access 만료 시 한 번 재로그인합니다.
 
 2026-10-31 사용자는 native 7일 정책 동시 적용을 승인했습니다. 30일 native 정책은 별도 승인 대상입니다. **현재 source 수정은 운영 적용 완료가 아닙니다.** Protected `/etc/kolla/config/afterglow/backend/afterglow.conf`의 관련 값만 조정하고 나머지 설정·비밀을 보존합니다.
 

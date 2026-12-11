@@ -18,6 +18,10 @@ The backend SHALL deliver the refresh JWT only as the `afterglow_refresh` cookie
 - **WHEN** `/api/v1/auth/refresh` is called without the cookie
 - **THEN** it returns 401
 
+#### Scenario: Foreign origin
+- **WHEN** the cookie refresh comes from an Origin other than `frontend_base_url` or a cross-site fetch
+- **THEN** it is rejected (403 or 503) without consuming or rotating the session
+
 #### Scenario: Logout
 - **WHEN** logout or logout-all succeeds
 - **THEN** the response deletes the cookie

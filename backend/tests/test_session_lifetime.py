@@ -180,6 +180,8 @@ def browser_clock(security_client, monkeypatch):
             "jwt_refresh_ttl": SEVEN_DAYS,
             "session_timeout_seconds": THIRTY_DAYS,
             "public_api_base": "",
+            # Same host as the test client (http://test), as in a same-host deployment.
+            "frontend_base_url": "http://test:3080",
         }
     )
     for module in (auth, deps, domain_auth, jwt_service):
@@ -271,3 +273,49 @@ async def test_logout_clears_refresh_cookie(security_client, browser_clock, path
     assert cleared["path"] == "/api/v1/auth"
     assert cleared["max-age"] == "0"
     assert security_client.cookies.get("afterglow_refresh") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("headers", "status", "code"),
+    [
+        ({"Origin": "http://sibling.test:3080", "Sec-Fetch-Site": "same-site"}, 403, "origin_mismatch"),
+        ({"Origin": "http://test:4000", "Sec-Fetch-Site": "same-site"}, 403, "origin_mismatch"),
+        ({"Sec-Fetch-Site": "cross-site"}, 503, "cross_site_callback_unsupported"),
+    ],
+    ids=["sibling-host", "other-port", "cross-site"],
+)
+async def test_cookie_refresh_rejects_foreign_browser_origins_without_rotating(
+    security_client, browser_clock, headers, status, code
+):
+    login = await _password_login(security_client)
+    original = login.cookies["afterglow_refresh"]
+
+    rejected = await security_client.post("/api/v1/auth/refresh", headers=headers)
+    assert (rejected.status_code, rejected.json()["code"]) == (status, code), rejected.text
+    assert "token" not in rejected.json()
+    assert "set-cookie" not in rejected.headers
+
+    # The rejected request did not consume the session: the real frontend still rotates it.
+    browser_clock(60)
+    rotated = await security_client.post("/api/v1/auth/refresh", headers={"Origin": "http://test:3080"})
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.cookies["afterglow_refresh"] != original
+
+
+@pytest.mark.asyncio
+async def test_split_host_cookie_refresh_requires_exact_origin_and_same_site_fetch(security_client, browser_clock):
+    auth.get_settings().frontend_base_url = "http://app.test:3080"
+    await _password_login(security_client)
+
+    missing = await security_client.post("/api/v1/auth/refresh")
+    assert missing.status_code == 503
+    assert missing.json()["code"] == "cross_site_callback_unsupported"
+    no_metadata = await security_client.post("/api/v1/auth/refresh", headers={"Origin": "http://app.test:3080"})
+    assert no_metadata.status_code == 503
+
+    browser_clock(60)
+    allowed = await security_client.post(
+        "/api/v1/auth/refresh", headers={"Origin": "http://app.test:3080", "Sec-Fetch-Site": "same-site"}
+    )
+    assert allowed.status_code == 200, allowed.text

@@ -35,7 +35,12 @@ from app.services import (
 )
 from app.services import activity as activity_svc
 from app.services.cache import cached_call, ttl_fast, ttl_normal, ttl_static
-from app.services.domain_auth import DomainAuthError, cookie_secure, domain_auth_error_response
+from app.services.domain_auth import (
+    DomainAuthError,
+    cookie_secure,
+    domain_auth_error_response,
+    require_same_site_browser,
+)
 from app.services.domain_scope import (
     assert_domain_resource,
     assert_project_domain,
@@ -750,6 +755,12 @@ async def logout(response: Response, token_info: dict = Depends(get_token_info))
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit("30/minute")
 async def refresh_token(request: Request, response: Response):
+    # The cookie alone authenticates, so only the configured frontend may spend it:
+    # a sibling host or another CORS origin must not rotate (and orphan) the session.
+    try:
+        require_same_site_browser(request)
+    except DomainAuthError as exc:
+        return domain_auth_error_response(exc)
     credential = request.cookies.get(REFRESH_COOKIE, "")
     if not credential:
         raise HTTPException(status_code=401, detail="유효하지 않은 refresh 토큰")

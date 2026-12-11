@@ -315,7 +315,7 @@ Access 만료로 logout/logout-all이 dependency401을 반환하면 기존 동�
 `afterglow_refresh` cookie의 refresh JWT로 새 access/refresh JWT 쌍을 발급합니다(**토큰 회전**). Access 기본 수명은 1시간이고 refresh는 사용할 때마다 다시 7일로 연장되며, 최초 로그인 기준 전체 세션은 최대 30일입니다. 더 짧은 운영 정책·native Keystone 만료는 넘기지 않습니다.
 
 기존 refresh JTI는 삭제되므로 이전 access는401입니다. 다만 rotation과 **같은 Redis Lua commit**에 보관한 최대30초 receipt로 응답 유실·동시 refresh를 복구합니다. 정확한 후속 세션·가족·scope·출처·수명과 현재 native/provider 정책을 다시 검증한 경우에만 동일 token 응답을 재전달하며 추가 발급은 하지 않습니다. Logout·blacklist·scope 변경·추가 rotation·receipt/원래 token 만료 후에는401입니다. 임의 세션 alias를 인증에 사용하는 것이 아니며, failover가 확정 쓰기 자체를 잃으면 복구를 보장하지 않습니다.
-비율 제한: **30회/분**. 이 엔드포인트는 Authorization 헤더나 본문이 아니라 HttpOnly `afterglow_refresh` cookie로 인증합니다. 요청 본문은 없으며 cookie가 없으면 `401`입니다. 브라우저는 `credentials: "include"`로 호출하고 같은 브라우저의 탭은 Web Lock으로 회전을 직렬화합니다.
+비율 제한: **30회/분**. 이 엔드포인트는 Authorization 헤더나 본문이 아니라 HttpOnly `afterglow_refresh` cookie로 인증합니다. 요청 본문은 없으며 cookie가 없으면 `401`입니다. Cookie만으로 인증하므로 설정된 `frontend_base_url`과 정확히 같은 Origin만 허용합니다. 다른 Origin(형제 host·다른 포트·다른 CORS origin)은 `403 origin_mismatch`, `Sec-Fetch-Site: cross-site` 또는 frontend·API가 다른 host인데 same-site Fetch Metadata가 없으면 `503 cross_site_callback_unsupported`이며 세션을 소비하지 않습니다. 브라우저는 `credentials: "include"`로 호출하고 같은 브라우저의 탭은 Web Lock으로 회전을 직렬화합니다.
 
 ### 응답 (200 OK)
 

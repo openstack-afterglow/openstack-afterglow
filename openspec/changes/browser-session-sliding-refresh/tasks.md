@@ -2,6 +2,7 @@
 
 - [x] Slide refresh expiry on every issue; keep the 30-day absolute cap and native expiry bound.
 - [x] Move the refresh JWT to an HttpOnly cookie on all token-issuing endpoints; clear it on logout.
+- [x] Accept cookie refresh only from the exact configured frontend Origin with same-site Fetch Metadata.
 - [x] Raise `session_timeout_seconds` default and clamp to 30 days in settings, examples, Helm, Kolla, and the K8s generator.
 - [x] Share the browser session across tabs (BroadcastChannel, Web Lock, restore on load).
 - [x] Update the backend pytest and frontend vitest coverage for cookie refresh, sliding expiry, cap, and tab sync.
