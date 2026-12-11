@@ -36,6 +36,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); auth.set(initial); authReady.set(false); logoutInProgress.set(false); projectSwitching.set(false); initLocale('ko'); vi.unstubAllGlobals(); });
 
+const secondary = ['/api/v1/admin/overview/domains', '/api/v1/admin/identity/summary', '/api/v1/admin/events?limit=5'];
+function requested(path: string) { return mocks.get.mock.calls.filter(([called]) => called === path).length; }
+
 describe('administrator overview response ownership', () => {
 	it('loads domain totals and never requests the old project quota monitor', async () => {
 		serve(Promise.resolve([row('Current domain')])); render(Page);
@@ -87,18 +90,39 @@ describe('administrator overview response ownership', () => {
 		expect(mocks.goto).not.toHaveBeenCalled();
 		expect(get(authReady)).toBe(false);
 		expect(screen.queryByText('Replacement session')).toBeNull();
-		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/admin/overview/domains')).toHaveLength(1);
+		expect(secondary.map(requested)).toEqual([0, 0, 0]);
 		authReady.set(true);
-		await waitFor(() => expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/admin/overview/domains')).toHaveLength(2));
+		await waitFor(() => expect(requested('/api/v1/admin/overview/domains')).toBe(1));
 		expect(await screen.findByText('Replacement session')).toBeTruthy();
 	});
 
-	it('rejects stale notification and identity snapshots after a new logical login with the same token', async () => {
-		const notifications = Promise.withResolvers<unknown>(); const identity = Promise.withResolvers<unknown>();
+	it('rejects a stale notifications snapshot after a new logical login and never starts that session\'s secondary reads', async () => {
+		const notifications = Promise.withResolvers<unknown>();
 		serve(Promise.resolve([row('Old session domain')]));
 		const implementation = mocks.get.getMockImplementation()!;
-		mocks.get.mockImplementation((path: string) => path.endsWith('/notifications') ? notifications.promise
-			: path.endsWith('/identity/summary') ? identity.promise : implementation(path));
+		mocks.get.mockImplementation((path: string) => path.endsWith('/notifications') ? notifications.promise : implementation(path));
+		render(Page); await waitFor(() => expect(requested('/api/v1/admin/notifications')).toBe(1));
+		expect(secondary.map(requested)).toEqual([0, 0, 0]);
+		serve(Promise.resolve([row('Current session domain')]));
+		auth.update(state => ({ ...state, sessionId: 'new-logical-login' }));
+		await flush();
+		expect(get(authReady)).toBe(false);
+		expect(secondary.map(requested)).toEqual([0, 0, 0]);
+		authReady.set(true);
+		await screen.findByText('Current session domain');
+		notifications.resolve({ notifications: [{ severity: 'critical', message: 'private', href: '/admin/users', target: 'old-user' }], total: 1 });
+		await flush();
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('link', { name: /Users/ })).toBeNull();
+		// Only the replacement session started the secondary reads.
+		expect(secondary.map(requested)).toEqual([1, 1, 1]);
+	});
+
+	it('rejects a stale identity snapshot after a new logical login with the same token', async () => {
+		const identity = Promise.withResolvers<unknown>();
+		serve(Promise.resolve([row('Old session domain')]));
+		const implementation = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => path.endsWith('/identity/summary') ? identity.promise : implementation(path));
 		render(Page); await screen.findByText('Old session domain');
 		serve(Promise.resolve([row('Current session domain')]));
 		auth.update(state => ({ ...state, sessionId: 'new-logical-login' }));
@@ -106,16 +130,37 @@ describe('administrator overview response ownership', () => {
 		expect(get(authReady)).toBe(false);
 		expect(screen.queryByText('Old session domain')).toBeNull();
 		expect(screen.queryByText('Current session domain')).toBeNull();
-		expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/admin/overview/domains')).toHaveLength(1);
+		expect(requested('/api/v1/admin/overview/domains')).toBe(1);
 		authReady.set(true);
-		await waitFor(() => expect(mocks.get.mock.calls.filter(([path]) => path === '/api/v1/admin/overview/domains')).toHaveLength(2));
+		await waitFor(() => expect(requested('/api/v1/admin/overview/domains')).toBe(2));
 		await screen.findByText('Current session domain');
-		notifications.resolve({ notifications: [{ severity: 'critical', message: 'private', href: '/admin/users', target: 'old-user' }], total: 1 });
 		identity.resolve({ user_count: 9876, project_count: 8765, role_count: 7654, group_count: 6543 });
 		await flush();
-		expect(screen.queryByRole('alert')).toBeNull();
-		expect(screen.queryByRole('link', { name: /Users/ })).toBeNull();
 		expect(screen.queryByText('9,876')).toBeNull();
+	});
+
+	it('sends the attention card first and the secondary panels only after it has settled', async () => {
+		const overview = Promise.withResolvers<unknown>();
+		serve(Promise.resolve([row('Staged domain')]));
+		const implementation = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/overview' ? overview.promise : implementation(path));
+		render(Page);
+		await waitFor(() => expect(requested('/api/v1/admin/overview')).toBe(1));
+		expect(requested('/api/v1/admin/notifications')).toBe(1);
+		await flush();
+		expect(secondary.map(requested)).toEqual([0, 0, 0]);
+		overview.resolve({});
+		await waitFor(() => expect(secondary.map(requested)).toEqual([1, 1, 1]));
+		expect(await screen.findByText('Staged domain')).toBeTruthy();
+	});
+
+	it('still loads the secondary panels when the attention card fails', async () => {
+		serve(Promise.resolve([row('Domain after a failed overview')]));
+		const implementation = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/overview' ? Promise.reject(new ApiError(500, 'overview unavailable')) : implementation(path));
+		render(Page);
+		expect(await screen.findByText('Domain after a failed overview')).toBeTruthy();
+		expect(secondary.map(requested)).toEqual([1, 1, 1]);
 	});
 
 	it('prevents an older refresh from replacing a newer summary and retains the last result on refresh failure', async () => {

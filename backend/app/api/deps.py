@@ -930,6 +930,43 @@ async def get_os_conn(
         await asyncio.to_thread(conn.close)
 
 
+async def _open_admin_project_connection() -> tuple[openstack.connection.Connection, str, str]:
+    """Open the service connection in the native admin project and verify that scope.
+
+    Returns ``(connection, authenticated_project_id, token)``. The caller owns closing it;
+    it is already closed here when the scope is not the administrator project.
+    """
+    conn = None
+    try:
+        conn = await asyncio.to_thread(keystone.get_admin_project_connection, shared_token=True)
+        access = await asyncio.to_thread(conn.session.auth.get_access, conn.session)
+        project_id = access.project_id
+        token = access.auth_token
+        # Keystone may omit this legacy marker (including for its admin
+        # project). AccessInfo supplies the native default True; an explicit
+        # false, null or non-boolean marker must still be rejected.
+        native_token = access._data.get("token", {})
+        if (
+            access.project_scoped is not True
+            or access.system_scoped is not False
+            or not isinstance(project_id, str)
+            or not project_id.strip()
+            or not isinstance(token, str)
+            or not token.strip()
+            or access.is_admin_project is not True
+            or native_token.get("is_admin_project", True) is not True
+            or not any(isinstance(role, str) and role.lower() == "admin" for role in access.role_names or [])
+        ):
+            raise HTTPException(status_code=503, detail="Native administrator project scope is invalid")
+        return conn, project_id, token
+    except BaseException as exc:
+        if conn is not None:
+            await asyncio.to_thread(conn.close)
+        if isinstance(exc, HTTPException) or not isinstance(exc, Exception):
+            raise
+        raise HTTPException(status_code=503, detail="Administrator provider connection is unavailable") from exc
+
+
 async def get_admin_os_conn(
     token_info: dict = Depends(require_admin),
 ) -> AsyncGenerator[openstack.connection.Connection, None]:
@@ -939,29 +976,9 @@ async def get_admin_os_conn(
     neither the caller's personal token nor a request-selected project supplies
     the provider credential. Logical workspace and actor metadata stay caller-owned.
     """
-    conn = None
+    conn, project_id, token = await _open_admin_project_connection()
     try:
         try:
-            conn = await asyncio.to_thread(keystone.get_admin_project_connection, shared_token=True)
-            access = await asyncio.to_thread(conn.session.auth.get_access, conn.session)
-            project_id = access.project_id
-            token = access.auth_token
-            # Keystone may omit this legacy marker (including for its admin
-            # project). AccessInfo supplies the native default True; an explicit
-            # false, null or non-boolean marker must still be rejected.
-            native_token = access._data.get("token", {})
-            if (
-                access.project_scoped is not True
-                or access.system_scoped is not False
-                or not isinstance(project_id, str)
-                or not project_id.strip()
-                or not isinstance(token, str)
-                or not token.strip()
-                or access.is_admin_project is not True
-                or native_token.get("is_admin_project", True) is not True
-                or not any(isinstance(role, str) and role.lower() == "admin" for role in access.role_names or [])
-            ):
-                raise HTTPException(status_code=503, detail="Native administrator project scope is invalid")
             conn._afterglow_token = token
             conn._afterglow_project_id = token_info["project_id"]
             conn._afterglow_authenticated_project_id = project_id
@@ -971,14 +988,25 @@ async def get_admin_os_conn(
             conn._afterglow_domain_name = token_info["domain_name"]
             conn._afterglow_identity_domain_id = token_info["identity_domain_id"]
             conn._afterglow_user_id = token_info.get("user_id", "")
-        except HTTPException:
-            raise
         except Exception as exc:
             raise HTTPException(status_code=503, detail="Administrator provider connection is unavailable") from exc
         yield conn
     finally:
-        if conn is not None:
-            await asyncio.to_thread(conn.close)
+        await asyncio.to_thread(conn.close)
+
+
+async def run_with_admin_connection(collect):
+    """Run a blocking ``collect(conn)`` on its own verified admin-project connection, with no request.
+
+    For renewing a snapshot that is the same for every administrator, after the request that
+    prompted it has ended. The connection carries no caller identity attributes, so only
+    collectors that use the provider APIs alone may be run this way.
+    """
+    conn, _project_id, _token = await _open_admin_project_connection()
+    try:
+        return await asyncio.to_thread(collect, conn)
+    finally:
+        await asyncio.to_thread(conn.close)
 
 
 async def get_os_conn_write(

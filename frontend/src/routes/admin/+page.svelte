@@ -112,21 +112,29 @@
 		const request = ++overviewRequest;
 		const current = () => owner.current() && request === overviewRequest;
 		overviewLoading = true;
-		api.get<Overview>('/api/v1/admin/overview', owner.token, owner.projectId)
-			.then(result => { if (current()) { overview = result; error = ''; } })
-			.catch(reason => {
-				if (!current()) return;
-				if (reason instanceof ApiError && reason.status === 403) { void goto('/dashboard'); return; }
-				error = reason instanceof ApiError ? t('overview.page.queryFailed', { message: reason.message }) : t('overview.page.serverError');
-			})
-			.finally(() => { if (current()) overviewLoading = false; });
-		loadDomainUsage();
-		api.get<{ notifications: Notification[] }>('/api/v1/admin/notifications', owner.token, owner.projectId)
-			.then(result => { if (current()) { notifications = result.notifications; notificationsError = false; } }).catch(() => { if (current()) notificationsError = true; });
-		api.get<IdentitySummary>('/api/v1/admin/identity/summary', owner.token, owner.projectId)
-			.then(result => { if (current()) { identitySummary = result; identityError = false; } }).catch(() => { if (current()) identityError = true; });
-		api.get<RecentEvent[]>('/api/v1/admin/events?limit=5', owner.token, owner.projectId)
-			.then(result => { if (current()) { recentEvents = result; eventsError = false; } }).catch(() => { if (current()) eventsError = true; });
+		// Every request resolves the caller's authority against Keystone, which is the shared bottleneck:
+		// sending all five reads together makes each of them wait for the others. The attention card
+		// (overview, notifications) goes first; the domain, identity and event panels follow once it settled.
+		const attention = [
+			api.get<Overview>('/api/v1/admin/overview', owner.token, owner.projectId)
+				.then(result => { if (current()) { overview = result; error = ''; } })
+				.catch(reason => {
+					if (!current()) return;
+					if (reason instanceof ApiError && reason.status === 403) { void goto('/dashboard'); return; }
+					error = reason instanceof ApiError ? t('overview.page.queryFailed', { message: reason.message }) : t('overview.page.serverError');
+				})
+				.finally(() => { if (current()) overviewLoading = false; }),
+			api.get<{ notifications: Notification[] }>('/api/v1/admin/notifications', owner.token, owner.projectId)
+				.then(result => { if (current()) { notifications = result.notifications; notificationsError = false; } }).catch(() => { if (current()) notificationsError = true; }),
+		];
+		void Promise.allSettled(attention).then(() => {
+			if (!current()) return;
+			loadDomainUsage();
+			api.get<IdentitySummary>('/api/v1/admin/identity/summary', owner.token, owner.projectId)
+				.then(result => { if (current()) { identitySummary = result; identityError = false; } }).catch(() => { if (current()) identityError = true; });
+			api.get<RecentEvent[]>('/api/v1/admin/events?limit=5', owner.token, owner.projectId)
+				.then(result => { if (current()) { recentEvents = result; eventsError = false; } }).catch(() => { if (current()) eventsError = true; });
+		});
 	}
 
 	onMount(() => {
