@@ -203,7 +203,6 @@ describe('WizardStep5Config cloud-init library', () => {
 		}));
 		auth.set({
 			token: 'test-token',
-			refreshToken: null,
 			accessExpiresAt: null,
 			userId: 'user-a',
 			username: 'user-a',
@@ -269,7 +268,6 @@ describe('WizardStep5Config GitHub SSH verification', () => {
 		wizard.update(w => ({ ...w, bootSource: 'image', imageId: 'image-a', sshAccessMode: 'github' }));
 		auth.set({
 			token: 'test-token',
-			refreshToken: null,
 			accessExpiresAt: null,
 			userId: 'user-a',
 			username: 'user-a',

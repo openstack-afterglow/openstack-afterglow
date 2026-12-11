@@ -6,9 +6,12 @@ No live Keystone, provider, cloud mutation or production data is exercised.
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
+from http.cookies import SimpleCookie
 from urllib.parse import urlsplit
 
+import jwt.api_jwt
 import pytest
 import requests
 from keystoneauth1.identity.v3.password import Password as NativePassword
@@ -16,6 +19,7 @@ from keystoneauth1.identity.v3.token import Token as NativeToken
 from keystoneauth1.session import Session as NativeSession
 from requests.adapters import BaseAdapter
 
+from app.api.identity import auth
 from app.main import app
 from app.services import activity as activity_svc
 from app.services import jwt_service, keystone, session_store
@@ -29,6 +33,7 @@ from tests.test_login_native_operation import native_login as native_login
 from tests.test_login_native_operation import provider_login
 
 _REAL_ACTIVITY_RECORD = activity_svc.record
+_REFRESH_COOKIE = "afterglow_refresh"
 
 
 async def organization_login(client, *, method="password", monkeypatch=None):
@@ -36,6 +41,7 @@ async def organization_login(client, *, method="password", monkeypatch=None):
     response = await fresh_login(client) if method == "password" else await provider_login(client, monkeypatch)
     if response.status_code != 200:
         return response
+    refresh_claims(response)
     return await client.post(
         "/api/v1/auth/token/workspace",
         json={"domain_id": "tenant-a", "project_id": "work-a"},
@@ -200,8 +206,13 @@ async def login_proof(native_login, monkeypatch, ownership_journal):
     yield client, state
 
 
-async def stored(tokens):
-    jti = jwt_service.verify_refresh(tokens["refresh_token"])["jti"]
+def refresh_claims(response):
+    assert response.json()["refresh_token"] is None
+    return jwt_service.verify_refresh(response.cookies[_REFRESH_COOKIE])
+
+
+async def stored(response):
+    jti = refresh_claims(response)["jti"]
     return jti, await session_store.get_session(jti)
 
 
@@ -221,7 +232,7 @@ async def test_browser_metadata_survives_refresh_and_scope_switches(login_proof,
     response = await fresh_login(client) if method == "password" else await provider_login(client, monkeypatch)
     assert response.status_code == 200, response.text
     tokens = response.json()
-    original_jti, original = await stored(tokens)
+    original_jti, original = await stored(response)
     assert (original["browser_name"], original["browser_major"]) == ("Edge", "142")
     assert "user_agent" not in original
     assert original_ua not in json.dumps(original)
@@ -229,15 +240,15 @@ async def test_browser_metadata_survives_refresh_and_scope_switches(login_proof,
     # A changed refresh/switch request must not rewrite the login's reported client.
     client.headers["User-Agent"] = "Mozilla/5.0 Chrome/143.0.0.0 Safari/537.36"
     transitions = [
-        ("/api/v1/auth/refresh", lambda current: {"refresh_token": current["refresh_token"]}),
-        ("/api/v1/auth/token/workspace", lambda _: {"domain_id": "tenant-a", "project_id": "work-a"}),
-        ("/api/v1/auth/token/project", lambda _: {"project_id": "default-a"}),
+        ("/api/v1/auth/refresh", {}),
+        ("/api/v1/auth/token/workspace", {"json": {"domain_id": "tenant-a", "project_id": "work-a"}}),
+        ("/api/v1/auth/token/project", {"json": {"project_id": "default-a"}}),
     ]
-    for path, payload in transitions:
-        changed = await client.post(path, json=payload(tokens), headers=headers(tokens))
+    for path, options in transitions:
+        changed = await client.post(path, headers=headers(tokens), **options)
         assert changed.status_code == 200, changed.text
         tokens = changed.json()
-        current_jti, current = await stored(tokens)
+        current_jti, current = await stored(changed)
         assert current_jti != original_jti
         assert (current["browser_name"], current["browser_major"]) == ("Edge", "142")
         listed = await client.get("/api/v1/auth/sessions", headers=headers(tokens))
@@ -268,18 +279,18 @@ async def selected_domain_login_proof(login_proof):
         "tenant-b",
         "work-b",
     )
-    return client, state, tokens
+    return client, state, selected
 
 
 @pytest.mark.asyncio
 async def test_repeated_projectless_refresh_preserves_selected_domain_and_home(selected_domain_login_proof):
-    client, state, tokens = selected_domain_login_proof
-    _, original = await stored(tokens)
+    client, state, response = selected_domain_login_proof
+    _, original = await stored(response)
     state.roles.revoke("project_admin", user="ordinary", project="work-b")
     grants, mutations = list(state.raw), list(state.calls)
     for _ in range(3):
-        old_jti, _ = await stored(tokens)
-        refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+        old_jti, _ = await stored(response)
+        refreshed = await client.post("/api/v1/auth/refresh")
         assert refreshed.status_code == 200, refreshed.text
         tokens = refreshed.json()
         assert (tokens["domain_id"], tokens["identity_domain_id"], tokens["project_id"]) == (
@@ -291,7 +302,8 @@ async def test_repeated_projectless_refresh_preserves_selected_domain_and_home(s
         assert tokens["is_domain_manager"] is False and tokens["is_system_admin"] is False
         assert jwt_service.verify_access(tokens["token"])["project_id"] == ""
         assert await session_store.get_session(old_jti) is None
-        _, current = await stored(tokens)
+        _, current = await stored(refreshed)
+        response = refreshed
         assert (current["domain_id"], current["identity_domain_id"], current["project_id"]) == (
             "tenant-b",
             "account",
@@ -309,13 +321,15 @@ async def test_repeated_projectless_refresh_preserves_selected_domain_and_home(s
 async def test_selected_domain_project_loss_allows_context_browse_and_recovery(
     selected_domain_login_proof, refresh_first, scope
 ):
-    client, state, tokens = selected_domain_login_proof
-    _, original = await stored(tokens)
+    client, state, response = selected_domain_login_proof
+    _, original = await stored(response)
+    tokens = response.json()
     state.roles.revoke("project_admin", user="ordinary", project="work-b")
     grants, mutations = list(state.raw), list(state.calls)
     if refresh_first:
-        refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+        refreshed = await client.post("/api/v1/auth/refresh")
         assert refreshed.status_code == 200, refreshed.text
+        refresh_claims(refreshed)
         tokens = refreshed.json()
     for _ in range(2):
         me = await client.get("/api/v1/auth/me", headers=headers(tokens))
@@ -349,7 +363,7 @@ async def test_selected_domain_project_loss_allows_context_browse_and_recovery(
         "default-b",
     )
     assert "project_admin" not in tokens["roles"] and tokens["can_write"] is False
-    _, current = await stored(tokens)
+    _, current = await stored(recovered)
     assert current["family_id"] == original["family_id"] and current["started_at"] == original["started_at"]
     assert state.issued[current["keystone_token"]] == ("ordinary", "")
     assert state.raw == grants and state.calls == mutations
@@ -372,10 +386,11 @@ async def test_selected_domain_project_loss_allows_context_browse_and_recovery(
 async def test_projectless_selected_domain_still_requires_live_identity_and_membership(
     selected_domain_login_proof, invalid, status
 ):
-    client, state, tokens = selected_domain_login_proof
+    client, state, _ = selected_domain_login_proof
     state.roles.revoke("project_admin", user="ordinary", project="work-b")
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200, refreshed.text
+    refresh_claims(refreshed)
     tokens = refreshed.json()
     if invalid == "membership":
         state.roles.revoke("project_reader", user="ordinary", project="default-b")
@@ -401,7 +416,7 @@ async def test_projectless_selected_domain_still_requires_live_identity_and_memb
         headers=headers(tokens),
     )
     assert rejected.status_code == status, rejected.text
-    rejected = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rejected = await client.post("/api/v1/auth/refresh")
     assert rejected.status_code == status, rejected.text
     assert state.raw == grants and state.calls == mutations
 
@@ -409,14 +424,15 @@ async def test_projectless_selected_domain_still_requires_live_identity_and_memb
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tamper", ["subject", "project", "identity", "project_domain"])
 async def test_selected_context_cannot_hide_native_project_mismatch(selected_domain_login_proof, tamper):
-    client, state, tokens = selected_domain_login_proof
+    client, state, response = selected_domain_login_proof
+    tokens = response.json()
     state.substitute = tamper
     grants, mutations = list(state.raw), list(state.calls)
     rejected = await client.get("/api/v1/auth/me", headers=headers(tokens))
     assert rejected.status_code == 403, rejected.text
-    rejected = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rejected = await client.post("/api/v1/auth/refresh")
     assert rejected.status_code == 403, rejected.text
-    assert (await stored(tokens))[1] is not None
+    assert (await stored(response))[1] is not None
     assert state.raw == grants and state.calls == mutations
 
 
@@ -426,7 +442,7 @@ async def test_login_publishes_unscoped_proof_not_project_token(login_proof, mon
     client, state = login_proof
     response = await organization_login(client, method=method, monkeypatch=monkeypatch)
     assert response.status_code == 200, response.text
-    _, session = await stored(response.json())
+    _, session = await stored(response)
     assert session["project_id"] == "work-a"
     assert state.issued[session["keystone_token"]] == ("ordinary", "")
     assert state.native_requests
@@ -438,7 +454,7 @@ async def test_own_project_role_edit_renews_current_roles_without_logout(login_p
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
-    jti, original = await stored(tokens)
+    jti, original = await stored(response)
     changed = await client.put(
         "/api/v1/projects/work-a/members/ordinary/roles",
         json={"role_ids": ["project_reader"]},
@@ -451,14 +467,14 @@ async def test_own_project_role_edit_renews_current_roles_without_logout(login_p
     assert "project_admin" not in me.json()["roles"]
     assert "project_reader" in me.json()["roles"]
     assert me.json()["can_write"] is False
-    _, after = await stored(tokens)
+    _, after = await stored(response)
     assert state.issued[after["keystone_token"]] == ("ordinary", "")
     assert after["started_at"] == original["started_at"]
     assert after["family_id"] == original["family_id"]
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200, refreshed.text
     assert await session_store.get_session(jti) is None
-    _, replacement = await stored(refreshed.json())
+    _, replacement = await stored(refreshed)
     assert state.issued[replacement["keystone_token"]] == ("ordinary", "")
     assert replacement["started_at"] == original["started_at"]
     assert replacement["family_id"] == original["family_id"]
@@ -473,11 +489,11 @@ async def test_project_token_revocation_is_not_native_login_revocation(login_pro
     state.revoked.update(token for token, (_, pid) in state.issued.items() if pid)
     me = await client.get("/api/v1/auth/me", headers=headers(tokens))
     assert me.status_code == 200, me.text
-    _, session = await stored(tokens)
+    _, session = await stored(response)
     state.revoked.add(session["keystone_token"])
     denied = await client.get("/api/v1/auth/me", headers=headers(tokens))
     assert denied.status_code == 401
-    refresh = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refresh = await client.post("/api/v1/auth/refresh")
     assert refresh.status_code == 401
 
 
@@ -488,7 +504,7 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
-    _, original = await stored(tokens)
+    _, original = await stored(response)
     state.raw = [
         row
         for row in state.raw
@@ -508,8 +524,9 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
     assert context.status_code == 200, context.text
     selected = tokens
     if refresh_first:
-        refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+        refreshed = await client.post("/api/v1/auth/refresh")
         assert refreshed.status_code == 200, refreshed.text
+        refresh_claims(refreshed)
         assert refreshed.json()["project_id"] == "" and refreshed.json()["roles"] == []
         selected = refreshed.json()
     # A stale reserved reader projection is not current membership. Read/refresh
@@ -519,7 +536,7 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
         "/api/v1/auth/token/project", json={"project_id": "default-a"}, headers=headers(selected)
     )
     assert switched.status_code == 200, switched.text
-    _, current = await stored(switched.json())
+    _, current = await stored(switched)
     assert state.issued[current["keystone_token"]] == ("ordinary", "")
     assert current["started_at"] == original["started_at"]
     assert current["origin_ip"] == original["origin_ip"]
@@ -536,7 +553,7 @@ async def test_native_project_result_cannot_substitute_session_identity(login_pr
     state.substitute = tamper
     rejected = await client.get("/api/v1/auth/me", headers=headers(tokens))
     assert rejected.status_code == 403, rejected.text
-    assert (await stored(tokens))[1] is not None
+    assert (await stored(response))[1] is not None
 
 
 @pytest.mark.asyncio
@@ -545,15 +562,19 @@ async def test_broad_native_user_revocation_and_explicit_logout_are_terminal(log
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
+    old_refresh = response.cookies[_REFRESH_COOKIE]
     state.revoked_users.add("ordinary")
     assert (await client.get("/api/v1/auth/me", headers=headers(tokens))).status_code == 401
     state.revoked_users.clear()
     logged_out = await client.post("/api/v1/auth/logout", headers=headers(tokens))
     assert logged_out.status_code == 200, logged_out.text
+    cleared = SimpleCookie(logged_out.headers["set-cookie"])[_REFRESH_COOKIE]
+    assert cleared["max-age"] == "0" and cleared["path"] == "/api/v1/auth"
+    assert _REFRESH_COOKIE not in client.cookies
     assert (await client.get("/api/v1/auth/me", headers=headers(tokens))).status_code == 401
-    assert (
-        await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    ).status_code == 401
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401
+    replay = await client.post("/api/v1/auth/refresh", headers={"Cookie": f"{_REFRESH_COOKIE}={old_refresh}"})
+    assert replay.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -562,7 +583,7 @@ async def test_legacy_scoped_record_is_persisted_unscoped_before_role_write(logi
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
-    jti, original = await stored(tokens)
+    jti, original = await stored(response)
     scoped = next(token for token, (_, pid) in state.issued.items() if pid == "work-a")
     await session_store.update_session_token(jti, scoped)
     checked = []
@@ -581,7 +602,7 @@ async def test_legacy_scoped_record_is_persisted_unscoped_before_role_write(logi
     )
     assert changed.status_code == 200, changed.text
     assert checked and state.issued[checked[0]] == ("ordinary", "")
-    _, current = await stored(tokens)
+    _, current = await stored(response)
     assert current["started_at"] == original["started_at"]
     assert (await client.get("/api/v1/auth/me", headers=headers(tokens))).status_code == 200
 
@@ -592,7 +613,7 @@ async def test_invalid_login_proof_wins_over_lost_project_authority(login_proof)
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
-    _, session = await stored(tokens)
+    _, session = await stored(response)
     state.revoked.add(session["keystone_token"])
     state.raw = []
     denied = await client.get("/api/v1/projects/current/permissions", headers=headers(tokens))
@@ -607,7 +628,7 @@ async def test_concurrent_proof_renewal_accepts_current_same_family(login_proof,
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
-    jti, original = await stored(tokens)
+    jti, original = await stored(response)
     update = session_store.update_session_token
     raced = False
 
@@ -650,7 +671,7 @@ async def test_account_home_password_change_keeps_personal_scope_and_replaces_cr
     write = state.password_posts[0]
     assert write.url == "https://native.test/v3/users/ordinary/password"
     assert state.issued[write.headers["X-Auth-Token"]] == ("ordinary", "")
-    assert write.headers["X-Auth-Token"] != (await stored(original))[1]["keystone_token"]
+    assert write.headers["X-Auth-Token"] != (await stored(signed_in))[1]["keystone_token"]
     assert json.loads(write.body) == {"user": {"original_password": "valid", "password": "ChangedProofPass2026!"}}
     assert not any(method == "PATCH" for method, _ in state.native_requests)
     assert all(token in state.revoked for token, subject in state.issued.items() if subject[0] == "ordinary")
@@ -769,6 +790,7 @@ async def test_personal_recovery_requires_fresh_exact_native_password_before_pro
         json={"username": "ordinary", "password": "valid"},
     )
     assert recovered.status_code == 200, recovered.text
+    refresh_claims(recovered)
     primary = account_spaces.personal_project("ordinary", ks=state)
     assert recovered.json()["project_id"] == primary["id"]
     assert recovered.json()["identity_domain_id"] == "account"
@@ -777,40 +799,59 @@ async def test_personal_recovery_requires_fresh_exact_native_password_before_pro
         json={"username": "ordinary", "password": "valid"},
     )
     assert again.status_code == 200 and again.json()["project_id"] == primary["id"]
+    refresh_claims(again)
     assert len([p for p in state.project_rows.values() if p.domain_id == "personal"]) == 1
     assert vars(state.user_rows["ordinary"]) == original
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["password", "provider"])
-async def test_day_session_refresh_preserves_native_and_absolute_deadlines(login_proof, monkeypatch, method):
-    import time
-    from unittest.mock import patch
-
+async def test_day_session_refresh_slides_until_absolute_deadline(login_proof, monkeypatch, method):
     client, state = login_proof
-    monkeypatch.setenv("SESSION_TIMEOUT_SECONDS", "86400")
-    state.native_expires = datetime.now(UTC) + timedelta(days=1)
+    absolute_ttl = 86400
+    idle_ttl = 12 * 3600
+    monkeypatch.setenv("SESSION_TIMEOUT_SECONDS", str(absolute_ttl))
+    monkeypatch.setenv("JWT_REFRESH_TTL", str(idle_ttl))
+    started_at = now = int(time.time())
+
+    class SessionClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromtimestamp(now, tz)
+
+    for module in (auth, jwt_service, session_store, jwt.api_jwt):
+        monkeypatch.setattr(module, "datetime", SessionClock)
+    monkeypatch.setattr(time, "time", lambda: now)
+    state.native_expires = datetime.fromtimestamp(started_at + 2 * absolute_ttl, UTC)
     response = await fresh_login(client) if method == "password" else await provider_login(client, monkeypatch)
     assert response.status_code == 200, response.text
-    tokens = response.json()
-    old_jti, original = await stored(tokens)
-    original["started_at"] = time.time() - 23 * 3600
+    jti, original = await stored(response)
+    assert original["started_at"] == started_at
+    previous_deadline = refresh_claims(response)["exp"]
+    assert previous_deadline == started_at + idle_ttl
+
     redis = await session_store._get_redis()
-    await redis.setex(session_store._key(old_jti), 86400, json.dumps(original))
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert refreshed.status_code == 200, refreshed.text
-    tokens = refreshed.json()
-    jti, current = await stored(tokens)
-    deadline = int(original["started_at"] + 86400)
-    assert jwt_service.verify_refresh(tokens["refresh_token"])["exp"] <= deadline
-    assert jwt_service.verify_access(tokens["token"])["exp"] <= deadline
-    assert 0 < await redis.ttl(session_store._key(jti)) <= 3600
-    assert await session_store.get_session(old_jti) is None
-    for field in ("started_at", "family_id", "identity_domain_id", "auth_method"):
-        assert current[field] == original[field]
-    with patch("app.api.deps.time.time", return_value=original["started_at"] + 86400):
-        expired = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert expired.status_code == 401
+    absolute_deadline = started_at + absolute_ttl
+    for hours_after_login, expected_deadline in ((6, started_at + 18 * 3600), (15, absolute_deadline)):
+        now = started_at + hours_after_login * 3600
+        refreshed = await client.post("/api/v1/auth/refresh")
+        assert refreshed.status_code == 200, refreshed.text
+        refresh = refresh_claims(refreshed)
+        assert previous_deadline < refresh["exp"] == expected_deadline
+        assert jwt_service.verify_access(refreshed.json()["token"])["exp"] <= absolute_deadline
+        cookie = SimpleCookie(refreshed.headers["set-cookie"])[_REFRESH_COOKIE]
+        assert int(cookie["max-age"]) == expected_deadline - now
+        assert cookie["httponly"] and cookie["samesite"].lower() == "strict" and not cookie["secure"]
+        assert cookie["path"] == "/api/v1/auth"
+        assert await session_store.get_session(jti) is None
+        jti, current = await stored(refreshed)
+        assert await redis.ttl(session_store._key(jti)) == expected_deadline - now
+        for field in ("started_at", "family_id", "identity_domain_id", "auth_method"):
+            assert current[field] == original[field]
+        previous_deadline = refresh["exp"]
+
+    now = absolute_deadline
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 401
 
 
 @pytest.mark.asyncio
@@ -823,13 +864,20 @@ async def test_short_native_root_bounds_both_browser_credentials(login_proof, mo
     tokens = response.json()
     native_deadline = int(state.native_expires.timestamp())
     assert jwt_service.verify_access(tokens["token"])["exp"] == native_deadline
-    assert jwt_service.verify_refresh(tokens["refresh_token"])["exp"] == native_deadline
-    jti, _ = await stored(tokens)
+    assert refresh_claims(response)["exp"] == native_deadline
+    old_jti, original = await stored(response)
+    refreshed = await client.post("/api/v1/auth/refresh")
+    assert refreshed.status_code == 200, refreshed.text
+    assert jwt_service.verify_access(refreshed.json()["token"])["exp"] == native_deadline
+    assert refresh_claims(refreshed)["exp"] == native_deadline
+    jti, current = await stored(refreshed)
+    assert current["started_at"] == original["started_at"]
+    assert await session_store.get_session(old_jti) is None
     redis = await session_store._get_redis()
     assert 0 < await redis.ttl(session_store._key(jti)) <= 300
     # A genuinely revoked root is still terminal, never renewed by operator proof.
     state.revoked_users.add("ordinary")
-    rejected = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rejected = await client.post("/api/v1/auth/refresh")
     assert rejected.status_code == 401
     assert await session_store.get_session(jti) is None
 

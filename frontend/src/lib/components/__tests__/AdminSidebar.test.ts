@@ -53,7 +53,7 @@ beforeEach(() => {
 	sidebarOpen.close();
 	sidebarExpanded.open();
 	auth.set({
-		token: 'token', refreshToken: null, accessExpiresAt: null,
+		token: 'token', accessExpiresAt: null,
 		userId: 'u-admin', username: 'admin', projectId: 'project-1', projectName: 'Project',
 		availableProjects: [], roles: ['admin'], isSystemAdmin: true, federated: false,
 		domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', isDomainManager: false,

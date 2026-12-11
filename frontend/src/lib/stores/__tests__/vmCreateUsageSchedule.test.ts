@@ -59,7 +59,7 @@ async function prepare(adminMode = false) {
 describe('wizard native usage schedule payload', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks(); api.clearPrefetchCache(); resetWizard();
-		auth.set({ token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project-a', projectName: 'A', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain', domainName: 'Domain', isDomainManager: false });
+		auth.set({ token: 'token', accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project-a', projectName: 'A', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain', domainName: 'Domain', isDomainManager: false });
 		auth.update(value => ({ ...value, canWrite: true }));
 		authReady.set(true);
 		siteConfig.update(value => ({ ...value, runtime: { ...value.runtime, api_base: 'https://usage.test' }, services: { ...value.services, manila: false } }));

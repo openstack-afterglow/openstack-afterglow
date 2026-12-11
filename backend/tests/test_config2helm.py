@@ -502,7 +502,7 @@ def test_absent_public_origins_do_not_invent_chart_domain():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("override", [600, 3600, 604800])
+@pytest.mark.parametrize("override", [600, 3600, 604800, 2592000])
 async def test_rendered_session_accepts_until_original_deadline_and_preserves_shorter_override(
     tmp_path, monkeypatch, override
 ):

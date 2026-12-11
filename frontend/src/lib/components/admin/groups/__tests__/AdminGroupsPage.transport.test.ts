@@ -59,7 +59,7 @@ it('a source ABA gets a fresh directory rather than rejoining its earlier pendin
 		}
 		throw new Error(`Unexpected group fixture request: ${url.pathname}`);
 	}));
-	auth.set({ ...initialAuth, token: 'synthetic-transport-token', refreshToken: null, accessExpiresAt: 4102444800,
+	auth.set({ ...initialAuth, token: 'synthetic-transport-token', accessExpiresAt: 4102444800,
 		userId: 'admin', username: 'Admin', sessionId: 'group-transport-session', identityDomainId: 'accounts',
 		domainId: 'organization', projectId: 'operator-project', isSystemAdmin: true });
 	authReady.set(true);
@@ -114,7 +114,7 @@ it('keeps group inventory when a successful refresh overlaps adding a member', a
 		if (url.pathname === '/api/v1/admin/domains') return reply({ items: [] });
 		throw new Error(`Unexpected request: ${url.pathname}`);
 	}));
-	auth.set({ ...initialAuth, token: 'synthetic-race-token', refreshToken: null, accessExpiresAt: 4102444800,
+	auth.set({ ...initialAuth, token: 'synthetic-race-token', accessExpiresAt: 4102444800,
 		userId: 'admin', username: 'Admin', sessionId: 'group-race-session', identityDomainId: 'organization',
 		domainId: 'organization', projectId: 'operator-project', isSystemAdmin: true });
 	authReady.set(true);

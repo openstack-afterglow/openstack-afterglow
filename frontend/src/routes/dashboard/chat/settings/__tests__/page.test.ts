@@ -18,7 +18,6 @@ describe('/dashboard/chat/settings route', () => {
 		mocks.get.mockResolvedValue({});
 		auth.set({
 			token: 'browser-token',
-			refreshToken: null,
 			accessExpiresAt: null,
 			userId: 'user-1',
 			username: 'tester',

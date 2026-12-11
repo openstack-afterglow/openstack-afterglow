@@ -223,7 +223,7 @@ describe('ObjectBrowser failed read boundaries', () => {
 	beforeEach(() => {
 		localStorage.setItem('objectBrowser.view', 'grid');
 		failListing = false;
-		auth.set({ ...originalAuth, sessionId: 'object-browser-session', token: 'token-a', refreshToken: 'refresh-a',
+		auth.set({ ...originalAuth, sessionId: 'object-browser-session', token: 'token-a',
 			userId: 'user-a', username: 'User A', projectId: 'project-a', projectName: 'Project A',
 			domainId: 'domain-a', domainName: 'Domain A', identityDomainId: 'domain-a', identityDomainName: 'Domain A',
 			roles: ['member'], canWrite: true, isSystemAdmin: false, isDomainManager: false, canCreateDomain: false, federated: false });
@@ -343,7 +343,7 @@ describe('ObjectBrowser failed read boundaries', () => {
 		const current = get(auth);
 		const priorDisplayOwner = get(authDisplayContext).key;
 		setAuth(refreshAuthState({
-			token: 'rotated-token', refresh_token: 'rotated-refresh', user_id: current.userId!, username: 'User A',
+			token: 'rotated-token', user_id: current.userId!, username: 'User A',
 			domain_id: 'domain-a', domain_name: 'Domain A', identity_domain_id: 'domain-a', identity_domain_name: 'Domain A',
 			project_id: 'project-a', project_name: 'Project A', roles: ['member'], is_system_admin: false,
 			can_write: true, is_domain_manager: false, can_create_domain: false,

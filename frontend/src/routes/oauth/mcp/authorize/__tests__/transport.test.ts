@@ -41,7 +41,7 @@ import Page from '../+page.svelte';
 
 const ticket = 'A'.repeat(43);
 const otherTicket = 'B'.repeat(43);
-const actor = { token: 'token-a', userId: 'user-a', projectId: 'project-a', refreshToken: 'refresh-a', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1' };
+const actor = { token: 'token-a', userId: 'user-a', projectId: 'project-a', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1' };
 const mockFetch = vi.fn();
 const assign = vi.fn();
 const replace = vi.fn();
@@ -198,7 +198,7 @@ describe('MCP consent real decision transport', () => {
 			settlement = refreshSession();
 			await act(() => changeOwner(kind, rendered.unmount));
 			await act(async () => {
-				refresh.resolve(Response.json({ token: 'refreshed-token', refresh_token: 'refreshed-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user-a' }));
+				refresh.resolve(Response.json({ token: 'refreshed-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user-a' }));
 				await settlement;
 			});
 			expect(decisions()).toHaveLength(0);
@@ -207,7 +207,7 @@ describe('MCP consent real decision transport', () => {
 			expect(goto).not.toHaveBeenCalled();
 			expect(pendingMcpConsentTicket()).toBe(ticket);
 		} finally {
-			refresh.resolve(Response.json({ token: 'settled-token', refresh_token: 'settled-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user-a' }));
+			refresh.resolve(Response.json({ token: 'settled-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user-a' }));
 			await settlement;
 		}
 	});
@@ -238,11 +238,13 @@ describe('MCP consent real decision transport', () => {
 	});
 
 	it('handles a current 401 locally without consuming the ticket or clearing the owner', async () => {
-		setAuth({ ...actor, refreshToken: null });
-		mockFetch.mockResolvedValueOnce(Response.json({ detail: 'Consent session expired' }, { status: 401 }));
+		mockFetch
+			.mockResolvedValueOnce(Response.json({ detail: 'Consent session expired' }, { status: 401 }))
+			.mockResolvedValueOnce(Response.json({ detail: 'Refresh cookie missing' }, { status: 401 }));
 		render(Page);
 		await approve();
 		await screen.findByText('Consent session expired');
+		expect(decisions()).toHaveLength(1);
 		expect(get(auth).token).toBe(actor.token);
 		expect(get(auth).userId).toBe(actor.userId);
 		expect(goto).not.toHaveBeenCalled();

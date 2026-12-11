@@ -19,14 +19,10 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.api.identity import auth
 from app.services import jwt_service, session_store
-from tests.test_auth_rotation_security import _login, _session
+from tests.test_auth_rotation_security import _login, _refresh, _session
 from tests.test_auth_rotation_security import security_client as security_client
 
 pytestmark = pytest.mark.asyncio
-
-
-async def _refresh(client, tokens, **kwargs):
-    return await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}, **kwargs)
 
 
 async def _write_receipt(redis, old_jti, record):
@@ -38,10 +34,9 @@ async def _write_receipt(redis, old_jti, record):
 @pytest.fixture
 async def rotation(security_client):
     old = await _login(security_client)
-    response = await _refresh(security_client, old)
-    assert response.status_code == 200, response.text
-    new = response.json()
-    old_jti = jwt_service.verify_refresh(old["refresh_token"])["jti"]
+    new = await _refresh(security_client)
+    assert new.status_code == 200, new.text
+    old_jti = jwt_service.verify_refresh(old.cookies["afterglow_refresh"])["jti"]
     new_jti, session = await _session(new)
     return old, new, old_jti, new_jti, session
 
@@ -59,7 +54,8 @@ async def test_retry_returns_identical_response_without_session_or_lifetime_exte
     with patch.object(session_store, "store_session", AsyncMock(side_effect=AssertionError("Replay must not rotate"))):
         response = await _refresh(security_client, old)
     assert response.status_code == 200, response.text
-    assert response.json() == new
+    assert response.json() == new.json()
+    assert response.cookies["afterglow_refresh"] == new.cookies["afterglow_refresh"]
     assert await session_store.get_session(old_jti) is None
     assert await _fake_redis_global.get(session_store._key(new_jti)) == before
     assert await _fake_redis_global.pttl(session_store._key(new_jti)) <= session_ttl
@@ -78,7 +74,7 @@ async def test_retry_rejects_invalidated_replacement(security_client, rotation, 
     if change == "logout":
         with patch.object(auth.keystone, "revoke_token"):
             response = await security_client.post(
-                "/api/v1/auth/logout", headers={"Authorization": f"Bearer {new['token']}"}
+                "/api/v1/auth/logout", headers={"Authorization": f"Bearer {new.json()['token']}"}
             )
         assert response.status_code == 200, response.text
         assert await session_store.get_session(new_jti) is None
@@ -90,7 +86,7 @@ async def test_retry_rejects_invalidated_replacement(security_client, rotation, 
         response = await security_client.post(
             "/api/v1/auth/token/project",
             json={"project_id": "second-project"},
-            headers={"Authorization": f"Bearer {new['token']}"},
+            headers={"Authorization": f"Bearer {new.json()['token']}"},
         )
         assert response.status_code == 200, response.text
     elif change == "blacklist":
@@ -145,7 +141,7 @@ async def test_record_with_invalid_or_mismatched_refresh_is_denied(
 ):
     old, _, old_jti, _, _ = rotation
     record = await session_store.get_refresh_replay(old_jti)
-    record["response"]["refresh_token"] = old["refresh_token"] if token == "old-refresh" else token
+    record["response"]["refresh_token"] = old.cookies["afterglow_refresh"] if token == "old-refresh" else token
     await _write_receipt(_fake_redis_global, old_jti, record)
     response = await _refresh(security_client, old)
     assert response.status_code == 401, response.text
@@ -174,13 +170,16 @@ async def test_lost_eval_reply_recovers_exact_atomic_attempt(security_client, _f
     assert response.status_code == 200, response.text
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     cleanup.assert_not_awaited()
-    new_jti, session = await _session(response.json())
+    new_jti, session = await _session(response)
     assert session["started_at"] == original["started_at"]
     assert session["scope_revision"] == original["scope_revision"]
     receipt = await session_store.get_refresh_replay(old_jti)
-    assert receipt["response"] == response.json()
+    assert receipt["response"] == {**response.json(), "refresh_token": response.cookies["afterglow_refresh"]}
     assert receipt["new_jti"] == new_jti
-    assert (await _refresh(security_client, old)).json() == response.json()
+    replay = await _refresh(security_client, old)
+    assert replay.status_code == 200
+    assert replay.json() == response.json()
+    assert replay.cookies["afterglow_refresh"] == response.cookies["afterglow_refresh"]
     assert "synthetic-lost-reply-secret" not in caplog.text
 
 
@@ -271,7 +270,7 @@ async def test_scope_switch_never_publishes_refresh_receipt(security_client, _fa
     response = await security_client.post(
         "/api/v1/auth/token/project",
         json={"project_id": "second-project"},
-        headers={"Authorization": f"Bearer {old['token']}"},
+        headers={"Authorization": f"Bearer {old.json()['token']}"},
     )
     assert response.status_code == 200, response.text
     assert await _fake_redis_global.get(session_store._refresh_replay_key(old_jti)) is None
@@ -296,7 +295,8 @@ async def test_response_loss_after_atomic_publication_replays_committed_response
     assert receipt["response"] == committed.model_dump(mode="json")
     replay = await _refresh(security_client, old)
     assert replay.status_code == 200, replay.text
-    assert replay.json() == committed.model_dump(mode="json")
+    assert replay.json() == committed.model_copy(update={"refresh_token": None}).model_dump(mode="json")
+    assert replay.cookies["afterglow_refresh"] == committed.refresh_token
 
 
 @pytest.mark.parametrize("change", ["blacklist", "old_jti", "attempt", "family_current"])
@@ -333,7 +333,7 @@ async def test_lost_eval_reply_cannot_recover_unbound_or_revoked_receipt(
     assert response.status_code == (200 if change == "attempt" else 401), response.text
 
 
-async def test_receipt_lifetime_is_capped_by_absolute_session_deadline(_fake_redis_global):
+async def test_replay_receipt_does_not_outlive_old_refresh_after_sliding_rotation(_fake_redis_global):
     now = int(time.time())
     assert await session_store.store_session(
         "short-old", "native", "project", "user", now + 8, domain_id="domain", started_at=now
@@ -343,7 +343,7 @@ async def test_receipt_lifetime_is_capped_by_absolute_session_deadline(_fake_red
         "native",
         "project",
         "user",
-        now + 8,
+        now + 600,
         domain_id="domain",
         started_at=now,
         previous_jti="short-old",
@@ -358,7 +358,7 @@ async def test_receipt_lifetime_is_capped_by_absolute_session_deadline(_fake_red
 
 async def test_expired_signed_old_refresh_never_uses_receipt(security_client, rotation):
     old, _, _, _, _ = rotation
-    payload = jwt_service.verify_refresh(old["refresh_token"])
+    payload = jwt_service.verify_refresh(old.cookies["afterglow_refresh"])
     with patch("jwt.api_jwt.datetime") as clock:
         clock.now.return_value = datetime.fromtimestamp(payload["exp"] + 1, UTC)
         with patch.object(auth, "_exchange_native_scope", AsyncMock()) as native:
@@ -377,11 +377,12 @@ async def test_legacy_record_rotates_and_replays_without_family_metadata(securit
     await _fake_redis_global.set(session_store._key(old_jti), json.dumps(session), keepttl=True)
     response = await _refresh(security_client, old)
     assert response.status_code == 200, response.text
-    new_jti, current = await _session(response.json())
+    new_jti, current = await _session(response)
     assert current["family_id"] == old_jti and current["scope_revision"] == 0
-    assert current["started_at"] <= jwt_service.verify_refresh(old["refresh_token"])["iat"]
+    assert current["started_at"] <= jwt_service.verify_refresh(old.cookies["afterglow_refresh"])["iat"]
     replay = await _refresh(security_client, old)
     assert replay.status_code == 200 and replay.json() == response.json()
+    assert replay.cookies["afterglow_refresh"] == response.cookies["afterglow_refresh"]
     assert await session_store.get_session(old_jti) is None
     assert await session_store.get_session(new_jti) is not None
 
@@ -494,7 +495,8 @@ async def test_concurrent_legacy_refresh_recovers_consumed_start_migration(
     recovered = await loser
     assert recovered.status_code == 200, recovered.text
     assert recovered.json() == winner.json()
+    assert recovered.cookies["afterglow_refresh"] == winner.cookies["afterglow_refresh"]
     assert start_calls == 2
-    new_jti, current = await _session(winner.json())
-    assert current["started_at"] <= jwt_service.verify_refresh(old["refresh_token"])["iat"]
+    new_jti, current = await _session(winner)
+    assert current["started_at"] <= jwt_service.verify_refresh(old.cookies["afterglow_refresh"])["iat"]
     assert await _fake_redis_global.smembers(session_store._user_index_key(current["user_id"])) == {new_jti}

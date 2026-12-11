@@ -34,7 +34,7 @@ vi.mock('$lib/utils/experience', async importOriginal => {
 import { page } from '$app/stores';
 const callbackPage = page as unknown as Writable<{ url: URL; data: object }>;
 const response = {
-	token: 'provider-token', refresh_token: 'provider-refresh', user_id: 'alice', username: 'alice',
+	token: 'provider-token', user_id: 'alice', username: 'alice',
 	project_id: 'default-home', project_name: 'Default', expires_at: null,
 	identity_domain_id: 'home', identity_domain_name: 'Home', domain_id: 'home', domain_name: 'Home',
 	available_domains: [{ id: 'home', name: 'Home' }, { id: 'team', name: 'Team' }], can_create_domain: true,

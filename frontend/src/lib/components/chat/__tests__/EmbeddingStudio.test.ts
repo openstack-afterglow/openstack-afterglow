@@ -22,7 +22,7 @@ const embedded: EmbeddingModule.EmbeddingResult = {
 	embeddings: [{ index: 0, embedding: [3, 4, 0] }, { index: 1, embedding: [0, 0, 2] }],
 	usage: { prompt_tokens: 5, total_tokens: 5, estimated: true }, credited_cost: 0.00002
 };
-const user = (projectId: string) => ({ token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'owner', username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
+const user = (projectId: string) => ({ token: 'token', accessExpiresAt: null, userId: 'owner', username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
 const input = (number: number) => screen.getByLabelText(t('embeddingStudio.inputLabel', { number }));
 const embedButton = () => screen.getByRole('button', { name: t('embeddingStudio.embed') });
 const fixed4 = (value: number) => value.toLocaleString(intlLocale(), { minimumFractionDigits: 4, maximumFractionDigits: 4 });

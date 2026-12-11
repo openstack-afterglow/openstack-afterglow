@@ -1,19 +1,24 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 
 beforeEach(() => {
 	vi.resetModules();
 	localStorage.clear();
 	sessionStorage.clear();
+	vi.stubGlobal('BroadcastChannel', undefined);
+	document.cookie = 'afterglow_session=; path=/; max-age=0';
 });
 
-describe('tab-local credential persistence', () => {
-	it('persists access and refresh tokens only in sessionStorage', async () => {
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('browser session persistence', () => {
+	it('persists the access token in sessionStorage, not in localStorage or the session marker', async () => {
 		const mod = await import('../auth');
-		mod.setAuth({ token: 'secret-access', refreshToken: 'secret-refresh' });
-		expect(JSON.parse(sessionStorage.getItem(mod.AUTH_STORAGE_KEY)!)).toMatchObject({
-			token: 'secret-access', refreshToken: 'secret-refresh',
-		});
+		const writeCookie = vi.spyOn(document, 'cookie', 'set');
+		mod.setAuth({ token: 'secret-access' });
+		expect(JSON.parse(sessionStorage.getItem(mod.AUTH_STORAGE_KEY)!)).toMatchObject({ token: 'secret-access' });
+		expect(writeCookie).toHaveBeenCalledExactlyOnceWith('afterglow_session=1; path=/; SameSite=Lax; max-age=2592000');
+		expect(document.cookie).not.toContain('secret-access');
 		expect(localStorage.getItem(mod.AUTH_STORAGE_KEY)).toBeNull();
 		expect(JSON.stringify(localStorage)).not.toContain('secret-');
 	});
@@ -26,16 +31,18 @@ describe('tab-local credential persistence', () => {
 		expect(sessionStorage.getItem('afterglow_auth')).toBeNull();
 	});
 
-	it('restores credentials after a reload in the same tab', async () => {
-		const first = await import('../auth');
-		first.setAuth({ token: 'tab-access', refreshToken: 'tab-refresh', domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Tenant' });
-		vi.resetModules();
+	it('restores the access token on reload and removes a legacy refresh credential', async () => {
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({
+			token: 'tab-access', refreshToken: 'legacy-refresh', domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Tenant',
+		}));
 		const reloaded = await import('../auth');
-		expect(get(reloaded.auth)).toMatchObject({ token: 'tab-access', refreshToken: 'tab-refresh', domainId: 'domain-1', domainName: 'Tenant' });
+		expect(get(reloaded.auth)).toMatchObject({ token: 'tab-access', domainId: 'domain-1', domainName: 'Tenant' });
+		expect(get(reloaded.auth)).not.toHaveProperty('refreshToken');
+		expect(sessionStorage.getItem(reloaded.AUTH_STORAGE_KEY)).not.toContain('legacy-refresh');
 	});
 
 	it('requires a fresh login for a stored session without its bound domain', async () => {
-		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'pre-domain-access', refreshToken: 'pre-domain-refresh', isDomainManager: true }));
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'pre-domain-access', isDomainManager: true }));
 		const mod = await import('../auth');
 		expect(get(mod.auth).token).toBeNull();
 		expect(get(mod.canManageDomain)).toBe(false);
@@ -67,7 +74,7 @@ describe('tab-local credential persistence', () => {
 	});
 
 	it('drops a dormant tab session after another tab revoked sessions', async () => {
-		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'stale-access' }));
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'stale-access', domainId: 'team', identityDomainId: 'home' }));
 		localStorage.setItem('afterglow_auth_logout', 'new-secret-free-event');
 		const mod = await import('../auth');
 		expect(get(mod.auth).token).toBeNull();
@@ -76,7 +83,7 @@ describe('tab-local credential persistence', () => {
 
 	it('clears credentials and shares only a random logout marker', async () => {
 		const mod = await import('../auth');
-		mod.setAuth({ token: 'secret-access', refreshToken: 'secret-refresh', username: 'private-user' });
+		mod.setAuth({ token: 'secret-access', username: 'private-user' });
 		mod.clearAuth();
 		expect(get(mod.auth).token).toBeNull();
 		expect(sessionStorage.getItem(mod.AUTH_STORAGE_KEY)).toBeNull();
@@ -87,7 +94,7 @@ describe('tab-local credential persistence', () => {
 	it('clears rejected tab credentials without changing shared logout or SSR markers', async () => {
 		// Reload the module after isolated storage setup to exercise real tab persistence.
 		const mod = await import('../auth');
-		mod.setLoginAuth({ token: 'stale-access', refreshToken: 'stale-refresh', domainId: 'home', identityDomainId: 'home' });
+		mod.setLoginAuth({ token: 'stale-access', domainId: 'home', identityDomainId: 'home' });
 		mod.authReady.set(true);
 		const marker = localStorage.getItem(mod.AUTH_LOGOUT_EVENT_KEY);
 		expect(document.cookie).toContain('afterglow_session=1');

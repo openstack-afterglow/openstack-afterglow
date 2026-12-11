@@ -28,7 +28,7 @@ const team = { id: 'team', name: 'Same name' };
 const first = { id: 'project-1', name: 'Project' };
 const second = { id: 'project-2', name: 'Project' };
 function inventory(domain = home) { return { domain, projects: [first, second], default_project_id: first.id, is_domain_manager: true, can_create_project: true }; }
-function response(domain = home): SessionTokenResponse { return { token: 'new-token', refresh_token: 'new-refresh', user_id: 'alice', username: 'alice', domain_id: domain.id, domain_name: domain.name, identity_domain_id: home.id, identity_domain_name: home.name, available_domains: [home, team], project_id: second.id, project_name: second.name, expires_at: '2030-01-01T00:00:00Z' }; }
+function response(domain = home): SessionTokenResponse { return { token: 'new-token', user_id: 'alice', username: 'alice', domain_id: domain.id, domain_name: domain.name, identity_domain_id: home.id, identity_domain_name: home.name, available_domains: [home, team], project_id: second.id, project_name: second.name, expires_at: '2030-01-01T00:00:00Z' }; }
 function projectButton(id: string) { return screen.getByRole('button', { name: new RegExp(`^Project.*${id}`) }); }
 async function open() {
 	await fireEvent.click(screen.getByRole('button', { name: /select a resource/ }));
@@ -263,7 +263,7 @@ describe('authorized workspace selector', () => {
 		render(ProjectSelector); await open(); await fireEvent.click(projectButton(second.id));
 		await waitFor(() => expect(get(projectSwitching)).toBe(true));
 		const refreshed: SessionTokenResponse = {
-			...response(), token: 'refreshed-token', refresh_token: 'refreshed-refresh',
+			...response(), token: 'refreshed-token',
 			project_id: first.id, project_name: first.name, available_domains: [home], can_create_domain: true,
 		};
 		setAuth(refreshAuthState(refreshed, get(auth)));

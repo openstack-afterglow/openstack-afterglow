@@ -32,7 +32,7 @@ describe('dashboard file-storage refresh ownership', () => {
 			if (path === '/api/v1/file-storage/quota') return Promise.resolve(null);
 			return Promise.resolve([]);
 		});
-		auth.set({ sessionId: 'file-wizard-session', token: 'token', refreshToken: 'refresh', accessExpiresAt: null,
+		auth.set({ sessionId: 'file-wizard-session', token: 'token', accessExpiresAt: null,
 			userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: ['member'],
 			isSystemAdmin: false, canWrite: true, canCreateDomain: false, federated: false, domainId: 'domain-1', domainName: 'Domain',
 			identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
@@ -135,7 +135,7 @@ describe('dashboard file-storage refresh ownership', () => {
 		await waitFor(() => expect(api.get.mock.calls.filter(([path]) => path === '/api/v1/file-storage/types')).toHaveLength(1));
 		const current = get(auth);
 		setAuth(refreshAuthState({
-			token: 'renewed-token', refresh_token: 'renewed-refresh', user_id: 'user', username: 'user',
+			token: 'renewed-token', user_id: 'user', username: 'user',
 			domain_id: 'domain-1', domain_name: 'Domain', identity_domain_id: 'domain-1', identity_domain_name: 'Domain',
 			project_id: 'project', project_name: 'project', roles: ['member'], is_system_admin: false,
 			can_write: true, is_domain_manager: false, can_create_domain: false,

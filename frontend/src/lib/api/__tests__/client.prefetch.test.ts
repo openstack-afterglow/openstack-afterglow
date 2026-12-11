@@ -4,14 +4,12 @@ const { authState, authSubscribers, mockFetch, mockProfile, noMockMatch } = vi.h
 	authState: {
 		value: {
 			token: null as string | null,
-			refreshToken: null as string | null,
 			accessExpiresAt: null as number | null,
 			projectId: null as string | null,
 		},
 	},
 	authSubscribers: new Set<(state: {
 		token: string | null;
-		refreshToken: string | null;
 		accessExpiresAt: number | null;
 		projectId: string | null;
 	}) => void>(),
@@ -104,7 +102,6 @@ beforeEach(() => {
 	authSubscribers.clear();
 	authState.value = {
 		token: null,
-		refreshToken: null,
 		accessExpiresAt: null,
 		projectId: null,
 	};
@@ -430,7 +427,7 @@ describe('explicit scoped prefetch', () => {
 	});
 
 	it('refreshes system administrators after a grant despite token rotation and a new-scope warm snapshot', async () => {
-		authState.value = { token: 'old-token', refreshToken: null, accessExpiresAt: null, projectId: 'project' };
+		authState.value = { token: 'old-token', accessExpiresAt: null, projectId: 'project' };
 		const mutation = deferred<MockJsonResponse<{ status: string }>>();
 		const oldRows = [{ user_id: 'admin' }];
 		const freshRows = [...oldRows, { user_id: 'new-admin' }];
@@ -458,7 +455,6 @@ describe('explicit scoped prefetch', () => {
 	it('invalidates the observed auth scope when token or project changes', async () => {
 		authState.value = {
 			token: 'token-a',
-			refreshToken: null,
 			accessExpiresAt: null,
 			projectId: 'project-a',
 		};

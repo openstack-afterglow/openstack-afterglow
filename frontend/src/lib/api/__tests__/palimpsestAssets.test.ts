@@ -21,7 +21,7 @@ async function consumer() {
   // rather than retaining a store from the previous browser session.
   const store = await import('$lib/stores/auth');
   store.auth.set({ ...get(store.auth), token: identity.token, userId: identity.userId, projectId: identity.projectId,
-    domainId: 'domain-original', sessionId: 'session-original', refreshToken: null, accessExpiresAt: null });
+    domainId: 'domain-original', sessionId: 'session-original', accessExpiresAt: null });
   return { ...await import('../palimpsestAssets'), ...store };
 }
 function requestUrl(index = 0) { return new URL(fetchMock.mock.calls[index][0], 'https://afterglow.example'); }

@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone `fernet_token_expiry` 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.
+- Login session: access tokens last 1 hour and each refresh extends the session by 7 days, up to 30 days from the original login (previously a fixed 7 days). The refresh token now lives only in an HttpOnly cookie, and the response body's `refresh_token` is `null`. All tabs of a browser share one session, so new tabs and browser restarts stay signed in, and a project or domain switch in one tab applies to the others. Existing sessions need one re-login after deployment. Holding 30 days also requires rolling out the Keystone `fernet_token_expiry` setting. Refresh is accepted only from the configured frontend origin (`frontend_base_url`).
+
 ## [1.38.2] - 2026-12-11 (UTC)
 
 ### Fixed

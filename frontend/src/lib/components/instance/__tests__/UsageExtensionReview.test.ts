@@ -34,7 +34,7 @@ function reads(nextPolicy = policy(), items = [request()], next_cursor: string |
 async function ready() { await screen.findByText('Research VM'); await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: t('refresh') }).disabled).toBe(false)); }
 beforeEach(() => {
 	transport.get.mockReset(); transport.put.mockReset(); transport.post.mockReset();
-	auth.set({ token: 'token-a', refreshToken: null, accessExpiresAt: null, userId: 'actor-a', username: 'actor',
+	auth.set({ token: 'token-a', accessExpiresAt: null, userId: 'actor-a', username: 'actor',
 		projectId: 'project-a', projectName: 'A', availableProjects: [], roles: ['member'], isSystemAdmin: false,
 		canWrite: true, federated: false, domainId: 'working-domain', domainName: 'Working',
 		identityDomainId: 'identity-domain', isDomainManager: false, sessionId: 'login-a' });

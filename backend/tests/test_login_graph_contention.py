@@ -63,7 +63,7 @@ async def test_login_waits_for_graph_without_replaying_auth_or_skipping_personal
         assert body["project_id"] == primary["id"]
         assert body["identity_domain_id"] == "account"
         assert jwt_service.verify_access(body["token"])["project_id"] == primary["id"]
-        refresh = jwt_service.verify_refresh(body["refresh_token"])
+        refresh = jwt_service.verify_refresh(response.cookies["afterglow_refresh"])
         assert (await session_store.get_session(refresh["jti"]))["project_id"] == primary["id"]
         assert sum(kind == "password" for kind, _ in native.exchanges) == (1 if method == "password" else 0)
         assert not await redis.keys("afterglow:identity-role-graph:*")

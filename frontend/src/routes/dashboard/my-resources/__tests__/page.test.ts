@@ -27,7 +27,7 @@ import Page from '../+page.svelte';
 
 function identity(overrides: Partial<AuthState> = {}): AuthState {
 	return {
-		token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user', username: 'User',
+		token: 'token', accessExpiresAt: null, userId: 'user', username: 'User',
 		projectId: 'project', projectName: 'Project', availableProjects: [], roles: [],
 		isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false, ...overrides,
 	};

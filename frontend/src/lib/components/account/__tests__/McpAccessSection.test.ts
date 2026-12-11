@@ -135,7 +135,6 @@ describe('McpAccessSection', () => {
 		clearAuth();
 		setAuth({
 			token: 'token',
-			refreshToken: 'refresh-token',
 			userId: 'user',
 			username: 'user',
 			projectId: 'project',

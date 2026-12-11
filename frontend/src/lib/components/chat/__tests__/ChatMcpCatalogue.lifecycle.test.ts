@@ -6,7 +6,7 @@ import { api } from '$lib/api/client';
 import ChatMcpCatalogue from '../ChatMcpCatalogue.svelte';
 
 const actor = {
-	token: 'synthetic-owner-a', refreshToken: null, accessExpiresAt: 4102444800,
+	token: 'synthetic-owner-a', accessExpiresAt: 4102444800,
 	userId: 'owner-a', username: 'Owner A', projectId: 'project-a', projectName: 'Project A',
 	availableProjects: [], roles: ['member'], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false
 };

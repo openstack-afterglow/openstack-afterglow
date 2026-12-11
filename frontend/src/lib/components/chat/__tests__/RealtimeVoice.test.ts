@@ -22,7 +22,7 @@ const model = (priced = true) => ({ id: 17, model_kind: 'realtime', model_name: 
 const capability = (priced = true) => ({ model_id: 17, model_kind: 'realtime', model_capabilities: gate(priced),
 	available_voices: ['alloy', 'nova'], default_voice: 'alloy', input_sample_rate_hz: 24000,
 	output_sample_rate_hz: 24000, max_duration_seconds: 900 });
-const user = (projectId: string) => ({ token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'owner',
+const user = (projectId: string) => ({ token: 'token', accessExpiresAt: null, userId: 'owner',
 	username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
 
 class Socket {

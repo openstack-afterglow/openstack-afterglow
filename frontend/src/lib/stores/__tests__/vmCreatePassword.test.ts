@@ -51,7 +51,7 @@ beforeEach(() => {
 	api.clearPrefetchCache();
 	resetWizard();
 	openWizard();
-	auth.set({ token: 'token-a', refreshToken: null, accessExpiresAt: null, userId: 'user-a', username: 'user-a', projectId: 'project-a', projectName: 'A', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
+	auth.set({ token: 'token-a', accessExpiresAt: null, userId: 'user-a', username: 'user-a', projectId: 'project-a', projectName: 'A', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
 	auth.update(value => ({ ...value, canWrite: true }));
 	authReady.set(true);
 	siteConfig.update(value => ({ ...value, runtime: { ...value.runtime, api_base: 'https://afterglow.test' }, services: { ...value.services, manila: false } }));

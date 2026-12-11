@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { auth, clearAuth, logoutInProgress, setAuth } from '$lib/stores/auth';
+import { auth, clearAuth, hasSessionMarker, logoutInProgress, setAuth } from '$lib/stores/auth';
 
 const { goto, api, ApiError, beginSessionRevocation, endSessionRevocation } = vi.hoisted(() => ({
 	goto: vi.fn(),
@@ -37,7 +37,6 @@ describe('SecuritySection logout navigation', () => {
 		sessionStorage.clear();
 		setAuth({
 			token: 'token',
-			refreshToken: 'refresh-token',
 			userId: 'user',
 			username: 'user',
 			projectId: 'project',
@@ -120,6 +119,7 @@ describe('SecuritySection logout navigation', () => {
 	});
 
 	it('clears browser credentials even when confirmed logout-all cannot reach the server', async () => {
+		expect(hasSessionMarker()).toBe(true);
 		api.post.mockRejectedValue(new Error('offline'));
 		render(SecuritySection);
 
@@ -127,7 +127,7 @@ describe('SecuritySection logout navigation', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '확인' }));
 
 		await waitFor(() => expect(get(auth).token).toBeNull());
-		expect(get(auth).refreshToken).toBeNull();
+		expect(hasSessionMarker()).toBe(false);
 		expect(goto).not.toHaveBeenCalledWith('/login', expect.anything());
 	});
 

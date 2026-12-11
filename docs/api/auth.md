@@ -58,8 +58,8 @@ Backend의 `services/native_transport.py`는 별도 API 요청 사이에도 nati
 - **선택 프로젝트 접근 상실** — 로그인과 작업 도메인 정책이 여전히 유효하면 인증 문맥·다른 프로젝트 선택은 사용할 수 있고 refresh는 실제 native 범위를 projectless로 회전할 수 있습니다. 관리자 논리 작업 대상도 현재 `system:all`과 대상 도메인·프로젝트를 다시 검증한 경우에만 유지합니다. Refresh·인증 조회·`/token/project` 복구는 철회된 grant를 자동 복원하지 않습니다. 검증된 신규 로그인과 명시 domain/workspace 전환의 기존 onboarding은 그대로입니다.
 - **다른 도메인에서 projectless 복구** — 서버는 실제 native subject와 변경 불가 home을 먼저 검증한 뒤 현재 membership으로 선택 working domain을 적용합니다. 따라서 프로젝트 회수 후 반복 refresh·`/me`·workspace 탐색은 home과 working domain이 달라도 사용할 수 있습니다. Scoped native token의 프로젝트/도메인 불일치, 계정·home 비활성, working membership 상실이나 원 native 로그인 증명 회수는 허용하지 않습니다. Frontend는 refresh·`/me`의 명시적 null/빈 `project_id`에서 ID와 이름을 함께 지우며, 필드 생략은 기존 값을 유지합니다. 예상치 못한 다른 nonempty project를 scope 전환으로 받아들이지 않습니다.
 
-Refresh JWT의 `exp`와 Redis key의 양수 TTL만으로 로그인 유효성이 보장되지 않습니다. Source 기본값은 access3600초·refresh604800초·원래 로그인 절대 수명최대604800초이며 더 짧은 명시 정책을 보존합니다. 두 JWT/Redis TTL은 configured TTL·최초 `started_at + session_timeout_seconds`·native root 만료의 최소값이고 refresh는 이전 refresh 만료도 넘지 않습니다. Native 증명이 먼저 만료되거나 회수되면 재로그인이 필요합니다. 계정·도메인·로그인 정책과 출처 바인딩도 우회하지 않습니다.
-Helm `session.timeoutSeconds`·Kolla template·K8s generator 기본값도604800초이며 access는3600초입니다. 이전 `absolute_timeout`/`absoluteTimeout`은 사용하지 않습니다. 기존 private3600초 override와 실행 중 세션은 자동 변경되지 않습니다. 실제7일 유지는 [native Keystone·Fernet 보존과 운영 override 동시 적용](../deployment.md#브라우저-세션의-7일-유지-선행-조건) 및 fresh login이 선행 조건입니다.
+Refresh JWT의 `exp`와 Redis key의 양수 TTL만으로 로그인 유효성이 보장되지 않습니다. Source 기본값은 access 3600초·refresh 604800초(미사용 허용 기간)·원래 로그인 절대 수명 최대 2592000초(30일)이며 더 짧은 명시 정책을 보존합니다. 두 JWT/Redis TTL은 configured TTL·최초 `started_at + session_timeout_seconds`·native root 만료의 최소값입니다. Refresh·scope 전환마다 refresh 만료는 지금부터 다시 7일로 미끄러지지만 30일 절대 수명과 native 만료는 넘지 않습니다. Native 증명이 먼저 만료되거나 회수되면 재로그인이 필요합니다. 계정·도메인·로그인 정책과 출처 바인딩도 우회하지 않습니다.
+Helm `session.timeoutSeconds`·Kolla template·K8s generator 기본값도 2592000초이며 access는 3600초입니다. 이전 `absolute_timeout`/`absoluteTimeout`은 사용하지 않습니다. 기존 private3600초 override와 실행 중 세션은 자동 변경되지 않습니다. 실제 7일 sliding·30일 유지는 [native Keystone·Fernet 보존과 운영 override 동시 적용](../deployment.md#브라우저-세션의-sliding-7일최대-30일-유지-선행-조건) 및 fresh login이 선행 조건입니다.
 
 2026-10-16의 새 격리 정본 실행에서는 실제 서명 JWT 수명과 회전 전후의 동일 `started_at`, 양 JWT/Redis TTL이 남은 절대 만료의401을 확인했습니다. 공유 debug 세션도 read-only Redis/native-token 관찰로 native 만료와 별개의 최초 로그인 deadline을 확인했습니다. 합성 deadline 이동·실제 사용자 세션·현재 브라우저 JWT 관측의 제한은 [검증 기록](../testing.md#작업-영역-지연조기-로그아웃-조사-2026-10-16-frozen-local-qualification-일부-수용-차단)에서 구분합니다. 만료나 회수 정책을 느슨하게 바꾼 것은 아닙니다.
 
@@ -142,7 +142,7 @@ Helm `session.timeoutSeconds`·Kolla template·K8s generator 기본값도604800�
 ```json
 {
   "token": "eyJhbGci...",
-  "refresh_token": "eyJhbGci...",
+  "refresh_token": null,
   "project_id": "uuid-string",
   "project_name": "project-name",
   "user_id": "uuid-string",
@@ -166,7 +166,7 @@ Helm `session.timeoutSeconds`·Kolla template·K8s generator 기본값도604800�
 | 필드 | 타입 | 설명 |
 |------|------|------|
 | `token` | string | access JWT. `Authorization: Bearer` 헤더에 사용 |
-| `refresh_token` | string\|null | refresh JWT. `POST /refresh`에 사용 |
+| `refresh_token` | null | 항상 `null`. Refresh JWT는 `Set-Cookie: afterglow_refresh` (HttpOnly, SameSite=Strict, Path=`/api/v1/auth`, Max-Age=refresh 남은 수명)로만 전달 |
 | `project_id` | string | 스코프된 프로젝트 UUID; 접근할 프로젝트가 없으면 `""` |
 | `project_name` | string | 프로젝트 이름; 도메인 전용 로그인은 `""` |
 | `user_id` | string | 사용자 UUID |
@@ -312,17 +312,10 @@ Access 만료로 logout/logout-all이 dependency401을 반환하면 기존 동�
 
 ## POST /api/v1/auth/refresh
 
-Refresh JWT로 새 access/refresh JWT 쌍을 발급합니다(**토큰 회전**). Access 기본 수명은1시간이고 refresh와 최초 로그인 기준 전체 세션은최대7일입니다. 더 짧은 운영 정책·native Keystone 만료를 넘기거나 원래 refresh 만료를 연장하지 않습니다.
+`afterglow_refresh` cookie의 refresh JWT로 새 access/refresh JWT 쌍을 발급합니다(**토큰 회전**). Access 기본 수명은 1시간이고 refresh는 사용할 때마다 다시 7일로 연장되며, 최초 로그인 기준 전체 세션은 최대 30일입니다. 더 짧은 운영 정책·native Keystone 만료는 넘기지 않습니다.
 
 기존 refresh JTI는 삭제되므로 이전 access는401입니다. 다만 rotation과 **같은 Redis Lua commit**에 보관한 최대30초 receipt로 응답 유실·동시 refresh를 복구합니다. 정확한 후속 세션·가족·scope·출처·수명과 현재 native/provider 정책을 다시 검증한 경우에만 동일 token 응답을 재전달하며 추가 발급은 하지 않습니다. Logout·blacklist·scope 변경·추가 rotation·receipt/원래 token 만료 후에는401입니다. 임의 세션 alias를 인증에 사용하는 것이 아니며, failover가 확정 쓰기 자체를 잃으면 복구를 보장하지 않습니다.
-비율 제한: **30회/분**. 이 엔드포인트는 Authorization 헤더가 아니라 본문의
-refresh 토큰으로 인증합니다.
-
-### 요청 본문
-
-```json
-{ "refresh_token": "string (필수)" }
-```
+비율 제한: **30회/분**. 이 엔드포인트는 Authorization 헤더나 본문이 아니라 HttpOnly `afterglow_refresh` cookie로 인증합니다. 요청 본문은 없으며 cookie가 없으면 `401`입니다. Cookie만으로 인증하므로 설정된 `frontend_base_url`과 정확히 같은 Origin만 허용합니다. 다른 Origin(형제 host·다른 포트·다른 CORS origin)은 `403 origin_mismatch`, `Sec-Fetch-Site: cross-site` 또는 frontend·API가 다른 host인데 same-site Fetch Metadata가 없으면 `503 cross_site_callback_unsupported`이며 세션을 소비하지 않습니다. 브라우저는 `credentials: "include"`로 호출하고 같은 브라우저의 탭은 Web Lock으로 회전을 직렬화합니다.
 
 ### 응답 (200 OK)
 
@@ -1032,7 +1025,7 @@ SDK 내부 cold schema-cache refresh의 `list_tools(None)`은 현재 principal�
 
 Login 시 최초 started_at을 기록하며 refresh/project rescope가 이 시간을 변경하지 않습니다. 만료 후 반복 요청도 401이고, 동시 refresh/rescope는 Redis 원자적 소비로 하나만 성공합니다. Provider login도 요청 origin/device를 기록하고, 출처가 없는 과거 세션은 strict/subnet에서 재로그인이 필요합니다. Logout 폐기 실패는 503이며 브라우저는 로컬 정리와 서버 폐기 확인을 구분합니다.
 
-JWT는 탭 sessionStorage에만 저장합니다. 구형 localStorage 자격은 제거하므로 적용 뒤 한 번 재로그인이 필요하고 새 탭은 독립 인증합니다. 탭 복제는 브라우저 정책에 따라 자격을 복사할 수 있습니다. CSP의 script nonce/hash 정책은 JavaScript-readable 자격을 HttpOnly로 바꾸는 것은 아닙니다.
+Refresh JWT는 HttpOnly cookie에만 있고 access JWT는 탭 sessionStorage에 둡니다. 같은 브라우저의 탭은 하나의 세션을 공유합니다. 회전·전환·로그인 결과를 `BroadcastChannel`로 받아 채택하며, 새 탭이나 재시작한 브라우저는 열린 탭 또는 cookie refresh로 합류합니다. 따라서 한 탭의 프로젝트/도메인 전환은 다른 탭에도 반영됩니다. 이 변경 적용 직후 기존 세션은 cookie가 없으므로 access 만료 시 한 번 재로그인이 필요합니다.
 
 ### Native Accounts email and organization groups (native_mapping 미설정 공급자)
 

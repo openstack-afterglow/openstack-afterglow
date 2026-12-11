@@ -38,7 +38,7 @@ describe('chat header domain pool', () => {
 	const selfView: ChatUsage = { ...usage, view: 'self', billing_scope: 'user', quota_used: 5, quota_max: 50, domain_pool: pool };
 	function actor(domainId: string, isDomainManager: boolean) {
 		auth.set({
-			token: 'browser-token', refreshToken: null, accessExpiresAt: null, userId: 'user-1', username: 'tester',
+			token: 'browser-token', accessExpiresAt: null, userId: 'user-1', username: 'tester',
 			projectId: 'project-1', projectName: 'Project', availableProjects: [], roles: [], isSystemAdmin: false,
 			federated: false, domainId, domainName: 'Domain', isDomainManager,
 		} as AuthState);

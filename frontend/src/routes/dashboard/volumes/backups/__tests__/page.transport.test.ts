@@ -21,7 +21,7 @@ const requests: { path: string; method: string }[] = [];
 beforeEach(() => {
 	pending.clear(); requests.length = 0;
 	projectSwitching.set(false);
-	setAuth({ token: 'synthetic-backup-token', refreshToken: null, accessExpiresAt: 4102444800,
+	setAuth({ token: 'synthetic-backup-token', accessExpiresAt: 4102444800,
 		userId: 'reader', projectId: 'project', projectName: 'SYSTEM', domainId: 'domain', identityDomainId: 'domain',
 		roles: ['reader'], canWrite: false, isSystemAdmin: false, sessionId: crypto.randomUUID() });
 	api.clearPrefetchCache();

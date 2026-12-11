@@ -1,7 +1,8 @@
 """Refresh JTI → immutable identity, working-domain session with atomic family revocation.
 
 키 스킴: afterglow:refresh:{jti}
-TTL: refresh JWT 만료까지 남은 초 (exp - now)
+TTL: refresh JWT 만료까지 남은 초 (exp - now). 회전마다 jwt_refresh_ttl만큼 미끄러지며
+최초 로그인 절대 수명(session_timeout_seconds)과 native 만료를 넘지 않는다.
 
 access JWT의 rjti 필드가 이 키를 가리킨다.
 started_at은 최초 로그인 시각이며 refresh/rescope의 원자적 회전에도 유지한다.
@@ -168,7 +169,6 @@ if old['user_id'] ~= replacement['user_id'] or old['blacklisted'] == true
 end
 local start = tonumber(old['started_at'])
 if not tonumber(old['exp']) or now >= tonumber(old['exp']) then return 0 end
-if ARGV[8] ~= '' and tonumber(replacement['exp']) > tonumber(old['exp']) then return 0 end
 if not start or now >= start + tonumber(ARGV[6]) then
     redis.call('DEL', KEYS[1])
     redis.call('SREM', KEYS[3], ARGV[3])

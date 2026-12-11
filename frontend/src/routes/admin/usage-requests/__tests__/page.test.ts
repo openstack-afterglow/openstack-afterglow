@@ -23,7 +23,7 @@ import Page from '../+page.svelte';
 
 const endpoint = '/api/v1/admin/usage-extension-requests';
 const actor = {
-	token: 'admin-token', refreshToken: null, accessExpiresAt: null, userId: 'admin', username: 'admin',
+	token: 'admin-token', accessExpiresAt: null, userId: 'admin', username: 'admin',
 	projectId: null, projectName: null, availableProjects: [], roles: ['admin'], isSystemAdmin: true,
 	canWrite: false, federated: false, domainId: 'operator-domain', domainName: null, identityDomainId: 'identity-domain',
 	isDomainManager: false, sessionId: 'login-a',

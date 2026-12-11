@@ -30,7 +30,7 @@ async function openBuilderFlavorPicker(): Promise<HTMLButtonElement> {
 
 function establishVerifiedAdmin() {
 	auth.set({
-		...getStore(auth), sessionId: 'policy-admin-session', token: 'token', refreshToken: 'refresh-token',
+		...getStore(auth), sessionId: 'policy-admin-session', token: 'token',
 		userId: 'admin', username: 'Admin', domainId: 'home', domainName: 'Home',
 		identityDomainId: 'home', identityDomainName: 'Home', projectId: 'admin-project',
 		projectName: 'Admin project', roles: ['admin'], isSystemAdmin: true, canWrite: true,
@@ -653,7 +653,7 @@ describe('AdminResourcePoliciesPanel', () => {
 		const calls = get.mock.calls.length;
 		const current = getStore(auth);
 		setAuth(refreshAuthState({
-			token: 'renewed-token', refresh_token: 'renewed-refresh', user_id: current.userId!, username: 'Admin',
+			token: 'renewed-token', user_id: current.userId!, username: 'Admin',
 			domain_id: 'home', domain_name: 'Home', identity_domain_id: 'home', identity_domain_name: 'Home',
 			project_id: 'admin-project', project_name: 'Admin project', roles: ['admin'], is_system_admin: true,
 			can_write: true, is_domain_manager: false, can_create_domain: false,

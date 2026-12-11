@@ -349,8 +349,8 @@ def _rate_limiter_off():
 
 
 @pytest.mark.asyncio
-async def test_login_returns_access_and_refresh(_ks_authenticate, _ks_get_user, _rate_limiter_off):
-    """로그인 응답에 token(access JWT)과 refresh_token이 모두 포함되어야 한다."""
+async def test_login_returns_access_and_refresh_cookie(_ks_authenticate, _ks_get_user, _rate_limiter_off):
+    """로그인 응답의 access JWT는 본문에, refresh JWT는 쿠키에 있어야 한다."""
     from httpx import ASGITransport, AsyncClient
 
     from app.main import app
@@ -363,11 +363,11 @@ async def test_login_returns_access_and_refresh(_ks_authenticate, _ks_get_user, 
     assert resp.status_code == 200
     body = resp.json()
     assert body["token"]
-    assert body["refresh_token"]
+    assert body["refresh_token"] is None
     assert body["expires_at"]
     # token은 JWT 형식 (점 3개)
     assert body["token"].count(".") == 2
-    assert body["refresh_token"].count(".") == 2
+    assert resp.cookies["afterglow_refresh"].count(".") == 2
     assert body["user_id"] == _KS_DATA["user_id"]
     assert body["project_id"] == "personal-user-1"
     assert body["domain_id"] == "personal"
@@ -446,21 +446,23 @@ async def test_refresh_rotates_tokens(_ks_authenticate, _ks_get_user, _ks_valida
             "/api/v1/auth/login",
             json={"username": "alice", "password": "pw"},
         )
-        old_refresh = login.json()["refresh_token"]
+        old_refresh = login.cookies["afterglow_refresh"]
         old_access = login.json()["token"]
 
         # 첫 refresh → 성공
-        r1 = await ac.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh})
+        r1 = await ac.post("/api/v1/auth/refresh")
         assert r1.status_code == 200
         new_access = r1.json()["token"]
-        new_refresh = r1.json()["refresh_token"]
+        new_refresh = r1.cookies["afterglow_refresh"]
+        assert r1.json()["refresh_token"] is None
         assert new_access != old_access
         assert new_refresh != old_refresh
 
         # A lost rotation response can be recovered without issuing more tokens.
-        r2 = await ac.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh})
+        r2 = await ac.post("/api/v1/auth/refresh", headers={"Cookie": f"afterglow_refresh={old_refresh}"})
         assert r2.status_code == 200
         assert r2.json() == r1.json()
+        assert r2.cookies["afterglow_refresh"] == new_refresh
 
 
 @pytest.mark.asyncio
@@ -477,25 +479,25 @@ async def test_refresh_keystone_transient_failure_returns_503_and_preserves_sess
             "/api/v1/auth/login",
             json={"username": "alice", "password": "pw"},
         )
-        refresh_token = login.json()["refresh_token"]
+        refresh_token = login.cookies["afterglow_refresh"]
 
         # Keystone 일시적 장애 (연결 실패 / 네트워크 예외) 발생
         with patch(
             "app.api.identity.auth.keystone.validate_token",
             side_effect=ConnectionError("Keystone transient connection failure"),
         ):
-            r_transient = await ac.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+            r_transient = await ac.post("/api/v1/auth/refresh")
 
         # 503 Service Unavailable 이어야 하며 세션이 삭제되지 않아야 함
         assert r_transient.status_code == 503
 
         # Keystone 장애 복구 후 동일한 refresh_token으로 재시도 → 성공 (200) 및 토큰 회전
         with patch("app.api.identity.auth.keystone.validate_token", side_effect=_native_validation):
-            r_recovered = await ac.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+            r_recovered = await ac.post("/api/v1/auth/refresh")
 
         assert r_recovered.status_code == 200
         assert "token" in r_recovered.json()
-        assert r_recovered.json()["refresh_token"] != refresh_token
+        assert r_recovered.cookies["afterglow_refresh"] != refresh_token
 
 
 @pytest.mark.asyncio
@@ -527,11 +529,11 @@ async def test_keystone_token_not_found_is_not_an_endpoint_outage(
         with patch("app.services.keystone.v3.Token") as plugin:
             plugin.return_value.get_access.side_effect = NotFound(message=message)
             me = await ac.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {credentials['token']}"})
-            refresh = await ac.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]})
+            refresh = await ac.post("/api/v1/auth/refresh")
         assert me.status_code == expected_status
         assert refresh.status_code == expected_status
         with patch("app.services.keystone.validate_token", side_effect=_native_validation):
-            recovered = await ac.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]})
+            recovered = await ac.post("/api/v1/auth/refresh")
         assert recovered.status_code == (401 if expected_status == 401 else 200)
 
 
@@ -549,7 +551,7 @@ async def test_logout_revokes_refresh_session(_ks_authenticate, _ks_get_user, _k
                 json={"username": "alice", "password": "pw"},
             )
             access = login.json()["token"]
-            refresh = login.json()["refresh_token"]
+            refresh = login.cookies["afterglow_refresh"]
 
             logout = await ac.post(
                 "/api/v1/auth/logout",
@@ -558,7 +560,7 @@ async def test_logout_revokes_refresh_session(_ks_authenticate, _ks_get_user, _k
             assert logout.status_code == 200
 
             # 로그아웃 후 refresh 사용 → 401
-            r = await ac.post("/api/v1/auth/refresh", json={"refresh_token": refresh})
+            r = await ac.post("/api/v1/auth/refresh", headers={"Cookie": f"afterglow_refresh={refresh}"})
             assert r.status_code == 401
 
 
@@ -623,7 +625,6 @@ async def test_protected_request_cached_validate_transient_failure_yields_503_an
         )
         assert login.status_code == 200
         access = login.json()["token"]
-        refresh_token = login.json()["refresh_token"]
 
         # _cached_validate 일시적 네트워크/연결 장애 발생
         with patch(
@@ -636,7 +637,7 @@ async def test_protected_request_cached_validate_transient_failure_yields_503_an
 
         # 세션이 유지되어 복구 후 refresh가 성공해야 함 (200)
         with patch("app.api.identity.auth.keystone.validate_token", side_effect=_native_validation):
-            r_refresh = await ac.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+            r_refresh = await ac.post("/api/v1/auth/refresh")
 
         assert r_refresh.status_code == 200
 

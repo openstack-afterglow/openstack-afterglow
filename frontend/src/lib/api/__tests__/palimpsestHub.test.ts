@@ -37,7 +37,7 @@ async function consumer() {
   // No refresh clock or random session ID is involved in these requests.
   store.auth.set({ ...get(store.auth), token: identity.token, userId: identity.userId,
     projectId: identity.projectId, domainId: 'domain-original', sessionId: 'session-original',
-    refreshToken: null, accessExpiresAt: null });
+    accessExpiresAt: null });
   return { ...await import('../palimpsestHub'), ...store };
 }
 function urlOfCall(index = 0): URL { return new URL(fetchMock.mock.calls[index][0], 'https://afterglow.example'); }

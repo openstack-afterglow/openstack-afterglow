@@ -41,7 +41,7 @@ export function wizardResource(path: string): unknown | undefined {
 export function prepareWizardConsumer(step: number) {
 	resetWizard();
 	openWizard();
-	auth.set({ token: 'test-token', refreshToken: null, accessExpiresAt: null, userId: 'user-a', username: 'user-a', projectId: 'project-a', projectName: 'Project A', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
+	auth.set({ token: 'test-token', accessExpiresAt: null, userId: 'user-a', username: 'user-a', projectId: 'project-a', projectName: 'Project A', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
 	auth.update(value => ({ ...value, canWrite: true }));
 	authReady.set(true);
 	siteConfig.update(value => ({ ...value, services: { ...value.services, manila: true } }));

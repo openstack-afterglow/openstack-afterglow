@@ -287,7 +287,7 @@ def _load_toml() -> dict:
     flat["gpu_available_visible"] = gpu.get("available_visible", False)
 
     sess = data.get("session", {})
-    flat["session_timeout_seconds"] = sess.get("timeout_seconds", 604800)
+    flat["session_timeout_seconds"] = sess.get("timeout_seconds", 2592000)
     flat["jwt_access_ttl"] = sess.get("jwt_access_ttl", 3600)
     flat["jwt_refresh_ttl"] = sess.get("jwt_refresh_ttl", 604800)
     flat["token_ip_binding_mode"] = sess.get("token_ip_binding_mode", "subnet")
@@ -831,16 +831,16 @@ class Settings(BaseSettings):
     gpu_available_visible: bool = False  # true 시 사용자에게 GPU 가용량 API 노출
 
     # 세션 관리
-    session_timeout_seconds: int = 604800  # 최초 로그인부터 최대 7일
+    session_timeout_seconds: int = 2592000  # 최초 로그인부터 절대 최대 30일
     jwt_access_ttl: int = 3600  # access JWT 수명 (초), 기본 1시간
-    jwt_refresh_ttl: int = 604800  # refresh JWT 수명 (초), 기본 7일
+    jwt_refresh_ttl: int = 604800  # 미사용 허용 기간 (초), 기본 7일 — refresh마다 연장
     token_ip_binding_mode: str = "subnet"  # off | log | subnet | strict
 
     @field_validator("session_timeout_seconds")
     @classmethod
     def clamp_browser_session_lifetime(cls, value: int) -> int:
-        """Keep shorter operator policies; never extend the original login past seven days."""
-        return min(value, 604800)
+        """Keep shorter operator policies; never extend the original login past thirty days."""
+        return min(value, 2592000)
 
     @field_validator("token_ip_binding_mode")
     @classmethod

@@ -17,7 +17,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('logout workflow with the real API client', () => {
 	it.each([false, true])('revokes server sessions with a renewed credential after expired access (all=%s)', async all => {
 		const store = await import('$lib/stores/auth');
-		store.setLoginAuth({ token: 'expired-access', refreshToken: 'valid-refresh', userId: 'alice',
+		store.setLoginAuth({ token: 'expired-access', userId: 'alice',
 			identityDomainId: 'home', domainId: 'team', projectId: 'project', accessExpiresAt: 1 });
 		const path = all ? '/api/v1/auth/logout-all' : '/api/v1/auth/logout';
 		const calls: Array<{ path: string; authorization: string | null }> = [];
@@ -25,9 +25,12 @@ describe('logout workflow with the real API client', () => {
 			const pathname = new URL(url).pathname;
 			const authorization = new Headers(options.headers).get('Authorization');
 			calls.push({ path: pathname, authorization });
-			if (pathname === '/api/v1/auth/refresh') return Response.json({ token: 'renewed-access', refresh_token: 'renewed-refresh',
-				user_id: 'alice', project_id: 'project', domain_id: 'team', identity_domain_id: 'home', identity_domain_name: 'Accounts',
-				expires_at: new Date(Date.now() + 3600_000).toISOString() });
+			if (pathname === '/api/v1/auth/refresh') {
+				expect(options).toEqual({ method: 'POST', credentials: 'include', signal: expect.any(AbortSignal) });
+				return Response.json({ token: 'renewed-access',
+					user_id: 'alice', project_id: 'project', domain_id: 'team', identity_domain_id: 'home', identity_domain_name: 'Accounts',
+					expires_at: new Date(Date.now() + 3600_000).toISOString() });
+			}
 			if (pathname === path && authorization === 'Bearer renewed-access') return Response.json({ message: 'revoked' });
 			return Response.json({ detail: 'Expired access' }, { status: 401 });
 		});
@@ -36,12 +39,12 @@ describe('logout workflow with the real API client', () => {
 		expect(calls).toEqual([{ path, authorization: 'Bearer expired-access' },
 			{ path: '/api/v1/auth/refresh', authorization: null }, { path, authorization: 'Bearer renewed-access' }]);
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', server: 'done', local: 'done' });
-		expect(get(store.auth)).toMatchObject({ token: null, refreshToken: null });
+		expect(get(store.auth)).toMatchObject({ token: null });
 	});
 
 	it.each(['network', '503'])('does not replay an unconfirmed logout after %s failure', async failure => {
 		const store = await import('$lib/stores/auth');
-		store.setLoginAuth({ token: 'access', refreshToken: 'refresh', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
+		store.setLoginAuth({ token: 'access', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
 		fetchMock.mockImplementation(async () => {
 			if (failure === 'network') throw new TypeError('Network unavailable');
 			return Response.json({ detail: 'Unavailable' }, { status: 503 });
@@ -53,9 +56,9 @@ describe('logout workflow with the real API client', () => {
 		expect(get(store.auth).token).toBeNull();
 	});
 
-	it('signs out automatically after an auth outage without signing out other tabs', async () => {
+	it('clears local auth after an outage without broadcasting a logout marker', async () => {
 		const store = await import('$lib/stores/auth');
-		store.setLoginAuth({ token: 'access', refreshToken: 'refresh', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
+		store.setLoginAuth({ token: 'access', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
 		const marker = localStorage.getItem(store.AUTH_LOGOUT_EVENT_KEY);
 		fetchMock.mockResolvedValue(new Response('bad gateway', { status: 502 }));
 		const workflow = await import('./logout');

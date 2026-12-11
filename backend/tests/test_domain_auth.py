@@ -1536,7 +1536,7 @@ async def test_api_resolve_and_browser_bound_callback(api, wire, monkeypatch, or
         assert api.native_preparations == [("fed-user", api.personal["domain_id"])]
         from app.services import jwt_service, session_store
 
-        claims = jwt_service.verify_refresh(done.json()["refresh_token"])
+        claims = jwt_service.verify_refresh(done.cookies["afterglow_refresh"])
         session = await session_store.get_session(claims["jti"])
         assert session["provider_id"] == provider["id"] and session["login_email"] == "Dev@corp.example"
         assert session["project_id"] == api.personal["id"]
@@ -2228,7 +2228,7 @@ async def test_api_file_login_session_revision_survives_real_rotation(api, env, 
         assert done.json()["domain_id"] == api.personal["domain_id"]
         assert done.json()["identity_domain_id"] == "dom-accounts"
         assert done.json()["project_id"] == done.json()["default_project_id"] == api.personal["id"]
-        claims = jwt_service.verify_refresh(done.json()["refresh_token"])
+        claims = jwt_service.verify_refresh(done.cookies["afterglow_refresh"])
         original = await session_store.get_session(claims["jti"])
         assert original["provider_id"] == "cfg:corp"
         assert original["project_id"] == api.personal["id"]

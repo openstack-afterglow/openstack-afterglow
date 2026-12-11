@@ -55,7 +55,6 @@ const protectedLb = {
 function setAdminAuth() {
   auth.set({
     token: 'admin-token',
-    refreshToken: null,
     accessExpiresAt: null,
     userId: 'admin',
     username: 'admin',

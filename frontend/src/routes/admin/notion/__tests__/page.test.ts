@@ -22,7 +22,7 @@ import NotionAdminPage from '../+page.svelte';
 
 function establishVerifiedAdmin() {
 	auth.set({
-		...getStore(auth), sessionId: 'notion-admin-session', token: 'token', refreshToken: 'refresh-token',
+		...getStore(auth), sessionId: 'notion-admin-session', token: 'token',
 		userId: 'admin', username: 'Admin', domainId: 'home', domainName: 'Home',
 		identityDomainId: 'home', identityDomainName: 'Home', projectId: 'admin-project',
 		projectName: 'Admin project', roles: ['admin'], isSystemAdmin: true, canWrite: true,

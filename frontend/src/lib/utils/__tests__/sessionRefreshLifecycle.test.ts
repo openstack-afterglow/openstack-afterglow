@@ -7,7 +7,6 @@ const NOW = new Date('2026-09-11T00:00:00Z');
 function realSession(accessExpiresAt: number): SessionRefreshState {
 	return {
 		token: 'access-token',
-		refreshToken: 'refresh-token',
 		accessExpiresAt,
 		isMock: false,
 		isLoggingOut: false,
@@ -53,7 +52,6 @@ describe('startSessionRefreshLifecycle', () => {
 		const refreshSession = vi.fn().mockResolvedValue('refreshed-token');
 		let session: SessionRefreshState = {
 			token: null,
-			refreshToken: null,
 			accessExpiresAt: null,
 			isMock: false,
 			isLoggingOut: false,
@@ -115,7 +113,7 @@ describe('startSessionRefreshLifecycle', () => {
 		stop = startSessionRefreshLifecycle({ getSession: () => session, refreshSession });
 		// No interval ran while the browser was suspended for most of the day.
 		vi.setSystemTime(new Date(NOW.getTime() + 23 * 60 * 60 * 1000));
-		session = { ...session, token: 'current-access', refreshToken: 'current-refresh' };
+		session = { ...session, token: 'current-access' };
 		window.dispatchEvent(new Event(event));
 		expect(refreshSession).toHaveBeenCalledOnce();
 	});

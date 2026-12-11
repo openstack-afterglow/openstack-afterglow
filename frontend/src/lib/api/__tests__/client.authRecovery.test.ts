@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
+import type * as AppEnvironment from '$app/environment';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: vi.fn().mockResolvedValue(undefined) } }));
 const mockFetch = vi.fn();
+
+const postMessage = vi.fn();
+let channel: TestChannel;
+
+class TestChannel {
+	readonly postMessage = postMessage;
+	onmessage: ((event: MessageEvent) => void) | null = null;
+
+	constructor() { channel = this; }
+}
 
 beforeEach(() => {
 	vi.resetModules();
@@ -11,31 +22,28 @@ beforeEach(() => {
 	sessionStorage.clear();
 	mockFetch.mockReset();
 	vi.stubGlobal('fetch', mockFetch);
+	postMessage.mockClear();
+	vi.stubGlobal('BroadcastChannel', TestChannel);
+	document.cookie = 'afterglow_session=; path=/; max-age=0';
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function session() {
 	const store = await import('$lib/stores/auth');
-	store.setAuth({ token: 'old-access', refreshToken: 'refresh', accessExpiresAt: 1, domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Domain' });
+	store.setAuth({ token: 'old-access', accessExpiresAt: 1, domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Domain' });
 	return { ...store, ...await import('../client') };
 }
 
 describe('authentication recovery state', () => {
-	it('expires a duplicated stale tab locally without signing out another independently rotated tab', async () => {
-		const healthy = await session();
-		healthy.setLoginAuth({ token: 'healthy-access', refreshToken: 'healthy-refresh', userId: 'user',
-			domainId: 'domain-1', identityDomainId: 'domain-1', accessExpiresAt: Math.floor(Date.now() / 1000) + 900 });
-		const sharedMarker = localStorage.getItem(healthy.AUTH_LOGOUT_EVENT_KEY);
-		vi.resetModules();
-		const stale = await session();
-		mockFetch.mockResolvedValueOnce(Response.json({ detail: 'Refresh replay window expired' }, { status: 401 }));
-		await expect(stale.refreshSession()).resolves.toBeNull();
-		expect(get(stale.auth).token).toBeNull();
-		expect(get(stale.authReady)).toBe(false);
-		expect(sessionStorage.getItem(stale.AUTH_STORAGE_KEY)).toBeNull();
-		expect(localStorage.getItem(stale.AUTH_LOGOUT_EVENT_KEY)).toBe(sharedMarker);
-		expect(document.cookie).toContain('afterglow_session=1');
-		expect(get(healthy.auth).token).toBe('healthy-access');
+	it('clears the rejected access state without broadcasting a logout', async () => {
+		const s = await session();
+		const sharedMarker = localStorage.getItem(s.AUTH_LOGOUT_EVENT_KEY);
+		mockFetch.mockResolvedValueOnce(Response.json({ detail: 'Session expired' }, { status: 401 }));
+		await expect(s.refreshSession()).resolves.toBeNull();
+		expect(get(s.auth).token).toBeNull();
+		expect(get(s.authReady)).toBe(false);
+		expect(sessionStorage.getItem(s.AUTH_STORAGE_KEY)).toBeNull();
+		expect(localStorage.getItem(s.AUTH_LOGOUT_EVENT_KEY)).toBe(sharedMarker);
 		expect(mockFetch).toHaveBeenCalledOnce();
 	});
 
@@ -50,7 +58,7 @@ describe('authentication recovery state', () => {
 		mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
 			if (url.includes('/auth/refresh')) {
 				renewals++;
-				return Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', domain_id: 'domain-1',
+				return Response.json({ token: 'fresh-access', domain_id: 'domain-1',
 					identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(Date.now() + 900000).toISOString() });
 			}
 			const credential = new Headers(init.headers).get('Authorization');
@@ -74,7 +82,7 @@ describe('authentication recovery state', () => {
 		expect(get(s.authRecovery)).toBeNull();
 		expect(get(s.auth).token).toBe('old-access');
 	});
-	it('does not repeatedly rotate a non-extendable session deadline and still honors native revocation', async () => {
+	it('does not repeatedly rotate when the access deadline cannot move, but still honors revocation', async () => {
 		const s = await session();
 		const deadline = Math.floor(Date.now() / 1000) + 90;
 		s.setAuth({ token: 'old-access', accessExpiresAt: deadline });
@@ -84,7 +92,7 @@ describe('authentication recovery state', () => {
 			if (url.includes('/auth/refresh')) {
 				renewals += 1;
 				return revoked ? Response.json({ detail: 'Native proof revoked' }, { status: 401 })
-					: Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', domain_id: 'domain-1',
+					: Response.json({ token: 'fresh-access', domain_id: 'domain-1',
 						identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(deadline * 1000).toISOString() });
 			}
 			return revoked ? Response.json({ detail: 'Native proof revoked' }, { status: 401 }) : Response.json({ state: 'visible' });
@@ -111,7 +119,7 @@ describe('authentication recovery state', () => {
 			if (!url.includes('/auth/refresh')) throw new Error(`Unexpected request ${url}`);
 			renewals++;
 			return Date.now() >= deadline * 1000 ? Response.json({ detail: 'expired' }, { status: 401 })
-				: Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', domain_id: 'domain-1',
+				: Response.json({ token: 'fresh-access', domain_id: 'domain-1',
 					identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(deadline * 1000).toISOString() });
 		});
 		// Fresh modules intentionally bind the actual lifecycle to this tab's coordinator.
@@ -143,9 +151,9 @@ describe('authentication recovery state', () => {
 		s.setAuth({ token: 'old-access', accessExpiresAt: deadline, sessionId: 'explicit-recovery-owner' });
 		const owner = get(s.auth).sessionId;
 		mockFetch
-			.mockResolvedValueOnce(Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', domain_id: 'domain-1',
+			.mockResolvedValueOnce(Response.json({ token: 'fresh-access', domain_id: 'domain-1',
 				identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(deadline * 1000).toISOString() }))
-			.mockResolvedValueOnce(Response.json({ token: 'recovered-access', refresh_token: 'recovered-refresh', domain_id: 'domain-1',
+			.mockResolvedValueOnce(Response.json({ token: 'recovered-access', domain_id: 'domain-1',
 				identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(deadline * 1000).toISOString() }));
 		await expect(s.refreshSession()).resolves.toBe('fresh-access');
 
@@ -156,8 +164,8 @@ describe('authentication recovery state', () => {
 			'fresh-access', 'recovered-access', 'recovered-access',
 		]);
 		expect(mockFetch).toHaveBeenCalledTimes(2);
-		expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ refresh_token: 'fresh-refresh' });
-		expect(get(s.auth)).toMatchObject({ token: 'recovered-access', refreshToken: 'recovered-refresh', sessionId: owner });
+		expect(mockFetch.mock.calls[1][1]).toEqual({ method: 'POST', credentials: 'include', signal: expect.any(AbortSignal) });
+		expect(get(s.auth)).toMatchObject({ token: 'recovered-access', sessionId: owner });
 		expect(get(s.authRecovery)).toBeNull();
 	});
 
@@ -168,13 +176,13 @@ describe('authentication recovery state', () => {
 		const owner = get(s.auth).sessionId;
 		const rejectedResource = Promise.withResolvers<Response>();
 		const resourceDispatched = Promise.withResolvers<void>();
-		const refreshCredentials: string[] = [];
+		let renewals = 0;
 		const resourceCredentials: string[] = [];
 		mockFetch.mockImplementation((url: string, options: RequestInit) => {
 			if (url.includes('/auth/refresh')) {
-				refreshCredentials.push(JSON.parse(options.body as string).refresh_token);
-				const prefix = refreshCredentials.length === 1 ? 'fresh' : 'recovered';
-				return Promise.resolve(Response.json({ token: `${prefix}-access`, refresh_token: `${prefix}-refresh`, domain_id: 'domain-1',
+				expect(options).toEqual({ method: 'POST', credentials: 'include', signal: expect.any(AbortSignal) });
+				const prefix = ++renewals === 1 ? 'fresh' : 'recovered';
+				return Promise.resolve(Response.json({ token: `${prefix}-access`, domain_id: 'domain-1',
 					identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(deadline * 1000).toISOString() }));
 			}
 			resourceCredentials.push(new Headers(options.headers).get('Authorization')!);
@@ -194,10 +202,10 @@ describe('authentication recovery state', () => {
 		const response = await request;
 		expect(response.status).toBe(200);
 		await expect(response.json()).resolves.toEqual({ state: 'visible' });
-		expect(refreshCredentials).toEqual(['refresh', 'fresh-refresh']);
+		expect(renewals).toBe(2);
 		expect(resourceCredentials).toEqual(['Bearer fresh-access', 'Bearer recovered-access']);
 		expect(mockFetch).toHaveBeenCalledTimes(4);
-		expect(get(s.auth)).toMatchObject({ token: 'recovered-access', refreshToken: 'recovered-refresh', sessionId: owner });
+		expect(get(s.auth)).toMatchObject({ token: 'recovered-access', sessionId: owner });
 		expect(get(s.authRecovery)).toBeNull();
 		expect(sessionStorage.getItem(s.AUTH_STORAGE_KEY)).toContain('recovered-access');
 	});
@@ -209,14 +217,14 @@ describe('authentication recovery state', () => {
 		await expect(s.refreshSession()).rejects.toMatchObject({ status: 503 });
 		const failure = get(s.authRecovery)!;
 		expect(failure.token).toBe('old-access');
-		expect(get(s.auth).refreshToken).toBe('refresh');
+		expect(get(s.auth).token).toBe('old-access');
 		await expect(s.refreshSession()).rejects.toMatchObject({ status: 503 });
 		expect(mockFetch).toHaveBeenCalledOnce();
 		vi.spyOn(Date, 'now').mockReturnValue(failure.retryAt + 1);
-		mockFetch.mockResolvedValueOnce(Response.json({ token: 'new-access', refresh_token: 'new-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', domain_name: 'Domain' }));
+		mockFetch.mockResolvedValueOnce(Response.json({ token: 'new-access', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', domain_name: 'Domain' }));
 		await expect(s.refreshSession()).resolves.toBe('new-access');
 		expect(get(s.authRecovery)).toBeNull();
-		expect(get(s.auth).refreshToken).toBe('new-refresh');
+		expect(get(s.auth).token).toBe('new-access');
 	});
 
 	it('counts one failure per retry window, ignores rate limiting and reaches the sign-out limit', async () => {
@@ -248,7 +256,7 @@ describe('authentication recovery state', () => {
 		const refreshing = s.refreshSession();
 		await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
 		s.clearAuth();
-		s.setAuth({ token: 'different-user', refreshToken: 'different-refresh' });
+		s.setAuth({ token: 'different-user' });
 		pending.resolve(Response.json({ detail: 'unavailable' }, { status: 503 }));
 		await expect(refreshing).resolves.toBe('different-user');
 		expect(get(s.authRecovery)).toBeNull();
@@ -257,26 +265,26 @@ describe('authentication recovery state', () => {
 
 	it.each([200, 401, 503])('does not publish a late refresh status %s into a replacement login with identical bearer strings', async status => {
 		const s = await session();
-		const identity = { token: 'same-access', refreshToken: 'same-refresh', accessExpiresAt: 1,
+		const identity = { token: 'same-access', accessExpiresAt: 1,
 			userId: 'alice', projectId: 'p1', domainId: 'domain-1', identityDomainId: 'domain-1' };
 		s.setLoginAuth(identity);
 		const response = Promise.withResolvers<Response>();
 		mockFetch.mockReturnValueOnce(response.promise);
 		const refreshing = s.refreshSession();
 		await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
-		s.setLoginAuth({ ...identity, token: 'other-access', refreshToken: 'other-refresh' });
+		s.setLoginAuth({ ...identity, token: 'other-access' });
 		s.setLoginAuth(identity);
 		const replacement = get(s.auth).sessionId;
-		response.resolve(Response.json(status === 200 ? { token: 'stale-rotated', refresh_token: 'stale-refresh',
+		response.resolve(Response.json(status === 200 ? { token: 'stale-rotated',
 			domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain' } : { detail: 'unavailable' }, { status }));
 		await expect(refreshing).resolves.toBe('same-access');
-		expect(get(s.auth)).toMatchObject({ token: 'same-access', refreshToken: 'same-refresh', sessionId: replacement });
+		expect(get(s.auth)).toMatchObject({ token: 'same-access', sessionId: replacement });
 		expect(get(s.authRecovery)).toBeNull();
 	});
 
 	it.each([false, true])('discards a completed private list across a project ABA change, warm=%s', async warm => {
 		const s = await session();
-		const identity = { token: 'a-access', refreshToken: 'a-refresh', accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
+		const identity = { token: 'a-access', accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
 			userId: 'alice', projectId: 'first', domainId: 'domain-1', identityDomainId: 'domain-1' };
 		s.setLoginAuth(identity);
 		const response = Promise.withResolvers<Response>();
@@ -317,16 +325,16 @@ describe('authentication recovery state', () => {
 		expect(mockFetch.mock.calls[0][0]).toContain('/auth/refresh');
 		controller.abort();
 		await rejected;
-		refresh.resolve(Response.json({ token: 'new-access', refresh_token: 'new-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', domain_name: 'Domain' }));
+		refresh.resolve(Response.json({ token: 'new-access', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', domain_name: 'Domain' }));
 		await s.refreshSession();
 		expect(mockFetch).toHaveBeenCalledOnce();
 	});
 
 	it('never publishes a refreshed token for a different or missing domain', async () => {
 		for (const body of [
-			{ token: 'foreign-access', refresh_token: 'foreign-refresh', domain_id: 'domain-2', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', domain_name: 'Other', is_domain_manager: true },
-			{ token: 'foreign-identity', refresh_token: 'foreign-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-2', identity_domain_name: 'Other' },
-			{ token: 'domainless-access', refresh_token: 'domainless-refresh' },
+			{ token: 'foreign-access', domain_id: 'domain-2', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', domain_name: 'Other', is_domain_manager: true },
+			{ token: 'foreign-identity', domain_id: 'domain-1', identity_domain_id: 'domain-2', identity_domain_name: 'Other' },
+			{ token: 'domainless-access' },
 		]) {
 			vi.resetModules();
 			sessionStorage.clear();
@@ -358,14 +366,14 @@ describe('authentication recovery state', () => {
 
 	it('does not dispatch a request waiting on preflight refresh after another login replaced its session', async () => {
 		const s = await session();
-		s.setLoginAuth({ token: 'user-a-access', refreshToken: 'a-refresh', accessExpiresAt: 1, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
+		s.setLoginAuth({ token: 'user-a-access', accessExpiresAt: 1, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
 		const refresh = Promise.withResolvers<Response>();
 		mockFetch.mockReturnValueOnce(refresh.promise);
 		const pending = s.api.post('/api/v1/volumes', { size: 1 }, 'user-a-access', 'p1');
 		await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
 		const future = Math.floor(Date.now() / 1000) + 900;
-		s.setLoginAuth({ token: 'user-b-access', refreshToken: 'b-refresh', accessExpiresAt: future, userId: 'user-b', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
-		refresh.resolve(Response.json({ token: 'a-rotated', refresh_token: 'a-refresh-2', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user-a' }));
+		s.setLoginAuth({ token: 'user-b-access', accessExpiresAt: future, userId: 'user-b', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
+		refresh.resolve(Response.json({ token: 'a-rotated', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user-a' }));
 		await expect(pending).rejects.toMatchObject({ status: 401 });
 		expect(mockFetch).toHaveBeenCalledOnce();
 		expect(get(s.auth).token).toBe('user-b-access');
@@ -374,9 +382,9 @@ describe('authentication recovery state', () => {
 	it('never replays a rejected request under a different login, and never ends that login', async () => {
 		const s = await session();
 		const future = Math.floor(Date.now() / 1000) + 900;
-		s.setLoginAuth({ token: 'user-a-access', refreshToken: 'a-refresh', accessExpiresAt: future, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
+		s.setLoginAuth({ token: 'user-a-access', accessExpiresAt: future, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
 		mockFetch.mockImplementationOnce(async () => {
-			s.setLoginAuth({ token: 'user-b-access', refreshToken: 'b-refresh', accessExpiresAt: future, userId: 'user-b', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
+			s.setLoginAuth({ token: 'user-b-access', accessExpiresAt: future, userId: 'user-b', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
 			return Response.json({ detail: 'expired' }, { status: 401 });
 		});
 		await expect(s.api.post('/api/v1/volumes', { size: 1 }, 'user-a-access', 'p1')).rejects.toMatchObject({ status: 401 });
@@ -388,7 +396,7 @@ describe('authentication recovery state', () => {
 	it('does not replay a request captured for another project after a rescope', async () => {
 		const s = await session();
 		const future = Math.floor(Date.now() / 1000) + 900;
-		s.setLoginAuth({ token: 'p1-access', refreshToken: 'r', accessExpiresAt: future, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
+		s.setLoginAuth({ token: 'p1-access', accessExpiresAt: future, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
 		mockFetch.mockImplementationOnce(async () => {
 			s.setAuth({ token: 'p2-access', projectId: 'p2' });
 			return Response.json({ detail: 'expired' }, { status: 401 });
@@ -400,7 +408,7 @@ describe('authentication recovery state', () => {
 	it('retries once with a token rotated by refresh within the same session and project', async () => {
 		const s = await session();
 		const future = Math.floor(Date.now() / 1000) + 900;
-		s.setLoginAuth({ token: 'before-rotation', refreshToken: 'r', accessExpiresAt: future, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
+		s.setLoginAuth({ token: 'before-rotation', accessExpiresAt: future, userId: 'user-a', domainId: 'domain-1', identityDomainId: 'domain-1', projectId: 'p1' });
 		mockFetch
 			.mockImplementationOnce(async () => {
 				s.setAuth({ token: 'after-rotation', accessExpiresAt: future });
@@ -427,7 +435,7 @@ describe('authentication recovery state', () => {
 	it.each(['put', 'patch', 'delete'] as const)('does not repeat an accepted %s after a rejected reply and concurrent token refresh', async (method) => {
 		const s = await session();
 		const future = Math.floor(Date.now() / 1000) + 900;
-		s.setLoginAuth({ token: 'allocation-token', refreshToken: 'refresh', accessExpiresAt: future, userId: 'manager', identityDomainId: 'home', domainId: 'tenant', projectId: 'default' });
+		s.setLoginAuth({ token: 'allocation-token', accessExpiresAt: future, userId: 'manager', identityDomainId: 'home', domainId: 'tenant', projectId: 'default' });
 		let nativeEffects = 0;
 		mockFetch.mockImplementation(async () => {
 			nativeEffects += 1;
@@ -444,7 +452,7 @@ describe('authentication recovery state', () => {
 	});
 	it.each(['pool', 'cap', 'remove-cap', 'automation', 'reconcile', 'profiles', 'discover', 'host', 'defaults', 'native-project', 'ceilings', 'quota-reconcile'] as const)('does not dispatch stale %s after token preflight when observation scope returns through ABA', async action => {
 		const s = await session();
-		s.setLoginAuth({ token: 'old-access', refreshToken: 'refresh', accessExpiresAt: 1, userId: 'admin', identityDomainId: 'domain-1', domainId: 'domain-1', projectId: 'admin-project', isSystemAdmin: true });
+		s.setLoginAuth({ token: 'old-access', accessExpiresAt: 1, userId: 'admin', identityDomainId: 'domain-1', domainId: 'domain-1', projectId: 'admin-project', isSystemAdmin: true });
 		const refreshed = Promise.withResolvers<Response>();
 		mockFetch.mockReturnValueOnce(refreshed.promise);
 		let observationGeneration = 0;
@@ -474,7 +482,7 @@ describe('authentication recovery state', () => {
 		expect(mockFetch.mock.calls[0][0]).toContain('/auth/refresh');
 		// A→B→A selected-domain navigation changes the editor generation without rescoping auth.
 		observationGeneration += 2;
-		refreshed.resolve(Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', user_id: 'admin', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', project_id: 'admin-project', expires_at: new Date(Date.now() + 900_000).toISOString() }));
+		refreshed.resolve(Response.json({ token: 'fresh-access', user_id: 'admin', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', project_id: 'admin-project', expires_at: new Date(Date.now() + 900_000).toISOString() }));
 		await rejected;
 		expect(mockFetch).toHaveBeenCalledOnce();
 		expect(get(s.auth).token).toBe('fresh-access');
@@ -484,7 +492,7 @@ describe('authentication recovery state', () => {
 		const s = await session();
 		const home = { id: 'home', name: 'Home' };
 		const future = Math.floor(Date.now() / 1000) + 900;
-		s.setLoginAuth({ token: 'old-access', refreshToken: 'refresh', accessExpiresAt: future,
+		s.setLoginAuth({ token: 'old-access', accessExpiresAt: future,
 			userId: 'alice', identityDomainId: home.id, domainId: home.id, projectId: 'first', availableDomains: [home] });
 		s.acceptAuthVerification(s.getAuthVerificationEpoch(), {});
 		const response = Promise.withResolvers<Response>();
@@ -508,19 +516,19 @@ describe('authentication recovery state', () => {
 			const refreshing = s.refreshSession();
 			// Let a competing refresh reply arrive before the accepted scope reply.
 			await vi.advanceTimersByTimeAsync(0);
-			response.resolve(Response.json({ token: 'scoped-access', refresh_token: 'scoped-refresh', user_id: 'alice',
+			response.resolve(Response.json({ token: 'scoped-access', user_id: 'alice',
 				domain_id: home.id, domain_name: home.name, identity_domain_id: home.id, identity_domain_name: home.name,
 				project_id: 'second', project_name: 'Second', expires_at: new Date(future * 1000).toISOString() }));
 			await switching;
 			await expect(refreshing).resolves.toBe('scoped-access');
-			expect(get(s.auth)).toMatchObject({ token: 'scoped-access', refreshToken: 'scoped-refresh', projectId: 'second' });
+			expect(get(s.auth)).toMatchObject({ token: 'scoped-access', projectId: 'second' });
 			expect(mockFetch.mock.calls.filter(([url]) => url.includes('/auth/refresh'))).toHaveLength(0);
 		} finally { dispose(); s.projectSwitching.set(false); vi.useRealTimers(); }
 	});
 
 	it('does not refresh or clear a later login reusing the same credential values after a scope wait', async () => {
 		const s = await session();
-		const state = { token: 'same-access', refreshToken: 'same-refresh',
+		const state = { token: 'same-access',
 			accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
 			userId: 'alice', identityDomainId: 'home', domainId: 'home', projectId: 'first' };
 		s.setLoginAuth(state);
@@ -546,7 +554,7 @@ describe('authentication recovery state', () => {
 			await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
 			expect(mockFetch.mock.calls[0][0]).toContain('/auth/refresh');
 			const refreshing = s.refreshSession();
-			refreshed.resolve(Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', domain_id: 'domain-1',
+			refreshed.resolve(Response.json({ token: 'fresh-access', domain_id: 'domain-1',
 				identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(Date.now() + 900_000).toISOString() }));
 			await expect(selecting).resolves.toEqual({ project_id: 'second' });
 			await expect(refreshing).resolves.toBe('fresh-access');
@@ -558,7 +566,7 @@ describe('authentication recovery state', () => {
 
 	it('never dispatches an old login mutation after a scope wait even when credential strings are reused', async () => {
 		const s = await session();
-		const state = { token: 'same-access', refreshToken: 'same-refresh', accessExpiresAt: 1,
+		const state = { token: 'same-access', accessExpiresAt: 1,
 			userId: 'alice', identityDomainId: 'home', domainId: 'home', projectId: 'first' };
 		s.setLoginAuth(state);
 		s.projectSwitching.set(true);
@@ -579,7 +587,7 @@ describe('authentication recovery state', () => {
 
 	it.each(['first', 'second'])('does not clear an accepted transition to %s when a non-replay IAM mutation gets a late old-token 401', async projectId => {
 		const s = await session();
-		s.setLoginAuth({ token: 'old-access', refreshToken: 'refresh', accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
+		s.setLoginAuth({ token: 'old-access', accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
 			userId: 'alice', identityDomainId: 'home', domainId: 'home', projectId: 'first' });
 		const originalSession = get(s.auth).sessionId;
 		const started = Promise.withResolvers<void>();
@@ -594,7 +602,7 @@ describe('authentication recovery state', () => {
 			reply.resolve(Response.json({ detail: 'Retired JTI' }, { status: 401 }));
 			await vi.advanceTimersByTimeAsync(0);
 			expect(get(s.auth).token).toBe('old-access');
-			s.setAuth({ token: 'scoped-access', refreshToken: 'scoped-refresh', projectId });
+			s.setAuth({ token: 'scoped-access', projectId });
 			s.projectSwitching.set(false);
 			await rejected;
 			await vi.advanceTimersByTimeAsync(0);
@@ -605,13 +613,13 @@ describe('authentication recovery state', () => {
 
 	it.each(['first', 'second'])('waits for an accepted transition to %s before disposing a retried request 401', async projectId => {
 		const s = await session();
-		s.setLoginAuth({ token: 'old-access', refreshToken: 'refresh', accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
+		s.setLoginAuth({ token: 'old-access', accessExpiresAt: Math.floor(Date.now() / 1000) + 900,
 			userId: 'alice', identityDomainId: 'home', domainId: 'home', projectId: 'first' });
 		const originalSession = get(s.auth).sessionId;
 		const retried = Promise.withResolvers<void>();
 		const reply = Promise.withResolvers<Response>();
 		mockFetch.mockResolvedValueOnce(Response.json({ detail: 'Expired access' }, { status: 401 }))
-			.mockResolvedValueOnce(Response.json({ token: 'refreshed-access', refresh_token: 'refreshed-refresh',
+			.mockResolvedValueOnce(Response.json({ token: 'refreshed-access',
 				domain_id: 'home', identity_domain_id: 'home', identity_domain_name: 'Home', user_id: 'alice',
 				expires_at: new Date(Date.now() + 900_000).toISOString() }))
 			.mockImplementationOnce(() => { retried.resolve(); return reply.promise; });
@@ -627,7 +635,7 @@ describe('authentication recovery state', () => {
 			await vi.advanceTimersByTimeAsync(0);
 			expect(settled).toBe(false);
 			expect(get(s.auth).token).toBe('refreshed-access');
-			s.setAuth({ token: 'scoped-access', refreshToken: 'scoped-refresh', projectId });
+			s.setAuth({ token: 'scoped-access', projectId });
 			s.projectSwitching.set(false);
 			await rejected;
 			await vi.advanceTimersByTimeAsync(0);
@@ -646,7 +654,7 @@ describe('experience context does not alter business replay policy', () => {
 		const collector = tracing.installExperienceCollector({ getOwner: () => get(s.auth), getRoute: () => '/dashboard', getBaseUrl: s.getBaseUrl, isEnabled: () => true, isSuppressed: () => false, subscribeOwner: callback => s.auth.subscribe(callback) });
 		let attempts = 0;
 		mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
-			if (url.includes('/auth/refresh')) return Response.json({ token: 'fresh-access', refresh_token: 'fresh-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(Date.now() + 900000).toISOString() });
+			if (url.includes('/auth/refresh')) return Response.json({ token: 'fresh-access', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', expires_at: new Date(Date.now() + 900000).toISOString() });
 			if (url.endsWith('/experience-contract')) return Response.json({ schema_version: 2, enabled: true, redaction_revision: 1, max_batch_events: 20, max_body_bytes: 32768 });
 			if (url.endsWith('/experience-events')) return Response.json({ schema_version: 2, accepted: JSON.parse(String(init.body)).events.length, duplicates: 0 }, { status: 201 });
 			++attempts;
@@ -698,5 +706,91 @@ describe('passive request ownership fencing', () => {
 			expect(headers.get('Authorization')).toBe('Bearer old-access');
 			expect(headers.has('X-Afterglow-Experience-Segment')).toBe(false);
 		} finally { collector.destroy(); }
+	});
+});
+
+describe('restoring a browser session', () => {
+	// Restore runs only in the browser; reload client and store after configuring the stand-in.
+	beforeEach(() => {
+		vi.doMock('$app/environment', async (importOriginal) => ({
+			...(await importOriginal<typeof AppEnvironment>()), browser: true,
+		}));
+	});
+	afterEach(() => { vi.doUnmock('$app/environment'); });
+
+	it('rotates the cookie after the peer timeout and publishes the restored scope', async () => {
+		vi.useFakeTimers();
+		const request = vi.fn(async (_name: string, run: () => Promise<boolean>) => run());
+		vi.stubGlobal('navigator', Object.create(navigator, { locks: { value: { request } } }));
+		document.cookie = 'afterglow_session=1; path=/';
+		const store = await import('$lib/stores/auth');
+		const { getBaseUrl, restoreBrowserSession } = await import('../client');
+		mockFetch.mockResolvedValueOnce(Response.json({
+			token: 'restored-access', user_id: 'alice', username: 'Alice', auth_method: 'federated',
+			domain_id: 'team', domain_name: 'Team', identity_domain_id: 'home', identity_domain_name: 'Home',
+			project_id: 'project-a', project_name: 'Project A', expires_at: '2027-01-01T00:00:00Z',
+		}));
+		postMessage.mockClear();
+
+		const restored = restoreBrowserSession();
+		expect(get(store.authRestoring)).toBe(true);
+		expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'request' });
+		await vi.advanceTimersByTimeAsync(249);
+		expect(mockFetch).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		await expect(restored).resolves.toBe(true);
+
+		expect(request).toHaveBeenCalledExactlyOnceWith('afterglow-auth-refresh', expect.any(Function));
+		expect(mockFetch).toHaveBeenCalledExactlyOnceWith(
+			getBaseUrl() + '/api/v1/auth/refresh',
+			{ method: 'POST', credentials: 'include', signal: expect.any(AbortSignal) },
+		);
+		const state = expect.objectContaining({ token: 'restored-access', userId: 'alice',
+			domainId: 'team', identityDomainId: 'home', projectId: 'project-a', federated: true });
+		expect(get(store.auth)).toEqual(state);
+		expect(postMessage).toHaveBeenLastCalledWith({ type: 'state', logout: null, state });
+		expect(store.hasSessionMarker()).toBe(true);
+		expect(get(store.authRestoring)).toBe(false);
+	});
+
+	it('joins a responding peer without rotating the cookie', async () => {
+		document.cookie = 'afterglow_session=1; path=/';
+		const store = await import('$lib/stores/auth');
+		const { restoreBrowserSession } = await import('../client');
+		const restored = restoreBrowserSession();
+		channel.onmessage?.(new MessageEvent('message', { data: { type: 'state', logout: null, state: {
+			token: 'peer-access', domainId: 'team', identityDomainId: 'home',
+		} } }));
+
+		await expect(restored).resolves.toBe(true);
+		expect(get(store.auth).token).toBe('peer-access');
+		expect(mockFetch).not.toHaveBeenCalled();
+		expect(get(store.authRestoring)).toBe(false);
+	});
+
+	it('clears the marker and leaves the tab signed out when cookie refresh returns 401', async () => {
+		vi.useFakeTimers();
+		document.cookie = 'afterglow_session=1; path=/';
+		const store = await import('$lib/stores/auth');
+		const { restoreBrowserSession } = await import('../client');
+		mockFetch.mockResolvedValueOnce(Response.json({ detail: 'Expired' }, { status: 401 }));
+
+		const restored = restoreBrowserSession();
+		await vi.advanceTimersByTimeAsync(250);
+		await expect(restored).resolves.toBe(false);
+		expect(mockFetch).toHaveBeenCalledOnce();
+		expect(store.hasSessionMarker()).toBe(false);
+		expect(get(store.auth).token).toBeNull();
+		expect(get(store.authRestoring)).toBe(false);
+	});
+
+	it('does not ask peers or call refresh when the marker is absent', async () => {
+		const store = await import('$lib/stores/auth');
+		const { restoreBrowserSession } = await import('../client');
+		postMessage.mockClear(); // Ignore the store's own startup request.
+		await expect(restoreBrowserSession()).resolves.toBe(false);
+		expect(postMessage).not.toHaveBeenCalled();
+		expect(mockFetch).not.toHaveBeenCalled();
+		expect(get(store.authRestoring)).toBe(false);
 	});
 });

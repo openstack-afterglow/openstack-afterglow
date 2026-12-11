@@ -54,7 +54,6 @@ describe('FlavorAccessTab frontend visibility', () => {
 		mocks.put.mockResolvedValue({ flavor_id: 'fl-service', frontend_visible: true });
 		auth.set({
 			token: 'token',
-			refreshToken: null,
 			accessExpiresAt: null,
 			userId: 'admin',
 			username: 'admin',

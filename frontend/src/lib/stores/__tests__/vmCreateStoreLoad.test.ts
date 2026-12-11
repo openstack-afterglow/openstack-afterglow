@@ -86,7 +86,7 @@ describe('VM create option loading boundaries', () => {
 		vi.clearAllMocks();
 		resetWizard();
 		betaFeatures.set(DEFAULT_BETA_FEATURES);
-		auth.set({ token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
+		auth.set({ token: 'token', accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
 		auth.update(value => ({ ...value, canWrite: true, isSystemAdmin: true }));
 		authReady.set(true);
 		siteConfig.update(config => ({
@@ -1050,7 +1050,7 @@ describe('VM create option loading boundaries', () => {
 			if (path.startsWith('/api/v1/admin/quotas/')) return pending[quotaCalls++].promise;
 			return Promise.resolve([]);
 		});
-		const original = { token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: [], isSystemAdmin: true, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false };
+		const original = { token: 'token', accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: [], isSystemAdmin: true, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false };
 		auth.set(original);
 		render(VmCreateStoreLoadWrapper, { adminMode: true });
 		await fireEvent.click(screen.getByTestId('init'));

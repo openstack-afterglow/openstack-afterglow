@@ -679,7 +679,8 @@ async def test_link_confirms_attachment_without_login_then_fresh_callback_issues
         assert signed_in.json()["domain_id"] == api.personal["domain_id"]
         assert signed_in.json()["project_id"] == signed_in.json()["default_project_id"] == api.personal["id"]
         assert user.domain_id == "dom-a" and user.default_project_id == "saved-native-preference"
-        claims = jwt_service.verify_refresh(signed_in.json()["refresh_token"])
+        assert signed_in.json()["refresh_token"] is None
+        claims = jwt_service.verify_refresh(signed_in.cookies["afterglow_refresh"])
         saved = await session_store.get_session(claims["jti"])
         assert saved["provider_domain_id"] == "dom-a"
         assert saved["domain_id"] == api.personal["domain_id"] and saved["identity_domain_id"] == "dom-a"
@@ -1592,10 +1593,11 @@ async def test_oidc_entry_api_retains_browser_cookie_then_finishes_normal_login(
             "email": user.email,
         },
     )
+    refresh, _, _ = jwt_service.sign_refresh(user.id)
     issue = AsyncMock(
         return_value=TokenResponse(
             token="normal-access",
-            refresh_token="normal-refresh",
+            refresh_token=refresh,
             project_id="personal-fed-user",
             project_name="Personal",
             user_id=user.id,
@@ -1630,6 +1632,8 @@ async def test_oidc_entry_api_retains_browser_cookie_then_finishes_normal_login(
         )
         assert done.status_code == 200 and done.json()["token"] == "normal-access"
         assert done.json()["identity_domain_id"] == "dom-accounts"
+        assert done.json()["refresh_token"] is None
+        assert done.cookies["afterglow_refresh"] == refresh
         assert client.cookies.get(svc.STATE_COOKIE) is None
         assert "no-store" in done.headers["cache-control"]
         assert issue.await_args.kwargs["user_id"] == user.id

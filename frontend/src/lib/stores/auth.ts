@@ -7,6 +7,8 @@ import { consumeMappedContinuation, consumeMappedLogin, sessionScopeKey } from '
 // Ready after authoritative login/refresh mapping or current /auth/me verification.
 export const authReady = writable(false);
 export const logoutInProgress = writable(false);
+// A new tab is recovering the browser session (peer tab or HttpOnly refresh cookie).
+export const authRestoring = writable(false);
 // Clears project-private views before rescope starts, not after its response arrives.
 export const projectSwitching = writable(false);
 
@@ -39,8 +41,7 @@ export interface Project {
 }
 
 export interface AuthState {
-	token: string | null;           // access JWT
-	refreshToken: string | null;    // refresh JWT
+	token: string | null;           // access JWT; the refresh JWT is an HttpOnly cookie
 	accessExpiresAt: number | null; // access JWT 만료 unix timestamp
 	userId: string | null;
 	username: string | null;
@@ -63,7 +64,6 @@ export interface AuthState {
 
 const initial: AuthState = {
 	token: null,
-	refreshToken: null,
 	accessExpiresAt: null,
 	userId: null,
 	username: null,
@@ -88,14 +88,28 @@ type MockupQueryProfile = MockupProfileId | 'off' | 'invalid' | null;
 export const AUTH_STORAGE_KEY = 'afterglow_auth';
 export const AUTH_LOGOUT_EVENT_KEY = 'afterglow_auth_logout';
 const AUTH_LOGOUT_SEEN_KEY = 'afterglow_auth_logout_seen';
+const AUTH_CHANNEL = 'afterglow_auth';
+// SSR routing hint only (never a credential). It outlives the tab like the refresh cookie;
+// Lax so links from other sites still reach the app instead of the login redirect.
+const SESSION_MARKER = 'afterglow_session';
+const SESSION_MARKER_MAX_AGE = 30 * 24 * 60 * 60;
 
 function readLogoutMarker(): string | null {
 	try { return localStorage.getItem(AUTH_LOGOUT_EVENT_KEY); } catch { return null; }
 }
 
-function clearSessionMarker(): void {
+function writeSessionMarker(maxAge: number): void {
 	const secure = location.protocol === 'https:' ? '; Secure' : '';
-	document.cookie = `afterglow_session=; path=/; SameSite=Strict${secure}; max-age=0`;
+	document.cookie = `${SESSION_MARKER}=${maxAge ? '1' : ''}; path=/; SameSite=Lax${secure}; max-age=${maxAge}`;
+}
+
+export function clearSessionMarker(): void {
+	writeSessionMarker(0);
+}
+
+export function hasSessionMarker(): boolean {
+	return typeof document !== 'undefined'
+		&& document.cookie.split(';').some((cookie) => cookie.trim().startsWith(`${SESSION_MARKER}=1`));
 }
 
 function discardLegacyCredentials(): void {
@@ -112,7 +126,8 @@ function loadPersistedAuth(): AuthState {
 	try {
 		const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
 		if (raw && sessionStorage.getItem(AUTH_LOGOUT_SEEN_KEY) === readLogoutMarker()) {
-			const restored = { ...initial, ...JSON.parse(raw) } as AuthState;
+			const { refreshToken: _legacyRefresh, ...persisted } = JSON.parse(raw) as AuthState & { refreshToken?: unknown };
+			const restored = { ...initial, ...persisted } as AuthState;
 			// Pre-cutover sessions lack the immutable identity binding; authenticate again.
 			if (!restored.token || (hasSessionDomain(restored) && typeof restored.identityDomainId === 'string' && restored.identityDomainId.trim())) {
 				return { ...restored, isDomainManager: restored.isDomainManager === true };
@@ -248,8 +263,79 @@ if (initialContext.mode === 'mock' && initialContext.state.token) {
 	authReady.set(true);
 }
 
-// Credentials survive reloads in this tab, but never enter browser-wide storage.
+// Every tab follows one browser session: the HttpOnly refresh cookie is shared, so a
+// rotation in any tab retires the others' access tokens unless they adopt the result.
+let channel: BroadcastChannel | null = null;
+let adoptingShared = false;
+let publishedToken: string | null = null;
+
+// `logout` is the sender's acknowledged logout generation; state from before the
+// latest explicit logout is never adopted, whichever event arrives first.
+type SharedAuthMessage = { type: 'request' } | { type: 'state'; state: AuthState; logout: string | null };
+
+function publishSharedAuth(state: AuthState): void {
+	if (!channel || !state.token) return;
+	publishedToken = state.token;
+	channel.postMessage({ type: 'state', state, logout: acknowledgedLogoutMarker } satisfies SharedAuthMessage);
+}
+
+/** Adopt a peer tab's newer access token (rotation, rescope, or a new login). */
+function adoptSharedAuth(state: AuthState, logout: string | null): void {
+	const current = get(auth);
+	if (persistenceMode !== 'real' || get(logoutInProgress) || !state?.token || state.token === current.token) return;
+	if (logout !== readLogoutMarker()) return;
+	// A reloaded tab may still hold a retired token; only an equal-or-later issue wins.
+	if (current.token && (state.accessExpiresAt ?? 0) < (current.accessExpiresAt ?? 0)) return;
+	if (!hasSessionDomain(state) || typeof state.identityDomainId !== 'string' || !state.identityDomainId.trim()) return;
+	acknowledgeLogoutMarker(logout);
+	pendingVerifiedLogin = null;
+	pendingReadyContinuation = null;
+	pendingVerifiedRefresh = null;
+	publishedToken = state.token;
+	adoptingShared = true;
+	try {
+		auth.set({ ...initial, ...state, isDomainManager: state.isDomainManager === true });
+	} finally {
+		adoptingShared = false;
+	}
+}
+
+/** Ask open tabs for the current session; resolves true once this tab holds a token. */
+export function requestSharedAuth(timeoutMs: number): Promise<boolean> {
+	if (get(auth).token) return Promise.resolve(true);
+	if (!channel) return Promise.resolve(false);
+	const { promise, resolve } = Promise.withResolvers<boolean>();
+	let settled = false;
+	let stop: (() => void) | undefined;
+	const finish = (value: boolean) => {
+		if (settled) return;
+		settled = true;
+		clearTimeout(timer);
+		stop?.();
+		resolve(value);
+	};
+	const timer = setTimeout(() => finish(!!get(auth).token), timeoutMs);
+	stop = auth.subscribe((state) => { if (state.token) finish(true); });
+	if (settled) stop();
+	else channel.postMessage({ type: 'request' } satisfies SharedAuthMessage);
+	return promise;
+}
+
+// Credentials survive reloads in this tab; peers receive access tokens only over a same-origin channel.
 if (typeof window !== 'undefined') {
+	if (typeof BroadcastChannel !== 'undefined') {
+		channel = new BroadcastChannel(AUTH_CHANNEL);
+		(channel as BroadcastChannel & { unref?: () => void }).unref?.();
+		channel.onmessage = (event: MessageEvent<SharedAuthMessage>) => {
+			const message = event.data;
+			if (persistenceMode !== 'real' || !message) return;
+			if (message.type === 'request') publishSharedAuth(get(auth));
+			else if (message.type === 'state') adoptSharedAuth(message.state, message.logout ?? null);
+		};
+	}
+	// A restored (possibly retired) token is never announced; only later issues are.
+	publishedToken = get(auth).token;
+
 	auth.subscribe(($auth) => {
 		const key = persistenceMode === 'mock' ? MOCKUP_STORAGE_KEY : AUTH_STORAGE_KEY;
 		try {
@@ -259,13 +345,13 @@ if (typeof window !== 'undefined') {
 				sessionStorage.removeItem(key);
 			}
 		} catch { /* keep the current in-memory session if storage is unavailable */ }
-		if (persistenceMode === 'mock') return;
-		const secure = location.protocol === 'https:' ? '; Secure' : '';
+		if (persistenceMode === 'mock' || !$auth.token) return;
 		// A newly opened logged-out tab must not delete another tab's SSR marker.
-		if ($auth.token) document.cookie = `afterglow_session=1; path=/; SameSite=Strict${secure}`;
+		writeSessionMarker(SESSION_MARKER_MAX_AGE);
+		if (!adoptingShared && $auth.token !== publishedToken) publishSharedAuth($auth);
 	});
 
-	// Only secret-free revocation is shared. Tokens and project state remain tab-local.
+	// Explicit logout is also announced through a secret-free storage marker.
 	window.addEventListener?.('storage', (e: StorageEvent) => {
 		if (e.storageArea && e.storageArea !== localStorage) return;
 		if (e.key !== AUTH_LOGOUT_EVENT_KEY || !e.newValue) return;
@@ -281,6 +367,7 @@ if (typeof window !== 'undefined') {
 		authReady.set(false);
 		auth.set(initial);
 	});
+	if (persistenceMode === 'real' && channel) channel.postMessage({ type: 'request' } satisfies SharedAuthMessage);
 }
 
 export function enterMockAuth(snapshot: AuthState, profile?: MockupProfileId): void {

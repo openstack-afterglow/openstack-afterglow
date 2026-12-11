@@ -39,7 +39,6 @@ export interface LoginResponse extends DomainSessionFields {
   is_system_admin?: boolean;
   can_write?: boolean;
   auth_method?: string;
-  refresh_token?: string;
   initial_workspace?: { kind: 'personal' | 'remembered'; domain_id: string; project_id: string } | null;
 }
 

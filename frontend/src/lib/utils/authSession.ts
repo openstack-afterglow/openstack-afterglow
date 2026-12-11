@@ -141,7 +141,6 @@ export function loginAuthState(data: LoginResponse, opts: { federated: boolean }
 	const resolution = resolvePostLoginProject(data);
 	const state: SessionStateUpdate = Object.freeze({
 		token: data.token,
-		refreshToken: data.refresh_token ?? null,
 		accessExpiresAt: expiresAtSeconds(data.expires_at),
 		userId: data.user_id,
 		username: data.username,
@@ -165,7 +164,6 @@ export function rescopeAuthState(resp: SessionTokenResponse, current: BoundSessi
 	const domain = boundSessionDomain(resp, current);
 	return mappedContinuation({
 		token: resp.token,
-		refreshToken: resp.refresh_token ?? null,
 		accessExpiresAt: expiresAtSeconds(resp.expires_at),
 		projectId: resp.project_id || null,
 		projectName: resp.project_name || null,
@@ -184,7 +182,6 @@ export function domainAuthState(resp: SessionTokenResponse, current: AuthState, 
 	if (resp.user_id !== current.userId || domain.domainId !== targetDomainId || !nonEmpty(resp.token)) throw new SessionDomainError();
 	return mappedContinuation({
 		token: resp.token,
-		refreshToken: resp.refresh_token ?? null,
 		accessExpiresAt: expiresAtSeconds(resp.expires_at),
 		projectId: resp.project_id || null,
 		projectName: resp.project_name || null,
@@ -198,7 +195,7 @@ export function domainAuthState(resp: SessionTokenResponse, current: AuthState, 
 
 /** Older/partial DTOs may continue, but cannot substitute for authoritative /me. */
 function completeRefresh(data: SessionTokenResponse): boolean {
-	return !!nonEmpty(data.token) && !!nonEmpty(data.refresh_token) && !!nonEmpty(data.user_id)
+	return !!nonEmpty(data.token) && !!nonEmpty(data.user_id)
 		&& !!nonEmpty(data.username) && !!nonEmpty(data.domain_name)
 		&& typeof data.project_id === 'string' && typeof data.project_name === 'string'
 		&& typeof data.expires_at === 'string' && Number.isFinite(Date.parse(data.expires_at))
@@ -210,12 +207,11 @@ function completeRefresh(data: SessionTokenResponse): boolean {
 }
 
 /** Refresh retains omitted state, but consumes authoritative project revocation. */
-export function refreshAuthState(data: SessionTokenResponse, current: BoundSession & Pick<AuthState, 'refreshToken' | 'roles' | 'isSystemAdmin'>): SessionStateUpdate {
+export function refreshAuthState(data: SessionTokenResponse, current: BoundSession & Pick<AuthState, 'roles' | 'isSystemAdmin'>): SessionStateUpdate {
 	const domain = boundSessionDomain(data, current);
 	const complete = !!nonEmpty(current.userId) && completeRefresh(data);
 	return mappedContinuation({
 		token: data.token,
-		refreshToken: data.refresh_token ?? current.refreshToken,
 		accessExpiresAt: expiresAtSeconds(data.expires_at),
 		roles: data.roles ?? current.roles,
 		isSystemAdmin: data.is_system_admin ?? current.isSystemAdmin,
@@ -224,6 +220,25 @@ export function refreshAuthState(data: SessionTokenResponse, current: BoundSessi
 		...boundSessionProject(data, current),
 		...domain,
 	}, current, complete);
+}
+
+/** A tab without credentials re-enters the browser session's current scope; /me then verifies it. */
+export function restoredAuthState(data: SessionTokenResponse): SessionStateUpdate {
+	const domain = readSessionDomain(data, null);
+	if (!nonEmpty(data.user_id) || !nonEmpty(data.token)) throw new SessionDomainError();
+	return {
+		token: data.token,
+		accessExpiresAt: expiresAtSeconds(data.expires_at),
+		userId: data.user_id,
+		username: data.username,
+		projectId: data.project_id || null,
+		projectName: data.project_id ? (data.project_name || null) : null,
+		roles: data.roles ?? [],
+		isSystemAdmin: data.is_system_admin === true,
+		canWrite: data.can_write,
+		federated: data.auth_method === 'federated',
+		...domain,
+	};
 }
 
 /** Verified metadata is shared by all authentication response paths. */

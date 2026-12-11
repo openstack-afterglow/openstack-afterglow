@@ -160,7 +160,7 @@ Backend `uv.lock`, frontend Bun·npm lock, root CLI `uv.lock`, operator `uv.lock
 ### 인증·MCP 경계 패치의 동작 및 운영 제한
 
 - GitLab federated login도 실제 요청 IP/fingerprint/device를 password login과 동일하게 저장한다. 기존 origin 없는 legacy 세션은 strict/subnet에서 거부하여 재로그인하며, 현재 호출자의 출처를 원래 login origin으로 채워 우회하지 않는다. off/log 정책은 원래 설정의 비차단 의미를 유지한다.
-- 브라우저 자격은 탭의 sessionStorage에만 저장하고 legacy localStorage 자격을 삭제한다. 기존 로그인은 한 번 다시 필요하며 새 탭은 독립 인증한다. 토큰 없는 logout marker만 공유한다. SvelteKit 자동 nonce/hash CSP를 사용하여 script unsafe-inline은 없고 SPA fallback의 실제 HTML과 CSP도 일치시킨다. 이는 JavaScript-readable 자격이나 모든 XSS 위험을 제거한 것은 아니다.
+- Refresh JWT는 HttpOnly·SameSite=Strict cookie `afterglow_refresh`(path `/api/v1/auth`)에만 두며 응답 본문과 JavaScript에 노출하지 않는다. Access JWT(1시간)는 탭 sessionStorage에 두고 같은 origin 탭끼리 `BroadcastChannel`로 공유한다. Legacy localStorage 자격은 삭제한다. SvelteKit 자동 nonce/hash CSP를 사용하여 script unsafe-inline은 없고 SPA fallback의 실제 HTML과 CSP도 일치시킨다. 이는 JavaScript-readable 자격이나 모든 XSS 위험을 제거한 것은 아니다.
 - MCP cancellation/deadline fence는 느린 최종 owner/state GET 뒤 새 provider mutation을 막는다. 이미 HTTP 요청을 전송한 worker는 실제 종료까지 drain하며 connection과 실행 slot을 보유한다. Timeout은 rollback이 아니고 응답이 provider 종료까지 늦어질 수 있다.
 - Concurrency set의 UUID member는 본인 요청만 제거하고 TTL 자동 회수는 없다. Crash/release 실패는 capacity를 fail-closed로 유지한다. 복구 전 해당 grant를 쓰는 모든 worker의 종료/drain을 확인하고 승인된 운영 절차로 잔여 member를 제거한다. 살아 있는 worker가 있는 set의 DEL/TTL은 금지한다. Legacy numeric limiter도 drain/만료 후 새 set으로 전환한다.
 - 만료 mutation lease는 poll과 cleanup에서 unknown으로 바꾸고 key/record를 유지한다. 동일 grant/source/tool/arguments의 unresolved 작업은 새 key로도 다시 claim하지 않는다. 실제 provider 상태 확인 전 자동 재전송이 없으며 다른 grant로 바꾼 retry까지 전역 deduplication하는 것은 아니다.
@@ -405,7 +405,7 @@ master key (k3s_kubeconfig_encryption_key, 64 hex)
 
 | 항목 | 우선도 | PR 후보 |
 |---|---|---|
-| sessionStorage 자격은 JavaScript-readable이며 탭 복제 시 복사될 수 있음 (localStorage persistence 제거) | 잔여 방어 한계 | HttpOnly BFF 설계 별도 |
+| Access JWT(1시간)는 JavaScript-readable sessionStorage·BroadcastChannel에 남음 (refresh는 HttpOnly cookie) | 잔여 방어 한계 | 전체 BFF 설계 별도 |
 | script nonce/hash 적용, dynamic style unsafe-inline 유지 | 잔여 방어 한계 | style 정책 별도 |
 | K3s background task admin conn 무한 진행 (logout 무력화) | High | PR-C |
 | K8s securityContext / NetworkPolicy 부재 | High | PR-E |

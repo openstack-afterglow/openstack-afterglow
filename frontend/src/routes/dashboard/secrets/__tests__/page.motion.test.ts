@@ -89,7 +89,7 @@ describe('Key Manager operation status', () => {
 		await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
 		await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
 		await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
-		auth.update(state => ({ ...state, token: 'renewed-token', refreshToken: 'renewed-refresh' }));
+		auth.update(state => ({ ...state, token: 'renewed-token' }));
 		await tick();
 		expect(search.value).toBe('^first$');
 		expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.ascending') }) })).toBeTruthy();

@@ -1,9 +1,9 @@
 import { browser } from '$app/environment';
 import { get } from 'svelte/store';
 import { siteConfig } from '$lib/config/site';
-import { auth, getAuthVerificationEpoch, isMockAuthActive, logoutInProgress, projectSwitching, recordAuthServiceFailure, setAuth } from '$lib/stores/auth';
+import { auth, authRestoring, clearSessionMarker, getAuthVerificationEpoch, hasSessionMarker, isMockAuthActive, logoutInProgress, projectSwitching, recordAuthServiceFailure, requestSharedAuth, setAuth, setLoginAuth } from '$lib/stores/auth';
 import type { AuthState } from '$lib/stores/auth';
-import { refreshAuthState, sessionScopeKey, type SessionStateUpdate } from '$lib/utils/authSession';
+import { refreshAuthState, restoredAuthState, sessionScopeKey, type SessionStateUpdate } from '$lib/utils/authSession';
 import { ApiError, decodeImagePricingNotReady, decodeProviderCallbackError, type ImagePricingNotReady, type ProviderEntryTicket } from '$lib/api/errors';
 import { isDocsPath } from '$lib/docs/paths';
 import { t as tt } from '$lib/i18n/ns/tutorial';
@@ -148,15 +148,33 @@ async function handleUnauthorized(): Promise<void> {
 }
 
 /**
- * refresh 토큰으로 새 access JWT를 발급. 성공하면 새 access token 반환, 401/인증 누락 시 null, 503/429/네트워크 오류 시 ApiError/예외 발생.
- * 동시 호출은 하나의 Promise로 합산(coalescing).
+ * HttpOnly refresh cookie로 새 access JWT를 발급. 성공하면 새 access token 반환, 401/인증 누락 시 null, 503/429/네트워크 오류 시 ApiError/예외 발생.
+ * 동시 호출은 하나의 Promise로 합산(coalescing)하고, 탭 간에는 Web Lock으로 직렬화한다.
  */
 type RefreshSettledFailure =
-	| { kind: 'terminal'; accessToken: string | null | undefined; refreshToken: string; epoch: number }
-	| { kind: 'retryable'; accessToken: string | null | undefined; refreshToken: string; epoch: number; error: unknown; retryAt: number };
+	| { kind: 'terminal'; accessToken: string | null | undefined; epoch: number }
+	| { kind: 'retryable'; accessToken: string | null | undefined; epoch: number; error: unknown; retryAt: number };
 
 let _refreshSettledFailure: RefreshSettledFailure | null = null;
-let nonExtendingRefresh: { token: string; refreshToken: string | null | undefined; epoch: number; expiresAt: number } | null = null;
+let nonExtendingRefresh: { token: string; epoch: number; expiresAt: number } | null = null;
+
+const REFRESH_LOCK = 'afterglow-auth-refresh';
+// A peer tab answers over BroadcastChannel almost immediately; a cookie refresh rotates.
+const PEER_SESSION_WAIT_MS = 250;
+
+/** One tab at a time rotates the shared cookie; waiters then adopt the broadcast result. */
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+	return locks ? await locks.request(REFRESH_LOCK, fn) : fn();
+}
+
+function postRefresh(): Promise<Response> {
+	return fetch(`${getBaseUrl()}/api/v1/auth/refresh`, {
+		method: 'POST',
+		credentials: 'include',
+		signal: AbortSignal.timeout(15_000),
+	});
+}
 
 const DEFAULT_REFRESH_RETRY_COOLDOWN_MS = 5_000;
 const MAX_REFRESH_RETRY_COOLDOWN_MS = 60_000;
@@ -196,31 +214,26 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
 		const epoch = getAuthVerificationEpoch();
 		await waitForScopeChange();
 		const current = get(auth);
-		if (getAuthVerificationEpoch() !== epoch || current.token !== previous.token || current.refreshToken !== previous.refreshToken) return current.token;
+		if (getAuthVerificationEpoch() !== epoch || current.token !== previous.token) return current.token;
 		return tryRefresh({ allowDuringRevocation, preflight });
 	}
 	const state = get(auth);
 	const epoch = getAuthVerificationEpoch();
 	// A marker-only skip must not become the shared promise for a real 401 recovery.
-	if (preflight && nonExtendingRefresh?.token === state.token
-		&& nonExtendingRefresh.refreshToken === state.refreshToken && nonExtendingRefresh.epoch === epoch
+	if (preflight && nonExtendingRefresh?.token === state.token && nonExtendingRefresh.epoch === epoch
 		&& nonExtendingRefresh.expiresAt === state.accessExpiresAt
 		&& nonExtendingRefresh.expiresAt > Math.floor(Date.now() / 1000)) return state.token;
-	_refreshPromise = (async () => {
-		const ownsRefresh = () => getAuthVerificationEpoch() === epoch
-			&& get(auth).token === state.token && get(auth).refreshToken === state.refreshToken;
+	// The lock spans rotation and publication, so a waiting tab sees the adopted token.
+	_refreshPromise = withRefreshLock(async () => {
+		const ownsRefresh = () => getAuthVerificationEpoch() === epoch && get(auth).token === state.token;
 
-		// Each tab owns its refresh session; never import another tab's credentials.
-		const refreshToken = state.refreshToken;
-		if (!refreshToken) return null;
+		if (!state.token) return null;
+		// A peer that rotated while this tab waited has already published the result.
+		if (!ownsRefresh()) return get(auth).token;
 		nonExtendingRefresh = null;
 
 		if (_refreshSettledFailure) {
-			if (
-				_refreshSettledFailure.epoch === epoch &&
-				_refreshSettledFailure.accessToken === state.token &&
-				_refreshSettledFailure.refreshToken === refreshToken
-			) {
+			if (_refreshSettledFailure.epoch === epoch && _refreshSettledFailure.accessToken === state.token) {
 				if (_refreshSettledFailure.kind === 'terminal') {
 					return null;
 				}
@@ -233,18 +246,12 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
 
 		let res: Response;
 		try {
-			res = await fetch(`${getBaseUrl()}/api/v1/auth/refresh`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ refresh_token: refreshToken }),
-				signal: AbortSignal.timeout(15_000),
-			});
+			res = await postRefresh();
 		} catch (err) {
 			if (!ownsRefresh()) return get(auth).token;
 			_refreshSettledFailure = {
 				kind: 'retryable',
 				accessToken: state.token,
-				refreshToken,
 				epoch,
 				error: err,
 				retryAt: Date.now() + DEFAULT_REFRESH_RETRY_COOLDOWN_MS,
@@ -263,7 +270,6 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
 				_refreshSettledFailure = {
 					kind: 'terminal',
 					accessToken: state.token,
-					refreshToken,
 					epoch,
 				};
 				return null;
@@ -284,7 +290,6 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
 			_refreshSettledFailure = {
 				kind: 'retryable',
 				accessToken: state.token,
-				refreshToken,
 				epoch,
 				error: err,
 				retryAt,
@@ -304,7 +309,7 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
 			update = refreshAuthState(data, state);
 		} catch {
 			// A response without this session's bound domain is never published.
-			_refreshSettledFailure = { kind: 'terminal', accessToken: state.token, refreshToken, epoch };
+			_refreshSettledFailure = { kind: 'terminal', accessToken: state.token, epoch };
 			return null;
 		}
 		const refreshedToken = update.token;
@@ -314,12 +319,46 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
 		// forces fresh native verification, and actual expiry remains terminal.
 		nonExtendingRefresh = update.accessExpiresAt && update.accessExpiresAt === state.accessExpiresAt
 			&& update.accessExpiresAt <= Math.floor(Date.now() / 1000) + 120
-			? { token: refreshedToken, refreshToken: update.refreshToken, epoch: getAuthVerificationEpoch(), expiresAt: update.accessExpiresAt }
+			? { token: refreshedToken, epoch: getAuthVerificationEpoch(), expiresAt: update.accessExpiresAt }
 			: null;
 		_refreshSettledFailure = null;
 		return refreshedToken;
-	})().finally(() => { _refreshPromise = null; });
+	}).finally(() => { _refreshPromise = null; });
 	return _refreshPromise;
+}
+
+/**
+ * A tab without credentials joins the browser session: an open peer tab shares its
+ * current state, otherwise the HttpOnly cookie is rotated once under the shared lock.
+ */
+export async function restoreBrowserSession(): Promise<boolean> {
+	if (!browser || isMockAuthActive() || get(logoutInProgress)) return false;
+	if (get(auth).token) return true;
+	if (!hasSessionMarker()) return false;
+	authRestoring.set(true);
+	try {
+		if (await requestSharedAuth(PEER_SESSION_WAIT_MS)) return true;
+		const epoch = getAuthVerificationEpoch();
+		const owns = () => getAuthVerificationEpoch() === epoch && !get(auth).token && !get(logoutInProgress);
+		return await withRefreshLock(async () => {
+			if (!owns()) return !!get(auth).token;
+			const res = await postRefresh();
+			if (!owns()) return !!get(auth).token;
+			if (!res.ok) {
+				// Only a rejected credential ends the hint; outages keep it for the next load.
+				if (res.status === 401 || res.status === 403 || res.status === 404) clearSessionMarker();
+				return false;
+			}
+			const data = await res.json();
+			if (!owns()) return !!get(auth).token;
+			setLoginAuth(restoredAuthState(data));
+			return true;
+		});
+	} catch {
+		return !!get(auth).token;
+	} finally {
+		authRestoring.set(false);
+	}
 }
 
 /** Refresh the current session through the shared, coalesced refresh flow. */
@@ -450,7 +489,7 @@ async function withAuthRecovery<T extends { status: number }>(
 		// Background-tab timers can be suspended. The request itself owns this
 		// check and waits for rotation before sending a soon-to-expire token.
 		if (_refreshPromise || (
-			state.token && state.refreshToken && state.accessExpiresAt
+			state.token && state.accessExpiresAt
 			&& state.accessExpiresAt <= Math.floor(Date.now() / 1000) + 120
 		)) {
 			const freshToken = await waitForRefresh(tryRefresh({ allowDuringScopeChange: opts.allowDuringScopeChange, preflight: true }), opts.signal);

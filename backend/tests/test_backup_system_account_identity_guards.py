@@ -434,7 +434,9 @@ async def test_refresh_cannot_resurrect_saved_machine_session(protected_identity
     exchange = AsyncMock()
     monkeypatch.setattr(auth, "_exchange_native_scope", exchange)
     async with AsyncClient(transport=ASGITransport(app=protected_identity.app), base_url="http://test") as client:
-        response = await client.post("/api/v1/auth/refresh", json={"refresh_token": "saved-refresh-token"})
+        response = await client.post(
+            "/api/v1/auth/refresh", headers={"Cookie": "afterglow_refresh=saved-refresh-token"}
+        )
     assert response.status_code == 403
     assert response.json() == {"detail": "system_account_protected"}
     exchange.assert_not_awaited()

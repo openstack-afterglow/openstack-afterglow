@@ -42,7 +42,7 @@ async function submit(id: string) { await fireEvent.submit(element(id).closest('
 function renewAuth() {
 	const current = get(auth);
 	setAuth(refreshAuthState({
-		token: 'renewed-token', refresh_token: 'renewed-refresh', user_id: current.userId!, username: 'Admin',
+		token: 'renewed-token', user_id: current.userId!, username: 'Admin',
 		domain_id: 'home', domain_name: 'Home', identity_domain_id: 'home', identity_domain_name: 'Home',
 		project_id: 'project', project_name: 'Project', roles: ['admin'], is_system_admin: true,
 		can_write: true, is_domain_manager: false, can_create_domain: false,

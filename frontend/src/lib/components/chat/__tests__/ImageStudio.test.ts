@@ -32,7 +32,7 @@ const ready = {
 	capabilities: { feature_gates: { image_output: { available: true, mode: 'native', pricing_available: true, reason_code: null } } }
 };
 const owner = {
-	token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user-1', username: 'tester',
+	token: 'token', accessExpiresAt: null, userId: 'user-1', username: 'tester',
 	projectId: 'project-1', projectName: 'Project 1', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false
 };
 
