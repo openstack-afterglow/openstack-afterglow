@@ -7,4 +7,6 @@
 - [x] Share the browser session across tabs (BroadcastChannel, Web Lock, restore on load).
 - [x] Update the backend pytest and frontend vitest coverage for cookie refresh, sliding expiry, cap, and tab sync.
 - [x] Update ARCHITECTURE, security, deployment, and auth API docs.
-- [ ] Native Keystone `fernet_token_expiry` 30-day rollout (separate operator approval).
+- [x] Allow the console-log app shell through SSR without the marker and restore a same-origin peer session before client route guards.
+- [x] Recheck same-origin peers after terminal cookie-refresh failures before clearing the shared SSR marker; renew the marker on authenticated peer requests and tab focus.
+- [ ] Native Keystone 30-day token expiration and Fernet key retention rollout (separate operator approval).

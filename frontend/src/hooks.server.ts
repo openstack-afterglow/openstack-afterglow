@@ -26,6 +26,9 @@ const PUBLIC_PATHS = [
 ];
 // Token-bearing links; the token is the only authority and is checked by the API.
 const PUBLIC_PREFIXES = ['/invitations/', '/registrations/', '/recover/'];
+// Console-log popups need the client shell to request peer auth before SSR redirects.
+const CONSOLE_LOG_BOOTSTRAP_PATH = /^\/dashboard\/compute\/instances\/[^/]+\/console-log$/;
+
 
 // 정적 파일로 판단할 확장자 패턴
 const STATIC_EXT = /\.(js|css|svg|png|jpg|jpeg|ico|woff2?|ttf|eot|map|webp|gif)$/;
@@ -221,10 +224,10 @@ const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 		});
 	}
 
-	// 공개 경로, 정적 리소스, SvelteKit 내부 경로는 통과
 	if (
 		PUBLIC_PATHS.includes(path) ||
 		PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix) && path.length > prefix.length) ||
+		CONSOLE_LOG_BOOTSTRAP_PATH.test(path) ||
 		isDocsPath(path) ||
 		path.startsWith('/_app/') ||
 		path.startsWith('/favicon') ||

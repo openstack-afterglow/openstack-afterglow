@@ -1035,7 +1035,7 @@ Consumer MCP의 `sdk.run_sdk`는 timeout/cancel 뒤 thread를 drain하여 실제
 
 Lifecycle/delete tool은 destructive metadata를 명시한다. Poll/cleanup은 owner→grant→invocation lock 아래 만료 mutation lease를 unknown으로 바꾸고 tombstone/key를 보존한다. 같은 grant/source/tool/정규화 arguments의 미해결 작업은 새 idempotency key로도 중복 claim하지 않는다. Provider 조회로 결과를 확인하기 전 자동 resend는 없다. PAT 일회성 응답은 no-store/no-cache이며 OAuth refresh client binding은 생략을 허용하지 않는다.
 
-Frontend의 모든 탭은 하나의 브라우저 세션을 공유한다. Refresh 자격은 JavaScript가 읽을 수 없는 HttpOnly cookie이고, 탭은 회전·rescope·로그인 결과의 access 상태를 같은 origin `BroadcastChannel`로 공유하며 더 늦게 발급된 access만 채택한다. 새 탭이나 재시작한 브라우저는 열린 탭에 상태를 묻고 응답이 없으면 cookie refresh로 합류한다. SSR 마커 `afterglow_session`은 자격이 아닌 Lax 힌트(30일)다. Secret-free logout marker로 명시 로그아웃을 전파한다. SvelteKit `kit.csp` auto가 nonce/hash script policy를 생성하고 hooks의 runtime origin allowlist와 SPA shell은 HTML과 일치하는 CSP를 보존한다. Script unsafe-inline은 제거했지만 동적 Svelte 스타일의 unsafe-inline과 JavaScript-readable access JWT(sessionStorage)는 남는다. XSS가 없다는 보증은 아니다. 새 schema/dependency/endpoint/배포 구조는 없다.
+Frontend의 모든 탭은 하나의 브라우저 세션을 공유한다. Refresh 자격은 JavaScript가 읽을 수 없는 HttpOnly cookie이고, 탭은 회전·rescope·로그인 결과의 access 상태를 같은 origin `BroadcastChannel`로 공유하며 더 늦게 발급된 access만 채택한다. 새 탭이나 재시작한 브라우저는 열린 탭에 상태를 묻고 응답이 없으면 cookie refresh로 합류한다. SSR 마커 `afterglow_session`은 자격이 아닌 Lax 힌트(30일)다. 콘솔 로그 새 창 경로는 이 마커가 없어도 정적 앱 셸만 제공해 peer 복구를 최대 두 번 시도하며, 해당 자원 API는 기존 토큰·project 검증을 유지한다. Cookie refresh가 401/403/404로 끝나면 마커를 지우기 전에 peer 복구를 한 번 더 시도한다. Authenticated peer는 요청 응답 및 focus/visibility 복귀 시 마커를 갱신해, 한 탭의 stale refresh 실패가 다른 활성 access token을 가진 탭을 SSR에서 차단하지 않게 한다. 다른 보호 경로는 계속 SSR 마커를 요구한다. Secret-free logout marker로 명시 로그아웃을 전파한다. SvelteKit `kit.csp` auto가 nonce/hash script policy를 생성하고 hooks의 runtime origin allowlist와 SPA shell은 HTML과 일치하는 CSP를 보존한다. Script unsafe-inline은 제거했지만 동적 Svelte 스타일의 unsafe-inline과 JavaScript-readable access JWT(sessionStorage)는 남는다. XSS가 없다는 보증은 아니다. 새 schema/dependency/endpoint/배포 구조는 없다.
 
 ### 서비스 권한 피드백·역할 편집·안전한 debug
 
@@ -2436,9 +2436,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8dc0efb191b0ed4d1455e28117bc56dd9548cf3900e42c0bed9974276195bef6",
-  "reviewed_at": "2026-12-11T16:48:45Z",
-  "summary": "Nova metadata: Nova API/metadata cache backend TTL 604800s (EC2-ID WEEK) split from the 86400s Keystone/Placement memcached override."
+  "source_sha256": "611fa2e62100eb8f605ba185c5328f924fdf179a24948452dfc300fc97b72d2e",
+  "reviewed_at": "2026-12-11T16:49:13Z",
+  "summary": "Console log popup: static app shell without SSR marker, peer recheck before clearing marker after terminal cookie refresh; console log length=0 maps to unbounded Nova output."
 }
 ```
 <!-- architecture-review:end -->

@@ -768,7 +768,7 @@ describe('restoring a browser session', () => {
 		expect(get(store.authRestoring)).toBe(false);
 	});
 
-	it('clears the marker and leaves the tab signed out when cookie refresh returns 401', async () => {
+	it('clears the marker and stays signed out only when refresh and peer recovery both fail', async () => {
 		vi.useFakeTimers();
 		document.cookie = 'afterglow_session=1; path=/';
 		const store = await import('$lib/stores/auth');
@@ -777,10 +777,33 @@ describe('restoring a browser session', () => {
 
 		const restored = restoreBrowserSession();
 		await vi.advanceTimersByTimeAsync(250);
+		await vi.advanceTimersByTimeAsync(250);
 		await expect(restored).resolves.toBe(false);
 		expect(mockFetch).toHaveBeenCalledOnce();
 		expect(store.hasSessionMarker()).toBe(false);
 		expect(get(store.auth).token).toBeNull();
+		expect(get(store.authRestoring)).toBe(false);
+	});
+
+	it('keeps a shared marker when a peer answers after refresh returns 401', async () => {
+		vi.useFakeTimers();
+		document.cookie = 'afterglow_session=1; path=/';
+		const store = await import('$lib/stores/auth');
+		const { restoreBrowserSession } = await import('../client');
+		mockFetch.mockResolvedValueOnce(Response.json({ detail: 'Expired' }, { status: 401 }));
+		postMessage.mockClear();
+
+		const restored = restoreBrowserSession();
+		await vi.advanceTimersByTimeAsync(250);
+		expect(mockFetch).toHaveBeenCalledOnce();
+		expect(postMessage.mock.calls.filter(([message]) => message.type === 'request')).toHaveLength(2);
+		channel.onmessage?.(new MessageEvent('message', { data: {
+			type: 'state', logout: null, state: { token: 'peer-access', domainId: 'team', identityDomainId: 'home' },
+		} }));
+
+		await expect(restored).resolves.toBe(true);
+		expect(store.hasSessionMarker()).toBe(true);
+		expect(get(store.auth).token).toBe('peer-access');
 		expect(get(store.authRestoring)).toBe(false);
 	});
 
@@ -792,5 +815,38 @@ describe('restoring a browser session', () => {
 		expect(postMessage).not.toHaveBeenCalled();
 		expect(mockFetch).not.toHaveBeenCalled();
 		expect(get(store.authRestoring)).toBe(false);
+	});
+
+	it('rechecks peers before redirecting a markerless console popup', async () => {
+		vi.useFakeTimers();
+		document.cookie = 'afterglow_session=; max-age=0; path=/';
+		const store = await import('$lib/stores/auth');
+		const { restoreBrowserSession } = await import('../client');
+		postMessage.mockClear();
+
+		const restored = restoreBrowserSession({ allowPeerWithoutMarker: true });
+		expect(get(store.authRestoring)).toBe(true);
+		await vi.advanceTimersByTimeAsync(250);
+		expect(postMessage.mock.calls.filter(([message]) => message.type === 'request')).toHaveLength(2);
+		channel.onmessage?.(new MessageEvent('message', { data: {
+			type: 'state', logout: null, state: { token: 'peer-access', domainId: 'team', identityDomainId: 'home' },
+		} }));
+
+		await expect(restored).resolves.toBe(true);
+		expect(get(store.auth).token).toBe('peer-access');
+		expect(mockFetch).not.toHaveBeenCalled();
+		expect(get(store.authRestoring)).toBe(false);
+	});
+
+	it('renews the marker when a live tab answers shared auth or regains focus', async () => {
+		const store = await import('$lib/stores/auth');
+		store.setAuth({ token: 'live-access', domainId: 'team', identityDomainId: 'home' });
+		document.cookie = 'afterglow_session=; max-age=0; path=/';
+		channel.onmessage?.(new MessageEvent('message', { data: { type: 'request' } }));
+		expect(store.hasSessionMarker()).toBe(true);
+
+		document.cookie = 'afterglow_session=; max-age=0; path=/';
+		window.dispatchEvent(new Event('focus'));
+		expect(store.hasSessionMarker()).toBe(true);
 	});
 });

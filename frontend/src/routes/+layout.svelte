@@ -358,9 +358,9 @@
 			enterMockAuth(buildMockAuth(clientMockProfile, $page.url.pathname), clientMockProfile);
 			enteredMockProfile = clientMockProfile;
 		}
-		// A new tab or restarted browser joins the cookie-backed session before route guards run.
-		if (!clientMockProfile) void restoreBrowserSession();
-		mockupClientReady = true;
+		// A console-log popup may lack the SSR marker while its opener still holds a live session.
+		const allowPeerWithoutMarker = /^\/dashboard\/compute\/instances\/[^/]+\/console-log$/.test(location.pathname);
+		if (!clientMockProfile) void restoreBrowserSession({ allowPeerWithoutMarker });
 		experienceBootstrapSuppressed = false;
 		experienceCollector?.syncOwner();
 		experienceCollector?.navigate(get(page).route.id);

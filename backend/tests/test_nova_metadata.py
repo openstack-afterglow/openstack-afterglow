@@ -8,6 +8,19 @@ from app.services import nova
 from app.services.nova import _server_to_info
 
 
+def test_console_output_length_zero_omits_nova_length_parameter():
+    calls = []
+
+    def get_console_output(server_id, **kwargs):
+        calls.append((server_id, kwargs))
+        return {"output": "complete log"}
+
+    conn = SimpleNamespace(compute=SimpleNamespace(get_server_console_output=get_console_output))
+
+    assert nova.get_console_output(conn, "server-1", 0) == "complete log"
+    assert calls == [("server-1", {})]
+
+
 def test_server_info_ignores_none_union_resource_placeholders():
     server = SimpleNamespace(
         id="server-1",

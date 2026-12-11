@@ -204,8 +204,11 @@ def create_server(
 
 
 def get_console_output(conn: openstack.connection.Connection, server_id: str, length: int | None = 100) -> str:
-    """서버 serial console 출력을 반환한다. length=None 이면 전체 출력."""
-    kwargs: dict = {} if length is None else {"length": length}
+    """서버 serial console 출력을 반환한다. length가 None 또는 0이면 전체 출력.
+
+    Nova는 length=0을 0줄로 해석하므로 length=0 요청은 파라미터 생략으로 변환한다.
+    """
+    kwargs: dict = {} if not length else {"length": length}
     output = conn.compute.get_server_console_output(server_id, **kwargs)
     return output.get("output", "")
 

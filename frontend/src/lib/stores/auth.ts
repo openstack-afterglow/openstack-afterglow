@@ -275,6 +275,7 @@ type SharedAuthMessage = { type: 'request' } | { type: 'state'; state: AuthState
 
 function publishSharedAuth(state: AuthState): void {
 	if (!channel || !state.token) return;
+	writeSessionMarker(SESSION_MARKER_MAX_AGE);
 	publishedToken = state.token;
 	channel.postMessage({ type: 'state', state, logout: acknowledgedLogoutMarker } satisfies SharedAuthMessage);
 }
@@ -349,6 +350,16 @@ if (typeof window !== 'undefined') {
 		// A newly opened logged-out tab must not delete another tab's SSR marker.
 		writeSessionMarker(SESSION_MARKER_MAX_AGE);
 		if (!adoptingShared && $auth.token !== publishedToken) publishSharedAuth($auth);
+	});
+
+	const renewSessionMarker = () => {
+		if (persistenceMode === 'real' && get(auth).token && !get(logoutInProgress)) {
+			writeSessionMarker(SESSION_MARKER_MAX_AGE);
+		}
+	};
+	window.addEventListener('focus', renewSessionMarker);
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'visible') renewSessionMarker();
 	});
 
 	// Explicit logout is also announced through a secret-free storage marker.

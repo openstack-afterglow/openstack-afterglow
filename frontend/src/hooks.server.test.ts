@@ -160,6 +160,20 @@ describe('authenticated project-independent account and domain surfaces', () => 
 		expect(allowed.headers.get('Location')).toBeNull();
 		expect(signedIn.resolve).toHaveBeenCalledOnce();
 	});
+	it('serves only the console-log bootstrap shell without the SSR session marker', async () => {
+		const { handle } = await loadHandle();
+		const popup = createRequest('http://frontend.example.com/dashboard/compute/instances/vm-1/console-log');
+		const response = await handle({ event: popup.event, resolve: popup.resolve });
+		expect(response.status).toBe(200);
+		expect(popup.resolve).toHaveBeenCalledOnce();
+
+		const detail = createRequest('http://frontend.example.com/dashboard/compute/instances/vm-1');
+		const denied = await handle({ event: detail.event, resolve: detail.resolve });
+		expect(denied.status).toBe(302);
+		expect(denied.headers.get('Location')).toBe('/login');
+		expect(detail.resolve).not.toHaveBeenCalled();
+	});
+
 });
 
 

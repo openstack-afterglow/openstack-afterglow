@@ -32,3 +32,15 @@ The frontend SHALL share access state between same-origin tabs, serialize cookie
 #### Scenario: New tab
 - **WHEN** a new tab opens while another tab is signed in
 - **THEN** it adopts the peer's session without a login prompt
+
+#### Scenario: Console-log popup with a missing SSR marker
+- **WHEN** a console-log popup opens without the non-credential SSR marker while an existing same-origin tab holds a valid session
+- **THEN** SSR serves only the console-log app shell, the popup requests peer auth, and it displays the log without redirecting to login
+- **AND** other protected routes continue to require the SSR marker
+
+#### Scenario: Refresh rejection while a peer still has an access session
+- **WHEN** a credential-less tab's first peer request times out and cookie refresh returns 401, 403, or 404
+- **AND** a same-origin peer responds to a second auth request with a valid session
+- **THEN** the tab adopts that session without clearing the shared SSR marker or redirecting to login
+- **AND** when no peer responds, the rejected marker is cleared and protected routes remain inaccessible
+

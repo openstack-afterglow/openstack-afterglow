@@ -521,11 +521,12 @@ async def test_get_console_log(client, mock_conn):
 
 @pytest.mark.asyncio
 async def test_get_console_log_full(client, mock_conn):
-    """length=0은 전체 로그 요청 — 422가 아닌 200 반환되어야 한다."""
-    with patch("app.api.compute.instances.nova.get_console_output", return_value="full log"):
+    """length=0은 전체 로그를 요청한다."""
+    with patch("app.api.compute.instances.nova.get_console_output", return_value="full log") as get_log:
         resp = await client.get("/api/v1/instances/inst-1/log?length=0")
     assert resp.status_code == 200
     assert resp.json()["output"] == "full log"
+    get_log.assert_called_once_with(mock_conn, "inst-1", 0)
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,12 @@
 
 ### Fixed
 
+- 인스턴스 콘솔 로그: 전체 로그 요청의 `length=0`을 Nova의 전체 출력 요청으로 변환해 빈 로그가 표시되던 문제를 수정했습니다.
+- Instance console logs: `length=0` now maps to Nova's unbounded output request instead of returning an empty log.
+
+- 콘솔 로그 새 창: 쿠키 갱신이 거부되면 세션 표시 쿠키를 지우기 전에 탭 간 인증 공유를 다시 확인합니다. 유효한 peer 응답이 있으면 세션을 유지하고, 인증된 탭은 peer 요청 또는 다시 포커스를 받을 때 표시 쿠키를 복구합니다.
+- Console log popup: after a rejected cookie refresh, the client rechecks peers before clearing the shared session marker. Authenticated tabs renew the marker when answering a peer request or regaining focus.
+
 - Nova 메타데이터: `backend_expiration_time=86400`이 Nova의 1주 EC2-ID 캐시 만료 시간보다 짧아 메타데이터 요청이 500을 반환하던 설정을 604800초로 수정했습니다. 세 컨트롤러의 재구성과 Nova API·메타데이터 HAProxy 상태를 확인했습니다.
 - Nova metadata: set `backend_expiration_time` to 604800 seconds to match Nova's one-week EC2-ID cache TTL; the previous 86400-second setting caused metadata HTTP 500 responses. Verified all three controller reconfigurations and Nova API/metadata HAProxy health.
 
@@ -18,8 +24,8 @@
 
 ### Changed
 
-- 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone `fernet_token_expiry` 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.
-- Login session: access tokens last 1 hour and each refresh extends the session by 7 days, up to 30 days from the original login (previously a fixed 7 days). The refresh token now lives only in an HttpOnly cookie, and the response body's `refresh_token` is `null`. All tabs of a browser share one session, so new tabs and browser restarts stay signed in, and a project or domain switch in one tab applies to the others. Existing sessions need one re-login after deployment. Holding 30 days also requires rolling out the Keystone `fernet_token_expiry` setting. Refresh is accepted only from the configured frontend origin (`frontend_base_url`).
+- 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone token 수명·Fernet key 보존(30일) 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.
+- Login session: access tokens last 1 hour and each refresh extends the session by 7 days, up to 30 days from the original login (previously a fixed 7 days). The refresh token now lives only in an HttpOnly cookie, and the response body's `refresh_token` is `null`. All tabs of a browser share one session, so new tabs and browser restarts stay signed in, and a project or domain switch in one tab applies to the others. Existing sessions need one re-login after deployment. Holding 30 days also requires rolling out a 30-day Keystone token lifetime and Fernet key retention. Refresh is accepted only from the configured frontend origin (`frontend_base_url`).
 - 도메인 IAM 표: 로딩 중에도 표 헤더를 가장 위에 두고 로딩 표시를 헤더 바로 아래에 보여 줍니다(사용자·그룹·그룹 멤버·프로젝트·프로젝트 멤버·초대·복구 표). 로그인 방법 표와 관리자·대시보드의 다른 표는 이번에 바꾸지 않았습니다.
 
 ## [1.37.6] - 2026-12-11 (UTC)

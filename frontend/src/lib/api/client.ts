@@ -331,22 +331,34 @@ async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChang
  * A tab without credentials joins the browser session: an open peer tab shares its
  * current state, otherwise the HttpOnly cookie is rotated once under the shared lock.
  */
-export async function restoreBrowserSession(): Promise<boolean> {
+export async function restoreBrowserSession(
+	{ allowPeerWithoutMarker = false }: { allowPeerWithoutMarker?: boolean } = {},
+): Promise<boolean> {
 	if (!browser || isMockAuthActive() || get(logoutInProgress)) return false;
 	if (get(auth).token) return true;
-	if (!hasSessionMarker()) return false;
+	const sessionMarker = hasSessionMarker();
+	if (!sessionMarker && !allowPeerWithoutMarker) return false;
 	authRestoring.set(true);
 	try {
 		if (await requestSharedAuth(PEER_SESSION_WAIT_MS)) return true;
+		if (!sessionMarker) {
+			return allowPeerWithoutMarker
+				? await requestSharedAuth(PEER_SESSION_WAIT_MS)
+				: false;
+		}
 		const epoch = getAuthVerificationEpoch();
+
 		const owns = () => getAuthVerificationEpoch() === epoch && !get(auth).token && !get(logoutInProgress);
 		return await withRefreshLock(async () => {
 			if (!owns()) return !!get(auth).token;
 			const res = await postRefresh();
 			if (!owns()) return !!get(auth).token;
 			if (!res.ok) {
-				// Only a rejected credential ends the hint; outages keep it for the next load.
-				if (res.status === 401 || res.status === 403 || res.status === 404) clearSessionMarker();
+				if (res.status === 401 || res.status === 403 || res.status === 404) {
+					// A peer may have been throttled or suspended during the first request.
+					if (await requestSharedAuth(PEER_SESSION_WAIT_MS)) return true;
+					clearSessionMarker();
+				}
 				return false;
 			}
 			const data = await res.json();
