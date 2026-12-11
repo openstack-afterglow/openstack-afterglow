@@ -1283,6 +1283,8 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 
 `gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다.
 
+`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다. 응답 형식은 바뀌지 않았습니다.
+
 ### GPU 디바이스 카탈로그
 
 vendor_id/device_id → 표시 이름 매핑을 관리합니다.

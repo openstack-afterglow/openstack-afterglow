@@ -166,6 +166,8 @@ Afterglow 1.37.3은 patch release다. 도메인 통계가 도메인 없는 사�
 
 Afterglow 1.37.6은 patch release다. 생성 직전 사용 기간 재확인(`require_creation_schedule_current`)이 `source == "created"`만 허용해, 예약·상주 GPU 생성 경로가 같은 요청 안에서 `source`를 `gpu-reservation`으로 바꾼 메타데이터를 422로 거부하고 VM을 롤백했다. 이제 `created`와 `gpu-reservation`을 생성 출처로 허용하고 `adopted` 등은 계속 거부한다. 스키마 변경은 없다.
 
+Afterglow 1.39.1은 patch release다. 하이퍼바이저·GPU 호스트 관리자 목록은 캐시 TTL 직후의 폴링에서도 Nova/Placement 조회를 기다리지 않고(만료 뒤 TTL만큼 직전 snapshot을 즉시 응답하며 서비스 계정 연결로 백그라운드 갱신), 관리자 개요 화면은 주의 카드(`overview`·`notifications`)를 먼저 요청한 뒤 도메인·identity·이벤트 패널을 요청한다. 권한 해석·API 응답 형식·SQL·설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
+
 Afterglow 1.39.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova metadata 에이전트에서 도메인별 관리 계정·키를 쓰는 SSH push로 바꾸고, 관리 모드(`managed`/`linked`)를 추가한다. 추가형 migration 117이 필요하다.
 
 Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
@@ -260,6 +262,8 @@ Notion worker도 공유 work-runtime의 Trove backup scheduler를 실행하며 `
 `get_token_info`의 function-scoped yield dependency가 소유한 **전체** `NativeOperation`(client/catalog/reads)을 capabilities GET과 chat principal 해석에만 명시적으로 재사용한다. Bare read dictionary는 다른 client에 넘기지 않으며 identity-keyed manager/catalog 객체를 무효화·close까지 강하게 보존한다. Request state의 exact user/home/working domain/project/JTI/token/admin owner가 다른 principal의 재사용을 막고, service principal memo는 token/domain과 operation generation을 함께 검사한다. Identity mutation·workspace/provisioning·`require_admin`의 별도 fresh guard는 유지하고 operation close/drain은 streaming 전에 끝낸다. `get_policy_capabilities`는 현재 source에서 별도 principal 해석을 하지 않으며 원래 native policy HTTP 조회·deny·freshness를 유지한다. 요청 간 cache/TTL·schema·config·frontend·배포 topology 변경은 없다. 합성 endpoint call map·baseline/current 수치와 운영 미검증 범위는 `docs/testing.md`와 OpenSpec `reduce-authority-resolution-latency` 완료 기록에 둔다.
 
 읽기 전용(GET/HEAD) 관리자 요청의 `require_admin`은 같은 요청의 인증 `NativeOperation`이 방금 읽은 계정·도메인·프로젝트 provenance(`domain_context`, 멤버십, manager 집합)를 다시 읽지 않는다. 재사용은 `get_token_info`가 만든 정확한 principal 객체(`request.state._guard_principal`)와 GET/HEAD 요청일 때만이며, 변경 요청·직접 호출·이미 live guard를 거친 principal은 기존의 완전한 fresh guard를 유지한다. Native token 교환과 exact system:all 관리자 grant는 항상 별도 fresh `NativeOperation`에서 다시 읽으므로 철회된 token이나 grant는 같은 요청 안에서도 거부된다(`tests/test_admin_read_guard.py`). 요청 간 cache·TTL은 없다. 관리자 의존성 `get_admin_os_conn`의 admin-project 연결은 서비스 계정의 process-wide AccessInfo(`_service_token_cache`, 만료 300초 전 single-flight renewal)를 재사용해 요청마다 password 로그인(Keystone 수백 ms)을 하지 않으며 사용자 token이 아니고 401은 해당 token만 폐기한다. 합성 하네스에서 관리자 GET의 directory 호출은 82회에서 45회로 줄었다. 하지 않은 것: `domain_projects._accessible_domains`·`_sources`의 per-object group/project 읽기를 list 조회로 바꾸는 변경은 provenance의 exact 판정을 바꿀 수 있어 보류했고, 사용자 권한 관측의 TTL cache는 별도 승인 전까지 도입하지 않는다.
+
+공유 관리자 snapshot(`afterglow:admin:hypervisors`, `afterglow:admin:gpu_hosts`)은 `cached_call_stale_while_revalidate`를 쓴다. 값은 `ttl + stale_ttl`(둘 다 `ttl_normal`) 동안 보관하고 신선도는 `<key>:fresh` marker(TTL `ttl`)가 따로 나타낸다. marker가 없고 값이 있으면 값을 즉시 응답하고 프로세스당 key마다 한 번만(기존 `_inflight` single-flight 공유) 백그라운드 갱신을 시작한다. 갱신은 요청이 끝나면 닫히는 요청 연결이 아니라 `run_with_admin_connection`의 검증된 admin-project 서비스 연결(공유 서비스 token)에서 실행하며 `_afterglow_*` caller 속성이 없으므로 provider API만 쓰는 수집기(hypervisors·gpu-hosts)에만 적용한다. `overview`는 Cinder 등이 caller 속성을 읽어 제외했다. 값이 없는 miss, `refresh=true`, `invalidate()` 뒤에는 기존 `cached_call`처럼 동기 조회하며 오래된 값을 응답하지 않는다. 무효화 전에 시작한 갱신은 기존 flight 펜스로 새 값을 덮어쓰지 못한다. 갱신 실패는 보관된 값을 유지하고 다음 읽기에서 재시도하며 marker를 읽지 못하면 갱신하지 않는다. 다른 worker 프로세스의 갱신은 펜스되지 않는다(기존 한계와 같음). 캐시는 여전히 `?cache=true` opt-in이다. 관리자 개요 화면(`routes/admin/+page.svelte`)은 모든 요청이 Keystone 권한 해석을 공유 병목으로 쓰므로 5개 조회를 동시에 보내지 않고 `overview`·`notifications`가 끝난 뒤(실패 포함) 도메인·identity·이벤트를 요청하며, 그 사이 세션이 바뀌면 후속 조회를 시작하지 않는다.
 
 `get_token_info`는 FastAPI dependency wrapper이고 일반 호출용 `resolve_token_info(..., operation=None)`가 인증 본체다. Experience·interaction ingestion과 Palimpsest legacy Hub의 명시 호출은 후자를 사용하여 `Depends` marker가 native operation으로 오인되지 않게 한다. 유효한 JWT를 실제 ingestion route로 통과시키는 회귀가 이 경계를 고정한다. 모든 manager/catalog identity key는 `memo_identity`에서 소유 객체를 보존한 뒤 생성한다.
 
@@ -2447,9 +2451,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4ce4dba6f05c5d33d0a0a9eea77805ee98b0eb07c3740e26c471cd7c79f80555",
-  "reviewed_at": "2026-12-11T13:29:40Z",
-  "summary": "Afterglow 1.39.0: resident SSH push with per-domain management account/key, managed/linked modes, migration 117"
+  "source_sha256": "aba9e4824cd6b2b737457d7e83eb430a4d2f03a5ba74015bf297d499f9d51bd7",
+  "reviewed_at": "2026-12-11T14:04:29Z",
+  "summary": "1.39.1: stale-while-revalidate for shared admin snapshots (hypervisors, gpu-hosts) renewed on the service connection; staged admin overview loading."
 }
 ```
 <!-- architecture-review:end -->

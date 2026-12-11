@@ -24,7 +24,15 @@ from app.api.common.admin_resource_scope import (
     inventory_directory,
     page,
 )
-from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, get_os_conn, get_token_info, require_admin
+from app.api.deps import (
+    CacheMode,
+    cache_mode,
+    get_admin_os_conn,
+    get_os_conn,
+    get_token_info,
+    require_admin,
+    run_with_admin_connection,
+)
 from app.api.storage.volumes import (
     AcceptVolumeTransferRequest,
     CreateVolumeTransferRequest,
@@ -62,7 +70,14 @@ from app.services import (
     vpn_reserved_ranges,
 )
 from app.services import libraries as lib_svc
-from app.services.cache import _get_redis, cached_call, invalidate, ttl_fast, ttl_normal
+from app.services.cache import (
+    _get_redis,
+    cached_call,
+    cached_call_stale_while_revalidate,
+    invalidate,
+    ttl_fast,
+    ttl_normal,
+)
 from app.services.cache import invalidation as cache_invalidation
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.keystone import get_drover_proxy
@@ -696,57 +711,70 @@ async def get_monitoring_summary(
         raise HTTPException(status_code=500, detail="모니터링 요약 조회 실패")
 
 
+def _collect_hypervisors(conn) -> list[dict]:
+    data = _fetch_hypervisors_raw(conn)
+    # Placement API에서 allocation_ratio 수집 (root RP만)
+    ratios: dict[str, dict] = {}
+    try:
+        placement_ep = conn.placement.get_endpoint()
+        rps_resp = conn.session.get(f"{placement_ep}/resource_providers")
+        for rp in rps_resp.json().get("resource_providers", []):
+            if rp.get("parent_provider_uuid"):  # child RP(GPU 등) 건너뜀
+                continue
+            inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/inventories")
+            invs = inv_resp.json().get("inventories", {})
+            ratios[rp["uuid"]] = {
+                "vcpu": invs.get("VCPU", {}).get("allocation_ratio", 1.0),
+                "memory": invs.get("MEMORY_MB", {}).get("allocation_ratio", 1.0),
+            }
+    except Exception:
+        _logger.warning("Placement allocation_ratio 조회 실패", exc_info=True)
+    return [
+        {
+            "id": h.get("id", ""),
+            "name": h.get("hypervisor_hostname", ""),
+            "state": h.get("state", ""),
+            "status": h.get("status", ""),
+            "disabled_reason": (h.get("service") or {}).get("disabled_reason"),
+            "hypervisor_type": h.get("hypervisor_type", ""),
+            "vcpus": h.get("vcpus", 0) or 0,
+            "vcpus_used": h.get("vcpus_used", 0) or 0,
+            "vcpus_allowed": int((h.get("vcpus", 0) or 0) * ratios.get(h.get("id", ""), {}).get("vcpu", 1.0)),
+            "memory_size_mb": h.get("memory_mb", 0) or 0,
+            "memory_used_mb": h.get("memory_mb_used", 0) or 0,
+            "memory_allowed_mb": int((h.get("memory_mb", 0) or 0) * ratios.get(h.get("id", ""), {}).get("memory", 1.0)),
+            "local_disk_gb": h.get("local_gb", 0) or 0,
+            "local_disk_used_gb": h.get("local_gb_used", 0) or 0,
+            "running_vms": h.get("running_vms", 0) or 0,
+            "cpu_model": nova.extract_cpu_model(h),
+        }
+        for h in data
+    ]
+
+
+async def _collect_hypervisors_in_background() -> list[dict]:
+    return await run_with_admin_connection(_collect_hypervisors)
+
+
 @router.get("/hypervisors", dependencies=[Depends(require_admin)])
 async def list_hypervisors(
     conn: openstack.connection.Connection = Depends(get_admin_os_conn), cm: CacheMode = Depends(cache_mode)
 ):
-    """컴퓨트 하이퍼바이저 목록."""
+    """컴퓨트 하이퍼바이저 목록.
+
+    Every administrator sees the same snapshot, so it is served for one more ``ttl_normal()`` after
+    it goes stale while a background call renews it; a page polling at the cache TTL no longer waits
+    for the Nova/Placement round trips whenever the entry has just expired.
+    """
     try:
-
-        def _list():
-            data = _fetch_hypervisors_raw(conn)
-            # Placement API에서 allocation_ratio 수집 (root RP만)
-            ratios: dict[str, dict] = {}
-            try:
-                placement_ep = conn.placement.get_endpoint()
-                rps_resp = conn.session.get(f"{placement_ep}/resource_providers")
-                for rp in rps_resp.json().get("resource_providers", []):
-                    if rp.get("parent_provider_uuid"):  # child RP(GPU 등) 건너뜀
-                        continue
-                    inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/inventories")
-                    invs = inv_resp.json().get("inventories", {})
-                    ratios[rp["uuid"]] = {
-                        "vcpu": invs.get("VCPU", {}).get("allocation_ratio", 1.0),
-                        "memory": invs.get("MEMORY_MB", {}).get("allocation_ratio", 1.0),
-                    }
-            except Exception:
-                _logger.warning("Placement allocation_ratio 조회 실패", exc_info=True)
-            return [
-                {
-                    "id": h.get("id", ""),
-                    "name": h.get("hypervisor_hostname", ""),
-                    "state": h.get("state", ""),
-                    "status": h.get("status", ""),
-                    "disabled_reason": (h.get("service") or {}).get("disabled_reason"),
-                    "hypervisor_type": h.get("hypervisor_type", ""),
-                    "vcpus": h.get("vcpus", 0) or 0,
-                    "vcpus_used": h.get("vcpus_used", 0) or 0,
-                    "vcpus_allowed": int((h.get("vcpus", 0) or 0) * ratios.get(h.get("id", ""), {}).get("vcpu", 1.0)),
-                    "memory_size_mb": h.get("memory_mb", 0) or 0,
-                    "memory_used_mb": h.get("memory_mb_used", 0) or 0,
-                    "memory_allowed_mb": int(
-                        (h.get("memory_mb", 0) or 0) * ratios.get(h.get("id", ""), {}).get("memory", 1.0)
-                    ),
-                    "local_disk_gb": h.get("local_gb", 0) or 0,
-                    "local_disk_used_gb": h.get("local_gb_used", 0) or 0,
-                    "running_vms": h.get("running_vms", 0) or 0,
-                    "cpu_model": nova.extract_cpu_model(h),
-                }
-                for h in data
-            ]
-
-        return await cached_call(
-            "afterglow:admin:hypervisors", ttl_normal(), _list, enabled=cm.enabled, refresh=cm.refresh
+        return await cached_call_stale_while_revalidate(
+            "afterglow:admin:hypervisors",
+            ttl_normal(),
+            lambda: _collect_hypervisors(conn),
+            background=_collect_hypervisors_in_background,
+            stale_ttl=ttl_normal(),
+            enabled=cm.enabled,
+            refresh=cm.refresh,
         )
     except Exception:
         _logger.warning("hypervisors 조회 실패", exc_info=True)

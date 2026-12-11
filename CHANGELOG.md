@@ -7,6 +7,20 @@
 
 ## [Unreleased]
 
+## [1.39.1] - 2026-12-11 (UTC)
+
+### Changed
+
+- 관리자 하이퍼바이저·GPU 호스트 목록이 캐시 TTL이 막 지난 시점의 폴링에서도 6~8초 걸리던 Nova/Placement 조회를 기다리지 않습니다. 만료 뒤 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고 서비스 계정 연결로 백그라운드에서 한 번만 갱신합니다. 수동 새로고침과 호스트 변경 직후에는 오래된 값을 쓰지 않으며, 응답 데이터의 나이는 최대 캐시 TTL의 두 배입니다.
+- 관리자 개요 화면은 주의 카드(개요·알림)를 먼저 요청하고 도메인 사용량·identity 요약·최근 이벤트는 그 요청이 끝난 뒤 요청합니다. 다섯 요청이 Keystone 권한 해석을 두고 서로 기다리던 것을 줄여 첫 화면이 더 빨리 나타납니다.
+- Admin hypervisor and GPU host lists no longer wait for the 6-8 s Nova/Placement collection when a poll arrives just after the cache TTL. For as long again after expiry the previous snapshot is returned at once and renewed once in the background on the service account's connection. Manual refresh and host changes never use a stale value, and data is at most twice the cache TTL old.
+- The admin overview requests its attention card (overview, notifications) first and the domain usage, identity summary and recent events after it has settled, instead of sending five requests that all wait on the same Keystone authority resolution.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
 ## [1.39.0] - 2026-12-11 (UTC)
 
 ### Added
