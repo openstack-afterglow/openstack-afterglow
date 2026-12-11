@@ -30,6 +30,15 @@ describe('renderMarkdown', () => {
 		expect(html).toContain('<code');
 		expect(html).toContain('language-js');
 	});
+
+	it('keeps table headers and data together in a keyboard-focusable scroll wrapper', () => {
+		const host = document.createElement('div');
+		host.innerHTML = renderMarkdown('| Long identifier | Result |\n| --- | --- |\n| `volume-with-a-long-identifier` | completed |');
+		const table = host.querySelector('table')!;
+		expect(table.parentElement?.matches('.markdown-table-scroll[tabindex="0"]')).toBe(true);
+		expect(table.tHead?.rows[0].cells[0].textContent).toBe('Long identifier');
+		expect(table.tBodies[0].rows[0].cells[1].textContent).toBe('completed');
+	});
 });
 
 describe('registered source Markdown', () => {

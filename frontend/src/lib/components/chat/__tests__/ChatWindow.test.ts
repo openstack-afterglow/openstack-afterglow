@@ -320,42 +320,36 @@ describe('ChatWindow', () => {
 		expect(onRetry).toHaveBeenCalledWith('failed-user-message');
 	});
 
-	it('uses start/end chat anatomy with role metadata and a compact corner tail', () => {
-		const { container, getByText } = render(ChatWindow, {
-			activePath: [
-				{
-					id: 'message-1',
-					conversation_id: 'conversation-1',
-					role: 'user',
-					parent_id: null,
-					content: '배포 상태를 확인해 주세요.',
-					created_at: '2026-07-23T00:00:00Z'
-				},
-				{
-					id: 'message-2',
-					conversation_id: 'conversation-1',
-					role: 'assistant',
-					parent_id: 'message-1',
-					content: '현재 배포는 정상입니다.',
-					model_name: 'afterglow-chat',
-					created_at: '2026-07-23T00:01:00Z'
-				}
-			],
+	it('keeps only the user bubble and retains the flat reply through streaming completion', async () => {
+		const onCopy = vi.fn();
+		const userMessage = {
+			id: 'message-1', conversation_id: 'conversation-1', role: 'user' as const, parent_id: null,
+			content: '배포 상태를 확인해 주세요.', created_at: '2026-07-23T00:00:00Z'
+		};
+		const finalMessage = {
+			id: 'message-2', conversation_id: 'conversation-1', role: 'assistant' as const, parent_id: userMessage.id,
+			content: '현재 배포는 정상입니다.', model_name: 'afterglow-chat', created_at: '2026-07-23T00:01:00Z'
+		};
+		const view = render(ChatWindow, {
+			activePath: [userMessage, { ...finalMessage, streaming: true }],
 			models: [{ id: 1, provider_id: 1, provider_type: 'openai', provider_sort_order: 0, sort_order: 0, model_name: 'afterglow-chat', display_name: 'Afterglow Chat' }],
-			...callbacks
+			...callbacks,
+			onCopy
 		});
 
-		const chats = container.querySelectorAll('article.chat');
-		expect(chats).toHaveLength(2);
-		expect(chats[0].classList.contains('chat-end')).toBe(true);
-		expect(chats[0].querySelector('.chat-header')).toBeTruthy();
-		expect(chats[0].querySelector('.chat-bubble')).toBeTruthy();
-		expect(chats[0].querySelector('.chat-footer')).toBeTruthy();
-		expect(chats[1].classList.contains('chat-start')).toBe(true);
-		expect(chats[1].querySelector('.chat-bubble')).toBeTruthy();
-		expect(getByText('나')).toBeTruthy();
-		expect(getByText('Afterglow')).toBeTruthy();
-		expect(getByText('Afterglow Chat')).toBeTruthy();
+		const user = view.getByRole('article', { name: '내 메시지' });
+		const reply = view.getByRole('article', { name: 'Afterglow 응답' });
+		expect(user.matches('.chat-end')).toBe(true);
+		expect(user.querySelector('.chat-bubble')?.textContent).toContain('배포 상태를 확인해 주세요.');
+		expect(reply.querySelector('.chat-bubble')).toBeNull();
+		expect(reply.querySelector('header')?.textContent).toContain('Afterglow Chat');
+		expect(reply.querySelector('footer')).toBeNull();
+
+		await view.rerender({ activePath: [userMessage, finalMessage] });
+		expect(view.getByRole('article', { name: 'Afterglow 응답' })).toBe(reply);
+		expect(reply.querySelector('.chat-bubble')).toBeNull();
+		await fireEvent.click(reply.querySelector('footer button[aria-label="복사"]')!);
+		expect(onCopy).toHaveBeenCalledWith(finalMessage.content);
 	});
 
 	it('shows an explicit follow control after the reader scrolls away from streaming output', async () => {

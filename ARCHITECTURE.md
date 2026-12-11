@@ -1800,6 +1800,8 @@ Lumen MariaDB migration 021이 기존 qualifier를 transport에서 backfill하�
 
 `ChatPanel` exposes 44px history/settings and source-list controls in the workspace header at every width. Mobile separates model/agent selection and metadata actions into two rows. Below 1024px history opens the existing bounded drawer; Escape/outside dismissal restores trigger focus and closed content is inert. Desktop retains inline history.
 
+Lumen transcript turns share the composer column. `ChatMessage` uses the end-aligned `ChatBubble` only for user turns. Streaming and persisted assistant replies share a flat, full-column article with a muted metadata row and the existing action footer. Tool activity remains a disclosure; Markdown tables and code scroll within their own blocks rather than widening the transcript. Presentation changes do not alter run identity, persistence, API, or service ownership.
+
 Dashboard chat history, agent and memory views and the connections workspace are retained by logical login, actor and the authoritative working domain from the selected project's verified session. They stay mounted but inert during rescope, and a domain-owner revision rejects earlier responses and remounts the domain-private view. The browser and BFF still forward the current selected project for requests. Runs, cloud delegation, temporary chat, attachments and usage attribution remain project-bound. The connections Manage tab lists and restores personal duplicates and, for native-authorized managers, organization-owned duplicates through Lumen. Responses are private and never carry saved credentials.
 
 Local Pi/source integration (2026-11-03): the dashboard keeps the canonical Lumen run/SSE boundary rather than embedding an agent or provider credential. `source.registered`, bounded `tool.call.progress`, and strict `child.created`/`child.completed` expose actual material, tool updates and child outcomes. Native paged history attaches recorded model/context/tool/child activity only to the selected whole-run final assistant, including qualified shared prefixes; a page-local maximum never exposes future/sibling activity. Canonical parts preserve source snapshots and the latest32 tool updates. Viewed material is not advertised as necessarily cited. Collapsed answer bubbles aggregate citations from their own assistant/tool segment; copying preserves raw Markdown and deduplicates exact Markdown destinations, not URL substrings. Distinct registered datasource observations retain their identities even at the same external URL. `/lumen/sources/assets/{asset_id}` and `/lumen/sources/runs/{run_id}/{citation_id}` use current scoped BFF access, distinguish expired/denied/unavailable snapshots, preserve same-owner renewal, and retire late results on scope/availability ABA changes. Cold source entry preserves only validated paths through login/project selection. Absolute links come only from configured `frontend_base_url`, frozen at admission, never request Host. Uploaded assets alone may use exact registered `source://assets/{asset_id}`. Known signed/bearer query and fragment parameters are excluded from citation URLs. Downloads mint a fresh short-lived URL only on explicit action; BFF responses remain no-store even on failure. Backend Pi/checkpoint and operational RGW qualification remain separate from frontend evidence in `docs/testing.md`.
@@ -2444,9 +2446,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d830cd726d3888921e9a38432434e430de202bab97d874e32318ad8339c56c03",
-  "reviewed_at": "2026-12-11T13:08:46Z",
-  "summary": "Afterglow 1.39.0: manager-only API key inventory page; personal settings show own keys only; BFF forwards one read-only route"
+  "source_sha256": "22ee2313f7acdbc6bd2d13dd160440b509e3f2c4ac47e93d6aba867e6462fa91",
+  "reviewed_at": "2026-12-11T14:15:49Z",
+  "summary": "Lumen transcript assistant turns now share the composer column as flat articles; tool and Markdown overflow stays local. No API, storage, run state or deployment topology changes."
 }
 ```
 <!-- architecture-review:end -->
