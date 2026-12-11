@@ -810,14 +810,48 @@ The persisted override was verified on 2026-12-10 by restarting the standby Prox
 instances (`systemctl restart kolla-proxysql-container.service` on dms-controller1 and
 dms-controller3): the log showed `afterglow_affinity ... applied: groups [20, 30], users
 moved 14, rules moved 20`, and the restarted runtime (users, query rules, Galera groups)
-was identical to the live runtime of the VIP holder. Do not restart the VIP holder's
-ProxySQL to check this: keepalived's `check_alive_proxysql` (`interval 2`, `fall 2`,
-`rise 10`) moves both VIPs away after about 4 seconds and back after about 20 seconds
-of healthy checks, which interrupts the public ingress twice. Simulate that node's start
-instead by running `kolla_proxysql_config_sync` and `proxysql_run.sh` in a throwaway
-container from the ProxySQL image against a copy of `/etc/kolla/proxysql`, with the
-listeners moved to loopback ports, and compare `runtime_mysql_users`,
-`runtime_mysql_query_rules` and `runtime_mysql_galera_hostgroups` with the live node.
+was identical to the live runtime of the VIP holder.
+
+Restarting the VIP holder's ProxySQL is not a free operation. On 2026-12-12 03:00 KST
+dms-controller2 was restarted: the log again showed `applied`, and an external probe
+every 0.5 seconds saw no failed request on the internal (`.253`) or external (`.254`)
+VIP, because keepalived's `check_alive_proxysql` (`interval 2`, `fall 2`, `rise 10`)
+moved both VIPs to dms-controller3 within about a second and back after about 22
+seconds. But every container on dms-controller3 that connected to the database during
+those seconds opened its socket with the VIP itself as source address
+(`172.30.0.253:<port> -> 172.30.0.253:3306`, which is how Linux addresses a connection
+to a local address). When the VIP left, those sockets lost their source address and
+stayed `ESTAB` forever with a `persist` timer, so the workers blocked on them: six API
+containers (nova_api, cinder_api, placement_api, neutron_server, keystone,
+keystone_httpd) became `unhealthy` and 10 HAProxy backends went DOWN, and 26
+containers on that node owned such sockets (nova_conductor, nova_scheduler,
+neutron_rpc_server, octavia_health_manager and others have no healthcheck at all).
+Each VIP bounce repeats this on the node that receives the VIP, and a repeated restart
+of the same ProxySQL makes it worse.
+
+Instead of restarting the holder to check the persisted override, simulate its start by
+running `kolla_proxysql_config_sync` and `proxysql_run.sh` in a throwaway container
+from the ProxySQL image against a copy of `/etc/kolla/proxysql`, with the listeners
+moved to loopback ports, and compare `runtime_mysql_users`, `runtime_mysql_query_rules`
+and `runtime_mysql_galera_hostgroups` with the live node. If the holder must be
+restarted anyway (the proxysql image or its config changes), do it deliberately in a
+window, then on every node that does not hold the VIP list the orphaned sockets and
+restart their owners one at a time:
+
+```bash
+ss -tnpoH src 172.30.0.253 dst 172.30.0.253:3306   # must be empty on a non-holder
+ss -tnoH dst 172.30.0.253:3306 | grep -c persist    # must be 0 everywhere
+```
+
+Containers without a `kolla-<name>-container.service` unit (Afterglow, Lumen, Drover,
+Waygate) need `docker restart <name>`.
+
+Do not stage a helper script on the nodes hours before a scheduled run: the
+2026-12-12 run found `/tmp/pxv.sh` gone, treated every readiness check as failed, and
+rolled the healthy dms-controller2 back to the stock start script. Upload it right
+before use, and never let a failed helper trigger a rollback; rolled back, dms-controller2
+ran the single-writer layout until the affinity groups were re-applied at runtime and
+the persisted script was restored.
 
 Keep every file in `/etc/kolla/proxysql/users/` and `rules/` a live fragment, including
 hidden ones. `kolla_proxysql_config_sync` reads the whole directory with `os.listdir`,
