@@ -1,11 +1,23 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import { createObservationView, nativeObservationFilter, observationOptions } from '$lib/components/admin/observation/observationView.svelte';
+	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/admin-system';
+	import { t as events } from '$lib/i18n/ns/admin-ops';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
-	import { api } from '$lib/api/client';
+	import { api, ApiError } from '$lib/api/client';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
+	import Pagination from '$lib/components/ui/Pagination.svelte';
+	import SelectInput from '$lib/components/ui/SelectInput.svelte';
+	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 
 	interface Props {
 		endpoint: string;
@@ -25,21 +37,23 @@
 		resource_id: string | null;
 		resource_name: string | null;
 		action: string;
-		status: 'success' | 'failed' | 'started';
+		status: 'success' | 'failed' | 'started' | 'observed';
 		error_message: string | null;
 		extra: Record<string, unknown> | null;
 	}
 
-	const PAGE = 50;
-
-	let logs = $state<ActivityLog[]>([]);
-	let loading = $state(true);
-	let loadingMore = $state(false);
-	let hasMore = $state(false);
-
 	let filterResourceType = $state('');
 	let filterAction = $state('');
 	let filterUserId = $state('');
+	let pageSize = $state('10');
+	let cursors = $state<(number | null)[]>([null]);
+	let pageIndex = $state(0);
+
+	let logs = $state<ActivityLog[]>([]);
+	let loading = $state(true);
+	let loadError = $state('');
+	let hasMore = $state(false);
+
 
 	let refreshing = $state(false);
 	let expandedId = $state<number | null>(null);
@@ -49,68 +63,74 @@
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
 
-	async function load(reset = true) {
+	async function load(reset = false, force = false) {
 		const generation = ++loadGeneration;
 		loadController?.abort();
 		const controller = new AbortController();
 		loadController = controller;
 		const requestToken = token;
 		const requestProjectId = projectId;
-		const params: Record<string, string> = { limit: String(PAGE) };
+		const requestEndpoint = endpoint;
+		const owns = () => generation === loadGeneration && token === requestToken && projectId === requestProjectId && endpoint === requestEndpoint;
+		if (!requestToken || !requestProjectId) { logs = []; loading = false; refreshing = false; return; }
+		if (reset) { cursors = [null]; pageIndex = 0; expandedId = null; }
+		const size = Number(pageSize);
+		const cursor = cursors[pageIndex];
+		const params: Record<string, string> = { limit: String(size + 1) };
+		if (cursor != null) params.before_id = String(cursor);
 		if (filterResourceType) params.resource_type = filterResourceType;
 		if (filterAction) params.action = filterAction;
 		if (showUser && filterUserId) params.user_id = filterUserId;
 		if (reset) { loading = true; logs = []; }
 		else refreshing = true;
+		loadError = '';
 		try {
 			const data = await api.get<ActivityLog[]>(
-				`${endpoint}?${new URLSearchParams(params)}`,
+				`${requestEndpoint}${requestEndpoint.includes('?') ? '&' : '?'}${new URLSearchParams(params)}`,
 				requestToken,
 				requestProjectId,
-				{ signal: controller.signal },
+				{ signal: controller.signal, refresh: force },
 			);
-			if (generation !== loadGeneration || token !== requestToken || projectId !== requestProjectId) return;
-			logs = data;
-			hasMore = data.length === PAGE;
+			if (!owns()) return;
+			logs = data.slice(0, size);
+			hasMore = data.length > size;
 		} catch (error) {
 			if (
-				generation === loadGeneration
-				&& token === requestToken
-				&& projectId === requestProjectId
+				owns()
 				&& !(error instanceof DOMException && error.name === 'AbortError')
 			) {
 				logs = [];
 				hasMore = false;
+				loadError = error instanceof ApiError ? error.message : t('activity.loadFailed');
 			}
 		} finally {
-			if (generation === loadGeneration && token === requestToken && projectId === requestProjectId) {
+			if (owns()) {
 				loading = false;
 				refreshing = false;
 			}
 		}
 	}
 
-	async function loadMore() {
-		if (!hasMore || loadingMore || logs.length === 0) return;
-		loadingMore = true;
-		const lastId = logs[logs.length - 1].id;
-		const params: Record<string, string> = { limit: String(PAGE), before_id: String(lastId) };
-		if (filterResourceType) params.resource_type = filterResourceType;
-		if (filterAction) params.action = filterAction;
-		if (showUser && filterUserId) params.user_id = filterUserId;
-		const qs = new URLSearchParams(params).toString();
-		try {
-			const data = await api.get<ActivityLog[]>(`${endpoint}?${qs}`, token, projectId);
-			logs = [...logs, ...data];
-			hasMore = data.length === PAGE;
-		} catch {
-			// ignore
-		} finally {
-			loadingMore = false;
-		}
+	function previousPage() {
+		if (pageIndex <= 0 || loading || refreshing) return;
+		pageIndex -= 1;
+		loading = true;
+		logs = [];
+		expandedId = null;
+		void load();
 	}
 
-	const ar = createAutoRefresh(() => load(false), {
+	function nextPage() {
+		if (!hasMore || loading || refreshing || logs.length === 0) return;
+		cursors = [...cursors.slice(0, pageIndex + 1), logs[logs.length - 1].id];
+		pageIndex += 1;
+		loading = true;
+		logs = [];
+		expandedId = null;
+		void load();
+	}
+
+	const ar = createAutoRefresh((force) => load(false, force), {
 		storageKey: untrack(() => storageKey),
 		defaultActive: true,
 		defaultInterval: 30,
@@ -121,14 +141,23 @@
 	$effect(() => {
 		void $auth.projectId;
 		void $auth.token;
+		void $auth.userId;
+		void pageSize;
 		void filterResourceType;
 		void filterAction;
 		void filterUserId;
 		void endpoint;
 		loadGeneration += 1;
 		loadController?.abort();
-		const timer = setTimeout(() => void load(), 250);
+		logs = [];
+		hasMore = false;
+		loading = true;
+		loadError = '';
+		cursors = [null];
+		pageIndex = 0;
+		const timer = setTimeout(() => void load(true), 250);
 		return () => {
+			loadGeneration += 1;
 			clearTimeout(timer);
 			loadController?.abort();
 		};
@@ -146,72 +175,84 @@
 	}
 
 
-	const RESOURCE_TYPES = [
-		'instance', 'keypair', 'volume', 'volume_snapshot', 'volume_backup',
-		'file_storage', 'share_snapshot', 'share_network', 'security_service',
-		'network', 'subnet', 'router', 'floating_ip', 'security_group', 'load_balancer',
-		'lb_listener', 'lb_pool', 'lb_member', 'lb_health_monitor',
-		'k3s_cluster', 'container', 'container_cluster', 'library', 'union_layer',
-	];
+
+	const RESOURCE_TYPES = ['instance', 'hypervisor', 'keypair', 'volume', 'volume_snapshot', 'volume_backup', 'file_storage', 'share_snapshot', 'share_network', 'security_service', 'network', 'subnet', 'router', 'floating_ip', 'security_group', 'load_balancer', 'lb_listener', 'lb_pool', 'lb_member', 'lb_health_monitor', 'k3s_cluster', 'container', 'container_cluster', 'library', 'union_layer'];
+	const observationView0 = createObservationView(() => (logs), () => ([{ key: 'time', label: t('activity.time'), value: row => row.created_at }, ...(showUser ? [{ key: 'user', label: t('activity.user'), value: (row: ActivityLog) => row.username, ...nativeObservationFilter(() => filterUserId, value => { filterUserId = value; }, () => observationOptions(logs.map(row => row.user_id))) }] : []), { key: 'resource', label: t('activity.resource'), value: row => `${row.resource_type} ${row.resource_name ?? row.resource_id ?? ""}`, ...nativeObservationFilter(() => filterResourceType, value => { filterResourceType = value; }, () => observationOptions(RESOURCE_TYPES)) }, { key: 'action', label: t('activity.action'), value: row => row.action, ...nativeObservationFilter(() => filterAction, value => { filterAction = value; }, () => observationOptions(logs.map(row => row.action))) }, { key: 'status', label: t('activity.status'), value: row => row.status }]), row => [row.created_at, ...(showUser ? [row.username, row.user_id] : []), row.resource_type, row.resource_name ?? "", row.resource_id ?? "", row.action, row.status]);
 </script>
 
 <div class="space-y-4">
-	<!-- 필터 + 자동갱신 -->
 	<div class="flex flex-wrap gap-3 items-center">
-		<select
-			bind:value={filterResourceType}
-			class="bg-surface-sunken border border-line-2 rounded-lg px-3 py-1.5 text-sm text-ink-0 focus:outline-none focus:border-action-warm"
-		>
-			<option value="">{t('activity.allResources')}</option>
-			{#each RESOURCE_TYPES as rt}
-				<option value={rt}>{rt}</option>
-			{/each}
-		</select>
-		<input
-			bind:value={filterAction}
-			type="text"
-			placeholder={t('activity.actionFilter')}
-			class="bg-surface-sunken border border-line-2 rounded-lg px-3 py-1.5 text-sm text-ink-0 focus:outline-none focus:border-action-warm w-52"
-		/>
-		{#if showUser}
-			<input
-				bind:value={filterUserId}
-				type="text"
-				placeholder={t('activity.userId')}
-				class="bg-surface-sunken border border-line-2 rounded-lg px-3 py-1.5 text-sm text-ink-0 focus:outline-none focus:border-action-warm w-44"
-			/>
-		{/if}
 		<div class="ml-auto">
 			<AutoRefreshControl
 				bind:active={ar.active}
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
 				{refreshing}
-				onManualRefresh={() => load(false)}
+				onManualRefresh={ar.refresh}
 			/>
 		</div>
 	</div>
 
+	<div class="flex items-center gap-2 text-xs text-ink-2">
+		<label for={`${storageKey}-page-size`}>{t('activity.pageSize')}</label>
+		<SelectInput id={`${storageKey}-page-size`} bind:value={pageSize} class="max-w-28">
+			{#each [10, 15, 20] as count}<option value={String(count)}>{t('activity.pageSizeCount', { count })}</option>{/each}
+		</SelectInput>
+	</div>
+
 	<!-- 테이블 -->
 	{#if loading}
-		<div class="text-ink-2 text-sm py-8 text-center">{t('activity.loading')}</div>
+		<LoadingState variant="table" columns={5} label={t('activity.loading')} />
+	{:else if loadError}
+		<Alert tone="danger">{loadError}</Alert>
 	{:else if logs.length === 0}
 		<div class="text-ink-2 text-sm py-8 text-center">{t('activity.empty')}</div>
-	{:else}
-		<div class="overflow-x-auto rounded-lg border border-line">
+	{/if}
+		<ObservationTable model={observationView0} loaded>
+{#snippet children(tableView)}
+<ResponsiveTable>
+			{#snippet cards()}
+				{#each tableView.rows as log (log.id)}
+					{#snippet errorAction()}
+						<button onclick={() => expandedId = expandedId === log.id ? null : log.id} aria-expanded={expandedId === log.id} class="text-xs text-ink-2 underline">{expandedId === log.id ? t('activity.close') : t('activity.details')}</button>
+						{#if expandedId === log.id && log.error_message}
+							<p class="w-full rounded border border-state-danger/30 bg-state-danger/10 px-2 py-1.5 text-xs text-state-danger-text break-words">{log.error_message}</p>
+						{/if}
+					{/snippet}
+					<CompactResourceCard actions={log.status === 'failed' && log.error_message ? errorAction : undefined}>
+						<div class="flex min-w-0 items-start justify-between gap-2">
+							<span class="min-w-0 font-medium break-words">{log.resource_name || log.resource_id || log.resource_type}</span>
+							<StatusChip status={log.status} label={log.status === 'observed' ? events('events.observed') : log.status === 'started' ? events('events.started') : undefined} />
+						</div>
+						<dl>
+							<div><dt>{t('activity.action')}</dt><dd class="font-mono">{log.action}</dd></div>
+							<div><dt>{t('activity.time')}</dt><dd title={log.created_at}>{relativeTime(log.created_at)}</dd></div>
+							{#if showUser}<div><dt>{t('activity.user')}</dt><dd>{log.username}</dd></div>{/if}
+						</dl>
+						{#snippet details()}
+							<dl>
+								<div><dt>{t('activity.resource')}</dt><dd>{log.resource_type}</dd></div>
+								<div><dt>{t('activity.time')}</dt><dd>{log.created_at}</dd></div>
+								{#if log.resource_id}<div><dt>ID</dt><dd class="font-mono">{log.resource_id}</dd></div>{/if}
+							</dl>
+						{/snippet}
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
+		<TableShell density="compact">
 			<table class="w-full text-sm">
-				<thead class="bg-surface-base text-ink-2 text-xs uppercase tracking-wide">
+				<thead>
 					<tr>
-						<th class="px-4 py-3 text-left font-medium">{t('activity.time')}</th>
-						{#if showUser}<th class="px-4 py-3 text-left font-medium">{t('activity.user')}</th>{/if}
-						<th class="px-4 py-3 text-left font-medium">{t('activity.resource')}</th>
-						<th class="px-4 py-3 text-left font-medium">{t('activity.action')}</th>
-						<th class="px-4 py-3 text-left font-medium">{t('activity.status')}</th>
+						<TableColumnHeader view={tableView} columnKey="time" />
+						{#if showUser}<TableColumnHeader view={tableView} columnKey="user" />{/if}
+						<TableColumnHeader view={tableView} columnKey="resource" />
+						<TableColumnHeader view={tableView} columnKey="action" />
+						<TableColumnHeader view={tableView} columnKey="status" />
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
-					{#each logs as log (log.id)}
-						<tr class="hover:bg-surface-sunken/40 transition-colors">
+					{#each tableView.rows as log (log.id)}
+						<tr class="hover:bg-surface-sunken/40 transition-colors" in:rowEnter out:rowExit use:rowChanged={log}>
 							<td class="px-4 py-3 text-ink-2 whitespace-nowrap" title={log.created_at}>
 								{relativeTime(log.created_at)}
 							</td>
@@ -229,7 +270,7 @@
 							<td class="px-4 py-3 font-mono text-xs text-ink-2">{log.action}</td>
 							<td class="px-4 py-3">
 								<div class="flex items-center gap-2">
-									<StatusChip status={log.status} />
+									<StatusChip status={log.status} label={log.status === 'observed' ? events('events.observed') : log.status === 'started' ? events('events.started') : undefined} />
 									{#if log.status === 'failed' && log.error_message}
 										<button
 											onclick={() => expandedId = expandedId === log.id ? null : log.id}
@@ -240,7 +281,7 @@
 									{/if}
 								</div>
 								{#if expandedId === log.id && log.error_message}
-									<div class="mt-2 text-xs text-red-400 bg-red-950/30 border border-red-900/40 rounded px-2 py-1.5 max-w-xs break-words">
+									<div class="mt-2 text-xs text-state-danger-text bg-state-danger/10 border border-state-danger/30 rounded px-2 py-1.5 max-w-xs break-words">
 										{log.error_message}
 									</div>
 								{/if}
@@ -249,18 +290,12 @@
 					{/each}
 				</tbody>
 			</table>
-		</div>
+		</TableShell>
+		</ResponsiveTable>
+{/snippet}
+</ObservationTable>
 
-		{#if hasMore}
-			<div class="text-center pt-2">
-				<button
-					onclick={loadMore}
-					disabled={loadingMore}
-					class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 border border-line-2 hover:border-line-2 rounded-lg transition-colors disabled:opacity-50"
-				>
-					{loadingMore ? t('activity.loading') : t('activity.more')}
-				</button>
-			</div>
-		{/if}
+	{#if !loading && (pageIndex > 0 || logs.length > 0)}
+		<Pagination page={pageIndex + 1} hasPrev={pageIndex > 0 && !refreshing} hasNext={hasMore && !refreshing} onPrev={previousPage} onNext={nextPage} />
 	{/if}
 </div>

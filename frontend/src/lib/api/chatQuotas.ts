@@ -21,6 +21,11 @@ export interface UserQuota {
 	weekly_bound_by_monthly: boolean;
 	month_credited_cost: string;
 	week_credited_cost: string;
+	/** Payer split of the totals above (absent on a Lumen release that predates it). */
+	month_wallet_credited_cost?: string;
+	month_domain_credited_cost?: string;
+	week_wallet_credited_cost?: string;
+	week_domain_credited_cost?: string;
 	is_active: boolean;
 	updated_at: string | null;
 }

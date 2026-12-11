@@ -1,0 +1,136 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { get } from 'svelte/store';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { t as tc } from '$lib/i18n/ns/common';
+import { t } from '$lib/i18n/ns/gpu-resident';
+import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+import { t as ti } from '$lib/i18n/ns/instance';
+import { intlLocale } from '$lib/i18n/runtime.svelte';
+import { auth, authReady } from '$lib/stores/auth';
+import type { GpuReservation, ResidentInstance } from '$lib/types/gpuReservation';
+import Detail from '../../../../routes/dashboard/compute/gpu-reservations/resident/[id]/+page.svelte';
+
+const mocks = vi.hoisted(() => ({ get: vi.fn(), params: { id: 'resident-one' } }));
+vi.mock('$app/stores', () => ({
+	page: {
+		subscribe(run: (value: { params: typeof mocks.params }) => void) {
+			run({ params: mocks.params });
+			return () => {};
+		},
+	},
+}));
+vi.mock('$lib/api/client', () => ({ api: { get: mocks.get } }));
+
+const initialAuth = get(auth);
+const settingsPath = '/api/v1/gpu-reservations/settings';
+const now = Date.parse('2026-12-06T10:00:00Z');
+const resident: ResidentInstance = {
+	resident_id: 'resident-one', name: 'Lab station', project_id: 'alpha', instance_id: 'server-one',
+	gpu_profile: 'H100', gpu_count: 2, status: 'error', ready: false, flavor_id: 'gpu-alpha',
+	image_id: 'image-alpha', network_id: 'net-alpha', boot_volume_size_gb: 128,
+	floating_ip: '203.0.113.4', last_error_code: 'gpu_resident_instance_missing',
+};
+const booking: GpuReservation = {
+	reservation_id: 'booking-now', resident_id: resident.resident_id, mode: 'resident', gpu_profile: 'H100',
+	gpu_count: 2, starts_at: '2026-12-06T09:00:00Z', ends_at: '2026-12-06T11:00:00Z',
+	status: 'active', booked_by: 'researcher-one', note: 'Train the model', revision: null,
+	instance_id: null, instance_request: null, last_error_code: null, running_after_end: false,
+	can_manage: false, access: null,
+};
+
+beforeEach(() => {
+	mocks.params.id = 'resident-one';
+	vi.spyOn(Date, 'now').mockReturnValue(now);
+	auth.set({ ...initialAuth, token: 'access', userId: 'manager', sessionId: 'test', projectId: 'alpha', projectName: 'Research', availableProjects: [{ id: 'alpha', name: 'Research' }] });
+	authReady.set(true);
+	mocks.get.mockReset().mockImplementation(async (path: string) => {
+		if (path === settingsPath) return { mode: 'resident', can_manage: true, resident_instances: [resident] };
+		if (path === '/api/v1/flavors') return [{ id: 'gpu-alpha', vcpus: 8, ram: 16384, disk: 0 }];
+		if (path === '/api/v1/images') return [{ id: 'image-alpha', name: 'Lab Linux' }];
+		if (path === '/api/v1/networks') return [{ id: 'net-alpha', name: 'Lab network' }];
+		if (path.startsWith('/api/v1/gpu-reservations?')) {
+			const query = new URL(path, 'http://localhost').searchParams;
+			if (query.has('cursor')) return { items: [{
+				...booking, reservation_id: 'booking-next', booked_by: 'researcher-two', status: 'scheduled',
+				starts_at: '2026-12-06T11:00:00Z', ends_at: '2026-12-06T12:00:00Z', note: null,
+			}], next_cursor: null };
+			return { items: [booking,
+				{ ...booking, reservation_id: 'booking-other', resident_id: 'resident-two', booked_by: 'other-resident' },
+				{ ...booking, reservation_id: 'booking-old', ends_at: booking.starts_at, booked_by: 'past-booker' },
+				{ ...booking, reservation_id: 'booking-cancelled', status: 'cancelled', booked_by: 'cancelled-booker' },
+			], next_cursor: 'next' };
+		}
+		throw new Error(`Unexpected path: ${path}`);
+	});
+});
+afterEach(() => { cleanup(); authReady.set(false); auth.set(initialAuth); vi.restoreAllMocks(); });
+
+it('shows exact project metadata and current and upcoming bookings across cursors', async () => {
+	render(Detail);
+	await screen.findByRole('heading', { name: 'Lab station' });
+	for (const text of ['Research', 'H100 × 2', 'Lab Linux', 'Lab network', '203.0.113.4', 'gpu_resident_instance_missing', tr('resident.status.error'), t('row.disk', { value: '128' })]) {
+		expect(screen.getByText(text)).toBeTruthy();
+	}
+	expect(screen.getByText(`${t('row.cpu', { value: '8' })} · ${t('row.ram', { value: '16' })}`)).toBeTruthy();
+	expect(screen.getByRole('link', { name: t('detail.back') }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations');
+	expect(screen.getByRole('link', { name: t('detail.instance') }).getAttribute('href')).toBe('/dashboard/compute/instances/server-one');
+	const bookings = within(screen.getByRole('region', { name: t('detail.bookings') }));
+	for (const text of ['researcher-one', 'researcher-two', 'Train the model', ti('gpuReservation.status.active'), ti('gpuReservation.status.scheduled')]) {
+		expect(bookings.getByText(text)).toBeTruthy();
+	}
+	for (const text of ['other-resident', 'past-booker', 'cancelled-booker']) expect(bookings.queryByText(text)).toBeNull();
+	const formattedStart = new Intl.DateTimeFormat(intlLocale(), {
+		year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+	}).format(new Date(booking.starts_at));
+	expect(bookings.getByText(formattedStart).getAttribute('datetime')).toBe(booking.starts_at);
+	expect(mocks.get.mock.calls.map(([path]) => path)).toContain(`/api/v1/gpu-reservations?${new URLSearchParams({
+		from: '2026-12-06T10:00:00.000Z', to: '2026-12-20T10:00:00.000Z', cursor: 'next',
+	})}`);
+});
+
+it('shows foreign project identity and raw identifiers without loading its catalog', async () => {
+	auth.update(value => ({ ...value, projectId: 'beta', projectName: 'Rendering' }));
+	authReady.set(true);
+	render(Detail);
+	expect(await screen.findByText(t('detail.projectMismatch', { project: 'Research' }))).toBeTruthy();
+	expect(screen.queryByRole('link', { name: t('detail.instance') })).toBeNull();
+	for (const id of ['image-alpha', 'net-alpha', 'gpu-alpha']) expect(screen.getByText(id)).toBeTruthy();
+	for (const path of ['/api/v1/images', '/api/v1/networks', '/api/v1/flavors']) {
+		expect(mocks.get.mock.calls.some(([url]) => url === path)).toBe(false);
+	}
+});
+
+it('shows reader-safe metadata and an empty booking state', async () => {
+	mocks.get.mockImplementation(async (path: string) => {
+		if (path === settingsPath) return { mode: 'resident', can_manage: false, resident_instances: [{
+			resident_id: resident.resident_id, name: resident.name, gpu_profile: resident.gpu_profile,
+			gpu_count: resident.gpu_count, status: 'ready', ready: true,
+		}] };
+		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [], next_cursor: null };
+		throw new Error(`Unexpected path: ${path}`);
+	});
+	render(Detail);
+	expect(await screen.findByText(t('detail.emptyBookings'))).toBeTruthy();
+	expect(screen.getByText('H100 × 2')).toBeTruthy();
+	expect(screen.queryByRole('link', { name: t('detail.instance') })).toBeNull();
+	for (const label of [t('column.project'), t('column.spec'), t('column.image'), t('column.network'), tr('resident.floatingIp'), t('detail.errorCode')]) {
+		expect(screen.queryByText(label)).toBeNull();
+	}
+});
+
+it('shows not found for an unknown resident without reading reservations', async () => {
+	mocks.params.id = 'missing';
+	render(Detail);
+	expect(await screen.findByText(t('detail.notFound'))).toBeTruthy();
+	expect(mocks.get).toHaveBeenCalledOnce();
+});
+
+it('offers retry on a load failure without claiming the resident is missing', async () => {
+	mocks.get.mockRejectedValueOnce(new Error('unavailable'));
+	render(Detail);
+	const alert = await screen.findByRole('alert');
+	expect(alert.textContent).toContain(ti('gpuReservation.loadError'));
+	expect(screen.queryByText(t('detail.notFound'))).toBeNull();
+	await fireEvent.click(within(alert).getByRole('button', { name: tc('autoRefresh.refreshNow') }));
+	expect(await screen.findByRole('heading', { name: 'Lab station' })).toBeTruthy();
+});

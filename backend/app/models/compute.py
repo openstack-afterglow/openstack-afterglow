@@ -1,7 +1,22 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    computed_field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
+from app.models.instance_usage import UsageScheduleRequest
+from app.services.waygate_managed import is_waygate_managed_server
+
+CPU_CONTROL_SPEC = "afterglow:cpu_control_token"
 
 
 class IpAddress(BaseModel):
@@ -22,6 +37,13 @@ class ImageInfo(BaseModel):
     disk_format: str | None = None
     os_type: str | None = None
     os_distro: str | None = None
+    # Explicit Glance properties, never inferred from image names or distro.
+    # gpu_vendor: nvidia | amd | intel; gpu_driver: nvidia | nvidia-grid |
+    # nouveau | amdgpu | i915 | xe | none. Unknown provider values stay opaque.
+    gpu_vendor: str | None = None
+    gpu_driver: str | None = None
+    windows_initial_password_method: str | None = None
+    os_admin_user: str | None = None
     created_at: str | None = None
     owner: str | None = None
     visibility: str | None = None
@@ -66,6 +88,7 @@ class FlavorRemainingInfo(BaseModel):
 
 class FlavorCapacityInfo(BaseModel):
     status: Literal["available", "insufficient", "unavailable"]
+    reason: Literal["default_compute_zone_unavailable"] | None = None
     checked_at: str
     candidate_hosts: int = 0
     cpu_resource_class: Literal["VCPU", "PCPU"] | None = None
@@ -83,17 +106,57 @@ class FlavorEligibility(BaseModel):
     remaining: FlavorRemainingInfo
     blockers: list[FlavorQuotaBlocker] = []
     capacity: FlavorCapacityInfo | None = None
+    quota_scope: Literal["project", "domain"] = "project"
+    domain_id: str | None = None
+
+
+class FlavorGpuPrimaryAlias(BaseModel):
+    name: str
+    count: int
+    resource_class: str
+    profile_name: str
 
 
 class FlavorInfo(BaseModel):
     id: str
     name: str
+    display_name: str | None = None
     vcpus: int
     ram: int  # MB
     disk: int  # GB
     is_public: bool = True
+    cpu_automation_managed: bool = False
     extra_specs: dict = {}
     eligibility: FlavorEligibility | None = None
+    # None means the managed mapping is unavailable; never infer companion roles.
+    gpu_primary_aliases: list[FlavorGpuPrimaryAlias] | None = None
+    # Server-validated resource coordinates for explicit saved-configuration reuse.
+    composition: dict[str, int | str | None] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def detect_cpu_automation(cls, value):
+        if (
+            isinstance(value, dict)
+            and isinstance(value.get("extra_specs"), dict)
+            and CPU_CONTROL_SPEC in value["extra_specs"]
+        ):
+            return {**value, "cpu_automation_managed": True}
+        return value
+
+    @field_serializer("extra_specs")
+    def serialize_extra_specs(self, specs: dict) -> dict:
+        # Native ownership markers are not scheduling metadata for API clients.
+        if CPU_CONTROL_SPEC not in specs:
+            return specs
+        return {key: value for key, value in specs.items() if key != CPU_CONTROL_SPEC}
+
+    @computed_field
+    @property
+    def usage_schedule_required(self) -> bool:
+        from app.services.instance_usage import requires_schedule
+
+        return requires_schedule(self)
 
     @property
     def is_gpu(self) -> bool:
@@ -103,10 +166,9 @@ class FlavorInfo(BaseModel):
 
     @property
     def gpu_count(self) -> int:
-        m = re.match(r"^gpu\.\w+?(?:x(\d+))?_", self.name)
-        if not m:
-            return 0
-        return int(m.group(1)) if m.group(1) else 1
+        from app.services.flavor_eligibility import parse_gpu_demand
+
+        return sum(parse_gpu_demand(self).values())
 
 
 class GitHubSshLookupRequest(BaseModel):
@@ -139,52 +201,103 @@ class GitHubSshProfile(BaseModel):
     verified_at: str
 
 
+class InstanceStatus(BaseModel):
+    id: str
+    project_id: str | None
+    status: str
+    task_state: str | None
+
+
 class InstanceInfo(BaseModel):
+    # Native server flavor snapshot is admission-only, never part of the public API/cache.
+    _flavor_snapshot: dict | None = PrivateAttr(default=None)
+
     id: str
     name: str
     status: str
+    task_state: str | None = None
     image_id: str | None = None
     image_name: str | None = None
+    os_type: str | None = None
     flavor_id: str | None = None
     flavor_name: str | None = None
+    flavor_display_name: str | None = None
     ip_addresses: list[IpAddress] = []
     created_at: str | None = None
+    last_boot_at: str | None = None
+    usage_expires_at: str | None = None
     metadata: dict = {}
     # Union 전용 메타데이터
     union_libraries: list[str] = []
     union_strategy: str | None = None  # "prebuilt" | "dynamic"
     union_share_ids: list[str] = []
     union_upper_volume_id: str | None = None
-    scheduling: str | None = None  # "standard" | "ha"
     key_name: str | None = None
+    ssh_access_mode: Literal["github"] | None = None
+    github_login: str | None = None
     user_id: str | None = None
     project_id: str | None = None
     fault: dict | None = None  # OpenStack 서버 fault: {"message": "...", "code": 500, "created": "..."}
     host: str | None = None  # 현재 하이퍼바이저 호스트 (관리자 스코프에서만 채워짐)
 
+    @computed_field
+    @property
+    def waygate_managed(self) -> bool:
+        """Waygate gateway VMs are controlled only through Waygate; clients never parse marker keys."""
+        return is_waygate_managed_server(self.metadata)
+
+
+class InstanceNameRequest(BaseModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        # Preserve the draft for the authorized current-name no-op comparison.
+        # Changed names follow the existing Nova naming convention in the endpoint.
+        name = value.strip()
+        if not name:
+            raise ValueError("name must not be empty")
+        return name
+
 
 class CreateInstanceRequest(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     name: str | None = None
     image_id: str | None = None
     flavor_id: str
-    libraries: list[str] = []
-    strategy: str | None = None  # "prebuilt" | "dynamic" | None (no libraries)
-    scheduling: Literal["standard", "ha"] = "standard"
     network_id: str | None = None
     key_name: str | None = None
     github_username: str | None = None
-    admin_pass: str | None = Field(None, min_length=8, max_length=128)
+    admin_pass: SecretStr | None = Field(None, min_length=8, max_length=128)
     availability_zone: str | None = None
     security_groups: list[str] = []
     userdata: str | None = None
+    usage_schedule: UsageScheduleRequest | None = None
 
     boot_volume_size_gb: int | None = Field(None, ge=1, le=16384)
     delete_boot_volume_on_termination: bool = False
+    auto_snapshot: bool = False
+    auto_backup: bool = False
+    volume_protection_force: bool = False
     additional_volume_ids: list[str] = []
     new_volumes: list["NewVolumeRequest"] = []
-    existing_upper_volume_id: str | None = None
     boot_volume_id: str | None = None  # 기존 부팅 볼륨 재사용 (image_id 와 상호 배타)
     data_mounts: list["DataMountSpec"] = []  # 기존 Manila share 직접 마운트 목록
+
+    @field_validator("admin_pass", mode="before")
+    @classmethod
+    def mask_password_input(cls, value):
+        # Wrap before length validation so field errors never retain a plaintext string.
+        return SecretStr(value) if isinstance(value, str) else value
+
+    @field_validator("admin_pass")
+    @classmethod
+    def validate_password_controls(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in value.get_secret_value()):
+            raise ValueError("admin_pass must not contain control characters")
+        return value
 
     @model_validator(mode="after")
     def validate_boot_source(self) -> "CreateInstanceRequest":
@@ -196,6 +309,11 @@ class CreateInstanceRequest(BaseModel):
             raise ValueError("image_id 또는 boot_volume_id 중 하나는 반드시 지정해야 합니다")
         if self.github_username and self.key_name:
             raise ValueError("github_username과 key_name은 함께 사용할 수 없습니다")
+        if self.auto_snapshot or self.auto_backup:
+            if has_volume:
+                raise ValueError("Automatic protection cannot be changed when reusing a boot volume")
+            if not self.volume_protection_force:
+                raise ValueError("Automatic volume protection requires volume_protection_force consent")
         return self
 
     @field_validator("name")
@@ -281,21 +399,11 @@ class DataMountSpec(BaseModel):
 
 
 class StorageAttachRequest(BaseModel):
-    file_storage_id: str
-    mount_point: str
-    read_only: bool = False
+    model_config = ConfigDict(extra="forbid")
 
-    @field_validator("mount_point")
-    @classmethod
-    def validate_mount_point(cls, v: str) -> str:
-        if not _MOUNT_POINT_RE.match(v):
-            raise ValueError("mount_point는 /mnt, /data, /srv, /home 하위 절대 경로여야 합니다 (예: /mnt/mydata)")
-        if any(seg in (".", "..") for seg in v.split("/")):
-            raise ValueError("mount_point에 '..' 또는 '.' 세그먼트는 허용되지 않습니다")
-        for blocked in _BLOCKED_MOUNT_PREFIXES:
-            if v == blocked.rstrip("/") or v.startswith(blocked):
-                raise ValueError(f"mount_point로 {blocked} 하위 경로는 허용되지 않습니다")
-        return v
+    file_storage_id: str
+    read_only: bool = False
+    fixed_ip: str | None = None
 
 
 class AttachVolumeRequest(BaseModel):
@@ -315,7 +423,13 @@ class UpdateSecurityGroupsRequest(BaseModel):
 
 
 class AdminPasswordRequest(BaseModel):
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: SecretStr = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password", mode="before")
+    @classmethod
+    def mask_password_input(cls, value):
+        # Keep validation errors from echoing a short/long plaintext password.
+        return SecretStr(value) if isinstance(value, str) else value
 
 
 class AdminPasswordPrecheck(BaseModel):

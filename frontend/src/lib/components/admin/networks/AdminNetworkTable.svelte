@@ -1,61 +1,76 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/admin-network';
 	import type { AdminNetwork } from '$lib/types/networks';
+	import { ActionMenu, Button, ResourceIdentifier, StatusChip } from '$lib/components/ui';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import type { createTableView } from '$lib/utils/tableView.svelte';
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
-	let {
-		networks,
-		onRowClick,
-		onEdit,
-		onDelete,
-	}: {
+	let { networks, view, ownerNames, ownerDomains = new Map<string, string>(), emptyMessage, onRowClick, onEdit, onDelete, tourDeleteId = null }: {
 		networks: AdminNetwork[];
+		view: ReturnType<typeof createTableView<AdminNetwork>>;
+		ownerNames: ReadonlyMap<string, string>;
+		ownerDomains?: ReadonlyMap<string, string>;
+		emptyMessage: string;
 		onRowClick: (id: string) => void;
-		onEdit: (n: AdminNetwork) => void;
-		onDelete: (n: AdminNetwork) => void;
+		onEdit: (network: AdminNetwork) => void;
+		onDelete: (network: AdminNetwork) => void;
+		tourDeleteId?: string | null;
 	} = $props();
+	let openMenu = $state<string | null>(null);
 </script>
 
-<div class="overflow-x-auto">
-	<table class="w-full text-sm">
-		<thead>
-			<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-				<th class="text-left py-2 pr-4">{t('adminNetworkTable.name')}</th>
-				<th class="text-left py-2 pr-4">{t('adminNetworkTable.status')}</th>
-				<th class="text-left py-2 pr-4">{t('adminNetworkTable.type')}</th>
-				<th class="text-left py-2 pr-4">{t('adminNetworkTable.subnets')}</th>
-				<th class="text-left py-2">{t('adminNetworkTable.actions')}</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each networks as n (n.id)}
-				<tr
-					class="border-b border-line/50 text-xs transition-colors"
-				>
-					<td class="p-0">
-						<button type="button" onclick={() => onRowClick(n.id)} class="block w-full py-2 pr-4 font-medium text-ink-0 hover:text-warm-text-hover transition-colors text-left" title={n.name || n.id}><span class="max-md:block max-md:max-w-[66vw] max-md:truncate">{n.name || n.id.slice(0, 8)}</span></button>
-					</td>
-					<td class="py-2 pr-4 {n.status === 'ACTIVE' ? 'text-green-400' : 'text-ink-2'}">{n.status}</td>
-					<td class="py-2 pr-4">
-						{#if n.is_external}<span class="px-1.5 py-0.5 bg-orange-900/30 text-orange-300 rounded text-xs mr-1">{t('adminNetworkTable.external')}</span>{/if}
-						{#if n.is_shared}<span class="px-1.5 py-0.5 bg-surface-selected/30 text-warm-text rounded text-xs">{t('adminNetworkTable.shared')}</span>{/if}
-						{#if !n.is_external && !n.is_shared}<span class="text-ink-2">{t('adminNetworkTable.internal')}</span>{/if}
-					</td>
-					<td class="py-2 pr-4 text-ink-2">{t('adminNetworkTable.subnetCount', { count: n.subnets.length })}</td>
-					<td class="py-2" onclick={(e) => e.stopPropagation()}>
-						<div class="flex items-center gap-1">
-							<button
-								onclick={() => onEdit(n)}
-								class="px-2 py-0.5 text-xs bg-surface-selected hover:bg-surface-selected text-ink-2 rounded"
-							>{t('adminNetworkTable.edit')}</button>
-							<button
-								onclick={() => onDelete(n)}
-								class="px-2 py-0.5 text-xs bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded"
-							>{t('adminNetworkTable.delete')}</button>
-						</div>
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-</div>
-<div class="mt-3 text-xs text-ink-2">{t('adminNetworkTable.total', { count: networks.length })}</div>
+{#snippet networkActions(network: AdminNetwork, surface: string)}
+	<span class="inline-flex" data-tour={network.id === tourDeleteId ? 'admin-networks-actions' : undefined}>
+	<ActionMenu open={openMenu === `${surface}:${network.id}`} ariaLabel={t('list.actionsFor', { name: network.name || network.id })} onopen={() => openMenu = `${surface}:${network.id}`} onclose={() => openMenu = null}>
+		<Button variant="ghost" class="w-full justify-start" onclick={() => { openMenu = null; onRowClick(network.id); }}>{t('list.details')}</Button>
+		<Button variant="ghost" class="w-full justify-start" onclick={() => { openMenu = null; onEdit(network); }}>{t('adminNetworkTable.edit')}</Button>
+		<Button variant="danger" class="w-full justify-start" dataTour={network.id === tourDeleteId ? 'admin-networks-delete' : undefined} onclick={() => { openMenu = null; onDelete(network); }}>{t('adminNetworkTable.delete')}</Button>
+	</ActionMenu>
+	</span>
+{/snippet}
+
+{#snippet owner(network: AdminNetwork)}
+	{#if network.project_id}
+		{#if ownerNames.get(network.project_id) ?? network.project_name}<div class="text-ink-1">{ownerNames.get(network.project_id) ?? network.project_name}</div>{/if}
+		{#if ownerDomains.get(network.project_id)}<ResourceIdentifier id={ownerDomains.get(network.project_id)} /><span class="mx-1 text-ink-3">/</span>{/if}
+		<ResourceIdentifier id={network.project_id} />
+	{:else}<span class="text-ink-2">—</span>{/if}
+{/snippet}
+
+<ResponsiveTable>
+	{#snippet cards()}
+		{#each networks as network (network.id)}
+			<CompactResourceCard>
+				<div class="flex items-center justify-between gap-2"><button type="button" class="min-h-11 min-w-0 break-all text-left font-medium text-ink-0 hover:text-warm-text" onclick={() => onRowClick(network.id)}>{network.name || network.id.slice(0, 8)}</button><StatusChip status={network.status} /></div>
+				<ResourceIdentifier id={network.id} />
+				<div class="text-sm text-ink-2">{@render owner(network)}</div>
+				<div class="flex flex-wrap gap-2 text-sm text-ink-2"><span>{network.is_external ? t('adminNetworkTable.external') : t('adminNetworkTable.internal')}{network.is_shared ? ` · ${t('adminNetworkTable.shared')}` : ''}</span><span class="tabular-nums">{t('adminNetworkTable.subnetCount', { count: network.subnets.length })}</span></div>
+				{#snippet actions()}{@render networkActions(network, 'card')}{/snippet}
+			</CompactResourceCard>
+		{/each}
+		{#if networks.length === 0 && emptyMessage}<p class="col-span-full py-6 text-center text-sm text-ink-2">{emptyMessage}</p>{/if}
+	{/snippet}
+	<div class="overflow-x-auto rounded-lg border border-line bg-surface-base">
+		<table class="w-full text-sm">
+			<thead><tr class="border-b border-line text-left text-[13px] text-ink-2">
+				{#each view.columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} />{/each}<th class="px-4 py-2 text-right font-medium">{t('adminNetworkTable.actions')}</th>
+			</tr></thead>
+			<tbody>
+				{#each networks as network (network.id)}
+					<tr class="border-b border-line last:border-b-0" in:rowEnter out:rowExit use:rowChanged={network}>
+						<td class="px-4 py-2"><button type="button" onclick={() => onRowClick(network.id)} class="font-medium text-left text-ink-0 hover:text-warm-text" title={network.name || network.id}>{network.name || network.id.slice(0, 8)}</button><ResourceIdentifier id={network.id} /></td>
+						<td class="px-4 py-2">{@render owner(network)}</td>
+						<td class="px-4 py-2"><StatusChip status={network.status} /></td>
+						<td class="px-4 py-2 text-ink-2">{network.is_external ? t('adminNetworkTable.external') : t('adminNetworkTable.internal')}{network.is_shared ? ` · ${t('adminNetworkTable.shared')}` : ''}</td>
+						<td class="px-4 py-2 text-right tabular-nums text-ink-2">{network.subnets.length}</td>
+						<td class="px-4 py-2"><div class="flex justify-end">{@render networkActions(network, 'row')}</div></td>
+					</tr>
+				{/each}
+				{#if networks.length === 0 && emptyMessage}<tr><td colspan="6" class="px-4 py-6 text-center text-ink-2">{emptyMessage}</td></tr>{/if}
+			</tbody>
+		</table>
+	</div>
+</ResponsiveTable>

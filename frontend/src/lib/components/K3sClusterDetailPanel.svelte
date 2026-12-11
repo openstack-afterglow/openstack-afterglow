@@ -1,6 +1,10 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import { auth } from '$lib/stores/auth';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import { t } from '$lib/i18n/ns/drover';
+  import { onDestroy, untrack } from 'svelte';
+  import { auth, authReady, projectSwitching } from '$lib/stores/auth';
+  import { derived } from 'svelte/store';
+  import { k3sPermissions } from '$lib/stores/k3sPermissions';
   import { goto } from '$app/navigation';
   import { createK3sClusterDetailController, provideK3sClusterDetailController, type ActiveTab } from '$lib/stores/k3sClusterDetailController.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -20,20 +24,37 @@
     clusterId: string;
     onClose?: () => void;
     adminMode?: boolean;
+    adminProjectId?: string;
     initialTab?: ActiveTab;
     onTabChange?: (tab: ActiveTab) => void;
   }
 
-  let { clusterId, onClose, adminMode = false, initialTab = 'main', onTabChange }: Props = $props();
+  let { clusterId, onClose, adminMode = false, adminProjectId, initialTab = 'main', onTabChange }: Props = $props();
 
   const s = createK3sClusterDetailController({
     clusterId: () => clusterId,
     token: () => $auth.token ?? undefined,
-    projectId: () => $auth.projectId ?? undefined,
+    projectId: () => adminMode ? adminProjectId : $auth.projectId ?? undefined,
+    transportProjectId: () => $auth.projectId ?? undefined,
+    userId: () => $auth.userId,
     adminMode: () => adminMode,
     onClose: () => (onClose ?? (() => goto('/dashboard/drover')))(),
   });
   provideK3sClusterDetailController(s);
+
+  // Administrative resource scope and selected session scope have separate lifetimes.
+  // Synchronous invalidation catches selected-project ABA before effects flush.
+  let authorityGeneration = $state(0);
+  let previousAuthority = '';
+  const stopAuthority = derived([auth, authReady, projectSwitching], ([identity, ready, switching]) =>
+    JSON.stringify([identity.sessionId, identity.userId, identity.domainId, identity.projectId, ready, switching])
+  ).subscribe((authority) => {
+    if (authority === previousAuthority) return;
+    previousAuthority = authority;
+    authorityGeneration += 1;
+    s.reset();
+  });
+  onDestroy(() => { stopAuthority(); s.reset(); });
 
   // Set initial tab from URL
   $effect.pre(() => {
@@ -46,9 +67,9 @@
     untrack(() => onTabChange?.(tab));
   });
 
-  createAutoRefresh(() => untrack(() => {
-    s.loadCluster();
-    s.loadHealth();
+  createAutoRefresh(() => untrack(async () => {
+    if (!$authReady || $projectSwitching) return;
+    await Promise.allSettled([s.loadCluster(), s.loadHealth()]);
   }), {
     storageKey: 'k3s-cluster-events',
     invokeOnMount: false,
@@ -57,17 +78,32 @@
     intervalOptions: [10, 15, 30, 60]
   });
 
+  // Primitive scope dependencies avoid resets when the auth store emits a refreshed token.
+  const scopeUserId = $derived($auth.userId);
+  const scopeProjectId = $derived(adminMode ? adminProjectId : $auth.projectId);
+
   $effect(() => {
-    if (!$auth.projectId || !clusterId) return;
-    s.reset();
-    untrack(() => s.loadCluster());
+    const userId = scopeUserId;
+    const projectId = scopeProjectId;
+    const id = clusterId;
+    void adminMode;
+    void authorityGeneration;
+    const ready = $authReady && !$projectSwitching;
+    untrack(() => {
+      s.reset();
+      if (ready && userId && projectId && id) void s.loadCluster();
+    });
+  });
+
+  $effect(() => {
+    const grade = $k3sPermissions.kubeconfigGrade;
+    if (!grade || s.isActive) untrack(() => s.checkKubeconfig());
   });
 
   $effect(() => {
     if (s.cluster?.status === 'ACTIVE' && !s.initialCheckDone) {
       s.initialCheckDone = true;
       untrack(() => {
-        s.checkKubeconfig();
         s.loadHealth();
         s.loadNamespaces();
       });
@@ -95,7 +131,7 @@
     <K3sInstanceViewerOverlay />
   {/if}
 
-  <div class="p-6">
+  <div class="flex min-h-full flex-col {onClose && !(s.loading && !s.cluster) ? 'p-6' : ''}">
     <div class="mb-5 flex items-center justify-between">
       <!-- SlidePanel 안에서는 닫기를 SlidePanel 이 그린다(`[data-slide-panel-close]`).
            단독 라우트에서만 목록 백링크를 둔다. -->
@@ -106,11 +142,8 @@
       {/if}
     </div>
 
-    {#if s.loading}
-      <div class="animate-pulse space-y-4">
-        <div class="h-8 bg-surface-sunken rounded w-64"></div>
-        <div class="h-40 bg-surface-sunken rounded"></div>
-      </div>
+    {#if s.loading && !s.cluster}
+		<LoadingState variant="surface" label={t('clusterDetail.loading')} />
     {:else if s.error}
       <div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{s.error}</div>
     {:else if s.cluster}
@@ -124,10 +157,10 @@
       >
       {#if s.activeTab === 'main'}
         <K3sClusterMainPanel />
-      {:else if s.activeTab === 'configmaps'}
+      {:else if s.activeTab === 'configmaps' && $k3sPermissions.workloads}
         <K3sNamespaceSelector />
         <K3sClusterConfigMapsCard />
-      {:else if s.activeTab === 'secrets'}
+      {:else if s.activeTab === 'secrets' && $k3sPermissions.workloads}
         <K3sNamespaceSelector />
         <K3sClusterSecretsCard />
       {:else if s.activeTab === 'services'}

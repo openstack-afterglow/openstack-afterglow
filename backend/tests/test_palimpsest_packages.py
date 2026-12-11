@@ -6,11 +6,14 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 
 from app.api.palimpsest import hub, package_keys, packages
 from app.config import get_settings
-from app.services import service_proxy
+from app.models.domain_auth import DomainLoginPolicy
+from app.services import identity_roles, keystone, service_proxy
+from app.services.service_permissions import RETIRED_SERVICE_ROLE_NAMES, ROLE_PRESETS
+from tests.test_domain_auth import db as db
 
 PROJECT = "11111111111141118111111111111111"
 FOREIGN = "22222222222242228222222222222222"
@@ -20,6 +23,23 @@ NAMESPACE = "p-" + PROJECT
 DIGEST = "sha256:" + "a" * 64
 KEY = "ppk_v1_" + KEY_ID + "." + "A" * 43
 BASE = "/api/v1/palimpsest"
+INVENTORY = "palimpsest-inventory_reader"
+DOWNLOAD = "palimpsest-download_user"
+PUBLISH = "palimpsest-publish_editor"
+KEYS_EDITOR = "palimpsest-keys_editor"
+KEYS_ADMIN = "palimpsest-keys_admin"
+PACKAGE_LEAVES = [INVENTORY, DOWNLOAD, PUBLISH, KEYS_EDITOR, KEYS_ADMIN]
+LEGACY_ACTIONS = [
+    ("GET", "layers", INVENTORY),
+    ("GET", "layers/" + DIGEST + "/blob", DOWNLOAD),
+    ("POST", "image-exports", PUBLISH),
+    ("DELETE", f"image-exports/{KEY_ID}", PUBLISH),
+    ("GET", "images", INVENTORY),
+    ("PATCH", f"uploads/{KEY_ID}", PUBLISH),
+    ("POST", "bundles", DOWNLOAD),
+    ("GET", "health", INVENTORY),
+    ("GET", "", INVENTORY),
+]
 
 
 @pytest.fixture
@@ -30,9 +50,27 @@ async def package_client(monkeypatch):
     app.include_router(hub.router, prefix=BASE + "/hub")
     monkeypatch.setattr(get_settings(), "service_palimpsest_enabled", True)
     monkeypatch.setattr(get_settings(), "service_palimpsest_internal_url", "https://hub.invalid/v1")
+    names = [
+        "admin",
+        "manager",
+        "member",
+        "reader",
+        "service",
+        *(row["name"] for row in ROLE_PRESETS),
+        *sorted(RETIRED_SERVICE_ROLE_NAMES),
+    ]
+    rows = [{"id": "id-" + name, "name": name} for name in names]
 
     async def identity(request: Request):
-        info = {"project_id": PROJECT, "user_id": USER, "token": "original-subject"}
+        info = {
+            "project_id": PROJECT,
+            "user_id": USER,
+            "token": "original-subject",
+            "domain_id": "default",
+            "identity_domain_id": "default",
+            "roles": state.grants.copy(),
+            "is_system_admin": state.is_system_admin,
+        }
         request.state.token_info = info
         return info
 
@@ -43,37 +81,129 @@ async def package_client(monkeypatch):
             "project_name": "Project",
             "namespace": NAMESPACE,
             "package_authority": "packages.invalid:8443",
-            "capabilities": {"packages_read": True, "packages_write": True, "keys_issue": True},
+            "capabilities": {
+                "packages_read": True,
+                "packages_download": True,
+                "packages_write": True,
+                "keys_issue": True,
+                "keys_revoke": True,
+            },
         },
         payload={"project_id": PROJECT, "namespace": NAMESPACE, "items": [], "next_cursor": None},
         status=200,
+        policy_status=200,
+        policy={"service": "palimpsest", "capabilities": [], "actions": []},
         headers={},
         downloads=0,
         paths=[],
         actors=[],
         bodies=[],
-        package_writes=0,
     )
+    state.grants = ["member"]
+    state.catalog = identity_roles._catalog(rows, [])
+    state.assignment_user_id = USER
+    state.project_ids = {PROJECT, FOREIGN}
+    state.is_system_admin = False
+    state.has_system_admin_role = False
+    state.native_credential_valid = True
+
+    def assignments(**query):
+        projects = state.project_ids.copy()
+        if "project" in query:
+            projects &= {query["project"]}
+        return [
+            {
+                "user": {"id": state.assignment_user_id},
+                "role": {"id": "id-" + name},
+                "scope": {"project": {"id": project_id}},
+            }
+            for project_id in sorted(projects)
+            for name in state.grants
+        ]
+
+    def native_user(user_id):
+        from keystoneauth1.exceptions.http import NotFound
+
+        if user_id != state.assignment_user_id:
+            raise NotFound()
+        # Exact native identity: home domain/email do not come from a selected project or JWT.
+        return {"id": user_id, "domain_id": "default", "enabled": True, "email": "owner@packages.example"}
+
+    def native_project(project_id):
+        from keystoneauth1.exceptions.http import NotFound
+
+        if project_id not in state.project_ids:
+            raise NotFound()
+        return {"id": project_id, "name": "Project", "domain_id": "default", "enabled": True}
+
+    def native_domain(domain_id):
+        from keystoneauth1.exceptions.http import NotFound
+
+        if domain_id != "default":
+            raise NotFound()
+        return {"id": domain_id, "name": "Default", "enabled": True}
+
+    # Native membership provenance remains real; service policy never uses a local role DAG.
+    provider = SimpleNamespace(
+        roles=SimpleNamespace(list=lambda: rows),
+        inference_rules=SimpleNamespace(list_inference_roles=lambda: []),
+        role_assignments=SimpleNamespace(list=assignments),
+        users=SimpleNamespace(get=native_user),
+        projects=SimpleNamespace(get=native_project, list=lambda **_: []),
+        domains=SimpleNamespace(get=native_domain),
+    )
+    monkeypatch.setattr(keystone, "_get_admin_ks_client", lambda: provider)
+    monkeypatch.setattr(identity_roles, "_trusted_catalog", lambda: state.catalog)
+    monkeypatch.setattr(keystone, "_is_system_admin", lambda *args, **kwargs: state.is_system_admin)
+    monkeypatch.setattr(keystone, "_has_system_admin_role", lambda *args, **kwargs: state.has_system_admin_role)
+
+    issued = {}
+
+    def validate_native(token, project_id="", *, operation=None):
+        from keystoneauth1.exceptions.http import Unauthorized
+
+        user_id = state.assignment_user_id if token == "original-subject" else issued.get(token)
+        if user_id is None or not state.native_credential_valid:
+            raise Unauthorized()
+        identity = keystone.get_identity_user(user_id, operation=operation)
+        if project_id:
+            native_project(project_id)
+        native_token = f"project-subject:{user_id}:{project_id}" if project_id else "original-subject"
+        issued[native_token] = user_id
+        return {
+            "token": native_token,
+            "user_id": user_id,
+            "username": "user",
+            "project_id": project_id,
+            "project_name": "Project" if project_id else "",
+            "domain_id": "default",
+            "domain_name": "Default",
+            "identity_domain_id": identity["domain_id"],
+            "identity_domain_name": "Default",
+            "email": identity["email"],
+            "roles": getattr(state, "stale_native_roles", state.grants).copy() if project_id else [],
+            "is_system_admin": state.is_system_admin,
+            "is_domain_manager": False,
+        }
+
+    monkeypatch.setattr(keystone, "validate_token", validate_native)
 
     async def upstream(request: httpx.Request):
         state.paths.append(request.url.path)
         state.actors.append(dict(request.headers))
         state.bodies.append(await request.aread())
-        if request.headers.get("authorization") == "Bearer " + KEY:
-            assertion = request.headers.get("x-project-id")
-            if assertion is not None and assertion != PROJECT:
+        if not request.headers.get("authorization", "").startswith("Bearer ppk_v1_"):
+            subject = request.headers.get("x-auth-token")
+            if not state.native_credential_valid or not (subject == "original-subject" or subject in issued):
                 return httpx.Response(
-                    403,
-                    json={
-                        "error": {
-                            "code": "PROJECT_SCOPE_MISMATCH",
-                            "message": "project assertion does not match package key",
-                            "request_id": "hub-scope-conflict",
-                        }
-                    },
+                    401, json={"error": {"code": "AUTH_REQUIRED", "message": "Native credential required"}}
                 )
-            if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
-                state.package_writes += 1
+            if request.headers.get("x-project-id") not in state.project_ids:
+                return httpx.Response(
+                    403, json={"error": {"code": "PROJECT_SCOPE_MISMATCH", "message": "Invalid project"}}
+                )
+        if request.url.path == "/v1/policy/capabilities":
+            return httpx.Response(state.policy_status, json=state.policy)
         if request.url.path == "/v1/projects/current":
             return httpx.Response(200, json=state.context)
         if request.url.path.endswith("/download"):
@@ -93,6 +223,56 @@ async def package_client(monkeypatch):
     )
     async with client_type(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         yield client, state, app
+
+
+@pytest.mark.parametrize("role", ["palimpsest_editor", PUBLISH, "admin"])
+@pytest.mark.parametrize("capabilities", [[], [PUBLISH]])
+async def test_native_package_capabilities_are_not_inferred_from_caller_roles(package_client, role, capabilities):
+    _, state, _ = package_client
+    state.policy["capabilities"] = capabilities
+    result = await service_proxy.get_policy_capabilities(
+        "palimpsest",
+        {"token": "original-subject", "user_id": USER, "project_id": PROJECT, "roles": [role]},
+    )
+    assert result == state.policy
+    assert result["capabilities"] == capabilities
+    assert state.paths == ["/v1/policy/capabilities"]
+    assert state.actors[0]["x-auth-token"] == "original-subject"
+    assert state.actors[0]["x-project-id"] == PROJECT
+    assert "authorization" not in state.actors[0]
+
+
+@pytest.mark.parametrize("native_status", [401, 403, 503])
+async def test_native_package_policy_failure_has_no_role_or_system_fallback(package_client, native_status):
+    _, state, _ = package_client
+    state.policy_status = native_status
+    with pytest.raises(HTTPException) as denied:
+        await service_proxy.get_policy_capabilities(
+            "palimpsest",
+            {
+                "token": "original-subject",
+                "user_id": USER,
+                "project_id": PROJECT,
+                "roles": ["admin", *PACKAGE_LEAVES],
+                "is_system_admin": True,
+            },
+        )
+    assert denied.value.status_code == native_status
+    assert state.paths == ["/v1/policy/capabilities"]
+    assert state.downloads == 0
+
+
+@pytest.mark.parametrize("token", ["", "unknown-native-token"])
+async def test_native_package_capabilities_require_original_native_credentials(package_client, token):
+    _, state, _ = package_client
+    state.policy["capabilities"] = [PUBLISH]
+    with pytest.raises(HTTPException) as denied:
+        await service_proxy.get_policy_capabilities(
+            "palimpsest", {"token": token, "project_id": PROJECT, "roles": ["admin", *PACKAGE_LEAVES]}
+        )
+    assert denied.value.status_code == 401
+    assert state.paths == (["/v1/policy/capabilities"] if token else [])
+    assert state.downloads == 0
 
 
 async def test_foreign_context_is_never_exposed_or_followed(package_client):
@@ -173,6 +353,124 @@ async def test_secret_once_issue_requires_matching_project_owner(package_client)
     assert "no-store" in response.headers["cache-control"]
 
 
+async def test_human_system_admin_key_crud_without_project_roles_and_revocation(package_client):
+    client, state, _ = package_client
+    state.grants = []
+    state.is_system_admin = state.has_system_admin_role = True
+    key = {"project_id": PROJECT, "namespace": NAMESPACE, "owner_user_id": USER, "key_id": KEY_ID}
+    state.status = 201
+    state.payload = {"key": key, "secret": KEY}
+    requested = {"name": "ci", "scope": {"packages": ["test"]}, "actions": ["packages:read"]}
+    created = await client.post(BASE + "/package-keys", json=requested)
+    assert created.status_code == 201
+    assert created.json()["secret"] == KEY
+    assert json.loads(state.bodies[-1]) == requested
+    state.status = 200
+    state.payload = {"project_id": PROJECT, "namespace": NAMESPACE, "items": [key]}
+    listed = await client.get(BASE + "/package-keys")
+    assert listed.status_code == 200
+    assert listed.json()["items"] == [key]
+    before_revoke = state.paths.copy()
+    state.has_system_admin_role = state.is_system_admin = False
+    denied = await client.delete(BASE + f"/package-keys/{KEY_ID}")
+    assert denied.status_code == 403
+    assert state.paths == before_revoke
+    state.is_system_admin = state.has_system_admin_role = True
+    state.status = 204
+    assert (await client.delete(BASE + f"/package-keys/{KEY_ID}")).status_code == 204
+    assert state.paths[-1] == f"/v1/projects/{NAMESPACE}/keys/{KEY_ID}"
+    assert all(actor["x-auth-token"] == "original-subject" for actor in state.actors)
+    assert all(actor["x-project-id"] == PROJECT for actor in state.actors)
+
+
+@pytest.mark.parametrize("operation", ["context", "namespace", "inventory", "download"])
+async def test_human_system_admin_custom_operations_need_no_project_leaves(package_client, operation):
+    client, state, _ = package_client
+    state.grants = []
+    state.is_system_admin = state.has_system_admin_role = True
+    if operation == "namespace":
+        state.payload = state.context.copy()
+        response = await client.put(BASE + "/packages/namespace", json={})
+    elif operation == "download":
+        state.payload = {"project_id": PROJECT, "namespace": NAMESPACE, "package": "test", "root_digest": DIGEST}
+        response = await client.get(BASE + f"/packages/versions/{DIGEST}/download", params={"package": "test"})
+        assert response.content == b"verified-archive"
+    else:
+        response = await client.get(BASE + ("/packages/context" if operation == "context" else "/packages"))
+    assert response.status_code == (206 if operation == "download" else 200)
+    assert state.paths
+
+
+async def test_human_system_admin_retains_namespace_response_fence(package_client):
+    client, state, _ = package_client
+    state.grants = []
+    state.is_system_admin = state.has_system_admin_role = True
+    response = await client.get(BASE + "/packages", params={"namespace": "foreign"})
+    assert response.status_code == 403
+    assert state.paths == ["/v1/projects/current"]
+
+
+async def test_system_admin_revoked_between_custom_preflight_and_io(package_client):
+    client, state, _ = package_client
+    state.grants = []
+    state.is_system_admin = state.has_system_admin_role = True
+    original_actors = state.actors
+
+    class RevokeAfterContext(list):
+        def append(self, actor):
+            super().append(actor)
+            state.is_system_admin = state.has_system_admin_role = False
+
+    state.actors = RevokeAfterContext(original_actors)
+    response = await client.get(BASE + "/packages")
+    assert response.status_code == 403
+    assert state.paths == ["/v1/projects/current"]
+
+
+async def test_custom_system_authority_outage_prevents_hub_io(package_client, monkeypatch):
+    client, state, _ = package_client
+    state.grants = []
+    state.is_system_admin = state.has_system_admin_role = True
+
+    def unavailable(*_):
+        raise HTTPException(503, "Current system authority unavailable")
+
+    monkeypatch.setattr(keystone, "_has_system_admin_role", unavailable)
+    response = await client.post(BASE + "/package-keys", json={"name": "ci"})
+    assert response.status_code == 503
+    assert state.paths == []
+
+
+@pytest.mark.parametrize("method,path", [("POST", "/package-keys"), ("PUT", "/packages/namespace")])
+async def test_custom_unverified_system_flag_cannot_replace_current_membership(package_client, method, path):
+    client, state, _ = package_client
+    state.grants = []
+    state.is_system_admin = True
+    state.has_system_admin_role = False
+    response = await client.request(method, BASE + path, json={})
+    assert response.status_code == 403
+    assert state.paths == []
+
+
+@pytest.mark.parametrize("service_principal", [False, True])
+@pytest.mark.parametrize("method,path", [("POST", "/package-keys"), ("PUT", "/packages/namespace")])
+async def test_custom_admin_and_service_principals_cannot_override_native_denial(
+    package_client, service_principal, method, path
+):
+    client, state, _ = package_client
+    state.grants = ["service"] if service_principal else ["admin", *PACKAGE_LEAVES]
+    state.is_system_admin = state.has_system_admin_role = service_principal
+    state.status = 403
+    state.payload = {"error": {"code": "ACTION_DENIED", "message": "Native package policy denied the caller"}}
+    response = await client.request(method, BASE + path, json={})
+    assert response.status_code == 403
+    assert response.json() == state.payload
+    expected_path = f"/v1/projects/{NAMESPACE}/keys" if method == "POST" else f"/v1/projects/{PROJECT}/namespace"
+    assert state.paths == (["/v1/projects/current"] if method == "POST" else []) + [expected_path]
+    assert all(actor["x-auth-token"] == "original-subject" for actor in state.actors)
+    assert state.downloads == 0
+
+
 @pytest.mark.parametrize("wrong", ["project", "package", "digest"])
 async def test_download_requires_matching_verified_version_metadata(package_client, wrong):
     client, state, _ = package_client
@@ -181,6 +479,27 @@ async def test_download_requires_matching_verified_version_metadata(package_clie
     response = await client.get(BASE + f"/packages/versions/{DIGEST}/download", params={"package": "test"})
     assert response.status_code == 503
     assert state.downloads == 0
+
+
+async def test_native_metadata_denial_prevents_protected_archive_download(package_client):
+    client, state, _ = package_client
+    state.grants = ["member"]
+    state.status = 403
+    state.payload = {"error": {"code": "ACTION_DENIED", "message": "Native version policy denied the caller"}}
+    response = await client.get(BASE + f"/packages/versions/{DIGEST}/download", params={"package": "test"})
+    assert response.status_code == 403
+    assert response.json() == state.payload
+    assert state.paths == ["/v1/projects/current", f"/v1/projects/{NAMESPACE}/versions/{DIGEST}"]
+    assert state.downloads == 0
+
+
+@pytest.mark.parametrize("method,path", [("GET", "not-a-digest/download"), ("DELETE", "not-a-key-id")])
+async def test_browser_package_identifiers_fail_before_native_action(package_client, method, path):
+    client, state, _ = package_client
+    route = "/packages/versions/" + path if method == "GET" else "/package-keys/" + path
+    response = await client.request(method, BASE + route, params={"package": "test"} if method == "GET" else None)
+    assert response.status_code == 422
+    assert state.paths == []
 
 
 async def test_download_stream_and_upstream_error_are_not_export_tickets(package_client):
@@ -266,19 +585,26 @@ async def test_key_offset_conflict_retains_status_error_and_acknowledged_offset(
     assert "x-auth-token" not in state.actors[0]
 
 
-async def test_key_project_assertion_mismatch_denies_hub_write(package_client):
+async def test_key_gateway_preserves_project_assertion_and_native_denial(package_client):
     client, state, _ = package_client
+    state.status = 403
+    state.payload = {
+        "error": {
+            "code": "PROJECT_SCOPE_MISMATCH",
+            "message": "project assertion does not match package key",
+            "request_id": "hub-scope-conflict",
+        }
+    }
     path = BASE + f"/hub/projects/{NAMESPACE}/uploads/{KEY_ID}"
     headers = {"authorization": "Bearer " + KEY, "x-project-id": FOREIGN, "upload-offset": "0"}
-    response = await client.patch(path, content=b"must-not-commit", headers=headers)
+    response = await client.patch(path, content=b"asserted-chunk", headers=headers)
     assert response.status_code == 403
-    assert response.json()["error"]["code"] == "PROJECT_SCOPE_MISMATCH"
-    assert response.json()["error"]["request_id"] == "hub-scope-conflict"
-    assert state.package_writes == 0
-    headers["x-project-id"] = PROJECT
-    response = await client.patch(path, content=b"owned-write", headers=headers)
-    assert response.status_code == 200
-    assert state.package_writes == 1
+    assert response.json() == state.payload
+    assert state.paths == [f"/v1/projects/{NAMESPACE}/uploads/{KEY_ID}"]
+    assert state.bodies == [b"asserted-chunk"]
+    assert state.actors[0]["x-project-id"] == FOREIGN
+    assert state.actors[0]["authorization"] == "Bearer " + KEY
+    assert "x-auth-token" not in state.actors[0]
 
 
 @pytest.mark.parametrize("assertions", [(PROJECT, FOREIGN), (FOREIGN, PROJECT), (PROJECT, PROJECT)])
@@ -289,7 +615,7 @@ async def test_key_duplicate_project_assertions_deny_before_hub(package_client, 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTH_REQUIRED"
     assert state.paths == []
-    assert state.package_writes == 0
+    assert state.bodies == []
 
 
 async def test_credential_redirect_is_not_exposed_or_followed(package_client):
@@ -313,30 +639,56 @@ async def test_service_toggle_fails_before_upstream(package_client, monkeypatch)
 
 
 @pytest.fixture
-def browser_session(package_client, monkeypatch):
+async def browser_session(package_client, db, monkeypatch):
+    """Password session with immutable native home `default` and a real SQL policy.
+
+    Only the policy DB fixture is reused; the package provider still owns exact
+    users, projects and live grants. The allowlist requires its native email,
+    not the JWT username or a cached session login address.
+    """
     from app.api import deps
-    from app.services import jwt_service, session_store, token_binding
+    from app.services import domain_scope, jwt_service, session_store, token_binding
 
     _, _, app = package_client
     app.dependency_overrides.clear()
-    session = {"project_id": PROJECT, "user_id": USER, "keystone_token": "original-subject", "blacklisted": False}
+    async with db() as policy_session:
+        policy_session.add(
+            DomainLoginPolicy(
+                domain_id="default",
+                password_enabled=True,
+                allowed_email_domains=["packages.example"],
+                updated_by_user_id=USER,
+            )
+        )
+        await policy_session.commit()
+    session = {
+        "project_id": PROJECT,
+        "user_id": USER,
+        "domain_id": "default",
+        "identity_domain_id": "default",
+        "auth_method": "password",
+        "keystone_token": "original-subject",
+        "blacklisted": False,
+    }
     monkeypatch.setattr(session_store, "get_session", AsyncMock(return_value=session))
+    monkeypatch.setattr(session_store, "update_session_token", AsyncMock(return_value=True))
     monkeypatch.setattr(session_store, "session_seen_needs_touch", lambda *_: False)
     monkeypatch.setattr(token_binding, "check_binding", lambda *_: ("allow", ""))
     monkeypatch.setattr(deps, "_check_session_timeout", AsyncMock())
-    monkeypatch.setattr(deps, "_cached_validate", AsyncMock(side_effect=AssertionError("must not exchange token")))
+    monkeypatch.setattr(
+        domain_scope,
+        "domain_context",
+        lambda uid, did, **_: {
+            "domain_id": did,
+            "domain_name": "Default",
+            "identity_domain_id": "default",
+            "identity_domain_name": "Default",
+            "is_domain_manager": False,
+        },
+    )
+    monkeypatch.setattr(domain_scope, "assert_project_domain", lambda did, pid, **_: None)
     jwt, _, _ = jwt_service.sign_access(USER, "user", PROJECT, "Project", "session-id")
     return session, jwt
-
-
-async def test_browser_signed_jwt_uses_original_subject_without_token_exchange(package_client, browser_session):
-    client, state, _ = package_client
-    _, jwt = browser_session
-    response = await client.get(BASE + "/packages/context", headers={"authorization": "Bearer " + jwt})
-    assert response.status_code == 200
-    assert response.json()["project_id"] == PROJECT
-    assert state.actors[0]["x-auth-token"] == "original-subject"
-    assert "authorization" not in state.actors[0]
 
 
 async def test_browser_header_cannot_rescope_signed_jwt(package_client, browser_session):
@@ -372,6 +724,31 @@ async def test_blacklisted_browser_session_has_no_package_authority(package_clie
     assert state.paths == []
 
 
+@pytest.mark.parametrize("path", ["/packages/context", "/hub/images"])
+async def test_revoked_native_login_proof_cannot_use_browser_roles(package_client, browser_session, path):
+    client, state, _ = package_client
+    _, jwt = browser_session
+    state.grants = ["admin", *PACKAGE_LEAVES]
+    state.is_system_admin = state.has_system_admin_role = True
+    state.native_credential_valid = False
+    response = await client.get(BASE + path, headers={"authorization": "Bearer " + jwt})
+    assert response.status_code == 401
+    assert state.paths == []
+
+
+@pytest.mark.parametrize("path", ["/packages/context", "/hub/images"])
+async def test_current_membership_revocation_cannot_use_stale_native_token_leaves(
+    package_client, browser_session, path
+):
+    client, state, _ = package_client
+    _, jwt = browser_session
+    state.stale_native_roles = ["member", *PACKAGE_LEAVES]
+    state.grants = []
+    response = await client.get(BASE + path, headers={"authorization": "Bearer " + jwt})
+    assert response.status_code == 403
+    assert state.paths == []
+
+
 @pytest.mark.parametrize("credential", [KEY, "raw-keystone", "eyJ.not-a-signed-jwt.payload"])
 async def test_browser_package_controls_do_not_accept_data_or_raw_credentials(
     package_client,
@@ -391,6 +768,7 @@ async def test_federated_64hex_owner_can_issue_owned_key(package_client, browser
     session, _ = browser_session
     federated_user = "f" * 64
     session["user_id"] = federated_user
+    state.assignment_user_id = federated_user
     jwt, _, _ = jwt_service.sign_access(federated_user, "federated", PROJECT, "Project", "session-id")
     state.status = 201
     state.payload = {
@@ -410,6 +788,7 @@ async def test_opaque_project_identity_preserves_case_and_namespace_mapping(pack
     client, state, _ = package_client
     session, _ = browser_session
     project = "LDAP-Project.Identifier"
+    state.project_ids.add(project)
     session["project_id"] = project
     state.context["project_id"] = project
     state.context["namespace"] = "operator-alias"
@@ -564,80 +943,168 @@ async def test_real_application_package_surface_is_v1_only(package_client):
     ],
 )
 @pytest.mark.parametrize("asserted_project", [None, FOREIGN])
-async def test_legacy_jwt_native_routes_deny_before_exchange_or_hub(
+async def test_legacy_jwt_native_routes_are_denied_before_hub(
     package_client,
     browser_session,
-    monkeypatch,
     method,
     path,
     asserted_project,
 ):
-    from app.api import deps
-
     client, state, _ = package_client
     _, jwt = browser_session
-    exchange = AsyncMock(side_effect=AssertionError("native routes must not exchange JWT subject"))
-    monkeypatch.setattr(deps, "_cached_validate", exchange)
     headers = {"authorization": "Bearer " + jwt}
     if asserted_project is not None:
         headers["x-project-id"] = asserted_project
     response = await client.request(method, BASE + "/hub/" + path, headers=headers)
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "ACTION_DENIED"
-    exchange.assert_not_awaited()
     assert state.paths == []
 
 
-@pytest.mark.parametrize(
-    "method,path",
-    [
-        ("GET", "layers"),
-        ("GET", "layers/" + DIGEST + "/blob"),
-        ("POST", "image-exports"),
-        ("DELETE", "image-exports/export-1"),
-        ("GET", "images"),
-        ("PATCH", "uploads/session-1"),
-        ("POST", "bundles"),
-        ("GET", "builds"),
-        ("GET", "health"),
-        ("GET", ""),
-    ],
-)
+@pytest.fixture
+def legacy_browser_session(package_client, browser_session, monkeypatch):
+    _, state, _ = package_client
+    # A native token can retain issuance-time leaves after current policy denies an action.
+    state.stale_native_roles = ["member", *PACKAGE_LEAVES]
+    monkeypatch.setattr("app.services.recent_projects.record_project_access", AsyncMock())
+    return browser_session
+
+
+async def test_revoked_home_password_policy_blocks_package_and_legacy_hub(package_client, legacy_browser_session, db):
+    client, state, _ = package_client
+    _, jwt = legacy_browser_session
+    headers = {"authorization": "Bearer " + jwt}
+    paths = ["/packages/context", "/hub/images"]
+    for path in paths:
+        response = await client.get(BASE + path, headers=headers)
+        assert response.status_code == 200
+    assert state.paths == ["/v1/projects/current", "/v1/images"]
+
+    async with db() as policy_session:
+        policy = await policy_session.get(DomainLoginPolicy, "default")
+        policy.password_enabled = False
+        policy.revision += 1
+        await policy_session.commit()
+
+    for path in paths:
+        response = await client.get(BASE + path, headers=headers)
+        assert response.status_code == 403
+    assert state.paths == ["/v1/projects/current", "/v1/images"]
+
+
+@pytest.mark.parametrize("method,path,leaf", LEGACY_ACTIONS)
 @pytest.mark.parametrize("asserted_project", [None, FOREIGN])
+@pytest.mark.parametrize("role", ["member", "manager", "admin"])
 async def test_legacy_jwt_hub_surface_retains_caller_identity(
     package_client,
-    browser_session,
-    monkeypatch,
+    legacy_browser_session,
     method,
     path,
+    leaf,
     asserted_project,
+    role,
 ):
-    from app.api import deps
-
     client, state, _ = package_client
-    _, jwt = browser_session
-
-    async def validate(_token, project_id):
-        return {
-            "token": "original-subject",
-            "project_id": project_id,
-            "user_id": USER,
-            "roles": ["member"],
-            "is_system_admin": False,
-        }
-
-    monkeypatch.setattr(deps, "_cached_validate", validate)
-    monkeypatch.setattr("app.services.recent_projects.record_project_access", AsyncMock())
-    state.status = 200
+    _, jwt = legacy_browser_session
+    state.grants = [role]
     headers = {"authorization": "Bearer " + jwt}
     if asserted_project is not None:
         headers["x-project-id"] = asserted_project
     response = await client.request(method, BASE + "/hub/" + path, headers=headers)
     assert response.status_code == 200
     assert state.paths == ["/v1/" + path]
-    assert state.actors[0]["x-auth-token"] == "original-subject"
+    assert state.actors[0]["x-project-id"] == (asserted_project or PROJECT)
+    assert state.actors[0]["x-auth-token"] == f"project-subject:{USER}:{asserted_project or PROJECT}"
+    assert "authorization" not in state.actors[0]
+
+
+@pytest.mark.parametrize("method,path,leaf", LEGACY_ACTIONS)
+@pytest.mark.parametrize("asserted_project", [None, FOREIGN])
+async def test_legacy_jwt_native_action_denial_is_not_replaced_by_token_leaves(
+    package_client, legacy_browser_session, method, path, leaf, asserted_project
+):
+    client, state, _ = package_client
+    _, jwt = legacy_browser_session
+    state.grants = ["member", *PACKAGE_LEAVES]
+    state.status = 403
+    state.payload = {"error": {"code": "ACTION_DENIED", "message": f"Native policy denied {leaf}"}}
+    headers = {"authorization": "Bearer " + jwt}
+    if asserted_project is not None:
+        headers["x-project-id"] = asserted_project
+    response = await client.request(method, BASE + "/hub/" + path, headers=headers)
+    assert response.status_code == 403
+    assert response.json() == state.payload
+    assert state.paths == ["/v1/" + path]
+    assert state.actors[0]["x-auth-token"] == f"project-subject:{USER}:{asserted_project or PROJECT}"
     assert state.actors[0]["x-project-id"] == (asserted_project or PROJECT)
     assert "authorization" not in state.actors[0]
+    assert state.downloads == 0
+
+
+@pytest.mark.parametrize("system_admin,native_status", [(False, 403), (True, 403), (True, 200)])
+@pytest.mark.parametrize("asserted_project", [None, FOREIGN])
+async def test_legacy_builds_preserve_native_system_and_operator_policy_decisions(
+    package_client, legacy_browser_session, system_admin, native_status, asserted_project
+):
+    client, state, _ = package_client
+    _, jwt = legacy_browser_session
+    # The native build API retains system-only checks as well as operator policy.
+    # Project admin/leaves cannot turn a native denial into permission to build.
+    state.grants = ["admin", "member", *PACKAGE_LEAVES]
+    state.is_system_admin = state.has_system_admin_role = system_admin
+    state.status = native_status
+    state.payload = (
+        {"error": {"code": "ACTION_DENIED", "message": "Native build authority is required"}}
+        if native_status == 403
+        else {"items": []}
+    )
+    headers = {"authorization": "Bearer " + jwt}
+    if asserted_project is not None:
+        headers["x-project-id"] = asserted_project
+    response = await client.get(BASE + "/hub/builds", headers=headers)
+    assert response.status_code == native_status
+    assert response.json() == state.payload
+    assert state.paths == ["/v1/builds"]
+    # User pages use the ordinary asserted project for system admins too; only admin subpaths elevate.
+    connection_project = asserted_project or PROJECT
+    assert state.actors[0]["x-project-id"] == connection_project
+    assert state.actors[0]["x-auth-token"] == f"project-subject:{USER}:{connection_project}"
+    assert state.actors[0].get("x-target-project-id", connection_project) == (asserted_project or PROJECT)
+    assert "authorization" not in state.actors[0]
+
+
+@pytest.mark.parametrize("method,path", [("DELETE", "image-exports/export-1"), ("PATCH", "uploads/session-1")])
+async def test_legacy_hub_preserves_native_invalid_identifier_response(
+    package_client, legacy_browser_session, method, path
+):
+    client, state, _ = package_client
+    _, jwt = legacy_browser_session
+    state.status = 422
+    state.payload = {"error": {"code": "INVALID_IDENTIFIER", "message": "Invalid native resource identifier"}}
+    response = await client.request(method, BASE + "/hub/" + path, headers={"authorization": "Bearer " + jwt})
+    assert response.status_code == 422
+    assert response.json() == state.payload
+    assert state.paths == ["/v1/" + path]
+
+
+async def test_legacy_jwt_publish_revocation_uses_current_native_policy(package_client, legacy_browser_session):
+    client, state, _ = package_client
+    _, jwt = legacy_browser_session
+    state.grants = ["member"]
+    path = BASE + f"/hub/uploads/{KEY_ID}"
+    headers = {"authorization": "Bearer " + jwt}
+    response = await client.patch(path, headers=headers, content=b"allowed-chunk")
+    assert response.status_code == 200
+    # The same session, standard member role and issued credential remain unchanged.
+    # Only the native service's current operator-policy decision is revoked.
+    state.status = 403
+    state.payload = {"error": {"code": "ACTION_DENIED", "message": "Current native publish authority is required"}}
+    response = await client.patch(path, headers=headers, content=b"revoked-chunk")
+    assert response.status_code == 403
+    assert response.json() == state.payload
+    assert state.paths == [f"/v1/uploads/{KEY_ID}", f"/v1/uploads/{KEY_ID}"]
+    assert state.bodies == [b"allowed-chunk", b"revoked-chunk"]
+    assert state.actors[0] == state.actors[1]
 
 
 async def test_browser_jwt_and_keystone_header_are_ambiguous(package_client, browser_session):

@@ -55,6 +55,55 @@ describe('SecuritySection logout navigation', () => {
 		vi.useRealTimers();
 	});
 
+	it('shows browser major version, localized country and the current session', async () => {
+		api.get.mockResolvedValue({ sessions: [{
+			...session, browser_name: 'Chrome', browser_major: '142', os: 'macOS',
+			device_type: 'desktop', country_code: 'KR', is_current: true,
+		}], count: 1 });
+		render(SecuritySection);
+		await screen.findByText('Chrome 142 · macOS · desktop');
+		expect(screen.getByText('대한민국 (KR)')).toBeTruthy();
+		expect(screen.getByText('현재 세션')).toBeTruthy();
+		expect((screen.getByRole('button', { name: '제거' }) as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('keeps legacy sessions usable without browser or country metadata', async () => {
+		api.get.mockResolvedValue({ sessions: [{ ...session, os: 'Windows', device_type: 'desktop' }], count: 1 });
+		render(SecuritySection);
+		await screen.findByText('Windows · desktop');
+		expect(screen.getByText(session.origin_ip)).toBeTruthy();
+		expect(screen.queryByText('현재 세션')).toBeNull();
+		expect(screen.queryByText(/\(KR\)/)).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: '제거' }));
+		expect((screen.getByRole('button', { name: '확인' }) as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('renders a generic browser and omits unavailable country metadata', async () => {
+		api.get.mockResolvedValue({ sessions: [{
+			...session, browser_name: 'unknown', browser_major: '', country_code: 'XX',
+		}], count: 1 });
+		render(SecuritySection);
+		await screen.findByText('다른 브라우저');
+		expect(screen.queryByText(/\(XX\)/)).toBeNull();
+	});
+
+	it('uses section headings, divider session rows and flat confirmation feedback', async () => {
+		render(SecuritySection);
+		await screen.findByText(session.origin_ip);
+		expect(screen.getByRole('heading', { level: 2 }).classList.contains('text-sm')).toBe(true);
+		const row = screen.getByText(session.origin_ip).closest('.border-t')!;
+		expect(row.classList.contains('rounded-lg')).toBe(false);
+		expect(row.classList.contains('border-line')).toBe(true);
+		const logout = screen.getByRole('button', { name: '모든 위치에서 로그아웃' });
+		expect(logout.classList.contains('btn-danger')).toBe(true);
+		await fireEvent.click(logout);
+		expect(screen.getByRole('alert').classList.contains('alert-flat')).toBe(true);
+		expect(screen.getByRole('button', { name: '확인' }).classList.contains('btn-danger')).toBe(true);
+		await fireEvent.click(screen.getByRole('button', { name: '취소' }));
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(api.post).not.toHaveBeenCalled();
+	});
+
 	it('replaces history with the login page after removing the final session', async () => {
 		api.get
 			.mockResolvedValueOnce({ sessions: [session], count: 1 })
@@ -70,17 +119,16 @@ describe('SecuritySection logout navigation', () => {
 		expect(goto).toHaveBeenCalledWith('/login', { replaceState: true });
 	});
 
-	it('replaces history with the login page after logging out every session', async () => {
+	it('clears browser credentials even when confirmed logout-all cannot reach the server', async () => {
+		api.post.mockRejectedValue(new Error('offline'));
 		render(SecuritySection);
 
 		await fireEvent.click(screen.getByRole('button', { name: '모든 위치에서 로그아웃' }));
 		await fireEvent.click(screen.getByRole('button', { name: '확인' }));
 
-		// 지연 없이 곧바로 이동한다. 1.5초 타이머가 다시 들어오면 waitFor 기본 대기 안에
-		// goto 가 호출되지 않아 이 단정이 깨진다.
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/login', { replaceState: true }));
-		expect(get(auth).token).toBeNull();
-		await waitFor(() => expect(get(logoutInProgress)).toBe(false));
+		await waitFor(() => expect(get(auth).token).toBeNull());
+		expect(get(auth).refreshToken).toBeNull();
+		expect(goto).not.toHaveBeenCalledWith('/login', expect.anything());
 	});
 
 });

@@ -1,7 +1,7 @@
 # Image-only production stack. The operator supplies production configuration and
 # secrets outside this repository; this file never builds application images.
 #
-# Required for the default stack: SECRET_KEY, OS_PASSWORD, DATABASE_URL, ORIGIN,
+# Required for the default stack: SECRET_KEY, OS_PASSWORD, AFTERGLOW_DATABASE_URL, ORIGIN,
 # PUBLIC_API_BASE, and TLS_CERTS_DIR. TLS_CERTS_DIR must contain PEM files with
 # each certificate chain and its private key. Full *_IMAGE overrides support tags/digests.
 name: afterglow-production
@@ -21,20 +21,21 @@ services:
         max-file: "3"
 
   backend:
-    image: ${AFTERGLOW_BACKEND_IMAGE:-${REGISTRY:-ghcr.io/openstack-afterglow}/afterglow-api:${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}}
+    image: &backend-image ${AFTERGLOW_BACKEND_IMAGE:-${REGISTRY:-ghcr.io/openstack-afterglow}/afterglow-api:${BACKEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}}
     pull_policy: always
-    volumes:
+    volumes: &backend-volumes
       - ./afterglow.conf:/app/afterglow.conf:ro
       - ./logs:/app/logs
       - ${CEPH_RBD_CONF_FILE:-/dev/null}:/etc/ceph/ceph.conf:ro
       - ${CEPH_RBD_KEYRING_FILE:-/dev/null}:/etc/ceph/ceph.client.afterglow-rbd.keyring:ro
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers
-    environment:
+      - ${TRAFFIC_ANALYTICS_GEOIP_MMDB_FILE:-/dev/null}:/etc/afterglow/geoip/country.mmdb:ro
+    command: uvicorn app.middleware.traffic_address:create_app --factory --host 0.0.0.0 --port 8000 --workers 2 --no-proxy-headers
+    environment: &backend-environment
       OS_PASSWORD: ${OS_PASSWORD:?OS_PASSWORD must be set}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
       AFTERGLOW_ENV: production
       AFTERGLOW_ALLOW_INSECURE: "0"
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must select the production Afterglow database}
+      DATABASE_URL: ${AFTERGLOW_DATABASE_URL:?AFTERGLOW_DATABASE_URL must select the production Afterglow database}
       REDIS_URL: redis://redis:6379/0
       SENTINEL_ENABLED: "false"
       SENTINEL_HOSTS: ""
@@ -47,9 +48,14 @@ services:
       SERVICE_WAYGATE_INTERNAL_URL:
       SERVICE_DROVER_INTERNAL_URL:
       SERVICE_LUMEN_INTERNAL_URL:
+      SERVICE_LUMEN_INGRESS_SECRET: ${SERVICE_LUMEN_INGRESS_SECRET:-}
+      SERVICE_LUMEN_EXTERNAL_URL:
       SERVICE_PALIMPSEST_INTERNAL_URL:
     depends_on:
-      - redis
+      redis:
+        condition: service_started
+      schema-bootstrap:
+        condition: service_completed_successfully
     restart: always
     logging:
       driver: json-file
@@ -63,6 +69,16 @@ services:
       retries: 5
       start_period: 10s
 
+  schema-bootstrap:
+    image: *backend-image
+    pull_policy: always
+    volumes: *backend-volumes
+    environment: *backend-environment
+    command: ["python", "-m", "scripts.bootstrap_schema"]
+    restart: "no"
+    healthcheck:
+      disable: true
+
   frontend:
     image: ${AFTERGLOW_FRONTEND_IMAGE:-${REGISTRY:-ghcr.io/openstack-afterglow}/afterglow:${FRONTEND_IMAGE_TAG:-${IMAGE_TAG:-latest}}}
     pull_policy: always
@@ -71,8 +87,12 @@ services:
     environment:
       ORIGIN: ${ORIGIN:?ORIGIN must be an HTTPS public origin}
       PUBLIC_API_BASE: ${PUBLIC_API_BASE:?PUBLIC_API_BASE must be an HTTPS public API origin}
+      BACKEND_INTERNAL_ORIGIN: http://backend:8000
       PUBLIC_S3_BASE: ${PUBLIC_S3_BASE:-}
       PUBLIC_GRAFANA_BASE: ${PUBLIC_GRAFANA_BASE:-}
+      TRAFFIC_ANALYTICS_INGEST_URL: ${TRAFFIC_ANALYTICS_INGEST_URL:-http://backend:8000/api/v1/monitoring/traffic/events}
+      TRAFFIC_ANALYTICS_INGEST_KEY: ${TRAFFIC_ANALYTICS_INGEST_KEY:-}
+      TRAFFIC_ANALYTICS_PEER_IS_SOCKET: "true"
     depends_on:
       backend:
         condition: service_healthy
@@ -129,7 +149,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
       AFTERGLOW_ENV: production
       AFTERGLOW_ALLOW_INSECURE: "0"
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must select the production Afterglow database}
+      DATABASE_URL: ${AFTERGLOW_DATABASE_URL:?AFTERGLOW_DATABASE_URL must select the production Afterglow database}
       REDIS_URL: redis://redis:6379/0
       SENTINEL_ENABLED: "false"
       SENTINEL_HOSTS: ""
@@ -138,8 +158,12 @@ services:
       SERVICE_LUMEN_INTERNAL_URL:
       SERVICE_PALIMPSEST_INTERNAL_URL:
     depends_on:
-      - redis
-      - backend
+      redis:
+        condition: service_started
+      backend:
+        condition: service_started
+      schema-bootstrap:
+        condition: service_completed_successfully
     restart: always
     logging:
       driver: json-file
@@ -188,6 +212,8 @@ services:
       WAYGATE_CALLBACK_BASE_URL: ${WAYGATE_PUBLIC_BASE_URL-}
       WAYGATE_KEY_NAME: ${WAYGATE_KEY_NAME:-}
       WAYGATE_ENCRYPTION_KEY: ${WAYGATE_ENCRYPTION_KEY:-}
+    volumes:
+      - ${WAYGATE_POLICY_DIR:-./policy/waygate}:/etc/waygate:ro
     depends_on:
       redis:
         condition: service_started
@@ -219,6 +245,8 @@ services:
       WAYGATE_CALLBACK_BASE_URL: ${WAYGATE_PUBLIC_BASE_URL-}
       WAYGATE_KEY_NAME: ${WAYGATE_KEY_NAME:-}
       WAYGATE_ENCRYPTION_KEY: ${WAYGATE_ENCRYPTION_KEY:-}
+    volumes:
+      - ${WAYGATE_POLICY_DIR:-./policy/waygate}:/etc/waygate:ro
     depends_on:
       redis:
         condition: service_started
@@ -267,6 +295,8 @@ services:
       OS_INTERFACE: ${DROVER_OS_INTERFACE:-internal}
       DROVER_CALLBACK_BASE_URL: ${DROVER_CALLBACK_BASE_URL:-}
       DROVER_KUBECONFIG_ENCRYPTION_KEY: ${DROVER_KUBECONFIG_ENCRYPTION_KEY:-}
+    volumes:
+      - ${DROVER_POLICY_DIR:-./policy/drover}:/etc/drover:ro
     depends_on:
       redis:
         condition: service_started
@@ -298,6 +328,8 @@ services:
       OS_INTERFACE: ${DROVER_OS_INTERFACE:-internal}
       DROVER_CALLBACK_BASE_URL: ${DROVER_CALLBACK_BASE_URL:-}
       DROVER_KUBECONFIG_ENCRYPTION_KEY: ${DROVER_KUBECONFIG_ENCRYPTION_KEY:-}
+    volumes:
+      - ${DROVER_POLICY_DIR:-./policy/drover}:/etc/drover:ro
     depends_on:
       redis:
         condition: service_started
@@ -349,6 +381,9 @@ services:
       LUMEN_ENCRYPTION_KEY: ${LUMEN_ENCRYPTION_KEY:-}
       MCP_CONTROL_PLANE_URL: ${LUMEN_MCP_CONTROL_PLANE_URL:-}
       LUMEN_MCP_SERVICE_TOKEN: ${LUMEN_MCP_SERVICE_TOKEN:-}
+      LUMEN_AFTERGLOW_INGRESS_SECRET: ${SERVICE_LUMEN_INGRESS_SECRET:-}
+    volumes:
+      - ${LUMEN_POLICY_DIR:-./policy/lumen}:/etc/lumen:ro
     depends_on:
       redis:
         condition: service_started
@@ -381,6 +416,8 @@ services:
       LUMEN_ENCRYPTION_KEY: ${LUMEN_ENCRYPTION_KEY:-}
       MCP_CONTROL_PLANE_URL: ${LUMEN_MCP_CONTROL_PLANE_URL:-}
       LUMEN_MCP_SERVICE_TOKEN: ${LUMEN_MCP_SERVICE_TOKEN:-}
+    volumes:
+      - ${LUMEN_POLICY_DIR:-./policy/lumen}:/etc/lumen:ro
     depends_on:
       redis:
         condition: service_started
@@ -431,6 +468,7 @@ services:
       SSL_VERIFY: ${PALIMPSEST_SSL_VERIFY:-true}
     volumes:
       - palimpsest-hub:/var/lib/palimpsest/hub
+      - ${PALIMPSEST_POLICY_DIR:-./policy/palimpsest}:/etc/palimpsest:ro
     depends_on:
       redis:
         condition: service_started
@@ -463,6 +501,7 @@ services:
       SSL_VERIFY: ${PALIMPSEST_SSL_VERIFY:-true}
     volumes:
       - palimpsest-hub:/var/lib/palimpsest/hub
+      - ${PALIMPSEST_POLICY_DIR:-./policy/palimpsest}:/etc/palimpsest:ro
     depends_on:
       redis:
         condition: service_started

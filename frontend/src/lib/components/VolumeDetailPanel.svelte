@@ -1,7 +1,10 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/volume';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { createVolumeDetailController, provideVolumeDetailController } from '$lib/stores/volumeDetailController.svelte';
 	import type { Volume } from '$lib/types/volume';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -29,6 +32,7 @@
 	let backupTarget = $state<Volume | null>(null);
 	let snapshotTarget = $state<Volume | null>(null);
 	let transferTarget = $state<Volume | null>(null);
+	const panelOwner = $derived(JSON.stringify([sessionScopeKey($auth), $authDisplayContext.ready]));
 
 	function refreshAfterAction() {
 		void s.loadAll();
@@ -44,6 +48,10 @@
 		volumeId: () => volumeId,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
+		owner: () => panelOwner,
+		fastOwner: () => $authDisplayContext.key,
+		fastRefreshEnabled: () => ar.active && $authDisplayContext.ready,
+		refreshKey: () => refreshKey,
 		onDeleted: () => onDeleted?.(),
 		onClose: () => onClose?.(),
 		onRenamed: (volume) => onRenamed?.(volume),
@@ -53,22 +61,20 @@
 	});
 	provideVolumeDetailController(s);
 
-	const ar = createAutoRefresh(() => s.loadAll(), {
+	const ar = createAutoRefresh((force) => s.loadAll(force), {
 		storageKey: 'volume-detail-panel',
+		invokeOnMount: false,
 		defaultActive: true,
 		defaultInterval: 15,
 		intervalOptions: [10, 15, 30, 60],
 	});
 
-	// Reset only when the displayed volume or project changes; a token rotation
-	// must not blank the panel, and later refreshes pick up the new token.
+	// Keep the panel open for permission updates and token rotation within the same login.
 	let loadedScope = '';
 	$effect(() => {
 		const id = volumeId;
-		const token = $auth.token;
-		const projectId = $auth.projectId ?? '';
-		if (!id || !token) return;
-		const scope = `${projectId}\u0000${id}`;
+		const ready = $authDisplayContext.ready;
+		const scope = JSON.stringify([id, panelOwner]);
 		if (scope === loadedScope) return;
 		loadedScope = scope;
 		untrack(() => {
@@ -77,7 +83,7 @@
 			snapshotTarget = null;
 			transferTarget = null;
 			s.reset();
-			void s.loadAll();
+			if (id && ready) void s.loadAll();
 		});
 	});
 
@@ -90,7 +96,7 @@
 	});
 </script>
 
-<div class="p-6">
+<div class="flex min-h-full flex-col {onClose && !(s.loading && !s.volume) ? 'p-6' : ''}">
 	<!-- SlidePanel 안(onClose 전달)에서는 닫기를 SlidePanel 이 그린다. 단독 라우트에서만 목록 백링크를 둔다. -->
 	{#if !onClose}
 		<a href="/dashboard/volumes" class="mb-4 inline-block text-ink-2 hover:text-ink-1 text-sm transition-colors">{t('detailPanel.backToList')}</a>
@@ -98,25 +104,23 @@
 	<VolumeDetailHeader {ar} />
 
 	{#if s.loading && !s.volume}
-		<div class="space-y-3">
-			{#each [1, 2, 3] as _}
-				<div class="h-12 bg-surface-sunken rounded-lg animate-pulse"></div>
-			{/each}
-		</div>
+		<LoadingState variant="surface" label={t('detailPanel.loading')} />
 	{:else}
 		{#if s.error}
 			<div class="text-red-400 text-sm bg-red-900/20 border border-red-800 rounded-lg px-4 py-3 mb-4">{s.error}</div>
 		{/if}
 		{#if s.volume}
-			<VolumeInfoCard />
-			<VolumeAttachmentsList />
-			{#if $betaFeatures.volumeSnapshots}<VolumeSnapshotsSection />{/if}
-			<VolumeActions
-				onExtend={(vol) => extendTarget = vol}
-				onBackup={(vol) => backupTarget = vol}
-				onSnapshot={(vol) => snapshotTarget = vol}
-				onTransfer={(vol) => transferTarget = vol}
-			/>
+			<div class="motion-stagger">
+				<VolumeInfoCard />
+				<VolumeAttachmentsList />
+				{#if $betaFeatures.volumeSnapshots}<VolumeSnapshotsSection />{/if}
+				<VolumeActions
+					onExtend={(vol) => extendTarget = vol}
+					onBackup={(vol) => backupTarget = vol}
+					onSnapshot={(vol) => snapshotTarget = vol}
+					onTransfer={(vol) => transferTarget = vol}
+				/>
+			</div>
 		{/if}
 	{/if}
 </div>
@@ -130,11 +134,13 @@
 	transferVolumeName={transferTarget?.name ?? ''}
 	showTransfer={!!transferTarget}
 	{extendTarget}
+	projectId={$auth.projectId ?? undefined}
 	{backupTarget}
 	{snapshotTarget}
 	renameTarget={s.showRenameModal ? s.volume : null}
 	volumeSnapshotsEnabled={$betaFeatures.volumeSnapshots}
 	onCloseTransfer={() => transferTarget = null}
+	onTransferChanged={refreshAfterAction}
 	onTransferred={finishTransfer}
 	onCloseExtend={() => extendTarget = null}
 	onExtendSuccess={() => { extendTarget = null; refreshAfterAction(); }}

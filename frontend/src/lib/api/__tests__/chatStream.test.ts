@@ -1,3 +1,6 @@
+import '../../components/chat/__tests__/lumenPermissionFixture';
+// Transport framing tests isolate authorization; lumenPermissions tests exercise admission.
+vi.mock('../lumenAccess', () => ({ requireLumenCapability: vi.fn() }));
 import { describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { auth } from '$lib/stores/auth';
@@ -106,6 +109,22 @@ describe('durable chat SSE framing', () => {
 			fetchMock.mockRestore();
 		}
 	});
+	it.each([
+		{ detail: 'domain_credit_insufficient' },
+		{ detail: { code: 'domain_credit_insufficient', message: 'internal accounting data' } },
+		{ error: { code: 'domain_credit_insufficient', message: 'internal accounting data' } },
+	])('preserves the stable domain credit admission code without publishing upstream text', async (body) => {
+		const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+			new Response(JSON.stringify(body), { status: 402 })
+		);
+		try {
+			await expect(createChatRun('/api/v1/chat/runs', {})).rejects.toMatchObject({
+				status: 402, code: 'domain_credit_insufficient', message: expect.not.stringContaining('internal accounting data')
+			});
+		} finally {
+			fetchMock.mockRestore();
+		}
+	});
 	it('shows only a bounded structured detail on admission failures, with status fallback otherwise', async () => {
 		const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
 			new Response(JSON.stringify({ detail: 'Model quota exceeded' }), { status: 429 })
@@ -145,7 +164,7 @@ describe('durable chat SSE framing', () => {
 			availableProjects: [],
 			roles: [],
 			isSystemAdmin: false,
-			federated: false,
+			federated: false, domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Domain', isDomainManager: false,
 		});
 		const event = {
 			event_id: 'run-1:1',
@@ -159,7 +178,7 @@ describe('durable chat SSE framing', () => {
 		const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
 			const url = String(input);
 			if (url.endsWith('/api/v1/auth/refresh')) {
-				return Promise.resolve(new Response(JSON.stringify({ token: 'new-token', refresh_token: 'new-refresh-token' })));
+				return Promise.resolve(new Response(JSON.stringify({ token: 'new-token', refresh_token: 'new-refresh-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user' })));
 			}
 			if (new Headers(init?.headers).get('Authorization') === 'Bearer old-token') {
 				return Promise.resolve(new Response(null, { status: 401 }));
@@ -202,7 +221,7 @@ describe('durable chat SSE framing', () => {
 				availableProjects: [],
 				roles: [],
 				isSystemAdmin: false,
-				federated: false,
+				federated: false, domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Domain', isDomainManager: false,
 			});
 		}
 	});

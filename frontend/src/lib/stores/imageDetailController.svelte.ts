@@ -1,9 +1,14 @@
 import { t } from '$lib/i18n/ns/images-keys';
+import type { TableViewState } from '$lib/utils/tableView.svelte';
 import { getContext, setContext } from 'svelte';
 import { api, ApiError } from '$lib/api/client';
 import type { ImageDetail, ImageMember } from '$lib/types/adminImage';
+import type { ImageInfo } from '$lib/types/compute';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { toast } from '$lib/stores/toast';
+import { isWindowsSetupAccountValid, windowsSetupChanges, windowsSetupProperties, windowsSetupStatus } from '$lib/utils/windowsImageSetup';
+import type { WindowsSetupChange } from '$lib/utils/windowsImageSetup';
+import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 
 const RESERVED_KEYS = new Set([
 	'id', 'name', 'status', 'visibility', 'owner', 'size', 'virtual_size',
@@ -30,13 +35,50 @@ export interface ImageDetailControllerOpts {
 	onClose?: () => void;
 }
 
-export function createImageDetailController(opts: ImageDetailControllerOpts) {
+interface ImageDetailScope {
+	imageId: string;
+	token: string | undefined;
+	projectId: string | undefined;
+	isAdmin: boolean;
+	generation: number;
+}
+
+export function createImageDetailController(opts: ImageDetailControllerOpts): ImageDetailController {
+	// Every async result belongs to this exact scope and request generation.
+	let generation = 0;
+	function captureScope(): ImageDetailScope {
+		return { imageId: opts.imageId(), token: opts.token(), projectId: opts.projectId(), isAdmin: opts.isAdmin(), generation };
+	}
+	let loadedScope = $state<ImageDetailScope | null>(null);
+	function sameContext(scope: ImageDetailScope | null): boolean {
+		return scope !== null && scope.imageId === opts.imageId() && scope.token === opts.token()
+			&& scope.projectId === opts.projectId() && scope.isAdmin === opts.isAdmin();
+	}
+	function isCurrent(scope: ImageDetailScope): boolean {
+		return sameContext(scope) && scope.generation === generation;
+	}
+	let appliedAssignment = 0;
+	function observeApplied(experience: ExperienceContext | undefined, scope: ImageDetailScope) {
+		if (!experience) return;
+		const assignment = ++appliedAssignment;
+		void experienceApplied(experience, {}, () => isCurrent(scope) && assignment === appliedAssignment);
+	}
+	function imageEndpoint(scope: ImageDetailScope): string {
+		return `${scope.isAdmin ? '/api/v1/admin/images' : '/api/v1/images'}/${scope.imageId}`;
+	}
 	// Domain state
 	let image = $state<ImageDetail | null>(null);
 	let members = $state<ImageMember[]>([]);
 	let loading = $state(true);
 	let error = $state('');
 	let deleting = $state(false);
+	let tableStates = $state<Record<string, { search: string; state: TableViewState }>>({});
+	let tableViewScope: Pick<ImageDetailScope, 'imageId' | 'projectId' | 'isAdmin'> | null = null;
+	function tableState(key: string) {
+		tableViewScope ??= { imageId: opts.imageId(), projectId: opts.projectId(), isAdmin: opts.isAdmin() };
+		if (!tableStates[key]) tableStates[key] = { search: '', state: { sort: null, filters: {} } };
+		return tableStates[key];
+	}
 
 	// Visibility state
 	let visibilityValue = $state('');
@@ -60,49 +102,104 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 	let savingProps = $state(false);
 	let propsError = $state('');
 
+	// Windows setup is a mutually exclusive metadata draft, not a guest operation.
+	let windowsEditing = $state(false);
+	let windowsSaving = $state(false);
+	let windowsError = $state('');
+	let windowsSuccess = $state(false);
+	let windowsAccount = $state('');
+	let windowsWin11 = $state(false);
+	let windowsQga = $state(false);
+	let windowsConfirmed = $state(false);
+
 	// Derived
-	const isOwner = $derived(image?.owner === opts.projectId());
-	const canEditMetadata = $derived(isOwner || opts.isAdmin());
-	const propertiesEndpoint = $derived(opts.isAdmin() ? '/api/v1/admin/images' : '/api/v1/images');
+	const isOwner = $derived(sameContext(loadedScope) && !!image && !!opts.projectId() && image.owner === opts.projectId());
+	const canManageImage = $derived(sameContext(loadedScope) && !!image && !!opts.token() && (isOwner || opts.isAdmin()));
+	const canEditMetadata = $derived(canManageImage);
+	// Palimpsest exports retain the caller's project token/trust, never the admin executor.
+	const canExport = $derived(sameContext(loadedScope) && !!image && (!opts.isAdmin() || isOwner
+		|| image.visibility === 'public' || image.visibility === 'community'
+		|| (image.visibility === 'shared' && !loadingMembers
+			&& members.some(member => member.member_id === opts.projectId() && member.status === 'accepted'))));
+	const windowsCurrentProperties = $derived(image && sameContext(loadedScope) ? windowsSetupProperties(image) : {});
+	const windowsStatus = $derived(windowsSetupStatus(windowsCurrentProperties));
+	const windowsAccountValid = $derived(isWindowsSetupAccountValid(windowsAccount));
+	const windowsChanges = $derived(windowsSetupChanges(windowsCurrentProperties, {
+		account: windowsAccount, win11: windowsWin11, qga: windowsQga,
+	}));
+	const canSaveWindowsSetup = $derived(canEditMetadata && windowsEditing && !windowsSaving && !savingProps
+		&& !editingProps && windowsConfirmed && windowsAccountValid && windowsChanges.length > 0);
 
 	// Handlers
 	async function loadImage() {
-		const id = opts.imageId();
-		const tok = opts.token();
-		const proj = opts.projectId();
-		if (!id || !tok) return;
+		// An explicit reload must not replace an open metadata draft.
+		if (sameContext(loadedScope) && (editingProps || windowsEditing || savingProps || windowsSaving
+			|| savingVisibility || addingMember || removingMember || deleting)) return;
+		if (!sameContext(loadedScope)) {
+			const retainTableViews = tableViewScope !== null && tableViewScope.imageId === opts.imageId()
+				&& tableViewScope.projectId === opts.projectId() && tableViewScope.isAdmin === opts.isAdmin();
+			reset(retainTableViews);
+		}
+		++generation;
+		const scope = captureScope();
+		if (!scope.imageId || !scope.token) return;
+		const experience = beginExperienceLoad('compute', 'resource.detail');
+		experienceState(experience, 'loading');
 		loading = true;
 		error = '';
 		image = null;
+		members = [];
+		loadedScope = null;
 		try {
-			const loadedImage = await api.get<ImageDetail>(`/api/v1/images/${id}`, tok, proj);
+			const loadedImage = await api.withExperience(experience).get<ImageDetail>(imageEndpoint(scope), scope.token, scope.projectId);
+			if (!isCurrent(scope)) { experienceDiscarded(experience, 'stale'); return; }
 			visibilityValue = loadedImage.visibility ?? '';
-			loading = false;
 			image = loadedImage;
-			if (loadedImage.visibility === 'shared') loadMembers();
+			loadedScope = scope;
+			experienceState(experience, 'ready');
+			observeApplied(experience, scope);
+			if (loadedImage.visibility === 'shared') void loadMembers(experience);
 		} catch (e) {
+			if (!isCurrent(scope)) { experienceDiscarded(experience, 'stale'); return; }
 			error = e instanceof ApiError ? t('detailController.loadFailed', { status: e.status, message: e.message }) : t('detailController.serverError');
+			experienceState(experience, 'error');
+			observeApplied(experience, scope);
 		} finally {
-			loading = false;
+			if (isCurrent(scope)) loading = false;
 		}
 	}
 
-	async function loadMembers() {
-		const id = opts.imageId();
-		const tok = opts.token();
-		const proj = opts.projectId();
+	async function loadMembers(experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
+		const scope = captureScope();
+		if (!sameContext(loadedScope)) return;
 		loadingMembers = true;
 		memberError = '';
+		experienceState(experience, 'loading');
 		try {
-			members = await api.get<ImageMember[]>(`/api/v1/images/${id}/members`, tok, proj);
+			const loaded = await api.withExperience(experience).get<ImageMember[]>(`${imageEndpoint(scope)}/members`, scope.token, scope.projectId);
+			if (isCurrent(scope)) {
+				members = loaded;
+				experienceState(experience, members.length ? 'ready' : 'empty');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
 		} catch {
-			members = [];
+			if (isCurrent(scope)) {
+				members = [];
+				experienceState(experience, 'error');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			loadingMembers = false;
+			if (isCurrent(scope)) loadingMembers = false;
 		}
 	}
 
-	function reset() {
+	function reset(retainTableViews = false) {
+		if (!retainTableViews) {
+			tableStates = {};
+			tableViewScope = null;
+		}
+		++generation;
+		loadedScope = null;
 		image = null;
 		members = [];
 		loading = true;
@@ -110,67 +207,107 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 		editingProps = false;
 		propsDraft = {};
 		propsRemovedKeys = new Set();
+		newPropKey = '';
+		newPropValue = '';
+		savingProps = false;
+		propsError = '';
+		windowsEditing = false;
+		windowsSaving = false;
+		windowsError = '';
+		windowsSuccess = false;
+		windowsAccount = '';
+		windowsWin11 = false;
+		windowsQga = false;
+		windowsConfirmed = false;
+		visibilityValue = '';
+		savingVisibility = false;
+		visibilityError = '';
+		visibilitySuccess = false;
+		loadingMembers = false;
+		newMemberId = '';
+		addingMember = false;
+		memberError = '';
+		removingMember = null;
+		deleting = false;
 	}
 
 	async function saveVisibility() {
-		if (!image || visibilityValue === image.visibility) return;
-		const tok = opts.token();
-		const proj = opts.projectId();
+		if (!image || !canManageImage || savingVisibility || editingProps || windowsEditing || savingProps || windowsSaving
+			|| visibilityValue === image.visibility) return;
+		const scope = captureScope();
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		savingVisibility = true;
 		visibilityError = '';
 		visibilitySuccess = false;
 		try {
-			const updated = await api.patch<ImageDetail>(
-				`/api/v1/images/${image.id}`,
-				{ visibility: visibilityValue },
-				tok, proj
+			const updated = await api.withExperience(experience).patch<ImageInfo>(
+				imageEndpoint(scope), { visibility: visibilityValue }, scope.token, scope.projectId
 			);
-			image = { ...image, visibility: updated.visibility };
+			if (!isCurrent(scope) || !image) { experienceDiscarded(experience, 'stale'); return; }
+			// This endpoint returns ImageInfo, unlike the full properties PATCH projection.
+			image = { ...image, visibility: updated.visibility ?? image.visibility };
+			visibilityValue = image.visibility;
 			visibilitySuccess = true;
-			setTimeout(() => { visibilitySuccess = false; }, 2000);
-			if (updated.visibility === 'shared') loadMembers();
+			experienceState(experience, 'ready');
+			observeApplied(experience, scope);
+			setTimeout(() => { if (isCurrent(scope)) visibilitySuccess = false; }, 2000);
+			if (updated.visibility === 'shared') void loadMembers(experience);
 		} catch (e) {
-			visibilityError = e instanceof ApiError ? e.message : t('detailController.visibility.saveFailed');
+			if (isCurrent(scope)) {
+				visibilityError = e instanceof ApiError ? e.message : t('detailController.visibility.saveFailed');
+				experienceState(experience, 'error');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			savingVisibility = false;
+			if (isCurrent(scope)) savingVisibility = false;
 		}
 	}
 
 	async function addMember() {
-		if (!image || !newMemberId.trim()) return;
-		const tok = opts.token();
-		const proj = opts.projectId();
+		if (!image || !canManageImage || addingMember || !newMemberId.trim()) return;
+		const scope = captureScope();
+		const experience = beginExperienceAction('compute', 'attach', 'resource.detail');
 		addingMember = true;
 		memberError = '';
 		try {
-			await api.post(`/api/v1/images/${image.id}/members`, { member: newMemberId.trim() }, tok, proj);
+			await api.withExperience(experience).post(`${imageEndpoint(scope)}/members`, { member: newMemberId.trim() }, scope.token, scope.projectId);
+			if (!isCurrent(scope)) { experienceDiscarded(experience, 'stale'); return; }
 			newMemberId = '';
-			await loadMembers();
+			await loadMembers(experience);
 		} catch (e) {
-			memberError = e instanceof ApiError ? e.message : t('detailController.members.addFailed');
+			if (isCurrent(scope)) {
+				memberError = e instanceof ApiError ? e.message : t('detailController.members.addFailed');
+				experienceState(experience, 'error');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			addingMember = false;
+			if (isCurrent(scope)) addingMember = false;
 		}
 	}
 
 	async function removeMember(memberId: string) {
-		if (!image) return;
-		const tok = opts.token();
-		const proj = opts.projectId();
+		if (!image || !canManageImage || removingMember) return;
+		const scope = captureScope();
+		const experience = beginExperienceAction('compute', 'detach', 'resource.detail');
 		removingMember = memberId;
 		memberError = '';
 		try {
-			await api.delete(`/api/v1/images/${image.id}/members/${memberId}`, tok, proj);
-			await loadMembers();
+			await api.withExperience(experience).delete(`${imageEndpoint(scope)}/members/${memberId}`, scope.token, scope.projectId);
+			if (isCurrent(scope)) await loadMembers(experience);
+			else experienceDiscarded(experience, 'stale');
 		} catch (e) {
-			memberError = e instanceof ApiError ? e.message : t('detailController.members.deleteFailed');
+			if (isCurrent(scope)) {
+				memberError = e instanceof ApiError ? e.message : t('detailController.members.deleteFailed');
+				experienceState(experience, 'error');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			removingMember = null;
+			if (isCurrent(scope)) removingMember = null;
 		}
 	}
 
 	function startEditProps() {
-		if (!image) return;
+		if (!image || !canEditMetadata || savingVisibility || editingProps || savingProps || windowsEditing || windowsSaving) return;
 		propsDraft = { ...image.properties };
 		propsRemovedKeys = new Set();
 		newPropKey = '';
@@ -180,6 +317,7 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 	}
 
 	function cancelEditProps() {
+		if (savingProps) return;
 		editingProps = false;
 		propsDraft = {};
 		propsRemovedKeys = new Set();
@@ -187,7 +325,7 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 	}
 
 	function removeProperty(key: string) {
-		if (isReservedKey(key)) return;
+		if (!canEditMetadata || !editingProps || savingProps || isReservedKey(key)) return;
 		delete propsDraft[key];
 		propsDraft = { ...propsDraft };
 		propsRemovedKeys.add(key);
@@ -195,6 +333,7 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 	}
 
 	function addProperty() {
+		if (!canEditMetadata || !editingProps || savingProps) return;
 		const key = newPropKey.trim();
 		const value = newPropValue.trim();
 		if (!key) {
@@ -215,9 +354,7 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 	}
 
 	async function saveProperties() {
-		if (!image) return;
-		const tok = opts.token();
-		const proj = opts.projectId();
+		if (!image || !canEditMetadata || !editingProps || savingProps || windowsEditing || windowsSaving) return;
 		const pendingKey = newPropKey.trim();
 		if (pendingKey && !isReservedKey(pendingKey)) {
 			propsDraft[pendingKey] = newPropValue.trim();
@@ -238,43 +375,112 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 			editingProps = false;
 			return;
 		}
+		const scope = captureScope();
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		savingProps = true;
 		propsError = '';
 		try {
-			const updated = await api.patch<ImageDetail>(
-				`${propertiesEndpoint}/${image.id}/properties`,
-				{ set: setObj, remove: removeList },
-				tok, proj
-			);
-			image = { ...image, properties: updated.properties };
+			const updated = await patchProperties(scope, setObj, removeList, experience);
+			if (!isCurrent(scope)) { experienceDiscarded(experience, 'stale'); return; }
+			image = updated;
+			visibilityValue = updated.visibility ?? '';
 			editingProps = false;
+			experienceState(experience, 'ready');
+			observeApplied(experience, scope);
 		} catch (e) {
-			propsError = e instanceof ApiError ? e.message : t('detailController.properties.saveFailed');
+			if (isCurrent(scope)) {
+				propsError = e instanceof ApiError ? e.message : t('detailController.properties.saveFailed');
+				experienceState(experience, 'error');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			savingProps = false;
+			if (isCurrent(scope)) savingProps = false;
+		}
+	}
+
+	// The existing API returns get_image's full authoritative projection after JSON-Patch.
+	function patchProperties(scope: ImageDetailScope, set: Record<string, string>, remove: string[], experience: ExperienceContext | undefined) {
+		return api.withExperience(experience).patch<ImageDetail>(`${imageEndpoint(scope)}/properties`, { set, remove }, scope.token, scope.projectId);
+	}
+
+	function startWindowsSetup() {
+		if (!image || !canEditMetadata || savingVisibility || editingProps || savingProps || windowsEditing || windowsSaving) return;
+		windowsAccount = windowsCurrentProperties.os_admin_user || 'Admin';
+		windowsWin11 = false;
+		windowsQga = false;
+		windowsConfirmed = false;
+		windowsError = '';
+		windowsSuccess = false;
+		windowsEditing = true;
+	}
+
+	function cancelWindowsSetup() {
+		if (windowsSaving) return;
+		windowsEditing = false;
+		windowsAccount = '';
+		windowsWin11 = false;
+		windowsQga = false;
+		windowsConfirmed = false;
+		windowsError = '';
+	}
+
+	async function saveWindowsSetup() {
+		if (!canSaveWindowsSetup) return;
+		// Capture exactly the preview, never merge a full properties snapshot into a write.
+		const set = Object.fromEntries(windowsChanges.map(change => [change.key, change.proposed]));
+		const scope = captureScope();
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
+		windowsSaving = true;
+		windowsError = '';
+		windowsSuccess = false;
+		try {
+			const updated = await patchProperties(scope, set, [], experience);
+			if (!isCurrent(scope)) { experienceDiscarded(experience, 'stale'); return; }
+			image = updated;
+			visibilityValue = updated.visibility ?? '';
+			windowsEditing = false;
+			windowsConfirmed = false;
+			windowsSuccess = true;
+			experienceState(experience, 'ready');
+			observeApplied(experience, scope);
+		} catch (e) {
+			if (isCurrent(scope)) {
+				windowsError = e instanceof ApiError ? e.message : t('windowsSetup.saveFailed');
+				experienceState(experience, 'error');
+				observeApplied(experience, scope);
+			} else experienceDiscarded(experience, 'stale');
+		} finally {
+			if (isCurrent(scope)) windowsSaving = false;
 		}
 	}
 
 	async function deleteImage() {
-		if (!image) return;
-		const tok = opts.token();
-		const proj = opts.projectId();
-		if (!(await confirmDialog(t('detailController.deleteConfirm', { name: image.name })))) return;
+		if (!image || !canManageImage || deleting || savingProps || windowsSaving) return;
+		const scope = captureScope();
+		if (!(await confirmDialog(t('detailController.deleteConfirm', { name: image.name }))) || !isCurrent(scope)) return;
+		const experience = beginExperienceAction('compute', 'delete', 'resource.detail');
 		deleting = true;
 		try {
-			await api.delete(`/api/v1/images/${image.id}`, tok, proj);
-			opts.onDelete?.(image.id);
+			await api.withExperience(experience).delete(imageEndpoint(scope), scope.token, scope.projectId);
+			if (!isCurrent(scope)) { experienceDiscarded(experience, 'stale'); return; }
+			opts.onDelete?.(scope.imageId);
 			opts.onClose?.();
 		} catch (e) {
+			if (!isCurrent(scope)) return;
 			toast.error(t('detailController.deleteFailed', { message: e instanceof ApiError ? e.message : String(e) }));
 			deleting = false;
 		}
 	}
 
 	return {
+		tableState,
+		get hasPropertyViewConditions() {
+			const table = tableStates.properties;
+			return !!table && (!!table.search || table.state.sort !== null || Object.keys(table.state.filters).length > 0);
+		},
 		// State getters
-		get image() { return image; },
-		get members() { return members; },
+		get image() { return sameContext(loadedScope) ? image : null; },
+		get members() { return sameContext(loadedScope) ? members : []; },
 		get loading() { return loading; },
 		get error() { return error; },
 		get deleting() { return deleting; },
@@ -298,8 +504,27 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 		set newPropValue(v: string) { newPropValue = v; },
 		get savingProps() { return savingProps; },
 		get propsError() { return propsError; },
+		get windowsEditing() { return windowsEditing; },
+		get windowsSaving() { return windowsSaving; },
+		get windowsError() { return windowsError; },
+		get windowsSuccess() { return windowsSuccess; },
+		get windowsAccount() { return windowsAccount; },
+		set windowsAccount(v: string) { if (!windowsSaving && canEditMetadata) windowsAccount = v; },
+		get windowsWin11() { return windowsWin11; },
+		set windowsWin11(v: boolean) { if (!windowsSaving && canEditMetadata) windowsWin11 = v; },
+		get windowsQga() { return windowsQga; },
+		set windowsQga(v: boolean) { if (!windowsSaving && canEditMetadata) windowsQga = v; },
+		get windowsConfirmed() { return windowsConfirmed; },
+		set windowsConfirmed(v: boolean) { if (!windowsSaving && canEditMetadata) windowsConfirmed = v; },
+		get windowsCurrentProperties() { return windowsCurrentProperties; },
+		get windowsStatus() { return windowsStatus; },
+		get windowsAccountValid() { return windowsAccountValid; },
+		get windowsChanges() { return windowsChanges; },
+		get canSaveWindowsSetup() { return canSaveWindowsSetup; },
 		// Derived getters
 		get isOwner() { return isOwner; },
+		get canManageImage() { return canManageImage; },
+		get canExport() { return canExport; },
 		get canEditMetadata() { return canEditMetadata; },
 		get isAdmin() { return opts.isAdmin(); },
 		// Handlers
@@ -315,10 +540,70 @@ export function createImageDetailController(opts: ImageDetailControllerOpts) {
 		addProperty,
 		saveProperties,
 		deleteImage,
+		startWindowsSetup,
+		cancelWindowsSetup,
+		saveWindowsSetup,
 	};
 }
 
-export type ImageDetailController = ReturnType<typeof createImageDetailController>;
+export interface ImageDetailController {
+	tableState(key: string): { search: string; state: TableViewState };
+	readonly hasPropertyViewConditions: boolean;
+	readonly image: ImageDetail | null;
+	readonly members: ImageMember[];
+	readonly loading: boolean;
+	readonly error: string;
+	readonly deleting: boolean;
+	visibilityValue: string;
+	readonly savingVisibility: boolean;
+	readonly visibilityError: string;
+	readonly visibilitySuccess: boolean;
+	readonly loadingMembers: boolean;
+	newMemberId: string;
+	readonly addingMember: boolean;
+	readonly memberError: string;
+	readonly removingMember: string | null;
+	readonly editingProps: boolean;
+	readonly propsDraft: Record<string, string>;
+	readonly propsRemovedKeys: Set<string>;
+	newPropKey: string;
+	newPropValue: string;
+	readonly savingProps: boolean;
+	readonly propsError: string;
+	readonly windowsEditing: boolean;
+	readonly windowsSaving: boolean;
+	readonly windowsError: string;
+	readonly windowsSuccess: boolean;
+	windowsAccount: string;
+	windowsWin11: boolean;
+	windowsQga: boolean;
+	windowsConfirmed: boolean;
+	readonly windowsCurrentProperties: Record<string, string>;
+	readonly windowsStatus: 'native' | 'legacy' | 'unconfigured';
+	readonly windowsAccountValid: boolean;
+	readonly windowsChanges: WindowsSetupChange[];
+	readonly canSaveWindowsSetup: boolean;
+	readonly isOwner: boolean;
+	readonly canManageImage: boolean;
+	readonly canExport: boolean;
+	readonly canEditMetadata: boolean;
+	readonly isAdmin: boolean;
+	loadImage(): Promise<void>;
+	loadMembers(): Promise<void>;
+	reset(retainTableViews?: boolean): void;
+	saveVisibility(): Promise<void>;
+	addMember(): Promise<void>;
+	removeMember(memberId: string): Promise<void>;
+	startEditProps(): void;
+	cancelEditProps(): void;
+	removeProperty(key: string): void;
+	addProperty(): void;
+	saveProperties(): Promise<void>;
+	deleteImage(): Promise<void>;
+	startWindowsSetup(): void;
+	cancelWindowsSetup(): void;
+	saveWindowsSetup(): Promise<void>;
+}
 
 const IMAGE_DETAIL_KEY = Symbol('image-detail');
 

@@ -17,6 +17,8 @@ Manila 공유 파일 시스템(CephFS/NFS)을 관리합니다.
 
 > **공유 백업 미지원:** 이 경로는 공유 생성·조회·접근 관리를 제공하며 share-backup 생성·복원 API는 제공하지 않습니다. 운영 Manila의 실험적 share-backup API(2.80+, experimental header)는 확인됐으나 `manila-data`의 독립 NFS 백업 저장소와 데이터 노드 access IP가 설정되지 않았습니다. 현재 기본 NFS backup driver는 native CEPHFS 공유를 mount할 수도 없습니다. 저장소·드라이버 준비와 실제 생성·복원 검증 전에는 File Storage 공유 스냅샷을 백업으로 간주하지 마세요.
 
+콘솔 직접 상세의 접근 규칙과 복사 가능한 CephX key는 share ID·auth token·project에 귀속됩니다. 다른 share 또는 인증 scope로 전환하면 이전 규칙을 즉시 숨기고 새 조회 전까지 revoke 액션을 제공하지 않습니다. 같은 scope의 background refresh는 기존 행을 유지하며, 오래된 응답·확인 결과가 새로운 share에 적용되지는 않습니다.
+
 ---
 
 ## 인증 헤더
@@ -25,6 +27,8 @@ Manila 공유 파일 시스템(CephFS/NFS)을 관리합니다.
 |------|------|
 | `Authorization` | `Bearer <access_token>` (로그인 응답의 access JWT) |
 | `X-Project-Id` | (선택) 프로젝트 UUID — 생략 시 토큰의 프로젝트로 처리, 다른 값이면 rescope |
+
+Manila REST URL의 `/v2/{project_id}`는 **native token의 실제 인증 프로젝트**입니다. 별도 administrator executor를 쓰는 경로는 `_afterglow_authenticated_project_id`를 사용하고, 그 metadata가 없는 SDK 연결은 `current_project_id`를 사용합니다. Header의 논리 workspace를 catalog URL에 덧붙이지 않으며 native project가 없으면 요청 전에 거부합니다. Catalog가 이미 `/v2/{executor-project}`를 포함하면 project를 다시 추가하지 않고 `/v2` root인 경우에만 해당 executor project를 붙입니다. Quota의 `quota-sets/{target_project}`는 이 transport prefix와 별도이며 원래 명시 대상 프로젝트를 유지합니다.
 
 > **소유권 모델:** Afterglow는 share의 `metadata.union_project_id`로 소유 프로젝트를 추적합니다.
 > 단건 조회/변경 시 이 값이 호출자 프로젝트와 다르면 `404`(존재 은폐)를 반환합니다.

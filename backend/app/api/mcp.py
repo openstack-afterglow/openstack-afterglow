@@ -7,21 +7,25 @@ parse their own bodies so cross-origin requests are rejected before parsing.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.api.deps import get_os_conn, get_token_info
 from app.api.identity.mcp_access import _mark_transactional_audit, _require_browser_mutation
 from app.config import get_settings
 from app.database import get_session_factory
 from app.rate_limit import limiter
+from app.services.mcp_control_plane.authority import McpAuthorityError
 from app.services.mcp_control_plane.oauth import McpOAuthError, oauth_urls
 from app.services.mcp_control_plane.oauth_authority import (
     McpOAuthAuthorityError,
+    McpOAuthFailureReason,
     approve_consent_ticket,
     create_authorization_ticket,
     deny_consent_ticket,
@@ -38,6 +42,22 @@ auth_router = APIRouter()
 
 _OAUTH_NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 _MAX_PUBLIC_BODY = 64 * 1024
+_logger = logging.getLogger(__name__)
+
+
+def _log_token_rejection(reason: McpOAuthFailureReason) -> None:
+    _logger.warning("MCP OAuth request rejected", extra={"diagnostic_reason": reason.value})
+
+
+class OAuthConsentApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_scope: str = Field(default="current", pattern="^(current|selected|all)$")
+    project_ids: list[str] | None = None
+    access_level: str | None = Field(default=None, pattern="^(read|manage)$")
+    ongoing: StrictBool = False
+    # Project ID -> subset of read/create/update; implies the grant access level.
+    project_operations: dict[str, list[str]] | None = Field(default=None, max_length=200)
 
 
 def _require_enabled() -> None:
@@ -68,7 +88,11 @@ def _matches_metadata_path(path: str, url: str) -> bool:
 
 
 def _require_public_mcp_path(path: str) -> None:
-    if not _matches_metadata_path(path, _urls().resource):
+    try:
+        resource = _urls().resource
+    except McpOAuthError:
+        resource = None
+    if resource is None or not _matches_metadata_path(path, resource):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
 
@@ -111,19 +135,21 @@ async def _public_form(request: Request) -> dict[str, str]:
     _reject_public_origin(request)
     body = await request.body()
     if len(body) > _MAX_PUBLIC_BODY:
-        raise McpOAuthAuthorityError("request body is too large")
+        raise McpOAuthAuthorityError("request body is too large", reason=McpOAuthFailureReason.INVALID_SHAPE)
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
-        raise McpOAuthAuthorityError("request must use application/x-www-form-urlencoded")
+        raise McpOAuthAuthorityError(
+            "request must use application/x-www-form-urlencoded", reason=McpOAuthFailureReason.INVALID_SHAPE
+        )
     try:
         from urllib.parse import parse_qsl
 
         pairs = parse_qsl(body.decode("utf-8", "strict"), keep_blank_values=True, strict_parsing=True)
     except (UnicodeDecodeError, ValueError) as exc:
-        raise McpOAuthAuthorityError("request form is invalid") from exc
+        raise McpOAuthAuthorityError("request form is invalid", reason=McpOAuthFailureReason.INVALID_SHAPE) from exc
     values: dict[str, str] = {}
     for key, value in pairs:
         if key in values or len(key) > 128 or len(value) > 4096:
-            raise McpOAuthAuthorityError("request form is invalid")
+            raise McpOAuthAuthorityError("request form is invalid", reason=McpOAuthFailureReason.INVALID_SHAPE)
         values[key] = value
     return values
 
@@ -159,6 +185,12 @@ async def oauth_protected_resource_metadata(resource_path: str):
         },
         headers=_OAUTH_NO_STORE,
     )
+
+
+@root_router.get("/.well-known/oauth-protected-resource")
+async def oauth_root_protected_resource_metadata():
+    """RFC 9728 metadata location for a resource served at the origin root."""
+    return await oauth_protected_resource_metadata("")
 
 
 @root_router.get("/.well-known/oauth-authorization-server/{issuer_path:path}")
@@ -214,6 +246,12 @@ async def oauth_register_alias(mcp_path: str, request: Request):
     return await oauth_register(request)
 
 
+@root_router.post("/oauth/register")
+async def oauth_root_register_alias(request: Request):
+    _require_public_mcp_path("")
+    return await oauth_register(request)
+
+
 @router.get("/oauth/authorize")
 @limiter.limit("10/minute")
 async def oauth_authorize(request: Request):
@@ -246,6 +284,12 @@ async def oauth_authorize_alias(mcp_path: str, request: Request):
     return await oauth_authorize(request)
 
 
+@root_router.get("/oauth/authorize")
+async def oauth_root_authorize_alias(request: Request):
+    _require_public_mcp_path("")
+    return await oauth_authorize(request)
+
+
 @router.post("/oauth/token")
 @limiter.limit("30/minute")
 async def oauth_token(request: Request):
@@ -253,8 +297,10 @@ async def oauth_token(request: Request):
     try:
         form = await _public_form(request)
         if request.headers.get("authorization"):
+            _log_token_rejection(McpOAuthFailureReason.AUTHENTICATION_FAILED)
             return _oauth_authorization_error("public clients must not use HTTP Authorization")
         if "client_secret" in form:
+            _log_token_rejection(McpOAuthFailureReason.CLIENT_INVALID)
             return _oauth_error("public clients must not send client_secret", error="invalid_client")
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
@@ -271,16 +317,20 @@ async def oauth_token(request: Request):
             result = await refresh_tokens(
                 _session_factory(),
                 refresh_token=form.get("refresh_token", ""),
+                client_id=form.get("client_id"),
                 resource=form.get("resource"),
                 urls=_urls(),
                 scope=form.get("scope"),
             )
         else:
+            _log_token_rejection(McpOAuthFailureReason.INVALID_SHAPE)
             return _oauth_error("grant_type is unsupported", error="unsupported_grant_type")
     except HTTPException:
         raise
     except (McpOAuthAuthorityError, McpOAuthError) as exc:
-        return _oauth_error(str(exc), error="invalid_grant")
+        reason = exc.reason if isinstance(exc, McpOAuthAuthorityError) else McpOAuthFailureReason.AUTHORITY_REJECTED
+        _log_token_rejection(reason)
+        return _oauth_error("OAuth grant is invalid", error="invalid_grant")
     return JSONResponse(
         {
             "access_token": result.access_token,
@@ -296,6 +346,12 @@ async def oauth_token(request: Request):
 @root_router.post("/{mcp_path:path}/oauth/token")
 async def oauth_token_alias(mcp_path: str, request: Request):
     _require_public_mcp_path(mcp_path)
+    return await oauth_token(request)
+
+
+@root_router.post("/oauth/token")
+async def oauth_root_token_alias(request: Request):
+    _require_public_mcp_path("")
     return await oauth_token(request)
 
 
@@ -323,6 +379,12 @@ async def oauth_revoke_alias(mcp_path: str, request: Request):
     return await oauth_revoke(request)
 
 
+@root_router.post("/oauth/revoke", status_code=status.HTTP_200_OK)
+async def oauth_root_revoke_alias(request: Request):
+    _require_public_mcp_path("")
+    return await oauth_revoke(request)
+
+
 @auth_router.get("/mcp-oauth/consents/{ticket}")
 async def get_oauth_consent(ticket: str, token_info: dict = Depends(get_token_info)):
     _require_enabled()
@@ -332,6 +394,7 @@ async def get_oauth_consent(ticket: str, token_info: dict = Depends(get_token_in
             ticket=ticket,
             owner_user_id=token_info["user_id"],
             owner_project_id=token_info["project_id"],
+            rebind_project=True,
         )
     except McpOAuthAuthorityError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -342,6 +405,9 @@ async def get_oauth_consent(ticket: str, token_info: dict = Depends(get_token_in
             "redirect_uri": consent.redirect_uri,
             "scopes": consent.scopes,
             "grant_deadline": consent.grant_deadline.isoformat(),
+            "ongoing_supported": True,
+            "domain_id": token_info.get("domain_id"),
+            "domain_name": token_info.get("domain_name"),
         },
         headers=_OAUTH_NO_STORE,
     )
@@ -351,6 +417,7 @@ async def get_oauth_consent(ticket: str, token_info: dict = Depends(get_token_in
 async def approve_oauth_consent(
     ticket: str,
     request: Request,
+    body: OAuthConsentApproval | None = None,
     token_info: dict = Depends(get_token_info),
     conn=Depends(get_os_conn),
 ):
@@ -364,11 +431,19 @@ async def approve_oauth_consent(
             username=token_info.get("username", token_info["user_id"]),
             roles=token_info.get("roles", []),
             conn=conn,
+            project_scope=body.project_scope if body is not None else "current",
+            project_ids=body.project_ids if body is not None else None,
+            access_level=body.access_level if body is not None else None,
+            ongoing=body.ongoing if body is not None else False,
+            project_operations=body.project_operations if body is not None else None,
         )
-    except McpOAuthAuthorityError as exc:
+    except (McpOAuthAuthorityError, McpAuthorityError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     _mark_transactional_audit()
-    return JSONResponse({"redirect_uri": _redirect_with_code(result)}, headers=_OAUTH_NO_STORE)
+    return JSONResponse(
+        {"redirect_uri": _redirect_with_code(result), "effective_ongoing": result.effective_ongoing},
+        headers=_OAUTH_NO_STORE,
+    )
 
 
 @auth_router.post("/mcp-oauth/consents/{ticket}/deny")

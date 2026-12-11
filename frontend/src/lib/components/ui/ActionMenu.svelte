@@ -70,6 +70,8 @@
   function handleMenuFocusOut(event: FocusEvent) {
     const next = event.relatedTarget;
     if (next instanceof Node && (menuEl?.contains(next) || triggerEl?.contains(next))) return;
+    // A guided-tour popover focuses itself while highlighting a menu item; keep the menu open for that step.
+    if (next instanceof Element && next.closest('.driver-popover')) return;
     onclose();
   }
 
@@ -144,7 +146,7 @@
   <div
     bind:this={menuEl}
     id={menuId}
-    class="action-menu"
+    class="action-menu motion-pop"
     role="group"
     aria-label={t('actionMenu.options', { label })}
     style:left={pos ? `${pos.left}px` : '-9999px'}
@@ -159,8 +161,8 @@
 
 <style>
   .action-trigger {
-    width: 1.75rem;
-    height: 1.75rem;
+    width: var(--control-height);
+    height: var(--control-height);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -189,7 +191,7 @@
     background: var(--color-surface-raised);
     box-shadow: var(--shadow-popover);
   }
-  @media (pointer: coarse) {
+  @media (max-width: 767px), (pointer: coarse) {
     .action-trigger {
       width: 2.75rem;
       height: 2.75rem;

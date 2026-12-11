@@ -13,6 +13,7 @@ import httpx
 from app.models.storage import FileStorageDeleteDiagnostic, FileStorageInfo
 
 logger = logging.getLogger(__name__)
+INSTANCE_STORAGE_GRANT_PREFIX = "afterglow_share_grant_"
 
 
 class ManilaClient:
@@ -101,9 +102,13 @@ def _get_manila_endpoint(conn) -> str:
 
 
 def get_client(conn) -> ManilaClient:
-    # openstacksdk가 토큰을 재발급할 수 있으므로 원본 토큰/project_id 우선 사용
+    # URL scope belongs to the native token, not the independent logical workspace.
     token = getattr(conn, "_afterglow_token", None) or conn.auth_token
-    project_id = getattr(conn, "_afterglow_project_id", None) or conn.current_project_id
+    project_id = getattr(conn, "_afterglow_authenticated_project_id", None)
+    if project_id is None:
+        project_id = conn.current_project_id
+    if not isinstance(project_id, str) or not project_id.strip():
+        raise ValueError("Manila requests require an authenticated project scope")
     endpoint = _get_manila_endpoint(conn)
     logger.debug(
         f"Manila client: endpoint={endpoint}, project_id={project_id}, token_src={'original' if hasattr(conn, '_afterglow_token') else 'sdk'}"
@@ -415,7 +420,7 @@ def delete_security_service(conn, security_service_id: str) -> None:
     client.delete(f"security-services/{security_service_id}")
 
 
-def create_file_storage(
+def submit_file_storage(
     conn,
     name: str,
     size_gb: int,
@@ -423,7 +428,8 @@ def create_file_storage(
     share_type: str = "cephfstype",
     share_proto: str = "CEPHFS",
     metadata: dict | None = None,
-) -> FileStorageInfo:
+) -> dict:
+    """Submit one share CREATE and return its raw identity before any readiness polling."""
     client = get_client(conn)
     proto_upper = share_proto.upper()
     share_body: dict = {
@@ -474,7 +480,21 @@ def create_file_storage(
                 response=e.response,
             ) from e
         raise
+    return data
+
+
+def create_file_storage(
+    conn,
+    name: str,
+    size_gb: int,
+    share_network_id: str,
+    share_type: str = "cephfstype",
+    share_proto: str = "CEPHFS",
+    metadata: dict | None = None,
+) -> FileStorageInfo:
+    data = submit_file_storage(conn, name, size_gb, share_network_id, share_type, share_proto, metadata)
     file_storage_id = data["id"]
+    client = get_client(conn)
 
     # available 상태까지 폴링
     for _ in range(60):
@@ -661,12 +681,25 @@ def list_file_storages(
 
     def _fetch(params: dict) -> None:
         try:
-            data = client.get("shares/detail", params=params or None)["shares"]
-            for s in data:
-                fs = _parse_file_storage(s)
-                shares_by_id[fs.id] = fs
+            query = dict(params)
+            seen = set()
+            while True:
+                body = client.get("shares/detail", params=query or None)
+                data = body["shares"]
+                if not isinstance(data, list):
+                    raise RuntimeError("Manila inventory response is invalid")
+                for s in data:
+                    fs = _parse_file_storage(s)
+                    shares_by_id[fs.id] = fs
+                if not any(link.get("rel") == "next" for link in body.get("shares_links", [])):
+                    break
+                marker = data[-1].get("id") if data else None
+                if not marker or marker in seen:
+                    raise RuntimeError("Manila inventory pagination did not advance")
+                seen.add(marker)
+                query["marker"] = marker
         except httpx.HTTPStatusError as e:
-            if e.response.status_code == 400:
+            if e.response.status_code == 400 and not all_tenants:
                 logger.warning(f"Manila shares/detail 400 (파일 스토리지 없음으로 추정): {e}")
             else:
                 raise
@@ -751,7 +784,9 @@ def create_access_rule(
     access_to: str,
     access_level: str = "ro",  # "ro" | "rw"
     access_type: str = "cephx",  # "cephx" | "ip"
-    metadata: dict | None = None,  # NFS access rule 보안 메타데이터 (IP 타입에만 유효)
+    metadata: dict | None = None,
+    *,
+    wait_for_key: bool = True,
 ) -> dict:
     """
     접근 규칙 생성.
@@ -765,14 +800,15 @@ def create_access_rule(
         "access_to": access_to,
         "access_level": access_level,
     }
-    if metadata and access_type == "ip":
+    if metadata:
         allow_access["metadata"] = metadata
     body = {"allow_access": allow_access}
-    data = client.post(f"shares/{file_storage_id}/action", body)["access"]
+    # Provider errors may contain access keys; do not log response bodies.
+    data = client.post(f"shares/{file_storage_id}/action", body, log_errors=False)["access"]
 
     # access_key 조회 (CephX만 해당, IP 규칙은 없음)
-    access_key = ""
-    if access_type == "cephx":
+    access_key = data.get("access_key", "")
+    if access_type == "cephx" and wait_for_key:
         try:
             from app.config import get_settings as _get_settings
 
@@ -801,7 +837,7 @@ def create_access_rule(
 def revoke_access_rule(conn, file_storage_id: str, access_id: str) -> None:
     client = get_client(conn)
     body = {"deny_access": {"access_id": access_id}}
-    client.post(f"shares/{file_storage_id}/action", body)
+    client.post(f"shares/{file_storage_id}/action", body, log_errors=False)
 
 
 def rotate_cephx_access_rule(conn, file_storage_id: str, access_id: str) -> dict:
@@ -823,26 +859,32 @@ def rotate_cephx_access_rule(conn, file_storage_id: str, access_id: str) -> dict
     return create_access_rule(conn, file_storage_id, access_to, access_level, "cephx")
 
 
-def list_access_rules(conn, file_storage_id: str) -> list[dict]:
+def list_access_rules(conn, file_storage_id: str, *, strict: bool = False) -> list[dict]:
     client = get_client(conn)
-    # API v2.45+: use share-access-rules endpoint instead of action
+    # Manila 2.45+ share-access-rules uses the same `access_list` envelope as
+    # the legacy action, so a modern empty list is authoritative.
     data = client.get(f"share-access-rules?share_id={file_storage_id}")
-    rules = data.get("access_rules", [])
-    if rules:
-        return rules
-    # 일부 Manila 구성에서 share-access-rules가 빈 결과를 반환하는 경우 legacy action API fallback
+    rules = data.get("access_list")
+    if strict and (
+        not isinstance(rules, list) or any(not isinstance(rule, dict) or not rule.get("id") for rule in rules)
+    ):
+        raise ValueError("Manila access-rule list is incomplete")
+    return rules if isinstance(rules, list) else []
+
+
+def get_access_rule(conn, file_storage_id: str, access_id: str) -> dict | None:
+    """Read one modern Manila rule; only an authoritative HTTP 404 proves absence."""
+    client = get_client(conn)
     try:
-        data2 = client.post(f"shares/{file_storage_id}/action", {"os-list-access": {}}, log_errors=False)
-        legacy = data2.get("access_list", [])
-        if legacy:
-            logger.warning(
-                "share-access-rules returned empty; os-list-access fallback returned %d rules",
-                len(legacy),
-            )
-        return legacy
-    except Exception as e:
-        logger.debug("os-list-access fallback failed: %s", e)
-        return rules
+        data = client.get(f"share-access-rules/{access_id}")
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            return None
+        raise
+    rule = data.get("access")
+    if not isinstance(rule, dict) or rule.get("id") != access_id or rule.get("share_id") != file_storage_id:
+        raise ValueError("Manila exact access-rule response is incomplete or mismatched")
+    return rule
 
 
 def get_export_locations(conn, file_storage_id: str) -> list[str]:
@@ -899,7 +941,7 @@ def _get_access_key(client: ManilaClient, file_storage_id: str, access_id: str, 
     last_state = "?"
     for attempt in range(max_attempts):
         data = client.get(f"share-access-rules?share_id={file_storage_id}")
-        rules = data.get("access_rules", [])
+        rules = data.get("access_list", [])
         for rule in rules:
             if rule["id"] == access_id:
                 last_state = rule.get("state", "?")

@@ -1,8 +1,16 @@
 <script lang="ts">
   import { t } from '$lib/i18n/ns/account';
-  import { auth, logoutInProgress, setAuth } from '$lib/stores/auth';
+  import { t as tc } from '$lib/i18n/ns/common';
+  import { intlLocale } from '$lib/i18n/runtime.svelte';
+  import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
-  import { cloudShell } from '$lib/stores/cloudShell.svelte';
+  import ProjectSelector from '$lib/components/ProjectSelector.svelte';
+  import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+  import { createTableView } from '$lib/utils/tableView.svelte';
+  import { onDestroy } from 'svelte';
+  import { sessionScopeKey } from '$lib/utils/authSession';
 
   interface Project {
     id: string;
@@ -15,11 +23,30 @@
 
   let projects = $state<Project[]>([]);
   let loading = $state(true);
-  let switching = $state(false);
   let settingDefault = $state(false);
   let defaultProjectId = $state('');
   let error = $state('');
   let defaultMsg = $state('');
+  const uid = $props.id();
+  let search = $state('');
+  const view = createTableView<Project>({
+    locale: () => intlLocale(),
+    rows: () => projects,
+    search: () => search,
+    columns: () => [
+      { key: 'name', label: t('keypairs.name'), value: row => row.name },
+      { key: 'id', label: 'ID', value: row => row.id },
+      { key: 'description', label: t('profile.description'), value: row => row.description },
+      { key: 'active', label: t('projects.active'), value: row => row.id === $auth.projectId, format: value => value ? t('projects.active') : '—' },
+      { key: 'default', label: t('projects.default'), value: row => row.id === defaultProjectId, format: value => value ? t('projects.default') : '—' },
+    ],
+  });
+  let viewOwner = '';
+  const unsubscribeView = auth.subscribe(state => {
+    const next = sessionScopeKey(state);
+    if (viewOwner !== next) { viewOwner = next; search = ''; view.reset(); }
+  });
+  onDestroy(unsubscribeView);
 
   async function load() {
     loading = true;
@@ -38,47 +65,6 @@
     }
   }
 
-  async function selectProject(proj: Project) {
-    const currentToken = $auth.token;
-    if (!currentToken || switching) return;
-    if (proj.id === $auth.projectId) return;
-
-    switching = true;
-    await cloudShell.close('project-switch', { keepDock: false });
-    try {
-      const resp = await api.post<{
-        token: string;
-        refresh_token: string;
-        expires_at: string;
-        project_id: string;
-        project_name: string;
-        user_id: string;
-        username: string;
-        roles: string[];
-        is_system_admin: boolean;
-      }>('/api/v1/auth/token/project', { project_id: proj.id }, currentToken);
-
-      if ($logoutInProgress || !$auth.token) return;
-
-      setAuth({
-        token: resp.token,
-        refreshToken: resp.refresh_token,
-        accessExpiresAt: resp.expires_at
-          ? Math.floor(new Date(resp.expires_at).getTime() / 1000)
-          : null,
-        projectId: resp.project_id,
-        projectName: resp.project_name,
-        roles: resp.roles ?? [],
-        isSystemAdmin: !!resp.is_system_admin,
-      });
-
-      api.post('/api/v1/networks/ensure-default', {}, resp.token, resp.project_id).catch(() => {});
-    } catch (e) {
-      error = e instanceof ApiError ? t('projects.switchError', { error: e.message }) : t('projects.switchFailed');
-    } finally {
-      switching = false;
-    }
-  }
 
   async function setDefault(proj: Project) {
     if (!token || settingDefault) return;
@@ -115,8 +101,12 @@
   });
 </script>
 
-<div class="bg-surface-base border border-line rounded-xl p-5">
-  <h3 class="text-sm font-semibold text-ink-0 mb-4">{t('projects.title')}</h3>
+<div class="motion-fade bg-surface-base border border-line rounded-xl p-5">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 class="text-sm font-semibold text-ink-0">{t('projects.title')}</h2>
+    <div class="w-48"><ProjectSelector /></div>
+  </div>
+  {#if settingDefault}<LoadingState variant="inline" label={tc('state.processing')}  />{/if}
 
   {#if error}
     <div class="text-red-400 text-xs mb-2">{error}</div>
@@ -124,46 +114,37 @@
   {#if defaultMsg}
     <div class="text-green-400 text-xs mb-2">{defaultMsg}</div>
   {/if}
+  <RegexSearch id={`${uid}-search`} bind:value={search} />
+  <TableViewControls {view} class="" />
 
   {#if loading}
-    <div class="space-y-2">
-      {#each [1, 2] as _}
-        <div class="h-8 bg-surface-sunken rounded animate-pulse"></div>
-      {/each}
-    </div>
+    <LoadingState variant="section" label={tc('state.loading')}  />
   {:else if projects.length === 0}
     <div class="text-ink-2 text-xs text-center py-4">{t('projects.empty')}</div>
+  {:else if view.rows.length === 0}
+    <p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>
   {:else}
-    <div class="space-y-2">
-      {#each projects as proj (proj.id)}
+    <div class="divide-y divide-line">
+      {#each view.rows as proj (proj.id)}
         {@const isActive = $auth.projectId === proj.id}
         {@const isDefault = defaultProjectId === proj.id}
         <div
-          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg
-            {isActive ? 'bg-action-warm/10 border border-action-warm/30' : 'bg-surface-sunken/50 border border-transparent'}"
+          class="w-full flex flex-wrap items-center gap-3 px-3 py-3 {isActive ? 'bg-surface-selected' : ''}"
         >
-          <button
-            onclick={() => selectProject(proj)}
-            disabled={switching || isActive}
-            class="flex-1 min-w-0 text-left disabled:cursor-default"
-          >
-            <div class="text-sm font-medium truncate {isActive ? 'text-warm-text' : 'text-ink-0'}">{proj.name}</div>
+          <div class="flex-1 min-w-0 text-left">
+            <div class="text-sm font-medium truncate text-ink-0">{proj.name}</div>
+            <div class="break-all font-mono text-xs text-ink-2">{proj.id}</div>
             {#if proj.description}
               <div class="text-xs text-ink-2 truncate">{proj.description}</div>
             {/if}
-          </button>
+          </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
             {#if isDefault}
-              <span class="text-xs text-warm-text font-medium px-1.5 py-0.5 rounded bg-action-warm/10 border border-action-warm/25">{t('projects.default')}</span>
+              <span class="text-xs text-ink-2 font-medium">{t('projects.default')}</span>
             {/if}
             {#if isActive}
-              <span class="text-xs text-warm-text font-medium px-1.5 py-0.5 rounded bg-action-warm/15 border border-action-warm/30">{t('projects.active')}</span>
-            {:else if switching}
-              <svg class="w-3.5 h-3.5 text-ink-2 animate-spin" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-              </svg>
+              <span class="text-xs text-ink-0 font-medium">{t('projects.active')}</span>
             {/if}
             {#if isDefault}
               <button

@@ -18,7 +18,194 @@ from app.utils.log import is_sensitive, mask_str
 
 logger = logging.getLogger(__name__)
 
-ActionStatus = Literal["started", "success", "failed"]
+ActionStatus = Literal["started", "success", "failed", "observed"]
+
+# Account history is an intent feed, not the operator's request/interaction trace.
+# Both legacy bare operations and namespaced business/route-literal actions exist.
+# Native notifications echo state changes, not user intent. Chat content and
+# execution telemetry are also omitted; credential issuance/revocation remains.
+# Keep this positive vocabulary alongside new mutation producers; unknown actions
+# remain available in the unchanged admin audit APIs.
+_USER_MUTATION_OPERATIONS = (
+    "create",
+    "delete",
+    "update",
+    "attach",
+    "detach",
+    "start",
+    "stop",
+    "reboot",
+    "resize",
+    "confirm_resize",
+    "revert_resize",
+    "shelve",
+    "unshelve",
+    "suspend",
+    "resume",
+    "pause",
+    "unpause",
+    "rebuild",
+    "restore",
+    "revert",
+    "extend",
+    "rename",
+    "associate",
+    "disassociate",
+    "add_rule",
+    "remove_rule",
+    "add_interface",
+    "remove_interface",
+    "set_gateway",
+    "remove_gateway",
+    "attach_volume",
+    "detach_volume",
+    "attach_interface",
+    "detach_interface",
+    "update_security_groups",
+    "assign_floating_ip",
+    "release_floating_ip",
+    "set_admin_password",
+    "grant",
+    "revoke",
+    "grant_access",
+    "revoke_access",
+    "transfer_create",
+    "transfer_accept",
+    "transfer_delete",
+    "auto_snapshot_enable",
+    "auto_snapshot_disable",
+    "auto_backup_enable",
+    "auto_backup_disable",
+    "force_delete",
+    "bulk_delete",
+    "recover_delete",
+    "recover",
+    "remove",
+    "ensure_default",
+    "request",
+    "review",
+    "approve",
+    "reject",
+    "apply",
+    "bootstrap",
+    "set",
+    "clear",
+    "reset",
+    "project_create",
+    "account_unlock",
+    "admin_system_role_grant",
+    "admin_system_role_revoke",
+    "password_reset_email",
+    "password_creation_settle",
+    "bulk_start",
+    "bulk_stop",
+    "bulk_reboot",
+    "bulk_shelve",
+    "bulk_unshelve",
+    "set_admin_instance_password",
+    "start_admin_instance",
+    "stop_admin_instance",
+    "reboot_admin_instance",
+    "shelve_admin_instance",
+    "unshelve_admin_instance",
+    "attach_admin_instance_volume",
+    "detach_admin_instance_volume",
+    "update_admin_instance_volume",
+    "attach_admin_instance_interface",
+    "detach_admin_instance_interface",
+    "update_admin_instance_groups",
+    "assign_admin_instance_floating_ip",
+    "release_admin_instance_floating_ip",
+    "attach_admin_instance_storage",
+    "detach_admin_instance_storage",
+    "delete_admin_instance",
+    "extend_admin_instance_volume",
+    "roles",
+    "quotas",
+    "vpn-reserved-ranges",
+    "compute-pool",
+    "default",
+    "managers",
+    "reconcile",
+    "usage-schedule",
+    "usage-extension-policy",
+    "rotate-cephx",
+    "name",
+    "confirm-resize",
+    "revert-resize",
+    "live-migrate",
+    "cold-migrate",
+    "evacuate",
+    "abort",
+    "force-complete",
+    "security-groups",
+    "floating-ip",
+    "volumes",
+    "interfaces",
+    "storage-attachments",
+    "admin-password",
+    "flavor-compositions",
+    "async",
+    "bulk-action",
+    "build",
+    "force-delete",
+    "access-rules",
+    "service",
+    "relocate",
+    "recover-delete",
+    "bulk-delete",
+    "reset-status",
+    "transfer",
+    "accept",
+    "desired",
+    "frontend-visibility",
+    "usage-schedule-requirement",
+    "extra-specs",
+    "access",
+    "resolve",
+    "revoke-sessions",
+    "unlock-account",
+    "reset-email",
+    "sync-monitoring-sg",
+    "email",
+    "block-source",
+    "dockerfile",
+    "cancel",
+    "consume",
+    "publication",
+    "profiles",
+    "members",
+    "verification",
+    "properties",
+    "deactivate",
+    "reactivate",
+    "presets",
+    "configs",
+    "ensure-default",
+    "floating-ips",
+    "subnets",
+    "gateway",
+    "listeners",
+    "pools",
+    "health-monitor",
+    "rules",
+    "backfill-digest",
+    "namespace",
+    "restart",
+    "root",
+    "databases",
+    "users",
+    "backups",
+    "auto-backup",
+    "objects",
+    "directory",
+    "copy",
+    "move",
+    "upload",
+    "acl",
+)
+_USER_MUTATION_ACTION_PATTERN = r"^([a-z_]+\.)*(" + "|".join(_USER_MUTATION_OPERATIONS) + r")$"
+_USER_SESSION_ACTIONS = ("session_delete", "logout", "logout_all", "admin_revoke_sessions")
 
 _SECRET_ASSIGNMENT = re.compile(
     r"\b(password|passwd|secret|token|api[_-]?key|authorization)\s*([=:])\s*([^\s&;,]+)", re.I
@@ -32,7 +219,7 @@ def _mask_text(text: str) -> str:
 
 def service_for_resource(resource_type: str) -> str:
     """Map API resource types to their originating cloud service."""
-    if resource_type in {"instance", "keypair", "flavor"}:
+    if resource_type in {"instance", "keypair", "flavor", "hypervisor"}:
         return "nova"
     if resource_type == "image":
         return "glance"
@@ -96,6 +283,8 @@ async def record(
         _h.setdefault("statuses", set()).add(status)
         _h["recorded_status"] = status
         _h["logged"] = True
+        if user_id:
+            _h["actor"] = {"project_id": project_id, "user_id": user_id, "username": username}
     if not is_db_available():
         _warn_db_unavailable("ActivityLog skipped: db unavailable (engine=None or circuit breaker open)")
         return
@@ -105,6 +294,17 @@ async def record(
         return
     try:
         context = _audit_ctx.get() or {}
+        # HTTP/request provenance is server-owned and cannot be replaced by a
+        # business record's legacy "method" or other extra metadata.
+        metadata = {**(extra or {}), **context.get("metadata", {})}
+        request = context.get("request")
+        if request is not None:
+            route = getattr(request.scope.get("route"), "path", None)
+            if isinstance(route, str):
+                metadata["route"] = route
+        if context.get("started") is not None:
+            metadata["duration_ms"] = round((time.perf_counter() - context["started"]) * 1000, 3)
+            metadata.setdefault("stage", "request")
         async with factory() as session:
             row = ActivityLog(
                 project_id=project_id,
@@ -116,7 +316,7 @@ async def record(
                 action=action,
                 status=status,
                 error_message=_mask_text(error_message) if error_message else None,
-                extra=_mask_extra(extra) if extra is not None else None,
+                extra=_mask_extra(metadata) if metadata else None,
                 request_id=(request_id if request_id is not None else context.get("request_id")),
                 service=(
                     service if service is not None else context.get("service") or service_for_resource(resource_type)
@@ -128,12 +328,8 @@ async def record(
             session.add(row)
             await session.commit()
     except Exception:
-        logger.warning(
-            "activity_log 기록 실패 (action=%s resource_type=%s)",
-            action,
-            resource_type,
-            exc_info=True,
-        )
+        # Database exceptions can embed bound JSON values; do not log them.
+        logger.warning("activity_log write failed (action=%s resource_type=%s)", action, resource_type)
 
 
 def _mask_extra(extra: dict) -> dict:
@@ -194,14 +390,30 @@ async def list_for_user(
     resource_type: str | None = None,
     action: str | None = None,
 ) -> list[dict]:
-    """account 페이지용. 본인 활동만 (cross-project)."""
+    """Account intent history across projects; filter before applying the cursor/limit."""
     if not is_db_available():
         return []
     factory = get_session_factory()
     if factory is None:
         return []
     async with factory() as session:
-        conds = [ActivityLog.user_id == user_id]
+        conds = [
+            ActivityLog.user_id == user_id,
+            or_(ActivityLog.source == "afterglow", ActivityLog.source.is_(None)),
+            or_(
+                and_(
+                    ActivityLog.resource_type.not_in(("request", "ui", "experience", "unknown", "auth")),
+                    or_(
+                        ~ActivityLog.resource_type.startswith("chat_", autoescape=True),
+                        ActivityLog.resource_type.in_(
+                            ("chat_api_key", "chat_service_key", "chat_domain_pool", "chat_git_credential")
+                        ),
+                    ),
+                    ActivityLog.action.regexp_match(_USER_MUTATION_ACTION_PATTERN),
+                ),
+                and_(ActivityLog.resource_type == "auth", ActivityLog.action.in_(_USER_SESSION_ACTIONS)),
+            ),
+        ]
         if before_id is not None:
             conds.append(ActivityLog.id < before_id)
         if resource_type:
@@ -292,9 +504,50 @@ def _event_factory():
     return factory
 
 
+async def record_interactions(*, actor: dict, events: list[dict]) -> None:
+    """Persist a validated browser batch atomically; never claim a dropped batch."""
+    factory = _event_factory()
+    async with factory() as session:
+        for event in events:
+            session.add(
+                ActivityLog(
+                    project_id=actor.get("project_id", ""),
+                    user_id=actor.get("user_id", ""),
+                    username=actor.get("username", ""),
+                    resource_type="ui",
+                    action=f"ui.{event['kind']}",
+                    status="observed",
+                    service="afterglow",
+                    source="browser",
+                    page=event["page"],
+                    extra={
+                        key: event[key]
+                        for key in ("control", "ordinal", "destination", "interaction_id")
+                        if key in event
+                    },
+                )
+            )
+        await session.commit()
+
+
+async def record_request_observations(observations: list[dict]) -> None:
+    """One best-effort transaction for a bounded request's structural evidence."""
+    if not observations:
+        return
+    try:
+        factory = _event_factory()
+        async with factory() as session:
+            for observation in observations[:67]:
+                session.add(ActivityLog(**observation))
+            await session.commit()
+    except Exception:
+        _warn_db_unavailable("Activity request observations skipped: store unavailable")
+
+
 def _event_conditions(
     *,
     project_id: str | None = None,
+    project_ids: frozenset[str] | None = None,
     user_id: str | None = None,
     username: str | None = None,
     resource_id: str | None = None,
@@ -304,12 +557,15 @@ def _event_conditions(
     service: str | None = None,
     source: str | None = None,
     request_id: str | None = None,
+    interaction_id: str | None = None,
     page: str | None = None,
     from_at: datetime | None = None,
     to_at: datetime | None = None,
     before_id: int | None = None,
 ) -> list:
     conditions = []
+    if project_ids is not None:
+        conditions.append(ActivityLog.project_id.in_(tuple(sorted(project_ids))))
     for column, value in (
         (ActivityLog.project_id, project_id),
         (ActivityLog.user_id, user_id),
@@ -328,6 +584,8 @@ def _event_conditions(
         conditions.append(or_(ActivityLog.source == "afterglow", ActivityLog.source.is_(None)))
     elif source is not None:
         conditions.append(ActivityLog.source == source)
+    if interaction_id is not None:
+        conditions.append(ActivityLog.extra["interaction_id"].as_string() == interaction_id)
     if from_at is not None:
         conditions.append(ActivityLog.created_at >= from_at.astimezone(UTC).replace(tzinfo=None))
     if to_at is not None:
@@ -344,7 +602,7 @@ async def list_events(*, limit: int = 50, **filters) -> list[dict]:
     async with factory() as session:
         stmt = select(ActivityLog).where(*conditions).order_by(desc(ActivityLog.id)).limit(limit)
         rows = (await session.execute(stmt)).scalars().all()
-        return [_row_to_dict(row) for row in rows]
+        return [_event_to_dict(row) for row in rows]
 
 
 async def get_event(event_id: int) -> dict | None:
@@ -352,7 +610,7 @@ async def get_event(event_id: int) -> dict | None:
     factory = _event_factory()
     async with factory() as session:
         row = await session.get(ActivityLog, event_id)
-        return _row_to_dict(row) if row is not None else None
+        return _event_to_dict(row) if row is not None else None
 
 
 async def event_stats(**filters) -> dict:
@@ -367,6 +625,7 @@ async def event_stats(**filters) -> dict:
                     func.count(case((ActivityLog.status == "success", 1))),
                     func.count(case((ActivityLog.status == "failed", 1))),
                     func.count(case((ActivityLog.status == "started", 1))),
+                    func.count(case((ActivityLog.status == "observed", 1))),
                 ).where(*conditions)
             )
         ).one()
@@ -391,18 +650,24 @@ async def event_stats(**filters) -> dict:
                 {"key": key if key is not None else "unknown", "total": total, "failed": failed}
                 for key, total, failed in (await session.execute(stmt)).all()
             ]
-    return dict(zip(("total", "success", "failed", "started"), counts, strict=True)) | groups
+    result = dict(zip(("total", "success", "failed", "started", "observed"), counts, strict=True)) | groups
+    if not result["observed"]:
+        result.pop("observed")
+    return result
 
 
 async def list_user_management_events(
     *,
     limit: int = 50,
     before_id: int | None = None,
+    user_ids: list[str] | None = None,
 ) -> list[dict]:
     """관리자용. resource_type='user' 이벤트를 cross-project로 시간 역순 조회.
 
     사용자 생성·수정·삭제 변경 로그 카드에 사용.
     """
+    if user_ids == []:
+        return []
     if not is_db_available():
         return []
     factory = get_session_factory()
@@ -410,6 +675,9 @@ async def list_user_management_events(
         return []
     async with factory() as session:
         conds = [ActivityLog.resource_type == "user"]
+        if user_ids is not None:
+            # The event subject is resource_id, not the administrator actor.
+            conds.append(ActivityLog.resource_id.in_(user_ids))
         if before_id is not None:
             conds.append(ActivityLog.id < before_id)
         stmt = select(ActivityLog).where(and_(*conds)).order_by(desc(ActivityLog.id)).limit(limit)
@@ -441,3 +709,82 @@ def _row_to_dict(r: ActivityLog) -> dict:
         "http_status": r.http_status,
         "extra": r.extra,
     }
+
+
+def _event_to_dict(row: ActivityLog) -> dict:
+    """Admin detail is an allowlisted structural view, not an arbitrary JSON dump."""
+    from app.services.interaction_policy import canonical_page, interaction_id
+
+    result = _row_to_dict(row)
+    safe = {}
+    extra = row.extra if isinstance(row.extra, dict) else {}
+    for key in ("stage", "error_type", "error_code", "severity", "function"):
+        value = extra.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value):
+            safe[key] = value
+    value = extra.get("method")
+    if isinstance(value, str) and value in {
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "HEAD",
+        "OPTIONS",
+        "TRACE",
+        "CONNECT",
+        "OTHER",
+    }:
+        safe["method"] = value
+    value = extra.get("auth_method")
+    if isinstance(value, str) and value in {"password", "federated"}:
+        safe["auth_method"] = value
+    value = extra.get("error_code")
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 999999:
+        safe["error_code"] = value
+    value = extra.get("logger")
+    if isinstance(value, str) and re.fullmatch(r"app\.[A-Za-z0-9_.]{1,100}", value):
+        safe["logger"] = value
+    value = extra.get("line")
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 10000000:
+        safe["line"] = value
+    route = extra.get("route")
+    if route == "<unmatched>" or (
+        isinstance(route, str)
+        and route.startswith("/")
+        and len(route) <= 255
+        and re.fullmatch(r"/[A-Za-z0-9_/{}:.-]*", route)
+    ):
+        safe["route"] = route
+    value = interaction_id(extra.get("interaction_id"))
+    if value is not None:
+        safe["interaction_id"] = value
+    value = extra.get("duration_ms")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 86400000:
+        safe["duration_ms"] = value
+    value = extra.get("ordinal")
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 10000:
+        safe["ordinal"] = value
+    value = extra.get("control")
+    if isinstance(value, str) and value in {
+        "button",
+        "link",
+        "form",
+        "summary",
+        "combobox",
+        "checkbox",
+        "switch",
+        "option",
+        "other",
+    }:
+        safe["control"] = value
+    value = extra.get("destination")
+    if value == "external":
+        safe["destination"] = value
+    elif isinstance(value, str):
+        try:
+            safe["destination"] = canonical_page(value)
+        except ValueError:
+            pass
+    result["extra"] = safe or None
+    return result

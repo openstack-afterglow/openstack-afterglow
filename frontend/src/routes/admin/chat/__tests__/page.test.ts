@@ -6,6 +6,10 @@ import {
   within,
 } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writable } from "svelte/store";
+import { t } from '$lib/i18n/ns/admin-chat';
+import { t as nativeT } from '$lib/i18n/ns/native-providers';
+import { t as commonT } from '$lib/i18n/ns/common';
 
 const mocks = vi.hoisted(() => {
   class ApiError extends Error {
@@ -38,6 +42,13 @@ vi.mock("$lib/stores/auth", () => ({
       return () => mocks.authListeners.delete(run);
     },
   },
+  authReady: writable(true),
+  projectSwitching: writable(false),
+}));
+// Personal extension permissions are unrelated to these admin flows; do not consume API fixtures.
+vi.mock("$lib/stores/servicePermissions", () => ({
+  serviceCapabilities: writable<(leaf: string) => boolean>(() => false),
+  projectPermissions: writable({ permissions: null, loading: false, error: "" }),
 }));
 vi.mock("$lib/api/client", () => ({
   api: {
@@ -65,6 +76,7 @@ function setAuthScope(token: string, projectId: string) {
   for (const listener of mocks.authListeners) listener(mocks.authScope);
 }
 
+import { authReady, projectSwitching } from "$lib/stores/auth";
 import ModelPage from "../models/+page.svelte";
 import ProviderPage from "../+page.svelte";
 import ToolPage from "../tools/+page.svelte";
@@ -79,9 +91,11 @@ const provider = {
   has_api_key: true,
   has_billing_admin_key: false,
   billing_capability: "openai_admin_usage" as const,
-  models_dev_provider_id: "openai",
+  provider_family: "native",
   is_active: true,
   margin_multiplier: 1,
+  // Every account-native provider DTO carries its endpoint policy (NOT NULL, default 'priority').
+  selection_policy: "priority" as const,
 };
 
 const billingPeriods = { daily: "1", weekly: "2", monthly: "3", total: "4" };
@@ -144,6 +158,28 @@ const claudeSubscriptionProvider = {
   auth_status: "disconnected" as const,
   auth_expires_at: null,
 };
+function subscriptionAccount(endpoint: typeof chatgptProvider | typeof claudeSubscriptionProvider) {
+  return {
+    id: 11, provider_id: endpoint.id, name: "Team subscription", is_active: true,
+    priority: 0, weight: 1, allowed_model_ids: null, allowed_capabilities: null, quota_group: null,
+    credentials: [{
+      id: 17, account_id: 11, name: "Team credential", auth_mode: endpoint.auth_mode,
+      generation: 0, is_active: true, priority: 0, weight: 1,
+      api_key_configured: false, api_key_source: null, api_key_env: null,
+      subscription_status: "disconnected", subscription_expires_at: null,
+      expires_at: null, cooldown_until: null, allowed_model_ids: null, allowed_capabilities: null,
+    }],
+  };
+}
+
+function loadSubscriptionEndpoint(endpoint: typeof chatgptProvider | typeof claudeSubscriptionProvider) {
+  get.mockImplementation((path: string) => {
+    if (path === "/api/v1/chat/admin/providers") return Promise.resolve([endpoint]);
+    if (path === `/api/v1/chat/admin/providers/${endpoint.id}/accounts`) return Promise.resolve([subscriptionAccount(endpoint)]);
+    return Promise.resolve([]);
+  });
+}
+
 const models = [
   {
     id: 10,
@@ -157,9 +193,10 @@ const models = [
     output_price_per_million: "8",
     effective_input_price_per_million: "2",
     effective_output_price_per_million: "8",
-    effective_price_source: "models.dev",
-    models_dev_model_id: "openai/gpt-test",
-    price_source: "models.dev",
+    effective_price_source: "manual",
+    provider_family: "native",
+    price_origin: "manual",
+    price_source: "manual",
   },
   {
     id: 11,
@@ -173,6 +210,8 @@ const models = [
     output_price_per_million: "9",
     models_dev_model_id: null,
     price_source: "manual",
+    provider_family: "native",
+    price_origin: "manual",
     effective_input_price_per_million: "3",
     effective_output_price_per_million: "9",
     effective_price_source: "manual",
@@ -189,8 +228,9 @@ const models = [
     output_price_per_million: null,
     effective_input_price_per_million: "5.000000",
     effective_output_price_per_million: "22.500000",
-    effective_price_source: "litellm",
-    models_dev_model_id: null,
+    effective_price_source: "native_catalog",
+    provider_family: "native",
+    price_origin: "native_catalog",
     price_source: null,
   },
 ];
@@ -219,18 +259,322 @@ function discoveryResponse(providerId: number, candidates: { id: string; display
   };
 }
 
+async function openModelCreation() {
+  const button = await screen.findByRole('button', { name: '+ 모델 추가' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  await fireEvent.click(button);
+  return screen.findByRole('dialog', { name: '+ 모델 추가' });
+}
+
 describe("admin chat model pricing", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mocks.authListeners.clear();
     mocks.authScope = { token: "token", projectId: "project", isSystemAdmin: true };
+    authReady.set(true);
+    projectSwitching.set(false);
     queueInitialLoads();
+  });
+
+  it("saves ordered tier chains and role defaults", async () => {
+    const stored = {
+      tiers: { exp: [], slow: [], default: [11], smol: [] },
+      role_defaults: { search: null, image: null, tts: null, stt: null, realtime: null, embedding: null, decision: null },
+    };
+    get.mockImplementation((path: string) => {
+      if (path === "/api/v1/chat/admin/providers") return Promise.resolve(provider ? [provider] : []);
+      if (path === "/api/v1/chat/admin/models") return Promise.resolve(models);
+      if (path === "/api/v1/chat/admin/models/title") return Promise.resolve({ model_id: null });
+      if (path === "/api/v1/chat/admin/model-tiers") return Promise.resolve(stored);
+      return Promise.resolve([]);
+    });
+    put.mockResolvedValue(undefined);
+    render(ModelPage);
+    await screen.findAllByText("Test");
+    const addLabel = t("configuration.modelTierAddLabel", { tier: t("configuration.modelTier.default") });
+    await fireEvent.click(await screen.findByRole("button", { name: addLabel }));
+    await fireEvent.change(await screen.findByRole("combobox", { name: addLabel }), { target: { value: "10" } });
+    await fireEvent.click(screen.getByRole("button", { name: t("configuration.modelTierMoveUp", { model: "Test", tier: t("configuration.modelTier.default") }) }));
+    await fireEvent.click(screen.getByRole("button", { name: t("configuration.saveModelTiers") }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(
+      "/api/v1/chat/admin/model-tiers",
+      { tiers: { exp: [], slow: [], default: [10, 11], smol: [] }, role_defaults: stored.role_defaults },
+      "token",
+      "project",
+    ));
+  });
+
+  it('keeps creation unmounted until requested and cancels without lookup or writes', async () => {
+    render(ModelPage);
+    await screen.findByText('Test');
+    expect(screen.queryByLabelText('조회 프로바이더')).toBeNull();
+    expect(screen.queryByPlaceholderText('모델명 (예: gpt-4o)')).toBeNull();
+    expect(screen.queryByTestId('model-create-cache-prices')).toBeNull();
+    const dialog = await openModelCreation();
+    expect(within(dialog).getByRole('combobox', { name: '조회 프로바이더' })).toBeTruthy();
+    expect(within(dialog).queryByPlaceholderText('모델명 (예: gpt-4o)')).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    await fireEvent.click(within(dialog).getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'not-created' } });
+    await fireEvent.click(within(dialog).getAllByRole('button', { name: '닫기' }).at(-1)!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    expect(get.mock.calls.some(([path]) => String(path).endsWith('/available-models'))).toBe(false);
+    await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    expect((screen.getByPlaceholderText('모델명 (예: gpt-4o)') as HTMLInputElement).value).toBe('');
+  });
+
+  it('preserves a manual draft on known rejection and blocks duplicate submit and close while pending', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    post.mockRejectedValueOnce(new ApiError('untrusted response detail', 422)).mockReturnValueOnce(pending.promise);
+    render(ModelPage);
+    const dialog = await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    const name = within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)') as HTMLInputElement;
+    await fireEvent.input(name, { target: { value: 'manual-id' } });
+    await fireEvent.input(within(dialog).getByPlaceholderText('표시 이름 (선택)'), { target: { value: 'My model' } });
+    await fireEvent.input(within(dialog).getByPlaceholderText('입력 가격 (USD / 1M tokens)'), { target: { value: '0' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '+ 모델 추가' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: '+ 모델 추가' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(name.value).toBe('manual-id');
+    expect((within(dialog).getByPlaceholderText('입력 가격 (USD / 1M tokens)') as HTMLInputElement).value).toBe('0');
+    expect(screen.queryByText('untrusted response detail')).toBeNull();
+    await fireEvent.click(within(dialog).getByRole('button', { name: '+ 모델 추가' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(name.disabled).toBe(true);
+    expect((within(dialog).getByRole('button', { name: '닫기' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(dialog).getByRole('combobox', { name: '조회 프로바이더' }) as HTMLSelectElement).disabled).toBe(true);
+    await fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    pending.resolve({});
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(post.mock.calls[1][1]).toMatchObject({ model_name: 'manual-id', display_name: 'My model', input_price_per_million: '0', output_price_per_million: null });
+  });
+
+  it('resets drafts on method and provider changes without leaking late discovery', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider, { ...provider, id: 2, name: 'Other provider' }]);
+      if (path.endsWith('/1/available-models')) return pending.promise;
+      return Promise.resolve([]);
+    });
+    render(ModelPage);
+    const dialog = await openModelCreation();
+    const providerSelect = within(dialog).getByRole('combobox', { name: '조회 프로바이더' });
+    await fireEvent.change(providerSelect, { target: { value: '1' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '모델 불러오기' }));
+    await fireEvent.click(within(dialog).getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'draft-a' } });
+    pending.resolve(discoveryResponse(1, [{ id: 'late-candidate' }]));
+    await Promise.resolve();
+    expect(within(dialog).queryByText('late-candidate')).toBeNull();
+    await fireEvent.change(providerSelect, { target: { value: '2' } });
+    expect((within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)') as HTMLInputElement).value).toBe('');
+    await fireEvent.input(within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'draft-b' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '프로바이더에서 찾기' }));
+    expect(within(dialog).queryByPlaceholderText('모델명 (예: gpt-4o)')).toBeNull();
+    await fireEvent.click(within(dialog).getByRole('button', { name: '직접 입력' }));
+    expect((within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)') as HTMLInputElement).value).toBe('');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('fences a late lookup after provider ABA and dialog close/reopen', async () => {
+    const old = Promise.withResolvers<unknown>();
+    const fresh = Promise.withResolvers<unknown>();
+    let requests = 0;
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider, { ...provider, id: 2, name: 'Other provider' }]);
+      if (path.endsWith('/1/available-models')) return ++requests === 1 ? old.promise : fresh.promise;
+      return Promise.resolve([]);
+    });
+    render(ModelPage);
+    const firstDialog = await openModelCreation();
+    await fireEvent.change(screen.getByLabelText('조회 프로바이더'), { target: { value: '1' } });
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    await fireEvent.change(screen.getByLabelText('조회 프로바이더'), { target: { value: '2' } });
+    await fireEvent.change(screen.getByLabelText('조회 프로바이더'), { target: { value: '1' } });
+    await fireEvent.click(within(firstDialog).getAllByRole('button', { name: '닫기' }).at(-1)!);
+    await openModelCreation();
+    await fireEvent.change(screen.getByLabelText('조회 프로바이더'), { target: { value: '1' } });
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    old.resolve(discoveryResponse(1, [{ id: 'obsolete' }]));
+    await Promise.resolve();
+    expect(screen.queryByText('obsolete')).toBeNull();
+    expect(screen.getByText('모델 목록을 불러오는 중…')).toBeTruthy();
+    fresh.resolve(discoveryResponse(1, [{ id: 'fresh' }]));
+    expect(await screen.findByRole('checkbox', { name: 'fresh' })).toBeTruthy();
+  });
+
+  it('does not replay an uncertain registration while allowing only known failed items to retry', async () => {
+    let rejected = 0;
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider]);
+      if (path.endsWith('/available-models')) return Promise.resolve(discoveryResponse(1, [{ id: 'uncertain', purpose: 'chat' }, { id: 'rejected', purpose: 'chat' }]));
+      return Promise.resolve([]);
+    });
+    post.mockImplementation((_path: string, body: { model_name: string }) => body.model_name === 'uncertain'
+      ? Promise.reject(new Error('secret transport detail'))
+      : ++rejected === 1 ? Promise.reject(new ApiError('invalid', 422)) : Promise.resolve({}));
+    render(ModelPage);
+    await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    await screen.findByRole('checkbox', { name: 'uncertain' });
+    await fireEvent.click(screen.getByRole('button', { name: '전체 선택' }));
+    await fireEvent.click(screen.getByRole('button', { name: '선택 모델 검토' }));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    await fireEvent.click(screen.getByRole('button', { name: '비활성으로 저장' }));
+    await screen.findByText('등록 실패 · 이 모델만 재시도');
+    expect(screen.getByText(/등록 결과를 확인할 수 없습니다/)).toBeTruthy();
+    expect(screen.queryByText('secret transport detail')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: '비활성으로 저장' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(post.mock.calls.map(([, body]) => body.model_name)).toEqual(['uncertain', 'rejected', 'rejected']);
+    await waitFor(() => expect((screen.getByRole('button', { name: '비활성으로 저장' }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('discards a pending manual completion after same-token scope ABA without clearing a new draft', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    post.mockReturnValue(pending.promise);
+    render(ModelPage);
+    await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(screen.getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'old-draft' } });
+    await fireEvent.click(within(screen.getByRole('dialog', { name: '+ 모델 추가' })).getByRole('button', { name: '+ 모델 추가' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    setAuthScope('other-token', 'other-project');
+    setAuthScope('token', 'project');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(screen.getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'new-draft' } });
+    pending.resolve({});
+    await Promise.resolve();
+    expect((screen.getByPlaceholderText('모델명 (예: gpt-4o)') as HTMLInputElement).value).toBe('new-draft');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('cancels a selected-item review inside the same dialog without registering anything', async () => {
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider]);
+      if (path.endsWith('/available-models')) return Promise.resolve(discoveryResponse(1, [{ id: 'chosen', purpose: 'chat' }, { id: 'not-chosen', purpose: 'chat' }]));
+      return Promise.resolve([]);
+    });
+    render(ModelPage);
+    const dialog = await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    await fireEvent.click(await screen.findByRole('checkbox', { name: 'chosen' }));
+    await fireEvent.click(screen.getByRole('button', { name: '선택 모델 검토' }));
+    expect(screen.getAllByRole('dialog')).toEqual([dialog]);
+    expect(within(screen.getByTestId('model-registration-review')).queryByText('not-chosen')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect((screen.getByRole('checkbox', { name: 'chosen' }) as HTMLInputElement).checked).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getAllByRole('button', { name: '닫기' }).at(-1)!);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('blocks manual write replay after a transport-unknown result and keeps the draft visible', async () => {
+    post.mockRejectedValue(new Error('secret provider detail'));
+    render(ModelPage);
+    const dialog = await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(screen.getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'uncertain-manual' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '+ 모델 추가' }));
+    await screen.findByText(/등록 결과를 확인할 수 없습니다/);
+    expect((within(dialog).getByRole('button', { name: '+ 모델 추가' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(dialog).getByPlaceholderText('모델명 (예: gpt-4o)') as HTMLInputElement).value).toBe('uncertain-manual');
+    expect(screen.queryByText('secret provider detail')).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains unknown-write holds across close/reopen and only reconciles a freshly observed model', async () => {
+    let inventory: Record<string, unknown>[] = [];
+    let inventoryReads = 0;
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider]);
+      if (path === '/api/v1/chat/admin/models') { inventoryReads++; return Promise.resolve(inventory); }
+      if (path.endsWith('/available-models')) return Promise.resolve(discoveryResponse(1, [{ id: 'uncertain-manual', purpose: 'chat' }]));
+      return Promise.resolve([]);
+    });
+    post.mockRejectedValue(new Error('response lost after possible commit'));
+    render(ModelPage);
+    const dialog = await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(screen.getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'uncertain-manual' } });
+    await fireEvent.click(within(dialog).getByRole('button', { name: '+ 모델 추가' }));
+    await screen.findByText(/등록 결과를 확인할 수 없습니다/);
+    await fireEvent.click(within(dialog).getAllByRole('button', { name: '닫기' }).at(-1)!);
+    const beforeReopen = inventoryReads;
+    const reopened = await openModelCreation();
+    expect(inventoryReads).toBeGreaterThan(beforeReopen);
+    expect(within(reopened).getByText(/등록 결과를 확인할 수 없습니다/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    await screen.findByTestId('discovery-provenance');
+    expect(screen.queryByRole('checkbox', { name: 'uncertain-manual' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+    await fireEvent.input(screen.getByPlaceholderText('모델명 (예: gpt-4o)'), { target: { value: 'uncertain-manual' } });
+    expect((within(reopened).getByRole('button', { name: '+ 모델 추가' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(post).toHaveBeenCalledTimes(1);
+    await fireEvent.click(within(reopened).getAllByRole('button', { name: '닫기' }).at(-1)!);
+    inventory = [{ ...models[0], model_name: 'uncertain-manual', api_model_name: 'uncertain-manual', display_name: 'Reconciled model' }];
+    const confirmed = await openModelCreation();
+    expect(within(confirmed).queryByText(/등록 결과를 확인할 수 없습니다/)).toBeNull();
+    await fireEvent.click(within(confirmed).getAllByRole('button', { name: '닫기' }).at(-1)!);
+    expect(screen.getByRole('checkbox', { name: 'Reconciled model 선택' })).toBeTruthy();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replay an unknown effective target through another renamed discovery item', async () => {
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider]);
+      if (path.endsWith('/available-models')) return Promise.resolve(discoveryResponse(1, [{ id: 'first-alias', purpose: 'chat' }, { id: 'second-alias', purpose: 'chat' }]));
+      return Promise.resolve([]);
+    });
+    post.mockRejectedValue(new Error('response lost after possible commit'));
+    render(ModelPage);
+    await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    await screen.findByRole('checkbox', { name: 'first-alias' });
+    await fireEvent.click(screen.getByRole('button', { name: '전체 선택' }));
+    await fireEvent.click(screen.getByRole('button', { name: '선택 모델 검토' }));
+    for (const input of screen.getAllByLabelText('모델명 (예: gpt-4o)')) {
+      await fireEvent.input(input, { target: { value: ' same-effective-target ' } });
+    }
+    await fireEvent.click(screen.getByRole('button', { name: '비활성으로 저장' }));
+    await waitFor(() => expect(screen.getAllByText(/등록 결과를 확인할 수 없습니다/)).toHaveLength(2));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][1].model_name).toBe('same-effective-target');
+    expect((screen.getByRole('button', { name: '비활성으로 저장' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it.each(['actor', 'unmount'])('discards a late lookup after %s changes', async (reason) => {
+    const pending = Promise.withResolvers<unknown>();
+    get.mockImplementation((path: string) => {
+      if (path === '/api/v1/chat/admin/providers') return Promise.resolve([provider]);
+      if (path.endsWith('/available-models')) return pending.promise;
+      return Promise.resolve([]);
+    });
+    const view = render(ModelPage);
+    await openModelCreation();
+    await fireEvent.click(screen.getByRole('button', { name: '모델 불러오기' }));
+    if (reason === 'unmount') view.unmount();
+    else {
+      mocks.authScope = Object.assign({}, mocks.authScope, { userId: 'different-human' });
+      for (const listener of mocks.authListeners) listener(mocks.authScope);
+    }
+    pending.resolve(discoveryResponse(1, [{ id: 'discarded-candidate' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('discarded-candidate')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it("renders price values and their source", async () => {
     render(ModelPage);
-    await screen.findByText("models.dev");
-    expect(screen.getByText("수동")).toBeTruthy();
+    await screen.findByText(nativeT('price.nativeCatalog'));
+    expect(screen.getAllByText(nativeT('price.manual'))).toHaveLength(2);
     expect(screen.getByText(/입력 2 · 출력 8 USD/)).toBeTruthy();
     expect(screen.getByText(/입력 5 · 출력 22\.5 USD/)).toBeTruthy();
   });
@@ -414,7 +758,15 @@ describe("admin chat model pricing", () => {
 
   it("isolates MCP, skills, and custom HTTP tools on the tool settings route", async () => {
     render(ToolPage);
-    expect(await screen.findByText("원격 MCP 서버")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "MCP 연결" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "원격 MCP 서버" })).toBeNull();
+    await fireEvent.click(screen.getByRole("tab", { name: "관리" }));
+    expect(
+      within(screen.getByRole("tabpanel", { name: "관리" })).getByRole(
+        "heading",
+        { name: "원격 MCP 서버" },
+      ),
+    ).toBeTruthy();
     expect(screen.getByText("커스텀 HTTP 툴")).toBeTruthy();
     expect(screen.getByText("스킬")).toBeTruthy();
     expect(screen.queryByText("LLM 프로바이더")).toBeNull();
@@ -443,367 +795,150 @@ describe("admin chat model pricing", () => {
     );
   });
 
-  it("preselects an exact catalog match but preserves manual prices", async () => {
+  it.each(["manual", "discovery"])("registers through %s without fetching or importing models.dev prices", async (method) => {
     get.mockImplementation((path: string) => {
-      if (
-        path.startsWith(
-          "/api/v1/chat/admin/models/pricing/models-dev/providers?",
-        )
-      )
-        return Promise.resolve({
-          providers: [{ id: "openai", name: "OpenAI", model_count: 2 }],
-        });
-      if (path.includes("/pricing/models-dev/providers/openai"))
-        return Promise.resolve({
-          models: [
-            {
-              id: "openai/gpt-test",
-              name: "GPT Test",
-              input_price_per_million: "2",
-              output_price_per_million: "8",
-              price_available: true,
-              unsupported_price_fields: ["cost.tiers"],
-            },
-            {
-              id: "openai/manual",
-              name: "Manual",
-              input_price_per_million: "2",
-              output_price_per_million: "8",
-              price_available: true,
-              unsupported_price_fields: [],
-            },
-          ],
-        });
-      if (path === "/api/v1/chat/admin/providers")
-        return Promise.resolve([provider]);
+      if (path === "/api/v1/chat/admin/providers") return Promise.resolve([provider]);
       if (path === "/api/v1/chat/admin/models") return Promise.resolve(models);
-      if (path === "/api/v1/chat/admin/models/title")
-        return Promise.resolve({ model_id: null });
-      return Promise.resolve([]);
-    });
-    render(ModelPage);
-    await screen.findAllByText("models.dev 가격");
-    await fireEvent.click(screen.getAllByText("models.dev 가격")[0]);
-    await screen.findByText("models.dev 추천 가격");
-    await screen.findByText(/수동 가격 보존/);
-    const checkboxes = screen.getAllByRole("checkbox");
-    expect((checkboxes.at(-3) as HTMLInputElement | undefined)?.checked).toBe(
-      true,
-    );
-    expect((checkboxes.at(-2) as HTMLInputElement | undefined)?.disabled).toBe(
-      true,
-    );
-    expect(
-      screen.getByText(
-        /tier\/cache\/reasoning\/audio 단가는 적용하지 않습니다/,
-      ),
-    ).toBeTruthy();
-  });
-
-  it("searches only the registered catalog candidates", async () => {
-    get.mockImplementation((path: string) => {
-      if (
-        path.startsWith(
-          "/api/v1/chat/admin/models/pricing/models-dev/providers?",
-        )
-      ) {
-        return Promise.resolve({
-          preferred_provider_ids: ["openai"],
-          providers: [
-            { id: "openai", name: "OpenAI", model_count: 2 },
-            { id: "anthropic", name: "Anthropic", model_count: 15 },
-          ],
-        });
+      if (path === "/api/v1/chat/admin/models/title") return Promise.resolve({ model_id: null });
+      if (path === "/api/v1/chat/admin/providers/1/available-models") {
+        return Promise.resolve(discoveryResponse(1, [{ id: "new-text-model", purpose: "chat" }]));
       }
-      if (path.includes("/pricing/models-dev/providers/openai"))
-        return Promise.resolve({ models: [] });
-      if (path.includes("/pricing/models-dev/providers/anthropic"))
-        return Promise.resolve({ models: [] });
-      if (path === "/api/v1/chat/admin/providers")
-        return Promise.resolve([provider]);
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve(models);
-      if (path === "/api/v1/chat/admin/models/title")
-        return Promise.resolve({ model_id: null });
-      return Promise.resolve([]);
+      return Promise.reject(new Error(`Unexpected GET: ${path}`));
     });
+    post.mockResolvedValue({});
     render(ModelPage);
-    await screen.findAllByText("models.dev 가격");
-    await fireEvent.click(screen.getAllByText("models.dev 가격")[0]);
-    const search = await screen.findByRole("searchbox", {
-      name: "가격표 프로바이더 검색",
-    });
-    await fireEvent.input(search, { target: { value: "anth" } });
-    const providerSelect = screen.getByLabelText("가격표 프로바이더");
-    await waitFor(() =>
-      expect(
-        within(providerSelect).getByRole("option", { name: "Anthropic (15)" }),
-      ).toBeTruthy(),
-    );
-    expect(
-      within(providerSelect).queryByRole("option", { name: "OpenAI (2)" }),
-    ).toBeNull();
-    await fireEvent.input(search, { target: { value: "missing" } });
-    await screen.findByText("검색 조건에 맞는 가격표 프로바이더가 없습니다.");
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "선택 가격 적용",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-    expect(screen.queryByText("가격표를 불러오는 중…")).toBeNull();
-  });
-
-  it("requires an explicit catalog choice when the current provider has no match", async () => {
-    get.mockImplementation((path: string) => {
-      if (
-        path.startsWith(
-          "/api/v1/chat/admin/models/pricing/models-dev/providers?",
-        )
-      ) {
-        return Promise.resolve({
-          preferred_provider_ids: [],
-          providers: [{ id: "anthropic", name: "Anthropic", model_count: 15 }],
-        });
-      }
-      if (path === "/api/v1/chat/admin/providers") {
-        return Promise.resolve([
-          {
-            ...provider,
-            name: "Custom gateway",
-            provider_type: "custom",
-            models_dev_provider_id: null,
-          },
-        ]);
-      }
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve(models);
-      if (path === "/api/v1/chat/admin/models/title")
-        return Promise.resolve({ model_id: null });
-      return Promise.resolve([]);
-    });
-    render(ModelPage);
-    await screen.findAllByText("models.dev 가격");
-    await fireEvent.click(screen.getAllByText("models.dev 가격")[0]);
-    const providerSelect = (await screen.findByLabelText(
-      "가격표 프로바이더",
-    )) as HTMLSelectElement;
-    expect(providerSelect.value).toBe("");
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "선택 가격 적용",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-  });
-
-  it("keeps the modal open and shows a concrete error when import fails", async () => {
-    post.mockRejectedValueOnce(new Error("catalog unavailable"));
-    get.mockImplementation((path: string) => {
-      if (
-        path.startsWith(
-          "/api/v1/chat/admin/models/pricing/models-dev/providers?",
-        )
-      )
-        return Promise.resolve({
-          providers: [{ id: "openai", name: "OpenAI", model_count: 1 }],
-        });
-      if (path.includes("/pricing/models-dev/providers/openai"))
-        return Promise.resolve({
-          models: [
-            {
-              id: "openai/gpt-test",
-              name: "GPT Test",
-              input_price_per_million: "2",
-              output_price_per_million: "8",
-              price_available: true,
-              unsupported_price_fields: [],
-            },
-          ],
-        });
-      if (path === "/api/v1/chat/admin/providers")
-        return Promise.resolve([provider]);
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve(models);
-      if (path === "/api/v1/chat/admin/models/title")
-        return Promise.resolve({ model_id: null });
-      return Promise.resolve([]);
-    });
-    render(ModelPage);
-    await screen.findByText("Test");
-    await fireEvent.click(screen.getByText("models.dev 가격"));
-    await screen.findByText("선택 가격 적용");
-    await fireEvent.click(screen.getByText("선택 가격 적용"));
-    await screen.findByText("가격 import 실패");
-    expect(screen.getByText("models.dev 추천 가격")).toBeTruthy();
-  });
-
-  it("clears hidden API credentials and opens shared ChatGPT authentication after creation", async () => {
-    post.mockResolvedValueOnce(chatgptProvider);
-    render(ProviderPage);
-    await screen.findByRole("option", { name: "ChatGPT 구독 (실험)" });
-
-    await fireEvent.input(screen.getByLabelText("API Base"), {
-      target: { value: "https://private.example/v1" },
-    });
-    await fireEvent.input(screen.getByLabelText("API 키"), {
-      target: { value: "must-be-cleared" },
-    });
-    const connection = screen.getByRole("combobox");
-    await fireEvent.change(connection, {
-      target: { value: "chatgpt-subscription" },
-    });
-    expect(screen.queryByLabelText("API 키")).toBeNull();
-
-    await fireEvent.change(connection, { target: { value: "openai" } });
-    expect((screen.getByLabelText("API Base") as HTMLInputElement).value).toBe(
-      "",
-    );
-    expect((screen.getByLabelText("API 키") as HTMLInputElement).value).toBe(
-      "",
-    );
-    await fireEvent.change(connection, {
-      target: { value: "chatgpt-subscription" },
-    });
-    await fireEvent.input(screen.getByPlaceholderText("예: openai-prod"), {
-      target: { value: "shared-chatgpt" },
-    });
-    await fireEvent.input(screen.getByRole("textbox", { name: "API provider" }), {
-      target: { value: "chatgpt" },
-    });
-    await fireEvent.click(
-      screen.getByRole("button", { name: "+ 프로바이더 추가" }),
-    );
-
-    const dialog = await screen.findByRole("dialog", { name: "구독 인증" });
-    expect(within(dialog).getByText("ChatGPT 구독 연결")).toBeTruthy();
-  });
-
-  it("keeps a created Claude provider available when token registration fails safely", async () => {
-    const tokenValue = "sk-ant-oat01-test-fixture-subscription-token";
-    post.mockResolvedValueOnce(claudeSubscriptionProvider);
-    put.mockRejectedValueOnce(
-      new ApiError(
-        JSON.stringify({
-          code: "subscription_upstream_unavailable",
-          message: "구독 인증 공급자에 연결할 수 없습니다",
-        }),
-        503,
-      ),
-    );
-    render(ProviderPage);
-    await screen.findByRole("option", { name: "Claude 구독 (실험)" });
-
-    await fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "claude-subscription" },
-    });
-    await fireEvent.input(screen.getByPlaceholderText("예: openai-prod"), {
-      target: { value: "shared-claude" },
-    });
-    await fireEvent.input(screen.getByRole("textbox", { name: "API provider" }), {
-      target: { value: "anthropic" },
-    });
-    await fireEvent.click(
-      screen.getByRole("button", { name: "+ 프로바이더 추가" }),
-    );
-    await screen.findByText("Claude 구독 토큰 등록");
-    await fireEvent.input(screen.getByPlaceholderText("setup-token"), {
-      target: { value: tokenValue },
-    });
-    await fireEvent.click(
-      screen.getByRole("button", { name: "구독 토큰 등록" }),
-    );
-
-    expect(await screen.findByText(/연결할 수 없습니다/)).toBeTruthy();
+    await screen.findByText(nativeT('price.nativeCatalog'));
+    const dialog = await openModelCreation();
+    if (method === "manual") {
+      await fireEvent.click(within(dialog).getByRole("button", { name: "직접 입력" }));
+      await fireEvent.input(within(dialog).getByPlaceholderText("모델명 (예: gpt-4o)"), { target: { value: "new-text-model" } });
+      await fireEvent.input(within(dialog).getByPlaceholderText("입력 가격 (USD / 1M tokens)"), { target: { value: "1.5" } });
+      await fireEvent.input(within(dialog).getByPlaceholderText("출력 가격 (USD / 1M tokens)"), { target: { value: "6" } });
+      await fireEvent.click(within(dialog).getByRole("button", { name: "+ 모델 추가" }));
+    } else {
+      await fireEvent.click(within(dialog).getByRole("button", { name: "모델 불러오기" }));
+      await fireEvent.click(await within(dialog).findByRole("checkbox", { name: "new-text-model" }));
+      await fireEvent.click(within(dialog).getByRole("button", { name: "선택 모델 검토" }));
+      await fireEvent.click(within(dialog).getByRole("button", { name: "비활성으로 저장" }));
+      expect(get).toHaveBeenCalledWith("/api/v1/chat/admin/providers/1/available-models", "token", "project");
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(post).toHaveBeenCalledTimes(1);
-    expect(put).toHaveBeenCalledWith(
-      "/api/v1/chat/admin/providers/8/auth/token",
-      { token: tokenValue, expires_at: null },
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/chat/admin/models",
+      expect.objectContaining({
+        provider_id: 1,
+        model_name: "new-text-model",
+        model_kind: "text",
+        ...(method === "manual" ? { input_price_per_million: "1.5", output_price_per_million: "6" } : { is_active: false }),
+      }),
       "token",
       "project",
     );
-    expect(screen.queryByText(tokenValue)).toBeNull();
+    if (method === "discovery") {
+      expect(post.mock.calls[0][1]).not.toHaveProperty("input_price_per_million");
+      expect(post.mock.calls[0][1]).not.toHaveProperty("output_price_per_million");
+    }
+    for (const request of [get, post, patch, put, deleteRequest]) {
+      expect(request.mock.calls.some(([path]) => String(path).includes("/pricing/models-dev"))).toBe(false);
+    }
+    expect(screen.queryByText("models.dev")).toBeNull();
+    expect(screen.getByText(nativeT('price.nativeCatalog'))).toBeTruthy();
+    expect(screen.getByText(/입력 2 · 출력 8 USD/)).toBeTruthy();
   });
 
-  it("starts ChatGPT device auth explicitly and keeps polling single-flight", async () => {
-    const { promise: pollResponse, resolve: resolvePoll } =
-      Promise.withResolvers<unknown>();
+  it("clears hidden API credentials and opens account management after subscription creation", async () => {
+    let created = false;
     get.mockImplementation((path: string) => {
-      if (path === "/api/v1/chat/admin/providers")
-        return Promise.resolve([chatgptProvider]);
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve([]);
+      if (path === "/api/v1/chat/admin/providers") return Promise.resolve(created ? [chatgptProvider] : []);
+      if (path === "/api/v1/chat/admin/providers/7/accounts") return Promise.resolve([subscriptionAccount(chatgptProvider)]);
       return Promise.resolve([]);
     });
-    post.mockImplementation((path: string) => {
-      if (path === "/api/v1/chat/admin/providers/7/auth/device") {
-        return Promise.resolve({
-          attempt_id: "attempt-opaque",
-          status: "pending",
-          verification_uri: "https://auth.openai.com/device",
-          user_code: "ABCD-EFGH",
-          expires_at: new Date(Date.now() + 600_000).toISOString(),
-          interval_seconds: 300,
-        });
-      }
-      if (path.endsWith("/poll")) return pollResponse;
-      throw new Error(`unexpected POST ${path}`);
-    });
+    post.mockImplementationOnce(() => { created = true; return Promise.resolve(chatgptProvider); });
     render(ProviderPage);
-    await screen.findByText("shared-chatgpt");
-    await fireEvent.click(screen.getByRole("button", { name: "연결" }));
-
+    await screen.findByRole("option", { name: "ChatGPT 구독 (실험)" });
+    await fireEvent.change(screen.getByRole('combobox', { name: t('configuration.connectionMethod') }), { target: { value: "openai-compatible" } });
+    await fireEvent.input(screen.getByRole('textbox', { name: nativeT('compatible.baseUrl') }), { target: { value: "https://private.example/v1" } });
+    await fireEvent.input(screen.getByLabelText("API 키"), { target: { value: "must-be-cleared" } });
+    const connection = screen.getByRole("combobox");
+    await fireEvent.change(connection, { target: { value: "chatgpt-subscription" } });
+    expect(screen.queryByLabelText("API 키")).toBeNull();
+    await fireEvent.change(connection, { target: { value: "openai" } });
+    expect(screen.queryByLabelText(nativeT('compatible.baseUrl'))).toBeNull();
+    expect((screen.getByLabelText("API 키") as HTMLInputElement).value).toBe("");
+    await fireEvent.change(connection, { target: { value: "chatgpt-subscription" } });
+    await fireEvent.input(screen.getByPlaceholderText("예: openai-prod"), { target: { value: "shared-chatgpt" } });
+    await fireEvent.click(screen.getByRole("button", { name: "+ 프로바이더 추가" }));
+    const dialog = await screen.findByRole("dialog", { name: t('accounts.manage') });
+    expect((await within(dialog).findAllByText(/Team subscription/)).length).toBeGreaterThan(0);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(post.mock.calls[0][1])).not.toContain("must-be-cleared");
     expect(screen.queryByText("ABCD-EFGH")).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "ChatGPT 연결" }));
-    await waitFor(() =>
-      expect(post).toHaveBeenCalledWith(
-        "/api/v1/chat/admin/providers/7/auth/device",
-        {},
-        "token",
-        "project",
-      ),
+  });
+
+  it("keeps the account token editor open after rejection without retaining or echoing the token", async () => {
+    loadSubscriptionEndpoint(claudeSubscriptionProvider);
+    const tokenValue = "sk-ant-oat01-synthetic-private-token";
+    put.mockRejectedValueOnce(new ApiError(`upstream echoed ${tokenValue}`, 503));
+    render(ProviderPage);
+    await fireEvent.click(await screen.findByRole("button", { name: t('accounts.manage') }));
+    await fireEvent.click(await screen.findByRole("button", { name: "연결" }));
+    const secret = screen.getByLabelText("Claude setup-token") as HTMLInputElement;
+    await fireEvent.input(secret, { target: { value: tokenValue } });
+    await fireEvent.click(screen.getByRole("button", { name: "토큰 등록" }));
+    expect(await screen.findByText(/요청 실패\(HTTP 503\)/)).toBeTruthy();
+    expect(put).toHaveBeenCalledWith(
+      "/api/v1/chat/admin/providers/8/accounts/11/credentials/17/auth/token",
+      { token: tokenValue, expires_at: null }, "token", "project",
     );
+    expect(secret.value).toBe("");
+    expect(screen.queryByText(tokenValue)).toBeNull();
+    expect(screen.getByRole("dialog", { name: t('accounts.manage') })).toBeTruthy();
+    expect(screen.getAllByText(/Team credential/).length).toBeGreaterThan(0);
+  });
+
+  it("starts the selected credential device flow explicitly and keeps polling single-flight", async () => {
+    loadSubscriptionEndpoint(chatgptProvider);
+    const poll = Promise.withResolvers<unknown>();
+    post.mockImplementation((path: string) => path.endsWith("/poll") ? poll.promise : Promise.resolve({
+      attempt_id: "attempt-opaque", status: "pending", verification_uri: "https://auth.openai.com/device",
+      user_code: "ABCD-EFGH", expires_at: new Date(Date.now() + 600_000).toISOString(), interval_seconds: 300,
+    }));
+    render(ProviderPage);
+    await fireEvent.click(await screen.findByRole("button", { name: t('accounts.manage') }));
+    await fireEvent.click(await screen.findByRole("button", { name: "연결" }));
+    expect(post).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "ChatGPT 연결" }));
     expect(await screen.findByText("ABCD-EFGH")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "지금 확인" }));
-    await fireEvent.click(screen.getByRole("button", { name: "확인 중…" }));
-    expect(
-      post.mock.calls.filter(([path]) => String(path).endsWith("/poll")),
-    ).toHaveLength(1);
-
-    resolvePoll({
-      attempt_id: "attempt-opaque",
-      status: "connected",
-      expires_at: new Date(Date.now() + 600_000).toISOString(),
-      interval_seconds: 300,
-    });
-    expect(await screen.findByText("연결 완료")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "지금 확인" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "지금 확인" }));
+    expect(post.mock.calls.filter(([path]) => String(path).endsWith("/poll"))).toHaveLength(1);
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/chat/admin/providers/7/accounts/11/credentials/17/auth/device", {}, "token", "project",
+    );
+    poll.resolve({ attempt_id: "attempt-opaque", status: "connected", expires_at: new Date(Date.now() + 600_000).toISOString(), interval_seconds: 300 });
+    expect(await screen.findByText("연결됨", { selector: '[role="status"]' })).toBeTruthy();
+    expect(screen.queryByText("ABCD-EFGH")).toBeNull();
   });
 
-  it("ignores a late device-start response after the modal closes", async () => {
-    const { promise: startResponse, resolve: resolveStart } =
-      Promise.withResolvers<unknown>();
-    get.mockImplementation((path: string) => {
-      if (path === "/api/v1/chat/admin/providers")
-        return Promise.resolve([chatgptProvider]);
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve([]);
-      return Promise.resolve([]);
-    });
-    post.mockReturnValueOnce(startResponse);
+  it.each(["close", "scope"])("discards a late credential device-start response after %s", async (reason) => {
+    loadSubscriptionEndpoint(chatgptProvider);
+    const start = Promise.withResolvers<unknown>();
+    post.mockReturnValueOnce(start.promise);
     render(ProviderPage);
-    await screen.findByText("shared-chatgpt");
-    await fireEvent.click(screen.getByRole("button", { name: "연결" }));
+    await fireEvent.click(await screen.findByRole("button", { name: t('accounts.manage') }));
+    await fireEvent.click(await screen.findByRole("button", { name: "연결" }));
     await fireEvent.click(screen.getByRole("button", { name: "ChatGPT 연결" }));
-    await fireEvent.click(screen.getByRole("button", { name: "닫기" }));
-
-    resolveStart({
-      attempt_id: "late-attempt",
-      status: "pending",
-      verification_uri: "https://auth.openai.com/device",
-      user_code: "LATE-CODE",
-      expires_at: new Date(Date.now() + 600_000).toISOString(),
-      interval_seconds: 1,
-    });
-    await Promise.resolve();
+    if (reason === "close") {
+      await fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "닫기" })[0]);
+    } else {
+      setAuthScope("next-token", "next-project");
+    }
+    start.resolve({ attempt_id: "late-attempt", status: "pending", verification_uri: "https://auth.openai.com/device", user_code: "LATE-CODE", expires_at: new Date(Date.now() + 600_000).toISOString(), interval_seconds: 1 });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: t('accounts.manage') })).toBeNull());
     expect(screen.queryByText("LATE-CODE")).toBeNull();
-    expect(screen.queryByText("ChatGPT 구독 연결")).toBeNull();
+    expect(post.mock.calls.filter(([path]) => String(path).endsWith("/poll"))).toHaveLength(0);
   });
 
   it("preserves opaque subscription model identifiers during registration", async () => {
@@ -815,12 +950,13 @@ describe("admin chat model pricing", () => {
       if (path === "/api/v1/chat/admin/models/title")
         return Promise.resolve({ model_id: null });
       if (path === "/api/v1/chat/admin/providers/7/available-models") {
-        return Promise.resolve(discoveryResponse(7, [{ id: opaqueModel, purpose: "unknown" }], { source: "litellm", live_status: "unsupported", complete: false }));
+        return Promise.resolve(discoveryResponse(7, [{ id: opaqueModel, purpose: "unknown" }], { source: "catalog", live_status: "unsupported", complete: false }));
       }
       return Promise.resolve([]);
     });
     post.mockResolvedValue({});
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "shared-chatgpt" });
     await fireEvent.click(
       screen.getByRole("button", { name: "모델 불러오기" }),
@@ -852,6 +988,7 @@ describe("admin chat model pricing", () => {
     });
     post.mockResolvedValue({});
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     await screen.findByRole("checkbox", { name: "opaque/id-v1" });
@@ -860,7 +997,7 @@ describe("admin chat model pricing", () => {
     expect((screen.getByRole("textbox", { name: "표시 이름 · opaque/id-v1" }) as HTMLInputElement).value).toBe("Provider Label");
     expect((screen.getByRole("button", { name: "가격 확인 후 등록·활성화" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(screen.getByRole("textbox", { name: "입력 단가 · opaque/id-v1" }), { target: { value: "1.25" } });
-    expect((screen.getByRole("button", { name: "비활성으로 저장" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "가격 확인 후 등록·활성화" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(screen.getByRole("textbox", { name: "출력 단가 · opaque/id-v1" }), { target: { value: "5" } });
     await fireEvent.input(screen.getByRole("textbox", { name: "표시 이름 · opaque/id-v1" }), { target: { value: "Reviewed Name" } });
     expect((screen.getByRole("button", { name: "가격 확인 후 등록·활성화" }) as HTMLButtonElement).disabled).toBe(false);
@@ -886,6 +1023,7 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "Provider B" });
     await fireEvent.change(screen.getByRole("combobox", { name: "조회 프로바이더" }), { target: { value: "1" } });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
@@ -911,6 +1049,7 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "Provider B" });
     await fireEvent.change(screen.getByRole("combobox", { name: "조회 프로바이더" }), { target: { value: "1" } });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
@@ -936,6 +1075,7 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     await fireEvent.click(screen.getByRole("button", { name: "조회 닫기" }));
@@ -946,12 +1086,48 @@ describe("admin chat model pricing", () => {
     expect(screen.queryByText("closed-model")).toBeNull();
     expect(screen.getByText("모델 목록을 불러오는 중…")).toBeTruthy();
     retried.resolve(discoveryResponse(1, [{ id: "static-model", display_name: "Visible Label", purpose: "unknown" }], {
-      source: "litellm", live_status: "unsupported", complete: false,
+      source: "catalog", live_status: "unsupported", complete: false,
     }));
     expect(await screen.findByText("static-model")).toBeTruthy();
     expect(screen.getByText("Visible Label")).toBeTruthy();
     await fireEvent.input(screen.getByRole("searchbox", { name: "후보 모델 필터" }), { target: { value: "visible label" } });
     expect(screen.getByRole("checkbox", { name: "static-model" })).toBeTruthy();
+  });
+  it("uses independent regex fields and a shared candidate-kind control without widening malformed searches", async () => {
+    get.mockImplementation((path: string) => {
+      if (path === "/api/v1/chat/admin/providers") return Promise.resolve([provider]);
+      if (path === "/api/v1/chat/admin/models") return Promise.resolve([]);
+      if (path.endsWith("/available-models")) return Promise.resolve(discoveryResponse(1, [
+        { id: "chat-A", display_name: "Alpha Label", purpose: "chat" },
+        { id: "unknown-B", display_name: "Beta Label", purpose: "unknown" },
+      ]));
+      return Promise.resolve([]);
+    });
+    render(ModelPage);
+    await openModelCreation();
+    await screen.findAllByRole("option", { name: "OpenAI" });
+    await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
+    await screen.findByRole("checkbox", { name: "chat-A" });
+    let input = screen.getByRole("searchbox", { name: t("configuration.filterCandidateModels") });
+    await fireEvent.input(input, { target: { value: "^(chat-a|beta label)$" } });
+    expect(screen.getByRole("checkbox", { name: "chat-A" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "unknown-B" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: commonT("table.filterColumn", { column: t("pricing.candidateKindFilter") }) }));
+    const filterDialog = screen.getByRole("dialog", { name: commonT("table.filterColumn", { column: t("pricing.candidateKindFilter") }) });
+    await fireEvent.click(within(filterDialog).getByRole("checkbox", { name: new RegExp(t("configuration.text")) }));
+    await fireEvent.keyDown(filterDialog, { key: "Escape" });
+    expect(screen.getByRole("checkbox", { name: "chat-A" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "unknown-B" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: t("configuration.fetchAgain") }));
+    await screen.findByRole("checkbox", { name: "chat-A" });
+    input = screen.getByRole("searchbox", { name: t("configuration.filterCandidateModels") });
+    expect((input as HTMLInputElement).value).toBe("^(chat-a|beta label)$");
+    expect(screen.queryByRole("checkbox", { name: "unknown-B" })).toBeNull();
+    await fireEvent.input(input, { target: { value: "[" } });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(commonT("table.regexError"))).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "chat-A" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "unknown-B" })).toBeNull();
   });
 
   it("keeps failed candidates selected and freezes the provider through sequential registration", async () => {
@@ -966,6 +1142,7 @@ describe("admin chat model pricing", () => {
     });
     post.mockImplementation((_path: string, body: { model_name: string }) => body.model_name === "chat-A" ? first.promise : Promise.reject(new ApiError("already exists", 409)));
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "Provider B" });
     await fireEvent.change(screen.getByRole("combobox", { name: "조회 프로바이더" }), { target: { value: "1" } });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
@@ -1003,6 +1180,7 @@ describe("admin chat model pricing", () => {
     post.mockImplementation((_path: string, body: { model_name: string }) => body.model_name === "first" || ++secondAttempts > 1
       ? Promise.resolve({}) : Promise.reject(new ApiError("duplicate", 409)));
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     await screen.findByRole("checkbox", { name: "first" });
@@ -1029,6 +1207,7 @@ describe("admin chat model pricing", () => {
     });
     post.mockReturnValue(pending.promise);
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "Provider B" });
     await fireEvent.change(screen.getByRole("combobox", { name: "조회 프로바이더" }), { target: { value: "1" } });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
@@ -1037,7 +1216,7 @@ describe("admin chat model pricing", () => {
     await fireEvent.click(screen.getByRole("button", { name: "선택 모델 검토" }));
     await fireEvent.click(screen.getByRole("button", { name: "비활성으로 저장" }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    await fireEvent.change(screen.getByRole("combobox", { name: "조회 프로바이더" }), { target: { value: "2" } });
+    expect((screen.getByRole('combobox', { name: '조회 프로바이더' }) as HTMLSelectElement).disabled).toBe(true);
     setAuthScope("new-token", "new-project");
     pending.resolve({});
     await Promise.resolve();
@@ -1068,7 +1247,7 @@ describe("admin chat model pricing", () => {
   it("requires explicit capability opt-in without copying transport-gated flags or changing prices", async () => {
     get.mockImplementation((path: string) => {
       if (path === "/api/v1/chat/admin/providers") return Promise.resolve([provider]);
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve([{ ...models[0], capabilities: null, capability_source: null, effective_capability_source: "litellm", effective_capabilities: { vision: false, reasoning: false, tool_call: false, attachment: false, web_search: true, context_limit: null } }]);
+      if (path === "/api/v1/chat/admin/models") return Promise.resolve([{ ...models[0], capabilities: null, capability_source: null, effective_capability_source: "catalog", effective_capabilities: { vision: false, reasoning: false, tool_call: false, attachment: false, web_search: true, context_limit: null } }]);
       return Promise.resolve([]);
     });
     patch.mockResolvedValue({});
@@ -1080,25 +1259,27 @@ describe("admin chat model pricing", () => {
     await fireEvent.input(screen.getByRole("textbox", { name: "컨텍스트 한도" }), { target: { value: "16000" } });
     await fireEvent.click(screen.getByRole("button", { name: "기능 설정 저장" }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/chat/admin/models/10", {
-      capabilities: { vision: true, reasoning: false, tool_call: false, attachment: false, modalities: null, reasoning_options: [], context_limit: 16000 },
+      capabilities: { vision: true, reasoning: false, tool_call: false, attachment: false, decisions: false, modalities: null, reasoning_options: [], context_limit: 16000 },
     }, "token", "project"));
     expect(patch.mock.calls[0][1]).not.toHaveProperty("input_price_per_million");
     expect(JSON.stringify(patch.mock.calls[0][1])).not.toContain("web_search");
     await waitFor(() => expect(mocks.invalidateChatModels).toHaveBeenCalledTimes(1));
   });
-  it("shows a discovered input limit as an editable context draft without saving until confirmed", async () => {
+  it("discards advisory discovery limits on close without saving capabilities", async () => {
     get.mockImplementation((path: string) => {
       if (path === "/api/v1/chat/admin/providers") return Promise.resolve([provider]);
-      if (path === "/api/v1/chat/admin/models") return Promise.resolve([{ ...models[0], model_name: "opaque/context-id", is_active: false, capabilities: null, effective_capabilities: { vision: false, context_limit: null }, capability_source: null, effective_capability_source: "litellm" }]);
+      if (path === "/api/v1/chat/admin/models") return Promise.resolve([{ ...models[0], model_name: "opaque/context-id", is_active: false, capabilities: null, effective_capabilities: { vision: false, context_limit: null }, capability_source: null, effective_capability_source: "catalog" }]);
       if (path.endsWith("/available-models")) return Promise.resolve(discoveryResponse(1, [{ id: "opaque/context-id", input_token_limit: 8192, output_token_limit: 2048, purpose: "chat" }]));
       return Promise.resolve([]);
     });
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     await screen.findByTestId("discovery-provenance");
+    await fireEvent.click(screen.getAllByRole('button', { name: '닫기' }).at(-1)!);
     await fireEvent.click(screen.getByRole("button", { name: "기능 수정" }));
-    expect((screen.getByRole("textbox", { name: "컨텍스트 한도" }) as HTMLInputElement).value).toBe("8192");
+    expect((screen.getByRole("textbox", { name: "컨텍스트 한도" }) as HTMLInputElement).value).toBe("");
     expect(patch).not.toHaveBeenCalled();
   });
 
@@ -1116,7 +1297,7 @@ describe("admin chat model pricing", () => {
     await fireEvent.click(screen.getByRole("button", { name: "기능 수정" }));
     await fireEvent.click(screen.getByRole("button", { name: "기능 설정 저장" }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/chat/admin/models/10", {
-      capabilities: { vision: true, reasoning: true, tool_call: false, attachment: false, modalities, reasoning_options: reasoningOptions, context_limit: 32000 },
+      capabilities: { vision: true, reasoning: true, tool_call: false, attachment: false, decisions: false, modalities, reasoning_options: reasoningOptions, context_limit: 32000 },
     }, "token", "project"));
   });
 
@@ -1130,10 +1311,12 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     setAuthScope("next-token", "next-project");
     await waitFor(() => expect(screen.queryByTestId("model-discovery")).toBeNull());
+    await openModelCreation();
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     oldScope.reject(new ApiError("old credential error", 403));
     await Promise.resolve();
@@ -1155,6 +1338,7 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     expect(await screen.findByText(/연결 시간 초과/)).toBeTruthy();
@@ -1176,6 +1360,7 @@ describe("admin chat model pricing", () => {
       return Promise.resolve([]);
     });
     const view = render(ModelPage);
+    await openModelCreation();
     await screen.findAllByRole("option", { name: "OpenAI" });
     await fireEvent.click(screen.getByRole("button", { name: "모델 불러오기" }));
     view.unmount();
@@ -1201,7 +1386,7 @@ describe("admin chat model pricing", () => {
       await screen.findByText("결제 상태를 불러오지 못했습니다"),
     ).toBeTruthy();
     expect(screen.getByText(/결제 상태 조회 실패 \(503\)/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "키 변경" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t('accounts.manage') })).toBeTruthy();
     expect(screen.getByRole("button", { name: "비활성화" })).toBeTruthy();
   });
 
@@ -1227,8 +1412,12 @@ describe("admin chat model pricing", () => {
       (screen.getByRole("button", { name: "조회 중…" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+    expect(screen.getByRole("button", { name: "조회 중…" }).getAttribute("aria-busy")).toBe("true");
+    expect(screen.getAllByRole("status").some((status) => status.textContent?.includes("사용량과 결제 상태를 조회하는 중…"))).toBe(true);
     resolveBilling([billingSnapshot(1, "OpenAI", "openai")]);
     expect(await screen.findByText("공식 콘솔 확인")).toBeTruthy();
+    expect(screen.queryByText("사용량과 결제 상태를 조회하는 중…")).toBeNull();
+    expect(screen.getByRole("button", { name: "전체 새로고침" }).getAttribute("aria-busy")).toBe("false");
   });
 
   it("does not render non-HTTPS billing actions", async () => {

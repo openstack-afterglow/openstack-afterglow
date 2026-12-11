@@ -9,15 +9,40 @@ a tool.
 from __future__ import annotations
 
 import hmac
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import get_settings
-from app.services.mcp_control_plane import ledger, lumen, registry
+from app.services.mcp_control_plane import credential_state, ledger, limits, lumen, registry
+from app.services.mcp_control_plane.authentication import McpPrincipal
+from app.services.mcp_control_plane.connection import McpCredentialInvalidError, observe_authenticated_grants
 
 router = APIRouter()
+_logger = logging.getLogger(__name__)
+
+
+async def _record_invalid_credential(principal: McpPrincipal, exc: BaseException) -> None:
+    seen: set[int] = set()
+    while not isinstance(exc, McpCredentialInvalidError):
+        if id(exc) in seen:
+            return
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+        if exc is None:
+            return
+    _logger.warning(
+        "mcp_credential_invalid",
+        extra={
+            "event": "mcp_credential_invalid",
+            "grant_id": principal.grant_id[:8],
+            "project_id": principal.project_id[:8],
+            "user_id": principal.user_id[:8],
+        },
+    )
+    await credential_state.mark_invalid(principal.grant_id)
 
 
 class _SnapshotRequest(BaseModel):
@@ -69,18 +94,30 @@ def _entry_payload(entry: registry.RegistryEntry) -> dict[str, Any]:
 
 @router.post("/snapshot")
 async def snapshot(body: _SnapshotRequest, _: None = Depends(_require_lumen_service_token)) -> dict[str, Any]:
-    """Resolve the active selected grant and its closed registry view."""
-    selected = await lumen.selected_lumen_snapshot(user_id=body.user_id, project_id=body.project_id)
-    if selected is None:
-        return {"snapshot": None, "entries": [], "service_fingerprint": registry.enabled_service_fingerprint()}
-    try:
-        principal = await lumen.resolve_lumen_principal(selected)
-    except lumen.McpLumenAuthorityError:
-        return {"snapshot": None, "entries": [], "service_fingerprint": registry.enabled_service_fingerprint()}
+    """Resolve every dispatchable enabled grant, each with its own closed registry view.
+
+    ``snapshots`` has one entry per grant. The top-level ``snapshot``, ``entries`` and ``service_fingerprint``
+    repeat the first entry (or are empty), so consumers that predate several grants keep working.
+    """
+    views: list[dict[str, Any]] = []
+    for selected in await lumen.selected_lumen_snapshots(user_id=body.user_id, project_id=body.project_id):
+        try:
+            principal = await lumen.resolve_lumen_principal(selected)
+        except lumen.McpLumenAuthorityError:
+            continue
+        views.append(
+            {
+                "snapshot": lumen.snapshot_payload(selected),
+                "entries": [_entry_payload(entry) for entry in registry.enabled_entries(principal)],
+                "service_fingerprint": registry.enabled_service_fingerprint(),
+            }
+        )
+    first = views[0] if views else None
     return {
-        "snapshot": lumen.snapshot_payload(selected),
-        "entries": [_entry_payload(entry) for entry in registry.enabled_entries(principal)],
-        "service_fingerprint": registry.enabled_service_fingerprint(),
+        "snapshots": views,
+        "snapshot": first["snapshot"] if first else None,
+        "entries": first["entries"] if first else [],
+        "service_fingerprint": first["service_fingerprint"] if first else registry.enabled_service_fingerprint(),
     }
 
 
@@ -98,10 +135,17 @@ async def preview(body: _PreviewRequest, _: None = Depends(_require_lumen_servic
     if entry is None or entry.effect == "read" or not entry.allowed_for(principal):
         raise HTTPException(status_code=404, detail="MCP mutation tool is unavailable")
     try:
-        parsed = registry.parse_entry_arguments(entry, body.arguments)
-        return await registry.build_mutation_preview(
-            registry.ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed
-        )
+        async with limits.grant_call_slot(principal, effect="read"):
+            parsed = registry.parse_entry_arguments(entry, body.arguments)
+            principal, parsed = await registry.bind_entry_target(principal, entry=entry, arguments=parsed)
+            preview_plan = await registry.build_mutation_preview(
+                registry.ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed
+            )
+            return preview_plan.model_dump(mode="json")
+    except limits.McpRateLimitUnavailable as exc:
+        raise HTTPException(status_code=503, detail="MCP rate limiting is unavailable") from exc
+    except limits.McpRateLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail="MCP request limit exceeded") from exc
     except HTTPException:
         raise
     except Exception as exc:
@@ -123,7 +167,30 @@ async def execute(body: _ExecuteRequest, _: None = Depends(_require_lumen_servic
     if entry is None or not entry.allowed_for(principal):
         raise HTTPException(status_code=404, detail="MCP tool is unavailable")
     try:
+        async with limits.grant_call_slot(principal, effect=entry.effect):
+            return await _execute_tool(principal, entry=entry, body=body)
+    except limits.McpRateLimitUnavailable as exc:
+        raise HTTPException(status_code=503, detail="MCP rate limiting is unavailable") from exc
+    except limits.McpRateLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail="MCP request limit exceeded") from exc
+
+
+async def _dispatch_tool(
+    context: registry.ConsumerCloudContext, *, entry: registry.RegistryEntry, arguments: registry.McpDomainArguments
+) -> registry.McpDomainOutput:
+    with observe_authenticated_grants() as authenticated:
+        result = await registry.dispatch(context, entry=entry, arguments=arguments)
+    if context.principal.grant_id in authenticated:
+        await credential_state.clear_invalid(context.principal.grant_id)
+    return result
+
+
+async def _execute_tool(
+    principal: McpPrincipal, *, entry: registry.RegistryEntry, body: _ExecuteRequest
+) -> dict[str, Any]:
+    try:
         parsed = registry.parse_entry_arguments(entry, body.arguments)
+        principal, parsed = await registry.bind_entry_target(principal, entry=entry, arguments=parsed)
     except Exception as exc:
         raise HTTPException(status_code=422, detail="MCP tool arguments are invalid") from exc
     normalized = parsed.model_dump(mode="json")
@@ -131,8 +198,9 @@ async def execute(body: _ExecuteRequest, _: None = Depends(_require_lumen_servic
 
     if entry.effect == "read":
         try:
-            result = await registry.dispatch(context, entry=entry, arguments=parsed)
+            result = await _dispatch_tool(context, entry=entry, arguments=parsed)
         except Exception as exc:
+            await _record_invalid_credential(principal, exc)
             await ledger.record_read_invocation(
                 principal, entry=entry, arguments=normalized, status="failed", error=str(exc), source="lumen"
             )
@@ -160,9 +228,24 @@ async def execute(body: _ExecuteRequest, _: None = Depends(_require_lumen_servic
                 principal, invocation_id=claim.invocation_id, error="MCP pre-dispatch validation failed", source="lumen"
             )
             raise
-        await ledger.authorize_mutation_dispatch(principal, invocation_id=claim.invocation_id, source="lumen")
         try:
-            payload = registry.output_payload(entry, await registry.dispatch(context, entry=entry, arguments=parsed))
+            principal = await ledger.authorize_mutation_dispatch(
+                principal,
+                invocation_id=claim.invocation_id,
+                operation=entry.operation,
+                source="lumen",
+            )
+        except ledger.McpMutationAuthorizationDenied:
+            await ledger.fail_pre_dispatch(
+                principal,
+                invocation_id=claim.invocation_id,
+                error="MCP authority denied before dispatch authorization",
+                source="lumen",
+            )
+            raise
+        context = registry.ConsumerCloudContext(principal=principal)
+        try:
+            payload = registry.output_payload(entry, await _dispatch_tool(context, entry=entry, arguments=parsed))
             await ledger.complete_mutation(principal, invocation_id=claim.invocation_id, result=payload, source="lumen")
             return payload
         except Exception as exc:
@@ -181,4 +264,5 @@ async def execute(body: _ExecuteRequest, _: None = Depends(_require_lumen_servic
     except HTTPException:
         raise
     except Exception as exc:
+        await _record_invalid_credential(principal, exc)
         raise HTTPException(status_code=502, detail="MCP tool execution failed") from exc

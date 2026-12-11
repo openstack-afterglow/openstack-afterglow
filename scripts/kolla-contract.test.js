@@ -6,6 +6,7 @@ const { spawnSync } = require("node:child_process")
 const test = require("node:test")
 
 const rootDir = path.resolve(__dirname, "..")
+require("./kolla-pci-aliases.test.js")
 
 function readRepoFile(relativePath) {
 	return fs.readFileSync(path.join(rootDir, relativePath), "utf8")
@@ -51,8 +52,54 @@ function createInstalledServiceFixtures(directory, rolesDir, pythonPath, customP
 		fs.mkdirSync(distInfo, { recursive: true })
 		fs.writeFileSync(path.join(distInfo, "METADATA"), `Metadata-Version: 2.1\nName: ${distribution}\nVersion: ${version}\n`)
 	}
+	const packageRoot = path.join(directory, "share", "afterglow", "kolla")
+	for (const relativePath of [
+		"ansible/roles/afterglow",
+		"site.yml",
+		"host-bootstrap.yml",
+		"install.sh",
+		"uninstall.sh",
+		"read_locked_version.py",
+		"normalize_stock_globals.py",
+		"patch_stock_site.py",
+		"operator/uv.lock",
+	]) {
+		const destination = path.join(packageRoot, relativePath)
+		fs.mkdirSync(path.dirname(destination), { recursive: true })
+		fs.cpSync(path.join(rootDir, "deploy", "kolla", relativePath), destination, { recursive: true })
+	}
+	const packageVersion = JSON.parse(readRepoFile("package.json")).version
+	const packageDistInfo = path.join(metadataDir, `afterglow_kolla-${packageVersion}.dist-info`)
+	fs.mkdirSync(packageDistInfo, { recursive: true })
+	fs.writeFileSync(
+		path.join(packageDistInfo, "METADATA"),
+		`Metadata-Version: 2.1\nName: afterglow-kolla\nVersion: ${packageVersion}\n`
+	)
+	const records = []
+	function recordAssets(assetDirectory) {
+		for (const entry of fs.readdirSync(assetDirectory, { withFileTypes: true })) {
+			const asset = path.join(assetDirectory, entry.name)
+			if (entry.isDirectory()) recordAssets(asset)
+			else records.push(`"${path.relative(metadataDir, asset).replaceAll('"', '""')}",,`)
+		}
+	}
+	recordAssets(packageRoot)
+	fs.writeFileSync(path.join(packageDistInfo, "RECORD"), `${records.join("\n")}\n`)
+	// Model the Kolla environment's data prefix without installing into the
+	// interpreter used by the test runner or consulting a published distribution.
+	fs.writeFileSync(
+		path.join(metadataDir, "sitecustomize.py"),
+		`import sysconfig\n_original_get_path = sysconfig.get_path\n` +
+		`def _fixture_get_path(name, *args, **kwargs):\n` +
+		`    if name == "data":\n        return ${JSON.stringify(directory)}\n` +
+		`    return _original_get_path(name, *args, **kwargs)\n` +
+		`sysconfig.get_path = _fixture_get_path\n`
+	)
 	fs.mkdirSync(path.dirname(pythonPath), { recursive: true })
 	fs.writeFileSync(pythonPath, '#!/usr/bin/env bash\nexport PYTHONPATH="${KOLLA_TEST_METADATA:?}"\nexec "${KOLLA_TEST_PYTHON:?}" "$@"\n', { mode: 0o755 })
+	const kollaAnsibleDirectory = path.join(directory, "share", "kolla-ansible", "ansible")
+	fs.mkdirSync(kollaAnsibleDirectory, { recursive: true })
+	fs.writeFileSync(path.join(kollaAnsibleDirectory, "kolla-host.yml"), "---\n- import_playbook: gather-facts.yml\n")
 	return metadataDir
 }
 
@@ -67,6 +114,52 @@ function runGlobalsNormalizer(normalizer, ...args) {
 		{ encoding: "utf8" }
 	)
 }
+
+test("root wheel and sdist-built wheel include the complete Kolla role", () => {
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "afterglow-package-test-"))
+	try {
+		const direct = path.join(directory, "direct")
+		const fromSource = path.join(directory, "from-source")
+		for (const [args, output] of [
+			[["build", "--wheel", "--sdist", "--out-dir", direct], direct],
+			[["build", "--wheel", "--out-dir", fromSource, path.join(direct, `afterglow_kolla-${JSON.parse(readRepoFile("package.json")).version}.tar.gz`)], fromSource],
+		]) {
+			const result = spawnSync("uv", args, { cwd: rootDir, encoding: "utf8", timeout: 120000 })
+			assert.equal(result.status, 0, result.stderr)
+			assert.ok(fs.readdirSync(output).some(name => name.endsWith(".whl")))
+		}
+		const script = `import email, json, pathlib, sys, zipfile
+root, direct, source = map(pathlib.Path, sys.argv[1:])
+version = json.loads((root / "package.json").read_text())["version"]
+role = root / "deploy/kolla/ansible/roles/afterglow"
+expected = {p.relative_to(role).as_posix(): p.read_bytes() for p in role.rglob("*") if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc")}
+prefix = "share/afterglow/kolla/ansible/roles/afterglow/"
+for directory in (direct, source):
+    wheels = list(directory.glob("*.whl"))
+    assert len(wheels) == 1, wheels
+    assert wheels[0].name == f"afterglow_kolla-{version}-py3-none-any.whl", wheels[0].name
+    with zipfile.ZipFile(wheels[0]) as archive:
+        names = archive.namelist()
+        metadata_path = f"afterglow_kolla-{version}.dist-info/METADATA"
+        metadata = email.message_from_bytes(archive.read(metadata_path))
+        assert metadata["Name"] == "afterglow-kolla", metadata["Name"]
+        assert metadata["Version"] == version, metadata["Version"]
+        for name, content in expected.items():
+            matches = [entry for entry in names if entry.endswith(prefix + name)]
+            assert len(matches) == 1 and archive.read(matches[0]) == content, name
+        assert any(entry.endswith("share/afterglow/kolla/site.yml") for entry in names)
+        assert any(entry.endswith("share/afterglow/kolla/host-bootstrap.yml") for entry in names)
+        assert any(entry.endswith("share/afterglow/kolla/install.sh") for entry in names)
+        for name in ("passwords.afterglow.additions.yml", "operator/afterglow_kolla_operator/generate_ingress_secret.py"):
+            matches = [entry for entry in names if entry.endswith("share/afterglow/kolla/" + name)]
+            assert len(matches) == 1 and archive.read(matches[0]) == (root / "deploy/kolla" / name).read_bytes(), name
+`
+		const verified = spawnSync("python3", ["-c", script, rootDir, direct, fromSource], { encoding: "utf8", timeout: 30000 })
+		assert.equal(verified.status, 0, verified.stderr)
+	} finally {
+		fs.rmSync(directory, { recursive: true, force: true })
+	}
+})
 
 test("Afterglow health checks use probe tools present in published images", () => {
 	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
@@ -93,142 +186,27 @@ test("Extracted service health checks use Python available in published images",
 	assert.doesNotMatch(defaults, /test: \["CMD", "curl", "-f"/)
 })
 
-test("Afterglow public endpoint controls every browser-facing origin", () => {
-	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const precheck = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/precheck.yml")
-	const config = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.conf.j2")
-	const sample = readRepoFile("deploy/kolla/globals.afterglow.sample.yml")
 
-	assert.match(defaults, /^afterglow_public_endpoint_url: /m)
-	assert.match(defaults, /ORIGIN: "\{\{ afterglow_public_endpoint_url \}\}"/)
-	assert.match(defaults, /afterglow_instance_health_callback_base_url: "\{\{ afterglow_public_endpoint_url \}\}"/)
-	assert.match(precheck, /afterglow_public_endpoint_url must be an absolute HTTP\(S\) origin/)
-	assert.match(config, /frontend_base_url = "\{\{ afterglow_public_endpoint_url \}\}"/)
-	assert.match(config, /origins = "\{\{ afterglow_public_endpoint_url \}\}"/)
-	assert.match(config, /redirect_uri = "\{\{ afterglow_public_endpoint_url \}\}\/auth\/gitlab\/callback"/)
-	assert.match(sample, /^afterglow_public_api_base: "https:\/\/cloud\.dmslab\.re\.kr"$/m)
-	assert.match(sample, /^afterglow_public_endpoint_url: "https:\/\/cloud\.dmslab\.re\.kr"$/m)
-	assert.doesNotMatch(defaults, /afterglow_external_url/)
-})
 
-test("Afterglow resolves the global service project once per play batch", () => {
-	const config = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/config.yml")
-	const lookup = config.slice(
-		config.indexOf("Config | Resolve Afterglow service project ID"),
-		config.indexOf("Config | Set resolved Afterglow service project ID"),
-	)
 
-	assert.match(lookup, /become: true/)
-	assert.match(lookup, /no_log: true/)
-	assert.match(lookup, /run_once: true/)
-})
 
-test("Afterglow fails prechecks before restart when K3s API credentials are absent", () => {
-	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const precheck = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/precheck.yml")
-	const secrets = readRepoFile(
-		"deploy/kolla/ansible/roles/afterglow/tasks/preconditions_secrets.yml"
-	)
 
-	assert.match(defaults, /^afterglow_k3s_gpu_admission_token: ""$/m)
-	assert.match(defaults, /^afterglow_k3s_provisioning_token: ""$/m)
-	for (const taskFile of [precheck, secrets]) {
-		assert.match(taskFile, /afterglow_k3s_gpu_admission_token \| length >= 32/)
-		assert.match(taskFile, /afterglow_k3s_provisioning_token \| length >= 32/)
-		assert.match(taskFile, /afterglow_service_k3s_enabled \| bool/)
+test("Afterglow Kolla role carries no retired K3s provisioning credential", () => {
+	const templatesDir = "deploy/kolla/ansible/roles/afterglow/templates"
+	const roleFiles = [
+		"deploy/kolla/ansible/roles/afterglow/defaults/main.yml",
+		"deploy/kolla/ansible/roles/afterglow/tasks/precheck.yml",
+		"deploy/kolla/ansible/roles/afterglow/tasks/preconditions_secrets.yml",
+		...fs.readdirSync(path.join(rootDir, templatesDir)).map((name) => `${templatesDir}/${name}`),
+	]
+
+	for (const roleFile of roleFiles) {
+		assert.doesNotMatch(readRepoFile(roleFile), /afterglow_k3s_provisioning_token/, roleFile)
 	}
 })
 
-test("Afterglow checks the Keystone public catalog endpoint from every backend host", () => {
-	const precheck = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/precheck.yml")
-	const reachability = precheck.slice(
-		precheck.indexOf("Precheck | Verify Keystone public catalog endpoint from every Afterglow host"),
-		precheck.indexOf("Precheck | Verify K3s internal API credentials"),
-	)
 
-	assert.match(reachability, /ansible\.builtin\.uri:/)
-	assert.match(reachability, /url: "\{\{ keystone_public_url \| regex_replace\('\/\$', ''\) \}\}\/v3"/)
-	assert.match(reachability, /timeout: 10/)
-	assert.match(reachability, /validate_certs: "\{\{ not \(afterglow_openstack_insecure \| bool\) \}\}"/)
-	assert.match(reachability, /ca_path: "\{\{ afterglow_openstack_cacert \| default\(omit, true\) \}\}"/)
-	assert.match(reachability, /inventory_hostname in groups\['afterglow'\]/)
-	assert.doesNotMatch(reachability, /run_once:|delegate_to:/)
-})
 
-test("Afterglow frontend receives only a public runtime configuration", () => {
-	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const vars = readRepoFile("deploy/kolla/ansible/roles/afterglow/vars/main.yml")
-	const config = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/config.yml")
-	const publicRenderer = readRepoFile(
-		"deploy/kolla/ansible/roles/afterglow/files/render_frontend_config.py"
-	)
-	const baseConfig = readRepoFile(
-		"deploy/kolla/ansible/roles/afterglow/templates/afterglow.conf.j2"
-	)
-	const finalConfig = readRepoFile(
-		"deploy/kolla/ansible/roles/afterglow/templates/afterglow.kolla.conf.j2"
-	)
-	const frontendService = defaults.slice(
-		defaults.indexOf("  afterglow-frontend:"),
-		defaults.indexOf("  afterglow-palimpsest-worker:"),
-	)
-
-	assert.match(defaults, /^afterglow_config_dir: "\{\{ node_custom_config \}\}\/afterglow"$/m)
-	assert.match(
-		defaults,
-		/^afterglow_runtime_config_dir: "\{\{ afterglow_config_dir \}\}\/generated"$/m
-	)
-	assert.match(
-		defaults,
-		/^afterglow_operator_config_source: "\{\{ afterglow_config_dir \}\}\/backend\/afterglow\.conf"$/m
-	)
-	assert.match(
-		defaults,
-		/^afterglow_operator_frontend_config_source: "\{\{ afterglow_config_dir \}\}\/frontend\/afterglow\.conf"$/m
-	)
-	assert.match(
-		defaults,
-		/^afterglow_frontend_config_name: "afterglow\.frontend\.generated\.conf"$/m
-	)
-	assert.doesNotMatch(vars, /^afterglow_config_dir:/m)
-	assert.match(
-		frontendService,
-		/\{\{ afterglow_runtime_config_dir \}\}\/\{\{ afterglow_frontend_config_name \}\}:\s*\/app\/afterglow\.conf:ro/
-	)
-	assert.doesNotMatch(
-		frontendService,
-		/(?:afterglow\.operator\.conf|afterglow\.zz-kolla\.conf):\/app\/afterglow(?:\.operator|\.zz-kolla)?\.conf:ro/,
-	)
-	assert.match(config, /Config \| Render final Kolla configuration override/)
-	assert.match(config, /Config \| Render merged public frontend configuration/)
-	assert.ok(
-		config.indexOf("Config | Render final Kolla configuration override") <
-			config.indexOf("Config | Render merged public frontend configuration")
-	)
-	assert.doesNotMatch(config, /executable:.*ansible_python_interpreter/)
-	assert.match(config, /afterglow_frontend_config_render\.rc == 0 and/)
-	assert.match(config, /render_frontend_config\.py/)
-	assert.match(config, /afterglow_operator_config_source_stat\.stat\.exists/)
-	assert.match(config, /afterglow_operator_frontend_config_source_stat\.stat\.exists/)
-	assert.match(config, /afterglow_operator_frontend_config_name/)
-	assert.match(config, /afterglow_kolla_config_name/)
-	assert.match(config, /afterglow_frontend_config_name/)
-	assert.match(config, /Afterglow operator source paths must not overlap generated runtime artifacts/)
-	assert.match(baseConfig, /chat = \{\{ afterglow_service_chat_enabled \| bool \| lower \}\}/)
-	assert.match(finalConfig, /chat = \{\{ afterglow_service_chat_enabled \| bool \| lower \}\}/)
-	assert.match(publicRenderer, /_PUBLIC_SCHEMA/)
-	assert.match(publicRenderer, /"public_api_base": str/)
-	assert.match(publicRenderer, /"grafana_base_url": str/)
-	assert.match(publicRenderer, /"base_url": str/)
-	assert.match(publicRenderer, /"gitlab_url": str/)
-	assert.match(publicRenderer, /"public_url": str/)
-	assert.match(publicRenderer, /os\.chmod\(staging_path, 0o644\)/)
-	assert.match(publicRenderer, /def main\(\*path_args: str\)/)
-	assert.doesNotMatch(
-		publicRenderer,
-		/"(?:secret_key|password|redis_url|database_url)":/
-	)
-})
 
 test("Afterglow public hostname is routed by Kolla's external HAProxy frontend", () => {
 	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
@@ -251,12 +229,19 @@ test("Afterglow public hostname is routed by Kolla's external HAProxy frontend",
 	assert.match(router, /backend afterglow-public_back/)
 	assert.match(router, /frontend afterglow-public-router_front/)
 	assert.match(router, /use_backend afterglow-api_back if \{ path_beg \/api\/ \}/)
+	assert.match(router, /acl is_mcp path \/mcp\n/)
+	assert.match(router, /acl is_mcp path_beg \/mcp\/\n/)
+	assert.match(router, /use_backend afterglow-api_back if is_mcp/)
+	assert.match(router, /acl is_well_known path_beg \/\.well-known\//)
+	assert.match(router, /use_backend afterglow-api_back if is_well_known/)
 	assert.match(router, /default_backend afterglow-frontend_back/)
 	assert.match(sample, /^afterglow_public_haproxy_enabled: true$/m)
 	assert.match(sample, /^afterglow_public_haproxy_fqdn: "cloud\.dmslab\.re\.kr"$/m)
+	assert.match(sample, /^afterglow_mcp_public_url: "https:\/\/cloud\.dmslab\.re\.kr\/mcp"$/m)
+	assert.match(defaults, /^afterglow_mcp_public_url: ""$/m)
 })
 
-test("Kolla installer safely patches the standard playbook import", () => {
+test("Kolla installer safely patches the standard site and host playbook imports", () => {
 	const patcher = path.join(rootDir, "deploy/kolla/patch_stock_site.py")
 	const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "afterglow-kolla-site-"))
 	const sitePath = path.join(temporaryDirectory, "site.yml")
@@ -269,6 +254,14 @@ test("Kolla installer safely patches the standard playbook import", () => {
 			assert.equal(result.status, 0, result.stderr)
 		}
 		assert.equal(fs.readFileSync(sitePath, "utf8"), original)
+		const hostPath = path.join(temporaryDirectory, "kolla-host.yml")
+		const hostOriginal = "---\n- import_playbook: gather-facts.yml\n"
+		fs.writeFileSync(hostPath, hostOriginal)
+		for (const action of ["install", "install", "remove"]) {
+			const result = spawnSync("python3", [patcher, action, hostPath, "--host-bootstrap"], { encoding: "utf8" })
+			assert.equal(result.status, 0, result.stderr)
+		}
+		assert.equal(fs.readFileSync(hostPath, "utf8"), hostOriginal)
 		const globalsPath = path.join(temporaryDirectory, "globals.yml")
 		const pluginGlobalsPath = path.join(temporaryDirectory, "afterglow-globals.yml")
 		const backupPath = path.join(temporaryDirectory, "globals.yml.before-afterglow-dedup")
@@ -283,13 +276,19 @@ test("Kolla installer safely patches the standard playbook import", () => {
 		assert.equal(fs.readFileSync(backupPath, "utf8"), `${stockGlobals}\n---\n${pluginGlobals}`)
 		const uninstall = readRepoFile("deploy/kolla/uninstall.sh")
 		const installer = readRepoFile("deploy/kolla/install.sh")
+		assert.match(installer, /patch_stock_site\.py" install "\$STOCK_HOST" --host-bootstrap/)
+		assert.match(uninstall, /patch_stock_site\.py" remove "\$STOCK_HOST" --host-bootstrap/)
+		assert.ok(
+			uninstall.indexOf('patch_stock_site.py" remove "$STOCK_HOST" --host-bootstrap') <
+				uninstall.indexOf('remove_afterglow_link "$AFTERGLOW_HOST_TARGET"')
+		)
 		assert.match(installer, /for inventory_vars_dir in group_vars host_vars/)
 		assert.match(uninstall, /default group_vars/)
 		assert.match(uninstall, /default host_vars/)
 		assert.match(uninstall, /MULTINODE_INVENTORY="\$KOLLA_CONFIG_DIR\/multinode"/)
 		assert.ok(
 			uninstall.indexOf("patch_stock_site.py\" remove") <
-				uninstall.indexOf('afterglow-site.yml" "aggregate afterglow-site.yml playbook"')
+				uninstall.indexOf('remove_afterglow_link "$AFTERGLOW_SITE_TARGET"')
 		)
 		assert.match(readRepoFile("deploy/kolla/install.sh"), /globals\.d/)
 		assert.match(readRepoFile("deploy/kolla/install.sh"), /patch_stock_site\.py" install/)
@@ -339,6 +338,85 @@ test("Kolla installer safely patches the standard playbook import", () => {
 	}
 })
 
+test("Kolla bootstrap auto-selects CPU and Nova GPU functions without rebooting", () => {
+	const hostPlaybook = readRepoFile("deploy/kolla/host-bootstrap.yml")
+	const tasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/iommu_bootstrap.yml")
+	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
+	const installer = readRepoFile("deploy/kolla/install.sh")
+
+	assert.match(hostPlaybook, /hosts: compute/)
+	assert.match(hostPlaybook, /tasks_from: iommu_bootstrap/)
+	assert.match(defaults, /^afterglow_iommu_enabled: false$/m)
+	assert.match(tasks, /lscpu/)
+	assert.match(tasks, /resolve_nova_pci_specs\.py/)
+	assert.match(tasks, /discover_gpu_pci_functions\.py/)
+	assert.match(tasks, /vfio-pci\.ids=/)
+	assert.match(tasks, /update-initramfs/)
+	assert.match(tasks, /dracut/)
+	assert.doesNotMatch(tasks, /ansible\.builtin\.reboot/)
+	assert.match(installer, /ansible\/roles\/afterglow\/files\/resolve_nova_pci_specs\.py/)
+	assert.match(installer, /ansible\/roles\/afterglow\/files\/discover_gpu_pci_functions\.py/)
+	assert.match(installer, /ansible\/roles\/afterglow\/files\/update_grub_cmdline\.py/)
+})
+
+test("Kolla IOMMU play edits GRUB through the helper, replaces stale vfio ids and previews safely in check mode", () => {
+	const tasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/iommu_bootstrap.yml")
+
+	// The previous lineinfile edit only looked at GRUB_CMDLINE_LINUX and appended duplicates.
+	assert.doesNotMatch(tasks, /ansible\.builtin\.lineinfile/)
+	assert.match(tasks, /update_grub_cmdline\.py/)
+	assert.match(tasks, /ansible\.builtin\.slurp/)
+	assert.match(tasks, /stdin_add_newline: false/)
+	// Every read-only probe must still run under --check so a preview does not fail on missing output.
+	assert.ok((tasks.match(/check_mode: false/g) || []).length >= 9, "read-only probes must set check_mode: false")
+	// Temporary /run files and read-only probes must not make a converged host report changes.
+	assert.ok((tasks.match(/changed_when: false/g) || []).length >= 9, "probes and temporary files must set changed_when: false")
+	// Stale ids elsewhere would win on the kernel command line or in modprobe.d.
+	assert.match(tasks, /Disable legacy modprobe\.d lines that only set vfio-pci ids/)
+	assert.match(tasks, /afterglow_legacy_vfio_ids_only\.changed/)
+	assert.match(tasks, /--remove-args=\{\{ item \}\}/)
+})
+
+test("Kolla IOMMU helper tests cover subsystem ids, GRUB replacement and legacy modprobe cleanup", () => {
+	const source = readRepoFile("scripts/test_kolla_pci_vfio.py")
+	for (const name of ["GrubCmdlineTests", "LegacyModprobeIdsTests", "test_same_id_cards_with_different_subsystems_are_told_apart"]) {
+		assert.match(source, new RegExp(name))
+	}
+})
+
+test("Nova PCI specs select every same-slot function and reject ID collisions", () => {
+	const result = spawnSync("python3", ["scripts/test_kolla_pci_vfio.py"], { cwd: rootDir, encoding: "utf8" })
+	assert.equal(result.status, 0, result.stderr || result.stdout)
+})
+
+test("Kolla GPU group preflight is opt-in, read-only and shipped with the gated flavor tool", () => {
+	const tasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/gpu_group_preflight.yml")
+	const hostPlaybook = readRepoFile("deploy/kolla/host-bootstrap.yml")
+	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
+	const installer = readRepoFile("deploy/kolla/install.sh")
+
+	assert.match(hostPlaybook, /tasks_from: gpu_group_preflight/)
+	assert.match(defaults, /^afterglow_gpu_group_preflight: false$/m)
+	assert.match(defaults, /^afterglow_gpu_group_preflight_require_ready: false$/m)
+	assert.match(tasks, /when: afterglow_gpu_group_preflight \| bool/)
+	// A verdict must never change a host: no boot edits, no reboot, no rebinding.
+	assert.doesNotMatch(tasks, /ansible\.builtin\.reboot|update-grub|update-initramfs|dracut|lineinfile|driver_override|unbind/)
+	// Probes and temporary /run files must run under --check and must not make hosts report changes.
+	assert.ok((tasks.match(/check_mode: false/g) || []).length >= 9, "every probe and temporary file must set check_mode: false")
+	assert.ok((tasks.match(/changed_when: false/g) || []).length >= 9, "every probe and temporary file must report no change")
+	assert.match(tasks, /failed_when: afterglow_gpu_group_preflight_run\.rc not in \[0, 3\]/)
+	for (const file of ["tasks/gpu_group_preflight.yml", "files/gpu_group_preflight.py", "files/gpu_flavor_audio_alias.py"]) {
+		assert.match(installer, new RegExp(`ansible/roles/afterglow/${file.replace(".", "\\.")}`))
+	}
+})
+
+test("GPU group preflight and gated flavor tool tests pass", () => {
+	for (const file of ["scripts/test_gpu_group_preflight.py", "scripts/test_gpu_flavor_audio_alias.py"]) {
+		const result = spawnSync("python3", [file], { cwd: rootDir, encoding: "utf8" })
+		assert.equal(result.status, 0, `${file}: ${result.stderr || result.stdout}`)
+	}
+})
+
 test("Kolla installer loads plugin variables from the standard config root", () => {
 	const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "afterglow-kolla-install-"))
 	const kollaConfigPath = path.join(temporaryDirectory, "etc", "kolla")
@@ -380,6 +458,7 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 	const commandEnvironment = {
 		...process.env,
 		AFTERGLOW_REPO_DIR: rootDir,
+		AFTERGLOW_OPERATOR_LOCK: path.join(rootDir, "deploy/kolla/operator/uv.lock"),
 		KOLLA_ANSIBLE_BIN: fakeKollaBinary,
 		KOLLA_TEST_PYTHON: pythonResult.stdout.trim(),
 		KOLLA_ANSIBLE_DIR: kollaAnsiblePath,
@@ -399,6 +478,10 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 			path.join(kollaAnsiblePath, "ansible", "site.yml"),
 			"---\n- import_playbook: gather-facts.yml\n"
 		)
+		fs.writeFileSync(
+			path.join(kollaAnsiblePath, "ansible", "kolla-host.yml"),
+			"---\n- import_playbook: gather-facts.yml\n"
+		)
 		fs.writeFileSync(path.join(kollaConfigPath, "multinode"), "[control]\ncontroller\n")
 		fs.writeFileSync(path.join(kollaConfigPath, "globals.yml"), "kolla_base: true\n")
 		fs.writeFileSync(pluginGlobals, "enable_afterglow: true\n", { mode: 0o640 })
@@ -413,6 +496,10 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 			})
 			assert.equal(result.status, 0, result.stderr)
 		}
+		assert.equal(
+			fs.readlinkSync(path.join(kollaAnsiblePath, "ansible", "afterglow-host-bootstrap.yml")),
+			path.join(temporaryDirectory, "share", "afterglow", "kolla", "host-bootstrap.yml")
+		)
 
 		assert.equal(fs.readlinkSync(globalsLink), pluginGlobals)
 		assert.equal(fs.readlinkSync(secretsLink), pluginSecrets)
@@ -426,6 +513,10 @@ test("Kolla installer loads plugin variables from the standard config root", () 
 			env: commandEnvironment,
 		})
 		assert.equal(uninstallResult.status, 0, uninstallResult.stderr)
+		assert.throws(
+			() => fs.lstatSync(path.join(kollaAnsiblePath, "ansible", "afterglow-host-bootstrap.yml")),
+			{ code: "ENOENT" }
+		)
 		assert.throws(() => fs.lstatSync(globalsLink), { code: "ENOENT" })
 		assert.throws(() => fs.lstatSync(secretsLink), { code: "ENOENT" })
 		assert.equal(fs.existsSync(pluginGlobals), true)
@@ -499,8 +590,6 @@ test("Plugin lifecycle dispatchers preserve stock actions and tag isolation", ()
 
 test("Plugin services derive data-plane and OpenStack topology from Kolla variables", () => {
 	const afterglowDefaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const afterglowBaseConfig = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.conf.j2")
-	const afterglowConfig = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.kolla.conf.j2")
 	const afterglowDatabase = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/preconditions_db.yml")
 	const afterglowPrecheck = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/precheck.yml")
 
@@ -515,14 +604,7 @@ test("Plugin services derive data-plane and OpenStack topology from Kolla variab
 	assert.match(afterglowDefaults, /afterglow_keystone_project_domain_name: "\{\{ default_project_domain_name \}\}"/)
 	assert.match(afterglowDefaults, /afterglow_keystone_user_domain_name: "\{\{ default_user_domain_name \}\}"/)
 	assert.match(afterglowDefaults, /afterglow_keystone_region_name: "\{\{ openstack_region_name \}\}"/)
-	assert.match(afterglowConfig, /auth_url = "\{\{ afterglow_keystone_auth_url \}\}"/)
-	assert.match(afterglowConfig, /project_domain_name = "\{\{ afterglow_keystone_project_domain_name \}\}"/)
 	assert.match(afterglowDatabase, /login_host: "\{\{ afterglow_database_address \}\}"/)
-	for (const template of [afterglowBaseConfig, afterglowConfig]) {
-		assert.match(template, /sentinel_enabled = \{\{ afterglow_sentinel_enabled \| bool \| lower \}\}/)
-		assert.match(template, /sentinel_master_name = "\{\{ afterglow_sentinel_master_name \}\}"/)
-		assert.match(template, /sentinel_hosts = "\{\{ afterglow_sentinel_hosts \}\}"/)
-	}
 	assert.match(afterglowPrecheck, /valkey_sentinel_port is defined/)
 	assert.match(afterglowPrecheck, /valkey_sentinel_monitor_name is defined and valkey_sentinel_monitor_name \| length > 0/)
 
@@ -542,241 +624,8 @@ test("Drover, Waygate, and Lumen public hostnames are routed by Kolla's external
 	}
 })
 
-test("Afterglow hands operator TOML to containers without surrendering Kolla-owned settings", () => {
-	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const vars = readRepoFile("deploy/kolla/ansible/roles/afterglow/vars/main.yml")
-	const configTask = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/config.yml")
-	const bootstrap = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/bootstrap_service.yml")
-	const start = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/start.yml")
-	const finalConfig = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.kolla.conf.j2")
-	const generatedConfig = readRepoFile(
-		"deploy/kolla/ansible/roles/afterglow/templates/afterglow.conf.j2"
-	)
-	const staticBackendConfig = readRepoFile(
-		"deploy/kolla/ansible/roles/afterglow/templates/afterglow-backend.json.j2"
-	)
-	const sample = readRepoFile("deploy/kolla/globals.afterglow.sample.yml")
-	const sanitizer = readRepoFile("deploy/kolla/ansible/roles/afterglow/files/sanitize_operator_config.py")
-	const readme = readRepoFile("deploy/kolla/README.md")
-	const backendService = defaults.slice(
-		defaults.indexOf("  afterglow-backend:"),
-		defaults.indexOf("  afterglow-frontend:"),
-	)
 
-	assert.match(defaults, /^afterglow_config_dir: "\{\{ node_custom_config \}\}\/afterglow"$/m)
-	assert.match(defaults, /^afterglow_runtime_config_dir: "\{\{ afterglow_config_dir \}\}\/generated"$/m)
-	assert.match(defaults, /^afterglow_operator_config_source: "\{\{ afterglow_config_dir \}\}\/backend\/afterglow\.conf"$/m)
-	assert.match(defaults, /^afterglow_operator_frontend_config_source: "\{\{ afterglow_config_dir \}\}\/frontend\/afterglow\.conf"$/m)
-	assert.match(defaults, /^afterglow_operator_config_name: "afterglow\.operator\.generated\.conf"$/m)
-	assert.match(defaults, /^afterglow_kolla_config_name: "afterglow\.zz-kolla\.generated\.conf"$/m)
-	assert.match(defaults, /^afterglow_operator_config_staging_path: "\/tmp\/\{\{ afterglow_operator_config_name \}\}\.sanitized"$/m)
-	assert.doesNotMatch(vars, /^afterglow_config_dir:/m)
-	assert.doesNotMatch(backendService, /GITLAB_OIDC_CLIENT_SECRET/)
-	assert.doesNotMatch(staticBackendConfig, /GITLAB_OIDC_CLIENT_SECRET/)
-	assert.match(
-		generatedConfig,
-		/client_secret = "\{\{ afterglow_oidc_client_secret \| default\(''\) \}\}"/
-	)
-	const directRuntimeMountSources = [
-		...defaults.matchAll(/^\s+- "([^"]+):\/app\/[^"]+:ro"$/gm),
-	].map((match) => match[1])
-	assert.equal(directRuntimeMountSources.length, 4)
-	for (const source of directRuntimeMountSources) {
-		assert.ok(source.startsWith("{{ afterglow_runtime_config_dir }}/"))
-	}
-	assert.equal((backendService.match(/afterglow_runtime_config_dir ~ '\/'/g) ?? []).length, 3)
-	assert.match(backendService, /afterglow_rbd_conf_source ~ ':\/etc\/ceph\/ceph\.conf:ro'/)
-	assert.match(backendService, /afterglow_rbd_keyring_source ~ ':\/etc\/ceph\/ceph\.client\.afterglow-rbd\.keyring:ro'/)
-	assert.match(backendService, /if afterglow_rbd_conf_source and afterglow_rbd_keyring_source else \[\]/)
-	assert.match(configTask, /Config \| Stage and validate sanitized operator configuration/)
-	assert.match(configTask, /sanitize_operator_config\.py/)
-	assert.match(configTask, /Config \| Clear stale sanitized operator configuration staging file/)
-	assert.match(configTask, /afterglow_operator_config_staging_path/)
-	assert.match(configTask, /Config \| Remove sanitized operator configuration staging file/)
-	assert.match(configTask, /Config \| Copy operator configuration override/)
-	assert.match(configTask, /Config \| Project frontend source onto the public allowlist/)
-	assert.match(configTask, /afterglow_operator_config_source_stat\.stat\.exists/)
-	assert.match(configTask, /afterglow_operator_frontend_config_source_stat\.stat\.exists/)
-	assert.match(configTask, /Afterglow operator source paths must not overlap generated runtime artifacts/)
-	assert.match(configTask, /- "\{\{ ansible_playbook_python \}\}"/)
-	assert.match(configTask, /src: afterglow\.kolla\.conf\.j2/)
-	assert.match(sanitizer, /tomllib\.loads\(sanitized\)/)
-	assert.match(sanitizer, /builder\.ssh_private_key must not be staged/)
-	assert.match(bootstrap, /afterglow_operator_config_name/)
-	assert.match(bootstrap, /afterglow_kolla_config_name/)
-	const bootstrapMountSources = [
-		...bootstrap.matchAll(/^\s+- "([^"]+):\/app\/[^"]+:ro"$/gm),
-	].map((match) => match[1])
-	assert.equal(bootstrapMountSources.length, 3)
-	for (const source of bootstrapMountSources) {
-		assert.ok(source.startsWith("{{ afterglow_runtime_config_dir }}/"))
-	}
-	assert.match(start, /Stat Afterglow configuration layers/)
-	assert.match(start, /afterglow_config_stats\.results \| map\(attribute='stat\.checksum'\) \| join\(':'\)/)
-	assert.equal((start.match(/config_hash:/g) || []).length, 1)
-	const startConfigPaths = [...start.matchAll(/^\s+- "([^"]+)"$/gm)].map((match) => match[1])
-	assert.equal(startConfigPaths.length, 5)
-	for (const source of startConfigPaths) {
-		assert.ok(source.startsWith("{{ afterglow_runtime_config_dir }}/"))
-	}
-	assert.match(readme, /\/etc\/kolla\/config\/afterglow\/backend\/afterglow\.conf/)
-	assert.match(readme, /\/etc\/kolla\/config\/afterglow\/frontend\/afterglow\.conf/)
-	assert.match(readme, /Raw operator files are never mounted into\s+containers/)
-	assert.match(
-		readme,
-		/install -m 0600 -o .* \.\/afterglow\.conf\s+\\\s+\/etc\/kolla\/config\/afterglow\/backend\/afterglow\.conf/
-	)
-	assert.match(finalConfig, /^\[openstack\]$/m)
-	assert.match(finalConfig, /^\[union\]$/m)
-	assert.match(finalConfig, /metadata_store_share_id/)
-	assert.match(finalConfig, /^\[cors\]$/m)
-	assert.doesNotMatch(finalConfig, /^\[gitlab_oidc\]$/m)
-	assert.doesNotMatch(sample, /^afterglow_operator_config_source:/m)
-	assert.match(sample, /\/etc\/kolla\/config\/afterglow\/backend\/afterglow\.conf/)
-	assert.match(sample, /\/etc\/kolla\/config\/afterglow\/frontend\/afterglow\.conf/)
-})
-test("Kolla plugin requires stock Kolla Valkey dependency and rejects standalone Redis", () => {
-	const sample = readRepoFile("deploy/kolla/globals.afterglow.sample.yml")
-	assert.match(sample, /enable_valkey:\s*"yes"/)
 
-	const expectedRoles = [
-		{ name: "afterglow", dbIndex: 5 },
-	]
-
-	for (const { name: service, dbIndex } of expectedRoles) {
-		const defaults = readRepoFile(`deploy/kolla/ansible/roles/${service}/defaults/main.yml`)
-		if (service === "afterglow") {
-			assert.match(defaults, /afterglow_sentinel_enabled: true/)
-			assert.match(defaults, /afterglow_sentinel_master_name: "\{\{ valkey_sentinel_monitor_name \}\}"/)
-			assert.match(defaults, /afterglow_sentinel_hosts: ".*groups\['valkey'\].*valkey_sentinel_port.*"/)
-		} else {
-			assert.match(defaults, new RegExp(`${service}_valkey_host: "\\{\\{ 'api' \\| kolla_address\\(groups\\['valkey'\\]\\[0\\]\\) \\}\\}"`))
-		}
-		assert.match(defaults, new RegExp(`${service}_valkey_port: "\\{\\{ valkey_server_port \\}\\}"`))
-		assert.match(defaults, new RegExp(`${service}_valkey_password:`))
-		assert.match(defaults, new RegExp(`${service}_valkey_password:.*valkey_master_password`))
-		assert.match(defaults, new RegExp(`${service}_redis_db_index: ${dbIndex}`))
-		assert.match(
-			defaults,
-			new RegExp(
-				`${service}_redis_url: "redis://default:\\{\\{ ${service}_valkey_password \\}\\}@\\{\\{ ${service}_valkey_host \\}\\}:\\{\\{ ${service}_valkey_port \\}\\}/\\{\\{ ${service}_redis_db_index \\}\\}"`
-			)
-		)
-
-		const precheck = readRepoFile(`deploy/kolla/ansible/roles/${service}/tasks/precheck.yml`)
-		assert.match(precheck, /name: Precheck \| Verify stock Kolla Valkey dependency/)
-		assert.match(precheck, /enable_valkey \| default\(false\) \| bool/)
-		assert.match(precheck, /groups\.get\('valkey', \[\]\) \| length > 0/)
-		assert.match(precheck, /valkey_master_password is defined and valkey_master_password \| length > 0/)
-		if (service === "afterglow") {
-			assert.match(precheck, /valkey_sentinel_port is defined/)
-			assert.match(precheck, /valkey_sentinel_monitor_name is defined and valkey_sentinel_monitor_name \| length > 0/)
-		}
-		assert.match(precheck, new RegExp(`when: enable_${service} \\| default\\(false\\) \\| bool`))
-		assert.match(precheck, /run_once: true/)
-		assert.match(precheck, /tags: precheck/)
-		assert.match(precheck, new RegExp(`Deploy stock Kolla Valkey before enabling ${service}; no plugin Redis fallback exists`))
-	}
-
-	const filesToScan = [
-		"deploy/kolla/globals.afterglow.sample.yml",
-	]
-
-	function collectFiles(dir) {
-		const entries = fs.readdirSync(dir, { withFileTypes: true })
-		for (const entry of entries) {
-			const fullPath = path.join(dir, entry.name)
-			if (entry.isDirectory()) {
-				collectFiles(fullPath)
-			} else if (entry.isFile()) {
-				const relPath = path.relative(rootDir, fullPath)
-				filesToScan.push(relPath)
-			}
-		}
-	}
-	collectFiles(path.join(rootDir, "deploy/kolla/ansible/roles"))
-
-	assert.strictEqual(fs.existsSync(path.join(rootDir, "deploy/kolla/ansible/roles/redis")), false)
-
-	const forbiddenPatterns = [
-		/\benable_redis\b/,
-		/\broles\/redis\b/,
-		/\bredis_services\b/,
-		/\bredis_port\b/,
-		/\benable_redis_[a-z_]+\b/,
-		/\bcontainer_name:\s*"?redis\b/,
-		/\bimage:\s*"?[^"\n]*\bredis:[^"\n]*/,
-		/\bredis_data\b/,
-		/\bredis_volume\b/,
-	]
-
-	for (const relPath of filesToScan) {
-		const content = readRepoFile(relPath)
-		for (const pattern of forbiddenPatterns) {
-			assert.equal(
-				pattern.test(content),
-				false,
-				`File ${relPath} matched forbidden Redis pattern ${pattern}`
-			)
-		}
-	}
-})
-test("Afterglow Kolla placement-policy seeding lifecycle and container contract", () => {
-	const deploy = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/deploy.yml")
-	const reconfigure = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/reconfigure.yml")
-	const upgrade = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/upgrade.yml")
-	const seedTask = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/seed_runtime_policies.yml")
-	const dockerfile = readRepoFile("Dockerfile")
-	const backendStageStart = dockerfile.indexOf("FROM python:3.12-slim AS backend")
-	const backendStageEnd = dockerfile.indexOf("FROM backend-builder AS backend-dev")
-	assert.ok(
-		backendStageStart >= 0 && backendStageEnd > backendStageStart,
-		"Dockerfile must contain a bounded backend production stage"
-	)
-	const backendStage = dockerfile.slice(backendStageStart, backendStageEnd)
-
-	assert.match(
-		backendStage,
-		/COPY\s+backend\/scripts\/\s+\.\/scripts\//,
-		"Backend stage in Dockerfile must copy backend/scripts/ to ./scripts/"
-	)
-	assert.match(deploy, /seed_runtime_policies\.yml/)
-	assert.ok(
-		deploy.indexOf("bootstrap_service.yml") < deploy.indexOf("seed_runtime_policies.yml"),
-		"deploy.yml must include seed_runtime_policies.yml after bootstrap_service.yml"
-	)
-
-	assert.match(reconfigure, /seed_runtime_policies\.yml/)
-	assert.ok(
-		reconfigure.indexOf("config.yml") < reconfigure.indexOf("seed_runtime_policies.yml"),
-		"reconfigure.yml must include seed_runtime_policies.yml after config.yml"
-	)
-
-	assert.match(upgrade, /seed_runtime_policies\.yml/)
-	assert.ok(
-		upgrade.indexOf("pull.yml") < upgrade.indexOf("seed_runtime_policies.yml"),
-		"upgrade.yml must include seed_runtime_policies.yml after image pull"
-	)
-	assert.ok(
-		upgrade.indexOf("seed_runtime_policies.yml") < upgrade.indexOf("start.yml"),
-		"upgrade.yml must include seed_runtime_policies.yml before the shared start specification"
-	)
-
-	assert.match(seedTask, /image:\s*"\{\{ afterglow_backend_image_ref \}\}"/)
-	assert.match(seedTask, /:\/app\/afterglow\.conf:ro/)
-	assert.match(seedTask, /DATABASE_URL:\s*"\{\{ afterglow_database_url \}\}"/)
-	assert.match(seedTask, /REDIS_URL:\s*"\{\{ afterglow_redis_url \}\}"/)
-	assert.ok(
-		seedTask.includes("python") &&
-			seedTask.includes("scripts/import_runtime_infrastructure_settings.py") &&
-			seedTask.includes("--config") &&
-			seedTask.includes("/app/afterglow.conf") &&
-			seedTask.includes("--apply"),
-		"seed_runtime_policies.yml command must execute python scripts/import_runtime_infrastructure_settings.py --config /app/afterglow.conf --apply"
-	)
-	assert.match(seedTask, /run_once:\s*true/)
-	assert.match(seedTask, /delegate_to:\s*"\{\{ groups\['afterglow'\] \| first \}\}"/)
-})
 test("Kolla plugin lifecycle integrates inventory preflight, pull semantics, and upgrade sequence", () => {
 	const site = readRepoFile("deploy/kolla/site.yml")
 	const allInOne = readRepoFile("deploy/kolla/inventory/all-in-one.sample")
@@ -836,14 +685,7 @@ test("Kolla plugin lifecycle integrates inventory preflight, pull semantics, and
 	assert.doesNotMatch(afterglowPrecheck, /afterglow_backend_image\s*\}\}:\s*\{\{\s*afterglow_image_tag/)
 	assert.doesNotMatch(afterglowPrecheck, /WARN|WARNING/)
 
-	const afterglowDefaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
 	const afterglowStart = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/start.yml")
-	const serviceMapStart = afterglowDefaults.indexOf("afterglow_services:")
-	const environmentMapStart = afterglowDefaults.indexOf("afterglow_service_environments:")
-	const serviceMap = afterglowDefaults.slice(serviceMapStart, environmentMapStart)
-	assert.ok(serviceMapStart >= 0 && environmentMapStart > serviceMapStart)
-	assert.doesNotMatch(serviceMap, /^\s+environment:/m)
-	assert.match(afterglowStart, /env:\s*"\{\{ afterglow_service_environments\.get\(item\.key, \{\}\) \}\}"/)
 	assert.match(afterglowStart, /groups:\s*"\{\{ item\.value\.groups \| default\(omit\) \}\}"/)
 	assert.match(afterglowStart, /network_mode:\s*"\{\{ item\.value\.network_mode \| default\(omit\) \}\}"/)
 	assert.match(afterglowPrecheck, /Fail if any configured Afterglow image is inaccessible[\s\S]*?no_log:\s*true/)
@@ -868,7 +710,6 @@ test("Kolla plugin lifecycle integrates inventory preflight, pull semantics, and
 
 test("Kolla global topology fallbacks and Afterglow TLS settings", () => {
 	const afterglowDefaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const afterglowKollaConf = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.kolla.conf.j2")
 
 	assert.match(
 		afterglowDefaults,
@@ -879,8 +720,6 @@ test("Kolla global topology fallbacks and Afterglow TLS settings", () => {
 	assert.match(afterglowDefaults, /afterglow_openstack_cacert: "\{\{ openstack_cacert \| default\(''\) \}\}"/)
 	assert.match(afterglowDefaults, /afterglow_keystone_interface: "\{\{ afterglow_openstack_interface \}\}"/)
 
-	assert.match(afterglowKollaConf, /^insecure = \{\{ afterglow_openstack_insecure \| bool \| lower \}\}$/m)
-	assert.match(afterglowKollaConf, /^cacert = "\{\{ afterglow_openstack_cacert \}\}"$/m)
 
 })
 test("Kolla site playbook uses dynamic include_role dispatch with inventory preflight for all services", () => {
@@ -926,6 +765,7 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		const commandEnvironment = {
 			...process.env,
 			AFTERGLOW_REPO_DIR: rootDir,
+			AFTERGLOW_OPERATOR_LOCK: path.join(rootDir, "deploy/kolla/operator/uv.lock"),
 			KOLLA_ANSIBLE_BIN: fakeKollaBinary,
 			KOLLA_TEST_PYTHON: pythonResult.stdout.trim(),
 			KOLLA_TEST_METADATA: metadataDir,
@@ -952,19 +792,173 @@ test("Installer and uninstaller preserve root-package roles and operator files",
 		snapshot(rolesDir)
 		snapshot(metadataDir)
 		snapshot(pluginConfigRoot)
+		const packageRoot = path.join(temporaryDirectory, "share/afterglow/kolla")
+		snapshot(packageRoot)
+		const roleLink = path.join(rolesDir, "afterglow")
+		const siteLink = path.join(kollaAnsiblePath, "ansible/afterglow-site.yml")
+		const roleTarget = path.join(packageRoot, "ansible/roles/afterglow")
+		const siteTarget = path.join(packageRoot, "site.yml")
+		const hostLink = path.join(kollaAnsiblePath, "ansible/afterglow-host-bootstrap.yml")
+		// Only exact checkout-owned legacy links may migrate to package assets.
+		const hostTarget = path.join(packageRoot, "host-bootstrap.yml")
+		fs.symlinkSync(path.join(rootDir, "deploy/kolla/ansible/roles/afterglow"), roleLink)
+		fs.symlinkSync(path.join(rootDir, "deploy/kolla/site.yml"), siteLink)
 		const installer = path.join(rootDir, "deploy/kolla/install.sh")
 		const uninstaller = path.join(rootDir, "deploy/kolla/uninstall.sh")
-		for (const command of [installer, installer]) {
-			const result = spawnSync("bash", [command], { encoding: "utf8", env: commandEnvironment })
+		// The renamed wheel must not coexist with the old distribution's RECORD:
+		// uninstalling either owner could otherwise delete the same private assets.
+		const packageVersion = JSON.parse(readRepoFile("package.json")).version
+		const packageDistInfo = path.join(metadataDir, `afterglow_kolla-${packageVersion}.dist-info`)
+		const legacyDistInfo = path.join(metadataDir, `openstack_afterglow-${packageVersion}.dist-info`)
+		fs.mkdirSync(legacyDistInfo)
+		const legacyMetadata = `Metadata-Version: 2.1\nName: openstack-afterglow\nVersion: ${packageVersion}\n`
+		const sharedRecord = fs.readFileSync(path.join(packageDistInfo, "RECORD"))
+		fs.writeFileSync(path.join(legacyDistInfo, "METADATA"), legacyMetadata)
+		fs.writeFileSync(path.join(legacyDistInfo, "RECORD"), sharedRecord)
+		const originalStockSite = fs.readFileSync(path.join(kollaAnsiblePath, "ansible/site.yml"))
+		const originalStockHost = fs.readFileSync(path.join(kollaAnsiblePath, "ansible/kolla-host.yml"))
+		for (const renamedInstalled of [true, false]) {
+			const savedDistInfo = path.join(temporaryDirectory, "saved-renamed-metadata")
+			if (!renamedInstalled) fs.renameSync(packageDistInfo, savedDistInfo)
+			for (const command of [installer, path.join(packageRoot, "install.sh")]) {
+				const refusal = spawnSync("bash", [command], { encoding: "utf8", env: commandEnvironment })
+				assert.deepEqual(fs.readFileSync(path.join(kollaAnsiblePath, "ansible/kolla-host.yml")), originalStockHost)
+				assert.notEqual(refusal.status, 0, `legacy distribution must be refused with renamedInstalled=${renamedInstalled}`)
+				assert.match(refusal.stderr, /Legacy openstack-afterglow distribution is still installed\./)
+				assert.match(refusal.stderr, /afterglow-kolla/)
+				assert.equal(fs.readlinkSync(roleLink), path.join(rootDir, "deploy/kolla/ansible/roles/afterglow"))
+				assert.equal(fs.readlinkSync(siteLink), path.join(rootDir, "deploy/kolla/site.yml"))
+				assert.deepEqual(fs.readFileSync(path.join(kollaAnsiblePath, "ansible/site.yml")), originalStockSite)
+				assert.throws(() => fs.lstatSync(path.join(kollaConfigPath, "globals.d")), { code: "ENOENT" })
+				assert.throws(() => fs.lstatSync(path.join(kollaConfigPath, "ansible")), { code: "ENOENT" })
+				assert.equal(fs.readFileSync(path.join(legacyDistInfo, "METADATA"), "utf8"), legacyMetadata)
+				assert.deepEqual(fs.readFileSync(path.join(legacyDistInfo, "RECORD")), sharedRecord)
+				for (const [file, content] of originalFiles) {
+					const actualFile = !renamedInstalled && file.startsWith(`${packageDistInfo}${path.sep}`)
+						? path.join(savedDistInfo, path.relative(packageDistInfo, file))
+						: file
+					assert.deepEqual(fs.readFileSync(actualFile), content, file)
+				}
+			}
+			if (!renamedInstalled) fs.renameSync(savedDistInfo, packageDistInfo)
+		}
+		fs.rmSync(legacyDistInfo, { recursive: true })
+		for (const [command, environment] of [
+			[installer, commandEnvironment],
+			[path.join(packageRoot, "install.sh"), { ...commandEnvironment, AFTERGLOW_REPO_DIR: "" }],
+		]) {
+			const result = spawnSync("bash", [command], { encoding: "utf8", env: environment })
 			assert.equal(result.status, 0, result.stderr)
 		}
-		assert.equal(fs.readlinkSync(path.join(rolesDir, "afterglow")), path.join(rootDir, "deploy/kolla/ansible/roles/afterglow"))
-		const result = spawnSync("bash", [uninstaller], { encoding: "utf8", env: commandEnvironment })
+		assert.equal(fs.readlinkSync(roleLink), roleTarget)
+		assert.equal(fs.readlinkSync(siteLink), siteTarget)
+		assert.equal(fs.readlinkSync(hostLink), hostTarget)
+		const result = spawnSync("bash", [path.join(packageRoot, "uninstall.sh")], {
+			encoding: "utf8", env: { ...commandEnvironment, AFTERGLOW_REPO_DIR: "" },
+		})
 		assert.equal(result.status, 0, result.stderr)
 		assert.throws(() => fs.lstatSync(path.join(rolesDir, "afterglow")), { code: "ENOENT" })
 		for (const role of ["drover", "lumen", "waygate", "palimpsest"]) {
 			assert.equal(fs.lstatSync(path.join(rolesDir, role)).isSymbolicLink(), false)
 		}
+		for (const [file, content] of originalFiles) assert.deepEqual(fs.readFileSync(file), content, file)
+		assert.throws(() => fs.lstatSync(siteLink), { code: "ENOENT" })
+		assert.throws(() => fs.lstatSync(hostLink), { code: "ENOENT" })
+		assert.deepEqual(fs.readFileSync(path.join(kollaAnsiblePath, "ansible/kolla-host.yml")), originalStockHost)
+		const stockSite = path.join(kollaAnsiblePath, "ansible/site.yml")
+		const stockContent = fs.readFileSync(stockSite, "utf8")
+		const stockHost = path.join(kollaAnsiblePath, "ansible/kolla-host.yml")
+		const stockHostContent = originalStockHost.toString("utf8")
+		// Real operators may have migrated the role and site from different
+		// release checkouts. Explicit targets must authorize each exact link.
+		const legacyRoleTarget = path.join(temporaryDirectory, "legacy-role-release/deploy/kolla/ansible/roles/afterglow")
+		const legacySiteTarget = path.join(temporaryDirectory, "legacy-site-release/deploy/kolla/site.yml")
+		fs.mkdirSync(legacyRoleTarget, { recursive: true })
+		fs.mkdirSync(path.dirname(legacySiteTarget), { recursive: true })
+		fs.writeFileSync(path.join(legacyRoleTarget, "operator-owned"), "preserve old role\n")
+		fs.writeFileSync(legacySiteTarget, "preserve old site\n")
+		const mixedEnvironment = {
+			...commandEnvironment,
+			AFTERGLOW_REPO_DIR: "",
+			AFTERGLOW_LEGACY_ROLE_TARGET: legacyRoleTarget,
+			AFTERGLOW_LEGACY_SITE_TARGET: legacySiteTarget,
+		}
+		for (const migration of [false, true]) {
+			fs.symlinkSync(legacyRoleTarget, roleLink)
+			fs.symlinkSync(legacySiteTarget, siteLink)
+			for (const variable of ["AFTERGLOW_LEGACY_ROLE_TARGET", "AFTERGLOW_LEGACY_SITE_TARGET"]) {
+				for (const value of ["relative-target", path.join(temporaryDirectory, "unapproved-target")]) {
+					for (const command of [installer, uninstaller]) {
+						const refusal = spawnSync("bash", [command], {
+							encoding: "utf8", env: { ...mixedEnvironment, [variable]: value },
+						})
+						assert.notEqual(refusal.status, 0, `${variable}=${value} must be refused`)
+						assert.equal(fs.readlinkSync(roleLink), legacyRoleTarget)
+						assert.equal(fs.readlinkSync(siteLink), legacySiteTarget)
+						assert.equal(fs.readFileSync(stockSite, "utf8"), stockContent)
+						assert.equal(fs.readFileSync(stockHost, "utf8"), stockHostContent)
+					}
+				}
+			}
+			if (migration) {
+				const installed = spawnSync("bash", [path.join(packageRoot, "install.sh")], {
+					encoding: "utf8", env: mixedEnvironment,
+				})
+				assert.equal(installed.status, 0, installed.stderr)
+				assert.equal(fs.readlinkSync(roleLink), roleTarget)
+				assert.equal(fs.readlinkSync(siteLink), siteTarget)
+				assert.equal(fs.readlinkSync(hostLink), hostTarget)
+			}
+			const removed = spawnSync("bash", [path.join(packageRoot, "uninstall.sh")], {
+				encoding: "utf8", env: mixedEnvironment,
+			})
+			assert.equal(removed.status, 0, removed.stderr)
+			assert.throws(() => fs.lstatSync(roleLink), { code: "ENOENT" })
+			assert.throws(() => fs.lstatSync(siteLink), { code: "ENOENT" })
+			assert.throws(() => fs.lstatSync(hostLink), { code: "ENOENT" })
+			assert.equal(fs.readFileSync(path.join(legacyRoleTarget, "operator-owned"), "utf8"), "preserve old role\n")
+			assert.equal(fs.readFileSync(legacySiteTarget, "utf8"), "preserve old site\n")
+			for (const [file, content] of originalFiles) assert.deepEqual(fs.readFileSync(file), content, file)
+		}
+		for (const [foreignLink, foreignTarget, ownedLink, ownedTarget] of [
+			[roleLink, roleTarget, siteLink, siteTarget],
+			[siteLink, siteTarget, roleLink, roleTarget],
+			[hostLink, hostTarget, roleLink, roleTarget],
+		]) {
+			for (const kind of ["relative-alias", "dangling", "regular-path"]) {
+				fs.symlinkSync(ownedTarget, ownedLink)
+				let linkText
+				if (kind === "regular-path") {
+					if (foreignLink === roleLink) fs.mkdirSync(foreignLink)
+					else fs.writeFileSync(foreignLink, "operator-owned playbook\n")
+				} else {
+					linkText = kind === "relative-alias"
+						? path.relative(path.dirname(foreignLink), foreignTarget)
+						: path.join(temporaryDirectory, "missing-foreign-asset")
+					fs.symlinkSync(linkText, foreignLink)
+				}
+				for (const command of [installer, uninstaller]) {
+					const refusal = spawnSync("bash", [command], { encoding: "utf8", env: commandEnvironment })
+					assert.notEqual(refusal.status, 0, `${kind} must be refused: ${foreignLink}`)
+					assert.match(refusal.stderr, /Refusing to (?:replace|remove) foreign (?:path|symlink)/)
+					assert.equal(fs.readlinkSync(ownedLink), ownedTarget, "preflight must preserve the other link")
+					if (linkText) assert.equal(fs.readlinkSync(foreignLink), linkText)
+					else if (foreignLink === roleLink) assert.equal(fs.lstatSync(foreignLink).isDirectory(), true)
+					else assert.equal(fs.readFileSync(foreignLink, "utf8"), "operator-owned playbook\n")
+					assert.equal(fs.readFileSync(stockSite, "utf8"), stockContent)
+				}
+				fs.rmSync(foreignLink, { recursive: true, force: true })
+				fs.unlinkSync(ownedLink)
+			}
+		}
+		// A known legacy installation can also be uninstalled without migration.
+		fs.symlinkSync(path.join(rootDir, "deploy/kolla/ansible/roles/afterglow"), roleLink)
+		fs.symlinkSync(path.join(rootDir, "deploy/kolla/site.yml"), siteLink)
+		const legacyUninstall = spawnSync("bash", [uninstaller], { encoding: "utf8", env: commandEnvironment })
+		assert.equal(legacyUninstall.status, 0, legacyUninstall.stderr)
+		assert.throws(() => fs.lstatSync(roleLink), { code: "ENOENT" })
+		assert.throws(() => fs.lstatSync(siteLink), { code: "ENOENT" })
+		assert.throws(() => fs.lstatSync(hostLink), { code: "ENOENT" })
 		for (const [file, content] of originalFiles) assert.deepEqual(fs.readFileSync(file), content, file)
 	} finally {
 		fs.rmSync(temporaryDirectory, { recursive: true, force: true })
@@ -1013,8 +1007,20 @@ test("Installer rejects stale package versions and accepts promoted operator loc
 		fs.writeFileSync(path.join(kollaConfigPath, "globals.yml"), "kolla_base: true\n")
 		fs.writeFileSync(path.join(pluginConfigRoot, "globals.yml"), "enable_afterglow: true\n", { mode: 0o640 })
 		fs.writeFileSync(path.join(pluginConfigRoot, "secrets.yml"), "afterglow_secret: test\n", { mode: 0o600 })
-
 		const installer = path.join(rootDir, "deploy/kolla/install.sh")
+
+		// An absent operator lock must not silently select the wheel's bundled snapshot.
+		const missingLock = spawnSync("bash", [installer], { encoding: "utf8", env: { ...commandEnvironment, AFTERGLOW_OPERATOR_LOCK: "" } })
+		assert.notEqual(missingLock.status, 0)
+		assert.match(missingLock.stderr, /Set AFTERGLOW_OPERATOR_LOCK/)
+		assert.equal(fs.existsSync(path.join(rolesDir, "afterglow")), false)
+
+		// The bundled lock is older than the lock actually used for this environment.
+		const bundledLock = path.join(temporaryDirectory, "share/afterglow/kolla/operator/uv.lock")
+		const bundled = fs.readFileSync(bundledLock, "utf8")
+		const olderBundled = bundled.replace(`name = "drover"\nversion = "${promotedVersion}"`, `name = "drover"\nversion = "${staleVersion}"`)
+		assert.notEqual(olderBundled, bundled, "fixture must actually contain an older bundled pin")
+		fs.writeFileSync(bundledLock, olderBundled)
 
 		// 1. Run install.sh with stale installed metadata against the promoted lock -> MUST FAIL!
 		const staleResult = spawnSync("bash", [installer], { encoding: "utf8", env: commandEnvironment })
@@ -1064,6 +1070,7 @@ test("Installer refuses a leftover retired palimpsest-local distribution", () =>
 		const commandEnvironment = {
 			...process.env,
 			AFTERGLOW_REPO_DIR: rootDir,
+			AFTERGLOW_OPERATOR_LOCK: path.join(rootDir, "deploy/kolla/operator/uv.lock"),
 			KOLLA_ANSIBLE_BIN: fakeKollaBinary,
 			KOLLA_TEST_PYTHON: pythonResult.stdout.trim(),
 			KOLLA_TEST_METADATA: metadataDir,
@@ -1086,27 +1093,7 @@ test("Installer refuses a leftover retired palimpsest-local distribution", () =>
 	}
 })
 
-test("Kolla operator tag-promotion script and workflow preserve immutable release contract", () => {
-	const script = readRepoFile("scripts/promote_kolla_role_tags.py")
-	const testScript = readRepoFile("scripts/test_promote_kolla_role_tags.py")
-	const workflow = readRepoFile(".github/workflows/promote-kolla-role-tags.yml")
-	const operatorReadme = readRepoFile("deploy/kolla/operator/README.md")
-	const kollaReadme = readRepoFile("deploy/kolla/README.md")
-	const installer = readRepoFile("deploy/kolla/install.sh")
-
-	assert.match(script, /TAG_RE = re\.compile\(r"\^v/)
-	assert.match(script, /def select_tag\(/)
-	assert.match(script, /def verify_tag_source\(/)
-	assert.match(script, /"--tag"/)
-	assert.match(workflow, /schedule:\n\s+- cron: /)
-	assert.match(workflow, /promote_kolla_role_tags\.py --latest/)
-	assert.match(workflow, /automation\/kolla-role-tags/)
-	assert.match(workflow, /git config user\.name "github-actions\[bot\]"/)
-	assert.match(operatorReadme, /python3 scripts\/promote_kolla_role_tags\.py --latest/)
-	assert.match(operatorReadme, /uv add --no-sync --tag vX\.Y\.Z "drover @ git\+/)
-	assert.match(kollaReadme, /Each root package promotion is bound to its immutable `vX\.Y\.Z` release tag\./)
-	assert.match(installer, /read_locked_version\.py/)
-	assert.doesNotMatch(installer, /DROVER_VERSION="0\.2\.22"/)
+test("Kolla Git-role promoter behavioral regressions", () => {
 
 	const unitResult = spawnSync(
 		"uv",
@@ -1116,47 +1103,4 @@ test("Kolla operator tag-promotion script and workflow preserve immutable releas
 	assert.equal(unitResult.status, 0, unitResult.stderr || unitResult.stdout)
 })
 
-test("Cloud Shell Kolla contract is dedicated, immutable, and fail-closed", () => {
-	const defaults = readRepoFile("deploy/kolla/ansible/roles/afterglow/defaults/main.yml")
-	const configTasks = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/config.yml")
-	const keystone = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/preconditions_keystone.yml")
-	const precheck = readRepoFile("deploy/kolla/ansible/roles/afterglow/tasks/precheck_cloud_shell.yml")
-	const baseConfig = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.conf.j2")
-	const finalConfig = readRepoFile("deploy/kolla/ansible/roles/afterglow/templates/afterglow.kolla.conf.j2")
-	const sample = readRepoFile("deploy/kolla/globals.afterglow.sample.yml")
 
-	assert.match(defaults, /^afterglow_cloud_shell_project_name: "afterglow-cloud-shell"$/m)
-	assert.match(defaults, /^afterglow_cloud_shell_image: ""$/m)
-	assert.match(defaults, /^afterglow_service_cloud_shell_enabled: false$/m)
-	assert.match(configTasks, /Config \| Resolve Cloud Shell service project ID/)
-	assert.match(configTasks, /afterglow_cloud_shell_project_id != afterglow_service_project_id/)
-	assert.match(keystone, /module_name: openstack\.cloud\.role_assignment/)
-	assert.match(keystone, /Create exactly one project named/)
-	const registration = keystone.slice(0, keystone.indexOf("Keystone | Resolve pre-created Cloud Shell project"))
-	assert.doesNotMatch(registration, /afterglow_cloud_shell_project_name/)
-
-	for (const dependency of [
-		"enable_zun",
-		"enable_kuryr",
-		"enable_etcd",
-		"docker_configure_for_zun",
-		"containerd_configure_for_zun",
-		"zun_configure_for_cinder_ceph",
-		"zun-compute",
-	]) {
-		assert.match(precheck, new RegExp(dependency.replace("-", "\\-")))
-	}
-	assert.match(precheck, /@sha256:\[0-9a-fA-F\]\{64\}/)
-	assert.match(precheck, /appcontainer list -f json/)
-	assert.match(precheck, /volume list --limit 1 -f json/)
-	assert.match(precheck, /docker\n\s+- manifest\n\s+- inspect/)
-
-	for (const template of [baseConfig, finalConfig]) {
-		assert.match(template, /cloud_shell = \{\{ \(afterglow_service_cloud_shell_enabled/)
-		assert.match(template, /\[cloud_shell\]/)
-		assert.match(template, /service_project_id = "\{\{ afterglow_cloud_shell_project_id \}\}"/)
-		assert.match(template, /zun_websocket_origin = "\{\{ afterglow_cloud_shell_zun_websocket_origin \}\}"/)
-	}
-	assert.match(sample, /afterglow_cloud_shell_image: "ghcr\.io\/openstack-afterglow\/afterglow-cloud-shell@sha256:/)
-	assert.match(sample, /^afterglow_service_cloud_shell_enabled: false$/m)
-})

@@ -1,76 +1,71 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
-	import type { ProjectData } from '$lib/types/userDashboard';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import { TableShell } from '$lib/components/ui';
+	import { RESOURCE_CATEGORIES } from '$lib/types/userDashboard';
+	import type { ProjectResourceInventory } from '$lib/types/userDashboard';
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
-	interface Props {
-		projects: ProjectData[];
-	}
-
-	let { projects }: Props = $props();
-
-	function formatRam(mb: number): string {
-		if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-		return `${mb} MB`;
-	}
+	let { projects, search = $bindable(''), state: retainedState }: { projects: ProjectResourceInventory[]; search?: string; state?: TableViewState } = $props();
+	const metrics = ['vcpus', 'ram_mb', 'storage_gb'] as const;
+	const columns = $derived<TableColumn<ProjectResourceInventory>[]>([
+		{ key: 'project', label: t('projectUsage.project'), value: row => row.project_name },
+		...RESOURCE_CATEGORIES.map(category => ({ key: category, label: t(`myResources.category.${category}`), value: (row: ProjectResourceInventory) => row.resources[category].state === 'ready' ? row.resources[category].count : null })),
+		...metrics.map(metric => ({ key: metric, label: t(`myResources.usage.${metric}`), value: (row: ProjectResourceInventory) => row.usage[metric] })),
+	]);
+	const view = createTableView({ rows: () => projects, columns: () => columns, search: () => search, state: untrack(() => retainedState) });
 </script>
 
-{#if projects.length > 0}
-	<div class="hidden sm:block bg-surface-base border border-line rounded-lg p-5 mb-5">
-		<div class="text-ink-0 text-[15px] font-semibold mb-3.5">{t('projectUsage.title')}</div>
-		<div class="bg-[#0B1220] border border-line rounded-lg overflow-hidden">
-			<div class="grid grid-cols-[1.5fr_80px_80px_90px_80px_90px] px-4 py-2.5 border-b border-line text-xs uppercase tracking-wider text-ink-2 font-medium">
-				<div>{t('projectUsage.project')}</div>
-				<div class="text-right">{t('projectUsage.instances')}</div>
-				<div class="text-right">{t('projectUsage.volumes')}</div>
-				<div class="text-right">{t('projectUsage.storage')}</div>
-				<div class="text-right">vCPU</div>
-				<div class="text-right">RAM</div>
-			</div>
-			{#each projects as p}
-				<div class="grid grid-cols-[1.5fr_80px_80px_90px_80px_90px] px-4 py-3 text-[13px] items-center border-b border-line last:border-b-0 hover:bg-surface-sunken/20 transition-colors">
-					<div class="min-w-0">
-						<div class="text-ink-0 font-medium truncate">{p.project_name}</div>
-						{#if p.error}
-							<span class="text-xs text-red-400">{t('projectUsage.loadFailed')}</span>
-						{/if}
-					</div>
-					<div class="text-right">
-						{#if p.instance_count > 0}
-							<span class="text-warm-text font-mono text-xs font-medium">{p.instance_count}</span>
-						{:else}
-							<span class="text-ink-2 text-xs">—</span>
-						{/if}
-					</div>
-					<div class="text-right">
-						{#if p.volume_count > 0}
-							<span class="text-cyan-400 font-mono text-xs font-medium">{p.volume_count}</span>
-						{:else}
-							<span class="text-ink-2 text-xs">—</span>
-						{/if}
-					</div>
-					<div class="text-right">
-						{#if p.storage_gb > 0}
-							<span class="text-violet-400 font-mono text-xs">{p.storage_gb} GB</span>
-						{:else}
-							<span class="text-ink-2 text-xs">—</span>
-						{/if}
-					</div>
-					<div class="text-right">
-						{#if p.vcpus > 0}
-							<span class="text-emerald-400 font-mono text-xs">{p.vcpus}</span>
-						{:else}
-							<span class="text-ink-2 text-xs">—</span>
-						{/if}
-					</div>
-					<div class="text-right">
-						{#if p.ram_mb > 0}
-							<span class="text-warm-text font-mono text-xs">{formatRam(p.ram_mb)}</span>
-						{:else}
-							<span class="text-ink-2 text-xs">—</span>
-						{/if}
-					</div>
-				</div>
+
+	<section data-project-usage class="min-w-0 mb-5" aria-labelledby="project-usage-title">
+		<h2 id="project-usage-title" class="text-sm font-semibold text-ink-0 mb-3">{t('projectUsage.title')}</h2>
+		<p class="text-xs text-ink-2 mb-3">{t('myResources.keypairContext')}</p>
+		<RegexSearch id="project-usage-search" bind:value={search} />
+		<TableViewControls {view} />
+		{#if projects.length > 0 && view.rows.length === 0}<p class="py-3 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
+		<ResponsiveTable>{#snippet cards()}
+			{#each view.rows as project (project.project_id)}
+				{@const important = RESOURCE_CATEGORIES.filter(category => project.resources[category].state !== 'ready' || project.resources[category].count !== 0)}
+				<CompactResourceCard>
+					<h3 class="text-sm font-medium">{project.project_name}</h3>
+					<dl class="space-y-1 text-xs">{#each (important.length ? important : RESOURCE_CATEGORIES).slice(0, 3) as category}{@const inventory = project.resources[category]}<div data-usage-category={category} data-usage-state={inventory.state} class="flex flex-wrap justify-between gap-2"><dt>{t(`myResources.category.${category}`)}</dt><dd>{inventory.state !== 'ready' || inventory.count === null ? t('myResources.unknown') : inventory.count}{#if inventory.state !== 'ready'} · {t(`myResources.state.${inventory.state}`)}{/if}</dd></div>{/each}</dl>
+					{#snippet details()}<dl class="space-y-1 text-xs">{#each RESOURCE_CATEGORIES as category}{@const inventory = project.resources[category]}<div class="flex flex-wrap justify-between gap-2"><dt>{t(`myResources.category.${category}`)}</dt><dd>{inventory.state !== 'ready' || inventory.count === null ? t('myResources.unknown') : inventory.count}{#if inventory.state !== 'ready'} · {t(`myResources.state.${inventory.state}`)}{/if}</dd></div>{/each}{#each ['vcpus', 'ram_mb', 'storage_gb'] as metric}{@const value = project.usage[metric as keyof typeof project.usage]}<div class="flex flex-wrap justify-between gap-2"><dt>{t(`myResources.usage.${metric as keyof typeof project.usage}`)}</dt><dd>{value === null ? t('myResources.unknown') : value}</dd></div>{/each}</dl>{/snippet}
+				</CompactResourceCard>
 			{/each}
+		{/snippet}
+		<div data-project-usage-scroll role="region" aria-label={t('myResources.usageScroll')} tabindex="0" class="min-w-0 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-accent">
+			<TableShell density="compact" class="min-w-max">
+				<table class="min-w-max">
+					<thead><tr>
+						{#each columns as column}<TableColumnHeader {view} columnKey={column.key} />{/each}
+					</tr></thead>
+					<tbody>
+						{#each view.rows as project (project.project_id)}
+							<tr data-usage-project={project.project_id} in:rowEnter out:rowExit use:rowChanged={project}>
+								<th scope="row" class="text-ink-0">{project.project_name}</th>
+								{#each RESOURCE_CATEGORIES as category (category)}
+									{@const inventory = project.resources[category]}
+									<td data-usage-category={category} data-usage-state={inventory.state} class="tabular-nums whitespace-nowrap">
+									{inventory.state !== 'ready' || inventory.count === null ? t('myResources.unknown') : inventory.count}
+										{#if inventory.state !== 'ready'}<span class="text-ink-2"> · {t(`myResources.state.${inventory.state}`)}</span>{/if}
+									</td>
+								{/each}
+								{#each ['vcpus', 'ram_mb', 'storage_gb'] as metric}
+									{@const value = project.usage[metric as keyof typeof project.usage]}
+									<td data-usage-metric={metric} class="tabular-nums whitespace-nowrap">{value === null ? t('myResources.unknown') : value}</td>
+								{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</TableShell>
 		</div>
-	</div>
-{/if}
+		</ResponsiveTable>
+	</section>

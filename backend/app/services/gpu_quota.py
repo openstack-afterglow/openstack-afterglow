@@ -6,7 +6,6 @@ without Drover dependencies.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import uuid
@@ -18,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session_factory, is_db_available, mark_db_unhealthy
 from app.models.db import GpuQuota, GpuQuotaReservation
+from app.services.work_dispatcher import run_native
 
 _logger = logging.getLogger(__name__)
 
@@ -82,6 +82,19 @@ async def _execute_db_op(op_func, session_override: AsyncSession | None = None):
         raise GpuQuotaUnavailable("GPU quota database operation failed") from exc
 
 
+async def _require_legacy_project_authority(conn: Any, project_id: str) -> None:
+    if project_id == DEFAULT_PROJECT_ID or conn is None:
+        return
+    from app.services import compute_pools
+
+    try:
+        snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
+    except compute_pools.ComputePoolUnavailable as exc:
+        raise GpuQuotaUnavailable(str(exc)) from exc
+    if snapshot["enabled"] or snapshot.get("state") == "paused":
+        raise ValueError("This project uses a domain compute pool; edit its domain pool project cap")
+
+
 async def get_project_gpu_quotas(
     conn: Any, project_id: str, *, session: AsyncSession | None = None
 ) -> list[dict[str, Any]]:
@@ -136,6 +149,7 @@ async def set_project_gpu_quota(
         raise ValueError("project_id must be a non-empty string <= 64 chars")
     if not isinstance(limit, int) or limit < -1:
         raise ValueError("limit must be an integer >= -1")
+    await _require_legacy_project_authority(conn, project_id)
     norm_type = normalize_gpu_alias(gpu_type)
     if not norm_type or len(norm_type) > 64:
         raise ValueError(f"Invalid GPU type alias: {gpu_type}")
@@ -182,6 +196,7 @@ async def delete_project_gpu_quota(
     conn: Any, project_id: str, gpu_type: str, *, session: AsyncSession | None = None
 ) -> bool:
     """Delete a project GPU quota entry."""
+    await _require_legacy_project_authority(conn, project_id)
     norm_type = normalize_gpu_alias(gpu_type)
     if not norm_type:
         return False
@@ -220,11 +235,49 @@ async def get_effective_gpu_quotas(
 
 
 async def get_effective_gpu_quota_status(
-    conn: Any, project_id: str, *, session: AsyncSession | None = None
+    conn: Any, project_id: str, *, session: AsyncSession | None = None, pool_snapshot: dict | None = None
 ) -> list[dict[str, Any]]:
     """Return effective limits and current use for a project's GPU aliases."""
     if conn is None:
         raise GpuQuotaUnavailable("GPU quota usage inventory is unavailable")
+    from app.services import compute_pools
+
+    try:
+        snapshot = (
+            pool_snapshot if pool_snapshot is not None else await compute_pools.project_pool_snapshot(conn, project_id)
+        )
+    except compute_pools.ComputePoolUnavailable as exc:
+        raise GpuQuotaUnavailable(str(exc)) from exc
+    if snapshot.get("state") == "paused":
+        raise GpuQuotaUnavailable("Domain compute pool is paused")
+    if snapshot["enabled"]:
+        if snapshot.get("policy_ready") is not True:
+            raise GpuQuotaUnavailable("Afterglow compute pool policy is unavailable")
+        rows = []
+        seen = set()
+        for alias in snapshot["_aliases"]:
+            resource = alias["resource_class"]
+            if resource in seen:
+                continue
+            seen.add(resource)
+            remaining = [snapshot["available"].get(resource, 0), snapshot["project_available"].get(resource, -1)]
+            finite_remaining = [value for value in remaining if value != -1]
+            rows.append(
+                {
+                    "project_id": project_id,
+                    "domain_id": snapshot["domain_id"],
+                    "quota_scope": "domain",
+                    "control_scope": "afterglow",
+                    "gpu_type": alias.get("profile_name", alias["name"]),
+                    "resource_class": resource,
+                    "limit": snapshot["limits"].get(resource, 0),
+                    "in_use": snapshot["usage"].get(resource, 0),
+                    "available": min(finite_remaining) if finite_remaining else -1,
+                    "project_in_use": snapshot["project_usage"].get(resource, 0),
+                    "project_limit": snapshot["project_limits"].get(resource),
+                }
+            )
+        return rows
 
     effective = await get_effective_gpu_quotas(conn, project_id, session=session)
     usage = await get_project_gpu_usage(conn, project_id)
@@ -251,8 +304,9 @@ def _get_project_gpu_usage(conn: Any, project_id: str) -> dict[str, int]:
     scoped_project = getattr(conn, "_afterglow_authenticated_project_id", None) or getattr(
         conn, "current_project_id", None
     )
+    cross_project = scoped_project != project_id
     query: dict[str, Any] = {"details": True}
-    if scoped_project != project_id:
+    if cross_project:
         query["all_projects"] = True
         query["project_id"] = project_id
     try:
@@ -273,10 +327,12 @@ def _get_project_gpu_usage(conn: Any, project_id: str) -> dict[str, int]:
         "SUSPENDED",
         "VERIFY_RESIZE",
     }
-    flavor_cache: dict[str, dict[str, Any]] = {}
+    flavor_cache: dict[str, tuple[dict[str, Any], str]] = {}
 
     for s in servers:
-        s_proj = getattr(s, "project_id", getattr(s, "tenant_id", None))
+        s_proj = getattr(s, "project_id", None) or getattr(s, "tenant_id", None)
+        if not s_proj and cross_project:
+            raise GpuQuotaUnavailable("GPU quota usage project ownership is unavailable")
         if s_proj and s_proj != project_id:
             continue
 
@@ -286,61 +342,49 @@ def _get_project_gpu_usage(conn: Any, project_id: str) -> dict[str, int]:
 
         flavor_info = getattr(s, "flavor", None) or {}
         extra_specs = {}
+        flavor_name = ""
         flavor_id = None
         embedded_specs_are_authoritative = False
 
         if isinstance(flavor_info, dict):
+            flavor_name = flavor_info.get("original_name") or flavor_info.get("name") or ""
             extra_specs = flavor_info.get("extra_specs") or {}
             flavor_id = flavor_info.get("id")
-            embedded_specs_are_authoritative = "original_name" in flavor_info and "extra_specs" in flavor_info
+            # SDK Flavor mappings expose declared keys even for ID-only resources.
+            embedded_specs_are_authoritative = bool(flavor_info.get("original_name")) and isinstance(
+                flavor_info.get("extra_specs"), dict
+            )
         else:
+            flavor_name = getattr(flavor_info, "original_name", None) or getattr(flavor_info, "name", "")
             extra_specs = getattr(flavor_info, "extra_specs", None) or {}
             flavor_id = getattr(flavor_info, "id", None)
 
         if not extra_specs and flavor_id and not embedded_specs_are_authoritative:
             if flavor_id in flavor_cache:
-                extra_specs = flavor_cache[flavor_id]
+                extra_specs, flavor_name = flavor_cache[flavor_id]
             else:
                 try:
-                    fl_obj = conn.compute.get_flavor(flavor_id)
+                    fl_obj = conn.compute.get_flavor(flavor_id, get_extra_specs=True)
+                    flavor_name = getattr(fl_obj, "name", "") or flavor_name
                     fl_specs = getattr(fl_obj, "extra_specs", None) or (
                         fl_obj.get("extra_specs") if isinstance(fl_obj, dict) else {}
                     )
                     extra_specs = dict(fl_specs) if fl_specs else {}
-                    flavor_cache[flavor_id] = extra_specs
+                    flavor_cache[flavor_id] = (extra_specs, flavor_name)
                 except Exception as exc:
                     raise GpuQuotaUnavailable("GPU quota flavor metadata is unavailable") from exc
 
-        alias_str = str(extra_specs.get("pci_passthrough:alias", ""))
-        if not alias_str:
-            continue
+        from app.services.flavor_eligibility import parse_gpu_demand
 
-        for entry in alias_str.split(","):
-            entry = entry.strip()
-            if not entry:
-                continue
-            if ":" in entry:
-                alias_raw, _, count_str = entry.rpartition(":")
-                try:
-                    count = int(count_str.strip())
-                    if count <= 0:
-                        count = 1
-                except ValueError:
-                    count = 1
-            else:
-                alias_raw = entry
-                count = 1
-
-            gpu_type = normalize_gpu_alias(alias_raw)
-            if gpu_type:
-                usage[gpu_type] = usage.get(gpu_type, 0) + count
+        for gpu_type, count in parse_gpu_demand({"name": flavor_name, "extra_specs": extra_specs}).items():
+            usage[gpu_type] = usage.get(gpu_type, 0) + count
 
     return usage
 
 
 async def get_project_gpu_usage(conn: Any, project_id: str) -> dict[str, int]:
     """Count GPU use without blocking the application event loop."""
-    return await asyncio.to_thread(_get_project_gpu_usage, conn, project_id)
+    return await run_native(_get_project_gpu_usage, conn, project_id)
 
 
 async def check_gpu_quota(

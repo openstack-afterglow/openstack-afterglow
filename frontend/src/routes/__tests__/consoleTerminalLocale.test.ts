@@ -1,11 +1,13 @@
 import { cleanup, render, waitFor } from '@testing-library/svelte';
-import { tick } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import type * as StoreModule from 'svelte/store';
 import type { Writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/stores';
 import { initLocale, setLocale } from '$lib/i18n/runtime.svelte';
 import Harness from './_ConsoleTerminalLocaleHarness.svelte';
+import DashboardLayout from '../dashboard/+layout.svelte';
+import { auth, projectSwitching } from '$lib/stores/auth';
 
 // Mock factories run before imports; their terminal/socket state must exist at that boundary.
 const { TestTerminal, TestSocket, terminals, sockets } = vi.hoisted(() => {
@@ -50,16 +52,23 @@ vi.mock('@xterm/xterm', () => ({ Terminal: TestTerminal }));
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }));
 vi.mock('$lib/utils/terminalTheme', () => ({ getTerminalTheme: () => ({ background: 'transparent' }) }));
 // Load the substitute through Vitest's actual-module boundary, not the mocked component.
-vi.mock('$lib/components/Sidebar.svelte', () => vi.importActual('$lib/components/LoadingSkeleton.svelte'));
-vi.mock('$lib/components/AdminSidebar.svelte', () => vi.importActual('$lib/components/LoadingSkeleton.svelte'));
-vi.mock('$lib/components/VmCreatePanel.svelte', () => vi.importActual('$lib/components/LoadingSkeleton.svelte'));
+vi.mock('$lib/components/Sidebar.svelte', () => vi.importActual('$lib/components/ui/LoadingState.svelte'));
+vi.mock('$lib/components/AdminSidebar.svelte', () => vi.importActual('$lib/components/ui/LoadingState.svelte'));
+vi.mock('$lib/components/VmCreatePanel.svelte', () => vi.importActual('$lib/components/ui/LoadingState.svelte'));
 vi.mock('$lib/tutorial/status', () => ({ loadTutorialStatuses() {} }));
 vi.mock('$lib/stores/projectList', () => ({ projectList: { prefetch() {} } }));
 vi.mock('$lib/stores/auth', async () => {
 	const { writable } = await vi.importActual<typeof StoreModule>('svelte/store');
 	return {
-		auth: writable({ token: 'synthetic-token', projectId: 'project', userId: 'user', roles: ['admin'], isSystemAdmin: true }),
+		auth: writable({ token: 'synthetic-token', projectId: 'project', userId: 'user', roles: ['admin'], isSystemAdmin: true, domainId: 'domain-1', identityDomainId: 'domain-1' }),
 		isAdmin: writable(true),
+		clearAuth: vi.fn(),
+		isMockAuthActive: () => false,
+		authReady: writable(true),
+		// Locale-only fixtures keep one fully verified scope for the real layouts.
+		getAuthVerificationEpoch: () => 1,
+		hasVerifiedAuth: () => true,
+		projectSwitching: writable(false),
 	};
 });
 vi.mock('$app/stores', async () => {
@@ -69,7 +78,10 @@ vi.mock('$app/stores', async () => {
 vi.mock('$lib/api/client', () => ({
 	ApiError: class extends Error {},
 	api: {
-		get: vi.fn().mockResolvedValue({ id: 'cluster', name: 'Cluster', is_system_admin: true, roles: ['admin'] }),
+		withExperience() { return this; },
+		get: vi.fn().mockImplementation(async (path: string) => path === '/api/v1/projects/current/permissions'
+			? { is_owner: false, is_manager: false, can_write: false, service_permissions: { drover: ['drover-inventory_reader', 'drover-workloads_editor'] } }
+			: { id: 'cluster', name: 'Cluster', user_id: 'user', is_system_admin: true, roles: ['admin'], domain_id: 'domain-1', domain_name: 'Domain', identity_domain_id: 'domain-1', identity_domain_name: 'Domain' }),
 		post: vi.fn().mockResolvedValue({ ticket: 'ticket' }),
 	},
 	getBaseUrl: () => 'http://localhost',
@@ -102,6 +114,8 @@ describe('console terminal lifetime across language changes', () => {
 		initLocale('ko');
 		terminals.length = 0;
 		sockets.length = 0;
+		projectSwitching.set(false);
+		auth.update(state => ({ ...state, token: 'synthetic-token', projectId: 'project', userId: 'user', domainId: 'domain-1', roles: ['admin'], isSystemAdmin: true }));
 		vi.stubGlobal('WebSocket', TestSocket);
 		vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 	});
@@ -143,5 +157,74 @@ describe('console terminal lifetime across language changes', () => {
 		await tick();
 		expect(socket.readyState).toBe(TestSocket.CLOSED);
 		expect(terminal.disposed).toBe(true);
+	});
+
+	it.each(['/dashboard/containers/instances/[id]', '/admin/drover'])('retires old private state on logical scope ABA at %s', async route => {
+		const { terminal, socket } = await mountTerminal(route, 'container');
+		auth.update(state => ({ ...state, projectId: 'other-project' }));
+		auth.update(state => ({ ...state, projectId: 'project' }));
+		await tick();
+		expect(terminal.disposed).toBe(true);
+		expect(socket.readyState).toBe(TestSocket.CLOSED);
+	});
+
+	it.each(['/dashboard/containers/instances/[id]', '/admin/drover'])('keeps the workspace mounted across ordinary bearer rotation at %s', async route => {
+		const { terminal } = await mountTerminal(route, 'container');
+		auth.update(state => ({ ...state, token: 'rotated-synthetic-token' }));
+		await tick();
+		// The terminal transport may renew, but the mounted terminal/input survives.
+		expect(terminal.disposed).toBe(false);
+	});
+
+	it('does not mount an outgoing private page during a pending project switch', async () => {
+		await mountTerminal('/dashboard/containers/instances/[id]', 'container');
+		projectSwitching.set(true);
+		await tick();
+		const duringSwitch = sockets.length;
+		auth.update(state => ({ ...state, projectId: 'other-project' }));
+		auth.update(state => ({ ...state, projectId: 'project' }));
+		await new Promise(resolve => setTimeout(resolve, 150));
+		expect(sockets).toHaveLength(duringSwitch);
+		projectSwitching.set(false);
+		await waitFor(() => expect(sockets).toHaveLength(duringSwitch + 1));
+	});
+});
+
+describe('dashboard chat route lifetime', () => {
+	beforeEach(() => {
+		auth.update(state => ({ ...state, token: 'synthetic-token', projectId: 'project', domainId: 'domain-1' }));
+		projectSwitching.set(false);
+	});
+	afterEach(cleanup);
+
+	it.each([
+		'/dashboard/chat', '/dashboard/chat/settings', '/dashboard/chat/tools',
+		'/dashboard/chat/projects', '/dashboard/chat/projects/[id]'
+	])('retains %s within a domain but remounts on a domain change', async (id) => {
+		routePage.set({ url: new URL(`http://localhost${id.replace('[id]', '1')}`), route: { id } });
+		const children = createRawSnippet(() => ({ render: () => '<div data-chat-child></div>' }));
+		const { container } = render(DashboardLayout, { children });
+		const child = container.querySelector('[data-chat-child]');
+		const wrapper = child?.parentElement;
+		expect(child).not.toBeNull();
+
+		projectSwitching.set(true);
+		await tick();
+		expect(container.querySelector('[data-chat-child]')).toBe(child);
+		expect(wrapper?.classList.contains('hidden')).toBe(true);
+		expect(wrapper?.inert).toBe(true);
+		auth.update(state => ({ ...state, token: 'new-project-token', projectId: 'other-project' }));
+		projectSwitching.set(false);
+		await tick();
+		expect(container.querySelector('[data-chat-child]')).toBe(child);
+		expect(wrapper?.classList.contains('hidden')).toBe(false);
+		expect(wrapper?.inert).toBe(false);
+
+		auth.update(state => ({ ...state, domainId: 'domain-2', projectId: 'foreign-project' }));
+		await tick();
+		expect(child?.isConnected).toBe(false);
+		const next = container.querySelector('[data-chat-child]');
+		expect(next).not.toBeNull();
+		expect(next).not.toBe(child);
 	});
 });

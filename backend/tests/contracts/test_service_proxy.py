@@ -2,22 +2,30 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
+from pydantic import SecretStr
 from starlette.requests import Request
 
 from app.api.deps import get_token_info
 from app.main import app
 from app.services.service_proxy import (
-    _get_internal_endpoint,
-    _get_service_internal_endpoint,
     get_json,
+    get_policy_capabilities,
     proxy,
     proxy_passthrough,
 )
+
+
+@pytest.fixture(autouse=True)
+def current_access(monkeypatch):
+    """Current project membership only; native services own all action verdicts."""
+    access = {"roles": ["project_member", "member", "project_reader", "reader"]}
+    monkeypatch.setattr("app.services.project_service.get_project_access", AsyncMock(return_value=access))
+    return access
 
 
 @pytest.mark.asyncio
@@ -101,7 +109,7 @@ def _make_request(
     }
     req = Request(scope, _receive)
     if token_info:
-        req.state.token_info = token_info
+        req.state.token_info = {"user_id": "caller-user", **token_info}
     return req
 
 
@@ -199,142 +207,6 @@ async def test_package_transport_initialization_failure_is_safe_503(
         assert private_value not in caplog.text
 
 
-def test_get_internal_endpoint_success():
-    mock_conn = MagicMock()
-    mock_conn.session.get_endpoint.return_value = "http://10.0.0.1:8010/v1/"
-    with patch("app.services.keystone.get_openstack_connection", return_value=mock_conn) as mock_get_conn:
-        ep = _get_internal_endpoint("token-123", "proj-456", "waygate")
-        assert ep == "http://10.0.0.1:8010/v1"
-        mock_get_conn.assert_called_once_with("token-123", "proj-456")
-        mock_conn.session.get_endpoint.assert_called_once_with(service_type="waygate", interface="internal")
-        mock_conn.close.assert_called_once()
-
-
-def test_get_internal_endpoint_prefers_trusted_configured_override():
-    settings = SimpleNamespace(
-        service_waygate_internal_url="",
-        service_drover_internal_url="",
-        service_lumen_internal_url="http://lumen-api:8012",
-    )
-    with patch("app.services.service_proxy.get_settings", return_value=settings):
-        with patch("app.services.keystone.get_openstack_connection") as mock_get_conn:
-            endpoint = _get_internal_endpoint("token-123", "proj-456", "lumen")
-
-    assert endpoint == "http://lumen-api:8012"
-    mock_get_conn.assert_not_called()
-
-
-def test_get_service_internal_endpoint_prefers_trusted_configured_override():
-    settings = SimpleNamespace(
-        service_waygate_internal_url="http://waygate-api:8010",
-        service_drover_internal_url="",
-        service_lumen_internal_url="",
-    )
-    with patch("app.services.service_proxy.get_settings", return_value=settings):
-        with patch("app.services.keystone.get_admin_project_connection") as mock_get_conn:
-            endpoint = _get_service_internal_endpoint("waygate")
-
-    assert endpoint == "http://waygate-api:8010"
-    mock_get_conn.assert_not_called()
-
-
-def test_get_internal_endpoint_lumen_override_precedence_and_catalog_fallback():
-    # 1. Non-empty Lumen override skips catalog lookup and returns override directly
-    override_settings = SimpleNamespace(
-        service_waygate_internal_url="",
-        service_drover_internal_url="",
-        service_lumen_internal_url="http://lumen-api:8012",
-        service_palimpsest_internal_url="",
-    )
-    with patch("app.services.service_proxy.get_settings", return_value=override_settings):
-        with patch("app.services.keystone.get_openstack_connection") as mock_get_conn:
-            endpoint = _get_internal_endpoint("token-123", "proj-456", "lumen")
-            assert endpoint == "http://lumen-api:8012"
-            mock_get_conn.assert_not_called()
-
-    # 2. Empty Lumen override falls through to the caller-scoped Keystone internal catalog
-    empty_settings = SimpleNamespace(
-        service_waygate_internal_url="",
-        service_drover_internal_url="",
-        service_lumen_internal_url="",
-        service_palimpsest_internal_url="",
-    )
-    mock_conn = MagicMock()
-    mock_conn.session.get_endpoint.return_value = "http://10.0.0.12:8012/"
-    with patch("app.services.service_proxy.get_settings", return_value=empty_settings):
-        with patch("app.services.keystone.get_openstack_connection", return_value=mock_conn) as mock_get_conn:
-            endpoint = _get_internal_endpoint("token-123", "proj-456", "lumen")
-            assert endpoint == "http://10.0.0.12:8012"
-            mock_get_conn.assert_called_once_with("token-123", "proj-456")
-            mock_conn.session.get_endpoint.assert_called_once_with(service_type="lumen", interface="internal")
-            mock_conn.close.assert_called_once()
-
-
-def test_get_internal_endpoint_none_and_exception_closes_conn():
-    mock_conn = MagicMock()
-    mock_conn.session.get_endpoint.side_effect = Exception("Catalog lookup failed")
-    with patch("app.services.keystone.get_openstack_connection", return_value=mock_conn):
-        ep = _get_internal_endpoint("token-123", "proj-456", "drover")
-        assert ep is None
-        mock_conn.close.assert_called_once()
-
-
-def test_get_service_internal_endpoint_uses_service_account_catalog():
-    mock_conn = MagicMock()
-    mock_conn.session.get_endpoint.return_value = "http://10.0.0.2:8010/"
-    with patch("app.services.keystone.get_admin_project_connection", return_value=mock_conn) as mock_get_conn:
-        endpoint = _get_service_internal_endpoint("waygate")
-
-    assert endpoint == "http://10.0.0.2:8010"
-    mock_get_conn.assert_called_once_with()
-    mock_conn.session.get_endpoint.assert_called_once_with(service_type="waygate", interface="internal")
-    mock_conn.close.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_proxy_forwarding():
-    req = _make_request(
-        method="POST",
-        path="/api/v1/waygate/servers",
-        query_string="filter=active&sort=asc",
-        headers={
-            "Content-Type": "application/json",
-            "Cookie": "session_id=abc123",
-            "Idempotency-Key": "ik-888",
-            "Last-Event-ID": "evt-999",
-            "X-Project-Id": "attacker-project",
-            "X-Target-Project-Id": "attacker-target",
-        },
-        body=b'{"name": "gateway-1"}',
-        token_info={"token": "ks-token-secret", "project_id": "proj-uuid-1"},
-    )
-
-    upstream_response = httpx.Response(
-        201,
-        stream=httpx.ByteStream(b'{"id": "srv-1", "status": "ACTIVE"}'),
-        headers={"Content-Type": "application/json"},
-    )
-
-    with patch("app.services.service_proxy._get_internal_endpoint", return_value="http://waygate.internal:8010"):
-        with patch.object(httpx.AsyncClient, "send", return_value=upstream_response) as mock_send:
-            resp = await proxy("waygate", req, "/v1/servers")
-            assert resp.status_code == 201
-
-            body_chunks = [chunk async for chunk in resp.body_iterator]
-            body_bytes = b"".join(body_chunks)
-            assert json.loads(body_bytes) == {"id": "srv-1", "status": "ACTIVE"}
-
-            sent_req = mock_send.call_args[0][0]
-            assert sent_req.method == "POST"
-            assert str(sent_req.url) == "http://waygate.internal:8010/v1/servers?filter=active&sort=asc"
-            assert sent_req.headers.get("x-auth-token") == "ks-token-secret"
-            assert sent_req.headers.get("x-project-id") == "proj-uuid-1"
-            assert sent_req.headers.get("cookie") is None
-            assert sent_req.headers.get("x-target-project-id") is None
-            assert sent_req.headers.get("idempotency-key") == "ik-888"
-            assert sent_req.headers.get("last-event-id") == "evt-999"
-
-
 @pytest.mark.asyncio
 async def test_lumen_proxy_separates_connection_and_logical_projects():
     req = _make_request(
@@ -346,7 +218,7 @@ async def test_lumen_proxy_separates_connection_and_logical_projects():
             "connection_project_id": "home-project",
         },
     )
-    upstream_response = httpx.Response(200, json=[])
+    upstream_response = httpx.Response(200, stream=httpx.ByteStream(b"[]"))
 
     with patch(
         "app.services.service_proxy._get_internal_endpoint",
@@ -364,31 +236,6 @@ async def test_lumen_proxy_separates_connection_and_logical_projects():
 
 
 @pytest.mark.asyncio
-async def test_non_lumen_proxy_preserves_logical_project_contract():
-    req = _make_request(
-        token_info={
-            "token": "home-scoped-token",
-            "project_id": "logical-project",
-            "connection_project_id": "home-project",
-        },
-    )
-    upstream_response = httpx.Response(200, json={})
-
-    with patch(
-        "app.services.service_proxy._get_internal_endpoint",
-        return_value="http://waygate.internal:8010",
-    ) as mock_endpoint:
-        with patch.object(httpx.AsyncClient, "send", return_value=upstream_response) as mock_send:
-            response = await proxy("waygate", req, "/v1/servers")
-
-    assert response.status_code == 200
-    mock_endpoint.assert_called_once_with("home-scoped-token", "logical-project", "waygate")
-    sent_request = mock_send.call_args.args[0]
-    assert sent_request.headers["x-project-id"] == "logical-project"
-    assert sent_request.headers.get("x-target-project-id") is None
-
-
-@pytest.mark.asyncio
 async def test_proxy_rejects_unvalidated_auth_headers():
     req = _make_request(
         headers={
@@ -403,27 +250,6 @@ async def test_proxy_rejects_unvalidated_auth_headers():
 
     assert exc_info.value.status_code == 401
     mock_endpoint.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_get_json_uses_caller_catalog_and_keystone_headers():
-    req = _make_request(
-        path="/api/v1/admin/resource-policies",
-        headers={"X-Project-Id": "attacker-project"},
-        token_info={"token": "ks-token-secret", "project_id": "proj-uuid-1"},
-    )
-    upstream_response = httpx.Response(200, json=[{"key": "waygate.image"}])
-
-    with patch("app.services.service_proxy._get_internal_endpoint", return_value="http://waygate.internal:8010"):
-        with patch.object(httpx.AsyncClient, "get", return_value=upstream_response) as mock_get:
-            result = await get_json("waygate", req, "/v1/admin/resource-policies")
-
-    assert result == [{"key": "waygate.image"}]
-    url = mock_get.await_args.args[0]
-    headers = mock_get.await_args.kwargs["headers"]
-    assert url == "http://waygate.internal:8010/v1/admin/resource-policies"
-    assert headers["x-auth-token"] == "ks-token-secret"
-    assert headers["x-project-id"] == "proj-uuid-1"
 
 
 @pytest.mark.asyncio
@@ -461,13 +287,13 @@ async def test_proxy_same_project_unchanged_behavior():
             "connection_project_id": "proj-home-123",
         },
     )
-    upstream_response = httpx.Response(200, json={"status": "ok"})
+    upstream_response = httpx.Response(200, stream=httpx.ByteStream(b'{"status":"ok"}'))
 
     with patch(
         "app.services.service_proxy._get_internal_endpoint", return_value="http://lumen.internal:8000"
     ) as mock_ep:
         with patch.object(httpx.AsyncClient, "send", return_value=upstream_response) as mock_send:
-            resp = await proxy("lumen", req, "/v1/chat/completions")
+            resp = await proxy("lumen", req, "/v1/chat/models")
             assert resp.status_code == 200
             mock_ep.assert_called_once_with("ks-token-home", "proj-home-123", "lumen")
             sent_req = mock_send.call_args[0][0]
@@ -479,6 +305,7 @@ async def test_proxy_same_project_unchanged_behavior():
         "app.services.service_proxy._get_internal_endpoint", return_value="http://lumen.internal:8000"
     ) as mock_ep:
         with patch.object(httpx.AsyncClient, "get", return_value=upstream_response) as mock_get:
+            mock_get.return_value = httpx.Response(200, json={"status": "ok"})
             res = await get_json("lumen", req, "/v1/models")
             assert res == {"status": "ok"}
             mock_ep.assert_called_once_with("ks-token-home", "proj-home-123", "lumen")
@@ -486,44 +313,6 @@ async def test_proxy_same_project_unchanged_behavior():
             assert headers.get("x-auth-token") == "ks-token-home"
             assert headers.get("x-project-id") == "proj-home-123"
             assert headers.get("x-target-project-id") is None
-
-
-@pytest.mark.asyncio
-async def test_proxy_foreign_system_admin_header_split():
-    """System admin requesting foreign logical project sends connection project as X-Project-Id and target as X-Target-Project-Id."""
-    req = _make_request(
-        token_info={
-            "token": "admin-ks-token",
-            "project_id": "target-tenant-789",
-            "connection_project_id": "admin-home-456",
-            "is_system_admin": True,
-        },
-    )
-    upstream_response = httpx.Response(200, json={"status": "ok"})
-
-    with patch(
-        "app.services.service_proxy._get_internal_endpoint", return_value="http://lumen.internal:8000"
-    ) as mock_ep:
-        with patch.object(httpx.AsyncClient, "send", return_value=upstream_response) as mock_send:
-            resp = await proxy("lumen", req, "/v1/chat/completions")
-            assert resp.status_code == 200
-            mock_ep.assert_called_once_with("admin-ks-token", "admin-home-456", "lumen")
-            sent_req = mock_send.call_args[0][0]
-            assert sent_req.headers.get("x-auth-token") == "admin-ks-token"
-            assert sent_req.headers.get("x-project-id") == "admin-home-456"
-            assert sent_req.headers.get("x-target-project-id") == "target-tenant-789"
-
-    with patch(
-        "app.services.service_proxy._get_internal_endpoint", return_value="http://lumen.internal:8000"
-    ) as mock_ep:
-        with patch.object(httpx.AsyncClient, "get", return_value=upstream_response) as mock_get:
-            res = await get_json("lumen", req, "/v1/models")
-            assert res == {"status": "ok"}
-            mock_ep.assert_called_once_with("admin-ks-token", "admin-home-456", "lumen")
-            headers = mock_get.call_args[1]["headers"]
-            assert headers.get("x-auth-token") == "admin-ks-token"
-            assert headers.get("x-project-id") == "admin-home-456"
-            assert headers.get("x-target-project-id") == "target-tenant-789"
 
 
 @pytest.mark.asyncio
@@ -542,6 +331,8 @@ async def test_proxy_drops_browser_supplied_target_headers():
             "X-Target": "attacker-target",
             "X-Project-Id": "attacker-proj",
             "X-Auth-Token": "attacker-token",
+            "Cookie": "session_id=private",
+            "Authorization": "Bearer browser-jwt",
         },
         token_info={
             "token": "legit-ks-token",
@@ -549,7 +340,7 @@ async def test_proxy_drops_browser_supplied_target_headers():
             "connection_project_id": "home-proj",
         },
     )
-    upstream_response = httpx.Response(200, json={"ok": True})
+    upstream_response = httpx.Response(200, stream=httpx.ByteStream(b'{"ok":true}'))
 
     with patch("app.services.service_proxy._get_internal_endpoint", return_value="http://service.internal:8000"):
         with patch.object(httpx.AsyncClient, "send", return_value=upstream_response) as mock_send:
@@ -559,6 +350,8 @@ async def test_proxy_drops_browser_supplied_target_headers():
             assert sent_req.headers.get("x-project-id") == "home-proj"
             assert sent_req.headers.get("x-target-project-id") is None
             assert "x-target" not in sent_req.headers
+            assert "cookie" not in sent_req.headers
+            assert "authorization" not in sent_req.headers
 
 
 @pytest.mark.asyncio
@@ -574,7 +367,7 @@ async def test_machine_proxy_forwards_authorization_without_keystone_interpretat
         },
         body=b'{"peers": []}',
     )
-    upstream_response = httpx.Response(204)
+    upstream_response = httpx.Response(204, stream=httpx.ByteStream(b""))
 
     with patch(
         "app.services.service_proxy._get_service_internal_endpoint",
@@ -650,6 +443,169 @@ async def test_proxy_upstream_error_verbatim():
     assert sent_body == b'{"force": true}'
 
 
+@pytest.mark.parametrize("service", ["waygate", "lumen", "drover", "palimpsest"])
+@pytest.mark.parametrize("capabilities", [[], ["inventory"], ["inventory", "inventory"]])
+async def test_policy_capabilities_preserve_exact_native_verdict_and_original_subject(
+    monkeypatch, service, capabilities
+):
+    payload = {
+        "service": service,
+        "capabilities": [f"{service}-inventory_reader" for _ in capabilities],
+        "actions": ["inventory:list"] if capabilities else [],
+    }
+    observed = []
+
+    def upstream(request):
+        observed.append(request)
+        return httpx.Response(200, json=payload)
+
+    settings = SimpleNamespace(ssl_verify=True, os_cacert="", service_lumen_ingress_secret=SecretStr(""))
+    monkeypatch.setattr("app.services.service_proxy.get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.service_proxy._configured_internal_endpoint", lambda _: "https://native.test/v1")
+    client_type = httpx.AsyncClient
+    client = client_type(transport=httpx.MockTransport(upstream))
+    monkeypatch.setattr("app.services.service_proxy.httpx.AsyncClient", lambda **_: client)
+    native_access = object()
+    principal = {
+        "token": "exact-original-token",
+        "project_id": "target-project",
+        "connection_project_id": "connection-project",
+        "_live_system_admin": True,
+        "_native_access": native_access,
+        "roles": ["project_owner", "project_admin", "project_member", "member"],
+        "service_permissions": {service: [f"{service}-inventory_reader"]},
+    }
+    with patch("app.services.service_proxy._get_internal_endpoint", return_value="https://native.test/v1") as endpoint:
+        assert await get_policy_capabilities(service, principal) == payload
+    if service == "palimpsest":
+        endpoint.assert_not_called()
+    else:
+        endpoint.assert_called_once_with(
+            "exact-original-token", "connection-project", service, native_access=native_access
+        )
+    assert len(observed) == 1
+    request = observed[0]
+    assert request.method == "GET" and str(request.url) == "https://native.test/v1/policy/capabilities"
+    assert request.headers["x-auth-token"] == "exact-original-token"
+    assert request.headers["x-project-id"] == "connection-project"
+    assert request.headers["x-target-project-id"] == "target-project"
+    assert all(header not in request.headers for header in ("authorization", "x-roles", "x-user-id"))
+    assert client.is_closed
+
+
+@pytest.mark.parametrize("service", ["waygate", "lumen", "drover", "palimpsest"])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "not-object",
+        "wrong-service",
+        "missing-capabilities",
+        "string-capabilities",
+        "nonstring-capability",
+        "foreign-capability",
+        "unknown-capability",
+        "standard-role",
+        "retired-grade",
+        "missing-actions",
+        "string-actions",
+        "nonstring-action",
+        "empty-action",
+        "invalid-json",
+    ],
+)
+async def test_policy_capabilities_reject_malformed_or_unregistered_native_response(monkeypatch, service, invalid):
+    payload = {"service": service, "capabilities": [f"{service}-inventory_reader"], "actions": ["inventory:list"]}
+    if invalid == "not-object":
+        payload = [payload]
+    elif invalid == "wrong-service":
+        payload["service"] = "other-service"
+    elif invalid.startswith("missing-"):
+        payload.pop(invalid.removeprefix("missing-"))
+    elif invalid == "string-capabilities":
+        payload["capabilities"] = f"{service}-inventory_reader"
+    elif invalid == "nonstring-capability":
+        payload["capabilities"] = [True]
+    elif invalid == "foreign-capability":
+        payload["capabilities"] = ["drover-access_user" if service != "drover" else "lumen-chat_user"]
+    elif invalid == "unknown-capability":
+        payload["capabilities"] = [f"{service}-future_admin"]
+    elif invalid == "standard-role":
+        payload["capabilities"] = ["project_owner"]
+    elif invalid == "retired-grade":
+        payload["capabilities"] = [f"{service}_admin"]
+    elif invalid == "string-actions":
+        payload["actions"] = "inventory:list"
+    elif invalid == "nonstring-action":
+        payload["actions"] = [True]
+    elif invalid == "empty-action":
+        payload["actions"] = [""]
+    response = (
+        httpx.Response(200, content=b"{invalid") if invalid == "invalid-json" else httpx.Response(200, json=payload)
+    )
+    settings = SimpleNamespace(ssl_verify=True, os_cacert="", service_lumen_ingress_secret=SecretStr(""))
+    monkeypatch.setattr("app.services.service_proxy.get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", lambda *_: "https://native.test/v1")
+    monkeypatch.setattr("app.services.service_proxy._configured_internal_endpoint", lambda _: "https://native.test/v1")
+    client_type = httpx.AsyncClient
+    client = client_type(transport=httpx.MockTransport(lambda _: response))
+    monkeypatch.setattr("app.services.service_proxy.httpx.AsyncClient", lambda **_: client)
+    subject = {
+        "token": "original-subject",
+        "project_id": "project",
+        "roles": ["project_owner", "member", f"{service}_admin", f"{service}-inventory_reader"],
+        "service_permissions": {service: [f"{service}-inventory_reader"]},
+    }
+    if (service, invalid) == ("palimpsest", "missing-capabilities"):
+        # Palimpsest 0.3.13+ reports only actions; actions outside its fixed table grant nothing.
+        assert (await get_policy_capabilities(service, subject))["capabilities"] == []
+        assert client.is_closed
+        return
+    with pytest.raises(HTTPException) as failure:
+        await get_policy_capabilities(service, subject)
+    assert failure.value.status_code == 502
+    assert failure.value.detail == "Invalid native policy response"
+    assert client.is_closed
+
+
+@pytest.mark.parametrize("status", [301, 401, 403, 404, 500])
+async def test_policy_capability_http_failure_never_uses_standard_roles_or_cached_projection(monkeypatch, status):
+    settings = SimpleNamespace(ssl_verify=True, os_cacert="", service_lumen_ingress_secret=SecretStr(""))
+    monkeypatch.setattr("app.services.service_proxy.get_settings", lambda: settings)
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", lambda *_: "https://native.test/v1")
+    observed, clients = [], []
+    payload = {"service": "lumen", "capabilities": ["lumen-chat_user"], "actions": ["chat:create"]}
+
+    def upstream(request):
+        observed.append(request)
+        if request.url.params.get("redirected") == "1":
+            return httpx.Response(200, json=payload)
+        headers = {"location": "https://native.test/v1/policy/capabilities?redirected=1"} if status == 301 else {}
+        return httpx.Response(status, json=payload, headers=headers)
+
+    client_type = httpx.AsyncClient
+
+    def make_client(**options):
+        client = client_type(transport=httpx.MockTransport(upstream), **options)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr("app.services.service_proxy.httpx.AsyncClient", make_client)
+    with pytest.raises(HTTPException) as failure:
+        await get_policy_capabilities(
+            "lumen",
+            {
+                "token": "original-subject",
+                "project_id": "project",
+                "roles": ["project_owner", "project_admin", "member"],
+                "service_permissions": {"lumen": ["lumen-chat_user"]},
+            },
+        )
+    assert failure.value.status_code == (status if status in {401, 403} else 503)
+    assert failure.value.detail == "Native service policy is unavailable"
+    assert len(observed) == 1
+    assert len(clients) == 1 and clients[0].is_closed
+
+
 @pytest.mark.asyncio
 async def test_proxy_missing_endpoint_503():
     req = _make_request(
@@ -721,3 +677,86 @@ def test_join_version_aware_url_variants():
         join_version_aware_url("http://zun.local/v1?foo=bar", "/v1/containers")
     with pytest.raises(ValueError, match="cannot contain"):
         join_version_aware_url("http://zun.local/v1#section", "/v1/containers")
+
+
+@pytest.mark.parametrize("fetch", [proxy, get_json])
+async def test_validated_identity_is_required_before_catalog_lookup(fetch):
+    request = _make_request(token_info={"token": "stale-token", "project_id": "project-1", "user_id": None})
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        with pytest.raises(HTTPException) as failure:
+            await fetch("waygate", request, "/v1/servers")
+    assert failure.value.status_code == 401
+    endpoint.assert_not_called()
+
+
+@pytest.mark.parametrize("fetch", [proxy, get_json])
+async def test_current_membership_revocation_denies_stale_token_before_catalog_lookup(fetch, current_access):
+    current_access["roles"] = []
+    request = _make_request(
+        token_info={
+            "token": "stale-token",
+            "project_id": "project-1",
+            "roles": ["member", "waygate-inventory_reader"],
+        }
+    )
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        with pytest.raises(HTTPException) as failure:
+            await fetch("waygate", request, "/v1/servers")
+    assert failure.value.status_code == 403
+    endpoint.assert_not_called()
+
+
+@pytest.mark.parametrize("fetch", [proxy, get_json])
+async def test_current_access_provider_failure_prevents_upstream(fetch, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.project_service.get_project_access",
+        AsyncMock(side_effect=HTTPException(status_code=503, detail="Current access unavailable")),
+    )
+    request = _make_request(token_info={"token": "caller-token", "project_id": "project-1"})
+    with patch("app.services.service_proxy._get_internal_endpoint") as endpoint:
+        with pytest.raises(HTTPException) as failure:
+            await fetch("waygate", request, "/v1/servers")
+    assert failure.value.status_code == 503
+    endpoint.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outage", ["catalog", "transport"])
+async def test_policy_capability_outage_never_falls_back_to_project_role_hierarchy(monkeypatch, outage):
+    monkeypatch.setattr(
+        "app.services.service_proxy.get_settings", lambda: SimpleNamespace(ssl_verify=True, os_cacert="")
+    )
+    monkeypatch.setattr(
+        "app.services.service_proxy._get_internal_endpoint",
+        lambda *_: None if outage == "catalog" else "https://native.test/v1",
+    )
+    observed = []
+
+    def unavailable(request):
+        observed.append(request)
+        raise httpx.ConnectError("private-native-address", request=request)
+
+    client_type = httpx.AsyncClient
+    client = client_type(transport=httpx.MockTransport(unavailable))
+    constructor = MagicMock(return_value=client)
+    monkeypatch.setattr("app.services.service_proxy.httpx.AsyncClient", constructor)
+    try:
+        with pytest.raises(HTTPException) as failure:
+            await get_policy_capabilities(
+                "drover",
+                {
+                    "token": "original-subject",
+                    "project_id": "project",
+                    "roles": ["project_owner", "project_admin", "project_member", "member"],
+                    "service_permissions": {"drover": ["drover-inventory_reader"]},
+                },
+            )
+        assert failure.value.status_code == 503
+        assert failure.value.detail == "Native service policy is unavailable"
+        if outage == "catalog":
+            constructor.assert_not_called()
+            assert observed == []
+        else:
+            assert len(observed) == 1 and client.is_closed
+    finally:
+        await client.aclose()

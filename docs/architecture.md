@@ -26,8 +26,9 @@ python3 scripts/check_architecture.py --staged
 - `app/services/volume_delete_recovery.py`가 system-admin Cinder/Nova 조회, tri-state dependency 판정, mutation 순서와 삭제 후 검증을 소유합니다. Project-scoped connection으로 재인증하지 않으며 Cinder message는 evidence로만 사용합니다.
 - `app/services/ceph_rbd.py`는 opt-in backend adapter입니다. Validated argv로만 `ceph`/`rbd`/`rados`를 실행하고, 정확한 rc=2/ENOENT만 `absent`로 인정합니다. FSID와 backend→pool map을 먼저 확인하며 timeout·권한·parse 오류는 `unknown`입니다.
 - Backend write 범위는 엄격히 `rbd_id.volume-<uuid>`입니다. 누락 mapping은 directory/id/geometry/parent/dependency 불변성이 맞을 때 복원하고, stale mapping은 Cinder 및 RBD artifacts 부재와 기존 payload 일치를 모두 증명한 뒤 정리합니다. Image/header/data/trash는 삭제하지 않습니다.
-- API는 Redis의 10분 per-volume lock으로 recovery를 직렬화하고 lock storage 장애 시 503으로 거부합니다. Cinder force-delete가 attached 400을 반환한 경우에만 attach status를 한 번 reset하고 한 번 재시도합니다.
-- `deleted`/`already_deleted`만 terminal success입니다. `delete_submitted`, `backend_residue`, `backend_unverified`는 관리자 상세 화면을 유지하며 backend/quota verification을 별도 필드로 노출합니다. Ceph 설정이 없는 기존 배포는 계속 동작하지만 backend 삭제 완료를 주장하지 않습니다.
+- API는 Redis의 10분 per-volume lock으로 recovery를 직렬화하고 lock storage 장애 시503으로 거부합니다. `recover`/`force_delete` 두 모드와 mode/이전 상태 감사, 부분 mutation cache 무효화를 공유합니다. 기존 오류 상태에서만 attached400의 한 번 attach-status reset/재시도를 유지하며 생성 유래 경로에는 적용하지 않습니다.
+- `creating`30분/`downloading`6시간 age gate(`updated_at`, 없으면 `created_at`)와 생성 단계 watcher liveness 차단을 기존 종속성/backend classification 앞뒤에 합성합니다. 두 모드의 생성 쓰기는 정확한 ID/관측 상태 확인과 전체 재진단, reset 직전 live 재조회가 필요합니다. `recover`는 `os-reset_status(error)`와 상태 검증 후 `state_reset`으로 멈추고, `force_delete`는 기존 mapping/force-delete/backend/quota 파이프라인을 재사용하며 destructive call 직전 watcher를 다시 확인합니다.
+- `deleted`/`already_deleted`만 검증된 삭제입니다. `state_reset`은 상태 복구 성공이며 삭제가 아닙니다. `delete_submitted`, `backend_residue`, `backend_unverified`와 부분 실패는 상세 화면을 유지합니다. Ceph 미설정 경로는 명시적으로 미검증이며 owner-service/c-vol 작업 취소나 원자적 동기화를 제공하지 않습니다. RBD 이미지 잔여물을 직접 제거하지 않습니다.
 
 ## 콘솔 전역·서비스 탐색
 
@@ -48,7 +49,9 @@ Redis의 purpose-bound single-use ticket이 HTTP 승인과 WebSocket을 연결�
 
 Zun exec upstream은 binary subprotocol이고 Afterglow WebSocket은 terminal input/output을 최대 64KiB binary frame으로 relay합니다. Text는 bounded resize/ping/status/ready/error control뿐입니다. Backend가 fixed Origin allowlist를 검사하고, idle/max expiry·disconnect·project switch·logout 뒤 exact container를 삭제한 다음 lease를 해제합니다. Startup/interval reconciler는 signed managed orphan만 삭제합니다. Persistent home reset은 active reservation/lease가 없고 detached `available`인 exact managed volume만 삭제합니다.
 
-배포는 운영자가 미리 만든 dedicated project, routed network, ingress-free egress security group, Cinder-backed Zun, multi-architecture digest-pinned image와 project quota를 요구합니다. 상세 설정·precheck·rollback은 [배포 가이드](deployment.md#전역-cloud-shell-선택-배포), API/protocol은 [Cloud Shell API](api/cloud-shell.md), threat model은 [보안 모델](security.md#전역-cloud-shell-자격격리-경계)을 따릅니다.
+Image와 CLI/PTY bootstrap의 정본은 독립 [openstack-afterglow/openstack-client](https://github.com/openstack-afterglow/openstack-client) 저장소입니다. Afterglow는 중복 image build/package/version sync를 유지하지 않고 기본 `ghcr.io/openstack-afterglow/openstack-client:slim` 또는 호환 image reference를 설정으로 선택합니다. Debian/Alpine 각각 amd64/arm64의 실제 CLI·bootstrap 검증 후 그 저장소에서 GHCR로 게시합니다. 빈 `image_pull_policy`는 Zun 기본값을 따르고 명시적 `always`/`ifnotpresent`/`never`는 stock Zun 관리자 policy 권한이 필요합니다. 비공개 registry credential은 Zun이 소유하고 Afterglow에는 선택할 `registry_id` UUID만 둡니다. 미게시·인가·pull 실패는 오류이며 다른 image로 대체하거나 영구 홈을 삭제하지 않습니다.
+
+배포는 운영자가 미리 만든 dedicated project, routed network, 검증된 security group, Cinder-backed Zun, multi-architecture digest-pinned image와 project quota를 요구합니다. 기본 `default` security group은 egress-only를 보장하지 않으므로 기존 ingress 규칙도 확인합니다. 상세 설정·precheck·rollback은 [배포 가이드](deployment.md#전역-cloud-shell-선택-배포), API/protocol은 [Cloud Shell API](api/cloud-shell.md), threat model은 [보안 모델](security.md#전역-cloud-shell-자격격리-경계)을 따릅니다.
 
 ## 채팅 컨텍스트 검사와 로컬 실행 경계
 
@@ -65,13 +68,15 @@ Zun exec upstream은 binary subprotocol이고 Afterglow WebSocket은 terminal in
 
 Afterglow browser는 Lumen message graph를 소유하지 않고 active-path page projection만 소비합니다. `ChatPanel`은 40-message page를 최대 3개 유지하고 `before_cursor`/`after_cursor`를 opaque하게 BFF에 돌려줍니다. **처음/이전/다음/최신**은 explicit one-request actions이며 `ChatWindow`가 visible message anchor offset을 보존합니다. Selection generation, mutation epoch, conversation, token과 project guard가 늦은 response를 차단합니다. 409 stale cursor는 alert와 단 한 번의 latest reload로 복구합니다. Old window run completion은 badge만 표시하고 send는 live edge를 먼저 불러옵니다.
 
+채팅·채팅 프로젝트 3개 route는 외부 `PageShell` 없이 전역 header 아래의 전체 workspace를 채운다. `ChatPanel`은 sidebar/rail·toolbar·canvas의 가용 폭을 유지하고, `ChatWindow.stream`과 composer만 `--app-content-max-width`(80rem)에 맞춰 가운데 정렬한다. Transcript의 양쪽 stable scrollbar gutter는 중심축 이동을 막으며 저장된 대화는 transcript만 스크롤하고 composer를 하단에 둔다. 새 대화는 welcome/composer가 높이에 맞을 때 중앙에 두고 짧은 viewport에서는 workspace 내부 스크롤로 모두 접근한다. 일반 설정·이미지/오디오 Studio의 PageShell 계약과 history/API·권한·전송 동작은 바꾸지 않는다.
+
 Branch version control은 message에 포함된 `branch.previous_id`/`next_id`를 사용해 authenticated BFF의 active-leaf PATCH에 `descend=true`를 보냅니다. Parent graph reconstruction, cursor signing/revision, active-path transaction과 history persistence는 Lumen 소유입니다.
 
 Claude Code는 discovery의 Gateway base에서 public OAuth device issuance/poll을 하고 Afterglow `/oauth/claude/authorize`는 login-safe approval shell만 소유합니다. Code는 session-scoped marker/storage에 보존하되 URL에서 제거합니다. 실제 approve/deny는 bearer/project-authenticated `/api/v1/chat/claude-gateway/authorize` BFF가 Lumen `/v1/claude-gateway/authorize`로 전달합니다. Afterglow는 발급 credential/device code를 DB에 저장하거나 Claude compatibility request를 실행하지 않습니다. Settings의 connection helper는 discovery URL만 사용하고 24시간 만료 뒤 재연결을 안내합니다.
 
 Compose 배포는 세 독립 manifest로 나눈다. `docker-compose.yml`은 published frontend/backend만 실행하고 외부 DB/cache를 사용한다. `docker-compose.dev.yml`은 전체 current-source local stack이며 `services:config/up/smoke/down`은 [로컬 서비스 스택](deployment.md)의 `afterglow-local-services` project·기본 loopback 3080/8000·sibling API ports와 private 입력/volume을 보존한다. `docker-compose.prod.yml`은 source build 없이 GHCR 이미지를 pull하며 HAProxy TLS·DNS round-robin을 제공한다. 운영 앱 port는 private이고 sibling은 기본적으로 catalog로 연결하며, 별도 profiles로만 sibling API/worker/migration을 실행한다. 이 worker들은 Afterglow backend process에 내장되지 않는다. Smoke는 Lumen 관리자 billing 계약과 dashboard summary/quotas까지 검사하므로 상류 Nova 503을 container health 성공으로 숨기지 않는다. 모델 metadata/context-preview 성공과 실제 유료 provider completion은 서로 다른 증거다.
 
-독립 서비스 endpoint는 `SERVICE_*_INTERNAL_URL`/`[services] *_internal_url`로 선택한다. BFF와 공유 OpenStack connection의 Drover/Waygate SDK에 함께 적용하고 core OpenStack routing·token/project scope는 유지한다. 기본·운영 Compose는 unset 변수를 주입하지 않아 TOML 또는 catalog를 유지하며 운영 명시 URL은 HTTPS를 요구한다. Dev runner는 shell/`.env`(빈 값은 catalog) → nonempty private snapshot → local DNS 순서로 선택하고 결과를 private `compose.env`에 보존한다. DB/cache isolation 및 실패 URL에서 catalog로 자동 fallback하지 않는 경계는 바뀌지 않는다.
+독립 서비스 endpoint는 `SERVICE_*_INTERNAL_URL`/`[services] *_internal_url`로 선택한다. BFF와 공유 OpenStack connection의 Drover/Waygate SDK에 함께 적용하고 core OpenStack routing·token/project scope는 유지한다. 기본·운영 Compose는 unset 변수를 주입하지 않아 TOML 또는 catalog를 유지하며 운영 명시 URL은 HTTPS를 요구한다. Dev runner는 shell/`.env`(빈 값은 catalog) → nonempty 루트 `afterglow.conf` → local DNS 순서로 선택하고 결과는 `services:up`이 Compose에 전달한다(파일 복사 없음). DB/cache isolation 및 실패 URL에서 catalog로 자동 fallback하지 않는 경계는 바뀌지 않는다.
 
 Frontend `/health`는 session이 없는 probe에도 JSON liveness를 반환하고 Compose는 로그인 redirect를 정상으로 인정하지 않는다. Drover는 별도로 DB/Redis/migration과 명시적인 dedicated service project의 Keystone authorization readiness를 요구한다. 로컬 snapshot의 service project UUID는 기존 프로젝트를 지정하며 admin으로 fallback하지 않는다.
 

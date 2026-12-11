@@ -4,14 +4,18 @@ import { createSwr } from '$lib/utils/swr.svelte';
 import { apiMut } from '$lib/api/mutations';
 import { wizard, openWizard } from '$lib/stores/wizard';
 import type { QuotaItem } from '$lib/types/quotas';
-import type { Volume, Snapshot } from '$lib/types/volume';
+import type { Volume, Snapshot, VolumeBackup } from '$lib/types/volume';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
+import {
+  beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, recordExperience, type ExperienceContext,
+} from '$lib/utils/experience';
 
 interface VolumeQuotas { storage: { volumes: QuotaItem; gigabytes: QuotaItem; }; }
 
 export interface VolumesControllerOpts {
   token: () => string | undefined;
   projectId: () => string | undefined;
+  owner?: () => string;
   volumeSnapshotsEnabled?: () => boolean;
 }
 
@@ -29,21 +33,27 @@ export function bootFromVolume(vol: Volume) {
 }
 
 export function createVolumesController(opts: VolumesControllerOpts) {
-  const { swrGet, swrSet } = createSwr(opts.projectId);
+  const readOwner = opts.owner ?? opts.projectId;
+  const { swrGet, swrSet } = createSwr(readOwner);
   let volumes = $state<Volume[]>([]);
   let snapshots = $state<Snapshot[]>([]);
   let loading = $state(true);
   let refreshing = $state(false);
   let error = $state('');
   let deleting = $state<string | null>(null);
+  let snapshotsLoading = $state(true);
+  let snapshotsError = $state('');
+  let backups = $state<VolumeBackup[]>([]);
+  let backupsLoading = $state(true);
+  let backupsError = $state('');
+  let quotasError = $state('');
   let showModal = $state(false);
   let showTransferModal = $state(false);
   let transferVolumeId = $state('');
   let transferVolumeName = $state('');
+  let transferMode = $state<'create' | 'receive' | 'list'>('create');
   let tab = $state<'volumes' | 'snapshots'>('volumes');
   let selectedVolumeId = $state<string | null>(null);
-  let autoBackupConfigs = $state<Set<string>>(new Set());
-  let autoBackupToggling = $state<string | null>(null);
   let openActionMenu = $state<string | null>(null);
   let openSnapshotActionMenu = $state<string | null>(null);
   let extendTargetVol = $state<Volume | null>(null);
@@ -56,59 +66,177 @@ export function createVolumesController(opts: VolumesControllerOpts) {
   const volumeSnapshotsOn = () => opts.volumeSnapshotsEnabled?.() ?? true;
   // Only the newest list request may write state, so a slow pre-rename or
   // previous-project response cannot overwrite fresher data.
-  let volumesRequestSeq = 0;
+  let volumesRequestSeq = $state(0);
+  let volumeReadPending = $state(false);
+  let volumeListNeedsRefresh = false;
+  let snapshotsRequestSeq = 0;
+  let backupsRequestSeq = 0;
+  let quotasRequestSeq = 0;
+  let scopeRevision = 0;
+  let destroyed = false;
+  // Diagnostic correlation is bounded independently of the unchanged product polling.
+  const creationObservationTtlMs = 5 * 60_000;
+  let pendingCreation: {
+    context: ExperienceContext; id: string; project: string | undefined; revision: number;
+    expiresAt: number; seen: boolean; lastCreatingState?: 'creating' | 'downloading';
+  } | undefined;
 
-  async function fetchVolumes(manual = false) {
+  async function fetchVolumes(manual = false, context?: ExperienceContext, createdVolumeId?: string) {
     const path = '/api/v1/volumes';
     const seq = ++volumesRequestSeq;
+    volumeReadPending = true;
+    const project = opts.projectId();
+    const token = opts.token();
+    const owner = readOwner();
+    const revision = scopeRevision;
+    const owns = () => !destroyed && seq === volumesRequestSeq && revision === scopeRevision
+      && project === opts.projectId() && token === opts.token() && owner === readOwner();
+    const loadContext = destroyed ? undefined : beginExperienceLoad('block_storage', 'resource.list');
+    const explicitContext = context?.segmentId === loadContext?.segmentId ? context : undefined;
+    if (pendingCreation && (pendingCreation.context.segmentId !== loadContext?.segmentId
+      || pendingCreation.project !== project || pendingCreation.revision !== revision
+      || performance.now() >= pendingCreation.expiresAt)) {
+      experienceDiscarded(pendingCreation.context,
+        pendingCreation.context.segmentId !== loadContext?.segmentId || pendingCreation.project !== project
+          || pendingCreation.revision !== revision ? 'scope_changed' : 'unknown');
+      pendingCreation = undefined;
+    }
+    if (!destroyed && explicitContext && createdVolumeId) {
+      if (pendingCreation && pendingCreation.context !== explicitContext) experienceDiscarded(pendingCreation.context, 'unknown');
+      // Resource IDs are used only for exact authoritative readback matching, never event payloads.
+      pendingCreation = { context: explicitContext, id: createdVolumeId, project, revision, expiresAt: performance.now() + creationObservationTtlMs, seen: false };
+    }
+    const pending = pendingCreation;
+    const readContext = explicitContext ?? pending?.context ?? loadContext;
     const cached = swrGet<Volume[]>(path);
     if (cached && volumes.length === 0) volumes = cached;
     if (manual) refreshing = true;
+    // Revalidate at the regular cadence rather than resurrecting an older cached list.
+    const refresh = manual || volumeListNeedsRefresh;
     try {
-      const fresh = await api.get<Volume[]>(path, opts.token(), opts.projectId(), manual ? { refresh: true } : undefined);
-      if (seq !== volumesRequestSeq) return;
+      const fresh = await api.get<Volume[]>(path, token, project,
+        readContext ? { ...(refresh ? { refresh: true } : {}), experience: readContext } : refresh ? { refresh: true } : undefined);
+      if (!owns()) {
+        experienceDiscarded(readContext, destroyed ? 'unmounted'
+          : project !== opts.projectId() || revision !== scopeRevision ? 'scope_changed' : 'stale');
+        return;
+      }
       volumes = fresh;
+      volumeListNeedsRefresh = false;
       swrSet(path, volumes);
       error = '';
+      loading = false;
+      refreshing = false;
+      // List receipt, guarded state replacement and the following DOM commit remain distinct.
+      await experienceApplied(readContext, undefined, owns);
+      if (!owns()) return;
+      recordExperience(readContext, 'view.exposure_changed', {
+        visibility: typeof document === 'undefined' || document.visibilityState !== 'visible' ? 'hidden' : 'visible',
+      });
+      if (pending && pending === pendingCreation && pending.project === project && pending.revision === revision) {
+        const created = fresh.find(volume => volume.id === pending.id);
+        if (performance.now() >= pending.expiresAt) {
+          experienceDiscarded(pending.context, 'unknown');
+          pendingCreation = undefined;
+        } else if (!created) {
+          // A row never listed may still be propagating; a disappeared row has no inferred outcome.
+          if (pending.seen) {
+            experienceDiscarded(pending.context, 'unknown');
+            pendingCreation = undefined;
+          }
+        } else if (created.status === 'available') {
+          experienceState(pending.context, 'ready', 3);
+          pendingCreation = undefined;
+        } else if (created.status.startsWith('error')) {
+          experienceState(pending.context, 'error', 3);
+          pendingCreation = undefined;
+        } else if (created.status === 'creating' || created.status === 'downloading') {
+          pending.seen = true;
+          if (pending.lastCreatingState !== created.status) experienceState(pending.context, 'loading', 3);
+          pending.lastCreatingState = created.status;
+        } else {
+          // Attached/reserved/deleting/other states are not this create readback's readiness proof.
+          experienceDiscarded(pending.context, 'unknown');
+          pendingCreation = undefined;
+        }
+      }
     } catch (e) {
-      if (seq !== volumesRequestSeq) return;
-      if (!cached) error = e instanceof ApiError ? t('listController.fetchFailed', { status: e.status }) : t('listController.serverError');
+      if (!owns()) {
+        experienceDiscarded(readContext, destroyed ? 'unmounted'
+          : project !== opts.projectId() || revision !== scopeRevision ? 'scope_changed' : 'stale');
+        return;
+      }
+      error = e instanceof ApiError ? t('listController.fetchFailed', { status: e.status }) : t('listController.serverError');
+      loading = false;
+      refreshing = false;
+      experienceDiscarded(readContext, e instanceof DOMException && e.name === 'AbortError' ? 'aborted' : 'unknown');
+      await experienceApplied(readContext, undefined, owns);
     } finally {
       if (seq === volumesRequestSeq) {
+        volumeReadPending = false;
         loading = false;
         refreshing = false;
       }
     }
   }
 
-  async function fetchSnapshots() {
+  async function fetchSnapshots(manual = false) {
+    const seq = ++snapshotsRequestSeq;
+    const project = opts.projectId();
+    const token = opts.token();
+    const owns = () => seq === snapshotsRequestSeq && project === opts.projectId() && token === opts.token();
     if (!volumeSnapshotsOn()) {
       snapshots = [];
+      snapshotsError = '';
+      snapshotsLoading = false;
       return;
     }
     try {
-      snapshots = await api.get<Snapshot[]>('/api/v1/volume-snapshots', opts.token(), opts.projectId());
-    } catch { /* 오류 무시 */ }
+      const result = await api.get<Snapshot[]>('/api/v1/volume-snapshots', token, project, manual ? { refresh: true } : undefined);
+      if (!owns()) return;
+      snapshots = result;
+      snapshotsError = '';
+    } catch {
+      if (owns()) snapshotsError = t('page.snapshotsUnavailable');
+    } finally {
+      if (owns()) snapshotsLoading = false;
+    }
   }
 
-  async function fetchQuotas() {
+  async function fetchBackups(manual = false) {
+    const seq = ++backupsRequestSeq;
+    const project = opts.projectId();
+    const token = opts.token();
+    const owns = () => seq === backupsRequestSeq && project === opts.projectId() && token === opts.token();
     try {
-      quotas = await api.get<VolumeQuotas>('/api/v1/dashboard/quotas', opts.token(), opts.projectId());
-    } catch { /* 오류 무시 */ }
+      const result = await api.get<VolumeBackup[]>('/api/v1/volumes/backups', token, project, manual ? { refresh: true } : undefined);
+      if (!owns()) return;
+      backups = result;
+      backupsError = '';
+    } catch {
+      if (owns()) backupsError = t('page.backupsUnavailable');
+    } finally {
+      if (owns()) backupsLoading = false;
+    }
   }
 
-  async function fetchAutoBackupConfigs() {
+  async function fetchQuotas(manual = false) {
+    const seq = ++quotasRequestSeq;
+    const project = opts.projectId();
+    const token = opts.token();
+    const owns = () => seq === quotasRequestSeq && project === opts.projectId() && token === opts.token();
     try {
-      const configs = await api.post<{ volume_id: string }[]>(
-        '/api/v1/volumes/backups/auto-backup/configs', {},
-        opts.token(), opts.projectId(),
-      );
-      autoBackupConfigs = new Set(configs.map(c => c.volume_id));
-    } catch { /* 오류 무시 */ }
+      const result = await api.get<VolumeQuotas>('/api/v1/dashboard/quotas', token, project, manual ? { refresh: true } : undefined);
+      if (!owns()) return;
+      quotas = result;
+      quotasError = '';
+    } catch {
+      if (owns()) { quotas = null; quotasError = t('page.quotasUnavailable'); }
+    }
   }
 
-  async function fetchAll() {
-    await Promise.all([fetchVolumes(), fetchSnapshots(), fetchAutoBackupConfigs(), fetchQuotas()]);
+  async function fetchAll(manual = false) {
+    await Promise.allSettled([fetchVolumes(manual), fetchSnapshots(manual), fetchBackups(manual), fetchQuotas(manual)]);
   }
 
   function openVolumePanel(id: string) {
@@ -154,9 +282,10 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     }
   }
 
-  function openTransferModal(id: string, name: string) {
+  function openTransferModal(id = '', name = '', mode: 'create' | 'receive' | 'list' = 'create') {
     transferVolumeId = id;
     transferVolumeName = name;
+    transferMode = mode;
     showTransferModal = true;
   }
 
@@ -182,8 +311,40 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     void fetchVolumes();
   }
 
+  function applyVolumeObservation(id: string, result: Volume | null) {
+    const index = volumes.findIndex(volume => volume.id === id);
+    if (index === -1) return;
+    if (result === null) {
+      volumeListNeedsRefresh = true;
+      volumes.splice(index, 1);
+    } else {
+      if (result.id !== id) return;
+      if (volumes[index].status !== result.status) volumeListNeedsRefresh = true;
+      volumes[index] = { ...volumes[index], ...result };
+    }
+    swrSet('/api/v1/volumes', volumes);
+  }
+
   /** Drop per-project UI targets so a project switch never acts on the previous tenant's volume. */
   function resetProjectScope() {
+    scopeRevision += 1;
+    volumesRequestSeq += 1;
+    volumes = [];
+    volumeReadPending = false;
+    volumeListNeedsRefresh = false;
+    experienceDiscarded(pendingCreation?.context, 'scope_changed');
+    pendingCreation = undefined;
+    snapshotsRequestSeq += 1;
+    backupsRequestSeq += 1;
+    quotasRequestSeq += 1;
+    snapshotsLoading = true;
+    snapshotsError = '';
+    quotasError = '';
+    snapshots = [];
+    backups = [];
+    backupsLoading = true;
+    backupsError = '';
+    quotas = null;
     renameTargetVol = null;
     extendTargetVol = null;
     backupTargetVol = null;
@@ -194,31 +355,28 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     if (selectedVolumeId) closeVolumePanel();
   }
 
-  async function toggleAutoBackup(volumeId: string) {
-    autoBackupToggling = volumeId;
-    const enabling = !autoBackupConfigs.has(volumeId);
-    try {
-      if (!enabling) {
-        await apiMut(t('listController.disableAutoBackup'), () => api.delete(`/api/v1/volumes/backups/auto-backup/${volumeId}`, opts.token(), opts.projectId()));
-        autoBackupConfigs = new Set([...autoBackupConfigs].filter(id => id !== volumeId));
-      } else {
-        await apiMut(t('listController.enableAutoBackup'), () => api.post(`/api/v1/volumes/backups/auto-backup/${volumeId}`, {}, opts.token(), opts.projectId()));
-        autoBackupConfigs = new Set([...autoBackupConfigs, volumeId]);
-      }
-    } catch {
-      // error toast shown by apiMut
-    } finally {
-      autoBackupToggling = null;
-    }
+  function destroy() {
+    destroyed = true;
+    experienceDiscarded(pendingCreation?.context, 'unmounted');
+    pendingCreation = undefined;
   }
 
   return {
     get volumes() { return volumes; },
+    get volumeReadPending() { return volumeReadPending; },
+    get volumesRequestSeq() { return volumesRequestSeq; },
+    applyVolumeObservation,
     get snapshots() { return snapshots; },
+    get backups() { return backups; },
+    get backupsLoading() { return backupsLoading; },
+    get backupsError() { return backupsError; },
     get loading() { return loading; },
     set loading(v: boolean) { loading = v; },
     get refreshing() { return refreshing; },
     get error() { return error; },
+    get snapshotsLoading() { return snapshotsLoading; },
+    get snapshotsError() { return snapshotsError; },
+    get quotasError() { return quotasError; },
     get deleting() { return deleting; },
     get showModal() { return showModal; },
     set showModal(v: boolean) { showModal = v; },
@@ -226,11 +384,10 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     set showTransferModal(v: boolean) { showTransferModal = v; },
     get transferVolumeId() { return transferVolumeId; },
     get transferVolumeName() { return transferVolumeName; },
+    get transferMode() { return transferMode; },
     get tab() { return tab; },
     set tab(v: 'volumes' | 'snapshots') { tab = v; },
     get selectedVolumeId() { return selectedVolumeId; },
-    get autoBackupConfigs() { return autoBackupConfigs; },
-    get autoBackupToggling() { return autoBackupToggling; },
     get openActionMenu() { return openActionMenu; },
     set openActionMenu(v: string | null) { openActionMenu = v; },
     get openSnapshotActionMenu() { return openSnapshotActionMenu; },
@@ -245,10 +402,11 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     set renameTargetVol(v: Volume | null) { renameTargetVol = v; },
     get detailRefreshKey() { return detailRefreshKey; },
     get quotas() { return quotas; },
+    destroy,
     fetchVolumes,
     fetchSnapshots,
+    fetchBackups,
     fetchQuotas,
-    fetchAutoBackupConfigs,
     fetchAll,
     openVolumePanel,
     closeVolumePanel,
@@ -258,7 +416,6 @@ export function createVolumesController(opts: VolumesControllerOpts) {
     openTransferModal,
     forceDeleteVolume,
     bootFromVolume,
-    toggleAutoBackup,
     applyRenamedVolume,
     resetProjectScope,
   };

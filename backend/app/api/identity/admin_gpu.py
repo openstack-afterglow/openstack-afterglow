@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from app.api.deps import CacheMode, cache_mode, get_os_conn, require_admin
-from app.services.cache import cached_call, ttl_normal
+from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, require_admin, run_with_admin_connection
+from app.services.cache import cached_call_stale_while_revalidate, ttl_normal
 
 # FastAPI-free 인벤토리 유틸리티로 이동된 항목들 — 하위 호환을 위해 재export.
 from app.services.gpu_inventory import (  # noqa: F401
@@ -33,18 +33,28 @@ _logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+async def _collect_gpu_hosts_in_background():
+    return await run_with_admin_connection(_collect_gpu_hosts)
+
+
 @router.get("/gpu-hosts", dependencies=[Depends(require_admin)])
 async def list_gpu_hosts(
-    conn: openstack.connection.Connection = Depends(get_os_conn), cm: CacheMode = Depends(cache_mode)
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn), cm: CacheMode = Depends(cache_mode)
 ):
-    """Placement API에서 각 호스트별 GPU 정보 조회."""
+    """Placement API에서 각 호스트별 GPU 정보 조회.
 
-    def _collect():
-        return _collect_gpu_hosts(conn)
-
+    The snapshot is shared by every administrator, so it is served for one more ``ttl_normal()``
+    after it goes stale while a background call renews it (see ``cached_call_stale_while_revalidate``).
+    """
     try:
-        return await cached_call(
-            "afterglow:admin:gpu_hosts", ttl_normal(), _collect, enabled=cm.enabled, refresh=cm.refresh
+        return await cached_call_stale_while_revalidate(
+            "afterglow:admin:gpu_hosts",
+            ttl_normal(),
+            lambda: _collect_gpu_hosts(conn),
+            background=_collect_gpu_hosts_in_background,
+            stale_ttl=ttl_normal(),
+            enabled=cm.enabled,
+            refresh=cm.refresh,
         )
     except Exception:
         raise HTTPException(status_code=500, detail="GPU 호스트 조회 실패")
@@ -52,7 +62,7 @@ async def list_gpu_hosts(
 
 @router.get("/gpu-hosts/raw", dependencies=[Depends(require_admin)])
 async def list_gpu_hosts_raw(
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """호스트별 Placement CUSTOM_PCI_* 원시 인벤토리 반환 (오디오 필터 미적용).
 

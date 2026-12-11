@@ -8,6 +8,10 @@ vi.mock('$lib/api/client', () => ({
 	api: { get: mockGet, prefetch: mockPrefetch, put: vi.fn(), post: vi.fn(), delete: vi.fn() },
 	ApiError: class ApiError extends Error { status = 500; },
 }));
+vi.mock('$lib/tutorial/engine', async () => {
+	const actual = await vi.importActual<Record<string, unknown>>('$lib/tutorial/engine');
+	return { ...actual, isTourActive: () => false };
+});
 vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }) }));
 vi.mock('$lib/stores/projectNames', async () => {
 	const names = writable(new Map<string, string>());
@@ -61,5 +65,27 @@ describe('admin port marker generation', () => {
 		expect(screen.queryByText('Stale port')).toBeNull();
 		expect(mockPrefetch).toHaveBeenCalledOnce();
 		expect(mockPrefetch.mock.calls[0][0]).toBe('/api/v1/admin/all-ports?limit=10&marker=new-marker');
+	});
+	it('does not advance or rewind markers again while the next page is pending', async () => {
+		const next = Promise.withResolvers<{ items: Array<Record<string, unknown>>; next_marker: string | null }>();
+		mockGet.mockImplementation((path: string) => {
+			if (!path.startsWith('/api/v1/admin/all-ports')) return Promise.resolve([]);
+			if (path.includes('marker=next-marker')) return next.promise;
+			return Promise.resolve({ items: [{ id: 'first', name: 'First port' }], next_marker: 'next-marker' });
+		});
+		render(Page);
+		await screen.findByText('First port');
+		await fireEvent.click(screen.getByRole('button', { name: 'Next ports' }));
+		expect(screen.getByRole('button', { name: 'Next ports' })).toHaveProperty('disabled', true);
+		expect(screen.getByRole('button', { name: 'Previous ports' })).toHaveProperty('disabled', true);
+		await fireEvent.click(screen.getByRole('button', { name: 'Next ports' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Previous ports' }));
+		expect(mockGet.mock.calls.filter(([path]) => String(path).startsWith('/api/v1/admin/all-ports'))).toHaveLength(2);
+		expect(screen.getByTestId('marker-depth').textContent).toBe('1');
+		next.resolve({ items: [{ id: 'second', name: 'Second port' }], next_marker: null });
+		await screen.findByText('Second port');
+		await fireEvent.click(screen.getByRole('button', { name: 'Previous ports' }));
+		await screen.findByText('First port');
+		expect(screen.getByTestId('marker-depth').textContent).toBe('0');
 	});
 });

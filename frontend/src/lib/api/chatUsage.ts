@@ -1,10 +1,18 @@
-/**
- * 빌트인 AI 채팅 사용량 — 타입 + 시계열 피벗(순수 함수).
- *
- * 백엔드 timeseries 는 (bucket × source) 행 목록을 준다. TimeSeriesChart 는 {ts, <key>} 포인트를
- * 기대하므로, 버킷별로 source(web/api/system)를 피벗해 스택 차트용 데이터로 변환한다.
- * 이 변환은 UI 위험 중심(경계·정렬)이라 순수 함수로 격리해 단위 테스트한다.
- */
+/** Built-in AI usage API types and cumulative source summaries. */
+import { ApiError } from './errors';
+
+/** Who paid for a usage row: the caller's own wallet or the domain credit pool. */
+export type BillingScope = 'user' | 'domain';
+/** `self` is the caller's own usage across every payer; `domain` is the pool (managers only). */
+export type UsageView = 'self' | 'domain';
+
+export interface UsagePayer {
+	billing_scope: BillingScope;
+	credited_cost: number;
+	prompt_tokens: number;
+	completion_tokens: number;
+	request_count: number;
+}
 
 export interface UsageBySource {
 	source: string; // web | api | system
@@ -28,8 +36,22 @@ export interface UsageSummary {
 }
 
 export interface TimeseriesRow {
-	bucket: string; // "YYYY-MM" | "YYYY-MM-DD" | "YYYY-MM-DD HH:00:00"
+	bucket: string;
 	source: string;
+	total_tokens: number;
+	credited_cost: number;
+	request_count: number;
+	model_name?: string | null;
+	api_key_id?: number | null;
+	name?: string | null;
+	key_prefix?: string | null;
+	credited_cost_by_payer?: Partial<Record<BillingScope, number>>;
+}
+
+export interface ModelUsage {
+	model_name: string;
+	prompt_tokens: number;
+	completion_tokens: number;
 	total_tokens: number;
 	credited_cost: number;
 	request_count: number;
@@ -42,6 +64,7 @@ export interface KeyUsage {
 	total_tokens: number;
 	credited_cost: number;
 	request_count: number;
+	billing_scope?: BillingScope;
 }
 
 export interface ApiKey {
@@ -52,7 +75,10 @@ export interface ApiKey {
 	is_active: boolean;
 	last_used_at: string | null;
 	created_at: string | null;
+	created_domain_id?: string | null;
+	created_domain_name?: string | null;
 	revoked_at: string | null;
+	expires_at: string | null;
 	owner_monthly_credit_limit: string | null;
 	admin_monthly_credit_limit: string | null;
 	system_monthly_credit_limit: string | null;
@@ -64,41 +90,24 @@ export interface ApiKey {
 	week_credited_cost: string;
 }
 
-export type UsageMetric = 'total_tokens' | 'credited_cost' | 'request_count';
-
-/** 버킷 문자열 → epoch 초. 실패 시 0. TimeSeriesChart 는 ts(초)를 기대. */
-export function bucketToTs(bucket: string): number {
-	if (!bucket) return 0;
-	// "YYYY-MM" → 월초, 그 외는 ISO 로 파싱(공백 → T).
-	const iso = bucket.length === 7 ? `${bucket}-01` : bucket.replace(' ', 'T');
-	const ms = Date.parse(iso);
-	return Number.isNaN(ms) ? 0 : Math.floor(ms / 1000);
-}
-
-/**
- * (bucket × source) 행들을 버킷별 스택 포인트로 피벗.
- * 반환: [{ts, bucket, web, api, system, total}] (ts 오름차순). 값 = metric.
- */
-export function pivotTimeseries(
-	rows: readonly TimeseriesRow[],
-	metric: UsageMetric = 'total_tokens'
-): Array<Record<string, number | string>> {
-	const byBucket = new Map<string, Record<string, number | string>>();
-	for (const r of rows) {
-		let point = byBucket.get(r.bucket);
-		if (!point) {
-			point = { bucket: r.bucket, ts: bucketToTs(r.bucket), web: 0, api: 0, system: 0, total: 0 };
-			byBucket.set(r.bucket, point);
-		}
-		const v = Number(r[metric] ?? 0);
-		const key = r.source || 'web';
-		point[key] = (Number(point[key]) || 0) + v;
-		point.total = (Number(point.total) || 0) + v;
-	}
-	return [...byBucket.values()].sort((a, b) => (a.ts as number) - (b.ts as number));
+export interface ApiKeyIssuancePolicy {
+	monthly_credit_limit: string | null;
+	weekly_credit_limit: string | null;
+	allowed_scopes: string[];
+	scope_capabilities: Record<string, string[]>;
 }
 
 /** by_source 목록에서 특정 소스의 항목(없으면 0 기본). */
 export function sourceRow(by: readonly UsageBySource[], source: string): UsageBySource {
 	return by.find((s) => s.source === source) ?? { source, tokens: 0, credited_cost: 0, request_count: 0 };
+}
+
+/** Usage path for the selected view; the default view sends no scope. */
+export function usagePath(path: string, view: UsageView): string {
+	return view === 'self' ? path : `${path}${path.includes('?') ? '&' : '?'}scope=domain`;
+}
+
+/** Lumen refuses the domain view once live domain-manager authority is gone. */
+export function domainViewDenied(cause: unknown): boolean {
+	return cause instanceof ApiError && cause.status === 403 && (cause.code ?? cause.message) === 'domain_manager_required';
 }

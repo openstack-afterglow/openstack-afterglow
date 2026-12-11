@@ -2,11 +2,10 @@
 인스턴스 오케스트레이션 엔드포인트.
 
 생성 순서:
-  1. Manila access rule(A) 또는 신규 파일 스토리지(B)
+  1. 선택한 데이터 스토리지의 Manila access rule
   2. Cinder 부트 볼륨
-  3. Cinder upper 볼륨
-  4. cloud-init userdata 생성
-  5. Nova 서버 생성
+  3. GPU 및 데이터 마운트용 cloud-init userdata
+  4. Nova 서버 생성
 
 실패 시 역순 rollback.
 """
@@ -14,27 +13,38 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import ipaddress
+import json
 import logging
+import secrets
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
+from uuid import UUID
 
 if TYPE_CHECKING:
     import openstack
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from openstack.exceptions import ConflictException, HttpException
 from pydantic import BaseModel, field_validator
 
 from app.api.common.activity_recorder import rec
-from app.api.common.owner_check import assert_instance_owner, assert_project_resource_owner
+from app.api.common.owner_check import (
+    assert_instance_owner,
+    assert_project_resource_owner,
+    native_resource_read_failure,
+)
+from app.api.compute.instance_metrics import _PrivateMetricsRoute
+from app.api.compute.usage_schedules import read_server as read_usage_server
+from app.api.compute.usage_schedules import router as usage_schedules_router
 from app.api.deps import (
     CacheMode,
     cache_mode,
     get_os_conn,
     get_os_conn_write,
     get_token_info,
-    require_admin,
     require_project_write,
 )
 from app.config import get_settings
@@ -47,20 +57,33 @@ from app.models.compute import (
     CreateCloudInitPresetRequest,
     CreateInstanceRequest,
     FlavorInfo,
-    FlavorQuotaBlocker,
     GitHubSshLookupRequest,
     GitHubSshProfile,
     GitHubSshUserHistory,
     InstanceInfo,
+    InstanceNameRequest,
+    InstanceStatus,
     StorageAttachRequest,
     UpdateSecurityGroupsRequest,
     UpdateVolumeAttachmentRequest,
 )
 from app.models.progress import ProgressMessage, ProgressStep
 from app.rate_limit import limiter
-from app.services import cinder, cloudinit, github_ssh, glance, keystone, manila, neutron, nova, vm_cloud_init_library
+from app.services import (
+    cinder,
+    cloudinit,
+    github_ssh,
+    glance,
+    instance_usage,
+    instance_usage_governance,
+    keystone,
+    manila,
+    neutron,
+    nova,
+    nova_failure,
+    vm_cloud_init_library,
+)
 from app.services import instance_orchestration as instance_orch
-from app.services import libraries as lib_svc
 from app.services.cache import (
     cached_call,
     invalidate,
@@ -70,10 +93,40 @@ from app.services.cache import (
     ttl_static,
 )
 from app.services.cache import invalidation as cache_invalidation
+from app.services.experience_context import capture_experience_context, emit_experience, emit_experience_cleanup
+from app.services.instance_password import PASSWORD_PROVISIONING_ERROR, preflight_password
 from app.services.resource_policies import ResourcePolicyValidationError
 from app.services.resource_policy_store import ResourcePolicyStorageUnavailable
+from app.services.ssh_access import github_ssh_metadata
+from app.services.volume_protection import register_volume_protection, rollback_volume_protection
+from app.services.waygate_managed import (
+    WAYGATE_MANAGED_DETAIL,
+    WAYGATE_MANAGED_RESOURCE,
+    ensure_server_not_waygate_managed,
+    is_waygate_managed_security_group,
+    port_device_is_waygate_managed,
+    server_is_waygate_managed,
+    waygate_managed_http_error,
+)
+from app.services.work_dispatcher import drain_task, run_native
 
 logger = logging.getLogger(__name__)
+
+
+def _unwrap_preflight(outcome):
+    """Return a gathered preflight result, or raise the failure it captured."""
+    if isinstance(outcome, BaseException):
+        raise outcome
+    return outcome
+
+
+async def _creation_failure_detail(conn, server_id: str | None, fallback: str, experience) -> str:
+    """Nova fault text of a failed build; see ``nova_failure`` for why it is re-read."""
+
+    async def fetch(sid: str):
+        return await run_native(conn.compute.get_server, sid, experience=experience)
+
+    return await nova_failure.resolve_create_failure_detail(fetch, server_id, fallback)
 
 
 async def _record_cloud_init_history_best_effort(token_info: dict, userdata: str | None) -> None:
@@ -108,9 +161,12 @@ async def _verify_github_ssh(req: CreateInstanceRequest, *, token_info: dict) ->
 
 
 router = APIRouter()
+router.include_router(usage_schedules_router)
 
 _DATA_SHARE_METADATA_KEY = "afterglow_data_share_ids"
 _LEGACY_DATA_SHARE_METADATA_KEY = "union_data_share_ids"
+# Set on synchronous create when a period beyond one month was requested: "submitted" or "failed".
+USAGE_REQUEST_HEADER = "X-Afterglow-Usage-Request"
 
 
 def _data_share_metadata_value(server) -> str:
@@ -169,6 +225,7 @@ def _resolve_names(servers: list, conn) -> list[dict]:
     result = []
     for s in servers:
         d = s.model_dump()
+        d["usage_expires_at"] = instance_usage.inventory_expiry(s)
         # flavor_name: _server_to_info에서 original_name으로 이미 설정된 경우 유지,
         # 없으면 flavor_id로 lookup (구형 마이크로버전)
         if not d.get("flavor_name") and s.flavor_id:
@@ -285,12 +342,28 @@ async def lookup_github_ssh_user(
         raise _github_http_exception(exc, not_found_status=404) from exc
 
 
+def _resolve_instance_detail(server, conn) -> dict:
+    detail = _resolve_names([server], conn)[0]
+    try:
+        boot_metadata = nova.get_server_image_meta(conn, server.id)
+    except Exception:
+        boot_metadata = {}
+    detail["os_type"] = boot_metadata.get("os_type")
+    if not detail.get("image_id"):
+        detail["image_name"] = boot_metadata.get("image_name") or "볼륨에서 부팅"
+    return detail
+
+
 @router.get("/{instance_id}", response_model=InstanceInfo)
 async def get_instance(
     instance_id: str,
+    response: Response,
     conn: openstack.connection.Connection = Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
+    cm: CacheMode = Depends(cache_mode),
 ):
+    from app.services.instance_boot import guest_last_boot_at
+
     pid = conn._afterglow_project_id
     try:
         server = await asyncio.to_thread(nova.get_server, conn, instance_id)
@@ -298,21 +371,123 @@ async def get_instance(
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
     # admin 외에는 본인 프로젝트의 인스턴스만 조회 가능 (RBAC 외 추가 방어선)
     assert_instance_owner(server, conn, token_info)
+    reference = server.id if server.project_id == pid else None
+    await emit_experience(
+        capture_experience_context(feature="compute", action="inspect", component="resource.detail"),
+        "stage.completed",
+        stage="readback",
+        status="succeeded" if server.status == "ACTIVE" else "observed",
+        resource_ref=reference,
+    )
     try:
-        return await cached_call(
+        detail = await cached_call(
             f"afterglow:nova:{pid}:instance:{instance_id}",
             ttl_fast(),
-            lambda: _resolve_names([server], conn)[0],
+            lambda: _resolve_instance_detail(server, conn),
+            refresh=cm.refresh,
         )
     except Exception:
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
 
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        **detail,
+        "status": server.status,
+        "task_state": server.task_state,
+        "last_boot_at": await guest_last_boot_at(server.id, server.project_id),
+    }
+
+
+def _instance_status_not_found() -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail={"code": "instance_not_found", "message": "인스턴스를 찾을 수 없습니다"},
+    )
+
+
+async def get_instance_status(
+    instance_id: str,
+    conn: openstack.connection.Connection = Depends(get_os_conn),
+    token_info: dict = Depends(get_token_info),
+) -> InstanceStatus:
+    try:
+        server = await asyncio.to_thread(conn.compute.get_server, instance_id)
+    except Exception as exc:
+        error = native_resource_read_failure(
+            exc, not_found_detail="인스턴스를 찾을 수 없습니다", unavailable_detail="인스턴스를 확인할 수 없습니다"
+        )
+        if error.status_code == 404:
+            error = _instance_status_not_found()
+        raise error from exc
+    if server is None:
+        raise _instance_status_not_found()
+    try:
+        assert_instance_owner(server, conn, token_info)
+    except HTTPException as exc:
+        raise _instance_status_not_found() from exc
+    if getattr(server, "id", None) != instance_id:
+        raise HTTPException(status_code=409, detail="리소스 식별자가 일치하지 않습니다")
+    return nova.server_status(server)
+
+
+router.add_api_route(
+    "/{instance_id}/status", get_instance_status, methods=["GET"], route_class_override=_PrivateMetricsRoute
+)
+
+
+async def _rename_instance(conn, server: InstanceInfo, name: str) -> dict:
+    if not server.project_id:
+        raise HTTPException(status_code=409, detail="인스턴스 소유 프로젝트를 확인할 수 없습니다")
+    if server.name == name:
+        return {"id": server.id, "name": server.name, "project_id": server.project_id}
+    from app.services.instance_names import normalize_requested_instance_name
+
+    try:
+        name = normalize_requested_instance_name(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if name is None:
+        raise HTTPException(status_code=422, detail="name must not be empty")
+    if server.name == name:
+        return {"id": server.id, "name": server.name, "project_id": server.project_id}
+    try:
+        updated = await asyncio.to_thread(nova.rename_server, conn, server.id, name)
+        if updated.id != server.id or updated.project_id != server.project_id or updated.name != name:
+            raise RuntimeError("Nova instance rename metadata did not match")
+    except Exception as exc:
+        logger.warning("Instance name update failed: %s", exc)
+        raise HTTPException(status_code=400, detail="인스턴스 이름 변경 실패") from exc
+    finally:
+        # An uncertain provider result may still have committed; never retain old metadata.
+        await invalidate(f"afterglow:nova:*:instance:{server.id}")
+        await invalidate(f"afterglow:nova:{server.project_id}:instances*")
+        await invalidate(f"afterglow:nova:{server.project_id}:servers")
+        await invalidate("afterglow:admin:instances*")
+        await invalidate("afterglow:admin:topology")
+        await cache_invalidation.invalidate_mutation_count("nova", server.project_id)
+    return {"id": updated.id, "name": updated.name, "project_id": updated.project_id}
+
+
+@router.put("/{instance_id}/name")
+async def rename_owned_instance(
+    instance_id: str,
+    req: InstanceNameRequest,
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    try:
+        server = await asyncio.to_thread(nova.get_server, conn, instance_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다") from exc
+    # Even system administrators use the explicit admin route for foreign-project writes.
+    if not server.project_id or server.project_id != conn._afterglow_project_id:
+        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
+    ensure_server_not_waygate_managed(server)
+    return await _rename_instance(conn, server, req.name)
+
 
 class InstanceResizeRequest(BaseModel):
     flavor_id: str
-
-
-_RESIZABLE_STATUSES = frozenset({"ACTIVE", "SHUTOFF"})
 
 
 async def _owned_resize_server(conn, token_info: dict, instance_id: str):
@@ -324,28 +499,20 @@ async def _owned_resize_server(conn, token_info: dict, instance_id: str):
     return server
 
 
-def _resize_current_flavor(server, flavors: list[FlavorInfo]) -> FlavorInfo:
-    current = next((flavor for flavor in flavors if flavor.id == server.flavor_id), None)
-    if current is None and not server.flavor_id and server.flavor_name:
-        matches = [flavor for flavor in flavors if flavor.name == server.flavor_name]
-        current = matches[0] if len(matches) == 1 else None
-    if current is None:
-        raise HTTPException(status_code=409, detail="현재 플레이버를 확인할 수 없습니다")
-    return current
+async def owned_resize_target(conn, token_info: dict, instance_id: str) -> tuple:
+    """Owned server, live project-visible catalog and the allocation a resize replaces."""
+    from app.services import instance_resize
 
-
-def _resize_target_blockers(target: FlavorInfo, current: FlavorInfo, *, image_backed: bool) -> list[FlavorQuotaBlocker]:
-    blockers = []
-    if target.id == current.id:
-        blockers.append(FlavorQuotaBlocker(code="same_flavor"))
-    if image_backed and target.disk < current.disk:
-        blockers.append(FlavorQuotaBlocker(code="disk_shrink"))
-    return blockers
+    server = await _owned_resize_server(conn, token_info, instance_id)
+    instance_resize.require_resizable(server)
+    flavors = await asyncio.to_thread(nova.list_flavors, conn)
+    return server, flavors, instance_resize.target_for(server, flavors)
 
 
 async def _invalidate_resized_instance(project_id: str, instance_id: str) -> None:
     await invalidate(f"afterglow:nova:{project_id}:instance:{instance_id}")
     await invalidate(f"afterglow:nova:{project_id}:instances")
+    await invalidate(f"afterglow:nova:{project_id}:servers")
     await cache_invalidation.invalidate_mutation_count("nova", project_id)
 
 
@@ -355,24 +522,23 @@ async def list_instance_resize_flavors(
     conn: openstack.connection.Connection = Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
+    from app.services import instance_resize
     from app.services.flavor_eligibility import evaluate_project_flavors, is_flavor_frontend_visible
 
-    server = await _owned_resize_server(conn, token_info, instance_id)
-    if server.status.upper() not in _RESIZABLE_STATUSES:
-        raise HTTPException(status_code=409, detail="현재 상태에서는 리사이즈할 수 없습니다")
-    flavors = await asyncio.to_thread(nova.list_flavors, conn)
-    current = _resize_current_flavor(server, flavors)
+    server, flavors, resize = await owned_resize_target(conn, token_info, instance_id)
     visible = [flavor for flavor in flavors if is_flavor_frontend_visible(flavor)]
     evaluated = await evaluate_project_flavors(
-        conn, server.project_id or conn._afterglow_project_id, visible, current_flavor=current
+        conn,
+        server.project_id or conn._afterglow_project_id,
+        visible,
+        current_flavor=resize.current,
+        include_gpu_projection=True,
+        # Advisory free-host bound shared with the creation picker; admission stays quota-only.
+        check_capacity=True,
+        resize_capacity=True,
+        fresh_capacity=False,
     )
-    for flavor in evaluated:
-        blockers = _resize_target_blockers(flavor, current, image_backed=bool(server.image_id))
-        if blockers:
-            flavor.eligibility = flavor.eligibility.model_copy(
-                update={"selectable": False, "blockers": [*flavor.eligibility.blockers, *blockers]}
-            )
-    return evaluated
+    return instance_resize.apply_target_blockers(evaluated, resize)
 
 
 @router.post("/{instance_id}/resize")
@@ -382,6 +548,7 @@ async def resize_owned_instance(
     conn: openstack.connection.Connection = Depends(get_os_conn_write),
     token_info: dict = Depends(require_project_write),
 ):
+    from app.services import instance_resize
     from app.services.flavor_eligibility import (
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
@@ -389,17 +556,15 @@ async def resize_owned_instance(
         require_flavor_eligible,
     )
 
-    server = await _owned_resize_server(conn, token_info, instance_id)
-    if server.status.upper() not in _RESIZABLE_STATUSES:
-        raise HTTPException(status_code=409, detail="현재 상태에서는 리사이즈할 수 없습니다")
-    flavors = await asyncio.to_thread(nova.list_flavors, conn)
-    current = _resize_current_flavor(server, flavors)
+    server, flavors, resize = await owned_resize_target(conn, token_info, instance_id)
+    ensure_server_not_waygate_managed(server)
+    current = resize.current
     target = next(
         (flavor for flavor in flavors if flavor.id == req.flavor_id and is_flavor_frontend_visible(flavor)), None
     )
     if target is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
-    blockers = _resize_target_blockers(target, current, image_backed=bool(server.image_id))
+    blockers = instance_resize.target_blockers(target, resize)
     if blockers:
         raise HTTPException(status_code=409, detail=", ".join(blocker.code for blocker in blockers))
     project_id = server.project_id or conn._afterglow_project_id
@@ -454,27 +619,22 @@ async def revert_owned_resize(
 async def create_instance(
     request: Request,
     req: CreateInstanceRequest,
+    response: Response,
     conn: openstack.connection.Connection = Depends(get_os_conn_write),
     token_info: dict = Depends(require_project_write),
 ):
     """동기식 인스턴스 생성 (기존 방식)."""
+    experience = capture_experience_context(feature="compute", action="create", component="compute.create")
     settings = get_settings()
-    req = await _verify_github_ssh(req, token_info=token_info)
+    if req.admin_pass is None:
+        req = await _verify_github_ssh(req, token_info=token_info)
 
     from app.services.instance_names import ensure_unique_instance_name
 
     try:
-        req = req.model_copy(update={"name": await asyncio.to_thread(ensure_unique_instance_name, conn, req.name)})
+        req = req.model_copy(update={"name": await run_native(ensure_unique_instance_name, conn, req.name)})
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    resolved_libs = lib_svc.resolve_with_deps(req.libraries)
-
-    req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
-        req,
-        conn,
-        settings,
-    )
 
     from app.services.flavor_eligibility import (
         FlavorEligibilityDenied,
@@ -484,13 +644,42 @@ async def create_instance(
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
 
-    flavors = await asyncio.to_thread(nova.list_flavors, conn)
+    password_plan = await run_native(preflight_password, conn, req)
+    if req.admin_pass is not None:
+        req = await _verify_github_ssh(req, token_info=token_info)
+    flavors = await run_native(nova.list_flavors, conn)
     flavor = next((f for f in flavors if f.id == req.flavor_id), None)
     if flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
+    usage_metadata, usage_intent = instance_usage.prepare_user_creation(flavor, req.usage_schedule)
+    scope = getattr(request, "scope", None)
+    request_state = scope.get("state") if isinstance(scope, dict) else None
+    reservation_id = request_state.get("gpu_reservation_id") if isinstance(request_state, dict) else None
+    if reservation_id is not None:
+        try:
+            reservation_id = str(UUID(reservation_id))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=500, detail="Invalid internal GPU reservation context") from None
+        usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    resident_id = request_state.get("gpu_resident_id") if isinstance(request_state, dict) else None
+    if resident_id is not None:
+        try:
+            resident_id = str(UUID(resident_id))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=500, detail="Invalid internal GPU resident context") from None
+        usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
+        req,
+        conn,
+        settings,
+    )
     try:
         admission = await admit_flavor(
-            conn, conn._afterglow_project_id, flavor, availability_zone=compute_availability_zone
+            conn,
+            conn._afterglow_project_id,
+            flavor,
+            availability_zone=compute_availability_zone,
+            exclude_gpu_reservation_id=reservation_id,
         )
     except (FlavorEligibilityDenied, GpuQuotaDenied) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -499,42 +688,15 @@ async def create_instance(
     gpu_available = bool(admission.gpu_requested)
 
     # 수집된 리소스 (rollback 용)
-    created_file_storage_ids: list[str] = []
     created_access_ids: list[tuple[str, str]] = []  # (file_storage_id, access_id)
     boot_volume_id: str | None = None
     boot_volume_was_provided: bool = False  # 기존 볼륨 사용 시 rollback 에서 삭제 금지
-    upper_volume_id: str | None = None
-    created_upper: bool = False  # 신규 생성 시에만 rollback에서 삭제
     server_id: str | None = None
     floating_ip_id: str | None = None
+    protection_registration_id: str | None = None
 
     try:
-        # ------------------------------------------------------------------
-        # 1. Manila: 파일 스토리지 및 access rule 준비
-        # ------------------------------------------------------------------
-        file_storages_info = []  # cloud-init 에 전달할 파일 스토리지 정보 목록
-
-        if resolved_libs:
-            if req.strategy == "prebuilt":
-                file_storages_info = await _prepare_prebuilt_file_storages(
-                    conn,
-                    resolved_libs,
-                    req.name,
-                    created_access_ids,
-                    network_id=req.network_id or "",
-                    project_id=conn._afterglow_project_id,
-                )
-            else:
-                file_storage_info = await _prepare_dynamic_file_storage(
-                    conn,
-                    req.name,
-                    resolved_libs,
-                    settings,
-                    created_file_storage_ids,
-                    created_access_ids,
-                )
-                file_storages_info = [file_storage_info]
-
+        await emit_experience(experience, "stage.started", stage="native", status="running")
         data_mounts_info: list[dict] = []
         if req.data_mounts:
             data_mounts_info = await _prepare_data_mounts(
@@ -545,7 +707,7 @@ async def create_instance(
         # 2. Cinder: 부트 볼륨 생성 또는 기존 볼륨 검증
         # ------------------------------------------------------------------
         if req.boot_volume_id:
-            boot_vol = await asyncio.to_thread(cinder.get_volume, conn, req.boot_volume_id)
+            boot_vol = await run_native(cinder.get_volume, conn, req.boot_volume_id, experience=experience)
             if boot_vol.status != "available":
                 raise HTTPException(400, f"부팅 볼륨 상태가 'available'이 아닙니다: {boot_vol.status}")
             if not boot_vol.bootable:
@@ -553,70 +715,43 @@ async def create_instance(
             boot_volume_id = req.boot_volume_id
             boot_volume_was_provided = True
         else:
-            boot_vol = await asyncio.to_thread(
+            boot_vol = await run_native(
                 cinder.create_volume_from_image,
                 conn,
                 f"{req.name}-boot",
                 req.image_id,
                 req.boot_volume_size_gb or settings.boot_volume_size_gb,
                 volume_availability_zone,
+                experience=experience,
             )
             boot_volume_id = boot_vol.id
-            await asyncio.to_thread(
+            await run_native(
                 cinder.rename_volume,
                 conn,
                 boot_volume_id,
                 f"{req.name}-boot-{boot_volume_id[:8]}",
+                experience=experience,
             )
-
-        # ------------------------------------------------------------------
-        # 3. Cinder: upper 볼륨 — 신규 생성 또는 기존(복구된) 볼륨 재사용
-        # ------------------------------------------------------------------
-        if resolved_libs:
-            if req.existing_upper_volume_id:
-                upper_volume_id = req.existing_upper_volume_id
-                upper_vol = await asyncio.to_thread(cinder.get_volume, conn, upper_volume_id)
-                if upper_vol.status != "available":
-                    raise HTTPException(400, f"upper 볼륨 상태가 available이 아닙니다: {upper_vol.status}")
-                created_upper = False
-            else:
-                upper_vol = await asyncio.to_thread(
-                    cinder.create_empty_volume,
-                    conn,
-                    f"union-upper-{req.name}",
-                    settings.upper_volume_size_gb,
-                    volume_availability_zone,
-                )
-                upper_volume_id = upper_vol.id
-                created_upper = True
 
         # ------------------------------------------------------------------
         # 4. cloud-init userdata 생성
         # ------------------------------------------------------------------
-        # Layer health credentials belong only to resolved-library instances.
         project_id = conn._afterglow_project_id
-        _health_id = ""
-        _report_url = ""
-        _health_token = ""
         userdata = None
-        if resolved_libs:
-            _health_id, _report_url, _health_token = await instance_orch.try_issue_health_token(project_id, settings)
-        if resolved_libs or gpu_available or data_mounts_info:
+        if not password_plan.windows and (gpu_available or data_mounts_info):
             userdata = cloudinit.generate_userdata(
-                libraries=resolved_libs,
-                strategy=req.strategy,
-                file_storages=file_storages_info,
-                upper_device="/dev/vdb",  # Nova가 두 번째 블록으로 붙임
+                libraries=[],
+                strategy="none",
+                file_storages=[],
+                upper_device="",
                 ceph_monitors=settings.ceph_monitors,
                 gpu_available=gpu_available,
-                instance_id=_health_id if _health_token else "",
-                report_url=_report_url if _health_token else "",
-                report_token=_health_token,
                 data_mounts=data_mounts_info,
                 github_username=req.github_username,
             )
 
-        userdata = cloudinit.compose_userdata(userdata, req.userdata, req.github_username)
+        if not password_plan.windows:
+            userdata = cloudinit.compose_userdata(userdata, req.userdata, req.github_username)
 
         # ------------------------------------------------------------------
         # 5. Nova: 서버 생성
@@ -625,28 +760,23 @@ async def create_instance(
             conn,
             settings,
             project_id,
-            resolved_libs,
             gpu_available,
             list(req.security_groups or []),
         )
         req = req.model_copy(update={"security_groups": effective_sgs})
 
-        meta = instance_orch.build_instance_meta(
-            resolved_libs,
-            file_storages_info,
-            upper_volume_id,
-            req.scheduling,
-            req.strategy or "none",
-            _health_id if resolved_libs else "",
-            _health_token,
-        )
+        meta = github_ssh_metadata(req.github_username)
+        meta.update(usage_metadata)
+        if reservation_id is not None:
+            meta["afterglow_gpu_reservation_id"] = reservation_id
+        if resident_id is not None:
+            meta["afterglow_gpu_resident_id"] = resident_id
 
         if data_mounts_info:
             meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
 
-        # upper 볼륨을 두 번째 블록 디바이스로 추가
-        # (Nova block_device_mapping_v2 에 추가 볼륨 연결)
-        server = await asyncio.to_thread(
+        instance_usage.require_creation_schedule_current(meta)
+        server = await run_native(
             nova.create_server,
             conn,
             name=req.name,
@@ -655,36 +785,42 @@ async def create_instance(
             boot_volume_id=boot_volume_id,
             userdata=userdata,
             key_name=req.key_name,
-            admin_pass=req.admin_pass,
+            admin_pass=password_plan.nova_admin_pass(req.admin_pass),
+            config_drive=password_plan.config_drive,
             availability_zone=compute_availability_zone,
             metadata=meta,
             delete_boot_volume_on_termination=(
                 False if boot_volume_was_provided else req.delete_boot_volume_on_termination
             ),
             security_groups=req.security_groups if req.security_groups else None,
+            experience=experience,
         )
         server_id = server.id
 
-        # upper 볼륨 attach (서버 생성 후, libraries 있을 때만)
-        if upper_volume_id:
-            await asyncio.to_thread(
-                conn.compute.create_volume_attachment,
-                server_id,
-                volume_id=upper_volume_id,
-            )
-
         # Floating IP 자동 생성 (tenant 네트워크 선택 시)
         if req.network_id:
-            all_nets = await asyncio.to_thread(neutron.list_networks, conn)
+            all_nets = await run_native(neutron.list_networks, conn, experience=experience)
             selected_net = next((n for n in all_nets if n.id == req.network_id), None)
             if selected_net and not selected_net.is_external:
                 ext_net = next((n for n in all_nets if n.is_external), None)
                 if ext_net:
-                    fip = await asyncio.to_thread(neutron.create_floating_ip, conn, ext_net.id)
+                    fip = await run_native(neutron.create_floating_ip, conn, ext_net.id, experience=experience)
                     floating_ip_id = fip.id
-                    await asyncio.to_thread(neutron.associate_floating_ip, conn, fip.id, server_id)
+                    await run_native(neutron.associate_floating_ip, conn, fip.id, server_id, experience=experience)
 
-        await _record_cloud_init_history_best_effort(token_info, req.userdata)
+        if req.auto_snapshot or req.auto_backup:
+            protection_registration_id = secrets.token_hex(24)
+            await register_volume_protection(
+                conn,
+                project_id,
+                boot_volume_id,
+                auto_snapshot=req.auto_snapshot,
+                auto_backup=req.auto_backup,
+                registration_id=protection_registration_id,
+            )
+
+        if not password_plan.windows:
+            await _record_cloud_init_history_best_effort(token_info, req.userdata)
         await rec(
             token_info,
             conn,
@@ -695,14 +831,21 @@ async def create_instance(
             resource_name=req.name,
         )
         await invalidate(f"afterglow:nova:{project_id}:instances")
+        await invalidate(f"afterglow:nova:{project_id}:servers")
         await cache_invalidation.invalidate_mutation_count("nova", project_id)
+        await emit_experience(experience, "stage.completed", stage="native", status="accepted", resource_ref=server.id)
+        usage_request = await instance_usage_governance.submit_creation_request(
+            conn, server_id, req.name, usage_intent, token_info
+        )
+        if usage_request:
+            response.headers[USAGE_REQUEST_HEADER] = usage_request
         return server
 
-    except HTTPException:
-        raise
     except Exception as e:
+        await emit_experience(experience, "stage.completed", stage="native", status="outcome_unknown", reason="unknown")
+        if isinstance(e, HTTPException) and req.admin_pass is None and not boot_volume_id and not created_access_ids:
+            raise
         error_detail = str(e)
-        logger.error(f"인스턴스 생성 실패, rollback 시작: {error_detail}")
 
         import re as _re
 
@@ -711,35 +854,38 @@ async def create_instance(
             if _m:
                 server_id = _m.group(1)
 
-        if server_id:
+        error_detail = await _creation_failure_detail(conn, server_id, error_detail, experience)
+        if req.admin_pass is not None:
+            error_detail = PASSWORD_PROVISIONING_ERROR
+        logger.error("인스턴스 생성 실패, rollback 시작: %s", error_detail)
+
+        if protection_registration_id is not None:
             try:
-                srv = conn.compute.get_server(server_id)
-                raw_fault = getattr(srv, "fault", None)
-                if raw_fault:
-                    fault_msg = (
-                        raw_fault.get("message", "")
-                        if isinstance(raw_fault, dict)
-                        else getattr(raw_fault, "message", "")
-                    )
-                    if fault_msg:
-                        error_detail = fault_msg
+                await rollback_volume_protection(project_id, boot_volume_id, protection_registration_id)
             except Exception:
-                pass
+                logger.error("Volume protection policy compensation failed")
 
         await instance_orch.rollback_instance(
             conn,
             server_id,
             boot_volume_id if not boot_volume_was_provided else None,
-            upper_volume_id if created_upper else None,
-            created_file_storage_ids,
+            None,
+            [],
             created_access_ids,
             floating_ip_id,
+            safe_error_message=PASSWORD_PROVISIONING_ERROR if req.admin_pass is not None else None,
         )
+        # This observes the rollback return, not verified absence of every resource.
+        await emit_experience(experience, "stage.completed", stage="cleanup", status="observed", resource_ref=server_id)
         is_admin = token_info.get("is_system_admin", False)
         detail = (
-            f"인스턴스 생성 실패: {error_detail}"
-            if is_admin
-            else "인스턴스 생성에 실패했습니다. 관리자에게 문의하세요."
+            PASSWORD_PROVISIONING_ERROR
+            if req.admin_pass is not None
+            else (
+                f"인스턴스 생성 실패: {error_detail}"
+                if is_admin
+                else "인스턴스 생성에 실패했습니다. 관리자에게 문의하세요."
+            )
         )
         await rec(
             token_info,
@@ -750,12 +896,55 @@ async def create_instance(
             resource_name=req.name,
             error_message=error_detail[:500],
         )
-        raise HTTPException(status_code=500, detail=detail)
+        raise HTTPException(
+            status_code=e.status_code if isinstance(e, HTTPException) else 500,
+            detail=detail,
+            headers=e.headers if isinstance(e, HTTPException) else None,
+        ) from None
     finally:
         try:
-            await release_admission(admission)
+            release = asyncio.create_task(release_admission(admission))
+            interrupted = await drain_task(release)
+            release.result()
+            if interrupted:
+                raise asyncio.CancelledError
         except Exception:
             logger.warning("GPU quota reservation release failed", exc_info=True)
+
+
+async def create_instance_for_gpu_reservation(
+    req: CreateInstanceRequest,
+    conn: openstack.connection.Connection,
+    token_info: dict,
+    reservation_id: str | None,
+    *,
+    resident_id: str | None = None,
+):
+    """Run the standard create safeguards from a trusted reservation worker."""
+    from inspect import unwrap
+
+    request = Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "server": ("localhost", 443),
+            "client": ("127.0.0.1", 1),
+            "root_path": "",
+            "path": "/api/v1/instances",
+            "raw_path": b"/api/v1/instances",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+    if reservation_id is not None:
+        request.state.gpu_reservation_id = reservation_id
+    if resident_id is not None:
+        request.state.gpu_resident_id = resident_id
+    endpoint = unwrap(create_instance)
+    return await endpoint(request, req, Response(), conn, token_info)
 
 
 @router.post("/async")
@@ -765,23 +954,8 @@ async def create_instance_async(
     token_info: dict = Depends(require_project_write),
 ):
     """SSE로 진행 상황을 스트리밍하는 비동기 인스턴스 생성."""
+    experience = capture_experience_context(feature="compute", action="create", component="compute.create")
     settings = get_settings()
-    req = await _verify_github_ssh(req, token_info=token_info)
-    from app.services.instance_names import ensure_unique_instance_name
-
-    try:
-        req = req.model_copy(update={"name": await asyncio.to_thread(ensure_unique_instance_name, conn, req.name)})
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    resolved_libs = lib_svc.resolve_with_deps(req.libraries)
-
-    req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
-        req,
-        conn,
-        settings,
-    )
-
     from app.services.flavor_eligibility import (
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
@@ -789,11 +963,41 @@ async def create_instance_async(
         release_admission,
     )
     from app.services.gpu_quota import GpuQuotaDenied, GpuQuotaUnavailable
+    from app.services.instance_names import ensure_unique_instance_name
 
-    sse_flavors = await asyncio.to_thread(nova.list_flavors, conn)
+    async def check_identity() -> CreateInstanceRequest:
+        checked = req
+        if checked.admin_pass is None:
+            checked = await _verify_github_ssh(checked, token_info=token_info)
+        try:
+            return checked.model_copy(
+                update={"name": await run_native(ensure_unique_instance_name, conn, checked.name)}
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # The GitHub/name check and the flavor list only read, and neither needs the other's result, so
+    # they run together. Placement stays after every validation: it can create the default network.
+    # Each failure is re-raised at the point the former sequential flow raised it.
+    identity, flavors_outcome = await asyncio.gather(
+        check_identity(),
+        run_native(nova.list_flavors, conn),
+        return_exceptions=True,
+    )
+    req = _unwrap_preflight(identity)
+    password_plan = await run_native(preflight_password, conn, req)
+    if req.admin_pass is not None:
+        req = await _verify_github_ssh(req, token_info=token_info)
+    sse_flavors = _unwrap_preflight(flavors_outcome)
     sse_flavor = next((flavor for flavor in sse_flavors if flavor.id == req.flavor_id), None)
     if sse_flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
+    usage_metadata, usage_intent = instance_usage.prepare_user_creation(sse_flavor, req.usage_schedule)
+    req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
+        req,
+        conn,
+        settings,
+    )
     try:
         admission = await admit_flavor(
             conn, conn._afterglow_project_id, sse_flavor, availability_zone=compute_availability_zone
@@ -808,14 +1012,13 @@ async def create_instance_async(
         import time
 
         # 수집된 리소스 (rollback 용)
-        created_file_storage_ids: list[str] = []
         created_access_ids: list[tuple[str, str]] = []
         boot_volume_id: str | None = None
         boot_volume_was_provided: bool = False  # 기존 볼륨 사용 시 rollback 에서 삭제 금지
-        upper_volume_id: str | None = None
-        created_upper: bool = False  # 신규 생성 시에만 rollback에서 삭제
         server_id: str | None = None
         floating_ip_id: str | None = None
+        protection_registration_id: str | None = None
+        created_volume_ids: list[str] = []
         _start_time = time.monotonic()
 
         def send_progress(step: ProgressStep, progress: int, message: str, **extra):
@@ -824,42 +1027,21 @@ async def create_instance_async(
             return f"data: {msg.model_dump_json()}\n\n"
 
         try:
-            file_storages_info = []
+            await emit_experience(experience, "stage.started", stage="native", status="running")
             data_mounts_info: list[dict] = []
             userdata = None
 
-            if resolved_libs or req.data_mounts:
-                # Step 1: Manila 파일 스토리지 (0-20%)
+            if req.data_mounts:
+                # Data mounts retain their own Manila preparation stage.
                 yield send_progress(ProgressStep.MANILA_PREPARING, 0, "파일 스토리지 준비 중...")
-                if resolved_libs:
-                    if req.strategy == "prebuilt":
-                        file_storages_info = await _prepare_prebuilt_file_storages(
-                            conn,
-                            resolved_libs,
-                            req.name,
-                            created_access_ids,
-                            network_id=req.network_id or "",
-                            project_id=conn._afterglow_project_id,
-                        )
-                    else:
-                        file_storage_info = await _prepare_dynamic_file_storage(
-                            conn,
-                            req.name,
-                            resolved_libs,
-                            settings,
-                            created_file_storage_ids,
-                            created_access_ids,
-                        )
-                        file_storages_info = [file_storage_info]
-                if req.data_mounts:
-                    data_mounts_info = await _prepare_data_mounts(
-                        conn, req.data_mounts, req.name, created_access_ids, req.network_id or ""
-                    )
+                data_mounts_info = await _prepare_data_mounts(
+                    conn, req.data_mounts, req.name, created_access_ids, req.network_id or ""
+                )
                 yield send_progress(ProgressStep.MANILA_PREPARING, 20, "파일 스토리지 준비 완료")
             # Step 2: Boot volume (20-45%)
             if req.boot_volume_id:
                 yield send_progress(ProgressStep.BOOT_VOLUME_CREATING, 20, "기존 부팅 볼륨 검증 중...")
-                boot_vol = await asyncio.to_thread(cinder.get_volume, conn, req.boot_volume_id)
+                boot_vol = await run_native(cinder.get_volume, conn, req.boot_volume_id, experience=experience)
                 if boot_vol.status != "available":
                     raise HTTPException(400, f"부팅 볼륨 상태가 'available'이 아닙니다: {boot_vol.status}")
                 if not boot_vol.bootable:
@@ -869,73 +1051,42 @@ async def create_instance_async(
                 yield send_progress(ProgressStep.BOOT_VOLUME_CREATING, 45, "부팅 볼륨 검증 완료")
             else:
                 yield send_progress(ProgressStep.BOOT_VOLUME_CREATING, 20, "부트 볼륨 생성 중...")
-                boot_vol = await asyncio.to_thread(
+                boot_vol = await run_native(
                     cinder.create_volume_from_image,
                     conn,
                     name=f"{req.name}-boot",
                     image_id=req.image_id,
                     size_gb=req.boot_volume_size_gb or settings.boot_volume_size_gb,
                     availability_zone=volume_availability_zone,
+                    experience=experience,
                 )
                 boot_volume_id = boot_vol.id
-                await asyncio.to_thread(
+                await run_native(
                     cinder.rename_volume,
                     conn,
                     boot_volume_id,
                     f"{req.name}-boot-{boot_volume_id[:8]}",
+                    experience=experience,
                 )
                 yield send_progress(ProgressStep.BOOT_VOLUME_CREATING, 45, "부트 볼륨 생성 완료")
 
-            if resolved_libs:
-                # Step 3: Upper volume (45-60%) — 신규 생성 또는 기존(복구된) 볼륨 재사용
-                if req.existing_upper_volume_id:
-                    yield send_progress(ProgressStep.UPPER_VOLUME_CREATING, 45, "기존 upper 볼륨 검증 중...")
-                    upper_volume_id = req.existing_upper_volume_id
-                    upper_vol = await asyncio.to_thread(cinder.get_volume, conn, upper_volume_id)
-                    if upper_vol.status != "available":
-                        raise HTTPException(400, f"upper 볼륨 상태가 available이 아닙니다: {upper_vol.status}")
-                    created_upper = False
-                else:
-                    yield send_progress(ProgressStep.UPPER_VOLUME_CREATING, 45, "Upper 볼륨 생성 중...")
-                    upper_vol = await asyncio.to_thread(
-                        cinder.create_empty_volume,
-                        conn,
-                        name=f"union-upper-{req.name}",
-                        size_gb=settings.upper_volume_size_gb,
-                        availability_zone=volume_availability_zone,
-                    )
-                    upper_volume_id = upper_vol.id
-                    created_upper = True
-                yield send_progress(ProgressStep.UPPER_VOLUME_CREATING, 60, "Upper 볼륨 준비 완료")
-
-            # Step 4: cloud-init userdata 생성 (60-65%)
-            # Layer health credentials remain layer-owned; GPU/data mounts still
-            # receive independent managed user-data.
-            _sse_health_id = ""
-            _sse_report_url = ""
-            _sse_health_token = ""
-            if resolved_libs:
-                _sse_health_id, _sse_report_url, _sse_health_token = await instance_orch.try_issue_health_token(
-                    conn._afterglow_project_id, settings
-                )
-            if resolved_libs or gpu_available or data_mounts_info:
+            # Linux GPU/data-mount bootstrap must never run for Windows password provisioning.
+            if not password_plan.windows and (gpu_available or data_mounts_info):
                 yield send_progress(ProgressStep.USERDATA_GENERATING, 60, "cloud-init 생성 중...")
                 userdata = cloudinit.generate_userdata(
-                    libraries=resolved_libs,
-                    strategy=req.strategy or "none",
-                    file_storages=file_storages_info,
-                    upper_device="/dev/vdb",
+                    libraries=[],
+                    strategy="none",
+                    file_storages=[],
+                    upper_device="",
                     ceph_monitors=settings.ceph_monitors,
                     gpu_available=gpu_available,
-                    instance_id=_sse_health_id if _sse_health_token else "",
-                    report_url=_sse_report_url if _sse_health_token else "",
-                    report_token=_sse_health_token,
                     data_mounts=data_mounts_info,
                     github_username=req.github_username,
                 )
                 yield send_progress(ProgressStep.USERDATA_GENERATING, 65, "cloud-init 생성 완료")
 
-            userdata = cloudinit.compose_userdata(userdata, req.userdata, req.github_username)
+            if not password_plan.windows:
+                userdata = cloudinit.compose_userdata(userdata, req.userdata, req.github_username)
 
             # Step 5: Nova server (65-95%)
             yield send_progress(ProgressStep.SERVER_CREATING, 65, "Nova 서버 생성 중...")
@@ -943,26 +1094,19 @@ async def create_instance_async(
                 conn,
                 settings,
                 conn._afterglow_project_id,
-                resolved_libs,
                 gpu_available,
                 list(req.security_groups or []),
             )
             _sse_effective_sgs: list[str] | None = effective_sgs if effective_sgs else None
 
-            meta = instance_orch.build_instance_meta(
-                resolved_libs,
-                file_storages_info,
-                upper_volume_id,
-                req.scheduling,
-                req.strategy or "none",
-                _sse_health_id if resolved_libs else "",
-                _sse_health_token,
-            )
+            meta = github_ssh_metadata(req.github_username)
+            meta.update(usage_metadata)
 
             if data_mounts_info:
                 meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
 
-            server = await asyncio.to_thread(
+            instance_usage.require_creation_schedule_current(meta)
+            server = await run_native(
                 nova.create_server,
                 conn,
                 name=req.name,
@@ -971,45 +1115,45 @@ async def create_instance_async(
                 boot_volume_id=boot_volume_id,
                 userdata=userdata,
                 key_name=req.key_name,
-                admin_pass=req.admin_pass,
+                admin_pass=password_plan.nova_admin_pass(req.admin_pass),
+                config_drive=password_plan.config_drive,
                 availability_zone=compute_availability_zone,
                 metadata=meta,
                 delete_boot_volume_on_termination=(
                     False if boot_volume_was_provided else req.delete_boot_volume_on_termination
                 ),
                 security_groups=_sse_effective_sgs,
+                experience=experience,
             )
             server_id = server.id
             yield send_progress(ProgressStep.SERVER_CREATING, 95, "Nova 서버 생성 완료")
 
             # Step 6: Attach volumes (95-100%)
             yield send_progress(ProgressStep.ATTACHING_VOLUME, 95, "볼륨 연결 중...")
-            if upper_volume_id:
-                await asyncio.to_thread(
-                    conn.compute.create_volume_attachment,
-                    server_id,
-                    volume_id=upper_volume_id,
-                )
             # 새 볼륨 생성 후 연결
             for nv in req.new_volumes or []:
                 nv_name = nv.name
                 nv_size = nv.size_gb
                 if not nv_name:
                     continue
-                new_vol = await asyncio.to_thread(cinder.create_empty_volume, conn, nv_name, nv_size)
-                await asyncio.to_thread(
+                new_vol = await run_native(cinder.create_empty_volume, conn, nv_name, nv_size, experience=experience)
+                created_volume_ids.append(new_vol.id)
+                await run_native(
                     conn.compute.create_volume_attachment,
                     server_id,
                     volume_id=new_vol.id,
+                    experience=experience,
                 )
             # 추가 볼륨 연결
             for vol_id in req.additional_volume_ids or []:
-                await asyncio.to_thread(conn.compute.create_volume_attachment, server_id, volume_id=vol_id)
+                await run_native(
+                    conn.compute.create_volume_attachment, server_id, volume_id=vol_id, experience=experience
+                )
             yield send_progress(ProgressStep.ATTACHING_VOLUME, 100, "볼륨 연결 완료")
 
             # Step 7: Floating IP (tenant 네트워크 선택 시)
             if req.network_id:
-                all_nets = await asyncio.to_thread(neutron.list_networks, conn)
+                all_nets = await run_native(neutron.list_networks, conn, experience=experience)
                 selected_net = next((n for n in all_nets if n.id == req.network_id), None)
                 if selected_net and not selected_net.is_external:
                     ext_net = next((n for n in all_nets if n.is_external), None)
@@ -1019,18 +1163,29 @@ async def create_instance_async(
                             100,
                             "Floating IP 할당 중...",
                         )
-                        fip = await asyncio.to_thread(neutron.create_floating_ip, conn, ext_net.id)
+                        fip = await run_native(neutron.create_floating_ip, conn, ext_net.id, experience=experience)
                         floating_ip_id = fip.id
-                        await asyncio.to_thread(neutron.associate_floating_ip, conn, fip.id, server_id)
+                        await run_native(neutron.associate_floating_ip, conn, fip.id, server_id, experience=experience)
                         yield send_progress(
                             ProgressStep.FLOATING_IP_CREATING,
                             100,
                             "Floating IP 할당 완료",
                         )
 
+            if req.auto_snapshot or req.auto_backup:
+                protection_registration_id = secrets.token_hex(24)
+                await register_volume_protection(
+                    conn,
+                    conn._afterglow_project_id,
+                    boot_volume_id,
+                    auto_snapshot=req.auto_snapshot,
+                    auto_backup=req.auto_backup,
+                    registration_id=protection_registration_id,
+                )
+
             # Completed
-            await _record_cloud_init_history_best_effort(token_info, req.userdata)
-            yield send_progress(ProgressStep.COMPLETED, 100, "인스턴스 생성 완료", instance_id=server_id)
+            if not password_plan.windows:
+                await _record_cloud_init_history_best_effort(token_info, req.userdata)
             await rec(
                 token_info,
                 conn,
@@ -1042,11 +1197,23 @@ async def create_instance_async(
             )
             _pid = conn._afterglow_project_id
             await invalidate(f"afterglow:nova:{_pid}:instances")
+            await invalidate(f"afterglow:nova:{_pid}:servers")
             await cache_invalidation.invalidate_mutation_count("nova", _pid)
+            await emit_experience(
+                experience, "stage.completed", stage="native", status="accepted", resource_ref=server_id
+            )
+            usage_request = await instance_usage_governance.submit_creation_request(
+                conn, server_id, req.name, usage_intent, token_info
+            )
+            yield send_progress(
+                ProgressStep.COMPLETED, 100, "인스턴스 생성 완료", instance_id=server_id, usage_request=usage_request
+            )
 
         except Exception as e:
+            await emit_experience(
+                experience, "stage.completed", stage="native", status="outcome_unknown", reason="unknown"
+            )
             error_detail = str(e)
-            logger.error(f"인스턴스 생성 실패, rollback 시작: {error_detail}")
 
             # wait_for_server 실패 시 server_id가 미설정 — 예외 메시지에서 추출
             import re as _re
@@ -1056,35 +1223,50 @@ async def create_instance_async(
                 if _m:
                     server_id = _m.group(1)
 
-            # ERROR 상태 서버의 fault 메시지를 우선 사용
-            if server_id:
-                try:
-                    srv = conn.compute.get_server(server_id)
-                    raw_fault = getattr(srv, "fault", None)
-                    if raw_fault:
-                        fault_msg = (
-                            raw_fault.get("message", "")
-                            if isinstance(raw_fault, dict)
-                            else getattr(raw_fault, "message", "")
-                        )
-                        if fault_msg:
-                            error_detail = fault_msg
-                except Exception:
-                    pass
+            error_detail = await _creation_failure_detail(conn, server_id, error_detail, experience)
+            if req.admin_pass is not None:
+                error_detail = PASSWORD_PROVISIONING_ERROR
+            logger.error("인스턴스 생성 실패, rollback 시작: %s", error_detail)
 
             # 비관리자에게는 상세 에러 숨김
             is_admin = token_info.get("is_system_admin", False)
             user_message = (
-                f"인스턴스 생성 실패: {error_detail}"
-                if is_admin
-                else "인스턴스 생성에 실패했습니다. 관리자에게 문의하세요."
+                PASSWORD_PROVISIONING_ERROR
+                if req.admin_pass is not None
+                else (
+                    f"인스턴스 생성 실패: {error_detail}"
+                    if is_admin
+                    else "인스턴스 생성에 실패했습니다. 관리자에게 문의하세요."
+                )
+            )
+
+            if protection_registration_id is not None:
+                try:
+                    await rollback_volume_protection(
+                        conn._afterglow_project_id, boot_volume_id, protection_registration_id
+                    )
+                except Exception:
+                    logger.error("Volume protection policy compensation failed")
+            await instance_orch.rollback_instance(
+                conn,
+                server_id,
+                boot_volume_id if not boot_volume_was_provided else None,
+                None,
+                [],
+                created_access_ids,
+                floating_ip_id,
+                safe_error_message=PASSWORD_PROVISIONING_ERROR if req.admin_pass is not None else None,
+                additional_volume_ids=created_volume_ids,
+            )
+            await emit_experience(
+                experience, "stage.completed", stage="cleanup", status="observed", resource_ref=server_id
             )
 
             yield send_progress(
                 ProgressStep.FAILED,
                 0,
                 user_message,
-                error=error_detail if is_admin else "인스턴스 생성 실패",
+                error=error_detail if is_admin or req.admin_pass is not None else "인스턴스 생성 실패",
             )
             await rec(
                 token_info,
@@ -1095,18 +1277,19 @@ async def create_instance_async(
                 resource_name=req.name,
                 error_message=error_detail[:500],
             )
-            await instance_orch.rollback_instance(
-                conn,
-                server_id,
-                boot_volume_id if not boot_volume_was_provided else None,
-                upper_volume_id if created_upper else None,
-                created_file_storage_ids,
-                created_access_ids,
-                floating_ip_id,
+        except (asyncio.CancelledError, GeneratorExit):
+            # Owned SDK calls have drained; their provider outcome may remain unknown.
+            await emit_experience_cleanup(
+                experience, "stage.completed", stage="native", status="outcome_unknown", reason="aborted"
             )
+            raise
         finally:
             try:
-                await release_admission(admission)
+                release = asyncio.create_task(release_admission(admission))
+                interrupted = await drain_task(release)
+                release.result()
+                if interrupted:
+                    raise asyncio.CancelledError
             except Exception:
                 logger.warning("GPU quota reservation release failed", exc_info=True)
 
@@ -1150,15 +1333,23 @@ async def bulk_instance_action(
         except Exception:
             results.append({"id": instance_id, "ok": False, "error": "처리 실패"})
             continue
+        if body.action == "delete" and server_is_waygate_managed(server):
+            results.append(
+                {"id": instance_id, "ok": False, "error": WAYGATE_MANAGED_DETAIL, "code": WAYGATE_MANAGED_RESOURCE}
+            )
+            continue
 
         try:
             if body.action == "delete":
                 await _bulk_delete_one(conn, token_info, server, instance_id, pid)
             else:
+                if body.action == "start":
+                    instance_usage.require_resume_schedule(server)
                 nova_fn = nova_fn_map[body.action]
                 await asyncio.to_thread(nova_fn, conn, instance_id)
                 await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
                 await invalidate(f"afterglow:nova:{pid}:instances")
+                await invalidate(f"afterglow:nova:{pid}:servers")
                 await cache_invalidation.invalidate_mutation_count("nova", pid)
                 await rec(
                     token_info,
@@ -1187,8 +1378,29 @@ async def delete_instance(
     try:
         server = await asyncio.to_thread(nova.get_server, conn, instance_id)
     except Exception:
+        from app.services.palimpsest_catalog_cleanup import recover_missing_instance
+
+        if await recover_missing_instance(conn, instance_id, token_info):
+            return
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
     assert_instance_owner(server, conn, token_info)
+    ensure_server_not_waygate_managed(server)
+    from app.services.layer_consume_resources import cleanup, lookup_for_server
+
+    block_ids = await lookup_for_server(
+        instance_id, pid, require_block=(server.metadata or {}).get("layer_transport") == "block"
+    )
+
+    if not block_ids:
+        await _revoke_instance_storage_grants(conn, instance_id, server, token_info)
+    for consume_id in block_ids:
+        await cleanup(
+            conn,
+            consume_id,
+            project_id=pid,
+            revoke_grants=lambda current: _revoke_instance_storage_grants(conn, instance_id, current, token_info),
+        )
+    block_cleaned = bool(block_ids)
 
     upper_volume_id = server.union_upper_volume_id
     file_storage_ids = server.union_share_ids
@@ -1205,8 +1417,17 @@ async def delete_instance(
             logger.warning("헬스 토큰 폐기 실패 (instance=%s)", instance_id)
 
     # Nova 서버 삭제
-    await asyncio.to_thread(nova.delete_server, conn, instance_id)
+    from app.services.palimpsest_catalog_cleanup import submit_instance_delete
+
+    catalog_delete = await submit_instance_delete(conn, instance_id, server, token_info)
+    if not block_cleaned and not catalog_delete:
+        await asyncio.to_thread(nova.delete_server, conn, instance_id)
+    from app.services.palimpsest_catalog_cleanup import finish_instance_delete
+
+    await finish_instance_delete(conn, instance_id, server, token_info)
+    block_cleaned = block_cleaned or catalog_delete
     await invalidate(f"afterglow:nova:{pid}:instances")
+    await invalidate(f"afterglow:nova:{pid}:servers")
     await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
     await invalidate(f"afterglow:neutron:{pid}:port_mac_map")
     await cache_invalidation.invalidate_mutation_count("nova", pid)
@@ -1221,7 +1442,7 @@ async def delete_instance(
     )
 
     # Strategy B: 전용 파일 스토리지 삭제
-    if strategy == "dynamic":
+    if strategy == "dynamic" and not block_cleaned:
         for file_storage_id in file_storage_ids:
             if file_storage_id:
                 try:
@@ -1230,7 +1451,7 @@ async def delete_instance(
                     logger.warning(f"파일 스토리지 삭제 실패 {file_storage_id}: {ex}")
 
     # upper 볼륨 삭제
-    if upper_volume_id:
+    if upper_volume_id and not block_cleaned:
         try:
             await asyncio.to_thread(cinder.delete_volume, conn, upper_volume_id)
         except Exception as ex:
@@ -1238,7 +1459,7 @@ async def delete_instance(
 
     # Strategy A(prebuilt): CephX access rule 정리 (best-effort, svc_conn 사용)
     # NFS CIDR rule은 프로젝트 수준 grant이므로 VM 삭제 시 회수하지 않음 (관리자 수동 revoke).
-    if strategy != "dynamic":
+    if strategy != "dynamic" and not block_cleaned:
         try:
             svc_conn_del = await asyncio.to_thread(keystone.get_service_project_connection)
             instance_name = server.name
@@ -1259,25 +1480,10 @@ async def delete_instance(
         except Exception as ex:
             logger.warning(f"prebuilt access rule 정리 중 svc_conn 획득 실패: {ex}")
 
-    # data mount CephX access rule 정리 (best-effort, user conn 사용)
-    _data_share_meta = _data_share_metadata_value(server)
-    if _data_share_meta and _data_share_meta != "none":
-        _instance_name = server.name
-        for _fsi in [s for s in _data_share_meta.split(",") if s]:
-            try:
-                _rules = await asyncio.to_thread(manila.list_access_rules, conn, _fsi)
-                for _r in _rules:
-                    _at = _r.get("access_to", "")
-                    if _r.get("access_type") == "cephx" and (
-                        _at.startswith(f"data-ro-{_instance_name}-") or _at.startswith(f"data-rw-{_instance_name}-")
-                    ):
-                        await asyncio.to_thread(manila.revoke_access_rule, conn, _fsi, _r["id"])
-            except Exception as _ex:
-                logger.warning(f"data mount cephx rule 정리 실패 (share={_fsi}): {_ex}")
-
     # Floating IP 정리 (해제 + 삭제)
     try:
-        await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
+        if not block_cleaned:
+            await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
     except Exception as ex:
         logger.warning(f"Floating IP 정리 실패: {ex}")
 
@@ -1358,6 +1564,13 @@ async def get_console_log(
     try:
         output = await asyncio.to_thread(nova.get_console_output, conn, instance_id, length)
         return {"output": output}
+    except HttpException as exc:
+        # Nova answers 404/409 when no console log exists yet (e.g. right after a
+        # resize or while stopped) and 403 for read-only callers; keep those
+        # distinct from an Afterglow server failure.
+        if exc.status_code in (403, 404, 409):
+            raise HTTPException(status_code=exc.status_code, detail="console_log_unavailable") from exc
+        raise HTTPException(status_code=500, detail="작업 실패") from exc
     except Exception:
         raise HTTPException(status_code=500, detail="작업 실패")
 
@@ -1382,6 +1595,7 @@ async def list_interfaces(
 async def list_instance_volumes(
     instance_id: str,
     conn: openstack.connection.Connection = Depends(get_os_conn),
+    cm: CacheMode = Depends(cache_mode),
 ):
     pid = conn._afterglow_project_id
 
@@ -1397,7 +1611,13 @@ async def list_instance_volumes(
         return result
 
     try:
-        return await cached_call(f"afterglow:cinder:{pid}:vol_attach:{instance_id}", ttl_normal(), _fetch)
+        return await cached_call(
+            f"afterglow:cinder:{pid}:vol_attach:{instance_id}",
+            ttl_normal(),
+            _fetch,
+            enabled=cm.enabled,
+            refresh=cm.refresh,
+        )
     except Exception:
         raise HTTPException(status_code=500, detail="작업 실패")
 
@@ -1406,13 +1626,18 @@ async def list_instance_volumes(
 async def attach_volume_to_instance(
     instance_id: str,
     body: AttachVolumeRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
-    token_info: dict = Depends(get_token_info),
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
 ):
     volume_id = body.volume_id
     pid = conn._afterglow_project_id
     try:
-        result = await asyncio.to_thread(nova.attach_volume, conn, instance_id, volume_id)
+        server = await read_usage_server(conn, instance_id)
+        ensure_server_not_waygate_managed(server)
+        async with instance_usage.volume_mutation_lease(conn, server) as lease:
+            if not await lease.current():
+                raise HTTPException(409, "인스턴스 볼륨 변경 잠금을 잃었습니다")
+            result = await instance_usage.sdk_call(nova.attach_volume, conn, instance_id, volume_id)
         await invalidate(f"afterglow:cinder:{pid}:vol_attach:{instance_id}")
         await rec(
             token_info,
@@ -1424,6 +1649,8 @@ async def attach_volume_to_instance(
             extra={"volume_id": volume_id},
         )
         return result
+    except HTTPException:
+        raise
     except Exception as e:
         await rec(
             token_info,
@@ -1442,12 +1669,17 @@ async def attach_volume_to_instance(
 async def detach_volume_from_instance(
     instance_id: str,
     volume_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
-    token_info: dict = Depends(get_token_info),
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
 ):
     pid = conn._afterglow_project_id
     try:
-        await asyncio.to_thread(nova.detach_volume, conn, instance_id, volume_id)
+        server = await read_usage_server(conn, instance_id)
+        ensure_server_not_waygate_managed(server)
+        async with instance_usage.volume_mutation_lease(conn, server) as lease:
+            if not await lease.current():
+                raise HTTPException(409, "인스턴스 볼륨 변경 잠금을 잃었습니다")
+            await instance_usage.sdk_call(nova.detach_volume, conn, instance_id, volume_id)
         await invalidate(f"afterglow:cinder:{pid}:vol_attach:{instance_id}")
         await rec(
             token_info,
@@ -1458,6 +1690,8 @@ async def detach_volume_from_instance(
             resource_id=instance_id,
             extra={"volume_id": volume_id},
         )
+    except HTTPException:
+        raise
     except HttpException as e:
         await rec(
             token_info,
@@ -1488,18 +1722,26 @@ async def update_volume_attachment(
     instance_id: str,
     volume_id: str,
     body: UpdateVolumeAttachmentRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
 ):
     pid = conn._afterglow_project_id
     try:
-        await asyncio.to_thread(
-            nova.update_volume_attachment_delete_flag,
-            conn,
-            instance_id,
-            volume_id,
-            body.delete_on_termination,
-        )
+        server = await read_usage_server(conn, instance_id)
+        ensure_server_not_waygate_managed(server)
+        async with instance_usage.volume_mutation_lease(conn, server) as lease:
+            if not await lease.current():
+                raise HTTPException(409, "인스턴스 볼륨 변경 잠금을 잃었습니다")
+            await instance_usage.sdk_call(
+                nova.update_volume_attachment_delete_flag,
+                conn,
+                instance_id,
+                volume_id,
+                body.delete_on_termination,
+            )
         await invalidate(f"afterglow:cinder:{pid}:vol_attach:{instance_id}")
+    except HTTPException:
+        raise
     except HttpException as e:
         raise HTTPException(status_code=e.http_status or 500, detail=e.message or str(e))
     except Exception:
@@ -1560,10 +1802,12 @@ async def attach_interface(
 ):
     net_id = body.net_id
     pid = conn._afterglow_project_id
+    await _require_not_waygate_managed(conn, instance_id)
     try:
         result = await asyncio.to_thread(nova.attach_interface, conn, instance_id, net_id)
         await invalidate(f"afterglow:neutron:{pid}:ports:{instance_id}")
         await invalidate(f"afterglow:neutron:{pid}:port_mac_map")
+        await invalidate(f"afterglow:nova:{pid}:servers")
         await rec(
             token_info,
             conn,
@@ -1595,10 +1839,12 @@ async def detach_interface(
     token_info: dict = Depends(get_token_info),
 ):
     pid = conn._afterglow_project_id
+    await _require_not_waygate_managed(conn, instance_id)
     try:
         await asyncio.to_thread(nova.detach_interface, conn, instance_id, port_id)
         await invalidate(f"afterglow:neutron:{pid}:ports:{instance_id}")
         await invalidate(f"afterglow:neutron:{pid}:port_mac_map")
+        await invalidate(f"afterglow:nova:{pid}:servers")
         await rec(
             token_info,
             conn,
@@ -1631,6 +1877,7 @@ async def update_port_security_groups(
 ):
     sg_ids = body.security_group_ids
     pid = conn._afterglow_project_id
+    await _require_port_security_groups_unlocked(conn, instance_id, port_id, sg_ids)
     try:
         result = await asyncio.to_thread(neutron.update_port_security_groups, conn, port_id, sg_ids)
         await invalidate(f"afterglow:neutron:{pid}:sgs:{instance_id}")
@@ -1661,6 +1908,52 @@ async def update_port_security_groups(
 # ---------------------------------------------------------------------------
 
 
+async def _require_not_waygate_managed(conn, instance_id: str) -> None:
+    """Fail closed: a project-surface mutation must prove its target is not a Waygate gateway."""
+    try:
+        server = await asyncio.to_thread(conn.compute.get_server, instance_id)
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc, not_found_detail="인스턴스를 찾을 수 없습니다", unavailable_detail="인스턴스를 확인할 수 없습니다"
+        ) from None
+    if server is None:
+        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
+    ensure_server_not_waygate_managed(server)
+
+
+def _port_security_groups_locked(conn, instance_id: str, port_id: str, requested: list[str]) -> bool:
+    port = conn.network.get_port(port_id)
+    if port is None:
+        raise LookupError("port not found")
+    device_id = getattr(port, "device_id", None)
+    if device_id and device_id != instance_id:
+        return port_device_is_waygate_managed(conn, port)
+    if device_id:
+        return False  # Bound to the already-proven non-gateway route instance.
+    # An unbound port that carries a Waygate group is a gateway provider port awaiting (re)attachment.
+    dropped = set(getattr(port, "security_group_ids", None) or []) - set(requested)
+    return any(
+        is_waygate_managed_security_group(getattr(conn.network.get_security_group(group_id), "name", None))
+        for group_id in dropped
+    )
+
+
+async def _require_port_security_groups_unlocked(conn, instance_id: str, port_id: str, requested: list[str]) -> None:
+    await _require_not_waygate_managed(conn, instance_id)
+    try:
+        locked = await asyncio.to_thread(_port_security_groups_locked, conn, instance_id, port_id, requested)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="해당 인터페이스를 찾을 수 없습니다") from None
+    except Exception as exc:
+        raise native_resource_read_failure(
+            exc,
+            not_found_detail="해당 인터페이스를 찾을 수 없습니다",
+            unavailable_detail="인터페이스를 확인할 수 없습니다",
+        ) from None
+    if locked:
+        raise waygate_managed_http_error()
+
+
 async def _bulk_delete_one(
     conn,
     token_info: dict,
@@ -1669,6 +1962,22 @@ async def _bulk_delete_one(
     pid: str,
 ) -> None:
     """bulk-action DELETE용 인스턴스 삭제 (단건 delete_instance와 동일한 정리 수행)."""
+    from app.services.layer_consume_resources import cleanup, lookup_for_server
+
+    block_ids = await lookup_for_server(
+        instance_id, pid, require_block=(server.metadata or {}).get("layer_transport") == "block"
+    )
+    if not block_ids:
+        await _revoke_instance_storage_grants(conn, instance_id, server, token_info)
+    for consume_id in block_ids:
+        await cleanup(
+            conn,
+            consume_id,
+            project_id=pid,
+            revoke_grants=lambda current: _revoke_instance_storage_grants(conn, instance_id, current, token_info),
+        )
+    block_cleaned = bool(block_ids)
+
     upper_volume_id = server.union_upper_volume_id
     file_storage_ids = server.union_share_ids
     strategy = server.union_strategy
@@ -1682,8 +1991,17 @@ async def _bulk_delete_one(
         except Exception:
             pass
 
-    await asyncio.to_thread(nova.delete_server, conn, instance_id)
+    from app.services.palimpsest_catalog_cleanup import submit_instance_delete
+
+    catalog_delete = await submit_instance_delete(conn, instance_id, server, token_info)
+    if not block_cleaned and not catalog_delete:
+        await asyncio.to_thread(nova.delete_server, conn, instance_id)
+    from app.services.palimpsest_catalog_cleanup import finish_instance_delete
+
+    await finish_instance_delete(conn, instance_id, server, token_info)
+    block_cleaned = block_cleaned or catalog_delete
     await invalidate(f"afterglow:nova:{pid}:instances")
+    await invalidate(f"afterglow:nova:{pid}:servers")
     await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
     await invalidate(f"afterglow:neutron:{pid}:port_mac_map")
     await cache_invalidation.invalidate_mutation_count("nova", pid)
@@ -1698,7 +2016,7 @@ async def _bulk_delete_one(
     )
 
     # Strategy B: 전용 파일 스토리지 삭제 (best-effort)
-    if strategy == "dynamic":
+    if strategy == "dynamic" and not block_cleaned:
         for fsi in file_storage_ids:
             if fsi:
                 try:
@@ -1707,14 +2025,14 @@ async def _bulk_delete_one(
                     pass
 
     # upper 볼륨 삭제 (best-effort)
-    if upper_volume_id:
+    if upper_volume_id and not block_cleaned:
         try:
             await asyncio.to_thread(cinder.delete_volume, conn, upper_volume_id)
         except Exception:
             pass
 
     # Strategy A(prebuilt): CephX access rule 정리 (best-effort)
-    if strategy != "dynamic":
+    if strategy != "dynamic" and not block_cleaned:
         try:
             svc_conn = await asyncio.to_thread(keystone.get_service_project_connection)
             for fsi in file_storage_ids:
@@ -1732,24 +2050,10 @@ async def _bulk_delete_one(
         except Exception:
             pass
 
-    # data mount CephX access rule 정리 (best-effort)
-    _data_meta = _data_share_metadata_value(server)
-    if _data_meta and _data_meta != "none":
-        for _fsi in [s for s in _data_meta.split(",") if s]:
-            try:
-                rules = await asyncio.to_thread(manila.list_access_rules, conn, _fsi)
-                for r in rules:
-                    at = r.get("access_to", "")
-                    if r.get("access_type") == "cephx" and (
-                        at.startswith(f"data-ro-{server.name}-") or at.startswith(f"data-rw-{server.name}-")
-                    ):
-                        await asyncio.to_thread(manila.revoke_access_rule, conn, _fsi, r["id"])
-            except Exception:
-                pass
-
     # Floating IP 정리 (best-effort)
     try:
-        await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
+        if not block_cleaned:
+            await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
     except Exception:
         pass
 
@@ -1769,10 +2073,19 @@ async def _simple_action(
     except Exception:
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
     assert_instance_owner(server, conn, token_info)
+    restored = False
+    if action_name == "instance.unshelve":
+        restored = await instance_usage_governance.restore_with_deferred(conn, server, token_info)
+    if action_name in {"instance.start", "instance.unshelve"} and not restored:
+        instance_usage.require_resume_schedule(server)
+    if action_name == "instance.shelve":
+        ensure_server_not_waygate_managed(server)
     try:
-        await asyncio.to_thread(nova_fn, conn, instance_id)
+        if not restored:
+            await asyncio.to_thread(nova_fn, conn, instance_id)
         await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
         await invalidate(f"afterglow:nova:{pid}:instances")
+        await invalidate(f"afterglow:nova:{pid}:servers")
         await cache_invalidation.invalidate_mutation_count("nova", pid)
         await rec(
             token_info,
@@ -1801,210 +2114,6 @@ def _resolve_project_subnet_cidrs(conn, network_id: str) -> list[str]:
     return [s.cidr for s in (detail.subnet_details or []) if s.cidr]
 
 
-async def _prepare_prebuilt_file_storages(
-    conn,
-    resolved_libs: list[str],
-    instance_name: str,
-    created_access_ids: list,
-    network_id: str = "",
-    project_id: str = "",
-) -> list[dict]:
-    """Strategy A: 사전 빌드된 read-only 파일 스토리지에 access rule 추가.
-
-    Manila 작업은 service 프로젝트 conn으로 수행한다.
-    prebuilt share는 service 프로젝트가 소유하므로 사용자 conn으로는 access rule을 만들 수 없다.
-    NFS share는 IP 기반 access rule이 필요하므로 project의 subnet CIDR로 rule을 추가한다.
-    """
-    svc_conn = await asyncio.to_thread(keystone.get_service_project_connection)
-    prebuilt_file_storages = await asyncio.to_thread(
-        manila.list_file_storages,
-        svc_conn,
-        {"union_type": "prebuilt"},
-        include_public=True,
-    )
-    # 동일 library_name의 share가 여러 개인 경우 union_built_at 기준 최신을 선택
-    prebuilt_map = {}
-    for s in prebuilt_file_storages:
-        if s.library_name is None:
-            continue
-        existing = prebuilt_map.get(s.library_name)
-        if existing is None or (s.built_at or "") > (existing.built_at or ""):
-            prebuilt_map[s.library_name] = s
-
-    # NFS share가 있을 경우 project subnet CIDR 미리 조회
-    project_cidrs: list[str] = []
-    if network_id:
-        try:
-            project_cidrs = await asyncio.to_thread(_resolve_project_subnet_cidrs, svc_conn, network_id)
-        except Exception as e:
-            logger.warning(f"Project subnet CIDR 조회 실패 (network={network_id}): {e}")
-
-    file_storages_info = []
-    for lib_id in list(reversed(resolved_libs)):
-        file_storage = prebuilt_map.get(lib_id)
-        if not file_storage:
-            raise RuntimeError(
-                f"사전 빌드 파일 스토리지 없음: {lib_id}. Strategy B를 사용하거나 관리자에게 문의하세요."
-            )
-
-        if file_storage.share_proto == "NFS":
-            # NFS: 프로젝트 subnet CIDR 단위 IP access rule
-            if not project_cidrs:
-                raise RuntimeError(
-                    f"NFS prebuilt share({lib_id}) 마운트를 위해 project subnet CIDR이 필요하지만 조회에 실패했습니다."
-                )
-            extra_meta = {"union_grant_project": project_id} if project_id else {}
-            for cidr in project_cidrs:
-                rule = await asyncio.to_thread(
-                    manila.ensure_nfs_access_rule,
-                    svc_conn,
-                    file_storage.id,
-                    cidr,
-                    "ro",
-                    True,
-                    "sys",
-                    extra_meta or None,
-                )
-                created_access_ids.append((file_storage.id, rule["access_id"]))
-
-            export_paths = await asyncio.to_thread(manila.get_export_locations, svc_conn, file_storage.id)
-            file_storages_info.append(
-                {
-                    "file_storage_id": file_storage.id,
-                    "name": lib_id,
-                    "share_proto": "NFS",
-                    "export_path": "",
-                    "cephx_id": "",
-                    "cephx_key": "",
-                    "nfs_export_location": export_paths[0]
-                    if export_paths
-                    else (file_storage.nfs_export_location or ""),
-                    "mount_options": "hard,intr,noatime,nosuid,nodev,noexec,_netdev,timeo=10,retrans=3",
-                }
-            )
-        else:
-            # CephFS: CephX access rule (기존 로직)
-            cephx_id = f"union-ro-{instance_name}-{lib_id}"
-            # create_access_rule은 key 발급 실패 시 RuntimeError를 던지며 고아 rule을 자동 정리한다.
-            rule = await asyncio.to_thread(manila.create_access_rule, svc_conn, file_storage.id, cephx_id, "ro")
-            # access_id를 즉시 추적 → rollback 시 정리 보장
-            created_access_ids.append((file_storage.id, rule["access_id"]))
-
-            export_paths = await asyncio.to_thread(manila.get_export_locations, svc_conn, file_storage.id)
-            if not export_paths:
-                raise RuntimeError(
-                    f"prebuilt share({lib_id}) export location을 찾을 수 없습니다. "
-                    "share가 available 상태인지 확인하세요."
-                )
-            file_storages_info.append(
-                {
-                    "file_storage_id": file_storage.id,
-                    "name": lib_id,
-                    "share_proto": file_storage.share_proto,
-                    "export_path": export_paths[0],
-                    "cephx_id": cephx_id,
-                    "cephx_key": rule["access_key"],
-                    "nfs_export_location": file_storage.nfs_export_location or "",
-                    "mount_options": "",
-                }
-            )
-    return file_storages_info
-
-
-async def _prepare_dynamic_file_storage(
-    conn,
-    instance_name: str,
-    resolved_libs: list[str],
-    settings,
-    created_file_storage_ids: list,
-    created_access_ids: list,
-    share_proto: str = "CEPHFS",
-    vm_ip_address: str = "",
-) -> dict:
-    """Strategy B: VM 전용 read-write 파일 스토리지 신규 생성.
-
-    share_proto에 따라 CephFS 또는 NFS share를 생성한다.
-    """
-    from app.services.resource_policy_store import resolve_policy_snapshot
-
-    policy_key = "manila.nfs_share_type" if share_proto.upper() == "NFS" else "manila.cephfs_share_type"
-    policies = await resolve_policy_snapshot(conn=conn, keys=(policy_key,))
-    share_type = policies[policy_key]["name"]
-    share_network_id = ""
-    if share_proto.upper() == "NFS":
-        raise HTTPException(
-            status_code=422,
-            detail="NFS dynamic shares require a tenant-visible share network selected by the request",
-        )
-
-    file_storage = await asyncio.to_thread(
-        manila.create_file_storage,
-        conn,
-        f"union-dyn-{instance_name}",
-        settings.upper_volume_size_gb,
-        share_network_id,
-        share_type,
-        share_proto,
-        {
-            "union_type": "dynamic",
-            "union_instance": instance_name,
-            "union_libraries": ",".join(resolved_libs),
-            "union_share_proto": share_proto.upper(),
-            "union_project_id": getattr(conn, "_afterglow_project_id", ""),
-        },
-    )
-    created_file_storage_ids.append(file_storage.id)
-
-    if share_proto.upper() == "NFS":
-        # NFS: IP 기반 access rule
-        if not vm_ip_address:
-            raise HTTPException(status_code=503, detail="VM IP not yet allocated, retry shortly")
-        access_to = vm_ip_address
-        rule = await asyncio.to_thread(
-            manila.ensure_nfs_access_rule,
-            conn,
-            file_storage.id,
-            access_to,
-            "rw",
-            settings.manila_nfs_root_squash,
-            settings.manila_nfs_sec_flavor,
-        )
-        created_access_ids.append((file_storage.id, rule["access_id"]))
-
-        nfs_export = file_storage.nfs_export_location
-        if not nfs_export:
-            export_paths = await asyncio.to_thread(manila.get_export_locations, conn, file_storage.id)
-            nfs_export = export_paths[0] if export_paths else ""
-
-        return {
-            "file_storage_id": file_storage.id,
-            "name": "dynamic",
-            "share_proto": "NFS",
-            "export_path": "",
-            "cephx_id": "",
-            "cephx_key": "",
-            "nfs_export_location": nfs_export,
-            "mount_options": "hard,intr,noatime,nosuid,nodev,noexec,_netdev,timeo=10,retrans=3",
-        }
-    else:
-        # CephFS: CephX access rule (기존 로직)
-        cephx_id = f"union-rw-{instance_name}"
-        rule = await asyncio.to_thread(manila.create_access_rule, conn, file_storage.id, cephx_id, "rw")
-        created_access_ids.append((file_storage.id, rule["access_id"]))
-
-        export_paths = await asyncio.to_thread(manila.get_export_locations, conn, file_storage.id)
-        return {
-            "file_storage_id": file_storage.id,
-            "name": "dynamic",
-            "share_proto": "CEPHFS",
-            "export_path": export_paths[0] if export_paths else "",
-            "cephx_id": cephx_id,
-            "cephx_key": rule["access_key"],
-            "nfs_export_location": "",
-            "mount_options": "",
-        }
-
-
 async def _prepare_data_mounts(
     conn,
     data_mounts: list,
@@ -2025,7 +2134,7 @@ async def _prepare_data_mounts(
     result = []
 
     for spec in data_mounts:
-        share = await asyncio.to_thread(manila.get_file_storage, conn, spec.file_storage_id)
+        share = await run_native(manila.get_file_storage, conn, spec.file_storage_id)
 
         share_project = share.project_id or ""
         if share_project != project_id and not share.is_public:
@@ -2049,7 +2158,7 @@ async def _prepare_data_mounts(
                         detail="NFS 파일 스토리지 마운트를 위해 network_id가 필요합니다.",
                     )
                 try:
-                    project_cidrs = await asyncio.to_thread(_resolve_project_subnet_cidrs, conn, network_id)
+                    project_cidrs = await run_native(_resolve_project_subnet_cidrs, conn, network_id)
                 except Exception as e:
                     raise HTTPException(status_code=503, detail=f"Subnet CIDR 조회 실패: {e}")
             if not project_cidrs:
@@ -2058,7 +2167,7 @@ async def _prepare_data_mounts(
             nfs_base = "hard,intr,noatime,nosuid,nodev,_netdev,timeo=10,retrans=3"
             mount_options = f"ro,{nfs_base}" if spec.read_only else nfs_base
             for cidr in project_cidrs:
-                rule = await asyncio.to_thread(
+                rule = await run_native(
                     manila.ensure_nfs_access_rule,
                     conn,
                     share.id,
@@ -2071,7 +2180,7 @@ async def _prepare_data_mounts(
 
             nfs_export = share.nfs_export_location
             if not nfs_export:
-                locs = await asyncio.to_thread(manila.get_export_locations, conn, share.id)
+                locs = await run_native(manila.get_export_locations, conn, share.id)
                 nfs_export = locs[0] if locs else ""
 
             result.append(
@@ -2090,10 +2199,10 @@ async def _prepare_data_mounts(
 
         else:
             cephx_id = f"data-{access_level}-{instance_name}-{share.id[:8]}"
-            rule = await asyncio.to_thread(manila.create_access_rule, conn, share.id, cephx_id, access_level)
+            rule = await run_native(manila.create_access_rule, conn, share.id, cephx_id, access_level)
             created_access_ids.append((share.id, rule["access_id"]))
 
-            locs = await asyncio.to_thread(manila.get_export_locations, conn, share.id)
+            locs = await run_native(manila.get_export_locations, conn, share.id)
             if not locs:
                 raise HTTPException(
                     status_code=503,
@@ -2131,6 +2240,7 @@ async def assign_floating_ip(
 ):
     """인스턴스에 새 Floating IP를 자동 생성하고 연결한다."""
     pid = conn._afterglow_project_id
+    await _require_not_waygate_managed(conn, instance_id)
     try:
         # 1) 인스턴스 포트 조회 + 점유 체크
         ports = await asyncio.to_thread(lambda: list(conn.network.ports(device_id=instance_id)))
@@ -2179,6 +2289,7 @@ async def assign_floating_ip(
                 pass
             raise ex
         await invalidate(f"afterglow:neutron:{pid}:floating_ips")
+        await invalidate(f"afterglow:nova:{pid}:servers")
         await rec(
             token_info,
             conn,
@@ -2246,9 +2357,11 @@ async def release_floating_ip(
 ):
     """인스턴스에 연결된 Floating IP를 해제하고 삭제한다."""
     pid = conn._afterglow_project_id
+    await _require_not_waygate_managed(conn, instance_id)
     try:
         await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
         await invalidate(f"afterglow:neutron:{pid}:floating_ips")
+        await invalidate(f"afterglow:nova:{pid}:servers")
         await rec(
             token_info,
             conn,
@@ -2271,19 +2384,38 @@ async def release_floating_ip(
         raise HTTPException(status_code=500, detail="Floating IP 해제 실패")
 
 
+async def _password_server(conn: openstack.connection.Connection, server_id: str, token_info: dict) -> InstanceInfo:
+    try:
+        server = await asyncio.to_thread(nova.get_server, conn, server_id)
+    except HttpException as exc:
+        status = exc.status_code if exc.status_code in (403, 404) else 502
+        raise HTTPException(status_code=status, detail="인스턴스 조회 실패") from None
+    except Exception:
+        raise HTTPException(status_code=502, detail="인스턴스 조회 실패") from None
+
+    assert_project_resource_owner(server, conn, token_info, not_found_detail="인스턴스를 찾을 수 없습니다")
+    if token_info.get("is_system_admin") is not True:
+        creator_id = server.user_id
+        caller_id = token_info.get("user_id")
+        if not creator_id or not caller_id or creator_id != caller_id:
+            raise HTTPException(
+                status_code=403,
+                detail="인스턴스 생성자 본인 또는 시스템 관리자만 패스워드를 변경할 수 있습니다",
+            )
+    return server
+
+
 @router.get("/{server_id}/admin-password/precheck", response_model=AdminPasswordPrecheck)
 async def precheck_admin_password(
     server_id: str,
-    _: None = Depends(require_admin),
+    token_info: dict = Depends(get_token_info),
     conn: openstack.connection.Connection = Depends(get_os_conn),
 ):
-    """관리자 패스워드 재설정 가능 여부를 사전 점검한다.
+    """인스턴스 패스워드 재설정 가능 여부를 사전 점검한다.
+    생성자 본인 또는 시스템 관리자 권한이 필요하며,
     QGA 지원 여부, 인스턴스 상태, os_admin_user를 반환.
     """
-    try:
-        s = await asyncio.to_thread(nova.get_server, conn, server_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
+    s = await _password_server(conn, server_id, token_info)
 
     if s.status != "ACTIVE":
         return AdminPasswordPrecheck(
@@ -2317,23 +2449,19 @@ async def set_admin_password(
     server_id: str,
     body: AdminPasswordRequest,
     token_info: dict = Depends(get_token_info),
-    _: None = Depends(require_admin),
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
 ):
     """QEMU Guest Agent를 통해 인스턴스 관리자 계정의 패스워드를 재설정한다.
+    생성자 본인 또는 시스템 관리자만 호출 가능하며,
     이미지에 hw_qemu_guest_agent=yes + 게스트 내 QGA 데몬 실행 중이어야 동작.
     """
-    try:
-        s = await asyncio.to_thread(nova.get_server, conn, server_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
+    s = await _password_server(conn, server_id, token_info)
 
     if s.status != "ACTIVE":
         raise HTTPException(
             status_code=409,
             detail=f"패스워드 변경은 ACTIVE 상태에서만 가능합니다 (현재: {s.status})",
         )
-
     img_meta = {"qga_enabled": False, "os_admin_user": None}
     try:
         img_meta = await asyncio.to_thread(nova.get_server_image_meta, conn, server_id)
@@ -2357,7 +2485,7 @@ async def set_admin_password(
     )
 
     try:
-        await asyncio.to_thread(nova.change_server_password, conn, server_id, body.new_password)
+        await asyncio.to_thread(nova.change_server_password, conn, server_id, body.new_password.get_secret_value())
         await rec(
             token_info,
             conn,
@@ -2366,7 +2494,14 @@ async def set_admin_password(
             status="success",
             resource_id=server_id,
         )
-    except ConflictException as e:
+    except Exception as exc:
+        status = (
+            exc.status_code
+            if isinstance(exc, HttpException) and exc.status_code in (400, 401, 403, 404, 409, 501, 503)
+            else 502
+        )
+        # SDK error bodies can echo adminPass; never expose or persist exception text.
+        logger.warning("admin_password_reset failed server=%s status=%s", server_id, status)
         await rec(
             token_info,
             conn,
@@ -2374,133 +2509,231 @@ async def set_admin_password(
             action="instance.set_admin_password",
             status="failed",
             resource_id=server_id,
-            error_message=str(e)[:500],
+            error_message=f"Nova password change request failed (HTTP {status})",
         )
-        raise HTTPException(status_code=409, detail=f"Nova 패스워드 변경 충돌: {e}")
-    except Exception as e:
-        logger.warning("admin_password_reset 실패 server=%s: %s", server_id, e)
-        await rec(
-            token_info,
-            conn,
-            resource_type="instance",
-            action="instance.set_admin_password",
-            status="failed",
-            resource_id=server_id,
-            error_message=str(e)[:500],
-        )
-        raise HTTPException(status_code=500, detail="패스워드 변경 요청 실패")
+        raise HTTPException(status_code=status, detail="Nova 패스워드 변경 요청 실패") from None
 
 
 # ---------------------------------------------------------------------------
-# 파일 스토리지 연결 (실행 중 VM) — storage-attachments
+# Manila access authorization only — no guest mounting or command execution.
 # ---------------------------------------------------------------------------
+
+_STORAGE_RULE_OWNER = "afterglow_instance_id"
+
+
+def _storage_grant_key(share_id: str) -> str:
+    return manila.INSTANCE_STORAGE_GRANT_PREFIX + hashlib.sha256(share_id.encode()).hexdigest()
+
+
+def _storage_grants(server) -> dict[str, dict]:
+    grants = {}
+    for key, value in (server.metadata or {}).items():
+        if not key.startswith(manila.INSTANCE_STORAGE_GRANT_PREFIX):
+            continue
+        try:
+            grant = json.loads(value)
+            if (
+                not isinstance(grant, dict)
+                or set(grant) != {"s", "i", "t", "a", "l", "m"}
+                or not all(isinstance(grant[k], str) and grant[k] for k in ("s", "i", "t", "a", "l"))
+                or not isinstance(grant["m"], bool)
+                or grant["t"] not in {"ip", "cephx"}
+                or grant["l"] not in {"ro", "rw"}
+                or key != _storage_grant_key(grant["s"])
+            ):
+                raise ValueError
+            grants[grant["s"]] = grant
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=409, detail="스토리지 접근 연결 메타데이터가 올바르지 않습니다") from None
+    return grants
+
+
+async def _storage_server(conn, instance_id: str, token_info: dict):
+    try:
+        server = await asyncio.to_thread(nova.get_server, conn, instance_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다") from None
+    assert_project_resource_owner(server, conn, token_info, not_found_detail="인스턴스를 찾을 수 없습니다")
+    return server
+
+
+async def _storage_share(conn, share_id: str, token_info: dict):
+    try:
+        share = await asyncio.to_thread(manila.get_file_storage, conn, share_id)
+    except Exception:
+        raise HTTPException(status_code=502, detail="파일 스토리지를 조회할 수 없습니다") from None
+    # Public visibility is not share management authority.
+    assert_project_resource_owner(share, conn, token_info, not_found_detail="파일 스토리지 관리 권한이 없습니다")
+    if share.share_proto not in {"NFS", "CEPHFS"}:
+        raise HTTPException(status_code=422, detail="NFS 또는 CephFS 접근 규칙만 지원합니다")
+    return share
+
+
+def _storage_target(server, instance_id: str, share_proto: str, fixed_ip: str | None) -> tuple[str, str]:
+    if share_proto == "CEPHFS":
+        if fixed_ip:
+            raise HTTPException(status_code=422, detail="CephFS는 fixed IP 대신 인스턴스 CephX ID를 사용합니다")
+        try:
+            return "cephx", "afterglow-" + UUID(instance_id).hex
+        except ValueError:
+            raise HTTPException(status_code=422, detail="인스턴스 UUID가 올바르지 않습니다") from None
+    addresses = set()
+    for address in server.ip_addresses:
+        if address.type == "fixed":
+            try:
+                addresses.add(str(ipaddress.ip_address(address.addr)))
+            except ValueError:
+                continue
+    if fixed_ip is None:
+        if len(addresses) != 1:
+            raise HTTPException(status_code=409, detail="인스턴스의 정확한 fixed IP를 선택하세요")
+        return "ip", next(iter(addresses))
+    try:
+        selected = str(ipaddress.ip_address(fixed_ip))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="CIDR이 아닌 정확한 fixed IP를 선택하세요") from None
+    if selected not in addresses:
+        raise HTTPException(status_code=409, detail="선택한 IP가 현재 인스턴스의 fixed IP가 아닙니다")
+    return "ip", selected
+
+
+def _storage_rule_matches(rule: dict, grant: dict, instance_id: str) -> bool:
+    return (
+        rule.get("id") == grant["i"]
+        and rule.get("access_type") == grant["t"]
+        and rule.get("access_to") == grant["a"]
+        and rule.get("access_level") == grant["l"]
+        and (not grant["m"] or (rule.get("metadata") or {}).get(_STORAGE_RULE_OWNER) == instance_id)
+    )
+
+
+async def _storage_rules(conn, share_id: str) -> list[dict]:
+    try:
+        return await asyncio.to_thread(manila.list_access_rules, conn, share_id, strict=True)
+    except Exception:
+        raise HTTPException(status_code=502, detail="스토리지 접근 규칙을 조회할 수 없습니다") from None
+
+
+async def _storage_connection_info(
+    conn, share, grant: dict | None, rule: dict | None, *, association_state: str | None = None
+):
+    network_id = share.share_network_id
+    network = None
+    if network_id:
+        network = await asyncio.to_thread(manila.get_share_network, conn, network_id)
+    # Whitelist inspectable fields. Never serialize a provider access-rule dict.
+    return {
+        "file_storage_id": share.id,
+        "name": share.name,
+        "share_proto": share.share_proto,
+        "status": share.status,
+        "access_id": rule.get("id") if rule else (grant["i"] if grant else None),
+        "access_type": rule.get("access_type") if rule else (grant["t"] if grant else None),
+        "access_to": rule.get("access_to") if rule else (grant["a"] if grant else None),
+        "access_level": rule.get("access_level") if rule else (grant["l"] if grant else None),
+        "state": rule.get("state", "unknown") if rule else ("missing" if grant else "untracked"),
+        "association_state": association_state or ("tracked" if grant else "untracked"),
+        "managed": bool(grant and grant["m"]),
+        "exports": list(share.export_locations),
+        "share_network_id": network_id,
+        "share_network": network,
+    }
+
+
+async def _invalidate_storage_instance(conn, instance_id: str) -> None:
+    project_id = conn._afterglow_project_id
+    await invalidate(f"afterglow:nova:{project_id}:instance:{instance_id}")
+    await cache_invalidation.invalidate_mutation_count("nova", project_id)
 
 
 @router.post("/{instance_id}/storage-attachments", response_model=dict)
 async def attach_storage(
     instance_id: str,
     req: StorageAttachRequest,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
     token_info: dict = Depends(get_token_info),
 ):
-    """실행 중인 VM에 Manila 파일 스토리지 접근 규칙을 부여하고 마운트 명령을 반환한다."""
-    import shlex as _shlex
-
-    try:
-        server = await asyncio.to_thread(nova.get_server, conn, instance_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
-    assert_instance_owner(server, conn, token_info)
-
-    share = await asyncio.to_thread(manila.get_file_storage, conn, req.file_storage_id)
-    project_id = conn._afterglow_project_id
-    if (share.project_id or "") != project_id and not share.is_public:
-        raise HTTPException(status_code=403, detail="파일 스토리지 접근 권한이 없습니다.")
+    """Authorize an exact Manila target; acceptance is not an active rule or guest mount."""
+    require_project_write(token_info)
+    response.headers["Cache-Control"] = "no-store"
+    server = await _storage_server(conn, instance_id, token_info)
+    ensure_server_not_waygate_managed(server)
+    share = await _storage_share(conn, req.file_storage_id, token_info)
     if share.status != "available":
-        raise HTTPException(status_code=409, detail=f"파일 스토리지가 available 상태가 아닙니다: {share.status}")
-
-    access_level = "ro" if req.read_only else "rw"
-    settings = get_settings()
-
-    if share.share_proto == "NFS":
-        fixed_ip = next((ip.addr for ip in server.ip_addresses if ip.type == "fixed"), None)
-        if not fixed_ip:
-            raise HTTPException(
-                status_code=409, detail="VM의 fixed IP를 찾을 수 없습니다. VM이 실행 중인지 확인하세요."
-            )
-
-        rule = await asyncio.to_thread(
-            manila.ensure_nfs_access_rule,
-            conn,
-            share.id,
-            fixed_ip,
-            access_level,
-            settings.manila_nfs_root_squash,
-            settings.manila_nfs_sec_flavor,
-        )
-
-        nfs_export = share.nfs_export_location
-        if not nfs_export:
-            locs = await asyncio.to_thread(manila.get_export_locations, conn, share.id)
-            nfs_export = locs[0] if locs else ""
-
-        nfs_base = "hard,intr,noatime,nosuid,nodev,_netdev,timeo=10,retrans=3"
-        mount_opts = f"ro,{nfs_base}" if req.read_only else nfs_base
-        mount_command = (
-            f"sudo mkdir -p {_shlex.quote(req.mount_point)} && "
-            f"sudo mount -t nfs -o {mount_opts} {_shlex.quote(nfs_export)} {_shlex.quote(req.mount_point)}"
-        )
-
-        await asyncio.to_thread(
-            conn.compute.set_server_metadata,
-            instance_id,
-            _merge_data_share_meta(server, share.id),
-        )
-        await invalidate(f"afterglow:nova:{project_id}:instance:{instance_id}")
-        await cache_invalidation.invalidate_mutation_count("nova", project_id)
-
-        return {
-            "file_storage_id": share.id,
-            "share_proto": "NFS",
-            "mount_command": mount_command,
-            "keyring_file": None,
-            "keyring_path": None,
-            "access_id": rule["access_id"],
-        }
-
+        raise HTTPException(status_code=409, detail="파일 스토리지가 available 상태가 아닙니다")
+    access_type, access_to = _storage_target(server, instance_id, share.share_proto, req.fixed_ip)
+    level = "ro" if req.read_only else "rw"
+    grant = _storage_grants(server).get(share.id)
+    rules = await _storage_rules(conn, share.id)
+    created = False
+    if grant:
+        if (grant["t"], grant["a"], grant["l"]) != (access_type, access_to, level):
+            raise HTTPException(status_code=409, detail="기존 접근 규칙의 대상 또는 권한을 변경할 수 없습니다")
+        rule = next((r for r in rules if r.get("id") == grant["i"]), None)
+        if not rule or not _storage_rule_matches(rule, grant, instance_id):
+            raise HTTPException(status_code=409, detail="추적 중인 접근 규칙이 없거나 변경되었습니다")
     else:
-        cephx_id = f"data-{access_level}-{server.name}-{share.id[:8]}"
-        rule = await asyncio.to_thread(manila.create_access_rule, conn, share.id, cephx_id, access_level)
-
-        locs = await asyncio.to_thread(manila.get_export_locations, conn, share.id)
-        export_path = locs[0] if locs else ""
-        keyring_path = f"/etc/ceph/ceph.client.{cephx_id}.keyring"
-        keyring_content = f"[client.{cephx_id}]\n    key = {rule['access_key']}\n"
-        ceph_opts = f"name={cephx_id},secretfile={keyring_path},_netdev"
-        if req.read_only:
-            ceph_opts += ",ro"
-        mount_command = (
-            f"sudo mkdir -p {_shlex.quote(req.mount_point)} && "
-            f"sudo bash -c 'cat > {_shlex.quote(keyring_path)} << EOF\n{keyring_content}EOF' && "
-            f"sudo mount -t ceph {_shlex.quote(export_path)} {_shlex.quote(req.mount_point)} -o {_shlex.quote(ceph_opts)}"
-        )
-
-        await asyncio.to_thread(
-            conn.compute.set_server_metadata,
-            instance_id,
-            _merge_data_share_meta(server, share.id),
-        )
-        await invalidate(f"afterglow:nova:{project_id}:instance:{instance_id}")
-        await cache_invalidation.invalidate_mutation_count("nova", project_id)
-
-        return {
-            "file_storage_id": share.id,
-            "share_proto": "CEPHFS",
-            "mount_command": mount_command,
-            "keyring_file": keyring_content,
-            "keyring_path": keyring_path,
-            "access_id": rule["access_id"],
-        }
+        # Reserve a UUID-sized provider rule ID before any allow mutation.
+        candidate = {"s": share.id, "i": "0" * 36, "t": access_type, "a": access_to, "l": level, "m": True}
+        if len(json.dumps(candidate, separators=(",", ":"), ensure_ascii=True).encode()) > 256:
+            raise HTTPException(status_code=422, detail="접근 연결이 Nova 메타데이터 제한을 초과합니다")
+        matching = [r for r in rules if r.get("access_type") == access_type and r.get("access_to") == access_to]
+        if matching:
+            if len(matching) != 1 or matching[0].get("access_level") != level:
+                raise HTTPException(status_code=409, detail="기존 접근 규칙의 권한이 요청과 일치하지 않습니다")
+            rule = matching[0]
+            if (rule.get("metadata") or {}).get(_STORAGE_RULE_OWNER):
+                raise HTTPException(status_code=409, detail="이 접근 규칙은 다른 연결에서 관리됩니다")
+        else:
+            metadata = {_STORAGE_RULE_OWNER: instance_id}
+            if access_type == "ip":
+                settings = get_settings()
+                metadata.update(
+                    manila._build_nfs_access_metadata(
+                        settings.manila_nfs_root_squash,
+                        settings.manila_nfs_sec_flavor,
+                    )
+                )
+            try:
+                rule = await asyncio.to_thread(
+                    manila.create_access_rule,
+                    conn,
+                    share.id,
+                    access_to,
+                    level,
+                    access_type=access_type,
+                    metadata=metadata,
+                    wait_for_key=False,
+                )
+            except Exception:
+                raise HTTPException(
+                    status_code=502, detail="스토리지 접근 허용 요청 실패; 제공자 상태를 확인하세요"
+                ) from None
+            created = True
+        grant = {"s": share.id, "i": rule["id"], "t": access_type, "a": access_to, "l": level, "m": created}
+        value = json.dumps(grant, separators=(",", ":"), ensure_ascii=True)
+        if len(value.encode()) > 256:
+            raise HTTPException(status_code=502, detail="접근 규칙 연결이 Nova 메타데이터 제한을 초과합니다")
+        try:
+            await asyncio.to_thread(
+                conn.compute.set_server_metadata, instance_id, **{_storage_grant_key(share.id): value}
+            )
+        except Exception:
+            # Do not report success or delete on an ambiguous metadata write failure.
+            raise HTTPException(
+                status_code=502, detail="접근 규칙 연결 기록 실패; 제공자 규칙과 메타데이터를 확인하세요"
+            ) from None
+    await _invalidate_storage_instance(conn, instance_id)
+    try:
+        result = await _storage_connection_info(conn, share, grant, rule)
+    except Exception:
+        raise HTTPException(
+            status_code=502, detail="접근 규칙은 요청되었으나 연결 정보를 조회하지 못했습니다"
+        ) from None
+    if created and access_type == "cephx" and rule.get("state") == "active" and rule.get("access_key"):
+        result["secret"] = {"type": "cephx_key", "value": rule["access_key"]}
+    return result
 
 
 @router.get("/{instance_id}/storage-attachments", response_model=list)
@@ -2509,95 +2742,143 @@ async def list_storage_attachments(
     conn: openstack.connection.Connection = Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
 ):
-    """VM에 연결된 데이터 파일 스토리지 목록을 반환한다."""
-    try:
-        server = await asyncio.to_thread(nova.get_server, conn, instance_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
-    assert_instance_owner(server, conn, token_info)
-
-    meta_val = _data_share_metadata_value(server)
-    if not meta_val or meta_val == "none":
-        return []
-
+    """Inspect actual rule state without access keys; legacy mount metadata is untracked."""
+    server = await _storage_server(conn, instance_id, token_info)
+    grants = _storage_grants(server)
+    legacy = _data_share_metadata_value(server)
+    share_ids = list(dict.fromkeys([*grants, *(s for s in legacy.split(",") if s and s != "none")]))
     result = []
-    for fsi in [s for s in meta_val.split(",") if s]:
+    for share_id in share_ids:
+        grant = grants.get(share_id)
         try:
-            share = await asyncio.to_thread(manila.get_file_storage, conn, fsi)
+            share = await _storage_share(conn, share_id, token_info)
+            rules = await _storage_rules(conn, share_id) if grant else []
+            rule = next((r for r in rules if r.get("id") == grant["i"]), None) if grant else None
+            mismatch = rule and not _storage_rule_matches(rule, grant, instance_id)
             result.append(
-                {
-                    "file_storage_id": share.id,
-                    "name": share.name,
-                    "share_proto": share.share_proto,
-                    "status": share.status,
-                }
+                await _storage_connection_info(
+                    conn, share, grant, rule, association_state="mismatch" if mismatch else None
+                )
             )
         except Exception:
-            result.append({"file_storage_id": fsi, "name": None, "share_proto": None, "status": "unknown"})
-
+            result.append(
+                {
+                    "file_storage_id": share_id,
+                    "name": None,
+                    "share_proto": None,
+                    "status": "unknown",
+                    "access_id": grant["i"] if grant else None,
+                    "access_type": grant["t"] if grant else None,
+                    "access_to": grant["a"] if grant else None,
+                    "access_level": grant["l"] if grant else None,
+                    "state": "unknown",
+                    "association_state": "unknown",
+                    "managed": bool(grant and grant["m"]),
+                    "exports": [],
+                    "share_network_id": None,
+                    "share_network": None,
+                }
+            )
     return result
+
+
+@router.post("/{instance_id}/storage-attachments/{file_storage_id}/connection-info", response_model=dict)
+async def storage_connection_info(
+    instance_id: str,
+    file_storage_id: str,
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
+    token_info: dict = Depends(get_token_info),
+):
+    """Explicit authorized retrieval of a transient Ceph key; never return it from GET."""
+    require_project_write(token_info)
+    response.headers["Cache-Control"] = "no-store"
+    server = await _storage_server(conn, instance_id, token_info)
+    grant = _storage_grants(server).get(file_storage_id)
+    if not grant or not grant["m"]:
+        raise HTTPException(status_code=409, detail="이 인스턴스의 관리 접근 규칙이 아닙니다")
+    share = await _storage_share(conn, file_storage_id, token_info)
+    rules = await _storage_rules(conn, file_storage_id)
+    rule = next((r for r in rules if r.get("id") == grant["i"]), None)
+    if not rule or not _storage_rule_matches(rule, grant, instance_id):
+        raise HTTPException(status_code=409, detail="추적 중인 접근 규칙이 없거나 변경되었습니다")
+    try:
+        result = await _storage_connection_info(conn, share, grant, rule)
+    except Exception:
+        raise HTTPException(status_code=502, detail="연결 정보를 조회할 수 없습니다") from None
+    if (
+        share.status == "available"
+        and rule.get("state") == "active"
+        and grant["t"] == "cephx"
+        and rule.get("access_key")
+    ):
+        result["secret"] = {"type": "cephx_key", "value": rule["access_key"]}
+    return result
+
+
+async def _revoke_instance_storage_grants(conn, instance_id: str, server, token_info: dict) -> None:
+    from app.services.palimpsest_catalog_cleanup import revoke_before_instance_delete
+
+    try:
+        await revoke_before_instance_delete(conn, instance_id, server, token_info)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            409, "Catalog grant cleanup could not be confirmed; instance deletion was not submitted"
+        ) from exc
+    for share_id, grant in _storage_grants(server).items():
+        if grant["m"]:
+            await _revoke_storage_grant(conn, instance_id, share_id, grant, token_info)
+
+
+async def _revoke_storage_grant(conn, instance_id: str, share_id: str, grant: dict, token_info: dict) -> None:
+    """Shared exact managed-rule lifecycle for revoke and instance deletion cleanup."""
+    if not grant["m"]:
+        raise HTTPException(status_code=409, detail="기존 외부 접근 규칙은 이 인스턴스에서 회수할 수 없습니다")
+    try:
+        rule = await asyncio.to_thread(manila.get_access_rule, conn, share_id, grant["i"])
+    except Exception:
+        raise HTTPException(status_code=502, detail="정확한 접근 규칙을 조회할 수 없습니다") from None
+    if not rule:
+        return
+    # Exact rule 404 already proves cleanup; a deleted parent must not block it.
+    # Existing rules still require current share management authority before denial.
+    await _storage_share(conn, share_id, token_info)
+    if not _storage_rule_matches(rule, grant, instance_id):
+        raise HTTPException(status_code=409, detail="접근 규칙 소유권 또는 대상이 변경되었습니다")
+    if rule.get("state") not in {"denying", "queued_to_deny"}:
+        try:
+            await asyncio.to_thread(manila.revoke_access_rule, conn, share_id, grant["i"])
+        except Exception:
+            raise HTTPException(status_code=502, detail="접근 규칙 회수 요청 실패") from None
+    try:
+        remaining = await asyncio.to_thread(manila.get_access_rule, conn, share_id, grant["i"])
+    except Exception:
+        raise HTTPException(status_code=502, detail="접근 규칙 회수 완료를 확인할 수 없습니다") from None
+    if remaining is not None:
+        raise HTTPException(
+            status_code=409, detail="접근 규칙 회수가 아직 완료되지 않았습니다; 상태를 확인 후 다시 시도하세요"
+        )
 
 
 @router.delete("/{instance_id}/storage-attachments/{file_storage_id}", status_code=204)
 async def detach_storage(
     instance_id: str,
     file_storage_id: str,
-    conn: openstack.connection.Connection = Depends(get_os_conn),
+    conn: openstack.connection.Connection = Depends(get_os_conn_write),
     token_info: dict = Depends(get_token_info),
 ):
-    """VM에서 데이터 파일 스토리지 접근 규칙을 회수한다."""
+    """Revoke only the exact tracked managed rule, never infer ownership from names/IPs."""
+    require_project_write(token_info)
+    server = await _storage_server(conn, instance_id, token_info)
+    ensure_server_not_waygate_managed(server)
+    grant = _storage_grants(server).get(file_storage_id)
+    if not grant:
+        raise HTTPException(status_code=409, detail="이 인스턴스에서 추적하는 접근 규칙이 없습니다")
+    await _revoke_storage_grant(conn, instance_id, file_storage_id, grant, token_info)
     try:
-        server = await asyncio.to_thread(nova.get_server, conn, instance_id)
+        await asyncio.to_thread(conn.compute.delete_server_metadata, instance_id, [_storage_grant_key(file_storage_id)])
     except Exception:
-        raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
-    assert_instance_owner(server, conn, token_info)
-
-    instance_name = server.name
-
-    # CephX 규칙 정리
-    try:
-        rules = await asyncio.to_thread(manila.list_access_rules, conn, file_storage_id)
-        for rule in rules:
-            at = rule.get("access_to", "")
-            if rule.get("access_type") == "cephx" and (
-                at.startswith(f"data-ro-{instance_name}-") or at.startswith(f"data-rw-{instance_name}-")
-            ):
-                await asyncio.to_thread(manila.revoke_access_rule, conn, file_storage_id, rule["id"])
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Access rule 정리 실패: {e}")
-
-    # NFS IP 규칙 정리 (VM fixed IP)
-    fixed_ip = next((ip.addr for ip in server.ip_addresses if ip.type == "fixed"), None)
-    if fixed_ip:
-        try:
-            rules = await asyncio.to_thread(manila.list_access_rules, conn, file_storage_id)
-            for rule in rules:
-                if rule.get("access_type") == "ip" and rule.get("access_to") == fixed_ip:
-                    await asyncio.to_thread(manila.revoke_access_rule, conn, file_storage_id, rule["id"])
-        except Exception as e:
-            logger.warning(f"NFS IP rule 정리 실패 (share={file_storage_id}): {e}")
-
-    # 메타데이터에서 제거
-    try:
-        meta_val = _data_share_metadata_value(server)
-        ids = [s for s in meta_val.split(",") if s and s != file_storage_id] if meta_val and meta_val != "none" else []
-        await asyncio.to_thread(
-            conn.compute.set_server_metadata,
-            instance_id,
-            {_DATA_SHARE_METADATA_KEY: ",".join(ids) if ids else "none"},
-        )
-    except Exception as e:
-        logger.warning(f"data share 메타데이터 갱신 실패: {e}")
-
-    _pid = conn._afterglow_project_id
-    await invalidate(f"afterglow:nova:{_pid}:instance:{instance_id}")
-    await cache_invalidation.invalidate_mutation_count("nova", _pid)
-
-
-def _merge_data_share_meta(server, new_share_id: str) -> dict:
-    """Add a share ID to the current data-mount metadata field."""
-    meta_val = _data_share_metadata_value(server)
-    ids = [s for s in meta_val.split(",") if s] if meta_val and meta_val != "none" else []
-    if new_share_id not in ids:
-        ids.append(new_share_id)
-    return {_DATA_SHARE_METADATA_KEY: ",".join(ids)}
+        raise HTTPException(status_code=502, detail="규칙 회수 후 연결 기록 제거 실패; 다시 시도하세요") from None
+    await _invalidate_storage_instance(conn, instance_id)

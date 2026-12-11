@@ -8,7 +8,7 @@ export const navIcons = {
   instances: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2',
   image: 'M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M14 8h.01',
   volume: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4',
-  backup: 'M5 8a7 7 0 1 1-1 5M5 3v5H1M8 10v7h8v-7H8z',
+  backup: 'M3 3h18v5H3zM5 8v13h14V8M10 12h4',
   snapshot: 'M3 8h4l2-3h6l2 3h4v12H3V8zM15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   folder: 'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z',
   network: 'M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4',
@@ -42,7 +42,16 @@ export const navIcons = {
   document: 'M5 3h10l4 4v14H5V3zM15 3v5h4M8 12h8M8 16h8',
   announcement: 'M3 10h4l12-5v14l-12-5H3v-4zM7 14l2 7h4l-2-5',
   admin: 'M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4zM12 7l1.5 3 3.5.5-2.5 2.5.5 3.5-3-1.5-3 1.5.5-3.5L7 10.5l3.5-.5L12 7z',
+  domain: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4',
 } as const;
+
+/** Display-only capability gates; the API re-validates authority for every request. */
+export interface NavCapabilities {
+  domainManager: boolean;
+  projectManagement: boolean;
+}
+
+const NO_CAPABILITIES: NavCapabilities = { domainManager: false, projectManagement: false };
 
 export interface NavItem {
   label: string;
@@ -52,6 +61,9 @@ export interface NavItem {
   service: string | null;
   beta?: keyof BetaFeatures;
   topLevel?: boolean;
+  capability?: keyof NavCapabilities;
+  /** Hub destination omitted from the mobile (<768px) drawer body; it stays reachable through drawer search. */
+  mobileHidden?: boolean;
 }
 
 export interface NavSection {
@@ -70,21 +82,32 @@ function withLabel<T extends object>(key: NavMessage, fields: T): T & { label: s
   return Object.defineProperty({ ...fields, labelKey: key }, 'label', { enumerable: true, get: () => t(key) }) as T & { label: string; labelKey: NavMessage };
 }
 
+export const documentationNavItem: NavItem = withLabel('items.documentation', {
+  href: '/docs', icon: navIcons.document, service: null, topLevel: true,
+});
+
+export const accountNavSection: NavSection = withLabel('sections.account', {
+  prefix: '/dashboard/account',
+  icon: navIcons.user,
+  items: [
+    withLabel('items.accountProfile', { href: '/dashboard/account', icon: navIcons.user, service: null }),
+    withLabel('items.accountSshKeys', { href: '/dashboard/account/keypairs', icon: navIcons.key, service: null }),
+    withLabel('items.accountBeta', { href: '/dashboard/account/beta', icon: navIcons.sliders, service: null }),
+    withLabel('items.accountSessions', { href: '/dashboard/account/sessions', icon: navIcons.monitor, service: null }),
+    { label: 'MCP', href: '/dashboard/account/mcp', icon: navIcons.tools, service: null },
+    withLabel('items.activity', { href: '/dashboard/account/activity', icon: navIcons.activity, service: null }),
+  ],
+});
+
+
 export const userNavSections: NavSection[] = [
-  {
-    label: 'Palimpsest',
-    prefix: '/palimpsest',
-    icon: navIcons.layers,
-    items: [
-      withLabel('items.projectPackages', { href: '/palimpsest/packages', icon: navIcons.layers, service: null }),
-    ],
-  },
   withLabel('sections.compute', {
     prefix: '/dashboard/compute',
     extraPrefixes: [],
     icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2',
     items: [
       withLabel('items.instances', { href: '/dashboard/compute/instances', icon: navIcons.instances, service: null }),
+      withLabel('items.gpuReservations', { href: '/dashboard/compute/gpu-reservations', icon: navIcons.cpu, service: null }),
       withLabel('items.images', { href: '/dashboard/compute/images', icon: navIcons.image, service: null }),
     ],
   }),
@@ -96,6 +119,19 @@ export const userNavSections: NavSection[] = [
       withLabel('items.volumeList', { href: '/dashboard/volumes', icon: navIcons.volume, service: null }),
       withLabel('items.volumeBackups', { href: '/dashboard/volumes/backups', icon: navIcons.backup, service: null }),
       withLabel('items.volumeSnapshots', { href: '/dashboard/volumes/snapshots', icon: navIcons.snapshot, service: null, beta: 'volumeSnapshots' as const }),
+    ],
+  }),
+  withLabel('sections.network', {
+    prefix: '/dashboard/network',
+    extraPrefixes: [],
+    icon: 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9',
+    items: [
+      withLabel('items.networks', { href: '/dashboard/network/networks', icon: navIcons.network, service: null }),
+      withLabel('items.floatingIps', { href: '/dashboard/network/floating-ips', icon: navIcons.floatingIp, service: null }),
+      withLabel('items.routers', { href: '/dashboard/network/routers', icon: navIcons.router, service: null }),
+      withLabel('items.loadBalancers', { href: '/dashboard/network/loadbalancers', icon: navIcons.balance, service: null }),
+      withLabel('items.securityGroups', { href: '/dashboard/network/security-groups', icon: navIcons.shield, service: null }),
+      withLabel('items.waygate', { href: '/dashboard/network/waygate', icon: navIcons.tunnel, service: 'waygate' }),
     ],
   }),
   withLabel('sections.fileStorage', {
@@ -110,6 +146,13 @@ export const userNavSections: NavSection[] = [
       withLabel('items.securityServices', { href: '/dashboard/file-storage/security-services', icon: navIcons.shield, service: null, beta: 'fileStorageSecurityServices' as const }),
     ],
   }),
+  withLabel('sections.palimpsest', {
+    prefix: '/palimpsest',
+    icon: navIcons.layers,
+    items: [
+      withLabel('items.projectPackages', { href: '/palimpsest/packages', icon: navIcons.layers, service: null }),
+    ],
+  }),
   withLabel('sections.containers', {
     prefix: '/dashboard/containers',
     extraPrefixes: ['/dashboard/drover'],
@@ -118,7 +161,7 @@ export const userNavSections: NavSection[] = [
     items: [
       withLabel('items.k8sClusters', { href: '/dashboard/containers/clusters', icon: navIcons.cluster, service: 'magnum' }),
       withLabel('items.containers', { href: '/dashboard/containers/instances', icon: navIcons.container, service: 'zun' }),
-      { label: 'Drover', href: '/dashboard/drover', icon: navIcons.layers, service: 'k3s' },
+      withLabel('items.drover', { href: '/dashboard/drover', icon: navIcons.cluster, service: 'k3s' }),
     ],
   }),
   withLabel('sections.database', {
@@ -155,24 +198,25 @@ export const userNavSections: NavSection[] = [
     icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z',
     service: 'chat',
     items: [
-      { label: 'Lumen', href: '/dashboard/chat', icon: navIcons.chat, service: 'chat' },
+      withLabel('items.lumen', { href: '/dashboard/chat', icon: navIcons.chat, service: 'chat' }),
       withLabel('items.imageStudio', { href: '/dashboard/chat/images', icon: navIcons.image, service: 'chat' }),
-      withLabel('items.audioStudio', { href: '/dashboard/chat/audio', icon: navIcons.audio, service: 'chat' })
+      withLabel('items.audioStudio', { href: '/dashboard/chat/audio', icon: navIcons.audio, service: 'chat' }),
+      withLabel('items.embeddingStudio', { href: '/dashboard/chat/embeddings', icon: navIcons.cluster, service: 'chat' }),
+      withLabel('items.decisionStudio', { href: '/dashboard/chat/decisions', icon: navIcons.balance, service: 'chat' })
     ],
   }),
-  withLabel('sections.network', {
-    prefix: '/dashboard/network',
+  withLabel('sections.domainIam', {
+    prefix: '/dashboard/iam',
     extraPrefixes: [],
-    icon: 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9',
+    icon: navIcons.domain,
     items: [
-      withLabel('items.networks', { href: '/dashboard/network/networks', icon: navIcons.network, service: null }),
-      withLabel('items.floatingIps', { href: '/dashboard/network/floating-ips', icon: navIcons.floatingIp, service: null }),
-      withLabel('items.routers', { href: '/dashboard/network/routers', icon: navIcons.router, service: null }),
-      withLabel('items.loadBalancers', { href: '/dashboard/network/loadbalancers', icon: navIcons.balance, service: null }),
-      withLabel('items.securityGroups', { href: '/dashboard/network/security-groups', icon: navIcons.shield, service: null }),
-      { label: 'Waygate', href: '/dashboard/network/waygate', icon: navIcons.tunnel, service: 'waygate' },
+      withLabel('items.iamUsers', { href: '/dashboard/iam/users', icon: navIcons.users, service: null, capability: 'domainManager' as const }),
+      withLabel('items.iamProjects', { href: '/dashboard/iam/projects', icon: navIcons.folder, service: null, capability: 'projectManagement' as const }),
+      withLabel('items.iamGroups', { href: '/dashboard/iam/groups', icon: navIcons.cluster, service: null, capability: 'domainManager' as const }),
+      withLabel('items.iamApiKeys', { href: '/dashboard/iam/api-keys', icon: navIcons.key, service: null, capability: 'domainManager' as const }),
     ],
   }),
+  accountNavSection,
 ];
 
 export const adminNavSections: NavSection[] = [
@@ -181,6 +225,7 @@ export const adminNavSections: NavSection[] = [
     icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2',
     items: [
       withLabel('items.allInstances', { href: '/admin/instances', icon: navIcons.instances, service: null }),
+      withLabel('items.usageRequests', { href: '/admin/usage-requests', icon: navIcons.activity, service: null }),
       withLabel('items.flavors', { href: '/admin/flavors', icon: navIcons.cpu, service: null }),
       withLabel('items.images', { href: '/admin/images', icon: navIcons.image, service: null }),
       withLabel('items.hypervisors', { href: '/admin/hypervisors', icon: navIcons.monitor, service: null }),
@@ -198,15 +243,17 @@ export const adminNavSections: NavSection[] = [
   }),
   withLabel('sections.network', {
     prefix: '/admin/topology',
+    extraPrefixes: ['/admin/infrastructure-topology'],
     icon: 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9',
     items: [
       withLabel('items.topology', { href: '/admin/topology', icon: navIcons.network, service: null }),
+      withLabel('items.infrastructureTopology', { href: '/admin/infrastructure-topology', icon: navIcons.cluster, service: null }),
       withLabel('items.networks', { href: '/admin/networks', icon: navIcons.layers, service: null }),
       withLabel('items.floatingIps', { href: '/admin/floating-ips', icon: navIcons.floatingIp, service: null }),
       withLabel('items.routers', { href: '/admin/routers', icon: navIcons.router, service: null }),
       withLabel('items.loadBalancers', { href: '/admin/loadbalancers', icon: navIcons.balance, service: null }),
       withLabel('items.ports', { href: '/admin/ports', icon: navIcons.cpu, service: null }),
-      { label: 'Waygate', href: '/admin/waygate', icon: navIcons.tunnel, service: 'waygate' },
+      withLabel('items.waygate', { href: '/admin/waygate', icon: navIcons.tunnel, service: 'waygate' }),
     ],
   }),
   withLabel('sections.containers', {
@@ -214,30 +261,29 @@ export const adminNavSections: NavSection[] = [
     icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
     items: [
       withLabel('items.allContainers', { href: '/admin/containers', icon: navIcons.container, service: 'zun' }),
-      { label: 'Drover', href: '/admin/drover', icon: navIcons.layers, service: 'k3s' },
+      withLabel('items.drover', { href: '/admin/drover', icon: navIcons.cluster, service: 'k3s' }),
       withLabel('items.clusterTemplates', { href: '/admin/drover/templates', icon: navIcons.templates, service: 'k3s' }),
     ],
   }),
-  {
-    label: 'Lumen',
+  withLabel('sections.lumen', {
     prefix: '/admin/chat',
     icon: 'M8 10h8M8 14h5M21 12a9 9 0 01-9 9H3l2.4-4.8A9 9 0 1121 12z',
     items: [
-      { label: 'Lumen', href: '/admin/chat', icon: navIcons.chat, service: 'chat' },
-      withLabel('items.chatStats', { href: '/admin/chat/stats', icon: navIcons.chart, service: 'chat' }),
-      withLabel('items.userQuotas', { href: '/admin/chat/quotas', icon: navIcons.quota, service: 'chat' }),
+      withLabel('items.providerSettings', { href: '/admin/chat', icon: navIcons.chat, service: 'chat' }),
       withLabel('items.modelSettings', { href: '/admin/chat/models', icon: navIcons.sliders, service: 'chat' }),
       withLabel('items.toolSettings', { href: '/admin/chat/tools', icon: navIcons.tools, service: 'chat' }),
+      withLabel('items.chatStats', { href: '/admin/chat/stats', icon: navIcons.chart, service: 'chat' }),
+      withLabel('items.userStats', { href: '/admin/chat/users', icon: navIcons.quota, service: 'chat' }),
+      withLabel('items.domainStats', { href: '/admin/chat/domains', icon: navIcons.layers, service: 'chat' }),
     ],
-  },
-  {
-    label: 'Palimpsest',
+  }),
+  withLabel('sections.palimpsest', {
     prefix: '/admin/libraries',
     icon: 'M12 3L3 8l9 5 9-5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
     items: [
-      { label: 'Palimpsest', href: '/admin/libraries', icon: navIcons.layers, service: null, topLevel: true },
+      withLabel('sections.palimpsest', { href: '/admin/libraries', icon: navIcons.layers, service: null, topLevel: true }),
     ],
-  },
+  }),
   withLabel('sections.keyManager', {
     prefix: '/admin/secrets',
     icon: 'M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z',
@@ -251,12 +297,18 @@ export const adminNavSections: NavSection[] = [
     icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
     items: [
       withLabel('items.monitoringOverview', { href: '/admin/monitoring', icon: navIcons.monitor, service: null }),
+      withLabel('items.trafficAnalytics', { href: '/admin/monitoring/traffic', icon: navIcons.chart, service: null }),
+      withLabel('items.loginMonitoring', { href: '/admin/monitoring/logins', icon: navIcons.users, service: null }),
+      withLabel('items.aodhAlarms', { href: '/admin/monitoring/aodh', icon: navIcons.activity, service: null }),
+      withLabel('items.gnocchi', { href: '/admin/monitoring/gnocchi', icon: navIcons.chart, service: null }),
       withLabel('items.nodes', { href: '/admin/monitoring/node', icon: navIcons.instances, service: null }),
+      withLabel('items.serverTemperatures', { href: '/admin/monitoring/temperatures', icon: navIcons.cpu, service: null }),
       { label: 'MySQL', href: '/admin/monitoring/mysql', icon: navIcons.database, service: null },
       { label: 'ProxySQL', href: '/admin/monitoring/proxysql', icon: navIcons.proxy, service: null },
       { label: 'HAProxy', href: '/admin/monitoring/haproxy', icon: navIcons.balance, service: null },
       { label: 'RabbitMQ', href: '/admin/monitoring/rabbitmq', icon: navIcons.queue, service: null },
       { label: 'Memcached', href: '/admin/monitoring/memcached', icon: navIcons.cache, service: null },
+      { label: 'Valkey', href: '/admin/monitoring/valkey', icon: navIcons.cache, service: null },
       { label: 'etcd', href: '/admin/monitoring/etcd', icon: navIcons.key, service: null },
       { label: 'Libvirt', href: '/admin/monitoring/libvirt', icon: navIcons.cpu, service: null },
       { label: 'OpenStack', href: '/admin/monitoring/openstack', icon: navIcons.layers, service: null },
@@ -268,6 +320,7 @@ export const adminNavSections: NavSection[] = [
     icon: 'M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z',
     items: [
       withLabel('items.serviceStatus', { href: '/admin/services', icon: navIcons.cpu, service: null }),
+      withLabel('items.systemInfo', { href: '/admin/system-info', icon: navIcons.document, service: null }),
       withLabel('items.events', { href: '/admin/events', icon: navIcons.activity, service: null }),
       withLabel('items.orphans', { href: '/admin/orphans', icon: navIcons.orphan, service: null }),
       withLabel('items.notion', { href: '/admin/notion', icon: navIcons.document, service: null }),
@@ -279,11 +332,14 @@ export const adminNavSections: NavSection[] = [
     prefix: '/admin/users',
     icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z',
     items: [
+      withLabel('items.domains', { href: '/admin/domains', icon: navIcons.domain, service: null }),
       withLabel('items.users', { href: '/admin/users', icon: navIcons.user, service: null }),
       withLabel('items.projects', { href: '/admin/projects', icon: navIcons.folder, service: null }),
       withLabel('items.quotas', { href: '/admin/quotas', icon: navIcons.quota, service: null }),
       withLabel('items.groups', { href: '/admin/groups', icon: navIcons.users, service: null }),
       withLabel('items.roles', { href: '/admin/roles', icon: navIcons.shield, service: null }),
+      withLabel('items.applicationCredentials', { href: '/admin/application-credentials', icon: navIcons.key, service: null }),
+      withLabel('items.userCredentials', { href: '/admin/user-credentials', icon: navIcons.key, service: null }),
       withLabel('items.systemAdmins', { href: '/admin/system-admins', icon: navIcons.admin, service: null }),
     ],
   }),
@@ -294,13 +350,17 @@ export function isNavSectionActive(section: NavSection, pathname: string): boole
   return matches(section.prefix) || section.extraPrefixes?.some(matches) === true || section.items.some((item) => matches(item.href));
 }
 
-export function allNavItems(isAdmin: boolean, betaFeatures: BetaFeatures): Array<NavItem & { section: string; sectionKey?: NavMessage }> {
+export function allNavItems(
+  isAdmin: boolean,
+  betaFeatures: BetaFeatures,
+  capabilities: NavCapabilities = NO_CAPABILITIES,
+): Array<NavItem & { section: string; sectionKey?: NavMessage }> {
   const sections = isAdmin ? adminNavSections : userNavSections;
   const overview = isAdmin ? [{ label: t('items.overview'), labelKey: 'items.overview' as const, href: '/admin', icon: navIcons.overview, service: null, section: t('sections.overview'), sectionKey: 'sections.overview' as const }] : [];
-  return [...overview, ...sections.flatMap((section) => {
+  return [...overview, { ...documentationNavItem, section: t('sections.documentation'), sectionKey: 'sections.documentation' as const }, ...sections.flatMap((section) => {
     if (section.beta && !betaFeatures[section.beta]) return [];
     return section.items
-      .filter((item) => !item.beta || betaFeatures[item.beta])
+      .filter((item) => (!item.beta || betaFeatures[item.beta]) && (!item.capability || capabilities[item.capability]))
       .map((item) => ({ ...item, service: item.service ?? section.service ?? null, section: section.label, sectionKey: section.labelKey }));
   })];
 }

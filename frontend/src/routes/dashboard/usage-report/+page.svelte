@@ -1,14 +1,26 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
+	import { t as tl } from '$lib/i18n/ns/common';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
 	import { siteConfig } from '$lib/config/site';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
+	import { sessionScopeKey } from '$lib/utils/authSession';
+	import { beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
 	import { formatDate, formatSize } from '$lib/utils/format';
 	import { t } from '$lib/i18n/ns/dashboard-home';
+	import { t as tp } from '$lib/i18n/ns/compute-pools';
+	import { t as ta } from '$lib/i18n/ns/admin-ops';
 	import { getLocale, intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import {
 		Alert,
 		CapacityBar,
@@ -18,7 +30,6 @@
 		PageShell,
 		Pill,
 		ResourceToolbar,
-		SectionHeader,
 		SectionLabel,
 		Spark,
 		StatTile,
@@ -27,7 +38,7 @@
 		ToggleGroup,
 	} from '$lib/components/ui';
 	import type { ChatUsage } from '$lib/api/chatTree';
-	import type { DashboardQuotas, QuotaItem } from '$lib/types/quotas';
+	import type { DashboardQuotas, QuotaItem, ComputePoolSummary } from '$lib/types/quotas';
 
 	interface FlavorHour {
 		flavor: string;
@@ -62,11 +73,7 @@
 		series: number[];
 	}
 
-	interface GpuQuotaRow {
-		gpu_type: string;
-		in_use: number;
-		limit: number;
-	}
+	interface GpuQuotaRow extends QuotaItem { gpu_type: string; }
 
 	interface UsageReport {
 		range: string;
@@ -86,12 +93,13 @@
 			compute_available: boolean;
 			storage_available: boolean;
 			instances: QuotaItem;
-			vcpus: QuotaItem;
-			ram_mb: QuotaItem;
+			vcpus: QuotaItem | null;
+			ram_mb: QuotaItem | null;
 			volume_gb: QuotaItem;
 			volumes: QuotaItem;
 			gpu: GpuQuotaRow[];
 			gpu_available: boolean;
+			compute_pool?: ComputePoolSummary;
 		};
 		forecast: {
 			window_days: number;
@@ -112,6 +120,7 @@
 		limit: number;
 		entry: ForecastEntry | null;
 		scale: number;
+		source?: QuotaItem;
 	}
 
 	interface InventoryRow {
@@ -136,11 +145,12 @@
 	// Period/project changes can overlap in-flight requests; only the latest may publish.
 	let requestSerial = 0;
 	let chatUsageSerial = 0;
-	let reportToken: string | undefined;
-	let reportProjectId: string | undefined;
+	let reportScope: string | undefined;
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
+	const privateViewScope = createPrivateViewScope();
+	const displayOwner = $derived(JSON.stringify([$privateViewScope, !!$auth.token, sessionScopeKey($auth)]));
 
 	async function fetchData() {
 		const serial = ++requestSerial;
@@ -151,37 +161,58 @@
 			loading = false;
 			return;
 		}
-		const requestToken = token, requestProjectId = projectId, requestPeriod = period;
-		const owns = () => serial === requestSerial && token === requestToken && projectId === requestProjectId && period === requestPeriod;
-		if (requestToken !== reportToken || requestProjectId !== reportProjectId) {
+		const requestToken = token, requestProjectId = projectId, requestPeriod = period, requestOwner = displayOwner;
+		const owns = () => serial === requestSerial && displayOwner === requestOwner && period === requestPeriod;
+		const experience = beginExperienceLoad('monitoring', 'page');
+		const inventoryExperience = beginExperienceLoad('monitoring', 'resource.list');
+		const logicalScope = requestOwner;
+		if (logicalScope !== reportScope) {
 			data = null;
 			inventory = null;
 			chatUsage = null;
+			for (const model of [observationView0, observationView1]) {
+				model.search = '';
+				model.view.reset();
+			}
 		}
-		reportToken = requestToken;
-		reportProjectId = requestProjectId;
+		reportScope = logicalScope;
 		loading = !data;
 		error = null;
-		inventoryState = 'loading';
-		void api.get<DashboardQuotas>('/api/v1/dashboard/quotas', requestToken, requestProjectId).then(
+		if (loading) experienceState(experience, 'loading');
+		// Same-owner refreshes keep the current inventory; a new display owner gets a skeleton.
+		if (!inventory) {
+			inventoryState = 'loading';
+			experienceState(inventoryExperience, 'loading');
+		}
+		void api.withExperience(inventoryExperience).get<DashboardQuotas>('/api/v1/dashboard/quotas', requestToken, requestProjectId).then(
 			(quotas) => {
-				if (!owns()) return;
+				if (!owns()) { experienceDiscarded(inventoryExperience, 'stale'); return; }
 				inventory = quotas;
 				inventoryState = 'ready';
+				experienceState(inventoryExperience, 'ready');
+				void experienceApplied(inventoryExperience);
 			},
 			() => {
-				if (!owns()) return;
+				if (!owns()) { experienceDiscarded(inventoryExperience, 'stale'); return; }
 				inventory = null;
 				inventoryState = 'error';
+				experienceState(inventoryExperience, 'error');
+				void experienceApplied(inventoryExperience);
 			},
 		);
 		try {
-			const report = await api.get<UsageReport>(`/api/v1/dashboard/usage-report?range=${requestPeriod}`, requestToken, requestProjectId);
+			const report = await api.withExperience(experience).get<UsageReport>(`/api/v1/dashboard/usage-report?range=${requestPeriod}`, requestToken, requestProjectId);
 			if (owns()) data = report;
+			else experienceDiscarded(experience, 'stale');
 		} catch (reason) {
 			if (owns()) error = reason instanceof Error ? reason.message : t('usageReport.loadFailed');
+			else experienceDiscarded(experience, 'stale');
 		} finally {
-			if (owns()) loading = false;
+			if (owns()) {
+				loading = false;
+				experienceState(experience, error ? 'error' : (data?.instance_usage?.length ?? 0) === 0 ? 'empty' : 'ready');
+				void experienceApplied(experience);
+			}
 		}
 	}
 
@@ -191,23 +222,30 @@
 			chatUsage = null;
 			return;
 		}
-		const requestToken = token, requestProjectId = projectId;
-		const owns = () => serial === chatUsageSerial && token === requestToken && projectId === requestProjectId;
+		const requestToken = token, requestProjectId = projectId, requestOwner = displayOwner;
+		const owns = () => serial === chatUsageSerial && displayOwner === requestOwner;
+		const experience = beginExperienceLoad('monitoring', 'resource.detail');
 		try {
-			const usage = await api.get<ChatUsage>('/api/v1/chat/usage', requestToken, requestProjectId);
-			if (owns()) chatUsage = usage;
+			const usage = await api.withExperience(experience).get<ChatUsage>('/api/v1/chat/usage', requestToken, requestProjectId);
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			chatUsage = usage;
+			experienceState(experience, 'ready');
+			void experienceApplied(experience);
 		} catch {
-			if (owns()) chatUsage = null;
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			chatUsage = null;
+			experienceState(experience, 'error');
+			void experienceApplied(experience);
 		}
 	}
 
 	$effect(() => {
-		void [token, projectId, period];
+		void [token, displayOwner, period];
 		untrack(() => fetchData());
 	});
 
 	$effect(() => {
-		void [token, projectId];
+		void [token, displayOwner];
 		untrack(() => fetchChatUsage());
 	});
 
@@ -224,7 +262,7 @@
 	const dailyAvg = $derived(data ? Math.round(data.stats.instance_hours / days) : 0);
 
 	const sortedFlavors = $derived(
-		data ? [...data.flavor_hours].sort((a, b) => b.usage_hours - a.usage_hours) : [],
+		data ? data.flavor_hours.toSorted((a, b) => b.usage_hours - a.usage_hours) : [],
 	);
 
 	const attention = $derived.by((): string[] => {
@@ -247,18 +285,11 @@
 
 	const computeRows = $derived.by((): ForecastRow[] => {
 		if (!data) return [];
-		const { quota, forecast } = data;
+		const cpu = data.quota.vcpus, ram = data.quota.ram_mb;
+		if (!cpu || !ram) return [];
 		return [
-			{ label: 'vCPU', used: quota.vcpus.in_use, total: quota.vcpus.limit, unit: '', limit: quota.vcpus.limit, entry: forecast.vcpus, scale: 1 },
-			{
-				label: 'RAM',
-				used: quota.ram_mb.in_use / 1024,
-				total: quota.ram_mb.limit === -1 ? -1 : quota.ram_mb.limit / 1024,
-				unit: 'GB',
-				limit: quota.ram_mb.limit,
-				entry: forecast.ram_mb,
-				scale: 1024,
-			},
+			{ label: cpu.quota_scope === 'domain' ? tp('cpu') : 'vCPU', used: cpu.in_use, total: cpu.limit, unit: '', limit: cpu.limit, entry: data.forecast.vcpus, scale: 1, source: cpu },
+			{ label: 'RAM', used: ram.in_use / 1024, total: ram.limit === -1 ? -1 : ram.limit / 1024, unit: 'GB', limit: ram.limit, entry: data.forecast.ram_mb, scale: 1024, source: ram },
 		];
 	});
 
@@ -273,6 +304,7 @@
 			limit: row.limit,
 			entry: forecast.gpu[row.gpu_type] ?? null,
 			scale: 1,
+			source: row,
 		}));
 	});
 
@@ -351,8 +383,12 @@
 		return groups.filter((group) => group.rows.length > 0);
 	});
 
-	const objectStorage = $derived($siteConfig.services.swift ? (inventory?.object_storage ?? null) : null);
-	const database = $derived($siteConfig.services.trove ? (inventory?.database ?? null) : null);
+	const objectStorage = $derived(inventory?.object_storage ?? null);
+	const database = $derived(inventory?.database ?? null);
+
+	function optionalUsageUnavailable(section: 'database' | 'object_storage'): string {
+		return ta(inventory?.disabled_sections.includes(section) ? 'overview.availability.disabled' : 'overview.availability.unknown');
+	}
 
 	function formatAmount(value: number, scale = 1): string {
 		return (value / scale).toLocaleString(intlLocale(), { maximumFractionDigits: 2 });
@@ -374,6 +410,7 @@
 	function forecastText(row: ForecastRow, horizon: number): string {
 		const entry = row.entry;
 		if (!entry) return '';
+		if (row.source?.quota_scope === 'domain') return t('usageReport.forecast.noTrend');
 		if (row.limit === -1) return t('usageReport.forecast.unlimited');
 		if (!entry.trend_available || entry.slope_per_day == null) return t('usageReport.forecast.noTrend');
 		return t('usageReport.forecast.summary', {
@@ -386,6 +423,9 @@
 			days: entry.days_to_limit ?? 0,
 		});
 	}
+
+	const observationView0 = createObservationView(() => (sortedFlavors), () => ([{ key: 'flavor', label: t('usageReport.columns.flavor'), value: row => row.flavor }, { key: 'cpu', label: 'vCPU', value: row => row.vcpus }, { key: 'ram', label: 'RAM(GB)', value: row => row.ram_mb / 1024 }, { key: 'hours', label: t('usageReport.columns.usageHours'), value: row => row.usage_hours }, { key: 'vcpuHours', label: 'vCPU·h', value: row => row.vcpu_hours }, { key: 'count', label: t('usageReport.columns.vmCount'), value: row => row.instance_count }]));
+	const observationView1 = createObservationView(() => (data?.instance_usage ?? []), () => ([{ key: 'instance', label: t('usageReport.resources.instance'), value: row => row.name }, { key: 'flavor', label: t('usageReport.columns.flavor'), value: row => row.flavor }, { key: 'status', label: t('usageReport.columns.status'), value: row => row.state }, { key: 'started', label: t('usageReport.columns.started'), value: row => row.started_at }, { key: 'hours', label: t('usageReport.columns.usageHours'), value: row => row.hours }, { key: 'cpu', label: 'vCPU', value: row => row.vcpus }, { key: 'gpu', label: 'GPU', value: row => row.gpu_count }]));
 </script>
 
 {#snippet amount(text: string)}<span>{text}</span>{/snippet}
@@ -393,9 +433,16 @@
 {#snippet forecastRow(row: ForecastRow, horizon: number)}
 	<div class="space-y-1.5">
 		<CapacityBar label={row.label} used={row.used} total={row.total} unit={row.unit} size="sm" />
+		{#if row.source?.quota_scope === 'domain'}
+			<p class="break-words text-xs text-ink-2">{tp('domainQuotaTitle')}</p>
+			<dl class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">
+				<div><dt class="inline">{tp('remaining')}: </dt><dd class="inline tabular-nums">{row.source.available == null ? tp('unknown') : row.source.available === -1 ? tp('unlimited') : formatAmount(row.source.available, row.scale)} {row.unit}</dd></div>
+				{#if row.source.project_limit != null}<div><dt class="inline">{tp('projectCaps')}: </dt><dd class="inline tabular-nums">{row.source.project_in_use == null ? tp('unknown') : formatAmount(row.source.project_in_use, row.scale)} / {row.source.project_limit === -1 ? tp('unlimited') : formatAmount(row.source.project_limit, row.scale)} {row.unit}</dd></div>{/if}
+			</dl>
+		{/if}
 		{#if row.entry}
 			<p class="text-xs text-ink-2 tabular-nums">{forecastText(row, horizon)}</p>
-			{#if row.entry.series.length >= 2}
+			{#if row.entry.series.length >= 2 && row.source?.quota_scope !== 'domain'}
 				<div class="space-y-1">
 					<Spark data={row.entry.series} height={24} class="w-full" />
 					<p class="text-xs text-ink-2 tabular-nums">
@@ -437,7 +484,7 @@
 	</ResourceToolbar>
 
 	{#if loading}
-		<LoadingSkeleton variant="table" rows={6} />
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usageReport.title') })} />
 	{:else if error}
 		<Alert tone="danger">{error}</Alert>
 	{:else if data}
@@ -550,25 +597,34 @@
 
 		<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
 			<Card padding="lg" class="min-w-0">
-				<SectionHeader title={t('usageReport.flavors.title')} meta={t('usageReport.flavors.count', { count: sortedFlavors.length })} />
+				<div class="flex flex-wrap items-baseline gap-2">
+					<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.flavors.title')}</h2>
+					<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.flavors.count', { count: sortedFlavors.length })}</span>
+				</div>
 				{#if sortedFlavors.length === 0}
 					<div class="mt-6 py-6 text-center text-sm text-ink-2">{t('usageReport.noData')}</div>
 				{:else}
+					<ObservationTable model={observationView0}>
+{#snippet children(tableView)}
+<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#each tableView.rows as f (f.flavor)}<CompactResourceCard>
+						<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-mono">{f.flavor}</h3>{#if f.gpu_count > 0}<Pill tone="accent">{t('usageReport.flavors.gpuCount', { count: formatValue(f.gpu_count) })}</Pill>{/if}</div><p class="text-sm tabular-nums">{t('usageReport.columns.usageHours')}: {formatValue(f.usage_hours, 1)}</p><p class="text-xs">{t('usageReport.columns.vmCount')}: {formatValue(f.instance_count)}</p>
+						{#snippet details()}<p class="text-xs">vCPU: {formatValue(f.vcpus)} · RAM(GB): {formatValue(Math.round(f.ram_mb / 1024))}</p><p class="text-xs">vCPU·h: {formatValue(f.vcpu_hours, 1)}</p>{/snippet}
+					</CompactResourceCard>{/each}{/snippet}
 					<TableShell density="compact" class="mt-4">
 						<table>
 							<thead>
 								<tr>
-									<th scope="col">{t('usageReport.columns.flavor')}</th>
-									<th scope="col">vCPU</th>
-									<th scope="col">RAM(GB)</th>
-									<th scope="col">{t('usageReport.columns.usageHours')}</th>
-									<th scope="col">vCPU·h</th>
-									<th scope="col">{t('usageReport.columns.vmCount')}</th>
+									<TableColumnHeader view={tableView} columnKey="flavor" />
+									<TableColumnHeader view={tableView} columnKey="cpu" />
+									<TableColumnHeader view={tableView} columnKey="ram" />
+									<TableColumnHeader view={tableView} columnKey="hours" />
+									<TableColumnHeader view={tableView} columnKey="vcpuHours" />
+									<TableColumnHeader view={tableView} columnKey="count" />
 								</tr>
 							</thead>
-							<tbody>
-								{#each sortedFlavors as f (f.flavor)}
-									<tr>
+							<tbody class="motion-stagger">
+								{#each tableView.rows as f (f.flavor)}
+									<tr in:rowEnter out:rowExit use:rowChanged={f}>
 										<td>
 											<div class="flex items-center gap-2">
 												<span class="font-mono text-ink-0">{f.flavor}</span>
@@ -587,11 +643,18 @@
 							</tbody>
 						</table>
 					</TableShell>
+					</ResponsiveTable>
+{/snippet}
+</ObservationTable>
 				{/if}
 			</Card>
 
 			<Card padding="lg" class="flex min-w-0 flex-col gap-4">
-				<SectionHeader title={t('usageReport.forecast.title')} meta={t('usageReport.forecast.window', { days: data.forecast.window_days })} />
+				<div class="flex flex-wrap items-baseline gap-2">
+					<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.forecast.title')}</h2>
+					<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.forecast.window', { days: data.forecast.window_days })}</span>
+				</div>
+				{#if data.quota.compute_pool?.state === 'paused' || data.quota.compute_pool?.state === 'unavailable'}<Alert flat tone="warning">{tp(data.quota.compute_pool.state === 'paused' ? 'pauseHelp' : 'domainUnavailable')}</Alert>{/if}
 
 				<div class="space-y-3">
 					<SectionLabel>{t('usageReport.resources.compute')}</SectionLabel>
@@ -635,26 +698,35 @@
 		</div>
 
 		<Card padding="lg">
-			<SectionHeader title={t('usageReport.instances.title')} meta={t('usageReport.instances.top', { count: formatValue(data.instance_usage.length) })} />
+			<div class="flex flex-wrap items-baseline gap-2">
+				<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.instances.title')}</h2>
+				<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.instances.top', { count: formatValue(data.instance_usage.length) })}</span>
+			</div>
 			{#if data.instance_usage.length === 0}
 				<div class="mt-6 py-6 text-center text-sm text-ink-2">{t('usageReport.noData')}</div>
 			{:else}
+				<ObservationTable model={observationView1}>
+{#snippet children(tableView)}
+<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#each tableView.rows as row (row.instance_id)}<CompactResourceCard>
+					<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{row.name || t('usageReport.missingValue')}</h3><StatusChip status={row.state} /></div><p class="text-sm tabular-nums">{t('usageReport.columns.usageHours')}: {formatValue(row.hours, 1)}</p>{#if row.ended_at}<Pill tone="neutral">{t('usageReport.instances.deleted')}</Pill>{/if}
+					{#snippet details()}<p class="text-xs font-mono">{row.instance_id}</p><p class="text-xs">{t('usageReport.columns.flavor')}: {row.flavor}</p><p class="text-xs">{t('usageReport.columns.started')}: {row.started_at ? formatDate(row.started_at) : t('usageReport.missingValue')}</p><p class="text-xs">vCPU: {formatValue(row.vcpus)} · GPU: {row.gpu_count ? formatValue(row.gpu_count) : t('usageReport.missingValue')}</p>{/snippet}
+				</CompactResourceCard>{/each}{/snippet}
 				<TableShell density="compact" class="mt-4">
 					<table>
 						<thead>
 							<tr>
-								<th scope="col">{t('usageReport.resources.instance')}</th>
-								<th scope="col">{t('usageReport.columns.flavor')}</th>
-								<th scope="col">{t('usageReport.columns.status')}</th>
-								<th scope="col">{t('usageReport.columns.started')}</th>
-								<th scope="col">{t('usageReport.columns.usageHours')}</th>
-								<th scope="col">vCPU</th>
-								<th scope="col">GPU</th>
+								<TableColumnHeader view={tableView} columnKey="instance" />
+								<TableColumnHeader view={tableView} columnKey="flavor" />
+								<TableColumnHeader view={tableView} columnKey="status" />
+								<TableColumnHeader view={tableView} columnKey="started" />
+								<TableColumnHeader view={tableView} columnKey="hours" />
+								<TableColumnHeader view={tableView} columnKey="cpu" />
+								<TableColumnHeader view={tableView} columnKey="gpu" />
 							</tr>
 						</thead>
-						<tbody>
-							{#each data.instance_usage as row (row.instance_id)}
-								<tr>
+						<tbody class="motion-stagger">
+							{#each tableView.rows as row (row.instance_id)}
+								<tr in:rowEnter out:rowExit use:rowChanged={row}>
 									<td>
 										<div class="text-ink-0">{row.name || t('usageReport.missingValue')}</div>
 										<div class="font-mono text-xs text-ink-2">{row.instance_id.slice(0, 8)}</div>
@@ -677,16 +749,22 @@
 						</tbody>
 					</table>
 				</TableShell>
+				</ResponsiveTable>
+{/snippet}
+</ObservationTable>
 			{/if}
 		</Card>
 
 		<Card padding="lg">
-			<SectionHeader title={t('usageReport.inventory.title')} meta={t('usageReport.inventory.meta')} />
+			<div class="flex flex-wrap items-baseline gap-2">
+				<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.inventory.title')}</h2>
+				<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.inventory.meta')}</span>
+			</div>
 			<div class="mt-4">
 				{#if inventoryState === 'loading'}
-					<LoadingSkeleton variant="table" rows={4} />
+					<LoadingState variant="section" label={tl('state.loadingNamed', { name: t('usageReport.inventory.title') })} />
 				{:else if inventoryState === 'error'}
-					<Alert tone="warning">{t('usageReport.inventory.loadFailed')}</Alert>
+					<Alert flat tone="warning">{t('usageReport.inventory.loadFailed')}</Alert>
 				{:else}
 					<div class="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
 						{#each inventoryGroups as group (group.id)}
@@ -696,26 +774,35 @@
 									<CapacityBar label={row.label} used={row.item.in_use} total={row.item.limit} unit={row.unit} size="xs" />
 								{/each}
 								{#if group.id === 'compute' && data.quota.compute_available !== false && isQuotaItem(inventory?.compute.key_pairs)}
-									<StatTile label={t('usageReport.inventory.keyPairLimit')} value={inventory.compute.key_pairs.limit === -1 ? t('usageReport.forecast.unlimited') : formatValue(inventory.compute.key_pairs.limit)} accent="blue" flat />
+									<dl class="border-t border-line pt-2.5">
+										<div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+											<dt class="text-ink-2">{t('usageReport.inventory.keyPairLimit')}</dt>
+											<dd class="tabular-nums text-ink-0">{inventory.compute.key_pairs.limit === -1 ? t('usageReport.forecast.unlimited') : formatValue(inventory.compute.key_pairs.limit)}</dd>
+										</div>
+									</dl>
 								{/if}
 							</section>
 						{/each}
-						{#if objectStorage}
+						{#if $siteConfig.services.swift}
 							<section class="space-y-2.5" aria-label={t('usageReport.resources.objectStorage')}>
 								<SectionLabel>{t('usageReport.resources.objectStorage')}</SectionLabel>
-								<div class="grid gap-px overflow-hidden rounded-lg border border-line bg-line">
-									<StatTile label={t('usageReport.resources.container')} value={objectStorage.container_count.toLocaleString(intlLocale())} accent="blue" flat />
-									<StatTile label={t('usageReport.resources.object')} value={objectStorage.object_count.toLocaleString(intlLocale())} accent="cyan" flat />
-									<StatTile label={t('usageReport.resources.usage')} value={objectStorage.bytes_used > 0 ? formatSize(objectStorage.bytes_used) : `${formatValue(0)} B`} accent="violet" flat />
-								</div>
+								{#if objectStorage}
+								<dl class="divide-y divide-line border-t border-line">
+									<div class="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><dt class="text-ink-2">{t('usageReport.resources.container')}</dt><dd class="tabular-nums text-ink-0">{objectStorage.container_count.toLocaleString(intlLocale())}</dd></div>
+									<div class="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><dt class="text-ink-2">{t('usageReport.resources.object')}</dt><dd class="tabular-nums text-ink-0">{objectStorage.object_count.toLocaleString(intlLocale())}</dd></div>
+									<div class="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"><dt class="text-ink-2">{t('usageReport.resources.usage')}</dt><dd class="tabular-nums text-ink-0">{objectStorage.bytes_used > 0 ? formatSize(objectStorage.bytes_used) : `${formatValue(0)} B`}</dd></div>
+								</dl>
+								{:else}
+									<p class="text-sm text-ink-2">{optionalUsageUnavailable('object_storage')}</p>
+								{/if}
 							</section>
 						{/if}
-						{#if database}
+						{#if $siteConfig.services.trove}
 							<section class="space-y-2.5" aria-label={t('usageReport.resources.database')}>
 								<SectionLabel>{t('usageReport.resources.database')}</SectionLabel>
-								<div class="overflow-hidden rounded-lg border border-line">
-									<StatTile label={t('usageReport.resources.dbInstance')} value={formatValue(database.instances_count)} accent="emerald" flat />
-								</div>
+								<dl class="border-t border-line pt-2.5">
+									<div class="flex flex-wrap items-baseline justify-between gap-2 text-sm"><dt class="text-ink-2">{t('usageReport.resources.dbInstance')}</dt><dd class="tabular-nums text-ink-0">{database?.instances_count == null ? optionalUsageUnavailable('database') : formatValue(database.instances_count)}</dd></div>
+								</dl>
 							</section>
 						{/if}
 					</div>
@@ -726,45 +813,18 @@
 		<!-- LLM 채팅 사용량 (빌트인) -->
 		{#if chatUsage?.found}
 			<Card padding="lg">
-				<SectionHeader title={t('usageReport.chat.title')} meta={t('usageReport.chat.meta')} />
-				<div class="grid grid-cols-2 lg:grid-cols-3 gap-3.5 mt-4">
-					<StatTile
-						label={t('usageReport.chat.monthTokens')}
-						value={(chatUsage.month_prompt_tokens + chatUsage.month_completion_tokens).toLocaleString(intlLocale())}
-						accent="blue"
-					>
-						{#snippet icon()}
-							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-							</svg>
-						{/snippet}
-					</StatTile>
-					<StatTile label={t('usageReport.chat.inputTokens')} value={chatUsage.month_prompt_tokens.toLocaleString(intlLocale())} accent="blue" />
-					<StatTile label={t('usageReport.chat.outputTokens')} value={chatUsage.month_completion_tokens.toLocaleString(intlLocale())} accent="cyan" />
-					<StatTile
-						label={t('usageReport.chat.monthCredits')}
-						value={chatUsage.month_credited_cost.toLocaleString(intlLocale())}
-						accent="violet"
-					>
-						{#snippet icon()}
-							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<circle cx="12" cy="12" r="10"/>
-							</svg>
-						{/snippet}
-					</StatTile>
-					<StatTile
-						label={t('usageReport.chat.monthRequests')}
-						value={formatValue(chatUsage.month_request_count)}
-						accent="cyan"
-					>
-						{#snippet icon()}
-							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-							</svg>
-						{/snippet}
-					</StatTile>
-					<StatTile label={t('usageReport.chat.monthQuota')} value={t('usageReport.chat.quotaValue', { used: chatUsage.quota_used.toLocaleString(intlLocale()), max: chatUsage.quota_max.toLocaleString(intlLocale()) })} accent="amber" />
+				<div class="flex flex-wrap items-baseline gap-2">
+					<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.chat.title')}</h2>
+					<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.chat.meta')}</span>
 				</div>
+				<dl class="mt-4 divide-y divide-line border-t border-line">
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthTokens')}</dt><dd class="tabular-nums text-ink-0">{(chatUsage.month_prompt_tokens + chatUsage.month_completion_tokens).toLocaleString(intlLocale())}</dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.inputTokens')}</dt><dd class="tabular-nums text-ink-0">{chatUsage.month_prompt_tokens.toLocaleString(intlLocale())}</dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.outputTokens')}</dt><dd class="tabular-nums text-ink-0">{chatUsage.month_completion_tokens.toLocaleString(intlLocale())}</dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthCredits')}</dt><dd class="tabular-nums text-ink-0">{chatUsage.month_credited_cost.toLocaleString(intlLocale())}</dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthRequests')}</dt><dd class="tabular-nums text-ink-0">{formatValue(chatUsage.month_request_count)}</dd></div>
+					<div class="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm"><dt class="text-ink-2">{t('usageReport.chat.monthQuota')}</dt><dd class="tabular-nums text-ink-0">{t('usageReport.chat.quotaValue', { used: chatUsage.quota_used.toLocaleString(intlLocale()), max: chatUsage.quota_max.toLocaleString(intlLocale()) })}</dd></div>
+				</dl>
 			</Card>
 		{/if}
 	{:else}

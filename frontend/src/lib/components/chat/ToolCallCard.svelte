@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/chat-panel';
+	import { t as commonText } from '$lib/i18n/ns/common';
+	import { untrack } from 'svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { downloadChatAsset } from '$lib/api/chatAttachments';
 	import { formatToolArgs, type ToolActivityItem } from '$lib/api/chatToolActivity';
 	import { taskLabelForTool } from '$lib/api/chatTaskLabels';
@@ -8,14 +11,17 @@
 
 	interface Props {
 		item: ToolActivityItem;
+		animate?: boolean;
 	}
-	let { item }: Props = $props();
+	let { item, animate = true }: Props = $props();
 
 	let open = $state(false);
+	let sawRunning = $state(untrack(() => item.running));
+	$effect(() => { if (item.running) sawRunning = true; });
 	const argsText = $derived(formatToolArgs(item.args));
-	const hasDetail = $derived(Boolean(argsText) || Boolean(item.result) || Boolean(item.errorCode) || Boolean(item.files?.length));
+	const hasDetail = $derived(Boolean(argsText) || Boolean(item.result) || Boolean(item.errorCode) || Boolean(item.files?.length) || Boolean(item.progress?.length));
 	const taskName = $derived(taskLabelForTool(item.name));
-	const statusLabel = $derived(item.running ? t('toolCall.running') : item.status === 'failed' ? t('toolCall.failed') : t('toolCall.completed'));
+	const statusLabel = $derived(item.running ? t('toolCall.running') : item.status === 'unknown' ? commonText('quota.unknown') : item.status === 'failed' ? t('toolCall.failed') : t('toolCall.completed'));
 	const durationLabel = $derived(
 		item.durationMs == null
 			? null
@@ -63,11 +69,13 @@
 		aria-expanded={open}
 	>
 		{#if item.running}
-			<span class="spinner" aria-hidden="true"></span>
+			<LoadingState variant="control" label="" aria-hidden="true" />
+		{:else if item.status === 'failed'}
+			<svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" /></svg>
+		{:else if item.status === 'unknown'}
+			<svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M9 12h6" /></svg>
 		{:else}
-			<svg class="ic" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
-				<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5 2.5-2.5z" stroke-linejoin="round" />
-			</svg>
+			<svg class="ic" class:motion-pop={animate && sawRunning} viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
 		{/if}
 		<span class="tool-name">{taskName}</span>
 		<span class="tool-status">{statusLabel}</span>
@@ -81,8 +89,16 @@
 		{/if}
 	</button>
 
+	{#if item.progress?.length}
+		<p class="progress-text" role={item.running ? 'status' : undefined}>{item.progress[item.progress.length - 1]}</p>
+	{/if}
 	{#if open && hasDetail}
 		<div class="tool-detail">
+			{#if item.progress?.length}
+				<ol class="detail-pre">
+					{#each item.progress as text, index (index)}<li>{text}</li>{/each}
+				</ol>
+			{/if}
 			{#if argsText}
 				<div class="detail-block">
 					<div class="detail-label">{t('toolCall.input')}</div>
@@ -107,9 +123,13 @@
 								onclick={() => downloadFile(file)}
 								aria-label={t('toolCall.downloadFile', { name: file.name })}
 							>
-								<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-									<path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" stroke-linecap="round" stroke-linejoin="round" />
-								</svg>
+								{#if downloadingAssetId === file.assetId}
+									<LoadingState variant="inline" label={t('toolCall.downloading')} />
+								{:else}
+									<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+										<path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" stroke-linecap="round" stroke-linejoin="round" />
+									</svg>
+								{/if}
 								<span class="file-name">{file.name}</span>
 								<span class="file-size">{formatBytes(file.sizeBytes)}</span>
 							</button>
@@ -128,18 +148,20 @@
 </div>
 
 <style>
+	.progress-text { margin: 0; padding: 0.25rem 0.6rem 0.6rem; color: var(--color-ink-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 	.tool-card {
-		border: 1px solid var(--color-line);
-		border-radius: 0.6rem;
-		background: var(--color-surface-sunken);
-		overflow: hidden;
+		min-inline-size: 0;
+		overflow-wrap: anywhere;
 		font-size: 0.76rem;
 	}
 	.tool-head {
+		position: relative;
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.45rem;
 		width: 100%;
+		min-block-size: var(--control-touch-height);
 		padding: 0.45rem 0.6rem;
 		background: transparent;
 		border: none;
@@ -151,7 +173,7 @@
 		cursor: default;
 	}
 	.tool-head:not(:disabled):hover {
-		background: var(--color-surface-raised);
+		background: var(--color-surface-sunken);
 	}
 	.ic {
 		flex-shrink: 0;
@@ -167,20 +189,25 @@
 	}
 	.tool-duration {
 		color: var(--color-ink-2);
-		font-size: 0.66rem;
+		font-size: 0.6875rem;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
-	.tool-card.failed .tool-status {
-		color: var(--color-state-danger);
+	.tool-card.failed .tool-status,
+	.tool-card.failed .ic {
+		color: var(--color-state-danger-text);
 	}
 	.chevron {
 		margin-left: auto;
 		color: var(--color-ink-2);
 		transition: transform 0.15s;
+		flex-shrink: 0;
 	}
 	.chevron.open {
 		transform: rotate(180deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.chevron { transition: none; }
 	}
 	.tool-detail {
 		border-top: 1px solid var(--color-line);
@@ -190,7 +217,7 @@
 		gap: 0.5rem;
 	}
 	.detail-label {
-		font-size: 0.66rem;
+		font-size: 0.6875rem;
 		text-transform: uppercase;
 		letter-spacing: 0.03em;
 		color: var(--color-ink-2);
@@ -258,21 +285,7 @@
 		background: color-mix(in oklab, var(--color-state-danger) 9%, var(--color-surface-base));
 		color: var(--color-state-danger);
 		font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-		font-size: 0.68rem;
+		font-size: 0.6875rem;
 		overflow-wrap: anywhere;
-	}
-	.spinner {
-		flex-shrink: 0;
-		width: 0.8rem;
-		height: 0.8rem;
-		border-radius: 50%;
-		border: 2px solid var(--color-line-2);
-		border-top-color: var(--color-accent);
-		animation: spin 0.8s linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { page } from '$app/stores';
@@ -11,6 +13,8 @@
 	import RouterGatewaySection from '$lib/components/dashboard/routers/id/RouterGatewaySection.svelte';
 	import RouterInterfacesSection from '$lib/components/dashboard/routers/id/RouterInterfacesSection.svelte';
 	import { toast } from '$lib/stores/toast';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 
 	const id = $derived($page.params.id);
 
@@ -114,14 +118,20 @@
 			saving = false;
 		}
 	}
+	provideTableViewVisibility(() => !error && !loading && router?.id === id);
 </script>
 
-<div class="max-w-4xl mx-auto px-4 py-8 text-ink-1">
-	{#if loading}
-		<div class="text-ink-2">{t('router.loading')}</div>
-	{:else if error}
+<!-- loading은 첫 조회에만 켜지므로 섹션 진입은 최초 도착에서만 재생된다. -->
+<PageShell class="motion-stagger text-ink-1">
+	{#if error}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{error}</div>
-	{:else if router}
+	{/if}
+	{#if loading && !router}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('router.header.title') })} />
+	{/if}
+	{#if router}
+	{#key `${$auth.projectId ?? ''}:${router.id}`}
+	<div hidden={Boolean(error) || loading}>
 		<RouterDetailHeader
 			{router}
 			{saving}
@@ -144,5 +154,7 @@
 			onAdd={addInterface}
 			onRemove={removeInterface}
 		/>
+	</div>
+	{/key}
 	{/if}
-</div>
+</PageShell>
