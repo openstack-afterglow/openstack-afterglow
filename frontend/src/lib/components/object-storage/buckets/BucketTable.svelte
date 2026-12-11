@@ -1,5 +1,7 @@
 <script lang="ts">
  import { untrack } from 'svelte';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+ import type { Snippet } from 'svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
@@ -19,6 +21,7 @@
 
 	let {
 		containers,
+		placeholder,
 		deletingId,
 		refreshing,
 		onDelete,
@@ -27,6 +30,7 @@
 		tourDeleteKey = null,
 	}: {
 		containers: SwiftContainer[];
+		placeholder?: Snippet;
 		deletingId: string | null;
 		refreshing: boolean;
 		onDelete: (container: SwiftContainer) => Promise<void>;
@@ -54,11 +58,19 @@
  }));
 </script>
 
+{#snippet tableState()}
+	{#if placeholder}
+		{@render placeholder()}
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <RegexSearch id={searchId} bind:value={search} />
 <TableViewControls {view} />
-{#if containers.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>
  {#snippet cards()}
+  {#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
   {#each view.rows as c (`${c.project_id ?? ''}/${c.name}`)}
    <CompactResourceCard>
     <a href="/admin/object-storage/{encodeURIComponent(c.name)}{c.project_id ? `?project_id=${encodeURIComponent(c.project_id)}` : ''}" class="text-sm font-medium break-all">{c.name}</a>
@@ -80,6 +92,9 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if view.rows.length === 0}
+				<TablePlaceholderRow colspan={5}>{@render tableState()}</TablePlaceholderRow>
+			{/if}
 			{#each view.rows as c (`${c.project_id ?? ''}/${c.name}`)}
 				{@const entrance = arrivals.next(`${c.project_id ?? ''}/${c.name}`)}
 				<BucketRow container={c} {deletingId} {onDelete} {canDelete} {entrance} deleteTour={deleteTour(c)} />

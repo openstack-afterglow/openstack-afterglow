@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
@@ -38,21 +40,27 @@
 	const view = createTableView({ rows: () => s.services, columns: () => viewColumns, search: () => tableState.search, state: tableState.state });
 </script>
 
+{#snippet workloadPlaceholder()}
+	{#if loading}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="surface" label={t('services.loading')} /></div>
+	{:else if loadError}
+		<div class="mt-4 text-sm text-red-400">{loadError}</div>
+	{:else if s.services.length === 0}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6">{t('services.empty')}</div>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 	<SectionHeader title="Service" meta={t('services.count', { count: s.services.length })} />
 	<RegexSearch id="cluster-services-search" bind:value={tableState.search} />
 	<TableViewControls view={view} />
 
-	{#if loading}
-		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="section" label={t('services.loading')} /></div>
-	{:else if loadError}
-		<div class="mt-4 text-sm text-red-400">{loadError}</div>
-	{:else if s.services.length === 0}
-		<div class="mt-4 text-sm text-ink-2 text-center py-6">{t('services.empty')}</div>
-	{/if}
-	{#if !loading && !loadError}
   <ResponsiveTable>
    {#snippet cards()}
+    {#if loading || !!loadError || view.rows.length === 0}<div class="col-span-full">{@render workloadPlaceholder()}</div>{/if}
+    {#if !loading && !loadError}
     {#each view.rows as svc (svc.name)}
      {@const actioning = s.workloadActioning === `${s.selectedNamespace}:svc:${svc.name}`}
      <CompactResourceCard>
@@ -63,6 +71,7 @@
       {#snippet actions()}<button onclick={() => s.removeSvc(svc.name)} disabled={!$k3sPermissions.workloads || !!s.workloadActioning} class="px-2 py-1 rounded text-xs bg-surface-sunken text-state-danger-text disabled:opacity-40">{#if actioning}<LoadingState variant="control" label={t('services.deleting')} />{:else}{t('services.delete')}{/if}</button>{/snippet}
      </CompactResourceCard>
     {/each}
+    {/if}
    {/snippet}
 		<div class="mt-4 overflow-x-auto">
 			<table class="w-full text-xs">
@@ -77,6 +86,10 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if loading || !!loadError || view.rows.length === 0}
+						<TablePlaceholderRow colspan={6}>{@render workloadPlaceholder()}</TablePlaceholderRow>
+					{/if}
+					{#if !loading && !loadError}
 					{#each view.rows as svc}
 						{@const actioning = s.workloadActioning === `${s.selectedNamespace}:svc:${svc.name}`}
 						<tr class="border-b border-line/50 hover:bg-surface-sunken/30 transition-colors">
@@ -98,9 +111,9 @@
 							</td>
 						</tr>
 					{/each}
+					{/if}
 				</tbody>
 			</table>
 		</div>
   </ResponsiveTable>
-	{/if}
 </div>

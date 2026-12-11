@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/network-resources';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { SubnetDetail } from '$lib/types/networks';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -44,6 +45,14 @@
 		}
 	}
 </script>
+
+{#snippet tableState()}
+	{#if subnets.length === 0}
+		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
+	{:else}
+		<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 <div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
 	<div class="flex items-center justify-between mb-4">
@@ -115,10 +124,9 @@
 	{/if}
 
 	<TableViewControls {view} class={subnets.length ? 'lg:hidden' : ''} />
-	{#if subnets.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
-	{#if subnets.length > 0}
 		<ResponsiveTable>
 			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
 				{#each view.rows as subnet (subnet.id)}
 					<CompactResourceCard>
 						<p class="font-medium">{subnet.name || '-'}</p><p class="font-mono">{subnet.cidr}</p>
@@ -136,6 +144,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={4}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
 				{#each view.rows as subnet (subnet.id)}
 					<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={subnet}>
 						<td class="py-2 pr-6 text-ink-2">{subnet.name || '-'}</td>
@@ -153,7 +164,4 @@
 			</tbody>
 		</table>
 		</ResponsiveTable>
-	{:else}
-		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
-	{/if}
 </div>

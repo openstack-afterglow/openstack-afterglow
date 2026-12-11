@@ -1,5 +1,6 @@
 <script lang="ts">
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
  import { untrack } from 'svelte';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
@@ -60,6 +61,18 @@
  const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => accessRules, columns: () => columns, search: () => search, searchable: row => [row.id, row.access_to, row.access_level, row.state].map(value => String(value ?? ''))});
 </script>
 
+{#snippet accessPlaceholder()}
+	{#if accessLoading && accessRules.length === 0}
+		<div class="flex justify-center py-4"><LoadingState variant="surface" label={t('accessRules.loading')} /></div>
+	{:else if accessError}
+		<div role="alert" class="text-red-400 text-sm py-4">{accessError}</div>
+	{:else if accessRules.length === 0}
+		<p class="text-ink-2 text-sm text-center py-4">{t('accessRules.empty')}</p>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
 	<div class="flex items-center justify-between mb-4">
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide">{t('accessRules.title', { type: shareProto === 'NFS' ? 'IP' : 'CephX' })}</h2>
@@ -109,16 +122,13 @@
 
 <RegexSearch id={searchId} bind:value={search} />
 <TableViewControls {view} class={accessRules.length === 0 ? '' : 'lg:hidden'} />
-{#if !accessLoading && accessRules.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
-	{#if accessLoading}
-		<div class="flex justify-center py-4"><LoadingState variant="section" label={t('accessRules.loading')} /></div>
-	{:else if accessError}
+	{#if accessLoading && accessRules.length > 0}<LoadingState variant="inline" label={t('accessRules.loading')} />{/if}
+	{#if accessError && view.rows.length > 0}
 		<div role="alert" class="text-red-400 text-sm py-4">{accessError}</div>
-	{:else if accessRules.length === 0}
-		<p class="text-ink-2 text-sm text-center py-4">{t('accessRules.empty')}</p>
-	{:else}
+	{/if}
 		<ResponsiveTable>
 			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render accessPlaceholder()}</div>{/if}
 				{#each view.rows as rule (rule.id)}
 					<CompactResourceCard>
 						<div class="flex items-center gap-2"><strong class="min-w-0 flex-1 font-mono break-all">{rule.access_to ?? '-'}</strong><StatusChip status={rule.state || 'unknown'} class="text-xs" /></div>
@@ -143,6 +153,9 @@
 					</tr>
 				</thead>
 				<tbody class="motion-stagger">
+					{#if view.rows.length === 0}
+						<TablePlaceholderRow colspan={5}>{@render accessPlaceholder()}</TablePlaceholderRow>
+					{/if}
 					{#each view.rows as rule (rule.id)}
 						<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={rule}>
 							<td class="py-2 pr-4 font-mono text-xs text-ink-2">{rule.access_to ?? '-'}</td>
@@ -182,5 +195,4 @@
 			</table>
 		</div>
 		</ResponsiveTable>
-	{/if}
 </div>

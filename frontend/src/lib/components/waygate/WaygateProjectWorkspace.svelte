@@ -17,6 +17,7 @@
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
  import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -1311,6 +1312,22 @@
 	}) : null);
 </script>
 
+{#snippet serverState()}
+	{#if error}
+		<Alert tone="danger" class="mb-4">{error}</Alert>
+	{:else if loading && !servers.length}
+		<LoadingState variant="surface" />
+	{:else if !servers.length}
+		<div class="text-center py-20 text-[var(--color-ink-3)]">
+			<div class="text-5xl mb-4">{t('project.empty.icon')}</div>
+			<div class="text-lg">{t('project.empty.servers')}</div>
+			<p class="text-sm text-[var(--color-ink-3)] mt-2">{t('project.empty.serversHelp')}</p>
+		</div>
+	{:else}<p class="text-sm text-ink-2" role="status">{commonText('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+
 <FormModal
 	bind:open={showCreateModal}
 	title={t('project.server.createTitle')}
@@ -1360,27 +1377,17 @@
 		</Alert>
 	{/if}
 
-	{#if error}
+	{#if error && serverView.rows.length}
 		<Alert tone="danger" class="mb-4">{error}</Alert>
 	{/if}
 
 	<div data-tour="waygate-list">
 	<RegexSearch id="waygate-server-regex" bind:value={display.servers.search} />
 	<TableViewControls view={serverView} class={servers.length ? 'lg:hidden' : ''} />
-	{#if !loading && servers.length && !serverView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
 	<div data-tour={!loading && !error ? 'waygate-ready' : undefined}>
-	{#if loading}
-		<LoadingState variant="surface" />
-	{:else if servers.length === 0 && !error}
-		<div class="text-center py-20 text-[var(--color-ink-3)]">
-			<div class="text-5xl mb-4">{t('project.empty.icon')}</div>
-			<div class="text-lg">{t('project.empty.servers')}</div>
-			<p class="text-sm text-[var(--color-ink-3)] mt-2">{t('project.empty.serversHelp')}</p>
-		</div>
-	{:else if servers.length > 0}
   <ResponsiveTable>
    {#snippet cards()}
-    {#if can.deleteGateway}<div class="responsive-card-toolbar"><SelectionToolbar label={t('project.server.label')} ariaLabel={t('project.selection.all')} checked={allSelected} indeterminate={indeterminate} selectedCount={selectedCount} disabled={busy || selectableIds.size === 0} onToggle={() => { if (isCurrent() && can.deleteGateway) selection.toggleAll(selectableIds); }} /></div>{/if}
+    {#if can.deleteGateway && servers.length}<div class="responsive-card-toolbar"><SelectionToolbar label={t('project.server.label')} ariaLabel={t('project.selection.all')} checked={allSelected} indeterminate={indeterminate} selectedCount={selectedCount} disabled={busy || selectableIds.size === 0} onToggle={() => { if (isCurrent() && can.deleteGateway) selection.toggleAll(selectableIds); }} /></div>{/if}
     {#each serverView.rows as server (server.id)}
      <CompactResourceCard selected={selection.has(server.id)}>
       <div class="flex items-start gap-2">{#if can.deleteGateway}<SelectionCheckbox checked={selection.has(server.id)} disabled={busy} ariaLabel={t('project.selection.server', { name: server.name })} onclick={() => { if (isCurrent() && can.deleteGateway) selection.toggle(server.id); }} />{/if}<button onclick={() => openPanel(server.id)} class="min-w-0 break-all text-left font-medium">{server.name}</button><StatusChip status={server.status} /></div>
@@ -1389,6 +1396,7 @@
       {#snippet actions()}{#if can.deleteGateway}<button onclick={() => deleteServer(server)} class="text-xs text-[var(--color-state-danger)]">{t('project.actions.delete')}</button>{/if}{/snippet}
      </CompactResourceCard>
     {/each}
+    {#if !serverView.rows.length}{@render serverState()}{/if}
    {/snippet}
 		<TableShell>
 			<table>
@@ -1413,6 +1421,7 @@
 					</tr>
 				</thead>
 				<tbody class="motion-stagger">
+					{#if !serverView.rows.length}<TablePlaceholderRow colspan={serverView.columns.length + 1}>{@render serverState()}</TablePlaceholderRow>{/if}
 					{#each serverView.rows as server (server.id)}
 						<tr class="resource-selection-surface cursor-pointer" data-selected={selection.has(server.id)} onclick={() => openPanel(server.id)} in:rowEnter out:rowExit use:rowChanged={server}>
 							<td class="text-[var(--color-ink-0)]">
@@ -1445,7 +1454,6 @@
 			</table>
 		</TableShell>
   </ResponsiveTable>
-	{/if}
 	</div>
 	</div>
 </div>

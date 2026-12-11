@@ -40,7 +40,7 @@ describe('mounted user usage view ownership', () => {
 		const onClose = vi.fn();
 		const { rerender } = render(UserUsageDetailModal, { open: true, user: userA, onClose });
 		const ui = () => within(screen.getByRole('region', { name: t(section) }));
-		await waitFor(() => expect(ui().getByRole('table')).toBeTruthy());
+		await ui().findByText('model-a');
 		const filterLabel = commonT('table.filterColumn', { column: t('model') });
 		await fireEvent.click(ui().getByRole('button', { name: filterLabel }));
 		const popup = screen.getByRole('dialog', { name: filterLabel });
@@ -70,6 +70,13 @@ describe('mounted user usage view ownership', () => {
 		const onClose = vi.fn();
 		const { rerender } = render(UserUsageDetailModal, { open: true, user: userA, onClose });
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+		for (const section of ['modelUsage', 'ledger'] as const) {
+			const table = within(screen.getByRole('region', { name: t(section) })).getByRole('table') as HTMLTableElement;
+			expect(table.rows[0].parentElement?.tagName).toBe('THEAD');
+			const [placeholder] = table.tBodies[0].rows;
+			expect(placeholder.cells[0].colSpan).toBe(table.rows[0].cells.length);
+			expect(within(placeholder).getByRole('status')).toBeTruthy();
+		}
 		await rerender({ open: false, user: null, onClose });
 		await rerender({ open: true, user: userB, onClose });
 		await screen.findAllByText('model-b');

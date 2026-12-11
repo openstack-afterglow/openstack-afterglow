@@ -4,6 +4,7 @@
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -37,17 +38,20 @@
 	const visibleEndpoints = $derived(view.rows);
 </script>
 
+{#snippet placeholder()}
+	{#if loading && endpoints.length === 0}
+		<LoadingState variant="surface" />
+	{:else if endpoints.length === 0}
+		<EmptyState headline={emptyMessage} />
+	{:else}
+		<EmptyState headline={t('services.endpoints.noMatches')} description={t('services.list.adjustFilters')} />
+	{/if}
+{/snippet}
+
 <div>
 	<RegexSearch id="{id}-search" bind:value={search} placeholder={t('services.endpoints.searchPlaceholder')} />
 	<TableViewControls {view} />
 
-	{#if loading && endpoints.length === 0}
-		<LoadingState variant="section" />
-	{:else if endpoints.length === 0}
-		<EmptyState headline={emptyMessage} />
-	{:else if visibleEndpoints.length === 0}
-		<EmptyState headline={t('services.endpoints.noMatches')} description={t('services.list.adjustFilters')} />
-	{/if}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each visibleEndpoints as endpoint (endpoint.service_id)}
@@ -65,6 +69,8 @@
 							</dl>
 						{/snippet}
 					</CompactResourceCard>
+				{:else}
+					{@render placeholder()}
 				{/each}
 			{/snippet}
 		<TableShell density="compact">
@@ -91,6 +97,8 @@
 								</div>
 							</td>
 						</tr>
+					{:else}
+						<TablePlaceholderRow colspan={endpointFields.length}>{@render placeholder()}</TablePlaceholderRow>
 					{/each}
 				</tbody>
 			</table>

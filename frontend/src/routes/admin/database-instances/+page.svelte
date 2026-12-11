@@ -3,6 +3,7 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
@@ -149,6 +150,13 @@
 
 <DbCreatePanel bind:open={showCreatePanel} onCreated={load} />
 
+{#snippet inventoryState()}
+	{#if loadError}<Alert tone="danger" title={tr('instances.loadFailed')}>{loadError}</Alert>
+	{:else if loading}<LoadingState variant="surface" />
+	{:else}<div class="text-ink-2 text-sm">{instances.length ? tc('table.noMatches') : tr('instances.empty')}</div>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={tr('breadcrumbs.admin')} title={tr('instances.title')}>
 		{#snippet actions()}
@@ -167,17 +175,8 @@
 		<RegexSearch id="admin-database-instances-search" bind:value={search} label={tc('table.search')} />
 		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
-	{#if loadError}
-		<Alert tone="danger" title={tr('instances.loadFailed')}>
-			{loadError}
-		</Alert>
-	{/if}
+	{#if loadError && view.rows.length}{@render inventoryState()}{/if}
 
-	{#if loading}
-		<LoadingState variant="surface" />
-	{:else if view.rows.length === 0 && !loadError}
-		<div class="text-ink-2 text-sm">{instances.length ? tc('table.noMatches') : tr('instances.empty')}</div>
-	{:else if view.rows.length > 0}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as inst (inst.id)}
@@ -188,6 +187,7 @@
 						{#snippet details()}<div class="space-y-2 break-all text-xs text-ink-2"><p class="font-mono">{inst.id}</p><p>{tr('labels.created')}: {inst.created_at?.slice(0, 10) ?? '-'}</p></div>{/snippet}
 					</CompactResourceCard>
 				{/each}
+				{#if !view.rows.length}{@render inventoryState()}{/if}
 			{/snippet}
 		<div class="overflow-x-auto">
 			<table class="w-full text-sm">
@@ -204,6 +204,7 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if !view.rows.length}<TablePlaceholderRow colspan={8}>{@render inventoryState()}</TablePlaceholderRow>{/if}
 					{#each view.rows as inst (inst.id)}
 						<tr class="border-b border-line/50 hover:bg-surface-sunken/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={inst}>
 							<td class="py-3 px-4">
@@ -235,6 +236,5 @@
 			</table>
 		</div>
 		</ResponsiveTable>
-	{/if}
 
 </PageShell>

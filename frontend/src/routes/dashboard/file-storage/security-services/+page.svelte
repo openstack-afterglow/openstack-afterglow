@@ -211,6 +211,18 @@
  }));
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+				<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('security.title') })} />
+	{:else if error}
+	<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if services.length === 0}
+	<p role="status" class="py-4 text-sm text-ink-2">{t('securityTable.empty')}</p>
+	{:else}
+	<p role="status" class="py-4 text-sm text-ink-2">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 {#if !enabled}
 	<PageShell><BetaFeatureGate title={t('security.beta')} /></PageShell>
 {:else}
@@ -227,14 +239,8 @@
  <RegexSearch id="SecurityServiceTable-search" bind:value={search} />
  <TableViewControls {view} class={loading ? '' : 'lg:hidden'} />
  
-		{#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
-		{#if loading}
-			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('security.title') })} />
-		{:else}
-			{#if !error && services.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{t('securityTable.empty')}</p>
-			{:else if services.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
-			<SecurityServiceTable services={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onAttachClick={openAttachModal} onDelete={deleteService} />
+		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+			<SecurityServiceTable placeholder={listPlaceholder} services={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onAttachClick={openAttachModal} onDelete={deleteService} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('security.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
-		{/if}
 	</PageShell>
 {/if}

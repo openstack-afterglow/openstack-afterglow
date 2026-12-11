@@ -3,6 +3,7 @@
 	import { t } from '$lib/i18n/ns/admin-system';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
@@ -206,6 +207,19 @@
 	</div>
 </FormModal>
 
+{#snippet quotaState()}
+	{#if error}
+<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if loading}
+		<LoadingState variant="surface" />
+	{:else}
+		<div class="text-center py-16 text-ink-2" data-tour="admin-key-manager-ready">
+			<div class="text-4xl mb-3">📊</div>
+			<p class="text-sm">{quotas.length ? tc('table.noMatches') : t('secrets.empty')}</p>
+		</div>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<div data-tour="admin-key-manager-header">
 	<PageHeader breadcrumb={t('secrets.breadcrumb')} title={t('secrets.title')}>
@@ -222,22 +236,14 @@
 	</PageHeader>
 	</div>
 
-	{#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+	{#if error && view.rows.length}{@render quotaState()}{/if}
 
 	<div data-tour="admin-key-manager-table">
 	<div class="mb-4 space-y-3">
 		<RegexSearch id="admin-secrets-search" bind:value={search} label={tc('table.search')} />
 		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
-	{#if loading}
-		<LoadingState variant="surface" />
-	{:else if view.rows.length === 0}
-		<div class="text-center py-16 text-ink-2" data-tour="admin-key-manager-ready">
-			<div class="text-4xl mb-3">📊</div>
-			<p class="text-sm">{quotas.length ? tc('table.noMatches') : t('secrets.empty')}</p>
-		</div>
-	{:else}
-		<div data-tour="admin-key-manager-ready">
+		<div data-tour={view.rows.length ? 'admin-key-manager-ready' : undefined}>
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as q, index (q.project_id)}
@@ -260,6 +266,7 @@
 						{/snippet}
 					</CompactResourceCard>
 				{/each}
+				{#if !view.rows.length}{@render quotaState()}{/if}
 			{/snippet}
 			<div class="overflow-x-auto">
 			<table class="w-full text-sm">
@@ -273,6 +280,7 @@
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
+					{#if !view.rows.length}<TablePlaceholderRow colspan={5}>{@render quotaState()}</TablePlaceholderRow>{/if}
 					{#each view.rows as q, index (q.project_id)}
 						<tr class="hover:bg-surface-sunken/30" in:rowEnter out:rowExit use:rowChanged={q}>
 							<td class="py-3 pr-4 font-mono text-xs text-ink-2">{q.project_id}</td>
@@ -294,7 +302,6 @@
 			</div>
 		</ResponsiveTable>
 		</div>
-	{/if}
 	</div>
 </PageShell>
 {/if}

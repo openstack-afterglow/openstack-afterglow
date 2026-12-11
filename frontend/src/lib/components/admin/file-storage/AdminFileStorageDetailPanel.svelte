@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { untrack } from 'svelte';
@@ -397,15 +398,22 @@
 		<section class="bg-surface-base border border-line rounded-lg p-5">
 			<div class="flex items-center justify-between gap-3 mb-4">
 				<h3 class="text-sm font-semibold text-ink-0">{t('fileDetail.accessRules')}</h3>
-				{#if accessLoading}<LoadingState variant="inline" label={t('fileDetail.loading')} />{/if}
+				{#if accessLoading && accessView.rows.length}<LoadingState variant="inline" label={t('fileDetail.loading')} />{/if}
 			</div>
-			{#if accessError}
-				<div class="bg-red-900/30 border border-red-800 text-red-300 rounded px-3 py-2 text-sm mb-3">{accessError}</div>
-			{/if}
+			{#snippet accessState()}
+				{#if accessError}
+					<div class="bg-red-900/30 border border-red-800 text-red-300 rounded px-3 py-2 text-sm mb-3">{accessError}</div>
+				{:else if accessLoading}
+					<LoadingState variant="surface" label={t('fileDetail.loading')} />
+				{:else}
+					<div class="text-sm text-ink-2">{t('fileDetail.noAccessRules')}</div>
+				{/if}
+			{/snippet}
 			<RegexSearch id="admin-share-access-search" bind:value={accessSearch} />
 			<TableViewControls view={accessView} />
 				<ResponsiveTable>
 					{#snippet cards()}
+						{#if accessError || accessView.rows.length === 0}{@render accessState()}{/if}
 						{#each accessView.rows as rule (rule.id)}
 							<CompactResourceCard>
 								<div class="flex items-start justify-between gap-2"><h4 class="break-all font-mono text-sm text-ink-0">{rule.access_to}</h4><StatusChip status={rule.state} /></div><p class="text-xs text-ink-2">{rule.access_type ?? '-'} · {rule.access_level}</p>
@@ -421,6 +429,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							{#if accessError || accessView.rows.length === 0}
+								<TablePlaceholderRow colspan={accessView.columns.length}>{@render accessState()}</TablePlaceholderRow>
+							{/if}
 							{#each accessView.rows as rule (rule.id)}
 								<tr class="border-b border-line/50 last:border-0" in:rowEnter out:rowExit use:rowChanged={rule}>
 									<td class="py-2 pr-4 font-mono text-ink-1">{rule.access_to}</td>
@@ -441,9 +452,6 @@
 					</table>
 				</div>
 				</ResponsiveTable>
-			{#if accessView.rows.length === 0 && !accessLoading && !accessError}
-				<div class="text-sm text-ink-2">{t('fileDetail.noAccessRules')}</div>
-			{/if}
 		</section>
 
 		<section class="bg-surface-base border border-line rounded-lg p-5">

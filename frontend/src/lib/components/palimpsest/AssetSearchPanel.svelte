@@ -23,6 +23,7 @@
   import FormModal from '$lib/components/ui/FormModal.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
   import UsageScheduleFields from '$lib/components/instance/UsageScheduleFields.svelte';
   import { t as usageText } from '$lib/i18n/ns/usage-schedule';
@@ -184,6 +185,15 @@
   function previous(source: AssetSource, offset: number) { void assets.load(source, Math.max(0, offset - 20)); }
 </script>
 
+{#snippet hubState()}
+  {#if assets.errors.hub}{@render failure('hub')}
+  {:else if assets.busy.hub && !assets.hub}<LoadingState variant="surface" />
+  {:else if assets.hub?.items.length}<p class="text-sm text-ink-2" role="status">{commonText('table.noMatches')}</p>
+  {:else if assets.hub}{@render empty(assets.hub.has_more)}
+  {/if}
+{/snippet}
+
+
 <section class="space-y-6 min-w-0" aria-label={t('heading')}>
   <div class="flex justify-end"><Button variant="secondary" disabled={!allowed} onclick={() => assets.search(assets.query)}>{commonText('autoRefresh.refresh')}</Button></div>
   <RegexSearch id="asset-loaded-regex" bind:value={localSearch} />
@@ -196,16 +206,12 @@
     <section class="space-y-3" aria-labelledby="asset-shared-heading">
       <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 id="asset-shared-heading" class="text-sm font-semibold">{t('source.hub')}</h3><p class="text-xs text-ink-2">{t('source.hubHelp')}</p></div>
       <TableViewControls view={hubView} class={assets.hub?.items.length ? 'lg:hidden' : ''} />
-      {#if assets.hub?.items.length && !hubView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
-      {#if assets.errors.hub}{@render failure('hub')}{:else if assets.busy.hub && !assets.hub}<LoadingState variant="section" />
-      {:else if assets.hub}
-        {#if assets.busy.hub}<LoadingState variant="inline" />{/if}
-        {#if !assets.hub.items.length}{@render empty(assets.hub.has_more)}{:else}
-          <ResponsiveTable>{#snippet cards()}{#each hubView.rows as asset (asset.id)}<CompactResourceCard><h4 class="text-sm font-medium break-words">{asset.name}</h4><p class="text-xs text-ink-2">{asset.arch ?? t('unknown')} · {bytes(asset.size_bytes)}</p><p class="text-xs">{asset.chain_complete ? t('dependencies.ready') : t('dependencies.incomplete')}</p>{#snippet details()}<p class="text-xs">{t(`visibility.${asset.visibility}`)} · {asset.ubuntu_base ?? t('unknown')}</p>{/snippet}{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => selectHub(asset)}>{t('use')}</Button>{/snippet}</CompactResourceCard>{/each}{/snippet}
-            <TableShell><table><thead><tr>{#each hubView.columns as column (column.key)}<TableColumnHeader view={hubView} columnKey={column.key} />{/each}<th>{t('actions')}</th></tr></thead><tbody>{#each hubView.rows as asset (asset.id)}<tr><td><span class="font-medium">{asset.name}</span><p class="text-xs text-ink-2">{asset.ubuntu_base ?? t('unknown')}</p></td><td>{asset.arch ?? t('unknown')}</td><td>{t(`visibility.${asset.visibility}`)}</td><td>{bytes(asset.size_bytes)}</td><td><Button variant="secondary" size="sm" onclick={() => selectHub(asset)}>{t('use')}</Button></td></tr>{/each}</tbody></table></TableShell>
+      {#if assets.errors.hub && hubView.rows.length}{@render failure('hub')}{/if}
+      {#if assets.busy.hub && assets.hub?.items.length}<LoadingState variant="inline" />{/if}
+          <ResponsiveTable>{#snippet cards()}{#if !hubView.rows.length}{@render hubState()}{/if}{#each hubView.rows as asset (asset.id)}<CompactResourceCard><h4 class="text-sm font-medium break-words">{asset.name}</h4><p class="text-xs text-ink-2">{asset.arch ?? t('unknown')} · {bytes(asset.size_bytes)}</p><p class="text-xs">{asset.chain_complete ? t('dependencies.ready') : t('dependencies.incomplete')}</p>{#snippet details()}<p class="text-xs">{t(`visibility.${asset.visibility}`)} · {asset.ubuntu_base ?? t('unknown')}</p>{/snippet}{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => selectHub(asset)}>{t('use')}</Button>{/snippet}</CompactResourceCard>{/each}{/snippet}
+            <TableShell><table><thead><tr>{#each hubView.columns as column (column.key)}<TableColumnHeader view={hubView} columnKey={column.key} />{/each}<th>{t('actions')}</th></tr></thead><tbody>{#if !hubView.rows.length}<TablePlaceholderRow colspan={hubView.columns.length + 1}>{@render hubState()}</TablePlaceholderRow>{/if}{#each hubView.rows as asset (asset.id)}<tr><td><span class="font-medium">{asset.name}</span><p class="text-xs text-ink-2">{asset.ubuntu_base ?? t('unknown')}</p></td><td>{asset.arch ?? t('unknown')}</td><td>{t(`visibility.${asset.visibility}`)}</td><td>{bytes(asset.size_bytes)}</td><td><Button variant="secondary" size="sm" onclick={() => selectHub(asset)}>{t('use')}</Button></td></tr>{/each}</tbody></table></TableShell>
           </ResponsiveTable>
-        {/if}{@render paging('hub', assets.hub.offset, assets.hub.next_offset, assets.hub.items.length)}
-      {/if}
+      {#if assets.hub && !assets.errors.hub}{@render paging('hub', assets.hub.offset, assets.hub.next_offset, assets.hub.items.length)}{/if}
     </section>
     <section class="space-y-3" aria-labelledby="asset-packages-heading">
       <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 id="asset-packages-heading" class="text-sm font-semibold">{t('source.packages')}</h3><p class="text-xs text-ink-2">{t('source.packagesHelp')}</p></div>

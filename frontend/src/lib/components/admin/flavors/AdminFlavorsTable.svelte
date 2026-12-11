@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import { t as poolText } from '$lib/i18n/ns/compute-pools';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -25,6 +27,7 @@
 		onManage,
 		onDelete,
 		tourDeleteId = null,
+		placeholder,
 	}: {
 		flavors: Flavor[];
 		view: ReturnType<typeof createTableView<Flavor>>;
@@ -36,6 +39,7 @@
 		onManage: (f: Flavor) => void;
 		onDelete: (id: string) => Promise<void>;
 		tourDeleteId?: string | null;
+		placeholder?: Snippet;
 	} = $props();
 
 	let currentPage = $state(0);
@@ -66,6 +70,7 @@
 <TableViewControls {view} />
 <ResponsiveTable>
 	{#snippet cards()}
+		{@render placeholder?.()}
 		{#each pagedFlavors as f (f.id)}
 			<CompactResourceCard>
 				<div class="flex flex-wrap items-start justify-between gap-2"><h3 class="break-all font-medium text-ink-0">{f.display_name ?? f.name}</h3><Pill tone="neutral" size="xs">{f.is_public ? t('flavors.visibility.public') : t('flavors.visibility.private')}</Pill>{#if f.gpu_count === null || f.is_gpu === null}<Pill tone="neutral" size="xs">GPU · {poolText('unknown')}</Pill>{:else if f.is_gpu}<Pill tone="accent" size="xs">GPU ×{f.gpu_count}</Pill>{/if}</div>
@@ -87,6 +92,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if placeholder}
+					<TablePlaceholderRow colspan={view.columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>
+				{/if}
 				{#each pagedFlavors as f (f.id)}
 					<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/50 transition-colors" in:rowEnter out:rowExit use:rowChanged={f}>
 						<td class="py-2 pr-4">

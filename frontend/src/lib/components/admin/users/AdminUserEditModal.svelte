@@ -10,6 +10,8 @@
   import Button from '$lib/components/ui/Button.svelte';
   import Pill from '$lib/components/ui/Pill.svelte';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+  import { t as tc } from '$lib/i18n/ns/common';
   import type { User } from '$lib/types/common';
   import { get } from 'svelte/store';
   import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
@@ -290,6 +292,21 @@
   ] });
 </script>
 
+{#snippet sessionsFailure()}
+  <Alert>{sessionsError}</Alert>
+  <Button variant="secondary" size="sm" class="mt-2" onclick={() => { if (scope) void loadUserSessions(scope); }}>{t('userEdit.retrySessions')}</Button>
+{/snippet}
+
+{#snippet sessionsPlaceholder()}
+  {#if loadingSessions && !sessions.length}
+    <LoadingState variant="surface" label={t('userEdit.loading')} />
+  {:else if sessionsError}
+    {@render sessionsFailure()}
+  {:else}
+    <p class="px-4 py-3 text-xs text-ink-2">{sessions.length ? tc('table.noMatches') : t('userEdit.noSessions')}</p>
+  {/if}
+{/snippet}
+
 {#snippet passwordHint(text: string)}<span class="text-ink-2">{text}</span>{/snippet}
 
 {#if user}
@@ -380,12 +397,8 @@
             {/if}
           </div>
           <RegexSearch id={`${viewUid}-sessions`} bind:value={sessionsSearch} /><TableViewControls view={sessionsView} />
-          {#if loadingSessions}
-            <LoadingState variant="inline" label={t('userEdit.loading')} />
-          {:else if sessionsError}
-            <Alert>{sessionsError}</Alert>
-            <Button variant="secondary" size="sm" class="mt-2" onclick={() => { if (scope) void loadUserSessions(scope); }}>{t('userEdit.retrySessions')}</Button>
-          {:else if sessions.length > 0}
+          {#if loadingSessions && sessions.length}<LoadingState variant="inline" label={t('userEdit.loading')} />{/if}
+          {#if sessionsError && sessionsView.rows.length}{@render sessionsFailure()}{/if}
             <ResponsiveTable>
               {#snippet cards()}
                 {#each sessionsView.rows as sess (sess.jti)}
@@ -393,6 +406,8 @@
                     <div class="flex flex-wrap items-center justify-between gap-2"><strong class="break-words text-sm">{deviceLabel(sess)}</strong><Pill tone={sess.blacklisted ? 'danger' : 'success'}>{sess.blacklisted ? t('userEdit.blocked') : t('userEdit.enabled')}</Pill></div>
                     <dl class="space-y-1 text-xs"><div><dt class="text-ink-2">{t('userEdit.originIp')}</dt><dd class="break-all font-mono">{sess.origin_ip || '—'}</dd></div><div><dt class="text-ink-2">{t('userEdit.lastUsed')}</dt><dd>{formatSessionTime(sess.last_seen)}</dd></div></dl>
                   </CompactResourceCard>
+                {:else}
+                  {@render sessionsPlaceholder()}
                 {/each}
               {/snippet}
             <div class="overflow-x-auto">
@@ -419,14 +434,13 @@
                         {/if}
                       </td>
                     </tr>
+                  {:else}
+                    <TablePlaceholderRow colspan={4}>{@render sessionsPlaceholder()}</TablePlaceholderRow>
                   {/each}
                 </tbody>
               </table>
             </div>
             </ResponsiveTable>
-          {:else}
-            <p class="text-xs text-ink-2">{t('userEdit.noSessions')}</p>
-          {/if}
         </section>
       </div>
 

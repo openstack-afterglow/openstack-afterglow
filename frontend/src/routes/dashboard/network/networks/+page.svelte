@@ -300,6 +300,18 @@
   });
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+	    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
+	{:else if error}
+	<Alert tone="danger">{error}</Alert>
+	{:else if networks.length === 0 && floatingIps.length === 0}
+	    <EmptyState headline={t('networks.empty')} description={t('networks.emptyDescription')} />
+	{:else if networks.length > 0}
+	<EmptyState headline={t('list.noMatches')} />
+	{/if}
+{/snippet}
+
 <NetworkCreateModal bind:open={showModal} {creating} error={createError} onCreate={createNetwork} />
 
 <PageShell class="bulk-selection-page space-y-4">
@@ -325,33 +337,29 @@
   </ResourceToolbar>
   <TableViewControls {view} class={networks.length && !loading ? 'lg:hidden' : ''} />
 
-  {#if error}<Alert tone="danger">{error}</Alert>{/if}
+  {#if error && !loading && visibleNetworks.length > 0}<Alert tone="danger">{error}</Alert>{/if}
 
   <div data-tour="networks-list">
-  {#if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
-  {:else if networks.length === 0 && floatingIps.length === 0 && !error}
-    <EmptyState headline={t('networks.empty')} description={t('networks.emptyDescription')} />
-  {:else}
     <div class="flex flex-col gap-4">
-      {#if filteredNetworks.length === 0 && networks.length > 0}<EmptyState headline={t('list.noMatches')} />{/if}
       <NetworksTableCard
         {view}
-        networks={visibleNetworks} {defaultNetworkId} {deleting} {settingDefault}
+        placeholder={loading || error || networks.length > 0 || floatingIps.length === 0 ? listPlaceholder : undefined}
+        networks={loading ? [] : visibleNetworks} {defaultNetworkId} {deleting} {settingDefault}
         selectedIds={selection.ids}
         selectableIds={visibleSelectableIds}
-        selectionDisabled={busy}
+        selectionDisabled={loading || busy}
         onToggleSelect={(id) => toggleSelect('networks', id)}
         onToggleAll={() => toggleAll('networks')}
         onOpenPanel={openNetworkPanel} onSetDefault={setAsDefault} onDelete={deleteNetwork}
         highlightId={lastCreated}
       />
+      {#if !loading && (networks.length > 0 || floatingIps.length > 0 || error)}
       <div class="flex flex-wrap items-end justify-between gap-3">
         <Field label={t('list.pageSize')} for="user-networks-page-size"><SelectInput id="user-networks-page-size" bind:value={() => String(pageSize), (value) => pageSize = Number(value)}>{#each [20, 50, 100] as size}<option value={size}>{size}</option>{/each}</SelectInput></Field>
         <Pagination class="!mt-0" page={displayPage} totalPages={pageCount} hasPrev={displayPage > 1} hasNext={displayPage < pageCount} onPrev={() => displayPage--} onNext={() => displayPage++} />
       </div>
+      {/if}
     </div>
-  {/if}
   </div>
   <section class="space-y-3">
     <RegexSearch id="network-floating-search" bind:value={floatingSearch} label={t('floatingIpCard.title')} />

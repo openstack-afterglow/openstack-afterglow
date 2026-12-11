@@ -20,7 +20,7 @@ afterEach(cleanup);
 
 
 function tableColumn(column: number): string[] {
-	return screen.getAllByRole('row').slice(1).map((row) => {
+	return screen.getAllByRole('row').slice(1).filter(row => !row.matches('.table-placeholder-row')).map((row) => {
 		const cell = within(row).getAllByRole('cell')[column];
 		return cell.textContent?.trim() ?? '';
 	});
@@ -52,6 +52,9 @@ describe('NetworkAgentTable', () => {
 		await setColumnValues(t('services.columns.adminState'), []);
 		expect(tableColumn(2)).toEqual([]);
 		expect(screen.getAllByRole('columnheader')).toHaveLength(7);
+		const placeholder = screen.getAllByRole('row')[1];
+		expect(within(placeholder).getByRole('cell').getAttribute('colspan')).toBe('7');
+		expect(within(placeholder).getByText(t('services.network.noMatches'))).toBeTruthy();
 	});
 
 	it('cycles natural host sorting ascending, descending and incoming order', async () => {

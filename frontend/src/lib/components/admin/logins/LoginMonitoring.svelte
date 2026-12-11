@@ -3,6 +3,8 @@
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+  import { t as tc } from '$lib/i18n/ns/common';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { auth, authReady, projectSwitching } from '$lib/stores/auth';
@@ -48,6 +50,25 @@
 	const observationView0 = createObservationView(() => (ctrl.data?.history.events ?? []), () => ([{ key: 'time', label: t('timestamp'), value: row => row.at }, { key: 'action', label: t('action'), value: row => `${row.resource_type} ${row.action}` }, { key: 'status', label: t('status'), value: row => row.status }, { key: 'project', label: t('project'), value: row => row.project_id }, { key: 'method', label: t('method'), value: row => row.auth_method }]));
 </script>
 
+{#snippet loadFailure(error: string)}
+  <Alert>{errorMessage(error)}<Button variant="ghost" onclick={ctrl.load}>{t('retry')}</Button></Alert>
+{/snippet}
+
+{#snippet historyPlaceholder()}
+  {#if ctrl.loading && !ctrl.data?.history.events?.length}
+    <LoadingState variant="surface" label={t('loading')} />
+  {:else}
+    {#if ctrl.error}{@render loadFailure(ctrl.error)}{/if}
+    {#if ctrl.data?.history.state === 'unavailable'}<Alert class="mb-4">{t('historyUnavailable')}</Alert>{/if}
+    {#if ctrl.data?.history.state === 'partial'}<Alert tone="warning" class="mb-4">{t('historyPartial')}</Alert>{/if}
+    {#if ctrl.data?.history.events?.length}
+      <p class="px-4 py-3 text-sm text-ink-2" role="status">{tc('table.noMatches')}</p>
+    {:else if ctrl.data?.history.events?.length === 0}
+      <p class="px-4 py-3 text-sm text-ink-2">{t('emptyEvents')}</p>
+    {/if}
+  {/if}
+{/snippet}
+
 <PageShell>
   <PageHeader title={t('title')} breadcrumb={t('breadcrumb')}>
     {#snippet actions()}<Button variant="secondary" disabled={!ctrl.allowed || ctrl.loading || !ctrl.selectedUser} onclick={ctrl.load}>{t('refresh')}</Button>{/snippet}
@@ -72,15 +93,17 @@
     </div>
     {#if ctrl.directoryError}<Alert class="mt-3">{errorMessage(ctrl.directoryError)}<Button variant="ghost" onclick={() => ctrl.loadUsers(!!ctrl.nextMarker)}>{t('retry')}</Button></Alert>{/if}
   </Card>
-  {#if ctrl.loading}<LoadingState variant={ctrl.data ? 'inline' : 'surface'} label={t('loading')} />{/if}
-  {#if ctrl.error}<Alert>{errorMessage(ctrl.error)}<Button variant="ghost" onclick={ctrl.load}>{t('retry')}</Button></Alert>{/if}
+  {#if ctrl.loading && ctrl.data?.history.events?.length}<LoadingState variant="inline" label={t('loading')} />{/if}
+  {#if ctrl.error && (!ctrl.allowed || !ctrl.selectedUser || observationView0.view.rows.length)}{@render loadFailure(ctrl.error)}{/if}
   {#if ctrl.allowed && ctrl.data}
     {@const data = ctrl.data}
     <p class="text-sm font-medium break-all">{data.user.name} · {data.user.id}</p>
     <p class="text-xs text-ink-2 mb-4">{t('snapshot', { at: date(data.as_of) })}</p>
     <Alert tone="warning" class="mb-4">{t('failuresNotice')}</Alert>
-    {#if data.history.state === 'unavailable'}<Alert class="mb-4">{t('historyUnavailable')}</Alert>{/if}
-    {#if data.history.state === 'partial'}<Alert tone="warning" class="mb-4">{t('historyPartial')}</Alert>{/if}
+    {#if observationView0.view.rows.length}
+      {#if data.history.state === 'unavailable'}<Alert class="mb-4">{t('historyUnavailable')}</Alert>{/if}
+      {#if data.history.state === 'partial'}<Alert tone="warning" class="mb-4">{t('historyPartial')}</Alert>{/if}
+    {/if}
     <dl class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
       {#each [{ label: t('successes'), value: data.history.login_successes }, { label: t('failures'), value: data.history.failure_history === 'not_collected' && data.history.recorded_login_failures === 0 ? null : data.history.recorded_login_failures }, { label: t('validSessions'), value: data.sessions.valid_count }, { label: t('observed'), value: data.sessions.observed_recent_count }] as stat}
         <Card surface="base"><dt class="text-xs text-ink-2">{stat.label}</dt><dd class="text-xl font-semibold tabular-nums mt-2">{number(stat.value)}</dd></Card>
@@ -109,10 +132,11 @@
         {/each}
       </div>
     </section>
+  {/if}
+  {#if ctrl.allowed && (ctrl.data || (ctrl.selectedUser && (ctrl.loading || ctrl.error)))}
     <section class="mt-6 space-y-3" aria-label={t('recent')}>
       <h2 class="text-sm font-semibold">{t('recent')}</h2><p class="text-sm text-ink-2">{t('recentNotice')}</p>
-      {#if data.history.events?.length === 0}<p class="text-sm text-ink-2">{t('emptyEvents')}</p>{/if}
-        <ObservationTable model={observationView0} loaded>
+        <ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
         {#snippet cards()}
@@ -123,10 +147,13 @@
               <p>{t('status')}: {event.status === 'success' ? t('success') : event.status === 'failed' ? t('failed') : event.status === 'started' ? t('startedStatus') : event.status}</p>
               {#snippet details()}<dl class="space-y-2"><div><dt>{t('project')}</dt><dd class="font-mono break-all">{event.project_id}</dd></div><div><dt>{t('method')}</dt><dd>{event.auth_method === 'password' ? t('password') : event.auth_method === 'federated' ? t('federated') : t('unknown')}</dd></div></dl>{/snippet}
             </CompactResourceCard>
+          {:else}
+            {@render historyPlaceholder()}
           {/each}
         {/snippet}
         <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="action" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="project" /><TableColumnHeader view={tableView} columnKey="method" /></tr></thead><tbody>
         {#each tableView.rows as event}<tr><td class="tabular-nums">{date(event.at)}</td><td>{event.resource_type} · {event.action}</td><td>{event.status === 'success' ? t('success') : event.status === 'failed' ? t('failed') : event.status === 'started' ? t('startedStatus') : event.status}</td><td class="font-mono">{event.project_id}</td><td>{event.auth_method === 'password' ? t('password') : event.auth_method === 'federated' ? t('federated') : t('unknown')}</td></tr>{/each}
+        {#if !tableView.rows.length}<TablePlaceholderRow colspan={5}>{@render historyPlaceholder()}</TablePlaceholderRow>{/if}
       </tbody></table></TableShell></ResponsiveTable>
 {/snippet}
 </ObservationTable>

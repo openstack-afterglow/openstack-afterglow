@@ -63,6 +63,7 @@ describe('Object bulk selection', () => {
 	it('derives object-tree select-all from visible rows and replaces hidden selections', async () => {
 		render(ObjectTreeSelectionHarness, { initialSelected: ['beta'], filterText: 'alpha' });
 
+		await screen.findByRole('checkbox', { name: 'alpha 선택' });
 		const selectAll = await screen.findByRole('checkbox', { name: '표시된 오브젝트 전체 선택' });
 		expect((selectAll as HTMLInputElement).checked).toBe(false);
 		expect((selectAll as HTMLInputElement).indeterminate).toBe(false);

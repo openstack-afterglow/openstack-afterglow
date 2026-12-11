@@ -147,7 +147,10 @@ describe('database detail table conditions', () => {
 		expect(within(screen.getByRole('table')).queryByText('weekly-secondary')).toBeNull();
 		expect(screen.getByRole('table').querySelector('th[aria-sort="descending"]')).toBeTruthy();
 		await fireEvent.input(backupSearch, { target: { value: '[' } });
-		expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(1);
+		const invalid = within(screen.getByRole('table'));
+		expect(invalid.getAllByRole('row')).toHaveLength(2);
+		expect(invalid.queryByText('daily-primary')).toBeNull();
+		expect(invalid.getByText(common('table.noMatches'))).toBeTruthy();
 		expect(screen.getByText(common('table.regexError'))).toBeTruthy();
 		await fireEvent.input(backupSearch, { target: { value: '^daily' } });
 		expect(within(screen.getByRole('table')).getByText('daily-primary')).toBeTruthy();

@@ -4,6 +4,8 @@
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as commonT } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/admin-system';
 	import { t as events } from '$lib/i18n/ns/admin-ops';
 	import { untrack } from 'svelte';
@@ -201,17 +203,22 @@
 	</div>
 
 	<!-- 테이블 -->
-	{#if loading}
-		<LoadingState variant="table" columns={5} label={t('activity.loading')} />
-	{:else if loadError}
-		<Alert tone="danger">{loadError}</Alert>
-	{:else if logs.length === 0}
-		<div class="text-ink-2 text-sm py-8 text-center">{t('activity.empty')}</div>
-	{/if}
-		<ObservationTable model={observationView0} loaded>
+	{#snippet listState(filtered: boolean)}
+		{#if loadError}
+			<Alert tone="danger">{loadError}</Alert>
+		{:else if (loading || refreshing) && logs.length === 0}
+			<LoadingState variant="surface" label={t('activity.loading')} />
+		{:else if logs.length === 0}
+			<div class="text-ink-2 text-sm py-8 text-center">{t('activity.empty')}</div>
+		{:else if filtered}
+			<p class="text-sm text-ink-2" role="status">{commonT('table.noMatches')}</p>
+		{/if}
+	{/snippet}
+	<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 			{#snippet cards()}
+				{@render listState(tableView.rows.length === 0)}
 				{#each tableView.rows as log (log.id)}
 					{#snippet errorAction()}
 						<button onclick={() => expandedId = expandedId === log.id ? null : log.id} aria-expanded={expandedId === log.id} class="text-xs text-ink-2 underline">{expandedId === log.id ? t('activity.close') : t('activity.details')}</button>
@@ -251,6 +258,9 @@
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
+					{#if loadError || tableView.rows.length === 0}
+						<TablePlaceholderRow colspan={showUser ? 5 : 4}>{@render listState(tableView.rows.length === 0)}</TablePlaceholderRow>
+					{/if}
 					{#each tableView.rows as log (log.id)}
 						<tr class="hover:bg-surface-sunken/40 transition-colors" in:rowEnter out:rowExit use:rowChanged={log}>
 							<td class="px-4 py-3 text-ink-2 whitespace-nowrap" title={log.created_at}>

@@ -3,6 +3,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
@@ -140,6 +141,21 @@
 	});
 </script>
 
+{#snippet inventoryState()}
+	{#if error}
+		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if loading && !loadbalancers.length}
+		<LoadingState variant="surface" label={t('loadbalancersPage.loading')} />
+	{:else if !loadbalancers.length}
+		<div class="text-center py-20 text-ink-2 bg-surface-base/20 border border-line/50 rounded-lg">
+			<div class="text-5xl mb-4">{t('loadbalancersPage.emptyIcon')}</div>
+			<p class="text-lg">{t('loadbalancersPage.empty')}</p>
+		</div>
+	{:else}
+		<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <PageShell class="bulk-selection-page">
 	<PageHeader breadcrumb={t('loadbalancersPage.breadcrumb')} title={t('loadbalancersPage.title')}>
 		{#snippet actions()}
@@ -155,21 +171,7 @@
 
 	<RegexSearch id="loadbalancer-search" bind:value={search} />
 	<TableViewControls {view} />
-	{#if loadbalancers.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-	{#if error}
-		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">
-			{error}
-		</div>
-	{/if}
-
-	{#if loading && loadbalancers.length === 0}
-		<LoadingState variant="surface" label={t('loadbalancersPage.loading')} />
-	{:else if !error && loadbalancers.length === 0}
-		<div class="text-center py-20 text-ink-2 bg-surface-base/20 border border-line/50 rounded-lg">
-			<div class="text-5xl mb-4">{t('loadbalancersPage.emptyIcon')}</div>
-			<p class="text-lg">{t('loadbalancersPage.empty')}</p>
-		</div>
-	{/if}
+	{#if error && view.rows.length}{@render inventoryState()}{/if}
 		<div class="flex justify-end mb-3">
 			<SelectionToolbar
 				label={t('loadbalancersPage.title')}
@@ -192,6 +194,7 @@
 						{#snippet details()}<div class="space-y-2 break-all font-mono text-xs text-ink-2"><p>{lb.id}</p><p>{lb.project_id ?? '—'}</p>{#if isProtected}<p>{t('loadbalancersPage.selection.protected')}</p>{/if}</div>{/snippet}
 					</CompactResourceCard>
 				{/each}
+					{#if !view.rows.length}{@render inventoryState()}{/if}
 				<p class="col-span-full text-xs text-ink-2">{t('loadbalancersPage.summary.total', { count: loadbalancers.length })}</p>
 			{/snippet}
 		<div class="overflow-x-auto bg-surface-base/20 border border-line/50 rounded-lg p-5">
@@ -204,6 +207,7 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if !view.rows.length}<TablePlaceholderRow colspan={columns.length + 2}>{@render inventoryState()}</TablePlaceholderRow>{/if}
 					{#each view.rows as lb (lb.id)}
 						{@const isProtected = isDroverLoadBalancer(lb)}
 						<tr class="resource-selection-surface border-b border-line/30 text-xs transition-colors hover:bg-surface-sunken/10" data-selected={selection.has(lb.id)}>

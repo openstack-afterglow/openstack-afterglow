@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, CompactResourceCard, Pill, ResponsiveTable, TableShell } from '$lib/components/ui';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t } from '$lib/i18n/ns/gpu-resident';
@@ -49,6 +50,14 @@
 	}
 </script>
 
+{#snippet tableState()}
+	{#if loading && residents.length === 0}
+		<LoadingState variant="surface" />
+	{:else}
+		<p class="text-sm text-ink-2">{tr('resident.empty')}</p>
+	{/if}
+{/snippet}
+
 {#snippet instanceName(resident: ResidentInstance)}
 	<a class="break-words font-medium text-accent underline underline-offset-2" href={detailHref(resident)}>{resident.name}</a>
 {/snippet}
@@ -68,13 +77,9 @@
 	</div>
 {/snippet}
 
-{#if loading && residents.length === 0}
-	<LoadingState variant="section" />
-{:else if residents.length === 0}
-	<p class="text-sm text-ink-2">{tr('resident.empty')}</p>
-{:else}
 	<ResponsiveTable embedded>
 		{#snippet cards()}
+			{#if residents.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
 			{#each rows as row (row.resident.resident_id)}
 				<CompactResourceCard>
 					<div class="flex flex-wrap items-start justify-between gap-2">
@@ -111,6 +116,9 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if residents.length === 0}
+						<TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+					{/if}
 					{#each rows as row (row.resident.resident_id)}
 						<tr>
 							<th scope="row">{@render instanceName(row.resident)}</th>
@@ -127,4 +135,3 @@
 			</table>
 		</TableShell>
 	</ResponsiveTable>
-{/if}

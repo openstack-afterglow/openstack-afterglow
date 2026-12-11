@@ -123,6 +123,15 @@
 	onMount(load);
 </script>
 
+{#snippet listPlaceholder()}
+	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
+	{:else if loading}
+		<LoadingState variant="surface" />
+	{:else if containers.length === 0}
+		<div class="text-ink-2 text-sm">{partial ? t('buckets.adminPage.partialEmpty') : t('buckets.adminPage.empty')}</div>
+	{/if}
+{/snippet}
+
 <BucketCreateModal bind:open={showModal} onCreate={createContainer} />
 
 <PageShell>
@@ -175,13 +184,8 @@
 		</details>
 	{/if}
 
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{:else if loading}
-		<LoadingState variant="surface" />
-	{:else if containers.length === 0}
-		<div class="text-ink-2 text-sm">{partial ? t('buckets.adminPage.partialEmpty') : t('buckets.adminPage.empty')}</div>
-	{/if}
-	<BucketTable {containers} arrivals={bucketArrivals} deletingId={deleting} {refreshing} {canDelete} onDelete={deleteContainer} tourDeleteKey={createdBucketKey} />
+	{#if inventoryError && containers.length > 0}<Alert tone="danger">{inventoryError}</Alert>{/if}
+	<BucketTable placeholder={containers.length === 0 ? listPlaceholder : undefined} {containers} arrivals={bucketArrivals} deletingId={deleting} {refreshing} {canDelete} onDelete={deleteContainer} tourDeleteKey={createdBucketKey} />
 		{#if containers.some((c) => c.is_quarantine)}
 			<QuarantineNotice />
 		{/if}

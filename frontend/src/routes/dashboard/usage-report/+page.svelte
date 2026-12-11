@@ -21,6 +21,7 @@
 	import { getLocale, intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import {
 		Alert,
 		CapacityBar,
@@ -428,6 +429,20 @@
 	const observationView1 = createObservationView(() => (data?.instance_usage ?? []), () => ([{ key: 'instance', label: t('usageReport.resources.instance'), value: row => row.name }, { key: 'flavor', label: t('usageReport.columns.flavor'), value: row => row.flavor }, { key: 'status', label: t('usageReport.columns.status'), value: row => row.state }, { key: 'started', label: t('usageReport.columns.started'), value: row => row.started_at }, { key: 'hours', label: t('usageReport.columns.usageHours'), value: row => row.hours }, { key: 'cpu', label: 'vCPU', value: row => row.vcpus }, { key: 'gpu', label: 'GPU', value: row => row.gpu_count }]));
 </script>
 
+{#snippet usageReportTableState(sourceCount: number)}
+	{#if loading && !data}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usageReport.title') })} />
+	{:else if error}
+		<Alert tone="danger">{error}</Alert>
+	{:else if !data}
+		<EmptyState headline={t('usageReport.empty.title')} description={t('usageReport.empty.description')} />
+	{:else if sourceCount === 0}
+<div class="mt-6 py-6 text-center text-sm text-ink-2">{t('usageReport.noData')}</div>
+	{:else}<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+
 {#snippet amount(text: string)}<span>{text}</span>{/snippet}
 
 {#snippet forecastRow(row: ForecastRow, horizon: number)}
@@ -483,11 +498,8 @@
 		{/snippet}
 	</ResourceToolbar>
 
-	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usageReport.title') })} />
-	{:else if error}
-		<Alert tone="danger">{error}</Alert>
-	{:else if data}
+	{#if error && (sortedFlavors.length || data?.instance_usage.length)}<Alert tone="danger">{error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
+	{#if data && !error}
 		<!-- KPI StatTiles -->
 		<div class="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-3">
 			<StatTile
@@ -594,6 +606,7 @@
 				{t('usageReport.quotaWarning.body', { resources: attention.join(', '), days: formatValue(data.forecast.horizon_days) })}
 			</Alert>
 		{/if}
+	{/if}
 
 		<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
 			<Card padding="lg" class="min-w-0">
@@ -601,12 +614,9 @@
 					<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.flavors.title')}</h2>
 					<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.flavors.count', { count: sortedFlavors.length })}</span>
 				</div>
-				{#if sortedFlavors.length === 0}
-					<div class="mt-6 py-6 text-center text-sm text-ink-2">{t('usageReport.noData')}</div>
-				{:else}
-					<ObservationTable model={observationView0}>
+					<ObservationTable model={observationView0} renderNoMatches={false}>
 {#snippet children(tableView)}
-<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#each tableView.rows as f (f.flavor)}<CompactResourceCard>
+<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#if !tableView.rows.length}{@render usageReportTableState(sortedFlavors.length)}{/if}{#each tableView.rows as f (f.flavor)}<CompactResourceCard>
 						<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-mono">{f.flavor}</h3>{#if f.gpu_count > 0}<Pill tone="accent">{t('usageReport.flavors.gpuCount', { count: formatValue(f.gpu_count) })}</Pill>{/if}</div><p class="text-sm tabular-nums">{t('usageReport.columns.usageHours')}: {formatValue(f.usage_hours, 1)}</p><p class="text-xs">{t('usageReport.columns.vmCount')}: {formatValue(f.instance_count)}</p>
 						{#snippet details()}<p class="text-xs">vCPU: {formatValue(f.vcpus)} · RAM(GB): {formatValue(Math.round(f.ram_mb / 1024))}</p><p class="text-xs">vCPU·h: {formatValue(f.vcpu_hours, 1)}</p>{/snippet}
 					</CompactResourceCard>{/each}{/snippet}
@@ -623,6 +633,7 @@
 								</tr>
 							</thead>
 							<tbody class="motion-stagger">
+								{#if !tableView.rows.length}<TablePlaceholderRow colspan={6}>{@render usageReportTableState(sortedFlavors.length)}</TablePlaceholderRow>{/if}
 								{#each tableView.rows as f (f.flavor)}
 									<tr in:rowEnter out:rowExit use:rowChanged={f}>
 										<td>
@@ -646,8 +657,8 @@
 					</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-				{/if}
 			</Card>
+			{#if data}
 
 			<Card padding="lg" class="flex min-w-0 flex-col gap-4">
 				<div class="flex flex-wrap items-baseline gap-2">
@@ -695,19 +706,17 @@
 					{t('usageReport.forecast.description', { window: formatValue(data.forecast.window_days), horizon: formatValue(data.forecast.horizon_days) })}
 				</p>
 			</Card>
+			{/if}
 		</div>
 
 		<Card padding="lg">
 			<div class="flex flex-wrap items-baseline gap-2">
 				<h2 class="text-[length:var(--type-support)] font-medium uppercase tracking-[0.12em] text-ink-2">{t('usageReport.instances.title')}</h2>
-				<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.instances.top', { count: formatValue(data.instance_usage.length) })}</span>
+				<span class="text-[length:var(--type-support)] text-ink-2">{t('usageReport.instances.top', { count: formatValue(data?.instance_usage.length ?? 0) })}</span>
 			</div>
-			{#if data.instance_usage.length === 0}
-				<div class="mt-6 py-6 text-center text-sm text-ink-2">{t('usageReport.noData')}</div>
-			{:else}
-				<ObservationTable model={observationView1}>
+				<ObservationTable model={observationView1} renderNoMatches={false}>
 {#snippet children(tableView)}
-<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#each tableView.rows as row (row.instance_id)}<CompactResourceCard>
+<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#if !tableView.rows.length}{@render usageReportTableState(data?.instance_usage.length ?? 0)}{/if}{#each tableView.rows as row (row.instance_id)}<CompactResourceCard>
 					<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{row.name || t('usageReport.missingValue')}</h3><StatusChip status={row.state} /></div><p class="text-sm tabular-nums">{t('usageReport.columns.usageHours')}: {formatValue(row.hours, 1)}</p>{#if row.ended_at}<Pill tone="neutral">{t('usageReport.instances.deleted')}</Pill>{/if}
 					{#snippet details()}<p class="text-xs font-mono">{row.instance_id}</p><p class="text-xs">{t('usageReport.columns.flavor')}: {row.flavor}</p><p class="text-xs">{t('usageReport.columns.started')}: {row.started_at ? formatDate(row.started_at) : t('usageReport.missingValue')}</p><p class="text-xs">vCPU: {formatValue(row.vcpus)} · GPU: {row.gpu_count ? formatValue(row.gpu_count) : t('usageReport.missingValue')}</p>{/snippet}
 				</CompactResourceCard>{/each}{/snippet}
@@ -725,6 +734,7 @@
 							</tr>
 						</thead>
 						<tbody class="motion-stagger">
+							{#if !tableView.rows.length}<TablePlaceholderRow colspan={7}>{@render usageReportTableState(data?.instance_usage.length ?? 0)}</TablePlaceholderRow>{/if}
 							{#each tableView.rows as row (row.instance_id)}
 								<tr in:rowEnter out:rowExit use:rowChanged={row}>
 									<td>
@@ -752,8 +762,8 @@
 				</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-			{/if}
 		</Card>
+		{#if data && !error}
 
 		<Card padding="lg">
 			<div class="flex flex-wrap items-baseline gap-2">
@@ -827,7 +837,5 @@
 				</dl>
 			</Card>
 		{/if}
-	{:else}
-		<EmptyState headline={t('usageReport.empty.title')} description={t('usageReport.empty.description')} />
 	{/if}
 </PageShell>

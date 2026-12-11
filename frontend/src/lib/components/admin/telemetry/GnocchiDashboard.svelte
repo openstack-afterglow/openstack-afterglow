@@ -3,6 +3,8 @@
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createObservationView, nativeObservationFilter, type ObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { onMount } from 'svelte';
 	import { Alert, Button, Card, Field, PageHeader, PageShell, SelectInput, TableShell, TextInput } from '$lib/components/ui';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -207,26 +209,68 @@
 	const processingView = createObservationView(() => overview?.processing.data == null ? [] : diagnosticRows(overview.processing.data), () => [{ key: 'field', label: t('gnocchi.field'), value: row => row.path }, { key: 'value', label: t('gnocchi.value'), value: row => typeof row.value === 'string' || typeof row.value === 'number' || typeof row.value === 'boolean' ? row.value : null }]);
 </script>
 
-{#snippet nativeDiagnostics(label: string, section: NativeSection, model: ObservationView<ReturnType<typeof diagnosticRows>[number]>)}
-	{@const rows = section.data === null ? [] : diagnosticRows(section.data)}
+{#snippet noMatches()}
+	<p class="px-4 py-3 text-sm text-ink-2" role="status">{tc('table.noMatches')}</p>
+{/snippet}
+
+{#snippet diagnosticPlaceholder(section: NativeSection | undefined, count: number, retry = false, requireAvailable = false)}
+	{#if section}
+		<NativeStatus status={section.status} error={section.error} />
+		{#if count}{@render noMatches()}
+		{:else}<p class="px-4 py-3 text-sm text-ink-2">{t(section.data === null || (requireAvailable && section.status !== 'available') ? 'gnocchi.noSectionData' : 'gnocchi.emptySection')}</p>{/if}
+	{:else if overviewLoading}
+		<LoadingState variant="surface" label={t('loading')} />
+	{:else if overviewFailure}
+		{#if retry}
+			<NativeStatus status={overviewFailure} />
+			<Button variant="secondary" onclick={loadOverview}>{t('retry')}</Button>
+		{:else}
+			<p class="px-4 py-3 text-sm text-ink-2">{t('gnocchi.noSectionData')}</p>
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet pagePlaceholder(page: NativePage<unknown> | null, loading: boolean)}
+	{#if loading && !page?.items.length}
+		<LoadingState variant="surface" label={t('loading')} />
+	{:else if page}
+		<NativeStatus status={page.status} error={page.error} />
+		{#if page.items.length}{@render noMatches()}
+		{:else}<p class="px-4 py-3 text-sm text-ink-2">{t(page.status === 'available' ? 'gnocchi.emptyPage' : 'gnocchi.unverifiedPage')}</p>{/if}
+	{/if}
+{/snippet}
+
+{#snippet measuresPlaceholder()}
+	{#if measuresLoading && !measures?.measures.length}
+		<LoadingState variant="surface" label={t('loading')} />
+	{:else if measures}
+		<NativeStatus status={measures.status} error={measures.error} />
+		{#if measures.measures.length}{@render noMatches()}
+		{:else}<p class="px-4 py-3 text-sm text-ink-2">{t(measures.status === 'available' && !measures.truncated ? 'gnocchi.noData' : 'gnocchi.noVerifiedSamples')}</p>{/if}
+	{:else}
+		<p class="px-4 py-3 text-sm text-ink-2">{t('gnocchi.pendingMeasures')}</p>
+	{/if}
+{/snippet}
+
+{#snippet nativeDiagnostics(label: string, section: NativeSection | undefined, model: ObservationView<ReturnType<typeof diagnosticRows>[number]>, retry = false)}
+	{@const count = model.sourceCount}
 	<section aria-label={label} class="space-y-3 min-w-0">
 		<h2 class="text-sm font-semibold text-ink-0">{label}</h2>
-		<NativeStatus status={section.status} error={section.error} />
-		{#if section.data === null}
-			<p class="text-sm text-ink-2">{t('gnocchi.noSectionData')}</p>
-		{:else if rows.length === 0}
-			<p class="text-sm text-ink-2">{t('gnocchi.emptySection')}</p>
-		{/if}
-			<ObservationTable {model}>
+		{#if section && model.view.rows.length}<NativeStatus status={section.status} error={section.error} />{/if}
+		<ObservationTable {model} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
-				{#snippet cards()}{#if rows.length > 0}<CompactResourceCard><p class="font-medium">{label}</p><p>{t('gnocchi.field')}: {rows.length.toLocaleString(intlLocale())}</p>{#snippet details()}<dl class="space-y-2">{#each tableView.rows as row}<div><dt class="break-all">{row.path}</dt><dd class="tabular-nums break-all">{raw(row.value)}</dd></div>{/each}</dl>{/snippet}</CompactResourceCard>{/if}{/snippet}
+				{#snippet cards()}
+					{#if tableView.rows.length}<CompactResourceCard><p class="font-medium">{label}</p><p>{t('gnocchi.field')}: {count.toLocaleString(intlLocale())}</p>{#snippet details()}<dl class="space-y-2">{#each tableView.rows as row}<div><dt class="break-all">{row.path}</dt><dd class="tabular-nums break-all">{raw(row.value)}</dd></div>{/each}</dl>{/snippet}</CompactResourceCard>
+					{:else}{@render diagnosticPlaceholder(section, count, retry)}{/if}
+				{/snippet}
 			<!-- Keyboard scroll region: focus is required to pan the nested TableShell. -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 			<div role="region" aria-label={label} tabindex="0" onkeydown={scrollTable}><TableShell density="compact"><table>
 				<caption class="sr-only">{label}</caption>
 				<thead><tr><TableColumnHeader view={tableView} columnKey="field" /><TableColumnHeader view={tableView} columnKey="value" /></tr></thead>
-				<tbody>{#each tableView.rows as row}<tr><th scope="row" class="break-all">{row.path}</th><td class="tabular-nums break-all">{raw(row.value)}</td></tr>{/each}</tbody>
+				<tbody>{#each tableView.rows as row}<tr><th scope="row" class="break-all">{row.path}</th><td class="tabular-nums break-all">{raw(row.value)}</td></tr>
+				{:else}<TablePlaceholderRow colspan={2}>{@render diagnosticPlaceholder(section, count, retry)}</TablePlaceholderRow>{/each}</tbody>
 			</table></TableShell></div>
 			</ResponsiveTable>
 {/snippet}
@@ -246,59 +290,57 @@
 	{:else}
 		<div class="space-y-6">
 			<Alert tone="info">{t('gnocchi.processingHelp')}</Alert>
-			{#if overviewLoading}<LoadingState variant="section" label={t('loading')} />{/if}
-			{#if overviewFailure}<NativeStatus status={overviewFailure} /><Button variant="secondary" onclick={loadOverview}>{t('retry')}</Button>{/if}
+			{#if overviewLoading && overview}<LoadingState variant="inline" label={t('loading')} />{/if}
+			{#if overviewFailure && overview}<NativeStatus status={overviewFailure} /><Button variant="secondary" onclick={loadOverview}>{t('retry')}</Button>{/if}
 			{#if overview}
 				<NativeStatus status={overview.status} error={overview.error} />
 				<p class="text-xs text-ink-2">{t('checkedAt')}: <time datetime={overview.checked_at}>{overview.checked_at}</time></p>
+			{/if}
 				<div class="grid min-w-0 gap-4 lg:grid-cols-2">
-					<Card>{@render nativeDiagnostics(t('gnocchi.capabilities'), overview.capabilities, capabilitiesView)}</Card>
-					<Card>{@render nativeDiagnostics(t('gnocchi.processing'), overview.processing, processingView)}</Card>
+					<Card>{@render nativeDiagnostics(t('gnocchi.capabilities'), overview?.capabilities, capabilitiesView, true)}</Card>
+					<Card>{@render nativeDiagnostics(t('gnocchi.processing'), overview?.processing, processingView)}</Card>
 				</div>
 				<section aria-label={t('gnocchi.archivePolicies')} class="space-y-3">
 					<h2 class="text-sm font-semibold text-ink-0">{t('gnocchi.archivePolicies')}</h2>
-					<NativeStatus status={overview.archive_policies.status} error={overview.archive_policies.error} />
-					{#if overview.archive_policies.data}
-						{@const archivePolicies = overview.archive_policies.data}
-						<ObservationTable model={observationView1}>
+					{#if overview && observationView1.view.rows.length}<NativeStatus status={overview.archive_policies.status} error={overview.archive_policies.error} />{/if}
+					<ObservationTable model={observationView1} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
-							{#snippet cards()}{#each tableView.rows as policy}<CompactResourceCard><p class="font-medium">{policy.name}</p><p>{t('gnocchi.backWindow')}: {raw(policy.back_window)}</p><p>{t('gnocchi.aggregationMethods')}: {policy.aggregation_methods?.join(', ') ?? t('gnocchi.notReported')}</p>{#snippet details()}<p>{t('gnocchi.definition')}</p>{#each policy.definition ?? [] as tier}<div class="tabular-nums">{raw(tier.granularity)} / {raw(tier.points)} / {raw(tier.timespan)}</div>{:else}{t('gnocchi.notReported')}{/each}{/snippet}</CompactResourceCard>{/each}{/snippet}
+							{#snippet cards()}{#each tableView.rows as policy}<CompactResourceCard><p class="font-medium">{policy.name}</p><p>{t('gnocchi.backWindow')}: {raw(policy.back_window)}</p><p>{t('gnocchi.aggregationMethods')}: {policy.aggregation_methods?.join(', ') ?? t('gnocchi.notReported')}</p>{#snippet details()}<p>{t('gnocchi.definition')}</p>{#each policy.definition ?? [] as tier}<div class="tabular-nums">{raw(tier.granularity)} / {raw(tier.points)} / {raw(tier.timespan)}</div>{:else}{t('gnocchi.notReported')}{/each}{/snippet}</CompactResourceCard>
+							{:else}{@render diagnosticPlaceholder(overview?.archive_policies, observationView1.sourceCount, false, true)}{/each}{/snippet}
 						<!-- Keyboard scroll region: focus is required to pan the nested TableShell. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 						<div role="region" aria-label={t('gnocchi.archivePolicies')} tabindex="0" onkeydown={scrollTable}><TableShell density="compact"><table>
 							<caption class="sr-only">{t('gnocchi.archivePolicies')}</caption>
 							<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="window" /><TableColumnHeader view={tableView} columnKey="methods" /><TableColumnHeader view={tableView} columnKey="definition" /></tr></thead>
-							<tbody>{#each tableView.rows as policy}<tr><th scope="row">{policy.name}</th><td>{raw(policy.back_window)}</td><td>{policy.aggregation_methods?.join(', ') ?? t('gnocchi.notReported')}</td><td>{#each policy.definition ?? [] as tier}<div class="tabular-nums">{raw(tier.granularity)} / {raw(tier.points)} / {raw(tier.timespan)}</div>{:else}{t('gnocchi.notReported')}{/each}</td></tr>{/each}</tbody>
+							<tbody>{#each tableView.rows as policy}<tr><th scope="row">{policy.name}</th><td>{raw(policy.back_window)}</td><td>{policy.aggregation_methods?.join(', ') ?? t('gnocchi.notReported')}</td><td>{#each policy.definition ?? [] as tier}<div class="tabular-nums">{raw(tier.granularity)} / {raw(tier.points)} / {raw(tier.timespan)}</div>{:else}{t('gnocchi.notReported')}{/each}</td></tr>
+							{:else}<TablePlaceholderRow colspan={4}>{@render diagnosticPlaceholder(overview?.archive_policies, observationView1.sourceCount, false, true)}</TablePlaceholderRow>{/each}</tbody>
 						</table></TableShell></div>
 						</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-					{/if}
-					{#if !overview.archive_policies.data?.length}<p class="text-sm text-ink-2">{t(overview.archive_policies.status === 'available' && overview.archive_policies.data !== null ? 'gnocchi.emptySection' : 'gnocchi.noSectionData')}</p>{/if}
 				</section>
 				<section aria-label={t('gnocchi.archivePolicyRules')} class="space-y-3">
 					<h2 class="text-sm font-semibold text-ink-0">{t('gnocchi.archivePolicyRules')}</h2>
-					<NativeStatus status={overview.archive_policy_rules.status} error={overview.archive_policy_rules.error} />
-					{#if overview.archive_policy_rules.data}
-						{@const archivePolicyRules = overview.archive_policy_rules.data}
-						<ObservationTable model={observationView2}>
+					{#if overview && observationView2.view.rows.length}<NativeStatus status={overview.archive_policy_rules.status} error={overview.archive_policy_rules.error} />{/if}
+					<ObservationTable model={observationView2} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
-							{#snippet cards()}{#each tableView.rows as rule}<CompactResourceCard><p class="font-medium">{rule.name}</p><p>{t('gnocchi.pattern')}: {raw(rule.metric_pattern)}</p><p>{t('gnocchi.archivePolicy')}: {raw(rule.archive_policy_name)}</p></CompactResourceCard>{/each}{/snippet}
+							{#snippet cards()}{#each tableView.rows as rule}<CompactResourceCard><p class="font-medium">{rule.name}</p><p>{t('gnocchi.pattern')}: {raw(rule.metric_pattern)}</p><p>{t('gnocchi.archivePolicy')}: {raw(rule.archive_policy_name)}</p></CompactResourceCard>
+							{:else}{@render diagnosticPlaceholder(overview?.archive_policy_rules, observationView2.sourceCount, false, true)}{/each}{/snippet}
 						<!-- Keyboard scroll region: focus is required to pan the nested TableShell. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 						<div role="region" aria-label={t('gnocchi.archivePolicyRules')} tabindex="0" onkeydown={scrollTable}><TableShell density="compact"><table>
 							<caption class="sr-only">{t('gnocchi.archivePolicyRules')}</caption>
 							<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="pattern" /><TableColumnHeader view={tableView} columnKey="policy" /></tr></thead>
-							<tbody>{#each tableView.rows as rule}<tr><th scope="row">{rule.name}</th><td>{raw(rule.metric_pattern)}</td><td>{raw(rule.archive_policy_name)}</td></tr>{/each}</tbody>
+							<tbody>{#each tableView.rows as rule}<tr><th scope="row">{rule.name}</th><td>{raw(rule.metric_pattern)}</td><td>{raw(rule.archive_policy_name)}</td></tr>
+							{:else}<TablePlaceholderRow colspan={3}>{@render diagnosticPlaceholder(overview?.archive_policy_rules, observationView2.sourceCount, false, true)}</TablePlaceholderRow>{/each}</tbody>
 						</table></TableShell></div>
 						</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-					{/if}
-					{#if !overview.archive_policy_rules.data?.length}<p class="text-sm text-ink-2">{t(overview.archive_policy_rules.status === 'available' && overview.archive_policy_rules.data !== null ? 'gnocchi.emptySection' : 'gnocchi.noSectionData')}</p>{/if}
 				</section>
+			{#if overview}
 				<section aria-label={t('gnocchi.resourceTypes')} class="space-y-3">
 					<h2 class="text-sm font-semibold text-ink-0">{t('gnocchi.resourceTypes')}</h2>
 					<NativeStatus status={overview.resource_types.status} error={overview.resource_types.error} />
@@ -313,23 +355,24 @@
 				<div class="flex flex-wrap items-end gap-3">
 					<Button variant="secondary" onclick={() => { clearMetric(); void loadResources(); }}>{t('refresh')}</Button>
 				</div>
-				{#if resourcesLoading}<LoadingState variant="section" label={t('loading')} />{/if}
+				{#if resourcesLoading && resources?.items.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 				{#if resources}
-					<NativeStatus status={resources.status} error={resources.error} />
+					{#if observationView3.view.rows.length}<NativeStatus status={resources.status} error={resources.error} />{/if}
 					{#if resources.status === 'available' || (resources.status === 'partial' && resources.items.length > 0)}<p class="text-xs text-ink-2">{t('gnocchi.loadedPage', { page: resourceMarkers.length, count: resources.items.length })}</p>{/if}
-					{#if resources.items.length === 0}<p class="text-sm text-ink-2">{t(resources.status === 'available' ? 'gnocchi.emptyPage' : 'gnocchi.unverifiedPage')}</p>{/if}
 					{#if resources.truncated}<Alert tone="warning">{t('gnocchi.pageTruncated')}</Alert>{/if}
 				{/if}
-						<ObservationTable model={observationView3} loaded>
+						<ObservationTable model={observationView3} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
-							{#snippet cards()}{#each tableView.rows as resource}<CompactResourceCard selected={selectedResource?.id === resource.id}><Button variant="link" ariaPressed={selectedResource?.id === resource.id} onclick={() => selectResource(resource)}>{resource.id}</Button><p>{t('type')}: {raw(resource.type)}</p>{#snippet details()}<dl class="space-y-2"><div><dt>{t('gnocchi.project')}</dt><dd class="font-mono break-all">{raw(resource.project_id)}</dd></div><div><dt>{t('gnocchi.started')}</dt><dd>{raw(resource.started_at)}</dd></div><div><dt>{t('gnocchi.ended')}</dt><dd>{raw(resource.ended_at)}</dd></div></dl>{/snippet}</CompactResourceCard>{/each}{/snippet}
+							{#snippet cards()}{#each tableView.rows as resource}<CompactResourceCard selected={selectedResource?.id === resource.id}><Button variant="link" ariaPressed={selectedResource?.id === resource.id} onclick={() => selectResource(resource)}>{resource.id}</Button><p>{t('type')}: {raw(resource.type)}</p>{#snippet details()}<dl class="space-y-2"><div><dt>{t('gnocchi.project')}</dt><dd class="font-mono break-all">{raw(resource.project_id)}</dd></div><div><dt>{t('gnocchi.started')}</dt><dd>{raw(resource.started_at)}</dd></div><div><dt>{t('gnocchi.ended')}</dt><dd>{raw(resource.ended_at)}</dd></div></dl>{/snippet}</CompactResourceCard>
+							{:else}{@render pagePlaceholder(resources, resourcesLoading)}{/each}{/snippet}
 						<!-- Keyboard scroll region: focus is required to pan the nested TableShell. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 						<div role="region" aria-label={t('gnocchi.resources')} tabindex="0" onkeydown={scrollTable}><TableShell density="compact"><table>
 							<caption class="sr-only">{t('gnocchi.resources')}</caption>
 							<thead><tr><TableColumnHeader view={tableView} columnKey="id" /><TableColumnHeader view={tableView} columnKey="type" /><TableColumnHeader view={tableView} columnKey="project" /><TableColumnHeader view={tableView} columnKey="started" /><TableColumnHeader view={tableView} columnKey="ended" /></tr></thead>
-							<tbody>{#each tableView.rows as resource}<tr data-selected={selectedResource?.id === resource.id}><td><Button variant="link" ariaPressed={selectedResource?.id === resource.id} onclick={() => selectResource(resource)}>{resource.id}</Button></td><td>{raw(resource.type)}</td><td class="font-mono">{raw(resource.project_id)}</td><td>{raw(resource.started_at)}</td><td>{raw(resource.ended_at)}</td></tr>{/each}</tbody>
+							<tbody>{#each tableView.rows as resource}<tr data-selected={selectedResource?.id === resource.id}><td><Button variant="link" ariaPressed={selectedResource?.id === resource.id} onclick={() => selectResource(resource)}>{resource.id}</Button></td><td>{raw(resource.type)}</td><td class="font-mono">{raw(resource.project_id)}</td><td>{raw(resource.started_at)}</td><td>{raw(resource.ended_at)}</td></tr>
+							{:else}<TablePlaceholderRow colspan={5}>{@render pagePlaceholder(resources, resourcesLoading)}</TablePlaceholderRow>{/each}</tbody>
 						</table></TableShell></div>
 						</ResponsiveTable>
 {/snippet}
@@ -348,23 +391,24 @@
 			<section aria-label={t('gnocchi.metrics')} class="space-y-3">
 				<div class="flex flex-wrap items-center gap-3"><h2 class="mr-auto text-sm font-semibold text-ink-0">{t('gnocchi.metrics')}</h2><Button variant="secondary" onclick={() => { clearMetric(); void loadMetrics(); }}>{t('refresh')}</Button></div>
 				<p class="text-sm text-ink-2">{t('gnocchi.metricHelp')}</p>
-				{#if metricsLoading}<LoadingState variant="section" label={t('loading')} />{/if}
+				{#if metricsLoading && metrics?.items.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 				{#if metrics}
-					<NativeStatus status={metrics.status} error={metrics.error} />
+					{#if observationView4.view.rows.length}<NativeStatus status={metrics.status} error={metrics.error} />{/if}
 					{#if metrics.status === 'available' || (metrics.status === 'partial' && metrics.items.length > 0)}<p class="text-xs text-ink-2">{t('gnocchi.loadedPage', { page: metricMarkers.length, count: metrics.items.length })}</p>{/if}
-					{#if metrics.items.length === 0}<p class="text-sm text-ink-2">{t(metrics.status === 'available' ? 'gnocchi.emptyPage' : 'gnocchi.unverifiedPage')}</p>{/if}
 					{#if metrics.truncated}<Alert tone="warning">{t('gnocchi.pageTruncated')}</Alert>{/if}
 				{/if}
-						<ObservationTable model={observationView4} loaded>
+						<ObservationTable model={observationView4} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
-							{#snippet cards()}{#each tableView.rows as metric}<CompactResourceCard selected={selectedMetric?.id === metric.id}><Button variant="link" ariaLabel={metric.name ? `${metric.name} · ${metric.id}` : metric.id} ariaPressed={selectedMetric?.id === metric.id} onclick={() => selectMetric(metric)}>{metric.name || metric.id}</Button><p>{t('unit')}: {metric.unit ?? t('gnocchi.unitUnknown')}</p>{#snippet details()}<dl class="space-y-2"><div><dt>{t('gnocchi.id')}</dt><dd class="font-mono break-all">{metric.id}</dd></div><div><dt>{t('gnocchi.resourceId')}</dt><dd class="font-mono break-all">{raw(metric.resource_id)}</dd></div><div><dt>{t('gnocchi.archivePolicy')}</dt><dd>{policyName(metric)}</dd></div></dl>{/snippet}</CompactResourceCard>{/each}{/snippet}
+							{#snippet cards()}{#each tableView.rows as metric}<CompactResourceCard selected={selectedMetric?.id === metric.id}><Button variant="link" ariaLabel={metric.name ? `${metric.name} · ${metric.id}` : metric.id} ariaPressed={selectedMetric?.id === metric.id} onclick={() => selectMetric(metric)}>{metric.name || metric.id}</Button><p>{t('unit')}: {metric.unit ?? t('gnocchi.unitUnknown')}</p>{#snippet details()}<dl class="space-y-2"><div><dt>{t('gnocchi.id')}</dt><dd class="font-mono break-all">{metric.id}</dd></div><div><dt>{t('gnocchi.resourceId')}</dt><dd class="font-mono break-all">{raw(metric.resource_id)}</dd></div><div><dt>{t('gnocchi.archivePolicy')}</dt><dd>{policyName(metric)}</dd></div></dl>{/snippet}</CompactResourceCard>
+							{:else}{@render pagePlaceholder(metrics, metricsLoading)}{/each}{/snippet}
 						<!-- Keyboard scroll region: focus is required to pan the nested TableShell. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 						<div role="region" aria-label={t('gnocchi.metrics')} tabindex="0" onkeydown={scrollTable}><TableShell density="compact"><table>
 							<caption class="sr-only">{t('gnocchi.metrics')}</caption>
 							<thead><tr><TableColumnHeader view={tableView} columnKey="id" /><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="unit" /><TableColumnHeader view={tableView} columnKey="resource" /><TableColumnHeader view={tableView} columnKey="policy" /></tr></thead>
-							<tbody>{#each tableView.rows as metric}<tr data-selected={selectedMetric?.id === metric.id}><td><Button variant="link" ariaPressed={selectedMetric?.id === metric.id} onclick={() => selectMetric(metric)}>{metric.id}</Button></td><td>{raw(metric.name)}</td><td>{metric.unit ?? t('gnocchi.unitUnknown')}</td><td class="font-mono">{raw(metric.resource_id)}</td><td>{policyName(metric)}</td></tr>{/each}</tbody>
+							<tbody>{#each tableView.rows as metric}<tr data-selected={selectedMetric?.id === metric.id}><td><Button variant="link" ariaPressed={selectedMetric?.id === metric.id} onclick={() => selectMetric(metric)}>{metric.id}</Button></td><td>{raw(metric.name)}</td><td>{metric.unit ?? t('gnocchi.unitUnknown')}</td><td class="font-mono">{raw(metric.resource_id)}</td><td>{policyName(metric)}</td></tr>
+							{:else}<TablePlaceholderRow colspan={5}>{@render pagePlaceholder(metrics, metricsLoading)}</TablePlaceholderRow>{/each}</tbody>
 						</table></TableShell></div>
 						</ResponsiveTable>
 {/snippet}
@@ -388,10 +432,9 @@
 					</div>
 					{#if !validRange}<Alert tone="warning">{t('gnocchi.invalidRange')}</Alert>{/if}
 					<Button variant="secondary" disabled={!validRange || measuresLoading} onclick={loadMeasures}>{t('gnocchi.readMeasures')}</Button>
-					{#if measuresLoading}<LoadingState variant="section" label={t('loading')} />
-					{:else if !measures}<p class="text-sm text-ink-2">{t('gnocchi.pendingMeasures')}</p>{/if}
+					{#if measuresLoading && measures?.measures.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 					{#if measures}
-						<NativeStatus status={measures.status} error={measures.error} />
+						{#if observationView5.view.rows.length}<NativeStatus status={measures.status} error={measures.error} />{/if}
 						<p class="text-sm text-ink-1">{t('unit')}: {measures.metric?.unit ?? selectedMetric.unit ?? t('gnocchi.unitUnknown')}</p>
 						{#if measures.metric}
 							<dl class="grid gap-2 text-sm text-ink-1 md:grid-cols-2">
@@ -401,26 +444,26 @@
 								<div><dt class="text-xs text-ink-2">{t('gnocchi.archivePolicy')}</dt><dd class="break-all">{raw(measures.metric.archive_policy_name ?? measures.metric.archive_policy)}</dd></div>
 							</dl>
 						{/if}
-							{@const measureUnit = measures.metric?.unit ?? selectedMetric.unit ?? t('gnocchi.unitUnknown')}
-							{@const measuredMetricId = selectedMetric.id}
-							{#if measures.measures.length > 0}<p class="text-xs text-ink-2">{t('gnocchi.sampleCount', { count: measures.measures.length })}</p>{/if}
-							<ObservationTable model={observationView5} loaded>
+						{#if measures.measures.length > 0}<p class="text-xs text-ink-2">{t('gnocchi.sampleCount', { count: measures.measures.length })}</p>{/if}
+					{/if}
+					<ObservationTable model={observationView5} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
+	{@const measureUnit = measures?.metric?.unit ?? selectedMetric?.unit ?? t('gnocchi.unitUnknown')}
 <ResponsiveTable>
-								{#snippet cards()}{#each tableView.rows as sample}<CompactResourceCard><time datetime={sample.timestamp}>{sample.timestamp}</time><p class="tabular-nums">{t('gnocchi.value')}: {String(sample.value)} · {measureUnit}</p><p class="tabular-nums">{t('gnocchi.nativeGrain')}: {String(sample.granularity)}</p></CompactResourceCard>{/each}{/snippet}
+								{#snippet cards()}{#each tableView.rows as sample}<CompactResourceCard><time datetime={sample.timestamp}>{sample.timestamp}</time><p class="tabular-nums">{t('gnocchi.value')}: {String(sample.value)} · {measureUnit}</p><p class="tabular-nums">{t('gnocchi.nativeGrain')}: {String(sample.granularity)}</p></CompactResourceCard>
+								{:else}{@render measuresPlaceholder()}{/each}{/snippet}
 							<!-- Keyboard scroll region: focus is required to pan the nested TableShell. -->
 							<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 							<div role="region" aria-label={t('gnocchi.measures')} tabindex="0" onkeydown={scrollTable}><TableShell density="compact"><table>
-								<caption class="sr-only">{t('gnocchi.measures')} · {measuredMetricId}</caption>
+								<caption class="sr-only">{t('gnocchi.measures')} · {selectedMetric?.id}</caption>
 								<thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="grain" /><TableColumnHeader view={tableView} columnKey="value" /><TableColumnHeader view={tableView} columnKey="unit" /></tr></thead>
-								<tbody>{#each tableView.rows as sample}<tr><td><time datetime={sample.timestamp}>{sample.timestamp}</time></td><td class="tabular-nums">{String(sample.granularity)}</td><td class="tabular-nums">{String(sample.value)}</td><td>{measureUnit}</td></tr>{/each}</tbody>
+								<tbody>{#each tableView.rows as sample}<tr><td><time datetime={sample.timestamp}>{sample.timestamp}</time></td><td class="tabular-nums">{String(sample.granularity)}</td><td class="tabular-nums">{String(sample.value)}</td><td>{measureUnit}</td></tr>
+								{:else}<TablePlaceholderRow colspan={4}>{@render measuresPlaceholder()}</TablePlaceholderRow>{/each}</tbody>
 							</table></TableShell></div>
 							</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-						{#if measures.measures.length === 0}<p class="text-sm text-ink-2">{t(measures.status === 'available' && !measures.truncated ? 'gnocchi.noData' : 'gnocchi.noVerifiedSamples')}</p>{/if}
-						{#if measures.truncated}<Alert tone="warning">{t('gnocchi.samplesTruncated')}</Alert>{/if}
-					{/if}
+					{#if measures?.truncated}<Alert tone="warning">{t('gnocchi.samplesTruncated')}</Alert>{/if}
 				{:else}<p class="text-sm text-ink-2">{t('gnocchi.selectMetric')}</p>{/if}
 			</section>
 		</div>

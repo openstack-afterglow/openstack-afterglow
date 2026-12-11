@@ -20,6 +20,7 @@
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import SlideOver from '$lib/components/ui/SlideOver.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import TableLoadingRow from '$lib/components/ui/TableLoadingRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import IamGroupMembers from './IamGroupMembers.svelte';
 
@@ -136,12 +137,13 @@
 		<Button variant="secondary" disabled={loading} onclick={load}>{t('refresh')}</Button>
 		<Button variant="accent" disabled={actionsDisabled || creating} onclick={openCreate}>{t('create')}</Button>
 	</div>
-	{#if loading}<LoadingState variant={groups.length ? 'inline' : 'surface'} label={t('loading')} />{/if}
+	{#if loading && groups.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
 	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
 	<ResponsiveTable>
 		{#snippet cards()}
+			{#if loading && !groups.length}<LoadingState variant="surface" label={t('loading')} />{/if}
 			{#each tableView.rows as group (group.id)}<CompactResourceCard>
 				<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="min-w-0 break-words text-sm font-medium">{group.name}</h3>{#if group.protected}<Pill tone="warning">{t('protected')}</Pill>{/if}{#if group.sso_mapped}<Pill tone="info">{t('ssoMapped')}</Pill>{/if}</div>
 				<p class="line-clamp-2 text-sm text-ink-2">{group.description || '—'}</p>
@@ -166,6 +168,7 @@
 						<Button variant="danger-outline" size="sm" disabled={actionsDisabled || group.protected || group.sso_mapped} onclick={() => remove(group)}>{t('delete')}</Button>
 					</div></td>
 				</tr>{/each}
+				{#if loading && !groups.length}<TableLoadingRow colspan={4} label={t('loading')} />{/if}
 				{#if !loading && !error && !groups.length}<tr><td colspan="4">{t('empty')}</td></tr>{/if}
 			</tbody>
 		</table></TableShell>

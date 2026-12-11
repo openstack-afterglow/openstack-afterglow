@@ -464,6 +464,19 @@
 	});
 </script>
 
+	{#snippet statePlaceholder()}
+		{#if loading || (instances.length > 0 && instancesRevision !== scopeRevision)}
+			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('list.title') })} />
+		{:else if error && instances.length === 0}
+			<Button variant="secondary" onclick={() => forceRefresh(beginExperienceAction('compute', 'retry', 'resource.list'))}>{t('list.retry')}</Button>
+		{:else if instances.length === 0}
+			<EmptyState headline={t('list.emptyTitle')} description={t('list.emptyDescription')} />
+		{:else if filteredInstances.length === 0}
+			<EmptyState headline={t('list.filteredEmpty')} description={t('list.filteredEmptyDescription')}>
+				{#snippet cta()}<Button variant="secondary" onclick={() => { search = ''; view.reset(); currentPage = 1; selection.clear(); }}>{t('list.clearFilters')}</Button>{/snippet}
+			</EmptyState>
+		{/if}
+	{/snippet}
 <PageShell class="bulk-selection-page space-y-4 pb-28 md:pb-32">
 	<PageHeader breadcrumb={t('list.breadcrumb')} title={loading || error ? t('list.title') : t('list.titleWithCount', { count: instances.length })}>
 		{#snippet actions()}
@@ -497,32 +510,21 @@
 		<Alert tone="info"><span data-testid="waygate-bulk-note">{t('list.waygateBulkDeleteBlocked')}</span> <a href="/dashboard/network/waygate" class="font-medium underline underline-offset-4">{t('waygate.openLink')}</a></Alert>
 	{/if}
 
-	<div class={loading || instancesRevision !== scopeRevision ? "flex min-h-[calc(100dvh-var(--app-header-height)-12rem)] flex-col" : ""} data-tour={!$wizardOpen && !loading && !refreshing && !error && instancesRevision === scopeRevision ? 'instance-list' : undefined}>
-	{#if loading || (instances.length > 0 && instancesRevision !== scopeRevision)}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('list.title') })} />
-	{:else if error && instances.length === 0}
-		<Button variant="secondary" onclick={() => forceRefresh(beginExperienceAction('compute', 'retry', 'resource.list'))}>{t('list.retry')}</Button>
-	{:else if instances.length === 0}
-		<EmptyState headline={t('list.emptyTitle')} description={t('list.emptyDescription')} />
-	{:else if filteredInstances.length === 0}
-		<EmptyState headline={t('list.filteredEmpty')} description={t('list.filteredEmptyDescription')}>
-			{#snippet cta()}<Button variant="secondary" onclick={() => { search = ''; view.reset(); currentPage = 1; selection.clear(); }}>{t('list.clearFilters')}</Button>{/snippet}
-		</EmptyState>
-	{/if}
-	{#if !loading && instancesRevision === scopeRevision}
-			<InstancesTable
-				instances={visibleInstances}
-				{underutilized}
-				{view}
-				selectedIds={selection.ids}
-				{selectableIds}
-				selectionDisabled={bulkActioning}
-				onSelect={openInstancePanel}
-				onAction={handleAction}
-				onToggleSelect={(id) => selection.toggle(id)}
-				onToggleAll={() => selection.toggleAll(selectableIds)}
-			/>
-	{/if}
+	{@const settled = !loading && instancesRevision === scopeRevision}
+	<div data-tour={!$wizardOpen && !loading && !refreshing && !error && instancesRevision === scopeRevision ? 'instance-list' : undefined}>
+		<InstancesTable
+			instances={settled ? visibleInstances : []}
+			{underutilized}
+			{view}
+			selectedIds={selection.ids}
+			{selectableIds}
+			selectionDisabled={bulkActioning}
+			onSelect={openInstancePanel}
+			onAction={handleAction}
+			onToggleSelect={(id) => selection.toggle(id)}
+			onToggleAll={() => selection.toggleAll(selectableIds)}
+			placeholder={!settled || instances.length === 0 || filteredInstances.length === 0 ? statePlaceholder : undefined}
+		/>
 	</div>
 	{#if !loading && instances.length > 0 && instancesRevision === scopeRevision}
 		<footer class="flex flex-wrap items-end justify-between gap-3" data-testid="instance-list-footer">

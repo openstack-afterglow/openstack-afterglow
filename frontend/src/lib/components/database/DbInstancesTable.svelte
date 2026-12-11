@@ -5,6 +5,8 @@
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
@@ -15,6 +17,7 @@
   let {
     instances,
 		view,
+    loading = false,
     refreshing,
     restarting,
     deleting,
@@ -30,6 +33,8 @@
   }: {
     instances: DbInstance[];
 		view: TableView<DbInstance>;
+    /** First load: the loading state is the first body row, under the column header. */
+    loading?: boolean;
     refreshing: boolean;
     restarting: string | null;
     deleting: string | null;
@@ -60,6 +65,7 @@
       <SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={tr('selection.allInstances')} onclick={onToggleAll} />
       <span>{tr('selection.all')}</span><span aria-live="polite">{tr('selection.count', { count: selectedSelectableCount })}</span>
     </div>
+    {#if loading}<LoadingState variant="surface" label={tl('state.loadingNamed', { name: tr('instances.title') })} />{:else if instances.length === 0}<EmptyState headline={tr('instances.empty')} description={tr('instances.emptyHelp')} />{/if}
     {#each view.rows as inst (inst.id)}
       <CompactResourceCard selected={selectedIds.has(inst.id)}>
         <div class="flex items-start gap-2"><SelectionCheckbox checked={selectedIds.has(inst.id)} disabled={selectionDisabled || !selectableIds.has(inst.id)} ariaLabel={tr('selection.item', { name: inst.name })} onclick={() => onToggleSelect(inst.id)} /><button data-tour={backupTourOpenId === inst.id ? 'database-backups-instance-open' : undefined} onclick={() => onOpen(inst.id)} class="min-w-0 break-all text-left font-medium">{inst.name}</button><StatusChip status={inst.status} /></div>
@@ -86,6 +92,7 @@
       </tr>
     </thead>
     <tbody class="motion-stagger">
+      {#if loading}<TablePlaceholderRow colspan={7}><LoadingState variant="surface" label={tl('state.loadingNamed', { name: tr('instances.title') })} /></TablePlaceholderRow>{:else if instances.length === 0}<TablePlaceholderRow colspan={7}><EmptyState headline={tr('instances.empty')} description={tr('instances.emptyHelp')} /></TablePlaceholderRow>{/if}
       {#each view.rows as inst (inst.id)}
         <tr class="resource-selection-surface db-instances-table__row transition-colors" data-selected={selectedIds.has(inst.id)} in:rowEnter out:rowExit use:rowChanged={inst}>
           <td class="py-3 px-3"><SelectionCheckbox checked={selectedIds.has(inst.id)} disabled={selectionDisabled || !selectableIds.has(inst.id)} ariaLabel={tr('selection.item', { name: inst.name })} onclick={() => onToggleSelect(inst.id)} /></td>

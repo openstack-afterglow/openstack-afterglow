@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { t as tr } from '$lib/i18n/ns/database';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import type { Snippet } from 'svelte';
   import type { DbBackup, DbInstance } from '$lib/types/database';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
@@ -15,6 +17,7 @@
     backups,
     instances,
 		view,
+		placeholder,
     selectedIds = new Set<string>(),
     selectableIds = new Set<string>(),
     selectionDisabled = false,
@@ -28,6 +31,7 @@
     backups: DbBackup[];
     instances: DbInstance[];
 		view: TableView<DbBackup>;
+		placeholder?: Snippet;
     selectedIds?: ReadonlySet<string>;
     selectableIds?: ReadonlySet<string>;
     selectionDisabled?: boolean;
@@ -68,10 +72,18 @@
   }
 </script>
 
+{#snippet tableState()}
+	{#if placeholder}
+		{@render placeholder()}
+	{:else}
+		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <TableViewControls {view} />
-{#if backups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>{/if}
 <ResponsiveTable>
   {#snippet cards()}
+   {#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
     <div class="responsive-card-toolbar text-sm"><SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={tr('selection.allBackups')} onclick={onToggleAll} /><span>{tr('selection.all')}</span><span aria-live="polite">{tr('selection.count', { count: selectedSelectableCount })}</span></div>
     {#each view.rows as backup (backup.id)}
       {@const instance = findInstance(backup)}
@@ -103,6 +115,9 @@
       </tr>
     </thead>
     <tbody class="motion-stagger">
+      {#if view.rows.length === 0}
+        <TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+      {/if}
       {#each view.rows as backup (backup.id)}
         {@const instance = findInstance(backup)}
         {@const stuck = isStuck(backup)}

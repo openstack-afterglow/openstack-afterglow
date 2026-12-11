@@ -104,13 +104,13 @@ describe('K3s cluster detail tabs', () => {
     headings = within(rendered.container.querySelector('thead')!);
     rows = [resource('alpha', 'CREATE_FAILED')];
     await fireEvent.click(screen.getByRole('button', { name: '새로고침' }));
-    await vi.waitFor(() => expect(rendered.container.querySelectorAll('tbody tr')).toHaveLength(0));
+    await vi.waitFor(() => expect(rendered.container.querySelector('tbody > tr:first-child > td')?.getAttribute('colspan')).toBe('5'));
     expect(headings.getByRole('button', { name: tc('table.filterColumn', { column: '상태' }) })).toBeTruthy();
     await fireEvent.click(headings.getByRole('button', { name: tc('table.filterColumn', { column: '상태' }) }));
     expect(screen.getByLabelText('CREATE_COMPLETE')).toBeTruthy();
     await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     await fireEvent.input(rendered.container.querySelector('#legacy-cluster-resources-search')!, { target: { value: '[' } });
     expect(screen.getByText(tc('table.regexError'))).toBeTruthy();
-    expect(rendered.container.querySelectorAll('tbody tr')).toHaveLength(0);
+    expect(rendered.container.querySelector('tbody > tr:first-child > td')?.getAttribute('colspan')).toBe('5');
   });
 });

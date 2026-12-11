@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { useDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -112,6 +113,14 @@
 	}
 </script>
 
+{#snippet tableState()}
+	{#if s.backups.length === 0}
+		<div class="text-ink-2 text-xs">{tr('backups.empty')}</div>
+	{:else}
+		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <DbRestoreModal
 	bind:open={showRestoreModal}
 	backup={selectedBackup}
@@ -207,15 +216,10 @@
 	{/if}
 	<RegexSearch id="database-detail-backups-search" bind:value={s.backupSearch} />
 	<TableViewControls view={s.backupView} />
-	{#if s.backups.length === 0}
-		<div class="text-ink-2 text-xs">{tr('backups.empty')}</div>
-	{/if}
-	{#if s.backups.length > 0 && s.backupView.rows.length === 0}
-		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
-	{/if}
 	<div data-tour="database-backups-list">
     <ResponsiveTable embedded>
       {#snippet cards()}
+       {#if s.backupView.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
         {#each s.backupView.rows as b (b.id)}
           <CompactResourceCard>
             <div data-tour={tourCreatedId === b.id ? 'database-backups-created' : undefined} class="flex flex-wrap items-center gap-2"><strong class="min-w-0 break-all">{b.name}</strong><StatusChip status={b.status} />{#if isStuck(b)}<span class="text-xs text-state-danger-text" title={tr('backups.stuckHelp')}>{tr('backups.stuck')}</span>{/if}</div>
@@ -239,6 +243,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if s.backupView.rows.length === 0}
+					<TablePlaceholderRow colspan={5}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
 				{#each s.backupView.rows as b (b.id)}
 					<tr data-tour={tourCreatedId === b.id ? 'database-backups-created' : undefined} class="border-t border-line/50" in:rowEnter out:rowExit use:rowChanged={b}>
 						<td class="py-2 text-ink-0">{b.name}</td>

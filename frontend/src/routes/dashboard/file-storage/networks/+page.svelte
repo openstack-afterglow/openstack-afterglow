@@ -162,6 +162,16 @@
  }));
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+				<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
+	{:else if error}
+	<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if networks.length === 0}
+				<div class="text-center py-20 text-ink-2"><p class="text-lg">{t('networks.empty')}</p></div>
+	{/if}
+{/snippet}
+
 {#if !enabled}
 	<PageShell><BetaFeatureGate title={t('networks.beta')} /></PageShell>
 {:else}
@@ -177,14 +187,8 @@
  <RegexSearch id="ShareNetworkTable-search" bind:value={search} />
  <TableViewControls {view} class={networks.length === 0 ? '' : 'lg:hidden'} />
  
-		{#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
-		{#if loading}
-			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
-		{:else if networks.length === 0}
-			<div class="text-center py-20 text-ink-2"><p class="text-lg">{t('networks.empty')}</p></div>
-		{:else}
-			<ShareNetworkTable networks={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteNetwork} />
+		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+			<ShareNetworkTable placeholder={loading || error || networks.length === 0 ? listPlaceholder : undefined} networks={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteNetwork} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('networks.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
-		{/if}
 	</PageShell>
 {/if}

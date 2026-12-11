@@ -81,7 +81,7 @@
 	{#if error}
 		<div role="alert" class="p-4 text-state-danger-text">{t('consoleLog.queryFailed', { error })}</div>
 	{:else if loading && !log}
-		<LoadingState variant="surface" class="min-h-[calc(100dvh-var(--app-header-height)-3rem)]" label={t('consoleLog.loadingLog')} />
+		<LoadingState variant="surface" label={t('consoleLog.loadingLog')} />
 	{:else if !log}
 		<div class="p-4 text-ink-2">{t('consoleLog.empty')}</div>
 	{:else}

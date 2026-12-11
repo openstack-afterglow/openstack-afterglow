@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
-	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { api } from '$lib/api/client';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as commonT } from '$lib/i18n/ns/common';
 	import { Alert, Button, Card, PageHeader, PageShell, SelectInput, TableShell } from '$lib/components/ui';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -67,7 +70,17 @@
 		return () => { stopped = true; };
 	});
 	const routesView = createObservationView(() => snapshot?.routes ?? [], () => [{ key: 'route', label: t('routes.category'), value: row => row.route }, { key: 'requests', label: t('metrics.requests'), value: row => row.requests }, ...trafficOrigins.map(value => ({ key: value, label: t(`origins.${value}`), value: (row: TrafficSnapshot['routes'][number]) => row.origins[value] })), { key: 'errors', label: t('metrics.errors'), value: row => row.errors }, { key: 'bytes', label: t('metrics.response_bytes'), value: row => row.response_bytes }, { key: 'latency', label: t('metrics.latency_avg'), value: row => metricValue(row, 'latency_avg') }, { key: 'max', label: t('metrics.latency_ms_max'), value: row => row.latency_ms_max }]);
+	const tableView = routesView.view;
 </script>
+
+{#snippet trafficState()}
+	{#if !ready || loading}<LoadingState variant="surface" label={t('loading')} />
+	{:else if failed}<Alert tone="danger">{t('loadFailed')}</Alert>
+	{:else if snapshot && !snapshot.routes.length}<p class="mt-2 text-xs text-ink-2">{t('noObservations')}</p>
+	{:else if snapshot}<p class="text-sm text-ink-2" role="status">{commonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 
 <PageShell>
 	<PageHeader breadcrumb={t('page.breadcrumb')} title={t('page.title')} subtitle={t('page.subtitle')}>
@@ -92,14 +105,11 @@
         </label>
 	</div>
 	<div class="space-y-4" aria-busy={loading}>
-		{#if !ready}<LoadingState variant="surface" label={t('loading')} />
-		{:else if !allowed}<Alert tone="warning">{t('adminRequired')}</Alert>
-		{:else if loading}<LoadingState variant="surface" label={t('loading')} />
-		{:else if failed}<Alert tone="danger">{t('loadFailed')}</Alert>
-		{/if}
-		{#if snapshot}
-			<!-- Keep child table models mounted without presenting a failed snapshot as current. -->
-			<div bind:this={snapshotElement} class="space-y-4" hidden={stale} inert={stale}>
+		{#if ready && !allowed}<Alert tone="warning">{t('adminRequired')}</Alert>{:else}
+		<div bind:this={snapshotElement} class="space-y-4">
+			{#if snapshot}
+			<div class="space-y-4" hidden={stale} inert={stale}>
+				{#if loading}<LoadingState variant="inline" label={t('loading')} />{/if}
 			<Alert tone={snapshot.state === 'available' ? 'info' : 'warning'}>{t(`states.${snapshot.state}`)}{#if snapshot.state === 'partial'} · {t('coverage.partial')}{/if}</Alert>
 			{#if snapshot.totals === null}<p class="text-sm text-ink-2">{t('empty')}</p>{/if}
 			<p class="text-xs text-ink-2">{t('trend.note')}</p>
@@ -111,17 +121,21 @@
 				{#each metrics as metric (metric)}<TrafficTrend {snapshot} {metric} />{/each}
 			</div>
 			<TrafficCountryMap countries={snapshot.countries} networks={snapshot.networks} siteCountry={snapshot.coverage.site_country} />
+			</div>
+			{/if}
 			<Card surface="base">
 				<h2 class="text-sm font-semibold">{t('routes.title')}</h2>
 				<p class="mt-2 text-xs text-ink-2">{t('routes.note')}</p>
 				<Button variant="link" href="/admin/infrastructure-topology">{t('routes.topology')}</Button>
-				{#if snapshot.routes.length === 0}<p class="mt-2 text-xs text-ink-2">{t('noObservations')}</p>
-				{:else}
-					{@const routeRows = snapshot.routes}
-					<ObservationTable model={routesView} loaded>
-{#snippet children(tableView)}
+				{#if !stale}
+					<RegexSearch id="traffic-route-regex" bind:value={routesView.search} />
+					<p class="text-xs text-ink-2">{commonT('table.loadedScope')}</p>
+					<TableViewControls view={routesView.view} />
+				{/if}
 <ResponsiveTable class="mt-3">
 						{#snippet cards()}
+							{#if stale || !tableView.rows.length}{@render trafficState()}{/if}
+							{#if !stale}
 							{#each tableView.rows as row (row.route)}
 								<CompactResourceCard>
 									<p class="font-mono font-medium break-all">{row.route}</p>
@@ -129,18 +143,16 @@
 									{#snippet details()}<dl class="grid grid-cols-2 gap-2 tabular-nums">{#each trafficOrigins as value (value)}<div><dt>{t(`origins.${value}`)}</dt><dd>{formatTrafficValue(row.origins[value])}</dd></div>{/each}<div><dt>{t('metrics.response_bytes')}</dt><dd>{formatTrafficValue(row.response_bytes, 'response_bytes')}</dd></div><div><dt>{t('metrics.latency_avg')}</dt><dd>{formatTrafficValue(metricValue(row, 'latency_avg'), 'latency_avg')}</dd></div><div><dt>{t('metrics.latency_ms_max')}</dt><dd>{formatTrafficValue(row.latency_ms_max, 'latency_ms_max')}</dd></div></dl>{/snippet}
 								</CompactResourceCard>
 							{/each}
+							{/if}
 						{/snippet}
 					<TableShell>
 						<!-- TableShell scrolls horizontally on narrow screens; the table is the keyboard scroll target. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<table tabindex="0" aria-label={t('routes.title')} class="w-full text-xs tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-                        <thead><tr><TableColumnHeader view={tableView} columnKey="route" /><TableColumnHeader view={tableView} columnKey="requests" />{#each trafficOrigins as value (value)}<TableColumnHeader view={tableView} columnKey={value} />{/each}<TableColumnHeader view={tableView} columnKey="errors" /><TableColumnHeader view={tableView} columnKey="bytes" /><TableColumnHeader view={tableView} columnKey="latency" /><TableColumnHeader view={tableView} columnKey="max" /></tr></thead>
-                        <tbody>{#each tableView.rows as row (row.route)}<tr class="border-t border-line"><td class="p-2 font-mono whitespace-nowrap">{row.route}</td><td class="p-2 text-right">{formatTrafficValue(row.requests)}</td>{#each trafficOrigins as value (value)}<td class="p-2 text-right">{formatTrafficValue(row.origins[value])}</td>{/each}<td class="p-2 text-right">{formatTrafficValue(row.errors)}</td><td class="p-2 text-right whitespace-nowrap">{formatTrafficValue(row.response_bytes, 'response_bytes')}</td><td class="p-2 text-right whitespace-nowrap">{formatTrafficValue(metricValue(row, 'latency_avg'), 'latency_avg')}</td><td class="p-2 text-right whitespace-nowrap">{formatTrafficValue(row.latency_ms_max, 'latency_ms_max')}</td></tr>{/each}</tbody>
+                        <thead>{#if stale}<tr>{#each tableView.columns as column (column.key)}<th scope="col">{column.label}</th>{/each}</tr>{/if}<tr hidden={stale} inert={stale}><TableColumnHeader view={tableView} columnKey="route" /><TableColumnHeader view={tableView} columnKey="requests" />{#each trafficOrigins as value (value)}<TableColumnHeader view={tableView} columnKey={value} />{/each}<TableColumnHeader view={tableView} columnKey="errors" /><TableColumnHeader view={tableView} columnKey="bytes" /><TableColumnHeader view={tableView} columnKey="latency" /><TableColumnHeader view={tableView} columnKey="max" /></tr></thead>
+                        <tbody>{#if stale || !tableView.rows.length}<TablePlaceholderRow colspan={trafficOrigins.length + 6}>{@render trafficState()}</TablePlaceholderRow>{/if}{#each tableView.rows as row (row.route)}<tr class="border-t border-line" hidden={stale} inert={stale}><td class="p-2 font-mono whitespace-nowrap">{row.route}</td><td class="p-2 text-right">{formatTrafficValue(row.requests)}</td>{#each trafficOrigins as value (value)}<td class="p-2 text-right">{formatTrafficValue(row.origins[value])}</td>{/each}<td class="p-2 text-right">{formatTrafficValue(row.errors)}</td><td class="p-2 text-right whitespace-nowrap">{formatTrafficValue(row.response_bytes, 'response_bytes')}</td><td class="p-2 text-right whitespace-nowrap">{formatTrafficValue(metricValue(row, 'latency_avg'), 'latency_avg')}</td><td class="p-2 text-right whitespace-nowrap">{formatTrafficValue(row.latency_ms_max, 'latency_ms_max')}</td></tr>{/each}</tbody>
 					</table></TableShell>
 					</ResponsiveTable>
-{/snippet}
-</ObservationTable>
-				{/if}
 			</Card>
 			</div>
 		{/if}

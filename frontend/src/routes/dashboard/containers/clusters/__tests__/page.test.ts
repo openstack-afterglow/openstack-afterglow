@@ -80,7 +80,7 @@ describe('cluster create catalog intent', () => {
     expect(rendered.container.querySelector('th[aria-sort="descending"]')).toBeTruthy();
     await fireEvent.input(search, { target: { value: '[' } });
     expect(screen.getByText(tc('table.regexError'))).toBeTruthy();
-    expect(rendered.container.querySelectorAll('tbody tr')).toHaveLength(0);
+    expect(rendered.container.querySelector('tbody > tr:first-child > td')?.getAttribute('colspan')).toBe('8');
     expect(headings.getByRole('button', { name: tc('table.filterColumn', { column: '이름' }) })).toBeTruthy();
   });
 });

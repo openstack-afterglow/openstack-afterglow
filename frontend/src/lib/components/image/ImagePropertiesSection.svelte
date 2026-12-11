@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
@@ -21,6 +22,14 @@
 	];
 	const view = createTableView({ rows: () => Object.entries(s.image?.properties ?? {}), columns, search: () => tableState.search, state: tableState.state });
 </script>
+
+{#snippet emptyTable()}
+	{#if Object.keys(s.image!.properties).length === 0}
+		<p class="text-xs text-ink-2">{t('propertiesSection.empty')}</p>
+	{:else}
+		<p role="status" class="text-xs text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 {#snippet countSnippet(text: string)}
 	{@const count = Object.keys(s.image!.properties).length}
@@ -52,11 +61,9 @@
 		<TableViewControls {view} />
 	{/if}
 	{#if !s.editingProps}
-		{#if Object.keys(s.image!.properties).length === 0}
-			<p class="text-xs text-ink-2">{t('propertiesSection.empty')}</p>
-		{/if}
 			<ResponsiveTable>
 				{#snippet cards()}
+					{#if view.rows.length === 0}<div class="col-span-full">{@render emptyTable()}</div>{/if}
 					{#each view.rows as [k, v] (k)}
 						<CompactResourceCard>
 							<h4 class="text-xs font-medium font-mono text-ink-1 break-all line-clamp-2" title={k}>{k}</h4>
@@ -68,6 +75,9 @@
 			<table class="w-full table-fixed text-xs">
 				<thead><tr>{#each columns() as column}<TableColumnHeader {view} columnKey={column.key} />{/each}</tr></thead>
 				<tbody>
+					{#if view.rows.length === 0}
+						<TablePlaceholderRow colspan={columns().length}>{@render emptyTable()}</TablePlaceholderRow>
+					{/if}
 					{#each view.rows as [k, v] (k)}
 						<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={[k, v]}>
 							<td class="py-1.5 pr-4 text-ink-2 font-mono w-2/5 break-all align-top">{k}</td>

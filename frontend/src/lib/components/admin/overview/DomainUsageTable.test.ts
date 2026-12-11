@@ -55,7 +55,10 @@ describe('domain resource monitor', () => {
 
 	it('does not present a failed summary as an empty inventory or convert missing flavor capacity into zero', () => {
 		render(DomainUsageTable, { domains: [], loading: false, error: 'Summary unavailable' });
-		expect(screen.getByRole('alert').textContent).toContain('Summary unavailable');
+		const [header, placeholder] = screen.getAllByRole('row');
+		expect(within(header).getAllByRole('columnheader')).toHaveLength(9);
+		expect(within(placeholder).getByRole('cell').getAttribute('colspan')).toBe('9');
+		expect(within(placeholder).getByRole('alert').textContent).toContain('Summary unavailable');
 		expect(screen.queryByText('No data')).toBeNull();
 	});
 

@@ -100,9 +100,13 @@ describe('admin service endpoint and storage pool lists', () => {
 		expect(screen.queryByRole('cell', { name: 'keystone' })).toBeNull();
 
 		await fireEvent.input(search, { target: { value: 'does-not-exist' } });
-		expect(screen.getAllByRole('row')).toHaveLength(1);
+		const [header, placeholder] = screen.getAllByRole('row');
+		expect(within(header).getAllByRole('columnheader')).toHaveLength(4);
+		expect(within(placeholder).getByRole('cell').getAttribute('colspan')).toBe('4');
+		expect(within(placeholder).getByText(t('services.endpoints.noMatches'))).toBeTruthy();
 		await fireEvent.input(search, { target: { value: '[' } });
-		expect(screen.getAllByRole('row')).toHaveLength(1);
+		expect(screen.getAllByRole('row')).toHaveLength(2);
+		expect(screen.getByText(t('services.endpoints.noMatches'))).toBeTruthy();
 		expect(search.getAttribute('aria-invalid')).toBe('true');
 		await fireEvent.input(search, { target: { value: '' } });
 		expect(screen.getByRole('cell', { name: 'nova' })).toBeTruthy();

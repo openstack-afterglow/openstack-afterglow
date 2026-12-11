@@ -9,6 +9,8 @@
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { auth } from '$lib/stores/auth';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { api } from '$lib/api/client';
@@ -29,9 +31,13 @@
 
 	let {
 		admins,
+		loading = false,
+		error = '',
 		onRevoked,
 	}: {
 		admins: SystemAdmin[];
+		loading?: boolean;
+		error?: string;
 		onRevoked: () => void;
 	} = $props();
 
@@ -69,7 +75,18 @@
 	const tableView = createTableView<(typeof admins)[number]>({ rows: () => admins, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'name', label: t('systemTable.name'), value: row => row.name }, { key: 'email', label: t('systemTable.email'), value: row => row.email }, { key: 'status', label: t('systemTable.status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'systemTable.enabled' : 'systemTable.disabled') }, { key: 'id', label: t('systemTable.userId'), value: row => row.user_id }] });
 </script>
 
-{#if revokeError}
+{#snippet placeholder()}
+	{#if revokeError}<Alert tone="danger" class="mb-3">{revokeError}</Alert>{/if}
+	{#if loading && !admins.length}
+		<LoadingState variant="surface" />
+	{:else if error}
+		<Alert tone="danger" class="mb-3" title={t('systemPage.adminsFailed')}>{error}</Alert>
+	{:else}
+		<p class="py-4 text-sm text-ink-2">{admins.length ? tc('table.noMatches') : t('systemPage.empty')}</p>
+	{/if}
+{/snippet}
+
+{#if revokeError && tableView.rows.length}
 	<Alert tone="danger" class="mb-3">{revokeError}</Alert>
 {/if}
 
@@ -88,6 +105,8 @@
         {/snippet}
         {#snippet details()}<dl class="text-xs"><dt class="text-ink-2">{t('systemTable.userId')}</dt><dd class="break-all font-mono">{admin.user_id}</dd></dl>{/snippet}
       </CompactResourceCard>
+    {:else}
+      {@render placeholder()}
     {/each}
   {/snippet}
 <div class="overflow-x-auto">
@@ -126,6 +145,8 @@
 						{/if}
 					</td>
 				</tr>
+			{:else}
+				<TablePlaceholderRow colspan={5}>{@render placeholder()}</TablePlaceholderRow>
 			{/each}
 		</tbody>
 	</table>

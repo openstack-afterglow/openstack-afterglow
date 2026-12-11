@@ -13,6 +13,8 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as commonT } from '$lib/i18n/ns/common';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
@@ -52,14 +54,24 @@
 	] });
 </script>
 
+{#snippet forecastState()}
+	{#if error}<Alert tone="danger">{error}</Alert>
+	{:else if loading}<LoadingState variant="surface" label={t('loading')} />
+	{:else if data?.entries.length}<p class="text-sm text-ink-2">{commonT('table.noMatches')}</p>
+	{:else}<p class="text-sm text-ink-2">{t('noObservations')}</p>
+	{/if}
+{/snippet}
+
+
 <div class="space-y-4">
 	<div class="flex flex-wrap items-center gap-2"><h2 class="mr-auto text-lg font-semibold text-ink-0">{t('monitoringForecast')}</h2><Button variant="secondary" disabled={blocked || loading} onclick={load}>{t('reload')}</Button></div>
 	<p class="text-sm text-ink-2">{t('monitoringForecastHelp')}</p>
-	{#if error}<Alert tone="danger">{error}</Alert>{/if}
-	{#if loading}<LoadingState variant={data ? 'inline' : 'section'} label={t('loading')}  />{/if}
+	{#if error && tableView.rows.length}<Alert tone="danger">{error}</Alert>{/if}
+	{#if loading && data}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if data}
 
 		<p class="text-xs text-ink-2">{t('monitoringForecastWindow', { window: data.window_days, horizon: data.horizon_days })} · {t('observedAt')}: {data.observed_at} · <code>{data.source}</code></p>
+	{/if}
 		{#snippet trend(entry: DomainForecast['entries'][number])}
 			{#if entry.trend?.trend_available}
 				<p>{t('monitoringDailyChange')}: {entry.trend.slope_per_day == null ? t('unknown') : `${entry.trend.slope_per_day > 0 ? '+' : ''}${entry.trend.slope_per_day} ${entry.unit}`}</p>
@@ -77,10 +89,11 @@
 					<p class="text-sm tabular-nums">{t('inUse')}: {amount(entry.current, entry.unit)} · {t('allocated')}: {amount(entry.limit, entry.unit)}</p>
 					<div class="space-y-1 text-sm tabular-nums">{@render trend(entry)}</div>
 				</CompactResourceCard>{/each}
+			{#if !tableView.rows.length}{@render forecastState()}{/if}
 			{/snippet}
 			<TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="metric" /><TableColumnHeader view={tableView} columnKey="inUse" /><TableColumnHeader view={tableView} columnKey="allocated" /><TableColumnHeader view={tableView} columnKey="monitoringForecast" /></tr></thead><tbody>
+				{#if !tableView.rows.length}<TablePlaceholderRow colspan={4}>{@render forecastState()}</TablePlaceholderRow>{/if}
 				{#each tableView.rows as entry}<tr><td>{resourceLabel(entry.metric)}<p class="text-xs text-ink-2">{observationLabel(entry.status)}</p></td><td class="tabular-nums">{amount(entry.current, entry.unit)}</td><td class="tabular-nums">{amount(entry.limit, entry.unit)}</td><td class="space-y-1 tabular-nums">{@render trend(entry)}</td></tr>{/each}
 			</tbody></table></TableShell>
 		</ResponsiveTable>
-	{/if}
 </div>

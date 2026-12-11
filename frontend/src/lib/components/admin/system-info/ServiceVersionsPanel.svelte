@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { Alert, CompactResourceCard, LoadingState, ResponsiveTable, TableShell } from '$lib/components/ui';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { ServiceVersion, ServiceVersions } from '$lib/types/adminOverview';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
@@ -29,19 +30,29 @@
 	const view = createTableView<ServiceVersion>({ rows: () => data?.services ?? [], columns: () => columns, locale: intlLocale });
 </script>
 
+{#snippet failureAlert()}
+	{#if failure}
+		<Alert tone={failure === 'unavailable' ? 'info' : 'danger'}>{t(`systemInfo.services.${failure === 'unavailable' ? 'endpointUnavailable' : 'loadFailed'}`)}</Alert>
+	{/if}
+{/snippet}
+
+{#snippet placeholder()}
+	{@render failureAlert()}
+	{#if loading && !data?.services.length}
+		<LoadingState variant="surface" label={t('systemInfo.services.loading')} />
+	{:else if !failure}
+		<p class="px-4 py-3 text-sm text-ink-2">{data?.services.length ? tc('table.noMatches') : t('systemInfo.services.empty')}</p>
+	{/if}
+{/snippet}
+
 <section aria-labelledby="service-versions-heading" class="min-w-0 space-y-3">
 	<div>
 		<h2 id="service-versions-heading" class="text-base font-semibold text-ink-0">{t('systemInfo.services.title')}</h2>
 		<p class="mt-1 max-w-prose text-sm text-ink-2">{t('systemInfo.services.description')}</p>
 	</div>
-	{#if failure}
-		<Alert tone={failure === 'unavailable' ? 'info' : 'danger'}>{t(`systemInfo.services.${failure === 'unavailable' ? 'endpointUnavailable' : 'loadFailed'}`)}</Alert>
-	{/if}
-	{#if loading}<LoadingState variant={data ? 'inline' : 'section'} label={t('systemInfo.services.loading')} />{/if}
+	{#if view.rows.length}{@render failureAlert()}{/if}
+	{#if loading && data?.services.length}<LoadingState variant="inline" label={t('systemInfo.services.loading')} />{/if}
 	<TableViewControls {view} />
-	{#if !loading && !failure && view.rows.length === 0}
-		<p class="text-sm text-ink-2">{data?.services.length ? tc('table.noMatches') : t('systemInfo.services.empty')}</p>
-	{/if}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as row (row.service)}
@@ -53,6 +64,8 @@
 							<div><dt>{t('systemInfo.services.kind')}</dt><dd>{kind(row)}</dd></div>
 						</dl>
 					</CompactResourceCard>
+				{:else}
+					{@render placeholder()}
 				{/each}
 			{/snippet}
 			<TableShell>
@@ -65,7 +78,9 @@
 						<td class="text-ink-2">{t(`systemInfo.services.status.${row.status}`)}</td>
 						<td class="break-all text-ink-1">{version(row)}</td>
 						<td class="text-ink-2">{kind(row)}</td>
-					</tr>{/each}</tbody>
+					</tr>{:else}
+						<TablePlaceholderRow colspan={columns.length}>{@render placeholder()}</TablePlaceholderRow>
+					{/each}</tbody>
 				</table>
 			</TableShell>
 		</ResponsiveTable>

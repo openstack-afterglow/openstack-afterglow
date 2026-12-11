@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
@@ -49,6 +51,28 @@
 	const replicaView = createTableView({ rows: () => s.replicasets, columns: () => replicaColumns, search: () => replicaState.search, state: replicaState.state });
 </script>
 
+{#snippet workloadPlaceholder()}
+	{#if loading}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="surface" label={t('deployments.loading')} /></div>
+	{:else if loadError}
+		<div class="mt-4 text-sm text-red-400">{loadError}</div>
+	{:else if s.deployments.length === 0}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6">{t('deployments.empty')}</div>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+{#snippet replicaPlaceholder()}
+	{#if loading}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="surface" label={t('deployments.loading')} /></div>
+	{:else if loadError}
+		<div class="mt-4 text-sm text-red-400">{loadError}</div>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 {#if scalingDeploy && $k3sPermissions.workloads}
 	<K3sScaleModal
 		deploymentName={scalingDeploy.name}
@@ -64,16 +88,10 @@
 	<RegexSearch id="cluster-deployments-search" bind:value={tableState.search} />
 	<TableViewControls {view} />
 
-	{#if loading}
-		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="section" label={t('deployments.loading')} /></div>
-	{:else if loadError}
-		<div class="mt-4 text-sm text-red-400">{loadError}</div>
-	{:else if s.deployments.length === 0}
-		<div class="mt-4 text-sm text-ink-2 text-center py-6">{t('deployments.empty')}</div>
-	{/if}
-	{#if !loading && !loadError}
   <ResponsiveTable>
    {#snippet cards()}
+    {#if loading || !!loadError || view.rows.length === 0}<div class="col-span-full">{@render workloadPlaceholder()}</div>{/if}
+    {#if !loading && !loadError}
     {#each view.rows as dep (dep.name)}
      {@const actioning = s.workloadActioning === `${s.selectedNamespace}:deploy:${dep.name}`}
      <CompactResourceCard>
@@ -84,6 +102,7 @@
       {#snippet actions()}<button onclick={() => s.rolloutRestartDeployment(dep.name)} disabled={!$k3sPermissions.workloads || !!s.workloadActioning} class="px-2 py-1 rounded text-xs bg-surface-selected/40 text-warm-text disabled:opacity-40">{#if actioning}<LoadingState variant="control" label={t('deployments.actioning')} />{:else}{t('deployments.restart')}{/if}</button><button onclick={() => { scalingDeploy = dep; }} disabled={!$k3sPermissions.workloads || !!s.workloadActioning} class="px-2 py-1 rounded text-xs bg-surface-sunken text-ink-2 disabled:opacity-40">{t('deployments.scale')}</button>{/snippet}
      </CompactResourceCard>
     {/each}
+    {/if}
    {/snippet}
 		<div class="mt-4 overflow-x-auto">
 			<table class="w-full text-xs">
@@ -91,6 +110,10 @@
 					<tr class="border-b border-line">{#each columns as column}<TableColumnHeader class="text-left pb-2 text-xs tracking-wide text-ink-2 font-medium" view={view} columnKey={column.key} />{/each}<th></th></tr>
 				</thead>
 				<tbody>
+					{#if loading || !!loadError || view.rows.length === 0}
+						<TablePlaceholderRow colspan={columns.length + 1}>{@render workloadPlaceholder()}</TablePlaceholderRow>
+					{/if}
+					{#if !loading && !loadError}
 					{#each view.rows as dep (dep.name)}
 						{@const actioning = s.workloadActioning === `${s.selectedNamespace}:deploy:${dep.name}`}
 						<tr class="border-b border-line/50 hover:bg-surface-sunken/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={dep}>
@@ -119,21 +142,22 @@
 							</td>
 						</tr>
 					{/each}
+					{/if}
 				</tbody>
 			</table>
 		</div>
   </ResponsiveTable>
-	{/if}
 </div>
 
 <!-- ReplicaSets -->
-{#if !loading && !loadError}
 	<div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 		<SectionHeader title="ReplicaSet" meta={t('deployments.count', { count: s.replicasets.length })} />
 	<RegexSearch id="cluster-replicas-search" bind:value={replicaState.search} />
 	<TableViewControls view={replicaView} />
   <ResponsiveTable>
    {#snippet cards()}
+    {#if loading || !!loadError || replicaView.rows.length === 0}<div class="col-span-full">{@render replicaPlaceholder()}</div>{/if}
+    {#if !loading && !loadError}
     {#each replicaView.rows as rs (rs.name)}
      <CompactResourceCard>
       <strong class="text-sm font-mono break-all">{rs.name}</strong>
@@ -142,6 +166,7 @@
       {#snippet details()}<p class="text-xs break-all">{t('deployments.image')}: {rs.images.join(', ') || '—'}</p>{/snippet}
      </CompactResourceCard>
     {/each}
+    {/if}
    {/snippet}
 		<div class="mt-4 overflow-x-auto">
 			<table class="w-full text-xs">
@@ -149,6 +174,10 @@
 					<tr class="border-b border-line">{#each replicaColumns as column}<TableColumnHeader class="text-left pb-2 text-xs tracking-wide text-ink-2 font-medium" view={replicaView} columnKey={column.key} />{/each}</tr>
 				</thead>
 				<tbody>
+					{#if loading || !!loadError || replicaView.rows.length === 0}
+						<TablePlaceholderRow colspan={replicaColumns.length}>{@render replicaPlaceholder()}</TablePlaceholderRow>
+					{/if}
+					{#if !loading && !loadError}
 					{#each replicaView.rows as rs (rs.name)}
 						<tr class="border-b border-line/50 hover:bg-surface-sunken/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={rs}>
 							<td class="py-2.5 text-ink-2 font-mono"><span class="max-md:block max-md:max-w-[66vw] max-md:truncate" title={rs.name}>{rs.name}</span></td>
@@ -164,9 +193,9 @@
 							<td class="py-2.5 text-ink-2 max-w-[200px] truncate">{rs.images.join(', ') || '—'}</td>
 						</tr>
 					{/each}
+					{/if}
 				</tbody>
 			</table>
 		</div>
   </ResponsiveTable>
 	</div>
-{/if}

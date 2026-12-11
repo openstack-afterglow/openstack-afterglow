@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/network-resources';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { NetworkDetail, RouterListItem } from '$lib/types/networks';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -75,6 +76,14 @@
 		if (ok) editingSubnetId = null;
 	}
 </script>
+
+{#snippet tableState()}
+	{#if network.subnet_details.length === 0}
+		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
+	{:else}
+		<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 <div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
 	<div class="flex items-center justify-between mb-4">
@@ -161,10 +170,9 @@
 	{/if}
 
 	<TableViewControls {view} class={network.subnet_details.length ? 'lg:hidden' : ''} />
-	{#if network.subnet_details.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
-	{#if network.subnet_details.length > 0}
 		<ResponsiveTable embedded>
 			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
 				{#each view.rows as subnet (subnet.id)}
 					{@const connected = (network.routers || []).filter((router) => router.connected_subnet_ids.includes(subnet.id))}
 					<CompactResourceCard>
@@ -203,6 +211,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={canManage ? 6 : 5}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
 				{#each view.rows as subnet (subnet.id)}
 					{@const connected = (network.routers || []).filter((r) => r.connected_subnet_ids.includes(subnet.id))}
 					<tr class="border-b border-line/50">
@@ -298,7 +309,4 @@
 		</table>
 		</div>
 		</ResponsiveTable>
-	{:else}
-		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
-	{/if}
 </div>

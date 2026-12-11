@@ -3,6 +3,7 @@
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+ import Alert from '$lib/components/ui/Alert.svelte';
  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t as tl } from '$lib/i18n/ns/common';
@@ -182,6 +183,16 @@
  }));
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+				<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('snapshots.title') })} />
+	{:else if error}
+	<Alert tone="danger" class="mb-4">{error}</Alert>
+	{:else if snapshots.length === 0}
+				<SnapshotsEmptyState onCreate={openCreateModal} />
+	{/if}
+{/snippet}
+
 {#if !enabled}
 	<PageShell><BetaFeatureGate title={t('snapshots.beta')} /></PageShell>
 {:else}
@@ -196,14 +207,8 @@
  <RegexSearch id="SnapshotListTable-search" bind:value={search} />
  <TableViewControls {view} class={snapshots.length === 0 ? '' : 'lg:hidden'} />
  
-		{#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
-		{#if loading}
-			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('snapshots.title') })} />
-		{:else if snapshots.length === 0}
-			<SnapshotsEmptyState onCreate={openCreateModal} />
-		{:else}
-			<SnapshotListTable snapshots={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
+		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+			<SnapshotListTable placeholder={loading || error || snapshots.length === 0 ? listPlaceholder : undefined} snapshots={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
 			<BulkSelectionOverlay count={selection.count} ariaLabel={t('snapshots.bulkActions')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
-		{/if}
 	</PageShell>
 {/if}

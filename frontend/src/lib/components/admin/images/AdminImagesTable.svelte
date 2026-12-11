@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { Button, Pill, StatusChip, TableShell } from '$lib/components/ui';
@@ -18,6 +20,7 @@
 		images, selectedImageId, togglingId, verifyingId, currentImageIds,
 		view,
 		deletingId = null,
+		placeholder,
 		onOpenDetail, onEdit, onToggleActivation, onDelete, onToggleVerification,
 	}: {
 		images: AdminImage[];
@@ -26,6 +29,7 @@
 		togglingId: string | null;
 		verifyingId: string | null;
 		deletingId?: string | null;
+		placeholder?: Snippet;
 		currentImageIds: ReadonlySet<string>;
 		onOpenDetail: (img: AdminImage) => void;
 		onEdit: (img: AdminImage) => void;
@@ -60,6 +64,7 @@
 
 <ResponsiveTable>
 	{#snippet cards()}
+		{@render placeholder?.()}
 		{#each images as img (img.id)}
 			<CompactResourceCard selected={selectedImageId === img.id}>
 				<button type="button" class="min-h-11 break-all text-left font-mono text-sm font-semibold text-ink-0" aria-label={t('images.table.detailLabel', { name: img.name, id: img.id.slice(0, 8) })} onclick={() => onOpenDetail(img)}>{img.name}</button>
@@ -80,6 +85,9 @@
 				<th scope="col">{t('images.table.actions')}</th>
 			</tr></thead>
 			<tbody>
+				{#if placeholder}
+					<TablePlaceholderRow colspan={10}>{@render placeholder()}</TablePlaceholderRow>
+				{/if}
 				{#each images as img (img.id)}
 					{@const reference = imageReferenceParts(img)}
 					<tr class={selectedImageId === img.id ? 'bg-surface-selected' : ''}>

@@ -16,6 +16,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import TableLoadingRow from '$lib/components/ui/TableLoadingRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	let { session, blocked = false, onDenied }: { session: IamSession; blocked?: boolean; onDenied: () => void } = $props();
 	const client = untrack(() => domainIam(session));
@@ -57,7 +58,7 @@
 <div class="space-y-4">
 	<Alert tone="info">{t('recoveryHelp')}</Alert>
 	<Button variant="secondary" disabled={busy || loading} onclick={load}>{t('refresh')}</Button>
-	{#if loading || busy}<LoadingState variant={busy || rows.length ? 'inline' : 'surface'} label={t('loading')}  />{/if}
+	{#if busy || (loading && rows.length)}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
 	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
@@ -68,12 +69,14 @@
 				{#snippet details()}<p class="text-xs">{t('created')}: {new Date(row.created_at).toLocaleString(intlLocale())}</p>{/snippet}
 				{#snippet actions()}<Button variant="danger-outline" size="sm" disabled={blocked || busy || loading} onclick={() => recover(row)}>{t('recover')}</Button>{/snippet}
 			</CompactResourceCard>{/each}
+			{#if loading && !busy && !rows.length}<LoadingState variant="surface" label={t('loading')} />{/if}
 			{#if !loading && !error && !rows.length}<p class="text-sm text-ink-2">{t('emptyRecovery')}</p>{/if}
 		{/snippet}
 	<TableShell><table>
 		<thead><tr><TableColumnHeader view={tableView} columnKey="email" /><TableColumnHeader view={tableView} columnKey="operationKind" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="created" /><th>{t('actions')}</th></tr></thead>
 		<tbody>
 			{#each tableView.rows as row (row.id)}<tr><td>{row.email}</td><td><code>{row.kind}</code></td><td>{enrollmentStatusLabel(row.status)}</td><td>{new Date(row.created_at).toLocaleString(intlLocale())}</td><td><Button variant="danger-outline" size="sm" disabled={blocked || busy || loading} onclick={() => recover(row)}>{t('recover')}</Button></td></tr>{/each}
+			{#if loading && !busy && !rows.length}<TableLoadingRow colspan={5} label={t('loading')} />{/if}
 			{#if !loading && !error && !rows.length}<tr><td colspan="5">{t('emptyRecovery')}</td></tr>{/if}
 		</tbody>
 	</table></TableShell>

@@ -1,5 +1,6 @@
 <script lang="ts">
  import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/object-storage';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { untrack } from 'svelte';
@@ -17,7 +18,8 @@
 	// entered prefix, an upload). Manual refresh, polling and filter typing remount rows that were
 	// already shown — including rows of previously visited prefixes — without replaying the entrance.
 	// Pass a parent-owned tracker so it also survives view switches that unmount this table.
-	let { arrivals = createArrivals() }: { arrivals?: ReturnType<typeof createArrivals> } = $props();
+	import type { Snippet } from 'svelte';
+	let { placeholder, arrivals = createArrivals() }: { placeholder?: Snippet; arrivals?: ReturnType<typeof createArrivals> } = $props();
 
 	const s = useObjectBrowser();
 	const downloadPendingLabel = $derived(`${t('views.flatTable.download')}: ${commonT('state.processing')}`);
@@ -49,26 +51,38 @@
 	const retainedListing = $derived(completedObjects === s.objects && completedListing === JSON.stringify([s.containerName, s.prefix]));
 </script>
 
+{#snippet tableState()}
+	{#if s.loading && !retainedListing}
+		<LoadingState variant="surface" />
+	{:else if placeholder}
+		{@render placeholder()}
+	{:else}
+		<div class="text-ink-2 text-sm py-8 text-center">
+			<svg class="w-12 h-12 mx-auto text-ink-2 mb-3" viewBox="0 0 20 20" fill="currentColor">
+				<path d="M2 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
+			</svg>
+			{#if s.objects.length === 0}
+			<p>{t('views.flatTable.noObjects')}</p>
+			<p class="text-ink-2 text-xs mt-1">{t('views.flatTable.emptyHint')}</p>
+			{:else}
+				<p role="status">{commonT('table.noMatches')}</p>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#if s.loading && retainedListing}<LoadingState variant="inline" />{/if}
-{#if s.loading && !retainedListing}
-	<LoadingState variant="surface" />
-{:else if s.objects.length === 0}
-	<div class="text-ink-2 text-sm py-8 text-center">
-		<svg class="w-12 h-12 mx-auto text-ink-2 mb-3" viewBox="0 0 20 20" fill="currentColor">
-			<path d="M2 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
-		</svg>
-		<p>{t('views.flatTable.noObjects')}</p>
-		<p class="text-ink-2 text-xs mt-1">{t('views.flatTable.emptyHint')}</p>
-	</div>
-{:else}
  <ResponsiveTable>
   {#snippet cards()}
+   {#if (s.loading && !retainedListing) || !!placeholder || s.filteredObjects.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+   {#if (!s.loading || retainedListing) && !placeholder}
    <div class="responsive-card-toolbar flex flex-wrap items-center gap-2 text-xs">
     <SelectionCheckbox checked={s.selectedCount > 0 && s.selectedCount === s.filteredObjects.length} ariaLabel={t('views.cardGrid.selectAllVisible')} onclick={s.toggleSelectAll} />
    </div>
    {#each s.filteredObjects as obj (obj.name)}
     {#if s.isDirectory(obj)}<ObjectFolderCard {obj} />{:else}<ObjectFileCard {obj} compact />{/if}
    {/each}
+   {/if}
   {/snippet}
 	<div class="min-w-0 max-w-full overflow-x-auto" role="region" tabindex="0" aria-label={t('browser.files')}>
 		<table class="w-full min-w-[72rem] text-sm table-fixed" bind:this={tableRef}>
@@ -110,6 +124,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if (s.loading && !retainedListing) || !!placeholder || s.filteredObjects.length === 0}
+					<TablePlaceholderRow colspan={6}>{@render tableState()}</TablePlaceholderRow>
+				{:else}
 				{#each s.filteredObjects as obj (obj.name)}
 					{@const isDir = s.isDirectory(obj)}
 					{@const relName = s.displayName(obj.name)}
@@ -182,8 +199,8 @@
 						</td>
 					</tr>
 				{/each}
+				{/if}
 			</tbody>
 		</table>
 	</div>
  </ResponsiveTable>
-{/if}

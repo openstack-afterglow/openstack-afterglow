@@ -15,6 +15,7 @@
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import type { Keypair } from '$lib/types/keypair';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import PageHeader from '$lib/components/ui/PageHeader.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
   import Modal from '$lib/components/ui/Modal.svelte';
@@ -1230,6 +1231,14 @@
 
 </script>
 
+{#snippet libraryTableState(count: number, empty?: string, failure?: string)}
+  {#if failure}<Alert tone="danger">{failure}</Alert>
+  {:else if loading && !count}<LoadingState variant="surface" />
+  {:else}<p class="p-4 text-sm text-ink-2">{count ? commonText('table.noMatches') : empty ?? commonText('table.noMatches')}</p>
+  {/if}
+{/snippet}
+
+
 <PageShell class="flex flex-col h-full min-h-0 overflow-auto bg-surface-base text-ink-1">
   <div data-tour="admin-library-header">
     <PageHeader title={t('page.title')} breadcrumb="Palimpsest" subtitle={t('page.subtitle')}>
@@ -1253,10 +1262,9 @@
     <Alert tone="success" class="mb-4">{message}</Alert>
   {/if}
 
-  {#if loading}
-    {#if workspace !== 'catalog'}<LoadingState variant="surface" />{/if}
-  {:else}
-    {#if workspace === 'studio'}
+  {#if workspace === 'studio'}
+    {#if loading}<LoadingState variant="surface" />
+    {:else}
     <div id="library-studio" role="tabpanel" tabindex="0" aria-labelledby="library-workspace-tabs-studio" class="mb-8">
       <section class="min-w-0 bg-surface-raised border border-line rounded-lg p-5" data-tour="admin-library-import">
         <div class="flex items-center justify-between mb-1">
@@ -1542,6 +1550,7 @@
 
     </div>
     {/if}
+    {/if}
 
     <!-- ---------------------------------------------------------------------- -->
     <!-- 프로필 구성 카드                                                        -->
@@ -1569,11 +1578,9 @@
         <RegexSearch id="library-profile-regex" bind:value={profileSearch} />
         <TableViewControls view={profileView} class={profiles.length ? 'lg:hidden' : ''} />
         <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-        {#if profiles.length && !profileView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
-            {#if profiles.length > 0}
               <div class="pt-3 border-t border-line-2">
                 <p class="text-xs text-ink-2 mb-2">{t('summary.profiles')}</p>
-                <ResponsiveTable>{#snippet cards()}{#each profileView.rows as profile (profile.id)}{@const blockers = blockingConsumesForProfile(profile.name)}<CompactResourceCard>
+                <ResponsiveTable>{#snippet cards()}{#if !profileView.rows.length}{@render libraryTableState(profiles.length)}{/if}{#each profileView.rows as profile (profile.id)}{@const blockers = blockingConsumesForProfile(profile.name)}<CompactResourceCard>
                   <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{profile.name}</h3><span class="text-xs">{profile.is_published ? t('publication.public') : t('publication.private')}</span></div><p class="text-xs">{t('columns.activeConsumes')}: {blockers.length}</p>
                   {#snippet details()}<p class="text-xs">{t('columns.layerChain')}: {profile.layers.join(' → ')}</p>{/snippet}
                   {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => selectedProfileId = profile.id}>{t('actions.details')}</Button><Button variant="secondary" size="sm" onclick={() => setProfilePublication(profile, !profile.is_published)} disabled={publicationUpdating === `profile:${profile.name}`}>{#if publicationUpdating === `profile:${profile.name}`}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{publicationUpdating === `profile:${profile.name}` ? t('publication.changing') : (profile.is_published ? t('publication.private') : t('publication.public'))}</Button><Button variant="danger-outline" size="sm" onclick={() => deleteProfile(profile)} disabled={blockers.length > 0 || profileDeletingName === profile.name} title={blockers.length > 0 ? t('profiles.deleteBlocked') : t('profiles.delete')}>{#if profileDeletingName === profile.name}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{profileDeletingName === profile.name ? t('actions.deleting') : t('actions.delete')}</Button>{/snippet}
@@ -1587,6 +1594,7 @@
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-line/50">
+                      {#if !profileView.rows.length}<TablePlaceholderRow colspan={profileView.columns.length + 1}>{@render libraryTableState(profiles.length)}</TablePlaceholderRow>{/if}
                       {#each profileView.rows as profile (profile.id)}
                         {@const blockers = blockingConsumesForProfile(profile.name)}
                         <tr in:rowEnter out:rowExit use:rowChanged={profile}>
@@ -1630,7 +1638,6 @@
                 </div>
                 </ResponsiveTable>
               </div>
-            {/if}
       </section>
     </div>
     {/if}
@@ -1644,13 +1651,7 @@
       <RegexSearch id="library-artifact-regex" bind:value={artifactSearch} />
       <TableViewControls view={artifactView} class={artifacts.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-      {#if artifacts.length && !artifactView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
-      {#if artifacts.length === 0}
-        <div class="bg-surface-sunken border border-line-2 rounded-xl p-6 text-center text-ink-2 text-sm">
-          {t('artifacts.empty')}
-        </div>
-      {:else}
-        <ResponsiveTable>{#snippet cards()}{#each artifactView.rows as a (a.id)}<CompactResourceCard>
+        <ResponsiveTable>{#snippet cards()}{#if !artifactView.rows.length}{@render libraryTableState(artifacts.length, t('artifacts.empty'))}{/if}{#each artifactView.rows as a (a.id)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">#{a.id} {a.name}</h4><span class="text-xs">{a.is_sealed ? t('artifacts.sealed') : t('artifacts.unsealed')}</span></div><p class="text-xs">{a.kind}{#if a.python_version} · py{a.python_version}{/if} · {a.can_delete ? t('artifacts.deletable') : t('artifacts.blocked', { count: a.delete_blockers.length })}</p>
           {#snippet details()}<p class="text-xs">{t('labels.ubuntu', { base: ubuntuBaseLabel(a) })}</p><p class="text-xs">{t('columns.lineage')}: {artifactChainLabel(a)}</p><p class="text-xs">{t('columns.packages')}: {packageLabel(a)}</p>{/snippet}
           {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => setArtifactPublication(a, !a.is_published)} disabled={!a.is_sealed || publicationUpdating === `artifact:${a.id}`} title={!a.is_sealed ? t('publication.sealedOnly') : (a.is_published ? t('publication.hide') : t('publication.show'))}>{#if publicationUpdating === `artifact:${a.id}`}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{publicationUpdating === `artifact:${a.id}` ? t('publication.changing') : (a.is_published ? t('publication.published') : t('publication.private'))}</Button><Button variant="danger-outline" size="sm" onclick={() => openDeletePreview(a)}>{t('artifacts.reviewDeletion')}</Button>{/snippet}
@@ -1665,6 +1666,7 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-line/50">
+                {#if !artifactView.rows.length}<TablePlaceholderRow colspan={artifactView.columns.length + 1}>{@render libraryTableState(artifacts.length, t('artifacts.empty'))}</TablePlaceholderRow>{/if}
                 {#each artifactView.rows as a (a.id)}
                   <tr class="hover:bg-surface-selected/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={a}>
                     <td class="px-4 py-2.5">
@@ -1710,7 +1712,6 @@
           </div>
         </div>
         </ResponsiveTable>
-      {/if}
     </div>
     {/if}
 
@@ -1721,7 +1722,7 @@
     <div id="library-builds" role="tabpanel" tabindex="0" aria-labelledby="library-workspace-tabs-builds" class="space-y-6">
           <!-- importJobs 테이블 -->
           <h3 class="text-sm font-semibold text-ink-0">{t('history.title')}</h3>
-          {#if importLoadError}<Alert tone="danger">{importLoadError}</Alert>{/if}
+          {#if importLoadError && importView.rows.length}<Alert tone="danger">{importLoadError}</Alert>{/if}
           {#if selectedImport}
             {@const importRunning = !TERMINAL.has(selectedImport.status)}
             <section aria-label={t('history.selected')} class="p-3 border border-line-2 rounded-lg space-y-2 text-xs">
@@ -1785,9 +1786,7 @@
           <RegexSearch id="library-import-regex" bind:value={importSearch} />
           <TableViewControls view={importView} class={importJobs.length ? 'lg:hidden' : ''} />
           <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-          {#if importJobs.length && !importView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
-          {#if importJobs.length > 0}
-            <ResponsiveTable class="mt-3">{#snippet cards()}{#each importView.rows as job (job.id)}<CompactResourceCard>
+            <ResponsiveTable class="mt-3">{#snippet cards()}{#if !importView.rows.length}{@render libraryTableState(importJobs.length, undefined, importLoadError)}{/if}{#each importView.rows as job (job.id)}<CompactResourceCard>
               <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">#{job.id} {job.profile_name}</h3><StatusChip status={job.status} /></div><p class="text-xs">{job.progress_step || job.status} · {job.progress_pct}%</p>
               {#snippet details()}<p class="text-xs">{t('columns.baseImage')}: {job.base_image_name || shortId(job.base_image_id)}</p>{#if job.consumer_status || job.consume_id}<p class="text-xs">VM {job.consume_id ? `#${job.consume_id}` : ''} {job.consumer_status || ''}</p>{/if}{#if job.error_message}<p class="text-xs text-state-danger-text">{job.error_message}</p>{/if}{/snippet}
               {#snippet actions()}<Button variant="secondary" size="sm" ariaLabel={t('history.jobDetails', { id: job.id })} onclick={() => selectedImportId = job.id}>{t('actions.details')}</Button>{/snippet}
@@ -1800,6 +1799,7 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-line">
+                  {#if !importView.rows.length}<TablePlaceholderRow colspan={importView.columns.length}>{@render libraryTableState(importJobs.length, undefined, importLoadError)}</TablePlaceholderRow>{/if}
                   {#each importView.rows as job (job.id)}
                     <tr in:rowEnter out:rowExit use:rowChanged={job}>
                       <td class="px-3 py-2 text-ink-2"><button type="button" class="underline" aria-label={t('history.jobDetails', { id: job.id })} onclick={() => selectedImportId = job.id}>#{job.id}</button></td>
@@ -1812,7 +1812,6 @@
               </table>
             </div>
             </ResponsiveTable>
-          {/if}
     <div class="mb-6" data-tour="admin-library-builds">
       <h3 class="text-xs font-semibold text-ink-2 uppercase tracking-wide mb-2">
         {t('builds.title')}
@@ -1823,13 +1822,7 @@
       <RegexSearch id="library-build-regex" bind:value={buildSearch} />
       <TableViewControls view={buildView} class={builds.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-      {#if builds.length && !buildView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
-      {#if builds.length === 0}
-        <div class="bg-surface-sunken border border-line-2 rounded-xl p-6 text-center text-ink-2 text-sm">
-          {t('builds.empty')}
-        </div>
-      {:else}
-        <ResponsiveTable>{#snippet cards()}{#each buildView.rows as build (build.id)}{@const isDone = TERMINAL.has(build.status)}<CompactResourceCard>
+        <ResponsiveTable>{#snippet cards()}{#if !buildView.rows.length}{@render libraryTableState(builds.length, t('builds.empty'))}{/if}{#each buildView.rows as build (build.id)}{@const isDone = TERMINAL.has(build.status)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{build.layer_name}</h4><StatusChip status={build.status} /></div><p class="text-xs">{build.progress_step || '—'} · {build.progress_pct}%</p>
           {#snippet details()}<p class="text-xs">{buildPackageLabel(build)}</p><p class="text-xs">{build.kind ?? 'python'} · {build.python_version ?? ''}</p><p class="text-xs">{t('labels.ubuntu', { base: ubuntuBaseLabel(build) })}</p><p class="text-xs">{t('labels.vm')}: {build.server_id || '—'}</p><p class="text-xs">{t('columns.started')}: {fmtRelative(build.started_at)}</p><ProgressTrack value={build.progress_pct} label={t('builds.progressLabel', { name: build.layer_name })} tone={jobProgressTone(build.status)} active={!isDone} size="xs" />{/snippet}
           {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => openBuildDetail(build)}>{t('actions.details')}</Button>{/snippet}
@@ -1844,6 +1837,7 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-line/50">
+                {#if !buildView.rows.length}<TablePlaceholderRow colspan={buildView.columns.length + 1}>{@render libraryTableState(builds.length, t('builds.empty'))}</TablePlaceholderRow>{/if}
                 {#each buildView.rows as build (build.id)}
                   {@const isDone = TERMINAL.has(build.status)}
                   <tr
@@ -1903,7 +1897,6 @@
           </div>
         </div>
         </ResponsiveTable>
-      {/if}
     </div>
     </div>
     {/if}
@@ -1917,13 +1910,7 @@
       <RegexSearch id="library-consume-regex" bind:value={consumeSearch} />
       <TableViewControls view={consumeView} class={consumes.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-      {#if consumes.length && !consumeView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
-      {#if consumes.length === 0}
-        <div class="bg-surface-sunken border border-line-2 rounded-xl p-6 text-center text-ink-2 text-sm">
-          {t('consumes.empty')}
-        </div>
-      {:else}
-        <ResponsiveTable>{#snippet cards()}{#each consumeView.rows as c (c.id)}<CompactResourceCard>
+        <ResponsiveTable>{#snippet cards()}{#if !consumeView.rows.length}{@render libraryTableState(consumes.length, t('consumes.empty'))}{/if}{#each consumeView.rows as c (c.id)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{c.server_name ?? '—'}</h4><StatusChip status={c.status} /></div><p class="text-xs">{c.profile_name}</p>
           {#snippet details()}<p class="text-xs">{t('columns.serverId')}: <code>{c.server_id || '—'}</code></p><p class="text-xs">{t('columns.created')}: {fmtRelative(c.created_at)}</p>{/snippet}
           {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => openConsumeDetail(c)}>{t('actions.details')}</Button>{/snippet}
@@ -1938,6 +1925,7 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-line/50">
+                {#if !consumeView.rows.length}<TablePlaceholderRow colspan={consumeView.columns.length + 1}>{@render libraryTableState(consumes.length, t('consumes.empty'))}</TablePlaceholderRow>{/if}
                 {#each consumeView.rows as c (c.id)}
                   <tr
                     in:rowEnter out:rowExit use:rowChanged={c}
@@ -1968,10 +1956,8 @@
           </div>
         </div>
         </ResponsiveTable>
-      {/if}
     </div>
     {/if}
-  {/if}
 </PageShell>
 
 <!-- -------------------------------------------------------------------------- -->

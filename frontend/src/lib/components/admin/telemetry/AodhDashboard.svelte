@@ -4,6 +4,8 @@
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createObservationView, nativeObservationFilter } from '$lib/components/admin/observation/observationView.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { onMount } from 'svelte';
 	import { Alert, Button, Card, PageHeader, TableShell } from '$lib/components/ui';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -191,6 +193,40 @@
 	const observationView1 = createObservationView(() => (detail?.history?.items ?? []), () => ([{ key: 'event', label: t('aodh.event'), value: row => row.type }, { key: 'time', label: t('aodh.timestamp'), value: row => row.timestamp }, { key: 'id', label: t('aodh.eventId'), value: row => row.event_id }, { key: 'user', label: t('aodh.userId'), value: row => row.user_id }, { key: 'project', label: t('aodh.projectId'), value: row => row.project_id }]));
 </script>
 
+{#snippet noMatches()}
+	<p class="px-4 py-3 text-sm text-ink-2" role="status">{tc('table.noMatches')}</p>
+{/snippet}
+
+{#snippet pagePlaceholder()}
+	{#if pageLoading && !page?.items.length}
+		<LoadingState variant="surface" label={t('loading')} />
+	{:else if pageFailure}
+		<NativeStatus status={pageFailure} /><Button variant="secondary" onclick={() => void loadPage()}>{t('retry')}</Button>
+	{:else if page}
+		<NativeStatus status={page.status} error={page.error} />
+		{#if page.status !== 'available'}<Button variant="secondary" onclick={() => void loadPage()}>{t('retry')}</Button>{/if}
+		{#if page.items.length}{@render noMatches()}
+		{:else if page.status === 'available'}<p role="status" class="px-4 py-3 text-sm text-ink-2">{t('aodh.emptyPage')}</p>{/if}
+	{/if}
+{/snippet}
+
+{#snippet detailRetry()}
+	<Button variant="secondary" onclick={() => selectedId && void selectAlarm(selectedId)}>{t('aodh.detailRetry')}</Button>
+{/snippet}
+
+{#snippet historyPlaceholder()}
+	{#if detailLoading}
+		<LoadingState variant="surface" label={t('loading')} />
+	{:else if detailFailure}
+		<NativeStatus status={detailFailure} />
+		{@render detailRetry()}
+	{:else if detail}
+		<NativeStatus status={detail.history.status} error={detail.history.error} />
+		{#if detail.history.items.length}{@render noMatches()}
+		{:else if detail.history.status === 'available'}<p class="px-4 py-3 text-sm text-ink-2">{t('aodh.historyEmpty')}</p>{/if}
+	{/if}
+{/snippet}
+
 <PageHeader breadcrumb={t('aodh.breadcrumb')} title={t('aodh.title')} subtitle={t('aodh.description')}>
 	{#snippet actions()}
 		<Button variant="secondary" disabled={!allowed || overviewLoading || pageLoading} onclick={() => void loadOverview()}>{t('refresh')}</Button>
@@ -248,15 +284,13 @@
 					{:else}<p class="text-sm text-ink-2 mt-2">{t('aodh.countsUnknown')}</p>{/if}
 				</section>
 			</Card>
-			{#if pageLoading}<LoadingState variant="section" label={t('loading')} />
-			{:else if pageFailure}<NativeStatus status={pageFailure} /><Button variant="secondary" onclick={() => void loadPage()}>{t('retry')}</Button>
-			{:else if page}
+			{#if pageLoading && page?.items.length}<LoadingState variant="inline" label={t('loading')} />{/if}
+			{#if page && observationView0.view.rows.length}
 				<NativeStatus status={page.status} error={page.error} />
-				{#if page.items.length === 0 && page.status === 'available'}<p role="status" class="text-sm text-ink-2">{t('aodh.emptyPage')}</p>{/if}
-				{#if page.truncated}<Alert tone="warning">{t('truncated')}</Alert>{/if}
 				{#if page.status !== 'available'}<Button variant="secondary" onclick={() => void loadPage()}>{t('retry')}</Button>{/if}
 			{/if}
-					<ObservationTable model={observationView0} loaded>
+			{#if page?.truncated}<Alert tone="warning">{t('truncated')}</Alert>{/if}
+					<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 						{#snippet cards()}
@@ -266,6 +300,8 @@
 									<p>{t('state')}: {stateLabel(alarm.state)} · {t('aodh.severity')}: {reported(alarm.severity)}</p>
 									{#snippet details()}<p>{t('type')}: {alarm.type}</p><p>{t('aodh.enabled')}: {reported(alarm.enabled)}</p>{/snippet}
 								</CompactResourceCard>
+							{:else}
+								{@render pagePlaceholder()}
 							{/each}
 						{/snippet}
 					<TableShell density="compact">
@@ -277,7 +313,7 @@
 									<td><Button variant="link" ariaLabel={t('aodh.selectNamed', { name: alarm.name || alarm.alarm_id })} ariaPressed={selectedId === alarm.alarm_id} onclick={() => void selectAlarm(alarm.alarm_id)}>{alarm.name || alarm.alarm_id}</Button></td>
 									<td>{stateLabel(alarm.state)}</td><td class="font-mono">{alarm.type}</td><td>{reported(alarm.enabled)}</td><td>{reported(alarm.severity)}</td>
 								</tr>
-							{/each}</tbody>
+							{:else}<TablePlaceholderRow colspan={5}>{@render pagePlaceholder()}</TablePlaceholderRow>{/each}</tbody>
 						</table>
 					</TableShell>
 					</ResponsiveTable>
@@ -298,11 +334,8 @@
 				{#if selectedId}<Button variant="secondary" onclick={clearSelection}>{t('close')}</Button>{/if}
 			</div>
 			{#if !selectedId}<p class="text-sm text-ink-2">{t('aodh.selectAlarm')}</p>
-			{:else if detailLoading}<LoadingState variant="section" label={t('loading')} />
 			{:else}
-				{#if detailFailure}<NativeStatus status={detailFailure} />{/if}
-				{#if detail}<NativeStatus status={detail.status} error={detail.error} />{/if}
-				<Button variant="secondary" onclick={() => selectedId && void selectAlarm(selectedId)}>{t('aodh.detailRetry')}</Button>
+				{#if detail}<NativeStatus status={detail.status} error={detail.error} />{@render detailRetry()}{/if}
 				{#if selectedAlarm}
 					<Card>
 						<div class="flex flex-wrap gap-3 items-start justify-between mb-3"><h3 class="text-sm font-semibold text-ink-0 break-all">{selectedAlarm.name || selectedAlarm.alarm_id}</h3><Button variant="secondary" href={`/admin/monitoring/aodh/settings?alarm=${encodeURIComponent(selectedAlarm.alarm_id)}`}>{t('aodh.edit')}</Button></div>
@@ -333,31 +366,30 @@
 						{/each}
 					</Card>
 				{:else if detail}<p class="text-sm text-ink-2">{t('aodh.missingDetail')}</p>{/if}
-				{#if detail}
 					<section aria-label={t('history')} class="space-y-2">
 						<h3 class="text-sm font-semibold text-ink-0">{t('history')}</h3>
 						<p class="text-xs text-ink-2">{t('aodh.historyBound')}</p>
-						<NativeStatus status={detail.history.status} error={detail.history.error} />
-							<ObservationTable model={observationView1} loaded>
+						{#if detail && observationView1.view.rows.length}<NativeStatus status={detail.history.status} error={detail.history.error} />{/if}
+							<ObservationTable model={observationView1} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 								{#snippet cards()}
-									{#each tableView.rows as event}<CompactResourceCard><p class="font-medium">{reported(event.type)}</p><p>{timestamp(event.timestamp)}</p>{#snippet details()}<dl class="space-y-2"><div><dt>{t('aodh.eventId')}</dt><dd class="font-mono break-all">{reported(event.event_id)}</dd></div><div><dt>{t('aodh.userId')}</dt><dd class="font-mono break-all">{reported(event.user_id)}</dd></div><div><dt>{t('aodh.projectId')}</dt><dd class="font-mono break-all">{reported(event.project_id)}</dd></div></dl>{/snippet}</CompactResourceCard>{/each}
+									{#each tableView.rows as event}<CompactResourceCard><p class="font-medium">{reported(event.type)}</p><p>{timestamp(event.timestamp)}</p>{#snippet details()}<dl class="space-y-2"><div><dt>{t('aodh.eventId')}</dt><dd class="font-mono break-all">{reported(event.event_id)}</dd></div><div><dt>{t('aodh.userId')}</dt><dd class="font-mono break-all">{reported(event.user_id)}</dd></div><div><dt>{t('aodh.projectId')}</dt><dd class="font-mono break-all">{reported(event.project_id)}</dd></div></dl>{/snippet}</CompactResourceCard>
+									{:else}{@render historyPlaceholder()}{/each}
 								{/snippet}
 							<TableShell density="compact">
 								<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 								<table tabindex="0" aria-label={t('history')} class="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
 									<thead><tr><TableColumnHeader view={tableView} columnKey="event" /><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="id" /><TableColumnHeader view={tableView} columnKey="user" /><TableColumnHeader view={tableView} columnKey="project" /></tr></thead>
-									<tbody>{#each tableView.rows as event}<tr><td>{reported(event.type)}</td><td>{timestamp(event.timestamp)}</td><td class="font-mono">{reported(event.event_id)}</td><td class="font-mono">{reported(event.user_id)}</td><td class="font-mono">{reported(event.project_id)}</td></tr>{/each}</tbody>
+									<tbody>{#each tableView.rows as event}<tr><td>{reported(event.type)}</td><td>{timestamp(event.timestamp)}</td><td class="font-mono">{reported(event.event_id)}</td><td class="font-mono">{reported(event.user_id)}</td><td class="font-mono">{reported(event.project_id)}</td></tr>
+									{:else}<TablePlaceholderRow colspan={5}>{@render historyPlaceholder()}</TablePlaceholderRow>{/each}</tbody>
 								</table>
 							</TableShell>
 							</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-						{#if detail.history.items.length === 0 && detail.history.status === 'available'}<p class="text-sm text-ink-2">{t('aodh.historyEmpty')}</p>{/if}
-						{#if detail.history.truncated}<Alert tone="warning">{t('truncated')}</Alert>{/if}
+						{#if detail?.history.truncated}<Alert tone="warning">{t('truncated')}</Alert>{/if}
 					</section>
-				{/if}
 			{/if}
 		</section>
 	{/if}

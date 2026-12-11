@@ -1,5 +1,7 @@
 <script lang="ts">
   import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+  import type { Snippet } from 'svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { t } from '$lib/i18n/ns/network-pages';
   import { ActionMenu, Button, ResourceIdentifier, StatusChip } from '$lib/components/ui';
@@ -12,8 +14,9 @@
   import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
 
-  let { networks, view, defaultNetworkId, deleting, settingDefault, selectedIds, selectableIds, selectionDisabled, highlightId = null, onToggleSelect, onToggleAll, onOpenPanel, onSetDefault, onDelete }: {
+  let { placeholder, networks, view, defaultNetworkId, deleting, settingDefault, selectedIds, selectableIds, selectionDisabled, highlightId = null, onToggleSelect, onToggleAll, onOpenPanel, onSetDefault, onDelete }: {
     view: ReturnType<typeof createTableView<Network>>;
+    placeholder?: Snippet;
     networks: Network[]; defaultNetworkId: string | null; deleting: string | null; settingDefault: string | null;
     selectedIds: ReadonlySet<string>; selectableIds: ReadonlySet<string>; selectionDisabled: boolean;
     /** Network just created on this page; only its action menu and delete control carry tutorial anchors. */
@@ -48,6 +51,7 @@
 
 <ResponsiveTable>
   {#snippet cards()}
+   {#if networks.length === 0 && !!placeholder}<div class="col-span-full">{@render placeholder()}</div>{/if}
     <div class="responsive-card-toolbar"><SelectionToolbar label={t('networksTable.title')} ariaLabel={t('networksTable.selectAll')} checked={allSelected} {indeterminate} {selectedCount} disabled={selectionDisabled || selectableIds.size === 0} onToggle={onToggleAll} /></div>
     {#each networks as net (net.id)}
       <CompactResourceCard selected={selectedIds.has(net.id)}>
@@ -68,6 +72,9 @@
         <TableColumnHeader {view} columnKey="cidr" /><TableColumnHeader {view} columnKey="type" /><TableColumnHeader {view} columnKey="subnets" /><TableColumnHeader {view} columnKey="status" /><th class="px-4 py-2"></th>
       </tr></thead>
       <tbody>
+        {#if networks.length === 0 && !!placeholder}
+          <TablePlaceholderRow colspan={6}>{@render placeholder()}</TablePlaceholderRow>
+        {/if}
         {#each networks as net (net.id)}
           <tr class="resource-selection-surface border-b border-line last:border-b-0" data-selected={selectedIds.has(net.id)} aria-busy={deleting === net.id || settingDefault === net.id} in:rowEnter out:rowExit use:rowChanged={net}>
             <td class="px-4 py-2"><div class="flex items-center gap-2">{@render selection(net)}<div class="min-w-0"><button type="button" onclick={() => onOpenPanel(net.id)} class="text-left font-medium text-ink-0 hover:text-warm-text">{net.name || net.id.slice(0, 12)}</button><ResourceIdentifier id={net.id} /></div></div></td>

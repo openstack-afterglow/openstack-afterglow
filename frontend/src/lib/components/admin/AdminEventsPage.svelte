@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { createObservationView, nativeObservationFilter, observationOptions } from '$lib/components/admin/observation/observationView.svelte';
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
@@ -390,14 +391,23 @@
 
 	<section aria-label={t('events.list')}>
 		<h2 class="mb-3 text-base font-semibold text-ink-0">{t('events.list')}</h2>
-		{#if listError}<Alert tone="danger" title={t('events.listFailed')}>{listError} <Button variant="secondary" size="sm" onclick={retryList}>{t('events.retry')}</Button></Alert>{/if}
-		{#if loading}<LoadingState variant="table" columns={7} label={t('events.listLoading')} />
-		{:else if events.length === 0 && !listError}<Card surface="base"><p class="text-sm text-ink-2">{t('events.noEvents')}</p></Card>
-		{/if}
-			<ObservationTable model={observationView0} loaded>
+		{#if loading && events.length}<LoadingState variant="inline" label={t('events.listLoading')} />{/if}
+		{#snippet listState(filtered: boolean)}
+			{#if listError}
+				<Alert tone="danger" title={t('events.listFailed')}>{listError} <Button variant="secondary" size="sm" onclick={retryList}>{t('events.retry')}</Button></Alert>
+			{:else if loading && events.length === 0}
+				<LoadingState variant="surface" label={t('events.listLoading')} />
+			{:else if events.length === 0}
+				<Card surface="base"><p class="text-sm text-ink-2">{t('events.noEvents')}</p></Card>
+			{:else if filtered}
+				<p class="text-sm text-ink-2" role="status">{common('table.noMatches')}</p>
+			{/if}
+		{/snippet}
+		<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 				{#snippet cards()}
+					{@render listState(tableView.rows.length === 0)}
 					{#each tableView.rows as row (row.id)}
 						<CompactResourceCard>
 							<div class="flex min-w-0 items-start justify-between gap-2">
@@ -425,7 +435,11 @@
 				{/snippet}
 			<TableShell>
 				<table><thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="status" /><th scope="col" aria-sort={headingDirection(['service', 'source', 'page'])}>{@render eventHeading(['service', 'source', 'page'])}</th><th scope="col" aria-sort={headingDirection(['project', 'username', 'userId'])}>{@render eventHeading(['project', 'username', 'userId'])}</th><th scope="col" aria-sort={headingDirection(['resource', 'resourceType', 'resourceId'])}>{@render eventHeading(['resource', 'resourceType', 'resourceId'])}</th><TableColumnHeader view={tableView} columnKey="action" /><th scope="col">{t('events.details')}</th></tr></thead>
-					<tbody>{#each tableView.rows as row (row.id)}
+					<tbody>
+						{#if listError || tableView.rows.length === 0}
+							<TablePlaceholderRow colspan={7}>{@render listState(tableView.rows.length === 0)}</TablePlaceholderRow>
+						{/if}
+						{#each tableView.rows as row (row.id)}
 						<tr in:rowEnter out:rowExit use:rowChanged={row}><td class="whitespace-nowrap tabular-nums">{date(row.created_at)}</td><td><Pill tone={row.status === 'failed' ? 'danger' : row.status === 'success' ? 'success' : row.status === 'started' ? 'info' : 'neutral'}>{row.status === 'failed' ? t('events.failed') : row.status === 'success' ? t('events.success') : row.status === 'started' ? t('events.started') : row.status === 'observed' ? t('events.observed') : row.status}</Pill></td>
 						<td>{row.service || t('events.unknown')} <span class="text-ink-2">/ {row.source}</span>{#if row.page}<span class="block max-w-40 truncate text-xs text-ink-2" title={row.page}>{row.page}</span>{/if}</td><td><span class="block max-w-40 truncate" title={row.project_id}>{row.project_id || t('events.unknown')}</span><span class="block max-w-40 truncate text-ink-2" title={row.username || row.user_id}>{row.username || row.user_id || t('events.unknown')}</span></td>
 						<td><span class="block max-w-40 truncate" title={row.resource_name || row.resource_type}>{row.resource_name || row.resource_type}</span><span class="block text-ink-2">{row.resource_type}</span></td><td>{row.action}</td><td><Button variant="secondary" size="sm" onclick={() => showDetail(row)} ariaLabel={t('events.viewDetailsAria', { action: row.action, id: row.id })}>{t('events.viewDetails')}</Button></td></tr>

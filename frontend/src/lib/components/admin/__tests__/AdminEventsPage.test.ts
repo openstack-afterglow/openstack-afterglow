@@ -35,6 +35,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); auth.set(initial); setAdminInventoryScope('', ''); initLocale('ko'); });
 
 describe('operational event viewer', () => {
+	it('keeps event columns above loading, retry and empty states', async () => {
+		const pending = Promise.withResolvers<object[]>();
+		mocks.get.mockImplementation((path: string) => path.includes('/stats?') ? Promise.resolve(stats) : pending.promise);
+		render(AdminEventsPage);
+
+		const loading = await screen.findByText('Loading events…');
+		const table = loading.closest('table')!;
+		expect(table.rows[0].parentElement?.tagName).toBe('THEAD');
+		expect(loading.closest('tr')).toBe(table.tBodies[0].rows[0]);
+		expect(table.tBodies[0].rows[0].cells[0].colSpan).toBe(table.rows[0].cells.length);
+
+		pending.reject(new Error('event list failed'));
+		const retry = await screen.findByRole('button', { name: 'Try again' });
+		expect(retry.closest('tr')).toBe(table.tBodies[0].rows[0]);
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path.includes('/stats?') ? stats : []));
+		await fireEvent.click(retry);
+		const empty = await screen.findByText('No events match the filters.');
+		expect(empty.closest('tr')).toBe(table.tBodies[0].rows[0]);
+	});
+
 	it('filters browser observations and both distinct correlation identifiers without changing caller scope', async () => {
 		render(AdminEventsPage);
 		await screen.findAllByRole('button', { name: 'View details for click event 1' });

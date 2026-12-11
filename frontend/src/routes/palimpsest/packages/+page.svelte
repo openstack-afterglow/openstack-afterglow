@@ -26,6 +26,7 @@
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import HubArtifactsPanel from '$lib/components/palimpsest/HubArtifactsPanel.svelte';
   import PalimpsestLocalGuide from '$lib/components/palimpsest/PalimpsestLocalGuide.svelte';
   import AssetSearchPanel from '$lib/components/palimpsest/AssetSearchPanel.svelte';
@@ -205,6 +206,25 @@
   function shortDigest(digest: string) { return digest.length > 19 ? `${digest.slice(0, 19)}…` : digest; }
 </script>
 
+{#snippet packageInventoryState()}
+  {#if controller.errors.inventory}
+<Alert tone="danger">{controller.errors.inventory}</Alert><Button variant="secondary" onclick={() => controller.loadInventory()}>{t('inventory.retry')}</Button>
+  {:else if controller.busy.inventory && !controller.inventory}<LoadingState variant="surface" label={t('inventory.loading')} />
+  {:else if controller.inventory}
+    <p class="text-sm text-ink-2">{t(controller.inventory.length ? 'search.empty' : 'inventory.empty')}</p>
+  {/if}
+{/snippet}
+
+{#snippet packageKeyState()}
+  {#if controller.errors.keys}
+<Alert tone="danger">{controller.errors.keys}</Alert><Button variant="secondary" onclick={() => controller.loadKeys()}>{t('keys.retry')}</Button>
+  {:else if controller.busy.keys && !controller.keys}<LoadingState variant="surface" label={t('keys.loading')} />
+  {:else if controller.keys}
+    <p class="text-sm text-ink-2">{controller.keys.length ? commonText('table.noMatches') : t('keys.empty')}</p>
+  {/if}
+{/snippet}
+
+
 <svelte:head><title>{assetText('heading')} · Palimpsest</title></svelte:head>
 <PageShell>
   <PageHeader breadcrumb="Palimpsest" title={assetText('heading')} subtitle={assetText('description')} />
@@ -251,24 +271,21 @@
         <Tabs id="package-tabs" value={tab} ariaLabel={t('tabs.label')} items={[{ value: 'inventory', label: t('tabs.inventory'), panelId: 'package-inventory' }, { value: 'keys', label: t('tabs.keys'), panelId: 'package-keys' }]} onchange={changeTab} />
         {#if tab === 'inventory'}
           <div id="package-inventory" role="tabpanel" aria-labelledby="package-tabs-inventory" tabindex="0" class="space-y-4">
-            {#if controller.errors.inventory}<Alert tone="danger">{controller.errors.inventory}</Alert><Button variant="secondary" onclick={() => controller.loadInventory()}>{t('inventory.retry')}</Button>{/if}
+            {#if controller.errors.inventory && visibleInventory.length}<Alert tone="danger">{controller.errors.inventory}</Alert><Button variant="secondary" onclick={() => controller.loadInventory()}>{t('inventory.retry')}</Button>{/if}
             {#if !controller.canRead}<Alert tone="warning">{t('inventory.denied')}</Alert>
-            {:else if controller.busy.inventory && controller.inventory === null}<LoadingState variant="section" label={t('inventory.loading')} />
-            {:else if controller.inventory !== null}
+            {:else}
               <RegexSearch id="native-package-search" bind:value={search} label={t('search.label')} />
               <p class="text-xs text-ink-2">{t('search.scope')}</p>
               <TableViewControls view={inventoryView} class={visibleInventory.length ? 'lg:hidden' : ''} />
-              <p class="text-sm text-ink-2" role="status">{t('search.count', { matched: visibleInventory.length, loaded: controller.inventory.length })}</p>
-              {#if controller.inventory.length === 0}<Card surface="base"><p class="text-sm text-ink-2">{t('inventory.empty')}</p></Card>
-              {:else if visibleInventory.length === 0}<Card surface="base"><p class="text-sm text-ink-2">{t('search.empty')}</p></Card>
-              {:else}
-                <ResponsiveTable>{#snippet cards()}{#each visibleInventory as item (item.package_id)}<CompactResourceCard>
+              <p class="text-sm text-ink-2" role="status">{t('search.count', { matched: visibleInventory.length, loaded: controller.inventory?.length ?? 0 })}</p>
+                <ResponsiveTable>{#snippet cards()}{#if !visibleInventory.length}{@render packageInventoryState()}{/if}{#each visibleInventory as item (item.package_id)}<CompactResourceCard>
                   <h2 class="break-all font-mono text-sm font-medium">{item.namespace}/{item.name}</h2><p class="text-xs text-ink-2">{packageType(item.package_type)} · {t('inventory.versions', { count: item.version_count })}</p>
                   {#if controller.latestVersions[item.package_id]?.version}<p class="text-xs tabular-nums">{size(controller.latestVersions[item.package_id].version!.total_bytes)} · {t('metadata.size')}</p>{:else if controller.latestVersions[item.package_id]}<p class="text-xs text-ink-2">{t('metadata.unavailable')}</p>{:else}<LoadingState variant="inline" label={t('metadata.loading')} />{/if}
                   {#snippet details()}<div class="space-y-1 text-xs">{@render latestMetadata(item)}{#each item.tags as tag}<p class="break-all font-mono">{tag.tag} → {tag.digest}</p>{/each}{#if !item.tags.length}<p>{t('inventory.noTags')}</p>{/if}<p>{platforms(item.platforms)}</p><p class="break-all">{item.latest_pushed_by ?? t('inventory.noPublisher')} · {timestamp(item.latest_pushed_at)}</p><p>{t('context.private')}</p></div>{/snippet}
                   {#snippet actions()}{@render packageActions(item)}{/snippet}
                 </CompactResourceCard>{/each}{/snippet}
                 <TableShell><table><thead><tr>{#each inventoryView.columns as column (column.key)}<TableColumnHeader view={inventoryView} columnKey={column.key} />{/each}<th scope="col">{t('columns.actions')}</th></tr></thead><tbody>
+                	{#if !visibleInventory.length}<TablePlaceholderRow colspan={inventoryView.columns.length + 1}>{@render packageInventoryState()}</TablePlaceholderRow>{/if}
                   {#each visibleInventory as item (item.package_id)}<tr>
                     <td><span class="font-mono">{item.namespace}/{item.name}</span><p class="mt-1 text-xs text-ink-2">{packageType(item.package_type)} · {t('inventory.versions', { count: item.version_count })}</p></td>
                     <td>{#each item.tags as tag}<p class="font-mono text-xs" title={tag.digest}>{tag.tag} → {shortDigest(tag.digest)}</p>{/each}{#if !item.tags.length}<span class="text-ink-2">{t('inventory.noTags')}</span>{/if}</td>
@@ -276,7 +293,6 @@
                     <td>{@render packageActions(item, true)}</td>
                   </tr>{/each}
                 </tbody></table></TableShell></ResponsiveTable>
-              {/if}
               {#if controller.nextCursor}<Button variant="secondary" disabled={!!controller.busy.inventory} onclick={() => controller.loadInventory(true)}>{t('inventory.more')}</Button>{/if}
             {/if}
             {#if controller.errors.detail}<Alert tone="danger">{controller.errors.detail}</Alert>{/if}
@@ -288,20 +304,17 @@
             <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-ink-2">{t('keys.description')}</p><Button disabled={!controller.canIssue || !!controller.busy.issue || !!controller.busy.revoke || !!controller.issued} onclick={() => { resetForm(); showCreate = true; }}>{t('keys.issue')}</Button></div>
             <RegexSearch id="native-package-key-search" bind:value={keySearch} />
             <TableViewControls view={keyView} class={keyView.rows.length ? 'lg:hidden' : ''} />
-            {#if controller.keys?.length && !keyView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if !controller.canIssue}<Alert tone="warning">{t('keys.denied')}</Alert>{/if}
-            {#if controller.errors.keys}<Alert tone="danger">{controller.errors.keys}</Alert><Button variant="secondary" onclick={() => controller.loadKeys()}>{t('keys.retry')}</Button>{/if}
+            {#if controller.errors.keys && keyView.rows.length}<Alert tone="danger">{controller.errors.keys}</Alert><Button variant="secondary" onclick={() => controller.loadKeys()}>{t('keys.retry')}</Button>{/if}
             {#if controller.errors.issue}<Alert tone="danger">{controller.errors.issue}</Alert>{/if}
             {#if controller.errors.revoke}<Alert tone="danger">{controller.errors.revoke}</Alert>{/if}
-            {#if controller.busy.keys && controller.keys === null}<LoadingState variant="section" label={t('keys.loading')} />{:else if controller.keys !== null}
-              {#if !controller.keys.length}<Card surface="base"><p class="text-sm text-ink-2">{t('keys.empty')}</p></Card>{:else}
-                <ResponsiveTable>{#snippet cards()}{#each keyView.rows as key (key.key_id)}<CompactResourceCard>
+            {#if controller.canIssue || controller.keys !== null}
+                <ResponsiveTable>{#snippet cards()}{#if !keyView.rows.length}{@render packageKeyState()}{/if}{#each keyView.rows as key (key.key_id)}<CompactResourceCard>
                   <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="text-sm font-medium">{key.name}</h2><StatusChip status={keyStatus(key)} /></div><p class="break-words font-mono text-xs">{key.actions.join(', ')}</p>
                   {#snippet details()}<p class="break-all text-xs font-mono">{t('keys.publicId')}: {key.key_id}</p><p class="break-all text-xs">{t('columns.scope')}: {key.scope.all_packages ? t('keys.allPackages') : key.scope.packages.join(', ')}</p><p class="text-xs text-ink-2">{t('keys.dates', { created: timestamp(key.created_at), expires: timestamp(key.expires_at) })}</p>{/snippet}
                   {#snippet actions()}<Button variant="ghost" size="sm" onclick={() => copy(key.key_id)}>{t('keys.copyId')}</Button><Button variant="danger-outline" disabled={!controller.canRevoke || !!key.revoked_at || !!controller.busy.issue || !!controller.busy.revoke} onclick={() => { revokeTarget = key; }}>{t('actions.revoke')}</Button>{/snippet}
                 </CompactResourceCard>{/each}{/snippet}
-                <TableShell><table><thead><tr>{#each keyView.columns as column (column.key)}<TableColumnHeader view={keyView} columnKey={column.key} />{/each}<th scope="col">{t('columns.actions')}</th></tr></thead><tbody>{#each keyView.rows as key (key.key_id)}<tr><td>{key.name}<div class="mt-1"><StatusChip status={keyStatus(key)} /></div></td><td class="max-w-64 break-all">{key.scope.all_packages ? t('keys.allPackages') : key.scope.packages.join(', ')}</td><td class="max-w-56 break-words font-mono text-xs">{key.actions.join(', ')}</td><td class="tabular-nums">{timestamp(key.created_at)}<p class="text-xs text-ink-2">{timestamp(key.expires_at)}</p></td><td>{@render keyRevoke(key)}</td></tr>{/each}</tbody></table></TableShell></ResponsiveTable>
-              {/if}
+                <TableShell><table><thead><tr>{#each keyView.columns as column (column.key)}<TableColumnHeader view={keyView} columnKey={column.key} />{/each}<th scope="col">{t('columns.actions')}</th></tr></thead><tbody>{#if !keyView.rows.length}<TablePlaceholderRow colspan={keyView.columns.length + 1}>{@render packageKeyState()}</TablePlaceholderRow>{/if}{#each keyView.rows as key (key.key_id)}<tr><td>{key.name}<div class="mt-1"><StatusChip status={keyStatus(key)} /></div></td><td class="max-w-64 break-all">{key.scope.all_packages ? t('keys.allPackages') : key.scope.packages.join(', ')}</td><td class="max-w-56 break-words font-mono text-xs">{key.actions.join(', ')}</td><td class="tabular-nums">{timestamp(key.created_at)}<p class="text-xs text-ink-2">{timestamp(key.expires_at)}</p></td><td>{@render keyRevoke(key)}</td></tr>{/each}</tbody></table></TableShell></ResponsiveTable>
             {/if}
           </div>
         {/if}

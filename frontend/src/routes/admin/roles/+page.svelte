@@ -22,6 +22,7 @@
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import RoleBadges from '$lib/components/admin/roles/RoleBadges.svelte';
@@ -243,6 +244,19 @@
 	}
 </script>
 
+{#snippet roleLoadError()}
+	<Alert tone="danger">{loadError} {roles.length ? t('rolePage.previousListShown') : ''} <Button variant="secondary" size="sm" disabled={busy} onclick={() => { void load(); }}>{t('rolePage.retry')}</Button></Alert>
+{/snippet}
+
+{#snippet roleTableState()}
+	{#if loadError}{@render roleLoadError()}
+	{:else if loading}<LoadingState variant="surface" />
+	{:else if !roles.length}<EmptyState headline={t('rolePage.empty')} description={t('rolePage.emptyDescription')} />
+	{:else}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+
 {#if scope && scope === loadedScope}
 	<PageShell class="min-w-0">
 		<PageHeader breadcrumb={t('rolePage.breadcrumb')} title={t('rolePage.title')}>
@@ -265,19 +279,21 @@
 			</Card>
 			<TableViewControls view={roleView} class={view === 'tree' ? '' : 'lg:hidden'} />
 			<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
-			{#if loadError}<Alert tone="danger">{loadError} {roles.length ? t('rolePage.previousListShown') : ''} <Button variant="secondary" size="sm" disabled={busy} onclick={() => { void load(); }}>{t('rolePage.retry')}</Button></Alert>{/if}
+			{#if loadError && (view === 'tree' || filtered.length)}{@render roleLoadError()}{/if}
 			{#if actionError && !editor && !deleteId && !selected}<Alert tone="danger">{actionError}</Alert>{/if}
 			{#if notice}<Alert tone="success">{notice}</Alert>{/if}
 			{#if refreshing}<LoadingState variant="inline" label={t('rolePage.refreshing')} />{/if}
-			{#if loading}<LoadingState variant="surface" />
-			{:else if roles.length === 0 && !loadError}<EmptyState headline={t('rolePage.empty')} description={t('rolePage.emptyDescription')} />
-			{:else if view === 'tree'}
+			{#if view === 'tree'}
+				{#if loading}<LoadingState variant="surface" />
+				{:else if roles.length === 0 && !loadError}<EmptyState headline={t('rolePage.empty')} description={t('rolePage.emptyDescription')} />
+				{:else}
 				{#if filtered.length === 0 && roles.length > 0}<EmptyState headline={t('rolePage.noResults')} description={t('rolePage.noResultsDescription')}>{#snippet cta()}<Button variant="secondary" onclick={() => { query = ''; roleView.reset(); }}>{t('rolePage.clearSearch')}</Button>{/snippet}</EmptyState>{/if}
 				<RoleTree {roles} view={roleView} onSelect={selectRole} tourRoleId={createdRoleId} />
-			{:else if roles.length > 0}
+				{/if}
+			{:else}
 				<ResponsiveTable>
 					{#snippet cards()}
-						{#if filtered.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
+						{#if !filtered.length}{@render roleTableState()}{/if}
 						{#each filtered as role (role.id)}
 							<CompactResourceCard selected={selectedId === role.id}>
 								<div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -301,13 +317,15 @@
 						<thead><tr>
 							{#each roleView.columns as column (column.key)}<TableColumnHeader view={roleView} columnKey={column.key} />{/each}
 						</tr></thead>
-						<tbody>{#each filtered as role (role.id)}<tr data-selected={selectedId === role.id}>
+						<tbody>
+						{#if !filtered.length}<TablePlaceholderRow colspan={roleView.columns.length}>{@render roleTableState()}</TablePlaceholderRow>{/if}
+						{#each filtered as role (role.id)}<tr data-selected={selectedId === role.id}>
 							<td><Button variant="link" class="max-w-64 truncate" ariaLabel={t('rolePage.detailLabel', { name: role.name })} title={role.name} dataTour={role.id === createdRoleId ? 'admin-roles-created' : undefined} onclick={() => selectRole(role)}>{role.name}</Button></td>
 							<td class="font-mono text-ink-2" title={role.id}>{role.id.slice(0, 12)}</td><td><RoleBadges {role} /></td>
 							<td>{role.implied_role_ids.length}</td><td>{role.inherited_role_ids.length}</td><td>{role.parent_role_ids.length}</td>
 							<td class="max-w-64 whitespace-pre-wrap break-words">{role.description || t('rolePage.noDescription')}</td>
 							<td class="font-mono break-all">{role.domain_id ?? t('roleDetail.global')}</td>
-						</tr>{:else}<tr><td colspan={roleView.columns.length}>{tc('table.noMatches')}</td></tr>{/each}</tbody>
+						</tr>{/each}</tbody>
 					</table>
 					</TableShell>
 				</ResponsiveTable>

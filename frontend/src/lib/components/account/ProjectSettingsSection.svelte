@@ -16,6 +16,7 @@
 	import type { IamSession } from '$lib/api/domainIam';
 	import { projectAuthority } from '$lib/api/projectAuthority';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -165,6 +166,21 @@
 
 </script>
 
+{#snippet memberReadError()}
+<div class="text-sm text-red-400 mb-4">{membersError}</div>
+{#if !membersFresh && scope}<Button variant="secondary" size="sm" disabled={membersLoading} onclick={() => { if (scope) void loadMembers(scope); }}>{t('projectSettings.retry')}</Button>{/if}
+{/snippet}
+
+{#snippet memberTableState()}
+	{#if membersLoading && !members.length}
+				<LoadingState variant="section" label={tc('state.loading')}  />
+	{:else if membersError}
+		{@render memberReadError()}
+	{:else if members.length === 0}<div class="text-ink-2 text-sm text-center py-12">{t('projectSettings.noMembers')}</div>
+	{:else}<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
+{/snippet}
+
+
 <div class="motion-fade bg-surface-base border border-line rounded-xl p-5">
 	<div class="mb-4">
 		<h2 class="text-sm font-semibold text-ink-0">{t('projectSettings.title')}</h2>
@@ -183,20 +199,12 @@
 				{#key scope}<ProjectLifecycleSection session={scope.session} project={activeProject} callerProject={scope.projectId} blocked={!$canManageProject} onChanged={() => { if (scope) { void loadMembers(scope); void refreshProjectPermissions(); } }} onDeleted={() => { members = []; assignable = null; membersFresh = false; void refreshProjectPermissions(); }} />{/key}
 			{/if}
 			<div class="my-4 grid items-end gap-3 md:grid-cols-2"><Field label={td('user')} for={`${uid}-member`} help={td('eligibleUsersHelp')}><SearchSelect id={`${uid}-member`} value={selectedUser} options={eligible.map(row => ({ value: row.id, label: row.name || row.id, description: `${row.email || '—'} · ${row.id}` }))} disabled={membersLoading || managingUserId !== null} placeholder={td('selectUser')} ariaLabel={td('user')} onchange={value => selectedUser = value} /></Field><div><Button variant="secondary" disabled={!membersFresh || managingUserId !== null || !selectedUser} onclick={addMember}>{td('assignRoles')}</Button></div></div>
-			{#if membersError}
-				<div class="text-sm text-red-400 mb-4">{membersError}</div>
-				{#if !membersFresh && scope}<Button variant="secondary" size="sm" disabled={membersLoading} onclick={() => { if (scope) void loadMembers(scope); }}>{t('projectSettings.retry')}</Button>{/if}
-			{/if}
+			{#if membersError && view.rows.length}{@render memberReadError()}{/if}
 
 			{#if managingUserId}<LoadingState variant="inline" label={tc('state.processing')}  />{/if}
 			{#if membersLoading && members.length > 0}<LoadingState variant="inline" label={tc('state.loading')}  />{/if}
 			<RegexSearch id={`${uid}-search`} bind:value={search} />
 			<TableViewControls {view} />
-			{#if membersLoading && members.length === 0}
-				<LoadingState variant="section" label={tc('state.loading')}  />
-			{:else}
-				{#if members.length === 0}<div class="text-ink-2 text-sm text-center py-12">{t('projectSettings.noMembers')}</div>
-				{:else if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 				<ResponsiveTable embedded class="mt-3">{#snippet cards()}
 					{#each view.rows as m (m.user_id)}<CompactResourceCard>
 						<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{m.username || m.user_id}</h3><span class="text-xs">{m.is_owner ? 'owner' : m.is_manager ? 'admin' : 'member'}</span></div><p class="text-sm break-all">{m.email || '—'}</p>{#if m.group_name}<p class="text-xs text-ink-2">{m.group_name}</p>{/if}
@@ -204,6 +212,7 @@
 						{#snippet details()}<p class="text-xs [overflow-wrap:anywhere]">{t('projectSettings.directRoles', { roles: m.direct_roles.map(role => role.name).join(', ') || '—' })}</p><p class="text-xs [overflow-wrap:anywhere]">{t('projectSettings.effectiveRoles', { roles: (m.roles ?? []).join(', ') || '—' })}</p>{/snippet}
 						{#snippet actions()}{#if canEdit(m)}<Button variant="secondary" size="sm" disabled={managingUserId !== null || !membersFresh} onclick={() => { editMember = m; membersError = ''; }}>{t('projectSettings.editRoles')}</Button>{#if !m.is_owner && (actorOwner || !m.is_manager)}<Button variant="danger" size="sm" disabled={managingUserId !== null || !membersFresh || !(m.direct_role_ids?.length)} onclick={() => removeMember(m)}>{t('projectSettings.removeMember')}</Button>{/if}{:else if ['group', 'inherited'].includes(m.source ?? '')}<span class="text-xs text-ink-2">{t('projectSettings.inheritedReadOnly')}</span>{/if}{/snippet}
 					</CompactResourceCard>{/each}
+					{#if !view.rows.length}{@render memberTableState()}{/if}
 				{/snippet}
 				<TableShell>
 					<table class="w-full text-sm">
@@ -217,6 +226,7 @@
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-line">
+							{#if !view.rows.length}<TablePlaceholderRow colspan={5}>{@render memberTableState()}</TablePlaceholderRow>{/if}
 							{#each view.rows as m (m.user_id)}
 								<tr class="hover:bg-surface-selected/40 transition-colors" in:rowEnter out:rowExit use:rowChanged={m}>
 									<td class="px-4 py-3 font-medium text-ink-0">{m.username || m.user_id}<SystemAccountNotice identity={m} /></td>
@@ -242,7 +252,6 @@
 					</table>
 				</TableShell>
 				</ResponsiveTable>
-			{/if}
 
 	{:else if !$projectPermissions.loading && !$projectPermissions.error}
 		<p class="text-sm text-ink-2">{t('projectSettings.managerRequired')}</p>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from '$lib/i18n/ns/containers-shell';
+  import type { Snippet } from 'svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -14,6 +16,7 @@
   interface Props {
     containers: ZunContainer[];
     view: TableView<ZunContainer>;
+    placeholder?: Snippet;
     actionTarget?: string | null;
     selectedIds?: ReadonlySet<string>;
     selectableIds?: ReadonlySet<string>;
@@ -29,6 +32,7 @@
   let {
     containers,
     view,
+    placeholder,
     actionTarget = null,
     selectedIds = new Set<string>(),
     selectableIds = new Set<string>(),
@@ -48,17 +52,23 @@
   const indeterminate = $derived(selectedSelectableCount > 0 && !allSelected);
 </script>
 
+{#snippet tableState()}
+	{#if placeholder}
+		{@render placeholder()}
+	{:else if containers.length === 0}
+	<div class="containers-table__empty text-center py-20">
+	<p class="text-lg mb-2">{t('instances.empty.title')}</p>
+	<p class="text-sm">{t('instances.empty.description')}</p>
+	</div>
+	{:else if view.rows.length === 0}
+	<p role="status" class="text-sm text-ink-2 py-6">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <TableViewControls {view} />
-{#if containers.length === 0}
-  <div class="containers-table__empty text-center py-20">
-    <p class="text-lg mb-2">{t('instances.empty.title')}</p>
-    <p class="text-sm">{t('instances.empty.description')}</p>
-  </div>
-{:else if view.rows.length === 0}
-  <p role="status" class="text-sm text-ink-2 py-6">{tc('table.noMatches')}</p>
-{/if}
  <ResponsiveTable>
   {#snippet cards()}
+  	{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
    <div class="responsive-card-toolbar flex flex-wrap items-center gap-2 text-sm"><SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={t('instances.selection.allAria')} onclick={onToggleAll} /><span>{t('instances.selection.all')}</span><span aria-live="polite">{t('instances.selection.count', { count: selectedSelectableCount })}</span></div>
    {#each view.rows as c (c.uuid)}
     {@const selectable = selectableIds.has(c.uuid)}
@@ -89,6 +99,9 @@
         </tr>
       </thead>
       <tbody>
+        {#if view.rows.length === 0}
+        	<TablePlaceholderRow colspan={view.columns.length + 2}>{@render tableState()}</TablePlaceholderRow>
+        {/if}
         {#each view.rows as c (c.uuid)}
           {@const selectable = selectableIds.has(c.uuid)}
           <tr class="resource-selection-surface containers-table__row transition-colors" data-selected={selectedIds.has(c.uuid)}>

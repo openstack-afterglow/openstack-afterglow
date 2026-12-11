@@ -23,6 +23,7 @@
 	import TextInput from '$lib/components/ui/TextInput.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import TableLoadingRow from '$lib/components/ui/TableLoadingRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	let { session, blocked = false, onDenied }: { session: IamSession; blocked?: boolean; onDenied: () => void } = $props();
 	const client = untrack(() => domainIam(session));
@@ -115,7 +116,7 @@
 	<Alert tone="info">{t('inviteHelp')}</Alert>
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
-	{#if loading}<LoadingState variant={rows.length ? 'inline' : 'surface'} label={t('loading')}  />{/if}
+	{#if loading && rows.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	<Card><form bind:this={invitationForm} class="space-y-4" onsubmit={prepare}>
 		<Field label={t('email')} required for={`${uid}-email`}><TextInput id={`${uid}-email`} type="email" bind:value={email} required disabled={blocked || busy || loading} autocomplete="off" /></Field>
 		<div class="flex flex-wrap gap-2"><Button type="button" onclick={() => void sendDomainInvite()} variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('inviteToDomain')}</Button><Button type="submit" variant="secondary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('sendInvite')}</Button></div>
@@ -129,10 +130,12 @@
 				{#snippet details()}<p class="text-xs">{t('expires')}: {date(row.expires_at)}</p>{/snippet}
 				{#snippet actions()}<Button variant="danger-outline" size="sm" disabled={blocked || busy || loading || !(row.status === 'pending' || row.recovery_required)} onclick={() => revoke(row)}>{t('revoke')}</Button>{/snippet}
 			</CompactResourceCard>{/each}
+			{#if loading && !rows.length}<LoadingState variant="surface" label={t('loading')} />{/if}
 			{#if !loading && !error && !rows.length}<p class="text-sm text-ink-2">{t('emptyInvites')}</p>{/if}
 		{/snippet}
 		<TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="email" /><TableColumnHeader view={tableView} columnKey="project" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="expires" /><th>{t('actions')}</th></tr></thead>
 			<tbody>{#each tableView.rows as row (row.id)}<tr><td>{row.email}</td><td class="[overflow-wrap:anywhere]">{projectNames(row)}</td><td>{enrollmentStatusLabel(row.status)}</td><td>{date(row.expires_at)}</td><td><Button variant="danger-outline" size="sm" disabled={blocked || busy || loading || !(row.status === 'pending' || row.recovery_required)} onclick={() => revoke(row)}>{t('revoke')}</Button></td></tr>{/each}{#if !loading && !error && !rows.length}<tr><td colspan="5">{t('emptyInvites')}</td></tr>{/if}</tbody>
+			<tbody>{#if loading && !rows.length}<TableLoadingRow colspan={5} label={t('loading')} />{/if}</tbody>
 		</table></TableShell>
 	</ResponsiveTable>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { api, ApiError } from '$lib/api/client';
 	import { currentBillingSession, displayDomainCredit, domainBillingErrorMessage, lumenBrowserPath, validDomainCredit, type DomainPool } from '$lib/api/chatDomainBilling';
@@ -429,8 +430,7 @@
 {#snippet userList(domainId: string)}
 	{@const list = userLists[domainId]}
 	<div class="mt-3" data-testid="domain-user-usage">
-		{#if list?.failed}<Alert flat tone="danger">{statsT('adminDomainStats.usersLoadFailed')}</Alert>{/if}
-		{#if list && list.items.length > 0}
+		{#if list}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
 					<thead>
@@ -443,6 +443,17 @@
 						</tr>
 					</thead>
 					<tbody>
+						{#if list.failed || list.items.length === 0}
+							<TablePlaceholderRow colspan={5}>
+								{#if list.failed}
+									<Alert flat tone="danger">{statsT('adminDomainStats.usersLoadFailed')}</Alert>
+								{:else if list.loading}
+									<LoadingState variant="surface" label={statsT('adminStats.loading')} />
+								{:else}
+									<p class="text-sm text-ink-2">{statsT('adminUserStats.empty')}</p>
+								{/if}
+							</TablePlaceholderRow>
+						{/if}
 						{#each list.items as user (user.user_id)}
 							<tr class="border-t border-line" data-user-id={user.user_id}>
 								<td class="py-1.5 pr-3">
@@ -463,10 +474,8 @@
 					</tbody>
 				</table>
 			</div>
-		{:else if list && !list.loading && !list.failed}
-			<p class="text-sm text-ink-2">{statsT('adminUserStats.empty')}</p>
 		{/if}
-		{#if list?.loading}<LoadingState variant="inline" label={statsT('adminStats.loading')} class="mt-2 text-xs text-ink-2" />{/if}
+		{#if list?.loading && list.items.length}<LoadingState variant="inline" label={statsT('adminStats.loading')} class="mt-2 text-xs text-ink-2" />{/if}
 		{#if list?.hasMore && !list.loading}
 			<Button class="mt-2" size="sm" variant="secondary" onclick={() => loadUsers(domainId, true)}>{t('domainBilling.loadMore')}</Button>
 		{/if}

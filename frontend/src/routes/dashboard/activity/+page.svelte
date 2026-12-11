@@ -14,6 +14,7 @@
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState } from '$lib/utils/experience';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { Alert, PageHeader, PageShell, StatusChip, ResourceToolbar, SectionHeader, StatTile, ToggleGroup } from '$lib/components/ui';
 	import BklitChart from '$lib/components/charts/BklitChart.svelte';
 	import type { ChartSpec } from '$lib/components/charts/types';
@@ -133,6 +134,18 @@
 	const observationView0 = createObservationView(() => (recentActions), () => ([{ key: 'time', label: t('activity.time'), value: row => row.created_at }, { key: 'action', label: t('activity.action'), value: row => row.action }, { key: 'resource', label: t('activity.resource'), value: row => row.resource_type }, { key: 'target', label: t('activity.target'), value: row => row.resource_name }, { key: 'status', label: t('activity.result'), value: row => row.status }]));
 </script>
 
+{#snippet auditState()}
+	{#if loading && !data}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('activity.title') })} />
+	{:else if error && !data}
+		<Alert tone="danger">{error}</Alert>
+	{:else if recentActions.length === 0}
+<div class="mt-6 text-center text-sm text-[var(--color-ink-2)] py-6">{t('activity.empty')}</div>
+	{:else}<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+
 <PageShell class="flex flex-col gap-5">
 	<PageHeader breadcrumb={t('activity.breadcrumb')} title={t('activity.title')} subtitle={t('activity.subtitle')} />
 	<ResourceToolbar label={t('activity.toolbar')}>
@@ -158,11 +171,7 @@
 		{/snippet}
 	</ResourceToolbar>
 
-	{#if loading && !data}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('activity.title') })} />
-	{:else if error && !data}
-		<Alert tone="danger">{error}</Alert>
-	{:else}
+	{#if data || (!loading && !error)}
 		{#if data?.db_status === 'unavailable'}
 			<Alert tone="warning">{t('activity.dbUnavailable')}</Alert>
 		{/if}
@@ -180,16 +189,14 @@
 			<SectionHeader title={t('activity.distribution')} meta={t('activity.hourly')} />
 			<BklitChart spec={hourSpec} height={180} label={t('activity.distribution')} class="mt-4" />
 		</div>
+	{/if}
 
 		<!-- Audit Log Table -->
 		<div class="bg-surface-base border border-line rounded-lg p-5">
 			<SectionHeader title={t('activity.audit')} meta={t('activity.recent')} />
-			{#if recentActions.length === 0}
-				<div class="mt-6 text-center text-sm text-[var(--color-ink-2)] py-6">{t('activity.empty')}</div>
-			{:else}
-				<ObservationTable model={observationView0} loaded>
+				<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
-<ResponsiveTable class="mt-4">{#snippet cards()}{#each tableView.rows as action (action.id)}<CompactResourceCard>
+<ResponsiveTable class="mt-4">{#snippet cards()}{#if !tableView.rows.length}{@render auditState()}{/if}{#each tableView.rows as action (action.id)}<CompactResourceCard>
 					<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{action.resource_name}</h3><StatusChip status={action.status} label={resultLabel(action.status)} /></div><p class="text-xs font-mono">{action.action}</p><p class="text-xs text-ink-2">{formatHour(action.created_at)}</p>
 					{#snippet details()}<p class="text-xs">{t('activity.resource')}: {action.resource_type}</p>{/snippet}
 				</CompactResourceCard>{/each}{/snippet}
@@ -205,6 +212,7 @@
 							</tr>
 						</thead>
 						<tbody class="motion-stagger divide-y divide-line/60">
+							{#if !tableView.rows.length}<TablePlaceholderRow colspan={5}>{@render auditState()}</TablePlaceholderRow>{/if}
 							{#each tableView.rows as action (action.id)}
 								{@const badge = actionBadgeStyle(action.action)}
 								<tr class="hover:bg-surface-sunken/30 transition-colors">
@@ -230,8 +238,6 @@
 				</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-			{/if}
 		</div>
-	{/if}
 </PageShell>
 

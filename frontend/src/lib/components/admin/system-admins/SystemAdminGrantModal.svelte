@@ -10,6 +10,7 @@
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { untrack } from 'svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -169,6 +170,21 @@
 	});
 </script>
 
+{#snippet usersFailure()}
+	<Alert tone="danger" class="my-3">{usersError}</Alert>
+	<Button variant="secondary" size="sm" onclick={() => loadUsers(!!nextMarker)}>{domainT('actions.refresh')}</Button>
+{/snippet}
+
+{#snippet usersPlaceholder()}
+	{#if usersError}
+		{@render usersFailure()}
+	{:else if loadingUsers && allUsers.length === 0}
+		<LoadingState variant="surface" label={t('systemGrant.loading')} />
+	{:else}
+		<p class="px-4 py-6 text-center text-sm text-ink-2">{allUsers.length ? tc('table.noMatches') : t('systemGrant.empty')}</p>
+	{/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
@@ -195,19 +211,13 @@
 
 		{#if selectedDomain}
 		{#if grantError}<Alert tone="danger" class="my-3">{grantError}</Alert>{/if}
-		{#if usersError}
-			<Alert tone="danger" class="my-3">{usersError}</Alert>
-			<Button variant="secondary" size="sm" onclick={() => loadUsers(!!nextMarker)}>{domainT('actions.refresh')}</Button>
-		{/if}
+		{#if usersError && filtered.length}{@render usersFailure()}{/if}
 
 		<RegexSearch id={`${id}-search`} bind:value={query} /><TableViewControls view={tableView} />
 		<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 
 		{#if granting}<div class="mb-3"><LoadingState variant="inline" label={t('systemGrant.granting')} /></div>{/if}
 		<div aria-busy={granting || loadingUsers} class="overflow-y-auto max-h-72 rounded-lg border border-line-2">
-			{#if loadingUsers && allUsers.length === 0}
-				<div class="text-ink-2 text-sm px-4 py-6 text-center"><LoadingState variant="section" label={t('systemGrant.loading')} /></div>
-			{:else}
         <ResponsiveTable>
           {#snippet cards()}
             {#each filtered as u (u.id)}
@@ -217,6 +227,8 @@
                 {#snippet actions()}<Button variant="secondary" size="sm" disabled={granting || loadingUsers || !!usersError} onclick={() => grant(u)}>{domainT('systemGrant.grant')}</Button>{/snippet}
                 {#snippet details()}<dl class="text-xs"><dt class="text-ink-2">{t('systemTable.userId')}</dt><dd class="break-all font-mono">{u.id}</dd></dl>{/snippet}
               </CompactResourceCard>
+            {:else}
+              {@render usersPlaceholder()}
             {/each}
           {/snippet}
 				<table class="w-full text-sm"><thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="email" /><TableColumnHeader view={tableView} columnKey="id" /><th></th></tr></thead>
@@ -228,11 +240,12 @@
 								<td class="px-4 py-2 text-ink-2 font-mono text-xs">{u.id.slice(0, 8)}</td>
 								<td class="px-4 py-2"><Button variant="secondary" size="sm" disabled={granting || loadingUsers || !!usersError} onclick={() => grant(u)}>{domainT('systemGrant.grant')}</Button></td>
 							</tr>
+						{:else}
+							<TablePlaceholderRow colspan={4}>{@render usersPlaceholder()}</TablePlaceholderRow>
 						{/each}
 					</tbody>
 				</table>
         </ResponsiveTable>
-			{/if}
 		</div>
 		{#if nextMarker}
 			<Alert tone="info" class="my-3">{domainT('systemGrant.partial')}</Alert>

@@ -51,7 +51,10 @@ describe('whole-domain observations', () => {
     await fireEvent.click(within(popup).getByRole('checkbox', { name: 'nova-api' }));
     await fireEvent.click(within(popup).getByRole('button', { name: common('actions.close') }));
     await fireEvent.click(screen.getByRole('button', { name: t('actions.refresh') }));
-    await within(section).findByText(t('monitor.noData'));
+    const empty = await within(section).findByText(t('monitor.noData'));
+    const table = within(section).getByRole('table') as HTMLTableElement;
+    expect(empty.closest('tr')).toBe(table.tBodies[0].rows[0]);
+    expect(empty.closest('td')?.colSpan).toBe(table.tHead?.rows[0].cells.length);
     expect((within(section).getByRole('searchbox', { name: common('table.search') }) as HTMLInputElement).value).toBe('^nova-api$');
     await fireEvent.click(within(section).getByRole('button', { name: filterName }));
     popup = screen.getByRole('dialog', { name: filterName });
@@ -62,8 +65,12 @@ describe('whole-domain observations', () => {
   it('shows native denial without a successful empty dashboard', async () => {
     mocks.monitoring.mockRejectedValue(new ApiError(403, 'domain_monitoring_native_denied'));
     render(DomainMonitoringComponent, { domainId: 'tenant-a', domainName: 'Research' });
-    await screen.findByText('domain_monitoring_native_denied');
-    expect(screen.queryByText('Whole-domain summary')).toBeNull();
+    const error = await screen.findByText('domain_monitoring_native_denied');
+    const summary = screen.getByRole('region', { name: t('monitor.summary') });
+    const table = within(summary).getByRole('table') as HTMLTableElement;
+    expect(error.closest('tr')).toBe(table.tBodies[0].rows[0]);
+    expect(error.closest('td')?.colSpan).toBe(table.tHead?.rows[0].cells.length);
+    expect(within(summary).queryByText(t('monitor.noData'))).toBeNull();
   });
 
   it('ignores a pending foreign-domain snapshot', async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import { untrack } from 'svelte';
@@ -156,15 +157,20 @@
  }));
 </script>
 
-<div class="mt-2">
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} class={items.length === 0 ? '' : 'lg:hidden'} />
-{#if !loading && items.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
+{#snippet tableState()}
 	{#if loading}
-		<LoadingState variant="section" label={t('dialogs.trash.loading')} />
+		<LoadingState variant="surface" label={t('dialogs.trash.loading')} />
 	{:else if items.length === 0}
 		<div class="text-ink-2 text-xs py-12 text-center">{t('dialogs.trash.empty')}</div>
 	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+<div class="mt-2">
+<RegexSearch id={searchId} bind:value={search} />
+<TableViewControls {view} class={items.length === 0 ? '' : 'lg:hidden'} />
+	{#if !loading && items.length > 0}
 		<div class="text-xs text-ink-2 mb-2">{t('dialogs.trash.summary', { count: items.length })}</div>
 		{#if selectionEnabled}
 			<div class="mb-2">
@@ -179,8 +185,12 @@
 				/>
 			</div>
 		{/if}
+	{/if}
   <ResponsiveTable>
    {#snippet cards()}
+    {#if loading || view.rows.length === 0}
+     <div class="col-span-full">{@render tableState()}</div>
+    {:else}
     {#each view.rows as item (item.trash_key)}
      <CompactResourceCard selected={selectionEnabled && selection.has(item.trash_key)}>
       <div class="flex items-start gap-2">{#if selectionEnabled}<SelectionCheckbox checked={selection.has(item.trash_key)} disabled={busy} ariaLabel={t('dialogs.trash.selectObject', { name: item.original_name })} onclick={() => selection.toggle(item.trash_key)} />{/if}<strong class="min-w-0 text-sm font-mono break-all">{item.original_name}</strong></div>
@@ -188,6 +198,7 @@
       {#snippet actions()}<button onclick={() => restore(item.trash_key, item.original_name)} disabled={restoring === item.trash_key || busy} class="text-xs text-state-success-text disabled:text-ink-3 px-2 py-1 rounded border border-line-2">{#if restoring === item.trash_key}<LoadingState variant="control" label="" />{/if}{t(restoring === item.trash_key ? 'dialogs.trash.restoring' : 'dialogs.trash.restore')}</button><button onclick={() => purge(item.trash_key, item.original_name)} disabled={purging === item.trash_key || busy} class="text-xs text-state-danger-text disabled:text-ink-3 px-2 py-1 rounded border border-line-2">{#if purging === item.trash_key}<LoadingState variant="control" label="" />{/if}{t(purging === item.trash_key ? 'dialogs.trash.purging' : 'dialogs.trash.purge')}</button>{/snippet}
      </CompactResourceCard>
     {/each}
+    {/if}
    {/snippet}
 		<table class="w-full text-xs">
 			<thead>
@@ -200,6 +211,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if loading || view.rows.length === 0}
+					<TablePlaceholderRow colspan={selectionEnabled ? 5 : 4}>{@render tableState()}</TablePlaceholderRow>
+				{:else}
 				{#each view.rows as item (item.trash_key)}
 					<tr class="resource-selection-surface border-b border-line/40 hover:bg-surface-sunken/20 transition-colors" data-selected={selectionEnabled && selection.has(item.trash_key)} in:rowEnter out:rowExit use:rowChanged={item}>
 						{#if selectionEnabled}
@@ -231,9 +245,11 @@
 						</td>
 					</tr>
 				{/each}
+				{/if}
 			</tbody>
 		</table>
   </ResponsiveTable>
+	{#if !loading && items.length > 0}
 		<p class="mt-2 text-xs text-ink-2">{t('dialogs.trash.capacityNotice')}</p>
 		{#if selectionEnabled}
 			<BulkSelectionOverlay

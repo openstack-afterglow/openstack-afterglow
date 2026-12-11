@@ -148,13 +148,16 @@ describe('traffic API to UI', () => {
 		expect(screen.queryByRole('dialog', { name: filterName })).toBeNull();
 		expect(screen.queryByRole('checkbox', { name: '/admin' })).toBeNull();
 		expect(filter.getAttribute('aria-expanded')).toBe('false');
-		expect(screen.queryByRole('table', { name: t('routes.title') })).toBeNull();
+		const table = screen.getByRole('table', { name: t('routes.title') }) as HTMLTableElement;
+		expect(within(table).getByRole('columnheader', { name: t('routes.category') })).toBeTruthy();
+		expect(table.tBodies[0].rows[0].textContent).toContain(t('loadFailed'));
 		expect(screen.getByText('/admin').closest('[hidden]')).not.toBeNull();
 		expect(screen.queryByText('Observed test server only')).toBeNull();
 		for (const key of ['coverage.proxy', 'coverage.privacy', 'coverage.source'] as const) expect(screen.getByText(t(key))).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: t('controls.refresh') }));
 		await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
-		expect(screen.queryByRole('table', { name: t('routes.title') })).toBeNull();
+		expect(screen.getByRole('table', { name: t('routes.title') })).toBe(table);
+		expect(table.tBodies[0].rows[0].textContent).toContain(t('loading'));
 		expect(selection.closest('[hidden]')).not.toBeNull();
 		retry.resolve(observations({ routes: [{ ...observations().routes[0], route: '/recovered' }] }));
 		await screen.findByText('/recovered');

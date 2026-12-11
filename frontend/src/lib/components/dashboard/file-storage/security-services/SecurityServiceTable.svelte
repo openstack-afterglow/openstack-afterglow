@@ -1,12 +1,14 @@
 <script lang="ts">
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+ import type { Snippet } from 'svelte';
  import type { TableView } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
  import { t } from '$lib/i18n/ns/file-storage';
  import { ResponsiveTable, CompactResourceCard, Button } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
  import StatusChip from '$lib/components/ui/StatusChip.svelte'; import Pill from '$lib/components/ui/Pill.svelte'; import type { SecurityService } from '$lib/types/securityService'; import { typeLabel } from '$lib/types/securityService'; import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
- let { view, services, deleting, onAttachClick, onDelete, selectedIds, selectableIds, selectionDisabled, onToggleSelect, onToggleAll }: { view: TableView<SecurityService>; services: SecurityService[]; deleting: string | null; onAttachClick: (id: string) => void; onDelete: (id: string, name: string) => void; selectedIds: ReadonlySet<string>; selectableIds: ReadonlySet<string>; selectionDisabled: boolean; onToggleSelect: (id: string) => void; onToggleAll: () => void; } = $props(); const selectedCount = $derived([...selectedIds].filter((id) => selectableIds.has(id)).length);
+ let { placeholder, view, services, deleting, onAttachClick, onDelete, selectedIds, selectableIds, selectionDisabled, onToggleSelect, onToggleAll }: { placeholder?: Snippet; view: TableView<SecurityService>; services: SecurityService[]; deleting: string | null; onAttachClick: (id: string) => void; onDelete: (id: string, name: string) => void; selectedIds: ReadonlySet<string>; selectableIds: ReadonlySet<string>; selectionDisabled: boolean; onToggleSelect: (id: string) => void; onToggleAll: () => void; } = $props(); const selectedCount = $derived([...selectedIds].filter((id) => selectableIds.has(id)).length);
 </script>
 {#snippet selectAll()}
  <SelectionCheckbox checked={selectableIds.size > 0 && selectedCount === selectableIds.size} indeterminate={selectedCount > 0 && selectedCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('securityTable.selectAll')} />
@@ -20,6 +22,7 @@
 {/snippet}
 <ResponsiveTable>
   {#snippet cards()}
+   {#if services.length === 0 && !!placeholder}<div class="col-span-full">{@render placeholder()}</div>{/if}
    <div class="responsive-card-toolbar"><label class="flex items-center gap-2 text-xs text-ink-2">{@render selectAll()}{t('securityTable.selectAll')}</label></div>
    {#each services as svc (svc.id)}
     <CompactResourceCard selected={selectedIds.has(svc.id)}>
@@ -33,7 +36,11 @@
   {/snippet}
   <div class="overflow-x-auto"><table class="w-full text-sm">
    <thead><tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide"><th class="text-left py-3 pr-3">{@render selectAll()}</th><TableColumnHeader {view} columnKey="name" /><TableColumnHeader {view} columnKey="type" /><TableColumnHeader {view} columnKey="status" /><TableColumnHeader {view} columnKey="dns" /><TableColumnHeader {view} columnKey="server" /><TableColumnHeader {view} columnKey="domain" /><th class="text-right py-3">{t('securityTable.actions')}</th></tr></thead>
-   <tbody class="motion-stagger">{#each services as svc (svc.id)}
+   <tbody class="motion-stagger">
+     {#if services.length === 0 && !!placeholder}
+       <TablePlaceholderRow colspan={8}>{@render placeholder()}</TablePlaceholderRow>
+     {/if}
+{#each services as svc (svc.id)}
     <tr class="resource-selection-surface border-b border-line/50 hover:bg-surface-sunken/30 transition-colors" data-selected={selectedIds.has(svc.id)} in:rowEnter out:rowExit use:rowChanged={svc}>
      <td class="py-3 pr-3">{@render selectService(svc)}</td><td class="py-3 pr-4 font-medium text-ink-0"><span>{svc.name}</span>{#if svc.description}<div class="text-xs text-ink-2">{svc.description}</div>{/if}</td><td class="py-3 pr-4"><Pill tone="accent" size="xs">{typeLabel[svc.type] ?? svc.type}</Pill></td><td class="py-3 pr-4"><StatusChip status={svc.status || null} /></td><td class="py-3 pr-4 text-xs text-ink-2 font-mono">{svc.dns_ip || '-'}</td><td class="py-3 pr-4 text-xs text-ink-2">{svc.server || '-'}</td><td class="py-3 pr-4 text-xs text-ink-2">{svc.domain || '-'}</td><td class="py-3 text-right"><div class="flex justify-end gap-1">{@render serviceActions(svc)}</div></td>
     </tr>

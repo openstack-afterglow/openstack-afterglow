@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -90,13 +91,16 @@
 		<RegexSearch id="admin-database-backups-search" bind:value={search} label={tc('table.search')} />
 		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
-	{#if loadError}
-		<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>
-	{:else if view.rows.length === 0}
-		<div class="text-ink-2 text-xs">{backups.length ? tc('table.noMatches') : tr('backups.empty')}</div>
-	{:else}
+	{#snippet backupState()}
+		{#if loadError}
+			<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>
+		{:else}
+			<div class="text-ink-2 text-xs">{backups.length ? tc('table.noMatches') : tr('backups.empty')}</div>
+		{/if}
+	{/snippet}
 		<ResponsiveTable>
 			{#snippet cards()}
+				{#if loadError || view.rows.length === 0}{@render backupState()}{/if}
 				{#each view.rows as b (b.id)}
 					<CompactResourceCard>
 						<div class="flex items-start justify-between gap-2"><h3 class="break-all font-medium text-ink-0">{b.name}</h3><StatusChip status={b.status} /></div><p class="text-xs text-ink-2">{b.size === null || b.size === undefined ? '-' : `${b.size} GB`} · {b.created_at?.slice(0, 10) ?? '-'}</p>
@@ -116,6 +120,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if loadError || view.rows.length === 0}
+					<TablePlaceholderRow colspan={5}>{@render backupState()}</TablePlaceholderRow>
+				{/if}
 				{#each view.rows as b (b.id)}
 					<tr class="border-t border-line/50" in:rowEnter out:rowExit use:rowChanged={b}>
 						<td class="py-2 text-ink-0">{b.name}</td>
@@ -141,5 +148,4 @@
 			</tbody>
 		</table>
 		</ResponsiveTable>
-	{/if}
 </div>

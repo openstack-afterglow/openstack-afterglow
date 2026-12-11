@@ -21,6 +21,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import TableLoadingRow from '$lib/components/ui/TableLoadingRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import ProjectMemberRolesModal from '$lib/components/account/ProjectMemberRolesModal.svelte';
 
@@ -96,7 +97,7 @@
 </script>
 
 <div class="space-y-4">
-	{#if loading}<LoadingState variant={members.length ? 'inline' : 'surface'} label={t('loading')} />{/if}
+	{#if loading && members.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error && !editing}<Alert tone="danger">{error}</Alert>{/if}
 	{#if catalog}
 		<Alert tone="info">{t('rolesHelp')}</Alert>
@@ -116,6 +117,7 @@
 				{#snippet details()}<p class="text-xs [overflow-wrap:anywhere]">{member.roles.join(', ') || '—'}</p>{/snippet}
 				{#snippet actions()}<Button variant="secondary" size="sm" disabled={busy || !editable(member)} onclick={() => startEdit(member)}>{t('editRoles')}</Button><Button variant="danger-outline" size="sm" disabled={blocked || !session.canSubmit() || busy || !removable(member)} onclick={() => remove(member)}>{t('removeMember')}</Button>{/snippet}
 			</CompactResourceCard>{/each}
+			{#if loading && !members.length}<LoadingState variant="surface" label={t('loading')} />{/if}
 			{#if !loading && !error && !members.length}<p class="text-sm text-ink-2">{t('emptyMembers')}</p>{/if}
 		{/snippet}
 		<TableShell><table>
@@ -127,6 +129,7 @@
 					<td>{member.source ? t(member.source) : '—'}</td>
 					<td><div class="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={busy || !editable(member)} onclick={() => startEdit(member)}>{t('editRoles')}</Button><Button variant="danger-outline" size="sm" disabled={blocked || !session.canSubmit() || busy || !removable(member)} onclick={() => remove(member)}>{t('removeMember')}</Button></div></td>
 				</tr>{/each}
+				{#if loading && !members.length}<TableLoadingRow colspan={4} label={t('loading')} />{/if}
 				{#if !loading && !error && !members.length}<tr><td colspan="4">{t('emptyMembers')}</td></tr>{/if}
 			</tbody>
 		</table></TableShell>

@@ -4,6 +4,7 @@
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -46,15 +47,15 @@
 <RegexSearch id="{id}-search" bind:value={search} placeholder={t('services.network.searchPlaceholder')} />
 <TableViewControls {view} />
 
-{#if agents.length === 0}
-	{#if loading}
-		<LoadingState variant="section" />
-	{:else}
+{#snippet placeholder()}
+	{#if loading && agents.length === 0}
+		<LoadingState variant="surface" />
+	{:else if agents.length === 0}
 		<EmptyState headline={emptyMessage} />
+	{:else}
+		<EmptyState headline={t('services.network.noMatches')} description={t('services.list.adjustFilters')} />
 	{/if}
-{:else if displayedAgents.length === 0}
-	<EmptyState headline={t('services.network.noMatches')} description={t('services.list.adjustFilters')} />
-{/if}
+{/snippet}
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each displayedAgents as agent (agent.id)}
@@ -77,6 +78,8 @@
 						</dl>
 					{/snippet}
 				</CompactResourceCard>
+			{:else}
+				{@render placeholder()}
 			{/each}
 		{/snippet}
 	<TableShell density="compact">
@@ -99,6 +102,8 @@
 						<td><Pill tone={agent.admin_state_up ? 'success' : 'danger'} size="xs">{agent.admin_state_up ? t('services.state.adminUp') : t('services.state.adminDown')}</Pill></td>
 						<td class="tabular-nums text-ink-2">{fmtTime(agent.updated_at)}</td>
 					</tr>
+				{:else}
+					<TablePlaceholderRow colspan={fields.length}>{@render placeholder()}</TablePlaceholderRow>
 				{/each}
 			</tbody>
 		</table>

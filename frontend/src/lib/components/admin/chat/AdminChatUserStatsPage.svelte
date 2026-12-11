@@ -2,6 +2,8 @@
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tableT } from '$lib/i18n/ns/common';
 	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -348,6 +350,18 @@
 	{/if}
 {/snippet}
 
+{#snippet userStatsState(filtered: boolean)}
+	{#if error}
+		<Alert class="mb-4">{error}</Alert>
+	{:else if loading && items.length === 0}
+		<LoadingState variant="surface" />
+	{:else if items.length === 0}
+		<EmptyState headline={t('adminUserStats.empty')} class="py-4 [&_.motion-enter]:animate-none" />
+	{:else if filtered}
+		<p class="text-sm text-ink-2" role="status">{tableT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('adminUserStats.breadcrumb')} title={t('adminUserStats.title')} subtitle={t('adminUserStats.subtitle')} />
 
@@ -365,12 +379,9 @@
 				{#each sortOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 			</SelectInput>
 		</Field>
-		{#if loading && data}<LoadingState variant="inline" label={t('adminStats.loading')} class="text-xs text-ink-2" />{/if}
+		{#if loading && items.length}<LoadingState variant="inline" label={t('adminStats.loading')} class="text-xs text-ink-2" />{/if}
 	</div>
 
-	{#if error}
-		<Alert class="mb-4">{error}</Alert>
-	{/if}
 
 	{#if data}
 		<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5" data-testid="user-stats-totals">
@@ -403,13 +414,11 @@
 		</div>
 	</section>
 
-	{#if loading && !data}
-		<LoadingState variant="surface" />
-	{/if}
-	<ObservationTable model={observationView0} loaded>
+	<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 		{#snippet children(tableView)}
 			<ResponsiveTable>
 				{#snippet cards()}
+					{@render userStatsState(tableView.rows.length === 0)}
 					{#each tableView.rows as row (row.user_id)}
 						<CompactResourceCard>
 							<div data-user-id={row.user_id}>{@render actorCell(row)}</div>
@@ -426,7 +435,6 @@
 							{#snippet actions()}{@render actionButtons(row)}{/snippet}
 						</CompactResourceCard>
 					{/each}
-					{#if items.length === 0 && !loading && !error}<EmptyState headline={t('adminUserStats.empty')} class="py-4 [&_.motion-enter]:animate-none" />{/if}
 				{/snippet}
 				<TableShell>
 					<table class="quota-table">
@@ -441,6 +449,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							{#if error || tableView.rows.length === 0}
+								<TablePlaceholderRow colspan={6}>{@render userStatsState(tableView.rows.length === 0)}</TablePlaceholderRow>
+							{/if}
 							{#each tableView.rows as row (row.user_id)}
 								<tr data-user-id={row.user_id} in:rowEnter out:rowExit use:rowChanged={row}>
 									<td class="user-cell" title={row.user_id}>{@render actorCell(row)}</td>
@@ -464,9 +475,6 @@
 									</td>
 								</tr>
 							{/each}
-							{#if items.length === 0 && !loading && !error}
-								<tr><td colspan="6"><EmptyState headline={t('adminUserStats.empty')} class="py-4 [&_.motion-enter]:animate-none" /></td></tr>
-							{/if}
 						</tbody>
 					</table>
 				</TableShell>

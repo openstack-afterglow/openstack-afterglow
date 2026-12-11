@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as commonT } from '$lib/i18n/ns/common';
+	import { t as tNetwork } from '$lib/i18n/ns/network-pages';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
@@ -8,6 +9,7 @@
 	let inventoryError = $state('');
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api as baseApi, ApiError } from '$lib/api/client';
@@ -124,6 +126,13 @@
 	onMount(load);
 </script>
 
+{#snippet inventoryState()}
+	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
+	{:else if loading}<LoadingState variant="surface" label={t('floatingIpsPage.loading')} />
+	{:else}<p class="my-3 text-sm text-ink-2">{fips.length ? commonT('table.noMatches') : tNetwork('floatingIpCard.empty')}</p>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('floatingIpsPage.breadcrumb')} title={t('floatingIpsPage.title')}>
 		{#snippet actions()}
@@ -141,11 +150,7 @@
 
 	<RegexSearch id="floating-ip-search" bind:value={search} />
 	<TableViewControls {view} />
-	{#if fips.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{:else if loading}
-		<LoadingState variant="surface" label={t('floatingIpsPage.loading')} />
-	{/if}
+	{#if inventoryError && view.rows.length}<Alert tone="danger">{inventoryError}</Alert>{/if}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as f (f.id)}
@@ -156,6 +161,7 @@
 						{#snippet details()}<div class="space-y-2 break-all font-mono text-xs text-ink-2"><p>{f.id}</p><p>{f.project_id ?? '-'}</p></div>{/snippet}
 					</CompactResourceCard>
 				{/each}
+				{#if !view.rows.length}{@render inventoryState()}{/if}
 			{/snippet}
 		<div class="overflow-x-auto">
 			<table class="w-full text-sm">
@@ -166,6 +172,7 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if !view.rows.length}<TablePlaceholderRow colspan={columns.length + 1}>{@render inventoryState()}</TablePlaceholderRow>{/if}
 					{#each view.rows as f (f.id)}
 						<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/30 transition-colors" in:rowEnter out:rowExit use:rowChanged={f}>
 							<td class="py-2 pr-4 font-mono text-green-400">{f.floating_ip_address}</td>

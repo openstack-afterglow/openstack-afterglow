@@ -13,6 +13,7 @@
 		storeMcpConsentTicket,
 	} from '$lib/utils/mcpConsent';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import AuthStudioShell from '$lib/components/auth/AuthStudioShell.svelte';
@@ -494,9 +495,6 @@
 					<p class="duration-help">{t('mcpConsent.domain.help')}</p>
 				</div>
 				<p class="duration-help">{t(requestsManage ? 'mcpConsent.operations.help' : 'mcpConsent.operations.readOnlyClient')}</p>
-				{#if domainSwitching || projectsRefreshing}
-					<LoadingState variant="section" label={t('mcpConsent.domain.switching')} />
-				{:else if projects.length > 0}
 					<div class="operation-table-scroll">
 						<table class="operation-table" aria-labelledby="mcp-consent-operations">
 							<thead>
@@ -507,7 +505,7 @@
 										<th scope="col">
 											<span class="operation-column">
 												<SelectionCheckbox ariaLabel={t('mcpConsent.operations.selectAll', { operation: t(`mcpConsent.operations.${operation}`) })}
-													checked={column.all} indeterminate={column.some} disabled={deciding || column.eligible === 0}
+													checked={column.all} indeterminate={column.some} disabled={deciding || domainSwitching || projectsRefreshing || column.eligible === 0}
 													onclick={() => toggleColumn(operation)} />
 												<span>{t(`mcpConsent.operations.${operation}`)}</span>
 											</span>
@@ -517,6 +515,9 @@
 								</tr>
 							</thead>
 							<tbody>
+								{#if domainSwitching || projectsRefreshing}<TablePlaceholderRow colspan={MCP_OPERATIONS.length + 1}><LoadingState variant="surface" label={t('mcpConsent.domain.switching')} /></TablePlaceholderRow>
+								{:else if projects.length === 0}<TablePlaceholderRow colspan={MCP_OPERATIONS.length + 1}><Alert tone="warning">{t('mcpConsent.projects.empty')}</Alert></TablePlaceholderRow>
+								{:else}
 								{#each projects as project (project.id)}
 									{@const ceiling = nativeCloudAccess(project)}
 									<tr>
@@ -535,18 +536,18 @@
 										{/each}
 									</tr>
 								{/each}
+								{/if}
 							</tbody>
 						</table>
 					</div>
-				{/if}
 			</section>
 			{#if domainSwitching || projectsRefreshing}
 				<!-- The project area above shows the refresh; no permission preview for a stale selection. -->
-			{:else if previewProjects.length === 0}
+			{:else if projects.length > 0 && previewProjects.length === 0}
 				<Alert tone="warning">
 					{#snippet children()}{t('mcpConsent.projects.empty')}{/snippet}
 				</Alert>
-			{:else}
+			{:else if previewProjects.length > 0}
 				<McpPermissionPreview projects={previewProjects} {operations} />
 			{/if}
 			<Alert tone={accessLevel === 'manage' ? 'warning' : 'info'} title={accessLevel === 'manage' ? t('mcpConsent.manage.title') : t('mcpConsent.read.title')}>

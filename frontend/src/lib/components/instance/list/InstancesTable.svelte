@@ -5,6 +5,8 @@
 	import type { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { ResponsiveTable, SelectionCheckbox, TableShell } from '$lib/components/ui';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import type { Snippet } from 'svelte';
 
 	let {
 		instances,
@@ -17,6 +19,7 @@
 		onAction,
 		onToggleSelect,
 		onToggleAll,
+		placeholder,
 	}: {
 		instances: Instance[];
 		underutilized?: Record<string, boolean>;
@@ -28,6 +31,8 @@
 		onAction: (kind: 'console' | 'shelve' | 'unshelve' | 'delete' | 'start' | 'stop', instance: Instance) => Promise<void>;
 		onToggleSelect: (id: string) => void;
 		onToggleAll: () => void;
+		/** Loading/empty/error state rendered as the first body row, under the column header. */
+		placeholder?: Snippet;
 	} = $props();
 
 	const allSelected = $derived(
@@ -51,6 +56,7 @@
 			<SelectionCheckbox checked={allSelected} indeterminate={partiallySelected} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('table.selectAll')} />
 			<span>{t('table.selectAll')}</span>
 		</div>
+		{#if placeholder}{@render placeholder()}{/if}
 		{#each instances as inst (inst.id)}
 			<InstanceRow instance={inst} compact acting={actingIds.has(inst.id)} isUnderutilized={underutilized[inst.id] ?? false} selected={selectedIds.has(inst.id)} selectable={selectableIds.has(inst.id)} {selectionDisabled} {onSelect} onAction={act} onToggleSelect={() => onToggleSelect(inst.id)} />
 		{/each}
@@ -85,6 +91,7 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if placeholder}<TablePlaceholderRow colspan={8}>{@render placeholder()}</TablePlaceholderRow>{/if}
 			{#each instances as inst (inst.id)}
 				<InstanceRow
 					instance={inst}

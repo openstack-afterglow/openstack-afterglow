@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t } from '$lib/i18n/ns/images-keys';
@@ -26,6 +28,14 @@
 	]);
 	const view = createTableView({ rows: () => s.windowsChanges, columns: () => viewColumns, search: () => tableState.search, state: tableState.state });
 </script>
+
+{#snippet emptyTable()}
+	{#if s.windowsChanges.length === 0}
+		<p class="text-ink-2">{t('windowsSetup.noChanges')}</p>
+	{:else}
+		<p role="status" class="text-xs text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 {#snippet currentPreviewValue(value: string | undefined)}
 	<span class="block font-mono text-ink-0 break-all" data-testid="windows-setup-change-current">{value === '' ? '""' : value ?? t('windowsSetup.unset')}</span>
@@ -150,11 +160,9 @@
 							<h4 class="font-semibold text-ink-1">{t('windowsSetup.changesTitle')}</h4>
 	<RegexSearch id="image-windows-changes-search" bind:value={tableState.search} />
 	<TableViewControls view={view} />
-							{#if s.windowsChanges.length === 0}
-								<p class="text-ink-2">{t('windowsSetup.noChanges')}</p>
-							{/if}
 								<ResponsiveTable>
 									{#snippet cards()}
+										{#if view.rows.length === 0}<div class="col-span-full">{@render emptyTable()}</div>{/if}
 										{#each view.rows as change (change.key)}
 											<CompactResourceCard>
 												<div data-testid="windows-setup-change" data-property={change.key} class="min-w-0 space-y-2">
@@ -171,6 +179,9 @@
 								<table class="!min-w-0 w-full table-fixed">
 									<thead><tr>{#each viewColumns as column}<TableColumnHeader {view} columnKey={column.key} />{/each}</tr></thead>
 									<tbody class="divide-y divide-line">
+										{#if view.rows.length === 0}
+											<TablePlaceholderRow colspan={viewColumns.length}>{@render emptyTable()}</TablePlaceholderRow>
+										{/if}
 										{#each view.rows as change (change.key)}
 											<tr data-testid="windows-setup-change" data-property={change.key}>
 												<td class="min-w-0 font-mono text-ink-1 break-all align-top md:py-2 md:pr-3"><span class="sr-only">{t('windowsSetup.property')}: </span>{change.key}</td>

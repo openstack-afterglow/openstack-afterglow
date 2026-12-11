@@ -150,6 +150,10 @@
 	}
 </script>
 
+{#snippet listingError()}
+	<Alert tone="danger" experience={s.loadErrorExperience} experienceMessage={loadFailureMessage.metadata}>{loadFailureMessage.text}</Alert>
+{/snippet}
+
 <svelte:window
 	ondragenter={onWindowDragEnter}
 	ondragover={onWindowDragOver}
@@ -183,9 +187,7 @@
 		<div id="object-files-panel" role="tabpanel" aria-labelledby="object-browser-tabs-files" tabindex="0">
 		<ObjectBrowserToolbar {ar} {onManualRefresh} />
 		<ObjectBulkActionBar {mode} />
-		{#if s.loadError}
-			<Alert tone="danger" experience={s.loadErrorExperience} experienceMessage={loadFailureMessage.metadata}>{loadFailureMessage.text}</Alert>
-		{/if}
+		{#if s.loadError && ((mode === 'user' && s.viewMode === 'grid') || s.visibleObjectCount > 0)}{@render listingError()}{/if}
 
 		{#if s.showUpload}
 			<UploadModal
@@ -204,15 +206,15 @@
 		<MoveModal bulk />
 		<ObjectPreviewModal />
 
-		{#if s.loading || !s.loadError || s.visibleObjectCount > 0}
+		{#if mode !== 'user' || s.viewMode !== 'grid' || s.loading || !s.loadError || s.visibleObjectCount > 0}
 		<div class="flex flex-col gap-4 lg:flex-row lg:gap-6">
 			<div class="flex-1 min-w-0 relative">
 				{#if mode !== 'user'}
-					<ObjectFlatTable arrivals={flatArrivals} />
+					<ObjectFlatTable arrivals={flatArrivals} placeholder={s.loadError && s.visibleObjectCount === 0 ? listingError : undefined} />
 				{:else if s.viewMode === 'grid'}
 					<ObjectCardGrid arrivals={gridArrivals} />
 				{:else}
-					<ObjectTreeTable arrivals={treeArrivals} />
+					<ObjectTreeTable arrivals={treeArrivals} placeholder={s.loadError && s.visibleObjectCount === 0 ? listingError : undefined} />
 				{/if}
 			</div>
 			<ObjectMetaPanel />

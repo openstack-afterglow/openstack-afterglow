@@ -1,5 +1,6 @@
 <script lang="ts">
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
  import { untrack } from 'svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -31,6 +32,14 @@
   untrack(() => { search = ''; view.reset(); });
  }));
 </script>
+
+{#snippet tableState()}
+	{#if s.accessRules.length === 0}
+		<p class="text-xs text-ink-2 mb-4">{t('wizard.access.empty')}</p>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 <div class="flex items-center gap-2 mb-4">
 	<span class="motion-pop w-5 h-5 rounded-full border border-[var(--color-state-success)] bg-[color-mix(in_oklab,var(--color-state-success)_14%,transparent)] flex items-center justify-center text-[var(--color-state-success-text)]" aria-hidden="true">
@@ -83,10 +92,9 @@
 
 <RegexSearch id={searchId} bind:value={search} />
 <TableViewControls {view} class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
-{#if s.accessRules.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
-{#if s.accessRules.length > 0}
 	<ResponsiveTable class="mb-4">
 		{#snippet cards()}
+			{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
 			{#each view.rows as rule (rule.id)}
 				<CompactResourceCard>
 					<div class="flex items-center gap-2"><strong class="min-w-0 flex-1 font-mono break-all">{rule.access_to}</strong><StatusChip status={rule.state || 'unknown'} /></div>
@@ -107,6 +115,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={s.createdFs!.share_proto === 'NFS' ? 3 : 4}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
 				{#each view.rows as rule (rule.id)}
 					<tr class="border-b border-line last:border-0" in:rowEnter out:rowExit use:rowChanged={rule}>
 						<td class="px-3 py-2 font-mono text-ink-2">{rule.access_to}</td>
@@ -135,9 +146,6 @@
 		</table>
 	</div>
 	</ResponsiveTable>
-{:else}
-	<p class="text-xs text-ink-2 mb-4">{t('wizard.access.empty')}</p>
-{/if}
 
 <div class="flex justify-end gap-3 mt-2">
 	<button data-tour="file-storage-create-done" onclick={s.closeWizard} class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('wizard.actions.skip')}</button>

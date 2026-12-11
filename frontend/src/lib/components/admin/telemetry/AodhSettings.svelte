@@ -5,6 +5,8 @@
 	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import { onMount } from 'svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { Alert, Button, Field, FormModal, PageHeader, SelectInput, TableShell, TextareaInput, TextInput } from '$lib/components/ui';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -200,6 +202,20 @@
 	const observationView0 = createObservationView(() => (alarms?.items ?? []), () => ([{ key: 'name', label: t('settings.name'), value: row => row.name }, { key: 'type', label: t('settings.type'), value: row => row.type }, { key: 'state', label: t('settings.state'), value: row => row.state }, { key: 'severity', label: t('settings.severity'), value: row => row.severity }]));
 </script>
 
+{#snippet alarmListPlaceholder()}
+	{#if loading && !alarms?.items.length}
+		<LoadingState variant="surface" label={t('settings.loading')} />
+	{:else if error && !open}
+		<Alert tone="danger">{t(error === 'invalid' ? 'settings.invalid' : 'settings.failed')}</Alert>
+	{:else if alarms?.items.length}
+		<NativeStatus status={alarms.status} error={alarms.error} />
+		<p class="px-4 py-3 text-sm text-ink-2" role="status">{tc('table.noMatches')}</p>
+	{:else if alarms}
+		<NativeStatus status={alarms.status} error={alarms.error} />
+		<p class="px-4 py-3 text-sm text-ink-2">{t(alarms.status === 'available' ? 'settings.empty' : 'settings.rowsUnknown')}</p>
+	{/if}
+{/snippet}
+
 <PageHeader breadcrumb={t('aodh.breadcrumb')} title={t('settings.title')} subtitle={t('settings.description')}>
 	{#snippet actions()}
 		<a class="dashboard-link" href="/admin/monitoring/aodh">{t('settings.dashboard')}</a>
@@ -209,18 +225,17 @@
 </PageHeader>
 <div class="settings-console">
 	{#if !allowed}<Alert tone="warning">{t('settings.noAuthority')}</Alert>{/if}
-	{#if error}<Alert tone="danger">{t(error === 'invalid' ? 'settings.invalid' : 'settings.failed')}</Alert>{/if}
+	{#if error && (!allowed || open || observationView0.view.rows.length)}<Alert tone="danger">{t(error === 'invalid' ? 'settings.invalid' : 'settings.failed')}</Alert>{/if}
 	{#if notice}<p role="status" class="notice">{t(`settings.${notice}`)}</p>{/if}
 	{#if uncertain}
 		<Alert tone="warning">{t('settings.uncertain')}</Alert>
 		{#if uncertain.id}<Button variant="secondary" disabled={busy || selecting} onclick={() => uncertain?.id && selectAlarm(uncertain.id, true)}>{t('settings.reread')}</Button>{/if}
 	{/if}
-	{#if loading || selecting}<LoadingState variant="section" label={t('settings.loading')} />{/if}
-	{#if alarms}
-		{@const alarmPage = alarms}
-		<NativeStatus status={alarms.status} error={alarms.error} />
+	{#if selecting || (loading && alarms?.items.length)}<LoadingState variant="inline" label={t('settings.loading')} />{/if}
+	{#if allowed}
+		{#if alarms && observationView0.view.rows.length}<NativeStatus status={alarms.status} error={alarms.error} />{/if}
 		<div class="alarm-region" role="region" aria-label={t('settings.title')}>
-		<ObservationTable model={observationView0} loaded>
+		<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 			{#snippet cards()}
@@ -230,22 +245,24 @@
 						<p>{t('settings.state')}: {alarm.state ?? t('settings.unknown')} · {t('settings.severity')}: {alarm.severity ?? t('settings.unknown')}</p>
 						{#snippet details()}<p class="font-mono break-all">{alarm.alarm_id}</p><p>{t('settings.type')}: {alarm.type}</p>{/snippet}
 					</CompactResourceCard>
-				{:else}<p>{t(alarmPage.status === 'available' ? 'settings.empty' : 'settings.rowsUnknown')}</p>{/each}
+				{:else}{@render alarmListPlaceholder()}{/each}
 			{/snippet}
 		<TableShell density="compact">
 			<table tabindex="0" aria-label={t('settings.title')}>
 				<thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="type" /><TableColumnHeader view={tableView} columnKey="state" /><TableColumnHeader view={tableView} columnKey="severity" /></tr></thead>
 				<tbody>{#each tableView.rows as alarm (alarm.alarm_id)}
 					<tr data-selected={selected === alarm.alarm_id} in:rowEnter out:rowExit use:rowChanged={alarm}><td><button class="alarm-select" disabled={busy} onclick={() => selectAlarm(alarm.alarm_id)}>{alarm.name}</button><div class="identifier">{alarm.alarm_id}</div></td><td>{alarm.type}</td><td>{alarm.state ?? t('settings.unknown')}</td><td>{alarm.severity ?? t('settings.unknown')}</td></tr>
-				{:else}<tr><td colspan="4">{t(alarmPage.status === 'available' ? 'settings.empty' : 'settings.rowsUnknown')}</td></tr>{/each}</tbody>
+				{:else}<TablePlaceholderRow colspan={4}>{@render alarmListPlaceholder()}</TablePlaceholderRow>{/each}</tbody>
 			</table>
 		</TableShell>
 		</ResponsiveTable>
 {/snippet}
 </ObservationTable>
 		</div>
-		{#if alarms.truncated}<p class="support">{t('settings.truncated')}</p>{/if}
-		<div class="paging"><Button variant="secondary" disabled={!marker || loading || busy} onclick={() => loadList(null)}>{t('settings.first')}</Button><Button variant="secondary" disabled={!alarms.next_marker || loading || busy} onclick={() => loadList(alarms?.next_marker ?? null)}>{t('settings.next')}</Button></div>
+		{#if alarms}
+			{#if alarms.truncated}<p class="support">{t('settings.truncated')}</p>{/if}
+			<div class="paging"><Button variant="secondary" disabled={!marker || loading || busy} onclick={() => loadList(null)}>{t('settings.first')}</Button><Button variant="secondary" disabled={!alarms.next_marker || loading || busy} onclick={() => loadList(alarms?.next_marker ?? null)}>{t('settings.next')}</Button></div>
+		{/if}
 	{/if}
 	<section class="delivery" aria-labelledby="delivery-title">
 		<h2 id="delivery-title">{t('settings.deliveryTitle')}</h2>

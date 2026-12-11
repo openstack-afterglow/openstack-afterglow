@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { t as tl } from '$lib/i18n/ns/common';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
@@ -7,7 +6,6 @@
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import BulkSelectionOverlay, { type BulkSelectionAction } from '$lib/components/ui/BulkSelectionOverlay.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -21,7 +19,7 @@
 	import DbInstancesTable from '$lib/components/database/DbInstancesTable.svelte';
 	import type { DbInstance } from '$lib/types/database';
 	import { toast } from '$lib/stores/toast';
-	import { Button, EmptyState, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
+	import { Button, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { dbInstanceColumns } from '$lib/utils/databaseTableColumns';
@@ -241,30 +239,26 @@
 		{/snippet}
 	</ResourceToolbar>
 
-	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: tr('instances.title') })} />
-	{:else}
-		{#if instances.length === 0}
-			<EmptyState headline={tr('instances.empty')} description={tr('instances.emptyHelp')} />
-		{/if}
-		<div data-tour="database-instances-list">
-			<DbInstancesTable
-				{instances}
-				{view}
-				{refreshing}
-				{restarting}
-				{deleting}
-				highlightId={lastCreatedId}
-				selectedIds={selection.ids}
-				selectableIds={selectableIds}
-				selectionDisabled={bulkBusy}
-				onToggleSelect={(id) => selection.toggle(id)}
-				onToggleAll={() => selection.toggleAll(selectableIds)}
-				onOpen={openPanel}
-				onRestart={restartInstance}
-				onDelete={deleteInstance}
-			/>
-		</div>
+	<div data-tour="database-instances-list">
+		<DbInstancesTable
+			{instances}
+			{view}
+			{loading}
+			{refreshing}
+			{restarting}
+			{deleting}
+			highlightId={lastCreatedId}
+			selectedIds={selection.ids}
+			selectableIds={selectableIds}
+			selectionDisabled={bulkBusy}
+			onToggleSelect={(id) => selection.toggle(id)}
+			onToggleAll={() => selection.toggleAll(selectableIds)}
+			onOpen={openPanel}
+			onRestart={restartInstance}
+			onDelete={deleteInstance}
+		/>
+	</div>
+	{#if !loading}
 		<BulkSelectionOverlay count={selection.count} ariaLabel={tr('instances.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
 	{/if}
 </PageShell>

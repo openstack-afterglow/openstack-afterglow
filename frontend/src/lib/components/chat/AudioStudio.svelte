@@ -17,6 +17,8 @@
 	import ProviderModelSelect from './ProviderModelSelect.svelte';
 	import { Alert, Button, CompactResourceCard, Field, PageShell, ResponsiveTable, SelectInput, Tabs, TextareaInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as commonT } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
@@ -566,6 +568,15 @@
 	const observationView0 = createObservationView(() => (transcript?.segments ?? []), () => ([{ key: 'time', label: t('audioStudio.timeRange'), value: row => row.start }, { key: 'text', label: t('audioStudio.convertedText'), value: row => row.text }]));
 </script>
 
+{#snippet segmentsState()}
+	{#if transcript?.segments.length}<p class="text-sm text-ink-2" role="status">{commonT('table.noMatches')}</p>
+	{:else if transcript}
+		<p class="muted">{t('audioStudio.noSegments')}</p>
+		<p class="transcript">{transcript.text}</p>
+	{/if}
+{/snippet}
+
+
 <PageShell>
 	<LumenPermissionNotice leaves={['lumen-audio_user']} />
 	<PersonalWorkspaceNotice />
@@ -689,12 +700,12 @@
 							</div>
 						</div>
 						{#if copyStatus}<p role="status" class="muted">{copyStatus}</p>{/if}
-						{#if transcript.segments.length}
-							{@const segments = transcript.segments}
-							<ObservationTable model={observationView0}>
+						{#if transcriptTimed || transcript.segments.length}
+							<ObservationTable model={observationView0} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 								{#snippet cards()}
+									{#if !tableView.rows.length}{@render segmentsState()}{/if}
 									{#each tableView.rows as segment, index (index)}
 										<CompactResourceCard>
 											<p class="text-xs tabular-nums text-ink-2"><time datetime={`PT${segment.start}S`}>{formatTranscriptTime(segment.start)}</time> – <time datetime={`PT${segment.end}S`}>{formatTranscriptTime(segment.end)}</time></p>
@@ -706,6 +717,7 @@
 								<table class="segments">
 									<thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="text" /></tr></thead>
 									<tbody>
+										{#if !tableView.rows.length}<TablePlaceholderRow colspan={2}>{@render segmentsState()}</TablePlaceholderRow>{/if}
 										{#each tableView.rows as segment, index (index)}
 											<tr><td class="range"><time datetime={`PT${segment.start}S`}>{formatTranscriptTime(segment.start)}</time> – <time datetime={`PT${segment.end}S`}>{formatTranscriptTime(segment.end)}</time></td><td>{segment.text}</td></tr>
 										{/each}
@@ -716,7 +728,7 @@
 {/snippet}
 </ObservationTable>
 						{:else}
-							<p class="muted">{transcriptTimed ? t('audioStudio.noSegments') : t('audioStudio.noTiming')}</p>
+							<p class="muted">{t('audioStudio.noTiming')}</p>
 							<p class="transcript">{transcript.text}</p>
 						{/if}
 					</section>

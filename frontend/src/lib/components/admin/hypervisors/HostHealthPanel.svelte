@@ -7,6 +7,7 @@
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import HostMetricCell from './HostMetricCell.svelte';
 	import type { HostHealthSnapshot, HostMetricKey, MonitoredHost } from '$lib/types/hostHealth';
 	import { t } from '$lib/i18n/ns/admin-compute';
@@ -41,6 +42,7 @@
 		})),
 	]);
 	const view = createTableView<MonitoredHost>({ rows: () => snapshot?.enabled ? snapshot.hosts : [], columns: () => columns, locale: intlLocale });
+	const showHealthState = $derived(loading || loadFailed || Boolean(snapshot && (snapshot.error || !snapshot.enabled || !verified || view.rows.length === 0)));
 
 	function date(value: string | null): string {
 		if (!value || !Number.isFinite(Date.parse(value))) return t('hostHealth.unmeasured');
@@ -124,21 +126,22 @@
 		</div>
 	</div>
 	<p class="text-xs text-ink-2">{t('hostHealth.evidence')}</p>
-	{#if loadFailed}<Alert tone="danger">{t('hostHealth.loadFailed')}</Alert>{/if}
-	{#if snapshot?.error}<Alert tone="warning">{t('hostHealth.collectionFailed')} <code>{snapshot.error}</code></Alert>{/if}
-	{#if snapshot?.enabled && !verified && !loading && !loadFailed}<Alert tone="warning">{t('hostHealth.stale')}</Alert>{/if}
 	<TableViewControls {view} />
-	{#if loading}
-		<LoadingState variant="section" />
-	{:else if snapshot && !snapshot.enabled}
-		<Alert tone="neutral">{t('hostHealth.disabled')}</Alert>
-	{:else}
-		{#if snapshot && !snapshot.error && verified && view.rows.length === 0}
+	{#snippet healthState()}
+		{#if loadFailed}<Alert tone="danger">{t('hostHealth.loadFailed')}</Alert>{/if}
+		{#if snapshot?.error}<Alert tone="warning">{t('hostHealth.collectionFailed')} <code>{snapshot.error}</code></Alert>{/if}
+		{#if snapshot?.enabled && !verified && !loading && !loadFailed}<Alert tone="warning">{t('hostHealth.stale')}</Alert>{/if}
+		{#if loading}
+			<LoadingState variant="surface" />
+		{:else if snapshot && !snapshot.enabled}
+			<Alert tone="neutral">{t('hostHealth.disabled')}</Alert>
+		{:else if snapshot && !snapshot.error && verified && view.rows.length === 0}
 			<Alert tone="neutral">{snapshot.hosts.length ? tc('table.noMatches') : t('hostHealth.noHosts')}</Alert>
 		{/if}
-	{/if}
+	{/snippet}
 		<ResponsiveTable>
 			{#snippet cards()}
+				{#if showHealthState}{@render healthState()}{/if}
 				{#each view.rows as host (host.id)}
 					<CompactResourceCard>
 						<div class="flex flex-wrap items-start justify-between gap-2"><h3 class="break-all font-mono text-sm text-ink-0">{host.name}</h3><span class="text-xs text-ink-2">{t(`hostHealth.role.${host.role}`)}</span></div>
@@ -154,6 +157,9 @@
 						{#each columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} />{/each}
 					</tr></thead>
 					<tbody>
+						{#if showHealthState}
+							<TablePlaceholderRow colspan={columns.length}>{@render healthState()}</TablePlaceholderRow>
+						{/if}
 						{#each view.rows as host (host.id)}
 							<tr>
 								<td><span class="block font-mono text-xs text-ink-0">{host.name}</span><span class="block text-xs text-ink-2">{t(`hostHealth.role.${host.role}`)}</span><span class="block font-mono text-xs text-ink-2">{host.address ?? '—'}</span></td>

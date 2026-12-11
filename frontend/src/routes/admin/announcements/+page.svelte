@@ -18,6 +18,7 @@
 	import { toast } from '$lib/stores/toast';
 	import { formatIsoDateTime } from '$lib/utils/format';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
@@ -26,6 +27,7 @@
 	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import type { AnnouncementAdmin, AnnouncementSeverity, AnnouncementTargetType } from '$lib/types/announcements';
 	import { t } from '$lib/i18n/ns/admin-system';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as td } from '$lib/i18n/ns/domain-admin';
 	import Field from '$lib/components/ui/Field.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -167,6 +169,16 @@
 	const tableView = createTableView<AnnouncementAdmin>({ rows: () => ctrl.announcements, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'sentAt', label: t('announcements.history.sentAt'), value: row => row.created_at }, { key: 'title', label: t('announcements.history.announcementTitle'), value: row => row.title }, { key: 'severity', label: t('announcements.history.severity'), value: row => severityLabel(row.severity) }, { key: 'target', label: t('announcements.history.target'), value: row => targetLabel(row) }, { key: 'status', label: t('announcements.history.status'), value: row => row.is_active ? t('announcements.status.active') : t('announcements.status.inactive') }, { key: 'author', label: t('announcements.history.author'), value: row => row.created_by_username }] });
 </script>
 
+{#snippet historyState()}
+	{#if ctrl.loading}
+		<LoadingState variant="surface" />
+	{:else if ctrl.error}
+		<Alert tone="danger" class="mb-4">{ctrl.error}</Alert>
+	{:else}
+		<div class="text-center text-[var(--color-ink-3)] text-sm py-8">{ctrl.announcements.length ? tc('table.noMatches') : t('announcements.history.empty')}</div>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('announcements.breadcrumb')} title={t('announcements.title')} subtitle={t('announcements.subtitle')}>
 		{#snippet actions()}
@@ -174,7 +186,7 @@
 		{/snippet}
 	</PageHeader>
 
-	{#if ctrl.error}
+	{#if ctrl.error && tableView.rows.length}
 		<Alert tone="danger" class="mb-4">{ctrl.error}</Alert>
 	{/if}
 
@@ -299,11 +311,6 @@
 	<Card padding="lg">
 		<h2 class="text-sm font-semibold text-[var(--color-ink-0)] mb-4">{t('announcements.history.title')}</h2>
 		<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
-		{#if ctrl.loading}
-			<LoadingState variant="surface" />
-		{:else if ctrl.announcements.length === 0}
-			<div class="text-center text-[var(--color-ink-3)] text-sm py-8">{t('announcements.history.empty')}</div>
-		{:else}
 			<ResponsiveTable embedded>
 				{#snippet cards()}
 					{#each tableView.rows as a (a.id)}
@@ -331,6 +338,7 @@
 							{/snippet}
 						</CompactResourceCard>
 					{/each}
+					{#if !tableView.rows.length}{@render historyState()}{/if}
 				{/snippet}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
@@ -346,6 +354,7 @@
 						</tr>
 					</thead>
 					<tbody>
+						{#if !tableView.rows.length}<TablePlaceholderRow colspan={7}>{@render historyState()}</TablePlaceholderRow>{/if}
 						{#each tableView.rows as a (a.id)}
 							<tr class="border-b border-[var(--color-line)] last:border-0" in:rowEnter out:rowExit use:rowChanged={a}>
 								<td class="py-2.5 pr-4 text-[var(--color-ink-2)] tabular-nums whitespace-nowrap">{formatIsoDateTime(a.created_at)}</td>
@@ -381,7 +390,6 @@
 				</table>
 			</div>
 			</ResponsiveTable>
-		{/if}
 	</Card>
 	</div>
 </PageShell>

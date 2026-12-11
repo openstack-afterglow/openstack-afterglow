@@ -47,7 +47,7 @@ const services: Service[] = [
 ];
 
 function rowHosts(): string[] {
-	return screen.getAllByRole('row').slice(1).map(row => row.querySelectorAll('td')[1].textContent?.trim() ?? '');
+	return screen.getAllByRole('row').slice(1).filter(row => !row.matches('.table-placeholder-row')).map(row => row.querySelectorAll('td')[1].textContent?.trim() ?? '');
 }
 
 describe('admin services loading graph', () => {
@@ -125,6 +125,7 @@ describe('admin services loading graph', () => {
 		refreshed.resolve({ compute: services.map(service => ({ ...service, status: 'disabled' })) });
 		await refresh;
 		await vi.waitFor(() => expect(rowHosts()).toEqual([]));
+		expect(screen.getAllByRole('row')[1].querySelector('td[colspan]')).not.toBeNull();
 		expect(screen.getByRole('searchbox')).toBeTruthy();
 		await clearColumn('Status');
 		await sortColumn('Host');

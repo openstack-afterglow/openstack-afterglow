@@ -3,6 +3,8 @@
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+  import { t as tableT } from '$lib/i18n/ns/common';
   import { untrack } from 'svelte';
   import { auth } from '$lib/stores/auth';
   import { domainsApi } from '$lib/api/domains';
@@ -106,6 +108,19 @@
 	]);
 </script>
 
+{#snippet noRows(sourceCount: number)}
+  <p class="text-sm text-ink-2" role="status">{sourceCount ? tableT('table.noMatches') : t('monitor.noData')}</p>
+{/snippet}
+
+{#snippet summaryState()}
+  {#if error}<Alert>{error}</Alert>{/if}
+  {#if loading && !data}
+    <LoadingState variant="surface" label={t('state.loading')} />
+  {:else if data && observationView0.view.rows.length === 0}
+    {@render noRows(summaryRows.length)}
+  {/if}
+{/snippet}
+
 <PageShell>
   <PageHeader title={`${t('monitor.title')} · ${domainName}`} breadcrumb={t('inventory.breadcrumb')}>
     {#snippet actions()}
@@ -116,21 +131,21 @@
       <Button variant="link" href={`/admin/users?domain_id=${encodeURIComponent(domainId)}`}>{t('monitor.manageUsers')}</Button>
     {/snippet}
   </PageHeader>
-  {#if error}<Alert>{error}</Alert>{/if}
-  {#if loading}<LoadingState variant="section" label={t('state.loading')} />{/if}
+  {#if loading && data}<LoadingState variant="inline" label={t('state.loading')} />{/if}
   {#if data}
-    {@const monitoring = data}
     <Alert tone={data.coverage.partial ? 'warning' : 'info'} class="mb-4">
       {t('monitor.coverage')}: {data.coverage.partial ? t('state.partial') : t('state.available')}
       <span class="block mt-1">{t('monitor.observedAt')}: {time(data.coverage.observed_at)}</span>
       <span class="block mt-1">{t('monitor.notOnline')}</span>
     </Alert>
+  {/if}
     <section class="mb-6" aria-labelledby="domain-observation-summary">
       <h2 id="domain-observation-summary" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.summary')}</h2>
-      <ObservationTable model={observationView0}>
+      <ObservationTable model={observationView0} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
         {#snippet cards()}
+          {@render summaryState()}
           {#each tableView.rows as row (row.key)}
             <CompactResourceCard>
               <div class="flex flex-wrap items-start justify-between gap-2"><h3 class="text-sm font-medium text-ink-0">{row.label}</h3><Pill>{row.status}</Pill></div>
@@ -139,19 +154,25 @@
           {/each}
         {/snippet}
         <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="metric" /><TableColumnHeader view={tableView} columnKey="value" /><TableColumnHeader view={tableView} columnKey="status" /></tr></thead><tbody>
+          {#if error || (loading && !data) || (data && tableView.rows.length === 0)}
+            <TablePlaceholderRow colspan={3}>{@render summaryState()}</TablePlaceholderRow>
+          {/if}
           {#each tableView.rows as row (row.key)}<tr><td>{row.label}</td><td>{row.value}</td><td>{row.status}</td></tr>{/each}
         </tbody></table></TableShell>
       </ResponsiveTable>
 {/snippet}
 </ObservationTable>
     </section>
+  {#if data}
+    {@const monitoring = data}
     <section class="mb-6" aria-labelledby="domain-resource-observations">
       <h2 id="domain-resource-observations" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.resources')}</h2>
       <p class="text-sm text-ink-2 mb-3">{t('monitor.resourceHelp')}</p>
-      <ObservationTable model={observationView1}>
+      <ObservationTable model={observationView1} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
         {#snippet cards()}
+          {#if tableView.rows.length === 0}{@render noRows(monitoring.resources.length)}{/if}
           {#each tableView.rows as metric (`${metric.service}:${metric.metric}:${metric.kind}`)}
             <CompactResourceCard>
               <div class="flex flex-wrap items-start justify-between gap-2"><h3 class="min-w-0 break-all text-sm font-medium text-ink-0">{metric.metric}</h3><Pill>{stateLabel(metric.status)}</Pill></div>
@@ -165,6 +186,7 @@
           {/each}
         {/snippet}
       <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="service" /><TableColumnHeader view={tableView} columnKey="metric" /><TableColumnHeader view={tableView} columnKey="kind" /><TableColumnHeader view={tableView} columnKey="value" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="reason" /></tr></thead><tbody>
+        {#if tableView.rows.length === 0}<TablePlaceholderRow colspan={6}>{@render noRows(monitoring.resources.length)}</TablePlaceholderRow>{/if}
         {#each tableView.rows as metric (`${metric.service}:${metric.metric}:${metric.kind}`)}<tr>
           <td>{metric.service}</td><td>{metric.metric}</td><td>{t(`kind.${metric.kind}`)}</td>
           <td>{metric.status === 'unlimited' ? t('state.unlimited') : metric.status === 'partial' && metric.error === 'owner_unavailable' && metric.value != null ? t('monitor.lowerBound', { value: count(metric.value) }) : count(metric.value)}{metric.value != null ? ` ${metric.unit}` : ''}</td>
@@ -178,11 +200,11 @@
     <section class="mb-6" aria-labelledby="domain-request-observations">
       <h2 id="domain-request-observations" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.requests')} · {stateLabel(data.requests.state)}</h2>
       <p class="text-sm text-ink-2 mb-3">{t('monitor.requestHelp')}</p>
-      {#if data.requests.services.length === 0}<p class="text-sm text-ink-2">{t('monitor.noData')}</p>{/if}
-        <ObservationTable model={observationView2}>
+        <ObservationTable model={observationView2} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
           {#snippet cards()}
+            {#if tableView.rows.length === 0}{@render noRows(monitoring.requests.services.length)}{/if}
             {#each tableView.rows as service (service.service)}
               <CompactResourceCard>
                 <h3 class="break-all text-sm font-medium text-ink-0">{service.service}</h3>
@@ -194,6 +216,7 @@
             {/each}
           {/snippet}
         <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="service" /><TableColumnHeader view={tableView} columnKey="requests" /><TableColumnHeader view={tableView} columnKey="errors" /></tr></thead><tbody>
+          {#if tableView.rows.length === 0}<TablePlaceholderRow colspan={3}>{@render noRows(monitoring.requests.services.length)}</TablePlaceholderRow>{/if}
           {#each tableView.rows as service (service.service)}<tr><td>{service.service}</td><td>{count(service.requests)}</td><td>{count(service.errors)}</td></tr>{/each}
         </tbody></table></TableShell>
         </ResponsiveTable>
@@ -202,10 +225,11 @@
     </section>
     <div class="space-y-4">
       {#if data.requests.timeline}<details><summary class="text-sm text-ink-1 min-h-11 cursor-pointer">{t('monitor.requestTimeline')} · {stateLabel(data.requests.state)}</summary>
-        <ObservationTable model={observationView3}>
+        <ObservationTable model={observationView3} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
           {#snippet cards()}
+            {#if tableView.rows.length === 0}{@render noRows(monitoring.requests.timeline?.length ?? 0)}{/if}
             {#each tableView.rows as row (row.at)}
               <CompactResourceCard>
                 <h3 class="text-sm font-medium text-ink-0">{time(row.at)}</h3>
@@ -216,16 +240,20 @@
               </CompactResourceCard>
             {/each}
           {/snippet}
-        <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="requests" /><TableColumnHeader view={tableView} columnKey="errors" /></tr></thead><tbody>{#each tableView.rows as row (row.at)}<tr><td>{time(row.at)}</td><td>{count(row.requests)}</td><td>{count(row.errors)}</td></tr>{/each}</tbody></table></TableShell>
+        <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="requests" /><TableColumnHeader view={tableView} columnKey="errors" /></tr></thead><tbody>
+          {#if tableView.rows.length === 0}<TablePlaceholderRow colspan={3}>{@render noRows(monitoring.requests.timeline?.length ?? 0)}</TablePlaceholderRow>{/if}
+          {#each tableView.rows as row (row.at)}<tr><td>{time(row.at)}</td><td>{count(row.requests)}</td><td>{count(row.errors)}</td></tr>{/each}
+        </tbody></table></TableShell>
         </ResponsiveTable>
 {/snippet}
 </ObservationTable>
       </details>{/if}
       {#if data.logins.timeline}<details><summary class="text-sm text-ink-1 min-h-11 cursor-pointer">{t('monitor.loginTimeline')} · {stateLabel(data.logins.state)}</summary>
-        <ObservationTable model={observationView4}>
+        <ObservationTable model={observationView4} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
           {#snippet cards()}
+            {#if tableView.rows.length === 0}{@render noRows(monitoring.logins.timeline?.length ?? 0)}{/if}
             {#each tableView.rows as row (row.at)}
               <CompactResourceCard>
                 <h3 class="text-sm font-medium text-ink-0">{time(row.at)}</h3>
@@ -236,17 +264,21 @@
               </CompactResourceCard>
             {/each}
           {/snippet}
-        <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="success" /><TableColumnHeader view={tableView} columnKey="failures" /></tr></thead><tbody>{#each tableView.rows as row (row.at)}<tr><td>{time(row.at)}</td><td>{count(row.successes)}</td><td>{count(row.recorded_failures)}</td></tr>{/each}</tbody></table></TableShell>
+        <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="success" /><TableColumnHeader view={tableView} columnKey="failures" /></tr></thead><tbody>
+          {#if tableView.rows.length === 0}<TablePlaceholderRow colspan={3}>{@render noRows(monitoring.logins.timeline?.length ?? 0)}</TablePlaceholderRow>{/if}
+          {#each tableView.rows as row (row.at)}<tr><td>{time(row.at)}</td><td>{count(row.successes)}</td><td>{count(row.recorded_failures)}</td></tr>{/each}
+        </tbody></table></TableShell>
         </ResponsiveTable>
 {/snippet}
 </ObservationTable>
       </details>{/if}
       {#if data.activity.hour_distribution}<details><summary class="text-sm text-ink-1 min-h-11 cursor-pointer">{t('monitor.activity')} · {stateLabel(data.activity.state)}</summary>
         <p class="text-sm text-ink-2 mb-3">{t('monitor.activityHelp')}</p>
-        <ObservationTable model={observationView5}>
+        <ObservationTable model={observationView5} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
           {#snippet cards()}
+            {#if tableView.rows.length === 0}{@render noRows(monitoring.activity.hour_distribution?.length ?? 0)}{/if}
             {#each tableView.rows as row (row.hour)}
               <CompactResourceCard>
                 <h3 class="text-sm font-medium text-ink-0">{t('monitor.utcHour')}: {row.hour.toLocaleString(intlLocale())}</h3>
@@ -254,7 +286,10 @@
               </CompactResourceCard>
             {/each}
           {/snippet}
-        <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="hour" /><TableColumnHeader view={tableView} columnKey="events" /></tr></thead><tbody>{#each tableView.rows as row (row.hour)}<tr><td>{row.hour.toLocaleString(intlLocale())}</td><td>{count(row.events)}</td></tr>{/each}</tbody></table></TableShell>
+        <TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="hour" /><TableColumnHeader view={tableView} columnKey="events" /></tr></thead><tbody>
+          {#if tableView.rows.length === 0}<TablePlaceholderRow colspan={2}>{@render noRows(monitoring.activity.hour_distribution?.length ?? 0)}</TablePlaceholderRow>{/if}
+          {#each tableView.rows as row (row.hour)}<tr><td>{row.hour.toLocaleString(intlLocale())}</td><td>{count(row.events)}</td></tr>{/each}
+        </tbody></table></TableShell>
         </ResponsiveTable>
 {/snippet}
 </ObservationTable>

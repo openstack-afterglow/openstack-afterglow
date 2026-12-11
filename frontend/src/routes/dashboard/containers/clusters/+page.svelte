@@ -169,6 +169,21 @@
   });
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+	    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('clusters.list.title') })} />
+	{:else if error}
+	<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if clusters.length === 0}
+	      <div class="text-center py-20 text-ink-2">
+	        <p class="text-lg mb-2">{t('clusters.empty.title')}</p>
+	        <p class="text-sm">{t('clusters.empty.body')}</p>
+	      </div>
+	{:else}
+	      <p role="status" class="text-sm text-ink-2 py-6">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <K3sClusterCreateModal bind:open={showModal} {templates} onCreate={createCluster} />
 
 <PageShell class="bulk-selection-page">
@@ -186,7 +201,7 @@
     {/snippet}
   </PageHeader>
 
-  {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+  {#if error && !loading && (serviceUnavailable || view.rows.length > 0)}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
   <RegexSearch id="legacy-cluster-search" bind:value={search} class="mb-4" />
   <TableViewControls {view} />
 
@@ -196,26 +211,17 @@
       <p class="text-lg mb-2 text-warm-text">{t('clusters.serviceUnavailable.title')}</p>
       <p class="text-sm text-ink-2"><RichText segments={t.rich('clusters.serviceUnavailable.body')} /></p>
     </div>
-  {:else if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('clusters.list.title') })} />
   {:else}
-    {#if clusters.length === 0}
-      <div class="text-center py-20 text-ink-2">
-        <p class="text-lg mb-2">{t('clusters.empty.title')}</p>
-        <p class="text-sm">{t('clusters.empty.body')}</p>
-      </div>
-    {:else if view.rows.length === 0}
-      <p role="status" class="text-sm text-ink-2 py-6">{tl('table.noMatches')}</p>
-    {/if}
     <div data-tour="containers-clusters-list">
       <K3sClusterListTable
-        clusters={view.rows}
+        clusters={loading ? [] : view.rows}
+        placeholder={listPlaceholder}
         {view}
         {deleting}
         highlightId={lastCreatedId}
         selectedIds={selection.ids}
         selectableIds={selectableIds}
-        selectionDisabled={bulkBusy || !$canWrite}
+        selectionDisabled={loading || bulkBusy || !$canWrite}
         onToggleSelect={(id) => selection.toggle(id)}
         onToggleAll={() => selection.toggleAll(selectableIds)}
         onDelete={deleteCluster}

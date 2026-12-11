@@ -22,6 +22,7 @@
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	let { session, blocked = false, onDenied }: { session: IamSession; blocked?: boolean; onDenied: () => void } = $props();
 	const client = untrack(() => domainIam(session));
 	const uid = $props.id();
@@ -152,11 +153,20 @@
 	const tableView = createTableView<(typeof providers)[number]>({ rows: () => providers, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'name', label: t('name'), value: row => row.name }, { key: 'kind', label: t('kind'), value: row => row.kind, format: (_, row) => t(row.kind === 'oidc' ? 'oidc' : 'github') }, { key: 'status', label: t('status'), value: row => row.enabled, format: (_, row) => t(row.enabled ? 'enabled' : 'disabled') }, { key: 'secretStatus', label: t('secretStatus'), value: row => row.client_secret_configured, format: (_, row) => t(row.client_secret_configured ? 'configured' : 'notConfigured') }] });
 </script>
 
+{#snippet providerTableState()}
+	{#if loading && !providers.length}<LoadingState variant="surface" label={t('loading')} />
+	{:else if error && !open}<Alert tone="danger">{error}</Alert>
+	{:else if providers.length}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{:else if !open}<p class="text-sm text-ink-2">{t('emptyProviders')}</p>
+	{/if}
+{/snippet}
+
+
 <div class="space-y-4">
-	{#if loading}<LoadingState variant={policy ? 'inline' : 'surface'} label={t('loading')}  />{/if}
-	{#if error && !open}<Alert tone="danger">{error}</Alert>{/if}
+	{#if error && !open && tableView.rows.length}<Alert tone="danger">{error}</Alert>{/if}
 	{#if notice}<Alert tone="success">{notice}</Alert>{/if}
 	<Button variant="secondary" disabled={loading || busy} onclick={load}>{t('refresh')}</Button>
+	{#if loading}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if policy}
 		<Card><form class="space-y-4" onsubmit={savePolicy}>
 			<h2 class="text-base font-semibold text-ink-0">{t('policy')}</h2>
@@ -183,11 +193,11 @@
 				{#snippet details()}<p class="text-xs">{t('secretStatus')}: {provider.client_secret_configured ? t('configured') : t('notConfigured')}</p>{/snippet}
 				{#snippet actions()}<Button variant="secondary" size="sm" disabled={busy || loading} onclick={() => edit(provider)}>{t('edit')}</Button><Button variant="secondary" size="sm" disabled={blocked || busy || loading} onclick={() => toggle(provider)}>{provider.enabled ? t('disable') : t('enable')}</Button><Button variant="danger-outline" size="sm" disabled={blocked || busy || loading} onclick={() => remove(provider)}>{t('delete')}</Button>{/snippet}
 			</CompactResourceCard>{/each}
-			{#if !loading && !error && !providers.length}<p class="text-sm text-ink-2">{t('emptyProviders')}</p>{/if}
+			{#if !tableView.rows.length}{@render providerTableState()}{/if}
 		{/snippet}
 		<TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="name" /><TableColumnHeader view={tableView} columnKey="kind" /><TableColumnHeader view={tableView} columnKey="status" /><TableColumnHeader view={tableView} columnKey="secretStatus" /><th>{t('actions')}</th></tr></thead><tbody>
+			{#if !tableView.rows.length}<TablePlaceholderRow colspan={5}>{@render providerTableState()}</TablePlaceholderRow>{/if}
 			{#each tableView.rows as provider (provider.id)}<tr><td>{provider.name}</td><td>{provider.kind === 'oidc' ? t('oidc') : t('github')}</td><td>{provider.enabled ? t('enabled') : t('disabled')}<span class="block text-xs text-ink-2">{provider.verified && provider.verified_revision === provider.revision ? t('verifiedProvider') : t('unverifiedProvider')}</span></td><td>{provider.client_secret_configured ? t('configured') : t('notConfigured')}</td><td><div class="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={busy || loading} onclick={() => edit(provider)}>{t('edit')}</Button><Button variant="secondary" size="sm" disabled={blocked || busy || loading} onclick={() => toggle(provider)}>{provider.enabled ? t('disable') : t('enable')}</Button><Button variant="danger-outline" size="sm" disabled={blocked || busy || loading} onclick={() => remove(provider)}>{t('delete')}</Button></div></td></tr>{/each}
-			{#if !loading && !error && !providers.length}<tr><td colspan="5">{t('emptyProviders')}</td></tr>{/if}
 		</tbody></table></TableShell>
 		</ResponsiveTable>
 	</Card>

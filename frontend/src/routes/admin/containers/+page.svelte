@@ -14,6 +14,7 @@
 	const api = createAdminInventoryApi(baseApi);
 	onDestroy(api.dispose);
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import ContainerDetailPanel from '$lib/components/ContainerDetailPanel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -128,6 +129,13 @@
 	onMount(load);
 </script>
 
+{#snippet inventoryState()}
+	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
+	{:else if loading}<LoadingState variant="surface" />
+	{:else}<div class="text-ink-2 text-sm" data-tour="admin-containers-ready">{containers.length ? tc('table.noMatches') : t('containers.empty')}</div>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<div data-tour="admin-containers-header">
 	<PageHeader breadcrumb={t('containers.breadcrumb')} title={t('containers.title')}>
@@ -149,15 +157,9 @@
 		<RegexSearch id="admin-containers-search" bind:value={search} label={tc('table.search')} />
 		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
-	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
-	{:else if loading}
-		<LoadingState variant="surface" />
-	{:else if view.rows.length === 0}
-		<div class="text-ink-2 text-sm" data-tour="admin-containers-ready">{containers.length ? tc('table.noMatches') : t('containers.empty')}</div>
-	{:else}
 		<ResponsiveTable>
 			{#snippet cards()}
-				<div class="contents" data-tour="admin-containers-ready">
+				<div class="contents" data-tour={view.rows.length ? 'admin-containers-ready' : undefined}>
 				{#each view.rows as c, index (c.uuid)}
 					<CompactResourceCard selected={selectedContainerId === c.uuid}>
 						<div class="flex items-start justify-between gap-2"><button type="button" class="min-h-11 break-all text-left font-medium text-ink-0" data-tour={index === 0 ? 'admin-containers-row' : undefined} onclick={() => selectedContainerId = c.uuid}>{c.name || c.uuid.slice(0, 8)}</button><StatusChip status={c.status} /></div>
@@ -165,9 +167,10 @@
 						{#snippet details()}<div class="space-y-2 break-all text-xs text-ink-2"><p class="font-mono">{c.uuid}</p><p>{t('containers.image')}: {c.image || '-'}</p><p>{t('containers.created')}: {c.created_at?.slice(0, 10) ?? '-'}</p></div>{/snippet}
 					</CompactResourceCard>
 				{/each}
+				{#if !view.rows.length}{@render inventoryState()}{/if}
 				</div>
 			{/snippet}
-		<div class="overflow-x-auto" data-tour="admin-containers-ready">
+		<div class="overflow-x-auto" data-tour={view.rows.length ? 'admin-containers-ready' : undefined}>
 			<table class="w-full text-sm">
 				<thead>
 					<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
@@ -181,6 +184,7 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if !view.rows.length}<TablePlaceholderRow colspan={7}>{@render inventoryState()}</TablePlaceholderRow>{/if}
 					{#each view.rows as c, index (c.uuid)}
 						<tr
 							class="border-b border-line/50 text-xs hover:bg-surface-sunken/30 transition-colors cursor-pointer {selectedContainerId === c.uuid ? 'bg-surface-sunken/50' : ''}"
@@ -204,7 +208,6 @@
 			</table>
 		</div>
 		</ResponsiveTable>
-	{/if}
 	</div>
 </PageShell>
 

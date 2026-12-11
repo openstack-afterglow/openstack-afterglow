@@ -7,6 +7,7 @@
 	import { auth, authReady, projectSwitching, logoutInProgress } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { t as commonT } from '$lib/i18n/ns/common';
 	import { projectNames } from '$lib/stores/projectNames';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -139,6 +140,16 @@
 	});
 </script>
 
+{#snippet flavorState()}
+	{#if error}
+		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
+	{:else if !allowed() || loading}
+		<LoadingState variant="surface" />
+	{:else}
+		<p class="text-sm text-ink-2" role="status">{commonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('flavors.breadcrumb')} title={t('flavors.title')}>
 		{#snippet actions()}
@@ -178,14 +189,8 @@
 	<FlavorAutomationPanel onChanged={() => load(true)} />
 	<div data-tour="admin-flavors-search"><AdminFlavorsFilters bind:nameFilter /></div>
 
-	{#if error}
-		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>
-	{/if}
-
-	{#if !allowed() || loading}
-		<LoadingState variant="surface" />
-	{:else}
 		<AdminFlavorsTable
+			placeholder={error || !allowed() || loading || view.rows.length === 0 ? flavorState : undefined}
 			flavors={view.rows}
 			{view}
 			search={nameFilter}
@@ -197,7 +202,6 @@
 			onDelete={deleteFlavor}
 			tourDeleteId={createdFlavorId}
 		/>
-	{/if}
 </PageShell>
 
 <FlavorCreateModal bind:open={showCreate} onCreated={(flavor) => { createdFlavorId = flavor.id; void load(); }} />

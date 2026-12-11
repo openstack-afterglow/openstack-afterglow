@@ -139,7 +139,7 @@ describe('container instances page', () => {
     expect(rendered.container.querySelector('th[aria-sort="descending"]')).toBeTruthy();
 
     await fireEvent.input(search, { target: { value: '[' } });
-    expect(rendered.container.querySelectorAll('tbody tr')).toHaveLength(0);
+    expect(rendered.container.querySelector('tbody > tr:first-child > td')?.getAttribute('colspan')).toBe('8');
     expect(screen.getByText(tc('table.regexError'))).toBeTruthy();
     expect(headings.getByRole('button', { name: tc('table.filterColumn', { column: '상태' }) })).toBeTruthy();
     await fireEvent.input(search, { target: { value: '^alpha$' } });

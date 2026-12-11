@@ -13,6 +13,7 @@
   import TableShell from '$lib/components/ui/TableShell.svelte';
   import EmptyState from '$lib/components/ui/EmptyState.svelte';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
   import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
@@ -79,6 +80,24 @@
   }
 </script>
 
+{#snippet catalogFailure(error: NonNullable<typeof catalog.error>)}
+  <Alert tone="danger">{t(`error.${error}`)}
+    {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => catalog.refresh()}>{t('retry')}</Button>{/snippet}
+  </Alert>
+{/snippet}
+
+{#snippet placeholder()}
+  {#if catalog.loading && !catalog.page?.items.length}
+    <LoadingState variant="surface" label={t('loading')} />
+  {:else if catalog.error}
+    {@render catalogFailure(catalog.error)}
+  {:else if catalog.page?.items.length}
+    <p class="px-4 py-3 text-sm text-ink-2">{commonText('table.noMatches')}</p>
+  {:else}
+    <EmptyState headline={t(catalog.query ? 'empty.search' : 'empty.title')} description={t(catalog.query ? 'empty.searchHelp' : 'empty.help')} />
+  {/if}
+{/snippet}
+
 {#snippet origin(row: CatalogLayer)}
   <span>{t(row.origin.kind === 'image-export' ? 'origin.imageExport' : `origin.${row.origin.kind}`)}</span>
   <span class="block text-xs text-ink-2">{t(({ 'hub-build': 'provenance.hubBuild', 'dockerfile-inline': 'provenance.dockerfileInline', 'github-dockerfile': 'provenance.githubDockerfile', 'upload-or-import': 'provenance.uploadOrImport', recipe: 'provenance.recipe', glance: 'provenance.glance', unknown: 'provenance.unknown' } as const)[row.origin.source])}</span>
@@ -108,21 +127,15 @@
   </Card>
   <RegexSearch id="palimpsest-catalog-regex" bind:value={localSearch} />
   <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
-  <TableViewControls {view} class={catalog.page?.items.length ? 'lg:hidden' : ''} />
-  {#if catalog.page?.items.length && !view.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
+  <TableViewControls {view} class="lg:hidden" />
   {#if !catalog.authorized}
     <Alert tone="info">{t('authority')}</Alert>
-  {:else if catalog.loading}
-    <LoadingState variant="surface" label={t('loading')} />
-  {:else if catalog.error}
-    <Alert tone="danger">{t(`error.${catalog.error}`)}
-      {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => catalog.refresh()}>{t('retry')}</Button>{/snippet}
-    </Alert>
-  {:else if catalog.page}
-    <p class="text-xs text-ink-2" role="status">{t('page', { offset: catalog.page.offset, count: catalog.page.items.length })}</p>
-    {#if catalog.page.items.length === 0}
-      <EmptyState headline={t(catalog.query ? 'empty.search' : 'empty.title')} description={t(catalog.query ? 'empty.searchHelp' : 'empty.help')} />
-    {:else}
+  {:else}
+    {#if catalog.loading && catalog.page?.items.length}<LoadingState variant="inline" label={t('loading')} />{/if}
+    {#if catalog.error && view.rows.length}{@render catalogFailure(catalog.error)}{/if}
+    {#if catalog.page}
+      <p class="text-xs text-ink-2" role="status">{t('page', { offset: catalog.page.offset, count: catalog.page.items.length })}</p>
+    {/if}
       <ResponsiveTable>
         {#snippet cards()}
           {#each view.rows as row (row.id)}
@@ -134,6 +147,8 @@
               {#snippet details()}<dl><div><dt>{t('visibility')}</dt><dd>{t(`visibility.${row.visibility}`)}</dd></div><div><dt>{t('size')}</dt><dd>{bytes(row.size_bytes)}</dd></div></dl><code class="block break-all mt-2">{row.blob_digest ?? t('unknown')}</code>{/snippet}
               {#snippet actions()}<Button variant="secondary" size="sm" onclick={(event) => inspect(row.id, event)}>{t('details')}</Button>{/snippet}
             </CompactResourceCard>
+          {:else}
+            {@render placeholder()}
           {/each}
         {/snippet}
         <TableShell density="compact"><table>
@@ -143,14 +158,17 @@
             <td>{@render origin(row)}</td><td><code title={row.blob_digest ?? undefined}>{row.blob_digest ? `${row.blob_digest.slice(0, 19)}…` : t('unknown')}</code></td>
             <td>{t(row.chain_complete ? 'chain.complete' : 'chain.incomplete')}</td><td>{t(`visibility.${row.visibility}`)}</td>
             <td><Button variant="secondary" size="sm" onclick={(event) => inspect(row.id, event)}>{t('details')}</Button></td>
-          </tr>{/each}</tbody>
+          </tr>{:else}
+            <TablePlaceholderRow colspan={view.columns.length + 1}>{@render placeholder()}</TablePlaceholderRow>
+          {/each}</tbody>
         </table></TableShell>
       </ResponsiveTable>
-    {/if}
+    {#if catalog.page && !catalog.loading && !catalog.error}
     <div class="flex flex-wrap gap-2" aria-label={t('pagination')}>
       <Button variant="secondary" size="sm" disabled={!catalog.canBack} onclick={() => catalog.back()}>{t('previous')}</Button>
       <Button variant="secondary" size="sm" disabled={!catalog.page.has_more} onclick={() => catalog.next()}>{t('next')}</Button>
     </div>
+    {/if}
   {/if}
   {#if catalog.authorized && catalog.selected}
     <section bind:this={inspector} tabindex="-1" aria-label={t('details')} data-testid="palimpsest-catalog-inspector" class="catalog-inspector min-w-0">

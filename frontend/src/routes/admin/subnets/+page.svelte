@@ -7,6 +7,7 @@
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
 	import { Alert, Button, EmptyState, PageHeader, PageShell, Pagination, TableShell } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/admin-network';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -58,17 +59,22 @@
 	onDestroy(() => { generation += 1; });
 </script>
 
+{#snippet subnetState()}
+	{#if error}<Alert tone="danger">{error}</Alert>
+	{:else if loading && !subnets.length}<LoadingState variant="surface" />
+	{:else if !subnets.length}<EmptyState headline={t('subnetSection.empty')} />
+	{:else}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={t('networksPage.breadcrumb')} title={t('subnetSection.title')}>
 		{#snippet actions()}<Button variant="secondary" size="sm" disabled={loading} onclick={load}>{t('subnetDetailPage.refresh')}</Button>{/snippet}
 	</PageHeader>
 	<RegexSearch id="subnet-search" bind:value={search} />
 	<TableViewControls {view} />
-	{#if subnets.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-	{#if error}<Alert tone="danger">{error}</Alert>{/if}
-	{#if loading}<LoadingState variant="surface" />
-	{:else if !error && subnets.length === 0}<EmptyState headline={t('subnetSection.empty')} />
-	{/if}
+	{#if error && rows.length}<Alert tone="danger">{error}</Alert>{/if}
+	{#if loading && subnets.length}<LoadingState variant="inline" />{/if}
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each rows as subnet (subnet.id)}
@@ -78,13 +84,16 @@
 						{#snippet details()}<div class="space-y-2 break-all font-mono text-xs text-ink-2"><p>{subnet.id}</p><p>{t('subnetDetailPage.projectId')}: {subnet.project_id ?? '—'}</p><a class="inline-flex min-h-11 items-center text-accent" href={`/admin/networks/${encodeURIComponent(subnet.network_id)}`}>{t('subnetDetailPage.network')}: {subnet.network_id}</a></div>{/snippet}
 					</CompactResourceCard>
 				{/each}
+				{#if !rows.length}{@render subnetState()}{/if}
 			{/snippet}
 		<TableShell>
 			<table>
 			<thead><tr>
 				{#each columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} />{/each}
 			</tr></thead>
-			<tbody>{#each rows as subnet (subnet.id)}<tr>
+			<tbody>
+			{#if !rows.length}<TablePlaceholderRow colspan={columns.length}>{@render subnetState()}</TablePlaceholderRow>{/if}
+			{#each rows as subnet (subnet.id)}<tr>
 				<td><a class="text-accent hover:underline" href={`/admin/subnets/${encodeURIComponent(subnet.id)}`}>{subnet.name || subnet.id}</a></td>
 				<td class="font-mono text-xs">{subnet.cidr}</td>
 				<td><a class="text-accent hover:underline font-mono text-xs" href={`/admin/networks/${encodeURIComponent(subnet.network_id)}`}>{subnet.network_id}</a></td>

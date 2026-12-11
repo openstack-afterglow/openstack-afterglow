@@ -257,6 +257,15 @@
   });
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+	    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('instances.list.title') })} />
+	{:else if error}
+	  <div role="alert" class="px-4 py-3 text-sm text-state-danger-text">{error}</div>
+	  {#if !loaded}<Button variant="secondary" onclick={forceRefresh}>{tl('autoRefresh.refreshNow')}</Button>{/if}
+	{/if}
+{/snippet}
+
 <ContainerCreateModal
   bind:open={showModal}
   {creating}
@@ -279,21 +288,18 @@
     {/snippet}
   </PageHeader>
 
-  {#if error}<div role="alert" class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
+  {#if error && view.rows.length > 0}<div role="alert" class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 
   <ZunServiceBanner available={serviceAvailable} message={serviceMessage} />
   <RegexSearch id="zun-container-search" bind:value={search} class="mb-4" />
 
-  {#if loading}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('instances.list.title') })} />
-  {:else if !serviceAvailable}
+  {#if !loading && !serviceAvailable}
     <ZunServiceUnavailable />
-  {:else if error && !loaded}
-    <Button variant="secondary" onclick={forceRefresh}>{tl('autoRefresh.refreshNow')}</Button>
   {:else}
     <div data-tour="containers-list">
     <ContainersTable
       {containers}
+      placeholder={loading || error ? listPlaceholder : undefined}
       highlightName={lastCreated}
       {view}
       {actionTarget}

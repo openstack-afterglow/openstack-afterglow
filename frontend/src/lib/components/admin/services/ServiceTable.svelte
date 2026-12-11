@@ -3,6 +3,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -57,15 +58,15 @@
 <RegexSearch id="{id}-search" bind:value={search} placeholder={t('services.table.searchPlaceholder')} />
 <TableViewControls {view} />
 
-{#if services.length === 0}
-	{#if loading}
-		<LoadingState variant="section" />
-	{:else}
+{#snippet placeholder()}
+	{#if loading && services.length === 0}
+		<LoadingState variant="surface" />
+	{:else if services.length === 0}
 		<EmptyState headline={emptyMessage} />
+	{:else}
+		<EmptyState headline={t('services.table.noMatches')} description={t('services.list.adjustFilters')} />
 	{/if}
-{:else if displayedServices.length === 0}
-	<EmptyState headline={t('services.table.noMatches')} description={t('services.list.adjustFilters')} />
-{/if}
+{/snippet}
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each displayedServices as service (service.id || service.binary + service.host)}
@@ -88,6 +89,8 @@
 						</dl>
 					{/snippet}
 				</CompactResourceCard>
+			{:else}
+				{@render placeholder()}
 			{/each}
 		{/snippet}
 	<TableShell density="compact">
@@ -122,6 +125,8 @@
 							</td>
 						{/each}
 					</tr>
+				{:else}
+					<TablePlaceholderRow colspan={columns.length}>{@render placeholder()}</TablePlaceholderRow>
 				{/each}
 			</tbody>
 		</table>

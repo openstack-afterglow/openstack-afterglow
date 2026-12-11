@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import type { Snippet } from 'svelte';
 	import { t } from '$lib/i18n/ns/drover';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import type { Cluster } from '$lib/types/cluster';
@@ -13,6 +15,7 @@
 	let {
 		clusters,
 		view,
+		placeholder,
 		deleting,
 		selectedIds = new Set<string>(),
 		selectableIds = new Set<string>(),
@@ -25,6 +28,7 @@
 	}: {
 		clusters: Cluster[];
 		view: TableView<Cluster>;
+		placeholder?: Snippet;
 		deleting: string | null;
 		selectedIds?: ReadonlySet<string>;
 		selectableIds?: ReadonlySet<string>;
@@ -44,6 +48,7 @@
 
 <ResponsiveTable>
  {#snippet cards()}
+  {#if clusters.length === 0 && !!placeholder}<div class="col-span-full">{@render placeholder()}</div>{/if}
   <div class="responsive-card-toolbar text-sm"><SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={t('overview.table.selectAllClusters')} onclick={onToggleAll} /><span>{t('overview.table.selectAll')}</span><span aria-live="polite">{t('overview.table.selectedCount', { count: selectedSelectableCount })}</span></div>
   {#each clusters as c (c.id)}
    <CompactResourceCard selected={selectedIds.has(c.id)}>
@@ -70,6 +75,9 @@
 			</tr>
 		</thead>
 		<tbody>
+			{#if clusters.length === 0 && !!placeholder}
+				<TablePlaceholderRow colspan={8}>{@render placeholder()}</TablePlaceholderRow>
+			{/if}
 			{#each clusters as c (c.id)}
 				<tr class="resource-selection-surface k3s-table__row transition-colors" data-selected={selectedIds.has(c.id)} in:rowEnter out:rowExit use:rowChanged={c}>
 					<td class="py-3 pr-3"><SelectionCheckbox checked={selectedIds.has(c.id)} disabled={selectionDisabled || !selectableIds.has(c.id)} ariaLabel={t('overview.table.selectCluster', { name: c.name })} onclick={() => onToggleSelect(c.id)} /></td>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t } from '$lib/i18n/ns/topology';
@@ -257,9 +258,7 @@
 		<section class="space-y-2">
 			<SectionHeader title={t('resource.subnet')} meta={t('panel.count', { count: net.subnet_details.length })} />
 			<TableViewControls {view} class={net.subnet_details.length ? 'lg:hidden' : ''} />
-			{#if net.subnet_details.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
-			{#if net.subnet_details.length}
-				<ResponsiveTable>{#snippet cards()}{#each view.rows as sub (sub.id)}<CompactResourceCard>
+				<ResponsiveTable>{#snippet cards()}{#if view.rows.length === 0}<div class="col-span-full"><p class="text-sm text-ink-2">{net.subnet_details.length ? tc('table.noMatches') : t('empty.subnets')}</p></div>{/if}{#each view.rows as sub (sub.id)}<CompactResourceCard>
 					<h3 class="text-sm font-medium">{sub.name || sub.id}</h3><p class="font-mono text-xs">{sub.cidr}</p>
 					{#snippet details()}<p class="text-xs">{t('panel.gateway')}: <code>{sub.gateway_ip ?? '—'}</code></p><p class="text-xs">DHCP: {sub.dhcp_enabled ? t('panel.enabled') : t('panel.disabled')}</p>{/snippet}
 				</CompactResourceCard>{/each}{/snippet}
@@ -269,6 +268,7 @@
 							<tr><TableColumnHeader {view} columnKey="name" /><TableColumnHeader {view} columnKey="cidr" /><TableColumnHeader {view} columnKey="gateway" /><TableColumnHeader {view} columnKey="dhcp" /></tr>
 						</thead>
 						<tbody>
+							{#if view.rows.length === 0}<TablePlaceholderRow colspan={4}><p class="text-sm text-ink-2">{net.subnet_details.length ? tc('table.noMatches') : t('empty.subnets')}</p></TablePlaceholderRow>{/if}
 							{#each view.rows as sub (sub.id)}
 								<tr in:rowEnter out:rowExit use:rowChanged={sub}>
 									<td>{sub.name || sub.id}</td>
@@ -281,9 +281,6 @@
 					</table>
 				</TableShell>
 				</ResponsiveTable>
-			{:else}
-				<p class="text-sm text-ink-2">{t('empty.subnets')}</p>
-			{/if}
 		</section>
 
 		<section class="space-y-2">

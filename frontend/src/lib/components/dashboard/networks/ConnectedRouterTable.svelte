@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import type { NetworkRouterInfo, RouterListItem } from '$lib/types/networks';
@@ -63,6 +64,14 @@
 	}
 </script>
 
+{#snippet tableState()}
+	{#if routers.length === 0}
+		<p class="text-sm text-ink-2">{t('network.routers.emptySentence')}</p>
+	{:else}
+		<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <div class="bg-surface-base border border-line rounded-lg p-6">
 	<div class="flex items-center justify-between mb-4">
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide">{t('network.routers.titleCount', { count: routers.length })}</h2>
@@ -125,10 +134,9 @@
 	{/if}
 
 	<TableViewControls {view} class={routers.length ? 'lg:hidden' : ''} />
-	{#if routers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
-	{#if routers.length > 0}
 		<ResponsiveTable embedded>
 			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
 				{#each view.rows as router (router.id)}
 					<CompactResourceCard>
 						<p class="font-medium">{router.name || router.id.slice(0, 12)}</p>
@@ -158,6 +166,9 @@
 				</tr>
 			</thead>
 			<tbody>
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={canManage && onDisconnect ? 4 : 3}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
 				{#each view.rows as router (router.id)}
 					<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={router}>
 						<td class="py-2 pr-6 text-ink-2"><span class="max-md:block max-md:max-w-[66vw] max-md:truncate" title={router.name || router.id}>{router.name || router.id.slice(0, 12) + '…'}</span></td>
@@ -210,7 +221,4 @@
 		</table>
 		</div>
 		</ResponsiveTable>
-	{:else}
-		<p class="text-sm text-ink-2">{t('network.routers.emptySentence')}</p>
-	{/if}
 </div>

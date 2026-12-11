@@ -3,6 +3,8 @@
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tableT } from '$lib/i18n/ns/common';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -203,9 +205,6 @@
 				<button onclick={close} class="text-ink-2 hover:text-ink-0 text-lg leading-none">×</button>
 			</div>
 
-			{#if error}
-				<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-2 text-sm mb-3">{error}</div>
-			{/if}
 			{#if notice}
 				<div class="bg-green-900/30 border border-green-700 text-green-300 rounded-lg px-4 py-2 text-sm mb-3">{notice}</div>
 			{/if}
@@ -216,11 +215,19 @@
 					<div class="text-xs text-ink-2 uppercase tracking-wide mb-2">{t('gpuCatalog.devices', { count: devices.length })}</div>
 					<RegexSearch id="gpu-catalog-search" bind:value={search} />
 					<TableViewControls {view} />
-					{#if loading}
-						<div class="py-4"><LoadingState variant="section" label={t('flavors.loading')} /></div>
-					{:else}
+					{#if loading && view.rows.length}<LoadingState variant="inline" label={t('flavors.loading')} />{/if}
+					{#snippet catalogState()}
+						{#if error}
+							<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-2 text-sm mb-3">{error}</div>
+						{:else if loading}
+							<LoadingState variant="surface" label={t('flavors.loading')} />
+						{:else}
+							<p class="text-sm text-ink-2" role="status">{tableT('table.noMatches')}</p>
+						{/if}
+					{/snippet}
 						<ResponsiveTable>
 							{#snippet cards()}
+								{#if error || view.rows.length === 0}{@render catalogState()}{/if}
 								{#each view.rows as d (d.vendor_id + d.device_id)}
 									<CompactResourceCard>
 										<div class="flex items-start justify-between gap-2"><h3 class="break-all font-medium text-ink-0">{d.name}</h3><Pill tone="neutral" size="xs">{sourceLabel[d.source]}</Pill></div><p class="text-xs text-ink-2">{d.vendor_name} · <span class="font-mono">{d.vendor_id}:{d.device_id}</span></p>
@@ -238,6 +245,9 @@
 									</tr>
 								</thead>
 								<tbody>
+									{#if error || view.rows.length === 0}
+										<TablePlaceholderRow colspan={view.columns.length + 1}>{@render catalogState()}</TablePlaceholderRow>
+									{/if}
 									{#each view.rows as d (d.vendor_id + d.device_id)}
 										<tr class="border-t border-line/50" in:rowEnter out:rowExit use:rowChanged={d}>
 											<td class="px-3 py-1.5 font-mono text-ink-2">{d.vendor_id}:{d.device_id}</td>
@@ -261,7 +271,6 @@
 							</table>
 						</div>
 						</ResponsiveTable>
-					{/if}
 				</div>
 
 				<!-- 단건 추가 -->

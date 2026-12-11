@@ -12,6 +12,7 @@
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import UsageExtensionReview from '$lib/components/instance/UsageExtensionReview.svelte';
 	import {
 		Alert,
@@ -210,6 +211,20 @@
 	const observationView0 = createObservationView(() => (data?.top_instances ?? []), () => ([{ key: 'rank', label: '#', value: row => instanceRanks.get(row.id) }, { key: 'instance', label: t('usage.instance'), value: row => row.name }, { key: 'flavor', label: t('usage.flavor'), value: row => row.flavor_display_name || row.flavor_name }, { key: 'cpu', label: 'vCPU', value: row => usageValue(row.cpu_pct, row.cpu_status) }, { key: 'ram', label: 'RAM', value: row => usageValue(row.ram_pct, row.ram_status) }, { key: 'status', label: t('usage.status'), value: row => row.status }]));
 </script>
 
+{#snippet usageTableState()}
+	{#if loading && !data}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usage.title') })} />
+	{:else if error}
+		<Alert tone="danger">{error}</Alert>
+	{:else if !data}
+		<EmptyState headline={t('usage.noData')} description={t('usage.noDataHelp')} />
+	{:else if !data.top_instances.length}
+<div class="mt-6 text-center text-sm text-ink-2 py-6">{t('usage.empty')}</div>
+	{:else}<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+
 	{#snippet usageTelemetry(status: string, hasValue: boolean)}
 		{#if !hasValue || status !== 'available'}
 			<p class="mt-1 text-xs text-ink-2">{telemetryStatus(status)}</p>
@@ -243,11 +258,8 @@
 	</ResourceToolbar>
 
 {#key visibleContext}
-	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('usage.title') })} />
-	{:else if error}
-		<Alert tone="danger">{error}</Alert>
-	{:else if data}
+	{#if error && (data?.top_instances.length)}<Alert tone="danger">{error} · {tl('table.lastSuccessfulRead')}</Alert>{/if}
+	{#if data && !error}
 		<!-- Observed utilization only; missing telemetry stays empty. -->
 		<div class="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
 			{#if trendLoading}<LoadingState variant="inline" class="sm:col-span-4" label={t('usage.loadingTrend')} />{/if}
@@ -299,16 +311,14 @@
 				</div>
 			{/each}
 		</div>
+	{/if}
 
 		<!-- Top consumers table -->
 		<div class="bg-surface-base border border-line rounded-lg p-5">
-			<SectionHeader title={t('usage.topInstances')} meta={t('usage.count', { count: data.top_instances.length })} />
-			{#if data.top_instances.length === 0}
-				<div class="mt-6 text-center text-sm text-ink-2 py-6">{t('usage.empty')}</div>
-			{:else}
-				<ObservationTable model={observationView0} loaded>
+			<SectionHeader title={t('usage.topInstances')} meta={t('usage.count', { count: data?.top_instances.length ?? 0 })} />
+				<ObservationTable model={observationView0} loaded renderNoMatches={false}>
 {#snippet children(tableView)}
-<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#each tableView.rows as inst, i (inst.id)}
+<ResponsiveTable embedded class="mt-4">{#snippet cards()}{#if !tableView.rows.length}{@render usageTableState()}{/if}{#each tableView.rows as inst, i (inst.id)}
 					{@const cpuPct = usageValue(inst.cpu_pct, inst.cpu_status)}{@const ramPct = usageValue(inst.ram_pct, inst.ram_status)}
 					<CompactResourceCard><div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{instanceRanks.get(inst.id) ?? i + 1}. {inst.name}</h3><StatusChip status={inst.status} /></div>
 						<p class="text-xs tabular-nums">vCPU: {inst.vcpus} · {cpuPct !== null ? `${cpuPct.toFixed(0)}%` : '—'}</p><p class="text-xs tabular-nums">RAM: {Math.round(inst.ram_mb / 1024)} GB · {ramPct !== null ? `${ramPct.toFixed(0)}%` : '—'}</p>
@@ -328,6 +338,7 @@
 							</tr>
 						</thead>
 						<tbody class="motion-stagger">
+							{#if !tableView.rows.length}<TablePlaceholderRow colspan={6}>{@render usageTableState()}</TablePlaceholderRow>{/if}
 							{#each tableView.rows as inst, i (inst.id)}
 								{@const cpuPct = usageValue(inst.cpu_pct, inst.cpu_status)}
 								{@const ramPct = usageValue(inst.ram_pct, inst.ram_status)}
@@ -381,11 +392,7 @@
 				</ResponsiveTable>
 {/snippet}
 </ObservationTable>
-			{/if}
 		</div>
-	{:else}
-		<EmptyState headline={t('usage.noData')} description={t('usage.noDataHelp')} />
-	{/if}
 {/key}
 	{/if}
 </PageShell>

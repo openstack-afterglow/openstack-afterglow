@@ -8,6 +8,8 @@
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -88,6 +90,16 @@
 	const tableView = createTableView<(typeof members)[number]>({ rows: () => members, locale: () => intlLocale(), search: () => tableSearch, columns: () => [{ key: 'user', label: t('projectDetail.user'), value: row => row.user_name }, { key: 'role', label: t('projectDetail.role'), value: row => row.role_name }, { key: 'type', label: t('projectDetail.type'), value: row => row.type === 'group' ? t('projectDetail.groupType') : row.type == null || row.type === 'user' ? t('projectDetail.userType') : row.type }] });
 </script>
 
+{#snippet membersPlaceholder()}
+	{#if membersLoading && !members.length}
+		<LoadingState variant="surface" label={t('projectDetail.membersLoading')} />
+	{:else if membersError}
+		<div class="text-[var(--color-state-danger)] text-sm py-8 text-center">{membersError}</div>
+	{:else}
+		<p class="py-8 text-center text-sm text-ink-2">{members.length ? tc('table.noMatches') : t('projectDetail.noMembers')}</p>
+	{/if}
+{/snippet}
+
 {#if loading && !project}
 	<PageShell>
 		<LoadingState variant="surface" />
@@ -159,12 +171,11 @@
 		<!-- 멤버 탭 -->
 		{#if tab === 'members'}
 			<div class="bg-surface-base border border-line rounded-lg overflow-hidden">
-				{#if membersLoading}
-					<div class="text-ink-2 text-sm py-8 text-center"><LoadingState variant="section" label={t('projectDetail.membersLoading')} /></div>
-				{:else if membersError}
-					<div class="text-[var(--color-state-danger)] text-sm py-8 text-center">{membersError}</div>
-				{:else}
-          <RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+				{#if membersLoading && members.length}<LoadingState variant="inline" label={t('projectDetail.membersLoading')} />{/if}
+				{#if membersError && tableView.rows.length}<div class="text-[var(--color-state-danger)] text-sm py-8 text-center">{membersError}</div>{/if}
+				{#if !membersLoading && !membersError}
+					<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+				{/if}
 <ResponsiveTable>
             {#snippet cards()}
               {#each tableView.rows as m (m.user_id + m.role_id)}
@@ -173,6 +184,8 @@
                   <SystemAccountNotice identity={m} />
                   <dl class="space-y-1 text-xs"><div><dt class="text-ink-2">{t('projectDetail.role')}</dt><dd>{m.role_name}</dd></div><div><dt class="text-ink-2">{t('projectDetail.type')}</dt><dd>{m.type === 'group' ? t('projectDetail.groupType') : m.type == null || m.type === 'user' ? t('projectDetail.userType') : m.type}</dd></div></dl>
                 </CompactResourceCard>
+              {:else}
+                {@render membersPlaceholder()}
               {/each}
             {/snippet}
 					<table class="w-full text-sm">
@@ -190,11 +203,12 @@
 									<td class="px-4 py-3 text-ink-2">{m.role_name}</td>
 									<td class="px-4 py-3 text-ink-2">{m.type === 'group' ? t('projectDetail.groupType') : m.type == null || m.type === 'user' ? t('projectDetail.userType') : m.type}</td>
 								</tr>
+							{:else}
+								<TablePlaceholderRow colspan={3}>{@render membersPlaceholder()}</TablePlaceholderRow>
 							{/each}
 						</tbody>
 					</table>
           </ResponsiveTable>
-				{/if}
 			</div>
 		{/if}
 

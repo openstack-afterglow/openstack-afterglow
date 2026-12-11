@@ -161,6 +161,28 @@
 	onDestroy(() => { loadGeneration += 1; });
 </script>
 
+{#snippet loadError()}
+	{#if error}
+		<Alert tone="danger" title={t('images.load.title')}>{error}
+			{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => load(true)}>{t('images.retry')}</Button>{/snippet}
+		</Alert>
+	{/if}
+{/snippet}
+
+{#snippet emptyResults()}
+	<EmptyState headline={error ? t('images.empty.unavailable') : images.length ? t('images.empty.noResults') : t('images.empty.noImages')}
+		description={images.length ? t('images.empty.filterHelp') : t('images.empty.uploadHelp')} />
+{/snippet}
+
+{#snippet imageTableState()}
+	{@render loadError()}
+	{#if loading}
+		<LoadingState variant="surface" />
+	{:else if resultCount === 0}
+		{@render emptyResults()}
+	{/if}
+{/snippet}
+
 <PageShell class="space-y-4">
 	<div data-tour="admin-images-header">
 	<PageHeader breadcrumb={t('images.breadcrumb')} title={t('images.title')}>
@@ -180,22 +202,17 @@
 				intervalOptions={ar.intervalOptions} {refreshing} onManualRefresh={() => load(true)} />
 		{/snippet}
 	</ResourceToolbar>
-	{#if error}
-		<Alert tone="danger" title={t('images.load.title')}>{error}
-			{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => load(true)}>{t('images.retry')}</Button>{/snippet}
-		</Alert>
-	{/if}
+	{#if showingRepositories}{@render loadError()}{/if}
 	{#if verificationUnavailable}<Alert tone="warning">{t('images.verification.unavailable')}</Alert>{/if}
 	<ImageCatalogToolbar {catalog} {viewMode} namespace="admin-compute" tourPrefix="admin-images" columnControls={showingRepositories ? 'all' : 'compact'} onViewModeChange={changeViewMode} />
 	<div data-tour="admin-images-results">
-	{#if loading}
+	{#if showingRepositories && loading}
 		<LoadingState variant="surface" />
 	{:else}
-		<div data-tour="admin-images-ready">
-		<p class="text-xs text-ink-2">{t('images.verification.help')}</p>
-		{#if resultCount === 0}
-			<EmptyState headline={error ? t('images.empty.unavailable') : images.length ? t('images.empty.noResults') : t('images.empty.noImages')}
-				description={images.length ? t('images.empty.filterHelp') : t('images.empty.uploadHelp')} />
+		<div data-tour={loading ? undefined : 'admin-images-ready'}>
+		{#if !loading}<p class="text-xs text-ink-2">{t('images.verification.help')}</p>{/if}
+		{#if showingRepositories && resultCount === 0}
+			{@render emptyResults()}
 		{/if}
 			{#if showingRepositories}
 				<div class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3" aria-label={t('images.repositoryList')}>
@@ -212,6 +229,7 @@
 					</Card>
 				{/if}
 				<AdminImagesTable images={pageImages} view={catalog.view} {selectedImageId} {togglingId} {verifyingId} {deletingId} {currentImageIds}
+					placeholder={error || loading || resultCount === 0 ? imageTableState : undefined}
 					onOpenDetail={(img) => selectedImageId = img.id} onEdit={openEdit} onToggleActivation={toggleActivation}
 					onDelete={deleteImage} onToggleVerification={toggleVerification} />
 			{/if}

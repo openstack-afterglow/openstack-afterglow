@@ -1,5 +1,7 @@
 <script lang="ts">
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+ import type { Snippet } from 'svelte';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import type { TableView } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
@@ -15,8 +17,9 @@
   import Button from '$lib/components/ui/Button.svelte';
   import { recoveryOrigin, recoveryCreator } from '../recoveryPoints';
 
-  let { view, snapshots, deleting, highlightId = null, currentUserId = null, creatorNames = {}, selectedIds, selectableIds, selectionDisabled, onToggleSelect, onToggleAll, onDelete }: {
+  let { placeholder, view, snapshots, deleting, highlightId = null, currentUserId = null, creatorNames = {}, selectedIds, selectableIds, selectionDisabled, onToggleSelect, onToggleAll, onDelete }: {
     currentUserId?: string | null; creatorNames?: Record<string, string>;
+    placeholder?: Snippet;
     view: TableView<VolumeSnapshot>; snapshots: VolumeSnapshot[]; deleting: string | null; highlightId?: string | null; selectedIds: ReadonlySet<string>;
     selectableIds: ReadonlySet<string>; selectionDisabled: boolean;
     onToggleSelect: (id: string) => void; onToggleAll: () => void;
@@ -27,13 +30,19 @@
   const tourDeleteId = $derived(snapshots.find((snap) => snap.id === highlightId && (snap.status === 'available' || snap.status === 'error'))?.id ?? null);
 </script>
 
-<!-- The per-volume detail has no search; only column filters can hide rows, so with none active an empty list means no snapshots. -->
-{#if view.rows.length === 0 && !Object.values(view.filters).some((values) => values.length > 0)}
-<p role="status" class="py-4 text-sm text-ink-2">{t('snapshotListTable.empty')}</p>
-{:else}
-{#if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
+{#snippet tableState()}
+	{#if placeholder}
+		{@render placeholder()}
+	{:else if !Object.values(view.filters).some((values) => values.length > 0)}
+		<p role="status" class="py-4 text-sm text-ink-2">{t('snapshotListTable.empty')}</p>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <ResponsiveTable>
   {#snippet cards()}
+   {#if snapshots.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
     <div class="responsive-card-toolbar">
       <SelectionCheckbox checked={selectableIds.size > 0 && selectedSelectableCount === selectableIds.size} indeterminate={selectedSelectableCount > 0 && selectedSelectableCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('snapshotsTable.selectAll')} />
       <span class="text-xs text-ink-2">{t('snapshotsTable.selectAll')}</span>
@@ -82,6 +91,9 @@
       </tr>
     </thead>
     <tbody class="motion-stagger">
+      {#if snapshots.length === 0}
+        <TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+      {/if}
       {#each snapshots as snap (snap.id)}
         <tr class="resource-selection-surface border-b border-line/50 hover:bg-surface-sunken/50 transition-colors" data-selected={selectedIds.has(snap.id)} in:rowEnter out:rowExit use:rowChanged={snap}>
           <td class="py-3 pr-3"><SelectionCheckbox checked={selectedIds.has(snap.id)} disabled={selectionDisabled} onclick={() => onToggleSelect(snap.id)} ariaLabel={t('snapshotsTable.selectSnapshot', { name: snap.name || snap.id })} /></td>
@@ -108,4 +120,3 @@
   </table>
 </div>
 </ResponsiveTable>
-{/if}

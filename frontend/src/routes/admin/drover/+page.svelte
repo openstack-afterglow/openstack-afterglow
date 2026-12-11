@@ -7,6 +7,7 @@
 	import { api, ApiError } from '$lib/api/client';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { projectNames } from '$lib/stores/projectNames';
 	import K3sClusterDetailPanel from '$lib/components/K3sClusterDetailPanel.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -146,6 +147,13 @@
 	</SlidePanel>
 {/if}
 
+{#snippet clusterState()}
+	{#if error}<Alert tone="danger" title={t('clusterError.loadFailed')} class="mb-4">{#if error !== t('clusterError.loadFailed')}{error}{/if}{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => load(true)} disabled={refreshing}>{t('clusterError.reload')}</Button>{/snippet}</Alert>
+	{:else if loading}<LoadingState variant="surface" />
+	{:else}<EmptyState headline={clusters.length ? tc('table.noMatches') : t('cluster.empty')} />
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb="Kubernetes · Drover" title={t('cluster.title')}>
 		{#snippet actions()}
@@ -163,12 +171,7 @@
 		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 
-	{#if error}<Alert tone="danger" title={t('clusterError.loadFailed')} class="mb-4">{#if error !== t('clusterError.loadFailed')}{error}{/if}{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => load(true)} disabled={refreshing}>{t('clusterError.reload')}</Button>{/snippet}</Alert>{/if}
-	{#if loading}
-		<LoadingState variant="surface" />
-	{:else if view.rows.length === 0 && !error}
-		<EmptyState headline={clusters.length ? tc('table.noMatches') : t('cluster.empty')} />
-	{:else if view.rows.length > 0}
+	{#if error && view.rows.length}{@render clusterState()}{/if}
   <ResponsiveTable>
    {#snippet cards()}
     {#each view.rows as c (c.id)}
@@ -179,6 +182,7 @@
 					{#snippet details()}<p class="text-xs font-mono break-all">{t('admin.serverIp')}: {c.server_ip || '-'}</p><p class="text-xs">{t('admin.created')}: {c.created_at ? c.created_at.slice(0, 10) : '-'}</p>{#if c.status_reason && c.status !== 'ERROR' && c.status !== 'FAILED'}<p class="text-xs break-all">{c.status_reason}</p>{/if}{/snippet}
      </CompactResourceCard>
     {/each}
+    {#if !view.rows.length}{@render clusterState()}{/if}
    {/snippet}
 		<TableShell density="compact">
 			<table class="min-w-[58rem] text-sm">
@@ -194,6 +198,7 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if !view.rows.length}<TablePlaceholderRow colspan={7}>{@render clusterState()}</TablePlaceholderRow>{/if}
 					{#each view.rows as c (c.id)}
 						<tr
 							in:rowEnter out:rowExit use:rowChanged={c}
@@ -226,5 +231,4 @@
 			</table>
 		</TableShell>
   </ResponsiveTable>
-	{/if}
 </PageShell>

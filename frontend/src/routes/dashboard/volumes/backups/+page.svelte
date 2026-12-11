@@ -187,7 +187,16 @@
   viewOwner = key;
   untrack(() => { search = ''; view.reset(); groupView.reset(); });
  }));
+	const listPending = $derived(loading || (!policies.settled && !!$auth.projectId && !!$auth.token));
 </script>
+
+{#snippet listPlaceholder()}
+	{#if listPending}
+			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('backupsPage.title') })} />
+	{:else if error}
+	<Alert tone="danger">{error}</Alert>
+	{/if}
+{/snippet}
 
 <VolumeBackupCreateModal bind:open={showModal} {volumes} {backups} initialVolumeId={selectedVolumeId ?? ''} onCreate={createBackup} />
 <VolumeBackupRestoreModal bind:open={showRestoreModal} backup={selectedBackup} onRestore={restoreBackup} />
@@ -203,14 +212,18 @@
  {#snippet filters()}{#if selectedVolumeId}<div class="flex min-w-0 flex-wrap items-center gap-3"><Button variant="secondary" size="sm" onclick={() => selectVolume(null)}>{t('backupGroups.back')}</Button><h2 class="min-w-0 break-all text-lg font-semibold">{selectedGroup ? recoveryVolumeName(selectedGroup, policies.settled && !policies.volumesError) : selectedVolumeId}</h2></div>{:else}<RegexSearch id="VolumeBackupListTable-search" bind:value={search} /><TableViewControls view={groupView} />{/if}{/snippet}
 		{#snippet actions()}<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={refreshing} onManualRefresh={forceRefresh} />{/snippet}
 	</ResourceToolbar>
-	{#if error}<Alert tone="danger">{error}</Alert>{/if}
+	{#if error && (!selectedVolumeId || view.rows.length > 0)}<Alert tone="danger">{error}</Alert>{/if}
 	<div data-tour="volume-backups-list" class="space-y-4">
-	{#if loading || (!policies.settled && !!$auth.projectId && !!$auth.token)}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('backupsPage.title') })} />
-	{:else if selectedVolumeId}
+	{#if selectedVolumeId}
+		{#if !listPending}
 		{#key selectedVolumeId}<VolumeBackupPolicies controller={policies} volumeId={selectedVolumeId} />{/key}
-		<VolumeBackupListTable backups={view.rows} {view} {creatorNames} currentUserId={$auth.userId} deletingId={deleting} highlightId={lastCreatedId} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onRestore={(b) => { selectedBackup = b; showRestoreModal = true; }} onDelete={deleteBackup} />
+		{/if}
+		<VolumeBackupListTable placeholder={listPending || error ? listPlaceholder : undefined} backups={listPending ? [] : view.rows} {view} {creatorNames} currentUserId={$auth.userId} deletingId={deleting} highlightId={lastCreatedId} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy || listPending} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onRestore={(b) => { selectedBackup = b; showRestoreModal = true; }} onDelete={deleteBackup} />
+		{#if !listPending}
 		<BulkSelectionOverlay count={selection.count} ariaLabel={t('backupsPage.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
+		{/if}
+	{:else if listPending}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('backupsPage.title') })} />
 	{:else}
 		{#if policies.volumesError}<Alert tone="danger">{policies.volumesError}</Alert>{/if}
 		{#if policies.error}<Alert tone="danger">{policies.error}</Alert>{/if}

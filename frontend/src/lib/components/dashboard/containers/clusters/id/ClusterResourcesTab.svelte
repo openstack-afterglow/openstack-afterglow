@@ -1,5 +1,6 @@
 <script lang="ts">
   import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { t } from '$lib/i18n/ns/containers-shell';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import type { StackResource } from '$lib/types/cluster';
@@ -17,6 +18,16 @@
   } = $props();
 </script>
 
+{#snippet tableState()}
+	{#if loading && resources.length === 0}
+	<LoadingState variant="surface" />
+	{:else if resources.length === 0}
+	<div class="text-ink-2 text-sm">{t('clusters.resources.unavailable')}</div>
+	{:else if view.rows.length === 0}
+	<p role="status" class="text-ink-2 text-sm">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <div class="flex items-center justify-between mb-3">
   <div class="text-sm text-ink-2">{t('clusters.resources.count', { count: resources.length })}</div>
   <button onclick={onRefresh} class="text-xs text-ink-2 hover:text-ink-0 transition-colors">{t('clusters.actions.refresh')}</button>
@@ -24,15 +35,9 @@
 <RegexSearch id="legacy-cluster-resources-search" bind:value={search} class="mb-3" />
 <TableViewControls {view} />
 {#if loading && resources.length > 0}<LoadingState variant="inline" />{/if}
-{#if loading && resources.length === 0}
-  <LoadingState variant="section" />
-{:else if resources.length === 0}
-  <div class="text-ink-2 text-sm">{t('clusters.resources.unavailable')}</div>
-{:else if view.rows.length === 0}
-  <p role="status" class="text-ink-2 text-sm">{tc('table.noMatches')}</p>
-{/if}
  <ResponsiveTable>
   {#snippet cards()}
+  	{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
    {#each view.rows as r}
     <CompactResourceCard>
      <strong class="text-sm break-all">{r.resource_name}</strong><span class="text-xs {resourceStatusColor(r.resource_status)}">{r.resource_status}</span><p class="text-xs font-mono break-all">{r.resource_type}</p>
@@ -50,6 +55,9 @@
         </tr>
       </thead>
       <tbody>
+        {#if view.rows.length === 0}
+        	<TablePlaceholderRow colspan={view.columns.length}>{@render tableState()}</TablePlaceholderRow>
+        {/if}
         {#each view.rows as r (r.resource_name)}
           <tr class="border-b border-line/50 text-xs" in:rowEnter out:rowExit use:rowChanged={r}>
             <td class="py-2 pr-4 text-ink-0 font-medium"><span class="max-md:block max-md:max-w-[66vw] max-md:truncate" title={r.resource_name}>{r.resource_name}</span></td>

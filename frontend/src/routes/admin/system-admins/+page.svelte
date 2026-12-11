@@ -1,6 +1,5 @@
 <script lang="ts">
 	import PageShell from '$lib/components/ui/PageShell.svelte';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { untrack } from 'svelte';
 	import { auth, authReady, isAdmin, isMockAuthActive } from '$lib/stores/auth';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
@@ -112,20 +111,12 @@
 	{#if notice}
 		<Alert tone="success" class="mb-3">{t(notice === 'granted' ? 'systemPage.granted' : 'systemPage.revoked')}</Alert>
 	{/if}
-	{#if loading}
-		<LoadingState variant="surface" />
-	{:else}
-			{#if !adminsError && $authDisplayContext.ready}
-				<div data-tour="admin-system-admins-policy"><SecurityPolicyBanner policy={{ system_admin_count: admins.length }} /></div>
-			{/if}
-
-			{#if adminsError}
-				<Alert tone="danger" class="mb-3" title={t('systemPage.adminsFailed')}>{adminsError}</Alert>
-			{/if}
+	{#if !loading && !adminsError && $authDisplayContext.ready}
+		<div data-tour="admin-system-admins-policy"><SecurityPolicyBanner policy={{ system_admin_count: admins.length }} /></div>
 	{/if}
 	<div data-tour="admin-system-admins-list">
 		{#key $authDisplayContext.key}
-			<SystemAdminTable {admins} onRevoked={() => mutationSucceeded('revoked')} />
+			<SystemAdminTable {admins} {loading} error={adminsError} onRevoked={() => mutationSucceeded('revoked')} />
 		{/key}
 	</div>
 </PageShell>

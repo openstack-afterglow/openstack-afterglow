@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { DomainUsage } from '$lib/types/adminOverview';
@@ -42,12 +43,18 @@
 <section class="min-w-0 rounded-lg border border-line bg-surface-base p-5" aria-label={t('overview.domains.title')}>
 	<h2 class="mb-2 text-sm font-semibold text-ink-0">{t('overview.domains.title')}</h2>
 	<p class="mb-3 text-xs text-ink-2">{t('overview.domains.description')}</p>
-	{#if error}<Alert tone="danger">{error}</Alert>{/if}
-	<TableViewControls {view} class={loading ? '' : 'lg:hidden'} />
-	{#if loading}
-		<LoadingState variant="table" columns={6} rows={4} label={t('overview.domains.loading')} />
-	{:else}
-		{#if view.rows.length === 0 && !error}<p class="py-6 text-center text-sm text-ink-2">{domains.length ? tc('table.noMatches') : t('overview.domains.empty')}</p>{/if}
+	{#if error && view.rows.length}<Alert tone="danger">{error}</Alert>{/if}
+	{#if loading && domains.length}<LoadingState variant="inline" label={t('overview.domains.loading')} />{/if}
+	<TableViewControls {view} class="lg:hidden" />
+
+	{#snippet placeholder()}
+		{#if error}<Alert tone="danger">{error}</Alert>{/if}
+		{#if loading && !domains.length}
+			<LoadingState variant="surface" label={t('overview.domains.loading')} />
+		{:else if !error}
+			<p class="py-6 text-center text-sm text-ink-2">{domains.length ? tc('table.noMatches') : t('overview.domains.empty')}</p>
+		{/if}
+	{/snippet}
 		{#snippet identity(domain: DomainUsage)}
 			<div class="min-w-0 space-y-1">
 				<p class="break-words font-medium text-ink-0">{domain.domain_name || t(ownerKeys[domain.owner_status])}</p>
@@ -94,6 +101,8 @@
 							{@render volumeDetails(domain)}
 						{/snippet}
 					</CompactResourceCard>
+				{:else}
+					{@render placeholder()}
 				{/each}
 			{/snippet}
 		<TableShell><table>
@@ -116,9 +125,10 @@
 						<td>{@render identity(domain)}</td><td class="text-right tabular-nums">{number(domain.project_count)}</td><td class="text-right tabular-nums">{number(domain.instances)}</td><td class="text-right tabular-nums">{number(domain.vcpus)}</td><td class="text-right tabular-nums">{number(domain.ram_mb === null ? null : domain.ram_mb / 1024)}</td><td class="text-right tabular-nums">{number(domain.gpu_instances)}</td><td class="text-right tabular-nums">{number(domain.volumes)}</td><td class="text-right tabular-nums">{number(domain.volume_gb)} GiB</td>
 							<td><details><summary class="min-h-11 cursor-pointer text-xs text-ink-2">{t('overview.domains.volumeDetails')}</summary>{@render volumeDetails(domain)}</details>{@render links(domain)}</td>
 						</tr>
+					{:else}
+						<TablePlaceholderRow colspan={9}>{@render placeholder()}</TablePlaceholderRow>
 					{/each}
 				</tbody>
 			</table></TableShell>
 		</ResponsiveTable>
-	{/if}
 </section>

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
@@ -48,6 +50,18 @@
 	const view = createTableView({ rows: () => s.pods, columns: () => viewColumns, search: () => tableState.search, state: tableState.state });
 </script>
 
+{#snippet workloadPlaceholder()}
+	{#if loading}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="surface" label={t('pods.loading')} /></div>
+	{:else if loadError}
+		<div class="mt-4 text-sm text-red-400">{loadError}</div>
+	{:else if s.pods.length === 0}
+		<div class="mt-4 text-sm text-ink-2 text-center py-6">{t('pods.empty')}</div>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 {#if viewingLogPod}
 	<K3sPodLogOverlay pod={viewingLogPod} onClose={() => { viewingLogPod = null; }} />
 {/if}
@@ -57,16 +71,10 @@
 	<RegexSearch id="cluster-pods-search" bind:value={tableState.search} />
 	<TableViewControls view={view} />
 
-	{#if loading}
-		<div class="mt-4 text-sm text-ink-2 text-center py-6"><LoadingState variant="section" label={t('pods.loading')} /></div>
-	{:else if loadError}
-		<div class="mt-4 text-sm text-red-400">{loadError}</div>
-	{:else if s.pods.length === 0}
-		<div class="mt-4 text-sm text-ink-2 text-center py-6">{t('pods.empty')}</div>
-	{/if}
-	{#if !loading && !loadError}
   <ResponsiveTable embedded>
    {#snippet cards()}
+    {#if loading || !!loadError || view.rows.length === 0}<div class="col-span-full">{@render workloadPlaceholder()}</div>{/if}
+    {#if !loading && !loadError}
     {#each view.rows as pod (pod.name)}
      {@const actioning = s.workloadActioning === `${s.selectedNamespace}:pod:${pod.name}`}
      <CompactResourceCard>
@@ -76,6 +84,7 @@
       {#snippet actions()}<button onclick={() => { viewingLogPod = pod; }} disabled={!$k3sPermissions.credentials} class="px-2 py-1 rounded text-xs bg-surface-sunken text-ink-2">{t('pods.logs')}</button><button onclick={() => s.removePod(pod.name)} disabled={!$k3sPermissions.workloads || !!s.workloadActioning} class="px-2 py-1 rounded text-xs bg-surface-sunken text-state-danger-text disabled:opacity-40">{#if actioning}<LoadingState variant="control" label={t('pods.deleting')} />{:else}{t('pods.delete')}{/if}</button>{/snippet}
      </CompactResourceCard>
     {/each}
+    {/if}
    {/snippet}
 		<div class="mt-4 overflow-x-auto">
 			<table class="w-full text-xs">
@@ -90,6 +99,10 @@
 					</tr>
 				</thead>
 				<tbody>
+					{#if loading || !!loadError || view.rows.length === 0}
+						<TablePlaceholderRow colspan={6}>{@render workloadPlaceholder()}</TablePlaceholderRow>
+					{/if}
+					{#if !loading && !loadError}
 					{#each view.rows as pod}
 						{@const actioning = s.workloadActioning === `${s.selectedNamespace}:pod:${pod.name}`}
 						{@const pColor = phaseColor[pod.phase] ?? 'text-ink-2 bg-surface-sunken/50'}
@@ -117,9 +130,9 @@
 							</td>
 						</tr>
 					{/each}
+					{/if}
 				</tbody>
 			</table>
 		</div>
   </ResponsiveTable>
-	{/if}
 </div>

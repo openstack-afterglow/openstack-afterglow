@@ -218,7 +218,16 @@
   viewOwner = key;
   untrack(() => { search = ''; view.reset(); groupView.reset(); });
  }));
+  const listPending = $derived(loading || (!policies.settled && !!$auth.projectId && !!$auth.token));
 </script>
+
+{#snippet listPlaceholder()}
+	{#if listPending}
+	    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />
+	{:else if error}
+	<Alert tone="danger">{error}</Alert>
+	{/if}
+{/snippet}
 
 {#if !volumeSnapshotsEnabled}
   <PageShell>
@@ -240,15 +249,19 @@
     {#snippet actions()}<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={refreshing} onManualRefresh={forceRefresh} />{/snippet}
   </ResourceToolbar>
 
-  {#if error}<Alert tone="danger">{error}</Alert>{/if}
+  {#if error && (!selectedVolumeId || view.rows.length > 0)}<Alert tone="danger">{error}</Alert>{/if}
   <div data-tour="volume-snapshots-list" class="space-y-4">
-  {#if loading || (!policies.settled && !!$auth.projectId && !!$auth.token)}
-    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />
-  {:else if selectedVolumeId}
+	{#if selectedVolumeId}
+  	{#if !listPending}
     <p class="text-sm text-ink-2">{t('snapshotGroups.methodHelp')}</p>
     {#key selectedVolumeId}<VolumeBackupPolicies controller={policies} volumeId={selectedVolumeId} resource="snapshot" />{/key}
-    <VolumeSnapshotsTable snapshots={view.rows} {view} {deleting} {creatorNames} currentUserId={$auth.userId} highlightId={lastCreatedId} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
+  	{/if}
+    <VolumeSnapshotsTable placeholder={listPending || error ? listPlaceholder : undefined} snapshots={listPending ? [] : view.rows} {view} {deleting} {creatorNames} currentUserId={$auth.userId} highlightId={lastCreatedId} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy || listPending} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />
+  	{#if !listPending}
     <BulkSelectionOverlay count={selection.count} ariaLabel={t('snapshotsPage.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
+  	{/if}
+	{:else if listPending}
+    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('snapshotsPage.title') })} />
   {:else}
     {#if policies.volumesError}<Alert tone="danger">{policies.volumesError}</Alert>{/if}
     {#if policies.error}<Alert tone="danger">{policies.error}</Alert>{/if}

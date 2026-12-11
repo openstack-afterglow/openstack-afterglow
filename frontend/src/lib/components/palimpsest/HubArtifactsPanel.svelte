@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import { onMount, untrack } from 'svelte';
@@ -160,6 +161,16 @@
   }
 </script>
 
+{#snippet inventoryState()}
+  {#if hub.errors.inventory}
+<Alert>{hub.errors.inventory}</Alert><Button variant="secondary" size="sm" disabled={hub.busy.inventory} onclick={() => hub.loadInventory()}>{t('retry')}</Button>
+  {:else if hub.busy.inventory && !hub.inventory}<LoadingState variant="surface" label={t('loading')} />
+  {:else if hub.inventory?.length}<p class="text-sm text-ink-2" role="status">{commonText('table.noMatches')}</p>
+  {:else if hub.inventory}<Alert tone="neutral">{t('empty')}</Alert>
+  {/if}
+{/snippet}
+
+
 <section class="space-y-4 min-w-0" aria-label={t('heading')}>
   <Card surface="base">
     <div class="flex flex-wrap items-start justify-between gap-4">
@@ -195,24 +206,22 @@
         <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
         <p class="text-xs text-ink-2">{t('filter.help')}</p>
         <TableViewControls {view} class={hub.inventory?.length ? 'lg:hidden' : ''} />
-        {#if hub.inventory?.length && !view.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
         <p class="text-xs text-ink-2">{hub.observed.inventory ? t('observed', { time: timestamp(hub.observed.inventory) }) : t('neverObserved')}</p>
-        {#if hub.errors.inventory}<Alert>{hub.errors.inventory}</Alert><Button variant="secondary" size="sm" disabled={hub.busy.inventory} onclick={() => hub.loadInventory()}>{t('retry')}</Button>{/if}
-        {#if hub.busy.inventory}<LoadingState variant={hub.inventory ? 'inline' : 'section'} label={t('loading')} />{/if}
+        {#if hub.errors.inventory && view.rows.length}<Alert>{hub.errors.inventory}</Alert><Button variant="secondary" size="sm" disabled={hub.busy.inventory} onclick={() => hub.loadInventory()}>{t('retry')}</Button>{/if}
+        {#if hub.busy.inventory && hub.inventory?.length}<LoadingState variant="inline" label={t('loading')} />{/if}
         {#if hub.inventory}
           <p class="text-xs text-ink-2">{t('page', { start: hub.offset, count: hub.inventory.length })}</p>
-          {#if hub.inventory.length === 0}<Alert tone="neutral">{t('empty')}</Alert>{:else}
-            <ResponsiveTable>{#snippet cards()}{#each view.rows as row (row.blob_digest)}<CompactResourceCard selected={hub.selected === row.blob_digest}>
+        {/if}
+            <ResponsiveTable>{#snippet cards()}{#if !view.rows.length}{@render inventoryState()}{/if}{#each view.rows as row (row.blob_digest)}<CompactResourceCard selected={hub.selected === row.blob_digest}>
               <h3 class="text-sm font-medium">{row.name}</h3><p class="text-xs"><code>{row.kind}</code> · {bytes(row.size_bytes)}</p>
               {#snippet details()}<p class="text-xs">{t('filter.arch')}: <code>{row.arch ?? '—'}</code></p><p class="text-xs">{t('filter.format')}: <code>{row.disk_format ?? '—'}</code></p><p class="text-xs break-all">{t('digest')}: <code>{row.blob_digest}</code></p>{/snippet}
               {#snippet actions()}<Button variant="secondary" size="sm" onclick={() => { copyNotice = null; void hub.openDetail(row.blob_digest); }}>{t('details')}</Button>{/snippet}
             </CompactResourceCard>{/each}{/snippet}
             <TableShell><table><thead><tr>{#each view.columns as column (column.key)}<TableColumnHeader {view} columnKey={column.key} />{/each}<th>{t('details')}</th></tr></thead><tbody>
+            	{#if !view.rows.length}<TablePlaceholderRow colspan={view.columns.length + 1}>{@render inventoryState()}</TablePlaceholderRow>{/if}
               {#each view.rows as row (row.blob_digest)}<tr data-selected={hub.selected === row.blob_digest}><td>{row.name}</td><td><code>{row.kind}</code></td><td><code>{row.arch ?? '—'}</code></td><td><code>{row.disk_format ?? '—'}</code></td><td>{bytes(row.size_bytes)}</td><td><code title={row.blob_digest}>{row.blob_digest.slice(0, 19)}…</code></td><td><Button variant="secondary" size="sm" onclick={() => { copyNotice = null; void hub.openDetail(row.blob_digest); }}>{t('details')}</Button></td></tr>{/each}
             </tbody></table></TableShell>
             </ResponsiveTable>
-          {/if}
-        {/if}
         <div class="flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={hub.offset === 0 || hub.busy.inventory} onclick={() => hub.page(-1)}>{t('previous')}</Button><Button variant="secondary" size="sm" disabled={!hub.hasNext || hub.busy.inventory} onclick={() => hub.page(1)}>{t('next')}</Button></div>
         {#if hub.selected}
           <Card surface="base">

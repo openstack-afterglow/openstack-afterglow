@@ -1,6 +1,8 @@
 <script lang="ts">
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tableT } from '$lib/i18n/ns/common';
 	import { createObservationView, type ObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { onDestroy, untrack } from 'svelte';
@@ -371,6 +373,25 @@
 	</Alert>
 {/snippet}
 
+{#snippet modelState(filtered: boolean)}
+	{#if error}
+		{@render failureNotice(error, () => { void load(); void loadTimeSeries(); })}
+	{:else if loading && models.length === 0}
+		<LoadingState variant="surface" label={t('adminStats.loading')} />
+	{:else}
+		{#if timeSeriesError && (!overview || !hasData)}
+			{@render failureNotice(timeSeriesError, () => { void loadTimeSeries(); })}
+		{:else if !loading && data && !hasData && !timeSeriesError}
+			<EmptyState headline={t('adminStats.emptyTitle')} description={t('adminStats.emptyDescription')} class="[&_.motion-enter]:animate-none" />
+		{/if}
+		{#if models.length === 0 && overview}
+			<EmptyState headline={t('adminStats.modelEmpty')} class="py-4 [&_.motion-enter]:animate-none" />
+		{:else if filtered && models.length}
+			<p class="text-sm text-ink-2" role="status">{tableT('table.noMatches')}</p>
+		{/if}
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader
 		breadcrumb={t('adminStats.breadcrumb')}
@@ -389,19 +410,6 @@
 		{#if $adminInventoryScope.projectId}{usageT('stats.scopeProject', { id: $adminInventoryScope.projectId })}{:else}{usageT('stats.scopeAllProjects')}{/if}
 	</p>
 
-	{#if error}
-		<div class="mb-6">{@render failureNotice(error, () => { void load(); void loadTimeSeries(); })}</div>
-	{/if}
-	{#if !error && timeSeriesError && (!overview || !hasData)}
-		<div class="mb-6">{@render failureNotice(timeSeriesError, () => { void loadTimeSeries(); })}</div>
-	{/if}
-
-	{#if loading && !data}
-		<LoadingState variant="surface" label={t('adminStats.loading')} />
-	{/if}
-	{#if !loading && !error && !timeSeriesError && data && !hasData}
-		<EmptyState headline={t('adminStats.emptyTitle')} description={t('adminStats.emptyDescription')} class="[&_.motion-enter]:animate-none" />
-	{/if}
 	{#if overview && !error}
 		{#if hasData}
 		<!-- KPI 카드 -->
@@ -467,16 +475,15 @@
 
 
 		{/if}
+	{/if}
 		<!-- 모델별 -->
 		<section class="mb-8">
 			<h3 class="mb-3 text-sm font-semibold text-[var(--color-ink-1)]">{t('adminStats.modelUsage')}</h3>
-			{#if models.length === 0}
-				<EmptyState headline={t('adminStats.modelEmpty')} class="py-4 [&_.motion-enter]:animate-none" />
-			{/if}
-				<ObservationTable model={observationView0}>
+			<ObservationTable model={observationView0} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
 					{#snippet cards()}
+						{@render modelState(tableView.rows.length === 0)}
 						{#each tableView.rows as m (m.model_name)}<CompactResourceCard><p class="font-medium">{m.model_name}</p><dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('adminStats.totalTokens')}</dt><dd>{fmtInt(m.total_tokens)}</dd></div><div><dt>{t('adminStats.credits')}</dt><dd>{fmtCredit(m.credited_cost)}</dd></div></dl>{#snippet details()}<dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('adminStats.input')}</dt><dd>{fmtInt(m.prompt_tokens)}</dd></div><div><dt>{t('adminStats.output')}</dt><dd>{fmtInt(m.completion_tokens)}</dd></div><div><dt>{t('adminStats.requests')}</dt><dd>{fmtInt(m.request_count)}</dd></div><div><dt>{t('adminStats.cost')}</dt><dd>{fmtUsd(m.raw_cost)}</dd></div><div><dt>{t('adminStats.unpriced')}</dt><dd>{fmtInt(m.unpriced_requests)}</dd></div></dl><div role="meter" aria-label={t('adminStats.modelShareLabel', { model: m.model_name })} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round((m.total_tokens / maxModelTokens) * 100)} aria-valuetext={t('adminStats.tokenCount', { count: fmtInt(m.total_tokens) })}><BklitChart spec={{ kind: 'gauge', value: (m.total_tokens / maxModelTokens) * 100, color: 'var(--color-accent)', track: 'var(--color-surface-sunken)' }} height={6} decorative /></div>{/snippet}</CompactResourceCard>{/each}
 					{/snippet}
 				<TableShell>
@@ -490,6 +497,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							{#if error || (timeSeriesError && (!overview || !hasData)) || (data && !hasData) || ((loading || data) && tableView.rows.length === 0)}
+								<TablePlaceholderRow colspan={4}>{@render modelState(tableView.rows.length === 0)}</TablePlaceholderRow>
+							{/if}
 							{#each tableView.rows as m (m.model_name)}
 								<tr in:rowEnter out:rowExit use:rowChanged={m}>
 									<td class="min-w-28 max-w-[12rem] whitespace-normal break-words text-sm text-[var(--color-ink-1)]">
@@ -526,5 +536,4 @@
 				</div>
 			{/if}
 		</section>
-	{/if}
 </PageShell>

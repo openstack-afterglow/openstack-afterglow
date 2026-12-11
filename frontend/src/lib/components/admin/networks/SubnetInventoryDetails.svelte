@@ -6,6 +6,7 @@
 	import type { AdminSubnetDetail, SubnetPort, SubnetAllocation, SubnetAllocationPool, SubnetDhcpBinding } from '$lib/types/networks';
 	import { Alert, Card, EmptyState, Pagination, Pill, SectionHeader, StatTile, TableShell, ToggleGroup } from '$lib/components/ui';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
@@ -88,6 +89,20 @@
 		return owner ? t('subnetDetailPage.attachmentOther') : t('subnetDetailPage.attachmentUnattached');
 	}
 </script>
+
+{#snippet inventoryEmpty(hasRows: boolean, headline: string, description: string)}
+	{#if hasRows}
+		<p class="px-4 py-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>
+	{:else}
+		<EmptyState {headline} {description} />
+	{/if}
+{/snippet}
+
+{#snippet schedulerWarning()}
+	<Alert tone="warning" class="mb-3" title={t('subnetDetailPage.schedulerUnavailable')}>
+		{t('subnetDetailPage.schedulerUnavailableDescription')}
+	</Alert>
+{/snippet}
 
 {#snippet attachment(device: Attachment)}
 	<div class="space-y-1">
@@ -188,14 +203,12 @@
 				/>
 				<RegexSearch id="{id}-pool-search" bind:value={poolSearch} />
 				<TableViewControls view={poolView} />
-	{#if subnet.allocation_pools.length > 0 && poolView.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-				{#if subnet.allocation_pools.length === 0}
-					<EmptyState headline={t('subnetDetailPage.poolsEmpty')} description={t('subnetDetailPage.poolsEmptyDescription')} />
-				{/if}
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each poolView.rows as pool}
 								<CompactResourceCard><p class="break-all font-mono text-xs text-ink-0">{t('subnetDetailPage.startIp')}: {pool.start}</p><p class="break-all font-mono text-xs text-ink-2">{t('subnetDetailPage.endIp')}: {pool.end}</p></CompactResourceCard>
+							{:else}
+								{@render inventoryEmpty(subnet.allocation_pools.length > 0, t('subnetDetailPage.poolsEmpty'), t('subnetDetailPage.poolsEmptyDescription'))}
 							{/each}
 						{/snippet}
 					<TableShell density="compact">
@@ -211,6 +224,10 @@
 										<td class="font-mono text-sm">{pool.start}</td>
 										<td class="font-mono text-sm">{pool.end}</td>
 									</tr>
+								{:else}
+									<TablePlaceholderRow colspan={poolColumns.length}>
+										{@render inventoryEmpty(subnet.allocation_pools.length > 0, t('subnetDetailPage.poolsEmpty'), t('subnetDetailPage.poolsEmptyDescription'))}
+									</TablePlaceholderRow>
 								{/each}
 							</tbody>
 						</table>
@@ -225,17 +242,11 @@
 					meta={t('subnetDetailPage.totalCount', { count: subnet.dhcp_bindings.length })}
 					class="mb-3"
 				/>
-				{#if !subnet.dhcp_agent_data_available}
-					<Alert tone="warning" class="mb-3" title={t('subnetDetailPage.schedulerUnavailable')}>
-						{t('subnetDetailPage.schedulerUnavailableDescription')}
-					</Alert>
+				{#if !subnet.dhcp_agent_data_available && dhcpView.rows.length}
+					{@render schedulerWarning()}
 				{/if}
 				<RegexSearch id="{id}-dhcp-search" bind:value={dhcpSearch} />
 				<TableViewControls view={dhcpView} />
-	{#if subnet.dhcp_bindings.length > 0 && dhcpView.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-				{#if subnet.dhcp_bindings.length === 0}
-					<EmptyState headline={t('subnetDetailPage.dhcpEmpty')} description={t('subnetDetailPage.dhcpEmptyDescription')} />
-				{/if}
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each dhcpView.rows as binding}
@@ -244,6 +255,9 @@
 									<div class="space-y-1 break-all text-xs text-ink-2"><p>{t('subnetDetailPage.ipAddress')}: {binding.ip_addresses[0] ?? '-'}{binding.ip_addresses.length > 1 ? ` (+${binding.ip_addresses.length - 1})` : ''}</p><p>{t('subnetDetailPage.source')}: {binding.source === 'agent' ? t('subnetDetailPage.agent') : t('subnetDetailPage.port')}</p><p>{t('subnetDetailPage.availabilityZone')}: {binding.availability_zone || '-'}</p></div>
 									{#snippet details()}<div class="space-y-2 break-all text-xs text-ink-2"><p>{t('subnetDetailPage.binary')}: {binding.binary || '-'}</p><p>{t('subnetDetailPage.agentId')}: {binding.agent_id || '-'}</p><p>{t('subnetDetailPage.relatedPorts')}: {binding.port_ids.join(', ') || '-'}</p><p>{binding.ip_addresses.join(', ') || '-'}</p></div>{/snippet}
 								</CompactResourceCard>
+							{:else}
+								{#if !subnet.dhcp_agent_data_available}{@render schedulerWarning()}{/if}
+								{@render inventoryEmpty(subnet.dhcp_bindings.length > 0, t('subnetDetailPage.dhcpEmpty'), t('subnetDetailPage.dhcpEmptyDescription'))}
 							{/each}
 						{/snippet}
 					<TableShell density="compact">
@@ -290,6 +304,11 @@
 											{binding.port_ids.length > 0 ? binding.port_ids.join(', ') : '-'}
 										</td>
 									</tr>
+								{:else}
+									<TablePlaceholderRow colspan={dhcpColumns.length}>
+										{#if !subnet.dhcp_agent_data_available}{@render schedulerWarning()}{/if}
+										{@render inventoryEmpty(subnet.dhcp_bindings.length > 0, t('subnetDetailPage.dhcpEmpty'), t('subnetDetailPage.dhcpEmptyDescription'))}
+									</TablePlaceholderRow>
 								{/each}
 							</tbody>
 						</table>
@@ -320,10 +339,6 @@
 					/>
 					<RegexSearch id="{id}-allocation-search" bind:value={allocationSearch} />
 					<TableViewControls view={allocationView} />
-	{#if subnet.allocations.length > 0 && allocationView.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-					{#if subnet.allocations.length === 0}
-						<EmptyState headline={t('subnetDetailPage.allocationsEmpty')} description={t('subnetDetailPage.allocationsEmptyDescription')} />
-					{/if}
 						<ResponsiveTable>
 							{#snippet cards()}
 								{#each visibleAllocations as alloc}
@@ -331,6 +346,8 @@
 										<h3 class="break-all font-mono text-sm text-ink-0">{alloc.ip_address}</h3><div class="space-y-1 break-all text-xs text-ink-2"><p>{t('subnetDetailPage.portName')}: {alloc.port_name || '-'}</p><p>{t('subnetDetailPage.attachment')}: {attachmentKind(alloc.device_owner)}</p><p>{t('subnetDetailPage.actualNode')}: {alloc.binding_host_id || '-'}</p></div>
 										{#snippet details()}<div class="space-y-2 break-all text-xs text-ink-2"><p>{t('subnetDetailPage.portId')}: {alloc.port_id || '-'}</p><p>{t('subnetDetailPage.projectId')}: {alloc.project_id || '-'}</p>{@render attachment(alloc)}</div>{/snippet}
 									</CompactResourceCard>
+								{:else}
+									{@render inventoryEmpty(subnet.allocations.length > 0, t('subnetDetailPage.allocationsEmpty'), t('subnetDetailPage.allocationsEmptyDescription'))}
 								{/each}
 							{/snippet}
 						<TableShell density="compact">
@@ -350,6 +367,10 @@
 											<td class="font-mono text-xs whitespace-nowrap">{alloc.project_id || '-'}</td>
 											<td class="font-mono text-xs font-medium text-ink-0">{alloc.binding_host_id || '-'}</td>
 										</tr>
+									{:else}
+										<TablePlaceholderRow colspan={allocationColumns.length}>
+											{@render inventoryEmpty(subnet.allocations.length > 0, t('subnetDetailPage.allocationsEmpty'), t('subnetDetailPage.allocationsEmptyDescription'))}
+										</TablePlaceholderRow>
 									{/each}
 								</tbody>
 							</table>
@@ -373,10 +394,6 @@
 					/>
 					<RegexSearch id="{id}-port-search" bind:value={portSearch} />
 					<TableViewControls view={portView} />
-	{#if subnet.ports.length > 0 && portView.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
-					{#if subnet.ports.length === 0}
-						<EmptyState headline={t('subnetDetailPage.portsEmpty')} description={t('subnetDetailPage.portsEmptyDescription')} />
-					{/if}
 						<ResponsiveTable>
 							{#snippet cards()}
 								{#each visiblePorts as port (port.id)}
@@ -384,6 +401,8 @@
 										<div class="flex items-start justify-between gap-2"><h3 class="break-all font-medium text-ink-0">{port.name || port.id.slice(0, 12)}</h3><Pill tone={port.status === 'ACTIVE' ? 'success' : port.status === 'DOWN' ? 'danger' : 'neutral'}>{port.status}</Pill></div><div class="space-y-1 break-all text-xs text-ink-2"><p>{t('subnetDetailPage.subnetIp')}: {port.ip_addresses[0] ?? '-'}{port.ip_addresses.length > 1 ? ` (+${port.ip_addresses.length - 1})` : ''}</p><p>{t('subnetDetailPage.attachment')}: {attachmentKind(port.device_owner)}</p><p>{t('subnetDetailPage.actualNode')}: {port.binding_host_id || '-'}</p></div>
 										{#snippet details()}<div class="space-y-2 break-all text-xs text-ink-2"><p class="font-mono">{port.id}</p><p>{t('subnetDetailPage.macAddress')}: {port.mac_address}</p><p>{t('subnetDetailPage.projectId')}: {port.project_id || '-'}</p><p>{port.ip_addresses.join(', ') || '-'}</p>{@render attachment(port)}</div>{/snippet}
 									</CompactResourceCard>
+								{:else}
+									{@render inventoryEmpty(subnet.ports.length > 0, t('subnetDetailPage.portsEmpty'), t('subnetDetailPage.portsEmptyDescription'))}
 								{/each}
 							{/snippet}
 						<TableShell density="compact">
@@ -409,6 +428,10 @@
 											<td class="font-mono text-xs">{port.project_id || '-'}</td>
 											<td class="font-mono text-xs font-medium text-ink-0">{port.binding_host_id || '-'}</td>
 										</tr>
+									{:else}
+										<TablePlaceholderRow colspan={portColumns.length}>
+											{@render inventoryEmpty(subnet.ports.length > 0, t('subnetDetailPage.portsEmpty'), t('subnetDetailPage.portsEmptyDescription'))}
+										</TablePlaceholderRow>
 									{/each}
 								</tbody>
 							</table>

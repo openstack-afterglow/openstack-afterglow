@@ -1,5 +1,7 @@
 <script lang="ts">
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+ import type { Snippet } from 'svelte';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import type { TableView } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
@@ -14,8 +16,9 @@
  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
  import Button from '$lib/components/ui/Button.svelte';
  import { recoveryOrigin, recoveryCreator } from '../recoveryPoints';
- let { view, backups, deletingId, highlightId = null, currentUserId = null, creatorNames = {}, onRestore, onDelete, selectedIds, selectableIds, selectionDisabled, onToggleSelect, onToggleAll }: {
+ let { placeholder, view, backups, deletingId, highlightId = null, currentUserId = null, creatorNames = {}, onRestore, onDelete, selectedIds, selectableIds, selectionDisabled, onToggleSelect, onToggleAll }: {
   currentUserId?: string | null; creatorNames?: Record<string, string>;
+  placeholder?: Snippet;
   view: TableView<VolumeBackup>; backups: VolumeBackup[]; deletingId: string | null; highlightId?: string | null; onRestore: (b: VolumeBackup) => void; onDelete: (id: string, name: string) => Promise<void>;
   selectedIds: ReadonlySet<string>; selectableIds: ReadonlySet<string>; selectionDisabled: boolean; onToggleSelect: (id: string) => void; onToggleAll: () => void;
  } = $props();
@@ -23,13 +26,19 @@
  // Cinder deletes only available/error backups; a real new backup starts as `creating`, so the tutorial anchor waits for it.
  const tourDeleteId = $derived(backups.find((backup) => backup.id === highlightId && (backup.status === 'available' || backup.status === 'error'))?.id ?? null);
 </script>
-<!-- The per-volume detail has no search; only column filters can hide rows, so with none active an empty list means no backups. -->
-{#if view.rows.length === 0 && !Object.values(view.filters).some((values) => values.length > 0)}
-<p role="status" class="py-4 text-sm text-ink-2">{t('backupsPage.emptyTitle')}</p>
-{:else}
-{#if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
+
+{#snippet tableState()}
+	{#if placeholder}
+		{@render placeholder()}
+	{:else if !Object.values(view.filters).some((values) => values.length > 0)}
+		<p role="status" class="py-4 text-sm text-ink-2">{t('backupsPage.emptyTitle')}</p>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
 <ResponsiveTable>
  {#snippet cards()}
+  {#if backups.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
   <div class="responsive-card-toolbar">
    <SelectionCheckbox checked={selectableIds.size > 0 && selectedCount === selectableIds.size} indeterminate={selectedCount > 0 && selectedCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('backupListTable.selectAll')} />
    <span class="text-xs text-ink-2">{t('backupListTable.selectAll')}</span>
@@ -63,6 +72,10 @@
  <th class="text-left py-3 pr-3"><SelectionCheckbox checked={selectableIds.size > 0 && selectedCount === selectableIds.size} indeterminate={selectedCount > 0 && selectedCount < selectableIds.size} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('backupListTable.selectAll')} /></th>
  <TableColumnHeader {view} columnKey="name" /><TableColumnHeader {view} columnKey="status" /><TableColumnHeader {view} columnKey="size" /><th>{t('backupGroups.origin')}</th><th>{t('backupGroups.method')}</th><th>{t('backupGroups.creator')}</th><TableColumnHeader {view} columnKey="created" /><th class="text-right py-3">{t('backupListTable.actions')}</th>
 </tr></thead><tbody class="motion-stagger">
+	{#if backups.length === 0}
+		<TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+	{/if}
+
  {#each backups as backup (backup.id)}
   <tr class="resource-selection-surface border-b border-line/50 hover:bg-surface-sunken/50 transition-colors" data-selected={selectedIds.has(backup.id)} in:rowEnter out:rowExit use:rowChanged={backup}>
    <td class="py-3 pr-3"><SelectionCheckbox checked={selectedIds.has(backup.id)} disabled={selectionDisabled} onclick={() => onToggleSelect(backup.id)} ariaLabel={t('backupListTable.selectBackup', { name: backup.name || backup.id })} /></td>
@@ -77,4 +90,3 @@
  {/each}
 </tbody></table></div>
 </ResponsiveTable>
-{/if}

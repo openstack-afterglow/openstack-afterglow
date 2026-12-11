@@ -105,7 +105,7 @@ describe('database backup view refresh', () => {
 		await waitFor(() => expect(within(table).getByText('daily-new')).toBeTruthy());
 		await fireEvent.input(search, { target: { value: '[' } });
 		expect(screen.getByText(common('table.regexError'))).toBeTruthy();
-		expect(within(table).getAllByRole('row')).toHaveLength(1);
+		expect(within(table).getByText(common('table.noMatches')).closest('td')?.colSpan).toBe(8);
 	});
 });
 

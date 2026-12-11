@@ -12,6 +12,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import TableLoadingRow from '$lib/components/ui/TableLoadingRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 
 	let { session, group, blocked = false, onDenied, onChanged }: { session: IamSession; group: IamGroup; blocked?: boolean; onDenied: () => void; onChanged: () => void } = $props();
@@ -83,7 +84,7 @@
 			<Button variant="accent" disabled={disabled || !selected} ariaBusy={busy} onclick={add}>{t('add')}</Button>
 		</div>
 	{/if}
-	{#if loading}<LoadingState variant={members.length ? 'inline' : 'surface'} label={t('loading')} />{/if}
+	{#if loading && members.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	<TableShell><table>
 		<thead><tr><th>{t('user')}</th><th>{t('email')}</th><th>{t('actions')}</th></tr></thead>
@@ -97,6 +98,7 @@
 				<td class="[overflow-wrap:anywhere]">{member.email || '—'}</td>
 				<td><Button variant="danger-outline" size="sm" disabled={disabled || member.protected || isSystemAccount(member)} onclick={() => remove(member)}>{t('remove')}</Button></td>
 			</tr>{/each}
+			{#if loading && !members.length}<TableLoadingRow colspan={3} label={t('loading')} />{/if}
 			{#if !loading && !error && !members.length}<tr><td colspan="3">{t('noMembers')}</td></tr>{/if}
 		</tbody>
 	</table></TableShell>

@@ -4,6 +4,7 @@
 	import { api, ApiError } from '$lib/api/client';
 	import { Alert, Button, CompactResourceCard, PageHeader, PageShell, Pill, ResponsiveTable, TableShell, ToggleGroup } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as nav } from '$lib/i18n/ns/nav';
 	import { t } from '$lib/i18n/ns/usage-schedule';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -145,6 +146,13 @@
 	</div>
 {/snippet}
 
+{#snippet requestState()}
+	{#if loading}<LoadingState variant="surface" label={t('admin.loading')} />
+	{:else if failed}<Alert tone="danger">{t('requestsFailed')}</Alert>
+	{:else if rows?.length === 0}<p class="text-sm text-ink-2">{t(filter === 'pending' ? 'admin.emptyPending' : 'requestsEmpty')}</p>
+	{/if}
+{/snippet}
+
 <PageShell>
 	<PageHeader breadcrumb={`${nav('routes.admin')} / ${nav('sections.compute')}`} title={nav('items.usageRequests')} subtitle={t('admin.subtitle')}>
 		{#snippet actions()}
@@ -156,10 +164,8 @@
 		{/snippet}
 	</PageHeader>
 	<section aria-label={nav('items.usageRequests')} aria-busy={loading || reviewing} class="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-		{#if loading}<LoadingState variant="inline" label={t('admin.loading')} />{/if}
-		{#if failed}<Alert tone="danger">{t('requestsFailed')}</Alert>{/if}
-		{#if rows?.length === 0}<p class="text-sm text-ink-2">{t(filter === 'pending' ? 'admin.emptyPending' : 'requestsEmpty')}</p>{/if}
-		{#if rows?.length}
+		{#if loading && rows?.length}<LoadingState variant="inline" label={t('admin.loading')} />{/if}
+		{#if failed && rows?.length}<Alert tone="danger">{t('requestsFailed')}</Alert>{/if}
 			<ResponsiveTable>
 				{#snippet cards()}
 					{#each rows ?? [] as row (row.id)}
@@ -178,6 +184,7 @@
 							</dl>
 						</CompactResourceCard>
 					{/each}
+					{#if !rows?.length}{@render requestState()}{/if}
 				{/snippet}
 				<TableShell density="compact">
 					<table aria-label={nav('items.usageRequests')}>
@@ -194,6 +201,7 @@
 							</tr>
 						</thead>
 						<tbody>
+							{#if !rows?.length}<TablePlaceholderRow colspan={8}>{@render requestState()}</TablePlaceholderRow>{/if}
 							{#each rows ?? [] as row (row.id)}
 								<tr>
 									<th scope="row"><div class="min-w-28 max-w-48 py-2">{@render instance(row)}</div></th>
@@ -210,7 +218,6 @@
 					</table>
 				</TableShell>
 			</ResponsiveTable>
-		{/if}
 		{#if nextCursor}
 			<Button variant="secondary" disabled={loading || reviewing} onclick={() => void load(nextCursor)}>{t('loadMore')}</Button>
 		{/if}

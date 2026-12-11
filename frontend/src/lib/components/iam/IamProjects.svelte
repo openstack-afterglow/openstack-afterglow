@@ -23,6 +23,7 @@
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import SlideOver from '$lib/components/ui/SlideOver.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
+	import TableLoadingRow from '$lib/components/ui/TableLoadingRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import AdminProjectDeleteModal from '$lib/components/admin/projects/AdminProjectDeleteModal.svelte';
 	import CreateProjectModal from '$lib/components/projects/CreateProjectModal.svelte';
@@ -109,13 +110,14 @@
 		<Button variant="secondary" disabled={loading} onclick={load}>{t('refresh')}</Button>
 		{#if canCreate}<Button variant="accent" disabled={actionsDisabled || creating} onclick={() => { showCreate = true; }} dataTour="iam-projects-create-open">{workspaceT('newProject')}</Button>{/if}
 	</div>
-	{#if loading}<LoadingState variant={projects.length ? 'inline' : 'surface'} label={t('loading')} />{/if}
+	{#if loading && projects.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if !loading && !error && !projects.length}<Alert tone="info">{t('emptyProjects')}</Alert>{/if}
 	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
 	<div data-tour="iam-projects-list">
 	<ResponsiveTable>
 		{#snippet cards()}
+			{#if loading && !projects.length}<LoadingState variant="surface" label={t('loading')} />{/if}
 			{#each tableView.rows as project (project.id)}<CompactResourceCard>
 				<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="min-w-0 break-words text-sm font-medium">{project.name}</h3><Pill tone={project.enabled ? 'success' : 'danger'}>{project.enabled ? t('enabled') : t('disabled')}</Pill></div>
 				<p class="line-clamp-2 text-sm text-ink-2">{project.description || '—'}</p>
@@ -141,6 +143,7 @@
 						<Button variant="danger-outline" size="sm" disabled={actionsDisabled || isDefault(project)} onclick={() => { deleting = project; }} dataTour={project.id === highlightId ? 'iam-projects-delete' : undefined}>{t('projectRemove')}</Button>
 					</div></td>
 				</tr>{/each}
+				{#if loading && !projects.length}<TableLoadingRow colspan={5} label={t('loading')} />{/if}
 				{#if !loading && !error && !projects.length}<tr><td colspan="5">{t('emptyProjects')}</td></tr>{/if}
 			</tbody>
 		</table></TableShell>

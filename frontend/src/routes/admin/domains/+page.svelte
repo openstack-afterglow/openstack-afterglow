@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { auth, authReady, projectSwitching } from '$lib/stores/auth';
   import { domainsApi } from '$lib/api/domains';
@@ -119,6 +120,13 @@
   }
 </script>
 
+{#snippet domainState()}
+  {#if error}<Alert>{error}</Alert>
+  {:else if loading}<LoadingState variant="surface" label={t('state.loading')} />
+  {:else}<p class="text-sm text-ink-2">{items.length ? tc('table.noMatches') : t('inventory.empty')}</p>
+  {/if}
+{/snippet}
+
 <PageShell>
   <PageHeader title={t('inventory.title')} breadcrumb={t('inventory.breadcrumb')}>
     {#snippet actions()}
@@ -131,13 +139,10 @@
   <RegexSearch id="admin-domain-search" bind:value={query} label={tc('table.search')} />
   <TableViewControls view={domainView} />
   <p class="mb-3 text-xs text-ink-2">{tc('table.loadedScope')}</p>
-  {#if error}<Alert>{error}</Alert>
-  {:else if loading}<LoadingState variant="surface" label={t('state.loading')} />
-  {:else if items.length === 0}<p class="text-sm text-ink-2">{t('inventory.empty')}</p>
-  {:else}
+  {#if error && domainView.rows.length}<Alert>{error}</Alert>{/if}
     <ResponsiveTable>
       {#snippet cards()}
-        {#if domainView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
+        {#if !domainView.rows.length}{@render domainState()}{/if}
         {#each domainView.rows as domain (domain.id)}
           <CompactResourceCard>
             <div class="flex flex-wrap items-center justify-between gap-2"><strong class="break-words text-sm">{domain.name}</strong><span data-tour={domain.id === createdDomainId && !domain.enabled ? 'admin-domains-disabled' : undefined}><Pill>{domain.enabled ? t('state.enabled') : t('state.disabled')}</Pill></span></div>
@@ -151,15 +156,16 @@
         {#each domainView.columns as column (column.key)}<TableColumnHeader view={domainView} columnKey={column.key} />{/each}
         <th>{t('actions.inspect')}</th>
       </tr></thead>
-      <tbody>{#each domainView.rows as domain (domain.id)}<tr>
+      <tbody>
+      {#if !domainView.rows.length}<TablePlaceholderRow colspan={domainView.columns.length + 1}>{@render domainState()}</TablePlaceholderRow>{/if}
+      {#each domainView.rows as domain (domain.id)}<tr>
         <td>{domain.name}</td><td class="font-mono">{domain.id}</td>
         <td><span data-tour={domain.id === createdDomainId && !domain.enabled ? 'admin-domains-disabled' : undefined}><Pill>{domain.enabled ? t('state.enabled') : t('state.disabled')}</Pill></span></td>
         <td class="max-w-64 whitespace-pre-wrap break-words">{domain.description || '-'}</td>
         <td><div class="flex flex-wrap gap-2"><Button size="sm" variant="secondary" dataTour={domain.id === createdDomainId && domain.enabled ? 'admin-domains-edit' : undefined} onclick={() => show(domain)}>{t('actions.edit')}</Button><Button size="sm" variant="link" href={`/admin/domains/${encodeURIComponent(domain.id)}?domain_id=${encodeURIComponent(domain.id)}`}>{t('actions.inspect')}</Button></div></td>
-      </tr>{:else}<tr><td colspan={domainView.columns.length + 1}>{tc('table.noMatches')}</td></tr>{/each}</tbody>
+      </tr>{/each}</tbody>
     </table></TableShell>
     </ResponsiveTable>
-  {/if}
 </PageShell>
 <FormModal bind:open title={editing ? t('inventory.edit') : t('inventory.create')} submitting={saving}>
   <div class="space-y-4">

@@ -175,6 +175,16 @@
 	});
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+			<LoadingState variant="surface" label={tl('state.loadingNamed', { name: tr('backups.title') })} />
+	{:else if error}
+			<Alert tone="danger">{error}</Alert>
+	{:else if backups.length === 0}
+				<EmptyState headline={tr('backups.listEmpty')} description={tr('backups.emptyHelp')} />
+	{/if}
+{/snippet}
+
 <DbRestoreModal
 	bind:open={showRestoreModal}
 	backup={selectedBackup}
@@ -200,18 +210,13 @@
 		{/snippet}
 	</ResourceToolbar>
 
-	{#if error}
+	{#if error && view.rows.length > 0}
 		<Alert tone="danger">{error}</Alert>
 	{/if}
 
-	{#if loading}
-		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: tr('backups.title') })} />
-	{:else}
-		{#if backups.length === 0}
-			<EmptyState headline={tr('backups.listEmpty')} description={tr('backups.emptyHelp')} />
-		{/if}
 		<DbBackupsTable
 			{backups}
+			placeholder={loading || error || backups.length === 0 ? listPlaceholder : undefined}
 			{instances}
 			{view}
 			selectedIds={selection.ids}
@@ -225,5 +230,4 @@
 			onDelete={deleteBackup}
 		/>
 		<BulkSelectionOverlay count={selection.count} ariaLabel={tr('backups.bulkLabel')} actions={bulkActions} busy={bulkBusy} onClear={() => selection.clear()} />
-	{/if}
 </PageShell>

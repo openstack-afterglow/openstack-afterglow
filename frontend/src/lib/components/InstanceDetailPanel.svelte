@@ -240,7 +240,7 @@
 			{s.error}
 		</div>
 	{:else if s.loading && !s.instance}
-		<LoadingState variant="surface" class={onClose ? undefined : 'min-h-[calc(100dvh-var(--app-header-height)-8rem)]'} />
+		<LoadingState variant="surface" />
 	{:else if s.instance}
 		{#if s.refreshError}
 			<Alert tone="warning" class="mb-4">{s.refreshError}</Alert>
