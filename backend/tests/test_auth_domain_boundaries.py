@@ -146,6 +146,14 @@ async def domain_client(monkeypatch, auth_directory):
         yield client, state
 
 
+def browser_tokens(response):
+    tokens = response.json()
+    assert tokens["refresh_token"] is None
+    refresh = jwt_service.verify_refresh(response.cookies["afterglow_refresh"])
+    assert refresh["jti"] == jwt_service.verify_access(tokens["token"])["rjti"]
+    return tokens
+
+
 async def login(client, username="user", *, select_organization=True):
     """Open a fresh personal session, then explicitly select legacy test scope."""
     response = await client.post(
@@ -153,7 +161,7 @@ async def login(client, username="user", *, select_organization=True):
         json={"username": username, "password": "valid"},
     )
     assert response.status_code == 200, response.text
-    tokens = response.json()
+    tokens = browser_tokens(response)
     if not tokens["is_system_admin"]:
         assert (tokens["identity_domain_id"], tokens["domain_id"], tokens["project_id"]) == (
             "accounts",
@@ -167,7 +175,7 @@ async def login(client, username="user", *, select_organization=True):
             headers={"Authorization": f"Bearer {tokens['token']}"},
         )
         assert selected.status_code == 200, selected.text
-        return selected.json()
+        return browser_tokens(selected)
     return tokens
 
 
@@ -245,11 +253,11 @@ async def legacy_projectless_login(client, state, username):
         headers={"Authorization": f"Bearer {tokens['token']}"},
     )
     assert selected.status_code == 200, selected.text
-    return selected.json()
+    return browser_tokens(selected)
 
 
 async def session(tokens):
-    jti = jwt_service.verify_refresh(tokens["refresh_token"])["jti"]
+    jti = jwt_service.verify_access(tokens["token"])["rjti"]
     return jti, await session_store.get_session(jti)
 
 
@@ -289,9 +297,10 @@ async def test_users_without_organization_projects_get_personal_primary(domain_c
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
     assert me.status_code == 200
     assert me.json()["domain_id"] == "personal"
-    rotated = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await client.post("/api/v1/auth/refresh")
     assert rotated.status_code == 200
-    assert (rotated.json()["project_id"], rotated.json()["domain_id"]) == ("personal-" + username, "personal")
+    renewed = browser_tokens(rotated)
+    assert (renewed["project_id"], renewed["domain_id"]) == ("personal-" + username, "personal")
     selected = await client.post(
         "/api/v1/auth/token/workspace",
         json={"domain_id": "tenant-a", "project_id": ""},
@@ -299,7 +308,7 @@ async def test_users_without_organization_projects_get_personal_primary(domain_c
     )
     assert selected.status_code == 403
     assert state.grants[username] == ["personal-" + username]
-    assert (await session(rotated.json()))[1]["domain_id"] == "personal"
+    assert (await session(renewed))[1]["domain_id"] == "personal"
 
 
 @pytest.mark.asyncio
@@ -315,15 +324,16 @@ async def test_same_domain_rotation_preserves_context_foreign_rescope_and_header
     assert denied.status_code == 403
     allowed = await client.post("/api/v1/auth/token/project", json={"project_id": "second"}, headers=headers)
     assert allowed.status_code == 200
-    new_jti, new_session = await session(allowed.json())
+    new_jti, new_session = await session(browser_tokens(allowed))
     assert new_jti != old_jti
     assert await session_store.get_session(old_jti) is None
     assert new_session["domain_id"] == old_session["domain_id"] == "tenant-a"
     assert new_session["started_at"] == old_session["started_at"]
-    refresh = await client.post("/api/v1/auth/refresh", json={"refresh_token": allowed.json()["refresh_token"]})
+    refresh = await client.post("/api/v1/auth/refresh")
     assert refresh.status_code == 200
-    assert refresh.json()["domain_id"] == "tenant-a"
-    assert refresh.json()["project_id"] == "second"
+    renewed = browser_tokens(refresh)
+    assert renewed["domain_id"] == "tenant-a"
+    assert renewed["project_id"] == "second"
 
 
 @pytest.mark.asyncio
@@ -334,7 +344,7 @@ async def test_legacy_session_missing_domain_fails_closed_without_default(domain
     del stored["domain_id"]
     await _fake_redis_global.setex(session_store._key(jti), 3600, json.dumps(stored))
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert [me.status_code, refreshed.status_code] == [401, 401]
     assert "domain_id" not in (await session_store.get_session(jti))
 
@@ -350,7 +360,7 @@ async def test_disabled_domain_denies_cached_access_and_refresh(domain_client):
 
     await invalidate_authority()
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert [me.status_code, refreshed.status_code] == [403, 403]
 
 
@@ -360,7 +370,7 @@ async def test_password_policy_applies_to_new_login_and_refresh(domain_client):
     tokens = await login(client)
     state.password_enabled = False
     denied = await client.post("/api/v1/auth/login", json={"username": "user", "password": "valid"})
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert [denied.status_code, refreshed.status_code] == [403, 403]
     assert denied.json()["code"] == refreshed.json()["code"] == "password_disabled"
     assert await session_store.get_session((await session(tokens))[0]) is not None
@@ -486,9 +496,11 @@ async def test_provider_bound_session_rotates_canonical_context_and_obeys_revoca
     assert original["provider_domain_id"] == "tenant-a"
     assert original["login_email"] == "real@allowed.test"
     assert original["auth_method"] == "federated"
-    rotated = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await client.post(
+        "/api/v1/auth/refresh", headers={"Cookie": f"afterglow_refresh={tokens['refresh_token']}"}
+    )
     assert rotated.status_code == 200
-    _, replacement = await session(rotated.json())
+    _, replacement = await session(browser_tokens(rotated))
     for key in (
         "domain_id",
         "provider_id",
@@ -502,12 +514,12 @@ async def test_provider_bound_session_rotates_canonical_context_and_obeys_revoca
     ):
         assert replacement[key] == original[key]
     provider.enabled = False
-    denied = await client.post("/api/v1/auth/refresh", json={"refresh_token": rotated.json()["refresh_token"]})
+    denied = await client.post("/api/v1/auth/refresh")
     assert denied.status_code == 403
     assert denied.json()["code"] == "provider_disabled"
     provider.enabled = True
     provider.revision = 8
-    changed = await client.post("/api/v1/auth/refresh", json={"refresh_token": rotated.json()["refresh_token"]})
+    changed = await client.post("/api/v1/auth/refresh")
     assert changed.status_code == 403
     assert changed.json()["code"] == "provider_changed"
 
@@ -1054,13 +1066,14 @@ async def test_explicit_domain_switch_preserves_identity_and_blocks_implicit_cro
     assert tokens["identity_domain_id"] == "accounts"
     assert {d["id"] for d in tokens["available_domains"]} == {"personal", "tenant-a", "tenant-b"}
     old_jti, original = await session(tokens)
+    old_refresh = client.cookies["afterglow_refresh"]
     switched = await client.post(
         "/api/v1/auth/token/domain",
         json={"domain_id": "tenant-b"},
         headers={"Authorization": f"Bearer {tokens['token']}"},
     )
     assert switched.status_code == 200, switched.text
-    replacement = switched.json()
+    replacement = browser_tokens(switched)
     assert (replacement["identity_domain_id"], replacement["domain_id"], replacement["project_id"]) == (
         "accounts",
         "tenant-b",
@@ -1070,7 +1083,7 @@ async def test_explicit_domain_switch_preserves_identity_and_blocks_implicit_cro
     assert stored["identity_domain_id"] == original["identity_domain_id"] == "accounts"
     assert stored["started_at"] == original["started_at"]
     assert await session_store.get_session(old_jti) is None
-    replay = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replay = await client.post("/api/v1/auth/refresh", headers={"Cookie": f"afterglow_refresh={old_refresh}"})
     assert replay.status_code == 401
     headers = {"Authorization": f"Bearer {replacement['token']}"}
     me = await client.get("/api/v1/auth/me", headers=headers)
@@ -1078,9 +1091,10 @@ async def test_explicit_domain_switch_preserves_identity_and_blocks_implicit_cro
     assert (me.json()["identity_domain_id"], me.json()["domain_id"]) == ("accounts", "tenant-b")
     implicit = await client.post("/api/v1/auth/token/project", json={"project_id": "own"}, headers=headers)
     assert implicit.status_code == 403
-    rotated = await client.post("/api/v1/auth/refresh", json={"refresh_token": replacement["refresh_token"]})
+    rotated = await client.post("/api/v1/auth/refresh")
     assert rotated.status_code == 200
-    assert (rotated.json()["identity_domain_id"], rotated.json()["domain_id"]) == ("accounts", "tenant-b")
+    renewed = browser_tokens(rotated)
+    assert (renewed["identity_domain_id"], renewed["domain_id"]) == ("accounts", "tenant-b")
     assert state.policy_calls and set(state.policy_calls) == {("accounts", "real@allowed.test")}
 
 
@@ -1189,13 +1203,14 @@ async def test_workspace_selection_commits_exact_project_and_preserves_identity_
     state.grants["user"].append("foreign-second")
     tokens = await login(client)
     old_jti, original = await session(tokens)
+    old_refresh = client.cookies["afterglow_refresh"]
     response = await client.post(
         "/api/v1/auth/token/workspace",
         json={"domain_id": "tenant-b", "project_id": "foreign-second"},
         headers={"Authorization": f"Bearer {tokens['token']}"},
     )
     assert response.status_code == 200, response.text
-    result = response.json()
+    result = browser_tokens(response)
     assert (result["identity_domain_id"], result["domain_id"], result["project_id"]) == (
         "accounts",
         "tenant-b",
@@ -1206,7 +1221,7 @@ async def test_workspace_selection_commits_exact_project_and_preserves_identity_
     assert stored["origin_ip"] == original["origin_ip"]
     assert stored["auth_method"] == original["auth_method"]
     assert await session_store.get_session(old_jti) is None
-    replay = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replay = await client.post("/api/v1/auth/refresh", headers={"Cookie": f"afterglow_refresh={old_refresh}"})
     assert replay.status_code == 401
 
 
@@ -1240,7 +1255,8 @@ async def test_workspace_selection_can_remain_projectless_only_without_accessibl
         headers={"Authorization": f"Bearer {tokens['token']}"},
     )
     assert response.status_code == 200, response.text
-    assert (response.json()["identity_domain_id"], response.json()["domain_id"], response.json()["project_id"]) == (
+    selected = browser_tokens(response)
+    assert (selected["identity_domain_id"], selected["domain_id"], selected["project_id"]) == (
         "tenant-a",
         "tenant-a",
         "",
@@ -1277,8 +1293,10 @@ async def test_rotation_publication_rechecks_native_authority(domain_client, mon
         monkeypatch.setattr(keystone, "validate_token", disabled_after_exchange)
     else:
         monkeypatch.setattr(auth, "_enforce_session_policy", disabled_during_policy)
-    body = {"refresh_token": tokens["refresh_token"]} if path.endswith("refresh") else {"project_id": target}
-    response = await client.post(path, json=body, headers=headers)
+    if path.endswith("refresh"):
+        response = await client.post(path)
+    else:
+        response = await client.post(path, json={"project_id": target}, headers=headers)
     assert response.status_code == status, response.text
     assert "token" not in response.json()
     stored = await session_store.get_session(old_jti)
@@ -1469,12 +1487,14 @@ async def test_system_admin_user_workspace_rejects_nonmember_targets_without_rot
     )
     assert selected.status_code == 403, selected.text
     assert "token" not in selected.json()
-    retained = await session_store.get_session(jwt_service.verify_refresh(tokens["refresh_token"])["jti"])
+    _, retained = await session(tokens)
     for key in ("project_id", "target_project_id", "domain_id", "identity_domain_id", "family_id", "started_at"):
         assert retained.get(key) == original.get(key)
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    # The direct issuer has no HTTP response; send its credential instead of the earlier login cookie.
+    refresh_headers = {"Cookie": f"afterglow_refresh={tokens['refresh_token']}"} if source == "project" else {}
+    refreshed = await client.post("/api/v1/auth/refresh", headers=refresh_headers)
     assert refreshed.status_code == 200, refreshed.text
-    assert refreshed.json()["project_id"] == tokens["project_id"]
+    assert browser_tokens(refreshed)["project_id"] == tokens["project_id"]
 
 
 @pytest.mark.asyncio
@@ -1489,7 +1509,7 @@ async def test_system_admin_project_loss_keeps_context_and_refresh(domain_client
         json={"domain_id": "tenant-b", "project_id": "foreign"},
     )
     assert selected.status_code == 200, selected.text
-    tokens = selected.json()
+    tokens = browser_tokens(selected)
     _, original = await session(tokens)
     state.grants["user"] = []
 
@@ -1499,9 +1519,9 @@ async def test_system_admin_project_loss_keeps_context_and_refresh(domain_client
     )
     assert current.status_code == 200, current.text
     assert current.json()["project_id"] == "" and current.json()["is_system_admin"] is True
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200, refreshed.text
-    tokens = refreshed.json()
+    tokens = browser_tokens(refreshed)
     _, stored = await session(tokens)
     assert tokens["project_id"] == "" and stored.get("target_project_id") is None
     assert jwt_service.verify_access(tokens["token"])["project_id"] == stored["project_id"] == ""
@@ -1535,9 +1555,9 @@ async def test_package_admin_empty_target_never_falls_back_to_native_source(doma
     tokens = await login(client)
     if stored_empty:
         state.grants["user"] = [pid for pid in state.grants["user"] if pid != tokens["project_id"]]
-        response = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+        response = await client.post("/api/v1/auth/refresh")
         assert response.status_code == 200, response.text
-        tokens = response.json()
+        tokens = browser_tokens(response)
     with pytest.raises(HTTPException) as denied:
         await deps._resolve_jwt_token_info(
             boundary_request("/api/v1/palimpsest/packages"),
@@ -1566,7 +1586,7 @@ async def test_admin_member_workspace_refresh_rechecks_selected_domain_email_pol
         headers={"Authorization": f"Bearer {tokens['token']}"},
     )
     assert selected.status_code == 200, selected.text
-    tokens = selected.json()
+    tokens = browser_tokens(selected)
 
     async def tightened(domain_id, **kwargs):
         return domain_auth.LoginPolicy(
@@ -1576,7 +1596,7 @@ async def test_admin_member_workspace_refresh_rechecks_selected_domain_email_pol
         )
 
     monkeypatch.setattr(domain_auth, "get_policy", tightened)
-    result = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    result = await client.post("/api/v1/auth/refresh")
     assert result.status_code == 403, result.text
     assert "token" not in result.json()
     assert (await session(tokens))[1]["project_id"] == "foreign"
@@ -1604,7 +1624,7 @@ async def test_admin_member_workspace_can_revoke_only_own_individual_sessions(do
         headers={"Authorization": f"Bearer {tokens['token']}"},
     )
     assert selected.status_code == 200, selected.text
-    tokens = selected.json()
+    tokens = browser_tokens(selected)
     headers = {"Authorization": f"Bearer {tokens['token']}"}
     own = await client.delete(f"/api/v1/auth/sessions/{own_jti}", headers=headers)
     assert own.status_code == 200, own.text
@@ -1629,7 +1649,7 @@ async def test_domainless_password_opens_personal_once_before_workspace_selectio
     monkeypatch.setattr(keystone, "authenticate", authenticate)
     result = await client.post("/api/v1/auth/login", json={"username": identifier, "password": "valid"})
     assert result.status_code == 200, result.text
-    data = result.json()
+    data = browser_tokens(result)
     assert (data["user_id"], data["identity_domain_id"], data["domain_id"], data["project_id"]) == (
         "user",
         "accounts",
@@ -1641,16 +1661,18 @@ async def test_domainless_password_opens_personal_once_before_workspace_selectio
     assert authenticate.call_args.kwargs["domain_name"] == "accounts"
     assert authenticate.call_args.kwargs["unscoped_only"] is True
     assert (await session(data))[1]["identity_domain_id"] == "accounts"
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200
-    assert (refreshed.json()["identity_domain_id"], refreshed.json()["domain_id"]) == ("accounts", "personal")
+    renewed = browser_tokens(refreshed)
+    assert (renewed["identity_domain_id"], renewed["domain_id"]) == ("accounts", "personal")
     selected = await client.post(
         "/api/v1/auth/token/workspace",
         json={"domain_id": "tenant-b", "project_id": "foreign"},
-        headers={"Authorization": f"Bearer {refreshed.json()['token']}"},
+        headers={"Authorization": f"Bearer {renewed['token']}"},
     )
     assert selected.status_code == 200, selected.text
-    assert selected.json()["domain_id"] == "tenant-b" and selected.json()["identity_domain_id"] == "accounts"
+    workspace = browser_tokens(selected)
+    assert workspace["domain_id"] == "tenant-b" and workspace["identity_domain_id"] == "accounts"
     assert authenticate.call_count == 1
 
 
@@ -1917,28 +1939,30 @@ async def test_provider_callback_opens_personal_and_preserves_origin_through_ref
     client = env.client
     done = await provider_callback(env)
     assert done.status_code == 200, done.text
-    tokens = done.json()
+    tokens = browser_tokens(done)
     assert (tokens["identity_domain_id"], tokens["domain_id"]) == ("accounts", "personal")
     assert tokens["project_id"] == "personal-user" and tokens["username"] == "user"
     env.verified.assert_awaited_once_with("tenant-b", "provider", 7)
     env.revoked.assert_not_awaited()
     original = (await session(tokens))[1]
     assert original["provider_domain_id"] == "tenant-b"
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     assert refreshed.status_code == 200
-    assert (refreshed.json()["identity_domain_id"], refreshed.json()["domain_id"]) == ("accounts", "personal")
+    renewed = browser_tokens(refreshed)
+    assert (renewed["identity_domain_id"], renewed["domain_id"]) == ("accounts", "personal")
     switched = await client.post(
         "/api/v1/auth/token/workspace",
         json={"domain_id": "tenant-b", "project_id": "foreign"},
-        headers={"Authorization": f"Bearer {refreshed.json()['token']}"},
+        headers={"Authorization": f"Bearer {renewed['token']}"},
     )
     assert switched.status_code == 200, switched.text
-    saved = (await session(switched.json()))[1]
+    workspace = browser_tokens(switched)
+    saved = (await session(workspace))[1]
     assert saved["identity_domain_id"] == "accounts" and saved["domain_id"] == "tenant-b"
     assert saved["provider_domain_id"] == "tenant-b" and saved["started_at"] == original["started_at"]
     assert env.policy_origins and set(env.policy_origins) == {"tenant-b"}
     env.provider.enabled = False
-    denied = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {switched.json()['token']}"})
+    denied = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {workspace['token']}"})
     assert denied.status_code == 403
 
 
@@ -1948,7 +1972,7 @@ async def test_common_provider_origin_does_not_require_or_grant_workspace_member
     env.state.grants["user"] = ["own", "second"]
     done = await provider_callback(env)
     assert done.status_code == 200, done.text
-    tokens = done.json()
+    tokens = browser_tokens(done)
     assert (tokens["identity_domain_id"], tokens["domain_id"], tokens["project_id"]) == (
         "accounts",
         "personal",
@@ -2256,7 +2280,7 @@ async def test_session_policy_changes_during_native_exchange_are_denied(domain_c
     monkeypatch.setattr(keystone, "validate_session", exchange)
     monkeypatch.setattr(domain_auth, "get_policy", current_policy)
     if path.endswith("refresh"):
-        denied = await client.post(path, json={"refresh_token": tokens["refresh_token"]})
+        denied = await client.post(path)
     else:
         denied = await client.get(path, headers={"Authorization": f"Bearer {tokens['token']}"})
     assert denied.status_code == 403, denied.text
@@ -2280,7 +2304,7 @@ async def test_provider_revocation_during_native_exchange_is_denied(
     env = provider_login_env
     callback = await provider_callback(env)
     assert callback.status_code == 200, callback.text
-    tokens = callback.json()
+    tokens = browser_tokens(callback)
     old_jti, original = await session(tokens)
     native_before = deepcopy((env.state.users, env.state.projects, env.state.grants, env.state.assignments))
     validate = keystone.validate_session
@@ -2313,7 +2337,7 @@ async def test_provider_revocation_during_native_exchange_is_denied(
 
     monkeypatch.setattr(keystone, "validate_session", exchange)
     if path.endswith("refresh"):
-        denied = await env.client.post(path, json={"refresh_token": tokens["refresh_token"]})
+        denied = await env.client.post(path)
     else:
         denied = await env.client.get(path, headers={"Authorization": f"Bearer {tokens['token']}"})
     assert denied.status_code == 403, denied.text

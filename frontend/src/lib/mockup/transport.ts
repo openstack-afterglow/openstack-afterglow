@@ -155,7 +155,6 @@ function projectTokenResponse(projectId: string, profile: MockupProfileId): Reco
 	const admin = profile === 'admin';
 	return {
 		token: `mock-token-${admin ? 'admin' : 'tutorial'}-${project.id}`,
-		refresh_token: `mock-refresh-${admin ? 'admin' : 'tutorial'}-${project.id}`,
 		expires_at: MOCK_EXPIRES_AT_ISO,
 		project_id: project.id,
 		project_name: project.name,

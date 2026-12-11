@@ -154,7 +154,7 @@ describe('authenticated project-independent account and domain surfaces', () => 
 		expect(denied.status).toBe(302);
 		expect(denied.headers.get('Location')).toBe('/login');
 		expect(anonymous.resolve).not.toHaveBeenCalled();
-		const signedIn = createRequest(`http://frontend.example.com${path}`, { afterglow_session: 'active-session' }, path);
+		const signedIn = createRequest(`http://frontend.example.com${path}`, { afterglow_session: '1' }, path);
 		const allowed = await handle({ event: signedIn.event, resolve: signedIn.resolve });
 		expect(allowed.status).toBe(200);
 		expect(allowed.headers.get('Location')).toBeNull();
@@ -205,7 +205,7 @@ describe('public service documentation', () => {
 	it.each([false, true])('preserves missing-document 404 with a session=%s', async (signedIn) => {
 		const { handle } = await loadHandle();
 		const { event } = createNavRequest('http://frontend.example.com/docs/unknown', {
-			cookies: signedIn ? { afterglow_session: 'active-session' } : {},
+			cookies: signedIn ? { afterglow_session: '1' } : {},
 		});
 		const response = await handle({ event, resolve: async () => new Response('missing document', { status: 404 }) });
 		expect(response.status).toBe(404);
@@ -224,7 +224,7 @@ describe('shared browser language preference', () => {
 		const { handle } = await loadHandle();
 		for (const path of ['/', '/docs', '/docs/nova', '/login', '/dashboard']) {
 			const request = createRequest(`https://frontend.example.com${path}`, {
-				[LOCALE_COOKIE]: locale, afterglow_session: 'active-session',
+				[LOCALE_COOKIE]: locale, afterglow_session: '1',
 			});
 			const response = await renderLanguage(handle, request);
 			expect(await response.text()).toBe(`<html lang="${locale}"></html>`);
@@ -240,7 +240,7 @@ describe('shared browser language preference', () => {
 			path: '/', maxAge: 31536000, sameSite: 'lax', httpOnly: false, secure: true,
 		});
 		for (const path of ['/login', '/dashboard']) {
-			const next = createRequest(`https://frontend.example.com${path}`, { ...docs.jar, afterglow_session: 'active-session' });
+			const next = createRequest(`https://frontend.example.com${path}`, { ...docs.jar, afterglow_session: '1' });
 			expect(await (await renderLanguage(handle, next)).text()).toBe(`<html lang="${locale}"></html>`);
 		}
 	});
@@ -418,7 +418,7 @@ describe('hooks.server mockup gating', () => {
 		const { handle } = await loadHandle();
 		const request = createRequest(
 			'http://frontend.example.com/admin?tutorial=on',
-			{ afterglow_session: 'active-session' },
+			{ afterglow_session: '1' },
 		);
 
 		const response = await handle({ event: request.event, resolve: request.resolve });
@@ -457,7 +457,7 @@ function createNavRequest(url: string, { accept = 'text/html', cookies = {} as C
 	return { event, fetch };
 }
 
-const SESSION = { afterglow_session: 'active-session' };
+const SESSION = { afterglow_session: '1' };
 
 describe('hooks.server SPA fallback', () => {
 	it('serves the app shell (200) for a logged-in html navigation that 404s', async () => {

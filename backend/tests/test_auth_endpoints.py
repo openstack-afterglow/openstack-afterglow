@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import Response
 
 from app.config import get_settings
 from app.services.keystone import PasswordRejected
@@ -191,7 +192,7 @@ async def test_jwt_logout_revokes_session_keystone_token_not_access_jwt():
         patch("app.api.identity.auth.invalidate_token_cache", new_callable=AsyncMock),
         patch("app.api.identity.auth.keystone.revoke_token", revoke),
     ):
-        response = await auth.logout(token_info)
+        response = await auth.logout(Response(), token_info)
 
     assert response["message"] == "로그아웃 완료"
     assert revoked == ["keystone-token"]

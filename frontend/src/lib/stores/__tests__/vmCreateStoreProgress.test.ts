@@ -74,7 +74,7 @@ beforeEach(() => {
 	vi.spyOn(performance, 'now').mockImplementation(() => now);
 	resetWizard();
 	betaFeatures.set(DEFAULT_BETA_FEATURES);
-	auth.set({ token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
+	auth.set({ token: 'token', accessExpiresAt: null, userId: 'user', username: 'user', projectId: 'project', projectName: 'project', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false });
 	auth.update(value => ({ ...value, canWrite: true }));
 	authReady.set(true);
 	siteConfig.update(config => ({ ...config, services: { ...config.services, manila: false } }));

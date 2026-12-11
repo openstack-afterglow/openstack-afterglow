@@ -41,7 +41,6 @@ const originalDocument = globalThis.document;
 function makeState(overrides: Partial<AuthState>): AuthState {
 	return {
 		token: null,
-		refreshToken: null,
 		accessExpiresAt: null,
 		userId: null,
 		username: null,
@@ -97,13 +96,13 @@ afterEach(() => {
 describe('auth mockup persistence', () => {
 	it('boots from a tab-scoped mock profile and ignores a legacy cross-tab snapshot', async () => {
 		storage['session:afterglow_auth'] = JSON.stringify(
-			makeState({ token: 'real-token', refreshToken: 'real-refresh', projectId: 'real-project' }),
+			makeState({ token: 'real-token', projectId: 'real-project' }),
 		);
 		storage[MOCKUP_STORAGE_KEY] = JSON.stringify(
 			makeState({ token: 'legacy-cross-tab-token', projectId: 'wrong-project' }),
 		);
 		storage[`session:${MOCKUP_STORAGE_KEY}`] = JSON.stringify(
-			makeState({ token: 'mock-token', refreshToken: 'mock-refresh', projectId: 'mock-project' }),
+			makeState({ token: 'mock-token', projectId: 'mock-project' }),
 		);
 		storage[`session:${MOCKUP_SESSION_KEY}`] = 'on';
 
@@ -113,7 +112,6 @@ describe('auth mockup persistence', () => {
 		expect(mod.isMockAuthActive()).toBe(true);
 		expect(get(mod.auth)).toMatchObject({
 			token: 'mock-token',
-			refreshToken: 'mock-refresh',
 			projectId: 'mock-project',
 		});
 		expect(storage['session:afterglow_auth']).toContain('real-token');
@@ -122,7 +120,7 @@ describe('auth mockup persistence', () => {
 
 	it('starts a query-activated mock before real auth persistence can run', async () => {
 		storage['session:afterglow_auth'] = JSON.stringify(
-			makeState({ token: 'real-token', refreshToken: 'real-refresh', projectId: 'real-project' }),
+			makeState({ token: 'real-token', projectId: 'real-project' }),
 		);
 		Object.assign(globalThis.window, { location: { search: '?tutorial=on' } });
 
@@ -202,7 +200,7 @@ describe('auth mockup persistence', () => {
 		// Dynamic import required: auth.ts derives its initial persistence mode from cookie/localStorage at module evaluation time.
 		const mod = await import('../auth');
 		const realPersisted = JSON.stringify(
-			makeState({ token: 'real-token', refreshToken: 'real-refresh', projectId: 'real-project' }),
+			makeState({ token: 'real-token', projectId: 'real-project' }),
 		);
 		storage['session:afterglow_auth'] = realPersisted;
 		cookieWrites.length = 0;
@@ -212,7 +210,6 @@ describe('auth mockup persistence', () => {
 		mod.enterMockAuth(
 			makeState({
 				token: 'mock-token',
-				refreshToken: 'mock-refresh',
 				userId: 'mock-user-1',
 				username: 'demo-user',
 				projectId: 'mock-project-1',
@@ -238,7 +235,6 @@ describe('auth mockup persistence', () => {
 		storage['session:afterglow_auth'] = JSON.stringify(
 			makeState({
 				token: 'real-token',
-				refreshToken: 'real-refresh',
 				userId: 'real-user-1',
 				username: 'real-user',
 				projectId: 'real-project',
@@ -249,7 +245,6 @@ describe('auth mockup persistence', () => {
 		mod.enterMockAuth(
 			makeState({
 				token: 'mock-token',
-				refreshToken: 'mock-refresh',
 				projectId: 'mock-project-1',
 				projectName: 'Mock Project',
 			}),
@@ -261,7 +256,6 @@ describe('auth mockup persistence', () => {
 		expect(mod.isMockAuthActive()).toBe(false);
 		expect(get(mod.auth)).toMatchObject({
 			token: 'real-token',
-			refreshToken: 'real-refresh',
 			projectId: 'real-project',
 			projectName: 'Real Project',
 		});
@@ -277,7 +271,6 @@ describe('auth mockup persistence', () => {
 		mod.enterMockAuth(
 			makeState({
 				token: 'mock-token',
-				refreshToken: 'mock-refresh',
 				projectId: 'mock-project-1',
 				projectName: 'Mock Project',
 			}),
@@ -288,7 +281,6 @@ describe('auth mockup persistence', () => {
 
 		expect(get(mod.auth)).toMatchObject({
 			token: null,
-			refreshToken: null,
 			projectId: null,
 			projectName: null,
 			roles: [],

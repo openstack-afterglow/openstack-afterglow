@@ -564,20 +564,22 @@ afterglow.openstack.conf  ← OpenStack 자격증명 오버라이드 (선택)
 
 파일명 예시 처럼 알파벳순(`g` < `o`)으로 적용되며 뒤 파일이 앞 파일을 이깁니다.
 
-### 브라우저 세션의 7일 유지 선행 조건
+### 브라우저 세션의 sliding 7일·최대 30일 유지 선행 조건
 
-Source 기본 `[session] jwt_access_ttl=3600`, `jwt_refresh_ttl=604800`, `timeout_seconds=604800`은 access1시간·refresh 및 최초 로그인부터 최대7일입니다. Refresh·scope 전환은 원래 deadline을 연장하지 않습니다. 더 짧은 명시 정책은 유지하며 backend는 절대 수명을7일로 제한합니다. 기존 private TOML/환경의3600초 override는 새 기본값으로 자동 대체되지 않습니다.
+Source 기본 `[session] jwt_access_ttl=3600`, `jwt_refresh_ttl=604800`, `timeout_seconds=2592000`은 access 1시간, refresh 미사용 허용 7일, 최초 로그인부터 절대 최대 30일입니다. Refresh·scope 전환은 refresh 만료를 지금부터 다시 7일로 연장하지만 30일 절대 수명과 native 만료는 넘지 않습니다. 더 짧은 명시 정책은 유지하며 backend는 절대 수명을 30일로 제한합니다. 기존 private TOML/환경의 override(예: `timeout_seconds=604800` 또는 3600)는 새 기본값으로 자동 대체되지 않습니다.
 
-2026-10-31 사용자는 다음 배포에서 native 정책도 함께 적용하기로 승인했습니다. **현재 source 수정은 운영 적용 완료가 아닙니다.** Protected `/etc/kolla/config/afterglow/backend/afterglow.conf`의 관련 값만 조정하고 나머지 설정·비밀을 보존합니다.
+Refresh JWT는 HttpOnly `afterglow_refresh` cookie(Path `/api/v1/auth`, SameSite=Strict)로만 전달됩니다. Frontend와 API가 다른 site이면 cookie가 전송되지 않으므로 같은 host(포트만 다름) 또는 first-party reverse proxy를 사용하고 `cors_origins`에 frontend origin을 둡니다. HTTPS 운영(`AFTERGLOW_ENV=production` 또는 https `public_api_base`)에서는 Secure로 발급합니다. 이 변경을 배포한 직후 기존 브라우저 세션은 cookie가 없으므로 access 만료 시 한 번 재로그인합니다.
+
+2026-10-31 사용자는 native 7일 정책 동시 적용을 승인했습니다. 30일 native 정책은 별도 승인 대상입니다. **현재 source 수정은 운영 적용 완료가 아닙니다.** Protected `/etc/kolla/config/afterglow/backend/afterglow.conf`의 관련 값만 조정하고 나머지 설정·비밀을 보존합니다.
 
 ```toml
 [session]
-timeout_seconds = 604800
+timeout_seconds = 2592000
 jwt_access_ttl = 3600
 jwt_refresh_ttl = 604800
 ```
 
-Keystone token-auth exchange는 원래 `expires_at`을 보존하므로 native token이1일이면 Afterglow JWT만7일로 바꿔도1일 뒤 로그인이 끝납니다. Stock Kolla `/etc/kolla/globals.yml`의 지원 변수 `fernet_token_expiry: 604800`을 함께 반영해야 합니다. 이 설정은 다른 OpenStack native token에도 영향을 줍니다. 기존 `fernet_token_allow_expired_window`와 `fernet_key_rotation_interval`을 보존하면서 stock 계산 `max_active_keys = ceil((expiry + allow_expired_window) / rotation_interval) + 2`를 만족하는지 확인합니다. Expired window172800초·매일 회전이면11개,3일 회전이면5개입니다. `[token] expiration`만 직접 override하면 retention 계산 입력이 달라질 수 있으므로 이 방법을 쓰지 않습니다.
+Keystone token-auth exchange는 원래 `expires_at`을 보존하므로 native token이 1일이면 Afterglow JWT를 30일로 바꿔도 1일 뒤 로그인이 끝납니다. 30일 유지에는 Stock Kolla `/etc/kolla/globals.yml`의 지원 변수 `fernet_token_expiry: 2592000`을 함께 반영해야 합니다. 이 설정은 다른 OpenStack native token에도 영향을 줍니다. 기존 `fernet_token_allow_expired_window`와 `fernet_key_rotation_interval`을 보존하면서 stock 계산 `max_active_keys = ceil((expiry + allow_expired_window) / rotation_interval) + 2`를 만족하는지 확인합니다. Expired window 172800초에서 매일 회전이면 34개, 3일 회전이면 13개입니다. `[token] expiration`만 직접 override하면 retention 계산 입력이 달라질 수 있으므로 이 방법을 쓰지 않습니다.
 
 Native 설정·키 repository를 먼저 보존하고 controller 전체의 key retention·동기화와 실제 token 만료를 검증합니다. Key 재생성/삭제, 서명키 교체, 세션 flush는 하지 않습니다. 기존 token에는 수명이 소급 적용되지 않으므로 새 로그인으로 검증합니다. 짧은 정책으로 rollback해도 이미 발급된 native token 만료를 자동 축소하지 않으며 별도 회수 정책이 필요합니다. 표준 배포 절차·검증 게이트를 따르고 Keystone이 포함된 승인된 native rollout을 app-only tag 성공으로 대신하지 않습니다.
 

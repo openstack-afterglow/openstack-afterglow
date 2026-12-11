@@ -6,12 +6,12 @@ import type { LoginResponse } from '$lib/types/auth';
 
 const domains = [{ id: 'tenant-a', name: 'Tenant A' }, { id: 'tenant-b', name: 'Tenant B' }];
 const login: LoginResponse = {
-	token: 'access', refresh_token: 'refresh', user_id: 'user-1', username: 'alice',
+	token: 'access', user_id: 'user-1', username: 'alice',
 	project_id: '', project_name: '', expires_at: null,
 	domain_id: 'tenant-a', domain_name: 'Tenant A', identity_domain_id: 'tenant-a', identity_domain_name: 'Tenant A',
 	is_domain_manager: true, available_domains: [domains[0]], can_create_domain: false,
 };
-const bound = { domainId: 'tenant-a', identityDomainId: 'tenant-a', userId: 'user-1', roles: [], refreshToken: 'refresh', isSystemAdmin: false };
+const bound = { domainId: 'tenant-a', identityDomainId: 'tenant-a', userId: 'user-1', roles: [], isSystemAdmin: false };
 
 function current() {
 	clearAuth();

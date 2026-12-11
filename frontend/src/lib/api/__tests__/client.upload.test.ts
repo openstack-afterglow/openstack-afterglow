@@ -69,8 +69,8 @@ describe('authenticated progress upload recovery', () => {
 
 	it('recovers an XHR 401 with the original upload body and reports retried progress', async () => {
 		const { setAuth } = await import('$lib/stores/auth');
-		setAuth({ token: 'old-token', refreshToken: 'refresh-token', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1' });
-		mockFetch.mockResolvedValueOnce(jsonResponse({ token: 'new-token', refresh_token: 'new-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain' }));
+		setAuth({ token: 'old-token', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1' });
+		mockFetch.mockResolvedValueOnce(jsonResponse({ token: 'new-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain' }));
 		const { api } = await import('../client');
 		const form = new FormData();
 		form.append('file', new Blob(['data']), 'file.txt');
@@ -93,7 +93,7 @@ describe('authenticated progress upload recovery', () => {
 
 	it('aborts during refresh without sending a second PUT or cancelling session rotation', async () => {
 		const { setAuth } = await import('$lib/stores/auth');
-		setAuth({ token: 'old-token', refreshToken: 'refresh-token', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1' });
+		setAuth({ token: 'old-token', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1' });
 		const refreshResponse = Promise.withResolvers<Response>();
 		mockFetch.mockReturnValueOnce(refreshResponse.promise);
 		const { api, refreshSession } = await import('../client');
@@ -105,7 +105,7 @@ describe('authenticated progress upload recovery', () => {
 		const rotation = refreshSession();
 		abort();
 		await expect(promise).rejects.toMatchObject({ status: 0 });
-		refreshResponse.resolve(jsonResponse({ token: 'new-token', refresh_token: 'new-refresh', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain' }));
+		refreshResponse.resolve(jsonResponse({ token: 'new-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain' }));
 		await expect(rotation).resolves.toBe('new-token');
 		expect(lastXhr).toBe(rejectedXhr);
 	});
@@ -524,7 +524,7 @@ describe('explicit upload experience context', () => {
 		// Isolated auth/client modules must share the same collector instance in this regression.
 		const { auth, setAuth } = await import('$lib/stores/auth');
 		const { get } = await import('svelte/store');
-		setAuth({ token: 'upload-token', refreshToken: null, accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1', sessionId: 'upload-session' });
+		setAuth({ token: 'upload-token', accessExpiresAt: null, domainId: 'domain-1', identityDomainId: 'domain-1', sessionId: 'upload-session' });
 		const { api, getBaseUrl } = await import('../client');
 		const tracing = await import('$lib/utils/experience');
 		const collector = tracing.installExperienceCollector({ getOwner: () => get(auth), getRoute: () => '/dashboard', getBaseUrl, isEnabled: () => true, isSuppressed: () => false, subscribeOwner: callback => auth.subscribe(callback) });

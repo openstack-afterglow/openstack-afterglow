@@ -115,7 +115,6 @@ beforeEach(() => {
 	setVerifiedLumenActor({
 		token: 'token',
 		sessionId: 'chat-test-session',
-		refreshToken: null,
 		accessExpiresAt: null,
 		userId: 'user-1',
 		username: 'tester',

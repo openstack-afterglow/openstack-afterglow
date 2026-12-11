@@ -24,8 +24,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Cookies
 
+from app.api.identity.auth import REFRESH_COOKIE
 from app.config import get_settings
 
 # 환경변수는 루트 tests/conftest.py에서 설정됨
@@ -106,6 +107,7 @@ class IntegrationAuthSession:
     credentials: dict[str, str]
     label: str
     token_data: dict[str, Any] | None = None
+    _cookies: Cookies = field(default_factory=Cookies)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __repr__(self) -> str:
@@ -126,7 +128,7 @@ class IntegrationAuthSession:
             return RedactedMapping(self.token_data)
 
     async def _login_locked(self) -> None:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as ac:
             resp = await ac.post("/api/v1/auth/login", json=password_login_payload(self.credentials))
             assert resp.status_code == 200, f"{self.label} 로그인 실패 (HTTP {resp.status_code})"
             data = resp.json()
@@ -186,21 +188,19 @@ class IntegrationAuthSession:
                     scoped["user_id"],
                     scoped["identity_domain_id"],
                 )
+            self._cookies = ac.cookies
             self.token_data = data
 
     async def _refresh_locked(self) -> bool:
-        if not self.token_data or not self.token_data.get("refresh_token"):
+        if REFRESH_COOKIE not in self._cookies:
             return False
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            resp = await ac.post(
-                "/api/v1/auth/refresh",
-                json={"refresh_token": self.token_data["refresh_token"]},
-            )
-        if resp.status_code != 200:
-            return False
-
-        self.token_data = resp.json()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test", cookies=self._cookies) as ac:
+            resp = await ac.post("/api/v1/auth/refresh")
+            if resp.status_code != 200:
+                return False
+            self._cookies = ac.cookies
+            self.token_data = resp.json()
         return True
 
 

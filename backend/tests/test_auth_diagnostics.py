@@ -237,7 +237,8 @@ async def test_real_login_success_emits_stage_durations_and_server_correlation(d
             "personal-test-user-123",
         )
         assert payload["token"].count(".") == 2
-        assert payload["refresh_token"].count(".") == 2
+        assert payload["refresh_token"] is None
+        assert response.cookies["afterglow_refresh"].count(".") == 2
         _assert_no_store(response)
     assert any(call.kwargs == {"domain": "accounts"} for call in login_boundaries.account_users.call_args_list)
     assert all(call.kwargs.get("domain") == "accounts" for call in login_boundaries.account_users.call_args_list)
@@ -412,11 +413,10 @@ async def test_refresh_validation_uses_endpoint_operation_not_path_or_client_ids
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
             f"/api/v1/auth/refresh?credential={_QUERY_SECRET}",
-            json={"refresh_token": [_BODY_SECRET]},
-            headers=_request_headers(),
+            headers={**_request_headers(), "Cookie": f"afterglow_refresh={_BODY_SECRET}"},
         )
-    assert response.status_code == 422
-    assert response.json() == {"detail": "Invalid authentication input"}
+    assert response.status_code == 401
+    assert response.json() == {"detail": "유효하지 않은 refresh 토큰"}
     _assert_no_store(response)
     for output in outputs():
         rows = _diagnostics(_events(output))
@@ -601,7 +601,8 @@ async def test_federated_login_correlates_sibling_stages_and_handled_policy_fail
             "personal-test-user-123",
         )
         assert payload["token"].count(".") == 2
-        claims = auth.jwt_service.verify_refresh(payload["refresh_token"])
+        assert payload["refresh_token"] is None
+        claims = auth.jwt_service.verify_refresh(response.cookies["afterglow_refresh"])
         session = await auth.session_store.get_session(claims["jti"])
         assert session["auth_method"] == "federated"
         assert session["provider_domain_id"] == "default" and session["identity_domain_id"] == "accounts"

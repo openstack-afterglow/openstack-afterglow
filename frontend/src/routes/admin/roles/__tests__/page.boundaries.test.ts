@@ -8,7 +8,7 @@ import type { ManagedRole } from '$lib/components/admin/roles/types';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError: class ApiError extends Error {} }));
 vi.mock('$lib/stores/auth', () => ({
-	auth: writable<AuthState>({ token: null, refreshToken: null, accessExpiresAt: null, userId: null, username: null,
+	auth: writable<AuthState>({ token: null, accessExpiresAt: null, userId: null, username: null,
 		projectId: null, projectName: null, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false }),
 	authReady: writable(true), projectSwitching: writable(false)
 }));
@@ -21,7 +21,7 @@ import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { t as commonT } from '$lib/i18n/ns/common';
 import { t as identityT } from '$lib/i18n/ns/admin-identity';
 
-const admin: AuthState = { token: 'admin-token', refreshToken: null, accessExpiresAt: null, userId: 'admin', username: 'admin',
+const admin: AuthState = { token: 'admin-token', accessExpiresAt: null, userId: 'admin', username: 'admin',
 	projectId: 'project-a', projectName: 'A', availableProjects: [], roles: ['admin'], isSystemAdmin: true, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false };
 function role(id: string, changes: Partial<ManagedRole> = {}): ManagedRole {
 	return { id, name: id, description: '', domain_id: null, protected: false, system_only: false,

@@ -1,6 +1,5 @@
 export interface SessionRefreshState {
 	token: string | null;
-	refreshToken: string | null;
 	accessExpiresAt: number | null;
 	isMock: boolean;
 	isLoggingOut: boolean;
@@ -29,7 +28,6 @@ export function startSessionRefreshLifecycle({
 			session.isMock ||
 			session.isLoggingOut ||
 			!session.token ||
-			!session.refreshToken ||
 			session.accessExpiresAt == null ||
 			session.accessExpiresAt > Math.floor(Date.now() / 1000) + REFRESH_LEEWAY_SECONDS
 		) {

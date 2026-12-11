@@ -62,7 +62,7 @@ function clearLocalCredentials(mock: boolean, broadcast: boolean): boolean {
 		attempt(() => localStorage.removeItem(AUTH_STORAGE_KEY));
 		attempt(() => {
 			const secure = location.protocol === 'https:' ? '; Secure' : '';
-			document.cookie = `afterglow_session=; path=/; SameSite=Strict${secure}; max-age=0`;
+			document.cookie = `afterglow_session=; path=/; SameSite=Lax${secure}; max-age=0`;
 			if (get(auth).token || sessionStorage.getItem(AUTH_STORAGE_KEY) || localStorage.getItem(AUTH_STORAGE_KEY)
 				|| document.cookie.split(';').some(cookie => cookie.trim().startsWith('afterglow_session='))) confirmed = false;
 		});
@@ -149,7 +149,7 @@ function beginLogout(all: boolean, navigate: boolean, broadcast = true, experien
 /**
  * Explicit actions always show the logout page before awaiting any cleanup.
  * `broadcast: false` is for automatic sign-out (authentication service unreachable):
- * each tab owns its refresh session and reaches its own limit, so other tabs are not signed out.
+ * the tab that reached its own failure limit signs out locally; other tabs keep the shared session.
  */
 export function startLogout({ all = false, broadcast = true, experience }: { all?: boolean; broadcast?: boolean; experience?: ExperienceContext } = {}): Promise<void> {
 	if (inFlight) return inFlight;

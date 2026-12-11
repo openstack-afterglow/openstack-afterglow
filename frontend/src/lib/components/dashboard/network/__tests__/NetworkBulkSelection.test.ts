@@ -179,7 +179,6 @@ describe('network bulk selection controls', () => {
   it('renders load balancer route selection controls and excludes protected resources', async () => {
     auth.set({
       token: 'token',
-      refreshToken: null,
       accessExpiresAt: null,
       userId: 'user',
       username: 'user',
@@ -208,7 +207,7 @@ describe('network bulk selection controls', () => {
     await fireEvent.click(screen.getByRole('button', { name: statusFilter }));
     await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
     await fireEvent.keyDown(screen.getByRole('dialog', { name: statusFilter }), { key: 'Escape' });
-    auth.update(state => ({ ...state, token: 'rotated-token', refreshToken: 'rotated-refresh' }));
+    auth.update(state => ({ ...state, token: 'rotated-token' }));
     await tick();
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('^drover-k3s$');
     expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: tn('network.labels.name'), direction: tc('table.ascending') }) })).toBeTruthy();
@@ -230,7 +229,6 @@ describe('network bulk selection controls', () => {
     });
     auth.set({
       token: 'token',
-      refreshToken: null,
       accessExpiresAt: null,
       userId: 'user',
       username: 'user',

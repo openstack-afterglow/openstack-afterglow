@@ -37,7 +37,7 @@ const home = { id: 'home', name: 'Home' };
 const team = { id: 'team', name: 'Team' };
 const createdDomain = { id: 'created', name: 'Created', description: '', enabled: true, default_project_id: 'created-default' };
 const switchResponse: SessionTokenResponse = {
-	token: 'team-token', refresh_token: 'team-refresh', user_id: 'alice', username: 'alice',
+	token: 'team-token', user_id: 'alice', username: 'alice',
 	identity_domain_id: home.id, identity_domain_name: home.name,
 	domain_id: team.id, domain_name: team.name, available_domains: [home, team], can_create_domain: true,
 	project_id: 'team-project', project_name: 'Team project', expires_at: null, is_domain_manager: true,
@@ -51,7 +51,7 @@ function browse(domains = [home, team]) {
 
 beforeEach(() => {
 	vi.resetAllMocks(); initLocale('en'); localStorage.clear(); sessionStorage.clear(); clearAuth(); logoutInProgress.set(false); projectSwitching.set(false);
-	setLoginAuth({ token: 'home-token', refreshToken: 'home-refresh', userId: 'alice', username: 'alice', identityDomainId: home.id, identityDomainName: home.name, domainId: home.id, domainName: home.name, projectId: null, availableDomains: [home], canCreateDomain: true, federated: true, isDomainManager: false });
+	setLoginAuth({ token: 'home-token', userId: 'alice', username: 'alice', identityDomainId: home.id, identityDomainName: home.name, domainId: home.id, domainName: home.name, projectId: null, availableDomains: [home], canCreateDomain: true, federated: true, isDomainManager: false });
 	expect(acceptAuthVerification(getAuthVerificationEpoch(), {})).toBe(true);
 	browse(); mocks.post.mockResolvedValue(switchResponse); mocks.goto.mockResolvedValue(undefined); mocks.close.mockResolvedValue(undefined);
 	experience.applied.mockResolvedValue(undefined);
@@ -73,7 +73,7 @@ async function openCreateDomain() {
 
 function startHomeSession() {
 	// Exercise the real fresh-login mapping and readiness boundary, not a copied session shape.
-	setLoginAuth(loginAuthState({ ...switchResponse, token: 'home-token', refresh_token: 'home-refresh',
+	setLoginAuth(loginAuthState({ ...switchResponse, token: 'home-token',
 		domain_id: home.id, domain_name: home.name, project_id: 'home-project', project_name: 'Home project',
 		is_domain_manager: false }, { federated: true }).state);
 }

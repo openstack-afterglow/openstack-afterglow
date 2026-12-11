@@ -175,7 +175,8 @@ async def test_fresh_login_uses_personal_project_not_organization_preference(nat
     assert body["can_write"] is True and body["is_domain_manager"] is False
     assert native.user_rows["ordinary"].default_project_id == "work-a"
     assert jwt_service.verify_access(body["token"])["project_id"] == primary["id"]
-    claims = jwt_service.verify_refresh(body["refresh_token"])
+    assert body["refresh_token"] is None
+    claims = jwt_service.verify_refresh(response.cookies["afterglow_refresh"])
     stored = await session_store.get_session(claims["jti"])
     assert (stored["domain_id"], stored["identity_domain_id"], stored["project_id"]) == (
         "personal",
@@ -271,7 +272,8 @@ async def test_personal_landing_keeps_legacy_home_and_provider_origin_distinct(n
         primary["id"],
     )
     assert native.user_rows["ordinary"].default_project_id == "work-a"
-    claims = jwt_service.verify_refresh(body["refresh_token"])
+    assert body["refresh_token"] is None
+    claims = jwt_service.verify_refresh(response.cookies["afterglow_refresh"])
     stored = await session_store.get_session(claims["jti"])
     assert (stored["domain_id"], stored["identity_domain_id"]) == ("personal", "tenant-b")
     assert stored["provider_domain_id"] == "tenant-a"
@@ -490,7 +492,7 @@ async def test_exact_personal_landing_does_not_enumerate_native_memberships(nati
     primary = response.json()["project_id"]
     assert any(kind == "token" and project == primary for kind, project in native.exchanges)
     native.roles.revoke("member", user="ordinary", project=primary)
-    refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": response.json()["refresh_token"]})
+    refreshed = await client.post("/api/v1/auth/refresh")
     # Revoking the only Personal membership removes working-domain authority
     # before project scope fallback is considered (unlike an organization that
     # still has its independent Default membership).

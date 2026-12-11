@@ -19,7 +19,7 @@ describe('ChatSettings', () => {
 	beforeEach(() => {
 		mocks.get.mockReset();
 		auth.set({
-			token: 'browser-token', refreshToken: null, accessExpiresAt: null,
+			token: 'browser-token', accessExpiresAt: null,
 			userId: 'user-1', username: 'tester', projectId: 'project-1', projectName: 'Project',
 			availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false
 		});
@@ -99,7 +99,7 @@ describe('ChatSettings usage views', () => {
 	});
 	function actor(isDomainManager: boolean) {
 		setVerifiedLumenActor({
-			token: 'browser-token', refreshToken: null, accessExpiresAt: null,
+			token: 'browser-token', accessExpiresAt: null,
 			userId: 'user-1', username: 'tester', projectId: 'project-1', projectName: 'Project',
 			availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager
 		});

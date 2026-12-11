@@ -21,7 +21,7 @@ beforeEach(async () => {
 	mocks.post.mockResolvedValue({ message: 'Logged out' }); mocks.begin.mockResolvedValue(null);
 	// Each case exercises a new module lifetime; static imports would retain the completed single-flight.
 	authModule = await import('$lib/stores/auth');
-	authModule.setLoginAuth({ token: 'access-old', refreshToken: 'refresh-old', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
+	authModule.setLoginAuth({ token: 'access-old', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
 	workflow = await import('./logout');
 });
 afterEach(() => { authModule.clearAuth(); authModule.logoutInProgress.set(false); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -32,21 +32,23 @@ describe('visible logout workflow', () => {
 		const request = Promise.withResolvers<unknown>();
 		mocks.begin.mockReturnValue(refresh.promise); mocks.post.mockReturnValue(request.promise);
 		const logout = workflow.startLogout();
+		const writeCookie = vi.spyOn(document, 'cookie', 'set');
 		expect(get(authModule.logoutInProgress)).toBe(true);
 		expect(mocks.begin).toHaveBeenCalledOnce();
 		expect(mocks.goto).toHaveBeenCalledExactlyOnceWith('/logout', { replaceState: true });
 		expect(mocks.close).not.toHaveBeenCalled(); expect(mocks.post).not.toHaveBeenCalled();
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'running', shell: 'pending', server: 'pending', local: 'pending' });
 		await vi.waitFor(() => expect(get(workflow.logoutProgress)).toMatchObject({ shell: 'done', server: 'active', local: 'pending' }));
-		expect(get(authModule.auth).refreshToken).toBe('refresh-old');
-		authModule.setAuth({ token: 'access-fresh', refreshToken: 'refresh-fresh' }); refresh.resolve('access-fresh');
+		expect(get(authModule.auth).token).toBe('access-old');
+		authModule.setAuth({ token: 'access-fresh' }); refresh.resolve('access-fresh');
 		await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/v1/auth/logout', {}, 'access-fresh', 'project', { suppressAuthRedirect: true }));
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'running', server: 'active', local: 'pending' });
-		expect(get(authModule.auth).refreshToken).toBe('refresh-fresh');
+		expect(get(authModule.auth).token).toBe('access-fresh');
 		request.resolve({ message: 'Logged out' }); await logout;
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', shell: 'done', server: 'done', local: 'done', serverNotRequired: false });
-		expect(get(authModule.auth)).toMatchObject({ token: null, refreshToken: null });
+		expect(get(authModule.auth)).toMatchObject({ token: null });
 		expect(sessionStorage.getItem(authModule.AUTH_STORAGE_KEY)).toBeNull();
+		expect(writeCookie).toHaveBeenCalledWith('afterglow_session=; path=/; SameSite=Lax; max-age=0');
 		expect(document.cookie).not.toContain('afterglow_session=');
 		expect(mocks.goto).toHaveBeenCalledOnce(); expect(mocks.end).toHaveBeenCalledOnce();
 		expect(get(authModule.logoutInProgress)).toBe(false);
@@ -65,12 +67,12 @@ describe('visible logout workflow', () => {
 		expect(mocks.post.mock.calls[0][0]).toBe('/api/v1/auth/logout');
 	});
 
-	it('retains the server failure and still clears access, refresh and persisted credentials', async () => {
+	it('retains the server failure and still clears the local session', async () => {
 		mocks.post.mockRejectedValue(new Error('Network unavailable'));
 		await workflow.startLogout({ all: true });
 		expect(mocks.post.mock.calls[0][0]).toBe('/api/v1/auth/logout-all');
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', all: true, server: 'warning', local: 'done' });
-		expect(get(authModule.auth)).toMatchObject({ token: null, refreshToken: null });
+		expect(get(authModule.auth)).toMatchObject({ token: null });
 		expect(sessionStorage.getItem(authModule.AUTH_STORAGE_KEY)).toBeNull();
 		expect(mocks.goto.mock.calls.map(call => call[0])).toEqual(['/logout']);
 	});
@@ -81,7 +83,7 @@ describe('visible logout workflow', () => {
 		refresh.reject(new Error('Refresh timed out')); await logout;
 		expect(mocks.post.mock.calls[0][2]).toBe('access-old');
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', server: 'done', local: 'done' });
-		expect(get(authModule.auth).refreshToken).toBeNull();
+		expect(get(authModule.auth).token).toBeNull();
 	});
 
 	it('does not claim server revocation for direct access without a token', async () => {
@@ -103,10 +105,10 @@ describe('visible logout workflow', () => {
 		const refresh = Promise.withResolvers<string | null>(); mocks.begin.mockReturnValue(refresh.promise);
 		const logout = workflow.startLogout();
 		await vi.waitFor(() => expect(get(workflow.logoutProgress).server).toBe('active'));
-		authModule.setLoginAuth({ token: 'access-bob', refreshToken: 'refresh-bob', userId: 'bob', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
+		authModule.setLoginAuth({ token: 'access-bob', userId: 'bob', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
 		refresh.resolve(null); await logout;
 		expect(mocks.post).not.toHaveBeenCalled();
-		expect(get(authModule.auth)).toMatchObject({ token: 'access-bob', refreshToken: 'refresh-bob' });
+		expect(get(authModule.auth)).toMatchObject({ token: 'access-bob' });
 		expect(JSON.parse(sessionStorage.getItem(authModule.AUTH_STORAGE_KEY)!)).toMatchObject({ token: 'access-bob' });
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', server: 'warning', local: 'warning' });
 	});
@@ -116,10 +118,10 @@ describe('visible logout workflow', () => {
 		const logout = workflow.startLogout();
 		await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledOnce());
 		const old = get(authModule.auth);
-		authModule.setLoginAuth({ ...old, token: 'new-login', refreshToken: 'new-refresh' });
+		authModule.setLoginAuth({ ...old, token: 'new-login' });
 		expect(get(authModule.auth).sessionId).not.toBe(old.sessionId);
 		request.resolve({}); await logout;
-		expect(get(authModule.auth)).toMatchObject({ token: 'new-login', refreshToken: 'new-refresh' });
+		expect(get(authModule.auth)).toMatchObject({ token: 'new-login' });
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', server: 'done', local: 'warning' });
 	});
 
@@ -128,19 +130,19 @@ describe('visible logout workflow', () => {
 		const calls = mocks.post.mock.calls.length;
 		await workflow.ensureLogoutStarted();
 		expect(mocks.post.mock.calls.length).toBe(calls);
-		authModule.setLoginAuth({ token: 'later-access', refreshToken: 'later-refresh', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
+		authModule.setLoginAuth({ token: 'later-access', userId: 'alice', identityDomainId: 'home', domainId: 'team', projectId: 'project' });
 		await workflow.ensureLogoutStarted();
 		expect(mocks.post.mock.calls.at(-1)?.[2]).toBe('later-access');
-		expect(get(authModule.auth)).toMatchObject({ token: null, refreshToken: null });
+		expect(get(authModule.auth)).toMatchObject({ token: null });
 	});
 
 	it('exits tutorial auth without revoking or erasing the separate restored real login', async () => {
 		const real = get(authModule.auth);
-		authModule.enterMockAuth({ ...real, token: 'mock-token', refreshToken: 'mock-refresh', sessionId: 'tutorial' }, 'on');
+		authModule.enterMockAuth({ ...real, token: 'mock-token', sessionId: 'tutorial' }, 'on');
 		await workflow.startLogout();
 		expect(mocks.post).not.toHaveBeenCalled();
 		expect(authModule.isMockAuthActive()).toBe(false);
-		expect(get(authModule.auth)).toMatchObject({ token: real.token, refreshToken: real.refreshToken, sessionId: real.sessionId });
+		expect(get(authModule.auth)).toMatchObject({ token: real.token, sessionId: real.sessionId });
 		expect(sessionStorage.getItem('afterglow_mock_auth')).toBeNull();
 		expect(sessionStorage.getItem('afterglow_mockup_profile')).toBeNull();
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', serverNotRequired: true, local: 'done', loginHref: '/login?tutorial=off' });

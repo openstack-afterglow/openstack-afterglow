@@ -11,7 +11,7 @@ vi.mock('$lib/api/client', async () => ({
 }));
 
 const login: LoginResponse = {
-	token: 'same-token', refresh_token: 'refresh', user_id: 'alice', username: 'Alice',
+	token: 'same-token', user_id: 'alice', username: 'Alice',
 	project_id: 'project-a', project_name: 'Project A', expires_at: '2099-01-01T00:00:00Z',
 	identity_domain_id: 'home', identity_domain_name: 'Home', domain_id: 'home', domain_name: 'Home',
 	available_domains: [{ id: 'home', name: 'Home' }], roles: ['reader'],
@@ -103,7 +103,7 @@ describe('root authentication readiness transitions', () => {
 		render(Consumer); await flush();
 		const draft = screen.getByRole('textbox', { name: 'Unsubmitted draft' }) as HTMLInputElement;
 		draft.value = 'Keep this unsent work';
-		store.setAuth(mapping.refreshAuthState({ ...login, token: 'rotated', refresh_token: 'rotated-refresh' }, get(store.auth)));
+		store.setAuth(mapping.refreshAuthState({ ...login, token: 'rotated' }, get(store.auth)));
 		await flush();
 		expect(screen.getByRole('status').textContent).toContain('/dashboard');
 		expect(screen.getByRole('textbox', { name: 'Unsubmitted draft' })).toBe(draft);
@@ -207,7 +207,7 @@ describe('root authentication readiness transitions', () => {
 	});
 
 	it.each(['roles', 'can_write', 'is_system_admin', 'is_domain_manager', 'can_create_domain', 'available_domains',
-		'project_id', 'project_name', 'username', 'domain_name', 'refresh_token', 'expires_at', 'auth_method'] as const)(
+		'project_id', 'project_name', 'username', 'domain_name', 'expires_at', 'auth_method'] as const)(
 		'verifies a compatibility refresh missing %s before granting verified continuation', async field => {
 			const { store, mapping, Consumer, render } = await modules();
 			store.setLoginAuth(mapping.loginAuthState(login, { federated: false }).state);

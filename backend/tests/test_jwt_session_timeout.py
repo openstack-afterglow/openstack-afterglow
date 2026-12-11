@@ -133,10 +133,10 @@ class TestJwtSessionTimeout:
             headers = {"Authorization": f"Bearer {credentials['token']}"}
             assert (await ac.get("/api/v1/auth/me", headers=headers)).status_code == 200
 
-            jti = await _expire_session(_fake_redis_global, credentials["refresh_token"])
+            jti = await _expire_session(_fake_redis_global, login.cookies["afterglow_refresh"])
             first = await ac.get("/api/v1/auth/me", headers=headers)
             retry = await ac.get("/api/v1/auth/me", headers=headers)
-            refresh = await ac.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]})
+            refresh = await ac.post("/api/v1/auth/refresh")
 
         assert [first.status_code, retry.status_code, refresh.status_code] == [401, 401, 401]
         assert await session_store.get_session(jti) is None
@@ -155,10 +155,10 @@ class TestJwtSessionTimeout:
             )
             assert login.status_code == 200
             credentials = login.json()
-            jti = await _expire_session(_fake_redis_global, credentials["refresh_token"])
+            jti = await _expire_session(_fake_redis_global, login.cookies["afterglow_refresh"])
 
-            first = await ac.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]})
-            retry = await ac.post("/api/v1/auth/refresh", json={"refresh_token": credentials["refresh_token"]})
+            first = await ac.post("/api/v1/auth/refresh")
+            retry = await ac.post("/api/v1/auth/refresh")
             me = await ac.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {credentials['token']}"})
 
         assert [first.status_code, retry.status_code, me.status_code] == [401, 401, 401]

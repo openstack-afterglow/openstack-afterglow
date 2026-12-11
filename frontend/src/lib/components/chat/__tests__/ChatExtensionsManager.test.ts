@@ -42,7 +42,6 @@ describe('ChatExtensionsManager MCP OAuth', () => {
 		vi.clearAllMocks();
 		setVerifiedLumenActor({
 			token: 'token',
-			refreshToken: null,
 			accessExpiresAt: null,
 			userId: 'user-1',
 			username: 'tester',

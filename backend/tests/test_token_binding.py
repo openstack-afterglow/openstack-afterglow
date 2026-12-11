@@ -558,6 +558,6 @@ async def test_refresh_blocked_for_blacklisted_session(client):
     refresh_str, r_jti, _ = jwt_service.sign_refresh("user1")
     blacklisted = _make_sess(blacklisted=True)
     with patch("app.api.identity.auth.session_store.get_session", AsyncMock(return_value=blacklisted)):
-        resp = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_str})
+        resp = await client.post("/api/v1/auth/refresh", headers={"Cookie": f"afterglow_refresh={refresh_str}"})
     assert resp.status_code == 401
     assert "차단" in resp.json()["detail"]

@@ -26,7 +26,7 @@ const result = (request?: DecisionModule.DecisionRequest): DecisionModule.Decisi
 	usage: { input_tokens: 20, input_tokens_details: { cached_tokens: 5, cache_write_tokens: 2 }, output_tokens: 3, output_tokens_details: { reasoning_tokens: 1 }, total_tokens: 23 },
 	cost_usd: 0.0000016, credited_cost: 0.000002, usage_log_id: '00000000-0000-4000-8000-000000000009'
 });
-const user = (projectId = 'project-1') => ({ token: 'token', refreshToken: null, accessExpiresAt: null, sessionId: 'session', userId: 'owner', username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
+const user = (projectId = 'project-1') => ({ token: 'token', accessExpiresAt: null, sessionId: 'session', userId: 'owner', username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
 const run = () => screen.getByRole('button', { name: t('decisions.run') });
 const questionAt = (index = 0) => screen.getAllByTestId('decision-question')[index];
 const chooseProvider = (id: number) => fireEvent.change(screen.getByRole('combobox', { name: studioT('modelPicker.providers') }), { target: { value: String(id) } });

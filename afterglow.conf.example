@@ -394,12 +394,12 @@ ttl_admin_overview = 60      # admin 토폴로지, 하이퍼바이저 (60초)
 ttl_auth_token = 60          # Keystone 토큰 검증 결과 (60초)
 
 [session]
-# 최초 로그인부터의 절대 세션 수명 (기본·최대 7일). refresh·프로젝트 전환으로 연장하지 않습니다.
+# 최초 로그인부터의 절대 세션 수명 (기본·최대 30일). refresh가 이 상한을 넘겨 연장하지 않습니다.
 # Native Keystone 증명의 만료/회수와 명시한 더 짧은 운영자 정책도 계속 적용됩니다.
-timeout_seconds = 604800
+timeout_seconds = 2592000
 # JWT access/refresh 토큰 수명 (초)
 jwt_access_ttl = 3600     # access 토큰 (기본 1시간)
-jwt_refresh_ttl = 604800  # refresh 토큰 (기본 7일)
+jwt_refresh_ttl = 604800  # refresh 미사용 허용 기간 (기본 7일). 사용할 때마다 다시 7일로 연장
 # 토큰 출처 IP/기기 바인딩 검사 모드
 #   off    — 검사 없음
 #   log    — 불일치 로깅만, 차단 없음

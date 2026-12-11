@@ -205,7 +205,7 @@ cache:
 # [session]
 # -----------------------------------------------------------------------------
 session:
-  timeoutSeconds: 604800
+  timeoutSeconds: 2592000
   warningBeforeSeconds: 300
   jwtAccessTtl: 3600
   jwtRefreshTtl: 604800

@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -35,7 +35,7 @@ from app.services import (
 )
 from app.services import activity as activity_svc
 from app.services.cache import cached_call, ttl_fast, ttl_normal, ttl_static
-from app.services.domain_auth import DomainAuthError, domain_auth_error_response
+from app.services.domain_auth import DomainAuthError, cookie_secure, domain_auth_error_response
 from app.services.domain_scope import (
     assert_domain_resource,
     assert_project_domain,
@@ -59,8 +59,30 @@ class GroupInfo(BaseModel):
     domain_id: str | None = None
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str = Field(..., min_length=1)
+# The rotating refresh JWT lives only in this HttpOnly cookie; response bodies never carry it.
+REFRESH_COOKIE = "afterglow_refresh"
+REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+
+def publish_refresh_cookie(response: Response, token: TokenResponse) -> TokenResponse:
+    """Store the issued refresh JWT in the browser's cookie jar and strip it from the body."""
+    claims = jwt_service.verify_refresh(token.refresh_token)
+    response.set_cookie(
+        key=REFRESH_COOKIE,
+        value=token.refresh_token,
+        max_age=max(int(claims["exp"] - datetime.now(UTC).timestamp()), 1),
+        httponly=True,
+        secure=cookie_secure(),
+        samesite="strict",
+        path=REFRESH_COOKIE_PATH,
+    )
+    return token.model_copy(update={"refresh_token": None})
+
+
+def clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=REFRESH_COOKIE, path=REFRESH_COOKIE_PATH, httponly=True, secure=cookie_secure(), samesite="strict"
+    )
 
 
 class ProjectScopeRequest(BaseModel):
@@ -196,9 +218,9 @@ async def _build_token_response(
                 await asyncio.to_thread(assert_project_domain, domain_id, project_id)
         can_write = has_project_write_permission({"project_id": project_id, "roles": roles, "is_system_admin": False})
         now = datetime.now(UTC).timestamp()
+        # Each issue slides the refresh window by jwt_refresh_ttl, bounded by the
+        # original login's absolute lifetime and the native token's own expiry.
         deadline = int((now if started_at is None else started_at) + get_settings().session_timeout_seconds)
-        if previous_refresh_exp is not None:
-            deadline = min(deadline, previous_refresh_exp)
         if native_expires_at:
             try:
                 native_expiry = datetime.fromisoformat(native_expires_at)
@@ -543,17 +565,19 @@ async def _prewarm_dashboard(token: str, project_id: str):
 
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("10/minute")
-async def login(request: Request, req: LoginRequest, background_tasks: BackgroundTasks):
+async def login(request: Request, req: LoginRequest, background_tasks: BackgroundTasks, response: Response):
     async with NativeOperation() as operation:
-        return await _login(request, req, background_tasks, operation)
+        return publish_refresh_cookie(response, await _login(request, req, background_tasks, operation))
 
 
 @router.post("/personal-project/recovery", response_model=TokenResponse)
 @limiter.limit("10/minute")
-async def recover_personal_project(request: Request, req: LoginRequest, background_tasks: BackgroundTasks):
+async def recover_personal_project(
+    request: Request, req: LoginRequest, background_tasks: BackgroundTasks, response: Response
+):
     """Fresh password/subject proof precedes safe resume; unknown calls stay fenced."""
     async with NativeOperation() as operation:
-        return await _login(request, req, background_tasks, operation)
+        return publish_refresh_cookie(response, await _login(request, req, background_tasks, operation))
 
 
 async def _login(request: Request, req: LoginRequest, background_tasks: BackgroundTasks, operation: NativeOperation):
@@ -678,7 +702,7 @@ async def me(token_info: dict = Depends(get_token_info)):
 
 
 @router.post("/logout")
-async def logout(token_info: dict = Depends(get_token_info)):
+async def logout(response: Response, token_info: dict = Depends(get_token_info)):
     """Delete the refresh session, then revoke its Keystone token when one exists."""
     token = token_info["token"]
     pid = token_info.get("project_id") or "noscope"
@@ -715,6 +739,7 @@ async def logout(token_info: dict = Depends(get_token_info)):
                 status_code=503, detail="인증 토큰 폐기를 확인할 수 없습니다. 다시 로그인해 주세요."
             ) from exc
     await invalidate_token_cache(token, pid)
+    clear_refresh_cookie(response)
     if shell_cleanup_pending:
         raise HTTPException(
             status_code=503, detail="Cloud Shell 자격 증명 폐기가 대기 중입니다. 세션은 종료되었습니다."
@@ -724,14 +749,15 @@ async def logout(token_info: dict = Depends(get_token_info)):
 
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit("30/minute")
-async def refresh_token(request: Request, req: RefreshRequest):
+async def refresh_token(request: Request, response: Response):
+    credential = request.cookies.get(REFRESH_COOKIE, "")
+    if not credential:
+        raise HTTPException(status_code=401, detail="유효하지 않은 refresh 토큰")
     async with NativeOperation() as operation:
-        return await _refresh_token(request, req, operation=operation)
+        return publish_refresh_cookie(response, await _refresh_token(request, credential, operation=operation))
 
 
-async def _refresh_token(
-    request: Request, req: RefreshRequest, *, operation: NativeOperation, replay_only: bool = False
-):
+async def _refresh_token(request: Request, credential: str, *, operation: NativeOperation, replay_only: bool = False):
     """refresh JWT로 새 access JWT + refresh JWT 발급 (토큰 회전).
 
     기존 JTI는 즉시 삭제하지만 30초 동안 새 세션의 수명·출처 검증을 통과하면
@@ -740,7 +766,7 @@ async def _refresh_token(
     import jwt
 
     try:
-        r_payload = jwt_service.verify_refresh(req.refresh_token)
+        r_payload = jwt_service.verify_refresh(credential)
     except Exception as exc:
         if not isinstance(exc, jwt.ExpiredSignatureError):
             _logger.warning("Refresh JWT rejected: %s", type(exc).__name__)
@@ -772,7 +798,6 @@ async def _refresh_token(
                         or new_payload["jti"] != replay.get("new_jti")
                         or new_payload.get("sub") != r_payload.get("sub")
                         or new_payload["exp"] != expected["exp"]
-                        or new_payload["exp"] > r_payload["exp"]
                         or access_payload.get("sub") != r_payload.get("sub")
                         or access_payload.get("rjti") != new_payload["jti"]
                         or access_payload.get("project_id") != expected["project_id"]
@@ -833,7 +858,7 @@ async def _refresh_token(
         if exc.status_code == 401 and sess.get("started_at") is None and replay_response is None and not replay_only:
             # A legacy record may have been consumed while its one-time start
             # migration was queued. Resolve only the winner's validated receipt.
-            return await _refresh_token(request, req, operation=operation, replay_only=True)
+            return await _refresh_token(request, credential, operation=operation, replay_only=True)
         raise
 
     # A refresh credential must obey the same origin policy as access requests.
@@ -996,7 +1021,7 @@ async def _refresh_token(
         if exc.status_code == 401 and not replay_only:
             # A concurrent request may have won the CAS after our initial read.
             # Resolve only its receipt, never issue a second session.
-            return await _refresh_token(request, req, operation=operation, replay_only=True)
+            return await _refresh_token(request, credential, operation=operation, replay_only=True)
         raise
     except Exception as exc:
         raise HTTPException(
@@ -1005,9 +1030,9 @@ async def _refresh_token(
 
 
 @router.post("/token/project", response_model=TokenResponse)
-async def scope_project(req: ProjectScopeRequest, token_info: dict = Depends(get_token_info)):
+async def scope_project(req: ProjectScopeRequest, response: Response, token_info: dict = Depends(get_token_info)):
     async with NativeOperation() as operation:
-        return await _scope_project(req, token_info, operation=operation)
+        return publish_refresh_cookie(response, await _scope_project(req, token_info, operation=operation))
 
 
 async def _scope_project(req: ProjectScopeRequest, token_info: dict, *, operation: NativeOperation):
@@ -1390,18 +1415,20 @@ async def _switch_working_domain(
 
 
 @router.post("/token/domain", response_model=TokenResponse)
-async def scope_domain(req: DomainScopeRequest, token_info: dict = Depends(get_token_info)):
-    return await _scope_working_domain(req.domain_id, token_info)
+async def scope_domain(req: DomainScopeRequest, response: Response, token_info: dict = Depends(get_token_info)):
+    return publish_refresh_cookie(response, await _scope_working_domain(req.domain_id, token_info))
 
 
 @router.post("/token/workspace", response_model=TokenResponse)
-async def scope_workspace(req: WorkspaceScopeRequest, token_info: dict = Depends(get_token_info)):
+async def scope_workspace(req: WorkspaceScopeRequest, response: Response, token_info: dict = Depends(get_token_info)):
     """Commit one exact domain/project pair without publishing an intermediate session."""
-    return await _scope_working_domain(req.domain_id, token_info, project_id=req.project_id)
+    return publish_refresh_cookie(
+        response, await _scope_working_domain(req.domain_id, token_info, project_id=req.project_id)
+    )
 
 
 @router.post("/logout-all")
-async def logout_all(token_info: dict = Depends(get_token_info)):
+async def logout_all(response: Response, token_info: dict = Depends(get_token_info)):
     """현재 사용자의 모든 세션을 폐기 (Keystone 직접 폐기 포함).
 
     federated 사용자 포함 — 패스워드 여부와 무관하게 세션은 항상 폐기 가능.
@@ -1411,6 +1438,7 @@ async def logout_all(token_info: dict = Depends(get_token_info)):
     count = await session_store.revoke_user_sessions(user_id, revoke_keystone=True)
     # 현재 Keystone 토큰 검증 캐시도 즉시 무효화
     await invalidate_token_cache(token_info["token"], token_info.get("project_id"))
+    clear_refresh_cookie(response)
     return {"message": "모든 세션이 폐기되었습니다.", "revoked_count": count}
 
 

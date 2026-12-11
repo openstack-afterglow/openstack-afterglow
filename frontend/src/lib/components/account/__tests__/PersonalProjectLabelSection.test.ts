@@ -20,7 +20,7 @@ const original = { project_id: 'project', display_name: nativeName, native_name:
 const renamed = { ...original, display_name: 'My research' };
 function fixture(): AuthState {
 	return {
-		token: 'token', refreshToken: 'refresh', accessExpiresAt: 123456789, userId: 'me', username: 'person', sessionId: 'session',
+		token: 'token', accessExpiresAt: 123456789, userId: 'me', username: 'person', sessionId: 'session',
 		identityDomainId: 'home', identityDomainName: 'Accounts', domainId: 'personal', domainName: 'Personal', projectId: 'project',
 		projectName: nativeName, availableProjects: [{ id: 'project', name: nativeName }, { id: 'other', name: 'Other' }],
 		roles: ['member'], isSystemAdmin: false, isDomainManager: false, canWrite: true, federated: false,

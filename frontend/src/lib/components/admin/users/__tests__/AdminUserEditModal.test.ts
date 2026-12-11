@@ -68,7 +68,7 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	initLocale('ko');
 	auth.set({
-		token: 'admin-token', refreshToken: null, accessExpiresAt: null, userId: 'admin', username: 'admin',
+		token: 'admin-token', accessExpiresAt: null, userId: 'admin', username: 'admin',
 		projectId: 'admin-project', projectName: 'Admin', availableProjects: [], roles: ['admin'],
 		isSystemAdmin: true, federated: false, domainId: 'default', domainName: 'Default', isDomainManager: false,
 	});

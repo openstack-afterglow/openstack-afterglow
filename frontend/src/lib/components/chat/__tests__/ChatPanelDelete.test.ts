@@ -60,7 +60,6 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	setVerifiedLumenActor({
 		token: 'test-token',
-		refreshToken: null,
 		accessExpiresAt: null,
 		userId: 'user-1',
 		username: 'tester',

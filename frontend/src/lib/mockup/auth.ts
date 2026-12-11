@@ -16,7 +16,6 @@ export function buildMockAuth(profile: MockupProfileId, pathname: string): AuthS
 		return {
 			sessionId: 'mock-session-admin',
 			token: 'mock-token-admin',
-			refreshToken: 'mock-refresh-admin',
 			accessExpiresAt: MOCK_EXPIRES_AT,
 			userId: 'mock-admin-1',
 			username: 'demo-admin',
@@ -34,7 +33,6 @@ export function buildMockAuth(profile: MockupProfileId, pathname: string): AuthS
 		return {
 			sessionId: 'mock-session-on',
 			token: 'mock-token-tutorial-projectless',
-			refreshToken: 'mock-refresh-tutorial-projectless',
 			accessExpiresAt: MOCK_EXPIRES_AT,
 			userId: 'mock-user-1',
 			username: 'demo-user',
@@ -51,7 +49,6 @@ export function buildMockAuth(profile: MockupProfileId, pathname: string): AuthS
 	return {
 		sessionId: 'mock-session-on',
 		token: 'mock-token-tutorial-scoped',
-		refreshToken: 'mock-refresh-tutorial-scoped',
 		accessExpiresAt: MOCK_EXPIRES_AT,
 		userId: 'mock-user-1',
 		username: 'demo-user',

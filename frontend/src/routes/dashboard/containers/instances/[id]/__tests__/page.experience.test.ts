@@ -50,7 +50,7 @@ function capture(path: string) {
 	return flow;
 }
 function renew() {
-	setAuth(refreshAuthState({ token: 'renewed-token', refresh_token: 'renewed-refresh', user_id: 'user', username: 'user',
+	setAuth(refreshAuthState({ token: 'renewed-token', user_id: 'user', username: 'user',
 		domain_id: 'domain', domain_name: 'Domain', identity_domain_id: 'domain', identity_domain_name: 'Domain',
 		project_id: 'project-a', project_name: 'Project', roles: ['member'], is_system_admin: false,
 		can_write: true, is_domain_manager: false, can_create_domain: false,
@@ -61,7 +61,7 @@ function renew() {
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
 	localStorage.clear(); api.clearPrefetchCache(); requests = [];
-	auth.set({ sessionId: 'detail-session', token: 'TOKEN_CANARY', refreshToken: 'refresh', accessExpiresAt: null,
+	auth.set({ sessionId: 'detail-session', token: 'TOKEN_CANARY', accessExpiresAt: null,
 		userId: 'user', username: 'user', projectId: 'project-a', projectName: 'Project', availableProjects: [], roles: ['member'],
 		isSystemAdmin: false, canWrite: true, canCreateDomain: false, federated: false, domainId: 'domain', domainName: 'Domain',
 		identityDomainId: 'domain', identityDomainName: 'Domain', isDomainManager: false });

@@ -54,7 +54,6 @@ describe('ImageExportSection', () => {
 		clearAuth();
 		setAuth({
 			token: 'test-token',
-			refreshToken: 'refresh-token',
 			userId: 'user-1',
 			username: 'test-user',
 			projectId: 'proj-123',

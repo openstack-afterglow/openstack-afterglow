@@ -17,7 +17,7 @@ import ChatSourcePage from '../ChatSourcePage.svelte';
 
 const assetId = 'e83a2892-41f0-4ca2-a453-4e23118f32ba';
 function actor(projectId = 'project-1') {
-	auth.set({ token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user-1', username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
+	auth.set({ token: 'token', accessExpiresAt: null, userId: 'user-1', username: 'tester', projectId, projectName: projectId, availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false });
 	expect(acceptAuthVerification(getAuthVerificationEpoch(), {})).toBe(true);
 }
 beforeEach(() => {

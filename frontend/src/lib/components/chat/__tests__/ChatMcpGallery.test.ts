@@ -234,7 +234,7 @@ beforeEach(() => {
 	document.defaultView!.history.replaceState({}, '', '/');
 	initLocale('ko');
 	setVerifiedLumenActor({
-		token: 'token-1', refreshToken: null, accessExpiresAt: null,
+		token: 'token-1', accessExpiresAt: null,
 		userId: 'user-1', username: 'tester', projectId: 'project-1', projectName: 'Project',
 		availableProjects: [], roles: [], isSystemAdmin: false, federated: false,
 		domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'identity-1',

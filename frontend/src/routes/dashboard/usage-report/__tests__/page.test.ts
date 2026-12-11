@@ -30,7 +30,7 @@ vi.mock('$lib/stores/servicePermissions', () => ({
 import Page from '../+page.svelte';
 
 const initialAuth: AuthState = {
-	token: 'token', refreshToken: null, accessExpiresAt: null,
+	token: 'token', accessExpiresAt: null,
 	userId: 'test-user', username: 'tester', projectId: 'project', projectName: 'Project One',
 	availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false,
 };

@@ -155,7 +155,6 @@ describe('durable chat SSE framing', () => {
 	it('refreshes an initial 401 before consuming the recovered event stream', async () => {
 		auth.set({
 			token: 'old-token',
-			refreshToken: 'refresh-token',
 			accessExpiresAt: null,
 			userId: 'user',
 			username: 'user',
@@ -178,7 +177,7 @@ describe('durable chat SSE framing', () => {
 		const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
 			const url = String(input);
 			if (url.endsWith('/api/v1/auth/refresh')) {
-				return Promise.resolve(new Response(JSON.stringify({ token: 'new-token', refresh_token: 'new-refresh-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user' })));
+				return Promise.resolve(new Response(JSON.stringify({ token: 'new-token', domain_id: 'domain-1', identity_domain_id: 'domain-1', identity_domain_name: 'Domain', user_id: 'user' })));
 			}
 			if (new Headers(init?.headers).get('Authorization') === 'Bearer old-token') {
 				return Promise.resolve(new Response(null, { status: 401 }));
@@ -212,7 +211,6 @@ describe('durable chat SSE framing', () => {
 			fetchMock.mockRestore();
 			auth.set({
 				token: null,
-				refreshToken: null,
 				accessExpiresAt: null,
 				userId: null,
 				username: null,
@@ -229,7 +227,7 @@ describe('durable chat SSE framing', () => {
 	it('preserves refresh service failures instead of retrying them as disconnected streams', async () => {
 		const originalAuth = get(auth);
 		auth.update((state) => ({
-			...state, token: 'expiring-stream-token', refreshToken: 'stream-refresh', accessExpiresAt: 1,
+			...state, token: 'expiring-stream-token', accessExpiresAt: 1,
 		}));
 		const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
 			new Response(JSON.stringify({ detail: 'refresh service unavailable' }), { status: 503 }),

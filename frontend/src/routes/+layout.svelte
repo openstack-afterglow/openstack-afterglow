@@ -3,7 +3,7 @@
 	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { get } from 'svelte/store';
-	import { auth, authReady, authRecovery, AUTH_SERVICE_FAILURE_LIMIT, isLoggedIn, isAdmin, logoutInProgress, enterMockAuth, exitMockAuth, getMockupProfile, isMockAuthActive } from '$lib/stores/auth';
+	import { auth, authReady, authRecovery, authRestoring, AUTH_SERVICE_FAILURE_LIMIT, isLoggedIn, isAdmin, logoutInProgress, enterMockAuth, exitMockAuth, getMockupProfile, isMockAuthActive } from '$lib/stores/auth';
 	import { toast } from '$lib/stores/toast';
 	import { createAuthVerificationController } from '$lib/utils/authVerification';
 	import { sessionScopeKey } from '$lib/utils/authSession';
@@ -12,7 +12,7 @@
 	import { EXPERIENCE_CATALOG_REVISION } from '$lib/i18n/experienceCatalogRevision';
 	import { isTourActive, onTourActivityChange } from '$lib/tutorial/engine';
 	import { resolvedTheme } from '$lib/stores/theme';
-	import { api, getBaseUrl, refreshSession } from '$lib/api/client';
+	import { api, getBaseUrl, refreshSession, restoreBrowserSession } from '$lib/api/client';
 	import { startLogout } from '$lib/utils/logout';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import ProjectSelector from '$lib/components/ProjectSelector.svelte';
@@ -297,7 +297,7 @@
 	});
 
 	$effect(() => {
-		if (!mockupClientReady) return;
+		if (!mockupClientReady || $authRestoring) return;
 		if (!$logoutInProgress && !$isLoggedIn && !isDocumentationRoute && !publicRoutes.includes($page.url.pathname) && !isOnboardingRoute) {
 			goto(lumenSourceLoginPath($page.url.pathname), { replaceState: true });
 		}
@@ -358,6 +358,8 @@
 			enterMockAuth(buildMockAuth(clientMockProfile, $page.url.pathname), clientMockProfile);
 			enteredMockProfile = clientMockProfile;
 		}
+		// A new tab or restarted browser joins the cookie-backed session before route guards run.
+		if (!clientMockProfile) void restoreBrowserSession();
 		mockupClientReady = true;
 		experienceBootstrapSuppressed = false;
 		experienceCollector?.syncOwner();
@@ -380,7 +382,6 @@
 		const stopSessionRefresh = startSessionRefreshLifecycle({
 			getSession: () => ({
 				token: isDocsPath(location.pathname) ? null : $auth.token,
-				refreshToken: $auth.refreshToken,
 				accessExpiresAt: $auth.accessExpiresAt,
 				isMock: mockup.active || isMockAuthActive(),
 				isLoggingOut: $logoutInProgress,

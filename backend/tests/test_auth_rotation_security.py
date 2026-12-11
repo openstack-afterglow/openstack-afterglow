@@ -94,7 +94,7 @@ async def security_client(monkeypatch, auth_directory):
             yield client
 
 
-async def _login(client):
+async def _password_login(client):
     response = await client.post(
         "/api/v1/auth/login",
         json={
@@ -102,8 +102,12 @@ async def _login(client):
             "password": "synthetic-password",
         },
     )
-    assert response.status_code == 200
-    fresh = response.json()
+    assert response.status_code == 200, response.text
+    return response
+
+
+async def _login(client):
+    fresh = (await _password_login(client)).json()
     assert (fresh["identity_domain_id"], fresh["domain_id"], fresh["project_id"]) == (
         "accounts",
         "personal",
@@ -115,12 +119,19 @@ async def _login(client):
         headers={"Authorization": f"Bearer {fresh['token']}"},
     )
     assert selected.status_code == 200, selected.text
-    return selected.json()
+    return selected
 
 
-async def _session(tokens):
-    jti = jwt_service.verify_refresh(tokens["refresh_token"])["jti"]
+async def _session(response):
+    jti = jwt_service.verify_refresh(response.cookies["afterglow_refresh"])["jti"]
     return jti, await session_store.get_session(jti)
+
+
+async def _refresh(client, issued=None, *, headers=None):
+    if issued is not None:
+        # An explicit header replaces the jar's current cookie for this retry.
+        headers = {**(headers or {}), "Cookie": f"afterglow_refresh={issued.cookies['afterglow_refresh']}"}
+    return await client.post("/api/v1/auth/refresh", headers=headers)
 
 
 async def _write_session(redis, jti, session):
@@ -133,11 +144,11 @@ async def test_expired_session_retries_remain_denied(security_client, _fake_redi
     jti, session = await _session(tokens)
     session["started_at"] = time.time() - 3601
     await _write_session(_fake_redis_global, jti, session)
-    headers = {"Authorization": f"Bearer {tokens['token']}"}
+    headers = {"Authorization": f"Bearer {tokens.json()['token']}"}
 
     first = await security_client.get("/api/v1/auth/me", headers=headers)
     retry = await security_client.get("/api/v1/auth/me", headers=headers)
-    refresh = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refresh = await _refresh(security_client)
 
     assert [first.status_code, retry.status_code, refresh.status_code] == [401, 401, 401]
     assert await session_store.get_session(jti) is None
@@ -152,10 +163,11 @@ async def test_legacy_session_with_lost_marker_uses_signed_issue_time(security_c
     # The old timeout+60 marker has disappeared after a long idle interval.
     marker = f"afterglow:session_start:{hashlib.sha256(jti.encode()).hexdigest()}:security-project"
     await _fake_redis_global.delete(marker)
-    issued = jwt_service.verify_access(tokens["token"])["iat"]
+    issued = jwt_service.verify_access(tokens.json()["token"])["iat"]
+    headers = {"Authorization": f"Bearer {tokens.json()['token']}"}
     with patch("app.api.deps.time.time", return_value=issued + 3661):
-        first = await security_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
-        retry = await security_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
+        first = await security_client.get("/api/v1/auth/me", headers=headers)
+        retry = await security_client.get("/api/v1/auth/me", headers=headers)
     assert [first.status_code, retry.status_code] == [401, 401]
 
 
@@ -168,7 +180,7 @@ async def test_legacy_marker_is_preserved_during_migration(security_client, _fak
     marker = f"afterglow:session_start:{hashlib.sha256(jti.encode()).hexdigest()}:security-project"
     old_start = int(time.time()) - 300
     await _fake_redis_global.setex(marker, 600, str(old_start))
-    result = await security_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
+    result = await security_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens.json()['token']}"})
     assert result.status_code == 200
     assert (await session_store.get_session(jti))["started_at"] == old_start
 
@@ -179,25 +191,23 @@ async def test_refresh_and_rescope_preserve_original_lifetime_and_origin(securit
     jti, original = await _session(tokens)
     original["started_at"] -= 3500
     await _write_session(_fake_redis_global, jti, original)
-    refreshed = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    refreshed = await _refresh(security_client)
     assert refreshed.status_code == 200
-    r_jti, rotated = await _session(refreshed.json())
+    r_jti, rotated = await _session(refreshed)
     scoped = await security_client.post(
         "/api/v1/auth/token/project",
         json={"project_id": "second-project"},
         headers={"Authorization": f"Bearer {refreshed.json()['token']}"},
     )
     assert scoped.status_code == 200
-    _, rescope = await _session(scoped.json())
+    _, rescope = await _session(scoped)
     for field in ("started_at", "origin_ip", "origin_fp", "device_type", "os", "auth_method"):
         assert original[field] == rotated[field] == rescope[field]
     assert rescope["project_id"] == "second-project"
     assert await session_store.get_session(jti) is None
     assert await session_store.get_session(r_jti) is None
     with patch("app.api.deps.time.time", return_value=original["started_at"] + 3600):
-        expired = await security_client.post(
-            "/api/v1/auth/refresh", json={"refresh_token": scoped.json()["refresh_token"]}
-        )
+        expired = await _refresh(security_client)
     assert expired.status_code == 401
 
 
@@ -220,20 +230,23 @@ async def test_same_refresh_concurrent_http_replays_one_rotation(security_client
 
     monkeypatch.setattr(_fake_redis_global, "eval", simultaneous_rotation)
     responses = await asyncio.gather(
-        security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}),
-        security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}),
+        _refresh(security_client, tokens),
+        _refresh(security_client, tokens),
     )
     assert [response.status_code for response in responses] == [200, 200]
     assert responses[0].json() == responses[1].json()
+    assert responses[0].cookies["afterglow_refresh"] == responses[1].cookies["afterglow_refresh"]
     assert attempts == 2
     winner = responses[0].json()
-    new_jti, new_session = await _session(winner)
+    new_jti, new_session = await _session(responses[0])
     assert new_session["started_at"] == original["started_at"]
     assert await session_store.get_session(old_jti) is None
     members = await _fake_redis_global.smembers(session_store._user_index_key(_IDENTITY["user_id"]))
     assert members == {new_jti}
     assert len(await _fake_redis_global.keys("afterglow:refresh:*")) == 1
-    stale_access = await security_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['token']}"})
+    stale_access = await security_client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens.json()['token']}"}
+    )
     live_access = await security_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {winner['token']}"})
     assert [stale_access.status_code, live_access.status_code] == [401, 200]
 
@@ -246,14 +259,15 @@ async def test_refresh_replay_retains_exact_bytes_for_unchanged_authority(
     monkeypatch.setitem(_IDENTITY, "roles", roles)
     tokens = await _login(security_client)
     _, original = await _session(tokens)
-    rotated = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await _refresh(security_client)
     assert rotated.status_code == 200
     assert rotated.json()["roles"] == ["reader"]
     assert rotated.json()["can_write"] is can_write
-    replayed = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replayed = await _refresh(security_client, tokens)
     assert replayed.status_code == 200
     assert replayed.content == rotated.content
-    _, current = await _session(replayed.json())
+    assert replayed.cookies["afterglow_refresh"] == rotated.cookies["afterglow_refresh"]
+    _, current = await _session(replayed)
     assert current["started_at"] == original["started_at"]
 
 
@@ -265,27 +279,27 @@ async def test_refresh_replay_rejects_hidden_native_write_authority_change(
     monkeypatch.setitem(_IDENTITY, "roles", ["admin", "reader"] if had_admin else ["reader"])
     tokens = await _login(security_client)
     old_jti, original = await _session(tokens)
-    rotated = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await _refresh(security_client)
     assert rotated.status_code == 200
     winner = rotated.json()
     assert winner["roles"] == ["reader"]
     assert winner["is_system_admin"] is False
     assert winner["can_write"] is had_admin
-    new_jti, _ = await _session(winner)
+    new_jti, _ = await _session(rotated)
 
     monkeypatch.setitem(_IDENTITY, "roles", ["reader"] if had_admin else ["admin", "reader"])
-    replayed = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replayed = await _refresh(security_client, tokens)
     assert replayed.status_code == 401
     assert not {"token", "refresh_token"} & replayed.json().keys()
     assert await session_store.get_session(old_jti) is None
     members = await _fake_redis_global.smembers(session_store._user_index_key(_IDENTITY["user_id"]))
     assert members == {new_jti}
 
-    fresh = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": winner["refresh_token"]})
+    fresh = await _refresh(security_client)
     assert fresh.status_code == 200
     assert fresh.json()["roles"] == winner["roles"]
     assert fresh.json()["can_write"] is not had_admin
-    _, current = await _session(fresh.json())
+    _, current = await _session(fresh)
     for field in ("started_at", "origin_ip", "origin_fp", "project_id", "domain_id", "identity_domain_id"):
         assert current[field] == original[field]
 
@@ -297,16 +311,16 @@ async def test_refresh_replay_rejects_organization_creation_policy_change(securi
     settings.auth.organization_creation_enabled = enabled
     monkeypatch.setattr(auth, "get_settings", lambda: settings)
     tokens = await _login(security_client)
-    rotated = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await _refresh(security_client)
     assert rotated.status_code == 200
     winner = rotated.json()
     assert winner["can_create_domain"] is enabled
 
     settings.auth.organization_creation_enabled = not enabled
-    replayed = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replayed = await _refresh(security_client, tokens)
     assert replayed.status_code == 401
     assert not {"token", "refresh_token"} & replayed.json().keys()
-    fresh = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": winner["refresh_token"]})
+    fresh = await _refresh(security_client)
     assert fresh.status_code == 200
     assert fresh.json()["can_create_domain"] is not enabled
 
@@ -321,16 +335,16 @@ async def test_refresh_replay_rejects_other_domain_membership_loss(security_clie
     }
     auth_directory.grants["security-user"].append("foreign-project")
     tokens = await _login(security_client)
-    rotated = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await _refresh(security_client)
     assert rotated.status_code == 200
     winner = rotated.json()
     assert "tenant-b" in {domain["id"] for domain in winner["available_domains"]}
 
     auth_directory.grants["security-user"].remove("foreign-project")
-    replayed = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replayed = await _refresh(security_client, tokens)
     assert replayed.status_code == 401
     assert not {"token", "refresh_token"} & replayed.json().keys()
-    fresh = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": winner["refresh_token"]})
+    fresh = await _refresh(security_client)
     assert fresh.status_code == 200
     assert fresh.json()["project_id"] == winner["project_id"]
     assert "tenant-b" not in {domain["id"] for domain in fresh.json()["available_domains"]}
@@ -342,7 +356,7 @@ async def test_refresh_replay_rejects_changed_identity_display_metadata(
     security_client, auth_directory, monkeypatch, field
 ):
     tokens = await _login(security_client)
-    rotated = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rotated = await _refresh(security_client)
     assert rotated.status_code == 200
     winner = rotated.json()
     renamed = "Renamed " + winner[field]
@@ -353,10 +367,10 @@ async def test_refresh_replay_rejects_changed_identity_display_metadata(
     else:
         monkeypatch.setitem(_IDENTITY, field, renamed)
 
-    replayed = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    replayed = await _refresh(security_client, tokens)
     assert replayed.status_code == 401
     assert not {"token", "refresh_token"} & replayed.json().keys()
-    fresh = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": winner["refresh_token"]})
+    fresh = await _refresh(security_client)
     assert fresh.status_code == 200
     assert fresh.json()[field] == renamed
 
@@ -380,9 +394,7 @@ async def test_session_revoked_during_keystone_validation_is_not_rotated(securit
         )
 
     with patch.object(auth.keystone, "validate_token", side_effect=validation):
-        request = asyncio.create_task(
-            security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-        )
+        request = asyncio.create_task(_refresh(security_client))
         assert await asyncio.to_thread(started.wait, 5)
         try:
             if change == "blacklist":
@@ -406,9 +418,15 @@ async def test_session_revoked_during_keystone_validation_is_not_rotated(securit
 async def test_rotation_store_outage_reports_503_and_preserves_original_session(security_client, path):
     tokens = await _login(security_client)
     jti, original = await _session(tokens)
-    body = {"refresh_token": tokens["refresh_token"]} if path.endswith("refresh") else {"project_id": "second-project"}
     with patch.object(session_store, "store_session", AsyncMock(side_effect=ConnectionError("synthetic Redis outage"))):
-        result = await security_client.post(path, json=body, headers={"Authorization": f"Bearer {tokens['token']}"})
+        if path.endswith("/refresh"):
+            result = await _refresh(security_client)
+        else:
+            result = await security_client.post(
+                path,
+                json={"project_id": "second-project"},
+                headers={"Authorization": f"Bearer {tokens.json()['token']}"},
+            )
     assert result.status_code == 503
     stored = await session_store.get_session(jti)
     for field in ("started_at", "origin_ip", "origin_fp", "project_id", "user_id"):
@@ -418,9 +436,7 @@ async def test_rotation_store_outage_reports_503_and_preserves_original_session(
 @pytest.mark.asyncio
 async def test_strict_refresh_binding_rejects_different_device(security_client):
     tokens = await _login(security_client)
-    response = await security_client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}, headers={"User-Agent": "stolen-device"}
-    )
+    response = await _refresh(security_client, headers={"User-Agent": "stolen-device"})
     assert response.status_code == 401
     _, session = await _session(tokens)
     assert session["blacklisted"] is True
@@ -433,7 +449,7 @@ async def test_legacy_missing_origin_cannot_bypass_strict_refresh(security_clien
     session["origin_ip"] = ""
     session["origin_fp"] = ""
     await _write_session(_fake_redis_global, jti, session)
-    response = await security_client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    response = await _refresh(security_client)
     assert response.status_code == 401
     assert (await session_store.get_session(jti))["blacklisted"] is True
 
@@ -446,7 +462,7 @@ async def test_logout_session_delete_failure_is_observable(security_client):
         session_store, "delete_session", AsyncMock(side_effect=ConnectionError("synthetic Redis outage"))
     ):
         logout = await security_client.post(
-            "/api/v1/auth/logout", headers={"Authorization": f"Bearer {tokens['token']}"}
+            "/api/v1/auth/logout", headers={"Authorization": f"Bearer {tokens.json()['token']}"}
         )
     assert logout.status_code == 503
     assert await session_store.get_session(jti) is not None
@@ -458,7 +474,7 @@ async def test_logout_keystone_revoke_failure_reports_503_and_still_removes_sess
     jti, _ = await _session(tokens)
     with patch.object(auth.keystone, "revoke_token", side_effect=ConnectionError("synthetic Keystone outage")):
         logout = await security_client.post(
-            "/api/v1/auth/logout", headers={"Authorization": f"Bearer {tokens['token']}"}
+            "/api/v1/auth/logout", headers={"Authorization": f"Bearer {tokens.json()['token']}"}
         )
     assert logout.status_code == 503
     assert await session_store.get_session(jti) is None

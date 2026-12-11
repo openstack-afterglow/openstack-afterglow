@@ -13,7 +13,7 @@ vi.mock('$lib/api/client', () => ({ api, ApiError: class ApiError extends Error 
 import ChatMcpCatalogue from '../ChatMcpCatalogue.svelte';
 import type { ApprovedMcpServer } from '../ChatMcpCatalogue.svelte';
 
-const actor = { token: 'token', refreshToken: null, accessExpiresAt: null, userId: 'user-1', username: 'tester', projectId: 'project-1', projectName: 'Research', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false };
+const actor = { token: 'token', accessExpiresAt: null, userId: 'user-1', username: 'tester', projectId: 'project-1', projectName: 'Research', availableProjects: [], roles: [], isSystemAdmin: false, federated: false, domainId: 'domain-1', domainName: 'Domain', identityDomainId: 'domain-1', identityDomainName: 'Domain', isDomainManager: false };
 const disabled: CloudToolsCatalogue = { available: true, enabled: false, access_level: 'read', project_id: 'project-1', project_name: 'Research', source: 'lumen', allowed_projects: [], selection_name: null, tool_count: 0 };
 const active: CloudToolsCatalogue = { ...disabled, enabled: true, credential_state: 'ok', allowed_projects: [{ id: 'project-1', name: 'Research' }], tool_count: 12 };
 const invalidCredentials = '연결 정보가 더 이상 유효하지 않습니다. 비활성화한 뒤 다시 활성화해 주세요.';

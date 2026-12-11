@@ -43,7 +43,7 @@ const userUsage = {
 
 function login(isSystemAdmin: boolean, userId = 'admin-fixture') {
 	setVerifiedLumenActor({
-		token: 'session-token', refreshToken: null, accessExpiresAt: null,
+		token: 'session-token', accessExpiresAt: null,
 		userId, username: 'admin', projectId: 'project-1', projectName: 'Project',
 		availableProjects: [], roles: [], isSystemAdmin, federated: false,
 		domainId: 'default', domainName: 'Default', isDomainManager: false,

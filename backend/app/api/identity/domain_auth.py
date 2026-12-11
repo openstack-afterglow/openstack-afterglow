@@ -344,7 +344,7 @@ async def provider_link_authenticated(
 
 
 async def _finish_provider_login(request, background_tasks, response, login):
-    from app.api.identity.auth import issue_federated_login
+    from app.api.identity.auth import issue_federated_login, publish_refresh_cookie
 
     token = None
     try:
@@ -378,7 +378,7 @@ async def _finish_provider_login(request, background_tasks, response, login):
             return failure
         raise
     _clear_state_cookie(response)
-    return token
+    return publish_refresh_cookie(response, token)
 
 
 # ── domain IAM policy/provider administration (/api/v1/iam) ─────────────────

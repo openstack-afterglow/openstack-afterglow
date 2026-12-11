@@ -792,7 +792,7 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
 
     # [session]
     lines.append("[session]")
-    lines.append(f"timeout_seconds = {sess.get('timeout_seconds', 604800)}")
+    lines.append(f"timeout_seconds = {sess.get('timeout_seconds', 2592000)}")
     lines.append(f"jwt_access_ttl = {sess.get('jwt_access_ttl', 3600)}")
     lines.append(f"jwt_refresh_ttl = {sess.get('jwt_refresh_ttl', 604800)}")
     lines.append(

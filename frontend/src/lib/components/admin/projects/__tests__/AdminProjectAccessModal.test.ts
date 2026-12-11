@@ -61,7 +61,6 @@ describe('AdminProjectAccessModal', () => {
 		mocks.delete.mockResolvedValue({ status: 'revoked' });
 		auth.set({
 			token: 'token',
-			refreshToken: null,
 			accessExpiresAt: null,
 			userId: 'admin',
 			username: 'admin',
