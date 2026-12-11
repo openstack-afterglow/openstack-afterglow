@@ -2440,8 +2440,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "93363a134d2de3532492347ac475a2642c99cf4cfdb0dab1005f962ce81e1805",
-  "reviewed_at": "2026-12-11T10:32:02Z",
-  "summary": "Afterglow 1.38.2: resident GPU on external provider network uses its fixed IP as SSH address; tag 1.38.1 is a mistaken tag"
+  "reviewed_at": "2026-12-11T11:03:06Z",
+  "summary": "Record Afterglow 1.37.5, 1.37.6 and 1.38.2 rollout evidence; resident GPU ready"
 }
 ```
 <!-- architecture-review:end -->
