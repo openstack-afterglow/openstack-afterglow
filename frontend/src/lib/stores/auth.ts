@@ -357,8 +357,8 @@ if (typeof window !== 'undefined') {
 			writeSessionMarker(SESSION_MARKER_MAX_AGE);
 		}
 	};
-	window.addEventListener('focus', renewSessionMarker);
-	document.addEventListener('visibilitychange', () => {
+	window.addEventListener?.('focus', renewSessionMarker);
+	globalThis.document?.addEventListener?.('visibilitychange', () => {
 		if (document.visibilityState === 'visible') renewSessionMarker();
 	});
 

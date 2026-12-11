@@ -2462,9 +2462,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "dffbdddf5f8604e821a06471b7166cca824283f57093a8ae7e44fc596b990e16",
-  "reviewed_at": "2026-12-11T16:53:55Z",
-  "summary": "Merge origin/dev into dev: renumber domain owners migration to 118 after 117_gpu_resident_management; keep Nova cache TTL, console popup, domain owner/grades and GPU SSH modes."
+  "source_sha256": "cfbcb7274a00af1d84870530b9c1629f3f2234249f36f8242b1bcae56d652d18",
+  "reviewed_at": "2026-12-11T17:03:49Z",
+  "summary": "Auth store: register focus/visibility marker renewal only where window/document listeners exist (test stubs)."
 }
 ```
 <!-- architecture-review:end -->
