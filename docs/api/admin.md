@@ -859,7 +859,8 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `PATCH /api/v1/admin/domains/{domain_id}` | `{name?,description?,enabled?}` | 200 Domain |
 | `GET /api/v1/admin/domains/{domain_id}/monitoring` | `window=24h\|7d\|30d`, 기본24h | 200 monitoring DTO |
 | `GET /api/v1/admin/domains/{domain_id}/members` | 없음 | 200 `{domain_id,items:[{id,name,email,enabled,domain_id}]}`; 활성 home/joined membership 후보 |
-| `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id}` |
+| `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id,owner_user_id}`; `owner_user_id`는 현재 manager인 owner 또는 `null` |
+| `PUT /api/v1/admin/domains/{domain_id}/owner` | `{user_id}` (현재 domain manager) | 200 `{domain_id,owner_user_id}`; owner가 없는 도메인의 최초 지정과 복구용 |
 | `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id}` |
 | `DELETE /api/v1/admin/domains/{domain_id}/managers` | query `user_id`, `role_id` 필수 | 204 |
 | `GET /api/v1/admin/domains/{domain_id}/enrollment-operations` | 없음 | 200 `{items:[EnrollmentOperation]}`; interrupted/failed 등록·초대·관리자 사용자 생성 작업 |

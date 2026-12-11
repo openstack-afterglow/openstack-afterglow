@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import HTTPException
 
-from app.services import account_spaces, cache, domain_display, identity_roles, keystone
+from app.services import account_spaces, cache, domain_display, domain_owner, identity_roles, keystone
 from app.services.native_operation import memo_identity
 from app.services.parallel import run_parallel
 
@@ -1202,6 +1202,7 @@ async def bootstrap_default(domain_id, *, creator_id):
         if account_spaces.domain_kind(domain) in {"account", "personal"}:
             raise HTTPException(403, "organization_domain_required")
         project = await _bootstrap(domain_id, creator_id, lease, ks, catalog, grant_manager=True)
+        await domain_owner.set_initial(domain_id, creator_id)
         await _invalidate(domain_id, {creator_id})
         return {"domain_id": domain_id, "default_project_id": project["id"], "creator_id": creator_id}
 
@@ -1283,6 +1284,7 @@ async def create_domain(*, name, description, enabled, creator_id, mutation=None
         domain = await asyncio.to_thread(_exact, ks.domains, domain_id)
         if _enabled(domain) is not enabled or domain_display.display_name(domain) != name:
             raise _unavailable()
+        await domain_owner.set_initial(domain_id, creator_id)
         await _invalidate(domain_id, {creator_id})
         return {
             "id": domain_id,
@@ -1352,6 +1354,7 @@ async def change_manager(domain_id, user_id, role_id, *, remove, actor):
             raise HTTPException(404, "domain_manager_direct_grant_not_found")
         await identity_roles._session_ready({user_id})
         if remove:
+            await domain_owner.assert_not_owner(domain_id, user_id)
             await asyncio.to_thread(
                 assert_managers_remain,
                 ks=ks,

@@ -19,7 +19,9 @@ from app.services import (
     backup_system_account,
     domain_display,
     domain_iam,
+    domain_iam_grades,
     domain_monitoring,
+    domain_owner,
     domain_projects,
     identity_roles,
     keystone,
@@ -94,6 +96,12 @@ class ManagerRequest(BaseModel):
 
     user_id: str = Field(min_length=1, max_length=255)
     role_id: str = Field(min_length=1, max_length=255)
+
+
+class DesignateOwnerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    user_id: str = Field(min_length=1, max_length=255)
 
 
 class BootstrapDefaultRequest(BaseModel):
@@ -251,7 +259,18 @@ def _managers(conn, domain_id: str) -> dict:
 
 @router.get("/domains/{domain_id}/managers")
 async def list_domain_managers(domain_id: str, conn=Depends(get_admin_os_conn)):
-    return await _native(_managers, conn, domain_id)
+    result = await _native(_managers, conn, domain_id)
+    owner = await domain_owner.get(domain_id)
+    return {**result, "owner_user_id": owner if owner in {row["user_id"] for row in result["items"]} else None}
+
+
+@router.put("/domains/{domain_id}/owner")
+async def designate_domain_owner(
+    domain_id: str, req: DesignateOwnerRequest, conn=Depends(get_admin_os_conn), token_info=Depends(get_token_info)
+):
+    """Bootstrap or recovery: the one owner must already be a current domain manager."""
+    await _native(_exact_domain, conn, domain_id)
+    return await domain_iam_grades.designate_owner(domain_id, req.user_id, token_info)
 
 
 @router.post("/domains/{domain_id}/managers", status_code=201)

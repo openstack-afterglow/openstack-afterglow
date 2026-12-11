@@ -436,6 +436,44 @@ def _unmanaged_compute_pool_native(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _domain_owner_store(monkeypatch):
+    """Default: no domain has an owner and writes are dropped, without any SQL.
+
+    Tests that exercise ownership opt in through `ownership_journal`, which installs a real
+    SQLite schema and replaces this factory.
+    """
+    from app.services import domain_owner
+
+    class Empty:
+        def scalar_one_or_none(self):
+            return None
+
+        def first(self):
+            return None
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def execute(self, _query):
+            return Empty()
+
+        def add(self, _row):
+            pass
+
+        async def commit(self):
+            pass
+
+        async def rollback(self):
+            pass
+
+    monkeypatch.setattr(domain_owner, "get_session_factory", lambda: Session)
+
+
+@pytest.fixture(autouse=True)
 def _vpn_reserved_ranges_store(monkeypatch):
     """In-memory per-domain VPN reserved ranges; an absent domain keeps the documented default.
 

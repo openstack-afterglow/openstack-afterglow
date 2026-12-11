@@ -26,6 +26,7 @@ from app.services import (
     activity,
     backup_system_account,
     domain_iam,
+    domain_owner,
     domain_projects,
     domain_quotas,
     identity_roles,
@@ -361,6 +362,7 @@ async def update_user(
                 try:
                     if req.enabled is False:
                         await project_ownership_journal.assert_user_resolved(user_id)
+                        await domain_owner.assert_user_not_owner(user_id)
                         await identity_roles.assert_system_admin_remains(users={user_id})
                         await asyncio.to_thread(project_service.assert_user_ownership_mutation_safe, user_id)
                     affected = await asyncio.to_thread(
@@ -440,6 +442,7 @@ async def delete_user(
             # first; never infer account safety from names or federation alone.
             if await domain_iam.protected_user(target, domain_id, credentials=False, system_services=True):
                 raise HTTPException(409, "identity_service_delete_forbidden")
+            await domain_owner.assert_user_not_owner(user_id)
             await asyncio.to_thread(project_service.assert_user_ownership_mutation_safe, user_id, ks=ks)
             affected = await asyncio.to_thread(
                 domain_projects.assert_managers_remain,

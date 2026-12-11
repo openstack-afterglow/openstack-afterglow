@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.services import (
     backup_system_account,
     domain_iam,
+    domain_owner,
     domain_projects,
     identity_roles,
     keystone,
@@ -143,6 +144,7 @@ async def remove_user(user_id, token_info):
     domain_id = ctx["domain_id"]
     if user_id == token_info["user_id"]:
         raise HTTPException(403, "domain_eviction_self")
+    await domain_owner.assert_not_owner(domain_id, user_id)
     conn = await _provider_call(keystone.get_admin_project_connection)
     try:
         async with identity_roles._graph_lock(conn) as lease:

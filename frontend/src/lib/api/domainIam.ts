@@ -6,7 +6,9 @@ import type { Project, ProjectAccessMember, AssignableProjectRoles } from '$lib/
 export interface IamContext { domain_id: string; domain_name: string; is_domain_manager: boolean; is_system_admin: boolean }
 export interface IamSession { token: () => string; domainId: string; userId: string; isCurrent: () => boolean; canSubmit: () => boolean }
 export type IamAssignableRoles = AssignableProjectRoles;
-export interface IamUser extends SystemAccountIdentity { id: string; name: string; email: string; enabled: boolean; domain_id: string; protected: boolean }
+export type IamGrade = 'reader' | 'member' | 'manager';
+export interface IamUser extends SystemAccountIdentity { id: string; name: string; email: string; enabled: boolean; domain_id: string; protected: boolean; grade?: IamGrade | null; is_owner?: boolean; grade_editable?: boolean }
+export interface IamUserDirectory { items: IamUser[]; owner_user_id: string | null; caller_is_owner: boolean; owner_required: boolean }
 export interface IamUserWrite { name: string; email: string; enabled: boolean; password?: string }
 export type IamEnrollmentStatus = 'delivery_pending' | 'pending' | 'accepted' | 'revoked' | 'expired' | 'delivery_failed' | 'account_creating' | 'granting' | 'activating' | 'recovery_required' | 'failed';
 export interface IamInvitationProject { project_id: string; role_ids: string[]; project_name?: string }
@@ -52,7 +54,9 @@ export function domainIam(session: IamSession) {
 	const get = <T>(path: string) => dispatch(() => api.get<T>(root + path, session.token(), projectId, { refresh: true }));
 	return {
 		context: () => api.get<IamContext>(root + '/context', session.token(), projectId, { refresh: true }),
-		users: () => get<{ items: IamUser[] }>('/users'),
+		users: () => get<IamUserDirectory>('/users'),
+		setGrade: (userId: string, grade: IamGrade) => mutate(() => api.put<{ user_id: string; grade: IamGrade }>(`${root}/users/${id(userId)}/grade`, { grade }, session.token(), projectId, { replayOnUnauthorized: false })),
+		transferOwnership: (userId: string) => mutate(() => api.post<{ owner_user_id: string }>(root + '/ownership/transfer', { user_id: userId }, session.token(), projectId, { replayOnUnauthorized: false })),
 		updateUser: (userId: string, body: Partial<IamUserWrite>) => mutate(() => api.patch<IamUser>(`${root}/users/${id(userId)}`, body, session.token(), projectId, { replayOnUnauthorized: false })),
 		removeUser: (userId: string) => mutate(() => api.delete(`${root}/users/${id(userId)}`, session.token(), projectId, { replayOnUnauthorized: false })),
 		projects: () => get<{ items: Project[] }>('/projects'),

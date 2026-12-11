@@ -23,6 +23,7 @@ from app.models.domain_iam import DomainEnrollment
 from app.services import (
     account_spaces,
     backup_system_account,
+    domain_owner,
     domain_projects,
     domain_scope,
     enrollment_policy,
@@ -497,6 +498,7 @@ async def update_user(user_id, attrs, token_info):
                 catalog = await _provider_call(identity_roles.load_catalog, conn)
                 if attrs["enabled"] is False:
                     await project_ownership_journal.assert_user_resolved(user_id)
+                    await domain_owner.assert_user_not_owner(user_id)
                     await _provider_call(project_service.assert_user_ownership_mutation_safe, user_id, ks=ks)
                 affected = await _provider_call(
                     domain_projects.assert_managers_remain,

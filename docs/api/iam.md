@@ -29,7 +29,9 @@ IAM JSON body는 알 수 없는 필드를 거부합니다. Project quota PATCH�
 | 메서드·경로 | 요청 | 응답·제한 |
 |---|---|---|
 | `GET /context` | 없음 | `{domain_id,domain_name,is_domain_manager,is_system_admin}` |
-| `GET /users` | 없음 | `{items:[User]}` |
+| `GET /users` | 없음 | `{items:[User],owner_user_id,caller_is_owner,owner_required}`; User는 `grade`(`reader\|member\|manager\|null`)·`is_owner`·`grade_editable`을 포함 |
+| `PUT /users/{user_id}/grade` | `{grade:"reader"\|"member"\|"manager"}` | `{user_id,grade}`; 20회/분. reader↔member는 모든 manager, manager 부여·회수·변경은 도메인 owner만 |
+| `POST /ownership/transfer` | `{user_id}` (현재 manager) | `{owner_user_id}`; 10회/분. 현재 owner만, 한 SQL commit으로 새 owner 지정 |
 | `POST /users` | 없음 | **405**; manager 직접 human 생성은 제공하지 않음 |
 | `PATCH /users/{user_id}` | UpdateUser | User; 20회/분 |
 | `DELETE /users/{user_id}` | 없음 | `{status:"removed",domain_id,user_id}`; 현재 도메인에서만 내보내기, 20회/분 |

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_domain_manager
 from app.database import get_session
 from app.rate_limit import limiter
-from app.services import domain_iam, domain_iam_groups, project_service
+from app.services import domain_iam, domain_iam_grades, domain_iam_groups, project_service
 
 
 class IamRoute(APIRoute):
@@ -52,6 +52,14 @@ class MemberRoles(StrictBody):
     role_ids: list[str] = Field(max_length=256)
 
 
+class SetGrade(StrictBody):
+    grade: str = Field(min_length=1, max_length=16)
+
+
+class OwnershipTransfer(StrictBody):
+    user_id: str = Field(min_length=1, max_length=64)
+
+
 class InvitationProject(StrictBody):
     project_id: str = Field(min_length=1, max_length=64)
     role_ids: list[str] = Field(min_length=1, max_length=256)
@@ -69,7 +77,23 @@ async def get_context(token_info: dict = Depends(require_domain_manager)):
 
 @router.get("/users")
 async def users(token_info: dict = Depends(require_domain_manager)):
-    return await domain_iam.list_resources("users", token_info)
+    return await domain_iam_grades.list_users(token_info)
+
+
+@router.put("/users/{user_id}/grade")
+@limiter.limit("20/minute")
+async def set_user_grade(
+    request: Request, user_id: str, req: SetGrade, token_info: dict = Depends(require_domain_manager)
+):
+    return await domain_iam_grades.set_grade(user_id, req.grade, token_info)
+
+
+@router.post("/ownership/transfer")
+@limiter.limit("10/minute")
+async def transfer_ownership(
+    request: Request, req: OwnershipTransfer, token_info: dict = Depends(require_domain_manager)
+):
+    return await domain_iam_grades.transfer_ownership(req.user_id, token_info)
 
 
 @router.patch("/users/{user_id}")
