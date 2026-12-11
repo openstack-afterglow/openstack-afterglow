@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+## [1.37.5] - 2026-12-11 (UTC)
+
+### Fixed
+
+- GPU 예약: 상주 인스턴스를 만들 때 사용 기간 메타데이터의 사유 값이 비어(None) 있어 인스턴스 생성이 롤백되고 상태가 **확인 중**에 머물던 문제를 고쳤습니다. 이미 추가한 상주 인스턴스는 worker가 다시 시도해 만들어집니다.
+- GPU reservations: creating a resident instance wrote an empty (None) usage-schedule reason, so instance creation rolled the VM back and the resident stayed **Checking**. Already added residents are retried by the worker and created.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration 없음. / No Afterglow migration.
+
 ## [1.37.4] - 2026-12-11 (UTC)
 
 ### Fixed

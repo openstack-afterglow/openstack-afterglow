@@ -597,10 +597,29 @@ async def _find_resident_servers(conn, resident_id: str) -> list[Any]:
     ]
 
 
+RESIDENT_USAGE_REASON = "GPU resident instance; kept running for scheduled reservations."
+
+
+def _resident_usage_schedule():
+    """Warning-only native usage schedule for an always-on resident VM.
+
+    ``model_construct`` skips validation because ``warn`` is reserved for worker-created GPU VMs, so every field must
+    already be a valid native metadata value: Nova stores what it is given and ``parse_schedule`` rejects anything
+    else (a ``None`` reason made instance creation roll the VM back).
+    """
+    from app.models.instance_usage import UsageScheduleRequest
+
+    return UsageScheduleRequest.model_construct(
+        expires_at=None,
+        expiry_action="warn",
+        delete_volumes=False,
+        reason=RESIDENT_USAGE_REASON,
+    )
+
+
 async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
     from app.api.compute.instances import create_instance_for_gpu_reservation
     from app.models.compute import CreateInstanceRequest
-    from app.models.instance_usage import UsageScheduleRequest
     from app.services.flavor_eligibility import (
         FlavorEligibilityDenied,
         FlavorEligibilityUnavailable,
@@ -659,12 +678,7 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
                 )
                 return
             try:
-                schedule = UsageScheduleRequest.model_construct(
-                    expires_at=None,
-                    expiry_action="warn",
-                    delete_volumes=False,
-                    reason=None,
-                )
+                schedule = _resident_usage_schedule()
                 request = CreateInstanceRequest.model_validate(
                     {**row.instance_request, "usage_schedule": None}
                 ).model_copy(update={"usage_schedule": schedule, "userdata": gpu_access.resident_agent_userdata()})

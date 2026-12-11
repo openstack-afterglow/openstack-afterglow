@@ -885,3 +885,19 @@ async def test_removing_an_undelegated_resident_without_a_vm_still_deletes_it(st
     await gpu_resident._advance_resident(row, NOW)
     async with store() as session:
         assert await session.get(GpuResidentInstance, row.resident_id) is None
+
+
+def test_resident_usage_schedule_writes_metadata_the_scheduler_can_read():
+    from app.services import instance_usage
+
+    flavor = SimpleNamespace(id="flavor-1", extra_specs={})
+    metadata, intent = instance_usage.prepare_user_creation(flavor, gpu_resident._resident_usage_schedule())
+    metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    assert intent is None
+    assert all(isinstance(value, str) for value in metadata.values())
+    schedule = instance_usage.parse_schedule(SimpleNamespace(id="srv-1", metadata=metadata))
+    assert (schedule.expiry_action, schedule.reason, schedule.source) == (
+        "warn",
+        gpu_resident.RESIDENT_USAGE_REASON,
+        "gpu-reservation",
+    )
