@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(이름 없음)",
 	"apiKeys.revoked": "폐기됨",
 	"apiKeys.lastUsed": "마지막 사용 {date}",
+	"apiKeys.createdDomain": "생성 도메인: {domain}",
+	"apiKeys.createdDomainUnknown": "생성 도메인 정보 없음",
 	"apiKeys.unused": "미사용",
 	"apiKeys.usage": "이번 달 {monthlyUsed} / {monthlyLimit} · 이번 주 {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "이름 변경",

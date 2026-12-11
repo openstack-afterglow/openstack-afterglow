@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(নামহীন)",
 	"apiKeys.revoked": "বাতিল করা হয়েছে",
 	"apiKeys.lastUsed": "সর্বশেষ ব্যবহার {date}",
+	"apiKeys.createdDomain": "তৈরির ডোমেইন: {domain}",
+	"apiKeys.createdDomainUnknown": "তৈরির ডোমেইন অজানা (পুরোনো কী)",
 	"apiKeys.unused": "অব্যবহৃত",
 	"apiKeys.usage": "এই মাসে {monthlyUsed} / {monthlyLimit} · এই সপ্তাহে {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "নাম পরিবর্তন করুন",

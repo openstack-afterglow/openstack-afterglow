@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(Uten navn)",
 	"apiKeys.revoked": "Tilbakekalt",
 	"apiKeys.lastUsed": "Sist brukt {date}",
+	"apiKeys.createdDomain": "Opprettet i domene: {domain}",
+	"apiKeys.createdDomainUnknown": "Ukjent opprettelsesdomene (eldre nøkkel)",
 	"apiKeys.unused": "Ubrukt",
 	"apiKeys.usage": "Denne måneden {monthlyUsed} / {monthlyLimit} · Denne uken {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "Endre navn",

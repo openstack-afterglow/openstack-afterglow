@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(Unnamed)",
 	"apiKeys.revoked": "Revoked",
 	"apiKeys.lastUsed": "Last used {date}",
+	"apiKeys.createdDomain": "Created in: {domain}",
+	"apiKeys.createdDomainUnknown": "Creation domain unknown (older key)",
 	"apiKeys.unused": "Unused",
 	"apiKeys.usage": "This month {monthlyUsed} / {monthlyLimit} · This week {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "Rename",

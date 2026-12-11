@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 채팅 설정의 개인 API 키와 서비스 키에 생성 도메인이 표시됩니다. 개인 키 목록은 현재 선택한 도메인으로 제한되지 않습니다.
+- Chat settings show where each personal API key or service key was created. The current domain does not filter personal keys.
+
 ## [1.37.6] - 2026-12-11 (UTC)
 
 ### Fixed

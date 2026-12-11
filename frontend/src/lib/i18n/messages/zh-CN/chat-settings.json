@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "（未命名）",
 	"apiKeys.revoked": "已吊销",
 	"apiKeys.lastUsed": "上次使用 {date}",
+	"apiKeys.createdDomain": "创建域：{domain}",
+	"apiKeys.createdDomainUnknown": "创建域未知（旧密钥）",
 	"apiKeys.unused": "未使用",
 	"apiKeys.usage": "本月 {monthlyUsed} / {monthlyLimit} · 本周 {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "重命名",

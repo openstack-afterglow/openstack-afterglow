@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(Bila jina)",
 	"apiKeys.revoked": "Umebatilishwa",
 	"apiKeys.lastUsed": "Ulitumika mara ya mwisho {date}",
+	"apiKeys.createdDomain": "Kikoa cha kuunda ufunguo: {domain}",
+	"apiKeys.createdDomainUnknown": "Kikoa cha kuunda hakijulikani (ufunguo wa zamani)",
 	"apiKeys.unused": "Haujatumiwa",
 	"apiKeys.usage": "Mwezi huu {monthlyUsed} / {monthlyLimit} · Wiki hii {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "Badilisha jina",

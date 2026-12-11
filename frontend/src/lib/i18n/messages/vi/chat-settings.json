@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(Không có tên)",
 	"apiKeys.revoked": "Đã thu hồi",
 	"apiKeys.lastUsed": "Sử dụng lần cuối {date}",
+	"apiKeys.createdDomain": "Miền tạo khóa: {domain}",
+	"apiKeys.createdDomainUnknown": "Không rõ miền tạo khóa (khóa cũ)",
 	"apiKeys.unused": "Chưa sử dụng",
 	"apiKeys.usage": "Tháng này {monthlyUsed} / {monthlyLimit} · Tuần này {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "Đổi tên",

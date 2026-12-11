@@ -118,6 +118,15 @@ BFF·UI는 native capability 결과를 사용하고 표시 역할 배열/`can_wr
 
 개인 API 키는 프로젝트에 묶이지 않고 발급 사용자에게 귀속됩니다. 서비스 키는 도메인 소유이며 발급자가 도메인을 떠나도 유지됩니다. 두 키 종류 모두 모델 조회·채팅·임베딩·이미지·오디오·실시간·의사결정의 허용된 모델 API만 호출할 수 있습니다. 사용량 조회, native 이미지·실시간 run, 배치·파일, 클라우드 도구, 대화 이력, 메모리 및 키 관리에는 사용할 수 없습니다. 클라이언트가 요청에 선언하고 직접 실행하는 도구(OpenAI `function`·`custom`·`local_shell`·`apply_patch`·`environment.type: "local"`인 `shell`, Anthropic custom·`bash_*`·`text_editor_*`·`memory_*`, Gemini `functionDeclarations`)는 허용되며 Lumen은 도구 호출만 반환하고 실행하지 않습니다. 따라서 Codex CLI와 Claude Code는 개인 키로 동작합니다. 웹 검색·파일 검색·코드 실행·컴퓨터 사용·이미지 생성·MCP 같은 서버/호스팅 도구는 모든 키에서 크레딧 예약 전에 `403 server_tool_not_allowed_for_key`로 거부됩니다([도구 호출](../lumen-sdk.md#도구-호출)). 개인 키 발급 화면은 `GET /api/v1/chat/api-keys/issuance-policy`, 서비스 키 발급 화면은 `GET /api/v1/chat/service-keys/issuance-policy`의 `allowed_scopes`만 표시하며 별도 scope 목록을 두지 않습니다. 서비스 키 정책은 매니저 본인의 프로젝트 역할과 무관하게 서비스 키 발급이 허용하는 scope를 반환합니다. 개인 키의 발급 및 관리에는 계속 native keys action이 필요합니다. 서비스 키는 현재 도메인 매니저만 관리할 수 있습니다.
 
+`GET /api/v1/chat/api-keys`와 `GET /api/v1/chat/service-keys`의 각 항목에는 Lumen이 제공하는 다음 선택 필드가 포함됩니다.
+
+| 필드 | 형식 | 의미 |
+| --- | --- | --- |
+| `created_domain_id` | `string \| null` | 키 발급 당시 선택한 프로젝트의 Keystone 도메인 ID. 발급 도메인을 알 수 없는 기존 개인 키는 `null`. |
+| `created_domain_name` | `string \| null` | 해당 도메인의 표시 이름. 도메인을 알 수 없거나 현재 이름을 조회할 수 없으면 `null`. 서비스 키는 소유 도메인의 이름. |
+
+개인 키 목록은 현재 프로젝트나 도메인으로 필터링하지 않습니다. 채팅 설정에서 이름이 없으면 ID의 앞 8자를 표시하며, ID가 없으면 생성 도메인 정보를 알 수 없다고 표시합니다. 서비스 키는 기존 `owner_domain_id`를 사용합니다. 이전 Lumen에서는 두 선택 필드가 생략될 수 있습니다.
+
 동일 user/project의 token 갱신·권한 확인 pending/error 동안 Studio는 입력·이미 표시한 결과 Blob을 메모리에 유지하되 미리보기/다운로드·새 액션을 숨기거나 차단합니다. 현재 권한이 복구되면 같은 Blob을 다시 보여 줍니다. 확인 중 완료한 새 응답은 게시하지 않으며 같은 입력의 명시적 재요청은 기존 idempotency intent를 재사용합니다. Native 사용 capability의 확정 회수와 user/project 전환은 해당 결과·요청·object URL을 폐기합니다.
 
 

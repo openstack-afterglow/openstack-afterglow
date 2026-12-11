@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "（名前なし）",
 	"apiKeys.revoked": "失効済み",
 	"apiKeys.lastUsed": "最終使用{date}",
+	"apiKeys.createdDomain": "作成ドメイン：{domain}",
+	"apiKeys.createdDomainUnknown": "作成ドメイン不明（以前のキー）",
 	"apiKeys.unused": "未使用",
 	"apiKeys.usage": "今月{monthlyUsed} / {monthlyLimit} · 今週{weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "名前を変更",

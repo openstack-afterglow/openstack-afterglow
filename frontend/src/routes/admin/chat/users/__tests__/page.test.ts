@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '$lib/i18n/ns/chat-studio';
+import { t as settingsT } from '$lib/i18n/ns/chat-settings';
 
 const mocks = vi.hoisted(() => {
 	class ApiError extends Error {
@@ -120,6 +121,8 @@ describe('admin user statistics page', () => {
 		expect(within(aliceRow).getByText('42.5')).toBeTruthy();
 		expect(within(aliceRow).getByText(t('adminUserStats.conversationCount', { count: '4' }))).toBeTruthy();
 		expect(within(aliceRow).getByText(t('adminUserStats.homeDomain', { domain: 'Tenant A' }))).toBeTruthy();
+		const serviceRow = await rowOf('nightly batch');
+		expect(await within(serviceRow).findByText(settingsT('apiKeys.createdDomain', { domain: 'Tenant A' }))).toBeTruthy();
 	});
 
 	it('identifies each person by name, email and home domain and flags unresolved identities', async () => {

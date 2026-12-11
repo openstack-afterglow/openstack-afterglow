@@ -75,6 +75,8 @@ export interface ApiKey {
 	is_active: boolean;
 	last_used_at: string | null;
 	created_at: string | null;
+	created_domain_id?: string | null;
+	created_domain_name?: string | null;
 	revoked_at: string | null;
 	expires_at: string | null;
 	owner_monthly_credit_limit: string | null;

@@ -298,6 +298,8 @@
 	"apiKeys.unnamed": "(Tanpa nama)",
 	"apiKeys.revoked": "Dibatalkan",
 	"apiKeys.lastUsed": "Terakhir digunakan {date}",
+	"apiKeys.createdDomain": "Dicipta dalam domain: {domain}",
+	"apiKeys.createdDomainUnknown": "Domain penciptaan tidak diketahui (kunci lama)",
 	"apiKeys.unused": "Belum digunakan",
 	"apiKeys.usage": "Bulan ini {monthlyUsed} / {monthlyLimit} · Minggu ini {weeklyUsed} / {weeklyLimit}",
 	"apiKeys.rename": "Namakan semula",

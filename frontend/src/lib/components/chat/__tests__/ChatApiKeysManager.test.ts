@@ -223,10 +223,30 @@ describe('ChatApiKeysManager', () => {
 		expect(mocks.post).toHaveBeenCalledWith('/api/v1/chat/api-keys', expect.objectContaining({ monthly_credit_limit: '3' }), 'browser-token', 'project-2', noReplay);
 	});
 
+	it('shows each personal key’s creation domain without filtering by the current domain', async () => {
+		mocks.get.mockImplementation(async (path: string) => path.endsWith('/api-keys') ? [
+			{ ...apiKey, created_domain_id: 'other-domain-id', created_domain_name: 'Research' },
+			{ ...apiKey, id: 18, name: 'Unresolved domain', created_domain_id: 'abcdef012345', created_domain_name: null },
+			{ ...apiKey, id: 19, name: 'Legacy key', created_domain_id: null, created_domain_name: null },
+			{ ...apiKey, id: 20, name: 'Older server' }
+		] : response(path));
+		render(ChatApiKeysManager);
+
+		for (const [name, domainText] of [
+			[apiKey.name, '생성 도메인: Research'],
+			['Unresolved domain', '생성 도메인: abcdef01'],
+			['Legacy key', '생성 도메인 정보 없음'],
+			['Older server', '생성 도메인 정보 없음']
+		]) {
+			const row = (await screen.findByText(name)).closest('li') as HTMLElement;
+			expect(within(row).getByText(domainText)).toBeTruthy();
+		}
+	});
+
 	it('lets a verified domain manager list, issue and revoke domain-owned keys', async () => {
 		setVerifiedLumenActor({ ...get(auth), isDomainManager: true });
 		let serviceKeys: unknown[] = [];
-		const serviceKey = { ...apiKey, id: 29, name: 'Nightly job', key_prefix: 'service-prefix', owner_domain_id: 'domain-1', key_kind: 'service' };
+		const serviceKey = { ...apiKey, id: 29, name: 'Nightly job', key_prefix: 'service-prefix', owner_domain_id: 'domain-1', key_kind: 'service', created_domain_name: 'Research Lab' };
 		mocks.get.mockImplementation(async (path: string) => {
 			if (path.endsWith('/service-keys')) return serviceKeys;
 			if (path.endsWith('/domain-pool')) return pool;
@@ -252,9 +272,23 @@ describe('ChatApiKeysManager', () => {
 		await fireEvent.click(screen.getByRole('button', { name: t('apiKeys.done') }));
 		expect(screen.queryByText('service-secret-fixture')).toBeNull();
 		await within(manager).findByText('Nightly job');
+		expect(within(manager).getByText('생성 도메인: Research Lab')).toBeTruthy();
 		await fireEvent.click(within(manager).getByRole('button', { name: t('apiKeys.revoke') }));
 		await within(manager).findByText(t('apiKeys.revoked'));
 		expect(mocks.delete).toHaveBeenCalledWith('/api/v1/chat/service-keys/29', 'browser-token', 'project-1', expect.objectContaining(noReplay));
+	});
+
+	it('uses the service key’s owning domain ID when no name is available', async () => {
+		const domainId = '9fedcba012345';
+		setVerifiedLumenActor({ ...get(auth), domainId, isDomainManager: true });
+		mocks.get.mockImplementation(async (path: string) => {
+			if (path.endsWith('/service-keys')) return [{ ...apiKey, owner_domain_id: domainId, key_kind: 'service' }];
+			if (path.endsWith('/domain-pool')) return { ...pool, domain_id: domainId };
+			return response(path);
+		});
+		render(ChatApiKeysManager);
+		const manager = await screen.findByRole('region', { name: t('apiKeys.serviceTitle') });
+		await within(manager).findByText('생성 도메인: 9fedcba0');
 	});
 
 	it('checks eight-digit manager limits, supports zero, and reports native billing errors', async () => {

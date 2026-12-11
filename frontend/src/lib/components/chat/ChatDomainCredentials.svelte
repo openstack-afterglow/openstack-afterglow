@@ -15,6 +15,7 @@
 	import { toast } from '$lib/stores/toast';
 	import DomainPoolMetrics from './DomainPoolMetrics.svelte';
 	import IssuedLumenKey from './IssuedLumenKey.svelte';
+	import KeyCreationDomain from './KeyCreationDomain.svelte';
 
 	let { scopeKey }: { scopeKey: string } = $props();
 	const id = $props.id();
@@ -195,6 +196,7 @@
 						<div class="min-w-0">
 							<p class="break-words text-sm font-medium text-ink-1">{row.name || t('apiKeys.unnamed')}</p>
 							<code class="text-xs text-ink-2">{row.key_prefix}…</code>
+							<KeyCreationDomain domainId={row.owner_domain_id} domainName={row.created_domain_name} />
 						</div>
 						{#if row.is_active}<Button variant="danger-outline" size="sm" onclick={() => revoke(row)} disabled={busy !== null}>{t('apiKeys.revoke')}</Button>
 						{:else}<Pill>{t('apiKeys.revoked')}</Pill>{/if}
