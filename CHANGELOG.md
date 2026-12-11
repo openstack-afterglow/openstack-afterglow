@@ -7,7 +7,14 @@
 
 ## [Unreleased]
 
-## [1.39.0] - 2026-12-11 (UTC)
+## [1.40.0] - 2026-12-11 (UTC)
+
+### Changed
+
+- 채팅 화면: 사용자 메시지만 오른쪽 말풍선으로 두고, AI 답변은 말풍선·테두리·배경 없이 입력창과 같은 가로 폭 전체에 표시합니다. 표와 코드 블록은 각자 안에서 가로 스크롤되며 페이지 폭을 넘기지 않습니다. 복사·재생성·도구 실행 기록 보기는 그대로 동작합니다.
+- 1.39.0은 롤아웃하지 않고 이 릴리스에 포함해 배포합니다(API 키 관리 페이지, Lumen 0.6.30 필요). / 1.39.0 was not rolled out separately; this release contains it and requires Lumen 0.6.30.
+
+## [1.39.0] - 2026-12-11 (UTC; tagged, superseded by 1.40.0 before rollout)
 
 ### Changed
 
