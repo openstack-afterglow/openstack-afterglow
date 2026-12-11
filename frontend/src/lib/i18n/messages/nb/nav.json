@@ -96,6 +96,7 @@
 	"items.iamUsers": "Brukeradministrasjon",
 	"items.iamProjects": "Prosjektadministrasjon",
 	"items.iamGroups": "Gruppeadministrasjon",
+	"items.iamApiKeys": "Administrasjon av API-nøkler",
 	"items.projectSettings": "Prosjektinnstillinger",
 	"routes.dashboard": "Dashbord",
 	"routes.admin": "Administrator",

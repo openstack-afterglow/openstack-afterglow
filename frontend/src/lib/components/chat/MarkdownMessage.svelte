@@ -196,6 +196,9 @@
 		border: 1px solid var(--color-line);
 		background: var(--color-surface-sunken);
 		overflow-x: auto;
+		white-space: pre;
+		word-break: normal;
+		overflow-wrap: normal;
 		font-size: 0.82em;
 		line-height: 1.55;
 	}
@@ -213,8 +216,16 @@
 		font-size: 0.75rem;
 		line-height: 1.2;
 		cursor: pointer;
-		opacity: 0;
-		transition: opacity 0.15s, background 0.15s;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.md-body :global(.chat-code-copy) {
+			opacity: 0;
+		}
+	}
+	@media (any-pointer: coarse) {
+		.md-body :global(.chat-code-copy) {
+			opacity: 1;
+		}
 	}
 	.md-body :global(pre:hover .chat-code-copy),
 	.md-body :global(pre:focus-within .chat-code-copy) {
@@ -246,11 +257,22 @@
 		color: var(--shiki-light, inherit);
 		background-color: var(--shiki-light-bg, transparent);
 	}
+	.md-body :global(.markdown-table-scroll) {
+		margin: 0 0 0.75em;
+		overflow-x: auto;
+	}
+	.md-body :global(.markdown-table-scroll:focus-visible) {
+		outline: none;
+		box-shadow: var(--focus-ring);
+	}
 	.md-body :global(table) {
 		border-collapse: collapse;
-		margin: 0 0 0.75em;
 		font-size: 0.9em;
+	}
+	/* Model-provided HTML tables do not use Marked's GFM table renderer. */
+	.md-body :global(:not(.markdown-table-scroll) > table) {
 		display: block;
+		margin: 0 0 0.75em;
 		overflow-x: auto;
 	}
 	.md-body :global(th),

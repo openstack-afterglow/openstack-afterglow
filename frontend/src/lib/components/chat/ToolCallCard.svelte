@@ -150,22 +150,18 @@
 <style>
 	.progress-text { margin: 0; padding: 0.25rem 0.6rem 0.6rem; color: var(--color-ink-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 	.tool-card {
-		border: 1px solid var(--color-line);
-		border-radius: 0.6rem;
-		background: var(--color-surface-sunken);
-		overflow: hidden;
+		min-inline-size: 0;
+		overflow-wrap: anywhere;
 		font-size: 0.76rem;
-	}
-	:global(:root.light) .tool-card {
-		border-color: var(--color-line-2);
 	}
 	.tool-head {
 		position: relative;
-		overflow: hidden;
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.45rem;
 		width: 100%;
+		min-block-size: var(--control-touch-height);
 		padding: 0.45rem 0.6rem;
 		background: transparent;
 		border: none;
@@ -177,7 +173,7 @@
 		cursor: default;
 	}
 	.tool-head:not(:disabled):hover {
-		background: var(--color-surface-raised);
+		background: var(--color-surface-sunken);
 	}
 	.ic {
 		flex-shrink: 0;
@@ -205,9 +201,13 @@
 		margin-left: auto;
 		color: var(--color-ink-2);
 		transition: transform 0.15s;
+		flex-shrink: 0;
 	}
 	.chevron.open {
 		transform: rotate(180deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.chevron { transition: none; }
 	}
 	.tool-detail {
 		border-top: 1px solid var(--color-line);

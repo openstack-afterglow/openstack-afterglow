@@ -548,6 +548,7 @@
 		min-height: 0;
 		min-width: 0;
 		position: relative;
+		container-type: inline-size;
 	}
 	.load-bar {
 		position: absolute;
@@ -572,8 +573,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;
-		max-width: var(--app-content-max-width);
-		padding-inline: 1rem;
+		/* Use workspace width, before the symmetric scrollbar gutter is deducted. */
+		inline-size: min(100%, calc(min(100cqi, var(--app-content-max-width)) - 2rem));
 		margin: 0 auto;
 	}
 	.history-loading {
@@ -683,11 +684,8 @@
 	.error-bar {
 		width: min(calc(100% - 2rem), calc(var(--app-content-max-width) - 2rem));
 		margin: 0 auto 0.75rem;
-		padding: 0.55rem 0.8rem;
-		border-radius: 0.5rem;
+		overflow-wrap: anywhere;
 		font-size: 0.8rem;
 		color: var(--color-state-danger-text);
-		background: color-mix(in oklab, var(--color-state-danger) 12%, transparent);
-		border: 1px solid color-mix(in oklab, var(--color-state-danger) 35%, transparent);
 	}
 </style>

@@ -7,6 +7,21 @@
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-11 (UTC)
+
+### Changed
+
+- 채팅 화면: 사용자 메시지만 오른쪽 말풍선으로 두고, AI 답변은 말풍선·테두리·배경 없이 입력창과 같은 가로 폭 전체에 표시합니다. 표와 코드 블록은 각자 안에서 가로 스크롤되며 페이지 폭을 넘기지 않습니다. 복사·재생성·도구 실행 기록 보기는 그대로 동작합니다.
+- 1.39.0은 롤아웃하지 않고 이 릴리스에 포함해 배포합니다(API 키 관리 페이지, Lumen 0.6.30 필요). / 1.39.0 was not rolled out separately; this release contains it and requires Lumen 0.6.30.
+
+## [1.39.0] - 2026-12-11 (UTC; tagged, superseded by 1.40.0 before rollout)
+
+### Changed
+
+- API 키 가시성: 채팅 설정의 API 키 탭은 로그인한 사용자 본인의 개인 키만 보여 줍니다. 서비스 키와 구성원의 개인 키는 도메인 관리자 전용 새 페이지 **사용자·접근 관리 → API 키 관리**(`/dashboard/iam/api-keys`)에서만 확인합니다. 서비스 키 발급·폐기도 이 페이지로 옮겼고, 구성원 개인 키는 소유자 이름·접두사·한도·사용량·상태만 읽기 전용으로 표시하며 시크릿은 어디에도 나오지 않습니다. 도메인 크레딧 풀 카드는 채팅 설정에 그대로 있습니다.
+
+Lumen 0.6.29가 필요합니다. 이전 Lumen이면 구성원 개인 키 목록 로드가 실패 상태로 표시됩니다. / Requires Lumen 0.6.29; with older Lumen the member-key list shows a load error.
+
 ## [1.39.1] - 2026-12-11 (UTC)
 
 ### Changed

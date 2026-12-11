@@ -35,6 +35,8 @@ _VAULT_METHODS = {
 
 def _credential_or_pool_route(parts: list[str]) -> tuple[str, ...] | None:
     """Allowed browser methods; an empty tuple denies unknown descendants."""
+    if parts == ["service-keys", "member-keys"]:
+        return ("GET",)
     if parts[:1] in (["api-keys"], ["service-keys"]):
         if len(parts) == 1:
             return ("GET", "POST")
