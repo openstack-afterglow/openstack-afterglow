@@ -7,7 +7,28 @@
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-12 (UTC)
+
+### Added
+
+- GPU 예약: 상주 인스턴스를 **새 인스턴스 만들기**(Afterglow가 생성·관리)와 **기존 인스턴스 연결**(같은 도메인의 기존 OpenStack GPU 인스턴스에 예약 일정만 적용) 두 방식으로 추가할 수 있습니다. 연결한 인스턴스는 제거해도 연결만 해제됩니다.
+- GPU reservations: resident instances can be added as **Create new instance** (created and managed by Afterglow) or **Link existing instance** (an existing OpenStack GPU instance in the same domain; only the schedule is applied). Removing a linked instance only unlinks it.
+
+- 도메인 IAM: 사용자 관리에서 manager가 사용자의 기본 등급(reader·member·manager)을 바꿀 수 있습니다. manager 등급의 부여·회수·변경은 도메인마다 한 명인 **owner**만 할 수 있고, owner는 현재 manager 중 한 명에게 소유권을 이전하면 owner 권한을 잃고 manager로 남습니다. owner는 이전 전에는 등급 변경·비활성화·삭제·도메인에서 내보내기가 차단됩니다. 새 도메인의 생성자는 owner가 되며, 기존 도메인은 시스템 관리자가 `PUT /api/v1/admin/domains/{domain_id}/owner`로 owner를 지정해야 manager 등급을 바꿀 수 있습니다(`118_domain_owners.sql`, 추가 전용).
+
+### Changed
+
+- GPU 예약: 예약 계정과 SSH 키를 인스턴스 메타데이터 대신 Afterglow가 SSH로 직접 등록·회수합니다. 메타데이터 서비스가 없는 네트워크에서도 동작합니다. 관리용 계정(`agm_…`)과 SSH 키는 도메인마다 따로 만들어지고, 공개 키와 계정 이름은 매니저 화면에 표시됩니다.
+- GPU reservations: booking accounts and SSH keys are now installed and revoked by Afterglow over SSH instead of instance metadata, so they work on networks without a metadata service. The management account (`agm_…`) and SSH key are created separately for each domain; managers see the public key and account name.
+
+- 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone token 수명·Fernet key 보존(30일) 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.
+- Login session: access tokens last 1 hour and each refresh extends the session by 7 days, up to 30 days from the original login (previously a fixed 7 days). The refresh token now lives only in an HttpOnly cookie, and the response body's `refresh_token` is `null`. All tabs of a browser share one session, so new tabs and browser restarts stay signed in, and a project or domain switch in one tab applies to the others. Existing sessions need one re-login after deployment. Holding 30 days also requires rolling out a 30-day Keystone token lifetime and Fernet key retention. Refresh is accepted only from the configured frontend origin (`frontend_base_url`).
+- 도메인 IAM 표: 로딩 중에도 표 헤더를 가장 위에 두고 로딩 표시를 헤더 바로 아래에 보여 줍니다(사용자·그룹·그룹 멤버·프로젝트·프로젝트 멤버·초대·복구 표). 로그인 방법 표와 관리자·대시보드의 다른 표는 이번에 바꾸지 않았습니다.
+
 ### Fixed
+
+- GPU 예약: Keystone·Nova가 잠시 응답하지 않을 때 상주 인스턴스를 영구 **오류**(`gpu_resident_instance_missing`)로 바꾸던 문제를 수정했습니다. Nova가 VM이 없다고(404) 답할 때만 오류로 표시하고, 일시 장애는 다음 주기에 다시 확인합니다.
+- GPU reservations: a brief Keystone or Nova outage no longer turns a resident instance into a permanent **Error** (`gpu_resident_instance_missing`). Only a Nova 404 marks it missing; transient failures are retried on the next cycle.
 
 - 인스턴스 콘솔 로그: 전체 로그 요청의 `length=0`을 Nova의 전체 출력 요청으로 변환해 빈 로그가 표시되던 문제를 수정했습니다.
 - Instance console logs: `length=0` now maps to Nova's unbounded output request instead of returning an empty log.
@@ -18,15 +39,29 @@
 - Nova 메타데이터: `backend_expiration_time=86400`이 Nova의 1주 EC2-ID 캐시 만료 시간보다 짧아 메타데이터 요청이 500을 반환하던 설정을 604800초로 수정했습니다. 세 컨트롤러의 재구성과 Nova API·메타데이터 HAProxy 상태를 확인했습니다.
 - Nova metadata: set `backend_expiration_time` to 604800 seconds to match Nova's one-week EC2-ID cache TTL; the previous 86400-second setting caused metadata HTTP 500 responses. Verified all three controller reconfigurations and Nova API/metadata HAProxy health.
 
-### Added
+### Deprecated / Removed
 
-- 도메인 IAM: 사용자 관리에서 manager가 사용자의 기본 등급(reader·member·manager)을 바꿀 수 있습니다. manager 등급의 부여·회수·변경은 도메인마다 한 명인 **owner**만 할 수 있고, owner는 현재 manager 중 한 명에게 소유권을 이전하면 owner 권한을 잃고 manager로 남습니다. owner는 이전 전에는 등급 변경·비활성화·삭제·도메인에서 내보내기가 차단됩니다. 새 도메인의 생성자는 owner가 되며, 기존 도메인은 시스템 관리자가 `PUT /api/v1/admin/domains/{domain_id}/owner`로 owner를 지정해야 manager 등급을 바꿀 수 있습니다(`118_domain_owners.sql`, 추가 전용).
+- 상주 인스턴스 안에서 메타데이터를 읽던 접근 에이전트를 없앴습니다. 1.41.0 이전에 만든 상주 인스턴스에는 관리 계정이 없으므로 제거 후 다시 추가해야 합니다.
+- Removed the in-VM metadata access agent for resident instances. Residents created before 1.41.0 have no management account and must be removed and added again.
+
+### DB
+
+- Afterglow migration `117_gpu_resident_management`(추가형: `gpu_resident_instances.management`·`ssh_user`·`ssh_host_key`, 테이블 `gpu_resident_management_keys`). / Additive migration `117_gpu_resident_management`.
+- Afterglow migration `118_domain_owners`(추가형: 테이블 `domain_owners`). 117 다음에 적용합니다. / Additive migration `118_domain_owners` (table `domain_owners`), applied after 117.
+
+## [1.40.1] - 2026-12-11 (UTC)
 
 ### Changed
 
-- 로그인 세션: access 토큰은 1시간이고 refresh 토큰이 사용할 때마다 세션을 7일 연장합니다. 최초 로그인부터 최대 30일까지 유지됩니다(이전에는 최초 로그인부터 7일 고정). Refresh 토큰은 이제 JavaScript가 읽을 수 없는 HttpOnly cookie에만 저장되고 응답 본문의 `refresh_token`은 `null`입니다. 같은 브라우저의 탭은 하나의 세션을 공유하므로 새 탭이나 브라우저 재시작 뒤에도 다시 로그인하지 않으며, 한 탭의 프로젝트·도메인 전환이 다른 탭에도 반영됩니다. 배포 직후 기존 세션은 한 번 재로그인이 필요합니다. 30일 유지는 Keystone token 수명·Fernet key 보존(30일) 운영 반영이 함께 있어야 합니다. Refresh는 설정된 frontend 주소(`frontend_base_url`)와 같은 Origin에서 온 요청만 받습니다.
-- Login session: access tokens last 1 hour and each refresh extends the session by 7 days, up to 30 days from the original login (previously a fixed 7 days). The refresh token now lives only in an HttpOnly cookie, and the response body's `refresh_token` is `null`. All tabs of a browser share one session, so new tabs and browser restarts stay signed in, and a project or domain switch in one tab applies to the others. Existing sessions need one re-login after deployment. Holding 30 days also requires rolling out a 30-day Keystone token lifetime and Fernet key retention. Refresh is accepted only from the configured frontend origin (`frontend_base_url`).
-- 도메인 IAM 표: 로딩 중에도 표 헤더를 가장 위에 두고 로딩 표시를 헤더 바로 아래에 보여 줍니다(사용자·그룹·그룹 멤버·프로젝트·프로젝트 멤버·초대·복구 표). 로그인 방법 표와 관리자·대시보드의 다른 표는 이번에 바꾸지 않았습니다.
+- 관리자 하이퍼바이저·GPU 호스트 목록이 캐시 TTL이 막 지난 시점의 폴링에서도 6~8초 걸리던 Nova/Placement 조회를 기다리지 않습니다. 만료 뒤 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고 서비스 계정 연결로 백그라운드에서 한 번만 갱신합니다. 수동 새로고침과 호스트 변경 직후에는 오래된 값을 쓰지 않으며, 응답 데이터의 나이는 최대 캐시 TTL의 두 배입니다.
+- 관리자 개요 화면은 주의 카드(개요·알림)를 먼저 요청하고 도메인 사용량·identity 요약·최근 이벤트는 그 요청이 끝난 뒤 요청합니다. 다섯 요청이 Keystone 권한 해석을 두고 서로 기다리던 것을 줄여 첫 화면이 더 빨리 나타납니다.
+- Admin hypervisor and GPU host lists no longer wait for the 6-8 s Nova/Placement collection when a poll arrives just after the cache TTL. For as long again after expiry the previous snapshot is returned at once and renewed once in the background on the service account's connection. Manual refresh and host changes never use a stale value, and data is at most twice the cache TTL old.
+- The admin overview requests its attention card (overview, notifications) first and the domain usage, identity summary and recent events after it has settled, instead of sending five requests that all wait on the same Keystone authority resolution.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
 
 ## [1.40.0] - 2026-12-11 (UTC)
 
@@ -42,41 +77,6 @@
 - API 키 가시성: 채팅 설정의 API 키 탭은 로그인한 사용자 본인의 개인 키만 보여 줍니다. 서비스 키와 구성원의 개인 키는 도메인 관리자 전용 새 페이지 **사용자·접근 관리 → API 키 관리**(`/dashboard/iam/api-keys`)에서만 확인합니다. 서비스 키 발급·폐기도 이 페이지로 옮겼고, 구성원 개인 키는 소유자 이름·접두사·한도·사용량·상태만 읽기 전용으로 표시하며 시크릿은 어디에도 나오지 않습니다. 도메인 크레딧 풀 카드는 채팅 설정에 그대로 있습니다.
 
 Lumen 0.6.29가 필요합니다. 이전 Lumen이면 구성원 개인 키 목록 로드가 실패 상태로 표시됩니다. / Requires Lumen 0.6.29; with older Lumen the member-key list shows a load error.
-
-## [1.39.1] - 2026-12-11 (UTC)
-
-### Changed
-
-- 관리자 하이퍼바이저·GPU 호스트 목록이 캐시 TTL이 막 지난 시점의 폴링에서도 6~8초 걸리던 Nova/Placement 조회를 기다리지 않습니다. 만료 뒤 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고 서비스 계정 연결로 백그라운드에서 한 번만 갱신합니다. 수동 새로고침과 호스트 변경 직후에는 오래된 값을 쓰지 않으며, 응답 데이터의 나이는 최대 캐시 TTL의 두 배입니다.
-- 관리자 개요 화면은 주의 카드(개요·알림)를 먼저 요청하고 도메인 사용량·identity 요약·최근 이벤트는 그 요청이 끝난 뒤 요청합니다. 다섯 요청이 Keystone 권한 해석을 두고 서로 기다리던 것을 줄여 첫 화면이 더 빨리 나타납니다.
-- Admin hypervisor and GPU host lists no longer wait for the 6-8 s Nova/Placement collection when a poll arrives just after the cache TTL. For as long again after expiry the previous snapshot is returned at once and renewed once in the background on the service account's connection. Manual refresh and host changes never use a stale value, and data is at most twice the cache TTL old.
-- The admin overview requests its attention card (overview, notifications) first and the domain usage, identity summary and recent events after it has settled, instead of sending five requests that all wait on the same Keystone authority resolution.
-
-### Deprecated / Removed
-
-- 없음.
-- None.
-
-## [1.39.0] - 2026-12-11 (UTC)
-
-### Added
-
-- GPU 예약: 상주 인스턴스를 **새 인스턴스 만들기**(Afterglow가 생성·관리)와 **기존 인스턴스 연결**(같은 도메인의 기존 OpenStack GPU 인스턴스에 예약 일정만 적용) 두 방식으로 추가할 수 있습니다. 연결한 인스턴스는 제거해도 연결만 해제됩니다.
-- GPU reservations: resident instances can be added as **Create new instance** (created and managed by Afterglow) or **Link existing instance** (an existing OpenStack GPU instance in the same domain; only the schedule is applied). Removing a linked instance only unlinks it.
-
-### Changed
-
-- GPU 예약: 예약 계정과 SSH 키를 인스턴스 메타데이터 대신 Afterglow가 SSH로 직접 등록·회수합니다. 메타데이터 서비스가 없는 네트워크에서도 동작합니다. 관리용 계정(`agm_…`)과 SSH 키는 도메인마다 따로 만들어지고, 공개 키와 계정 이름은 매니저 화면에 표시됩니다.
-- GPU reservations: booking accounts and SSH keys are now installed and revoked by Afterglow over SSH instead of instance metadata, so they work on networks without a metadata service. The management account (`agm_…`) and SSH key are created separately for each domain; managers see the public key and account name.
-
-### Deprecated / Removed
-
-- 상주 인스턴스 안에서 메타데이터를 읽던 접근 에이전트를 없앴습니다. 1.39.0 이전에 만든 상주 인스턴스에는 관리 계정이 없으므로 제거 후 다시 추가해야 합니다.
-- Removed the in-VM metadata access agent for resident instances. Residents created before 1.39.0 have no management account and must be removed and added again.
-
-### DB
-
-- Afterglow migration `117_gpu_resident_management`(추가형: `gpu_resident_instances.management`·`ssh_user`·`ssh_host_key`, 테이블 `gpu_resident_management_keys`). / Additive migration `117_gpu_resident_management`.
 
 ## [1.38.2] - 2026-12-11 (UTC)
 
@@ -418,7 +418,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - The landing, login and console entry screens share the same top bar and the same artwork stage (signature, wordmark, one-line lead, footer line). Selecting Open console keeps the login page still while that stage only narrows into the left panel like a curtain, uncovering the sign-in form; going back widens it to the full screen again.
 - After a password or SSO sign-in, the login stage widens to the full width under the same top bar, shows the sign-in verified and opening workspace states, and fades out once the console has actually opened. There is no fake progress or extra wait; with reduced motion the page changes without the effect.
 - Below 1024px the sign-in, sign-up, account recovery and sign-out screens use the landing stage as their background with the form in a centered card that leaves space above and below. The auth footer bar is gone (its text moved below the form), and the landing top bar gained the theme selector.
-
 
 ### Changed
 
@@ -808,7 +807,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 
 - 릴리스 워크스테이션(macOS arm64, 18코어, Node 24.14.1, vitest 4.1.11, jsdom 25.0.1)에서 프런트엔드 단위 테스트 전체 실행이 82개 파일·1,123개 테스트로 실패합니다(`localStorage`가 `undefined`인 jsdom 환경). 변경 없는 직전 커밋(`580f9c29`)에서도 같은 수치로 재현되며 이 릴리스의 변경과 무관합니다. 82개 파일은 단독 실행에서는 통과하고 원인은 규명하지 못했습니다. 이 릴리스의 프런트엔드 정본 증거는 해당 SHA의 CI(Node 22) 결과이며 `docs/testing.md`에 구분해 기록했습니다.
 
-
 ## [1.32.9] - 2026-11-07
 
 ### Changed
@@ -938,7 +936,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 
 - MCP의 전체 프로젝트 관리 동의가 일부 reader-only 프로젝트 때문에 전체 실패하지 않도록 프로젝트별 읽기/쓰기 ceiling을 유지하는 혼합 위임으로 변경합니다. OAuth 승인 전에 각 프로젝트의 cloud 권한과 독립 Drover·Palimpsest·Waygate·Lumen native 서비스 권한/미확인 상태를 표시하며 일반 member/admin을 서비스 권한으로 간주하지 않습니다. Reader 대상 mutation·명시 read consent·restricted credential·현재 역할/서비스 정책의 실패 시 거부를 유지합니다. 기존 grant 자동 승격·신규 schema·서비스 기능 추가·운영 배포는 포함하지 않습니다.
 - 위 권한 미리보기를 OAuth뿐 아니라 개인 API 키 발급에도 공통 적용합니다. 기본 프로젝트 목록은 서비스 정책과 무관한 저비용 조회로 복원하고 명시 preview만 독립 연결 최대3개·서비스별5초 제한으로 평가합니다. 한 프로젝트의 rescope 또는 한 서비스의 지연·오류는 해당 권한의 미확인 상태로 격리하며 읽기 전용 키 발급을 차단하지 않습니다. 미확인 cloud 권한으로 관리 발급을 허용하지 않습니다.
-
 
 ## [1.32.3] - 2026-11-03
 
@@ -1170,7 +1167,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 ### Fixed
 - Notion worker의 공유 Trove backup scheduler가 Keystone factory를 import할 때 `ModuleNotFoundError: fastapi`를 반복하던 worker image 의존성 누락을 수정합니다. API와 같은 FastAPI0.136.3을 worker group에 직접 선언하며 Uvicorn이나 API listener를 추가하지 않습니다. 실제19:03UTC 이후 worker별68회 traceback이 Docker stderr에서 확인되어 running 상태만으로 성공 처리하지 않고 수정합니다.
 
-
 ## [1.30.23] - 2026-10-23
 
 ### Fixed
@@ -1181,20 +1177,17 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - 관리자 가입 정책에 독립된 회원가입 링크 표시 설정을 추가합니다. 이메일 검증/직접 가입·OIDC enrollment를 유지하면서 로그인 화면 링크만 숨길 수 있으며 아홉 언어와 public options를 동기화합니다. SQL101은 기존 정책 값·quota·revision을 보존하는 additive boolean column입니다.
 - Domain manager가 저장한 신규 참여 opt-in/이메일 host 제한을 OIDC 조직 auto-join의 추가 경계로 적용합니다. 기존 멤버 로그인, 운영자 provider trust ceiling, Accounts/Personal topology 및 전역 표시 정책 소유권을 유지합니다.
 
-
 ## [1.30.22] - 2026-10-23
 
 ### Fixed
 - Cloud Shell native precheck의 Python 인자 배열을 `docker_container_exec.argv`로 전달합니다. 이 모듈의 `command`는 문자열만 받으므로1.30.21의 호출이 readiness를 통과하지 못했습니다. 실제 Ansible 모듈→기존 toolbox→전용 프로젝트 native Zun 조회와 assertion2개가 changed0/failed0으로 통과했습니다. 공유 toolbox image·서비스 API·schema 변경은 없습니다.
 - 배포서버172.30.0.50에서 호스트 제한 없는 표준 Kolla `reconfigure`를 전체 Afterglow 대상에 실행해 controller3대의 API/frontend/worker9개를 같은1.30.22 revision/digest로 반영했습니다. 기존 서명키·DB/Redis/Keystone 연결·형제 서비스와 Lumen legacy provider key5건을 보존했습니다. Cloud Shell은 승인한 기존 전용 자원과 역할1건을 사용하며 실제 사용자 로그인·live terminal·provider inference는 별도 미검증입니다.
 
-
 ## [1.30.21] - 2026-10-23
 
 ### Fixed
 - Cloud Shell Kolla precheck가 stock toolbox에 없는 `appcontainer` CLI 때문에 실패하던 문제를 수정합니다. 기존 toolbox SDK와 Keystone session으로 전용 project scope·native Zun1.36 list를 확인하며 stock image나 패키지를 임의 변경하지 않습니다. Native 거부·scope 치환·응답 오류는 계속 배포를 차단합니다.
 - 기존 Cloud Shell 전용 프로젝트·network/router/default 보안 그룹을 재사용하고 검증된 공개 multiarchitecture image를 digest로 선택하는 운영 준비를 추적합니다. 이전1.30.20 tag/image는 보존하며 actual rollout 성공은 별도 운영 receipt로 기록합니다.
-
 
 ## [1.30.20] - 2026-10-22
 
@@ -1203,7 +1196,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - 기존 Kolla Lumen0.6.9 연결을 유지하는 공급자 단위 인증 UI와 로컬 source 고정·서비스 전용 암호화 키 전달을 포함합니다. Native 계정 런타임 승격·027 재적용은 포함하지 않습니다.
 - 이번 항목은 release 대상 source를 설명하며, CI·artifact 발행 및 실제 운영 rollout 성공은 release checklist의 관측 결과로 별도 기록합니다.
 - Linux CI worker에서 실행 중 timezone 변경이 반영된다고 가정하던 Hub 날짜 표시 회귀를 실제 worker timezone 기준으로 교정했습니다. UTC·Asia/Seoul 프로세스 모두 검증하며 제품의 날짜 처리 동작은 변경하지 않습니다.
-
 
 ### Lumen 공유 DB 하위호환 단계와 로컬 배포 (2026-10-22)
 - 로컬 `docker compose up --build`가 개발 checkout의 Lumen migration `027_provider_account_credentials`를 운영 Kolla와 공유하는 `lumen_kolla`에 적용했습니다. 운영 Kolla Lumen `0.6.9`(`6ca10eed`)는 provider 행의 credential 컬럼을 읽으므로 027이 그 컬럼을 비운 뒤에는 기존 연결을 읽지 못했고 auth-attempt 기본키 변경은 옛 writer와 호환되지 않았습니다. 같은 시각 `lumen-api`는 PID 1에서 private child의 인증 readiness를 통과하지 못해 반복 재시작했습니다. 운영 Kolla Lumen에는 2026-10-14 이후 chat run이 없어 사용자 요청 실패는 관찰되지 않았습니다.
@@ -1215,7 +1207,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - 기존 provider 관리자 화면에 endpoint-owned account/credential CRUD, explicit/priority/weighted policy, model-ID/operation eligibility(null 무제한/[] 모두 거부), priority/weight·quota group·expiry/cooldown, encrypted API/env source, credential별 subscription token/device auth/disconnect와 local usage panel을 연결합니다. 아홉 locale에서 같은 UI를 사용하고 submit/close/auth/project/provider lifecycle에 transient secret·device polling을 지우며 stale 응답 게시를 차단합니다.
 - 인증 BFF가 account/credential/usage/auth를 Lumen native admin API로 전달하고 provider subtree 성공·처리된 오류를 no-store로 보호하며 private URL/예외 본문을 로그에 남기지 않습니다. 선택·generation/current-authority·same-grant refresh·가격·durable unknown hold·단일 customer debit는 Lumen이 소유합니다. Lumen의 private converter-only Bifrost cutover는 stock gateway retry/rotation이나 Afterglow inference engine이 아닙니다.
 - Local BFF56pass, account component11pass, Svelte0errors/16unrelatedwarnings와 i18n0errors/37unrelatedwarnings까지 관측했습니다. 전체 Go/source/container/system/browser acceptance는 진행 중이며 live provider/OAuth·subscription pooling permission·cloud/production 수용이나 배포는 주장하지 않습니다. Lumen matching binary와 drain·backup·migration027 coordinated cutover가 선행하며 상세 receipt/pending gates는 `docs/testing.md`에 보존합니다.
-
 
 ### 사용자 작업공간·관리자 화면 분리와 개인 프로젝트 표시 이름 (local source)
 - 관리자도 사용자 콘솔에서는 실제 소속·권한 domain/project만 조회·선택하며 계정 home 정보와 관리자 전용 project-management/공유 자원 action을 노출하지 않습니다. 관리자 상단·모바일 drawer의 global workspace chooser는 제거하고 각 관리 화면의 독립 필터는 유지합니다.
@@ -1343,7 +1334,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - 별도 승인된 재생성 `jung-geun` ID만 fresh subject·zero-grant/인증 객체 검증과 graph lease 아래 삭제했다. Canonical `pieroot`의 필드·인증 객체·역할·그룹과 cloud resource 변경 금지를 유지했다.
 - Provider callback에만120초 client 대기를 사용하고 OAuth code 재전송은 금지한다. Backend source는 한 요청의 native 연결을 공유하되 정책 I/O 뒤·세션 publication 전에 권위 관측을 버린다. 사용자가 로컬 반영을 이번 장애 범위로 제한하여 frontend만 교체했고 기존 role/session 변경과 backend image는 반영하지 않았다. 실제 native·Horizon·35초 격리 callback 및 남은 real-user 수용 경계는 `docs/testing.md`에 기록한다.
 
-
 ### 본인 프로젝트 역할 변경 시 로그인 유지
 - 프로젝트 role 추가·교체·회수와 그룹·상속·역할 추론 변경의 completion에서 로그인 family 일괄 삭제를 제거했다. 현재 권위·기존 검증 cache와 native 읽기 projection은 계속 무효화하며 새 요청에 변경된 권한을 즉시 적용한다.
 - Password/provider 로그인·access·refresh·scope 전환에서 unscoped native 로그인 증명과 요청용 project token을 분리했다. 프로젝트 접근을 잃으면 일반 작업은403으로 거부하되 유효한 로그인·도메인 정책 아래 projectless 갱신과 다른 프로젝트 선택을 허용한다. 현재 system authority가 남은 논리 관리자 workspace도 원래 connection project 상실로 로그인을 끊지 않는다.
@@ -1371,7 +1361,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - 이메일 기반 사용자 이름 찾기·1시간 일회용 비밀번호 재설정·검증된 프로필 이메일 변경을 추가했다. 비밀 proof는 digest로만 저장하고 dispatch 이후 replay·미확정 native 변경 재실행을 금지한다. Captured Afterglow 세션과 native 토큰을 회수하며 native의 exact invalid-token404만 이미 무효화된 것으로 취급한다. 복구와 link 증명·attachment를 같은 graph lease로 직렬화하고 취소된 application session을 재사용하지 않는다.
 - `/signup`·`/recover`와 연결/검증 화면, 한국어·영어·일본어·중국어 UI를 동기화했다. Browser smoke에서 발견한 root client guard의 공개 경로 누락을 수정했다. Schema096/097, old-writer drain·native mapping 분리·검토된 기존 중복 전환이 배포 선행 조건이다. 실제 검증과 미수용 운영 경계는 `docs/testing.md`와 active OpenSpec에 기록한다.
 - 프로젝트별 대시보드 child principal에 native 검증된 계정 home을 보존해 관리자 패키지 재검증 실패를 수정했다. 실제 cross-home HTTP에서 member 목록·nonmember/회수 거부를 확인했으며 broad admin inventory나 인증 우회는 추가하지 않았다.
-
 
 ### 로그인 기본 프로젝트 우선순위 복구 (local source/runtime)
 - 프로필에서 지정한 기본 프로젝트를 무시하고 도메인의 `Default`로 진입하던 회귀를 수정했다. 비밀번호·설정 기반 공급자 로그인은 명시 선택 → 현재 도메인의 활성·접근 가능한 사용자 기본 프로젝트 → 도메인 `Default` → 다른 접근 가능한 프로젝트 순서를 따른다.
@@ -1422,7 +1411,6 @@ Lumen 0.6.28(migration 044)이 필요합니다. 이전 Lumen이면 생성 도메
 - 기존 setup을 정본 K8s/Helm renderer와 공통 private loader로 통합했다. Caller 디렉터리의 base 초기화·hidden 편집·확인/취소·자동 생성·override 순서·키/주석 보존과 private artifact/backup을 제공한다. GitHub SHA-pinned source bundle의 curl entrypoint는 terminal reconnect와 source cleanup을 처리하며 설치나 apply를 실행하지 않는다.
 - Namespace의 암묵적 DMSLab URL profile 적용과 존재하지 않는 `app.worker`를 실행하던 오래된 K8s/Helm Drover Deployment를 제거했다. Helm multiline private 값은 trailing newline까지 보존하고 credential-bearing DB/Redis URL은 private 입력으로 분류한다. Cloud Shell 기본 `slim`/빈 pull policy/빈 registry와 production digest·native 권한 검증은 유지한다.
 - 원격 publication·실제 cluster/운영 수용과 격리 CLI/PTY/native/image 검증의 경계는 `docs/testing.md`와 OpenSpec evidence를 따른다.
-
 
 ### 독립 OpenStack client 이미지·Cloud Shell pull 설정
 - 최신 GitLab `openstack-client` 이력을 보존한 GitHub 조직 저장소로 이미지·CLI·PTY bootstrap 정본을 이전한다. Debian/Alpine amd64/arm64의 실제 build·비특권 CLI·token 비노출·영구 홈 검증 후 GHCR에 게시하도록 구성하고 Afterglow의 중복 image stage/package/version-sync/발행 경로를 제거했다.
@@ -1587,7 +1575,6 @@ Patch release integrating all preserved public WIP onto the latest fetched `dev`
 - **Native metadata and style** — Regenerate `services/afterglow-crypto/uv.lock` offline to match its `0.1.1` manifest; synchronize 1.30.16 across root/frontend/backend, Cloud Shell, Helm/Kolla metadata and native locks with `node scripts/sync-version.js`. Repair `backend/app/main.py` import order and format `app/api/compute/instances.py`, `app/api/identity/admin.py`, `tests/test_palimpsest_dockerfile.py` and `tests/test_resource_policies.py` without behavior changes.
 - **Qualification receipts** — Final local `test:gate` exited 0: backend 6,610 passed/91 skipped, frontend 368 files/3,621 tests plus runner 9, contract 174, disposable functional 154/27 deselected and Ruff 632 files. Compiled native chart smoke and sibling totals/limitations are recorded separately in `docs/testing.md`; these are not publication or production acceptance.
 
-
 ## [1.30.15] - 2026-10-13
 
 ### Changed
@@ -1608,7 +1595,6 @@ Patch release integrating all preserved public WIP onto the latest fetched `dev`
 - Palimpsest·블록 레이어의 진행 중인 변경을 작업 트리에 남기고 Windows native password/이미지 설정, 인스턴스·스토리지 lifecycle, 명시적 강제 백업, MCP client 관측, 랜딩·언어 메뉴의 완료된 Afterglow 변경만 통합했다. 버전·release tag·main·운영 상태는 변경하지 않는다.
 - 이미 삭제된 share의 잔여 VM grant 기록이 단건·bulk 삭제와 detach를 막지 않도록 exact-rule 부재를 먼저 확인한다. 남은 규칙의 share 관리 권한·identity와 불확실한 provider 실패의 fail-closed 보존은 유지한다. 수정 전3실패/수정 후 회귀와 실제 native HTTP5조건을 확인했다.
 - 승인된 부분 snapshot의 전체 test:gate, 최신 production build·16조건 compiled menu smoke, native password 전달·실제 rollback7조건을 통과했다. 정확한 suite/skip·합성/운영 경계와 excluded source는 `docs/testing.md`에 분리 기록한다.
-
 
 ### 사용 중 볼륨의 명시적 강제 백업 (local, not deployed)
 - 볼륨 목록/상세와 백업 목록의 생성창에 네 언어의 일관성 경고와 기본 미선택 강제 백업 체크박스를 추가했다. 사용 중 볼륨은 확인해야 제출할 수 있고 원본 변경/재열기에서 동의를 초기화하며 available 볼륨은 강제하지 않는다.
@@ -1680,7 +1666,6 @@ Patch release integrating all preserved public WIP onto the latest fetched `dev`
 - 과거 세션별 gate 실패와 local/synthetic/native/운영 증거는 `docs/testing.md`에서 최종 통합 검증과 분리한다. 형제 Lumen·Drover source는 이 Afterglow commit에 포함하지 않는다.
 - 사용자 보고의 dev 실패는 image build가 아니라 외부 DB 연결 timeout이었다. 승인된 QA bridge subnet 충돌을 기존 세 datastore container/data를 보존해 해소하고 TCP·SELECT-only 인증을 확인했다. 운영 migration/bootstrap 재실행·배포는 하지 않았으며 pending schema와 snapshot/양방향 호환성 한계는 배포·테스트 가이드에 남긴다.
 - Unix installer의 PTY 테스트 드라이버가 세션 종료 뒤 EOF를 반복 drain하던 무한루프를 수정했다. EOF를 종료 경계로 처리하고 이미 종료한 keeper에는 release를 쓰지 않는다. 실제 piped installer의 invalid-arity·파일 보존·echo 복원 회귀를 유지하며 제품 installer와 timeout·suite 선택은 바꾸지 않았다.
-
 
 ### 계정 MCP·전체 리소스·콘솔 폭 정리 (local, not deployed)
 - 계정의 OAuth/API 키를 좌우 선택으로 분리하고 선택한 방식의 설정·목록만 표시한다. 키 이름·권한 폼을 간결하게 묶고1일/1주/1달/3달/6달/1년/만료 없음/직접 선택, 각 전체 `mcp.json` 복사와10/15/20개 최근 활동 paging을 제공한다.
@@ -1793,7 +1778,6 @@ Patch release integrating all preserved public WIP onto the latest fetched `dev`
 - 역할·호스트 제거 검토의 안전 경고와 남은 loading/count/status 문구를 기존 네 언어 catalog로 옮겼다. 문서 원문·번역 lookup dictionary에만 이유가 있는 예외를 적용하며 실제 UI를 allowlist에 추가하거나 scanner를 완화하지 않는다. 낡은 번역 문구/DOM 고정 테스트는 요청 대상·동시 busy·실패 단계·settlement 경계를 검증하는 형태로 정리했고, gate가 거부한 Python import/format만 정상화했다.
 - 검증: 정확한 격리 source의 전체 `npm run test:gate` exit0(backend 4,280, frontend 332 files/2,521 + runner 9, contract 154, 격리 DB functional 28, Ruff 556 files), Svelte check 2,338 files/0 errors/기존 warning 1과 build, i18n check 0 errors/0 warnings·scan 0 lines를 확인했다. 실제 compiled Chromium에서 만료 세션의 공개 docs가 실제 60초 callback 실행 후에도 유지되고, 390px dark 문서의 수평 넘침이 없으며, 영어 제거 검토의 차단된 승인·입력·삭제 버튼과 비결정 creating share의 `aria-busy=true`/비측정 progress를 확인했다. 인증·provider DTO는 합성이며 실제 cloud mutation·운영/native VM acceptance를 증명하지 않는다. CLI gate의 환경별 skip 15와 기존 Svelte 접근성 경고는 남긴다.
 
-
 ### Development Compose database isolation (local, not deployed)
 - 개발 Compose가 `.env`/shell의 `*_DATABASE_URL`로 로컬 API·worker·migration/bootstrap을 운영 DB에 연결하던 오류를 수정했다. 다섯 shared environment anchor의 DB URL을 local MariaDB literal로 복구하며 기본/운영 Compose와 원본 `.env`, 설정·키·볼륨은 바꾸지 않는다.
 - 실제 Compose config 회귀는 plain `.env`/private env-file × shell override 네 조합과 14개 DB 소비자에서 수정 전 실패·수정 후 통과했다. 로컬 DB를 백업한 뒤 migration/bootstrap 네 개 exit0, 기존 migration ledger 불변 및 Drover/Lumen readiness200을 확인했다. 인증 dashboard summary/quotas는200이지만 native 서비스 권한403·Hub validator 미설정503으로 full smoke는 실패한 상태다. 과거 원격 Palimpsest bootstrap의 exit0을 운영 무변경 증거로 취급하지 않는다.
@@ -1827,7 +1811,6 @@ Patch release integrating all preserved public WIP onto the latest fetched `dev`
 - Example/setup/Kubernetes/Helm/Kolla debug boolean 계약을 동기화하고 Helm이 변환된 `[logging]` directory/level/max_bytes를 누락하지 않도록 한다. Logging destination/rotation과 Notion worker의 별도 초기화는 보존한다. 예외 문자열을 재고정하던 incidental assertion은 제거하고 실제 cache/availability 경계는 유지한다.
 
 **Qualification boundary:** Owner-approved release scope is this Afterglow patch and companion Lumen0.6.7 direct-system repair; unrelated shared merge/UI/IAM/migration changes remain untouched. Canonical Kolla inventory is `/etc/kolla/multinode`. The existing1.30.9 immutable images and real production personal/OAuth SDK Nova/Cinder reads, wrong-client/no-side-effect and compromised refresh-family401 receipts are historical MCP proof, not publication or rollout proof of1.30.10/0.6.7. Final gate/artifact/deployed acceptance receipts are recorded separately in the changes' checklists.
-
 
 ## [1.30.9] - 2026-10-09
 
@@ -2397,7 +2380,6 @@ VM 플레이버 리사이즈 엔드포인트가 추가되어 MINOR 릴리즈다.
 
 - **사용자 리소스 목록 일괄 선택** — Compute, Storage, File Storage, 컨테이너, Database, Object Storage, Key Manager, Network 관리 목록에 공통 선택·전체 선택·상태별 일괄 작업 오버레이를 추가했다.
 - **관리자 가이드 투어** — Compute·Storage·Library·Network·Containers·Key Manager·Monitoring·System·Identity의 주요 화면에 읽기 전용 단계별 튜토리얼과 관리자 전용 mockup fixture·경로·상태 저장을 추가했다.
-
 
 ### Changed
 

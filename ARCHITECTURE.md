@@ -170,9 +170,9 @@ Afterglow 1.40.0은 minor release다. Lumen 채팅 화면은 사용자 메시지
 
 Afterglow 1.39.0은 minor release다. 채팅 설정의 API 키 탭은 본인 개인 키만 보여 주고, 서비스 키 관리와 같은 도메인 구성원의 개인 키 읽기 전용 목록은 도메인 관리자 전용 `/dashboard/iam/api-keys`(사용자·접근 관리 → API 키 관리)로 옮겼다. 이 목록은 Lumen 0.6.29의 `GET /v1/service-keys/member-keys`를 BFF가 `require_domain_manager` 뒤에서만 GET으로 전달한다.
 
-Afterglow 1.39.1은 patch release다. 하이퍼바이저·GPU 호스트 관리자 목록은 캐시 TTL 직후의 폴링에서도 Nova/Placement 조회를 기다리지 않고(만료 뒤 TTL만큼 직전 snapshot을 즉시 응답하며 서비스 계정 연결로 백그라운드 갱신), 관리자 개요 화면은 주의 카드(`overview`·`notifications`)를 먼저 요청한 뒤 도메인·identity·이벤트 패널을 요청한다. 권한 해석·API 응답 형식·SQL·설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
+Afterglow 1.40.1은 patch release다. 하이퍼바이저·GPU 호스트 관리자 목록은 캐시 TTL 직후의 폴링에서도 Nova/Placement 조회를 기다리지 않고(만료 뒤 TTL만큼 직전 snapshot을 즉시 응답하며 서비스 계정 연결로 백그라운드 갱신), 관리자 개요 화면은 주의 카드(`overview`·`notifications`)를 먼저 요청한 뒤 도메인·identity·이벤트 패널을 요청한다. 권한 해석·API 응답 형식·SQL·설정 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
-Afterglow 1.39.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova metadata 에이전트에서 도메인별 관리 계정·키를 쓰는 SSH push로 바꾸고, 관리 모드(`managed`/`linked`)를 추가한다. 추가형 migration 117이 필요하다.
+Afterglow 1.41.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova metadata 에이전트에서 도메인별 관리 계정·키를 쓰는 SSH push로 바꾸고 관리 모드(`managed`/`linked`)를 추가하며, Nova 일시 장애를 VM 소실로 판정하지 않는다(404만 `gpu_resident_instance_missing`). 쿠키 기반 브라우저 세션 sliding refresh, 도메인 owner·기본 등급, 콘솔 로그 전체 출력·새 창 세션 복구, Nova cache backend TTL 분리를 함께 배포한다. 추가형 migration 117(`gpu_resident_management`)과 118(`domain_owners`)을 순서대로 적용한다.
 
 Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
 
@@ -2462,9 +2462,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "db677dbb51851cf69623143ab117b6045b145db24d63cf99cd25799fa57b9bb7",
-  "reviewed_at": "2026-12-11T19:26:03Z",
-  "summary": "1.40.1 rollout evidence recorded; no source or architecture change."
+  "source_sha256": "8768e36f1e35a40900f0a378a3c40943f1c1a5498cf503a2514b1d62923e5a38",
+  "reviewed_at": "2026-12-12T11:55:15Z",
+  "summary": "Afterglow 1.41.0: GPU resident SSH push/modes, Nova 404-only missing check, approved auth/IAM/console/Nova TTL changes; migrations 117 and 118."
 }
 ```
 <!-- architecture-review:end -->

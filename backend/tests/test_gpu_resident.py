@@ -667,6 +667,20 @@ async def test_missing_resident_vm_is_reported_not_recreated(store, vm, monkeypa
     assert (stored.status, stored.last_error_code) == ("error", "gpu_resident_instance_missing")
 
 
+async def test_transient_nova_failure_keeps_resident_state(store, vm, monkeypatch):
+    # A Keystone/Nova outage (connect failure, 5xx) is not proof the VM is gone; it must not end the resident.
+    lane = await _seed_resident(store, status="ready")
+
+    def unreachable(conn, server_id):
+        raise ConnectionError("identity endpoint unreachable")
+
+    monkeypatch.setattr(gpu_resident.nova, "get_server", unreachable)
+    with pytest.raises(ConnectionError):
+        await gpu_resident._maintain_resident(lane, datetime.now(UTC))
+    stored = await gpu_resident._read_resident(lane.resident_id)
+    assert (stored.status, stored.last_error_code) == ("ready", lane.last_error_code)
+
+
 @pytest.fixture
 def registry(vm, monkeypatch):
     @asynccontextmanager
