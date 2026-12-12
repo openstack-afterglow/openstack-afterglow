@@ -155,7 +155,7 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
       "instance": "vm-1",
       "project_id": "...",
       "flavor": "gpu.a100",
-      "gpu": "true",
+      "gpu_flavor": "true",
       "job": "node_exporter"
     }
   },

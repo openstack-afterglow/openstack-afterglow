@@ -7,6 +7,27 @@
 
 ## [Unreleased]
 
+## [1.42.2] - 2026-12-13 (UTC)
+
+### Fixed
+
+- GPU 모니터링: 공용(provider) 네트워크와 내부 네트워크에 함께 붙은 VM은 Prometheus가 공용 주소로 수집하려다 실패했습니다. 이제 내부(사설) IPv4를 우선 사용합니다. 설치기 자가 등록도 같은 주소로 확인합니다.
+- GPU monitoring: VMs attached to both a public provider network and an internal network were scraped on the public address and failed; discovery now prefers the private IPv4, and installer self-registration probes the same address.
+
+### Changed
+
+- Prometheus service discovery 라벨 `gpu`를 `gpu_flavor`로 바꿨습니다. 이전 라벨이 DCGM의 GPU 번호 라벨(`gpu`)을 덮어써 GPU별 구분이 사라졌습니다.
+- The service discovery label `gpu` is renamed to `gpu_flavor`; it overwrote DCGM's per-device `gpu` index label.
+
+### Deprecated / Removed
+
+- SD 라벨 `gpu`(→ `gpu_flavor`). 이 라벨로 필터링하던 외부 쿼리는 바꿔야 합니다.
+- SD label `gpu` (now `gpu_flavor`); external queries filtering on it must be updated.
+
+### DB
+
+- Afterglow migration 없음. / No Afterglow migration.
+
 ## [1.42.1] - 2026-12-13 (UTC)
 
 ### Fixed

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import ipaddress
 import json
 import logging
 import time
@@ -66,6 +67,30 @@ def _build_admin_conn() -> openstack_lib.connection.Connection:
     )
 
 
+def _scrape_address(addresses: dict | None) -> str:
+    """Pick the fixed address Prometheus scrapes: the first private IPv4, else the first IPv4, else the first.
+
+    A VM on both a public provider network and an internal one must be scraped on the internal address: the
+    exporter security group admits the scrape CIDR, and traffic to the public address leaves through the gateway.
+    """
+    fixed = [
+        addr["addr"]
+        for net_addrs in (addresses or {}).values()
+        for addr in net_addrs
+        if addr.get("OS-EXT-IPS:type") == "fixed" and addr.get("addr")
+    ]
+    ipv4 = []
+    for value in fixed:
+        try:
+            parsed = ipaddress.ip_address(value)
+        except ValueError:
+            continue
+        if parsed.version == 4:
+            ipv4.append(parsed)
+    private = next((str(item) for item in ipv4 if item.is_private), None)
+    return private or (str(ipv4[0]) if ipv4 else (fixed[0] if fixed else ""))
+
+
 def _collect_targets() -> list[dict]:
     """모든 VM의 node_exporter + dcgm_exporter 타깃 그룹 반환.
 
@@ -81,21 +106,17 @@ def _collect_targets() -> list[dict]:
             flavor_name = s.flavor.get("original_name") or s.flavor.get("id") or ""
         is_gpu = flavor_name.startswith(settings.gpu_flavor_prefix)
 
-        fixed_ips = []
-        for net_addrs in (s.addresses or {}).values():
-            for addr in net_addrs:
-                if addr.get("OS-EXT-IPS:type") == "fixed":
-                    fixed_ips.append(addr["addr"])
-        if not fixed_ips:
+        ip = _scrape_address(s.addresses)
+        if not ip:
             continue
-        ip = fixed_ips[0]
 
         base_labels = {
             "instance": s.name or s.id,
             "instance_id": s.id,
             "project_id": s.project_id or "",
             "flavor": flavor_name,
-            "gpu": "true" if is_gpu else "false",
+            # Not "gpu": a target label would overwrite DCGM's per-device `gpu` index on every sample.
+            "gpu_flavor": "true" if is_gpu else "false",
         }
         groups.append(
             {
@@ -177,11 +198,7 @@ def _lookup_registration_target(instance_id: str) -> tuple[str, str]:
     server = conn.compute.find_server(instance_id, ignore_missing=True)
     if server is None:
         return "", ""
-    for net_addrs in (server.addresses or {}).values():
-        for addr in net_addrs:
-            if addr.get("OS-EXT-IPS:type") == "fixed":
-                return server.status or "", addr["addr"]
-    return server.status or "", ""
+    return server.status or "", _scrape_address(server.addresses)
 
 
 class DcgmRegistration(BaseModel):

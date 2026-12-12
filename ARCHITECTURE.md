@@ -178,6 +178,8 @@ Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `ins
 
 Afterglow 1.42.1은 patch release다. GPU VRAM PromQL(인스턴스 메트릭 API와 GPU Grafana 대시보드 세 사본)은 `DCGM_FI_DEV_FB_RESERVED`가 없는 GPU·exporter에서 그 항을 0으로 대체해 결과가 비지 않게 한다. Migration 없음.
 
+Afterglow 1.42.2는 patch release다. Prometheus SD와 DCGM 자가 등록 probe는 VM의 fixed 주소 중 첫 사설 IPv4(없으면 첫 IPv4)를 수집 주소로 쓴다. 공용 provider 주소로 가는 수집은 게이트웨이를 거쳐 exporter 보안 그룹의 scrape CIDR과 맞지 않았다. SD 라벨 `gpu`는 DCGM 장치 번호 라벨을 덮어쓰지 않도록 `gpu_flavor`로 바뀌었다. Migration 없음.
+
 Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
 
 Afterglow 1.38.0은 minor release다. 채팅 설정의 개인 API 키와 서비스 키, 관리자 사용자 통계의 서비스 키 행이 Lumen 0.6.28의 `created_domain_id`/`created_domain_name`(키 발급 당시 활성 프로젝트의 도메인, 모르면 null)을 표시한다. 표시 전용이며 키 소유·청구·인가 경계와 BFF 구조는 바뀌지 않는다.
@@ -2466,9 +2468,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1f8a2f78d3ac1f479d11451e6a352399d674f007b7d1629f03c1efa2f6fd039a",
-  "reviewed_at": "2026-12-12T15:47:42Z",
-  "summary": "1.42.1: optional DCGM_FI_DEV_FB_RESERVED in VRAM PromQL (API and dashboard copies)."
+  "source_sha256": "3970da15a57dfbd2240929975231b1b3fd8d3b66c82416006e377ffe15879c88",
+  "reviewed_at": "2026-12-12T17:10:16Z",
+  "summary": "1.42.2: SD scrape address prefers private IPv4; SD label gpu renamed gpu_flavor."
 }
 ```
 <!-- architecture-review:end -->
