@@ -1,6 +1,7 @@
 """GPU PromQL must match the bundled NVIDIA DCGM exporter counter families."""
 
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -24,6 +25,8 @@ def test_instance_gpu_queries_support_legacy_and_current_dcgm_counters():
     assert "DCGM_FI_DEV_FB_USED{" in memory
     assert "DCGM_FI_DEV_FB_FREE{" in memory
     assert "DCGM_FI_DEV_FB_RESERVED{" in memory
+    # FB_RESERVED is optional (absent on older GPUs/exporters); a missing series must not empty the result.
+    assert re.search(r"\(DCGM_FI_DEV_FB_RESERVED\{[^}]*\} or DCGM_FI_DEV_FB_USED\{[^}]*\} \* 0\)", memory)
     assert "DCGM_FI_DEV_FB_USED_BYTES{" in memory
     assert "DCGM_FI_DEV_FB_CAPACITY_BYTES{" in memory
     assert "DCGM_FI_DEV_FB_TOTAL" not in memory
@@ -80,6 +83,8 @@ def test_gpu_grafana_panels_use_matching_dcgm_counter_families():
     assert "DCGM_FI_DEV_FB_USED{" in memory
     assert "DCGM_FI_DEV_FB_FREE{" in memory
     assert "DCGM_FI_DEV_FB_RESERVED{" in memory
+    # FB_RESERVED is optional (absent on older GPUs/exporters); a missing series must not empty the result.
+    assert re.search(r"\(DCGM_FI_DEV_FB_RESERVED\{[^}]*\} or DCGM_FI_DEV_FB_USED\{[^}]*\} \* 0\)", memory)
     assert "DCGM_FI_DEV_FB_USED_BYTES{" in memory
     assert "DCGM_FI_DEV_FB_CAPACITY_BYTES{" in memory
     assert "DCGM_FI_DEV_FB_TOTAL" not in memory

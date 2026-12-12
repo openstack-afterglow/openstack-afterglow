@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+## [1.42.1] - 2026-12-13 (UTC)
+
+### Fixed
+
+- GPU 모니터링: `DCGM_FI_DEV_FB_RESERVED`를 보고하지 않는 GPU·exporter(예: GTX 1080 Ti)에서 VRAM 사용률이 비어 있던 문제를 고쳤습니다. 이 값이 없으면 0으로 계산합니다(인스턴스 메트릭 API와 GPU Grafana 대시보드).
+- GPU monitoring: VRAM usage was empty on GPUs/exporters that do not report `DCGM_FI_DEV_FB_RESERVED` (for example GTX 1080 Ti); it is now treated as zero in the instance metrics API and the GPU Grafana dashboard.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration 없음. / No Afterglow migration.
+
 ## [1.42.0] - 2026-12-13 (UTC)
 
 ### Added

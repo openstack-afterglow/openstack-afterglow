@@ -176,6 +176,8 @@ Afterglow 1.41.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova met
 
 Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `install-gpu-monitoring.sh`를 내장해 무인 실행한다(드라이버가 없을 때 설치·재부팅 재개, DCGM 4 exporter, service discovery 등록). GPU 예약 접근 정보는 SSH `host`와 별개인 owner 전용 `internal_ip`(NIC 고정 IPv4)를 노출한다. 값은 주소 확정·예약 부여 때 읽기 전용 Neutron 조회로 best-effort 저장하며 조회 실패는 준비 상태를 막지 않는다. 기존 예약은 다음 주소 확정 전까지 비어 있을 수 있다. 추가형 migration 119(`gpu_reservations.fixed_ip`, `gpu_resident_instances.fixed_ip`)가 필요하다.
 
+Afterglow 1.42.1은 patch release다. GPU VRAM PromQL(인스턴스 메트릭 API와 GPU Grafana 대시보드 세 사본)은 `DCGM_FI_DEV_FB_RESERVED`가 없는 GPU·exporter에서 그 항을 0으로 대체해 결과가 비지 않게 한다. Migration 없음.
+
 Afterglow 1.38.2는 patch release다. (태그 `1.38.1`은 잘못된 커밋 `f66fd2cc`(1.37.6 코드)에 붙어 발행되었으므로 사용하지 않는다.) 상주 GPU 인스턴스의 접속 주소를 정할 때 포트가 `router:external` 네트워크(예: flat provider 네트워크)에 있으면 그 고정 IP를 그대로 쓰고 Floating IP를 만들지 않는다. 이런 네트워크에는 라우터가 없어 Floating IP를 붙일 수 없었고 상주 인스턴스가 `starting`/`gpu_resident_floating_ip_unavailable`에 머물렀다. 주소는 기존처럼 `floating_ip` 컬럼에 저장되고, 제거 시 Floating IP 해제는 그 주소와 일치하는 Floating IP만 지우므로 고정 IP에는 영향이 없다. 스키마 변경은 없다.
 
 Afterglow 1.38.0은 minor release다. 채팅 설정의 개인 API 키와 서비스 키, 관리자 사용자 통계의 서비스 키 행이 Lumen 0.6.28의 `created_domain_id`/`created_domain_name`(키 발급 당시 활성 프로젝트의 도메인, 모르면 null)을 표시한다. 표시 전용이며 키 소유·청구·인가 경계와 BFF 구조는 바뀌지 않는다.
@@ -2464,9 +2466,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4e3430eb8590fa6e6cc76b1b7d6dded1066256dfd0ebf7d7fccf4abba95b6ee0",
-  "reviewed_at": "2026-12-12T15:15:07Z",
-  "summary": "1.42.0: GPU cloud-init embeds canonical install-gpu-monitoring.sh (driver, DCGM 4 exporter, SD registration); booking access internal_ip via migration 119 fixed_ip."
+  "source_sha256": "1f8a2f78d3ac1f479d11451e6a352399d674f007b7d1629f03c1efa2f6fd039a",
+  "reviewed_at": "2026-12-12T15:47:42Z",
+  "summary": "1.42.1: optional DCGM_FI_DEV_FB_RESERVED in VRAM PromQL (API and dashboard copies)."
 }
 ```
 <!-- architecture-review:end -->
