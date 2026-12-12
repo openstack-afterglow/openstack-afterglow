@@ -1,12 +1,52 @@
 <script lang="ts">
+ import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+ import { untrack } from 'svelte';
+ import { authDisplayContext } from '$lib/stores/authDisplayContext';
+ import { intlLocale } from '$lib/i18n/runtime.svelte';
+ import { t as storageCommonT } from '$lib/i18n/ns/common';
+ import type { AccessRule } from '$lib/stores/fileStorageWizardStore.svelte';
+ import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+ import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+ import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+ import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+
 	import { useFsWizard } from '$lib/stores/fileStorageWizardStore.svelte';
 	import { t } from '$lib/i18n/ns/file-storage';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { Alert, Button, ResponsiveTable, CompactResourceCard, StatusChip } from '$lib/components/ui';
 
 	const s = useFsWizard();
+ let search = $state('');
+ const searchId = $props.id();
+ const columns = $derived<TableColumn<AccessRule>[]>([
+  { key: 'target', label: t('accessRules.target'), value: row => row.access_to },
+  { key: 'level', label: t('wizard.access.permission'), value: row => row.access_level },
+  { key: 'status', label: t('wizard.access.status'), value: row => row.state },
+ ]);
+ const view = createTableView({ locale: intlLocale,rows: () => s.accessRules, columns: () => columns, search: () => search, searchable: row => [row.id, row.access_to, row.access_level, row.state].map(value => String(value ?? ''))});
+ let viewOwner = '';
+ $effect(() => authDisplayContext.subscribe(({ key }) => {
+  if (viewOwner === key) return;
+  viewOwner = key;
+  untrack(() => { search = ''; view.reset(); });
+ }));
 </script>
 
+{#snippet tableState()}
+	{#if s.accessRules.length === 0}
+		<p class="text-xs text-ink-2 mb-4">{t('wizard.access.empty')}</p>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <div class="flex items-center gap-2 mb-4">
-	<span class="w-5 h-5 rounded-full bg-green-900/50 border border-green-600 flex items-center justify-center text-green-400 text-xs">✓</span>
+	<span class="motion-pop w-5 h-5 rounded-full border border-[var(--color-state-success)] bg-[color-mix(in_oklab,var(--color-state-success)_14%,transparent)] flex items-center justify-center text-[var(--color-state-success-text)]" aria-hidden="true">
+		<svg class="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+			<path class="motion-draw" pathLength="1" d="M3.5 8.5l3 3 6-7" />
+		</svg>
+	</span>
 	<h2 class="text-base font-semibold text-ink-0">{t('wizard.access.created', { name: s.createdFs!.name })}</h2>
 </div>
 
@@ -25,8 +65,8 @@
 
 <div class="mb-4">
 	<p class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('wizard.access.addRule')}</p>
-	<div class="flex gap-2 items-end">
-		<div class="flex-1">
+	<div class="flex flex-wrap gap-2 items-end">
+		<div class="min-w-0 flex-1 basis-40">
 			<label class="block text-xs text-ink-2 mb-1">
 				{s.createdFs!.share_proto === 'NFS' ? 'IP / CIDR' : 'CephX ID'}
 				<input bind:value={s.ruleForm.access_to} type="text"
@@ -43,28 +83,43 @@
 				</select>
 			</label>
 		</div>
-		<button onclick={s.addAccessRule} disabled={s.addingRule || !s.ruleForm.access_to.trim()}
-			class="px-4 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm rounded-lg transition-colors whitespace-nowrap mb-[1px]">
-			{s.addingRule ? t('wizard.actions.adding') : t('wizard.actions.add')}
-		</button>
+		<Button variant="accent" class="whitespace-nowrap mb-[1px]" onclick={s.addAccessRule} disabled={s.addingRule || !s.ruleForm.access_to.trim()} ariaBusy={s.addingRule}>
+			{#if s.addingRule}<LoadingState variant="control" label="" />{t('wizard.actions.adding')}{:else}{t('wizard.actions.add')}{/if}
+		</Button>
 	</div>
-	{#if s.ruleError}<div class="mt-2 text-red-400 text-xs bg-red-900/20 border border-red-800 rounded px-3 py-2">{s.ruleError}</div>{/if}
+	{#if s.ruleError}<Alert tone="danger" class="mt-2">{s.ruleError}</Alert>{/if}
 </div>
 
-{#if s.accessRules.length > 0}
+<RegexSearch id={searchId} bind:value={search} />
+<TableViewControls {view} class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
+	<ResponsiveTable class="mb-4">
+		{#snippet cards()}
+			{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+			{#each view.rows as rule (rule.id)}
+				<CompactResourceCard>
+					<div class="flex items-center gap-2"><strong class="min-w-0 flex-1 font-mono break-all">{rule.access_to}</strong><StatusChip status={rule.state || 'unknown'} /></div>
+					<p class="text-xs text-ink-2">{t('wizard.access.permission')}: {rule.access_level}</p>
+					{#if s.createdFs!.share_proto !== 'NFS'}<p class="text-xs text-ink-2">{t('wizard.access.accessKey')}: <span class="font-mono">{rule.access_key ? `${rule.access_key.slice(0, 12)}…` : t('wizard.access.pending')}</span></p>{/if}
+					{#snippet actions()}{#if s.createdFs!.share_proto !== 'NFS' && rule.access_key}<Button size="sm" variant="secondary" onclick={() => s.copyKey(rule.access_key!, rule.id)}>{s.copiedKey === rule.id ? t('wizard.actions.copied') : t('wizard.actions.copy')}</Button>{/if}{/snippet}
+				</CompactResourceCard>
+			{/each}
+		{/snippet}
 	<div class="border border-line-2 rounded-lg overflow-hidden mb-4">
 		<table class="w-full text-xs">
 			<thead>
 				<tr class="border-b border-line-2 text-ink-2 uppercase tracking-wide bg-surface-sunken/50">
-					<th class="text-left px-3 py-2">{s.createdFs!.share_proto === 'NFS' ? 'IP/CIDR' : 'CephX ID'}</th>
-					<th class="text-left px-3 py-2">{t('wizard.access.permission')}</th>
-					<th class="text-left px-3 py-2">{t('wizard.access.status')}</th>
+					<TableColumnHeader {view} columnKey="target" />
+					<TableColumnHeader {view} columnKey="level" />
+					<TableColumnHeader {view} columnKey="status" />
 					{#if s.createdFs!.share_proto !== 'NFS'}<th class="text-left px-3 py-2">{t('wizard.access.accessKey')}</th>{/if}
 				</tr>
 			</thead>
 			<tbody>
-				{#each s.accessRules as rule (rule.id)}
-					<tr class="border-b border-line last:border-0">
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={s.createdFs!.share_proto === 'NFS' ? 3 : 4}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
+				{#each view.rows as rule (rule.id)}
+					<tr class="border-b border-line last:border-0" in:rowEnter out:rowExit use:rowChanged={rule}>
 						<td class="px-3 py-2 font-mono text-ink-2">{rule.access_to}</td>
 						<td class="px-3 py-2">
 							<span class="px-1.5 py-0.5 rounded {rule.access_level === 'rw' ? 'bg-surface-selected/30 text-warm-text' : 'bg-surface-sunken text-ink-2'}">{rule.access_level}</span>
@@ -90,11 +145,9 @@
 			</tbody>
 		</table>
 	</div>
-{:else}
-	<p class="text-xs text-ink-2 mb-4">{t('wizard.access.empty')}</p>
-{/if}
+	</ResponsiveTable>
 
 <div class="flex justify-end gap-3 mt-2">
-	<button onclick={s.closeWizard} class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('wizard.actions.skip')}</button>
-	<button onclick={s.closeWizard} class="px-5 py-2 bg-green-700 hover:bg-green-600 text-ink-0 text-sm font-medium rounded-lg transition-colors">{t('wizard.actions.finish')}</button>
+	<button data-tour="file-storage-create-done" onclick={s.closeWizard} class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('wizard.actions.skip')}</button>
+	<button data-tour="file-storage-create-done" onclick={s.closeWizard} class="px-5 py-2 bg-green-700 hover:bg-green-600 text-ink-0 text-sm font-medium rounded-lg transition-colors">{t('wizard.actions.finish')}</button>
 </div>

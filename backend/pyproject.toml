@@ -1,6 +1,6 @@
 [project]
 name = "afterglow-api"
-version = "1.30.1"
+version = "1.42.2"
 description = "Afterglow - OpenStack VM deployment platform"
 requires-python = ">=3.12"
 dependencies = [
@@ -16,12 +16,17 @@ dependencies = [
     "httpcore==1.0.9",  # SafeAsyncTransport uses the pinned connection backend API.
     "urllib3>=2.8.0",
     "anyio>=4.14.2",
+    "sniffio==1.3.1",  # httpcore 1.0.9 otherwise repeats failed imports with newer AnyIO.
     "aiofiles==24.1.0",
     "redis[hiredis]==5.0.0",
     "sqlalchemy[asyncio]>=2.0.0",
     "aiomysql>=0.2.0",
     "aio-pika==9.6.2",  # Opt-in oslo notification collector; available in production images.
     "prometheus-client>=0.20.0",
+    "maxminddb>=2.6,<4",  # Offline IP-country MMDB; no remote lookup.
+    "pysnmp==7.1.22",  # Read-only SNMPv3 IF-MIB/LLDP-MIB physical fabric telemetry.
+    "cryptography>=43",  # SNMPv3 authPriv AES support.
+    "apscheduler>=3.10",
     "slowapi>=0.1.9",
     "pyyaml>=6.0",
     "boto3>=1.35.0",
@@ -107,16 +112,19 @@ quote-style = "double"
 indent-style = "space"
 
 [dependency-groups]
-# 워커 전용 의존성 (fastapi/uvicorn/boto3/asyncssh 등 API 전용 패키지 제외).
+# 워커 전용 의존성 (uvicorn/boto3 등 API 전용 패키지 제외).
 # Dockerfile worker 스테이지에서 uv sync --only-group worker 로 설치.
 worker = [
+    "fastapi==0.136.3",  # Shared Keystone factories raise FastAPI HTTPException in scheduler execution.
     "afterglow-crypto",
+    "asyncssh>=2.24.0",  # Resident reservations manage booking keys over SSH.
     "openstacksdk==3.3.0",
     "python-keystoneclient==5.4.0",
     "jinja2==3.1.6",
     "pydantic==2.13.4",
     "pydantic-settings==2.14.2",
     "httpx==0.28.1",
+    "sniffio==1.3.1",  # Keep worker HTTPX runtime detection on the same cached path.
     "redis[hiredis]==5.0.0",
     "sqlalchemy[asyncio]>=2.0.0",
     "aiomysql>=0.2.0",
@@ -124,6 +132,8 @@ worker = [
     "pyyaml>=6.0",
     "idna>=3.15",
     "apscheduler>=3.10",
+    "aiosmtplib>=3.0.0",  # Shared email-delivery role uses the same SMTP transport as the API.
+    "pyjwt>=2.15.0",  # Mail recipient authority imports the existing native identity policy helpers.
     "waygate-sdk @ git+https://github.com/openstack-afterglow/waygate.git@572393905d50ef4cd7c90232bba43bb0cf40efbd#subdirectory=sdk",
     "drover-sdk @ git+https://github.com/openstack-afterglow/drover.git@a18f207a0b297160b22747753e2657a9047e205a#subdirectory=sdk",
 ]

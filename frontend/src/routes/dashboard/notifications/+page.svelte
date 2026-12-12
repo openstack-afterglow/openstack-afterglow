@@ -1,12 +1,16 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/dashboard-home';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import UsageScheduleReminders from '$lib/components/instance/UsageScheduleReminders.svelte';
 	import { Alert, Card, EmptyState, PageHeader, PageShell } from '$lib/components/ui';
 	import { formatIsoDateTime } from '$lib/utils/format';
+	import { prefersReducedMotion } from '$lib/utils/motion';
+	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 	import type { AnnouncementUser, AnnouncementSeverity } from '$lib/types/announcements';
 	import type { DashboardAlert, DashboardOverviewQuotas } from '$lib/types/quotas';
 
@@ -15,19 +19,23 @@
 	let loading = $state(true);
 	let quotaLoading = $state(true);
 	let loadGeneration = 0;
+	let loadedProject = $state<string | undefined | null>(null);
+	let quotaLoadedProject = $state<string | undefined | null>(null);
 	let error = $state('');
 	let expandedId = $state<number | null>(null);
 	let initialized = false;
 	let reloadedForFocus: string | null = null;
 
 	function toggleExpanded(id: number) {
+		const experience = beginExperienceAction('activity', expandedId === id ? 'close' : 'open', 'resource.detail');
 		expandedId = expandedId === id ? null : id;
+		void experienceApplied(experience);
 	}
 
 	// 대시보드 카드/종 드롭다운에서 특정 공지로 딥링크(?focus=<id>) 진입 시 자동 펼침 + 스크롤.
 	// $derived 문자열은 동일 id 재탐색 시 동등성 때문에 $effect를 깨우지 못하므로,
 	// 최초 마운트와 같은 라우트 내 재탐색 모두에서 호출되는 afterNavigate로 처리한다.
-	async function applyFocus() {
+	async function applyFocus(experience: ExperienceContext | undefined) {
 		const raw = $page.url.searchParams.get('focus');
 		if (!raw) return;
 		const id = Number(raw);
@@ -36,22 +44,27 @@
 			// 페이지가 열린 뒤 발행된 공지로 딥링크된 경우 목록이 스테일할 수 있다 — 1회만 재조회
 			if (reloadedForFocus === raw) return;
 			reloadedForFocus = raw;
-			await load();
+			await load(experience);
 			if (!announcements.some((a) => a.id === id)) return;
 		}
 		expandedId = id;
+		void experienceApplied(experience);
 		requestAnimationFrame(() => {
-			document.getElementById(`announcement-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+			document.getElementById(`announcement-${id}`)?.scrollIntoView({
+				block: 'center',
+				behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+			});
 		});
 	}
 
 	afterNavigate(() => {
 		void (async () => {
+			const experience = beginExperienceLoad('activity', 'page');
 			if (!initialized) {
 				initialized = true;
-				await load();
+				await load(experience);
 			}
-			await applyFocus();
+			await applyFocus(experience);
 		})();
 	});
 
@@ -61,29 +74,40 @@
 		return 'var(--color-accent)';
 	}
 
-	async function load() {
+	async function load(experience = beginExperienceLoad('activity', 'resource.list')) {
 		const generation = ++loadGeneration;
-		loading = true;
+		loading = loadedProject !== ($auth.projectId ?? undefined);
 		quotaLoading = true;
 		error = '';
 		const token = $auth.token ?? undefined;
 		const projectId = $auth.projectId ?? undefined;
-		const quotaPromise = api
+		const quotaExperience = beginExperienceLoad('activity', 'resource.detail');
+		if (loading) experienceState(experience, 'loading');
+		if (quotaLoadedProject !== projectId) experienceState(quotaExperience, 'loading');
+		const quotaPromise = api.withExperience(quotaExperience)
 			.get<DashboardOverviewQuotas>('/api/v1/dashboard/quotas?view=overview', token, projectId)
 			.then((quotas) => {
 				if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) {
 					quotaAlerts = quotas.alerts ?? [];
+					quotaLoadedProject = projectId;
 				}
+				else experienceDiscarded(quotaExperience, 'stale');
 			})
 			.catch(() => {
 				if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) quotaAlerts = [];
+				else experienceDiscarded(quotaExperience, 'stale');
 			})
 			.finally(() => {
-				if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) quotaLoading = false;
+				if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) {
+					quotaLoading = false;
+					experienceState(quotaExperience, quotaLoadedProject !== projectId ? 'error' : quotaAlerts.length === 0 ? 'empty' : 'ready');
+					void experienceApplied(quotaExperience);
+				}
 			});
 		try {
-			const items = await api.get<AnnouncementUser[]>('/api/v1/announcements', token, projectId);
-			if (generation !== loadGeneration || ($auth.projectId ?? undefined) !== projectId) return;
+			const items = await api.withExperience(experience).get<AnnouncementUser[]>('/api/v1/announcements', token, projectId);
+			if (generation !== loadGeneration || ($auth.projectId ?? undefined) !== projectId) { experienceDiscarded(experience, 'stale'); return; }
+			loadedProject = projectId;
 			const unread = items.filter((announcement) => !announcement.is_read);
 			announcements = items.map((announcement) => (
 				unread.some((item) => item.id === announcement.id)
@@ -93,7 +117,7 @@
 			if (unread.length > 0) {
 				void Promise.allSettled(
 					unread.map((announcement) =>
-						api.post(`/api/v1/announcements/${announcement.id}/read`, {}, token, projectId)
+						api.withExperience(experience).post(`/api/v1/announcements/${announcement.id}/read`, {}, token, projectId)
 					),
 				);
 			}
@@ -101,15 +125,20 @@
 			if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) {
 				error = e instanceof ApiError ? e.message : t('notifications.loadFailed');
 			}
+			else experienceDiscarded(experience, 'stale');
 		} finally {
-			if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) loading = false;
+			if (generation === loadGeneration && ($auth.projectId ?? undefined) === projectId) {
+				loading = false;
+				experienceState(experience, error ? 'error' : announcements.length === 0 ? 'empty' : 'ready');
+				void experienceApplied(experience);
+			}
 		}
 		void quotaPromise;
 	}
 
 </script>
 
-<PageShell max="5xl">
+<PageShell>
 	<div class="flex items-center gap-3 mb-4">
 		<a
 			href="/dashboard"
@@ -122,17 +151,19 @@
 
 	<PageHeader breadcrumb="" title={t('notifications.title')} subtitle={t('notifications.subtitle')} />
 
+	<UsageScheduleReminders class="mb-4" />
+
 	{#if error}
 		<Alert tone="danger" class="mb-4">{error}</Alert>
 	{/if}
 
-	{#if quotaLoading}
+	{#if quotaLoading && quotaLoadedProject !== ($auth.projectId ?? undefined)}
 		<Card padding="lg" class="mb-4">
-			<p class="text-xs text-[var(--color-ink-3)]">{t('notifications.loadingQuota')}</p>
+			<LoadingState variant="section" label={t('notifications.loadingQuota')}  />
 		</Card>
 	{:else if quotaAlerts.length > 0}
 		<Card padding="lg" class="mb-4">
-			<p class="text-xs uppercase tracking-wide text-[var(--color-ink-3)] mb-3">{t('notifications.quotaWarnings')}</p>
+			<p class="text-xs uppercase tracking-wide text-[var(--color-ink-2)] mb-3">{t('notifications.quotaWarnings')}</p>
 			<ul class="flex flex-col gap-2">
 				{#each quotaAlerts as alert}
 					<li class="flex items-start gap-2.5 text-sm">
@@ -148,11 +179,11 @@
 	{/if}
 
 	{#if loading}
-		<LoadingSkeleton variant="table" rows={5} />
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('notifications.title') })} />
 	{:else}
 
 		<Card padding="lg">
-			<p class="text-xs uppercase tracking-wide text-[var(--color-ink-3)] mb-3">{t('notifications.history')}</p>
+			<p class="text-xs uppercase tracking-wide text-[var(--color-ink-2)] mb-3">{t('notifications.history')}</p>
 			{#if announcements.length === 0}
 				<EmptyState headline={t('notifications.empty')} description={t('notifications.emptyHelp')} />
 			{:else}
@@ -172,7 +203,7 @@
 											<span class="text-xs uppercase tracking-wide text-[var(--color-accent)] border border-[var(--color-accent)]/40 rounded px-1 py-0.5">{t('notifications.new')}</span>
 										{/if}
 									</span>
-									<span class="block text-xs text-[var(--color-ink-3)] mt-1 tabular-nums">{formatIsoDateTime(a.created_at)} · {t('notifications.senderName', { name: a.created_by_username })}</span>
+									<span class="block text-xs text-[var(--color-ink-2)] mt-1 tabular-nums">{formatIsoDateTime(a.created_at)} · {t('notifications.senderName', { name: a.created_by_username })}</span>
 								</span>
 								<svg
 									class="w-3.5 h-3.5 mt-1 flex-shrink-0 text-[var(--color-ink-3)] transition-transform {expandedId === a.id ? 'rotate-180' : ''}"
@@ -180,7 +211,7 @@
 								><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
 							</button>
 							{#if expandedId === a.id}
-								<div class="ml-5 mb-3.5 rounded-lg px-4 py-3" style="background: var(--color-surface-sunken);">
+								<div class="motion-enter ml-5 mb-3.5 rounded-lg px-4 py-3" style="background: var(--color-surface-sunken);">
 									<p class="text-xs text-[var(--color-ink-1)] whitespace-pre-wrap leading-relaxed">{a.body}</p>
 									<dl class="mt-3 pt-3 border-t border-[var(--color-line)] grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
 										<dt class="text-[var(--color-ink-3)]">{t('notifications.sender')}</dt>

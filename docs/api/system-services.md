@@ -90,6 +90,8 @@ nav_order: 65
 
 사용자별 튜토리얼(투어) 진행 이력을 관리합니다. `user_id`는 항상 서버가 `token_info`로 계산합니다(IDOR 방지). `tour_id`/`status`는 서비스 레이어에서 화이트리스트로 검증합니다.
 
+현재 허용 ID는 `vm-create`, `volume`, `drover`, `waygate`, `images`, `admin-images`, `admin-compute`, `admin-storage`, `admin-library`, `admin-waygate`, `admin-network`, `admin-containers`, `admin-key-manager`, `admin-monitoring`, `admin-system`, `admin-identity`입니다. 새 이미지 두 투어는 사용자·관리자 목록의 최상단 업로드 옆에서 시작하는 읽기 전용 안내이며 업로드를 실행하지 않습니다. ID 추가는 기존 사용자별 upsert 테이블을 재사용하며 새 schema나 native cloud 권한을 추가하지 않습니다.
+
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | `GET` | `/api/v1/tutorials/status` | 본인의 투어 진행 상태 맵 |
@@ -100,7 +102,7 @@ nav_order: 65
 **응답 (200 OK)**
 
 ```json
-{ "statuses": { "welcome": "completed", "storage": "dismissed" } }
+{ "statuses": { "images": "completed", "volume": "dismissed" } }
 ```
 
 기록이 없는 투어는 키에 없습니다(프론트에서 강조 대상으로 판단). 값은 `completed` 또는 `dismissed`.
@@ -118,6 +120,7 @@ nav_order: 65
 | `status` | string | 예 | 허용값: `completed`, `dismissed`. 위반 시 `422` |
 
 - 저장소 장애 시 `503`.
+- 허용 목록에 없는 `tour_id`는 DB 접근 전에 `422`로 거부합니다. 조회는 기존대로 DB 미설정/장애 시 빈 상태 맵으로 반환하지만 저장 성공을 합성하지 않습니다.
 
 **응답**: `204 No Content`
 
@@ -134,8 +137,9 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/api/v1/sd/prometheus/targets` | 각 VM의 node_exporter/dcgm_exporter 타깃 |
+| `GET` | `/api/v1/sd/prometheus/targets` | 각 VM의 node_exporter/dcgm_exporter 타깃 (GPU flavor 또는 자가 등록 VM) |
 | `GET` | `/api/v1/sd/prometheus/libvirt-targets` | compute 노드별 libvirt_exporter 타깃 |
+| `POST` | `/api/v1/sd/dcgm/register` | GPU 게스트 설치기의 dcgm_exporter 자가 등록 (인증 값 없음, 서버 검증) |
 
 ### GET /api/v1/sd/prometheus/targets
 
@@ -151,7 +155,7 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
       "instance": "vm-1",
       "project_id": "...",
       "flavor": "gpu.a100",
-      "gpu": "true",
+      "gpu_flavor": "true",
       "job": "node_exporter"
     }
   },
@@ -167,6 +171,21 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
 compute 노드별 `host_ip:libvirt_exporter_port`를 단일 그룹으로 노출합니다. libvirt_exporter는 hypervisor 측에서 실행되므로 게스트 OS의 node_exporter 설치 여부와 무관하게 모든 VM 메트릭을 커버합니다.
 
 > kolla `enable_prometheus_libvirt_exporter: yes` 설정 후 reconfigure가 필요합니다.
+
+### POST /api/v1/sd/dcgm/register
+
+GPU 게스트 설치기(`install-gpu-monitoring.sh --afterglow-url ...`)가 호출합니다. 요청 본문은 `{"instance_id": "<Nova UUID>"}` 하나뿐이며 Bearer 토큰이 없습니다. 서버는 본문 값을 신뢰하지 않습니다. Nova admin 연결로 인스턴스의 상태(`ACTIVE`)와 fixed IP를 읽고, 그 IP의 dcgm_exporter 포트(`/metrics`)에서 `DCGM_FI_DEV_GPU_UTIL` 샘플을 직접 확인한 경우에만 Redis 해시 `afterglow:sd:dcgm:registered`에 등록합니다. IP와 label은 전부 Nova 값이고 요청 값은 인스턴스 식별에만 쓰입니다. 분당 10회로 제한됩니다.
+
+| 상태 | 의미 |
+|------|------|
+| `200` | `{"instance_id", "target", "registered": true}` |
+| `404` | Nova에 없는 인스턴스 |
+| `409` | `ACTIVE`가 아니거나 fixed IP 없음 |
+| `422` | UUID 형식이 아닌 `instance_id` |
+| `502` | Afterglow가 exporter 포트에서 GPU 메트릭을 확인하지 못함 (보안 그룹·exporter 상태) |
+| `503` | Nova 조회 또는 등록 저장소 장애 |
+
+등록된 인스턴스는 `GET /api/v1/sd/prometheus/targets`에 `job=dcgm_exporter`, `registered="true"` 그룹으로 즉시 추가됩니다(이미 GPU flavor로 노출된 VM은 중복하지 않음). Nova 목록에서 사라진 인스턴스의 등록은 10분 이상 지난 뒤 SD 조회 때 정리됩니다. Prometheus가 이 엔드포인트를 `http_sd_configs`로 읽을 때만 효과가 있습니다(Helm 기본). Kolla의 `openstack_sd_configs` job은 이 목록을 사용하지 않습니다.
 
 ---
 
@@ -191,19 +210,30 @@ Grafana 기본 URL과 대시보드 UID 매핑을 반환합니다. 미설정 시 
 {
   "grafana_url": "https://grafana.example.com",
   "dashboards": {
-    "node": "...", "rabbitmq": "...", "mysqld": "...", "proxysql": "afterglow-proxysql",
-    "memcached": "...",
+    "node": "...", "node-temperatures": "kolla-node-temperatures",
+    "rabbitmq": "...", "mysqld": "...", "proxysql": "afterglow-proxysql",
+    "memcached": "...", "valkey": "kolla-valkey",
     "etcd": "...", "haproxy": "...", "libvirt": "...", "openstack": "...",
     "ceph": "...", "instance-cpu": "...", "instance-gpu": "..."
   }
 }
 ```
 
-이 조회는 기존과 같이 인증이 필요하며 관리자 전용 API가 아닙니다. Grafana 자체 인증·접근 정책은 별도로 적용됩니다.
+이 조회는 fresh 시스템 관리자 인가가 필요한 관리자 전용 API입니다. 일반 사용자에게는 인프라 UID catalog를 제공하지 않습니다. Grafana 자체 인증·접근 정책은 별도로 적용됩니다.
+
+공유 `GrafanaEmbed`는 dashboard(`/d/`)와 개별 panel(`/d-solo/`) URL에 `kiosk&hideLogo=1`을 전달한다. Grafana의 공식 kiosk 옵션으로 `Powered by Grafana` footer를 렌더링하지 않아 넓은 iframe에서 sticky footer가 스크롤 중 차트를 가리는 문제를 방지한다. iframe 높이·시간 범위·`var-*` 필터·panel ID·인증·CSP는 유지하며 cross-origin CSS 주입이나 Grafana 서버 설정 변경은 하지 않는다. 지원 값은 [upstream `shouldHideDashboardKioskFooter`](https://github.com/grafana/grafana/blob/ba8852f1f2770cfda48a93fbf7eb647e4f369f45/public/app/features/dashboard-scene/pages/utils.ts)에 따른다.
 
 관리자 메뉴 **모니터링 → ProxySQL** (`/admin/monitoring/proxysql`)은 `proxysql` 키로 기존 **ProxySQL — MariaDB 접속 경로** 대시보드를 임베드합니다. MySQL 모니터링은 그대로 유지됩니다.
 
 `afterglow.conf`의 `[monitoring.dashboards].proxysql_uid`로 다른 UID를 지정할 수 있습니다. 우선순위는 `GRAFANA_DASHBOARD_PROXYSQL_UID` 환경 변수 → TOML → 기본값 `afterglow-proxysql`이며, Kubernetes 설정 생성기와 Helm의 `monitoring.dashboards.proxysqlUid`도 같은 설정을 제공합니다. `[monitoring].grafana_base_url`에 지정한 Grafana에 해당 UID의 대시보드가 이미 있어야 합니다. Afterglow는 대시보드나 exporter를 새로 생성하지 않으며 기존 Grafana origin의 CSP 허용과 임베드 정책을 재사용합니다.
+
+관리자 메뉴 **모니터링 → 서버 온도** (`/admin/monitoring/temperatures`, 노드 다음)는 `node-temperatures` 키의 **서버 온도 / CPU · 메모리 · 전체 센서** 대시보드를 같은 fill iframe으로 표시합니다. 기본 최근 6시간·브라우저 시간대·자동 새로고침이며 job/instance/chip/sensor는 전체로 시작하고 Grafana 안에서 필터를 변경할 수 있습니다. Datasource는 Grafana에 저장된 기본 선택을 사용합니다.
+
+UID 우선순위는 `GRAFANA_DASHBOARD_NODE_TEMPERATURES_UID` → `[monitoring.dashboards].node_temperatures_uid` → `kolla-node-temperatures`입니다. Kubernetes 생성기와 Helm `monitoring.dashboards.nodeTemperaturesUid`를 동기화합니다. 기존 `[monitoring].grafana_base_url`·CSP·관리자 접근 경계·테마를 재사용하며 새 exporter나 대시보드를 생성하지 않습니다.
+
+관리자 메뉴 **모니터링 → Valkey** (`/admin/monitoring/valkey`, Memcached 다음)는 `valkey` 키의 **Valkey / Overview · 성능 · 복제** 대시보드를 같은 fill iframe으로 표시합니다. 기본 최근 1시간·브라우저 시간대·자동 새로고침이며 서버(`hostname`)와 DB(`db`)는 전체로 시작하고 Grafana 안에서 필터를 변경할 수 있습니다. Datasource는 Grafana에 저장된 기본 선택을 사용합니다.
+
+UID 우선순위는 `GRAFANA_DASHBOARD_VALKEY_UID` → `[monitoring.dashboards].valkey_uid` → `kolla-valkey`입니다. Kubernetes 생성기와 Helm `monitoring.dashboards.valkeyUid`를 동기화합니다. 대시보드는 `valkey-server`·`valkey-sentinel` job을 수집하는 기존 Prometheus 데이터소스에 의존하며, Afterglow는 exporter나 대시보드를 새로 생성하지 않고 기존 `[monitoring].grafana_base_url`·CSP·관리자 접근 경계·테마를 재사용합니다.
 
 ---
 
@@ -266,7 +296,7 @@ Bundled SVG 사용과 관리자 업로드 허용 형식은 별개입니다. 관�
 > 태그: `user-dashboard`
 > 기본 경로: `/api/v1/user-dashboard`
 
-로그인 사용자가 소속된 **모든 프로젝트**의 인스턴스/볼륨/네트워크/FIP를 병렬로 집계합니다.
+현재 Keystone membership으로 확인한 프로젝트마다25종 사용자 inventory를 독립 조회합니다. 관리자 전체 목록이나 서비스 계정으로 권한을 확대하지 않습니다.
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
@@ -274,37 +304,23 @@ Bundled SVG 사용과 관리자 업로드 허용 형식은 별개입니다. 관�
 
 ### GET /api/v1/user-dashboard/summary
 
-사용자가 소속된 각 프로젝트를 병렬 조회해, 프로젝트별 리소스와 전체 합계를 반환합니다. 프로젝트 목록 조회 실패 시 `500`, 개별 프로젝트 조회 실패는 해당 프로젝트에 `error: true`로 표시하고 계속 진행합니다.
+사용자의 현재 membership을 조회한 뒤 프로젝트별 caller-scoped 자격과 현재 서비스 leaf 권한으로 조회합니다. Membership 거부는403, 조회 장애는503입니다. 개별 서비스의 거부·비활성·장애는 해당 category 상태로 반환하고 나머지 inventory는 계속 제공합니다. 기본 조회는 cache를 우회하며 `?cache=true`는 저장된 snapshot을 사용할 수 있고 `?refresh=true`는 새 조회 결과로 snapshot을 갱신합니다. 지원되지 않는 `no_cache`/`refresh_cache` query는 사용하지 않습니다.
 
 **응답 (200 OK)**
 
-```json
-{
-  "current_project_id": "...",
-  "projects": [
-    {
-      "project_id": "...",
-      "project_name": "...",
-      "instances": [ { "id": "...", "name": "...", "status": "ACTIVE", "flavor_name": "...", "vcpus": 2, "ram_mb": 4096, "created_at": "..." } ],
-      "volumes": [ { "id": "...", "name": "...", "status": "...", "size": 10, "volume_type": "...", "created_at": "..." } ],
-      "instance_count": 1,
-      "volume_count": 1,
-      "storage_gb": 10,
-      "vcpus": 2,
-      "ram_mb": 4096,
-      "network_count": 1,
-      "fip_count": 0
-    }
-  ],
-  "totals": {
-    "instances": 1, "volumes": 1, "storage_gb": 10,
-    "vcpus": 2, "ram_mb": 4096, "networks": 1, "floating_ips": 0
-  }
-}
-```
-
 | 필드 | 타입 | 설명 |
 |------|------|------|
-| `current_project_id` | string | 현재 스코프된 프로젝트 UUID |
-| `projects` | array | 프로젝트별 리소스 요약 |
-| `totals` | object | 전 프로젝트 합계 |
+| `user_id` | string | 현재 사용자 UUID; UI snapshot 소유자 |
+| `current_project_id` | string | 현재 scoped 프로젝트 UUID |
+| `projects[]` | object | `project_id`, `project_name`, `resources`, `usage` |
+| `projects[].resources[category]` | object | `state`, `count`, `items`, 선택적 안전한 `error` |
+| `state` | enum | `ready`, `disabled`, `denied`, `failed` |
+| `count` | number 또는 null | 모든 페이지를 끝까지 읽은 `ready`만 정확한 수; 나머지는null |
+| `items[]` | object | `id`, `name`, `status`, `project_id`, `project_name`, `owner_scope`, `owner_id`, `href`; VM/볼륨의 선택적 안전한 사용량 메타데이터 |
+| `usage` | object | `vcpus`, `ram_mb`, `storage_gb`; 증명할 수 없는 값은null |
+| `totals.resources[category]` | object | `state`, `count`, `known_count`; 일부만 확인되면`partial`·null과 확인된 부분 합계 |
+| `totals.usage` | object | 프로젝트별 사용량의 합계; 미확인 사용량을0으로 대체하지 않음 |
+
+Category는 `instances`, `volumes`, `floating_ips`, `networks`, `subnets`, `routers`, `security_groups`, `load_balancers`, `images`, `keypairs`, `database_instances`, `database_backups`, `k3s_clusters`, `waygate_gateways`, `containers`, `magnum_clusters`, `shares`, `share_snapshots`, `share_networks`, `security_services`, `buckets`, `volume_snapshots`, `volume_backups`, `packages`, `secrets`입니다. 이미지·볼륨·스냅샷처럼 관계가 있는 자원을 하나의 고유 자원 총합으로 더하지 않습니다. Keypair는 사용자 범위로 합계에서 중복 제거합니다.
+
+네이티브/SDK pagination은 끝까지 읽고 continuation 오류·순환 시 정확한 count를 주장하지 않습니다. Swift는 버킷 목록·account aggregate, Barbican은 secret metadata만 읽으며 객체 본문·secret payload·kubeconfig·키는 반환하지 않습니다. Package native context와 namespace를 cache보다 먼저 재검증하고 cache는 사용자·프로젝트·역할 fingerprint에 묶습니다. 다른 프로젝트 item의 `href`는 해당 프로젝트로 전환한 뒤 사용해야 합니다.

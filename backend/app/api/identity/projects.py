@@ -1,29 +1,66 @@
 """사용자 셀프서비스 프로젝트 관리 API."""
 
 import asyncio
-import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Path
-from pydantic import BaseModel
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_caller_project_permissions, get_token_info, require_project_manager
+from app.api.deps import (
+    get_caller_project_permissions,
+    get_token_info,
+    require_admin,
+)
 from app.database import get_session
-from app.models.db import ProjectInvitation, ProjectRole
 
 router = APIRouter()
-_logger = logging.getLogger(__name__)
 
 
 class CreateProjectRequest(BaseModel):
-    name: str
+    name: str = Field(default="", max_length=255)
     description: str = ""
+    domain_id: str | None = Field(default=None, min_length=1)
 
 
-class CreateInvitationRequest(BaseModel):
-    email: str
-    keystone_role: str = "member"
+class ReplaceMemberRolesRequest(BaseModel):
+    role_ids: list[str]
+
+
+class MigrateLegacyManagersRequest(BaseModel):
+    owner_user_id: str = Field(min_length=1)
+
+
+class TransferOwnershipRequest(BaseModel):
+    user_id: str = Field(min_length=1)
+
+
+class OwnershipReconcileRequest(BaseModel):
+    operation_id: str = Field(min_length=1)
+    domain_id: str | None = Field(default=None, min_length=1)
+    native_calls_settled: bool = Field(strict=True)
+
+
+class ProjectDisplayNameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(strict=True)
+
+    @field_validator("display_name")
+    @classmethod
+    def valid_display_name(cls, value):
+        from app.services.project_display import validate_name
+
+        try:
+            return validate_name(value)
+        except HTTPException as exc:
+            raise ValueError("A display name of 1–64 characters without controls is required") from exc
+
+
+class ProjectDisplayNameResponse(BaseModel):
+    project_id: str
+    display_name: str
+    native_name: str
+    can_edit: bool
 
 
 class ProjectPermissionsResponse(BaseModel):
@@ -31,6 +68,9 @@ class ProjectPermissionsResponse(BaseModel):
     user_id: str
     roles: list[str]
     is_system_admin: bool
+    is_owner: bool
+    service_permissions: dict[str, list[str]]
+    service_permission_errors: dict[str, str] = Field(default_factory=dict)
     is_manager: bool
     is_reader: bool
     can_read: bool
@@ -44,21 +84,120 @@ class ProjectPermissionsResponse(BaseModel):
 async def create_project(
     req: CreateProjectRequest,
     token_info: dict = Depends(get_token_info),
-    session: AsyncSession = Depends(get_session),
 ):
-    """인증된 사용자가 프로젝트를 생성합니다. 생성자는 자동으로 manager가 됩니다."""
+    """Create a project and explicitly assign its creator project_owner."""
     from app.services.project_service import create_project_for_user
-
-    if not req.name.strip():
-        raise HTTPException(status_code=422, detail="프로젝트 이름을 입력하세요")
 
     return await create_project_for_user(
         name=req.name.strip(),
         description=req.description,
         user_id=token_info["user_id"],
         username=token_info.get("username", ""),
-        session=session,
+        domain_id=req.domain_id or token_info["domain_id"],
     )
+
+
+@router.get("")
+async def management_projects(
+    domain_id: str | None = Query(None, min_length=1),
+    token_info: dict = Depends(get_token_info),
+):
+    from app.services.project_service import management_projects
+
+    return await management_projects(token_info["user_id"], domain_id or token_info["domain_id"])
+
+
+@router.get("/capabilities")
+async def project_capabilities(
+    request: Request,
+    domain_id: str | None = Query(None, min_length=1),
+    token_info: dict = Depends(get_token_info),
+):
+    from app.api.deps import request_native_operation
+    from app.services.domain_scope import domain_context
+    from app.services.native_operation import NativeOperation
+    from app.services.project_service import can_create_project
+
+    target = domain_id or token_info["domain_id"]
+    async with NativeOperation() as fallback:
+        operation = request_native_operation(request, token_info) or fallback
+        context = await operation.run(domain_context, token_info["user_id"], target, operation=operation)
+        return {
+            "domain_id": target,
+            "domain_kind": context.get("domain_kind", "legacy"),
+            "is_domain_manager": context["is_domain_manager"],
+            "can_create_project": await can_create_project(token_info["user_id"], target, operation=operation),
+        }
+
+
+@router.get("/{project_id}/eligible-users")
+async def eligible_users(project_id: str, token_info: dict = Depends(get_token_info)):
+    from app.services.project_service import eligible_project_users
+
+    return await eligible_project_users(project_id, token_info)
+
+
+@router.get("/{project_id}/ownership")
+async def ownership(project_id: str, token_info: dict = Depends(get_token_info)):
+    from app.services.project_service import project_ownership
+
+    return await project_ownership(project_id, token_info)
+
+
+@router.post("/{project_id}/ownership-transfer")
+async def transfer_ownership(
+    project_id: str, req: TransferOwnershipRequest, token_info: dict = Depends(get_token_info)
+):
+    from app.services.project_service import transfer_project_ownership
+
+    return await transfer_project_ownership(project_id, req.user_id, token_info)
+
+
+@router.post("/{project_id}/ownership-transfer/reconcile", dependencies=[Depends(require_admin)])
+async def reconcile_ownership(
+    project_id: str,
+    req: OwnershipReconcileRequest,
+    token_info: dict = Depends(get_token_info),
+):
+    from app.services.project_service import reconcile_project_ownership
+
+    return await reconcile_project_ownership(
+        project_id,
+        req.operation_id,
+        req.domain_id or token_info["domain_id"],
+        token_info,
+        native_calls_settled=req.native_calls_settled,
+    )
+
+
+@router.get("/{project_id}/display-name", response_model=ProjectDisplayNameResponse)
+async def get_project_display_name(project_id: str, token_info: dict = Depends(get_token_info)):
+    from app.services.project_display import get_display_name
+
+    return await get_display_name(project_id, token_info)
+
+
+@router.put("/{project_id}/display-name", response_model=ProjectDisplayNameResponse)
+async def update_project_display_name(
+    project_id: str, req: ProjectDisplayNameRequest, token_info: dict = Depends(get_token_info)
+):
+    from app.services.project_display import save_display_name
+
+    return await save_display_name(project_id, token_info, req.display_name)
+
+
+@router.get("/{project_id}/deletion-check")
+async def deletion_check(project_id: str, token_info: dict = Depends(get_token_info)):
+    from app.services.project_service import project_deletion_check
+
+    return await project_deletion_check(project_id, token_info)
+
+
+@router.delete("/{project_id}", status_code=204)
+async def delete_project(project_id: str, token_info: dict = Depends(get_token_info)):
+    from app.services.project_service import delete_empty_project
+
+    await delete_empty_project(project_id, token_info)
 
 
 # ─── 권한 및 역할 조회 ────────────────────────────────────────────────────────
@@ -84,39 +223,21 @@ async def get_project_permissions(
     if project_id == "current":
         return await get_caller_project_permissions(token_info=token_info)
 
+    from app.services.domain_scope import assert_project_domain
+
+    await asyncio.to_thread(assert_project_domain, token_info.get("domain_id", ""), project_id)
+
     # 다른 프로젝트 조회 시 소속 여부(Keystone rescope) 검증
     if not token_info.get("is_system_admin", False) and project_id != token_info.get("project_id"):
         from app.api.deps import _cached_validate
 
         try:
-            scoped = await _cached_validate(token_info["token"], project_id)
-            roles = [r.lower() for r in scoped.get("roles", []) if isinstance(r, str)]
-            role_set = set(roles)
-            can_write = bool(role_set & {"admin", "member"})
-            is_reader = not can_write and ("reader" in role_set or len(role_set) == 0)
-
-            is_mgr = False
-            from app.database import get_session_factory
-            from app.services.project_service import is_project_manager
-
-            factory = get_session_factory()
-            if factory is not None:
-                try:
-                    async with factory() as session:
-                        is_mgr = await is_project_manager(project_id, token_info["user_id"], session)
-                except Exception:
-                    pass
-
-            return {
-                "project_id": project_id,
-                "user_id": token_info.get("user_id", ""),
-                "roles": roles,
-                "is_system_admin": False,
-                "is_manager": is_mgr,
-                "is_reader": is_reader,
-                "can_read": True,
-                "can_write": can_write,
-            }
+            await _cached_validate(token_info["token"], project_id)
+            return await get_caller_project_permissions(
+                project_id=project_id, token_info={**token_info, "is_system_admin": False}
+            )
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(status_code=403, detail="해당 프로젝트에 대한 접근 권한이 없습니다.")
 
@@ -130,235 +251,55 @@ async def get_project_permissions(
 async def list_project_members(
     project_id: str = Path(...),
     token_info: dict = Depends(get_token_info),
-    session: AsyncSession = Depends(get_session),
 ):
-    """프로젝트 멤버 목록 (Keystone role 할당 + manager 뱃지 + 본인 그룹 멤버 확장)."""
-    await require_project_manager(project_id, token_info)
+    """Current direct, group and inherited effective membership; no DB authority."""
+    from app.services.project_service import list_members
 
-    # afterglow manager 목록
-    result = await session.execute(
-        select(ProjectRole).where(
-            ProjectRole.project_id == project_id,
-            ProjectRole.role == "manager",
-        )
-    )
-    manager_user_ids = {r.user_id for r in result.scalars().all()}
-    current_user_id = token_info["user_id"]
-
-    def _list_members():
-        from app.services import keystone
-
-        ks = keystone._get_admin_ks_client()
-        assignments = ks.role_assignments.list(project=project_id)
-
-        members = []
-        seen: set[str] = set()
-        group_ids: list[str] = []
-
-        # 직접 할당된 사용자 수집
-        for a in assignments:
-            user_raw = getattr(a, "user", None)
-            group_raw = getattr(a, "group", None)
-            if user_raw:
-                user_id = user_raw.get("id") if isinstance(user_raw, dict) else getattr(user_raw, "id", None)
-                if not user_id or user_id in seen:
-                    continue
-                seen.add(user_id)
-                try:
-                    u = ks.users.get(user_id)
-                    members.append(
-                        {
-                            "user_id": user_id,
-                            "username": u.name or "",
-                            "email": getattr(u, "email", "") or "",
-                            "is_manager": user_id in manager_user_ids,
-                            "source": "direct",
-                        }
-                    )
-                except Exception:
-                    members.append(
-                        {
-                            "user_id": user_id,
-                            "username": "",
-                            "email": "",
-                            "is_manager": user_id in manager_user_ids,
-                            "source": "direct",
-                        }
-                    )
-            elif group_raw:
-                group_id = group_raw.get("id") if isinstance(group_raw, dict) else getattr(group_raw, "id", None)
-                if group_id and group_id not in group_ids:
-                    group_ids.append(group_id)
-
-        # 본인이 속한 그룹의 멤버 확장
-        for group_id in group_ids:
-            try:
-                group_members = list(ks.users.list(group=group_id))
-                if not any(m.id == current_user_id for m in group_members):
-                    continue
-                try:
-                    group_info = ks.groups.get(group_id)
-                    group_name = group_info.name or group_id
-                except Exception:
-                    group_name = group_id
-                for m in group_members:
-                    if m.id in seen:
-                        continue
-                    seen.add(m.id)
-                    members.append(
-                        {
-                            "user_id": m.id,
-                            "username": m.name or "",
-                            "email": getattr(m, "email", "") or "",
-                            "is_manager": m.id in manager_user_ids,
-                            "source": "group",
-                            "group_name": group_name,
-                        }
-                    )
-            except Exception:
-                continue
-
-        return members
-
-    try:
-        return {"items": await asyncio.to_thread(_list_members)}
-    except Exception:
-        raise HTTPException(status_code=500, detail="멤버 목록 조회 실패")
+    return await list_members(project_id, token_info)
 
 
-# ─── 초대 ─────────────────────────────────────────────────────────────────────
-
-
-@router.post("/{project_id}/invitations", status_code=201)
-async def create_invitation(
-    req: CreateInvitationRequest,
+@router.get("/{project_id}/assignable-roles")
+async def get_assignable_roles(
     project_id: str = Path(...),
     token_info: dict = Depends(get_token_info),
-    session: AsyncSession = Depends(get_session),
 ):
-    """이메일 주소로 프로젝트에 초대합니다."""
-    await require_project_manager(project_id, token_info)
+    from app.services.project_service import assignable_roles
 
-    project_name = await _get_project_name(project_id)
-
-    from app.services.project_service import create_invitation
-
-    return await create_invitation(
-        project_id=project_id,
-        project_name=project_name,
-        invited_email=req.email.lower().strip(),
-        invited_by=token_info["user_id"],
-        invited_by_name=token_info.get("username", ""),
-        session=session,
-    )
+    return await assignable_roles(project_id, token_info)
 
 
-@router.get("/{project_id}/invitations")
-async def list_invitations(
-    project_id: str = Path(...),
-    token_info: dict = Depends(get_token_info),
-    session: AsyncSession = Depends(get_session),
-):
-    """프로젝트 초대 목록 조회."""
-    await require_project_manager(project_id, token_info)
-
-    result = await session.execute(
-        select(ProjectInvitation)
-        .where(ProjectInvitation.project_id == project_id)
-        .order_by(ProjectInvitation.created_at.desc())
-    )
-    invitations = result.scalars().all()
-    return {
-        "items": [
-            {
-                "id": inv.id,
-                "invited_email": inv.invited_email,
-                "invited_by_name": inv.invited_by_name,
-                "status": inv.status,
-                "keystone_role": inv.keystone_role,
-                "expires_at": inv.expires_at.isoformat() + "Z",
-                "accepted_at": inv.accepted_at.isoformat() + "Z" if inv.accepted_at else None,
-                "created_at": inv.created_at.isoformat() + "Z",
-            }
-            for inv in invitations
-        ]
-    }
-
-
-@router.delete("/{project_id}/invitations/{invitation_id}", status_code=204)
-async def revoke_invitation(
-    project_id: str = Path(...),
-    invitation_id: int = Path(...),
-    token_info: dict = Depends(get_token_info),
-    session: AsyncSession = Depends(get_session),
-):
-    """초대 취소 (pending 상태만 가능)."""
-    await require_project_manager(project_id, token_info)
-
-    result = await session.execute(
-        select(ProjectInvitation).where(
-            ProjectInvitation.id == invitation_id,
-            ProjectInvitation.project_id == project_id,
-        )
-    )
-    inv = result.scalar_one_or_none()
-    if inv is None:
-        raise HTTPException(status_code=404, detail="초대를 찾을 수 없습니다")
-    if inv.status != "pending":
-        raise HTTPException(status_code=409, detail="취소할 수 없는 상태의 초대입니다")
-
-    inv.status = "revoked"
-    await session.commit()
-
-
-# ─── 매니저 관리 ──────────────────────────────────────────────────────────────
-
-
-@router.post("/{project_id}/managers/{user_id}", status_code=204)
-async def promote_manager(
+@router.put("/{project_id}/members/{user_id}/roles")
+async def replace_project_member_roles(
+    req: ReplaceMemberRolesRequest,
     project_id: str = Path(...),
     user_id: str = Path(...),
     token_info: dict = Depends(get_token_info),
-    session: AsyncSession = Depends(get_session),
 ):
-    """프로젝트 멤버를 manager로 승격합니다."""
-    await require_project_manager(project_id, token_info)
+    from app.services.project_service import replace_member_roles
 
-    from app.services.project_service import promote_to_manager
-
-    await promote_to_manager(project_id, user_id, token_info["user_id"], session)
+    return await replace_member_roles(project_id, user_id, req.role_ids, token_info)
 
 
-@router.delete("/{project_id}/managers/{user_id}", status_code=204)
-async def demote_manager(
+@router.delete("/{project_id}/members/{user_id}")
+async def remove_project_member(
     project_id: str = Path(...),
     user_id: str = Path(...),
     token_info: dict = Depends(get_token_info),
+):
+    """Remove only managed direct project grants; effective/group grants remain."""
+    from app.services.project_service import replace_member_roles
+
+    member = await replace_member_roles(project_id, user_id, [], token_info, remove=True)
+    return {"status": "removed", "member": member}
+
+
+@router.post("/{project_id}/members/migrate-legacy-managers", dependencies=[Depends(require_admin)])
+async def migrate_project_legacy_managers(
+    req: MigrateLegacyManagersRequest,
+    project_id: str = Path(...),
+    token_info: dict = Depends(get_token_info),
     session: AsyncSession = Depends(get_session),
 ):
-    """manager 권한을 해제합니다. 마지막 manager는 해제할 수 없습니다."""
-    await require_project_manager(project_id, token_info)
+    from app.services.project_service import migrate_legacy_managers
 
-    from app.services.project_service import demote_manager
-
-    await demote_manager(project_id, user_id, session)
-
-
-# ─── 헬퍼 ─────────────────────────────────────────────────────────────────────
-
-
-async def _get_project_name(project_id: str) -> str:
-    from app.services import keystone
-
-    def _lookup():
-        ks = keystone._get_admin_ks_client()
-        try:
-            p = ks.projects.get(project_id)
-            return p.name or project_id
-        except Exception:
-            return project_id
-
-    try:
-        return await asyncio.to_thread(_lookup)
-    except Exception:
-        return project_id
+    return await migrate_legacy_managers(project_id, req.owner_user_id, token_info, session)

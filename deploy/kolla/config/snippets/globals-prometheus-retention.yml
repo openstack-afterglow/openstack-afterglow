@@ -1,0 +1,4 @@
+# Replaces the existing prometheus_cmdline_extras line in /etc/kolla/globals.yml on the
+# deployment host. Retention used to be size-only (30GB): once the TSDB passed it, Prometheus
+# deleted the whole oldest block at once. The time limit now decides and the size is a guard.
+prometheus_cmdline_extras: "--query.timeout=1m --storage.tsdb.retention.time=90d --storage.tsdb.retention.size=150GB"

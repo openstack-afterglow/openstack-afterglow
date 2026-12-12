@@ -1,10 +1,13 @@
-import { get } from 'svelte/store';
-import { getContext, setContext } from 'svelte';
+import { fromStore, get, writable } from 'svelte/store';
+import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import { auth, canWrite } from '$lib/stores/auth';
 import { api, ApiError } from '$lib/api/client';
 import { createAutoRefresh, type AutoRefreshController } from '$lib/utils/autoRefresh.svelte';
-import { isTransitional } from '$lib/utils/instanceStatus';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { readInstanceStatus } from '$lib/api/instanceStatus';
+import { isTransitional, RESIZABLE_STATUSES } from '$lib/utils/instanceStatus';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
+import { confirmInstanceDeletion } from '$lib/utils/instanceDeleteConfirmation';
 import { toast } from '$lib/stores/toast';
 import { t } from '$lib/i18n/ns/instance';
 import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -12,16 +15,16 @@ import type { Instance } from '$lib/types/compute';
 import type { FloatingIpDetail, PortInfo, NetworkInfo } from '$lib/types/networks';
 import type { SecurityGroup } from '$lib/types/securityGroup';
 import type { Volume as VolumeInfo } from '$lib/types/volume';
-import type { FlavorOption } from '$lib/types/flavor';
+import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
+import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, recordExperience, type ExperienceContext } from '$lib/utils/experience';
 
-interface VolumeAttachment {
-	volume_id: string;
-	name?: string | null;
-	device?: string | null;
-	delete_on_termination?: boolean;
-	size?: number | null;
-	status?: string | null;
+// Selection setters publish synchronously: effects cannot observe same-tick A→B→A.
+const instanceDetailSelectionRevision = writable(0);
+export function invalidateInstanceDetailSelection() {
+	instanceDetailSelectionRevision.update(revision => revision + 1);
 }
+
+import type { StorageAttachment, VolumeAttachment } from '$lib/types/instanceStorage';
 
 export interface PasswordPrecheck {
 	supported: boolean;
@@ -35,6 +38,7 @@ export interface InstanceDetailControllerOpts {
 	effectiveProjectId: () => string | undefined;
 	adminMode: () => boolean;
 	onDelete: () => void;
+	onUpdated?: () => void;
 }
 
 interface MigrationInfo {
@@ -44,20 +48,42 @@ interface MigrationInfo {
 	status: string | null;
 	type: string | null;
 	memory_percent: number | null;
+	created_at?: string | null;
+	updated_at?: string | null;
 }
 
 interface MigrationStatus {
+	server_id?: string;
 	host: string | null;
 	migration: MigrationInfo | null;
 	error: string | null;
 }
 
+interface InstanceMutationContext {
+	id: string;
+	status: string;
+	flavorId: string | null | undefined;
+	flavorName: string | null;
+	token: string;
+	userId: string | null | undefined;
+	ownProjectId: string | undefined;
+	effectiveProjectId: string | undefined;
+	adminMode: boolean;
+	isSystemAdmin: boolean;
+}
+
 export function createInstanceDetailController(opts: InstanceDetailControllerOpts): InstanceDetailController {
+	const identity = fromStore(auth);
+	const writePermission = fromStore(canWrite);
+	const selectionRevision = fromStore(instanceDetailSelectionRevision);
 	// Domain state
 	let instance = $state<Instance | null>(null);
 	let floatingIps = $state<FloatingIpDetail[]>([]);
 	let interfaces = $state<PortInfo[]>([]);
 	let volumes = $state<VolumeAttachment[]>([]);
+	let volumesKnown = $state(false);
+	// Null means not loaded or unavailable; an empty list is an observed "no shares".
+	let storageAttachments = $state<StorageAttachment[] | null>(null);
 	let allSecurityGroups = $state<SecurityGroup[]>([]);
 	let securityGroupPorts = $state<PortInfo[]>([]);
 	let securityGroupsLoading = $state(true);
@@ -68,7 +94,11 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	let loading = $state(true);
 	let refreshing = $state(false);
 	let error = $state('');
-	let fetchGeneration = 0;
+	// A failed background refresh keeps the last loaded instance on screen.
+	let refreshError = $state('');
+	let fetchGeneration = $state(0);
+	let fullReadPending = $state(false);
+	let isDetailOwnerCurrent = $state<(() => boolean) | null>(null);
 	let deleting = $state(false);
 	let actioning = $state<string | null>(null);
 	let consoleLog = $state('');
@@ -77,15 +107,148 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	let consoleOpening = $state(false);
 	let consoleOpenMessage = $state('');
 	let consoleOpenError = $state('');
+	let logGeneration = 0;
+	let consoleGeneration = 0;
 
-	// Detail actions: password and migration remain admin-only.
+	let renameOpen = $state(false);
+	let renameDraft = $state('');
+	let renameError = $state('');
+	let renameLoading = $state(false);
+	let renameGeneration = 0;
+	let renameAuthEpoch = $state(0);
+	let renameContext: { id: string; projectId: string; ownProjectId: string | undefined; adminMode: boolean; token: string; userId: string | null | undefined; epoch: number } | null = null;
+	const canRename = $derived(
+		writePermission.current && !!identity.current.token && !!instance && instance.id === opts.instanceId()
+		&& !!instance.project_id && instance.project_id === opts.effectiveProjectId()
+		&& (!opts.adminMode() || identity.current.isSystemAdmin)
+	);
+	// Waygate gateways are controllable only through Waygate on the project surface; admin detail stays unrestricted.
+	const waygateLocked = $derived(!!instance?.waygate_managed && !opts.adminMode());
+	function isWaygateLocked() { return !!instance?.waygate_managed && !opts.adminMode(); }
+	function mutationErrorMessage(e: unknown): string {
+		if (e instanceof ApiError && e.code === 'waygate_managed_resource') return t('waygate.managedNote');
+		return e instanceof ApiError ? e.message : String(e);
+	}
+	const unsubscribeRenameAuth = auth.subscribe(() => {
+		renameAuthEpoch++;
+		if (renameContext) closeRename();
+	});
+	const unsubscribeRenamePermission = canWrite.subscribe(() => {
+		if (renameContext) closeRename();
+	});
+	const unsubscribeRenameSelection = instanceDetailSelectionRevision.subscribe(() => {
+		if (renameContext) closeRename();
+	});
+	onDestroy(() => {
+		unsubscribeRenameAuth(); unsubscribeRenamePermission(); unsubscribeRenameSelection();
+		renameAuthEpoch++;
+		closeRename();
+	});
+	$effect.pre(() => {
+		const id = opts.instanceId();
+		const projectId = opts.effectiveProjectId();
+		const adminMode = opts.adminMode();
+		const allowed = canRename;
+		untrack(() => {
+			if (renameContext && (!allowed || renameContext.id !== id || renameContext.projectId !== projectId || renameContext.adminMode !== adminMode)) closeRename();
+		});
+	});
+
+	function closeRename() {
+		++renameGeneration;
+		renameContext = null;
+		renameOpen = false;
+		renameDraft = '';
+		renameError = '';
+		renameLoading = false;
+	}
+
+	function openRename() {
+		const caller = get(auth);
+		if (!canRename || !instance?.project_id || instance.project_id !== opts.effectiveProjectId() || !caller.token
+			|| (opts.adminMode() && !caller.isSystemAdmin) || mutationBusy() || renameLoading || isWaygateLocked()) return;
+		++renameGeneration;
+		renameContext = { id: instance.id, projectId: instance.project_id, ownProjectId: ownPid(), adminMode: opts.adminMode(), token: caller.token, userId: caller.userId, epoch: renameAuthEpoch };
+		renameDraft = instance.name;
+		renameError = '';
+		renameOpen = true;
+	}
+
+	async function submitRename() {
+		const context = renameContext;
+		const generation = renameGeneration;
+		const owns = () => !!context && renameOpen && generation === renameGeneration && context.epoch === renameAuthEpoch
+			&& canRename && instance?.id === context.id && opts.instanceId() === context.id
+			&& opts.effectiveProjectId() === context.projectId && ownPid() === context.ownProjectId
+			&& opts.adminMode() === context.adminMode && get(auth).token === context.token && get(auth).userId === context.userId;
+		if (!context || !owns() || renameLoading || mutationBusy() || isWaygateLocked()) return;
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
+		const readContext = captureReadContext();
+		const draft = renameDraft.trim();
+		if (draft === instance?.name) { closeRename(); return; }
+		const name = draft.replace(/[^\S\r\n]+/g, '-');
+		if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(name)) {
+			renameError = t('rename.invalidName');
+			recordExperience(experience, 'validation.rejected', { reason: 'format' });
+			return;
+		}
+		if (name === instance?.name) { closeRename(); return; }
+		renameLoading = true;
+		renameError = '';
+		try {
+			const result = await api.withExperience(experience).put<{ id: string; name: string; project_id: string }>(
+				`/api/v1/${context.adminMode ? 'admin/' : ''}instances/${context.id}/name`, { name }, context.token,
+				context.adminMode ? context.ownProjectId : context.projectId, { replayOnUnauthorized: false },
+			);
+			if (!owns()) { experienceDiscarded(experience, 'stale'); return; }
+			if (result.id !== context.id || result.project_id !== context.projectId || result.name !== name) {
+				renameError = t('rename.failed');
+				return;
+			}
+			++fetchGeneration;
+			fullReadPending = false;
+			loading = false;
+			refreshing = false;
+			instance = { ...instance!, name: result.name };
+			experienceState(experience, 'ready');
+			if (experience) void experienceApplied(experience, {}, readContext.current);
+			closeRename();
+			opts.onUpdated?.();
+		} catch (e) {
+			if (owns()) {
+				renameError = e instanceof ApiError ? mutationErrorMessage(e) : t('rename.failed');
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience);
+			} else experienceDiscarded(experience, 'stale');
+		} finally {
+			if (generation === renameGeneration) renameLoading = false;
+		}
+	}
+
+	// Password capability belongs to the selected instance and caller context.
 	let passwordPrecheck = $state<PasswordPrecheck | null>(null);
 	let passwordPrecheckLoading = $state(false);
+	let passwordPrecheckError = $state('');
+	let passwordPrecheckGeneration = 0;
+	const passwordPrecheckReason = $derived(
+		passwordPrecheck?.supported === false && !opts.adminMode()
+			? t('password.unsupportedInstance')
+			: passwordPrecheck?.reason ?? null
+	);
+	const canChangePassword = $derived.by(() => {
+		const caller = identity.current;
+		if (!writePermission.current || !caller.token || !instance || instance.id !== opts.instanceId()) return false;
+		if (opts.adminMode()) return caller.isSystemAdmin === true;
+		return !!caller.userId && instance.user_id === caller.userId
+			&& !!instance.project_id && instance.project_id === opts.effectiveProjectId();
+	});
 	// Resize is available in both writable user and admin detail modes.
 	let resizeFlavors = $state<FlavorOption[]>([]);
 	let resizeFlavorsLoading = $state(false);
 	let resizeLoading = $state(false);
 	let resizeError = $state('');
+	let resizeFlavorContext: InstanceMutationContext | null = null;
+	let resizeFlavorGeneration = 0;
 	let migrateHosts = $state<{ name: string; state: string; status: string; cpu_model: string | null }[]>([]);
 	let migrateLoading = $state(false);
 	let migrateError = $state('');
@@ -120,14 +283,59 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		intervalOptions: [10, 15, 30, 60],
 	});
 
-	// 인스턴스 상태가 전이 중이면 상세 폴링을 4초로 가속, 안정되면 해제
-	$effect(() => {
-		detailPollAr.setBoost(isTransitional(instance?.status) ? 4 : null);
+	createTargetedRefresh({
+		enabled: () => detailPollAr.active && !!identity.current.token && !fullReadPending
+			&& !mutationBusy() && !migrateLoading && !renameLoading
+			&& (!opts.adminMode() || identity.current.isSystemAdmin === true)
+			&& isDetailOwnerCurrent?.() === true,
+		scope: () => JSON.stringify([
+			fetchGeneration, renameAuthEpoch, selectionRevision.current,
+			opts.instanceId(), opts.effectiveProjectId(), opts.adminMode(),
+		]),
+		targets: () => instance && instance.id === opts.instanceId()
+			&& !!instance.project_id && instance.project_id === opts.effectiveProjectId()
+			&& isTransitional(instance.status, instance.task_state) ? [instance.id] : [],
+		read: (id, signal) => readInstanceStatus(id, opts.adminMode(), tok(), detailProjectId(), signal),
+		apply: (id, status) => {
+			if (!instance || instance.id !== id || isDetailOwnerCurrent?.() !== true) return;
+			if (status === null) {
+				++fetchGeneration;
+				isDetailOwnerCurrent = null;
+				instance = null;
+				opts.onDelete();
+				return;
+			}
+			if (status.id !== id || status.project_id !== instance.project_id) return;
+			instance.status = status.status;
+			instance.task_state = status.task_state;
+			if (!isTransitional(status.status, status.task_state)) {
+				void fetchInstance(id, { silent: true, statusReconcile: true });
+			}
+		},
 	});
 
 	// Token/projectId helpers (read at call time — not reactive)
 	function tok() { return get(auth).token ?? undefined; }
 	function ownPid() { return get(auth).projectId ?? undefined; }
+	function instancePath(id: string, adminMode = opts.adminMode()) {
+		return `/api/v1/${adminMode ? 'admin/' : ''}instances/${id}`;
+	}
+	function detailProjectId() { return opts.adminMode() ? ownPid() : opts.effectiveProjectId(); }
+	function captureReadContext() {
+		const id = opts.instanceId();
+		const token = tok();
+		const adminMode = opts.adminMode();
+		const projectId = opts.effectiveProjectId();
+		const transportProjectId = detailProjectId();
+		const ownProjectId = ownPid();
+		const epoch = renameAuthEpoch;
+		const selection = selectionRevision.current;
+		return { id, token, adminMode, transportProjectId, ownProjectId, current: () => opts.instanceId() === id
+			&& tok() === token && opts.adminMode() === adminMode && opts.effectiveProjectId() === projectId
+			&& detailProjectId() === transportProjectId && renameAuthEpoch === epoch
+			&& ownPid() === ownProjectId
+			&& selectionRevision.current === selection };
+	}
 
 	// Utility functions
 	function sgNameById(id: string): string {
@@ -149,56 +357,100 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	}
 
 	// Core fetch
-	async function fetchInstance(id: string, fetchOpts?: { silent?: boolean; refreshSecurityGroups?: boolean }) {
+	async function fetchInstance(id: string, fetchOpts?: { silent?: boolean; refreshSecurityGroups?: boolean; statusReconcile?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
+		if (renameContext && (renameContext.id !== id || renameContext.projectId !== opts.effectiveProjectId() || renameContext.adminMode !== opts.adminMode())) closeRename();
+		if (!fetchOpts?.statusReconcile) {
+			++passwordPrecheckGeneration;
+			passwordPrecheck = null;
+			passwordPrecheckLoading = false;
+			passwordPrecheckError = '';
+		}
 		if (fetchOpts?.silent) {
 			refreshing = true;
 		} else {
 			loading = true;
 			error = '';
+			refreshError = '';
 			allSecurityGroups = [];
 			securityGroupPorts = [];
+			volumesKnown = false;
+			storageAttachments = null;
 			securityGroupsLoading = true;
 			securityGroupsError = '';
 		}
 		if (fetchOpts?.refreshSecurityGroups) securityGroupsLoading = true;
 		const requestToken = tok();
 		const requestProjectId = opts.effectiveProjectId();
-		const generation = ++fetchGeneration;
+		const requestAdminMode = opts.adminMode();
+		const transportProjectId = detailProjectId();
+		const base = instancePath(id, requestAdminMode);
+		const readContext = captureReadContext();
+		// Callers may start a fetch from an effect. Fence polling without subscribing that effect to its own requests.
+		const generation = untrack(() => ++fetchGeneration);
+		fullReadPending = true;
 		const ownsRequest = () => (
 			generation === fetchGeneration
 			&& opts.instanceId() === id
 			&& opts.effectiveProjectId() === requestProjectId
 			&& tok() === requestToken
+			&& opts.adminMode() === requestAdminMode
+			&& detailProjectId() === transportProjectId
+			&& readContext.current()
 		);
 
-		const instancePromise = api.get<Instance>(`/api/v1/instances/${id}`, requestToken, requestProjectId);
-		const fipsPromise = api.get<FloatingIpDetail[]>('/api/v1/networks/floating-ips', requestToken, requestProjectId).catch(() => []);
-		const interfacesPromise = api.get<PortInfo[]>(`/api/v1/instances/${id}/interfaces`, requestToken, requestProjectId).catch(() => []);
-		const volumesPromise = api.get<VolumeAttachment[]>(`/api/v1/instances/${id}/volumes`, requestToken, requestProjectId).catch(() => []);
-		const securityGroupsPromise = api.get<{ ports: PortInfo[]; security_groups: SecurityGroup[] }>(
-			`/api/v1/instances/${id}/security-groups`,
+		experienceState(experience, 'loading');
+		const request = api.withExperience(experience);
+		const instancePromise = fetchOpts?.statusReconcile
+			? request.get<Instance>(base, requestToken, transportProjectId, { refresh: true })
+			: request.get<Instance>(base, requestToken, transportProjectId);
+		const fipsPromise = request.get<FloatingIpDetail[]>(requestAdminMode ? `${base}/floating-ips` : '/api/v1/networks/floating-ips', requestToken, transportProjectId).catch(() => []);
+		const interfacesPromise = request.get<PortInfo[]>(`${base}/interfaces`, requestToken, transportProjectId).catch(() => []);
+		const volumesPromise = request.get<VolumeAttachment[]>(`${base}/volumes`, requestToken, transportProjectId).then((value) => {
+			if (ownsRequest()) volumesKnown = true;
+			return value;
+		}).catch(() => {
+			if (ownsRequest()) volumesKnown = false;
+			return [] as VolumeAttachment[];
+		});
+		void request.get<StorageAttachment[]>(`${base}/storage-attachments`, requestToken, transportProjectId).then((value) => {
+			if (ownsRequest()) storageAttachments = value;
+		}).catch(() => {
+			if (ownsRequest()) storageAttachments = null;
+		});
+		const securityGroupsPromise = request.get<{ ports: PortInfo[]; security_groups: SecurityGroup[] }>(
+			`${base}/security-groups`,
 			requestToken,
-			requestProjectId,
+			transportProjectId,
 			fetchOpts?.refreshSecurityGroups ? { refresh: true } : undefined,
 		);
-		const allVolumesPromise = api.get<VolumeInfo[]>('/api/v1/volumes', requestToken, requestProjectId).catch(() => []);
-		const networksPromise = api.get<NetworkInfo[]>('/api/v1/networks', requestToken, requestProjectId).catch(() => []);
-		const ownerPromise = api.get<{ display: string }>(`/api/v1/instances/${id}/owner`, requestToken, requestProjectId).catch(() => ({ display: '' }));
+		const allVolumesPromise = request.get<VolumeInfo[]>(requestAdminMode ? `${base}/available-volumes` : '/api/v1/volumes', requestToken, transportProjectId).catch(() => []);
+		const networksPromise = request.get<NetworkInfo[]>(requestAdminMode ? `${base}/networks` : '/api/v1/networks', requestToken, transportProjectId).catch(() => []);
+		const ownerPromise = request.get<{ display: string }>(`${base}/owner`, requestToken, transportProjectId).catch(() => ({ display: '' }));
 
-		void interfacesPromise.then((value) => { if (ownsRequest()) interfaces = value; });
-		void volumesPromise.then((value) => { if (ownsRequest()) volumes = value; });
+		void interfacesPromise.then((value) => {
+			if (ownsRequest()) interfaces = value;
+		});
+		void volumesPromise.then((value) => {
+			if (ownsRequest()) volumes = value;
+		});
 		void securityGroupsPromise.then((value) => {
 			if (!ownsRequest()) return;
 			allSecurityGroups = value.security_groups;
 			securityGroupPorts = value.ports;
 			securityGroupsError = '';
 		}).catch((e) => {
-			if (ownsRequest()) securityGroupsError = e instanceof ApiError ? e.message : t('controller.securityGroup.fetchFailed');
+			if (ownsRequest()) {
+				securityGroupsError = e instanceof ApiError ? e.message : t('controller.securityGroup.fetchFailed');
+			}
 		}).finally(() => {
 			if (ownsRequest()) securityGroupsLoading = false;
 		});
-		void networksPromise.then((value) => { if (ownsRequest()) availableNetworks = value; });
-		void ownerPromise.then((value) => { if (ownsRequest()) ownerDisplay = value.display || ''; });
+		void networksPromise.then((value) => {
+			if (ownsRequest()) availableNetworks = value;
+		});
+		void ownerPromise.then((value) => {
+			if (ownsRequest()) ownerDisplay = value.display || '';
+		});
 		void Promise.all([instancePromise, fipsPromise]).then(([loadedInstance, fips]) => {
 			if (!ownsRequest()) return;
 			const instanceIps = new Set(
@@ -214,23 +466,36 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 
 		try {
 			const loadedInstance = await instancePromise;
-			if (!ownsRequest()) return;
+			if (!ownsRequest()) { experienceDiscarded(experience, 'stale'); return; }
 			instance = loadedInstance;
+			isDetailOwnerCurrent = readContext.current;
 			error = '';
+			refreshError = '';
+			if (experience?.action !== 'create') experienceState(experience, 'ready');
+			if (experience) void experienceApplied(experience, {}, ownsRequest);
+			if (canChangePassword) void fetchPasswordPrecheck(id, experience);
 			if (opts.adminMode()) {
-				void fetchPasswordPrecheck(id);
 				if (loadedInstance.status === 'MIGRATING') {
-					void loadMigrationStatus(id);
+					void loadMigrationStatus(id, experience);
 				} else if (migrationStatus?.migration?.status !== 'running') {
-					void loadMigrationStatus(id);
+					void loadMigrationStatus(id, experience);
 				}
 			}
 		} catch (e) {
 			if (ownsRequest()) {
-				error = e instanceof ApiError ? t('controller.error.fetchFailed', { status: e.status, message: e.message }) : t('controller.error.server');
-			}
+				// A background read superseded by an authority change is not a server failure.
+				if (fetchOpts?.silent && instance?.id === id && e instanceof DOMException && e.name === 'AbortError') { experienceDiscarded(experience, 'aborted'); return; }
+				const message = e instanceof ApiError
+					? t('controller.error.fetchFailed', { status: e.status, message: e.message })
+					: e instanceof DOMException && e.name === 'TimeoutError' ? t('controller.error.timeout') : t('controller.error.server');
+				if (fetchOpts?.silent && instance?.id === id) refreshError = t('controller.error.refreshFailed', { message });
+				else error = message;
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience, {}, ownsRequest);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
 			if (ownsRequest()) {
+				fullReadPending = false;
 				if (fetchOpts?.silent) refreshing = false;
 				else loading = false;
 			}
@@ -239,259 +504,403 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 
 	function manualRefresh() {
 		const id = opts.instanceId();
-		if (id) fetchInstance(id, { silent: true });
+		if (id) fetchInstance(id, { silent: true }, beginExperienceAction('compute', 'refresh', 'resource.detail'));
 	}
 
-	async function loadConsoleLog(full = false) {
-		if (!instance) return;
+	async function loadConsoleLog(full = false, experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
+		if (!instance || instance.id !== opts.instanceId()) return;
+		const context = captureReadContext();
+		const generation = ++logGeneration;
+		const current = () => context.current() && generation === logGeneration;
+		experienceState(experience, 'loading');
 		logLoading = true;
 		const length = full ? 0 : 200;
 		try {
-			const data = await api.get<{ output: string }>(
-				`/api/v1/instances/${instance.id}/log?length=${length}`,
-				tok(),
-				ownPid()
+			const data = await api.withExperience(experience).get<{ output: string }>(
+				`${instancePath(context.id, context.adminMode)}/log?length=${length}`, context.token, context.ownProjectId,
 			);
-			consoleLog = data.output || t('controller.console.noLog');
+			if (context.current() && generation === logGeneration) {
+				consoleLog = data.output || t('controller.console.noLog');
+				experienceState(experience, data.output ? 'ready' : 'empty');
+				if (experience) void experienceApplied(experience, {}, current);
+			} else experienceDiscarded(experience, 'stale');
 		} catch {
-			consoleLog = t('controller.console.logFailed');
+			if (context.current() && generation === logGeneration) {
+				consoleLog = t('controller.console.logFailed');
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience, {}, current);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			logLoading = false;
+			if (generation === logGeneration) logLoading = false;
 		}
 	}
 
 	async function toggleFullLog() {
 		logFull = !logFull;
-		await loadConsoleLog(logFull);
+		await loadConsoleLog(logFull, beginExperienceAction('compute', 'inspect', 'resource.detail'));
 	}
 
 	async function openConsole() {
-		if (!instance || consoleOpening) return;
-		const instanceId = instance.id;
+		if (!instance || instance.id !== opts.instanceId() || consoleOpening) return;
+		const context = captureReadContext();
+		const generation = ++consoleGeneration;
+		const experience = beginExperienceAction('compute', 'open', 'resource.detail');
+		const current = () => context.current() && generation === consoleGeneration;
+		experienceState(experience, 'loading');
 		consoleOpening = true;
 		consoleOpenError = '';
 		consoleOpenMessage = t('controller.console.requestingUrl');
 		try {
-			const data = await api.get<{ url: string }>(`/api/v1/instances/${instanceId}/console`, tok(), ownPid());
+			const data = await api.withExperience(experience).get<{ url: string }>(`${instancePath(context.id, context.adminMode)}/console`, context.token, context.ownProjectId);
+			if (!context.current() || generation !== consoleGeneration) { experienceDiscarded(experience, 'stale'); return; }
 			const url = data.url?.trim();
 			if (!url) {
 				consoleOpenError = t('controller.console.emptyUrl');
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience, {}, current);
 				toast.error(consoleOpenError);
 				return;
 			}
 			consoleOpenMessage = t('controller.console.opening');
+			experienceState(experience, 'ready');
+			if (experience) void experienceApplied(experience, {}, current);
 			window.open(url, '_blank', 'noopener,noreferrer');
 		} catch {
+			if (!context.current() || generation !== consoleGeneration) { experienceDiscarded(experience, 'stale'); return; }
 			consoleOpenError = t('controller.console.urlFailed');
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience, {}, current);
 			toast.error(consoleOpenError);
 		} finally {
-			consoleOpening = false;
-			consoleOpenMessage = '';
+			if (generation === consoleGeneration) {
+				consoleOpening = false;
+				consoleOpenMessage = '';
+			}
 		}
 	}
 
+	function captureMutationContext(): InstanceMutationContext | null {
+		const caller = get(auth);
+		if (!instance || instance.id !== opts.instanceId() || !caller.token || !get(canWrite)
+			|| (opts.adminMode() && !caller.isSystemAdmin)) return null;
+		return {
+			id: instance.id,
+			status: instance.status,
+			flavorId: instance.flavor_id,
+			flavorName: instance.flavor_name,
+			token: caller.token,
+			userId: caller.userId,
+			ownProjectId: ownPid(),
+			effectiveProjectId: opts.effectiveProjectId(),
+			adminMode: opts.adminMode(),
+			isSystemAdmin: caller.isSystemAdmin,
+		};
+	}
+
+	function ownsMutationContext(context: InstanceMutationContext, checkState = true) {
+		const caller = get(auth);
+		return get(canWrite) && instance?.id === context.id && opts.instanceId() === context.id
+			&& caller.token === context.token && caller.userId === context.userId
+			&& caller.isSystemAdmin === context.isSystemAdmin && ownPid() === context.ownProjectId
+			&& opts.effectiveProjectId() === context.effectiveProjectId && opts.adminMode() === context.adminMode
+			&& (!checkState || (instance.status === context.status
+				&& instance.flavor_id === context.flavorId && instance.flavor_name === context.flavorName));
+	}
+
+	function mutationBusy() { return !!actioning || deleting || resizeLoading; }
+
 	async function performAction(action: 'start' | 'stop' | 'reboot' | 'shelve' | 'unshelve') {
-		if (!instance) return;
-		if (!(await confirmDialog(t('controller.action.confirm', { action })))) return;
+		const context = captureMutationContext();
+		if (!context || mutationBusy()) return;
+		const statusAllowed = action === 'start' || action === 'shelve'
+			? context.status === 'SHUTOFF'
+			: action === 'unshelve'
+				? context.status === 'SHELVED' || context.status === 'SHELVED_OFFLOADED'
+				: context.status === 'ACTIVE';
+		if (!statusAllowed || (action === 'shelve' && isWaygateLocked())) return;
+		const message = t('controller.action.confirm', { action });
+		if (!(await confirmDialog(action === 'stop' || action === 'shelve' ? `${message}\n${t('panel.stoppedQuotaWarning')}` : message))) return;
+		if (!ownsMutationContext(context) || mutationBusy()) return;
 		actioning = action;
+		const experience = beginExperienceAction('compute', action === 'reboot' ? 'restart' : action === 'shelve' || action === 'unshelve' ? 'update' : action, 'resource.detail');
 		try {
-			await api.post(`/api/v1/instances/${instance.id}/${action}`, {}, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			// An archived restore waits for Nova (up to 5 min) before the deferred extension is applied.
+			await api.withExperience(experience).post(`${instancePath(context.id, context.adminMode)}/${action}`, {}, context.token, context.ownProjectId, ...(action === 'unshelve' ? [{ timeoutMs: 330_000 }] : []));
+			if (ownsMutationContext(context, false)) await fetchInstance(context.id, { silent: true }, experience);
+			else experienceDiscarded(experience, 'scope_changed');
 		} catch (e) {
-			toast.error(t('controller.action.failed', { action, message: e instanceof ApiError ? e.message : String(e) }));
+			if (ownsMutationContext(context, false)) {
+				toast.error(t('controller.action.failed', { action, message: mutationErrorMessage(e) }));
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience);
+			} else experienceDiscarded(experience, 'scope_changed');
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function deleteInstance() {
-		if (!instance) return;
-		const autoDeleteVols = volumes.filter(v => v.delete_on_termination);
-		const keepVols = volumes.filter(v => !v.delete_on_termination);
-		const lines = [t('controller.delete.confirm', { name: instance.name })];
-		if (autoDeleteVols.length) lines.push(t('controller.delete.autoDeleteVolumes', { volumes: autoDeleteVols.map(v => v.name || v.device).join(', ') }));
-		if (keepVols.length) lines.push(t('controller.delete.keepVolumes', { volumes: keepVols.map(v => v.name || v.device).join(', ') }));
-		if (instance.union_upper_volume_id) lines.push(t('controller.delete.upperVolumeNotice'));
-		if (!(await confirmDialog(lines.join('\n')))) return;
+		const context = captureMutationContext();
+		if (!instance || !context || context.status !== 'SHUTOFF' || mutationBusy() || isWaygateLocked()) return;
+		if (!await confirmInstanceDeletion(t('controller.delete.confirm', { name: instance.name }), {
+			targets: [{ id: context.id, name: instance.name, upperVolume: !!instance.union_upper_volume_id }],
+			adminMode: context.adminMode,
+			token: context.token,
+			projectId: context.adminMode ? context.ownProjectId : context.effectiveProjectId,
+			isCurrent: () => ownsMutationContext(context) && !mutationBusy(),
+			includeRetainedVolumes: true,
+		})) return;
+		if (!ownsMutationContext(context) || mutationBusy()) return;
 		deleting = true;
+		const experience = beginExperienceAction('compute', 'delete', 'resource.detail');
 		try {
-			await api.delete(`/api/v1/instances/${instance.id}`, tok(), ownPid());
-			opts.onDelete();
+			await api.withExperience(experience).delete(instancePath(context.id, context.adminMode), context.token, context.ownProjectId);
+			if (ownsMutationContext(context, false)) opts.onDelete();
 		} catch (e) {
-			toast.error(t('controller.delete.failed', { message: e instanceof ApiError ? e.message : String(e) }));
+			if (ownsMutationContext(context, false)) {
+				toast.error(t('controller.delete.failed', { message: mutationErrorMessage(e) }));
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience);
+			} else experienceDiscarded(experience, 'scope_changed');
 		} finally {
 			deleting = false;
 		}
 	}
 
 	async function assignFloatingIp(portId: string) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		actioning = 'fip-assign-' + portId;
+		const experience = beginExperienceAction('compute', 'attach', 'resource.detail');
 		try {
-			await api.post(`/api/v1/instances/${instance.id}/floating-ip?port_id=${portId}`, {}, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).post(`${instancePath(instance.id)}/floating-ip?port_id=${portId}`, {}, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.floatingIp.assignFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.floatingIp.assignFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function releaseFloatingIp(fipId: string) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		if (!(await confirmDialog(t('controller.floatingIp.releaseConfirm')))) return;
 		actioning = 'fip-release-' + fipId;
+		const experience = beginExperienceAction('compute', 'detach', 'resource.detail');
 		try {
-			await api.post(`/api/v1/networks/floating-ips/${fipId}/disassociate`, {}, tok(), ownPid());
-			await api.delete(`/api/v1/networks/floating-ips/${fipId}`, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			if (opts.adminMode()) {
+				await api.withExperience(experience).delete(`${instancePath(instance.id)}/floating-ips/${fipId}`, tok(), ownPid());
+			} else {
+				await api.withExperience(experience).post(`/api/v1/networks/floating-ips/${fipId}/disassociate`, {}, tok(), ownPid());
+				await api.withExperience(experience).delete(`/api/v1/networks/floating-ips/${fipId}`, tok(), ownPid());
+			}
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.floatingIp.releaseFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.floatingIp.releaseFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function attachVolume(volumeId: string) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		actioning = 'attach-vol';
+		const experience = beginExperienceAction('compute', 'attach', 'resource.detail');
 		try {
-			await api.post(`/api/v1/instances/${instance.id}/volumes`, { volume_id: volumeId }, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).post(`${instancePath(instance.id)}/volumes`, { volume_id: volumeId }, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.volume.attachFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.volume.attachFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function createAndAttachVolume(name: string, sizeGb: number) {
-		if (!instance) return;
+		if (!instance || opts.adminMode() || isWaygateLocked()) return;
 		actioning = 'create-vol';
+		const experience = beginExperienceAction('compute', 'create', 'resource.detail');
 		try {
-			const vol = await api.post<VolumeInfo>('/api/v1/volumes', { name, size_gb: sizeGb }, tok(), ownPid());
-			await api.post(`/api/v1/instances/${instance.id}/volumes`, { volume_id: vol.id }, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			const vol = await api.withExperience(experience).post<VolumeInfo>('/api/v1/volumes', { name, size_gb: sizeGb }, tok(), ownPid());
+			await api.withExperience(experience).post(`${instancePath(instance.id)}/volumes`, { volume_id: vol.id }, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.volume.createAttachFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.volume.createAttachFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function detachVolume(volumeId: string) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		if (!(await confirmDialog(t('controller.volume.detachConfirm')))) return;
 		actioning = 'detach-' + volumeId;
+		const experience = beginExperienceAction('compute', 'detach', 'resource.detail');
 		try {
-			await api.delete(`/api/v1/instances/${instance.id}/volumes/${volumeId}`, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).delete(`${instancePath(instance.id)}/volumes/${volumeId}`, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.volume.detachFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.volume.detachFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function setDeleteOnTermination(volumeId: string, next: boolean) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		if (!(await confirmDialog(t('controller.volume.autoDeleteConfirm', { state: next ? 'enabled' : 'disabled' })))) return;
 		actioning = 'dot-' + volumeId;
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
-			await api.patch(`/api/v1/instances/${instance.id}/volumes/${volumeId}`, { delete_on_termination: next }, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).patch(`${instancePath(instance.id)}/volumes/${volumeId}`, { delete_on_termination: next }, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.volume.changeFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.volume.changeFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function attachInterface(netId: string) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		actioning = 'attach-iface';
+		const experience = beginExperienceAction('compute', 'attach', 'resource.detail');
 		try {
-			await api.post(`/api/v1/instances/${instance.id}/interfaces`, { net_id: netId }, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).post(`${instancePath(instance.id)}/interfaces`, { net_id: netId }, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.interface.attachFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.interface.attachFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function detachInterface(portId: string) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		if (!(await confirmDialog(t('controller.interface.detachConfirm')))) return;
 		actioning = 'detach-iface-' + portId;
+		const experience = beginExperienceAction('compute', 'detach', 'resource.detail');
 		try {
-			await api.delete(`/api/v1/instances/${instance.id}/interfaces/${portId}`, tok(), ownPid());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).delete(`${instancePath(instance.id)}/interfaces/${portId}`, tok(), ownPid());
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.interface.detachFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.interface.detachFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function saveSgEdit(portId: string, sgIds: string[]) {
-		if (!instance) return;
+		if (!instance || isWaygateLocked()) return;
 		actioning = 'sg-' + portId;
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
-			await api.post(
-				`/api/v1/instances/${instance.id}/ports/${portId}/security-groups`,
+			await api.withExperience(experience).post(
+				`${instancePath(instance.id)}/ports/${portId}/security-groups`,
 				{ security_group_ids: sgIds },
 				tok(),
 				ownPid()
 			);
-			await fetchInstance(instance.id, { silent: true, refreshSecurityGroups: true });
+			await fetchInstance(instance.id, { silent: true, refreshSecurityGroups: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.securityGroup.updateFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			toast.error(t('controller.securityGroup.updateFailed', { message: mutationErrorMessage(e) }));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		} finally {
 			actioning = null;
 		}
 	}
 
 	// Admin detail keeps the administrative mutation path; project detail uses its own instance routes.
-	function canResize() { return get(canWrite); }
-	function resizePath(action: 'resize' | 'confirm-resize' | 'revert-resize') {
-		return `/api/v1/${opts.adminMode() ? 'admin/' : ''}instances/${instance!.id}/${action}`;
+	function resizePath(context: InstanceMutationContext, action: 'resize' | 'confirm-resize' | 'revert-resize') {
+		return `/api/v1/${context.adminMode ? 'admin/' : ''}instances/${context.id}/${action}`;
 	}
-	function resizeProjectId() { return opts.adminMode() ? ownPid() : opts.effectiveProjectId(); }
-	function selectableResizeFlavor(flavorId: string) {
-		return flavorId !== instance?.flavor_id && resizeFlavors.some(f =>
-			f.id === flavorId && (!!instance?.flavor_id || f.name !== instance?.flavor_name) && f.eligibility?.selectable !== false
-		);
+	function resizeProjectId(context: InstanceMutationContext) {
+		return context.adminMode ? context.ownProjectId : context.effectiveProjectId;
+	}
+	function isCurrentFlavor(flavor: Pick<FlavorOption, 'id' | 'name'>) {
+		return flavor.id === instance?.flavor_id || (!instance?.flavor_id && flavor.name === instance?.flavor_name);
+	}
+	/** Catalog targets come from resize-flavors; composed/saved targets from the resize composer readback. */
+	function selectableResizeFlavor(flavorId: string, composed?: FlavorOption | null) {
+		if (composed) return composed.id === flavorId && !isCurrentFlavor(composed) && flavorCreateBlock(composed) === null;
+		return resizeFlavors.some(f => f.id === flavorId && !isCurrentFlavor(f) && f.eligibility?.selectable !== false);
 	}
 
 	async function loadResizeFlavors() {
-		if (!instance || !canResize()) return;
-		const id = instance.id;
+		const context = captureMutationContext();
+		if (!context || !RESIZABLE_STATUSES.has(context.status) || mutationBusy() || isWaygateLocked()) return;
+		const generation = ++resizeFlavorGeneration;
+		resizeFlavorContext = null;
 		resizeFlavors = [];
 		resizeError = '';
 		resizeFlavorsLoading = true;
+		const experience = beginExperienceLoad('compute', 'resource.detail');
+		experienceState(experience, 'loading');
 		try {
-			const flavors = await api.get<FlavorOption[]>(
-				`/api/v1/instances/${id}/resize-flavors`, tok(), resizeProjectId()
+			const flavors = await api.withExperience(experience).get<FlavorOption[]>(
+				`${instancePath(context.id, context.adminMode)}/resize-flavors`, context.token, resizeProjectId(context)
 			);
-			if (instance?.id === id) resizeFlavors = flavors;
+			if (generation === resizeFlavorGeneration && ownsMutationContext(context)) {
+				resizeFlavors = flavors;
+				resizeFlavorContext = context;
+				experienceState(experience, flavors.length ? 'ready' : 'empty');
+				if (experience) void experienceApplied(experience, {}, () => generation === resizeFlavorGeneration && ownsMutationContext(context));
+			} else experienceDiscarded(experience, 'stale');
 		} catch (e) {
-			if (instance?.id === id) resizeError = e instanceof ApiError ? e.message : t('controller.resize.flavorsFailed');
+			if (generation === resizeFlavorGeneration && ownsMutationContext(context)) {
+				resizeError = e instanceof ApiError ? e.message : t('controller.resize.flavorsFailed');
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience, {}, () => generation === resizeFlavorGeneration && ownsMutationContext(context));
+			}
 		} finally {
-			resizeFlavorsLoading = false;
+			if (generation === resizeFlavorGeneration) resizeFlavorsLoading = false;
 		}
 	}
 
-	async function doResize(flavorId: string): Promise<boolean> {
-		if (!instance || !canResize() || !['ACTIVE', 'SHUTOFF'].includes(instance.status) || resizeFlavorsLoading || resizeLoading || !selectableResizeFlavor(flavorId)) return false;
+	async function doResize(flavorId: string, composed: FlavorOption | null = null): Promise<boolean> {
+		const context = resizeFlavorContext;
+		if (!context || !RESIZABLE_STATUSES.has(context.status) || !ownsMutationContext(context)
+			|| resizeFlavorsLoading || mutationBusy() || isWaygateLocked() || !selectableResizeFlavor(flavorId, composed)) return false;
+		const flavor = composed ?? resizeFlavors.find(f => f.id === flavorId)!;
+		const ramLabel = flavor.ram >= 1024 ? `${flavor.ram / 1024} GB` : `${flavor.ram} MB`;
+		const flavorLabel = t('resize.flavorLabel', { name: flavor.display_name ? `${flavor.display_name} (${flavor.name} · ${flavor.id})` : flavor.name, vcpus: flavor.vcpus, ram: ramLabel });
+		const message = t('resize.confirmMessage', { flavorLabel });
+		if (!(await confirmDialog(context.status === 'ACTIVE' ? `${message}\n\n${t('resize.runningNotice')}` : message))) return false;
+		if (resizeFlavorContext !== context || !ownsMutationContext(context)
+			|| resizeFlavorsLoading || mutationBusy() || !selectableResizeFlavor(flavorId, composed)) return false;
 		resizeLoading = true;
 		resizeError = '';
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
-			await api.post(resizePath('resize'), { flavor_id: flavorId }, tok(), resizeProjectId());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).post(resizePath(context, 'resize'), { flavor_id: flavorId }, context.token, resizeProjectId(context));
+			// Nova accepted the resize: report success even if the access token rotated
+			// meanwhile, so the dialog never invites a duplicate submission. The status
+			// refresh runs in the background and cannot hold the dialog open.
+			resizeFlavorContext = null;
+			if (opts.instanceId() === context.id) void fetchInstance(context.id, { silent: true }, experience);
 			return true;
 		} catch (e) {
-			resizeError = e instanceof ApiError ? e.message : t('controller.resize.failed');
+			if (ownsMutationContext(context, false)) {
+				resizeError = e instanceof ApiError ? mutationErrorMessage(e) : t('controller.resize.failed');
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience);
+			} else experienceDiscarded(experience, 'scope_changed');
 			return false;
 		} finally {
 			resizeLoading = false;
@@ -499,66 +908,110 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	}
 
 	async function revertResize() {
-		if (!instance || !canResize() || instance.status !== 'VERIFY_RESIZE') return;
+		const context = captureMutationContext();
+		if (!context || context.status !== 'VERIFY_RESIZE' || mutationBusy()) return;
 		if (!(await confirmDialog(t('controller.resize.revertConfirm')))) return;
-		if (!canResize() || instance.status !== 'VERIFY_RESIZE' || actioning) return;
+		if (!ownsMutationContext(context) || mutationBusy()) return;
 		actioning = 'revert-resize';
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
-			await api.post(resizePath('revert-resize'), {}, tok(), resizeProjectId());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).post(resizePath(context, 'revert-resize'), {}, context.token, resizeProjectId(context));
+			if (ownsMutationContext(context, false)) await fetchInstance(context.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.resize.revertFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			if (ownsMutationContext(context, false)) {
+				toast.error(t('controller.resize.revertFailed', { message: mutationErrorMessage(e) }));
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience);
+			} else experienceDiscarded(experience, 'scope_changed');
 		} finally {
 			actioning = null;
 		}
 	}
 
 	async function confirmResize() {
-		if (!instance || !canResize() || instance.status !== 'VERIFY_RESIZE') return;
+		const context = captureMutationContext();
+		if (!context || context.status !== 'VERIFY_RESIZE' || mutationBusy()) return;
 		if (!(await confirmDialog(t('controller.resize.confirm')))) return;
-		if (!canResize() || instance.status !== 'VERIFY_RESIZE' || actioning) return;
+		if (!ownsMutationContext(context) || mutationBusy()) return;
 		actioning = 'confirm-resize';
+		const experience = beginExperienceAction('compute', 'approve', 'resource.detail');
 		try {
-			await api.post(resizePath('confirm-resize'), {}, tok(), resizeProjectId());
-			await fetchInstance(instance.id, { silent: true });
+			await api.withExperience(experience).post(resizePath(context, 'confirm-resize'), {}, context.token, resizeProjectId(context));
+			if (ownsMutationContext(context, false)) await fetchInstance(context.id, { silent: true }, experience);
 		} catch (e) {
-			toast.error(t('controller.resize.confirmFailed', { message: e instanceof ApiError ? e.message : String(e) }));
+			if (ownsMutationContext(context, false)) {
+				toast.error(t('controller.resize.confirmFailed', { message: mutationErrorMessage(e) }));
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience);
+			} else experienceDiscarded(experience, 'scope_changed');
 		} finally {
 			actioning = null;
 		}
 	}
 
-	// Admin: password precheck
-	async function fetchPasswordPrecheck(serverId: string) {
+	async function fetchPasswordPrecheck(serverId: string, experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
+		const generation = ++passwordPrecheckGeneration;
+		passwordPrecheck = null;
+		passwordPrecheckError = '';
+		passwordPrecheckLoading = false;
+		if (!canChangePassword || instance?.id !== serverId) return;
+		const requestToken = tok();
+		const requestProjectId = opts.effectiveProjectId();
+		const context = captureReadContext();
+		const ownsRequest = () => generation === passwordPrecheckGeneration
+			&& opts.instanceId() === serverId && opts.effectiveProjectId() === requestProjectId
+			&& tok() === requestToken && canChangePassword && context.current();
 		passwordPrecheckLoading = true;
+		experienceState(experience, 'loading');
 		try {
-			passwordPrecheck = await api.get<PasswordPrecheck>(
-				`/api/v1/instances/${serverId}/admin-password/precheck`,
-				tok(),
-				ownPid()
+			const result = await api.withExperience(experience).get<PasswordPrecheck>(
+				`${instancePath(serverId, context.adminMode)}/admin-password/precheck`, requestToken, context.transportProjectId
 			);
-		} catch {
-			passwordPrecheck = null;
+			if (ownsRequest()) {
+				passwordPrecheck = result;
+				if (experience?.action !== 'create') experienceState(experience, result.supported ? 'ready' : 'disabled');
+				if (experience) void experienceApplied(experience, {}, ownsRequest);
+			} else experienceDiscarded(experience, 'stale');
+		} catch (e) {
+			if (ownsRequest()) {
+				passwordPrecheckError = e instanceof ApiError ? e.message : t('controller.password.precheckFailed');
+				experienceState(experience, 'error');
+				if (experience) void experienceApplied(experience, {}, ownsRequest);
+			} else experienceDiscarded(experience, 'stale');
 		} finally {
-			passwordPrecheckLoading = false;
+			if (ownsRequest()) passwordPrecheckLoading = false;
 		}
 	}
 
-	// Returns error string on failure, null on success
+	// A successful HTTP response means Nova accepted the request, not guest login proof.
 	async function doSetPassword(password: string): Promise<string | null> {
-		if (!instance) return t('controller.password.noInstance');
+		if (!instance || instance.id !== opts.instanceId()) return t('controller.password.noInstance');
+		if (!canChangePassword) return t('controller.password.notAllowed');
+		if (instance.status !== 'ACTIVE' || passwordPrecheckLoading || !passwordPrecheck?.supported) {
+			return passwordPrecheckReason || passwordPrecheckError || t('controller.password.unavailable');
+		}
+		const serverId = instance.id;
+		const requestToken = tok();
+		const requestProjectId = opts.effectiveProjectId();
+		const experience = beginExperienceAction('compute', 'change_password', 'resource.detail');
 		try {
-			await api.post(`/api/v1/instances/${instance.id}/admin-password`, { new_password: password }, tok(), ownPid());
+			await api.withExperience(experience).post(`${instancePath(serverId)}/admin-password`, { new_password: password }, requestToken, detailProjectId());
+			if (opts.instanceId() === serverId && opts.effectiveProjectId() === requestProjectId && tok() === requestToken) {
+				toast.info(t('controller.password.requestSent'), 8000);
+			}
 			return null;
 		} catch (e) {
+			experienceState(experience, 'error');
 			return e instanceof ApiError ? e.message : t('controller.password.failed');
 		}
 	}
+
 
 	// Admin: migrate
 	async function loadMigrateHosts(type: 'live' | 'cold' = 'live') {
 		migrateHosts = [];
 		migrateError = '';
+		const experience = beginExperienceLoad('compute', 'resource.detail');
 		try {
 			// server_id를 항상 전달해 소스 자신을 제외한다.
 			// 라이브 마이그레이션: cpu_filter=true(기본) — 동일 CPU 모델 호스트만
@@ -566,13 +1019,16 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 			const params = new URLSearchParams();
 			if (instance) params.set('server_id', instance.id);
 			if (type === 'cold') params.set('cpu_filter', 'false');
-			migrateHosts = await api.get<{ name: string; state: string; status: string; cpu_model: string | null }[]>(
+			migrateHosts = await api.withExperience(experience).get<{ name: string; state: string; status: string; cpu_model: string | null }[]>(
 				`/api/v1/admin/compute-hosts?${params.toString()}`,
 				tok(),
 				ownPid()
 			);
+			experienceState(experience, migrateHosts.length ? 'ready' : 'empty');
+			if (experience) void experienceApplied(experience);
 		} catch {
 			migrateHosts = [];
+			if (experience) void experienceApplied(experience);
 		}
 	}
 
@@ -580,16 +1036,19 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		if (!instance) return false;
 		migrateLoading = true;
 		migrateError = '';
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
 			if (type === 'live') {
-				await api.post(`/api/v1/admin/instances/${instance.id}/live-migrate`, { host: host || null, block_migration: 'auto' }, tok(), ownPid());
+				await api.withExperience(experience).post(`/api/v1/admin/instances/${instance.id}/live-migrate`, { host: host || null, block_migration: 'auto' }, tok(), ownPid());
 			} else {
-				await api.post(`/api/v1/admin/instances/${instance.id}/cold-migrate`, { host: host || null }, tok(), ownPid());
+				await api.withExperience(experience).post(`/api/v1/admin/instances/${instance.id}/cold-migrate`, { host: host || null }, tok(), ownPid());
 			}
-			await fetchInstance(instance.id, { silent: true });
+			await fetchInstance(instance.id, { silent: true }, experience);
 			return true;
 		} catch (e) {
 			migrateError = e instanceof ApiError ? e.message : t('controller.migration.failed');
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 			return false;
 		} finally {
 			migrateLoading = false;
@@ -597,16 +1056,17 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 	}
 
 	// Admin: migration status tracking
-	async function loadMigrationStatus(serverId?: string) {
+	async function loadMigrationStatus(serverId?: string, experience: ExperienceContext | undefined = beginExperienceLoad('compute', 'resource.detail')) {
 		const id = serverId ?? instance?.id;
 		if (!id) return;
 		migrationStatusLoading = true;
 		try {
-			migrationStatus = await api.get<MigrationStatus>(
+			migrationStatus = await api.withExperience(experience).get<MigrationStatus>(
 				`/api/v1/admin/instances/${id}/migration-status`,
 				tok(),
 				ownPid()
 			);
+			if (experience) void experienceApplied(experience);
 		} catch {
 			// fail-soft — 폴링 중 오류는 무시하고 기존 상태 유지
 		} finally {
@@ -616,32 +1076,51 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 
 	async function abortMigration(): Promise<void> {
 		if (!instance) return;
+		const experience = beginExperienceAction('compute', 'cancel', 'resource.detail');
 		try {
-			await api.post(`/api/v1/admin/instances/${instance.id}/live-migrate/abort`, {}, tok(), ownPid());
+			await api.withExperience(experience).post(`/api/v1/admin/instances/${instance.id}/live-migrate/abort`, {}, tok(), ownPid());
 			toast.success(t('controller.migration.abortRequested'));
-			await fetchInstance(instance.id, { silent: true });
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
 			toast.error(e instanceof ApiError ? e.message : t('controller.migration.abortFailed'));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		}
 	}
 
 	async function forceCompleteMigration(): Promise<void> {
 		if (!instance) return;
+		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
-			await api.post(`/api/v1/admin/instances/${instance.id}/live-migrate/force-complete`, {}, tok(), ownPid());
+			await api.withExperience(experience).post(`/api/v1/admin/instances/${instance.id}/live-migrate/force-complete`, {}, tok(), ownPid());
 			toast.success(t('controller.migration.forceCompleteRequested'));
-			await fetchInstance(instance.id, { silent: true });
+			await fetchInstance(instance.id, { silent: true }, experience);
 		} catch (e) {
 			toast.error(e instanceof ApiError ? e.message : t('controller.migration.forceCompleteFailed'));
+			experienceState(experience, 'error');
+			if (experience) void experienceApplied(experience);
 		}
 	}
 
 	return {
 		get instance() { return instance; },
+		get canRename() { return canRename; },
+		get waygateLocked() { return waygateLocked; },
+		get renameOpen() { return renameOpen; },
+		get renameDraft() { return renameDraft; },
+		set renameDraft(value: string) { renameDraft = value; },
+		get renameError() { return renameError; },
+		get renameLoading() { return renameLoading; },
+		openRename,
+		closeRename,
+		submitRename,
 		get floatingIps() { return floatingIps; },
 		get interfaces() { return interfaces; },
 		get volumes() { return volumes; },
+		get volumesKnown() { return volumesKnown; },
+		get storageAttachments() { return storageAttachments; },
 		get allSecurityGroups() { return allSecurityGroups; },
+		get securityGroupPorts() { return securityGroupPorts; },
 		get securityGroupsLoading() { return securityGroupsLoading; },
 		get securityGroupsError() { return securityGroupsError; },
 		get availableVolumes() { return availableVolumes; },
@@ -650,6 +1129,7 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		get loading() { return loading; },
 		get refreshing() { return refreshing; },
 		get error() { return error; },
+		get refreshError() { return refreshError; },
 		get deleting() { return deleting; },
 		get actioning() { return actioning; },
 		get consoleLog() { return consoleLog; },
@@ -661,12 +1141,16 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		set logFull(v: boolean) { logFull = v; },
 		get instanceId() { return opts.instanceId(); },
 		get effectiveProjectId() { return opts.effectiveProjectId(); },
+		get adminMode() { return opts.adminMode(); },
 		get fixedIpsList() { return fixedIpsList; },
 		get floatingIpsList() { return floatingIpsList; },
 		get assignedPortIds() { return assignedPortIds; },
 		get availableInterfaces() { return availableInterfaces; },
+		get canChangePassword() { return canChangePassword; },
 		get passwordPrecheck() { return passwordPrecheck; },
+		get passwordPrecheckReason() { return passwordPrecheckReason; },
 		get passwordPrecheckLoading() { return passwordPrecheckLoading; },
+		get passwordPrecheckError() { return passwordPrecheckError; },
 		get resizeFlavors() { return resizeFlavors; },
 		get resizeFlavorsLoading() { return resizeFlavorsLoading; },
 		selectableResizeFlavor,
@@ -717,10 +1201,24 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 
 export interface InstanceDetailController {
 	readonly instance: Instance | null;
+	readonly canRename: boolean;
+	/** True for a Waygate gateway outside admin mode: locked mutations must go through Waygate. */
+	readonly waygateLocked: boolean;
+	readonly renameOpen: boolean;
+	renameDraft: string;
+	readonly renameError: string;
+	readonly renameLoading: boolean;
+	openRename(): void;
+	closeRename(): void;
+	submitRename(): Promise<void>;
 	readonly floatingIps: FloatingIpDetail[];
 	readonly interfaces: PortInfo[];
 	readonly volumes: VolumeAttachment[];
+	readonly volumesKnown: boolean;
+	readonly storageAttachments: StorageAttachment[] | null;
 	readonly allSecurityGroups: SecurityGroup[];
+	/** Exact port rows returned by the security-groups endpoint, without interface-cache fallbacks. */
+	readonly securityGroupPorts: readonly PortInfo[];
 	readonly securityGroupsLoading: boolean;
 	readonly securityGroupsError: string;
 	readonly availableVolumes: VolumeInfo[];
@@ -729,6 +1227,7 @@ export interface InstanceDetailController {
 	readonly loading: boolean;
 	readonly refreshing: boolean;
 	readonly error: string;
+	readonly refreshError: string;
 	readonly deleting: boolean;
 	readonly actioning: string | null;
 	readonly consoleLog: string;
@@ -739,12 +1238,16 @@ export interface InstanceDetailController {
 	readonly consoleOpenError: string;
 	readonly instanceId: string;
 	readonly effectiveProjectId: string | undefined;
+	readonly adminMode: boolean;
 	readonly fixedIpsList: Instance['ip_addresses'];
 	readonly floatingIpsList: Instance['ip_addresses'];
 	readonly assignedPortIds: Set<string>;
 	readonly availableInterfaces: PortInfo[];
+	readonly canChangePassword: boolean;
 	readonly passwordPrecheck: PasswordPrecheck | null;
+	readonly passwordPrecheckReason: string | null;
 	readonly passwordPrecheckLoading: boolean;
+	readonly passwordPrecheckError: string;
 	readonly resizeFlavors: FlavorOption[];
 	readonly resizeFlavorsLoading: boolean;
 	readonly resizeLoading: boolean;
@@ -758,7 +1261,7 @@ export interface InstanceDetailController {
 	readonly consolePollAr: AutoRefreshController;
 	fetchInstance(id: string, options?: { silent?: boolean; refreshSecurityGroups?: boolean }): Promise<void>;
 	manualRefresh(): void;
-	loadConsoleLog(full?: boolean): Promise<void>;
+	loadConsoleLog(full?: boolean, experience?: ExperienceContext): Promise<void>;
 	toggleFullLog(): Promise<void>;
 	openConsole(): Promise<void>;
 	performAction(action: 'start' | 'stop' | 'reboot' | 'shelve' | 'unshelve'): Promise<void>;
@@ -773,8 +1276,8 @@ export interface InstanceDetailController {
 	detachInterface(portId: string): Promise<void>;
 	saveSgEdit(portId: string, sgIds: string[]): Promise<void>;
 	loadResizeFlavors(): Promise<void>;
-	selectableResizeFlavor(flavorId: string): boolean;
-	doResize(flavorId: string): Promise<boolean>;
+	selectableResizeFlavor(flavorId: string, composed?: FlavorOption | null): boolean;
+	doResize(flavorId: string, composed?: FlavorOption | null): Promise<boolean>;
 	revertResize(): Promise<void>;
 	confirmResize(): Promise<void>;
 	fetchPasswordPrecheck(serverId: string): Promise<void>;

@@ -11,9 +11,10 @@ const { mockFetch, noMockMatch } = vi.hoisted(() => ({ mockFetch: vi.fn(), noMoc
 vi.mock('$app/environment', () => ({ browser: true }));
 vi.mock('$lib/config/site', () => ({ siteConfig: writable({ runtime: { api_base: 'http://localhost:8000' } }) }));
 vi.mock('$lib/stores/auth', () => ({
-	auth: writable({ token: 'token', projectId: 'project', refreshToken: null, accessExpiresAt: null }),
+	auth: writable({ token: 'token', projectId: 'project', accessExpiresAt: null }),
 	canWrite: writable(true),
 	logoutInProgress: writable(false),
+	isMockAuthActive: () => false,
 }));
 vi.mock('$lib/mockup/transport', () => ({
 	getActiveMockupProfile: () => null,
@@ -66,10 +67,14 @@ async function renderDetail(id: string) {
 }
 
 beforeEach(() => {
+	localStorage.setItem('instance.network.view', 'list');
 	mockFetch.mockReset();
 	vi.stubGlobal('fetch', mockFetch);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	localStorage.removeItem('instance.network.view');
+	vi.unstubAllGlobals();
+});
 
 describe('NetworkSection with the real request broker', () => {
 	it('keeps the saved policy when a pre-save poll completes after the mutation', async () => {

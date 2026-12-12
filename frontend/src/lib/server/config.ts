@@ -10,6 +10,7 @@ const DEFAULTS: PublicSiteConfig = {
 	logo_light_path: '/afterglow-logo.svg',
 	favicon_path: '/favicon.svg',
 	refresh_interval_ms: 5000,
+	experience_enabled: false,
 	services: { magnum: false, manila: false, zun: false, cloud_shell: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
 	mcp_url: '',
 	runtime: {
@@ -17,7 +18,6 @@ const DEFAULTS: PublicSiteConfig = {
 		s3_base: '',
 		grafana_base: '',
 		librechat_base: '',
-		gitlab_base: '',
 	},
 };
 
@@ -82,7 +82,8 @@ function mcpPublicUrl(value: unknown): string {
 	try {
 		const url = new URL(raw);
 		if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return '';
-		url.pathname = url.pathname.replace(/\/+$/, '') || '/api/v1/mcp';
+		// An explicit URL is the exact MCP resource, including a bare-origin root endpoint.
+		url.pathname = url.pathname.replace(/\/+$/, '');
 		return url.toString().replace(/\/+$/, '');
 	} catch {
 		return '';
@@ -118,8 +119,8 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 		const openstack = (toml.openstack ?? {}) as Record<string, unknown>;
 		const monitoring = (toml.monitoring ?? {}) as Record<string, unknown>;
 		const chat = (toml.chat ?? {}) as Record<string, unknown>;
-		const gitlabOidc = (toml.gitlab_oidc ?? {}) as Record<string, unknown>;
 		const mcp = (toml.mcp ?? {}) as Record<string, unknown>;
+		const experience = (toml.experience ?? {}) as Record<string, unknown>;
 
 		_cached = {
 			site_name: String(app.site_name ?? DEFAULTS.site_name),
@@ -130,6 +131,8 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 			favicon_path: String(app.favicon_path ?? DEFAULTS.favicon_path),
 			refresh_interval_ms: Number(app.refresh_interval_ms ?? DEFAULTS.refresh_interval_ms),
 			mcp_url: mcpPublicUrl(mcp.public_url),
+			// Only a typed opt-in may enable diagnostic collection; never coerce strings.
+			experience_enabled: experience.enabled === true,
 			services: {
 				magnum: Boolean(services.magnum ?? false),
 				manila: Boolean(services.manila ?? false),
@@ -148,11 +151,6 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 				s3_base: originOf(stringOrEmpty(openstack.s3_endpoint)),
 				grafana_base: originOf(stringOrEmpty(monitoring.grafana_base_url)),
 				librechat_base: originOf(stringOrEmpty(chat.base_url)),
-				// GitLab OIDC 활성화 시에만 노출 — LibreChat이 임베드된 프레임 안에서
-				// GitLab로 자체 리다이렉트할 때 frame-src가 이를 막지 않도록 함.
-				gitlab_base: Boolean(gitlabOidc.enabled ?? false)
-					? originOf(stringOrEmpty(gitlabOidc.gitlab_url))
-					: '',
 			},
 		};
 	} catch {

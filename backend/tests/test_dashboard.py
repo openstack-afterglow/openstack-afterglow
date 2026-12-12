@@ -3,12 +3,76 @@
 import asyncio
 import json
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+
+
+@pytest.mark.asyncio
+async def test_display_inventory_survives_poll_but_refresh_mutation_and_expiry_are_fresh(monkeypatch):
+    from app.api.common import dashboard
+    from app.api.compute import instances
+    from app.api.deps import CacheMode
+    from app.services import cache
+
+    # A deterministic clock exercises response freshness, not wall-clock sleeps
+    # or how many times the endpoint happens to invoke its cache helper.
+    clock = [0]
+    entries = {}
+
+    async def get(key):
+        value, expires = entries.get(key, (None, 0))
+        return value if expires > clock[0] else None
+
+    async def set_value(key, value, ttl):
+        entries[key] = (value, clock[0] + ttl)
+
+    async def delete(*keys):
+        for key in keys:
+            entries.pop(key, None)
+
+    backend = SimpleNamespace(get=get, set=set_value, delete=delete)
+    monkeypatch.setattr(cache, "_get_backend", lambda: backend)
+    monkeypatch.setattr(instances.cache_invalidation, "invalidate_mutation_count", AsyncMock())
+    conn = SimpleNamespace(_afterglow_project_id="project-a")
+    server = SimpleNamespace(id="vm-a", name="initial", status="ACTIVE", project_id="project-a")
+    monkeypatch.setattr(dashboard.nova, "list_servers", lambda _conn: [server])
+    monkeypatch.setattr(instances.nova, "get_server", lambda _conn, _id: server)
+
+    def rename(_conn, _id, name):
+        server.name = name
+        return server
+
+    monkeypatch.setattr(instances.nova, "rename_server", rename)
+
+    async def summary(*, refresh=False, enabled=True):
+        response = await dashboard.get_dashboard_summary(
+            view="overview", recent_limit=5, conn=conn, cm=CacheMode(enabled=enabled, refresh=refresh)
+        )
+        return response["recent_instances"][0]["name"]
+
+    assert await summary() == "initial"
+    server.name = "external-change"
+    clock[0] = 30
+    assert await summary() == "initial"  # The normal next poll actually hits.
+    assert await summary(refresh=True) == "external-change"
+    server.name = "external-after-refresh"
+    assert await summary() == "external-change"
+
+    # Exercise the actual owned mutation handler, not invalidation arguments.
+    await instances.rename_owned_instance(
+        "vm-a", instances.InstanceNameRequest(name="renamed"), conn=conn, token_info={}
+    )
+    assert await summary() == "renamed"
+    server.name = "native-after-mutation"
+    assert await summary(enabled=False) == "native-after-mutation"
+    assert await summary() == "renamed"  # Bypass never rewrites a cached display.
+    clock[0] = 76
+    assert await summary() == "native-after-mutation"
 
 
 @pytest.mark.asyncio
@@ -58,6 +122,7 @@ async def test_get_dashboard_summary_overview_exact_shape_and_no_heavy_calls(cli
             "flavor_id": "f1",
             "flavor_name": "small",
             "created_at": "2025-01-01T00:00:00Z",
+            "flavor_display_name": "cpu.2c_4g",
             "ip_addresses": [{"addr": "10.0.0.2", "type": "fixed", "network_name": "private"}],
         },
         {
@@ -83,6 +148,7 @@ async def test_get_dashboard_summary_overview_exact_shape_and_no_heavy_calls(cli
                 "name": "newer",
                 "status": "ACTIVE",
                 "flavor_name": None,
+                "flavor_display_name": None,
                 "ip_addresses": [],
                 "created_at": "2026-01-01T00:00:00Z",
             },
@@ -91,6 +157,7 @@ async def test_get_dashboard_summary_overview_exact_shape_and_no_heavy_calls(cli
                 "name": "older",
                 "status": "SHUTOFF",
                 "flavor_name": "small",
+                "flavor_display_name": "cpu.2c_4g",
                 "ip_addresses": [{"addr": "10.0.0.2", "type": "fixed", "network_name": "private"}],
                 "created_at": "2025-01-01T00:00:00Z",
             },
@@ -156,12 +223,15 @@ async def test_get_dashboard_quotas_success(client):
     swift_meta = {"container_count": 0, "object_count": 0, "bytes_used": 0}
     with patch(
         "app.api.common.dashboard.cached_call",
-        new=AsyncMock(return_value=[quota, quota, quota, quota, quota_int, swift_meta]),
+        new=AsyncMock(
+            return_value=[{"compute": quota, "native_compute": quota}, quota, quota, quota, quota_int, swift_meta]
+        ),
     ):
         resp = await client.get("/api/v1/dashboard/quotas")
     assert resp.status_code == 200
     data = resp.json()
     assert "compute" in data
+    assert data["native_compute"] == quota
     assert "storage" in data
 
 
@@ -215,6 +285,64 @@ async def test_get_dashboard_quotas_overview_returns_narrow_alert_contract(clien
             },
         ],
     }
+
+
+@pytest.mark.asyncio
+async def test_overview_preserves_project_usage_and_native_limit_in_shared_pool(client):
+    from types import SimpleNamespace
+
+    compute = {
+        "instances": {"limit": -1, "in_use": 1},
+        "cores": {"limit": 10, "in_use": 6},
+        "ram": {"limit": -1, "in_use": 8192},
+    }
+    snapshot = {
+        "state": "active",
+        "domain_id": "domain-a",
+        "policy_ready": True,
+        "control_scope": "afterglow",
+        "limits": {"CPU": -1, "MEMORY_MB": -1},
+        "usage": {"CPU": 224, "MEMORY_MB": 739328},
+        "available": {"CPU": -1, "MEMORY_MB": -1},
+        "project_limits": {},
+        "project_usage": {"CPU": 6, "MEMORY_MB": 8192},
+        "project_available": {"CPU": -1, "MEMORY_MB": -1},
+    }
+
+    async def through_cache(_key, _ttl, callback, **_kwargs):
+        return await callback()
+
+    with (
+        patch("app.api.common.dashboard.get_settings", return_value=SimpleNamespace(service_manila_enabled=False)),
+        patch("app.api.common.dashboard.cached_call", new=AsyncMock(side_effect=through_cache)),
+        patch("app.api.common.dashboard.nova.get_project_quota", return_value=compute),
+        patch(
+            "app.api.common.dashboard.cinder.get_volume_quota",
+            return_value={
+                "volumes": {"limit": 10, "in_use": 1},
+                "gigabytes": {"limit": 100, "in_use": 1},
+            },
+        ),
+        patch(
+            "app.api.common.dashboard.neutron_svc.get_network_quota",
+            return_value={
+                "floatingip": {"limit": 5, "in_use": 1},
+            },
+        ),
+        patch("app.api.common.dashboard.compute_pools.project_pool_snapshot", new=AsyncMock(return_value=snapshot)),
+    ):
+        response = await client.get("/api/v1/dashboard/quotas?view=overview")
+
+    assert response.status_code == 200
+    cores = response.json()["compute"]["cores"]
+    ram = response.json()["compute"]["ram"]
+    assert (cores["in_use"], cores["project_in_use"], cores["native_project_limit"], cores["available"]) == (
+        224,
+        6,
+        10,
+        4,
+    )
+    assert (ram["in_use"], ram["project_in_use"], ram["native_project_limit"]) == (739328, 8192, -1)
 
 
 @pytest.mark.asyncio
@@ -516,7 +644,9 @@ async def test_get_dashboard_quotas_gpu_drover_error_returns_empty_gpu(client):
     with (
         patch(
             "app.api.common.dashboard.cached_call",
-            new=AsyncMock(return_value=[quota, quota, quota, quota, quota_int, swift_meta]),
+            new=AsyncMock(
+                return_value=[{"compute": quota, "native_compute": quota}, quota, quota, quota, quota_int, swift_meta]
+            ),
         ),
         patch("app.api.common.dashboard.is_db_available", return_value=True),
         patch("app.services.gpu_quota.get_effective_gpu_quota_status", side_effect=Exception("lost")),
@@ -525,3 +655,92 @@ async def test_get_dashboard_quotas_gpu_drover_error_returns_empty_gpu(client):
 
     assert resp.status_code == 200
     assert resp.json()["gpu"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, "summary", "quotas"])
+async def test_compact_snapshot_preserves_verified_sections_without_fabricating_failed_zero(client, failure):
+    from types import SimpleNamespace
+
+    sources = {
+        "compute": {
+            "instances": {"limit": 2, "in_use": 1},
+            "cores": {"limit": 4, "in_use": 2},
+            "ram": {"limit": 4096, "in_use": 1024},
+        },
+        "storage": {"volumes": {"limit": 10, "in_use": 2}, "gigabytes": {"limit": 100, "in_use": 20}},
+        "network": {"floatingip": {"limit": 5, "in_use": 1}},
+    }
+
+    async def through_cache(_key, _ttl, loader, **_kwargs):
+        return await loader() if asyncio.iscoroutinefunction(loader) else loader()
+
+    servers = [{"id": "recent", "name": "Newest", "status": "ACTIVE", "created_at": "2026-10-26T00:00:00Z"}]
+    with (
+        patch("app.api.common.dashboard.get_settings", return_value=SimpleNamespace(service_manila_enabled=False)),
+        patch("app.api.common.dashboard.cached_call", new=AsyncMock(side_effect=through_cache)),
+        patch(
+            "app.api.common.dashboard._list_servers_as_dicts",
+            side_effect=RuntimeError("private native endpoint") if failure == "summary" else None,
+            return_value=servers,
+        ),
+        patch(
+            "app.api.common.dashboard.nova.get_project_quota",
+            side_effect=RuntimeError("private quota detail") if failure == "quotas" else None,
+            return_value=sources["compute"],
+        ),
+        patch("app.api.common.dashboard.cinder.get_volume_quota", return_value=sources["storage"]),
+        patch("app.api.common.dashboard.neutron_svc.get_network_quota", return_value=sources["network"]),
+    ):
+        response = await client.get("/api/v1/dashboard/snapshot?recent_limit=12")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "private, no-store"
+    result = response.json()
+    if failure == "summary":
+        assert result["summary"] == {"data": None, "error": "summary_unavailable"}
+    else:
+        assert result["summary"]["data"]["instances"] == {"total": 1, "active": 1, "shutoff": 0, "error": 0}
+        assert result["summary"]["data"]["recent_instances"][0]["id"] == "recent"
+    if failure == "quotas":
+        assert result["quotas"] == {"data": None, "error": "quotas_unavailable"}
+    else:
+        assert result["quotas"]["data"]["compute"] == sources["compute"]
+        assert result["quotas"]["data"]["storage"] == sources["storage"]
+    assert "private native endpoint" not in response.text and "private quota detail" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_compact_snapshot_rejects_unbounded_recent_limit(client):
+    assert (await client.get("/api/v1/dashboard/snapshot?recent_limit=13")).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_compact_snapshot_requires_authentication():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anonymous:
+        assert (await anonymous.get("/api/v1/dashboard/snapshot")).status_code == 401
+
+
+def test_dashboard_serialization_preserves_only_proven_server_display_label():
+    from types import SimpleNamespace
+
+    from app.api.common import dashboard
+
+    servers = [
+        SimpleNamespace(
+            id="one",
+            name="vm",
+            status="ACTIVE",
+            flavor_id="native",
+            flavor_name="m1.old",
+            flavor_display_name="cpu.2c_1.5g",
+            created_at=None,
+        ),
+        SimpleNamespace(id="two", name="vm2", status="ACTIVE", flavor_name="m1.old"),
+    ]
+    with patch.object(dashboard.nova, "list_servers", return_value=servers):
+        rows = dashboard._list_servers_as_dicts(None)
+    projected = {row["id"]: row for row in dashboard._recent_instances(rows)}
+    assert projected["one"]["flavor_name"] == "m1.old"
+    assert projected["one"]["flavor_display_name"] == "cpu.2c_1.5g"
+    assert projected["two"]["flavor_name"] == "m1.old"
+    assert projected["two"]["flavor_display_name"] is None

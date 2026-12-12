@@ -1,183 +1,316 @@
 <script lang="ts">
+	import { onDestroy, onMount, untrack } from 'svelte';
+	import { derived } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
-	import { auth, isLoggedIn } from '$lib/stores/auth';
+	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { api, ApiError } from '$lib/api/client';
-	import type { InvitationInfo } from '$lib/types/project';
-	import { t } from '$lib/i18n/ns/public-entry';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import AuthStudioShell from '$lib/components/auth/AuthStudioShell.svelte';
+	import OnboardingAccountForm from '$lib/components/auth/OnboardingAccountForm.svelte';
+	import AccountResultDetails from '$lib/components/auth/AccountResultDetails.svelte';
+	import type { DomainAccountResult, DomainInvitationInfo } from '$lib/types/auth';
+	import { isOnboardingToken, onboardingErrorKey, storePendingInvitation, signupApprovalState, type SignupApprovalState } from '$lib/utils/domainLogin';
+	import { t } from '$lib/i18n/ns/domain-auth';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import { beginAuthExperience, observedAuthText, createAuthNoticePresenter, type ExperienceContext } from '$lib/components/auth/authExperience';
+	import type { AuthExperience } from '$lib/components/auth/authExperience';
 
 	const token = $derived(($page.params as Record<string, string>)['token'] ?? '');
 
-	let info = $state<InvitationInfo | null>(null);
+	let info = $state<DomainInvitationInfo | null>(null);
 	let loading = $state(true);
 	let loadError = $state('');
-	let actionDone = $state('');
 	let actionError = $state('');
 	let acting = $state(false);
-
+	let accountExists = $state(false);
+	let accepted = $state<DomainAccountResult | null>(null);
+	let created = $state<DomainAccountResult | null>(null);
+	let approval = $state<SignupApprovalState | null>(null);
+	let createAbandoned = $state(false);
+	let loadSerial = 0;
+	let viewExperience = $state.raw<AuthExperience>();
+	const presentNotice = createAuthNoticePresenter();
 	$effect(() => {
-		if (token) loadInfo();
+		const key = !viewExperience || loading || loadError ? null
+			: approval ? approval === 'pending' ? 'signup.approval.invitationPending' : 'signup.approval.invitationRejected'
+			: created ? 'onboarding.created.body' : accepted ? 'invitation.accepted.body' : null;
+		if (key) t(key, { project: '', domain: '' });
+		presentNotice('result', viewExperience, 'domain-auth', key, created || accepted ? 'success' : approval === 'rejected' ? 'warning' : 'info');
 	});
 
-	async function loadInfo() {
-		loading = true;
+	const signedIn = $derived(!!info && !!$auth.token);
+	let live = true;
+	let sessionGeneration = 0;
+	onMount(() => {
+		let previous = '';
+		return derived([auth, authReady, logoutInProgress, projectSwitching], ([state, ready, loggingOut, switching]) =>
+			JSON.stringify([sessionScopeKey(state), !!state.token, ready, loggingOut, switching])
+		).subscribe(key => {
+			if (previous && key !== previous) {
+				sessionGeneration++;
+				accepted = null; actionError = ''; acting = false;
+				created = null; approval = null; createAbandoned = true;
+			}
+			previous = key;
+		});
+	});
+
+	$effect(() => {
+		const current = token;
+		untrack(() => void loadInfo(current));
+	});
+
+	async function loadInfo(current: string, action: 'load' | 'inspect' = 'load') {
+		const serial = ++loadSerial;
+		const owns = () => live && serial === loadSerial;
+		const observation = beginAuthExperience('auth.invitation', action, owns, 'account');
+		viewExperience = observation;
+		const text = observedAuthText(observation, 'domain-auth', t);
+		observation.state('loading', 0);
+		info = null;
+		accepted = null;
+		created = null;
+		approval = null;
+		accountExists = false;
+		actionError = '';
 		loadError = '';
-		try {
-			info = await api.get<InvitationInfo>(`/api/v1/invitations/${token}`);
-		} catch (e) {
-			loadError = e instanceof ApiError ? e.message : t('invitations.error.loadFailed');
-		} finally {
+		if (!isOnboardingToken(current)) {
 			loading = false;
+			loadError = text('invitation.notFound');
+			observation.validation('format'); observation.state('error'); void observation.applied();
+			return;
+		}
+		loading = true;
+		try {
+			const result = await api.get<DomainInvitationInfo>(
+				`/api/v1/auth/invitations/${encodeURIComponent(current)}`,
+				undefined,
+				undefined,
+				{ refresh: true, suppressAuthRedirect: true, cache: 'no-store', replayOnUnauthorized: false, ...observation.options },
+			);
+			if (serial !== loadSerial) { observation.discard(live ? 'stale' : 'unmounted'); return; }
+			info = result;
+			accountExists = result.account_exists;
+			observation.state('ready', 1);
+		} catch (e) {
+			if (serial !== loadSerial) { observation.discard(live ? 'stale' : 'unmounted'); return; }
+			const status = e instanceof ApiError ? e.status : null;
+			loadError = status === 404 ? text('invitation.notFound') : status === 410 ? text('invitation.gone') : text(onboardingErrorKey(status));
+			observation.state('error');
+		} finally {
+			if (serial === loadSerial) { loading = false; void observation.applied(); }
 		}
 	}
 
-	async function accept() {
-		if (acting) return;
+	async function createAccount(account: { name: string; password: string }, experience?: ExperienceContext) {
+		if (!info || accountExists || approval || createAbandoned || $auth.token || $logoutInProgress || $projectSwitching) return;
+		const current = token;
+		const serial = loadSerial;
+		const generation = sessionGeneration;
+		const owns = () => live && serial === loadSerial && current === token && generation === sessionGeneration
+			&& !$auth.token && !$logoutInProgress && !$projectSwitching;
+		const observation = beginAuthExperience('auth.invitation', 'create', owns, 'account', experience);
+		const text = observedAuthText(observation, 'domain-auth', t);
+		observation.state('loading', 1);
+		actionError = '';
+		accountExists = false;
+		try {
+			const result = await api.post<DomainAccountResult>(
+				'/api/v1/auth/invitations/accept',
+				{ token: current, ...account },
+				undefined,
+				undefined,
+				{ suppressAuthRedirect: true, cache: 'no-store', replayOnUnauthorized: false, ...observation.options },
+			);
+			if (!owns()) { observation.discard(live ? 'stale' : 'unmounted'); return; }
+			created = result;
+			viewExperience = observation; observation.state('ready', 2); void observation.applied();
+		} catch (e) {
+			if (!owns()) { observation.discard(live ? 'stale' : 'unmounted'); return; }
+			approval = e instanceof ApiError ? signupApprovalState(e) : null;
+			if (approval) { created = null; storePendingInvitation(current); viewExperience = observation; observation.state('ready'); void observation.applied(); return; }
+			const status = e instanceof ApiError ? e.status : null;
+			accountExists = status === 409;
+			actionError = text(onboardingErrorKey(status));
+			observation.state('error'); void observation.applied();
+		}
+	}
+
+	async function acceptExisting() {
+		const sessionToken = $auth.token;
+		const current = token;
+		const serial = loadSerial;
+		const generation = sessionGeneration;
+		const session = sessionScopeKey($auth);
+		const owns = () => live && serial === loadSerial && current === token
+			&& generation === sessionGeneration && session === sessionScopeKey($auth)
+			&& !!$auth.token && $authReady && !$logoutInProgress && !$projectSwitching;
+		if (!sessionToken || !signedIn || acting || !owns()) return;
+		const observation = beginAuthExperience('auth.invitation', 'approve', owns, 'account');
+		const text = observedAuthText(observation, 'domain-auth', t);
+		observation.state('loading', 1);
 		acting = true;
 		actionError = '';
 		try {
-			await api.post(`/api/v1/invitations/${token}/accept`, {}, $auth.token ?? undefined);
-			actionDone = 'accepted';
+			const result = await api.post<DomainAccountResult>(
+				'/api/v1/auth/invitations/accept-existing',
+				{ token: current },
+				sessionToken,
+				undefined,
+				{ cache: 'no-store', replayOnUnauthorized: false, ...observation.options },
+			);
+			if (!owns()) { observation.discard(live ? 'stale' : 'unmounted'); return; }
+			if (result.user_id !== $auth.userId || result.identity_domain_id !== $auth.identityDomainId) throw new Error('Invitation account mismatch');
+			accepted = result;
+			viewExperience = observation; observation.state('ready', 2);
 		} catch (e) {
-			actionError = e instanceof ApiError ? e.message : t('invitations.error.acceptFailed');
+			if (!owns()) { observation.discard(live ? 'stale' : 'unmounted'); return; }
+			const status = e instanceof ApiError ? e.status : null;
+			actionError = status === 403 ? text('invitation.emailMismatch') : text(onboardingErrorKey(status));
+			observation.state('error');
 		} finally {
-			acting = false;
+			if (owns()) { acting = false; void observation.applied(); }
 		}
 	}
 
-	async function decline() {
-		if (acting) return;
-		acting = true;
-		actionError = '';
-		try {
-			await api.post(`/api/v1/invitations/${token}/decline`, {});
-			actionDone = 'declined';
-		} catch (e) {
-			actionError = e instanceof ApiError ? e.message : t('invitations.error.declineFailed');
-		} finally {
-			acting = false;
-		}
-	}
-
-	function loginAndAccept() {
-		goto(`/?next=/invitations/${token}`);
+	function signInToAccept() {
+		if (!info) return;
+		const observation = beginAuthExperience('auth.invitation', 'sign_in', () => live, 'account');
+		observation.state('loading');
+		storePendingInvitation(token);
+		void goto('/login');
 	}
 
 	function fmtDate(iso: string): string {
-		return new Date(iso).toLocaleDateString(intlLocale(), {
-			year: 'numeric',
-			month: 'long',
-			day: 'numeric',
-			hour: '2-digit',
-			minute: '2-digit',
-		});
+		const date = new Date(iso);
+		if (Number.isNaN(date.getTime())) return iso;
+		return date.toLocaleString(intlLocale(), { dateStyle: 'long', timeStyle: 'short' });
 	}
-
-	const isExpiredOrHandled = $derived(
-		info && ['accepted', 'declined', 'revoked', 'expired'].includes(info.status)
-	);
+	onDestroy(() => { live = false; loadSerial++; info = null; accepted = null; created = null; });
 </script>
 
-<main id="main-content" tabindex="-1" class="min-h-screen bg-surface-canvas flex items-center justify-center px-4">
-	<div class="w-full max-w-md">
-		<!-- 로고 헤더 -->
-		<div class="text-center mb-8">
-			<div class="text-2xl font-bold text-ink-0 mb-1">{t('invitations.brand')}</div>
-			<div class="text-sm text-ink-2">{t('invitations.title')}</div>
-		</div>
+<svelte:head><meta name="referrer" content="no-referrer" /></svelte:head>
 
+<AuthStudioShell variant="account" wide localeId="invitation-token-locale" themeId="invitation-token-theme" footerNote={t('invitation.title')}>
+	<div class="auth-flow">
+		<header class="auth-flow-heading">
+			<h1>{t('invitation.title')}</h1>
+		</header>
 		{#if loading}
-			<div class="bg-surface-base border border-line rounded-xl p-8 text-center">
-				<div class="text-ink-2 text-sm">{t('invitations.loading')}</div>
-			</div>
-		{:else if loadError}
-			<div class="bg-surface-base border border-red-800/50 rounded-xl p-8 text-center">
-				<div class="text-red-400 text-sm">{loadError}</div>
-			</div>
-		{:else if actionDone === 'accepted'}
-			<div class="bg-surface-base border border-green-800/50 rounded-xl p-8 text-center">
-				<div class="w-12 h-12 bg-green-500/15 rounded-full flex items-center justify-center mx-auto mb-4">
-					<svg class="w-6 h-6 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-					</svg>
+			<LoadingState variant="section" label={t('invitation.loading')} />
+		{:else}
+			{#if loadError}
+				<div class="auth-flow">
+					<Alert tone="danger">{loadError}</Alert>
+					<Button variant="secondary" href="/login" class="w-full">{t('common.backToLogin')}</Button>
 				</div>
-				<div class="text-ink-0 font-medium mb-1">{t('invitations.accepted.title')}</div>
-				<div class="text-ink-2 text-sm mb-5"><RichText segments={t.rich('invitations.accepted.body', { projectName: info?.project_name })} classes={{ strong: 'text-ink-2' }} /></div>
-				<a href="/select-project" class="inline-block px-4 py-2 bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm font-medium rounded-lg transition-colors">
-					{t('invitations.actions.selectProject')}
-				</a>
-			</div>
-		{:else if actionDone === 'declined'}
-			<div class="bg-surface-base border border-line-2 rounded-xl p-8 text-center">
-				<div class="text-ink-2 text-sm">{t('invitations.declined')}</div>
-			</div>
-		{:else if info}
-			<div class="bg-surface-base border border-line rounded-xl p-6">
-				<!-- 초대 정보 -->
-				<div class="mb-6">
-					<div class="text-xs text-ink-2 uppercase tracking-wide mb-1">{t('invitations.details.project')}</div>
-					<div class="text-ink-0 font-semibold text-lg">{info.project_name}</div>
+			{:else if approval}
+				<div class="auth-flow">
+					<Alert tone={approval === 'pending' ? 'info' : 'warning'} title={t(approval === 'pending' ? 'signup.approval.pendingTitle' : 'signup.approval.rejectedTitle')}>
+						{t(approval === 'pending' ? 'signup.approval.invitationPending' : 'signup.approval.invitationRejected')}
+					</Alert>
+					<div class="auth-flow-actions">
+						{#if approval === 'pending'}<Button onclick={() => loadInfo(token, 'inspect')} class="w-full">{t('signup.approval.reopenInvitation')}</Button>{/if}
+						<Button href="/signup" class="w-full">{t('signup.approval.restart')}</Button>
+						<Button variant="secondary" href="/login" class="w-full">{t('common.backToLogin')}</Button>
+					</div>
 				</div>
+			{:else if created}
+				<div class="auth-flow">
+					<Alert tone="success" title={t('onboarding.created.title')}>
+						{t('onboarding.created.body', { project: created.personal_project_name ?? '' })}
+					</Alert>
+					<AccountResultDetails result={created} admission={info ? { id: info.domain_id, name: info.domain_name } : undefined} />
+					<Button href="/login" size="lg" class="w-full">{t('onboarding.created.signIn')}</Button>
+				</div>
+			{:else if accepted}
+				<div class="auth-flow">
+					<Alert tone="success" title={t('invitation.accepted.title')}>
+						<RichText segments={t.rich('invitation.accepted.body', { domain: info?.domain_name ?? '' })} classes={{ strong: 'text-ink-0' }} />
+					</Alert>
+					<AccountResultDetails result={accepted} admission={info ? { id: info.domain_id, name: info.domain_name } : undefined} />
+					<Button href="/select-domain" size="lg" class="w-full">{t('invitation.accepted.continue')}</Button>
+				</div>
+			{:else if info}
+				<dl class="invitation-details">
+					<div><dt>{t('invitation.domain')}</dt><dd>{info.domain_name}</dd></div>
+					<div><dt>{t('invitation.email')}</dt><dd>{info.email}</dd></div>
+					<div><dt>{t('invitation.project')}</dt><dd>{#if info.projects?.length}<ul class="space-y-2">{#each info.projects as project (project.project_id)}<li class="[overflow-wrap:anywhere]">{project.project_name}<span class="block text-xs text-ink-2">{project.project_id}</span><span class="block text-xs text-ink-2">{project.role_ids.join(', ')}</span></li>{/each}</ul>{:else}{info.project_name || t('invitation.noProject')}{/if}</dd></div>
+					<div><dt>{t('invitation.expiresAt')}</dt><dd>{fmtDate(info.expires_at)}</dd></div>
+				</dl>
 
-				<div class="space-y-3 text-sm mb-6">
-					<div class="flex justify-between">
-						<span class="text-ink-2">{t('invitations.details.inviter')}</span>
-						<span class="text-ink-1">{info.inviter_name || t('invitations.details.unknownInviter')}</span>
-					</div>
-					<div class="flex justify-between">
-						<span class="text-ink-2">{t('invitations.details.email')}</span>
-						<span class="text-ink-1">{info.invited_email}</span>
-					</div>
-					<div class="flex justify-between">
-						<span class="text-ink-2">{t('invitations.details.expiresAt')}</span>
-						<span class="text-ink-1">{fmtDate(info.expires_at)}</span>
-					</div>
-				</div>
-
-				{#if isExpiredOrHandled}
-					<div class="text-center py-2 text-sm text-ink-2">
-						{#if info.status === 'accepted'}
-							{t('invitations.status.accepted')}
-						{:else if info.status === 'declined'}
-							{t('invitations.status.declined')}
-						{:else if info.status === 'expired'}
-							{t('invitations.status.expired')}
-						{:else}
-							{t('invitations.status.revoked')}
-						{/if}
-					</div>
-				{:else if !$isLoggedIn}
-					<button
-						onclick={loginAndAccept}
-						class="w-full py-2.5 bg-action-warm hover:bg-action-warm-hover text-action-on-warm text-sm font-medium rounded-lg transition-colors"
-					>
-						{t('invitations.actions.signInAndAccept')}
-					</button>
-					<p class="text-center text-xs text-ink-2 mt-2">{t('invitations.signInHelp')}</p>
-				{:else}
-					{#if actionError}
-						<div class="mb-3 text-xs text-red-400">{actionError}</div>
-					{/if}
-					<div class="flex gap-2">
-						<button
-							onclick={decline}
-							disabled={acting}
-							class="flex-1 py-2.5 border border-line-2 hover:border-line-2 text-ink-2 hover:text-ink-0 text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
-						>
-							{t('invitations.actions.decline')}
-						</button>
-						<button
-							onclick={accept}
-							disabled={acting}
-							class="flex-1 py-2.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-action-warm/40 text-action-on-warm text-sm font-medium rounded-lg transition-colors"
-						>
-							{acting ? t('invitations.actions.processing') : t('invitations.actions.accept')}
-						</button>
-					</div>
+				{#if actionError}
+					<Alert tone="danger">{actionError}</Alert>
 				{/if}
-			</div>
+
+				{#if signedIn}
+					<Button size="lg" class="w-full" disabled={acting || !$authReady || $logoutInProgress || $projectSwitching} ariaBusy={acting} onclick={acceptExisting}>
+						{t('invitation.acceptExisting', { username: $auth.username ?? '' })}
+					</Button>
+					{#if acting}
+						<LoadingState variant="inline" label={t('onboarding.processing')} class="mt-3" />
+					{/if}
+				{:else}
+					{#if createAbandoned || $logoutInProgress || $projectSwitching}
+						<Button href="/login" class="w-full">{t('common.backToLogin')}</Button>
+					{:else if !accountExists}
+						<h2 class="text-sm font-semibold text-ink-0">{t('invitation.createTitle')}</h2>
+						{#key token}<OnboardingAccountForm idPrefix="invitation" submitLabel={t('invitation.create')} onSubmit={createAccount} />{/key}
+					{/if}
+					<div class="invitation-existing">
+						<span>{accountExists ? t('onboarding.accountExists') : t('invitation.existingPrompt')}</span>
+						<Button variant={accountExists ? 'primary' : 'link'} size="sm" onclick={signInToAccept}>{t('invitation.signInToAccept')}</Button>
+					</div>
+					<Button variant="link" size="sm" href="/recover">{t('recovery.title')}</Button>
+				{/if}
+			{/if}
 		{/if}
 	</div>
-</main>
+</AuthStudioShell>
+
+<style>
+	.invitation-details {
+		display: grid;
+		gap: 0.625rem;
+		margin: 0 0 1.25rem;
+		font-size: 0.875rem;
+	}
+
+	.invitation-details > div {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0.25rem 1rem;
+	}
+
+	.invitation-details dt {
+		color: var(--color-ink-2);
+	}
+
+	.invitation-details dd {
+		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		color: var(--color-ink-0);
+		text-align: end;
+	}
+
+	.invitation-existing {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		margin-top: 1.25rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--color-line);
+		font-size: 0.875rem;
+		color: var(--color-ink-2);
+		text-align: center;
+	}
+</style>

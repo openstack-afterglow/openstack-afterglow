@@ -5,14 +5,49 @@ import { siteConfig } from '$lib/config/site';
 import { buildMockAuth } from '$lib/mockup/auth';
 import { MOCK_MCP_CONSENT_TICKET, MOCKUP_QUERY_KEY, MOCKUP_SESSION_KEY, MOCKUP_SERVICE_OVERRIDES, isMockupProfileId } from '$lib/mockup/contracts';
 import type { MockupProfileId } from '$lib/mockup/contracts';
-import { cloneMockup, getMockupState } from '$lib/mockup/state';
+import { cloneMockup, getMockupState, onMockupRevisionChange } from '$lib/mockup/state';
 import type { K3sSseProgressMessage } from '$lib/api/k3sSseStream';
+import type { FlavorOption } from '$lib/types/flavor';
+import { RESOURCE_CATEGORIES, type ProjectResourceInventory, type ResourceCategory, type ResourceInventory, type ResourceItem, type ResourceTotal, type UserDashboardSummary } from '$lib/types/userDashboard';
 import { isTourId } from '$lib/tutorial/tours';
 import { t } from '$lib/i18n/ns/tutorial';
+import { sortResources, type ResourceSort } from '$lib/utils/resourceSort';
+import { mockComputePolicy } from '$lib/mockup/computePools';
+import { mockContainers } from '$lib/mockup/containers';
+import { mockObjectStorage } from '$lib/mockup/objectStorage';
+import { parseContainerListResponse } from '$lib/types/zunContainer';
+import { mockComputeNetwork } from '$lib/mockup/computeNetwork';
+import { mockStorageSecrets } from '$lib/mockup/storageSecrets';
+import { mockIdentity } from '$lib/mockup/identity';
+import { mockAdminAnnouncements } from '$lib/mockup/adminAnnouncements';
+import { mockIdentityAdmin } from '$lib/mockup/identityAdmin';
+import { mockAdminResources } from '$lib/mockup/adminResources';
+import { mockAdminFloatingIps } from '$lib/mockup/adminFloatingIps';
+import { mockAdminPorts } from '$lib/mockup/adminPorts';
+import { mockAdminUsers } from '$lib/mockup/adminUsers';
+import { mockAdminSystemAdmins } from '$lib/mockup/adminSystemAdmins';
+import { mockAdminGroups } from '$lib/mockup/adminGroups';
+import { mockAdminRolesDomains } from '$lib/mockup/adminRolesDomains';
+import { mockAdminObjectStorage } from '$lib/mockup/adminObjectStorage';
+import { mockStorageFiles } from '$lib/mockup/storageFiles';
+import { mockNetworkLbRouter } from '$lib/mockup/networkLbRouter';
+import { mockDatabaseContainers } from '$lib/mockup/databaseContainers';
+import { mockDatabaseBackups } from '$lib/mockup/databaseBackups';
+import type { ContainerInfo, OrderInfo, QuotaInfo } from '$lib/api/secrets';
+import { mockChatWorkLog, mockChatWorkLogResponse } from './chatWorkLog';
+import { mockNativeProviders } from './nativeProviders';
 
 export const symbolNoMatch = Symbol('mockup-no-match');
 const MOCK_EXPIRES_AT_ISO = '2026-12-31T23:59:59Z';
 const NOW_ISO = '2026-07-09T00:00:00Z';
+const MOCK_SECRET_CONTAINER_ITEMS: ContainerInfo[] = [
+	{ id: 'mock-secret-container', name: 'tutorial-application-secrets', type: 'generic', status: 'ACTIVE', created: NOW_ISO, secret_refs: [{ name: 'api-password', secret_ref: 'https://barbican.mock.invalid/v1/secrets/mock-secret-api' }] },
+];
+const MOCK_SECRET_ORDER_ITEMS: OrderInfo[] = [
+	{ id: 'mock-secret-order-ready', type: 'key', status: 'ACTIVE', created: NOW_ISO, secret_ref: 'https://barbican.mock.invalid/v1/secrets/mock-secret-api', container_ref: null, meta: { algorithm: 'aes', bit_length: 256 }, error_reason: null },
+	{ id: 'mock-secret-order-pending', type: 'asymmetric', status: 'PENDING', created: NOW_ISO, secret_ref: null, container_ref: null, meta: { algorithm: 'rsa', bit_length: 2048 }, error_reason: null },
+];
+const MOCK_SECRET_QUOTA: QuotaInfo = { secrets: 50, orders: 20, containers: 20, consumers: 100, cas: 5 };
 const MOCK_IMAGES = [
 	{
 		id: 'fixture-image-ubuntu',
@@ -120,7 +155,6 @@ function projectTokenResponse(projectId: string, profile: MockupProfileId): Reco
 	const admin = profile === 'admin';
 	return {
 		token: `mock-token-${admin ? 'admin' : 'tutorial'}-${project.id}`,
-		refresh_token: `mock-refresh-${admin ? 'admin' : 'tutorial'}-${project.id}`,
 		expires_at: MOCK_EXPIRES_AT_ISO,
 		project_id: project.id,
 		project_name: project.name,
@@ -128,13 +162,23 @@ function projectTokenResponse(projectId: string, profile: MockupProfileId): Reco
 		username: admin ? 'demo-admin' : 'demo-user',
 		roles: admin ? ['admin'] : ['member'],
 		is_system_admin: admin,
+		domain_id: 'mock-domain',
+		domain_name: 'Demo',
+		is_domain_manager: false,
 	};
 }
 
-function instanceMetrics(ids: string[]): Record<string, { cpu_avg: number | null; mem_avg: number | null; underutilized: boolean }> {
-	const result: Record<string, { cpu_avg: number | null; mem_avg: number | null; underutilized: boolean }> = {};
+interface MockInstanceSummary {
+	cpu_avg: number | null;
+	mem_avg: number | null;
+	underutilized: boolean;
+	source: string;
+	native_status: string;
+}
+function instanceMetrics(ids: string[]): Record<string, MockInstanceSummary> {
+	const result: Record<string, MockInstanceSummary> = {};
 	for (const [index, id] of ids.entries()) {
-		result[id] = { cpu_avg: 8 + index * 7, mem_avg: 22 + index * 5, underutilized: index % 3 === 0 };
+		result[id] = { cpu_avg: 8 + index * 7, mem_avg: 22 + index * 5, underutilized: index % 3 === 0, source: 'gnocchi', native_status: 'partial' };
 	}
 	return result;
 }
@@ -143,15 +187,34 @@ function metricSeries(scale: number): { ts: number; value: number }[] {
 	return [0, 1, 2, 3, 4, 5].map((step) => ({ ts: 1783551600 + step * 600, value: scale + step * 3 }));
 }
 
+function mockMetric(key: string) {
+	const units: Record<string, string> = {
+		cpu: '%', memory: '%', network_rx: 'B/s', network_tx: 'B/s', disk_read: 'B/s', disk_write: 'B/s',
+		disk_usage: '%', gpu_util: '%', gpu_mem: '%', gpu_temp: '°C',
+		disk_read_iops: 'request/s', disk_write_iops: 'request/s',
+		network_rx_packets: 'packet/s', network_tx_packets: 'packet/s', memory_resident: 'MiB',
+		disk_allocation: 'B', memory_swap_in: 'MiB/s', memory_swap_out: 'MiB/s',
+	};
+	const unit = units[key] ?? '';
+	const fallback = key === 'memory' || key.startsWith('gpu_');
+	const absent = key.startsWith('memory_swap_') || !unit;
+	return {
+		series: absent ? [] : metricSeries(key === 'disk_allocation' ? 8589934592 : key === 'memory_resident' ? 384 : key === 'memory' ? 36 : 18),
+		source: absent ? 'gnocchi' : fallback ? 'prometheus' : 'gnocchi',
+		unit, status: absent ? 'not_collected' : 'available', native_status: fallback || absent ? 'not_collected' : 'available', error: null,
+	};
+}
+
 function dashboardTrend(range: string | null, includeNetwork: boolean): Record<string, unknown> {
 	return {
-		vcpu: { data: [24, 27, 31, 29, 33, 36], points: 6, available: true },
-		memory: { data: [38, 41, 44, 43, 45, 47], points: 6, available: true },
-		storage: { data: [16, 18, 19, 20, 21, 23], points: 6, available: true },
+		vcpu: { data: [24, 27, 31, 29, 33, 36], points: 6, available: true, unit: '%', source: 'gnocchi', status: 'partial', native_status: 'partial' },
+		memory: { data: [38, 41, 44, 43, 45, 47], points: 6, available: true, unit: '%', source: 'prometheus', status: 'available', native_status: 'not_collected' },
+		storage: { data: [16, 18, 19, 20, 21, 23], points: 6, available: true, unit: '%', source: 'prometheus', status: 'available', native_status: 'not_collected' },
 		network: includeNetwork
-			? { data: [120, 150, 170, 140, 190, 210], points: 6, available: true, unit: 'KiB/s' }
-			: { data: [], points: 0, available: false, unit: 'KiB/s' },
-		prometheus_available: true,
+			? { data: [120, 150, 170, 140, 190, 210], points: 6, available: true, unit: 'KiB/s', source: 'gnocchi', status: 'partial', native_status: 'partial' }
+			: { data: [], points: 0, available: false, unit: 'KiB/s', source: null, status: 'not_collected', native_status: null },
+		monitoring_available: true,
+		scope: 'native_policy',
 		range: range ?? '14d',
 	};
 }
@@ -160,8 +223,7 @@ function dashboardOverviewSummary(recentLimit: string | null): Record<string, un
 	const state = getMockupState();
 	const parsedLimit = Number.parseInt(recentLimit ?? '', 10);
 	const limit = Number.isInteger(parsedLimit) ? Math.min(Math.max(parsedLimit, 5), 12) : 5;
-	const instances = [...state.instances]
-		.sort((a, b) => {
+	const instances = state.instances.toSorted((a, b) => {
 			const aTime = a.created_at ? Date.parse(a.created_at) : Number.NaN;
 			const bTime = b.created_at ? Date.parse(b.created_at) : Number.NaN;
 			const aValid = Number.isFinite(aTime);
@@ -231,22 +293,543 @@ function networkDetail(id: string): Record<string, unknown> | null {
 	};
 }
 
-function jsonFixture(method: string, normalized: string, body: unknown, profile: MockupProfileId): unknown | typeof symbolNoMatch {
+function userInventoryFixture(profile: MockupProfileId, projectId?: string): UserDashboardSummary {
+	const state = getMockupState();
+	const userId = buildMockAuth(profile, '/dashboard').userId!;
+	const services = { ...get(siteConfig).services, ...MOCKUP_SERVICE_OVERRIDES };
+	const paths: Partial<Record<ResourceCategory, string>> = {
+		instances: '/api/v1/instances', volumes: '/api/v1/volumes', floating_ips: '/api/v1/networks/floating-ips',
+		networks: '/api/v1/networks', routers: '/api/v1/routers', security_groups: '/api/v1/security-groups',
+		load_balancers: '/api/v1/loadbalancers', images: '/api/v1/images', keypairs: '/api/v1/keypairs',
+		database_instances: '/api/v1/database-instances', database_backups: '/api/v1/database-instances/backups',
+		k3s_clusters: '/api/v1/k3s/clusters', containers: '/api/v1/containers', magnum_clusters: '/api/v1/clusters',
+		shares: '/api/v1/file-storage', share_snapshots: '/api/v1/share-snapshots', share_networks: '/api/v1/share-networks',
+		security_services: '/api/v1/security-services', buckets: '/api/v1/object-storage', volume_snapshots: '/api/v1/volume-snapshots',
+	};
+	const gates: Partial<Record<ResourceCategory, keyof typeof services>> = {
+		database_instances: 'trove', database_backups: 'trove', k3s_clusters: 'k3s', waygate_gateways: 'waygate',
+		containers: 'zun', magnum_clusters: 'magnum', shares: 'manila', share_snapshots: 'manila',
+		share_networks: 'manila', security_services: 'manila', buckets: 'swift', secrets: 'barbican',
+	};
+	const routes: Record<ResourceCategory, string> = {
+		instances: '/dashboard/compute/instances', volumes: '/dashboard/volumes', floating_ips: '/dashboard/network/floating-ips',
+		networks: '/dashboard/network/networks', subnets: '/dashboard/network/networks', routers: '/dashboard/network/routers',
+		security_groups: '/dashboard/network/security-groups', load_balancers: '/dashboard/network/loadbalancers',
+		images: '/dashboard/compute/images', keypairs: '/dashboard/compute/keypairs', database_instances: '/dashboard/database/instances',
+		database_backups: '/dashboard/database/backups', k3s_clusters: '/dashboard/drover', waygate_gateways: '/dashboard/network/waygate',
+		containers: '/dashboard/containers/instances', magnum_clusters: '/dashboard/containers/clusters', shares: '/dashboard/file-storage',
+		share_snapshots: '/dashboard/file-storage/snapshots', share_networks: '/dashboard/file-storage/networks',
+		security_services: '/dashboard/file-storage/security-services', buckets: '/dashboard/object-storage/buckets',
+		volume_snapshots: '/dashboard/volumes/snapshots', volume_backups: '/dashboard/volumes/backups', packages: '/palimpsest/packages', secrets: '/dashboard/secrets',
+	};
+	const projects: ProjectResourceInventory[] = state.projects.map(project => {
+		const resources = Object.fromEntries(RESOURCE_CATEGORIES.map(category => {
+			const gate = gates[category];
+			if (gate && !services[gate]) return [category, { state: 'disabled', count: null, items: [], error: 'service_disabled' }];
+			let rows: Record<string, unknown>[] = [];
+			if (project.id === state.selectedProjectId || category === 'keypairs') {
+				if (category === 'subnets') rows = state.topology.networks.filter(net => net.project_id === project.id).flatMap(net => net.subnet_details.map(subnet => ({ ...subnet, network_id: net.id })));
+				else if (category === 'containers') rows = parseContainerListResponse(jsonFixture('GET', paths.containers!, undefined, profile, project.id)).items as unknown as Record<string, unknown>[];
+				else if (paths[category]) rows = jsonFixture('GET', paths[category]!, undefined, profile, project.id) as Record<string, unknown>[];
+			}
+			const items: ResourceItem[] = rows.filter(row => !row.project_id || row.project_id === project.id).map(row => {
+				const id = String(row.id ?? row.uuid ?? row.name);
+				const personal = ['instances', 'volumes', 'keypairs'].includes(category);
+				const item: ResourceItem = { id, name: String(row.name ?? row.floating_ip_address ?? id), status: String(row.status ?? row.provisioning_status ?? ''), project_id: project.id, project_name: project.name, owner_scope: personal ? 'user' : 'project', owner_id: personal ? userId : project.id, href: routes[category] };
+				if (['instances', 'volumes', 'networks', 'routers', 'load_balancers', 'database_instances', 'k3s_clusters', 'containers', 'magnum_clusters', 'shares', 'buckets'].includes(category)) item.href += '/' + encodeURIComponent(id);
+				if (category === 'subnets') item.href += '/' + encodeURIComponent(String(row.network_id));
+				if (category === 'instances') { item.vcpus = null; item.ram_mb = null; item.flavor_name = String(row.flavor_name ?? ''); }
+				if (category === 'volumes') item.size = typeof row.size === 'number' ? row.size : null;
+				return item;
+			});
+			return [category, { state: 'ready', count: items.length, items }];
+		})) as Record<ResourceCategory, ResourceInventory>;
+		return { project_id: project.id, project_name: project.name, resources, usage: { vcpus: resources.instances.count ? null : 0, ram_mb: resources.instances.count ? null : 0, storage_gb: resources.volumes.items.reduce((sum, item) => sum + (item.size ?? 0), 0) } };
+	});
+	const resources = Object.fromEntries(RESOURCE_CATEGORIES.map(category => {
+		const values = projects.map(project => project.resources[category]);
+		const ready = values.filter(value => value.state === 'ready');
+		const count = category === 'keypairs' ? new Set(ready.flatMap(value => value.items.map(item => item.owner_id + ':' + item.name))).size : ready.reduce((sum, value) => sum + value.count, 0);
+		return [category, ready.length === values.length ? { state: 'ready', count, known_count: count } : { state: 'disabled', count: null, known_count: count }];
+	})) as Record<ResourceCategory, ResourceTotal>;
+	return { user_id: userId, current_project_id: projectId ?? state.selectedProjectId, projects, totals: { resources, usage: { vcpus: null, ram_mb: null, storage_gb: projects.reduce((sum, project) => sum + (project.usage.storage_gb ?? 0), 0) } } };
+}
+
+/** Eligible, quota- and capacity-clean flavor the tutorial composer previews and "saves"; no real Nova host is consulted. */
+function mockComposedFlavor(composition: { vcpus: number; ram_mb: number; gpu_profile_id: string | null; gpu_count: number }, id: string) {
+	return {
+		id,
+		name: `cpu.${composition.vcpus}c_${composition.ram_mb / 1024}g`,
+		display_name: null,
+		vcpus: composition.vcpus,
+		ram: composition.ram_mb,
+		disk: 80,
+		is_public: true,
+		extra_specs: {},
+		is_gpu: false,
+		gpu_count: 0,
+		composition: { ...composition },
+		eligibility: {
+			selectable: true,
+			requirements: { instances: 1, cores: composition.vcpus, ram_mb: composition.ram_mb, gpus: {} },
+			remaining: { instances: 8, cores: 56, ram_mb: 196608, gpus: {} },
+			blockers: [],
+			capacity: {
+				status: 'available' as const, checked_at: NOW_ISO, candidate_hosts: 1,
+				cpu_resource_class: 'VCPU' as const, remaining_vcpus: 32, remaining_ram_mb: 98304,
+			},
+		},
+	};
+}
+
+type MockMcpAccess = 'open' | 'oauth' | 'credentials' | 'configure' | 'unreachable' | 'unavailable' | 'managed';
+interface MockMcpTemplate {
+	id: string;
+	registry_name: string;
+	name: string;
+	description: string;
+	url: string | null;
+	transport: string;
+	variables: string[];
+	header_hints: { name?: string; description: string; secret: boolean; required?: boolean }[];
+	docs_url: string;
+	access: MockMcpAccess;
+	featured: boolean;
+	unavailable_reason: string | null;
+	managed_profile: string | null;
+}
+interface MockMcpActivation {
+	is_active: boolean;
+	config_version: number;
+	generation: number;
+}
+interface MockMcpConnection {
+	id: number;
+	scope: 'global' | 'domain' | 'user';
+	owner_domain_id: string | null;
+	owner_user_id: string | null;
+	owner_project_id: string | null;
+	implicit_selection: boolean;
+	name: string;
+	transport: string;
+	url: string;
+	auth_mode: 'none' | 'oauth' | 'admin';
+	has_headers: boolean;
+	has_oauth_client: boolean;
+	has_oauth_client_secret: boolean;
+	oauth_scopes: string[];
+	server_is_active: boolean;
+	template_key: string | null;
+	connection_label: string | null;
+	config_version: number;
+	load_policy: 'preloaded' | 'on_demand';
+	activations: Record<string, MockMcpActivation>;
+	oauth_owners: string[];
+}
+interface MockMcpCatalogState {
+	connections: MockMcpConnection[];
+	nextId: number;
+	pending: { state: string; server_id: number; user_id: string; config_version: number } | null;
+}
+
+// Representative registry fixtures, not a truncated featured-only catalog or a live registry fetch.
+const MOCK_MCP_TEMPLATES: MockMcpTemplate[] = [
+	['github', 'io.github.github/github-mcp-server', 'GitHub', 'Repositories, issues, and pull requests.', 'https://api.githubcopilot.com/mcp/', 'oauth', true],
+	['notion', 'ai.notion/mcp', 'Notion', 'Search and update workspace pages.', 'https://mcp.notion.com/mcp', 'oauth', true],
+	['playwright', 'com.microsoft/playwright', 'Playwright', 'Browser tools in the managed sandbox.', null, 'managed', true],
+	['markitdown', 'com.microsoft/markitdown', 'Markitdown', 'Convert documents in the managed sandbox.', null, 'managed', true],
+	['fetch', 'io.github.modelcontextprotocol/fetch', 'Fetch', 'Read public web pages.', 'https://fetch.mcp.example.test/mcp', 'open', true],
+	['brave', 'com.brave/search', 'Brave Search', 'Search with an organization credential.', 'https://search.mcp.example.test/mcp', 'credentials', true],
+	['context7', 'com.upstash/context7', 'Context7', 'Find current library documentation.', 'https://context7.mcp.example.test/mcp', 'open', false],
+	['linear', 'app.linear/mcp', 'Linear', 'Find and manage team issues.', 'https://linear.mcp.example.test/mcp', 'oauth', false],
+	['sentry', 'io.sentry/mcp', 'Sentry', 'Inspect application errors.', 'https://sentry.mcp.example.test/mcp', 'oauth', false],
+	['slack', 'com.slack/mcp', 'Slack', 'Search team conversations.', 'https://slack.mcp.example.test/mcp', 'oauth', false],
+	['stripe', 'com.stripe/mcp', 'Stripe', 'Inspect payment resources.', 'https://stripe.mcp.example.test/mcp', 'credentials', false],
+	['cloudflare', 'com.cloudflare/mcp', 'Cloudflare', 'Configure an account-specific remote.', 'https://{account}.mcp.example.test/mcp', 'configure', false],
+	['gitlab', 'com.gitlab/mcp', 'GitLab', 'Read project issues and merge requests.', 'https://gitlab.mcp.example.test/mcp', 'oauth', false],
+	['atlassian', 'com.atlassian/rovo', 'Atlassian', 'Find project and knowledge resources.', 'https://atlassian.mcp.example.test/mcp', 'oauth', false],
+	['figma', 'com.figma/mcp', 'Figma', 'Read design context.', 'https://figma.mcp.example.test/mcp', 'oauth', false],
+	['filesystem', 'io.github.modelcontextprotocol/filesystem', 'Filesystem', 'Local filesystem server requires stdio.', null, 'unavailable', false],
+	['postgres', 'io.github.modelcontextprotocol/postgres', 'PostgreSQL', 'Local database server requires stdio.', null, 'unavailable', false],
+	['memory', 'io.github.modelcontextprotocol/memory', 'Memory', 'Local knowledge graph requires stdio.', null, 'unavailable', false],
+	['offline', 'test.example/offline', 'Offline Remote', 'No usable remote endpoint was found.', 'https://offline.mcp.example.test/mcp', 'unreachable', false],
+].map(([key, registry, name, description, url, access, featured]) => ({
+	id: `mock-reg-${key}`, registry_name: registry as string, name: name as string, description: description as string,
+	url: url as string | null, transport: access === 'managed' || access === 'unavailable' ? 'stdio' : 'http',
+	variables: access === 'configure' ? ['account'] : [],
+	header_hints: access === 'credentials' ? [{ name: 'Authorization', description: 'Bearer credential', secret: true, required: true }] : [],
+	docs_url: `https://docs.example.test/mcp/${key}`, access: access as MockMcpAccess, featured: featured as boolean,
+	unavailable_reason: access === 'unavailable' ? 'stdio_only' : access === 'unreachable' ? 'unverified_response' : null,
+	managed_profile: access === 'managed' ? key as string : null,
+})).sort((a, b) => a.registry_name.localeCompare(b.registry_name) || a.id.localeCompare(b.id));
+const mockMcpCatalogs = new WeakMap<object, MockMcpCatalogState>();
+const MOCK_MCP_OAUTH_SESSION_KEY = 'afterglow.mockup.mcp-oauth';
+onMockupRevisionChange(() => {
+	if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(MOCK_MCP_OAUTH_SESSION_KEY);
+});
+
+function newMockMcpConnection(
+	id: number, template: MockMcpTemplate | null, scope: MockMcpConnection['scope'],
+	userId: string, projectId: string, domainId: string,
+): MockMcpConnection {
+	return {
+		id, scope, owner_domain_id: scope === 'domain' ? domainId : null,
+		owner_user_id: scope === 'global' ? null : userId, owner_project_id: scope === 'global' ? null : projectId,
+		implicit_selection: false, name: template?.name ?? '', transport: template?.transport ?? 'http', url: template?.url ?? '',
+		auth_mode: template?.access === 'oauth' ? 'oauth' : template?.access === 'credentials' ? 'admin' : 'none',
+		has_headers: false, has_oauth_client: false, has_oauth_client_secret: false, oauth_scopes: [],
+		server_is_active: true, template_key: template?.id ?? null, connection_label: template?.name ?? null, config_version: 1,
+		load_policy: 'on_demand', activations: {}, oauth_owners: [],
+	};
+}
+
+function mockMcpCatalog(profile: MockupProfileId): MockMcpCatalogState {
+	const owner = getMockupState();
+	let catalog = mockMcpCatalogs.get(owner);
+	if (!catalog) {
+		const template = (key: string) => MOCK_MCP_TEMPLATES.find(entry => entry.id === `mock-reg-${key}`)!;
+		const notion = newMockMcpConnection(101, template('notion'), 'domain', 'mock-admin-1', 'mock-project-1', 'mock-domain');
+		notion.connection_label = 'Team workspace';
+		notion.oauth_owners = ['mock-domain'];
+		const search = newMockMcpConnection(102, template('brave'), 'domain', 'mock-admin-1', 'mock-project-1', 'mock-domain');
+		search.connection_label = 'Team search';
+		search.has_headers = true;
+		const remote = newMockMcpConnection(103, template('fetch'), 'global', 'mock-admin-1', 'mock-project-1', 'mock-domain');
+		catalog = { connections: [notion, search, remote], nextId: 104, pending: null };
+		mockMcpCatalogs.set(owner, catalog);
+	}
+	// OAuth is a local tutorial round trip. Only a matching pending approval changes fixture credentials.
+	const callback = typeof window === 'undefined' ? null : new URL(window.location.href).searchParams.get('mock_mcp_oauth');
+	if (callback) {
+		const saved = sessionStorage.getItem(MOCK_MCP_OAUTH_SESSION_KEY);
+		if (saved) {
+			let snapshot: MockMcpCatalogState | null = null;
+			try { snapshot = catalog.pending?.state === callback ? catalog : JSON.parse(saved) as MockMcpCatalogState; } catch { /* Corrupt tutorial state cannot grant a connection. */ }
+			const actor = buildMockAuth(profile, '/dashboard');
+			const pending = snapshot?.pending;
+			if (snapshot && Array.isArray(snapshot.connections) && pending?.state === callback && pending.user_id === actor.userId) {
+				const server = snapshot.connections.find(row => row.id === pending.server_id);
+				if (server && server.auth_mode === 'oauth' && server.config_version === pending.config_version &&
+					(server.scope !== 'domain' || actor.isSystemAdmin || actor.isDomainManager)) {
+					const credentialOwner = server.scope === 'domain' ? server.owner_domain_id! : actor.userId!;
+					server.oauth_owners = [...new Set([...server.oauth_owners, credentialOwner])];
+					snapshot.pending = null;
+					catalog = snapshot;
+					mockMcpCatalogs.set(owner, catalog);
+				}
+			}
+			sessionStorage.removeItem(MOCK_MCP_OAUTH_SESSION_KEY);
+		}
+		const url = new URL(window.location.href);
+		url.searchParams.delete('mock_mcp_oauth');
+		window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+	}
+	return catalog;
+}
+
+function mockMcpFixture(method: string, pathname: string, params: URLSearchParams, body: unknown, profile: MockupProfileId, projectId?: string): unknown | typeof symbolNoMatch {
+	if (!/^\/api\/v1\/chat\/(?:mcp-settings|mcp-connections|mcp-servers|domains\/[^/]+\/mcp-connections|admin\/mcp-(?:registry|servers))(?:\/|$)/.test(pathname)) return symbolNoMatch;
+	const actor = buildMockAuth(profile, '/dashboard');
+	const userId = actor.userId!;
+	const domainId = actor.domainId!;
+	const canManage = actor.isSystemAdmin || actor.isDomainManager;
+	const catalog = mockMcpCatalog(profile);
+	const payload = (body ?? {}) as Record<string, unknown>;
+	const isAdmin = pathname.startsWith('/api/v1/chat/admin/');
+	if (isAdmin && !actor.isSystemAdmin) throw new ApiError(403, 'Forbidden');
+	const domainRoute = pathname.match(/^\/api\/v1\/chat\/domains\/([^/]+)\/mcp-connections(?:\/(\d+)(?:\/(activation))?)?$/);
+	if (domainRoute && domainRoute[1] !== domainId) throw new ApiError(403, 'Forbidden');
+	const visible = (row: MockMcpConnection) => row.scope === 'global' || (row.scope === 'domain' ? row.owner_domain_id === domainId : row.owner_user_id === userId && row.owner_project_id === (projectId ?? actor.projectId));
+	const credentialOwner = (row: MockMcpConnection) => row.scope === 'domain' ? row.owner_domain_id! : userId;
+	const publicRow = (row: MockMcpConnection) => {
+		const activation = row.activations[userId];
+		const connected = row.auth_mode === 'none' || (row.auth_mode === 'admin' ? row.has_headers : row.oauth_owners.includes(credentialOwner(row)));
+		const active = row.server_is_active && connected &&
+			(row.scope === 'user' || (activation?.is_active === true && activation.config_version === row.config_version));
+		const { activations: _activations, oauth_owners: _oauthOwners, ...safe } = row;
+		return {
+			...safe, is_active: isAdmin && pathname.includes('/mcp-servers') ? row.server_is_active : active,
+			activation_is_active: row.scope === 'user' ? row.server_is_active : activation?.is_active ?? false,
+			activation_config_version: row.scope === 'user' ? null : activation?.config_version ?? null,
+			activation_generation: activation?.generation ?? 0,
+			auth_connected: connected, tools: [], tool_count: 0, catalog_refreshed_at: null, catalog_error: null,
+			state: !connected ? 'needs_auth' : row.scope === 'user' ? 'personal_connected' : row.scope === 'domain' ? 'org_connected' : active ? 'global_connected' : 'not_connected',
+		};
+	};
+	const page = <T>(rows: T[]) => {
+		const offset = Number(params.get('offset') ?? 0);
+		const limit = Number(params.get('limit') ?? 50);
+		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new ApiError(422, 'Invalid pagination');
+		return { rows: rows.slice(offset, offset + limit), total: rows.length, offset, limit, next_offset: offset + limit < rows.length ? offset + limit : null };
+	};
+	const settingsEntries = () => MOCK_MCP_TEMPLATES.map(template => {
+		const connections = catalog.connections.filter(row => row.template_key === template.id && visible(row)).map(publicRow);
+		const priority = ['personal_connected', 'org_connected', 'global_connected', 'needs_auth', 'not_connected'];
+		const managed = template.access === 'managed' ? {
+			profile: template.managed_profile, available: template.managed_profile === 'playwright',
+			reason: template.managed_profile === 'playwright' ? null : 'profile_not_in_enabled_sandbox_manifest',
+			tools: template.managed_profile === 'playwright' ? ['browser_navigate', 'browser_snapshot', 'browser_click'] : [],
+		} : null;
+		return { ...template, connections, managed, state: managed ? managed.available ? 'managed_available' : 'managed_unavailable' : priority.find(state => connections.some(row => row.state === state)) ?? 'not_connected' };
+	});
+	if (method === 'GET' && pathname === '/api/v1/chat/mcp-settings') {
+		const q = (params.get('q') ?? '').trim().toLowerCase();
+		if (q.length > 100) throw new ApiError(422, 'Search is too long');
+		const featured = params.get('featured');
+		if (featured !== null && featured !== 'true' && featured !== 'false') throw new ApiError(422, 'Invalid featured filter');
+		const rows = settingsEntries().filter(entry =>
+			(!q || `${entry.name} ${entry.registry_name} ${entry.description}`.toLowerCase().includes(q)) &&
+			(featured === null || entry.featured === (featured === 'true')) &&
+			(!params.has('access') || entry.access === params.get('access')) &&
+			(!params.has('state') || entry.state === params.get('state')));
+		const { rows: entries, ...pagination } = page(rows);
+		return { entries, ...pagination, domain_id: domainId, can_manage_domain: canManage, organization_available: true, custom_connections: catalog.connections.filter(row => row.template_key === null && visible(row)).map(publicRow) };
+	}
+	if (method === 'GET' && domainRoute && !domainRoute[2]) {
+		const { rows: connections, ...pagination } = page(catalog.connections.filter(row => row.scope === 'domain' && row.owner_domain_id === domainId).map(publicRow));
+		return { connections, ...pagination };
+	}
+	if (method === 'GET' && /^\/api\/v1\/chat\/(?:admin\/)?mcp-servers$/.test(pathname)) {
+		return catalog.connections.filter(row => isAdmin ? row.scope === 'global' : visible(row)).map(publicRow).filter(row => params.get('active_only') !== 'true' || row.is_active);
+	}
+	if (method === 'GET' && pathname === '/api/v1/chat/admin/mcp-registry') {
+		const entries = settingsEntries().map(entry => ({ ...entry, installed: catalog.connections.some(row => row.scope === 'global' && row.template_key === entry.id) }));
+		return { entries };
+	}
+	const headersPresent = (value: unknown, template?: MockMcpTemplate | null): boolean => {
+		if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(item => typeof item !== 'string')) throw new ApiError(400, 'Invalid headers');
+		const allowedNames = template?.header_hints.flatMap(hint => hint.name ? [hint.name.toLowerCase()] : []) ?? [];
+		if (Object.keys(value).some(name => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) ||
+			(allowedNames.length > 0 && !allowedNames.includes(name.toLowerCase())))) throw new ApiError(400, 'Unsupported credential header');
+		return Object.values(value).some(item => (item as string).trim().length > 0);
+	};
+	const publicUrl = (value: unknown): string => {
+		if (typeof value !== 'string') throw new ApiError(400, 'A public HTTPS URL is required');
+		let url: URL;
+		try { url = new URL(value); } catch { throw new ApiError(400, 'A public HTTPS URL is required'); }
+		if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.hostname === 'localhost' || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) throw new ApiError(400, 'A public HTTPS URL is required');
+		return value;
+	};
+	const create = (scope: MockMcpConnection['scope'], templateId: unknown, label: unknown = null) => {
+		if (label !== null && typeof label !== 'string') throw new ApiError(400, 'Invalid connection label');
+		const template = MOCK_MCP_TEMPLATES.find(entry => entry.id === templateId);
+		if (!template) throw new ApiError(404, 'Template not found');
+		if (['managed', 'unavailable', 'unreachable'].includes(template.access)) throw new ApiError(400, 'Template is not installable');
+		const connectionLabel = (typeof label === 'string' ? label : template.name).trim();
+		if (!connectionLabel || [...connectionLabel].length > 100 || /[\u0000-\u001f\u007f]/.test(connectionLabel)) throw new ApiError(400, 'Invalid connection label');
+		if (template.access === 'configure' && !['none', 'oauth', 'admin'].includes(payload.auth_mode as string)) throw new ApiError(400, 'An authentication mode is required');
+		const hasHeaders = payload.headers !== undefined && headersPresent(payload.headers, scope === 'global' ? null : template);
+		const existing = catalog.connections.find(row => row.scope === scope && row.template_key === template.id && row.connection_label === connectionLabel &&
+			(scope === 'global' || (scope === 'domain' ? row.owner_domain_id === domainId : row.owner_user_id === userId && row.owner_project_id === (projectId ?? actor.projectId))));
+		if (existing) return { created: false, server: publicRow(existing) };
+		const row = newMockMcpConnection(catalog.nextId, template, scope, userId, projectId ?? actor.projectId!, domainId);
+		row.connection_label = connectionLabel;
+		if (template.access === 'configure') {
+			const variables = payload.variables as Record<string, unknown> | undefined;
+			for (const variable of template.variables) {
+				const value = variables?.[variable];
+				if (typeof value !== 'string' || !/^[a-zA-Z0-9-]+$/.test(value)) throw new ApiError(400, 'Required URL variable is missing or invalid');
+				row.url = row.url.replaceAll(`{${variable}}`, value);
+			}
+		}
+		if (payload.auth_mode !== undefined) {
+			if (!['none', 'oauth', 'admin'].includes(payload.auth_mode as string) || (template.access !== 'configure' && payload.auth_mode !== row.auth_mode)) throw new ApiError(400, 'Invalid authentication mode');
+			row.auth_mode = payload.auth_mode as MockMcpConnection['auth_mode'];
+		}
+		row.has_headers = hasHeaders;
+		if (row.has_headers && row.auth_mode !== 'admin') throw new ApiError(400, 'Headers require credential authentication');
+		if (scope !== 'global' && row.auth_mode === 'admin' && !row.has_headers) throw new ApiError(400, 'Credentials are required');
+		row.url = publicUrl(row.url);
+		catalog.nextId += 1;
+		catalog.connections.push(row);
+		return { created: true, server: publicRow(row) };
+	};
+	if (method === 'POST' && (pathname === '/api/v1/chat/mcp-connections' || (domainRoute && !domainRoute[2]))) {
+		if (domainRoute && !canManage) throw new ApiError(403, 'Forbidden');
+		if (Object.keys(payload).some(key => !['template_id', 'label', 'variables', 'auth_mode', 'headers'].includes(key))) throw new ApiError(400, 'Unsupported connection field');
+		return create(domainRoute ? 'domain' : 'user', payload.template_id, payload.label);
+	}
+	const install = pathname.match(/^\/api\/v1\/chat\/admin\/mcp-registry\/(?:(install-all|install-featured)|([^/]+)\/install)$/);
+	if (method === 'POST' && install) {
+		if (install[2]) return create('global', install[2]);
+		const result: { created: unknown[]; existing: unknown[]; skipped: { id: string; name: string; reason: string }[]; failed: unknown[] } = { created: [], existing: [], skipped: [], failed: [] };
+		for (const template of MOCK_MCP_TEMPLATES.filter(entry => install[1] !== 'install-featured' || entry.featured)) {
+			if (['managed', 'unavailable', 'unreachable', 'configure'].includes(template.access)) {
+				result.skipped.push({ id: template.id, name: template.name, reason: template.unavailable_reason ?? (template.access === 'managed' ? 'managed_sandbox' : 'configuration_required') });
+				continue;
+			}
+			const installed = create('global', template.id);
+			result[installed.created ? 'created' : 'existing'].push(installed.server);
+		}
+		return { ...result, counts: { created: result.created.length, existing: result.existing.length, skipped: result.skipped.length, failed: result.failed.length } };
+	}
+	if (method === 'POST' && /^\/api\/v1\/chat\/(?:admin\/)?mcp-servers$/.test(pathname)) {
+		if (typeof payload.name !== 'string' || !payload.name.trim()) throw new ApiError(400, 'Name is required');
+		if (!isAdmin && Object.keys(payload).some(key => !['name', 'url', 'transport'].includes(key))) throw new ApiError(400, 'Custom personal servers cannot include credentials');
+		const row = newMockMcpConnection(catalog.nextId, null, isAdmin ? 'global' : 'user', userId, projectId ?? actor.projectId!, domainId);
+		row.name = payload.name.trim();
+		row.url = publicUrl(payload.url);
+		if (payload.transport !== undefined && !['http', 'sse'].includes(payload.transport as string)) throw new ApiError(400, 'Invalid transport');
+		row.transport = typeof payload.transport === 'string' ? payload.transport : 'http';
+		if (isAdmin) {
+			if (payload.auth_mode !== undefined && !['none', 'oauth', 'admin'].includes(payload.auth_mode as string)) throw new ApiError(400, 'Invalid authentication mode');
+			row.auth_mode = typeof payload.auth_mode === 'string' ? payload.auth_mode as MockMcpConnection['auth_mode'] : 'none';
+			if (payload.headers !== undefined) row.has_headers = headersPresent(payload.headers);
+			row.has_oauth_client = typeof payload.oauth_client_id === 'string' && !!payload.oauth_client_id.trim();
+			row.has_oauth_client_secret = typeof payload.oauth_client_secret === 'string' && !!payload.oauth_client_secret;
+			if (payload.oauth_scopes !== undefined) {
+				if (!Array.isArray(payload.oauth_scopes) || payload.oauth_scopes.some(scope => typeof scope !== 'string')) throw new ApiError(400, 'Invalid OAuth scopes');
+				row.oauth_scopes = [...payload.oauth_scopes];
+			}
+			if (payload.load_policy !== undefined) {
+				if (!['preloaded', 'on_demand'].includes(payload.load_policy as string)) throw new ApiError(400, 'Invalid load policy');
+				row.load_policy = payload.load_policy as MockMcpConnection['load_policy'];
+			}
+		}
+		catalog.nextId += 1;
+		catalog.connections.push(row);
+		return publicRow(row);
+	}
+	const personalRoute = pathname.match(/^\/api\/v1\/chat\/mcp-connections\/(\d+)$/);
+	const serverRoute = pathname.match(/^\/api\/v1\/chat\/(?:admin\/)?mcp-servers\/(\d+)(?:\/(activation|oauth)(?:\/(start))?)?$/);
+	const id = Number(domainRoute?.[2] ?? personalRoute?.[1] ?? serverRoute?.[1]);
+	if (!id) return symbolNoMatch;
+	const personal = personalRoute ? catalog.connections.find(item => item.id === id) : undefined;
+	if (personal && (personal.scope !== 'user' || personal.owner_user_id !== userId || personal.owner_project_id !== (projectId ?? actor.projectId))) throw new ApiError(403, 'Personal connection ownership required');
+	const row = catalog.connections.find(item => item.id === id && visible(item) &&
+		(domainRoute ? item.scope === 'domain' && item.owner_domain_id === domainId : personalRoute ? item.scope === 'user' && item.owner_user_id === userId : !isAdmin || item.scope === 'global'));
+	if (!row) throw new ApiError(404, 'Connection not found');
+	const operation = domainRoute?.[3] ?? serverRoute?.[2];
+	const canEdit = row.scope === 'domain' ? canManage : row.scope === 'global' ? isAdmin : row.owner_user_id === userId;
+	if (operation === 'activation' && method === 'PATCH') {
+		if (typeof payload.is_active !== 'boolean' || !Number.isInteger(payload.config_version)) throw new ApiError(400, 'Activation requires a configuration version');
+		if (payload.config_version !== row.config_version) throw new ApiError(409, 'Configuration changed');
+		const previous = row.activations[userId];
+		row.activations[userId] = { is_active: payload.is_active, config_version: row.config_version, generation: (previous?.generation ?? 0) + 1 };
+		return publicRow(row);
+	}
+	if (operation === 'oauth') {
+		if (method === 'GET' && !serverRoute?.[3]) return { required: row.auth_mode === 'oauth', connected: row.auth_mode === 'oauth' && row.oauth_owners.includes(credentialOwner(row)), expires_at: null };
+		if (row.scope === 'domain' && !canManage) throw new ApiError(403, 'Forbidden');
+		if (row.auth_mode !== 'oauth') throw new ApiError(400, 'OAuth is not configured');
+		if (method === 'POST' && serverRoute?.[3] === 'start') {
+			const state = crypto.randomUUID();
+			catalog.pending = { state, server_id: row.id, user_id: userId, config_version: row.config_version };
+			// Persist only public configuration, consent metadata, and credential-presence booleans; never request secrets.
+			sessionStorage.setItem(MOCK_MCP_OAUTH_SESSION_KEY, JSON.stringify(catalog));
+			const url = new URL(window.location.href);
+			url.searchParams.set(MOCKUP_QUERY_KEY, profile);
+			url.searchParams.set('mock_mcp_oauth', state);
+			return { authorization_url: `${url.pathname}${url.search}${url.hash}` };
+		}
+		if (method === 'DELETE' && !serverRoute?.[3]) {
+			row.oauth_owners = row.oauth_owners.filter(owner => owner !== credentialOwner(row));
+			if (row.scope === 'domain') row.activations = {};
+			else delete row.activations[userId];
+			catalog.pending = null;
+			sessionStorage.removeItem(MOCK_MCP_OAUTH_SESSION_KEY);
+			return ok204();
+		}
+	}
+	if (!operation && ['PATCH', 'DELETE'].includes(method)) {
+		if (!canEdit) throw new ApiError(403, 'Forbidden');
+		if (method === 'DELETE') {
+			catalog.connections = catalog.connections.filter(item => item !== row);
+			catalog.pending = null;
+			sessionStorage.removeItem(MOCK_MCP_OAUTH_SESSION_KEY);
+			return ok204();
+		}
+		const allowed = domainRoute ? ['name', 'url', 'transport', 'is_active', 'headers', 'auth_mode', 'oauth_scopes', 'oauth_client_id', 'oauth_client_secret'] : isAdmin ? ['name', 'url', 'transport', 'is_active', 'headers', 'auth_mode', 'oauth_scopes', 'oauth_client_id', 'oauth_client_secret', 'load_policy'] : ['headers', 'is_active'];
+		if (!Object.keys(payload).length || Object.keys(payload).some(key => !allowed.includes(key))) throw new ApiError(400, 'Unsupported connection field');
+		if (personalRoute && payload.headers !== undefined) {
+			const template = MOCK_MCP_TEMPLATES.find(entry => entry.id === row.template_key);
+			if (!template || !['credentials', 'configure'].includes(template.access)) throw new ApiError(400, 'This template does not accept static credentials');
+		}
+		const update = { ...row };
+		if (payload.is_active !== undefined) {
+			if (typeof payload.is_active !== 'boolean') throw new ApiError(400, 'Invalid active state');
+			update.server_is_active = payload.is_active;
+		}
+		if (payload.name !== undefined) {
+			if (typeof payload.name !== 'string' || !payload.name.trim()) throw new ApiError(400, 'Name is required');
+			update.name = payload.name.trim();
+		}
+		if (payload.url !== undefined) update.url = publicUrl(payload.url);
+		if (payload.transport !== undefined) {
+			if (!['http', 'sse'].includes(payload.transport as string)) throw new ApiError(400, 'Invalid transport');
+			update.transport = payload.transport as string;
+		}
+		if (payload.auth_mode !== undefined) {
+			if (!['none', 'oauth', 'admin'].includes(payload.auth_mode as string)) throw new ApiError(400, 'Invalid authentication mode');
+			update.auth_mode = payload.auth_mode as MockMcpConnection['auth_mode'];
+		}
+		if (payload.headers !== undefined) update.has_headers = headersPresent(payload.headers, row.scope === 'global' ? null : MOCK_MCP_TEMPLATES.find(template => template.id === row.template_key));
+		if (payload.oauth_scopes !== undefined) {
+			if (!Array.isArray(payload.oauth_scopes) || payload.oauth_scopes.some(scope => typeof scope !== 'string')) throw new ApiError(400, 'Invalid OAuth scopes');
+			update.oauth_scopes = [...payload.oauth_scopes];
+		}
+		if (payload.oauth_client_id !== undefined) update.has_oauth_client = typeof payload.oauth_client_id === 'string' && !!payload.oauth_client_id.trim();
+		if (payload.oauth_client_secret !== undefined) update.has_oauth_client_secret = typeof payload.oauth_client_secret === 'string' && !!payload.oauth_client_secret;
+		if (payload.load_policy !== undefined) {
+			if (!['preloaded', 'on_demand'].includes(payload.load_policy as string)) throw new ApiError(400, 'Invalid load policy');
+			update.load_policy = payload.load_policy as MockMcpConnection['load_policy'];
+		}
+		update.config_version += 1;
+		update.oauth_owners = [];
+		Object.assign(row, update);
+		catalog.pending = null;
+		sessionStorage.removeItem(MOCK_MCP_OAUTH_SESSION_KEY);
+		return publicRow(row);
+	}
+	return symbolNoMatch;
+}
+
+function jsonFixture(method: string, normalized: string, body: unknown, profile: MockupProfileId, requestProjectId?: string): unknown | typeof symbolNoMatch {
 	const state = getMockupState();
 	const [pathname, query = ''] = normalized.split('?');
 	const params = new URLSearchParams(query);
+	const nativeProviders = mockNativeProviders(method, pathname, params, body, profile);
+	if (nativeProviders !== undefined) return nativeProviders;
+	const mcpCatalog = mockMcpFixture(method, pathname, params, body, profile, requestProjectId);
+	if (mcpCatalog !== symbolNoMatch) return mcpCatalog;
+	const computePolicy = mockComputePolicy(method, pathname, params, body, profile);
+	if (computePolicy !== undefined) return computePolicy;
+	const identityAdmin = mockIdentityAdmin(method, pathname, params, body, profile, requestProjectId);
+	if (identityAdmin !== undefined) return identityAdmin;
+	const adminResources = mockAdminResources(method, pathname, params, body, profile);
+	if (adminResources !== undefined) return adminResources;
+	const adminFloatingIps = mockAdminFloatingIps(method, pathname, params, body, profile);
+	if (adminFloatingIps !== undefined) return adminFloatingIps;
+	const adminPorts = mockAdminPorts(method, pathname, params, body, profile);
+	if (adminPorts !== undefined) return adminPorts;
+	const adminUsers = mockAdminUsers(method, pathname, params, body, profile);
+	if (adminUsers !== undefined) return adminUsers;
+	const adminSystemAdmins = mockAdminSystemAdmins(method, pathname, body, profile);
+	if (adminSystemAdmins !== undefined) return adminSystemAdmins;
+	const adminGroups = mockAdminGroups(method, pathname, params, body, profile);
+	if (adminGroups !== undefined) return adminGroups;
+	const adminRolesDomains = mockAdminRolesDomains(method, pathname, body, profile);
+	if (adminRolesDomains !== undefined) return adminRolesDomains;
+	const adminObjectStorage = mockAdminObjectStorage(method, pathname, params, body, profile, requestProjectId);
+	if (adminObjectStorage !== undefined) return adminObjectStorage;
 
 	if (method === 'GET' && pathname === '/api/v1/site-config') {
 		return { ...get(siteConfig), services: { ...get(siteConfig).services, ...MOCKUP_SERVICE_OVERRIDES } };
 	}
 	if (method === 'GET' && pathname === '/api/v1/auth/me') {
 		const auth = buildMockAuth(profile, profile === 'admin' ? '/admin' : '/dashboard');
-		return { user_id: auth.userId, username: auth.username, project_id: auth.projectId, project_name: auth.projectName, roles: auth.roles, is_system_admin: auth.isSystemAdmin, auth_method: 'tutorial' };
+		return { user_id: auth.userId, username: auth.username, project_id: auth.projectId, project_name: auth.projectName, roles: auth.roles, is_system_admin: auth.isSystemAdmin, domain_id: auth.domainId, domain_name: auth.domainName, is_domain_manager: auth.isDomainManager, auth_method: 'tutorial' };
 	}
 	if (method === 'GET' && (pathname === '/api/v1/auth/projects/recent' || pathname === '/api/v1/auth/projects')) return state.projects;
 	if (method === 'GET' && pathname === '/api/v1/profile') return { id: 'mock-user-1', name: 'Demo User', email: 'demo@example.com', default_project_id: null };
 	if (method === 'GET' && pathname === '/api/v1/tutorials/status') {
 		return { statuses: state.tutorialStatuses };
+	}
+	if (method === 'GET' && pathname === '/api/v1/user-dashboard/summary') return userInventoryFixture(profile, requestProjectId);
+	if (method === 'GET' && pathname === '/api/v1/profile/activity') {
+		const before = Number(params.get('before_id') || Infinity);
+		const limit = Math.min(200, Math.max(1, Number(params.get('limit') || 10)));
+		return Array.from({ length: 43 }, (_, index) => ({ id: 43 - index, created_at: new Date(Date.parse(NOW_ISO) - index * 60000).toISOString(), project_id: requestProjectId ?? state.selectedProjectId, user_id: buildMockAuth(profile, '/dashboard').userId, username: 'demo-user', resource_type: index % 2 ? 'instance' : 'auth', resource_id: null, resource_name: index % 2 ? 'sample-project-alpha' : 'auth', action: index % 2 ? 'instance.create' : 'login', status: 'success', error_message: null, extra: null })).filter(row => row.id < before && (!params.get('resource_type') || row.resource_type === params.get('resource_type')) && (!params.get('action') || row.action.includes(params.get('action')!))).slice(0, limit);
 	}
 	const tutorialStatusMatch = pathname.match(/^\/api\/v1\/tutorials\/([^/]+)\/status$/);
 	if (method === 'POST' && tutorialStatusMatch) {
@@ -257,50 +840,66 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		return { tour_id: tourId, status };
 	}
 
-	if (method === 'GET' && pathname === '/api/v1/auth/mcp-tokens') return state.mcpAccess.personalTokens;
-	if (method === 'GET' && pathname === '/api/v1/auth/mcp-oauth/grants') return state.mcpAccess.oauthGrants;
-	if (method === 'POST' && pathname === '/api/v1/auth/mcp-tokens') {
-		const payload = body as { name?: unknown; access_level?: unknown; expires_at?: unknown } | null;
-		const name = typeof payload?.name === 'string' ? payload.name.trim() : '';
-		const accessLevel = payload?.access_level;
-		if (!name || (accessLevel !== 'read' && accessLevel !== 'manage')) mockUnsupported();
-		const id = nextMockId(state.mcpAccess.personalTokens.map((record) => record.id), 'mock-mcp-token');
-		const record = {
-			id,
-			grant_id: `mock-mcp-grant-${id}`,
-			name,
-			source: 'personal_token' as const,
-			access_level: accessLevel,
-			status: 'active' as const,
-			visible_prefix: `mcp_mock_${id.slice(-4)}_`,
-			issued_at: NOW_ISO,
-			expires_at: typeof payload?.expires_at === 'string' && !Number.isNaN(Date.parse(payload.expires_at)) ? payload.expires_at : MOCK_EXPIRES_AT_ISO,
-			last_used_at: null,
-			revoked_at: null,
-			is_lumen_default: false,
-		} satisfies (typeof state.mcpAccess.personalTokens)[number];
-		state.mcpAccess.personalTokens.unshift(record);
-		return { ...record, token: `sk-afgl-mock-${id}` };
+	if (method === 'GET' && pathname === '/api/v1/auth/mcp-projects') return state.projects.map(({ id, name }) => {
+		if (params.get('preview') !== 'true') return { id, name };
+		// Reuse explicit tutorial authority, never derive native leaves from member.
+		const permissions = jsonFixture('GET', '/api/v1/projects/current/permissions', undefined, profile, id) as {
+			can_write: boolean; service_permissions: Record<string, string[]>;
+		};
+		const { drover, palimpsest, waygate } = permissions.service_permissions;
+		return { id, name, can_write: permissions.can_write, service_permissions: { drover, palimpsest, waygate }, service_errors: {} };
+	});
+	if (method === 'GET' && pathname === '/api/v1/auth/mcp-tokens') return state.mcpAccess.personalTokens.filter((record) => record.status !== 'revoked' && !record.revoked_at).map((record) => ({ ...record, is_lumen_default: record.status === 'active' && (state.mcpAccess.lumenDefaults[requestProjectId ?? state.selectedProjectId] ?? []).includes(record.id) }));
+	const chatWorkLog = mockChatWorkLog(method, pathname, params, body);
+	if (chatWorkLog !== undefined) return chatWorkLog;
+	if (method === 'GET' && ['/api/v1/chat/custom-tools', '/api/v1/chat/skills', '/api/v1/chat/admin/custom-tools', '/api/v1/chat/admin/skills'].includes(pathname)) {
+		if (pathname.startsWith('/api/v1/chat/admin/') && profile !== 'admin') throw new ApiError(403, 'Forbidden');
+		return [];
 	}
+	if (pathname === '/api/v1/chat/cloud-tools' && ['GET', 'POST', 'DELETE'].includes(method)) {
+		const project = state.projects.find((item) => item.id === (requestProjectId ?? state.selectedProjectId));
+		if (!project) mockUnsupported();
+		if (method === 'DELETE') {
+			delete state.mcpAccess.cloudApprovals[project.id];
+		} else if (method === 'POST') {
+			const access = (body as { access_level?: unknown } | null)?.access_level;
+			if (access !== 'read' && access !== 'manage') mockUnsupported();
+			state.mcpAccess.cloudApprovals[project.id] = { access_level: access, expires_at: new Date(Date.parse(NOW_ISO) + 30 * 86400000).toISOString() };
+		}
+		const selectedIds = state.mcpAccess.lumenDefaults[project.id] ?? [];
+		const selected = state.mcpAccess.personalTokens.find((record) => record.status === 'active' && selectedIds.includes(record.id));
+		const approved = state.mcpAccess.cloudApprovals[project.id];
+		return {
+			available: true,
+			enabled: Boolean(selected || approved),
+			access_level: selected?.access_level ?? approved?.access_level ?? 'read',
+			project_id: project.id,
+			project_name: project.name,
+			tool_count: selected || approved ? 24 : 0,
+			source: selected ? 'personal_token' : 'lumen',
+			allowed_projects: selected?.projects ?? (approved ? [{ id: project.id, name: project.name }] : []),
+			selection_name: selected?.name ?? null,
+			expires_at: selected ? selected.expires_at : approved?.expires_at ?? null,
+		};
+	}
+	if (method === 'GET' && pathname === '/api/v1/auth/mcp-oauth/grants') return state.mcpAccess.oauthGrants.filter((record) => record.status !== 'revoked');
 	if (method === 'DELETE' && pathname === '/api/v1/auth/mcp-tokens/lumen-default') {
-		for (const record of state.mcpAccess.personalTokens) record.is_lumen_default = false;
+		delete state.mcpAccess.lumenDefaults[requestProjectId ?? state.selectedProjectId];
 		return { lumen_selection_generation: 2 };
 	}
 	const lumenDefaultTokenId = pathname.match(/^\/api\/v1\/auth\/mcp-tokens\/([^/]+)\/lumen-default$/)?.[1];
 	if (method === 'PUT' && lumenDefaultTokenId) {
 		const selected = state.mcpAccess.personalTokens.find((record) => record.id === lumenDefaultTokenId && record.status === 'active');
 		if (!selected) mockUnsupported();
-		for (const record of state.mcpAccess.personalTokens) record.is_lumen_default = record.id === lumenDefaultTokenId;
+		const key = requestProjectId ?? state.selectedProjectId;
+		const current = state.mcpAccess.lumenDefaults[key] ?? [];
+		state.mcpAccess.lumenDefaults[key] = current.includes(selected.id) ? current : [...current, selected.id];
 		return { lumen_selection_generation: 2 };
 	}
-	const personalTokenId = pathname.match(/^\/api\/v1\/auth\/mcp-tokens\/([^/]+)$/)?.[1];
-	if (method === 'DELETE' && personalTokenId) {
-		const record = state.mcpAccess.personalTokens.find((item) => item.id === personalTokenId);
-		if (!record) mockUnsupported();
-		record.status = 'revoked';
-		record.revoked_at = NOW_ISO;
-		record.is_lumen_default = false;
-		return ok204();
+	if (method === 'DELETE' && lumenDefaultTokenId) {
+		const key = requestProjectId ?? state.selectedProjectId;
+		state.mcpAccess.lumenDefaults[key] = (state.mcpAccess.lumenDefaults[key] ?? []).filter((id) => id !== lumenDefaultTokenId);
+		return { lumen_selection_generation: 2 };
 	}
 	const oauthGrantId = pathname.match(/^\/api\/v1\/auth\/mcp-oauth\/grants\/([^/]+)$/)?.[1];
 	if (method === 'DELETE' && oauthGrantId) {
@@ -319,12 +918,21 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			redirect_uri: 'http://mock-client.example.test/oauth/callback',
 			scopes: ['mcp:read'],
 			grant_deadline: MOCK_EXPIRES_AT_ISO,
+			ongoing_supported: true,
 		};
 	}
 	const consentDecision = pathname.match(/^\/api\/v1\/auth\/mcp-oauth\/consents\/([^/]+)\/(approve|deny)$/);
 	if (method === 'POST' && consentDecision) {
 		if (consentDecision[1] !== MOCK_MCP_CONSENT_TICKET) mockUnsupported();
-		return { redirect_uri: `/dashboard/account?${MOCKUP_QUERY_KEY}=on` };
+		if (consentDecision[2] === 'approve') {
+			const payload = body as { access_level?: unknown; project_scope?: unknown; project_ids?: unknown; ongoing?: unknown } | null;
+			// This tutorial client requests read only, so manage cannot be approved.
+			if (payload?.access_level !== 'read') mockUnsupported();
+			if (payload?.ongoing !== undefined && typeof payload.ongoing !== 'boolean') mockUnsupported();
+			const ids = payload?.project_ids;
+			if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !state.projects.some((project) => project.id === id)) || (payload?.project_scope === 'selected' ? ids.length === 0 : payload?.project_scope !== 'all' || ids.length !== 0)) mockUnsupported();
+		}
+		return { redirect_uri: `/dashboard/account?${MOCKUP_QUERY_KEY}=on`, ...(consentDecision[2] === 'approve' ? { effective_ongoing: (body as { ongoing?: boolean } | null)?.ongoing === true } : {}) };
 	}
 
 
@@ -341,9 +949,8 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			layers: { new: 3, inherited: 0, total: 3, limit: 25, by_instruction: { RUN: 1, ENV: 1, WORKDIR: 1 } },
 		};
 	}
-	if (method === 'POST' && profile === 'admin' && pathname === '/api/v1/admin/flavors/access-reconcile') {
-		return { project_id: String((body as { project_id?: string } | undefined)?.project_id ?? ''), applied: false, status: 'ok', operations: [], errors: [], enforcement_scope: 'afterglow_admissions_only' };
-	}
+	const adminAnnouncements = profile === 'admin' ? mockAdminAnnouncements(method, pathname, body) : undefined;
+	if (adminAnnouncements !== undefined) return adminAnnouncements;
 	if (profile === 'admin' && method !== 'GET') {
 		const dockerfileFixture = method === 'POST' && [
 			'/api/v1/palimpsest/builds/dockerfile/fetch-url',
@@ -354,7 +961,7 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	}
 
 	if (profile === 'admin' && pathname === '/api/v1/admin/projects/names') {
-		return state.projects.map(({ id, name }) => ({ id, name }));
+		return state.projects.map(({ id, name }) => ({ id, name, domain_id: 'mock-domain' }));
 	}
 	if (profile === 'admin' && pathname === '/api/v1/admin/gpu-aliases') return { aliases: [] };
 	if (profile === 'admin' && pathname === '/api/v1/admin/gpu-quotas/defaults') return [];
@@ -386,27 +993,85 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		const status = params.get('status')?.toLowerCase();
 		const project = params.get('project_id');
 		const host = params.get('host')?.toLowerCase();
-		if (name) items = items.filter((item) => item.name.toLowerCase().includes(name));
+		if (name) items = items.filter((item) => item.name.toLowerCase().includes(name) || item.id.toLowerCase().includes(name));
 		if (status) items = items.filter((item) => item.status.toLowerCase() === status);
 		if (project) items = items.filter((item) => item.project_id === project);
+		if (params.get('domain_id') && params.get('domain_id') !== 'mock-domain') items = [];
 		if (host) items = items.filter((item) => item.host?.toLowerCase() === host);
-		return { items, next_marker: null, count: items.length };
+		const sort = params.get('sort') ?? 'created_desc';
+		if (!['created_desc', 'created_asc', 'name_asc', 'name_desc'].includes(sort)) throw new ApiError(422, 'invalid_sort');
+		items = sortResources(items, sort as ResourceSort);
+		const marker = params.get('marker');
+		const index = marker ? items.findIndex(item => item.id === marker) : -1;
+		if (marker && index < 0) throw new ApiError(400, 'inventory_marker_outside_scope');
+		const limit = Number(params.get('limit') || 20);
+		const page = items.slice(index + 1, index + 1 + limit);
+		return { items: page, next_marker: index + 1 + limit < items.length ? page.at(-1)?.id ?? null : null, count: page.length };
 	}
 	if (profile === 'admin' && pathname === '/api/v1/admin/instances/health') return state.admin.instanceHealth;
 	if (profile === 'admin' && pathname === '/api/v1/admin/timeseries/instances') return state.admin.instanceTimeseries;
+	const instanceStatus = pathname.match(/^\/api\/v1\/(admin\/)?instances\/([^/]+)\/status$/);
+	if (method === 'GET' && instanceStatus) {
+		const admin = Boolean(instanceStatus[1]);
+		if (admin && profile !== 'admin') throw new ApiError(403, 'Administrator access required.');
+		const id = decodeURIComponent(instanceStatus[2]);
+		const item = admin
+			? state.admin.instances.find(row => row.id === id)
+			: state.instances.find(row => row.id === id && row.project_id === (requestProjectId ?? state.selectedProjectId));
+		if (!item) throw new ApiError(404, 'Instance not found.', 'instance_not_found');
+		return { id, project_id: item.project_id, status: item.status, task_state: item.task_state ?? null };
+	}
 	if (profile === 'admin' && pathname === '/api/v1/admin/hypervisors') return state.admin.hypervisors;
+	if (profile === 'admin' && pathname === '/api/v1/admin/usage-extension-requests') {
+		// Synthetic system-approval queue: one pending long-period request and one decided one.
+		const base = { domain_id: 'mock-domain', project_id: 'mock-project', requested_by: 'demo-user', schedule_revision: 'a'.repeat(32),
+			policy_revision: '0'.repeat(32), approval: 'system' as const };
+		const items = [
+			{ ...base, id: '1'.repeat(32), instance_id: 'mock-instance-4', instance_name: 'sample-ml-notebook', requested_at: '2026-11-28T02:00:00Z',
+				expires_at: '2027-03-31T00:00:00Z', reason: 'GPU training through Q1', revision: 'b'.repeat(32), status: 'pending', reviewed_by: null, reviewed_at: null, can_review: true },
+			{ ...base, id: '2'.repeat(32), instance_id: 'mock-instance-1', instance_name: 'sample-project-alpha', requested_at: '2026-11-20T09:30:00Z',
+				expires_at: '2027-02-15T00:00:00Z', reason: 'Semester-long course lab', revision: 'c'.repeat(32), status: 'approved', reviewed_by: 'mock-admin', reviewed_at: '2026-11-21T01:00:00Z', can_review: false },
+		];
+		return { items: params.get('status') === 'all' ? items : items.filter((item) => item.status === 'pending'), next_cursor: null };
+	}
 
-	if (profile === 'admin' && pathname === '/api/v1/admin/all-volumes') {
-		let items = [...state.admin.volumes];
+	if (profile === 'admin' && ['/api/v1/admin/all-volumes', '/api/v1/admin/volumes/status-summary'].includes(pathname)) {
+		const domain = params.get('domain_id');
+		if (domain && domain !== 'mock-domain') throw new ApiError(404, 'inventory_domain_not_found');
+		const project = params.get('project_id');
+		const scoped = state.admin.volumes.filter(item => (!domain || item.domain_id === domain) && (!project || item.project_id === project));
 		const name = params.get('name')?.toLowerCase();
 		const status = params.get('status')?.toLowerCase();
-		const project = params.get('project_id');
-		if (name) items = items.filter((item) => item.name.toLowerCase().includes(name));
-		if (status) items = items.filter((item) => item.status.toLowerCase() === status);
-		if (project) items = items.filter((item) => item.project_id === project);
-		return { items, next_marker: null, count: items.length };
+		const type = params.get('volume_type')?.toLowerCase();
+		const min = params.has('min_size') ? Number(params.get('min_size')) : 0;
+		const max = params.has('max_size') ? Number(params.get('max_size')) : Infinity;
+		if (min > max) throw new ApiError(422, 'inventory_size_range_invalid');
+		let items = scoped.filter(item => (!name || item.name.toLowerCase().includes(name) || item.id.toLowerCase().includes(name))
+			&& (!status || item.status.toLowerCase() === status) && (!type || item.volume_type?.toLowerCase() === type)
+			&& item.size >= min && item.size <= max);
+		if (pathname.endsWith('/status-summary')) {
+			const counts = new Map<string, number>();
+			for (const item of scoped) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
+			const total = (rows: typeof scoped) => rows.reduce((sum, item) => sum + item.size, 0);
+			const attached = scoped.filter(item => item.status === 'in-use');
+			const available = scoped.filter(item => item.status === 'available');
+			return {
+				total: scoped.length, total_gb: total(scoped), attached_count: attached.length, attached_gb: total(attached),
+				available_count: available.length, available_gb: total(available), filtered_total: items.length, filtered_gb: total(items),
+				statuses: [...counts].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)),
+				domains: [{ domain_id: 'mock-domain', domain_name: 'Demo', owner_status: 'known', project_ids: [...new Set(scoped.map(item => item.project_id))], volumes: scoped.length, volume_gb: total(scoped), attached_volumes: attached.length, attached_gb: total(attached), available_volumes: available.length, available_gb: total(available) }],
+			};
+		}
+		const sort = params.get('sort') ?? 'created_desc';
+		if (!['created_desc', 'created_asc', 'name_asc', 'name_desc'].includes(sort)) throw new ApiError(422, 'invalid_sort');
+		items = sortResources(items, sort as ResourceSort);
+		const marker = params.get('marker');
+		const index = marker ? items.findIndex(item => item.id === marker) : -1;
+		if (marker && index < 0) throw new ApiError(400, 'inventory_marker_outside_scope');
+		const limit = Number(params.get('limit') || 20);
+		const page = items.slice(index + 1, index + 1 + limit);
+		return { items: page, next_marker: index + 1 + limit < items.length ? page.at(-1)?.id ?? null : null, count: page.length };
 	}
-	if (profile === 'admin' && pathname === '/api/v1/admin/volumes/status-summary') return state.admin.volumeStatusSummary;
 	if (profile === 'admin' && pathname === '/api/v1/admin/timeseries/volumes') return state.admin.volumeTimeseries;
 	const adminVolumeDiagnosticId = pathname.match(/^\/api\/v1\/admin\/volumes\/([^/]+)\/delete-diagnostics$/)?.[1];
 	if (profile === 'admin' && adminVolumeDiagnosticId) {
@@ -490,11 +1155,32 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	const adminContainerId = pathname.match(/^\/api\/v1\/admin\/containers\/([^/]+)$/)?.[1];
 	if (profile === 'admin' && adminContainerId) return state.admin.containerDetails[adminContainerId] ?? mockUnsupported();
 	if (profile === 'admin' && pathname === '/api/v1/admin/key-manager/project-quotas') return state.admin.keyManagerQuotas;
-	if (profile === 'admin' && pathname === '/api/v1/admin/monitoring/summary') return state.admin.monitoringSummary;
+	if (profile === 'admin' && pathname === '/api/v1/admin/monitoring/summary') return {
+		...state.admin.monitoringSummary,
+		telemetry: {
+			source: 'gnocchi', status: 'partial', error: null, truncated: false,
+			resources: [
+				{ id: 'mock-compute-1', name: 'compute-01', type: 'host', metrics: {
+					'compute.node.cpu.percent': { ...mockMetric('cpu'), unit: '%' },
+					'compute.node.memory.usage': { ...mockMetric('memory_resident'), unit: 'MiB' },
+				} },
+				{ id: 'mock-storage-1', name: 'storage-01', type: 'storage', metrics: {
+					'storage.objects.size': { ...mockMetric('disk_allocation'), unit: 'B' },
+				} },
+			],
+		},
+	};
 	if (profile === 'admin' && pathname === '/api/v1/admin/services') {
 		const category = params.get('category');
 		if (!category || !(category in state.admin.services)) mockUnsupported();
 		return { [category]: state.admin.services[category as keyof typeof state.admin.services] };
+	}
+	if (profile === 'admin' && ['/api/v1/admin/users', '/api/v1/admin/users/activity', '/api/v1/admin/users/stats'].includes(pathname)) {
+		if (!params.get('domain_id')) throw new ApiError(422, 'Select a domain');
+		if (params.get('domain_id') !== 'mock-domain') throw new ApiError(404, 'Domain not found');
+	}
+	if (profile === 'admin' && pathname === '/api/v1/admin/users/stats') {
+		return { total: state.admin.users.length, enabled: state.admin.users.filter(user => user.enabled).length, disabled: state.admin.users.filter(user => !user.enabled).length };
 	}
 	if (profile === 'admin' && pathname === '/api/v1/admin/users/activity') return state.admin.userActivity;
 	if (profile === 'admin' && pathname === '/api/v1/admin/users') {
@@ -506,11 +1192,17 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		}
 		const limit = Math.max(1, Number.parseInt(params.get('limit') ?? '100', 10) || 100);
 		const page = items.slice(0, limit);
-		return { items: page, next_marker: items.length > limit ? page.at(-1)?.id ?? null : null, count: state.admin.users.length };
+		return { items: page, next_marker: items.length > limit ? page.at(-1)?.id ?? null : null, count: page.length };
 	}
 	if (method === 'POST' && pathname === '/api/v1/auth/token/project') return projectTokenResponse(String((body as { project_id?: string } | null)?.project_id ?? state.projects[0].id), profile);
 	if (method === 'POST' && pathname === '/api/v1/networks/ensure-default') return ok204();
 
+	if (method === 'GET' && pathname === '/api/v1/dashboard/snapshot') {
+		return {
+			summary: { data: dashboardOverviewSummary(params.get('recent_limit')), error: null },
+			quotas: { data: dashboardOverviewQuotas(), error: null },
+		};
+	}
 	if (method === 'GET' && pathname === '/api/v1/dashboard/summary') {
 		if (params.get('view') === 'overview') return dashboardOverviewSummary(params.get('recent_limit'));
 		return { instances: { total: state.instances.length, active: state.instances.filter((item) => item.status === 'ACTIVE').length, shutoff: state.instances.filter((item) => item.status === 'SHUTOFF').length, error: state.instances.filter((item) => item.status === 'ERROR').length }, gpu_used: state.instances.filter((item) => item.flavor_name?.startsWith('gpu.')).length };
@@ -528,7 +1220,22 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 
 	if (method === 'GET' && pathname === '/api/v1/instances') return state.instances;
 	if (method === 'GET' && pathname === '/api/v1/instances/availability-zones') return [{ name: 'nova', available: true }];
-	if (method === 'GET' && pathname === '/api/v1/instances/metrics-summary-batch') return { prometheus_available: true, instances: instanceMetrics(state.instances.map((item) => item.id)) };
+	if (method === 'GET' && pathname === '/api/v1/instances/metrics-summary-batch') return { monitoring_available: true, instances: instanceMetrics(state.instances.map((item) => item.id)) };
+	function demoUsageSchedule(item: (typeof state.instances)[number]) {
+		if (!item.usage_expires_at) return null;
+		return { instance_id: item.id, instance_name: item.name, starts_at: NOW_ISO, expires_at: item.usage_expires_at, expiry_action: 'shelve',
+			delete_volumes: false, reason: '', revision: 'tutorial-1', state: 'active', source: 'created', last_error: null };
+	}
+	if (method === 'GET' && pathname === '/api/v1/instances/usage-schedules') {
+		return { schedules: state.instances.filter(item => item.project_id === requestProjectId).map(demoUsageSchedule).filter(Boolean), errors: [] };
+	}
+	const usageSchedule = pathname.match(/^\/api\/v1\/instances\/([^/]+)\/usage-schedule$/);
+	if (method === 'GET' && usageSchedule) {
+		const instanceId = decodeURIComponent(usageSchedule[1]);
+		const item = state.instances.find(item => item.id === instanceId);
+		if (!item) throw new ApiError(404, 'Instance not found.');
+		return demoUsageSchedule(item);
+	}
 	const instanceAction = pathname.match(/^\/api\/v1\/instances\/([^/]+)\/(start|stop|shelve|unshelve)$/);
 	if (method === 'POST' && instanceAction) {
 		const status = { start: 'ACTIVE', stop: 'SHUTOFF', shelve: 'SHELVED_OFFLOADED', unshelve: 'ACTIVE' }[instanceAction[2]] ?? 'ACTIVE';
@@ -550,19 +1257,22 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	const instanceId = pathname.match(/^\/api\/v1\/instances\/([^/]+)$/)?.[1];
 	if (method === 'GET' && instanceId) return state.instances.find((item) => item.id === instanceId) ?? mockUnsupported();
 	const metricInstanceId = pathname.match(/^\/api\/v1\/instances\/([^/]+)\/metrics-summary$/)?.[1];
-	if (method === 'GET' && metricInstanceId) return { prometheus_available: true, stats: { cpu: { min: 4, avg: 18, max: 44 }, memory: { min: 18, avg: 36, max: 61 } }, recommendation: null };
+	if (method === 'GET' && metricInstanceId) return { monitoring_available: true, stats: { cpu: { min: 4, avg: 18, max: 44, source: 'gnocchi', unit: '%', status: 'available', native_status: 'available' }, memory: { min: 18, avg: 36, max: 61, source: 'prometheus', unit: '%', status: 'available', native_status: 'not_collected' } }, recommendation: null };
 	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/metrics-batch$/.test(pathname)) {
 		const keys = (params.get('metrics') ?? 'cpu,memory').split(',');
-		return { metrics: Object.fromEntries(keys.map((key, index) => [key, { series: metricSeries(10 + index * 5), error: null }])) };
+		return { metrics: Object.fromEntries(keys.map((key) => [key, mockMetric(key)])) };
 	}
+	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/metrics$/.test(pathname)) return { instance_id: pathname.split('/')[4], metric: params.get('metric'), range: params.get('range') ?? '1h', ...mockMetric(params.get('metric') ?? '') };
 	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/console$/.test(pathname)) return { url: '/mockup-console.html' };
 	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/log$/.test(pathname)) return { output: 'cloud-init finished\nk3s service active\nmock workload healthy\n' };
-	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/interfaces$/.test(pathname)) return [{ id: 'mock-port-1', name: 'primary', status: 'ACTIVE', device_owner: 'compute:nova', fixed_ips: [{ ip_address: '192.0.2.24' }], project_id: state.selectedProjectId, security_group_ids: ['mock-sg-default'], mac_address: 'fa:16:3e:00:00:01', network_id: 'mock-net-private' }];
-	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/volumes$/.test(pathname)) return [{ id: 'mock-attachment-1', volume_id: 'mock-volume-1', server_id: 'mock-instance-1', device: '/dev/vda', name: 'root-disk', size: 80, status: 'in-use' }];
-	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/security-groups$/.test(pathname)) return { ports: [], security_groups: [{ id: 'mock-sg-default', name: 'default', description: 'Mock default SG', rules: [{ id: 'mock-rule-ssh', direction: 'ingress', protocol: 'tcp', port_range_min: 22, port_range_max: 22, remote_ip_prefix: '0.0.0.0/0', ethertype: 'IPv4' }] }] };
+	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/interfaces$/.test(pathname)) return [{ id: 'mock-port-1', name: 'primary', status: 'ACTIVE', device_owner: 'compute:nova', fixed_ips: [{ ip_address: '192.0.2.24' }], project_id: state.selectedProjectId, security_group_ids: ['mock-sg-default', 'mock-sg-web'], mac_address: 'fa:16:3e:00:00:01', network_id: 'mock-net-private' }];
+	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/volumes$/.test(pathname)) return [{ id: 'mock-attachment-1', volume_id: 'mock-volume-1', server_id: 'mock-instance-1', device: '/dev/vda', name: 'root-disk', size: 80, status: 'in-use', delete_on_termination: false }];
+	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/security-groups$/.test(pathname)) return { ports: [{ id: 'mock-port-1', name: 'primary', status: 'ACTIVE', device_owner: 'compute:nova', fixed_ips: [{ ip_address: '192.0.2.24' }], project_id: state.selectedProjectId, security_group_ids: ['mock-sg-default', 'mock-sg-web'], mac_address: 'fa:16:3e:00:00:01', network_id: 'mock-net-private' }], security_groups: [{ id: 'mock-sg-default', name: 'default', description: 'Mock default SG', rules: [{ id: 'mock-rule-ssh', direction: 'ingress', protocol: 'tcp', port_range_min: 22, port_range_max: 22, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' }] }, { id: 'mock-sg-web', name: 'web', description: 'Mock web SG', rules: [{ id: 'mock-rule-https', direction: 'ingress', protocol: 'tcp', port_range_min: 443, port_range_max: 443, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' }, { id: 'mock-rule-out', direction: 'egress', protocol: null, port_range_min: null, port_range_max: null, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' }] }] };
 	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/owner$/.test(pathname)) return { display: 'Sample Cloud Demo / demo-user' };
-	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/storage-attachments$/.test(pathname)) return [{ file_storage_id: 'mock-share-1', name: 'demo-dataset', share_proto: 'CEPHFS', status: 'available' }];
+	if (method === 'GET' && /^\/api\/v1\/instances\/[^/]+\/storage-attachments$/.test(pathname)) return [{ file_storage_id: 'mock-share-1', name: 'demo-dataset', share_proto: 'CEPHFS', status: 'available', access_level: 'rw', access_to: '192.0.2.24', state: 'active', association_state: 'tracked' }];
 
+	const storageSecrets = mockStorageSecrets(method, pathname, body); if (storageSecrets !== undefined) return storageSecrets;
+	const storageFiles = mockStorageFiles(method, pathname, body); if (storageFiles !== undefined) return storageFiles;
 	if (method === 'GET' && pathname === '/api/v1/volumes') return state.volumes;
 	if (method === 'POST' && pathname === '/api/v1/volumes') {
 		const payload = body as { name?: string; size_gb?: number } | null;
@@ -583,8 +1293,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		state.volumes = state.volumes.filter((item) => item.id !== volumeId);
 		return ok204();
 	}
-	if (method === 'GET' && pathname === '/api/v1/volume-snapshots') return [];
-	if (method === 'POST' && pathname === '/api/v1/volumes/backups/auto-backup/configs') return [];
 
 	const imageId = pathname.match(/^\/api\/v1\/images\/([^/]+)$/)?.[1];
 	if (method === 'GET' && imageId) {
@@ -626,61 +1334,53 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 
 	if (method === 'GET' && pathname === '/api/v1/images') return MOCK_IMAGES;
 	if (method === 'GET' && pathname === '/api/v1/libraries') return [];
-	if (method === 'GET' && pathname === '/api/v1/security-groups') return [{
-		id: 'mock-sg-default', name: 'default', description: 'Mock default SG', rules: [
-			{ id: 'mock-rule-ssh', direction: 'ingress', protocol: 'tcp', port_range_min: 22, port_range_max: 22, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' },
-			{ id: 'mock-rule-v6', direction: 'egress', protocol: null, port_range_min: null, port_range_max: null, remote_ip_prefix: '::/0', remote_group_id: null, ethertype: 'IPv6' },
-		],
-	}];
-	if (method === 'GET' && pathname === '/api/v1/security-groups/quota') {
-		return { security_group: { limit: 10, in_use: 1 }, security_group_rule: { limit: 100, in_use: 2 } };
-	}
-	if (method === 'GET' && /^\/api\/v1\/security-groups\/[^/]+\/instances$/.test(pathname)) {
-		return state.instances.slice(0, 1).map(({ id, name, status }) => ({ id, name, status }));
-	}
+	const computeNetwork = mockComputeNetwork(method, pathname, body);
+	if (computeNetwork !== undefined) return computeNetwork;
+	const networkLbRouter = mockNetworkLbRouter(method, pathname, body);
+	if (networkLbRouter !== undefined) return networkLbRouter;
 	if (method === 'GET' && pathname === '/api/v1/networks/default') return { network_id: 'mock-net-private' };
 	if (method === 'GET' && pathname === '/api/v1/dashboard/gpu-available') return { gpu_types: [] };
 
 	// 튜토리얼에서 실제 콘솔과 동일한 내비게이션을 제공하기 위한 페이지 픽스처들 (빈/샘플 상태)
-	if (method === 'GET' && pathname === '/api/v1/loadbalancers') return state.topology.load_balancers;
-	if (method === 'GET' && pathname === '/api/v1/clusters') return [];
-	if (method === 'GET' && pathname === '/api/v1/clusters/templates') return [];
-	if (method === 'GET' && pathname === '/api/v1/containers') return [];
-	if (method === 'GET' && pathname === '/api/v1/database-instances') {
-		return [{
-			id: 'mock-trove-instance-1', name: 'sample-customer-mysql', status: 'ACTIVE',
-			datastore: { type: 'mysql', version: '8.0' }, flavor_id: 'db.small',
-			flavor_ram: 2048, flavor_vcpus: 2, size: 20, created_at: NOW_ISO,
-			hostname: 'sample-customer-mysql.internal', ip: '192.0.2.41', ips: ['192.0.2.41'],
-			address_map: { private: ['192.0.2.41'] }, volume_used: 4.25,
-			...(params.get('all_projects') === 'true' ? { project_id: state.selectedProjectId } : {}),
-		}];
-	}
-	if (method === 'GET' && pathname === '/api/v1/database-instances/backups') return [];
-	if (method === 'GET' && pathname === '/api/v1/database-instances/flavors') return [];
-	if (method === 'GET' && pathname === '/api/v1/object-storage') return [{ name: 'sample-artifacts', count: 12, bytes: 734003200 }];
-	if (method === 'GET' && pathname === '/api/v1/object-storage/account') return { container_count: 1, object_count: 12, bytes_used: 734003200 };
-	if (method === 'GET' && pathname === '/api/v1/object-storage/trash/containers') return [];
-	if (method === 'GET' && pathname === '/api/v1/file-storage') {
-		return [{
-			id: 'mock-share-1', name: 'demo-dataset', status: 'available', size: 200, share_proto: 'CEPHFS',
-			export_locations: ['192.0.2.10:6789:/volumes/demo-dataset'], metadata: {}, project_id: state.selectedProjectId,
-			created_at: NOW_ISO, is_public: false, library_name: null, library_version: null, built_at: null,
-			progress: '100%', user_id: 'mock-user-1', user_name: 'demo-user', access_rules_status: 'active',
-			host: 'sample-manila-host', availability_zone: 'nova', share_type_name: 'cephfs', share_network_id: null,
-			export_location_details: [{ path: '192.0.2.10:6789:/volumes/demo-dataset', preferred: true, share_instance_id: null }],
-		}];
-	}
+	const databaseContainers = mockDatabaseContainers(method, pathname, body);
+	if (databaseContainers !== undefined) return databaseContainers;
+	const databaseBackups = mockDatabaseBackups(method, pathname, body);
+	if (databaseBackups !== undefined) return databaseBackups;
+	const containers = mockContainers(method, pathname, body);
+	if (containers !== undefined) return containers;
+	const identity = mockIdentity(method, pathname, params, body, profile);
+	if (identity !== undefined) return identity;
+	const objectStorage = mockObjectStorage(method, pathname, body);
+	if (objectStorage !== undefined) return objectStorage;
 	if (method === 'GET' && pathname === '/api/v1/share-networks') return [];
 	if (method === 'GET' && pathname === '/api/v1/share-snapshots') return [];
 	if (method === 'GET' && pathname === '/api/v1/security-services') return [];
+	// Synthetic native-policy projection for the tutorial's standard member graph.
+	if (method === 'GET' && pathname === '/api/v1/projects/current/permissions') return {
+		is_owner: true, is_manager: true, can_write: true,
+		service_permissions: {
+			waygate: ['waygate-inventory_reader', 'waygate-connect_user', 'waygate-clients_editor', 'waygate-gateways_editor', 'waygate-clients_admin', 'waygate-gateways_admin', 'waygate-routing_admin'],
+			lumen: ['lumen-inventory_reader', 'lumen-history_reader', 'lumen-chat_user', 'lumen-images_user', 'lumen-audio_user', 'lumen-tools_user', 'lumen-assets_editor', 'lumen-agents_editor', 'lumen-mcp_editor', 'lumen-keys_editor', 'lumen-history_editor', 'lumen-resources_admin'],
+			drover: ['drover-inventory_reader', 'drover-access_user', 'drover-clusters_editor', 'drover-workloads_editor', 'drover-clusters_admin', 'drover-access_admin'],
+			palimpsest: profile === 'admin' ? [] : ['palimpsest-inventory_reader', 'palimpsest-download_user', 'palimpsest-publish_editor', 'palimpsest-keys_editor', 'palimpsest-keys_admin'],
+		},
+	};
+	if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/assignable-roles$/.test(pathname)) return {
+		is_owner: true, can_manage_owners: true, roles: [
+			{ id: 'mock-role-owner', name: 'project_owner', area: 'project', grade: 'owner', implied_role_ids: ['mock-role-admin'], inherited_role_ids: ['mock-role-admin', 'mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'] },
+			{ id: 'mock-role-admin', name: 'project_admin', area: 'project', grade: 'admin', implied_role_ids: ['mock-role-member'], inherited_role_ids: ['mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'] },
+			{ id: 'mock-role-member', name: 'project_member', area: 'project', grade: 'member', implied_role_ids: ['mock-role-reader', 'mock-native-member'], inherited_role_ids: ['mock-role-reader', 'mock-native-member', 'mock-native-reader'] },
+			{ id: 'mock-role-reader', name: 'project_reader', area: 'project', grade: 'reader', implied_role_ids: ['mock-native-reader'], inherited_role_ids: ['mock-native-reader'] },
+			{ id: 'mock-native-member', name: 'member', area: null, grade: null, implied_role_ids: ['mock-native-reader'], inherited_role_ids: ['mock-native-reader'] },
+			{ id: 'mock-native-reader', name: 'reader', area: null, grade: null, implied_role_ids: [], inherited_role_ids: [] },
+		],
+	};
 	if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/members$/.test(pathname)) {
 		return { items: [
-			{ user_id: 'mock-user-1', username: 'demo-user', email: 'demo@example.com', is_manager: true, source: 'direct' },
-			{ user_id: 'mock-user-2', username: 'sample-researcher', email: 'researcher@example.com', is_manager: false, source: 'direct' },
+			{ user_id: 'mock-user-1', username: 'demo-user', email: 'demo@example.com', is_owner: true, is_manager: true, roles: ['project_owner', 'project_admin', 'project_member', 'project_reader', 'member', 'reader'], direct_role_ids: ['mock-role-owner'], direct_roles: [{ id: 'mock-role-owner', name: 'project_owner', inherited_role_ids: ['mock-role-admin', 'mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'] }], effective_role_ids: ['mock-role-owner', 'mock-role-admin', 'mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'], external_role_ids: [], source: 'direct' },
+			{ user_id: 'mock-user-2', username: 'sample-researcher', email: 'researcher@example.com', is_owner: false, is_manager: false, roles: ['project_member', 'project_reader', 'member', 'reader'], direct_role_ids: ['mock-role-member'], direct_roles: [{ id: 'mock-role-member', name: 'project_member', inherited_role_ids: ['mock-role-reader', 'mock-native-member', 'mock-native-reader'] }], effective_role_ids: ['mock-role-member', 'mock-role-reader', 'mock-native-member', 'mock-native-reader'], external_role_ids: [], source: 'direct' },
 		] };
 	}
-	if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/invitations$/.test(pathname)) return { items: [] };
 	if (method === 'GET' && pathname === '/api/v1/announcements') return [];
 	if (method === 'GET' && pathname === '/api/v1/announcements/unread-count') return { unread_count: 0 };
 	if (method === 'GET' && pathname === '/api/v1/chat/usage') {
@@ -704,6 +1404,10 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			top_instances: state.instances.slice(0, 5).map((item, index) => ({
 				id: item.id, name: item.name, flavor_name: item.flavor_name ?? 'cpu.4c_8g',
 				vcpus: 4, ram_mb: 8192, disk_gb: 80, status: item.status, usage_hours: 96 - index * 12,
+				cpu_pct: index === 0 ? 0 : 18 + index * 7, ram_pct: index === 0 ? null : 36 + index * 5,
+				cpu_source: 'gnocchi', ram_source: index === 0 ? null : 'prometheus',
+				cpu_status: 'available', ram_status: index === 0 ? 'not_collected' : 'available',
+				cpu_native_status: 'available', ram_native_status: 'not_collected',
 			})),
 		};
 	}
@@ -810,29 +1514,14 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			_meta: { source: 'network_nic_sum', router_traffic: 'exporter_required' },
 		};
 	}
-	if (method === 'POST' && pathname === '/api/v1/networks') {
-		const payload = body as { name?: string; subnet?: { name?: string; cidr?: string; gateway_ip?: string | null; enable_dhcp?: boolean } } | null;
-		const id = `mock-net-${state.topology.networks.length + 1}`;
-		const subnet = payload?.subnet?.cidr
-			? [{ id: `${id}-subnet`, name: payload.subnet.name || `${payload.name || 'network'}-subnet`, cidr: payload.subnet.cidr, gateway_ip: payload.subnet.gateway_ip ?? null, dhcp_enabled: payload.subnet.enable_dhcp ?? true }]
-			: [];
-		state.topology.networks.push({ id, name: payload?.name || id, status: 'ACTIVE', is_external: false, is_shared: false, project_id: state.selectedProjectId, subnet_details: subnet });
-		return { id, name: payload?.name || id, status: 'ACTIVE', subnets: subnet.map((item) => item.id), cidrs: subnet.map((item) => item.cidr) };
-	}
 	const networkSubnet = pathname.match(/^\/api\/v1\/networks\/([^/]+)\/subnets$/)?.[1];
 	if (method === 'POST' && networkSubnet) {
 		const network = state.topology.networks.find((item) => item.id === networkSubnet);
 		const payload = body as { name?: string; cidr?: string; gateway_ip?: string | null; enable_dhcp?: boolean } | null;
 		if (!network || network.project_id !== state.selectedProjectId || !payload?.cidr) return mockUnsupported();
-		const subnet = { id: `${network.id}-subnet-${network.subnet_details.length + 1}`, name: payload.name || `${network.name}-subnet`, cidr: payload.cidr, gateway_ip: payload.gateway_ip ?? null, dhcp_enabled: payload.enable_dhcp ?? true };
+		const subnet = { id: `${network.id}-subnet-${network.subnet_details.length + 1}`, name: payload.name || `${network.name}-subnet`, cidr: payload.cidr, ip_version: payload.cidr.includes(':') ? 6 : 4, gateway_ip: payload.gateway_ip ?? null, dhcp_enabled: payload.enable_dhcp ?? true };
 		network.subnet_details.push(subnet);
 		return subnet;
-	}
-	if (method === 'POST' && pathname === '/api/v1/routers') {
-		const payload = body as { name?: string; external_network_id?: string } | null;
-		const id = `mock-router-${state.topology.routers.length + 1}`;
-		state.topology.routers.push({ id, name: payload?.name || id, status: 'ACTIVE', external_gateway_network_id: payload?.external_network_id ?? null, external_gateway_ips: payload?.external_network_id ? ['203.0.113.199'] : [], interface_ips: [], is_distributed: false, is_ha: false, connected_subnet_ids: [], dvr_subnet_ids: [], project_id: state.selectedProjectId });
-		return { id, name: payload?.name || id, status: 'ACTIVE', external_gateway_network_id: payload?.external_network_id ?? null, connected_subnet_ids: [] };
 	}
 	const instanceInterface = pathname.match(/^\/api\/v1\/instances\/([^/]+)\/interfaces$/)?.[1];
 	if (method === 'POST' && instanceInterface) {
@@ -911,11 +1600,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		return { success: true };
 	}
 	const routerId = pathname.match(/^\/api\/v1\/routers\/([^/]+)$/)?.[1];
-	if (method === 'DELETE' && routerId) {
-		state.topology.routers = state.topology.routers.filter((item) => item.id !== routerId);
-		return { success: true };
-	}
-	if (method === 'GET' && pathname === '/api/v1/routers') return state.topology.routers.map((router) => ({ id: router.id, name: router.name, status: router.status, project_id: router.project_id, external_gateway_network_id: router.external_gateway_network_id, connected_subnet_ids: router.connected_subnet_ids }));
 	if (method === 'GET' && routerId) return routerDetail(routerId) ?? mockUnsupported();
 	const networkId = pathname.match(/^\/api\/v1\/networks\/([^/]+)$/)?.[1];
 	if (method === 'DELETE' && networkId) {
@@ -937,10 +1621,50 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	}
 	const k3sClusterId = pathname.match(/^\/api\/v1\/k3s\/clusters\/([^/]+)$/)?.[1];
 	if (method === 'GET' && k3sClusterId) return state.k3sClusters.find((cluster) => cluster.id === k3sClusterId) ?? mockUnsupported();
+	const namespaceClusterId = pathname.match(/^\/api\/v1\/k3s\/clusters\/([^/]+)\/namespaces$/)?.[1];
+	if (method === 'GET' && namespaceClusterId) {
+		if (!state.k3sClusters.some((cluster) => cluster.id === namespaceClusterId)) return mockUnsupported();
+		// Explicit tutorial fixture for the native string-array discovery contract, not a derived namespace.
+		return ['tutorial-workloads'];
+	}
+	const authorityClusterId = pathname.match(/^\/api\/v1\/k3s\/clusters\/([^/]+)\/authorization$/)?.[1];
+	if (method === 'GET' && authorityClusterId) {
+		if (!state.k3sClusters.some((cluster) => cluster.id === authorityClusterId)) return mockUnsupported();
+		// Tutorial clusters model current resource authority; reauthorization stays unsupported in the mockup.
+		return { cluster_id: authorityClusterId, authorized: true, active_generation: 1, staged_generations: [], owner_revocation_required: [], credentials: [] };
+	}
 	if (method === 'GET' && pathname === '/api/v1/admin/k3s-clusters') return state.k3sClusters;
 	const adminK3sClusterId = pathname.match(/^\/api\/v1\/admin\/k3s-clusters\/([^/]+)$/)?.[1];
 	if (method === 'GET' && adminK3sClusterId) return state.k3sClusters.find((cluster) => cluster.id === adminK3sClusterId) ?? mockUnsupported();
 	if (method === 'GET' && pathname === '/api/v1/k3s/cluster-templates') return [{ id: 'mock-template-1', name: 'GPU training baseline', description: '1 master + 2 workers', default_node_count: 2, default_agent_flavor_id: 'mock-flavor-cpu4', os_type: 'ubuntu' }];
+	if (method === 'GET' && pathname === '/api/v1/flavors/composer-options') {
+		return {
+			checked_at: NOW_ISO,
+			status: 'available',
+			gpu_profiles: [{ id: 'mock-gpu-a10', name: 'A10' }],
+			variants: [
+				{
+					gpu_profile_id: null, gpu_count: 0, status: 'available',
+					regions: [{ vcpus: { min: 1, max: 8, step: 1 }, ram_mb: { min: 1024, max: 65536, step: 1024 } }],
+					// Without a preview the composer has no selection and keeps its Continue action disabled.
+					preview: mockComposedFlavor({ vcpus: 2, ram_mb: 2048, gpu_profile_id: null, gpu_count: 0 }, 'composer-preview'),
+				},
+			],
+		};
+	}
+	if (method === 'GET' && pathname === '/api/v1/flavors/compositions') return { items: state.composedFlavors };
+	if (method === 'POST' && pathname === '/api/v1/flavors/compositions') {
+		const composition = body as { vcpus?: unknown; ram_mb?: unknown; gpu_profile_id?: unknown; gpu_count?: unknown } | null;
+		const { vcpus, ram_mb } = composition ?? {};
+		// Only the non-GPU variant the options fixture offers can be composed.
+		if (!Number.isInteger(vcpus) || !Number.isInteger(ram_mb) || composition?.gpu_profile_id !== null || composition?.gpu_count !== 0) return mockUnsupported();
+		const cores = vcpus as number;
+		const ramMb = ram_mb as number;
+		if (cores < 2 || cores > 8 || cores % 2 !== 0 || ramMb < 1024 || ramMb > 65536 || ramMb % 1024 !== 0) return mockUnsupported();
+		const flavor = mockComposedFlavor({ vcpus: cores, ram_mb: ramMb, gpu_profile_id: null, gpu_count: 0 }, `mock-flavor-composed-${cores}c-${ramMb}m`);
+		state.composedFlavors = [flavor as FlavorOption, ...state.composedFlavors.filter(item => item.id !== flavor.id)];
+		return flavor;
+	}
 	if (method === 'GET' && (pathname === '/api/v1/flavors' || pathname === '/api/v1/admin/instances/flavors-for-project')) {
 		return [
 			{ id: 'mock-flavor-cpu4', name: 'cpu.4c_8g', vcpus: 4, ram: 8192, disk: 80, is_public: true, extra_specs: {} },
@@ -959,7 +1683,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			},
 		}));
 	}
-	if (method === 'GET' && pathname === '/api/v1/keypairs') return [{ name: 'demo-keypair' }];
 	const healthClusterId = pathname.match(/^\/api\/v1\/k3s\/clusters\/([^/]+)\/health(?:\/check)?$/)?.[1];
 	if ((method === 'GET' || (method === 'POST' && pathname.endsWith('/health/check'))) && healthClusterId) {
 		const cluster = state.k3sClusters.find((item) => item.id === healthClusterId);
@@ -979,32 +1702,41 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			reachability: cluster.status === 'ACTIVE' ? 'direct' : 'unreachable',
 		};
 	}
+	// Match the native consumer Key Manager array contracts; never expose payloads or simulate writes.
+	if (method === 'GET' && pathname === '/api/v1/secret-containers') return MOCK_SECRET_CONTAINER_ITEMS;
+	if (method === 'GET' && pathname === '/api/v1/secret-orders') return MOCK_SECRET_ORDER_ITEMS;
+	if (method === 'GET' && pathname === '/api/v1/secrets/quota/effective') return MOCK_SECRET_QUOTA;
 
 	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/overview') return state.admin.overview;
-	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/overview/projects') return state.admin.projects;
+	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/overview/domains') return state.admin.domains;
 	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/version') return state.admin.version;
 	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/notifications') return state.admin.notifications;
+	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/events' && params.get('limit') === '5' && [...params.keys()].every(key => key === 'limit')) return state.admin.recentEvents.slice(0, 5);
 	if (method === 'GET' && profile === 'admin' && pathname === '/api/v1/admin/identity/summary') return state.admin.identitySummary;
 
 	return symbolNoMatch;
 }
 
-export async function maybeMockJson<T>(method: string, path: string, body?: unknown, _token?: string, _projectId?: string): Promise<T | typeof symbolNoMatch> {
+export async function maybeMockJson<T>(method: string, path: string, body?: unknown, _token?: string, projectId?: string): Promise<T | typeof symbolNoMatch> {
 	const profile = getActiveMockupProfile();
 	if (!profile) return symbolNoMatch;
 	const normalized = normalizePath(path);
 	const upperMethod = method.toUpperCase();
-	const fixture = jsonFixture(upperMethod, normalized, body, profile);
+	const fixture = jsonFixture(upperMethod, normalized, body, profile, projectId);
 	if (fixture !== symbolNoMatch) return cloneMockup(fixture) as T;
 	if (normalized.startsWith('/api/v1/') && upperMethod !== 'GET') mockUnsupported();
 	if (normalized.startsWith('/api/v1/')) mockUnsupported();
 	return symbolNoMatch;
 }
 
+export function maybeMockChatResponse(path: string, options: RequestInit): Response | null {
+	return getActiveMockupProfile() ? mockChatWorkLogResponse(path, options) : null;
+}
+
 export async function maybeMockBlob(method: string, path: string, _token?: string, _projectId?: string): Promise<Blob | typeof symbolNoMatch> {
 	if (!getActiveMockupProfile()) return symbolNoMatch;
 	const normalized = normalizePath(path);
-	if (method.toUpperCase() === 'GET' && /^\/api\/v1\/k3s\/clusters\/[^/]+\/kubeconfig$/.test(normalized)) {
+	if (method.toUpperCase() === 'GET' && /^\/api\/v1\/k3s\/clusters\/[^/]+\/kubeconfig(?:\?grade=(?:user|editor|admin))?$/.test(normalized)) {
 		const content = 'apiVersion: v1\nkind: Config\nclusters:\n- name: afterglow-mockup\ncontexts:\n- name: afterglow-mockup\ncurrent-context: afterglow-mockup\n';
 		const blob = new Blob([content], { type: 'application/x-yaml' }) as Blob & { text?: () => Promise<string> };
 		blob.text ??= async () => content;
@@ -1023,7 +1755,7 @@ export async function maybeMockBlob(method: string, path: string, _token?: strin
 export async function maybeMockHead(path: string, _token?: string, _projectId?: string): Promise<Response | typeof symbolNoMatch> {
 	if (!getActiveMockupProfile()) return symbolNoMatch;
 	const normalized = normalizePath(path);
-	if (/^\/api\/v1\/k3s\/clusters\/[^/]+\/kubeconfig$/.test(normalized)) return new Response(null, { status: 204 });
+	if (/^\/api\/v1\/k3s\/clusters\/[^/]+\/kubeconfig(?:\?grade=(?:user|editor|admin))?$/.test(normalized)) return new Response(null, { status: 204 });
 	if (normalized.startsWith('/api/v1/')) mockUnsupported();
 	return symbolNoMatch;
 }
@@ -1049,12 +1781,15 @@ export function maybeMockInstanceCreateStream(path: string, body: unknown): Asyn
 	const state = getMockupState();
 	const payload = body as { name?: string | null; flavor_id?: string; image_id?: string; network_id?: string; key_name?: string | null } | null;
 	const id = nextMockId(state.instances.map((item) => item.id), 'mock-instance');
-	const flavorName = payload?.flavor_id === 'mock-flavor-gpu' ? 'gpu.8c_64g_a10' : 'cpu.4c_8g';
+	const composed = payload?.flavor_id?.match(/^mock-flavor-composed-(\d+)c-(\d+)m$/);
+	const flavorName = composed ? `cpu.${composed[1]}c_${Number(composed[2]) / 1024}g` : payload?.flavor_id === 'mock-flavor-gpu' ? 'gpu.8c_64g_a10' : 'cpu.4c_8g';
 	const octet = 100 + state.instances.length;
 	state.instances.unshift({
 		id,
-		name: payload?.name || `tutorial-vm-${state.instances.length + 1}`,
+		// Tutorial-created instances carry a unique tut- name and the selected project's ownership.
+		name: payload?.name || `tut-${id}`,
 		status: 'ACTIVE',
+		project_id: state.selectedProjectId,
 		image_name: payload?.image_id === 'fixture-image-rocky' ? 'Rocky Linux 9' : 'Ubuntu 24.04 LTS',
 		flavor_name: flavorName,
 		ip_addresses: [{ addr: `192.0.2.${octet}`, type: 'fixed', network_name: 'sample-private' }],

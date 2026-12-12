@@ -1,19 +1,24 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/topology';
 	import { goto } from '$app/navigation';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import GlobalTopology from '$lib/components/GlobalTopology.svelte';
 	import InstanceDetailPanel from '$lib/components/InstanceDetailPanel.svelte';
+	import { invalidateInstanceDetailSelection } from '$lib/stores/instanceDetailController.svelte';
 	import RouterDetailPanel from '$lib/components/RouterDetailPanel.svelte';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import TopologyCanvas from '$lib/components/topology/canvas/TopologyCanvas.svelte';
-	import CanvasLegend from '$lib/components/topology/canvas/CanvasLegend.svelte';
+	import IsoGridView from '$lib/components/iso/IsoGridView.svelte';
+	import { topologyIsoScene, topologyPlatformId } from '$lib/components/topology/topologyIsoScene';
+	import type { IsoScene } from '$lib/components/iso/types';
+	import { t as isoText } from '$lib/i18n/ns/iso-view';
 	import NetworkDetailPanel from '$lib/components/NetworkDetailPanel.svelte';
 	import NetworkCreateModal from '$lib/components/dashboard/network/networks/NetworkCreateModal.svelte';
 	import RouterCreateModal from '$lib/components/network/routers/RouterCreateModal.svelte';
@@ -25,7 +30,7 @@
 	import type { CreateKind } from '$lib/components/topology/canvas/CanvasToolbar.svelte';
 	import { type TopologyLinkRequest } from '$lib/components/topology/canvas/link-types';
 	import type { SubnetDetail, TopologyNetwork } from '$lib/types/topology';
-	import { DEFAULT_TOPOLOGY_VIEW, isTopologyView, readTopologyView, writeTopologyView, type TopologyView } from '$lib/utils/topologyViewPreference';
+	import { isTopologyView, readTopologyView, writeTopologyView, type UserTopologyView } from '$lib/utils/topologyViewPreference';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import TopologyLegend from '$lib/components/dashboard/network/topology/TopologyLegend.svelte';
 	import TopologySummary from '$lib/components/dashboard/network/topology/TopologySummary.svelte';
@@ -33,6 +38,7 @@
 	import type { TopologyData, TopologyTraffic, TopologyLoadBalancer } from '$lib/types/topology';
 	import type { Network } from '$lib/types/networks';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 
 	let data = $state<TopologyData | null>(null);
 	let loading = $state(true);
@@ -42,6 +48,7 @@
 	let selectedInstanceId = $state<string | null>(null);
 	let selectedRouterId = $state<string | null>(null);
 	let selectedLB = $state<TopologyLoadBalancer | null>(null);
+	const selectedLbSnapshot = $derived(data?.load_balancers?.find((lb) => lb.id === selectedLB?.id));
 	let selectedNetworkId = $state<string | null>(null);
 	let showNetworkCreate = $state(false);
 	let showRouterCreate = $state(false);
@@ -68,15 +75,15 @@
 			is_shared: network.is_shared,
 		})),
 	);
-	// 뷰 선택(레인 | 캔버스)은 localStorage 'topology.view' 에 저장한다. 기본은 캔버스.
-	let view = $state<TopologyView>(DEFAULT_TOPOLOGY_VIEW);
-	onMount(() => { view = readTopologyView(); });
+	let view = $state<UserTopologyView>('grid');
+	onMount(() => { view = readTopologyView('grid'); });
 	const viewOptions = $derived([
+		{ value: 'grid', label: isoText('view.grid') },
 		{ value: 'lane', label: t('topology.lane') },
 		{ value: 'canvas', label: t('topology.canvas') },
 	]);
 	function onViewChange(value: string) {
-		if (!isTopologyView(value)) return;
+		if (value !== 'grid' && !isTopologyView(value)) return;
 		view = value;
 		writeTopologyView(value);
 	}
@@ -87,20 +94,70 @@
 	const topologySelectedId = $derived(
 		selectedInstanceId ?? selectedRouterId ?? selectedLB?.id ?? selectedNetworkId ?? null
 	);
+	const gridSelectedId = $derived(selectedNetworkId ? topologyPlatformId(selectedNetworkId) : topologySelectedId);
+	const gridScene = $derived.by<IsoScene | null>(() => {
+		if (view !== 'grid' || !data) return null;
+		const scene = topologyIsoScene(data, $auth.projectId, {
+			unresolvedAddress: (address) => t('grid.unresolvedAddress', { address }),
+			internet: isoText('kind.internet'),
+			switch: isoText('kind.switch'),
+		});
+		return {
+			...scene,
+			legend: [
+				{ label: t('network.external'), kind: 'platform', tone: 'gateway' },
+				{ label: t('network.shared'), kind: 'platform', tone: 'shared' },
+				{ label: t('network.internal'), kind: 'platform', tone: 'internal' },
+				{ label: isoText('kind.internet'), kind: 'node', tone: 'external' },
+				{ label: isoText('kind.switch'), kind: 'node', tone: 'internal' },
+				{ label: t('grid.router'), kind: 'node', tone: 'router' },
+				{ label: isoText('kind.database'), kind: 'node', tone: 'internal-2' },
+				{ label: t('laneLegend.lbMember'), kind: 'edge', tone: 'accent' },
+				{ label: t('legend.floatingIp'), kind: 'edge', tone: 'external' },
+			],
+		};
+	});
+
+	function onSelectGrid(id: string) {
+		if (id.startsWith('network:')) onSelectNetwork(id.slice('network:'.length));
+		else if (id.startsWith('switch:')) onSelectNetwork(id.slice('switch:'.length));
+		else if (data?.instances.some((item) => item.id === id)) onSelectInstance(id);
+		else if (data?.routers.some((item) => item.id === id)) onSelectRouter(id);
+		else {
+			const lb = data?.load_balancers?.find((item) => item.id === id);
+			if (lb) onSelectLoadBalancer(lb);
+		}
+	}
+
+	function onIntentGrid(id: string) {
+		if (data?.instances.some((item) => item.id === id)) onIntentInstance(id);
+		else if (data?.routers.some((item) => item.id === id)) onIntentRouter(id);
+		else cancelIntent();
+	}
+
+	function clearGridSelection() {
+		if (selectedInstanceId) invalidateInstanceDetailSelection();
+		selectedInstanceId = selectedRouterId = selectedNetworkId = null;
+		selectedLB = null;
+	}
 
 	function onSelectInstance(id: string) {
+		invalidateInstanceDetailSelection();
 		if (selectedInstanceId === id) { selectedInstanceId = null; }
 		else { selectedInstanceId = id; selectedRouterId = null; selectedLB = null; selectedNetworkId = null; }
 	}
 	function onSelectRouter(id: string) {
+		invalidateInstanceDetailSelection();
 		if (selectedRouterId === id) { selectedRouterId = null; }
 		else { selectedRouterId = id; selectedInstanceId = null; selectedLB = null; selectedNetworkId = null; }
 	}
 	function onSelectLoadBalancer(lb: TopologyLoadBalancer) {
+		invalidateInstanceDetailSelection();
 		if (selectedLB?.id === lb.id) { selectedLB = null; }
 		else { selectedLB = lb; selectedInstanceId = null; selectedRouterId = null; selectedNetworkId = null; }
 	}
 	function onSelectNetwork(id: string) {
+		invalidateInstanceDetailSelection();
 		if (selectedNetworkId === id) { selectedNetworkId = null; }
 		else { selectedNetworkId = id; selectedInstanceId = null; selectedRouterId = null; selectedLB = null; }
 	}
@@ -337,7 +394,7 @@
 	async function fetchTopology(opts?: { refresh?: boolean }) {
 		if (!data) loading = true;
 		else refreshing = true;
-		error = '';
+		if (!data) error = '';
 		try {
 			const nextData = await api.get<TopologyData>(
 				'/api/v1/networks/topology',
@@ -351,6 +408,7 @@
 				routers: [...nextData.routers],
 				instances: [...nextData.instances],
 			};
+			error = '';
 		} catch (e) {
 			error = e instanceof ApiError ? t('topology.loadFailed', { status: e.status, message: e.message }) : t('topology.serverError');
 		} finally {
@@ -370,7 +428,7 @@
 	onDestroy(cancelIntent);
 </script>
 
-<PageShell class="max-w-screen-2xl">
+<PageShell>
 	<PageHeader breadcrumb={t('topology.breadcrumb')} title={t('topology.title')}>
 		{#snippet actions()}
 			<ToggleGroup value={view} options={viewOptions} onchange={onViewChange} ariaLabel={t('topology.viewLabel')} />
@@ -384,19 +442,38 @@
 		{/snippet}
 	</PageHeader>
 
+	<!--
+		갱신 실패는 이미 그려진 토폴로지를 내리지 않는다. 내렸다가 다음 갱신에서 다시 마운트하면
+		자동 갱신이 진입 모션을 재생한다. 로딩 스켈레톤은 첫 조회(data 없음)에만 보인다.
+	-->
 	{#if error}
-		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">
-			{error}
-		</div>
-	{:else if loading}
-		<LoadingSkeleton variant="card" rows={8} />
+		{#if data}
+			<div role="status" class="mb-4 rounded-lg border border-state-danger/30 bg-state-danger/10 px-4 py-3 text-sm text-state-danger">{error}</div>
+		{:else}
+			<Alert tone="danger" class="mb-4">{error}</Alert>
+		{/if}
+	{/if}
+	{#if loading}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('topology.title') })} />
 	{:else if data}
 		{@const _visibleNets = data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId)}
 		{@const _projectRouters = data.routers.filter(r => r.project_id === $auth.projectId)}
 		{@const _projectFips = data.floating_ips.filter(f => !f.project_id || f.project_id === $auth.projectId)}
 		{@const _projectLbs = (data.load_balancers ?? []).filter(lb => !lb.project_id || lb.project_id === $auth.projectId)}
 		<div class="rounded-lg border border-line bg-surface-base p-3 md:p-6 mb-4">
-			{#if view === 'canvas'}
+			{#if view === 'grid' && gridScene}
+				<IsoGridView
+					scene={gridScene}
+					selectedId={gridSelectedId}
+					onselect={onSelectGrid}
+					onclear={clearGridSelection}
+					onintent={onIntentGrid}
+					oncancelintent={cancelIntent}
+					label={t('grid.label')}
+					emptyText={t('grid.empty')}
+					fitKey={$auth.projectId ?? undefined}
+				/>
+			{:else if view === 'canvas'}
 				<TopologyCanvas
 					{data}
 					{traffic}
@@ -437,16 +514,14 @@
 			{/if}
 		</div>
 
-		{#if view === 'canvas'}
-			<CanvasLegend />
-		{:else}
+		{#if view === 'lane'}
 			<TopologyLegend />
 		{/if}
 
 		<TopologySummary
 			visibleNetworkCount={_visibleNets.length}
 			projectRouterCount={_projectRouters.length}
-			instanceCount={data.instances.length}
+			instanceCount={gridScene ? gridScene.nodes.filter(({ kind }) => kind === 'instance' || kind === 'database').length : data.instances.length}
 			projectFipCount={_projectFips.length}
 			projectLbCount={_projectLbs.length}
 		/>
@@ -454,8 +529,8 @@
 </PageShell>
 
 {#if selectedInstanceId}
-	<SlidePanel onClose={() => selectedInstanceId = null} ariaLabel={t('topology.instanceDetailLabel')}>
-		<InstanceDetailPanel instanceId={selectedInstanceId} onClose={() => selectedInstanceId = null} />
+	<SlidePanel onClose={() => { invalidateInstanceDetailSelection(); selectedInstanceId = null; }} ariaLabel={t('topology.instanceDetailLabel')}>
+		<InstanceDetailPanel instanceId={selectedInstanceId} onClose={() => { invalidateInstanceDetailSelection(); selectedInstanceId = null; }} />
 	</SlidePanel>
 {/if}
 
@@ -465,9 +540,9 @@
 	</SlidePanel>
 {/if}
 
-{#if selectedLB}
+{#if selectedLbSnapshot}
 	<SlidePanel onClose={() => selectedLB = null} ariaLabel={t('topology.loadBalancerDetailLabel')} width="w-full md:w-[60vw] max-w-2xl">
-		<LoadBalancerDetailPanel lb={selectedLB} onClose={() => selectedLB = null} />
+		<LoadBalancerDetailPanel lb={selectedLbSnapshot} autoRefresh={ar.active && !refreshing} onClose={() => selectedLB = null} />
 	</SlidePanel>
 {/if}
 

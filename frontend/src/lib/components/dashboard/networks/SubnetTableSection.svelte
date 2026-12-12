@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/network-resources';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { NetworkDetail, RouterListItem } from '$lib/types/networks';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 
 	let {
 		network,
@@ -29,6 +37,14 @@
 		onClearSaveError: () => void;
 		canManage: boolean;
 	} = $props();
+	const columns = (): TableColumn<NetworkDetail['subnet_details'][number]>[] => [
+		{ key: 'name', label: t('network.labels.name'), value: row => row.name },
+		{ key: 'cidr', label: 'CIDR', value: row => row.cidr },
+		{ key: 'gateway', label: t('network.labels.gateway'), value: row => row.gateway_ip },
+		{ key: 'dhcp', label: 'DHCP', value: row => row.dhcp_enabled, format: value => t(value === true ? 'network.state.enabled' : 'network.state.disabled') },
+		{ key: 'routers', label: t('network.routers.title'), value: row => (network.routers ?? []).filter(router => router.connected_subnet_ids.includes(row.id)).map(router => router.name || router.id).join(', ') || null, filterValues: row => { const ids = (network.routers ?? []).filter(router => router.connected_subnet_ids.includes(row.id)).map(router => router.id); return ids.length ? ids : [null]; }, format: value => network.routers?.find(router => router.id === value)?.name || String(value ?? '—') },
+	];
+	const view = createTableView({ rows: () => network.subnet_details, columns });
 
 	let showSubnetForm = $state(false);
 	let subnetForm = $state({ name: '', cidr: '10.0.0.0/24', gateway: '', dhcp: true, routerId: '' });
@@ -61,6 +77,14 @@
 	}
 </script>
 
+{#snippet tableState()}
+	{#if network.subnet_details.length === 0}
+		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
+	{:else}
+		<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
 <div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
 	<div class="flex items-center justify-between mb-4">
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide">{t('network.subnets.title')}</h2>
@@ -75,7 +99,7 @@
 	</div>
 
 	{#if showSubnetForm}
-		<div class="mb-4 bg-surface-sunken rounded-lg p-4 space-y-3">
+		<div class="motion-enter mb-4 bg-surface-sunken rounded-lg p-4 space-y-3">
 			<div class="grid grid-cols-2 gap-3">
 				<div>
 					<label class="block text-xs text-ink-2 mb-1">{t('network.subnets.optionalName')}
@@ -136,31 +160,61 @@
 				<button
 					onclick={handleAdd}
 					disabled={addingSubnet}
-					class="text-sm px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected text-action-on-warm rounded transition-colors"
+					aria-busy={addingSubnet}
+					class="inline-flex items-center gap-1.5 text-sm px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected text-action-on-warm rounded transition-colors"
 				>
-					{addingSubnet ? t('network.subnets.adding') : t('network.subnets.add')}
+					{#if addingSubnet}<LoadingState variant="control" label="" />{/if}{addingSubnet ? t('network.subnets.adding') : t('network.subnets.add')}
 				</button>
 			</div>
 		</div>
 	{/if}
 
-	{#if network.subnet_details.length > 0}
+	<TableViewControls {view} class={network.subnet_details.length ? 'lg:hidden' : ''} />
+		<ResponsiveTable embedded>
+			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+				{#each view.rows as subnet (subnet.id)}
+					{@const connected = (network.routers || []).filter((router) => router.connected_subnet_ids.includes(subnet.id))}
+					<CompactResourceCard>
+						{#if editingSubnetId === subnet.id}
+							<label class="text-xs text-ink-2">{t('network.labels.name')}<input class="w-full mt-1 min-h-11 rounded border border-line bg-surface-sunken px-2 text-ink-0" bind:value={editSubnetForm.name} /></label>
+							<label class="text-xs text-ink-2">{t('network.labels.gateway')}<input class="w-full mt-1 min-h-11 rounded border border-line bg-surface-sunken px-2 text-ink-0" bind:value={editSubnetForm.gateway} placeholder={subnet.gateway_ip ?? t('network.state.none')} /></label>
+							<label class="flex min-h-11 items-center gap-2"><input type="checkbox" bind:checked={editSubnetForm.dhcp} />{t('network.subnets.enableDhcp')}</label>
+							{#if saveError}<p class="text-state-danger-text" role="alert">{saveError}</p>{/if}
+						{:else}
+							<p class="font-medium">{subnet.name || '-'}</p><p class="font-mono">{subnet.cidr}</p>
+							<dl><div><dt>{t('network.labels.gateway')}</dt><dd>{subnet.gateway_ip ?? '-'}</dd></div><div><dt>DHCP</dt><dd>{subnet.dhcp_enabled ? t('network.state.enabled') : t('network.state.disabled')}</dd></div></dl>
+						{/if}
+						{#snippet details()}<dl><div><dt>{t('network.labels.id')}</dt><dd>{subnet.id}</dd></div><div><dt>{t('network.routers.title')}</dt><dd>{connected.map((router) => router.name || router.id.slice(0, 8)).join(', ') || '-'}</dd></div></dl>{/snippet}
+						{#snippet actions()}
+							{#if editingSubnetId === subnet.id}
+								<button class="text-ink-2" onclick={() => { editingSubnetId = null; }}>{t('network.actions.cancel')}</button><button class="text-warm-text" disabled={savingSubnet} aria-busy={savingSubnet} onclick={handleSave}>{#if savingSubnet}<LoadingState variant="control" label="" />{/if}{savingSubnet ? t('network.actions.saving') : t('network.actions.save')}</button>
+							{:else if canManage}
+								<button class="text-warm-text" onclick={() => startEditSubnet(subnet)}>{t('network.actions.edit')}</button><button class="text-state-danger-text" onclick={() => onDelete(subnet.id, subnet.name)}>{t('network.actions.delete')}</button>
+							{/if}
+						{/snippet}
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
 		<div class="overflow-x-auto">
 		<table class="w-full text-sm">
 			<thead>
 				<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-					<th class="text-left py-2 pr-6">{t('network.labels.name')}</th>
-					<th class="text-left py-2 pr-6">CIDR</th>
-					<th class="text-left py-2 pr-6">{t('network.labels.gateway')}</th>
-					<th class="text-left py-2 pr-4">DHCP</th>
-					<th class="text-left py-2 pr-6">{t('network.routers.title')}</th>
+					<TableColumnHeader {view} columnKey="name" />
+					<TableColumnHeader {view} columnKey="cidr" />
+					<TableColumnHeader {view} columnKey="gateway" />
+					<TableColumnHeader {view} columnKey="dhcp" />
+					<TableColumnHeader {view} columnKey="routers" />
 					{#if canManage}
 						<th class="text-right py-2">{t('network.labels.actions')}</th>
 					{/if}
 				</tr>
 			</thead>
 			<tbody>
-				{#each network.subnet_details as subnet}
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={canManage ? 6 : 5}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
+				{#each view.rows as subnet (subnet.id)}
 					{@const connected = (network.routers || []).filter((r) => r.connected_subnet_ids.includes(subnet.id))}
 					<tr class="border-b border-line/50">
 						{#if editingSubnetId === subnet.id}
@@ -204,8 +258,9 @@
 										<button
 											onclick={handleSave}
 											disabled={savingSubnet}
-											class="text-xs px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected text-action-on-warm rounded transition-colors"
-										>{savingSubnet ? t('network.actions.saving') : t('network.actions.save')}</button>
+											aria-busy={savingSubnet}
+											class="inline-flex items-center gap-1.5 text-xs px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected text-action-on-warm rounded transition-colors"
+										>{#if savingSubnet}<LoadingState variant="control" label="" />{/if}{savingSubnet ? t('network.actions.saving') : t('network.actions.save')}</button>
 									</div>
 								</div>
 							</td>
@@ -253,7 +308,5 @@
 			</tbody>
 		</table>
 		</div>
-	{:else}
-		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
-	{/if}
+		</ResponsiveTable>
 </div>

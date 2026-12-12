@@ -1,8 +1,10 @@
 # Afterglow Kolla Operator Environment
 
-This dependency-only `uv` project supplies the Kolla CLI plus the root service
-packages that own the Afterglow plugin roles. It does not install an operator
-application.
+This dependency-only `uv` project supplies the Kolla CLI plus four sibling root
+service packages. It does not install an operator application or the
+`afterglow-kolla` root deployment-assets distribution. Install that root
+distribution explicitly from a reviewed source checkout or wheel into the same
+Kolla environment.
 
 ## Package ownership
 
@@ -11,23 +13,41 @@ application.
 | `drover` | `drover` | `0.2.25` |
 | `lumen` | `lumen` | `0.3.1` |
 | `waygate` | `waygate` | `0.3.8` |
-| `palimpsest-client` | `palimpsest` | `0.2.3` |
+| `palimpsest-client` | `palimpsest` | `0.3.3` (PyPI) |
 
-Each root wheel owns its role files. No separate `*-kolla` distribution is
-installed, and installing one of these packages does not make its role a Kolla
-default dependency. The Afterglow aggregate playbook dispatches only enabled
-plugin roles after `../install.sh` has registered its stock-site import.
+Each root wheel owns its role files. The separately installed
+`afterglow-kolla` wheel owns the Afterglow role, aggregate playbook and helpers
+under `<environment-prefix>/share/afterglow/kolla`. The installer creates stable
+Kolla links to those private assets; it does not install the role contents into
+Kolla's stable link paths. Sibling roles use their root service distributions,
+not separate sibling `*-kolla` packages. Installing a package does not make its
+role a Kolla default dependency. The aggregate playbook dispatches enabled
+plugin roles only after the installer registers its additive `site.yml` import; the installer also registers a separate opt-in compute-host import in Kolla's `kolla-host.yml` for `bootstrap-servers`.
 
-The controller and every root package require Python 3.11 or newer.
+The operator manifest and `afterglow-kolla` deployment-assets package require Python 3.11+.
+
+**Current promotion boundary:** the table and checked-in lock retain the
+existing sibling pins. This packaging change does not promote them, update
+Kolla's pinned commit, synchronize a production venv, or deploy any service.
 
 ## Source declaration and release-tag promotion
 
 `pyproject.toml` names the root distributions without `subdirectory` entries.
-Kolla-Ansible remains independently pinned to
-`34daacfbf2d5987f543787f57535b2bebe7dee19`. A promoted root package uses an
-explicit immutable Git `tag = "vX.Y.Z"`; `uv.lock` then records that tag's
-resolved commit. The lock—not a floating Git ref—is what every controller
-installs with `uv sync --locked`.
+Palimpsest uses exact `palimpsest-client==0.3.3` from PyPI, with distribution
+hashes in `uv.lock` and no Palimpsest Git source. GitHub access to Palimpsest is
+not required by normal role installation. Kolla-Ansible remains independently
+pinned to `34daacfbf2d5987f543787f57535b2bebe7dee19`. The other promoted root
+packages use immutable Git tags and resolved commits; every controller installs
+the reviewed lock with `uv sync --locked`.
+
+`afterglow-kolla` is intentionally absent from this operator manifest/lock and
+must be added explicitly. Immutable Afterglow release tags include the root
+deployment-assets package; PyPI publication is not required. Use the exact
+reviewed release tag or explicitly reviewed local source/wheel.
+The public PyPI name `afterglow` belongs to an unrelated project; never run
+`pip install afterglow` or `pip install -U afterglow` (including `uv` equivalents)
+to install or update this integration. The directory `share/afterglow/kolla`
+retains its existing name regardless of the distribution name.
 
 Root-role Git sources must never use a branch, a bare repository URL, or a
 mutable `latest` label. This package/lock policy is distinct from application
@@ -35,20 +55,20 @@ image selection: the five services follow their existing published GHCR
 `latest` channels through `*_image_tag` (`stable` where published). A sibling
 release is promotable only when all of these are true:
 
-1. The sibling has pushed an immutable stable `vX.Y.Z` tag.
+1. The sibling has pushed an immutable stable `X.Y.Z` tag (historical `vX.Y.Z` is also accepted).
 2. The tag and root distribution metadata have exactly the same `X.Y.Z`
    version.
 3. The tag contains the package-owned Kolla role that its root wheel installs.
-4. The generated operator PR contains the matching `tag = "vX.Y.Z"` source,
+4. The generated operator PR contains the exact matching `tag = "X.Y.Z"` (or historical prefixed tag) source,
    a refreshed `uv.lock`, and an architecture-review stamp.
 
-`.github/workflows/promote-kolla-role-tags.yml` polls the four sibling tag
-sets hourly and opens or updates a single `automation/kolla-role-tags` PR. It
-selects only the newest stable tag at or above the already locked version, so
-it never downgrades an operator or promotes a prerelease. The PR is a required
-human review boundary; merging it is what permits the tag to reach a Kolla
-environment. Trigger the workflow manually after a release when an immediate
-promotion is needed.
+`.github/workflows/promote-kolla-role-tags.yml` polls the three Git-sourced
+siblings (Drover, Lumen and Waygate) hourly and opens or updates a single
+`automation/kolla-role-tags` PR. Palimpsest is excluded: update its exact PyPI
+requirement and regenerate the lock only after verifying the published wheel
+and packaged role. The Git promoter selects the newest stable tag at or above
+the already locked version; it never downgrades or promotes prereleases. Human
+review and merge remain the boundary before any operator synchronization.
 
 The workflow opens and updates the PR with `GITHUB_TOKEN`, so GitHub starts no
 `pull_request` checks on it, including after its hourly force-push. While the
@@ -64,14 +84,14 @@ root:
 
 ```bash
 python3 scripts/promote_kolla_role_tags.py --latest
-python3 scripts/promote_kolla_role_tags.py --check  # after all roots use tags
+python3 scripts/promote_kolla_role_tags.py --check  # Git-sourced roots only
 ```
 
 ## Updating root source dependencies
 
-Normal service promotion is tag-driven. Run the repository-root promotion
+Git-sourced service promotion is tag-driven. Run the repository-root promotion
 command, review its manifest/lock diff, and merge its PR before synchronizing
-an operator:
+an operator. Palimpsest follows its separately reviewed exact PyPI requirement:
 
 ```bash
 python3 scripts/promote_kolla_role_tags.py --latest
@@ -82,12 +102,19 @@ the exact release tag—never a branch—and regenerate the lock from this
 directory:
 
 ```bash
-uv add --no-sync --tag vX.Y.Z "drover @ git+https://github.com/openstack-afterglow/drover.git"
-uv add --no-sync --tag vX.Y.Z "lumen @ git+https://github.com/openstack-afterglow/lumen.git"
-uv add --no-sync --tag vX.Y.Z "waygate @ git+https://github.com/openstack-afterglow/waygate.git"
-uv add --no-sync --tag vX.Y.Z "palimpsest-client @ git+https://github.com/openstack-afterglow/palimpsest.git"
+uv add --no-sync --tag X.Y.Z "drover @ git+https://github.com/openstack-afterglow/drover.git"
+uv add --no-sync --tag X.Y.Z "lumen @ git+https://github.com/openstack-afterglow/lumen.git"
+uv add --no-sync --tag X.Y.Z "waygate @ git+https://github.com/openstack-afterglow/waygate.git"
 uv lock --refresh
 ```
+
+For Palimpsest, change only `palimpsest-client==0.3.3` to the reviewed published
+version, keep its `[tool.uv.sources]` entry absent, and run `uv lock` without a
+broad upgrade. Replacing an installed Git wheel with the same PyPI version needs
+`uv sync --locked --inexact --no-install-project --reinstall-package palimpsest-client`;
+a plain sync can only audit the old Git installation. Verify role bytes and
+unchanged unrelated dependency versions. Package installation does not deploy
+Hub images or change the storage/authentication prerequisites.
 
 ### Security floor updates
 
@@ -125,19 +152,122 @@ The installer refuses to continue while `palimpsest-local` metadata remains.
 
 ## Install and lifecycle
 
-After the root packages have been synchronized, prepare
-`/etc/kolla/config/afterglow/globals.yml` and `secrets.yml`, then run:
+Add the reviewed immutable Git tag containing `afterglow-kolla` to the same
+Python 3.11+ operator project; replace `X.Y.Z` only after that tag exists.
 
 ```bash
-KOLLA_ANSIBLE_BIN=/etc/kolla/.venv/bin/kolla-ansible \
-KOLLA_ANSIBLE_DIR=/etc/kolla/.venv/share/kolla-ansible \
-../install.sh
+cd /etc/kolla
+uv add --no-sync --tag X.Y.Z \
+  "afterglow-kolla @ git+https://github.com/openstack-afterglow/openstack-afterglow.git"
+# Review pyproject.toml and uv.lock changes before synchronizing.
+UV_PROJECT_ENVIRONMENT=/etc/kolla/.venv uv sync --locked --inexact --no-install-project
 ```
 
-The installer verifies that each role is a real package-owned directory and
-that the active environment reports the distribution/version in the table
-above. It creates only the Afterglow role and aggregate-playbook links; it
-never links, replaces, or removes root-package role directories.
+For unreleased review, use one of the following local artifacts:
+
+```bash
+# Non-editable source installation; use the reviewed checkout's absolute path.
+uv pip install --python /etc/kolla/.venv/bin/python \
+  --reinstall-package afterglow-kolla /absolute/path/to/afterglow
+# Alternatively, install the actual reviewed wheel (replace X.Y.Z).
+uv pip install --python /etc/kolla/.venv/bin/python \
+  --reinstall-package afterglow-kolla \
+  /absolute/path/to/afterglow_kolla-X.Y.Z-py3-none-any.whl
+```
+
+Retain `--reinstall-package afterglow-kolla` for reviewed artifact updates,
+including same-version wheels: it forces reinstallation and package cache refresh.
+
+The same wheel can be installed with `pip` in the selected environment:
+
+```bash
+/etc/kolla/.venv/bin/python -m pip install --force-reinstall --no-deps \
+  /absolute/path/to/afterglow_kolla-X.Y.Z-py3-none-any.whl
+```
+
+**Migration if `openstack-afterglow` is installed:** uninstall that retired
+distribution **before** installing `afterglow-kolla` in the same environment:
+
+```bash
+uv pip uninstall --python /etc/kolla/.venv/bin/python openstack-afterglow
+# Then install the reviewed afterglow-kolla artifact above.
+# pip alternative: /etc/kolla/.venv/bin/python -m pip uninstall openstack-afterglow
+```
+
+The two names own the same private files; co-installation is unsafe because a
+later uninstall of the old distribution can remove the new package's assets.
+If both already exist, uninstall the old name and then reinstall
+`afterglow-kolla` from the reviewed artifact before registering links or running
+Kolla. The installer refuses remaining retired distribution metadata. Stable
+links may temporarily dangle during migration. Do not delete source checkouts,
+operator configuration or unrelated assets; a checkout link is not proof that
+the retired distribution is installed. This documents a conditional migration,
+not an observed production installation or rollout.
+
+Prepare `/etc/kolla/config/afterglow/globals.yml` and `secrets.yml`, preserving
+existing values. To enable Afterglow ingress signing, use the
+[protected shared-key initializer](../README.md#configuration-setup) for both
+new and existing installations. Register the installed assets after preparing
+the plugin inputs:
+
+```bash
+AFTERGLOW_OPERATOR_LOCK=/absolute/path/to/the/synced/operator/uv.lock \
+KOLLA_ANSIBLE_BIN=/etc/kolla/.venv/bin/kolla-ansible \
+KOLLA_ANSIBLE_DIR=/etc/kolla/.venv/share/kolla-ansible \
+bash /etc/kolla/.venv/share/afterglow/kolla/install.sh
+```
+
+The installer validates private asset ownership using the active interpreter's
+`afterglow-kolla` distribution metadata. It also verifies that each sibling
+role is a real package-owned directory and its distribution version matches the
+selected operator lock. Set `AFTERGLOW_OPERATOR_LOCK` to the exact reviewed lock
+used to sync the environment; the bundled snapshot is not selected automatically.
+The stable links are:
+
+- `<kolla-share>/ansible/roles/afterglow` ->
+  `<environment-prefix>/share/afterglow/kolla/ansible/roles/afterglow`
+- `<kolla-share>/ansible/afterglow-site.yml` ->
+  `<environment-prefix>/share/afterglow/kolla/site.yml`
+- `<kolla-share>/ansible/afterglow-host-bootstrap.yml` ->
+  `<environment-prefix>/share/afterglow/kolla/host-bootstrap.yml`
+
+Wheel installation never writes through those Kolla links into an old checkout.
+The installer never replaces sibling role directories or foreign Afterglow
+paths. The role and both playbook links are preflighted before any is changed.
+
+For a known legacy Afterglow checkout, set
+`AFTERGLOW_REPO_DIR=/absolute/path/to/the/legacy/afterglow` on the installer
+command. Only complete link text equal to
+`$AFTERGLOW_REPO_DIR/deploy/kolla/ansible/roles/afterglow` or
+`$AFTERGLOW_REPO_DIR/deploy/kolla/site.yml`, respectively,
+authorizes migration to the installed private assets. An unrelated link,
+real directory or file is refused. Invoking `deploy/kolla/install.sh` from a
+checkout defaults the legacy path to that checkout; the installed script needs
+the explicit variable for a legacy migration. This variable identifies the old
+links, not a source of new role bytes. Existing exact package links are retained;
+old checkout files are untouched. Retired sibling checkout links require the
+separate exact-match procedure in [the deployment guide](../README.md#1-legacy-symlink-migration).
+
+If the role and aggregate playbook point to different old checkouts, identify
+the two complete absolute link texts independently:
+
+```bash
+AFTERGLOW_LEGACY_ROLE_TARGET=/absolute/old-role-checkout/deploy/kolla/ansible/roles/afterglow \
+AFTERGLOW_LEGACY_SITE_TARGET=/absolute/old-site-checkout/deploy/kolla/site.yml \
+AFTERGLOW_OPERATOR_LOCK=/absolute/path/to/the/synced/operator/uv.lock \
+KOLLA_ANSIBLE_BIN=/etc/kolla/.venv/bin/kolla-ansible \
+KOLLA_ANSIBLE_DIR=/etc/kolla/.venv/share/kolla-ansible \
+bash /etc/kolla/.venv/share/afterglow/kolla/install.sh
+```
+
+Each explicit target overrides only its corresponding `AFTERGLOW_REPO_DIR`
+fallback. It authorizes an exact existing link text, not a new source or a
+guessed path. Inspect both links before selecting these values. Both link
+destinations are preflighted before changes, and the source checkouts remain
+untouched.
+
+Installation and registration alone are not production deployment, image
+publication, operator-lock promotion, service restart or live acceptance.
 
 After any Kolla package reinstall, rerun the installer: the package can replace
 stock `site.yml` and remove its additive Afterglow import even while all role and
@@ -158,13 +288,39 @@ tagged reconfigure invokes native loadbalancer config/check tasks; enabled
 HAProxy, ProxySQL and Keepalived handlers can restart changed services.
 
 For explicitly authorized current-state recovery, preserve the actual installed
-Kolla commit and deployed image digests, review immutable root-role tags against
-those images, snapshot the venv/configuration, and verify a locked/inexact dry-run
-before syncing. If that operator has its own reviewed manifest/lock, pass
-`AFTERGLOW_OPERATOR_LOCK=/etc/kolla/uv.lock` to the existing installer rather than
-changing this repository's release-promotion pins or using a custom playbook.
+Kolla commit and deployed image digests, review exact root-role package pins
+(PyPI version/hashes for Palimpsest; immutable tags for the other roots), snapshot
+the venv/configuration, and verify a locked/inexact dry-run before syncing.
+Pass the actual synchronized lock using `AFTERGLOW_OPERATOR_LOCK`; do not
+substitute the potentially older package snapshot.
 Keep fresh operator authentication, restorable datastore backups and full-stock
 storage/availability gates separate from operator-path preparation.
+
+A recovery gate requires an explicit census and quiescence evidence for every
+old writer (including controllers and separately deployed batch workers), not
+only named API and worker containers. Validate the matching logical dumps by
+actually importing them into isolated, disposable instances with the source
+database major/version, no production network, credentials, sockets or mounts,
+and comparing schema/data counts. `gzip -t` and `pg_restore --list` establish
+archive integrity only. MariaDB `--databases` dumps contain `CREATE DATABASE`
+and `USE`; do not import them into a different scratch schema on production.
+Recovery also needs matching keys, policy/configuration and plugin/image
+material; a file-presence receipt alone does not establish those dependencies.
+
+The 2026-10-06 Afterglow1.30.2/Lumen0.6.3 cutover records six API/worker stops,
+not a complete writer census or a pre-cutover import receipt. Later isolated
+restoration and current readiness cannot prove historical writer quiescence
+or repair a skipped precheck. Keep these gaps explicit in
+`openspec/changes/release-ecosystem-20261002/tasks.md`; do not mark the full
+deployment gate complete or restart a newer concurrent rollout to match an
+older session's expected image pins.
+
+The historical stopped-dump rehearsal on 2026-10-07 passed actual imports into
+network-none, tmpfs-only MariaDB10.11.19 and PostgreSQL16.14 instances: 58 SQL
+tables/5,101 rows (21 migration records) and 4 PostgreSQL tables/1,938 rows
+matched the dump, with both owned containers removed. This is post-cutover
+logical-restoration evidence only, not proof of pre-cutover quiescence or a
+full recovery with matching keys, configuration and plugins.
 
 From `/etc/kolla`, use the ordinary Kolla command line:
 
@@ -209,7 +365,7 @@ Remove old mutable or bare `*_image_ref` entries from globals and extra-vars,
 and use the service `*_image_tag` instead (for example,
 `-e afterglow_image_tag=latest`). Immutable `*_image_ref` pins remain supported.
 This does not change stock images, datastore pins, Cloud Shell's digest
-requirement, unmanaged Lumen sandbox images, root-role Git pins, human package
+requirement, unmanaged Lumen sandbox images, root-role package pins, human
 promotion, or the deployment guide's reviewed schema migration requirements.
 
 See [the deployment guide](../README.md) for inventory, configuration, legacy

@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/network-resources';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { SubnetDetail } from '$lib/types/networks';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
 	let {
 		subnets,
@@ -17,6 +26,13 @@
 		addError: string;
 		onAdd: (form: { name: string; cidr: string; gateway: string; dhcp: boolean }) => Promise<boolean>;
 	} = $props();
+	const columns = (): TableColumn<SubnetDetail>[] => [
+		{ key: 'name', label: t('network.labels.name'), value: row => row.name },
+		{ key: 'cidr', label: 'CIDR', value: row => row.cidr },
+		{ key: 'gateway', label: t('network.labels.gateway'), value: row => row.gateway_ip },
+		{ key: 'dhcp', label: 'DHCP', value: row => row.dhcp_enabled, format: value => t(value === true ? 'network.state.enabled' : 'network.state.disabled') },
+	];
+	const view = createTableView({ rows: () => subnets, columns });
 
 	let showSubnetForm = $state(false);
 	let subnetForm = $state({ name: '', cidr: '10.0.0.0/24', gateway: '', dhcp: true });
@@ -29,6 +45,14 @@
 		}
 	}
 </script>
+
+{#snippet tableState()}
+	{#if subnets.length === 0}
+		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
+	{:else}
+		<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 <div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
 	<div class="flex items-center justify-between mb-4">
@@ -44,7 +68,7 @@
 	</div>
 
 	{#if showSubnetForm}
-		<div class="mb-4 bg-surface-sunken rounded-lg p-4 space-y-3">
+		<div class="motion-enter mb-4 bg-surface-sunken rounded-lg p-4 space-y-3">
 			<div class="grid grid-cols-2 gap-3">
 				<div>
 					<label class="block text-xs text-ink-2 mb-1">{t('network.subnets.optionalName')}
@@ -90,27 +114,41 @@
 				<button
 					onclick={handleAdd}
 					disabled={addingSubnet}
-					class="text-sm px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected text-action-on-warm rounded transition-colors"
+					aria-busy={addingSubnet}
+					class="inline-flex items-center gap-1.5 text-sm px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected text-action-on-warm rounded transition-colors"
 				>
-					{addingSubnet ? t('network.subnets.adding') : t('network.subnets.add')}
+					{#if addingSubnet}<LoadingState variant="control" label="" />{/if}{addingSubnet ? t('network.subnets.adding') : t('network.subnets.add')}
 				</button>
 			</div>
 		</div>
 	{/if}
 
-	{#if subnets.length > 0}
+	<TableViewControls {view} class={subnets.length ? 'lg:hidden' : ''} />
+		<ResponsiveTable>
+			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+				{#each view.rows as subnet (subnet.id)}
+					<CompactResourceCard>
+						<p class="font-medium">{subnet.name || '-'}</p><p class="font-mono">{subnet.cidr}</p>
+						<dl><div><dt>{t('network.labels.gateway')}</dt><dd>{subnet.gateway_ip ?? '-'}</dd></div><div><dt>DHCP</dt><dd>{subnet.dhcp_enabled ? t('network.state.enabled') : t('network.state.disabled')}</dd></div></dl>
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
 		<table class="w-full text-sm">
 			<thead>
 				<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-					<th class="text-left py-2 pr-6">{t('network.labels.name')}</th>
-					<th class="text-left py-2 pr-6">CIDR</th>
-					<th class="text-left py-2 pr-6">{t('network.labels.gateway')}</th>
-					<th class="text-left py-2">DHCP</th>
+					<TableColumnHeader {view} columnKey="name" />
+					<TableColumnHeader {view} columnKey="cidr" />
+					<TableColumnHeader {view} columnKey="gateway" />
+					<TableColumnHeader {view} columnKey="dhcp" />
 				</tr>
 			</thead>
 			<tbody>
-				{#each subnets as subnet}
-					<tr class="border-b border-line/50">
+				{#if view.rows.length === 0}
+					<TablePlaceholderRow colspan={4}>{@render tableState()}</TablePlaceholderRow>
+				{/if}
+				{#each view.rows as subnet (subnet.id)}
+					<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={subnet}>
 						<td class="py-2 pr-6 text-ink-2">{subnet.name || '-'}</td>
 						<td class="py-2 pr-6 text-ink-2 font-mono text-xs">{subnet.cidr}</td>
 						<td class="py-2 pr-6 text-ink-2 font-mono text-xs">{subnet.gateway_ip ?? '-'}</td>
@@ -125,7 +163,5 @@
 				{/each}
 			</tbody>
 		</table>
-	{:else}
-		<p class="text-sm text-ink-2">{t('network.subnets.emptyLabel')}</p>
-	{/if}
+		</ResponsiveTable>
 </div>

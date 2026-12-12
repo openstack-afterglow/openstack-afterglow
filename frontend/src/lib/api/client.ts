@@ -1,12 +1,17 @@
 import { browser } from '$app/environment';
 import { get } from 'svelte/store';
 import { siteConfig } from '$lib/config/site';
-import { auth, authRecovery, logoutInProgress } from '$lib/stores/auth';
-import { ApiError } from '$lib/api/errors';
+import { auth, authRestoring, clearSessionMarker, getAuthVerificationEpoch, hasSessionMarker, isMockAuthActive, logoutInProgress, projectSwitching, recordAuthServiceFailure, requestSharedAuth, setAuth, setLoginAuth } from '$lib/stores/auth';
+import type { AuthState } from '$lib/stores/auth';
+import { refreshAuthState, restoredAuthState, sessionScopeKey, type SessionStateUpdate } from '$lib/utils/authSession';
+import { ApiError, decodeImagePricingNotReady, decodeProviderCallbackError, type ImagePricingNotReady, type ProviderEntryTicket } from '$lib/api/errors';
+import { isDocsPath } from '$lib/docs/paths';
+import { t as tt } from '$lib/i18n/ns/tutorial';
 import { t } from '$lib/i18n/ns/shared';
 import {
 	getActiveMockupProfile,
 	maybeMockBlob,
+	maybeMockChatResponse,
 	maybeMockJson,
 	maybeMockK3sStream,
 	symbolNoMatch,
@@ -16,6 +21,7 @@ import {
 	onMockupRevisionChange,
 } from '$lib/mockup/state';
 import type { MockupProfileId } from '$lib/mockup/contracts';
+import { beginExperienceRequest, experienceRequest, experienceRequestReference, recordExperience, type ExperienceContext } from '$lib/utils/experience';
 export { ApiError } from '$lib/api/errors';
 
 function stripTrailingSlash(value: string): string {
@@ -56,7 +62,9 @@ function formatErrorDetail(body: unknown, fallback: string): string {
 			})
 			.join('; ');
 	}
-	if (detail && typeof detail === 'object') return JSON.stringify(detail);
+	if (detail && typeof detail === 'object') {
+		return 'message' in detail && typeof detail.message === 'string' ? detail.message : JSON.stringify(detail);
+	}
 	return JSON.stringify(body);
 }
 
@@ -67,11 +75,18 @@ let _handling403Admin = false;
 // 동시 다수 요청이 토큰 refresh를 중복 호출하지 않도록 직렬화
 let _refreshPromise: Promise<string | null> | null = null;
 let _sessionRevocationInProgress = false;
-const AUTH_PUBLIC_PATHS = new Set(['/', '/login', '/auth/gitlab/callback']);
+const AUTH_PUBLIC_PATHS: Record<string, true> = { '/': true, '/login': true, '/logout': true, '/signup': true, '/recover': true, '/auth/callback': true };
+const AUTH_PUBLIC_PREFIXES = ['/invitations/', '/registrations/', '/recover/'];
+
+function isAuthPublicPath(pathname: string): boolean {
+	return AUTH_PUBLIC_PATHS[pathname] === true
+		|| AUTH_PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+		|| isDocsPath(pathname);
+}
 
 
 /**
- * /api/admin/ 경로에서 403 응답 시 isSystemAdmin=false 강등 + /dashboard로 이동.
+ * /api/v1/admin/ 경로의 Afterglow 관리자 권한 거절만 강등 + /dashboard로 이동.
  * one-shot 가드로 무한 루프 방지.
  */
 async function handleAdminForbidden(): Promise<void> {
@@ -93,6 +108,7 @@ async function handleAdminForbidden(): Promise<void> {
 	}
 }
 
+
 /**
  * 401 응답 시 인증 상태 정리 + 로그인 페이지(/login)로 자동 redirect.
  */
@@ -104,6 +120,7 @@ async function handleUnauthorized(): Promise<void> {
 	// cannot run a competing clear-and-redirect sequence.
 	_redirectingTo401 = true;
 	const rejectedToken = get(auth).token;
+	const rejectedEpoch = getAuthVerificationEpoch();
 	try {
 		if (_refreshPromise) {
 			try {
@@ -119,35 +136,45 @@ async function handleUnauthorized(): Promise<void> {
 			import('$lib/stores/auth'),
 			import('$app/navigation'),
 		]);
-		if (get(logoutInProgress) || get(auth).token !== rejectedToken) return;
-		clearAuth();
-		if (!AUTH_PUBLIC_PATHS.has(window.location.pathname)) await goto('/login', { replaceState: true });
+		if (get(logoutInProgress) || get(auth).token !== rejectedToken || getAuthVerificationEpoch() !== rejectedEpoch) return;
+		// A stale duplicated tab must not revoke another tab's healthy rotated credentials.
+		clearAuth({ broadcast: false });
+		if (!isAuthPublicPath(window.location.pathname)) await goto('/login', { replaceState: true });
 	} catch {
-		if (!get(logoutInProgress)) window.location.replace('/login');
+		if (!get(logoutInProgress) && (!get(auth).token || getAuthVerificationEpoch() === rejectedEpoch) && !isAuthPublicPath(window.location.pathname)) window.location.replace('/login');
 	} finally {
 		setTimeout(() => { _redirectingTo401 = false; }, 1000);
 	}
 }
 
 /**
- * refresh 토큰으로 새 access JWT를 발급. 성공하면 새 access token 반환, 401/인증 누락 시 null, 503/429/네트워크 오류 시 ApiError/예외 발생.
- * 동시 호출은 하나의 Promise로 합산(coalescing).
+ * HttpOnly refresh cookie로 새 access JWT를 발급. 성공하면 새 access token 반환, 401/인증 누락 시 null, 503/429/네트워크 오류 시 ApiError/예외 발생.
+ * 동시 호출은 하나의 Promise로 합산(coalescing)하고, 탭 간에는 Web Lock으로 직렬화한다.
  */
-/** localStorage에 영속화된 인증 상태를 직접 읽는다 (탭 간 race 대비 최신값 확인용). */
-function _readPersistedAuth(): { token?: string; refreshToken?: string; accessExpiresAt?: number } | null {
-	try {
-		if (typeof localStorage === 'undefined') return null;
-		const raw = localStorage.getItem('afterglow_auth');
-		return raw ? JSON.parse(raw) : null;
-	} catch {
-		return null;
-	}
-}
 type RefreshSettledFailure =
-	| { kind: 'terminal'; accessToken: string | null | undefined; refreshToken: string }
-	| { kind: 'retryable'; accessToken: string | null | undefined; refreshToken: string; error: unknown; retryAt: number };
+	| { kind: 'terminal'; accessToken: string | null | undefined; epoch: number }
+	| { kind: 'retryable'; accessToken: string | null | undefined; epoch: number; error: unknown; retryAt: number };
 
 let _refreshSettledFailure: RefreshSettledFailure | null = null;
+let nonExtendingRefresh: { token: string; epoch: number; expiresAt: number } | null = null;
+
+const REFRESH_LOCK = 'afterglow-auth-refresh';
+// A peer tab answers over BroadcastChannel almost immediately; a cookie refresh rotates.
+const PEER_SESSION_WAIT_MS = 250;
+
+/** One tab at a time rotates the shared cookie; waiters then adopt the broadcast result. */
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+	const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+	return locks ? await locks.request(REFRESH_LOCK, fn) : fn();
+}
+
+function postRefresh(): Promise<Response> {
+	return fetch(`${getBaseUrl()}/api/v1/auth/refresh`, {
+		method: 'POST',
+		credentials: 'include',
+		signal: AbortSignal.timeout(15_000),
+	});
+}
 
 const DEFAULT_REFRESH_RETRY_COOLDOWN_MS = 5_000;
 const MAX_REFRESH_RETRY_COOLDOWN_MS = 60_000;
@@ -179,35 +206,34 @@ function computeRetryAt(retryAfterHeader: string | null | undefined, now: number
 	return now + effectiveCooldownMs;
 }
 
-async function tryRefresh({ allowDuringRevocation = false }: { allowDuringRevocation?: boolean } = {}): Promise<string | null> {
+async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChange = false, preflight = false }: { allowDuringRevocation?: boolean; allowDuringScopeChange?: boolean; preflight?: boolean } = {}): Promise<string | null> {
 	if (_sessionRevocationInProgress && !allowDuringRevocation) return null;
 	if (_refreshPromise) return _refreshPromise;
-	_refreshPromise = (async () => {
-		const { get } = await import('svelte/store');
-		const { auth, setAuth } = await import('$lib/stores/auth');
-		const state = get(auth);
+	if (get(projectSwitching) && !allowDuringScopeChange) {
+		const previous = get(auth);
+		const epoch = getAuthVerificationEpoch();
+		await waitForScopeChange();
+		const current = get(auth);
+		if (getAuthVerificationEpoch() !== epoch || current.token !== previous.token) return current.token;
+		return tryRefresh({ allowDuringRevocation, preflight });
+	}
+	const state = get(auth);
+	const epoch = getAuthVerificationEpoch();
+	// A marker-only skip must not become the shared promise for a real 401 recovery.
+	if (preflight && nonExtendingRefresh?.token === state.token && nonExtendingRefresh.epoch === epoch
+		&& nonExtendingRefresh.expiresAt === state.accessExpiresAt
+		&& nonExtendingRefresh.expiresAt > Math.floor(Date.now() / 1000)) return state.token;
+	// The lock spans rotation and publication, so a waiting tab sees the adopted token.
+	_refreshPromise = withRefreshLock(async () => {
+		const ownsRefresh = () => getAuthVerificationEpoch() === epoch && get(auth).token === state.token;
 
-		// 다른 탭이 이미 토큰을 회전시켰을 수 있다 — storage 이벤트 전파보다
-		// localStorage 직접 읽기가 항상 최신이므로 여기서 한 번 더 확인한다.
-		const persisted = _readPersistedAuth();
-		if (persisted?.token && persisted.token !== state.token) {
-			setAuth({
-				token: persisted.token,
-				refreshToken: persisted.refreshToken ?? state.refreshToken,
-				accessExpiresAt: persisted.accessExpiresAt ?? null,
-			});
-			_refreshSettledFailure = null;
-			return persisted.token;
-		}
-
-		const refreshToken = persisted?.refreshToken ?? state.refreshToken;
-		if (!refreshToken) return null;
+		if (!state.token) return null;
+		// A peer that rotated while this tab waited has already published the result.
+		if (!ownsRefresh()) return get(auth).token;
+		nonExtendingRefresh = null;
 
 		if (_refreshSettledFailure) {
-			if (
-				_refreshSettledFailure.accessToken === state.token &&
-				_refreshSettledFailure.refreshToken === refreshToken
-			) {
+			if (_refreshSettledFailure.epoch === epoch && _refreshSettledFailure.accessToken === state.token) {
 				if (_refreshSettledFailure.kind === 'terminal') {
 					return null;
 				}
@@ -220,45 +246,31 @@ async function tryRefresh({ allowDuringRevocation = false }: { allowDuringRevoca
 
 		let res: Response;
 		try {
-			res = await fetch(`${getBaseUrl()}/api/v1/auth/refresh`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ refresh_token: refreshToken }),
-				signal: AbortSignal.timeout(15_000),
-			});
+			res = await postRefresh();
 		} catch (err) {
-			if (get(auth).token !== state.token) return get(auth).token;
+			if (!ownsRefresh()) return get(auth).token;
 			_refreshSettledFailure = {
 				kind: 'retryable',
 				accessToken: state.token,
-				refreshToken,
+				epoch,
 				error: err,
 				retryAt: Date.now() + DEFAULT_REFRESH_RETRY_COOLDOWN_MS,
 			};
-			if (state.token) authRecovery.set({ token: state.token, retryAt: _refreshSettledFailure.retryAt });
+			if (state.token) recordAuthServiceFailure(state.token, _refreshSettledFailure.retryAt);
 			throw err;
 		}
 
-		if (get(auth).token !== state.token) return get(auth).token;
+		if (!ownsRefresh()) return get(auth).token;
 
 		if (!res.ok) {
-			// refresh 토큰은 1회용(회전 시 폐기) — 동시에 다른 탭이 회전에 성공해
-			// 이쪽이 패배한 경우라면 그 탭의 새 토큰을 채택하고 로그아웃하지 않는다.
-			const winner = _readPersistedAuth();
-			if (winner?.token && winner.token !== state.token) {
-				setAuth({
-					token: winner.token,
-					refreshToken: winner.refreshToken ?? null,
-					accessExpiresAt: winner.accessExpiresAt ?? null,
-				});
-				_refreshSettledFailure = null;
-				return winner.token;
-			}
-			if (res.status === 401) {
+			// 401 (invalid session) and 403 (domain login policy revoked: method, provider
+			// or email no longer allowed) end the session; outages and 429 stay recoverable.
+			// 404: the bound domain or provider no longer exists (domain_not_found / provider_not_found).
+			if (res.status === 401 || res.status === 403 || res.status === 404) {
 				_refreshSettledFailure = {
 					kind: 'terminal',
 					accessToken: state.token,
-					refreshToken,
+					epoch,
 				};
 				return null;
 			}
@@ -269,7 +281,7 @@ async function tryRefresh({ allowDuringRevocation = false }: { allowDuringRevoca
 			} catch {
 				detail = await res.text().catch(() => res.statusText);
 			}
-			if (get(auth).token !== state.token) return get(auth).token;
+			if (!ownsRefresh()) return get(auth).token;
 			const err = new ApiError(res.status, detail);
 			const retryAfterHeader = res.headers?.get?.('Retry-After') ?? res.headers?.get?.('retry-after');
 			const retryAt = res.status === 429
@@ -278,37 +290,92 @@ async function tryRefresh({ allowDuringRevocation = false }: { allowDuringRevoca
 			_refreshSettledFailure = {
 				kind: 'retryable',
 				accessToken: state.token,
-				refreshToken,
+				epoch,
 				error: err,
 				retryAt,
 			};
-			if (state.token) authRecovery.set({ token: state.token, retryAt });
+			if (state.token) recordAuthServiceFailure(state.token, retryAt, { counted: res.status !== 429 });
 			throw err;
 		}
 
 		const data = await res.json();
-		const refreshedToken = data.token as string;
 		const currentToken = get(auth).token;
-		if (currentToken !== state.token) {
+		if (!ownsRefresh()) {
 			_refreshSettledFailure = null;
 			return currentToken ?? null;
 		}
-		setAuth({
-			token: refreshedToken,
-			refreshToken: data.refresh_token ?? refreshToken,
-			accessExpiresAt: data.expires_at
-				? Math.floor(new Date(data.expires_at).getTime() / 1000)
-				: null,
-		});
+		let update: SessionStateUpdate;
+		try {
+			update = refreshAuthState(data, state);
+		} catch {
+			// A response without this session's bound domain is never published.
+			_refreshSettledFailure = { kind: 'terminal', accessToken: state.token, epoch };
+			return null;
+		}
+		const refreshedToken = update.token;
+		setAuth(update);
+		// Native/absolute deadlines cannot be extended. Do not rotate before
+		// every subsequent read in the final two minutes; a real 401 still
+		// forces fresh native verification, and actual expiry remains terminal.
+		nonExtendingRefresh = update.accessExpiresAt && update.accessExpiresAt === state.accessExpiresAt
+			&& update.accessExpiresAt <= Math.floor(Date.now() / 1000) + 120
+			? { token: refreshedToken, epoch: getAuthVerificationEpoch(), expiresAt: update.accessExpiresAt }
+			: null;
 		_refreshSettledFailure = null;
 		return refreshedToken;
-	})().finally(() => { _refreshPromise = null; });
+	}).finally(() => { _refreshPromise = null; });
 	return _refreshPromise;
 }
 
+/**
+ * A tab without credentials joins the browser session: an open peer tab shares its
+ * current state, otherwise the HttpOnly cookie is rotated once under the shared lock.
+ */
+export async function restoreBrowserSession(
+	{ allowPeerWithoutMarker = false }: { allowPeerWithoutMarker?: boolean } = {},
+): Promise<boolean> {
+	if (!browser || isMockAuthActive() || get(logoutInProgress)) return false;
+	if (get(auth).token) return true;
+	const sessionMarker = hasSessionMarker();
+	if (!sessionMarker && !allowPeerWithoutMarker) return false;
+	authRestoring.set(true);
+	try {
+		if (await requestSharedAuth(PEER_SESSION_WAIT_MS)) return true;
+		if (!sessionMarker) {
+			return allowPeerWithoutMarker
+				? await requestSharedAuth(PEER_SESSION_WAIT_MS)
+				: false;
+		}
+		const epoch = getAuthVerificationEpoch();
+
+		const owns = () => getAuthVerificationEpoch() === epoch && !get(auth).token && !get(logoutInProgress);
+		return await withRefreshLock(async () => {
+			if (!owns()) return !!get(auth).token;
+			const res = await postRefresh();
+			if (!owns()) return !!get(auth).token;
+			if (!res.ok) {
+				if (res.status === 401 || res.status === 403 || res.status === 404) {
+					// A peer may have been throttled or suspended during the first request.
+					if (await requestSharedAuth(PEER_SESSION_WAIT_MS)) return true;
+					clearSessionMarker();
+				}
+				return false;
+			}
+			const data = await res.json();
+			if (!owns()) return !!get(auth).token;
+			setLoginAuth(restoredAuthState(data));
+			return true;
+		});
+	} catch {
+		return !!get(auth).token;
+	} finally {
+		authRestoring.set(false);
+	}
+}
+
 /** Refresh the current session through the shared, coalesced refresh flow. */
-export async function refreshSession(): Promise<string | null> {
-	const token = await tryRefresh();
+export async function refreshSession({ proactive = false }: { proactive?: boolean } = {}): Promise<string | null> {
+	const token = await tryRefresh({ preflight: proactive });
 	if (!token && get(auth).token && !_sessionRevocationInProgress && !get(logoutInProgress)) {
 		await handleUnauthorized();
 	}
@@ -364,20 +431,59 @@ function _buildHeaders(token?: string, projectId?: string, extra?: HeadersInit, 
 interface AuthRequestOptions {
 	suppressAuthRedirect?: boolean;
 	allowDuringRevocation?: boolean;
+	// Only the scope mutation may finish its preflight refresh while it owns the switch.
+	allowDuringScopeChange?: boolean;
+	// Accepted non-idempotent operations must not be repeated after a 401.
+	replayOnUnauthorized?: boolean;
 	signal?: AbortSignal | null;
 }
 
-function waitForRefresh(refresh: Promise<string | null>, signal?: AbortSignal | null): Promise<string | null> {
+function waitForRefresh<T>(refresh: Promise<T>, signal?: AbortSignal | null): Promise<T> {
 	if (!signal) return refresh;
 	signal.throwIfAborted();
-	return new Promise((resolve, reject) => {
-		const abort = () => reject(signal.reason);
-		signal.addEventListener('abort', abort, { once: true });
-		refresh.then(
-			(token) => { signal.removeEventListener('abort', abort); resolve(token); },
-			(error) => { signal.removeEventListener('abort', abort); reject(error); },
-		);
-	});
+	const { promise, resolve, reject } = Promise.withResolvers<T>();
+	const abort = () => reject(signal.reason);
+	signal.addEventListener('abort', abort, { once: true });
+	refresh.then(
+		(token) => { signal.removeEventListener('abort', abort); resolve(token); },
+		(error) => { signal.removeEventListener('abort', abort); reject(error); },
+	);
+	return promise;
+}
+
+async function waitForScopeChange(signal?: AbortSignal | null): Promise<void> {
+	if (!get(projectSwitching)) return;
+	const { promise, resolve } = Promise.withResolvers<void>();
+	const unsubscribe = projectSwitching.subscribe(switching => { if (!switching) resolve(); });
+	try { await waitForRefresh(promise, signal); } finally { unsubscribe(); }
+}
+
+// Token → owning logical scope, so a caller holding a token rotated by refresh can still
+// be recognized. Bounded: only recent rotations of live sessions matter.
+const MAX_TOKEN_SCOPES = 32;
+const tokenScopes = new Map<string, string>();
+
+function rememberTokenScope(state: AuthState): string | null {
+	if (!state.token) return null;
+	const key = sessionScopeKey(state);
+	tokenScopes.delete(state.token);
+	tokenScopes.set(state.token, key);
+	if (tokenScopes.size > MAX_TOKEN_SCOPES) {
+		const oldest = tokenScopes.keys().next().value;
+		if (oldest !== undefined) tokenScopes.delete(oldest);
+	}
+	return key;
+}
+auth.subscribe(rememberTokenScope);
+
+function requestScopeKey(token: string): string | null {
+	const live = get(auth);
+	return live.token === token ? rememberTokenScope(live) : tokenScopes.get(token) ?? null;
+}
+
+function isLiveRequestScope(scopeKey: string | null): boolean {
+	const live = get(auth);
+	return scopeKey !== null && !!live.token && sessionScopeKey(live) === scopeKey;
 }
 
 async function withAuthRecovery<T extends { status: number }>(
@@ -386,40 +492,78 @@ async function withAuthRecovery<T extends { status: number }>(
 	opts: AuthRequestOptions = {},
 ): Promise<T> {
 	opts.signal?.throwIfAborted();
+	// A request may be resent only under a rotated token of the same logical session,
+	// user, domain and project; never under a later login or another project scope.
+	const scopeKey = token ? requestScopeKey(token) : null;
 	let requestToken = token;
 	if (token && !_sessionRevocationInProgress) {
 		const state = get(auth);
 		// Background-tab timers can be suspended. The request itself owns this
 		// check and waits for rotation before sending a soon-to-expire token.
 		if (_refreshPromise || (
-			state.token && state.refreshToken && state.accessExpiresAt
+			state.token && state.accessExpiresAt
 			&& state.accessExpiresAt <= Math.floor(Date.now() / 1000) + 120
 		)) {
-			const freshToken = await waitForRefresh(tryRefresh(), opts.signal);
+			const freshToken = await waitForRefresh(tryRefresh({ allowDuringScopeChange: opts.allowDuringScopeChange, preflight: true }), opts.signal);
 			opts.signal?.throwIfAborted();
+			// Ownership matters even when a later login reused the same token string.
+			if (!isLiveRequestScope(scopeKey)) throw new ApiError(401, t('client.sessionExpired'));
 			if (!freshToken) {
-				if (!opts.suppressAuthRedirect) void handleUnauthorized();
+				if (!opts.suppressAuthRedirect && isLiveRequestScope(scopeKey)) void handleUnauthorized();
 				throw new ApiError(401, t('client.sessionExpired'));
 			}
-			requestToken = freshToken;
+			if (freshToken !== token) requestToken = freshToken;
 		}
 	}
 
 	let response = await send(requestToken);
 	opts.signal?.throwIfAborted();
 	if (response.status === 401 && requestToken) {
+		if (isLiveRequestScope(scopeKey) && get(projectSwitching) && !opts.allowDuringScopeChange) {
+			// A scope commit may have consumed this JTI before its response was published.
+			// Non-replay mutations wait too, but are never sent again.
+			await waitForScopeChange(opts.signal);
+			opts.signal?.throwIfAborted();
+		}
+		if (!isLiveRequestScope(scopeKey)) return response;
+	}
+	if (response.status === 401 && requestToken && opts.replayOnUnauthorized !== false) {
 		const liveToken = get(auth).token;
 		const retryToken = liveToken && liveToken !== requestToken
 			? liveToken
-			: await waitForRefresh(tryRefresh({ allowDuringRevocation: opts.allowDuringRevocation }), opts.signal);
+			: await waitForRefresh(tryRefresh({ allowDuringRevocation: opts.allowDuringRevocation, allowDuringScopeChange: opts.allowDuringScopeChange }), opts.signal);
 		opts.signal?.throwIfAborted();
-		if (retryToken && retryToken !== requestToken) {
+		if (retryToken && retryToken !== requestToken && isLiveRequestScope(scopeKey)) {
 			response = await send(retryToken);
+			requestToken = retryToken;
 		}
 		opts.signal?.throwIfAborted();
 	}
-	if (response.status === 401 && !opts.suppressAuthRedirect) void handleUnauthorized();
+	// A retried send can also overlap a scope commit that retires its JTI.
+	if (response.status === 401 && requestToken && isLiveRequestScope(scopeKey)
+		&& get(projectSwitching) && !opts.allowDuringScopeChange) {
+		await waitForScopeChange(opts.signal);
+		opts.signal?.throwIfAborted();
+	}
+	// A stale request's rejection must never end a different, live session.
+	if (response.status === 401 && !opts.suppressAuthRedirect
+		&& (!requestToken || get(auth).token === requestToken) && (!token || isLiveRequestScope(scopeKey))) {
+		void handleUnauthorized();
+	}
 	return response;
+}
+
+/** Tutorial-mode dispatch for direct fetch callers: synthetic JSON or a fail-closed 409, never the real API. */
+async function tutorialFetchResponse(path: string, options: RequestInit, projectId?: string): Promise<Response> {
+	const chat = maybeMockChatResponse(path, options);
+	if (chat) return chat;
+	let body: unknown = options.body;
+	if (typeof options.body === 'string') {
+		try { body = JSON.parse(options.body); } catch { /* keep the raw body */ }
+	}
+	const mock = await maybeMockJson<unknown>(options.method ?? 'GET', path, body, undefined, projectId);
+	if (mock === symbolNoMatch) throw new ApiError(409, tt('mockup.unsupported'), 'mockup.unsupported');
+	return new Response(JSON.stringify(mock ?? null), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
 /** First-party HTTP handshake recovery; callers retain response/body ownership. */
@@ -428,22 +572,50 @@ export function fetchWithAuth(
 	options: RequestInit = {},
 	token?: string,
 	projectId?: string,
-	reqOpts?: { suppressAuthRedirect?: boolean; baseUrl?: string },
+	reqOpts?: { suppressAuthRedirect?: boolean; baseUrl?: string; replayOnUnauthorized?: boolean; beforeDispatch?: () => void; experience?: ExperienceContext; onExperienceDispatch?: (ctx: ExperienceContext) => void },
 ): Promise<Response> {
 	const baseUrl = reqOpts?.baseUrl ?? getBaseUrl();
+	// A stale caller token must not inherit the later login's passive browser owner.
+	const observed = !token || isLiveRequestScope(requestScopeKey(token))
+		? reqOpts?.experience ?? beginExperienceRequest(options.method, new Headers(options.headers).get('Accept') === 'text/event-stream' ? 'shared.stream' : 'page')
+		: undefined;
+	let attempt = 0;
 	return withAuthRecovery(
-		(currentToken) => fetch(`${baseUrl}${path}`, {
-			...options,
-			headers: _buildHeaders(currentToken, projectId, options.headers, options.method),
-		}),
+		async (currentToken) => {
+			// Preflight token rotation may outlive a caller's editor or observation scope.
+			reqOpts?.beforeDispatch?.();
+			const span = experienceRequest(observed, ++attempt);
+			if (span.context) reqOpts?.onExperienceDispatch?.(span.context);
+			// Tutorial sessions never reach the real API: answer from synthetic state or fail closed.
+			if (isMockAuthActive()) return tutorialFetchResponse(path, options, projectId);
+			const response = await fetch(`${baseUrl}${path}`, {
+				...options,
+				headers: { ..._buildHeaders(currentToken, projectId, options.headers, options.method), ...span.headers },
+			});
+			if (span.context) recordExperience(span.context, 'result.received', { ...experienceRequestReference(response), stage: 'response' });
+			return response;
+		},
 		token,
 		{
 			signal: options.signal,
 			suppressAuthRedirect: reqOpts?.suppressAuthRedirect,
+			replayOnUnauthorized: reqOpts?.replayOnUnauthorized,
 			allowDuringRevocation: path === '/api/v1/auth/logout' || path === '/api/v1/auth/logout-all',
+			allowDuringScopeChange: options.method === 'POST' && ['/api/v1/auth/token/domain', '/api/v1/auth/token/workspace', '/api/v1/auth/token/project'].includes(path),
 		},
 	);
 }
+
+let logicalReadEpoch = 0;
+let logicalReadOwner = '';
+auth.subscribe((state) => {
+	const owner = JSON.stringify([!!state.token, sessionScopeKey(state), state.isSystemAdmin,
+		state.isDomainManager, state.canWrite, (state.roles ?? []).toSorted()]);
+	if (owner !== logicalReadOwner) {
+		logicalReadOwner = owner;
+		logicalReadEpoch += 1;
+	}
+});
 
 async function request<T>(
 	path: string,
@@ -451,17 +623,26 @@ async function request<T>(
 	token?: string,
 	projectId?: string,
 	// Fix 3: caller가 401을 직접 처리하는 경우 전역 로그아웃 리다이렉트를 억제할 수 있음
-	reqOpts?: { suppressAuthRedirect?: boolean; baseUrl?: string }
+	reqOpts?: { suppressAuthRedirect?: boolean; baseUrl?: string; replayOnUnauthorized?: boolean; beforeDispatch?: () => void; timeoutMs?: number; experience?: ExperienceContext; onExperienceDispatch?: (ctx: ExperienceContext) => void }
 ): Promise<T> {
+	options.signal?.throwIfAborted();
 	const method = (options.method ?? 'GET').toString().toUpperCase();
 	const requestBaseUrl = reqOpts?.baseUrl ?? getBaseUrl();
+	const readEpoch = logicalReadEpoch;
+	const assertReadOwner = () => {
+		if (method === 'GET' && token && readEpoch !== logicalReadEpoch) {
+			throw new DOMException(t('client.operationAborted'), 'AbortError');
+		}
+	};
 	let requestBody: unknown = options.body;
 	if (typeof options.body === 'string') {
 		try { requestBody = JSON.parse(options.body); } catch { /* non-JSON body */ }
 	}
+	reqOpts?.beforeDispatch?.();
 	const mock = await maybeMockJson<T>(method, path, requestBody, token, projectId);
+	options.signal?.throwIfAborted();
+	assertReadOwner();
 	if (mock !== symbolNoMatch) {
-		if (method === 'GET') memoryCache.set(path, { data: mock, timestamp: Date.now() });
 		return mock;
 	}
 
@@ -469,34 +650,47 @@ async function request<T>(
 		...options,
 		headers: { 'Content-Type': 'application/json', ...options.headers },
 		credentials: options.credentials ?? 'include',
-		signal: options.signal ?? AbortSignal.timeout(30_000),
+		signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(reqOpts?.timeoutMs ?? 30_000)]) : AbortSignal.timeout(reqOpts?.timeoutMs ?? 30_000),
 	}, token, projectId, { ...reqOpts, baseUrl: requestBaseUrl });
+	assertReadOwner();
 
 	if (!res.ok) {
 		let detail = res.statusText;
+		let code: string | undefined;
+		let linkTicket: { link_token: string; domain_id: string } | undefined;
+		let entryTicket: ProviderEntryTicket | undefined;
+		let imagePricingNotReady: ImagePricingNotReady | undefined;
 		try {
 			const body = await res.json();
 			detail = formatErrorDetail(body, res.statusText);
+			({ code, linkTicket, entryTicket } = decodeProviderCallbackError(body));
+			imagePricingNotReady = decodeImagePricingNotReady(body);
+			if (!code && res.status === 403 && (body?.detail === 'signup_approval_pending' || body?.detail === 'signup_approval_rejected')) code = body.detail;
+			// Never serialize a bearer ticket into an error message or alert, even if malformed.
+			if (code === 'account_link_required' || code === 'account_entry_required') detail = code;
 		} catch {
 			detail = await res.text().catch(() => res.statusText);
 		}
-		if (res.status === 403 && path.includes('/admin')) {
+		assertReadOwner();
+		// Only the platform's explicit authority denial demotes the admin console; native
+		// operation or domain-boundary 403s leave verified system-admin authority intact.
+		if (res.status === 403 && code === 'system_admin_required' && /^\/api\/v1\/admin(?:\/|$|[?#])/.test(path)) {
 			void handleAdminForbidden();
 		}
-		throw new ApiError(res.status, detail);
+		throw new ApiError(res.status, detail, code, linkTicket, entryTicket, imagePricingNotReady);
 	}
 
 	if (res.status === 204) return undefined as T;
-	return res.json();
+	const data = await res.json();
+	assertReadOwner();
+	return data;
 }
-
-// 브라우저 세션 내 인메모리 캐시 (SWR용)
-export const memoryCache = new Map<string, { data: unknown; timestamp: number }>();
 
 export interface PrefetchOptions {
 	ttlMs?: number;
 	signal?: AbortSignal;
 	suppressAuthRedirect?: boolean;
+	experience?: ExperienceContext;
 }
 
 export interface PrefetchInvalidation {
@@ -511,6 +705,7 @@ interface RequestScope {
 	projectId: string | undefined;
 	mockProfile: MockupProfileId | null;
 	mockRevision: number;
+	epoch: number;
 	key: string;
 }
 
@@ -524,13 +719,19 @@ interface WarmEntry {
 	expiresAt: number;
 }
 
+export interface ApiReadOptions { refresh?: boolean; signal?: AbortSignal; suppressAuthRedirect?: boolean; cache?: RequestCache; replayOnUnauthorized?: boolean; timeoutMs?: number; experience?: ExperienceContext }
+export interface ApiMutationOptions { signal?: AbortSignal; suppressAuthRedirect?: boolean; cache?: RequestCache; replayOnUnauthorized?: boolean; beforeDispatch?: () => void; timeoutMs?: number; experience?: ExperienceContext }
+interface PhysicalObservation { spanId?: string; independent?: boolean; received?: boolean }
+const speculativeObservations = new WeakMap<Promise<void>, PhysicalObservation>();
 interface OrdinaryPending {
 	raw: Promise<unknown>;
+	physical?: PhysicalObservation;
 	joined: boolean;
+	valid: boolean;
 	snapshotReady: boolean;
 	snapshot: unknown;
 	cloneFailed: boolean;
-	retry: () => Promise<unknown>;
+	retry: (physical?: PhysicalObservation) => Promise<unknown>;
 }
 
 const MAX_WARM_ENTRIES = 64;
@@ -539,6 +740,7 @@ const DEFAULT_PREFETCH_TTL_MS = 30_000;
 
 const warmEntries = browser ? new Map<string, WarmEntry>() : null;
 const ordinaryPending = browser ? new Map<string, OrdinaryPending>() : null;
+const forcedPending = browser ? new Map<string, OrdinaryPending>() : null;
 const sharedSpeculativePending = browser ? new Map<string, Promise<void>>() : null;
 const activeSpeculativeLeaders = browser ? new Set<Promise<void>>() : null;
 const familyEpochs = browser ? new Map<string, number>() : null;
@@ -555,7 +757,8 @@ function captureRequestScope(token?: string, projectId?: string): RequestScope {
 		projectId,
 		mockProfile,
 		mockRevision,
-		key: JSON.stringify([baseUrl, token ?? null, projectId ?? null, mockProfile, mockRevision]),
+		epoch: logicalReadEpoch,
+		key: JSON.stringify([baseUrl, token ?? null, projectId ?? null, mockProfile, mockRevision, logicalReadEpoch]),
 	};
 }
 
@@ -616,11 +819,23 @@ function trackFamilyDispatch<T>(familyKey: string, promise: Promise<T>): Promise
 	return promise.finally(() => releaseFamily(familyKey));
 }
 
-function invalidateExactScope(scope: RequestScope): void {
+function detachFamilyReads(familyKey: string): void {
+	for (const suppressAuthRedirect of [false, true]) {
+		const key = JSON.stringify([familyKey, suppressAuthRedirect]);
+		for (const pending of [ordinaryPending?.get(key), forcedPending?.get(key)]) {
+			if (pending) pending.valid = false;
+		}
+		ordinaryPending?.delete(key);
+		forcedPending?.delete(key);
+	}
+}
+
+function invalidateExactScope(scope: RequestScope, retirePending = true): void {
 	if (!familyMetadata) return;
 	for (const [familyKey, metadata] of familyMetadata) {
 		if (metadata.scope.key !== scope.key) continue;
 		warmEntries?.delete(familyKey);
+		if (retirePending) detachFamilyReads(familyKey);
 		advanceFamilyEpoch(familyKey);
 		pruneFamily(familyKey);
 	}
@@ -638,6 +853,7 @@ export function clearPrefetchCache(opts: PrefetchInvalidation = {}): void {
 		if (hasProject && metadata.scope.projectId !== opts.projectId) continue;
 		if (pathLogicalUrl !== null && metadata.logicalUrl !== pathLogicalUrl) continue;
 		warmEntries?.delete(familyKey);
+		detachFamilyReads(familyKey);
 		advanceFamilyEpoch(familyKey);
 		pruneFamily(familyKey);
 	}
@@ -674,17 +890,32 @@ function dispatchJsonGet<T>(
 	projectId: string | undefined,
 	signal: AbortSignal | undefined,
 	suppressAuthRedirect: boolean,
+	experience?: ExperienceContext,
+	physical?: PhysicalObservation,
 ): Promise<T> {
-	const requestSignal = signal
-		? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-		: undefined;
 	return request<T>(
 		requestPath,
-		{ method: 'GET', signal: requestSignal },
+		{ method: 'GET', signal },
 		token,
 		projectId,
-		{ suppressAuthRedirect, baseUrl },
+		{ suppressAuthRedirect, baseUrl, experience, onExperienceDispatch: ctx => { if (physical) physical.spanId = ctx.spanId; } },
 	);
+}
+
+/** A consumer can observe a shared/cache result without claiming its own network dispatch. */
+function observeRead<T>(experience: ExperienceContext | undefined, pending: Promise<T>, transport: 'network' | 'cache' | 'shared', physical?: PhysicalObservation): Promise<T> {
+	if (!experience) return pending;
+	return pending.then(value => {
+		recordExperience(experience, 'result.received', { transport: physical?.independent ? 'network' : transport, stage: 'response', ...(physical?.spanId ? { physical_span_id: physical.spanId } : {}) });
+		return value;
+	}, error => {
+		// A decoded HTTP failure was received too; link it without treating a
+		// network rejection or an aborted consumer as a received response.
+		if (error instanceof ApiError && physical?.spanId) {
+			recordExperience(experience, 'result.received', { transport: physical.independent ? 'network' : transport, stage: 'response', http_status: error.status, physical_span_id: physical.spanId });
+		}
+		throw error;
+	});
 }
 
 function dispatchIndependentOrdinary<T>(
@@ -694,16 +925,19 @@ function dispatchIndependentOrdinary<T>(
 	token: string | undefined,
 	projectId: string | undefined,
 	suppressAuthRedirect: boolean,
+	physical?: PhysicalObservation,
 ): Promise<T> {
 	advanceFamilyEpoch(familyKey);
+	if (physical) physical.independent = true;
 	return trackFamilyDispatch(
 		familyKey,
-		dispatchJsonGet<T>(requestPath, baseUrl, token, projectId, undefined, suppressAuthRedirect),
+		dispatchJsonGet<T>(requestPath, baseUrl, token, projectId, undefined, suppressAuthRedirect, undefined, physical),
 	);
 }
 
 async function resolveOrdinaryLeader<T>(entry: OrdinaryPending): Promise<T> {
 	const value = await entry.raw as T;
+	if (!entry.valid) throw new DOMException(t('client.operationAborted'), 'AbortError');
 	if (!entry.joined) return value;
 	try {
 		if (!entry.snapshotReady) {
@@ -717,17 +951,26 @@ async function resolveOrdinaryLeader<T>(entry: OrdinaryPending): Promise<T> {
 	}
 }
 
-async function resolveOrdinaryWaiter<T>(entry: OrdinaryPending): Promise<T> {
-	const value = await entry.raw;
+async function resolveOrdinaryWaiter<T>(entry: OrdinaryPending, physical?: PhysicalObservation): Promise<T> {
+	let value: unknown;
+	try {
+		value = await entry.raw;
+	} catch (error) {
+		if (physical) physical.spanId = entry.physical?.spanId;
+		throw error;
+	}
+	if (!entry.valid) throw new DOMException(t('client.operationAborted'), 'AbortError');
 	try {
 		if (entry.cloneFailed) throw new DOMException('Result is not cloneable', 'DataCloneError');
 		if (!entry.snapshotReady) {
 			entry.snapshot = structuredClone(value);
 			entry.snapshotReady = true;
 		}
-		return structuredClone(entry.snapshot) as T;
+		const snapshot = structuredClone(entry.snapshot) as T;
+		if (physical) physical.spanId = entry.physical?.spanId;
+		return snapshot;
 	} catch {
-		return entry.retry() as Promise<T>;
+		return entry.retry(physical) as Promise<T>;
 	}
 }
 
@@ -739,23 +982,32 @@ function getOrdinary<T>(
 	projectId: string | undefined,
 	signal: AbortSignal | undefined,
 	suppressAuthRedirect: boolean,
+	experience?: ExperienceContext,
 ): Promise<T> {
 	if (signal?.aborted) {
 		return Promise.reject(new DOMException(t('client.operationAborted'), 'AbortError'));
+	}
+
+	const pendingKey = JSON.stringify([familyKey, suppressAuthRedirect]);
+	const forced = forcedPending?.get(pendingKey);
+	if (forced) {
+		forced.joined = true;
+		const physical: PhysicalObservation = {};
+		return observeRead(experience, waitForRefresh(resolveOrdinaryWaiter<T>(forced, physical), signal), 'shared', physical);
 	}
 
 	if (browser) {
 		const warm = validWarmEntry(familyKey);
 		if (warm) {
 			try {
-				return Promise.resolve(structuredClone(warm.snapshot) as T);
+				return observeRead(experience, Promise.resolve(structuredClone(warm.snapshot) as T), 'cache');
 			} catch {
 				warmEntries?.delete(familyKey);
 			}
 		}
 	}
 
-	if (!browser || signal) {
+	if (!browser) {
 		advanceFamilyEpoch(familyKey);
 		return trackFamilyDispatch(
 			familyKey,
@@ -763,25 +1015,28 @@ function getOrdinary<T>(
 		);
 	}
 
-	const pendingKey = JSON.stringify([familyKey, suppressAuthRedirect]);
 	const pending = ordinaryPending?.get(pendingKey);
 	if (pending) {
 		pending.joined = true;
-		return resolveOrdinaryWaiter<T>(pending);
+		const physical: PhysicalObservation = {};
+		return observeRead(experience, waitForRefresh(resolveOrdinaryWaiter<T>(pending, physical), signal), 'shared', physical);
 	}
 	const retryMetadata = familyMetadata?.get(familyKey);
 
 	advanceFamilyEpoch(familyKey);
+	const physical: PhysicalObservation = {};
 	const entry: OrdinaryPending = {
 		raw: trackFamilyDispatch(
 			familyKey,
-			dispatchJsonGet<unknown>(requestPath, baseUrl, token, projectId, undefined, suppressAuthRedirect),
+			dispatchJsonGet<unknown>(requestPath, baseUrl, token, projectId, undefined, suppressAuthRedirect, undefined, physical),
 		),
 		joined: false,
+		physical,
+		valid: true,
 		snapshotReady: false,
 		snapshot: undefined,
 		cloneFailed: false,
-		retry: () => {
+		retry: (retryPhysical) => {
 			if (retryMetadata) familyMetadata?.set(familyKey, retryMetadata);
 			return dispatchIndependentOrdinary(
 				familyKey,
@@ -789,7 +1044,7 @@ function getOrdinary<T>(
 				baseUrl,
 				token,
 				projectId,
-				suppressAuthRedirect,
+				suppressAuthRedirect, retryPhysical,
 			);
 		},
 	};
@@ -797,7 +1052,47 @@ function getOrdinary<T>(
 	void entry.raw.finally(() => {
 		if (ordinaryPending?.get(pendingKey) === entry) ordinaryPending.delete(pendingKey);
 	}).catch(() => undefined);
-	return resolveOrdinaryLeader<T>(entry);
+	return observeRead(experience, waitForRefresh(resolveOrdinaryLeader<T>(entry), signal), 'network', physical);
+}
+
+function getForced<T>(
+	familyKey: string,
+	requestPath: string,
+	baseUrl: string,
+	token: string | undefined,
+	projectId: string | undefined,
+	signal: AbortSignal | undefined,
+	suppressAuthRedirect: boolean,
+	experience?: ExperienceContext,
+): Promise<T> {
+	if (!browser) return dispatchJsonGet<T>(requestPath, baseUrl, token, projectId, signal, suppressAuthRedirect);
+	const pendingKey = JSON.stringify([familyKey, suppressAuthRedirect]);
+	const pending = forcedPending?.get(pendingKey);
+	if (pending) {
+		pending.joined = true;
+		const physical: PhysicalObservation = {};
+		return observeRead(experience, waitForRefresh(resolveOrdinaryWaiter<T>(pending, physical), signal), 'shared', physical);
+	}
+	const previous = ordinaryPending?.get(pendingKey)?.raw;
+	const epoch = logicalReadEpoch;
+	warmEntries?.delete(familyKey);
+	advanceFamilyEpoch(familyKey);
+	const physical: PhysicalObservation = {};
+	const raw = trackFamilyDispatch(familyKey, (async () => {
+		if (previous) await previous.catch(() => undefined);
+		if (epoch !== logicalReadEpoch) throw new DOMException(t('client.operationAborted'), 'AbortError');
+		return dispatchJsonGet<unknown>(requestPath, baseUrl, token, projectId, undefined, suppressAuthRedirect, undefined, physical);
+	})());
+	const entry: OrdinaryPending = {
+		raw, joined: false, valid: true, snapshotReady: false, snapshot: undefined, cloneFailed: false,
+		physical,
+		retry: (retryPhysical) => dispatchIndependentOrdinary(familyKey, requestPath, baseUrl, token, projectId, suppressAuthRedirect, retryPhysical),
+	};
+	forcedPending?.set(pendingKey, entry);
+	void raw.finally(() => {
+		if (forcedPending?.get(pendingKey) === entry) forcedPending.delete(pendingKey);
+	}).catch(() => undefined);
+	return observeRead(experience, waitForRefresh(resolveOrdinaryLeader<T>(entry), signal), 'network', physical);
 }
 
 async function prefetchJson<T>(
@@ -811,7 +1106,10 @@ async function prefetchJson<T>(
 	const normalized = normalizeGetPath(path, scope, false);
 	if (normalized.refresh) return;
 	const familyKey = registerFamily(scope, normalized.logicalUrl);
-	if (validWarmEntry(familyKey)) return;
+	if (validWarmEntry(familyKey)) {
+		recordExperience(opts.experience, 'result.received', { transport: 'cache', stage: 'response' });
+		return;
+	}
 
 	const ttlMs = opts.ttlMs === undefined || !Number.isFinite(opts.ttlMs)
 		? DEFAULT_PREFETCH_TTL_MS
@@ -823,7 +1121,10 @@ async function prefetchJson<T>(
 		: null;
 	if (pendingKey) {
 		const pending = sharedSpeculativePending?.get(pendingKey);
-		if (pending) return pending;
+		if (pending) return pending.then(() => {
+			const physical = speculativeObservations.get(pending);
+			if (physical?.received) recordExperience(opts.experience, 'result.received', { transport: 'shared', stage: 'response', ...(physical.spanId ? { physical_span_id: physical.spanId } : {}) });
+		});
 	}
 	if ((activeSpeculativeLeaders?.size ?? 0) >= MAX_SPECULATIVE_LEADERS) {
 		pruneFamily(familyKey);
@@ -833,14 +1134,16 @@ async function prefetchJson<T>(
 	const publicationEpoch = advanceFamilyEpoch(familyKey);
 	retainFamily(familyKey);
 	let leader!: Promise<void>;
+	const physical: PhysicalObservation = {};
 	leader = dispatchJsonGet<T>(
 		normalized.requestPath,
 		scope.baseUrl,
 		token,
 		projectId,
 		opts.signal,
-		suppressAuthRedirect,
+		suppressAuthRedirect, undefined, physical,
 	).then((value) => {
+		physical.received = true;
 		if (opts.signal?.aborted || ttlMs === 0 || familyEpochs?.get(familyKey) !== publicationEpoch) return;
 		try {
 			publishWarmEntry(familyKey, structuredClone(value), Date.now() + ttlMs);
@@ -857,8 +1160,12 @@ async function prefetchJson<T>(
 		releaseFamily(familyKey);
 	});
 	activeSpeculativeLeaders?.add(leader);
+	speculativeObservations.set(leader, physical);
 	if (pendingKey) sharedSpeculativePending?.set(pendingKey, leader);
-	return leader;
+	if (!opts.experience) return leader;
+	return leader.then(() => {
+		if (physical.received) recordExperience(opts.experience, 'result.received', { transport: 'network', stage: 'response', ...(physical.spanId ? { physical_span_id: physical.spanId } : {}) });
+	});
 }
 
 export function beginMutationCacheFence(
@@ -893,26 +1200,34 @@ function uploadWithAuthProgress<T>(
 	token?: string,
 	projectId?: string,
 	contentType?: string,
+	experience?: ExperienceContext,
 ): { promise: Promise<T>; abort: () => void } {
 	const scope = captureRequestScope(token, projectId);
 	invalidateExactScope(scope);
 	const controller = new AbortController();
 	let activeXhr: XMLHttpRequest | undefined;
+	const observed = !token || isLiveRequestScope(requestScopeKey(token)) ? experience ?? beginExperienceRequest(method) : undefined;
+	let attempt = 0;
 	const promise = withAuthRecovery(
 		(currentToken) => new Promise<XMLHttpRequest>((resolve, reject) => {
 			const xhr = new XMLHttpRequest();
 			activeXhr = xhr;
 			xhr.open(method, `${scope.baseUrl}${path}`);
-			if (currentToken) xhr.setRequestHeader('Authorization', `Bearer ${currentToken}`);
-			if (projectId) xhr.setRequestHeader('X-Project-Id', projectId);
-			const page = auditPage();
-			if (page && currentToken) xhr.setRequestHeader('X-Afterglow-Page', page);
-			if (contentType) xhr.setRequestHeader('Content-Type', contentType);
+			const span = experienceRequest(observed, ++attempt);
+			const headers = { ..._buildHeaders(currentToken, projectId, undefined, method), ...span.headers };
+			if (contentType) headers['Content-Type'] = contentType;
+			for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
 			xhr.timeout = 0;
 			xhr.upload.onprogress = (event) => {
 				if (event.lengthComputable) onProgress({ loaded: event.loaded, total: event.total });
 			};
-			xhr.onload = () => resolve(xhr);
+			xhr.onload = () => {
+				if (span.context) {
+					const requestId = xhr.getResponseHeader('X-Request-Id');
+					recordExperience(span.context, 'result.received', { http_status: xhr.status, transport: 'network', stage: 'response', ...(requestId && /^req-[a-f0-9]{32}$/.test(requestId) ? { request_id: requestId } : {}) });
+				}
+				resolve(xhr);
+			};
 			xhr.onerror = () => reject(new Error(t('client.networkError')));
 			xhr.onabort = () => reject(new ApiError(0, t('client.uploadCanceled')));
 			xhr.send(body);
@@ -944,7 +1259,12 @@ if (browser) {
 	let observedProjectId: string | undefined;
 	const syncObservedScope = () => {
 		const next = captureRequestScope(observedToken, observedProjectId);
-		if (observedScope && observedScope.key !== next.key) invalidateExactScope(observedScope);
+		if (observedScope && observedScope.key !== next.key) {
+			const sameSessionRotation = observedScope.epoch === next.epoch
+				&& observedScope.baseUrl === next.baseUrl && observedScope.projectId === next.projectId
+				&& observedScope.mockProfile === next.mockProfile && observedScope.mockRevision === next.mockRevision;
+			invalidateExactScope(observedScope, !sameSessionRotation);
+		}
 		observedScope = next;
 	};
 	auth.subscribe((state) => {
@@ -957,79 +1277,93 @@ if (browser) {
 }
 
 export const api = {
+	withExperience: bindExperienceApi,
 	get: <T>(
 		path: string,
 		token?: string,
 		projectId?: string,
-		opts?: { refresh?: boolean; signal?: AbortSignal; suppressAuthRedirect?: boolean }
+		opts?: ApiReadOptions
 	): Promise<T> => {
 		if (opts?.signal?.aborted) {
 			return Promise.reject(new DOMException(t('client.operationAborted'), 'AbortError'));
 		}
 		const scope = captureRequestScope(token, projectId);
+		const publish = (pending: Promise<T>) => pending.then(value => {
+			if ((scope.token || scope.mockProfile) && (scope.epoch !== logicalReadEpoch
+				|| scope.baseUrl !== getBaseUrl() || scope.mockRevision !== getMockupRevision())) {
+				throw new DOMException(t('client.operationAborted'), 'AbortError');
+			}
+			return value;
+		});
+		// Consuming reads and explicit deadlines own their transport; a shared
+		// default-budget flight must not shorten a longer preview's deadline.
+		if (opts?.cache === 'no-store' || opts?.timeoutMs !== undefined) {
+			const requestPath = opts.cache === 'no-store' ? path : normalizeGetPath(path, scope, opts.refresh).requestPath;
+			return publish(request<T>(requestPath, { method: 'GET', signal: opts.signal, cache: 'no-store' }, token, projectId, {
+				baseUrl: scope.baseUrl, suppressAuthRedirect: opts.suppressAuthRedirect, replayOnUnauthorized: opts.cache === 'no-store' ? opts.replayOnUnauthorized ?? false : opts.replayOnUnauthorized, timeoutMs: opts.timeoutMs, experience: opts.experience,
+			}));
+		}
 		const normalized = normalizeGetPath(path, scope, opts?.refresh);
 		const familyKey = registerFamily(scope, normalized.logicalUrl);
 		const suppressAuthRedirect = opts?.suppressAuthRedirect ?? false;
 		if (normalized.refresh) {
-			warmEntries?.delete(familyKey);
-			advanceFamilyEpoch(familyKey);
-			return trackFamilyDispatch(
-				familyKey,
-				dispatchJsonGet(
-					normalized.requestPath,
-					scope.baseUrl,
-					token,
-					projectId,
-					opts?.signal,
-					suppressAuthRedirect,
-				),
-			);
+			return publish(getForced<T>(familyKey, normalized.requestPath, scope.baseUrl,
+				token, projectId, opts?.signal, suppressAuthRedirect, opts?.experience));
 		}
-		return getOrdinary(
+		return publish(getOrdinary<T>(
 			familyKey,
 			normalized.requestPath,
 			scope.baseUrl,
 			token,
 			projectId,
 			opts?.signal,
-			suppressAuthRedirect,
-		);
+			suppressAuthRedirect, opts?.experience,
+		));
 	},
 	prefetch: prefetchJson,
 	clearPrefetchCache,
-	post: <T>(path: string, body: unknown, token?: string, projectId?: string) => {
+	post: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions & { idempotencyKey?: string }) => {
 		const scope = captureRequestScope(token, projectId);
 		return withMutationInvalidation(scope, () =>
-			request<T>(path, { method: 'POST', body: JSON.stringify(body) }, token, projectId, { baseUrl: scope.baseUrl })
+			request<T>(path, {
+				method: 'POST', body: JSON.stringify(body), signal: opts?.signal, cache: opts?.cache,
+				headers: opts?.idempotencyKey === undefined ? undefined : { 'Idempotency-Key': opts.idempotencyKey },
+			}, token, projectId, { ...opts, baseUrl: scope.baseUrl })
 		);
 	},
-	put: <T>(path: string, body: unknown, token?: string, projectId?: string) => {
+	put: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions) => {
 		const scope = captureRequestScope(token, projectId);
 		return withMutationInvalidation(scope, () =>
-			request<T>(path, { method: 'PUT', body: JSON.stringify(body) }, token, projectId, { baseUrl: scope.baseUrl })
+			request<T>(path, { method: 'PUT', body: JSON.stringify(body), signal: opts?.signal, cache: opts?.cache }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
 		);
 	},
-	patch: <T>(path: string, body: unknown, token?: string, projectId?: string) => {
+	putBlob: <T>(path: string, body: Blob, token?: string, projectId?: string, opts?: ApiMutationOptions) => {
 		const scope = captureRequestScope(token, projectId);
 		return withMutationInvalidation(scope, () =>
-			request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }, token, projectId, { baseUrl: scope.baseUrl })
+			request<T>(path, { method: 'PUT', body, headers: { 'Content-Type': body.type || 'application/octet-stream' }, signal: opts?.signal, cache: 'no-store' }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
 		);
 	},
-	delete: <T>(path: string, token?: string, projectId?: string) => {
+	patch: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions) => {
 		const scope = captureRequestScope(token, projectId);
 		return withMutationInvalidation(scope, () =>
-			request<T>(path, { method: 'DELETE' }, token, projectId, { baseUrl: scope.baseUrl })
+			request<T>(path, { method: 'PATCH', body: JSON.stringify(body), signal: opts?.signal, cache: opts?.cache }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
+		);
+	},
+	delete: <T>(path: string, token?: string, projectId?: string, opts?: ApiMutationOptions) => {
+		const scope = captureRequestScope(token, projectId);
+		return withMutationInvalidation(scope, () =>
+			request<T>(path, { method: 'DELETE', signal: opts?.signal, cache: opts?.cache }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
 		);
 	},
 
-	upload: <T>(path: string, formData: FormData, token?: string, projectId?: string): Promise<T> => {
+	upload: <T>(path: string, formData: FormData, token?: string, projectId?: string, opts?: { experience?: ExperienceContext; replayOnUnauthorized?: boolean }): Promise<T> => {
 		const scope = captureRequestScope(token, projectId);
 		return withMutationInvalidation(scope, async () => {
 			const res = await fetchWithAuth(path, {
 				method: 'POST',
 				body: formData,
 				signal: AbortSignal.timeout(300_000),
-			}, token, projectId, { baseUrl: scope.baseUrl });
+			}, token, projectId, { ...opts, baseUrl: scope.baseUrl });
 			if (!res.ok) {
 				let detail = res.statusText;
 				try {
@@ -1051,8 +1385,9 @@ export const api = {
 		onProgress: (event: { loaded: number; total: number }) => void,
 		token?: string,
 		projectId?: string,
+		opts?: { experience?: ExperienceContext },
 	): { promise: Promise<T>; abort: () => void } =>
-		uploadWithAuthProgress<T>('POST', path, formData, onProgress, token, projectId),
+		uploadWithAuthProgress<T>('POST', path, formData, onProgress, token, projectId, undefined, opts?.experience),
 
 	putWithProgress: <T>(
 		path: string,
@@ -1061,8 +1396,9 @@ export const api = {
 		onProgress: (event: { loaded: number; total: number }) => void,
 		token?: string,
 		projectId?: string,
+		opts?: { experience?: ExperienceContext },
 	): { promise: Promise<T>; abort: () => void } =>
-		uploadWithAuthProgress<T>('PUT', path, blob, onProgress, token, projectId, contentType || 'application/octet-stream'),
+		uploadWithAuthProgress<T>('PUT', path, blob, onProgress, token, projectId, contentType || 'application/octet-stream', opts?.experience),
 
 	/** 절대 URL에 PUT (RGW presigned 등). 인증 헤더·Content-Type 미부착, ETag 반환.
 	 * presigned upload_part는 X-Amz-SignedHeaders=host 만 서명하므로 Content-Type을 보내면
@@ -1108,13 +1444,13 @@ export const api = {
 		}).finally(() => invalidateExactScope(scope));
 	},
 
-	downloadBlob: async (path: string, token?: string, projectId?: string): Promise<{ blob: Blob; filename: string }> => {
+	downloadBlob: async (path: string, token?: string, projectId?: string, opts?: { experience?: ExperienceContext }): Promise<{ blob: Blob; filename: string }> => {
 		const mock = await maybeMockBlob('GET', path, token, projectId);
 		if (mock !== symbolNoMatch) return { blob: mock, filename: 'afterglow-mockup-kubeconfig.yaml' };
 		const res = await fetchWithAuth(path, {
 			method: 'GET',
 			signal: AbortSignal.timeout(300_000),
-		}, token, projectId);
+		}, token, projectId, opts);
 		if (!res.ok) {
 			let detail = res.statusText;
 			try { detail = (await res.json())?.detail || detail; } catch { /* empty */ }
@@ -1142,7 +1478,8 @@ export const api = {
 		token?: string,
 		projectId?: string,
 		onMessage?: (data: T) => void,
-		onError?: (error: Error) => void
+		onError?: (error: Error) => void,
+		opts?: { experience?: ExperienceContext },
 	): void => {
 		const scope = captureRequestScope(token, projectId);
 		invalidateExactScope(scope);
@@ -1166,7 +1503,7 @@ export const api = {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
 			body: JSON.stringify(body)
-		}, token, projectId, { baseUrl: scope.baseUrl }).then(async (response) => {
+		}, token, projectId, { ...opts, baseUrl: scope.baseUrl }).then(async (response) => {
 			if (!response.ok) {
 				const text = await response.text();
 				throw new ApiError(response.status, text || response.statusText);
@@ -1204,3 +1541,22 @@ export const api = {
 		});
 	}
 };
+
+/** Bind only this explicit observation context; retain all business defaults and caller options. */
+function bindExperienceApi(experience: ExperienceContext | undefined) {
+	return {
+		get: <T>(path: string, token?: string, projectId?: string, opts?: ApiReadOptions): Promise<T> => api.get<T>(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		post: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: Parameters<typeof api.post>[4]): Promise<T> => api.post<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		put: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.put<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		patch: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.patch<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		delete: <T>(path: string, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.delete<T>(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		upload: <T>(path: string, body: FormData, token?: string, projectId?: string, opts?: { experience?: ExperienceContext; replayOnUnauthorized?: boolean }): Promise<T> => api.upload<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		putBlob: <T>(path: string, body: Blob, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.putBlob<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		prefetch: (path: string, token?: string, projectId?: string, opts?: PrefetchOptions): Promise<void> => api.prefetch(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		downloadBlob: (path: string, token?: string, projectId?: string, opts?: { experience?: ExperienceContext }): Promise<{ blob: Blob; filename: string }> => api.downloadBlob(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		uploadWithProgress: <T>(path: string, body: FormData, progress: (event: { loaded: number; total: number }) => void, token?: string, projectId?: string, opts?: { experience?: ExperienceContext }): { promise: Promise<T>; abort: () => void } => api.uploadWithProgress<T>(path, body, progress, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		putWithProgress: <T>(path: string, body: Blob, contentType: string, progress: (event: { loaded: number; total: number }) => void, token?: string, projectId?: string, opts?: { experience?: ExperienceContext }): { promise: Promise<T>; abort: () => void } => api.putWithProgress<T>(path, body, contentType, progress, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		postSse: <T>(path: string, body: unknown, token?: string, projectId?: string, onMessage?: (data: T) => void, onError?: (error: Error) => void, opts?: { experience?: ExperienceContext }): void => api.postSse<T>(path, body, token, projectId, onMessage, onError, { ...opts, experience: opts?.experience ?? experience }),
+		clearPrefetchCache,
+	};
+}

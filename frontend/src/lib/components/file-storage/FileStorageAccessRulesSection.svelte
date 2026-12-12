@@ -1,11 +1,47 @@
 <script lang="ts">
+ import { untrack } from 'svelte';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+ import { intlLocale } from '$lib/i18n/runtime.svelte';
+ import { t as storageCommonT } from '$lib/i18n/ns/common';
+ import type { AccessRule } from '$lib/types/fileStorage';
+ import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
+ import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+ import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+ import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+
 	import { t } from '$lib/i18n/ns/file-storage';
 	import Button from '$lib/components/ui/Button.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { useFileStorageDetailController } from '$lib/stores/fileStorageDetailController.svelte';
+	import { ResponsiveTable, CompactResourceCard } from '$lib/components/ui';
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
 	const s = useFileStorageDetailController();
+ let { search = $bindable(''), tableState }: { search?: string; tableState: TableViewState } = $props();
+ const searchId = $props.id();
+ const columns = $derived<TableColumn<AccessRule>[]>([
+  { key: 'target', label: t('accessRules.target'), value: row => row.access_to },
+  { key: 'level', label: t('accessRules.permission'), value: row => row.access_level },
+  { key: 'status', label: t('accessRules.status'), value: row => row.state },
+ ]);
+ // Parent retains this object across error-gated remounts; scope resets mutate it in place.
+ const view = createTableView({ state: untrack(() => tableState), locale: intlLocale,rows: () => s.accessRules, columns: () => columns, search: () => search, searchable: row => [row.id, row.access_to, row.access_level, row.state].map(value => String(value ?? ''))});
 </script>
+
+{#snippet accessPlaceholder()}
+	{#if s.accessLoading && s.accessRules.length === 0}
+		<div class="flex justify-center py-4"><LoadingState variant="surface" label={t('accessRules.loading')} /></div>
+	{:else if s.accessError}
+		<div class="flex items-center gap-2 py-3 px-3 bg-red-900/20 border border-red-800/50 rounded-md">
+			<span class="text-red-400 text-xs">{s.accessError}</span>
+		</div>
+	{:else if s.accessRules.length === 0}
+		<p class="text-ink-2 text-sm text-center py-4">{t('accessRules.empty')}</p>
+	{:else}
+		<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 <div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 	<div class="flex items-center justify-between mb-3">
@@ -27,8 +63,8 @@
 
 	{#if s.showAddRule}
 		<div class="bg-surface-sunken border border-line-2 rounded-lg p-4 mb-4">
-			<div class="flex gap-3 items-end">
-				<div class="flex-1">
+			<div class="flex flex-wrap gap-3 items-end">
+				<div class="min-w-0 flex-1 basis-40">
 					<label class="block text-xs text-ink-2 mb-1">
 						{s.fileStorage!.share_proto === 'NFS' ? t('accessRules.ipCidr') : t('accessRules.cephId')}
 						<input
@@ -52,36 +88,53 @@
 					</label>
 				</div>
 				<Button onclick={() => s.addAccessRule()} disabled={s.addingRule || !s.ruleForm.access_to.trim()} size="sm">
-					{s.addingRule ? t('accessRules.adding') : t('accessRules.add')}
+					{#if s.addingRule}<LoadingState variant="control" label="" />{/if}{s.addingRule ? t('accessRules.adding') : t('accessRules.add')}
 				</Button>
 			</div>
 			{#if s.ruleError}<p class="text-red-400 text-xs mt-2">{s.ruleError}</p>{/if}
 		</div>
 	{/if}
 
-	{#if s.accessLoading}
-		<p class="text-ink-2 text-sm text-center py-4">{t('accessRules.loading')}</p>
-	{:else if s.accessError}
+<RegexSearch id={searchId} bind:value={search} />
+<TableViewControls {view} class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
+	{#if s.accessLoading && s.accessRules.length > 0}<LoadingState variant="inline" label={t('accessRules.loading')} />{/if}
+	{#if s.accessError && view.rows.length > 0}
 		<div class="flex items-center gap-2 py-3 px-3 bg-red-900/20 border border-red-800/50 rounded-md">
 			<span class="text-red-400 text-xs">{s.accessError}</span>
 		</div>
-	{:else if s.accessRules.length === 0}
-		<p class="text-ink-2 text-sm text-center py-4">{t('accessRules.empty')}</p>
-	{:else}
+	{/if}
+		<ResponsiveTable>
+			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render accessPlaceholder()}</div>{/if}
+				{#each view.rows as rule (rule.id)}
+					<CompactResourceCard>
+						<div class="flex items-center gap-2"><strong class="min-w-0 flex-1 font-mono break-all">{rule.access_to ?? '-'}</strong><StatusChip status={rule.state || 'unknown'} class="text-xs" /></div>
+						<p class="text-xs text-ink-2">{t('accessRules.permission')}: {rule.access_level}</p>
+						{#snippet details()}<p class="font-mono break-all">ID: {rule.id}</p><p>{t('accessRules.accessKey')}: <span class="font-mono">{rule.access_key ? `${rule.access_key.slice(0, 16)}...` : '-'}</span></p>{/snippet}
+						{#snippet actions()}
+							{#if rule.access_key}<Button size="sm" variant="secondary" onclick={() => s.copyKey(rule.access_key!, rule.id)}>{s.copiedKey === rule.id ? t('accessRules.copied') : t('accessRules.copy')}</Button>{/if}
+							<Button size="sm" variant="danger-outline" onclick={() => s.revokeAccessRule(rule.id)} disabled={s.revokingId === rule.id}>{#if s.revokingId === rule.id}<LoadingState variant="control" label="" />{/if}{s.revokingId === rule.id ? t('accessRules.deleting') : t('accessRules.delete')}</Button>
+						{/snippet}
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
 		<div class="overflow-x-auto">
 			<table class="w-full text-sm">
 				<thead>
 					<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
-						<th class="text-left py-2 pr-4">{t('accessRules.target')}</th>
-						<th class="text-left py-2 pr-4">{t('accessRules.permission')}</th>
-						<th class="text-left py-2 pr-4">{t('accessRules.status')}</th>
+						<TableColumnHeader {view} columnKey="target" />
+						<TableColumnHeader {view} columnKey="level" />
+						<TableColumnHeader {view} columnKey="status" />
 						<th class="text-left py-2 pr-4">{t('accessRules.accessKey')}</th>
 						<th class="text-right py-2"></th>
 					</tr>
 				</thead>
-				<tbody>
-					{#each s.accessRules as rule (rule.id)}
-						<tr class="border-b border-line/50">
+				<tbody class="motion-stagger">
+					{#if view.rows.length === 0}
+						<TablePlaceholderRow colspan={5}>{@render accessPlaceholder()}</TablePlaceholderRow>
+					{/if}
+					{#each view.rows as rule (rule.id)}
+						<tr class="border-b border-line/50" in:rowEnter out:rowExit use:rowChanged={rule}>
 							<td class="py-2 pr-4 font-mono text-xs text-ink-2">{rule.access_to ?? '-'}</td>
 							<td class="py-2 pr-4">
 								<span class="text-xs px-1.5 py-0.5 rounded {rule.access_level === 'rw' ? 'bg-orange-900/30 text-orange-400' : 'bg-surface-sunken text-ink-2'}">{rule.access_level}</span>
@@ -108,9 +161,9 @@
 								<button
 									onclick={() => s.revokeAccessRule(rule.id)}
 									disabled={s.revokingId === rule.id}
-									class="text-xs text-red-400 hover:text-red-300 disabled:opacity-40 transition-colors"
+									class="inline-flex items-center gap-1 text-xs text-red-400 hover:text-red-300 disabled:opacity-40 transition-colors"
 								>
-									{s.revokingId === rule.id ? t('accessRules.deleting') : t('accessRules.delete')}
+									{#if s.revokingId === rule.id}<LoadingState variant="control" label="" />{/if}{s.revokingId === rule.id ? t('accessRules.deleting') : t('accessRules.delete')}
 								</button>
 							</td>
 						</tr>
@@ -118,5 +171,5 @@
 				</tbody>
 			</table>
 		</div>
-	{/if}
+		</ResponsiveTable>
 </div>

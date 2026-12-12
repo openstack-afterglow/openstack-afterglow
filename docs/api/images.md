@@ -89,6 +89,8 @@ Glance 이미지 카탈로그를 조회하고, 이미지 업로드·메타데이
 | `disk_format` | string \| null | 디스크 포맷 (`qcow2`, `raw` 등) |
 | `os_type` | string \| null | OS 타입 |
 | `os_distro` | string \| null | OS 배포판 (`ubuntu`, `centos` 등) |
+| `gpu_vendor` | string \| null | 명시적 Glance property. `nvidia`, `amd`, `intel`; 이름/OS에서 추정하지 않음 |
+| `gpu_driver` | string \| null | 명시적 사전 설치 드라이버 종류. `nvidia`, `nvidia-grid`, `nouveau`, `amdgpu`, `i915`, `xe`, `none`; 알 수 없는 값은 opaque metadata로 보존 |
 | `created_at` | string \| null | 생성 일시 (ISO 8601) |
 | `owner` | string \| null | 소유 프로젝트 UUID |
 | `visibility` | string \| null | `private` \| `public` \| `shared` \| `community` |
@@ -98,6 +100,20 @@ Glance 이미지 카탈로그를 조회하고, 이미지 업로드·메타데이
 | `verified_at` | string \| null | 현재 승인 기록의 UTC 시각. 검증되지 않았으면 `null` |
 
 검증은 **관리자 승인 기록이지 악성코드 검사 결과가 아닙니다**. 기존 public 이미지, admin 프로젝트 소유, 사용자가 설정한 properties/tags는 검증 근거가 아닙니다. 승인 기록은 이미지 UUID·소유 프로젝트·생성 시각(마이크로초 보존)·Glance SHA-256/512에 묶입니다. 기록이 없거나 정체성이 바뀌면 미검증이며, DB 장애를 미검증 또는 검증됨으로 숨기지 않습니다.
+
+### VM 생성 화면의 태그 선택
+
+이미지 이름 카드를 펼치면 바로 아래에서 그 repository의 태그 이름을 검색하고 **태그 이름 · 해시값 · 업로드 시각 · 용량**의 단일 행으로 선택합니다. 검색은 앞뒤 공백·대소문자를 무시하며 다른 이름 카드를 열면 초기화합니다. 좁은 화면에서는 목록 안에서만 가로 스크롤합니다.
+
+Current 업로드는 검색/OS 조건을 적용하기 전의 repository·tag별 최신 `created_at`(마이크로초 포함)으로 정합니다. 비활성 최신 업로드를 과거 active UUID로 대체하지 않으며 선택은 실제 이미지 `id`를 사용합니다. 검색·카드 접기·전환은 기존 선택을 바꾸지 않고 과거/누락 UUID의 경고도 유지합니다.
+
+VM 생성은 Flavor를 먼저 선택한다. 선택한 GPU Flavor의 vendor/장치 요청과 `gpu_vendor`·`gpu_driver`를 대조하여 **current active이며 관리자 검증된** 사전 설치 드라이버 이미지를 추천한다. 이미지 이름에 GPU/CUDA가 있다는 이유만으로 드라이버 설치나 적합성을 주장하지 않는다. GPU 모델·버전·호스트/vGPU 및 라이선스 호환성은 별도 확인 사항이다. CPU Flavor는 GPU driver metadata가 없는 일반 이미지를 우선 안내하고, GPU driver 이미지를 명시적으로 선택하면 불필요한 오버헤드를 경고한다. 추천은 사용자 선택 UUID를 자동 변경하거나 다른 이미지를 차단하지 않는다.
+
+이미지 소유자/관리자는 기존 properties API에서 실제 게스트에 준비한 값만 설정한다. 예: `PATCH /api/v1/images/{image_id}/properties`의 `{"set":{"gpu_vendor":"nvidia","gpu_driver":"nvidia"}}`. Native Glance property 제한·소유권을 그대로 적용하며 설정 자체는 드라이버 설치·관리자 검증 승인이 아니다. 기존 검증은 이미지 UUID/owner/created_at/hash에 대한 승인이지 가변 GPU metadata의 설치·호환성 인증이 아니다. 일반 이미지는 `gpu_driver=none`으로 명시할 수 있다. RAM 최소 요구량은 선택 Flavor와 대조하지만 `min_disk`는 별도 Cinder 부팅 볼륨 크기로 충족하므로 Flavor의 nominal disk보다 크다는 이유만으로 추천에서 제외하지 않는다.
+
+Glance SHA-256/512는 축약 표시와 전체 title·접근성 이름, `created_at`은 현재 언어·브라우저 시간대의 초 단위 시각과 전체 ISO title, `size`는 사람이 읽는 용량으로 표시합니다. 날짜·크기를 알 수 없으면 `-`이며 이미지 UUID는 이 선택 행에서만 숨깁니다. 기존 catalog·관리자 상세의 SHA·UUID 표시는 그대로입니다. 태그 목록 표시는 추가 조회를 하지 않으며 Flavor 추천에는 위 `gpu_vendor`·`gpu_driver` 목록 필드를 사용합니다.
+
+VM chooser의 compact 표시는 SHA 값의 앞 8자리만 보이며 알고리즘 이름·suffix는 생략합니다. 전체 알고리즘·SHA는 기존 title·aria-label에 보존하고 태그 이름 셀 전체의 native title로 전체 태그를 확인합니다. 메타데이터 열을 좁혀 태그 이름이 남은 폭을 쓰지만 초 단위 시각·용량 내용은 유지합니다. 이는 서버 SHA 값이나 이미지 identity를 축약하는 계약이 아니며 8자리 prefix로 UUID를 비교하거나 합치지 않습니다.
 
 ---
 
@@ -114,6 +130,8 @@ Glance 이미지 카탈로그를 조회하고, 이미지 업로드·메타데이
 | `disk_format` | string | 아니오 | `raw` | 허용 포맷만 가능(`raw`/`qcow2`/`vmdk` 등). 미허용 시 `400` |
 | `visibility` | string | 아니오 | `private` | `private`/`public`/`shared`/`community` |
 | `os_distro` | string | 아니오 | — | OS 배포판. 지정 시 이미지 property로 설정 |
+| `gpu_vendor` | string | 아니오 | 미지정 | 명시적 GPU 제조사: `nvidia`/`amd`/`intel` 또는 빈 문자열 |
+| `gpu_driver` | string | 아니오 | 미지정 | 사전 설치 드라이버: `nvidia`/`nvidia-grid`/`nouveau`/`amdgpu`/`i915`/`xe`/`none` 또는 빈 문자열 |
 
 > `public`/`community` 가시성은 **시스템 관리자만** 설정할 수 있습니다. 일반 사용자 요청은 `403`입니다.
 
@@ -207,6 +225,10 @@ Repository 미리보기에는 tag를 한 번만 표시합니다. 사용자 repos
 | `min_disk` | integer \| null | 최소 디스크(GB) |
 | `min_ram` | integer \| null | 최소 RAM(MB) |
 | `visibility` | string \| null | 가시성 |
+| `gpu_vendor` | string \| null | 제조사 선언. 업로드와 같은 허용 값. 생략/null은 변경하지 않음 |
+| `gpu_driver` | string \| null | 드라이버 선언. 업로드와 같은 허용 값. 생략/null은 변경하지 않음 |
+
+Typed GPU metadata를 포함한 수정은 공급한 표준 필드와 함께 단일 native Glance JSON Patch로 저장하고 재조회한다. Shared/public 이미지를 사용하는 다른 프로젝트의 목록 cache도 무효화한다. 허용하지 않은 typed 선언은 native 호출 전에422이며 임의 properties API는 기존 opaque 속성 계약을 유지한다. GPU metadata 입력은 사전 설치된 게스트 상태를 설명할 뿐 드라이버를 설치하지 않는다.
 
 **응답 (200 OK)** — 갱신된 `ImageInfo`
 
@@ -230,6 +252,38 @@ Repository 미리보기에는 tag를 한 번만 표시합니다. 사용자 repos
 **응답 (200 OK)** — 갱신된 `ImageDetail`
 
 **오류**: `403`(본인 소유 아님), `404`(없음), `400`(수정 실패)
+
+### 브라우저의 Windows 설정
+
+사용자 **Compute → 이미지** 또는 **관리자 → 이미지**의 개별 상세에서 **Windows 설정 → Windows 메타데이터 설정**을 엽니다. 이미지 소유자 또는 관리자만 저장할 수 있습니다. 실제 게스트 준비를 확인하고 현재→변경값을 검토한 뒤 **메타데이터 저장**을 누르면 기존 properties API의 단일 요청/Glance JSON-Patch로 달라진 값만 적용합니다. 임의 속성 편집기와 동시에 편집하지 않으며 실패 시 초안을 유지합니다.
+
+| 적용 범위 | 속성 | 값 / 조건 |
+|---|---|---|
+| 기본 | `os_type` | `windows` — Afterglow의 OS 판정 근거 |
+| 기본 | `os_distro` | `windows` — 배포판 표시·분류 |
+| 기본 | `os_admin_user` | 실제 게스트에서 준비한 로컬 계정. 예: `Admin`; RDP의 `.\Admin` 표기와 구분 |
+| 기본 | `windows_initial_password_method` | `nova-adminpass-configdrive` — Afterglow가 지원하는 최초 암호 전달 계약 |
+| 기본 | `img_config_drive` | `mandatory` — 이미지가 ConfigDrive를 요구함 |
+| 선택: 준비된 x86 Windows 11 | `hw_firmware_type` | `uefi` |
+| 선택: 준비된 x86 Windows 11 | `hw_machine_type` | `q35` |
+| 선택: 준비된 x86 Windows 11 | `hw_tpm_version` | `2.0` |
+| 선택: 준비된 x86 Windows 11 | `hw_tpm_model` | `tpm-crb` |
+| 선택: 준비된 x86 Windows 11 | `os_secure_boot` | `required` |
+| 선택: 실제 설치된 에이전트 | `hw_qemu_guest_agent` | `yes` — QGA 설치·구성 확인 시만 적용; 최초 암호 전달의 필수 조건은 아님 |
+
+프리셋의 현재값/변경 판정은 실제 `properties`를 기준으로 합니다. 목록·상세 표시용 `os_distro`는 이미지 이름에서 추측될 수 있으므로, 실제 배포판 property가 없으면 `os_distro=windows`를 필수 변경에 포함합니다.
+
+
+선택하지 않은 하드웨어/QGA 키는 삭제하거나 비활성화하지 않습니다. 디스크·NIC 버스/드라이버, CPU 토폴로지, 공개 범위, 소유자, 해시, 관리자 검증 및 `production_ready` 같은 무관한 속성도 보존합니다. `min_disk`/`min_ram`은 예약된 기본 metadata 필드이므로 이 properties 요청에 넣지 말고 기존 이미지 수정에서 실제 이미지 요구량으로 지정하세요. VM wizard는 선택 이미지의 최소 디스크보다 작은 초기 초안을 올리고 더 큰 초안은 줄이지 않으며, 부족한 정수 용량은 다음 단계·제출에서 차단합니다. 예를 들어 `min_disk=80` 이미지에는80GB 이상이 필요합니다.
+
+**플래그가 대신하지 않는 준비:** 이미지 내부 Cloudbase-Init의 `inject_user_password=true`, `ConfigDriveService` 우선 공급자와 활성 `SetUserPasswordPlugin`, 실제 로컬 계정 일치, 최초 부팅용 일반화·봉인과 저장소/네트워크 드라이버가 필요합니다. RDP에서 강제 최초 암호 변경이 접속을 막지 않도록 게스트의 `first_logon_behaviour` 정책도 확인하세요(`no`는 강제 변경 없음). UEFI/GPT·서명된 부트 체인과 호스트 OVMF/q35·Secure Boot/vTPM 지원은 선택한 Windows11 구성에 맞아야 합니다. RDP 활성화·방화벽·허용된 출발지의 보안 그룹은 별도입니다. ConfigDrive의 평문 초기 암호 보호와 실제 첫 부팅·RDP 로그인 검증은 운영자 책임입니다.
+
+`cloudbase-user-data` 또는 `inject_user_password=false`인 이전 게스트를 marker만 바꾸어 네이티브 지원 이미지로 만들 수 없습니다. 먼저 별도 이미지에서 게스트를 준비하고 실제 암호로 부팅·로그인을 확인하세요. 브라우저 확인란은 운영자 확인이지 게스트 검사/승인이 아니며, 메타데이터 저장이나 Nova ACTIVE도 서비스 준비 완료 증거가 아닙니다. 기존 VM/볼륨의 암호를 바꾸거나 게스트를 설치·봉인하지 않습니다.
+
+사용자/admin properties 저장은 모든 프로젝트의 Glance 목록 캐시를 무효화해 다음 카탈로그·wizard 조회가 새 OS/계정/방식을 읽도록 합니다. SDK가 별도 필드로 분리한 ConfigDrive·machine type·Secure Boot·QGA도 상세 `properties`로 재투영합니다. Glance 버전 상대 경로로 PATCH하고 공급자 오류를 명시적으로 전파하므로 실패 응답을 성공한 저장으로 반환하지 않습니다. 저장 응답은 공급자의 새 상세 재조회 결과입니다.
+
+참고: [Nova ConfigDrive](https://docs.openstack.org/nova/latest/user/metadata.html), [UEFI](https://docs.openstack.org/nova/latest/admin/uefi.html), [Secure Boot](https://docs.openstack.org/nova/latest/admin/secure-boot.html), [emulated TPM](https://docs.openstack.org/nova/latest/admin/emulated-tpm.html), [Cloudbase-Init password plugin](https://cloudbase-init.readthedocs.io/en/latest/plugins.html#setting-password-main).
+
 
 ---
 

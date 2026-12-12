@@ -1,5 +1,6 @@
 vi.mock('$lib/api/client', () => ({
 	api: {
+		withExperience() { return this; },
 		get: vi.fn(async (path: string) => path.includes('/trash') ? [] : [{ name: 'alpha', count: 1, bytes: 1, content_type: 'text/plain', last_modified: '', etag: '' }, { name: 'beta', count: 1, bytes: 1, content_type: 'text/plain', last_modified: '', etag: '' }]),
 		post: vi.fn(async (path: string) => path.includes('bulk-delete') ? { deleted: ['alpha'], failed: [{ name: 'beta', error: 'blocked' }] } : {}),
 		delete: vi.fn(async () => {}),
@@ -14,6 +15,9 @@ import { describe, expect, it, vi } from 'vitest';
 import BucketCardGrid from '../BucketCardGrid.svelte';
 import ObjectTreeSelectionHarness from './ObjectTreeSelectionHarness.svelte';
 import type { SwiftContainer } from '$lib/types/objectStorage';
+import { tick } from 'svelte';
+import { api } from '$lib/api/client';
+import type { ObjectBrowserStore } from '$lib/stores/objectBrowser.svelte';
 
 const containers: SwiftContainer[] = [
 	{ name: 'alpha', count: 2, bytes: 1024 },
@@ -59,6 +63,7 @@ describe('Object bulk selection', () => {
 	it('derives object-tree select-all from visible rows and replaces hidden selections', async () => {
 		render(ObjectTreeSelectionHarness, { initialSelected: ['beta'], filterText: 'alpha' });
 
+		await screen.findByRole('checkbox', { name: 'alpha 선택' });
 		const selectAll = await screen.findByRole('checkbox', { name: '표시된 오브젝트 전체 선택' });
 		expect((selectAll as HTMLInputElement).checked).toBe(false);
 		expect((selectAll as HTMLInputElement).indeterminate).toBe(false);
@@ -67,5 +72,22 @@ describe('Object bulk selection', () => {
 		await fireEvent.click(selectAll.closest('label')!);
 		expect((selectAll as HTMLInputElement).checked).toBe(true);
 		expect(screen.getByTestId('selected-names').textContent).toBe('alpha');
+	});
+
+	it.each([{ values: ['beta'] }, { values: [] }])('clears selected bulk targets synchronously when applying facet $values', async ({ values }) => {
+		let store!: ObjectBrowserStore;
+		vi.mocked(api.post).mockClear();
+		render(ObjectTreeSelectionHarness, { onstore: value => { store = value; } });
+		const alpha = await screen.findByRole('checkbox', { name: 'alpha 선택' });
+		await fireEvent.click(alpha.closest('label')!);
+		expect(store.selected.has('alpha')).toBe(true);
+		store.view.setFilter('name', values);
+		expect(store.selectedCount).toBe(0);
+		await store.bulkDelete();
+		await store.openBulkMove();
+		await tick();
+		expect(screen.getByTestId('selected-names').textContent).toBe('');
+		expect(store.showBulkMove).toBe(false);
+		expect(api.post).not.toHaveBeenCalled();
 	});
 });

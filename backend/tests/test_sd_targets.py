@@ -8,9 +8,10 @@ _NODE_TARGET = {
     "targets": ["10.0.0.1:9100"],
     "labels": {
         "instance": "vm-1",
+        "instance_id": "vm-uuid-1",
         "project_id": "proj-1",
         "flavor": "m1.medium",
-        "gpu": "false",
+        "gpu_flavor": "false",
         "job": "node_exporter",
     },
 }
@@ -19,9 +20,10 @@ _GPU_NODE_TARGET = {
     "targets": ["10.0.1.1:9100"],
     "labels": {
         "instance": "gpu-vm",
+        "instance_id": "gpu-vm-uuid",
         "project_id": "proj-1",
         "flavor": "gpu.a100x1_80gb",
-        "gpu": "true",
+        "gpu_flavor": "true",
         "job": "node_exporter",
     },
 }
@@ -30,9 +32,10 @@ _GPU_DCGM_TARGET = {
     "targets": ["10.0.1.1:9400"],
     "labels": {
         "instance": "gpu-vm",
+        "instance_id": "gpu-vm-uuid",
         "project_id": "proj-1",
         "flavor": "gpu.a100x1_80gb",
-        "gpu": "true",
+        "gpu_flavor": "true",
         "job": "dcgm_exporter",
     },
 }
@@ -60,7 +63,7 @@ async def test_sd_targets_valid_token_returns_targets(client, mock_conn):
     assert data[0]["labels"]["instance"] == "vm-1"
     assert data[0]["labels"]["project_id"] == "proj-1"
     assert data[0]["labels"]["flavor"] == "m1.medium"
-    assert data[0]["labels"]["gpu"] == "false"
+    assert data[0]["labels"]["gpu_flavor"] == "false"
 
 
 @pytest.mark.asyncio
@@ -114,7 +117,8 @@ async def test_sd_targets_gpu_instance_produces_two_entries(client, mock_conn):
     targets_ports = {g["targets"][0].split(":")[1] for g in data}
     assert targets_ports == {"9100", "9400"}
     for lbl in [g["labels"] for g in data]:
-        assert lbl["gpu"] == "true"
+        assert lbl["instance_id"] == "gpu-vm-uuid"
+        assert lbl["gpu_flavor"] == "true"
 
 
 @pytest.mark.asyncio
@@ -172,3 +176,170 @@ async def test_collect_targets_uses_config_ports():
     ports = {g["targets"][0].split(":")[1] for g in result}
     assert "9200" in ports  # custom node_exporter_port
     assert "9500" in ports  # custom dcgm_exporter_port (GPU VM이므로)
+    assert {group["labels"]["instance_id"] for group in result} == {"vm-uuid"}
+
+
+_VM_ID = "11111111-2222-3333-4444-555555555555"
+_REGISTRATION_ENDPOINT = "/api/v1/sd/dcgm/register"
+_DCGM_BODY = 'DCGM_FI_DEV_GPU_UTIL{gpu="0"} 3\n'
+
+
+def _probe_with(handler):
+    """AsyncClient factory whose requests go to `handler` instead of the network."""
+    import httpx
+
+    real = httpx.AsyncClient
+    return lambda **kwargs: real(transport=httpx.MockTransport(handler), **kwargs)
+
+
+def _vm_group(instance_id: str, ip: str, job: str = "node_exporter", port: int = 9100) -> dict:
+    return {
+        "targets": [f"{ip}:{port}"],
+        "labels": {
+            "instance": "vm",
+            "instance_id": instance_id,
+            "project_id": "p",
+            "flavor": "f",
+            "gpu_flavor": "false",
+            "job": job,
+        },
+    }
+
+
+def test_merge_registered_adds_dcgm_group_from_nova_labels_only():
+    from app.api.common import sd_targets
+
+    fake_settings = MagicMock(dcgm_exporter_port=9400)
+    groups = [_vm_group(_VM_ID, "10.0.0.5"), _vm_group("other", "10.0.0.6")]
+    with patch("app.api.common.sd_targets.get_settings", return_value=fake_settings):
+        merged, stale = sd_targets._merge_registered(groups, {_VM_ID: 1})
+
+    added = [g for g in merged if g["labels"]["job"] == "dcgm_exporter"]
+    assert [g["targets"] for g in added] == [["10.0.0.5:9400"]]
+    assert added[0]["labels"]["instance_id"] == _VM_ID
+    assert added[0]["labels"]["registered"] == "true"
+    assert stale == set()
+
+
+def test_merge_registered_does_not_duplicate_flavor_based_dcgm_group():
+    from app.api.common import sd_targets
+
+    fake_settings = MagicMock(dcgm_exporter_port=9400)
+    groups = [_vm_group(_VM_ID, "10.0.0.5"), _vm_group(_VM_ID, "10.0.0.5", "dcgm_exporter", 9400)]
+    with patch("app.api.common.sd_targets.get_settings", return_value=fake_settings):
+        merged, _ = sd_targets._merge_registered(groups, {_VM_ID: 1})
+
+    assert len(merged) == 2
+
+
+def test_merge_registered_prunes_only_old_entries_missing_from_nova():
+    import time
+
+    from app.api.common import sd_targets
+
+    fake_settings = MagicMock(dcgm_exporter_port=9400)
+    now = int(time.time())
+    groups = [_vm_group("alive", "10.0.0.5")]
+    registered = {"gone-old": now - 3600, "gone-fresh": now - 30, "alive": now - 3600}
+    with patch("app.api.common.sd_targets.get_settings", return_value=fake_settings):
+        _, stale = sd_targets._merge_registered(groups, registered)
+        _, stale_when_nova_empty = sd_targets._merge_registered([], registered)
+
+    assert stale == {"gone-old"}
+    assert stale_when_nova_empty == set()
+
+
+@pytest.mark.asyncio
+async def test_register_validates_exporter_then_sd_serves_it(client, _fake_redis_global):
+    """등록은 서버가 확인한 exporter에만 성립하고 SD 응답에 즉시 반영된다. IP는 Nova 값이다."""
+    fake_settings = MagicMock(monitoring_sd_token="tok", dcgm_exporter_port=9400)
+    seen = []
+
+    def handler(request):
+        import httpx
+
+        seen.append(str(request.url))
+        return httpx.Response(200, text=_DCGM_BODY)
+
+    with (
+        patch("app.api.common.sd_targets.get_settings", return_value=fake_settings),
+        patch("app.api.common.sd_targets._lookup_registration_target", return_value=("ACTIVE", "10.0.0.5")),
+        patch("app.api.common.sd_targets.httpx.AsyncClient", side_effect=_probe_with(handler)),
+        patch("app.api.common.sd_targets._collect_targets", return_value=[_vm_group(_VM_ID, "10.0.0.5")]),
+    ):
+        registered = await client.post(_REGISTRATION_ENDPOINT, json={"instance_id": _VM_ID})
+        targets = await client.get("/api/v1/sd/prometheus/targets", headers={"Authorization": "Bearer tok"})
+
+    assert registered.status_code == 200
+    assert registered.json() == {"instance_id": _VM_ID, "target": "10.0.0.5:9400", "registered": True}
+    assert seen == ["http://10.0.0.5:9400/metrics"]
+    dcgm = [g for g in targets.json() if g["labels"]["job"] == "dcgm_exporter"]
+    assert [g["targets"] for g in dcgm] == [["10.0.0.5:9400"]]
+    assert dcgm[0]["labels"]["instance_id"] == _VM_ID
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lookup", "probe", "expected"),
+    [
+        (("", ""), "ok", 404),
+        (("SHUTOFF", "10.0.0.5"), "ok", 409),
+        (("ACTIVE", ""), "ok", 409),
+        (("ACTIVE", "10.0.0.5"), "no-gpu-sample", 502),
+        (("ACTIVE", "10.0.0.5"), "http-503", 502),
+        (("ACTIVE", "10.0.0.5"), "unreachable", 502),
+    ],
+)
+async def test_register_rejects_unverifiable_instances_without_writing(
+    client, _fake_redis_global, lookup, probe, expected
+):
+    import httpx
+
+    def handler(request):
+        if probe == "unreachable":
+            raise httpx.ConnectTimeout("timeout", request=request)
+        if probe == "http-503":
+            return httpx.Response(503, text=_DCGM_BODY)
+        return httpx.Response(200, text="node_cpu_seconds_total 1\n" if probe == "no-gpu-sample" else _DCGM_BODY)
+
+    fake_settings = MagicMock(monitoring_sd_token="tok", dcgm_exporter_port=9400)
+    with (
+        patch("app.api.common.sd_targets.get_settings", return_value=fake_settings),
+        patch("app.api.common.sd_targets._lookup_registration_target", return_value=lookup),
+        patch("app.api.common.sd_targets.httpx.AsyncClient", side_effect=_probe_with(handler)),
+    ):
+        resp = await client.post(_REGISTRATION_ENDPOINT, json={"instance_id": _VM_ID})
+
+    assert resp.status_code == expected
+    assert await _fake_redis_global.hgetall("afterglow:sd:dcgm:registered") == {}
+
+
+@pytest.mark.asyncio
+async def test_register_rejects_a_non_uuid_instance_id_before_any_lookup(client):
+    with patch("app.api.common.sd_targets._lookup_registration_target") as lookup:
+        resp = await client.post(_REGISTRATION_ENDPOINT, json={"instance_id": "http://169.254.169.254/"})
+
+    assert resp.status_code == 422
+    lookup.assert_not_called()
+
+
+def test_scrape_address_prefers_the_internal_ipv4_over_a_public_provider_address():
+    from app.api.common.sd_targets import _scrape_address
+
+    addresses = {
+        "public_provider": [{"OS-EXT-IPS:type": "fixed", "addr": "117.16.137.222"}],
+        "private_provider": [
+            {"OS-EXT-IPS:type": "fixed", "addr": "fd00::5"},
+            {"OS-EXT-IPS:type": "fixed", "addr": "172.30.101.13"},
+            {"OS-EXT-IPS:type": "floating", "addr": "10.9.9.9"},
+        ],
+    }
+    assert _scrape_address(addresses) == "172.30.101.13"
+
+
+def test_scrape_address_falls_back_to_a_public_ipv4_then_nothing():
+    from app.api.common.sd_targets import _scrape_address
+
+    assert _scrape_address({"public": [{"OS-EXT-IPS:type": "fixed", "addr": "117.16.137.233"}]}) == "117.16.137.233"
+    assert _scrape_address({"net": [{"OS-EXT-IPS:type": "floating", "addr": "117.16.137.9"}]}) == ""
+    assert _scrape_address(None) == ""

@@ -1,7 +1,12 @@
 import type { Handle } from '@sveltejs/kit';
+import { dev } from '$app/environment';
+import { createTrafficReporter, reporterConfig } from '$lib/server/trafficReporter';
 import { loadPublicSiteConfig } from '$lib/server/config';
 import type { PublicSiteConfig } from '$lib/types/siteConfig';
-import { LOCALE_COOKIE, resolveLocale } from '$lib/i18n/locales';
+import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE_SECONDS, isLocale, resolveLocale } from '$lib/i18n/locales';
+import { isDocsPath } from '$lib/docs/paths';
+import { docsLocaleFromUrl } from '$lib/docs/locales';
+import { lumenSourceLoginPath } from '$lib/utils/lumenSourceNavigation';
 import {
 	MOCKUP_COOKIE,
 	MOCKUP_QUERY_KEY,
@@ -12,8 +17,18 @@ import {
 	isMockupProfileId,
 } from '$lib/mockup/contracts';
 
+const impeccableLiveDev = dev ? ' http://localhost:8400' : '';
+
 // 인증 없이 접근 가능한 경로
-const PUBLIC_PATHS = ['/', '/login', '/auth/gitlab/callback', '/health'];
+const PUBLIC_PATHS = [
+	'/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/health', '/oauth/mcp/authorize',
+	'/install/lumen.sh', '/install/lumen.ps1',
+];
+// Token-bearing links; the token is the only authority and is checked by the API.
+const PUBLIC_PREFIXES = ['/invitations/', '/registrations/', '/recover/'];
+// Console-log popups need the client shell to request peer auth before SSR redirects.
+const CONSOLE_LOG_BOOTSTRAP_PATH = /^\/dashboard\/compute\/instances\/[^/]+\/console-log$/;
+
 
 // 정적 파일로 판단할 확장자 패턴
 const STATIC_EXT = /\.(js|css|svg|png|jpg|jpeg|ico|woff2?|ttf|eot|map|webp|gif)$/;
@@ -43,9 +58,14 @@ async function serveAppShell(
 		const home = await event.fetch('/');
 		if (!home.ok) return null;
 		const body = await home.text();
-		const headers = new Headers({ 'content-type': 'text/html; charset=utf-8' });
-		for (const [key, value] of Object.entries(securityHeaders)) headers.set(key, value);
-		return new Response(body, { status: 200, headers });
+		// The shell's CSP belongs to its HTML, not the original 404 response's nonce.
+		const headers = new Headers(home.headers);
+		headers.delete('content-length');
+		headers.delete('content-encoding');
+		headers.set('content-type', 'text/html; charset=utf-8');
+		const shell = new Response(body, { status: 200, headers });
+		applySecurityHeaders(shell, securityHeaders);
+		return shell;
 	} catch {
 		return null;
 	}
@@ -58,7 +78,7 @@ function buildConnectSrc(siteConfig: PublicSiteConfig): string {
 	const apiBase = siteConfig.runtime.api_base;
 	for (const raw of [apiBase, siteConfig.runtime.s3_base]) {
 		if (!raw) continue;
-		parts.add(raw);
+		addOrigin(parts, raw);
 	}
 	if (apiBase) {
 		try {
@@ -87,7 +107,7 @@ function addOrigin(parts: Set<string>, raw: string): void {
 }
 
 function buildImgSrc(siteConfig: PublicSiteConfig): string {
-	const parts = new Set(["'self'", 'data:', 'blob:']);
+	const parts = new Set(["'self'", 'data:', 'blob:', 'https://www.gravatar.com']);
 	for (const raw of [
 		siteConfig.runtime.api_base,
 		siteConfig.logo_path,
@@ -100,22 +120,33 @@ function buildImgSrc(siteConfig: PublicSiteConfig): string {
 	return [...parts].join(' ');
 }
 
-// frame-src에 Grafana/LibreChat/GitLab origin 추가 (iframe 임베드 허용).
-// GitLab은 LibreChat이 임베드된 프레임 안에서 GitLab OIDC 로그인으로 자체
-// 리다이렉트할 때 필요 — frame-src는 프레임의 최초 로드뿐 아니라 그 프레임의
-// 이후 내비게이션(리다이렉트)까지 통제하므로 목적지인 GitLab도 허용해야 한다.
+// frame-src에 Grafana/LibreChat origin 추가 (iframe 임베드 허용).
 function buildFrameSrc(siteConfig: PublicSiteConfig): string {
-	const parts = ["'self'"];
-	if (siteConfig.runtime.grafana_base) {
-		parts.push(siteConfig.runtime.grafana_base);
+	const parts = new Set(["'self'"]);
+	for (const raw of [siteConfig.runtime.grafana_base, siteConfig.runtime.librechat_base]) {
+		addOrigin(parts, raw);
 	}
-	if (siteConfig.runtime.librechat_base) {
-		parts.push(siteConfig.runtime.librechat_base);
+	return [...parts].join(' ');
+}
+
+// Keep SvelteKit's generated script nonce/hash while extending runtime resource origins.
+function applySecurityHeaders(response: Response, securityHeaders: Record<string, string>): void {
+	const generatedCsp = response.headers.get('Content-Security-Policy');
+	for (const [key, value] of Object.entries(securityHeaders)) response.headers.set(key, value);
+	if (!generatedCsp) return;
+	const directives = new Map<string, string>();
+	for (const policy of [securityHeaders['Content-Security-Policy'], generatedCsp]) {
+		for (const directive of policy.split(';')) {
+			const value = directive.trim();
+			if (value) directives.set(value.split(/\s+/, 1)[0], value);
+		}
 	}
-	if (siteConfig.runtime.gitlab_base) {
-		parts.push(siteConfig.runtime.gitlab_base);
+	for (const directive of securityHeaders['Content-Security-Policy'].split(';')) {
+		const value = directive.trim();
+		const name = value.split(/\s+/, 1)[0];
+		if (['connect-src', 'img-src', 'frame-src'].includes(name)) directives.set(name, value);
 	}
-	return parts.join(' ');
+	response.headers.set('Content-Security-Policy', [...directives.values()].join('; '));
 }
 
 // 모든 응답에 추가할 보안 헤더
@@ -124,34 +155,54 @@ function buildSecurityHeaders(siteConfig: PublicSiteConfig): Record<string, stri
 		'X-Frame-Options': 'DENY',
 		'X-Content-Type-Options': 'nosniff',
 		'Referrer-Policy': 'strict-origin-when-cross-origin',
-		'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+		'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
 		'X-XSS-Protection': '0',
 		'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
-		// SvelteKit은 인라인 스타일/스크립트를 사용하므로 unsafe-inline 허용
+		// Inline styles support Svelte transitions; scripts require SvelteKit-generated nonces/hashes.
 		'Content-Security-Policy':
 			`default-src 'self'; ` +
-			`script-src 'self' 'unsafe-inline'; ` +
+			`script-src 'self'${impeccableLiveDev}; ` +
 			`style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; ` +
 			`img-src ${buildImgSrc(siteConfig)}; ` +
 			// Audio Studio plays only browser-created object URLs (authenticated downloads, local files); no remote media.
 			`media-src 'self' blob:; ` +
-			`connect-src ${buildConnectSrc(siteConfig)}; ` +
-			`font-src 'self' https://fonts.gstatic.com; ` +
+			`connect-src ${buildConnectSrc(siteConfig)}${impeccableLiveDev}; ` +
+			// KaTeX's CSS inlines its small woff2 files as data: URIs; fonts cannot execute code.
+			`font-src 'self' data: https://fonts.gstatic.com; ` +
 			`frame-src ${buildFrameSrc(siteConfig)}; ` +
 			`frame-ancestors 'none'`,
 	};
 }
 
-export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
+const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 	const siteConfig = loadPublicSiteConfig();
 	const securityHeaders = buildSecurityHeaders(siteConfig);
 	event.locals.siteConfig = siteConfig;
-	// 언어 선택은 쿠키로만 결정한다(기본 한국어). 첫 SSR HTML과 <html lang>이 같은 언어를 쓴다.
-	const locale = resolveLocale(event.cookies.get(LOCALE_COOKIE));
+	const preference = resolveLocale(event.cookies.get(LOCALE_COOKIE));
+	const isDocumentation = isDocsPath(event.url.pathname);
+	const locale = isDocumentation ? docsLocaleFromUrl(event.url, preference) : preference;
+	// Full document requests also support language selection without JavaScript.
+	// Data requests may be preloads: persist them only when the client renders the navigation.
+	if (isDocumentation && isLocale(event.url.searchParams.get('lang')) && !event.isDataRequest) {
+		event.cookies.set(LOCALE_COOKIE, locale, {
+			path: '/',
+			maxAge: LOCALE_COOKIE_MAX_AGE_SECONDS,
+			sameSite: 'lax',
+			httpOnly: false,
+			secure: event.url.protocol === 'https:',
+		});
+	}
 	event.locals.locale = locale;
 	const resolve = (target: typeof event) =>
 		resolveEvent(target, { transformPageChunk: ({ html }) => html.replace('%afterglow.lang%', locale) });
 	const path = event.url.pathname;
+	// One-use codes and onboarding tokens travel in these URLs; never leak them via Referer.
+	if (
+		path === '/oauth/mcp/authorize'
+		|| path === '/auth/callback'
+		|| path === '/signup' || path === '/recover'
+		|| PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix))
+	) securityHeaders['Referrer-Policy'] = 'no-referrer';
 
 	const requestedMockup = event.url.searchParams.get(MOCKUP_QUERY_KEY);
 	let mockup = inactiveMockupSession();
@@ -173,30 +224,28 @@ export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 		});
 	}
 
-	// 공개 경로, 정적 리소스, SvelteKit 내부 경로는 통과
 	if (
 		PUBLIC_PATHS.includes(path) ||
+		PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix) && path.length > prefix.length) ||
+		CONSOLE_LOG_BOOTSTRAP_PATH.test(path) ||
+		isDocsPath(path) ||
 		path.startsWith('/_app/') ||
 		path.startsWith('/favicon') ||
 		path.startsWith('/logo') ||
 		STATIC_EXT.test(path)
 	) {
 		const response = await resolve(event);
-		for (const [key, value] of Object.entries(securityHeaders)) {
-			response.headers.set(key, value);
-		}
+		applySecurityHeaders(response, securityHeaders);
 		return response;
 	}
 
-	// 서버 사이드에서는 localStorage에 접근할 수 없으므로,
+	// 서버 사이드에서는 tab sessionStorage에 접근할 수 없으므로,
 	// 클라이언트의 auth.ts에서 설정한 마커 쿠키로 로그인 여부를 판단.
 	// (토큰 자체는 쿠키에 없으므로 쿠키 탈취 시 실제 API 호출은 불가)
 	if (mockup.profile) {
 		if (isMockupPathAllowed(mockup.profile, path)) {
 			const response = await resolve(event);
-			for (const [key, value] of Object.entries(securityHeaders)) {
-				response.headers.set(key, value);
-			}
+			applySecurityHeaders(response, securityHeaders);
 			return response;
 		}
 		return new Response(null, {
@@ -209,7 +258,7 @@ export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 	if (!sessionCookie) {
 		return new Response(null, {
 			status: 302,
-			headers: { Location: '/login' },
+			headers: { Location: lumenSourceLoginPath(path) },
 		});
 	}
 
@@ -217,15 +266,18 @@ export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 
 	// SPA 폴백: 로그인 상태에서 문서 내비게이션이 404면 앱 셸(홈 SSR)을 200으로 내려
 	// 클라이언트 라우터가 요청 경로를 렌더하게 한다(요청 URL 유지, 리다이렉트 아님).
-	// SSR 시점엔 localStorage 토큰·클라 전용 데이터가 없어 유효 라우트도 404로 끝날 수 있으나,
+	// SSR 시점엔 sessionStorage 토큰·클라 전용 데이터가 없어 유효 라우트도 404로 끝날 수 있으나,
 	// 클라이언트에서는 정상 렌더되므로 딥링크·새로고침이 동작한다.
 	if (shouldSpaFallback(event, response)) {
 		const shell = await serveAppShell(event, securityHeaders);
 		if (shell) return shell;
 	}
 
-	for (const [key, value] of Object.entries(securityHeaders)) {
-		response.headers.set(key, value);
-	}
+	applySecurityHeaders(response, securityHeaders);
 	return response;
 };
+
+// Outer reporter observes every security-hook exit; transformPageChunk stays on the real resolve.
+const trafficHandle = createTrafficReporter(reporterConfig(process.env));
+export const handle: Handle = ({ event, resolve }) =>
+	trafficHandle({ event, resolve: (inner) => securityHandle({ event: inner, resolve }) });

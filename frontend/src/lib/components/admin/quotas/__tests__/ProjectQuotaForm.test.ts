@@ -1,7 +1,21 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Quotas } from '$lib/types/quotas';
 import ProjectQuotaForm from '../ProjectQuotaForm.svelte';
+import { t } from '$lib/i18n/ns/admin-identity';
+
+const media = vi.hoisted(() => {
+  const events = new EventTarget();
+  const query = {
+    matches: true, media: '(min-width: 1024px)', onchange: null,
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    dispatchEvent: events.dispatchEvent.bind(events),
+    addListener: () => undefined, removeListener: () => undefined,
+  };
+  vi.stubGlobal('matchMedia', () => query);
+  return query;
+});
 
 const sampleQuotas: Quotas = {
 	compute: {
@@ -46,6 +60,8 @@ const unusedSave = async () => ({ success: false });
 describe('ProjectQuotaForm', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
 	});
 
 	it('renders compute, volume, network, and file storage sections with actual in_use and limits', () => {
@@ -79,6 +95,16 @@ describe('ProjectQuotaForm', () => {
 
 		const manilaSharesInput = screen.getByTestId('quota-file_storage-shares') as HTMLInputElement;
 		expect(manilaSharesInput.value).toBe('5');
+	});
+
+	it('keeps enabled field help readable inside an embedded quota section', () => {
+		render(ProjectQuotaForm, { quotas: sampleQuotas, projectId: 'proj-123', onSaveSection: unusedSave });
+		const section = screen.getByTestId('quota-section-compute');
+		expect(section.querySelector('.responsive-table-embedded')).not.toBeNull();
+		const help = within(section).getByText(t('quotaForm.compute.instances.help'));
+		expect(help.classList.contains('text-ink-2')).toBe(true);
+		expect(help.classList.contains('text-ink-3')).toBe(false);
+		expect((screen.getByTestId('quota-compute-instances') as HTMLInputElement).disabled).toBe(false);
 	});
 
 	it('displays unlimited badge when limit is -1', () => {
@@ -351,4 +377,22 @@ describe('ProjectQuotaForm', () => {
 		expect(screen.getByText(/CPU 코어: -1\(무제한\) 또는 0 이상의 정수를 입력해주세요/)).not.toBeNull();
 		expect(onSaveSection).not.toHaveBeenCalled();
 	});
+  it('preserves unsaved limits and save controls across tablet and desktop transitions', async () => {
+    const onSaveSection = vi.fn().mockResolvedValue({ success: true });
+    render(ProjectQuotaForm, { quotas: sampleQuotas, projectId: 'proj-123', onSaveSection });
+    await fireEvent.input(screen.getByTestId('quota-compute-cores'), { target: { value: '31' } });
+    media.matches = false; media.dispatchEvent(new Event('change'));
+    await waitFor(() => expect(screen.getByTestId('quota-compute-cores').closest('article')).not.toBeNull());
+    expect(screen.getByTestId('quota-compute-cores').closest('.responsive-table-embedded')).not.toBeNull();
+    expect((screen.getByTestId('quota-compute-cores') as HTMLInputElement).value).toBe('31');
+    expect(onSaveSection).not.toHaveBeenCalled();
+    media.matches = true; media.dispatchEvent(new Event('change'));
+    await waitFor(() => expect(screen.getByTestId('quota-compute-cores').closest('article')).toBeNull());
+    expect((screen.getByTestId('quota-compute-cores') as HTMLInputElement).value).toBe('31');
+    media.matches = false; media.dispatchEvent(new Event('change'));
+    await waitFor(() => expect(screen.getByTestId('quota-compute-cores').closest('article')).not.toBeNull());
+    await fireEvent.click(screen.getByTestId('save-compute-btn'));
+    expect(onSaveSection).toHaveBeenCalledTimes(1);
+    expect(onSaveSection).toHaveBeenCalledWith('compute', { cores: 31 });
+  });
 });

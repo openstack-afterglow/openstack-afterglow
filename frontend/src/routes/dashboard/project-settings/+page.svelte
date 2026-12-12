@@ -1,11 +1,13 @@
 <script lang="ts">
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ProjectsSection from '$lib/components/account/ProjectsSection.svelte';
 	import ProjectSettingsSection from '$lib/components/account/ProjectSettingsSection.svelte';
+	import PersonalProjectLabelSection from '$lib/components/account/PersonalProjectLabelSection.svelte';
 </script>
 
-<div class="p-4 md:p-6 max-w-5xl">
+<PageShell>
 	<div class="flex items-center gap-3 mb-4">
 		<a
 			href="/dashboard"
@@ -18,7 +20,8 @@
 
 	<PageHeader breadcrumb="" title={t('projectSettings.title')} />
 	<div class="grid grid-cols-1 gap-4">
+		<PersonalProjectLabelSection />
 		<ProjectsSection />
 		<ProjectSettingsSection />
 	</div>
-</div>
+</PageShell>

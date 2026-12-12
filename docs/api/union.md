@@ -14,22 +14,24 @@ nav_order: 30
 > - 관리자 백필·전체 조회 → **`/api/v1/admin/palimpsest/...`**
 > - 도메인 정의와 digest 규칙 → **[`docs/palimpsest.md`](../palimpsest.md)**
 >
-> `/api/v1/admin/libraries` 와 `/api/v1/libraries/squashfs` 절은 **현행 유효**하다
-> (Palimpsest 코어인 squashfs 파이프라인).
+> `/api/v1/admin/libraries`의 관리자 build/import/consume 경로는 유지합니다. 지원하지 않던 일반 사용자 `/api/v1/libraries/squashfs` 조회·consume 경로와 VM wizard 옵션은 제거했습니다. 파일 스토리지 관리에 쓰이는 별도 `/api/v1/libraries` 카탈로그는 유지합니다.
 
-> 태그: `admin-libraries`, `squashfs-libraries`
-> 기본 경로: `/api/v1/admin/libraries`, `/api/v1/libraries/squashfs`
+> 태그: `admin-libraries`
+> 기본 경로: `/api/v1/admin/libraries`
 > 인증: `Authorization: Bearer <access_token>` · `X-Project-Id`(선택, rescope용)
 
-Afterglow의 플래그십 기능인 **레이어 기반 환경 플랫폼** API입니다. 도커 이미지처럼 패키지·툴체인 단위 레이어를 중앙(CephFS)에 저장하고, VM 부팅 시 base 디스크 위에 OverlayFS로 합성하여 사용합니다. 컨테이너가 아니라 VM 내부에서 직접 마운트하는 방식이며, 저장소 공유는 Manila(CephFS/NFS) share로 이뤄집니다.
+관리자 레이어 API는 봉인된 SquashFS를 VM의 OverlayFS lower로 소비한다. 빌드/봉인은 Manila NFS share를 유지하며 소비는 기본 NFS 또는 명시적인 protected Glance RBD source와 VM별 readonly Cinder volume을 사용한다. 실제 provider·membership·quota·RO 준비 조건을 통과하지 못한 block 요청을 NFS로 대체하지 않는다.
+
+### 현재 catalog·사용자 환경 경로 (2026-10-25 source)
+
+새 `/api/v1/admin/palimpsest/catalog` 목록·상세는 managed SQL와 native Hub를 명시적으로 분리하고 기록된 생성 출처·부모/자식·묶음 참조를 side-effect-free로 반환한다. `/api/v1/palimpsest/catalog/assets`는 native visible bundle, `/environments`는 공개·봉인된 관리형 환경, `/api/v1/palimpsest/packages?q=`는 현재 프로젝트의 이름·태그 서버 검색이다. 사용자 생성은 새 `/catalog/environments/{id}/consume`의 revision-bound caller-project 경로이며 위의 관리자-only `/admin/libraries/consume`를 재사용해 권한을 확장하지 않는다. 작업 추적/명시적 자원 정리는 `GET/DELETE /catalog/environments/consumes/{id}`다. 요청·응답·권한·paging·local CLI 선행 조건은 [현재 계약](../palimpsest.md#46a-이름-기반-에셋-탐색과-관리자-계보-2026-10-25-source)을 따른다. 기존 일반 wizard squashfs 경로는 계속 제거 상태다.
 
 이 API는 **경로 접두사가 다른 두 서브시스템**으로 구성됩니다. 두 시스템은 데이터 모델이 다르므로 혼동하지 않도록 주의합니다.
 
 | 서브시스템 | 접두사 | 소스 | 레이어 식별자 | 저장소 | 설명 |
 |------------|--------|------|----------------|--------|------|
 | **Union 레이어** | `/api/v1/union` | `union/layers.py` | `sha256:<64hex>` (content-addressable) | CephFS + OverlayFS | `union.md` 설계 문서 구현. seal/fork/snapshot, single-parent 상속, 템플릿. |
-| **squashfs 라이브러리 (관리자)** | `/api/v1/admin/libraries` | `union/layer_ops.py` | 정수 artifact ID | squashfs NFS share | 빌드/소비 파이프라인. `kind` 계약(uv→python→pip), 프로필, 공개 설정. **전 엔드포인트 관리자 전용.** |
-| **공개 squashfs 카탈로그** | `/api/v1/libraries/squashfs` | `union/layer_public.py` | 정수 artifact ID | squashfs NFS share | 봉인·공개된 artifact/프로필을 일반 사용자가 조회·소비. |
+| **squashfs 라이브러리 (관리자)** | `/api/v1/admin/libraries` | `union/layer_ops.py`, `union/layer_block_sources.py` | 정수 artifact ID | Manila NFS 및 선택적 RBD Glance/Cinder | 봉인·정확한 import 계보·명시적 transport와 내구성 소비/회수. **전 엔드포인트 관리자 전용.** |
 
 > **주의:** `sha256` content-addressable 모델(Union 레이어)과 정수 artifact 모델(squashfs 라이브러리)은 별개입니다. `POST /api/v1/admin/libraries/build`가 만드는 artifact는 sha256 content-addressable 레이어가 아닙니다.
 
@@ -41,7 +43,6 @@ Afterglow의 플래그십 기능인 **레이어 기반 환경 플랫폼** API입
 2. [엔드포인트 목록](#엔드포인트-목록)
 3. [상세 — Union 레이어 (`/api/v1/union`)](#상세--union-레이어-apiv1union)
 4. [상세 — squashfs 라이브러리 (`/api/v1/admin/libraries`)](#상세--squashfs-라이브러리-apiv1adminlibraries)
-5. [상세 — 공개 squashfs 카탈로그 (`/api/v1/libraries/squashfs`)](#상세--공개-squashfs-카탈로그-apiv1librariessquashfs)
 
 ---
 
@@ -126,6 +127,8 @@ stateDiagram-v2
 
 관리자 UI(`/admin/libraries`)의 **새 빌드/VM 생성은 Dockerfile 작업** 한곳에서 시작한다. URL·파일·직접 작성은 inline 경로를, 커밋 SHA로 고정한 GitHub context는 `/imports/dockerfile`을 사용한다. 기존 `/build`, `/consume`, `/profiles` API는 이미 만들어진 artifact/공개 프로필과 외부 호출자를 위해 남아 있지만 별도 관리자 생성 폼은 없다. 과거 build/artifact/profile/consume 기록은 계속 조회·공개 설정·삭제할 수 있다.
 
+화면은 기본 레이어 탐색과 `catalog/studio/profiles/artifacts/builds/instances` URL 탭으로 분리한다. Studio는 실제 active Glance UUID 또는 검증된 봉인 profile leaf/digest를 기존 FROM/lint 계약으로 확정하거나 사용자가 기존 Dockerfile을 명시적으로 입력한 뒤 열린다. 새로운 backend 입력 필드·fallback base·권한 우회는 없다. 기반을 바꿀 때 기존 Dockerfile 본문을 보존하며 실제 잘못된 FROM은 계속 lint 오류다. 새 탭 구조는 위 API의 불변 artifact/import 계보와 정리 정책을 변경하지 않는다.
+
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | `GET` | `/api/v1/admin/libraries/base-images` | 빌더/소비 VM 부팅용 Ubuntu Glance 이미지 목록 |
@@ -136,9 +139,11 @@ stateDiagram-v2
 | `GET` | `/api/v1/admin/libraries/builds` | 빌드 목록 (최대 50) |
 | `GET` | `/api/v1/admin/libraries/builds/{build_id}` | 빌드 상세 + 라이브 VM 상태·콘솔 |
 | `POST` | `/api/v1/admin/libraries/builds/{build_id}/cancel` | 진행 중 빌드 취소 |
-| `POST` | `/api/v1/admin/libraries/consume` | 소비 인스턴스 생성 |
+| `POST` | `/api/v1/admin/libraries/consume` | NFS 기본 또는 명시적 block; completed import의 정확한 IDs로 소비 |
 | `GET` | `/api/v1/admin/libraries/consumes` | 소비 인스턴스 목록 |
 | `GET` | `/api/v1/admin/libraries/consumes/{consume_id}` | 소비 인스턴스 상세 + 라이브 Nova 상태 |
+| `DELETE` | `/api/v1/admin/libraries/consumes/{consume_id}` | block 전용 durable cleanup, managed Manila/FIP 선행 회수 |
+| `PUT`, `GET` | `/api/v1/admin/libraries/artifacts/{artifact_id}/block-source` | exact sealed-byte RBD source 게시/내구성 상태 |
 | `GET` | `/api/v1/admin/libraries/artifacts` | 빌드된 artifact 목록 (lineage/삭제 메타 포함) |
 | `GET` | `/api/v1/admin/libraries/artifacts/{artifact_id}/delete-preview` | artifact 삭제 가능 여부/차단 사유 |
 | `PATCH` | `/api/v1/admin/libraries/artifacts/{artifact_id}/publication` | artifact 공개/비공개 설정 |
@@ -154,15 +159,23 @@ stateDiagram-v2
 Dockerfile import 응답·상세의 `artifact_ids`는 `dockerfile-root`에서 마지막 delta까지 root→child 순서다. 선택적 `consumer`로 생성된 consume 레코드도 같은 순서를 유지해 부모 링크·봉인을 검사한다. 소비 VM의 NFS manifest에 기록할 때만 child→root OverlayFS 순서로 뒤집는다.
 작업 응답의 `dockerfile_digest`는 생성 당시 Dockerfile의 SHA-256이며, 이전 임포트 기록에는 `null`이다. 관리자 작업 상세는 digest가 있는 완료 작업에만 artifact 소비 버튼을 제공하고, 이전 기록은 읽기 전용으로 남긴다. 서버는 버튼의 표시 여부에 의존하지 않고 요청 시 실제 첫 artifact의 `dockerfile-root` 종류와 전체 봉인된 계보를 다시 확인한다.
 
-### 공개 squashfs 카탈로그 (`/api/v1/libraries/squashfs`)
-
-| 메서드 | 경로 | 설명 |
-|--------|------|------|
-| `GET` | `/api/v1/libraries/squashfs/artifacts` | 공개·봉인된 artifact 목록 |
-| `GET` | `/api/v1/libraries/squashfs/profiles` | 공개된 프로필 목록 |
-| `POST` | `/api/v1/libraries/squashfs/consume` | 공개 artifact/프로필로 VM 소비 인스턴스 생성 |
-
 ---
+
+## Hub 아티팩트 조회 BFF (현행)
+
+`/palimpsest/packages`의 Hub 탭은 아래 `/api/v1/palimpsest/hub` 경로를 사용한다. Browser `Authorization: Bearer <access JWT>`와 선택 `X-Project-Id`는 서버의 현재 membership/service 권한을 통과해야 한다. Native package key·Keystone token을 browser 자격 대신 넣지 않는다.
+
+| 메서드·suffix | 계약 |
+|---|---|
+| `GET /me` | 현재 user/project·roles·verified system-admin flag와 inventory/download/upload/delete/build capability. 현재 service/system 권한 필요, `private, no-store` |
+| `GET /layers` | exact name·digest prefix·kind·arch·disk format 및 offset/limit 검색. 현재 UI는50+1 lookahead이고 전체 count가 아님 |
+| `GET /layers/{sha256:digest}` | 정확한 artifact metadata·JSON·ancestor summary·chain_complete |
+| `GET /layers/{sha256:digest}/ancestors` | Hub가 제공한 ancestor chain |
+| `GET /layers/{sha256:digest}/blob` | 인증된 blob stream. UI는64MiB·metadata/길이/SHA-256 검증 뒤 저장 |
+| `GET /builds` | 현재 호출자의 최근 build 관측, UI 최대20개. Build capability 별도 필요 |
+| `GET /image-exports` | 최근 export 상태·제공된 progress/error/timestamp, UI 최대20개 |
+
+성공 빈 목록은 건강 상태가 아니며403·dependency 장애·미측정 값을0으로 치환하지 않는다. Shared/public artifact는 다른 project 소유라는 이유로 숨기지 않는다. `/me` 추가는 native `/projects/*`, `/auth/me`, key/cache control을 browser catch-all에 개방하지 않는다. 네이티브 패키지의 원본 subject·namespace·owner 검사와 별도 `/api/v1/palimpsest/packages`, `/api/v1/palimpsest/package-keys` 계약은 [도메인 문서](../palimpsest.md#46-프로젝트-패키지와-내-접근-키-palimpsestpackages)를 따른다.
 
 ## 상세 — Union 레이어 (`/api/v1/union`)
 
@@ -570,13 +583,13 @@ squashfs 레이어 빌드를 시작합니다(백그라운드 태스크). 레이�
 
 ### POST /api/v1/admin/libraries/builds/{build_id}/cancel
 
-진행 중인 빌드를 취소합니다.
+진행 중인 빌드를 취소합니다. SQL 상태는 즉시 `cancelled`가 되어 실행 owner의 다음 mutation을 막지만 `completed_at`은 비어 있습니다. 배정된 build worker가 journal된 정확한 transient 리소스(늦게 접수된 CREATE 포함)를 정리하고 새 CREATE 없이 `completed_at`을 기록합니다. 따라서 `200`은 정리 완료를 뜻하지 않습니다.
 
 **응답 (200 OK)**: 취소 결과 · **오류**: `404`(빌드 없음), `409`(터미널 상태 등 취소 불가)
 
 ### POST /api/v1/admin/libraries/consume
 
-레이어 소비 인스턴스를 생성합니다. `layer-store-ro` NFS share를 RO 마운트하고 squashfs + OverlayFS를 활성화한 VM을 만듭니다.
+`profile_name` 또는 completed `import_id`의 봉인된 계보를 소비한다. NFS가 기본이며 `transport="block"`이면 미리 게시된 RBD raw/bare 원본을 검증하고 VM별 kernel-readonly lower와 별도 writable upper를 사용한다. 파일 staging/loop/NFS fallback은 없다.
 
 | 파라미터 | 위치 | 타입 | 필수 | 기본값 | 설명 |
 |----------|------|------|------|--------|------|
@@ -589,12 +602,23 @@ squashfs 레이어 빌드를 시작합니다(백그라운드 태스크). 레이�
 | `key_name` | body | string \| null | 아니오 | `null` | 키페어 이름 (≤255자, 개행·탭 불가) |
 | `ssh_public_key` | body | string \| null | 아니오 | `null` | SSH 공개키 (형식 검증) |
 | `ssh_username` | body | string \| null | 아니오 | `null` | SSH 사용자명. `root` 금지 |
+| `transport` | body | `"nfs"` \| `"block"` | 아니오 | `"nfs"` | 명시적 null/다른 값 거부; block source 사전 게시 필요 |
+| `expected_project_id` | body | string \| null | 아니오 | `null` | 실제 SDK·snapshot 자원 owner assertion; 다른 scope로 대체하지 않음 |
 
 **파라미터 의존성**: `profile_name`과 `import_id` 중 정확히 하나를 지정합니다. `import_id`는 완료된 작업의 봉인된 root→delta artifact IDs를 그대로 사용하며 이름이 같은 프로필의 최신 artifact를 재조회하지 않습니다. `ssh_username`은 `key_name` 또는 `ssh_public_key`와 함께 지정해야 합니다.
 
 **응답 (200 OK)**: `{ "consume_id": <int>, "server_id": "<uuid>", "status": "active", "ready": true }` (guest root와 SSH 준비 확인 후)
 
 **오류 응답**: `422` — 선택자 형식/조합 오류. `400` — 작업 미완료·봉인/계보 불일치 또는 키페어 공개키 조회 실패 등.
+
+Block의 provider/create 실패는502 응답에 내구성 `consume_id`와 cleanup 상태를 남길 수 있다. 응답 유실을 새 CREATE로 자동 재시도하지 말고 기존 상세/DELETE로 발견·회수 상태를 확인한다. 즉시 Dockerfile import의 `consumer.transport="block"`은 관리자 인가 뒤 planner 전에422, 일반 사용자는403이며 봉인 후 exact `import_id`를 사용한다.
+
+### PUT/GET artifact block-source · DELETE block consume
+
+`PUT /api/v1/admin/libraries/artifacts/{artifact_id}/block-source`는 `store_id` query(실제 RBD store) 및 반복 `member_project_id` query와 raw `.sqsh` body를 받는다. Sealed 길이·SHA256·magic이 provider/DB 변경보다 먼저 일치해야 한다. Owner/store/member/blob/chain/size와 durable Glance/upload UUID를 유지해 `pending → ready`로 회수하며 Glance member의 실제 acceptance는 본인이 수행한다. GET은 `{ "block_source": <source 또는 null> }`이다. 기존 source reservation이 있으면 일반 artifact DELETE는409이고 공유 원본은 consumer cleanup으로 지우지 않는다.
+
+`DELETE /api/v1/admin/libraries/consumes/{consume_id}`는 block ledger의 실제 project/run/resource identity를 fence한다. 정확한 managed Manila grant denial과 bound owned FIP 삭제/404 확인을 먼저 완료하며 pending/error이면 VM·tracking을 유지한다. Nova→volume→port 회수의 unknown outcome은 내구성 pending이다. 인증 callback 없는 자동 cleanup은 tracked grants를 버리지 않는다. 상세의 `transport`, `run_id`, `resources`, `cleanup_state`는 진단/회수 상태이지 자격 부여가 아니다. [상세 계약](../palimpsest.md#cinderrbd-block-소비)과 [증거 한계](../testing.md)를 따른다.
+
 
 ### GET /api/v1/admin/libraries/consumes · GET /api/v1/admin/libraries/consumes/{consume_id}
 
@@ -644,52 +668,3 @@ squashfs 레이어 빌드를 시작합니다(백그라운드 태스크). 레이�
 | `GET /imports` · `GET /imports/{id}` | 임포트 작업 목록/상세 |
 
 ---
-
-## 상세 — 공개 squashfs 카탈로그 (`/api/v1/libraries/squashfs`)
-
-일반 사용자(`get_token_info`, 관리자 아님도 가능)가 **공개·봉인된** artifact/프로필을 조회하고 소비 인스턴스를 만듭니다.
-
-### GET /api/v1/libraries/squashfs/artifacts
-
-공개(`is_published`)이면서 봉인(`is_sealed`)된 artifact 목록을 반환합니다. base image가 해석되지 않는 artifact는 제외됩니다.
-
-**응답 (200 OK)**: artifact 배열 (`id`, `name`, `kind`, `python_version`, `pip_packages`, `apt_packages`, `ubuntu_base`, `base_image_*`, `parent_id`, `created_at`)
-
-**오류 응답**: `503 Service Unavailable` — DB 미초기화
-
-### GET /api/v1/libraries/squashfs/profiles
-
-공개된 프로필 목록을 반환합니다. 각 프로필의 레이어가 모두 공개·봉인이고 단일 base로 해석될 때만 포함됩니다.
-
-**응답 (200 OK)**: 프로필 배열 (`id`, `name`, `layers`, `artifacts`, `base_image`, `created_at`, `updated_at`)
-
-### POST /api/v1/libraries/squashfs/consume
-
-공개 artifact 또는 공개 프로필로 소비 인스턴스를 생성합니다. 프로젝트 스코프(`project_id`)가 필요합니다.
-
-| 파라미터 | 위치 | 타입 | 필수 | 기본값 | 설명 |
-|----------|------|------|------|--------|------|
-| `profile_name` | body | string \| null | 조건부 | `null` | 공개 프로필 이름 |
-| `artifact_ids` | body | array[integer] \| null | 조건부 | `null` | 공개 artifact ID 목록 (양수, 중복 제거) |
-| `flavor_id` | body | string | 예 | — | Nova 플레이버 |
-| `server_name` | body | string \| null | 아니오 | `null` | 정규화된 인스턴스 이름 |
-| `image_id` | body | string \| null | 아니오 | `null` | base 이미지 UUID |
-| `network_id` | body | string \| null | 아니오 | `null` | 네트워크 UUID |
-| `key_name` | body | string \| null | 아니오 | `null` | 키페어 이름 |
-| `ssh_public_key` | body | string \| null | 아니오 | `null` | SSH 공개키 |
-| `ssh_username` | body | string \| null | 아니오 | `null` | SSH 사용자명. `root` 금지 |
-
-**파라미터 의존성**
-- `profile_name`과 `artifact_ids` 중 **정확히 하나**만 지정해야 합니다.
-- `artifact_ids` 지정 시 부모 체인을 자동 해석하며, 단일 parent chain·단일 base·모든 조상 공개·봉인이어야 합니다.
-- `ssh_username`은 `key_name` 또는 `ssh_public_key`와 함께 지정해야 합니다.
-
-**응답 (200 OK)**: `{ "consume_id": <int>, "server_id": "<uuid>", "status": "active" }`
-
-**오류 응답**
-- `401 Unauthorized` — 프로젝트 스코프 없음
-- `400 Bad Request` — base image 불일치, lineage 위반, 키페어 조회 실패 등
-- `404 Not Found` — 공개 프로필/artifact 없음
-- `409 Conflict` — parent chain 사이클, 이름 중복 모호
-- `500 Internal Server Error` — 소비 생성 실패
-- `503 Service Unavailable` — DB 미초기화

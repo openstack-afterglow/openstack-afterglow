@@ -1,6 +1,5 @@
 """관리자 엔드포인트 필터 파라미터 단위 테스트 (volumes, instances, topology)."""
 
-import re
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -18,6 +17,8 @@ def _make_volume(vid="v1", name="test-vol", status="available", project_id="proj
     v.size = 10
     v.project_id = project_id
     v.created_at = "2026-01-01T00:00:00Z"
+    v.volume_type = ""
+    v.attachments = []
     return v
 
 
@@ -27,6 +28,9 @@ def _iter_sdk_volumes(statuses):
         volume = MagicMock()
         volume.id = f"vol-{index}"
         volume.status = status
+        volume.size = 10
+        volume.project_id = "project"
+        volume.attachments = []
         yield volume
 
 
@@ -40,56 +44,55 @@ async def test_volume_status_summary_counts_all_project_sdk_iterator(admin_clien
     resp = await admin_client.get("/api/v1/admin/volumes/status-summary")
 
     assert resp.status_code == 200
-    assert resp.json() == {
-        "total": 29,
-        "statuses": [
-            {"status": "available", "count": 26},
-            {"status": "error", "count": 1},
-            {"status": "in-use", "count": 1},
-            {"status": "unknown", "count": 1},
-        ],
-    }
+    assert resp.json()["total"] == 29
+    assert resp.json()["total_gb"] == 290
+    assert resp.json()["statuses"] == [
+        {"status": "available", "count": 26},
+        {"status": "error", "count": 1},
+        {"status": "in-use", "count": 1},
+        {"status": "unknown", "count": 1},
+    ]
     mock_conn.block_storage.volumes.assert_called_once_with(details=True, all_projects=True)
     mock_conn.session.get.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_all_volumes_status_filter(admin_client, mock_conn):
-    """status 파라미터가 Cinder SDK kwargs로 전달된다."""
+    """Filter complete inventory before applying the marker page."""
     vol = _make_volume(status="available")
     mock_conn.block_storage.volumes.return_value = [vol]
 
     resp = await admin_client.get("/api/v1/admin/all-volumes?limit=10&status=available")
     assert resp.status_code == 200
 
-    call_kwargs = mock_conn.block_storage.volumes.call_args[1]
-    assert call_kwargs.get("status") == "available"
+    assert [v["id"] for v in resp.json()["items"]] == ["v1"]
+    mock_conn.block_storage.volumes.assert_called_once_with(details=True, all_projects=True)
 
 
 @pytest.mark.asyncio
 async def test_all_volumes_project_id_filter(admin_client, mock_conn):
-    """project_id 파라미터가 Cinder SDK kwargs로 전달된다."""
+    """An independent native project condition does not rescope the caller."""
     vol = _make_volume(project_id="proj-abc")
     mock_conn.block_storage.volumes.return_value = [vol]
 
     resp = await admin_client.get("/api/v1/admin/all-volumes?limit=10&project_id=proj-abc")
     assert resp.status_code == 200
 
-    call_kwargs = mock_conn.block_storage.volumes.call_args[1]
-    assert call_kwargs.get("project_id") == "proj-abc"
+    assert [v["project_id"] for v in resp.json()["items"]] == ["proj-abc"]
+    mock_conn.block_storage.volumes.assert_called_once_with(details=True, all_projects=True)
 
 
 @pytest.mark.asyncio
 async def test_all_volumes_name_filter(admin_client, mock_conn):
-    """name 파라미터가 name~ (substring) 키로 SDK에 전달된다."""
+    """Text matches names or IDs across the complete native inventory."""
     vol = _make_volume(name="my-vol")
     mock_conn.block_storage.volumes.return_value = [vol]
 
     resp = await admin_client.get("/api/v1/admin/all-volumes?limit=10&name=my-vol")
     assert resp.status_code == 200
 
-    call_kwargs = mock_conn.block_storage.volumes.call_args[1]
-    assert call_kwargs.get("name~") == "my-vol"
+    assert [v["name"] for v in resp.json()["items"]] == ["my-vol"]
+    assert "name~" not in mock_conn.block_storage.volumes.call_args.kwargs
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -134,35 +137,91 @@ async def test_all_instances_status_filter(admin_client, mock_conn):
 
 
 @pytest.mark.asyncio
-async def test_all_instances_name_filter_wraps_in_regex(admin_client, mock_conn):
-    """name 파라미터가 .*{re.escape(input)}.* 형태의 regex로 Nova에 전달된다."""
+async def test_all_instances_projects_native_task_state_for_active_rows(admin_client, mock_conn):
+    data = _make_servers_response()
+    data["servers"].append({**data["servers"][0], "id": "inst-2"})
+    data["servers"][0]["OS-EXT-STS:task_state"] = "migrating"
+    mock_conn.compute.get_endpoint.return_value = "http://nova"
+    mock_conn.session.get.return_value = _make_session_response(data)
+
+    response = await admin_client.get("/api/v1/admin/all-instances?status=ACTIVE")
+
+    assert response.status_code == 200
+    assert {row["id"]: (row["status"], row["task_state"]) for row in response.json()["items"]} == {
+        "inst-1": ("ACTIVE", "migrating"),
+        "inst-2": ("ACTIVE", None),
+    }
+
+
+@pytest.mark.asyncio
+async def test_all_instances_projects_valid_applied_expiry(admin_client, mock_conn):
+    from datetime import UTC, datetime
+
+    from app.services.instance_usage import adoption_metadata
+
+    response = _make_servers_response()
+    server = response["servers"][0]
+    server["metadata"] = adoption_metadata(now=datetime(2026, 12, 1, tzinfo=UTC))
+    response["servers"].append(
+        {**server, "id": "inst-bad", "metadata": {"afterglow_usage_expires_at": "2026-12-08T00:00:00Z"}}
+    )
+    mock_conn.compute.get_endpoint.return_value = "http://nova"
+    mock_conn.session.get.return_value = _make_session_response(response)
+    result = await admin_client.get("/api/v1/admin/all-instances")
+    assert result.status_code == 200
+    assert {row["id"]: row["usage_expires_at"] for row in result.json()["items"]} == {
+        "inst-1": "2027-01-01T00:00:00+00:00",
+        "inst-bad": None,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra_specs", "display_name"),
+    [({}, "mem.4c_32g"), (None, None), ({"pci_passthrough:alias": "graphics:1"}, None)],
+)
+async def test_all_instances_cpu_label_requires_native_snapshot(admin_client, mock_conn, extra_specs, display_name):
+    response = _make_servers_response()
+    response["servers"][0]["flavor"] = {
+        "original_name": "cpu.ag.4c.32g.1616bb0430ce",
+        "vcpus": 4,
+        "ram": 32768,
+        "disk": 0,
+        "extra_specs": extra_specs,
+    }
+    mock_conn.compute.get_endpoint.return_value = "http://nova"
+    mock_conn.session.get.return_value = _make_session_response(response)
+    result = await admin_client.get("/api/v1/admin/all-instances")
+    assert result.status_code == 200
+    item = result.json()["items"][0]
+    assert item["flavor"] == "cpu.ag.4c.32g.1616bb0430ce"
+    assert item["flavor_display_name"] == display_name
+
+
+@pytest.mark.asyncio
+async def test_all_instances_name_filter_uses_literal_full_inventory(admin_client, mock_conn):
+    """Literal name/ID filtering is not delegated to Nova's name-only regex."""
     mock_conn.compute.get_endpoint.return_value = "http://nova"
     mock_conn.session.get.return_value = _make_session_response(_make_servers_response(name="test-vm"))
 
     resp = await admin_client.get("/api/v1/admin/all-instances?limit=10&name=test-vm")
     assert resp.status_code == 200
 
-    call_kwargs = mock_conn.session.get.call_args[1]
-    name_param = call_kwargs["params"].get("name")
-    assert name_param is not None
-    expected = ".*" + re.escape("test-vm") + ".*"
-    assert name_param == expected
+    assert [v["name"] for v in resp.json()["items"]] == ["test-vm"]
+    assert "name" not in mock_conn.session.get.call_args.kwargs["params"]
 
 
 @pytest.mark.asyncio
 async def test_all_instances_name_filter_escapes_metachar(admin_client, mock_conn):
-    """name 필터의 정규식 메타문자가 escape 처리된다."""
+    """Regex metacharacters remain literal search characters."""
     mock_conn.compute.get_endpoint.return_value = "http://nova"
-    mock_conn.session.get.return_value = _make_session_response({"servers": []})
+    mock_conn.session.get.return_value = _make_session_response(_make_servers_response(name="test.vm["))
 
     resp = await admin_client.get("/api/v1/admin/all-instances?limit=10&name=test.vm%5B")
     assert resp.status_code == 200
 
-    call_kwargs = mock_conn.session.get.call_args[1]
-    name_param = call_kwargs["params"].get("name")
-    assert ".*" in name_param
-    assert r"\." in name_param
-    assert r"\[" in name_param
+    assert [v["name"] for v in resp.json()["items"]] == ["test.vm["]
+    assert "name" not in mock_conn.session.get.call_args.kwargs["params"]
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -262,13 +321,31 @@ async def test_admin_topology_exposes_provider_meta_and_port_meta(admin_client, 
     )
 
     with (
-        patch("app.api.identity.admin.neutron.get_topology", return_value=topo_data) as get_topology,
+        patch(
+            "app.api.identity.admin.neutron.get_topology_snapshot",
+            return_value=(
+                topo_data,
+                {
+                    ("inst-1", "10.0.0.5"): {
+                        "network_id": "net-a-id",
+                        "port_id": "port-1",
+                        "mac_address": "fa:16:3e:00:00:01",
+                    },
+                    ("inst-1", "10.0.1.7"): {
+                        "network_id": "net-b-id",
+                        "port_id": "port-2",
+                        "mac_address": "fa:16:3e:00:00:02",
+                    },
+                },
+                [],
+            ),
+        ) as get_topology,
         patch("app.api.identity.admin.cached_call", new=AsyncMock(side_effect=lambda key, ttl, fn, **kw: fn())),
     ):
         resp = await admin_client.get("/api/v1/admin/topology")
 
     assert resp.status_code == 200
-    get_topology.assert_called_once_with(mock_conn, include_provider=True)
+    get_topology.assert_called_once_with(mock_conn)
     data = resp.json()
 
     network = data["networks"][0]
@@ -312,7 +389,7 @@ async def test_admin_topology_flavor_image_null_when_not_dict(admin_client, mock
     mock_conn.network.ports.return_value = []
 
     with (
-        patch("app.api.identity.admin.neutron.get_topology", return_value=AdminTopologyData()),
+        patch("app.api.identity.admin.neutron.get_topology_snapshot", return_value=(AdminTopologyData(), {}, [])),
         patch("app.api.identity.admin.cached_call", new=AsyncMock(side_effect=lambda key, ttl, fn, **kw: fn())),
     ):
         resp = await admin_client.get("/api/v1/admin/topology")
@@ -330,7 +407,7 @@ async def test_admin_topology_http_exception_propagates(admin_client, mock_conn)
 
     with (
         patch(
-            "app.api.identity.admin.neutron.get_topology",
+            "app.api.identity.admin.neutron.get_topology_snapshot",
             side_effect=HTTPException(status_code=503, detail="인증 서비스 지연"),
         ),
         patch("app.api.identity.admin.cached_call", new=AsyncMock(side_effect=lambda key, ttl, fn, **kw: fn())),
@@ -371,7 +448,7 @@ async def test_admin_topology_flags_database_instances(admin_client, mock_conn):
     mock_conn.network.ports.return_value = []
 
     with (
-        patch("app.api.identity.admin.neutron.get_topology", return_value=AdminTopologyData()),
+        patch("app.api.identity.admin.neutron.get_topology_snapshot", return_value=(AdminTopologyData(), {}, [])),
         patch(
             "app.api.identity.admin.trove.topology_database_ips",
             return_value={"10.0.0.11", "203.0.113.11"},
@@ -398,7 +475,7 @@ async def test_admin_topology_database_flag_fails_soft(admin_client, mock_conn):
     mock_conn.network.ports.return_value = []
 
     with (
-        patch("app.api.identity.admin.neutron.get_topology", return_value=AdminTopologyData()),
+        patch("app.api.identity.admin.neutron.get_topology_snapshot", return_value=(AdminTopologyData(), {}, [])),
         patch(
             "app.api.identity.admin.trove.topology_database_ips",
             side_effect=RuntimeError("Trove mgmt 미지원"),
@@ -409,3 +486,144 @@ async def test_admin_topology_database_flag_fails_soft(admin_client, mock_conn):
 
     assert resp.status_code == 200
     assert resp.json()["instances"][0]["is_database"] is False
+
+
+@pytest.mark.asyncio
+async def test_admin_topology_projects_native_domain_ownership_without_network_duplication(admin_client, mock_conn):
+    projects = [
+        {"id": "project-a", "name": "A", "domain_id": "domain-a"},
+        {"id": "project-b", "name": "B", "domain_id": "domain-b"},
+        {"id": "project-deleted-domain", "name": "C", "domain_id": "deleted-domain"},
+    ]
+    mock_conn.identity.projects.return_value = projects
+    mock_conn.identity.domains.return_value = [
+        {"id": "domain-a", "name": "Research"},
+        {"id": "domain-b", "name": "Research"},
+    ]
+    networks = [
+        {
+            "id": "a",
+            "name": "same",
+            "status": "ACTIVE",
+            "project_id": "project-a",
+            "is_external": True,
+            "is_shared": True,
+        },
+        {"id": "a2", "name": "same", "status": "ACTIVE", "project_id": "project-a"},
+        {"id": "b", "name": "same", "status": "ACTIVE", "project_id": "project-b"},
+        {"id": "gone", "name": "gone", "status": "ACTIVE", "project_id": "deleted-project"},
+        {"id": "gone-domain", "name": "gone-domain", "status": "ACTIVE", "project_id": "project-deleted-domain"},
+        {"id": "unowned", "name": "unowned", "status": "ACTIVE", "project_id": None},
+    ]
+    cached = {"networks": networks, "routers": [], "instances": [], "floating_ips": [], "load_balancers": []}
+    with patch("app.api.identity.admin.cached_call", new=AsyncMock(return_value=cached)):
+        response = await admin_client.get("/api/v1/admin/topology")
+        assert response.status_code == 200
+        by_id = {row["id"]: row for row in response.json()["networks"]}
+        assert len(by_id) == 6
+        assert by_id["a"]["domain_id"] == by_id["a2"]["domain_id"] == "domain-a"
+        assert by_id["b"]["domain_id"] == "domain-b"
+        assert by_id["a"]["domain_name"] == by_id["b"]["domain_name"] == "Research"
+        assert by_id["gone"]["owner_status"] == "deleted_project"
+        assert by_id["gone"]["domain_id"] is None
+        assert by_id["gone-domain"]["owner_status"] == "deleted_domain"
+        assert by_id["gone-domain"]["domain_id"] == "deleted-domain"
+        assert by_id["unowned"]["owner_status"] == "unknown_owner"
+        # Ownership is fresh even while the structural topology cache is reused.
+        mock_conn.identity.projects.return_value = [{**row, "domain_id": "domain-b"} for row in projects]
+        response = await admin_client.get("/api/v1/admin/topology")
+        assert response.json()["networks"][0]["domain_id"] == "domain-b"
+        assert "domain_id" not in cached["networks"][0]
+
+
+@pytest.mark.asyncio
+async def test_admin_topology_domain_filter_uses_owner_not_shared_visibility(admin_client, mock_conn):
+    mock_conn.identity.get_domain.return_value = {"id": "domain-a", "name": "Research"}
+    mock_conn.identity.projects.return_value = [
+        {"id": "project-a", "name": "A", "domain_id": "domain-a"},
+        {"id": "project-b", "name": "B", "domain_id": "domain-b"},
+    ]
+    mock_conn.identity.domains.return_value = [
+        {"id": "domain-a", "name": "Research"},
+        {"id": "domain-b", "name": "Research"},
+    ]
+    mock_conn.network.subnets.return_value = []
+    cached = {
+        "networks": [
+            {"id": "own", "name": "own", "status": "ACTIVE", "project_id": "project-a"},
+            {
+                "id": "foreign-shared",
+                "name": "shared",
+                "status": "ACTIVE",
+                "project_id": "project-b",
+                "is_shared": True,
+            },
+            {"id": "unknown", "name": "unknown", "status": "ACTIVE"},
+        ]
+    }
+    with patch("app.api.identity.admin.cached_call", new=AsyncMock(return_value=cached)):
+        response = await admin_client.get("/api/v1/admin/topology?domain_id=domain-a")
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["networks"]] == ["own"]
+
+
+@pytest.mark.asyncio
+async def test_admin_topology_directory_failure_is_not_unknown_ownership_success(admin_client, mock_conn):
+    mock_conn.identity.projects.side_effect = RuntimeError("directory unavailable")
+    with patch("app.api.identity.admin.cached_call", new=AsyncMock(return_value={"networks": []})):
+        response = await admin_client.get("/api/v1/admin/topology")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "inventory_directory_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_admin_topology_reuses_request_subnets_but_rechecks_cached_ownership(admin_client, mock_conn):
+    from types import SimpleNamespace
+
+    from app.models.storage import AdminTopologyData, AdminTopologyNetwork, SubnetDetail
+
+    network = AdminTopologyNetwork(
+        id="net",
+        name="net",
+        status="ACTIVE",
+        project_id="project-a",
+        subnet_details=[
+            SubnetDetail(id="subnet-a", name="a", cidr="10.0.0.0/24", ip_version=4, dhcp_enabled=True),
+            SubnetDetail(id="subnet-b", name="b", cidr="10.1.0.0/24", ip_version=4, dhcp_enabled=True),
+        ],
+    )
+    raw_subnets = [
+        SimpleNamespace(id="subnet-a", project_id="project-a"),
+        SimpleNamespace(id="subnet-b", project_id="project-b"),
+    ]
+    cached = {}
+
+    async def cache(_key, _ttl, fetch, **_kwargs):
+        if not cached:
+            cached.update(fetch())
+        return cached
+
+    with (
+        patch("app.api.identity.admin.cached_call", side_effect=cache),
+        patch(
+            "app.api.identity.admin.neutron.get_topology_snapshot",
+            return_value=(AdminTopologyData(networks=[network]), {}, raw_subnets),
+        ) as snapshot,
+        patch("app.api.identity.admin.get_topology_lbs", return_value=[]),
+        patch("app.api.identity.admin.trove.topology_database_ips", return_value=set()),
+    ):
+        mock_conn.compute.servers.return_value = []
+        first = await admin_client.get("/api/v1/admin/topology?project_id=project-a")
+        assert first.status_code == 200
+        assert [row["id"] for row in first.json()["networks"][0]["subnet_details"]] == ["subnet-a"]
+        mock_conn.network.subnets.assert_not_called()
+        # The structural cache must not preserve a previous ownership decision.
+        mock_conn.network.subnets.return_value = [
+            SimpleNamespace(id="subnet-a", project_id="project-b"),
+            SimpleNamespace(id="subnet-b", project_id="project-a"),
+        ]
+        second = await admin_client.get("/api/v1/admin/topology?project_id=project-a")
+    assert second.status_code == 200
+    assert [row["id"] for row in second.json()["networks"][0]["subnet_details"]] == ["subnet-b"]
+    snapshot.assert_called_once()
+    mock_conn.network.subnets.assert_called_once_with()

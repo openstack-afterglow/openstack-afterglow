@@ -1,10 +1,12 @@
 """Trove (Database as a Service) 서비스 래퍼.
 
 openstacksdk의 conn.database 프록시를 사용.
-서비스가 없거나 오류 시 빈 목록/0을 반환하여 optional 서비스로 동작.
+목록 조회의 native 실패는 전파하며, strict 조회는 프로젝트 범위의 모든 marker page를 검증한다.
+비엄격 count/topology 등 명시한 optional 호출자만 실패 시 0/빈 결과 fallback을 유지한다.
 """
 
 import logging
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 _logger = logging.getLogger(__name__)
 
@@ -110,18 +112,84 @@ def _instance_to_dict(i) -> dict:
     }
 
 
-def list_instances(conn) -> list[dict]:
+def _instance_page_marker(body: dict, response_url: str, last_id: str | None) -> str | None:
+    """Validate continuation metadata, never dispatch a provider-supplied URL."""
+    continuations = []
+    next_link = body.get("next")
+    if next_link is not None and next_link is not False and next_link != "":
+        continuations.append(next_link)
+    for field in ("links", "instances_links"):
+        links = body.get(field, [])
+        if not isinstance(links, list) or any(not isinstance(link, dict) for link in links):
+            raise ValueError("invalid Trove pagination metadata")
+        continuations.extend(link.get("href") for link in links if link.get("rel") == "next")
+    current = urlsplit(response_url)
+    for href in continuations:
+        if not isinstance(href, str) or not href or last_id is None:
+            raise ValueError("invalid Trove continuation")
+        target = urlsplit(urljoin(response_url, href))
+        query = parse_qs(target.query, keep_blank_values=True)
+        # Trove AppUrl.change_query_params forces HTTPS even for HTTP endpoints.
+        # This is link metadata only; the next GET keeps the original proxy URL.
+        same_scheme = target.scheme == current.scheme
+        native_https_link = current.scheme == "http" and target.scheme == "https"
+        if (
+            not (same_scheme or native_https_link)
+            or target.netloc != current.netloc
+            or target.username is not None
+            or target.password is not None
+            or target.path.rstrip("/") != current.path.rstrip("/")
+            or target.fragment
+            or set(query) - {"marker", "limit"}
+            or query.get("marker") != [last_id]
+            or (
+                "limit" in query
+                and (len(query["limit"]) != 1 or not query["limit"][0].isdigit() or int(query["limit"][0]) < 1)
+            )
+        ):
+            raise ValueError("out-of-scope or nonadvancing Trove continuation")
+    return last_id if continuations else None
+
+
+def list_instances(conn, *, strict: bool = False) -> list[dict]:
     """현재 프로젝트의 DB 인스턴스 목록 반환 (raw REST: ip/addresses 보장).
 
     Trove 응답의 deleted=1 행은 이미 삭제된 인스턴스이므로 UI 노출 방지를 위해 제외.
+    Upstream 실패는 호출자(HTTP 500)로 전달하고 빈 목록으로 숨기지 않는다.
     """
-    try:
+    if not strict:
         resp = conn.database.get("/instances")
+        resp.raise_for_status()
         body = resp.json() if hasattr(resp, "json") else {}
         return [_dict_from_raw(raw) for raw in body.get("instances", []) if not raw.get("deleted")]
-    except Exception:
-        _logger.debug("Trove 인스턴스 목록 조회 실패", exc_info=True)
-        return []
+
+    items: list[dict] = []
+    seen_ids: set[str] = set()
+    marker = None
+    for _page in range(100):
+        params = {"marker": marker} if marker is not None else {}
+        resp = conn.database.get("/instances", params=params, redirect=False)
+        resp.raise_for_status()
+        if not 200 <= resp.status_code < 300:
+            raise ValueError("invalid Trove inventory HTTP response")
+        body = resp.json()
+        if not isinstance(body, dict) or not isinstance(body.get("instances"), list):
+            raise ValueError("invalid Trove instance collection")
+        batch = body["instances"]
+        if len(items) + len(batch) > 10000:
+            raise ValueError("Trove inventory row bound exceeded")
+        for raw in batch:
+            instance_id = raw.get("id") if isinstance(raw, dict) else None
+            if not isinstance(instance_id, str) or not instance_id or instance_id in seen_ids:
+                raise ValueError("invalid or duplicate Trove instance identity")
+            seen_ids.add(instance_id)
+            items.append(raw)
+        if marker is not None and not batch:
+            raise ValueError("Trove inventory pagination did not advance")
+        marker = _instance_page_marker(body, resp.url, batch[-1]["id"] if batch else None)
+        if marker is None:
+            return [_dict_from_raw(raw) for raw in items if not raw.get("deleted")]
+    raise ValueError("Trove inventory page bound exceeded")
 
 
 def list_instances_admin_all_projects(conn) -> list[dict]:
@@ -137,6 +205,20 @@ def list_instances_admin_all_projects(conn) -> list[dict]:
     if not isinstance(items, list):
         raise RuntimeError("Trove management instances response is invalid")
 
+    items = list(items)
+    seen = set()
+    while body.get("next") or any(link.get("rel") == "next" for link in body.get("links", [])):
+        marker = items[-1].get("id") if items else None
+        if not marker or marker in seen:
+            raise RuntimeError("Trove inventory pagination did not advance")
+        seen.add(marker)
+        resp = conn.database.get("/mgmt/instances", params={"marker": marker})
+        resp.raise_for_status()
+        body = resp.json()
+        batch = body.get("instances")
+        if not isinstance(batch, list) or not batch:
+            raise RuntimeError("Trove inventory pagination is invalid")
+        items.extend(batch)
     out: list[dict] = []
     for raw in items:
         if raw.get("deleted"):
@@ -176,15 +258,18 @@ def topology_database_ips(conn, *, all_projects: bool = False) -> set[str]:
     return ips
 
 
-def count_instances(conn) -> int:
+def count_instances(conn, *, strict: bool = False) -> int:
     """현재 프로젝트의 DB 인스턴스 수 반환 (deleted 행 제외).
 
     SDK iterator (`conn.database.instances()`) 가 deleted 행을 포함하는지 불확실하므로
     list_instances 기반으로 산정하여 목록 카운트와 항상 일치.
+    Strict reads traverse bounded, same-project marker pages and propagate incomplete inventory.
     """
     try:
-        return len(list_instances(conn))
+        return len(list_instances(conn, strict=True) if strict else list_instances(conn))
     except Exception:
+        if strict:
+            raise
         return 0
 
 
@@ -197,6 +282,7 @@ def get_instance(conn, instance_id: str) -> dict:
     `deleted` 필드를 반환 dict 에 포함하여 라우터에서 404 처리 가능하도록 한다.
     """
     resp = conn.database.get(f"/instances/{instance_id}")
+    resp.raise_for_status()
     body = resp.json() if hasattr(resp, "json") else {}
     raw = body.get("instance") or {}
     d = _dict_from_raw(raw)
@@ -337,19 +423,15 @@ def enable_root(conn, instance_id: str) -> dict:
 
 
 def list_databases(conn, instance_id: str) -> list[dict]:
-    """인스턴스 내 데이터베이스 목록."""
-    try:
-        return [
-            {
-                "name": db.name or "",
-                "character_set": getattr(db, "character_set", "utf8") or "utf8",
-                "collate": getattr(db, "collate", "") or "",
-            }
-            for db in conn.database.databases(instance_id)
-        ]
-    except Exception:
-        _logger.debug("Trove DB 목록 조회 실패 instance=%s", instance_id, exc_info=True)
-        return []
+    """인스턴스 내 데이터베이스 목록. Upstream 실패는 호출자로 전달한다."""
+    return [
+        {
+            "name": db.name or "",
+            "character_set": getattr(db, "character_set", "utf8") or "utf8",
+            "collate": getattr(db, "collate", "") or "",
+        }
+        for db in conn.database.databases(instance_id)
+    ]
 
 
 def create_database(
@@ -392,42 +474,39 @@ def delete_database(conn, instance_id: str, db_name: str) -> None:
 
 
 def list_users(conn, instance_id: str) -> list[dict]:
-    """인스턴스 내 유저 목록 (raw REST 우선, name@host 기준 dedup)."""
+    """인스턴스 내 유저 목록 (raw REST 우선, name@host 기준 dedup). Upstream 실패는 호출자로 전달한다."""
+    # raw REST: SDK 래핑이 host 를 누락하거나 중복 entry 를 만드는 경우 회피
     try:
-        # raw REST: SDK 래핑이 host 를 누락하거나 중복 entry 를 만드는 경우 회피
-        try:
-            resp = conn.database.get(f"/instances/{instance_id}/users")
-            body = resp.json() if hasattr(resp, "json") else {}
-            raw_users = body.get("users", []) or []
-            entries = [
-                {
-                    "name": u.get("name", "") or "",
-                    "host": u.get("host", "%") or "%",
-                    "databases": u.get("databases", []) or [],
-                }
-                for u in raw_users
-                if u.get("name")
-            ]
-        except Exception:
-            entries = [
-                {
-                    "name": u.name or "",
-                    "host": getattr(u, "host", "%") or "%",
-                    "databases": getattr(u, "databases", []) or [],
-                }
-                for u in conn.database.users(instance_id)
-            ]
-
-        # dedup: (name, host) 동일 entry 는 1개로 (Trove 가 동일 user 중복 반환하는 경우 방어)
-        seen: dict[tuple[str, str], dict] = {}
-        for e in entries:
-            key = (e["name"], e["host"])
-            if key not in seen:
-                seen[key] = e
-        return list(seen.values())
+        resp = conn.database.get(f"/instances/{instance_id}/users")
+        resp.raise_for_status()
+        body = resp.json() if hasattr(resp, "json") else {}
+        raw_users = body.get("users", []) or []
+        entries = [
+            {
+                "name": u.get("name", "") or "",
+                "host": u.get("host", "%") or "%",
+                "databases": u.get("databases", []) or [],
+            }
+            for u in raw_users
+            if u.get("name")
+        ]
     except Exception:
-        _logger.debug("Trove 유저 목록 조회 실패 instance=%s", instance_id, exc_info=True)
-        return []
+        entries = [
+            {
+                "name": u.name or "",
+                "host": getattr(u, "host", "%") or "%",
+                "databases": getattr(u, "databases", []) or [],
+            }
+            for u in conn.database.users(instance_id)
+        ]
+
+    # dedup: (name, host) 동일 entry 는 1개로 (Trove 가 동일 user 중복 반환하는 경우 방어)
+    seen: dict[tuple[str, str], dict] = {}
+    for e in entries:
+        key = (e["name"], e["host"])
+        if key not in seen:
+            seen[key] = e
+    return list(seen.values())
 
 
 def create_user(
@@ -471,30 +550,27 @@ def list_flavors(conn) -> list[dict]:
     openstacksdk Flavor ORM 이 일부 환경에서 id 를 None 으로 반환해
     flavorRef 에 name 이 전송되는 문제 → raw REST 로 숫자 id 를 직접 파싱.
     """
-    try:
-        resp = conn.database.get("/flavors")
-        body = resp.json() if hasattr(resp, "json") else {}
-        result: list[dict] = []
-        for f in body.get("flavors", []):
-            name = f.get("name", "") or ""
-            if name not in _ALLOWED_DB_FLAVORS:
-                continue
-            raw_id = f.get("id") or f.get("str_id")
-            if raw_id in (None, ""):
-                continue
-            result.append(
-                {
-                    "id": str(raw_id),
-                    "name": name,
-                    "ram": f.get("ram", 0) or 0,
-                    "vcpus": f.get("vcpus", 0) or 0,
-                    "disk": f.get("disk", 0) or 0,
-                }
-            )
-        return result
-    except Exception:
-        _logger.debug("Trove 플레이버 목록 조회 실패", exc_info=True)
-        return []
+    resp = conn.database.get("/flavors")
+    resp.raise_for_status()
+    body = resp.json() if hasattr(resp, "json") else {}
+    result: list[dict] = []
+    for f in body.get("flavors", []):
+        name = f.get("name", "") or ""
+        if name not in _ALLOWED_DB_FLAVORS:
+            continue
+        raw_id = f.get("id") or f.get("str_id")
+        if raw_id in (None, ""):
+            continue
+        result.append(
+            {
+                "id": str(raw_id),
+                "name": name,
+                "ram": f.get("ram", 0) or 0,
+                "vcpus": f.get("vcpus", 0) or 0,
+                "disk": f.get("disk", 0) or 0,
+            }
+        )
+    return result
 
 
 def list_datastores(conn) -> list[dict]:
@@ -502,33 +578,31 @@ def list_datastores(conn) -> list[dict]:
 
     name/version 이 빈 문자열이면 select value 가 비어 form validation 실패 →
     이름 없는 datastore/version 은 응답에서 제외.
+    Upstream 실패는 호출자(HTTP 500)로 전달하고 빈 목록으로 숨기지 않는다.
     """
-    try:
-        resp = conn.database.get("/datastores")
-        body = resp.json() if hasattr(resp, "json") else {}
-        datastores_raw = body.get("datastores", [])
-        result = []
-        for ds in datastores_raw:
-            ds_name = ds.get("name", "") or ""
-            if not ds_name:
+    resp = conn.database.get("/datastores")
+    resp.raise_for_status()
+    body = resp.json() if hasattr(resp, "json") else {}
+    datastores_raw = body.get("datastores", [])
+    result = []
+    for ds in datastores_raw:
+        ds_name = ds.get("name", "") or ""
+        if not ds_name:
+            continue
+        versions = []
+        for v in ds.get("versions", []):
+            v_name = v.get("name", "") or v.get("version", "") or ""
+            if not v_name:
                 continue
-            versions = []
-            for v in ds.get("versions", []):
-                v_name = v.get("name", "") or v.get("version", "") or ""
-                if not v_name:
-                    continue
-                versions.append({"id": str(v.get("id", "") or v_name), "name": v_name})
-            result.append(
-                {
-                    "id": str(ds.get("id", "") or ds_name),
-                    "name": ds_name,
-                    "versions": versions,
-                }
-            )
-        return result
-    except Exception:
-        _logger.debug("Trove 데이터스토어 목록 조회 실패", exc_info=True)
-        return []
+            versions.append({"id": str(v.get("id", "") or v_name), "name": v_name})
+        result.append(
+            {
+                "id": str(ds.get("id", "") or ds_name),
+                "name": ds_name,
+                "versions": versions,
+            }
+        )
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -558,23 +632,46 @@ def _backup_to_dict(b: dict) -> dict:
 
 
 def list_backups(conn, instance_id: str | None = None) -> list[dict]:
-    """백업 목록. instance_id 지정 시 해당 인스턴스 백업만 반환."""
-    try:
-        url = f"/instances/{instance_id}/backups" if instance_id else "/backups"
+    """백업 목록 (raw REST). Upstream 실패는 호출자(HTTP 500)로 전달하고 빈 목록으로 숨기지 않는다."""
+    url = f"/instances/{instance_id}/backups" if instance_id else "/backups"
+    backups = []
+    seen = set()
+    while url:
+        if url in seen:
+            raise RuntimeError("Trove backup pagination loop")
+        seen.add(url)
         resp = conn.database.get(url)
-        body = resp.json() if hasattr(resp, "json") else {}
-        return [_backup_to_dict(b) for b in body.get("backups", [])]
-    except Exception:
-        _logger.debug("Trove 백업 목록 조회 실패", exc_info=True)
-        return []
+        resp.raise_for_status()
+        body = resp.json()
+        if not isinstance(body.get("backups"), list):
+            raise RuntimeError("Trove backup listing has no backups array")
+        backups.extend(_backup_to_dict(b) for b in body.get("backups", []))
+        url = next(
+            (link["href"] for link in body.get("backups_links", body.get("links", [])) if link.get("rel") == "next"),
+            None,
+        )
+    return backups
 
 
-def create_backup(conn, instance_id: str, name: str, description: str = "") -> dict:
-    """백업 생성."""
+def create_backup(conn, instance_id: str, name: str, description: str = "", *, no_retry: bool = False) -> dict:
+    """Create a backup; only journaled background submissions disable POST replay."""
     payload: dict = {"backup": {"instance": instance_id, "name": name}}
     if description:
         payload["backup"]["description"] = description
-    resp = conn.database.post("/backups", json=payload)
+    if no_retry:
+        # Per-request controls: do not alter the request-bound caller's adapter
+        # or session. A committed POST can lose its reply, including a 401/503.
+        resp = conn.database.post(
+            "/backups",
+            json=payload,
+            connect_retries=0,
+            status_code_retries=0,
+            allow_reauth=False,
+            redirect=False,
+            raise_exc=True,
+        )
+    else:
+        resp = conn.database.post("/backups", json=payload)
     status = getattr(resp, "status_code", None)
     text = (getattr(resp, "text", "") or "")[:2000]
     body = resp.json() if hasattr(resp, "json") else {}
@@ -595,8 +692,9 @@ def delete_backup(conn, backup_id: str) -> None:
 
 
 def get_backup(conn, backup_id: str) -> dict:
-    """백업 상세 조회."""
+    """백업 상세 조회. Upstream 실패는 호출자로 전달한다."""
     resp = conn.database.get(f"/backups/{backup_id}")
+    resp.raise_for_status()
     body = resp.json() if hasattr(resp, "json") else {}
     return _backup_to_dict(body.get("backup", {}))
 
@@ -618,25 +716,22 @@ def set_instance_access(conn, instance_id: str, is_public: bool, allowed_cidrs: 
 
 
 def list_configurations(conn) -> list[dict]:
-    """DB Configuration group 목록 (raw REST)."""
-    try:
-        resp = conn.database.get("/configurations")
-        body = resp.json() if hasattr(resp, "json") else {}
-        result = []
-        for c in body.get("configurations", []):
-            cfg_name = c.get("name", "") or ""
-            cfg_id = str(c.get("id", "") or "")
-            if not cfg_id:
-                continue
-            result.append(
-                {
-                    "id": cfg_id,
-                    "name": cfg_name,
-                    "datastore_name": c.get("datastore_name", "") or "",
-                    "datastore_version_name": c.get("datastore_version_name", "") or "",
-                }
-            )
-        return result
-    except Exception:
-        _logger.debug("Trove configuration group 목록 조회 실패", exc_info=True)
-        return []
+    """DB Configuration group 목록 (raw REST). Upstream 실패는 호출자로 전달한다."""
+    resp = conn.database.get("/configurations")
+    resp.raise_for_status()
+    body = resp.json() if hasattr(resp, "json") else {}
+    result = []
+    for c in body.get("configurations", []):
+        cfg_name = c.get("name", "") or ""
+        cfg_id = str(c.get("id", "") or "")
+        if not cfg_id:
+            continue
+        result.append(
+            {
+                "id": cfg_id,
+                "name": cfg_name,
+                "datastore_name": c.get("datastore_name", "") or "",
+                "datastore_version_name": c.get("datastore_version_name", "") or "",
+            }
+        )
+    return result

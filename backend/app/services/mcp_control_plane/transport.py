@@ -16,14 +16,21 @@ from urllib.parse import urlsplit
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from pydantic import ValidationError
 from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Match
 from starlette.types import Message, Receive, Scope, Send
 
 from app.config import get_settings
 from app.services.mcp_control_plane.authentication import McpAuthenticationError, McpPrincipal, verify_mcp_bearer
+from app.services.mcp_control_plane.clients import (
+    McpClientObservationUnavailable,
+    client_observation,
+    record_client_observation,
+)
 from app.services.mcp_control_plane.ledger import (
     McpInvocationError,
+    McpMutationAuthorizationDenied,
     authorize_mutation_dispatch,
     claim_mutation,
     complete_mutation,
@@ -40,6 +47,7 @@ from app.services.mcp_control_plane.oauth import McpOAuthError, oauth_urls
 from app.services.mcp_control_plane.registry import (
     REGISTRY_VERSION,
     ConsumerCloudContext,
+    bind_entry_target,
     build_mutation_preview,
     dispatch,
     enabled_entries,
@@ -110,30 +118,42 @@ def _tool_cursor_offset(principal: McpPrincipal, cursor: str | None) -> int:
 @_server.list_tools()
 async def _list_tools(request: types.ListToolsRequest) -> types.ListToolsResult:
     principal = current_principal()
-    offset = _tool_cursor_offset(principal, request.params.cursor if request.params else None)
     entries = enabled_entries(principal)
-    page_size = get_settings().mcp_default_page_size
-    page = entries[offset : offset + page_size]
+    if request is None:
+        # SDK 1.28 refreshes call_tool schemas with None, not a public list request.
+        # Its wrapper requires the exact ListToolsRequest annotation above.
+        page = entries
+        next_cursor = None
+    else:
+        offset = _tool_cursor_offset(principal, request.params.cursor if request.params else None)
+        page_size = get_settings().mcp_default_page_size
+        page = entries[offset : offset + page_size]
+        next_offset = offset + len(page)
+        next_cursor = _tool_cursor(principal, next_offset) if next_offset < len(entries) else None
     tools = [
         types.Tool(
             name=entry.name,
             description=entry.description,
             inputSchema=entry.mcp_input_schema(),
             outputSchema=entry.output_schema(),
-            annotations=types.ToolAnnotations(readOnlyHint=entry.effect == "read", destructiveHint=False),
+            annotations=types.ToolAnnotations(readOnlyHint=entry.effect == "read", destructiveHint=entry.destructive),
         )
         for entry in page
     ]
-    next_offset = offset + len(page)
     return types.ListToolsResult(
         tools=tools,
-        nextCursor=_tool_cursor(principal, next_offset) if next_offset < len(entries) else None,
+        nextCursor=next_cursor,
     )
 
 
 @_server.call_tool(validate_input=True)
 async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     principal = current_principal()
+    from app.services.experience_context import capture_experience_context, emit_experience
+
+    experience = capture_experience_context(feature="mcp", component="page")
+    if experience is not None:
+        experience = {**experience, "actor": {"user_id": principal.user_id, "project_id": principal.anchor_project_id}}
     entry = entry_by_name(name)
     if entry is None or not entry.allowed_for(principal):
         raise ValueError("MCP tool is unavailable")
@@ -145,7 +165,14 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if entry.effect == "read":
             await record_read_invocation(principal, entry=entry, arguments=domain_arguments, status="failed")
         raise
+    principal, parsed = await bind_entry_target(principal, entry=entry, arguments=parsed)
     normalized = parsed.model_dump(mode="json")
+    if experience is not None:
+        experience = {
+            **experience,
+            "actor": {"user_id": principal.user_id, "project_id": principal.anchor_project_id},
+            "action": "inspect" if entry.effect == "read" else "submit",
+        }
     if entry.effect == "read":
         try:
             result = await dispatch(ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed)
@@ -183,7 +210,20 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             error="MCP pre-dispatch validation failed",
         )
         raise
-    await authorize_mutation_dispatch(principal, invocation_id=claim.invocation_id)
+    try:
+        await emit_experience(
+            experience, "stage.started", stage="mcp.dispatch", status="running", operation_id=claim.invocation_id
+        )
+        principal = await authorize_mutation_dispatch(
+            principal, invocation_id=claim.invocation_id, operation=entry.operation
+        )
+    except McpMutationAuthorizationDenied:
+        await fail_pre_dispatch(
+            principal,
+            invocation_id=claim.invocation_id,
+            error="MCP authority denied before dispatch authorization",
+        )
+        raise
     try:
         result = await dispatch(ConsumerCloudContext(principal=principal), entry=entry, arguments=parsed)
         serialized = output_payload(entry, result)
@@ -255,6 +295,63 @@ def _replay_receive(messages: list[Message]) -> Receive:
         return {"type": "http.disconnect"}
 
     return receive
+
+
+def _initialization_observation(messages: list[Message], user_agent: str | None) -> tuple[Any, dict] | None:
+    try:
+        payload = json.loads(b"".join(message.get("body", b"") for message in messages))
+        if not isinstance(payload, dict) or payload.get("method") != "initialize":
+            return None
+        request = types.JSONRPCRequest.model_validate(payload, strict=True)
+        initialize = types.InitializeRequest.model_validate(payload, strict=True)
+        return request.id, client_observation(initialize.params.clientInfo.model_dump(), user_agent)
+    except (ValidationError, TypeError, ValueError, UnicodeDecodeError):
+        return None
+
+
+async def _handle_observed_initialize(
+    scope: Scope, receive: Receive, send: Send, principal: McpPrincipal, initialization: tuple[Any, dict]
+) -> None:
+    # Only initialize has this small, finite JSON response. Leave every other SDK
+    # request/lifecycle and its streaming behavior untouched. No headers escape
+    # until the required evidence transaction has actually committed.
+    buffered: list[Message] = []
+    response_size = 0
+
+    async def capture(message: Message) -> None:
+        nonlocal response_size
+        response_size += len(message.get("body", b""))
+        if response_size > 64 * 1024 or len(buffered) >= 64:
+            raise McpClientObservationUnavailable("MCP initialization response is unavailable")
+        buffered.append(message)
+
+    try:
+        assert _manager is not None
+        await _manager.handle_request(scope, receive, capture)
+    except Exception as exc:
+        raise McpClientObservationUnavailable("MCP initialization response is unavailable") from exc
+    start = next((message for message in buffered if message["type"] == "http.response.start"), None)
+    bodies = [message for message in buffered if message["type"] == "http.response.body"]
+    if start is None or not bodies or bodies[-1].get("more_body", False):
+        raise McpClientObservationUnavailable("MCP initialization response is incomplete")
+    if start["status"] == 200:
+        try:
+            payload = json.loads(b"".join(message.get("body", b"") for message in bodies))
+            if isinstance(payload, dict) and "error" in payload:
+                types.JSONRPCError.model_validate(payload)
+                successful = False
+            else:
+                response = types.JSONRPCResponse.model_validate(payload)
+                types.InitializeResult.model_validate(response.result)
+                if response.id != initialization[0] or type(response.id) is not type(initialization[0]):
+                    raise ValueError("MCP initialization response ID mismatch")
+                successful = True
+        except (ValidationError, TypeError, ValueError, UnicodeDecodeError) as exc:
+            raise McpClientObservationUnavailable("MCP initialization response is invalid") from exc
+        if successful:
+            await record_client_observation(principal, initialization[1])
+    for message in buffered:
+        await send(message)
 
 
 def _urls():
@@ -358,15 +455,38 @@ async def mcp_asgi_app(scope: Scope, receive: Receive, send: Send) -> None:
     if _manager is None:
         await _reject(scope, receive, send, status_code=503, detail="MCP transport is unavailable")
         return
+    initialization = _initialization_observation(messages, headers.get("user-agent"))
+    from app.services.experience_context import experience_enabled
+
+    if experience_enabled():
+        scope.setdefault("state", {})["experience_actor"] = {
+            "user_id": principal.user_id,
+            "project_id": principal.anchor_project_id,
+        }
     token = _current_principal.set(principal)
     try:
         try:
             async with grant_call_slot(principal, effect=_request_effect(messages)):
-                await _manager.handle_request(scope, _replay_receive(messages), send)
+                replay = _replay_receive(messages)
+                if initialization is None:
+                    await _manager.handle_request(scope, replay, send)
+                else:
+                    await _handle_observed_initialize(scope, replay, send, principal, initialization)
         except McpRateLimitUnavailable:
             await _reject(scope, receive, send, status_code=503, detail="MCP rate limiting is unavailable")
         except McpRateLimitExceeded:
             await _reject(scope, receive, send, status_code=429, detail="MCP request limit exceeded")
+        except McpAuthenticationError:
+            await _reject(
+                scope,
+                receive,
+                send,
+                status_code=401,
+                detail="MCP bearer token is invalid",
+                headers={"WWW-Authenticate": f'Bearer resource_metadata="{_urls().protected_resource_metadata}"'},
+            )
+        except McpClientObservationUnavailable:
+            await _reject(scope, receive, send, status_code=503, detail="MCP client observation is unavailable")
     finally:
         _current_principal.reset(token)
 

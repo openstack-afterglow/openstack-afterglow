@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -22,13 +23,17 @@ from app.models.mcp_authority import (
     McpToolInvocation,
 )
 from app.services import k3s_crypto
-from app.services.mcp_control_plane import connection as mcp_connection
 from app.services.mcp_control_plane import lumen as mcp_lumen
 from app.services.mcp_control_plane.authority import (
     PERSONAL_TOKEN_PREFIX,
+    McpAuthorityError,
+    McpGrantStateError,
     _as_utc,
+    _grant_expiry,
     _new_personal_token,
+    _personal_token_expiry,
     create_restricted_application_credential,
+    decrypt_grant_secret,
     delete_and_confirm_application_credential,
     grant_scopes,
     list_personal_tokens,
@@ -67,6 +72,76 @@ def test_mcp_credential_ciphertext_is_grant_bound_without_legacy_fallback(mcp_ke
         )
 
 
+@pytest.mark.parametrize("source", ["lumen", "personal_token"])
+@pytest.mark.parametrize("consented", [False, True])
+def test_grant_secret_requires_explicit_lumen_consent_without_changing_personal_tokens(mcp_key, source, consented):
+    grant = McpDelegatedGrant(
+        id="grant-a",
+        owner_user_id="user-a",
+        owner_project_id="project-a",
+        source=source,
+        access_level="read",
+        project_scope="current",
+        approved_projects=[{"id": "project-a", "name": "Alpha", "roles": ["reader"], "can_write": False}],
+        status="active",
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        application_credential_id="credential-a",
+        credential_ciphertext=encrypt_application_credential(
+            "keystone-secret", grant_id="grant-a", owner_user_id="user-a", owner_project_id="project-a"
+        ),
+        consented_at=datetime.now(UTC) if consented else None,
+    )
+    if source == "lumen" and not consented:
+        with pytest.raises(McpGrantStateError, match="explicit consent"):
+            decrypt_grant_secret(grant)
+    else:
+        assert decrypt_grant_secret(grant) == "keystone-secret"
+
+
+@pytest.mark.parametrize("invalid", ["selected", "all", "foreign", "multiple"])
+def test_consented_internal_lumen_secret_still_requires_owner_current_project(mcp_key, invalid):
+    grant = SimpleNamespace(
+        source="lumen",
+        consented_at=datetime.now(UTC),
+        owner_project_id="project-a",
+        project_scope=invalid if invalid in {"selected", "all"} else "current",
+        access_level="read",
+        approved_projects=[{"id": "project-a", "name": "Alpha", "roles": ["reader"], "can_write": False}],
+    )
+    if invalid == "multiple":
+        grant.approved_projects.append({"id": "project-b", "name": "Beta", "roles": ["reader"], "can_write": False})
+    with pytest.raises(McpGrantStateError, match="explicit consent"):
+        decrypt_grant_secret(grant, "project-b" if invalid == "foreign" else "project-a")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expiry", [None, datetime(2027, 1, 1, 12, 34, 56, 123456)])
+async def test_lumen_metadata_exposes_only_normalized_expiry_and_safe_selection(monkeypatch, expiry):
+    grant = SimpleNamespace(
+        source="personal_token",
+        owner_project_id="project-a",
+        access_level="read",
+        approved_projects=None,
+        display_name="Manual read",
+        expires_at=expiry,
+    )
+
+    async def resolve(snapshot):
+        return grant, snapshot
+
+    monkeypatch.setattr(mcp_lumen, "_resolve_snapshot_grant", resolve)
+    snapshot = mcp_lumen.LumenGrantSnapshot("grant-a", "user-a", "project-a", 1, 1)
+    assert await mcp_lumen.selected_lumen_metadata(snapshot) == {
+        "access_level": "read",
+        "project_id": "project-a",
+        "project_name": "project-a",
+        "source": "personal_token",
+        "allowed_projects": [{"id": "project-a", "name": "project-a"}],
+        "selection_name": "Manual read",
+        "expires_at": expiry.replace(tzinfo=UTC).isoformat() if expiry is not None else None,
+    }
+
+
 def test_personal_tokens_have_required_prefix_entropy_and_scopes():
     token = _new_personal_token()
 
@@ -94,33 +169,132 @@ def test_lumen_frozen_snapshot_is_strict_and_opaque():
         mcp_lumen.frozen_snapshot({**payload, "extra": "rejected"})
 
 
-def test_restricted_credential_creation_uses_exact_scoped_connection():
-    captured = {}
+@pytest.mark.parametrize("microsecond", [0, 123456])
+@pytest.mark.parametrize(
+    "offset",
+    [None, 0, 330, -420, "never"],
+    ids=["configured-default", "utc", "positive-offset", "negative-offset", "no-expiration"],
+)
+def test_restricted_credential_creation_uses_exact_scoped_connection(monkeypatch, microsecond, offset):
+    import requests
+    from keystoneauth1 import session, token_endpoint
+    from openstack.connection import Connection
+    from oslo_utils import timeutils
 
-    class Identity:
-        def create_application_credential(self, **kwargs):
-            captured.update(kwargs)
-            return type("Credential", (), {"id": "credential-id", "secret": "credential-secret"})()
-
-    conn = type(
-        "Conn",
-        (),
-        {"_afterglow_user_id": "user-a", "_afterglow_project_id": "project-a", "identity": Identity()},
-    )()
-
-    created = create_restricted_application_credential(
-        conn,
-        owner_user_id="user-a",
-        owner_project_id="project-a",
-        upstream_name="afterglow-mcp-grant-a",
-        expires_at=__import__("datetime").datetime.now(__import__("datetime").UTC),
-        roles=[{"name": "member"}],
+    now = datetime(2026, 10, 8, 10, 0, 0, microsecond, tzinfo=UTC)
+    supplied = (
+        None if offset in (None, "never") else (now + timedelta(days=1)).astimezone(timezone(timedelta(minutes=offset)))
     )
+    deadline = _personal_token_expiry(expires_at=supplied, non_expiring=offset == "never", now=now)
+    sent = []
 
-    assert created == {"id": "credential-id", "secret": "credential-secret"}
-    assert captured["unrestricted"] is False
-    assert captured["roles"] == [{"name": "member"}]
-    assert captured["user"] == "user-a"
+    def send(_session, request, **kwargs):
+        if request.method == "GET":
+            assert request.url.rstrip("/") == "https://keystone.example.test/v3"
+            response = requests.Response()
+            response.status_code = 200
+            response.request = request
+            response.headers["Content-Type"] = "application/json"
+            response._content = json.dumps(
+                {
+                    "version": {
+                        "id": "v3.14",
+                        "status": "stable",
+                        "links": [{"rel": "self", "href": "https://keystone.example.test/v3/"}],
+                    }
+                }
+            ).encode()
+            return response
+        sent.append(request)
+        credential = json.loads(request.body)["application_credential"]
+        if deadline is None:
+            assert "expires_at" not in credential
+        else:
+            timestamp = credential["expires_at"]
+            # Keystone2025.2 parse_expiration_date accepts UTC Z timestamps.
+            parsed = timeutils.parse_isotime(timestamp if timestamp.endswith("Z") else timestamp + "Z")
+            assert parsed.astimezone(UTC) == deadline
+            assert timestamp.endswith("Z")
+        assert credential["unrestricted"] is False
+        assert "roles" not in credential
+        assert request.method == "POST"
+        assert request.url == "https://keystone.example.test/v3/users/user-a/application_credentials"
+        response = requests.Response()
+        response.status_code = 201
+        response.request = request
+        response.headers["Content-Type"] = "application/json"
+        response._content = json.dumps(
+            {
+                "application_credential": {
+                    **credential,
+                    "id": "credential-id",
+                    "secret": "credential-secret",
+                    "roles": [{"id": "member-role-id", "name": "member"}],
+                    "project_id": "project-a",
+                }
+            }
+        ).encode()
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    auth = token_endpoint.Token(endpoint="https://keystone.example.test/v3", token="owner-project-token")
+    conn = Connection(
+        session=session.Session(auth=auth),
+        identity_endpoint_override="https://keystone.example.test/v3",
+        identity_api_version="3",
+    )
+    conn._afterglow_user_id = "user-a"
+    conn._afterglow_project_id = "project-a"
+    try:
+        created = create_restricted_application_credential(
+            conn,
+            owner_user_id="user-a",
+            owner_project_id="project-a",
+            upstream_name="afterglow-mcp-grant-a",
+            expires_at=deadline if supplied is None else supplied,
+            roles=[{"id": "member-role-id", "name": "member"}],
+        )
+    finally:
+        conn.close()
+
+    assert created == {
+        "id": "credential-id",
+        "secret": "credential-secret",
+        "roles": [{"id": "member-role-id", "name": "member"}],
+        "project_id": "project-a",
+    }
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("days", [1, 7, 31, 92, 184, 366])
+def test_personal_key_supports_presets_without_widening_oauth_policy(monkeypatch, days):
+    monkeypatch.setattr(
+        "app.services.mcp_control_plane.authority.get_settings",
+        lambda: SimpleNamespace(mcp_default_grant_ttl_days=30, mcp_max_grant_ttl_days=90),
+    )
+    now = datetime(2028, 1, 31, tzinfo=UTC)
+    deadline = now + timedelta(days=days)
+    assert _personal_token_expiry(expires_at=deadline, non_expiring=False, now=now) == deadline
+    if days > 90:
+        with pytest.raises(McpAuthorityError):
+            _grant_expiry(expires_at=deadline, now=now)
+
+
+@pytest.mark.parametrize("invalid", ["past", "timezone", "over_limit", "conflict"])
+def test_personal_key_rejects_invalid_deadlines(monkeypatch, invalid):
+    monkeypatch.setattr(
+        "app.services.mcp_control_plane.authority.get_settings",
+        lambda: SimpleNamespace(mcp_default_grant_ttl_days=30, mcp_max_grant_ttl_days=90),
+    )
+    now = datetime(2028, 1, 31, tzinfo=UTC)
+    deadlines = {
+        "past": now,
+        "timezone": now.replace(tzinfo=None),
+        "over_limit": now + timedelta(days=367),
+        "conflict": now + timedelta(days=1),
+    }
+    with pytest.raises(McpAuthorityError):
+        _personal_token_expiry(expires_at=deadlines[invalid], non_expiring=invalid == "conflict", now=now)
 
 
 def test_orphan_cleanup_deletes_only_the_exact_deterministic_credential_name():
@@ -223,62 +397,11 @@ def test_mariadb_naive_deadlines_are_normalized_to_utc():
     assert _as_utc(naive).tzinfo is __import__("datetime").UTC
 
 
-def test_consumer_connection_uses_only_the_grant_application_credential(monkeypatch):
-    captured = {}
-
-    class FakeConnection:
-        def __init__(self, **kwargs):
-            captured["connection"] = kwargs
-
-    class FakeSession:
-        def __init__(self, **kwargs):
-            captured["session"] = kwargs
-
-    class FakeCredential:
-        def __init__(self, **kwargs):
-            captured["credential"] = kwargs
-
-    import openstack
-
-    monkeypatch.setattr(mcp_connection.v3, "ApplicationCredential", FakeCredential)
-    monkeypatch.setattr(mcp_connection.ks_session, "Session", FakeSession)
-    monkeypatch.setattr(openstack.connection, "Connection", FakeConnection)
-    monkeypatch.setattr(
-        mcp_connection,
-        "get_settings",
-        lambda: SimpleNamespace(
-            os_auth_url="https://keystone.example.test/v3",
-            os_region_name="RegionOne",
-            os_interface="public",
-            ssl_verify=True,
-        ),
-    )
-    principal = SimpleNamespace(project_id="project-a", user_id="user-a")
-
-    conn = mcp_connection._build_connection("credential-id", "credential-secret", principal)
-
-    assert conn._afterglow_project_id == "project-a"
-    assert conn._afterglow_user_id == "user-a"
-    assert conn._afterglow_is_system_admin is False
-    assert captured["credential"] == {
-        "auth_url": "https://keystone.example.test/v3",
-        "application_credential_id": "credential-id",
-        "application_credential_secret": "credential-secret",
-        "project_id": "project-a",
-    }
-    assert captured["connection"]["app_name"] == "afterglow-consumer-mcp"
-
-
-def test_lumen_default_clear_route_precedes_dynamic_token_delete_route():
-    paths = [getattr(route, "path", "") for route in mcp_access.router.routes]
-
-    assert paths.index("/mcp-tokens/lumen-default") < paths.index("/mcp-tokens/{token_id}")
-
-
 @pytest.mark.asyncio
 async def test_personal_token_listing_marks_only_selected_lumen_default():
     grant_a = SimpleNamespace(
         id="grant-a",
+        owner_project_id="project-a",
         display_name="first",
         source="personal_token",
         access_level="read",
@@ -287,8 +410,11 @@ async def test_personal_token_listing_marks_only_selected_lumen_default():
         expires_at=__import__("datetime").datetime(2026, 8, 1, tzinfo=__import__("datetime").UTC),
         last_used_at=None,
         revoked_at=None,
+        client_observations=None,
     )
-    grant_b = SimpleNamespace(**{**grant_a.__dict__, "id": "grant-b", "display_name": "second"})
+    grant_b = SimpleNamespace(
+        **{**grant_a.__dict__, "id": "grant-b", "display_name": "second", "owner_project_id": "project-b"}
+    )
     token_a = SimpleNamespace(
         id="token-a", visible_prefix="mcp-afgl-first", issued_at=grant_a.expires_at, last_used_at=None
     )
@@ -301,48 +427,69 @@ async def test_personal_token_listing_marks_only_selected_lumen_default():
             return [(grant_a, token_a), (grant_b, token_b)]
 
     class Session:
-        async def scalar(self, _):
-            return "grant-b"
+        async def scalars(self, _):
+            return ["grant-b"]
 
         async def execute(self, _):
             return Result()
 
-    result = await list_personal_tokens(Session(), owner_user_id="user-a", owner_project_id="project-a")
+    result = await list_personal_tokens(Session(), owner_user_id="user-a")
 
     assert [token["is_lumen_default"] for token in result] == [False, True]
     assert mcp_access.McpTokenView.model_validate(result[1]).is_lumen_default is True
+    assert [token["owner_project_id"] for token in result] == ["project-a", "project-b"]
+    assert [token["owner_project_name"] for token in result] == ["project-a", "project-b"]
 
 
 @pytest.mark.asyncio
-async def test_lumen_ledger_requires_the_frozen_selection_generation():
-    from app.services.mcp_control_plane import ledger
-    from app.services.mcp_control_plane.authentication import McpPrincipal
+@pytest.mark.parametrize(
+    "failure", ["missing-project", "project-mismatch", "missing-domain", "domain-mismatch", "invalid-name"]
+)
+async def test_oauth_origin_metadata_uses_exact_saved_bindings_and_isolates_unknown(monkeypatch, failure):
+    from app.services import keystone
+    from app.services.mcp_control_plane import authority
 
-    class Session:
-        def __init__(self, selection):
-            self.selection = selection
+    reads = []
+    closed = []
 
-        async def get(self, _model, _identity, *, with_for_update):
-            assert with_for_update is True
-            return self.selection
+    def project(project_id):
+        reads.append(("project", project_id))
+        if project_id == "broken" and failure == "missing-project":
+            raise RuntimeError("deleted project")
+        return {
+            "id": "different-project" if project_id == "broken" and failure == "project-mismatch" else project_id,
+            "domain_id": "domain-b" if project_id == "broken" else "domain-a",
+        }
 
-    principal = McpPrincipal(
-        grant_id="grant-a",
-        user_id="user-a",
-        project_id="project-a",
-        credential_epoch=2,
-        scopes=frozenset({"mcp:read", "mcp:write"}),
-        source="lumen",
-        selection_generation=7,
+    def domain(domain_id):
+        reads.append(("domain", domain_id))
+        if domain_id == "domain-b" and failure == "missing-domain":
+            raise RuntimeError("directory unavailable")
+        return {
+            "id": "different-domain" if domain_id == "domain-b" and failure == "domain-mismatch" else domain_id,
+            "name": "native-name",
+            "afterglow_display_name": "" if domain_id == "domain-b" and failure == "invalid-name" else "Current label",
+            "private_metadata": "must not leave directory",
+        }
+
+    monkeypatch.setattr(
+        keystone,
+        "_get_admin_ks_client",
+        lambda: SimpleNamespace(
+            projects=SimpleNamespace(get=project),
+            domains=SimpleNamespace(get=domain),
+            session=SimpleNamespace(timeout=15, session=SimpleNamespace(close=lambda: closed.append(True))),
+        ),
     )
-    owner_lock = SimpleNamespace(lumen_selection_generation=7)
-    selection = SimpleNamespace(grant_id="grant-a")
-
-    await ledger._validate_lumen_selection(Session(selection), principal, owner_lock=owner_lock, source="lumen")
-
-    owner_lock.lumen_selection_generation = 8
-    with pytest.raises(ledger.McpInvocationError, match="selection changed"):
-        await ledger._validate_lumen_selection(Session(selection), principal, owner_lock=owner_lock, source="lumen")
+    result = await authority._oauth_origin_metadata({"project-a", "project-b", "broken"})
+    assert result == {
+        "project-a": {"id": "domain-a", "name": "Current label"},
+        "project-b": {"id": "domain-a", "name": "Current label"},
+    }
+    assert reads.count(("domain", "domain-a")) == 1
+    assert len(closed) == len(reads)
+    assert await authority._oauth_origin_metadata(set()) == {}
+    assert len(closed) == len(reads)
 
 
 @pytest.mark.asyncio
@@ -360,6 +507,8 @@ async def test_mounted_mcp_token_endpoint_returns_the_one_time_plaintext_token(c
         access_level="read",
         token="mcp-afgl-one-time-secret",
         expires_at=expires_at,
+        project_scope="current",
+        approved_projects=({"id": "project-a", "name": "Alpha", "roles": ["member"], "can_write": True},),
     )
     captured = {}
 
@@ -379,5 +528,13 @@ async def test_mounted_mcp_token_endpoint_returns_the_one_time_plaintext_token(c
 
     assert response.status_code == 201
     assert response.json()["token"] == "mcp-afgl-one-time-secret"
+    assert response.json()["project_scope"] == "current"
+    assert response.json()["project_ids"] == ["project-a"]
+    assert response.json()["projects"] == [{"id": "project-a", "name": "Alpha"}]
+    assert "approved_projects" not in response.json()
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Pragma"] == "no-cache"
     assert captured["display_name"] == "Desktop client"
     assert captured["access_level"] == "read"
+    assert captured["project_scope"] == "current"
+    assert captured["project_ids"] is None

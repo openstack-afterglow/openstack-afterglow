@@ -1,16 +1,21 @@
 <script lang="ts">
   import { t } from '$lib/i18n/ns/drover';
   import RichText from '$lib/i18n/RichText.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import { prefersReducedMotion } from '$lib/utils/motion';
   import { onDestroy, onMount, tick } from 'svelte';
   import { useK3sClusterDetailController } from '$lib/stores/k3sClusterDetailController.svelte';
   import { createShellTicket } from '$lib/api/k3sResources';
   import { auth } from '$lib/stores/auth';
+  import { k3sPermissions } from '$lib/stores/k3sPermissions';
+  import { projectPermissions } from '$lib/stores/servicePermissions';
   import { getBaseUrl } from '$lib/api/client';
   import '@xterm/xterm/css/xterm.css';
   import { resolvedTheme } from '$lib/stores/theme';
   import { getTerminalTheme } from '$lib/utils/terminalTheme';
   import { getLocale } from '$lib/i18n/runtime.svelte';
   import { localizeTerminal } from '$lib/utils/terminalLocale';
+  import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 
   const s = useK3sClusterDetailController();
 
@@ -23,6 +28,8 @@
   let connecting = $state(false);
   let errorMsg = $state('');
   let idleTimedOut = $state(false);
+  let disposed = false;
+  let connectionExperience: ExperienceContext | undefined;
 
   // K8s exec v4.channel.k8s.io 채널 ID
   const CH_STDIN = 0;
@@ -36,11 +43,17 @@
   });
 
   onDestroy(() => {
+    disposed = true;
     closeAll();
   });
 
+  // Pending permission reloads (token refresh) only pause input; a loaded grant set without the leaf closes the session.
+  $effect(() => {
+    if ($projectPermissions.permissions && !$k3sPermissions.workloads) { closeAll(); s.closeShell(); }
+  });
+
   function sendResize(cols: number, rows: number) {
-    if (ws?.readyState !== WebSocket.OPEN) return;
+    if (!$k3sPermissions.workloads || ws?.readyState !== WebSocket.OPEN) return;
     const resizeJson = JSON.stringify({ Width: cols, Height: rows });
     const encoded = new TextEncoder().encode(resizeJson);
     const frame = new Uint8Array(1 + encoded.length);
@@ -61,16 +74,17 @@
     if (terminal) localizeTerminal(terminal);
   });
 
-  async function initTerminal() {
-    if (!terminalEl) return;
+  async function initTerminal(experience?: ExperienceContext) {
+    if (disposed || !$k3sPermissions.workloads || !terminalEl) return;
     const { Terminal } = await import('@xterm/xterm');
     const { FitAddon } = await import('@xterm/addon-fit');
+    if (disposed || !$k3sPermissions.workloads || !terminalEl) return;
 
     terminal = new Terminal({
       theme: getTerminalTheme(),
       fontFamily: 'var(--font-mono)',
       fontSize: 13,
-      cursorBlink: true,
+      cursorBlink: !prefersReducedMotion(),
       convertEol: true,
     });
     localizeTerminal(terminal);
@@ -80,7 +94,7 @@
     fitAddon.fit();
 
     terminal.onData((data) => {
-      if (ws?.readyState === WebSocket.OPEN) {
+      if ($k3sPermissions.workloads && ws?.readyState === WebSocket.OPEN) {
         const encoded = new TextEncoder().encode(data);
         const frame = new Uint8Array(1 + encoded.length);
         frame[0] = CH_STDIN;
@@ -97,11 +111,18 @@
     resizeObserver = new ResizeObserver(() => fitAddon?.fit());
     resizeObserver.observe(terminalEl);
 
-    await connectWs();
+    await connectWs(experience);
   }
 
-  async function connectWs() {
-    if (connecting || !terminal || !s.cluster) return;
+  async function connectWs(context?: ExperienceContext) {
+    if (disposed || !$k3sPermissions.workloads || connecting || !terminal || !s.cluster) return;
+    const userId = $auth.userId;
+    const projectId = $auth.projectId;
+    const targetProjectId = s.projectId;
+    const clusterId = s.cluster.id;
+    const experience = context ?? beginExperienceLoad('k3s', 'shared.stream');
+    connectionExperience = experience;
+    experienceState(experience, 'loading', 0);
     connecting = true;
     errorMsg = '';
     idleTimedOut = false;
@@ -111,15 +132,18 @@
       const res = await createShellTicket(
         s.cluster.id,
         $auth.token ?? undefined,
-        $auth.projectId ?? undefined
+        targetProjectId,
+        experience
       );
       ticket = res.ticket;
     } catch {
       errorMsg = t('cloudShell.ticketFailed');
       connecting = false;
+      experienceState(experience, 'error', 3);
       terminal?.write(`\r\n\x1b[31m${t('cloudShell.terminalTicketFailed')}\x1b[0m\r\n`);
       return;
     }
+    if (disposed || !terminal || $auth.userId !== userId || $auth.projectId !== projectId || s.projectId !== targetProjectId || s.cluster?.id !== clusterId) { connecting = false; experienceDiscarded(experience, 'stale'); return; }
 
     const baseUrl = getBaseUrl();
     const proto = baseUrl.startsWith('https') ? 'wss:' : 'ws:';
@@ -135,6 +159,8 @@
     socket.onopen = () => {
       connecting = false;
       connected = true;
+      experienceState(experience, 'ready', 1);
+      void experienceApplied(experience, {}, () => !disposed && ws === socket && connected && $auth.userId === userId && $auth.projectId === projectId && s.projectId === targetProjectId && s.cluster?.id === clusterId);
       // 현재 터미널 크기 전송
       if (terminal) {
         sendResize(terminal.cols, terminal.rows);
@@ -157,6 +183,7 @@
       errorMsg = t('cloudShell.connectionError');
       connecting = false;
       connected = false;
+      experienceState(experience, 'error', 3);
     };
 
     socket.onclose = (event: CloseEvent) => {
@@ -169,10 +196,14 @@
       } else if (event.code !== 1000 && event.code !== 1001) {
         terminal?.write(`\r\n\x1b[33m${t('cloudShell.terminalClosed', { code: event.code })}\x1b[0m\r\n`);
       }
+      experienceState(experience, 'disabled', 2);
+      void experienceApplied(experience, {}, () => !disposed && !connected && $auth.userId === userId && $auth.projectId === projectId && s.projectId === targetProjectId && s.cluster?.id === clusterId);
     };
   }
 
   function closeAll() {
+    if (connecting) experienceDiscarded(connectionExperience, disposed ? 'unmounted' : 'aborted');
+    connectionExperience = undefined;
     resizeObserver?.disconnect();
     resizeObserver = null;
     ws?.close();
@@ -188,18 +219,19 @@
   }
 
   async function reconnect() {
+    const experience = beginExperienceAction('k3s', 'start', 'shared.stream');
     if (!terminal) {
-      await initTerminal();
+      await initTerminal(experience);
       return;
     }
     terminal.clear();
-    await connectWs();
+    await connectWs(experience);
   }
 </script>
 
 {#snippet clusterName(text: string)}<span class="text-warm-text">{text}</span>{/snippet}
 
-<div class="fixed inset-0 z-50 bg-surface-canvas flex flex-col">
+<div class="motion-fade fixed inset-0 z-50 bg-surface-canvas flex flex-col">
   <!-- 헤더 -->
   <div class="flex items-center justify-between px-4 py-2 border-b border-line shrink-0">
     <div class="flex items-center gap-3">
@@ -207,12 +239,9 @@
         <RichText segments={t.rich('cloudShell.title', { name: s.cluster?.name ?? '' })} tags={{ name: clusterName }} />
       </span>
       {#if connected}
-        <span class="text-xs text-green-400 flex items-center gap-1">
-          <span class="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse inline-block"></span>
-          {t('cloudShell.connected')}
-        </span>
+        <span class="text-xs text-state-success-text">{t('cloudShell.connected')}</span>
       {:else if connecting}
-        <span class="text-xs text-yellow-400">{t('cloudShell.connecting')}</span>
+        <LoadingState variant="control" label={t('cloudShell.connecting')} class="text-xs" />
       {:else}
         <span class="text-xs text-ink-2">{t('cloudShell.disconnected')}</span>
       {/if}

@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writable } from "svelte/store";
 import { t } from "$lib/i18n/ns/admin-chat";
+import { t as nativeT } from '$lib/i18n/ns/native-providers';
+import { t as studioT } from "$lib/i18n/ns/chat-studio";
 import { initLocale } from "$lib/i18n/runtime.svelte";
 
 const mocks = vi.hoisted(() => {
@@ -31,6 +34,13 @@ vi.mock("$lib/stores/auth", () => ({
       return () => {};
     },
   },
+  authReady: writable(true),
+  projectSwitching: writable(false),
+}));
+// Personal extension permissions are unrelated to these admin flows; do not consume API fixtures.
+vi.mock("$lib/stores/servicePermissions", () => ({
+  serviceCapabilities: writable<(leaf: string) => boolean>(() => false),
+  projectPermissions: writable({ permissions: null, loading: false, error: "" }),
 }));
 vi.mock("$lib/api/client", () => ({
   api: {
@@ -47,6 +57,7 @@ vi.mock("$lib/stores/toast", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }));
 
+import { authReady, projectSwitching } from "$lib/stores/auth";
 import ModelPage from "../models/+page.svelte";
 
 const { get, post, patch, toastError } = mocks;
@@ -111,6 +122,14 @@ function createCacheGroup(): HTMLElement {
   return document.querySelector('[data-testid="model-create-cache-prices"]') as HTMLElement;
 }
 
+async function openManualCreation(): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name: '+ 모델 추가' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  await fireEvent.click(button);
+  await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+  return screen.getByRole('dialog', { name: '+ 모델 추가' });
+}
+
 async function openEditor(index = 0): Promise<HTMLElement> {
   await screen.findAllByText("가격 수정");
   await fireEvent.click(screen.getAllByText("가격 수정")[index]);
@@ -121,6 +140,8 @@ describe("admin chat model prompt-cache pricing", () => {
   beforeEach(() => {
     initLocale("ko");
     vi.clearAllMocks();
+    authReady.set(true);
+    projectSwitching.set(false);
     post.mockResolvedValue({});
     patch.mockResolvedValue({});
   });
@@ -136,52 +157,54 @@ describe("admin chat model prompt-cache pricing", () => {
     await screen.findByText("Claude 4");
     const lines = Array.from(document.querySelectorAll('[data-testid="model-cache-prices"]'), (node) => node.textContent?.replace(/\s+/g, " ").trim());
     expect(lines).toEqual([
-      t("configuration.cachePriceSummary", { v0: "0.3", v1: "3.75", v2: "6", v3: "" }),
-      t("configuration.cachePriceSummary", { v0: "0.3", v1: t("configuration.unset"), v2: t("configuration.unset"), v3: t("configuration.unsetRatesAreBilledAt0Usd") }),
+      nativeT("price.cacheSummary", { read: "0.3", write: "3.75", long: "6" }),
+      nativeT("price.cacheSummary", { read: "0.3", write: t("configuration.unset"), long: t("configuration.unset") }),
       t("configuration.cacheRatesUnsupportedThisLumenVersionDoesNotAccept"),
-      t("configuration.cacheRatesUnsetCacheTokensAreBilledAt0"),
+      nativeT("price.cacheHelp"),
     ]);
   });
 
 
-  it("creates a model with only a cache read price, omitting blank cache keys and skipping the pair rule", async () => {
-    serve([]);
+
+  it("creates a cache-only priced model without requiring text prices and resets the successful draft", async () => {
+    const stored: unknown[] = [];
+    serve(stored);
+    post.mockImplementation(async (_path: string, changes: Record<string, unknown>) => {
+      const saved = model(5, { ...changes, display_name: "Cache-only model" });
+      stored.push(saved);
+      return saved;
+    });
     render(ModelPage);
+    await openManualCreation();
     await fireEvent.input(await screen.findByPlaceholderText("모델명 (예: gpt-4o)"), {
-      target: { value: "anthropic/claude-new" },
+      target: { value: "anthropic/claude-cache-only" },
     });
     await fireEvent.input(within(createCacheGroup()).getByLabelText("캐시 읽기"), { target: { value: " 0.3 " } });
-    await fireEvent.click(screen.getByText("+ 모델 추가"));
-
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    const [path, body] = post.mock.calls[0];
-    expect(path).toBe("/api/v1/chat/admin/models");
-    expect(body).toStrictEqual({
-      provider_id: 1,
-      model_name: "anthropic/claude-new",
-      display_name: null,
-      input_price_per_million: null,
-      output_price_per_million: null,
-      cache_read_price_per_million: "0.3",
-    });
-    expect(body).not.toHaveProperty("cache_write_price_per_million");
-    expect(body).not.toHaveProperty("cache_write_1h_price_per_million");
+    await fireEvent.click(within(screen.getByRole('dialog', { name: '+ 모델 추가' })).getByRole('button', { name: '+ 모델 추가' }));
+    await screen.findByRole("checkbox", { name: "Cache-only model 선택" });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '+ 모델 추가' })).toBeNull());
+    const cleanDraft = await openManualCreation();
+    expect((within(createCacheGroup()).getByLabelText("캐시 읽기") as HTMLInputElement).value).toBe("");
+    await fireEvent.click(within(cleanDraft).getAllByRole('button', { name: '닫기' }).at(-1)!);
+    const editor = await openEditor();
+    expect((within(editor).getByLabelText("캐시 읽기") as HTMLInputElement).value).toBe("0.3");
+    expect((within(editor).getByLabelText(nativeT("price.cacheWrite")) as HTMLInputElement).value).toBe("");
+    expect((within(editor).getByLabelText(nativeT("price.cacheWriteLong")) as HTMLInputElement).value).toBe("");
+    expect((within(editor).getByLabelText("입력") as HTMLInputElement).value).toBe("");
+    expect((within(editor).getByLabelText("출력") as HTMLInputElement).value).toBe("");
     expect(toastError).not.toHaveBeenCalled();
-    // The form resets after a successful create.
-    await waitFor(() =>
-      expect((within(createCacheGroup()).getByLabelText("캐시 읽기") as HTMLInputElement).value).toBe(""),
-    );
   });
 
   it("omits every cache key on create when all cache prices are blank", async () => {
     serve([]);
     render(ModelPage);
+    await openManualCreation();
     await fireEvent.input(await screen.findByPlaceholderText("모델명 (예: gpt-4o)"), {
       target: { value: "anthropic/claude-plain" },
     });
     await fireEvent.input(screen.getByPlaceholderText("입력 가격 (USD / 1M tokens)"), { target: { value: "3" } });
     await fireEvent.input(screen.getByPlaceholderText("출력 가격 (USD / 1M tokens)"), { target: { value: "15" } });
-    await fireEvent.click(screen.getByText("+ 모델 추가"));
+    await fireEvent.click(within(screen.getByRole('dialog', { name: '+ 모델 추가' })).getByRole('button', { name: '+ 모델 추가' }));
 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const body = post.mock.calls[0][1];
@@ -192,15 +215,16 @@ describe("admin chat model prompt-cache pricing", () => {
   it("rejects invalid cache prices in the field before submitting and clears the error once corrected", async () => {
     serve([]);
     render(ModelPage);
+    await openManualCreation();
     await fireEvent.input(await screen.findByPlaceholderText("모델명 (예: gpt-4o)"), {
       target: { value: "anthropic/claude-bad" },
     });
     const group = createCacheGroup();
-    const write5m = within(group).getByLabelText("캐시 쓰기 5분") as HTMLInputElement;
-    const write1h = within(group).getByLabelText("캐시 쓰기 1시간") as HTMLInputElement;
+    const write5m = within(group).getByLabelText(nativeT("price.cacheWrite")) as HTMLInputElement;
+    const write1h = within(group).getByLabelText(nativeT("price.cacheWriteLong")) as HTMLInputElement;
     await fireEvent.input(write5m, { target: { value: "-1" } });
     await fireEvent.input(write1h, { target: { value: "1e3" } });
-    await fireEvent.click(screen.getByText("+ 모델 추가"));
+    await fireEvent.click(within(screen.getByRole('dialog', { name: '+ 모델 추가' })).getByRole('button', { name: '+ 모델 추가' }));
 
     expect(write5m.getAttribute("aria-invalid")).toBe("true");
     expect(write5m.getAttribute("aria-describedby")).toBe("model-create-cache-write-5m-message");
@@ -211,7 +235,7 @@ describe("admin chat model prompt-cache pricing", () => {
 
     for (const bad of ["Infinity", "NaN", "0x10", "1,5"]) {
       await fireEvent.input(write1h, { target: { value: bad } });
-      await fireEvent.click(screen.getByText("+ 모델 추가"));
+      await fireEvent.click(within(screen.getByRole('dialog', { name: '+ 모델 추가' })).getByRole('button', { name: '+ 모델 추가' }));
       expect(post).not.toHaveBeenCalled();
     }
   });
@@ -226,14 +250,16 @@ describe("admin chat model prompt-cache pricing", () => {
     await screen.findByText("Claude 2");
     const lines = Array.from(document.querySelectorAll('[data-testid="model-cache-prices"]'), (node) => node.textContent?.replace(/\s+/g, " ").trim());
     expect(lines).toEqual([
-      t("configuration.cachePriceSummary", { v0: "0", v1: "3.75", v2: "6", v3: "" }),
-      t("configuration.cachePriceSummary", { v0: "0", v1: t("configuration.unset"), v2: t("configuration.unset"), v3: t("configuration.unsetRatesAreBilledAt0Usd") }),
+      nativeT("price.cacheSummary", { read: "0", write: "3.75", long: "6" }),
+      nativeT("price.cacheSummary", { read: "0", write: t("configuration.unset"), long: t("configuration.unset") }),
     ]);
     expect(document.body.textContent).not.toContain("0E-10");
   });
 
   it("prefills a scientific-notation zero as 0 and still saves an unrelated output change", async () => {
-    serve([model(1, { cache_read_price_per_million: "0E-10" })]);
+    const stored = model(1, { cache_read_price_per_million: "0E-10" });
+    serve([stored]);
+    patch.mockImplementation(async (_path: string, changes: Record<string, unknown>) => Object.assign(stored, changes));
     render(ModelPage);
     const modal = await openEditor();
     expect((within(modal).getByLabelText("캐시 읽기") as HTMLInputElement).value).toBe("0");
@@ -242,10 +268,13 @@ describe("admin chat model prompt-cache pricing", () => {
     await fireEvent.click(within(modal).getByText("저장"));
 
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    expect(patch.mock.calls[0][1]).toStrictEqual({
-      input_price_per_million: "3",
-      output_price_per_million: "16",
-    });
+    expect(patch.mock.calls[0][1]).toStrictEqual({ output_price_per_million: "16" });
+    await waitFor(() => expect(screen.queryByText("모델 가격 수정")).toBeNull());
+    const reopened = await openEditor();
+    expect((within(reopened).getByLabelText("입력") as HTMLInputElement).value).toBe("3");
+    expect((within(reopened).getByLabelText("출력") as HTMLInputElement).value).toBe("16");
+    expect((within(reopened).getByLabelText("캐시 읽기") as HTMLInputElement).value).toBe("0");
+    expect(within(reopened).queryByText(t("configuration.enterANumberGreaterThanOrEqualTo0"))).toBeNull();
     expect(toastError).not.toHaveBeenCalled();
   });
 
@@ -303,11 +332,11 @@ describe("admin chat model prompt-cache pricing", () => {
     const modal = await openEditor();
     const read = within(modal).getByLabelText("캐시 읽기") as HTMLInputElement;
     expect(read.value).toBe("0.3");
-    expect((within(modal).getByLabelText("캐시 쓰기 5분") as HTMLInputElement).value).toBe("3.75");
-    expect((within(modal).getByLabelText("캐시 쓰기 1시간") as HTMLInputElement).value).toBe("");
+    expect((within(modal).getByLabelText(nativeT("price.cacheWrite")) as HTMLInputElement).value).toBe("3.75");
+    expect((within(modal).getByLabelText(nativeT("price.cacheWriteLong")) as HTMLInputElement).value).toBe("");
 
     await fireEvent.input(read, { target: { value: "" } });
-    await fireEvent.input(within(modal).getByLabelText("캐시 쓰기 1시간"), { target: { value: "6" } });
+    await fireEvent.input(within(modal).getByLabelText(nativeT("price.cacheWriteLong")), { target: { value: "6" } });
     await fireEvent.click(within(modal).getByText("저장"));
 
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
@@ -327,9 +356,11 @@ describe("admin chat model prompt-cache pricing", () => {
     await screen.findByText("Claude 1");
     expect(screen.queryByText(t("configuration.cacheRatesUnsetCacheTokensAreBilledAt0"))).toBeNull();
     // Every loaded row is from the older Lumen, so the create form offers no cache inputs either.
+    const creation = await openManualCreation();
     expect(createCacheGroup()).toBeNull();
+    await fireEvent.click(within(creation).getAllByRole('button', { name: '닫기' }).at(-1)!);
     const modal = await openEditor();
-    for (const label of ["캐시 읽기", "캐시 쓰기 5분", "캐시 쓰기 1시간"]) {
+    for (const label of ["캐시 읽기", nativeT("price.cacheWrite"), nativeT("price.cacheWriteLong")]) {
       expect(within(modal).queryByLabelText(label)).toBeNull();
     }
     await fireEvent.input(within(modal).getByLabelText("출력"), { target: { value: "16" } });
@@ -338,7 +369,6 @@ describe("admin chat model prompt-cache pricing", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     const body = patch.mock.calls[0][1];
     expect(body).toStrictEqual({
-      input_price_per_million: "3",
       output_price_per_million: "16",
     });
     for (const key of CACHE_KEYS) expect(body).not.toHaveProperty(key);
@@ -348,18 +378,26 @@ describe("admin chat model prompt-cache pricing", () => {
     serve([legacyModel(1), model(2)]);
     render(ModelPage);
     await screen.findByText("Claude 2");
+    await openManualCreation();
     expect(createCacheGroup()).not.toBeNull();
   });
 
-  it("keeps the pair rule for input/output while cache prices stay independent", async () => {
-    serve([model(1, { cache_read_price_per_million: "0.3" })]);
+  it("clears only the output price while preserving free input and cache prices on reopen", async () => {
+    const stored = model(1, { input_price_per_million: "0", cache_read_price_per_million: "0.3" });
+    serve([stored]);
+    patch.mockImplementation(async (_path: string, changes: Record<string, unknown>) => Object.assign(stored, changes));
     render(ModelPage);
     const modal = await openEditor();
     await fireEvent.input(within(modal).getByLabelText("출력"), { target: { value: "" } });
     await fireEvent.click(within(modal).getByText("저장"));
 
-    expect(toastError).toHaveBeenCalledWith(t("configuration.enterBothInputAndOutputPricesOrLeaveBoth"));
-    expect(patch).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText("모델 가격 수정")).toBeNull());
+    const reopened = await openEditor();
+    expect((within(reopened).getByLabelText("입력") as HTMLInputElement).value).toBe("0");
+    expect((within(reopened).getByLabelText("출력") as HTMLInputElement).value).toBe("");
+    expect((within(reopened).getByLabelText("캐시 읽기") as HTMLInputElement).value).toBe("0.3");
+    expect(patch).toHaveBeenCalledWith("/api/v1/chat/admin/models/1", { output_price_per_million: null }, "token", "project");
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("blocks saving an invalid cache price in the editor and clears stale errors on reopen", async () => {
@@ -391,20 +429,24 @@ describe("admin media model registration", () => {
     serve([], [openai]);
     render(ModelPage);
     await screen.findByText("모델");
+    await openManualCreation();
     await fireEvent.change(screen.getByLabelText("모델 종류"), { target: { value: "image" } });
     await fireEvent.input(screen.getByPlaceholderText("모델명 (예: gpt-4o)"), { target: { value: "gpt-image-1" } });
     await fireEvent.click(screen.getByText("+ variant 추가"));
     await fireEvent.input(screen.getByLabelText("이미지 variant 이름"), { target: { value: "1024x1024:high" } });
     await fireEvent.input(screen.getByLabelText("이미지 variant 단가"), { target: { value: "0.08" } });
-    await fireEvent.click(screen.getByText("+ 모델 추가"));
+    post.mockResolvedValue({ id: 31, image_pricing_readiness: { ready: true, reason: null, executable_variants: ["1024x1024:high"], unsupported_variants: [], supported_variants: ["1024x1024:high"] } });
+    await fireEvent.click(within(screen.getByRole('dialog', { name: '+ 모델 추가' })).getByRole('button', { name: '+ 모델 추가' }));
 
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/chat/admin/models/31", { is_active: true }, expect.anything(), expect.anything()));
+    expect(post).toHaveBeenCalledTimes(1);
     expect(JSON.parse(JSON.stringify(post.mock.calls[0][1]))).toStrictEqual({
       provider_id: 2,
       model_name: "gpt-image-1",
       display_name: null,
       model_kind: "image",
-      media_pricing: { image_variants: { "1024x1024:high": "0.08" } },
+      media_pricing: { override_mode: "leaf", billing_basis: "unit", image_variants: { "1024x1024:high": "0.08" } },
+      is_active: false,
     });
   });
 
@@ -422,12 +464,104 @@ describe("admin media model registration", () => {
     })], [openai]);
     render(ModelPage);
     await screen.findByText("Image Maker");
-    expect(screen.getByText("실행 경로 없음 · 실행 불가")).toBeTruthy();
+    expect(screen.getByText(studioT("mediaReadiness.route"))).toBeTruthy();
+    expect(screen.queryByText("실행 경로 없음 · 실행 불가")).toBeNull();
     expect(screen.getByText(/1024x1024:high: 0.08 USD \/ 장/)).toBeTruthy();
     const modal = await openEditor();
     await fireEvent.input(within(modal).getByLabelText("이미지 variant 단가"), { target: { value: "0.12" } });
     await fireEvent.click(within(modal).getByText("저장"));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(JSON.stringify(patch.mock.calls[0][1]))).toStrictEqual({ media_pricing: { image_variants: { "1024x1024:high": "0.12" } } });
+  });
+
+  it("shows the asset-pipeline operator reason and a ready success state for media rows", async () => {
+    const gate = (reason_code: string | null, available: boolean) => ({ feature_gates: { image_output: { available, mode: available ? "native" : "none", reason_code, pricing_available: true } } });
+    serve([
+      model(1, { provider_id: 2, display_name: "Blocked Image", model_kind: "image", media_pricing: { image_variants: { "1024x1024:low": "0.02" } }, effective_capabilities: gate("asset_pipeline_unavailable", false) }),
+      model(2, { provider_id: 2, display_name: "Ready Image", model_kind: "image", media_pricing: { image_variants: { "1024x1024:low": "0.02" } }, effective_capabilities: gate(null, true) }),
+    ], [openai]);
+    render(ModelPage);
+    await screen.findByText("Blocked Image");
+    expect(screen.getByText(studioT("mediaReadiness.assets"))).toBeTruthy();
+    expect(screen.getByText(studioT("mediaReadiness.ready"))).toBeTruthy();
+    expect(document.body.textContent).not.toContain("asset_pipeline_unavailable");
+  });
+
+  async function reviewDiscovered(candidates: Record<string, unknown>[]) {
+    get.mockImplementation((path: string) => {
+      if (path === "/api/v1/chat/admin/providers") return Promise.resolve([openai]);
+      if (path === "/api/v1/chat/admin/models") return Promise.resolve([]);
+      if (path === "/api/v1/chat/admin/providers/2/available-models") return Promise.resolve({ provider_id: 2, source: "api", live_status: "success", complete: true, fetched_at: "2026-11-17T00:00:00Z", models: candidates.map((c) => c.id), candidates });
+      return Promise.resolve([]);
+    });
+    render(ModelPage);
+    const add = await screen.findByRole("button", { name: "+ 모델 추가" });
+    await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(add);
+    await fireEvent.click(await screen.findByRole("button", { name: "모델 불러오기" }));
+    for (const candidate of candidates) await fireEvent.click(await screen.findByLabelText(String(candidate.id)));
+    await fireEvent.click(screen.getByRole("button", { name: "선택 모델 검토" }));
+  }
+
+  it("preselects embedding from discovery and registers it with input-token price only", async () => {
+    await reviewDiscovered([{ id: "text-embedding-3-small", model_kind: "embedding", purpose: "non_chat", input_token_limit: 8191 }]);
+    const kind = document.querySelector("#review-kind-0") as HTMLSelectElement;
+    expect(kind.value).toBe("embedding");
+    expect([...kind.options].map((option) => option.value)).toContain("embedding");
+    expect(document.querySelector("#review-output-0")).toBeNull();
+    await fireEvent.input(document.querySelector("#review-input-0")!, { target: { value: "0.02" } });
+    await fireEvent.click(screen.getByRole("button", { name: "비활성으로 저장" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(JSON.stringify(post.mock.calls[0][1]))).toStrictEqual({ provider_id: 2, model_name: "text-embedding-3-small", model_kind: "embedding", input_price_per_million: "0.02", is_active: false });
+  });
+
+  it("requires an explicit kind for a Lumen kind this build does not know and never prints a raw placeholder", async () => {
+    await reviewDiscovered([{ id: "future-model", model_kind: "video", purpose: "non_chat" }]);
+    const kind = document.querySelector("#review-kind-0") as HTMLSelectElement;
+    expect(kind.value).toBe("");
+    expect(await screen.findByText(t("pricing.kindRequired"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: "비활성으로 저장" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).not.toMatch(/\{\w+\}/);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each(["gpt-image-2", "gpt-image-2.5-flare"])("lets %s choose OpenAI token billing without a fixed reservation", async (name) => {
+    const media = { token_rates: { image: { input_per_million: "8", cache_read_per_million: "2", output_per_million: "30" } } };
+    serve([model(1, { provider_id: 2, model_name: name, display_name: name, model_kind: "image",
+      input_price_per_million: "5", effective_input_price_per_million: "5",
+      output_price_per_million: null, effective_output_price_per_million: null, media_pricing: media })], [openai]);
+    render(ModelPage);
+    const modal = await openEditor();
+    expect((within(modal).getByRole("radio", { name: t("pricing.imageUnit") }) as HTMLInputElement).checked).toBe(true);
+    expect(document.querySelector("#model-edit-reservation-usd")).toBeNull();
+    await fireEvent.click(within(modal).getByRole("radio", { name: t("pricing.imageTokenUnit") }));
+    const reservation = within(modal).getByLabelText(t("pricing.reservationCap")) as HTMLInputElement;
+    expect(reservation.value).toBe("");
+    expect(within(modal).getByText(t("pricing.imageDerivedReservation"))).toBeTruthy();
+    await fireEvent.click(within(modal).getByText("저장"));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(toastError).not.toHaveBeenCalled();
+    expect(JSON.parse(JSON.stringify(patch.mock.calls[0][1]))).toStrictEqual({
+      media_pricing: { ...media, billing_basis: "tokens" },
+    });
+  });
+
+  it.each(["gpt-realtime-whisper", "gpt-live-transcribe"])("saves explicit input-only realtime duration pricing for %s", async (name) => {
+    serve([model(1, { provider_id: 2, model_name: name, display_name: name, model_kind: "realtime",
+      input_price_per_million: null, effective_input_price_per_million: null,
+      output_price_per_million: null, effective_output_price_per_million: null, media_pricing: null })], [openai]);
+    render(ModelPage);
+    const modal = await openEditor();
+    await fireEvent.change(within(modal).getByLabelText(t("pricing.billingBasis", { kind: t("configuration.realtimeAudio") })), { target: { value: "duration" } });
+    const input = document.querySelector("#model-edit-realtime_input_per_minute") as HTMLInputElement;
+    const output = document.querySelector("#model-edit-realtime_output_per_minute") as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(output.value).toBe("");
+    await fireEvent.input(input, { target: { value: "0.017" } });
+    await fireEvent.click(within(modal).getByText("저장"));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(JSON.stringify(patch.mock.calls[0][1]))).toStrictEqual({
+      media_pricing: { billing_basis: "duration", realtime_input_per_minute: "0.017" },
+    });
   });
 });

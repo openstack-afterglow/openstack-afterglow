@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/containers-shell';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { untrack } from 'svelte';
@@ -6,7 +7,7 @@
   import { goto } from '$app/navigation';
   import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
-  import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import type { Cluster, StackResource, StackEvent } from '$lib/types/cluster';
   import ClusterHeader from '$lib/components/dashboard/containers/clusters/id/ClusterHeader.svelte';
@@ -16,6 +17,8 @@
   import ClusterEventsTab from '$lib/components/dashboard/containers/clusters/id/ClusterEventsTab.svelte';
   import { toast } from '$lib/stores/toast';
   import { PageShell, Tabs } from '$lib/components/ui';
+  import { intlLocale } from '$lib/i18n/runtime.svelte';
+  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 
   type Tab = 'detail' | 'resources' | 'events';
   let activeTab = $state<Tab>('detail');
@@ -23,6 +26,27 @@
   let cluster = $state<Cluster | null>(null);
   let resources = $state<StackResource[]>([]);
   let events = $state<StackEvent[]>([]);
+  let resourcesSearch = $state('');
+  let eventsSearch = $state('');
+  const resourceColumns = (): TableColumn<StackResource>[] => [
+    { key: 'resource_name', label: t('clusters.resources.name'), value: row => row.resource_name },
+    { key: 'resource_type', label: t('clusters.resources.type'), value: row => row.resource_type },
+    { key: 'physical_resource_id', label: t('clusters.resources.physicalId'), value: row => row.physical_resource_id || null },
+    { key: 'resource_status', label: t('clusters.resources.status'), value: row => row.resource_status },
+    { key: 'created_at', label: t('clusters.resources.createdAt'), value: row => row.created_at },
+  ];
+  const eventColumns = (): TableColumn<StackEvent>[] => [
+    { key: 'event_time', label: t('clusters.events.time'), value: row => row.event_time },
+    { key: 'resource_name', label: t('clusters.events.resource'), value: row => row.resource_name },
+    { key: 'resource_status', label: t('clusters.events.status'), value: row => row.resource_status },
+    { key: 'resource_status_reason', label: t('clusters.events.reason'), value: row => row.resource_status_reason },
+  ];
+  const resourcesView = createTableView({ rows: () => resources, columns: resourceColumns,
+    search: () => resourcesSearch, locale: intlLocale,
+    searchable: row => [row.resource_name, row.resource_type, row.physical_resource_id, row.resource_status, row.resource_status_reason, row.created_at].map(value => value ?? '') });
+  const eventsView = createTableView({ rows: () => events, columns: eventColumns,
+    search: () => eventsSearch, locale: intlLocale,
+    searchable: row => [row.resource_name, row.resource_status, row.resource_status_reason, row.event_time, row.logical_resource_id, row.physical_resource_id].map(value => value ?? '') });
   const clusterTabs = $derived([
     { value: 'detail', label: t('clusters.tabs.detail'), panelId: 'cluster-panel-detail' },
     { value: 'resources', label: cluster?.stack_id ? t('clusters.tabs.resources') : t('clusters.tabs.noResources'), panelId: 'cluster-panel-resources', disabled: !cluster?.stack_id },
@@ -46,12 +70,12 @@
     cluster?.status?.includes('IN_PROGRESS') ?? false
   );
 
-  async function fetchCluster() {
+  async function fetchCluster(force = false) {
     const requestId = clusterId;
     const requestProjectId = projectId;
     const generation = ++clusterGeneration;
     try {
-      const value = await api.get<Cluster>(`/api/v1/clusters/${requestId}`, token, requestProjectId);
+      const value = await api.get<Cluster>(`/api/v1/clusters/${requestId}`, token, requestProjectId, { refresh: force });
       if (generation !== clusterGeneration || clusterId !== requestId || projectId !== requestProjectId) return;
       cluster = value;
       error = '';
@@ -64,13 +88,13 @@
     }
   }
 
-  async function fetchResources() {
+  async function fetchResources(force = false) {
     const requestId = clusterId;
     const requestProjectId = projectId;
     const generation = ++resourcesGeneration;
     resourcesLoading = true;
     try {
-      const value = await api.get<StackResource[]>(`/api/v1/clusters/${requestId}/stack/resources`, token, requestProjectId);
+      const value = await api.get<StackResource[]>(`/api/v1/clusters/${requestId}/stack/resources`, token, requestProjectId, { refresh: force });
       if (generation === resourcesGeneration && clusterId === requestId && projectId === requestProjectId) {
         resources = value;
         resourcesLoaded = true;
@@ -85,13 +109,13 @@
     }
   }
 
-  async function fetchEvents() {
+  async function fetchEvents(force = false) {
     const requestId = clusterId;
     const requestProjectId = projectId;
     const generation = ++eventsGeneration;
     eventsLoading = true;
     try {
-      const value = await api.get<StackEvent[]>(`/api/v1/clusters/${requestId}/stack/events`, token, requestProjectId);
+      const value = await api.get<StackEvent[]>(`/api/v1/clusters/${requestId}/stack/events`, token, requestProjectId, { refresh: force });
       if (generation === eventsGeneration && clusterId === requestId && projectId === requestProjectId) {
         events = value;
         eventsLoaded = true;
@@ -116,10 +140,10 @@
     await ensureTab(tab);
   }
 
-  async function refreshVisible() {
-    const tasks: Promise<void>[] = [fetchCluster()];
-    if (activeTab === 'resources') tasks.push(fetchResources());
-    if (activeTab === 'events') tasks.push(fetchEvents());
+  async function refreshVisible(force = false) {
+    const tasks: Promise<void>[] = [fetchCluster(force)];
+    if (activeTab === 'resources') tasks.push(fetchResources(force));
+    if (activeTab === 'events') tasks.push(fetchEvents(force));
     await Promise.allSettled(tasks);
   }
 
@@ -146,30 +170,36 @@
     const requestId = clusterId;
     const requestProject = projectId;
     if (!requestId || !requestProject) return;
-    loading = true;
-    resources = [];
-    events = [];
-    activeTab = 'detail';
-    untrack(() => void fetchCluster());
-    resourcesLoaded = false;
-    eventsLoaded = false;
+    untrack(() => {
+      loading = true;
+      resources = [];
+      events = [];
+      resourcesSearch = '';
+      eventsSearch = '';
+      resourcesView.reset();
+      eventsView.reset();
+      activeTab = 'detail';
+      void fetchCluster();
+      resourcesLoaded = false;
+      eventsLoaded = false;
+    });
   });
 </script>
 
-<PageShell class="max-w-5xl">
+<PageShell>
   {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 
   {#if loading}
     <div class="flex items-center gap-3 mb-6">
       <button onclick={() => goto('/dashboard/containers/clusters')} class="text-ink-2 hover:text-ink-0 transition-colors text-sm">{t('clusters.header.backToList')}</button>
     </div>
-    <LoadingSkeleton variant="detail" />
+    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('clusters.list.title') })} />
   {:else if cluster}
     <ClusterHeader
       {cluster}
       refreshing={loading || resourcesLoading || eventsLoading}
       {ar}
-      onManualRefresh={refreshVisible}
+      onManualRefresh={ar.refresh}
       onDelete={handleDelete}
     />
 
@@ -193,9 +223,9 @@
     {#if activeTab === 'detail'}
       <ClusterDetailGrid {cluster} />
     {:else if activeTab === 'resources'}
-      <ClusterResourcesTab {resources} loading={resourcesLoading} onRefresh={fetchResources} />
+      <ClusterResourcesTab {resources} view={resourcesView} bind:search={resourcesSearch} loading={resourcesLoading} onRefresh={fetchResources} />
     {:else if activeTab === 'events'}
-      <ClusterEventsTab {events} loading={eventsLoading} onRefresh={fetchEvents} />
+      <ClusterEventsTab {events} view={eventsView} bind:search={eventsSearch} loading={eventsLoading} onRefresh={fetchEvents} />
     {/if}
     </div>
   {/if}

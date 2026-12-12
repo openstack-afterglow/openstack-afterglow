@@ -26,7 +26,7 @@ async def test_list_gpu_hosts_requires_admin(non_admin_client):
 
 @pytest.mark.asyncio
 async def test_list_gpu_hosts_allowed(admin_client):
-    with patch("app.api.identity.admin_gpu.cached_call") as mc:
+    with patch("app.api.identity.admin_gpu.cached_call_stale_while_revalidate") as mc:
         mc.side_effect = AsyncMock(return_value=[])
         resp = await admin_client.get("/api/v1/admin/gpu-hosts")
     assert resp.status_code != 403

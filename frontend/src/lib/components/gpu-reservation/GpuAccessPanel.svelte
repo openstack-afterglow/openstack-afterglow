@@ -1,0 +1,148 @@
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { Alert, Button, Pill } from '$lib/components/ui';
+	import { t } from '$lib/i18n/ns/gpu-reservation';
+	import { t as ti } from '$lib/i18n/ns/instance';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import type { GpuReservation } from '$lib/types/gpuReservation';
+
+	interface Props {
+		reservation: GpuReservation;
+		statusLabel: (status: string) => string;
+		onclose?: () => void;
+		now?: number;
+		embedded?: boolean;
+		onopeninstance?: (instanceId: string) => void;
+		onopenkeys?: () => void;
+	}
+
+	let { reservation, statusLabel, onclose, onopeninstance, onopenkeys, now = Date.now(), embedded = false }: Props = $props();
+
+	const titleId = $props.id();
+	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+	let copyAttempt = 0;
+	onDestroy(() => { clearTimeout(copyTimer); copyAttempt += 1; });
+
+	const format = $derived(new Intl.DateTimeFormat(intlLocale(), {
+		month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+	}));
+	const access = $derived(reservation.access);
+	const phase = $derived.by(() => {
+		if (reservation.status === 'cancelled' || reservation.status === 'failed') return 'terminal';
+		if (reservation.status === 'completed' || Date.parse(reservation.ends_at) <= now) return 'ended';
+		if (Date.parse(reservation.starts_at) > now) return 'scheduled';
+		if (reservation.status === 'active') return 'active';
+		return 'waiting';
+	});
+	const phaseLabel = $derived(
+		phase === 'ended' ? t('access.phaseEnded')
+			: phase === 'scheduled' ? t('access.phaseScheduled')
+			: phase === 'active' ? t('access.phaseActive')
+			: statusLabel(reservation.status),
+	);
+
+	$effect(() => {
+		reservation.reservation_id;
+		copyState = 'idle';
+		clearTimeout(copyTimer);
+		copyAttempt += 1;
+	});
+
+	async function copy(text: string, event: MouseEvent): Promise<void> {
+		const attempt = ++copyAttempt;
+		clearTimeout(copyTimer);
+		try {
+			if (window.isSecureContext && navigator.clipboard) {
+				await navigator.clipboard.writeText(text);
+			} else {
+				const button = event.currentTarget as HTMLButtonElement;
+				const field = document.createElement('textarea');
+				field.value = text;
+				field.readOnly = true;
+				field.tabIndex = -1;
+				field.className = 'fixed inset-0 size-px opacity-0 pointer-events-none';
+				// Keep the clipboard selection inside the existing modal focus boundary.
+				(button.closest('[role="dialog"]') ?? document.body).append(field);
+				try {
+					field.select();
+					if (!document.execCommand('copy')) throw new Error('Clipboard refused the copy');
+				} finally {
+					field.remove();
+					button.focus({ preventScroll: true });
+				}
+			}
+			if (attempt === copyAttempt) copyState = 'copied';
+		} catch {
+			if (attempt === copyAttempt) copyState = 'failed';
+		}
+		if (attempt === copyAttempt) copyTimer = setTimeout(() => (copyState = 'idle'), 4000);
+	}
+</script>
+
+{#snippet row(label: string, value: string | null | undefined, copyLabel?: string)}
+	<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-0 sm:grid-cols-[8rem_minmax(0,1fr)_auto]">
+		<dt class="col-span-2 text-sm text-ink-2 sm:col-span-1">{label}</dt>
+		<dd class={copyLabel ? 'min-w-0' : 'col-span-2 min-w-0 sm:col-span-2'}>
+			{#if value}<code class="select-all break-all font-mono text-sm text-ink-0">{value}</code>
+			{:else}<span class="text-sm text-ink-2">{t('access.notReported')}</span>{/if}
+		</dd>
+		{#if value && copyLabel}
+			<dd><Button size="sm" variant="secondary" onclick={(event) => void copy(value, event)}>{copyLabel}</Button></dd>
+		{/if}
+	</div>
+{/snippet}
+
+{#if reservation.can_manage}
+	<section aria-labelledby={titleId} class={embedded ? 'min-w-0 border-t border-line pt-4' : 'min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6'}>
+		<div class="flex flex-wrap items-center gap-2">
+			<svelte:element this={embedded ? 'h3' : 'h2'} id={titleId} class="font-semibold text-ink-0">{t('access.title')}</svelte:element>
+			<Pill tone={phase === 'active' ? 'success' : reservation.status === 'failed' ? 'danger' : 'neutral'}>{phaseLabel}</Pill>
+			{#if onclose}<Button variant="subtle" class="ms-auto" onclick={onclose}>{t('access.close')}</Button>{/if}
+		</div>
+		{#if !embedded}
+			<p class="mt-2 text-sm text-ink-2">{reservation.gpu_profile} ×{reservation.gpu_count}</p>
+		{/if}
+		{#if phase === 'scheduled'}
+			<p class="mt-2 text-sm text-ink-2">{t('access.from', { time: format.format(new Date(reservation.starts_at)) })}</p>
+		{:else if phase === 'active' || phase === 'ended'}
+			<p class="mt-2 text-sm text-ink-2">{t('access.until', { time: format.format(new Date(reservation.ends_at)) })}</p>
+		{/if}
+		{#if access || embedded}
+			<dl class="mt-3 rounded-md border border-line bg-surface-sunken px-3">
+				{@render row(t('access.account'), access?.user, access?.user ? t('access.copyAccount') : undefined)}
+				{#if embedded}
+					<div class="grid gap-x-3 gap-y-1 border-b border-line py-2 text-sm sm:grid-cols-[8rem_1fr]">
+						<dt class="text-ink-2">{ti('gpuReservation.sshKey')}</dt>
+						<dd class="flex flex-wrap items-center justify-between gap-2 text-ink-0">
+							<span>{reservation.instance_request?.key_name ?? t('access.registeredKey')}</span>
+							{#if onopenkeys}<Button variant="secondary" size="sm" onclick={onopenkeys}>{t('keys.manage')}</Button>{/if}
+						</dd>
+					</div>
+					{@render row(t('access.internalIp'), access?.internal_ip)}
+				{/if}
+				{@render row(t(embedded ? 'access.externalIp' : 'access.host'), access?.host)}
+				{#if access?.command}{@render row(t('access.command'), access.command, t('access.copy'))}{/if}
+			</dl>
+			{#if access?.user || access?.command}
+				<p class="mt-1 min-h-5 text-sm text-ink-2" role="status">
+					{#if copyState === 'copied'}{t('access.copied')}{:else if copyState === 'failed'}{t('access.copyFailed')}{/if}
+				</p>
+			{/if}
+		{/if}
+		{#if reservation.status === 'failed'}
+			<Alert tone="warning" class="mt-2">{t('access.failed')}</Alert>
+		{:else if phase === 'waiting'}
+			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
+		{:else if phase !== 'terminal'}
+			<p class="mt-2 text-sm text-ink-2">{t(phase === 'scheduled' ? 'access.scheduled' : phase === 'active' ? 'access.active' : 'access.ended')}</p>
+		{/if}
+		{#if phase !== 'terminal' && !access?.host}<Alert tone="info" class="mt-2">{t('access.noHost')}</Alert>{/if}
+		{#if reservation.mode === 'on_demand' && access}
+			<p class="mt-2 text-sm text-ink-2">{t('access.onDemand')}</p>
+		{/if}
+		{#if reservation.instance_id && reservation.mode === 'on_demand' && onopeninstance}
+			<Button variant="secondary" class="mt-3" onclick={() => onopeninstance?.(reservation.instance_id!)}>{ti('gpuReservation.openInstance')}</Button>
+		{/if}
+	</section>
+{/if}

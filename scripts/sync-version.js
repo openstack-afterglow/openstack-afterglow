@@ -8,8 +8,15 @@ const root = path.resolve(__dirname, "..");
 const rootPkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf-8"));
 const version = rootPkg.version;
 
-if (!/^\d+\.\d+\.\d+/.test(version)) {
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
 	console.error(`invalid version in root package.json: ${version}`);
+	process.exit(1);
+}
+
+// An explicit release tag preserves its published image identity; metadata-only bumps use plain SemVer.
+const releaseTag = process.argv[2] ?? version;
+if (releaseTag.replace(/^v/, "") !== version) {
+	console.error(`release tag must match root package.json ${version}: ${releaseTag}`);
 	process.exit(1);
 }
 
@@ -39,7 +46,6 @@ function syncPythonProject(relativeDirectory, label) {
 }
 
 syncPythonProject("backend", "backend");
-syncPythonProject("cloud-shell", "cloud-shell");
 
 // 4) helm/afterglow/Chart.yaml — version 및 appVersion 갱신
 const chartPath = path.join(root, "helm/afterglow/Chart.yaml");
@@ -53,14 +59,14 @@ if (fs.existsSync(chartPath)) {
 // 5) Keep the automatic Kolla image channel; update only an explicit release pin.
 const kollaSamplePath = path.join(root, "deploy/kolla/globals.afterglow.sample.yml");
 let kollaSample = fs.readFileSync(kollaSamplePath, "utf-8");
-if (!/^afterglow_image_tag:\s*"(?:latest|stable|v[^"]+)"/m.test(kollaSample)) {
-	console.error("deploy/kolla/globals.afterglow.sample.yml: afterglow_image_tag line not found");
+if (!/^afterglow_image_tag:\s*"(?:latest|stable|v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"\s*$/m.test(kollaSample)) {
+	console.error("deploy/kolla/globals.afterglow.sample.yml: valid afterglow_image_tag line not found");
 	process.exit(1);
 }
-if (/^afterglow_image_tag:\s*"v[^"]+"/m.test(kollaSample)) {
+if (!/^afterglow_image_tag:\s*"(?:latest|stable)"\s*$/m.test(kollaSample)) {
 	kollaSample = kollaSample.replace(
-		/^afterglow_image_tag:\s*"v[^"]+"/m,
-		`afterglow_image_tag: "v${version}"`
+		/^afterglow_image_tag:\s*"v?\d+\.\d+\.\d+"/m,
+		`afterglow_image_tag: "${releaseTag}"`
 	);
 	fs.writeFileSync(kollaSamplePath, kollaSample);
 }

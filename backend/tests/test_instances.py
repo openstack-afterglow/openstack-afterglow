@@ -1,10 +1,16 @@
 """인스턴스 API 단위 테스트."""
 
-from unittest.mock import patch
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, call, patch
 
 import pytest
+from openstack.compute.v2.server import Server
+from openstack.exceptions import HttpException
 
 from app.models.compute import InstanceInfo
+from app.models.instance_usage import UsageScheduleRequest
+from app.services import instance_usage
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -19,6 +25,18 @@ def _resolve_default_placement_policies(monkeypatch):
     monkeypatch.setattr(
         "app.api.compute.instances.instance_orch.resolve_availability_zones",
         resolve_zones,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _ordinary_consume_dispatch(monkeypatch, mock_conn):
+    """These ordinary-instance units do not provision the resource ledger.
+
+    Real database/provider block dispatch coverage lives in test_layer_consume_resources.
+    """
+    monkeypatch.setattr("app.services.layer_consume_resources.lookup_for_server", AsyncMock(return_value=[]))
+    mock_conn.compute.get_server.return_value = SimpleNamespace(
+        id="inst-1", project_id="test-project-123", tenant_id=None, metadata={}, status="ACTIVE"
     )
 
 
@@ -43,13 +61,110 @@ def make_instance(instance_id: str = "inst-1", name: str = "test-vm", status: st
     )
 
 
+_BOOT_SERVER_ID = "d9f25bc1-cc96-473d-ac24-b649b567be1b"
+_BOOT_PROJECT_ID = "test-project-123"
+_BOOT_LABELS = {"instance_id": _BOOT_SERVER_ID, "project_id": _BOOT_PROJECT_ID}
+_FIRST_BOOT = 1704153600.0
+_REBOOT = 1704240000.0
+_BOOT_QUERY = "app.services.instance_boot.query_instant_multi"
+
+
+@pytest.fixture
+def boot_detail(monkeypatch):
+    server = make_instance(instance_id=_BOOT_SERVER_ID)
+    server.project_id = _BOOT_PROJECT_ID
+    # Every poll gets the same cached Nova metadata, but must query Prometheus anew.
+    cached_metadata = server.model_dump()
+    monkeypatch.setattr("app.api.compute.instances.nova.get_server", lambda *_: server)
+    monkeypatch.setattr("app.api.compute.instances.cached_call", AsyncMock(return_value=cached_metadata))
+    return cached_metadata
+
+
+@pytest.mark.asyncio
+async def test_get_instance_refreshes_guest_boot_after_reboot(client, boot_detail):
+    with patch(
+        _BOOT_QUERY,
+        new_callable=AsyncMock,
+        side_effect=[
+            [({**_BOOT_LABELS, "job": "first"}, _FIRST_BOOT), ({**_BOOT_LABELS, "job": "second"}, _FIRST_BOOT)],
+            [(_BOOT_LABELS, _REBOOT)],
+        ],
+    ) as query:
+        first = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+        second = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    assert first.status_code == second.status_code == 200
+    assert first.json()["last_boot_at"] == "2024-01-02T00:00:00+00:00"
+    assert second.json()["last_boot_at"] == "2024-01-03T00:00:00+00:00"
+    assert first.json()["created_at"] == second.json()["created_at"] == boot_detail["created_at"]
+    assert boot_detail["last_boot_at"] is None
+    assert first.headers["Cache-Control"] == second.headers["Cache-Control"] == "no-store"
+    selector = f'node_boot_time_seconds{{instance_id="{_BOOT_SERVER_ID}",project_id="{_BOOT_PROJECT_ID}"}}'
+    assert query.await_count == 2
+    for request in query.await_args_list:
+        assert request.args == (f"{selector} and (((time() - timestamp({selector})) >= 0) <= 120)",)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "samples",
+    [
+        [],
+        [({**_BOOT_LABELS, "project_id": "other-project"}, _FIRST_BOOT)],
+        [({**_BOOT_LABELS, "instance_id": "other-server"}, _FIRST_BOOT)],
+        [({"instance_id": _BOOT_SERVER_ID}, _FIRST_BOOT)],
+        [(_BOOT_LABELS, 0)],
+        [(_BOOT_LABELS, float("nan"))],
+        [(_BOOT_LABELS, float("inf"))],
+        [(_BOOT_LABELS, 7258118400.0)],
+        [(_BOOT_LABELS, _FIRST_BOOT), (_BOOT_LABELS, _REBOOT)],
+    ],
+    ids=[
+        "missing-or-stale",
+        "wrong-project",
+        "wrong-server",
+        "missing-project",
+        "zero",
+        "nan",
+        "infinite",
+        "future",
+        "conflict",
+    ],
+)
+async def test_get_instance_keeps_unverified_guest_boot_unknown(client, boot_detail, samples):
+    with patch(_BOOT_QUERY, new_callable=AsyncMock, return_value=samples):
+        resp = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    assert resp.status_code == 200
+    assert resp.json()["last_boot_at"] is None
+    assert resp.json()["created_at"] == boot_detail["created_at"]
+
+
+@pytest.mark.asyncio
+async def test_get_instance_survives_guest_boot_monitoring_unavailable(client, boot_detail):
+    with patch(_BOOT_QUERY, new_callable=AsyncMock, side_effect=TimeoutError):
+        resp = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    assert resp.status_code == 200
+    assert resp.json()["last_boot_at"] is None
+    assert resp.json()["created_at"] == boot_detail["created_at"]
+
+
 # ────── GET 목록 & 상세 ──────
 
 
 @pytest.mark.asyncio
 async def test_list_instances(client, mock_conn):
+    metadata, pending = instance_usage.prepare_user_creation(
+        None,
+        UsageScheduleRequest(expires_at=datetime(2027, 2, 1, tzinfo=UTC), reason="Benchmark"),
+        now=datetime(2026, 12, 1, tzinfo=UTC),
+    )
     with (
-        patch("app.api.compute.instances.nova.list_servers", return_value=[make_instance()]),
+        patch(_BOOT_QUERY, new_callable=AsyncMock) as query,
+        patch(
+            "app.api.compute.instances.nova.list_servers",
+            return_value=[
+                make_instance(_BOOT_SERVER_ID).model_copy(update={"project_id": _BOOT_PROJECT_ID, "metadata": metadata})
+            ],
+        ),
         patch("app.api.compute.instances.nova.list_flavors", return_value=[]),
         patch("app.api.compute.instances.glance.list_images", return_value=[]),
         patch("app.api.compute.instances.nova.list_volume_attachments", return_value=[]),
@@ -57,7 +172,94 @@ async def test_list_instances(client, mock_conn):
     ):
         resp = await client.get("/api/v1/instances")
     assert resp.status_code == 200
-    assert isinstance(resp.json(), list)
+    assert pending is not None
+    assert resp.json()[0]["usage_expires_at"] == "2027-01-01T00:00:00+00:00"
+    query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refresh", [False, True])
+async def test_get_instance_keeps_fresh_status_when_detail_fields_are_cached(client, boot_detail, refresh):
+    boot_detail.update(status="REBOOT", task_state="rebooting")
+    with (
+        patch("app.api.compute.instances.cached_call", AsyncMock(return_value=boot_detail)) as cached,
+        patch(_BOOT_QUERY, new_callable=AsyncMock, return_value=[]),
+    ):
+        response = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}", params={"refresh": str(refresh).lower()})
+    assert response.status_code == 200
+    assert response.json()["status"] == "ACTIVE"
+    assert response.json()["task_state"] is None
+    assert response.json()["created_at"] == boot_detail["created_at"]
+    assert boot_detail["task_state"] == "rebooting"
+    cached.assert_awaited_once()
+    assert cached.await_args.kwargs["refresh"] is refresh
+
+
+@pytest.mark.asyncio
+async def test_instance_status_reads_only_current_owned_nova_state(client, mock_conn):
+    native = Server.existing(
+        id="inst-1",
+        project_id=_BOOT_PROJECT_ID,
+        status="ACTIVE",
+        **{"OS-EXT-STS:task_state": "rebooting"},
+    )
+    mock_conn.compute.get_server.return_value = native
+    with (
+        patch("app.services.nova._server_to_info") as full_projection,
+        patch(_BOOT_QUERY, new_callable=AsyncMock) as query,
+    ):
+        first = await client.get("/api/v1/instances/inst-1/status")
+        native.task_state = None
+        second = await client.get("/api/v1/instances/inst-1/status")
+
+    assert first.status_code == second.status_code == 200
+    assert first.headers["Cache-Control"] == second.headers["Cache-Control"] == "no-store"
+    active = {"id": "inst-1", "project_id": _BOOT_PROJECT_ID, "status": "ACTIVE"}
+    assert first.json() == {**active, "task_state": "rebooting"}
+    assert second.json() == {**active, "task_state": None}
+    assert mock_conn.compute.mock_calls == [call.get_server("inst-1"), call.get_server("inst-1")]
+    assert mock_conn.block_storage.mock_calls == []
+    assert mock_conn.image.mock_calls == []
+    full_projection.assert_not_called()
+    query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_instance_status_hides_foreign_project_even_with_forged_header(client, mock_conn):
+    mock_conn.compute.get_server.return_value = Server.existing(
+        id="inst-1", project_id="foreign-project", status="ACTIVE", task_state="rebooting"
+    )
+    response = await client.get("/api/v1/instances/inst-1/status", headers={"X-Project-ID": "foreign-project"})
+    assert response.status_code == 404
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json()["detail"]["code"] == "instance_not_found"
+    assert "foreign-project" not in response.text
+    mock_conn.compute.get_server.assert_called_once_with("inst-1")
+
+
+@pytest.mark.asyncio
+async def test_instance_status_does_not_report_a_different_server(client, mock_conn):
+    mock_conn.compute.get_server.return_value = Server.existing(
+        id="different-id", project_id=_BOOT_PROJECT_ID, status="MIGRATING"
+    )
+    response = await client.get("/api/v1/instances/inst-1/status")
+    assert response.status_code == 409
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "different-id" not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("native_status", "expected"), [(404, 404), (403, 404), (503, 503)])
+async def test_instance_status_distinguishes_nova_unavailability(client, mock_conn, native_status, expected):
+    mock_conn.compute.get_server.side_effect = HttpException(message="native failure", http_status=native_status)
+    response = await client.get("/api/v1/instances/inst-1/status")
+    assert response.status_code == expected
+    assert response.headers["Cache-Control"] == "no-store"
+    if expected == 404:
+        assert response.json()["detail"]["code"] == "instance_not_found"
+    else:
+        assert "instance_not_found" not in response.text
+    mock_conn.compute.get_server.assert_called_once_with("inst-1")
 
 
 @pytest.mark.asyncio
@@ -78,27 +280,27 @@ async def test_get_instance_other_project_returns_404(client, mock_conn):
     from unittest.mock import MagicMock
 
     foreign = MagicMock()
-    foreign.id = "inst-foreign"
+    foreign.id = _BOOT_SERVER_ID
     foreign.project_id = "other-project-999"  # mock_conn 의 test-project-123 과 다름
-    with patch("app.api.compute.instances.nova.get_server", return_value=foreign):
-        resp = await client.get("/api/v1/instances/inst-foreign")
+    with (
+        patch("app.api.compute.instances.nova.get_server", return_value=foreign),
+        patch(_BOOT_QUERY, new_callable=AsyncMock) as query,
+    ):
+        resp = await client.get(f"/api/v1/instances/{_BOOT_SERVER_ID}")
+    query.assert_not_awaited()
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_admin_can_get_other_project_instance(admin_client, mock_conn):
     """admin 은 다른 프로젝트 인스턴스도 직접 조회 가능."""
-    from unittest.mock import MagicMock
-
-    foreign = MagicMock(spec=InstanceInfo)
-    foreign.id = "inst-foreign"
-    foreign.name = "vm-foreign"
+    foreign = make_instance(instance_id="inst-foreign", name="vm-foreign")
     foreign.project_id = "other-project-999"
     with (
         patch("app.api.compute.instances.nova.get_server", return_value=foreign),
         patch(
             "app.api.compute.instances._resolve_names",
-            return_value=[make_instance(instance_id="inst-foreign", name="vm-foreign")],
+            return_value=[make_instance(instance_id="inst-foreign", name="vm-foreign").model_dump()],
         ),
     ):
         resp = await admin_client.get("/api/v1/instances/inst-foreign")
@@ -140,8 +342,9 @@ async def test_start_instance_other_project_returns_404(client, mock_conn):
 
 
 @pytest.mark.asyncio
-async def test_delete_instance(client, mock_conn):
+async def test_delete_instance(client, mock_conn, empty_layer_consume_db):
     inst = make_instance()
+    inst.project_id = "test-project-123"
     inst.metadata = {}
     with (
         patch("app.api.compute.instances.nova.get_server", return_value=inst),
@@ -153,7 +356,7 @@ async def test_delete_instance(client, mock_conn):
 
 
 @pytest.mark.asyncio
-async def test_delete_instance_cleans_nfs_access_rules(client, mock_conn):
+async def test_delete_instance_cleans_nfs_access_rules(client, mock_conn, empty_layer_consume_db):
     """prebuilt strategy VM 삭제 시 해당 VM의 cephx access rule이 svc_conn으로 revoke된다.
 
     NFS CIDR rule은 프로젝트 수준 grant이므로 VM 삭제 시 회수하지 않는다 (lifecycle A).
@@ -161,6 +364,7 @@ async def test_delete_instance_cleans_nfs_access_rules(client, mock_conn):
     from unittest.mock import MagicMock
 
     inst = make_instance()  # name="test-vm"
+    inst.project_id = "test-project-123"
     inst.union_strategy = "prebuilt"
     inst.union_share_ids = ["share-1"]
 
@@ -187,11 +391,12 @@ async def test_delete_instance_cleans_nfs_access_rules(client, mock_conn):
 
 
 @pytest.mark.asyncio
-async def test_delete_instance_nfs_cleanup_failure_continues(client, mock_conn):
+async def test_delete_instance_nfs_cleanup_failure_continues(client, mock_conn, empty_layer_consume_db):
     """prebuilt access rule 정리 실패해도 VM 삭제는 계속된다."""
     from unittest.mock import MagicMock
 
     inst = make_instance()
+    inst.project_id = "test-project-123"
     inst.union_strategy = "prebuilt"
     inst.union_share_ids = ["share-1"]
 
@@ -211,9 +416,10 @@ async def test_delete_instance_nfs_cleanup_failure_continues(client, mock_conn):
 
 
 @pytest.mark.asyncio
-async def test_delete_instance_dynamic_skips_nfs_rule_cleanup(client, mock_conn):
+async def test_delete_instance_dynamic_skips_nfs_rule_cleanup(client, mock_conn, empty_layer_consume_db):
     """dynamic strategy 삭제 시 NFS access rule 조회를 건너뛴다."""
     inst = make_instance()
+    inst.project_id = "test-project-123"
     inst.union_strategy = "dynamic"
     inst.union_share_ids = ["share-1"]
 
@@ -240,6 +446,7 @@ def _own_server():
     s = MagicMock()
     s.id = "inst-1"
     s.project_id = "test-project-123"
+    s.metadata = {}
     return s
 
 
@@ -314,11 +521,30 @@ async def test_get_console_log(client, mock_conn):
 
 @pytest.mark.asyncio
 async def test_get_console_log_full(client, mock_conn):
-    """length=0은 전체 로그 요청 — 422가 아닌 200 반환되어야 한다."""
-    with patch("app.api.compute.instances.nova.get_console_output", return_value="full log"):
+    """length=0은 전체 로그를 요청한다."""
+    with patch("app.api.compute.instances.nova.get_console_output", return_value="full log") as get_log:
         resp = await client.get("/api/v1/instances/inst-1/log?length=0")
     assert resp.status_code == 200
     assert resp.json()["output"] == "full log"
+    get_log.assert_called_once_with(mock_conn, "inst-1", 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 404, 409])
+async def test_get_console_log_preserves_native_unavailable_status(client, mock_conn, status):
+    error = HttpException(message="native", http_status=status)
+    with patch("app.api.compute.instances.nova.get_console_output", side_effect=error):
+        resp = await client.get("/api/v1/instances/inst-1/log")
+    assert resp.status_code == status
+    assert resp.json()["detail"] == "console_log_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_get_console_log_unexpected_native_error_stays_500(client, mock_conn):
+    error = HttpException(message="native", http_status=503)
+    with patch("app.api.compute.instances.nova.get_console_output", side_effect=error):
+        resp = await client.get("/api/v1/instances/inst-1/log")
+    assert resp.status_code == 500
 
 
 @pytest.mark.asyncio
@@ -355,6 +581,29 @@ async def test_list_instance_volumes_includes_delete_on_termination(client, mock
     data = resp.json()
     assert len(data) == 1
     assert data[0]["delete_on_termination"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["refresh=true", "cache=false"])
+async def test_volume_delete_policy_bypasses_stale_attachment_cache(client, mock_conn, query):
+    attachment = {"id": "a", "volume_id": "v", "device": "/dev/vda", "delete_on_termination": False}
+    with (
+        patch("app.api.compute.instances.nova.list_volume_attachments", side_effect=lambda *_: [dict(attachment)]),
+        patch(
+            "app.api.compute.instances.cinder.get_volume",
+            return_value=SimpleNamespace(name="root", size=10, status="in-use"),
+        ),
+    ):
+        path = "/api/v1/instances/inst-1/volumes"
+        first = await client.get(f"{path}?cache=true")
+        assert first.status_code == 200
+        assert first.json()[0]["delete_on_termination"] is False
+        attachment["delete_on_termination"] = True
+        stale = await client.get(f"{path}?cache=true")
+        assert stale.json()[0]["delete_on_termination"] is False
+        fresh = await client.get(f"{path}?{query}")
+        assert fresh.status_code == 200
+        assert fresh.json()[0]["delete_on_termination"] is True
 
 
 @pytest.mark.asyncio
@@ -508,9 +757,10 @@ async def test_release_floating_ip_no_ports_does_nothing(client, mock_conn):
 
 
 @pytest.mark.asyncio
-async def test_delete_instance_only_cleans_own_fips(client, mock_conn):
+async def test_delete_instance_only_cleans_own_fips(client, mock_conn, empty_layer_consume_db):
     """인스턴스 삭제 시에도 해당 인스턴스 FIP만 정리된다 (다른 FIP 무사)."""
     inst = make_instance()
+    inst.project_id = "test-project-123"
     inst.metadata = {}
     mock_conn.network.ports.return_value = [_make_port("p-inst")]
     mock_conn.network.ips.return_value = [
@@ -732,154 +982,25 @@ async def test_assign_floating_ip_unreachable_external_network_returns_422(clien
     assert "fip-orphan" in deleted
 
 
-# ────── Union SG 자동 attach 테스트 ──────
-
-
-@pytest.mark.asyncio
-async def test_create_instance_with_libraries_attaches_union_sg(client, mock_conn):
-    """Union 라이브러리를 사용하는 VM 생성 시 union-egress SG가 자동으로 attach된다."""
-    from unittest.mock import MagicMock as MM
-
-    attached_sgs = []
-
-    def fake_create_server(conn, name, flavor_id, network_id, boot_volume_id, **kwargs):
-        attached_sgs.extend(kwargs.get("security_groups") or [])
-        return make_instance("srv-new")
-
-    fake_vol = MM()
-    fake_vol.id = "vol-boot"
-    fake_flavor = MM()
-    fake_flavor.id = "flavor-1"
-    fake_flavor.is_gpu = False
-    fake_flavor.extra_specs = {}
-    fake_upper = MM()
-    fake_upper.id = "vol-upper"
-    mock_conn.compute.create_volume_attachment.return_value = MM()
-
-    with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[fake_flavor]),
-        patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
-        patch("app.api.compute.instances.cinder.rename_volume"),
-        patch("app.api.compute.instances.cinder.create_empty_volume", return_value=fake_upper),
-        patch("app.api.compute.instances.lib_svc.resolve_with_deps", return_value=["python311"]),
-        patch(
-            "app.api.compute.instances._prepare_prebuilt_file_storages",
-            return_value=[{"file_storage_id": "share-1", "name": "python311", "share_proto": "CEPHFS"}],
-        ),
-        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=b"userdata"),
-        patch("app.api.compute.instances.neutron.ensure_union_egress_sg", return_value="union-egress-default"),
-        patch("app.api.compute.instances.nova.create_server", side_effect=fake_create_server),
-        patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
-    ):
-        resp = await client.post(
-            "/api/v1/instances",
-            json={
-                "name": "test-vm",
-                "image_id": "img-1",
-                "flavor_id": "flavor-1",
-                "network_id": "net-1",
-                "libraries": ["python311"],
-                "strategy": "prebuilt",
-            },
-        )
-
-    assert resp.status_code in (200, 201, 202)
-    assert "union-egress-default" in attached_sgs
-
-
-@pytest.mark.asyncio
-async def test_create_instance_sg_skipped_when_disabled(client, mock_conn):
-    """union_auto_egress_sg_enabled=False 시 SG 자동 attach 생략."""
-    from unittest.mock import MagicMock as MM
-
-    ensure_called = []
-    fake_vol = MM()
-    fake_vol.id = "vol-boot"
-    fake_flavor = MM()
-    fake_flavor.id = "flavor-1"
-    fake_flavor.is_gpu = False
-    fake_flavor.extra_specs = {}
-    fake_upper = MM()
-    fake_upper.id = "vol-upper"
-    mock_conn.compute.create_volume_attachment.return_value = MM()
-
-    with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[fake_flavor]),
-        patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
-        patch("app.api.compute.instances.cinder.rename_volume"),
-        patch("app.api.compute.instances.cinder.create_empty_volume", return_value=fake_upper),
-        patch("app.api.compute.instances.lib_svc.resolve_with_deps", return_value=["python311"]),
-        patch(
-            "app.api.compute.instances._prepare_prebuilt_file_storages",
-            return_value=[{"file_storage_id": "share-1", "name": "python311", "share_proto": "CEPHFS"}],
-        ),
-        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=b"userdata"),
-        patch(
-            "app.api.compute.instances.neutron.ensure_union_egress_sg",
-            side_effect=lambda *a, **kw: ensure_called.append(True) or "union-egress-default",
-        ),
-        patch("app.api.compute.instances.nova.create_server", return_value=make_instance("srv-new")),
-        patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
-        patch("app.api.compute.instances.get_settings") as mock_settings,
-    ):
-        s = MM()
-        s.union_auto_egress_sg_enabled = False
-        s.union_egress_sg_name = "union-egress-default"
-        s.ceph_monitors = ""
-        s.upper_volume_size_gb = 10
-        s.os_manila_share_network_id = ""
-        s.os_manila_share_type = ""
-        s.os_manila_nfs_share_type = ""
-        s.default_availability_zone = ""
-        s.default_network_id = ""
-        s.default_network_external_id = ""
-        s.default_network_cidr = ""
-        s.health_report_url = ""
-        s.instance_volume_type = ""
-        s.boot_volume_size_gb = 50
-        mock_settings.return_value = s
-
-        await client.post(
-            "/api/v1/instances",
-            json={
-                "name": "test-vm",
-                "image_id": "img-1",
-                "flavor_id": "flavor-1",
-                "network_id": "net-1",
-                "libraries": ["python311"],
-                "strategy": "prebuilt",
-            },
-        )
-
-    assert not ensure_called, "union_auto_egress_sg_enabled=False임에도 ensure_union_egress_sg가 호출됨"
-
-
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Monitoring SG auto-attach (A11 — node_exporter / dcgm_exporter 분리)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 
-def _make_monitoring_settings(gpu: bool = False, enabled: bool = True, cidr: str = "10.0.0.0/8"):
+def _make_monitoring_settings(enabled: bool = True, cidr: str = "10.0.0.0/8"):
     """monitoring SG 관련 settings mock 헬퍼."""
     from unittest.mock import MagicMock as MM
 
     s = MM()
-    s.union_auto_egress_sg_enabled = True
-    s.union_egress_sg_name = "union-egress-default"
     s.monitoring_auto_sg_enabled = enabled
     s.monitoring_scrape_cidr = cidr
     s.node_exporter_sg_name = "node_exporter"
     s.dcgm_exporter_sg_name = "dcgm_exporter"
     s.ceph_monitors = ""
-    s.upper_volume_size_gb = 10
-    s.os_manila_share_network_id = ""
-    s.os_manila_share_type = ""
-    s.os_manila_nfs_share_type = ""
     s.default_availability_zone = ""
     s.default_network_id = ""
     s.default_network_external_id = ""
     s.default_network_cidr = ""
-    s.instance_health_callback_base_url = ""
     s.instance_volume_type = ""
     s.boot_volume_size_gb = 50
     return s
@@ -909,22 +1030,12 @@ async def test_create_instance_non_gpu_attaches_node_exporter_only(client, mock_
 
     fake_vol = MM()
     fake_vol.id = "vol-boot"
-    fake_upper = MM()
-    fake_upper.id = "vol-upper"
-    mock_conn.compute.create_volume_attachment.return_value = MM()
 
     with (
         patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=False)]),
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
-        patch("app.api.compute.instances.cinder.create_empty_volume", return_value=fake_upper),
-        patch("app.api.compute.instances.lib_svc.resolve_with_deps", return_value=["python311"]),
-        patch(
-            "app.api.compute.instances._prepare_prebuilt_file_storages",
-            return_value=[{"file_storage_id": "share-1", "name": "python311", "share_proto": "CEPHFS"}],
-        ),
-        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=b"userdata"),
-        patch("app.api.compute.instances.neutron.ensure_union_egress_sg", return_value="union-egress-default"),
+        patch("app.api.compute.instances.cloudinit.generate_userdata") as mock_generate,
         patch("app.api.compute.instances.neutron.ensure_node_exporter_sg", return_value="node_exporter"),
         patch(
             "app.api.compute.instances.neutron.ensure_dcgm_exporter_sg",
@@ -932,7 +1043,7 @@ async def test_create_instance_non_gpu_attaches_node_exporter_only(client, mock_
         ),
         patch("app.api.compute.instances.nova.create_server", side_effect=fake_create_server),
         patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
-        patch("app.api.compute.instances.get_settings", return_value=_make_monitoring_settings(gpu=False)),
+        patch("app.api.compute.instances.get_settings", return_value=_make_monitoring_settings()),
     ):
         resp = await client.post(
             "/api/v1/instances",
@@ -941,12 +1052,11 @@ async def test_create_instance_non_gpu_attaches_node_exporter_only(client, mock_
                 "image_id": "img-1",
                 "flavor_id": "flavor-1",
                 "network_id": "net-1",
-                "libraries": ["python311"],
-                "strategy": "prebuilt",
             },
         )
 
-    assert resp.status_code in (200, 201, 202)
+    assert resp.status_code == 201, resp.text
+    mock_generate.assert_not_called()
     assert "node_exporter" in attached_sgs
     assert "default" in attached_sgs
     assert not dc_called, "non-GPU 인스턴스에 dcgm_exporter SG가 attach됨"
@@ -958,6 +1068,7 @@ async def test_create_instance_gpu_attaches_both_sgs(client, mock_conn):
     from unittest.mock import MagicMock as MM
 
     attached_sgs = []
+    admission = SimpleNamespace(gpu_requested={"GPU": 1})
 
     def fake_create_server(conn, name, flavor_id, network_id, boot_volume_id, **kwargs):
         attached_sgs.extend(kwargs.get("security_groups") or [])
@@ -965,28 +1076,21 @@ async def test_create_instance_gpu_attaches_both_sgs(client, mock_conn):
 
     fake_vol = MM()
     fake_vol.id = "vol-boot"
-    fake_upper = MM()
-    fake_upper.id = "vol-upper"
-    mock_conn.compute.create_volume_attachment.return_value = MM()
 
     with (
         patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=True)]),
-        patch("app.services.gpu_quota.check_gpu_quota") as mock_check,
+        patch(
+            "app.services.flavor_eligibility.admit_flavor", new_callable=AsyncMock, return_value=admission
+        ) as mock_admit,
+        patch("app.services.flavor_eligibility.release_admission", new_callable=AsyncMock) as mock_release,
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
-        patch("app.api.compute.instances.cinder.create_empty_volume", return_value=fake_upper),
-        patch("app.api.compute.instances.lib_svc.resolve_with_deps", return_value=["python311"]),
-        patch(
-            "app.api.compute.instances._prepare_prebuilt_file_storages",
-            return_value=[{"file_storage_id": "share-1", "name": "python311", "share_proto": "CEPHFS"}],
-        ),
-        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=b"userdata"),
-        patch("app.api.compute.instances.neutron.ensure_union_egress_sg", return_value="union-egress-default"),
+        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value="dXNlcmRhdGE=") as mock_generate,
         patch("app.api.compute.instances.neutron.ensure_node_exporter_sg", return_value="node_exporter"),
         patch("app.api.compute.instances.neutron.ensure_dcgm_exporter_sg", return_value="dcgm_exporter"),
         patch("app.api.compute.instances.nova.create_server", side_effect=fake_create_server),
         patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
-        patch("app.api.compute.instances.get_settings", return_value=_make_monitoring_settings(gpu=True)),
+        patch("app.api.compute.instances.get_settings", return_value=_make_monitoring_settings()),
     ):
         resp = await client.post(
             "/api/v1/instances",
@@ -995,16 +1099,65 @@ async def test_create_instance_gpu_attaches_both_sgs(client, mock_conn):
                 "image_id": "img-1",
                 "flavor_id": "flavor-gpu",
                 "network_id": "net-1",
-                "libraries": ["python311"],
-                "strategy": "prebuilt",
+                "usage_schedule": {},
             },
         )
 
-    assert resp.status_code in (200, 201, 202)
-    mock_check.assert_awaited_once()
+    assert resp.status_code == 201, resp.text
+    mock_admit.assert_awaited_once()
+    mock_release.assert_awaited_once_with(admission)
+    assert mock_generate.call_args.kwargs["gpu_available"] is True
+    assert mock_generate.call_args.kwargs["strategy"] == "none"
+    assert mock_generate.call_args.kwargs["libraries"] == []
     assert "node_exporter" in attached_sgs
     assert "dcgm_exporter" in attached_sgs
     assert "default" in attached_sgs
+
+
+@pytest.mark.asyncio
+async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_conn):
+    """A pooled GPU still needs GPU guest setup, without a legacy reservation."""
+    from unittest.mock import MagicMock
+
+    from tests.test_domain_pool_flavor_eligibility import flavor, legacy_quota, pool_snapshot
+
+    fake_vol = MagicMock(id="vol-boot")
+    attached_sgs = []
+
+    def create_server(conn, name, flavor_id, network_id, boot_volume_id, **kwargs):
+        attached_sgs.extend(kwargs.get("security_groups") or [])
+        return make_instance("srv-new")
+
+    with (
+        patch("app.api.compute.instances.nova.list_flavors", return_value=[flavor()]),
+        patch("app.services.compute_pools.project_pool_snapshot", new_callable=AsyncMock, return_value=pool_snapshot()),
+        patch("app.services.flavor_eligibility.nova.get_project_quota", return_value=legacy_quota()),
+        patch("app.services.instance_names.ensure_unique_instance_name", side_effect=lambda _conn, name: name),
+        patch("app.services.gpu_quota.reserve_gpu_quota", new_callable=AsyncMock) as reserve,
+        patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
+        patch("app.api.compute.instances.cinder.rename_volume"),
+        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value="dXNlcmRhdGE=") as generate,
+        patch("app.api.compute.instances.neutron.ensure_node_exporter_sg", return_value="node_exporter"),
+        patch("app.api.compute.instances.neutron.ensure_dcgm_exporter_sg", return_value="dcgm_exporter"),
+        patch("app.api.compute.instances.nova.create_server", side_effect=create_server),
+        patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
+        patch("app.api.compute.instances.get_settings", return_value=_make_monitoring_settings()),
+    ):
+        response = await client.post(
+            "/api/v1/instances",
+            json={
+                "name": "pool-gpu",
+                "image_id": "img-1",
+                "flavor_id": "g1-c4",
+                "network_id": "net-1",
+                "usage_schedule": {},
+            },
+        )
+
+    assert response.status_code == 201, response.text
+    assert generate.call_args.kwargs["gpu_available"] is True
+    assert "dcgm_exporter" in attached_sgs
+    reserve.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1017,22 +1170,12 @@ async def test_create_instance_monitoring_sg_skipped_when_disabled(client, mock_
 
     fake_vol = MM()
     fake_vol.id = "vol-boot"
-    fake_upper = MM()
-    fake_upper.id = "vol-upper"
-    mock_conn.compute.create_volume_attachment.return_value = MM()
 
     with (
         patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=False)]),
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
-        patch("app.api.compute.instances.cinder.create_empty_volume", return_value=fake_upper),
-        patch("app.api.compute.instances.lib_svc.resolve_with_deps", return_value=["python311"]),
-        patch(
-            "app.api.compute.instances._prepare_prebuilt_file_storages",
-            return_value=[{"file_storage_id": "share-1", "name": "python311", "share_proto": "CEPHFS"}],
-        ),
-        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=b"userdata"),
-        patch("app.api.compute.instances.neutron.ensure_union_egress_sg", return_value="union-egress-default"),
+        patch("app.api.compute.instances.cloudinit.generate_userdata"),
         patch(
             "app.api.compute.instances.neutron.ensure_node_exporter_sg",
             side_effect=lambda *a, **kw: ne_called.append(True) or "node_exporter",
@@ -1048,18 +1191,17 @@ async def test_create_instance_monitoring_sg_skipped_when_disabled(client, mock_
             return_value=_make_monitoring_settings(enabled=False),
         ),
     ):
-        await client.post(
+        resp = await client.post(
             "/api/v1/instances",
             json={
                 "name": "test-vm",
                 "image_id": "img-1",
                 "flavor_id": "flavor-1",
                 "network_id": "net-1",
-                "libraries": ["python311"],
-                "strategy": "prebuilt",
             },
         )
 
+    assert resp.status_code == 201, resp.text
     assert not ne_called, "monitoring_auto_sg_enabled=False인데 ensure_node_exporter_sg 호출됨"
     assert not dc_called, "monitoring_auto_sg_enabled=False인데 ensure_dcgm_exporter_sg 호출됨"
 
@@ -1073,22 +1215,12 @@ async def test_create_instance_monitoring_sg_skipped_when_no_cidr(client, mock_c
 
     fake_vol = MM()
     fake_vol.id = "vol-boot"
-    fake_upper = MM()
-    fake_upper.id = "vol-upper"
-    mock_conn.compute.create_volume_attachment.return_value = MM()
 
     with (
         patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=False)]),
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
-        patch("app.api.compute.instances.cinder.create_empty_volume", return_value=fake_upper),
-        patch("app.api.compute.instances.lib_svc.resolve_with_deps", return_value=["python311"]),
-        patch(
-            "app.api.compute.instances._prepare_prebuilt_file_storages",
-            return_value=[{"file_storage_id": "share-1", "name": "python311", "share_proto": "CEPHFS"}],
-        ),
-        patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=b"userdata"),
-        patch("app.api.compute.instances.neutron.ensure_union_egress_sg", return_value="union-egress-default"),
+        patch("app.api.compute.instances.cloudinit.generate_userdata"),
         patch(
             "app.api.compute.instances.neutron.ensure_node_exporter_sg",
             side_effect=lambda *a, **kw: ne_called.append(True) or "node_exporter",
@@ -1100,16 +1232,15 @@ async def test_create_instance_monitoring_sg_skipped_when_no_cidr(client, mock_c
             return_value=_make_monitoring_settings(cidr=""),
         ),
     ):
-        await client.post(
+        resp = await client.post(
             "/api/v1/instances",
             json={
                 "name": "test-vm",
                 "image_id": "img-1",
                 "flavor_id": "flavor-1",
                 "network_id": "net-1",
-                "libraries": ["python311"],
-                "strategy": "prebuilt",
             },
         )
 
+    assert resp.status_code == 201, resp.text
     assert not ne_called, "scrape_cidr 미설정인데 ensure_node_exporter_sg 호출됨"

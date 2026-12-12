@@ -5,6 +5,8 @@ import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { toast } from '$lib/stores/toast';
 import type { Instance } from '$lib/types/compute';
 import type { Volume, VolumeSnapshot } from '$lib/types/volume';
+import { createTargetedRefresh } from '$lib/utils/targetedRefresh.svelte';
+import { isVolumeTransition, readVolumeForRefresh } from '$lib/utils/volumeRefresh';
 
 export type { Volume, VolumeSnapshot };
 
@@ -29,6 +31,10 @@ export interface VolumeDetailOpts {
   volumeId: () => string;
   token: () => string | undefined;
   projectId: () => string | undefined;
+  owner: () => string;
+  fastOwner: () => string;
+  fastRefreshEnabled: () => boolean;
+  refreshKey: () => number;
   onDeleted?: () => void;
   onClose?: () => void;
   onRenamed?: (volume: Volume) => void;
@@ -66,7 +72,26 @@ export function createVolumeDetailController(opts: VolumeDetailOpts) {
   const volumeSnapshotsOn = () => opts.volumeSnapshotsEnabled?.() ?? true;
   // Every load/reset bumps the generation so responses for a previous volume or
   // project never overwrite the currently displayed detail.
-  let generation = 0;
+  let generation = $state(0);
+  let volumeReadPending = $state(false);
+  let observedOwner = $state('');
+  const owner = () => JSON.stringify([opts.volumeId(), opts.owner()]);
+
+  createTargetedRefresh({
+    enabled: () => opts.fastRefreshEnabled() && !volumeReadPending && observedOwner === owner(),
+    scope: () => JSON.stringify([owner(), opts.fastOwner(), generation, opts.refreshKey()]),
+    targets: () => volume && volume.id === opts.volumeId() && isVolumeTransition(volume.status) ? [volume.id] : [],
+    read: (id, signal) => readVolumeForRefresh(id, opts.token(), opts.projectId(), signal),
+    apply: (id, result) => {
+      if (result === null) {
+        volume = null;
+        error = t('detailController.loadFailed');
+      } else if (result.id === id) {
+        volume = { ...volume!, ...result };
+        error = '';
+      }
+    },
+  });
   // Instance names are cached per project so auto refresh does not refetch every
   // attached server. reset() and project changes replace the cache object, so a
   // late response can never write another tenant's (or a stale) name.
@@ -100,37 +125,46 @@ export function createVolumeDetailController(opts: VolumeDetailOpts) {
   }
 
   function attachmentName(serverId: string): AttachmentInstanceName {
-    return attachmentNames[serverId] ?? { state: 'loading' };
+    return attachmentNames[serverId] ?? { state: 'unavailable' };
   }
 
-  async function loadAll() {
+  async function loadAll(force = false) {
     const id = opts.volumeId();
     const tok = opts.token();
     const proj = opts.projectId();
+    const requestOwner = owner();
     const gen = ++generation;
+    volumeReadPending = true;
+    const owns = () => gen === generation && requestOwner === owner();
     try {
       const snapshotRequest = volumeSnapshotsOn()
-        ? api.get<VolumeSnapshot[]>(`/api/v1/volume-snapshots?volume_id=${id}`, tok, proj).catch(() => [] as VolumeSnapshot[])
+        ? api.get<VolumeSnapshot[]>(`/api/v1/volume-snapshots?volume_id=${id}`, tok, proj, { refresh: force }).catch(() => [] as VolumeSnapshot[])
         : Promise.resolve([] as VolumeSnapshot[]);
       const [vol, snaps] = await Promise.all([
-        api.get<Volume>(`/api/v1/volumes/${id}`, tok, proj),
+        api.get<Volume>(`/api/v1/volumes/${id}`, tok, proj, { refresh: force }),
         snapshotRequest,
       ]);
-      if (gen !== generation || opts.volumeId() !== id || opts.projectId() !== proj) return;
+      if (!owns()) return;
+      observedOwner = requestOwner;
       volume = vol;
       snapshots = snaps;
       error = '';
       resolveAttachmentNames(vol, proj);
     } catch (e) {
-      if (gen !== generation || opts.volumeId() !== id || opts.projectId() !== proj) return;
+      if (!owns()) return;
       error = e instanceof ApiError ? e.message : t('detailController.loadFailed');
     } finally {
-      if (gen === generation) loading = false;
+      if (gen === generation) {
+        volumeReadPending = false;
+        loading = false;
+      }
     }
   }
 
   function reset() {
     generation += 1;
+    volumeReadPending = false;
+    observedOwner = '';
     volume = null;
     snapshots = [];
     instances = [];

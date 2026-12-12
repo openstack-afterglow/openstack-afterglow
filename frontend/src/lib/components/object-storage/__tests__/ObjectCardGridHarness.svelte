@@ -1,17 +1,19 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import ObjectCardGrid from '../ObjectCardGrid.svelte';
-	import { createObjectBrowserStore, provideObjectBrowser } from '$lib/stores/objectBrowser.svelte';
+	import { createObjectBrowserStore, provideObjectBrowser, type ObjectBrowserStore } from '$lib/stores/objectBrowser.svelte';
 
-	let { filterText = '' }: { filterText?: string } = $props();
+	let { filterText = '', onstore }: { filterText?: string; onstore?: (store: ObjectBrowserStore) => void } = $props();
 
 	const store = createObjectBrowserStore({
 		mode: () => 'user',
 		containerName: () => 'sample-artifacts',
 		token: () => undefined,
 		projectId: () => 'project-a',
+		ownerKey: () => 'grid-fixture-owner',
 	});
 	provideObjectBrowser(store);
+	untrack(() => onstore?.(store));
 
 	onMount(async () => {
 		await store.refreshAll();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/auth';
@@ -6,6 +7,8 @@
 	import LoadBalancerHeader from '$lib/components/dashboard/loadbalancers/id/LoadBalancerHeader.svelte';
 	import LbListenerSection from '$lib/components/dashboard/loadbalancers/id/LbListenerSection.svelte';
 	import LbPoolSection from '$lib/components/dashboard/loadbalancers/id/LbPoolSection.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 
 	const ctrl = createLoadbalancerDetailController({
 		lbId: () => $page.params.id!,
@@ -14,14 +17,20 @@
 	});
 
 	$effect(() => { if ($auth.projectId) ctrl.fetchAll(); });
+	provideTableViewVisibility(() => !ctrl.error && ctrl.lb?.id === $page.params.id);
 </script>
 
-<div class="max-w-4xl mx-auto px-4 py-8 text-ink-1">
-	{#if ctrl.loading}
-		<div class="text-ink-2">{t('lb.state.loading')}</div>
-	{:else if ctrl.error}
+<PageShell class="text-ink-1">
+	{#if ctrl.error}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{ctrl.error}</div>
-	{:else if ctrl.lb}
+	{/if}
+	{#if ctrl.loading && ctrl.lb?.id !== $page.params.id}
+		<LoadingState variant="surface" label={t('lb.state.loadingInfo')} />
+	{/if}
+	{#if ctrl.lb}
+	{#key `${$auth.projectId ?? ''}:${ctrl.lb.id}`}
+	<div hidden={Boolean(ctrl.error) || ctrl.lb.id !== $page.params.id}>
+		{#if ctrl.loading}<LoadingState variant="inline" label={t('lb.state.loadingInfo')} />{/if}
 		<LoadBalancerHeader
 			lb={ctrl.lb}
 			deleting={ctrl.saving}
@@ -41,6 +50,7 @@
 			pools={ctrl.pools}
 			selectedPoolId={ctrl.selectedPoolId}
 			members={ctrl.selectedPoolMembers}
+			memberView={ctrl.memberView}
 			membersLoading={ctrl.saving}
 			saving={ctrl.saving}
 			error=""
@@ -55,5 +65,7 @@
 			onAddMember={ctrl.addMember}
 			onRemoveMember={ctrl.removeMember}
 		/>
+	</div>
+	{/key}
 	{/if}
-</div>
+</PageShell>

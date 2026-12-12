@@ -6,8 +6,10 @@ import TopologyCanvas from '../TopologyCanvas.svelte';
 import { buildGraph, edgeStyle } from '../topologyGraph';
 import { edgeIntensity, NO_TELEMETRY_STYLE } from '../canvasHelpers';
 import { layoutStorageKey } from '../layoutStorage';
-import { K_MIN } from '../topologyLayout';
-import { P, makeFixture, makeTraffic } from './fixtures';
+import { K_MIN, autoLayout, computeGeometry } from '../topologyLayout';
+import { TOPOLOGY_ENTRANCE_MS } from '../../firstArrival.svelte';
+import { MOTION_DURATION_MS, REDUCED_MOTION_QUERY } from '$lib/design/tokens';
+import { LABEL_COLLISION_POSITIONS, LABEL_COLLISION_PROJECT, P, makeFixture, makeLabelCollisionFixture, makeTraffic } from './fixtures';
 
 function renderCanvas(props: Partial<Record<string, unknown>> = {}) {
 	const callbacks = {
@@ -109,6 +111,57 @@ describe('TopologyCanvas', () => {
 		expect(onSelectNetwork).toHaveBeenCalledWith('net-app');
 		await fireEvent.click(cardOf('rtr-edge')!);
 		expect(onSelectRouter).toHaveBeenCalledWith('rtr-edge');
+	});
+
+	it('인터넷은 외부 스위치 위 독립 cloud 노드이며 네트워크 선택만 하고 상태·트래픽·연결 핸들을 표시하지 않는다', async () => {
+		const { onSelectNetwork } = renderCanvas({ onConnect: vi.fn(), editable: true });
+		const internet = cardOf('internet:net-pub')!;
+		const providerSwitch = cardOf('sw:net-pub')!;
+		expect(internet).not.toBeNull();
+		expect(internet.classList.contains('node-internet')).toBe(true);
+		expect(internet.querySelector('.internet-cloud')).not.toBeNull();
+		expect(internet.textContent?.trim()).toBe('인터넷');
+		expect(internet.getAttribute('aria-label')).not.toMatch(/ACTIVE|DOWN|ERROR|▼|▲/);
+		expect(internet.querySelector('[data-link-handle], .node-sub')).toBeNull();
+		expect(providerSwitch.querySelector('.node-glyph rect')).not.toBeNull();
+		expect(providerSwitch.querySelector('.internet-cloud')).toBeNull();
+		expect(providerSwitch.textContent).not.toContain('인터넷');
+		const zoneLabel = document.querySelector('[data-zone-label="net-pub"]')!;
+		expect(zoneLabel.textContent).not.toContain('인터넷');
+		await fireEvent.click(internet);
+		expect(onSelectNetwork).toHaveBeenCalledWith('net-pub');
+		expect(internet.getAttribute('aria-pressed')).toBe('true');
+		await fireEvent.keyDown(internet, { key: 'Escape' });
+		expect(onSelectNetwork).toHaveBeenCalledTimes(2);
+		expect(internet.getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('외부 네트워크 이름 검색은 Internet 노드와 실제 스위치를 모두 찾는다', async () => {
+		renderCanvas();
+		await fireEvent.input(screen.getByRole('searchbox', { name: '토폴로지 검색' }), { target: { value: 'public' } });
+		expect(cardOf('internet:net-pub')!.classList.contains('is-dim')).toBe(false);
+		expect(cardOf('sw:net-pub')!.classList.contains('is-dim')).toBe(false);
+		expect(cardOf('sw:net-app')!.classList.contains('is-dim')).toBe(true);
+	});
+
+	it('모든 실제 케이블은 직각 경로와 geometry의 양 끝 포트 점을 렌더링한다', () => {
+		renderCanvas();
+		const graph = buildGraph(makeFixture(), { projectId: P, showAll: false });
+		const layout = autoLayout(graph);
+		const geometry = computeGeometry(graph, layout);
+		for (const edge of graph.edges) {
+			const path = document.querySelector<SVGPathElement>(`path.edge[data-key="${edge.key}"]`)!;
+			expect(path, edge.key).not.toBeNull();
+			expect(path.getAttribute('d')).not.toMatch(/[CQAST]/i);
+			const points = geometry.geom.get(edge.key)!;
+			for (const [end, point] of [['from', points.a], ['to', points.b]] as const) {
+				const port = document.querySelector<SVGCircleElement>(`circle[data-edge-port="${edge.key}"][data-port-end="${end}"]`)!;
+				expect(port, `${edge.key}:${end}`).not.toBeNull();
+				expect(Number(port.getAttribute('cx'))).toBe(Math.round(point.x * 10) / 10);
+				expect(Number(port.getAttribute('cy'))).toBe(Math.round(point.y * 10) / 10);
+			}
+		}
+		expect(document.querySelectorAll('.port-dot')).toHaveLength(graph.edges.length * 2);
 	});
 
 	it('LB 카드 클릭은 raw TopologyLoadBalancer 를 넘기고 비제어 모드에서 눌린 상태가 된다', async () => {
@@ -287,6 +340,43 @@ describe('TopologyCanvas', () => {
 		const pubLabel = labels.find((l) => l.getAttribute('data-zone-label') === 'net-pub')!;
 		expect(within(pubLabel).getByText('VLAN 태그 120')).toBeTruthy();
 		expect(within(pubLabel).getByText('MTU 1500')).toBeTruthy();
+	});
+
+	it('네트워크 이름/CIDR는 실제 chip 크기로 카드의 이름/IP와 분리되고 zoom·키보드 이동 뒤에도 유지된다', async () => {
+		const original = HTMLElement.prototype.getBoundingClientRect;
+		const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this.hasAttribute('data-zone-label')) return { x: 0, y: 0, width: 280, height: 44, top: 0, left: 0, right: 280, bottom: 44, toJSON() {} };
+			return original.call(this);
+		});
+		try {
+			localStorage.setItem(layoutStorageKey('user', LABEL_COLLISION_PROJECT), JSON.stringify(LABEL_COLLISION_POSITIONS));
+			renderCanvas({ data: makeLabelCollisionFixture(), projectId: LABEL_COLLISION_PROJECT, traffic: null });
+			const assertSeparated = () => {
+				const { panX, panY, k } = viewOf();
+				const cards = nodeCards().map((el) => {
+					const xy = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(el.style.transform)!;
+					return { x: Number(xy[1]) * k + panX, y: Number(xy[2]) * k + panY, w: parseFloat(el.style.width) * k, h: parseFloat(el.style.height) * k };
+				});
+				const chips = [...document.querySelectorAll<HTMLElement>('[data-zone-label]')].map((el) => {
+					expect(el.classList.contains('lbl-min')).toBe(false);
+					return { x: parseFloat(el.style.getPropertyValue('--sx')), y: parseFloat(el.style.getPropertyValue('--sy')), w: 280, h: 44 };
+				});
+				expect(chips).toHaveLength(2);
+				for (let i = 0; i < chips.length; i++) for (const b of [...cards, ...chips.slice(i + 1)]) {
+					const a = chips[i];
+					expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+				}
+			};
+			await waitFor(assertSeparated);
+			expect(document.querySelector('[data-zone-label="net-transit"] .zone-cidr')!.textContent).toBe('2001:db8:1234:5678::/64');
+			for (let i = 0; i < 3; i++) {
+				await fireEvent.keyDown(cardOf('vm-ci')!, { key: 'ArrowUp', shiftKey: true });
+				await waitFor(assertSeparated);
+				await fireWheel(screen.getByRole('application'), { deltaY: 100 });
+				await flushFrame();
+				await waitFor(assertSeparated);
+			}
+		} finally { measure.mockRestore(); }
 	});
 
 	it('Shift+화살표로 노드를 옮기면 수동 배치 칩이 나타나고 초기화하면 저장소까지 비운다', async () => {
@@ -649,12 +739,12 @@ describe('TopologyCanvas', () => {
 		expect(onSelectInstance.mock.calls.every((c) => c[0] === 'vm-web-01')).toBe(true);
 	});
 
-	it('패킷 흐름은 기본 on 이고 끌 수 있으며 경로 API 가 없는 환경에서는 점을 만들지 않는다', async () => {
+	it('connection animation defaults off and requires explicit opt-in; absent path API produces no dots', async () => {
 		renderCanvas();
-		const chk = screen.getByRole('checkbox', { name: /패킷 흐름/ });
-		expect((chk as HTMLInputElement).checked).toBe(true);
-		await fireEvent.click(chk);
+		const chk = screen.getByRole('checkbox');
 		expect((chk as HTMLInputElement).checked).toBe(false);
+		await fireEvent.click(chk);
+		expect((chk as HTMLInputElement).checked).toBe(true);
 		expect(document.querySelectorAll('.flow-dot')).toHaveLength(0);
 	});
 
@@ -676,6 +766,8 @@ describe('TopologyCanvas', () => {
 		// 포인터 다운: 드래그 시작
 		firePointer('pointerdown', handle, { pointerId: 1, clientX: 10, clientY: 10 });
 		expect(document.querySelector('.layer-link .edge-link')).not.toBeNull();
+		expect(document.querySelector('.edge-link')!.getAttribute('d')).not.toMatch(/[CQAST]/i);
+		expect(document.querySelector('.link-endpoint')).not.toBeNull();
 		expect(cardOf('sw:net-app')!.classList.contains('is-link-target')).toBe(true);
 		expect(cardOf('rtr-edge')!.classList.contains('is-faded')).toBe(true);
 
@@ -683,6 +775,7 @@ describe('TopologyCanvas', () => {
 		const swCard = cardOf('sw:net-app')!;
 		fireEvent(swCard, pointerMove({ pointerId: 1, clientX: 300, clientY: 300 }));
 		expect(document.querySelector('.edge-link.is-snapped')).not.toBeNull();
+		expect(document.querySelector('.edge-link.is-snapped')!.getAttribute('d')).not.toMatch(/[CQAST]/i);
 
 		// 포인터 업: 연결 요청 완료
 		firePointer('pointerup', swCard, { pointerId: 1, clientX: 300, clientY: 300 });
@@ -739,6 +832,7 @@ describe('TopologyCanvas', () => {
 			},
 		});
 		expect(document.querySelectorAll('.layer-link .edge-pending')).toHaveLength(1);
+		expect(document.querySelector('.edge-pending')!.getAttribute('d')).not.toMatch(/[CQAST]/i);
 	});
 
 	it('onCreate 전달 시 툴바에 리소스 생성 버튼이 노출되고 클릭 시 컨텍스트와 함께 호출된다', async () => {
@@ -757,5 +851,84 @@ describe('TopologyCanvas', () => {
 			networkId: 'net-app',
 			networkName: expect.any(String),
 		});
+	});
+});
+
+describe('TopologyCanvas 모션', () => {
+	/** 월드 안 진입 흔적: 노드·존·포트 페이드, 실선 draw-in(pathLength), HUD 페이드 */
+	const entranceMarks = () =>
+		document.querySelectorAll('.topology-world .motion-fade, .topology-world .motion-draw, .hud.motion-fade').length +
+		[...document.querySelectorAll('path.edge')].filter((p) => p.hasAttribute('pathLength')).length;
+	const reducedMotion = () =>
+		vi.stubGlobal('matchMedia', (query: string) => ({
+			matches: query === REDUCED_MOTION_QUERY,
+			media: query,
+			addEventListener() {},
+			removeEventListener() {},
+		}));
+
+	beforeEach(() => {
+		localStorage.clear();
+	});
+	afterEach(() => {
+		cleanup();
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		localStorage.clear();
+	});
+
+	it('첫 그래프 도착에만 노드·존이 페이드하고 실선이 그려지며, 진입 뒤 데이터 갱신은 다시 재생하지 않는다', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+		const view = renderCanvas();
+		expect(cardOf('vm-web-01')!.classList.contains('motion-fade')).toBe(true);
+		expect(document.querySelector('rect[data-zone-net="net-app"]')!.classList.contains('motion-fade')).toBe(true);
+		const drawn = [...document.querySelectorAll<SVGPathElement>('path.edge.motion-draw')];
+		expect(drawn.length).toBeGreaterThan(0);
+		// draw-in 은 대시가 없는 실선에만: 점선은 페이드로 들어온다
+		expect(drawn.every((p) => p.getAttribute('pathLength') === '1' && !p.style.strokeDasharray)).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(TOPOLOGY_ENTRANCE_MS);
+		await view.rerender({ data: makeFixture(), traffic: makeTraffic(), projectId: P, showAll: false });
+		expect(nodeCards().length).toBeGreaterThan(0);
+		expect(entranceMarks()).toBe(0);
+	});
+
+	it('진입 창 중 데이터 갱신도 draw-in 과 페이드를 종료한다', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+		const view = renderCanvas();
+		expect(entranceMarks()).toBeGreaterThan(0);
+		await view.rerender({ data: makeFixture(), traffic: makeTraffic(), projectId: P, showAll: false });
+		expect(nodeCards().length).toBeGreaterThan(0);
+		expect(entranceMarks()).toBe(0);
+	});
+
+	it('reduced-motion 이면 진입 모션이 없고 확대 버튼은 카메라 전환 없이 바로 도착한다', async () => {
+		reducedMotion();
+		renderCanvas();
+		expect(entranceMarks()).toBe(0);
+		await fireEvent.click(screen.getByRole('button', { name: '확대' }));
+		await waitFor(() => expect(viewOf().k).toBeCloseTo(1.2));
+	});
+
+	it('확대 버튼은 프레임에 걸쳐 카메라를 옮기고, 직접 조작(포인터)이 시작되면 그 자리에서 멈춘다', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+		renderCanvas();
+		const viewport = screen.getByRole('application', { name: '네트워크 토폴로지 캔버스' });
+		const zoomIn = screen.getByRole('button', { name: '확대' });
+
+		await fireEvent.click(zoomIn);
+		expect(viewOf().k).toBe(1);
+		await vi.advanceTimersByTimeAsync(MOTION_DURATION_MS.panel + 50);
+		expect(viewOf().k).toBeCloseTo(1.2);
+
+		await fireEvent.click(zoomIn);
+		await vi.advanceTimersByTimeAsync(50);
+		const mid = viewOf().k;
+		expect(mid).toBeGreaterThan(1.2);
+		expect(mid).toBeLessThan(1.44);
+		await firePointer('pointerdown', viewport, { pointerId: 1, clientX: 10, clientY: 10 });
+		await vi.advanceTimersByTimeAsync(MOTION_DURATION_MS.data);
+		expect(viewOf().k).toBe(mid);
+		await firePointer('pointerup', viewport, { pointerId: 1, clientX: 10, clientY: 10 });
 	});
 });

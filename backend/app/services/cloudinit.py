@@ -9,6 +9,7 @@ OverlayFS 구조: /opt/layers/{lower,upper,work,merged}
 """
 
 import base64
+import gzip
 import json
 import re
 import shlex
@@ -23,6 +24,16 @@ from app.services.ssh_access import normalize_github_username
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 
+# The canonical GPU guest installer lives in frontend/static (also served at /install-gpu-monitoring.sh).
+# Images copy it into app/data; a source checkout reads it from the frontend tree.
+_GPU_INSTALLER_PATHS = (
+    Path(__file__).parent.parent / "data" / "install-gpu-monitoring.sh",
+    Path(__file__).resolve().parents[3] / "frontend" / "static" / "install-gpu-monitoring.sh",
+)
+GPU_INSTALLER_PATH = "/opt/afterglow/install-gpu-monitoring.sh"
+GPU_INSTALLER_LOG = "/var/log/afterglow-gpu-install.log"
+_AFTERGLOW_ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?\Z")
+
 _jinja = Environment(
     loader=FileSystemLoader(str(TEMPLATE_DIR)),
     undefined=StrictUndefined,
@@ -34,6 +45,8 @@ _jinja = Environment(
 )
 # shell 인자로 안전하게 사용하기 위한 이스케이프 필터
 _jinja.filters["shlex_quote"] = shlex.quote
+# YAML double-quoted scalar for generated values (JSON strings are valid YAML; no HTML escaping)
+_jinja.filters["yaml_str"] = json.dumps
 
 # 라이브러리별 패키지 버전 기본값
 _VERSIONS = {
@@ -114,6 +127,26 @@ def compose_userdata(
     multipart.attach(_cloud_init_mime_part(base64.b64decode(managed_userdata).decode()))
     multipart.attach(_cloud_init_mime_part(custom_userdata))
     return base64.b64encode(multipart.as_bytes()).decode()
+
+
+def _gpu_installer() -> tuple[str, str]:
+    """Return the gzip+base64 canonical installer and its unattended runcmd for a GPU guest.
+
+    The installer keeps a healthy driver, installs the Ubuntu-recommended NVIDIA driver when none works (rebooting
+    and resuming through its own one-shot unit), installs DCGM 4 and its exporter, and reports the instance to
+    Afterglow service discovery when the public origin is configured.
+    """
+    from app.config import get_settings
+
+    source = next((path for path in _GPU_INSTALLER_PATHS if path.is_file()), None)
+    if source is None:
+        raise RuntimeError("GPU monitoring installer is missing from this image")
+    payload = base64.b64encode(gzip.compress(source.read_bytes(), mtime=0)).decode()
+    args = [GPU_INSTALLER_PATH, "--unattended", "--reboot", "--migrate-dcgm"]
+    origin = (get_settings().frontend_base_url or "").strip().rstrip("/")
+    if _AFTERGLOW_ORIGIN_RE.match(origin):
+        args += ["--afterglow-url", origin]
+    return payload, f"bash {shlex.join(args)} >> {GPU_INSTALLER_LOG} 2>&1"
 
 
 def generate_userdata(
@@ -229,6 +262,8 @@ def generate_userdata(
             data_mounts=_data_mounts,
         )
 
+    gpu_installer_payload, gpu_installer_command = _gpu_installer() if gpu_available else ("", "")
+
     yaml_str = _jinja.get_template("cloudinit_base.yaml.j2").render(
         strategy=strategy,
         libraries=resolved_libs,
@@ -251,6 +286,9 @@ def generate_userdata(
         data_mounts=_data_mounts,
         data_mounts_script=data_mounts_script,
         github_ssh_import_id=github_ssh_import_id,
+        gpu_installer_path=GPU_INSTALLER_PATH,
+        gpu_installer_payload=gpu_installer_payload,
+        gpu_installer_command=gpu_installer_command,
     )
 
     # Nova는 userdata를 base64로 인코딩해서 전달

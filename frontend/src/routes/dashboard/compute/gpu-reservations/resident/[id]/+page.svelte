@@ -1,0 +1,195 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { page } from '$app/stores';
+	import { api } from '$lib/api/client';
+	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import { t } from '$lib/i18n/ns/gpu-resident';
+	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+	import { t as ti } from '$lib/i18n/ns/instance';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { auth, authReady } from '$lib/stores/auth';
+	import type { ImageInfo } from '$lib/types/compute';
+	import type { FlavorOption } from '$lib/types/flavor';
+	import type { GpuReservation, GpuReservationSettings, ResidentInstance } from '$lib/types/gpuReservation';
+	import type { NetworkInfo } from '$lib/types/networks';
+	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
+	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
+	import { reservationStatusLabel, residentErrorText, residentManagementLabel, residentStatusLabel } from '$lib/utils/residentStatus';
+
+	interface Details {
+		resident: ResidentInstance;
+		canManage: boolean;
+		flavor: FlavorOption | undefined;
+		image: string | null | undefined;
+		network: string | null | undefined;
+		bookings: GpuReservation[];
+	}
+
+	const scope = createPrivateViewScope();
+	let details = $state.raw<Details | null>(null);
+	let loadState = $state<'loading' | 'error' | 'missing' | 'ready'>('loading');
+	let reload = $state(0);
+	const resident = $derived(details?.resident);
+	const projectId = $derived(resident?.project_id);
+	const sameProject = $derived(Boolean(projectId && projectId === $auth.projectId));
+	const projectName = $derived(sameProject && $auth.projectName
+		? $auth.projectName : $auth.availableProjects.find(project => project.id === projectId)?.name ?? projectId);
+	const number = $derived(new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 3 }));
+	const date = $derived(new Intl.DateTimeFormat(intlLocale(), {
+		year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+	}));
+
+	$effect(() => {
+		void $scope;
+		void reload;
+		const id = $page.params.id;
+		const ready = $authReady;
+		const { token, projectId } = untrack(() => $auth);
+		loadState = 'loading';
+		details = null;
+		if (!ready || !token || !projectId || !id) return;
+		const request = new AbortController();
+		void load(id, token, projectId, request.signal);
+		return () => request.abort();
+	});
+
+	async function loadBookings(id: string, token: string, projectId: string, signal: AbortSignal): Promise<GpuReservation[]> {
+		const now = Date.now();
+		// The API returns overlapping windows, so a booking that began before now is included.
+		const params = new URLSearchParams({
+			from: new Date(now).toISOString(),
+			to: new Date(now + MAX_HORIZON_MS).toISOString(),
+		});
+		const bookings: GpuReservation[] = [];
+		while (!signal.aborted) {
+			const result = await api.get<{ items: GpuReservation[]; next_cursor: string | null }>(
+				`/api/v1/gpu-reservations?${params}`, token, projectId, { signal, refresh: true },
+			);
+			for (const row of result.items) {
+				if (row.mode === 'resident' && row.resident_id === id && Date.parse(row.ends_at) > now
+					&& statusHoldsResidentWindow(row.status)) bookings.push(row);
+			}
+			if (!result.next_cursor) break;
+			params.set('cursor', result.next_cursor);
+		}
+		return bookings;
+	}
+
+	async function load(id: string, token: string, projectId: string, signal: AbortSignal): Promise<void> {
+		const options = { signal, refresh: true };
+		try {
+			const settings = await api.get<GpuReservationSettings>('/api/v1/gpu-reservations/settings', token, projectId, options);
+			if (signal.aborted) return;
+			const resident = settings.resident_instances.find(row => row.resident_id === id);
+			if (!resident) {
+				loadState = 'missing';
+				return;
+			}
+			const resolveNames = settings.can_manage && resident.project_id === projectId;
+			const [bookings, flavor, image, network] = await Promise.all([
+				loadBookings(id, token, projectId, signal),
+				resolveNames && resident.flavor_id ? api.get<FlavorOption[]>('/api/v1/flavors', token, projectId, options)
+					.then(rows => rows.find(row => row.id === resident.flavor_id)).catch(() => undefined) : undefined,
+				resolveNames && resident.image_id ? api.get<ImageInfo[]>('/api/v1/images', token, projectId, options)
+					.then(rows => rows.find(row => row.id === resident.image_id)?.name).catch(() => undefined) : undefined,
+				resolveNames && resident.network_id ? api.get<NetworkInfo[]>('/api/v1/networks', token, projectId, options)
+					.then(rows => rows.find(row => row.id === resident.network_id)?.name).catch(() => undefined) : undefined,
+			]);
+			if (signal.aborted) return;
+			details = { resident, canManage: settings.can_manage, bookings, flavor, image: image || resident.image_id, network: network || resident.network_id };
+			loadState = 'ready';
+		} catch {
+			if (!signal.aborted) loadState = 'error';
+		}
+	}
+</script>
+
+<svelte:head><title>{resident ? `${resident.name} · ${t('detail.title')}` : t('detail.title')}</title></svelte:head>
+
+<PageShell class="space-y-5">
+	<Button href="/dashboard/compute/gpu-reservations" variant="secondary" size="sm">{t('detail.back')}</Button>
+	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="break-words">
+		{#snippet actions()}
+			{#if resident}
+				{#if resident.management}<Pill tone="neutral">{residentManagementLabel(resident.management)}</Pill>{/if}
+				<Pill tone={resident.ready ? 'success' : resident.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(resident.status)}</Pill>
+			{/if}
+			{#if details?.canManage && sameProject && resident?.instance_id}
+				<Button href={`/dashboard/compute/instances/${encodeURIComponent(resident.instance_id)}`}>{t('detail.instance')}</Button>
+			{/if}
+		{/snippet}
+	</PageHeader>
+	{#if loadState === 'loading'}
+		<LoadingState variant="section" />
+	{:else if loadState === 'error'}
+		<Alert tone="danger">
+			{ti('gpuReservation.loadError')}
+			{#snippet actions()}<Button variant="secondary" onclick={() => { reload += 1; }}>{tc('autoRefresh.refreshNow')}</Button>{/snippet}
+		</Alert>
+	{:else if loadState === 'missing'}
+		<Alert tone="warning">{t('detail.notFound')}</Alert>
+	{:else if details && resident}
+		{@const disk = resident.boot_volume_size_gb ?? details.flavor?.disk}
+		<Card surface="base">
+			<dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+				{@render summaryRow(ti('gpuReservation.profile'), t('row.gpu', { profile: resident.gpu_profile, count: number.format(resident.gpu_count) }))}
+				{#if details.canManage}
+					{@render summaryRow(t('column.project'), projectName)}
+					{#if resident.management === 'linked' && resident.instance_name}
+						{@render summaryRow(t('management.instance'), resident.instance_name)}
+					{/if}
+					{#if resident.ssh_user}{@render summaryRow(t('management.sshUser'), resident.ssh_user)}{/if}
+					<div class="min-w-0">
+						<dt class="text-sm text-ink-2">{t('column.spec')}</dt>
+						{#if details.flavor}
+							<dd>{t('row.cpu', { value: number.format(details.flavor.vcpus) })} · {t('row.ram', { value: number.format(details.flavor.ram / 1024) })}</dd>
+						{:else if resident.flavor_id}
+							<dd class="break-words">{resident.flavor_id}</dd>
+						{/if}
+						{#if disk != null}<dd>{t('row.disk', { value: number.format(disk) })}</dd>
+						{:else if !details.flavor && !resident.flavor_id}<dd>—</dd>{/if}
+					</div>
+					{@render summaryRow(t('column.image'), details.image)}
+					{@render summaryRow(t('column.network'), details.network)}
+					{@render summaryRow(tr('resident.floatingIp'), resident.floating_ip)}
+					{#if resident.last_error_code}
+						{@render summaryRow(t('management.error'), residentErrorText(resident.last_error_code))}
+					{/if}
+				{/if}
+			</dl>
+			{#if details.canManage && projectName && !sameProject}
+				<p class="mt-4 break-words text-sm text-ink-2">{t('detail.projectMismatch', { project: projectName })}</p>
+			{/if}
+		</Card>
+		<section aria-labelledby="resident-bookings-title">
+			<Card surface="base">
+				<h2 id="resident-bookings-title" class="mb-2 text-lg font-semibold text-ink-0">{t('detail.bookings')}</h2>
+				{#if details.bookings.length}
+					<ul class="divide-y divide-line" role="list">
+						{#each details.bookings as booking (booking.reservation_id)}
+							<li class="min-w-0 space-y-1 py-3">
+								<div class="flex flex-wrap items-center gap-2">
+									{#if booking.booked_by}<p class="min-w-0 break-words font-medium text-ink-0">{booking.booked_by}</p>{/if}
+									<Pill tone={booking.status === 'active' ? 'success' : 'neutral'}>{reservationStatusLabel(booking.status)}</Pill>
+								</div>
+								<p class="text-sm text-ink-2"><time datetime={booking.starts_at}>{date.format(new Date(booking.starts_at))}</time> – <time datetime={booking.ends_at}>{date.format(new Date(booking.ends_at))}</time></p>
+								{#if booking.note}<p class="whitespace-pre-wrap break-words text-sm text-ink-2">{booking.note}</p>{/if}
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="text-sm text-ink-2">{t('detail.emptyBookings')}</p>
+				{/if}
+			</Card>
+		</section>
+	{/if}
+</PageShell>
+
+{#snippet summaryRow(label: string, value: string | null | undefined)}
+	<div class="min-w-0">
+		<dt class="text-sm text-ink-2">{label}</dt>
+		<dd class="break-words">{value ?? '—'}</dd>
+	</div>
+{/snippet}

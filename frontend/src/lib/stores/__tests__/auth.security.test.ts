@@ -1,99 +1,121 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
-import type { Writable } from 'svelte/store';
-import type { AuthState } from '../auth';
 
-// localStorage + cookie mock
-const storage: Record<string, string> = {};
-let cookieString = '';
-
-vi.stubGlobal('localStorage', {
-  getItem: (key: string) => storage[key] ?? null,
-  setItem: (key: string, val: string) => { storage[key] = val; },
-  removeItem: (key: string) => { delete storage[key]; },
+beforeEach(() => {
+	vi.resetModules();
+	localStorage.clear();
+	sessionStorage.clear();
+	vi.stubGlobal('BroadcastChannel', undefined);
+	document.cookie = 'afterglow_session=; path=/; max-age=0';
 });
 
-vi.stubGlobal('window', { localStorage: globalThis.localStorage });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-// document.cookie mock
-Object.defineProperty(globalThis, 'document', {
-  value: {
-    get cookie() { return cookieString; },
-    set cookie(val: string) { cookieString = val; },
-  },
-  configurable: true,
-});
+describe('browser session persistence', () => {
+	it('persists the access token in sessionStorage, not in localStorage or the session marker', async () => {
+		const mod = await import('../auth');
+		const writeCookie = vi.spyOn(document, 'cookie', 'set');
+		mod.setAuth({ token: 'secret-access' });
+		expect(JSON.parse(sessionStorage.getItem(mod.AUTH_STORAGE_KEY)!)).toMatchObject({ token: 'secret-access' });
+		expect(writeCookie).toHaveBeenCalledExactlyOnceWith('afterglow_session=1; path=/; SameSite=Lax; max-age=2592000');
+		expect(document.cookie).not.toContain('secret-access');
+		expect(localStorage.getItem(mod.AUTH_STORAGE_KEY)).toBeNull();
+		expect(JSON.stringify(localStorage)).not.toContain('secret-');
+	});
 
-describe('auth store — 보안 테스트', () => {
-  let auth: Writable<AuthState>;
-  let setAuth: typeof import('../auth')['setAuth'];
-  let clearAuth: typeof import('../auth')['clearAuth'];
+	it('discards legacy browser-wide credentials without restoring them', async () => {
+		localStorage.setItem('afterglow_auth', JSON.stringify({ token: 'legacy-access', refreshToken: 'legacy-refresh' }));
+		const mod = await import('../auth');
+		expect(get(mod.auth).token).toBeNull();
+		expect(localStorage.getItem('afterglow_auth')).toBeNull();
+		expect(sessionStorage.getItem('afterglow_auth')).toBeNull();
+	});
 
-  beforeEach(async () => {
-    vi.resetModules();
-    // localStorage 초기화
-    Object.keys(storage).forEach((k) => delete storage[k]);
-    cookieString = '';
+	it('restores the access token on reload and removes a legacy refresh credential', async () => {
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({
+			token: 'tab-access', refreshToken: 'legacy-refresh', domainId: 'domain-1', identityDomainId: 'domain-1', domainName: 'Tenant',
+		}));
+		const reloaded = await import('../auth');
+		expect(get(reloaded.auth)).toMatchObject({ token: 'tab-access', domainId: 'domain-1', domainName: 'Tenant' });
+		expect(get(reloaded.auth)).not.toHaveProperty('refreshToken');
+		expect(sessionStorage.getItem(reloaded.AUTH_STORAGE_KEY)).not.toContain('legacy-refresh');
+	});
 
-    const mod = await import('../auth');
-    auth = mod.auth as typeof auth;
-    setAuth = mod.setAuth;
-    clearAuth = mod.clearAuth;
-    clearAuth();
-  });
+	it('requires a fresh login for a stored session without its bound domain', async () => {
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'pre-domain-access', isDomainManager: true }));
+		const mod = await import('../auth');
+		expect(get(mod.auth).token).toBeNull();
+		expect(get(mod.canManageDomain)).toBe(false);
+		expect(sessionStorage.getItem('afterglow_auth')).toBeNull();
+	});
 
-  it('토큰 설정 시 localStorage에 저장됨', () => {
-    setAuth({
-      token: 'secret-token-123',
-      userId: 'u1',
-      username: 'testuser',
-      projectId: 'p1',
-      projectName: 'MyProject',
-      accessExpiresAt: null,
-      roles: ['member'],
-    });
-    expect(storage['afterglow_auth']).toBeTruthy();
-    const saved = JSON.parse(storage['afterglow_auth']);
-    // 토큰이 localStorage에 저장됨 (현재 동작 — 보안 개선 전)
-    expect(saved.token).toBe('secret-token-123');
-  });
+	it('does not infer identity-domain binding from pre-cutover working-domain snapshots', async () => {
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'pre-identity-access', domainId: 'domain-1', isDomainManager: true }));
+		const mod = await import('../auth');
+		expect(get(mod.auth).token).toBeNull();
+		expect(sessionStorage.getItem('afterglow_auth')).toBeNull();
+	});
 
-  it('clearAuth 시 localStorage에서 토큰 제거됨', () => {
-    setAuth({
-      token: 'secret-token-123',
-      userId: 'u1',
-      username: 'testuser',
-      projectId: 'p1',
-      projectName: 'MyProject',
-      accessExpiresAt: null,
-      roles: ['member'],
-    });
-    // 저장 확인
-    expect(storage['afterglow_auth']).toBeTruthy();
+	it('shows domain management only for a verified Default manager, independently of selected project and system admin', async () => {
+		const mod = await import('../auth');
+		mod.setAuth({ token: 'member', domainId: 'domain-1', isDomainManager: false, isSystemAdmin: false });
+		expect(get(mod.canManageDomain)).toBe(false);
+		mod.setAuth({ token: 'manager', domainId: 'domain-1', isDomainManager: true });
+		expect(get(mod.canManageDomain)).toBe(true);
+		mod.setAuth({ token: 'unbound', domainId: null, isDomainManager: true });
+		expect(get(mod.canManageDomain)).toBe(false);
+		mod.setAuth({ token: 'admin', domainId: null, isDomainManager: false, isSystemAdmin: true });
+		expect(get(mod.canManageDomain)).toBe(false);
+		mod.setAuth({ token: 'system-only', domainId: 'domain-1', projectId: 'project', isSystemAdmin: true, isDomainManager: false });
+		expect(get(mod.canManageDomain)).toBe(false);
+		mod.setAuth({ token: 'default-manager', domainId: 'domain-1', projectId: null, isSystemAdmin: false, isDomainManager: true });
+		expect(get(mod.canManageDomain)).toBe(true);
+		expect(get(mod.isAdmin)).toBe(false);
+	});
 
-    // 로그아웃
-    clearAuth();
+	it('drops a dormant tab session after another tab revoked sessions', async () => {
+		sessionStorage.setItem('afterglow_auth', JSON.stringify({ token: 'stale-access', domainId: 'team', identityDomainId: 'home' }));
+		localStorage.setItem('afterglow_auth_logout', 'new-secret-free-event');
+		const mod = await import('../auth');
+		expect(get(mod.auth).token).toBeNull();
+		expect(sessionStorage.getItem('afterglow_auth')).toBeNull();
+	});
 
-    // localStorage에서 제거 확인
-    expect(storage['afterglow_auth']).toBeUndefined();
-  });
+	it('clears credentials and shares only a random logout marker', async () => {
+		const mod = await import('../auth');
+		mod.setAuth({ token: 'secret-access', username: 'private-user' });
+		mod.clearAuth();
+		expect(get(mod.auth).token).toBeNull();
+		expect(sessionStorage.getItem(mod.AUTH_STORAGE_KEY)).toBeNull();
+		expect(localStorage.getItem(mod.AUTH_LOGOUT_EVENT_KEY)).toMatch(/^[\da-f-]{36}$/);
+		expect(JSON.stringify(localStorage)).not.toMatch(/secret-|private-user/);
+	});
 
-  it('clearAuth 후 auth store의 token이 null', () => {
-    setAuth({ token: 'tok', userId: 'u', username: 'u', projectId: 'p', projectName: 'p', accessExpiresAt: null, roles: [] });
-    clearAuth();
-    expect(get(auth).token).toBeNull();
-  });
+	it('clears rejected tab credentials without changing shared logout or SSR markers', async () => {
+		// Reload the module after isolated storage setup to exercise real tab persistence.
+		const mod = await import('../auth');
+		mod.setLoginAuth({ token: 'stale-access', domainId: 'home', identityDomainId: 'home' });
+		mod.authReady.set(true);
+		const marker = localStorage.getItem(mod.AUTH_LOGOUT_EVENT_KEY);
+		expect(document.cookie).toContain('afterglow_session=1');
+		mod.clearAuth({ broadcast: false });
+		expect(get(mod.auth).token).toBeNull();
+		expect(get(mod.authReady)).toBe(false);
+		expect(sessionStorage.getItem(mod.AUTH_STORAGE_KEY)).toBeNull();
+		expect(localStorage.getItem(mod.AUTH_LOGOUT_EVENT_KEY)).toBe(marker);
+		expect(document.cookie).toContain('afterglow_session=1');
+	});
 
-  it('초기 상태에서 token이 null이면 localStorage에 저장 안 됨', () => {
-    clearAuth();
-    expect(storage['afterglow_auth']).toBeUndefined();
-  });
+	it('does not clear another logged-in tab SSR marker when a fresh tab initializes', async () => {
+		document.cookie = 'afterglow_session=1; path=/';
+		const mod = await import('../auth');
+		expect(get(mod.auth).token).toBeNull();
+		expect(document.cookie).toContain('afterglow_session=1');
+	});
 
-  it('JSON 파싱 실패 시 초기 상태로 폴백', async () => {
-    storage['afterglow_auth'] = 'invalid json {{{';
-    vi.resetModules();
-    const mod = await import('../auth');
-    const state = get(mod.auth);
-    expect(state.token).toBeNull();
-  });
+	it('ignores corrupt tab snapshots', async () => {
+		sessionStorage.setItem('afterglow_auth', '{invalid json');
+		const mod = await import('../auth');
+		expect(get(mod.auth).token).toBeNull();
+	});
 });

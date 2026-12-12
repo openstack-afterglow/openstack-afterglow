@@ -1,13 +1,28 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, pushState } from '$app/navigation';
+	import { page } from '$app/stores';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
-	import { auth } from '$lib/stores/auth';
+	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
+	import { chatDomainScope, chatHistoryStorageOwner } from '$lib/stores/chatDomainScope';
+	import { derived } from 'svelte/store';
+	import { siteConfig } from '$lib/config/site';
+	import { serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
+	import { chatRequestPermission, permissionReason, textOnlyToolPolicy } from '$lib/api/lumenPermissions';
 	import { onChatModelsInvalidated } from '$lib/stores/chatModels';
+	import {
+		managedSandboxTools, prepareManagedSandboxTools, assertPreparedSandboxTools,
+		ManagedSandboxSelectionError, managedSandboxIssueMessage,
+		type PreparedSandboxTools
+	} from '$lib/stores/managedSandboxTools';
+	import { t as mcpT } from '$lib/i18n/ns/mcp-gallery';
 	import { api, ApiError } from '$lib/api/client';
+	import { dashboardCreditMessage, domainBillingErrorMessage } from '$lib/api/chatDomainBilling';
+	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { toast } from '$lib/stores/toast';
 	import { t } from '$lib/i18n/ns/chat-panel';
-	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import { intlLocale, resolveExperienceMessage } from '$lib/i18n/runtime.svelte';
+	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, experienceMessage, type ExperienceContext } from '$lib/utils/experience';
 	import koreanChatMessages from '$lib/i18n/messages/ko/chat-panel.json';
 	import {
 		cancelChatRun,
@@ -18,15 +33,30 @@
 		ChatHttpError,
 		type ChatRunDescriptor
 	} from '$lib/api/chatStream';
-	import { createRunViewState, reduceRunEvent, type RunActivityItem } from '$lib/api/chatRunReducer';
+	import { createRunViewState, reduceRunEvent, chatRunExperienceState, type RunActivityItem } from '$lib/api/chatRunReducer';
 	import {
 		computeMetrics,
 		estimateTokens,
+		observeTtft,
 		type StreamMetrics
 	} from '$lib/api/chatMetrics';
 	import type { ToolActivityItem } from '$lib/api/chatToolActivity';
+	import { conversationSources, messageSources, sourceCount } from '$lib/api/chatSourceIndex';
+	import { tokenUsageFromMessages } from '$lib/api/chatTokenUsage';
+	import { quickModels, readRecentModels, rememberRecentModel } from '$lib/api/chatRecentModels';
 	import { aggregateCitations } from '$lib/api/chatCitations';
-	import { effortForModel, normalizeEffort } from '$lib/api/chatEffort';
+	import { normalizeEffort } from '$lib/api/chatEffort';
+	import { defaultChatModel, persistChatModel, resolveCatalogModel, restoreChatModel } from '$lib/api/modelCatalog';
+	import { availableTiers, persistTier, readStoredTier, tierPosition, tierPrimary, type ModelTier } from '$lib/api/modelTiers';
+	import {
+		agentModelBlockedMessage,
+		domainBillingAdmissionMessage,
+		modelBillingFallbackNotice,
+		modelBillingReady,
+		modelBillingReason,
+		noReadyModelsGuidance,
+		resolveReadySelection
+	} from '$lib/api/modelDomainBilling';
 	import { createChatRevealBuffer } from '$lib/api/chatRevealBuffer';
 	import { createChatRunAttachment } from '$lib/api/chatRunAttachment';
 	import { taskLabelForStage, taskLabelForTool } from '$lib/api/chatTaskLabels';
@@ -39,6 +69,7 @@
 	import { takeAudioTranscript } from '$lib/api/audioChatHandoff';
 	import {
 		defaultChatFeatureOptions,
+		type CloudToolsCatalogue,
 		type ChatPart,
 		type ContextState,
 		type ContextUpdatedPayload,
@@ -56,8 +87,8 @@
 	import type { Workspace, WorkspacePayload } from '$lib/api/chatWorkspaces';
 	import ChatSidebar from './ChatSidebar.svelte';
 	import ChatWindow from './ChatWindow.svelte';
+	import { freshMessageEntrance, type MessageEntrance } from './messageMotion';
 	import ChatInput, { type ComposerCommand } from './ChatInput.svelte';
-	import ModelCapabilityBadges from './ModelCapabilityBadges.svelte';
 	import AgentPicker from './AgentPicker.svelte';
 	import AgentManagerModal from './AgentManagerModal.svelte';
 	import AgentHubModal from './AgentHubModal.svelte';
@@ -69,7 +100,7 @@
 
 	import { MOTION_DURATION_MS } from '$lib/design/tokens';
 	import { prefersReducedMotion } from '$lib/utils/motion';
-	import ChatToolApproval, { type ChatToolApproval as ChatToolApprovalItem } from './ChatToolApproval.svelte';
+	import type { PendingChatToolApproval as PendingToolApproval } from './ChatToolApproval.svelte';
 	interface Conversation {
 		id: string;
 		title: string | null;
@@ -98,6 +129,24 @@
 		toolItems?: ToolActivityItem[];
 		reasoning?: string | null;
 		activityItems?: RunActivityItem[];
+		sessionEntrance?: MessageEntrance;
+		temporary_history_order?: [number, number, number];
+	};
+	type TemporaryRunExecution = NonNullable<ChatMsg['execution']> & {
+		run_id: string; run_kind: string; status: string; model_name: string | null;
+	};
+	type TemporaryRunSnapshot = TemporaryRunExecution & {
+		input_parts: ChatPart[]; parts: ChatPart[]; order_unknown: boolean;
+	};
+	type TemporaryInspection = {
+		run_id: string; run_kind: string; order_unknown: boolean; input_parts: ChatPart[]; message: DisplayMessage;
+	};
+	type TemporarySnapshot = {
+		temp_thread_id: string; messages?: DisplayMessage[];
+		public_history?: { role: 'user' | 'assistant'; parts: ChatPart[] }[];
+		unpositioned_runs?: TemporaryRunSnapshot[]; active_run: unknown | null; active_run_positioned?: boolean;
+		run_history_has_more?: boolean; run_history_after?: string | null; run_history_revision?: string;
+		latest_run_execution?: TemporaryRunExecution | null;
 	};
 
 	type AgentActivity = {
@@ -105,7 +154,6 @@
 		startedAt: string;
 	};
 
-	type PendingToolApproval = ChatToolApprovalItem & { runId: string };
 
 	function activityForRunStage(
 		stage: RunStage,
@@ -118,14 +166,21 @@
 
 
 	interface Props {
-		/** Undefined is the normal chat route; null is the project index. */
-		projectRoute?: number | null;
 		/** One-shot workspace assignment for a newly created conversation. */
 		initialWorkspaceId?: number | null;
 	}
-	let { projectRoute = undefined, initialWorkspaceId = null }: Props = $props();
+	let { initialWorkspaceId = null }: Props = $props();
+	const projectRoute = $derived.by((): number | null | undefined => {
+		const path = $page.state.chatWorkspacePath ?? $page.url.pathname;
+		if (path === '/dashboard/chat/projects') return null;
+		const match = path.match(/^\/dashboard\/chat\/projects\/(\d+)\/?$/);
+		return match ? Number(match[1]) : undefined;
+	});
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
+	const historyOwner = $derived(chatHistoryStorageOwner($auth));
+	const canChat = $derived($serviceCapabilities('lumen-chat_user'));
+	const canTools = $derived($serviceCapabilities('lumen-tools_user'));
 
 	let conversations = $state<Conversation[]>([]);
 	let newlyCreatedConversationId = $state<string | null>(null);
@@ -145,8 +200,11 @@
 	let modelsRefreshing = $state(false);
 	let modelsError = $state('');
 	let modelRequestGeneration = 0;
-	let modelScope = '';
-	let selectedModel = $state('');
+	let selectedModelId = $state<number | null>(null);
+	/** Administrator tier chosen in the model menu; its chain is the run's pre-output fallback. */
+	let selectedTier = $state<ModelTier | null>(null);
+	/** Explains why a remembered or conversation model was replaced (domain billing not ready). */
+	let modelNotice = $state<string | null>(null);
 	let effort = $state('auto'); // auto=provider 기본, none=명시적 비활성.
 	let searchEnabled = $state(false);
 	let attachments = $state<ChatAttachment[]>([]); // 입력창 첨부(업로드 진행/완료)
@@ -160,24 +218,72 @@
 	let selectedSkillIds = $state<number[]>([]);
 	let composerAnchor = $state<HTMLDivElement | null>(null);
 
+	let cloudTools = $state<CloudToolsCatalogue | null>(null);
+	let toolController: AbortController | null = null;
+	let cloudScopeRevision = $state(0);
+	let toolOwner: typeof $chatDomainScope | null = null;
+
+	$effect(() => {
+		const owner = $chatDomainScope;
+		const denied = $serviceDenials('lumen-tools_user');
+		const ready = $authReady && !$projectSwitching && canTools;
+		untrack(() => {
+			if (toolOwner && (toolOwner !== owner || denied)) {
+				toolController?.abort();
+				toolOwner = null;
+				availableTools = [];
+				availableMcp = [];
+				availableSkills = [];
+				selectedToolIds = null;
+				selectedMcpIds = null;
+				selectedSkillIds = [];
+			}
+			if (owner.key && ready && !toolOwner && token && projectId) {
+				toolOwner = owner;
+				void loadToolsAndMcp(owner, token, projectId);
+			}
+		});
+	});
+
+	$effect(() => {
+		const revision = cloudScopeRevision;
+		const requestToken = token;
+		const requestProject = projectId;
+		const enabled = $authReady && !$projectSwitching && canTools && $siteConfig.services.mcp;
+		cloudTools = null;
+		if (!enabled || !requestToken || !requestProject) return;
+		const controller = new AbortController();
+		void api.get<CloudToolsCatalogue>('/api/v1/chat/cloud-tools', requestToken, requestProject, {
+			refresh: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), suppressAuthRedirect: true
+		}).then((catalogue) => {
+			if (revision === cloudScopeRevision && !controller.signal.aborted && token === requestToken && projectId === requestProject &&
+				!$projectSwitching && canTools && catalogue?.enabled === true && catalogue.project_id === requestProject) cloudTools = catalogue;
+		}).catch(() => {});
+		return () => controller.abort();
+	});
+
 	let activeConvId = $state<string | null>(null);
 
-	function selectedFeatureOptions(modelName = activeModelName) {
+	function selectedFeatureOptions(model = selectedModelObj) {
 		const features = defaultChatFeatureOptions();
-		const caps = models.find((model) => model.model_name === modelName)?.capabilities;
+		const caps = model?.capabilities;
 		const searchGate = caps?.feature_gates?.web_search;
 		if (caps?.web_search && searchGate?.mode === 'native' && (caps.web_search_required || (searchEnabled && searchGate.available && searchGate.pricing_available))) {
 			features.web_search.enabled = true;
 			features.web_search.mode = 'native';
 			features.web_search.provider_id = null;
 		}
+		if (model && selectedTier && tierPosition(model, selectedTier) !== null) features.model_tier = selectedTier;
 		features.tool_policy.enabled_tool_ids =
 			selectedToolIds === null ? null : selectedToolIds.map(String);
 		features.tool_policy.enabled_mcp_ids = selectedMcpIds;
+		if (!canTools) textOnlyToolPolicy(features);
+		// Preview reflects explicit intent even when permission loss blocks sending.
+		features.tool_policy.enabled_sandbox_tools = [...$managedSandboxTools.selected];
+		if (features.tool_policy.enabled_sandbox_tools.length) features.tool_policy.mode = 'agent_default';
 		return features;
 	}
 	let selectionGeneration = 0;
-	let restoredConversationProjectId: string | null = null;
 	let allMessages = $state<ChatMsg[]>([]);
 	let activeLeafId = $state<string | null>(null);
 	let input = $state('');
@@ -215,12 +321,19 @@
 		requestAnimationFrame(() => composerAnchor?.querySelector<HTMLTextAreaElement>('textarea')?.focus());
 	}
 	let streaming = $state(false);
+	let preparingRun = $state(false);
 	let runningConversationIds = $state<Set<string>>(new Set());
 	let historyPages = $state<MessagesResponse[]>([]);
 	let tempThreadId = $state<string | null>(null);
 	let tempMode = $state(false);
 	const hasContextScope = $derived(Boolean(activeConvId || (tempMode && tempThreadId)));
 	let tempMessages = $state<DisplayMessage[]>([]);
+	let tempUnpositionedRuns = $state<TemporaryInspection[]>([]);
+	let tempRunHistoryAfter = $state<string | null>(null);
+	let tempRunHistoryRevision = $state<string | null>(null);
+	let tempRunHistoryHasMore = $state(false);
+	let tempRunHistoryLoading = $state(false);
+	let tempRunHistoryError = $state<string | null>(null);
 	let treeLoading = $state(false); // 분기/재생성 대상 전환 등 트리 재조회 중
 	let historyLoading = $state(false);
 	let historyNewActivity = $state(false);
@@ -250,52 +363,86 @@
 
 	// 프로젝트(workspace) 관리
 	let workspaces = $state<Workspace[]>([]);
-	let view = $state<'chat' | 'projects'>('chat');
-	let projectsInitialMode = $state<'grid'>('grid');
-	let projectsInitialWorkspaceId = $state<number | null>(null);
+	const view = $derived(projectRoute === undefined ? 'chat' : 'projects');
+	const projectsInitialWorkspaceId = $derived(projectRoute ?? null);
 	let createProjectDialogOpen = $state(false);
 	let sourcesOpen = $state(false);
+	/** 출처 패널 범위: 특정 답변 id, null 이면 대화 전체. */
+	let sourcesMessageId = $state<string | null>(null);
+	let sourcesTab = $state<'search' | 'web' | 'documents'>('web');
 	let modelPickerOpen = $state(false);
 	function openSettings(section = 'usage') {
 		void goto(`/dashboard/chat/settings?section=${section}`);
 	}
 
-	$effect(() => {
-		if (projectRoute === undefined) return;
-		view = 'projects';
-		projectsInitialWorkspaceId = projectRoute;
-	});
 
 	// 현재 선택 모델의 능력(배지·게이팅). 에이전트 바인딩 시 에이전트 모델 기준.
-	const activeModelName = $derived(activeAgent?.model_name || selectedModel);
-	const selectedModelObj = $derived(models.find((m) => m.model_name === activeModelName) ?? null);
+	const selectedModelObj = $derived(activeAgent && (activeAgent.model_row_id != null || activeAgent.model_name)
+		? resolveCatalogModel(models, activeAgent.model_row_id, activeAgent.model_name)
+		: resolveCatalogModel(models, selectedModelId));
+	const agentModelBlock = $derived(activeAgent && selectedModelObj ? agentModelBlockedMessage(selectedModelObj) : null);
+	const noReadyModels = $derived(models.length > 0 && !models.some(modelBillingReady));
+	const activeModelName = $derived(selectedModelObj?.model_name ?? activeAgent?.model_name ?? '');
+	const modelLabel = $derived.by(() => {
+		const model = selectedModelObj;
+		if (!model) return activeModelName || t('panel.model.select');
+		const sameLabel = models.some((row) => row.id !== model.id && row.display_name === model.display_name);
+		return sameLabel ? `${model.display_name} · ${model.provider ?? model.provider_type}` : model.display_name;
+	});
+
+	function modelRequest(model: AvailableModel) {
+		return { model_id: model.model_name, model_row_id: model.id };
+	}
 	$effect(() => {
-		const caps = selectedModelObj?.capabilities;
+		const model = selectedModelObj;
+		if (!model) return;
+		const caps = model.capabilities;
 		if (!caps?.web_search || caps.feature_gates?.web_search?.mode !== 'native') searchEnabled = false;
 	});
 
 	// 모델을 바꾸면 현재 effort 가 새 모델에 없을 수 있으므로 정규화(없으면 null=서버 기본).
 	$effect(() => {
-		const normalized = normalizeEffort(
-			effort,
-			selectedModelObj?.capabilities,
-			selectedModelObj?.reasoning_none_supported
-		);
+		const model = selectedModelObj;
+		if (!model) return;
+		const normalized = normalizeEffort(effort, model.capabilities, model.reasoning_none_supported);
 		if (normalized !== effort) effort = normalized;
 	});
 
-	const _LAST_MODEL_KEY = 'chat:lastModel';
-	function persistLastModel(name: string) {
+	function chooseModel(model: AvailableModel, tier: ModelTier | null = null) {
+		if (!modelBillingReady(model)) return;
+		selectedModelId = model.id;
+		selectedTier = tier;
+		modelNotice = null;
 		try {
-			if (typeof localStorage !== 'undefined' && name) localStorage.setItem(_LAST_MODEL_KEY, name);
+			if (typeof localStorage !== 'undefined') {
+				persistChatModel(localStorage, model.id);
+				persistTier(localStorage, tier);
+			}
 		} catch {
 			/* localStorage 불가 환경 무시 */
 		}
+		recentModelIds = rememberRecentModel(typeof localStorage === 'undefined' ? null : localStorage, model.id);
 	}
-	function chooseModel(name: string) {
-		if (!name) return;
-		selectedModel = name;
-		persistLastModel(name);
+
+	// 입력창 모델 메뉴의 빠른 목록: 현재 모델 → 최근 고른 모델 → 카탈로그 순(준비된 모델만).
+	let recentModelIds = $state<number[]>(typeof localStorage === 'undefined' ? [] : readRecentModels(localStorage));
+	const composerModels = $derived(quickModels(models, selectedModelObj?.id ?? null, recentModelIds, modelBillingReady));
+	const tierOptions = $derived(availableTiers(models, modelBillingReady));
+
+	function chooseTier(tier: ModelTier) {
+		const primary = tierPrimary(models, tier, modelBillingReady);
+		if (primary) chooseModel(primary, tier);
+	}
+
+	/** Applies a candidate selection, never keeping a model Lumen would refuse for domain billing. */
+	function selectReadyModel(candidate: AvailableModel | null | undefined) {
+		const { model, displaced } = resolveReadySelection(models, candidate);
+		selectedModelId = model?.id ?? null;
+		modelNotice = displaced ? modelBillingFallbackNotice(displaced, model) : null;
+	}
+
+	function modelBlockedError(model: AvailableModel): string | null {
+		return activeAgent ? agentModelBlockedMessage(model) : modelBillingReason(model);
 	}
 
 	// Compact layouts keep the history control inside the chat header; desktop keeps the sidebar inline.
@@ -330,7 +477,8 @@
 		path: string;
 		body: unknown;
 		idempotencyKey: string;
-		modelName: string;
+		model: AvailableModel;
+		sandboxOwnerKey: string;
 	};
 	let failedSubmission = $state<FailedPersistentSubmission | null>(null);
 	let stream = $state<{
@@ -349,6 +497,7 @@
 
 	onDestroy(() => {
 		destroyed = true;
+		toolController?.abort();
 		for (const frame of revealFrames) cancelAnimationFrame(frame);
 		streamAttachment.detach();
 		teardownAllTitlePolling();
@@ -393,6 +542,7 @@
 		for (const frame of revealFrames) cancelAnimationFrame(frame);
 		revealFrames.clear();
 		streaming = false;
+		preparingRun = false;
 		manualCompacting = false;
 		contextPhase = 'ready';
 		contextCause = null;
@@ -408,13 +558,23 @@
 
 	// 현재 대화(또는 예약된 신규 대화)의 프로젝트. 입력창 위 선택기가 표시/변경.
 	const currentWorkspaceId = $derived(activeConv?.workspace_id ?? pendingWorkspaceId);
-	const _TEMP_THREAD_KEY = 'chat:tempThreadId';
+	function tempThreadStorageKey(): string {
+		return `chat:tempThreadId:${$auth.identityDomainId ?? ''}:${$auth.userId ?? ''}:${projectId ?? ''}`;
+	}
 
 	function rememberTempThread(id: string | null) {
+		if (id === null || id !== tempThreadId) {
+			tempUnpositionedRuns = [];
+			tempRunHistoryAfter = null;
+			tempRunHistoryRevision = null;
+			tempRunHistoryHasMore = false;
+			tempRunHistoryLoading = false;
+			tempRunHistoryError = null;
+		}
 		tempThreadId = id;
 		try {
-			if (id) sessionStorage.setItem(_TEMP_THREAD_KEY, id);
-			else sessionStorage.removeItem(_TEMP_THREAD_KEY);
+			if (id) sessionStorage.setItem(tempThreadStorageKey(), id);
+			else sessionStorage.removeItem(tempThreadStorageKey());
 		} catch {
 			// Temporary chat remains usable when browser storage is unavailable.
 		}
@@ -424,8 +584,17 @@
 		if (activeConv) void assignWorkspace(activeConv, id);
 		else pendingWorkspaceId = id; // 신규 대화 — 생성 시 배정
 	}
+	function navigateWorkspace(path: string) {
+		if (($page.state.chatWorkspacePath ?? $page.url.pathname) !== path) {
+			const next = new URL($page.url);
+			next.pathname = path;
+			next.searchParams.delete('workspace');
+			pushState(next, { ...$page.state, chatWorkspacePath: path });
+		}
+		closeSidebarOnMobile();
+	}
 	function openProjects() {
-		void goto('/dashboard/chat/projects');
+		navigateWorkspace('/dashboard/chat/projects');
 	}
 	function createProject() {
 		createProjectDialogOpen = true;
@@ -434,13 +603,13 @@
 		return createWorkspace({ name });
 	}
 	function openProjectWorkspace(workspaceId: number) {
-		void goto(`/dashboard/chat/projects/${workspaceId}`);
+		navigateWorkspace(`/dashboard/chat/projects/${workspaceId}`);
 	}
 	function leaveProjectsRoute() {
-		if (projectRoute !== undefined) void goto('/dashboard/chat');
+		if (projectRoute !== undefined) navigateWorkspace('/dashboard/chat');
 	}
 	function navigateProjectRoute(workspaceId: number | null) {
-		if (workspaceId === null) void goto('/dashboard/chat/projects');
+		if (workspaceId === null) openProjects();
 		else openProjectWorkspace(workspaceId);
 	}
 
@@ -449,10 +618,11 @@
 			return [...stream.base, stream.assistant];
 		}
 		if (tempMode) return tempMessages;
-		if (failedSubmission?.conversationId === activeConvId) return [...activePath, failedSubmission.message];
+		if (failedSubmission?.conversationId === activeConvId && failedSubmission.sandboxOwnerKey === $managedSandboxTools.ownerKey) return [...activePath, failedSubmission.message];
 		return activePath;
 	});
-	const isEmpty = $derived(displayPath.length === 0);
+	const isEmpty = $derived(displayPath.length === 0 && (!tempMode || tempUnpositionedRuns.length === 0));
+	const expandedComposer = $derived(!isEmpty || input.length >= 160 || /\n[^]*\n/.test(input));
 	let previousComposerEmpty: boolean | null = null;
 	$effect.pre(() => {
 		const wasEmpty = previousComposerEmpty;
@@ -474,7 +644,7 @@
 			}
 		});
 	});
-	const tempToggleLocked = $derived(streaming || activeConvId !== null || tempMessages.length > 0);
+	const tempToggleLocked = $derived(streaming || preparingRun || activeConvId !== null || tempMessages.length > 0);
 
 	const compactCommandReason = $derived.by(() => {
 		if (manualCompacting) return null;
@@ -558,13 +728,44 @@
 		manualCompacting && contextPhase === 'compacting' ? t('panel.compact.activity') : null
 	);
 	// 대화 전체 출처(중복 제거) — 헤더 "출처" 버튼 + 패널 공유
-	const allCitations = $derived(aggregateCitations(displayPath));
 	const countFormatter = $derived(new Intl.NumberFormat(intlLocale(), { useGrouping: false }));
+	const allSources = $derived(conversationSources(displayPath));
+	const tokenUsage = $derived.by(() => {
+		const usage = tokenUsageFromMessages(displayPath);
+		return { ...usage, live: streaming };
+	});
+
+	const scopedSourceMessage = $derived(
+		sourcesMessageId ? displayPath.find((message) => message.id === sourcesMessageId) ?? null : null
+	);
+	const panelSources = $derived(scopedSourceMessage ? messageSources(scopedSourceMessage) : allSources);
+	function openMessageSources(messageId: string, tab: 'search' | 'web' | 'documents') {
+		if (sourcesOpen && sourcesMessageId === messageId && sourcesTab === tab) {
+			sourcesOpen = false;
+			return;
+		}
+		sourcesMessageId = messageId;
+		sourcesTab = tab;
+		sourcesOpen = true;
+	}
+	function toggleConversationSources() {
+		if (sourcesOpen && sourcesMessageId === null) {
+			sourcesOpen = false;
+			return;
+		}
+		sourcesMessageId = null;
+		sourcesTab = allSources.web.length ? 'web' : allSources.documents.length ? 'documents' : 'search';
+		sourcesOpen = true;
+	}
+	function closeSources() {
+		sourcesOpen = false;
+		sourcesMessageId = null;
+	}
 
 	function tempId(): string {
 		return `tmp-${tmpSeq++}`;
 	}
-	function newAssistantDraft(model: string | null): DisplayMessage {
+	function newAssistantDraft(model: string | null, fresh = true, rowId?: number): DisplayMessage {
 		return {
 			id: tempId(),
 			conversation_id: activeConvId ?? '',
@@ -572,16 +773,20 @@
 			parent_id: null,
 			content: '',
 			model_name: model,
+			execution: rowId === undefined ? undefined : { model_row_id: rowId },
 			created_at: null,
 			streaming: true,
+			sessionEntrance: fresh ? freshMessageEntrance() : undefined,
 			toolItems: [],
 			reasoning: ''
 		};
 	}
 	async function refreshServerRunSnapshot(): Promise<ChatRunDescriptor[]> {
-		if (!token || !projectId) return [];
+		const requestToken = token, requestProject = projectId, generation = streamGeneration;
+		if (!requestToken || !requestProject || $projectSwitching) return [];
 		try {
-			const payload = await api.get<unknown[]>('/api/v1/chat/runs?active=true', token, projectId);
+			const payload = await api.get<unknown[]>('/api/v1/chat/runs?active=true', requestToken, requestProject);
+			if (destroyed || generation !== streamGeneration || projectId !== requestProject || $projectSwitching) return [];
 			const runs = payload.map(parseChatRunDescriptor);
 			runningConversationIds = new Set(
 				runs.flatMap((run) => (run.conversation_id ? [run.conversation_id] : []))
@@ -631,7 +836,7 @@
 	let titlePollTimer: ReturnType<typeof setInterval> | null = null;
 
 	function checkAndStartPendingTitlePolling() {
-		if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+		if (navigator.onLine === false || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) {
 			stopTitlePolling();
 			return;
 		}
@@ -679,7 +884,7 @@
 			stopTitlePolling();
 			return;
 		}
-		if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+		if (navigator.onLine === false || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) {
 			stopTitlePolling();
 			return;
 		}
@@ -728,7 +933,10 @@
 			if (generation === titlePollingGeneration) {
 				activeTitlePollRequests = Math.max(0, activeTitlePollRequests - 1);
 				const tracker = pendingTitleTrackers.get(convId);
-				if (tracker) tracker.inFlight = false;
+				if (tracker) {
+					tracker.inFlight = false;
+					tracker.nextPollAt = Date.now() + (Date.now() - tracker.startedAt >= 30_000 ? 15_000 : 1_000);
+				}
 			}
 		}
 	}
@@ -795,11 +1003,10 @@
 	async function refreshConversationsMetadata() {
 		if (!token || !projectId || destroyed) return;
 		const reqEpoch = localMutationEpoch;
-		const reqProjectId = projectId;
-		const reqToken = token;
+		const owner = $chatDomainScope;
 		try {
 			const loaded = await api.get<Conversation[]>('/api/v1/chat/conversations', token, projectId);
-			if (destroyed || projectId !== reqProjectId || token !== reqToken) return;
+			if (destroyed || owner !== $chatDomainScope) return;
 			if (reqEpoch !== localMutationEpoch) {
 				scheduleMetadataRefresh();
 				return;
@@ -810,10 +1017,10 @@
 		}
 	}
 	async function restoreInitialSelection() {
-		if (!token || !projectId) return;
-		if (restoredConversationProjectId === projectId) return;
-		const reqProjectId = projectId;
-		const reqToken = token;
+		if (!token || !projectId || !historyOwner) return;
+		const owner = $chatDomainScope;
+		const requestProject = projectId;
+		const storageOwner = historyOwner;
 		const capturedSelectionGeneration = selectionGeneration;
 		const capturedMutationEpoch = localMutationEpoch;
 		const capturedActiveConversationId = activeConvId;
@@ -822,7 +1029,7 @@
 				api.get<Conversation[]>('/api/v1/chat/conversations', token, projectId),
 				refreshServerRunSnapshot()
 			]);
-			if (destroyed || projectId !== reqProjectId || token !== reqToken) return;
+			if (destroyed || owner !== $chatDomainScope) return;
 			if (
 				selectionGeneration !== capturedSelectionGeneration ||
 				localMutationEpoch !== capturedMutationEpoch ||
@@ -838,21 +1045,178 @@
 				return;
 			}
 			reconcileConversationsList(loaded, capturedMutationEpoch);
-			restoredConversationProjectId = projectId;
 			if (projectRoute !== undefined || initialWorkspaceId !== null) {
-				if (initialWorkspaceId !== null) clearActiveConversationId(projectId);
+				if (initialWorkspaceId !== null) clearActiveConversationId(storageOwner);
 				return;
 			}
-			const savedId = loadActiveConversationId(projectId);
+			let savedThread: string | null = null;
+			if (requestProject === projectId && !$projectSwitching) {
+				try { savedThread = sessionStorage.getItem(tempThreadStorageKey()); } catch { /* Storage is optional. */ }
+			}
+			if (savedThread) {
+				await restoreTemporaryThread(savedThread, capturedSelectionGeneration);
+				return;
+			}
+			const savedId = loadActiveConversationId(storageOwner);
 			const savedConversation = savedId ? conversations.find((c) => c.id === savedId) : undefined;
-			const activeConversation = activeRuns
+			const activeConversation = (requestProject === projectId ? activeRuns : [])
 				.map((run) => (run.conversation_id ? conversations.find((c) => c.id === run.conversation_id) : undefined))
 				.find((c): c is Conversation => Boolean(c));
 			const conversation = savedConversation ?? activeConversation;
 			if (conversation) void selectConversation(conversation);
-			else if (savedId) clearActiveConversationId(projectId);
+			else if (savedId) clearActiveConversationId(storageOwner);
 		} catch (e) {
-			error = e instanceof Error ? e.message : t('panel.errors.loadConversations');
+			if (!destroyed && owner === $chatDomainScope) error = e instanceof Error ? e.message : t('panel.errors.loadConversations');
+		}
+	}
+
+	function mergeTemporarySnapshot(snapshot: TemporarySnapshot, append: boolean, activeRunId: string | null): void {
+		const incoming: DisplayMessage[] = snapshot.messages ?? (snapshot.public_history ?? []).map((turn, index) => ({
+			id: `temp:${snapshot.temp_thread_id}:${index}`, role: turn.role, parts: turn.parts,
+			content: turn.parts.filter((part): part is Extract<ChatPart, { type: 'text' }> => part.type === 'text').map((part) => part.text).join('\n'),
+			reasoning: turn.parts.filter((part): part is Extract<ChatPart, { type: 'reasoning' }> => part.type === 'reasoning' && part.visibility === 'user').map((part) => part.text).join('\n'),
+			conversation_id: '', parent_id: null, created_at: null
+		}));
+		const messages = new Map<string, DisplayMessage>((append ? tempMessages : []).map((message) => [message.id, message]));
+		for (const message of incoming) {
+			if (message.execution?.run_id) {
+				for (const [id, previous] of messages) {
+					if (id !== message.id && previous.role === message.role && previous.execution?.run_id === message.execution.run_id) messages.delete(id);
+				}
+			}
+			const previous = messages.get(message.id);
+			messages.set(message.id, { ...previous, ...message, execution: message.execution ?? previous?.execution });
+		}
+		tempMessages = [...messages.values()].sort((a, b) => {
+			const left = a.temporary_history_order ?? [Number.MAX_SAFE_INTEGER, 0, 0];
+			const right = b.temporary_history_order ?? [Number.MAX_SAFE_INTEGER, 0, 0];
+			return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+		});
+		const inspections = new Map<string, TemporaryInspection>((append ? tempUnpositionedRuns : []).map((run) => [run.run_id, run]));
+		const runSnapshots = [...(snapshot.unpositioned_runs ?? [])];
+		const latestExecution = snapshot.latest_run_execution;
+		if (latestExecution && !runSnapshots.some((run) => run.run_id === latestExecution.run_id)) {
+			runSnapshots.push({ ...latestExecution, input_parts: [], parts: [], order_unknown: true });
+		}
+		for (const run of runSnapshots) {
+			inspections.set(run.run_id, {
+				run_id: run.run_id, run_kind: run.run_kind, order_unknown: run.order_unknown, input_parts: run.input_parts,
+				message: {
+					id: `inspection:${run.run_id}`, role: 'assistant', conversation_id: '', parent_id: null, created_at: null,
+					model_name: run.model_name, parts: run.parts,
+					content: run.parts.filter((part): part is Extract<ChatPart, { type: 'text' }> => part.type === 'text').map((part) => part.text).join('\n'),
+					execution: {
+						run_id: run.run_id, status: run.status, started_at: run.started_at, last_seq: run.last_seq,
+						activity: run.activity, activity_status: run.activity_status, activity_error_code: run.activity_error_code
+					}
+				}
+			});
+		}
+		for (const message of tempMessages) if (message.execution?.run_id) inspections.delete(message.execution.run_id);
+		tempUnpositionedRuns = [...inspections.values()];
+		const executionSnapshots = [...incoming.flatMap((message) => message.execution ?? []), ...runSnapshots];
+		for (const execution of executionSnapshots) {
+			if (!execution.run_id || !Array.isArray(execution.activity) || execution.activity_status === 'unavailable') continue;
+			const terminal = execution.activity.some((item) => item.kind === 'terminal');
+			const decided = new Set(execution.activity.flatMap((item) => item.kind === 'approval' && item.decision !== null ? [item.callId] : []));
+			pendingToolApprovals = pendingToolApprovals.filter(
+				(approval) => approval.runId !== execution.run_id || (!terminal && !decided.has(approval.callId))
+			);
+		}
+		const activeExecution = activeRunId ? executionSnapshots.find(
+			(execution) => execution.run_id === activeRunId && Array.isArray(execution.activity)
+		) : null;
+		if (activeRunId && activeExecution?.activity && activeExecution.activity_status !== 'unavailable') {
+			const restored: PendingToolApproval[] = [];
+			if (!activeExecution.activity.some((item) => item.kind === 'terminal')) {
+				for (const item of activeExecution.activity) {
+					if (item.kind !== 'approval' || item.decision !== null || !item.name || !item.expiresAt ||
+						!['read', 'workspace_write', 'process', 'external_mutation'].includes(item.effect ?? '')) continue;
+					restored.push({
+						runId: activeRunId, callId: item.callId, name: item.name,
+						effect: item.effect as PendingToolApproval['effect'], argumentKeys: Object.keys(item.arguments),
+						preview: item.preview, expiresAt: item.expiresAt
+					});
+				}
+			}
+			pendingToolApprovals = [...pendingToolApprovals.filter((approval) => approval.runId !== activeRunId), ...restored];
+		}
+		tempRunHistoryAfter = snapshot.run_history_after ?? null;
+		tempRunHistoryRevision = snapshot.run_history_revision ?? null;
+		tempRunHistoryHasMore = snapshot.run_history_has_more ?? false;
+	}
+
+	async function restoreTemporaryThread(threadId: string, selection: number, append = false): Promise<void> {
+		const requestToken = token;
+		const requestProjectId = projectId;
+		const requestUserId = $auth.userId;
+		const requestHomeId = $auth.identityDomainId;
+		if (!requestToken || !requestProjectId || tempRunHistoryLoading || (append && streaming)) return;
+		const params = new URLSearchParams();
+		if (append && tempRunHistoryAfter) params.set('run_after', tempRunHistoryAfter);
+		if (append && tempRunHistoryRevision) params.set('run_revision', tempRunHistoryRevision);
+		const selectedRun = append ? tempMessages.findLast((message) => message.execution?.run_id)?.execution?.run_id : null;
+		if (selectedRun) params.set('run_include', selectedRun);
+		tempRunHistoryLoading = true;
+		try {
+			const suffix = params.size ? `?${params}` : '';
+			const snapshot = await api.get<TemporarySnapshot>(
+				`/api/v1/chat/temp-threads/${encodeURIComponent(threadId)}${suffix}`, requestToken, requestProjectId
+			);
+			if (destroyed || selection !== selectionGeneration || token !== requestToken ||
+				projectId !== requestProjectId || $auth.userId !== requestUserId ||
+				$auth.identityDomainId !== requestHomeId || !$authReady || $projectSwitching) return;
+			if (snapshot.temp_thread_id !== threadId) throw new Error(t('panel.errors.loadMessages'));
+			if (append && streaming) return;
+			tempRunHistoryError = null;
+			tempMode = true;
+			activeConvId = null;
+			rememberTempThread(threadId);
+			const descriptor = snapshot.active_run ? parseChatRunDescriptor(snapshot.active_run) : null;
+			mergeTemporarySnapshot(snapshot, append, descriptor?.run_id ?? null);
+			if (append) return;
+			if (!descriptor) return;
+			if (descriptor.run_kind === 'compaction') {
+				currentRun = descriptor;
+				manualCompacting = true;
+				void followCompactionRun(descriptor, streamGeneration);
+				return;
+			}
+			streaming = true;
+			currentRun = descriptor;
+			if (snapshot.active_run_positioned !== true) {
+				let inspection = tempUnpositionedRuns.find((run) => run.run_id === descriptor.run_id);
+				if (!inspection) {
+					tempUnpositionedRuns = [...tempUnpositionedRuns, {
+						run_id: descriptor.run_id, run_kind: descriptor.run_kind, order_unknown: true, input_parts: [],
+						message: newAssistantDraft(null, false)
+					}];
+					inspection = tempUnpositionedRuns[tempUnpositionedRuns.length - 1];
+				}
+				const draft = inspection.message;
+				draft.streaming = true;
+				void followRun(descriptor, draft, (metrics) => { draft.metrics = metrics; }, streamGeneration, null);
+				return;
+			}
+			const previous = tempMessages.find((message) => message.role === 'assistant' && message.execution?.run_id === descriptor.run_id);
+			const base = tempMessages.filter((message) => message.role !== 'assistant' || message.execution?.run_id !== descriptor.run_id);
+			stream = { base, assistant: { ...newAssistantDraft(null, false), execution: previous?.execution, temporary_history_order: previous?.temporary_history_order }, conversationId: null, temp: true };
+			const draft = stream.assistant;
+			void followRun(descriptor, draft, (metrics) => {
+				tempMessages = [...base, { ...draft, streaming: false, metrics }];
+			}, streamGeneration, null);
+		} catch (cause) {
+			if (destroyed || selection !== selectionGeneration || token !== requestToken ||
+				projectId !== requestProjectId || $auth.userId !== requestUserId ||
+				$auth.identityDomainId !== requestHomeId || !$authReady || $projectSwitching) return;
+			if (append && cause instanceof ApiError && cause.status === 409) {
+				tempRunHistoryAfter = null;
+				tempRunHistoryRevision = null;
+				tempRunHistoryHasMore = true;
+			}
+			tempRunHistoryError = chatFailureMessage(cause, t('panel.errors.loadMessages'));
+		} finally {
+			if (!destroyed && selection === selectionGeneration && projectId === requestProjectId && $auth.userId === requestUserId) tempRunHistoryLoading = false;
 		}
 	}
 
@@ -861,39 +1225,58 @@
 	}
 	async function searchConversations(query: string): Promise<Conversation[]> {
 		if (!token || !projectId) return [];
+		const owner = $chatDomainScope;
 		const params = new URLSearchParams({ q: query, limit: '20' });
-		return api.get<Conversation[]>(`/api/v1/chat/conversations/search?${params}`, token, projectId);
+		const result = await api.get<Conversation[]>(`/api/v1/chat/conversations/search?${params}`, token, projectId);
+		return !destroyed && owner === $chatDomainScope ? result : [];
 	}
 	async function loadModels() {
 		const generation = ++modelRequestGeneration;
 		const requestToken = token;
 		const requestProject = projectId;
-		if (!requestToken || !requestProject || destroyed) return;
+		if (!requestToken || !requestProject || destroyed || $projectSwitching) return;
+		const owner = $chatDomainScope;
+		const current = () => !destroyed && owner === $chatDomainScope && generation === modelRequestGeneration
+			&& token === requestToken && projectId === requestProject && !$projectSwitching;
+		const experience = beginExperienceLoad('lumen', 'resource.list');
+		experienceState(experience, 'loading', 0);
 		modelsRefreshing = true;
 		modelsError = '';
 		try {
-			const loaded = await api.get<AvailableModel[]>('/api/v1/chat/models', requestToken, requestProject);
-			if (destroyed || generation !== modelRequestGeneration || token !== requestToken || projectId !== requestProject) return;
-			models = loaded;
-			if (!models.some((model) => model.model_name === selectedModel)) {
-				let last: string | null = null;
+			const loaded = await api.withExperience(experience).get<AvailableModel[]>('/api/v1/chat/models', requestToken, requestProject);
+			if (!current()) { experienceDiscarded(experience, 'stale'); return; }
+			models = loaded.filter((model) => model.model_kind === undefined || model.model_kind === 'text');
+			const selected = resolveCatalogModel(models, selectedModelId);
+			if (selectedModelId === null || !selected) {
+				let saved: AvailableModel | null | undefined;
 				try {
-					last = typeof localStorage !== 'undefined' ? localStorage.getItem(_LAST_MODEL_KEY) : null;
+					if (typeof localStorage !== 'undefined') saved = restoreChatModel(models, localStorage);
 				} catch {
 					// Browser storage is optional.
 				}
-				selectedModel = last && models.some((model) => model.model_name === last)
-					? last : models[0]?.model_name ?? '';
+				selectReadyModel(saved === undefined ? defaultChatModel(models, modelBillingReady) : saved);
+				const restoredModel = resolveCatalogModel(models, selectedModelId);
+				const storedTier = saved === undefined ? 'default' : typeof localStorage === 'undefined' ? null : readStoredTier(localStorage);
+				selectedTier = restoredModel && storedTier && tierPosition(restoredModel, storedTier) !== null ? storedTier : null;
+				syncSelectedModel();
+			} else if (!modelBillingReady(selected)) {
+				selectReadyModel(selected);
 			}
+			experienceState(experience, models.length ? 'ready' : 'empty', 0);
+			void experienceApplied(experience, {}, current);
 		} catch (caught) {
-			if (!destroyed && generation === modelRequestGeneration && token === requestToken && projectId === requestProject) {
+			if (current()) {
 				// ApiError.message may be an unparsed proxy body; never display it here.
 				modelsError = caught instanceof ApiError
 					? t('panel.errors.refreshModelsHttp', { status: caught.status })
 					: t('panel.errors.refreshModels');
+				experienceState(experience, 'error', 0);
+				experienceMessage(experience, { ...resolveExperienceMessage('chat-panel', caught instanceof ApiError ? 'panel.errors.refreshModelsHttp' : 'panel.errors.refreshModels'), tone: 'danger' });
+				const displayedError = modelsError;
+				void experienceApplied(experience, {}, () => current() && modelPickerOpen && modelsError === displayedError);
 			}
 		} finally {
-			if (!destroyed && generation === modelRequestGeneration && token === requestToken && projectId === requestProject) modelsRefreshing = false;
+			if (current()) modelsRefreshing = false;
 		}
 	}
 	function normalizeMessagePage(page: MessagesResponse): MessagesResponse {
@@ -912,11 +1295,10 @@
 		convId: string,
 		selection: number,
 		mutationEpoch: number,
-		requestToken: string,
-		requestProjectId: string
+		owner: typeof $chatDomainScope
 	): boolean {
 		return !destroyed && !tempMode && activeConvId === convId && selectionGeneration === selection &&
-			localMutationEpoch === mutationEpoch && token === requestToken && projectId === requestProjectId;
+			localMutationEpoch === mutationEpoch && owner === $chatDomainScope;
 	}
 
 	function applyHistoryPages(pages: MessagesResponse[], clearNewActivity: boolean): void {
@@ -932,9 +1314,10 @@
 		convId: string,
 		params: URLSearchParams,
 		requestToken: string,
-		requestProjectId: string
+		requestProjectId: string,
+		experience?: ExperienceContext
 	): Promise<MessagesResponse> {
-		const response = await api.get<MessagesResponse>(
+		const response = await api.withExperience(experience).get<MessagesResponse>(
 			`/api/v1/chat/conversations/${convId}/messages?${params}`,
 			requestToken,
 			requestProjectId
@@ -943,24 +1326,31 @@
 	}
 
 	async function replaceHistoryWindow(
-		anchor: 'first' | 'latest',
-		selection = selectionGeneration
+		selection = selectionGeneration,
+		experience = beginExperienceLoad('lumen', 'resource.detail')
 	): Promise<boolean> {
 		const convId = activeConvId;
 		const requestToken = token;
 		const requestProjectId = projectId;
+		const owner = $chatDomainScope;
 		if (!convId || !requestToken || !requestProjectId || historyLoading) return false;
 		const mutationEpoch = localMutationEpoch;
 		historyLoading = true;
+		experienceState(experience, 'loading', 1);
 		try {
-			const params = new URLSearchParams({ anchor, limit: String(HISTORY_PAGE_SIZE) });
-			const page = await requestMessagePage(convId, params, requestToken, requestProjectId);
-			if (!historyRequestIsCurrent(convId, selection, mutationEpoch, requestToken, requestProjectId)) return false;
-			applyHistoryPages([page], anchor === 'latest');
+			const params = new URLSearchParams({ anchor: 'latest', limit: String(HISTORY_PAGE_SIZE) });
+			const page = await requestMessagePage(convId, params, requestToken, requestProjectId, experience);
+			if (!historyRequestIsCurrent(convId, selection, mutationEpoch, owner)) { experienceDiscarded(experience, 'stale'); return false; }
+			applyHistoryPages([page], true);
+			experienceState(experience, allMessages.length ? 'ready' : 'empty', 1);
+			void experienceApplied(experience, {}, () => historyRequestIsCurrent(convId, selection, mutationEpoch, owner));
 			return true;
 		} catch (cause) {
-			if (historyRequestIsCurrent(convId, selection, mutationEpoch, requestToken, requestProjectId)) {
+			if (historyRequestIsCurrent(convId, selection, mutationEpoch, owner)) {
 				error = cause instanceof Error ? cause.message : t('panel.errors.loadHistory');
+				experienceState(experience, 'error', 1);
+				const displayedError = error;
+				void experienceApplied(experience, {}, () => historyRequestIsCurrent(convId, selection, mutationEpoch, owner) && error === displayedError);
 			}
 			return false;
 		} finally {
@@ -968,9 +1358,9 @@
 		}
 	}
 
-	async function loadMessages(convId: string, selection = selectionGeneration): Promise<boolean> {
+	async function loadMessages(convId: string, selection = selectionGeneration, experience?: ExperienceContext): Promise<boolean> {
 		if (activeConvId !== convId) return false;
-		return replaceHistoryWindow('latest', selection);
+		return replaceHistoryWindow(selection, experience);
 	}
 
 	async function loadHistoryDirection(direction: 'before' | 'after'): Promise<void> {
@@ -979,6 +1369,7 @@
 		const hasMore = direction === 'before' ? historyHasBefore : historyHasAfter;
 		const requestToken = token;
 		const requestProjectId = projectId;
+		const owner = $chatDomainScope;
 		if (!convId || !cursor || !hasMore || !requestToken || !requestProjectId || historyLoading) return;
 		const selection = selectionGeneration;
 		const mutationEpoch = localMutationEpoch;
@@ -990,7 +1381,7 @@
 				requestToken,
 				requestProjectId
 			);
-			if (!historyRequestIsCurrent(convId, selection, mutationEpoch, requestToken, requestProjectId)) return;
+			if (!historyRequestIsCurrent(convId, selection, mutationEpoch, owner)) return;
 			const next = direction === 'before' ? [page, ...historyPages] : [...historyPages, page];
 			if (next.length > HISTORY_WINDOW_PAGES) {
 				if (direction === 'before') next.pop();
@@ -998,7 +1389,7 @@
 			}
 			applyHistoryPages(next, false);
 		} catch (cause) {
-			if (!historyRequestIsCurrent(convId, selection, mutationEpoch, requestToken, requestProjectId)) return;
+			if (!historyRequestIsCurrent(convId, selection, mutationEpoch, owner)) return;
 			if (cause instanceof ApiError && cause.status === 409) {
 				error = t('panel.errors.historyChanged');
 				try {
@@ -1008,11 +1399,11 @@
 						requestToken,
 						requestProjectId
 					);
-					if (historyRequestIsCurrent(convId, selection, mutationEpoch, requestToken, requestProjectId)) {
+					if (historyRequestIsCurrent(convId, selection, mutationEpoch, owner)) {
 						applyHistoryPages([latest], true);
 					}
 				} catch (recoveryCause) {
-					if (historyRequestIsCurrent(convId, selection, mutationEpoch, requestToken, requestProjectId)) {
+					if (historyRequestIsCurrent(convId, selection, mutationEpoch, owner)) {
 						error = recoveryCause instanceof Error ? recoveryCause.message : t('panel.errors.loadLatestHistory');
 					}
 				}
@@ -1027,27 +1418,30 @@
 	async function refreshHistoryAfterRun(
 		conversationId: string,
 		selection = selectionGeneration,
-		metrics: StreamMetrics | null = null
+		experience?: ExperienceContext
 	): Promise<boolean> {
 		if (activeConvId !== conversationId || tempMode) return false;
 		if (historyHasAfter || historyLoading) {
 			historyNewActivity = true;
 			return false;
 		}
-		const loaded = await loadMessages(conversationId, selection);
-		if (loaded && metrics && activeLeafId) metricsById.set(activeLeafId, metrics);
+		const loaded = await loadMessages(conversationId, selection, experience);
 		return loaded;
 	}
 
 	function syncSelectedModel() {
-		const modelName = lastAssistantModel(allMessages);
-		if (modelName && models.some((model) => model.model_name === modelName)) selectedModel = modelName;
+		const message = lastAssistantModel(allMessages);
+		const legacyName = message?.model_name ?? activeConv?.model_name;
+		const rowId = message?.execution?.model_row_id;
+		if (rowId != null || legacyName) selectReadyModel(resolveCatalogModel(models, rowId, legacyName) ?? null);
 	}
 
 	async function loadUsage() {
 		if (!token || !projectId) return;
+		const requestToken = token, requestProject = projectId, generation = streamGeneration;
 		try {
-			usage = await api.get<ChatUsage>('/api/v1/chat/usage', token, projectId);
+			const next = await api.get<ChatUsage>('/api/v1/chat/usage', requestToken, requestProject);
+			if (!destroyed && requestProject === projectId && generation === streamGeneration && !$projectSwitching) usage = next;
 		} catch {
 			/* 사용량 위젯은 실패해도 채팅에 영향 없음 */
 		}
@@ -1055,8 +1449,11 @@
 
 	async function loadAgents() {
 		if (!token || !projectId) return;
+		const owner = $chatDomainScope;
 		try {
-			agents = await api.get<Agent[]>('/api/v1/chat/agents', token, projectId);
+			const next = await api.get<Agent[]>('/api/v1/chat/agents', token, projectId);
+			if (destroyed || owner !== $chatDomainScope) return;
+			agents = next;
 			// 바인딩된 에이전트가 삭제/변경됐으면 동기화
 			if (activeAgent) {
 				const fresh = agents.find((a) => a.id === activeAgent!.id);
@@ -1069,45 +1466,39 @@
 
 	async function loadWorkspaces() {
 		if (!token || !projectId) return;
+		const owner = $chatDomainScope;
 		try {
-			workspaces = await api.get<Workspace[]>('/api/v1/chat/workspaces', token, projectId);
+			const next = await api.get<Workspace[]>('/api/v1/chat/workspaces', token, projectId);
+			if (!destroyed && owner === $chatDomainScope) workspaces = next;
 		} catch {
 			/* 프로젝트 로드 실패는 채팅 자체를 막지 않음 */
 		}
 	}
-	async function loadToolsAndMcp() {
-		if (!token || !projectId) return;
-		try {
-			availableTools = await api.get<{ id: number; name: string }[]>(
-				'/api/v1/chat/custom-tools',
-				token,
-				projectId
-			);
-		} catch {
-			availableTools = [];
-		}
-		try {
-			availableMcp = await api.get<{ id: number; name: string }[]>(
-				'/api/v1/chat/mcp-servers',
-				token,
-				projectId
-			);
-		} catch {
-			availableMcp = [];
-		}
-		try {
-			availableSkills = await api.get<{ id: number; name: string }[]>(
-				'/api/v1/chat/skills',
-				token,
-				projectId
-			);
-		} catch {
-			availableSkills = [];
+	async function loadToolsAndMcp(owner: typeof $chatDomainScope, requestToken: string, requestProject: string) {
+		const controller = new AbortController();
+		toolController = controller;
+		const current = () => !destroyed && owner === $chatDomainScope && !controller.signal.aborted;
+		// Keep catalogue requests sequential to avoid exhausting the chat DB pool.
+		for (const [path, publish] of [
+			['/api/v1/chat/custom-tools', (items: { id: number; name: string }[]) => { availableTools = items; }],
+			['/api/v1/chat/mcp-servers?active_only=true', (items: { id: number; name: string }[]) => { availableMcp = items; }],
+			['/api/v1/chat/skills', (items: { id: number; name: string }[]) => { availableSkills = items; }],
+		] as const) {
+			if (!current()) return;
+			try {
+				const items = await api.get<{ id: number; name: string }[]>(path, requestToken, requestProject, { refresh: true, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), suppressAuthRedirect: true });
+				if (!current()) return;
+				publish(items);
+			} catch {
+				if (!current()) return;
+				publish([]);
+			}
 		}
 	}
 
 	// --- 프로젝트(workspace) CRUD (프로젝트 뷰에서 호출) ---
 	async function createWorkspace(payload: WorkspacePayload): Promise<boolean> {
+		if (!canChat) return false;
 		if (!token || !projectId) return false;
 		try {
 			await api.post('/api/v1/chat/workspaces', payload, token, projectId);
@@ -1120,6 +1511,7 @@
 		}
 	}
 	async function updateWorkspace(id: number, payload: WorkspacePayload): Promise<boolean> {
+		if (!canChat) return false;
 		if (!token || !projectId) return false;
 		try {
 			await api.patch(`/api/v1/chat/workspaces/${id}`, payload, token, projectId);
@@ -1136,6 +1528,7 @@
 		if (!(await confirmDialog(t('panel.dialog.deleteProject', { name: w.name }))))
 			return false;
 		try {
+			if (!$serviceCapabilities('lumen-history_editor')) return false;
 			await api.delete(`/api/v1/chat/workspaces/${w.id}`, token, projectId);
 			await loadWorkspaces();
 			await loadConversations();
@@ -1154,6 +1547,7 @@
 
 	// 대화를 프로젝트에 배정/해제하고 로컬 목록을 낙관적으로 갱신(사이드바 재그룹핑).
 	async function assignWorkspace(conv: Conversation, workspaceId: number | null) {
+		if (!canChat) return;
 		if (!token || !projectId || conv.workspace_id === workspaceId) return;
 		const prev = conv.workspace_id;
 		localMutationEpoch += 1;
@@ -1178,11 +1572,8 @@
 	}
 
 	function bindAgent(agent: Agent) {
+		if (!canChat || !canTools) return;
 		activeAgent = agent;
-		// 에이전트가 모델을 소유 → 상단 셀렉터에도 반영(모델이 목록에 있으면)
-		if (agent.model_name && models.some((m) => m.model_name === agent.model_name)) {
-			selectedModel = agent.model_name;
-		}
 	}
 	function unbindAgent() {
 		activeAgent = null;
@@ -1191,9 +1582,11 @@
 	// --- 대화 선택/생성 ---
 	async function selectConversation(conv: Conversation) {
 		leaveProjectsRoute();
+		closeSidebarOnMobile();
+		if (!tempMode && activeConvId === conv.id && (historyPages.length > 0 || historyLoading)) return;
 		detachLocalStream();
 		const selection = ++selectionGeneration;
-		view = 'chat';
+		rememberTempThread(null);
 		pendingWorkspaceId = null;
 		tempMode = false;
 		historyPages = [];
@@ -1203,8 +1596,11 @@
 		metricsById.clear(); // 런타임 tok/s 계측값은 대화 전환 시 초기화(누적 방지)
 		allMessages = [];
 		activeConvId = conv.id;
-		if (projectId) saveActiveConversationId(projectId, conv.id);
-		if (conv.model_name) selectedModel = conv.model_name;
+		if (historyOwner) saveActiveConversationId(historyOwner, conv.id);
+		if (conv.model_name) {
+			selectedModelId = resolveCatalogModel(models, null, conv.model_name)?.id ?? null;
+			selectedTier = null;
+		}
 		error = null;
 		contextError = null;
 		contextPhase = 'ready';
@@ -1224,7 +1620,7 @@
 		leaveProjectsRoute();
 		detachLocalStream();
 		selectionGeneration += 1;
-		view = 'chat';
+		rememberTempThread(null);
 		pendingWorkspaceId = null;
 		tempMode = false;
 		historyPages = [];
@@ -1234,7 +1630,7 @@
 		metricsById.clear();
 		activeConvId = null;
 		newlyCreatedConversationId = null;
-		if (projectId) clearActiveConversationId(projectId);
+		if (historyOwner) clearActiveConversationId(historyOwner);
 		allMessages = [];
 		activeLeafId = null;
 		tempMessages = [];
@@ -1261,7 +1657,6 @@
 		leaveProjectsRoute();
 		detachLocalStream();
 		selectionGeneration += 1;
-		view = 'chat';
 		pendingWorkspaceId = null;
 		closeSidebarOnMobile();
 		tempMode = true;
@@ -1269,7 +1664,7 @@
 		historyNewActivity = false;
 		historyLoading = false;
 		rememberTempThread(null);
-		if (projectId) clearActiveConversationId(projectId);
+		if (historyOwner) clearActiveConversationId(historyOwner);
 		activeConvId = null;
 		allMessages = [];
 		activeLeafId = null;
@@ -1312,12 +1707,13 @@
 		const temp = tempMode;
 		const scopeId = temp ? tempThreadId : activeConvId;
 		const agentId = activeAgent ? String(activeAgent.id) : null;
+		const route = selectedModelObj ? modelRequest(selectedModelObj) : null;
 		const key = JSON.stringify({
 			projectId,
 			token,
 			temp,
 			scopeId,
-			model: selectedModel,
+			model: route,
 			effort,
 			agentId,
 			skills: selectedSkillIds,
@@ -1331,7 +1727,7 @@
 				? `/api/v1/chat/temp-threads/${tempThreadId}/context-preview`
 				: `/api/v1/chat/conversations/${activeConvId}/context-preview`,
 			body: {
-				model_id: selectedModel,
+				...route,
 				features,
 				reasoning_effort: effort,
 				agent_id: agentId ?? undefined,
@@ -1358,10 +1754,10 @@
 		}, 400);
 	}
 
-	async function executeContextPreview(options?: { emptyDraft?: boolean }): Promise<ContextState | null> {
+	async function executeContextPreview(options?: { emptyDraft?: boolean; experience?: ExperienceContext }): Promise<ContextState | null> {
 		if (streaming || destroyed || !token || !projectId) return null;
 		const hasScope = Boolean(activeConvId || (tempMode && tempThreadId));
-		if (!hasScope) {
+		if (!hasScope || !selectedModelObj) {
 			invalidateContextPreview();
 			contextState = null;
 			return null;
@@ -1376,12 +1772,15 @@
 		previewAbortController = controller;
 		const generation = ++previewGeneration;
 		const snapshot = previewSnapshot(Boolean(options?.emptyDraft));
+		const experience = options?.experience ?? beginExperienceLoad('lumen', 'resource.detail');
+		experienceState(experience, 'loading', 2);
 
 		contextLoading = true;
 		try {
 			const state = await previewChatContext(snapshot.path, snapshot.body, {
 				token,
 				projectId,
+				experience,
 				signal: controller.signal
 			});
 
@@ -1391,6 +1790,7 @@
 				generation !== previewGeneration ||
 				!isCurrentPreviewSnapshot(snapshot.key)
 			) {
+				experienceDiscarded(experience, controller.signal.aborted ? 'aborted' : 'stale');
 				return null;
 			}
 
@@ -1401,6 +1801,8 @@
 			} else if (contextPhase === 'compacting' && !manualCompacting) {
 				contextPhase = 'ready';
 			}
+			experienceState(experience, 'ready', 2);
+			void experienceApplied(experience, {}, () => !destroyed && !controller.signal.aborted && generation === previewGeneration && isCurrentPreviewSnapshot(snapshot.key));
 			return state;
 		} catch (caught) {
 			if (
@@ -1440,7 +1842,7 @@
 	$effect(() => {
 		const _in = input;
 		const _att = attachments;
-		const _model = selectedModel;
+		const _model = selectedModelObj;
 		const _agent = activeAgent;
 		const _tools = selectedToolIds;
 		const _mcp = selectedMcpIds;
@@ -1451,7 +1853,7 @@
 		contextState = null;
 		contextError = null;
 		invalidateContextPreview();
-		if (!hasContextScope || streaming || !token || !projectId) return;
+		if (!hasContextScope || !_model || streaming || !token || !projectId) return;
 
 		untrack(() => {
 			scheduleDebouncedContextPreview();
@@ -1459,14 +1861,28 @@
 	});
 
 	async function startManualCompaction() {
-		if (!token || !projectId || streaming || manualCompacting || destroyed) return;
+		if (!canChat || (activeAgent && !canTools)) return;
+		if (!token || !projectId || streaming || preparingRun || manualCompacting || destroyed) return;
 		const hasScope = Boolean(activeConvId || (tempMode && tempThreadId));
 		if (!hasScope) return;
+		const model = selectedModelObj;
+		if (!model) return;
+		const blocked = modelBlockedError(model);
+		if (blocked) {
+			contextError = blocked;
+			return;
+		}
+		const prepared = await prepareRunTools(model.id);
+		if (!prepared || !ownsRunTools(prepared)) return;
 
-		const previewState = await executeContextPreview({ emptyDraft: true });
-		if (!previewState) return;
+		const experience = beginExperienceAction('lumen', 'start', 'shared.stream');
+		experienceState(experience, 'loading', 3);
+		const previewState = await executeContextPreview({ emptyDraft: true, experience });
+		if (!ownsRunTools(prepared)) { experienceDiscarded(experience, 'stale'); return; }
+		if (!previewState) { preparingRun = false; return; }
 		if (!previewState.can_compact) {
 			contextError = t('panel.compact.noHistory');
+			preparingRun = false;
 			return;
 		}
 
@@ -1475,7 +1891,7 @@
 			: `/api/v1/chat/conversations/${activeConvId}/compactions`;
 
 		const body = {
-			model_id: selectedModel,
+			...modelRequest(model),
 			features: selectedFeatureOptions(),
 			reasoning_effort: effort,
 			agent_id: activeAgent ? String(activeAgent.id) : undefined,
@@ -1493,42 +1909,50 @@
 		const generation = streamGeneration;
 
 		try {
+			assertRunTools(prepared, selectedModelObj?.id);
+			preparingRun = false;
 			const descriptor = await createChatRun(path, body, {
 				token,
 				projectId,
+				experience,
 				idempotencyKey: crypto.randomUUID()
 			});
 			if (destroyed || generation !== streamGeneration) {
-				manualCompacting = false;
+				experienceDiscarded(experience, 'stale');
 				return;
 			}
 			currentRun = descriptor;
-			await followCompactionRun(descriptor, generation);
+			const appliedRun = currentRun;
+			void experienceApplied(experience, {}, () => !destroyed && generation === streamGeneration && currentRun === appliedRun);
+			await followCompactionRun(descriptor, generation, experience);
 		} catch (caught) {
+			if (!ownsRunTools(prepared)) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return; }
+			preparingRun = false;
 			manualCompacting = false;
 			contextPhase = 'failed';
 			contextCause = null;
 			if (caught instanceof ChatHttpError && caught.status === 409) {
 				contextError = t('panel.context.changed');
 				scheduleMetadataRefresh();
-				void executeContextPreview();
+				void executeContextPreview({ experience });
 			} else {
 				contextError = chatFailureMessage(caught, t('panel.errors.compactionFailed'));
 			}
 		}
 	}
 
-	async function followCompactionRun(descriptor: ChatRunDescriptor, generation: number) {
+	async function followCompactionRun(descriptor: ChatRunDescriptor, generation: number, experience = beginExperienceLoad('lumen', 'shared.stream')) {
 		if (compactionFollowRunId === descriptor.run_id) return;
 		compactionFollowRunId = descriptor.run_id;
 		const controller = new AbortController();
 		if (!streamAttachment.attach(controller, generation)) {
+			experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale');
 			if (compactionFollowRunId === descriptor.run_id) compactionFollowRunId = null;
 			return;
 		}
 		try {
-			for await (const evt of followChatRun(descriptor, { token, projectId, signal: controller.signal })) {
-				if (destroyed || generation !== streamGeneration) return;
+			for await (const evt of followChatRun(descriptor, { token, projectId, signal: controller.signal, experience })) {
+				if (destroyed || generation !== streamGeneration) { experienceDiscarded(experience, 'stale'); return; }
 				if (evt.type === 'context.updated') {
 					contextState = evt.payload.state;
 					contextPhase = evt.payload.phase;
@@ -1545,10 +1969,12 @@
 					if (currentRun?.run_id === descriptor.run_id) currentRun = null;
 					contextPhase = 'compacted';
 					contextCause = null;
+					experienceState(experience, 'ready', 4);
+					void experienceApplied(experience, {}, () => !destroyed && generation === streamGeneration && contextPhase === 'compacted' && currentRun === null);
 					scheduleMetadataRefresh();
-					void executeContextPreview();
+					void executeContextPreview({ experience });
 					if (descriptor.conversation_id && activeConvId === descriptor.conversation_id && !tempMode) {
-						await refreshHistoryAfterRun(descriptor.conversation_id, selectionGeneration);
+						await refreshHistoryAfterRun(descriptor.conversation_id, selectionGeneration, experience);
 					}
 					return;
 				} else if (evt.type === 'run.failed' || evt.type === 'run.canceled') {
@@ -1559,50 +1985,57 @@
 					if (evt.type === 'run.failed') {
 						contextError = runFailureMessage(evt.payload, descriptor.run_id);
 					}
+					experienceState(experience, evt.type === 'run.failed' ? 'error' : 'disabled', 4);
+					void experienceApplied(experience, {}, () => !destroyed && generation === streamGeneration);
 					return;
 				}
 			}
 		} catch (caught) {
-			if (destroyed || controller.signal.aborted || generation !== streamGeneration) return;
+			if (destroyed || controller.signal.aborted || generation !== streamGeneration) { experienceDiscarded(experience, destroyed ? 'unmounted' : controller.signal.aborted ? 'aborted' : 'stale'); return; }
 			// A lost follower is not proof that the durable run ended. Keep the
 			// descriptor and cancel affordance until a snapshot says otherwise.
 			contextPhase = 'failed';
 			contextCause = null;
 			contextError = chatFailureMessage(caught, t('panel.errors.compactionInterrupted'));
+			experienceDiscarded(experience, 'unknown');
 		} finally {
 			streamAttachment.release(controller);
 			if (compactionFollowRunId === descriptor.run_id) compactionFollowRunId = null;
 		}
 	}
 
-	async function ensureConversation(): Promise<string | null> {
+	async function ensureConversation(experience?: ExperienceContext, prepared?: PreparedRunTools): Promise<string | null> {
+		if (!canChat) return null;
 		if (activeConvId) return activeConvId;
 		if (!token || !projectId) return null;
 		const wsId = pendingWorkspaceId;
-		const conv = await api.post<Conversation>(
+		const conv = await api.withExperience(experience).post<Conversation>(
 			'/api/v1/chat/conversations',
 			{
 				title: null,
-				model_name: selectedModel || null,
+				model_name: (prepared?.frozenSnapshot ? prepared.frozenSnapshot.model.model_name : activeModelName) || null,
 				workspace_id: wsId
 			},
 			token,
 			projectId
 		);
+		// The native POST may outlive its originating owner or conversation view.
+		if (prepared) assertRunTools(prepared, prepared.frozenSnapshot ? prepared.modelRowId : selectedModelObj?.id);
 		pendingWorkspaceId = null;
 		activeConvId = conv.id;
 		localMutationEpoch += 1;
 		newlyCreatedConversationId = conv.id;
 		newlyCreatedConversationEpoch = localMutationEpoch;
-		if (projectId) saveActiveConversationId(projectId, conv.id);
+		if (historyOwner) saveActiveConversationId(historyOwner, conv.id);
 		conversations = [conv, ...conversations.filter((c) => c.id !== conv.id)];
 		checkAndStartPendingTitlePolling();
-		void executeContextPreview();
+		void executeContextPreview({ experience });
 		return conv.id;
 	}
 
 	// --- Durable run journal ---
 	function endStream() {
+		preparingRun = false;
 		streaming = false;
 		toolActivity = null;
 		agentActivity = null;
@@ -1620,17 +2053,27 @@
 		descriptor: ChatRunDescriptor,
 		draft: DisplayMessage,
 		onDone: (metrics: StreamMetrics | null) => Promise<void> | void,
-		generation: number
+		generation: number,
+		submittedAtMs: number | null,
+		experience = beginExperienceLoad('lumen', 'shared.stream')
 	) {
 		let firstTokenMs: number | null = null;
+		let ttftSeconds: number | null = null;
+		let assistantMessageId: string | null = null;
 		let charCount = 0;
 		let latestMetrics: StreamMetrics | null = null;
 		let text = '';
 		let reasoning = '';
-		const citations = new Map<number, Extract<ChatPart, { type: 'citation' }>>();
 		const controller = new AbortController();
-		if (!streamAttachment.attach(controller, generation)) return;
+		if (!streamAttachment.attach(controller, generation)) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return; }
 		let runState = createRunViewState(descriptor.run_id);
+		const knownApprovalSeq = draft.execution?.run_id === descriptor.run_id ? draft.execution.last_seq ?? 0 : 0;
+		if (draft.execution?.run_id === descriptor.run_id) runState.startedAt = draft.execution.started_at ?? null;
+		draft.execution = {
+			...(draft.execution?.run_id === undefined || draft.execution.run_id === descriptor.run_id ? draft.execution : {}),
+			run_id: descriptor.run_id,
+			status: descriptor.status
+		};
 		const reveal = createChatRevealBuffer({
 			reducedMotion: prefersReducedMotion()
 		});
@@ -1638,6 +2081,7 @@
 		let projectionDirty = false;
 		let projectionImmediate = false;
 		let lastProjectionAt = Number.NEGATIVE_INFINITY;
+		let observedStatus: typeof runState.status | undefined;
 
 		function toolItemsFromState() {
 			return Object.values(runState.tools).map((tool) => ({
@@ -1648,8 +2092,15 @@
 				durationMs: tool.durationMs,
 				running: tool.status === 'running',
 				status: tool.status === 'running' ? undefined : tool.status,
-				errorCode: tool.errorCode
+				errorCode: tool.errorCode,
+				progress: tool.progress,
 			}));
+		}
+
+		function rememberMetrics() {
+			if (latestMetrics && assistantMessageId && runState.messageId === assistantMessageId && descriptor.conversation_id === activeConvId && !tempMode) {
+				metricsById.set(assistantMessageId, latestMetrics);
+			}
 		}
 
 		function cancelProjectionFrame() {
@@ -1676,12 +2127,17 @@
 			const next = reveal.frame(nowMs);
 			draft.content = next.text;
 			draft.reasoning = reasoning;
-			draft.citations = [...citations.entries()]
-				.sort(([left], [right]) => left - right)
-				.map(([, citation]) => citation);
-			draft.activityItems = runState.activity;
+			draft.citations = runState.sources;
+			if (runState.lastSeq >= knownApprovalSeq) draft.activityItems = runState.activity;
+			draft.execution = { ...draft.execution, status: runState.status, started_at: runState.startedAt };
 			draft.toolItems = toolItemsFromState();
 			draft.metrics = latestMetrics;
+			if (observedStatus !== runState.status) {
+				observedStatus = runState.status;
+				const projectedStatus = observedStatus;
+				experienceState(experience, chatRunExperienceState(projectedStatus), 4);
+				void experienceApplied(experience, {}, () => !destroyed && generation === streamGeneration && (stream?.assistant === draft || tempUnpositionedRuns.some((run) => run.message === draft) || tempMessages.some((message) => message === draft)) && draft.execution?.status === projectedStatus);
+			}
 			if (next.pending || projectionDirty) scheduleProjection();
 		}
 
@@ -1722,17 +2178,26 @@
 				.join('');
 
 		try {
-			for await (const evt of followChatRun(descriptor, { token, projectId, signal: controller.signal })) {
-				if (destroyed || generation !== streamGeneration) return;
+			for await (const evt of followChatRun(descriptor, { token, projectId, signal: controller.signal, experience })) {
+				if (destroyed || generation !== streamGeneration) { experienceDiscarded(experience, 'stale'); return; }
+				const receivedAtMs = performance.now();
 				runState = reduceRunEvent(runState, evt);
+				if (evt.type === 'message.created') {
+					assistantMessageId = evt.payload.role === 'assistant' ? evt.payload.message_id : null;
+				}
+				const observedTtft = observeTtft(ttftSeconds, submittedAtMs, evt, assistantMessageId, receivedAtMs);
+				if (observedTtft !== ttftSeconds) {
+					ttftSeconds = observedTtft;
+					latestMetrics ??= { tokens: null, seconds: null, tokPerSec: null, approximate: true };
+					latestMetrics.ttftSeconds = ttftSeconds;
+				}
 				if (evt.type === 'message.created') {
 					reveal.clear();
 					text = '';
 					reasoning = '';
-					citations.clear();
 					draft.content = '';
 					draft.reasoning = '';
-					draft.citations = [];
+					draft.citations = runState.sources;
 				}
 				if (evt.type === 'run.stage.changed') {
 					agentActivity = activityForRunStage(evt.payload.stage, evt.created_at, evt.payload.tool_name);
@@ -1754,7 +2219,6 @@
 					if (evt.type === 'part.delta') {
 						const { part_type: partType, delta } = evt.payload;
 						if (partType === 'text') {
-							const receivedAtMs = performance.now();
 							text += delta;
 							reveal.append(delta, receivedAtMs);
 							toolActivity = null;
@@ -1764,25 +2228,24 @@
 								estimateTokens(charCount),
 								firstTokenMs,
 								performance.now(),
-								true
+								true,
+								ttftSeconds
 							);
 						} else {
 							reasoning += delta;
 						}
 					} else {
-						const { part_index: partIndex, part } = evt.payload;
+						const { part } = evt.payload;
 						if (part.type === 'text') {
 							text = textFromParts();
 							reveal.reconcile(text);
 						} else if (part.type === 'reasoning') {
 							reasoning = reasoningFromParts();
-						} else if (part.type === 'citation') {
-							citations.set(partIndex, part);
 						}
 					}
-				} else if (evt.type === 'tool.call.started' || evt.type === 'tool.call.completed') {
-					toolActivity = evt.type === 'tool.call.started' ? taskLabelForTool(evt.payload.name) : null;
-				} else if (evt.type === 'tool.approval_required') {
+				} else if (evt.type === 'tool.call.started' || evt.type === 'tool.call.progress' || evt.type === 'tool.call.completed') {
+					toolActivity = evt.type === 'tool.call.completed' ? null : taskLabelForTool(evt.payload.name);
+				} else if (evt.type === 'tool.approval_required' && evt.seq > knownApprovalSeq) {
 					pendingToolApprovals = [
 						...pendingToolApprovals.filter(
 							(approval) => approval.runId !== descriptor.run_id || approval.callId !== evt.payload.call_id
@@ -1797,16 +2260,21 @@
 							expiresAt: evt.payload.expires_at
 						}
 					];
+					projectImmediately();
 				} else if (evt.type === 'tool.approval_resolved') {
 					pendingToolApprovals = pendingToolApprovals.filter(
 						(approval) => approval.runId !== descriptor.run_id || approval.callId !== evt.payload.call_id
 					);
 				} else if (evt.type === 'usage.updated') {
+					// 라이브 토큰 사용량 — 컨텍스트 패널의 "진행 중 응답" 행과 대화 누적에 반영된다.
+					draft.token_prompt = evt.payload.prompt_tokens;
+					draft.token_completion = evt.payload.completion_tokens;
 					latestMetrics = computeMetrics(
 						evt.payload.completion_tokens,
 						firstTokenMs,
 						performance.now(),
-						false
+						false,
+						ttftSeconds
 					);
 				} else if (evt.type === 'run.completed') {
 					pendingToolApprovals = pendingToolApprovals.filter((approval) => approval.runId !== descriptor.run_id);
@@ -1815,11 +2283,12 @@
 					if (contextPhase === 'compacting') contextPhase = 'ready';
 					if (generation !== streamGeneration || destroyed) return;
 					draft.streaming = false;
+					rememberMetrics();
 					await onDone(latestMetrics);
 					if (generation !== streamGeneration || destroyed) return;
 					endStream();
 					scheduleMetadataRefresh();
-					void executeContextPreview();
+					void executeContextPreview({ experience });
 					return;
 				} else if (evt.type === 'run.failed' || evt.type === 'run.canceled') {
 					pendingToolApprovals = pendingToolApprovals.filter((approval) => approval.runId !== descriptor.run_id);
@@ -1827,26 +2296,36 @@
 					contextCause = null;
 					if (contextPhase === 'compacting') contextPhase = 'ready';
 					draft.streaming = false;
+					rememberMetrics();
 					if (stream?.temp && stream.assistant === draft) tempMessages = [...stream.base, draft];
 					error = evt.type === 'run.failed' ? runFailureMessage(evt.payload, descriptor.run_id) : evt.payload.safe_message;
-					endStream();
+					// Keep the same rendered run/disclosures while authoritative history loads.
 					scheduleMetadataRefresh();
-					void executeContextPreview();
+					void executeContextPreview({ experience });
 					if (descriptor.conversation_id && activeConvId === descriptor.conversation_id && !tempMode) {
 						setConversationRun(descriptor.conversation_id, false);
-						await refreshHistoryAfterRun(descriptor.conversation_id, selectionGeneration);
+						await refreshHistoryAfterRun(descriptor.conversation_id, selectionGeneration, experience);
 						scheduleMetadataRefresh();
 					}
+					if (generation !== streamGeneration || destroyed) return;
+					endStream();
 					return;
 				}
 				scheduleProjection();
 			}
 		} catch (caught) {
-			if (destroyed || controller.signal.aborted || generation !== streamGeneration) return;
+			if (destroyed || controller.signal.aborted || generation !== streamGeneration) { experienceDiscarded(experience, destroyed ? 'unmounted' : controller.signal.aborted ? 'aborted' : 'stale'); return; }
 			drainReveal();
+			draft.streaming = false;
 			contextCause = null;
 			if (contextPhase === 'compacting') contextPhase = 'ready';
 			error = chatFailureMessage(caught, t('panel.errors.runFailed'));
+			// A disconnected follower leaves the native outcome unknown, not failed or cancelled.
+			experienceDiscarded(experience, 'unknown');
+			if (stream?.assistant === draft && !historyHasAfter) {
+				if (stream.temp) tempMessages = [...stream.base, draft];
+				else if (stream.conversationId === activeConvId) allMessages = [...stream.base, draft];
+			}
 			endStream();
 		} finally {
 			document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -1855,13 +2334,27 @@
 		}
 	}
 
+	function sandboxNativeErrorMessage(code: string): string | null {
+		if (['sandbox_tool_unavailable', 'sandbox_unavailable', 'runtime_kubernetes_manifest'].includes(code)) return mcpT('selectionNativeUnavailable');
+		if (['sandbox_selection_invalid', 'sandbox_selection_ambiguous', 'sandbox_selection_multiple_pools', 'sandbox_tool_unselected'].includes(code)) return mcpT('selectionNativeInvalid');
+		if (['child_budget_exhausted', 'sandbox_pool_full'].includes(code)) return mcpT('selectionNativeQuota');
+		if (code === 'sandbox_configuration_changed') return mcpT('selectionNativeChanged');
+		if (code === 'sandbox_code_combination_unsupported') return mcpT('selectionNativeCodeUnsupported');
+		return null;
+	}
+
 	function chatFailureMessage(caught: unknown, fallback: string): string {
-		if (caught instanceof ChatHttpError) return t('panel.errors.httpFailure', { status: caught.status, detail: caught.message });
+		const billingMessage = dashboardCreditMessage(caught) ?? domainBillingErrorMessage(caught) ?? domainBillingAdmissionMessage(caught);
+		if (billingMessage) return billingMessage;
+		if (caught instanceof ManagedSandboxSelectionError) return managedSandboxIssueMessage(caught.code, caught.names);
+		if (caught instanceof ChatHttpError) return sandboxNativeErrorMessage(caught.message.trim()) ?? t('panel.errors.httpFailure', { status: caught.status, detail: caught.message });
 		if (caught instanceof ApiError) return t('panel.errors.httpFailure', { status: caught.status, detail: fallback });
 		return caught instanceof Error ? caught.message : fallback;
 	}
 
 	function runFailureMessage(payload: { error_code: string; safe_message: string }, runId: string): string {
+		const sandboxMessage = dashboardCreditMessage(payload.error_code) ?? domainBillingErrorMessage(payload.error_code) ?? sandboxNativeErrorMessage(payload.error_code);
+		if (sandboxMessage) return sandboxMessage;
 		const code = /^[\w.-]{1,80}$/.test(payload.error_code) ? payload.error_code : 'run_failed';
 		const detail = payload.safe_message.trim();
 		const safeDetail = detail.length <= 300 && !/[\x00-\x1f\x7f]/.test(detail) ? detail : t('panel.errors.runFailed');
@@ -1869,26 +2362,117 @@
 			? t('panel.errors.runFailureReference', { code, detail: safeDetail, runId })
 			: t('panel.errors.runFailure', { code, detail: safeDetail });
 	}
+	type PreparedRunTools = {
+		sandbox: PreparedSandboxTools;
+		generation: number;
+		selection: number;
+		modelRowId: number;
+		frozenSnapshot?: FailedPersistentSubmission;
+		onAdmit?: () => void;
+	};
+	type FrozenRetryScope = {
+		ownerKey: string | null;
+		generation: number;
+		selection: number;
+	};
+	class SandboxModelUnsupportedError extends Error {}
+
+
+	function ownsRunPreparation(generation: number, selection: number, ownerKey: string | null): boolean {
+		return !destroyed && generation === streamGeneration && selection === selectionGeneration
+			&& ownerKey === $managedSandboxTools.ownerKey && $authReady && !$projectSwitching;
+	}
+	function ownsRunTools(prepared: PreparedRunTools): boolean {
+		return ownsRunPreparation(prepared.generation, prepared.selection, prepared.sandbox.ownerKey);
+	}
+
+	function assertRunTools(prepared: PreparedRunTools, modelRowId: number | undefined): void {
+		assertPreparedSandboxTools(prepared.sandbox);
+		if (!ownsRunTools(prepared)) {
+			throw new ManagedSandboxSelectionError('owner_changed', []);
+		}
+		if (prepared.modelRowId !== modelRowId) throw new ManagedSandboxSelectionError('selection_changed', []);
+		if (prepared.sandbox.names.length && !resolveCatalogModel(models, modelRowId)?.capabilities?.tool_call) {
+			throw new SandboxModelUnsupportedError(mcpT('selectionModelUnsupported'));
+		}
+	}
+
+	async function prepareRunTools(modelRowId: number, snapshot?: FailedPersistentSubmission): Promise<PreparedRunTools | null> {
+		if (preparingRun) return null;
+		preparingRun = true;
+		const generation = streamGeneration;
+		const selection = selectionGeneration;
+		const ownerKey = $managedSandboxTools.ownerKey;
+		try {
+			// Store captures owner and selection synchronously, then refreshes availability.
+			const sandbox = await prepareManagedSandboxTools();
+			const prepared = { sandbox, generation, selection, modelRowId, frozenSnapshot: snapshot };
+			assertRunTools(prepared, modelRowId);
+			if (snapshot) {
+				if (snapshot.sandboxOwnerKey !== sandbox.ownerKey) throw new ManagedSandboxSelectionError('owner_changed', []);
+				const savedNames = (snapshot.body as { features?: ReturnType<typeof selectedFeatureOptions> }).features?.tool_policy.enabled_sandbox_tools ?? [];
+				if (savedNames.length !== sandbox.names.length || savedNames.some((name, index) => name !== sandbox.names[index])) {
+					throw new ManagedSandboxSelectionError('selection_changed', []);
+				}
+			}
+			return prepared;
+		} catch (caught) {
+			if (!ownsRunPreparation(generation, selection, ownerKey)) return null;
+			preparingRun = false;
+			if (!destroyed) error = caught instanceof ManagedSandboxSelectionError
+				? managedSandboxIssueMessage(caught.code, caught.names)
+				: caught instanceof SandboxModelUnsupportedError ? caught.message
+				: managedSandboxIssueMessage('catalog_failed');
+			return null;
+		}
+	}
 
 	async function runStream(
 		path: string,
 		body: unknown,
 		draft: DisplayMessage,
 		onDone: (metrics: StreamMetrics | null) => Promise<void> | void,
+		submittedAtMs: number,
 		onStarted?: (descriptor: ChatRunDescriptor) => void,
-		idempotencyKey?: string
+		idempotencyKey?: string,
+		experience = beginExperienceAction('lumen', 'submit', 'shared.stream'),
+		prepared?: PreparedRunTools | FrozenRetryScope
 	): Promise<boolean> {
 		const generation = streamGeneration;
+		let admissionAttempted = false;
+		experienceState(experience, 'loading', 3);
 		try {
-			const descriptor = await createChatRun(path, body, { token, projectId, idempotencyKey });
-			if (destroyed || generation !== streamGeneration) return false;
+			const denied = chatRequestPermission(body, $serviceCapabilities);
+			if (denied) throw new Error(permissionReason(denied));
+			const modelRowId = (body as { model_row_id?: number } | null)?.model_row_id;
+			if (!canTools && resolveCatalogModel(models, modelRowId)?.capabilities?.web_search_required) throw new Error(permissionReason('lumen-tools_user'));
+			if (!prepared) throw new ManagedSandboxSelectionError('selection_changed', []);
+			if ('sandbox' in prepared) {
+				assertRunTools(prepared, modelRowId);
+				const requestedNames = (body as { features?: ReturnType<typeof selectedFeatureOptions> } | null)?.features?.tool_policy.enabled_sandbox_tools;
+				if (requestedNames && (requestedNames.length !== prepared.sandbox.names.length || requestedNames.some((name, index) => name !== prepared.sandbox.names[index]))) {
+					throw new ManagedSandboxSelectionError('selection_changed', []);
+				}
+				prepared.onAdmit?.();
+			} else if (!prepared.ownerKey || prepared.ownerKey !== $managedSandboxTools.ownerKey || !$authReady || $projectSwitching || destroyed || prepared.generation !== streamGeneration || prepared.selection !== selectionGeneration) {
+				throw new ManagedSandboxSelectionError('owner_changed', []);
+			}
+			preparingRun = false;
+			admissionAttempted = true;
+			const descriptor = await createChatRun(path, body, { token, projectId, idempotencyKey, experience });
+			if (destroyed || generation !== streamGeneration) { experienceDiscarded(experience, 'stale'); return false; }
 			currentRun = descriptor;
 			onStarted?.(descriptor);
-			await followRun(descriptor, draft, onDone, generation);
+			const appliedRun = currentRun;
+			void experienceApplied(experience, {}, () => !destroyed && generation === streamGeneration && currentRun === appliedRun);
+			await followRun(descriptor, draft, onDone, generation, submittedAtMs, experience);
 			return true;
 		} catch (caught) {
-			if (destroyed || generation !== streamGeneration) return false;
+			if (destroyed || generation !== streamGeneration) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return false; }
+			preparingRun = false;
 			error = chatFailureMessage(caught, t('panel.errors.runFailed'));
+			experienceState(experience, 'error', 3);
+			if (admissionAttempted && !((caught instanceof ChatHttpError || caught instanceof ApiError) && caught.status >= 400 && caught.status < 500)) experienceDiscarded(experience, 'unknown');
 			endStream();
 			return false;
 		}
@@ -1897,8 +2481,9 @@
 	async function resumeActiveRun(conversationId: string) {
 		if (!token || !projectId || tempMode || currentRun) return;
 		const generation = streamGeneration;
+		const experience = beginExperienceLoad('lumen', 'shared.stream');
 		try {
-			const payload = await api.get<unknown[]>(
+			const payload = await api.withExperience(experience).get<unknown[]>(
 				`/api/v1/chat/conversations/${conversationId}/runs?active=true`,
 				token,
 				projectId
@@ -1930,32 +2515,37 @@
 				contextPhase = 'compacting';
 				contextCause = 'manual';
 				setConversationRun(conversationId, true);
-				void followCompactionRun(descriptor, generation).finally(() => {
+				void followCompactionRun(descriptor, generation, experience).finally(() => {
 					setConversationRun(conversationId, false);
 				});
 				return;
 			}
 
-			const draft = newAssistantDraft(activeConv?.model_name ?? selectedModel);
+			const draft = newAssistantDraft(activeConv?.model_name ?? activeModelName, false);
 			invalidateContextPreview();
 			streaming = true;
 			currentRun = descriptor;
 			setConversationRun(conversationId, true);
-			stream = { base: activePath, assistant: draft, conversationId, temp: false };
+			stream = {
+				base: activePath.filter((message) => message.role === 'user' || message.execution?.run_id !== descriptor.run_id),
+				assistant: draft, conversationId, temp: false
+			};
 			void followRun(
 				descriptor,
-				draft,
-				async (metrics) => {
+				stream.assistant,
+				async () => {
 					setConversationRun(conversationId, false);
 					if (activeConvId === conversationId && !tempMode) {
 						const selection = selectionGeneration;
-						await refreshHistoryAfterRun(conversationId, selection, metrics);
+						await refreshHistoryAfterRun(conversationId, selection, experience);
 					}
 					scheduleMetadataRefresh();
 					void loadUsage();
-					void executeContextPreview();
+					void executeContextPreview({ experience });
 				},
-				generation
+				generation,
+				null,
+				experience
 			);
 		} catch {
 			// A completed/deleted run or a transient list failure must not block opening the conversation.
@@ -1963,7 +2553,11 @@
 	}
 
 	async function resolveToolApproval(approval: PendingToolApproval, decision: 'approve' | 'deny') {
+		if (!canChat || !canTools) return;
 		if (!token || !projectId || resolvingToolApprovalId) return;
+		const requestToken = token;
+		const requestProject = projectId;
+		const requestSelection = selectionGeneration;
 		resolvingToolApprovalId = approval.callId;
 		try {
 			await api.post(
@@ -1972,8 +2566,18 @@
 				token,
 				projectId
 			);
+			if (destroyed || token !== requestToken || projectId !== requestProject || selectionGeneration !== requestSelection) return;
+			if (!streaming && tempMode && tempThreadId) await restoreTemporaryThread(tempThreadId, requestSelection);
+			else if (!streaming && activeConvId) {
+				const conversationId = activeConvId;
+				await replaceHistoryWindow(requestSelection);
+				if (!destroyed && token === requestToken && projectId === requestProject &&
+					selectionGeneration === requestSelection && activeConvId === conversationId) await resumeActiveRun(conversationId);
+			}
 		} catch (cause) {
-			toast.error(cause instanceof Error ? cause.message : t('panel.errors.saveApproval'));
+			if (!destroyed && token === requestToken && projectId === requestProject && selectionGeneration === requestSelection) {
+				toast.error(cause instanceof Error ? cause.message : t('panel.errors.saveApproval'));
+			}
 		} finally {
 			resolvingToolApprovalId = null;
 		}
@@ -1989,10 +2593,21 @@
 
 	// --- 전송 ---
 	async function send() {
+		if (!canChat) return;
+		if (activeAgent && !canTools) {
+			error = permissionReason('lumen-tools_user');
+			return;
+		}
 		const text = input.trim();
-		if (!text || streaming || !token || !projectId) return;
-		if (!selectedModel) {
-			error = t('panel.errors.noModels');
+		if (!text || streaming || preparingRun || !token || !projectId) return;
+		const model = selectedModelObj;
+		if (!model) {
+			error = noReadyModels ? noReadyModelsGuidance() : t('panel.errors.noModels');
+			return;
+		}
+		const blocked = modelBlockedError(model);
+		if (blocked) {
+			error = blocked;
 			return;
 		}
 		error = null;
@@ -2000,27 +2615,55 @@
 			error = t('panel.errors.uploadPending');
 			return;
 		}
+		const experience = beginExperienceAction('lumen', 'submit', 'shared.stream');
+		const submittedAtMs = performance.now();
+		const draftInput = input;
+		const draftAttachments = attachments;
+		const inputParts: UserInputPart[] = [{ type: 'text', text }, ...toInputParts(draftAttachments)];
+		const requestFeatures = selectedFeatureOptions(model);
+		const prepared = await prepareRunTools(model.id);
+		if (!prepared || !ownsRunTools(prepared)) return;
 		if (!tempMode && activeConvId && historyHasAfter) {
-			const loadedLatest = await replaceHistoryWindow('latest');
-			if (!loadedLatest) return;
+			const loadedLatest = await replaceHistoryWindow(selectionGeneration, experience);
+			if (!ownsRunTools(prepared)) { experienceDiscarded(experience, 'stale'); return; }
+			if (!loadedLatest) { preparingRun = false; return; }
 		}
-		input = '';
-		const inputParts: UserInputPart[] = [{ type: 'text', text }, ...toInputParts(attachments)];
-		attachments = [];
+		try {
+			assertRunTools(prepared, selectedModelObj?.id);
+		} catch (caught) {
+			if (!ownsRunTools(prepared)) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return; }
+			preparingRun = false;
+			error = chatFailureMessage(caught, t('panel.errors.runFailed'));
+			return;
+		}
+		prepared.onAdmit = () => {
+			if (input === draftInput) input = '';
+			if (attachments === draftAttachments) attachments = [];
+		};
 		const clientTimezone = browserTimezone();
 
-		if (tempMode) return sendTemp(text, inputParts);
+		if (tempMode) return sendTemp(text, inputParts, submittedAtMs, prepared, model, experience);
 
 		invalidateContextPreview();
 		streaming = true;
 		let convId: string | null;
 		try {
-			convId = await ensureConversation();
+			convId = await ensureConversation(experience, prepared);
 		} catch (e) {
+			if (!ownsRunTools(prepared)) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return; }
 			error = chatFailureMessage(e, t('panel.errors.createConversation'));
 			endStream();
+			preparingRun = false;
+			try {
+				assertRunTools(prepared, selectedModelObj?.id);
+			} catch (caught) {
+				error = chatFailureMessage(caught, t('panel.errors.runFailed'));
+				return;
+			}
+			prepared.onAdmit?.();
 			const failedUserMsg: DisplayMessage = {
 				id: tempId(),
+				sessionEntrance: freshMessageEntrance(),
 				conversation_id: '',
 				role: 'user',
 				parent_id: null,
@@ -2034,40 +2677,44 @@
 				path: '',
 				body: {
 					parts: inputParts,
-					model_id: selectedModel,
-					features: selectedFeatureOptions(),
+					...modelRequest(model),
+					features: requestFeatures,
 					reasoning_effort: effort,
 					agent_id: activeAgent?.id,
 					skill_ids: selectedSkillIds,
 					client_timezone: clientTimezone,
 				},
 				idempotencyKey: crypto.randomUUID(),
-				modelName: selectedModel
+				model,
+				sandboxOwnerKey: prepared.sandbox.ownerKey
 			};
 			return;
 		}
+		if (!ownsRunTools(prepared)) { experienceDiscarded(experience, 'stale'); return; }
 		if (!convId) {
 			endStream();
+			preparingRun = false;
 			return;
 		}
 
 		const userMsg: DisplayMessage = {
 			id: tempId(),
+			sessionEntrance: freshMessageEntrance(),
 			conversation_id: convId,
 			role: 'user',
 			parent_id: activeLeafId,
 			content: text,
 			created_at: null
 		};
-		stream = { base: [...activePath, userMsg], assistant: newAssistantDraft(selectedModel), conversationId: convId, temp: false };
+		stream = { base: [...activePath, userMsg], assistant: newAssistantDraft(model.model_name, true, model.id), conversationId: convId, temp: false };
 		// $state 프록시를 경유해 mutate 해야 반응성이 발생한다(raw draft 직접 쓰기는 트랩 우회).
 		const live = stream.assistant;
 
 		const path = `/api/v1/chat/conversations/${convId}/completions`;
 		const body = {
 			parts: inputParts,
-			model_id: selectedModel,
-			features: selectedFeatureOptions(),
+			...modelRequest(model),
+			features: requestFeatures,
 			reasoning_effort: effort,
 			agent_id: activeAgent?.id,
 			skill_ids: selectedSkillIds,
@@ -2078,20 +2725,23 @@
 			path,
 			body,
 			live,
-			async (metrics) => {
+			async () => {
 				setConversationRun(convId!, false);
 				if (activeConvId === convId && !tempMode) {
 					const selection = selectionGeneration;
-					await refreshHistoryAfterRun(convId!, selection, metrics);
+					await refreshHistoryAfterRun(convId!, selection, experience);
 				}
 				scheduleMetadataRefresh();
 				void loadUsage();
-				void executeContextPreview();
+				void executeContextPreview({ experience });
 			},
+			submittedAtMs,
 			() => setConversationRun(convId!, true),
-			idempotencyKey
+			idempotencyKey,
+			experience,
+			prepared
 		);
-		if (!started) {
+		if (!started && !destroyed && prepared.generation === streamGeneration && prepared.sandbox.ownerKey === $managedSandboxTools.ownerKey) {
 			failedSubmission = {
 				conversationId: convId,
 				message: {
@@ -2101,17 +2751,23 @@
 				path,
 				body,
 				idempotencyKey,
-				modelName: selectedModel
+				model,
+				sandboxOwnerKey: prepared.sandbox.ownerKey
 			};
 		}
 	}
 
 	async function sendTemp(
 		text: string,
-		inputParts: UserInputPart[]
+		inputParts: UserInputPart[],
+		submittedAtMs: number,
+		prepared: PreparedRunTools,
+		model: AvailableModel,
+		experience?: ExperienceContext
 	) {
 		const userMsg: DisplayMessage = {
 			id: tempId(),
+			sessionEntrance: freshMessageEntrance(),
 			conversation_id: '',
 			role: 'user',
 			parent_id: null,
@@ -2122,15 +2778,15 @@
 		tempMessages = history;
 		invalidateContextPreview();
 		streaming = true;
-		stream = { base: history, assistant: newAssistantDraft(selectedModel), conversationId: null, temp: true };
+		stream = { base: history, assistant: newAssistantDraft(model.model_name, true, model.id), conversationId: null, temp: true };
 		const live = stream.assistant; // 프록시 경유(반응성)
 
 		await runStream(
 			'/api/v1/chat/temp-completions',
 			{
 				parts: inputParts,
-				model_id: selectedModel,
-				features: selectedFeatureOptions(),
+				...modelRequest(model),
+				features: selectedFeatureOptions(model),
 				temp_thread_id: tempThreadId,
 				reasoning_effort: effort,
 				skill_ids: selectedSkillIds,
@@ -2140,68 +2796,104 @@
 				// 임시 채팅은 저장되지 않으므로 완료된 답변을 로컬 배열에 확정(계측값 포함)
 				tempMessages = [...history, { ...live, streaming: false, metrics }];
 				void loadUsage();
-				void executeContextPreview();
+				void executeContextPreview({ experience });
 			},
-			(descriptor) => rememberTempThread(descriptor.temp_thread_id)
+			submittedAtMs,
+			(descriptor) => {
+				rememberTempThread(descriptor.temp_thread_id);
+				tempRunHistoryAfter = null;
+				tempRunHistoryRevision = null;
+				tempRunHistoryError = null;
+				const submittedUser = stream?.base.find((message) => message.id === userMsg.id);
+				if (submittedUser) submittedUser.execution = { run_id: descriptor.run_id, status: descriptor.status };
+			},
+			undefined,
+			experience,
+			prepared
 		);
 	}
 
 	// --- 재생성 ---
-	async function regenerate(messageId: string, modelName: string) {
-		if (streaming || tempMode || !activeConvId || !token || !projectId) return;
+	async function regenerate(messageId: string, choice: AvailableModel | null) {
+		if (!canChat || $personalWorkspace) return;
+		if (streaming || preparingRun || tempMode || !activeConvId || !token || !projectId) return;
 		const conversationId = activeConvId;
 		error = null;
 		const idx = activePath.findIndex((m) => m.id === messageId);
 		if (idx === -1) return;
+		const experience = beginExperienceAction('lumen', 'retry', 'shared.stream');
+		const submittedAtMs = performance.now();
+		const model = choice ?? selectedModelObj;
+		if (!model) return;
+		const blocked = modelBlockedError(model);
+		if (blocked) {
+			error = blocked;
+			return;
+		}
+		const prepared = await prepareRunTools(model.id);
+		if (!prepared || !ownsRunTools(prepared)) return;
 		invalidateContextPreview();
 		streaming = true;
-		stream = { base: activePath.slice(0, idx), assistant: newAssistantDraft(modelName || selectedModel), conversationId, temp: false };
+		stream = { base: activePath.slice(0, idx), assistant: newAssistantDraft(model.model_name, true, model.id), conversationId, temp: false };
 		const live = stream.assistant; // 프록시 경유(반응성)
 
 		await runStream(
 			`/api/v1/chat/conversations/${conversationId}/messages/${messageId}/regenerate`,
 			{
-				model_id: modelName || selectedModel,
-				features: selectedFeatureOptions(activeAgent?.model_name || modelName || selectedModel),
+				...modelRequest(model),
+				features: selectedFeatureOptions(model),
 				// 재생성 모델은 composer 모델과 다를 수 있으므로 실제 실행 모델 기준으로 정규화한다.
-				reasoning_effort: effortForModel(effort, models, activeAgent?.model_name || modelName || selectedModel),
+				reasoning_effort: normalizeEffort(effort, model.capabilities, model.reasoning_none_supported),
 				client_timezone: browserTimezone(),
 				skill_ids: selectedSkillIds,
 			},
 			live,
-			async (metrics) => {
+			async () => {
 				setConversationRun(conversationId, false);
 				if (activeConvId === conversationId && !tempMode) {
 					const selection = selectionGeneration;
-					await refreshHistoryAfterRun(conversationId, selection, metrics);
+					await refreshHistoryAfterRun(conversationId, selection, experience);
 				}
 				scheduleMetadataRefresh();
 				void loadUsage();
-				void executeContextPreview();
+				void executeContextPreview({ experience });
 			},
-			() => setConversationRun(conversationId, true)
+			submittedAtMs,
+			() => setConversationRun(conversationId, true),
+			undefined,
+			experience,
+			prepared
 		);
 	}
 
 	async function retryFailedTurn(messageId: string) {
-		if (streaming || tempMode || !token || !projectId) return;
+		if (!canChat || $personalWorkspace) return;
+		if (streaming || preparingRun || tempMode || !token || !projectId) return;
+		const experience = beginExperienceAction('lumen', 'retry', 'shared.stream');
 		if (failedSubmission?.message.id === messageId) {
 			const submission = failedSubmission;
+			const submittedAtMs = performance.now();
 			error = null;
+			const prepared = await prepareRunTools(submission.model.id, submission);
+			if (!prepared || !ownsRunTools(prepared)) return;
 			invalidateContextPreview();
 			streaming = true;
 			let convId = submission.conversationId || activeConvId;
 			if (!convId) {
 				try {
-					convId = await ensureConversation();
+					convId = await ensureConversation(experience, prepared);
 				} catch (e) {
+					if (!ownsRunTools(prepared)) { experienceDiscarded(experience, destroyed ? 'unmounted' : 'stale'); return; }
 					error = chatFailureMessage(e, t('panel.errors.createConversation'));
 					endStream();
+					preparingRun = false;
 					return;
 				}
 			}
+			if (!ownsRunTools(prepared)) { experienceDiscarded(experience, 'stale'); return; }
 			if (!convId) {
 				endStream();
+				preparingRun = false;
 				return;
 			}
 			submission.conversationId = convId;
@@ -2213,7 +2905,7 @@
 			};
 			stream = {
 				base: [...activePath, userMsg],
-				assistant: newAssistantDraft(submission.modelName),
+				assistant: newAssistantDraft(submission.model.model_name, true, submission.model.id),
 				conversationId: convId,
 				temp: false
 			};
@@ -2222,18 +2914,21 @@
 				submission.path,
 				submission.body,
 				live,
-				async (metrics) => {
+				async () => {
 					setConversationRun(convId!, false);
 					if (activeConvId === convId && !tempMode) {
 						const selection = selectionGeneration;
-						await refreshHistoryAfterRun(convId!, selection, metrics);
+						await refreshHistoryAfterRun(convId!, selection, experience);
 					}
 					scheduleMetadataRefresh();
 					void loadUsage();
-					void executeContextPreview();
+					void executeContextPreview({ experience });
 				},
+				submittedAtMs,
 				() => setConversationRun(convId!, true),
-				submission.idempotencyKey
+				submission.idempotencyKey,
+				experience,
+				prepared
 			);
 			if (started) failedSubmission = null;
 			return;
@@ -2244,36 +2939,48 @@
 		const message = activePath[idx];
 		const targetRunId = message?.execution?.run_id;
 		if (idx === -1 || message?.role !== 'user' || !targetRunId || message.execution?.retryable !== true) return;
+		const submittedAtMs = performance.now();
 		error = null;
+		// Native retry revalidates the original frozen features, never today's preferences.
+		const prepared: FrozenRetryScope = {
+			ownerKey: $managedSandboxTools.ownerKey,
+			generation: streamGeneration,
+			selection: selectionGeneration
+		};
 		invalidateContextPreview();
 		streaming = true;
 		stream = {
 			base: activePath.slice(0, idx + 1),
-			assistant: newAssistantDraft(selectedModel),
+			assistant: newAssistantDraft(resolveCatalogModel(models, message.execution?.model_row_id)?.model_name ?? null, true, message.execution?.model_row_id ?? undefined),
 			conversationId,
 			temp: false
 		};
 		const live = stream.assistant;
 		await runStream(
 			`/api/v1/chat/conversations/${conversationId}/runs/${targetRunId}/retry`,
-			{},
+			message.execution?.model_row_id == null ? {} : { model_row_id: message.execution.model_row_id },
 			live,
-			async (metrics) => {
+			async () => {
 				setConversationRun(conversationId, false);
 				if (activeConvId === conversationId && !tempMode) {
 					const selection = selectionGeneration;
-					await refreshHistoryAfterRun(conversationId, selection, metrics);
+					await refreshHistoryAfterRun(conversationId, selection, experience);
 				}
 				scheduleMetadataRefresh();
 				void loadUsage();
-				void executeContextPreview();
+				void executeContextPreview({ experience });
 			},
-			() => setConversationRun(conversationId, true)
+			submittedAtMs,
+			() => setConversationRun(conversationId, true),
+			undefined,
+			experience,
+			prepared
 		);
 	}
 
 	// --- 버전 전환 ---
 	async function switchVersion(messageId: string, direction: -1 | 1) {
+		if (!canChat) return;
 		if (streaming || historyLoading || tempMode || !activeConvId || !token || !projectId) return;
 		const message = allMessages.find((candidate) => candidate.id === messageId);
 		const siblingId = direction === -1 ? message?.branch?.previous_id : message?.branch?.next_id;
@@ -2298,6 +3005,7 @@
 
 	// --- 분기 ---
 	async function fork(messageId: string) {
+		if (!canChat) return;
 		if (streaming || tempMode || !activeConvId || !token || !projectId) return;
 		treeLoading = true;
 		try {
@@ -2319,28 +3027,37 @@
 
 	// --- 삭제 ---
 	async function deleteConversation(conv: Conversation) {
+		if (!$serviceCapabilities('lumen-history_editor')) return;
 		if (streaming || !token || !projectId) return;
+		const owner = $chatDomainScope;
+		const current = () => !destroyed && owner === $chatDomainScope;
 		const label = conv.title?.trim();
 		const message = label ? t('panel.dialog.deleteNamedConversation', { name: label }) : t('panel.dialog.deleteConversation');
 		if (!(await confirmDialog(message))) return;
+		if (!current() || $projectSwitching || !$serviceCapabilities('lumen-history_editor')) return;
 		try {
 			await api.delete(`/api/v1/chat/conversations/${conv.id}`, token, projectId);
+			if (!current()) return;
 			localMutationEpoch += 1;
 			pendingTitleTrackers.delete(conv.id);
 			conversations = conversations.filter((c) => c.id !== conv.id);
 			if (activeConvId === conv.id) newConversation();
 			toast.success(t('panel.toast.conversationDeleted'));
 		} catch (e) {
-			error = e instanceof Error ? e.message : t('panel.errors.deleteConversation');
+			if (current()) error = e instanceof Error ? e.message : t('panel.errors.deleteConversation');
 		}
 	}
 
 	async function stop() {
 		if (!currentRun || !token || !projectId) return;
+		const experience = beginExperienceAction('lumen', 'cancel', 'shared.stream');
 		try {
-			await cancelChatRun(currentRun, { token, projectId });
+			// The durable run journal, not this response, owns terminal cancellation.
+			await cancelChatRun(currentRun, { token, projectId, experience });
 		} catch (caught) {
 			error = caught instanceof Error ? caught.message : t('panel.errors.stopRun');
+			experienceState(experience, 'error', 4);
+			if (!((caught instanceof ChatHttpError || caught instanceof ApiError) && caught.status >= 400 && caught.status < 500)) experienceDiscarded(experience, 'unknown');
 		}
 	}
 	function copy(text: string) {
@@ -2349,11 +3066,6 @@
 
 	// Keep the drawer closed below the desktop shell breakpoint and inline at desktop sizes.
 	$effect(() => {
-		try {
-			tempThreadId = sessionStorage.getItem(_TEMP_THREAD_KEY);
-		} catch {
-			// Browser storage is optional; no temporary content is persisted here.
-		}
 		if (typeof window === 'undefined') return;
 		const inlineQuery = window.matchMedia('(min-width: 1024px)');
 		sidebarOpen = inlineQuery.matches;
@@ -2375,38 +3087,93 @@
 		return () => document.removeEventListener('keydown', onKeydown);
 	});
 
-	// 최초 로드 — 초기 동시 쿼리 폭주가 chat DB 커넥션 풀(size 5)을 고갈시켜
-	// 경합/플래핑(503)을 유발하므로 2파도로 나눈다: 핵심(첫 화면) 먼저 동시, 보조는 그 뒤 순차.
+	// Shared reads start once per domain owner. Project-specific run, model and usage reads
+	// keep the selected project and do not reset the shared transcript or tool selection.
+	let loadedDomain: typeof $chatDomainScope | null = null;
+	let loadedProject: string | undefined;
+	let loadedModelToken: string | undefined;
+	onMount(() => {
+		let previousToken = token;
+		let previousProject = projectId;
+		let previousOwner = $chatDomainScope;
+		return derived([auth, projectSwitching, chatDomainScope], ([actor, switching, owner]) => ({
+			project: actor.projectId ?? undefined, token: actor.token ?? undefined, switching, owner
+		})).subscribe(({ project, token: nextToken, switching, owner }) => {
+				if (switching || owner !== previousOwner || project !== previousProject || nextToken !== previousToken) cloudScopeRevision += 1;
+				previousToken = nextToken;
+				if (switching || owner !== previousOwner || project !== previousProject) {
+					previousOwner = owner;
+					loadedProject = undefined;
+					++modelRequestGeneration;
+					detachLocalStream();
+					pendingToolApprovals = [];
+					runningConversationIds = new Set();
+					usage = null;
+				}
+				if (owner !== loadedDomain && loadedDomain !== null) {
+					selectionGeneration += 1;
+					teardownAllTitlePolling();
+					conversations = []; workspaces = []; agents = []; activeAgent = null;
+					activeConvId = null; activeLeafId = null; historyPages = []; allMessages = [];
+					historyLoading = false; historyNewActivity = false; newlyCreatedConversationId = null;
+					input = ''; error = null; pendingWorkspaceId = null;
+					selectedModelId = null;
+					searchEnabled = false;
+					effort = 'auto';
+				}
+				if (project !== previousProject) {
+					models = [];
+					previousProject = project;
+					failedSubmission = null;
+					attachments = [];
+					if (tempMode) {
+						tempMode = false;
+						tempThreadId = null;
+						tempMessages = [];
+						error = null;
+					}
+				}
+			});
+	});
+
 	$effect(() => {
-		void [token, projectId];
+		const owner = $chatDomainScope;
+		const requestProject = projectId;
+		const requestToken = token;
+		if (!owner.key || !requestToken || !requestProject || !$authReady || $projectSwitching) return;
 		untrack(() => {
-			invalidateContextPreview();
-			teardownAllTitlePolling();
-			const scope = `${$auth.userId ?? ''}:${projectId ?? ''}`;
-			if (!token || scope !== modelScope) {
-				models = [];
-				selectedModel = '';
-				modelsRefreshing = false;
-				modelsError = '';
-				modelScope = scope;
+			if (loadedDomain !== owner) {
+				loadedDomain = owner;
+				loadedProject = requestProject;
+				loadedModelToken = requestToken;
+				void (async () => {
+					await Promise.allSettled([restoreInitialSelection(), loadModels(), loadUsage()]);
+					if (destroyed || owner !== $chatDomainScope) return;
+					await loadAgents();
+					if (!destroyed && owner === $chatDomainScope) await loadWorkspaces();
+				})();
+			} else if (loadedProject !== requestProject) {
+				loadedProject = requestProject;
+				loadedModelToken = requestToken;
+				void loadModels();
+				void loadUsage();
+				void refreshServerRunSnapshot();
+			} else if (loadedModelToken !== requestToken) {
+				loadedModelToken = requestToken;
+				void loadModels();
 			}
-			void (async () => {
-				await Promise.allSettled([restoreInitialSelection(), loadModels(), loadUsage()]);
-				// 보조: 에이전트·프로젝트·확장(tool/MCP/skill)은 초기 버스트에서 제외해 풀 경합 완화.
-				await loadAgents();
-				await loadWorkspaces();
-				await loadToolsAndMcp();
-			})();
 		});
 	});
 </script>
 
 {#snippet historyToggle()}
 					<button
-						bind:this={sidebarTrigger}
 						type="button"
 						class="compact-history-toggle"
-						onclick={toggleSidebar}
+						onclick={(event) => {
+							sidebarTrigger = event.currentTarget;
+							toggleSidebar();
+						}}
 						aria-controls="chat-history-drawer"
 						aria-expanded={sidebarOpen}
 						aria-label={sidebarOpen ? t('panel.history.close') : t('panel.history.openSettings')}
@@ -2454,7 +3221,7 @@
 			<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5" /><path d="M10 4v16" /></svg>
 		</button>
 		<span class="rail-divider" aria-hidden="true"></span>
-		<button type="button" class="rail-action" onclick={newConversation} title={t('panel.navigation.newChat')} aria-label={t('panel.navigation.newChat')}>
+		<button type="button" class="rail-action" disabled={!canChat} onclick={newConversation} title={t('panel.navigation.newChat')} aria-label={t('panel.navigation.newChat')}>
 			<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" stroke-linecap="round" stroke-linejoin="round" /></svg>
 		</button>
 	</nav>
@@ -2472,7 +3239,6 @@
 		{#if view === 'projects'}
 			<div class="lg:hidden p-2 border-b border-line">{@render historyToggle()}</div>
 			<ChatProjectsView
-				initialMode={projectsInitialMode}
 				initialWorkspaceId={projectsInitialWorkspaceId}
 				{conversations}
 				{workspaces}
@@ -2484,25 +3250,15 @@
 				onNewInProject={newInProject}
 				onNavigate={navigateProjectRoute}
 			/>
-		{:else}
+		{/if}
+		<div class="chat-view" hidden={view === 'projects'}>
 			<header class="head">
 			<div class="head-center">
 				<div class="head-controls">
-					<button
-						type="button"
-						class="model-btn"
-						disabled={streaming || modelLocked}
-						onclick={() => (modelPickerOpen = true)}
-						title={t('panel.model.select')}
-					>
-						<span class="model-btn-name">{selectedModelObj?.display_name || activeModelName || t('panel.model.select')}</span>
-						<span class="model-btn-caps"><ModelCapabilityBadges caps={selectedModelObj?.capabilities} size="xs" iconsOnly /></span>
-						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-					</button>
 					<AgentPicker
 						{agents}
 						{activeAgent}
-						disabled={streaming}
+						disabled={streaming || !canTools || !canChat}
 						onBind={bindAgent}
 						onUnbind={unbindAgent}
 						onManage={() => (agentManagerOpen = true)}
@@ -2512,22 +3268,30 @@
 				{#if modelLocked}
 					<span class="model-lock-hint">{t('panel.model.agentControls')}</span>
 				{/if}
+				<!-- Persistent status region so inserted billing notices are announced. -->
+				<div class="model-billing-notices" role="status">
+					{#if agentModelBlock}
+						<p>{agentModelBlock}</p>
+					{:else if !activeAgent && modelNotice}
+						<p>{modelNotice}</p>
+					{/if}
+					{#if noReadyModels}
+						<p>{noReadyModelsGuidance()}</p>
+					{/if}
+				</div>
 			</div>
 			<div class="head-right">
 					{@render historyToggle()}
-					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/images')} title={t('panel.studio.openImages')}>{t('panel.studio.images')}</button>
-					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/audio')} title={t('panel.studio.openAudio')}>{t('panel.studio.audio')}</button>
-					<button type="button" class="sources-btn" onclick={() => goto('/dashboard/chat/realtime')} title={t('panel.studio.openRealtime')}>{t('panel.studio.realtime')}</button>
-					<button type="button" class="sources-btn" onclick={() => (sourcesOpen = !sourcesOpen)} aria-haspopup="dialog" aria-expanded={sourcesOpen} aria-controls="chat-sources-panel" title={t('panel.sources.show')}>
+					<button type="button" class="sources-btn" onclick={toggleConversationSources} aria-haspopup="dialog" aria-expanded={sourcesOpen && sourcesMessageId === null} aria-controls="chat-sources-panel" title={t('panel.sources.show')}>
 						<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" stroke-linecap="round" stroke-linejoin="round" /></svg>
-						{t('panel.sources.count', { count: countFormatter.format(allCitations.length) })}
+						{t('panel.sources.count', { count: countFormatter.format(sourceCount(allSources)) })}
 					</button>
 				{#if tempMode || !tempToggleLocked}
 					<button
 						type="button"
 						class="temp-btn"
 						class:active={tempMode}
-						disabled={tempToggleLocked}
+						disabled={tempToggleLocked || !canChat}
 						onclick={toggleTempChat}
 						title={tempToggleLocked ? t('panel.temporary.locked') : t('panel.temporary.unsaved')}
 						aria-pressed={tempMode}
@@ -2544,9 +3308,15 @@
 			{/if}
 		</header>
 
-		<div class="chat-workspace" class:empty-workspace={isEmpty} class:temp-mode={tempMode}>
+		<div class="chat-workspace" class:empty-workspace={isEmpty && !treeLoading && !historyLoading} class:expanded-composer={expandedComposer} class:temp-mode={tempMode}>
 		<ChatWindow
+			actionsDisabled={!canChat}
+			runActionsDisabled={$personalWorkspace}
 			activePath={displayPath}
+			unpositionedTemporaryRuns={tempMode ? tempUnpositionedRuns : []}
+			hasMoreTemporaryRuns={tempMode && tempRunHistoryHasMore}
+			loadingTemporaryRuns={tempRunHistoryLoading}
+			onLoadTemporaryRuns={tempMode && tempThreadId ? () => restoreTemporaryThread(tempThreadId!, selectionGeneration, true) : undefined}
 			{metricsById}
 			{models}
 			busy={streaming}
@@ -2554,34 +3324,34 @@
 			{modelLocked}
 			{toolActivity}
 			{agentActivity}
-			{error}
+			pendingApprovals={pendingToolApprovals}
+			approvalBusy={Boolean(resolvingToolApprovalId) || !canTools || !canChat}
+			onApprovalDecision={(runId, callId, decision) => {
+				const approval = pendingToolApprovals.find((item) => item.runId === runId && item.callId === callId);
+				if (approval) void resolveToolApproval(approval, decision);
+			}}
+			error={error && tempRunHistoryError ? `${error}\n${tempRunHistoryError}` : error ?? tempRunHistoryError}
 			empty={isEmpty}
 			starterPrompts={lumenStarterPrompts}
 			onStarterPrompt={insertLumenStarterPrompt}
 			conversationKey={activeConvId ?? (tempMode ? tempThreadId ?? 'temporary' : '')}
 			hasBefore={historyHasBefore}
 			hasAfter={historyHasAfter}
-			loadingHistory={historyLoading}
+			loadingHistory={historyLoading || tempRunHistoryLoading}
 			newHistoryActivity={historyNewActivity}
 			onLoadBefore={activeConvId && !tempMode ? () => loadHistoryDirection('before') : undefined}
 			onLoadAfter={activeConvId && !tempMode ? () => loadHistoryDirection('after') : undefined}
-			onLoadFirst={activeConvId && !tempMode ? () => replaceHistoryWindow('first') : undefined}
-			onLoadLatest={activeConvId && !tempMode ? () => replaceHistoryWindow('latest') : undefined}
+			onLoadLatest={activeConvId && !tempMode ? () => replaceHistoryWindow() : undefined}
 			onCopy={copy}
 			{manualCompactionActivity}
 			onRegenerate={regenerate}
 			onRetry={retryFailedTurn}
 			onFork={fork}
 			onSwitchVersion={switchVersion}
+			onOpenSources={openMessageSources}
+			sourcesMessageId={sourcesOpen ? sourcesMessageId : null}
 		/>
 
-		{#each pendingToolApprovals as approval (approval.runId + approval.callId)}
-			<ChatToolApproval
-				{approval}
-				busy={resolvingToolApprovalId === approval.callId}
-				onDecision={(callId, decision) => void resolveToolApproval(approval, decision)}
-			/>
-		{/each}
 
 
 			<div class="composer-anchor" bind:this={composerAnchor}>
@@ -2593,19 +3363,32 @@
 					bind:selectedToolIds
 					bind:selectedMcpIds
 					bind:selectedSkillIds
-					{availableTools}
-					{availableMcp}
-					{availableSkills}
-					availableAgents={agents}
+					availableTools={canTools ? availableTools : []}
+					availableMcp={canTools ? availableMcp : []}
+					cloudTools={canTools && $siteConfig.services.mcp ? cloudTools : null}
+					availableSkills={canTools ? availableSkills : []}
+					availableAgents={canTools ? agents : []}
 					onSelectAgent={(agentId) => {
-						activeAgent = agents.find((agent) => agent.id === agentId) ?? activeAgent;
+						const agent = agents.find((agent) => agent.id === agentId);
+						if (agent) bindAgent(agent);
 					}}
 					{token}
 					{projectId}
 					modelCaps={selectedModelObj?.capabilities}
 					reasoningNoneSupported={selectedModelObj?.reasoning_none_supported === true}
+					{modelLabel}
+					quickModels={composerModels}
+					selectedModelId={selectedModelObj?.id ?? null}
+					{tierOptions}
+					{selectedTier}
+					onSelectTier={chooseTier}
+					{modelLocked}
+					isModelSelectable={modelBillingReady}
+					onSelectModel={(model) => chooseModel(model)}
+					onMoreModels={() => (modelPickerOpen = true)}
 					{streaming}
 					{contextState}
+					{tokenUsage}
 					hasContextScope={hasContextScope}
 					contextLoading={contextLoading}
 					contextPhase={contextPhase}
@@ -2614,7 +3397,8 @@
 					contextBeforeTokens={contextBeforeTokens}
 					contextAfterTokens={contextAfterTokens}
 					contextError={contextError}
-					sendDisabled={manualCompacting || contextPhase === 'compacting'}
+					disabled={!canChat}
+					sendDisabled={!canChat || preparingRun || manualCompacting || contextPhase === 'compacting'}
 					onSend={send}
 					onStop={stop}
 				>
@@ -2623,7 +3407,7 @@
 							<ConversationWorkspacePicker
 								{workspaces}
 								currentWorkspaceId={currentWorkspaceId}
-								disabled={streaming}
+								disabled={streaming || !canChat}
 								onChange={changeConversationWorkspace}
 								onCreateProject={createProject}
 							/>
@@ -2634,7 +3418,7 @@
 				</ChatInput>
 			</div>
 		</div>
-		{/if}
+		</div>
 	</section>
 </div>
 
@@ -2651,12 +3435,20 @@
 	onChanged={loadAgents}
 />
 <AgentHubModal open={agentHubOpen} onClose={() => (agentHubOpen = false)} onCloned={loadAgents} />
-<ChatSourcesPanel open={sourcesOpen} citations={allCitations} onClose={() => (sourcesOpen = false)} />
+<ChatSourcesPanel
+	open={sourcesOpen}
+	sources={panelSources}
+	scope={scopedSourceMessage ? 'message' : 'conversation'}
+	tab={sourcesTab}
+	onTabChange={(tab) => (sourcesTab = tab)}
+	onShowConversation={() => (sourcesMessageId = null)}
+	onClose={closeSources}
+/>
 <ModelPickerOverlay
 	open={modelPickerOpen}
 	{models}
-	value={activeModelName}
-	onSelect={chooseModel}
+	value={selectedModelObj?.id ?? null}
+	onSelect={(model) => chooseModel(model)}
 	onClose={() => (modelPickerOpen = false)}
 	onRefresh={() => void loadModels()}
 	refreshing={modelsRefreshing}
@@ -2666,11 +3458,24 @@
 <style>
 	.chat-shell {
 		display: flex;
-		height: calc(100dvh - var(--app-header-height));
+		flex: 1;
+		min-height: 0;
+		height: auto;
 		width: 100%;
 		overflow: hidden;
 		background: var(--color-surface-base);
 		position: relative; /* 모바일 드로어 사이드바·백드롭 기준 */
+	}
+	:global(:root.light) .chat-shell {
+		background: var(--color-surface-canvas);
+	}
+	:global(:root.light) .head,
+	:global(:root.light) .sidebar-rail {
+		border-color: var(--color-line-2);
+	}
+	:global(:root.light) .compact-history-toggle,
+	:global(:root.light) .sources-btn {
+		border-color: var(--color-line-2);
 	}
 	.sidebar-rail {
 		display: none;
@@ -2784,6 +3589,16 @@
 		min-width: 0;
 		min-height: 0;
 	}
+	.chat-view {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	.chat-view[hidden] {
+		display: none;
+	}
 	.head {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
@@ -2813,8 +3628,18 @@
 		min-width: 0;
 	}
 	.model-lock-hint {
-		font-size: 0.66rem;
+		font-size: 0.6875rem;
 		color: var(--color-ink-2);
+	}
+	.model-billing-notices {
+		display: grid;
+		gap: 0.15rem;
+		max-width: 40rem;
+		font-size: 0.72rem;
+		color: var(--color-state-warning);
+	}
+	.model-billing-notices p {
+		margin: 0;
 	}
 	.chat-workspace {
 		display: flex;
@@ -2828,7 +3653,7 @@
 		margin-inline: 0;
 	}
 	.chat-workspace :global(.composer) {
-		width: min(100%, 64rem);
+		width: min(100%, var(--app-content-max-width));
 		margin-inline: auto;
 	}
 	.chat-workspace.temp-mode {
@@ -2836,20 +3661,24 @@
 	}
 	.chat-workspace.empty-workspace {
 		align-items: center;
-		justify-content: center;
-		padding: 1rem;
+		justify-content: safe center;
+		padding: 1rem 0;
+		overflow-y: auto;
 	}
 	.chat-workspace.empty-workspace :global(.window),
 	.chat-workspace.empty-workspace .composer-anchor {
-		width: min(100%, 42rem);
+		width: min(100%, var(--app-content-max-width));
 		flex: 0 0 auto;
+	}
+	.chat-workspace.empty-workspace:not(.expanded-composer) .composer-anchor {
+		width: min(100%, 48rem);
 	}
 	.chat-workspace.empty-workspace :global(.window) {
 		margin-bottom: 0.25rem;
 	}
 	.chat-workspace.empty-workspace :global(.window .scroll) {
 		flex: none;
-		padding: 0;
+		padding: 0 1rem;
 		overflow: visible;
 	}
 	.chat-workspace.empty-workspace :global(.window .welcome) {
@@ -2868,6 +3697,9 @@
 		background: var(--color-surface-sunken);
 		pointer-events: none;
 	}
+	:global(:root.light) .composer-meta {
+		background: color-mix(in oklab, var(--color-surface-sunken) 90%, var(--color-ink-0));
+	}
 	.composer-meta-reserve {
 		visibility: hidden;
 	}
@@ -2881,36 +3713,6 @@
 	}
 	.composer-meta :global(.wsp .chev) {
 		margin-left: 0;
-	}
-	.model-btn {
-		display: inline-flex;
-		flex: 1 1 12rem;
-		align-items: center;
-		gap: 0.4rem;
-		min-width: 0;
-		max-width: 20rem;
-		border-radius: 0.6rem;
-		border: 1px solid var(--color-line);
-		background: var(--color-surface-raised);
-		color: var(--color-ink-0);
-		font-size: 0.82rem;
-		font-weight: 600;
-		cursor: pointer;
-		transition: border-color 0.15s, background 0.15s;
-	}
-	.model-btn:hover:not(:disabled) {
-		border-color: var(--color-accent);
-	}
-	.model-btn:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
-	}
-	.model-btn-name {
-		flex: 1 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	.temp-btn {
 		display: inline-flex;
@@ -2980,13 +3782,6 @@
 		border-color: var(--color-accent);
 		color: var(--color-ink-0);
 	}
-	.model-btn-caps {
-		display: inline-flex;
-		flex: 0 0 auto;
-	}
-	.model-btn-caps :global(.badges) {
-		flex-wrap: nowrap;
-	}
 	.head-controls :global(.agent-picker) {
 		flex: 0 0 auto;
 	}
@@ -3006,14 +3801,6 @@
 		}
 		.head-controls {
 			gap: 0.3rem;
-		}
-		.model-btn {
-			max-width: 11rem;
-			padding: 0.4rem 0.55rem;
-		}
-		/* 능력 배지는 입력창 하단(Vision/Think/Tools)에 이미 표시 — 헤더에선 숨김 */
-		.model-btn-caps {
-			display: none;
 		}
 	}
 	@media (max-width: 767px) {

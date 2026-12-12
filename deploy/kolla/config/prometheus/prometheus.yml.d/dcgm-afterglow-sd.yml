@@ -1,0 +1,30 @@
+# Operator override for the Kolla Prometheus role: /etc/kolla/config/prometheus/prometheus.yml.d/dcgm-afterglow-sd.yml
+#
+# Scrapes DCGM exporters that Afterglow service discovery lists: GPU-flavored instances (matched by flavor
+# name on the Afterglow side) plus guests whose installer registered through POST /api/v1/sd/dcgm/register.
+# Prometheus' openstack_sd_configs expose the flavor UUID, so the flavor-name filter in dgcm-exporter.yml
+# matches nothing; this job does not depend on it.
+#
+# Required variable (never commit a value): afterglow_monitoring_sd_token in /etc/kolla/config/afterglow/secrets.yml,
+# identical to [monitoring] sd_token in /etc/kolla/config/afterglow/backend/afterglow.conf.
+scrape_configs:
+  - job_name: "dcgm-exporter-afterglow-sd"
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    metrics_path: "/metrics"
+    scheme: "http"
+
+    http_sd_configs:
+      - url: "http://{{ kolla_internal_vip_address }}:{{ afterglow_backend_port }}/api/v1/sd/prometheus/targets"
+        refresh_interval: 60s
+        authorization:
+          type: Bearer
+          credentials: "{{ afterglow_monitoring_sd_token }}"
+
+    relabel_configs:
+      # The endpoint also lists node_exporter and other groups; keep only the DCGM exporter groups.
+      - source_labels: [job]
+        regex: "dcgm_exporter"
+        action: keep
+      - target_label: service
+        replacement: dcgm-exporter
