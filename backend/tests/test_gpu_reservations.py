@@ -1,8 +1,9 @@
 """GPU reservation scope, capacity overlap, and credential boundaries."""
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -14,7 +15,7 @@ from app.api.compute.gpu_reservations import router
 from app.api.deps import get_os_conn, get_os_conn_write, get_token_info, require_project_write
 from app.main import creation_validation_exception_handler
 from app.models.gpu_reservations import CreateGpuReservationRequest, GpuReservationInstanceRequest
-from app.services import gpu_reservations
+from app.services import gpu_access, gpu_reservations
 
 PROJECT = "project-1"
 DOMAIN = "domain-1"
@@ -45,6 +46,7 @@ def _reservation(*, project_id=PROJECT, user_id=USER, status="scheduled", starts
         access_user="research-user",
         ssh_public_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPrivateKeyMaterialForTestsOnly00",
         floating_ip="203.0.113.10",
+        fixed_ip=None,
         note=None,
     )
 
@@ -314,3 +316,34 @@ async def test_unknown_instance_create_outcome_is_recorded_without_replay(monkey
     transition.assert_awaited_once()
     assert transition.await_args.args == (reservation_id, {"provisioning"}, "unknown")
     assert transition.await_args.kwargs["error_code"] == "gpu_reservation_creation_outcome_unknown"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fixed_ip", ["10.0.0.5", None])
+async def test_on_demand_reservation_activates_even_if_fixed_ip_lookup_fails(monkeypatch, fixed_ip):
+    row = _reservation(status="starting")
+    row.instance_id = "instance-private"
+    row.floating_ip = None
+    ports = Mock(return_value=[SimpleNamespace(fixed_ips=[{"ip_address": fixed_ip}])])
+    if fixed_ip is None:
+        ports.side_effect = ConnectionError("Neutron unavailable")
+
+    @asynccontextmanager
+    async def connection(project_id):
+        yield SimpleNamespace(network=SimpleNamespace(ports=ports), _afterglow_project_id=project_id)
+
+    server = SimpleNamespace(
+        status="ACTIVE", project_id=PROJECT, metadata={"afterglow_gpu_reservation_id": row.reservation_id}
+    )
+    monkeypatch.setattr(gpu_reservations, "_reservation_connection", connection)
+    monkeypatch.setattr(gpu_reservations.nova, "get_server", lambda *_: server)
+    monkeypatch.setattr(gpu_access, "ensure_floating_ip", AsyncMock(return_value="203.0.113.10"))
+    transition = AsyncMock()
+    monkeypatch.setattr(gpu_reservations, "_transition", transition)
+
+    await gpu_reservations._reconcile_instance(row, NOW)
+
+    ports.assert_called_once_with(device_id=row.instance_id)
+    transition.assert_awaited_once_with(
+        row.reservation_id, {"starting"}, "active", now=NOW, floating_ip="203.0.113.10", fixed_ip=fixed_ip
+    )

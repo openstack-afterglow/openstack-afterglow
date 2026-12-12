@@ -242,7 +242,7 @@ async def test_gpu_password_uses_native_windows_delivery_or_linux_bootstrap(
         if custom:
             assert custom in parts
             password_cloud.history.assert_awaited_once_with(user_id="test-user-123", content=custom)
-        assert any("install_gpu_monitoring.sh" in part for part in parts)
+        assert any("install-gpu-monitoring.sh" in part for part in parts)
         assert body["adminPass"] == PASSWORD
         assert "config_drive" not in body
     assert_password_not_exposed(response, password_cloud, caplog)

@@ -8,7 +8,7 @@ import subprocess
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import asyncssh
@@ -99,6 +99,7 @@ async def _seed_resident(
     status="ready",
     instance_id="srv-a",
     floating_ip="203.0.113.7",
+    fixed_ip=None,
     trust_id="trust-a",
     domain_id=DOMAIN,
     management="managed",
@@ -118,6 +119,7 @@ async def _seed_resident(
         status=status,
         instance_id=instance_id,
         floating_ip=floating_ip,
+        fixed_ip=fixed_ip,
         management=management,
         ssh_user=gpu_resident_ssh.management_account(domain_id),
         ssh_host_key=ssh_host_key,
@@ -207,13 +209,23 @@ def vm(monkeypatch):
     """One reachable VM; tests describe its server record through ``vm.server``."""
     compute = FakeCompute()
     state = SimpleNamespace(compute=compute, server=None, started=[], opened=0)
+    state.ports = Mock(
+        return_value=[
+            SimpleNamespace(
+                fixed_ips=[{"ip_address": "2001:db8::a"}, {"ip_address": "10.0.0.7"}, {"ip_address": "10.0.0.8"}]
+            ),
+            SimpleNamespace(fixed_ips=[{"ip_address": "10.0.0.9"}]),
+        ]
+    )
 
     @asynccontextmanager
     async def connection(row):
         if not row.trust_id:
             raise gpu_resident.ResidentDelegationMissing
         state.opened += 1
-        yield SimpleNamespace(compute=compute, _afterglow_project_id=row.project_id)
+        yield SimpleNamespace(
+            compute=compute, network=SimpleNamespace(ports=state.ports), _afterglow_project_id=row.project_id
+        )
 
     monkeypatch.setattr(gpu_resident, "_resident_connection", connection)
     monkeypatch.setattr(gpu_resident.nova, "get_server", lambda conn, server_id: state.server)
@@ -484,11 +496,13 @@ async def test_mode_switch_is_blocked_while_the_other_mode_has_open_work(store):
 
 async def test_each_resident_vm_is_an_exclusive_lane_and_users_get_distinct_accounts(store):
     await _seed_mode(store)
-    lane_a, lane_b = await _seed_resident(store, name="lane-a"), await _seed_resident(store, name="lane-b")
+    lane_a = await _seed_resident(store, name="lane-a", fixed_ip="10.0.0.7")
+    lane_b = await _seed_resident(store, name="lane-b")
     start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
     first = await gpu_resident.create_resident_reservation(object(), TOKEN, _request(lane_a.resident_id, start=start))
     assert first["mode"] == "resident" and first["status"] == "scheduled"
     assert first["access"]["command"] == f"ssh {first['access']['user']}@203.0.113.7"
+    assert first["access"]["internal_ip"] == "10.0.0.7"
     assert re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", first["access"]["user"]) and first["access"]["user"] != "alice.kim"
 
     with pytest.raises(HTTPException) as taken:
@@ -518,7 +532,7 @@ async def test_resident_reservations_require_resident_mode_and_existing_lane(sto
 
 
 async def test_grant_pushes_only_the_booking_key_and_correct_user(store, vm):
-    lane = await _pin_vm(await _seed_resident(store), vm)
+    lane = await _pin_vm(await _seed_resident(store, fixed_ip="10.0.0.7"), vm)
     now = datetime.now(UTC)
     row = await _reservation_row(
         store, lane, status="scheduled", start=now - timedelta(minutes=1), end=now + timedelta(hours=2)
@@ -538,6 +552,7 @@ async def test_grant_pushes_only_the_booking_key_and_correct_user(store, vm):
     assert not vm.compute.calls
     stored = await base._read_reservation(row.reservation_id)
     assert (stored.status, stored.instance_id, stored.floating_ip) == ("active", "srv-a", "203.0.113.7")
+    assert base._access_dto(stored)["internal_ip"] == "10.0.0.7"
 
 
 async def test_grant_waits_for_a_ready_vm_without_touching_it(store, vm):
@@ -652,11 +667,26 @@ async def test_resident_vm_is_kept_running_but_never_replaced(store, vm, native,
     await gpu_resident._maintain_resident(lane, datetime.now(UTC))
     stored = await gpu_resident._read_resident(lane.resident_id)
     assert stored.status == expected_status
+    assert stored.fixed_ip == ("10.0.0.7" if native == "ACTIVE" else None)
     assert vm.started == starts
+    if native == "ACTIVE":
+        vm.ports.assert_called_once_with(device_id="srv-a")
+
+
+async def test_fixed_ip_lookup_failure_does_not_block_resident_readiness(store, vm):
+    lane = await _seed_resident(store, status="starting")
+    vm.server = _server(lane)
+    vm.ports.side_effect = ConnectionError("Neutron unavailable")
+    await gpu_resident_ssh.ensure_management_key(lane.domain_id)
+
+    await gpu_resident._maintain_resident(lane, NOW)
+
+    stored = await gpu_resident._read_resident(lane.resident_id)
+    assert (stored.status, stored.floating_ip, stored.fixed_ip) == ("ready", "203.0.113.7", None)
 
 
 async def test_missing_resident_vm_is_reported_not_recreated(store, vm, monkeypatch):
-    lane = await _seed_resident(store, status="ready")
+    lane = await _seed_resident(store, status="ready", fixed_ip="10.0.0.7")
 
     def gone(conn, server_id):
         raise ResourceNotFound("server gone")
@@ -665,6 +695,7 @@ async def test_missing_resident_vm_is_reported_not_recreated(store, vm, monkeypa
     await gpu_resident._maintain_resident(lane, datetime.now(UTC))
     stored = await gpu_resident._read_resident(lane.resident_id)
     assert (stored.status, stored.last_error_code) == ("error", "gpu_resident_instance_missing")
+    assert stored.floating_ip is None and stored.fixed_ip is None
 
 
 async def test_transient_nova_failure_keeps_resident_state(store, vm, monkeypatch):
@@ -779,7 +810,7 @@ async def test_link_uses_trust_and_embedded_flavor_and_never_mutates_nova(store,
     resolve.return_value = "203.0.113.8"
     await gpu_resident.resident_tick(now=NOW)
     lane = await gpu_resident._read_resident(resident_id)
-    assert (lane.status, lane.floating_ip) == ("ready", "203.0.113.8")
+    assert (lane.status, lane.floating_ip, lane.fixed_ip) == ("ready", "203.0.113.8", "10.0.0.7")
     await gpu_resident.remove_resident(TOKEN, resident_id)
     opened = registry.opened
     await gpu_resident.resident_tick(now=NOW)
@@ -838,14 +869,22 @@ def test_ssh_command_is_visible_only_to_the_reservation_owner():
         revision="b" * 32,
         access_user="alice",
         floating_ip="203.0.113.7",
+        fixed_ip="10.0.0.7",
         note=None,
     )
     owner = base._dto(row, project_id=PROJECT, user_id=USER, now=now)
-    assert owner["access"] == {"user": "alice", "host": "203.0.113.7", "command": "ssh alice@203.0.113.7"}
+    assert owner["access"] == {
+        "user": "alice",
+        "host": "203.0.113.7",
+        "internal_ip": "10.0.0.7",
+        "command": "ssh alice@203.0.113.7",
+    }
     colleague = base._dto(row, project_id=PROJECT, user_id="user-2", now=now)
     stranger = base._dto(row, project_id="project-2", user_id="user-3", now=now)
     assert colleague["access"] is None and stranger["access"] is None
-    assert json.dumps(stranger).count("203.0.113.7") == 0
+    for projected in (colleague, stranger):
+        assert "10.0.0.7" not in json.dumps(projected)
+    assert "203.0.113.7" not in json.dumps(stranger)
 
 
 # --- HTTP wiring --------------------------------------------------------------

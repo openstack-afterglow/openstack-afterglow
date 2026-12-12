@@ -87,6 +87,8 @@ COPY --chown=appuser:appuser backend/tofu/ ./tofu/
 COPY --chown=appuser:appuser backend/scripts/ ./scripts/
 COPY --chown=appuser:appuser backend/migrations/ ./migrations/
 COPY --chown=appuser:appuser backend/app/ ./app/
+# GPU guest cloud-init embeds the canonical installer served by the frontend
+COPY --chown=appuser:appuser frontend/static/install-gpu-monitoring.sh ./app/data/install-gpu-monitoring.sh
 
 USER appuser
 # 소스 변경 시에는 앱 bytecode만 다시 생성한다.
@@ -104,6 +106,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN adduser --disabled-password --gecos "" appuser \
     && chown -R appuser:appuser /app
 COPY --chown=appuser:appuser backend/app/ ./app/
+COPY --chown=appuser:appuser frontend/static/install-gpu-monitoring.sh ./app/data/install-gpu-monitoring.sh
 USER appuser
 ENV PATH="/app/.venv/bin:$PATH"
 # named volume 캐시가 오래된 .venv를 갖고 있어도 의존성 자동 동기화
@@ -152,6 +155,7 @@ COPY --from=worker-builder --chown=appuser:appuser /app/.venv /app/.venv
 
 COPY --chown=appuser:appuser backend/pyproject.toml backend/uv.lock ./
 COPY --chown=appuser:appuser backend/app/ ./app/
+COPY --chown=appuser:appuser frontend/static/install-gpu-monitoring.sh ./app/data/install-gpu-monitoring.sh
 # tofu/ 디렉토리는 API 전용 (OpenTofu CLI 연동) — 워커에 불필요하여 제외
 
 USER appuser

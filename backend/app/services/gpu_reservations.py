@@ -190,6 +190,7 @@ def _access_dto(row: GpuReservation) -> dict[str, Any] | None:
     return {
         "user": row.access_user,
         "host": row.floating_ip,
+        "internal_ip": row.fixed_ip,
         "command": gpu_access.ssh_command(row.access_user, row.floating_ip),
     }
 
@@ -757,6 +758,7 @@ async def _transition(
     released: bool = False,
     ends_at: datetime | None = None,
     floating_ip: str | None = None,
+    fixed_ip: str | None = None,
 ) -> GpuReservation | None:
     async with _storage() as session:
         row = (
@@ -772,6 +774,7 @@ async def _transition(
             row.instance_id = instance_id
         if floating_ip is not None:
             row.floating_ip = floating_ip
+            row.fixed_ip = fixed_ip
         if released:
             row.resource_released_at = _db_time(now)
         if ends_at is not None:
@@ -1002,6 +1005,7 @@ async def _reconcile_instance(row: GpuReservation, now: datetime) -> None:
                 else:
                     stable = {"ACTIVE", "SHUTOFF", "SHELVED"}
                     floating_ip = row.floating_ip
+                    fixed_ip = row.fixed_ip
                     if native_status == "ACTIVE" and not floating_ip:
                         try:
                             floating_ip = await gpu_access.ensure_floating_ip(conn, row.instance_id)
@@ -1019,12 +1023,15 @@ async def _reconcile_instance(row: GpuReservation, now: datetime) -> None:
                                 error_code="gpu_reservation_floating_ip_unavailable",
                             )
                             return
+                    if native_status == "ACTIVE" and fixed_ip is None:
+                        fixed_ip = await gpu_access.fixed_ipv4(conn, row.instance_id)
                     await _transition(
                         row.reservation_id,
                         {row.status},
                         "active" if native_status in stable else "starting",
                         now=now,
                         floating_ip=floating_ip,
+                        fixed_ip=fixed_ip,
                     )
                 return
             matches = await _find_reserved_servers(conn, row.reservation_id)

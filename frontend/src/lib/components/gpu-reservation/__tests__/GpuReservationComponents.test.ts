@@ -521,6 +521,16 @@ describe('GpuAccessPanel', () => {
 		await waitFor(() => expect(screen.getByRole('status').textContent).toContain(t('access.copied')));
 	});
 
+	it.each([
+		{ internalIp: '10.0.0.7', expected: '10.0.0.7' },
+		{ internalIp: null, expected: t('access.notReported') },
+	])('shows the NIC address or its fallback ($internalIp)', ({ internalIp, expected }) => {
+		const booking = reservation();
+		booking.access = { ...booking.access!, internal_ip: internalIp };
+		render(GpuAccessPanel, { props: { reservation: booking, statusLabel: label, embedded: true } });
+		expect(screen.getByText(t('access.internalIp')).nextElementSibling?.textContent?.trim()).toBe(expected);
+	});
+
 	it('tells the owner to copy by hand when the clipboard is refused', async () => {
 		writeText.mockRejectedValue(new Error('denied'));
 		render(GpuAccessPanel, { props: { reservation: reservation(), statusLabel: label } });

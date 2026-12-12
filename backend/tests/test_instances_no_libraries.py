@@ -260,7 +260,7 @@ async def test_sse_gpu_only_generates_gpu_userdata_without_layer_state(client, m
     mock_generate.assert_called_once()
     create_kwargs = mock_create_server.call_args.kwargs
     rendered = base64.b64decode(create_kwargs["userdata"]).decode()
-    assert "datacenter-gpu-manager-exporter" in rendered
+    assert "/opt/afterglow/install-gpu-monitoring.sh" in rendered
     assert "/opt/union/overlay_setup.sh" not in rendered
     assert not any(key.startswith("union_") for key in create_kwargs["metadata"])
 

@@ -7,6 +7,29 @@
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-13 (UTC)
+
+### Added
+
+- GPU 인스턴스: 생성할 때 Afterglow가 정식 GPU 설치기(`install-gpu-monitoring.sh`)를 함께 넣어 실행합니다. 동작하는 NVIDIA 드라이버가 없으면 Ubuntu 권장 드라이버를 설치하고(필요하면 재부팅 후 이어서 진행), DCGM 4 exporter를 설치한 뒤 Afterglow 모니터링에 인스턴스를 등록합니다. 설치 로그는 VM의 `/var/log/afterglow-gpu-install.log`입니다.
+- GPU instances: new GPU VMs now run the canonical GPU installer (`install-gpu-monitoring.sh`) at creation. It installs the Ubuntu-recommended NVIDIA driver when no working driver exists (rebooting and resuming when needed), installs the DCGM 4 exporter and registers the instance with Afterglow monitoring. The log is `/var/log/afterglow-gpu-install.log` in the VM.
+- GPU 예약: 예약 상세의 접속 정보에 인스턴스의 내부 IP(NIC 고정 IP)를 표시합니다.
+- GPU reservations: the booking access details show the instance's internal (NIC fixed) IP.
+
+### Fixed
+
+- GPU 인스턴스: 이전 cloud-init이 DCGM 3 패키지를 설치하려다 DCGM 4가 들어 있는 이미지에서 실패하던 문제를 고쳤습니다.
+- GPU instances: the previous cloud-init tried to install DCGM 3 packages and failed on images that already ship DCGM 4.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
+### DB
+
+- Afterglow migration `119_gpu_fixed_ip`(추가형: `gpu_reservations.fixed_ip`, `gpu_resident_instances.fixed_ip`). / Additive migration `119_gpu_fixed_ip`.
+
 ## [1.41.0] - 2026-12-12 (UTC)
 
 ### Added

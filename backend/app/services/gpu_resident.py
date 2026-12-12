@@ -507,6 +507,7 @@ async def create_resident_reservation(
             ssh_public_key=public_key,
             note=request.note,
             floating_ip=resident.floating_ip,
+            fixed_ip=resident.fixed_ip,
             revision=secrets.token_hex(16),
             created_at=base._db_time(now),
             updated_at=base._db_time(now),
@@ -647,6 +648,7 @@ async def _set_resident(
     error_code: str | None = None,
     instance_id: str | None = None,
     floating_ip: str | None = None,
+    fixed_ip: str | None = None,
     clear_address: bool = False,
     ssh_host_key: str | None = None,
 ) -> GpuResidentInstance | None:
@@ -665,7 +667,11 @@ async def _set_resident(
             row.status == status
             and row.last_error_code == error_code
             and instance_id in (None, row.instance_id)
-            and (row.floating_ip is None if clear_address else floating_ip in (None, row.floating_ip))
+            and (
+                (row.floating_ip, row.fixed_ip) == (None, None)
+                if clear_address
+                else floating_ip is None or (floating_ip, fixed_ip) == (row.floating_ip, row.fixed_ip)
+            )
             and ssh_host_key in (None, row.ssh_host_key)
         ):
             return row  # Steady state: do not rewrite the row every worker tick.
@@ -673,8 +679,11 @@ async def _set_resident(
         row.last_error_code = error_code
         if instance_id is not None:
             row.instance_id = instance_id
-        if floating_ip is not None or clear_address:
+        if clear_address:
+            row.floating_ip = row.fixed_ip = None
+        elif floating_ip is not None:
             row.floating_ip = floating_ip
+            row.fixed_ip = fixed_ip
         if ssh_host_key is not None:
             row.ssh_host_key = ssh_host_key
         row.updated_at = base._db_time(now)
@@ -910,15 +919,30 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                     row.resident_id, {row.status}, "starting", now=now, error_code=code, clear_address=True
                 )
                 return
+            fixed_ip = row.fixed_ip if address == row.floating_ip else None
+            if fixed_ip is None:
+                fixed_ip = await gpu_access.fixed_ipv4(conn, row.instance_id)
             try:
                 host_key = await gpu_resident_ssh.probe(row, address)
             except gpu_resident_ssh.ManagementSshError as exc:
                 await _set_resident(
-                    row.resident_id, {row.status}, "starting", now=now, floating_ip=address, error_code=str(exc)
+                    row.resident_id,
+                    {row.status},
+                    "starting",
+                    now=now,
+                    floating_ip=address,
+                    fixed_ip=fixed_ip,
+                    error_code=str(exc),
                 )
                 return
             await _set_resident(
-                row.resident_id, {row.status}, "ready", now=now, floating_ip=address, ssh_host_key=host_key
+                row.resident_id,
+                {row.status},
+                "ready",
+                now=now,
+                floating_ip=address,
+                fixed_ip=fixed_ip,
+                ssh_host_key=host_key,
             )
         else:
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
@@ -1127,6 +1151,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         now=now,
         instance_id=resident.instance_id,
         floating_ip=resident.floating_ip,
+        fixed_ip=resident.fixed_ip,
     )
 
 
