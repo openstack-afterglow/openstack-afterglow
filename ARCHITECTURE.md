@@ -800,6 +800,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 `services/nova.py`의 flavor 목록·가시성(`list_flavors`·`list_catalog_flavors`·`project_flavor_visibility`)은 per-flavor ACL 검사가 필요 없는 연결(프로젝트 목록이 아니거나 `_requires_flavor_access_check`가 False)에서 `GET /flavors/detail?is_public=None`을 microversion 2.61로 plain JSON으로 읽는다(`_native_flavor_rows`). SDK `Flavor` Resource를 flavor당 만들면 약 300개 목록에 CPU ~450 ms를 GIL을 잡은 채 쓰기 때문이다(실측 508 → 14 ms, 429 → 10 ms; SDK 경로와 결과 동일). 응답이 200·`flavors` list·문자열 `id`가 아니거나, `flavors_links`에 `rel=next`가 있어 Nova가 `max_limit`에서 목록을 잘랐거나(SDK만 다음 페이지를 따라간다), 행에 필드가 없으면 SDK 경로로 되돌아가며, ACL 검사 연결은 항상 SDK 경로와 per-flavor `get_flavor_access`를 쓴다. 가시성은 캐시하지 않고 매 요청 새로 읽는다(회수된 grant를 stale로 내보내지 않음).
 
+`flavor_eligibility.evaluate_project_flavors`는 호스트 capacity 평가(`project_capacity`)를 pool snapshot·quota·GPU 상태 읽기와 입력이 독립이므로 `asyncio.create_task`로 먼저 시작해 겹쳐 실행하고 마지막에 결과를 기다린다(composer evaluation 약 0.8 s 단축). 어떤 이유로든 평가가 끝나기 전에 빠져나가면 `finally`가 아직 끝나지 않은 capacity task를 취소한다. capacity 실패·기본 zone 해석 실패는 이전처럼 예외 없이 `host_capacity_unavailable`/`default_compute_zone_unavailable`로 flavor를 막는다.
+
 `gpu_quota_requests`는 같은 도메인 manager의 프로젝트별 GPU 추가 요청과 관리자 검토 이력만 저장하며 quota 권위가 아니다. 요청 당시 exact project·승인 primary resource class와 기존 유효 상한을 확인하고 추가량과 절대 목표를 동결한다. 관리자는 기존 domain pool/project cap 화면에서 수동 조정하며, `fulfilled`는 fresh 활성 pool·같은 enabled project·같은 승인 profile 및 도메인과 프로젝트의 실제 상한이 목표 이상임을 확인한 뒤에만 기록한다. `rejected`도 quota를 변경하지 않는다. 그래프 lease·현재 권위 재검사·조건부 pending 전이로 경쟁을 방지하고, 저장 결과가 불명이면 새 목록을 확인하며 자동 재전송하지 않는다. 요청은 예약이나 실제 GPU 가용량 보장이 아니다. 저장소 장애는 빈 목록이 아니라 오류다.
 
 ### 도메인 GPU 예약과 예약 기반 인스턴스
@@ -1599,7 +1601,7 @@ Default network의 confirmed absence는 HTTP200 `{"network_id":null}`로 표현�
 
 Public은 ACL 없이, private만 exact target-project native access를 추가 확인한다. 관리자 catalog를 target visibility로 취급하지 않고 metadata cache hit도 fresh access로 제한한다. 자동 관리 ACL은 모델별 domain allocation과 complete enabled project directory로 동기화한다. Pool admission은 native CPU/RAM quota와 승인된 exact PCI GPU 정책을 함께 검사하고 미지원/불명 자원은 차단한다. Legacy GPU ledger는 metadata 없는 domain에만 적용한다. Managed capacity/accounting은 fresh 승인 alias/primary/companion map을 사용하고 builtin 이름 추측으로 fallback하지 않는다. ID-only SDK Flavor의 실제 specs도 fresh 읽어 false CPU/zero usage를 만들지 않는다.
 
-FastAPI-free [`flavor_capacity.evaluate_flavor_capacities`](backend/app/services/flavor_capacity.py)는 프로세스 단위 운영자 세션을 재사용하고 snapshot 수준 실패 때 폐기한다. Nova hypervisor UUID→compute service UUID/host→AZ/aggregate를 검증하여 up/enabled/not-forced-down 호스트만 허용한다. Placement allocation candidates는 flavor shape(CPU class·명시 resources·trait·PCI 장치당 numbered group)마다 CPU/RAM 1 단위로 한 번 조회한다. 각 flavor의 실제 CPU/RAM은 같은 응답의 `provider_summaries`와 공급자 inventory `max_unit`으로 **같은 candidate root**에 맞춘다. 이 방식은 Nova가 VCPU/PCPU/MEMORY_MB에 보고하는 `min_unit`·`step_size` 1을 전제한다. 보고 값은 `min(capacity−used, max_unit)`인 VM 하나의 한도다. 예를 들어 VCPU total 24·ratio 2.0 호스트는 VM들에 48까지 할당하지만 VM 하나는 24까지만 받는다. 다른 호스트의 GPU와 CPU/RAM 또는 서로 다른 호스트의 CPU·RAM 최대값을 합산하지 않는다. 응답은 host/provider/타 프로젝트·VM 식별자를 노출하지 않는다.
+FastAPI-free [`flavor_capacity.evaluate_flavor_capacities`](backend/app/services/flavor_capacity.py)는 프로세스 단위 운영자 세션을 재사용하고 snapshot 수준 실패 때 폐기한다. Nova hypervisor UUID→compute service UUID/host→AZ/aggregate를 검증하여 up/enabled/not-forced-down 호스트만 허용한다. Placement allocation candidates는 flavor shape(CPU class·명시 resources·trait·PCI 장치당 numbered group)마다 CPU/RAM 1 단위로 한 번 조회한다. 각 flavor의 실제 CPU/RAM은 같은 응답의 `provider_summaries`와 공급자 inventory `max_unit`으로 **같은 candidate root**에 맞춘다. 이 방식은 Nova가 VCPU/PCPU/MEMORY_MB에 보고하는 `min_unit`·`step_size` 1을 전제한다. 보고 값은 `min(capacity−used, max_unit)`인 VM 하나의 한도다. 예를 들어 VCPU total 24·ratio 2.0 호스트는 VM들에 48까지 할당하지만 VM 하나는 24까지만 받는다. 다른 호스트의 GPU와 CPU/RAM 또는 서로 다른 호스트의 CPU·RAM 최대값을 합산하지 않는다. 응답은 host/provider/타 프로젝트·VM 식별자를 노출하지 않는다. `_project`는 서로 다른 demand shape가 둘 이상이면 `_prefetch`가 shape별 `allocation_candidates`와 적격 root의 CPU/RAM supplier inventories를 최대 8개 스레드로 동시에 읽어 스냅샷에 채운다(Placement 14회 질의 1,060 ms → 162 ms). 판정 루프는 그대로 순차 권위이며, 실패한 shape는 첫 사용 flavor에서 원래 예외로 다시 발생하고 이후 flavor는 캐시된 실패를 쓴다. inventory 사전 읽기는 best effort로 실패를 캐시하지 않아 판정이 같은 읽기를 다시 한다. shape가 하나뿐인 단일 flavor admission은 기존 순차 경로를 유지한다.
 
 Aggregate metadata는 Nova와 같이 쉼표로 나누고 공백을 제거한 후보 값으로 비교한다. PCI alias의 장치 수는 list 확장 전에 남은 numbered-group 한도(총 16)를 검사하여 과도한 요청을 `unavailable`로 판정한다. 큰 count로 카탈로그 처리나 메모리 할당을 먼저 수행하지 않는다.
 
@@ -2504,9 +2506,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4f210882b9210523a2b77d34b111c38bc3edc5cac0f27521cc8be76ea166c007",
-  "reviewed_at": "2026-12-13T13:43:19Z",
-  "summary": "1.44.1 flavors 롤아웃 증거 기록"
+  "source_sha256": "b0b346d7415542e7c33f6982b22a1a8253506f98ef6c10bfc7db879d77cfe78f",
+  "reviewed_at": "2026-12-13T13:56:04Z",
+  "summary": "1.44.2 용량 평가 Placement 병렬 읽기와 pool/quota 겹침 문서화"
 }
 ```
 <!-- architecture-review:end -->

@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.44.2] - 2026-12-13 (UTC)
+
+### Fixed
+
+- `/api/v1/flavors/composer-options`가 4.7~5.2초 걸리던 문제를 줄임: 호스트 capacity 평가가 flavor shape별 Placement `allocation_candidates`(14회)와 provider inventories를 순차로 읽던 것을 최대 8개 스레드로 동시에 읽고(14회 질의 1,060 ms → 162 ms), pool snapshot·quota 읽기와 겹쳐 실행합니다. 판정 로직과 결과는 같고, 실패한 shape는 첫 flavor에서 같은 원인으로 보고되며 단일 flavor 생성 검사는 기존 순차 경로를 유지합니다. 컨테이너 재현에서 평가 시간 약 3.0초 → 약 1.0초. DB 영향 없음.
+
+### Fixed (English)
+
+- `/api/v1/flavors/composer-options` took 4.7-5.2 s. Host-capacity evaluation read each flavor shape's Placement `allocation_candidates` (14 calls) and the provider inventories one after another; it now reads them with up to 8 threads (14 queries: 1,060 ms -> 162 ms) and overlaps that with the pool snapshot and quota reads. Verdicts and results are unchanged; a failed shape is still reported by its first flavor with the same cause, and a single-flavor create check keeps the serial path. About 3.0 s -> 1.0 s per evaluation in a container reproduction. No database impact.
+
 ### Changed
 
 - Palimpsest는 별도 서비스 role 없이 프로젝트의 표준 role(`reader`·`member`·`manager`)만으로 사용합니다. 프로젝트 멤버로 추가하면 패키지·Hub·빌드 및 실행을 쓸 수 있고, 안내 문서의 옛 `palimpsest_*` role 설명을 정리했습니다.
