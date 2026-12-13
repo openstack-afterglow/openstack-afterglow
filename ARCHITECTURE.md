@@ -2507,8 +2507,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "b0b346d7415542e7c33f6982b22a1a8253506f98ef6c10bfc7db879d77cfe78f",
-  "reviewed_at": "2026-12-13T14:12:23Z",
-  "summary": "Archive palimpsest-hub-build-run, palimpsest-member-role-access and release-afterglow-1-43-3 with DMS Lab live evidence"
+  "reviewed_at": "2026-12-13T15:14:15Z",
+  "summary": "1.44.2 롤아웃 증거 기록"
 }
 ```
 <!-- architecture-review:end -->
