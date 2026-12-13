@@ -2470,9 +2470,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6f07a2a985c1d2baef22dced832849141e9ffaa6fcab6ea6d316151d4ed4af9f",
-  "reviewed_at": "2026-12-13T09:58:04Z",
-  "summary": "host_health 파싱 필터링과 단일 파싱 스레드로 event loop 정지 해소, VIP 보유 노드 ProxySQL 재시작 교훈"
+  "source_sha256": "4983bacb73930dac5f3c59eabd609d7d74bc163438aef8e31281d10e9c434bc5",
+  "reviewed_at": "2026-12-13T09:58:14Z",
+  "summary": "1.42.4: host_health 파싱 필터링과 단일 파싱 스레드로 worker event loop 정지 해소"
 }
 ```
 <!-- architecture-review:end -->

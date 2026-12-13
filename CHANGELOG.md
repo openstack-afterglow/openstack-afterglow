@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.42.4] - 2026-12-13 (UTC)
+
 ### Fixed
 
 - 호스트 상태 수집: 10초마다 모든 node exporter 본문을 동시에 순수 Python으로 파싱해 수집 lease를 가진 백엔드 worker의 이벤트 루프가 약 1초씩 멈추던 문제를 수정했습니다. 읽는 시계열만 파싱하고 파싱은 한 번에 하나씩 실행해 본문당 56ms→10ms, 32개 호스트 기준 루프 지연 2,355ms→10ms로 줄었습니다. 이 정지로 같은 worker의 `/api/v1/monitoring/traffic/events`가 503을 반환하던 문제도 함께 해소됩니다.
