@@ -7,13 +7,15 @@
 
 ## [Unreleased]
 
+## [1.44.1] - 2026-12-13 (UTC)
+
 ### Fixed
 
-- `/api/v1/flavors`·`/flavors/composer-options`·`/flavors/compositions`가 3~9초 걸리고 워커를 붙잡던 문제를 줄임: flavor 목록·가시성 조회를 SDK Resource 대신 plain JSON으로 읽어 요청당 CPU ~450 ms를 ~10 ms로 낮추고(SDK 경로와 결과 동일, 응답이 비정상이거나 ACL 검사 연결이면 기존 SDK 경로), compute pool operator 읽기가 연결마다 Keystone password login(~340 ms)을 하지 않고 공유 service token을 쓰게 함(composer evaluation 5회 → 0회, 약 3.55초 → 2.97초). 거절된 공유 token(401)은 즉시 버림. DB 영향 없음.
+- `/api/v1/flavors`·`/flavors/composer-options`·`/flavors/compositions`가 3~9초 걸리고 워커를 붙잡던 문제를 줄임: flavor 목록·가시성 조회를 SDK Resource 대신 plain JSON으로 읽어 요청당 CPU ~450 ms를 ~10 ms로 낮추고(SDK 경로와 결과 동일, 응답이 비정상이거나 ACL 검사 연결이면 기존 SDK 경로), compute pool operator 읽기가 연결마다 Keystone password login(~340 ms)을 하지 않고 공유 service token을 쓰게 함(composer evaluation 5회 → 0회, 약 3.55초 → 2.97초). 거절된 공유 token(401)은 즉시 버림. Nova가 `max_limit`에서 목록을 잘라 `next` 링크를 주면 SDK 경로로 되돌아가 누락이 없음. DB 영향 없음. 검증: 백엔드 unit 전체, contract, functional, 실데이터 295개 flavor 결과 동일성, c2 컨테이너 전후 측정.
 
 ### Fixed (English)
 
-- `/api/v1/flavors`, `/flavors/composer-options` and `/flavors/compositions` took 3–9 s and held a worker. Flavor listing and visibility now read plain JSON instead of building an SDK Resource per flavor (CPU per request ~450 ms → ~10 ms, identical results; an irregular response or an ACL-checked connection still uses the SDK path), and compute-pool operator reads reuse the shared service token instead of a ~340 ms Keystone password login per connection (composer evaluation 5 → 0 logins, about 3.55 s → 2.97 s). A rejected shared token (401) is dropped immediately. No database impact.
+- `/api/v1/flavors`, `/flavors/composer-options` and `/flavors/compositions` took 3–9 s and held a worker. Flavor listing and visibility now read plain JSON instead of building an SDK Resource per flavor (CPU per request ~450 ms → ~10 ms, identical results; an irregular response or an ACL-checked connection still uses the SDK path), and compute-pool operator reads reuse the shared service token instead of a ~340 ms Keystone password login per connection (composer evaluation 5 → 0 logins, about 3.55 s → 2.97 s). A rejected shared token (401) is dropped immediately. When Nova truncates the listing at `max_limit` and returns a `next` link, the SDK path takes over so no flavor is dropped. No database impact. Verified by the full backend unit run, contract and functional layers, result equality on 295 real flavors, and before/after measurements in the c2 container.
 
 ## [1.44.0] - 2026-12-13 (UTC)
 

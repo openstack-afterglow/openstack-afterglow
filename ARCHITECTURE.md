@@ -2502,9 +2502,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1c89b7e80ca2c3d1b9f09e2a48754291bae51977a71895698ce2a0b6db55c06b",
-  "reviewed_at": "2026-12-13T12:38:29Z",
-  "summary": "flavor 목록 raw JSON 경로와 compute pool 공유 service token 문서화"
+  "source_sha256": "b8898ed52b9326e93041cf5f4f00939e9a56a98cc5f407fb37f4fc027af1acc9",
+  "reviewed_at": "2026-12-13T13:06:05Z",
+  "summary": "1.44.1 flavors 목록 raw JSON 경로, 페이지네이션 폴백, operator 공유 token"
 }
 ```
 <!-- architecture-review:end -->
