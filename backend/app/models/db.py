@@ -722,6 +722,7 @@ class GpuReservation(Base):
     access_user: Mapped[str | None] = mapped_column(VARCHAR(32))
     ssh_public_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
     floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    fixed_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
     note: Mapped[str | None] = mapped_column(VARCHAR(120))
 
     __table_args__ = (
@@ -783,6 +784,7 @@ class GpuResidentInstance(Base):
     ssh_user: Mapped[str] = mapped_column(VARCHAR(32), nullable=False, default="ubuntu", server_default="ubuntu")
     ssh_host_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
     floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    fixed_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
     last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
     trust_id: Mapped[str | None] = mapped_column(VARCHAR(64))
     created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)

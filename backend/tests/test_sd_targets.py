@@ -11,7 +11,7 @@ _NODE_TARGET = {
         "instance_id": "vm-uuid-1",
         "project_id": "proj-1",
         "flavor": "m1.medium",
-        "gpu": "false",
+        "gpu_flavor": "false",
         "job": "node_exporter",
     },
 }
@@ -23,7 +23,7 @@ _GPU_NODE_TARGET = {
         "instance_id": "gpu-vm-uuid",
         "project_id": "proj-1",
         "flavor": "gpu.a100x1_80gb",
-        "gpu": "true",
+        "gpu_flavor": "true",
         "job": "node_exporter",
     },
 }
@@ -35,7 +35,7 @@ _GPU_DCGM_TARGET = {
         "instance_id": "gpu-vm-uuid",
         "project_id": "proj-1",
         "flavor": "gpu.a100x1_80gb",
-        "gpu": "true",
+        "gpu_flavor": "true",
         "job": "dcgm_exporter",
     },
 }
@@ -63,7 +63,7 @@ async def test_sd_targets_valid_token_returns_targets(client, mock_conn):
     assert data[0]["labels"]["instance"] == "vm-1"
     assert data[0]["labels"]["project_id"] == "proj-1"
     assert data[0]["labels"]["flavor"] == "m1.medium"
-    assert data[0]["labels"]["gpu"] == "false"
+    assert data[0]["labels"]["gpu_flavor"] == "false"
 
 
 @pytest.mark.asyncio
@@ -118,7 +118,7 @@ async def test_sd_targets_gpu_instance_produces_two_entries(client, mock_conn):
     assert targets_ports == {"9100", "9400"}
     for lbl in [g["labels"] for g in data]:
         assert lbl["instance_id"] == "gpu-vm-uuid"
-        assert lbl["gpu"] == "true"
+        assert lbl["gpu_flavor"] == "true"
 
 
 @pytest.mark.asyncio
@@ -200,7 +200,7 @@ def _vm_group(instance_id: str, ip: str, job: str = "node_exporter", port: int =
             "instance_id": instance_id,
             "project_id": "p",
             "flavor": "f",
-            "gpu": "false",
+            "gpu_flavor": "false",
             "job": job,
         },
     }
@@ -321,3 +321,25 @@ async def test_register_rejects_a_non_uuid_instance_id_before_any_lookup(client)
 
     assert resp.status_code == 422
     lookup.assert_not_called()
+
+
+def test_scrape_address_prefers_the_internal_ipv4_over_a_public_provider_address():
+    from app.api.common.sd_targets import _scrape_address
+
+    addresses = {
+        "public_provider": [{"OS-EXT-IPS:type": "fixed", "addr": "117.16.137.222"}],
+        "private_provider": [
+            {"OS-EXT-IPS:type": "fixed", "addr": "fd00::5"},
+            {"OS-EXT-IPS:type": "fixed", "addr": "172.30.101.13"},
+            {"OS-EXT-IPS:type": "floating", "addr": "10.9.9.9"},
+        ],
+    }
+    assert _scrape_address(addresses) == "172.30.101.13"
+
+
+def test_scrape_address_falls_back_to_a_public_ipv4_then_nothing():
+    from app.api.common.sd_targets import _scrape_address
+
+    assert _scrape_address({"public": [{"OS-EXT-IPS:type": "fixed", "addr": "117.16.137.233"}]}) == "117.16.137.233"
+    assert _scrape_address({"net": [{"OS-EXT-IPS:type": "floating", "addr": "117.16.137.9"}]}) == ""
+    assert _scrape_address(None) == ""

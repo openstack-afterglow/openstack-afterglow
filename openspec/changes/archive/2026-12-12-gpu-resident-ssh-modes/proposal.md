@@ -1,4 +1,4 @@
-# GPU resident SSH push and management modes (1.39.0)
+# GPU resident SSH push and management modes (1.41.0)
 
 ## Why
 

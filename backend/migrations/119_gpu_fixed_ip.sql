@@ -1,0 +1,2 @@
+ALTER TABLE gpu_reservations ADD COLUMN IF NOT EXISTS fixed_ip VARCHAR(64) NULL;
+ALTER TABLE gpu_resident_instances ADD COLUMN IF NOT EXISTS fixed_ip VARCHAR(64) NULL;

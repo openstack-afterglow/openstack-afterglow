@@ -1,17 +1,22 @@
 """GPU flavor 인스턴스의 cloud-init userdata 회귀 테스트.
 
-flavor.is_gpu=True 인 plain instance (libraries=[]) 생성 시
-NVIDIA 드라이버 + dcgm-exporter 설치 단계가 user-data 에 포함되는지 검증.
-
-이 테스트는 사용자 보고 (gpu.1080ti_8c_16g flavor 인스턴스에서 GPU 메트릭 부재)
-회귀 방지용 — 실제 미설치 원인이 cloud-init userdata 누락이 아님을 backend 단에서 보장.
+GPU 인스턴스는 생성 시 canonical 설치기(`frontend/static/install-gpu-monitoring.sh`)를 그대로 받아
+무인 모드로 실행한다. 설치기는 동작하는 NVIDIA 드라이버가 없으면 설치하고(필요 시 재부팅 후 재개),
+DCGM 4 exporter를 설치한 뒤 Afterglow service discovery에 인스턴스를 보고한다.
 """
 
 import base64
+import gzip
+import shlex
+from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from app.services import cloudinit
+
+_CANONICAL = Path(__file__).resolve().parents[2] / "frontend" / "static" / "install-gpu-monitoring.sh"
 
 
 def _generate(gpu_available: bool) -> str:
@@ -27,36 +32,58 @@ def _generate(gpu_available: bool) -> str:
     return base64.b64decode(encoded).decode()
 
 
-def test_gpu_userdata_includes_install_script():
-    """gpu_available=True includes the packaged monitoring installer."""
-    yaml = _generate(gpu_available=True)
-    assert "/opt/afterglow/install_gpu_monitoring.sh" in yaml
-    assert "ubuntu-drivers autoinstall" in yaml, "NVIDIA 드라이버 자동 설치 스크립트 누락"
+def _installer_entry(document: dict) -> dict:
+    (entry,) = [item for item in document["write_files"] if item["path"] == cloudinit.GPU_INSTALLER_PATH]
+    return entry
 
 
-def test_gpu_userdata_runcmd_runs_packaged_services():
-    """GPU bootstrap runs its installer and enables NVIDIA's packaged services."""
-    rendered = _generate(gpu_available=True)
-    assert "/opt/afterglow/install_gpu_monitoring.sh" in rendered
-    assert "systemctl enable --now nvidia-dcgm.service" in rendered
-    assert "systemctl enable --now nvidia-dcgm-exporter.service" in rendered
+def _with_origin(monkeypatch, origin: str) -> None:
+    monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(frontend_base_url=origin))
 
 
-def test_gpu_userdata_uses_supported_dcgm_packages_without_custom_unit():
-    rendered = _generate(gpu_available=True)
-    assert "datacenter-gpu-manager" in rendered
-    assert "datacenter-gpu-manager-exporter" in rendered
-    assert "/etc/systemd/system/dcgm-exporter.service" not in rendered
-    assert "/usr/local/bin/dcgm-exporter" not in rendered
+def test_gpu_userdata_embeds_the_canonical_installer_byte_for_byte():
+    document = yaml.safe_load(_generate(gpu_available=True))
+    entry = _installer_entry(document)
+
+    assert entry["encoding"] == "gz+b64"
+    assert entry["permissions"] == "0750"
+    assert gzip.decompress(base64.b64decode(entry["content"])) == _CANONICAL.read_bytes()
+
+
+def test_gpu_userdata_runs_the_installer_unattended_with_reboot_and_registration(monkeypatch):
+    _with_origin(monkeypatch, "https://cloud.example.com/")
+    document = yaml.safe_load(_generate(gpu_available=True))
+    command = next(item for item in document["runcmd"] if cloudinit.GPU_INSTALLER_PATH in item)
+
+    argv = shlex.split(command)
+    assert argv[:2] == ["bash", cloudinit.GPU_INSTALLER_PATH]
+    assert {"--unattended", "--reboot", "--migrate-dcgm"} <= set(argv)
+    assert argv[argv.index("--afterglow-url") + 1] == "https://cloud.example.com"
+    assert argv[-2:] == [cloudinit.GPU_INSTALLER_LOG, "2>&1"]
+
+
+@pytest.mark.parametrize("origin", ["", "not a url", "https://cloud.example.com/path", "https://x.example\n- evil"])
+def test_gpu_userdata_omits_registration_without_a_plain_public_origin(monkeypatch, origin):
+    _with_origin(monkeypatch, origin)
+    document = yaml.safe_load(_generate(gpu_available=True))
+    command = next(item for item in document["runcmd"] if cloudinit.GPU_INSTALLER_PATH in item)
+
+    assert "--afterglow-url" not in command
+    assert len(document["runcmd"]) == 2  # daemon-reload + installer; nothing injected
+
+
+def test_gpu_userdata_fails_closed_when_the_installer_is_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(cloudinit, "_GPU_INSTALLER_PATHS", (tmp_path / "absent.sh",))
+    with pytest.raises(RuntimeError):
+        _generate(gpu_available=True)
 
 
 def test_non_gpu_userdata_omits_gpu_install():
     """gpu_available=False 시 NVIDIA / DCGM 설치 항목이 모두 부재."""
-    yaml = _generate(gpu_available=False)
-    assert "install_gpu_monitoring.sh" not in yaml
-    assert "ubuntu-drivers" not in yaml
-    assert "dcgm-exporter" not in yaml
-    assert "nvidia" not in yaml.lower()
+    rendered = _generate(gpu_available=False)
+    assert "install-gpu-monitoring.sh" not in rendered
+    assert "nvidia" not in rendered.lower()
+    assert "dcgm" not in rendered.lower()
 
 
 def test_gpu_only_userdata_omits_layer_environment():
@@ -67,18 +94,11 @@ def test_gpu_only_userdata_omits_layer_environment():
     assert "union-overlay.service" not in rendered
 
 
-# ---------------------------------------------------------------------------
-# Generated cloud-config contract for GPU-only instances
-# ---------------------------------------------------------------------------
-
-
 def test_gpu_only_userdata_is_structured_cloud_config():
     """The real renderer emits typed lists while retaining GPU bootstrap."""
-    rendered = _generate(gpu_available=True)
-    document = yaml.safe_load(rendered)
+    document = yaml.safe_load(_generate(gpu_available=True))
 
     assert document["packages"] == []
     assert isinstance(document["write_files"], list)
     assert isinstance(document["runcmd"], list)
-    assert any(entry.get("path") == "/opt/afterglow/install_gpu_monitoring.sh" for entry in document["write_files"])
-    assert "/opt/afterglow/install_gpu_monitoring.sh" in document["runcmd"]
+    assert _installer_entry(document)

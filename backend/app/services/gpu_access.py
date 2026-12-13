@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
+from ipaddress import IPv4Address
 from typing import Any
 
 from fastapi import HTTPException
 
 from app.services.work_dispatcher import run_native
+
+_logger = logging.getLogger(__name__)
 
 _USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _RESERVED_USERNAMES = frozenset(
@@ -141,6 +145,29 @@ def _linked_ssh_address_sync(conn, server_id: str) -> str | None:
 async def linked_ssh_address(conn, server_id: str) -> str | None:
     """Resolve an existing external address without modifying Neutron."""
     return await run_native(_linked_ssh_address_sync, conn, server_id)
+
+
+def _fixed_ipv4_sync(conn, server_id: str) -> str | None:
+    for port in conn.network.ports(device_id=server_id):
+        for item in port.fixed_ips or ():
+            address = item.get("ip_address")
+            if not address:
+                continue
+            try:
+                IPv4Address(address)
+            except ValueError:
+                continue
+            return address
+    return None
+
+
+async def fixed_ipv4(conn, server_id: str) -> str | None:
+    """Read the first fixed IPv4 in port order, without changing Neutron or blocking readiness on failure."""
+    try:
+        return await run_native(_fixed_ipv4_sync, conn, server_id)
+    except Exception:
+        _logger.warning("GPU instance fixed IPv4 unavailable (server=%s)", server_id, exc_info=True)
+        return None
 
 
 def _release_floating_ip_sync(conn, server_id: str, address: str) -> None:

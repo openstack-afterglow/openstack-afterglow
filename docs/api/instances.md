@@ -208,8 +208,8 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 
 - plain VM은 typed empty `packages`/`write_files`/`runcmd` cloud-config를 사용합니다. GPU-only와 `data_mounts`-only VM은 각 bootstrap만 유지하고 layer artifact 또는 `union_*` placeholder를 만들지 않습니다.
 - direct data mount lifecycle은 새 `afterglow_data_share_ids` metadata를 사용합니다. 기존 VM 정리를 위해 읽기 경로에서만 과거 `union_data_share_ids`를 fallback으로 허용합니다.
-- GPU VM은 `/opt/afterglow/install_gpu_monitoring.sh`가 NVIDIA CUDA repository의 `datacenter-gpu-manager`와 `datacenter-gpu-manager-exporter` 패키지를 설치하고 vendor `nvidia-dcgm`/`nvidia-dcgm-exporter` unit을 활성화합니다. repository architecture는 `amd64 → x86_64`, `arm64 → sbsa`만 허용하고 그 외에는 설치를 중단합니다.
-- Ubuntu 22.04/24.04 GPU 게스트는 Afterglow와 같은 origin의 `https://cloud.dmslab.re.kr/install-gpu-monitoring.sh`에서 설치기를 받을 수 있습니다. 정적 원본은 `frontend/static/install-gpu-monitoring.sh`이며 기존 cloud-init과 별개입니다. 스크립트는 GPU 모델, OS release, architecture, NVIDIA 드라이버 상태를 표시합니다. 동작 중인 드라이버는 기본 유지하며, `--upgrade`는 Ubuntu 권장 드라이버를 선택하고 `--driver-version <branch>`는 지정한 branch를 요청합니다. 드라이버가 정상 동작한 뒤에만 DCGM을 설정하며, 변경 후 재부팅이 필요할 수 있습니다. 방화벽은 변경하지 않으며 TCP/9400은 기존 Prometheus scrape CIDR로 제한해야 합니다.
+- GPU VM은 생성 시 canonical 설치기(`frontend/static/install-gpu-monitoring.sh`)를 `/opt/afterglow/install-gpu-monitoring.sh`로 받아 `--unattended --reboot --migrate-dcgm`(공개 origin이 설정되어 있으면 `--afterglow-url` 포함)으로 실행합니다. 동작하는 NVIDIA 드라이버가 없으면 Ubuntu 권장 드라이버를 설치하고 필요하면 재부팅 후 이어서 진행하며, DCGM 4 exporter를 설치하고 service discovery에 인스턴스를 보고합니다. 로그는 `/var/log/afterglow-gpu-install.log`입니다. Prometheus가 exporter(9400)를 수집하려면 `[monitoring] scrape_cidr`가 설정되어 `dcgm_exporter` 보안 그룹이 붙어야 합니다.
+- Ubuntu 22.04/24.04 GPU 게스트는 Afterglow와 같은 origin의 `https://cloud.dmslab.re.kr/install-gpu-monitoring.sh`에서 설치기를 받을 수 있습니다. 정적 원본은 `frontend/static/install-gpu-monitoring.sh`이며 새 GPU VM의 cloud-init도 같은 파일을 사용합니다. 스크립트는 GPU 모델, OS release, architecture, NVIDIA 드라이버 상태를 표시합니다. 동작 중인 드라이버는 기본 유지하며, `--upgrade`는 Ubuntu 권장 드라이버를 선택하고 `--driver-version <branch>`는 지정한 branch를 요청합니다. 드라이버가 정상 동작한 뒤에만 DCGM을 설정하며, 변경 후 재부팅이 필요할 수 있습니다. 방화벽은 변경하지 않으며 TCP/9400은 기존 Prometheus scrape CIDR로 제한해야 합니다.
 - 기존 cloud-init의 DCGM 3 package와 새 DCGM 4 core가 충돌하면 스크립트는 기존 package를 자동 제거하지 않습니다. 상태를 확인하고 `--migrate-dcgm`을 명시해 재실행하면 NVIDIA 드라이버는 보존하면서 legacy DCGM package 교체를 승인합니다.
 - 실행 예: `curl --fail --location --show-error --silent https://cloud.dmslab.re.kr/install-gpu-monitoring.sh | sudo bash -s -- --afterglow-url https://cloud.dmslab.re.kr`. `--upgrade`, `--driver-version <branch>`, `--migrate-dcgm`도 같은 `bash -s -- ...`로 전달합니다. 스크립트는 frontend 이미지의 `build/client` 정적 파일로 제공되므로 로그인이 필요 없습니다. 이미지에 파일이 없으면 SSR 인증으로 넘어가 `/login`으로 리다이렉트됩니다.
 - `--afterglow-url`(또는 `AFTERGLOW_URL`)을 주면 exporter가 준비된 뒤 설치기가 인스턴스 ID(OpenStack 메타데이터 서비스)를 `POST /api/v1/sd/dcgm/register`로 보고합니다. 서버가 Nova에서 IP를 읽어 9400 포트의 GPU 샘플을 직접 확인한 경우에만 등록하며, 실패하거나 URL이 없어도 설치는 실패하지 않고 경고만 출력합니다. 이미 정상 동작 중인 게스트에 재실행하면 설치 없이 재등록합니다.
@@ -913,3 +913,14 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 게이트웨이에서도 start/stop/reboot/unshelve, `confirm-resize`/`revert-resize`, console·log, `admin-password`(precheck 포함), `usage-schedule/extend`와 모든 조회는 허용합니다. 인터페이스·포트 보안그룹·Floating IP 경로는 변경 전에 서버·포트를 다시 읽으며, 판정에 필요한 조회가 부재면404, 확인할 수 없으면503으로 거부하고 native 변경을 보내지 않습니다.
 
 잠금은 프로젝트 REST·MCP 표면에만 적용합니다. 시스템 관리자 `/api/v1/admin/*` 경로는 운영 복구를 위해 잠그지 않습니다. 단, 관리자 사용 일정 수정 `PUT /api/v1/admin/instances/{instance_id}/usage-schedule`은 같은 변경 경로를 공유하므로 게이트웨이에서 409이며 관리자 연장은 허용됩니다. Afterglow 밖에서 native OpenStack API를 직접 호출하는 변경은 이 잠금의 범위가 아닙니다. MCP 도구의 거부는 [인증 API의 MCP 관리 도구](auth.md#mcp-네트워크인터페이스데이터-볼륨-관리)를 참조하세요.
+
+## 15. GPU 예약 접속 정보
+
+`GET /api/v1/gpu-reservations`의 각 예약에서 `access`는 접속 주소가 있는 예약의 요청자 본인에게만 제공됩니다. 취소되거나 실패한 예약, 다른 사용자의 예약, 접속 주소가 아직 없는 예약은 `access: null`을 반환합니다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `user` | string | SSH 로그인 계정 |
+| `host` | string | SSH 접속 대상: floating IP 또는 외부 네트워크에서 직접 연결 가능한 고정 IP |
+| `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
+| `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |

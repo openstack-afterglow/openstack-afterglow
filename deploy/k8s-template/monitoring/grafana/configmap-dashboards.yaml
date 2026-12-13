@@ -6877,7 +6877,7 @@ data:
           },
           "targets": [
             {
-              "expr": "(avg by (instance_id) (DCGM_FI_DEV_FB_USED{instance_id=\"$uuid\"} / (DCGM_FI_DEV_FB_USED{instance_id=\"$uuid\"} + DCGM_FI_DEV_FB_FREE{instance_id=\"$uuid\"} + DCGM_FI_DEV_FB_RESERVED{instance_id=\"$uuid\"})) * 100) or (avg by (instance_id) (DCGM_FI_DEV_FB_USED_BYTES{instance_id=\"$uuid\"} / DCGM_FI_DEV_FB_CAPACITY_BYTES{instance_id=\"$uuid\"}) * 100)",
+              "expr": "(avg by (instance_id) (DCGM_FI_DEV_FB_USED{instance_id=\"$uuid\"} / (DCGM_FI_DEV_FB_USED{instance_id=\"$uuid\"} + DCGM_FI_DEV_FB_FREE{instance_id=\"$uuid\"} + (DCGM_FI_DEV_FB_RESERVED{instance_id=\"$uuid\"} or DCGM_FI_DEV_FB_USED{instance_id=\"$uuid\"} * 0))) * 100) or (avg by (instance_id) (DCGM_FI_DEV_FB_USED_BYTES{instance_id=\"$uuid\"} / DCGM_FI_DEV_FB_CAPACITY_BYTES{instance_id=\"$uuid\"}) * 100)",
               "legendFormat": "GPU Mem %",
               "refId": "A"
             }

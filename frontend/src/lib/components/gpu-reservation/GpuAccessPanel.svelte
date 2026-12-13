@@ -119,7 +119,7 @@
 							{#if onopenkeys}<Button variant="secondary" size="sm" onclick={onopenkeys}>{t('keys.manage')}</Button>{/if}
 						</dd>
 					</div>
-					{@render row(t('access.internalIp'), null)}
+					{@render row(t('access.internalIp'), access?.internal_ip)}
 				{/if}
 				{@render row(t(embedded ? 'access.externalIp' : 'access.host'), access?.host)}
 				{#if access?.command}{@render row(t('access.command'), access.command, t('access.copy'))}{/if}

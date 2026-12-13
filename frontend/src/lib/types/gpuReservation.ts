@@ -15,6 +15,7 @@ export interface ReservationInstance {
 export interface ReservationAccess {
 	user: string;
 	host: string;
+	internal_ip?: string | null;
 	command: string | null;
 }
 

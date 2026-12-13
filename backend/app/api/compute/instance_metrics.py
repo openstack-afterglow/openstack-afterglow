@@ -143,7 +143,8 @@ def _build_expr(metric: str, instance_id: str) -> str:
         return (
             f"(avg by (instance_id) (DCGM_FI_DEV_FB_USED{{{sel}}} / "
             f"(DCGM_FI_DEV_FB_USED{{{sel}}} + DCGM_FI_DEV_FB_FREE{{{sel}}} + "
-            f"DCGM_FI_DEV_FB_RESERVED{{{sel}}})) * 100) "
+            # Older GPUs/exporters do not report FB_RESERVED; treat it as zero instead of dropping the series.
+            f"(DCGM_FI_DEV_FB_RESERVED{{{sel}}} or DCGM_FI_DEV_FB_USED{{{sel}}} * 0))) * 100) "
             f"or (avg by (instance_id) (DCGM_FI_DEV_FB_USED_BYTES{{{sel}}} / "
             f"DCGM_FI_DEV_FB_CAPACITY_BYTES{{{sel}}}) * 100)"
         )

@@ -55,7 +55,7 @@ def test_plain_userdata_has_list_packages_and_no_layer_bootstrap():
 def test_gpu_only_userdata_keeps_gpu_bootstrap_without_layer_bootstrap():
     yaml_str = _decode_userdata(generate_userdata(**{**_COMMON_ARGS, "gpu_available": True}))
 
-    assert "/opt/afterglow/install_gpu_monitoring.sh" in yaml_str
+    assert "/opt/afterglow/install-gpu-monitoring.sh" in yaml_str
     assert all(marker not in yaml_str for marker in _LAYER_MARKERS)
 
 
@@ -252,38 +252,6 @@ def test_userdata_without_gpu_skips_dcgm():
     yaml_str = _decode_userdata(encoded)
     assert "dcgm-exporter" not in yaml_str
     assert "install_dcgm_exporter.sh" not in yaml_str
-
-
-def test_userdata_with_gpu_installs_supported_dcgm_packages():
-    """GPU bootstrap uses NVIDIA's packaged DCGM daemon and exporter."""
-    encoded = generate_userdata(**{**_COMMON_ARGS, "gpu_available": True})
-    yaml_str = _decode_userdata(encoded)
-    assert "datacenter-gpu-manager" in yaml_str
-    assert "datacenter-gpu-manager-exporter" in yaml_str
-    assert "systemctl enable --now nvidia-dcgm.service" in yaml_str
-    assert "systemctl enable --now nvidia-dcgm-exporter.service" in yaml_str
-    assert "github.com/NVIDIA/dcgm-exporter/releases" not in yaml_str
-    assert "/usr/local/bin/dcgm-exporter" not in yaml_str
-
-
-def test_userdata_with_gpu_maps_supported_repository_architectures():
-    encoded = generate_userdata(**{**_COMMON_ARGS, "gpu_available": True})
-    yaml_str = _decode_userdata(encoded)
-
-    assert "amd64) CUDA_REPO_ARCH=x86_64" in yaml_str
-    assert "arm64) CUDA_REPO_ARCH=sbsa" in yaml_str
-    assert '*) echo "unsupported NVIDIA repository architecture:' in yaml_str
-    assert "${DISTRO}/${CUDA_REPO_ARCH}/${KEYRING_PKG}" in yaml_str
-
-
-def test_userdata_with_gpu_installs_driver_and_dcgm_daemon():
-    """gpu_available=True installs a driver when absent before packaged DCGM services."""
-    encoded = generate_userdata(**{**_COMMON_ARGS, "gpu_available": True})
-    yaml_str = _decode_userdata(encoded)
-    assert "ubuntu-drivers autoinstall" in yaml_str
-    assert "command -v nvidia-smi" in yaml_str
-    assert "cuda-keyring" in yaml_str
-    assert "systemctl enable --now nvidia-dcgm.service" in yaml_str
 
 
 def test_rotate_key_script_not_injected_when_disabled():

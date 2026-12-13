@@ -560,6 +560,42 @@ describe('development live picker CSP boundary', () => {
 	});
 });
 
+describe('response header budget', () => {
+	// The ingress HAProxy answers 502 once a response header block passes its ~15 KB buffer; a page's
+	// SvelteKit `Link` preload header alone reached 14.8 KB (rel=modulepreload/preload per module and CSS).
+	const preloadLinks = () => Array.from({ length: 220 }, (_, index) =>
+		`</_app/immutable/chunks/chunk-${index}.js>; rel="modulepreload"; nopush`).join(', ');
+	const headerBytes = (response: Response) => [...response.headers].reduce((sum, [name, value]) => sum + name.length + value.length + 4, 0);
+
+	it.each([
+		['a public page', 'http://frontend.example.com/login', {} as CookieJar],
+		['an authenticated page', 'http://frontend.example.com/dashboard/chat', SESSION],
+	])('removes the preload Link header from %s and keeps the security headers', async (_name, url, cookies) => {
+		const { handle } = await loadHandle();
+		const { event } = createNavRequest(url, { cookies });
+		const response = await handle({ event, resolve: async () => new Response('html', {
+			headers: { link: preloadLinks(), 'Content-Security-Policy': "script-src 'self' 'nonce-page'" },
+		}) });
+		expect(response.status).toBe(200);
+		expect(response.headers.has('link')).toBe(false);
+		expect(response.headers.get('Content-Security-Policy')).toContain("'nonce-page'");
+		expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+		expect(headerBytes(response)).toBeLessThan(4096);
+	});
+
+	it('removes the Link header the app shell fallback copies from the home page', async () => {
+		const { handle } = await loadHandle();
+		const { event, fetch } = createNavRequest('http://f.example.com/dashboard/missing', { cookies: SESSION });
+		fetch.mockResolvedValueOnce(new Response('<script nonce="shell-nonce">SHELL</script>', {
+			headers: { link: preloadLinks(), 'Content-Security-Policy': "script-src 'self' 'nonce-shell-nonce'" },
+		}));
+		const response = await handle({ event, resolve: async () => new Response('404', { status: 404 }) });
+		expect(response.status).toBe(200);
+		expect(response.headers.has('link')).toBe(false);
+		expect(headerBytes(response)).toBeLessThan(4096);
+	});
+});
+
 describe('generated CSP preservation', () => {
 	it.each(["'nonce-rendered-page'", "'sha256-rendered-page'"])(
 		'keeps SvelteKit script authorization %s and runtime allowlists', async (source) => {
