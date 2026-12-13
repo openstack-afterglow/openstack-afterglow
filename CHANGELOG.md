@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.44.4] - 2026-12-13 (UTC)
+
 ### Added
 
 - Palimpsest **Build & Run**에서 완료되었거나 실패한 이미지 잡을 삭제할 수 있다. 작업 이름이 중복될 수 있으므로 작업 ID를 입력해 확인한다. Hub가 잡과 그 잡이 만든 게시 이미지 메타데이터를 지우고, 공유될 수 있는 레이어 바이트는 남긴다. VM 등에서 참조 중인 잡은 Hub가 `409`로 거부하며 행은 유지된다. Palimpsest Hub 0.3.47 이상이 필요하다.
@@ -14,6 +16,16 @@
 ### Added (English)
 
 - Palimpsest **Build & Run** can delete completed or failed image jobs. Confirmation requires typing the job ID because names may repeat. Hub removes the job and the published image metadata it created and keeps layer bytes that other images may share. Hub refuses jobs still referenced by a VM or similar with `409`, and the row stays. Requires Palimpsest Hub 0.3.47 or newer.
+
+### Changed
+
+- 인증 체인의 독립적인 Keystone 읽기(사용자, 도메인, Default 프로젝트, 역할 카탈로그, 시스템 권한, 그룹, role assignments)를 같은 요청 안에서 동시에 선읽기합니다. 같은 워커에서 동시 인증이 2건 이하일 때만 동작하며 인증 체인이 약 30~45% 짧아집니다(컨테이너 645→441 ms, 동시 2건 775→418 ms). 순차 판정과 오류 우선순위, fail-closed 동작, 요청 간 cache 없음은 그대로이고 호출자가 고른 프로젝트는 선읽기하지 않습니다. 동시 인증이 많으면(Keystone이 초당 약 150회에서 포화) 자동으로 기존 경로를 씁니다.
+- 요청 로그에 `ms_auth_warm`, `ms_native_wait`(worker thread 대기), `ms_native_exec`(SDK 호출 실행)를 추가했습니다. DB 영향 없음.
+
+### Changed (English)
+
+- Independent Keystone reads of the authentication chain (user, domain, Default project, role catalog, system grants, groups, role assignments) are now prefetched concurrently within the same request, only while the worker has at most two authentications in flight. The chain gets 30-45% shorter (645 -> 441 ms in a container, 775 -> 418 ms with two at once). The ordered checks, error precedence, fail-closed behaviour and the absence of cross-request caching are unchanged, and a project chosen by the caller is never prefetched. With more concurrent authentications (Keystone saturates near 150 reads per second) the previous path is used automatically.
+- The request log line gains `ms_auth_warm`, `ms_native_wait` (waiting for a worker thread) and `ms_native_exec` (running the SDK call). No database impact.
 
 ## [1.44.3] - 2026-12-13 (UTC)
 
