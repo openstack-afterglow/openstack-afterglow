@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.44.3] - 2026-12-13 (UTC)
+
+### Added
+
+- 요청 완료 로그 줄에 단계별 소요 시간(`ms_auth`, `ms_conn`, composer-options의 `ms_resize`·`ms_options`·`ms_pool`·`ms_quota`·`ms_capacity_wait` 등)을 밀리초 숫자로 추가했습니다. 느린 요청에서 인증, 연결, 핸들러 단계, 큐잉·이벤트 루프 경합을 프로파일러 없이 나눠 볼 수 있습니다. 호출자·URL·payload는 기록하지 않습니다. 동작 변경과 DB 영향은 없습니다.
+
+### Added (English)
+
+- The request-completion log line now carries per-phase durations in milliseconds (`ms_auth`, `ms_conn`, and for composer-options `ms_resize`, `ms_options`, `ms_pool`, `ms_quota`, `ms_capacity_wait` and more), so one slow request can be split into authentication, connection, handler stages and queueing or event-loop contention without a profiler. Nothing about the caller, URL or payload is recorded. No behaviour or database change.
+
 ## [1.44.2] - 2026-12-13 (UTC)
 
 ### Fixed
