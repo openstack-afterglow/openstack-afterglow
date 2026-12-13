@@ -420,6 +420,31 @@ def _rate(current, old, elapsed: float) -> float | None:
     return rate if math.isfinite(rate) else None
 
 
+# HELP/TYPE comment or sample line of a series parse_metrics reads. node_exporter emits
+# `name{labels} value` or `name value`, so the name must be followed by `{` or whitespace
+# (node_cpu_seconds_total never matches node_cpu_guest_seconds_total).
+_WANTED_LINE = re.compile(r"(?:# (?:HELP|TYPE) )?(?:" + "|".join(map(re.escape, sorted(_WANTED))) + r")[{ \t]")
+
+
+def _wanted_exposition(text: str) -> str:
+    """Keep only the series parse_metrics reads, after enforcing the whole-body sample cap.
+
+    A node exporter body is ~1,500 samples, ~95% of them unused. The pure-Python exposition
+    parser costs ~65 ms per body and holds the GIL, so parsing every host each cycle starved the
+    worker's event loop for ~1 s every INTERVAL_SECONDS. Every sample line still counts against
+    MAX_SAMPLES; unrelated series are no longer validated because nothing reads them.
+    """
+    kept, count = [], 0
+    for line in text.splitlines():
+        if line and line[0] != "#":
+            count += 1
+            if count > MAX_SAMPLES:
+                raise ValueError("too many metrics")
+        if _WANTED_LINE.match(line):
+            kept.append(line)
+    return "\n".join(kept) + "\n" if kept else ""
+
+
 def parse_metrics(text: str, previous: dict, stamp: float) -> tuple[dict, dict, list[dict], int]:
     """Return current values, next counter baselines, physical NICs and omitted NIC count.
 
@@ -428,12 +453,8 @@ def parse_metrics(text: str, previous: dict, stamp: float) -> tuple[dict, dict, 
     reset/missing/nonfinite member yields null rather than a masked aggregate.
     """
     samples: dict[str, list] = {name: [] for name in _WANTED}
-    count = 0
-    for family in text_string_to_metric_families(text):
+    for family in text_string_to_metric_families(_wanted_exposition(text)):
         for sample in family.samples:
-            count += 1
-            if count > MAX_SAMPLES:
-                raise ValueError("too many metrics")
             if sample.name in samples:
                 samples[sample.name].append(sample)
 
@@ -738,6 +759,9 @@ class Collector:
         if not targets and error is None:
             error = "no_hosts"
         semaphore = asyncio.Semaphore(MAX_PARALLEL)
+        # Parsing is CPU-bound Python. Concurrent parse threads fight the event loop for the GIL,
+        # so only one runs at a time; probes (network I/O) stay MAX_PARALLEL wide.
+        parse_gate = asyncio.Semaphore(1)
 
         async def observe(target: Target):
             async with semaphore:
@@ -756,9 +780,10 @@ class Collector:
             metrics_error = reachability["error"]
             if body is not None and reachability["status"] == "up":
                 try:
-                    values, counters, interfaces, omitted = await asyncio.to_thread(
-                        parse_metrics, body, baseline, stamp
-                    )
+                    async with parse_gate:
+                        values, counters, interfaces, omitted = await asyncio.to_thread(
+                            parse_metrics, body, baseline, stamp
+                        )
                     metrics_error = (
                         None if all(value is not None for value in values.values()) else "metrics_incomplete"
                     )

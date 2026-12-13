@@ -9,6 +9,9 @@
 
 ### Fixed
 
+- 호스트 상태 수집: 10초마다 모든 node exporter 본문을 동시에 순수 Python으로 파싱해 수집 lease를 가진 백엔드 worker의 이벤트 루프가 약 1초씩 멈추던 문제를 수정했습니다. 읽는 시계열만 파싱하고 파싱은 한 번에 하나씩 실행해 본문당 56ms→10ms, 32개 호스트 기준 루프 지연 2,355ms→10ms로 줄었습니다. 이 정지로 같은 worker의 `/api/v1/monitoring/traffic/events`가 503을 반환하던 문제도 함께 해소됩니다.
+- Host health collector: stop parsing every node-exporter body concurrently in pure Python, which froze the lease-owning backend worker's event loop for ~1 s every 10 s. Only the series that are read are parsed and parses run one at a time (56 ms → 10 ms per body; event-loop lag 2,355 ms → 10 ms for 32 hosts), which also ends the resulting `/api/v1/monitoring/traffic/events` 503s on that worker.
+
 - 인스턴스 콘솔 로그: 전체 로그 요청의 `length=0`을 Nova의 전체 출력 요청으로 변환해 빈 로그가 표시되던 문제를 수정했습니다.
 - Instance console logs: `length=0` now maps to Nova's unbounded output request instead of returning an empty log.
 

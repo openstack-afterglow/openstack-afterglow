@@ -6,6 +6,7 @@ import asyncio
 import gzip
 import json
 import socket
+import threading
 import time
 from types import SimpleNamespace
 
@@ -189,6 +190,38 @@ def test_unexpected_exporter_identity_labels_null_only_that_field():
     assert interfaces[0]["rx_bytes_total"] == 1000 and values["memory"] is not None
 
 
+def _noise(lines: int) -> str:
+    # Series a real node exporter emits that the collector never reads, including look-alikes of wanted names.
+    return "\n".join(
+        [
+            "# HELP node_softnet_processed_total Number of processed packets",
+            "# TYPE node_softnet_processed_total counter",
+            *(f'node_softnet_processed_total{{cpu="{index}"}} {index}' for index in range(lines)),
+            'node_cpu_guest_seconds_total{cpu="0",mode="nice"} 9',
+            "node_memory_MemAvailable_bytes_extra 1",
+            "",
+        ]
+    )
+
+
+def test_unused_series_do_not_change_the_parsed_result():
+    plain = hh.parse_metrics(exposition(), {}, 1000.0)
+    noisy = hh.parse_metrics(_noise(500) + exposition() + _noise(500), {}, 1000.0)
+
+    assert noisy == plain
+
+
+def test_unused_series_still_count_toward_the_whole_body_sample_cap(monkeypatch):
+    body = exposition() + _noise(60)
+    monkeypatch.setattr(hh, "MAX_SAMPLES", 50)
+
+    with pytest.raises(ValueError, match="too many metrics"):
+        hh.parse_metrics(body, {}, 1000.0)
+
+    monkeypatch.setattr(hh, "MAX_SAMPLES", 10_000)
+    assert hh.parse_metrics(body, {}, 1000.0)[0]["memory"] == pytest.approx(75.0)
+
+
 async def _probe_down(target):
     stamp = time.time()
     return (
@@ -208,6 +241,45 @@ async def discovered(config, discover, probe):
     collector = hh.Collector(config, await _get_redis(), discover=discover, probe=probe)
     await collector.refresh_discovery()
     return collector
+
+
+async def _probe_up(target):
+    stamp = time.time()
+    return (
+        hh.ExporterReachability(status="up", checked_at=hh._iso(stamp)).model_dump(),
+        exposition(),
+        stamp,
+        target.address,
+    )
+
+
+@pytest.mark.asyncio
+async def test_exporter_bodies_are_parsed_one_at_a_time(monkeypatch):
+    # Parse threads are CPU-bound Python: running them together starves the event loop of the GIL.
+    guard, state = threading.Lock(), {"running": 0, "peak": 0}
+    real = hh.parse_metrics
+
+    def tracked(*args):
+        with guard:
+            state["running"] += 1
+            state["peak"] = max(state["peak"], state["running"])
+        try:
+            time.sleep(0.02)
+            return real(*args)
+        finally:
+            with guard:
+                state["running"] -= 1
+
+    monkeypatch.setattr(hh, "parse_metrics", tracked)
+
+    async def discover():
+        return [_nova(name=f"cmp-{index}", address=f"10.0.0.{index + 10}") for index in range(8)]
+
+    snapshot = (await (await discovered(settings(), discover, _probe_up)).collect(None))["snapshot"]
+
+    assert len(snapshot["hosts"]) == 8
+    assert {host["metrics_error"] for host in snapshot["hosts"]} <= {None, "metrics_incomplete"}
+    assert state["peak"] == 1
 
 
 @pytest.mark.asyncio
