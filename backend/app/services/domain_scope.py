@@ -131,6 +131,24 @@ def _warm_system_groups(ks, group_ids, *, operation):
     run_parallel(*(fetch(gid) for gid in pending), max_workers=_WARM_FANOUT)
 
 
+def _system_user_grants(ks, user_id, *, operation):
+    def load():
+        return keystone.direct_system_assignments(ks, user=user_id)
+
+    if operation is None:
+        return load()
+    return operation.read(("domain_scope", "system_user_grants", user_id), load)
+
+
+def _user_groups(ks, user_id, *, operation):
+    def load():
+        return list(ks.groups.list(user=user_id))
+
+    if operation is None:
+        return ks.groups.list(user=user_id)
+    return operation.read(("domain_scope", "user_groups", user_id), load)
+
+
 def has_scope_authority(user_id: str, *, domain_id: str | None = None, operation=None) -> bool:
     """Resolve exact-scope native grants through the actual trusted role-ID DAG.
 
@@ -146,20 +164,9 @@ def has_scope_authority(user_id: str, *, domain_id: str | None = None, operation
         return has_manager(user_id, domain_id, **({"operation": operation} if operation is not None else {}))
     try:
         ks = operation.ks if operation is not None else keystone._get_admin_ks_client()
-        user_grants = (
-            operation.read(
-                ("domain_scope", "system_user_grants", user_id),
-                lambda: keystone.direct_system_assignments(ks, user=user_id),
-            )
-            if operation is not None
-            else keystone.direct_system_assignments(ks, user=user_id)
-        )
+        user_grants = _system_user_grants(ks, user_id, operation=operation)
         rows = [(row, "user", user_id) for row in user_grants]
-        groups = (
-            operation.read(("domain_scope", "user_groups", user_id), lambda: list(ks.groups.list(user=user_id)))
-            if operation is not None
-            else ks.groups.list(user=user_id)
-        )
+        groups = _user_groups(ks, user_id, operation=operation)
         group_ids = set()
         for group in groups:
             gid = _id(group)

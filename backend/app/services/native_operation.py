@@ -8,10 +8,12 @@ but authority observations must not cross those boundaries.
 from __future__ import annotations
 
 import asyncio
+import time
 
 from fastapi import HTTPException
 
 from app.services.parallel import run_parallel
+from app.utils import request_phases
 
 
 class NativeReads(dict):
@@ -106,7 +108,18 @@ class NativeOperation:
         """Drain a cancelled SDK call before releasing its reads or sessions."""
         from app.services.identity_roles import _to_completion
 
-        return await _to_completion(asyncio.to_thread(fn, *args, **kwargs))
+        submitted = time.perf_counter()
+
+        def timed():
+            # Queue wait for a worker thread versus the SDK call itself, for the request log line.
+            started = time.perf_counter()
+            request_phases.record("native_wait", (started - submitted) * 1000)
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                request_phases.record("native_exec", (time.perf_counter() - started) * 1000)
+
+        return await _to_completion(asyncio.to_thread(timed))
 
     def close(self):
         failure = None

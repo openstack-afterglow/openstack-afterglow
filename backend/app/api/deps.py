@@ -194,9 +194,12 @@ async def _resolve_jwt_token_info(
 
 
 async def _resolve_jwt_with_operation(request, bearer_token, x_project_id, preserve_original, operation):
-    principal = await _resolve_jwt_session(
-        request, bearer_token, x_project_id, preserve_original=preserve_original, operation=operation
-    )
+    from app.services import authority_warm
+
+    with authority_warm.in_flight():
+        principal = await _resolve_jwt_session(
+            request, bearer_token, x_project_id, preserve_original=preserve_original, operation=operation
+        )
     subject = operation.subjects.get(principal.get("token"))
     if subject is not None:
         request.state._afterglow_native_access = subject[0]
@@ -299,6 +302,18 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
     if sess.get("blacklisted"):
         raise HTTPException(status_code=401, detail="세션이 차단되었습니다.")
     from keystoneauth1.exceptions.http import Unauthorized
+
+    # Latency only: read the independent native authority facts concurrently into this operation's
+    # memo; the ordered checks below still run in their own order (see authority_warm).
+    from app.services import authority_warm
+
+    if authority_warm.enabled():
+        await operation.run(
+            authority_warm.warm_authority,
+            operation,
+            payload["sub"],
+            domain_id,
+        )
 
     # Migrate legacy scoped records before any endpoint can mutate its own roles.
     # Invalid native login proof wins over project/domain authorization errors.
