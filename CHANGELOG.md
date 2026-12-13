@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Palimpsest의 **빌드 및 실행** 탭에서 Docker Hub 이미지 가져오기, Dockerfile/Git 빌드, 잡 상태 확인 및 Hub VM의 두 단계 시작·수명 주기 제어를 제공합니다. 기존 레이어 API와 패키지 키 권한은 유지합니다.
+- Palimpsest **Build & Run** adds Docker Hub imports, Dockerfile and pinned Git builds, job status, and two-phase Hub VM start and lifecycle controls. Legacy layer APIs and package-key permissions are unchanged.
+
 ## [1.43.2] - 2026-12-13 (UTC)
 
 ### Fixed

@@ -591,6 +591,7 @@ graph LR
 | [`backend/app/api/waygate/`](backend/app/api/waygate/), [`frontend/src/routes/dashboard/network/waygate/+page.svelte`](frontend/src/routes/dashboard/network/waygate/+page.svelte), [`frontend/src/lib/components/waygate/`](frontend/src/lib/components/waygate/), [`frontend/src/lib/utils/waygateClientSettings.ts`](frontend/src/lib/utils/waygateClientSettings.ts), [`frontend/src/lib/utils/waygateTraffic.ts`](frontend/src/lib/utils/waygateTraffic.ts), [`frontend/src/lib/components/ui/TrafficArea.svelte`](frontend/src/lib/components/ui/TrafficArea.svelte) | `/api/v1/waygate` 인증 proxy/legacy agent passthrough; 서버 DNS/keepalive 기본값과 클라이언트별 상속/명시 override UI, 개별 MTU, PSK presence/reimport notice, `.conf`/QR, 독립 peer cadence와 report-based RX/TX, 이름+UUID 네트워크 연결·해제 UI | browser → Afterglow BFF → Waygate `/v1`; new VM agent → direct Waygate public origin; browser samples are ephemeral, never a usage ledger |
 | [`backend/app/api/palimpsest/`](backend/app/api/palimpsest/), [`frontend/src/routes/palimpsest/packages/+page.svelte`](frontend/src/routes/palimpsest/packages/+page.svelte), [`palimpsestPackagesController.svelte.ts`](frontend/src/lib/stores/palimpsestPackagesController.svelte.ts) | layers/builds/Hub/admin와 프로젝트 패키지·소유 접근 키 UI/BFF | Afterglow API → retained layer runtime 또는 독립 Hub; 패키지는 원본 subject 보존 경계 |
 | [`HubArtifactsPanel.svelte`](frontend/src/lib/components/palimpsest/HubArtifactsPanel.svelte), [`palimpsestHubController.svelte.ts`](frontend/src/lib/stores/palimpsestHubController.svelte.ts), [`palimpsestHub.ts`](frontend/src/lib/api/palimpsestHub.ts), [`PalimpsestLocalGuide.svelte`](frontend/src/lib/components/palimpsest/PalimpsestLocalGuide.svelte) | 독립 Hub 가시성·검색·상세·검증 다운로드·최근 작업과 원본 SDK 기반 로컬 설치/연결 안내 | browser JWT/user/project·현재 service 권한과 Hub capability 교집합; 원본 Keystone token·native package key·browser JWT를 혼용하지 않음 |
+| [`backend/app/api/palimpsest/hub.py`](backend/app/api/palimpsest/hub.py), [`HubBuildRunPanel.svelte`](frontend/src/lib/components/palimpsest/HubBuildRunPanel.svelte), [`hubRunController.svelte.ts`](frontend/src/lib/components/palimpsest/hubRunController.svelte.ts), [`palimpsestHubRun.ts`](frontend/src/lib/api/palimpsestHubRun.ts) | Build & Run: Hub 이미지 잡 제출/관측, VM intent 및 명시 lifecycle 액션 | Browser JWT → 정확한 메서드·경로 BFF allowlist → Hub `/v1`; 작업·provider 상태와 최종 인가는 Hub 소유 |
 | [`backend/app/models/db.py`](backend/app/models/db.py) 및 [`backend/app/services/layer_build.py`](backend/app/services/layer_build.py) | Afterglow-owned resource metadata와 retained squashfs build orchestration | API → MariaDB/OpenStack/Manila |
 | [`frontend/src/lib/components/topology/canvas/`](frontend/src/lib/components/topology/canvas/) `buildGraph`, `autoLayout`, `TopologyCanvas.svelte` 및 [`backend/app/services/neutron.py`](backend/app/services/neutron.py) `get_topology`, `build_compute_port_index` | 토폴로지 구조(30초 cache)·트래픽(15초 poll) 응답을 캔버스 뷰(네트워크당 가상 스위치, GW 네트워크 존에 소속되는 라우터, 멀티 NIC 존 교차, 결정론적 배치)와 레인 뷰로 투영; provider 세그먼트는 관리자 응답 모델에만 | UI → `/api/v1/networks/topology`·`/api/v1/admin/topology` → Neutron/Nova/Octavia adapter |
 | [`frontend/src/lib/components/topology/canvas/CanvasHud.svelte`](frontend/src/lib/components/topology/canvas/CanvasHud.svelte), [`hudLayout.ts`](frontend/src/lib/components/topology/canvas/hudLayout.ts) | 기존 network chip·uplink badge를 단일 ResizeObserver로 측정하고 현재 pan/zoom의 resource card 전체·domain heading·다른 HUD bounds와6screen px 간격으로 배치한다. Network anchor는 자기 zone에 고정하고 이동 chip은 비상호작용 leader로 연결하며 긴 이름/CIDR는 viewport 안에서 감싼다. 이전 band의 zone 폭으로 밀거나 CIDR를 폭 때문에 숨기지 않는다. 화면이 가득 찬 경우에도 label을 삭제하지 않고 pan 가능한 가장 가까운 충돌 없는 위치를 유지한다. | TopologyCanvas의 geometry/viewport → 측정 HUD → 순수 screen-space packing. Graph/NIC routing·수동 위치 저장·API·권한·DB·서비스/배포 구조 변경 없음; 새 회귀/browser 인수는 parent 실행 전 미검증 |
@@ -1938,7 +1939,24 @@ Native key gateway는 `/api/v1/palimpsest/hub/...`에서 `Authorization: Bearer 
 
 `service_proxy.py`의 `package_member_request`와 `package_key_proxy`는 `_package_endpoint`로 검증한 **설정된** `SERVICE_PALIMPSEST_INTERNAL_URL` / `[services] palimpsest_internal_url`만 사용한다. 누락·빈 값·잘못된 URL은 503이며 catalog·admin/service-account discovery·token exchange fallback이 없다. Native upload/download body는 streaming이고 browser control JSON만 제한된 크기로 읽는다. TLS는 설정된 `os_cacert` 또는 시스템 CA로 항상 검증하며 `os_insecure`로 끄지 않는다. CA/client 초기화와 transport 실패는 자격이 포함될 수 있는 예외를 로그·응답에 노출하지 않고 안전한 503으로 반환한다. Redirect는 503으로 거부하고 응답은 `private, no-store`다. 기존 JWT Hub의 일반 catalog routing을 이 package transport에 적용하지 않는다. 상세는 [`docs/palimpsest.md`](docs/palimpsest.md)를 따른다.
 
-일반 browser JWT Hub catch-all은 기존 root/health·layers·images·image-exports·uploads·bundles·builds와 읽기 전용 `GET /me`만 허용한다. `/me`는 검증된 현재 시스템 관리자 또는 실제 Palimpsest service 권한이 필요하고 응답은 `private, no-store`다. Native projects·keys·cache control과 `/auth/me`는 rescope/token exchange나 upstream 호출 전에403으로 막는다. Native browser 작업은 dedicated package BFF를, CLI package 작업은 위 key allowlist를 사용한다. 기존 legacy rescope와 unauthenticated export-ticket 다운로드는 유지한다.
+일반 browser JWT Hub catch-all은 기존 root/health·layers·images·image-exports·uploads·bundles·builds와 `GET /me`의 legacy 동작을 유지한다. `/me`의 기존 인가와 `private, no-store`, legacy rescope 및 unauthenticated export-ticket도 유지한다. 아래 Build & Run 확장 외의 native projects·keys·cache control과 `/auth/me`는 rescope/token exchange 또는 upstream 호출 전에 403으로 막는다. Native browser 작업은 dedicated package BFF를, CLI package 작업은 위 key allowlist를 사용한다.
+
+##### Hub Build & Run
+
+`/palimpsest/packages`의 별도 Build & Run 탭은 browser JWT로 `/api/v1/palimpsest/hub`를 호출한다. BFF는 아래 메서드·경로 조합만 **추가로** 허용하며 기존 `proxy(...)`로 동일한 Hub `/v1` 경로를 사용한다. ID는 canonical 하이픈 UUID이며 잘못된 ID·추가 경로·미허용 메서드는 기존 `403 ACTION_DENIED`다. Browser의 raw `X-Auth-Token` 거부와 별도 `ppk_v1_…` package-key allowlist는 바꾸지 않는다.
+
+| 메서드 | Hub `/v1` 기준 상대 경로 |
+| --- | --- |
+| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}` |
+| GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` |
+| POST | `/registry-imports` (8 KiB), `/dockerfile-builds` (2 MiB), `/git-builds` (64 KiB), `/instances` (256 KiB) |
+| POST | `/instances/{instance_id}/advance` (1 KiB) |
+| POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` (본문 없음) |
+| DELETE | `/instances/{instance_id}` (본문 없음) |
+
+표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images` 계열, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
+
+Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
 
 ##### Hub 검색·모니터링과 로컬 사용
 
@@ -2474,9 +2492,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "769984c9bc8ac737cd723e92df075a57bfcda16ba37906367638339732ba2767",
-  "reviewed_at": "2026-12-13T11:31:06Z",
-  "summary": "1.43.2: host_health 잔여 event loop 정지 해소(직접 파싱, inline 파싱, 게시 상태 재사용, 청크 인코딩)"
+  "source_sha256": "6ca8e4e059662c9ea004c6d859997eed87fcc480b46c829d41b57579df01818e",
+  "reviewed_at": "2026-12-13T11:45:27Z",
+  "summary": "Palimpsest Hub Build & Run rebased on 1.43.2"
 }
 ```
 <!-- architecture-review:end -->

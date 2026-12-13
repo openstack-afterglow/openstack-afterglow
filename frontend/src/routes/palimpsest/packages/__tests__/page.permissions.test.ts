@@ -26,6 +26,7 @@ vi.mock('$lib/stores/servicePermissions', async () => {
   return { serviceCapabilities: writable((_leaf: string) => true), serviceDenials: writable((_leaf: string) => false) };
 });
 vi.mock('$lib/components/palimpsest/HubArtifactsPanel.svelte', async () => ({ default: (await import('./WorkspacePanelFixture.svelte')).default }));
+vi.mock('$lib/components/palimpsest/HubBuildRunPanel.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/components/palimpsest/PalimpsestLocalGuide.svelte', async () => ({ default: (await import('./WorkspacePanelFixture.svelte')).default }));
 vi.mock('$lib/components/palimpsest/AssetSearchPanel.svelte', () => ({ default: () => {} }));
 vi.mock('$lib/api/palimpsestPackages', async (importOriginal) => {
