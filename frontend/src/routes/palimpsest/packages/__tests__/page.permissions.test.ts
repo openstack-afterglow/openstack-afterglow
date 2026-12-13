@@ -23,7 +23,10 @@ vi.mock('$lib/stores/auth', async () => {
 });
 vi.mock('$lib/stores/servicePermissions', async () => {
   const { writable } = await import('svelte/store');
-  return { serviceCapabilities: writable((_leaf: string) => true), serviceDenials: writable((_leaf: string) => false) };
+  return {
+    serviceCapabilities: writable((_leaf: string) => true), serviceDenials: writable((_leaf: string) => false),
+    projectPermissions: writable<{ permissions: unknown; loading: boolean; error: string }>({ permissions: null, loading: false, error: '' }),
+  };
 });
 vi.mock('$lib/components/palimpsest/HubArtifactsPanel.svelte', async () => ({ default: (await import('./WorkspacePanelFixture.svelte')).default }));
 vi.mock('$lib/components/palimpsest/HubBuildRunPanel.svelte', () => ({ default: () => {} }));
@@ -45,7 +48,7 @@ import Page from '../+page.svelte';
 import { auth } from '$lib/stores/auth';
 import { page } from '$app/stores';
 import { ApiError } from '$lib/api/errors';
-import { serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
+import { projectPermissions, serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
 import { t } from '$lib/i18n/ns/palimpsest-packages';
 import { getLocale, initLocale } from '$lib/i18n/runtime.svelte';
 
@@ -53,6 +56,7 @@ import { getLocale, initLocale } from '$lib/i18n/runtime.svelte';
 const capabilities = serviceCapabilities as Writable<(leaf: string) => boolean>;
 const denials = serviceDenials as Writable<(leaf: string) => boolean>;
 const route = page as unknown as Writable<{ url: URL }>;
+const permissionState = projectPermissions as unknown as Writable<{ permissions: unknown; loading: boolean; error: string }>;
 
 const nativeContext: ProjectContext = {
   project_id: 'project-a', project_name: 'Project A', namespace: 'packages', package_authority: 'registry.example',
@@ -123,6 +127,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   route.set({ url: new URL('http://localhost/palimpsest/packages') });
   auth.set({ ...get(auth), token: 'jwt-a', projectId: 'project-a', userId: 'user-a' });
+  permissionState.set({ permissions: null, loading: false, error: '' });
   granted();
   mocks.context.mockResolvedValue(nativeContext);
   mocks.keys.mockResolvedValue({ project_id: 'project-a', namespace: 'packages', items: [] });
@@ -248,6 +253,29 @@ describe('persistent Palimpsest workspace', () => {
     await fireEvent.click(screen.getByRole('tab', { name: t('workspace.hub') }));
     expect(screen.getByTestId('hub-panel')).toBeTruthy();
     expect(mocks.issue).not.toHaveBeenCalled();
+  });
+
+  it('shows one integration-off notice instead of per-tab denials when the dashboard integration is disabled', async () => {
+    unavailable();
+    permissionState.set({
+      permissions: { is_owner: false, is_manager: false, can_write: true, service_permissions: { palimpsest: [] }, service_permission_errors: { palimpsest: 'service_disabled' } },
+      loading: false, error: '',
+    });
+    render(Page);
+    await screen.findByText(t('service.disabled'));
+    expect(screen.queryByRole('tab', { name: t('workspace.packages') })).toBeNull();
+    expect(screen.queryByText(t('inventory.denied'))).toBeNull();
+    expect(mocks.context).not.toHaveBeenCalled();
+  });
+
+  it('keeps the workspace tabs when only a native policy read failed', async () => {
+    permissionState.set({
+      permissions: { is_owner: false, is_manager: false, can_write: true, service_permissions: { palimpsest: [] }, service_permission_errors: { palimpsest: 'policy_unreachable' } },
+      loading: false, error: '',
+    });
+    render(Page);
+    expect(screen.getByRole('tab', { name: t('workspace.packages') })).toBeTruthy();
+    expect(screen.queryByText(t('service.disabled'))).toBeNull();
   });
 
 

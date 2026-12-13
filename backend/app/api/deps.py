@@ -791,7 +791,7 @@ async def get_caller_project_permissions(
     effective_project_id = project_id or token_info.get("project_id") or ""
     from app.services.domain_scope import assert_project_domain
     from app.services.project_service import get_project_access
-    from app.services.service_authorization import service_permission_snapshot
+    from app.services.service_authorization import service_permission_snapshot, service_policy_availability
 
     if token_info.get("is_system_admin") is True and token_info.get("_live_system_admin") is not True:
         await require_admin(token_info)
@@ -812,6 +812,11 @@ async def get_caller_project_permissions(
     from app.services.identity_roles import visible_role_names
 
     native_permissions, permission_errors = await service_permission_snapshot(principal)
+    # A disabled dashboard integration is not a native denial; report it so the UI does not say "no permission".
+    permission_errors = {
+        **{service: "service_disabled" for service, enabled in service_policy_availability().items() if not enabled},
+        **permission_errors,
+    }
 
     return {
         "project_id": effective_project_id,

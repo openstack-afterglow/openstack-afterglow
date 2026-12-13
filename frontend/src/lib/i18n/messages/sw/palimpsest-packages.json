@@ -6,6 +6,7 @@
 	"workspace.hub": "Image / tabaka za Hub",
 	"workspace.packages": "Vifurushi asilia",
 	"workspace.local": "Mwongozo wa matumizi ya ndani",
+	"service.disabled": "Muunganisho wa Palimpsest umezimwa kwenye dashibodi hii. Hili si tatizo la ruhusa; mwombe mwendeshaji awashe muunganisho huo.",
 	"context.unavailable": "Ufikiaji wa vifurushi asilia haukuweza kuthibitishwa kwa utambulisho na mradi huu.",
 	"context.accessHelp": "Vifurushi asilia vinahitaji ruhusa za sasa za mradi zilizothibitishwa na seva. Wasimamizi wa mfumo wanaweza kusimamia mradi uliochaguliwa bila uanachama, lakini funguo za ufikiaji na siri za mara moja zinabaki kumilikiwa na mtumiaji anayeomba. Vitambulisho vya huduma haviwezi kujifanya watumiaji. Ufikiaji wa Hub hukaguliwa kando.",
 	"context.selectProject": "Ingia na uchague mradi ili kukagua ufikiaji wa vifurushi asilia. Vichupo vya Hub na mwongozo wa matumizi ya ndani vinaendelea kufikika.",

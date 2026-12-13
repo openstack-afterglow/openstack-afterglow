@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Palimpsest는 별도 서비스 role 없이 프로젝트의 표준 role(`reader`·`member`·`manager`)만으로 사용합니다. 프로젝트 멤버로 추가하면 패키지·Hub·빌드 및 실행을 쓸 수 있고, 안내 문서의 옛 `palimpsest_*` role 설명을 정리했습니다.
+- Palimpsest uses only standard project roles (`reader`, `member`, `manager`); no separate service role is needed. Adding someone as a project member gives access to packages, Hub and Build & Run, and the guide no longer describes the retired `palimpsest_*` roles.
+- 대시보드에서 Palimpsest 연동이 꺼져 있으면 탭마다 "권한이 없습니다"를 보여 주던 대신 연동이 꺼져 있다는 안내 하나를 표시합니다. 권한 API는 꺼진 연동을 `service_permission_errors`의 `service_disabled`로 알립니다.
+- When the Palimpsest integration is turned off on the dashboard, the workspace shows one "integration is off" notice instead of a "no permission" message on every tab. The permissions API reports disabled integrations as `service_disabled` in `service_permission_errors`.
+- Kolla: `afterglow_service_palimpsest_enabled`의 기본값이 `enable_palimpsest`를 따릅니다. Palimpsest를 배포하면 대시보드 연동도 켜지며, 끄려면 `false`를 명시합니다. / Kolla: `afterglow_service_palimpsest_enabled` now defaults to `enable_palimpsest`; set `false` explicitly to keep the integration hidden.
+
 ## [1.44.1] - 2026-12-13 (UTC)
 
 ### Fixed

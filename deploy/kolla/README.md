@@ -552,10 +552,12 @@ Afterglow package transport in `/etc/kolla/config/afterglow/globals.yml`:
 
 Configure the BFF integration below. For public routing, copy the complete
 guarded Palimpsest block from `globals.afterglow.sample.yml`.
+`afterglow_service_palimpsest_enabled` defaults to `enable_palimpsest`, so a
+Kolla deployment that runs Palimpsest also turns on the dashboard integration;
+set it to `false` explicitly to keep the integration hidden.
 
 ```yaml
 palimpsest_public_endpoint_url: "https://palimpsest.dmslab.re.kr"
-afterglow_service_palimpsest_enabled: true
 ```
 
 The sample derives `palimpsest_public_haproxy_fqdn` only from a valid HTTPS

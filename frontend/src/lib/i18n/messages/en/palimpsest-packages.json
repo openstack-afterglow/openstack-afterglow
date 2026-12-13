@@ -6,6 +6,7 @@
 	"workspace.hub": "Hub images / layers",
 	"workspace.packages": "Native packages",
 	"workspace.local": "Local use guide",
+	"service.disabled": "The Palimpsest integration is turned off on this dashboard. This is not a permission problem; ask an operator to enable the integration.",
 	"context.unavailable": "Native package access could not be verified for this identity and project.",
 	"context.accessHelp": "Native packages require current project permissions verified by the server. System administrators can manage the selected project without membership, but access keys and one-time secrets remain owned by the requesting user. Service identities cannot impersonate users. Hub access is checked separately.",
 	"context.selectProject": "Sign in and select a project to check native package access. The Hub and local use guide tabs remain reachable.",

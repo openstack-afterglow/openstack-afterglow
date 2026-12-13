@@ -88,7 +88,7 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 
 ## GET /api/v1/projects/current/permissions
 
-현재 활성 프로젝트의 `is_owner`, `is_manager`, native 정책에서 계산한 `service_permissions`, 조회 장애인 `service_permission_errors`와 OpenStack 읽기·쓰기 권한을 조회합니다. UI는 서비스 capability를 사용하며 `can_write`·표시용 role로 추측하지 않습니다. 확인 중·프로젝트 전환 중에는 액션을 비활성화합니다. Enabled native 서비스의 조회 장애는 `{service: "permission_check_unavailable"}`로 구분하고 해당 서비스만 비활성화하며, 빈 정상 capability를 장애로 위장하거나 core 프로젝트 권한까지 거부하지 않습니다.
+현재 활성 프로젝트의 `is_owner`, `is_manager`, native 정책에서 계산한 `service_permissions`, 조회 장애인 `service_permission_errors`와 OpenStack 읽기·쓰기 권한을 조회합니다. UI는 서비스 capability를 사용하며 `can_write`·표시용 role로 추측하지 않습니다. 확인 중·프로젝트 전환 중에는 액션을 비활성화합니다. Enabled native 서비스의 조회 장애는 `{service: "permission_check_unavailable"}`로 구분하고 해당 서비스만 비활성화하며, 빈 정상 capability를 장애로 위장하거나 core 프로젝트 권한까지 거부하지 않습니다. 이 대시보드에서 연동이 꺼진 서비스(`[services]`의 `chat`/`k3s`/`waygate`/`palimpsest`가 false)는 native 조회 없이 `{service: "service_disabled"}`로 표시하므로 UI는 이를 권한 없음과 구분합니다.
 
 일반 사용자 응답의 `roles`는 표시용입니다. 시스템 전용 `admin`·`manager` 및 이들을 상속하는 사용자 정의 역할 이름을 숨기며, 분류할 수 없는 사용자 정의 이름도 노출하지 않습니다. 원래 검증된 역할로 계산한 `can_write`를 전달하므로 이름이 숨겨져도 기존 프로젝트 쓰기 권한은 사라지지 않습니다. Login·refresh·프로젝트 전환 응답과 `/auth/me`도 같은 `roles`/`can_write` 계약을 사용합니다. 서버는 표시용 배열이나 JWT의 과거 역할을 서비스 action 권한으로 쓰지 않습니다. BFF의 현재 membership·system 경계 뒤 원래 credential을 받은 native 서비스가 현재 전역 역할 ID·유효 할당과 `oslo.policy`/운영자 YAML로 action을 평가하고 프로젝트·사용자 소유권과 credential ceiling을 별도로 검증합니다. 이 permissions 응답의 `is_manager`는 현재 프로젝트 owner/admin **또는 system admin**이며 DB manager를 의미하지 않습니다. 이 값만으로 lifecycle·membership endpoint 허용 여부를 추측하지 않습니다. 현재 프로젝트가 없으면 `403`입니다.
 

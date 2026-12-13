@@ -6,6 +6,7 @@
 	"workspace.hub": "Imej / lapisan Hub",
 	"workspace.packages": "Pakej asli",
 	"workspace.local": "Panduan penggunaan setempat",
+	"service.disabled": "Integrasi Palimpsest dimatikan pada papan pemuka ini. Ini bukan masalah kebenaran; minta pengendali mendayakan integrasi tersebut.",
 	"context.unavailable": "Akses pakej asli tidak dapat disahkan untuk identiti dan projek ini.",
 	"context.accessHelp": "Pakej asli memerlukan kebenaran projek semasa yang disahkan oleh pelayan. Pentadbir sistem boleh mengurus projek yang dipilih tanpa keahlian, tetapi kunci akses dan rahsia sekali sahaja kekal milik pengguna yang meminta. Identiti perkhidmatan tidak boleh menyamar sebagai pengguna. Akses Hub disemak secara berasingan.",
 	"context.selectProject": "Log masuk dan pilih projek untuk menyemak akses pakej asli. Tab Hub dan panduan penggunaan setempat kekal boleh dicapai.",

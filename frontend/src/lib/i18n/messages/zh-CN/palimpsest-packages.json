@@ -6,6 +6,7 @@
 	"workspace.hub": "Hub 镜像 / 层",
 	"workspace.packages": "原生软件包",
 	"workspace.local": "本地使用指南",
+	"service.disabled": "此控制台已关闭 Palimpsest 集成。这不是权限问题，请联系运维人员启用该集成。",
 	"context.unavailable": "无法验证当前账户和项目的原生软件包访问权限。",
 	"context.accessHelp": "原生软件包需要服务器验证的当前项目权限。系统管理员无需项目成员身份即可管理所选项目，但访问密钥和一次性秘密仍归请求用户本人所有。服务账户不能冒充用户。Hub 访问权限将单独验证。",
 	"context.selectProject": "登录并选择项目后即可检查原生软件包访问权限。Hub 和本地使用指南标签页仍可打开。",

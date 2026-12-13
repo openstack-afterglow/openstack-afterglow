@@ -8,7 +8,7 @@
   import { page } from '$app/stores';
   import { derived, get } from 'svelte/store';
   import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
-  import { serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
+  import { projectPermissions, serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
   import { createPalimpsestPackagesController } from '$lib/stores/palimpsestPackagesController.svelte';
   import type { KeyAction, PackageIdentity, PackageSummary, Platform, PackageKey } from '$lib/api/palimpsestPackages';
   import { samePackageIdentity } from '$lib/api/palimpsestPackages';
@@ -49,6 +49,8 @@
     ? { token: $auth.token, projectId: $auth.projectId, userId: $auth.userId, sessionId: $auth.sessionId } : null);
   let workspace = $state(get(page).url.searchParams.get('package') ? 'packages' : 'assets');
   const controller = createPalimpsestPackagesController(() => workspace === 'packages' ? get(selectedIdentity) : null, undefined, (leaf) => $serviceCapabilities(leaf), (leaf) => $serviceDenials(leaf));
+  // A disabled dashboard integration is not a role denial; say so once instead of per-tab "no permission".
+  const serviceDisabled = $derived($projectPermissions.permissions?.service_permission_errors?.palimpsest === 'service_disabled');
   let tab = $state('inventory');
   let search = $state('');
   const inventoryColumns = $derived<TableColumn<PackageSummary>[]>([
@@ -231,6 +233,9 @@
 <PageShell>
   <PageHeader breadcrumb="Palimpsest" title={assetText('heading')} subtitle={assetText('description')} />
   <div class="space-y-4">
+    {#if serviceDisabled}
+      <Alert tone="info">{t('service.disabled')}</Alert>
+    {:else}
     <Tabs id="palimpsest-workspace-tabs" value={workspace} ariaLabel={t('workspace.label')} items={[{ value: 'assets', label: assetText('heading'), panelId: 'palimpsest-assets' }, { value: 'hub', label: t('workspace.hub'), panelId: 'palimpsest-hub' }, { value: 'build-run', label: runText('heading'), panelId: 'palimpsest-build-run' }, { value: 'packages', label: t('workspace.packages'), panelId: 'palimpsest-native' }, { value: 'local', label: t('workspace.local'), panelId: 'palimpsest-local' }]} onchange={changeWorkspace} />
       <div id="palimpsest-assets" role="tabpanel" aria-labelledby="palimpsest-workspace-tabs-assets" tabindex="0" hidden={workspace !== 'assets'} inert={workspace !== 'assets'}>
         <AssetSearchPanel identity={assetIdentity} onGuide={() => changeWorkspace('local')} />
@@ -327,6 +332,7 @@
     {/if}
     {#if copyMessage}<p role="status" class="text-sm text-ink-2">{t(copyMessage)}</p>{/if}
       </div>
+    {/if}
     {/if}
   </div>
 </PageShell>

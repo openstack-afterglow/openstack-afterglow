@@ -439,9 +439,13 @@ Caller NFS consume은 기존 SQL `LayerConsume`과 Redis work journal을 사용�
   다시 표시하지 못하게 한다. 같은 project/user의 JWT 갱신 자체는 identity 전환으로 취급하지 않는다.
   공유 전환 상태는 selector의 unmount/remount에도 유지하여 동시 rescope를 막습니다. 전환 중 로그아웃·identity 변경이 있었다면 같은 사용자·프로젝트로 재로그인해도 이전 전환 응답을 적용하지 않고, 동일 identity의 JWT refresh는 허용합니다.
 
-### 프로젝트 package 서비스 등급
+### 프로젝트 package 권한 (표준 project role)
 
-Native Palimpsest의 `oslo.policy`와 운영자 `policy.yaml`이 package action을 평가합니다. `palimpsest_admin/editor/user/reader`는 독립 role로 직접 사용하며 상속 leaf 또는 native member/reader를 추가 생성·요구하지 않습니다. 기본 세부 grant에서 `palimpsest-inventory_reader`는 metadata/manifest, `palimpsest-download_user`는 package/layer/blob 다운로드, `palimpsest-publish_editor`는 게시·tag·build-cache 쓰기, `palimpsest-keys_editor`는 본인 키 발급, `palimpsest-keys_admin`은 본인 키 폐기를 허용합니다. 운영자는 action별로 override할 수 있지만 project/namespace/package·user ownership과 machine/key ceiling은 유지됩니다.
+Palimpsest는 별도 서비스 role 없이 사용자의 표준 Keystone project role로 동작합니다. Native Palimpsest의 `oslo.policy` 기본값은 `reader`에게 조회·다운로드·본인 키 목록을, `member`에게 게시·tag·build-cache 쓰기·이미지 가져오기와 빌드·본인 키 발급과 폐기를, `manager`/`admin`에게 package 삭제와 관리를 허용합니다. Afterglow의 `project_reader`/`project_member`/`project_admin`/`project_owner` 프리셋은 각각 `reader`/`member`를 함의하므로 프로젝트에 멤버로 추가하는 것만으로 충분합니다. 옛 `palimpsest_admin/editor/user/reader`와 `palimpsest-*` 이름의 role은 폐기되어 할당할 수 없습니다.
+
+화면에 쓰이는 `palimpsest-inventory_reader`(metadata/manifest), `palimpsest-download_user`(다운로드), `palimpsest-publish_editor`(게시·빌드·실행), `palimpsest-keys_editor`(본인 키 발급), `palimpsest-keys_admin`(본인 키 폐기)은 할당하는 role이 아니라 native 정책이 돌려준 action(`packages:inventory`, `packages:read`, `packages:write`, `keys:issue`, `keys:revoke`)을 Afterglow가 이름 붙인 표시값입니다. 운영자는 `policy.yaml`로 action별 규칙을 바꿀 수 있지만 project/namespace/package·user ownership과 machine/key ceiling은 유지됩니다.
+
+대시보드 연동이 꺼져 있으면(`[services] palimpsest = false`) `/api/v1/projects/current/permissions`는 `service_permission_errors.palimpsest = "service_disabled"`를 돌려주고, Palimpsest 화면은 탭별 "권한 없음" 대신 연동이 꺼져 있다는 안내 하나만 표시합니다. Kolla의 `afterglow_service_palimpsest_enabled`는 `enable_palimpsest`를 기본값으로 따릅니다.
 
 키의 요청 actions는 발급자의 현재 native 정책에서 허용한 download/publish의 부분집합이어야 합니다. Publish-only 키는 download 권한을 얻지 않으며 현재 owner 권한·policy 변경은 기존 키·다운로드 ticket 사용에도 반영됩니다. Project 서비스 admin이나 package key로 verified human system-only builder/GC·삭제 경계 또는 OpenStack VM 실행 권한을 얻지 않습니다.
 

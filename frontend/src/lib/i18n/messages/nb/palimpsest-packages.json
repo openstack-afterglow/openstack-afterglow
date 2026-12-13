@@ -6,6 +6,7 @@
 	"workspace.hub": "Hub-avbilder / -lag",
 	"workspace.packages": "Native pakker",
 	"workspace.local": "Veiledning for lokal bruk",
+	"service.disabled": "Palimpsest-integrasjonen er slått av på dette dashbordet. Dette er ikke et tilgangsproblem; be en operatør om å slå på integrasjonen.",
 	"context.unavailable": "Tilgangen til native pakker kunne ikke verifiseres for denne identiteten og dette prosjektet.",
 	"context.accessHelp": "Native pakker krever gjeldende prosjekttillatelser som er verifisert av serveren. Systemadministratorer kan administrere det valgte prosjektet uten medlemskap, men tilgangsnøkler og engangshemmeligheter tilhører fortsatt brukeren som ber om dem. Tjenesteidentiteter kan ikke opptre som brukere. Hub-tilgang kontrolleres separat.",
 	"context.selectProject": "Logg inn og velg et prosjekt for å kontrollere tilgangen til native pakker. Fanene for Hub og veiledningen for lokal bruk er fortsatt tilgjengelige.",

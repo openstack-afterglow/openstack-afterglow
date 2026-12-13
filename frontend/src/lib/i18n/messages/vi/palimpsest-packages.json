@@ -6,6 +6,7 @@
 	"workspace.hub": "Ảnh máy / lớp Hub",
 	"workspace.packages": "Gói gốc",
 	"workspace.local": "Hướng dẫn sử dụng cục bộ",
+	"service.disabled": "Tích hợp Palimpsest đang tắt trên bảng điều khiển này. Đây không phải vấn đề quyền; hãy yêu cầu người vận hành bật tích hợp.",
 	"context.unavailable": "Không thể xác minh quyền truy cập gói gốc cho danh tính và dự án này.",
 	"context.accessHelp": "Gói gốc yêu cầu quyền dự án hiện tại được máy chủ xác minh. Quản trị viên hệ thống có thể quản lý dự án đã chọn mà không cần là thành viên, nhưng khóa truy cập và bí mật dùng một lần vẫn thuộc người dùng yêu cầu. Danh tính dịch vụ không thể mạo danh người dùng. Quyền truy cập Hub được kiểm tra riêng.",
 	"context.selectProject": "Đăng nhập và chọn dự án để kiểm tra quyền truy cập gói gốc. Các thẻ Hub và hướng dẫn sử dụng cục bộ vẫn truy cập được.",

@@ -47,6 +47,11 @@ async def test_public_identity_preserves_capability_without_exposing_system_role
     monkeypatch.setattr(
         "app.services.service_proxy.get_policy_capabilities", AsyncMock(return_value={"capabilities": []})
     )
+    # A disabled integration must read as unavailable, never as an empty native verdict.
+    monkeypatch.setattr(
+        "app.services.service_authorization.service_policy_availability",
+        lambda: {"lumen": True, "drover": True, "waygate": True, "palimpsest": False},
+    )
     app.dependency_overrides[get_token_info] = lambda: dict(info)
     effective_project_id = info["project_id"] if permissions_project == "current" else permissions_project
     validate = AsyncMock(return_value={**info, "project_id": effective_project_id})
@@ -116,7 +121,7 @@ async def test_public_identity_preserves_capability_without_exposing_system_role
         assert payload["is_system_admin"] is system_admin
     assert permissions.json()["project_id"] == effective_project_id
     assert all(not leaves for leaves in permissions.json()["service_permissions"].values())
-    assert permissions.json()["service_permission_errors"] == {}
+    assert permissions.json()["service_permission_errors"] == {"palimpsest": "service_disabled"}
     assert permissions.json()["roles"] == (["reader"] if downgraded else visible)
     assert permissions.json()["can_write"] is (False if downgraded else can_write)
     assert permissions.json()["is_system_admin"] is system_admin

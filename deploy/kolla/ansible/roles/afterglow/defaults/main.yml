@@ -209,7 +209,8 @@ afterglow_service_trove_enabled: false
 afterglow_service_magnum_enabled: false
 afterglow_service_barbican_enabled: false
 afterglow_service_waygate_enabled: true
-afterglow_service_palimpsest_enabled: false
+# Deploying Palimpsest enables the dashboard integration; set false explicitly to hide it.
+afterglow_service_palimpsest_enabled: "{{ enable_palimpsest | default(false) | bool }}"
 afterglow_service_chat_enabled: true
 afterglow_service_mcp_enabled: true
 # Native default; exact operator TOML keys take precedence, including empty URL.

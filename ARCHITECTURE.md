@@ -312,6 +312,8 @@ User inventory v2 응답 cache identity는 configured Keystone endpoint·사용�
 
 프로젝트 역할은 기존 `project_owner → project_admin → project_member → project_reader`와 native `member`/`reader` 연결을 재사용한다. 네 서비스 Lumen·Drover·Waygate·Palimpsest의 프로젝트 리소스는 현재 native `member`·`manager`·`admin`이면 생성·관리·삭제, `reader`이면 비밀 없는 조회/허용된 콘텐츠 읽기만 가능하다. 별도 서비스 grade·leaf IAM 역할을 배정하지 않으며 action/capability 식별자는 내부 wire 계약일 뿐이다. 실제 group/domain/custom/native implication은 보존하고 단순 UI 역할 이름으로 권한을 추측하지 않는다. 일반 role editor는 표준 역할을 한 목록으로 표시하며 기존 서비스 역할은 읽기 전용·제거 전용 데이터로 남긴다. 프리셋은 project/core 연결만 만들고 현재 시스템 관리자의 명시적 적용에서 이전에 배포된 정확한 service edge만 제거한다. Role ID·직접 할당·custom edge를 자동 삭제하지 않는다. Owner 이전·마지막 manager 보호, 원래 credential/키 scope와 사용자·프로젝트 소유권은 그대로이며 전역 provider/catalog/policy는 genuine human system-admin 전용이다.
 
+대시보드에서 연동이 꺼진 서비스(`[services]`의 `chat`/`k3s`/`waygate`/`palimpsest`가 false)는 native 정책을 조회하지 않으며, `api/deps.get_caller_project_permissions`가 `service_permission_errors[service] = "service_disabled"`로 표시해 빈 verdict와 구분한다. Palimpsest 작업 공간은 이 경우 탭별 "권한 없음" 대신 연동 꺼짐 안내 하나만 렌더링한다. MCP 동의 preview와 `service_permission_snapshot` 자체의 계약은 바뀌지 않는다. Kolla `afterglow_service_palimpsest_enabled`의 기본값은 `enable_palimpsest`를 따른다.
+
 사용자·도메인 IAM·관리자 프로젝트 역할 할당은 native `admin`의 신규 user/group grant를 금지하며 assignable catalog와 일반 역할 선택·검색에서 해당 이름을 대소문자와 무관하게 제외한다. 사용자 replacement는 기존 direct admin과 편집할 수 없는 direct ID를 보존하고 group/상속을 direct로 복사하지 않는다. 별도 `direct_roles`(실제 id/name/inherited_role_ids)는 기존 역할을 읽기 전용으로 설명하고 `external_role_ids`는 group/domain 상속을 나타낸다. 도메인 관리자의 protected-user 예외와 자기 자신의 현재 프로젝트 역할 편집, owner 이전 전용·safe catalog·마지막 유효 관리자/Default manager·lease/세션 회수 보호는 유지한다. `project_admin`은 기존 프로젝트 관리를 유지하고 exact retired 서비스 역할은 새 선택·배정 없이 기존 데이터의 명시 회수만 제공한다. Retired 직접 할당이 실제 graph에서 manager를 포함하면 회수 시에도 마지막 도메인 관리자 guard를 적용한다. 전용 canonical human `system:all` admin grant/revoke는 그대로이며 기존 운영 역할/DAG를 자동 변경하지 않는다.
 
 도메인 manager IAM은 `services/domain_membership.py`의 graph-locked current-domain eviction을 별도 identity deletion과 분리한다. 모든 직접 domain/project grant와 domain-local group source를 먼저 검증하며 owner/manager·current-home intrinsic membership·다른 범위의 shared grant·미완료 ownership을 차단한다. 계정/리소스/다른 도메인은 보존하고 native 부재 readback 뒤에만 removed를 반환한다. Partial/unknown은503과 fresh 확인이며 요청 자동 replay/rollback은 없다. 프로젝트 생성 UI는 기존 fresh manager capability를 직접 노출할 뿐 project_creator를 합성하지 않는다.
@@ -2502,9 +2504,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b8898ed52b9326e93041cf5f4f00939e9a56a98cc5f407fb37f4fc027af1acc9",
-  "reviewed_at": "2026-12-13T13:06:05Z",
-  "summary": "1.44.1 flavors 목록 raw JSON 경로, 페이지네이션 폴백, operator 공유 token"
+  "source_sha256": "4f210882b9210523a2b77d34b111c38bc3edc5cac0f27521cc8be76ea166c007",
+  "reviewed_at": "2026-12-13T13:19:58Z",
+  "summary": "Palimpsest through standard project roles: service_disabled permission error, integration-off notice, Kolla default follows enable_palimpsest (on 1.44.1)"
 }
 ```
 <!-- architecture-review:end -->
