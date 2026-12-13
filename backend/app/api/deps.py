@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.services import keystone
 from app.services.cache import invalidate
 from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
+from app.utils import request_phases
 
 if TYPE_CHECKING:
     import openstack
@@ -849,6 +850,7 @@ async def get_os_conn(
     connection_project_id = token_info.get("connection_project_id", project_id)
     is_system_admin = token_info.get("is_system_admin", False)
     conn = None
+    conn_started = time.perf_counter()
     try:
         if not connection_project_id and _account_mcp_management_request(request):
             # Account cleanup uses only this authenticated human's unscoped
@@ -885,6 +887,7 @@ async def get_os_conn(
                 conn = keystone.get_openstack_connection(
                     scoped_token, connection_project_id, native_access=native_access
                 )
+        request_phases.record("conn", (time.perf_counter() - conn_started) * 1000)
         conn._afterglow_token = scoped_token
         # The verified unscoped human login proof remains the source for MCP
         # target-project token derivation; a project token may forbid rescoping.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from app.models.compute import (
 from app.services import compute_pools, gpu_quota, nova
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.work_dispatcher import run_native
+from app.utils import request_phases
 
 _logger = logging.getLogger(__name__)
 
@@ -397,7 +399,11 @@ async def evaluate_project_flavors(
 
     # Host capacity reads Nova and Placement only; it needs nothing from the pool snapshot or the quota,
     # so it runs while they are read instead of after them (~0.8 s of a composer evaluation).
-    capacity_task = asyncio.create_task(project_capacity()) if needs_capacity else None
+    async def timed_capacity() -> tuple[dict[str, FlavorCapacityInfo], str | None]:
+        with request_phases.phase("capacity_total"):
+            return await project_capacity()
+
+    capacity_task = asyncio.create_task(timed_capacity()) if needs_capacity else None
     capacities: dict[str, FlavorCapacityInfo] = {}
     capacity_reason = None
     try:
@@ -408,7 +414,8 @@ async def evaluate_project_flavors(
         pool_snapshot = None
         pool_unavailable = False
         try:
-            pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
+            with request_phases.phase("pool"):
+                pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
         except compute_pools.ComputePoolUnavailable:
             pool_unavailable = True
         if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
@@ -427,7 +434,8 @@ async def evaluate_project_flavors(
                 except compute_pools.ComputePoolUnavailable:
                     pool_unavailable = True
         try:
-            compute_quota = await run_native(nova.get_project_quota, conn, project_id, strict=True)
+            with request_phases.phase("quota"):
+                compute_quota = await run_native(nova.get_project_quota, conn, project_id, strict=True)
         except Exception:
             _logger.warning("compute quota lookup failed for project %s", project_id, exc_info=True)
             compute_error = True
@@ -457,12 +465,14 @@ async def evaluate_project_flavors(
                 _logger.warning("managed flavor GPU presentation policy unavailable")
 
         if capacity_task is not None:
-            capacities, capacity_reason = await capacity_task
+            with request_phases.phase("capacity_wait"):
+                capacities, capacity_reason = await capacity_task
     finally:
         if capacity_task is not None and not capacity_task.done():
             capacity_task.cancel()
 
     evaluated: list[FlavorInfo] = []
+    loop_started = time.perf_counter()
     for flavor in flavor_list:
         eligibility = evaluate_flavor(
             flavor,
@@ -504,6 +514,7 @@ async def evaluate_project_flavors(
                     pass
             flavor = flavor.model_copy(update={"gpu_primary_aliases": aliases})
         evaluated.append(flavor)
+    request_phases.record("flavor_loop", (time.perf_counter() - loop_started) * 1000)
     return evaluated
 
 

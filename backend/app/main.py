@@ -187,6 +187,7 @@ _mark("api.k3s_network_storage")
 # ---------------------------------------------------------------------------
 from app.api.deps import get_token_info
 from app.rate_limit import limiter
+from app.utils import request_phases
 from app.utils.request_logging import ProbeCompletionLogMiddleware, is_successful_probe, log_request
 from app.utils.version import read_app_version
 
@@ -495,6 +496,7 @@ def _route_template(request: Request) -> str:
 async def request_logging_middleware(request: Request, call_next):
     start = time.perf_counter()
     status = 500
+    phases_token = request_phases.begin()
     try:
         response = await call_next(request)
         status = response.status_code
@@ -513,6 +515,11 @@ async def request_logging_middleware(request: Request, call_next):
         return response
     finally:
         duration_ms = (time.perf_counter() - start) * 1000
+        phases = request_phases.snapshot()
+        request_phases.reset(phases_token)
+        auth_phase = getattr(request.state, "auth_ms", None)
+        if isinstance(auth_phase, float):
+            phases.setdefault("auth", auth_phase)
         method = _safe_method(request.method)
         path = _route_template(request)
         _record_request(method, path, status, duration_ms)
@@ -522,7 +529,7 @@ async def request_logging_middleware(request: Request, call_next):
             request_id = getattr(request.state, "request_id", None) or getattr(
                 request.state, "experience_request_id", None
             )
-            log_request(_logger, method, path, status, duration_ms, request_id)
+            log_request(_logger, method, path, status, duration_ms, request_id, phases=phases)
 
 
 _CORS_ALLOW_HEADERS = (

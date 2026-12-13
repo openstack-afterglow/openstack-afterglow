@@ -36,6 +36,7 @@ from typing import Any
 
 from app.models.compute import FlavorCapacityInfo, FlavorInfo
 from app.services import flavor_automation_policy, gpu_inventory, keystone
+from app.utils import request_phases
 
 _logger = logging.getLogger(__name__)
 
@@ -1175,15 +1176,18 @@ async def evaluate_flavor_capacities(
 
     async def run() -> dict[str, FlavorCapacityInfo]:
         if fresh:
-            return await asyncio.to_thread(
-                _project,
-                demands,
-                project_id=project_id,
-                availability_zone=zone,
-                snapshot=_Snapshot(),
-                supported_hosts={host["id"]: host for host in supported_hosts} if supported_hosts is not None else None,
-                region_results=staged_regions if region_results is not None else None,
-            )
+            with request_phases.phase("capacity_read"):
+                return await asyncio.to_thread(
+                    _project,
+                    demands,
+                    project_id=project_id,
+                    availability_zone=zone,
+                    snapshot=_Snapshot(),
+                    supported_hosts={host["id"]: host for host in supported_hosts}
+                    if supported_hosts is not None
+                    else None,
+                    region_results=staged_regions if region_results is not None else None,
+                )
         from app.services.flavor_discovery import capacity_client
 
         client = await capacity_client(policy)

@@ -35,6 +35,7 @@ from app.services import (
 )
 from app.services.native_operation import NativeOperation
 from app.services.work_dispatcher import close_connection, open_connection, run_sync
+from app.utils import request_phases
 
 _SESSION_FIELDS = (
     "user_id",
@@ -393,9 +394,11 @@ def _variant(profile_id, count, flavor, regions, policy, *, enabled, publication
 
 
 async def _options(conn, project_id, *, availability_zone=None, deadline=None, resize=None):
-    policy = await flavor_automation_policy.load_policy()
+    with request_phases.phase("policy"):
+        policy = await flavor_automation_policy.load_policy()
     try:
-        directory = await managed_flavors._pool_projects()
+        with request_phases.phase("directory"):
+            directory = await managed_flavors._pool_projects()
     except (ValueError, HTTPException, TimeoutError):
         return ComposerOptions(
             gpu_profiles=[], variants=[], checked_at=datetime.now(UTC).isoformat(), status="unavailable"
@@ -413,7 +416,8 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
     try:
         state_deadline = deadline if deadline is not None else asyncio.get_running_loop().time() + _OPTIONS_TIMEOUT - 1
         async with asyncio.timeout_at(state_deadline):
-            state = await managed_flavors._load()
+            with request_phases.phase("state"):
+                state = await managed_flavors._load()
     except (TimeoutError, HTTPException):
         return ComposerOptions(
             gpu_profiles=[ComposerProfile(id=profile["name"], name=profile["display_name"]) for profile in profiles],
@@ -430,6 +434,7 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
             checked_at=datetime.now(UTC).isoformat(),
             status="unavailable",
         )
+    probes_started = time.perf_counter()
     probes = [
         _base_shape(hosts, profiles, profile, count)
         if active
@@ -441,31 +446,35 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
         else None
         for profile, count in variants
     ]
+    request_phases.record("probes", (time.perf_counter() - probes_started) * 1000)
     regions = {}
     evaluated = {}
     evaluation_failed = False
     if state["enabled"]:
-        try:
-            remaining = (
-                max(0, deadline - asyncio.get_running_loop().time()) if deadline is not None else _OPTIONS_TIMEOUT - 1
-            )
-            async with asyncio.timeout(remaining):
-                evaluated = {
-                    flavor.id: flavor
-                    for flavor in await _evaluate(
-                        conn,
-                        project_id,
-                        [probe for probe in probes if probe is not None],
-                        availability_zone,
-                        supported_hosts=hosts,
-                        capacity_regions=regions,
-                        resize=resize,
-                        # A minimal probe equal to the current shape still bounds larger tuples.
-                        same_flavor=False,
-                    )
-                }
-        except (TimeoutError, HTTPException):
-            evaluation_failed = True
+        with request_phases.phase("evaluate"):
+            try:
+                remaining = (
+                    max(0, deadline - asyncio.get_running_loop().time())
+                    if deadline is not None
+                    else _OPTIONS_TIMEOUT - 1
+                )
+                async with asyncio.timeout(remaining):
+                    evaluated = {
+                        flavor.id: flavor
+                        for flavor in await _evaluate(
+                            conn,
+                            project_id,
+                            [probe for probe in probes if probe is not None],
+                            availability_zone,
+                            supported_hosts=hosts,
+                            capacity_regions=regions,
+                            resize=resize,
+                            # A minimal probe equal to the current shape still bounds larger tuples.
+                            same_flavor=False,
+                        )
+                    }
+            except (TimeoutError, HTTPException):
+                evaluation_failed = True
     results = [
         _variant(
             profile["name"] if profile else None,

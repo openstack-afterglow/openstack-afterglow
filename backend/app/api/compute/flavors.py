@@ -14,6 +14,7 @@ from app.models.compute import FlavorInfo
 from app.models.flavor_composition import ComposerOptions, FlavorComposition, SavedCompositions
 from app.services import cache, nova
 from app.services.cache import keys
+from app.utils import request_phases
 
 router = APIRouter()
 
@@ -40,12 +41,12 @@ async def composer_options(
 ):
     from app.services import flavor_composition
 
-    return await flavor_composition.options(
-        conn,
-        conn._afterglow_project_id,
-        availability_zone=availability_zone,
-        resize=await _resize_context(conn, token_info, instance_id),
-    )
+    with request_phases.phase("resize"):
+        resize = await _resize_context(conn, token_info, instance_id)
+    with request_phases.phase("options"):
+        return await flavor_composition.options(
+            conn, conn._afterglow_project_id, availability_zone=availability_zone, resize=resize
+        )
 
 
 @router.get("/compositions", response_model=SavedCompositions)

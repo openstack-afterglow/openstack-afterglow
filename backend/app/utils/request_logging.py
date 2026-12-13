@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections.abc import Mapping
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -65,6 +66,7 @@ def log_request(
     *,
     sample_count: int = 1,
     transport_completed: bool | None = None,
+    phases: Mapping[str, float] | None = None,
 ) -> None:
     if not isinstance(request_id, str) or not re.fullmatch(r"req-[a-f0-9]{32}", request_id):
         request_id = None
@@ -78,6 +80,8 @@ def log_request(
     }
     if transport_completed is not None:
         metadata["transport_completed"] = transport_completed
+    for name, milliseconds in (phases or {}).items():
+        metadata[f"ms_{name}"] = round(milliseconds, 1)
     logger.log(logging.WARNING if transport_completed is False else logging.INFO, "request", extra=metadata)
     if logger.isEnabledFor(logging.DEBUG):
         outcome = (
