@@ -23,6 +23,14 @@ _DOMAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # Lumen accepts 1-120 header characters; Afterglow mints UUIDs, so only path-safe keys are looked up.
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{1,120}")
 _DECISIONS_MAX_BODY_BYTES = 20 * 1024 * 1024
+_SKILL_DIRECTORY_METHODS = {
+    "skills/directory/status": "GET",
+    "skills/directory/search": "GET",
+    "skills/directory/resolve": "GET",
+    "skills/directory/preview": "GET",
+    "skills/directory/import": "POST",
+    "admin/skills/directory/import": "POST",
+}
 _VAULT_METHODS = {
     "notes": ("GET", "POST"),
     "search": ("GET",),
@@ -31,6 +39,10 @@ _VAULT_METHODS = {
     "profile": ("GET", "PUT"),
     "coding-standards": ("GET", "PUT"),
 }
+
+
+def _is_skill_directory(parts: list[str]) -> bool:
+    return parts[:2] == ["skills", "directory"] or parts[:3] == ["admin", "skills", "directory"]
 
 
 def _credential_or_pool_route(parts: list[str]) -> tuple[str, ...] | None:
@@ -119,6 +131,7 @@ class _PrivateLumenRoute(APIRoute):
                 # Personal and domain-pool usage are caller-private in every view.
                 or parts[:1] == ["usage"]
                 or _credential_or_pool_route(parts) is not None
+                or _is_skill_directory(parts)
                 or parts[:1] in (["embeddings"], ["decisions"], ["vault"])
                 or parts[:3] == ["admin", "models", "native-catalog"]
                 or (bool(parts) and parts[0].startswith("mcp-"))
@@ -287,6 +300,15 @@ async def proxy_lumen(path: str = "", *, request: Request) -> Response:
         return await _proxy_vault(parts, request)
     if parts[:4] == ["admin", "models", "pricing", "models-dev"]:
         raise HTTPException(status_code=404, detail="Lumen browser route not found", headers=_NO_STORE)
+    if _is_skill_directory(parts):
+        method = _SKILL_DIRECTORY_METHODS.get(path)
+        if method is None:
+            raise HTTPException(status_code=404, detail="Lumen browser route not found")
+        if request.method != method:
+            raise HTTPException(status_code=405, detail="Method not allowed", headers={"Allow": method})
+        # The common service proxy verifies current membership and live system
+        # administration for /v1/admin/* before forwarding native credentials.
+        return await proxy("lumen", request, f"/v1/{path}", sensitive=True)
     credential_or_pool = _credential_or_pool_route(parts)
     if credential_or_pool == ():
         raise HTTPException(status_code=404, detail="Lumen browser route not found")

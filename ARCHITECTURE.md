@@ -21,6 +21,8 @@ Decisions BFF는 Lumen 서비스 권한을 확인한 뒤에만 본문을 읽는�
 
 **MCP 카탈로그·관리형 도구 선택 — source/local:** `ChatExtensionsManager`가 기존 설정/도구 경로에 `ChatMcpGallery`를 넣는다. 브라우저 `/api/v1/chat/*`는 기존 caller-token BFF로 Lumen `/v1/*`에 전달하며, 조직 연결 관리 권한·구성원 여부는 매 요청 Lumen이 다시 판정한다. 인증 없는 실제 OAuth callback은 generic proxy보다 먼저 mount되고 no-store를 적용한다. 채팅의 관리형 도구 선택은 사용자·범위별 선호로 저장되고, 실행 요청에는 정확한 sandbox 도구 이름만 실어 원격 MCP ID와 섞지 않는다. 오래된 admission 응답은 generation fence로 버린다.
 
+**Lumen 스킬 디렉터리 — source/local:** `ChatExtensionsManager`의 개인·관리자 스킬 목록에 `ChatSkillDirectory`가 연결된다. BFF는 `/api/v1/chat/skills/directory/{status,search,resolve,preview}`의 `GET`과 `/api/v1/chat/{skills,admin/skills}/directory/import`의 `POST`만 동일 경로의 Lumen `/v1`로 전달한다. 다른 디렉터리 하위 경로·메서드는 upstream을 호출하지 않고, 모든 디렉터리 응답에 `no-store`를 적용한다. 기존 caller-token·현재 프로젝트·시스템 관리자 검증을 재사용하며, Lumen이 권한·출처 검증·미리보기 해시 일치·개인 또는 전역 저장을 소유한다. 브라우저는 명령을 실행하지 않고 사용자가 미리보기를 확인해야만 해시를 포함해 가져온다. upstream 내용이 달라 409가 오면 새 미리보기와 확인이 필요하다. 스킬에는 지침만 저장하며 동봉 리소스·스크립트·도구 권한 선언을 가져오지 않는다. 기존 MCP 카탈로그와 Afterglow DB는 바뀌지 않는다.
+
 **System administrator readback:** `keystone`의 직접 system user/group role endpoint가 권한의 근거다. Computed-assignment 목록은 후보 발견용이며, Afterglow grant의 Redis 후보 힌트(660초, 현재 native cache TTL 600초를 전제, Keystone URL·region·interface별 key)를 합쳐 직접 재검증한다. 힌트 자체는 권한이 아니고 실패 시 닫힌다. 직접 대상 ID는 안전한 opaque 문자만 허용하고 exact `users.get` ID 일치 뒤에만 guard·쓰기·힌트에 사용한다. 동일 reader를 권위·마지막 활성 human 관리자 보호·회수 확인에 사용한다. 마지막 관리자 보호는 발견 결과가 비어도 변경 대상이 아닌 검증된 enabled human 관리자가 남아야 통과하며, 그 관리자의 exact home domain도 live enabled여야 한다. 외부 native grant의 즉시 발견은 별도 문제로 남는다. 관리자 화면의 표와 배너는 같은 snapshot을 사용하고 token-only renewal은 성공 응답을 버리지 않지만 owner/project/session 교체는 차단한다.
 
 **세 번째 시각 정리 (2026-11-16, source/local):** 기존 layout.css semantic text token과 shared embedded/flat/table/card/form 경계를 재사용해 consumer/admin 상세·계정·Lumen 설정의 중첩 외곽선, 제목 단계, 작업 대비와 좁은 상세 header를 수정한다. AuthStudioShell은 기존 resolvedTheme를 SVG color-scheme에 전달하고 보조 글자 크기만 기존 type role로 올린다. 포트 생성창은 기존 localized heading을 dialog 이름으로 연결한다. 자원·credential·권위·API·scope·polling·tutorial 가용성·DB/schema·배포 경계는 바꾸지 않는 presentation-only 변경이다. 실제 렌더·native 조작과 synthetic/redirect 한계는 docs/testing.md에 구분하며 운영 수용으로 승격하지 않는다.
@@ -175,6 +177,8 @@ Afterglow 1.40.1은 patch release다. 하이퍼바이저·GPU 호스트 관리�
 Afterglow 1.41.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova metadata 에이전트에서 도메인별 관리 계정·키를 쓰는 SSH push로 바꾸고 관리 모드(`managed`/`linked`)를 추가하며, Nova 일시 장애를 VM 소실로 판정하지 않는다(404만 `gpu_resident_instance_missing`). 쿠키 기반 브라우저 세션 sliding refresh, 도메인 owner·기본 등급, 콘솔 로그 전체 출력·새 창 세션 복구, Nova cache backend TTL 분리를 함께 배포한다. 추가형 migration 117(`gpu_resident_management`)과 118(`domain_owners`)을 순서대로 적용한다.
 
 Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `install-gpu-monitoring.sh`를 내장해 무인 실행한다(드라이버가 없을 때 설치·재부팅 재개, DCGM 4 exporter, service discovery 등록). GPU 예약 접근 정보는 SSH `host`와 별개인 owner 전용 `internal_ip`(NIC 고정 IPv4)를 노출한다. 값은 주소 확정·예약 부여 때 읽기 전용 Neutron 조회로 best-effort 저장하며 조회 실패는 준비 상태를 막지 않는다. 기존 예약은 다음 주소 확정 전까지 비어 있을 수 있다. 추가형 migration 119(`gpu_reservations.fixed_ip`, `gpu_resident_instances.fixed_ip`)가 필요하다.
+
+Afterglow 1.43.1은 minor release다(태그 1.43.0은 1.42.4 이전 기준이라 롤아웃하지 않고 대체). 채팅 설정 스킬 탭에 skills.sh 스킬 디렉터리(검색·설치 명령 붙여넣기·미리보기·확인 후 지침 텍스트만 가져오기)를 추가하고, BFF는 `skills/directory/{status,search,resolve,preview}` GET과 `skills/directory/import`·`admin/skills/directory/import` POST만 Lumen 0.6.31로 전달한다.
 
 Afterglow 1.42.3은 patch release다. 문서 전체를 다시 받는 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/admin/topology` 등 8개)가 ingress HAProxy의 `502 Bad Gateway`로 열리지 않던 문제를 고쳤다. SvelteKit이 응답마다 붙이는 `Link` preload 헤더(모듈 preload 약 150개·CSS preload 약 48개, 최대 약 14.8KB)가 헤더 블록을 HAProxy의 허용 한도(기본 `tune.bufsize` 16384에서 재작성 여유분을 뺀 약 15KB)보다 크게 만들었기 때문이다. `hooks.server.ts`의 `applySecurityHeaders`가 이 헤더를 제거한다. 같은 힌트가 HTML `<head>`에 이미 있어 동작 변화는 없다. SQL migration과 설정·API 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
@@ -2470,9 +2474,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4983bacb73930dac5f3c59eabd609d7d74bc163438aef8e31281d10e9c434bc5",
-  "reviewed_at": "2026-12-13T10:19:27Z",
-  "summary": "1.42.3 rollout evidence recorded; no source or architecture change."
+  "source_sha256": "edeb614ba1dd15c726222b14bf79810826814dbed9fafca11d1896ee7ef00bdb",
+  "reviewed_at": "2026-12-13T10:34:43Z",
+  "summary": "Afterglow 1.43.1: skills.sh skill directory on top of 1.42.4"
 }
 ```
 <!-- architecture-review:end -->
