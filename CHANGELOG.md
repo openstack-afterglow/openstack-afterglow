@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `/api/v1/flavors`·`/flavors/composer-options`·`/flavors/compositions`가 3~9초 걸리고 워커를 붙잡던 문제를 줄임: flavor 목록·가시성 조회를 SDK Resource 대신 plain JSON으로 읽어 요청당 CPU ~450 ms를 ~10 ms로 낮추고(SDK 경로와 결과 동일, 응답이 비정상이거나 ACL 검사 연결이면 기존 SDK 경로), compute pool operator 읽기가 연결마다 Keystone password login(~340 ms)을 하지 않고 공유 service token을 쓰게 함(composer evaluation 5회 → 0회, 약 3.55초 → 2.97초). 거절된 공유 token(401)은 즉시 버림. DB 영향 없음.
+
+### Fixed (English)
+
+- `/api/v1/flavors`, `/flavors/composer-options` and `/flavors/compositions` took 3–9 s and held a worker. Flavor listing and visibility now read plain JSON instead of building an SDK Resource per flavor (CPU per request ~450 ms → ~10 ms, identical results; an irregular response or an ACL-checked connection still uses the SDK path), and compute-pool operator reads reuse the shared service token instead of a ~340 ms Keystone password login per connection (composer evaluation 5 → 0 logins, about 3.55 s → 2.97 s). A rejected shared token (401) is dropped immediately. No database impact.
+
 ## [1.44.0] - 2026-12-13 (UTC)
 
 ### Changed

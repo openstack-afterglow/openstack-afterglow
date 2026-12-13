@@ -158,6 +158,13 @@ class _Native:
         try:
             if missing_ok and response.status_code == 404:
                 return None
+            if response.status_code == 401:
+                # allow_reauth=False means keystoneauth never discards a rejected token, and the shared
+                # service token would otherwise stay cached until it expires.
+                try:
+                    self.conn.session.auth.invalidate()
+                except Exception:
+                    pass
             if type(response.status_code) is not int or not 200 <= response.status_code < 300:
                 raise ComputePoolUnavailable("compute_pool_native_http_unavailable")
             chunks = bytearray()
@@ -293,7 +300,9 @@ def _resource_kinds(capabilities):
 @asynccontextmanager
 async def _operator():
     try:
-        conn = await asyncio.to_thread(keystone.get_admin_project_connection)
+        # The same service credential and scope, minus a ~340 ms Keystone password login per
+        # connection (a composer evaluation opened five); see keystone.get_admin_project_connection.
+        conn = await asyncio.to_thread(keystone.get_admin_project_connection, shared_token=True)
     except Exception as exc:
         raise ComputePoolUnavailable("compute_pool_operator_unavailable") from exc
     try:

@@ -96,8 +96,37 @@ def _project_visible_flavors(conn, flavors, project_id):
     return [flavor for flavor in rows if getattr(flavor, "is_public", None) is True or grants[str(flavor.id)]]
 
 
+# First compute microversion whose flavor listing carries `extra_specs` (the SDK's Flavor maximum).
+_FLAVOR_LIST_MICROVERSION = "2.61"
+
+
+def _native_flavor_rows(conn) -> list[dict] | None:
+    """Nova's flavor listing as plain dicts, or None unless it is a clean 200 listing.
+
+    The SDK builds a Resource per flavor: ~1.5 ms of pure-Python, GIL-held work each, so one listing of
+    ~300 flavors cost ~450 ms of CPU and stalled every other request on the worker. The same
+    listing as JSON costs ~10 ms. Any irregularity returns None and the caller uses the SDK path.
+    """
+    try:
+        response = conn.compute.get(
+            "/flavors/detail", params={"is_public": "None"}, microversion=_FLAVOR_LIST_MICROVERSION
+        )
+        if type(response.status_code) is not int or response.status_code != 200:
+            return None
+        rows = response.json().get("flavors")
+    except Exception:
+        return None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("id"), str) for row in rows):
+        return None
+    return rows
+
+
 def project_flavor_visibility(conn: openstack.connection.Connection) -> dict[str, bool]:
     """Read current native visibility; an administrator's catalog is not target access."""
+    if not _requires_flavor_access_check(conn):
+        rows = _native_flavor_rows(conn)
+        if rows is not None:
+            return {str(row["id"]): row.get("os-flavor-access:is_public", True) is True for row in rows}
     rows = _project_visible_flavors(conn, conn.compute.flavors(is_public=None), conn._afterglow_project_id)
     return {str(flavor.id): getattr(flavor, "is_public", None) is True for flavor in rows}
 
@@ -112,22 +141,38 @@ def list_catalog_flavors(conn: openstack.connection.Connection) -> list[FlavorIn
     return _list_flavors(conn, project_id=None)
 
 
+def _flavor_info(compute, flavor, *, raw: bool) -> FlavorInfo:
+    extra = flavor_extra_specs(compute, flavor)  # First: a metadata failure must precede any field read.
+    if raw:  # A plain Nova row; SDK Resources are dict subclasses and keep their attribute access.
+        fields = (flavor["id"], flavor["name"], flavor["vcpus"], flavor["ram"], flavor["disk"])
+        is_public = flavor.get("os-flavor-access:is_public", True)  # The SDK Flavor resource defaults to True.
+    else:
+        fields = (flavor.id, flavor.name, flavor.vcpus, flavor.ram, flavor.disk)
+        is_public = getattr(flavor, "is_public", True)
+    flavor_id, name, vcpus, ram, disk = fields
+    return FlavorInfo(
+        id=flavor_id,
+        name=name,
+        display_name=canonical_cpu_display_name(name, vcpus, ram, extra),
+        vcpus=vcpus,
+        ram=ram,
+        disk=disk,
+        is_public=is_public,
+        extra_specs=extra,
+    )
+
+
 def _list_flavors(conn: openstack.connection.Connection, *, project_id: str | None) -> list[FlavorInfo]:
     flavors = []
+    # Same admission rule as _project_visible_flavors: only an access-checked conn needs per-flavor grants.
+    rows = _native_flavor_rows(conn) if project_id is None or not _requires_flavor_access_check(conn) else None
+    if rows is not None:
+        try:
+            return sorted((_flavor_info(conn.compute, row, raw=True) for row in rows), key=lambda x: (x.vcpus, x.ram))
+        except (KeyError, TypeError):
+            pass  # An incomplete row is not trusted; the SDK path decides.
     for f in _project_visible_flavors(conn, conn.compute.flavors(is_public=None), project_id):
-        extra = flavor_extra_specs(conn.compute, f)
-        flavors.append(
-            FlavorInfo(
-                id=f.id,
-                name=f.name,
-                display_name=canonical_cpu_display_name(f.name, f.vcpus, f.ram, extra),
-                vcpus=f.vcpus,
-                ram=f.ram,
-                disk=f.disk,
-                is_public=getattr(f, "is_public", True),
-                extra_specs=extra,
-            )
-        )
+        flavors.append(_flavor_info(conn.compute, f, raw=False))
     return sorted(flavors, key=lambda x: (x.vcpus, x.ram))
 
 

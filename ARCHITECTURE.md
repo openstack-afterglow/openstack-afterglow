@@ -794,7 +794,9 @@ Admin·manager 쿼터 writer(`domain_quotas.update_project`)는 graph lease를 �
 
 Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 active/paused/GPU-only pool에서도 모두 유지한다. Pool metadata로 cores/ram을 숨기거나 제거하지 않고 disabled 신규 프로젝트에 native defaults를 적용/readback한 뒤 enable한다. Native quota와 Afterglow usage cap은 별도 권위이므로 pool 조회 실패는 검증된 native quota editor를 막지 않는다. 기존 예산/사용량·reservation/unknown journal·exact caller/domain·revision·native readback 안전장치는 유지하며 자동 quota 증액이나 pool metadata 변경은 없다.
 
-`services/compute_pools.py`는 Keystone domain extra `afterglow_compute_pool`의 schema1·revision·limits·선택적 project_limits를 **Afterglow 제어 정책**으로 읽는다. CPU=VCPU+PCPU, RAM=MEMORY_MB이며 GPU는 관리자가 승인한 정확한 PCI resource class만 계상하고 명시 companion은 GPU 수에서 제외한다. 완전한 Keystone directory와 표준 Placement usage를 확인하며 응답은 `policy_ready`, `control_scope=afterglow`, 승인 `gpu_profiles`를 제공한다. CPU/RAM domain 한도 부재는 추가 제한 없음(-1), explicit0은 거부이고 GPU 한도 부재는0이다. Native 프로젝트 CPU/RAM quota도 독립적으로 검사하고 dashboard available은 native project 잔여량·domain 잔여량·project cap의 교집합이다. System-admin만 domain pool, exact-domain manager/system-admin만 project cap을 변경하며 native metadata readback·graph lease·revision·unknown outcome을 보존한다. Paused는 Afterglow의 신규 admission을 막으며 직접 Nova CLI/API에 대한 전역 강제 집행을 뜻하지 않는다.
+`services/compute_pools.py`는 Keystone domain extra `afterglow_compute_pool`의 schema1·revision·limits·선택적 project_limits를 **Afterglow 제어 정책**으로 읽는다. CPU=VCPU+PCPU, RAM=MEMORY_MB이며 GPU는 관리자가 승인한 정확한 PCI resource class만 계상하고 명시 companion은 GPU 수에서 제외한다. 완전한 Keystone directory와 표준 Placement usage를 확인하며 응답은 `policy_ready`, `control_scope=afterglow`, 승인 `gpu_profiles`를 제공한다. CPU/RAM domain 한도 부재는 추가 제한 없음(-1), explicit0은 거부이고 GPU 한도 부재는0이다. Native 프로젝트 CPU/RAM quota도 독립적으로 검사하고 dashboard available은 native project 잔여량·domain 잔여량·project cap의 교집합이다. System-admin만 domain pool, exact-domain manager/system-admin만 project cap을 변경하며 native metadata readback·graph lease·revision·unknown outcome을 보존한다. Paused는 Afterglow의 신규 admission을 막으며 직접 Nova CLI/API에 대한 전역 강제 집행을 뜻하지 않는다. Pool 읽기·검증용 operator 연결(`_operator()`)은 `keystone.get_admin_project_connection(shared_token=True)`로 프로세스 공유 service token을 재사용한다(같은 자격·scope, 연결마다 ~340 ms Keystone password login 없음; composer evaluation은 5회 login을 열었다). `_Native.request`는 `allow_reauth=False`이므로 401을 받으면 `auth.invalidate()`로 거절된 공유 token을 버려 다음 호출이 새로 발급받게 한다.
+
+`services/nova.py`의 flavor 목록·가시성(`list_flavors`·`list_catalog_flavors`·`project_flavor_visibility`)은 per-flavor ACL 검사가 필요 없는 연결(프로젝트 목록이 아니거나 `_requires_flavor_access_check`가 False)에서 `GET /flavors/detail?is_public=None`을 microversion 2.61로 plain JSON으로 읽는다(`_native_flavor_rows`). SDK `Flavor` Resource를 flavor당 만들면 약 300개 목록에 CPU ~450 ms를 GIL을 잡은 채 쓰기 때문이다(실측 508 → 14 ms, 429 → 10 ms; SDK 경로와 결과 동일). 응답이 200·`flavors` list·문자열 `id`가 아니거나 행에 필드가 없으면 SDK 경로로 되돌아가며, ACL 검사 연결은 항상 SDK 경로와 per-flavor `get_flavor_access`를 쓴다. 가시성은 캐시하지 않고 매 요청 새로 읽는다(회수된 grant를 stale로 내보내지 않음).
 
 `gpu_quota_requests`는 같은 도메인 manager의 프로젝트별 GPU 추가 요청과 관리자 검토 이력만 저장하며 quota 권위가 아니다. 요청 당시 exact project·승인 primary resource class와 기존 유효 상한을 확인하고 추가량과 절대 목표를 동결한다. 관리자는 기존 domain pool/project cap 화면에서 수동 조정하며, `fulfilled`는 fresh 활성 pool·같은 enabled project·같은 승인 profile 및 도메인과 프로젝트의 실제 상한이 목표 이상임을 확인한 뒤에만 기록한다. `rejected`도 quota를 변경하지 않는다. 그래프 lease·현재 권위 재검사·조건부 pending 전이로 경쟁을 방지하고, 저장 결과가 불명이면 새 목록을 확인하며 자동 재전송하지 않는다. 요청은 예약이나 실제 GPU 가용량 보장이 아니다. 저장소 장애는 빈 목록이 아니라 오류다.
 
@@ -2500,9 +2502,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "39d2ca54c11796a8421a70a5e91a64d73576a8722df4627dcdc4ded7698b1963",
-  "reviewed_at": "2026-12-13T12:19:36Z",
-  "summary": "Afterglow 1.44.0: image dashboard, gallery sharing, chat image tool rendering (on 1.43.3)"
+  "source_sha256": "1c89b7e80ca2c3d1b9f09e2a48754291bae51977a71895698ce2a0b6db55c06b",
+  "reviewed_at": "2026-12-13T12:38:29Z",
+  "summary": "flavor 목록 raw JSON 경로와 compute pool 공유 service token 문서화"
 }
 ```
 <!-- architecture-review:end -->

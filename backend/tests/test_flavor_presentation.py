@@ -91,7 +91,7 @@ def test_native_catalog_reads_explicit_specs_without_changing_identity(catalog, 
     items = nova.list_catalog_flavors(conn) if catalog else nova.list_flavors(conn)
     assert items[0].model_dump()["display_name"] == label
     assert (items[0].id, items[0].name, items[0].disk) == ("native-id", native_name, 17)
-    compute.get.assert_called_once_with(
+    compute.get.assert_any_call(
         "/flavors/native-id/os-extra_specs",
         redirect=False,
         allow_reauth=False,

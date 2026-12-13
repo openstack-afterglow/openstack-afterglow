@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import importlib.util
 import json
 from contextlib import asynccontextmanager
 from threading import Event, Lock
@@ -929,3 +930,59 @@ async def test_numbered_cpu_ram_groups_cannot_replace_base_flavor_accounting(nat
     flavor = {"vcpus": 4, "ram": 8192, "extra_specs": {"resourcesextra:" + resource: "1"}}
     with pytest.raises(pools.ComputePoolUnavailable, match="grouped_base_resources_unsupported"):
         await pools.flavor_pool_requirements(None, flavor, snapshot=snapshot)
+
+
+@pytest.mark.asyncio
+async def test_operator_reads_use_the_shared_service_token_instead_of_a_password_login(monkeypatch):
+    # A Keystone password login costs ~340 ms; a composer evaluation opened five of them.
+    seen, conn = {}, SimpleNamespace(closed=0)
+    conn.close = lambda: setattr(conn, "closed", conn.closed + 1)
+
+    def factory(**kwargs):
+        seen.update(kwargs)
+        return conn
+
+    monkeypatch.setattr(pools.keystone, "get_admin_project_connection", factory)
+
+    # conftest stubs pools._operator for every test; load the shipped one from source.
+    spec = importlib.util.spec_from_file_location("compute_pools_shipped", pools.__file__)
+    shipped = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shipped)
+
+    async with shipped._operator() as operator:
+        assert operator is conn
+
+    assert seen == {"shared_token": True}
+    assert conn.closed == 1
+
+
+def test_a_rejected_native_token_is_dropped_so_the_shared_service_token_is_renewed():
+    invalidated = []
+    response = SimpleNamespace(status_code=401, close=lambda: None)
+    conn = SimpleNamespace(
+        session=SimpleNamespace(
+            request=lambda *args, **kwargs: response,
+            auth=SimpleNamespace(invalidate=lambda: invalidated.append(True)),
+        )
+    )
+
+    with pytest.raises(pools.ComputePoolUnavailable, match="native_http_unavailable"):
+        pools._Native(conn).request("GET", "https://keystone.example.test/v3/projects/p1")
+
+    assert invalidated == [True]
+
+
+def test_other_native_failures_leave_the_service_token_alone():
+    invalidated = []
+    response = SimpleNamespace(status_code=500, close=lambda: None)
+    conn = SimpleNamespace(
+        session=SimpleNamespace(
+            request=lambda *args, **kwargs: response,
+            auth=SimpleNamespace(invalidate=lambda: invalidated.append(True)),
+        )
+    )
+
+    with pytest.raises(pools.ComputePoolUnavailable, match="native_http_unavailable"):
+        pools._Native(conn).request("GET", "https://keystone.example.test/v3/projects/p1")
+
+    assert invalidated == []
