@@ -2506,9 +2506,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "10a6fb7c9354bc9e415dc58e1719fbe13d9bf4fdaea7ab478b336c3cd56f53d3",
-  "reviewed_at": "2026-12-13T16:25:14Z",
-  "summary": "1.44.4 인증 읽기 선읽기와 executor 대기 계측 문서화"
+  "source_sha256": "b22071364328d93baf6d0ede4b01d58e29904d7593f58bac6b9ffaa48e3e2e5d",
+  "reviewed_at": "2026-12-13T16:34:44Z",
+  "summary": "1.44.4 인증 읽기 선읽기와 Palimpsest Hub 이미지 잡 삭제 통합 릴리스"
 }
 ```
 <!-- architecture-review:end -->
