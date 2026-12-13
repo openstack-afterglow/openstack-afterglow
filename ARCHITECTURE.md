@@ -178,6 +178,8 @@ Afterglow 1.41.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova met
 
 Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `install-gpu-monitoring.sh`를 내장해 무인 실행한다(드라이버가 없을 때 설치·재부팅 재개, DCGM 4 exporter, service discovery 등록). GPU 예약 접근 정보는 SSH `host`와 별개인 owner 전용 `internal_ip`(NIC 고정 IPv4)를 노출한다. 값은 주소 확정·예약 부여 때 읽기 전용 Neutron 조회로 best-effort 저장하며 조회 실패는 준비 상태를 막지 않는다. 기존 예약은 다음 주소 확정 전까지 비어 있을 수 있다. 추가형 migration 119(`gpu_reservations.fixed_ip`, `gpu_resident_instances.fixed_ip`)가 필요하다.
 
+Afterglow 1.44.0은 minor release다. 이미지 스튜디오를 프롬프트 카드·컴팩트 옵션·조직 공유 갤러리 대시보드로 바꾸고(모델·옵션 캐시와 병렬 갱신), BFF는 Lumen 0.6.33의 `chat/images/gallery` GET, 갤러리 자산 GET, `chat/images/runs/{id}/share` PUT만 추가로 전달한다. 채팅의 `generate_image` 도구 결과 이미지를 렌더링한다.
+
 Afterglow 1.43.1은 minor release다(태그 1.43.0은 1.42.4 이전 기준이라 롤아웃하지 않고 대체). 채팅 설정 스킬 탭에 skills.sh 스킬 디렉터리(검색·설치 명령 붙여넣기·미리보기·확인 후 지침 텍스트만 가져오기)를 추가하고, BFF는 `skills/directory/{status,search,resolve,preview}` GET과 `skills/directory/import`·`admin/skills/directory/import` POST만 Lumen 0.6.31로 전달한다.
 
 Afterglow 1.42.3은 patch release다. 문서 전체를 다시 받는 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/admin/topology` 등 8개)가 ingress HAProxy의 `502 Bad Gateway`로 열리지 않던 문제를 고쳤다. SvelteKit이 응답마다 붙이는 `Link` preload 헤더(모듈 preload 약 150개·CSS preload 약 48개, 최대 약 14.8KB)가 헤더 블록을 HAProxy의 허용 한도(기본 `tune.bufsize` 16384에서 재작성 여유분을 뺀 약 15KB)보다 크게 만들었기 때문이다. `hooks.server.ts`의 `applySecurityHeaders`가 이 헤더를 제거한다. 같은 힌트가 HTML `<head>`에 이미 있어 동작 변화는 없다. SQL migration과 설정·API 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
@@ -2478,9 +2480,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "29fc486d081479527d0e2118de426d4b05d3b615fdecefae93728e6588f67341",
-  "reviewed_at": "2026-12-13T11:24:07Z",
-  "summary": "Reviewed Image Studio composer and project-scoped catalog revalidation, Lumen gallery method and ownership boundaries, and canonical image tool results in chat. No Afterglow datastore or deployment changes."
+  "source_sha256": "779d4478ee9c7b54c5a86ebfe253ae961cda91c635b98e0b44260c617aa751bb",
+  "reviewed_at": "2026-12-13T11:37:49Z",
+  "summary": "Afterglow 1.44.0: image dashboard, gallery sharing, chat image tool rendering"
 }
 ```
 <!-- architecture-review:end -->

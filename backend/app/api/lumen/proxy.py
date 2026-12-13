@@ -126,8 +126,8 @@ def _image_route(parts: list[str]) -> str | None:
             return "POST"
         case ["images", "gallery"]:
             return "GET"
-        case ["images", "gallery", run_id, "assets", asset_id] if (
-            _DOMAIN_ID.fullmatch(run_id) and _DOMAIN_ID.fullmatch(asset_id)
+        case ["images", "gallery", run_id, "assets", asset_id] if _DOMAIN_ID.fullmatch(run_id) and _DOMAIN_ID.fullmatch(
+            asset_id
         ):
             return "GET"
         case ["images", "runs", run_id, "share"] if _DOMAIN_ID.fullmatch(run_id):

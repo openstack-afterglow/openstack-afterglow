@@ -247,11 +247,19 @@ async def test_model_routes_preserve_bytes_types_and_caller_scope(
     assert headers["x-project-id"] == "project-1"
     assert "authorization" not in headers
 
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("method", "path", "query", "body", "media_type", "reply"),
     [
-        ("GET", "images/gallery", "?view=shared&limit=1&before=a%2Bb", b"", "application/json", b'{"items":[],"next":null}'),
+        (
+            "GET",
+            "images/gallery",
+            "?view=shared&limit=1&before=a%2Bb",
+            b"",
+            "application/json",
+            b'{"items":[],"next":null}',
+        ),
         ("GET", "images/gallery/run-1/assets/asset-1", "", b"", "image/png", b"\x89PNG\r\n\x1a\n"),
         ("PUT", "images/runs/run-1/share", "", b'{"shared":true}', "application/json", b'{"shared":true}'),
     ],
