@@ -176,6 +176,8 @@ Afterglow 1.41.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova met
 
 Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `install-gpu-monitoring.sh`를 내장해 무인 실행한다(드라이버가 없을 때 설치·재부팅 재개, DCGM 4 exporter, service discovery 등록). GPU 예약 접근 정보는 SSH `host`와 별개인 owner 전용 `internal_ip`(NIC 고정 IPv4)를 노출한다. 값은 주소 확정·예약 부여 때 읽기 전용 Neutron 조회로 best-effort 저장하며 조회 실패는 준비 상태를 막지 않는다. 기존 예약은 다음 주소 확정 전까지 비어 있을 수 있다. 추가형 migration 119(`gpu_reservations.fixed_ip`, `gpu_resident_instances.fixed_ip`)가 필요하다.
 
+Afterglow 1.42.3은 patch release다. 문서 전체를 다시 받는 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/admin/topology` 등 8개)가 ingress HAProxy의 `502 Bad Gateway`로 열리지 않던 문제를 고쳤다. SvelteKit이 응답마다 붙이는 `Link` preload 헤더(모듈 preload 약 150개·CSS preload 약 48개, 최대 약 14.8KB)가 헤더 블록을 HAProxy의 허용 한도(기본 `tune.bufsize` 16384에서 재작성 여유분을 뺀 약 15KB)보다 크게 만들었기 때문이다. `hooks.server.ts`의 `applySecurityHeaders`가 이 헤더를 제거한다. 같은 힌트가 HTML `<head>`에 이미 있어 동작 변화는 없다. SQL migration과 설정·API 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
+
 Afterglow 1.42.1은 patch release다. GPU VRAM PromQL(인스턴스 메트릭 API와 GPU Grafana 대시보드 세 사본)은 `DCGM_FI_DEV_FB_RESERVED`가 없는 GPU·exporter에서 그 항을 0으로 대체해 결과가 비지 않게 한다. Migration 없음.
 
 Afterglow 1.42.2는 patch release다. Prometheus SD와 DCGM 자가 등록 probe는 VM의 fixed 주소 중 첫 사설 IPv4(없으면 첫 IPv4)를 수집 주소로 쓴다. 공용 provider 주소로 가는 수집은 게이트웨이를 거쳐 exporter 보안 그룹의 scrape CIDR과 맞지 않았다. SD 라벨 `gpu`는 DCGM 장치 번호 라벨을 덮어쓰지 않도록 `gpu_flavor`로 바뀌었다. Migration 없음.
@@ -2468,9 +2470,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3970da15a57dfbd2240929975231b1b3fd8d3b66c82416006e377ffe15879c88",
-  "reviewed_at": "2026-12-12T17:10:16Z",
-  "summary": "1.42.2: SD scrape address prefers private IPv4; SD label gpu renamed gpu_flavor."
+  "source_sha256": "51ab4fec70ad14aa9caf6413ea1ccfa1a0b4ebd990ad7648c380a95293335c97",
+  "reviewed_at": "2026-12-13T09:46:16Z",
+  "summary": "1.42.3: drop SvelteKit's Link preload response header (up to 14.8 KB) that pushed some pages over the ingress HAProxy header limit (502)."
 }
 ```
 <!-- architecture-review:end -->

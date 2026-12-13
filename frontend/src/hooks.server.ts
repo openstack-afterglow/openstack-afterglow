@@ -131,6 +131,12 @@ function buildFrameSrc(siteConfig: PublicSiteConfig): string {
 
 // Keep SvelteKit's generated script nonce/hash while extending runtime resource origins.
 function applySecurityHeaders(response: Response, securityHeaders: Record<string, string>): void {
+	// SvelteKit repeats every module and stylesheet preload of a page in a `Link` response header (14 KB on
+	// the larger pages) although the same hints are already in the document <head>. The ingress HAProxy
+	// rejects a response whose header block exceeds its buffer (about 15 KB) with "502 Bad Gateway", so
+	// pages whose header grew past it could not be loaded at all. The header is only an early hint
+	// ("nopush": no server push), so it is removed rather than trimmed.
+	response.headers.delete('link');
 	const generatedCsp = response.headers.get('Content-Security-Policy');
 	for (const [key, value] of Object.entries(securityHeaders)) response.headers.set(key, value);
 	if (!generatedCsp) return;

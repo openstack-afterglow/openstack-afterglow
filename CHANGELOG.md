@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.42.3] - 2026-12-13 (UTC)
+
+### Fixed
+
+- 링크를 눌러 문서를 통째로 다시 받을 때 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/dashboard/network/topology`, `/admin/topology` 등 8개)가 "502 Bad Gateway — The server returned an invalid or incomplete response."로 열리지 않던 문제를 고쳤습니다. 페이지가 커지면서 응답 헤더(SvelteKit의 `Link` preload 목록, 최대 약 14.8KB)가 인그레스 HAProxy의 헤더 한도(약 15KB)를 넘었기 때문입니다. 같은 preload 힌트는 HTML `<head>`에 이미 있어 이 헤더를 제거했고, 페이지가 더 커져도 같은 문제가 생기지 않습니다.
+- Some pages (`/dashboard/chat`, `/dashboard/compute/instances`, `/dashboard/network/topology`, `/admin/topology` and four more) failed to open on a full document load with "502 Bad Gateway — The server returned an invalid or incomplete response." As pages grew, their response header (SvelteKit's `Link` preload list, up to about 14.8 KB) exceeded the ingress HAProxy's header limit (about 15 KB). The same preload hints are already in the HTML `<head>`, so the header is removed, and larger pages can no longer hit this.
+
+### Deprecated / Removed
+
+- 없음.
+- None.
+
 ## [1.42.2] - 2026-12-13 (UTC)
 
 ### Fixed
