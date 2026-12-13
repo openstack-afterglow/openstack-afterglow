@@ -21,6 +21,8 @@ Decisions BFF는 Lumen 서비스 권한을 확인한 뒤에만 본문을 읽는�
 
 **MCP 카탈로그·관리형 도구 선택 — source/local:** `ChatExtensionsManager`가 기존 설정/도구 경로에 `ChatMcpGallery`를 넣는다. 브라우저 `/api/v1/chat/*`는 기존 caller-token BFF로 Lumen `/v1/*`에 전달하며, 조직 연결 관리 권한·구성원 여부는 매 요청 Lumen이 다시 판정한다. 인증 없는 실제 OAuth callback은 generic proxy보다 먼저 mount되고 no-store를 적용한다. 채팅의 관리형 도구 선택은 사용자·범위별 선호로 저장되고, 실행 요청에는 정확한 sandbox 도구 이름만 실어 원격 MCP ID와 섞지 않는다. 오래된 admission 응답은 generation fence로 버린다.
 
+**Lumen 스킬 디렉터리 — source/local:** `ChatExtensionsManager`의 개인·관리자 스킬 목록에 `ChatSkillDirectory`가 연결된다. BFF는 `/api/v1/chat/skills/directory/{status,search,resolve,preview}`의 `GET`과 `/api/v1/chat/{skills,admin/skills}/directory/import`의 `POST`만 동일 경로의 Lumen `/v1`로 전달한다. 다른 디렉터리 하위 경로·메서드는 upstream을 호출하지 않고, 모든 디렉터리 응답에 `no-store`를 적용한다. 기존 caller-token·현재 프로젝트·시스템 관리자 검증을 재사용하며, Lumen이 권한·출처 검증·미리보기 해시 일치·개인 또는 전역 저장을 소유한다. 브라우저는 명령을 실행하지 않고 사용자가 미리보기를 확인해야만 해시를 포함해 가져온다. upstream 내용이 달라 409가 오면 새 미리보기와 확인이 필요하다. 스킬에는 지침만 저장하며 동봉 리소스·스크립트·도구 권한 선언을 가져오지 않는다. 기존 MCP 카탈로그와 Afterglow DB는 바뀌지 않는다.
+
 **System administrator readback:** `keystone`의 직접 system user/group role endpoint가 권한의 근거다. Computed-assignment 목록은 후보 발견용이며, Afterglow grant의 Redis 후보 힌트(660초, 현재 native cache TTL 600초를 전제, Keystone URL·region·interface별 key)를 합쳐 직접 재검증한다. 힌트 자체는 권한이 아니고 실패 시 닫힌다. 직접 대상 ID는 안전한 opaque 문자만 허용하고 exact `users.get` ID 일치 뒤에만 guard·쓰기·힌트에 사용한다. 동일 reader를 권위·마지막 활성 human 관리자 보호·회수 확인에 사용한다. 마지막 관리자 보호는 발견 결과가 비어도 변경 대상이 아닌 검증된 enabled human 관리자가 남아야 통과하며, 그 관리자의 exact home domain도 live enabled여야 한다. 외부 native grant의 즉시 발견은 별도 문제로 남는다. 관리자 화면의 표와 배너는 같은 snapshot을 사용하고 token-only renewal은 성공 응답을 버리지 않지만 owner/project/session 교체는 차단한다.
 
 **세 번째 시각 정리 (2026-11-16, source/local):** 기존 layout.css semantic text token과 shared embedded/flat/table/card/form 경계를 재사용해 consumer/admin 상세·계정·Lumen 설정의 중첩 외곽선, 제목 단계, 작업 대비와 좁은 상세 header를 수정한다. AuthStudioShell은 기존 resolvedTheme를 SVG color-scheme에 전달하고 보조 글자 크기만 기존 type role로 올린다. 포트 생성창은 기존 localized heading을 dialog 이름으로 연결한다. 자원·credential·권위·API·scope·polling·tutorial 가용성·DB/schema·배포 경계는 바꾸지 않는 presentation-only 변경이다. 실제 렌더·native 조작과 synthetic/redirect 한계는 docs/testing.md에 구분하며 운영 수용으로 승격하지 않는다.
@@ -2470,9 +2472,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "51ab4fec70ad14aa9caf6413ea1ccfa1a0b4ebd990ad7648c380a95293335c97",
-  "reviewed_at": "2026-12-13T09:46:16Z",
-  "summary": "1.42.3: drop SvelteKit's Link preload response header (up to 14.8 KB) that pushed some pages over the ingress HAProxy header limit (502)."
+  "source_sha256": "54fa32f9f8941e53ca35bac848b20c128d0f84163c101413786c29485cdc5280",
+  "reviewed_at": "2026-12-13T10:06:50Z",
+  "summary": "Lumen chat skill directory: exact private proxy methods, reuse of service authority, text-only digest-bound personal and global imports, and localized preview and provenance UI."
 }
 ```
 <!-- architecture-review:end -->

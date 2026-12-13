@@ -9,6 +9,8 @@
 	import LumenPermissionNotice from './LumenPermissionNotice.svelte';
 	import ChatMcpCatalogue, { type ApprovedMcpWorkspace } from './ChatMcpCatalogue.svelte';
 	import ChatMcpGallery from './ChatMcpGallery.svelte';
+	import ChatSkillDirectory from './ChatSkillDirectory.svelte';
+	import type { Skill } from '$lib/api/skillDirectory';
 	import type { McpConnection } from '$lib/api/mcpCatalog';
 	import ConnectionStatus from './connections/ConnectionStatus.svelte';
 	import ConnectionName from './connections/ConnectionName.svelte';
@@ -51,14 +53,6 @@
 		load_policy?: 'preloaded' | 'on_demand';
 		is_active: boolean;
 	}
-	interface Skill {
-		id: number;
-		scope: string;
-		name: string;
-		description: string | null;
-		instructions: string;
-		is_active: boolean;
-	}
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
@@ -79,6 +73,9 @@
 	const canMcp = $derived(isAdmin ? $auth.isSystemAdmin === true : $serviceCapabilities('lumen-mcp_editor'));
 	const canAssets = $derived(isAdmin ? $auth.isSystemAdmin === true : $serviceCapabilities('lumen-assets_editor'));
 	const canDelete = $derived(isAdmin ? $auth.isSystemAdmin === true : $serviceCapabilities('lumen-resources_admin'));
+	const directoryOwner = $derived(JSON.stringify([
+		$auth.sessionId, $auth.userId, projectId, $auth.domainId, $chatDomainScope.revision, isAdmin
+	]));
 
 	let mName = $state('');
 	let mTransport = $state('http');
@@ -571,7 +568,17 @@
 <!-- 스킬 (선택 시 채팅 지침으로 주입) -->
 {#if !only || only === 'skills'}
 <section class="mt-8">
-	<h2 class="mb-1 text-sm font-semibold text-[var(--color-ink-1)]">{t('extensions.skills.title')}</h2>
+	<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+		<h2 class="text-sm font-semibold text-[var(--color-ink-1)]">{t('extensions.skills.title')}</h2>
+		{#if canAssets && token && $authReady && !$projectSwitching && (isAdmin || $chatDomainScope.key)}
+			{#key directoryOwner}
+				<ChatSkillDirectory {token} {projectId} admin={isAdmin} onImported={(skill) => {
+					if (!skills.some(({ id }) => id === skill.id)) skills = [...skills, skill];
+					void load();
+				}} />
+			{/key}
+		{/if}
+	</div>
 	<p class="mb-3 text-xs text-[var(--color-ink-2)]">{t('extensions.skills.description', { scope: isAdmin ? t('extensions.scope.global') : t('extensions.scope.personal') })}</p>
 	<div class="mb-4 border-b border-[var(--color-line)] pb-4">
 		<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -604,11 +611,16 @@
 			{#each skills as s (s.id)}
 				<div class="flex flex-wrap items-center justify-between gap-3 py-3">
 					<div class="min-w-0">
-						<div class="flex items-center gap-2">
-							<span class="truncate text-sm font-medium text-[var(--color-ink-1)]">{s.name}</span>
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="[overflow-wrap:anywhere] text-sm font-medium text-[var(--color-ink-1)]">{s.name}</span>
 							<span class={badge(s.is_active)}>{s.is_active ? t('extensions.state.active') : t('extensions.state.inactive')}</span>
 						</div>
 						{#if s.description}<div class="mt-0.5 truncate text-xs text-[var(--color-ink-2)]">{s.description}</div>{/if}
+						{#if s.source_ref}
+							<div class="mt-1 max-w-full [overflow-wrap:anywhere]">
+								<Pill tone="neutral" size="xs"><span class="min-w-0 whitespace-normal">{t('extensions.directory.sourceBadge', { source: s.source_ref })}</span></Pill>
+							</div>
+						{/if}
 					</div>
 					<div class="flex shrink-0 items-center gap-3 text-xs">
 						<button disabled={!canAssets} class="text-[var(--color-ink-2)] hover:text-[var(--color-ink-0)]" onclick={() => toggle('skills', s.id, s.is_active)}>{s.is_active ? t('extensions.actions.deactivate') : t('extensions.actions.activate')}</button>
