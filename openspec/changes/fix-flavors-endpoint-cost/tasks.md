@@ -6,5 +6,23 @@
 - [x] Tests: fast path equals SDK path, irregular response, paginated (rel=next) listing and incomplete row fall back, ACL-checked connection never uses the unfiltered listing, operator uses the shared token, 401 invalidates and 500 does not.
 - [x] Real-data comparison on c2: list_flavors 1205/508 -> 503/14 ms (wall/CPU), visibility 833/429 -> 460/10 ms, composer-options 3.55 -> 2.97 s with logins 5 -> 0; results identical to the SDK path for 295 flavors.
 - [x] Architecture note and changelog.
-- [ ] Release, roll out, and re-measure production request latency for the three endpoints; then archive this change.
+- [x] Release 1.44.1 and roll out to c1, c2, c3 one at a time.
+- [ ] Decide on the follow-up below; archive this change once it is done or dropped.
 - [ ] Follow-up candidate, not in this change: bounded parallelism for the sequential Placement `allocation_candidates` calls and `flavor_capacity` shape CPU.
+
+## Rollout evidence (2026-12-13 UTC)
+
+- Tag `1.44.1` -> `9fc9cd089`; push CI, tag Docker Build & Push and Helm Chart Release succeeded; api `sha256:45885a31...`, frontend `sha256:4477c7da...`, worker `sha256:eea75ea9...`; `latest` equals `1.44.1`, revision label `9fc9cd089`, Helm version/appVersion `1.44.1`. No migration.
+- Production was already on 1.44.0 (rolled out by another operator with Lumen 0.6.33); this rollout changed only the three Afterglow containers per controller (census before/after).
+- Recovery point `/etc/kolla/afterglow-release-backups/1.44.1-20261213T133206Z` (previous pin `zzzz-afterglow-1.44.0.yml.prev`, census, per-controller logs). Its `kolla-inputs.tar.gz` is 26 KB because it archives only `globals.yml`, `globals.d` and `multinode`.
+- `kolla-ansible reconfigure --limit <host> --tags afterglow --skip-tags haproxy -e afterglow_start_restart=true`, one controller at a time: rc 0, failed 0, changed 5 each. Each controller healthy with restarts 0 and zero ERROR/CRITICAL/Traceback lines before the next; HAProxy backends UP; public `/api/v1/health` 200.
+
+## Production latency after rollout (access-log `duration_ms`, first minutes)
+
+| endpoint | p50 before (c2) | p50 after (c1 / c2 / c3) |
+|---|---|---|
+| `/api/v1/flavors` | 3.9 s | 2.5 s / 2.7 s / 2.5 s |
+| `/api/v1/flavors/composer-options` | 5.5 s | 4.7 s / 5.2 s / - |
+| `/api/v1/flavors/compositions` | 6.8 s | 4.1 s / 4.5 s / - |
+
+The container reproduction predicted a larger gain for composer-options (3.55 s -> 2.97 s): production requests also pay a per-request user-token login and the sequential Placement `allocation_candidates` calls, which this change does not touch. The fast path is active in production (295 flavors, no `flavors_links`, CPU 13 ms / 8 ms).

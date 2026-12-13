@@ -2505,8 +2505,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "4f210882b9210523a2b77d34b111c38bc3edc5cac0f27521cc8be76ea166c007",
-  "reviewed_at": "2026-12-13T13:19:58Z",
-  "summary": "Palimpsest through standard project roles: service_disabled permission error, integration-off notice, Kolla default follows enable_palimpsest (on 1.44.1)"
+  "reviewed_at": "2026-12-13T13:43:19Z",
+  "summary": "1.44.1 flavors 롤아웃 증거 기록"
 }
 ```
 <!-- architecture-review:end -->
