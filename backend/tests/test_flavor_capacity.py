@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 from copy import deepcopy
@@ -949,3 +950,101 @@ def test_disjoint_approved_alias_and_explicit_groups_preserve_both_native_demand
     query = dict(demand.shape.query())
     assert query["resources_APP0"] == AUDIO_RC + ":2"
     assert query["resources_PCI0"] == query["resources_PCI1"] == GPU_RC + ":1"
+
+
+def _two_shape_cloud(cloud, *, gpu_taken=False):
+    cloud.add_host(ROOT_A, vcpu=(32, 0), ram=(65536, 0), gpus=[(GPU_A1, 1), (GPU_A2, 1 if gpu_taken else 0)])
+    cloud.add_host(ROOT_B, vcpu=(64, 0), ram=(262144, 0))
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: ONE, GPU_A2: {GPU_RC: 1}})]
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
+    return flavor("gpu", specs=GPU_SPECS, name="gpu.3090ti_4c"), flavor("cpu", vcpus=2, ram=2048)
+
+
+def _comparable(result):
+    return {key: value.model_dump(exclude={"checked_at"}) for key, value in result.items()}
+
+
+def _track_concurrency(cloud, monkeypatch, suffix, delay=0.15):
+    gauge = {"now": 0, "max": 0}
+    lock = threading.Lock()
+    original = cloud.send
+
+    def send(request, **kwargs):
+        if request.url.split("?")[0].endswith(suffix):
+            with lock:
+                gauge["now"] += 1
+                gauge["max"] = max(gauge["max"], gauge["now"])
+            try:
+                time.sleep(delay)
+                return original(request, **kwargs)
+            finally:
+                with lock:
+                    gauge["now"] -= 1
+        return original(request, **kwargs)
+
+    monkeypatch.setattr(cloud, "send", send)
+    return gauge
+
+
+async def test_distinct_shapes_are_read_concurrently_and_judged_exactly_as_serial_reads_do(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud, gpu_taken=True)
+    gauge = _track_concurrency(cloud, monkeypatch, "/allocation_candidates")
+
+    concurrent = await evaluate(gpu, cpu)
+
+    assert gauge["max"] == 2
+    assert [concurrent[key].status for key in ("gpu", "cpu")] == ["insufficient", "available"]
+    monkeypatch.setattr(flavor_capacity, "_prefetch", lambda *args, **kwargs: {})
+    serial = await evaluate(gpu, cpu)
+    assert _comparable(concurrent) == _comparable(serial)
+
+
+async def test_provider_inventories_are_read_concurrently_once_each(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud)
+    gauge = _track_concurrency(cloud, monkeypatch, "/inventories")
+
+    result = await evaluate(gpu, cpu)
+
+    assert [result[key].status for key in ("gpu", "cpu")] == ["available", "available"]
+    reads = [path for path, _, _ in cloud.calls if path.endswith("/inventories")]
+    assert len(reads) == len(set(reads)) >= 2
+    assert gauge["max"] >= 2
+
+
+async def test_a_single_shape_keeps_the_plain_serial_path(cloud, monkeypatch):
+    gpu, _ = _two_shape_cloud(cloud)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("one shape has nothing to overlap")
+
+    monkeypatch.setattr(flavor_capacity, "ThreadPoolExecutor", forbidden)
+
+    assert (await evaluate(gpu))["gpu"].status == "available"
+
+
+async def test_a_failed_shape_fails_only_its_flavors_and_is_reported_once(cloud, caplog):
+    gpu, cpu = _two_shape_cloud(cloud)
+    larger_gpu = flavor("gpu-large", vcpus=8, ram=16384, specs=GPU_SPECS, name="gpu.3090ti_8c")
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: {"VCPU": 0, "MEMORY_MB": 1}, GPU_A2: {GPU_RC: 1}})]
+
+    with caplog.at_level("WARNING", logger=flavor_capacity._logger.name):
+        result = await evaluate(gpu, cpu, larger_gpu)
+
+    assert [result[key].status for key in ("gpu", "cpu", "gpu-large")] == ["unavailable", "available", "unavailable"]
+    # The first flavor of the failed shape carries the cause; the second reuses the cached failure silently.
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum(m.startswith("flavor gpu host capacity unavailable") for m in messages) == 1
+    assert not any("gpu-large" in m for m in messages)
+
+
+async def test_an_inventory_outage_is_unavailable_with_or_without_prefetch(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud)
+    for provider in (ROOT_A, ROOT_B):
+        cloud.failures[f"/placement/resource_providers/{provider}/inventories"] = (500, b"{}")
+
+    concurrent = await evaluate(gpu, cpu)
+    monkeypatch.setattr(flavor_capacity, "_prefetch", lambda *args, **kwargs: {})
+    serial = await evaluate(gpu, cpu)
+
+    assert [concurrent[key].status for key in ("gpu", "cpu")] == ["unavailable", "unavailable"]
+    assert _comparable(concurrent) == _comparable(serial)

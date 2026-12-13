@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Iterable
@@ -359,92 +360,107 @@ async def evaluate_project_flavors(
     flavor_list = list(flavors)
     if not flavor_list:
         return []
-    compute_quota: dict[str, Any] | None = None
-    gpu_status: dict[str, dict[str, int]] | None = None
-    compute_error = False
-    gpu_error = False
-    pool_snapshot = None
-    pool_unavailable = False
-    try:
-        pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
-    except compute_pools.ComputePoolUnavailable:
-        pool_unavailable = True
-    if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
-        reservation_resources = {
-            resource: 1 for resource, kind in pool_snapshot.get("_resource_kinds", {}).items() if kind == "gpu"
-        }
-        if reservation_resources:
-            from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
-
-            try:
-                pool_snapshot = await reserve_unlaunched_gpu_capacity(
-                    pool_snapshot,
-                    reservation_resources,
-                    exclude_reservation_id=exclude_gpu_reservation_id,
-                )
-            except compute_pools.ComputePoolUnavailable:
-                pool_unavailable = True
-    try:
-        compute_quota = await run_native(nova.get_project_quota, conn, project_id, strict=True)
-    except Exception:
-        _logger.warning("compute quota lookup failed for project %s", project_id, exc_info=True)
-        compute_error = True
-
-    if not (pool_snapshot and (pool_snapshot["enabled"] or pool_snapshot.get("state") == "paused")) and any(
-        parse_gpu_demand(flavor) for flavor in flavor_list
-    ):
-        try:
-            statuses = await gpu_quota.get_effective_gpu_quota_status(conn, project_id)
-            gpu_status = {item["gpu_type"]: item for item in statuses}
-        except Exception:
-            _logger.warning("GPU quota status lookup failed for project %s", project_id, exc_info=True)
-            gpu_error = True
-    else:
-        gpu_status = {}
-    # Presentation metadata is derived independently of admission. Failure to
-    # verify the current group leaves it unknown, never a guessed companion.
-    gpu_capabilities = None
-    if include_gpu_projection and any(
-        flavor.extra_specs.get("afterglow:managed_by") == "domain-compute-v1" for flavor in flavor_list
-    ):
-        from app.services import flavor_automation_policy
-
-        try:
-            gpu_capabilities = await flavor_automation_policy.capabilities()
-        except Exception:
-            _logger.warning("managed flavor GPU presentation policy unavailable")
-
-    capacities: dict[str, FlavorCapacityInfo] = {}
     needs_capacity = check_capacity and count == 1 and (current_flavor is None or resize_capacity)
     capacity_checked_at = datetime.now(UTC).isoformat()
-    capacity_reason = None
-    if needs_capacity:
+
+    async def project_capacity() -> tuple[dict[str, FlavorCapacityInfo], str | None]:
         from app.services.flavor_capacity import evaluate_flavor_capacities
         from app.services.resource_policy_store import resolve_policies
 
-        if not availability_zone:
+        zone = availability_zone
+        if not zone:
             try:
                 policies = await resolve_policies(conn=conn, keys=("nova.default_compute_availability_zone",))
-                availability_zone = policies["nova.default_compute_availability_zone"]
+                zone = policies["nova.default_compute_availability_zone"]
             except Exception:
-                capacity_reason = "default_compute_zone_unavailable"
                 _logger.warning("default compute zone policy resolution failed", exc_info=True)
-        if capacity_reason is None:
-            try:
-                composer = (
-                    {"supported_hosts": supported_hosts, "region_results": capacity_regions}
-                    if capacity_regions is not None
-                    else {}
-                )
-                capacities = await evaluate_flavor_capacities(
+                return {}, "default_compute_zone_unavailable"
+        try:
+            composer = (
+                {"supported_hosts": supported_hosts, "region_results": capacity_regions}
+                if capacity_regions is not None
+                else {}
+            )
+            return (
+                await evaluate_flavor_capacities(
                     flavor_list,
                     project_id=project_id,
-                    availability_zone=availability_zone,
+                    availability_zone=zone,
                     fresh=fresh_capacity,
                     **composer,
-                )
+                ),
+                None,
+            )
+        except Exception:
+            _logger.warning("flavor host capacity lookup failed", exc_info=True)
+            return {}, None
+
+    # Host capacity reads Nova and Placement only; it needs nothing from the pool snapshot or the quota,
+    # so it runs while they are read instead of after them (~0.8 s of a composer evaluation).
+    capacity_task = asyncio.create_task(project_capacity()) if needs_capacity else None
+    capacities: dict[str, FlavorCapacityInfo] = {}
+    capacity_reason = None
+    try:
+        compute_quota: dict[str, Any] | None = None
+        gpu_status: dict[str, dict[str, int]] | None = None
+        compute_error = False
+        gpu_error = False
+        pool_snapshot = None
+        pool_unavailable = False
+        try:
+            pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
+        except compute_pools.ComputePoolUnavailable:
+            pool_unavailable = True
+        if pool_snapshot and pool_snapshot.get("enabled") and any(parse_gpu_demand(flavor) for flavor in flavor_list):
+            reservation_resources = {
+                resource: 1 for resource, kind in pool_snapshot.get("_resource_kinds", {}).items() if kind == "gpu"
+            }
+            if reservation_resources:
+                from app.services.gpu_reservations import reserve_unlaunched_gpu_capacity
+
+                try:
+                    pool_snapshot = await reserve_unlaunched_gpu_capacity(
+                        pool_snapshot,
+                        reservation_resources,
+                        exclude_reservation_id=exclude_gpu_reservation_id,
+                    )
+                except compute_pools.ComputePoolUnavailable:
+                    pool_unavailable = True
+        try:
+            compute_quota = await run_native(nova.get_project_quota, conn, project_id, strict=True)
+        except Exception:
+            _logger.warning("compute quota lookup failed for project %s", project_id, exc_info=True)
+            compute_error = True
+
+        if not (pool_snapshot and (pool_snapshot["enabled"] or pool_snapshot.get("state") == "paused")) and any(
+            parse_gpu_demand(flavor) for flavor in flavor_list
+        ):
+            try:
+                statuses = await gpu_quota.get_effective_gpu_quota_status(conn, project_id)
+                gpu_status = {item["gpu_type"]: item for item in statuses}
             except Exception:
-                _logger.warning("flavor host capacity lookup failed", exc_info=True)
+                _logger.warning("GPU quota status lookup failed for project %s", project_id, exc_info=True)
+                gpu_error = True
+        else:
+            gpu_status = {}
+        # Presentation metadata is derived independently of admission. Failure to
+        # verify the current group leaves it unknown, never a guessed companion.
+        gpu_capabilities = None
+        if include_gpu_projection and any(
+            flavor.extra_specs.get("afterglow:managed_by") == "domain-compute-v1" for flavor in flavor_list
+        ):
+            from app.services import flavor_automation_policy
+
+            try:
+                gpu_capabilities = await flavor_automation_policy.capabilities()
+            except Exception:
+                _logger.warning("managed flavor GPU presentation policy unavailable")
+
+        if capacity_task is not None:
+            capacities, capacity_reason = await capacity_task
+    finally:
+        if capacity_task is not None and not capacity_task.done():
+            capacity_task.cancel()
 
     evaluated: list[FlavorInfo] = []
     for flavor in flavor_list:
