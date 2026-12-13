@@ -2471,8 +2471,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "4983bacb73930dac5f3c59eabd609d7d74bc163438aef8e31281d10e9c434bc5",
-  "reviewed_at": "2026-12-13T09:58:14Z",
-  "summary": "1.42.4: host_health 파싱 필터링과 단일 파싱 스레드로 worker event loop 정지 해소"
+  "reviewed_at": "2026-12-13T10:19:27Z",
+  "summary": "1.42.3 rollout evidence recorded; no source or architecture change."
 }
 ```
 <!-- architecture-review:end -->
