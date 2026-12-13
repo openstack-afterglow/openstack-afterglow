@@ -222,6 +222,75 @@ def test_unused_series_still_count_toward_the_whole_body_sample_cap(monkeypatch)
     assert hh.parse_metrics(body, {}, 1000.0)[0]["memory"] == pytest.approx(75.0)
 
 
+def _reference_samples(lines):
+    # The exposition parser the collector used before the plain-line fast path.
+    wanted = {name: [] for name in hh._WANTED}
+    for family in hh.text_string_to_metric_families("\n".join(lines) + "\n"):
+        for sample in family.samples:
+            if sample.name in wanted:
+                wanted[sample.name].append(sample)
+    return {name: [(s.name, s.labels, repr(s.value)) for s in found] for name, found in wanted.items()}
+
+
+def _plain(lines):
+    plain = hh._plain_samples(lines)
+    return (
+        None if plain is None else {n: [(s.name, s.labels, repr(s.value)) for s in found] for n, found in plain.items()}
+    )
+
+
+PLAIN_EDGE_LINES = [
+    "# HELP node_filesystem_avail_bytes Filesystem space available to non-root users in bytes.",
+    "# TYPE node_filesystem_avail_bytes gauge",
+    'node_filesystem_avail_bytes{device="/dev/sda1",fstype="ext4",mountpoint="/mnt/a b,c}=x"} 1.5e+09',
+    'node_filesystem_size_bytes{device="d",fstype="ext4",mountpoint="/",} 100 1700000000000',
+    "node_memory_MemAvailable_bytes NaN",
+    "node_memory_MemTotal_bytes +Inf",
+    "node_network_info{} 1",
+    'node_network_receive_bytes_total{device="\u00e90"} 10',
+    'node_network_receive_packets_total{device="eth0"} -5',
+    'node_cpu_seconds_total{cpu="0",mode="idle"} 12345.678',
+    'node_cpu_seconds_total{cpu="0",mode="user"} 7',
+]
+
+
+def test_plain_sample_parser_matches_the_exposition_parser_on_node_exporter_lines():
+    for body in ("\n".join(PLAIN_EDGE_LINES), exposition()):
+        lines = hh._wanted_lines(body)
+        assert _plain(lines) is not None, "plain lines must take the fast path"
+        assert _plain(lines) == _reference_samples(lines)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'node_filesystem_size_bytes{device="a\\"b",mountpoint="/"} 1',  # escaped quote
+        'node_filesystem_size_bytes{device="a\\\\b",mountpoint="/"} 1',  # escaped backslash
+        "node_memory_MemTotal_bytes\t8589934592",  # tab separator
+        'node_memory_MemTotal_bytes 8589934592 # {trace_id="x"} 1',  # exemplar
+        "node_memory_MemTotal_bytes 1_000",  # digit separator: int() accepts it, the parser does not
+        "# TYPE node_network_info histogram",
+        "# TYPE node_memory_MemTotal_bytes counter",  # parser would rename its samples to *_total
+        "# TYPE node_memory_MemTotal_bytes gauge extra",
+        'node_memory_MemTotal_bytes{a="1"b="2"} 1',  # missing comma
+        "node_memory_MemTotal_bytes abc",
+    ],
+)
+def test_unusual_lines_use_the_full_parser_exactly_as_before(line):
+    lines = hh._wanted_lines(line)
+    assert hh._plain_samples(lines) is None
+    try:
+        expected = _reference_samples(lines)
+    except ValueError:
+        with pytest.raises(ValueError):
+            hh.parse_metrics(line, {}, 1000.0)
+    else:
+        assert hh._parsed_samples(lines).keys() == expected.keys()
+        assert {
+            n: [(s.name, s.labels, repr(s.value)) for s in found] for n, found in hh._parsed_samples(lines).items()
+        } == expected
+
+
 async def _probe_down(target):
     stamp = time.time()
     return (
@@ -243,26 +312,25 @@ async def discovered(config, discover, probe):
     return collector
 
 
-async def _probe_up(target):
-    stamp = time.time()
-    return (
-        hh.ExporterReachability(status="up", checked_at=hh._iso(stamp)).model_dump(),
-        exposition(),
-        stamp,
-        target.address,
-    )
+def _probe_up_with(body):
+    async def probe(target):
+        stamp = time.time()
+        reachability = hh.ExporterReachability(status="up", checked_at=hh._iso(stamp)).model_dump()
+        return reachability, body, stamp, target.address
+
+    return probe
 
 
-@pytest.mark.asyncio
-async def test_exporter_bodies_are_parsed_one_at_a_time(monkeypatch):
-    # Parse threads are CPU-bound Python: running them together starves the event loop of the GIL.
-    guard, state = threading.Lock(), {"running": 0, "peak": 0}
+async def _parse_eight_hosts(monkeypatch, body):
+    """Collect 8 hosts and report (hosts, peak concurrent parses, threads that parsed)."""
+    guard, state, threads = threading.Lock(), {"running": 0, "peak": 0}, set()
     real = hh.parse_metrics
 
     def tracked(*args):
         with guard:
             state["running"] += 1
             state["peak"] = max(state["peak"], state["running"])
+            threads.add(threading.get_ident())
         try:
             time.sleep(0.02)
             return real(*args)
@@ -275,11 +343,33 @@ async def test_exporter_bodies_are_parsed_one_at_a_time(monkeypatch):
     async def discover():
         return [_nova(name=f"cmp-{index}", address=f"10.0.0.{index + 10}") for index in range(8)]
 
-    snapshot = (await (await discovered(settings(), discover, _probe_up)).collect(None))["snapshot"]
+    collector = await discovered(settings(), discover, _probe_up_with(body))
+    hosts = (await collector.collect(None))["snapshot"]["hosts"]
+    assert {host["metrics_error"] for host in hosts} <= {None, "metrics_incomplete"}
+    return len(hosts), state["peak"], threads
 
-    assert len(snapshot["hosts"]) == 8
-    assert {host["metrics_error"] for host in snapshot["hosts"]} <= {None, "metrics_incomplete"}
-    assert state["peak"] == 1
+
+@pytest.mark.asyncio
+async def test_typical_exporter_bodies_are_parsed_on_the_event_loop_thread_one_at_a_time(monkeypatch):
+    # A CPU-bound parse thread makes each loop wake-up wait for the GIL, stalling the whole worker.
+    body = exposition()
+    assert len(body) < hh.INLINE_PARSE_BYTES
+
+    hosts, peak, threads = await _parse_eight_hosts(monkeypatch, body)
+
+    assert (hosts, peak) == (8, 1)
+    assert threads == {threading.get_ident()}
+
+
+@pytest.mark.asyncio
+async def test_oversized_exporter_bodies_are_parsed_in_a_thread_one_at_a_time(monkeypatch):
+    body = exposition() + _noise(8000)
+    assert len(body) > hh.INLINE_PARSE_BYTES
+
+    hosts, peak, threads = await _parse_eight_hosts(monkeypatch, body)
+
+    assert (hosts, peak) == (8, 1)
+    assert threading.get_ident() not in threads
 
 
 @pytest.mark.asyncio
@@ -512,6 +602,67 @@ async def test_concurrent_workers_share_one_collector_and_cancellation_releases_
     assert sorted(value > 0 for value in calls.values()) == [False, True]
     assert snapshot["stale"] is False and snapshot["hosts"][0]["id"] == "compute:cmp-1"
     assert await redis.get(hh._keys(config)[0]) is None
+
+
+class CountingRedis:
+    def __init__(self, inner):
+        self.inner, self.reads = inner, []
+
+    async def get(self, key):
+        self.reads.append(key)
+        return await self.inner.get(key)
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+@pytest.mark.asyncio
+async def test_owner_reuses_its_published_state_instead_of_rereading_the_snapshot(monkeypatch):
+    # Re-reading and re-validating the ~400 KB snapshot every cycle blocks the worker's event loop.
+    monkeypatch.setattr(hh, "INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(hh, "RENEW_SECONDS", 0.02)
+    inner = await _get_redis()
+    redis, config, tick = CountingRedis(inner), settings(), {"n": 0}
+
+    async def discover():
+        return [_nova()]
+
+    async def probe(target):
+        tick["n"] += 1
+        stamp = time.time()
+        body = exposition(user=10 + tick["n"], idle=80 + 5 * tick["n"], eth_rx=1000 + 100 * tick["n"])
+        return hh.ExporterReachability(status="up", checked_at=hh._iso(stamp)).model_dump(), body, stamp, target.address
+
+    loop = asyncio.create_task(hh.monitoring_loop(settings=config, redis=redis, discover=discover, probe=probe))
+    await asyncio.sleep(0.5)
+    snapshot = await hh.get_snapshot(settings=config, redis=inner)
+    loop.cancel()
+    await asyncio.gather(loop, return_exceptions=True)
+
+    assert tick["n"] >= 3
+    assert redis.reads.count(hh._keys(config)[1]) == 1
+    # Counter baselines carried across cycles, so a rate exists and the history grows.
+    host = snapshot["hosts"][0]
+    assert host["metrics"]["cpu"]["value"] is not None and host["metrics"]["network_rx"]["value"] is not None
+    assert len(host["metrics"]["cpu"]["series"]) >= 3
+
+
+@pytest.mark.asyncio
+async def test_published_state_is_encoded_exactly_like_one_json_dump_and_stays_a_valid_snapshot():
+    async def discover():
+        return [_nova(name=f"cmp-{index}", address=f"10.0.0.{index + 10}") for index in range(3)]
+
+    async def nobody():
+        return []
+
+    collector = await discovered(settings(), discover, _probe_up_with(exposition()))
+    state = await collector.collect(await collector.collect(None))  # second cycle carries rates and history
+    empty = await (await discovered(settings(), nobody, _probe_up_with(exposition()))).collect(None)
+
+    for item in (state, empty):
+        assert await hh._encode_state(item) == json.dumps(item, allow_nan=False, separators=(",", ":"))
+        assert hh.HostHealthSnapshot.model_validate(item["snapshot"]).model_dump() == item["snapshot"]
+    assert len(state["snapshot"]["hosts"]) == 3 and empty["snapshot"]["hosts"] == []
 
 
 @pytest.mark.asyncio

@@ -1388,7 +1388,7 @@ Cloud Shell 전용 Zun 호출(`zun.py`의 strict list/get/create/start/stop/dele
 
 Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 caller-scoped Keystone SDK·native policy를 사용한다. 애플리케이션 자격은 현재 실제 인증 사용자·프로젝트와 token 역할의 부분집합으로만 발급하고 반환 scope/역할/expiry를 검증한다. 목록·상세 metadata에 secret을 저장하지 않으며 생성 secret은 한 번만, 사용자 credential blob은 명시적 sensitive 조회에서만 공개한다. 모든 credential 응답은 no-store이고 frontend는 사용자·프로젝트·인증 전환 시 이전 응답과 열린 비밀을 폐기한다.
 
-`host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 호스트 수만큼 동시에 돌리면 lease를 가진 worker의 event loop가 10초마다 약 1초 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 그래서 `parse_metrics`는 읽는 시계열 12종만 파서에 넘기되 전체 샘플 수 상한(`MAX_SAMPLES`)은 본문 전체로 유지하고, `Collector.collect`는 파싱 스레드를 한 번에 하나만 실행한다(probe는 `MAX_PARALLEL`개 병렬 유지).
+`host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
 `/admin/infrastructure-topology`는 per-host token을 가진 비특권 Linux `scripts/host_observer.py`의 NIC counter·route·neighbor·선택 LLDP 보고와 허용된 source→destination TCP probe를 받는다. 관측기는 verified HTTPS로 10초마다 보고하며 trace worker가 busy여도 peer probe를 계속한다. 별도 권한 경계의 BPF socket-filter collector는 등록 주소·검토된 physical NIC에서 헤더와 `skb->len`만 계수하고 bounded 파일로 observer에 전달한다. 서버는 uint64 문자열을 정수로 차감한 뒤 연속 표본만 rate로 투영한다. 공개 snapshot은 `hosts`, 방향별 `flows`, 독립된 `fabric`을 함께 반환하고 원본 flow counter·collector ID는 `host.observation`에서 제거한다. `linux_skb_header_counter`는 GRO/GSO·offload·관측 지점의 영향을 받는 Linux skb 관측이지 wire packet 수나 NIC 전체 traffic이 아니다. `snmp_if_mib`는 별도 lifecycle/Redis lease·설정 generation으로 수집하는 명시적 SNMPv3 authPriv 대상의 switch port RX/TX이며 host NIC 합계로 대체하지 않는다. Snapshot GET은 저장된 증거만 읽고 SNMP poll을 시작하지 않는다.
 
@@ -2474,9 +2474,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "edeb614ba1dd15c726222b14bf79810826814dbed9fafca11d1896ee7ef00bdb",
-  "reviewed_at": "2026-12-13T10:34:43Z",
-  "summary": "Afterglow 1.43.1: skills.sh skill directory on top of 1.42.4"
+  "source_sha256": "769984c9bc8ac737cd723e92df075a57bfcda16ba37906367638339732ba2767",
+  "reviewed_at": "2026-12-13T11:31:06Z",
+  "summary": "1.43.2: host_health 잔여 event loop 정지 해소(직접 파싱, inline 파싱, 게시 상태 재사용, 청크 인코딩)"
 }
 ```
 <!-- architecture-review:end -->

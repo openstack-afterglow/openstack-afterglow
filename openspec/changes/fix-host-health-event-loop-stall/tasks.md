@@ -31,3 +31,14 @@
 
 - `traffic/events`: 0 failure warnings and 0 non-200 responses on all three controllers from each backend start (c2: 8.7 min) to 10:53Z. The previous rate on c2 was about 20 per hour.
 - Residual: the lease-owning worker (c2 at the time) still stalls 160–430 ms every 10 s. The parse is no longer the dominant cost (loop lag 10 ms in isolation); remaining candidates are the Nova discovery thread, in-loop snapshot serialization and pydantic validation of ~30 hosts. Not measured.
+
+## Follow-up: residual 10 s stall (2026-12-13 UTC)
+
+Measured in the c2 backend container with real Nova discovery and real exporter bodies, Redis read-only.
+
+- Stages on the loop each cycle (before): `_decode` of the previous 405 KB snapshot ~32 ms, final snapshot validation + `json.dumps` ~65 ms, per-host parse 10 ms in a thread. A 12-await request-like coroutine saw p90 ~130 ms, max ~210 ms during a cycle; 17-22 loop gaps over 40 ms per run.
+- Findings: a CPU-bound parse thread costs the loop up to the 5 ms GIL switch interval per syscall (debug mode showed per-host steps of 36-75 ms); `cProfile` put ~70% of main-thread cycle CPU in the `prometheus_client` parser (`parse_labels`, `_next_unquoted_char`).
+- Changes: reuse the owner's last published state; chunked JSON encoding; no revalidation of hosts in the snapshot envelope; plain-line parser for the 12 series with fallback to the full parser; bodies up to 256 KB parse on the loop one at a time, larger ones in one thread.
+- Result (same harness, 2 runs): request-like latency p90 130-150 ms -> 50-66 ms, max 200-217 ms -> 113-130 ms, loop gaps over 40 ms 21-22 -> 1-2. Identical `parse_metrics` output (first scrape and rates) on six production bodies; all took the fast path.
+- Not changed: the in-process work per cycle is still ~10 ms blocks per host (production CPU is contended); a process pool would remove it but adds a child process per owner worker.
+- [ ] Release, roll out, repeat the 4-minute probe and the 1 h `traffic/events` check, then archive this change.
