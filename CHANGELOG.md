@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Palimpsest **Build & Run**에서 완료되었거나 실패한 이미지 잡을 삭제할 수 있다. 작업 이름이 중복될 수 있으므로 작업 ID를 입력해 확인한다. Hub가 잡과 그 잡이 만든 게시 이미지 메타데이터를 지우고, 공유될 수 있는 레이어 바이트는 남긴다. VM 등에서 참조 중인 잡은 Hub가 `409`로 거부하며 행은 유지된다. Palimpsest Hub 0.3.47 이상이 필요하다.
+
+### Added (English)
+
+- Palimpsest **Build & Run** can delete completed or failed image jobs. Confirmation requires typing the job ID because names may repeat. Hub removes the job and the published image metadata it created and keeps layer bytes that other images may share. Hub refuses jobs still referenced by a VM or similar with `409`, and the row stays. Requires Palimpsest Hub 0.3.47 or newer.
+
 ## [1.44.3] - 2026-12-13 (UTC)
 
 ### Added

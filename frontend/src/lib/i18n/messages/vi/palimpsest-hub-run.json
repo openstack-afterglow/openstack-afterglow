@@ -16,6 +16,7 @@
   "checkProvider": "Kiểm tra nhà cung cấp",
   "choose": "Chọn một tùy chọn",
   "confirm.delete": "Thao tác này xóa máy chủ và dữ liệu ghi riêng của {name}. Nhập tên máy ảo để xác nhận.",
+  "confirm.deleteJob": "Thao tác này xóa tác vụ ảnh {name} và ảnh đã phát hành. Dữ liệu lớp dùng chung với ảnh khác vẫn được giữ. Nhập ID tác vụ để xác nhận.",
   "confirm.removeVolume": "Thao tác này xóa vĩnh viễn ổ khởi động riêng và dữ liệu ghi của {name}.",
   "confirm.serviceStop": "Dừng {name} vẫn giữ dữ liệu ghi. Không thể khôi phục máy ảo dịch vụ đã dừng.",
   "confirm.stop": "Dừng {name} vẫn giữ dữ liệu ghi. Khôi phục cần trạng thái thực thi thành công đã được lưu.",

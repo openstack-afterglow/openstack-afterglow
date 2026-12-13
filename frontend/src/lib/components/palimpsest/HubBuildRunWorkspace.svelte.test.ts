@@ -8,7 +8,7 @@ import HubBuildRunWorkspace from './HubBuildRunWorkspace.svelte';
 
 const api = vi.hoisted(() => ({
   me: vi.fn(), jobs: vi.fn(), job: vi.fn(), build: vi.fn(), options: vi.fn(), instances: vi.fn(), instance: vi.fn(),
-  run: vi.fn(), action: vi.fn(), connection: vi.fn(), renew: vi.fn(),
+  run: vi.fn(), action: vi.fn(), connection: vi.fn(), renew: vi.fn(), deleteJob: vi.fn(),
 }));
 vi.mock('$lib/api/palimpsestHubRun', async (importOriginal) => ({
   ...await importOriginal<typeof HubRunModule>(), hubRunApi: () => api,
@@ -141,4 +141,31 @@ it('reconciles an uncertain admission via GET and only retries unchanged bytes o
   await fireEvent.submit(form);
   await waitFor(() => expect(api.build).toHaveBeenCalledTimes(2));
   expect(api.build.mock.calls[1]).toEqual(api.build.mock.calls[0]);
+});
+
+it('deletes only a confirmed finished job and keeps it after a definite refusal', async () => {
+  render(HubBuildRunWorkspace, { owner, active: true, canRead: true, canWrite: true });
+  const remove = await screen.findByRole('button', { name: `${t('action.delete')} · ${job.name} · ${job.id}` });
+  await fireEvent.click(remove);
+  expect(dialogState.requiredText).toBe(job.id);
+  dialogState.reject();
+  await waitFor(() => expect(dialogState.open).toBe(false));
+  expect(api.deleteJob).not.toHaveBeenCalled();
+  api.deleteJob.mockRejectedValueOnce(new HubRunError(409, 0, 'image job is used by an instance'));
+  await fireEvent.click(remove);
+  dialogState.accept(job.id);
+  expect(await screen.findByText('image job is used by an instance')).toBeTruthy();
+  expect(screen.getByText(job.id)).toBeTruthy();
+  api.deleteJob.mockResolvedValueOnce(undefined);
+  await fireEvent.click(remove);
+  dialogState.accept(job.id);
+  await waitFor(() => expect(screen.queryByText(job.id)).toBeNull());
+  expect(api.deleteJob).toHaveBeenNthCalledWith(2, job.id);
+});
+
+it('does not offer deletion for a running job', async () => {
+  api.jobs.mockResolvedValue([{ ...job, status: 'building' }]);
+  render(HubBuildRunWorkspace, { owner, active: true, canRead: true, canWrite: true });
+  expect(await screen.findByText(job.id)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: `${t('action.delete')} · ${job.name} · ${job.id}` })).toBeNull();
 });

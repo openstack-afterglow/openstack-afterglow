@@ -3,7 +3,7 @@
   import { t } from '$lib/i18n/ns/palimpsest-hub-run';
   import { t as common } from '$lib/i18n/ns/common';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
-  import type { HubBuildIntent, HubBuildKind, HubRunOwner, HubRunInstance, HubRunAction, HubVisibility } from '$lib/api/palimpsestHubRun';
+  import type { HubBuildIntent, HubBuildKind, HubImageJob, HubRunOwner, HubRunInstance, HubRunAction, HubVisibility } from '$lib/api/palimpsestHubRun';
   import { confirmDialog, dialogState } from '$lib/stores/confirm.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -161,6 +161,21 @@
     }
     await hub.mutate(row.id, operation);
   }
+
+  async function removeJob(row: HubImageJob) {
+    if (confirming) return;
+    const result = confirmDialog(t('confirm.deleteJob', { name: row.name }), {
+      confirmLabel: t('action.delete'), requiredText: row.id,
+    });
+    const request = dialogState.requestId;
+    confirmationId = request;
+    try {
+      if (!await result || confirmationId !== request) return;
+    } finally {
+      if (confirmationId === request) confirmationId = null;
+    }
+    await hub.removeJob(row.id);
+  }
 </script>
 
 {#if canRead}
@@ -227,6 +242,11 @@
             <li class="space-y-2 py-3 min-w-0">
               <div class="flex flex-wrap items-center gap-2"><strong class="wrap-anywhere">{job.name}</strong><StatusChip status={job.status} /></div>
               <code class="block break-all text-xs">{job.id}</code>
+              {#if hub.canRemoveJob(job)}
+                <Button variant="danger-outline" size="sm" ariaLabel={`${t('action.delete')} · ${job.name} · ${job.id}`}
+                  disabled={confirming || hub.busy[`job:${job.id}`] || hub.cooldown[`job:${job.id}`]} onclick={() => removeJob(job)}>{t('action.delete')}</Button>
+              {/if}
+              {@render receipt(`job:${job.id}`)}
               <details ontoggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) void hub.jobDetail(job.id); }}>
                 <summary>{t('details')} <span class="sr-only">{job.name}</span></summary>
                 {#if hub.errors[`job:${job.id}`]}<Alert tone="danger">{hub.errors[`job:${job.id}`]}</Alert>{/if}

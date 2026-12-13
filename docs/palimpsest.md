@@ -265,7 +265,7 @@ Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언�
 | GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` | — |
 | POST | `/instances/{instance_id}/advance` | 1 KiB |
 | POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` | 0 바이트 |
-| DELETE | `/instances/{instance_id}` | 0 바이트 |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` | 0 바이트 |
 
 상한은 전체 요청 본문에 적용한다. 초과 요청은 Hub에 전달하기 전에 `413`으로 거부한다. 256 KiB는 Afterglow의 전송 상한이며 Hub의 인스턴스 필드 검사와 별개다. `/image-jobs`, `/instance-options` 및 허용된 `/instances` 계열 응답(액션·연결 정보 포함)은 `Cache-Control: private, no-store`다. 기존 legacy 루트 및 export-ticket, 네이티브 `ppk_v1_…` allowlist, 브라우저에서 받은 raw `X-Auth-Token` 거부 동작은 유지한다. `/build-contexts`, `/published-images` 계열 및 guest callback은 새 범위에 없다.
 
@@ -276,6 +276,7 @@ Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언�
 - **Git 빌드**: 운영자가 허용한 HTTPS 저장소 URL과 전체 40자리 hex 커밋 `revision`, 이름, OS family/version, 가시성을 지정한다. checkout 내부 `dockerfile_path`(기본 `Dockerfile`)와 `context_subdir`(기본 `.`)를 고를 수 있다. URL에 자격 증명을 넣지 않으며 private Git credential은 받지 않는다. OS 항목은 이미지에 대한 선언이며 감지 결과가 아니다.
 
 제출 전에 UUID `request_id`를 생성한다. 응답이 불확실하면 먼저 읽기 요청으로 상태를 확인하고, 변경하지 않은 동일 제출을 명시적으로 다시 보낼 때만 같은 UUID를 사용한다. 접수 영수증을 확인하면 그 제출은 끝난다. 성공한 잡은 `complete` 상태와 순서가 정해진 `output_digests`를 제공한다. `published_image_id`는 Hub가 제공할 때만 표시한다. `error` 또는 진행 상황은 Hub가 제공한 필드만 텍스트로 표시한다. **로그는 상태·결과 projection뿐이며**, 빌드 worker나 guest의 실시간 로그 스트림은 없다.
+완료되었거나 실패한 잡은 작업 ID를 입력해 확인한 뒤 삭제할 수 있다. Hub는 소유자의 잡과 그 잡이 만든 게시 이미지 메타데이터를 지우며, 다른 이미지와 공유할 수 있는 레이어 바이트는 남긴다. 실행 중인 잡이나 VM·관리 이미지·확장 이미지가 참조하는 잡은 `409`로 거부한다. Palimpsest Hub 0.3.47 이상이 필요하다.
 
 #### 실행과 VM 두 단계 시작
 

@@ -16,6 +16,7 @@
   "checkProvider": "Sjekk leverandørstatus",
   "choose": "Velg et alternativ",
   "confirm.delete": "Dette sletter serveren og de private skrivbare dataene for {name}. Skriv inn VM-navnet for å bekrefte.",
+  "confirm.deleteJob": "Dette sletter bildejobben {name} og det publiserte bildet. Lagdata som deles med andre bilder, beholdes. Skriv inn jobb-ID-en for å bekrefte.",
   "confirm.removeVolume": "Dette fjerner det eksklusive oppstartsvolumet og skrivbare data for {name} permanent.",
   "confirm.serviceStop": "Når {name} stoppes, beholdes skrivbare data. En stoppet tjeneste-VM kan ikke gjenopptas.",
   "confirm.stop": "Når {name} stoppes, beholdes skrivbare data. Gjenopptaking krever lagret tilstand fra vellykket kjøring.",

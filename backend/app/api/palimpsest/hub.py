@@ -31,7 +31,7 @@ _BROWSER_ROUTES = {
         (re.compile(rf"instances/{_UUID}/advance"), 1024),
         (re.compile(rf"instances/{_UUID}/(?:stop|resume|lifecycle/renew)"), 0),
     ),
-    "DELETE": ((re.compile(rf"instances/{_UUID}"), 0),),
+    "DELETE": ((re.compile(rf"instances/{_UUID}|image-jobs/{_UUID}"), 0),),
 }
 _NO_STORE = {"cache-control": "private, no-store"}
 

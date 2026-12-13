@@ -1966,11 +1966,11 @@ Native key gateway는 `/api/v1/palimpsest/hub/...`에서 `Authorization: Bearer 
 | POST | `/registry-imports` (8 KiB), `/dockerfile-builds` (2 MiB), `/git-builds` (64 KiB), `/instances` (256 KiB) |
 | POST | `/instances/{instance_id}/advance` (1 KiB) |
 | POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` (본문 없음) |
-| DELETE | `/instances/{instance_id}` (본문 없음) |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` (본문 없음) |
 
 표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images` 계열, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
 
-Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
+Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. 완료/실패 잡 삭제는 작업 ID 확인 뒤 Hub 0.3.47 `DELETE /v1/image-jobs/{job_id}`를 호출하고, 204 또는 이미 없는 404만 행 제거로 확정한다. 409와 5xx·timeout은 행을 유지하며 늦은 목록 응답이 삭제한 행을 되살리지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
 
 ##### Hub 검색·모니터링과 로컬 사용
 
@@ -2506,9 +2506,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f988ac0e3c4aeb2bd05b24a49949c628d2a66e5daac1ac033172a931d0751cab",
-  "reviewed_at": "2026-12-13T15:58:22Z",
-  "summary": "1.44.3 롤아웃과 첫 운영 단계 시간 기록"
+  "source_sha256": "0f57268e54eac9fdb00295b9f8870d59b0d930bd0c642a1013a7e4e29d22c95f",
+  "reviewed_at": "2026-12-13T16:16:01Z",
+  "summary": "Palimpsest Hub Build & Run: finished image-job DELETE allowlist and ID-confirmed delete action (Hub 0.3.47)"
 }
 ```
 <!-- architecture-review:end -->

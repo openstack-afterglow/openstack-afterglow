@@ -16,6 +16,7 @@
   "checkProvider": "检查提供方状态",
   "choose": "请选择",
   "confirm.delete": "此操作会删除 {name} 的服务器和专用可写数据。请输入虚拟机名称以确认。",
+  "confirm.deleteJob": "此操作会删除 {name} 镜像作业及其发布的镜像。其他镜像共享的层数据会保留。请输入作业 ID 以确认。",
   "confirm.removeVolume": "此操作将永久移除 {name} 的专用启动卷和可写数据。",
   "confirm.serviceStop": "停止 {name} 会保留可写数据。已停止的服务虚拟机无法恢复。",
   "confirm.stop": "停止 {name} 会保留可写数据。恢复需要已保留的成功执行状态。",

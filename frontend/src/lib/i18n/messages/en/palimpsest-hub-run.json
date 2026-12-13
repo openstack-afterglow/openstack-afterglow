@@ -16,6 +16,7 @@
   "checkProvider": "Check provider",
   "choose": "Choose an option",
   "confirm.delete": "This deletes the server and private writable data for {name}. Type the VM name to confirm.",
+  "confirm.deleteJob": "This deletes the {name} image job and its published image. Layer data shared by other images stays. Type the job ID to confirm.",
   "confirm.removeVolume": "This permanently removes the exclusive boot volume and writable data for {name}.",
   "confirm.serviceStop": "Stopping {name} retains writable data. A stopped service VM cannot resume.",
   "confirm.stop": "Stopping {name} retains writable data. Resume requires retained successful execution state.",

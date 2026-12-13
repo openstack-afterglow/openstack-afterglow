@@ -16,6 +16,7 @@
   "checkProvider": "Semak penyedia",
   "choose": "Pilih satu pilihan",
   "confirm.delete": "Ini memadam pelayan dan data boleh tulis peribadi bagi {name}. Taip nama VM untuk mengesahkan.",
+  "confirm.deleteJob": "Ini memadam kerja imej {name} dan imej yang diterbitkannya. Data lapisan yang dikongsi imej lain kekal. Taip ID kerja untuk mengesahkan.",
   "confirm.removeVolume": "Ini membuang volum but khas dan data boleh tulis bagi {name} secara kekal.",
   "confirm.serviceStop": "Menghentikan {name} mengekalkan data boleh tulis. VM perkhidmatan yang dihentikan tidak boleh disambung.",
   "confirm.stop": "Menghentikan {name} mengekalkan data boleh tulis. Penyambungan memerlukan keadaan pelaksanaan berjaya yang disimpan.",

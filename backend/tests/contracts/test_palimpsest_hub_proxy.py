@@ -127,6 +127,7 @@ def browser_hub(monkeypatch, validated_identity, current_access):
         ("POST", f"/instances/{RESOURCE_ID}/lifecycle/renew"),
         ("GET", f"/instances/{RESOURCE_ID}/connection"),
         ("DELETE", f"/instances/{RESOURCE_ID}"),
+        ("DELETE", f"/image-jobs/{RESOURCE_ID}"),
         ("GET", "/"),
         ("PATCH", f"/uploads/{SESSION}"),
     ],
@@ -183,6 +184,10 @@ async def test_browser_hub_proxies_exact_consumer_routes(api_client, monkeypatch
         ("HEAD", "/instances"),
         ("DELETE", "/instances"),
         ("DELETE", "/instances/no-id"),
+        ("DELETE", "/image-jobs"),
+        ("DELETE", "/image-jobs/not-a-uuid"),
+        ("DELETE", f"/image-jobs/{RESOURCE_ID}/extra"),
+        ("DELETE", f"/image-jobs%2F{RESOURCE_ID}"),
         ("PATCH", f"/instances/{RESOURCE_ID}"),
         ("POST", f"/instances/{RESOURCE_ID}/connection"),
         ("GET", f"/instances/{RESOURCE_ID}/advance"),
@@ -244,6 +249,7 @@ async def test_browser_hub_denies_raw_dot_segments_before_normalization(monkeypa
         ("POST", f"/instances/{RESOURCE_ID}/resume", 0),
         ("POST", f"/instances/{RESOURCE_ID}/lifecycle/renew", 0),
         ("DELETE", f"/instances/{RESOURCE_ID}", 0),
+        ("DELETE", f"/image-jobs/{RESOURCE_ID}", 0),
     ],
 )
 @pytest.mark.parametrize("declared_length", [False, True])

@@ -23,6 +23,8 @@ export function createHubRunController(owner: HubRunOwner, canRead: () => boolea
   const runs = admissionJournal<HubRunIntent>();
   const own = new Set<string>();
   let listedJobs = new Set<string>();
+  // A list read that started before a delete must not bring the row back.
+  const deletedJobs = new Set<string>();
   let jobCursor = 0;
   let jobDetailRetryAt = 0;
   const readBackoff = new Map<Read, { failures: number; until: number; server?: number }>();
@@ -56,6 +58,7 @@ export function createHubRunController(owner: HubRunOwner, canRead: () => boolea
   const visible = () => enabled && isActive() && canRead() && !abort.signal.aborted;
 
   function rememberJob(row: HubImageJob) {
+    if (deletedJobs.has(row.id)) return;
     const previous = jobs[row.id];
     // A list or admission response can arrive after an observed detail.
     if (previous && ((previous.completed_at && !row.completed_at) || (previous.started_at && row.status === 'queued'))) return;
@@ -310,6 +313,39 @@ export function createHubRunController(owner: HubRunOwner, canRead: () => boolea
     }
   }
 
+  function forgetJob(id: string) {
+    deletedJobs.add(id);
+    listedJobs.delete(id);
+    const { [id]: _removed, ...rest } = jobs;
+    jobs = rest;
+  }
+
+  async function removeJob(id: string) {
+    const row = jobs[id];
+    const key = `job:${id}`;
+    if (!visible() || !writable() || !row || jobActive(row) || busy[key] || cooldown[key]) return;
+    const version = authorityVersion;
+    const current = () => !abort.signal.aborted && version === authorityVersion && canRead();
+    busy = { ...busy, [key]: true };
+    notices = { ...notices, [key]: undefined };
+    try {
+      await api.deleteJob(id);
+      if (current()) forgetJob(id);
+    } catch (error) {
+      if (!current()) return;
+      // A retry after an unknown outcome finds the job already gone.
+      if (error instanceof HubRunError && error.status === 404) forgetJob(id);
+      else {
+        // 409 is a definite refusal (running or still referenced); transport or 5xx failures are unknown.
+        const unknown = !(error instanceof HubRunError) || error.status >= 500 || error.status === 408;
+        notices = { ...notices, [key]: { result: unknown ? 'unknown' : 'error', detail: text(error) } };
+        hold(key, error);
+      }
+    } finally {
+      if (!abort.signal.aborted) { busy = { ...busy, [key]: false }; schedule(); }
+    }
+  }
+
   return {
     get me() { return me; }, get options() { return options; }, get jobs() { return Object.values(jobs); }, get instances() { return Object.values(instances); },
     get connections() { return connections; }, get renewals() { return renewals; }, get errors() { return errors; }, get busy() { return busy; },
@@ -329,7 +365,8 @@ export function createHubRunController(owner: HubRunOwner, canRead: () => boolea
     },
     refresh, jobDetail, checkInstance,
     connection: (id: string) => read(`connection:${id}`, () => api.connection(id), value => { connections = { ...connections, [id]: value }; }, true),
-    admit, mutate,
+    admit, mutate, removeJob,
+    canRemoveJob: (row: HubImageJob) => writable() && !jobActive(row),
     actions: (row: HubRunInstance) => instanceActions(row, writable(), own.has(row.id)),
     actionLocked: (id: string) => !!(busy[id] || cooldown[id] || uncertainties[id]),
     dispose() { abort.abort(); clearTimeout(timer); },

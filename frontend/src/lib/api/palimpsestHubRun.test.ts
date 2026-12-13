@@ -37,6 +37,8 @@ it('sends the explicit Hub paths, verbs and immutable request bodies without wri
   await api.run({ ...vm, layer_digests: [...vm.layer_digests] }, 'request');
   await api.action(instance, 'start'); await api.action(instance, 'removeVolume');
   await api.action(instance, 'stop'); await api.action(instance, 'resume'); await api.renew('vm'); await api.action(instance, 'delete');
+  fetchWithAuth.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await expect(api.deleteJob('job')).resolves.toBeUndefined();
 
   expect(fetchWithAuth.mock.calls.map(([path, init, token, project, options]) => {
     expect(path).toMatch(/^\/api\/v1\/palimpsest\/hub\//);
@@ -52,7 +54,7 @@ it('sends the explicit Hub paths, verbs and immutable request bodies without wri
     ['POST', '/instances/vm/advance', { operation: 'create-server', request_id: 'request', boot_volume_id: 'volume' }],
     ['POST', '/instances/vm/advance', { operation: 'delete-volume', request_id: 'request', boot_volume_id: 'volume' }],
     ['POST', '/instances/vm/stop', undefined], ['POST', '/instances/vm/resume', undefined], ['POST', '/instances/vm/lifecycle/renew', undefined],
-    ['DELETE', '/instances/vm', undefined],
+    ['DELETE', '/instances/vm', undefined], ['DELETE', '/image-jobs/job', undefined],
   ]);
 });
 

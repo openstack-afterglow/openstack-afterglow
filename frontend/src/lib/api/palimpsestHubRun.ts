@@ -121,6 +121,8 @@ async function request<T>(owner: HubRunOwner, signal: AbortSignal, path: string,
       throw new HubRunError(response.status, retryDeadline(response.headers.get('Retry-After')),
         (typeof detail === 'string' ? detail : JSON.stringify(detail)) || String(response.status));
     }
+    // A delete answers 204 with no body.
+    if (response.status === 204) return undefined as T;
     const result: T = await response.json();
     bounded.throwIfAborted();
     return result;
@@ -133,6 +135,7 @@ export function hubRunApi(owner: HubRunOwner, signal: AbortSignal) {
     me: () => read<HubMe>('/me'),
     jobs: () => read<HubImageJob[]>('/image-jobs?limit=100'),
     job: (id: string) => read<HubImageJob>(`/image-jobs/${encodeURIComponent(id)}`),
+    deleteJob: (id: string) => request<void>(owner, signal, `/image-jobs/${encodeURIComponent(id)}`, 'DELETE'),
     build: (intent: HubBuildIntent, request_id: string) => request<HubImageJob>(owner, signal, buildPaths[intent.kind], 'POST', { ...intent.body, request_id }),
     options: () => read<HubInstanceOptions>('/instance-options'),
     instances: () => read<HubRunInstance[]>('/instances?limit=100'),

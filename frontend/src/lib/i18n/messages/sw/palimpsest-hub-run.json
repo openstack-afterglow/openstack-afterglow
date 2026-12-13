@@ -16,6 +16,7 @@
   "checkProvider": "Kagua mtoa huduma",
   "choose": "Chagua chaguo",
   "confirm.delete": "Hii itafuta seva na data binafsi inayoweza kuandikwa ya {name}. Andika jina la VM kuthibitisha.",
+  "confirm.deleteJob": "Hii itafuta kazi ya picha {name} na picha iliyochapishwa. Data ya tabaka inayoshirikiwa na picha nyingine itabaki. Andika ID ya kazi kuthibitisha.",
   "confirm.removeVolume": "Hii itaondoa kabisa diski maalumu ya kuwasha na data inayoweza kuandikwa ya {name}.",
   "confirm.serviceStop": "Kusimamisha {name} kunahifadhi data inayoweza kuandikwa. VM ya huduma iliyosimamishwa haiwezi kuendelea.",
   "confirm.stop": "Kusimamisha {name} kunahifadhi data inayoweza kuandikwa. Kuendelea kunahitaji hali iliyohifadhiwa ya utekelezaji uliofaulu.",
