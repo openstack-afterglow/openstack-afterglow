@@ -178,6 +178,8 @@ Afterglow 1.41.0은 minor release다. 상주 GPU 인스턴스 접근을 Nova met
 
 Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `install-gpu-monitoring.sh`를 내장해 무인 실행한다(드라이버가 없을 때 설치·재부팅 재개, DCGM 4 exporter, service discovery 등록). GPU 예약 접근 정보는 SSH `host`와 별개인 owner 전용 `internal_ip`(NIC 고정 IPv4)를 노출한다. 값은 주소 확정·예약 부여 때 읽기 전용 Neutron 조회로 best-effort 저장하며 조회 실패는 준비 상태를 막지 않는다. 기존 예약은 다음 주소 확정 전까지 비어 있을 수 있다. 추가형 migration 119(`gpu_reservations.fixed_ip`, `gpu_resident_instances.fixed_ip`)가 필요하다.
 
+Afterglow 1.43.0은 minor release다. 채팅 설정 스킬 탭에 skills.sh 스킬 디렉터리(검색·설치 명령 붙여넣기·미리보기·확인 후 지침 텍스트만 가져오기)를 추가하고, BFF는 `skills/directory/{status,search,resolve,preview}` GET과 `skills/directory/import`·`admin/skills/directory/import` POST만 Lumen 0.6.31로 전달한다.
+
 Afterglow 1.42.3은 patch release다. 문서 전체를 다시 받는 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/admin/topology` 등 8개)가 ingress HAProxy의 `502 Bad Gateway`로 열리지 않던 문제를 고쳤다. SvelteKit이 응답마다 붙이는 `Link` preload 헤더(모듈 preload 약 150개·CSS preload 약 48개, 최대 약 14.8KB)가 헤더 블록을 HAProxy의 허용 한도(기본 `tune.bufsize` 16384에서 재작성 여유분을 뺀 약 15KB)보다 크게 만들었기 때문이다. `hooks.server.ts`의 `applySecurityHeaders`가 이 헤더를 제거한다. 같은 힌트가 HTML `<head>`에 이미 있어 동작 변화는 없다. SQL migration과 설정·API 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
 Afterglow 1.42.1은 patch release다. GPU VRAM PromQL(인스턴스 메트릭 API와 GPU Grafana 대시보드 세 사본)은 `DCGM_FI_DEV_FB_RESERVED`가 없는 GPU·exporter에서 그 항을 0으로 대체해 결과가 비지 않게 한다. Migration 없음.
@@ -2472,9 +2474,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "54fa32f9f8941e53ca35bac848b20c128d0f84163c101413786c29485cdc5280",
-  "reviewed_at": "2026-12-13T10:06:50Z",
-  "summary": "Lumen chat skill directory: exact private proxy methods, reuse of service authority, text-only digest-bound personal and global imports, and localized preview and provenance UI."
+  "source_sha256": "05f9cf71b60564f80f66419154eeedc7ff09083ae7d59f0bff77eb6975e10827",
+  "reviewed_at": "2026-12-13T10:07:51Z",
+  "summary": "Afterglow 1.43.0: skills.sh skill directory in chat settings"
 }
 ```
 <!-- architecture-review:end -->

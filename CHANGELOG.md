@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+## [1.43.0] - 2026-12-13 (UTC)
+
+### Added
+
+- 채팅 설정 → 스킬: **스킬 디렉터리**에서 skills.sh를 검색하거나 `npx skills add owner/repo --skill name`·`owner/repo`·GitHub·skills.sh URL을 붙여 넣어 스킬을 찾고, `SKILL.md` 지침을 미리 본 뒤 확인해야 비공개 스킬로 가져옵니다(관리자는 전역 스킬로 가져오기 가능). 지침 텍스트만 가져오고 스크립트·리소스는 가져오지 않으며, 가져온 스킬에는 출처 배지가 붙고 기존 켜기/끄기·수정·삭제를 그대로 씁니다. 도구(MCP)는 기존 MCP 탭의 카탈로그를 씁니다.
+
+Lumen 0.6.31(migration 046)이 필요합니다. 이전 Lumen이면 디렉터리 진입점이 숨겨지거나 오류를 표시합니다. / Requires Lumen 0.6.31 (migration 046); with older Lumen the directory entry is hidden or shows an error.
+
 ## [1.42.3] - 2026-12-13 (UTC)
 
 ### Fixed
