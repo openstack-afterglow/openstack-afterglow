@@ -7,10 +7,16 @@
 
 ## [Unreleased]
 
+## [1.43.3] - 2026-12-13 (UTC)
+
 ### Added
 
 - Palimpsest의 **빌드 및 실행** 탭에서 Docker Hub 이미지 가져오기, Dockerfile/Git 빌드, 잡 상태 확인 및 Hub VM의 두 단계 시작·수명 주기 제어를 제공합니다. 기존 레이어 API와 패키지 키 권한은 유지합니다.
 - Palimpsest **Build & Run** adds Docker Hub imports, Dockerfile and pinned Git builds, job status, and two-phase Hub VM start and lifecycle controls. Legacy layer APIs and package-key permissions are unchanged.
+- 가져오는 이미지의 기본 공개 범위는 `internal`입니다. Hub 무료 등급은 사용자당 private 이미지를 2개까지만 허용해 초과 시 `image_count_limit`로 실패하기 때문입니다. 가져올 수 있는 저장소는 운영자의 Hub 이미지 정책(허용 저장소 목록)이 정합니다.
+- Imported images default to the `internal` audience, because the Hub free tier allows only two private images per user and fails with `image_count_limit` beyond that. The operator's Hub image policy (repository allowlist) decides which repositories can be imported.
+
+SQL migration과 설정 변경은 없습니다. / No SQL migration or configuration change.
 
 ## [1.43.2] - 2026-12-13 (UTC)
 

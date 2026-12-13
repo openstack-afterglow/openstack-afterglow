@@ -180,6 +180,8 @@ Afterglow 1.42.0은 minor release다. 새 GPU VM의 cloud-init이 canonical `ins
 
 Afterglow 1.43.1은 minor release다(태그 1.43.0은 1.42.4 이전 기준이라 롤아웃하지 않고 대체). 채팅 설정 스킬 탭에 skills.sh 스킬 디렉터리(검색·설치 명령 붙여넣기·미리보기·확인 후 지침 텍스트만 가져오기)를 추가하고, BFF는 `skills/directory/{status,search,resolve,preview}` GET과 `skills/directory/import`·`admin/skills/directory/import` POST만 Lumen 0.6.31로 전달한다.
 
+Afterglow 1.43.3은 patch release다. Palimpsest 패키지 화면에 **Build & Run** 탭을 추가한다. BFF는 JWT 브라우저 세션에 정해진 Hub 경로(registry import, Dockerfile·Git build, image job, instance 생성·시작·수명 주기)만 허용하고 본문 크기를 제한하며, 기존 레이어 API와 패키지 키 경로는 바꾸지 않는다. 가져오는 이미지의 기본 공개 범위는 `internal`이다(Hub 무료 등급 private 이미지 2개 한도). 가져올 수 있는 저장소는 Hub 운영 이미지 정책이 정한다. SQL migration과 설정 변경은 없다.
+
 Afterglow 1.42.3은 patch release다. 문서 전체를 다시 받는 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/admin/topology` 등 8개)가 ingress HAProxy의 `502 Bad Gateway`로 열리지 않던 문제를 고쳤다. SvelteKit이 응답마다 붙이는 `Link` preload 헤더(모듈 preload 약 150개·CSS preload 약 48개, 최대 약 14.8KB)가 헤더 블록을 HAProxy의 허용 한도(기본 `tune.bufsize` 16384에서 재작성 여유분을 뺀 약 15KB)보다 크게 만들었기 때문이다. `hooks.server.ts`의 `applySecurityHeaders`가 이 헤더를 제거한다. 같은 힌트가 HTML `<head>`에 이미 있어 동작 변화는 없다. SQL migration과 설정·API 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
 Afterglow 1.42.1은 patch release다. GPU VRAM PromQL(인스턴스 메트릭 API와 GPU Grafana 대시보드 세 사본)은 `DCGM_FI_DEV_FB_RESERVED`가 없는 GPU·exporter에서 그 항을 0으로 대체해 결과가 비지 않게 한다. Migration 없음.
@@ -2492,9 +2494,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0a2d15755df5233f1d2b95a6936329d320eea80d535407a23adeb87f5a906bb6",
-  "reviewed_at": "2026-12-13T11:45:40Z",
-  "summary": "Palimpsest Hub Build & Run rebased on 1.43.2"
+  "source_sha256": "ad5dc5cccbea5bc51c525d72e81b17c843918afc51a1cc653066b6a068fb79b2",
+  "reviewed_at": "2026-12-13T11:54:47Z",
+  "summary": "Afterglow 1.43.3: Palimpsest Hub Build & Run"
 }
 ```
 <!-- architecture-review:end -->
