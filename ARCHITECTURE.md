@@ -2507,8 +2507,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "b22071364328d93baf6d0ede4b01d58e29904d7593f58bac6b9ffaa48e3e2e5d",
-  "reviewed_at": "2026-12-13T16:34:44Z",
-  "summary": "1.44.4 인증 읽기 선읽기와 Palimpsest Hub 이미지 잡 삭제 통합 릴리스"
+  "reviewed_at": "2026-12-13T17:49:59Z",
+  "summary": "1.44.4 롤아웃과 첫 운영 인증 시간 기록"
 }
 ```
 <!-- architecture-review:end -->

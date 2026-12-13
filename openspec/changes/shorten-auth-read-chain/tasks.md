@@ -5,6 +5,25 @@
 - [x] `ms_auth_warm`, `ms_native_wait`, `ms_native_exec` in the request log line.
 - [x] Tests: same reads and results as the ordered pass alone, overlap, failures re-read and reported unchanged, no sharing across operations, blank identifiers and saturation, guard unwinding, wait/exec recording. Seven mutations caught.
 - [x] Architecture note and changelog.
-- [ ] Release 1.44.4 and roll out c1, c2, c3.
-- [ ] Compare production `ms_auth` for isolated requests (`/announcements/unread-count`) before and after, and read `ms_native_wait` against `ms_native_exec`.
+- [x] Release 1.44.4 (tag `1.44.4` -> `1af9e7110`; api `sha256:5439ec74...`, frontend `sha256:8455c4fa...`, worker `sha256:9f41412a...`) together with the Palimpsest image-job delete change already on `dev`, and roll out c1, c2, c3 one at a time, each verified. Recovery point `/etc/kolla/afterglow-release-backups/1.44.4-20261213T172027Z`.
+- [x] Compare production `ms_auth` before and after, and read `ms_native_wait` against `ms_native_exec` (see below).
 - [ ] Decide on computing `is_domain_manager` only where needed (security policy; see proposal).
+
+## Production result (1.44.3 baseline vs the first 20 minutes of 1.44.4)
+
+| | 1.44.3 (2 h, n=839) | 1.44.4 (n=43, low overnight traffic) |
+|---|---|---|
+| `ms_auth` p50 / p90 / max | 1,357 / 3,044 / 12,566 ms | 780 / 1,528 / 2,531 ms |
+| `/announcements/unread-count` p50 | 1,040 ms | 737 ms |
+| `/instances/usage-schedules` p50 | 1,004 ms | 854 ms |
+| `ms_native_wait` p50 / max | not recorded | 1.4 / 5 ms |
+| `ms_native_exec` p50 | not recorded | 709 ms |
+
+The warm step ran on every sampled request (one or two in flight per worker at this traffic level) and took p50 416 ms of that. Executor queueing is confirmed negligible in production: waiting for a worker thread is about 1 ms against about 700 ms executing Keystone reads. The sample is small and was taken overnight; the bursty daytime case (several authenticated requests at once) is where the guard makes the step a no-op and is not yet measured.
+
+Two ERROR lines (`Managed flavor reconciliation unavailable`, `DispatcherUnavailable`) appeared on c1 at 17:27 and 17:30Z and on no other controller or other time in the previous six hours; another operator's Lumen containers on c1 restarted in the same window. They are in a path this change does not touch and were not seen again.
+
+## Still open
+
+- Re-read `ms_auth` under daytime burst traffic.
+- `is_domain_manager` computed only where a route needs it (about 80% of the chain; security policy, see proposal).
