@@ -30,7 +30,7 @@
   const buildNamePattern = '[a-z0-9][a-z0-9.+\\-]{0,63}';
   const vmNamePattern = '[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,63}';
   let kind = $state<HubBuildKind>('registry');
-  let visibility = $state('private');
+  let visibility = $state('internal');
   let lifecycle = $state('dev');
   let source = $state('job');
   let jobId = $state('');

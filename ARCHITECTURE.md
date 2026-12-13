@@ -2492,8 +2492,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6ca8e4e059662c9ea004c6d859997eed87fcc480b46c829d41b57579df01818e",
-  "reviewed_at": "2026-12-13T11:45:27Z",
+  "source_sha256": "0a2d15755df5233f1d2b95a6936329d320eea80d535407a23adeb87f5a906bb6",
+  "reviewed_at": "2026-12-13T11:45:40Z",
   "summary": "Palimpsest Hub Build & Run rebased on 1.43.2"
 }
 ```

@@ -271,7 +271,7 @@ Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언�
 
 #### 빌드 소스와 진행 상태
 
-- **Docker Hub 가져오기**: 이미지 `reference`와 이름, OS family/version, 가시성(`private`, `internal`, `public`)을 지정한다. Docker Hub를 포함한 registry 호스트 허용 목록은 **Hub 운영자**가 설정한다. Afterglow가 목록을 넓히거나 registry 자격 증명을 받지 않는다.
+- **Docker Hub 가져오기**: 이미지 `reference`와 이름, OS family/version, 가시성(`private`, `internal`, `public`)을 지정한다. 기본 가시성은 `internal`이다. Hub free 등급의 `private` 이미지는 사용자당 2개로 제한되어 초과 시 잡이 `image_count_limit`로 실패하며, 프로젝트 `internal` 한도는 별도다. Docker Hub를 포함한 registry 호스트와 허용 저장소 목록(`palimpsest_image_source_policy`, 정확한 저장소 단위)은 **Hub 운영자**가 설정한다. Afterglow가 목록을 넓히거나 registry 자격 증명을 받지 않는다.
 - **Dockerfile 빌드**: Dockerfile 본문, 이름, OS family/version, 가시성을 지정한다. `target`, `build_args`, 이미 등록된 `context_digest`는 선택 사항이다. 브라우저에서 tar 등 **빌드 컨텍스트를 업로드하지 않는다**. `COPY`/`ADD`로 로컬 소스 파일을 가져오려면 Git 빌드나 기존 컨텍스트가 필요하다.
 - **Git 빌드**: 운영자가 허용한 HTTPS 저장소 URL과 전체 40자리 hex 커밋 `revision`, 이름, OS family/version, 가시성을 지정한다. checkout 내부 `dockerfile_path`(기본 `Dockerfile`)와 `context_subdir`(기본 `.`)를 고를 수 있다. URL에 자격 증명을 넣지 않으며 private Git credential은 받지 않는다. OS 항목은 이미지에 대한 선언이며 감지 결과가 아니다.
 

@@ -100,10 +100,10 @@ it('unlocks after the hold and a fresh detail read without announcing a resolved
   expect(api.action).toHaveBeenCalledTimes(1);
 });
 
-it('uses private and dev defaults and passes a completed job’s exact ordered layer digests', async () => {
+it('uses internal and dev defaults and passes a completed job’s exact ordered layer digests', async () => {
   render(HubBuildRunWorkspace, { owner, active: true, canRead: true, canWrite: true });
   const build = within(await screen.findByRole('form', { name: t('build') }));
-  expect((build.getByRole('combobox', { name: t('visibility') }) as HTMLSelectElement).value).toBe('private');
+  expect((build.getByRole('combobox', { name: t('visibility') }) as HTMLSelectElement).value).toBe('internal');
   const form = await screen.findByRole('form', { name: t('run') });
   const run = within(form);
   expect((run.getByRole('combobox', { name: t('lifecycle') }) as HTMLSelectElement).value).toBe('dev');
