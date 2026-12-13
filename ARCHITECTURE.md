@@ -2501,7 +2501,7 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "39d2ca54c11796a8421a70a5e91a64d73576a8722df4627dcdc4ded7698b1963",
-  "reviewed_at": "2026-12-13T12:11:30Z",
+  "reviewed_at": "2026-12-13T12:19:36Z",
   "summary": "Afterglow 1.44.0: image dashboard, gallery sharing, chat image tool rendering (on 1.43.3)"
 }
 ```
