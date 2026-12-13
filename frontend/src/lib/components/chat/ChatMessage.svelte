@@ -23,6 +23,9 @@
 	import type { RunActivityItem } from '$lib/api/chatRunReducer';
 	import { hasAnySource, messageSources } from '$lib/api/chatSourceIndex';
 	import ChatSourceStrip from './ChatSourceStrip.svelte';
+	import { auth, projectSwitching } from '$lib/stores/auth';
+	import GeneratedImagePreview from './GeneratedImagePreview.svelte';
+	import { imageAssetExtension } from './imageStudioOptions';
 
 	interface Props {
 		message: ChatMessage & { streaming?: boolean };
@@ -102,6 +105,40 @@
 	const ttftText = $derived(ttftValue === null ? '' : t('message.ttft', { seconds: ttftValue }));
 	const ttftExplanation = $derived(ttftValue === null ? '' : t('message.ttftExplanation', { seconds: ttftValue }));
 	const visibleActivity = $derived(visibleActivityItems(activityItems, streaming));
+	const imageScope = $derived(!$projectSwitching && $auth.token && $auth.projectId ? { token: $auth.token, projectId: $auth.projectId } : null);
+	const imageScopeKey = $derived(JSON.stringify([$auth.userId, $auth.projectId]));
+	const generatedImages = $derived.by(() => {
+		const images = new Map<string, { asset_id: string; mime_type: string; alt: string }>();
+		if (isUser) return images;
+		function collect(raw: unknown, allowFile: boolean) {
+			if (!raw || typeof raw !== 'object') return;
+			const part = raw as Record<string, unknown>;
+			if (part.type === 'tool_result') {
+				if (part.name === 'generate_image' && part.is_error === false && Array.isArray(part.content)) {
+					for (const entry of part.content) addImage(entry, true);
+				}
+			} else addImage(part, allowFile);
+		}
+		function addImage(raw: unknown, allowFile: boolean) {
+			if (!raw || typeof raw !== 'object') return;
+			const part = raw as Record<string, unknown>;
+			if ((part.type !== 'image' && !(allowFile && part.type === 'file')) ||
+				typeof part.asset_id !== 'string' || typeof part.mime_type !== 'string' ||
+				!imageAssetExtension(part.mime_type)) return;
+			const alt = typeof part.alt_text === 'string' && part.alt_text ? part.alt_text : '';
+			images.set(part.asset_id, { asset_id: part.asset_id, mime_type: part.mime_type, alt });
+		}
+		if (Array.isArray(message.parts)) {
+			const fromImageTool = isTool && toolNameFromResultMeta(message.tool_calls) === 'generate_image';
+			for (const part of message.parts) collect(part, fromImageTool);
+		}
+		for (const item of activityItems) {
+			if (item.kind === 'tool' && item.name === 'generate_image' && item.status === 'completed') {
+				for (const part of item.content) addImage(part, true);
+			}
+		}
+		return images;
+	});
 	const hasProgress = $derived(
 		progressElsewhere || visibleActivity.length > 0 || pendingApprovals.length > 0 ||
 		(!visibleActivity.length && (Boolean(reasoning && reasoningActive) || toolItems.some((item) => item.running)))
@@ -149,6 +186,16 @@
 		setTimeout(() => (copied = false), 1400);
 	}
 </script>
+
+{#snippet generatedImageParts()}
+	{#if imageScope}
+		{#key imageScopeKey}
+			{#each generatedImages.values() as asset (asset.asset_id)}
+				<GeneratedImagePreview {asset} scope={imageScope} alt={asset.alt || studioText('imageStudio.generatedImage')} detail />
+			{/each}
+		{/key}
+	{/if}
+{/snippet}
 
 {#snippet footer()}
 	<div class="message-footer">
@@ -205,6 +252,7 @@
 
 {#if toolResultItem}
 	<ToolCallCard item={toolResultItem} />
+	{@render generatedImageParts()}
 {:else if isUser}
 	<ChatBubble
 		align="end"
@@ -249,6 +297,7 @@
 				{/if}
 			{/if}
 			<MarkdownMessage content={message.content} {streaming} {citations} />
+			{@render generatedImageParts()}
 			{#if streaming && message.content.length === 0 && !hasProgress}
 				<LoadingState variant="inline" label={t('message.preparingResponse')} />
 			{/if}

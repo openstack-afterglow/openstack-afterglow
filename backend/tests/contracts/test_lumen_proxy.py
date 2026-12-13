@@ -247,6 +247,76 @@ async def test_model_routes_preserve_bytes_types_and_caller_scope(
     assert headers["x-project-id"] == "project-1"
     assert "authorization" not in headers
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "query", "body", "media_type", "reply"),
+    [
+        ("GET", "images/gallery", "?view=shared&limit=1&before=a%2Bb", b"", "application/json", b'{"items":[],"next":null}'),
+        ("GET", "images/gallery/run-1/assets/asset-1", "", b"", "image/png", b"\x89PNG\r\n\x1a\n"),
+        ("PUT", "images/runs/run-1/share", "", b'{"shared":true}', "application/json", b'{"shared":true}'),
+    ],
+)
+async def test_image_gallery_forwards_exact_wire_request(api_client, method, path, query, body, media_type, reply):
+    app.dependency_overrides[get_token_info] = _authenticated
+    received = []
+
+    async def handler(request):
+        received.append(request)
+        assert await request.aread() == body
+        return HttpxResponse(200, headers={"content-type": media_type}, stream=httpx.ByteStream(reply))
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.request(
+            method, f"/api/v1/chat/{path}{query}", content=body, headers={"content-type": "application/json"}
+        )
+
+    assert (response.status_code, response.content) == (200, reply)
+    assert response.headers["content-type"] == media_type
+    assert response.headers["cache-control"] == "no-store"
+    [sent] = received
+    assert (sent.method, str(sent.url)) == (method, f"http://isolated.test/v1/chat/{path}{query}")
+    assert sent.headers["x-auth-token"] == "caller-token"
+    assert sent.headers["x-project-id"] == "project-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "status", "allow"),
+    [
+        ("POST", "images/gallery", 405, "GET"),
+        ("HEAD", "images/gallery/run-1/assets/asset-1", 405, "GET"),
+        ("GET", "images/runs/run-1/share", 405, "PUT"),
+        ("GET", "images/gallery/run-1/assets", 404, None),
+        ("GET", "images/gallery/run-1/assets/asset-1/extra", 404, None),
+        ("PUT", "images/runs/run-1/share/other", 404, None),
+        ("GET", "chat/images/gallery", 404, None),
+    ],
+)
+async def test_image_gallery_does_not_forward_other_shapes_or_methods(api_client, method, path, status, allow):
+    app.dependency_overrides[get_token_info] = _authenticated
+    with patch("app.api.lumen.proxy.proxy", new=AsyncMock()) as forwarded:
+        response = await api_client.request(method, f"/api/v1/chat/{path}")
+    assert response.status_code == status
+    assert response.headers.get("allow") == allow
+    forwarded.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "images/gallery"), ("GET", "images/gallery/run-1/assets/asset-1"), ("PUT", "images/runs/run-1/share")],
+)
+async def test_image_gallery_requires_browser_session(api_client, method, path):
+    with patch("app.api.lumen.proxy.proxy", new=AsyncMock()) as forwarded:
+        response = await api_client.request(method, f"/api/v1/chat/{path}")
+    assert response.status_code == 401
+    assert response.headers["cache-control"] == "no-store"
+    forwarded.assert_not_awaited()
+
 
 @pytest.mark.asyncio
 async def test_embedding_playground_proxy_uses_native_route_and_no_store(api_client, current_access):

@@ -115,6 +115,27 @@ def _noncanonical_path(parts: list[str]) -> bool:
     return any(part in {"", ".", ".."} or any(char in part for char in "?#\\") for part in parts)
 
 
+def _image_route(parts: list[str]) -> str | None:
+    """Browser image methods; empty string denotes an unknown image route."""
+    if parts[:2] == ["chat", "images"]:
+        return ""  # Do not expose a second browser prefix via generic forwarding.
+    if parts[:1] != ["images"]:
+        return None
+    match parts:
+        case ["images", "generations" | "edits"]:
+            return "POST"
+        case ["images", "gallery"]:
+            return "GET"
+        case ["images", "gallery", run_id, "assets", asset_id] if (
+            _DOMAIN_ID.fullmatch(run_id) and _DOMAIN_ID.fullmatch(asset_id)
+        ):
+            return "GET"
+        case ["images", "runs", run_id, "share"] if _DOMAIN_ID.fullmatch(run_id):
+            return "PUT"
+        case _:
+            return ""
+
+
 class _PrivateLumenRoute(APIRoute):
     def get_route_handler(self) -> Callable:
         handler = super().get_route_handler()
@@ -128,6 +149,7 @@ class _PrivateLumenRoute(APIRoute):
             private = (
                 _noncanonical_path(parts)
                 or source_response
+                or (_image_route(parts) is not None and parts[1:] not in (["generations"], ["edits"]))
                 # Personal and domain-pool usage are caller-private in every view.
                 or parts[:1] == ["usage"]
                 or _credential_or_pool_route(parts) is not None
@@ -296,6 +318,13 @@ async def proxy_lumen(path: str = "", *, request: Request) -> Response:
     if _noncanonical_path(parts):
         # Authorization and forwarding must interpret the exact same namespace.
         raise HTTPException(status_code=400, detail="Non-canonical Lumen API path", headers=_NO_STORE)
+    image_method = _image_route(parts)
+    if image_method is not None:
+        if not image_method:
+            raise HTTPException(status_code=404, detail="Lumen browser route not found")
+        if request.method != image_method:
+            raise HTTPException(status_code=405, detail="Method not allowed", headers={"Allow": image_method})
+        return await proxy("lumen", request, f"/v1/chat/{path}", sensitive=parts[1] in {"gallery", "runs"})
     if parts[:1] == ["vault"]:
         return await _proxy_vault(parts, request)
     if parts[:4] == ["admin", "models", "pricing", "models-dev"]:
@@ -328,8 +357,6 @@ async def proxy_lumen(path: str = "", *, request: Request) -> Response:
     if path == "models":
         upstream_path = "/v1/chat/models"
     elif path in {
-        "images/generations",
-        "images/edits",
         "audio/speech",
         "audio/transcriptions",
         "embeddings",

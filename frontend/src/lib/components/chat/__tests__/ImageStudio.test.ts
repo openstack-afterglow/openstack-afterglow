@@ -14,7 +14,7 @@ import { tick } from 'svelte';
 import { captureFlowExperience, type CapturedFlowExperience } from '$lib/stores/__tests__/experienceFlowHarness';
 
 const api = vi.hoisted(() => ({
-	models: vi.fn(), capabilities: vi.fn(), submit: vi.fn(), run: vi.fn(), usage: vi.fn(), cancel: vi.fn(), upload: vi.fn(), download: vi.fn()
+	models: vi.fn(), capabilities: vi.fn(), submit: vi.fn(), run: vi.fn(), usage: vi.fn(), cancel: vi.fn(), upload: vi.fn(), download: vi.fn(), gallery: vi.fn(), galleryAsset: vi.fn(), share: vi.fn()
 }));
 vi.mock('$lib/api/client', () => ({
 	ApiError: class ApiError extends Error {
@@ -52,6 +52,8 @@ beforeEach(() => {
 	api.cancel.mockResolvedValue({});
 	api.upload.mockResolvedValue({ id: 'input-1', name: 'source.png', mime_type: 'image/png' });
 	api.download.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+	api.gallery.mockResolvedValue({ items: [], next: null });
+	api.galleryAsset.mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
 	const OriginalURL = URL;
 	vi.stubGlobal('URL', Object.assign(class extends OriginalURL {}, {
 		createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn()
@@ -60,6 +62,67 @@ beforeEach(() => {
 afterEach(() => { cleanup(); initLocale('ko'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Image Studio', () => {
+	it('revalidates cached models and their last capabilities in parallel without blocking the draft', async () => {
+		const cached = render(ImageStudio);
+		await screen.findByRole('option', { name: 'high' });
+		cached.unmount();
+		const freshModels = Promise.withResolvers<ImageStudioModule.ImageModel[]>();
+		const freshOptions = Promise.withResolvers<ImageStudioModule.ImageCapabilities>();
+		api.models.mockReturnValueOnce(freshModels.promise);
+		api.capabilities.mockReturnValueOnce(freshOptions.promise);
+		render(ImageStudio);
+		await waitFor(() => expect(api.capabilities).toHaveBeenCalledTimes(2));
+		expect(api.models.mock.calls[1][1]).toBe(false);
+		expect(api.capabilities.mock.calls[1][2]).toBe(false);
+		const example = screen.getByRole('button', { name: t('imageStudio.gallery.example.cat.label') });
+		await fireEvent.click(example);
+		await fireEvent.change(screen.getByRole('combobox', { name: t('imageStudio.qualityLabel') }), { target: { value: 'medium' } });
+		const create = screen.getByRole('button', { name: t('imageStudio.createImage') });
+		expect(create).toHaveProperty('disabled', false);
+		freshModels.resolve([{ ...ready, provider_id: 1, provider_type: 'openai', provider_sort_order: 0, sort_order: 0, capabilities: { feature_gates: { image_output: { available: true, mode: 'native', pricing_available: true, reason_code: null } } } }]);
+		freshOptions.resolve({ available_image_variants: ['1024x1024:high', '1024x1024:medium'], max_image_count: 4 });
+		await tick();
+		await fireEvent.click(create);
+		expect(api.submit.mock.calls[0][1]).toMatchObject({ prompt: t('imageStudio.gallery.example.cat.prompt'), quality: 'medium' });
+		expect(api.submit.mock.calls[0][1]).not.toHaveProperty('share');
+	});
+
+	it('opts in for one run without changing the next request', async () => {
+		render(ImageStudio);
+		await screen.findByRole('option', { name: 'high' });
+		const share = screen.getByRole('checkbox', { name: t('imageStudio.gallery.share') });
+		expect(share).toHaveProperty('checked', false);
+		await fireEvent.click(share);
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.gallery.example.cat.label') }));
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
+		await screen.findByRole('img', { name: t('imageStudio.generatedImage') });
+		expect(api.submit.mock.calls[0][1]).toMatchObject({ share: true });
+		expect(share).toHaveProperty('checked', false);
+	});
+
+	it('continues the shared gallery cursor and keeps shared rows out of the owned tab', async () => {
+		const item = (run_id: string, prompt: string, is_mine = false): ImageStudioModule.ImageGalleryItem => ({
+			run_id, prompt, is_mine, shared: !is_mine, created_at: '2026-12-13T00:00:00Z', owner_name: is_mine ? 'Me' : 'Artist',
+			model: { id: 1, name: 'model', display_name: 'Image Model' },
+			options: { size: '1024x1024', quality: 'high', n: 1 },
+			usage: { input_tokens: 25, output_tokens: 100, total_tokens: 125, credits: '0.01', cost_usd: '0.01' },
+			images: []
+		});
+		api.gallery.mockResolvedValueOnce({ items: [item('shared-1', 'A shared picture')], next: 'cursor-1' })
+			.mockResolvedValueOnce({ items: [item('shared-2', 'A second shared picture')], next: null })
+			.mockResolvedValueOnce({ items: [item('mine-1', 'My private picture', true)], next: null });
+		render(ImageStudio);
+		await screen.findByText('A shared picture');
+		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.gallery.loadMore') }));
+		await screen.findByText('A second shared picture');
+		expect(api.gallery).toHaveBeenLastCalledWith('shared', 'cursor-1', expect.objectContaining({ projectId: owner.projectId }), expect.any(AbortSignal));
+		await fireEvent.click(screen.getByRole('tab', { name: t('imageStudio.gallery.mine') }));
+		await screen.findByText('My private picture');
+		expect(screen.queryByText('A shared picture')).toBeNull();
+		expect(screen.queryByText('A second shared picture')).toBeNull();
+		expect(screen.getByText(t('imageStudio.gallery.privateStatus'))).toBeTruthy();
+	});
+
 	const limits = { min_pixels: 655360, max_pixels: 8294400, dimension_multiple: 16, max_edge: 3840, max_aspect_ratio: 3 };
 	const openaiCapabilities = {
 		available_image_variants: ['1024x1024:high', '1024x1024:xhigh', '1024x1024:max'], max_image_count: 10,
@@ -553,7 +616,7 @@ describe('Image Studio', () => {
 		expect((screen.getByRole('combobox', { name: t('imageStudio.qualityLabel') }) as HTMLSelectElement).value).toBe('high');
 		await fireEvent.click(screen.getByRole('button', { name: t('imageStudio.createImage') }));
 		await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
-		expect(api.submit.mock.calls[1][1]).toEqual({ model_id: '1', model_row_id: 1, prompt: `My unchanged draft\n\n스타일: ${style.instruction}`, size: '1024x1024', quality: 'high', n: 1 });
+		expect(api.submit.mock.calls[1][1]).toEqual({ model_id: '1', model_row_id: 1, style: style.id, prompt: `My unchanged draft\n\n스타일: ${style.instruction}`, size: '1024x1024', quality: 'high', n: 1 });
 		expect(api.submit.mock.calls[1][3]).toBe(first[3]);
 	});
 
@@ -665,7 +728,7 @@ describe('Image Studio', () => {
 		await waitFor(() => expect(screen.queryByRole('img', { name: '생성된 이미지' })).toBeNull());
 		expect(screen.queryByRole('button', { name: /run-1/ })).toBeNull();
 		expect(screen.queryByRole('img', { name: '입력 이미지 미리보기' })).toBeNull();
-		await waitFor(() => expect(api.models).toHaveBeenLastCalledWith({ token: 'token', projectId: 'project-2' }));
+		await waitFor(() => expect(api.models).toHaveBeenLastCalledWith({ token: 'token', projectId: 'project-2' }, false));
 		await waitFor(() => expect((screen.getByRole('button', { name: '이미지 만들기' }) as HTMLButtonElement).disabled).toBe(false));
 		await fireEvent.click(screen.getByRole('button', { name: '이미지 만들기' }));
 		await waitFor(() => expect(api.submit).toHaveBeenLastCalledWith('generations', expect.not.objectContaining({ input_asset_id: expect.anything() }), { token: 'token', projectId: 'project-2' }, expect.any(String), expect.any(AbortSignal)));
@@ -687,7 +750,7 @@ describe('Image Studio', () => {
 		await fireEvent.click(submitButton());
 		await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
 		expect(api.submit.mock.calls[0][1]).toEqual(expect.objectContaining({ prompt: `orange dusk\n\n스타일: ${cinematic.instruction}` }));
-		expect(api.submit.mock.calls[0][1]).not.toHaveProperty('style');
+		expect(api.submit.mock.calls[0][1].style).toBe(cinematic.id);
 		await waitFor(() => expect(submitButton().disabled).toBe(false));
 		await fireEvent.click(screen.getByRole('button', { name: t(pixel.labelKey) }));
 		expect(screen.getByRole('button', { name: t(cinematic.labelKey) }).getAttribute('aria-pressed')).toBe('false');
@@ -747,7 +810,7 @@ describe('Image Studio', () => {
 		await waitFor(() => expect(api.submit).toHaveBeenCalledWith('edits', expect.objectContaining({ input_asset_id: 'input-1', prompt: 'make it warmer' }), { token: 'token', projectId: 'project-1' }, expect.any(String), expect.any(AbortSignal)));
 	});
 
-	it('resets quantity and submits the exact same-name model row after switching providers', async () => {
+	it('resets quantity and submits the exact same-name model row selected across provider groups', async () => {
 		api.models.mockResolvedValue([{ ...ready, provider_id: 1, provider: 'OpenAI' }, { ...ready, id: 2, provider_id: 2, provider: 'Gemini' }]);
 		api.capabilities.mockImplementation(async (id: number) => ({ available_image_variants: ['1024x1024:high'], max_image_count: id === 2 ? 1 : 4 }));
 		render(ImageStudio);
@@ -755,8 +818,6 @@ describe('Image Studio', () => {
 		await fireEvent.change(screen.getByRole('combobox', { name: '이미지 수' }), { target: { value: '3' } });
 		await fireEvent.input(screen.getByLabelText(t('imageStudio.prompt')), { target: { value: 'Forest' } });
 		const create = screen.getByRole('button', { name: t('imageStudio.createImage') });
-		await fireEvent.change(screen.getByRole('combobox', { name: t('modelPicker.providers') }), { target: { value: '2' } });
-		expect(create).toHaveProperty('disabled', true);
 		await fireEvent.change(screen.getByRole('combobox', { name: '이미지 모델' }), { target: { value: '2' } });
 		await waitFor(() => expect((screen.getByRole('combobox', { name: '이미지 수' }) as HTMLSelectElement).value).toBe('1'));
 		expect(screen.queryByRole('option', { name: '3' })).toBeNull();

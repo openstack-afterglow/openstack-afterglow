@@ -24,6 +24,7 @@ export interface ImageRun {
 	status: ImageRunStatus;
 	terminal: boolean;
 	output_assets: ImageOutputAsset[];
+	model_name?: string | null;
 }
 export type ImageUsage = Extract<ChatRunEvent, { type: 'usage.updated' }>['payload'];
 export interface ImageRunDescriptor {
@@ -70,6 +71,8 @@ export interface ImageRequest {
 	size: string;
 	quality: string;
 	n: number;
+	share?: boolean;
+	style?: string;
 	background?: string;
 	output_format?: string;
 	output_compression?: number;
@@ -93,6 +96,33 @@ export interface ImageApiScope {
 	experience?: ExperienceContext;
 }
 
+export type ImageGalleryView = 'shared' | 'mine';
+export interface ImageGalleryAsset {
+	asset_id: string;
+	mime_type: string;
+	width?: number | null;
+	height?: number | null;
+	url: string;
+}
+export interface ImageGalleryItem {
+	run_id: string;
+	created_at: string;
+	is_mine: boolean;
+	shared: boolean;
+	owner_name: string | null;
+	prompt: string;
+	model: { id: number | string; name: string; display_name: string | null };
+	options: Pick<ImageRequest, 'size' | 'quality' | 'n' | 'background' | 'output_format' | 'complexity' | 'moderation' | 'style'>;
+	usage: { input_tokens: number; output_tokens: number; total_tokens: number; credits: string; cost_usd: string | null };
+	images: ImageGalleryAsset[];
+}
+interface ImageGalleryPage {
+	items: ImageGalleryItem[];
+	next: string | null;
+}
+
+const imagesPath = '/api/v1/chat/images';
+
 export function imageModelReadiness(model: ImageModel | undefined): string | null {
 	if (!model) return t('imageStudioApi.selectModel');
 	if (!model.provider_api_key_configured) return t('imageStudioApi.providerKeyMissing');
@@ -101,8 +131,23 @@ export function imageModelReadiness(model: ImageModel | undefined): string | nul
 }
 
 export const imageStudioApi = {
-	models: (scope: ImageApiScope) => api.get<ImageModel[]>('/api/v1/chat/models?model_kind=image', scope.token, scope.projectId, { refresh: true, experience: scope.experience }),
-	capabilities: (modelId: number, scope: ImageApiScope) => api.get<ImageCapabilities>(`/api/v1/chat/capabilities?model_id=${encodeURIComponent(modelId)}&model_kind=image`, scope.token, scope.projectId, { refresh: true, experience: scope.experience }),
+	models: (scope: ImageApiScope, refresh = false) => api.get<ImageModel[]>('/api/v1/chat/models?model_kind=image', scope.token, scope.projectId, { refresh, experience: scope.experience }),
+	capabilities: (modelId: number, scope: ImageApiScope, refresh = false) => api.get<ImageCapabilities>(`/api/v1/chat/capabilities?model_id=${encodeURIComponent(modelId)}&model_kind=image`, scope.token, scope.projectId, { refresh, experience: scope.experience }),
+	gallery(view: ImageGalleryView, before: string | null, scope: ImageApiScope, signal: AbortSignal) {
+		const query = new URLSearchParams({ view });
+		if (before !== null) query.set('before', before);
+		return api.get<ImageGalleryPage>(`${imagesPath}/gallery?${query}`, scope.token, scope.projectId, { cache: 'no-store', signal, replayOnUnauthorized: true });
+	},
+	share(runId: string, shared: boolean, scope: ImageApiScope, signal: AbortSignal) {
+		requireLumenCapability('lumen-images_user', scope.token, scope.projectId);
+		return api.put<ImageGalleryItem>(`${imagesPath}/runs/${encodeURIComponent(runId)}/share`, { shared }, scope.token, scope.projectId, { cache: 'no-store', signal });
+	},
+	async galleryAsset(runId: string, assetId: string, scope: ImageApiScope, signal: AbortSignal): Promise<Blob> {
+		const path = `${imagesPath}/gallery/${encodeURIComponent(runId)}/assets/${encodeURIComponent(assetId)}`;
+		const response = await fetchWithAuth(path, { cache: 'no-store', signal }, scope.token, scope.projectId);
+		if (!response.ok) throw new ApiError(response.status, t('imageStudioApi.requestFailed', { status: response.status }));
+		return response.blob();
+	},
 	async submit(kind: 'generations' | 'edits', request: ImageRequest | ImageEditRequest, scope: ImageApiScope, idempotencyKey: string, signal?: AbortSignal): Promise<ImageRunDescriptor> {
 		requireLumenCapability('lumen-images_user', scope.token, scope.projectId);
 		const response = await fetchWithAuth(`/api/v1/chat/images/${kind}`, {

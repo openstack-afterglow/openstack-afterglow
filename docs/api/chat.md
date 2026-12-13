@@ -109,6 +109,8 @@ Lumen 텍스트 채팅 상단에는 모델·에이전트 선택과 기록·출�
 
 이미지 Studio의 스타일 썸네일은 provider 옵션이 아니다. 제출 `prompt` 끝에 화면에 표시한 `스타일: …` 지시문을 붙이고, 스타일 식별자도 idempotency fingerprint에 포함한다. 오디오 Studio의 TTS는 선택 모델 capability의 `available_voices`/`available_formats`만 노출하고, 응답 오디오 Blob을 object URL로 재생·다운로드한다. STT는 capability `available_timestamp_granularities`에 `segment`가 있을 때만 `timestamp_granularities: ["segment"]`를 보낸다. 응답 `segments`는 시간순·비중첩·범위를 다시 검사한 뒤 구간 표와 TXT/SRT로 내보내며, 요청한 timing이 빠진 응답은 실패로 처리하고 구간을 추정하지 않는다. Timing을 지원하지 않는 모델은 TXT만 제공한다. 브라우저 CSP는 이 재생에 `media-src 'self' blob:`만 허용한다.
 
+제출 `style` 식별자는 갤러리 표시용 메타데이터이며 provider 옵션이 아니다. 공유는 기본 꺼짐이다. 요청 `share: true`는 완료한 결과를 같은 조직 도메인에 공유하며, 이후 소유자가 공유 상태를 바꿀 수 있다. Lumen의 `generate_image` 기본 제공 도구가 성공한 경우, 텍스트 채팅은 반환된 canonical 이미지 또는 이미지 파일을 현재 사용자의 세션으로 조회해 대화 내에 표시한다.
+
 ## Lumen 표준 프로젝트 권한
 
 Native Lumen의 fresh Keystone core role·유효 할당과 실제 `oslo.policy` action이 정본입니다. `reader`는 본인/허용된 모델·asset·대화·실행·키 metadata를 조회하고, `member`·`manager`·`admin`은 해당 프로젝트에서 추론·미디어·도구 실행과 본인/허용된 대화·파일·agent·MCP·키의 생성·관리·삭제를 수행합니다. 별도 `lumen_*` 등급이나 `lumen-*` leaf IAM 역할을 배정할 필요가 없습니다. 기존 capability/action 이름은 API 내부 식별자이며 새 역할 배정 항목이 아닙니다.
@@ -164,6 +166,9 @@ Afterglow 백엔드는 대부분의 `/api/v1/chat/{path}` 요청을 내부 Lumen
 |--------------|----------------|------|
 | `GET /api/v1/chat/models` | `/v1/chat/models` | 사용 가능한 LLM 모델 목록 조회. `reasoning_none_supported`가 true인 모델에만 추론 강도 "없음"(`reasoning_effort="none"`)을 노출한다. Lumen은 그 밖의 모델에서 `none`을 422로 거부하며, 값이 없으면(구버전 Lumen) 숨긴다. 텍스트 모델의 `domain_billing: {ready, reason_code}`(`pricing_unavailable`·`output_budget_unenforced`·`context_limit_unknown`)이 `ready: false`이면 대시보드 선택기는 사유와 함께 비활성으로 표시하고 자동 선택하지 않는다. 필드가 없으면(구버전 Lumen) 준비된 것으로 취급하며, Lumen의 422 `domain_billing (<reason>)` 거부도 같은 사유로 표시한다 |
 | `POST /api/v1/chat/images/generations`, `/images/edits` | `/v1/chat/images/generations`, `/edits` | durable image run 접수. 두 경로 모두 JSON `prompt`와 UUID `Idempotency-Key` 필수. `generations`는 입력 이미지를 받지 않고, `edits`는 소유한 scanned `input_asset_id`를 요구한다 |
+| `GET /api/v1/chat/images/gallery` | `/v1/chat/images/gallery` | `view=shared` 또는 `view=mine`, `limit=1..50`, `before`(이전 응답의 opaque `next`), 결과 `{items, next}`. 새 작업 우선, 공유는 현재 조직 도메인, 내 이미지는 현재 프로젝트의 본인 완료 작업. `native:runs:read` |
+| `GET /api/v1/chat/images/gallery/{run_id}/assets/{asset_id}` | `/v1/chat/images/gallery/{run_id}/assets/{asset_id}` | 현재 사용자가 조회할 수 있는 갤러리 작업의 출력 이미지 바이트만 스트리밍. 접근할 수 없는 경우 404. `native:runs:read` |
+| `PUT /api/v1/chat/images/runs/{run_id}/share` | `/v1/chat/images/runs/{run_id}/share` | `{ "shared": true }` 또는 `{ "shared": false }`. 현재 프로젝트에서 본인이 완료한 이미지 작업만 변경하고 갱신된 gallery item을 반환. `native:images:write` |
 | `POST /api/v1/chat/audio/speech` | `/v1/chat/audio/speech` | 음성 생성 요청을 전달하고 오디오 응답 바이트와 Content-Type을 보존 |
 | `POST /api/v1/chat/audio/transcriptions` | `/v1/chat/audio/transcriptions` | 저장된 오디오 asset ID와 선택 `language`·`prompt`, capability가 광고할 때만 `timestamp_granularities: ["segment"]`를 담은 JSON 전사 요청을 전달하고 응답 바이트와 Content-Type을 보존. 응답은 `{text}` 또는 timing 요청 시 `{text, segments:[{start,end,text}]}` |
 | `GET /api/v1/chat/models?model_kind=embedding` | `/v1/chat/models?model_kind=embedding` | 사용자에게 허용된 embedding model과 `embeddings` readiness gate 조회 |

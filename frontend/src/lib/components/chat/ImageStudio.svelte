@@ -17,7 +17,9 @@
 	import PersonalWorkspaceNotice from './PersonalWorkspaceNotice.svelte';
 	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { dashboardCreditMessage } from '$lib/api/chatDomainBilling';
-	import ProviderModelSelect from './ProviderModelSelect.svelte';
+	import { groupModelProviders } from '$lib/api/modelCatalog';
+	import { modelBillingReason } from '$lib/api/modelDomainBilling';
+	import ImageGallery from './ImageGallery.svelte';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
 
 	// The actor survives token/permission refresh; each action checks its own leaf.
@@ -25,6 +27,17 @@
 	const imagesAllowed = $derived(Boolean(scope) && $serviceCapabilities('lumen-images_user'));
 	const assetsAllowed = $derived(Boolean(scope) && $serviceCapabilities('lumen-assets_editor'));
 	const storageKey = $derived(`afterglow:image-studio:${$auth.userId ?? ''}:${$auth.projectId ?? ''}`);
+	const preferenceKey = $derived(`${storageKey}:options-v1`);
+	const uid = $props.id();
+	let advanced = $state<HTMLDetailsElement>();
+	let shareOnComplete = $state(false);
+	let galleryRevision = $state(0);
+	const examples = ['cat', 'coast', 'city'] as const;
+	interface CachedOptions {
+		models?: ImageModel[];
+		last?: { id: number; capabilities: ImageCapabilities };
+	}
+	let cachedOptions: CachedOptions = {};
 	let models = $state<ImageModel[]>([]);
 	let modelId = $state<number | null>(null);
 	let modelsLoading = $state(false);
@@ -67,7 +80,7 @@
 	let selectedRunId = $state<string | null>(null);
 	let currentRun = $state<ImageRun | null>(null);
 	let usage = $state<ImageUsage | null>(null);
-	interface RunContext { size: string | null; startedAt: number; submitted: boolean }
+	interface RunContext { size: string | null; startedAt: number; submitted: boolean; model?: string }
 	const runContexts = new Map<string, RunContext>();
 	const revealedOutputs = new Set<string>();
 	let runContext = $state<RunContext | null>(null);
@@ -86,9 +99,10 @@
 	let activeCapabilityKey = '';
 	let pendingIntent: { fingerprint: string; key: string } | null = null;
 	const chosenModel = $derived(models.find((model) => model.id === modelId));
+	const modelGroups = $derived(groupModelProviders(models));
 	const readiness = $derived(imageModelReadiness(chosenModel));
 	const runActive = $derived(Boolean(currentRun && !currentRun.terminal));
-	const busy = $derived(submitting || uploading || runActive);
+	const busy = $derived(submitting || uploading || runActive || (loadingRun && !currentRun));
 	const selectedStyle = $derived(IMAGE_STUDIO_STYLES.find((style) => style.id === styleId));
 	const composedPrompt = $derived(composeImagePrompt(prompt, styleId));
 	const inputs = $derived(attachments.filter((asset) => asset.role === 'input'));
@@ -139,7 +153,8 @@
 		...(svgEfforts.includes(svgEffort) ? { svg_reasoning_effort: svgEffort } : {})
 	});
 	const imageRequest = $derived(modelId === null ? null : {
-		model_id: String(modelId), model_row_id: modelId, prompt: composedPrompt, size: requestedSize, quality, n: Number(count), ...optionalFields
+		model_id: String(modelId), model_row_id: modelId, prompt: composedPrompt, size: requestedSize, quality, n: Number(count),
+		...(styleId ? { style: styleId } : {}), ...(shareOnComplete && !$personalWorkspace ? { share: true } : {}), ...optionalFields
 	});
 	const editFields = $derived.by((): ImageEditFields | null => {
 		if (!inputs.length) return null;
@@ -152,7 +167,7 @@
 		};
 	});
 	const requestFingerprint = $derived(JSON.stringify([storageKey, imageRequest, editFields]));
-	const canSubmit = $derived(imagesAllowed && !$personalWorkspace && !readiness && !modelsLoading && !capabilitiesLoading && variantReady && !busy && Boolean(composedPrompt) &&
+	const canSubmit = $derived(imagesAllowed && !$personalWorkspace && !readiness && capabilities !== null && variantReady && !busy && Boolean(composedPrompt) &&
 		!attachmentConflict && attachments.every(({ id }) => Boolean(id)));
 	const estimate = $derived.by(() => {
 		const rate = capabilities?.image_output_price_per_million;
@@ -182,9 +197,9 @@
 	function canPublish(requestScope: ImageApiScope): boolean {
 		return imagesAllowed && activeScopeKey === storageKey && requestScope.projectId === scope?.projectId;
 	}
-	function selectModel(row: ImageModel | null) {
-		const id = row?.id ?? null;
-		if (!imagesAllowed || modelsLoading || busy || modelId === id) return;
+	function selectModel(event: Event) {
+		const id = Number((event.currentTarget as HTMLSelectElement).value);
+		if (!imagesAllowed || busy || modelId === id || !models.some((model) => model.id === id)) return;
 		capabilityRequest++;
 		capabilities = null;
 		capabilitiesError = '';
@@ -192,17 +207,12 @@
 		modelId = id;
 		count = '1';
 	}
-	async function loadCapabilities(model: ImageModel, requestScope: ImageApiScope, generation: number) {
-		if (!canPublish(requestScope)) return;
-		requestScope = { ...requestScope, experience: beginExperienceLoad('lumen', 'resource.detail') };
-		experienceState(requestScope.experience, 'loading', 1);
-		capabilitiesLoading = true;
-		capabilitiesError = '';
-		try {
-			const loaded = await imageStudioApi.capabilities(model.id, requestScope);
-			if (generation !== capabilityRequest || !canPublish(requestScope)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
-			capabilities = loaded;
-			const first = loaded.available_image_variants?.[0]?.split(':');
+	function saveOptions() {
+		try { sessionStorage.setItem(preferenceKey, JSON.stringify(cachedOptions)); } catch { /* Storage is optional. */ }
+	}
+	function applyCapabilities(loaded: ImageCapabilities) {
+		const first = loaded.available_image_variants?.[0]?.split(':');
+		if (capabilities === null) {
 			size = first?.[0] ?? '';
 			quality = first?.[1] ?? '';
 			count = '1';
@@ -218,6 +228,26 @@
 			inputFidelity = '';
 			frameCount = loaded.image_gif ? String(loaded.image_gif.default_frame_count) : '';
 			frameDuration = loaded.image_gif ? String(loaded.image_gif.default_frame_duration_ms) : '';
+		} else {
+			const stillValid = size === 'custom' ? Boolean(loaded.image_custom_size)
+				: loaded.available_image_variants?.some((variant) => variant.split(':')[0] === size);
+			if (!stillValid) size = first?.[0] ?? '';
+			if (Number(count) > loaded.max_image_count) count = String(loaded.max_image_count);
+		}
+		capabilities = loaded;
+	}
+	async function loadCapabilities(model: ImageModel, requestScope: ImageApiScope, generation: number, refresh = false) {
+		if (!canPublish(requestScope)) return;
+		requestScope = { ...requestScope, experience: beginExperienceLoad('lumen', 'resource.detail') };
+		experienceState(requestScope.experience, 'loading', 1);
+		capabilitiesLoading = true;
+		capabilitiesError = '';
+		try {
+			const loaded = await imageStudioApi.capabilities(model.id, requestScope, refresh);
+			if (generation !== capabilityRequest || !canPublish(requestScope)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
+			applyCapabilities(loaded);
+			cachedOptions.last = { id: model.id, capabilities: loaded };
+			saveOptions();
 			experienceState(requestScope.experience, 'ready', 1);
 			void experienceApplied(requestScope.experience, {}, () => generation === capabilityRequest && canPublish(requestScope));
 		} catch (cause) {
@@ -235,7 +265,8 @@
 		const key = storageKey;
 		const authenticated = Boolean(scope);
 		const allowed = imagesAllowed;
-		const capabilityKey = selected && authenticated ? `${key}:${selected.id}` : '';
+		const ready = selected && !imageModelReadiness(selected);
+		const capabilityKey = ready && authenticated ? `${key}:${selected.id}` : '';
 		if (!allowed) return;
 		if (capabilityKey === activeCapabilityKey && untrack(() => Boolean(capabilities || capabilitiesLoading))) return;
 		activeCapabilityKey = capabilityKey;
@@ -245,7 +276,10 @@
 			capabilities = null;
 			capabilitiesError = '';
 			capabilitiesLoading = false;
-			if (selected && currentScope && !imageModelReadiness(selected)) void loadCapabilities(selected, currentScope, generation);
+			if (ready && currentScope) {
+				if (cachedOptions.last?.id === selected.id) applyCapabilities(cachedOptions.last.capabilities);
+				void loadCapabilities(selected, currentScope, generation);
+			}
 		});
 	});
 	$effect(() => {
@@ -335,6 +369,17 @@
 			default: return value;
 		}
 	}
+	function displaySize(value: string) {
+		if (value === 'auto') return t('imageStudio.autoSize');
+		const label = value.replace('x', ' × ');
+		const dimensions = imageDimensions(value);
+		if (!dimensions) return label;
+		const [width, height] = dimensions;
+		let a = width, b = height;
+		while (b) [a, b] = [b, a % b];
+		return t('imageStudio.gallery.aspect', { size: label, ratio: `${width / a}:${height / a}` });
+	}
+
 	function revealLiveResult(node: HTMLImageElement, assetId: string) {
 		const key = `${currentRun?.run_id}:${assetId}`;
 		// Mark on mount so even an overlapping status poll cannot replay a finished image's entrance.
@@ -342,16 +387,18 @@
 		revealedOutputs.add(key);
 	}
 
-	async function loadModels(requestScope: ImageApiScope, generation: number) {
+	async function loadModels(requestScope: ImageApiScope, generation: number, refresh = false) {
 		if (!canPublish(requestScope)) return;
 		requestScope = { ...requestScope, experience: beginExperienceLoad('lumen', 'resource.list') };
 		experienceState(requestScope.experience, 'loading', 0);
 		modelsLoading = true;
 		modelsError = '';
 		try {
-			const loaded = await imageStudioApi.models(requestScope);
+			const loaded = await imageStudioApi.models(requestScope, refresh);
 			if (generation !== modelRequest || !canPublish(requestScope)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
 			models = loaded.filter((model) => model.model_kind === 'image' && Number.isSafeInteger(model.id) && model.id > 0);
+			cachedOptions.models = $state.snapshot(models);
+			saveOptions();
 			modelsLoaded = true;
 			if (!models.some((model) => model.id === modelId)) modelId = models[0]?.id ?? null;
 			experienceState(requestScope.experience, models.length ? 'ready' : 'empty', 0);
@@ -391,6 +438,7 @@
 				if (run.status === 'completed' && firstCompletion) {
 					void loadPreviews(run, requestScope, generation);
 					void loadUsage(id, requestScope, generation);
+					if (runContext?.submitted) galleryRevision += 1;
 				}
 			} else {
 				clearTimer();
@@ -466,6 +514,9 @@
 		pendingIntent = null;
 		submitting = false;
 		loadingRun = false;
+		cachedOptions = {};
+		modelsError = '';
+		shareOnComplete = false;
 		modelsLoading = false;
 		models = [];
 		modelsLoaded = false;
@@ -499,6 +550,14 @@
 		untrack(() => {
 			if (!allowed || !scope) return;
 			if (!modelsLoaded && !modelsLoading) {
+				try {
+					const cached = JSON.parse(sessionStorage.getItem(preferenceKey) ?? 'null') as CachedOptions | null;
+					if (cached && Array.isArray(cached.models)) {
+						cachedOptions = cached;
+						models = cached.models;
+						modelId = models.find(({ id }) => id === cached.last?.id)?.id ?? models[0]?.id ?? null;
+					}
+				} catch { /* Ignore unreadable session cache. */ }
 				void loadModels(scope, modelRequest);
 				runIds = readHistory(key);
 				if (runIds[0]) selectRun(runIds[0], scope);
@@ -591,7 +650,7 @@
 		currentRun = null;
 		selectedRunId = null;
 		liveRunId = null;
-		const context: RunContext = { size: requestedSize, startedAt: Date.now(), submitted: true };
+		const context: RunContext = { size: requestedSize, startedAt: Date.now(), submitted: true, model: chosenModel?.display_name || chosenModel?.model_name };
 		runContext = context;
 		error = '';
 		submitting = true;
@@ -602,6 +661,7 @@
 			const descriptor = await imageStudioApi.submit(editFields ? 'edits' : 'generations', editFields ? { ...request, ...editFields } : request, requestScope, idempotencyKey, controller.signal);
 			if (generation !== operation || !canPublish(requestScope)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
 			pendingIntent = null;
+			shareOnComplete = false;
 			// A completed admission or known history ID is replay, not a new live result.
 			liveRunId = !runIds.includes(descriptor.run_id) && !['completed', 'failed', 'canceled'].includes(descriptor.status) ? descriptor.run_id : null;
 			runContexts.set(descriptor.run_id, context);
@@ -655,17 +715,37 @@
 	<PersonalWorkspaceNotice />
 	<div class="studio">
 		<header class="studio-header">
-			<svg class="studio-mark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="15.5" cy="9" r="1.75" /><path d="m3.5 17 5-5.5 4 4 2.5-2.5 5.5 5.5" /></svg>
-			<h1>{t('imageStudio.title')}</h1>
-			<p class="muted">{t('imageStudio.description')}</p>
+			<h1>{t('imageStudio.gallery.dashboardTitle')}</h1>
 			<Button href="/dashboard/chat" variant="ghost" size="sm">{t('imageStudio.textChat')}</Button>
+			<p class="muted">{t('imageStudio.gallery.dashboardDescription')}</p>
 		</header>
-		{#if modelsError}<Alert tone="danger" title={t('imageStudio.modelsLoadFailed')}>{modelsError} <Button variant="subtle" disabled={!imagesAllowed} onclick={() => imagesAllowed && scope && loadModels(scope, ++modelRequest)}>{t('imageStudio.retry')}</Button></Alert>{/if}
+		{#if modelsError}<Alert tone="danger" title={t('imageStudio.modelsLoadFailed')}>{modelsError} <Button variant="subtle" disabled={!imagesAllowed} onclick={() => imagesAllowed && scope && loadModels(scope, ++modelRequest, true)}>{t('imageStudio.retry')}</Button></Alert>{/if}
 		{#if error}<Alert tone="danger">{error} {#if selectedRunId}<Button variant="subtle" disabled={!imagesAllowed} onclick={() => scope && selectedRunId && selectRun(selectedRunId, scope)}>{t('imageStudio.recheckStatus')}</Button>{/if}</Alert>{/if}
 
 		<form class="composer" aria-label={t('imageStudio.request')} onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-			<TextareaInput id="studio-prompt" class="composer-prompt" bind:value={prompt} rows={4} ariaLabel={t('imageStudio.prompt')} ariaDescribedBy={selectedStyle ? 'studio-input-note studio-style-note' : 'studio-input-note'} placeholder={hasInput ? t('imageStudio.referencePlaceholder') : t('imageStudio.promptPlaceholder')} disabled={!imagesAllowed || busy} />
-			<p id="studio-input-note" class="muted attachment-hint">{t('imageStudio.attachmentHelp')}</p>
+			<div class="prompt-column">
+			<label for="studio-prompt" class="field-label">{t('imageStudio.prompt')}</label>
+			<TextareaInput id="studio-prompt" class="composer-prompt" bind:value={prompt} rows={3} ariaLabel={t('imageStudio.prompt')} ariaDescribedBy={selectedStyle ? 'studio-input-note studio-style-note' : 'studio-input-note'} placeholder={hasInput ? t('imageStudio.referencePlaceholder') : t('imageStudio.promptPlaceholder')} disabled={!imagesAllowed || busy} />
+			<p id="studio-input-note" class="sr-only">{t('imageStudio.attachmentHelp')}</p>
+			<div class="example-row" role="group" aria-label={t('imageStudio.gallery.examples')}>
+				<span class="muted">{t('imageStudio.gallery.examples')}</span>
+				<div class="example-chips">
+				{#each examples as example (example)}
+					<button type="button" class="preset" disabled={!imagesAllowed || busy} onclick={() => { prompt = t(`imageStudio.gallery.example.${example}.prompt`); }}>{t(`imageStudio.gallery.example.${example}.label`)}</button>
+				{/each}
+				</div>
+			</div>
+				<div class="style-presets" role="group" aria-label={t('imageStudio.styles')}>
+					<span class="field-label">{t('imageStudio.styles')}</span>
+					<div class="style-chips">
+						{#each IMAGE_STUDIO_STYLES as style (style.id)}
+							<button type="button" class="preset" aria-pressed={styleId === style.id} disabled={!imagesAllowed || busy} onclick={() => { styleId = styleId === style.id ? null : style.id; }}>
+								<img src={style.image} alt="" width="18" height="18" decoding="async" />
+								{t(style.labelKey)}
+							</button>
+						{/each}
+					</div>
+				</div>
 			{#if selectedStyle}
 				<div class="style-note">
 					<p id="studio-style-note"><span class="style-note-label">{t('imageStudio.styleLabel', { style: t(selectedStyle.labelKey) })}</span> {t('imageStudio.styleNote', { suffix: `스타일: ${selectedStyle.instruction}` })}</p>
@@ -684,26 +764,58 @@
 					</div>
 				{/each}
 			{/if}
+			</div>
 			<div class="composer-bar">
-				<ProviderModelSelect {models} value={modelId} onSelect={selectModel} modelLabel={t('imageStudio.model')} placeholder={t('imageStudio.selectModel')} id="studio-model" disabled={!imagesAllowed || modelsLoading || busy} />
+				<Field label={t('imageStudio.model')} for="studio-model">
+					<SelectInput id="studio-model" value={modelId === null ? '' : String(modelId)} onchange={selectModel} disabled={!imagesAllowed || !models.length || busy}>
+						<option value="" disabled>{t('imageStudio.selectModel')}</option>
+						{#each modelGroups as group (group.key)}
+							<optgroup label={group.label ?? t('modelPicker.otherProvider')}>
+								{#each group.models as row (row.id)}
+									{@const reason = modelBillingReason(row)}
+									<option value={String(row.id)} disabled={reason !== null}>{reason === null ? row.display_name : t('modelBilling.option', { name: row.display_name, reason })}</option>
+								{/each}
+							</optgroup>
+						{/each}
+					</SelectInput>
+				</Field>
 				<div class="composer-options">
-					<Field label={t('imageStudio.size')} for="studio-size"><SelectInput id="studio-size" bind:value={size} disabled={!imagesAllowed || busy || capabilitiesLoading || sizes.length === 0}>{#each sizes as option (option)}<option value={option}>{option === 'auto' ? t('imageStudio.autoSize') : option.replace('x', ' × ')}</option>{/each}{#if customLimits}<option value="custom">{t('imageStudio.options.custom')}</option>{/if}</SelectInput></Field>
-					<Field label={t('imageStudio.qualityLabel')} for="studio-quality"><SelectInput id="studio-quality" bind:value={quality} disabled={!imagesAllowed || busy || capabilitiesLoading || qualities.length === 0}>{#each qualities as option (option)}<option value={option}>{displayQuality(option)}</option>{/each}</SelectInput></Field>
-					<Field label={t('imageStudio.imageCount')} for="studio-count"><SelectInput id="studio-count" bind:value={count} disabled={!imagesAllowed || busy || capabilitiesLoading || maxCount < 1}>{#each Array.from({ length: maxCount }, (_, index) => index + 1) as option (option)}<option value={String(option)}>{option}</option>{/each}</SelectInput></Field>
+					<Field label={t('imageStudio.size')} for="studio-size"><SelectInput id="studio-size" bind:value={size} disabled={!imagesAllowed || busy || (!sizes.length && !customLimits)}>{#each sizes as option (option)}<option value={option}>{displaySize(option)}</option>{/each}{#if customLimits}<option value="custom">{t('imageStudio.options.custom')}</option>{/if}</SelectInput></Field>
+					<Field label={t('imageStudio.qualityLabel')} for="studio-quality"><SelectInput id="studio-quality" bind:value={quality} disabled={!imagesAllowed || busy || !qualities.length}>{#each qualities as option (option)}<option value={option}>{displayQuality(option)}</option>{/each}</SelectInput></Field>
+					<Field label={t('imageStudio.imageCount')} for="studio-count"><SelectInput id="studio-count" bind:value={count} disabled={!imagesAllowed || busy || !capabilities || maxCount < 1}>{#each Array.from({ length: maxCount }, (_, index) => index + 1) as option (option)}<option value={String(option)}>{option}</option>{/each}</SelectInput></Field>
 				</div>
-				{#if formats.length || backgrounds.length || capabilities?.image_complexities?.length || capabilities?.image_moderation_options?.length || (hasInput && capabilities?.image_input_fidelities?.length) || custom}
-					<fieldset class="advanced-options" disabled={!imagesAllowed || busy || capabilitiesLoading}>
-						<legend class="muted">{t('imageStudio.options.title')}</legend>
-						{#if custom}
-							{@const number = new Intl.NumberFormat(intlLocale())}
-							{@const limits = { multiple: number.format(customLimits!.dimension_multiple), edge: number.format(customLimits!.max_edge), ratio: number.format(customLimits!.max_aspect_ratio), min: number.format(customLimits!.min_pixels), max: number.format(customLimits!.max_pixels) }}
-							{@const help = t('imageStudio.options.sizeHelp', limits)}
-							<div class="custom-size" onfocusout={() => { if (customSize) customSizeChecked = true; }}>
-								<Field label={t('imageStudio.options.custom')} for="studio-custom-size" help={help} error={customSizeChecked && !customSizeValid ? t('imageStudio.options.badSize', { limits: help }) : undefined}>
-									<TextInput id="studio-custom-size" bind:value={customSize} bind:element={customSizeField} placeholder="1024x1024" maxlength={9} ariaInvalid={customSizeChecked && !customSizeValid} />
-								</Field>
-							</div>
-						{/if}
+				{#if custom}
+					{@const number = new Intl.NumberFormat(intlLocale())}
+					{@const limits = { multiple: number.format(customLimits!.dimension_multiple), edge: number.format(customLimits!.max_edge), ratio: number.format(customLimits!.max_aspect_ratio), min: number.format(customLimits!.min_pixels), max: number.format(customLimits!.max_pixels) }}
+					{@const help = t('imageStudio.options.sizeHelp', limits)}
+					<div onfocusout={() => { if (customSize) customSizeChecked = true; }}>
+						<Field label={t('imageStudio.options.custom')} for="studio-custom-size" help={help} error={customSizeChecked && !customSizeValid ? t('imageStudio.options.badSize', { limits: help }) : undefined}>
+							<TextInput id="studio-custom-size" bind:value={customSize} bind:element={customSizeField} placeholder="1024x1024" maxlength={9} disabled={busy || !imagesAllowed} ariaInvalid={customSizeChecked && !customSizeValid} />
+						</Field>
+					</div>
+				{/if}
+				<div class="style-select">
+					<Field label={t('imageStudio.styles')} for="studio-style">
+						<SelectInput id="studio-style" value={styleId ?? ''} disabled={!imagesAllowed || busy} onchange={(event) => { styleId = IMAGE_STUDIO_STYLES.find(({ id }) => id === (event.currentTarget as HTMLSelectElement).value)?.id ?? null; }}>
+							<option value="">{t('imageStudio.options.default')}</option>
+							{#each IMAGE_STUDIO_STYLES as style (style.id)}<option value={style.id}>{t(style.labelKey)}</option>{/each}
+						</SelectInput>
+					</Field>
+				</div>
+				<div class="composer-actions">
+					<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape dismisses the native disclosure) -->
+					<details class="advanced" bind:this={advanced}
+						onfocusout={(event) => { if (event.relatedTarget instanceof Node && !advanced?.contains(event.relatedTarget) && advanced) advanced.open = false; }}
+						onkeydown={(event) => {
+							if (event.key !== 'Escape' || !advanced?.open) return;
+							event.stopPropagation();
+							advanced.open = false;
+							advanced.querySelector('summary')?.focus();
+						}}>
+						<summary>{t('imageStudio.options.title')}</summary>
+						<div class="advanced-popover">
+						<fieldset class="advanced-options" disabled={!imagesAllowed || busy || !capabilities}>
+							<legend class="sr-only">{t('imageStudio.options.title')}</legend>
 						{#if capabilities?.image_complexities?.length}
 							<Field label={t('imageStudio.options.complexity')} for="studio-complexity"><SelectInput id="studio-complexity" bind:value={complexity}><option value="">{t('imageStudio.options.default')}</option>{#each capabilities.image_complexities as value (value)}<option {value}>{displayQuality(value)}</option>{/each}</SelectInput></Field>
 						{/if}
@@ -737,55 +849,45 @@
 							</Field>
 							{#if gifBudgetExceeded}<p class="custom-size muted" role="status">{t('imageStudio.options.gifBudget')}</p>{/if}
 						{/if}
-					</fieldset>
-				{/if}
-				{#if estimate}<p class="muted">{t('imageStudio.options.estimate', { tokens: estimate.tokens, cost: currency.format(estimate.usd) })}</p>{/if}
-				<div class="composer-actions">
 					<Button variant="secondary" onclick={() => assetsAllowed && fileInput?.click()} disabled={busy || !assetsAllowed || (maxInputs > 1 ? inputs.length >= maxInputs : inputs.length > 1)}>{hasInput && maxInputs === 1 ? t('imageStudio.replaceImage') : t('imageStudio.attachImage')}</Button>
 					<input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple={maxInputs > 1} class="sr-only" tabindex="-1" aria-label={t('imageStudio.inputImage')} onchange={(event) => selectFile(event)} disabled={busy || !assetsAllowed || (maxInputs > 1 ? inputs.length >= maxInputs : inputs.length > 1)} />
 					{#if canMask}<Button variant="secondary" disabled={busy || !assetsAllowed} onclick={() => { pickingOverlay = 'mask'; overlayInput?.click(); }}>{t('imageStudio.advanced.mask')}</Button>{/if}
 					{#if canMarkup}<Button variant="secondary" disabled={busy || !assetsAllowed} onclick={() => { pickingOverlay = 'markup'; overlayInput?.click(); }}>{t('imageStudio.advanced.markup')}</Button>{/if}
 					{#if canMask || canMarkup}<input bind:this={overlayInput} type="file" accept="image/png" hidden aria-label={t('imageStudio.advanced.overlayFile')} onchange={(event) => selectFile(event, pickingOverlay)} disabled={busy || !assetsAllowed} />{/if}
+						</fieldset>
+						<p class="muted">{t('imageStudio.attachmentHelp')}</p>
+						{#if canMask || canMarkup}<p class="muted">{t('imageStudio.advanced.overlayHelp')}</p>{/if}
+						</div>
+					</details>
+					<label class="share-choice" title={t('imageStudio.gallery.shareHelp')}><input type="checkbox" bind:checked={shareOnComplete} disabled={!imagesAllowed || busy || $personalWorkspace} aria-describedby={`${uid}-share-help`} />{t('imageStudio.gallery.share')}</label>
+					<span id={`${uid}-share-help`} class="sr-only">{t('imageStudio.gallery.shareHelp')}</span>
 					<Button type="submit" variant="primary" size="lg" class="composer-submit" disabled={!canSubmit || gifBudgetExceeded}>{#if submitting}<LoadingState variant="control" label={t('imageStudio.submitting')} />{:else}{t('imageStudio.createImage')}{/if}</Button>
 				</div>
-				{#if canMask || canMarkup}<p class="muted">{t('imageStudio.advanced.overlayHelp')}</p>{/if}
-				{#if attachmentConflict}<Alert tone="warning">{t('imageStudio.advanced.attachmentConflict')}</Alert>{/if}
-			</div>
-			<div class="composer-status">
 				{#if !scope}<p role="status" class="muted">{t('imageStudio.signInHelp')}</p>
 				{:else if imagesAllowed}
-					{#if modelsLoading || capabilitiesLoading || (!modelsLoaded && !modelsError)}<LoadingState variant="inline" label={t('imageStudio.checkingOptions')} />
-					{:else if modelsError}<p class="muted">{t('imageStudio.modelsRequired')}</p>
+					{#if (modelsLoading || capabilitiesLoading || (!modelsLoaded && !modelsError)) && !capabilities}
+						<div class="option-skeleton" aria-hidden="true"></div>
+						<p class="sr-only" role="status">{t('imageStudio.checkingOptions')}</p>
+					{:else if modelsError && !models.length}<p class="muted">{t('imageStudio.modelsRequired')}</p>
 					{:else if models.length === 0}<Alert tone="warning" title={t('imageStudio.noModelsTitle')}>{t('imageStudio.noModels')}</Alert>
 					{:else if readiness}<Alert tone="warning" title={t('imageStudio.notReady')}>{readiness}</Alert>
-					{:else if capabilitiesError}<Alert tone="danger" title={t('imageStudio.optionsLoadFailed')}>{capabilitiesError} <Button variant="subtle" disabled={!imagesAllowed} onclick={() => imagesAllowed && chosenModel && scope && loadCapabilities(chosenModel, scope, ++capabilityRequest)}>{t('imageStudio.retry')}</Button></Alert>
+					{:else if capabilitiesError}<Alert tone="danger" title={t('imageStudio.optionsLoadFailed')}>{capabilitiesError} <Button variant="subtle" disabled={!imagesAllowed} onclick={() => imagesAllowed && chosenModel && scope && loadCapabilities(chosenModel, scope, ++capabilityRequest, true)}>{t('imageStudio.retry')}</Button></Alert>
 					{:else if !variantReady}<Alert tone="warning">{t('imageStudio.variantUnavailable')}</Alert>
-					{:else if !$personalWorkspace}<p role="status" class="muted">{t('imageStudio.ready')}</p>{/if}
+					{:else if !$personalWorkspace}<p role="status" class="sr-only">{t('imageStudio.ready')}</p>{/if}
 				{/if}
+			{#if estimate}<p class="muted">{t('imageStudio.options.estimate', { tokens: estimate.tokens, cost: currency.format(estimate.usd) })}</p>{/if}
+			{#if attachmentConflict}<Alert tone="warning">{t('imageStudio.advanced.attachmentConflict')}</Alert>{/if}
 			</div>
 		</form>
 
-		<section class="styles" aria-labelledby="studio-styles-title">
-			<div class="section-head">
-				<h2 id="studio-styles-title">{t('imageStudio.styles')}</h2>
-				<p class="muted">{t('imageStudio.stylesHelp')}</p>
-			</div>
-			<div class="style-grid">
-				{#each IMAGE_STUDIO_STYLES as style (style.id)}
-					<button type="button" class="style-card" class:style-selected={styleId === style.id} aria-pressed={styleId === style.id} disabled={!imagesAllowed || busy} onclick={() => { if (imagesAllowed) styleId = styleId === style.id ? null : style.id; }}>
-						<img src={style.image} alt="" loading="lazy" decoding="async" />
-						<span>{t(style.labelKey)}</span>
-					</button>
-				{/each}
-			</div>
-		</section>
-
-		{#if imagesAllowed && (selectedRunId || runIds.length)}
+		{#if imagesAllowed && (submitting || selectedRunId || runIds.length)}
 			<section class="results" aria-labelledby="studio-results-title">
 				<div class="result-head">
 					<h2 id="studio-results-title">{t('imageStudio.jobResults')}</h2>
 					{#if currentRun}<span role="status" class="run-status">{displayStatus(currentRun.status)}</span>{/if}
 				</div>
+				{#if runContext?.model || currentRun?.model_name}<p class="muted">{t('imageStudio.model')}: {runContext?.model || currentRun?.model_name}</p>{/if}
+				{#if submitting}<LoadingState variant="inline" label={t('imageStudio.submitting')} />{/if}
 				{#if selectedRunId}
 					{#if loadingRun && !currentRun}<LoadingState label={t('imageStudio.checkingJob')} />{/if}
 					{#if currentRun && !currentRun.terminal}
@@ -811,7 +913,7 @@
 							{/if}
 						{/if}
 						{#if currentRun.output_assets?.length}
-							<div class="gallery">
+							<div class="result-grid">
 								{#each currentRun.output_assets as asset (asset.asset_id)}
 									<figure>
 										<div class="image-frame">
@@ -834,71 +936,89 @@
 				{/if}
 			</section>
 		{/if}
+		{#if imagesAllowed && scope}
+			{#key storageKey}<ImageGallery {scope} canShare={!$personalWorkspace} revision={galleryRevision} {displayQuality} />{/key}
+		{/if}
 	</div>
 </PageShell>
 
 <style>
-	.studio { display: grid; gap: 2rem; width: 100%; min-width: 0; }
-	.studio-header { display: grid; justify-items: center; gap: 0.5rem; text-align: center; padding-top: 1.5rem; }
-	.studio-mark { width: 2.5rem; height: 2.5rem; color: var(--color-ink-1); }
-	.studio-header h1 { font-size: 1.25rem; font-weight: 600; line-height: 1.75rem; color: var(--color-ink-0); }
-	.studio-header .muted { max-width: 36rem; }
+	.studio { display: grid; gap: 1.125rem; width: 100%; min-width: 0; container-type: inline-size; }
+	.studio-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .125rem .625rem; }
+	.studio-header h1 { margin: 0; font-size: 1.5rem; font-weight: 650; line-height: 1.25; color: var(--color-ink-0); }
+	.studio-header p { grid-column: 1 / -1; }
 	.muted { margin: 0; color: var(--color-ink-2); font-size: 0.8125rem; line-height: 1.5; }
 
-	.composer { display: grid; gap: 1rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-popover); min-width: 0; }
-	.composer :global(.composer-prompt) { min-height: 7.5rem; font-size: 0.875rem; line-height: 1.6; padding: 0.875rem 1rem; resize: vertical; }
+	.composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; align-items: start; padding: .875rem; border: 1px solid var(--color-line); border-radius: var(--radius-xl); background: var(--color-surface-raised); min-width: 0; }
+	.composer :global(.composer-prompt) { display: block; min-height: 6rem; font-size: .875rem; line-height: 1.55; padding: .625rem .75rem; resize: vertical; }
+	.prompt-column, .composer-bar { min-width: 0; display: grid; gap: .5rem; align-content: start; }
+	.field-label { color: var(--color-ink-1); font-size: .8125rem; font-weight: 600; }
 	.style-note, .attachment { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-base); }
 	.style-note p { flex: 1; margin: 0; font-size: 0.8125rem; line-height: 1.5; color: var(--color-ink-1); min-width: 0; }
 	.style-note-label { font-weight: 600; color: var(--color-warm-text); margin-right: 0.375rem; }
 	.attachment img { width: 4.5rem; height: 4.5rem; flex: none; object-fit: cover; border-radius: var(--radius-md); background: var(--color-surface-sunken); }
 	.attachment-meta { display: grid; gap: 0.125rem; flex: 1; min-width: 0; }
 	.attachment-name { margin: 0; font-size: 0.8125rem; font-weight: 500; color: var(--color-ink-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.attachment-hint { padding-inline: 0.25rem; }
-	.composer-bar { display: grid; gap: 0.875rem; padding-top: 1rem; border-top: 1px solid var(--color-line); }
-	/* Size, quality and count keep a readable minimum width and wrap as needed. */
-	.composer-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(9rem, calc((100% - 1.5rem) / 3))), 1fr)); gap: 0.75rem; min-width: 0; }
-	.advanced-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0.75rem; min-width: 0; margin: 0; padding: 0; border: 0; }
-	.advanced-options legend { padding: 0 0 0.5rem; font-weight: 600; }
+	.composer-bar { position: relative; padding-top: .75rem; border-top: 1px solid var(--color-line); }
+	.composer-options { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: .5rem; }
+	.composer-options :global(select) { padding-inline: .375rem; }
+	.example-row, .style-presets { min-width: 0; display: flex; align-items: center; gap: .375rem; }
+	.example-row > span, .style-presets > span { flex: none; }
+	.example-chips, .style-chips { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .375rem; }
+	.style-select { display: none; }
+	.preset, summary { min-height: 2.75rem; padding: .25rem .5rem; border-radius: var(--radius-md); border: 1px solid var(--color-line); color: var(--color-ink-1); background: var(--color-surface-base); cursor: pointer; font-size: .8125rem; }
+	.preset { display: inline-flex; align-items: center; gap: .375rem; }
+	.preset img { flex: none; width: 1rem; height: 1rem; border-radius: var(--radius-sm); object-fit: cover; }
+	.preset:hover:not(:disabled), summary:hover { border-color: var(--color-line-2); color: var(--color-ink-0); }
+	.preset:focus-visible, summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+	.preset[aria-pressed='true'] { border-color: var(--color-action-warm); color: var(--color-warm-text); }
+	.preset:disabled { cursor: not-allowed; opacity: .55; }
+	.advanced-popover { position: absolute; z-index: var(--z-popover); inset-inline: 0; margin-top: .375rem; max-height: min(55dvh, 24rem); overflow: auto; overscroll-behavior: contain; padding: .75rem; border: 1px solid var(--color-line-2); border-radius: var(--radius-lg); box-shadow: var(--shadow-popover); background: var(--color-surface-raised); }
+	summary { align-content: center; }
+	.advanced-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .5rem; min-width: 0; margin: 0 0 .5rem; padding: 0; border: 0; }
 	.custom-size { grid-column: 1 / -1; }
 	.composer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-	.composer :global(.composer-submit) { width: 100%; }
-
-	.styles, .results { display: grid; gap: 1rem; min-width: 0; }
-	.section-head { display: grid; gap: 0.25rem; }
-	.styles h2, .results h2 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--color-ink-0); }
-	.style-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
-	.style-card { display: grid; gap: 0.5rem; padding: 0; border: 0; background: transparent; color: var(--color-ink-1); font: inherit; font-size: 0.8125rem; font-weight: 500; text-align: left; cursor: pointer; min-width: 0; }
-	.style-card img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface-sunken); transition: border-color var(--motion-duration-fast) var(--motion-ease-standard), box-shadow var(--motion-duration-fast) var(--motion-ease-standard); }
-	.style-card:hover:not(:disabled) { color: var(--color-ink-0); }
-	.style-card:hover:not(:disabled) img { border-color: var(--color-line-2); }
-	.style-card:focus-visible { outline: none; }
-	.style-card:focus-visible img { box-shadow: var(--focus-ring); }
-	.style-selected { color: var(--color-ink-0); font-weight: 600; }
-	.style-selected img { border-color: var(--color-action-warm); box-shadow: 0 0 0 3px var(--warm-ring); }
-	.style-card:disabled { opacity: 0.55; cursor: not-allowed; }
+	.composer :global(.composer-submit) { flex: auto; }
+	.share-choice { display: flex; align-items: center; gap: .375rem; min-height: 2.75rem; font-size: .8125rem; color: var(--color-ink-1); cursor: pointer; }
+	.share-choice input { accent-color: var(--color-action-warm); }
+	.option-skeleton { width: 60%; height: .75rem; border-radius: var(--radius-sm); background: var(--color-surface-sunken); }
+	.results { display: grid; gap: .75rem; min-width: 0; }
+	.results h2 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--color-ink-0); }
 
 	.result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 	.run-status { font-size: 0.75rem; font-weight: 500; color: var(--color-ink-1); }
 	.run-progress { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
-	.developing { width: 100%; max-width: 36rem; margin-inline: auto; display: grid; place-items: stretch; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-xl); }
+	.developing { width: 100%; max-width: 18rem; max-height: 13rem; display: grid; place-items: stretch; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-xl); }
 	.developing-status { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: stretch; gap: 0.5rem; text-align: center; }
-	.gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
-	.gallery figure { margin: 0; min-width: 0; border: 1px solid var(--color-line); border-radius: var(--radius-xl); overflow: hidden; background: var(--color-surface-raised); }
-	.image-frame { min-height: 16rem; display: grid; place-items: center; color: var(--color-ink-2); background: var(--color-surface-sunken); font-size: 0.8125rem; }
-	.image-frame img { display: block; width: 100%; height: auto; max-height: 44rem; object-fit: contain; }
+	.result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
+	.result-grid figure { margin: 0; min-width: 0; border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface-raised); }
+	.image-frame { min-height: 8rem; display: grid; place-items: center; color: var(--color-ink-2); background: var(--color-surface-sunken); font-size: .8125rem; }
+	.image-frame img { display: block; width: 100%; height: auto; max-height: 17rem; object-fit: contain; }
 	figcaption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem 1rem; font-size: 0.8125rem; color: var(--color-ink-1); }
 	.history-block { display: grid; gap: 0.5rem; padding-top: 1rem; border-top: 1px solid var(--color-line); }
 	.history-block h3 { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--color-ink-1); }
 	.history { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
-	@media (min-width: 768px) {
-		.studio { gap: 2.5rem; }
-		.composer { padding: 1.25rem; }
-		.composer :global(.composer-submit) { width: auto; margin-left: auto; }
-		.style-grid { gap: 1rem; }
+	@media (max-width: 639.98px) {
+		.studio { gap: .875rem; }
+		.composer { padding: .75rem; }
+		.prompt-column, .composer-bar { gap: .375rem; }
+		.composer :global(.composer-prompt) { min-height: 5.5rem; }
+		.example-chips, .style-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: .25rem; }
+		.preset { flex: none; white-space: nowrap; }
 	}
-	@media (min-width: 1024px) {
-		.studio-header { padding-top: 2.5rem; }
-		.style-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+	@container (min-width: 21rem) {
+		.composer-options { grid-template-columns: minmax(8rem, 1.3fr) minmax(5rem, 1fr) minmax(4rem, .65fr); }
+	}
+	@media (min-width: 768px) {
+		.composer :global(.composer-submit) { flex: none; margin-inline-start: auto; }
+		.preset, summary { min-height: 1.875rem; }
+		@media (pointer: coarse) { .preset, summary { min-height: 2.75rem; } }
+	}
+	@container (min-width: 44rem) {
+		.composer { grid-template-columns: minmax(0, 1.45fr) minmax(20rem, 1fr); }
+		.composer-bar { padding-top: 0; padding-inline-start: .875rem; border-top: 0; border-inline-start: 1px solid var(--color-line); }
+		.composer :global(.composer-prompt) { min-height: 7.25rem; }
+		.style-select { display: block; }
 	}
 </style>

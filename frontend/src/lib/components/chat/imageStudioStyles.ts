@@ -5,7 +5,7 @@ export interface ImageStudioStyle {
 	labelKey: `imageStudio.style.${'photo' | 'cinematic' | 'watercolor' | 'illustration' | 'threeDimensional' | 'pixelArt'}`;
 	/** Locally hosted original thumbnail. */
 	image: string;
-	/** Korean text appended verbatim to the prompt, regardless of UI locale; no separate style flag. */
+	/** Korean text appended verbatim regardless of UI locale; the style ID is only gallery metadata. */
 	instruction: string;
 }
 
