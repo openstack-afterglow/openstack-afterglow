@@ -28,6 +28,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import HubArtifactsPanel from '$lib/components/palimpsest/HubArtifactsPanel.svelte';
+  import HubBuildRunPanel from '$lib/components/palimpsest/HubBuildRunPanel.svelte';
   import PalimpsestLocalGuide from '$lib/components/palimpsest/PalimpsestLocalGuide.svelte';
   import AssetSearchPanel from '$lib/components/palimpsest/AssetSearchPanel.svelte';
   import { t as assetText } from '$lib/i18n/ns/palimpsest-assets';
@@ -39,6 +40,7 @@
   import type { PackageVersion } from '$lib/api/palimpsestPackages';
   import { t as commonText } from '$lib/i18n/ns/common';
   import { t as hubText } from '$lib/i18n/ns/palimpsest-hub';
+  import { t as runText } from '$lib/i18n/ns/palimpsest-hub-run';
 
   const selectedIdentity = derived([auth, authReady, projectSwitching, logoutInProgress], ([$auth, ready, switching, loggingOut]): PackageIdentity | null =>
     ready && !switching && !loggingOut && $auth.token && $auth.projectId && $auth.userId
@@ -229,9 +231,12 @@
 <PageShell>
   <PageHeader breadcrumb="Palimpsest" title={assetText('heading')} subtitle={assetText('description')} />
   <div class="space-y-4">
-    <Tabs id="palimpsest-workspace-tabs" value={workspace} ariaLabel={t('workspace.label')} items={[{ value: 'assets', label: assetText('heading'), panelId: 'palimpsest-assets' }, { value: 'hub', label: t('workspace.hub'), panelId: 'palimpsest-hub' }, { value: 'packages', label: t('workspace.packages'), panelId: 'palimpsest-native' }, { value: 'local', label: t('workspace.local'), panelId: 'palimpsest-local' }]} onchange={changeWorkspace} />
+    <Tabs id="palimpsest-workspace-tabs" value={workspace} ariaLabel={t('workspace.label')} items={[{ value: 'assets', label: assetText('heading'), panelId: 'palimpsest-assets' }, { value: 'hub', label: t('workspace.hub'), panelId: 'palimpsest-hub' }, { value: 'build-run', label: runText('heading'), panelId: 'palimpsest-build-run' }, { value: 'packages', label: t('workspace.packages'), panelId: 'palimpsest-native' }, { value: 'local', label: t('workspace.local'), panelId: 'palimpsest-local' }]} onchange={changeWorkspace} />
       <div id="palimpsest-assets" role="tabpanel" aria-labelledby="palimpsest-workspace-tabs-assets" tabindex="0" hidden={workspace !== 'assets'} inert={workspace !== 'assets'}>
         <AssetSearchPanel identity={assetIdentity} onGuide={() => changeWorkspace('local')} />
+      </div>
+      <div id="palimpsest-build-run" role="tabpanel" aria-labelledby="palimpsest-workspace-tabs-build-run" tabindex="0" hidden={workspace !== 'build-run'} inert={workspace !== 'build-run'}>
+        <HubBuildRunPanel active={workspace === 'build-run'} />
       </div>
     {#if workspace === 'hub'}
       <div id="palimpsest-hub" role="tabpanel" aria-labelledby="palimpsest-workspace-tabs-hub" tabindex="0">

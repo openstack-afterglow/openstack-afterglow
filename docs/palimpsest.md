@@ -244,6 +244,53 @@ Artifact와 build/export의 UTC 시각은 브라우저 시간대와 선택 언�
 
 현재 JWT·user·project와 permission snapshot/Hub capability가 모두 유효해야 액션을 사용한다. 갱신·권한 조회 pending/error에서는 이전 데이터와 액션을 가리고, token/filter/ABA 전환의 늦은 응답은 버린다.64MiB 이하는 인증된 stream·길이·SHA-256 검증 후 저장하며 손상/크기 초과/미지원 브라우저/권한 변화에는 저장하지 않는다. 더 큰 파일의 CLI 경로는 아래 로컬 가이드의 원본 user/project 검증을 먼저 통과해야 한다.
 
+### Build & Run: Hub 이미지 빌드와 VM 실행
+
+`/palimpsest/packages`의 **빌드 및 실행 (Build & Run)** 탭은 독립 Hub의 이미지 잡과 인스턴스를 사용한다. 관리자 `/admin/libraries`의 Manila squashfs 스튜디오나 네이티브 패키지 탭을 대체하지 않는다. 현재 Afterglow 브라우저 JWT의 사용자·프로젝트와 Hub `/me`의 현재 capability를 확인한다. 실제 제출·가시성·제어 권한은 Hub가 다시 판정한다. 목록 읽기 권한으로 VM을 제어할 수 없고, 프로젝트 쓰기 권한으로 다른 일반 회원의 VM을 제어할 수 없다. Start server와 dev 위임 갱신은 생성자만 할 수 있다. 프로젝트·사용자 전환 시 이전 scope의 폼·영수증을 비우고 늦은 응답은 적용하지 않는다.
+
+이 작업 공간은 Palimpsest Hub **0.3.43 이상**이 필요하다.
+
+#### 브라우저 API 범위
+
+아래 경로 앞에 `/api/v1/palimpsest/hub`를 붙인다. BFF는 같은 메서드와 경로를 Hub `/v1`에 전달한다. 이 표는 **새로 추가한 정확한 allowlist**다. 경로 매개변수는 하이픈이 있는 canonical UUID이며, 추가 경로 조각이나 목록에 없는 메서드는 기존 `403 ACTION_DENIED`로 거부한다.
+
+| 메서드 | 상대 경로 | Afterglow 요청 본문 상한 |
+| --- | --- | --- |
+| GET | `/instance-options` | — |
+| POST | `/registry-imports` | 8 KiB |
+| POST | `/dockerfile-builds` | 2 MiB |
+| POST | `/git-builds` | 64 KiB |
+| GET | `/image-jobs`, `/image-jobs/{job_id}` | — |
+| POST | `/instances` | 256 KiB |
+| GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` | — |
+| POST | `/instances/{instance_id}/advance` | 1 KiB |
+| POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` | 0 바이트 |
+| DELETE | `/instances/{instance_id}` | 0 바이트 |
+
+상한은 전체 요청 본문에 적용한다. 초과 요청은 Hub에 전달하기 전에 `413`으로 거부한다. 256 KiB는 Afterglow의 전송 상한이며 Hub의 인스턴스 필드 검사와 별개다. `/image-jobs`, `/instance-options` 및 허용된 `/instances` 계열 응답(액션·연결 정보 포함)은 `Cache-Control: private, no-store`다. 기존 legacy 루트 및 export-ticket, 네이티브 `ppk_v1_…` allowlist, 브라우저에서 받은 raw `X-Auth-Token` 거부 동작은 유지한다. `/build-contexts`, `/published-images` 계열 및 guest callback은 새 범위에 없다.
+
+#### 빌드 소스와 진행 상태
+
+- **Docker Hub 가져오기**: 이미지 `reference`와 이름, OS family/version, 가시성(`private`, `internal`, `public`)을 지정한다. 기본 가시성은 `internal`이다. Hub free 등급의 `private` 이미지는 사용자당 2개로 제한되어 초과 시 잡이 `image_count_limit`로 실패하며, 프로젝트 `internal` 한도는 별도다. Docker Hub를 포함한 registry 호스트와 허용 저장소 목록(`palimpsest_image_source_policy`, 정확한 저장소 단위)은 **Hub 운영자**가 설정한다. Afterglow가 목록을 넓히거나 registry 자격 증명을 받지 않는다.
+- **Dockerfile 빌드**: Dockerfile 본문, 이름, OS family/version, 가시성을 지정한다. `target`, `build_args`, 이미 등록된 `context_digest`는 선택 사항이다. 브라우저에서 tar 등 **빌드 컨텍스트를 업로드하지 않는다**. `COPY`/`ADD`로 로컬 소스 파일을 가져오려면 Git 빌드나 기존 컨텍스트가 필요하다.
+- **Git 빌드**: 운영자가 허용한 HTTPS 저장소 URL과 전체 40자리 hex 커밋 `revision`, 이름, OS family/version, 가시성을 지정한다. checkout 내부 `dockerfile_path`(기본 `Dockerfile`)와 `context_subdir`(기본 `.`)를 고를 수 있다. URL에 자격 증명을 넣지 않으며 private Git credential은 받지 않는다. OS 항목은 이미지에 대한 선언이며 감지 결과가 아니다.
+
+제출 전에 UUID `request_id`를 생성한다. 응답이 불확실하면 먼저 읽기 요청으로 상태를 확인하고, 변경하지 않은 동일 제출을 명시적으로 다시 보낼 때만 같은 UUID를 사용한다. 접수 영수증을 확인하면 그 제출은 끝난다. 성공한 잡은 `complete` 상태와 순서가 정해진 `output_digests`를 제공한다. `published_image_id`는 Hub가 제공할 때만 표시한다. `error` 또는 진행 상황은 Hub가 제공한 필드만 텍스트로 표시한다. **로그는 상태·결과 projection뿐이며**, 빌드 worker나 guest의 실시간 로그 스트림은 없다.
+
+#### 실행과 VM 두 단계 시작
+
+실행 폼은 `/instance-options`가 반환한 부트 이미지·flavor·네트워크·선택 SSH 키를 사용한다. 이름과 부트/쓰기 용량을 지정해 `dev` 또는 `service` VM intent를 제출한다. 기본 수명 주기는 `dev`다. 부트 기본값은 선택 이미지 최소 디스크와 쓰기 용량을 고려한다. 쓰기 기본값은 8 GiB이며 쓰기 용량은 부트 용량보다 작아야 한다. 완료 잡을 선택하면 해당 `image_job_id`와 **정확한 순서의** `output_digests`를 `layer_digests`로 제출한다. 직접 입력하는 경우에도 digest 순서를 보존하고 Hub의 소스·가시성·런타임 검사를 거친다. 게시 이미지가 보인다는 사실만으로 실행할 수 없다.
+
+1. `POST /instances`는 intent를 받아 전용 부트 볼륨을 준비한다. `202`는 VM이 시작됐거나 준비됐다는 뜻이 아니다.
+2. `GET /instances/{instance_id}`로 진행을 확인한다. `booting`, `provider_phase=volume_ready`, `server_create_attempted=false`, 원래 부트 볼륨 ID가 확인된 경우에만 생성자가 **서버 시작**을 선택한다. `advance`에 `operation: "create-server"`, 최초 생성 `request_id`, `boot_volume_id`를 보낸다. 자동으로 시작하지 않는다.
+
+인스턴스의 상태·phase·서버/볼륨 ID와 현재 권한에 따라 중지, dev 재개, 위임 갱신, 삭제, 부트 볼륨 제거, 연결 정보가 제공된다. Hub의 목록은 생성자 ID를 반환하지 않으므로 위임 갱신 버튼은 현재 연결에서 생성 영수증을 확인한 dev VM에만 표시한다. 부트 볼륨 제거는 `delete_volume_ready`에서 같은 두 ID와 `operation: "delete-volume"`을 사용하는 별도 명시 액션이다. 최초 실행 결과와 마지막 dev 재개 결과는 별개다. 연결 정보는 SSH 사용자나 신뢰할 수 있는 host key를 제공하지 않는다.
+
+진행 중인 잡·VM은 약 10초 간격부터 읽기로 관측하고, 일정 시간 진전이 없으면 자동 관측을 멈춘다. 수동 새로고침과 개별 ID 조회를 사용할 수 있다. 제한된 최신순 목록에서 ID가 사라져도 삭제로 보지 않는다. Instance admission의 `409`와 `Retry-After: 10`은 미적용이다. mutation의 `503`과 `Retry-After: 1`, timeout 또는 응답 유실은 결과 불명으로 처리한다. 지정 시간 이후 읽기로 확인하며, 단순 `409`를 미적용으로 단정하거나 lifecycle 요청을 자동 재전송하지 않는다.
+결과 불명 액션은 지정된 대기 시간이 지난 뒤 인스턴스 단건 조회가 성공하면 잠금을 푼다. 조회로 적용을 확인할 수 없으면 결과 불명 안내를 유지한다.
+
+상위 계약: Palimpsest `origin/dev:docs/afterglow-api-contract.md`의 [Hub consumer API contract](https://github.com/openstack-afterglow/palimpsest/blob/93665c1ef1bbad99bb368def740c8d1d2df71b3a/docs/afterglow-api-contract.md). 상위 계약의 전체 `/v1` 표면이 Afterglow 브라우저에 열린다는 뜻은 아니다.
+
 
 ### 저장 배치
 
@@ -260,8 +307,8 @@ Afterglow는 인증된 BFF로 바이트를 스트리밍한다. Afterglow 백엔�
 
 ### 엔드포인트
 
-아래 `/hub/...`는 Afterglow `/api/v1/palimpsest` 아래의 legacy JWT Hub 경로다.
-프로젝트 패키지의 browser API와 native key allowlist는 별도이며 이 레이어 API 전체를 key에 개방하지 않는다.
+아래 `/hub/...`는 Afterglow `/api/v1/palimpsest` 아래의 **기존** legacy JWT Hub 경로다.
+위 Build & Run 브라우저 allowlist, 프로젝트 패키지 browser API, native key allowlist는 각각 별도이며 이 레이어 API 전체를 key에 개방하지 않는다.
 
 
 | 메서드·경로 | 하는 일 |

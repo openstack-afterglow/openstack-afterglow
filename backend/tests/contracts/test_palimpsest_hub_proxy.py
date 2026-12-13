@@ -12,6 +12,7 @@ import pytest
 from fastapi import HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 
+from app.api.palimpsest.hub import proxy_palimpsest_hub
 from app.config import get_settings
 from app.main import app
 from app.services.service_proxy import proxy
@@ -19,6 +20,7 @@ from app.services.service_proxy import proxy
 BASE = "/api/v1/palimpsest/hub"
 SESSION = "44444444444444448444444444444444"
 DIGEST = "sha256:" + "a" * 64
+RESOURCE_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 
 @pytest.fixture
@@ -91,6 +93,219 @@ def _use_transport(monkeypatch, transport):
 
 def _unexpected_catalog(*_args):
     pytest.fail("Denied request must not reach catalog discovery")
+
+
+@pytest.fixture
+def browser_hub(monkeypatch, validated_identity, current_access):
+    monkeypatch.setattr(get_settings(), "service_palimpsest_enabled", True)
+
+    async def identity(request, **kwargs):
+        assert kwargs["authorization"] == "Bearer browser-jwt"
+        assert kwargs["x_project_id"] == validated_identity["project_id"]
+        request.state.token_info = validated_identity
+        return validated_identity
+
+    monkeypatch.setattr("app.api.palimpsest.hub.resolve_token_info", identity)
+    return {"Authorization": "Bearer browser-jwt", "X-Project-Id": validated_identity["project_id"]}
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/image-jobs?limit=19"),
+        ("GET", f"/image-jobs/{RESOURCE_ID}"),
+        ("POST", "/registry-imports"),
+        ("POST", "/dockerfile-builds"),
+        ("POST", "/git-builds"),
+        ("GET", "/instance-options"),
+        ("POST", "/instances"),
+        ("GET", "/instances?limit=30"),
+        ("GET", f"/instances/{RESOURCE_ID.upper()}"),
+        ("POST", f"/instances/{RESOURCE_ID}/advance"),
+        ("POST", f"/instances/{RESOURCE_ID}/stop"),
+        ("POST", f"/instances/{RESOURCE_ID}/resume"),
+        ("POST", f"/instances/{RESOURCE_ID}/lifecycle/renew"),
+        ("GET", f"/instances/{RESOURCE_ID}/connection"),
+        ("DELETE", f"/instances/{RESOURCE_ID}"),
+        ("GET", "/"),
+        ("PATCH", f"/uploads/{SESSION}"),
+    ],
+)
+async def test_browser_hub_proxies_exact_consumer_routes(api_client, monkeypatch, browser_hub, method, path):
+    has_body = method in {"POST", "PATCH"} and not path.endswith(("/stop", "/resume", "/renew"))
+    body = b'{"data":"opaque"}' if has_body else b""
+    upstream_status = 409 if path.endswith("/advance") else 200
+
+    def upstream(outgoing):
+        assert outgoing.method == method
+        assert outgoing.url.raw_path == f"/v1{path}".encode()
+        assert outgoing.headers["x-auth-token"] == "caller-token"
+        assert outgoing.headers["x-project-id"] == "caller-project"
+        assert "authorization" not in outgoing.headers
+        assert outgoing.content == body
+        return httpx.Response(
+            upstream_status,
+            headers={"cache-control": "public, max-age=60", "retry-after": "10"},
+            stream=_UnreadStream(b'{"native":true}'),
+        )
+
+    client = _use_transport(monkeypatch, httpx.MockTransport(upstream))
+    response = await api_client.request(method, BASE + path, headers=browser_hub, content=body)
+    assert response.status_code == upstream_status
+    assert response.json() == {"native": True}
+    assert response.headers["retry-after"] == "10"
+    if path.startswith(("/instances", "/instance-options", "/image-jobs")):
+        assert response.headers["cache-control"] == "private, no-store"
+    assert client.is_closed
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/registry-imports"),
+        ("GET", "/git-builds"),
+        ("PUT", "/dockerfile-builds"),
+        ("POST", "/dockerfile-builds/"),
+        ("POST", "/build-contexts"),
+        ("GET", "/image-worker/jobs"),
+        ("POST", "/instance-bootstrap/report"),
+        ("POST", "/image-jobs"),
+        ("GET", "/image-jobs/not-a-uuid"),
+        ("GET", f"/image-jobs/{SESSION}"),
+        ("GET", f"/image-jobs/{RESOURCE_ID}/extra"),
+        ("GET", "/published-images?limit=7"),
+        ("GET", f"/published-images/{RESOURCE_ID}"),
+        ("POST", "/published-images"),
+        ("GET", "/published-images/quota"),
+        ("PUT", f"/published-images/blobs/{DIGEST}"),
+        ("GET", f"/published-images/{RESOURCE_ID}/blobs/{DIGEST}"),
+        ("POST", "/instance-options"),
+        ("HEAD", "/instances"),
+        ("DELETE", "/instances"),
+        ("DELETE", "/instances/no-id"),
+        ("PATCH", f"/instances/{RESOURCE_ID}"),
+        ("POST", f"/instances/{RESOURCE_ID}/connection"),
+        ("GET", f"/instances/{RESOURCE_ID}/advance"),
+        ("POST", f"/instances/{RESOURCE_ID}/lifecycle/renew/extra"),
+        ("POST", f"/instances/{RESOURCE_ID}/lifecycle//renew"),
+        ("OPTIONS", "/image-jobs"),
+        ("GET", f"/image-jobs%2F{RESOURCE_ID}"),
+        ("GET", f"/instances/{RESOURCE_ID}%2fconnection"),
+        ("GET", f"/instances/%2E%2E/{RESOURCE_ID}"),
+        ("POST", f"/instances/{RESOURCE_ID}/lifecycle/%2e/renew"),
+        ("GET", f"/image-jobs/{RESOURCE_ID}%0A"),
+        ("GET", f"/image-jobs/{RESOURCE_ID}/./extra"),
+        ("GET", f"/image-jobs/{RESOURCE_ID}/extra/../extra"),
+    ],
+)
+async def test_browser_hub_denies_other_routes_before_rescope(api_client, monkeypatch, method, path):
+    monkeypatch.setattr(get_settings(), "service_palimpsest_enabled", True)
+    validate = AsyncMock(side_effect=AssertionError("Denied route must not rescope caller"))
+    monkeypatch.setattr("app.api.palimpsest.hub.resolve_token_info", validate)
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
+
+    response = await api_client.request(method, BASE + path, headers={"Authorization": "Bearer browser-jwt"})
+
+    assert response.status_code == 403
+    if method not in {"HEAD", "OPTIONS"}:
+        assert response.json()["error"]["message"] == "Native Hub routes require dedicated package credentials"
+    validate.assert_not_awaited()
+
+
+async def test_browser_hub_options_does_not_enter_proxy(monkeypatch):
+    validate = AsyncMock(side_effect=AssertionError("Denied route must not rescope caller"))
+    monkeypatch.setattr("app.api.palimpsest.hub.resolve_token_info", validate)
+    request = _make_request(method="OPTIONS", path="/image-jobs")
+    response = await proxy_palimpsest_hub("image-jobs", request=request)
+    assert response.status_code == 403
+    assert json.loads(response.body)["error"]["code"] == "ACTION_DENIED"
+    validate.assert_not_awaited()
+
+
+@pytest.mark.parametrize("dot", [".", ".."])
+async def test_browser_hub_denies_raw_dot_segments_before_normalization(monkeypatch, dot):
+    validate = AsyncMock(side_effect=AssertionError("Denied route must not rescope caller"))
+    monkeypatch.setattr("app.api.palimpsest.hub.resolve_token_info", validate)
+    path = f"instances/{dot}/{RESOURCE_ID}"
+    response = await proxy_palimpsest_hub(path, request=_make_request(path="/" + path))
+    assert response.status_code == 403
+    validate.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "limit"),
+    [
+        ("POST", "/registry-imports", 8 * 1024),
+        ("POST", "/dockerfile-builds", 2 * 1024 * 1024),
+        ("POST", "/git-builds", 64 * 1024),
+        ("POST", "/instances", 256 * 1024),
+        ("POST", f"/instances/{RESOURCE_ID}/advance", 1024),
+        ("POST", f"/instances/{RESOURCE_ID}/stop", 0),
+        ("POST", f"/instances/{RESOURCE_ID}/resume", 0),
+        ("POST", f"/instances/{RESOURCE_ID}/lifecycle/renew", 0),
+        ("DELETE", f"/instances/{RESOURCE_ID}", 0),
+    ],
+)
+@pytest.mark.parametrize("declared_length", [False, True])
+async def test_browser_hub_caps_body_before_upstream(
+    api_client, monkeypatch, browser_hub, method, path, limit, declared_length
+):
+    monkeypatch.setattr("app.services.service_proxy._get_internal_endpoint", _unexpected_catalog)
+    consumed = []
+
+    async def chunks():
+        for index, size in enumerate((limit, 1, 1)):
+            consumed.append(index)
+            yield b"x" * size
+
+    headers = {**browser_hub, "Content-Type": "application/json"}
+    if declared_length:
+        headers["Content-Length"] = str(limit + 2)
+    response = await api_client.request(method, BASE + path, headers=headers, content=chunks())
+
+    assert response.status_code == 413
+    assert consumed == ([] if declared_length else [0, 1])
+    if path.startswith("/instances"):
+        assert response.headers["cache-control"] == "private, no-store"
+
+
+async def test_browser_hub_forwards_body_at_exact_limit(api_client, monkeypatch, browser_hub):
+    payload = b"x" * (8 * 1024)
+
+    async def chunks():
+        yield payload[:4096]
+        yield payload[4096:]
+
+    def upstream(outgoing):
+        assert outgoing.content == payload
+        return httpx.Response(202, stream=_UnreadStream(b"{}"))
+
+    _use_transport(monkeypatch, httpx.MockTransport(upstream))
+    assert (await api_client.post(BASE + "/registry-imports", headers=browser_hub, content=chunks())).status_code == 202
+
+
+@pytest.mark.parametrize(
+    ("headers", "status", "error"),
+    [
+        ({"X-Auth-Token": "caller-token"}, 401, None),
+        ({"Authorization": "Bearer ppk_v1_example"}, 403, "ACTION_DENIED"),
+        ({"Authorization": "Bearer ppk_v1_example", "X-Auth-Token": "caller-token"}, 401, "AUTH_REQUIRED"),
+    ],
+)
+async def test_browser_hub_new_routes_do_not_accept_native_credentials(api_client, monkeypatch, headers, status, error):
+    monkeypatch.setattr(get_settings(), "service_palimpsest_enabled", True)
+    service = AsyncMock(side_effect=AssertionError("Rejected credentials must not reach Hub"))
+    monkeypatch.setattr("app.api.palimpsest.hub.package_key_proxy", service)
+    monkeypatch.setattr("app.api.palimpsest.hub.resolve_token_info", service)
+
+    response = await api_client.post(BASE + "/instances", headers=headers, json={})
+
+    assert response.status_code == status
+    if error:
+        assert response.json()["error"]["code"] == error
+    else:
+        assert response.json()["detail"] == "Keystone credentials are not accepted by this gateway"
+    service.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -182,6 +182,8 @@ Afterglow 1.44.0은 minor release다. 이미지 스튜디오를 프롬프트 카
 
 Afterglow 1.43.1은 minor release다(태그 1.43.0은 1.42.4 이전 기준이라 롤아웃하지 않고 대체). 채팅 설정 스킬 탭에 skills.sh 스킬 디렉터리(검색·설치 명령 붙여넣기·미리보기·확인 후 지침 텍스트만 가져오기)를 추가하고, BFF는 `skills/directory/{status,search,resolve,preview}` GET과 `skills/directory/import`·`admin/skills/directory/import` POST만 Lumen 0.6.31로 전달한다.
 
+Afterglow 1.43.3은 patch release다. Palimpsest 패키지 화면에 **Build & Run** 탭을 추가한다. BFF는 JWT 브라우저 세션에 정해진 Hub 경로(registry import, Dockerfile·Git build, image job, instance 생성·시작·수명 주기)만 허용하고 본문 크기를 제한하며, 기존 레이어 API와 패키지 키 경로는 바꾸지 않는다. 가져오는 이미지의 기본 공개 범위는 `internal`이다(Hub 무료 등급 private 이미지 2개 한도). 가져올 수 있는 저장소는 Hub 운영 이미지 정책이 정한다. SQL migration과 설정 변경은 없다.
+
 Afterglow 1.42.3은 patch release다. 문서 전체를 다시 받는 일부 페이지(`/dashboard/chat`, `/dashboard/compute/instances`, `/admin/topology` 등 8개)가 ingress HAProxy의 `502 Bad Gateway`로 열리지 않던 문제를 고쳤다. SvelteKit이 응답마다 붙이는 `Link` preload 헤더(모듈 preload 약 150개·CSS preload 약 48개, 최대 약 14.8KB)가 헤더 블록을 HAProxy의 허용 한도(기본 `tune.bufsize` 16384에서 재작성 여유분을 뺀 약 15KB)보다 크게 만들었기 때문이다. `hooks.server.ts`의 `applySecurityHeaders`가 이 헤더를 제거한다. 같은 힌트가 HTML `<head>`에 이미 있어 동작 변화는 없다. SQL migration과 설정·API 변경은 없다. 이 항목은 운영 배포 결과가 아니다.
 
 Afterglow 1.42.1은 patch release다. GPU VRAM PromQL(인스턴스 메트릭 API와 GPU Grafana 대시보드 세 사본)은 `DCGM_FI_DEV_FB_RESERVED`가 없는 GPU·exporter에서 그 항을 0으로 대체해 결과가 비지 않게 한다. Migration 없음.
@@ -593,6 +595,7 @@ graph LR
 | [`backend/app/api/waygate/`](backend/app/api/waygate/), [`frontend/src/routes/dashboard/network/waygate/+page.svelte`](frontend/src/routes/dashboard/network/waygate/+page.svelte), [`frontend/src/lib/components/waygate/`](frontend/src/lib/components/waygate/), [`frontend/src/lib/utils/waygateClientSettings.ts`](frontend/src/lib/utils/waygateClientSettings.ts), [`frontend/src/lib/utils/waygateTraffic.ts`](frontend/src/lib/utils/waygateTraffic.ts), [`frontend/src/lib/components/ui/TrafficArea.svelte`](frontend/src/lib/components/ui/TrafficArea.svelte) | `/api/v1/waygate` 인증 proxy/legacy agent passthrough; 서버 DNS/keepalive 기본값과 클라이언트별 상속/명시 override UI, 개별 MTU, PSK presence/reimport notice, `.conf`/QR, 독립 peer cadence와 report-based RX/TX, 이름+UUID 네트워크 연결·해제 UI | browser → Afterglow BFF → Waygate `/v1`; new VM agent → direct Waygate public origin; browser samples are ephemeral, never a usage ledger |
 | [`backend/app/api/palimpsest/`](backend/app/api/palimpsest/), [`frontend/src/routes/palimpsest/packages/+page.svelte`](frontend/src/routes/palimpsest/packages/+page.svelte), [`palimpsestPackagesController.svelte.ts`](frontend/src/lib/stores/palimpsestPackagesController.svelte.ts) | layers/builds/Hub/admin와 프로젝트 패키지·소유 접근 키 UI/BFF | Afterglow API → retained layer runtime 또는 독립 Hub; 패키지는 원본 subject 보존 경계 |
 | [`HubArtifactsPanel.svelte`](frontend/src/lib/components/palimpsest/HubArtifactsPanel.svelte), [`palimpsestHubController.svelte.ts`](frontend/src/lib/stores/palimpsestHubController.svelte.ts), [`palimpsestHub.ts`](frontend/src/lib/api/palimpsestHub.ts), [`PalimpsestLocalGuide.svelte`](frontend/src/lib/components/palimpsest/PalimpsestLocalGuide.svelte) | 독립 Hub 가시성·검색·상세·검증 다운로드·최근 작업과 원본 SDK 기반 로컬 설치/연결 안내 | browser JWT/user/project·현재 service 권한과 Hub capability 교집합; 원본 Keystone token·native package key·browser JWT를 혼용하지 않음 |
+| [`backend/app/api/palimpsest/hub.py`](backend/app/api/palimpsest/hub.py), [`HubBuildRunPanel.svelte`](frontend/src/lib/components/palimpsest/HubBuildRunPanel.svelte), [`hubRunController.svelte.ts`](frontend/src/lib/components/palimpsest/hubRunController.svelte.ts), [`palimpsestHubRun.ts`](frontend/src/lib/api/palimpsestHubRun.ts) | Build & Run: Hub 이미지 잡 제출/관측, VM intent 및 명시 lifecycle 액션 | Browser JWT → 정확한 메서드·경로 BFF allowlist → Hub `/v1`; 작업·provider 상태와 최종 인가는 Hub 소유 |
 | [`backend/app/models/db.py`](backend/app/models/db.py) 및 [`backend/app/services/layer_build.py`](backend/app/services/layer_build.py) | Afterglow-owned resource metadata와 retained squashfs build orchestration | API → MariaDB/OpenStack/Manila |
 | [`frontend/src/lib/components/topology/canvas/`](frontend/src/lib/components/topology/canvas/) `buildGraph`, `autoLayout`, `TopologyCanvas.svelte` 및 [`backend/app/services/neutron.py`](backend/app/services/neutron.py) `get_topology`, `build_compute_port_index` | 토폴로지 구조(30초 cache)·트래픽(15초 poll) 응답을 캔버스 뷰(네트워크당 가상 스위치, GW 네트워크 존에 소속되는 라우터, 멀티 NIC 존 교차, 결정론적 배치)와 레인 뷰로 투영; provider 세그먼트는 관리자 응답 모델에만 | UI → `/api/v1/networks/topology`·`/api/v1/admin/topology` → Neutron/Nova/Octavia adapter |
 | [`frontend/src/lib/components/topology/canvas/CanvasHud.svelte`](frontend/src/lib/components/topology/canvas/CanvasHud.svelte), [`hudLayout.ts`](frontend/src/lib/components/topology/canvas/hudLayout.ts) | 기존 network chip·uplink badge를 단일 ResizeObserver로 측정하고 현재 pan/zoom의 resource card 전체·domain heading·다른 HUD bounds와6screen px 간격으로 배치한다. Network anchor는 자기 zone에 고정하고 이동 chip은 비상호작용 leader로 연결하며 긴 이름/CIDR는 viewport 안에서 감싼다. 이전 band의 zone 폭으로 밀거나 CIDR를 폭 때문에 숨기지 않는다. 화면이 가득 찬 경우에도 label을 삭제하지 않고 pan 가능한 가장 가까운 충돌 없는 위치를 유지한다. | TopologyCanvas의 geometry/viewport → 측정 HUD → 순수 screen-space packing. Graph/NIC routing·수동 위치 저장·API·권한·DB·서비스/배포 구조 변경 없음; 새 회귀/browser 인수는 parent 실행 전 미검증 |
@@ -1390,7 +1393,7 @@ Cloud Shell 전용 Zun 호출(`zun.py`의 strict list/get/create/start/stop/dele
 
 Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 caller-scoped Keystone SDK·native policy를 사용한다. 애플리케이션 자격은 현재 실제 인증 사용자·프로젝트와 token 역할의 부분집합으로만 발급하고 반환 scope/역할/expiry를 검증한다. 목록·상세 metadata에 secret을 저장하지 않으며 생성 secret은 한 번만, 사용자 credential blob은 명시적 sensitive 조회에서만 공개한다. 모든 credential 응답은 no-store이고 frontend는 사용자·프로젝트·인증 전환 시 이전 응답과 열린 비밀을 폐기한다.
 
-`host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 호스트 수만큼 동시에 돌리면 lease를 가진 worker의 event loop가 10초마다 약 1초 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 그래서 `parse_metrics`는 읽는 시계열 12종만 파서에 넘기되 전체 샘플 수 상한(`MAX_SAMPLES`)은 본문 전체로 유지하고, `Collector.collect`는 파싱 스레드를 한 번에 하나만 실행한다(probe는 `MAX_PARALLEL`개 병렬 유지).
+`host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
 `/admin/infrastructure-topology`는 per-host token을 가진 비특권 Linux `scripts/host_observer.py`의 NIC counter·route·neighbor·선택 LLDP 보고와 허용된 source→destination TCP probe를 받는다. 관측기는 verified HTTPS로 10초마다 보고하며 trace worker가 busy여도 peer probe를 계속한다. 별도 권한 경계의 BPF socket-filter collector는 등록 주소·검토된 physical NIC에서 헤더와 `skb->len`만 계수하고 bounded 파일로 observer에 전달한다. 서버는 uint64 문자열을 정수로 차감한 뒤 연속 표본만 rate로 투영한다. 공개 snapshot은 `hosts`, 방향별 `flows`, 독립된 `fabric`을 함께 반환하고 원본 flow counter·collector ID는 `host.observation`에서 제거한다. `linux_skb_header_counter`는 GRO/GSO·offload·관측 지점의 영향을 받는 Linux skb 관측이지 wire packet 수나 NIC 전체 traffic이 아니다. `snmp_if_mib`는 별도 lifecycle/Redis lease·설정 generation으로 수집하는 명시적 SNMPv3 authPriv 대상의 switch port RX/TX이며 host NIC 합계로 대체하지 않는다. Snapshot GET은 저장된 증거만 읽고 SNMP poll을 시작하지 않는다.
 
@@ -1944,7 +1947,24 @@ Native key gateway는 `/api/v1/palimpsest/hub/...`에서 `Authorization: Bearer 
 
 `service_proxy.py`의 `package_member_request`와 `package_key_proxy`는 `_package_endpoint`로 검증한 **설정된** `SERVICE_PALIMPSEST_INTERNAL_URL` / `[services] palimpsest_internal_url`만 사용한다. 누락·빈 값·잘못된 URL은 503이며 catalog·admin/service-account discovery·token exchange fallback이 없다. Native upload/download body는 streaming이고 browser control JSON만 제한된 크기로 읽는다. TLS는 설정된 `os_cacert` 또는 시스템 CA로 항상 검증하며 `os_insecure`로 끄지 않는다. CA/client 초기화와 transport 실패는 자격이 포함될 수 있는 예외를 로그·응답에 노출하지 않고 안전한 503으로 반환한다. Redirect는 503으로 거부하고 응답은 `private, no-store`다. 기존 JWT Hub의 일반 catalog routing을 이 package transport에 적용하지 않는다. 상세는 [`docs/palimpsest.md`](docs/palimpsest.md)를 따른다.
 
-일반 browser JWT Hub catch-all은 기존 root/health·layers·images·image-exports·uploads·bundles·builds와 읽기 전용 `GET /me`만 허용한다. `/me`는 검증된 현재 시스템 관리자 또는 실제 Palimpsest service 권한이 필요하고 응답은 `private, no-store`다. Native projects·keys·cache control과 `/auth/me`는 rescope/token exchange나 upstream 호출 전에403으로 막는다. Native browser 작업은 dedicated package BFF를, CLI package 작업은 위 key allowlist를 사용한다. 기존 legacy rescope와 unauthenticated export-ticket 다운로드는 유지한다.
+일반 browser JWT Hub catch-all은 기존 root/health·layers·images·image-exports·uploads·bundles·builds와 `GET /me`의 legacy 동작을 유지한다. `/me`의 기존 인가와 `private, no-store`, legacy rescope 및 unauthenticated export-ticket도 유지한다. 아래 Build & Run 확장 외의 native projects·keys·cache control과 `/auth/me`는 rescope/token exchange 또는 upstream 호출 전에 403으로 막는다. Native browser 작업은 dedicated package BFF를, CLI package 작업은 위 key allowlist를 사용한다.
+
+##### Hub Build & Run
+
+`/palimpsest/packages`의 별도 Build & Run 탭은 browser JWT로 `/api/v1/palimpsest/hub`를 호출한다. BFF는 아래 메서드·경로 조합만 **추가로** 허용하며 기존 `proxy(...)`로 동일한 Hub `/v1` 경로를 사용한다. ID는 canonical 하이픈 UUID이며 잘못된 ID·추가 경로·미허용 메서드는 기존 `403 ACTION_DENIED`다. Browser의 raw `X-Auth-Token` 거부와 별도 `ppk_v1_…` package-key allowlist는 바꾸지 않는다.
+
+| 메서드 | Hub `/v1` 기준 상대 경로 |
+| --- | --- |
+| GET | `/instance-options`, `/image-jobs`, `/image-jobs/{job_id}` |
+| GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` |
+| POST | `/registry-imports` (8 KiB), `/dockerfile-builds` (2 MiB), `/git-builds` (64 KiB), `/instances` (256 KiB) |
+| POST | `/instances/{instance_id}/advance` (1 KiB) |
+| POST | `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` (본문 없음) |
+| DELETE | `/instances/{instance_id}` (본문 없음) |
+
+표의 바이트 상한은 Afterglow 요청 본문 제한이다. 초과하면 upstream 호출 전에 413으로 거부한다. `/image-jobs`, `/instance-options`와 허용된 `/instances` 계열(연결 정보·액션 포함)은 `Cache-Control: private, no-store`다. `/published-images` 계열, 컨텍스트 업로드 및 guest callback은 확장하지 않는다.
+
+Registry·Dockerfile·pinned Git 폼의 제출 scope는 현재 브라우저 사용자/프로젝트에 묶인다. Hub가 configured host와 fresh 권한·job/instance ownership을 판정한다. Dockerfile은 기존 컨텍스트 digest만 받을 수 있다. 행의 상태·출력 digest·publication ID·오류는 Hub projection만 사용하며 live log transport는 추가하지 않는다. VM은 create admission으로 전용 볼륨을 준비한 뒤 volume-ready/미시도 조건에서 별도 `advance(create-server)`를 명시적으로 요청한다. In-flight 및 불확실한 결과는 ID 단건 GET으로 관측한다. 주기적 GET은 mutation을 다시 보내지 않는다. 상세 폼·replay 규칙과 Hub 상위 계약은 [`docs/palimpsest.md`](docs/palimpsest.md#build--run-hub-이미지-빌드와-vm-실행)를 따른다.
 
 ##### Hub 검색·모니터링과 로컬 사용
 
@@ -2480,9 +2500,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "779d4478ee9c7b54c5a86ebfe253ae961cda91c635b98e0b44260c617aa751bb",
-  "reviewed_at": "2026-12-13T11:37:49Z",
-  "summary": "Afterglow 1.44.0: image dashboard, gallery sharing, chat image tool rendering"
+  "source_sha256": "39d2ca54c11796a8421a70a5e91a64d73576a8722df4627dcdc4ded7698b1963",
+  "reviewed_at": "2026-12-13T12:11:30Z",
+  "summary": "Afterglow 1.44.0: image dashboard, gallery sharing, chat image tool rendering (on 1.43.3)"
 }
 ```
 <!-- architecture-review:end -->

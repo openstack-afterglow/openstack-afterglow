@@ -17,6 +17,24 @@
 
 Lumen 0.6.33(migration 047)이 필요합니다. / Requires Lumen 0.6.33.
 
+## [1.43.3] - 2026-12-13 (UTC)
+
+### Added
+
+- Palimpsest의 **빌드 및 실행** 탭에서 Docker Hub 이미지 가져오기, Dockerfile/Git 빌드, 잡 상태 확인 및 Hub VM의 두 단계 시작·수명 주기 제어를 제공합니다. 기존 레이어 API와 패키지 키 권한은 유지합니다.
+- Palimpsest **Build & Run** adds Docker Hub imports, Dockerfile and pinned Git builds, job status, and two-phase Hub VM start and lifecycle controls. Legacy layer APIs and package-key permissions are unchanged.
+- 가져오는 이미지의 기본 공개 범위는 `internal`입니다. Hub 무료 등급은 사용자당 private 이미지를 2개까지만 허용해 초과 시 `image_count_limit`로 실패하기 때문입니다. 가져올 수 있는 저장소는 운영자의 Hub 이미지 정책(허용 저장소 목록)이 정합니다.
+- Imported images default to the `internal` audience, because the Hub free tier allows only two private images per user and fails with `image_count_limit` beyond that. The operator's Hub image policy (repository allowlist) decides which repositories can be imported.
+
+SQL migration과 설정 변경은 없습니다. / No SQL migration or configuration change.
+
+## [1.43.2] - 2026-12-13 (UTC)
+
+### Fixed
+
+- 호스트 상태 수집: 수집 lease를 가진 백엔드 worker의 요청이 10초마다 100~200ms 느려지던 문제를 줄였습니다. 읽는 시계열은 직접 파싱하고(특이한 줄은 기존 파서로 처리), 일반 크기의 exporter 본문은 스레드 없이 하나씩 파싱하며, 직전에 게시한 상태를 다음 기준으로 재사용하고 게시용 JSON을 호스트별로 나눠 만듭니다. 실제 운영 exporter 본문 6개에서 결과가 이전과 같고, 수집 주기 중 요청 지연 p90이 약 130ms에서 50~66ms로 줄었습니다.
+- Host health collector: cut the 100-200 ms slowdown that the lease-owning backend worker's requests saw every 10 s. Plain series lines are parsed directly (unusual lines still use the previous parser), typical exporter bodies are parsed one at a time without a thread, the last published state is reused as the next baseline, and the published JSON is built per host. Results are identical on six production exporter bodies, and request latency during a collection cycle dropped from about 130 ms to 50-66 ms at p90.
+
 ## [1.43.1] - 2026-12-13 (UTC)
 
 ### Added

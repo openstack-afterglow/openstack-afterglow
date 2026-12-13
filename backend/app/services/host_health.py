@@ -22,7 +22,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import islice
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import httpx
 from prometheus_client.parser import text_string_to_metric_families
@@ -38,6 +38,10 @@ PROBE_SECONDS = 3
 MAX_TARGETS = 64
 MAX_PARALLEL = 8
 MAX_BODY_BYTES = 2 * 1024 * 1024
+# A typical node_exporter body (~110-150 KB) parses in ~10 ms. Below this size that runs on the event
+# loop: a CPU-bound parse thread makes every loop wake-up wait up to the 5 ms GIL switch interval per
+# syscall, which stalled the whole worker for 100+ ms each cycle. Larger bodies keep a thread.
+INLINE_PARSE_BYTES = 256 * 1024
 MAX_STATE_BYTES = 8 * 1024 * 1024
 MAX_SAMPLES = 40000
 MAX_INTERFACES = 32
@@ -424,25 +428,83 @@ def _rate(current, old, elapsed: float) -> float | None:
 # `name{labels} value` or `name value`, so the name must be followed by `{` or whitespace
 # (node_cpu_seconds_total never matches node_cpu_guest_seconds_total).
 _WANTED_LINE = re.compile(r"(?:# (?:HELP|TYPE) )?(?:" + "|".join(map(re.escape, sorted(_WANTED))) + r")[{ \t]")
+_LABEL = r'[A-Za-z_][A-Za-z0-9_]*="[^"\\]*"'
+# The plain form node_exporter prints: no escapes, exemplars or odd spacing. Anything else goes to the
+# full exposition parser, which stays the reference for every other input.
+_PLAIN_SAMPLE = re.compile(
+    rf"([A-Za-z_:][A-Za-z0-9_:]*)(?:\{{((?:{_LABEL}(?:,{_LABEL})*,?)?)\}})? ([^\s\"{{}}#]+)(?: -?[0-9]+)?"
+)
+_LABEL_PAIR = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)="([^"]*)"')
+_TYPE_LINE = re.compile(r"# TYPE (\S+) (\S+)")
 
 
-def _wanted_exposition(text: str) -> str:
+class _Sample(NamedTuple):
+    name: str
+    labels: dict
+    value: float
+
+
+def _wanted_lines(text: str) -> list[str]:
     """Keep only the series parse_metrics reads, after enforcing the whole-body sample cap.
 
-    A node exporter body is ~1,500 samples, ~95% of them unused. The pure-Python exposition
-    parser costs ~65 ms per body and holds the GIL, so parsing every host each cycle starved the
-    worker's event loop for ~1 s every INTERVAL_SECONDS. Every sample line still counts against
-    MAX_SAMPLES; unrelated series are no longer validated because nothing reads them.
+    A node exporter body is ~1,500 samples, ~95% of them unused, and the exposition parser costs ~30 us
+    per sample. Every sample line still counts against MAX_SAMPLES; unrelated series are no longer
+    validated because nothing reads them.
     """
     kept, count = [], 0
     for line in text.splitlines():
+        line = line.strip()
         if line and line[0] != "#":
             count += 1
             if count > MAX_SAMPLES:
                 raise ValueError("too many metrics")
         if _WANTED_LINE.match(line):
             kept.append(line)
-    return "\n".join(kept) + "\n" if kept else ""
+    return kept
+
+
+def _plain_samples(lines: list[str]) -> dict[str, list] | None:
+    """Parse plain sample lines directly (~10x faster than the exposition parser), or None when any
+    line or TYPE declaration needs the full parser (escapes, exemplars, histograms, renamed counters)."""
+    samples: dict[str, list] = {name: [] for name in _WANTED}
+    for line in lines:
+        if line[0] == "#":
+            if line.startswith("# TYPE "):
+                declared = _TYPE_LINE.fullmatch(line)
+                if declared is None:
+                    return None
+                name, kind = declared.groups()
+                # The full parser appends `_total` to samples of a counter family lacking it.
+                if kind not in {"gauge", "untyped"} and not (kind == "counter" and name.endswith("_total")):
+                    return None
+            continue
+        plain = _PLAIN_SAMPLE.fullmatch(line)
+        if plain is None:
+            return None
+        name, labels, raw = plain.groups()
+        if "_" in raw:
+            return None  # int()/float() accept digit separators; the full parser rejects them.
+        try:
+            value = int(raw)
+        except ValueError:
+            try:
+                value = float(raw)
+            except ValueError:
+                return None
+        samples[name].append(_Sample(name, dict(_LABEL_PAIR.findall(labels)) if labels else {}, value))
+    return samples
+
+
+def _parsed_samples(lines: list[str]) -> dict[str, list]:
+    samples = _plain_samples(lines)
+    if samples is not None:
+        return samples
+    samples = {name: [] for name in _WANTED}
+    for family in text_string_to_metric_families("\n".join(lines) + "\n" if lines else ""):
+        for sample in family.samples:
+            if sample.name in samples:
+                samples[sample.name].append(sample)
+    return samples
 
 
 def parse_metrics(text: str, previous: dict, stamp: float) -> tuple[dict, dict, list[dict], int]:
@@ -452,11 +514,7 @@ def parse_metrics(text: str, previous: dict, stamp: float) -> tuple[dict, dict, 
     filesystem. Rates require the same complete series on adjacent scrapes; a
     reset/missing/nonfinite member yields null rather than a masked aggregate.
     """
-    samples: dict[str, list] = {name: [] for name in _WANTED}
-    for family in text_string_to_metric_families(_wanted_exposition(text)):
-        for sample in family.samples:
-            if sample.name in samples:
-                samples[sample.name].append(sample)
+    samples = _parsed_samples(_wanted_lines(text))
 
     values = dict.fromkeys(METRICS)
     counters: dict = {"at": stamp, "cpu": {}, "network_rx": {}, "network_tx": {}, "interfaces": {}}
@@ -607,6 +665,38 @@ def _clear_current(host: dict, error: str) -> None:
                 interface[key] = None
 
 
+def _dumps(value) -> str:
+    return json.dumps(value, allow_nan=False, separators=(",", ":"))
+
+
+async def _encode_state(state: dict) -> str:
+    """The same text as `_dumps(state)` for the state `collect` builds (`hosts` is the last snapshot key),
+    built host by host so the loop is never held for the whole body.
+
+    One `json.dumps` of the ~400 KB state is a single ~30 ms GIL-holding call; each piece here is ~1-2 ms
+    and yields to the event loop between pieces.
+    """
+    parts = []
+    for key, value in state.items():
+        if key == "snapshot":
+            hosts = []
+            for host in value["hosts"]:
+                hosts.append(_dumps(host))
+                await asyncio.sleep(0)
+            envelope = _dumps({name: item for name, item in value.items() if name != "hosts"})[:-1]
+            encoded = f'{envelope},"hosts":[{",".join(hosts)}]}}'
+        elif key == "counters":
+            counters = []
+            for host_id, baseline in value.items():
+                counters.append(f"{_dumps(host_id)}:{_dumps(baseline)}")
+                await asyncio.sleep(0)
+            encoded = "{" + ",".join(counters) + "}"
+        else:
+            encoded = _dumps(value)
+        parts.append(f"{_dumps(key)}:{encoded}")
+    return "{" + ",".join(parts) + "}"
+
+
 async def get_snapshot(*, settings=None, redis=None, now: float | None = None) -> dict:
     """Read the shared Redis snapshot only; never probes on behalf of a browser."""
     settings = settings or get_settings()
@@ -665,6 +755,9 @@ class Collector:
         self._discovered_at: float | None = None
         self._discovery_error: str | None = "discovery_pending"
         self._discovery_attempted = asyncio.Event()
+        # The owner's last published state. It is the next cycle's baseline, so the ~400 KB
+        # snapshot is not read back and re-validated every INTERVAL_SECONDS (~35 ms of loop time).
+        self._published: dict | None = None
 
     def _discover_owned(self) -> list[Target]:
         if self._conn is None:
@@ -759,8 +852,9 @@ class Collector:
         if not targets and error is None:
             error = "no_hosts"
         semaphore = asyncio.Semaphore(MAX_PARALLEL)
-        # Parsing is CPU-bound Python. Concurrent parse threads fight the event loop for the GIL,
-        # so only one runs at a time; probes (network I/O) stay MAX_PARALLEL wide.
+        # Parsing is CPU-bound Python. Typical bodies parse inline (one at a time, yielding after each),
+        # and bodies above INLINE_PARSE_BYTES use one thread at a time; probes (network I/O) stay
+        # MAX_PARALLEL wide.
         parse_gate = asyncio.Semaphore(1)
 
         async def observe(target: Target):
@@ -781,9 +875,13 @@ class Collector:
             if body is not None and reachability["status"] == "up":
                 try:
                     async with parse_gate:
-                        values, counters, interfaces, omitted = await asyncio.to_thread(
-                            parse_metrics, body, baseline, stamp
-                        )
+                        if len(body) <= INLINE_PARSE_BYTES:
+                            values, counters, interfaces, omitted = parse_metrics(body, baseline, stamp)
+                            await asyncio.sleep(0)  # let queued requests run between hosts
+                        else:
+                            values, counters, interfaces, omitted = await asyncio.to_thread(
+                                parse_metrics, body, baseline, stamp
+                            )
                     metrics_error = (
                         None if all(value is not None for value in values.values()) else "metrics_incomplete"
                     )
@@ -823,15 +921,15 @@ class Collector:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+        # Each host is already a validated HostHealth dump; validating the whole list again
+        # (and dumping it twice) only blocked the event loop for ~15 ms.
+        snapshot = HostHealthSnapshot(
+            enabled=True, collected_at=_iso(time.time()), stale=False, error=error
+        ).model_dump()
+        snapshot["hosts"] = [host for host, _, _ in results]
         return {
             "version": 3,
-            "snapshot": HostHealthSnapshot(
-                enabled=True,
-                collected_at=_iso(time.time()),
-                stale=False,
-                error=error,
-                hosts=[host for host, _, _ in results],
-            ).model_dump(),
+            "snapshot": snapshot,
             "counters": {host["id"]: counters for host, counters, _ in results},
             "ports": {target.id: target.port for target in targets},
             "destinations": {host["id"]: destination for host, _, destination in results},
@@ -839,6 +937,8 @@ class Collector:
         }
 
     async def _previous(self) -> dict | None:
+        if self._published is not None:
+            return self._published
         raw = await self.redis.get(self.snapshot_key)  # Redis errors end ownership.
         try:
             return _decode(raw)
@@ -858,12 +958,13 @@ class Collector:
         while True:
             started = time.monotonic()
             state = await self.collect(await self._previous())
-            encoded = json.dumps(state, allow_nan=False, separators=(",", ":"))
+            encoded = await _encode_state(state)
             if len(encoded) > MAX_STATE_BYTES:
                 raise ValueError("snapshot too large")
             ttl = HISTORY_SECONDS * 2
             if not await self.redis.eval(_PUBLISH, 2, self.lease_key, self.snapshot_key, self.owner, encoded, ttl):
                 raise LeaseLost()
+            self._published = state
             # Sequential: a slow cycle skips elapsed slots instead of overlapping.
             await asyncio.sleep(INTERVAL_SECONDS - ((time.monotonic() - started) % INTERVAL_SECONDS))
 
