@@ -2507,8 +2507,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "f988ac0e3c4aeb2bd05b24a49949c628d2a66e5daac1ac033172a931d0751cab",
-  "reviewed_at": "2026-12-13T15:24:20Z",
-  "summary": "1.44.3 요청 단계별 소요 시간 로그 문서화"
+  "reviewed_at": "2026-12-13T15:58:22Z",
+  "summary": "1.44.3 롤아웃과 첫 운영 단계 시간 기록"
 }
 ```
 <!-- architecture-review:end -->
