@@ -12,7 +12,7 @@ Other candidates were measured and rejected: `requests` proxy-environment lookup
 
 ## What changes
 
-- `nova._native_flavor_rows`: read `GET /flavors/detail?is_public=None` at microversion 2.61 as plain JSON for `list_flavors`, `list_catalog_flavors` and `project_flavor_visibility` when the connection needs no per-flavor ACL check. Anything other than a clean 200 listing, or an incomplete row, falls back to the SDK path. Access-checked connections keep the SDK path and per-flavor `get_flavor_access`.
+- `nova._native_flavor_rows`: read `GET /flavors/detail?is_public=None` at microversion 2.61 as plain JSON for `list_flavors`, `list_catalog_flavors` and `project_flavor_visibility` when the connection needs no per-flavor ACL check. Anything other than a clean 200 listing, a listing Nova truncated at `max_limit` (`flavors_links` with `rel=next`), or an incomplete row, falls back to the SDK path, which follows pagination. Access-checked connections keep the SDK path and per-flavor `get_flavor_access`.
 - `compute_pools._operator` uses `get_admin_project_connection(shared_token=True)` (same credential and scope as the password connection). `_Native.request` invalidates the shared token on a 401, because it calls with `allow_reauth=False`.
 
 ## Impact

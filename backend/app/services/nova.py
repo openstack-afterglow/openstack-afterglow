@@ -113,8 +113,14 @@ def _native_flavor_rows(conn) -> list[dict] | None:
         )
         if type(response.status_code) is not int or response.status_code != 200:
             return None
-        rows = response.json().get("flavors")
+        body = response.json()
+        rows = body.get("flavors")
+        links = body.get("flavors_links") or []
     except Exception:
+        return None
+    # Nova truncates a listing at its max_limit and says so with a "next" link; the SDK follows it,
+    # a single GET would silently drop every flavor past the first page.
+    if not isinstance(links, list) or any(not isinstance(link, dict) or link.get("rel") == "next" for link in links):
         return None
     if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("id"), str) for row in rows):
         return None

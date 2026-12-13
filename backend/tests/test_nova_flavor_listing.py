@@ -102,6 +102,33 @@ def test_any_irregular_listing_falls_back_to_the_sdk_path(response):
     assert conn.compute.flavors.call_count == 2
 
 
+def test_a_paginated_listing_is_never_truncated_to_its_first_page():
+    # Nova stops at its max_limit and points at the rest with rel=next; the SDK path follows it.
+    page = SimpleNamespace(
+        status_code=200,
+        json=lambda: {
+            "flavors": ROWS[:1],
+            "flavors_links": [{"rel": "next", "href": "http://nova/flavors/detail?marker=f-public"}],
+        },
+    )
+    conn = _conn(response=page)
+
+    assert {f.id for f in nova.list_flavors(conn)} == {"f-public", "f-private"}
+    assert nova.project_flavor_visibility(conn) == {"f-public": True, "f-private": False}
+    assert conn.compute.flavors.call_count == 2
+
+
+def test_a_listing_with_only_non_next_links_still_uses_the_fast_path():
+    conn = _conn(
+        response=SimpleNamespace(
+            status_code=200, json=lambda: {"flavors": ROWS, "flavors_links": [{"rel": "self", "href": "http://nova/x"}]}
+        )
+    )
+
+    assert {f.id for f in nova.list_flavors(conn)} == {"f-public", "f-private"}
+    conn.compute.flavors.assert_not_called()
+
+
 def test_a_transport_error_or_an_incomplete_row_falls_back_to_the_sdk_path():
     broken = _conn(error=ConnectionError("nova unreachable"))
     assert {f.id for f in nova.list_flavors(broken)} == {"f-public", "f-private"}
