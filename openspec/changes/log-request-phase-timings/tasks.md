@@ -6,7 +6,7 @@
 - [x] Tests: accumulation, cap, propagation through tasks and threads, no leakage between requests, failed handler, real filter and JSON formatter keep the fields.
 - [x] Architecture note and changelog.
 - [x] Release 1.44.3 (tag `1.44.3` -> `2ed77b40c`; api `sha256:3f9f7c76...`, frontend `sha256:fe5d2e5a...`, worker `sha256:1e821a8f...`) and roll out c1, c2, c3 one at a time, each verified (healthy, restarts 0, zero ERROR lines, HAProxy UP, public health 5/5). Recovery point `/etc/kolla/afterglow-release-backups/1.44.3-20261213T154720Z`.
-- [ ] On the first real composer-options request, read `ms_*` from the log line and name where the 2 s gap goes; decide the next change from that (the `_HostFacts` parallelization only if the numbers call for it).
+- [x] On the first real composer-options request, read `ms_*` from the log line and name where the gap goes (see below); the next change is `overlap-flavor-capacity-facts`.
 
 ## First production data (15 minutes after the rollout, 3 controllers, 106 authenticated requests)
 
@@ -20,3 +20,12 @@
 Authentication is the dominant cost of nearly every authenticated route: for example `/networks/floating-ips` spends 2,861 ms of 3,366 ms in `get_token_info`, and the trivial `/announcements/unread-count` spends 1,100 ms of 1,115 ms. Connection construction is negligible. This explains the stable gap of about 2 s between the container reproduction of composer-options and production, and it means composer-options cannot get under 3 s from the evaluation code alone (1.0-1.7 s) plus a 1.4 s median authentication.
 
 No `composer-options` request had reached production yet, so its own `ms_resize`, `ms_options` and residual are still to be read.
+
+## First two production composer-options requests (UTC 2026-12-14 02:55 and 02:58, 1.44.4)
+
+| | total | `ms_auth` | `ms_options` | `ms_evaluate` | `ms_capacity_read` | `ms_capacity_wait` | `ms_pool` | `ms_directory` |
+|---|---|---|---|---|---|---|---|---|
+| c1 | 2,739 | 746 | 1,972 | 1,618 | 1,488 | 1,192 | 296 | 322 |
+| c2 | 4,718 | 2,348 | 2,339 | 1,923 | 1,669 | 676 | 985 | 385 |
+
+Total is `ms_auth` plus `ms_options`; every other stage (`resize`, `policy`, `state`, `probes`) is under 15 ms together. Host capacity (1.5-1.7 s) is the largest block and sits on the critical path (`ms_capacity_wait` 0.7-1.2 s after the pool and quota reads finished). The second request ran under contention (`ms_auth` 2.3 s, `ms_pool` 985 ms).

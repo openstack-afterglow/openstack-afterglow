@@ -7,7 +7,7 @@ After 1.44.2 the container reproduction of a composer evaluation takes 1.1-1.7 s
 ## What changes
 
 - `utils/request_phases`: a per-request `ContextVar` dict of stage durations with `phase("name")` and `record(name, ms)`; asyncio tasks and `to_thread` workers add to the same request.
-- The request log line gains `ms_<name>` (milliseconds, numbers only, names are code constants, at most 24).
+- The request log line gains `ms_<name>` (milliseconds, numbers only, names are code constants, at most 32 after `overlap-flavor-capacity-facts` added capacity sub-stages).
 - Stages: `auth`, `conn` (`get_os_conn` connection construction), composer-options `resize`, `options` and inside it `policy`, `directory`, `state`, `probes`, `evaluate`; inside `evaluate_project_flavors` `pool`, `quota`, `capacity_total`, `capacity_wait`, `capacity_read`, `flavor_loop`.
 
 ## Impact

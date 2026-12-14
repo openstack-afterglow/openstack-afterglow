@@ -28,7 +28,7 @@ import re
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -36,6 +36,7 @@ from typing import Any
 
 from app.models.compute import FlavorCapacityInfo, FlavorInfo
 from app.services import flavor_automation_policy, gpu_inventory, keystone
+from app.services.parallel import run_parallel
 from app.utils import request_phases
 
 _logger = logging.getLogger(__name__)
@@ -612,6 +613,22 @@ def _classify(
     return _Host("eligible", metadata, cpu_info if isinstance(cpu_info, dict) else None)
 
 
+def _settled(call: Callable[[], Any]) -> Callable[[], tuple[Any, Exception | None]]:
+    """Run ``call`` to completion and return its value or its exception, never raise.
+
+    Concurrent reads are settled first and then consumed in the order the serial reads ran, so the first
+    failure (or the first malformed record) reported is the one the serial code reported.
+    """
+
+    def run() -> tuple[Any, Exception | None]:
+        try:
+            return call(), None
+        except Exception as exc:
+            return None, exc
+
+    return run
+
+
 @dataclass(frozen=True)
 class _HostFacts:
     """Project-independent Nova facts; eligibility is derived per project and zone."""
@@ -623,8 +640,21 @@ class _HostFacts:
 
     @classmethod
     def fetch(cls, client: _Client, deadline: float) -> _HostFacts:
+        # Three independent reads. The hypervisor listing is the slow one (about 70% of the serial time),
+        # so the wall time is now that listing alone rather than all three added together.
+        (services_body, services_error), (aggregates_body, aggregates_error), (
+            hypervisor_items,
+            hypervisor_error,
+        ) = run_parallel(
+            _settled(lambda: client.compute("/os-services", {"binary": "nova-compute"}, deadline)),
+            _settled(lambda: client.compute("/os-aggregates", None, deadline)),
+            _settled(lambda: _hypervisors(client, deadline)),
+            max_workers=3,
+        )
+        if services_error is not None:
+            raise services_error
         services: dict[str, dict | None] = {}
-        for service in _list(client.compute("/os-services", {"binary": "nova-compute"}, deadline), "services"):
+        for service in _list(services_body, "services"):
             service = _dict(service, "compute service")
             service_id = service.get("id")
             if not isinstance(service_id, str) or not service_id:
@@ -632,9 +662,11 @@ class _HostFacts:
             if service.get("binary") == "nova-compute":
                 services[service_id] = None if service_id in services else service
 
+        if aggregates_error is not None:
+            raise aggregates_error
         host_metadata: dict[str, dict[str, set[str]]] = {}
         host_zones: dict[str, set[str]] = {}
-        for aggregate in _list(client.compute("/os-aggregates", None, deadline), "aggregates"):
+        for aggregate in _list(aggregates_body, "aggregates"):
             aggregate = _dict(aggregate, "aggregate")
             hosts = aggregate.get("hosts") or []
             metadata = aggregate.get("metadata") or {}
@@ -651,7 +683,9 @@ class _HostFacts:
                     merged.setdefault(str(key), set()).update(item.strip() for item in str(value).split(","))
                 if zone:
                     host_zones.setdefault(host, set()).add(str(zone))
-        hypervisors = tuple(_dict(item, "hypervisor") for item in _hypervisors(client, deadline))
+        if hypervisor_error is not None:
+            raise hypervisor_error
+        hypervisors = tuple(_dict(item, "hypervisor") for item in hypervisor_items)
         return cls(services, host_metadata, host_zones, hypervisors)
 
     def classify(self, *, project_id: str, availability_zone: str | None) -> dict[str, _Host]:
@@ -1002,9 +1036,16 @@ def _discard_operator(operator: _Operator) -> None:
     _close(operator.conn)
 
 
+def _timed_facts(snapshot: _Snapshot, client: _Client, deadline: float) -> tuple[_HostFacts, float]:
+    """The Nova facts and the milliseconds reading them took (measured where they ran, not where awaited)."""
+    started = time.perf_counter()
+    facts = snapshot.facts(client, deadline)
+    return facts, (time.perf_counter() - started) * 1000
+
+
 def _prefetch(
     demands: Iterable[_Demand],
-    hosts: dict[str, _Host],
+    hosts_of: Callable[[], dict[str, _Host]],
     snapshot: _Snapshot,
     client: _Client,
     deadline: float,
@@ -1015,6 +1056,8 @@ def _prefetch(
     A shape that failed is returned, not raised, so the loop re-raises that first failure for the first
     flavor using it exactly as the serial reads did (later flavors then see the cached failure).
     Inventory reads are best effort: a failure is not cached and the verdict repeats the read itself.
+    ``hosts_of`` waits for the Nova facts, which are being read while the shapes are; a facts failure is
+    raised to the caller and is not part of the best-effort planning.
     """
     demands = list(demands)
     shapes = list(dict.fromkeys(demand.shape for demand in demands))
@@ -1025,6 +1068,7 @@ def _prefetch(
     with ThreadPoolExecutor(
         max_workers=min(_PREFETCH_WORKERS, len(shapes)), thread_name_prefix="capacity-read"
     ) as pool:
+        started = time.perf_counter()
         futures = {shape: pool.submit(snapshot.shape, client, deadline, shape) for shape in shapes}
         for shape, future in futures.items():
             error = future.exception()
@@ -1032,6 +1076,9 @@ def _prefetch(
                 failures[shape] = error
             else:
                 views[shape] = future.result()
+        request_phases.record("capacity_shapes", (time.perf_counter() - started) * 1000)
+        hosts = hosts_of()
+        started = time.perf_counter()
         providers: dict[str, str] = {}
         try:
             for demand in demands:
@@ -1056,6 +1103,7 @@ def _prefetch(
                 _logger.debug("capacity inventory prefetch failed", exc_info=True)
 
         list(pool.map(read, providers.items()))
+        request_phases.record("capacity_inventories", (time.perf_counter() - started) * 1000)
     return failures
 
 
@@ -1077,13 +1125,37 @@ def _project(
         return results
     operator: _Operator | None = None
     try:
+        started = time.perf_counter()
         if client is None:
             operator = _operator_session()
             client = operator.client
-        hosts = snapshot.facts(client, deadline).classify(project_id=project_id, availability_zone=availability_zone)
-        snapshot.provider_roots(client, deadline)
-        verdicts: dict[_Demand, FlavorCapacityInfo] = {}
-        prefetch_failures = _prefetch(pending.values(), hosts, snapshot, client, deadline)
+        request_phases.record("capacity_session", (time.perf_counter() - started) * 1000)
+        classified: dict[str, _Host] | None = None
+
+        def hosts_of() -> dict[str, _Host]:
+            nonlocal classified
+            if classified is None:
+                facts, elapsed = facts_future.result()
+                request_phases.record("capacity_facts", elapsed)
+                classified = facts.classify(project_id=project_id, availability_zone=availability_zone)
+            return classified
+
+        # The Nova facts and the Placement shapes do not depend on each other: the facts are read in
+        # the background while the provider roots and the shapes are, and the first thing that needs them
+        # (the inventory plan, then the verdicts) waits here. Every read is still read-only and bounded
+        # by the same deadline.
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="capacity-facts") as facts_pool:
+            facts_future = facts_pool.submit(_timed_facts, snapshot, client, deadline)
+            try:
+                started = time.perf_counter()
+                snapshot.provider_roots(client, deadline)
+                request_phases.record("capacity_roots", (time.perf_counter() - started) * 1000)
+            except Exception:
+                facts_future.result()  # The serial order read the facts first: their failure is the one reported.
+                raise
+            verdicts: dict[_Demand, FlavorCapacityInfo] = {}
+            prefetch_failures = _prefetch(pending.values(), hosts_of, snapshot, client, deadline)
+            hosts = hosts_of()
         for flavor_id, demand in pending.items():
             if demand not in verdicts:
                 try:

@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 
 # A request never needs more than a handful of stages; the cap keeps a bug from growing the log line.
-_MAX_PHASES = 24
+_MAX_PHASES = 32
 _phases: ContextVar[dict[str, float] | None] = ContextVar("request_phases", default=None)
 
 

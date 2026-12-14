@@ -40,7 +40,7 @@ def test_a_runaway_caller_cannot_grow_the_log_line_without_bound():
     try:
         for index in range(100):
             request_phases.record(f"stage{index}", 1.0)
-        assert len(request_phases.snapshot()) == 24
+        assert len(request_phases.snapshot()) == request_phases._MAX_PHASES
         request_phases.record("stage0", 1.0)  # an existing stage still accumulates
         assert request_phases.snapshot()["stage0"] == 2.0
     finally:

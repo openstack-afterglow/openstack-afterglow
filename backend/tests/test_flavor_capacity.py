@@ -1011,13 +1011,74 @@ async def test_provider_inventories_are_read_concurrently_once_each(cloud, monke
     assert gauge["max"] >= 2
 
 
+NOVA_FACTS = ("/os-services", "/os-aggregates", "/os-hypervisors/detail")
+
+
+async def test_the_nova_facts_are_read_concurrently_and_judged_exactly_as_serial_reads_do(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud, gpu_taken=True)
+    gauge = _track_concurrency(cloud, monkeypatch, NOVA_FACTS)
+
+    concurrent = await evaluate(gpu, cpu)
+
+    assert gauge["max"] == 3
+    assert [concurrent[key].status for key in ("gpu", "cpu")] == ["insufficient", "available"]
+    monkeypatch.setattr(flavor_capacity, "run_parallel", lambda *calls, max_workers=None: [call() for call in calls])
+    assert _comparable(concurrent) == _comparable(await evaluate(gpu, cpu))
+
+
+async def test_the_nova_facts_are_read_while_placement_is_read_not_before_it(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud)
+    cloud.stalls["/compute/v2.1/os-hypervisors/detail"] = 0.3
+    events: list[tuple[str, str]] = []
+    original = cloud.send
+
+    def send(request, **kwargs):
+        path = request.url.split("?")[0].split("/", 3)[-1]
+        events.append(("start", path))
+        try:
+            return original(request, **kwargs)
+        finally:
+            events.append(("end", path))
+
+    monkeypatch.setattr(cloud, "send", send)
+
+    assert [(await evaluate(gpu, cpu))[key].status for key in ("gpu", "cpu")] == ["available", "available"]
+
+    names = [(kind, path) for kind, path in events]
+    hypervisors_done = names.index(("end", "compute/v2.1/os-hypervisors/detail"))
+    assert any(kind == "start" and path.endswith("allocation_candidates") for kind, path in names[:hypervisors_done])
+    # Nothing that depends on the facts ran ahead of them: inventories are planned from eligible hosts only.
+    assert not any(path.endswith("/inventories") for _, path in names[:hypervisors_done])
+
+
+async def test_a_facts_failure_is_the_one_reported_when_placement_also_fails(cloud, caplog):
+    cloud.add_host(ROOT_A, vcpu=(32, 0), ram=(65536, 0), gpus=[(GPU_A1, 0)])
+    cloud.answers[GPU_SHAPE] = [EXPLAINED]
+    cloud.failures["/compute/v2.1/os-services"] = (403, b'{"forbidden": {"code": 403}}')
+    cloud.failures["/compute/v2.1/os-hypervisors/detail"] = (500, b"{}")
+    cloud.failures["/placement/resource_providers"] = (503, b"{}")
+
+    with caplog.at_level("WARNING", logger=flavor_capacity._logger.name):
+        capacity = (await evaluate(flavor("gpu", specs=GPU_SPECS, name="gpu.3090ti_4c")))["gpu"]
+
+    assert capacity.status == "unavailable"
+    (record,) = [r for r in caplog.records if r.getMessage() == "flavor host capacity snapshot unavailable"]
+    # The first read in the serial order (services) is reported, not whichever failed first on the wall clock.
+    assert str(record.exc_info[1]) == "compute 2.53 returned HTTP 403"
+
+
 async def test_a_single_shape_keeps_the_plain_serial_path(cloud, monkeypatch):
     gpu, _ = _two_shape_cloud(cloud)
 
-    def forbidden(*args, **kwargs):
-        raise AssertionError("one shape has nothing to overlap")
+    real = flavor_capacity.ThreadPoolExecutor
 
-    monkeypatch.setattr(flavor_capacity, "ThreadPoolExecutor", forbidden)
+    def only_the_facts_read(*args, **kwargs):
+        # The Nova facts overlap the provider-roots read for every evaluation; one shape has nothing to overlap.
+        if kwargs.get("thread_name_prefix") != "capacity-facts":
+            raise AssertionError("one shape has nothing to overlap")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(flavor_capacity, "ThreadPoolExecutor", only_the_facts_read)
 
     assert (await evaluate(gpu))["gpu"].status == "available"
 
