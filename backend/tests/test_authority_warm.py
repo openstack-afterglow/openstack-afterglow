@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import HTTPException
 
-from app.services import authority_warm, domain_projects, domain_scope, keystone
+from app.services import authority_warm, domain_scope, keystone
 from app.services.native_operation import NativeOperation
 from app.utils import request_phases
 from tests.test_domain_projects import domain_native as domain_native

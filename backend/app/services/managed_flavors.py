@@ -637,7 +637,9 @@ def _directory_projects(ks):
             if isinstance(did, str) and did
         )
     )
-    listings = dict(zip(wanted, run_parallel(*(listing(did) for did in wanted), max_workers=_DIRECTORY_FANOUT)))
+    listings = dict(
+        zip(wanted, run_parallel(*(listing(did) for did in wanted), max_workers=_DIRECTORY_FANOUT), strict=True)
+    )
     projects, seen_domains, seen_projects = {}, set(), set()
     for domain in domains:
         info = info_of(domain)

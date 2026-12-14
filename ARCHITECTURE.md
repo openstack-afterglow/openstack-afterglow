@@ -2511,8 +2511,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "52cf17a2209ede12d6cb92226eb8965c934fc8ca22dd74663935b769bf1dca29",
-  "reviewed_at": "2026-12-14T10:26:37Z",
+  "source_sha256": "b6d71cbfb39b0bd57e5003843d16bfde815be7c9237b308c25b00434657989b0",
+  "reviewed_at": "2026-12-14T10:32:40Z",
   "summary": "1.46.2 composer 디렉터리·shape·인증 manager 증명 선읽기"
 }
 ```

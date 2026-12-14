@@ -1,9 +1,8 @@
 """Standard Nova/Placement stable inventory and complete domain directory."""
 
-from types import SimpleNamespace
-
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
