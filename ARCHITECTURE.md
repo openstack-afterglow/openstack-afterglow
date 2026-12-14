@@ -2512,8 +2512,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "27aaf0b38bc9fed062cd9d876718d68590d97aa91d88e42d57fbe5e1fda6b115",
-  "reviewed_at": "2026-12-14T16:40:07Z",
-  "summary": "1.47.0: unified voice studio"
+  "reviewed_at": "2026-12-14T17:24:29Z",
+  "summary": "archive 1.47.0 openspec"
 }
 ```
 <!-- architecture-review:end -->
