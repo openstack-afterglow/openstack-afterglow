@@ -50,7 +50,9 @@ _MAX_PCI_DEVICES = 16
 _REQUEST_TIMEOUT_SECONDS = 5.0
 _DEADLINE_SECONDS = 15.0
 # Placement answers concurrent reads in parallel (14 candidate queries: 1,060 ms serial, 162 ms with 7 threads).
-_PREFETCH_WORKERS = 8
+# The composer reads 14 shapes: with 8 workers that is two rounds, with 16 one (production container, 14
+# alternating runs: shape reads 299 -> 203 ms, 8 -> 14 workers; 10 workers gave no gain over 8).
+_PREFETCH_WORKERS = 16
 
 _MEMORY = "MEMORY_MB"
 _VCPU = "VCPU"

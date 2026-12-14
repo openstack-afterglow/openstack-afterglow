@@ -30,10 +30,13 @@ from app.models.db import RuntimeSetting
 from app.services import flavor_automation_policy, flavor_capacity, identity_roles
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.nova import native_flavor_extra_specs
+from app.services.parallel import run_parallel
 from app.services.work_dispatcher import checkpoint, checkpoint_sync, close_connection, open_connection, run_sync
 
 KEY = "compute.managed_flavors"
 OWNER = "domain-compute-v1"
+# Concurrent per-domain project lists in the pool directory read (the same cap as the authority warm-ups).
+_DIRECTORY_FANOUT = 4
 MARKER = "afterglow:managed_by"
 CPU_TOKEN = CPU_CONTROL_SPEC
 _NAMESPACE = uuid.UUID("dd6df1c2-c410-4e7e-a329-5f13451476d3")
@@ -609,9 +612,35 @@ def _directory_projects(ks):
             # evidence failure here, not a policy/lease cancellation fence.
             raise ValueError("incomplete managed flavor project directory") from exc
 
+    def info_of(row):
+        return row if isinstance(row, dict) else getattr(row, "_info", None)
+
+    def listing(did):
+        def run():
+            try:
+                path = f"/projects?domain_id={quote(did, safe='')}"
+                return complete(ks.projects, path, "projects", domain=did), None
+            except Exception as exc:  # raised below at this domain's turn, as the serial read raised it
+                return None, exc
+
+        return run
+
+    domains = complete(ks.domains, "/domains", "domains")
+    # One project list per domain, each independent of the others: read them side by side, then judge the
+    # domains in order, so the first invalid record or failed read reported is the one the serial reads reported.
+    wanted = list(
+        dict.fromkeys(
+            did
+            for row in domains
+            if isinstance(info_of(row), dict)
+            for did in [info_of(row).get("id")]
+            if isinstance(did, str) and did
+        )
+    )
+    listings = dict(zip(wanted, run_parallel(*(listing(did) for did in wanted), max_workers=_DIRECTORY_FANOUT)))
     projects, seen_domains, seen_projects = {}, set(), set()
-    for domain in complete(ks.domains, "/domains", "domains"):
-        info = domain if isinstance(domain, dict) else getattr(domain, "_info", None)
+    for domain in domains:
+        info = info_of(domain)
         if not isinstance(info, dict):
             raise ValueError("invalid domain directory")
         did = info.get("id")
@@ -620,8 +649,10 @@ def _directory_projects(ks):
         seen_domains.add(did)
         policy = normalize_policy(info.get("afterglow_compute_pool"))
         pool = policy["enabled"] and info["enabled"]
-        path = f"/projects?domain_id={quote(did, safe='')}"
-        for project in complete(ks.projects, path, "projects", domain=did):
+        rows, error = listings[did]
+        if error is not None:
+            raise error
+        for project in rows:
             pi = project if isinstance(project, dict) else getattr(project, "_info", None)
             if not isinstance(pi, dict):
                 raise ValueError("invalid project directory")

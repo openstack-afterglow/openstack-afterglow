@@ -111,5 +111,15 @@ def _warm(operation, user_id, domain_id) -> None:
         _quiet(domain_projects._raw, ks, catalog, reads=reads),
         # The user's effective assignments, which the ordered domain membership check reads.
         _quiet(domain_projects.assert_membership, user_id, domain_id, operation=operation),
+        # Queued behind the first finisher; the domain's managed group, read when the manager proof starts.
+        _quiet(domain_projects._projection, domain_id, ks, reads=reads),
         max_workers=_FANOUT,
     )
+    # What the manager proof reads next depends on those answers: the groups behind the Default project's
+    # assignments (and their members) and the manager users themselves. They do not depend on each other.
+    try:
+        sources, active_users, groups = domain_projects.manager_proof_warmers(ks, default, catalog, reads=reads)
+    except Exception:
+        return
+    # The group reads fan out by themselves; keep one request within _FANOUT reads at a time.
+    run_parallel(_quiet(sources), _quiet(active_users), max_workers=2 if groups < _FANOUT else 1)

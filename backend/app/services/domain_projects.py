@@ -308,6 +308,39 @@ def _manager_users(ks, project, catalog, *, reads=None, raw=None, operation=None
     return effective
 
 
+def manager_proof_warmers(ks, project, catalog, *, reads):
+    """The reads ``_manager_users`` makes after the Default project's assignments are in ``reads``.
+
+    Latency only, like ``_warm_exact``: returns ``(sources, active_users, group_count)`` where the two
+    callables make exactly the group/member reads and the manager-user reads the ordered pass will make,
+    so they can run side by side. Raises when an input is missing; the caller then skips the warm-up and
+    the ordered pass reads and reports what is wrong.
+    """
+    from app.services.project_service import _expanded_role_ids
+
+    manager = _canonical(catalog, "manager")["id"]
+    rows = _derived_rows(ks, project["id"], _field(project, "domain_id"), catalog, reads=reads)
+    native_project = _exact(ks.projects, project["id"], reads=reads)
+    graph = _raw(ks, catalog, reads=reads)
+    ancestors = _ancestors(ks, native_project, reads=reads)
+    groups = {meta["group_id"] for meta in graph if meta["group_id"] and _applies(meta, native_project, ancestors)}
+    managers = sorted(
+        uid
+        for uid in {_field(_field(row, "user"), "id") for row in rows}
+        if manager in _expanded_role_ids(rows, catalog, uid)
+    )
+
+    def sources():
+        _sources(ks, native_project, catalog, None, exclude_projection=True, reads=reads)
+
+    def active_users():
+        for uid in managers:
+            with suppress(Exception):  # one unreadable user must not skip the rest; the ordered pass reports it
+                _active_user(ks, uid, reads=reads)
+
+    return sources, active_users, len(groups)
+
+
 def has_manager(user_id, domain_id, *, ks=None, catalog=None, operation=None):
     ks, reads = _read_context(ks, operation=operation)
     if not _active_user(ks, user_id, reads=reads) or not _enabled(_exact(ks.domains, domain_id, reads=reads)):

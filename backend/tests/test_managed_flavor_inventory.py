@@ -2,6 +2,9 @@
 
 from types import SimpleNamespace
 
+import threading
+import time
+
 import pytest
 
 from app.services import managed_flavors as svc
@@ -154,6 +157,69 @@ def test_pool_project_directory_501_rows_has_no_per_project_get(directory):
     assert len(projects) == 501 and projects["p0"]["domain_id"] == "d"
     assert projects["p0"]["limits"] == {"CPU": 64, "MEMORY_MB": 131072}
     assert directory.calls == ["/domains", "/projects?domain_id=d"]
+
+
+def several_domains(count, *, delay=0.0):
+    """A directory of ``count`` domains with two projects each, counting concurrent project-list reads."""
+    policy = {"schema": 1, "revision": 1, "enabled": True, "limits": {"CPU": 64}, "project_limits": {}}
+    bodies = {
+        "/domains": {
+            "domains": [{"id": f"d{i}", "enabled": True, "afterglow_compute_pool": policy} for i in range(count)],
+            "links": {"next": None},
+        }
+    }
+    for i in range(count):
+        bodies[f"/projects?domain_id=d{i}"] = {
+            "projects": [{"id": f"d{i}-p{j}", "domain_id": f"d{i}", "enabled": True} for j in range(2)],
+            "links": {"next": None},
+        }
+    gauge, lock, calls = {"now": 0, "max": 0}, threading.Lock(), []
+
+    class Transport:
+        def get(self, path):
+            with lock:
+                calls.append(path)
+                gauge["now"] += 1
+                gauge["max"] = max(gauge["max"], gauge["now"])
+            try:
+                time.sleep(delay)
+                return None, bodies[path]
+            finally:
+                with lock:
+                    gauge["now"] -= 1
+
+    manager = SimpleNamespace(client=Transport())
+    return SimpleNamespace(ks=SimpleNamespace(domains=manager, projects=manager), bodies=bodies, calls=calls, gauge=gauge)
+
+
+def test_the_project_lists_of_several_domains_are_read_side_by_side_with_the_same_result():
+    cloud = several_domains(5, delay=0.05)
+
+    projects = svc._directory_projects(cloud.ks)
+
+    assert sorted(projects) == sorted(f"d{i}-p{j}" for i in range(5) for j in range(2))
+    assert all(projects[f"d{i}-p0"]["domain_id"] == f"d{i}" for i in range(5))
+    assert cloud.gauge["max"] >= 2
+    assert cloud.gauge["max"] <= svc._DIRECTORY_FANOUT
+    assert cloud.calls[0] == "/domains" and len(cloud.calls) == 6
+
+
+def test_a_failed_project_list_is_reported_before_a_later_invalid_domain():
+    cloud = several_domains(3)
+    cloud.bodies["/projects?domain_id=d0"]["truncated"] = True
+    cloud.bodies["/domains"]["domains"][2]["id"] = "d1"  # a duplicate domain id further down
+
+    with pytest.raises(ValueError, match="incomplete"):
+        svc._directory_projects(cloud.ks)
+
+
+def test_an_invalid_domain_is_reported_before_a_later_failed_project_list():
+    cloud = several_domains(3)
+    cloud.bodies["/domains"]["domains"][1]["enabled"] = "yes"  # not a boolean
+    cloud.bodies["/projects?domain_id=d2"]["truncated"] = True
+
+    with pytest.raises(ValueError, match="invalid domain directory"):
+        svc._directory_projects(cloud.ks)
 
 
 @pytest.mark.parametrize("key,value", [("limited", True), ("truncated", True), ("links", {"next": "next-page"})])

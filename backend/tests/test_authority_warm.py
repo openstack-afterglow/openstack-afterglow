@@ -8,10 +8,11 @@ from unittest.mock import Mock
 import pytest
 from fastapi import HTTPException
 
-from app.services import authority_warm, domain_scope, keystone
+from app.services import authority_warm, domain_projects, domain_scope, keystone
 from app.services.native_operation import NativeOperation
 from app.utils import request_phases
 from tests.test_domain_projects import domain_native as domain_native
+from tests.test_domain_projects import grant, row
 
 
 def ordered_authority(operation):
@@ -45,6 +46,72 @@ def test_warm_then_ordered_makes_exactly_the_reads_the_ordered_pass_alone_makes(
     assert max(warmed_reads.values()) == 1
     assert not warmed_reads - expected_reads
     assert warmed_reads + Counter(native.read_calls) == expected_reads
+
+
+def group_managed_default(native):
+    """A plain member of tenant-a whose Default project is managed through a group of two users."""
+    native.group_rows["external"] = row(id="external", name="external", domain_id="home", description="")
+    native.members["external"] = {"creator", "second"}
+    native.raw = [
+        grant("manager", group="external", project="default-a"),
+        grant("project_reader", user="ordinary", project="default-a"),
+    ]
+
+
+def ordered_member(operation):
+    context = domain_scope.domain_context("ordinary", "tenant-a", operation=operation)
+    return context, keystone._is_system_admin("ordinary", operation=operation)
+
+
+def test_warm_also_reads_the_groups_and_manager_users_behind_the_default_project(native):
+    group_managed_default(native)
+    with NativeOperation() as plain:
+        expected = ordered_member(plain)
+    expected_reads = Counter(native.read_calls)
+    native.read_calls.clear()
+
+    with NativeOperation() as operation:
+        authority_warm.warm_authority(operation, "ordinary", "tenant-a")
+        warmed_reads = Counter(native.read_calls)
+        native.read_calls.clear()
+        result = ordered_member(operation)
+
+    assert result == expected
+    assert result[0]["is_domain_manager"] is False
+    assert max(warmed_reads.values()) == 1
+    # The group, its members and both manager users were read before the ordered pass, which finds all
+    # of them and makes no native call of its own.
+    assert native.read_calls == []
+    assert warmed_reads == expected_reads
+    assert {("group", "external"), ("user", "creator"), ("user", "second")} <= set(warmed_reads)
+
+
+def test_the_group_read_and_the_manager_user_reads_overlap(native, monkeypatch):
+    group_managed_default(native)
+    spans, lock = {}, threading.Lock()
+
+    def timed(kind, original):
+        def read(object_id):
+            started = time.monotonic()
+            time.sleep(0.1)
+            try:
+                return original(object_id)
+            finally:
+                with lock:
+                    spans[(kind, object_id)] = (started, time.monotonic())
+
+        return read
+
+    monkeypatch.setattr(native.groups, "get", timed("group", native.groups.get))
+    monkeypatch.setattr(native.users, "get", timed("user", native.users.get))
+
+    with NativeOperation() as operation:
+        authority_warm.warm_authority(operation, "ordinary", "tenant-a")
+
+    # The manager users are read only by the manager proof's own stage: that read starts while the group
+    # is still being read instead of after it.
+    (group_start, group_end), (user_start, user_end) = spans[("group", "external")], spans[("user", "creator")]
+    assert user_start < group_end and group_start < user_end
 
 
 def test_warm_reads_overlap_instead_of_following_each_other(native, monkeypatch):
