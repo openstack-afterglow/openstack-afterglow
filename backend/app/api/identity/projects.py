@@ -203,25 +203,45 @@ async def delete_project(project_id: str, token_info: dict = Depends(get_token_i
 # ─── 권한 및 역할 조회 ────────────────────────────────────────────────────────
 
 
+def _permission_services(services: str | None) -> dict:
+    """``services`` re-reads only the named native policies and waits for them.
+
+    Without it every configured service is read with a bounded wait; a service that
+    does not answer in time is reported as ``policy_timeout`` for a follow-up read.
+    """
+    from app.api.deps import BROWSER_POLICY_TIMEOUT_SECONDS
+    from app.services.service_authorization import service_policy_availability
+
+    if services is None:
+        return {"policy_timeout": BROWSER_POLICY_TIMEOUT_SECONDS}
+    names = frozenset(name for name in services.split(",") if name)
+    if not names or not names <= service_policy_availability().keys():
+        raise HTTPException(status_code=422, detail="Unknown native service")
+    return {"services": names}
+
+
 @router.get("/current/permissions", response_model=ProjectPermissionsResponse)
 async def get_current_project_permissions(
     token_info: dict = Depends(get_token_info),
+    services: str | None = Query(None, max_length=200),
 ):
     """현재 활성 프로젝트에 대한 호출자의 역할 및 실효 권한 조회."""
-    return await get_caller_project_permissions(token_info=token_info)
+    return await get_caller_project_permissions(token_info=token_info, **_permission_services(services))
 
 
 @router.get("/{project_id}/permissions", response_model=ProjectPermissionsResponse)
 async def get_project_permissions(
     project_id: str = Path(...),
     token_info: dict = Depends(get_token_info),
+    services: str | None = Query(None, max_length=200),
 ):
     """지정된 프로젝트에 대한 호출자의 역할 및 실효 권한 조회.
 
     'current'를 넘기면 현재 프로젝트의 권한을 반환합니다.
     """
+    options = _permission_services(services)
     if project_id == "current":
-        return await get_caller_project_permissions(token_info=token_info)
+        return await get_caller_project_permissions(token_info=token_info, **options)
 
     from app.services.domain_scope import assert_project_domain
 
@@ -234,14 +254,14 @@ async def get_project_permissions(
         try:
             await _cached_validate(token_info["token"], project_id)
             return await get_caller_project_permissions(
-                project_id=project_id, token_info={**token_info, "is_system_admin": False}
+                project_id=project_id, token_info={**token_info, "is_system_admin": False}, **options
             )
         except HTTPException:
             raise
         except Exception:
             raise HTTPException(status_code=403, detail="해당 프로젝트에 대한 접근 권한이 없습니다.")
 
-    return await get_caller_project_permissions(project_id=project_id, token_info=token_info)
+    return await get_caller_project_permissions(project_id=project_id, token_info=token_info, **options)
 
 
 # ─── 멤버 조회 ────────────────────────────────────────────────────────────────

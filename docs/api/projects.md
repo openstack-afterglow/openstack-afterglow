@@ -92,6 +92,8 @@ Waygate의 `waygate-inventory_reader`는 비밀 없는 metadata, `waygate-connec
 
 일반 사용자 응답의 `roles`는 표시용입니다. 시스템 전용 `admin`·`manager` 및 이들을 상속하는 사용자 정의 역할 이름을 숨기며, 분류할 수 없는 사용자 정의 이름도 노출하지 않습니다. 원래 검증된 역할로 계산한 `can_write`를 전달하므로 이름이 숨겨져도 기존 프로젝트 쓰기 권한은 사라지지 않습니다. Login·refresh·프로젝트 전환 응답과 `/auth/me`도 같은 `roles`/`can_write` 계약을 사용합니다. 서버는 표시용 배열이나 JWT의 과거 역할을 서비스 action 권한으로 쓰지 않습니다. BFF의 현재 membership·system 경계 뒤 원래 credential을 받은 native 서비스가 현재 전역 역할 ID·유효 할당과 `oslo.policy`/운영자 YAML로 action을 평가하고 프로젝트·사용자 소유권과 credential ceiling을 별도로 검증합니다. 이 permissions 응답의 `is_manager`는 현재 프로젝트 owner/admin **또는 system admin**이며 DB manager를 의미하지 않습니다. 이 값만으로 lifecycle·membership endpoint 허용 여부를 추측하지 않습니다. 현재 프로젝트가 없으면 `403`입니다.
 
+**대기 상한과 서비스별 재조회.** `services` 없이 호출하면 각 native 서비스 정책을 최대 2.5초까지 기다립니다. 그 안에 응답하지 않은 서비스는 `service_permission_errors`에 `"policy_timeout"`으로 표시되고(해당 서비스 액션만 비활성화, 거부로 보지 않음), 브라우저는 `?services=<name>[,<name>]`로 그 서비스만 다시 조회해 병합합니다. `services`를 주면 지정한 서비스만 대기 상한 없이 조회합니다. 알 수 없는 서비스 이름은 422입니다. 프로젝트 역할 조회와 native 정책 조회는 동시에 진행합니다.
+
 ### 응답 (200 OK)
 
 ```json

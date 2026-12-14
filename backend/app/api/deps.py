@@ -799,9 +799,18 @@ def require_project_write(token_info: dict = Depends(get_token_info)) -> dict:
     )
 
 
+# A browser permission snapshot waits this long per native service. A slower service is
+# reported as ``policy_timeout`` (actions disabled, never a denial) and the client reads
+# only that service again, so one slow policy endpoint does not hold back every page.
+BROWSER_POLICY_TIMEOUT_SECONDS = 2.5
+
+
 async def get_caller_project_permissions(
     project_id: str | None = None,
     token_info: dict = Depends(get_token_info),
+    *,
+    services: frozenset[str] | None = None,
+    policy_timeout: float | None = None,
 ) -> dict:
     """호출자의 특정 프로젝트(또는 현재 컨텍스트)에 대한 실효 권한과 역할을 반환."""
     effective_project_id = project_id or token_info.get("project_id") or ""
@@ -814,7 +823,18 @@ async def get_caller_project_permissions(
 
     await asyncio.to_thread(assert_project_domain, token_info.get("domain_id", ""), effective_project_id)
 
-    access = await get_project_access(effective_project_id, token_info["user_id"])
+    # Native services evaluate their own policy from the caller's token and target project,
+    # so the policy reads do not wait for the Keystone role read.
+    snapshot = asyncio.create_task(
+        service_permission_snapshot(
+            {**token_info, "project_id": effective_project_id}, timeout=policy_timeout, services=services
+        )
+    )
+    try:
+        access = await get_project_access(effective_project_id, token_info["user_id"])
+    except BaseException:
+        snapshot.cancel()
+        raise
     roles = access["roles"]
     is_sys_admin = token_info.get("is_system_admin") is True
     principal = {**token_info, "project_id": effective_project_id, "roles": roles}
@@ -827,7 +847,7 @@ async def get_caller_project_permissions(
 
     from app.services.identity_roles import visible_role_names
 
-    native_permissions, permission_errors = await service_permission_snapshot(principal)
+    native_permissions, permission_errors = await snapshot
     # A disabled dashboard integration is not a native denial; report it so the UI does not say "no permission".
     permission_errors = {
         **{service: "service_disabled" for service, enabled in service_policy_availability().items() if not enabled},

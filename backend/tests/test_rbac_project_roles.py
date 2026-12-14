@@ -246,3 +246,38 @@ async def test_api_instances_mutation_blocked_for_reader(reader_client):
     resp_start = await reader_client.post("/api/v1/instances/inst-123/start")
     assert resp_start.status_code == 403
     assert "읽기 전용" in resp_start.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_slow_native_policy_is_bounded_then_read_alone(client, project_authority, monkeypatch):
+    """A slow service no longer holds back the snapshot; the client re-reads just that service."""
+    import asyncio
+
+    from app.services import service_authorization, service_proxy
+
+    monkeypatch.setattr(
+        service_authorization,
+        "service_policy_availability",
+        lambda: {"lumen": True, "drover": False, "waygate": True, "palimpsest": False},
+    )
+    monkeypatch.setattr("app.api.deps.BROWSER_POLICY_TIMEOUT_SECONDS", 0.05)
+    release = asyncio.Event()
+
+    async def policy(service, token_info, *, timeout=None):
+        if service == "waygate":
+            await release.wait()
+        return {"capabilities": [f"{service}-inventory_reader"]}
+
+    monkeypatch.setattr(service_proxy, "get_policy_capabilities", policy)
+    first = (await client.get("/api/v1/projects/current/permissions")).json()
+    assert first["service_permissions"]["lumen"] == ["lumen-inventory_reader"]
+    assert first["service_permission_errors"]["waygate"] == "policy_timeout"
+    assert "lumen" not in first["service_permission_errors"]
+
+    release.set()
+    again = await client.get("/api/v1/projects/current/permissions", params={"services": "waygate"})
+    assert again.status_code == 200
+    assert again.json()["service_permissions"]["waygate"] == ["waygate-inventory_reader"]
+    assert "waygate" not in again.json()["service_permission_errors"]
+    unknown = await client.get("/api/v1/projects/current/permissions", params={"services": "waygate,nope"})
+    assert unknown.status_code == 422

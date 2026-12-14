@@ -2,6 +2,7 @@ import { derived, get, writable } from 'svelte/store';
 import { api } from '$lib/api/client';
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 import { sessionScopeKey } from '$lib/utils/authSession';
+import { criticalBootPending } from '$lib/utils/bootDeferral';
 
 export interface ProfileImage { kind: 'gravatar' | 'generated' | 'upload'; url: string | null }
 interface ImageState { image: ProfileImage | null; loading: boolean; busy: boolean; failed: boolean }
@@ -19,6 +20,8 @@ export function createProfileImageStore() {
 	const allowed = () => active && !!get(auth).token && get(authReady) && !get(logoutInProgress) && !get(projectSwitching);
 	const current = (revision: number) => revision === generation && allowed();
 	async function load() {
+		const bootWait = criticalBootPending();
+		if (bootWait) await bootWait;
 		if (!allowed() || value.busy) return;
 		const revision = ++generation;
 		controller?.abort(); controller = new AbortController();

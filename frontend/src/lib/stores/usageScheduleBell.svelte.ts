@@ -5,6 +5,7 @@ import { auth } from '$lib/stores/auth';
 import { authDisplayContext } from '$lib/stores/authDisplayContext';
 import { scheduleUrgency, validUsageSchedule } from '$lib/utils/instanceUsage';
 import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
+import { criticalBootPending } from '$lib/utils/bootDeferral';
 
 export function createUsageScheduleBell(options: { enabled: () => boolean }) {
 	let count = $state<number | null>(null);
@@ -19,6 +20,8 @@ export function createUsageScheduleBell(options: { enabled: () => boolean }) {
 	let mounted = false;
 
 	async function refresh() {
+		const bootWait = criticalBootPending();
+		if (bootWait) await bootWait;
 		if (!enabled || !owner || controller || disposed) return;
 		const requestOwner = owner;
 		const token = get(auth).token;

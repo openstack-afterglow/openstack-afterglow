@@ -2,6 +2,7 @@ import { derived, readable, readonly, writable } from 'svelte/store';
 import { auth, authReady, projectSwitching } from './auth';
 import { t } from '$lib/i18n/ns/account';
 import { api } from '$lib/api/client';
+import { authorityReadInFlight } from '$lib/utils/bootDeferral';
 
 export interface ProjectPermissions {
 	is_owner: boolean;
@@ -26,6 +27,7 @@ let refresh: (() => Promise<void>) | null = null;
 export const projectPermissions = readable<PermissionState>(empty, (publish) => {
 	const set = (state: PermissionState) => {
 		permissionObservation.set(state);
+		authorityReadInFlight.set(state.loading);
 		publish(state);
 	};
 	let generation = 0;
@@ -34,12 +36,32 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 		const scope = current;
 		if (!scope) return;
 		const request = ++generation;
+		const owned = () => current === scope && request === generation;
 		set({ permissions: null, loading: true, error: '' });
+		let permissions: ProjectPermissions;
 		try {
-			const permissions = await api.get<ProjectPermissions>('/api/v1/projects/current/permissions', scope.token, scope.projectId, { refresh: true });
-			if (current === scope && request === generation) set({ permissions, loading: false, error: '' });
+			permissions = await api.get<ProjectPermissions>('/api/v1/projects/current/permissions', scope.token, scope.projectId, { refresh: true });
 		} catch (error) {
-			if (current === scope && request === generation) set({ permissions: null, loading: false, error: error instanceof Error ? error.message : t('projectSettings.permissionsFailed') });
+			if (owned()) set({ permissions: null, loading: false, error: error instanceof Error ? error.message : t('projectSettings.permissionsFailed') });
+			return;
+		}
+		if (!owned()) return;
+		set({ permissions, loading: false, error: '' });
+		// The snapshot waits a bounded time per service; a slow one arrives as policy_timeout
+		// (its actions stay disabled, never denied) and is read again on its own.
+		const late = Object.entries(permissions.service_permission_errors ?? {}).filter(([, code]) => code === 'policy_timeout').map(([service]) => service);
+		if (!late.length) return;
+		try {
+			const extra = await api.get<ProjectPermissions>(`/api/v1/projects/current/permissions?services=${late.join(',')}`, scope.token, scope.projectId, { refresh: true });
+			if (!owned()) return;
+			const errors = Object.fromEntries(Object.entries(permissions.service_permission_errors ?? {}).filter(([service]) => !late.includes(service)));
+			for (const service of late) {
+				if (extra.service_permission_errors?.[service]) errors[service] = extra.service_permission_errors[service];
+			}
+			const leaves = Object.fromEntries(late.map((service) => [service, extra.service_permissions?.[service] ?? []]));
+			set({ permissions: { ...permissions, service_permissions: { ...permissions.service_permissions, ...leaves }, service_permission_errors: errors }, loading: false, error: '' });
+		} catch {
+			// The timed-out services keep their unavailable state; nothing is inferred.
 		}
 	}
 	refresh = load;
@@ -53,7 +75,7 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 		set(empty);
 		if (scope) void load();
 	});
-	return () => { current = null; ++generation; refresh = null; unsubscribe(); permissionObservation.set(empty); };
+	return () => { current = null; ++generation; refresh = null; unsubscribe(); permissionObservation.set(empty); authorityReadInFlight.set(false); };
 });
 
 export async function refreshProjectPermissions(): Promise<void> { await refresh?.(); }

@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.48.0] - 2026-12-14 (UTC)
+
+### Changed
+
+- 채팅을 포함한 대시보드 첫 화면이 프로젝트 권한을 더 빨리 확인합니다. 권한 조회는 서비스(Lumen·Drover·Waygate·Palimpsest)마다 최대 2.5초만 기다리고, 늦은 서비스는 잠시 "확인 중"으로 두었다가 그 서비스만 다시 읽어 합칩니다. 그동안 운영에서 Waygate 정책 조회가 1.4초, 가끔 9.8초까지 걸려 채팅 입력이 그만큼 막혔습니다. 프로젝트 역할 조회와 서비스 정책 조회도 동시에 진행합니다.
+- 공지 배지, 프로필 이미지, 튜토리얼 상태, 사용 예약 알림은 화면의 권한 조회가 끝난 뒤(최대 4초) 읽습니다. 첫 화면에서 동시에 나가는 인증 요청이 줄어 각 요청이 덜 느려집니다.
+
+### Changed (English)
+
+- Dashboard pages, chat included, confirm project permissions sooner. The permission snapshot waits at most 2.5 s per native service (Lumen, Drover, Waygate, Palimpsest); a late service shows as "checking" and is read again on its own. In production the Waygate policy read took 1.4 s and sometimes 9.8 s, holding the chat composer that long. The project role read and the service policy reads now run concurrently.
+- Announcement badge, profile image, tour status and usage reminders load after the page's permission read (at most 4 s), so fewer authenticated requests compete during the first paint.
+
 ## [1.47.0] - 2026-12-14 (UTC)
 
 ### Changed

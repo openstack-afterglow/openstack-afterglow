@@ -125,4 +125,20 @@ describe('API leaf service capabilities', () => {
 		expect(get(projectPermissions).error).toBe('');
 		expect(get(serviceCapabilities)('lumen-chat_user')).toBe(true);
 	});
+	it('keeps a timed-out service unavailable, then reads only that service again', async () => {
+		const follow = Promise.withResolvers<ProjectPermissions>();
+		mocks.get.mockResolvedValueOnce({ ...permissions(['lumen-chat_user']), service_permissions: { lumen: ['lumen-chat_user'], waygate: [] },
+			service_permission_errors: { waygate: 'policy_timeout', drover: 'service_disabled' } });
+		mocks.get.mockReturnValueOnce(follow.promise);
+		stop = serviceCapabilities.subscribe(() => {}); await settle();
+		expect(get(serviceCapabilities)('lumen-chat_user')).toBe(true);
+		expect(get(serviceCapabilities)('waygate-gateways_reader')).toBe(false);
+		expect(get(serviceDenials)('waygate-gateways_reader')).toBe(false);
+		expect(mocks.get).toHaveBeenLastCalledWith('/api/v1/projects/current/permissions?services=waygate', 'a', 'a', { refresh: true });
+		follow.resolve({ ...permissions([]), service_permissions: { waygate: ['waygate-gateways_reader'] }, service_permission_errors: {} });
+		await settle(); await settle();
+		expect(get(serviceCapabilities)('waygate-gateways_reader')).toBe(true);
+		expect(get(serviceCapabilities)('lumen-chat_user')).toBe(true);
+		expect(get(projectPermissions).permissions?.service_permission_errors).toEqual({ drover: 'service_disabled' });
+	});
 });

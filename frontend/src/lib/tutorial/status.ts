@@ -11,6 +11,7 @@ import { get, writable } from 'svelte/store';
 import { api } from '$lib/api/client';
 import { auth } from '$lib/stores/auth';
 import { sessionScopeKey } from '$lib/utils/authSession';
+import { criticalBootPending } from '$lib/utils/bootDeferral';
 
 import type { TourId } from './tours';
 
@@ -43,6 +44,8 @@ auth.subscribe(state => {
 
 /** Display-only history is loaded once per logical login and exact scope. */
 export async function loadTutorialStatuses(force = false): Promise<void> {
+	const bootWait = criticalBootPending();
+	if (bootWait) await bootWait;
 	const state = get(auth);
 	const { token } = state;
 	if (!token) return;

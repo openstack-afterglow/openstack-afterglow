@@ -1715,7 +1715,7 @@ Sibling services never authenticate service passwords in the caller's tenant pro
 
 For that zero-membership administrator path, Drover and Waygate separate requester authority from provider execution: a configured, independently validated trustee obtains a target-project executor credential restricted to the approved non-admin provider roles. They do not grant roles to the requester, use an admin provider credential, or fall back when executor policy is unavailable. Fresh requester/user/domain/project/system authority and executor generation/role ceilings fence admission and subsequent provider I/O; revocation or uncertain directory state prevents new sends. Durable cleanup retains uncertain credential issuance/retirement attempts rather than replaying an ambiguous write. Drover migration005 and Waygate migration007 require schema-before-writer and the documented legacy-work drain/re-admission boundary; local schema checks are not production or mixed-version qualification.
 
-Non-administrative service pages (`/api/v1/{chat,k3s,waygate,palimpsest}/*` except `.../admin/*`, and `/api/v1/projects/current/permissions`) never elevate a system administrator to system scope or target-membership bypass. Such requests use the selected project's ordinary native member/manager/reader role. The system-scoped elevation is limited to `/api/v1/admin/*` and `/api/v1/{chat,k3s,waygate,palimpsest}/admin/*` (2026-11-07; `deps._resolve_jwt_session`).
+The browser permission snapshot (`/api/v1/projects/current/permissions`) waits at most 2.5 s per native service policy and reports a late service as `policy_timeout`; the permission store re-reads only that service (`?services=`). Badge, avatar, tour and usage-reminder reads wait (at most 4 s) while the page's project authority read is in flight (`frontend/src/lib/utils/bootDeferral.ts`). Non-administrative service pages (`/api/v1/{chat,k3s,waygate,palimpsest}/*` except `.../admin/*`, and `/api/v1/projects/current/permissions`) never elevate a system administrator to system scope or target-membership bypass. Such requests use the selected project's ordinary native member/manager/reader role. The system-scoped elevation is limited to `/api/v1/admin/*` and `/api/v1/{chat,k3s,waygate,palimpsest}/admin/*` (2026-11-07; `deps._resolve_jwt_session`).
 
 Lumen keeps caller, ordinary API-key, provider and operator credential domains separate. Original Trust/application-credential/OAuth issued-role ceilings survive optional native token exchange and are persisted into native durable/child/Batch admission and rechecked before new provider work; a current system-admin owner cannot broaden the original reduced credential. Palimpsest preserves package ownership, rejects reduced credentials for human-only administrative paths and records admin-issued-key provenance; native service-principal exclusion uses complete raw directory collections. Its existing offline bootstrap extends nullable key-audit/provenance fields before writers start. Legacy missing provenance and pending OAuth/worker state require the service-specific documented cutover, not inferred authority or backfill.
 
@@ -2511,9 +2511,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "27aaf0b38bc9fed062cd9d876718d68590d97aa91d88e42d57fbe5e1fda6b115",
-  "reviewed_at": "2026-12-14T17:24:29Z",
-  "summary": "archive 1.47.0 openspec"
+  "source_sha256": "b56c9e23344490f1960ed417ddd52f717e8e4535643c4637a2aba448d674574a",
+  "reviewed_at": "2026-12-14T19:01:17Z",
+  "summary": "1.48.0: faster first permission check"
 }
 ```
 <!-- architecture-review:end -->

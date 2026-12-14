@@ -54,6 +54,7 @@
 	import { isProjectAgnosticPath } from '$lib/config/routes';
 	import { lumenSourceLoginPath } from '$lib/utils/lumenSourceNavigation';
 	import { storeLumenSourceContinuation } from '$lib/utils/mcpConsent';
+	import { criticalBootPending } from '$lib/utils/bootDeferral';
 	import './layout.css';
 
 	let { children, data } = $props();
@@ -157,6 +158,8 @@
 	}
 
 	async function refreshUnreadAnnouncementCount() {
+		const bootWait = criticalBootPending();
+		if (bootWait) await bootWait;
 		const state = get(auth);
 		const { token, projectId } = state;
 		const owner = sessionScopeKey(state);
