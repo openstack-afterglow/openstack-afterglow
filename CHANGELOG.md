@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Kolla 운영 도구 `haproxy_cert_sync.py`와 systemd timer·certbot deploy hook을 추가했다. certbot이 외부 인증서(`*.dmslab.re.kr`)를 갱신하면 세 컨트롤러 HAProxy를 컨테이너 재시작 없이 graceful reload해 적용하고, 각 노드와 VIP에서 serial을 확인한다. 만료 14일 안쪽 인증서는 실패로 표시한다.
+
+### Added (English)
+
+- Kolla operator tool `haproxy_cert_sync.py` with a systemd timer and certbot deploy hook. When certbot renews the external certificate (`*.dmslab.re.kr`), it applies it to every controller HAProxy with a graceful reload instead of a container restart and checks the serial on each node and through the VIP. A certificate within 14 days of expiry fails the run.
+
 ## [1.46.1] - 2026-12-14 (UTC)
 
 ### Fixed

@@ -767,6 +767,55 @@ After editing the override, confirm on a controller that
 `docker exec haproxy grep map_str /etc/haproxy/services.d/external-frontend.cfg`
 matches and that every enabled public hostname still reaches its own backend.
 
+### External TLS Certificate Renewal (graceful HAProxy reload)
+
+The external certificate (`*.dmslab.re.kr`) is a Let's Encrypt lineage that
+`certbot.timer` renews on the deployment host (DNS-01, 30 days before expiry, a new
+key on every renewal because `reuse_key` is not set). Kolla copies
+`/etc/kolla/certificates/haproxy.pem` into HAProxy only during a `loadbalancer`
+reconfigure, which restarts HAProxy and Keepalived, so a renewal alone never reaches
+the controllers.
+
+[`operator/afterglow_kolla_operator/haproxy_cert_sync.py`](operator/afterglow_kolla_operator/haproxy_cert_sync.py)
+closes the gap. It validates the lineage (key matches the leaf, ordered chain,
+`dmslab.re.kr`, `cloud.dmslab.re.kr` and `palimpsest.dmslab.re.kr` covered, at least
+14 days left) and writes `fullchain.pem` + `privkey.pem` to the operator copy. On every
+`loadbalancer` host, the external VIP holder last, it replaces Kolla's source file
+`/etc/kolla/haproxy/haproxy.pem` and the live file in the container, runs `haproxy -c`,
+and sends `SIGUSR2` to the container (dumb-init forwards it to the HAProxy master), a
+graceful master-worker reload. Kolla's stats socket is not admin level, so the runtime
+API refuses `set ssl cert`. The master keeps the listening sockets, new connections go
+to the new worker, and the old worker finishes established ones; the container is not
+restarted and Keepalived is not touched. Stats counters restart with the new worker. A
+failed configuration check stops before the signal, and a failed host stops the run
+before the next host. It then checks for a new worker PID and the serial on each host
+and through the VIP for `cloud.dmslab.re.kr` and `palimpsest.dmslab.re.kr`. Hosts already
+serving the lineage are skipped. A lineage
+inside the 14-day minimum fails the run, so a broken renewal shows up as a failed unit
+about two weeks before expiry. The last result is in
+`/var/lib/afterglow-haproxy-cert-sync/status.json`; replaced files are kept under
+`backups/` there and as `/etc/kolla/haproxy/.haproxy.pem.prev` on each controller.
+
+Install on the deployment host from the reviewed release share directory
+(`S=/etc/kolla/.venv/share/afterglow/kolla/operator/afterglow_kolla_operator`, or the
+same path in a checkout):
+
+```bash
+sudo install -D -m 0755 "$S/haproxy_cert_sync.py" /usr/local/libexec/afterglow/haproxy_cert_sync.py
+sudo install -m 0644 "$S/systemd/afterglow-haproxy-cert-sync.service" "$S/systemd/afterglow-haproxy-cert-sync.timer" /etc/systemd/system/
+sudo install -m 0755 "$S/systemd/certbot-deploy-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/afterglow-haproxy-cert-sync
+sudo systemctl daemon-reload && sudo systemctl enable --now afterglow-haproxy-cert-sync.timer
+sudo /etc/kolla/.venv/bin/python /usr/local/libexec/afterglow/haproxy_cert_sync.py --dry-run
+```
+
+The certbot deploy hook starts the unit right after a renewal; the daily timer
+(03:15 UTC) retries failures and catches drift. Run as root it reaches the controllers
+over SSH as `pieroot` (`--ssh-user`), which needs passwordless `sudo` there. Check a
+run with `systemctl status afterglow-haproxy-cert-sync.service` and
+`journalctl -u afterglow-haproxy-cert-sync.service`. `--force` installs and reloads
+even when a host is current. On 2026-12-14 a forced run reloaded all three controllers
+with the current certificate while 740 HTTPS probes through the VIP all returned 200.
+
 ### ProxySQL Per-Service Writer Affinity
 
 Kolla's ProxySQL role routes every OpenStack service to one Galera writer hostgroup
