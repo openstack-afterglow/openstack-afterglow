@@ -642,9 +642,13 @@ class _HostFacts:
     def fetch(cls, client: _Client, deadline: float) -> _HostFacts:
         # Three independent reads. The hypervisor listing is the slow one (about 70% of the serial time),
         # so the wall time is now that listing alone rather than all three added together.
-        (services_body, services_error), (aggregates_body, aggregates_error), (
-            hypervisor_items,
-            hypervisor_error,
+        (
+            (services_body, services_error),
+            (aggregates_body, aggregates_error),
+            (
+                hypervisor_items,
+                hypervisor_error,
+            ),
         ) = run_parallel(
             _settled(lambda: client.compute("/os-services", {"binary": "nova-compute"}, deadline)),
             _settled(lambda: client.compute("/os-aggregates", None, deadline)),
