@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.47.0] - 2026-12-14 (UTC)
+
+### Changed
+
+- 오디오 Studio가 GPT·Gemini 음성 모델을 한 화면에서 보여 줍니다. `텍스트 → 음성`, `음성 → 텍스트` 탭 옆에 `실시간 음성` 탭을 추가해 realtime API로 동작하는 모델(대화·실시간 전사·번역)을 따로 떨어진 "실시간 음성·전사" 화면 대신 같은 Studio에서 선택하고 사용합니다. 실시간 세션 연결 중과 마이크 녹음 중에는 탭이 고정됩니다. 예전 `/dashboard/chat/realtime` 주소는 `/dashboard/chat/audio?mode=realtime`으로 이동합니다.
+
+### Changed (English)
+
+- Audio Studio shows GPT and Gemini voice models on one page. A new `Realtime voice` tab next to `Text → Speech` and `Speech → Text` lists the realtime-API models (conversation, live transcription, translation), replacing the separate "Realtime voice & transcription" page. Tabs stay fixed while a realtime session or microphone recording is active. The old `/dashboard/chat/realtime` address redirects to `/dashboard/chat/audio?mode=realtime`.
+
 ## [1.46.2] - 2026-12-14 (UTC)
 
 ### Added

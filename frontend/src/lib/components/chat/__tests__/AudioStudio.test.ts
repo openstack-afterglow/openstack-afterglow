@@ -12,7 +12,11 @@ import * as experience from '$lib/utils/experience';
 import { captureFlowExperience, type CapturedFlowExperience } from '$lib/stores/__tests__/experienceFlowHarness';
 
 const calls = vi.hoisted(() => ({ models: vi.fn(), capabilities: vi.fn(), speech: vi.fn(), upload: vi.fn(), transcribe: vi.fn(), goto: vi.fn() }));
+const realtime = vi.hoisted(() => ({ models: vi.fn(), capabilities: vi.fn(), createSession: vi.fn(), connect: vi.fn() }));
+const location = vi.hoisted(() => ({ url: new URL('http://localhost/dashboard/chat/audio') }));
 vi.mock('$app/navigation', () => ({ goto: calls.goto }));
+vi.mock('$app/state', () => ({ page: { data: {}, state: {}, get url() { return location.url; } } }));
+vi.mock('$lib/api/realtimeVoice', async (original) => ({ ...await original<typeof import('$lib/api/realtimeVoice')>(), realtimeVoiceApi: realtime }));
 vi.mock('$lib/api/audioStudio', async (original) => ({ ...await original<typeof AudioModule>(), audioStudioApi: calls }));
 const gate = (feature: 'audio_output' | 'audio_input', pricing_available = true) => ({ feature_gates: { [feature]: { available: true, mode: 'native', pricing_available, reason_code: null } } });
 const model = (kind: 'tts' | 'stt', pricing = true) => ({ id: kind === 'tts' ? 17 : 19, model_kind: kind, model_name: kind, display_name: kind === 'tts' ? 'Speech model' : 'Transcription model', provider_api_key_configured: true, capabilities: gate(kind === 'tts' ? 'audio_output' : 'audio_input', pricing) });
@@ -77,6 +81,9 @@ beforeEach(() => {
 	calls.speech.mockResolvedValue(new Blob(['FAKE-AUDIO-BYTES'], { type: 'audio/mpeg' }));
 	calls.upload.mockResolvedValue({ id: 'scanned-asset', name: 'voice.wav', mime_type: 'audio/wav' });
 	calls.transcribe.mockResolvedValue(timed);
+	location.url = new URL('http://localhost/dashboard/chat/audio');
+	realtime.models.mockResolvedValue([{ id: 23, model_kind: 'realtime', model_name: 'gpt-realtime-2.1', display_name: 'gpt-realtime-2.1', provider_api_key_configured: true, capabilities: {} }]);
+	realtime.capabilities.mockResolvedValue({ model_id: 23, model_kind: 'realtime', model_capabilities: {}, available_voices: ['alloy'], default_voice: 'alloy', input_sample_rate_hz: 24000, output_sample_rate_hz: 24000, max_duration_seconds: 900, realtime_kind: 'conversation' });
 	vi.stubGlobal('URL', Object.assign(class extends URL {}, {
 		createObjectURL: vi.fn((blob: Blob) => { const url = `blob:audio-${created.length + 1}`; created.push({ url, blob }); return url; }),
 		revokeObjectURL: vi.fn()
@@ -702,5 +709,24 @@ describe('Audio Studio', () => {
 		expect(screen.queryByText('둘째 문장')).toBeNull();
 		expect(screen.queryByRole('link', { name: '텍스트 다운로드' })).toBeNull();
 		expect(screen.getAllByRole('status').some((status) => status.textContent?.trim() === '음성 처리 중…')).toBe(false);
+	});
+
+	it('shows realtime voice models in the same studio instead of a separate page', async () => {
+		render(AudioStudio);
+		expect(realtime.models).not.toHaveBeenCalled();
+		expect(screen.queryByRole('link', { name: /실시간 음성/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('tab', { name: t('audioStudio.realtime') }));
+		await waitFor(() => expect(realtime.models).toHaveBeenCalled());
+		const panel = document.getElementById('audio-panel-realtime')!;
+		expect(panel.hidden).toBe(false);
+		await within(panel).findByRole('button', { name: t('realtimeVoice.startSession') });
+		expect(screen.getByText(t('audioStudio.realtimeDescription'))).toBeTruthy();
+	});
+
+	it('opens the realtime tab from the legacy realtime route query', async () => {
+		location.url = new URL('http://localhost/dashboard/chat/audio?mode=realtime');
+		render(AudioStudio);
+		expect(screen.getByRole('tab', { name: t('audioStudio.realtime') }).getAttribute('aria-selected')).toBe('true');
+		await waitFor(() => expect(realtime.models).toHaveBeenCalled());
 	});
 });

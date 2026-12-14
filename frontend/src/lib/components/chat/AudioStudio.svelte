@@ -3,6 +3,7 @@
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { onDestroy, untrack } from 'svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 	import { audioStudioApi, audioReadiness, type AudioKind, type AudioModel, type AudioCapabilities, type AudioFormat, type AudioScope } from '$lib/api/audioStudio';
@@ -15,6 +16,7 @@
 	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { dashboardCreditMessage } from '$lib/api/chatDomainBilling';
 	import ProviderModelSelect from './ProviderModelSelect.svelte';
+	import RealtimeVoice from './RealtimeVoice.svelte';
 	import { Alert, Button, CompactResourceCard, Field, PageShell, ResponsiveTable, SelectInput, Tabs, TextareaInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
@@ -44,7 +46,13 @@
 	let generation = 0;
 	const capabilityRequests: Record<AudioKind, number> = { tts: 0, stt: 0 };
 	let sourceVersion = 0;
-	let mode = $state<AudioKind>('tts');
+	// Realtime-API voice models (conversation, live transcription, translation) share this studio
+	// with the file-based TTS/STT models instead of living on a separate page.
+	type StudioMode = AudioKind | 'realtime';
+	const requestedMode = page.url.searchParams.get('mode');
+	let mode = $state<StudioMode>(requestedMode === 'realtime' || requestedMode === 'stt' ? requestedMode : 'tts');
+	let realtimeBusy = $state(false);
+	let realtimeVisited = $state(requestedMode === 'realtime');
 	let models = $state<Record<AudioKind, AudioModel[]>>({ tts: [], stt: [] });
 	let selected = $state<Record<AudioKind, number | null>>({ tts: null, stt: null });
 	let capabilities = $state<Record<AudioKind, AudioCapabilities | null>>({ tts: null, stt: null });
@@ -87,18 +95,22 @@
 	const busyStt = $derived(uploading || transcribing);
 	const sourceLocked = $derived(!uploadAllowed || busyStt || recording);
 	// Microphone capture is only visible in the STT panel, so the mode stays there until it is stopped.
+	// A live realtime session likewise keeps its panel (and microphone) until it ends.
 	const micActive = $derived(recording || permissionPending);
+	const modeLocked = $derived(micActive || realtimeBusy);
 	const modeTabs = $derived([
-		{ value: 'tts', label: t('audioStudio.textToSpeech'), panelId: 'audio-panel-tts', disabled: micActive && mode === 'stt' },
-		{ value: 'stt', label: t('audioStudio.speechToText'), panelId: 'audio-panel-stt' }
+		{ value: 'tts', label: t('audioStudio.textToSpeech'), panelId: 'audio-panel-tts', disabled: modeLocked && mode !== 'tts' },
+		{ value: 'stt', label: t('audioStudio.speechToText'), panelId: 'audio-panel-stt', disabled: modeLocked && mode !== 'stt' },
+		{ value: 'realtime', label: t('audioStudio.realtime'), panelId: 'audio-panel-realtime', disabled: modeLocked && mode !== 'realtime' }
 	]);
 	function selectMode(value: string) {
-		const next: AudioKind = value === 'stt' ? 'stt' : 'tts';
-		if (next === mode || (next === 'tts' && micActive)) return;
+		const next: StudioMode = value === 'stt' ? 'stt' : value === 'realtime' ? 'realtime' : 'tts';
+		if (next === mode || modeLocked) return;
 		// The generated speech stays available, but its hidden player must not keep playing.
 		media?.pause();
 		sourceMedia?.pause();
 		mode = next;
+		if (next === 'realtime') realtimeVisited = true;
 	}
 	const ttsModel = $derived(models.tts.find((model) => model.id === selected.tts));
 	const sttModel = $derived(models.stt.find((model) => model.id === selected.stt));
@@ -585,10 +597,9 @@
 			<div class="title">
 				<p class="muted">{t('audioStudio.breadcrumb')}</p>
 				<h1>{t('audioStudio.title')}</h1>
-				<p class="muted">{mode === 'tts' ? t('audioStudio.ttsDescription') : t('audioStudio.sttDescription')}</p>
+				<p class="muted">{mode === 'tts' ? t('audioStudio.ttsDescription') : mode === 'stt' ? t('audioStudio.sttDescription') : t('audioStudio.realtimeDescription')}</p>
 			</div>
 			<Button href="/dashboard/chat" variant="secondary">{t('audioStudio.textChat')}</Button>
-			<Button href="/dashboard/chat/realtime" variant="secondary">{t('realtimeTranscription.open')}</Button>
 		</header>
 		<Tabs id="audio-mode" ariaLabel={t('audioStudio.mode')} value={mode} items={modeTabs} onchange={selectMode} />
 		{#if micActive}<p class="muted">{t('audioStudio.recordingModeLocked')}</p>{/if}
@@ -734,6 +745,10 @@
 					</section>
 				{/if}
 			</div>
+		<div id="audio-panel-realtime" role="tabpanel" aria-labelledby="audio-mode-realtime" tabindex="0" class="panel" hidden={mode !== 'realtime'}>
+			<!-- Mounted on first visit and kept, so an ended session's transcript survives tab changes. -->
+			{#if realtimeVisited}<RealtimeVoice onbusychange={(busy) => { realtimeBusy = busy; }} />{/if}
+		</div>
 	</div>
 </PageShell>
 

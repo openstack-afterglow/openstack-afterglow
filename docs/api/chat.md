@@ -95,7 +95,9 @@ The expanded work log shows about ten standard-height rows at a time (`min(18rem
 
 대시보드 사이드바의 **AI 채팅**에는 `Lumen`(`/dashboard/chat`), `이미지 Studio`(`/dashboard/chat/images`), `오디오 Studio`(`/dashboard/chat/audio`), `임베딩 Studio`(`/dashboard/chat/embeddings`), `의사결정 Studio`(`/dashboard/chat/decisions`)가 있다. 모든 항목은 공개 site config의 `services.chat`이 true일 때 노출되며, Studio 경로에서 부모 Lumen 항목을 함께 활성 표시하지 않는다. 이미지 생성·편집, 유한 TTS/STT, 임베딩은 각각 `model_kind=image|tts|stt|embedding` 카탈로그를 조회한다. 의사결정은 `decisions` capability가 있는 접근 가능한 text 모델과 Gemini decision 모델을 조회한다. 메뉴 노출이나 컨테이너 health는 provider 키·모델·정확한 가격·asset storage/scanner의 준비 또는 실제 생성 성공을 의미하지 않는다.
 
-Lumen 텍스트 채팅 상단에는 모델·에이전트 선택과 기록·출처·임시 채팅 컨트롤만 둔다. 이미지 Studio·오디오 Studio·실시간 음성 바로가기는 상단에서 제거하며, 기존 Studio 사이드바·전체 메뉴·command palette 목적지와 `/dashboard/chat/realtime` 직접 route, 서비스 인가·API는 변경하지 않는다.
+Lumen 텍스트 채팅 상단에는 모델·에이전트 선택과 기록·출처·임시 채팅 컨트롤만 둔다. 이미지 Studio·오디오 Studio·실시간 음성 바로가기는 상단에서 제거하며, 기존 Studio 사이드바·전체 메뉴·command palette 목적지와 서비스 인가·API는 변경하지 않는다.
+
+오디오 Studio는 GPT·Gemini 음성 모델을 한 화면에서 다룬다. `텍스트 → 음성`·`음성 → 텍스트` 탭은 유한 TTS/STT 모델을, `실시간 음성` 탭은 realtime API 모델(대화·실시간 전사·번역)을 같은 모델 선택 방식으로 보여 준다. 실시간 세션이 연결된 동안과 마이크 녹음 중에는 다른 탭으로 전환하지 않는다. 예전 `/dashboard/chat/realtime` 주소는 `/dashboard/chat/audio?mode=realtime`으로 308 redirect한다.
 
 새 채팅의 작성창은 최대48rem이며 초안이160자 이상 또는 명시적3줄 이상일 때만 본문과 같은80rem까지 확장한다. 초안을 짧게 줄이면 다시 좁아지고 기존 대화에서는80rem을 유지한다. 모바일에서는 내부 스크롤바를 제외한 가용 폭 안에 머문다. 밝은 테마는 기존 semantic 색상을 유지하며 canvas/sidebar/raised message의 표면 계층과 메시지·도구·프로젝트·선택 기록의 경계를 구분한다.
 

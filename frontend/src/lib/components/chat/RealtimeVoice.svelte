@@ -4,18 +4,20 @@
 	import { realtimeVoiceApi, realtimeReadiness, realtimeMode, applyTranscriptionFrame, pcm16Base64, decodePcm16, REALTIME_OUTPUT_LANGUAGE, REALTIME_REASONING_EFFORTS, type RealtimeReasoningEffort, type RealtimeModel, type RealtimeCapabilities, type RealtimeScope, type RealtimeMode, type RealtimeTranscript } from '$lib/api/realtimeVoice';
 	import { ApiError } from '$lib/api/client';
 	import { encodeRealtimeImageFrame, REALTIME_IMAGE_ACCEPT, REALTIME_IMAGE_FRAME_BYTES, REALTIME_IMAGES_PER_SESSION } from '$lib/api/realtimeImage';
-	import { Alert, Button, Card, Field, PageShell, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { t as chatT } from '$lib/i18n/ns/chat-panel';
 	import { effortLabel } from '$lib/api/chatEffort';
 	import { serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
-	import LumenPermissionNotice from './LumenPermissionNotice.svelte';
-	import PersonalWorkspaceNotice from './PersonalWorkspaceNotice.svelte';
 	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { dashboardCreditMessage } from '$lib/api/chatDomainBilling';
 	import ProviderModelSelect from './ProviderModelSelect.svelte';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
+
+	// Rendered as the Audio Studio's realtime panel; the studio owns the page shell, notices and title.
+	// `onbusychange` lets the studio keep its tabs fixed while a live session owns the microphone.
+	let { onbusychange }: { onbusychange?: (busy: boolean) => void } = $props();
 
 	// A refreshed token is the same actor, even while exact grants are unavailable.
 	const scope = $derived($authReady && !$projectSwitching && $auth.token && $auth.projectId && $auth.userId ? { token: $auth.token, projectId: $auth.projectId } : null);
@@ -41,6 +43,7 @@
 	let activeMode = $state<RealtimeMode>('conversation');
 	let segments = $state<RealtimeTranscript[]>([]);
 	let ending = $state(false);
+	$effect(() => { onbusychange?.(connecting || connected || ending); });
 	let ended = $state(false);
 	let commitBusy = $state(false);
 	let pendingAudio = $state(false);
@@ -514,11 +517,7 @@
 	}
 </script>
 
-<PageShell>
-	<LumenPermissionNotice leaves={['lumen-audio_user']} />
-	<PersonalWorkspaceNotice />
-	<div class="studio">
-		<header class="header"><div><p class="muted">{t('realtimeVoice.breadcrumb')}</p><h1>{t('realtimeTranscription.title')}</h1><p class="muted">{t('realtimeTranscription.description')}</p></div><Button href="/dashboard/chat" variant="secondary">{t('realtimeVoice.textChat')}</Button></header>
+<div class="studio">
 		<Card><div class="controls">
 			<ProviderModelSelect {models} value={selected} onSelect={selectModel} modelLabel={t('realtimeVoice.model')} placeholder={t('realtimeVoice.selectModel')} id="realtime-model" disabled={!audioAllowed || connecting || connected || loading} />
 			{#if capabilities}<p class="muted">{t('realtimeTranscription.mode')}: {modeLabel}</p>{/if}
@@ -569,13 +568,10 @@
 		{:else if (connected || ended) && audioAllowed}
 			<div class="transcripts"><Card><h2>{t('realtimeVoice.mySpeech')}</h2><p class="transcript">{inputTranscript || t('realtimeVoice.waitingInputTranscript')}</p></Card><Card><h2>{translation ? t('realtimeModes.translation') : t('realtimeVoice.response')}</h2><p class="transcript">{outputTranscript || t('realtimeVoice.waitingOutputTranscript')}</p></Card></div>
 		{/if}
-	</div>
-</PageShell>
+</div>
 
 <style>
 	.studio, .controls { display: grid; gap: 1rem; min-width: 0; }
-	.header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
-	h1 { font-size: 1.25rem; font-weight: 600; }
 	h2 { font-size: 0.875rem; font-weight: 600; }
 	.muted { font-size: 0.8125rem; line-height: 1.5; color: var(--color-ink-2); }
 	.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
