@@ -296,6 +296,8 @@ Image model inventory uses Lumen's effective `media_pricing` and `price_origin` 
 
 Account-capable native provider의 **계정·인증 정보 관리**에서 같은 provider account 아래 여러 키를 추가·수정·비활성화할 수 있습니다. 선택 정책·model/operation 제한과 credential generation은 Lumen이 소유합니다. 키의 저장 여부는 실제 연결 성공과 별개입니다.
 
+API 키 풀은 계정별로 키 이름·마스킹된 접두사(`key_hint`)·상태·이번 달 원장 사용량·최근 사용을 표시합니다. 구형 Lumen, 환경 변수 키, 구독 인증에는 키 미리보기가 없습니다. 순서 버튼은 계정 목록 또는 한 계정의 키 목록 안에서 우선순위를 연속 값으로 저장합니다. 가중치 전략에서는 계정과 키의 가중치를 직접 편집할 수 있습니다. 제한, 등록일, 누적 사용량, 연결 설정과 중계 기록은 **상세**에서 확인합니다.
+
 현재 UI는 pool 진입을 single-key legacy 화면으로 대체하지 않습니다. Native account API가 없는0.6.9 등의 runtime은 명시적인 미지원/조회 실패를 표시하며 키를 임시 local 상태로 관리하거나 provider 단일 key로 덮어쓰지 않습니다. Matching native schema/API/worker/converter cutover는 [별도 배포 선행 조건](../deployment.md#lumen-provider-account-cutover-unpublished-source)이며 이 source UI 변경은 배포 승인이 아닙니다.
 
 `POST /api/v1/chat/admin/providers/{provider_id}/accounts/{account_id}/credentials/{credential_id}/probe`는 `{model_id, generation}`을 받아 해당 키 하나로 활성 text 모델에 32-token/30초 한도의 단일 요청을 보냅니다. 지원 metadata가 명시되면 JSON `{"response":"pong"}`을 요구하고, 미지원이면 전송 전에 일반 ping을 선택해 정상 비어 있지 않은 응답을 확인합니다. 전송 뒤 format 재시도·키 fallback은 없고 raw 응답·secret도 반환하지 않습니다. 응답은 `{status,reason,mode,model_id,generation,checked_at,elapsed_ms}`이며 `reason=auth_rejected|timeout|invalid_response|provider_error|null`입니다. Stale generation/ownership/config는 `404/409`, 출력 한도 미지원은 전송 전 거부합니다. Provider 비용이 발생할 수 있으므로 사용자 버튼으로만 실행하며 결과는 검사 시점 관측이지 지속 health 보장이 아닙니다. Matching account schema/native Lumen 배포가 선행되어야 하며 legacy runtime의 미지원은 UI에서 숨기거나 단일 key 교체로 대체하지 않습니다.

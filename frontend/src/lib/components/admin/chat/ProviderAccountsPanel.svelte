@@ -28,6 +28,7 @@
 	let policy = $state<NonNullable<AccountProvider['selection_policy']>>('priority');
 	let savedPolicy = $state<AccountProvider['selection_policy']>();
 	let selected = $state('');
+	let orderStatus = $state('');
 	let usage = $state<Record<number, UsageRead>>({});
 	let histories = $state<Record<number, RelayPage>>({});
 	let historyErrors = $state<Record<number, string>>({});
@@ -82,7 +83,8 @@
 	function clearAuth() { stopPolling(); authTarget = null; attempt = null; tokenSecret = ''; tokenExpiry = ''; }
 	function probeKey(credential: ProviderCredential) { return `${credential.id}:${credential.generation}`; }
 	function clearProbe(invalidate = false) { probeTarget = null; probeModels = []; probeModel = ''; probeResult = null; if (invalidate) probeResults = {}; }
-	function reset() { ++epoch; ++readGeneration; open = false; accounts = []; usage = {}; histories = {}; historyErrors = {}; historyLoading = null; listFailed = false; loading = false; busy = false; error = ''; clearEditor(); clearAuth(); clearProbe(true); probeModelFingerprint = ''; }
+	function reset() { ++epoch; ++readGeneration; open = false; accounts = []; usage = {}; histories = {}; historyErrors = {}; historyLoading = null; listFailed = false; loading = false; busy = false; error = ''; orderStatus = ''; clearEditor(); clearAuth(); clearProbe(true); probeModelFingerprint = ''; }
+	function focusPanel(node: HTMLElement) { node.focus(); }
 	const unsubscribe = auth.subscribe((state) => {
 		const identity = JSON.stringify([state.token, state.projectId, state.userId, state.sessionId, state.identityDomainId, state.domainId, state.isSystemAdmin, state.roles]);
 		if (identity !== authIdentity) { authIdentity = identity; reset(); }
@@ -117,7 +119,9 @@
 		return cost === null ? t('accounts.unknownValue') : t('accounts.usdAmount', { cost });
 	}
 	function displayUsage(figures: { requests: number; input: number; output: number; cost: string } | null | undefined) {
-		return figures ? t('accounts.usageFigures', figures) : t('accounts.unknownValue');
+		if (!figures) return t('accounts.unknownValue');
+		const number = new Intl.NumberFormat(intlLocale());
+		return t('accounts.usageFigures', { requests: number.format(figures.requests), input: number.format(figures.input), output: number.format(figures.output), cost: figures.cost });
 	}
 	function accountIdentity(account: ProviderAccount) {
 		return t('accounts.accountIdentity', { name: account.name, id: account.id });
@@ -127,6 +131,10 @@
 	}
 	function credentialPathIdentity(account: ProviderAccount, credential: ProviderCredential) {
 		return t('accounts.credentialPathIdentity', { account: accountIdentity(account), credential: credentialIdentity(credential) });
+	}
+	function displayKeyHint(credential: ProviderCredential) {
+		const hint = credential.key_hint;
+		return credential.auth_mode === 'api_key' && credential.api_key_source === 'database' && hint && /^(?:.{4}|.{10})•{8}$/u.test(hint) ? hint : '—';
 	}
 	function credentialPath(accountId: number, credentialId: number) { return `/accounts/${accountId}/credentials/${credentialId}`; }
 	async function load() {
@@ -209,6 +217,40 @@
 		if (policy === 'explicit' && !credentials.some(({ credential }) => String(credential.id) === selected)) { error = t('accounts.selectCredential'); return; }
 		const nextPolicy = policy;
 		await mutate((ctx) => api.patch(ctx.base, { selection_policy: nextPolicy, selected_credential_id: nextPolicy === 'explicit' ? Number(selected) : null }, ctx.token, ctx.project), () => { savedPolicy = nextPolicy; });
+	}
+	function reorder(index: number, direction: -1 | 1, account?: ProviderAccount) {
+		const siblings = account?.credentials ?? accounts;
+		const destination = index + direction;
+		if (busy || loading || listFailed || destination < 0 || destination >= siblings.length) return;
+		const sorted: PoolEntry[] = [...siblings];
+		[sorted[index], sorted[destination]] = [sorted[destination], sorted[index]];
+		const moved = sorted[destination];
+		orderStatus = '';
+		void mutate(async (ctx) => {
+			try {
+				for (const [priority, entry] of sorted.entries()) {
+					if (!ctx.current()) return;
+					if (entry.priority !== priority) {
+						const path = account ? credentialPath(account.id, entry.id) : `/accounts/${entry.id}`;
+						await api.patch(`${ctx.base}${path}`, { priority }, ctx.token, ctx.project);
+					}
+				}
+			} catch (caught) {
+				// Individual PATCHes are not atomic; reload any changes that landed.
+				if (ctx.current()) await load();
+				throw caught;
+			}
+		}, () => { orderStatus = t('accounts.reordered', { name: moved.name, order: destination + 1 }); });
+	}
+	function saveWeight(event: SubmitEvent, entry: PoolEntry, account?: ProviderAccount) {
+		event.preventDefault();
+		if (busy || loading || listFailed || savedPolicy !== 'weighted') return;
+		const form = event.currentTarget as HTMLFormElement;
+		const next = Number(new FormData(form).get('weight'));
+		if (!Number.isInteger(next) || next < 1 || next > 2147483647) { error = t('accounts.validation'); return; }
+		if (next === entry.weight) return;
+		const path = account ? credentialPath(account.id, entry.id) : `/accounts/${entry.id}`;
+		void mutate((ctx) => api.patch(`${ctx.base}${path}`, { weight: next }, ctx.token, ctx.project));
 	}
 	async function loadAllUsage(entries: ProviderAccount[], ctx: ReturnType<typeof context>, request: number) {
 		for (const { id } of entries) usage[id] = { status: 'loading' };
@@ -335,26 +377,50 @@
 	{@render setting(t('accounts.operations'), eligibilityDraft(entry.allowed_capabilities) || t('accounts.unrestricted'), t('accounts.operationsHelp'))}
 {/snippet}
 
+{#snippet orderControls(entry: PoolEntry, index: number, account?: ProviderAccount)}
+	<div class="flex items-center gap-1">
+		<span class="tabular-nums text-xs text-[var(--color-ink-2)]">{t('accounts.selectionOrder', { order: index + 1 })}</span>
+		<button type="button" class="pool-move" aria-label={`${t('pricing.moveUp')}: ${entry.name}`} aria-disabled={busy || loading || listFailed || index === 0} onclick={() => reorder(index, -1, account)}>
+			<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
+		</button>
+		<button type="button" class="pool-move" aria-label={`${t('pricing.moveDown')}: ${entry.name}`} aria-disabled={busy || loading || listFailed || index === (account?.credentials.length ?? accounts.length) - 1} onclick={() => reorder(index, 1, account)}>
+			<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+		</button>
+	</div>
+	{#if savedPolicy === 'weighted'}
+		<form class="flex flex-wrap items-center gap-1.5" onsubmit={(event) => saveWeight(event, entry, account)}>
+			<label class="text-xs text-[var(--color-ink-2)]">
+				{t('accounts.weight')}
+				<input class="pool-weight" type="number" name="weight" aria-label={`${t('accounts.weight')}: ${entry.name}`} min="1" max="2147483647" step="1" value={entry.weight} required disabled={busy || loading || listFailed} />
+			</label>
+			<Button size="sm" variant="ghost" type="submit" disabled={busy || loading || listFailed}>{t('accounts.save')}</Button>
+		</form>
+	{/if}
+{/snippet}
+
 <Button variant="outline" size="sm" onclick={show}>{t('accounts.manage')}</Button>
 <Modal bind:open onClose={close} ariaLabel={t('accounts.manage')}>
-	<div class="max-h-[calc(100dvh-2rem)] w-[min(58rem,calc(100vw-2rem))] max-w-full overflow-y-auto rounded-xl border border-[var(--color-line)] bg-[var(--color-surface-raised)] p-4 sm:p-6">
+	<div class="max-h-[calc(100dvh-2rem)] w-[min(72rem,calc(100vw-2rem))] max-w-full overflow-y-auto rounded-xl border border-[var(--color-line)] bg-[var(--color-surface-raised)] p-4 sm:p-6">
 		<div class="flex items-start justify-between gap-3"><div><h3 class="text-base font-semibold text-[var(--color-ink-0)]">{t('accounts.manage')}</h3><p class="mt-1 break-all text-sm text-[var(--color-ink-2)]">{provider.name}</p></div><Button variant="ghost" onclick={close}>{t('configuration.close')}</Button></div>
-		<p class="mt-3 text-sm text-[var(--color-ink-2)]">{t('accounts.scopeNotice')}</p>
 		{#if mode !== 'api_key'}<Alert tone="warning" class="mt-3">{t('accounts.subscriptionPolicy')}</Alert>{/if}
-		<p class="mt-3 text-sm text-[var(--color-ink-2)]">{t('accounts.multiKeyHelp')}</p>
-		<p class="mt-2 text-sm text-[var(--color-ink-2)]">{t('accounts.identityHelp')}</p>
-		<p class="mt-3 text-sm font-medium tabular-nums text-[var(--color-ink-0)]">{t('accounts.providerMonthTotal', { amount: displayLedgerAmount(providerMonthCost) })}</p>
-		<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.usageNotice')}</p>
 		{#if error}<Alert tone="danger" class="mt-3">{error}</Alert>{/if}
-		<div class="mt-4 grid gap-3 sm:grid-cols-2">
+		<p class="sr-only" role="status">{orderStatus}</p>
+		<div class="mt-4 flex flex-wrap items-end gap-3">
 			<Field label={t('accounts.selectionPolicy')} for="pool-policy"><SelectInput id="pool-policy" bind:value={policy} disabled={busy}><option value="priority">{t('accounts.priorityPolicy')}</option><option value="weighted">{t('accounts.weightedPolicy')}</option><option value="explicit">{t('accounts.explicitPolicy')}</option></SelectInput></Field>
 			{#if policy === 'explicit'}<Field label={t('accounts.selectedCredential')} for="pool-credential"><SelectInput id="pool-credential" bind:value={selected} disabled={busy}><option value="">{t('accounts.selectCredential')}</option>{#each credentials as item (item.credential.id)}<option value={String(item.credential.id)}>{credentialPathIdentity(item.account, item.credential)}</option>{/each}</SelectInput></Field>{/if}
+			<Button variant="secondary" size="sm" disabled={busy || loading || listFailed} onclick={savePolicy}>{t('accounts.savePolicy')}</Button>
 		</div>
-		<p class="mt-2 text-xs text-[var(--color-ink-2)]">{t('accounts.policyHelp')}</p>
-		{#if savedPolicy === 'priority'}<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.selectionOrderHelp')}</p>{/if}
-		<div class="mt-3 flex flex-wrap gap-2"><Button variant="secondary" size="sm" disabled={busy || loading || listFailed} onclick={savePolicy}>{t('accounts.savePolicy')}</Button><Button size="sm" disabled={busy || loading || listFailed} onclick={() => editAccount()}>{t('accounts.addAccount')}</Button><Button variant="ghost" size="sm" disabled={busy || loading} onclick={() => { error = ''; void load(); }}>{t('configuration.refreshAll')}</Button></div>
+		<p class="mt-2 text-xs text-[var(--color-ink-2)]">{t('accounts.strategyHelp')}</p>
+		<div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-line)] pt-3">
+			<p class="text-sm font-medium tabular-nums text-[var(--color-ink-0)]">{t('accounts.providerMonthTotal', { amount: displayLedgerAmount(providerMonthCost) })}</p>
+			<div class="flex flex-wrap gap-2"><Button size="sm" disabled={busy || loading || listFailed} onclick={() => editAccount()}>{t('accounts.addAccount')}</Button><Button variant="ghost" size="sm" disabled={busy || loading} onclick={() => { error = ''; void load(); }}>{t('configuration.refreshAll')}</Button></div>
+		</div>
+		<details class="pool-details mt-1 text-xs text-[var(--color-ink-2)]">
+			<summary>{t('accounts.details')}</summary>
+			<p>{t('accounts.scopeNotice')}</p><p>{t('accounts.usageNotice')}</p><p>{t('accounts.identityHelp')}</p><p>{t('accounts.policyHelp')}</p><p>{t('accounts.selectionOrderHelp')}</p>
+		</details>
 		{#if editor}
-			<form class="mt-4 space-y-3 rounded-lg border border-[var(--color-line)] p-4" onsubmit={saveEntry} aria-label={t(editor.kind === 'account' ? 'accounts.accountEditor' : 'accounts.credentialEditor')}>
+			<form class="mt-4 space-y-3 rounded-lg border border-[var(--color-line)] p-4" use:focusPanel tabindex="-1" onsubmit={saveEntry} aria-label={t(editor.kind === 'account' ? 'accounts.accountEditor' : 'accounts.credentialEditor')}>
 				<h4 class="font-medium text-[var(--color-ink-0)]">{t(editor.kind === 'account' ? 'accounts.accountEditor' : 'accounts.credentialEditor')}</h4>
 				<div class="grid gap-3 sm:grid-cols-2">
 					<Field label={t('accounts.name')} for="pool-name"><TextInput id="pool-name" bind:value={name} required disabled={busy} /></Field>
@@ -377,7 +443,7 @@
 			</form>
 		{/if}
 		{#if authTarget}
-			<section class="mt-4 space-y-3 rounded-lg border border-[var(--color-line)] p-4" aria-label={t('configuration.subscriptionAuthentication')}>
+			<section class="mt-4 space-y-3 rounded-lg border border-[var(--color-line)] p-4" use:focusPanel tabindex="-1" aria-label={t('configuration.subscriptionAuthentication')}>
 				<div class="flex justify-between gap-2"><h4 class="break-words font-medium text-[var(--color-ink-0)]">{credentialPathIdentity(authTarget.account, authTarget.credential)}</h4><Button variant="ghost" size="sm" disabled={busy} onclick={clearAuth}>{t('configuration.close')}</Button></div>
 				{#if mode === 'anthropic_subscription'}
 					<form class="space-y-3" onsubmit={saveToken}>
@@ -403,7 +469,7 @@
 			</section>
 		{/if}
 		{#if probeTarget}
-			<section class="mt-4 space-y-3 rounded-lg border border-[var(--color-line)] p-4" aria-label={t('accounts.probeTitle')}>
+			<section class="mt-4 space-y-3 rounded-lg border border-[var(--color-line)] p-4" use:focusPanel tabindex="-1" aria-label={t('accounts.probeTitle')}>
 				<div class="flex flex-wrap items-center justify-between gap-2"><h4 class="break-words font-medium text-[var(--color-ink-0)]">{credentialPathIdentity(probeTarget.account, probeTarget.credential)}</h4><Button variant="ghost" size="sm" disabled={busy} onclick={() => clearProbe()}>{t('configuration.close')}</Button></div>
 				<Alert tone="warning">{t('accounts.probeCost')}</Alert>
 				<Field label={t('accounts.probeModel')} for="probe-model"><SelectInput id="probe-model" bind:value={probeModel} disabled={busy} onchange={() => { probeResult = null; }}><option value="">{t('accounts.probeSelectModel')}</option>{#each probeModels as model (model.id)}<option value={String(model.id)}>{model.display_name || model.model_name} (#{model.id})</option>{/each}</SelectInput></Field>
@@ -419,51 +485,83 @@
 				{@const usageRead = usage[account.id]}
 				{@const accountUsage = usageRead?.status === 'loaded' ? usageRead.summary : null}
 				{@const usageMonth = monthLabel(accountUsage?.period ?? null)}
-				<section class="rounded-lg border border-[var(--color-line)] p-3 sm:p-4" aria-label={accountIdentity(account)}>
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div class="flex min-w-0 flex-wrap items-center gap-2">
-							<h4 class="break-words font-medium text-[var(--color-ink-0)]">{accountIdentity(account)}</h4>
-							<Pill tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? t('configuration.active') : t('configuration.inactive')}</Pill>
-							{#if savedPolicy === 'priority'}<Pill size="xs">{t('accounts.selectionOrder', { order: accountIndex + 1 })}</Pill>{/if}
+				<section aria-label={accountIdentity(account)}>
+					<header class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--color-surface-sunken)] px-3 py-2">
+						<div class="min-w-0">
+							<div class="flex flex-wrap items-center gap-2">
+								<h4 class="font-semibold [overflow-wrap:anywhere] text-[var(--color-ink-0)]">{accountIdentity(account)}</h4>
+								<Pill tone={account.is_active ? 'success' : 'neutral'}>{account.is_active ? t('configuration.active') : t('configuration.inactive')}</Pill>
+							</div>
+							<p class="mt-1 text-xs tabular-nums text-[var(--color-ink-2)]">{t('accounts.accountMonthTotal', { amount: displayLedgerAmount(accountUsage?.monthCost ?? null) })}</p>
 						</div>
-						<div class="flex flex-wrap gap-2"><Button variant="ghost" size="sm" disabled={busy} onclick={() => editAccount(account)}>{t('accounts.edit')}</Button><Button variant="ghost" size="sm" disabled={busy} onclick={() => mutate((ctx) => api.patch(`${ctx.base}/accounts/${account.id}`, { is_active: !account.is_active }, ctx.token, ctx.project))}>{account.is_active ? t('configuration.deactivate') : t('configuration.activate')}</Button><Button variant="danger-outline" size="sm" disabled={busy} onclick={() => remove(account)}>{t('configuration.delete')}</Button></div>
-					</div>
-					<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.registered', { date: registrationTime(account.created_at) })}</p>
-					<h5 class="mt-3 text-xs font-medium text-[var(--color-ink-1)]">{t('accounts.accountEditor')}</h5>
-					<dl class="mt-2 grid gap-x-4 gap-y-2.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
-						{@render routingSettings(account)}
-						{@render setting(t('accounts.quotaGroup'), account.quota_group ?? t('accounts.unset'), t('accounts.quotaGroupHelp'))}
-					</dl>
-					<p class="mt-2 text-sm font-medium tabular-nums text-[var(--color-ink-0)]">{t('accounts.accountMonthTotal', { amount: displayLedgerAmount(accountUsage?.monthCost ?? null) })}</p>
-					<div class="mt-3 flex flex-wrap items-center gap-2">
-						<Button variant="secondary" size="sm" disabled={busy} onclick={() => editCredential(account.id)}>{t('accounts.addCredential')}</Button>
+						<div class="flex flex-wrap items-center gap-2">
+							{@render orderControls(account, accountIndex)}
+							<Button variant="secondary" size="sm" disabled={busy} onclick={() => editCredential(account.id)}>{t('accounts.addCredential')}</Button>
+						</div>
+					</header>
+					<div class="flex flex-wrap items-center gap-1">
+						<Button variant="ghost" size="sm" disabled={busy} onclick={() => editAccount(account)}>{t('accounts.edit')}</Button>
+						<Button variant="ghost" size="sm" disabled={busy} onclick={() => mutate((ctx) => api.patch(`${ctx.base}/accounts/${account.id}`, { is_active: !account.is_active }, ctx.token, ctx.project))}>{account.is_active ? t('configuration.deactivate') : t('configuration.activate')}</Button>
+						<Button variant="danger-outline" size="sm" disabled={busy} onclick={() => remove(account)}>{t('configuration.delete')}</Button>
 						<Button variant="ghost" size="sm" disabled={busy || loading || usageRead?.status === 'loading'} onclick={() => refreshUsage(account)}>{t('accounts.usage')}</Button>
 						{#if usageRead?.status === 'loading'}<LoadingState variant="inline" label={t('accounts.usageLoading')} />{/if}
 					</div>
 					{#if usageRead?.status === 'failed'}
 						<Alert tone="danger" class="mt-2">{t('accounts.usageFailed')}</Alert>
 					{/if}
+					<details class="pool-details mx-1 text-xs text-[var(--color-ink-2)]">
+						<summary>{t('accounts.details')}</summary>
+						<p>{t('accounts.registered', { date: registrationTime(account.created_at) })}</p>
+						<dl class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+							{@render routingSettings(account)}
+							{@render setting(t('accounts.quotaGroup'), account.quota_group ?? t('accounts.unset'), t('accounts.quotaGroupHelp'))}
+						</dl>
 					{#if accountUsage?.deleted}
 						{@const row = accountUsage.deleted}
 						<p class="mt-2 text-xs tabular-nums text-[var(--color-ink-2)]">{t('accounts.deletedCredentialUsage', { usage: displayUsage({ requests: row.requests, input: row.prompt_tokens, output: row.completion_tokens, cost: row.raw_cost }) })}</p>
+						{/if}
+					</details>
+					{#if account.credentials.length}
+						<div class="pool-grid pool-head border-b border-[var(--color-line)] px-1 py-2 text-xs font-medium text-[var(--color-ink-2)]" aria-hidden="true">
+							<span>{t('accounts.name')}</span><span>{t('configuration.apiKey')}</span><span>{t('accounts.status')}</span><span>{t('accounts.thisMonth')}</span><span>{t('accounts.lastUsedLabel')}</span><span>{t('accounts.order')}</span>
+						</div>
+					{:else}
+						<p class="px-1 py-3 text-sm text-[var(--color-ink-2)]">{t('accounts.noCredentials')}</p>
 					{/if}
+					<ul role="list">
 					{#each account.credentials as credential, keyIndex (credential.id)}
 						{@const observedProbe = probeResults[probeKey(credential)]}
 						{@const keyUsage = accountUsage?.keys.get(credential.id)}
-						<div class="mt-3 border-t border-[var(--color-line)] pt-3" data-credential-id={credential.id}>
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="break-words text-sm font-medium text-[var(--color-ink-0)]">{credentialIdentity(credential)}</span>
-								<Pill size="xs" tone={credential.is_active ? 'success' : 'neutral'}>{credential.is_active ? t('configuration.active') : t('configuration.inactive')}</Pill>
-								{#if savedPolicy === 'priority'}<Pill size="xs">{t('accounts.selectionOrder', { order: keyIndex + 1 })}</Pill>{/if}
+						<li class="pool-row border-b border-[var(--color-line)] px-1 py-2" data-credential-id={credential.id}>
+							<div class="pool-grid text-sm text-[var(--color-ink-0)]">
+								<h5 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{credentialIdentity(credential)}</h5>
+								<div class="min-w-0 text-xs [overflow-wrap:anywhere]"><span class="sr-only">{t('configuration.apiKey')}: </span><code>{displayKeyHint(credential)}</code></div>
+								<div><Pill size="xs" tone={credential.is_active ? 'success' : 'neutral'}>{credential.is_active ? t('configuration.active') : t('configuration.inactive')}</Pill></div>
+								<dl class="pool-usage min-w-0 text-xs [overflow-wrap:anywhere]">
+									<dt class="text-[var(--color-ink-2)]">{usageMonth}</dt>
+									<dd class="tabular-nums">{displayUsage(keyUsage?.month)}</dd>
+								</dl>
+								<p class="min-w-0 break-keep text-xs tabular-nums [overflow-wrap:anywhere] text-[var(--color-ink-2)]">{t('accounts.lastUsed', { time: keyUsage?.lastUsed ? displayTime(keyUsage.lastUsed) : '—' })}</p>
+								<div class="pool-order">{@render orderControls(credential, keyIndex, account)}</div>
 							</div>
-							<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.registered', { date: registrationTime(credential.created_at) })}</p>
-							<dl class="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1 border-y border-[var(--color-line)] bg-[var(--color-surface-sunken)] px-2.5 py-2 text-xs text-[var(--color-ink-0)] sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-								<dt class="font-medium">{usageMonth}</dt>
-								<dd class="min-w-0 tabular-nums [overflow-wrap:anywhere]">{displayUsage(keyUsage?.month)}</dd>
-								<dt class="font-medium">{t('accounts.allTimeUsage')}</dt>
-								<dd class="min-w-0 tabular-nums [overflow-wrap:anywhere]">{displayUsage(keyUsage?.allTime)}</dd>
-							</dl>
-							{#if keyUsage?.lastUsed}<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.lastUsed', { time: displayTime(keyUsage.lastUsed) })}</p>{/if}
+							<div class="mt-1 flex flex-wrap items-center gap-1">
+								<Button variant="ghost" size="sm" disabled={busy} onclick={() => editCredential(account.id, credential)}>{t('accounts.editCredential')}</Button>
+								<Button variant="ghost" size="sm" disabled={busy || !account.is_active || !credential.is_active} onclick={() => prepareProbe(account, credential)}>{t('accounts.probeTitle')}</Button>
+								<Button variant="ghost" size="sm" disabled={busy} onclick={() => mutate((ctx) => api.patch(`${ctx.base}${credentialPath(account.id, credential.id)}`, { is_active: !credential.is_active }, ctx.token, ctx.project))}>{credential.is_active ? t('configuration.deactivate') : t('configuration.activate')}</Button>
+								{#if credential.auth_mode !== 'api_key'}
+									<Button variant="secondary" size="sm" disabled={busy} onclick={() => authenticate(account, credential)}>{t('configuration.connect')}</Button>
+									<Button variant="ghost" size="sm" disabled={busy} onclick={() => disconnect(account, credential)}>{t('configuration.disconnect')}</Button>
+								{/if}
+								<Button variant="danger-outline" size="sm" disabled={busy} onclick={() => remove(account, credential)}>{t('configuration.delete')}</Button>
+								{#if observedProbe}<span data-probe-status={observedProbe.status}><Pill size="xs" tone={observedProbe.status === 'connected' ? 'success' : 'danger'}>{t(observedProbe.status === 'connected' ? 'accounts.probeConnected' : 'accounts.probeFailed')}</Pill></span>{/if}
+							</div>
+							<details class="pool-details text-xs text-[var(--color-ink-2)]">
+								<summary>{t('accounts.details')}</summary>
+								<p>{t('accounts.registered', { date: registrationTime(credential.created_at) })}</p>
+								<dl class="mt-1">
+									<dt class="font-medium">{t('accounts.allTimeUsage')}</dt>
+									<dd class="tabular-nums">{displayUsage(keyUsage?.allTime)}</dd>
+								</dl>
 							<h5 class="mt-2 text-xs font-medium text-[var(--color-ink-1)]">{t('accounts.currentConnection')}</h5>
 							<p class="mt-1 break-all text-xs text-[var(--color-ink-2)]">{t('accounts.connectionIdentity', { provider: provider.id, account: account.id, credential: credential.id })}</p>
 							<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.eligibilityNotice')}</p>
@@ -486,10 +584,9 @@
 								{@render setting(t('accounts.generation'), credential.generation, t('accounts.generationHelp'))}
 							</dl>
 							{#if observedProbe}
-								<div class="mt-2 space-y-1" data-probe-status={observedProbe.status}><Pill size="xs" tone={observedProbe.status === 'connected' ? 'success' : 'danger'}>{t(observedProbe.status === 'connected' ? 'accounts.probeConnected' : 'accounts.probeFailed')}</Pill><p class="break-all text-xs text-[var(--color-ink-2)]">{t('accounts.probeModel')}: #{observedProbe.model_id} · {displayTime(observedProbe.checked_at)}</p></div>
+								<p class="mt-2 break-all text-xs text-[var(--color-ink-2)]">{t('accounts.probeModel')}: #{observedProbe.model_id} · {displayTime(observedProbe.checked_at)}</p>
 							{:else}<p class="mt-1 text-xs text-[var(--color-ink-2)]">{t('accounts.probeUntested')}</p>{/if}
-							<div class="mt-2"><Button variant="secondary" size="sm" disabled={busy || !account.is_active || !credential.is_active} onclick={() => prepareProbe(account, credential)}>{t('accounts.probeTitle')}</Button></div>
-							<section class="mt-3 space-y-2 rounded-lg bg-[var(--color-surface-sunken)] p-3" aria-label={t('accounts.relayHistory')}>
+							<section class="mt-3 space-y-2 border-t border-[var(--color-line)] pt-3" aria-label={t('accounts.relayHistory')}>
 								<h5 class="text-sm font-medium text-[var(--color-ink-0)]">{t('accounts.relayHistory')}</h5>
 								<p class="text-xs text-[var(--color-ink-2)]">{t('accounts.relayBoundary')}</p>
 								<Button variant="ghost" size="sm" disabled={busy || historyLoading !== null} onclick={() => loadHistory(account.id, credential)}>{t('accounts.loadRelays')}</Button>
@@ -509,11 +606,69 @@
 									{#if histories[credential.id].next_before_id}<Button variant="ghost" size="sm" disabled={busy || historyLoading !== null} onclick={() => loadHistory(account.id, credential, true)}>{t('accounts.olderRelays')}</Button>{/if}
 								{/if}
 							</section>
-							<div class="mt-2 flex flex-wrap gap-2"><Button variant="ghost" size="sm" disabled={busy} onclick={() => editCredential(account.id, credential)}>{t('accounts.editCredential')}</Button><Button variant="ghost" size="sm" disabled={busy} onclick={() => mutate((ctx) => api.patch(`${ctx.base}${credentialPath(account.id, credential.id)}`, { is_active: !credential.is_active }, ctx.token, ctx.project))}>{credential.is_active ? t('configuration.deactivate') : t('configuration.activate')}</Button>{#if credential.auth_mode !== 'api_key'}<Button variant="secondary" size="sm" disabled={busy} onclick={() => authenticate(account, credential)}>{t('configuration.connect')}</Button><Button variant="ghost" size="sm" disabled={busy} onclick={() => disconnect(account, credential)}>{t('configuration.disconnect')}</Button>{/if}<Button variant="danger-outline" size="sm" disabled={busy} onclick={() => remove(account, credential)}>{t('configuration.delete')}</Button></div>
-						</div>
+							</details>
+						</li>
 					{/each}
+					</ul>
 				</section>
 			{/each}
 		</div>
 	</div>
 </Modal>
+
+<style>
+	.pool-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.375rem 0.75rem;
+		align-items: start;
+	}
+	.pool-head { display: none; }
+	.pool-grid h5, .pool-usage { grid-column: 1 / -1; }
+	.pool-order { justify-self: end; }
+	.pool-details summary {
+		width: fit-content;
+		min-height: var(--control-height);
+		align-content: center;
+		padding-inline: 0.375rem;
+		cursor: pointer;
+	}
+	.pool-details > p { margin-block: 0.25rem; }
+	.pool-move {
+		display: grid;
+		place-items: center;
+		width: var(--control-height);
+		flex-shrink: 0;
+		height: var(--control-height);
+		border-radius: var(--radius-md);
+		color: var(--color-ink-1);
+	}
+	.pool-move[aria-disabled='true'] { color: var(--color-ink-3); }
+	.pool-move:not([aria-disabled='true']):hover { background: var(--color-surface-selected); }
+	.pool-move:focus-visible, .pool-details summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+	.pool-weight {
+		width: 6rem;
+		min-height: var(--control-height);
+		padding-inline: 0.375rem;
+		border: 1px solid var(--color-line-2);
+		border-radius: var(--radius-md);
+		background: var(--color-surface-input);
+		color: var(--color-ink-0);
+	}
+	@media (width < 48rem), (pointer: coarse) {
+		.pool-move { width: var(--control-touch-height); height: var(--control-touch-height); }
+		.pool-details summary, .pool-weight { min-height: var(--control-touch-height); }
+	}
+	@media (width >= 64rem) {
+		.pool-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.5rem; }
+		.pool-row > .pool-grid, .pool-row > details[open] { grid-column: 1 / -1; }
+		.pool-row > details { align-self: center; }
+		.pool-grid {
+			grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.55fr) minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, 8rem);
+			align-items: center;
+		}
+		.pool-grid h5, .pool-usage { grid-column: auto; }
+		.pool-head { display: grid; }
+		.pool-order { justify-self: start; }
+	}
+</style>
