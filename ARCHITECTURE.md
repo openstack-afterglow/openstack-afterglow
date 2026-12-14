@@ -2512,8 +2512,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "b6d71cbfb39b0bd57e5003843d16bfde815be7c9237b308c25b00434657989b0",
-  "reviewed_at": "2026-12-14T11:13:35Z",
-  "summary": "1.46.2 롤아웃 증거와 남은 인증 꼬리 기록"
+  "reviewed_at": "2026-12-14T12:18:50Z",
+  "summary": "인증 선읽기 in-flight 행렬 재측정 기록"
 }
 ```
 <!-- architecture-review:end -->

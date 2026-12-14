@@ -32,3 +32,25 @@ Candidates, not done because each touches token handling or reads for a caller-c
 
 - Start the unscoped exchange next to the prefetch (it needs nothing from it) with an operation-local memo, so the ordered pass finds the access info instead of POSTing again. The project-scoped exchange must stay after the membership check.
 - Read the target project and the user's effective assignments on it from the verified JWT's project id while the prefetch runs. A caller-chosen `X-Project-Id` stays unread until the ordered pass.
+
+## In-flight matrix for the new prefetch (c2 container, full `validate_session`, per-chain wall time, median ms)
+
+Checked after production showed the prefetch stage growing (416 -> 690 ms) with an unchanged ordered tail. Three runs, each alternating the variants; "old" is 1.46.1 (two-stage prefetch), "new" is 1.46.2 (three stages).
+
+| in flight | run | no prefetch | old | new |
+|---|---|---|---|---|
+| 1 | 1 (6 rounds) | 520 | 376 | 345 |
+| 1 | 2 (14 rounds) | 550 | 380 | 339 |
+| 1 | 3 (20 rounds, reversed order) | 556 | 383 | 339 |
+| 2 | 1 | 507 | 548 | 734 |
+| 2 | 2 | 593 | 457 | 380 |
+| 2 | 3 | 670 | 516 | 413 |
+| 3 | 1 | 589 | 700 | 659 |
+| 3 | 2 | 708 | 549 | 468 |
+| 4 | 1 | 625 | 672 | 665 |
+
+The new prefetch is the fastest at one in flight in every run. At two in flight it is the fastest in two runs of three and the slowest in the first (6 rounds, 12 samples per cell, p90 919 ms), so the threshold of 2 stays; a lower one is not supported by this data. At three and four in flight the prefetch gives little or nothing, as before.
+
+Production share: in the first hours after the 1.46.2 rollout 153 of 153 authenticated requests carried `ms_auth_warm` (100%; traffic was low enough that no request met a busy worker). `ms_auth` p50 951, p90 1,362 ms; prefetch p50 633, remainder p50 287 ms.
+
+What this does not explain: production calls are about 2.5 to 3 times slower than the same calls from the idle container for every service, not only after the prefetch (Keystone tail about 70-80 ms per call against about 29 ms; Placement/Nova capacity read 1.5-1.7 s against 0.35-0.6 s). That points at production load on the services or the path to them rather than at the prefetch's own concurrency. A production A/B (a time-boxed share of requests skipping the prefetch) is the only way to settle the prefetch's production effect; it needs a release and is not done.
