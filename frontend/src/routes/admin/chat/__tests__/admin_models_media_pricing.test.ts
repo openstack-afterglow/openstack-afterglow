@@ -341,6 +341,35 @@ describe('admin multimodal pricing consumer', () => {
 		expect(mocks.success).not.toHaveBeenCalled();
 		expect(mocks.patch).toHaveBeenCalledWith('/api/v1/chat/admin/models/1', { media_pricing: { image_per_unit: '0.08' } }, 'token', 'project');
 	});
+	it('renames a model and clears the name back to its API ID', async () => {
+		rows = [{ ...model('text'), display_name: 'GPT-6.3 Astra', model_name: 'gpt-6.3-astra', is_active: true }];
+		render(ModelPage);
+		await fireEvent.click(await screen.findByRole('button', { name: '이름 수정' }));
+		let dialog = screen.getByRole('dialog', { name: '이름 수정' });
+		const save = within(dialog).getByRole('button', { name: '이름 저장' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(true);
+		await fireEvent.input(within(dialog).getByLabelText('표시 이름'), { target: { value: '  gpt-6.3-astra  ' } });
+		await fireEvent.click(save);
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: '이름 수정' })).toBeNull());
+		expect(mocks.patch).toHaveBeenLastCalledWith('/api/v1/chat/admin/models/1', { display_name: 'gpt-6.3-astra' }, 'token', 'project');
+		await fireEvent.click(await screen.findByRole('button', { name: '이름 수정' }));
+		dialog = screen.getByRole('dialog', { name: '이름 수정' });
+		await fireEvent.input(within(dialog).getByLabelText('표시 이름'), { target: { value: '   ' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '이름 저장' }));
+		await waitFor(() => expect(mocks.patch).toHaveBeenLastCalledWith('/api/v1/chat/admin/models/1', { display_name: null }, 'token', 'project'));
+	});
+	it('keeps the typed name when the server rejects the rename', async () => {
+		rows = [{ ...model('text'), is_active: true }];
+		render(ModelPage);
+		await fireEvent.click(await screen.findByRole('button', { name: '이름 수정' }));
+		const dialog = screen.getByRole('dialog', { name: '이름 수정' });
+		await fireEvent.input(within(dialog).getByLabelText('표시 이름'), { target: { value: 'renamed' } });
+		mocks.patch.mockRejectedValueOnce(new mocks.ApiError('private upstream', 409));
+		await fireEvent.click(within(dialog).getByRole('button', { name: '이름 저장' }));
+		await screen.findByText('저장 실패 (409). 입력 내용을 유지했습니다.');
+		expect((within(dialog).getByLabelText('표시 이름') as HTMLInputElement).value).toBe('renamed');
+		expect(screen.queryByText('private upstream')).toBeNull();
+	});
 	it('corrects a legacy text model into an image model and removes its empty former tab', async () => {
 		rows = [{ ...model('text', { token_rates: { image: { input_per_million: '8', output_per_million: '30' } } }), is_active: true }];
 		render(ModelPage);

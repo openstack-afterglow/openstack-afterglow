@@ -679,5 +679,9 @@
 	"configuration.modelRole.decision": "判定（Decision）モデル",
 	"configuration.modelRoleNone": "未設定",
 	"configuration.modelRoleChange": "変更",
-	"configuration.modelRoleChangeLabel": "{role}を変更"
+	"configuration.modelRoleChangeLabel": "{role}を変更",
+	"configuration.editName": "名前を編集",
+	"configuration.displayName": "表示名",
+	"configuration.displayNameHelp": "この一覧とチャットのモデル選択に表示されます。空欄にすると API ID を表示します。",
+	"configuration.saveName": "名前を保存"
 }

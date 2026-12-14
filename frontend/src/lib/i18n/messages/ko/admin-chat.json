@@ -679,5 +679,9 @@
 	"configuration.modelRole.decision": "판단(Decision) 모델",
 	"configuration.modelRoleNone": "지정 안 함",
 	"configuration.modelRoleChange": "변경",
-	"configuration.modelRoleChangeLabel": "{role} 변경"
+	"configuration.modelRoleChangeLabel": "{role} 변경",
+	"configuration.editName": "이름 수정",
+	"configuration.displayName": "표시 이름",
+	"configuration.displayNameHelp": "목록과 채팅 모델 선택에 보이는 이름입니다. 비우면 API ID를 표시합니다.",
+	"configuration.saveName": "이름 저장"
 }

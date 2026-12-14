@@ -679,5 +679,9 @@
 	"configuration.modelRole.decision": "Model keputusan (Decision)",
 	"configuration.modelRoleNone": "Tidak ditetapkan",
 	"configuration.modelRoleChange": "Tukar",
-	"configuration.modelRoleChangeLabel": "Tukar {role}"
+	"configuration.modelRoleChangeLabel": "Tukar {role}",
+	"configuration.editName": "Edit nama",
+	"configuration.displayName": "Nama paparan",
+	"configuration.displayNameHelp": "Dipaparkan dalam senarai ini dan pemilih model sembang. Biarkan kosong untuk memaparkan ID API.",
+	"configuration.saveName": "Simpan nama"
 }

@@ -679,5 +679,9 @@
 	"configuration.modelRole.decision": "Decision model",
 	"configuration.modelRoleNone": "Not set",
 	"configuration.modelRoleChange": "Change",
-	"configuration.modelRoleChangeLabel": "Change {role}"
+	"configuration.modelRoleChangeLabel": "Change {role}",
+	"configuration.editName": "Edit name",
+	"configuration.displayName": "Display name",
+	"configuration.displayNameHelp": "Shown in this list and in the chat model picker. Leave empty to show the API ID.",
+	"configuration.saveName": "Save name"
 }

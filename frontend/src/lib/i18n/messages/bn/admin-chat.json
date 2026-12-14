@@ -679,5 +679,9 @@
 	"configuration.modelRole.decision": "সিদ্ধান্ত (Decision) মডেল",
 	"configuration.modelRoleNone": "নির্ধারিত নয়",
 	"configuration.modelRoleChange": "পরিবর্তন",
-	"configuration.modelRoleChangeLabel": "{role} পরিবর্তন করুন"
+	"configuration.modelRoleChangeLabel": "{role} পরিবর্তন করুন",
+	"configuration.editName": "নাম সম্পাদনা",
+	"configuration.displayName": "প্রদর্শিত নাম",
+	"configuration.displayNameHelp": "এই তালিকা ও চ্যাট মডেল নির্বাচকে দেখানো হয়। ফাঁকা রাখলে API ID দেখানো হবে।",
+	"configuration.saveName": "নাম সংরক্ষণ"
 }

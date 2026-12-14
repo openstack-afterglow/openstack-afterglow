@@ -33,6 +33,7 @@
 	import ModelTiersSettings from './ModelTiersSettings.svelte';
 	import type { ModelTierMembership } from '$lib/api/modelTiers';
 	import ModelKindEditor from './ModelKindEditor.svelte';
+	import ModelNameEditor from './ModelNameEditor.svelte';
 	import { FOLLOW_NATIVE_CATALOG_PRICES, catalogSourceUrl, type ProviderFamily, type PriceOrigin, type NativeCatalogSummary, type NativeCatalogEntry } from '$lib/api/nativeCatalog';
 	import ProviderAccountsPanel from './ProviderAccountsPanel.svelte';
 	import {
@@ -500,6 +501,7 @@
 	let followPriceUnknown = $state(false);
 	let editingCapabilities = $state<Model | null>(null);
 	let editingKind = $state<Model | null>(null);
+	let editingName = $state<Model | null>(null);
 	let capVision = $state(false);
 	let capReasoning = $state(false);
 	let capToolCall = $state(false);
@@ -1908,7 +1910,7 @@
 	function invalidateRegistryOwner() {
 		++accountScopeGeneration; ++registryScopeRevision; ++loadGeneration; ++billingRequestGeneration;
 		providers = []; models = []; billingByProvider = {}; billingLoading = false; billingError = ''; loading = true; error = '';
-		resetCreation(); editingKind = null; editingCapabilities = null; editingPrice = null; editingProvider = null;
+		resetCreation(); editingKind = null; editingName = null; editingCapabilities = null; editingPrice = null; editingProvider = null;
 		capSaving = false; priceSaving = false; providerSaving = false; addingProvider = false;
 		clearProviderSecrets(); closeBillingKeyModal();
 		++modelOrderGeneration; ++modelOrderRevision; pendingModelOrders.clear(); savedModelOrders.clear();
@@ -2418,6 +2420,7 @@
 									{m.is_title_model ? t('configuration.unassignTitleModel') : t('configuration.assignTitleModel')}
 								</button>
 							{/if}
+							<button class={rowActionCls} disabled={modelOrderSaving} onclick={() => (editingName = m)}>{t('configuration.editName')}</button>
 							<button class={rowActionCls} disabled={modelOrderSaving} onclick={() => openPriceEditor(m)}>{t('configuration.editPricing')}</button>
 							<Button variant="ghost" size="xs" disabled={modelOrderSaving} onclick={() => (editingKind = m)}>{t('pricing.editKind')}</Button>
 							{#if (m.model_kind ?? 'text') === 'text'}<Button variant="ghost" size="xs" disabled={modelOrderSaving} onclick={() => openCapabilityEditor(m)}>{t('configuration.editCapabilities')}</Button>{/if}
@@ -2768,6 +2771,9 @@
 		</div>
 	</Modal>
 
+	{#if editingName}
+		<ModelNameEditor model={editingName} {token} {projectId} onclose={() => (editingName = null)} onsaved={async () => { await load(); }} />
+	{/if}
 	{#if editingKind}
 		<ModelKindEditor model={editingKind} mediaSupported={mediaProviderSupported(editingKind.provider_id)} decisionSupported={decisionProviderSupported(editingKind.provider_id)} {token} {projectId} onclose={() => (editingKind = null)} onsaved={async () => { selectedModelIds = {}; resetModelDrag(); await load(); }} />
 	{/if}
