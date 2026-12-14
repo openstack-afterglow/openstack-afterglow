@@ -686,5 +686,9 @@
 	"configuration.modelRole.decision": "Mô hình quyết định (Decision)",
 	"configuration.modelRoleNone": "Chưa đặt",
 	"configuration.modelRoleChange": "Thay đổi",
-	"configuration.modelRoleChangeLabel": "Thay đổi {role}"
+	"configuration.modelRoleChangeLabel": "Thay đổi {role}",
+	"configuration.editName": "Sửa tên",
+	"configuration.displayName": "Tên hiển thị",
+	"configuration.displayNameHelp": "Hiển thị trong danh sách này và bộ chọn mô hình trò chuyện. Để trống để hiển thị API ID.",
+	"configuration.saveName": "Lưu tên"
 }

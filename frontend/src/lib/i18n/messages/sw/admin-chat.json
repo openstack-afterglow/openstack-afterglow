@@ -686,5 +686,9 @@
 	"configuration.modelRole.decision": "Modeli ya uamuzi (Decision)",
 	"configuration.modelRoleNone": "Haijawekwa",
 	"configuration.modelRoleChange": "Badilisha",
-	"configuration.modelRoleChangeLabel": "Badilisha {role}"
+	"configuration.modelRoleChangeLabel": "Badilisha {role}",
+	"configuration.editName": "Hariri jina",
+	"configuration.displayName": "Jina la kuonyesha",
+	"configuration.displayNameHelp": "Linaonyeshwa kwenye orodha hii na kichagua modeli cha gumzo. Acha tupu ili kuonyesha API ID.",
+	"configuration.saveName": "Hifadhi jina"
 }

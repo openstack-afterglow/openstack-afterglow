@@ -686,5 +686,9 @@
 	"configuration.modelRole.decision": "Beslutningsmodell (Decision)",
 	"configuration.modelRoleNone": "Ikke angitt",
 	"configuration.modelRoleChange": "Endre",
-	"configuration.modelRoleChangeLabel": "Endre {role}"
+	"configuration.modelRoleChangeLabel": "Endre {role}",
+	"configuration.editName": "Rediger navn",
+	"configuration.displayName": "Visningsnavn",
+	"configuration.displayNameHelp": "Vises i denne listen og i modellvelgeren i chat. La stå tomt for å vise API-ID-en.",
+	"configuration.saveName": "Lagre navn"
 }

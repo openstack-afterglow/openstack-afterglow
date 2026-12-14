@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.45.0] - 2026-12-14 (UTC)
+
+### Added
+
+- 관리자 **모델 목록**의 각 모델에 **이름 수정**을 추가했습니다. 목록과 채팅 모델 선택에 보이는 표시 이름을 바꿀 수 있고, 비우면 API ID를 그대로 표시합니다. 최대 150자이며 Lumen 모델 설정의 `display_name`만 바꿉니다. DB 영향 없음.
+
+### Added (English)
+
+- Each model in the admin **model list** has **Edit name**. It changes the display name shown in the list and the chat model picker; leaving it empty shows the API ID. Up to 150 characters; only the Lumen model's `display_name` changes. No database impact.
+
 ## [1.44.4] - 2026-12-13 (UTC)
 
 ### Added
