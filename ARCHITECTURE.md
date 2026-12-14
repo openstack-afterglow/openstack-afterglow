@@ -2510,8 +2510,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "c71841de0b88e25e391dfc90e6da6205a10d8c83ec0e1dee270cb5cd96914c61",
-  "reviewed_at": "2026-12-14T09:09:45Z",
-  "summary": "1.46.1 flavor capacity Nova facts 병렬 읽기와 로그 구간"
+  "reviewed_at": "2026-12-14T09:58:35Z",
+  "summary": "1.46.1 롤아웃 증거 기록"
 }
 ```
 <!-- architecture-review:end -->
