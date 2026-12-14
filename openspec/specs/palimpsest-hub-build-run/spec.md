@@ -13,7 +13,7 @@ Afterglow SHALL retain the existing legacy Hub roots and export-ticket behavior.
 | GET | `/instances`, `/instances/{instance_id}`, `/instances/{instance_id}/connection` |
 | POST | `/registry-imports`, `/dockerfile-builds`, `/git-builds`, `/instances` |
 | POST | `/instances/{instance_id}/advance`, `/instances/{instance_id}/stop`, `/instances/{instance_id}/resume`, `/instances/{instance_id}/lifecycle/renew` |
-| DELETE | `/instances/{instance_id}` |
+| DELETE | `/instances/{instance_id}`, `/image-jobs/{job_id}` |
 
 Every ID path parameter SHALL match the canonical hyphenated UUID pattern. Neither extra path segments nor unlisted methods expand the allowlist. Browser traffic with a raw `X-Auth-Token` SHALL remain rejected, and native `ppk_v1_…` authorization SHALL retain its separate package-only allowlist. The browser's authenticated project and Hub's current authorization, not image visibility, SHALL determine operation eligibility.
 
@@ -58,3 +58,22 @@ The workspace SHALL load authorized instance options and submit a named `dev` or
 - **AND** uncertain outcomes trigger observation, not implicit retries or replacement creates; absence from a bounded list is not evidence of deletion
 - **AND** after the retry hold, a successful exact instance read releases the mutation lock without removing the unknown notice unless that read establishes the action outcome
 - **AND** the UI renders structured errors and available status/result projections as text, distinguishes first result from resumed result, and does not offer a live worker or guest log stream
+
+### Requirement: Finished image job deletion
+
+Afterglow SHALL admit `DELETE /image-jobs/{job_id}` for browser JWT callers under `/api/v1/palimpsest/hub`, with a canonical hyphenated UUID and no request body, and forward it to Hub `/v1/image-jobs/{job_id}`. The Build & Run workspace SHALL offer deletion only for `complete` or `error` jobs to callers with write authority, and SHALL require typing the exact job ID before dispatch. Hub SHALL remain the authority for ownership and reference checks.
+
+#### Scenario: Confirmed deletion removes the row
+
+- **WHEN** the caller confirms deletion with the exact job ID and Hub returns 204, or 404 because the job is already absent
+- **THEN** the row is removed and later list responses do not restore it
+
+#### Scenario: Refused or uncertain deletion keeps the row
+
+- **WHEN** Hub returns 409, or the request ends with 5xx, timeout or transport failure
+- **THEN** the row remains, the refusal or unknown outcome is shown, and the request is not resent automatically
+
+#### Scenario: Unsafe delete requests are rejected
+
+- **WHEN** a browser caller sends DELETE to `/image-jobs`, a malformed ID, an extra segment, an encoded slash, or a non-empty body
+- **THEN** Afterglow returns 403 or 413 without proxying
