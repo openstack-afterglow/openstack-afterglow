@@ -2511,9 +2511,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c71841de0b88e25e391dfc90e6da6205a10d8c83ec0e1dee270cb5cd96914c61",
-  "reviewed_at": "2026-12-14T09:58:35Z",
-  "summary": "1.46.1 롤아웃 증거 기록"
+  "source_sha256": "8253a8e63d6157333f5d16ae9066006b72a1d50c147636d177bca07793b17971",
+  "reviewed_at": "2026-12-14T10:04:11Z",
+  "summary": "Kolla operator: external TLS certificate sync with graceful HAProxy reload (certbot hook + daily timer)"
 }
 ```
 <!-- architecture-review:end -->
