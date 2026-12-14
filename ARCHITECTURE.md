@@ -2509,9 +2509,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ab18494c50ab784b3dfc5247e006b7e5b76e967ab6fbcb51bf12d20d07ce4836",
-  "reviewed_at": "2026-12-14T08:54:11Z",
-  "summary": "1.46.0 compact provider key pool with masked key hints"
+  "source_sha256": "0eb487fff499eeb3e0ab7d6bb056c744a890f05229d12b52deb5cd7837ef7c64",
+  "reviewed_at": "2026-12-14T09:04:06Z",
+  "summary": "1.46.1 flavor capacity Nova facts 병렬 읽기와 로그 구간"
 }
 ```
 <!-- architecture-review:end -->

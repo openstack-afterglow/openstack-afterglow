@@ -7,6 +7,21 @@
 
 ## [Unreleased]
 
+## [1.46.1] - 2026-12-14 (UTC)
+
+### Fixed
+
+- `/api/v1/flavors/composer-options`·`/api/v1/flavors`의 호스트 capacity 평가가 Nova 사실(os-services, os-aggregates, hypervisors)을 하나씩 읽고 그다음 Placement를 읽던 것을 겹쳐 읽도록 줄였습니다. Nova 세 읽기를 동시에 실행하고, 이 Nova 읽기를 Placement provider roots·shape 읽기와 동시에 진행합니다. 판정 결과는 같고 실패·비정상 응답도 이전 직렬 순서의 첫 오류로 보고됩니다. 운영 컨테이너에서 전체 카탈로그(295 flavor) 평가가 중앙값 567 ms → 348 ms입니다. 요청 로그에 `ms_capacity_session`·`ms_capacity_roots`·`ms_capacity_shapes`·`ms_capacity_facts`·`ms_capacity_inventories`가 추가됩니다(로그 단계 상한 24 → 32). DB 영향 없음.
+
+### Fixed (English)
+
+- Host-capacity evaluation behind `/api/v1/flavors/composer-options` and `/api/v1/flavors` read the Nova facts (os-services, os-aggregates, hypervisors) one by one and only then Placement. The three Nova reads now run concurrently and overlap the Placement provider-roots and shape reads. Verdicts are unchanged, and a failed or malformed response is still reported as the first error in the old serial order. In a production container a full-catalog (295 flavors) evaluation went from a median of 567 ms to 348 ms. The request log gains `ms_capacity_session`, `ms_capacity_roots`, `ms_capacity_shapes`, `ms_capacity_facts` and `ms_capacity_inventories` (phase cap 24 -> 32). No database impact.
+
+### Notes
+
+- 이 릴리스에는 `1.45.0`(모델 이름 수정)과 `1.46.0`(컴팩트 키 풀) 프런트엔드 변경이 이미 `dev`에 포함되어 함께 배포됩니다. 백엔드 API·DB 변경은 없습니다.
+- This release also carries the already released `1.45.0` (model rename) and `1.46.0` (compact key pool) frontend changes that were on `dev`; they have no backend API or database change.
+
 ## [1.46.0] - 2026-12-14 (UTC)
 
 ### Changed
