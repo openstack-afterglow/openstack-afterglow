@@ -189,7 +189,9 @@ def several_domains(count, *, delay=0.0):
                     gauge["now"] -= 1
 
     manager = SimpleNamespace(client=Transport())
-    return SimpleNamespace(ks=SimpleNamespace(domains=manager, projects=manager), bodies=bodies, calls=calls, gauge=gauge)
+    return SimpleNamespace(
+        ks=SimpleNamespace(domains=manager, projects=manager), bodies=bodies, calls=calls, gauge=gauge
+    )
 
 
 def test_the_project_lists_of_several_domains_are_read_side_by_side_with_the_same_result():

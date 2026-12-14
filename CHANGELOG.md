@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.46.2] - 2026-12-14 (UTC)
+
 ### Added
 
 - Kolla 운영 도구 `haproxy_cert_sync.py`와 systemd timer·certbot deploy hook을 추가했다. certbot이 외부 인증서(`*.dmslab.re.kr`)를 갱신하면 세 컨트롤러 HAProxy를 컨테이너 재시작 없이 graceful reload해 적용하고, 각 노드와 VIP에서 serial을 확인한다. 만료 14일 안쪽 인증서는 실패로 표시한다.
@@ -14,6 +16,14 @@
 ### Added (English)
 
 - Kolla operator tool `haproxy_cert_sync.py` with a systemd timer and certbot deploy hook. When certbot renews the external certificate (`*.dmslab.re.kr`), it applies it to every controller HAProxy with a graceful reload instead of a container restart and checks the serial on each node and through the VIP. A certificate within 14 days of expiry fails the run.
+
+### Fixed
+
+- 플레이버 composer(`/api/v1/flavors/composer-options`)와 인증의 직렬 읽기를 더 줄였습니다. (1) 풀 디렉터리(`ms_directory`, 약 250 ms)가 도메인별 project 목록을 하나씩 읽던 것을 최대 4개 동시에 읽습니다(검증·실패 보고 순서는 그대로). (2) 호스트 capacity의 shape 읽기가 14개를 8개씩 두 번에 읽던 것을 한 번에 읽습니다. (3) 인증 선읽기가 Default project의 manager 증명에 필요한 그룹·구성원·manager 사용자 읽기까지 미리 읽어, 선읽기 뒤 순차 판정이 하는 네이티브 호출이 6회에서 0회가 됩니다. 판정 순서·오류 우선순위·fail-closed는 같고 요청 간 공유 cache는 없습니다. 운영 c2 컨테이너에서 composer 옵션 중앙값 760 → 635 ms, 일반 member 인증 체인 312 → 220 ms입니다. DB 영향 없음.
+
+### Fixed (English)
+
+- Fewer serial reads in the flavor composer (`/api/v1/flavors/composer-options`) and in authentication. (1) The pool directory read (`ms_directory`, about 250 ms) listed the projects of each domain one after another; it now lists up to four at a time (validation and failure reporting keep their order). (2) The host-capacity shape reads (14 of them) ran eight at a time in two rounds; they now run in one. (3) The authentication prefetch now also reads the groups, their members and the manager users behind the Default project's manager proof, so the ordered pass makes no native call of its own after it (6 calls before). Judgement order, error precedence and fail-closed behaviour are unchanged and nothing is shared across requests. In a production c2 container the composer options median went 760 -> 635 ms and an ordinary member's authentication chain 312 -> 220 ms. No database impact.
 
 ## [1.46.1] - 2026-12-14 (UTC)
 
