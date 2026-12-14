@@ -2512,8 +2512,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "b56c9e23344490f1960ed417ddd52f717e8e4535643c4637a2aba448d674574a",
-  "reviewed_at": "2026-12-14T19:01:17Z",
-  "summary": "1.48.0: faster first permission check"
+  "reviewed_at": "2026-12-14T19:45:41Z",
+  "summary": "archive 1.48.0 openspec"
 }
 ```
 <!-- architecture-review:end -->
