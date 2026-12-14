@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.46.0] - 2026-12-14 (UTC)
+
+### Changed
+
+- 관리자 **API 키 풀 관리**를 간결하게 바꿨습니다. 맨 위에서 선택 정책(우선순위·가중치·지정)을 고르고, 계정별 키 목록에서 키 앞부분(최대 10자, 나머지 마스킹), 상태, 이번 달 사용량, 최근 사용, 순서를 한 줄로 봅니다. 순서는 위·아래 버튼으로 바꾸고, 가중치 정책에서는 가중치를 바로 입력합니다. 허용 모델·작업, 만료, 대기, 엔드포인트, 중계 이력 같은 세부 항목은 "상세"와 편집 창으로 옮겼습니다. 키 앞부분 표시는 Lumen 0.6.41 이상이 필요합니다.
+
+### Changed (English)
+
+- The admin **API key pool** is compact: choose the selection policy (priority, weighted, explicit) at the top; each account lists its keys with a masked key prefix (up to 10 characters), status, this month's usage, last use and order on one row. Reorder with up/down buttons and edit weights inline under the weighted policy. Allowed models and tasks, expiry, cooldown, endpoint and relay history move to "Details" and the edit dialog. Key prefixes need Lumen 0.6.41 or newer.
+
 ## [1.45.0] - 2026-12-14 (UTC)
 
 ### Added

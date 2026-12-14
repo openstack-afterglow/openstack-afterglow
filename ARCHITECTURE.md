@@ -2508,9 +2508,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c2f9f2f07fd647fb915a0b18d74338de9aeae7b0be2863e09f661ea19fbbb0b7",
-  "reviewed_at": "2026-12-14T08:50:53Z",
-  "summary": "Document compact administrator provider-key pool and its existing native policy and priority writes."
+  "source_sha256": "ab18494c50ab784b3dfc5247e006b7e5b76e967ab6fbcb51bf12d20d07ce4836",
+  "reviewed_at": "2026-12-14T08:54:11Z",
+  "summary": "1.46.0 compact provider key pool with masked key hints"
 }
 ```
 <!-- architecture-review:end -->
