@@ -64,6 +64,13 @@ async function openPanel(props: Record<string, unknown> = {}) {
   return component;
 }
 function accountRegion() { return within(screen.getByRole('region', { name: accountName })); }
+async function expandDetails(scope: Pick<typeof screen, 'getAllByText'>, index = 0) {
+  const details = scope.getAllByText('accounts.details', { selector: 'summary' })[index].parentElement as HTMLDetailsElement;
+  expect(details.open).toBe(false);
+  await fireEvent.click(details.querySelector('summary')!);
+  expect(details.open).toBe(true);
+  return details;
+}
 type TextQueries = Pick<typeof screen, 'getByText'>;
 function description(scope: TextQueries, term: string) {
   const label = scope.getByText(term, { selector: 'dt' });
@@ -164,24 +171,72 @@ describe('endpoint account management', () => {
     ]);
     const keys = [...sections[0].querySelectorAll('[data-credential-id]')];
     expect(keys.map((key) => key.getAttribute('data-credential-id'))).toEqual(['101', '102', '100']);
-    if (selection_policy === 'priority') {
-      sections.forEach((section, index) => expect(section.querySelector('h4')?.parentElement?.textContent).toContain(`Selection order ${index + 1}`));
-      keys.forEach((key, index) => expect(within(key as HTMLElement).getByText(`Selection order ${index + 1}`)).toBeTruthy());
-    } else {
-      expect(screen.queryByText(/^Selection order \d+$/)).toBeNull();
-    }
+    sections.forEach((section, index) => expect(within(section).getAllByText(`Selection order ${index + 1}`)[0]).toBeTruthy());
+    keys.forEach((key, index) => expect(within(key as HTMLElement).getByText(`Selection order ${index + 1}`)).toBeTruthy());
   });
 
-  it('changes selection badges only after saving the policy successfully', async () => {
+  it('saves weighted policy and enables inline weights only after successful save', async () => {
     await openPanel();
     await fireEvent.change(screen.getByLabelText('accounts.selectionPolicy'), { target: { value: 'weighted' } });
-    expect(screen.getAllByText('Selection order 1')).toHaveLength(2);
+    const weightLabel = 'accounts.weight: Key A';
+    expect(screen.queryByRole('spinbutton', { name: weightLabel })).toBeNull();
     mocks.patch.mockRejectedValueOnce(new mocks.ApiError('conflict', 409));
     await fireEvent.click(screen.getByRole('button', { name: 'accounts.savePolicy' }));
     await screen.findByText('accounts.requestFailed 409');
-    expect(screen.getAllByText('Selection order 1')).toHaveLength(2);
+    expect(screen.queryByRole('spinbutton', { name: weightLabel })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'accounts.savePolicy' }));
-    await waitFor(() => expect(screen.queryByText('Selection order 1')).toBeNull());
+    const input = await screen.findByRole('spinbutton', { name: weightLabel });
+    expect(mocks.patch).toHaveBeenLastCalledWith(base, { selection_policy: 'weighted', selected_credential_id: null }, 'token', 'project');
+    await waitFor(() => expect(input.hasAttribute('disabled')).toBe(false));
+    await fireEvent.input(input, { target: { value: '4' } });
+    await fireEvent.click(credentialRegion().getByRole('button', { name: 'accounts.save' }));
+    expect(mocks.patch).toHaveBeenLastCalledWith(`${base}/accounts/11/credentials/101`, { weight: 4 }, 'token', 'project');
+  });
+
+  it('renders only valid native hints, never a raw key or unexpected unmasked hint', async () => {
+    const full = 'example-prefix-rest';
+    Object.assign(records[0].credentials[0], { key_hint: 'example-pr••••••••', api_key: full });
+    records[0].credentials.push({ ...credential, id: 102, name: 'Unmasked', key_hint: full });
+    await openPanel();
+    expect(credentialRegion().getByText('example-pr••••••••')).toBeTruthy();
+    expect(document.body.textContent).not.toContain(full);
+  });
+
+  it('reorders siblings using contiguous priorities without touching other fields or accounts', async () => {
+    records[0].credentials[0].priority = 2;
+    records[0].credentials.push({ ...credential, id: 102, name: 'Key B', priority: 7 });
+    records.push({ ...account, id: 12, name: 'Team B', priority: 5, credentials: [] });
+    mocks.patch.mockImplementation(async (path: string, { priority }: { priority: number }) => {
+      const entry = path.endsWith('/101') ? records[0].credentials[0] : path.endsWith('/102') ? records[0].credentials[1] : path.endsWith('/12') ? records[1] : records[0];
+      entry.priority = priority;
+    });
+    await openPanel();
+    await fireEvent.click(credentialRegion(102).getByRole('button', { name: 'pricing.moveUp: Key B' }));
+    await waitFor(() => expect(credentialRegion(102).getByText('Selection order 1')).toBeTruthy());
+    expect(mocks.patch.mock.calls).toEqual([
+      [`${base}/accounts/11/credentials/102`, { priority: 0 }, 'token', 'project'],
+      [`${base}/accounts/11/credentials/101`, { priority: 1 }, 'token', 'project'],
+    ]);
+    await fireEvent.click(screen.getByRole('button', { name: 'pricing.moveUp: Team B' }));
+    await waitFor(() => expect(screen.getAllByRole('region', { name: /^Account .* \(ID \d+\)$/ })[0].getAttribute('aria-label')).toBe('Account Team B (ID 12)'));
+    expect(mocks.patch.mock.calls.slice(2)).toEqual([
+      [`${base}/accounts/12`, { priority: 0 }, 'token', 'project'],
+      [`${base}/accounts/11`, { priority: 1 }, 'token', 'project'],
+    ]);
+  });
+
+  it('stops a multi-entry reorder on identity change before sending the next patch', async () => {
+    records[0].credentials[0].priority = 2;
+    records[0].credentials.push({ ...credential, id: 102, name: 'Key B', priority: 7 });
+    const pending = deferred<unknown>();
+    mocks.patch.mockReturnValueOnce(pending.promise);
+    await openPanel();
+    await fireEvent.click(credentialRegion(102).getByRole('button', { name: 'pricing.moveUp: Key B' }));
+    session.update((value) => ({ ...value, projectId: 'other' }));
+    session.update((value) => ({ ...value, projectId: 'project' }));
+    await act(() => { pending.resolve({}); });
+    expect(mocks.patch.mock.calls).toEqual([[`${base}/accounts/11/credentials/102`, { priority: 0 }, 'token', 'project']]);
+    expect(screen.queryByRole('region', { name: accountName })).toBeNull();
   });
 
   it('pairs account and key settings with their values and visible help', async () => {
@@ -190,8 +245,10 @@ describe('endpoint account management', () => {
     Object.assign(records[0], { quota_group: 'team-pool', allowed_model_ids: [] });
     Object.assign(records[0].credentials[0], { api_key_env: 'TUTORIAL_API_KEY', allowed_model_ids: [43], allowed_capabilities: ['chat'], expires_at: expiry, cooldown_until: cooldown });
     await openPanel();
-    const accountSettings = within(accountRegion().getByRole('heading', { name: 'accounts.accountEditor' }).nextElementSibling as HTMLElement);
+    const details = await expandDetails(accountRegion(), 0);
+    const accountSettings = within(details);
     const key = credentialRegion();
+    await expandDetails(key);
     const commonSettings = [
       ['accounts.priority', '0', 'accounts.priorityHelp'],
       ['accounts.weight', '1', 'accounts.weightHelp'],
@@ -225,6 +282,9 @@ describe('endpoint account management', () => {
     records[0].credentials[0].created_at = keyCreated;
     records[0].credentials.push({ ...credential, id: 102, name: 'Key B' });
     await openPanel({ provider: { ...provider, selection_policy: 'explicit' } });
+    await expandDetails(accountRegion(), 0);
+    await expandDetails(credentialRegion());
+    await expandDetails(credentialRegion(102));
     expect(accountRegion().getByRole('heading', { name: accountName })).toBeTruthy();
     expect(credentialRegion().getByText(keyName)).toBeTruthy();
     expect(credentialRegion().getByText('Provider #1 · Account #11 · API key #101')).toBeTruthy();
@@ -247,6 +307,7 @@ describe('endpoint account management', () => {
     Object.assign(records[0].credentials[0], { auth_mode: 'anthropic_subscription', subscription_status: 'configured', subscription_expires_at: expires });
     await openPanel({ provider: { ...provider, auth_mode: 'anthropic_subscription' } });
     const key = credentialRegion();
+    await expandDetails(key);
     expect(description(key, 'configuration.subscriptionAuthentication')?.textContent).toContain(messages['accounts.subscriptionStatusHelp']);
     expect(description(key, messages['accounts.subscriptionExpiryLabel'])?.textContent).toContain(new Date(expires).toLocaleString('en-US'));
     await fireEvent.click(credentialRegion().getByRole('button', { name: 'configuration.disconnect' }));
@@ -258,16 +319,14 @@ describe('endpoint account management', () => {
     records[0].credentials.push({ ...credential, id: 102, name: 'Key B' });
     mocks.get.mockImplementation(async (path: string) => path.endsWith('/usage') ? keyUsage([monthRow, { ...allTimeRow, credential_id: null }]) : structuredClone(records));
     await openPanel();
-    const month = await credentialRegion().findByText(monthText, { selector: 'dt' });
-    expect(Array.from(month.closest('dl')!.children, (child) => [child.tagName, child.textContent])).toEqual([
-      ['DT', monthText],
-      ['DD', 'Ledger requests: 2 · Input 120 · Output 15 · USD 0.1'],
-      ['DT', 'All time'],
-      ['DD', 'Ledger requests: 3 · Input 200 · Output 25 · USD 0.125'],
-    ]);
+    const term = await credentialRegion().findByText(monthText, { selector: 'dt' });
+    expect(term.closest('details')).toBeNull();
+    expect(description(credentialRegion(), monthText)?.textContent).toBe('Ledger requests: 2 · Input 120 · Output 15 · USD 0.1');
+    await expandDetails(credentialRegion());
+    expect(description(credentialRegion(), 'All time')?.textContent).toBe('Ledger requests: 3 · Input 200 · Output 25 · USD 0.125');
     expect(credentialRegion().getByText(`Last used: ${new Date(monthRow.last_used_at).toLocaleString('en-US')}`)).toBeTruthy();
     expect(description(credentialRegion(102), monthText)?.textContent).toBe('Ledger requests: 0 · Input 0 · Output 0 · USD 0');
-    expect(credentialRegion(102).queryByText(/^Last used:/)).toBeNull();
+    expect(credentialRegion(102).getByText('Last used: —')).toBeTruthy();
     expect(accountRegion().getByText('This month, account keys total: USD 0.1')).toBeTruthy();
     expect(accountRegion().getByText('Deleted keys, all time: Ledger requests: 3 · Input 200 · Output 25 · USD 0.125')).toBeTruthy();
     expect(screen.getByText('accounts.usageNotice')).toBeTruthy();
@@ -357,7 +416,7 @@ describe('endpoint account management', () => {
     expect(screen.getByRole('form', { name: 'accounts.credentialEditor' })).toBeTruthy();
     expect((screen.getByLabelText('configuration.apiKey') as HTMLInputElement).value).toBe('unsaved-private-key');
     expect(screen.getByRole('region', { name: accountName })).toBeTruthy();
-    expect(screen.queryByText('Selection order 1')).toBeNull();
+    expect(credentialRegion().getByRole('spinbutton', { name: 'accounts.weight: Key A' })).toBeTruthy();
     expect(mocks.get.mock.calls.filter(([path]) => path.endsWith('/accounts'))).toHaveLength(1);
     expect(mocks.patch).not.toHaveBeenCalled();
   });
@@ -517,6 +576,7 @@ describe('settled per-key relay history', () => {
     await openPanel({ provider: { ...provider, api_base: 'https://current-user:current-secret@current.example/v1?key=current-query' } });
     expect(mocks.get.mock.calls.filter(([path]) => path.includes('/relays'))).toHaveLength(0);
     expect(within(description(row(), 'accounts.currentEndpoint') as HTMLElement).getByText('https://current.example/v1')).toBeTruthy();
+    await expandDetails(row());
     await fireEvent.click(row().getByRole('button', { name: 'accounts.loadRelays' }));
     expect(await row().findByText('accounts.recordedDestination: https://old-key-101.example/v1/chat')).toBeTruthy();
     expect(row().getByText('accounts.relayBoundary')).toBeTruthy();
@@ -524,6 +584,7 @@ describe('settled per-key relay history', () => {
     await fireEvent.click(row().getByRole('button', { name: 'accounts.olderRelays' }));
     expect(await row().findByText('accounts.unknownDispatch')).toBeTruthy();
     expect(mocks.get).toHaveBeenCalledWith(`${base}/accounts/11/credentials/101/relays?limit=10&before_id=7`, 'token', 'project');
+    await expandDetails(row(102));
     await fireEvent.click(row(102).getByRole('button', { name: 'accounts.loadRelays' }));
     expect(await row(102).findByText('accounts.recordedDestination: https://old-key-102.example/v1/chat')).toBeTruthy();
     for (const secret of ['private-query', 'current-secret', 'current-query', 'fragment']) expect(document.body.textContent).not.toContain(secret);
@@ -548,6 +609,7 @@ describe('settled per-key relay history', () => {
       throw new mocks.ApiError('echoed-secret', 503);
     });
     await openPanel();
+    await expandDetails(row());
     await fireEvent.click(row().getByRole('button', { name: 'accounts.loadRelays' }));
     expect(await row().findByText('accounts.requestFailed 503')).toBeTruthy();
     expect(row().queryByText('accounts.noSettledRelays')).toBeNull();
@@ -560,6 +622,7 @@ describe('settled per-key relay history', () => {
   it('rejects foreign-key history DTO without rendering it', async () => {
     mocks.get.mockImplementation(async (path: string) => poolRead(path) ?? relay(102));
     await openPanel();
+    await expandDetails(row());
     await fireEvent.click(row().getByRole('button', { name: 'accounts.loadRelays' }));
     expect(await row().findByText('accounts.networkError')).toBeTruthy();
     expect(document.body.textContent).not.toContain('old-key-102');
@@ -569,6 +632,7 @@ describe('settled per-key relay history', () => {
     const pending = deferred<RelayPage>();
     mocks.get.mockImplementation(async (path: string) => poolRead(path) ?? pending.promise);
     const component = await openPanel();
+    await expandDetails(row());
     await fireEvent.click(row().getByRole('button', { name: 'accounts.loadRelays' }));
     if (change === 'close') { await fireEvent.click(screen.getByRole('button', { name: 'configuration.close' })); }
     if (change === 'ABA') { session.update((value) => ({ ...value, projectId: 'other' })); session.update((value) => ({ ...value, projectId: 'project' })); }

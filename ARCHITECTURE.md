@@ -1749,9 +1749,9 @@ Afterglow Embedding Studio is a session-authenticated text-to-vector surface, se
 
 `frontend/src/lib/components/admin/chat/ProviderAccountsPanel.svelte`와 `providerAccounts.ts`는 기존 관리자 provider 화면의 endpoint-owned account/credential panel이다. Explicit/priority/weighted endpoint policy, account/credential CRUD와 active state, priority/weight, endpoint model-ID/operation allowlists, quota group, expiry/cooldown, API-key/environment source, credential별 subscription token/device start·poll·cancel·disconnect와 local usage를 제공한다. `allowed_capabilities`는 chat/responses/messages/count_tokens/embeddings/search/image/tts/stt/realtime operation이며 모델 feature가 아니다. UI blank는 null(무제한), `-`는[](모두 거부)를 명시적으로 보존한다. 새 admission에서 한 번 선택한 credential은 current generation/eligibility 거절 뒤 다른 account로 교체하지 않는다.
 
-Provider key pool identity and spend: the panel labels the Lumen provider account (the named group owning keys, priority and quota group) and each API key (credential) with typed `ID` captions and a fully labelled `provider/account/API key` identity line, so an account `default` and a key `default` are unambiguous. It shows each account and key `created_at` and, from `GET .../accounts/{id}/usage`, the UTC calendar-month ledger requests, tokens and USD per key, a last-used time and account/provider month totals summed as exact decimals. Usage loads sequentially when the modal opens. A key absent from a successful usage response is zero; a failed read or a Lumen response without `month_*`/`created_at` (older than the Lumen release that added them) is shown as unknown, never zero. Figures are Lumen ledger allocations, not provider invoices.
+The admin pool shows account-grouped key rows with the optional masked native `key_hint`, active state, UTC monthly ledger requests/tokens/USD and last use. Old Lumen responses without a hint show no key preview. Missing or failed usage stays distinct from zero; account/provider totals retain exact decimal arithmetic. Registration, all-time usage, limits, endpoints, generation and relays are available under Details.
 
-Key pool settings and order: every account and key setting (priority, weight, quota group, allowed model IDs and operations, expiry, cooldown end, generation, current endpoint, API-key state) renders as a labelled `<dl>` entry with a visible one-line explanation drawn from the existing Lumen routing semantics (lower priority first, account then key; weight only for the weighted policy; blank unrestricted, `-` denies all). Accounts and each account's keys are sorted by priority then ID, and `선택 순서 N` appears only when the stored policy is `priority` (weighted and explicit policies claim no order). Each key shows the UTC month row and the all-time row in one aligned summary; unknown stays unknown.
+The strategy control saves the existing endpoint `selection_policy` and explicit credential ID. Order controls PATCH only `priority`, assigning contiguous values within the endpoint's accounts or one account's credentials. These existing PATCHes are separate writes; a failed batch reloads the server order. The weighted strategy also exposes account/key weight inputs. No changes to the BFF or runtime routing contract.
 
 Model settings tabs: `ChatConfiguration.svelte` groups registered models into tabs by model kind (only kinds that have models, with counts, shared accessible tab component). The last tab is remembered in `afterglow.admin.models.kindTab`. Within a tab, models are grouped by provider in the admin-defined provider order (`sort_order`, then provider ID) and the existing model display order. The provider filter and the select-all checkbox apply only to the visible tab; drag and keyboard reordering works only inside one provider of the tab, and the reorder request is built from the provider's complete ordered ID list so models hidden by the tab keep their positions. The separate kind filter select is replaced by the tabs.
 
@@ -2509,9 +2509,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ac525fb49f639c16a08f4b47e48a7211b894b4482727958091a132df0f3ac580",
-  "reviewed_at": "2026-12-14T08:33:14Z",
-  "summary": "1.45.0 모델 목록 이름 수정(display_name)"
+  "source_sha256": "ab18494c50ab784b3dfc5247e006b7e5b76e967ab6fbcb51bf12d20d07ce4836",
+  "reviewed_at": "2026-12-14T08:54:11Z",
+  "summary": "1.46.0 compact provider key pool with masked key hints"
 }
 ```
 <!-- architecture-review:end -->

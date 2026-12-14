@@ -26,6 +26,7 @@ export interface ProviderCredential extends PoolEntry {
 	api_key_configured: boolean;
 	api_key_source: string | null;
 	api_key_env: string | null;
+	key_hint?: string | null;
 	subscription_status: string;
 	subscription_expires_at: string | null;
 	expires_at: string | null;
