@@ -2513,8 +2513,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "81a8ba836b015b1d9eb0c9a6851b8771f231ae756c7669193bc0a9fa866dce17",
-  "reviewed_at": "2026-12-15T13:41:52Z",
-  "summary": "composer 리사이즈 대상: flavor 스냅샷이 있으면 카탈로그 생략"
+  "reviewed_at": "2026-12-15T14:00:05Z",
+  "summary": "archive 1.50.0 openspec"
 }
 ```
 <!-- architecture-review:end -->
