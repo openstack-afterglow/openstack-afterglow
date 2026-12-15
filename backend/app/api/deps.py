@@ -811,6 +811,7 @@ async def get_caller_project_permissions(
     *,
     services: frozenset[str] | None = None,
     policy_timeout: float | None = None,
+    defer_others: bool = False,
 ) -> dict:
     """호출자의 특정 프로젝트(또는 현재 컨텍스트)에 대한 실효 권한과 역할을 반환."""
     effective_project_id = project_id or token_info.get("project_id") or ""
@@ -853,6 +854,12 @@ async def get_caller_project_permissions(
         **{service: "service_disabled" for service, enabled in service_policy_availability().items() if not enabled},
         **permission_errors,
     }
+    if defer_others:
+        # Configured services this read skipped are unavailable for now (actions disabled,
+        # never a denial) until the client reads them with ``services``.
+        for service, enabled in service_policy_availability().items():
+            if enabled and services is not None and service not in services:
+                permission_errors.setdefault(service, "policy_deferred")
 
     return {
         "project_id": effective_project_id,

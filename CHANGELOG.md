@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.53.0] - 2026-12-16 (UTC)
+
+### Changed
+
+- 채팅 화면은 권한 확인에서 Lumen 정책만 먼저 읽고 입력창을 엽니다. 나머지 서비스(Drover·Waygate·Palimpsest) 정책은 바로 이어서 읽으며, 그동안 해당 서비스 기능은 "확인 중"으로 비활성화될 뿐 거부로 표시되지 않습니다. 권한 API는 `first=<서비스>` 조회를 지원하고 미룬 서비스를 `policy_deferred`로 표시합니다.
+
+### Changed (English)
+
+- The chat page reads only the Lumen policy before enabling the composer; Drover, Waygate and Palimpsest policies are read right after, and their actions stay disabled (never denied) meanwhile. The permissions API accepts `first=<service>` and reports skipped services as `policy_deferred`.
+
 ## [1.52.1] - 2026-12-16 (UTC)
 
 ### Fixed

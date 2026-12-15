@@ -203,30 +203,47 @@ async def delete_project(project_id: str, token_info: dict = Depends(get_token_i
 # ─── 권한 및 역할 조회 ────────────────────────────────────────────────────────
 
 
-def _permission_services(services: str | None) -> dict:
+def _service_names(value: str) -> frozenset[str]:
+    from app.services.service_authorization import service_policy_availability
+
+    names = frozenset(name for name in value.split(",") if name)
+    if not names or not names <= service_policy_availability().keys():
+        raise HTTPException(status_code=422, detail="Unknown native service")
+    return names
+
+
+def _permission_services(services: str | None, first: str | None = None) -> dict:
     """``services`` re-reads only the named native policies and waits for them.
 
     Without it every configured service is read with a bounded wait; a service that
     does not answer in time is reported as ``policy_timeout`` for a follow-up read.
+    ``first`` reads only the page's own services with that bound and reports every other
+    configured service as ``policy_deferred``, so the page need not wait for policies it
+    does not use; the client reads the deferred ones with ``services`` afterwards.
     """
     from app.api.deps import BROWSER_POLICY_TIMEOUT_SECONDS
-    from app.services.service_authorization import service_policy_availability
 
+    if services is not None and first is not None:
+        raise HTTPException(status_code=422, detail="Use either services or first")
+    if first is not None:
+        return {
+            "services": _service_names(first),
+            "policy_timeout": BROWSER_POLICY_TIMEOUT_SECONDS,
+            "defer_others": True,
+        }
     if services is None:
         return {"policy_timeout": BROWSER_POLICY_TIMEOUT_SECONDS}
-    names = frozenset(name for name in services.split(",") if name)
-    if not names or not names <= service_policy_availability().keys():
-        raise HTTPException(status_code=422, detail="Unknown native service")
-    return {"services": names}
+    return {"services": _service_names(services)}
 
 
 @router.get("/current/permissions", response_model=ProjectPermissionsResponse)
 async def get_current_project_permissions(
     token_info: dict = Depends(get_token_info),
     services: str | None = Query(None, max_length=200),
+    first: str | None = Query(None, max_length=200),
 ):
     """현재 활성 프로젝트에 대한 호출자의 역할 및 실효 권한 조회."""
-    return await get_caller_project_permissions(token_info=token_info, **_permission_services(services))
+    return await get_caller_project_permissions(token_info=token_info, **_permission_services(services, first))
 
 
 @router.get("/{project_id}/permissions", response_model=ProjectPermissionsResponse)

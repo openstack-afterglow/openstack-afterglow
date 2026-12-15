@@ -281,3 +281,43 @@ async def test_slow_native_policy_is_bounded_then_read_alone(client, project_aut
     assert "waygate" not in again.json()["service_permission_errors"]
     unknown = await client.get("/api/v1/projects/current/permissions", params={"services": "waygate,nope"})
     assert unknown.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_page_services_first_defers_other_policies_without_reading_them(client, project_authority, monkeypatch):
+    """The chat page reads only Lumen first; other configured services are deferred, not denied."""
+    from app.services import service_authorization, service_proxy
+
+    monkeypatch.setattr(
+        service_authorization,
+        "service_policy_availability",
+        lambda: {"lumen": True, "drover": True, "waygate": True, "palimpsest": False},
+    )
+    read = []
+
+    async def policy(service, token_info, *, timeout=None):
+        read.append(service)
+        return {"capabilities": [f"{service}-inventory_reader"]}
+
+    monkeypatch.setattr(service_proxy, "get_policy_capabilities", policy)
+    first = await client.get("/api/v1/projects/current/permissions", params={"first": "lumen"})
+    assert first.status_code == 200
+    body = first.json()
+    assert read == ["lumen"]
+    assert body["service_permissions"] == {"lumen": ["lumen-inventory_reader"]}
+    assert body["service_permission_errors"] == {
+        "drover": "policy_deferred",
+        "waygate": "policy_deferred",
+        "palimpsest": "service_disabled",
+    }
+
+    rest = (await client.get("/api/v1/projects/current/permissions", params={"services": "drover,waygate"})).json()
+    assert rest["service_permissions"] == {
+        "drover": ["drover-inventory_reader"],
+        "waygate": ["waygate-inventory_reader"],
+    }
+    assert "drover" not in rest["service_permission_errors"] and "waygate" not in rest["service_permission_errors"]
+
+    both = await client.get("/api/v1/projects/current/permissions", params={"first": "lumen", "services": "waygate"})
+    assert both.status_code == 422
+    assert (await client.get("/api/v1/projects/current/permissions", params={"first": "nope"})).status_code == 422

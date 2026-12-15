@@ -7,7 +7,7 @@ vi.mock('../auth', () => ({
 	authReady: writable(true), projectSwitching: writable(false),
 }));
 import { auth, authReady, projectSwitching } from '../auth';
-import { serviceCapabilities, serviceDenials, projectPermissions, canManageProject } from '../servicePermissions';
+import { serviceCapabilities, serviceDenials, projectPermissions, canManageProject, firstPermissionServices } from '../servicePermissions';
 const settle = async () => { await Promise.resolve(); await Promise.resolve(); };
 import type { ProjectPermissions } from '../servicePermissions';
 const permissions = (leaves: string[]): ProjectPermissions => ({ is_owner: false, is_manager: false, can_write: true, service_permissions: { lumen: leaves } });
@@ -140,5 +140,32 @@ describe('API leaf service capabilities', () => {
 		expect(get(serviceCapabilities)('waygate-gateways_reader')).toBe(true);
 		expect(get(serviceCapabilities)('lumen-chat_user')).toBe(true);
 		expect(get(projectPermissions).permissions?.service_permission_errors).toEqual({ drover: 'service_disabled' });
+	});
+	it('reads only Lumen first on the chat page, then the deferred services, without denying them meanwhile', async () => {
+		window.history.replaceState(null, '', '/dashboard/chat');
+		try {
+			const rest = Promise.withResolvers<ProjectPermissions>();
+			mocks.get.mockResolvedValueOnce({ ...permissions(['lumen-chat_user']),
+				service_permission_errors: { waygate: 'policy_deferred', drover: 'policy_deferred', palimpsest: 'service_disabled' } });
+			mocks.get.mockReturnValueOnce(rest.promise);
+			stop = serviceCapabilities.subscribe(() => {}); await settle();
+			expect(mocks.get).toHaveBeenNthCalledWith(1, '/api/v1/projects/current/permissions?first=lumen', 'a', 'a', { refresh: true });
+			expect(get(serviceCapabilities)('lumen-chat_user')).toBe(true);
+			expect(get(serviceDenials)('waygate-gateways_reader')).toBe(false);
+			expect(mocks.get).toHaveBeenLastCalledWith('/api/v1/projects/current/permissions?services=waygate,drover', 'a', 'a', { refresh: true });
+			rest.resolve({ ...permissions([]), service_permissions: { waygate: ['waygate-gateways_reader'], drover: [] }, service_permission_errors: {} });
+			await settle(); await settle();
+			expect(get(serviceCapabilities)('waygate-gateways_reader')).toBe(true);
+			expect(get(serviceDenials)('drover-clusters_reader')).toBe(true);
+			expect(get(projectPermissions).permissions?.service_permission_errors).toEqual({ palimpsest: 'service_disabled' });
+		} finally {
+			window.history.replaceState(null, '', '/');
+		}
+	});
+	it.each([
+		['/dashboard/chat', 'lumen'], ['/dashboard/chat/projects/7', 'lumen'],
+		['/dashboard/chat/audio', null], ['/dashboard/chat/settings', null], ['/dashboard', null],
+	])('limits page-first reads to chat-scoped routes (%s)', (path, expected) => {
+		expect(firstPermissionServices(path)).toBe(expected);
 	});
 });

@@ -22,6 +22,14 @@ const empty: PermissionState = { permissions: null, loading: false, error: '' };
 const permissionObservation = writable<PermissionState>(empty);
 export const observedProjectPermissions = readonly(permissionObservation);
 let refresh: (() => Promise<void>) | null = null;
+// Pages whose own actions need only some native services read those first; every other
+// configured service arrives as policy_deferred (unavailable, never denied) and is read next.
+// Only routes keyed by the chat domain scope qualify: a later merge must not remount them.
+const FIRST_SERVICES: readonly [RegExp, string][] = [[/^\/dashboard\/chat(?:\/projects(?:\/[^/]+)?)?\/?$/, 'lumen']];
+export function firstPermissionServices(pathname: string): string | null {
+	return FIRST_SERVICES.find(([route]) => route.test(pathname))?.[1] ?? null;
+}
+const LATE_CODES: Record<string, true> = { policy_timeout: true, policy_deferred: true };
 
 // Never hydrate service authority from local storage or projected role names.
 export const projectPermissions = readable<PermissionState>(empty, (publish) => {
@@ -40,7 +48,9 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 		set({ permissions: null, loading: true, error: '' });
 		let permissions: ProjectPermissions;
 		try {
-			permissions = await api.get<ProjectPermissions>('/api/v1/projects/current/permissions', scope.token, scope.projectId, { refresh: true });
+			const first = typeof location === 'undefined' ? null : firstPermissionServices(location.pathname);
+			const path = first ? `/api/v1/projects/current/permissions?first=${first}` : '/api/v1/projects/current/permissions';
+			permissions = await api.get<ProjectPermissions>(path, scope.token, scope.projectId, { refresh: true });
 		} catch (error) {
 			if (owned()) { set({ permissions: null, loading: false, error: error instanceof Error ? error.message : t('projectSettings.permissionsFailed') }); settleBootGate(); }
 			return;
@@ -48,9 +58,10 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 		if (!owned()) return;
 		set({ permissions, loading: false, error: '' });
 		settleBootGate();
-		// The snapshot waits a bounded time per service; a slow one arrives as policy_timeout
-		// (its actions stay disabled, never denied) and is read again on its own.
-		const late = Object.entries(permissions.service_permission_errors ?? {}).filter(([, code]) => code === 'policy_timeout').map(([service]) => service);
+		// The snapshot waits a bounded time per service; a slow one arrives as policy_timeout and
+		// one the page did not need first as policy_deferred (its actions stay disabled, never
+		// denied). Both are read again on their own.
+		const late = Object.entries(permissions.service_permission_errors ?? {}).filter(([, code]) => LATE_CODES[code]).map(([service]) => service);
 		if (!late.length) return;
 		try {
 			const extra = await api.get<ProjectPermissions>(`/api/v1/projects/current/permissions?services=${late.join(',')}`, scope.token, scope.projectId, { refresh: true });
@@ -62,7 +73,7 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 			const leaves = Object.fromEntries(late.map((service) => [service, extra.service_permissions?.[service] ?? []]));
 			set({ permissions: { ...permissions, service_permissions: { ...permissions.service_permissions, ...leaves }, service_permission_errors: errors }, loading: false, error: '' });
 		} catch {
-			// The timed-out services keep their unavailable state; nothing is inferred.
+			// The late services keep their unavailable state; nothing is inferred.
 		}
 	}
 	refresh = load;
