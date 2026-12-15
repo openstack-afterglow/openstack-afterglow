@@ -2512,8 +2512,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "718992f01b405e1be55765102a8cc49cf7dad2df8e6210ae7186a3bf7391abf8",
-  "reviewed_at": "2026-12-15T00:50:27Z",
-  "summary": "Audio Studio unified voice-model picker"
+  "reviewed_at": "2026-12-15T01:50:43Z",
+  "summary": "archive 1.49.0 openspec"
 }
 ```
 <!-- architecture-review:end -->
