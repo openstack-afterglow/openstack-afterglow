@@ -1,6 +1,7 @@
 """Seconds-long reuse of one read-only request authentication (app.services.auth_reuse)."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from starlette.requests import Request
@@ -179,3 +180,35 @@ async def test_a_revoked_login_policy_refuses_a_reused_result(fresh):
         await _resolve(_request())
     assert denied.value.status_code == 403
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_cached_policy_identity_satisfies_the_real_login_policy(monkeypatch):
+    """A reused read reruns the real policy with the cached identity; it must hold every field read."""
+    from app.api.identity.auth import _enforce_session_policy
+
+    info = {
+        "user_id": "user-1",
+        "username": "member",
+        "identity_domain_id": "accounts",
+        "email": "m@example.test",
+        "token": "native-scoped",
+        "project_id": "project-1",
+    }
+    context = {"domain_id": "domain-1", "identity_domain_id": "accounts"}
+    checked = []
+
+    async def get_policy(domain_id):
+        checked.append(domain_id)
+        return SimpleNamespace(allowed_email_domains=[])
+
+    async def ok(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.backup_system_account.assert_login_allowed", ok)
+    monkeypatch.setattr("app.services.domain_auth.require_password", ok)
+    monkeypatch.setattr("app.services.domain_auth.get_policy", get_policy)
+    identity = auth_reuse.policy_identity(info, context)
+    await _enforce_session_policy({"auth_method": "password", "identity_domain_id": "accounts"}, identity)
+    assert checked == ["domain-1"]
+    assert not any("token" in key for key in identity)

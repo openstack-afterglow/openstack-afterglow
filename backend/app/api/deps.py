@@ -587,11 +587,9 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
         await _enforce_session_policy(sess, {**info, **context})
     except DomainAuthError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
-    policy_identity = {**info, **context}
-    # Only what _enforce_session_policy reads; a reused result rechecks the policy with it.
-    request.state._auth_policy_identity = {
-        key: policy_identity.get(key) for key in ("user_id", "username", "identity_domain_id", "email")
-    }
+    from app.services import auth_reuse
+
+    request.state._auth_policy_identity = auth_reuse.policy_identity(info, context)
     logical_project_id = target_project_id
     connection_project_id = info.get("project_id", "")
     project_name = "" if admin_target else info.get("project_name", "")

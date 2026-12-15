@@ -73,6 +73,14 @@ def reusable(principal: dict) -> bool:
     )
 
 
+def policy_identity(info: dict, context: dict) -> dict:
+    """The identity a fresh request gave the login policy, minus native tokens.
+
+    A reused result rechecks the same policy with it, so it keeps every field the policy reads.
+    """
+    return {key: value for key, value in {**info, **context}.items() if "token" not in key}
+
+
 def lookup(key: str) -> tuple[dict, dict] | None:
     """A private copy of ``(principal, policy identity)`` stored for ``key`` in the last few seconds."""
     entry = _entries.get(key)

@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.54.1] - 2026-12-16 (UTC)
+
+### Fixed
+
+- 1.54.0의 조회 인증 재사용이 도메인 로그인 정책을 다시 확인할 때 작업 도메인(`domain_id`)을 넘기지 않아, 재사용된 조회 요청이 503으로 실패했습니다(2026-12-16 18:48–19:10 UTC, 1.53.1로 되돌려 복구). 이제 첫 인증이 정책에 넘긴 값 전체(네이티브 토큰 제외)를 그대로 다시 사용하고, 실제 정책 함수로 이를 확인하는 테스트를 추가했습니다. / 1.54.0's read authentication reuse rechecked the domain login policy without the working domain, so reused reads failed with 503; the reuse now passes the full identity the fresh check used (minus native tokens), verified against the real policy function.
+
 ## [1.54.0] - 2026-12-16 (UTC)
 
 ### Changed
