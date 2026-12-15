@@ -100,6 +100,8 @@ GPU flavor, 부팅 이미지, 네트워크, SSH 키페어 또는 GitHub 사용�
 
 인스턴스 상세의 **성능 모니터링**에서 해당 VM의 GPU 사용률·GPU 메모리·평균 GPU 온도·디스크 I/O·네트워크 I/O와 게스트 root filesystem 사용률을 확인합니다. 표본이 없는 메트릭은 0으로 대체하지 않으며 계측기·정책 설정에 따라 데이터가 없을 수 있습니다. 디스크 할당량은 게스트 파일시스템 사용량과 다른 수치입니다.
 
+**GPU 드라이버와 모니터링.** Afterglow가 만드는 Linux GPU VM은 일반 생성·GPU 예약·상주 인스턴스·관리자 생성·MCP 생성 모두 첫 부팅 때 NVIDIA 드라이버와 DCGM exporter를 자동 설치하고 성능 모니터링에 등록합니다(드라이버를 새로 설치하면 한 번 재부팅). 설치가 끝난 VM에는 `afterglow-gpu` 명령이 생기며 `afterglow-gpu status`로 상태를, `sudo afterglow-gpu update --yes --reboot`로 설치기·드라이버·DCGM 업데이트를, `sudo afterglow-gpu reinstall --yes --reboot`·`reinstall-monitoring`·`register`로 재설치와 재등록을 합니다. 자동 설치 전에 만든 VM이나 GPU 사양으로 리사이즈한 VM은 `curl -fsSL -o install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh && sudo bash install-gpu-monitoring.sh --unattended --reboot --migrate-dcgm --afterglow-url https://cloud.dmslab.re.kr`로 직접 설치합니다. 지원 OS는 Ubuntu 22.04·24.04이며 자세한 절차는 문서의 **Nova → 8. GPU 드라이버·모니터링 설치와 업데이트**에 있습니다.
+
 ### 목록 검색·열 정렬·필터와 페이지 이동
 
 검색은 항상 **정규식**으로 동작하며 대소문자를 구분하지 않습니다. `^web`은 web으로 시작하는 값, `api|db`는 api 또는 db가 있는 값, `^정확한이름$`은 이름 전체 일치를 찾습니다. 기호 자체를 찾으려면 `\.`처럼 역슬래시로 이스케이프하세요. 괄호가 닫히지 않는 등 잘못된 식은 입력 아래에 오류로 표시하며 조건을 고칠 때까지 결과를 표시하지 않습니다.

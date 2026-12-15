@@ -7,6 +7,32 @@
 
 ## [Unreleased]
 
+## [1.51.0] - 2026-12-16 (UTC)
+
+### Added
+
+- GPU VM 안에서 쓰는 `afterglow-gpu` 명령을 추가했습니다. 설치기를 root로 한 번 실행하면 `/opt/afterglow`에 보관되고 Afterglow 주소를 기억합니다. `afterglow-gpu status`(상태·업데이트 확인), `sudo afterglow-gpu update`(최신 설치기로 교체 후 더 새로운 권장 드라이버와 최신 DCGM으로 업데이트, 드라이버를 낮추지 않음), `reinstall`·`reinstall-monitoring`(재설치), `register`(재등록), `self-update`를 제공합니다.
+- 문서의 **Nova → 8. GPU 드라이버·모니터링 설치와 업데이트**에 설치·업데이트·재설치 절차를 9개 언어로 추가했습니다.
+- 보안 그룹이 빠진 GPU VM(생성 중 부착 실패, GPU 사양으로 리사이즈, 기능 이전 VM, 다른 클라이언트로 만든 VM)에 Afterglow가 10분마다 `node_exporter`·`dcgm_exporter` 보안 그룹을 다시 붙입니다.
+
+### Fixed
+
+- GPU 예약·상주 VM처럼 계정 cloud-config가 함께 들어가는 VM에서, 사용자 `runcmd`·`write_files`가 GPU 설치기를 덮어써 드라이버와 exporter가 설치되지 않을 수 있던 문제를 고쳤습니다. 관리 cloud-config를 마지막에 이어 붙입니다.
+- 관리자 VM 생성이 exporter 보안 그룹을 붙이지 않던 문제와 MCP VM 생성이 GPU 설치기와 보안 그룹을 넣지 않던 문제를 고쳤습니다.
+- 이름이 `gpu.`로 시작하지 않는 GPU 사양의 VM도 Prometheus DCGM 수집 대상에 포함합니다.
+
+### Added (English)
+
+- An in-guest `afterglow-gpu` command. One root run of the installer keeps it in `/opt/afterglow` and remembers the Afterglow URL. `afterglow-gpu status` checks state and updates; `sudo afterglow-gpu update` replaces the installer with the newest copy, installs a newer recommended driver (never downgrades) and the newest DCGM; `reinstall`/`reinstall-monitoring` reinstall; `register` re-registers; `self-update` only replaces the installer.
+- Docs: **Nova → 8. Install and update the GPU driver and monitoring** in all nine languages.
+- Every 10 minutes Afterglow re-attaches the `node_exporter`/`dcgm_exporter` security groups to GPU VMs that lack them (failed attach, resized onto a GPU flavor, pre-feature VMs, VMs created by other clients).
+
+### Fixed (English)
+
+- On VMs whose access cloud-config is merged with the managed one (GPU reservation and resident VMs), a custom `runcmd`/`write_files` could drop the GPU installer. The managed cloud-config is now appended last.
+- Admin VM creation now attaches the exporter security groups, and MCP VM creation adds the GPU installer and the groups.
+- GPU flavors whose names do not start with `gpu.` are now scraped for DCGM metrics.
+
 ## [1.50.0] - 2026-12-15 (UTC)
 
 ### Changed

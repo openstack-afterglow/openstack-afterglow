@@ -1456,7 +1456,7 @@ def ensure_union_egress_sg(
     return sg_name
 
 
-def _ensure_single_port_ingress_sg(
+def _ensure_single_port_ingress_sg_id(
     conn: openstack.connection.Connection,
     project_id: str,
     sg_name: str,
@@ -1465,7 +1465,7 @@ def _ensure_single_port_ingress_sg(
     scrape_cidr: str,
     description: str,
 ) -> str:
-    """단일 TCP 포트 ingress SG를 idempotent하게 확보하고 SG 이름을 반환한다.
+    """단일 TCP 포트 ingress SG를 idempotent하게 확보하고 SG ID를 반환한다.
 
     scrape_cidr이 비어있으면 ValueError(환경별 명시 주입 필수).
     SG가 없으면 생성 후 ingress rule을 추가한다.
@@ -1503,7 +1503,27 @@ def _ensure_single_port_ingress_sg(
             project_id=project_id,
         )
 
+    return sg_id
+
+
+def _ensure_single_port_ingress_sg(
+    conn: openstack.connection.Connection,
+    project_id: str,
+    sg_name: str,
+    *,
+    port: int,
+    scrape_cidr: str,
+    description: str,
+) -> str:
+    """단일 TCP 포트 ingress SG를 idempotent하게 확보하고 SG 이름을 반환한다."""
+    _ensure_single_port_ingress_sg_id(
+        conn, project_id, sg_name, port=port, scrape_cidr=scrape_cidr, description=description
+    )
     return sg_name
+
+
+_NODE_EXPORTER_SG_DESCRIPTION = f"Prometheus scrape — node_exporter ingress (tcp/9100) {AFTERGLOW_MANAGED_TAG}"
+_DCGM_EXPORTER_SG_DESCRIPTION = f"Prometheus scrape — dcgm_exporter ingress (tcp/9400) {AFTERGLOW_MANAGED_TAG}"
 
 
 def ensure_node_exporter_sg(
@@ -1514,12 +1534,7 @@ def ensure_node_exporter_sg(
 ) -> str:
     """node_exporter (tcp/9100) ingress SG를 idempotent하게 확보한다. 반환: sg_name."""
     return _ensure_single_port_ingress_sg(
-        conn,
-        project_id,
-        sg_name,
-        port=9100,
-        scrape_cidr=scrape_cidr,
-        description=f"Prometheus scrape — node_exporter ingress (tcp/9100) {AFTERGLOW_MANAGED_TAG}",
+        conn, project_id, sg_name, port=9100, scrape_cidr=scrape_cidr, description=_NODE_EXPORTER_SG_DESCRIPTION
     )
 
 
@@ -1531,13 +1546,33 @@ def ensure_dcgm_exporter_sg(
 ) -> str:
     """dcgm_exporter (tcp/9400) ingress SG를 idempotent하게 확보한다. 반환: sg_name."""
     return _ensure_single_port_ingress_sg(
-        conn,
-        project_id,
-        sg_name,
-        port=9400,
-        scrape_cidr=scrape_cidr,
-        description=f"Prometheus scrape — dcgm_exporter ingress (tcp/9400) {AFTERGLOW_MANAGED_TAG}",
+        conn, project_id, sg_name, port=9400, scrape_cidr=scrape_cidr, description=_DCGM_EXPORTER_SG_DESCRIPTION
     )
+
+
+def ensure_gpu_monitoring_sg_ids(conn: openstack.connection.Connection, project_id: str, settings) -> list[str]:
+    """Ensure the node_exporter and dcgm_exporter ingress SGs of one project and return their IDs.
+
+    IDs, not names: an admin-scoped Nova call resolves group names in the caller's project, not the server's.
+    """
+    return [
+        _ensure_single_port_ingress_sg_id(
+            conn,
+            project_id,
+            settings.node_exporter_sg_name,
+            port=9100,
+            scrape_cidr=settings.monitoring_scrape_cidr,
+            description=_NODE_EXPORTER_SG_DESCRIPTION,
+        ),
+        _ensure_single_port_ingress_sg_id(
+            conn,
+            project_id,
+            settings.dcgm_exporter_sg_name,
+            port=9400,
+            scrape_cidr=settings.monitoring_scrape_cidr,
+            description=_DCGM_EXPORTER_SG_DESCRIPTION,
+        ),
+    ]
 
 
 def update_port_security_groups(

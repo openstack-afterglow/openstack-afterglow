@@ -319,3 +319,62 @@ async def test_sync_data_mount_only_has_no_library_userdata_or_metadata(client, 
     assert "/opt/union/overlay_setup.sh" not in rendered
     assert not any(key.startswith("union_") for key in create_kwargs["metadata"])
     assert create_kwargs["metadata"]["afterglow_data_share_ids"] == "share-data"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["reservation", "resident"])
+async def test_gpu_scheduler_creates_keep_the_installer_and_exporter_groups(mock_conn, source):
+    """Reservation and resident VMs carry their access cloud-config AND the GPU installer, plus dcgm_exporter."""
+    from email import policy
+    from email.parser import BytesParser
+
+    actor = make_token_info()
+    admission = SimpleNamespace(gpu_requested={"GPU": 1})
+    if source == "reservation":
+        access = gpu_access.on_demand_userdata("alice", public_key=None, github_username="octocat")
+    else:
+        account = gpu_resident_ssh.management_account(actor["domain_id"])
+        access = gpu_access.resident_management_userdata(
+            account, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPublicKeyMaterialForTestsOnly000000000000"
+        )
+    request = CreateInstanceRequest.model_validate(PAYLOAD).model_copy(
+        update={"userdata": access, "usage_schedule": gpu_resident._resident_usage_schedule()}
+    )
+    groups = AsyncMock(return_value=["default", "node_exporter", "dcgm_exporter"])
+    with (
+        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor()]),
+        patch("app.services.flavor_eligibility.admit_flavor", new_callable=AsyncMock, return_value=admission),
+        patch("app.services.flavor_eligibility.release_admission", new_callable=AsyncMock),
+        patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=_make_volume("boot-vol")),
+        patch("app.api.compute.instances.cinder.rename_volume", return_value=None),
+        patch("app.api.compute.instances.nova.create_server", return_value=_make_server()) as mock_create_server,
+        patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
+        patch(
+            "app.api.compute.instances.instance_orch.resolve_default_network",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+        patch("app.api.compute.instances.instance_orch.compute_effective_security_groups", groups),
+        patch("app.api.compute.instances.rec", new_callable=AsyncMock),
+        patch("app.api.compute.instances.invalidate", new_callable=AsyncMock),
+        patch("app.api.compute.instances.cache_invalidation.invalidate_mutation_count", new_callable=AsyncMock),
+        patch("app.api.compute.instances._record_cloud_init_history_best_effort", new_callable=AsyncMock),
+    ):
+        if source == "reservation":
+            reservation_id = str(uuid4())
+            await create_instance_for_gpu_reservation(request, mock_conn, actor, reservation_id)
+        else:
+            await create_instance_for_gpu_reservation(request, mock_conn, actor, None, resident_id=str(uuid4()))
+
+    assert groups.await_args.args[3] is True
+    create_kwargs = mock_create_server.call_args.kwargs
+    assert create_kwargs["security_groups"] == ["default", "node_exporter", "dcgm_exporter"]
+    message = BytesParser(policy=policy.default).parsebytes(base64.b64decode(create_kwargs["userdata"]))
+    access_part, managed_part = list(message.iter_parts())
+    assert "users" in yaml.safe_load(access_part.get_content())
+    assert managed_part["Merge-Type"] == cloudinit.MANAGED_PART_MERGE_TYPE
+    managed = yaml.safe_load(managed_part.get_content())
+    assert any(entry["path"] == "/opt/afterglow/install-gpu-monitoring.sh" for entry in managed["write_files"])
+    assert any("install-gpu-monitoring.sh --unattended --reboot" in command for command in managed["runcmd"])
+    if source == "reservation":
+        assert create_kwargs["metadata"]["afterglow_gpu_reservation_id"] == reservation_id

@@ -75,6 +75,7 @@ case $name in
       cuda-keyring) [[ $TEST_KEYRING == installed || -f $TEST_DIR/keyring ]] || exit 1 ;;
       datacenter-gpu-manager) [[ $TEST_LEGACY == installed ]] || exit 1 ;;
       datacenter-gpu-manager-config) [[ $TEST_LEGACY_CONFIG == installed ]] || exit 1 ;;
+      datacenter-gpu-manager-4-core|datacenter-gpu-manager-exporter) [[ $TEST_DCGM == installed ]] || exit 1 ;;
       'nvidia-driver-*')
         [[ -n $TEST_INSTALLED_PKG ]] || exit 1
         printf 'ii  %s\\n' "$TEST_INSTALLED_PKG"
@@ -133,6 +134,11 @@ case $name in
       */api/v1/sd/dcgm/register)
         printf '%s\\n%s' "$TEST_REGISTER_BODY" "$TEST_REGISTER_CODE"
         ;;
+      */install-gpu-monitoring.sh)
+        [[ -n $TEST_REMOTE_INSTALLER ]] || exit 22
+        while [[ $1 != --output ]]; do shift; done
+        cat "$TEST_REMOTE_INSTALLER" > "$2"
+        ;;
       *) exit 94 ;;
     esac
     ;;
@@ -177,6 +183,8 @@ const fixture = {
 	TEST_INSTALLED_PKG: "",
 	TEST_DKMS: "absent",
 	TEST_TUI_ANSWERS: "",
+	TEST_DCGM: "absent",
+	TEST_REMOTE_INSTALLER: "",
 }
 
 function guest(t, overrides = {}, skipCommands = []) {
@@ -190,7 +198,7 @@ function guest(t, overrides = {}, skipCommands = []) {
 	]) {
 		if (!skipCommands.includes(command)) fs.symlinkSync(shim, path.join(dir, command))
 	}
-	for (const command of ["cat", "grep", "mktemp", "rm", "touch", "mkdir", "cp", "chmod", "sort"]) {
+	for (const command of ["cat", "grep", "mktemp", "rm", "touch", "mkdir", "cp", "chmod", "sort", "ln", "mv", "cmp", "head"]) {
 		const tool = ["/usr/bin", "/bin"].map((base) => path.join(base, command))
 			.find((filename) => fs.existsSync(filename))
 		assert.ok(tool, `missing test utility ${command}`)
@@ -201,16 +209,18 @@ function guest(t, overrides = {}, skipCommands = []) {
 		AFTERGLOW_GPU_TTY: path.join(dir, "tty"),
 		AFTERGLOW_GPU_STATE_DIR: path.join(dir, "afterglow-gpu-state"),
 		AFTERGLOW_GPU_UNIT_DIR: path.join(dir, "units"),
+		AFTERGLOW_GPU_HOME: path.join(dir, "opt-afterglow"),
+		AFTERGLOW_GPU_BIN_DIR: path.join(dir, "usr-local-bin"),
 		...overrides,
 		PATH: dir,
 		TEST_DIR: dir,
 		TMPDIR: dir,
 	}
-	const run = (args = [], streamed = false) => {
+	const run = (args = [], streamed = false, script = installer) => {
 		const log = path.join(dir, "calls")
 		fs.writeFileSync(log, "")
 		fs.writeFileSync(path.join(dir, "apt-env"), "")
-		const result = spawnSync("/bin/bash", streamed ? ["-s", "--", ...args] : [installer, ...args], {
+		const result = spawnSync("/bin/bash", streamed ? ["-s", "--", ...args] : [script, ...args], {
 			env,
 			input: streamed ? fs.readFileSync(installer).subarray(0, streamed === "truncated" ? -2 : undefined) : undefined,
 			detached: true,
@@ -313,7 +323,7 @@ test("an upgrade never treats stale driver version as a successful nvidia-smi pr
 		TEST_SMI_AFTER_STATUS: "1",
 	})(["--upgrade"])
 	assert.equal(result.status, 2)
-	assert.match(result.stderr, /Reboot required; reboot and rerun/)
+	assert.match(result.stderr, /Reboot required; reboot and run the same command again/)
 	assert.match(result.calls, /apt-get install -y nvidia-driver-580-server-open/)
 	assert.doesNotMatch(result.calls, /datacenter-gpu-manager|curl|systemctl/)
 })
@@ -765,4 +775,153 @@ test("--tui lists driver packages by branch, then -open, -server-open, plain, -s
 	})(["--tui"])
 	assert.equal(result.status, 0, result.stderr)
 	assert.match(result.calls, /--menu Choose the driver package to install\. 20 78 10 nvidia-driver-580-open 580-open nvidia-driver-580-server-open 580-server-open nvidia-driver-580 580 nvidia-driver-580-server 580-server nvidia-driver-570-open 570-open nvidia-driver-570 570\n/)
+})
+
+const kept = (run) => path.join(run.dir, "opt-afterglow/install-gpu-monitoring.sh")
+const command = (run) => path.join(run.dir, "usr-local-bin/afterglow-gpu")
+
+test("a root run keeps the installer as afterglow-gpu, remembers the URL, and status reads both without root", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active" })
+	const result = run(["--afterglow-url", "https://cloud.example.com/"])
+	assert.equal(result.status, 0, result.stderr)
+	assert.deepEqual(fs.readFileSync(kept(run)), fs.readFileSync(installer))
+	assert.equal(fs.realpathSync(command(run)), fs.realpathSync(kept(run)))
+	assert.equal(fs.readFileSync(path.join(run.dir, "opt-afterglow/gpu-monitoring.conf"), "utf8"), "AFTERGLOW_URL=https://cloud.example.com\n")
+	assert.match(result.stdout, /afterglow-gpu help/)
+
+	run.env.TEST_UID = "1000"
+	const status = run(["status"], false, command(run))
+	assert.equal(status.status, 10, status.stderr)
+	assert.match(status.stdout, /UPDATE AVAILABLE: 535\.216\.03 -> 580\.105\.08/)
+	assert.match(status.stdout, /Installer\s+: .*opt-afterglow\/install-gpu-monitoring\.sh \(afterglow-gpu\)/)
+	assert.match(status.stdout, /Afterglow URL\s+: https:\/\/cloud\.example\.com\n/)
+	assert.doesNotMatch(status.calls, /apt-get|systemctl (enable|restart)/)
+
+	run.env.TEST_UID = "0"
+	const register = run(["register"], false, command(run))
+	assert.equal(register.status, 0, register.stderr)
+	assert.match(register.calls, /https:\/\/cloud\.example\.com\/api\/v1\/sd\/dcgm\/register/)
+	assert.doesNotMatch(register.calls, /apt-get/)
+})
+
+test("update replaces the installer from Afterglow, keeps a newer driver, upgrades and restarts DCGM and registers", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active", TEST_DCGM: "installed", TEST_DRIVER_BEFORE: "590.1.2" })
+	assert.equal(run(["--afterglow-url", "https://cloud.example.com"]).status, 0)
+	const newest = path.join(run.dir, "newest.sh")
+	fs.writeFileSync(newest, `${fs.readFileSync(installer, "utf8")}# newest\n`)
+	run.env.TEST_REMOTE_INSTALLER = newest
+
+	const result = run(["update", "--yes"], false, command(run))
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.stdout, /Installed the newest installer from https:\/\/cloud\.example\.com\/install-gpu-monitoring\.sh/)
+	assert.equal(fs.readFileSync(kept(run), "utf8"), fs.readFileSync(newest, "utf8"))
+	assert.match(result.stdout, /Keeping working NVIDIA driver 590\.1\.2: installed branch 590 is newer/)
+	assert.doesNotMatch(result.calls, /apt-get( --simulate)? install( -y)? (--reinstall )?nvidia-driver/)
+	assert.match(result.calls, /apt-get install -y --no-install-recommends --no-remove datacenter-gpu-manager-4-core datacenter-gpu-manager-exporter\n/)
+	assert.match(result.calls, /systemctl restart nvidia-dcgm\.service nvidia-dcgm-exporter\.service\n/)
+	assert.match(result.stdout, /Registered 11111111-2222-3333-4444-555555555555/)
+
+	const again = run(["self-update"], false, command(run))
+	assert.equal(again.status, 0, again.stderr)
+	assert.match(again.stdout, /already the newest version/)
+})
+
+test("update installs a newer recommended driver and keeps one that already matches the recommendation", (t) => {
+	const older = guest(t)(["update", "--yes"])
+	assert.equal(older.status, 0, older.stderr)
+	assert.match(older.stderr, /Skipping installer self-update: no Afterglow URL is known/)
+	assert.match(older.calls, /apt-get install -y nvidia-driver-580-server-open\n/)
+	assert.match(older.calls, /datacenter-gpu-manager-4-core/)
+
+	const current = guest(t, { TEST_DRIVER_BEFORE: "580.105.08", TEST_SERVICES: "active", TEST_DCGM: "installed" })(["update", "--yes"])
+	assert.equal(current.status, 0, current.stderr)
+	assert.match(current.stdout, /Keeping working NVIDIA driver 580\.105\.08: it is up to date with Ubuntu's recommendation/)
+	assert.doesNotMatch(current.calls, /apt-get install -y nvidia-driver/)
+})
+
+test("an update that needs a reboot resumes the same update after boot", (t) => {
+	const run = guest(t, {
+		TEST_DRIVER_AFTER: "Failed to initialize NVML: Driver/library version mismatch",
+		TEST_SMI_AFTER_STATUS: "1",
+	})
+	const result = run(["update", "--yes", "--reboot"])
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.calls, /systemctl --no-block reboot/)
+	assert.equal(fs.readFileSync(path.join(run.dir, "afterglow-gpu-state/args"), "utf8"), "--yes\n--update\n--upgrade-monitoring\n--migrate-dcgm\n")
+})
+
+test("reinstall reinstalls the driver and DCGM packages; reinstall-monitoring keeps the driver", (t) => {
+	const state = {
+		TEST_DRIVER_BEFORE: "580.105.08",
+		TEST_INSTALLED_PKG: "nvidia-driver-580-server-open",
+		TEST_SERVICES: "active",
+		TEST_DCGM: "installed",
+		TEST_KEYRING: "installed",
+	}
+	const both = guest(t, state)(["reinstall", "--yes"])
+	assert.equal(both.status, 0, both.stderr)
+	assert.match(both.calls, /apt-get install -y --reinstall nvidia-driver-580-server-open\n/)
+	assert.match(both.calls, /apt-get install -y --no-install-recommends --reinstall --no-remove datacenter-gpu-manager-4-core datacenter-gpu-manager-exporter\n/)
+	assert.match(both.calls, /systemctl enable --now nvidia-dcgm-exporter\.service\nsystemctl restart nvidia-dcgm\.service nvidia-dcgm-exporter\.service\n/)
+
+	const monitoring = guest(t, state)(["reinstall-monitoring"])
+	assert.equal(monitoring.status, 0, monitoring.stderr)
+	assert.match(monitoring.stdout, /Reinstalling DCGM packages/)
+	assert.doesNotMatch(monitoring.calls, /nvidia-driver|ubuntu-drivers/)
+	assert.match(monitoring.calls, /--reinstall --no-remove datacenter-gpu-manager-4-core/)
+})
+
+test("register fails visibly without a URL, without a ready exporter, or when Afterglow rejects it", (t) => {
+	const noUrl = guest(t, { TEST_SERVICES: "active" })(["register"])
+	assert.equal(noUrl.status, 1)
+	assert.match(noUrl.stderr, /No Afterglow URL is known/)
+
+	const notReady = guest(t, { TEST_METRICS: "" })(["register", "--afterglow-url", "https://cloud.example.com"])
+	assert.equal(notReady.status, 1)
+	assert.match(notReady.stderr, /afterglow-gpu reinstall-monitoring/)
+	assert.doesNotMatch(notReady.calls, /dcgm\/register|apt-get/)
+
+	const rejected = guest(t, { TEST_REGISTER_CODE: "404", TEST_REGISTER_BODY: '{"detail":"not found"}' })(["register", "--afterglow-url", "https://cloud.example.com"])
+	assert.equal(rejected.status, 1)
+	assert.match(rejected.stderr, /NOT registered.*HTTP 404/)
+
+	const mixed = guest(t)(["register", "--upgrade"])
+	assert.equal(mixed.status, 1)
+	assert.equal(mixed.calls, "")
+})
+
+test("self-update keeps the installed copy when the download is not an Afterglow installer", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active" })
+	assert.equal(run(["--afterglow-url", "https://cloud.example.com"]).status, 0)
+	const before = fs.readFileSync(kept(run))
+	const bogus = path.join(run.dir, "bogus.sh")
+	for (const content of ["<html>login</html>\n", "#!/usr/bin/env bash\necho unrelated\n", "#!/usr/bin/env bash\n# afterglow-gpu self-update\nif then\n"]) {
+		fs.writeFileSync(bogus, content)
+		run.env.TEST_REMOTE_INSTALLER = bogus
+		const result = run(["self-update"], false, command(run))
+		assert.equal(result.status, 1)
+		assert.match(result.stderr, /did not return a valid Afterglow GPU installer/)
+		assert.deepEqual(fs.readFileSync(kept(run)), before)
+	}
+	run.env.TEST_REMOTE_INSTALLER = ""
+	const unreachable = run(["update", "--yes"], false, command(run))
+	assert.equal(unreachable.status, 0, unreachable.stderr)
+	assert.match(unreachable.stderr, /could not download[\s\S]*continuing with the installed copy/)
+	assert.deepEqual(fs.readFileSync(kept(run)), before)
+})
+
+test("unknown commands fail and the remembered URL file is parsed, never sourced", (t) => {
+	const unknown = guest(t)(["upgrade-everything"])
+	assert.equal(unknown.status, 1)
+	assert.match(unknown.stderr, /Unknown command: upgrade-everything/)
+	assert.equal(unknown.calls, "")
+
+	const run = guest(t, { TEST_SERVICES: "active" })
+	fs.mkdirSync(path.join(run.dir, "opt-afterglow"))
+	const marker = path.join(run.dir, "sourced")
+	fs.writeFileSync(path.join(run.dir, "opt-afterglow/gpu-monitoring.conf"), `AFTERGLOW_URL=$(touch ${marker})\n`)
+	const result = run()
+	assert.equal(result.status, 0, result.stderr)
+	assert.equal(fs.existsSync(marker), false)
+	assert.match(result.stdout, /Skipping Afterglow service discovery registration/)
 })

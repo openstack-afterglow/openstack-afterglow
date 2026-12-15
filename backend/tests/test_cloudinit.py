@@ -452,8 +452,21 @@ def test_github_ssh_import_preserves_custom_cloud_config_as_multipart() -> None:
     message = BytesParser(policy=policy.default).parsebytes(base64.b64decode(encoded))
     assert message.is_multipart()
     parts = list(message.iter_parts())
-    assert yaml.safe_load(parts[0].get_content()) == {"ssh_import_id": ["gh:octocat"]}
-    assert yaml.safe_load(parts[1].get_content()) == {"runcmd": ["echo hello"]}
+    assert yaml.safe_load(parts[0].get_content()) == {"runcmd": ["echo hello"]}
+    assert parts[0]["Merge-Type"] is None
+    assert yaml.safe_load(parts[1].get_content()) == {"ssh_import_id": ["gh:octocat"]}
+    assert parts[1]["Merge-Type"] == "list(append)+dict(no_replace,recurse_list)+str()"
+
+
+def test_custom_runcmd_cannot_drop_the_managed_gpu_installer() -> None:
+    """The managed GPU part merges last and appends, so a custom runcmd/write_files keeps the installer."""
+    managed = generate_userdata(**{**_COMMON_ARGS, "gpu_available": True})
+    encoded = compose_userdata(managed, "#cloud-config\nruncmd:\n  - echo user\nwrite_files:\n  - path: /etc/user\n")
+    parts = list(BytesParser(policy=policy.default).parsebytes(base64.b64decode(encoded)).iter_parts())
+    assert yaml.safe_load(parts[0].get_content())["runcmd"] == ["echo user"]
+    managed_part = yaml.safe_load(parts[1].get_content())
+    assert parts[1]["Merge-Type"].startswith("list(append)+dict(no_replace")
+    assert any("install-gpu-monitoring.sh" in command for command in managed_part["runcmd"])
 
 
 def test_custom_shell_userdata_is_base64_encoded_without_managed_feature() -> None:

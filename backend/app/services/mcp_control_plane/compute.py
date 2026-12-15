@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import quote
@@ -12,6 +13,7 @@ from fastapi import HTTPException
 from app.models.compute import FlavorInfo
 from app.models.instance_usage import UsageScheduleRequest, UsageScheduleUpdate
 from app.services import flavor_eligibility, instance_usage_governance
+from app.services.gpu_inventory import is_gpu_flavor
 from app.services.instance_names import ensure_unique_instance_name, normalize_requested_instance_name
 from app.services.instance_usage import (
     prepare_user_creation,
@@ -20,6 +22,8 @@ from app.services.instance_usage import (
 )
 from app.services.mcp_control_plane.sdk import _drain, check_mutation_dispatch, run_sdk
 from app.services.waygate_managed import WaygateManagedResourceError, require_server_not_waygate_managed
+
+_logger = logging.getLogger(__name__)
 
 
 class McpComputeError(ValueError):
@@ -569,6 +573,39 @@ async def preview_project_server_create(
         raise McpComputeError("Nova server creation preview is unavailable") from exc
 
 
+def _add_gpu_monitoring(conn: Any, body: dict[str, Any], *, project_id: str, image_id: str) -> None:
+    """Give an MCP-created GPU server the dashboard path's guest installer and exporter security groups.
+
+    Windows images get no Linux cloud-init. A security-group failure is logged and left to the background
+    GPU monitoring reconciliation, exactly like the dashboard path.
+    """
+    from app.config import get_settings
+    from app.services import cloudinit, neutron
+
+    settings = get_settings()
+    image = conn.image.get_image(image_id)
+    properties = _field(image, "properties")
+    os_type = (properties.get("os_type") if isinstance(properties, Mapping) else None) or _field(image, "os_type")
+    if not (isinstance(os_type, str) and os_type.strip().lower() == "windows"):
+        body["user_data"] = cloudinit.generate_userdata(
+            libraries=[],
+            strategy="none",
+            file_storages=[],
+            upper_device="",
+            ceph_monitors=settings.ceph_monitors,
+            gpu_available=True,
+        )
+    if not (settings.monitoring_auto_sg_enabled and settings.monitoring_scrape_cidr):
+        return
+    try:
+        group_ids = neutron.ensure_gpu_monitoring_sg_ids(conn, project_id, settings)
+    except Exception:
+        _logger.warning("GPU exporter security groups unavailable for MCP create", exc_info=True)
+        return
+    requested = {group["name"] for group in body["security_groups"]}
+    body["security_groups"] += [{"name": group_id} for group_id in group_ids if group_id not in requested]
+
+
 def _create_server(
     conn: Any, *, project_id: str, expected_flavor: FlavorInfo, **arguments: Any
 ) -> tuple[dict[str, Any], UsageScheduleUpdate | None]:
@@ -597,6 +634,9 @@ def _create_server(
         ],
     }
     require_creation_schedule_current(metadata)
+    if is_gpu_flavor(flavor):
+        check_mutation_dispatch()
+        _add_gpu_monitoring(conn, body, project_id=project_id, image_id=plan["image_id"])
     check_mutation_dispatch()
     created = conn.compute.create_server(**body)
     server_id = _required_string(created, "id")

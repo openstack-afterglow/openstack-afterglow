@@ -104,9 +104,18 @@ def generate_github_ssh_userdata(github_username: str) -> str:
     return _encode_cloud_config(f"#cloud-config\nssh_import_id:\n  - {json.dumps(f'gh:{username}')}\n")
 
 
-def _cloud_init_mime_part(userdata: str) -> MIMEText:
+# cloud-init merges each later cloud-config part into the earlier ones with this rule: lists such as runcmd and
+# write_files are appended and existing keys win. The default rule (dict(replace)+list()+str()) would let a custom
+# runcmd silently drop the managed GPU installer.
+MANAGED_PART_MERGE_TYPE = "list(append)+dict(no_replace,recurse_list)+str()"
+
+
+def _cloud_init_mime_part(userdata: str, merge_type: str | None = None) -> MIMEText:
     subtype = "x-shellscript" if userdata.lstrip().startswith("#!") else "cloud-config"
-    return MIMEText(userdata, _subtype=subtype, _charset="utf-8")
+    part = MIMEText(userdata, _subtype=subtype, _charset="utf-8")
+    if merge_type and subtype == "cloud-config":
+        part["Merge-Type"] = merge_type
+    return part
 
 
 def compose_userdata(
@@ -114,7 +123,11 @@ def compose_userdata(
     custom_userdata: str | None,
     github_username: str | None = None,
 ) -> str | None:
-    """Preserve arbitrary user-data while adding managed GitHub SSH cloud-config."""
+    """Preserve arbitrary user-data while adding the managed cloud-config (GPU installer, GitHub SSH).
+
+    The custom part comes first and the managed part merges into it last: the user's settings stay, and the
+    managed write_files/runcmd/ssh_import_id entries are appended instead of being replaced by the user's lists.
+    """
     username = normalize_github_username(github_username)
     if managed_userdata is None and username:
         managed_userdata = generate_github_ssh_userdata(username)
@@ -124,8 +137,10 @@ def compose_userdata(
         return base64.b64encode(custom_userdata.encode()).decode()
 
     multipart = MIMEMultipart()
-    multipart.attach(_cloud_init_mime_part(base64.b64decode(managed_userdata).decode()))
     multipart.attach(_cloud_init_mime_part(custom_userdata))
+    multipart.attach(
+        _cloud_init_mime_part(base64.b64decode(managed_userdata).decode(), merge_type=MANAGED_PART_MERGE_TYPE)
+    )
     return base64.b64encode(multipart.as_bytes()).decode()
 
 
