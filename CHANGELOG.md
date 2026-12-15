@@ -63,10 +63,12 @@
 
 ### Fixed
 
+- 플레이버 composer와 생성 가능 용량 평가의 운영자 세션이 새 Keystone 비밀번호 로그인(약 400 ms)을 하던 것을, 모든 인증이 이미 갱신하는 같은 서비스 토큰을 쓰도록 바꿨습니다. 서비스 자격과 admin 프로젝트 범위는 같고, 워커마다 첫 평가가 읽기 전에 직렬로 치르던 비용이 사라집니다(컨테이너 첫 평가 중앙값 817 → 414 ms, 판정 결과 동일). 거부된 토큰은 한 번 갱신해 다시 시도합니다. DB 영향 없음.
 - 리사이즈 마법사의 플레이버 composer(`/api/v1/flavors/composer-options?instance_id=`)가 대상 인스턴스를 해석하는 데 약 0.9초를 직렬로 쓰던 것을 줄였습니다. 서버가 Nova의 flavor 스냅샷을 가지고 있으면(운영 서버 63대 모두) 프로젝트 플레이버 카탈로그를 읽지 않고, 이 해석을 정책·디렉터리·probe 계산과 겹쳐 평가 직전에만 기다립니다. 외래·없는·리사이즈 불가 인스턴스는 이전과 같은 오류(404/409)로 실패하고, 응답은 대상 확인이 끝난 뒤에만 나갑니다. 요청 로그에 `ms_resize_wait`가 추가됩니다. DB 영향 없음.
 
 ### Fixed (English)
 
+- The operator session behind the flavor composer and the create-capacity evaluation did a new Keystone password login (about 400 ms); it now uses the same service token every authentication already renews. Same service credential and admin-project scope; the cost that the first evaluation on each worker paid serially before any read is gone (container first evaluation median 817 -> 414 ms, identical verdicts). A rejected token is renewed once and retried. No database impact.
 - The resize wizard's flavor composer (`/api/v1/flavors/composer-options?instance_id=`) spent about 0.9 s resolving the target instance before any other work. When the server carries Nova's flavor snapshot (all 63 production servers do) the project flavor catalog is no longer read, and the resolution overlaps the policy, directory and probe work and is awaited only right before the evaluation. A foreign, missing or non-resizable instance still fails with the same error (404/409), and no response is sent before the target is confirmed. The request log gains `ms_resize_wait`. No database impact.
 
 

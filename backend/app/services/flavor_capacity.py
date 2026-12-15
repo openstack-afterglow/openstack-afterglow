@@ -1021,11 +1021,18 @@ def _close(conn: Any) -> None:
 
 
 def _operator_session() -> _Operator:
-    """Process-wide operator connection; its token is reused until a snapshot-level failure."""
+    """Process-wide operator connection, reused until a snapshot-level failure.
+
+    It uses the process-wide service token (the one every authentication already renews single-flight)
+    instead of a new Keystone password login: the same service credential and admin-project scope, minus
+    about 400 ms that the first evaluation on each worker spent logging in before it read anything
+    (``ms_capacity_session``, on the critical path of every worker's first composer request). keystoneauth
+    still discards a rejected token and renews it through the shared cache, once, on a 401.
+    """
     global _operator
     with _operator_lock:
         if _operator is None:
-            conn = keystone.get_admin_project_connection()
+            conn = keystone.get_admin_project_connection(shared_token=True)
             try:
                 _operator = _Operator(conn, _Client(conn))
             except Exception:

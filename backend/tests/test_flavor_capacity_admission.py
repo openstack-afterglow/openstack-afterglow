@@ -111,7 +111,7 @@ async def test_default_lists_stay_quota_only_without_operator_reads(admin_client
     # K3s and Drover share these lists: no capacity gating and no operator Keystone/Placement traffic.
     monkeypatch.setattr(
         "app.services.keystone.get_admin_project_connection",
-        lambda: (_ for _ in ()).throw(AssertionError("default list opened an operator connection")),
+        lambda **options: (_ for _ in ()).throw(AssertionError("default list opened an operator connection")),
     )
     sources.side_effect = AssertionError("default list evaluated create capacity")
     response = await admin_client.get(endpoint)
@@ -214,7 +214,7 @@ async def test_policy_failure_is_distinct_from_actual_placement_failure(mock_con
         session=SimpleNamespace(get=get),
         close=lambda: None,
     )
-    monkeypatch.setattr("app.services.keystone.get_admin_project_connection", lambda: operator)
+    monkeypatch.setattr("app.services.keystone.get_admin_project_connection", lambda **options: operator)
     monkeypatch.setattr(flavor_capacity, "_operator", None)
     try:
         result = (await evaluate_project_flavors(mock_conn, "project-a", [CPU_FLAVOR], check_capacity=True))[0]

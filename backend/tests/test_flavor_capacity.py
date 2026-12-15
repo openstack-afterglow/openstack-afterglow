@@ -100,6 +100,7 @@ class FakeCloud(requests.adapters.BaseAdapter):
         self.calls: list[tuple[str, dict, str | None]] = []
         self.opened = 0
         self.closed = 0
+        self.connect_options: list[dict] = []
 
     def add_host(self, root, *, vcpu=(32, 0), pcpu=None, ram=(65536, 0), gpus=(), zone=ZONE):
         host = HOST_NAMES[root]
@@ -277,7 +278,8 @@ def cloud(monkeypatch):
     monkeypatch.setattr(gpu_inventory, "PCI_DEVICE_MAP", deepcopy(gpu_inventory._DEFAULT_PCI_DEVICE_MAP))
     monkeypatch.setattr(flavor_capacity, "_operator", None)
 
-    def connect():
+    def connect(**options):
+        fake.connect_options.append(options)
         transport = requests.Session()
         transport.mount(f"{BASE}/", fake)
         conn = connection.Connection(
@@ -348,6 +350,16 @@ async def test_gpu_root_cpu_shortage_is_insufficient_despite_spare_cpu_elsewhere
     # Shortage telemetry describes the GPU host, not the CPU-rich host without a GPU.
     assert observed(result["gpu"]) == ("insufficient", 0, "VCPU", 6, 16384)
     assert observed(result["cpu"]) == ("available", 1, "VCPU", 64, 262144)
+
+
+async def test_the_operator_session_uses_the_shared_service_token_not_a_password_login(cloud):
+    cloud.add_host(ROOT_B, vcpu=(64, 0), ram=(262144, 0))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
+
+    assert (await evaluate(flavor("cpu", vcpus=2, ram=2048)))["cpu"].status == "available"
+
+    # A new password login costs the first evaluation on every worker about 400 ms before any read.
+    assert cloud.connect_options == [{"shared_token": True}]
 
 
 async def test_each_admission_reads_fresh_contention_on_one_operator_session(cloud):
