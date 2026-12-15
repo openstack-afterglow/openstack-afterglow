@@ -2517,8 +2517,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "694894c0950af191c3b7d5ce4d1bfe68b45e93538d5c06a5193d7c5cb4ee5618",
-  "reviewed_at": "2026-12-15T16:28:39Z",
-  "summary": "1.52.1 bundle warm opt-in + chat run fence; repair committed merge markers in review block"
+  "reviewed_at": "2026-12-15T16:57:17Z",
+  "summary": "archive 1.52.1 openspec"
 }
 ```
 <!-- architecture-review:end -->
