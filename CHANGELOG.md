@@ -27,11 +27,11 @@
 
 ### Fixed
 
-- 리사이즈 마법사의 플레이버 composer(`/api/v1/flavors/composer-options?instance_id=`)가 대상 인스턴스를 읽는 데 약 0.9초를 직렬로 쓰던 것을 줄였습니다. 서버와 프로젝트 플레이버 카탈로그를 동시에 읽고, 이 대상 해석을 정책·디렉터리·probe 계산과 겹쳐 평가 직전에만 기다립니다. 외래·없는·리사이즈 불가 인스턴스는 이전과 같은 오류(404/409)로 실패하고 응답은 대상 확인이 끝난 뒤에만 나갑니다. 요청 로그에 `ms_resize_wait`가 추가됩니다. DB 영향 없음.
+- 리사이즈 마법사의 플레이버 composer(`/api/v1/flavors/composer-options?instance_id=`)가 대상 인스턴스를 해석하는 데 약 0.9초를 직렬로 쓰던 것을 줄였습니다. 서버가 Nova의 flavor 스냅샷을 가지고 있으면(운영 서버 63대 모두) 프로젝트 플레이버 카탈로그를 읽지 않고, 이 해석을 정책·디렉터리·probe 계산과 겹쳐 평가 직전에만 기다립니다. 외래·없는·리사이즈 불가 인스턴스는 이전과 같은 오류(404/409)로 실패하고, 응답은 대상 확인이 끝난 뒤에만 나갑니다. 요청 로그에 `ms_resize_wait`가 추가됩니다. DB 영향 없음.
 
 ### Fixed (English)
 
-- The resize wizard's flavor composer (`/api/v1/flavors/composer-options?instance_id=`) spent about 0.9 s resolving the target instance before any other work. The server and the project flavor catalog are now read at the same time, and that resolution overlaps the policy, directory and probe work and is awaited only right before the evaluation. A foreign, missing or non-resizable instance still fails with the same error (404/409), and no response is sent before the target is confirmed. The request log gains `ms_resize_wait`. No database impact.
+- The resize wizard's flavor composer (`/api/v1/flavors/composer-options?instance_id=`) spent about 0.9 s resolving the target instance before any other work. When the server carries Nova's flavor snapshot (all 63 production servers do) the project flavor catalog is no longer read, and the resolution overlaps the policy, directory and probe work and is awaited only right before the evaluation. A foreign, missing or non-resizable instance still fails with the same error (404/409), and no response is sent before the target is confirmed. The request log gains `ms_resize_wait`. No database impact.
 
 
 ## [1.49.0] - 2026-12-15 (UTC)

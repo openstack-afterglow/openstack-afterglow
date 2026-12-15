@@ -23,10 +23,9 @@ async def _resize_context(conn, token_info: dict, instance_id: str | None):
     """Owned ACTIVE/SHUTOFF instance whose allocation a resize composition replaces."""
     if instance_id is None:
         return None
-    from app.api.compute.instances import owned_resize_target
+    from app.api.compute.instances import owned_resize_allocation
 
-    _, _, resize = await owned_resize_target(conn, token_info, instance_id)
-    return resize
+    return await owned_resize_allocation(conn, token_info, instance_id)
 
 
 _INSTANCE_ID = Query(None, min_length=1, max_length=64, description="Resize target: evaluate against this instance")

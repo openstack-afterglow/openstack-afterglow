@@ -1,6 +1,5 @@
 """Owned-instance resize discovery and mutation contracts."""
 
-import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -516,93 +515,99 @@ async def test_modern_sdk_volume_backed_resize_allows_smaller_flavor_disk(client
     resize.assert_called_once_with(mock_conn, "inst-1", "shrinking")
 
 
-# --- owned_resize_target reads the catalog while it reads the server ---------------------------------------------
+# --- owned_resize_allocation: the composer routes read the catalog only for a server without a snapshot --------
 
 
-def _resize_target_probe(monkeypatch, *, server, catalog_error=None, delay=0.05):
-    """Patch the server and catalog reads; ``events`` records when each started and finished."""
-    import threading
-    import time
-
+def _allocation_probe(monkeypatch, *, server, catalog_error=None):
+    """Patch the server and catalog reads; ``reads`` records which of them ran."""
     from app.api.compute import instances
 
-    events, lock = [], threading.Lock()
+    reads = []
 
     async def read_server(conn, token_info, instance_id):
-        with lock:
-            events.append("server_start")
-        await asyncio.sleep(delay)
-        with lock:
-            events.append("server_done")
+        reads.append("server")
         if isinstance(server, Exception):
             raise server
         return server
 
     def read_catalog(conn):
-        with lock:
-            events.append("catalog_start")
-        time.sleep(delay)
-        with lock:
-            events.append("catalog_done")
+        reads.append("catalog")
         if catalog_error is not None:
             raise catalog_error
-        return []
+        return [FlavorInfo(id="f", name="m1.f", vcpus=2, ram=4096, disk=10)]
 
     monkeypatch.setattr(instances, "_owned_resize_server", read_server)
     monkeypatch.setattr(instances.nova, "list_flavors", read_catalog)
-    return instances, events
+    return instances, reads
 
 
-def _a_resizable_server():
-    return SimpleNamespace(
-        id="vm", status="ACTIVE", flavor_id="f", flavor_name="m1.f", image_id=None, project_id="p1", flavor=None
+def _a_resizable_server(*, snapshot=True):
+    server = SimpleNamespace(
+        id="vm",
+        status="ACTIVE",
+        flavor_id="f",
+        flavor_name="m1.f",
+        image_id=None,
+        project_id="p1",
+        _flavor_snapshot=None,
     )
+    if snapshot:
+        server._flavor_snapshot = {"vcpus": 8, "ram": 16384, "disk": 40, "extra_specs": {}}
+    return server
 
 
-async def test_the_catalog_is_read_while_the_server_is_read(monkeypatch):
-    from app.services import instance_resize as resize_service
+async def test_a_server_with_an_embedded_flavor_never_reads_the_catalog(monkeypatch):
+    instances, reads = _allocation_probe(monkeypatch, server=_a_resizable_server())
 
-    monkeypatch.setattr(resize_service, "require_resizable", lambda server: None)
-    monkeypatch.setattr(
-        resize_service,
-        "target_for",
-        lambda server, flavors: resize_service.ResizeTarget(current=None, image_backed=False),
-    )
-    instances, events = _resize_target_probe(monkeypatch, server=_a_resizable_server())
+    target = await instances.owned_resize_allocation(SimpleNamespace(), {}, "vm")
 
-    server, flavors, target = await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
-
-    assert flavors == [] and target.image_backed is False and server.id == "vm"
-    # Both reads began before either finished.
-    assert set(events[:2]) == {"server_start", "catalog_start"}
+    # The instance's own allocation, not the catalog's flavor of the same id.
+    assert (target.current.vcpus, target.current.ram, target.current.disk) == (8, 16384, 40)
+    assert reads == ["server"]
 
 
-async def test_a_denied_server_is_reported_whatever_the_catalog_read_did(monkeypatch):
-    instances, events = _resize_target_probe(
+async def test_a_server_without_a_snapshot_reads_the_catalog_for_its_flavor(monkeypatch):
+    instances, reads = _allocation_probe(monkeypatch, server=_a_resizable_server(snapshot=False))
+
+    target = await instances.owned_resize_allocation(SimpleNamespace(), {}, "vm")
+
+    assert (target.current.id, target.current.vcpus) == ("f", 2)
+    assert reads == ["server", "catalog"]
+
+
+async def test_a_denied_or_unresizable_server_is_refused_before_any_catalog_read(monkeypatch):
+    instances, reads = _allocation_probe(
         monkeypatch, server=HTTPException(status_code=404, detail="gone"), catalog_error=RuntimeError("nova down")
     )
-
     with pytest.raises(HTTPException) as denied:
-        await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
-
+        await instances.owned_resize_allocation(SimpleNamespace(), {}, "vm")
     assert denied.value.status_code == 404
 
-
-async def test_an_unresizable_server_is_reported_before_a_failed_catalog(monkeypatch):
-    server = _a_resizable_server()
-    server.status = "BUILD"
-    instances, _ = _resize_target_probe(monkeypatch, server=server, catalog_error=RuntimeError("nova down"))
-
+    building = _a_resizable_server(snapshot=False)
+    building.status = "BUILD"
+    instances, reads = _allocation_probe(monkeypatch, server=building, catalog_error=RuntimeError("nova down"))
     with pytest.raises(HTTPException) as refused:
-        await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
-
+        await instances.owned_resize_allocation(SimpleNamespace(), {}, "vm")
     assert refused.value.status_code == 409
+    assert reads == ["server"]
 
 
-async def test_a_catalog_failure_surfaces_for_an_owned_resizable_server(monkeypatch):
-    instances, _ = _resize_target_probe(
-        monkeypatch, server=_a_resizable_server(), catalog_error=RuntimeError("nova down")
+async def test_a_catalog_failure_surfaces_for_an_owned_resizable_server_without_a_snapshot(monkeypatch):
+    instances, _ = _allocation_probe(
+        monkeypatch, server=_a_resizable_server(snapshot=False), catalog_error=RuntimeError("nova down")
     )
 
     with pytest.raises(RuntimeError, match="nova down"):
-        await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
+        await instances.owned_resize_allocation(SimpleNamespace(), {}, "vm")
+
+
+async def test_an_invalid_embedded_flavor_fails_closed_without_the_catalog(monkeypatch):
+    server = _a_resizable_server()
+    server._flavor_snapshot["vcpus"] = 0
+    instances, reads = _allocation_probe(monkeypatch, server=server)
+
+    with pytest.raises(HTTPException) as refused:
+        await instances.owned_resize_allocation(SimpleNamespace(), {}, "vm")
+
+    assert refused.value.status_code == 409
+    assert reads == ["server"]

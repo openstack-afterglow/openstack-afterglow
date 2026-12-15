@@ -503,19 +503,26 @@ async def owned_resize_target(conn, token_info: dict, instance_id: str) -> tuple
     """Owned server, live project-visible catalog and the allocation a resize replaces."""
     from app.services import instance_resize
 
-    # The caller's own project catalog does not depend on the server, so it is read while the server is. The
-    # ownership and state checks still run first and win: a denied or unresizable server reports its own error
-    # whatever the catalog read did, and a catalog failure surfaces only for a server that passed both.
-    catalog = asyncio.ensure_future(asyncio.to_thread(nova.list_flavors, conn))
-    catalog.add_done_callback(lambda task: task.cancelled() or task.exception())  # never "not retrieved"
-    try:
-        server = await _owned_resize_server(conn, token_info, instance_id)
-        instance_resize.require_resizable(server)
-        flavors = await catalog
-    except BaseException:
-        catalog.cancel()
-        raise
+    server = await _owned_resize_server(conn, token_info, instance_id)
+    instance_resize.require_resizable(server)
+    flavors = await asyncio.to_thread(nova.list_flavors, conn)
     return server, flavors, instance_resize.target_for(server, flavors)
+
+
+async def owned_resize_allocation(conn, token_info: dict, instance_id: str):
+    """The allocation a resize replaces, for callers that do not use the catalog (the composer routes).
+
+    The same ownership and state checks as ``owned_resize_target``, in the same order. Nova's embedded flavor
+    snapshot is the instance's allocation (``current_flavor`` never reads the catalog when it is present), so
+    the project catalog is read only for a server that has none: a denied or unresizable server never
+    triggers a catalog read.
+    """
+    from app.services import instance_resize
+
+    server = await _owned_resize_server(conn, token_info, instance_id)
+    instance_resize.require_resizable(server)
+    flavors = [] if server._flavor_snapshot is not None else await asyncio.to_thread(nova.list_flavors, conn)
+    return instance_resize.target_for(server, flavors)
 
 
 async def _invalidate_resized_instance(project_id: str, instance_id: str) -> None:
