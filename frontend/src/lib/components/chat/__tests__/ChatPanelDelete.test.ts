@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('$lib/api/client', () => ({
 	api: {
 		withExperience() { return this; },
+		// The first-paint bundle only shares transport; these tests own each route's result.
+		prefetchBundle: vi.fn(),
 		get: mocks.get,
 		post: mocks.post,
 		patch: mocks.patch,

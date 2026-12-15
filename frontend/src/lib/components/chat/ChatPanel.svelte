@@ -121,6 +121,15 @@
 		before_cursor: string | null;
 		after_cursor: string | null;
 	}
+	// Lumen GET /v1/bootstrap section -> the browser route each first-paint loader requests.
+	const CHAT_BOOTSTRAP_SECTIONS = {
+		models: '/api/v1/chat/models',
+		conversations: '/api/v1/chat/conversations',
+		active_runs: '/api/v1/chat/runs?active=true',
+		usage: '/api/v1/chat/usage',
+		agents: '/api/v1/chat/agents',
+		workspaces: '/api/v1/chat/workspaces',
+	} as const;
 	const HISTORY_PAGE_SIZE = 40;
 	const HISTORY_WINDOW_PAGES = 3;
 	type DisplayMessage = ChatMsg & {
@@ -3146,6 +3155,9 @@
 				loadedDomain = owner;
 				loadedProject = requestProject;
 				loadedModelToken = requestToken;
+				// One authenticated read stands in for the six first-paint reads below; each loader
+				// keeps its own request and joins the bundle (or reads its route if the bundle refuses it).
+				api.prefetchBundle('/api/v1/chat/bootstrap', requestToken, requestProject, CHAT_BOOTSTRAP_SECTIONS);
 				void (async () => {
 					await Promise.allSettled([restoreInitialSelection(), loadModels(), loadUsage()]);
 					if (destroyed || owner !== $chatDomainScope) return;

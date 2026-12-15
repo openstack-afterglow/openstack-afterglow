@@ -47,6 +47,8 @@ vi.mock('$lib/api/client', () => ({
 	api: {
 		// Keep the client binding interface while these component tests own endpoint results.
 		withExperience() { return this; },
+		// The first-paint bundle only shares transport; these tests own each route's result.
+		prefetchBundle: vi.fn(),
 		get: mocks.get,
 		post: mocks.post,
 		patch: mocks.patch,

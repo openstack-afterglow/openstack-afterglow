@@ -1168,6 +1168,70 @@ async function prefetchJson<T>(
 	});
 }
 
+/** A section of a bundled read: its route's own body on success, otherwise only that route's status. */
+interface BundleSection { status: number; body?: unknown }
+
+/**
+ * One authenticated read that stands in for several ordinary GETs (`sections` maps the bundle's
+ * section names to the paths they replace). While the bundle is in flight each section path is
+ * pending, so ordinary `get` calls join it instead of sending their own request; a successful
+ * section also stays warm for `ttlMs`. A section the bundle did not return with 200, or a failed
+ * bundle, is read on its own path, so every caller still sees that route's own result or error.
+ * Mutations in the scope invalidate pending and warm sections exactly like ordinary reads.
+ */
+function prefetchBundle(
+	path: string,
+	token: string | undefined,
+	projectId: string | undefined,
+	sections: Readonly<Record<string, string>>,
+	opts: { ttlMs?: number } = {},
+): void {
+	if (!browser || !ordinaryPending) return;
+	const scope = captureRequestScope(token, projectId);
+	const ttlMs = opts.ttlMs ?? DEFAULT_PREFETCH_TTL_MS;
+	const targets: { name: string; requestPath: string; familyKey: string; pendingKey: string }[] = [];
+	for (const [name, sectionPath] of Object.entries(sections)) {
+		const normalized = normalizeGetPath(sectionPath, scope, false);
+		if (normalized.refresh) continue;
+		const familyKey = registerFamily(scope, normalized.logicalUrl);
+		const pendingKey = JSON.stringify([familyKey, false]);
+		if (validWarmEntry(familyKey) || ordinaryPending.has(pendingKey) || forcedPending?.has(pendingKey)) continue;
+		targets.push({ name, requestPath: normalized.requestPath, familyKey, pendingKey });
+	}
+	if (!targets.length) return;
+	const bundle = dispatchJsonGet<Record<string, BundleSection>>(
+		normalizeGetPath(path, scope, false).requestPath, scope.baseUrl, token, projectId, undefined, true,
+	).catch(() => null);
+	for (const target of targets) {
+		const epoch = advanceFamilyEpoch(target.familyKey);
+		const physical: PhysicalObservation = {};
+		const raw = trackFamilyDispatch(target.familyKey, bundle.then((value) => {
+			const section = value?.[target.name];
+			if (section?.status !== 200 || !('body' in section)) {
+				// The route's own request: its own status, error body and auth redirect.
+				return dispatchJsonGet<unknown>(target.requestPath, scope.baseUrl, token, projectId, undefined, false, undefined, physical);
+			}
+			if (ttlMs > 0 && familyEpochs?.get(target.familyKey) === epoch) {
+				try {
+					publishWarmEntry(target.familyKey, structuredClone(section.body), Date.now() + ttlMs);
+				} catch {
+					// A value that cannot be isolated is still returned to the pending callers.
+				}
+			}
+			return section.body;
+		}));
+		const entry: OrdinaryPending = {
+			raw, joined: false, valid: true, snapshotReady: false, snapshot: undefined, cloneFailed: false,
+			physical,
+			retry: (retryPhysical) => dispatchIndependentOrdinary(target.familyKey, target.requestPath, scope.baseUrl, token, projectId, false, retryPhysical),
+		};
+		ordinaryPending.set(target.pendingKey, entry);
+		void raw.finally(() => {
+			if (ordinaryPending?.get(target.pendingKey) === entry) ordinaryPending.delete(target.pendingKey);
+		}).catch(() => undefined);
+	}
+}
+
 export function beginMutationCacheFence(
 	token?: string,
 	projectId?: string,
@@ -1321,6 +1385,7 @@ export const api = {
 		));
 	},
 	prefetch: prefetchJson,
+	prefetchBundle,
 	clearPrefetchCache,
 	post: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions & { idempotencyKey?: string }) => {
 		const scope = captureRequestScope(token, projectId);

@@ -1608,3 +1608,32 @@ async def test_lumen_usage_forwards_domain_scope_and_refusal(api_client, path):
     assert response.status_code == 403
     assert response.json() == {"detail": "domain_manager_required"}
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_chat_bootstrap_forwards_once_under_the_caller_scope(api_client):
+    """The chat first-paint bundle is one Lumen read with the caller's own token and project."""
+    app.dependency_overrides[get_token_info] = _authenticated
+    received = []
+    bundle = b'{"models":{"status":200,"body":[]},"usage":{"status":403}}'
+
+    async def handler(request):
+        received.append((request.method, str(request.url), request.headers))
+        return HttpxResponse(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(bundle))
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.get(
+            "/api/v1/chat/bootstrap?cache=true", headers={"authorization": "Bearer browser-jwt"}
+        )
+
+    assert response.status_code == 200
+    assert response.content == bundle
+    [(method, url, headers)] = received
+    assert (method, url) == ("GET", "http://isolated.test/v1/bootstrap?cache=true")
+    assert headers["x-auth-token"] == "caller-token"
+    assert headers["x-project-id"] == "project-1"
+    assert "authorization" not in headers

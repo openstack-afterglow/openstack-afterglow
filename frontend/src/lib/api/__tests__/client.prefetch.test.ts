@@ -668,3 +668,60 @@ describe('explicit semantic read contexts preserve physical cache/coalescing tru
 		} finally { tracing.collector.destroy(); }
 	});
 });
+
+describe('bundled first-paint reads', () => {
+	const requestPaths = () => mockFetch.mock.calls.map(([url]) => { const parsed = new URL(String(url)); return parsed.pathname + parsed.search; });
+	const sections = { models: '/api/v1/chat/models', usage: '/api/v1/chat/usage' } as const;
+
+	it('serves each section path from one bundle request, joined while in flight and warm afterwards', async () => {
+		const bundle = deferred<MockJsonResponse<unknown>>();
+		mockFetch.mockReturnValueOnce(bundle.promise);
+		const { api } = await loadClient();
+
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', sections);
+		const models = api.get<{ id: number }[]>('/api/v1/chat/models', 'token', 'project');
+		bundle.resolve(jsonResponse({ models: { status: 200, body: [{ id: 1 }] }, usage: { status: 200, body: { found: true } } }));
+
+		await expect(models).resolves.toEqual([{ id: 1 }]);
+		// A later reader inside the warm window needs no request either.
+		await expect(api.get('/api/v1/chat/usage', 'token', 'project')).resolves.toEqual({ found: true });
+		expect(mockFetch).toHaveBeenCalledOnce();
+		expect(requestPaths()).toEqual(['/api/v1/chat/bootstrap?cache=true']);
+	});
+
+	it('reads a refused section on its own route so callers see that route\'s own result', async () => {
+		mockFetch
+			.mockResolvedValueOnce(jsonResponse({ models: { status: 200, body: [] }, usage: { status: 403 } }))
+			.mockResolvedValueOnce(jsonResponse({ detail: 'usage denied' }, 403));
+		const { api } = await loadClient();
+
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', sections);
+		await expect(api.get('/api/v1/chat/usage', 'token', 'project')).rejects.toMatchObject({ status: 403 });
+		expect(requestPaths()).toEqual(['/api/v1/chat/bootstrap?cache=true', '/api/v1/chat/usage?cache=true']);
+	});
+
+	it('falls back to every section route when the bundle itself is unavailable', async () => {
+		mockFetch
+			.mockResolvedValueOnce(jsonResponse({ detail: 'Not Found' }, 404))
+			.mockResolvedValueOnce(jsonResponse([{ id: 2 }]));
+		const { api } = await loadClient();
+
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', { models: sections.models });
+		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 2 }]);
+		expect(mockFetch).toHaveBeenCalledTimes(2);
+	});
+
+	it('drops warm sections when a mutation in the same scope runs', async () => {
+		mockFetch
+			.mockResolvedValueOnce(jsonResponse({ models: { status: 200, body: [{ id: 1 }] } }))
+			.mockResolvedValueOnce(jsonResponse({ ok: true }))
+			.mockResolvedValueOnce(jsonResponse([{ id: 1 }, { id: 3 }]));
+		const { api } = await loadClient();
+
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', { models: sections.models });
+		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 1 }]);
+		await api.post('/api/v1/chat/models/3/favorite', {}, 'token', 'project');
+		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 1 }, { id: 3 }]);
+		expect(mockFetch).toHaveBeenCalledTimes(3);
+	});
+});
