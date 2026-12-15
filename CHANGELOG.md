@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 오류 화면: 400·401·403·404·408·429·500·502·503·504 등 상태 코드마다 원인과 다음 동작(로그인, 다시 시도, 홈·이전 페이지)을 9개 언어로 안내합니다. 대시보드·관리자·Palimpsest 안에서 난 오류는 메뉴를 유지한 채 표시하고, 예기치 않은 서버·브라우저 오류에는 로그와 대조할 수 있는 참조 코드를 함께 보여 줍니다. 오류 화면 자체를 그릴 수 없을 때 나오던 SvelteKit 기본 “500 Internal Error” 화면도 Afterglow 디자인의 정적 화면으로 바꿨습니다.
+- Error pages: each status (400, 401, 403, 404, 408, 429, 500, 502, 503, 504 and the 4xx/5xx defaults) now explains the cause and offers the next step (sign in, try again, home or back) in all nine languages. Errors inside the dashboard, admin and Palimpsest consoles keep the navigation, and unexpected server or browser faults show a reference code that matches the logged error. The bare SvelteKit “500 Internal Error” fallback shown when the error page itself cannot render is replaced by a static Afterglow page.
+
 ## [1.53.0] - 2026-12-16 (UTC)
 
 ### Changed
