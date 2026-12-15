@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.52.0] - 2026-12-15 (UTC)
+
+### Changed
+
+- 채팅 화면을 열 때 모델·대화 목록·진행 중 실행·사용량·에이전트·프로젝트 6개 조회를 한 번의 요청(`GET /api/v1/chat/bootstrap`)으로 받습니다. 이전에는 6개 요청이 동시에 나가 각각 권한 확인을 하며 서로를 느리게 했습니다. 묶음 응답이 거부한 항목이나 묶음 요청 자체가 실패하면 그 항목만 기존 경로로 다시 읽습니다. Lumen 0.6.46 이상이 필요합니다.
+
+### Changed (English)
+
+- Opening chat reads models, conversations, active runs, usage, agents and workspaces in one request (`GET /api/v1/chat/bootstrap`) instead of six concurrent ones that each paid a permission check. A section the bundle refuses, or a failed bundle, is read on its own route. Requires Lumen 0.6.46 or later.
+
 ## [1.51.0] - 2026-12-16 (UTC)
 
 ### Added

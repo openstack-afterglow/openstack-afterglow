@@ -2516,9 +2516,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c1d6210097f0f0e7b72e0b224b149e1ab0436ad42a78046a0889d40388123516",
-  "reviewed_at": "2026-12-15T15:26:04Z",
-  "summary": "1.51.0 GPU monitoring on every GPU create path, exporter SG reconciliation role, afterglow-gpu command set"
+  "source_sha256": "efe389193a875319f603e9cd981d6c18663eb67c080eb984932400f17f2062db",
+  "reviewed_at": "2026-12-15T15:47:24Z",
+  "summary": "chat bootstrap bundle (1.52.0)"
 }
 ```
 <!-- architecture-review:end -->
