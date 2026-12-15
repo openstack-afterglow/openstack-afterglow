@@ -678,7 +678,7 @@ describe('bundled first-paint reads', () => {
 		mockFetch.mockReturnValueOnce(bundle.promise);
 		const { api } = await loadClient();
 
-		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', sections);
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', sections, { warm: ['usage'] });
 		const models = api.get<{ id: number }[]>('/api/v1/chat/models', 'token', 'project');
 		bundle.resolve(jsonResponse({ models: { status: 200, body: [{ id: 1 }] }, usage: { status: 200, body: { found: true } } }));
 
@@ -687,6 +687,19 @@ describe('bundled first-paint reads', () => {
 		await expect(api.get('/api/v1/chat/usage', 'token', 'project')).resolves.toEqual({ found: true });
 		expect(mockFetch).toHaveBeenCalledOnce();
 		expect(requestPaths()).toEqual(['/api/v1/chat/bootstrap?cache=true']);
+	});
+
+	it('keeps a section that is not named warm only for the readers that joined the bundle', async () => {
+		mockFetch
+			.mockResolvedValueOnce(jsonResponse({ models: { status: 200, body: [{ id: 1 }] } }))
+			.mockResolvedValueOnce(jsonResponse([{ id: 1 }, { id: 2 }]));
+		const { api } = await loadClient();
+
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', { models: sections.models });
+		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 1 }]);
+		// A later read (e.g. after a chat run changed it) goes to the route again.
+		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 1 }, { id: 2 }]);
+		expect(requestPaths()).toEqual(['/api/v1/chat/bootstrap?cache=true', '/api/v1/chat/models?cache=true']);
 	});
 
 	it('reads a refused section on its own route so callers see that route\'s own result', async () => {
@@ -718,7 +731,7 @@ describe('bundled first-paint reads', () => {
 			.mockResolvedValueOnce(jsonResponse([{ id: 1 }, { id: 3 }]));
 		const { api } = await loadClient();
 
-		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', { models: sections.models });
+		api.prefetchBundle('/api/v1/chat/bootstrap', 'token', 'project', { models: sections.models }, { warm: ['models'] });
 		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 1 }]);
 		await api.post('/api/v1/chat/models/3/favorite', {}, 'token', 'project');
 		await expect(api.get('/api/v1/chat/models', 'token', 'project')).resolves.toEqual([{ id: 1 }, { id: 3 }]);

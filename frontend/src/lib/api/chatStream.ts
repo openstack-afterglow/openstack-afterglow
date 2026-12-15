@@ -1,5 +1,5 @@
 import { t } from '$lib/i18n/ns/chat-diagnostics';
-import { fetchWithAuth } from './client';
+import { beginMutationCacheFence, fetchWithAuth } from './client';
 import { get } from 'svelte/store';
 import { serviceCapabilities } from '$lib/stores/servicePermissions';
 import { requireLumenCapability } from './lumenAccess';
@@ -203,18 +203,24 @@ export async function createChatRun(
 	requireLumenCapability('lumen-chat_user', token, projectId);
 	const denied = chatRequestPermission(body, get(serviceCapabilities));
 	if (denied) throw new ApiError(403, permissionReason(denied));
-	const response = await fetchWithAuth(path, {
-		method: 'POST',
-		headers: {
-			...headers(),
-			'Content-Type': 'application/json',
-			'Idempotency-Key': idempotencyKey
-		},
-		body: JSON.stringify(body),
-		signal
-	}, token, projectId, { experience });
-	if (response.status !== 202) throw await errorFrom(response);
-	return parseChatRunDescriptor(await response.json());
+	// A new run changes conversations, active runs and usage: drop any cached read of this scope.
+	const fence = beginMutationCacheFence(token, projectId);
+	try {
+		const response = await fetchWithAuth(path, {
+			method: 'POST',
+			headers: {
+				...headers(),
+				'Content-Type': 'application/json',
+				'Idempotency-Key': idempotencyKey
+			},
+			body: JSON.stringify(body),
+			signal
+		}, token, projectId, { baseUrl: fence.baseUrl, experience });
+		if (response.status !== 202) throw await errorFrom(response);
+		return parseChatRunDescriptor(await response.json());
+	} finally {
+		fence.finish();
+	}
 }
 
 export async function previewChatContext(
@@ -343,12 +349,17 @@ export async function cancelChatRun(
 	descriptor: ChatRunDescriptor,
 	{ token, projectId, signal, experience }: Omit<CreateChatRunOptions, 'idempotencyKey'> = {}
 ): Promise<void> {
-	const response = await fetchWithAuth(descriptor.cancel_url, {
-		method: 'POST',
-		headers: headers(),
-		signal
-	}, token, projectId, { experience });
-	if (!response.ok) throw await errorFrom(response);
+	const fence = beginMutationCacheFence(token, projectId);
+	try {
+		const response = await fetchWithAuth(descriptor.cancel_url, {
+			method: 'POST',
+			headers: headers(),
+			signal
+		}, token, projectId, { baseUrl: fence.baseUrl, experience });
+		if (!response.ok) throw await errorFrom(response);
+	} finally {
+		fence.finish();
+	}
 }
 
 export const __test__ = { eventsUrlWithAfterSeq, takeFrames };

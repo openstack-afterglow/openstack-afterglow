@@ -1174,21 +1174,22 @@ interface BundleSection { status: number; body?: unknown }
 /**
  * One authenticated read that stands in for several ordinary GETs (`sections` maps the bundle's
  * section names to the paths they replace). While the bundle is in flight each section path is
- * pending, so ordinary `get` calls join it instead of sending their own request; a successful
- * section also stays warm for `ttlMs`. A section the bundle did not return with 200, or a failed
- * bundle, is read on its own path, so every caller still sees that route's own result or error.
- * Mutations in the scope invalidate pending and warm sections exactly like ordinary reads.
+ * pending, so ordinary `get` calls join it instead of sending their own request. Only sections
+ * named in `warm` also stay cached for `ttlMs` after it settles: a section that changes through
+ * requests outside the `api` mutation helpers (chat runs, usage) must be read fresh afterwards.
+ * A section the bundle did not return with 200, or a failed bundle, is read on its own path, so
+ * every caller still sees that route's own result or error.
  */
 function prefetchBundle(
 	path: string,
 	token: string | undefined,
 	projectId: string | undefined,
 	sections: Readonly<Record<string, string>>,
-	opts: { ttlMs?: number } = {},
+	opts: { warm?: readonly string[]; ttlMs?: number } = {},
 ): void {
 	if (!browser || !ordinaryPending) return;
 	const scope = captureRequestScope(token, projectId);
-	const ttlMs = opts.ttlMs ?? DEFAULT_PREFETCH_TTL_MS;
+	const warmMs = opts.ttlMs ?? DEFAULT_PREFETCH_TTL_MS;
 	const targets: { name: string; requestPath: string; familyKey: string; pendingKey: string }[] = [];
 	for (const [name, sectionPath] of Object.entries(sections)) {
 		const normalized = normalizeGetPath(sectionPath, scope, false);
@@ -1211,9 +1212,9 @@ function prefetchBundle(
 				// The route's own request: its own status, error body and auth redirect.
 				return dispatchJsonGet<unknown>(target.requestPath, scope.baseUrl, token, projectId, undefined, false, undefined, physical);
 			}
-			if (ttlMs > 0 && familyEpochs?.get(target.familyKey) === epoch) {
+			if (opts.warm?.includes(target.name) && warmMs > 0 && familyEpochs?.get(target.familyKey) === epoch) {
 				try {
-					publishWarmEntry(target.familyKey, structuredClone(section.body), Date.now() + ttlMs);
+					publishWarmEntry(target.familyKey, structuredClone(section.body), Date.now() + warmMs);
 				} catch {
 					// A value that cannot be isolated is still returned to the pending callers.
 				}

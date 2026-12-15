@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.52.1] - 2026-12-16 (UTC)
+
+### Fixed
+
+- 1.52.0에서 채팅 화면을 연 뒤 30초 안에 메시지를 보내면 진행 중 실행·사용량·대화 목록이 첫 화면 시점 값으로 보일 수 있던 문제를 고쳤습니다. 묶음으로 받은 값 중 실행할 때마다 바뀌는 항목은 더 이상 보관하지 않고, 에이전트와 프로젝트만 잠시 보관합니다. 채팅 실행 시작·취소는 이제 다른 변경 요청처럼 보관된 조회 결과를 모두 지웁니다.
+
+### Fixed (English)
+
+- In 1.52.0, sending a message within 30 s of opening chat could show the first-paint active runs, usage and conversation list. Only agents and workspaces from the bundle stay cached now, and starting or cancelling a chat run clears the scope's cached reads like other mutations.
+
 ## [1.52.0] - 2026-12-15 (UTC)
 
 ### Changed

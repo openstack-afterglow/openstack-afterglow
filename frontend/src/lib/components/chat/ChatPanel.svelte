@@ -3157,7 +3157,9 @@
 				loadedModelToken = requestToken;
 				// One authenticated read stands in for the six first-paint reads below; each loader
 				// keeps its own request and joins the bundle (or reads its route if the bundle refuses it).
-				api.prefetchBundle('/api/v1/chat/bootstrap', requestToken, requestProject, CHAT_BOOTSTRAP_SECTIONS);
+				// Agents and workspaces load after the first wave and change only through api mutations,
+				// so only they stay warm; runs, usage and conversations change with every chat run.
+				api.prefetchBundle('/api/v1/chat/bootstrap', requestToken, requestProject, CHAT_BOOTSTRAP_SECTIONS, { warm: ['agents', 'workspaces'] });
 				void (async () => {
 					await Promise.allSettled([restoreInitialSelection(), loadModels(), loadUsage()]);
 					if (destroyed || owner !== $chatDomainScope) return;
