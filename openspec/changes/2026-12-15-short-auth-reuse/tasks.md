@@ -1,5 +1,7 @@
 - [x] Auth reuse module, wiring in `resolve_token_info`, pytest `tests/test_auth_reuse.py`
 - [x] Policy recheck on reuse (Palimpsest password-policy regression test)
-- [ ] MCP domain tool modules with tests
-- [ ] Guard parity audit of existing MCP write tools
-- [ ] Docs (ARCHITECTURE, security, MCP tool docs), gate, release, deploy, measure
+- [x] MCP domain tool modules with tests (143 tools, registry 2026-12-15.1)
+- [x] Guard parity audit of existing MCP write tools and fixes (`services/instance_cleanup.py`)
+- [x] Lumen bridge `400 mcp_tool_refused`
+- [x] Docs (ARCHITECTURE, security, docs/api/auth.md)
+- [ ] Gate, release, deploy, measure

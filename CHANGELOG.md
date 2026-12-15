@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.54.0] - 2026-12-16 (UTC)
+
+### Changed
+
+- 일반 프로젝트 화면의 조회(GET/HEAD) 요청은 같은 로그인 세션·선택 프로젝트·접속 위치의 직전 인증 결과를 같은 API 프로세스에서 3초 동안 다시 씁니다. 페이지가 처음 열릴 때 같은 세션으로 몰리는 조회마다 Keystone 권한을 처음부터 다시 읽던 비용이 줄어듭니다. 변경 요청, 로그인·세션·관리자 경로, 시스템 관리자는 항상 새로 인증합니다. 재사용할 때도 로그아웃·세션 차단·도메인 로그인 정책은 매번 확인하므로 즉시 적용되며, Keystone 역할·프로젝트 멤버십 회수만 조회에 최대 3초 늦게 반영됩니다. / Read requests on ordinary project routes reuse the same session's authentication from the last 3 seconds within one API worker; mutations, auth/admin routes and system administrators always authenticate fresh, and logout, session blocking and domain login policy are rechecked on every reuse.
+- MCP(개인 MCP·Lumen 클라우드 도구)에 Keystone(내 계정·프로젝트 문맥, 프로젝트 구성원, 애플리케이션 자격 증명 조회·삭제), Swift(컨테이너·객체), Manila(공유·접근 규칙), Heat(스택·리소스·이벤트), Octavia(로드밸런서·리스너·풀·멤버·헬스 모니터), Designate(zone·레코드) 도구와 Neutron 라우터·플로팅 IP·보안 그룹 생성/삭제·규칙, Nova 크기 변경·콘솔 로그, Glance 이미지 생성·수정·삭제, Cinder 스냅샷·백업 생성 도구를 추가했습니다(68개 → 143개). 모든 도구는 현재 프로젝트 소유 자원만 다루며 비밀값(콘솔 URL, 자격 증명 secret, CephX 키 등)은 반환하지 않습니다. 목록은 [MCP OpenStack 서비스 확장](docs/api/auth.md)을 보세요. / MCP gains Keystone, Swift, Manila, Heat, Octavia and Designate tools plus Neutron routing, Nova resize/console log, Glance image lifecycle and Cinder snapshot/backup creation (68 → 143 tools), owner-checked and secret-free.
+- Lumen 채팅에서 클라우드 도구가 요청을 거절하면(예: 서브넷이 연결된 라우터 삭제) 일반 오류 대신 그 이유가 전달됩니다(Lumen 0.6.47 필요). / Lumen now receives a tool's own refusal reason as `400 mcp_tool_refused`.
+
+### Security
+
+- MCP 변경 도구를 브라우저와 같은 검사로 맞췄습니다. `afterglow_vm_interface_attach`로 Waygate 게이트웨이의 provider port를 다른 VM에 붙일 수 있던 문제를 막았고, `afterglow_port_create`/`update`도 Waygate 보안 그룹을 거부합니다. `afterglow_vm_delete`는 브라우저와 같은 정리 순서를 사용해 관리형 파일 스토리지 접근 권한 회수가 확인된 뒤에만 VM을 삭제합니다(이전에는 남은 접근 규칙으로 같은 고정 IP를 받은 다른 VM이 공유를 마운트할 수 있었습니다). `afterglow_vm_create`는 프로젝트에 부여되지 않은 private flavor를 거부하고, 볼륨 연결·해제는 사용 일정 만료 작업 중 거부하며, flavor 조회는 브라우저에서 숨긴 flavor를 보이지 않습니다. / MCP write tools now match browser guards: Waygate provider ports and groups are refused, VM deletion revokes managed storage access first (fail-closed), private flavors require project access, volume attach/detach honour the expiry lease, and hidden flavors stay hidden.
+
 ## [1.53.1] - 2026-12-16 (UTC)
 
 ### Added

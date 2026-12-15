@@ -2523,9 +2523,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7435649fa6742aac8b57c540ffdaa92878501fc2f7ce6cd903b6489e36f8c834",
-  "reviewed_at": "2026-12-15T18:02:03Z",
-  "summary": "Afterglow 1.53.1 release metadata (status-specific error pages)"
+  "source_sha256": "90cde4006ef8f54a25407d8a5b08ad5bedb394a778e3ac95b825accd27af9857",
+  "reviewed_at": "2026-12-15T18:29:10Z",
+  "summary": "1.54.0: auth reuse, MCP OpenStack coverage, guard parity"
 }
 ```
 <!-- architecture-review:end -->

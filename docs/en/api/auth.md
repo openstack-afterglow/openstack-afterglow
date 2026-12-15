@@ -79,6 +79,7 @@ authentication must include the headers below.
   if it exceeds `session_timeout_seconds`, it is expired with a 401.
 - **Token rotation** — `POST /refresh` immediately deletes the existing refresh session and issues a new pair.
   Using the same refresh token twice makes the second call a 401.
+- **Read authentication reuse** — A GET/HEAD on an ordinary project route may reuse the same access JWT, selected project and client origin's authentication from the last 3 seconds in the same API worker. Mutations, `/api/v1/auth/*`, `/api/v1/admin/*`, service admin routes and system administrators always authenticate fresh. Logout, session blocking and the domain login policy are rechecked on every reuse; only Keystone role or membership revocation may reach reads up to 3 seconds later.
 
 ### Security Restrictions (reference)
 

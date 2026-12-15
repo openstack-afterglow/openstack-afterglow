@@ -691,7 +691,11 @@ async def resolve_token_info(
             await _load_backup_system_identity()
             info, reused = await _resolve_with_reuse(request, bearer, x_project_id, operation)
             await _assert_interactive_subject(info)
-            if not reused and operation is not None and getattr(request.state, "_authority_operation", None) is operation:
+            if (
+                not reused
+                and operation is not None
+                and getattr(request.state, "_authority_operation", None) is operation
+            ):
                 from app.api.identity.auth import _domain_metadata_owner
 
                 if info.get("_live_system_admin") is True:
