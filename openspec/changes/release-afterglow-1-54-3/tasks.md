@@ -1,2 +1,0 @@
-- [x] Fix and registry test
-- [ ] Gate, tag, images, roll, verify DNS chat

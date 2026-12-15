@@ -2524,8 +2524,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "5fe53c74f1416f4a6de7937a59567c25f1a78782742ee36a3208cc5117efd171",
-  "reviewed_at": "2026-12-15T20:15:33Z",
-  "summary": "1.54.3: no const in MCP schemas"
+  "reviewed_at": "2026-12-15T20:52:46Z",
+  "summary": "archive 1.54.x openspec"
 }
 ```
 <!-- architecture-review:end -->

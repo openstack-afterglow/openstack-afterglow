@@ -4,4 +4,4 @@
 - [x] Guard parity audit of existing MCP write tools and fixes (`services/instance_cleanup.py`)
 - [x] Lumen bridge `400 mcp_tool_refused`
 - [x] Docs (ARCHITECTURE, security, docs/api/auth.md)
-- [ ] Gate, release, deploy, measure
+- [x] Gate, release, deploy, measure

@@ -1,2 +1,2 @@
 - [x] Fix and registry invariant test; all 143 schemas validated with Lumen ToolDefinition
-- [ ] Gate, tag, images, roll, verify chat tool search
+- [x] Gate, tag, images, roll, verify chat tool search
