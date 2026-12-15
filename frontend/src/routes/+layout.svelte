@@ -54,7 +54,7 @@
 	import { isProjectAgnosticPath } from '$lib/config/routes';
 	import { lumenSourceLoginPath } from '$lib/utils/lumenSourceNavigation';
 	import { storeLumenSourceContinuation } from '$lib/utils/mcpConsent';
-	import { criticalBootPending } from '$lib/utils/bootDeferral';
+	import { beginBootGate, criticalBootPending } from '$lib/utils/bootDeferral';
 	import './layout.css';
 
 	let { children, data } = $props();
@@ -363,7 +363,11 @@
 		}
 		// A console-log popup may lack the SSR marker while its opener still holds a live session.
 		const allowPeerWithoutMarker = /^\/dashboard\/compute\/instances\/[^/]+\/console-log$/.test(location.pathname);
-		if (!clientMockProfile) void restoreBrowserSession({ allowPeerWithoutMarker });
+		if (!clientMockProfile) {
+			// Chrome reads wait for this page's first authority read (bounded); see bootDeferral.
+			beginBootGate();
+			void restoreBrowserSession({ allowPeerWithoutMarker });
+		}
 		mockupClientReady = true;
 		experienceBootstrapSuppressed = false;
 		experienceCollector?.syncOwner();

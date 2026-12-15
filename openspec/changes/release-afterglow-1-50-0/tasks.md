@@ -1,0 +1,5 @@
+- [x] Page-boot gate in `bootDeferral.ts`, settled by the permission store; vitest.
+- [x] Defer project-list revalidation, project-capability load and audit flush during boot.
+- [x] Bounded aiomysql sockets; pytest.
+- [x] ARCHITECTURE, CHANGELOG, version.
+- [x] `npm run test:gate`; production before/after waterfall.

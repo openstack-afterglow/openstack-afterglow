@@ -7,6 +7,24 @@
 
 ## [Unreleased]
 
+## [1.50.0] - 2026-12-15 (UTC)
+
+### Changed
+
+- 대시보드 첫 화면(채팅 포함)에서 꼭 필요하지 않은 읽기를 프로젝트 권한 확인이 끝날 때까지(최대 4초) 미룹니다. 공지 배지·프로필 이미지·튜토리얼 상태·사용 예약 알림에 더해 프로젝트 목록 재검증·프로젝트 관리 권한 조회·사용 기록 전송도 대상입니다. 이전에는 세션 확인 직후 권한 조회와 같은 순간에 나가 서로를 느리게 했습니다.
+
+### Fixed
+
+- MariaDB 가상 IP가 다른 컨트롤러로 옮겨 간 뒤 끊긴 DB 연결이 응답 없이 계속 기다리던 문제를 고쳤습니다. 이런 요청이 계정 변경 잠금을 쥔 채 멈춰, 새 사용자의 첫 로그인이 16초 기다린 뒤 409로 실패했습니다. 이제 응답 없는 DB 연결은 30초 안에 끊깁니다.
+
+### Changed (English)
+
+- Dashboard pages, chat included, defer non-essential reads until the page's project permission read settles (at most 4 s): announcement badge, profile image, tour status, usage reminders, plus project-list revalidation, project-capability reads and interaction-telemetry flushes. They previously fired with the permission read right after the session check and slowed it down.
+
+### Fixed (English)
+
+- A database connection left on a dead peer after the MariaDB virtual IP moved no longer hangs forever. Such a request held the account-change lock, so a new user's first login waited 16 s and failed with 409. Unresponsive database connections now fail within 30 s.
+
 ### Fixed
 
 - 리사이즈 마법사의 플레이버 composer(`/api/v1/flavors/composer-options?instance_id=`)가 대상 인스턴스를 읽는 데 약 0.9초를 직렬로 쓰던 것을 줄였습니다. 서버와 프로젝트 플레이버 카탈로그를 동시에 읽고, 이 대상 해석을 정책·디렉터리·probe 계산과 겹쳐 평가 직전에만 기다립니다. 외래·없는·리사이즈 불가 인스턴스는 이전과 같은 오류(404/409)로 실패하고 응답은 대상 확인이 끝난 뒤에만 나갑니다. 요청 로그에 `ms_resize_wait`가 추가됩니다. DB 영향 없음.

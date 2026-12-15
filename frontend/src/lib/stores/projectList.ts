@@ -4,6 +4,7 @@ import { auth } from '$lib/stores/auth';
 import { sessionScopeKey } from '$lib/utils/authSession';
 import { writable, get } from 'svelte/store';
 import { beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
+import { criticalBootPending } from '$lib/utils/bootDeferral';
 
 export interface Project {
 	id: string;
@@ -125,7 +126,10 @@ function prefetch(token: string, userId: string): void {
 		experienceState(experience, cached.data.length ? 'ready' : 'empty');
 		void experienceApplied(experience, { transport: 'cache' });
 	}
-	void revalidate(token, userId);
+	// Cached rows show at once; the network revalidation waits for the page's authority read.
+	const bootWait = criticalBootPending();
+	if (bootWait) void bootWait.then(() => revalidate(token, userId));
+	else void revalidate(token, userId);
 }
 
 function refresh(token: string, userId: string): Promise<void> {

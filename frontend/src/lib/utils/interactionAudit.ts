@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import { criticalBootActive } from './bootDeferral';
 
 export type InteractionKind = 'click' | 'submit' | 'navigation' | 'client_error' | 'request_failed';
 export interface InteractionEvent {
@@ -178,7 +179,8 @@ export function installInteractionAudit(options: {
 	window.addEventListener('error', clientError);
 	window.addEventListener('unhandledrejection', clientError);
 	window.addEventListener('pagehide', flush);
-	const timer = setInterval(() => { void flush(); }, 1500);
+	// Telemetry pays a full authority check too; a tick during page boot simply waits for the next.
+	const timer = setInterval(() => { if (!criticalBootActive()) void flush(); }, 1500);
 	const unsubscribe = options.subscribeOwner(syncOwner);
 	publish();
 	return {

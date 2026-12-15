@@ -3,6 +3,7 @@ import { auth, authReady, logoutInProgress, projectSwitching } from './auth';
 import { api } from '$lib/api/client';
 import { sessionScopeKey } from '$lib/utils/authSession';
 import { beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState } from '$lib/utils/experience';
+import { criticalBootPending } from '$lib/utils/bootDeferral';
 
 export interface ProjectManagementCapability {
 	domain_id: string;
@@ -32,7 +33,10 @@ export const projectManagement = readable<ProjectManagementState>(empty, set => 
 	let token = '';
 	let capability: ProjectManagementCapability | null = null;
 	let generation = 0;
-	async function load() {
+	async function load(afterBoot = false) {
+		// A scope change on page load competes with the page's own authority read; wait for it.
+		const bootWait = afterBoot ? criticalBootPending() : null;
+		if (bootWait) await bootWait;
 		const target = scope;
 		if (!target) return;
 		const pending = ++generation;
@@ -64,7 +68,7 @@ export const projectManagement = readable<ProjectManagementState>(empty, set => 
 		owner = next; generation++; capability = null;
 		scope = next ? { domainId: state.domainId!, userId: state.userId!, token: () => token } : null;
 		set({ ...empty, scope });
-		if (scope) void load();
+		if (scope) void load(true);
 	});
 	const focus = () => { void load(); };
 	const visible = () => { if (document.visibilityState === 'visible') focus(); };

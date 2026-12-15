@@ -2,7 +2,7 @@ import { derived, readable, readonly, writable } from 'svelte/store';
 import { auth, authReady, projectSwitching } from './auth';
 import { t } from '$lib/i18n/ns/account';
 import { api } from '$lib/api/client';
-import { authorityReadInFlight } from '$lib/utils/bootDeferral';
+import { authorityReadInFlight, settleBootGate } from '$lib/utils/bootDeferral';
 
 export interface ProjectPermissions {
 	is_owner: boolean;
@@ -42,11 +42,12 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 		try {
 			permissions = await api.get<ProjectPermissions>('/api/v1/projects/current/permissions', scope.token, scope.projectId, { refresh: true });
 		} catch (error) {
-			if (owned()) set({ permissions: null, loading: false, error: error instanceof Error ? error.message : t('projectSettings.permissionsFailed') });
+			if (owned()) { set({ permissions: null, loading: false, error: error instanceof Error ? error.message : t('projectSettings.permissionsFailed') }); settleBootGate(); }
 			return;
 		}
 		if (!owned()) return;
 		set({ permissions, loading: false, error: '' });
+		settleBootGate();
 		// The snapshot waits a bounded time per service; a slow one arrives as policy_timeout
 		// (its actions stay disabled, never denied) and is read again on its own.
 		const late = Object.entries(permissions.service_permission_errors ?? {}).filter(([, code]) => code === 'policy_timeout').map(([service]) => service);
@@ -65,10 +66,13 @@ export const projectPermissions = readable<PermissionState>(empty, (publish) => 
 		}
 	}
 	refresh = load;
-	const unsubscribe = derived([auth, authReady, projectSwitching], ([state, ready, switching]) =>
-		ready && !switching && state.token && state.projectId
-			? { token: state.token, projectId: state.projectId, userId: state.userId } : null
-	).subscribe((scope) => {
+	const unsubscribe = derived([auth, authReady, projectSwitching], ([state, ready, switching]) => ({
+		scope: ready && !switching && state.token && state.projectId
+			? { token: state.token, projectId: state.projectId, userId: state.userId } : null,
+		// A verified session without a token or project has no authority read to wait for.
+		settled: ready && !switching && !(state.token && state.projectId),
+	})).subscribe(({ scope, settled }) => {
+		if (settled) settleBootGate();
 		if (scope && current && scope.token === current.token && scope.projectId === current.projectId && scope.userId === current.userId) return;
 		current = scope;
 		++generation;
