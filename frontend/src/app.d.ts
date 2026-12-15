@@ -6,7 +6,11 @@ import type { PublicSiteConfig } from '$lib/types/siteConfig';
 // for information about these interfaces
 declare global {
 	namespace App {
-		// interface Error {}
+		interface Error {
+			message: string;
+			/** Present only for unexpected server/client faults; shown as the page's reference code. */
+			errorId?: string;
+		}
 		interface Locals {
 			locale: Locale;
 			mockup: MockupSession;

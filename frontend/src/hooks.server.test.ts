@@ -686,3 +686,40 @@ describe('portable source authentication redirects', () => {
 		expect(response.headers.get('Location')).toBe('/login');
 	});
 });
+
+describe('hooks.server unexpected error reporting', () => {
+	it('logs a server fault once with a reference the page can show, without the query string', async () => {
+		const { handleError } = await loadHandle();
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { event } = createRequest('http://frontend.example.com/dashboard/compute?token=secret', {}, '/dashboard/compute');
+
+		const body = await handleError({ error: new TypeError('boom'), event, status: 500, message: 'Internal Error' });
+
+		expect(body?.errorId).toMatch(/^[0-9a-f]{12}$/);
+		expect(body?.message).toBe(`Internal Error · ref ${body?.errorId}`);
+		expect(log).toHaveBeenCalledOnce();
+		const line = JSON.parse(String(log.mock.calls[0][0]));
+		expect(line).toMatchObject({
+			error_id: body?.errorId,
+			status: 500,
+			path: '/dashboard/compute',
+			route_id: '/dashboard/compute',
+			error_type: 'TypeError',
+			error_message: 'boom',
+		});
+		expect(JSON.stringify(line)).not.toContain('secret');
+		log.mockRestore();
+	});
+
+	it('does not log or tag an unmatched route', async () => {
+		const { handleError } = await loadHandle();
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { event } = createRequest('http://frontend.example.com/missing', {}, null);
+
+		const body = await handleError({ error: new Error('Not found: /missing'), event, status: 404, message: 'Not Found' });
+
+		expect(body).toEqual({ message: 'Not Found' });
+		expect(log).not.toHaveBeenCalled();
+		log.mockRestore();
+	});
+});

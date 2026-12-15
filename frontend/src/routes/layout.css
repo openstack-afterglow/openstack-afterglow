@@ -646,8 +646,8 @@ body {
   outline-offset: 2px;
 }
 
-/* 코드/pre 블록 */
-:root.light pre, :root.light .bg-gray-950 pre {
+/* 코드/pre 블록. AssetGlyph is decorative artwork in a <pre>, not code: it keeps its warm artwork color. */
+:root.light pre:not(.asset-glyph), :root.light .bg-gray-950 pre:not(.asset-glyph) {
   background-color: var(--color-surface-sunken) !important;
   color: #0f172a;
 }

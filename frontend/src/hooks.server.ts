@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleServerError } from '@sveltejs/kit';
 import { dev } from '$app/environment';
 import { createTrafficReporter, reporterConfig } from '$lib/server/trafficReporter';
 import { loadPublicSiteConfig } from '$lib/server/config';
@@ -7,6 +7,7 @@ import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE_SECONDS, isLocale, resolveLocale }
 import { isDocsPath } from '$lib/docs/paths';
 import { docsLocaleFromUrl } from '$lib/docs/locales';
 import { lumenSourceLoginPath } from '$lib/utils/lumenSourceNavigation';
+import { isReportableStatus, newErrorId, unexpectedErrorLogLine } from '$lib/utils/unexpectedError';
 import {
 	MOCKUP_COOKIE,
 	MOCKUP_QUERY_KEY,
@@ -287,3 +288,20 @@ const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 const trafficHandle = createTrafficReporter(reporterConfig(process.env));
 export const handle: Handle = ({ event, resolve }) =>
 	trafficHandle({ event, resolve: (inner) => securityHandle({ event: inner, resolve }) });
+
+// Unexpected faults get a reference that appears both on the error page and in the log line, so a user's
+// report can be matched to the stack trace. The page itself never shows the exception text.
+export const handleError: HandleServerError = ({ error, event, status, message }) => {
+	if (!isReportableStatus(status)) return { message };
+	const errorId = newErrorId();
+	console.error(unexpectedErrorLogLine({
+		errorId,
+		status,
+		method: event.request.method,
+		path: event.url.pathname,
+		routeId: event.route.id,
+		error,
+	}));
+	// `message` also fills src/error.html, the static fallback that has no access to `errorId`.
+	return { message: `${message} · ref ${errorId}`, errorId };
+};
