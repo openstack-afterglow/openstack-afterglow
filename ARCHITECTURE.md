@@ -2517,9 +2517,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "a485dc14071d9bfe22d52970eac6cc94c12e9731037feca309b6ee18193f42c3",
-  "reviewed_at": "2026-12-15T17:40:12Z",
-  "summary": "HTTP error pages: shared HttpErrorState, console error boundaries, server/client handleError reference codes, static error.html fallback"
+  "source_sha256": "7435649fa6742aac8b57c540ffdaa92878501fc2f7ce6cd903b6489e36f8c834",
+  "reviewed_at": "2026-12-15T18:02:03Z",
+  "summary": "Afterglow 1.53.1 release metadata (status-specific error pages)"
 }
 ```
 <!-- architecture-review:end -->

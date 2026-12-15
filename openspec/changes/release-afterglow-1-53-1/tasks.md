@@ -1,0 +1,3 @@
+- [x] Version 1.53.1 metadata and CHANGELOG.
+- [ ] Exact-SHA CI, tag `1.53.1`, GitHub Release, image digests.
+- [ ] Production rollout on DMS Lab Kolla controllers and user-path verification.
