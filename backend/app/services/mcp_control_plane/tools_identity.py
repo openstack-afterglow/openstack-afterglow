@@ -27,7 +27,7 @@ from app.services.mcp_control_plane.registry_types import (
 from app.services.mcp_control_plane.sdk import check_mutation_dispatch, run_sdk
 
 _MANAGEMENT_ROLES = frozenset({"project_owner", "project_admin"})
-_KeystoneName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\p{Cc}]+$")]
+_KeystoneName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f-\x9f]+$")]
 
 
 class IdentityListArguments(McpDomainArguments):

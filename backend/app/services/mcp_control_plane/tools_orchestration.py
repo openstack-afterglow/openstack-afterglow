@@ -16,7 +16,7 @@ from uuid import UUID
 import yaml
 from keystoneauth1 import exceptions as keystone_errors
 from openstack import exceptions as sdk_errors
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from requests.exceptions import RequestException
 
 from app.services.mcp_control_plane.connection import McpConsumerConnectionError
@@ -47,6 +47,13 @@ _ParameterValue = str | int | Annotated[float, Field(allow_inf_nan=False)] | boo
 _OutputValue = str | int | float | bool | None
 
 
+class _Parameter(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    name: _ParameterName
+    value: _ParameterValue
+
+
 class _ListArguments(McpDomainArguments):
     limit: int = Field(default=50, ge=1, le=_LIMIT)
 
@@ -69,8 +76,20 @@ class _CreateArguments(McpDomainArguments):
         repr=False,
         description="Inline Heat YAML without aliases (up to 64 KiB).",
     )
-    parameters: dict[_ParameterName, _ParameterValue] = Field(default_factory=dict, max_length=50, repr=False)
+    # A list of closed items, not a map: MCP clients (Lumen) require every object schema to be closed.
+    parameters: list[_Parameter] = Field(default_factory=list, max_length=50, repr=False)
     timeout_minutes: int = Field(default=60, ge=1, le=240)
+
+    @field_validator("parameters")
+    @classmethod
+    def _unique_parameter_names(cls, value: list[_Parameter]) -> list[_Parameter]:
+        if len({item.name for item in value}) != len(value):
+            raise ValueError("Heat parameter names must be unique")
+        return value
+
+    @property
+    def parameter_map(self) -> dict[str, str | int | float | bool]:
+        return {item.name: item.value for item in self.parameters}
 
 
 class _StackSummary(McpDomainOutput):
@@ -416,7 +435,7 @@ def _preview_create(heat: Any, project_id: str, arguments: _CreateArguments) -> 
                 "project_id": project_id,
                 "name": arguments.name,
                 "template": template,
-                "parameters": arguments.parameters,
+                "parameters": arguments.parameter_map,
                 "timeout_minutes": arguments.timeout_minutes,
             },
         ),
@@ -432,7 +451,7 @@ def _create_stack(heat: Any, project_id: str, arguments: _CreateArguments) -> _C
         json={
             "stack_name": arguments.name,
             "template": template,
-            "parameters": arguments.parameters,
+            "parameters": arguments.parameter_map,
             "timeout_mins": arguments.timeout_minutes,
         },
         log=False,
@@ -442,7 +461,7 @@ def _create_stack(heat: Any, project_id: str, arguments: _CreateArguments) -> _C
     _, summary = _get_owned(heat, project_id, _stack_id(created.get("id")))
     if summary.name != arguments.name:
         raise ValueError("Heat stack identity cannot be proven")
-    return _CreatedStack(**summary.model_dump(), parameter_names=sorted(arguments.parameters))
+    return _CreatedStack(**summary.model_dump(), parameter_names=sorted(arguments.parameter_map))
 
 
 def _preview_delete(heat: Any, project_id: str, arguments: _StackArguments) -> McpMutationPreview:

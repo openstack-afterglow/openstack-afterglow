@@ -104,7 +104,7 @@ def cloud(monkeypatch):
 
 def _args(tool, **overrides):
     values = (
-        {"name": _NAME, "template": _TEMPLATE, "parameters": {"dbPassword": _PRIVATE}}
+        {"name": _NAME, "template": _TEMPLATE, "parameters": [{"name": "dbPassword", "value": _PRIVATE}]}
         if tool == "create"
         else {}
         if tool == "list"
@@ -226,14 +226,27 @@ async def test_stack_detail_rejects_missing_or_contradictory_identity(cloud, pat
 async def test_create_preview_binds_mutation_and_dispatch_redacts(cloud):
     context, heat = cloud
     entry = _TOOLS["create"]
-    args = _args("create", timeout_minutes=12, parameters={"dbPassword": _PRIVATE, "replicas": 3, "enabled": True})
+    args = _args(
+        "create",
+        timeout_minutes=12,
+        parameters=[
+            {"name": "dbPassword", "value": _PRIVATE},
+            {"name": "replicas", "value": 3},
+            {"name": "enabled", "value": True},
+        ],
+    )
     preview = await entry.preview_builder(context, args)
     assert preview.fingerprint == (await entry.preview_builder(context, args)).fingerprint
     assert (
         preview.fingerprint
         != (
             await entry.preview_builder(
-                context, _args("create", parameters=args.parameters | {"dbPassword": "different"}, timeout_minutes=12)
+                context,
+                _args(
+                    "create",
+                    parameters=[{"name": "dbPassword", "value": "different"}, *args.model_dump()["parameters"][1:]],
+                    timeout_minutes=12,
+                ),
             )
         ).fingerprint
     )
@@ -246,7 +259,7 @@ async def test_create_preview_binds_mutation_and_dispatch_redacts(cloud):
             {
                 "stack_name": _NAME,
                 "template": {"heat_template_version": "2018-08-31", "resources": {}},
-                "parameters": args.parameters,
+                "parameters": args.parameter_map,
                 "timeout_mins": 12,
             },
         )
@@ -313,9 +326,10 @@ async def test_preview_and_create_reject_unsafe_templates_without_dispatch(cloud
         ("event_list", {"limit": 0}),
         ("create", {"name": "not\na-stack"}),
         ("create", {"timeout_minutes": 241}),
-        ("create", {"parameters": {str(i): i for i in range(51)}}),
-        ("create", {"parameters": {"test": [1]}}),
-        ("create", {"parameters": {"test": float("inf")}}),
+        ("create", {"parameters": [{"name": str(i), "value": i} for i in range(51)]}),
+        ("create", {"parameters": [{"name": "a", "value": 1}, {"name": "a", "value": 2}]}),
+        ("create", {"parameters": [{"name": "test", "value": [1]}]}),
+        ("create", {"parameters": [{"name": "test", "value": float("inf")}]}),
     ],
 )
 async def test_rejects_invalid_domain_arguments(tool, override):

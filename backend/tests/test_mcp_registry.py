@@ -450,3 +450,26 @@ async def test_registry_enforces_timeouts_for_handlers_and_mutation_previews():
     stalled_preview_entry = replace(_mutation_entry(), preview_builder=stalled_preview, timeout_seconds=0.001)
     with pytest.raises(ValueError, match="preview timed out"):
         await build_mutation_preview(context, entry=stalled_preview_entry, arguments=arguments)
+
+
+def test_every_tool_input_schema_closes_every_object():
+    """Lumen rejects a tool whose input schema has an open object (a dynamic map), which fails its whole catalogue."""
+    from app.services.mcp_control_plane.registry import registry_entries
+
+    def open_objects(node, path=""):
+        if isinstance(node, dict):
+            if node.get("type") == "object" and path and node.get("additionalProperties") is not False:
+                yield path
+            for key, child in node.items():
+                yield from open_objects(child, f"{path}/{key}")
+        elif isinstance(node, list):
+            for index, child in enumerate(node):
+                yield from open_objects(child, f"{path}[{index}]")
+
+    from jsonschema import Draft202012Validator
+
+    offenders = {entry.name: list(open_objects(entry.mcp_input_schema())) for entry in registry_entries()}
+    assert {name: paths for name, paths in offenders.items() if paths} == {}
+    # Lumen checks each schema as Draft 2020-12 with Python regexes (no \p{...} classes).
+    for entry in registry_entries():
+        Draft202012Validator.check_schema(entry.mcp_input_schema())

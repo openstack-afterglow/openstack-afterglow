@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.54.2] - 2026-12-16 (UTC)
+
+### Fixed
+
+- 1.54.0에서 추가한 MCP 도구 중 Heat 스택 생성(`parameters`가 열린 객체)과 Octavia 생성 5종(이름 패턴에 Python 정규식이 지원하지 않는 `\p{Cc}` 사용)의 입력 스키마를 Lumen이 거부해, Afterglow MCP를 켠 사용자의 채팅에서 `list_available_tools` 전체가 실패했습니다. Heat 파라미터는 `[{"name", "value"}]` 목록으로 바꾸고, 이름 패턴은 제어 문자 범위로 바꿨습니다. 모든 도구 스키마가 닫힌 객체이고 Draft 2020-12로 유효한지 확인하는 테스트를 추가했습니다. / Heat `stack_create` (open `parameters` map) and five Octavia create schemas (`\p{Cc}` patterns) were rejected by Lumen, failing the whole tool catalogue for users with Afterglow MCP enabled; parameters are now a closed `[{name, value}]` list, patterns use explicit control ranges, and a registry test checks every schema is closed and valid Draft 2020-12.
+
 ## [1.54.1] - 2026-12-16 (UTC)
 
 ### Fixed

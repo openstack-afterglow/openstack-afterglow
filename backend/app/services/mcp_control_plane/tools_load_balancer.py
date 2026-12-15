@@ -29,7 +29,7 @@ from app.services.mcp_control_plane.sdk import check_mutation_dispatch, run_sdk
 
 _MAX_LIST = 100
 _Id = Annotated[UUID, Field(strict=False)]
-_Name = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\p{Cc}]+$")]
+_Name = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\x00-\x1f\x7f-\x9f]+$")]
 _Port = Annotated[int, Field(ge=1, le=65535)]
 _Protocol = Literal["HTTP", "HTTPS", "TCP", "UDP"]
 _Status = Annotated[str, Field(max_length=32, pattern=r"^[A-Z_]+$")]
@@ -107,7 +107,7 @@ class HealthMonitorCreateArguments(PoolArguments):
     delay: int = Field(default=5, ge=1, le=2147483647)
     timeout: int = Field(default=5, ge=1, le=2147483647)
     max_retries: int = Field(default=3, ge=1, le=10)
-    url_path: str | None = Field(default=None, max_length=255, pattern=r"^/[^\s\p{Cc}?#\\]*$")
+    url_path: str | None = Field(default=None, max_length=255, pattern=r"^/[^\s\x00-\x1f\x7f-\x9f?#\\]*$")
 
     @model_validator(mode="after")
     def validate_monitor(self):
