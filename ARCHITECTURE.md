@@ -2516,9 +2516,15 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
+<<<<<<< HEAD
   "source_sha256": "e6cb50eab5f65e83ca51f53c422962a36314e0b61d9a64ebf8c7fed9694d193c",
   "reviewed_at": "2026-12-15T16:11:48Z",
   "summary": "capacity 운영자 세션: 비밀번호 로그인 대신 공유 서비스 토큰"
+=======
+  "source_sha256": "efe389193a875319f603e9cd981d6c18663eb67c080eb984932400f17f2062db",
+  "reviewed_at": "2026-12-15T16:14:59Z",
+  "summary": "archive 1.52.0 openspec"
+>>>>>>> origin/dev
 }
 ```
 <!-- architecture-review:end -->
