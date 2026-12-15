@@ -412,7 +412,30 @@ const translations: Readonly<Record<string, string>> = {
 	'Share 네트워크 베타 기능 활성화 시 사용': '启用 Share 网络 Beta 功能后可用',
 	'Afterglow 파일 스토리지 API 문서': 'Afterglow 文件存储 API 文档',
 	'현재 파일 스토리지 생성·접근 API 근거': '当前文件存储创建与访问 API 依据',
-	'Manila 사용자 문서': 'Manila 用户文档'
+	'Manila 사용자 문서': 'Manila 用户文档',
+	'8. GPU 드라이버·모니터링 설치와 업데이트': '8. 安装和更新 GPU 驱动及监控组件',
+	'Afterglow로 만드는 Linux GPU VM은 일반 생성, GPU 예약·상주 인스턴스, 관리자 생성, MCP 생성 모두 첫 부팅 때 cloud-init이 GPU 설치기를 실행합니다. 설치기는 NVIDIA 드라이버와 DCGM exporter를 설치하고 Afterglow 성능 모니터링에 VM을 등록합니다. 드라이버를 새로 설치하면 VM이 한 번 재부팅된 뒤 설치가 이어지며, 기록은 /var/log/afterglow-gpu-install.log에 남습니다.': '通过 Afterglow 创建的 Linux GPU VM，无论是常规创建、GPU 预约或常驻实例、管理员创建，还是通过 MCP 创建，首次启动时都会由 cloud-init 运行 GPU 安装程序。安装程序会安装 NVIDIA 驱动和 DCGM exporter，并将 VM 注册到 Afterglow 性能监控。首次安装驱动时，VM 会重启一次，然后继续安装。日志保存在 /var/log/afterglow-gpu-install.log。',
+	'Afterglow는 GPU VM에 node_exporter(TCP 9100)와 dcgm_exporter(TCP 9400) 보안 그룹을 붙이고 모니터링 수집 대역에서 오는 접속만 허용합니다. 보안 그룹이 빠진 GPU VM에는 Afterglow가 주기적으로 다시 붙입니다.': 'Afterglow 会为 GPU VM 关联 node_exporter（TCP 9100）和 dcgm_exporter（TCP 9400）安全组，仅允许来自监控采集网段的连接。Afterglow 会定期检查，并为缺少安全组的 GPU VM 重新关联相应安全组。',
+	'지원 OS는 Ubuntu 22.04·24.04(amd64·arm64)입니다. 자동 설치가 실패했거나, 비GPU 사양에서 GPU 사양으로 리사이즈했거나, 이 기능 전에 만든 VM은 아래 명령으로 직접 설치합니다. Windows는 지원하지 않습니다.': '支持的操作系统为 Ubuntu 22.04·24.04（amd64·arm64）。如果自动安装失败、VM 从无 GPU 的 Flavor 调整为带 GPU 的 Flavor，或 VM 在推出此功能前创建，请用下方命令手动安装。不支持 Windows。',
+	'설치기 받기와 처음 설치': '下载安装程序并首次安装',
+	'VM에 SSH로 접속해 설치기를 파일로 저장한 뒤 root 권한으로 실행합니다. 재부팅 후 설치를 이어 가려면 파이프 실행이 아닌 파일 실행이어야 합니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.': '通过 SSH 连接 VM，将安装程序保存为文件，再以 root 权限运行。要在重启后继续安装，必须运行保存的文件，不能通过管道执行。首次安装驱动会自动重启 VM，请先保存手头的工作。',
+	'설치가 끝나면 VM에 afterglow-gpu 명령이 생깁니다. 이후 상태 확인·업데이트·재설치는 이 명령으로 합니다.': '安装完成后，VM 上即可使用 afterglow-gpu 命令。此后可用该命令查看状态、更新或重新安装。',
+	'GPU 드라이버와 DCGM exporter 설치': '安装 GPU 驱动和 DCGM exporter',
+	'상태와 업데이트 확인': '检查状态和更新',
+	'afterglow-gpu status는 아무것도 바꾸지 않고 로드된 드라이버, Ubuntu 권장 드라이버, DCGM 실행 여부, 기억한 Afterglow 주소를 보여 줍니다. 종료 코드 0은 최신, 10은 업데이트 가능, 11은 동작하는 드라이버 없음입니다.': 'afterglow-gpu status 不会更改任何内容，只显示已加载的驱动、Ubuntu 推荐的驱动、DCGM 的运行状态以及已保存的 Afterglow 地址。退出码 0 表示已是最新版本，10 表示有可用更新，11 表示没有正常工作的驱动。',
+	'읽기 전용 상태 확인과 설치 기록': '以只读方式查看状态和安装日志',
+	'업데이트': '更新',
+	'afterglow-gpu update는 Afterglow에서 최신 설치기를 받아 교체한 뒤, Ubuntu 권장 드라이버가 더 새로우면 드라이버를 올리고 DCGM을 최신 버전으로 올려 재시작한 다음 다시 등록합니다. 이미 더 새로운 드라이버를 쓰고 있으면 낮추지 않습니다.': 'afterglow-gpu update 从 Afterglow 下载最新安装程序并替换旧版本。如果 Ubuntu 推荐的驱动更新，就升级驱动。随后将 DCGM 升级到最新版本、重启 DCGM，再重新注册 VM。已安装的驱动如果更新，则不会降级。',
+	'--reboot를 붙이면 드라이버를 바꾼 뒤 자동으로 재부팅하고 설치를 이어 갑니다. 붙이지 않으면 재부팅이 필요할 때 종료 코드 2로 멈추므로, 재부팅한 뒤 같은 명령을 다시 실행하세요.': '加上 --reboot 后，更换驱动时 VM 会自动重启并继续安装。不加此选项时，如需重启，命令将以退出码 2 停止。请重启后再次运行同一命令。',
+	'설치기·드라이버·DCGM 업데이트': '更新安装程序、驱动和 DCGM',
+	'재설치와 다시 등록': '重新安装和注册',
+	'reinstall은 설치된 드라이버 패키지와 DCGM 패키지를 다시 설치하고, reinstall-monitoring은 드라이버를 그대로 두고 DCGM만 다시 설치합니다. 드라이버 재설치는 실행 중인 GPU 작업을 중단시킬 수 있습니다. 특정 드라이버 계열이 필요하면 --driver-version 580처럼 지정합니다.': 'reinstall 会重新安装已安装的驱动包和 DCGM 包，reinstall-monitoring 则只重新安装 DCGM，不改动驱动。重新安装驱动可能会中断正在运行的 GPU 任务。如需指定驱动系列，可使用 --driver-version 580。',
+	'register는 exporter가 정상인데 성능 모니터링이 비어 있을 때 Afterglow에 다시 등록합니다. 전체 명령과 옵션은 afterglow-gpu help로 확인합니다.': '如果 exporter 运行正常，但性能监控没有数据，请用 register 重新注册到 Afterglow。运行 afterglow-gpu help 可查看所有命令和选项。',
+	'재설치·DCGM만 재설치·다시 등록': '重新安装、仅重新安装 DCGM、重新注册',
+	'GPU 메트릭이 계속 비어 있을 때': 'GPU 指标仍未显示时',
+	'afterglow-gpu status에서 DCGM이 running인데 성능 모니터링이 비어 있으면 인스턴스의 dcgm_exporter 보안 그룹과 게스트 방화벽의 TCP 9400을 확인한 뒤 sudo afterglow-gpu register를 실행하세요. 등록 실패 메시지의 HTTP 코드를 관리자에게 전달합니다.': '如果 afterglow-gpu status 显示 DCGM 为 running，但性能监控没有数据，请检查实例的 dcgm_exporter 安全组以及来宾系统防火墙是否允许 TCP 9400，然后运行 sudo afterglow-gpu register。若注册失败，请将报错中的 HTTP 状态码告知管理员。',
+	'NVIDIA 드라이버': 'NVIDIA 驱动',
+	'DCGM': 'DCGM'
 };
 
 export default translations;

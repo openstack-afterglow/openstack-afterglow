@@ -502,7 +502,17 @@ async def admin_create_instance_async(
                 userdata = cloudinit.compose_userdata(userdata, req.userdata, req.github_username)
 
             yield send_progress(ProgressStep.SERVER_CREATING, 65, "Nova 서버 생성 중...")
-            _sse_effective_sgs: list[str] | None = list(req.security_groups) if req.security_groups else None
+            # Same monitoring security groups as the project create path (dcgm_exporter for GPU flavors).
+            _sse_effective_sgs: list[str] | None = (
+                await instance_orch.compute_effective_security_groups(
+                    conn,
+                    settings,
+                    req.project_id,
+                    gpu_available,
+                    list(req.security_groups or []),
+                )
+                or None
+            )
 
             meta = github_ssh_metadata(req.github_username)
             meta.update(usage_metadata)

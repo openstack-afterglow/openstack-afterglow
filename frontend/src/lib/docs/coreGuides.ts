@@ -10,7 +10,7 @@ export const coreGuides: DocGuide[] = [
 		title: 'Nova 인스턴스 생성부터 접속·정리까지',
 		summary: '부팅 소스와 플레이버를 선택하고 네트워크·SSH 접근을 준비한 뒤, VM 상태와 실제 게스트 준비 상태를 구분해 확인합니다.',
 		category: 'openstack',
-		keywords: ['Nova', '인스턴스', 'VM', '플레이버', 'SSH', 'cloud-init', '부팅 볼륨'],
+		keywords: ['Nova', '인스턴스', 'VM', '플레이버', 'SSH', 'cloud-init', '부팅 볼륨', 'GPU', 'NVIDIA 드라이버', 'DCGM'],
 		prerequisites: [
 			'작업할 프로젝트를 선택하고 인스턴스 생성·변경 권한과 instances/vCPU/RAM 쿼터를 확인합니다.',
 			'부팅할 Glance 이미지 또는 available 상태의 bootable Cinder 볼륨, 선택 가능한 플레이버를 준비합니다.',
@@ -122,6 +122,59 @@ export const coreGuides: DocGuide[] = [
 					{ title: '삭제 범위 확인', text: ['필요한 데이터를 별도 백업하고 애플리케이션을 종료합니다. 삭제 확인창의 자동 삭제 볼륨과 유지(분리만) 볼륨 목록을 UUID까지 대조합니다. 라이브러리 VM의 Upper 볼륨과 dynamic 파일 스토리지 삭제 안내를 특히 확인합니다.'] },
 					{ title: '인스턴스 삭제 후 잔여 자원 확인', text: ['자신이 정리할 인스턴스만 삭제하고 목록에서 사라지는지 확인합니다. 관련 FIP·볼륨·공유의 정리는 일부 실패할 수 있으므로 각각의 화면에서 남은 자원을 확인합니다. 보존 볼륨이나 다른 VM과 공유하는 네트워크·보안 그룹을 함께 삭제하지 않습니다.'] },
 				],
+			},
+			{
+				id: 'gpu-monitoring',
+				title: '8. GPU 드라이버·모니터링 설치와 업데이트',
+				paragraphs: [
+					'Afterglow로 만드는 Linux GPU VM은 일반 생성, GPU 예약·상주 인스턴스, 관리자 생성, MCP 생성 모두 첫 부팅 때 cloud-init이 GPU 설치기를 실행합니다. 설치기는 NVIDIA 드라이버와 DCGM exporter를 설치하고 Afterglow 성능 모니터링에 VM을 등록합니다. 드라이버를 새로 설치하면 VM이 한 번 재부팅된 뒤 설치가 이어지며, 기록은 /var/log/afterglow-gpu-install.log에 남습니다.',
+					'Afterglow는 GPU VM에 node_exporter(TCP 9100)와 dcgm_exporter(TCP 9400) 보안 그룹을 붙이고 모니터링 수집 대역에서 오는 접속만 허용합니다. 보안 그룹이 빠진 GPU VM에는 Afterglow가 주기적으로 다시 붙입니다.',
+					'지원 OS는 Ubuntu 22.04·24.04(amd64·arm64)입니다. 자동 설치가 실패했거나, 비GPU 사양에서 GPU 사양으로 리사이즈했거나, 이 기능 전에 만든 VM은 아래 명령으로 직접 설치합니다. Windows는 지원하지 않습니다.',
+				],
+				steps: [
+					{
+						title: '설치기 받기와 처음 설치',
+						text: [
+							'VM에 SSH로 접속해 설치기를 파일로 저장한 뒤 root 권한으로 실행합니다. 재부팅 후 설치를 이어 가려면 파이프 실행이 아닌 파일 실행이어야 합니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.',
+							'설치가 끝나면 VM에 afterglow-gpu 명령이 생깁니다. 이후 상태 확인·업데이트·재설치는 이 명령으로 합니다.',
+						],
+						command: {
+							label: 'GPU 드라이버와 DCGM exporter 설치',
+							code: 'curl -fsSL -o install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh\nsudo bash install-gpu-monitoring.sh --unattended --reboot --migrate-dcgm --afterglow-url https://cloud.dmslab.re.kr',
+						},
+					},
+					{
+						title: '상태와 업데이트 확인',
+						text: [
+							'afterglow-gpu status는 아무것도 바꾸지 않고 로드된 드라이버, Ubuntu 권장 드라이버, DCGM 실행 여부, 기억한 Afterglow 주소를 보여 줍니다. 종료 코드 0은 최신, 10은 업데이트 가능, 11은 동작하는 드라이버 없음입니다.',
+						],
+						command: { label: '읽기 전용 상태 확인과 설치 기록', code: 'afterglow-gpu status\nsudo tail -n 50 /var/log/afterglow-gpu-install.log' },
+					},
+					{
+						title: '업데이트',
+						text: [
+							'afterglow-gpu update는 Afterglow에서 최신 설치기를 받아 교체한 뒤, Ubuntu 권장 드라이버가 더 새로우면 드라이버를 올리고 DCGM을 최신 버전으로 올려 재시작한 다음 다시 등록합니다. 이미 더 새로운 드라이버를 쓰고 있으면 낮추지 않습니다.',
+							'--reboot를 붙이면 드라이버를 바꾼 뒤 자동으로 재부팅하고 설치를 이어 갑니다. 붙이지 않으면 재부팅이 필요할 때 종료 코드 2로 멈추므로, 재부팅한 뒤 같은 명령을 다시 실행하세요.',
+						],
+						command: { label: '설치기·드라이버·DCGM 업데이트', code: 'sudo afterglow-gpu update --yes --reboot' },
+					},
+					{
+						title: '재설치와 다시 등록',
+						text: [
+							'reinstall은 설치된 드라이버 패키지와 DCGM 패키지를 다시 설치하고, reinstall-monitoring은 드라이버를 그대로 두고 DCGM만 다시 설치합니다. 드라이버 재설치는 실행 중인 GPU 작업을 중단시킬 수 있습니다. 특정 드라이버 계열이 필요하면 --driver-version 580처럼 지정합니다.',
+							'register는 exporter가 정상인데 성능 모니터링이 비어 있을 때 Afterglow에 다시 등록합니다. 전체 명령과 옵션은 afterglow-gpu help로 확인합니다.',
+						],
+						command: {
+							label: '재설치·DCGM만 재설치·다시 등록',
+							code: 'sudo afterglow-gpu reinstall --yes --reboot\nsudo afterglow-gpu reinstall-monitoring --yes\nsudo afterglow-gpu register',
+						},
+					},
+				],
+				callout: {
+					tone: 'warning',
+					title: 'GPU 메트릭이 계속 비어 있을 때',
+					text: 'afterglow-gpu status에서 DCGM이 running인데 성능 모니터링이 비어 있으면 인스턴스의 dcgm_exporter 보안 그룹과 게스트 방화벽의 TCP 9400을 확인한 뒤 sudo afterglow-gpu register를 실행하세요. 등록 실패 메시지의 HTTP 코드를 관리자에게 전달합니다.',
+				},
 			},
 		],
 		related: ['neutron', 'cinder', 'manila'],

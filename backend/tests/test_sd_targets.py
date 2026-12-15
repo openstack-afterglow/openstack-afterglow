@@ -179,6 +179,34 @@ async def test_collect_targets_uses_config_ports():
     assert {group["labels"]["instance_id"] for group in result} == {"vm-uuid"}
 
 
+def test_collect_targets_scrapes_dcgm_on_a_gpu_flavor_without_the_name_prefix():
+    """A GPU flavor is recognized by its extra_specs, so a custom flavor name still gets a DCGM target."""
+    fake_settings = MagicMock(node_exporter_port=9100, dcgm_exporter_port=9400, gpu_flavor_prefix="gpu.")
+    servers = []
+    for server_id, flavor in (
+        ("gpu-vm", {"original_name": "a100.custom", "extra_specs": {"pci_passthrough:alias": "a100:1"}}),
+        ("cpu-vm", {"original_name": "m1.large", "extra_specs": {"hw:cpu_policy": "dedicated"}}),
+    ):
+        server = MagicMock(id=server_id, project_id="p", flavor=flavor)
+        server.name = server_id
+        server.addresses = {"net": [{"OS-EXT-IPS:type": "fixed", "addr": "10.0.0.1"}]}
+        servers.append(server)
+    fake_conn = MagicMock()
+    fake_conn.compute.servers.return_value = servers
+
+    with (
+        patch("app.api.common.sd_targets.get_settings", return_value=fake_settings),
+        patch("app.api.common.sd_targets._build_admin_conn", return_value=fake_conn),
+    ):
+        from app.api.common.sd_targets import _collect_targets
+
+        result = _collect_targets()
+
+    dcgm = [group["labels"]["instance_id"] for group in result if group["labels"]["job"] == "dcgm_exporter"]
+    assert dcgm == ["gpu-vm"]
+    assert {group["labels"]["gpu_flavor"] for group in result if group["labels"]["instance_id"] == "gpu-vm"} == {"true"}
+
+
 _VM_ID = "11111111-2222-3333-4444-555555555555"
 _REGISTRATION_ENDPOINT = "/api/v1/sd/dcgm/register"
 _DCGM_BODY = 'DCGM_FI_DEV_GPU_UTIL{gpu="0"} 3\n'

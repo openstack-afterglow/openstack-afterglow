@@ -414,7 +414,30 @@ const translations: Record<string, string> = {
 	"Share 네트워크 베타 기능 활성화 시 사용": "Tersedia apabila ciri Beta Rangkaian perkongsian diaktifkan",
 	"Afterglow 파일 스토리지 API 문서": "Dokumentasi API storan fail Afterglow",
 	"현재 파일 스토리지 생성·접근 API 근거": "Rujukan API penciptaan dan akses storan fail semasa",
-	"Manila 사용자 문서": "Dokumentasi pengguna Manila"
+	"Manila 사용자 문서": "Dokumentasi pengguna Manila",
+	"8. GPU 드라이버·모니터링 설치와 업데이트": "8. Memasang dan mengemas kini pemacu GPU dan pemantauan",
+	"Afterglow로 만드는 Linux GPU VM은 일반 생성, GPU 예약·상주 인스턴스, 관리자 생성, MCP 생성 모두 첫 부팅 때 cloud-init이 GPU 설치기를 실행합니다. 설치기는 NVIDIA 드라이버와 DCGM exporter를 설치하고 Afterglow 성능 모니터링에 VM을 등록합니다. 드라이버를 새로 설치하면 VM이 한 번 재부팅된 뒤 설치가 이어지며, 기록은 /var/log/afterglow-gpu-install.log에 남습니다.": "Untuk VM Linux dengan GPU yang dicipta melalui Afterglow, cloud-init menjalankan pemasang GPU semasa but pertama. Ini terpakai pada penciptaan biasa, instans GPU yang ditempah atau kekal, serta penciptaan oleh pentadbir atau melalui MCP. Pemasang memasang pemacu NVIDIA dan DCGM exporter, kemudian mendaftarkan VM dengan pemantauan prestasi Afterglow. Apabila pemacu dipasang buat kali pertama, VM dibut semula sekali sebelum pemasangan diteruskan. Log disimpan di /var/log/afterglow-gpu-install.log.",
+	"Afterglow는 GPU VM에 node_exporter(TCP 9100)와 dcgm_exporter(TCP 9400) 보안 그룹을 붙이고 모니터링 수집 대역에서 오는 접속만 허용합니다. 보안 그룹이 빠진 GPU VM에는 Afterglow가 주기적으로 다시 붙입니다.": "Afterglow mengaitkan kumpulan keselamatan untuk node_exporter (TCP 9100) dan dcgm_exporter (TCP 9400) dengan VM GPU, dan hanya membenarkan sambungan dari julat rangkaian pengumpulan metrik. Afterglow menyemak secara berkala dan mengaitkan semula kumpulan keselamatan yang tiada pada VM GPU.",
+	"지원 OS는 Ubuntu 22.04·24.04(amd64·arm64)입니다. 자동 설치가 실패했거나, 비GPU 사양에서 GPU 사양으로 리사이즈했거나, 이 기능 전에 만든 VM은 아래 명령으로 직접 설치합니다. Windows는 지원하지 않습니다.": "Sistem pengendalian yang disokong ialah Ubuntu 22.04·24.04 (amd64·arm64). Gunakan arahan di bawah untuk pemasangan manual jika pemasangan automatik gagal, VM ditukar daripada Flavor tanpa GPU kepada Flavor dengan GPU, atau VM dicipta sebelum ciri ini tersedia. Windows tidak disokong.",
+	"설치기 받기와 처음 설치": "Muat turun pemasang dan pasang buat kali pertama",
+	"VM에 SSH로 접속해 설치기를 파일로 저장한 뒤 root 권한으로 실행합니다. 재부팅 후 설치를 이어 가려면 파이프 실행이 아닌 파일 실행이어야 합니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.": "Sambung ke VM melalui SSH, simpan pemasang sebagai fail, kemudian jalankan fail dengan keizinan root. Untuk meneruskan pemasangan selepas but semula, jalankan fail dan jangan salurkan pemasang melalui paip. Pemasangan pemacu kali pertama akan membut semula VM secara automatik, jadi simpan kerja yang sedang dijalankan terlebih dahulu.",
+	"설치가 끝나면 VM에 afterglow-gpu 명령이 생깁니다. 이후 상태 확인·업데이트·재설치는 이 명령으로 합니다.": "Selepas pemasangan selesai, arahan afterglow-gpu tersedia pada VM. Gunakan arahan ini untuk menyemak status, mengemas kini atau memasang semula.",
+	"GPU 드라이버와 DCGM exporter 설치": "Pasang pemacu GPU dan DCGM exporter",
+	"상태와 업데이트 확인": "Semak status dan kemas kini",
+	"afterglow-gpu status는 아무것도 바꾸지 않고 로드된 드라이버, Ubuntu 권장 드라이버, DCGM 실행 여부, 기억한 Afterglow 주소를 보여 줍니다. 종료 코드 0은 최신, 10은 업데이트 가능, 11은 동작하는 드라이버 없음입니다.": "afterglow-gpu status tidak mengubah apa-apa. Arahan ini memaparkan pemacu yang dimuatkan, pemacu yang disyorkan oleh Ubuntu, status DCGM dan alamat Afterglow yang disimpan. Kod keluar 0 bermaksud versi terkini, 10 bermaksud kemas kini tersedia, dan 11 bermaksud tiada pemacu yang berfungsi.",
+	"읽기 전용 상태 확인과 설치 기록": "Semak status dan log pemasangan tanpa membuat perubahan",
+	"업데이트": "Kemas kini",
+	"afterglow-gpu update는 Afterglow에서 최신 설치기를 받아 교체한 뒤, Ubuntu 권장 드라이버가 더 새로우면 드라이버를 올리고 DCGM을 최신 버전으로 올려 재시작한 다음 다시 등록합니다. 이미 더 새로운 드라이버를 쓰고 있으면 낮추지 않습니다.": "afterglow-gpu update memuat turun pemasang terkini daripada Afterglow untuk menggantikan pemasang lama. Pemacu dinaik taraf jika Ubuntu mengesyorkan versi yang lebih baharu. DCGM kemudian dikemas kini kepada versi terkini dan dimulakan semula, sebelum VM didaftarkan semula. Versi pemacu tidak diturunkan jika pemacu sedia ada lebih baharu.",
+	"--reboot를 붙이면 드라이버를 바꾼 뒤 자동으로 재부팅하고 설치를 이어 갑니다. 붙이지 않으면 재부팅이 필요할 때 종료 코드 2로 멈추므로, 재부팅한 뒤 같은 명령을 다시 실행하세요.": "Tambahkan --reboot untuk membut semula VM secara automatik selepas menukar pemacu dan meneruskan pemasangan. Tanpa pilihan ini, arahan berhenti dengan kod keluar 2 apabila but semula diperlukan. But semula VM, kemudian jalankan arahan yang sama sekali lagi.",
+	"설치기·드라이버·DCGM 업데이트": "Kemas kini pemasang, pemacu dan DCGM",
+	"재설치와 다시 등록": "Pasang semula dan daftar semula",
+	"reinstall은 설치된 드라이버 패키지와 DCGM 패키지를 다시 설치하고, reinstall-monitoring은 드라이버를 그대로 두고 DCGM만 다시 설치합니다. 드라이버 재설치는 실행 중인 GPU 작업을 중단시킬 수 있습니다. 특정 드라이버 계열이 필요하면 --driver-version 580처럼 지정합니다.": "reinstall memasang semula pakej pemacu dan DCGM yang telah dipasang. reinstall-monitoring memasang semula DCGM sahaja tanpa mengubah pemacu. Memasang semula pemacu boleh mengganggu tugas GPU yang sedang berjalan. Jika anda memerlukan siri pemacu tertentu, nyatakannya dengan pilihan seperti --driver-version 580.",
+	"register는 exporter가 정상인데 성능 모니터링이 비어 있을 때 Afterglow에 다시 등록합니다. 전체 명령과 옵션은 afterglow-gpu help로 확인합니다.": "Gunakan register untuk mendaftarkan semula VM dengan Afterglow jika exporter berfungsi tetapi pemantauan prestasi tidak memaparkan data. Jalankan afterglow-gpu help untuk melihat semua arahan dan pilihan.",
+	"재설치·DCGM만 재설치·다시 등록": "Pasang semula, pasang semula DCGM sahaja, atau daftar semula",
+	"GPU 메트릭이 계속 비어 있을 때": "Jika metrik GPU masih tidak dipaparkan",
+	"afterglow-gpu status에서 DCGM이 running인데 성능 모니터링이 비어 있으면 인스턴스의 dcgm_exporter 보안 그룹과 게스트 방화벽의 TCP 9400을 확인한 뒤 sudo afterglow-gpu register를 실행하세요. 등록 실패 메시지의 HTTP 코드를 관리자에게 전달합니다.": "Jika afterglow-gpu status menunjukkan DCGM berstatus running tetapi pemantauan prestasi tidak memaparkan data, semak kumpulan keselamatan dcgm_exporter pada instans dan pastikan tembok api sistem tetamu membenarkan TCP 9400. Kemudian jalankan sudo afterglow-gpu register. Jika pendaftaran gagal, berikan kod HTTP dalam mesej ralat kepada pentadbir.",
+	"NVIDIA 드라이버": "Pemacu NVIDIA",
+	"DCGM": "DCGM"
 };
 
 export default translations;

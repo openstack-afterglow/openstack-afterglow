@@ -1171,3 +1171,85 @@ async def test_vm_create_native_sdk_serializes_explicit_selections_only_after_gr
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("os_type", [None, "windows"])
+async def test_vm_create_gpu_flavor_gets_installer_and_exporter_groups_by_id(create_cloud, monkeypatch, os_type):
+    """MCP-created GPU servers match the dashboard path: Linux installer user-data plus exporter group IDs."""
+    import base64
+
+    from app import config
+    from app.services import neutron
+
+    conn, arguments, state, image, flavor, *_ = create_cloud
+    flavor["extra_specs"] = {"resources:VGPU": "1"}
+    if os_type:
+        image["properties"] = {"os_type": os_type}
+    settings = SimpleNamespace(
+        monitoring_auto_sg_enabled=True,
+        monitoring_scrape_cidr="10.0.0.0/24",
+        node_exporter_sg_name="node_exporter",
+        dcgm_exporter_sg_name="dcgm_exporter",
+        ceph_monitors="",
+        frontend_base_url="https://cloud.example.com",
+    )
+    monkeypatch.setattr(config, "get_settings", lambda: settings)
+    ensured = []
+    monkeypatch.setattr(
+        neutron,
+        "ensure_gpu_monitoring_sg_ids",
+        lambda _conn, project_id, _settings: ensured.append(project_id) or ["node-sg-id", "dcgm-sg-id"],
+    )
+    schedule = {"expires_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(), "reason": "training"}
+    await request_project_server_create(conn, **arguments, usage_schedule=schedule)
+
+    body = state["create_bodies"][0]
+    assert ensured == ["project-a"]
+    assert body["security_groups"] == [
+        {"name": _CREATE_GROUP_A},
+        {"name": _CREATE_GROUP_B},
+        {"name": "node-sg-id"},
+        {"name": "dcgm-sg-id"},
+    ]
+    if os_type == "windows":
+        assert "user_data" not in body
+    else:
+        rendered = base64.b64decode(body["user_data"]).decode()
+        assert "/opt/afterglow/install-gpu-monitoring.sh --unattended --reboot" in rendered
+        assert "--afterglow-url https://cloud.example.com" in rendered
+
+
+@pytest.mark.asyncio
+async def test_vm_create_gpu_group_failure_still_creates_with_installer_and_cpu_flavor_is_untouched(
+    create_cloud, monkeypatch
+):
+    from app import config
+    from app.services import neutron
+
+    conn, arguments, state, _, flavor, *_ = create_cloud
+    monkeypatch.setattr(
+        config,
+        "get_settings",
+        lambda: SimpleNamespace(
+            monitoring_auto_sg_enabled=True,
+            monitoring_scrape_cidr="10.0.0.0/24",
+            ceph_monitors="",
+            frontend_base_url="",
+        ),
+    )
+
+    def unavailable(*_args):
+        raise RuntimeError("neutron down")
+
+    monkeypatch.setattr(neutron, "ensure_gpu_monitoring_sg_ids", unavailable)
+    await request_project_server_create(conn, **arguments)
+    assert "user_data" not in state["create_bodies"][0]
+    assert state["create_bodies"][0]["security_groups"] == [{"name": _CREATE_GROUP_A}, {"name": _CREATE_GROUP_B}]
+
+    flavor["extra_specs"] = {"resources:VGPU": "1"}
+    schedule = {"expires_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(), "reason": "training"}
+    await request_project_server_create(conn, **{**arguments, "name": "gpu-vm"}, usage_schedule=schedule)
+    body = state["create_bodies"][1]
+    assert "user_data" in body
+    assert body["security_groups"] == [{"name": _CREATE_GROUP_A}, {"name": _CREATE_GROUP_B}]

@@ -306,6 +306,10 @@ async def test_admin_gpu_only_has_userdata_without_layer_health_or_metadata(admi
         boot_volume_size_gb=50,
         ceph_monitors="",
         instance_health_callback_base_url="https://health.example",
+        monitoring_auto_sg_enabled=True,
+        monitoring_scrape_cidr="10.0.0.0/24",
+        node_exporter_sg_name="node_exporter",
+        dcgm_exporter_sg_name="dcgm_exporter",
     )
 
     with (
@@ -324,6 +328,8 @@ async def test_admin_gpu_only_has_userdata_without_layer_health_or_metadata(admi
         patch("app.api.identity.admin_instances.cinder.rename_volume", return_value=None),
         patch("app.api.identity.admin_instances.nova.create_server", return_value=_make_server()) as mock_create_server,
         patch("app.api.identity.admin_instances.neutron.list_networks", return_value=[]),
+        patch("app.services.neutron.ensure_node_exporter_sg", return_value="node_exporter") as ensure_node,
+        patch("app.services.neutron.ensure_dcgm_exporter_sg", return_value="dcgm_exporter") as ensure_dcgm,
         patch(
             "app.services.instance_health.issue_report_token",
             new_callable=AsyncMock,
@@ -347,3 +353,6 @@ async def test_admin_gpu_only_has_userdata_without_layer_health_or_metadata(admi
     assert create_kwargs["userdata"] is not None
     assert not any(key.startswith("union_") for key in create_kwargs["metadata"])
     assert create_kwargs["metadata"]["afterglow_usage_expires_at"] == expiry
+    # Same exporter access as the project create path, in the target project.
+    assert create_kwargs["security_groups"] == ["default", "node_exporter", "dcgm_exporter"]
+    assert ensure_node.call_args.args[1] == ensure_dcgm.call_args.args[1] == _BASE_PAYLOAD["project_id"]

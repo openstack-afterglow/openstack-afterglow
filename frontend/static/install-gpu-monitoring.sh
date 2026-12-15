@@ -5,10 +5,24 @@ export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 usage() {
   cat <<'EOF'
 Usage: sudo bash install-gpu-monitoring.sh [options]
+       sudo afterglow-gpu COMMAND [options]
        bash install-gpu-monitoring.sh --check
 
 Manage the NVIDIA driver and DCGM monitoring on an Ubuntu 22.04 or 24.04 GPU guest (amd64 or arm64).
 Keep a working NVIDIA driver by default. When a terminal is available, ask before changing it.
+
+Every run as root keeps a copy of this installer at /opt/afterglow/install-gpu-monitoring.sh, links it as
+/usr/local/bin/afterglow-gpu and remembers the Afterglow URL. Afterwards use these commands:
+  afterglow-gpu status               Read-only driver, DCGM and update status (same as --check). No root needed.
+  afterglow-gpu update               Download the newest installer from Afterglow, install a newer Ubuntu-recommended
+                                     driver when there is one (never downgrade), upgrade DCGM to the newest
+                                     packages, restart it and register with Afterglow again.
+  afterglow-gpu reinstall            Reinstall the driver package and the DCGM packages, then register again.
+  afterglow-gpu reinstall-monitoring Reinstall only the DCGM packages and keep the driver.
+  afterglow-gpu register             Report this instance to Afterglow service discovery again.
+  afterglow-gpu self-update          Only replace the installed installer with the newest copy from Afterglow.
+  afterglow-gpu help                 Show this help.
+Commands accept the options below, e.g. sudo afterglow-gpu update --yes --reboot.
 
 Modes:
   --check                  Read-only status: installed driver, newest driver Ubuntu offers, and whether an
@@ -18,6 +32,8 @@ Modes:
 
 Driver:
   --upgrade                Use the Ubuntu-recommended driver instead of keeping the current driver.
+  --update                 Like --upgrade, but keep the current driver unless Ubuntu recommends a newer version,
+                           and also --upgrade-monitoring. Used by "afterglow-gpu update".
   --driver-version BRANCH  Install an exact package branch, e.g. 580, 580-open, or 580-server-open.
   --reinstall-driver       Reinstall the installed driver packages (or the --driver-version branch) and rebuild DKMS.
   --yes, -y                Answer yes to confirmations.
@@ -26,13 +42,18 @@ Driver:
 
 Monitoring:
   --skip-monitoring        Manage the driver only; do not install DCGM.
+  --upgrade-monitoring     Upgrade the DCGM packages to the newest version and restart them, even when they work.
+  --reinstall-monitoring   Reinstall the DCGM packages and restart them, even when they work.
   --migrate-dcgm           Allow replacing conflicting legacy DCGM packages (not the driver).
+  --register-only          Only report this instance to Afterglow; the exporter must already serve metrics.
   --afterglow-url URL      Afterglow origin (e.g. https://cloud.example.com). After the exporter is ready,
-                           report this instance to Afterglow service discovery. Also read from AFTERGLOW_URL.
-                           Without it, registration is skipped. A failed registration never fails the install.
+                           report this instance to Afterglow service discovery. Also read from AFTERGLOW_URL,
+                           then from the URL a previous run remembered. Without it, registration is skipped.
+                           A failed registration never fails the install.
   --help                   Show this help.
 
-Exit 2 after a driver package install if a reboot is required and --reboot was not given. Reboot and rerun.
+Exit 2 after a driver package install if a reboot is required and --reboot was not given. Reboot and run the
+same command again.
 The installer never changes firewall rules.
 EOF
 }
@@ -119,7 +140,8 @@ metrics_ready() {
 }
 
 # Ask Afterglow service discovery to scrape this guest. Afterglow reads the instance IP from Nova and
-# probes the exporter itself, so nothing here is trusted beyond the instance ID. Never fails the install.
+# probes the exporter itself, so nothing here is trusted beyond the instance ID. Returns 1 when the
+# registration was attempted and failed; install paths ignore that, "afterglow-gpu register" reports it.
 register_with_afterglow() {
   local base=$1 meta id attempt response code body
   if [[ -z $base ]]; then
@@ -130,7 +152,7 @@ register_with_afterglow() {
     http://169.254.169.254/openstack/latest/meta_data.json) || meta=
   if [[ ! $meta =~ \"uuid\"[[:space:]]*:[[:space:]]*\"([0-9a-fA-F-]{36})\" ]]; then
     printf 'Warning: not registered with Afterglow: no OpenStack instance ID in the metadata service.\n' >&2
-    return 0
+    return 1
   fi
   id=${BASH_REMATCH[1]}
   for attempt in 1 2 3; do
@@ -149,8 +171,65 @@ register_with_afterglow() {
     esac
   done
   printf 'Warning: NOT registered with Afterglow service discovery (HTTP %s): %s\n' "$code" "$body" >&2
-  printf 'Rerun this installer with --afterglow-url once the exporter port is reachable from Afterglow.\n' >&2
-  return 0
+  printf "Run 'sudo afterglow-gpu register' once the exporter port is reachable from Afterglow.\n" >&2
+  return 1
+}
+
+# ---- Installed command set (afterglow-gpu) ----------------------------------------------------
+
+# Keep this installer at a stable path, link it as afterglow-gpu, and remember the Afterglow URL so the
+# commands work without repeating it. A streamed install (curl | bash) has no file to keep; it downloads
+# one from Afterglow when the URL is known.
+install_command_set() {
+  local source=${BASH_SOURCE[0]:-} staged
+  mkdir -p -- "$gpu_home" "$gpu_bin"
+  if [[ -f $source ]]; then
+    if [[ ! $source -ef $installed_installer ]]; then
+      staged=$(mktemp "$gpu_home/.install-gpu-monitoring.XXXXXXXX")
+      cp -- "$source" "$staged"
+      chmod 0755 "$staged"
+      mv -f -- "$staged" "$installed_installer"
+    fi
+  elif [[ ! -f $installed_installer && -n $afterglow_url ]]; then
+    self_update_installer || true
+  fi
+  if [[ -n $afterglow_url ]]; then
+    printf 'AFTERGLOW_URL=%s\n' "${afterglow_url%/}" > "$gpu_config"
+  fi
+  if [[ -f $installed_installer ]]; then
+    ln -sfn -- "$installed_installer" "$gpu_bin/afterglow-gpu"
+    printf "Installer kept at %s. Later checks and updates: 'afterglow-gpu help'.\n" "$installed_installer"
+  fi
+}
+
+# Replace the kept installer with the newest copy Afterglow serves. Only a Bash script that parses and
+# carries the afterglow-gpu command set replaces it. Returns 1 when nothing could be installed.
+self_update_installer() {
+  local source=${afterglow_url%/}/install-gpu-monitoring.sh download protocols='=https'
+  [[ $afterglow_url != http://* ]] || protocols='=http,https'
+  mkdir -p -- "$gpu_home" "$gpu_bin"
+  download=$(mktemp "$gpu_home/.install-gpu-monitoring.XXXXXXXX")
+  if ! curl --disable --fail --silent --show-error --location --proto "$protocols" --proto-redir "$protocols" \
+      --max-time 60 --output "$download" "$source"; then
+    rm -f -- "$download"
+    printf 'Warning: could not download the installer from %s.\n' "$source" >&2
+    return 1
+  fi
+  if [[ $(head -n 1 "$download") != '#!/usr/bin/env bash' ]] || ! grep -q 'afterglow-gpu self-update' "$download" ||
+     ! "$BASH" -n "$download"; then
+    rm -f -- "$download"
+    printf 'Warning: %s did not return a valid Afterglow GPU installer.\n' "$source" >&2
+    return 1
+  fi
+  if [[ -f $installed_installer ]] && cmp -s -- "$download" "$installed_installer"; then
+    rm -f -- "$download"
+    printf 'Installer is already the newest version from %s.\n' "$source"
+  else
+    chmod 0755 "$download"
+    mv -f -- "$download" "$installed_installer"
+    printf 'Installed the newest installer from %s at %s.\n' "$source" "$installed_installer"
+  fi
+  ln -sfn -- "$installed_installer" "$gpu_bin/afterglow-gpu"
 }
 
 # ---- Status and version checks (read-only) ----------------------------------------------------
@@ -336,6 +415,9 @@ schedule_resume_reboot() {
   local -a resume_args=()
   if (( unattended )); then resume_args+=(--unattended); else resume_args+=(--yes); fi
   if (( upgrade_requested )); then resume_args+=(--upgrade); fi
+  if (( update_mode )); then resume_args+=(--update); fi
+  if (( upgrade_monitoring )); then resume_args+=(--upgrade-monitoring); fi
+  if (( reinstall_monitoring )); then resume_args+=(--reinstall-monitoring); fi
   if [[ -n $forced_branch ]]; then resume_args+=(--driver-version "$forced_branch"); fi
   if (( migrate_dcgm )); then resume_args+=(--migrate-dcgm); fi
   if (( skip_monitoring )); then resume_args+=(--skip-monitoring); fi
@@ -553,11 +635,38 @@ reinstall=0
 reboot=0
 skip_monitoring=0
 driver_changed=0
+update_mode=0
+upgrade_monitoring=0
+reinstall_monitoring=0
+register_only=0
+self_update=0
+self_update_only=0
+gpu_home=${AFTERGLOW_GPU_HOME:-/opt/afterglow}
+gpu_bin=${AFTERGLOW_GPU_BIN_DIR:-/usr/local/bin}
+installed_installer=$gpu_home/install-gpu-monitoring.sh
+gpu_config=$gpu_home/gpu-monitoring.conf
 afterglow_url=${AFTERGLOW_URL-}
+# "afterglow-gpu COMMAND [options]": each command is a fixed option set; options after it still apply.
+if (( $# )) && [[ $1 != -* ]]; then
+  command_name=$1
+  shift
+  case $command_name in
+    status) set -- --check "$@" ;;
+    update) self_update=1; set -- --update --migrate-dcgm "$@" ;;
+    reinstall) set -- --reinstall-driver --reinstall-monitoring --migrate-dcgm "$@" ;;
+    reinstall-monitoring) set -- --reinstall-monitoring --migrate-dcgm "$@" ;;
+    register) set -- --register-only "$@" ;;
+    self-update) self_update=1; self_update_only=1 ;;
+    help) usage; exit 0 ;;
+    *) fail "Unknown command: $command_name (see 'afterglow-gpu help')." ;;
+  esac
+fi
+command_args=("$@")
 while (( $# )); do
   case $1 in
     --help|-h) usage; exit 0 ;;
     --upgrade) upgrade=1; upgrade_requested=1; shift ;;
+    --update) update_mode=1; upgrade=1; upgrade_monitoring=1; shift ;;
     --driver-version)
       (( $# >= 2 )) || fail '--driver-version requires a package branch.'
       [[ $2 =~ ^[0-9]+(-server(-open)?|-open)?$ ]] || fail "Invalid NVIDIA driver package branch: $2"
@@ -573,6 +682,9 @@ while (( $# )); do
     --reinstall-driver) reinstall=1; shift ;;
     --reboot) reboot=1; shift ;;
     --skip-monitoring) skip_monitoring=1; shift ;;
+    --upgrade-monitoring) upgrade_monitoring=1; shift ;;
+    --reinstall-monitoring) reinstall_monitoring=1; shift ;;
+    --register-only) register_only=1; shift ;;
     --afterglow-url)
       (( $# >= 2 )) || fail '--afterglow-url requires an Afterglow origin.'
       [[ $2 =~ ^https?://[^/[:space:]]+/?$ ]] || fail "Invalid Afterglow URL (expected https://host[:port]): $2"
@@ -582,12 +694,26 @@ while (( $# )); do
     *) fail "Unknown option: $1 (see --help)." ;;
   esac
 done
+# The URL a previous run remembered; only a well-formed origin line is read, the file is never sourced.
+if [[ -z $afterglow_url && -f $gpu_config ]]; then
+  while IFS= read -r config_line || [[ -n $config_line ]]; do
+    if [[ $config_line =~ ^AFTERGLOW_URL=(https?://[^/[:space:]]+)/?$ ]]; then
+      afterglow_url=${BASH_REMATCH[1]}
+    fi
+  done < "$gpu_config"
+fi
 [[ -z $afterglow_url || $afterglow_url =~ ^https?://[^/[:space:]]+/?$ ]] ||
   fail "Invalid Afterglow URL (expected https://host[:port]): $afterglow_url"
 
-if (( check )) && (( upgrade || reinstall || tui || unattended || assume_yes || reboot || skip_monitoring || migrate_dcgm )); then
+if (( check )) && (( upgrade || reinstall || tui || unattended || assume_yes || reboot || skip_monitoring || migrate_dcgm ||
+                     upgrade_monitoring || reinstall_monitoring || register_only )); then
   fail '--check changes nothing and cannot be combined with other action options.'
 fi
+if (( register_only )) && (( upgrade || reinstall || tui || skip_monitoring || upgrade_monitoring || reinstall_monitoring )); then
+  fail '--register-only only registers an already working exporter and cannot be combined with install options.'
+fi
+(( !(skip_monitoring && (upgrade_monitoring || reinstall_monitoring)) )) ||
+  fail '--skip-monitoring cannot be combined with --upgrade-monitoring or --reinstall-monitoring.'
 (( !(tui && unattended) )) || fail '--tui and --unattended cannot be combined.'
 (( !(reinstall && upgrade_requested) )) ||
   fail '--reinstall-driver cannot be combined with --upgrade; add --driver-version to reinstall a specific branch.'
@@ -598,6 +724,24 @@ fi
 is_root=0
 if [[ $(id -u) == 0 ]]; then is_root=1; fi
 (( is_root )) || (( check )) || fail 'Run this installer as root (sudo).'
+
+if (( self_update )); then
+  if [[ -n $afterglow_url ]]; then
+    if ! self_update_installer; then
+      (( !self_update_only )) || fail 'The installer was not updated.'
+      printf 'Warning: continuing with the installed copy.\n' >&2
+    fi
+  else
+    (( !self_update_only )) ||
+      fail 'No Afterglow URL is known: rerun the installer once with --afterglow-url https://<afterglow host>.'
+    printf 'Skipping installer self-update: no Afterglow URL is known (pass --afterglow-url).\n' >&2
+  fi
+  (( !self_update_only )) || exit 0
+  # Continue with the newest code: the kept installer runs the same options.
+  if [[ -f $installed_installer ]]; then
+    exec /bin/bash "$installed_installer" ${command_args[@]+"${command_args[@]}"}
+  fi
+fi
 if (( assume_yes )); then
   export NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 APT_LISTCHANGES_FRONTEND=none
 fi
@@ -655,6 +799,12 @@ if (( check )); then
   fi
   collect_status
   print_status
+  if [[ -f $installed_installer ]]; then
+    printf 'Installer        : %s (afterglow-gpu)\n' "$installed_installer"
+  else
+    printf 'Installer        : not kept yet (run the installer once as root)\n'
+  fi
+  printf 'Afterglow URL    : %s\n' "${afterglow_url:-not configured}"
   if (( !is_root )) && ! command -v ubuntu-drivers >/dev/null; then
     printf 'Install ubuntu-drivers-common or rerun as root to compare with the recommended driver.\n'
   fi
@@ -663,6 +813,16 @@ fi
 
 if (( tui )); then
   run_tui
+fi
+install_command_set
+
+if (( register_only )); then
+  [[ -n $afterglow_url ]] ||
+    fail 'No Afterglow URL is known: pass --afterglow-url https://<afterglow host>.'
+  metrics_ready ||
+    fail "DCGM exporter does not serve GPU metrics at http://127.0.0.1:9400/metrics. Run 'sudo afterglow-gpu reinstall-monitoring'."
+  register_with_afterglow "$afterglow_url" || exit 1
+  exit 0
 fi
 
 if [[ -n $driver_version ]]; then
@@ -683,6 +843,7 @@ if (( upgrade || reinstall )); then
     apt_updated=1
   fi
   installed_now=
+  keep_reason=
   if (( reinstall )); then
     installed_now=$(installed_driver_package)
   fi
@@ -698,49 +859,68 @@ if (( upgrade || reinstall )); then
     driver_package=$(awk '/^[[:space:]]*driver[[:space:]]*:/ && / recommended[[:space:]]*$/ {
       if ($3 ~ /^nvidia-driver-[0-9]+(-server(-open)?|-open)?$/) {print $3; exit}
     }' <<< "$recommendations")
-    [[ -n $driver_package ]] || fail 'Ubuntu did not recommend an NVIDIA driver package for this GPU.'
+    if [[ -z $driver_package ]]; then
+      (( update_mode )) && [[ -n $driver_version ]] ||
+        fail 'Ubuntu did not recommend an NVIDIA driver package for this GPU.'
+      keep_reason='Ubuntu recommends no NVIDIA driver package to compare with'
+    fi
   fi
-  requested_branch=${driver_package#nvidia-driver-}
-  requested_branch=${requested_branch%%-*}
-  if [[ -z $forced_branch && -n $driver_version && ${driver_version%%.*} -gt $requested_branch ]]; then
-    fail "Ubuntu recommends older branch $requested_branch; keeping NVIDIA driver $driver_version. Use --driver-version to select a different branch explicitly."
+  # An update keeps a working driver that is already at least as new as Ubuntu's recommendation.
+  if [[ -z $keep_reason ]]; then
+    requested_branch=${driver_package#nvidia-driver-}
+    requested_branch=${requested_branch%%-*}
+    if [[ -z $forced_branch && -n $driver_version && ${driver_version%%.*} -gt $requested_branch ]]; then
+      (( update_mode )) ||
+        fail "Ubuntu recommends older branch $requested_branch; keeping NVIDIA driver $driver_version. Use --driver-version to select a different branch explicitly."
+      keep_reason="installed branch ${driver_version%%.*} is newer than Ubuntu's recommendation ($driver_package)"
+    fi
   fi
-  candidate=$(candidate_version "$driver_package") || fail "Could not inspect the APT candidate for $driver_package."
-  candidate=${candidate#*:}
-  [[ $candidate == "$requested_branch".* ]] || fail "No matching APT candidate for $driver_package. Check your enabled repositories."
+  if [[ -z $keep_reason ]]; then
+    candidate=$(candidate_version "$driver_package") || fail "Could not inspect the APT candidate for $driver_package."
+    candidate=${candidate#*:}
+    [[ $candidate == "$requested_branch".* ]] || fail "No matching APT candidate for $driver_package. Check your enabled repositories."
+    if (( update_mode && !reinstall )) && [[ -z $forced_branch && -n $driver_version ]] &&
+       ! version_lt "$driver_version" "$(version_core "$candidate")"; then
+      keep_reason="it is up to date with Ubuntu's recommendation ($driver_package $(version_core "$candidate"))"
+    fi
+  fi
 
-  driver_install=("$driver_package")
-  if (( reinstall )) && package_installed "$driver_package"; then
-    dkms_package=nvidia-dkms-${driver_package#nvidia-driver-}
-    if package_installed "$dkms_package"; then
-      driver_install+=("$dkms_package")
-    fi
-    confirm_reinstall "$driver_package"
-    printf 'Reinstalling NVIDIA driver package: %s\n' "${driver_install[*]}"
-    install_driver --reinstall "${driver_install[@]}"
+  if [[ -n $keep_reason ]]; then
+    printf 'Keeping working NVIDIA driver %s: %s.\n' "$driver_version" "$keep_reason"
   else
-    printf 'Installing NVIDIA driver package: %s\n' "$driver_package"
-    install_driver "$driver_package"
-  fi
-  driver_changed=1
-  if ! probe_driver && command -v modprobe >/dev/null; then
-    modprobe nvidia || true
-    probe_driver || true
-  fi
-  installed_module=$(modinfo -F version nvidia 2>/dev/null) || installed_module=
-  if [[ ! $driver_version =~ ^${requested_branch}\.[0-9]+(\.[0-9]+)*$ ||
-        ( -n $installed_module && $installed_module != "$driver_version" ) ]]; then
-    if [[ -n $installed_module || -e /run/reboot-required ]]; then
-      if (( reboot )); then
-        schedule_resume_reboot
-        exit 0
+    driver_install=("$driver_package")
+    if (( reinstall )) && package_installed "$driver_package"; then
+      dkms_package=nvidia-dkms-${driver_package#nvidia-driver-}
+      if package_installed "$dkms_package"; then
+        driver_install+=("$dkms_package")
       fi
-      printf 'NVIDIA driver not ready. Reboot required; reboot and rerun the installer. DCGM was not changed.\n' >&2
-      exit 2
+      confirm_reinstall "$driver_package"
+      printf 'Reinstalling NVIDIA driver package: %s\n' "${driver_install[*]}"
+      install_driver --reinstall "${driver_install[@]}"
+    else
+      printf 'Installing NVIDIA driver package: %s\n' "$driver_package"
+      install_driver "$driver_package"
     fi
-    fail "NVIDIA driver not ready after installing $driver_package: ${smi_result:-nvidia-smi unavailable}. Check the NVIDIA kernel module and Secure Boot. DCGM was not changed."
+    driver_changed=1
+    if ! probe_driver && command -v modprobe >/dev/null; then
+      modprobe nvidia || true
+      probe_driver || true
+    fi
+    installed_module=$(modinfo -F version nvidia 2>/dev/null) || installed_module=
+    if [[ ! $driver_version =~ ^${requested_branch}\.[0-9]+(\.[0-9]+)*$ ||
+          ( -n $installed_module && $installed_module != "$driver_version" ) ]]; then
+      if [[ -n $installed_module || -e /run/reboot-required ]]; then
+        if (( reboot )); then
+          schedule_resume_reboot
+          exit 0
+        fi
+        printf 'NVIDIA driver not ready. Reboot required; reboot and run the same command again. DCGM was not changed.\n' >&2
+        exit 2
+      fi
+      fail "NVIDIA driver not ready after installing $driver_package: ${smi_result:-nvidia-smi unavailable}. Check the NVIDIA kernel module and Secure Boot. DCGM was not changed."
+    fi
+    printf 'NVIDIA driver: %s (nvidia-smi works)\n' "$driver_version"
   fi
-  printf 'NVIDIA driver: %s (nvidia-smi works)\n' "$driver_version"
 else
   printf 'Keeping working NVIDIA driver %s.\n' "$driver_version"
 fi
@@ -761,11 +941,12 @@ if ! command -v curl >/dev/null; then
   apt-get install -y --no-remove curl ca-certificates
 fi
 
-if systemctl is-active --quiet nvidia-dcgm.service &&
+if (( !upgrade_monitoring && !reinstall_monitoring )) &&
+   systemctl is-active --quiet nvidia-dcgm.service &&
    systemctl is-active --quiet nvidia-dcgm-exporter.service && metrics_ready; then
   systemctl enable nvidia-dcgm.service nvidia-dcgm-exporter.service
   printf 'DCGM monitoring already works at http://127.0.0.1:9400/metrics.\n'
-  register_with_afterglow "$afterglow_url"
+  register_with_afterglow "$afterglow_url" || true
   exit 0
 fi
 
@@ -791,6 +972,13 @@ fi
 # Current NVIDIA exporter depends on DCGM 4 core, which conflicts with the DCGM 3 package.
 packages=(datacenter-gpu-manager-4-core datacenter-gpu-manager-exporter)
 install_options=(--no-install-recommends)
+if (( reinstall_monitoring )) && package_installed datacenter-gpu-manager-4-core &&
+   package_installed datacenter-gpu-manager-exporter; then
+  install_options+=(--reinstall)
+  printf 'Reinstalling DCGM packages: %s\n' "${packages[*]}"
+elif (( upgrade_monitoring )); then
+  printf 'Upgrading DCGM packages to the newest version: %s\n' "${packages[*]}"
+fi
 if (( ! ${#remove[@]} )); then
   install_options+=(--no-remove)
 else
@@ -816,11 +1004,15 @@ apt-get install -y "${install_options[@]}" "${packages[@]}"
 
 systemctl enable --now nvidia-dcgm.service
 systemctl enable --now nvidia-dcgm-exporter.service
+if (( upgrade_monitoring || reinstall_monitoring )); then
+  # enable --now leaves running services on the old binaries.
+  systemctl restart nvidia-dcgm.service nvidia-dcgm-exporter.service
+fi
 for attempt in 1 2 3 4 5; do
   if metrics_ready && systemctl is-active --quiet nvidia-dcgm.service &&
      systemctl is-active --quiet nvidia-dcgm-exporter.service; then
     printf 'DCGM monitoring ready at http://127.0.0.1:9400/metrics.\n'
-    register_with_afterglow "$afterglow_url"
+    register_with_afterglow "$afterglow_url" || true
     exit 0
   fi
   if (( attempt < 5 )); then

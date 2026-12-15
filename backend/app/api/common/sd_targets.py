@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from app.config import get_settings
 from app.rate_limit import limiter
 from app.services.cache import cached_call, ttl_slow
+from app.services.gpu_inventory import is_gpu_flavor
 
 _logger = logging.getLogger(__name__)
 
@@ -104,7 +105,8 @@ def _collect_targets() -> list[dict]:
         flavor_name = ""
         if s.flavor:
             flavor_name = s.flavor.get("original_name") or s.flavor.get("id") or ""
-        is_gpu = flavor_name.startswith(settings.gpu_flavor_prefix)
+        # The embedded flavor carries extra_specs, so GPU flavors without the configured name prefix count too.
+        is_gpu = flavor_name.startswith(settings.gpu_flavor_prefix) or is_gpu_flavor(s.flavor or None)
 
         ip = _scrape_address(s.addresses)
         if not ip:

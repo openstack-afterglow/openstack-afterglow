@@ -1532,6 +1532,11 @@ async def start_background_workers():
         from app.services.host_health import monitoring_loop
 
         roles["host-health"] = monitoring_loop
+    if _db_cfg.monitoring_auto_sg_enabled and _db_cfg.monitoring_scrape_cidr:
+        from app.services.gpu_monitoring import reconciliation_loop as gpu_monitoring_reconciliation_loop
+
+        # Exporter security groups on GPU servers created elsewhere, resized onto GPU, or whose attach failed.
+        roles["gpu-monitoring-security-groups"] = gpu_monitoring_reconciliation_loop
     if _svc_cfg.service_swift_enabled:
         roles["swift-trash-cleanup"] = _trash_cleanup_loop
     if _svc_cfg.service_mcp_enabled:
