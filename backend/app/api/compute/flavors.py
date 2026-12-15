@@ -41,12 +41,31 @@ async def composer_options(
 ):
     from app.services import flavor_composition
 
-    with request_phases.phase("resize"):
-        resize = await _resize_context(conn, token_info, instance_id)
-    with request_phases.phase("options"):
-        return await flavor_composition.options(
-            conn, conn._afterglow_project_id, availability_zone=availability_zone, resize=resize
-        )
+    if instance_id is None:
+        with request_phases.phase("options"):
+            return await flavor_composition.options(
+                conn, conn._afterglow_project_id, availability_zone=availability_zone
+            )
+
+    async def resolve():
+        with request_phases.phase("resize"):  # the time the target took, overlapped with the options work
+            return await _resize_context(conn, token_info, instance_id)
+
+    # The target (owned server, state, catalog) is needed only by the evaluation, so it resolves while the
+    # policy, directory and probe work runs. Nothing is returned before it resolved: a foreign, missing or
+    # unresizable instance still fails the request exactly as when it was read first.
+    resize_task = asyncio.ensure_future(resolve())
+    resize_task.add_done_callback(lambda task: task.cancelled() or task.exception())
+    try:
+        with request_phases.phase("options"):
+            result = await flavor_composition.options(
+                conn, conn._afterglow_project_id, availability_zone=availability_zone, resize_pending=resize_task
+            )
+        await resize_task
+        return result
+    finally:
+        if not resize_task.done():
+            resize_task.cancel()
 
 
 @router.get("/compositions", response_model=SavedCompositions)

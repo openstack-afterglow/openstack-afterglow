@@ -867,6 +867,109 @@ async def test_consumer_snapshot_http_schema_is_complete_coordinate_independent_
     assert len(cloud.candidate_queries()) == 2
 
 
+def resize_route(monkeypatch, resolve):
+    """The composer-options route with the resize target resolved by ``resolve`` (an async function)."""
+    from app.api import deps
+    from app.api.compute import flavors
+
+    monkeypatch.setattr(flavors, "_resize_context", lambda conn, token_info, instance_id: resolve())
+    app = FastAPI()
+    app.include_router(flavors.router, prefix="/api/v1/flavors")
+    app.dependency_overrides[deps.get_os_conn] = lambda: SimpleNamespace(_afterglow_project_id="p1")
+    app.dependency_overrides[deps.get_token_info] = lambda: {"user_id": "u1", "project_id": "p1"}
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+def a_resize_target():
+    current = FlavorInfo(id="current", name="m1.current", vcpus=2, ram=4096, disk=10)
+    return instance_resize.ResizeTarget(current=current, image_backed=False)
+
+
+async def test_the_resize_target_resolves_while_the_options_work_runs_and_the_evaluation_uses_it(
+    cloud, live_options, monkeypatch
+):
+    cloud.add_host(ROOT_A, vcpu=(16, 0), ram=(32768, 0))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_A: ONE})]
+    directory_began, evaluated_with = asyncio.Event(), []
+    real_pool_projects, real_evaluate = managed_flavors._pool_projects, svc._evaluate
+
+    async def directory():
+        directory_began.set()
+        return await real_pool_projects()
+
+    async def evaluate(*args, **kwargs):
+        evaluated_with.append(kwargs.get("resize"))
+        return await real_evaluate(*args, **kwargs)
+
+    async def resolve():
+        # Resolves only once the directory read has begun: serial code (target first) would wait forever.
+        await asyncio.wait_for(directory_began.wait(), 2)
+        return a_resize_target()
+
+    monkeypatch.setattr(managed_flavors, "_pool_projects", directory)
+    monkeypatch.setattr(svc, "_evaluate", evaluate)
+    async with resize_route(monkeypatch, resolve) as client:
+        response = await client.get("/api/v1/flavors/composer-options?instance_id=vm-1")
+
+    assert response.status_code == 200
+    assert evaluated_with and evaluated_with[0] == a_resize_target()
+
+
+@pytest.mark.parametrize("directory_fails", [False, True])
+async def test_a_rejected_resize_target_still_fails_the_request(cloud, live_options, monkeypatch, directory_fails):
+    cloud.add_host(ROOT_A, vcpu=(16, 0), ram=(32768, 0))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_A: ONE})]
+    if directory_fails:  # options returns an "unavailable" result without ever needing the target
+        monkeypatch.setattr(managed_flavors, "_pool_projects", AsyncMock(side_effect=ValueError("incomplete")))
+
+    async def resolve():
+        raise HTTPException(status_code=404, detail="instance not found")
+
+    async with resize_route(monkeypatch, resolve) as client:
+        response = await client.get("/api/v1/flavors/composer-options?instance_id=vm-1")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "instance not found"
+
+
+async def test_the_resize_task_is_cancelled_when_the_options_work_fails(monkeypatch):
+    from app.api.compute import flavors
+
+    started, cancelled = asyncio.Event(), []
+
+    async def resolve():
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    async def failing(*args, **kwargs):
+        await started.wait()
+        raise RuntimeError("options failed")
+
+    monkeypatch.setattr(flavors, "_resize_context", lambda conn, token_info, instance_id: resolve())
+    monkeypatch.setattr(svc, "options", failing)
+    with pytest.raises(RuntimeError, match="options failed"):
+        await flavors.composer_options(
+            instance_id="vm-1", conn=SimpleNamespace(_afterglow_project_id="p1"), token_info={"user_id": "u1"}
+        )
+    await asyncio.sleep(0)
+    assert cancelled == [True]
+
+
+async def test_without_an_instance_the_route_resolves_no_target(cloud, live_options, monkeypatch):
+    cloud.add_host(ROOT_A, vcpu=(16, 0), ram=(32768, 0))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_A: ONE})]
+
+    async def resolve():
+        pytest.fail("no instance, no resize target")
+
+    async with resize_route(monkeypatch, resolve) as client:
+        assert (await client.get("/api/v1/flavors/composer-options")).status_code == 200
+
+
 async def test_legacy_odd_native_history_is_preserved_but_new_post_rejects_it(composition_native):
     from app.api import deps
     from app.api.compute import flavors

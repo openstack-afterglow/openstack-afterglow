@@ -245,7 +245,18 @@ async def _evaluate(
     return instance_resize.apply_target_blockers(evaluated, resize, same_flavor=same_flavor) if resize else evaluated
 
 
-async def options(conn, project_id, *, availability_zone=None, resize: instance_resize.ResizeTarget | None = None):
+async def options(
+    conn,
+    project_id,
+    *,
+    availability_zone=None,
+    resize: instance_resize.ResizeTarget | None = None,
+    resize_pending: asyncio.Future | None = None,
+):
+    """``resize_pending`` is a resize target still being resolved. Everything that does not need it (policy,
+    directory, state, probes) runs meanwhile and it is awaited just before the evaluation. A rejection here
+    ends the work like any other HTTP error of this function (an unavailable result); the caller awaits the
+    future itself afterwards, so the original error is what the request fails with."""
     try:
         async with asyncio.timeout(_OPTIONS_TIMEOUT):
             return await _options(
@@ -254,6 +265,7 @@ async def options(conn, project_id, *, availability_zone=None, resize: instance_
                 availability_zone=availability_zone,
                 deadline=asyncio.get_running_loop().time() + _OPTIONS_TIMEOUT - 1,
                 resize=resize,
+                resize_pending=resize_pending,
             )
     except (TimeoutError, HTTPException):
         return ComposerOptions(
@@ -393,7 +405,7 @@ def _variant(profile_id, count, flavor, regions, policy, *, enabled, publication
     return ComposerVariant(**values, status="available")
 
 
-async def _options(conn, project_id, *, availability_zone=None, deadline=None, resize=None):
+async def _options(conn, project_id, *, availability_zone=None, deadline=None, resize=None, resize_pending=None):
     with request_phases.phase("policy"):
         policy = await flavor_automation_policy.load_policy()
     try:
@@ -447,6 +459,10 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
         for profile, count in variants
     ]
     request_phases.record("probes", (time.perf_counter() - probes_started) * 1000)
+    if resize_pending is not None:
+        with request_phases.phase("resize_wait"):
+            # Shielded: this timeout must not cancel the caller's future, which it still awaits itself.
+            resize = await asyncio.shield(resize_pending)
     regions = {}
     evaluated = {}
     evaluation_failed = False

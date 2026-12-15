@@ -503,9 +503,18 @@ async def owned_resize_target(conn, token_info: dict, instance_id: str) -> tuple
     """Owned server, live project-visible catalog and the allocation a resize replaces."""
     from app.services import instance_resize
 
-    server = await _owned_resize_server(conn, token_info, instance_id)
-    instance_resize.require_resizable(server)
-    flavors = await asyncio.to_thread(nova.list_flavors, conn)
+    # The caller's own project catalog does not depend on the server, so it is read while the server is. The
+    # ownership and state checks still run first and win: a denied or unresizable server reports its own error
+    # whatever the catalog read did, and a catalog failure surfaces only for a server that passed both.
+    catalog = asyncio.ensure_future(asyncio.to_thread(nova.list_flavors, conn))
+    catalog.add_done_callback(lambda task: task.cancelled() or task.exception())  # never "not retrieved"
+    try:
+        server = await _owned_resize_server(conn, token_info, instance_id)
+        instance_resize.require_resizable(server)
+        flavors = await catalog
+    except BaseException:
+        catalog.cancel()
+        raise
     return server, flavors, instance_resize.target_for(server, flavors)
 
 

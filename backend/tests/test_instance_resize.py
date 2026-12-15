@@ -1,8 +1,11 @@
 """Owned-instance resize discovery and mutation contracts."""
 
+import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 from openstack.compute.v2.server import Server
 
 from app.models.compute import FlavorInfo, InstanceInfo
@@ -511,3 +514,95 @@ async def test_modern_sdk_volume_backed_resize_allows_smaller_flavor_disk(client
         accepted = await client.post(f"{BASE}/resize", json={"flavor_id": "shrinking"})
     assert accepted.status_code == 200
     resize.assert_called_once_with(mock_conn, "inst-1", "shrinking")
+
+
+# --- owned_resize_target reads the catalog while it reads the server ---------------------------------------------
+
+
+def _resize_target_probe(monkeypatch, *, server, catalog_error=None, delay=0.05):
+    """Patch the server and catalog reads; ``events`` records when each started and finished."""
+    import threading
+    import time
+
+    from app.api.compute import instances
+
+    events, lock = [], threading.Lock()
+
+    async def read_server(conn, token_info, instance_id):
+        with lock:
+            events.append("server_start")
+        await asyncio.sleep(delay)
+        with lock:
+            events.append("server_done")
+        if isinstance(server, Exception):
+            raise server
+        return server
+
+    def read_catalog(conn):
+        with lock:
+            events.append("catalog_start")
+        time.sleep(delay)
+        with lock:
+            events.append("catalog_done")
+        if catalog_error is not None:
+            raise catalog_error
+        return []
+
+    monkeypatch.setattr(instances, "_owned_resize_server", read_server)
+    monkeypatch.setattr(instances.nova, "list_flavors", read_catalog)
+    return instances, events
+
+
+def _a_resizable_server():
+    return SimpleNamespace(
+        id="vm", status="ACTIVE", flavor_id="f", flavor_name="m1.f", image_id=None, project_id="p1", flavor=None
+    )
+
+
+async def test_the_catalog_is_read_while_the_server_is_read(monkeypatch):
+    from app.services import instance_resize as resize_service
+
+    monkeypatch.setattr(resize_service, "require_resizable", lambda server: None)
+    monkeypatch.setattr(
+        resize_service,
+        "target_for",
+        lambda server, flavors: resize_service.ResizeTarget(current=None, image_backed=False),
+    )
+    instances, events = _resize_target_probe(monkeypatch, server=_a_resizable_server())
+
+    server, flavors, target = await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
+
+    assert flavors == [] and target.image_backed is False and server.id == "vm"
+    # Both reads began before either finished.
+    assert set(events[:2]) == {"server_start", "catalog_start"}
+
+
+async def test_a_denied_server_is_reported_whatever_the_catalog_read_did(monkeypatch):
+    instances, events = _resize_target_probe(
+        monkeypatch, server=HTTPException(status_code=404, detail="gone"), catalog_error=RuntimeError("nova down")
+    )
+
+    with pytest.raises(HTTPException) as denied:
+        await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
+
+    assert denied.value.status_code == 404
+
+
+async def test_an_unresizable_server_is_reported_before_a_failed_catalog(monkeypatch):
+    server = _a_resizable_server()
+    server.status = "BUILD"
+    instances, _ = _resize_target_probe(monkeypatch, server=server, catalog_error=RuntimeError("nova down"))
+
+    with pytest.raises(HTTPException) as refused:
+        await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
+
+    assert refused.value.status_code == 409
+
+
+async def test_a_catalog_failure_surfaces_for_an_owned_resizable_server(monkeypatch):
+    instances, _ = _resize_target_probe(
+        monkeypatch, server=_a_resizable_server(), catalog_error=RuntimeError("nova down")
+    )
+
+    with pytest.raises(RuntimeError, match="nova down"):
+        await instances.owned_resize_target(SimpleNamespace(), {}, "vm")
