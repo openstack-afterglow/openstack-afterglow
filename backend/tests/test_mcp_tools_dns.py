@@ -418,7 +418,7 @@ async def test_supported_record_types_and_owner_labels(cloud, kind, name, value)
         ("zone_create", _NEW_ZONE, {"name": f"{'a' * 64}.example.test."}),
         ("zone_create", _NEW_ZONE, {"email": "bad..address@example.test"}),
         ("zone_create", _NEW_ZONE, {"email": "x@example.test\r\n"}),
-        ("zone_create", _NEW_ZONE, {"type": "SECONDARY"}),
+        ("zone_create", _NEW_ZONE, {"type": "PRIMARY"}),
         ("zone_create", _NEW_ZONE, {"ttl": 59}),
         ("zone_create", _NEW_ZONE, {"ttl": 86401}),
         ("zone_create", _NEW_ZONE, {"ttl": "300"}),

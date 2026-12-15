@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.54.3] - 2026-12-16 (UTC)
+
+### Fixed
+
+- DNS 도구를 불러온 Lumen 채팅이 `provider_failed`로 끝났습니다. `afterglow_dns_zone_create`의 `type` 인자가 값 하나뿐인 `const` 스키마였기 때문입니다. 이 인자를 없애고 항상 primary zone을 만들며, 어떤 도구 스키마에도 `const`가 없는지 확인하는 테스트를 추가했습니다. / Lumen chats that loaded the DNS tools failed with `provider_failed` because `afterglow_dns_zone_create` exposed a single-value `const` schema; the argument is removed (zones are always primary) and a registry test bans `const`.
+
 ## [1.54.2] - 2026-12-16 (UTC)
 
 ### Fixed

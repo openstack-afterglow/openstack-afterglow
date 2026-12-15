@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -473,3 +474,5 @@ def test_every_tool_input_schema_closes_every_object():
     # Lumen checks each schema as Draft 2020-12 with Python regexes (no \p{...} classes).
     for entry in registry_entries():
         Draft202012Validator.check_schema(entry.mcp_input_schema())
+    # A `const` keyword (a single-value Literal) failed the Lumen chat provider request in production.
+    assert [entry.name for entry in registry_entries() if '"const"' in json.dumps(entry.mcp_input_schema())] == []

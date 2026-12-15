@@ -2523,9 +2523,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e2653b150d00813022b661f7e7a741f7a1bb6b43e7c83d3bc806ee1c941c1f0c",
-  "reviewed_at": "2026-12-15T19:36:17Z",
-  "summary": "1.54.2: closed MCP tool schemas"
+  "source_sha256": "5fe53c74f1416f4a6de7937a59567c25f1a78782742ee36a3208cc5117efd171",
+  "reviewed_at": "2026-12-15T20:15:33Z",
+  "summary": "1.54.3: no const in MCP schemas"
 }
 ```
 <!-- architecture-review:end -->

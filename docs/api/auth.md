@@ -909,7 +909,7 @@ Registry `2026-12-15.1`은 Keystone·Swift·Manila·Heat·Octavia·Designate 도
 - 모든 도구는 승인된 현재 프로젝트 소유 자원만 다룬다. 다른 프로젝트 자원과 공유 자원(공유 DNS zone, public/community 이미지 등)은 변경하지 않는다. 변경 도구는 preview와 실행에서 소유권을 각각 다시 확인한다.
 - 승인 종류는 이름으로 정해진다. 새 자원을 만드는 `*_create`만 `create`, 연결·해제·권한 부여·수정·삭제는 `update`, 조회는 `read` 승인이 필요하다.
 - 비밀값은 반환하지 않는다. 콘솔 URL, 애플리케이션 자격 증명 생성(secret 반환), CephX access key, Swift temp URL, Heat 파라미터 값, DNS zone 연락 이메일은 제공하지 않는다. 콘솔 로그는 최대 60KiB이며 알려진 자격 증명 형식을 가린다.
-- Heat `afterglow_orchestration_stack_create`의 `parameters`는 `[{"name": ..., "value": ...}]` 목록(최대 50개, 이름 중복 불가)이다. 값은 결과·preview에 나오지 않는다. 모든 도구 입력 스키마는 닫힌 객체이며 Draft 2020-12로 유효해야 한다(`tests/test_mcp_registry.py`).
+- Heat `afterglow_orchestration_stack_create`의 `parameters`는 `[{"name": ..., "value": ...}]` 목록(최대 50개, 이름 중복 불가)이다. 값은 결과·preview에 나오지 않는다. 모든 도구 입력 스키마는 닫힌 객체이며 Draft 2020-12로 유효해야 하고 `const`를 쓰지 않는다(`tests/test_mcp_registry.py`). `afterglow_dns_zone_create`는 항상 primary zone을 만든다.
 - Swift 객체 본문은 텍스트·JSON이고 64KiB 이하일 때만 반환하며, 객체 생성은 256KiB 이하 텍스트를 덮어쓰지 않는 조건부 PUT으로만 만든다.
 - 프로젝트 구성원 조회는 브라우저와 같은 `project_owner`/`project_admin` 역할이 필요하다.
 - Octavia 변경은 load balancer가 `ACTIVE`일 때만 허용하며, 하위 자원이 남은 load balancer·pool은 일괄 삭제하지 않고 거부한다. 라우터는 연결된 서브넷이 남으면 삭제를 거부하고 해당 서브넷 ID를 알려준다.

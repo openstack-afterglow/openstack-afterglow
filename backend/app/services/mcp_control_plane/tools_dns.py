@@ -149,7 +149,6 @@ class ZoneCreateArguments(McpDomainArguments):
     name: Annotated[str, Field(min_length=1, max_length=254), AfterValidator(_fqdn)]
     email: Annotated[str, Field(min_length=3, max_length=254), AfterValidator(_email)]
     ttl: TTL
-    type: Literal["PRIMARY"] = "PRIMARY"
 
 
 class RecordsetListArguments(ZoneArguments):
@@ -429,13 +428,14 @@ def _preview(
 def _zone_create_or_preview(
     dns: Any, project_id: str, args: ZoneCreateArguments, *, preview: bool
 ) -> ZoneOutput | McpMutationPreview:
-    change = {"name": args.name, "email": args.email, "ttl": args.ttl, "type": args.type}
+    # Only primary zones are created; the type is not an argument (a single-value schema is a `const`).
+    change = {"name": args.name, "email": args.email, "ttl": args.ttl, "type": "PRIMARY"}
     if preview:
         if not dns.get_endpoint():
             raise ValueError(_UNAVAILABLE)
         return _preview(project_id, f"designate-zone:{args.name}", "create", change, "Create a primary DNS zone")
     zone = _request(dns, "POST", "/zones", expected=(201, 202), json=change)
-    if not _zone_is_owned(zone, project_id) or _provider_name(zone) != args.name or zone.get("type") != args.type:
+    if not _zone_is_owned(zone, project_id) or _provider_name(zone) != args.name or zone.get("type") != "PRIMARY":
         raise ValueError("Designate zone ownership or identity cannot be proven")
     return ZoneOutput(**_zone_metadata(zone))
 
