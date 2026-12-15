@@ -2517,8 +2517,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "efe389193a875319f603e9cd981d6c18663eb67c080eb984932400f17f2062db",
-  "reviewed_at": "2026-12-15T15:47:24Z",
-  "summary": "chat bootstrap bundle (1.52.0)"
+  "reviewed_at": "2026-12-15T16:14:59Z",
+  "summary": "archive 1.52.0 openspec"
 }
 ```
 <!-- architecture-review:end -->
