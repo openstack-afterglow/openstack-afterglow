@@ -249,10 +249,17 @@ async def test_lumen_execute_observes_only_invalid_credentials_and_preserves_fai
     monkeypatch.setattr(mcp_lumen.ledger, "complete_mutation", complete)
     with caplog.at_level(logging.WARNING, logger=mcp_lumen.__name__):
         response = await _call(bridge, actual_path)
-    assert response.status_code == (422 if path == "preview" else 502)
-    assert response.json() == {
-        "detail": "MCP mutation preview is unavailable" if path == "preview" else "MCP tool execution failed"
-    }
+    if failure_kind == "invalid" and path != "mutation_dispatch":
+        # A handler ValueError is the tool's own fixed-text refusal, shown like direct MCP shows it.
+        assert response.status_code == 400
+        assert response.json() == {
+            "detail": {"code": "mcp_tool_refused", "message": "MCP provider data is unavailable"}
+        }
+    else:
+        assert response.status_code == (422 if path == "preview" else 502)
+        assert response.json() == {
+            "detail": "MCP mutation preview is unavailable" if path == "preview" else "MCP tool execution failed"
+        }
     observed = failure_kind == "invalid" and path != "preview"
     assert await credential_state.is_invalid(bridge.principal.grant_id) is observed
     assert not await credential_state.is_invalid(bridge.principal.grant_id[:8])
@@ -444,3 +451,36 @@ async def test_local_success_preview_and_mutation_replay_do_not_clear_native_fai
     response = await _call(bridge, "mutation" if path == "mutation_replay" else path)
     assert response.status_code == 200
     assert await credential_state.is_invalid(bridge.principal.grant_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["preview", "mutation"])
+async def test_lumen_receives_a_tool_refusal_reason_but_not_provider_validation_detail(bridge, monkeypatch, path):
+    from pydantic import BaseModel
+
+    class Strict(BaseModel):
+        value: int
+
+    entry = bridge.entries["afterglow_vm_action"]
+
+    async def refuse(*args, **kwargs):
+        raise ValueError("Router still has attached interfaces: 0f0e")
+
+    bridge.entries[entry.name] = replace(entry, preview_builder=refuse)
+    bridge.claim.side_effect = None
+    bridge.claim.return_value = SimpleNamespace(state="claimed", invocation_id="invocation-a")
+    monkeypatch.setattr(mcp_lumen.ledger, "fail_pre_dispatch", AsyncMock())
+    response = await _call(bridge, path)
+    assert response.status_code == 400
+    assert response.json()["detail"] == {
+        "code": "mcp_tool_refused",
+        "message": "Router still has attached interfaces: 0f0e",
+    }
+
+    async def provider_shape(*args, **kwargs):
+        Strict.model_validate({"value": "synthetic-provider-secret"})
+
+    bridge.entries[entry.name] = replace(entry, preview_builder=provider_shape)
+    response = await _call(bridge, path)
+    assert response.status_code != 400
+    assert "synthetic-provider-secret" not in response.text

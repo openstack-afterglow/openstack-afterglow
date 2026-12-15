@@ -11,6 +11,7 @@ from openstack.network.v2.port import Port
 from app.services.mcp_control_plane import network_management as management
 from app.services.mcp_control_plane import sdk
 from app.services.mcp_control_plane.network import McpNetworkError
+from app.services.waygate_managed import WaygateManagedResourceError
 
 PROJECT = "10000000-0000-0000-0000-000000000001"
 FOREIGN = "10000000-0000-0000-0000-000000000002"
@@ -396,6 +397,25 @@ async def test_port_mutations_reject_bound_infrastructure_foreign_and_unknown_po
     kwargs = {"attributes": {"name": "updated"}} if action == "update" else {}
     with pytest.raises(McpNetworkError):
         await getattr(management, f"request_project_port_{action}")(conn, project_id=PROJECT, port_id=PORT, **kwargs)
+    assert conn.network.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["create", "update"])
+async def test_port_writes_refuse_caller_selected_waygate_group(conn, action):
+    conn.network.records["security-groups"][OTHER] = {
+        "id": OTHER,
+        "project_id": PROJECT,
+        "name": "afterglow-waygate-gateway",
+    }
+    attrs = {"security_group_ids": [OTHER]}
+    if action == "create":
+        attrs["network_id"] = NETWORK
+    kwargs = {"port_id": PORT} if action == "update" else {}
+    with pytest.raises(WaygateManagedResourceError, match="waygate_managed_resource"):
+        await getattr(management, f"request_project_port_{action}")(
+            conn, project_id=PROJECT, attributes=attrs, **kwargs
+        )
     assert conn.network.writes == []
 
 

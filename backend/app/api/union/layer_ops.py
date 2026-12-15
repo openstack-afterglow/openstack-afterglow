@@ -997,8 +997,8 @@ async def get_layer_consume(consume_id: int) -> dict:
 @router.delete("/consumes/{consume_id}", dependencies=[Depends(require_admin)])
 async def delete_block_consume(consume_id: int, token_info: dict = Depends(require_admin)) -> dict:
     """Delete only the durable run's fenced resources, never its artifact images."""
-    from app.api.compute.instances import _revoke_instance_storage_grants
     from app.models.db import LayerConsume
+    from app.services.instance_cleanup import revoke_instance_storage_grants
     from app.services.keystone import get_admin_connection_for_project
     from app.services.layer_consume_resources import cleanup
 
@@ -1024,7 +1024,7 @@ async def delete_block_consume(consume_id: int, token_info: dict = Depends(requi
             conn,
             consume_id,
             project_id=project_id,
-            revoke_grants=lambda server: _revoke_instance_storage_grants(conn, server.id, server, token_info),
+            revoke_grants=lambda server: revoke_instance_storage_grants(conn, server.id, server, token_info),
         )
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc

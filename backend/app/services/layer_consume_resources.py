@@ -400,8 +400,11 @@ async def _revoke_storage_before_cleanup(resource, revoke_grants):
         await revoke_grants(resource)
 
 
-async def cleanup(conn, consume_id: int, *, project_id: str, automatic: bool = False, revoke_grants=None):
+async def cleanup(
+    conn, consume_id: int, *, project_id: str, automatic: bool = False, revoke_grants=None, run_mutation=None
+):
     """Reclaim only this run, server first; attached/foreign resources fail closed."""
+    mutate = run_mutation or run_sync
     await checkpoint()
     async with get_session_factory()() as session:
         row = (
@@ -494,13 +497,13 @@ async def cleanup(conn, consume_id: int, *, project_id: str, automatic: bool = F
                 await _save_resources(consume_id, run_id, resources)
                 if item["kind"] == "server":
                     await _revoke_storage_before_cleanup(resource, revoke_grants)
-                    await run_sync(neutron.cleanup_instance_fips, conn, item["id"], strict=True)
-                    await run_sync(conn.compute.delete_server, item["id"], ignore_missing=True)
+                    await mutate(neutron.cleanup_instance_fips, conn, item["id"], strict=True)
+                    await mutate(conn.compute.delete_server, item["id"], ignore_missing=True)
                 elif item["kind"] == "port":
                     device_id = value(resource, "device_id")
                     if not isinstance(device_id, str) or device_id != "":
                         raise RuntimeError("consumer port detachment evidence missing or still attached")
-                    await run_sync(conn.network.delete_port, item["id"], ignore_missing=True)
+                    await mutate(conn.network.delete_port, item["id"], ignore_missing=True)
                 else:
                     attachments = value(resource, "attachments")
                     if not isinstance(attachments, list) or attachments:
@@ -509,7 +512,7 @@ async def cleanup(conn, consume_id: int, *, project_id: str, automatic: bool = F
                         )
                     if value(resource, "status") not in {"available", "error", "error_restoring", "error_extending"}:
                         raise RuntimeError("consumer volume not deletable; cleanup remains pending")
-                    await run_sync(conn.block_storage.delete_volume, item["id"], ignore_missing=True)
+                    await mutate(conn.block_storage.delete_volume, item["id"], ignore_missing=True)
                 for _ in range(60):
                     if await run_sync(_get, conn, item["kind"], item["id"]) is None:
                         break

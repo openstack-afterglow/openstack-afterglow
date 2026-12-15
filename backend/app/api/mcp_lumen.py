@@ -13,7 +13,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import get_settings
 from app.services.mcp_control_plane import credential_state, ledger, limits, lumen, registry
@@ -121,6 +121,22 @@ async def snapshot(body: _SnapshotRequest, _: None = Depends(_require_lumen_serv
     }
 
 
+def _refusal(exc: Exception) -> HTTPException | None:
+    """A tool's own refusal, shown to Lumen as direct MCP clients already see it.
+
+    Handlers raise ValueError with fixed, non-secret messages (provider text is never
+    echoed). Timeouts are not refusals. A distinct 400 keeps a refusal apart from 422, which Lumen treats as revoked
+    authority. Output validation errors can carry provider data and stay generic.
+    """
+    if (
+        isinstance(exc, ValueError)
+        and not isinstance(exc, ValidationError)
+        and not isinstance(exc.__cause__, TimeoutError)
+    ):
+        return HTTPException(status_code=400, detail={"code": "mcp_tool_refused", "message": str(exc)[:500]})
+    return None
+
+
 @router.post("/preview")
 async def preview(body: _PreviewRequest, _: None = Depends(_require_lumen_service_token)) -> dict[str, Any]:
     """Return a non-mutating, revalidated control-plane preview for Lumen approval."""
@@ -149,7 +165,7 @@ async def preview(body: _PreviewRequest, _: None = Depends(_require_lumen_servic
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=422, detail="MCP mutation preview is unavailable") from exc
+        raise _refusal(exc) or HTTPException(status_code=422, detail="MCP mutation preview is unavailable") from exc
 
 
 @router.post("/execute")
@@ -204,7 +220,7 @@ async def _execute_tool(
             await ledger.record_read_invocation(
                 principal, entry=entry, arguments=normalized, status="failed", error=str(exc), source="lumen"
             )
-            raise HTTPException(status_code=502, detail="MCP tool execution failed") from exc
+            raise _refusal(exc) or HTTPException(status_code=502, detail="MCP tool execution failed") from exc
         payload = registry.output_payload(entry, result)
         await ledger.record_read_invocation(
             principal, entry=entry, arguments=normalized, status="succeeded", source="lumen"
@@ -223,10 +239,14 @@ async def _execute_tool(
             raise ledger.McpInvocationError(claim.error or "MCP mutation is unavailable")
         try:
             await registry.build_mutation_preview(context, entry=entry, arguments=parsed)
-        except Exception:
+        except Exception as exc:
             await ledger.fail_pre_dispatch(
                 principal, invocation_id=claim.invocation_id, error="MCP pre-dispatch validation failed", source="lumen"
             )
+            refusal = _refusal(exc)
+            if refusal is not None:
+                await _record_invalid_credential(principal, exc)
+                raise refusal from exc
             raise
         try:
             principal = await ledger.authorize_mutation_dispatch(

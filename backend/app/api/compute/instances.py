@@ -13,12 +13,12 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import ipaddress
 import json
 import logging
 import secrets
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
@@ -74,6 +74,7 @@ from app.services import (
     cloudinit,
     github_ssh,
     glance,
+    instance_cleanup,
     instance_usage,
     instance_usage_governance,
     keystone,
@@ -1401,107 +1402,15 @@ async def delete_instance(
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다")
     assert_instance_owner(server, conn, token_info)
     ensure_server_not_waygate_managed(server)
-    from app.services.layer_consume_resources import cleanup, lookup_for_server
-
-    block_ids = await lookup_for_server(
-        instance_id, pid, require_block=(server.metadata or {}).get("layer_transport") == "block"
-    )
-
-    if not block_ids:
-        await _revoke_instance_storage_grants(conn, instance_id, server, token_info)
-    for consume_id in block_ids:
-        await cleanup(
-            conn,
-            consume_id,
-            project_id=pid,
-            revoke_grants=lambda current: _revoke_instance_storage_grants(conn, instance_id, current, token_info),
-        )
-    block_cleaned = bool(block_ids)
-
-    upper_volume_id = server.union_upper_volume_id
-    file_storage_ids = server.union_share_ids
-    strategy = server.union_strategy
-    health_id = (server.metadata or {}).get("union_health_id", "")
-
-    # 헬스 토큰 폐기 (best-effort)
-    if health_id:
-        try:
-            from app.services import instance_health as _ih_del
-
-            await _ih_del.revoke_report_token_by_instance(health_id)
-        except Exception:
-            logger.warning("헬스 토큰 폐기 실패 (instance=%s)", instance_id)
-
-    # Nova 서버 삭제
-    from app.services.palimpsest_catalog_cleanup import submit_instance_delete
-
-    catalog_delete = await submit_instance_delete(conn, instance_id, server, token_info)
-    if not block_cleaned and not catalog_delete:
-        await asyncio.to_thread(nova.delete_server, conn, instance_id)
-    from app.services.palimpsest_catalog_cleanup import finish_instance_delete
-
-    await finish_instance_delete(conn, instance_id, server, token_info)
-    block_cleaned = block_cleaned or catalog_delete
-    await invalidate(f"afterglow:nova:{pid}:instances")
-    await invalidate(f"afterglow:nova:{pid}:servers")
-    await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
-    await invalidate(f"afterglow:neutron:{pid}:port_mac_map")
-    await cache_invalidation.invalidate_mutation_count("nova", pid)
-    await rec(
-        token_info,
+    await instance_cleanup.delete_instance(
         conn,
-        resource_type="instance",
-        action="instance.delete",
-        status="success",
-        resource_id=instance_id,
-        resource_name=server.name,
+        instance_id,
+        server,
+        token_info,
+        project_id=pid,
+        after_delete=partial(_record_instance_deletion, conn, token_info, server, instance_id, pid),
+        logger=logger,
     )
-
-    # Strategy B: 전용 파일 스토리지 삭제
-    if strategy == "dynamic" and not block_cleaned:
-        for file_storage_id in file_storage_ids:
-            if file_storage_id:
-                try:
-                    await asyncio.to_thread(manila.delete_file_storage, conn, file_storage_id)
-                except Exception as ex:
-                    logger.warning(f"파일 스토리지 삭제 실패 {file_storage_id}: {ex}")
-
-    # upper 볼륨 삭제
-    if upper_volume_id and not block_cleaned:
-        try:
-            await asyncio.to_thread(cinder.delete_volume, conn, upper_volume_id)
-        except Exception as ex:
-            logger.warning(f"Upper 볼륨 삭제 실패: {ex}")
-
-    # Strategy A(prebuilt): CephX access rule 정리 (best-effort, svc_conn 사용)
-    # NFS CIDR rule은 프로젝트 수준 grant이므로 VM 삭제 시 회수하지 않음 (관리자 수동 revoke).
-    if strategy != "dynamic" and not block_cleaned:
-        try:
-            svc_conn_del = await asyncio.to_thread(keystone.get_service_project_connection)
-            instance_name = server.name
-            for file_storage_id in file_storage_ids:
-                if not file_storage_id:
-                    continue
-                try:
-                    access_rules = await asyncio.to_thread(manila.list_access_rules, svc_conn_del, file_storage_id)
-                    for rule in access_rules:
-                        if rule.get("access_type") == "cephx" and rule.get("access_to", "").startswith(
-                            f"union-ro-{instance_name}-"
-                        ):
-                            await asyncio.to_thread(
-                                manila.revoke_access_rule, svc_conn_del, file_storage_id, rule["id"]
-                            )
-                except Exception as ex:
-                    logger.warning(f"prebuilt cephx rule 정리 실패 (share={file_storage_id}): {ex}")
-        except Exception as ex:
-            logger.warning(f"prebuilt access rule 정리 중 svc_conn 획득 실패: {ex}")
-
-    # Floating IP 정리 (해제 + 삭제)
-    try:
-        if not block_cleaned:
-            await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
-    except Exception as ex:
-        logger.warning(f"Floating IP 정리 실패: {ex}")
 
 
 @router.post("/{instance_id}/start", status_code=204)
@@ -1978,44 +1887,18 @@ async def _bulk_delete_one(
     pid: str,
 ) -> None:
     """bulk-action DELETE용 인스턴스 삭제 (단건 delete_instance와 동일한 정리 수행)."""
-    from app.services.layer_consume_resources import cleanup, lookup_for_server
-
-    block_ids = await lookup_for_server(
-        instance_id, pid, require_block=(server.metadata or {}).get("layer_transport") == "block"
+    await instance_cleanup.delete_instance(
+        conn,
+        instance_id,
+        server,
+        token_info,
+        project_id=pid,
+        after_delete=partial(_record_instance_deletion, conn, token_info, server, instance_id, pid),
+        logger=None,
     )
-    if not block_ids:
-        await _revoke_instance_storage_grants(conn, instance_id, server, token_info)
-    for consume_id in block_ids:
-        await cleanup(
-            conn,
-            consume_id,
-            project_id=pid,
-            revoke_grants=lambda current: _revoke_instance_storage_grants(conn, instance_id, current, token_info),
-        )
-    block_cleaned = bool(block_ids)
 
-    upper_volume_id = server.union_upper_volume_id
-    file_storage_ids = server.union_share_ids
-    strategy = server.union_strategy
-    health_id = (server.metadata or {}).get("union_health_id", "")
 
-    if health_id:
-        try:
-            from app.services import instance_health as _ih  # noqa: PLC0415
-
-            await _ih.revoke_report_token_by_instance(health_id)
-        except Exception:
-            pass
-
-    from app.services.palimpsest_catalog_cleanup import submit_instance_delete
-
-    catalog_delete = await submit_instance_delete(conn, instance_id, server, token_info)
-    if not block_cleaned and not catalog_delete:
-        await asyncio.to_thread(nova.delete_server, conn, instance_id)
-    from app.services.palimpsest_catalog_cleanup import finish_instance_delete
-
-    await finish_instance_delete(conn, instance_id, server, token_info)
-    block_cleaned = block_cleaned or catalog_delete
+async def _record_instance_deletion(conn, token_info: dict, server, instance_id: str, pid: str) -> None:
     await invalidate(f"afterglow:nova:{pid}:instances")
     await invalidate(f"afterglow:nova:{pid}:servers")
     await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")
@@ -2030,48 +1913,6 @@ async def _bulk_delete_one(
         resource_id=instance_id,
         resource_name=server.name,
     )
-
-    # Strategy B: 전용 파일 스토리지 삭제 (best-effort)
-    if strategy == "dynamic" and not block_cleaned:
-        for fsi in file_storage_ids:
-            if fsi:
-                try:
-                    await asyncio.to_thread(manila.delete_file_storage, conn, fsi)
-                except Exception:
-                    pass
-
-    # upper 볼륨 삭제 (best-effort)
-    if upper_volume_id and not block_cleaned:
-        try:
-            await asyncio.to_thread(cinder.delete_volume, conn, upper_volume_id)
-        except Exception:
-            pass
-
-    # Strategy A(prebuilt): CephX access rule 정리 (best-effort)
-    if strategy != "dynamic" and not block_cleaned:
-        try:
-            svc_conn = await asyncio.to_thread(keystone.get_service_project_connection)
-            for fsi in file_storage_ids:
-                if not fsi:
-                    continue
-                try:
-                    rules = await asyncio.to_thread(manila.list_access_rules, svc_conn, fsi)
-                    for rule in rules:
-                        if rule.get("access_type") == "cephx" and rule.get("access_to", "").startswith(
-                            f"union-ro-{server.name}-"
-                        ):
-                            await asyncio.to_thread(manila.revoke_access_rule, svc_conn, fsi, rule["id"])
-                except Exception:
-                    pass
-        except Exception:
-            pass
-
-    # Floating IP 정리 (best-effort)
-    try:
-        if not block_cleaned:
-            await asyncio.to_thread(neutron.cleanup_instance_fips, conn, instance_id)
-    except Exception:
-        pass
 
 
 async def _simple_action(
@@ -2534,35 +2375,6 @@ async def set_admin_password(
 # Manila access authorization only — no guest mounting or command execution.
 # ---------------------------------------------------------------------------
 
-_STORAGE_RULE_OWNER = "afterglow_instance_id"
-
-
-def _storage_grant_key(share_id: str) -> str:
-    return manila.INSTANCE_STORAGE_GRANT_PREFIX + hashlib.sha256(share_id.encode()).hexdigest()
-
-
-def _storage_grants(server) -> dict[str, dict]:
-    grants = {}
-    for key, value in (server.metadata or {}).items():
-        if not key.startswith(manila.INSTANCE_STORAGE_GRANT_PREFIX):
-            continue
-        try:
-            grant = json.loads(value)
-            if (
-                not isinstance(grant, dict)
-                or set(grant) != {"s", "i", "t", "a", "l", "m"}
-                or not all(isinstance(grant[k], str) and grant[k] for k in ("s", "i", "t", "a", "l"))
-                or not isinstance(grant["m"], bool)
-                or grant["t"] not in {"ip", "cephx"}
-                or grant["l"] not in {"ro", "rw"}
-                or key != _storage_grant_key(grant["s"])
-            ):
-                raise ValueError
-            grants[grant["s"]] = grant
-        except (ValueError, TypeError):
-            raise HTTPException(status_code=409, detail="스토리지 접근 연결 메타데이터가 올바르지 않습니다") from None
-    return grants
-
 
 async def _storage_server(conn, instance_id: str, token_info: dict):
     try:
@@ -2571,18 +2383,6 @@ async def _storage_server(conn, instance_id: str, token_info: dict):
         raise HTTPException(status_code=404, detail="인스턴스를 찾을 수 없습니다") from None
     assert_project_resource_owner(server, conn, token_info, not_found_detail="인스턴스를 찾을 수 없습니다")
     return server
-
-
-async def _storage_share(conn, share_id: str, token_info: dict):
-    try:
-        share = await asyncio.to_thread(manila.get_file_storage, conn, share_id)
-    except Exception:
-        raise HTTPException(status_code=502, detail="파일 스토리지를 조회할 수 없습니다") from None
-    # Public visibility is not share management authority.
-    assert_project_resource_owner(share, conn, token_info, not_found_detail="파일 스토리지 관리 권한이 없습니다")
-    if share.share_proto not in {"NFS", "CEPHFS"}:
-        raise HTTPException(status_code=422, detail="NFS 또는 CephFS 접근 규칙만 지원합니다")
-    return share
 
 
 def _storage_target(server, instance_id: str, share_proto: str, fixed_ip: str | None) -> tuple[str, str]:
@@ -2611,16 +2411,6 @@ def _storage_target(server, instance_id: str, share_proto: str, fixed_ip: str | 
     if selected not in addresses:
         raise HTTPException(status_code=409, detail="선택한 IP가 현재 인스턴스의 fixed IP가 아닙니다")
     return "ip", selected
-
-
-def _storage_rule_matches(rule: dict, grant: dict, instance_id: str) -> bool:
-    return (
-        rule.get("id") == grant["i"]
-        and rule.get("access_type") == grant["t"]
-        and rule.get("access_to") == grant["a"]
-        and rule.get("access_level") == grant["l"]
-        and (not grant["m"] or (rule.get("metadata") or {}).get(_STORAGE_RULE_OWNER) == instance_id)
-    )
 
 
 async def _storage_rules(conn, share_id: str) -> list[dict]:
@@ -2675,19 +2465,19 @@ async def attach_storage(
     response.headers["Cache-Control"] = "no-store"
     server = await _storage_server(conn, instance_id, token_info)
     ensure_server_not_waygate_managed(server)
-    share = await _storage_share(conn, req.file_storage_id, token_info)
+    share = await instance_cleanup.storage_share(conn, req.file_storage_id, token_info)
     if share.status != "available":
         raise HTTPException(status_code=409, detail="파일 스토리지가 available 상태가 아닙니다")
     access_type, access_to = _storage_target(server, instance_id, share.share_proto, req.fixed_ip)
     level = "ro" if req.read_only else "rw"
-    grant = _storage_grants(server).get(share.id)
+    grant = instance_cleanup.storage_grants(server).get(share.id)
     rules = await _storage_rules(conn, share.id)
     created = False
     if grant:
         if (grant["t"], grant["a"], grant["l"]) != (access_type, access_to, level):
             raise HTTPException(status_code=409, detail="기존 접근 규칙의 대상 또는 권한을 변경할 수 없습니다")
         rule = next((r for r in rules if r.get("id") == grant["i"]), None)
-        if not rule or not _storage_rule_matches(rule, grant, instance_id):
+        if not rule or not instance_cleanup.storage_rule_matches(rule, grant, instance_id):
             raise HTTPException(status_code=409, detail="추적 중인 접근 규칙이 없거나 변경되었습니다")
     else:
         # Reserve a UUID-sized provider rule ID before any allow mutation.
@@ -2699,10 +2489,10 @@ async def attach_storage(
             if len(matching) != 1 or matching[0].get("access_level") != level:
                 raise HTTPException(status_code=409, detail="기존 접근 규칙의 권한이 요청과 일치하지 않습니다")
             rule = matching[0]
-            if (rule.get("metadata") or {}).get(_STORAGE_RULE_OWNER):
+            if (rule.get("metadata") or {}).get(instance_cleanup.STORAGE_RULE_OWNER):
                 raise HTTPException(status_code=409, detail="이 접근 규칙은 다른 연결에서 관리됩니다")
         else:
-            metadata = {_STORAGE_RULE_OWNER: instance_id}
+            metadata = {instance_cleanup.STORAGE_RULE_OWNER: instance_id}
             if access_type == "ip":
                 settings = get_settings()
                 metadata.update(
@@ -2733,7 +2523,7 @@ async def attach_storage(
             raise HTTPException(status_code=502, detail="접근 규칙 연결이 Nova 메타데이터 제한을 초과합니다")
         try:
             await asyncio.to_thread(
-                conn.compute.set_server_metadata, instance_id, **{_storage_grant_key(share.id): value}
+                conn.compute.set_server_metadata, instance_id, **{instance_cleanup.storage_grant_key(share.id): value}
             )
         except Exception:
             # Do not report success or delete on an ambiguous metadata write failure.
@@ -2760,17 +2550,17 @@ async def list_storage_attachments(
 ):
     """Inspect actual rule state without access keys; legacy mount metadata is untracked."""
     server = await _storage_server(conn, instance_id, token_info)
-    grants = _storage_grants(server)
+    grants = instance_cleanup.storage_grants(server)
     legacy = _data_share_metadata_value(server)
     share_ids = list(dict.fromkeys([*grants, *(s for s in legacy.split(",") if s and s != "none")]))
     result = []
     for share_id in share_ids:
         grant = grants.get(share_id)
         try:
-            share = await _storage_share(conn, share_id, token_info)
+            share = await instance_cleanup.storage_share(conn, share_id, token_info)
             rules = await _storage_rules(conn, share_id) if grant else []
             rule = next((r for r in rules if r.get("id") == grant["i"]), None) if grant else None
-            mismatch = rule and not _storage_rule_matches(rule, grant, instance_id)
+            mismatch = rule and not instance_cleanup.storage_rule_matches(rule, grant, instance_id)
             result.append(
                 await _storage_connection_info(
                     conn, share, grant, rule, association_state="mismatch" if mismatch else None
@@ -2810,13 +2600,13 @@ async def storage_connection_info(
     require_project_write(token_info)
     response.headers["Cache-Control"] = "no-store"
     server = await _storage_server(conn, instance_id, token_info)
-    grant = _storage_grants(server).get(file_storage_id)
+    grant = instance_cleanup.storage_grants(server).get(file_storage_id)
     if not grant or not grant["m"]:
         raise HTTPException(status_code=409, detail="이 인스턴스의 관리 접근 규칙이 아닙니다")
-    share = await _storage_share(conn, file_storage_id, token_info)
+    share = await instance_cleanup.storage_share(conn, file_storage_id, token_info)
     rules = await _storage_rules(conn, file_storage_id)
     rule = next((r for r in rules if r.get("id") == grant["i"]), None)
-    if not rule or not _storage_rule_matches(rule, grant, instance_id):
+    if not rule or not instance_cleanup.storage_rule_matches(rule, grant, instance_id):
         raise HTTPException(status_code=409, detail="추적 중인 접근 규칙이 없거나 변경되었습니다")
     try:
         result = await _storage_connection_info(conn, share, grant, rule)
@@ -2832,52 +2622,6 @@ async def storage_connection_info(
     return result
 
 
-async def _revoke_instance_storage_grants(conn, instance_id: str, server, token_info: dict) -> None:
-    from app.services.palimpsest_catalog_cleanup import revoke_before_instance_delete
-
-    try:
-        await revoke_before_instance_delete(conn, instance_id, server, token_info)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(
-            409, "Catalog grant cleanup could not be confirmed; instance deletion was not submitted"
-        ) from exc
-    for share_id, grant in _storage_grants(server).items():
-        if grant["m"]:
-            await _revoke_storage_grant(conn, instance_id, share_id, grant, token_info)
-
-
-async def _revoke_storage_grant(conn, instance_id: str, share_id: str, grant: dict, token_info: dict) -> None:
-    """Shared exact managed-rule lifecycle for revoke and instance deletion cleanup."""
-    if not grant["m"]:
-        raise HTTPException(status_code=409, detail="기존 외부 접근 규칙은 이 인스턴스에서 회수할 수 없습니다")
-    try:
-        rule = await asyncio.to_thread(manila.get_access_rule, conn, share_id, grant["i"])
-    except Exception:
-        raise HTTPException(status_code=502, detail="정확한 접근 규칙을 조회할 수 없습니다") from None
-    if not rule:
-        return
-    # Exact rule 404 already proves cleanup; a deleted parent must not block it.
-    # Existing rules still require current share management authority before denial.
-    await _storage_share(conn, share_id, token_info)
-    if not _storage_rule_matches(rule, grant, instance_id):
-        raise HTTPException(status_code=409, detail="접근 규칙 소유권 또는 대상이 변경되었습니다")
-    if rule.get("state") not in {"denying", "queued_to_deny"}:
-        try:
-            await asyncio.to_thread(manila.revoke_access_rule, conn, share_id, grant["i"])
-        except Exception:
-            raise HTTPException(status_code=502, detail="접근 규칙 회수 요청 실패") from None
-    try:
-        remaining = await asyncio.to_thread(manila.get_access_rule, conn, share_id, grant["i"])
-    except Exception:
-        raise HTTPException(status_code=502, detail="접근 규칙 회수 완료를 확인할 수 없습니다") from None
-    if remaining is not None:
-        raise HTTPException(
-            status_code=409, detail="접근 규칙 회수가 아직 완료되지 않았습니다; 상태를 확인 후 다시 시도하세요"
-        )
-
-
 @router.delete("/{instance_id}/storage-attachments/{file_storage_id}", status_code=204)
 async def detach_storage(
     instance_id: str,
@@ -2889,12 +2633,14 @@ async def detach_storage(
     require_project_write(token_info)
     server = await _storage_server(conn, instance_id, token_info)
     ensure_server_not_waygate_managed(server)
-    grant = _storage_grants(server).get(file_storage_id)
+    grant = instance_cleanup.storage_grants(server).get(file_storage_id)
     if not grant:
         raise HTTPException(status_code=409, detail="이 인스턴스에서 추적하는 접근 규칙이 없습니다")
-    await _revoke_storage_grant(conn, instance_id, file_storage_id, grant, token_info)
+    await instance_cleanup.revoke_storage_grant(conn, instance_id, file_storage_id, grant, token_info)
     try:
-        await asyncio.to_thread(conn.compute.delete_server_metadata, instance_id, [_storage_grant_key(file_storage_id)])
+        await asyncio.to_thread(
+            conn.compute.delete_server_metadata, instance_id, [instance_cleanup.storage_grant_key(file_storage_id)]
+        )
     except Exception:
         raise HTTPException(status_code=502, detail="규칙 회수 후 연결 기록 제거 실패; 다시 시도하세요") from None
     await _invalidate_storage_instance(conn, instance_id)

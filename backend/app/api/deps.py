@@ -587,6 +587,11 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
         await _enforce_session_policy(sess, {**info, **context})
     except DomainAuthError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
+    policy_identity = {**info, **context}
+    # Only what _enforce_session_policy reads; a reused result rechecks the policy with it.
+    request.state._auth_policy_identity = {
+        key: policy_identity.get(key) for key in ("user_id", "username", "identity_domain_id", "email")
+    }
     logical_project_id = target_project_id
     connection_project_id = info.get("project_id", "")
     project_name = "" if admin_target else info.get("project_name", "")
@@ -633,6 +638,38 @@ async def get_token_info(
     return await resolve_token_info(request, authorization, x_project_id, operation=operation)
 
 
+async def _resolve_with_reuse(request, bearer: str, x_project_id: str | None, operation) -> tuple[dict, bool]:
+    """Authenticate, or reuse this session's result from the last few seconds (see auth_reuse)."""
+    from app.services import auth_reuse
+
+    if request is None or not auth_reuse.eligible(request):
+        return await _resolve_jwt_token_info(request, bearer, x_project_id, operation=operation), False
+    key = auth_reuse.key_for(request, bearer, x_project_id)
+    leading = False
+    cached = auth_reuse.lookup(key)
+    if cached is None:
+        pending = auth_reuse.leader(key)
+        if pending is None:
+            leading = True
+        elif await asyncio.shield(pending):
+            cached = auth_reuse.lookup(key)
+    if cached is not None and await auth_reuse.session_still_valid(bearer, *cached):
+        request_phases.record("auth_reused", 1.0)
+        return cached[0], True
+    published = False
+    try:
+        request.state._auth_policy_identity = None
+        principal = await _resolve_jwt_token_info(request, bearer, x_project_id, operation=operation)
+        identity = request.state._auth_policy_identity
+        if leading and identity and identity.get("email") and auth_reuse.reusable(principal):
+            auth_reuse.store(key, principal, identity)
+            published = True
+        return principal, False
+    finally:
+        if leading:
+            auth_reuse.finish(key, published)
+
+
 async def resolve_token_info(
     request: Request,
     authorization: str | None,
@@ -652,9 +689,9 @@ async def resolve_token_info(
         started = time.perf_counter()
         try:
             await _load_backup_system_identity()
-            info = await _resolve_jwt_token_info(request, bearer, x_project_id, operation=operation)
+            info, reused = await _resolve_with_reuse(request, bearer, x_project_id, operation)
             await _assert_interactive_subject(info)
-            if operation is not None and getattr(request.state, "_authority_operation", None) is operation:
+            if not reused and operation is not None and getattr(request.state, "_authority_operation", None) is operation:
                 from app.api.identity.auth import _domain_metadata_owner
 
                 if info.get("_live_system_admin") is True:

@@ -586,6 +586,13 @@ def delete_server(conn: openstack.connection.Connection, server_id: str) -> None
         raise
 
 
+def union_cleanup_resources(metadata: Mapping) -> tuple[str | None, list[str], str | None]:
+    strategy = metadata.get("union_strategy")
+    shares = [share for share in metadata.get("union_share_ids", "").split(",") if share and share != "none"]
+    upper = metadata.get("union_upper_volume_id")
+    return strategy, shares, upper if upper not in {None, "", "none"} else None
+
+
 def wait_server_deleted(conn: openstack.connection.Connection, server_id: str, timeout: int = 120) -> None:
     """서버가 완전히 사라질 때까지 폴링. 타임아웃 초과 시 TimeoutError 발생."""
     import time
@@ -1009,6 +1016,7 @@ def _server_to_info(s) -> InstanceInfo:
 
     _h = getattr(s, "compute_host", None)
     host = _h if isinstance(_h, str) else None
+    strategy, share_ids, upper_volume_id = union_cleanup_resources(meta)
 
     info = InstanceInfo(
         id=s.id,
@@ -1023,13 +1031,9 @@ def _server_to_info(s) -> InstanceInfo:
         created_at=str(s.created_at) if s.created_at else None,
         metadata=meta,
         union_libraries=meta.get("union_libraries", "").split(",") if meta.get("union_libraries") else [],
-        union_strategy=meta.get("union_strategy"),
-        union_share_ids=[
-            share_id for share_id in meta.get("union_share_ids", "").split(",") if share_id and share_id != "none"
-        ],
-        union_upper_volume_id=(
-            meta.get("union_upper_volume_id") if meta.get("union_upper_volume_id") not in {None, "", "none"} else None
-        ),
+        union_strategy=strategy,
+        union_share_ids=share_ids,
+        union_upper_volume_id=upper_volume_id,
         key_name=getattr(s, "key_name", None),
         ssh_access_mode="github" if meta.get(SSH_ACCESS_MODE_METADATA_KEY) == "github" else None,
         github_login=meta.get(GITHUB_LOGIN_METADATA_KEY) or None,

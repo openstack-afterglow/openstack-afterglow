@@ -814,7 +814,7 @@ async def test_cleanup_connection_must_match_durable_project_even_with_matching_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("dispatch", ["single", "bulk"])
+@pytest.mark.parametrize("dispatch", ["single", "bulk", "mcp"])
 @pytest.mark.parametrize("metadata", [{}, {"layer_transport": "nfs", "union_upper_volume_id": OTHER_ID}])
 async def test_compute_delete_uses_durable_binding_when_nova_metadata_changes(
     ledger, provider, monkeypatch, dispatch, metadata
@@ -822,6 +822,7 @@ async def test_compute_delete_uses_durable_binding_when_nova_metadata_changes(
     from starlette.requests import Request
 
     from app.api.compute import instances
+    from app.services.mcp_control_plane.compute import request_project_server_delete
 
     factory, consume_id = ledger
     conn, cloud = provider
@@ -851,8 +852,11 @@ async def test_compute_delete_uses_durable_binding_when_nova_metadata_changes(
     monkeypatch.setattr(instances.neutron, "cleanup_instance_fips", Mock())
     if dispatch == "single":
         await instances.delete_instance(Request({"type": "http"}), VM_ID, conn, {"project_id": PROJECT})
-    else:
+    elif dispatch == "bulk":
         await instances._bulk_delete_one(conn, {"project_id": PROJECT}, server, VM_ID, PROJECT)
+    else:
+        cloud["servers"][VM_ID]["status"] = "ACTIVE"
+        await request_project_server_delete(conn, project_id=PROJECT, server_id=VM_ID)
     generic_delete.assert_not_called()
     upper_delete.assert_not_called()
     assert cloud["deleted"] == [("servers", VM_ID), ("volumes", LAYER_ID)]
@@ -1007,7 +1011,7 @@ async def test_tracked_block_managed_grant_denial_preserves_vm_and_ledger_for_re
 
     from app.api.compute import instances
     from app.api.union import layer_ops
-    from app.services import keystone
+    from app.services import instance_cleanup, keystone
 
     factory, consume_id = ledger
     conn, cloud = provider
@@ -1019,7 +1023,7 @@ async def test_tracked_block_managed_grant_denial_preserves_vm_and_ledger_for_re
     ownership = resources.run_metadata(consume_id, run_id, PROJECT)
     await allocate_server(conn, consume_id, run_id, ownership)
     grant = {"s": OTHER_ID, "i": PORT_ID, "t": "ip", "a": "192.0.2.4", "l": "rw", "m": True}
-    grant_key = instances._storage_grant_key(OTHER_ID)
+    grant_key = instance_cleanup.storage_grant_key(OTHER_ID)
     metadata = {**ownership, grant_key: json.dumps(grant)}
     cloud["servers"][VM_ID]["metadata"] = metadata
     server = SimpleNamespace(
@@ -1038,7 +1042,7 @@ async def test_tracked_block_managed_grant_denial_preserves_vm_and_ledger_for_re
         "access_to": grant["a"],
         "access_level": "rw",
         "state": "active",
-        "metadata": {instances._STORAGE_RULE_OWNER: VM_ID},
+        "metadata": {instance_cleanup.STORAGE_RULE_OWNER: VM_ID},
     }
 
     def get_rule(*_):
@@ -1051,7 +1055,7 @@ async def test_tracked_block_managed_grant_denial_preserves_vm_and_ledger_for_re
     monkeypatch.setattr(instances.manila, "get_access_rule", get_rule)
     revoke = Mock(side_effect=RuntimeError("denial failed") if denial == "failed" else None)
     monkeypatch.setattr(instances.manila, "revoke_access_rule", revoke)
-    monkeypatch.setattr(instances, "_storage_share", AsyncMock())
+    monkeypatch.setattr(instance_cleanup, "storage_share", AsyncMock())
     generic = Mock()
     upper = Mock()
     monkeypatch.setattr(instances.nova, "delete_server", generic)
@@ -1149,7 +1153,7 @@ async def test_cleanup_preserves_create_rejection_committed_after_its_snapshot(l
 
 @pytest.mark.asyncio
 async def test_unattended_cleanup_cannot_discard_managed_storage_tracking(ledger, provider):
-    from app.api.compute import instances
+    from app.services import instance_cleanup
 
     factory, consume_id = ledger
     conn, cloud = provider
@@ -1157,7 +1161,7 @@ async def test_unattended_cleanup_cannot_discard_managed_storage_tracking(ledger
     metadata = resources.run_metadata(consume_id, run_id, PROJECT)
     await allocate_server(conn, consume_id, run_id, metadata)
     grant = {"s": OTHER_ID, "i": PORT_ID, "t": "ip", "a": "192.0.2.4", "l": "rw", "m": True}
-    cloud["servers"][VM_ID]["metadata"][instances._storage_grant_key(OTHER_ID)] = json.dumps(grant)
+    cloud["servers"][VM_ID]["metadata"][instance_cleanup.storage_grant_key(OTHER_ID)] = json.dumps(grant)
     with pytest.raises(RuntimeError, match="authenticated deletion"):
         await resources.cleanup(conn, consume_id, project_id=PROJECT)
     assert VM_ID in cloud["servers"] and cloud["deleted"] == []

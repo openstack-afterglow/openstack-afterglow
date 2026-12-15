@@ -211,6 +211,19 @@ async def test_nonadmin_private_flavor_uses_native_visibility_without_admin_only
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("flag", ["false", " OFF ", "0", "No"])
+async def test_catalog_hides_frontend_disabled_flavor_from_list_and_direct_get(flag):
+    native = Compute([flavor(id="retired", extra_specs={"afterglow:frontend_visible": flag}), flavor(id="available")])
+    conn = connection(compute=native)
+    page = await catalog.list_project_flavors(conn, project_id=PROJECT, limit=1)
+    assert page == {"flavors": [], "next_marker": "retired"}
+    with pytest.raises(catalog.McpCatalogError, match="unavailable"):
+        await catalog.get_project_flavor(conn, project_id=PROJECT, flavor_id="retired")
+    page = await catalog.list_project_flavors(conn, project_id=PROJECT, limit=2)
+    assert [row["id"] for row in page["flavors"]] == ["available"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "name,specs,vcpus,ram,gpu,schedule",
     [

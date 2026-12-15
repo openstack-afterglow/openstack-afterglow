@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 
 from app.config import get_settings
-from app.services.mcp_control_plane import registry, transport
+from app.services.mcp_control_plane import registry, registry_types, transport
 from app.services.mcp_control_plane.authentication import McpAuthenticationError, McpPrincipal
 
 READ_TOKEN = "mcp-afgl-" + "r" * 43
@@ -28,6 +28,7 @@ def running_mcp(monkeypatch):
     )
     monkeypatch.setattr(transport, "get_settings", lambda: settings)
     monkeypatch.setattr(registry, "get_settings", lambda: settings)
+    monkeypatch.setattr(registry_types, "get_settings", lambda: settings)
     monkeypatch.setattr(transport._server, "_tool_cache", {})
     # The real tool/schema remains unchanged; move it beyond the first public page.
     monkeypatch.setattr(

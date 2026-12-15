@@ -7,6 +7,7 @@ import pytest
 
 from app.services.mcp_control_plane import instance_management as management
 from app.services.mcp_control_plane.network import McpNetworkError
+from app.services.waygate_managed import WaygateManagedResourceError
 
 PROJECT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 FOREIGN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -102,6 +103,8 @@ class Cloud:
 
     def get_security_group(self, security_group_id):
         self.calls.append(("group", security_group_id))
+        if security_group_id == OTHER_GROUP:
+            return {"id": OTHER_GROUP, "project_id": PROJECT, "name": "other"}
         return deepcopy(self.group)
 
     def security_groups(self, **query):
@@ -201,6 +204,20 @@ async def test_existing_port_attach_preview_is_readonly_and_request_proves_final
     assert "host-secret" not in str(result)
     assert cloud.calls.count(("server", SERVER)) == 2
     assert cloud.calls[-1] == ("port", PORT)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation",
+    [management.preview_project_server_interface_attach, management.request_project_server_interface_attach],
+)
+async def test_interface_attach_refuses_unbound_waygate_port(operation):
+    cloud = Cloud()
+    cloud.port["security_group_ids"] = [GROUP]
+    cloud.group["name"] = "afterglow-waygate-gateway"
+    with pytest.raises(WaygateManagedResourceError, match="waygate_managed_resource"):
+        await operation(cloud.conn, **TARGET)
+    assert not cloud.writes
 
 
 @pytest.mark.asyncio

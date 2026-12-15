@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from hashlib import sha256
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -31,6 +29,16 @@ from pydantic.json_schema import SkipJsonSchema
 from app.config import get_settings
 from app.database import get_session_factory
 from app.models.instance_usage import UsageScheduleRequest
+from app.services.mcp_control_plane import (
+    tools_compute_extra,
+    tools_dns,
+    tools_file_storage,
+    tools_identity,
+    tools_load_balancer,
+    tools_network_routing,
+    tools_object_storage,
+    tools_orchestration,
+)
 from app.services.mcp_control_plane.authentication import McpPrincipal, lock_principal_grant, resolve_principal_target
 from app.services.mcp_control_plane.authority import approved_project_metadata
 from app.services.mcp_control_plane.catalog import (
@@ -134,6 +142,13 @@ from app.services.mcp_control_plane.object_storage import (
     get_project_swift_account,
 )
 from app.services.mcp_control_plane.operations import McpOperationError, get_operation
+from app.services.mcp_control_plane.registry_types import (
+    ConsumerCloudContext,
+    McpDomainArguments,
+    McpDomainOutput,
+    McpMutationPreview,
+    RegistryEntry,
+)
 from app.services.mcp_control_plane.sdk import sdk_deadline
 from app.services.mcp_control_plane.storage import (
     McpStorageError,
@@ -167,121 +182,7 @@ from app.services.mcp_control_plane.waygate import (
     list_project_waygate_servers,
 )
 
-REGISTRY_VERSION = "2026-11-03.2"
-
-
-class McpDomainArguments(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    project_id: str | None = Field(default=None, min_length=1, max_length=64)
-
-
-class McpDomainOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class McpMutationPreview(BaseModel):
-    """Human-reviewable, non-secret mutation plan bound to final revalidation."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    resource_identity: str
-    current_state: str | None
-    intended_transition: str
-    dependent_resources: list[str]
-    destructive: bool
-    estimated_effect: str | None
-    fingerprint: str
-
-
-@dataclass(frozen=True)
-class ConsumerCloudContext:
-    principal: McpPrincipal
-
-    @property
-    def user_id(self) -> str:
-        return self.principal.user_id
-
-    @property
-    def project_id(self) -> str:
-        return self.principal.project_id
-
-    @asynccontextmanager
-    async def openstack_connection(self) -> AsyncIterator[object]:
-        """Grant-scoped connection; the registry never exposes a credential string."""
-        from app.services.mcp_control_plane.connection import consumer_connection
-
-        async with consumer_connection(self.principal) as conn:
-            yield conn
-
-
-_GRANT_METADATA_TOOLS = frozenset({"afterglow_projects_list", "afterglow_capabilities_get", "afterglow_operation_get"})
-
-
-@dataclass(frozen=True)
-class RegistryEntry:
-    name: str
-    description: str
-    arguments: type[McpDomainArguments]
-
-    output: type[McpDomainOutput]
-    minimum_scope: Literal["mcp:read", "mcp:write"]
-    effect: Literal["read", "external_mutation"]
-    service_flag: str | None
-    timeout_seconds: int
-    result_max_bytes: int
-    handler: Callable[[ConsumerCloudContext, McpDomainArguments], Awaitable[McpDomainOutput]]
-    preview_builder: Callable[[ConsumerCloudContext, McpDomainArguments], Awaitable[McpMutationPreview]] | None = None
-    destructive: bool = False
-
-    def __post_init__(self) -> None:
-        if self.effect == "external_mutation" and self.preview_builder is None:
-            raise ValueError("External MCP mutations require a preview builder")
-        if self.effect == "read" and self.preview_builder is not None:
-            raise ValueError("Read-only MCP tools cannot define a mutation preview")
-        if self.effect == "read" and self.destructive:
-            raise ValueError("Read-only MCP tools cannot be destructive")
-
-    @property
-    def operation(self) -> Literal["read", "create", "update"] | None:
-        """Per-project consent operation; `update` covers changing and deleting existing resources.
-
-        Grant metadata tools (approved projects, enabled domains, this grant's
-        own invocation status) read no project resource and need membership only.
-        """
-        if self.name in _GRANT_METADATA_TOOLS:
-            return None
-        if self.effect == "read":
-            return "read"
-        return "create" if self.name.endswith("_create") else "update"
-
-    def mcp_input_schema(self) -> dict[str, Any]:
-        """External MCP mutations add the envelope key without widening the domain model."""
-        schema = self.input_schema()
-        if self.effect != "external_mutation":
-            return schema
-        properties = dict(schema.get("properties", {}))
-        properties["idempotency_key"] = {
-            "type": "string",
-            "description": "Opaque client-generated replay key (8-128 ASCII characters).",
-            "minLength": 8,
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9._:-]{8,128}$",
-        }
-        schema["properties"] = properties
-        schema["required"] = [*schema.get("required", []), "idempotency_key"]
-        return schema
-
-    def enabled(self) -> bool:
-        return self.service_flag is None or bool(getattr(get_settings(), self.service_flag, False))
-
-    def allowed_for(self, principal: McpPrincipal) -> bool:
-        return self.enabled() and self.minimum_scope in principal.scopes
-
-    def input_schema(self) -> dict[str, Any]:
-        return self.arguments.model_json_schema()
-
-    def output_schema(self) -> dict[str, Any]:
-        return self.output.model_json_schema()
+REGISTRY_VERSION = "2026-12-15.1"
 
 
 class CapabilitiesGetArguments(McpDomainArguments):
@@ -325,6 +226,12 @@ _TOOL_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("afterglow_subnet_", "network"),
     ("afterglow_port_", "network"),
     ("afterglow_security_group_", "network"),
+    ("afterglow_router_", "network"),
+    ("afterglow_floating_ip_", "network"),
+    ("afterglow_identity_", "identity"),
+    ("afterglow_orchestration_", "orchestration"),
+    ("afterglow_load_balancer_", "load_balancer"),
+    ("afterglow_dns_", "dns"),
     ("afterglow_database_", "database"),
     ("afterglow_container_", "containers"),
     ("afterglow_file_storage_", "file_storage"),
@@ -355,6 +262,12 @@ _INVENTORY_SERVICE_FLAGS = {
     "object_storage": "service_swift_enabled",
     "key_manager": "service_barbican_enabled",
     "waygate": "service_waygate_enabled",
+    # Heat, Octavia and Designate have no Afterglow deployment flag; their tools report an
+    # unavailable service when the project's catalog has no endpoint.
+    "identity": None,
+    "orchestration": None,
+    "load_balancer": None,
+    "dns": None,
 }
 
 
@@ -3879,6 +3792,19 @@ _ENTRIES: tuple[RegistryEntry, ...] = (
         result_max_bytes=16 * 1024,
         handler=_waygate_server_get,
     ),
+)
+
+
+_ENTRIES = (
+    *_ENTRIES,
+    *tools_network_routing.ENTRIES,
+    *tools_compute_extra.ENTRIES,
+    *tools_identity.ENTRIES,
+    *tools_object_storage.ENTRIES,
+    *tools_file_storage.ENTRIES,
+    *tools_orchestration.ENTRIES,
+    *tools_load_balancer.ENTRIES,
+    *tools_dns.ENTRIES,
 )
 
 

@@ -902,6 +902,137 @@ Canonical registry `2026-11-03.2`는 기존 도구를 보존하고 아래18개 �
 
 정상 POST가 `attachment_id`를 생략하더라도, 후속 raw Nova GET의 관측 `attachment_id`와 Cinder binding의 관측 ID가 다르면 연결 성공을 반환하지 않는다. 같은 project/server/volume에 대한 응답이어도 모순은 post-dispatch `unknown`이며 동일 key·새 key의 자동 replay를 모두 금지한다.
 
+### MCP OpenStack 서비스 확장 (registry `2026-12-15.1`)
+
+Registry `2026-12-15.1`은 Keystone·Swift·Manila·Heat·Octavia·Designate 도구와 Neutron 라우터·플로팅 IP·보안 그룹 규칙, Nova resize·콘솔 로그, Glance 이미지 생성·수정·삭제, Cinder 스냅샷·백업 생성을 추가한다(전체 143개, 읽기 67·변경 76). 공통 규칙:
+
+- 모든 도구는 승인된 현재 프로젝트 소유 자원만 다룬다. 다른 프로젝트 자원과 공유 자원(공유 DNS zone, public/community 이미지 등)은 변경하지 않는다. 변경 도구는 preview와 실행에서 소유권을 각각 다시 확인한다.
+- 승인 종류는 이름으로 정해진다. 새 자원을 만드는 `*_create`만 `create`, 연결·해제·권한 부여·수정·삭제는 `update`, 조회는 `read` 승인이 필요하다.
+- 비밀값은 반환하지 않는다. 콘솔 URL, 애플리케이션 자격 증명 생성(secret 반환), CephX access key, Swift temp URL, Heat 파라미터 값, DNS zone 연락 이메일은 제공하지 않는다. 콘솔 로그는 최대 60KiB이며 알려진 자격 증명 형식을 가린다.
+- Swift 객체 본문은 텍스트·JSON이고 64KiB 이하일 때만 반환하며, 객체 생성은 256KiB 이하 텍스트를 덮어쓰지 않는 조건부 PUT으로만 만든다.
+- 프로젝트 구성원 조회는 브라우저와 같은 `project_owner`/`project_admin` 역할이 필요하다.
+- Octavia 변경은 load balancer가 `ACTIVE`일 때만 허용하며, 하위 자원이 남은 load balancer·pool은 일괄 삭제하지 않고 거부한다. 라우터는 연결된 서브넷이 남으면 삭제를 거부하고 해당 서브넷 ID를 알려준다.
+- Waygate 관리 자원(게이트웨이 VM·port, `afterglow-waygate-*` 보안 그룹)은 새 도구에서도 `waygate_managed_resource`로 거부한다.
+- Heat·Octavia·Designate는 Afterglow 배포 플래그가 없어 항상 목록에 나타나고, 프로젝트 catalog에 endpoint가 없으면 "<서비스> is unavailable for this project"로 실패한다. Swift·Manila 도구는 각 서비스 플래그를 따른다.
+- 도구 자체의 거절(예: 연결된 인터페이스가 남은 라우터 삭제)은 Lumen bridge가 `400 {"detail":{"code":"mcp_tool_refused","message":...}}`로 돌려주어 Lumen 채팅에서도 사유가 보인다. 422는 계속 권한 거부·인자 오류를 뜻한다. 시간 초과와 provider 응답 검증 오류는 일반 실패로 남는다.
+
+같은 릴리스에서 기존 변경 도구를 브라우저 경로와 맞췄다. `afterglow_vm_interface_attach`와 `afterglow_port_create`/`update`는 Waygate 게이트웨이 provider port·보안 그룹을 거부한다. `afterglow_vm_delete`는 브라우저와 같은 정리 순서(`services/instance_cleanup.py`)를 사용해 관리형 스토리지 접근 권한이 회수된 것을 확인한 뒤에만 VM을 삭제한다. `afterglow_vm_create`는 프로젝트에 공개·부여되지 않은 private flavor를 거부한다. `afterglow_vm_volume_attach`/`detach`는 사용 일정 만료 작업 중이면 거부한다. `afterglow_flavor_list`/`get`은 브라우저에서 숨긴 flavor를 보여주지 않는다.
+
+#### Neutron (라우터·플로팅 IP·보안 그룹)
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_router_list` | `mcp:read` · `read` · 읽기 | List project-owned Neutron routers. |
+| `afterglow_router_get` | `mcp:read` · `read` · 읽기 | Get a Neutron router's gateway, administrative state, status, and attached subnet IDs. |
+| `afterglow_router_create` | `mcp:write` · `create` · 변경 | Create a Neutron router with an optional external network gateway. |
+| `afterglow_router_update` | `mcp:write` · `update` · 변경 | Update a Neutron router's name, administrative state, or external network gateway. |
+| `afterglow_router_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete a Neutron router only when no subnet interfaces remain attached. |
+| `afterglow_router_interface_add` | `mcp:write` · `update` · 변경 | Attach an owned subnet interface to a Neutron router. |
+| `afterglow_router_interface_remove` | `mcp:write` · `update` · 변경 | Detach an owned subnet interface from a Neutron router. |
+| `afterglow_floating_ip_list` | `mcp:read` · `read` · 읽기 | List project-owned Neutron floating IP addresses. |
+| `afterglow_floating_ip_get` | `mcp:read` · `read` · 읽기 | Get a Neutron floating IP address and its port and router association. |
+| `afterglow_floating_ip_create` | `mcp:write` · `create` · 변경 | Allocate a Neutron floating IP from an external network, optionally associating an owned port. |
+| `afterglow_floating_ip_associate` | `mcp:write` · `update` · 변경 | Associate a Neutron floating IP with an owned port and optionally one of its fixed IP addresses. |
+| `afterglow_floating_ip_disassociate` | `mcp:write` · `update` · 변경 | Disassociate a Neutron floating IP from its port without releasing the floating address. |
+| `afterglow_floating_ip_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete a Neutron floating IP and release its address. |
+| `afterglow_security_group_create` | `mcp:write` · `create` · 변경 | Create a Neutron security group with a name and description. |
+| `afterglow_security_group_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an owned Neutron security group other than the default group. |
+| `afterglow_security_group_rule_list` | `mcp:read` · `read` · 읽기 | List ingress and egress rules for one owned Neutron security group. |
+| `afterglow_security_group_rule_create` | `mcp:write` · `create` · 변경 | Create an ingress or egress rule in an owned Neutron security group. |
+| `afterglow_security_group_rule_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete a rule from its owned Neutron security group. |
+
+#### Nova·Glance·Cinder 추가
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_vm_resize` | `mcp:write` · `update` · 변경 | Request a Nova server resize to an eligible project-visible flavor while the server is active or shut off. |
+| `afterglow_vm_resize_confirm` | `mcp:write` · `update` · 변경 | Confirm a Nova server resize in VERIFY_RESIZE and commit the new flavor. |
+| `afterglow_vm_resize_revert` | `mcp:write` · `update` · 변경 | Revert a Nova server resize in VERIFY_RESIZE to restore the original allocation. |
+| `afterglow_vm_console_log_get` | `mcp:read` · `read` · 읽기 | Read a bounded tail of the Nova server serial console log without exposing a console URL. |
+| `afterglow_image_create` | `mcp:write` · `create` · 변경 | Request a named Glance image snapshot from a current-project Nova server. |
+| `afterglow_image_update` | `mcp:write` · `update` · 변경 | Update a current-project Glance image name, minimum disk, minimum RAM, tags, or private/shared visibility. |
+| `afterglow_image_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an unprotected private or shared Glance image owned by the current project. |
+| `afterglow_volume_snapshot_create` | `mcp:write` · `create` · 변경 | Request a Cinder snapshot of a current-project volume, including in-use volumes only if explicitly forced. |
+| `afterglow_volume_backup_create` | `mcp:write` · `create` · 변경 | Request a full or incremental Cinder backup of an available current-project volume. |
+
+#### Keystone
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_identity_context_get` | `mcp:read` · `read` · 읽기 | Read the caller's Keystone user, project, project domain, and delegated roles. |
+| `afterglow_identity_project_member_list` | `mcp:read` · `read` · 읽기 | List Keystone project members and their effective roles as a project owner or project admin. |
+| `afterglow_identity_application_credential_list` | `mcp:read` · `read` · 읽기 | List safe metadata for the caller's Keystone application credentials in this project. |
+| `afterglow_identity_application_credential_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete one of the caller's Keystone application credentials in this project when native policy permits. |
+
+#### Swift (`service_swift_enabled`)
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_object_storage_container_list` | `mcp:read` · `read` · 읽기 | List containers and usage in the project's OpenStack Swift account. |
+| `afterglow_object_storage_container_get` | `mcp:read` · `read` · 읽기 | Get an OpenStack Swift container's object count, bytes used, and public-read flag. |
+| `afterglow_object_storage_container_create` | `mcp:write` · `create` · 변경 | Create a private container in the project's OpenStack Swift account. |
+| `afterglow_object_storage_container_delete` | `mcp:write` · `update` · 삭제(파괴적) | Permanently delete an empty private OpenStack Swift container. |
+| `afterglow_object_storage_object_list` | `mcp:read` · `read` · 읽기 | List objects in an OpenStack Swift container with prefix and marker filtering. |
+| `afterglow_object_storage_object_get` | `mcp:read` · `read` · 읽기 | Get OpenStack Swift object metadata and inline UTF-8 text or JSON of at most 64 KiB. |
+| `afterglow_object_storage_object_create` | `mcp:write` · `create` · 변경 | Create a UTF-8 text object in a private OpenStack Swift container without overwriting an existing object. |
+| `afterglow_object_storage_object_delete` | `mcp:write` · `update` · 삭제(파괴적) | Permanently delete one OpenStack Swift object from a private container. |
+
+#### Manila (`service_manila_enabled`)
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_file_storage_share_list` | `mcp:read` · `read` · 읽기 | List OpenStack Manila file shares in the selected project. |
+| `afterglow_file_storage_share_get` | `mcp:read` · `read` · 읽기 | Inspect an OpenStack Manila file share, its mount paths and its access-rule summary. |
+| `afterglow_file_storage_share_create` | `mcp:write` · `create` · 변경 | Request a private OpenStack Manila NFS, CIFS or CephFS file share. |
+| `afterglow_file_storage_share_extend` | `mcp:write` · `update` · 변경 | Increase the requested capacity of a private OpenStack Manila file share. |
+| `afterglow_file_storage_share_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete a private OpenStack Manila file share that has no snapshots. |
+| `afterglow_file_storage_access_rule_list` | `mcp:read` · `read` · 읽기 | List OpenStack Manila file share access rules without their credentials. |
+| `afterglow_file_storage_access_rule_grant` | `mcp:write` · `update` · 변경 | Grant an IP address, CephX identity or user access to a private OpenStack Manila file share. |
+| `afterglow_file_storage_access_rule_revoke` | `mcp:write` · `update` · 삭제(파괴적) | Revoke an access rule on a private OpenStack Manila file share. |
+
+#### Heat
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_orchestration_stack_list` | `mcp:read` · `read` · 읽기 | List OpenStack Heat stacks in the authorized project. |
+| `afterglow_orchestration_stack_get` | `mcp:read` · `read` · 읽기 | Get an OpenStack Heat stack's status, parameter names, and filtered outputs. |
+| `afterglow_orchestration_stack_resource_list` | `mcp:read` · `read` · 읽기 | List resources in an OpenStack Heat stack. |
+| `afterglow_orchestration_stack_event_list` | `mcp:read` · `read` · 읽기 | List the latest events in an OpenStack Heat stack. |
+| `afterglow_orchestration_stack_create` | `mcp:write` · `create` · 변경 | Create an OpenStack Heat stack from an inline template and parameters. |
+| `afterglow_orchestration_stack_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an OpenStack Heat stack and its non-retained resources. |
+
+#### Octavia
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_load_balancer_list` | `mcp:read` · `read` · 읽기 | List Octavia load balancers owned by the selected project. |
+| `afterglow_load_balancer_get` | `mcp:read` · `read` · 읽기 | Get an owned Octavia load balancer's VIP, status, listener IDs, and pool IDs. |
+| `afterglow_load_balancer_create` | `mcp:write` · `create` · 변경 | Create an Octavia load balancer on an owned or explicitly shared Neutron VIP subnet. |
+| `afterglow_load_balancer_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an owned Octavia load balancer with no listeners or pools without cascading. |
+| `afterglow_load_balancer_listener_create` | `mcp:write` · `create` · 변경 | Create an Octavia listener on an owned load balancer with an optional default pool. |
+| `afterglow_load_balancer_listener_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an Octavia listener without L7 policies from an owned load balancer. |
+| `afterglow_load_balancer_pool_create` | `mcp:write` · `create` · 변경 | Create an Octavia backend pool on an owned load balancer or listener. |
+| `afterglow_load_balancer_pool_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an Octavia pool with no members or health monitor from an owned load balancer. |
+| `afterglow_load_balancer_member_list` | `mcp:read` · `read` · 읽기 | List Octavia backend members in a pool on an owned load balancer. |
+| `afterglow_load_balancer_member_create` | `mcp:write` · `create` · 변경 | Create an Octavia backend member in a pool on an owned load balancer. |
+| `afterglow_load_balancer_member_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an Octavia backend member from a pool on an owned load balancer. |
+| `afterglow_load_balancer_health_monitor_create` | `mcp:write` · `create` · 변경 | Create an Octavia health monitor for a pool on an owned load balancer. |
+| `afterglow_load_balancer_health_monitor_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an Octavia health monitor from a pool on an owned load balancer. |
+
+#### Designate
+
+| 도구 | 범위·승인 | 설명 |
+|---|---|---|
+| `afterglow_dns_zone_list` | `mcp:read` · `read` · 읽기 | List owned unshared Designate DNS zones. |
+| `afterglow_dns_zone_get` | `mcp:read` · `read` · 읽기 | Get metadata for an owned unshared Designate DNS zone. |
+| `afterglow_dns_zone_create` | `mcp:write` · `create` · 변경 | Create a primary Designate DNS zone. |
+| `afterglow_dns_zone_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an owned unshared Designate DNS zone and its recordsets. |
+| `afterglow_dns_recordset_list` | `mcp:read` · `read` · 읽기 | List Designate DNS recordsets and their bounded record data in an owned unshared zone. |
+| `afterglow_dns_recordset_get` | `mcp:read` · `read` · 읽기 | Get an owned Designate DNS recordset and its bounded record data in an unshared zone. |
+| `afterglow_dns_recordset_create` | `mcp:write` · `create` · 변경 | Create a Designate DNS recordset in an owned unshared zone. |
+| `afterglow_dns_recordset_update` | `mcp:write` · `update` · 변경 | Update records, TTL, or description on an owned Designate DNS recordset. |
+| `afterglow_dns_recordset_delete` | `mcp:write` · `update` · 삭제(파괴적) | Delete an owned Designate DNS recordset other than SOA or NS. |
+
 ## 개인 MCP 키와 공개 연결 확인
 
 사용자 화면은 `/dashboard/account`의 **외부 AI 접근**, 연결 안내는 공개 `/docs/mcp`다. 나란한 OAuth/API 키 선택지에서 선택한 방식의 setup와 저장된 연결/키 목록만 표시한다. 각 `mcp.json`은 전체 복사 버튼을 제공한다. MCP 개인 키는 브라우저 access JWT나 Lumen 추론 API 키와 다르다. 발급 사용자·승인 프로젝트와 restricted Keystone application credential에 묶이며 `read` 또는 명시적 `manage`를 사용한다. 평문 키는 발급 응답 한 번만 반환하고 `Cache-Control: no-store`/`Pragma: no-cache`로 캐싱을 금지한다. 목록에는 prefix만 포함되고 서버는 해시를 저장한다.

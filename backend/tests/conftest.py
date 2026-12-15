@@ -747,3 +747,13 @@ def _isolate_backup_system_identity_cache(monkeypatch):
 
     monkeypatch.setattr(backup_system_account, "_cached_record", None)
     monkeypatch.setattr(backup_system_account, "_cached_domain", None)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_auth_reuse():
+    """Each test starts without another test's short-lived authentication results."""
+    from app.services import auth_reuse
+
+    auth_reuse.clear()
+    yield
+    auth_reuse.clear()

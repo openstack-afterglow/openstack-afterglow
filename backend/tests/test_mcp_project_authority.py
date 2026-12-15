@@ -1766,12 +1766,32 @@ async def test_every_tool_declares_its_consent_operation():
     from app.services.mcp_control_plane.registry import registry_entries
 
     operations = {entry.name: entry.operation for entry in registry_entries()}
+    # Only tools that make a new resource need "create" consent; attaching, granting or
+    # associating changes an existing resource and needs "update".
     assert {name for name, operation in operations.items() if operation == "create"} == {
+        "afterglow_dns_recordset_create",
+        "afterglow_dns_zone_create",
+        "afterglow_file_storage_share_create",
+        "afterglow_floating_ip_create",
+        "afterglow_image_create",
+        "afterglow_load_balancer_create",
+        "afterglow_load_balancer_health_monitor_create",
+        "afterglow_load_balancer_listener_create",
+        "afterglow_load_balancer_member_create",
+        "afterglow_load_balancer_pool_create",
         "afterglow_network_create",
-        "afterglow_subnet_create",
+        "afterglow_object_storage_container_create",
+        "afterglow_object_storage_object_create",
+        "afterglow_orchestration_stack_create",
         "afterglow_port_create",
+        "afterglow_router_create",
+        "afterglow_security_group_create",
+        "afterglow_security_group_rule_create",
+        "afterglow_subnet_create",
         "afterglow_vm_create",
+        "afterglow_volume_backup_create",
         "afterglow_volume_create",
+        "afterglow_volume_snapshot_create",
     }
     assert {name for name, operation in operations.items() if operation is None} == {
         "afterglow_projects_list",

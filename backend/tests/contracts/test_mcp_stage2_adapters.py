@@ -484,7 +484,7 @@ def test_stage2_tools_gated_by_service_feature_flags(monkeypatch):
         }
     )
     monkeypatch.setattr(
-        "app.services.mcp_control_plane.registry.get_settings",
+        "app.services.mcp_control_plane.registry_types.get_settings",
         lambda: disabled_settings,
     )
 
@@ -508,7 +508,7 @@ def test_stage2_tools_gated_by_service_feature_flags(monkeypatch):
         }
     )
     monkeypatch.setattr(
-        "app.services.mcp_control_plane.registry.get_settings",
+        "app.services.mcp_control_plane.registry_types.get_settings",
         lambda: enabled_settings,
     )
 

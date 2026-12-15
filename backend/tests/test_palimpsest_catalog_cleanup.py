@@ -26,6 +26,7 @@ async def cleanup_state(catalog_db, monkeypatch):
     monkeypatch.setattr(cache, "_get_redis", AsyncMock(return_value=redis))
     monkeypatch.setattr(palimpsest_catalog_consume, "current_writer", AsyncMock())
     monkeypatch.setattr("app.api.deps.require_admin", AsyncMock(side_effect=lambda info: info))
+    monkeypatch.setattr("app.services.layer_consume_resources.lookup_for_server", AsyncMock(return_value=[]))
     state = SimpleNamespace(
         deletes=[],
         denied=[],
@@ -159,13 +160,13 @@ async def cleanup_state(catalog_db, monkeypatch):
 async def test_normal_and_admin_shared_hook_revoke_exact_service_rule_before_server_delete(
     cleanup_state, catalog_db, admin
 ):
-    from app.api.compute.instances import _revoke_instance_storage_grants
+    from app.services.instance_cleanup import revoke_instance_storage_grants
 
     state = cleanup_state
     info = {**state.info, "is_system_admin": admin}
     if admin:
         info["project_id"] = OTHER  # Actor workspace is not target ownership.
-    await _revoke_instance_storage_grants(state.conn, "exact-server", state.server, info)
+    await revoke_instance_storage_grants(state.conn, "exact-server", state.server, info)
     assert state.denied == [("exact-share", "exact-rule")] and state.deletes == []
     assert await cleanup.submit_instance_delete(state.conn, "exact-server", state.server, info)
     await cleanup.finish_instance_delete(state.conn, "exact-server", state.server, info)

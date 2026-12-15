@@ -7,6 +7,7 @@ import pytest
 from openstack.compute.v2.server import Server
 from openstack.compute.v2.volume_attachment import VolumeAttachment
 
+from app.services import instance_usage
 from app.services.mcp_control_plane import storage
 
 PROJECT = "project-a"
@@ -109,12 +110,14 @@ def cloud(monkeypatch):
 
     state.conn = SimpleNamespace(
         compute=SimpleNamespace(
+            request=lambda *_args, **_kwargs: pytest.fail("This fixture uses direct fake SDK reads"),
             get=raw_get,
             get_server=get_server,
             create_volume_attachment=attach,
             delete_volume_attachment=detach,
         ),
         block_storage=SimpleNamespace(get=raw_get, get_volume=get_volume, update_volume=update, extend_volume=extend),
+        endpoint_for=lambda _: "https://synthetic.invalid/identity",
     )
     monkeypatch.setattr(storage, "check_mutation_dispatch", lambda: state.events.append("fence"))
     return state
@@ -250,6 +253,19 @@ async def test_attach_preview_and_request_do_not_choose_guest_device(cloud):
         "device": "/dev/vda",
         "requested_action": "attach_volume",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["attach", "detach"])
+async def test_expiry_operation_refuses_volume_mutation_before_any_native_write(cloud, action):
+    if action == "detach":
+        attached(cloud)
+    cloud.server["metadata"] = instance_usage.adoption_metadata()
+    cloud.server["metadata"][instance_usage.METADATA_PREFIX + "state"] = "shelve_requested"
+    request = getattr(storage, f"request_project_server_volume_{action}")
+    with pytest.raises(storage.McpStorageError, match="expiry operation fences"):
+        await request(cloud.conn, project_id=PROJECT, server_id=SERVER, volume_id=VOLUME)
+    assert cloud.writes == []
 
 
 @pytest.mark.asyncio

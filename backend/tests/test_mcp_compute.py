@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.services import instance_cleanup, instance_health
 from app.services.mcp_control_plane.compute import (
     McpComputeError,
     get_project_server,
@@ -19,7 +21,6 @@ from app.services.mcp_control_plane.compute import (
     request_project_server_create,
     request_project_server_delete,
 )
-from tests.test_palimpsest_catalog import catalog_db as catalog_db
 
 
 @pytest.mark.asyncio
@@ -280,7 +281,9 @@ async def test_cloud_overview_counts_only_exact_project_provider_records():
 
 
 @pytest.mark.asyncio
-async def test_vm_delete_previews_and_deletes_only_owned_server_without_force(catalog_db):
+async def test_vm_delete_previews_and_deletes_only_owned_server_without_force(empty_layer_consume_db, monkeypatch):
+    server_id = "11111111-1111-4111-8111-111111111111"
+    monkeypatch.setattr(instance_cleanup.neutron, "cleanup_instance_fips", lambda *_: None)
     calls: list[tuple[str, object]] = []
 
     class Compute:
@@ -300,16 +303,89 @@ async def test_vm_delete_previews_and_deletes_only_owned_server_without_force(ca
 
     conn = SimpleNamespace(compute=Compute())
 
-    preview = await preview_project_server_delete(conn, project_id="project-a", server_id="server-a")
-    result = await request_project_server_delete(conn, project_id="project-a", server_id="server-a")
+    preview = await preview_project_server_delete(conn, project_id="project-a", server_id=server_id)
+    result = await request_project_server_delete(conn, project_id="project-a", server_id=server_id)
 
     assert preview["requested_action"] == "delete"
     assert result["requested_action"] == "delete"
     assert calls == [
-        ("get_server", "server-a"),
-        ("get_server", "server-a"),
-        ("delete_server", ("server-a", {"ignore_missing": False, "force": False})),
+        ("get_server", server_id),
+        ("get_server", server_id),
+        ("get_server", server_id),
+        ("delete_server", (server_id, {"ignore_missing": False, "force": False})),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending", [False, True])
+async def test_vm_delete_waits_for_managed_grant_before_native_and_union_cleanup(
+    empty_layer_consume_db, monkeypatch, pending
+):
+    server_id = "11111111-1111-4111-8111-111111111111"
+    grant = {"s": "data-share", "i": "rule-a", "t": "ip", "a": "192.0.2.10", "l": "rw", "m": True}
+    rule = {
+        "id": "rule-a",
+        "access_type": "ip",
+        "access_to": "192.0.2.10",
+        "access_level": "rw",
+        "state": "active",
+        "metadata": {instance_cleanup.STORAGE_RULE_OWNER: server_id},
+    }
+    server = {
+        "id": server_id,
+        "name": "vm",
+        "status": "ACTIVE",
+        "project_id": "project-a",
+        "metadata": {
+            instance_cleanup.storage_grant_key("data-share"): json.dumps(grant),
+            "union_strategy": "dynamic",
+            "union_share_ids": "none,upper-share",
+            "union_upper_volume_id": "upper-volume",
+            "union_health_id": "health-token",
+        },
+    }
+    calls = []
+
+    def deny(_conn, share, rule_id):
+        calls.append(("rule", share, rule_id))
+        if not pending:
+            rule.clear()
+
+    async def revoke_token(token):
+        calls.append(("health", token))
+
+    monkeypatch.setattr(instance_cleanup.manila, "get_access_rule", lambda *_: rule or None)
+    monkeypatch.setattr(instance_cleanup.manila, "revoke_access_rule", deny)
+    monkeypatch.setattr(
+        instance_cleanup.manila,
+        "get_file_storage",
+        lambda *_: SimpleNamespace(project_id="project-a", share_proto="NFS"),
+    )
+    monkeypatch.setattr(instance_health, "revoke_report_token_by_instance", revoke_token)
+    monkeypatch.setattr(instance_cleanup.manila, "delete_file_storage", lambda _, share: calls.append(("share", share)))
+    monkeypatch.setattr(instance_cleanup.cinder, "delete_volume", lambda _, volume: calls.append(("volume", volume)))
+    monkeypatch.setattr(instance_cleanup.neutron, "cleanup_instance_fips", lambda _, vm: calls.append(("fip", vm)))
+    conn = SimpleNamespace(
+        _afterglow_project_id="project-a",
+        compute=SimpleNamespace(
+            get_server=lambda _: server,
+            delete_server=lambda vm, **_: calls.append(("server", vm)),
+        ),
+    )
+    if pending:
+        with pytest.raises(McpComputeError, match="회수가 아직 완료되지 않았습니다"):
+            await request_project_server_delete(conn, project_id="project-a", server_id=server_id)
+        assert calls == [("rule", "data-share", "rule-a")]
+    else:
+        await request_project_server_delete(conn, project_id="project-a", server_id=server_id)
+        assert calls == [
+            ("rule", "data-share", "rule-a"),
+            ("health", "health-token"),
+            ("server", server_id),
+            ("share", "upper-share"),
+            ("volume", "upper-volume"),
+            ("fip", server_id),
+        ]
 
 
 @pytest.mark.asyncio
@@ -390,7 +466,7 @@ def create_cloud(monkeypatch):
         "min_disk": 10,
         "min_ram": 2048,
     }
-    flavor = {"id": "1", "name": "cpu.nano", "vcpus": 2, "ram": 4096, "disk": 0, "extra_specs": {}}
+    flavor = {"id": "1", "name": "cpu.nano", "vcpus": 2, "ram": 4096, "disk": 0, "is_public": True, "extra_specs": {}}
     network = {
         "id": _CREATE_NETWORK,
         "project_id": "project-a",
@@ -422,6 +498,9 @@ def create_cloud(monkeypatch):
     class Compute:
         def get_flavor(self, _id, **_kwargs):
             return flavor.copy()
+
+        def get_flavor_access(self, flavor_id):
+            return state.get("flavor_access", {}).get(flavor_id, [])
 
         def get(self, path, **_kwargs):
             assert path == "/os-keypairs/my-key"
@@ -513,6 +592,26 @@ def create_cloud(monkeypatch):
         security_group_ids=[_CREATE_GROUP_A, _CREATE_GROUP_B],
     )
     return conn, arguments, state, image, flavor, network, keypair
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("grant", [False, True])
+async def test_admin_vm_create_requires_project_grant_for_private_flavor(create_cloud, grant):
+    conn, arguments, state, _, flavor, _, _ = create_cloud
+    conn._afterglow_compute_admin = True
+    flavor["is_public"] = False
+    state["flavor_access"] = {
+        flavor["id"]: [{"flavor_id": flavor["id"], "tenant_id": "project-a" if grant else "foreign"}]
+    }
+    if grant:
+        result = await request_project_server_create(conn, **arguments)
+        assert result["id"] in state["servers"]
+    else:
+        for operation in (preview_project_server_create, request_project_server_create):
+            with pytest.raises(McpComputeError, match="flavor is unavailable"):
+                await operation(conn, **arguments)
+        assert state["admissions"] == 0
+        assert state["create_bodies"] == []
 
 
 @pytest.mark.asyncio

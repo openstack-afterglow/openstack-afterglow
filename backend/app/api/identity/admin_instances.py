@@ -1227,9 +1227,10 @@ async def release_admin_instance_floating_ip(instance_id: str, floating_ip_id: s
 
 async def _storage_context(conn, instance_id, share_id=None):
     from app.api.compute import instances
+    from app.services import instance_cleanup
 
     server = await asyncio.to_thread(_server, conn, instance_id)
-    grants = instances._storage_grants(server)
+    grants = instance_cleanup.storage_grants(server)
     share_ids = {share_id} if share_id else set(grants)
     if not share_id:
         share_ids.update(

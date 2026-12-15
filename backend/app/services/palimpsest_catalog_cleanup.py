@@ -488,6 +488,19 @@ async def _floating_ips(conn, row, redis):
             raise HTTPException(409, "Catalog floating IP deletion is not confirmed")
 
 
+async def _mcp_scheduled_cleanup_owns_delete(conn, row, info) -> bool:
+    """Keep MCP's existing scheduled-cleanup exclusion at both native mutation stages."""
+    if not isinstance(info, McpCleanupAuthority):
+        return False
+    from app.services import instance_usage_cleanup
+
+    if not await instance_usage_cleanup.receipt_owns_cleanup(conn, row):
+        return False
+    if (row.resource_snapshot or {})[instance_usage_cleanup.RECEIPT].get("complete"):
+        return True
+    raise HTTPException(409, "Scheduled resource cleanup owns this consume; native absence reconciliation is pending")
+
+
 async def revoke_before_instance_delete(conn, instance_id, server, info):
     consume_id = await lookup_catalog_consume(instance_id, server, info)
     if consume_id is None:
@@ -495,6 +508,8 @@ async def revoke_before_instance_delete(conn, instance_id, server, info):
     async with _cleanup_session() as session:
         context = await _context(session, consume_id, info)
         row, snapshot, redis, state, consumer, marker, sources = context
+        if await _mcp_scheduled_cleanup_owns_delete(conn, row, info):
+            return
         await _server(conn, row, redis, state, consumer, marker, instance_id=instance_id, server=server)
         port = await _resource(conn, "port", row, redis, state, consumer, marker)
         if port is not None and getattr(port, "device_id", None) not in {"", instance_id}:
@@ -510,6 +525,8 @@ async def submit_instance_delete(conn, instance_id, server, info):
         return False
     async with _cleanup_session() as session:
         row, _, redis, state, consumer, marker, _ = await _context(session, consume_id, info)
+        if await _mcp_scheduled_cleanup_owns_delete(conn, row, info):
+            return True
         current = await _server(conn, row, redis, state, consumer, marker, instance_id=instance_id, server=server)
         if not (row.resources or {}).get("catalog_grants_revoked"):
             raise HTTPException(409, "Catalog grant revocation is not confirmed")

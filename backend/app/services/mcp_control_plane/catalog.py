@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from openstack.resource import Body, Resource
 
+from app.services.flavor_eligibility import is_flavor_frontend_visible
 from app.services.gpu_inventory import is_gpu_flavor
 from app.services.instance_usage import requires_schedule
 from app.services.mcp_control_plane.sdk import run_sdk
@@ -109,7 +110,7 @@ def _flavor_visible(conn: Any, flavor: Any, *, project_id: str, flavor_id: str) 
     )
 
 
-def _safe_flavor(conn: Any, flavor: Any, *, flavor_id: str) -> dict[str, Any]:
+def _safe_flavor(conn: Any, flavor: Any, *, flavor_id: str) -> dict[str, Any] | None:
     specs = flavor_extra_specs(conn.compute, flavor)
     if (
         not isinstance(specs, Mapping)
@@ -120,6 +121,8 @@ def _safe_flavor(conn: Any, flavor: Any, *, flavor_id: str) -> dict[str, Any]:
         )
     ):
         raise McpCatalogError("Catalog flavor extra specs are malformed")
+    if not is_flavor_frontend_visible({"extra_specs": specs}):
+        return None
     vcpus = _integer(_field(flavor, "vcpus"), "vcpus", minimum=1)
     ram = _integer(_field(flavor, "ram"), "ram", minimum=1)
     # Do not pass provider names or an untrusted is_gpu flag to classifiers.
@@ -152,7 +155,9 @@ def _list_flavors(conn: Any, *, project_id: str, limit: int, marker: str | None,
             continue
         if not _flavor_visible(conn, flavor, project_id=project_id, flavor_id=flavor_id):
             continue
-        result.append(_safe_flavor(conn, flavor, flavor_id=flavor_id))
+        safe = _safe_flavor(conn, flavor, flavor_id=flavor_id)
+        if safe is not None:
+            result.append(safe)
     return {"flavors": result, "next_marker": last if count == limit else None}
 
 
@@ -162,7 +167,10 @@ def _get_flavor(conn: Any, *, project_id: str, flavor_id: str):
         raise McpCatalogError("Catalog flavor identity does not match")
     if not _flavor_visible(conn, flavor, project_id=project_id, flavor_id=flavor_id):
         raise McpCatalogError("Catalog flavor access cannot be proven")
-    return _safe_flavor(conn, flavor, flavor_id=flavor_id)
+    safe = _safe_flavor(conn, flavor, flavor_id=flavor_id)
+    if safe is None:
+        raise McpCatalogError("Catalog flavor is unavailable")
+    return safe
 
 
 def _image_visible(conn: Any, image: Any, *, project_id: str, image_id: str) -> bool:

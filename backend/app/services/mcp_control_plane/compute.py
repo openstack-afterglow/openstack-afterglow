@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 from urllib.parse import quote
 
@@ -14,12 +15,14 @@ from app.models.compute import FlavorInfo
 from app.models.instance_usage import UsageScheduleRequest, UsageScheduleUpdate
 from app.services import flavor_eligibility, instance_usage_governance
 from app.services.gpu_inventory import is_gpu_flavor
+from app.services.instance_cleanup import delete_instance
 from app.services.instance_names import ensure_unique_instance_name, normalize_requested_instance_name
 from app.services.instance_usage import (
     prepare_user_creation,
     require_creation_schedule_current,
     require_resume_schedule,
 )
+from app.services.mcp_control_plane.catalog import McpCatalogError, _flavor_visible
 from app.services.mcp_control_plane.sdk import _drain, check_mutation_dispatch, run_sdk
 from app.services.waygate_managed import WaygateManagedResourceError, require_server_not_waygate_managed
 
@@ -153,14 +156,30 @@ def _checked_server_delete(server: Any, *, project_id: str) -> dict[str, str | N
 
 
 def _prepare_server_delete(conn: Any, *, project_id: str, server_id: str) -> dict[str, str | None]:
-    return _checked_server_delete(conn.compute.get_server(server_id), project_id=project_id)
+    _, safe_server = _read_server_for_delete(conn, project_id=project_id, server_id=server_id)
+    return safe_server
 
 
-def _delete_server(conn: Any, server: Any, *, project_id: str, server_id: str) -> dict[str, str | None]:
+def _read_server_for_delete(conn: Any, *, project_id: str, server_id: str) -> tuple[Any, dict[str, str | None]]:
+    server = conn.compute.get_server(server_id)
     safe_server = _checked_server_delete(server, project_id=project_id)
+    if safe_server["id"] != server_id:
+        raise McpComputeError("Nova server identity cannot be proven")
+    return server, safe_server
+
+
+def _delete_server(conn: Any, server_id: str, *, project_id: str) -> None:
+    _read_server_for_delete(conn, project_id=project_id, server_id=server_id)
     check_mutation_dispatch()
     conn.compute.delete_server(server_id, ignore_missing=False, force=False)
-    return safe_server
+
+
+async def _run_delete_sdk(operation, *args, **kwargs):
+    def dispatch():
+        check_mutation_dispatch()
+        return operation(*args, **kwargs)
+
+    return await run_sdk(dispatch)
 
 
 def _safe_server_interface(conn: Any, resource: Any, *, project_id: str) -> dict[str, str | None]:
@@ -315,23 +334,25 @@ async def preview_project_server_delete(conn: Any, *, project_id: str, server_id
 async def request_project_server_delete(conn: Any, *, project_id: str, server_id: str) -> dict[str, str | None]:
     """Delete one exact-project Nova server without force or missing-resource suppression."""
     try:
-        server = await run_sdk(conn.compute.get_server, server_id)
-        safe_server = _checked_server_delete(server, project_id=project_id)
-        from app.services.palimpsest_catalog_cleanup import McpCleanupAuthority, cleanup_consume, lookup_catalog_consume
+        server, safe_server = await run_sdk(_read_server_for_delete, conn, project_id=project_id, server_id=server_id)
+        from app.services.palimpsest_catalog_cleanup import McpCleanupAuthority
 
         authority = McpCleanupAuthority(conn, getattr(conn, "_afterglow_user_id", ""), project_id)
-        consume_id = await lookup_catalog_consume(server_id, server, authority)
-        if consume_id is not None:
-            await cleanup_consume(conn, consume_id, authority)
-            return safe_server
-        return await run_sdk(_delete_server, conn, server, project_id=project_id, server_id=server_id)
+        await delete_instance(
+            conn,
+            server_id,
+            server,
+            authority,
+            project_id=project_id,
+            delete_native=partial(_delete_server, project_id=project_id),
+            run_sdk=_run_delete_sdk,
+        )
+        return safe_server
     except (McpComputeError, WaygateManagedResourceError):
         raise
+    except HTTPException as exc:
+        raise McpComputeError(str(exc.detail)) from exc
     except Exception as exc:
-        from fastapi import HTTPException
-
-        if isinstance(exc, HTTPException):
-            raise McpComputeError(str(exc.detail)) from exc
         raise McpComputeError("Nova server deletion is unavailable") from exc
 
 
@@ -424,6 +445,12 @@ def _prepare_server_create(
 
     native_flavor = conn.compute.get_flavor(flavor_id, get_extra_specs=True)
     if native_flavor is None or _field(native_flavor, "id") != flavor_id:
+        raise McpComputeError("Nova create flavor is unavailable")
+    try:
+        visible = _flavor_visible(conn, native_flavor, project_id=project_id, flavor_id=flavor_id)
+    except McpCatalogError as exc:
+        raise McpComputeError("Nova create flavor visibility cannot be proven") from exc
+    if not visible:
         raise McpComputeError("Nova create flavor is unavailable")
     specs = _field(native_flavor, "extra_specs")
     if not isinstance(specs, Mapping):

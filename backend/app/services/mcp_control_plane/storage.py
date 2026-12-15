@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from fastapi import HTTPException
+
+from app.services import instance_usage
 from app.services.mcp_control_plane.compute import McpComputeError, list_project_server_volume_attachment_ids
 from app.services.mcp_control_plane.sdk import check_mutation_dispatch, run_sdk
 from app.services.waygate_managed import WaygateManagedResourceError, require_server_not_waygate_managed
@@ -672,7 +675,6 @@ def _prepare_server_volume_attach(conn: Any, *, project_id: str, server_id: str,
 
 
 def _attach_server_volume(conn: Any, *, project_id: str, server_id: str, volume_id: str) -> dict[str, Any]:
-    _prepare_server_volume_attach(conn, project_id=project_id, server_id=server_id, volume_id=volume_id)
     check_mutation_dispatch()
     created = conn.compute.create_volume_attachment(server_id, volume=volume_id)
     summary = _management_attachment_summary(created, server_id=server_id, volume_id=volume_id, action="attach_volume")
@@ -775,19 +777,6 @@ def _prepare_server_volume_detach(conn: Any, *, project_id: str, server_id: str,
     return {**summary, "server_status": _field(server, "status"), "volume_status": safe["status"]}
 
 
-def _detach_server_volume(conn: Any, *, project_id: str, server_id: str, volume_id: str) -> dict[str, Any]:
-    from openstack.compute.v2.server import Server
-
-    preview = _prepare_server_volume_detach(conn, project_id=project_id, server_id=server_id, volume_id=volume_id)
-    # The installed proxy takes server first. A typed, already-verified identity
-    # avoids its legacy argument-order heuristic performing find_server after
-    # the final dispatch fence. This object is URI context, not ownership proof.
-    server = Server.existing(id=server_id)
-    check_mutation_dispatch()
-    conn.compute.delete_volume_attachment(server, volume_id, ignore_missing=False)
-    return {key: value for key, value in preview.items() if key not in {"server_status", "volume_status"}}
-
-
 async def _run_volume_management(operation: Any, conn: Any, **kwargs: Any) -> dict[str, Any]:
     try:
         return await run_sdk(operation, conn, **kwargs)
@@ -838,12 +827,45 @@ async def preview_project_server_volume_attach(
     )
 
 
+async def _request_server_volume_mutation(
+    conn: Any, *, project_id: str, server_id: str, volume_id: str, attach: bool
+) -> dict[str, Any]:
+    from openstack.compute.v2.server import Server
+
+    try:
+        server = await run_sdk(_management_server, conn, project_id=project_id, server_id=server_id)
+        async with instance_usage.volume_mutation_lease(conn, server) as lease:
+            prepare = _prepare_server_volume_attach if attach else _prepare_server_volume_detach
+            prepared = await run_sdk(prepare, conn, project_id=project_id, server_id=server_id, volume_id=volume_id)
+            if not await lease.current():
+                raise McpStorageError("Instance volume operation lease is no longer current")
+            if attach:
+                return await run_sdk(
+                    _attach_server_volume, conn, project_id=project_id, server_id=server_id, volume_id=volume_id
+                )
+
+            def detach():
+                # Typed URI context avoids an SDK lookup after the dispatch fence.
+                target = Server.existing(id=server_id)
+                check_mutation_dispatch()
+                conn.compute.delete_volume_attachment(target, volume_id, ignore_missing=False)
+
+            await run_sdk(detach)
+            return {key: value for key, value in prepared.items() if key not in {"server_status", "volume_status"}}
+    except (McpStorageError, WaygateManagedResourceError):
+        raise
+    except HTTPException as exc:
+        raise McpStorageError(str(exc.detail)) from exc
+    except Exception as exc:
+        raise McpStorageError("Cinder/Nova volume management is unavailable") from exc
+
+
 async def request_project_server_volume_attach(
     conn: Any, *, project_id: str, server_id: str, volume_id: str
 ) -> dict[str, Any]:
     """Request and corroborate one Nova attachment without choosing a device."""
-    return await _run_volume_management(
-        _attach_server_volume, conn, project_id=project_id, server_id=server_id, volume_id=volume_id
+    return await _request_server_volume_mutation(
+        conn, project_id=project_id, server_id=server_id, volume_id=volume_id, attach=True
     )
 
 
@@ -860,6 +882,6 @@ async def request_project_server_volume_detach(
     conn: Any, *, project_id: str, server_id: str, volume_id: str
 ) -> dict[str, Any]:
     """Detach exactly one proven data attachment, never delete the volume."""
-    return await _run_volume_management(
-        _detach_server_volume, conn, project_id=project_id, server_id=server_id, volume_id=volume_id
+    return await _request_server_volume_mutation(
+        conn, project_id=project_id, server_id=server_id, volume_id=volume_id, attach=False
     )

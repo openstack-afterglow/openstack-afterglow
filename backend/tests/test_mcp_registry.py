@@ -324,7 +324,7 @@ def test_consumer_registry_excludes_lumen_service_and_its_api_key_controls():
 @pytest.mark.asyncio
 async def test_capabilities_reports_only_domains_with_registered_enabled_tools(monkeypatch):
     monkeypatch.setattr(
-        "app.services.mcp_control_plane.registry.get_settings",
+        "app.services.mcp_control_plane.registry_types.get_settings",
         lambda: SimpleNamespace(service_trove_enabled=True, service_zun_enabled=True),
     )
     principal = McpPrincipal(
@@ -340,7 +340,17 @@ async def test_capabilities_reports_only_domains_with_registered_enabled_tools(m
 
     result = await entry.handler(ConsumerCloudContext(principal=principal), entry.arguments())
 
-    assert result.enabled_domains == ["compute", "containers", "database", "network", "storage"]
+    assert result.enabled_domains == [
+        "compute",
+        "containers",
+        "database",
+        "dns",
+        "identity",
+        "load_balancer",
+        "network",
+        "orchestration",
+        "storage",
+    ]
 
 
 def test_external_mutation_schema_requires_envelope_key_without_widening_domain_schema():

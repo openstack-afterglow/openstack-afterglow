@@ -83,6 +83,10 @@ Backend `uv.lock`, frontend Bun·npm lock, root CLI `uv.lock`, operator `uv.lock
 - 정책 `@`는 현재 인증·project/resource/user ownership·key scope·machine credential ceiling·system-only 경계를 해제하지 않습니다. 서비스 권한 조회 장애를 stale role 또는 전권 fallback으로 바꾸지 않고 `service_permission_errors`로 확정 거부와 구분합니다. 정책 파일은 신뢰된 운영자 설정이며 tenant가 편집할 API는 제공하지 않습니다.
 - 명시적 preset cutover는 이전 프리셋의 서비스 inference edge만 제거하고 role ID·직접 할당·native project/member/reader edge·운영자 custom edge·로그인 family를 보존합니다. 새로운 native 정책을 먼저 배포해야 하며 기존 운영 IAM을 source 변경이나 시작 시 자동 수정하지 않습니다.
 
+### 읽기 요청의 짧은 인증 재사용
+
+일반 프로젝트 경로의 GET/HEAD 요청은 같은 access JWT·선택 프로젝트·client IP·기기 지문 조합의 직전 인증 결과를 같은 API worker 메모리에서 3초 동안 재사용한다. 변경 요청, 인증·관리자 경로(`/api/v1/auth/*`, `/api/v1/admin/*`, 서비스 admin 경로), 계정 MCP 관리 요청과 system 관리자는 항상 새로 인증한다. 재사용 때도 JWT 서명·만료, Redis 세션 상태(로그아웃·차단·범위 변경), 도메인 로그인 정책은 매번 확인한다. Keystone 역할·프로젝트 멤버십 회수는 읽기 요청에 최대 3초 늦게 반영될 수 있고, 변경 요청에는 즉시 반영된다. 재사용 결과는 Redis에 쓰지 않고 요청마다 복사본만 전달한다.
+
 ### 토큰 lifecycle (Keystone)
 
 - **로그인 증명과 현재 권한**: Redis refresh record에는 unscoped 로그인 증명을 저장합니다. 매 인증 요청은 native 증명과 현재 프로젝트 권한을 확인하며 역할을 담은 검증 결과를 요청 간 TTL cache로 재사용하지 않습니다. Legacy 검증 cache 제거는 이전 worker와의 정리를 위한 것이며 인가의 근거가 아닙니다.

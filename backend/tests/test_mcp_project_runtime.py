@@ -893,7 +893,7 @@ def provisioning_cloud(runtime, monkeypatch):
         create_bodies=[],
         uncertain=False,
         admission_checks=0,
-        flavor={"name": "small", "vcpus": 1, "ram": 2048, "disk": 0, "extra_specs": {}},
+        flavor={"name": "small", "vcpus": 1, "ram": 2048, "disk": 0, "is_public": True, "extra_specs": {}},
     )
 
     @asynccontextmanager

@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.services.mcp_control_plane.compute import McpComputeError, _safe_server
 from app.services.mcp_control_plane.network import McpNetworkError, _field, _required_text
+from app.services.mcp_control_plane.network_management import _groups
 from app.services.mcp_control_plane.sdk import check_mutation_dispatch, run_sdk
 from app.services.waygate_managed import WaygateManagedResourceError, require_server_not_waygate_managed
 
@@ -214,6 +215,7 @@ def _prepare_interface(conn: Any, *, project_id: str, server_id: str, port_id: s
     network_id = _required_text(port, "network_id")
     if attach:
         _unbound(port)
+        _groups(conn, project_id, _current_groups(port), refuse_waygate=True)
         _attachment_network(conn, project_id=project_id, network_id=network_id)
     else:
         _bound(port, server_id=server_id)

@@ -500,7 +500,7 @@ def _prepare_port(
     if "fixed_ips" in attrs:
         attrs["fixed_ips"] = _fixed_ips(conn, project_id, parent, attrs["fixed_ips"])
     if "security_group_ids" in attrs:
-        attrs["security_group_ids"] = _groups(conn, project_id, attrs["security_group_ids"])
+        attrs["security_group_ids"] = _groups(conn, project_id, attrs["security_group_ids"], refuse_waygate=True)
     return attrs, {**safe, "attributes": attrs}, revision
 
 

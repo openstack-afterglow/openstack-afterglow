@@ -350,6 +350,8 @@ async def test_every_mutation_adapter_fences_after_slow_final_validation(
             return original_validation(*_args, **_kwargs)
         started.set()
         assert finish_validation.wait(2)
+        if prepare_name == "_checked_server_delete":
+            return original_validation(*_args, **_kwargs)
         return {"status": "ACTIVE", "requested_action": action or "delete"}
 
     def provider_mutation(*_args, **_kwargs):
@@ -378,11 +380,7 @@ async def test_every_mutation_adapter_fences_after_slow_final_validation(
     if action is not None:
         arguments["action"] = action
     if prepare_name == "_checked_server_delete":
-        from app.services.palimpsest_catalog_cleanup import McpCleanupAuthority, lookup_catalog_consume
-
-        # Prepare the real SQL exclusion path before exercising the final-validation fence.
-        authority = McpCleanupAuthority(conn, "", arguments["project_id"])
-        assert await lookup_catalog_consume("resource-a", proxy.get_server("resource-a"), authority) is None
+        arguments[resource_argument] = "11111111-1111-4111-8111-111111111111"
 
     async def invoke():
         with sdk_deadline(1):
