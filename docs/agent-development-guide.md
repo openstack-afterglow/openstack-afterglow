@@ -50,7 +50,7 @@ git merge-base --is-ancestor origin/dev HEAD
 1. 관련 저장소의 완료된 로컬 결과 전체를 필수 gate와 실제 실행 smoke로 검증한다. 공유 checkout의 사용자·다른 작업 변경은 보존하고, 필요하면 최신 `origin/dev` 기반 격리 clone의 local `dev`에서 통합한다.
 2. 실제 실패·오류만 최소 수정한다. 기능 변경·개선은 먼저 사용자 동의를 받는다. 최종 관련 worktree/branch를 local `dev`에 정상 merge하고 통합 결과를 검증한 뒤 `origin/dev`로 정상 push한다. 미완료·무관한 작업은 몰래 포함하지 않는다.
 3. push한 정확한 SHA의 GitHub CI/CD를 모니터링하고 실패 원인을 해결한다. 보호 규칙·필수 check·human reviewer 승인을 우회하지 않는다. `dev → main` PR·merge 소유권은 위 브랜치 정책을 따른다.
-4. CI를 통과한 그 commit에 불변 tag를 붙인다. 기본은 patch(`1.21.0 → 1.21.1`), 명시적 version-up 요청은 minor, major는 명시적 major 요청일 때만 올린다. 필요한 metadata는 CI 전에 동기화하지만 tag는 CI 성공 뒤에 생성하며 기존 tag를 이동하지 않는다.
+4. CI를 통과한 그 commit에 불변 tag를 붙인다. 사용자가 따로 “버전을 올려라”라고 지시하기 전까지 모든 release·배포는 `X.Y.Z`의 `Z`만 올린다(`1.53.0 → 1.53.1 → 1.53.2`, `npm run version:bump:patch`). 사용자가 버전을 올리라고 하면 그때 `Y`를 올리고 `Z`를 0으로 둔다(`1.53.2 → 1.54.0`, `npm run version:bump:minor`). `X`는 명시적 major 요청일 때만 올린다(2026-12-16 사용자 지시). 필요한 metadata는 CI 전에 동기화하지만 tag는 CI 성공 뒤에 생성하며 기존 tag를 이동하지 않는다.
    - 새 정식 release/tag 이름은 접두사 없는 `X.Y.Z`다(`1.32.1`). 기존 `vX.Y.Z`는 호환 입력으로 계속 지원한다. Package/Helm 버전은 접두사를 제거한 같은 SemVer이며 image version tag는 실제 Git tag 이름을 보존한다. Version bump가 CI 전에 tag를 만들지 않게 metadata만 갱신하고 exact-SHA CI 성공 뒤 불변 tag를 생성한다.
 5. tag-triggered workflow의 version image/package 발행과 `latest` 또는 게시된 `stable` alias가 해당 release의 revision/digest를 가리키는지 검증한다. 실제 발행 실패를 해결하며 `dev`/`nightly` 또는 untagged main 이미지를 정식 release 증거로 대체하지 않는다.
 6. 앞 단계와 복구 지점·auth/storage 선행 조건이 모두 충족된 뒤 실제 wireguard-server Kolla host에 SSH하여 다섯 서비스를 배포한다. 비밀·기존 datastore/volume·inventory·공유 인프라는 보존한다.

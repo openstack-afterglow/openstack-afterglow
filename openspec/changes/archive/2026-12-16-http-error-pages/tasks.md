@@ -7,3 +7,5 @@
 - [x] `shared:httpError.*` in nine locales; remove `shell:error.*`.
 - [x] Docs: `DESIGN.md`, `ARCHITECTURE.md`, `CHANGELOG.md`.
 - [ ] Native review of non-Korean translations.
+
+Released in 1.53.1 and rolled out on 2026-12-15 UTC (see `release-afterglow-1-53-1`). Native review of the eight non-Korean translations remains open.
