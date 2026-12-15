@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.49.0] - 2026-12-15 (UTC)
+
+### Changed
+
+- 오디오 Studio에서 `텍스트 → 음성`, `음성 → 텍스트`, `실시간 음성` 탭을 없앴습니다. 음성 모델 선택 하나에 음성 합성·음성 인식·실시간 음성 모델이 모두 나오고(각 항목 뒤에 종류 표시), 고른 모델에 맞는 작업 화면이 바로 열립니다. 녹음 중이거나 실시간 세션이 진행 중이면 모델을 바꿀 수 없습니다. 기존 `/dashboard/chat/audio?mode=realtime` 주소는 실시간 모델을 미리 선택합니다.
+
+### Changed (English)
+
+- Audio Studio drops its `Text → Speech`, `Speech → Text` and `Realtime voice` tabs. One voice-model picker lists every speech, transcription and realtime model (each option names its kind), and choosing a model opens its workspace. The picker locks while recording or during a live realtime session. `/dashboard/chat/audio?mode=realtime` still preselects a realtime model.
+
 ## [1.48.0] - 2026-12-14 (UTC)
 
 ### Changed

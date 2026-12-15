@@ -12,12 +12,12 @@
 	import { serviceCapabilities, serviceDenials } from '$lib/stores/servicePermissions';
 	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { dashboardCreditMessage } from '$lib/api/chatDomainBilling';
-	import ProviderModelSelect from './ProviderModelSelect.svelte';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 
-	// Rendered as the Audio Studio's realtime panel; the studio owns the page shell, notices and title.
-	// `onbusychange` lets the studio keep its tabs fixed while a live session owns the microphone.
-	let { onbusychange }: { onbusychange?: (busy: boolean) => void } = $props();
+	// Rendered as the Audio Studio's realtime workspace; the studio owns the page shell, notices, title
+	// and the single voice-model picker, so `model` is the studio's selected realtime row.
+	// `onbusychange` lets the studio keep its picker fixed while a live session owns the microphone.
+	let { model, onbusychange }: { model?: RealtimeModel; onbusychange?: (busy: boolean) => void } = $props();
 
 	// A refreshed token is the same actor, even while exact grants are unavailable.
 	const scope = $derived($authReady && !$projectSwitching && $auth.token && $auth.projectId && $auth.userId ? { token: $auth.token, projectId: $auth.projectId } : null);
@@ -25,14 +25,11 @@
 	const ownerKey = $derived(`${$auth.userId ?? ''}:${$auth.projectId ?? ''}`);
 	let activeOwner = '';
 	let generation = 0;
-	let models = $state<RealtimeModel[]>([]);
-	let selected = $state<number | null>(null);
 	let capabilities = $state<RealtimeCapabilities | null>(null);
 	let voice = $state('');
 	let outputLanguage = $state('');
 	let instructions = $state('');
 	let reasoningEffort = $state<RealtimeReasoningEffort | ''>('');
-	let loading = $state(false);
 	let capabilityLoading = $state(false);
 	let connecting = $state(false);
 	let connected = $state(false);
@@ -67,7 +64,7 @@
 	let pendingRequest: AbortController | null = null;
 	let pendingIntent: { fingerprint: string; key: string } | null = null;
 	let connectionExperience: ExperienceContext | undefined;
-	const model = $derived(models.find((item) => item.id === selected));
+	let capabilityModelId: number | null = null;
 	const readiness = $derived(realtimeReadiness(model, capabilities));
 	const mode = $derived(realtimeMode(capabilities));
 	const transcription = $derived(mode === 'transcription');
@@ -88,7 +85,7 @@
 			: mode === 'conversation' ? t('realtimeTranscription.conversation')
 			: t('realtimeTranscription.unsupported')
 	);
-	const fingerprint = $derived(JSON.stringify([ownerKey, selected, mode, showVoice ? voice : '', translation ? outputLanguage.trim() : '', showInstructions ? instructions.trim() : '', selectedEffort]));
+	const fingerprint = $derived(JSON.stringify([ownerKey, model?.id ?? null, mode, showVoice ? voice : '', translation ? outputLanguage.trim() : '', showInstructions ? instructions.trim() : '', selectedEffort]));
 	$effect(() => {
 		const current = fingerprint;
 		untrack(() => { if (pendingIntent?.fingerprint !== current) pendingIntent = null; });
@@ -220,34 +217,6 @@
 		if (playback.length && remaining > 0) closeTimer = setTimeout(finish, Math.min(remaining * 1000, 30_000));
 		else finish();
 	}
-	async function loadModels(requestScope: RealtimeScope, epoch: number) {
-		if (!audioAllowed || activeOwner !== ownerKey) return;
-		requestScope = { ...requestScope, experience: beginExperienceLoad('lumen', 'resource.list') };
-		experienceState(requestScope.experience, 'loading', 0);
-		loading = true;
-		try {
-			const list = await realtimeVoiceApi.models(requestScope);
-			if (!canPublish(epoch)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
-			models = list.filter((item) => item.model_kind === 'realtime' && Number.isSafeInteger(item.id) && item.id > 0);
-			selected = models[0]?.id ?? null;
-			experienceState(requestScope.experience, models.length ? 'ready' : 'empty', 0);
-			const appliedModels = models;
-			void experienceApplied(requestScope.experience, {}, () => canPublish(epoch) && models === appliedModels);
-		} catch {
-			if (canPublish(epoch)) { error = t('realtimeVoice.modelsLoadFailed'); experienceState(requestScope.experience, 'error', 0); }
-		} finally {
-			if (epoch === generation) loading = false;
-		}
-	}
-	function selectModel(row: RealtimeModel | null) {
-		const id = row?.id ?? null;
-		if (!audioAllowed || connecting || connected || loading || selected === id) return;
-		capabilityTicket++;
-		capabilities = null;
-		capabilityLoading = false;
-		error = '';
-		selected = id;
-	}
 	async function loadCapabilities(current: RealtimeModel, requestScope: RealtimeScope, epoch: number) {
 		if (!audioAllowed || activeOwner !== ownerKey) return;
 		requestScope = { ...requestScope, experience: beginExperienceLoad('lumen', 'resource.detail') };
@@ -256,7 +225,7 @@
 		capabilityLoading = true;
 		try {
 			const response = await realtimeVoiceApi.capabilities(current.id, requestScope);
-			if (!canPublish(epoch) || selected !== current.id || ticket !== capabilityTicket) { experienceDiscarded(requestScope.experience, 'stale'); return; }
+			if (!canPublish(epoch) || model?.id !== current.id || ticket !== capabilityTicket) { experienceDiscarded(requestScope.experience, 'stale'); return; }
 			capabilities = response;
 			voice = response.available_voices?.includes(voice) ? voice : (response.default_voice ?? '');
 			outputLanguage = '';
@@ -268,11 +237,11 @@
 			ended = false;
 			experienceState(requestScope.experience, 'ready', 1);
 			const appliedCapabilities = capabilities;
-			void experienceApplied(requestScope.experience, {}, () => canPublish(epoch) && selected === current.id && capabilities === appliedCapabilities);
+			void experienceApplied(requestScope.experience, {}, () => canPublish(epoch) && model?.id === current.id && capabilities === appliedCapabilities);
 		} catch {
-			if (canPublish(epoch) && selected === current.id && ticket === capabilityTicket) { error = t('realtimeVoice.routeUnverified'); experienceState(requestScope.experience, 'error', 1); }
+			if (canPublish(epoch) && model?.id === current.id && ticket === capabilityTicket) { error = t('realtimeVoice.routeUnverified'); experienceState(requestScope.experience, 'error', 1); }
 		} finally {
-			if (epoch === generation && selected === current.id && ticket === capabilityTicket) capabilityLoading = false;
+			if (epoch === generation && model?.id === current.id && ticket === capabilityTicket) capabilityLoading = false;
 		}
 	}
 	$effect(() => {
@@ -281,16 +250,13 @@
 		activeOwner = next;
 		untrack(() => {
 			stop();
-			models = [];
-			selected = null;
 			capabilities = null;
+			capabilityModelId = null;
 			voice = '';
 			outputLanguage = '';
 			instructions = '';
 			reasoningEffort = '';
-			loading = false;
 			capabilityLoading = false;
-			if (audioAllowed && scope) void loadModels(scope, generation);
 		});
 	});
 	$effect(() => {
@@ -298,22 +264,13 @@
 		untrack(() => {
 			if (!denied) return;
 			stop();
-			models = [];
-			selected = null;
 			capabilities = null;
+			capabilityModelId = null;
 			voice = '';
 			outputLanguage = '';
 			instructions = '';
 			reasoningEffort = '';
-			loading = false;
 			capabilityLoading = false;
-		});
-	});
-	$effect(() => {
-		const allowed = audioAllowed;
-		const owner = ownerKey;
-		untrack(() => {
-			if (allowed && owner && scope && !models.length && !loading) void loadModels(scope, generation);
 		});
 	});
 	$effect(() => {
@@ -331,6 +288,15 @@
 		const authenticated = Boolean(scope);
 		const allowed = audioAllowed;
 		untrack(() => {
+			const chosenId = chosen?.id ?? null;
+			// A different studio selection drops the previous model's readiness, error and pending reads.
+			if (chosenId !== capabilityModelId) {
+				capabilityModelId = chosenId;
+				capabilityTicket++;
+				capabilities = null;
+				capabilityLoading = false;
+				error = '';
+			}
 			if (!authenticated || !allowed || !scope) return;
 			if (chosen && capabilities?.model_id !== chosen.id) {
 				capabilities = null;
@@ -519,7 +485,6 @@
 
 <div class="studio">
 		<Card><div class="controls">
-			<ProviderModelSelect {models} value={selected} onSelect={selectModel} modelLabel={t('realtimeVoice.model')} placeholder={t('realtimeVoice.selectModel')} id="realtime-model" disabled={!audioAllowed || connecting || connected || loading} />
 			{#if capabilities}<p class="muted">{t('realtimeTranscription.mode')}: {modeLabel}</p>{/if}
 			{#if showVoice}
 				<Field label={t('realtimeVoice.voice')} for="realtime-voice"><SelectInput id="realtime-voice" bind:value={voice} disabled={!audioAllowed || connecting || connected || capabilityLoading}>{#each capabilities?.available_voices ?? [] as option (option)}<option value={option}>{option}</option>{/each}</SelectInput></Field>
@@ -535,9 +500,9 @@
 			{#if reasoningEfforts.length}
 				<Field label={chatT('input.reasoningEffort')} for="realtime-effort"><SelectInput id="realtime-effort" bind:value={reasoningEffort} disabled={!audioAllowed || connecting || connected || capabilityLoading}><option value="">{effortLabel('auto')}</option>{#each reasoningEfforts as effort (effort)}<option value={effort}>{effortLabel(effort)}</option>{/each}</SelectInput></Field>
 			{/if}
-			{#if error}<Alert tone="danger">{error}</Alert>{:else if loading || capabilityLoading}<LoadingState variant="inline" label={t('realtimeVoice.checking')} />{:else if readiness}<Alert tone="warning">{readiness}</Alert>{:else if audioAllowed && !$personalWorkspace}<Alert tone="success">{transcription ? t('realtimeTranscription.ready') : t('realtimeVoice.ready')}</Alert>{/if}
+			{#if error}<Alert tone="danger">{error}</Alert>{:else if capabilityLoading}<LoadingState variant="inline" label={t('realtimeVoice.checking')} />{:else if readiness}<Alert tone="warning">{readiness}</Alert>{:else if audioAllowed && !$personalWorkspace}<Alert tone="success">{transcription ? t('realtimeTranscription.ready') : t('realtimeVoice.ready')}</Alert>{/if}
 			<div class="actions">
-				<Button disabled={!audioAllowed || $personalWorkspace || !languageValid || Boolean(readiness) || loading || capabilityLoading || connecting || connected} onclick={() => void start()}>{#if connecting}<LoadingState variant="control" label={t('realtimeVoice.connecting')} />{:else}{transcription ? t('realtimeTranscription.start') : t('realtimeVoice.startSession')}{/if}</Button>
+				<Button disabled={!audioAllowed || $personalWorkspace || !languageValid || Boolean(readiness) || capabilityLoading || connecting || connected} onclick={() => void start()}>{#if connecting}<LoadingState variant="control" label={t('realtimeVoice.connecting')} />{:else}{transcription ? t('realtimeTranscription.start') : t('realtimeVoice.startSession')}{/if}</Button>
 				<Button variant="secondary" disabled={!connected || ending || (!audioAllowed && muted)} onclick={toggleMute}>{muted ? t('realtimeVoice.microphoneOn') : t('realtimeVoice.microphoneOff')}</Button>
 				{#if transcription}
 					<Button variant="secondary" disabled={!connected || !audioAllowed || ending || commitBusy} onclick={() => void commitSegment()}>{t('realtimeTranscription.commit')}</Button>

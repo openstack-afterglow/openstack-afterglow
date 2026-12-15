@@ -17,7 +17,8 @@
 	import { dashboardCreditMessage } from '$lib/api/chatDomainBilling';
 	import ProviderModelSelect from './ProviderModelSelect.svelte';
 	import RealtimeVoice from './RealtimeVoice.svelte';
-	import { Alert, Button, CompactResourceCard, Field, PageShell, ResponsiveTable, SelectInput, Tabs, TextareaInput, TextInput } from '$lib/components/ui';
+	import { realtimeVoiceApi, type RealtimeModel } from '$lib/api/realtimeVoice';
+	import { Alert, Button, CompactResourceCard, Field, PageShell, ResponsiveTable, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
@@ -46,19 +47,24 @@
 	let generation = 0;
 	const capabilityRequests: Record<AudioKind, number> = { tts: 0, stt: 0 };
 	let sourceVersion = 0;
-	// Realtime-API voice models (conversation, live transcription, translation) share this studio
-	// with the file-based TTS/STT models instead of living on a separate page.
+	// Every voice model (file TTS, file STT and realtime-API conversation, live transcription or
+	// translation) shares one picker; the selected model's kind decides which workspace is shown.
 	type StudioMode = AudioKind | 'realtime';
+	type StudioModels = { tts: AudioModel[]; stt: AudioModel[]; realtime: RealtimeModel[] };
+	type VoiceOption = (AudioModel | RealtimeModel) & { studio_mode: StudioMode };
+	const STUDIO_MODES: readonly StudioMode[] = ['tts', 'stt', 'realtime'];
+	// Experience steps of each model-list read; realtime keeps the step it had as its own page.
+	const MODEL_STEPS: Record<StudioMode, number> = { tts: 0, stt: 1, realtime: 0 };
 	const requestedMode = page.url.searchParams.get('mode');
 	let mode = $state<StudioMode>(requestedMode === 'realtime' || requestedMode === 'stt' ? requestedMode : 'tts');
 	let realtimeBusy = $state(false);
 	let realtimeVisited = $state(requestedMode === 'realtime');
-	let models = $state<Record<AudioKind, AudioModel[]>>({ tts: [], stt: [] });
-	let selected = $state<Record<AudioKind, number | null>>({ tts: null, stt: null });
+	let models = $state<StudioModels>({ tts: [], stt: [], realtime: [] });
+	let selected = $state<Record<StudioMode, number | null>>({ tts: null, stt: null, realtime: null });
 	let capabilities = $state<Record<AudioKind, AudioCapabilities | null>>({ tts: null, stt: null });
-	let loading = $state<Record<AudioKind, boolean>>({ tts: false, stt: false });
+	let loading = $state<Record<StudioMode, boolean>>({ tts: false, stt: false, realtime: false });
 	let capabilityLoading = $state<Record<AudioKind, boolean>>({ tts: false, stt: false });
-	let errors = $state<Record<AudioKind, string>>({ tts: '', stt: '' });
+	let errors = $state<Record<StudioMode, string>>({ tts: '', stt: '', realtime: '' });
 	let failures = $state<Record<AudioKind, string>>({ tts: '', stt: '' });
 	let draft = $state('');
 	let voice = $state('alloy');
@@ -94,24 +100,34 @@
 	let pendingTranscription: { fingerprint: string; key: string } | null = null;
 	const busyStt = $derived(uploading || transcribing);
 	const sourceLocked = $derived(!uploadAllowed || busyStt || recording);
-	// Microphone capture is only visible in the STT panel, so the mode stays there until it is stopped.
-	// A live realtime session likewise keeps its panel (and microphone) until it ends.
+	// Microphone capture is only visible in the STT workspace, so the model kind stays there until it is stopped.
+	// A live realtime session likewise keeps its workspace (and microphone) until it ends.
 	const micActive = $derived(recording || permissionPending);
 	const modeLocked = $derived(micActive || realtimeBusy);
-	const modeTabs = $derived([
-		{ value: 'tts', label: t('audioStudio.textToSpeech'), panelId: 'audio-panel-tts', disabled: modeLocked && mode !== 'tts' },
-		{ value: 'stt', label: t('audioStudio.speechToText'), panelId: 'audio-panel-stt', disabled: modeLocked && mode !== 'stt' },
-		{ value: 'realtime', label: t('audioStudio.realtime'), panelId: 'audio-panel-realtime', disabled: modeLocked && mode !== 'realtime' }
-	]);
-	function selectMode(value: string) {
-		const next: StudioMode = value === 'stt' ? 'stt' : value === 'realtime' ? 'realtime' : 'tts';
-		if (next === mode || modeLocked) return;
-		// The generated speech stays available, but its hidden player must not keep playing.
-		media?.pause();
-		sourceMedia?.pause();
-		mode = next;
-		if (next === 'realtime') realtimeVisited = true;
+	function kindLabel(kind: StudioMode): string {
+		return kind === 'tts' ? t('audioStudio.textToSpeech') : kind === 'stt' ? t('audioStudio.speechToText') : t('audioStudio.realtime');
 	}
+	// Ordered TTS, STT, realtime inside each provider group; the suffix names the workspace a row opens.
+	const voiceOptions = $derived<VoiceOption[]>(STUDIO_MODES.flatMap((kind) =>
+		(models[kind] as Array<AudioModel | RealtimeModel>).map((row) => ({ ...row, studio_mode: kind, display_name: `${row.display_name} · ${kindLabel(kind)}` }))));
+	function studioBusy(kind: StudioMode): boolean {
+		return kind === 'tts' ? busyTts : kind === 'stt' ? busyStt : realtimeBusy;
+	}
+	function chooseVoiceModel(row: VoiceOption | null) {
+		if (!audioAllowed) return;
+		if (!row) { selectModel(mode, null); return; }
+		const kind = row.studio_mode;
+		if (kind !== mode) {
+			if (modeLocked) return;
+			// Generated speech stays available, but its hidden player must not keep playing.
+			media?.pause();
+			sourceMedia?.pause();
+			mode = kind;
+			if (kind === 'realtime') realtimeVisited = true;
+		}
+		selectModel(kind, row);
+	}
+	const realtimeModel = $derived(models.realtime.find((model) => model.id === selected.realtime));
 	const ttsModel = $derived(models.tts.find((model) => model.id === selected.tts));
 	const sttModel = $derived(models.stt.find((model) => model.id === selected.stt));
 	const ttsReadiness = $derived(audioReadiness(ttsModel, capabilities.tts, 'tts'));
@@ -220,12 +236,12 @@
 		stopMic();
 		cleanupAudio();
 		releaseSource();
-		models = { tts: [], stt: [] };
-		selected = { tts: null, stt: null };
+		models = { tts: [], stt: [], realtime: [] };
+		selected = { tts: null, stt: null, realtime: null };
 		capabilities = { tts: null, stt: null };
-		loading = { tts: false, stt: false };
+		loading = { tts: false, stt: false, realtime: false };
 		capabilityLoading = { tts: false, stt: false };
-		errors = { tts: '', stt: '' };
+		errors = { tts: '', stt: '', realtime: '' };
 		failures = { tts: '', stt: '' };
 		draft = '';
 		voice = 'alloy';
@@ -238,23 +254,23 @@
 		pendingSpeech = null;
 		pendingTranscription = null;
 	}
-	async function loadModels(kind: AudioKind, requestScope: AudioScope, epoch: number) {
+	async function loadModels(kind: StudioMode, requestScope: AudioScope, epoch: number) {
 		if (!audioAllowed || activeOwner !== ownerKey) return;
 		requestScope = { ...requestScope, experience: beginExperienceLoad('lumen', 'resource.list') };
-		experienceState(requestScope.experience, 'loading', kind === 'tts' ? 0 : 1);
+		experienceState(requestScope.experience, 'loading', MODEL_STEPS[kind]);
 		loading = { ...loading, [kind]: true };
 		errors = { ...errors, [kind]: '' };
 		try {
-			const list = await audioStudioApi.models(kind, requestScope);
+			const list: Array<AudioModel | RealtimeModel> = kind === 'realtime' ? await realtimeVoiceApi.models(requestScope) : await audioStudioApi.models(kind, requestScope);
 			if (!canPublish(epoch)) { experienceDiscarded(requestScope.experience, 'stale'); return; }
-			models = { ...models, [kind]: list.filter((model) => model.model_kind === kind && Number.isSafeInteger(model.id) && model.id > 0) };
+			models = { ...models, [kind]: list.filter((model) => model.model_kind === kind && Number.isSafeInteger(model.id) && model.id > 0) } as StudioModels;
 			if (!models[kind].some((model) => model.id === selected[kind])) selected = { ...selected, [kind]: models[kind][0]?.id ?? null };
-			experienceState(requestScope.experience, models[kind].length ? 'ready' : 'empty', kind === 'tts' ? 0 : 1);
+			experienceState(requestScope.experience, models[kind].length ? 'ready' : 'empty', MODEL_STEPS[kind]);
 			const appliedModels = models[kind];
 			void experienceApplied(requestScope.experience, {}, () => canPublish(epoch) && models[kind] === appliedModels);
 		} catch (cause) {
 			if (canPublish(epoch)) {
-				errors = { ...errors, [kind]: message(cause) }; experienceState(requestScope.experience, 'error', kind === 'tts' ? 0 : 1);
+				errors = { ...errors, [kind]: message(cause) }; experienceState(requestScope.experience, 'error', MODEL_STEPS[kind]);
 				const displayedError = errors[kind];
 				void experienceApplied(requestScope.experience, {}, () => canPublish(epoch) && errors[kind] === displayedError);
 			}
@@ -289,12 +305,14 @@
 			if (request === capabilityRequests[kind] && epoch === generation && selected[kind] === model.id) capabilityLoading = { ...capabilityLoading, [kind]: false };
 		}
 	}
-	function selectModel(kind: AudioKind, row: AudioModel | null) {
+	function selectModel(kind: StudioMode, row: AudioModel | RealtimeModel | null) {
 		const id = row?.id ?? null;
-		if (!audioAllowed || loading[kind] || (kind === 'tts' ? busyTts : busyStt) || selected[kind] === id) return;
-		capabilityRequests[kind]++;
-		capabilities = { ...capabilities, [kind]: null };
-		capabilityLoading = { ...capabilityLoading, [kind]: false };
+		if (!audioAllowed || loading[kind] || studioBusy(kind) || selected[kind] === id) return;
+		if (kind !== 'realtime') {
+			capabilityRequests[kind]++;
+			capabilities = { ...capabilities, [kind]: null };
+			capabilityLoading = { ...capabilityLoading, [kind]: false };
+		}
 		errors = { ...errors, [kind]: '' };
 		selected = { ...selected, [kind]: id };
 	}
@@ -307,8 +325,7 @@
 			if (audioAllowed && scope) {
 				const requestScope = scope;
 				const epoch = generation;
-				void loadModels('tts', requestScope, epoch);
-				void loadModels('stt', requestScope, epoch);
+				for (const kind of STUDIO_MODES) void loadModels(kind, requestScope, epoch);
 			}
 		});
 	});
@@ -324,9 +341,19 @@
 		const allowed = audioAllowed;
 		untrack(() => {
 			if (!allowed || !scope) return;
-			for (const kind of ['tts', 'stt'] as const) {
+			for (const kind of STUDIO_MODES) {
 				if (!models[kind].length && !loading[kind]) void loadModels(kind, scope, generation);
 			}
+		});
+	});
+	// Open the first kind that has models when the current kind settled empty without an error.
+	$effect(() => {
+		if (STUDIO_MODES.some((kind) => loading[kind]) || modeLocked || models[mode].length || errors[mode]) return;
+		const next = STUDIO_MODES.find((kind) => models[kind].length);
+		if (!next) return;
+		untrack(() => {
+			mode = next;
+			if (next === 'realtime') realtimeVisited = true;
 		});
 	});
 	$effect(() => {
@@ -601,10 +628,12 @@
 			</div>
 			<Button href="/dashboard/chat" variant="secondary">{t('audioStudio.textChat')}</Button>
 		</header>
-		<Tabs id="audio-mode" ariaLabel={t('audioStudio.mode')} value={mode} items={modeTabs} onchange={selectMode} />
-		{#if micActive}<p class="muted">{t('audioStudio.recordingModeLocked')}</p>{/if}
+		<div class="model-bar">
+			<ProviderModelSelect models={voiceOptions} value={selected[mode]} onSelect={chooseVoiceModel} modelLabel={t('audioStudio.voiceModel')} placeholder={t('audioStudio.selectModel')} id="audio-model" disabled={!audioAllowed || modeLocked || !voiceOptions.length} />
+			{#if modeLocked}<p class="muted">{t('audioStudio.modelLocked')}</p>{/if}
+		</div>
 
-		<div id="audio-panel-tts" role="tabpanel" aria-labelledby="audio-mode-tts" tabindex="0" class="panel" hidden={mode !== 'tts'}>
+		<div id="audio-panel-tts" class="panel" hidden={mode !== 'tts'}>
 				<form class="workspace" onsubmit={(event) => { event.preventDefault(); void speech(); }}>
 					<div class="canvas">
 						<div class="canvas-head">
@@ -624,7 +653,7 @@
 					</div>
 					<aside class="settings" aria-labelledby="audio-tts-settings">
 						<h2 id="audio-tts-settings">{t('audioStudio.speechSettings')}</h2>
-						<ProviderModelSelect models={models.tts} value={selected.tts} onSelect={(row) => selectModel('tts', row)} modelLabel={t('audioStudio.speechModel')} placeholder={t('audioStudio.selectModel')} id="audio-tts-model" disabled={!audioAllowed || loading.tts || busyTts} />
+						<p class="muted">{ttsModel ? ttsModel.display_name : t('audioStudio.selectModel')}</p>
 						{#if loading.tts || capabilityLoading.tts}<LoadingState variant="inline" label={t('audioStudio.speechChecking')} />{:else if errors.tts}<Alert tone="danger">{errors.tts} <Button variant="subtle" disabled={!audioAllowed} onclick={() => scope && loadModels('tts', scope, generation)}>{t('audioStudio.reloadModels')}</Button></Alert>{:else if !models.tts.length}<Alert tone="warning">{t('audioStudio.noSpeechModels')}</Alert>{:else if ttsReadiness}<Alert tone="warning">{ttsReadiness}</Alert>{:else if audioAllowed && !$personalWorkspace}<p role="status" class="ready">{t('audioStudio.speechReady')}</p>{/if}
 						<fieldset class="voices" disabled={!audioAllowed || busyTts || !voices.length}>
 							<legend>{t('audioStudio.voice')}</legend>
@@ -654,7 +683,7 @@
 					</div>
 				</form>
 			</div>
-		<div id="audio-panel-stt" role="tabpanel" aria-labelledby="audio-mode-stt" tabindex="0" class="panel" hidden={mode !== 'stt'}>
+		<div id="audio-panel-stt" class="panel" hidden={mode !== 'stt'}>
 				<div class="workspace">
 					<div class="canvas">
 						<h2>{t('audioStudio.audioInput')}</h2>
@@ -684,7 +713,7 @@
 					</div>
 					<aside class="settings" aria-labelledby="audio-stt-settings">
 						<h2 id="audio-stt-settings">{t('audioStudio.transcriptionSettings')}</h2>
-						<ProviderModelSelect models={models.stt} value={selected.stt} onSelect={(row) => selectModel('stt', row)} modelLabel={t('audioStudio.transcriptionModel')} placeholder={t('audioStudio.selectModel')} id="audio-stt-model" disabled={!audioAllowed || loading.stt || busyStt} />
+						<p class="muted">{sttModel ? sttModel.display_name : t('audioStudio.selectModel')}</p>
 						{#if loading.stt || capabilityLoading.stt}<LoadingState variant="inline" label={t('audioStudio.transcriptionChecking')} />{:else if errors.stt}<Alert tone="danger">{errors.stt} <Button variant="subtle" disabled={!audioAllowed} onclick={() => scope && loadModels('stt', scope, generation)}>{t('audioStudio.reloadModels')}</Button></Alert>{:else if !models.stt.length}<Alert tone="warning">{t('audioStudio.noTranscriptionModels')}</Alert>{:else if sttReadiness}<Alert tone="warning">{sttReadiness}</Alert>{:else if audioAllowed && !$personalWorkspace}<p role="status" class="ready">{t('audioStudio.transcriptionReady')}</p>{/if}
 						<Field label={t('audioStudio.languageCode')} for="audio-language"><TextInput id="audio-language" bind:value={language} placeholder={t('audioStudio.languagePlaceholder')} disabled={!audioAllowed || busyStt} /></Field>
 						<div class="switch-row">
@@ -745,9 +774,11 @@
 					</section>
 				{/if}
 			</div>
-		<div id="audio-panel-realtime" role="tabpanel" aria-labelledby="audio-mode-realtime" tabindex="0" class="panel" hidden={mode !== 'realtime'}>
-			<!-- Mounted on first visit and kept, so an ended session's transcript survives tab changes. -->
-			{#if realtimeVisited}<RealtimeVoice onbusychange={(busy) => { realtimeBusy = busy; }} />{/if}
+		<div id="audio-panel-realtime" class="panel" hidden={mode !== 'realtime'}>
+			{#if loading.realtime}<LoadingState variant="inline" label={t('realtimeVoice.checking')} />
+			{:else if errors.realtime}<Alert tone="danger">{errors.realtime} <Button variant="subtle" disabled={!audioAllowed} onclick={() => scope && loadModels('realtime', scope, generation)}>{t('audioStudio.reloadModels')}</Button></Alert>{/if}
+			<!-- Mounted on first use and kept, so an ended session's transcript survives model-kind changes. -->
+			{#if realtimeVisited}<RealtimeVoice model={realtimeModel} onbusychange={(busy) => { realtimeBusy = busy; }} />{/if}
 		</div>
 	</div>
 </PageShell>
@@ -755,6 +786,7 @@
 <style>
 	.studio, .panel { display: grid; gap: 1.5rem; min-width: 0; }
 	.panel[hidden] { display: none; }
+	.model-bar { display: grid; gap: 0.5rem; width: 100%; max-width: 40rem; min-width: 0; }
 	.header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; align-items: flex-start; }
 	.title { display: grid; gap: 0.25rem; min-width: 0; }
 	h1 { font-size: 1.25rem; font-weight: 600; line-height: 1.75rem; color: var(--color-ink-0); }

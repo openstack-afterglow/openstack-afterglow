@@ -36,10 +36,19 @@ const readBlob = (blob: Blob) => new Promise<string>((resolve, reject) => {
 	reader.onerror = () => reject(reader.error);
 	reader.readAsText(blob);
 });
+// One picker lists every voice model; choosing a row opens the workspace of its kind.
+async function pickModel(id: number) {
+	const picker = screen.getByLabelText(t('audioStudio.voiceModel'));
+	await waitFor(() => expect(picker.querySelector(`option[value="${id}"]`)).not.toBeNull());
+	await fireEvent.change(picker, { target: { value: String(id) } });
+}
 async function openStt() {
-	await fireEvent.click(screen.getByRole('tab', { name: '음성 → 텍스트' }));
+	await pickModel(19);
 	await screen.findByText('음성 인식 경로와 가격이 준비되었습니다.');
 }
+// Row IDs are unique across kinds, so the alternate row differs per kind.
+const otherId = (kind: 'tts' | 'stt') => kind === 'tts' ? 29 : 31;
+const withOther = async (requested: 'tts' | 'stt') => [model(requested), { ...model(requested), id: otherId(requested), display_name: 'Other audio model' }];
 async function chooseAudio(file: File) {
 	await fireEvent.change(screen.getByLabelText('음성 파일 선택'), { target: { files: [file] } });
 	await screen.findByText('검사된 입력: voice.wav');
@@ -170,16 +179,16 @@ describe('Audio Studio', () => {
 
 	it.each(['tts', 'stt'] as const)('does not apply an obsolete %s capability error after selecting another model', async (kind) => {
 		const pending = deferRead('capabilities', kind);
-		calls.models.mockImplementation(async (requested: 'tts' | 'stt') => [model(requested), { ...model(requested), id: 29, display_name: 'Other audio model' }]);
-		calls.capabilities.mockImplementation(async (requested: 'tts' | 'stt', id: number) => requested === kind && id !== 29 ? pending.promise : capability(requested, id));
+		calls.models.mockImplementation(withOther);
+		calls.capabilities.mockImplementation(async (requested: 'tts' | 'stt', id: number) => requested === kind && id !== otherId(kind) ? pending.promise : capability(requested, id));
 		const captured = captureFlowExperience('/dashboard/chat/audio', () => user('project-1'));
 		const view = render(AudioStudio);
 		try {
-			if (kind === 'stt') await fireEvent.click(screen.getByRole('tab', { name: '음성 → 텍스트' }));
+			if (kind === 'stt') await pickModel(19);
 			await waitFor(() => expect(calls.capabilities.mock.calls.some(([requested]) => requested === kind)).toBe(true));
 			const context = readContext('capabilities', kind);
-			await fireEvent.change(screen.getByLabelText(t(kind === 'tts' ? 'audioStudio.speechModel' : 'audioStudio.transcriptionModel')), { target: { value: '29' } });
-			await waitFor(() => expect(calls.capabilities).toHaveBeenCalledWith(kind, 29, expect.anything()));
+			await pickModel(otherId(kind));
+			await waitFor(() => expect(calls.capabilities).toHaveBeenCalledWith(kind, otherId(kind), expect.anything()));
 			pending.reject(new Error('PRIVATE-OBSOLETE-AUDIO-ERROR'));
 			await tick();
 			await tick();
@@ -192,7 +201,7 @@ describe('Audio Studio', () => {
 	it.each(['tts', 'stt'] as const)('rejects the first %s capability failure after A→B→A has committed the newer A read', async (kind) => {
 		const pending = Promise.withResolvers<AudioModule.AudioCapabilities>();
 		const firstModel = model(kind);
-		calls.models.mockImplementation(async (requested: 'tts' | 'stt') => [model(requested), { ...model(requested), id: 29, display_name: 'Other audio model' }]);
+		calls.models.mockImplementation(withOther);
 		let firstRead = true;
 		calls.capabilities.mockImplementation(async (requested: 'tts' | 'stt', id: number) => {
 			if (requested === kind && id === firstModel.id && firstRead) { firstRead = false; return pending.promise; }
@@ -201,13 +210,12 @@ describe('Audio Studio', () => {
 		const captured = captureFlowExperience('/dashboard/chat/audio', () => user('project-1'));
 		const view = render(AudioStudio);
 		try {
-			if (kind === 'stt') await fireEvent.click(screen.getByRole('tab', { name: t('audioStudio.speechToText') }));
+			if (kind === 'stt') await pickModel(firstModel.id);
 			await waitFor(() => expect(calls.capabilities).toHaveBeenCalledWith(kind, firstModel.id, expect.anything()));
 			const staleContext = readContext('capabilities', kind);
-			const selector = screen.getByLabelText(t(kind === 'tts' ? 'audioStudio.speechModel' : 'audioStudio.transcriptionModel'));
-			await fireEvent.change(selector, { target: { value: '29' } });
-			await waitFor(() => expect(calls.capabilities).toHaveBeenCalledWith(kind, 29, expect.anything()));
-			await fireEvent.change(selector, { target: { value: String(firstModel.id) } });
+			await pickModel(otherId(kind));
+			await waitFor(() => expect(calls.capabilities).toHaveBeenCalledWith(kind, otherId(kind), expect.anything()));
+			await pickModel(firstModel.id);
 			await waitFor(() => expect(calls.capabilities.mock.calls.filter(([requested, id]) => requested === kind && id === firstModel.id)).toHaveLength(2));
 			await screen.findByText(t(kind === 'tts' ? 'audioStudio.speechReady' : 'audioStudio.transcriptionReady'));
 			await tick();
@@ -255,7 +263,7 @@ describe('Audio Studio', () => {
 		expect(screen.getByLabelText(t('audioStudio.previewSource', { name: 'voice.wav' })).getAttribute('src')).toBe(sourceUrl);
 		await fireEvent.click(screen.getByRole('button', { name: t('audioStudio.convertToText') }));
 		await waitFor(() => expect(calls.transcribe).toHaveBeenLastCalledWith(expect.anything(), { token: 'refreshed-token', projectId: 'project-1' }, expect.any(String), expect.any(AbortSignal)));
-		await fireEvent.click(screen.getByRole('tab', { name: t('audioStudio.textToSpeech') }));
+		await pickModel(17);
 		expect(screen.getByRole('link', { name: t('audioStudio.downloadSpeech') }).getAttribute('href')).toBe(speechUrl);
 		expect((screen.getByRole('textbox', { name: /읽을 텍스트/ }) as HTMLTextAreaElement).value).toBe('Keep my draft');
 		expect(calls.models).toHaveBeenCalledTimes(2);
@@ -277,7 +285,7 @@ describe('Audio Studio', () => {
 		grantLumen('lumen-audio_user', 'lumen-assets_editor');
 		upload.resolve({ id: 'scanned-asset', name: 'voice.wav' });
 		await screen.findByText(t('audioStudio.scannedInput', { name: 'voice.wav' }));
-		await fireEvent.click(screen.getByRole('tab', { name: t('audioStudio.textToSpeech') }));
+		await pickModel(17);
 		await fireEvent.input(screen.getByRole('textbox', { name: /읽을 텍스트/ }), { target: { value: 'Hello' } });
 		await fireEvent.click(screen.getByRole('button', { name: t('audioStudio.generateSpeech') }));
 		const original = (await screen.findByRole('link', { name: t('audioStudio.downloadSpeech') })).getAttribute('href');
@@ -321,7 +329,7 @@ describe('Audio Studio', () => {
 		grantLumen('lumen-audio_user', 'lumen-chat_user');
 		await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(transcript));
 		expect(screen.queryByRole('link', { name: t('audioStudio.downloadText') })).toBeNull();
-		await fireEvent.click(screen.getByRole('tab', { name: t('audioStudio.textToSpeech') }));
+		await pickModel(17);
 		expect(screen.getByRole('link', { name: t('audioStudio.downloadSpeech') }).getAttribute('href')).toBe(speech);
 		expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(speech);
 	});
@@ -411,7 +419,7 @@ describe('Audio Studio', () => {
 		await chooseAudio(new File(['FAKE-WAV'], 'voice.wav', { type: 'audio/wav' }));
 		await fireEvent.input(screen.getByLabelText(t('audioStudio.languageCode')), { target: { value: 'ja' } });
 		initLocale('en');
-		await screen.findByRole('tab', { name: t('audioStudio.speechToText') });
+		await screen.findByLabelText(t('audioStudio.voiceModel'));
 		expect((screen.getByLabelText(t('audioStudio.languageCode')) as HTMLInputElement).value).toBe('ja');
 		expect((screen.getByRole('switch', { name: t('audioStudio.timestamps') }) as HTMLInputElement).checked).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: t('audioStudio.convertToText') }));
@@ -454,10 +462,10 @@ describe('Audio Studio', () => {
 		expect(calls.speech.mock.calls[0][0]).toMatchObject({ model_id: '17', model_row_id: 17, input: 'Hello world', voice: 'nova', response_format: 'wav' });
 		expect(calls.speech.mock.calls[1][2]).toBe(calls.speech.mock.calls[0][2]);
 		expect(calls.speech.mock.calls[1][2]).toMatch(/^[0-9a-f-]{36}$/);
-		await fireEvent.click(screen.getByRole('tab', { name: '음성 → 텍스트' }));
+		await pickModel(19);
 		expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
 		expect(screen.queryByRole('link', { name: '음성 다운로드' })).toBeNull();
-		await fireEvent.click(screen.getByRole('tab', { name: '텍스트 → 음성' }));
+		await pickModel(17);
 		expect(screen.getByRole('link', { name: '음성 다운로드' }).getAttribute('href')).toBe(speechUrl);
 		expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(speechUrl);
 		setVerifiedLumenActor(user('project-2'));
@@ -490,14 +498,14 @@ describe('Audio Studio', () => {
 	it('keeps an uploaded source and submits the exact STT row after switching providers', async () => {
 		calls.models.mockImplementation(async (kind: 'tts' | 'stt') => kind === 'stt'
 			? [{ ...model('stt'), provider_id: 1, provider: 'OpenAI' }, { ...model('stt'), id: 29, provider_id: 2, provider: 'Second OpenAI account' }]
-			: [model('tts')]);
+			: [{ ...model('tts'), provider_id: 1, provider: 'OpenAI' }]);
 		render(AudioStudio);
 		await openStt();
 		await chooseAudio(new File(['FAKE-WAV'], 'voice.wav', { type: 'audio/wav' }));
 		const convert = screen.getByRole('button', { name: t('audioStudio.convertToText') });
 		await fireEvent.change(screen.getByRole('combobox', { name: t('modelPicker.providers') }), { target: { value: '2' } });
 		expect(convert).toHaveProperty('disabled', true);
-		await fireEvent.change(screen.getByLabelText(t('audioStudio.transcriptionModel')), { target: { value: '29' } });
+		await pickModel(29);
 		await screen.findByText(t('audioStudio.transcriptionReady'));
 		await fireEvent.click(convert);
 		expect(calls.transcribe).toHaveBeenCalledWith({ model_id: '29', model_row_id: 29, input_asset_id: 'scanned-asset', timestamp_granularities: ['segment'] }, { token: 'token', projectId: 'project-1' }, expect.any(String), expect.any(AbortSignal));
@@ -627,10 +635,12 @@ describe('Audio Studio', () => {
 		await openStt();
 		await fireEvent.click(screen.getByRole('button', { name: '마이크 녹음' }));
 		await screen.findByText('녹음 중 · 종료하면 업로드합니다.');
-		const ttsTab = screen.getByRole('tab', { name: '텍스트 → 음성' });
-		expect(ttsTab.hasAttribute('disabled')).toBe(true);
-		await fireEvent.click(ttsTab);
+		const picker = screen.getByLabelText(t('audioStudio.voiceModel'));
+		expect(picker.hasAttribute('disabled')).toBe(true);
+		expect(screen.getByText(t('audioStudio.modelLocked'))).toBeTruthy();
+		await pickModel(17);
 		expect(screen.getByRole('button', { name: '녹음 종료' })).toBeTruthy();
+		expect(document.getElementById('audio-panel-stt')!.hidden).toBe(false);
 		await fireEvent.click(screen.getByRole('button', { name: '녹음 종료' }));
 		await waitFor(() => expect(calls.upload).toHaveBeenCalled());
 		const file: File = calls.upload.mock.calls[0][0];
@@ -638,7 +648,7 @@ describe('Audio Studio', () => {
 		expect(file.size).toBe(14);
 		expect(file.name).toBe('recording.webm');
 		expect(stop).toHaveBeenCalled();
-		expect(screen.getByRole('tab', { name: '텍스트 → 음성' }).hasAttribute('disabled')).toBe(false);
+		expect(screen.getByLabelText(t('audioStudio.voiceModel')).hasAttribute('disabled')).toBe(false);
 	});
 
 	it('releases the microphone without uploading and revokes every object URL on unmount', async () => {
@@ -679,7 +689,7 @@ describe('Audio Studio', () => {
 		await fireEvent.input(screen.getByRole('textbox', { name: /읽을 텍스트/ }), { target: { value: 'not charged' } });
 		expect(screen.getByRole('button', { name: '음성 생성' }).hasAttribute('disabled')).toBe(true);
 		expect(calls.speech).not.toHaveBeenCalled();
-		await fireEvent.click(screen.getByRole('tab', { name: '음성 → 텍스트' }));
+		await pickModel(19);
 		await screen.findAllByText(t('mediaReadiness.price'));
 		const { promise, resolve } = Promise.withResolvers<{ id: string; name: string }>();
 		calls.upload.mockImplementationOnce(() => promise);
@@ -711,22 +721,36 @@ describe('Audio Studio', () => {
 		expect(screen.getAllByRole('status').some((status) => status.textContent?.trim() === '음성 처리 중…')).toBe(false);
 	});
 
-	it('shows realtime voice models in the same studio instead of a separate page', async () => {
+	it('lists TTS, STT and realtime models in one picker and opens the workspace of the chosen kind', async () => {
 		render(AudioStudio);
-		expect(realtime.models).not.toHaveBeenCalled();
+		expect(screen.queryByRole('tab')).toBeNull();
 		expect(screen.queryByRole('link', { name: /실시간 음성/ })).toBeNull();
-		await fireEvent.click(screen.getByRole('tab', { name: t('audioStudio.realtime') }));
-		await waitFor(() => expect(realtime.models).toHaveBeenCalled());
+		await screen.findByRole('option', { name: `gpt-realtime-2.1 · ${t('audioStudio.realtime')}` });
+		expect(screen.getByRole('option', { name: `Speech model · ${t('audioStudio.textToSpeech')}` })).toBeTruthy();
+		expect(screen.getByRole('option', { name: `Transcription model · ${t('audioStudio.speechToText')}` })).toBeTruthy();
 		const panel = document.getElementById('audio-panel-realtime')!;
+		expect(panel.hidden).toBe(true);
+		await pickModel(23);
 		expect(panel.hidden).toBe(false);
+		expect(document.getElementById('audio-panel-tts')!.hidden).toBe(true);
 		await within(panel).findByRole('button', { name: t('realtimeVoice.startSession') });
+		await waitFor(() => expect(realtime.capabilities).toHaveBeenCalledWith(23, expect.anything()));
 		expect(screen.getByText(t('audioStudio.realtimeDescription'))).toBeTruthy();
+		expect((screen.getByLabelText(t('audioStudio.voiceModel')) as HTMLSelectElement).value).toBe('23');
 	});
 
-	it('opens the realtime tab from the legacy realtime route query', async () => {
+	it('preselects the realtime model from the legacy realtime route query', async () => {
 		location.url = new URL('http://localhost/dashboard/chat/audio?mode=realtime');
 		render(AudioStudio);
-		expect(screen.getByRole('tab', { name: t('audioStudio.realtime') }).getAttribute('aria-selected')).toBe('true');
-		await waitFor(() => expect(realtime.models).toHaveBeenCalled());
+		expect(document.getElementById('audio-panel-realtime')!.hidden).toBe(false);
+		await waitFor(() => expect((screen.getByLabelText(t('audioStudio.voiceModel')) as HTMLSelectElement).value).toBe('23'));
+	});
+
+	it('opens the first kind that has models when no speech model is registered', async () => {
+		calls.models.mockImplementation(async (kind: 'tts' | 'stt') => kind === 'tts' ? [] : [model(kind)]);
+		render(AudioStudio);
+		await waitFor(() => expect(document.getElementById('audio-panel-stt')!.hidden).toBe(false));
+		expect(document.getElementById('audio-panel-tts')!.hidden).toBe(true);
+		expect((screen.getByLabelText(t('audioStudio.voiceModel')) as HTMLSelectElement).value).toBe('19');
 	});
 });

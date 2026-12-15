@@ -14,11 +14,11 @@ const calls = vi.hoisted(() => ({ models: vi.fn(), capabilities: vi.fn(), create
 vi.mock('$lib/api/realtimeVoice', async (original) => ({ ...await original<typeof RealtimeModule>(), realtimeVoiceApi: calls }));
 vi.mock('$lib/api/client', async (original) => ({ ...await original<typeof ClientModule>(), fetchWithAuth: calls.fetch }));
 const gate = (priced = true) => ({ feature_gates: {
-	audio_input: { available: true, mode: 'native', pricing_available: priced },
-	audio_output: { available: true, mode: 'native', pricing_available: priced }
+	audio_input: { available: true, mode: 'native' as const, pricing_available: priced, reason_code: null },
+	audio_output: { available: true, mode: 'native' as const, pricing_available: priced, reason_code: null }
 } });
-const model = (priced = true) => ({ id: 17, model_kind: 'realtime', model_name: 'voice', display_name: 'Voice',
-	provider_api_key_configured: true, capabilities: gate(priced) });
+const model = (priced = true): RealtimeModule.RealtimeModel => ({ id: 17, model_kind: 'realtime', model_name: 'voice', display_name: 'Voice',
+	provider_id: 1, provider_type: 'openai', provider_sort_order: 0, sort_order: 0, provider_api_key_configured: true, capabilities: gate(priced) });
 const capability = (priced = true) => ({ model_id: 17, model_kind: 'realtime', model_capabilities: gate(priced),
 	available_voices: ['alloy', 'nova'], default_voice: 'alloy', input_sample_rate_hz: 24000,
 	output_sample_rate_hz: 24000, max_duration_seconds: 900 });
@@ -69,13 +69,17 @@ class Context {
 	createBufferSource() { return this.source; }
 }
 
+// The Audio Studio owns the single voice-model picker and passes its selected realtime row.
+let current: RealtimeModule.RealtimeModel = model();
+const renderVoice = () => render(RealtimeVoice, { props: { model: current } });
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	Socket.instances = [];
 	Capture.current = null;
 	Context.current = null;
 	setVerifiedLumenActor(user('project-1'));
-	calls.models.mockResolvedValue([model()]);
+	current = model();
 	calls.capabilities.mockResolvedValue(capability());
 	calls.createSession.mockResolvedValue({ session_id: 'session-1', status: 'ready', provider_type: 'openai', ticket: 'opaque', websocket_path: '/api/v1/chat/realtime/ws' });
 	calls.connect.mockImplementation(() => new Socket());
@@ -86,24 +90,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Realtime Voice', () => {
-	it('admits the exact same-name model row from the selected provider', async () => {
+	it('admits the studio-selected model row and re-reads readiness when the selection changes', async () => {
 		const track = { stop: vi.fn(), enabled: true };
 		const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] });
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia } });
-		calls.models.mockResolvedValue([{ ...model(), provider_id: 1, provider: 'OpenAI' }, { ...model(), id: 27, provider_id: 2, provider: 'Second OpenAI account' }]);
 		calls.capabilities.mockImplementation(async (id: number) => ({ ...capability(), model_id: id }));
 		calls.fetch.mockResolvedValueOnce(Response.json({ status: 'ready', provider_type: 'openai', ticket: 'opaque', websocket_path: '/api/v1/chat/realtime/ws' }));
 		const actual = await vi.importActual<typeof RealtimeModule>('$lib/api/realtimeVoice');
 		calls.createSession.mockImplementationOnce(actual.realtimeVoiceApi.createSession);
 
-		render(RealtimeVoice);
+		const view = renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		const start = screen.getByRole('button', { name: t('realtimeVoice.startSession') });
-		const select = screen.getByRole('combobox', { name: t('realtimeVoice.model') });
-		await fireEvent.change(screen.getByRole('combobox', { name: t('modelPicker.providers') }), { target: { value: '2' } });
-		expect(select).toHaveProperty('value', '');
-		expect(start).toHaveProperty('disabled', true);
-		await fireEvent.change(select, { target: { value: '27' } });
+		await view.rerender({ model: { ...model(), id: 27, provider_id: 2 } });
+		await waitFor(() => expect(calls.capabilities).toHaveBeenLastCalledWith(27, expect.anything()));
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(start);
 
@@ -120,7 +120,7 @@ describe('Realtime Voice', () => {
 	] as const)('shows %s without losing the session before a socket close', async (code, message) => {
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -155,7 +155,7 @@ describe('Realtime Voice', () => {
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
 		calls.capabilities.mockResolvedValue({ ...capability(), realtime_image_input: true });
 		calls.createSession.mockResolvedValue({ provider_type: 'openai', realtime_image_input: true });
-		render(RealtimeVoice);
+		renderVoice();
 		const send = await screen.findByRole('button', { name: t('realtimeImage.send') });
 		expect(send).toHaveProperty('disabled', true);
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
@@ -189,7 +189,7 @@ describe('Realtime Voice', () => {
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
 		calls.capabilities.mockResolvedValue({ ...capability(), realtime_image_input: true });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -209,7 +209,7 @@ describe('Realtime Voice', () => {
 			...(kind === 'translation' ? { available_voices: [], default_voice: null, realtime_session_fields: ['output_language'] } :
 				{ available_voices: ['marin'], default_voice: 'marin', realtime_session_fields: ['voice', 'instructions'] })
 		});
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(`${t('realtimeTranscription.mode')}: ${t(kind === 'translation' ? 'realtimeModes.translation' : 'realtimeModes.live')}`);
 		const start = screen.getByRole('button', { name: t('realtimeVoice.startSession') });
 		if (kind === 'translation') {
@@ -255,7 +255,7 @@ describe('Realtime Voice', () => {
 				{ available_voices: ['marin'], default_voice: 'marin', realtime_session_fields: ['voice', 'instructions'] })
 		});
 		const label = t(kind === 'translation' ? 'realtimeModes.outputLanguage' : 'realtimeModes.instructions');
-		render(RealtimeVoice);
+		renderVoice();
 		const input = await screen.findByRole('textbox', { name: label }) as HTMLInputElement;
 		await fireEvent.input(input, { target: { value: kind === 'translation' ? 'es' : 'private session draft' } });
 		const response = Promise.withResolvers<unknown>();
@@ -273,7 +273,7 @@ describe('Realtime Voice', () => {
 			...capability(), realtime_kind: 'conversation', realtime_session_fields: ['voice', 'reasoning_effort'],
 			available_reasoning_efforts: ['low', 'xhigh', 'none'], default_reasoning_effort: 'low'
 		});
-		render(RealtimeVoice);
+		renderVoice();
 		const effort = await screen.findByLabelText(chatT('input.reasoningEffort'));
 		expect(Array.from((effort as HTMLSelectElement).options, (option) => option.value)).toEqual(['', 'low', 'xhigh']);
 		await fireEvent.change(effort, { target: { value: 'xhigh' } });
@@ -285,7 +285,7 @@ describe('Realtime Voice', () => {
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
 		calls.capabilities.mockResolvedValue({ ...capability(), realtime_kind: 'live' });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -303,7 +303,7 @@ describe('Realtime Voice', () => {
 		grantLumen('lumen-chat_user');
 		const microphone = vi.fn();
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: microphone } });
-		render(RealtimeVoice);
+		renderVoice();
 		await fireEvent.click(screen.getByRole('button', { name: '음성 세션 시작' }));
 		expect(microphone).not.toHaveBeenCalled();
 		expect(calls.createSession).not.toHaveBeenCalled();
@@ -311,7 +311,7 @@ describe('Realtime Voice', () => {
 	it.each(['', 'permission lookup failed'])('keeps an active session but pauses input and masks transcripts through refresh (%s)', async (permissionError) => {
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -333,7 +333,6 @@ describe('Realtime Voice', () => {
 		expect(screen.queryByText('preserved input')).toBeNull();
 		expect(screen.queryByText('preserved output')).toBeNull();
 		expect(screen.getByRole('button', { name: t('realtimeVoice.endSession') }).hasAttribute('disabled')).toBe(false);
-		expect(screen.getByRole('combobox', { name: t('realtimeVoice.model') }).hasAttribute('disabled')).toBe(true);
 		const pcm = new Int16Array([-32768, 32767]);
 		capture?.port.onmessage?.({ data: pcm.buffer } as MessageEvent<ArrayBuffer>);
 		socket.message({ type: 'transcript.output.delta', delta: ' forbidden new output' });
@@ -349,7 +348,6 @@ describe('Realtime Voice', () => {
 		capture?.port.onmessage?.({ data: pcm.buffer } as MessageEvent<ArrayBuffer>);
 		expect(JSON.parse(socket.sent[0]).type).toBe('audio.input.append');
 		expect(calls.createSession).toHaveBeenCalledTimes(1);
-		expect(calls.models).toHaveBeenCalledTimes(1);
 		expect(calls.capabilities).toHaveBeenCalledTimes(1);
 		// Explicit local mute must survive the next grant reload too.
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.microphoneOff') }));
@@ -368,7 +366,7 @@ describe('Realtime Voice', () => {
 	it.each(['revocation', 'project', 'user', 'logout', 'switching'] as const)('tears down an active session immediately on definitive %s', async (transition) => {
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -400,7 +398,7 @@ describe('Realtime Voice', () => {
 		const microphone = Promise.withResolvers<MediaStream>();
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockReturnValue(microphone.promise) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		pendingLumen();
@@ -415,7 +413,7 @@ describe('Realtime Voice', () => {
 		calls.createSession.mockReturnValueOnce(admission.promise);
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(calls.createSession).toHaveBeenCalledTimes(1));
@@ -432,7 +430,7 @@ describe('Realtime Voice', () => {
 	it('allows local session termination while permissions remain pending', async () => {
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -453,7 +451,7 @@ describe('Realtime Voice', () => {
 		const microphone = Promise.withResolvers<MediaStream>();
 		const trackStop = vi.fn();
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockReturnValue(microphone.promise) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText('음성 입력·출력 경로와 가격이 준비되었습니다.');
 		await fireEvent.click(screen.getByRole('button', { name: '음성 세션 시작' }));
 		const connecting = t('realtimeVoice.connecting');
@@ -467,11 +465,11 @@ describe('Realtime Voice', () => {
 	});
 
 	it('does not request microphone permission for unavailable or unpriced routes', async () => {
-		calls.models.mockResolvedValue([model(false)]);
+		current = model(false);
 		calls.capabilities.mockResolvedValue(capability(false));
 		const media = vi.fn();
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: media } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText('실시간 오디오 가격이 설정되지 않았습니다.');
 		expect(screen.getByRole('button', { name: '음성 세션 시작' }).hasAttribute('disabled')).toBe(true);
 		expect(media).not.toHaveBeenCalled();
@@ -481,7 +479,7 @@ describe('Realtime Voice', () => {
 		const stop = vi.fn();
 		const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText('음성 입력·출력 경로와 가격이 준비되었습니다.');
 		expect(getUserMedia).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('button', { name: '음성 세션 시작' }));
@@ -523,7 +521,7 @@ describe('Realtime Voice', () => {
 			getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: trackStop }] }) } });
 		calls.createSession.mockResolvedValue({ session_id: 'session-1', status: 'ready', provider_type: 'gemini',
 			ticket: 'opaque', websocket_path: '/api/v1/chat/realtime/ws' });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText('음성 입력·출력 경로와 가격이 준비되었습니다.');
 		await fireEvent.click(screen.getByRole('button', { name: '음성 세션 시작' }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -542,7 +540,7 @@ describe('Realtime Voice', () => {
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: {
 			getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: trackStop }] }) } });
 		calls.createSession.mockRejectedValueOnce(new Error('network timeout'));
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText('음성 입력·출력 경로와 가격이 준비되었습니다.');
 		await fireEvent.click(screen.getByRole('button', { name: '음성 세션 시작' }));
 		await screen.findByText('실시간 음성 세션을 시작하지 못했습니다.');
@@ -559,7 +557,7 @@ describe('Realtime Voice', () => {
 		const discarded = vi.spyOn(experience, 'experienceDiscarded');
 		const applied = vi.spyOn(experience, 'experienceApplied');
 		try {
-			render(RealtimeVoice);
+			renderVoice();
 			await screen.findByText('음성 입력·출력 경로와 가격이 준비되었습니다.');
 			applied.mockClear();
 			await fireEvent.click(screen.getByRole('button', { name: '음성 세션 시작' }));
@@ -573,13 +571,12 @@ describe('Realtime Voice', () => {
 	});
 
 	it.each(['gpt-realtime-whisper', 'gpt-transcribe'])('commits PCM and retains terminal transcription for %s', async (modelName) => {
-		calls.models.mockResolvedValue([{ ...model(), model_name: modelName, display_name: modelName }]);
+		current = { ...model(), model_name: modelName, display_name: modelName };
 		calls.capabilities.mockResolvedValue({ ...capability(), realtime_kind: 'transcription', available_voices: [], default_voice: null, output_sample_rate_hz: 0 });
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeTranscription.ready'));
-		expect(screen.getByRole('option', { name: modelName })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: t('realtimeImage.send') })).toBeNull();
 		expect(screen.queryByRole('combobox', { name: t('realtimeVoice.voice') })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeTranscription.start') }));
@@ -615,7 +612,7 @@ describe('Realtime Voice', () => {
 		calls.capabilities.mockResolvedValue({ ...capability(), realtime_kind: 'transcription', available_voices: [], default_voice: null, output_sample_rate_hz: 0 });
 		const stopTrack = vi.fn();
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeTranscription.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeTranscription.start') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -641,7 +638,7 @@ describe('Realtime Voice', () => {
 		setVerifiedLumenActor({ ...user('project-1'), availableDomains: [{ id: 'domain-1', name: 'Domain', kind: 'organization' }] });
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
@@ -656,7 +653,7 @@ describe('Realtime Voice', () => {
 
 	it('keeps the generic message for other relay closes', async () => {
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn(), enabled: true }] }) } });
-		render(RealtimeVoice);
+		renderVoice();
 		await screen.findByText(t('realtimeVoice.ready'));
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeVoice.startSession') }));
 		await waitFor(() => expect(Socket.instances).toHaveLength(1));
