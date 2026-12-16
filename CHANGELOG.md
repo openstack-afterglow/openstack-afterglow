@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.54.5] - 2026-12-16 (UTC)
+
+### Fixed
+
+- 로그인한 상태에서 없는 주소를 직접 열거나 새로고침하면 오류 화면 대신 첫 화면이 보였습니다. 한 단계 주소(`/zz-missing`)는 랜딩 페이지가, 그보다 깊은 주소(`/dashboard/zz-missing`, `/dashboard/chat/projects/abc`)는 스타일과 동작이 빠진 깨진 화면이 보였습니다. 서버가 로그인 상태의 404를 첫 화면 HTML(200)로 바꿔 보내던 처리를 없애, 이제 HTTP 404와 함께 오류 화면이 보입니다. / Signed-in direct loads of a missing URL showed the landing page, or an unstyled page below the first path segment, because the server replaced authenticated 404s with the home page HTML; the 404 error page is now served as-is.
+
 ## [1.54.4] - 2026-12-16 (UTC)
 
 ### Changed

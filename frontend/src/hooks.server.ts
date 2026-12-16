@@ -34,44 +34,6 @@ const CONSOLE_LOG_BOOTSTRAP_PATH = /^\/dashboard\/compute\/instances\/[^/]+\/con
 // 정적 파일로 판단할 확장자 패턴
 const STATIC_EXT = /\.(js|css|svg|png|jpg|jpeg|ico|woff2?|ttf|eot|map|webp|gif)$/;
 
-// 인그레스에서 백엔드로 포워딩되는 접두. 프론트가 받을 일은 없지만 SPA 폴백에서 방어적으로 제외.
-// /.well-known 은 MCP OAuth discovery(백엔드 root_router) 이므로 앱 셸 200 대신 404 를 유지한다.
-const BACKEND_PREFIXES = ['/api', '/v1', '/.well-known'];
-
-// SPA 폴백 대상 판단 — 로그인 상태의 "문서 내비게이션 404" 만.
-// 정적 자산·데이터 요청(__data.json)·SvelteKit 내부·백엔드 경로는 제외해 원래 404를 유지한다.
-function shouldSpaFallback(event: Parameters<Handle>[0]['event'], response: Response): boolean {
-	if (response.status !== 404) return false;
-	const path = event.url.pathname;
-	if (STATIC_EXT.test(path) || path.startsWith('/_app/') || path.includes('__data.json')) return false;
-	if (BACKEND_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return false;
-	const accept = event.request.headers.get('accept') ?? '';
-	return accept.includes('text/html');
-}
-
-// 홈 라우트 SSR HTML(앱 셸)을 받아 200으로 반환 — 브라우저 URL은 유지되므로 클라이언트 라우터가
-// 요청 경로를 렌더한다. 실패 시 null(호출부가 원래 404 응답을 그대로 사용).
-async function serveAppShell(
-	event: Parameters<Handle>[0]['event'],
-	securityHeaders: Record<string, string>,
-): Promise<Response | null> {
-	try {
-		const home = await event.fetch('/');
-		if (!home.ok) return null;
-		const body = await home.text();
-		// The shell's CSP belongs to its HTML, not the original 404 response's nonce.
-		const headers = new Headers(home.headers);
-		headers.delete('content-length');
-		headers.delete('content-encoding');
-		headers.set('content-type', 'text/html; charset=utf-8');
-		const shell = new Response(body, { status: 200, headers });
-		applySecurityHeaders(shell, securityHeaders);
-		return shell;
-	} catch {
-		return null;
-	}
-}
-
 // API는 HTTP fetch와 같은 origin의 WebSocket terminal transport를 사용한다.
 // S3는 presigned HTTP(S) upload만 허용한다.
 function buildConnectSrc(siteConfig: PublicSiteConfig): string {
@@ -269,16 +231,9 @@ const securityHandle: Handle = async ({ event, resolve: resolveEvent }) => {
 		});
 	}
 
+	// A 404 reaches the browser as a 404: the root error boundary renders it inside the requested URL.
+	// Every route's 404 is independent of client-only credentials, so no app-shell substitution is needed.
 	const response = await resolve(event);
-
-	// SPA 폴백: 로그인 상태에서 문서 내비게이션이 404면 앱 셸(홈 SSR)을 200으로 내려
-	// 클라이언트 라우터가 요청 경로를 렌더하게 한다(요청 URL 유지, 리다이렉트 아님).
-	// SSR 시점엔 sessionStorage 토큰·클라 전용 데이터가 없어 유효 라우트도 404로 끝날 수 있으나,
-	// 클라이언트에서는 정상 렌더되므로 딥링크·새로고침이 동작한다.
-	if (shouldSpaFallback(event, response)) {
-		const shell = await serveAppShell(event, securityHeaders);
-		if (shell) return shell;
-	}
 
 	applySecurityHeaders(response, securityHeaders);
 	return response;

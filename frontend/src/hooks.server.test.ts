@@ -443,7 +443,7 @@ describe('hooks.server mockup gating', () => {
 	});
 });
 
-// 로그인 상태에서 문서 내비게이션이 404면 앱 셸(홈)을 200으로 내려 클라 라우터가 요청 경로를 렌더.
+// Authenticated navigation helper: cookies and Accept are configurable, and `event.fetch` is observable.
 function createNavRequest(url: string, { accept = 'text/html', cookies = {} as CookieJar } = {}) {
 	const jar = { ...cookies };
 	const cookieApi = {
@@ -473,18 +473,23 @@ function createNavRequest(url: string, { accept = 'text/html', cookies = {} as C
 
 const SESSION = { afterglow_session: '1' };
 
-describe('hooks.server SPA fallback', () => {
-	it('serves the app shell (200) for a logged-in html navigation that 404s', async () => {
-		const { handle } = await loadHandle();
-		const { event, fetch } = createNavRequest('http://f.example.com/dashboard/deep', { cookies: SESSION });
-		const resolve = vi.fn(async () => new Response('not found', { status: 404, headers: new Headers() }));
+describe('hooks.server authenticated 404', () => {
+	// Serving the home shell for a 404 rendered the landing page (or, below the first path segment,
+	// an unstyled page whose relative `./_app` assets 404) instead of the error boundary.
+	it.each(['/zz-missing', '/dashboard/zz-missing', '/dashboard/chat/projects/abc'])(
+		'keeps the rendered 404 for a logged-in html navigation to %s', async (path) => {
+			const { handle } = await loadHandle();
+			const { event, fetch } = createNavRequest(`http://f.example.com${path}`, { cookies: SESSION });
+			const resolve = vi.fn(async () => new Response('error page', { status: 404, headers: new Headers() }));
 
-		const response = await handle({ event, resolve });
+			const response = await handle({ event, resolve });
 
-		expect(response.status).toBe(200);
-		expect(await response.text()).toContain('APP SHELL');
-		expect(fetch).toHaveBeenCalledWith('/');
-	});
+			expect(response.status).toBe(404);
+			expect(await response.text()).toBe('error page');
+			expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
 
 	it('keeps 404 for data requests (Accept: application/json)', async () => {
 		const { handle } = await loadHandle();
@@ -583,14 +588,13 @@ describe('response header budget', () => {
 		expect(headerBytes(response)).toBeLessThan(4096);
 	});
 
-	it('removes the Link header the app shell fallback copies from the home page', async () => {
+	it('removes the Link header from a logged-in 404 page', async () => {
 		const { handle } = await loadHandle();
-		const { event, fetch } = createNavRequest('http://f.example.com/dashboard/missing', { cookies: SESSION });
-		fetch.mockResolvedValueOnce(new Response('<script nonce="shell-nonce">SHELL</script>', {
-			headers: { link: preloadLinks(), 'Content-Security-Policy': "script-src 'self' 'nonce-shell-nonce'" },
-		}));
-		const response = await handle({ event, resolve: async () => new Response('404', { status: 404 }) });
-		expect(response.status).toBe(200);
+		const { event } = createNavRequest('http://f.example.com/dashboard/missing', { cookies: SESSION });
+		const response = await handle({ event, resolve: async () => new Response('404', {
+			status: 404, headers: { link: preloadLinks() },
+		}) });
+		expect(response.status).toBe(404);
 		expect(response.headers.has('link')).toBe(false);
 		expect(headerBytes(response)).toBeLessThan(4096);
 	});
@@ -610,21 +614,6 @@ describe('generated CSP preservation', () => {
 			expect(policy).toContain("connect-src 'self' https://api.example.com wss://api.example.com");
 		},
 	);
-
-	it('preserves the app shell policy rather than the original 404 nonce', async () => {
-		const { handle } = await loadHandle();
-		const { event, fetch } = createNavRequest('http://f.example.com/dashboard/missing', { cookies: SESSION });
-		fetch.mockResolvedValueOnce(new Response('<script nonce="shell-nonce">SHELL</script>', {
-			headers: { 'Content-Security-Policy': "script-src 'self' 'nonce-shell-nonce'" },
-		}));
-		const response = await handle({ event, resolve: async () => new Response('404', {
-			status: 404, headers: { 'Content-Security-Policy': "script-src 'self' 'nonce-original-404'" },
-		}) });
-		expect(response.status).toBe(200);
-		expect(response.headers.get('Content-Security-Policy')).toContain("'nonce-shell-nonce'");
-		expect(response.headers.get('Content-Security-Policy')).not.toContain('original-404');
-		expect(await response.text()).toContain('nonce="shell-nonce"');
-	});
 });
 
 describe('traffic reporter hook integration', () => {
