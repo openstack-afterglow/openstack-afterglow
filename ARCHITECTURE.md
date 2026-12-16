@@ -2524,8 +2524,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "439e17a35a9df27f5a6ed3571e8d3b898347285ed9d6dd8c399ada443a100a65",
-  "reviewed_at": "2026-12-16T15:52:10Z",
-  "summary": "Remove authenticated SPA app-shell fallback; signed-in 404s keep the error boundary (1.54.5)"
+  "reviewed_at": "2026-12-16T16:35:30Z",
+  "summary": "1.54.5 rollout record; agent-browser rule in agent guide"
 }
 ```
 <!-- architecture-review:end -->
