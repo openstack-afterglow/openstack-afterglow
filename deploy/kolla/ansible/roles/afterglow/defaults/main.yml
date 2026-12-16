@@ -273,6 +273,10 @@ afterglow_services:
         backend_http_extra:
           - "http-request set-log-level silent if { path_beg /api/v1/auth/ }"
           - "http-request set-log-level silent if { path /api/v1/cloud-shell/ws }"
+          # One login session (bearer token) stays on one controller so its short read
+          # authentication reuse hits; requests without the header stay round robin.
+          - "balance hdr(Authorization)"
+          - "hash-type consistent"
           - "option httpchk GET /api/v1/health"
           - "http-check expect status 200"
   afterglow-frontend:

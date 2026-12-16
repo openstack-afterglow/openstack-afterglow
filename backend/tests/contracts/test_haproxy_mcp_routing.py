@@ -274,3 +274,61 @@ def test_cloud_shell_ticket_route_is_silent_but_adjacent_routes_remain_logged(ki
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+
+
+def test_kolla_api_backend_keeps_one_login_session_on_one_controller(tmp_path):
+    """Short read authentication reuse is per process, so one bearer token must reach one controller."""
+    requested = os.environ.get("HAPROXY_BIN")
+    binary = shutil.which(requested or "haproxy")
+    if binary is None:
+        if requested:
+            pytest.fail(f"HAPROXY_BIN is unavailable: {requested}")
+        pytest.skip("Install HAProxy or set HAPROXY_BIN to exercise actual balancing")
+    role = ROOT / "deploy/kolla/ansible/roles/afterglow"
+    defaults = yaml.safe_load((role / "defaults/main.yml").read_text())
+    extra = defaults["afterglow_services"]["afterglow-backend"]["haproxy"]["afterglow-api"]["backend_http_extra"]
+    with _upstream("c1") as first, _upstream("c2") as second, _upstream("c3") as third:
+        port = _unused_port()
+        config = tmp_path / "affinity.cfg"
+        config.write_text(
+            "defaults\n    mode http\n    balance roundrobin\n    timeout connect 2s\n"
+            "    timeout client 5s\n    timeout server 5s\n"
+            f"frontend direct\n    bind 127.0.0.1:{port}\n    default_backend afterglow-api_back\n"
+            "backend afterglow-api_back\n"
+            + "\n".join("    " + line for line in extra if "httpchk" not in line and "http-check" not in line)
+            + "".join(f"\n    server c{i} 127.0.0.1:{p}" for i, p in enumerate((first, second, third), 1))
+            + "\n"
+        )
+        parsed = subprocess.run([binary, "-c", "-f", str(config)], capture_output=True, text=True)
+        assert parsed.returncode == 0, parsed.stdout + parsed.stderr
+        process = subprocess.Popen(
+            [binary, "-db", "-f", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                        break
+                except OSError:
+                    assert process.poll() is None and time.monotonic() < deadline, "HAProxy did not become ready"
+                    time.sleep(0.02)
+
+            def served(headers):
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    connection.request("GET", "/api/v1/chat/models", headers=headers)
+                    response = connection.getresponse()
+                    assert response.status == 200
+                    return json.loads(response.read())["service"]
+                finally:
+                    connection.close()
+
+            for session in range(12):
+                bearer = {"Authorization": f"Bearer session-{session}"}
+                assert len({served(bearer) for _ in range(6)}) == 1
+            assert len({served({"Authorization": f"Bearer session-{n}"}) for n in range(30)}) == 3
+            assert len({served({}) for _ in range(6)}) == 3
+        finally:
+            process.terminate()
+            process.wait(timeout=5)

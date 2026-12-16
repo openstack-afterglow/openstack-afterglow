@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.54.4] - 2026-12-16 (UTC)
+
+### Changed
+
+- Kolla 배포의 `afterglow-api` HAProxy backend가 `Authorization` 헤더로 컨트롤러를 고릅니다(`balance hdr(Authorization)`, `hash-type consistent`). 같은 로그인 세션의 요청은 같은 컨트롤러로 가서 1.54.0의 짧은 조회 인증 재사용이 더 자주 맞습니다. 헤더가 없는 요청은 이전처럼 고르게 나뉘고, 한 컨트롤러가 빠지면 그 컨트롤러의 세션만 다른 곳으로 옮겨집니다. / The Kolla `afterglow-api` HAProxy backend now hashes on the `Authorization` header with consistent hashing, keeping one login session on one controller; requests without the header stay round robin.
+
 ## [1.54.3] - 2026-12-16 (UTC)
 
 ### Fixed
