@@ -1,2 +1,0 @@
-- [x] Role change, docs, contract test
-- [ ] Gate, tag, live cfg + graceful reload, measure reuse rate
