@@ -2,9 +2,6 @@
 - name: Include secrets precondition tasks
   ansible.builtin.import_tasks: preconditions_secrets.yml
 
-- name: Include database precondition tasks
-  ansible.builtin.import_tasks: preconditions_db.yml
-
 - name: Include keystone precondition tasks
   ansible.builtin.import_tasks: preconditions_keystone.yml
 

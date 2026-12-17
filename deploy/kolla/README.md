@@ -605,6 +605,35 @@ user, and administrative password from Kolla's `database_address`,
 `database_port`, `database_user`, and `database_password`. The plugin secrets
 file contains only each service's own schema-user password.
 
+**Afterglow database login and password rotation.** `deploy`, `reconfigure` and
+`upgrade` first try the configured Afterglow service
+login through the service address (`afterglow_database_address`, normally the
+ProxySQL VIP). If it works, nothing changes; `deploy` still re-applies the
+MariaDB grants. If it does not work (first install, or a new
+`afterglow_database_password` in `passwords.yml` and
+`/etc/kolla/config/afterglow/secrets.yml`), the role, before bootstrap and the
+container restart:
+
+1. refuses unless every `loadbalancer` host is in the play and the password
+   matches `^[A-Za-z0-9._~+=-]+$`;
+2. checks the administrative login at `afterglow_database_admin_address`
+   (default: the service address) and refuses with a clear message when it
+   cannot connect;
+3. sets the MariaDB account (`update_password: always`);
+4. renders `/etc/kolla/proxysql/users/afterglow.yaml` from
+   `afterglow_database_shard` and loads the password into every running
+   ProxySQL (`LOAD MYSQL USERS TO RUNTIME`, `SAVE MYSQL USERS TO DISK`) without
+   restarting it; an existing row keeps its hostgroup;
+5. requires the new login to work through the service address.
+
+ProxySQL routes only the accounts in `users/`. When the VIP does not route the
+administrative account (`database_user`), set `afterglow_database_admin_address`
+to a MariaDB node. Rotate with one run over the whole Afterglow group, for example
+`kolla-ansible reconfigure -i multinode --limit control --tags afterglow`.
+Containers that still hold the previous password fail new connections until
+that run restarts them. A single-controller `--limit` run with a changed password
+stops before any change.
+
 Afterglow derives its Valkey credentials and DB index from
 `valkey_master_password` and `afterglow_redis_db_index`, then derives the
 Sentinel monitor name, port, and complete host list from

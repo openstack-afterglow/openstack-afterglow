@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Kolla 배포에서 `afterglow_database_password`를 바꾸고 `reconfigure`(또는 `deploy`·`upgrade`)를 실행하면 이제 MariaDB 계정과 모든 ProxySQL에 새 비밀번호가 반영됩니다. 이전에는 `reconfigure`가 계정을 바꾸지 않았고, `deploy`는 ProxySQL VIP로 관리자 로그인을 시도하다 거부됐으며, ProxySQL은 재시작 전까지 새 비밀번호를 몰랐습니다. 로그인이 이미 맞으면 아무것도 바꾸지 않고, 비밀번호가 바뀌었는데 일부 controller만 실행하거나 관리자 로그인이 안 되면 변경 전에 멈춥니다. 관리자가 VIP로 접속할 수 없는 환경은 `afterglow_database_admin_address`에 MariaDB 노드를 지정합니다. / Changing `afterglow_database_password` and running `reconfigure`, `deploy` or `upgrade` now applies it to MariaDB and every running ProxySQL (no restart) before bootstrap; a working login is left alone, and a partial `--limit` run or an unusable administrative login stops before any change. Set `afterglow_database_admin_address` to a MariaDB node when the ProxySQL VIP does not route the administrative account.
+
 ## [1.54.6] - 2026-12-16 (UTC)
 
 ### Fixed

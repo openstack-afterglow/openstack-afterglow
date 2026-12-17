@@ -604,10 +604,39 @@ test("Plugin services derive data-plane and OpenStack topology from Kolla variab
 	assert.match(afterglowDefaults, /afterglow_keystone_project_domain_name: "\{\{ default_project_domain_name \}\}"/)
 	assert.match(afterglowDefaults, /afterglow_keystone_user_domain_name: "\{\{ default_user_domain_name \}\}"/)
 	assert.match(afterglowDefaults, /afterglow_keystone_region_name: "\{\{ openstack_region_name \}\}"/)
-	assert.match(afterglowDatabase, /login_host: "\{\{ afterglow_database_address \}\}"/)
+	assert.match(afterglowDefaults, /afterglow_database_admin_address: "\{\{ afterglow_database_address \}\}"/)
+	assert.match(afterglowDatabase, /login_host: "\{\{ afterglow_database_admin_address \}\}"/)
+	assert.match(afterglowDatabase, /update_password: always/)
 	assert.match(afterglowPrecheck, /valkey_sentinel_port is defined/)
 	assert.match(afterglowPrecheck, /valkey_sentinel_monitor_name is defined and valkey_sentinel_monitor_name \| length > 0/)
 
+})
+
+test("Afterglow applies a changed database login to MariaDB and every ProxySQL before bootstrap", () => {
+	const tasks = (name) => readRepoFile(`deploy/kolla/ansible/roles/afterglow/tasks/${name}`)
+	for (const lifecycle of ["deploy.yml", "reconfigure.yml", "upgrade.yml"]) {
+		const text = tasks(lifecycle)
+		const accounts = text.indexOf("db_accounts.yml")
+		assert.ok(accounts > 0, `${lifecycle} must include db_accounts.yml`)
+		assert.ok(accounts < text.indexOf("bootstrap_service.yml"), `${lifecycle} must apply the login before bootstrap`)
+	}
+	assert.doesNotMatch(tasks("preconditions.yml"), /preconditions_db\.yml/)
+
+	const accounts = tasks("db_accounts.yml")
+	const order = [
+		"Check whether the configured service login already works",
+		"Require every ProxySQL frontend in this run before changing a login",
+		"Refuse an administrative login that cannot connect",
+		"include_tasks: preconditions_db.yml",
+		"name: proxysql-config",
+		"LOAD MYSQL USERS TO RUNTIME",
+		"Require the configured login to work through the service address",
+	].map((needle) => {
+		const index = accounts.indexOf(needle)
+		assert.ok(index >= 0, `db_accounts.yml lacks ${needle}`)
+		return index
+	})
+	assert.deepEqual(order, [...order].sort((a, b) => a - b), "db_accounts.yml must check before it changes MariaDB, then ProxySQL")
 })
 
 test("Sibling Kolla role sources are externalized to service wheels", () => {

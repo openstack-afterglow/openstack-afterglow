@@ -109,6 +109,22 @@ afterglow_database_admin_password: "{{ database_password }}"
 afterglow_database_name: "afterglow"
 afterglow_database_user: "afterglow"
 afterglow_database_url: "mysql+aiomysql://{{ afterglow_database_user | urlencode | replace('/', '%2F') }}:{{ afterglow_database_password | default('') | urlencode | replace('/', '%2F') }}@{{ afterglow_database_address }}:{{ afterglow_database_port }}/{{ afterglow_database_name }}"
+# Administrative login for the account tasks (db_accounts.yml). Point the address at a MariaDB node
+# when the service address is a ProxySQL VIP that does not route the administrative account.
+afterglow_database_admin_address: "{{ afterglow_database_address }}"
+afterglow_database_admin_port: "{{ afterglow_database_port }}"
+# Apply a changed service login to MariaDB and every ProxySQL frontend during deploy, reconfigure and
+# upgrade. A login that already works is left alone.
+afterglow_manage_database_accounts: "{{ afterglow_run_preconditions | bool }}"
+afterglow_database_shard_id: "{{ mariadb_default_database_shard_id | default(0) | int }}"
+# ProxySQL identity of the service login. Kolla's proxysql-config renders it to
+# /etc/kolla/proxysql/users/<afterglow_proxysql_project>.yaml, which ProxySQL reads at start.
+afterglow_proxysql_project: "afterglow"
+afterglow_database_shard:
+  users:
+    - user: "{{ afterglow_database_user }}"
+      password: "{{ afterglow_database_password }}"
+      shard_id: "{{ afterglow_database_shard_id }}"
 
 afterglow_valkey_host: "{{ 'api' | kolla_address(groups['valkey'][0]) }}"
 afterglow_valkey_port: "{{ valkey_server_port }}"
