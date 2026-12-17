@@ -116,6 +116,8 @@ def _collect_targets() -> list[dict]:
 
     admin 연결로 all_tenants 조회. limit=100으로 페이지 크기를 제한하며
     openstacksdk가 자동 페이지네이션으로 전체 결과를 순회한다.
+    각 그룹의 "active"는 Nova 상태가 ACTIVE인지다. 응답에서는 ACTIVE 그룹만 내보내지만(정지·shelve VM은
+    수집해도 항상 실패한다) 등록 정리는 Nova에 존재하는지로 판단하므로 비활성 그룹도 수집 결과에 남긴다.
     """
     settings = get_settings()
     conn = _build_admin_conn()
@@ -139,10 +141,12 @@ def _collect_targets() -> list[dict]:
             # Not "gpu": a target label would overwrite DCGM's per-device `gpu` index on every sample.
             "gpu_flavor": "true" if is_gpu else "false",
         }
+        active = s.status == "ACTIVE"
         groups.append(
             {
                 "targets": [f"{ip}:{settings.node_exporter_port}"],
                 "labels": {**base_labels, "job": "node_exporter"},
+                "active": active,
             }
         )
         if is_gpu:
@@ -150,6 +154,7 @@ def _collect_targets() -> list[dict]:
                 {
                     "targets": [f"{ip}:{settings.dcgm_exporter_port}"],
                     "labels": {**base_labels, "job": "dcgm_exporter"},
+                    "active": active,
                 }
             )
     return groups
@@ -202,6 +207,7 @@ def _merge_registered(groups: list[dict], registered: dict[str, int]) -> tuple[l
             {
                 "targets": [f"{host}:{settings.dcgm_exporter_port}"],
                 "labels": {**node["labels"], "job": "dcgm_exporter", "registered": "true"},
+                "active": node.get("active", True),
             }
         )
     now = time.time()
@@ -295,7 +301,8 @@ def _collect_libvirt_targets() -> list[dict]:
 async def prometheus_sd_targets(request: Request):
     """Prometheus http_sd_config 호환 타깃 목록 반환.
 
-    각 VM의 fixed IP:node_exporter_port + fixed IP:dcgm_exporter_port (GPU flavor 또는 설치기 자가 등록 VM) 노출.
+    Nova 상태가 ACTIVE인 VM의 fixed IP:node_exporter_port + fixed IP:dcgm_exporter_port (GPU flavor 또는 설치기
+    자가 등록 VM) 노출. SHUTOFF·SHELVED 등 비활성 VM은 제외하되 설치기 등록은 유지한다.
     Nova 수집 결과는 60초 Redis 캐시로 부하를 제어하며, 등록 목록은 매 요청 병합하므로 즉시 반영된다.
     인증: Bearer 토큰 (monitoring_sd_token 설정값).
     """
@@ -313,7 +320,8 @@ async def prometheus_sd_targets(request: Request):
         raise HTTPException(status_code=503, detail="SD 타깃 수집 실패")
     merged, stale = _merge_registered(groups, await _registered_instances())
     await _forget_registrations(stale)
-    return merged
+    # Prometheus http_sd format: targets and labels only. A group cached before "active" existed counts as active.
+    return [{"targets": g["targets"], "labels": g["labels"]} for g in merged if g.get("active", True)]
 
 
 @router.get("/prometheus/libvirt-targets")

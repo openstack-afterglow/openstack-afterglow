@@ -18,6 +18,21 @@ The backend SHALL render `backend/app/data/install-gpu-monitoring.sh` once at st
 - **WHEN** an unauthenticated client requests an unmatched script path such as `/install-gpu-monitoring.shx`
 - **THEN** the existing authentication behavior remains in effect
 
+### Requirement: One-line piped install
+The installer SHALL begin with a POSIX `sh` prologue. When it runs from a pipe (`sh`, or Bash reading stdin) and knows an Afterglow origin (the served default or `AFTERGLOW_URL`), it SHALL download `<origin>/install-gpu-monitoring.sh` over HTTPS (HTTP only for an `http://` origin) into a temporary file, run that file with Bash and the same arguments with stdin from `/dev/null`, remove the file and exit with its status. The `install` command SHALL equal `--unattended --reboot --migrate-dcgm`, so `curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - install` installs the driver when none works, installs DCGM, keeps `afterglow-gpu`, registers, and reboots and resumes when the driver needs it.
+
+#### Scenario: Piped install with a served origin
+- **WHEN** a downloaded installer is piped into `sh -s - install` as root
+- **THEN** it runs a fetched file copy with Bash, so reboot resume and the kept `afterglow-gpu` copy work, and leaves no temporary copy
+
+#### Scenario: Piped into sh without an origin
+- **WHEN** a source copy without a served origin is piped into `sh` and `AFTERGLOW_URL` is unset
+- **THEN** it exits 1 with an error naming the missing Afterglow URL and changes nothing
+
+#### Scenario: Download fails
+- **WHEN** the piped run cannot download the installer copy
+- **THEN** it exits 1 without running anything
+
 ### Requirement: Installer self-registers the exporter with service discovery
 The GPU installer SHALL take its Afterglow origin from `--afterglow-url`, then `AFTERGLOW_URL`, then the URL a previous run remembered, then the origin that served it, and SHALL report the instance UUID from the OpenStack metadata service to `POST /api/v1/sd/dcgm/register` after the exporter is ready, including when a rerun finds it already working. The endpoint SHALL accept no credential and SHALL register an instance only after reading its status and scrape address from Nova (a private fixed IPv4 on a network without a floating IP, else the floating IPv4, else a fixed address) and observing a `DCGM_FI_DEV_GPU_UTIL` sample on that address's exporter port. Registered instances SHALL appear in the SD targets response with the address and labels taken from Nova. A failed or skipped registration SHALL NOT fail the install.
 
@@ -38,6 +53,11 @@ The GPU installer SHALL take its Afterglow origin from `--afterglow-url`, then `
 #### Scenario: Stale registration
 - **WHEN** a registered instance is absent from Nova and was registered more than 10 minutes ago
 - **THEN** the next SD targets request removes the registration
+
+#### Scenario: Inactive instance
+- **WHEN** an instance is not `ACTIVE` in Nova (for example `SHUTOFF` or `SHELVED_OFFLOADED`)
+- **THEN** the SD targets response omits its `node_exporter` and `dcgm_exporter` groups
+- **AND** its registration is kept while Nova still lists it, so it is scraped again once `ACTIVE`
 
 ### Requirement: Installer checks, updates and reinstalls the GPU driver
 The installer SHALL provide a read-only `--check` that reports the loaded driver, installed driver package, Ubuntu-recommended package and version, and exits 0 when up to date, 10 when an update is available, and 11 when no working driver exists. `--reinstall-driver` SHALL reinstall the installed driver package (and matching DKMS package) without purging unrelated NVIDIA packages and SHALL require explicit confirmation. A driver change SHALL restart running DCGM services.

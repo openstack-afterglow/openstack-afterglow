@@ -157,6 +157,7 @@ async def test_collect_targets_uses_config_ports():
 
     fake_server = MagicMock()
     fake_server.name = "test-vm"
+    fake_server.status = "ACTIVE"
     fake_server.id = "vm-uuid"
     fake_server.project_id = "proj-1"
     fake_server.flavor = {"original_name": "gpu-a100", "id": "gpu-a100"}
@@ -187,7 +188,7 @@ def test_collect_targets_scrapes_dcgm_on_a_gpu_flavor_without_the_name_prefix():
         ("gpu-vm", {"original_name": "a100.custom", "extra_specs": {"pci_passthrough:alias": "a100:1"}}),
         ("cpu-vm", {"original_name": "m1.large", "extra_specs": {"hw:cpu_policy": "dedicated"}}),
     ):
-        server = MagicMock(id=server_id, project_id="p", flavor=flavor)
+        server = MagicMock(id=server_id, project_id="p", flavor=flavor, status="ACTIVE")
         server.name = server_id
         server.addresses = {"net": [{"OS-EXT-IPS:type": "fixed", "addr": "10.0.0.1"}]}
         servers.append(server)
@@ -275,6 +276,49 @@ def test_merge_registered_prunes_only_old_entries_missing_from_nova():
 
     assert stale == {"gone-old"}
     assert stale_when_nova_empty == set()
+
+
+@pytest.mark.asyncio
+async def test_sd_targets_omit_inactive_servers_but_keep_their_registration(client, _fake_redis_global):
+    """SHUTOFF·SHELVED VM은 수집 대상에서 빠지지만 Nova에 있으므로 설치기 등록은 지워지지 않는다."""
+    import json as _json
+
+    fake_settings = MagicMock(
+        monitoring_sd_token="tok", node_exporter_port=9100, dcgm_exporter_port=9400, gpu_flavor_prefix="gpu."
+    )
+    servers = []
+    for server_id, status, addr in ((_VM_ID, "SHELVED_OFFLOADED", "10.0.0.5"), ("active-vm", "ACTIVE", "10.0.0.6")):
+        server = MagicMock(id=server_id, project_id="p", flavor={"original_name": "m1"}, status=status)
+        server.name = server_id
+        server.addresses = {"net": [{"OS-EXT-IPS:type": "fixed", "addr": addr}]}
+        servers.append(server)
+    fake_conn = MagicMock()
+    fake_conn.compute.servers.return_value = servers
+    # Registered long ago: past the stale window, so only Nova presence keeps it.
+    await _fake_redis_global.hset("afterglow:sd:dcgm:registered", _VM_ID, _json.dumps({"registered_at": 1}))
+
+    with (
+        patch("app.api.common.sd_targets.get_settings", return_value=fake_settings),
+        patch("app.api.common.sd_targets._build_admin_conn", return_value=fake_conn),
+    ):
+        response = await client.get("/api/v1/sd/prometheus/targets", headers={"Authorization": "Bearer tok"})
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "targets": ["10.0.0.6:9100"],
+            "labels": {
+                "instance": "active-vm",
+                "instance_id": "active-vm",
+                "project_id": "p",
+                "flavor": "m1",
+                "gpu_flavor": "false",
+                "job": "node_exporter",
+            },
+        }
+    ]
+    registered = await _fake_redis_global.hkeys("afterglow:sd:dcgm:registered")
+    assert _VM_ID in {k.decode() if isinstance(k, bytes) else k for k in registered}
 
 
 @pytest.mark.asyncio

@@ -219,12 +219,11 @@ Nova 인스턴스(가상 머신)의 생성, 조회, 제어, 삭제와 볼륨·�
 - **최신 드라이버 확인**: `bash install-gpu-monitoring.sh --check`는 root 없이도 실행되며 아무것도 변경하지 않습니다. 로드된 드라이버, 설치된 패키지, Ubuntu 권장 패키지·버전, 설치 가능한 가장 높은 브랜치를 출력합니다. 종료 코드는 0(최신), 10(업데이트 가능), 11(동작하는 드라이버 없음)입니다. 드라이버 패키지는 브랜치 번호 내림차순으로, 같은 브랜치에서는 `-open` → `-server-open` → plain → `-server` 순으로 표시하고 같은 순서로 최신 패키지를 고릅니다(`--tui`의 브랜치 선택 목록도 동일).
 - **업데이트/재설치**: `--upgrade`는 Ubuntu 권장 드라이버로 올리고, `--driver-version <branch>`는 특정 브랜치를 고정합니다. `--reinstall-driver`는 설치된 드라이버 패키지(및 대응하는 `nvidia-dkms-*`)를 `apt-get install --reinstall`로 다시 설치합니다(purge하지 않으므로 container toolkit 등 다른 NVIDIA 패키지는 유지). 사용자 확인이 필요하므로 `--yes`를 주거나 터미널에서 실행해야 합니다. 드라이버가 바뀌면 실행 중인 DCGM 서비스를 재시작합니다. `--skip-monitoring`은 드라이버 단계만 수행합니다.
 - **TUI**: 저장한 파일로 `sudo bash install-gpu-monitoring.sh --tui`를 실행하면 whiptail/dialog(없으면 번호 입력)로 현재 상태를 보여 주고, 드라이버 유지/권장 버전 업데이트/브랜치 선택/재설치, DCGM 설치 여부, Afterglow URL을 차례로 묻고 요약을 확인한 뒤 적용합니다. 취소하면 아무것도 바꾸지 않습니다. 입력은 `/dev/tty`에서 읽으며 `curl | bash -s` 스트리밍 실행에서의 TUI 동작은 검증하지 않았으므로 파일로 내려받아 실행하세요.
-- **cloud-init 무인 설치**: `--unattended`는 `--yes`를 포함하고 needrestart·apt 대화상자를 끄며 dpkg 잠금을 최대 600초 기다립니다. `--reboot`를 더하면 드라이버 적용에 재부팅이 필요할 때 스크립트를 `/var/lib/afterglow-gpu`에 저장하고 일회성 systemd 유닛을 등록한 뒤 재부팅하며, 부팅 후 자동으로 이어서 완료하고 유닛과 상태를 지웁니다(재개 실행에서는 `--reboot`/`--reinstall-driver`를 제거해 반복을 막습니다). 예:
+- **cloud-init 무인 설치**: `--unattended`는 `--yes`를 포함하고 needrestart·apt 대화상자를 끄며 dpkg 잠금을 최대 600초 기다립니다. `--reboot`를 더하면 드라이버 적용에 재부팅이 필요할 때 스크립트를 `/var/lib/afterglow-gpu`에 저장하고 일회성 systemd 유닛을 등록한 뒤 재부팅하며, 부팅 후 자동으로 이어서 완료하고 유닛과 상태를 지웁니다(재개 실행에서는 `--reboot`/`--reinstall-driver`를 제거해 반복을 막습니다). Afterglow가 만드는 GPU VM은 이 과정을 자동으로 넣으므로, 직접 만든 VM에만 아래처럼 한 줄 설치(`install` = `--unattended --reboot --migrate-dcgm`)를 넣습니다. 파이프 실행이 설치기를 임시 파일로 받아 실행하므로 재부팅 후 재개와 `afterglow-gpu` 보관이 그대로 동작합니다. 예:
   ```yaml
   #cloud-config
   runcmd:
-    - curl -fsSL -o /root/install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh
-    - bash /root/install-gpu-monitoring.sh --unattended --reboot > /var/log/afterglow-gpu-install.log 2>&1
+    - curl -sfL https://cloud.dmslab.re.kr/install-gpu-monitoring.sh | sh -s - install > /var/log/afterglow-gpu-install.log 2>&1
   ```
 - Prometheus service discovery는 Nova UUID를 `instance_id` label로 전달합니다. instance metrics API와 GPU Grafana 패널은 이 label로 DCGM series를 선택합니다. Helm은 mount된 `/api/v1/sd/prometheus/targets` 경로를 사용합니다.
 - GPU Grafana 대시보드는 canonical `monitoring/grafana/provisioning/dashboards/instance-gpu.json`의 검증된 복사본을 Helm dashboard bundle과 기존 Kubernetes `grafana-dashboards` ConfigMap에 포함합니다. 따라서 문서화된 `kubectl apply -f deploy/k8s-template/monitoring/grafana/` 경로에서도 별도 부모 Kustomize generator 없이 함께 적용됩니다.

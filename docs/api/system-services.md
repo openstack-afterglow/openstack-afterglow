@@ -137,13 +137,13 @@ Prometheus `http_sd_config` 호환 타깃 목록을 노출합니다. Nova admin 
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/api/v1/sd/prometheus/targets` | 각 VM의 node_exporter/dcgm_exporter 타깃 (GPU flavor 또는 자가 등록 VM) |
+| `GET` | `/api/v1/sd/prometheus/targets` | `ACTIVE` VM의 node_exporter/dcgm_exporter 타깃 (GPU flavor 또는 자가 등록 VM) |
 | `GET` | `/api/v1/sd/prometheus/libvirt-targets` | compute 노드별 libvirt_exporter 타깃 |
 | `POST` | `/api/v1/sd/dcgm/register` | GPU 게스트 설치기의 dcgm_exporter 자가 등록 (인증 값 없음, 서버 검증) |
 
 ### GET /api/v1/sd/prometheus/targets
 
-모든 VM의 fixed IP를 기준으로 `node_exporter` 타깃을, GPU flavor VM은 추가로 `dcgm_exporter` 타깃을 노출합니다.
+Nova 상태가 `ACTIVE`인 VM의 수집 주소(floating IP가 없는 네트워크의 사설 fixed IPv4, 없으면 floating IPv4, 없으면 fixed 주소)로 `node_exporter` 타깃을, GPU flavor VM은 추가로 `dcgm_exporter` 타깃을 노출합니다. `SHUTOFF`·`SHELVED_OFFLOADED` 등 비활성 VM은 수집해도 항상 실패하므로 내보내지 않으며, 그 VM의 설치기 등록은 Nova에 남아 있는 동안 유지되어 다시 `ACTIVE`가 되면 바로 수집됩니다.
 
 **응답 (200 OK)** — Prometheus http_sd 타깃 그룹 배열
 

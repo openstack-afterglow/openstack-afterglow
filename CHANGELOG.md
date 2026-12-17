@@ -10,6 +10,7 @@
 ### Fixed
 
 - GitLab 등 조직 SSO 로그인이 가끔 `/auth/callback`에서 '로그인 화면으로 돌아가기'만 보이고 멈췄습니다. 코드 교환이 진행되는 몇 초 사이에 이 브라우저의 이전 세션이 복구되거나 다른 탭의 세션(다른 탭에서 동시에 끝난 로그인 포함)이 전달되면, 콜백 화면이 방금 발급된 세션을 버리고 로그아웃까지 호출해 refresh cookie를 지웠기 때문입니다. 이제 콜백 화면에서는 이전 세션 복구를 시작하지 않고, 교환 중 도착한 세션은 새 로그인으로 대체합니다. 명시 로그아웃이나 다른 곳에서 세션이 지워진 경우에만 교환 결과를 폐기합니다. / Organization SSO sign-in sometimes stopped at `/auth/callback` showing only "Back to sign-in": a session restored or adopted from another tab during the multi-second code exchange made the page discard the issued session and log it out, clearing the refresh cookie. The callback no longer restores the previous session, and a session arriving mid-exchange is superseded by the new login; only logout or a session cleared elsewhere discards it.
+- 정지(`SHUTOFF`)·보관(`SHELVED_OFFLOADED`) 상태 VM이 Prometheus 수집 대상에 계속 올라 항상 실패(down)로 보였습니다. Afterglow 서비스 디스커버리(`GET /api/v1/sd/prometheus/targets`)는 이제 Nova 상태가 `ACTIVE`인 VM만 내보냅니다. 그 VM의 GPU 설치기 등록은 Nova에 남아 있는 동안 유지되어, 다시 켜면 바로 수집됩니다. / Shut-off and shelved VMs stayed in Prometheus discovery and always showed as down. Afterglow discovery now lists only Nova `ACTIVE` servers; their GPU installer registration is kept while Nova still lists them, so scraping resumes once they are active again.
 
 ### Changed
 
