@@ -2535,8 +2535,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "1f75a93c16b30a7ae25379a34bd548ed975694c84ff54f71cccd931e2ddbdb13",
-  "reviewed_at": "2026-12-17T09:12:10Z",
-  "summary": "1.55.2 GPU worker lease-loss handling"
+  "reviewed_at": "2026-12-17T12:00:31Z",
+  "summary": "log-request-phase-timings OpenSpec 아카이브"
 }
 ```
 <!-- architecture-review:end -->
