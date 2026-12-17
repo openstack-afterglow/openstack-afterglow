@@ -403,7 +403,18 @@ async def evaluate_project_flavors(
         with request_phases.phase("capacity_total"):
             return await project_capacity()
 
+    # The compute quota is a Nova read keyed only by the project, so it too runs while the pool snapshot is
+    # read. The task never raises: a failed lookup is reported as ``compute_error`` and blocks every flavor.
+    async def read_compute_quota() -> tuple[dict[str, Any] | None, bool]:
+        try:
+            with request_phases.phase("quota_read"):
+                return await run_native(nova.get_project_quota, conn, project_id, strict=True), False
+        except Exception:
+            _logger.warning("compute quota lookup failed for project %s", project_id, exc_info=True)
+            return None, True
+
     capacity_task = asyncio.create_task(timed_capacity()) if needs_capacity else None
+    quota_task = asyncio.create_task(read_compute_quota())
     capacities: dict[str, FlavorCapacityInfo] = {}
     capacity_reason = None
     try:
@@ -433,12 +444,8 @@ async def evaluate_project_flavors(
                     )
                 except compute_pools.ComputePoolUnavailable:
                     pool_unavailable = True
-        try:
-            with request_phases.phase("quota"):
-                compute_quota = await run_native(nova.get_project_quota, conn, project_id, strict=True)
-        except Exception:
-            _logger.warning("compute quota lookup failed for project %s", project_id, exc_info=True)
-            compute_error = True
+        with request_phases.phase("quota"):
+            compute_quota, compute_error = await quota_task
 
         if not (pool_snapshot and (pool_snapshot["enabled"] or pool_snapshot.get("state") == "paused")) and any(
             parse_gpu_demand(flavor) for flavor in flavor_list
@@ -468,8 +475,9 @@ async def evaluate_project_flavors(
             with request_phases.phase("capacity_wait"):
                 capacities, capacity_reason = await capacity_task
     finally:
-        if capacity_task is not None and not capacity_task.done():
-            capacity_task.cancel()
+        for task in (capacity_task, quota_task):
+            if task is not None and not task.done():
+                task.cancel()
 
     evaluated: list[FlavorInfo] = []
     loop_started = time.perf_counter()

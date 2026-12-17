@@ -11,6 +11,14 @@
 
 - GitLab 등 조직 SSO 로그인이 가끔 `/auth/callback`에서 '로그인 화면으로 돌아가기'만 보이고 멈췄습니다. 코드 교환이 진행되는 몇 초 사이에 이 브라우저의 이전 세션이 복구되거나 다른 탭의 세션(다른 탭에서 동시에 끝난 로그인 포함)이 전달되면, 콜백 화면이 방금 발급된 세션을 버리고 로그아웃까지 호출해 refresh cookie를 지웠기 때문입니다. 이제 콜백 화면에서는 이전 세션 복구를 시작하지 않고, 교환 중 도착한 세션은 새 로그인으로 대체합니다. 명시 로그아웃이나 다른 곳에서 세션이 지워진 경우에만 교환 결과를 폐기합니다. / Organization SSO sign-in sometimes stopped at `/auth/callback` showing only "Back to sign-in": a session restored or adopted from another tab during the multi-second code exchange made the page discard the issued session and log it out, clearing the refresh cookie. The callback no longer restores the previous session, and a session arriving mid-exchange is superseded by the new login; only logout or a session cleared elsewhere discards it.
 
+### Changed
+
+- 생성·리사이즈 마법사의 flavor 평가에서 컴퓨트 할당량(Nova) 읽기를 풀 스냅샷 읽기와 동시에 시작합니다. 둘은 서로 입력이 없는데 직렬로 읽어 평가 시간이 `ms_pool + ms_quota`였습니다(관측 95~232 ms 절감). 할당량 조회가 실패하면 이전처럼 모든 flavor가 `compute_quota_unavailable`로 막히고 판정은 같습니다. 요청 로그에 `ms_quota_read`가 추가됩니다.
+
+### Changed (English)
+
+- The create and resize wizards' flavor evaluation now reads the compute quota (Nova) while the pool snapshot is read. They are independent, but were read in series, so an evaluation took `ms_pool + ms_quota` (95-232 ms saved in the logged requests). A failed quota lookup still blocks every flavor with `compute_quota_unavailable`; verdicts are unchanged. The request log gains `ms_quota_read`.
+
 ## [1.55.2] - 2026-12-17 (UTC)
 
 ### Fixed
