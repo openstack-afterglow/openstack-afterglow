@@ -260,7 +260,7 @@ describe('provider home-first handoff', () => {
 		expect(get(auth).availableDomains?.map(row => row.id)).toEqual(['personal', 'team']);
 	});
 
-	it.each(['login', 'aba', 'unmount'] as const)('revokes rather than publishing a late provider response after %s', async (kind) => {
+	it.each(['aba', 'unmount'] as const)('revokes rather than publishing a late provider response after %s', async (kind) => {
 		const pending = Promise.withResolvers<typeof response>();
 		mocks.post.mockImplementation((path: string) => path.endsWith('/providers/callback') ? pending.promise : Promise.resolve({}));
 		const rendered = render(Page);
@@ -268,12 +268,32 @@ describe('provider home-first handoff', () => {
 		if (kind === 'unmount') rendered.unmount();
 		else {
 			setLoginAuth({ token: 'new-login', userId: 'bob', identityDomainId: 'home', domainId: 'home' });
-			if (kind === 'aba') clearAuth();
+			clearAuth();
 		}
 		pending.resolve(response);
 		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/auth/logout', {}, response.token, undefined, expect.objectContaining({ cache: 'no-store', suppressAuthRedirect: true, replayOnUnauthorized: false })));
-		expect(get(auth).token).toBe(kind === 'login' ? 'new-login' : null);
+		expect(get(auth).token).toBeNull();
 		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	// The exchange response replaces the browser's refresh cookie, so a session restored from the
+	// cookie or adopted from another tab during the exchange must not discard (and log out) it.
+	it.each(['restored', 'adopted-then-rotated', 'readiness'] as const)('publishes the provider session after a %s session change mid-exchange', async (kind) => {
+		const pending = Promise.withResolvers<typeof response>();
+		mocks.post.mockImplementation((path: string) => path.endsWith('/providers/callback') ? pending.promise : Promise.resolve({}));
+		render(Page);
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce());
+		if (kind === 'readiness') { authReady.set(true); authReady.set(false); }
+		else {
+			setLoginAuth({ token: 'previous-session', userId: 'bob', identityDomainId: 'home', domainId: 'home' });
+			authReady.set(true);
+			if (kind === 'adopted-then-rotated') setLoginAuth({ token: 'previous-session-rotated', userId: 'bob', identityDomainId: 'home', domainId: 'home' });
+		}
+		pending.resolve(response);
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/dashboard', { replaceState: true }));
+		expect(get(auth).token).toBe(response.token);
+		expect(mocks.post).not.toHaveBeenCalledWith('/api/v1/auth/logout', expect.anything(), expect.anything(), undefined, expect.anything());
+		expect(screen.queryByRole('link', { name: 'Back to sign-in' })).toBeNull();
 	});
 });
 
@@ -387,27 +407,37 @@ describe('provider signup approval states', () => {
 		expect(mocks.post).toHaveBeenCalledTimes(2);
 	});
 
-	it.each(['login', 'aba', 'unmount'] as const)('does not expose a late approval decision after %s', async kind => {
+	it.each(['aba', 'unmount'] as const)('does not expose a late approval decision after %s', async kind => {
 		const pending = Promise.withResolvers<typeof response>(); mocks.post.mockReturnValueOnce(pending.promise);
 		const rendered = render(Page); await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce());
 		if (kind === 'unmount') rendered.unmount();
 		else {
 			setLoginAuth({ token: 'new-login', userId: 'bob', identityDomainId: 'home', domainId: 'home' });
-			if (kind === 'aba') clearAuth();
+			clearAuth();
 		}
 		pending.reject(new ApiError(403, '', 'signup_approval_pending')); await tick();
 		expect(screen.queryByText('Sign-up awaiting approval')).toBeNull();
 		expect(screen.queryByText('Account connected')).toBeNull();
 		expect(screen.queryByLabelText(/^Password/)).toBeNull();
-		expect(get(auth).token).toBe(kind === 'login' ? 'new-login' : null);
+		expect(get(auth).token).toBeNull();
 		expect(mocks.goto).not.toHaveBeenCalled();
 	});
 
-	it.each(['readiness', 'logout', 'scope'] as const)('revokes a late token after same-tick %s authority ABA', async kind => {
+	it('shows the provider approval decision when another session arrived mid-exchange, keeping that session', async () => {
+		const pending = Promise.withResolvers<typeof response>(); mocks.post.mockReturnValueOnce(pending.promise);
+		render(Page); await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce());
+		setLoginAuth({ token: 'new-login', userId: 'bob', identityDomainId: 'home', domainId: 'home' });
+		pending.reject(new ApiError(403, '', 'signup_approval_pending'));
+		await screen.findByText('Sign-up awaiting approval');
+		expect(get(auth).token).toBe('new-login');
+		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
+	it.each(['logout', 'scope'] as const)('revokes a late token after same-tick %s authority ABA', async kind => {
 		const pending = Promise.withResolvers<typeof response>();
 		mocks.post.mockImplementation((path: string) => path.endsWith('/providers/callback') ? pending.promise : Promise.resolve({}));
-		const initial = kind === 'readiness';
-		const authority = kind === 'readiness' ? authReady : kind === 'logout' ? logoutInProgress : projectSwitching;
+		const initial = false;
+		const authority = kind === 'logout' ? logoutInProgress : projectSwitching;
 		authority.set(initial);
 		render(Page); await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce());
 		authority.set(!initial); authority.set(initial);

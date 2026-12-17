@@ -166,12 +166,21 @@
 		let owner = ownerKey();
 		let awaitingReadiness = !!get(auth).token && !get(authReady);
 		let settleReadiness: (() => void) | null = null;
+		// While the one-use code is being exchanged, the response already replaces this browser's
+		// refresh cookie. A session restored or adopted from another tab meanwhile is superseded by
+		// it, so only logout (explicit, or a token cleared elsewhere) or a scope switch abandons it.
+		let exchanging = false;
+		let exchangeToken = get(auth).token;
 		const unsubscribe = derived([auth, authReady, logoutInProgress, projectSwitching], ownerKey).subscribe(key => {
 			if (key === owner) return;
 			// Root verification may finish a restored session before this one-use exchange starts.
 			// After that initial settlement, any authority loss (including ABA) is terminal.
 			if (awaitingReadiness && get(authReady) && sessionKey() === ownerSession) {
 				owner = key; awaitingReadiness = false; settleReadiness?.(); return;
+			}
+			const token = get(auth).token;
+			if (exchanging && !get(logoutInProgress) && !get(projectSwitching) && (token || !exchangeToken)) {
+				owner = key; exchangeToken = token; return;
 			}
 			abandoned = true; ticket = null; entryTicket = null; linked = null; approval = null; password = ''; username = ''; error = ''; loading = false; linking = false;
 			settleReadiness?.();
@@ -206,6 +215,8 @@
 				if (sessionStorage.getItem(guardKey)) { error = text('callback.invalidState'); loading = false; observation.validation('policy'); observation.state('error'); void observation.applied(); return; }
 				sessionStorage.setItem(guardKey, '1');
 			} catch { /* The server enforces one-use state. */ }
+			exchanging = true;
+			exchangeToken = get(auth).token;
 			try {
 				// Federation includes several bounded native exchanges; never replay a timed-out code.
 				const data = await api.post<LoginResponse>('/api/v1/auth/providers/callback', { code, state }, undefined, undefined, { signal: AbortSignal.timeout(120_000), suppressAuthRedirect: true, cache: 'no-store', replayOnUnauthorized: false, ...observation.options });
@@ -223,7 +234,7 @@
 				loading = false;
 				observation.state(error ? 'error' : 'ready', entryTicket ? 1 : ticket ? 2 : 0);
 				void observation.applied();
-			}
+			} finally { exchanging = false; }
 		}
 	});
 </script>

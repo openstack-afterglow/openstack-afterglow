@@ -366,7 +366,9 @@
 		if (!clientMockProfile) {
 			// Chrome reads wait for this page's first authority read (bounded); see bootDeferral.
 			beginBootGate();
-			void restoreBrowserSession({ allowPeerWithoutMarker });
+			// The provider callback establishes a new session itself. Restoring the previous one there
+			// would race its refresh cookie against the one the code exchange sets.
+			if (location.pathname !== '/auth/callback') void restoreBrowserSession({ allowPeerWithoutMarker });
 		}
 		mockupClientReady = true;
 		experienceBootstrapSuppressed = false;

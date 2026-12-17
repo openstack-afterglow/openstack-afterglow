@@ -75,4 +75,15 @@ describe('root layout client authentication guard', () => {
 
 		expect(goto).not.toHaveBeenCalledWith('/login', expect.anything());
 	});
+
+	it('does not restore the previous browser session on the provider callback', async () => {
+		history.replaceState(null, '', '/auth/callback');
+		try {
+			render(Layout, { children, data });
+			await Promise.resolve();
+			expect(mocks.restore).not.toHaveBeenCalled();
+		} finally {
+			history.replaceState(null, '', '/');
+		}
+	});
 });
