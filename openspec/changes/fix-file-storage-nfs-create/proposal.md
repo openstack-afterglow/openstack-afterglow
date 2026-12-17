@@ -10,3 +10,6 @@ The July policy cut-over (`db20c8a73`) made `POST /api/v1/file-storage` require 
 
 ## Impact
 `backend/app/api/storage/file_storage.py`, tests, API docs (KO/EN), ARCHITECTURE. MCP share create proxies the same route.
+
+## Follow-up (1.54.7)
+Manila exposes `storage_protocol`/`share_backend_name` only to admins. The member view of `cephfsnfstype` therefore fell back to name matching, which checked `ceph` first and classified it CEPHFS, so tenant-scope NFS policy validation rejected it and the wizard offered only CephFS. NFS markers are now checked first.

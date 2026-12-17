@@ -7,10 +7,13 @@
 
 ## [Unreleased]
 
+## [1.54.7] - 2026-12-17 (UTC)
+
 ### Fixed
 
 - Kolla 배포에서 `afterglow_database_password`를 바꾸고 `reconfigure`(또는 `deploy`·`upgrade`)를 실행하면 이제 MariaDB 계정과 모든 ProxySQL에 새 비밀번호가 반영됩니다. 이전에는 `reconfigure`가 계정을 바꾸지 않았고, `deploy`는 ProxySQL VIP로 관리자 로그인을 시도하다 거부됐으며, ProxySQL은 재시작 전까지 새 비밀번호를 몰랐습니다. 로그인이 이미 맞으면 아무것도 바꾸지 않고, 비밀번호가 바뀌었는데 일부 controller만 실행하거나 관리자 로그인이 안 되면 변경 전에 멈춥니다. 관리자가 VIP로 접속할 수 없는 환경은 `afterglow_database_admin_address`에 MariaDB 노드를 지정합니다. / Changing `afterglow_database_password` and running `reconfigure`, `deploy` or `upgrade` now applies it to MariaDB and every running ProxySQL (no restart) before bootstrap; a working login is left alone, and a partial `--limit` run or an unusable administrative login stops before any change. Set `afterglow_database_admin_address` to a MariaDB node when the ProxySQL VIP does not route the administrative account.
 - Router 뒤 tenant 네트워크(예: `192.168.0.0/24`)에 있고 floating IP로만 접근되는 GPU VM은 DCGM 등록이 HTTP 502로 실패했고 Prometheus도 수집하지 못했습니다. Afterglow가 도달할 수 없는 tenant 주소로 exporter를 확인했기 때문입니다. 수집 주소는 이제 floating IP가 없는 네트워크의 사설 fixed IPv4, 없으면 floating IPv4, 없으면 fixed 주소 순으로 고릅니다. 등록 502 응답은 `내부 서버 오류` 대신 원인(보안 그룹·exporter 상태)을 보여 줍니다.
+- 1.54.6 이후에도 일반 사용자는 NFS 파일 스토리지를 만들 수 없었습니다. Manila는 share type의 `storage_protocol`을 관리자에게만 보여 주므로 일반 사용자 조회에서는 이름으로 프로토콜을 추정하는데, `cephfsnfstype`처럼 이름에 `ceph`와 `nfs`가 모두 있으면 CephFS로 분류했습니다. 그래서 생성 화면은 이 type에 CephFS만 제시했고, NFS 요청은 정책 검사에서 422로 거부됐습니다. 이제 NFS 표지를 먼저 확인합니다. / Members still could not create NFS file storage after 1.54.6: Manila shows `storage_protocol` only to admins, and the name fallback classified `cephfsnfstype` (CephFS via NFS-Ganesha) as CephFS because it checked `ceph` before `nfs`; NFS markers now win.
 
 ### Changed
 

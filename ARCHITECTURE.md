@@ -715,7 +715,7 @@ Fresh human 로그인은 관리자도 verified personal primary에 기본 연결
 
 Manila 수동 REST client의 URL project는 `_afterglow_authenticated_project_id`(없으면 실제 SDK `current_project_id`)에서만 가져오며 logical `_afterglow_project_id`는 URL prefix에 사용하지 않는다. Catalog의 `/v2/{executor-project}`를 그대로 쓰거나 `/v2` 뒤에 actual executor ID를 한 번만 붙이고 native scope 부재는 송신 전에 거부한다. Quota target의 logical/명시 project와 transport project는 별도다. 이 경계는 `get_client`를 교체하지 않는 installed-SDK catalog→실제 HTTP 회귀로 검증하며 configured executor와 Personal workspace가 다른 경우를 포함한다.
 
-파일 스토리지 생성(`POST /api/v1/file-storage`, MCP share create도 같은 route)은 명시 share type을 프로토콜 정책(`manila.nfs_share_type`/`manila.cephfs_share_type`)으로 검증하고, 생략 시 그 정책 기본값을 쓴다. Tenant share network는 선택 type이 `DHSS=True`인 NFS에서만 요구하며 DHSS=False NFS(CephFS NFS-Ganesha)는 network 없이 만든다. 정책 밖 명시 type은 422, 기본 정책 미설정은 503 `file_storage_share_type_policy_unconfigured`, 정책 저장소 장애는 503 `resource_policy_unavailable`이다(1.54.6).
+파일 스토리지 생성(`POST /api/v1/file-storage`, MCP share create도 같은 route)은 명시 share type을 프로토콜 정책(`manila.nfs_share_type`/`manila.cephfs_share_type`)으로 검증하고, 생략 시 그 정책 기본값을 쓴다. Tenant share network는 선택 type이 `DHSS=True`인 NFS에서만 요구하며 DHSS=False NFS(CephFS NFS-Ganesha)는 network 없이 만든다. 정책 밖 명시 type은 422, 기본 정책 미설정은 503 `file_storage_share_type_policy_unconfigured`, 정책 저장소 장애는 503 `resource_policy_unavailable`이다(1.54.6). Manila는 `storage_protocol`·`share_backend_name`을 관리자에게만 보여 주므로 tenant 조회의 프로토콜 추정은 이름에 의존하며, `nfs` 표지를 `ceph`보다 먼저 본다(`cephfsnfstype`→NFS, 1.54.7).
 
 Personal의 직접 member는 primary뿐 아니라 추가 프로젝트에서도 일반 role API로 회수하지 못하며 다른 project/service role을 추가하지 않는다. 네 native 서비스는 exact enabled Personal domain·project owner marker·enabled user/home·direct global member의 raw/effective provenance를 fresh 조회해 내부 `personal_project_owner`를 결정한다. 이 값은 서비스별 oslo.policy의 project action 대안이지 Keystone 역할·BFF claim·system admin이 아니다. 운영자 deny, 원본 scope, reduced credential/key ceiling, resource ownership과 provider-send 재검증은 유지한다. Hub의 exact-project package metadata 삭제는 해당 personal human 또는 verified system human만 허용하고 shared CAS 삭제/GC·build/global 관리 권한은 늘리지 않는다.
 
@@ -2527,9 +2527,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c6712d021420693b29270b89812601297ae60eab7e5033b1a64772d58b321f1d",
-  "reviewed_at": "2026-12-17T02:32:02Z",
-  "summary": "GPU DCGM scrape address prefers floating IPv4 for router-backed tenant networks; registration 502 detail is public; canonical GPU installer moved to backend/app/data and served rendered with the public origin via /api/v1/install and a public frontend proxy route; cloud-init embeds the rendered copy."
+  "source_sha256": "bb481d892908e8f1cf3d918ea33ff9e63505ac42b9019148b805b9f26c829ab2",
+  "reviewed_at": "2026-12-17T02:43:55Z",
+  "summary": "Tenant share type protocol inference checks NFS markers first; release 1.54.7 with GPU DCGM scrape address and Kolla DB login reconciliation"
 }
 ```
 <!-- architecture-review:end -->

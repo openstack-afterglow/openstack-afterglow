@@ -208,7 +208,9 @@ def _infer_supported_protocols(name: str, extra_specs: dict) -> list[str]:
     if proto in {"CEPHFS", "NFS", "CIFS", "GLUSTERFS"}:
         return [proto]
 
-    # vendor / backend / 타입 이름으로 패턴 매칭
+    # vendor / backend / 타입 이름으로 패턴 매칭. Manila는 storage_protocol·share_backend_name을
+    # 관리자에게만 보여 주므로 tenant 조회에서는 이름이 유일한 단서다. CephFS를 NFS-Ganesha로
+    # 내보내는 type(예: cephfsnfstype, backend CEPHFSNFS1)은 "ceph"도 포함하므로 NFS 표지를 먼저 본다.
     haystack = " ".join(
         str(v)
         for v in (
@@ -217,10 +219,10 @@ def _infer_supported_protocols(name: str, extra_specs: dict) -> list[str]:
             name,
         )
     ).lower()
-    if "ceph" in haystack:
-        return ["CEPHFS"]
     if any(k in haystack for k in ("nfs", "generic", "netapp", "glusterfs")):
         return ["NFS"]
+    if "ceph" in haystack:
+        return ["CEPHFS"]
     return []
 
 

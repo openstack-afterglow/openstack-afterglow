@@ -649,6 +649,25 @@ def test_list_share_types_falls_back_to_vendor_name():
     assert by_id["t-unknown"]["supported_protocols"] == []
 
 
+def test_list_share_types_tenant_view_of_cephfs_nfs_type_is_nfs():
+    """A tenant sees no storage_protocol/share_backend_name; a CephFS-via-NFS-Ganesha type must still be NFS."""
+    from unittest.mock import MagicMock
+
+    from app.services import manila as manila_svc
+
+    fake_client = MagicMock()
+    fake_client.get.return_value = {
+        "share_types": [
+            {"id": "t-native", "name": "cephfs", "extra_specs": {"driver_handles_share_servers": "False"}},
+            {"id": "t-ganesha", "name": "cephfsnfstype", "extra_specs": {"driver_handles_share_servers": "False"}},
+        ]
+    }
+    with patch("app.services.manila.get_client", return_value=fake_client):
+        types = {t["id"]: t["supported_protocols"] for t in manila_svc.list_share_types(MagicMock())}
+
+    assert types == {"t-native": ["CEPHFS"], "t-ganesha": ["NFS"]}
+
+
 def _make_manila_status_error(status: int, message: str) -> "Exception":
     """테스트용 httpx.HTTPStatusError 생성."""
     import httpx
