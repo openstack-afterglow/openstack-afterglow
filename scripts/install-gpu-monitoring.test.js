@@ -198,7 +198,7 @@ function guest(t, overrides = {}, skipCommands = []) {
 	]) {
 		if (!skipCommands.includes(command)) fs.symlinkSync(shim, path.join(dir, command))
 	}
-	for (const command of ["cat", "grep", "mktemp", "rm", "touch", "mkdir", "cp", "chmod", "sort", "ln", "mv", "cmp", "head"]) {
+	for (const command of ["cat", "grep", "mktemp", "rm", "touch", "mkdir", "cp", "chmod", "sort", "ln", "mv", "cmp", "head", "bash"]) {
 		const tool = ["/usr/bin", "/bin"].map((base) => path.join(base, command))
 			.find((filename) => fs.existsSync(filename))
 		assert.ok(tool, `missing test utility ${command}`)
@@ -615,7 +615,7 @@ test("--reboot needs --yes or --unattended and an installer saved as a file", (t
 
 	const streamed = guest(t)(["--unattended", "--reboot"], true)
 	assert.equal(streamed.status, 1)
-	assert.match(streamed.stderr, /saved as a file/)
+	assert.match(streamed.stderr, /--reboot needs an installer file/)
 	assert.equal(streamed.calls, "")
 })
 
@@ -938,4 +938,83 @@ test("unknown commands fail and the remembered URL file is parsed, never sourced
 	assert.equal(result.status, 0, result.stderr)
 	assert.equal(fs.existsSync(marker), false)
 	assert.match(result.stdout, /Skipping Afterglow service discovery registration/)
+})
+
+// `curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - install`, k3s style.
+const posixShell = ["/bin/dash", "/usr/bin/dash", "/bin/sh"].find((candidate) => fs.existsSync(candidate))
+
+function piped(run, shell, script, args) {
+	fs.writeFileSync(path.join(run.dir, "calls"), "")
+	const result = spawnSync(shell, shell.endsWith("bash") ? ["-s", "--", ...args] : ["-s", "-", ...args], {
+		env: run.env,
+		input: fs.readFileSync(script),
+		detached: true,
+		encoding: "utf8",
+		timeout: 5000,
+	})
+	assert.ifError(result.error)
+	return { ...result, calls: fs.readFileSync(path.join(run.dir, "calls"), "utf8") }
+}
+
+function servedCopy(run) {
+	const served = path.join(run.dir, "served.sh")
+	fs.writeFileSync(served, fs.readFileSync(installer, "utf8").replace("__AFTERGLOW_SERVED_ORIGIN__", "https://cloud.example.com"))
+	run.env.TEST_REMOTE_INSTALLER = served
+	return served
+}
+
+const leftoverCopies = (run) => fs.readdirSync(run.dir).filter((name) => name.startsWith("install-gpu-monitoring."))
+
+test("piped into sh, install fetches a file copy from its Afterglow, can reboot and resume, and cleans up", (t) => {
+	const run = guest(t, {
+		TEST_DRIVER_BEFORE: "Unable to load NVML",
+		TEST_SMI_BEFORE_STATUS: "1",
+		TEST_DRIVER_AFTER: "Failed to initialize NVML: Driver/library version mismatch",
+		TEST_SMI_AFTER_STATUS: "1",
+	})
+	const served = servedCopy(run)
+	const result = piped(run, posixShell, served, ["install"])
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.calls, /^curl .*--proto =https .*https:\/\/cloud\.example\.com\/install-gpu-monitoring\.sh\n/)
+	assert.match(result.calls, /apt-get install -y nvidia-driver-580-server-open\n/)
+	assert.match(result.calls, /systemctl enable afterglow-gpu-resume\.service\nsystemctl --no-block reboot/)
+	const args = fs.readFileSync(path.join(run.dir, "afterglow-gpu-state/args"), "utf8")
+	assert.match(args, /^--unattended\n--migrate-dcgm\n--afterglow-url\nhttps:\/\/cloud\.example\.com\n$/)
+	assert.equal(fs.readFileSync(path.join(run.dir, "afterglow-gpu-state/install-gpu-monitoring.sh"), "utf8"), fs.readFileSync(served, "utf8"))
+	assert.equal(fs.readFileSync(kept(run), "utf8"), fs.readFileSync(served, "utf8"))
+	assert.deepEqual(leftoverCopies(run), [])
+})
+
+test("piped into sh or bash, any command runs from the fetched copy with its arguments", (t) => {
+	for (const shell of [posixShell, "/bin/bash"]) {
+		const run = guest(t, { TEST_SERVICES: "active", TEST_DCGM: "installed", TEST_KEYRING: "installed" })
+		const result = piped(run, shell, servedCopy(run), ["reinstall-monitoring"])
+		assert.equal(result.status, 0, `${shell}: ${result.stderr}`)
+		assert.match(result.calls, /--reinstall --no-remove datacenter-gpu-manager-4-core/)
+		assert.match(result.calls, /https:\/\/cloud\.example\.com\/api\/v1\/sd\/dcgm\/register/)
+		assert.equal(fs.readFileSync(path.join(run.dir, "opt-afterglow/gpu-monitoring.conf"), "utf8"), "AFTERGLOW_URL=https://cloud.example.com\n")
+		assert.deepEqual(leftoverCopies(run), [])
+
+		run.env.TEST_UID = "1000"
+		const status = piped(run, shell, servedCopy(run), ["status"])
+		assert.equal(status.status, 10, status.stderr)
+		assert.match(status.stdout, /UPDATE AVAILABLE/)
+	}
+})
+
+test("piped into sh without a known Afterglow or with a failed download, nothing else runs", (t) => {
+	const unknown = guest(t)
+	const raw = piped(unknown, posixShell, installer, ["install"])
+	assert.equal(raw.status, 1)
+	assert.match(raw.stderr, /no Afterglow URL/)
+	assert.equal(raw.calls, "")
+
+	const offline = guest(t)
+	servedCopy(offline)
+	offline.env.TEST_REMOTE_INSTALLER = ""
+	const failed = piped(offline, posixShell, path.join(offline.dir, "served.sh"), ["install"])
+	assert.equal(failed.status, 1)
+	assert.match(failed.stderr, /could not download https:\/\/cloud\.example\.com\/install-gpu-monitoring\.sh/)
+	assert.match(failed.calls, /^curl [^\n]*\n$/)
+	assert.deepEqual(leftoverCopies(offline), [])
 })

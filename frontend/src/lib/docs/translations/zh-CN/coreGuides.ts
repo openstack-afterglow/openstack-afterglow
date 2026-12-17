@@ -418,7 +418,7 @@ const translations: Readonly<Record<string, string>> = {
 	'Afterglow는 GPU VM에 node_exporter(TCP 9100)와 dcgm_exporter(TCP 9400) 보안 그룹을 붙이고 모니터링 수집 대역에서 오는 접속만 허용합니다. 보안 그룹이 빠진 GPU VM에는 Afterglow가 주기적으로 다시 붙입니다.': 'Afterglow 会为 GPU VM 关联 node_exporter（TCP 9100）和 dcgm_exporter（TCP 9400）安全组，仅允许来自监控采集网段的连接。Afterglow 会定期检查，并为缺少安全组的 GPU VM 重新关联相应安全组。',
 	'지원 OS는 Ubuntu 22.04·24.04(amd64·arm64)입니다. 자동 설치가 실패했거나, 비GPU 사양에서 GPU 사양으로 리사이즈했거나, 이 기능 전에 만든 VM은 아래 명령으로 직접 설치합니다. Windows는 지원하지 않습니다.': '支持的操作系统为 Ubuntu 22.04·24.04（amd64·arm64）。如果自动安装失败、VM 从无 GPU 的 Flavor 调整为带 GPU 的 Flavor，或 VM 在推出此功能前创建，请用下方命令手动安装。不支持 Windows。',
 	'설치기 받기와 처음 설치': '下载安装程序并首次安装',
-	'VM에 SSH로 접속해 설치기를 파일로 저장한 뒤 root 권한으로 실행합니다. 재부팅 후 설치를 이어 가려면 파이프 실행이 아닌 파일 실행이어야 합니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.': '通过 SSH 连接 VM，将安装程序保存为文件，再以 root 权限运行。要在重启后继续安装，必须运行保存的文件，不能通过管道执行。首次安装驱动会自动重启 VM，请先保存手头的工作。',
+	'VM에 SSH로 접속해 아래 한 줄을 실행합니다. 설치기는 자신을 내려준 Afterglow에서 파일 사본을 받아 실행하므로 재부팅 후에도 설치가 이어집니다. 끝의 install 대신 update·reinstall·status 같은 명령과 옵션을 넣으면 같은 한 줄로 관리할 수 있습니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.': '通过 SSH 连接到 VM 并运行下面这一行命令。安装程序会从提供它的 Afterglow 获取自身的文件副本并运行，因此重启后安装会继续进行。将末尾的 install 替换为 update、reinstall、status 等命令及选项，即可用同一行命令进行管理。安装新驱动程序时 VM 会自动重启，请先保存正在运行的工作。',
 	'설치가 끝나면 VM에 afterglow-gpu 명령이 생깁니다. 이후 상태 확인·업데이트·재설치는 이 명령으로 합니다.': '安装完成后，VM 上即可使用 afterglow-gpu 命令。此后可用该命令查看状态、更新或重新安装。',
 	'GPU 드라이버와 DCGM exporter 설치': '安装 GPU 驱动和 DCGM exporter',
 	'상태와 업데이트 확인': '检查状态和更新',

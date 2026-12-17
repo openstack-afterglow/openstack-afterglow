@@ -135,12 +135,12 @@ export const coreGuides: DocGuide[] = [
 					{
 						title: '설치기 받기와 처음 설치',
 						text: [
-							'VM에 SSH로 접속해 설치기를 파일로 저장한 뒤 root 권한으로 실행합니다. 재부팅 후 설치를 이어 가려면 파이프 실행이 아닌 파일 실행이어야 합니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.',
+							'VM에 SSH로 접속해 아래 한 줄을 실행합니다. 설치기는 자신을 내려준 Afterglow에서 파일 사본을 받아 실행하므로 재부팅 후에도 설치가 이어집니다. 끝의 install 대신 update·reinstall·status 같은 명령과 옵션을 넣으면 같은 한 줄로 관리할 수 있습니다. 드라이버를 새로 설치하면 VM이 자동으로 재부팅되므로 실행 중인 작업을 먼저 저장하세요.',
 							'설치가 끝나면 VM에 afterglow-gpu 명령이 생깁니다. 이후 상태 확인·업데이트·재설치는 이 명령으로 합니다.',
 						],
 						command: {
 							label: 'GPU 드라이버와 DCGM exporter 설치',
-							code: 'curl -fsSL -o install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh\nsudo bash install-gpu-monitoring.sh --unattended --reboot --migrate-dcgm',
+							code: 'curl -sfL https://cloud.dmslab.re.kr/install-gpu-monitoring.sh | sudo sh -s - install',
 						},
 					},
 					{

@@ -1,18 +1,68 @@
 #!/usr/bin/env bash
+# One-line install, like k3s:  curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - install
+# A piped run has no file to keep as afterglow-gpu or to resume from after a reboot, and sh cannot run the Bash
+# below. So a piped run (sh, or bash -s) fetches this installer from the Afterglow that served it into a temporary
+# file and runs that copy with Bash and the same arguments. Only POSIX sh is allowed up to the matching `fi`.
+served_afterglow_url='__AFTERGLOW_SERVED_ORIGIN__'
+if [ -z "${BASH_VERSION:-}" ] || [ -z "${BASH_SOURCE:-}" ]; then
+  afterglow_gpu_origin=${AFTERGLOW_URL:-$served_afterglow_url}
+  afterglow_gpu_origin=${afterglow_gpu_origin%/}
+  case $afterglow_gpu_origin in
+    https://* | http://*) ;;
+    *)
+      afterglow_gpu_origin=
+      if [ -z "${BASH_VERSION:-}" ]; then
+        echo 'Error: no Afterglow URL: pipe the installer from https://<afterglow>/install-gpu-monitoring.sh or set AFTERGLOW_URL.' >&2
+        exit 1
+      fi
+      ;;
+  esac
+  # Without a known Afterglow, `bash -s` keeps running this stream in place (no reboot resume, no kept copy).
+  if [ -n "$afterglow_gpu_origin" ]; then
+    for afterglow_gpu_tool in bash curl mktemp; do
+      if ! command -v "$afterglow_gpu_tool" >/dev/null 2>&1; then
+        echo "Error: $afterglow_gpu_tool is required." >&2
+        exit 1
+      fi
+    done
+    afterglow_gpu_proto='=https'
+    case $afterglow_gpu_origin in http://*) afterglow_gpu_proto='=http,https' ;; esac
+    afterglow_gpu_copy=$(mktemp "${TMPDIR:-/tmp}/install-gpu-monitoring.XXXXXXXX") || exit 1
+    if curl --disable --fail --silent --show-error --location --proto "$afterglow_gpu_proto" \
+        --proto-redir "$afterglow_gpu_proto" --max-time 60 --output "$afterglow_gpu_copy" \
+        "$afterglow_gpu_origin/install-gpu-monitoring.sh"; then
+      # stdin is the rest of the pipe; prompts read /dev/tty.
+      bash "$afterglow_gpu_copy" "$@" </dev/null
+      afterglow_gpu_status=$?
+    else
+      echo "Error: could not download $afterglow_gpu_origin/install-gpu-monitoring.sh." >&2
+      afterglow_gpu_status=1
+    fi
+    rm -f "$afterglow_gpu_copy"
+    exit "$afterglow_gpu_status"
+  fi
+fi
 set -euo pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 
 usage() {
   cat <<'EOF'
-Usage: sudo bash install-gpu-monitoring.sh [options]
+Usage: curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - [COMMAND] [options]
+       sudo bash install-gpu-monitoring.sh [COMMAND] [options]
        sudo afterglow-gpu COMMAND [options]
-       bash install-gpu-monitoring.sh --check
+       afterglow-gpu status
+
+Install in one line (driver when none works, DCGM exporter, registration, reboot and resume when needed):
+  curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - install
+Every command below also works piped the same way, e.g. "| sudo sh -s - update --yes --reboot".
+A piped run downloads this installer from the Afterglow that served it (or AFTERGLOW_URL) and runs that copy.
 
 Manage the NVIDIA driver and DCGM monitoring on an Ubuntu 22.04 or 24.04 GPU guest (amd64 or arm64).
 Keep a working NVIDIA driver by default. When a terminal is available, ask before changing it.
 
 Every run as root keeps a copy of this installer at /opt/afterglow/install-gpu-monitoring.sh, links it as
-/usr/local/bin/afterglow-gpu and remembers the Afterglow URL. Afterwards use these commands:
+/usr/local/bin/afterglow-gpu and remembers the Afterglow URL. Commands:
+  afterglow-gpu install              Unattended install: same as --unattended --reboot --migrate-dcgm.
   afterglow-gpu status               Read-only driver, DCGM and update status (same as --check). No root needed.
   afterglow-gpu update               Download the newest installer from Afterglow, install a newer Ubuntu-recommended
                                      driver when there is one (never downgrade), upgrade DCGM to the newest
@@ -38,7 +88,8 @@ Driver:
   --reinstall-driver       Reinstall the installed driver packages (or the --driver-version branch) and rebuild DKMS.
   --yes, -y                Answer yes to confirmations.
   --reboot                 With --yes or --unattended: reboot when the new driver needs it and resume the setup
-                           after boot. The installer must be saved as a file, not piped into bash.
+                           after boot. Needs an installer file: a saved file, the kept copy, or a piped run that
+                           knows its Afterglow URL.
 
 Monitoring:
   --skip-monitoring        Manage the driver only; do not install DCGM.
@@ -652,6 +703,7 @@ if (( $# )) && [[ $1 != -* ]]; then
   command_name=$1
   shift
   case $command_name in
+    install) set -- --unattended --reboot --migrate-dcgm "$@" ;;
     status) set -- --check "$@" ;;
     update) self_update=1; set -- --update --migrate-dcgm "$@" ;;
     reinstall) set -- --reinstall-driver --reinstall-monitoring --migrate-dcgm "$@" ;;
@@ -703,8 +755,7 @@ if [[ -z $afterglow_url && -f $gpu_config ]]; then
     fi
   done < "$gpu_config"
 fi
-# The Afterglow server that served this copy writes its public origin here; a source copy keeps the placeholder.
-served_afterglow_url='__AFTERGLOW_SERVED_ORIGIN__'
+# served_afterglow_url (top of file) holds the public origin of the Afterglow that served this copy.
 if [[ -z $afterglow_url && $served_afterglow_url =~ ^https?://[^/[:space:]]+$ ]]; then
   afterglow_url=$served_afterglow_url
 fi
@@ -725,7 +776,7 @@ fi
   fail '--reinstall-driver cannot be combined with --upgrade; add --driver-version to reinstall a specific branch.'
 (( !reboot )) || (( assume_yes )) || fail '--reboot requires --unattended or --yes.'
 (( !reboot )) || [[ -f ${BASH_SOURCE[0]:-} ]] ||
-  fail '--reboot needs the installer saved as a file; download it first instead of piping it into bash.'
+  fail '--reboot needs an installer file: save it first, or pipe it from your Afterglow (it then fetches a copy).'
 
 is_root=0
 if [[ $(id -u) == 0 ]]; then is_root=1; fi

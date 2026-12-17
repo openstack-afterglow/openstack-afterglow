@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.55.0] - 2026-12-17 (UTC)
+
+### Added
+
+- GPU 드라이버와 DCGM exporter를 k3s처럼 한 줄로 설치·관리합니다: `curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - install`. 끝의 `install` 대신 `update`, `reinstall`, `reinstall-monitoring`, `register`, `status`와 옵션을 넣을 수 있습니다. 파이프로 실행해도 설치기가 자신을 제공한 Afterglow에서 파일 사본을 받아 실행하므로, 드라이버 설치 후 재부팅하고 이어서 설치하며 `afterglow-gpu` 명령도 남깁니다. `install`은 cloud-init과 같은 무인 설치(`--unattended --reboot --migrate-dcgm`)입니다.
+
+### Added (English)
+
+- Install and manage the GPU driver and DCGM exporter in one line, k3s style: `curl -sfL https://<afterglow>/install-gpu-monitoring.sh | sudo sh -s - install`. Replace `install` with `update`, `reinstall`, `reinstall-monitoring`, `register` or `status` plus options. A piped run fetches a file copy from the Afterglow that served it, so it can reboot and resume after a driver install and keeps the `afterglow-gpu` command. `install` is the cloud-init unattended install (`--unattended --reboot --migrate-dcgm`).
+
 ## [1.54.7] - 2026-12-17 (UTC)
 
 ### Fixed
