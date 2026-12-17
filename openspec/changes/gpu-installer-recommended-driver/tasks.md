@@ -1,0 +1,3 @@
+- [x] Enable the NVIDIA repository before `ubuntu-drivers devices` (install, upgrade, reinstall, TUI)
+- [x] Update tests and add an ordering test
+- [ ] Release 1.55.3 and roll out

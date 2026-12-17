@@ -192,6 +192,8 @@ Afterglow 1.42.2는 patch release다. Prometheus SD와 DCGM 자가 등록 probe�
 
 Afterglow 1.51.0은 minor release다. 모든 GPU VM 생성 경로(일반 sync·SSE, GPU 예약·상주, 관리자 cross-project, MCP `request_project_server_create`)가 Linux 이미지에 같은 설치기 cloud-init과 `node_exporter`·`dcgm_exporter` 보안 그룹을 붙인다(관리자·MCP 경로는 새로 추가, MCP는 그룹 ID로). 사용자·예약 계정 cloud-config와 합칠 때 관리 part를 마지막에 두고 `Merge-Type: list(append)+dict(no_replace,recurse_list)+str()`로 이어 붙여 사용자 `runcmd`/`write_files`가 설치기를 지우지 못한다. API 역할 `gpu-monitoring-security-groups`가 10분마다 모든 프로젝트 GPU 서버에 빠진 exporter 보안 그룹을 ID로 다시 붙이고, SD는 flavor extra_specs로도 GPU를 판정한다. 설치기는 root 실행 때 자신을 `/opt/afterglow`에 보관하고 `afterglow-gpu` 명령(`status`·`update`·`reinstall`·`reinstall-monitoring`·`register`·`self-update`)을 남긴다. Migration 없음.
 
+Afterglow 1.55.3는 patch release다. GPU 설치기(`backend/app/data/install-gpu-monitoring.sh`)는 `ubuntu-drivers devices`로 드라이버를 고르기 전에 `ensure_nvidia_repo`로 NVIDIA CUDA 저장소(`cuda-keyring`)를 먼저 켠다(install·upgrade·reinstall·TUI 경로). 이전에는 저장소가 DCGM 단계에서야 켜져 첫 설치가 Ubuntu 기본 저장소의 오래된 추천(예: 470)을 따랐고 곧바로 `update`가 더 새로운 추천(555)을 냈다. `--check`는 읽기 전용이라 저장소를 켜지 않는다. API·스키마·설정 변경은 없다.
+
 Afterglow 1.55.2는 patch release다. GPU 예약·상주 워커의 OpenStack 연결 context manager가 `open_connection`/`close_connection`을 쓴다. 이전에는 lease가 회수되면 fenced `run_native(conn.close)`가 `DispatcherUnavailable`을 내 역할 취소(`CancelledError`)를 덮어썼고, tick의 `except Exception`이 이를 삼켜 루프가 회수된 lease로 계속 돌며 `_run_role`의 drain이 끝나지 않았다(상주 인스턴스가 `starting`에 고정). `scheduler_loop`, `scheduler_tick`, `resident_tick`, `_revoke`는 `DispatcherUnavailable`을 다시 올려 역할을 끝내고 dispatcher가 재배정한다. Migration 없음.
 
 Afterglow 1.55.1은 patch release다. 실제 GPU 게스트 시험에서 이미지가 자체 `default-counters.csv`(FB_RESERVED 없음)를 가진 경우 설치기가 정상 exporter를 미설치로 보고 DCGM을 다시 설치하다 dpkg conffile 질문에서 실패했다. 이제 `FB_USED`/`FB_FREE`만으로 준비 상태로 보고, 모든 설치 실행에서 dpkg가 로컬 conffile을 유지하며 묻지 않는다. Migration 없음.
@@ -2535,9 +2537,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8707d549c6cdfc31b425c7cf41c1139348813f8e68d84720c8c267a45fb1520b",
-  "reviewed_at": "2026-12-17T15:43:44Z",
-  "summary": "Overlap the compute quota read with the pool snapshot in flavor evaluation"
+  "source_sha256": "524a9e639010f2b6e0148d824fe8767909650c9b89a0b51371ffb503a5236a86",
+  "reviewed_at": "2026-12-17T15:55:22Z",
+  "summary": "GPU installer enables the NVIDIA CUDA repository before ubuntu-drivers recommends a driver (1.55.3)"
 }
 ```
 <!-- architecture-review:end -->

@@ -167,6 +167,22 @@ install_keyring() (
   dpkg -i "$keyring_file"
 )
 
+# Ubuntu's own archive lags behind NVIDIA. `ubuntu-drivers` recommends from every enabled repository, so the
+# NVIDIA CUDA repository must be enabled before the driver is chosen, or the first install gets an older
+# branch than the one `update` would recommend moments later.
+ensure_nvidia_repo() {
+  package_installed cuda-keyring && return 0
+  if ! command -v curl >/dev/null; then
+    if (( !apt_updated )); then
+      apt-get update
+      apt_updated=1
+    fi
+    apt-get install -y --no-remove curl ca-certificates
+  fi
+  install_keyring "https://developer.download.nvidia.com/compute/cuda/repos/$cuda_release/$cuda_arch"
+  apt_updated=0
+}
+
 metric_sample_present() {
   local metric=$1 metrics=$2
   grep -Eq "^${metric}(\\{[^}]*\\})?[[:space:]]+[^[:space:]]+" <<< "$metrics"
@@ -610,6 +626,7 @@ run_tui() {
   local choice package url summary
   local -a items=()
   ui_open
+  ensure_nvidia_repo
   if (( !apt_updated )); then
     apt-get update
     apt_updated=1
@@ -902,6 +919,7 @@ else
 fi
 
 if (( upgrade || reinstall )); then
+  ensure_nvidia_repo
   if (( !apt_updated )); then
     apt-get update
     apt_updated=1

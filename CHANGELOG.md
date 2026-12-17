@@ -19,6 +19,16 @@
 
 - The create and resize wizards' flavor evaluation now reads the compute quota (Nova) while the pool snapshot is read. They are independent, but were read in series, so an evaluation took `ms_pool + ms_quota` (95-232 ms saved in the logged requests). A failed quota lookup still blocks every flavor with `compute_quota_unavailable`; verdicts are unchanged. The request log gains `ms_quota_read`.
 
+## [1.55.3] - 2026-12-18 (UTC)
+
+### Fixed
+
+- 새 GPU VM에 설치기를 처음 실행하면 Ubuntu 기본 저장소 기준의 오래된 드라이버(예: 470)가 설치되고, 곧바로 `update`를 하면 더 새로운 추천(예: 555)이 나오던 문제를 고쳤습니다. 설치기가 `ubuntu-drivers`로 드라이버를 고르기 전에 NVIDIA CUDA 저장소(`cuda-keyring`)를 먼저 켜므로, 첫 설치부터 `ubuntu-drivers devices`가 추천하는 가장 좋은 드라이버가 설치됩니다. `--check`는 시스템을 바꾸지 않으므로 이 저장소를 켜지 않습니다.
+
+### Fixed (English)
+
+- The first GPU installer run on a new VM chose the older driver from Ubuntu's own archive (for example 470) while `update` recommended a newer one (for example 555) right after. The installer now enables the NVIDIA CUDA repository (`cuda-keyring`) before `ubuntu-drivers` picks the driver, so the first install already gets the best driver `ubuntu-drivers devices` recommends. `--check` changes nothing and does not enable the repository.
+
 ## [1.55.2] - 2026-12-17 (UTC)
 
 ### Fixed

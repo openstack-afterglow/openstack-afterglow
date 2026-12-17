@@ -300,6 +300,12 @@ test("driver package install cannot bypass DCGM migration approval", (t) => {
 	assert.doesNotMatch(result.calls, /apt-get install -y|systemctl enable/)
 })
 
+test("the NVIDIA repository is enabled before ubuntu-drivers picks the driver, so install matches update", (t) => {
+	const result = guest(t, { TEST_DRIVER_BEFORE: "Unable to load NVML", TEST_SMI_BEFORE_STATUS: "1" })()
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.calls, /dpkg -i [^\n]*cuda-keyring_1\.1-1_all\.deb\napt-get update\nubuntu-drivers devices\n/)
+})
+
 test("missing driver is installed and probed before DCGM changes", (t) => {
 	const result = guest(t, { TEST_DRIVER_BEFORE: "Unable to load NVML", TEST_SMI_BEFORE_STATUS: "1" })()
 	assert.equal(result.status, 0, result.stderr)
@@ -312,7 +318,7 @@ test("missing and transitional APT candidates never install a different branch",
 		const result = guest(t, { TEST_CANDIDATE: candidate })(["--driver-version", "580"])
 		assert.equal(result.status, 1)
 		assert.match(result.stderr, /No matching APT candidate for nvidia-driver-580/)
-		assert.doesNotMatch(result.calls, /apt-get install|curl|systemctl/)
+		assert.doesNotMatch(result.calls, /apt-get install|systemctl/)
 	}
 })
 
@@ -325,7 +331,7 @@ test("an upgrade never treats stale driver version as a successful nvidia-smi pr
 	assert.equal(result.status, 2)
 	assert.match(result.stderr, /Reboot required; reboot and run the same command again/)
 	assert.match(result.calls, /apt-get install -y nvidia-driver-580-server-open/)
-	assert.doesNotMatch(result.calls, /datacenter-gpu-manager|curl|systemctl/)
+	assert.doesNotMatch(result.calls, /datacenter-gpu-manager|systemctl/)
 })
 
 test("unsupported guests and PCI audio-only NVIDIA devices are rejected", (t) => {
