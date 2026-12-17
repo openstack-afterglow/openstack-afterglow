@@ -2528,8 +2528,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "bb481d892908e8f1cf3d918ea33ff9e63505ac42b9019148b805b9f26c829ab2",
-  "reviewed_at": "2026-12-17T02:43:55Z",
-  "summary": "Tenant share type protocol inference checks NFS markers first; release 1.54.7 with GPU DCGM scrape address and Kolla DB login reconciliation"
+  "reviewed_at": "2026-12-17T03:32:08Z",
+  "summary": "1.54.6/1.54.7 file storage rollout record and Ceph NFS export finding"
 }
 ```
 <!-- architecture-review:end -->
