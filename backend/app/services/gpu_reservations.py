@@ -26,7 +26,7 @@ from app.models.gpu_reservations import (
     UpdateGpuReservationRequest,
 )
 from app.services import compute_pools, gpu_access, identity_roles, nova
-from app.services.work_dispatcher import run_native
+from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
 
 _logger = logging.getLogger(__name__)
 _STORAGE_TIMEOUT_SECONDS = 15
@@ -733,13 +733,15 @@ def _native_field(resource, key, default=None):
 async def _reservation_connection(project_id: str):
     from app.services import keystone
 
-    conn = await asyncio.to_thread(keystone.get_admin_connection_for_project, project_id)
+    conn = await open_connection(keystone.get_admin_connection_for_project, project_id)
     conn._afterglow_project_id = project_id
     conn._afterglow_authenticated_project_id = project_id
     try:
         yield conn
     finally:
-        await run_native(conn.close)
+        # Unfenced: a fenced close fails once the lease is revoked, and that error would replace the
+        # CancelledError that stops this role, leaving the loop running on a revoked lease forever.
+        await close_connection(conn)
 
 
 async def _read_reservation(reservation_id: str) -> GpuReservation | None:
@@ -1299,6 +1301,8 @@ async def scheduler_tick(*, now: datetime | None = None) -> int:
             cursor = row.reservation_id
             try:
                 await _advance_reservation(row, clock)
+            except DispatcherUnavailable:
+                raise
             except Exception:
                 _logger.warning("GPU reservation worker failed (reservation=%s)", row.reservation_id, exc_info=True)
             processed += 1
@@ -1312,7 +1316,8 @@ async def scheduler_loop() -> None:
     while True:
         try:
             await scheduler_tick()
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, DispatcherUnavailable):
+            # A lost lease ends this role so the dispatcher can hand it to a live owner.
             raise
         except Exception:
             _logger.warning("GPU reservation scheduler tick failed", exc_info=True)
@@ -1320,7 +1325,7 @@ async def scheduler_loop() -> None:
             from app.services import gpu_resident
 
             await gpu_resident.resident_tick()
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, DispatcherUnavailable):
             raise
         except Exception:
             _logger.warning("GPU resident tick failed", exc_info=True)

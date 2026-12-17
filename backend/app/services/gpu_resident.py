@@ -31,7 +31,7 @@ from app.models.gpu_reservations import (
 )
 from app.services import compute_pools, gpu_access, gpu_keys, gpu_resident_ssh, identity_roles, instance_resize, nova
 from app.services import gpu_reservations as base
-from app.services.work_dispatcher import run_native
+from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
 
 _logger = logging.getLogger(__name__)
 MAX_RESIDENT_INSTANCES = 32
@@ -153,13 +153,15 @@ async def _resident_connection(row: GpuResidentInstance):
 
     if not row.trust_id:
         raise ResidentDelegationMissing
-    conn = await asyncio.to_thread(keystone.get_trust_connection, row.trust_id)
+    conn = await open_connection(keystone.get_trust_connection, row.trust_id)
     conn._afterglow_project_id = row.project_id
     conn._afterglow_authenticated_project_id = row.project_id
     try:
         yield conn
     finally:
-        await run_native(conn.close)
+        # Unfenced: after a lease loss a fenced close raised DispatcherUnavailable over the role's CancelledError,
+        # the tick swallowed it, and the loop kept running on the revoked lease until the process restarted.
+        await close_connection(conn)
 
 
 # ---------------------------------------------------------------------------
@@ -1040,6 +1042,8 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
         await _mark_revocation_pending(row, now, str(exc))
         if resident is not None and resident.status not in {"removing", "error"}:
             await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
+    except DispatcherUnavailable:
+        raise
     except Exception:
         _logger.warning(
             "GPU resident access revocation remains unresolved (reservation=%s)", row.reservation_id, exc_info=True
@@ -1237,6 +1241,8 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     for resident in residents:
         try:
             await _advance_resident(resident, clock)
+        except DispatcherUnavailable:
+            raise
         except Exception:
             _logger.warning("GPU resident worker failed (resident=%s)", resident.resident_id, exc_info=True)
         processed += 1
@@ -1246,6 +1252,8 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     for reservation in grants:
         try:
             await _grant(reservation, clock)
+        except DispatcherUnavailable:
+            raise
         except Exception:
             _logger.warning("GPU resident grant failed (reservation=%s)", reservation.reservation_id, exc_info=True)
         processed += 1

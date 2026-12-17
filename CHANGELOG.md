@@ -11,6 +11,16 @@
 
 - GitLab 등 조직 SSO 로그인이 가끔 `/auth/callback`에서 '로그인 화면으로 돌아가기'만 보이고 멈췄습니다. 코드 교환이 진행되는 몇 초 사이에 이 브라우저의 이전 세션이 복구되거나 다른 탭의 세션(다른 탭에서 동시에 끝난 로그인 포함)이 전달되면, 콜백 화면이 방금 발급된 세션을 버리고 로그아웃까지 호출해 refresh cookie를 지웠기 때문입니다. 이제 콜백 화면에서는 이전 세션 복구를 시작하지 않고, 교환 중 도착한 세션은 새 로그인으로 대체합니다. 명시 로그아웃이나 다른 곳에서 세션이 지워진 경우에만 교환 결과를 폐기합니다. / Organization SSO sign-in sometimes stopped at `/auth/callback` showing only "Back to sign-in": a session restored or adopted from another tab during the multi-second code exchange made the page discard the issued session and log it out, clearing the refresh cookie. The callback no longer restores the previous session, and a session arriving mid-exchange is superseded by the new login; only logout or a session cleared elsewhere discards it.
 
+## [1.55.2] - 2026-12-17 (UTC)
+
+### Fixed
+
+- 상주 GPU 인스턴스가 `starting` 상태로 계속 남던 문제를 고쳤습니다. API 배포나 Redis 순간 장애로 GPU 예약 작업의 백그라운드 권한(lease)이 회수될 때, 작업 종료 신호를 OpenStack 연결 정리 단계의 오류가 덮어써 작업이 멈추지 않고 회수된 권한으로 30초마다 실패만 반복했습니다. 그래서 상태 확인(SSH probe)이 다시 돌지 않아 한 번 `starting`이 된 상주 인스턴스가 프로세스를 재시작할 때까지 그대로였습니다. 이제 연결 정리는 권한과 무관하게 수행하고, 권한을 잃으면 작업을 끝내 다른 컨트롤러가 즉시 이어받습니다.
+
+### Fixed (English)
+
+- A resident GPU instance no longer stays `starting`. When the GPU reservation role's background lease was revoked (an API rollout or a Redis blip), the fenced OpenStack connection close raised over the role's cancellation; the tick swallowed it and the loop kept failing every 30 s on the revoked lease, so the SSH probe never ran again and a resident that had once become `starting` stayed there until the process restarted. Connections now close unfenced, and a lost lease ends the role so another controller takes over.
+
 ## [1.55.1] - 2026-12-17 (UTC)
 
 ### Fixed
