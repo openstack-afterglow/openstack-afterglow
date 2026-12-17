@@ -385,7 +385,7 @@ test("DCGM package failure never enables services", (t) => {
 test("active services without the complete GPU counter schema do not report ready", (t) => {
 	for (const metrics of [
 		"# HELP DCGM_FI_DEV_GPU_UTIL GPU utilization",
-		'DCGM_FI_DEV_GPU_UTIL{gpu="0"} 7\nDCGM_FI_DEV_FB_USED{gpu="0"} 512\nDCGM_FI_DEV_FB_FREE{gpu="0"} 7168',
+		'DCGM_FI_DEV_GPU_UTIL{gpu="0"} 7\nDCGM_FI_DEV_FB_USED{gpu="0"} 512',
 		'DCGM_FI_DEV_GPU_UTIL_RATIO{gpu="0"} 0.7\nDCGM_FI_DEV_FB_USED_BYTES{gpu="0"} 536870912',
 	]) {
 		const result = guest(t, { TEST_SERVICES: "active", TEST_METRICS: metrics })()
@@ -393,6 +393,16 @@ test("active services without the complete GPU counter schema do not report read
 		assert.match(result.stderr, /Required GPU utilization\/framebuffer samples missing on port 9400/)
 		assert.doesNotMatch(result.stdout, /DCGM monitoring ready/)
 	}
+})
+
+test("an image's own counters without FB_RESERVED count as working monitoring and change no package", (t) => {
+	const result = guest(t, {
+		TEST_SERVICES: "active",
+		TEST_METRICS: 'DCGM_FI_DEV_GPU_UTIL{gpu="0"} 7\nDCGM_FI_DEV_FB_USED{gpu="0"} 512\nDCGM_FI_DEV_FB_FREE{gpu="0"} 7168',
+	})(["--unattended"])
+	assert.equal(result.status, 0, result.stderr)
+	assert.match(result.stdout, /DCGM monitoring already works/)
+	assert.doesNotMatch(result.calls, /apt-get install|datacenter-gpu-manager/)
 })
 
 test("readiness accepts complete modern DCGM byte and ratio counters", (t) => {
@@ -567,11 +577,13 @@ test("--unattended makes APT wait for locks, silences needrestart and removes it
 	assert.deepEqual(fs.readdirSync(result.dir).filter((name) => name.startsWith("afterglow-gpu-apt.")), [])
 })
 
-test("--yes silences needrestart without changing APT configuration; --unattended keeps a working driver", (t) => {
+test("--yes silences needrestart and keeps conffiles without APT lock waits; --unattended keeps a working driver", (t) => {
 	const yes = guest(t, { TEST_DRIVER_BEFORE: "580.105.08" })(["--upgrade", "--yes"])
 	assert.equal(yes.status, 0, yes.stderr)
-	assert.match(yes.aptEnv, /env \|a/)
-	assert.doesNotMatch(yes.aptEnv, /env set/)
+	assert.match(yes.aptEnv, /env set\|a/)
+	// Keep locally changed conffiles (e.g. an image's default-counters.csv) instead of prompting on a pipe.
+	assert.match(yes.aptEnv, /DPkg::Options \{ "--force-confdef"; "--force-confold"; \};/)
+	assert.doesNotMatch(yes.aptEnv, /Lock::Timeout/)
 
 	const keep = guest(t, { TEST_DRIVER_BEFORE: "580.105.08", TEST_SERVICES: "active" })(["--unattended"])
 	assert.equal(keep.status, 0, keep.stderr)

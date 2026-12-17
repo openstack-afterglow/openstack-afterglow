@@ -179,9 +179,10 @@ metrics_ready() {
      ! metric_sample_present DCGM_FI_DEV_GPU_UTIL_RATIO "$metrics"; then
     return 1
   fi
+  # FB_RESERVED is optional: images that ship their own default-counters.csv (and older exporters) omit it,
+  # and Afterglow's VRAM queries treat a missing reserved series as zero.
   if metric_sample_present DCGM_FI_DEV_FB_USED "$metrics" &&
-     metric_sample_present DCGM_FI_DEV_FB_FREE "$metrics" &&
-     metric_sample_present DCGM_FI_DEV_FB_RESERVED "$metrics"; then
+     metric_sample_present DCGM_FI_DEV_FB_FREE "$metrics"; then
     return 0
   fi
   if metric_sample_present DCGM_FI_DEV_FB_USED_BYTES "$metrics" &&
@@ -802,10 +803,16 @@ fi
 if (( assume_yes )); then
   export NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 APT_LISTCHANGES_FRONTEND=none
 fi
+# Never stop at a dpkg conffile prompt (a piped or cloud-init run has no terminal, and an image may ship its
+# own /etc/dcgm-exporter/default-counters.csv): keep locally changed configuration files. Unattended runs
+# also wait for APT locks.
 apt_conf=
-if (( unattended )); then
+if (( !check )); then
   apt_conf=$(mktemp "${TMPDIR:-/tmp}/afterglow-gpu-apt.XXXXXXXX")
-  printf 'DPkg::Lock::Timeout "600";\nAcquire::Retries "3";\n' > "$apt_conf"
+  printf 'DPkg::Options { "--force-confdef"; "--force-confold"; };\n' > "$apt_conf"
+  if (( unattended )); then
+    printf 'DPkg::Lock::Timeout "600";\nAcquire::Retries "3";\n' >> "$apt_conf"
+  fi
   export APT_CONFIG=$apt_conf
 fi
 trap finish EXIT

@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.55.1] - 2026-12-17 (UTC)
+
+### Fixed
+
+- GPU 설치기가 이미지에 들어 있는 자체 DCGM exporter 설정(`FB_RESERVED` 없음)을 미설치로 판단해 DCGM을 다시 설치하고, dpkg 설정 파일 질문에서 멈춰 exporter 패키지를 반쯤 설치된 상태로 남기던 문제를 고쳤습니다. 이제 `FB_USED`·`FB_FREE`만 있어도 정상으로 보고, 설치·업데이트 중 dpkg가 로컬 설정 파일을 유지하며 묻지 않습니다. 실제 GPU VM에서 한 줄 설치를 시험하다 발견했습니다.
+
+### Fixed (English)
+
+- The GPU installer treated an image's own DCGM exporter counters (without `FB_RESERVED`) as missing monitoring, reinstalled DCGM and stopped at a dpkg conffile prompt, leaving the exporter package half-configured. `FB_USED`/`FB_FREE` now count as ready, and every install keeps locally changed conffiles without prompting. Found while testing the one-line install on a real GPU VM.
+
 ## [1.55.0] - 2026-12-17 (UTC)
 
 ### Added
