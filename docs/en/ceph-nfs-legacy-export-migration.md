@@ -30,4 +30,6 @@ Put the backed-up `export-<N>` object back with `rados put`, then `ceph orch res
 
 ## After migration
 
-As a temporary member: create a `cephfsnfstype` share, add an IP rule (expect `active`), revoke it, and delete the share (expect it gone, not `error_deleting`). Optionally delete a test VM with a managed NFS grant. Record the receipt in `docs/testing.md`.
+Since 2026-12-17 `cephfsnfstype` is private, with access only for the `admin` project (owner of the 12 layer shares), so members cannot create NFS shares. Re-open it first with `openstack share type set cephfsnfstype --public True`.
+
+Then, as a temporary member: create a `cephfsnfstype` share, add an IP rule (expect `active`), revoke it, and delete the share (expect it gone, not `error_deleting`). Optionally delete a test VM with a managed NFS grant. Record the receipt in `docs/testing.md`.

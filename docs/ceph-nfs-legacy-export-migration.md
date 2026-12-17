@@ -175,6 +175,7 @@ ceph mgr fail
 
 ## 7. 전환 후 검증
 
+0. 전환 전 임시 차단을 푼다. 2026-12-17부터 `cephfsnfstype`은 비공개 type이고 `admin` 프로젝트(`e4f1487023f047b59901f28a91876e7b`, 레이어 share 12개의 소유 프로젝트)에만 접근이 허용돼 있다. 그래서 일반 사용자에게는 NFS 생성이 보이지 않는다. 7-1~7-3을 확인할 때 `openstack share type set cephfsnfstype --public True`로 다시 공개한다. 공개 뒤에도 admin 프로젝트 접근 항목은 남아 있어도 된다.
 1. Afterglow 임시 멤버로 `cephfsnfstype` NFS share를 만들고, IP 접근 규칙을 추가한다. 규칙이 `active`가 되는지 확인한다.
 2. 접근 규칙을 회수한 뒤 share를 삭제한다. share가 Manila에서 사라지는지 확인한다(`error_deleting`이 아니어야 한다).
 3. 관리형 NFS grant가 붙은 시험 VM을 삭제할 때 409 없이 정리되는지 확인한다(선택).
