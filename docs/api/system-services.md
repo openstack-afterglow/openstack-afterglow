@@ -174,7 +174,7 @@ compute 노드별 `host_ip:libvirt_exporter_port`를 단일 그룹으로 노출�
 
 ### POST /api/v1/sd/dcgm/register
 
-GPU 게스트 설치기(`install-gpu-monitoring.sh --afterglow-url ...`)가 호출합니다. 요청 본문은 `{"instance_id": "<Nova UUID>"}` 하나뿐이며 Bearer 토큰이 없습니다. 서버는 본문 값을 신뢰하지 않습니다. Nova admin 연결로 인스턴스의 상태(`ACTIVE`)와 fixed IP를 읽고, 그 IP의 dcgm_exporter 포트(`/metrics`)에서 `DCGM_FI_DEV_GPU_UTIL` 샘플을 직접 확인한 경우에만 Redis 해시 `afterglow:sd:dcgm:registered`에 등록합니다. IP와 label은 전부 Nova 값이고 요청 값은 인스턴스 식별에만 쓰입니다. 분당 10회로 제한됩니다.
+GPU 게스트 설치기(`install-gpu-monitoring.sh`; 기본값은 설치기를 제공한 Afterglow origin)가 호출합니다. 요청 본문은 `{"instance_id": "<Nova UUID>"}` 하나뿐이며 Bearer 토큰이 없습니다. 서버는 본문 값을 신뢰하지 않습니다. Nova admin 연결로 인스턴스의 상태(`ACTIVE`)와 수집 주소(floating IP가 없는 네트워크의 사설 fixed IPv4, 없으면 floating IPv4, 없으면 fixed 주소. router 뒤 tenant 네트워크는 floating IP로만 도달)를 읽고, 그 주소의 dcgm_exporter 포트(`/metrics`)에서 `DCGM_FI_DEV_GPU_UTIL` 샘플을 직접 확인한 경우에만 Redis 해시 `afterglow:sd:dcgm:registered`에 등록합니다. IP와 label은 전부 Nova 값이고 요청 값은 인스턴스 식별에만 쓰입니다. 분당 10회로 제한됩니다.
 
 | 상태 | 의미 |
 |------|------|

@@ -68,28 +68,47 @@ def _build_admin_conn() -> openstack_lib.connection.Connection:
     )
 
 
-def _scrape_address(addresses: dict | None) -> str:
-    """Pick the fixed address Prometheus scrapes: the first private IPv4, else the first IPv4, else the first.
-
-    A VM on both a public provider network and an internal one must be scraped on the internal address: the
-    exporter security group admits the scrape CIDR, and traffic to the public address leaves through the gateway.
-    """
-    fixed = [
-        addr["addr"]
-        for net_addrs in (addresses or {}).values()
-        for addr in net_addrs
-        if addr.get("OS-EXT-IPS:type") == "fixed" and addr.get("addr")
-    ]
-    ipv4 = []
-    for value in fixed:
+def _ipv4(values: list[str]) -> list[ipaddress.IPv4Address]:
+    found = []
+    for value in values:
         try:
             parsed = ipaddress.ip_address(value)
         except ValueError:
             continue
         if parsed.version == 4:
-            ipv4.append(parsed)
-    private = next((str(item) for item in ipv4 if item.is_private), None)
-    return private or (str(ipv4[0]) if ipv4 else (fixed[0] if fixed else ""))
+            found.append(parsed)
+    return found
+
+
+def _scrape_address(addresses: dict | None) -> str:
+    """Pick the address Prometheus scrapes.
+
+    1. A private fixed IPv4 on a network without a floating IP: a provider network Afterglow routes to directly.
+       A VM on both a public provider network and an internal one is scraped on the internal address: the
+       exporter security group admits the scrape CIDR, and traffic to the public address leaves through the
+       gateway.
+    2. A floating IPv4: a tenant network behind a router is reachable only through its floating IP.
+    3. Any fixed address: the first private IPv4, else the first IPv4, else the first.
+    """
+    direct: list[str] = []
+    fixed: list[str] = []
+    floating: list[str] = []
+    for net_addrs in (addresses or {}).values():
+        net_fixed = [a["addr"] for a in net_addrs if a.get("OS-EXT-IPS:type") == "fixed" and a.get("addr")]
+        net_floating = [a["addr"] for a in net_addrs if a.get("OS-EXT-IPS:type") == "floating" and a.get("addr")]
+        fixed += net_fixed
+        floating += net_floating
+        if not net_floating:
+            direct += net_fixed
+    direct_private = next((str(item) for item in _ipv4(direct) if item.is_private), None)
+    if direct_private:
+        return direct_private
+    floating_ipv4 = _ipv4(floating)
+    if floating_ipv4:
+        return str(floating_ipv4[0])
+    fixed_ipv4 = _ipv4(fixed)
+    private = next((str(item) for item in fixed_ipv4 if item.is_private), None)
+    return private or (str(fixed_ipv4[0]) if fixed_ipv4 else (fixed[0] if fixed else ""))
 
 
 def _collect_targets() -> list[dict]:
@@ -237,10 +256,13 @@ async def register_dcgm_exporter(request: Request, body: DcgmRegistration):
     except httpx.HTTPError:
         ready = False
     if not ready:
-        raise HTTPException(
+        error = HTTPException(
             status_code=502,
             detail="Afterglow가 dcgm_exporter 포트에서 GPU 메트릭을 확인하지 못했습니다. 보안 그룹과 exporter 상태를 확인하세요",
         )
+        # Fixed text only (the caller is anonymous): safe to show the installer.
+        error._afterglow_safe_public_detail = True
+        raise error
 
     try:
         from app.services.cache import _get_client

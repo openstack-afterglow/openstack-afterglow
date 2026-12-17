@@ -339,6 +339,9 @@ async def test_register_rejects_unverifiable_instances_without_writing(
         resp = await client.post(_REGISTRATION_ENDPOINT, json={"instance_id": _VM_ID})
 
     assert resp.status_code == expected
+    if expected == 502:
+        # The installer prints this detail; the generic 5xx mask hid the cause.
+        assert "dcgm_exporter" in resp.json()["detail"]
     assert await _fake_redis_global.hgetall("afterglow:sd:dcgm:registered") == {}
 
 
@@ -359,15 +362,34 @@ def test_scrape_address_prefers_the_internal_ipv4_over_a_public_provider_address
         "private_provider": [
             {"OS-EXT-IPS:type": "fixed", "addr": "fd00::5"},
             {"OS-EXT-IPS:type": "fixed", "addr": "172.30.101.13"},
-            {"OS-EXT-IPS:type": "floating", "addr": "10.9.9.9"},
         ],
     }
     assert _scrape_address(addresses) == "172.30.101.13"
+
+
+def test_scrape_address_uses_the_floating_ip_of_a_tenant_network_behind_a_router():
+    from app.api.common.sd_targets import _scrape_address
+
+    # cobalt-summit-edec2c: the tenant address times out from Afterglow; the floating IP serves the exporter.
+    tenant = {
+        "Default": [
+            {"OS-EXT-IPS:type": "fixed", "addr": "192.168.0.131"},
+            {"OS-EXT-IPS:type": "floating", "addr": "172.30.100.249"},
+        ]
+    }
+    assert _scrape_address(tenant) == "172.30.100.249"
+    # A public provider address still loses to the floating IP; a directly routed internal address wins.
+    assert _scrape_address({**tenant, "public": [{"OS-EXT-IPS:type": "fixed", "addr": "117.16.137.9"}]}) == (
+        "172.30.100.249"
+    )
+    assert _scrape_address({**tenant, "private_provider": [{"OS-EXT-IPS:type": "fixed", "addr": "172.30.101.7"}]}) == (
+        "172.30.101.7"
+    )
 
 
 def test_scrape_address_falls_back_to_a_public_ipv4_then_nothing():
     from app.api.common.sd_targets import _scrape_address
 
     assert _scrape_address({"public": [{"OS-EXT-IPS:type": "fixed", "addr": "117.16.137.233"}]}) == "117.16.137.233"
-    assert _scrape_address({"net": [{"OS-EXT-IPS:type": "floating", "addr": "117.16.137.9"}]}) == ""
+    assert _scrape_address({"net": [{"OS-EXT-IPS:type": "floating", "addr": "fd00::9"}]}) == ""
     assert _scrape_address(None) == ""

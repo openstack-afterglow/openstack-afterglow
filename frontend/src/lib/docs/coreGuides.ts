@@ -140,7 +140,7 @@ export const coreGuides: DocGuide[] = [
 						],
 						command: {
 							label: 'GPU 드라이버와 DCGM exporter 설치',
-							code: 'curl -fsSL -o install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh\nsudo bash install-gpu-monitoring.sh --unattended --reboot --migrate-dcgm --afterglow-url https://cloud.dmslab.re.kr',
+							code: 'curl -fsSL -o install-gpu-monitoring.sh https://cloud.dmslab.re.kr/install-gpu-monitoring.sh\nsudo bash install-gpu-monitoring.sh --unattended --reboot --migrate-dcgm',
 						},
 					},
 					{

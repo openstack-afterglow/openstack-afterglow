@@ -24,15 +24,9 @@ from app.services.ssh_access import normalize_github_username
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 
-# The canonical GPU guest installer lives in frontend/static (also served at /install-gpu-monitoring.sh).
-# Images copy it into app/data; a source checkout reads it from the frontend tree.
-_GPU_INSTALLER_PATHS = (
-    Path(__file__).parent.parent / "data" / "install-gpu-monitoring.sh",
-    Path(__file__).resolve().parents[3] / "frontend" / "static" / "install-gpu-monitoring.sh",
-)
+# The canonical GPU guest installer is app/data/install-gpu-monitoring.sh (also served at /install-gpu-monitoring.sh).
 GPU_INSTALLER_PATH = "/opt/afterglow/install-gpu-monitoring.sh"
 GPU_INSTALLER_LOG = "/var/log/afterglow-gpu-install.log"
-_AFTERGLOW_ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?\Z")
 
 _jinja = Environment(
     loader=FileSystemLoader(str(TEMPLATE_DIR)),
@@ -152,14 +146,14 @@ def _gpu_installer() -> tuple[str, str]:
     Afterglow service discovery when the public origin is configured.
     """
     from app.config import get_settings
+    from app.services.gpu_installer import INSTALLER_SOURCE, public_origin, render_installer
 
-    source = next((path for path in _GPU_INSTALLER_PATHS if path.is_file()), None)
-    if source is None:
+    if not INSTALLER_SOURCE.is_file():
         raise RuntimeError("GPU monitoring installer is missing from this image")
-    payload = base64.b64encode(gzip.compress(source.read_bytes(), mtime=0)).decode()
+    origin = public_origin(get_settings().frontend_base_url)
+    payload = base64.b64encode(gzip.compress(render_installer(origin), mtime=0)).decode()
     args = [GPU_INSTALLER_PATH, "--unattended", "--reboot", "--migrate-dcgm"]
-    origin = (get_settings().frontend_base_url or "").strip().rstrip("/")
-    if _AFTERGLOW_ORIGIN_RE.match(origin):
+    if origin:
         args += ["--afterglow-url", origin]
     return payload, f"bash {shlex.join(args)} >> {GPU_INSTALLER_LOG} 2>&1"
 

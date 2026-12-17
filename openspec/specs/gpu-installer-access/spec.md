@@ -1,26 +1,25 @@
 # gpu-installer-access Specification
 
 ## Purpose
-Ensure the canonical GPU monitoring installer is included in the frontend client assets and served anonymously before SSR authentication. Preserve existing authentication behavior for requests that miss the asset and for unmatched script paths.
+Serve the canonical GPU monitoring installer anonymously at `/install-gpu-monitoring.sh`, rendered with the serving Afterglow's public origin as its default registration URL. Preserve existing authentication behavior for unmatched script paths.
 ## Requirements
 ### Requirement: Anonymous download of the canonical GPU installer
-The production frontend build SHALL include the canonical installer at `build/client/install-gpu-monitoring.sh`. The adapter-node handler SHALL serve an existing client asset at the exact `/install-gpu-monitoring.sh` path before prerendered and SSR handlers, independent of `hooks.server.ts` exemptions. If the asset is absent, the request falls through to the existing SSR authentication behavior. Unmatched script paths SHALL retain their existing authentication policy.
+The backend SHALL render `backend/app/data/install-gpu-monitoring.sh` once at startup, replacing its served-origin placeholder with the plain `app.frontend_base_url` origin (or keeping it when none is configured), and serve it at `GET /api/v1/install/install-gpu-monitoring.sh`. The frontend SHALL serve the exact `/install-gpu-monitoring.sh` path without authentication by proxying that backend path, forwarding only `If-None-Match`. Unmatched script paths SHALL retain their existing authentication policy.
 
-#### Scenario: Canonical installer is packaged
-- **WHEN** an unauthenticated client requests `/install-gpu-monitoring.sh` and the deployed client assets include the canonical file
-- **THEN** adapter-node returns HTTP 200 with the canonical installer bytes before invoking SSR hooks
+#### Scenario: Served installer defaults to the serving origin
+- **WHEN** an unauthenticated client downloads `/install-gpu-monitoring.sh` from an Afterglow whose public origin is configured
+- **THEN** the response is the canonical installer with that origin as its default Afterglow URL, independent of the request Host header
 
-#### Scenario: Canonical installer is missing from client assets
-- **WHEN** an unauthenticated request for `/install-gpu-monitoring.sh` misses the client asset handler and reaches SSR
-- **THEN** the existing SSR authentication behavior redirects the request to `/login`
-- **AND** the response is not represented as the canonical installer
+#### Scenario: Backend unavailable
+- **WHEN** the backend does not answer or returns something other than a `text/plain` script
+- **THEN** the frontend returns HTTP 502 and no script body
 
 #### Scenario: Unmatched script path
 - **WHEN** an unauthenticated client requests an unmatched script path such as `/install-gpu-monitoring.shx`
 - **THEN** the existing authentication behavior remains in effect
 
 ### Requirement: Installer self-registers the exporter with service discovery
-When given an Afterglow origin, the GPU installer SHALL report the instance UUID from the OpenStack metadata service to `POST /api/v1/sd/dcgm/register` after the exporter is ready, including when a rerun finds it already working. The endpoint SHALL accept no credential and SHALL register an instance only after reading its status and fixed IP from Nova and observing a `DCGM_FI_DEV_GPU_UTIL` sample on that IP's exporter port. Registered instances SHALL appear in the SD targets response with IP and labels taken from Nova. A failed or skipped registration SHALL NOT fail the install.
+The GPU installer SHALL take its Afterglow origin from `--afterglow-url`, then `AFTERGLOW_URL`, then the URL a previous run remembered, then the origin that served it, and SHALL report the instance UUID from the OpenStack metadata service to `POST /api/v1/sd/dcgm/register` after the exporter is ready, including when a rerun finds it already working. The endpoint SHALL accept no credential and SHALL register an instance only after reading its status and scrape address from Nova (a private fixed IPv4 on a network without a floating IP, else the floating IPv4, else a fixed address) and observing a `DCGM_FI_DEV_GPU_UTIL` sample on that address's exporter port. Registered instances SHALL appear in the SD targets response with the address and labels taken from Nova. A failed or skipped registration SHALL NOT fail the install.
 
 #### Scenario: Ready exporter is registered
 - **WHEN** the installer runs with `--afterglow-url` on an ACTIVE instance whose exporter port serves GPU metrics to Afterglow
@@ -33,7 +32,7 @@ When given an Afterglow origin, the GPU installer SHALL report the instance UUID
 - **AND** the installer prints a warning, exits successfully, and tells the operator to rerun it
 
 #### Scenario: No Afterglow origin
-- **WHEN** the installer runs without `--afterglow-url` and `AFTERGLOW_URL`
+- **WHEN** the installer runs without `--afterglow-url`, `AFTERGLOW_URL`, a remembered URL or a served origin
 - **THEN** it skips registration and makes no registration request
 
 #### Scenario: Stale registration

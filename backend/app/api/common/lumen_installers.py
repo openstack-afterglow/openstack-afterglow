@@ -3,8 +3,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Request, Response
 
+from app.services.gpu_installer import render_installer
+
 _TEMPLATES = Path(__file__).resolve().parents[2] / "data"
 _UNCONFIGURED = "Lumen CLI setup is unavailable: this deployment has no public Lumen URL."
+GPU_INSTALLER = "install-gpu-monitoring.sh"
 
 
 def _render_installer(filename: str, base_url: str) -> bytes:
@@ -27,23 +30,29 @@ def _render_installer(filename: str, base_url: str) -> bytes:
     )
 
 
-def build_lumen_installer_router(base_url: str) -> APIRouter:
+def _download(body: bytes):
+    etag = f'"{sha256(body).hexdigest()}"'
+    headers = {"Cache-Control": "no-cache", "ETag": etag}
+
+    async def download(request: Request) -> Response:
+        for field in request.headers.getlist("if-none-match"):
+            if any(tag.strip().removeprefix("W/") in ("*", etag) for tag in field.split(",")):
+                return Response(status_code=304, headers=headers)
+        return Response(body, media_type="text/plain", headers=headers)
+
+    return download
+
+
+def build_installer_router(lumen_base_url: str, afterglow_origin: str) -> APIRouter:
+    """Public install scripts rendered once with this deployment's public URLs.
+
+    ``afterglow_origin`` is the plain public origin (or "") the GPU installer registers with by default.
+    """
     router = APIRouter(include_in_schema=False)
-
-    def installer(filename: str):
-        body = _render_installer(filename, base_url)
-        etag = f'"{sha256(body).hexdigest()}"'
-        headers = {"Cache-Control": "no-cache", "ETag": etag}
-
-        async def download(request: Request) -> Response:
-            for field in request.headers.getlist("if-none-match"):
-                if any(tag.strip().removeprefix("W/") in ("*", etag) for tag in field.split(",")):
-                    return Response(status_code=304, headers=headers)
-            return Response(body, media_type="text/plain", headers=headers)
-
-        return download
-
-    for filename in ("lumen.sh", "lumen.ps1"):
-        # Public /install/* belongs to the frontend proxy; keep FastAPI under the existing /api ingress prefix.
-        router.add_api_route(f"/api/v1/install/{filename}", installer(filename), methods=["GET", "HEAD"], name=filename)
+    bodies = {filename: _render_installer(filename, lumen_base_url) for filename in ("lumen.sh", "lumen.ps1")}
+    bodies[GPU_INSTALLER] = render_installer(afterglow_origin)
+    for filename, body in bodies.items():
+        # Public /install/* and /install-gpu-monitoring.sh belong to the frontend proxy; keep FastAPI under the
+        # existing /api ingress prefix.
+        router.add_api_route(f"/api/v1/install/{filename}", _download(body), methods=["GET", "HEAD"], name=filename)
     return router

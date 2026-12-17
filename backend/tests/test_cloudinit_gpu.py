@@ -1,6 +1,6 @@
 """GPU flavor 인스턴스의 cloud-init userdata 회귀 테스트.
 
-GPU 인스턴스는 생성 시 canonical 설치기(`frontend/static/install-gpu-monitoring.sh`)를 그대로 받아
+GPU 인스턴스는 생성 시 canonical 설치기(`backend/app/data/install-gpu-monitoring.sh`)를 공개 origin으로 렌더링해 받아
 무인 모드로 실행한다. 설치기는 동작하는 NVIDIA 드라이버가 없으면 설치하고(필요 시 재부팅 후 재개),
 DCGM 4 exporter를 설치한 뒤 Afterglow service discovery에 인스턴스를 보고한다.
 """
@@ -16,7 +16,7 @@ import yaml
 
 from app.services import cloudinit
 
-_CANONICAL = Path(__file__).resolve().parents[2] / "frontend" / "static" / "install-gpu-monitoring.sh"
+_CANONICAL = Path(__file__).resolve().parents[1] / "app" / "data" / "install-gpu-monitoring.sh"
 
 
 def _generate(gpu_available: bool) -> str:
@@ -41,13 +41,15 @@ def _with_origin(monkeypatch, origin: str) -> None:
     monkeypatch.setattr("app.config.get_settings", lambda: SimpleNamespace(frontend_base_url=origin))
 
 
-def test_gpu_userdata_embeds_the_canonical_installer_byte_for_byte():
+def test_gpu_userdata_embeds_the_canonical_installer_with_the_public_origin(monkeypatch):
+    _with_origin(monkeypatch, "https://cloud.example.com/")
     document = yaml.safe_load(_generate(gpu_available=True))
     entry = _installer_entry(document)
 
     assert entry["encoding"] == "gz+b64"
     assert entry["permissions"] == "0750"
-    assert gzip.decompress(base64.b64decode(entry["content"])) == _CANONICAL.read_bytes()
+    expected = _CANONICAL.read_bytes().replace(b"__AFTERGLOW_SERVED_ORIGIN__", b"https://cloud.example.com")
+    assert gzip.decompress(base64.b64decode(entry["content"])) == expected
 
 
 def test_gpu_userdata_runs_the_installer_unattended_with_reboot_and_registration(monkeypatch):
@@ -73,7 +75,7 @@ def test_gpu_userdata_omits_registration_without_a_plain_public_origin(monkeypat
 
 
 def test_gpu_userdata_fails_closed_when_the_installer_is_missing(monkeypatch, tmp_path):
-    monkeypatch.setattr(cloudinit, "_GPU_INSTALLER_PATHS", (tmp_path / "absent.sh",))
+    monkeypatch.setattr("app.services.gpu_installer.INSTALLER_SOURCE", tmp_path / "absent.sh")
     with pytest.raises(RuntimeError):
         _generate(gpu_available=True)
 

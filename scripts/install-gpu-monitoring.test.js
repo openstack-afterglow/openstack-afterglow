@@ -5,7 +5,7 @@ const path = require("node:path")
 const test = require("node:test")
 const { spawnSync } = require("node:child_process")
 
-const installer = path.join(__dirname, "../frontend/static/install-gpu-monitoring.sh")
+const installer = path.join(__dirname, "../backend/app/data/install-gpu-monitoring.sh")
 const commands = `#!/bin/bash
 set -eu
 name=\${0##*/}
@@ -430,6 +430,20 @@ test("an already working exporter is re-registered, and AFTERGLOW_URL is an equi
 	assert.equal(result.status, 0, result.stderr)
 	assert.match(result.stdout, /DCGM monitoring already works[\s\S]*Registered 11111111/)
 	assert.doesNotMatch(result.calls, /apt-get/)
+})
+
+test("a copy served by Afterglow registers with the serving origin unless a URL is given", (t) => {
+	const run = guest(t, { TEST_SERVICES: "active" })
+	const served = path.join(run.dir, "served-install-gpu-monitoring.sh")
+	fs.writeFileSync(served, fs.readFileSync(installer, "utf8").replace("__AFTERGLOW_SERVED_ORIGIN__", "https://served.example.com"))
+	const byDefault = run([], false, served)
+	assert.equal(byDefault.status, 0, byDefault.stderr)
+	assert.match(byDefault.calls, /https:\/\/served\.example\.com\/api\/v1\/sd\/dcgm\/register/)
+	fs.rmSync(path.join(run.dir, "opt-afterglow"), { recursive: true, force: true })
+	const explicit = run(["--afterglow-url", "https://other.example.com"], false, served)
+	assert.equal(explicit.status, 0, explicit.stderr)
+	assert.match(explicit.calls, /https:\/\/other\.example\.com\/api\/v1\/sd\/dcgm\/register/)
+	assert.doesNotMatch(explicit.calls, /served\.example\.com/)
 })
 
 test("registration failure retries transient errors, warns, and never fails the install", (t) => {

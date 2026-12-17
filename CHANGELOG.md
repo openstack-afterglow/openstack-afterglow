@@ -10,6 +10,11 @@
 ### Fixed
 
 - Kolla 배포에서 `afterglow_database_password`를 바꾸고 `reconfigure`(또는 `deploy`·`upgrade`)를 실행하면 이제 MariaDB 계정과 모든 ProxySQL에 새 비밀번호가 반영됩니다. 이전에는 `reconfigure`가 계정을 바꾸지 않았고, `deploy`는 ProxySQL VIP로 관리자 로그인을 시도하다 거부됐으며, ProxySQL은 재시작 전까지 새 비밀번호를 몰랐습니다. 로그인이 이미 맞으면 아무것도 바꾸지 않고, 비밀번호가 바뀌었는데 일부 controller만 실행하거나 관리자 로그인이 안 되면 변경 전에 멈춥니다. 관리자가 VIP로 접속할 수 없는 환경은 `afterglow_database_admin_address`에 MariaDB 노드를 지정합니다. / Changing `afterglow_database_password` and running `reconfigure`, `deploy` or `upgrade` now applies it to MariaDB and every running ProxySQL (no restart) before bootstrap; a working login is left alone, and a partial `--limit` run or an unusable administrative login stops before any change. Set `afterglow_database_admin_address` to a MariaDB node when the ProxySQL VIP does not route the administrative account.
+- Router 뒤 tenant 네트워크(예: `192.168.0.0/24`)에 있고 floating IP로만 접근되는 GPU VM은 DCGM 등록이 HTTP 502로 실패했고 Prometheus도 수집하지 못했습니다. Afterglow가 도달할 수 없는 tenant 주소로 exporter를 확인했기 때문입니다. 수집 주소는 이제 floating IP가 없는 네트워크의 사설 fixed IPv4, 없으면 floating IPv4, 없으면 fixed 주소 순으로 고릅니다. 등록 502 응답은 `내부 서버 오류` 대신 원인(보안 그룹·exporter 상태)을 보여 줍니다.
+
+### Changed
+
+- `https://<afterglow>/install-gpu-monitoring.sh`로 받은 GPU 설치기는 `--afterglow-url` 없이 그 Afterglow에 등록합니다. backend가 설정된 공개 origin(`app.frontend_base_url`)을 기본값으로 넣어 렌더링하고(`GET /api/v1/install/install-gpu-monitoring.sh`) frontend가 같은 경로를 로그인 없이 전달합니다. 우선순위는 `--afterglow-url`, `AFTERGLOW_URL`, 이전 실행이 기억한 URL, 설치기를 제공한 origin입니다. 원본 파일은 `backend/app/data/install-gpu-monitoring.sh`로 옮겼고 cloud-init도 같은 렌더링 결과를 넣습니다.
 
 ## [1.54.6] - 2026-12-16 (UTC)
 

@@ -16,11 +16,36 @@ from app.config import Settings
 from app.services.site_branding import configured_public_site_config
 
 
-def _client(base_url: str) -> TestClient:
+def _client(base_url: str, afterglow_origin: str = "") -> TestClient:
     settings = Settings(service_lumen_external_url=base_url)
     app = FastAPI()
-    app.include_router(lumen_installers.build_lumen_installer_router(settings.service_lumen_external_url))
+    app.include_router(lumen_installers.build_installer_router(settings.service_lumen_external_url, afterglow_origin))
     return TestClient(app)
+
+
+def test_gpu_installer_defaults_to_the_configured_public_origin():
+    client = _client("", "https://cloud.example.com")
+    path = "/api/v1/install/install-gpu-monitoring.sh"
+    response = client.get(path, headers={"Host": "other.example"})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert "served_afterglow_url='https://cloud.example.com'" in response.text
+    assert "__AFTERGLOW_SERVED_ORIGIN__" not in response.text
+    assert "other.example" not in response.text
+    etag = response.headers["etag"]
+    assert client.get(path, headers={"If-None-Match": etag}).status_code == 304
+
+    # No configured origin: the placeholder stays, which the installer treats as "no default".
+    unconfigured = _client("", "").get(path)
+    assert "served_afterglow_url='__AFTERGLOW_SERVED_ORIGIN__'" in unconfigured.text
+
+
+@pytest.mark.parametrize(
+    "origin", ["https://cloud.example.com/path", "https://x.example'; rm -rf /", "ftp://x.example"]
+)
+def test_gpu_installer_rejects_an_origin_that_is_not_plain(origin):
+    with pytest.raises(ValueError):
+        _client("", origin)
 
 
 @pytest.mark.parametrize("filename", ["lumen.sh", "lumen.ps1"])

@@ -48,7 +48,8 @@ Monitoring:
   --register-only          Only report this instance to Afterglow; the exporter must already serve metrics.
   --afterglow-url URL      Afterglow origin (e.g. https://cloud.example.com). After the exporter is ready,
                            report this instance to Afterglow service discovery. Also read from AFTERGLOW_URL,
-                           then from the URL a previous run remembered. Without it, registration is skipped.
+                           then from the URL a previous run remembered, then from the Afterglow server that
+                           served this installer. Without any of them, registration is skipped.
                            A failed registration never fails the install.
   --help                   Show this help.
 
@@ -701,6 +702,11 @@ if [[ -z $afterglow_url && -f $gpu_config ]]; then
       afterglow_url=${BASH_REMATCH[1]}
     fi
   done < "$gpu_config"
+fi
+# The Afterglow server that served this copy writes its public origin here; a source copy keeps the placeholder.
+served_afterglow_url='__AFTERGLOW_SERVED_ORIGIN__'
+if [[ -z $afterglow_url && $served_afterglow_url =~ ^https?://[^/[:space:]]+$ ]]; then
+  afterglow_url=$served_afterglow_url
 fi
 [[ -z $afterglow_url || $afterglow_url =~ ^https?://[^/[:space:]]+/?$ ]] ||
   fail "Invalid Afterglow URL (expected https://host[:port]): $afterglow_url"
