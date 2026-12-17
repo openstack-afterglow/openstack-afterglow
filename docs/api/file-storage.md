@@ -121,9 +121,9 @@ Manila REST URL의 `/v2/{project_id}`는 **native token의 실제 인증 프로�
 
 새 Manila share를 생성합니다. **속도 제한: 분당 5회**
 
-`share_type`/`share_network_id`를 생략하면 설정 파일의 기본값이 적용됩니다. 프로토콜에 따라 기본 share 타입이 달라집니다 — `NFS`는 `os_manila_nfs_share_type`, 그 외는 `os_manila_share_type`.
+`share_type`을 생략하면 관리자 리소스 정책의 기본 share type이 적용됩니다 — `NFS`는 `manila.nfs_share_type`, 그 외는 `manila.cephfs_share_type`. 해당 정책이 설정되지 않았으면 `503 file_storage_share_type_policy_unconfigured`로 거부합니다. `share_type`을 지정하면 그 프로토콜 정책이 허용하는 tenant share type이어야 하며, 아니면 `422`입니다.
 
-NFS share의 `share_network_id`는 선택한 share type이 `DHSS=True`일 때만 Manila에 전달됩니다. `DHSS=False`이면 제외하고, share type의 DHSS 값을 확인할 수 없으면 잘못된 share를 생성하지 않고 오류로 중단합니다.
+Share network는 선택한 share type이 `DHSS=True`인 NFS에서만 필요합니다. 이때 `share_network_id`가 없거나 사용할 수 없으면 `422`입니다. `DHSS=False` NFS type(예: NFS-Ganesha로 내보내는 CephFS)은 share network 없이 생성하며 전달된 값은 Manila에 보내지 않습니다. CephFS는 share network를 쓰지 않습니다.
 
 **요청 본문** — `CreateFileStorageRequest`
 
@@ -142,8 +142,8 @@ NFS share의 `share_network_id`는 선택한 share type이 `DHSS=True`일 때만
 |------|------|------|------|------|
 | `name` | string | 예 | 1~255자 | Share 이름 |
 | `size_gb` | integer | 예 | 1~16384 | 크기 (GB) |
-| `share_type` | string | 아니오 | 최대 255자 | Manila share 타입. 기본값: 설정 파일 |
-| `share_network_id` | string | 아니오 | | Share 네트워크 UUID. 기본값: 설정 파일 |
+| `share_type` | string | 아니오 | 최대 255자 | Manila share 타입 ID 또는 이름. 기본값: 프로토콜별 리소스 정책 |
+| `share_network_id` | string | 아니오 | | Share 네트워크 UUID. `DHSS=True` NFS type에서만 필수 |
 | `metadata` | object | 아니오 | | 메타데이터 |
 | `share_proto` | string | 아니오 | `CEPHFS` \| `NFS` | 프로토콜 (기본값: `CEPHFS`) |
 
@@ -155,9 +155,10 @@ NFS share의 `share_network_id`는 선택한 share type이 `DHSS=True`일 때만
 |------|------|
 | `4xx` | Manila API가 4xx로 응답 (상태 코드·메시지 그대로 전달) |
 | `409` | Manila 폴링 오류 (error 상태, capabilities filter 실패 등 — 실패 사유 노출) |
-| `422` | 요청 본문 검증 실패 |
+| `422` | 요청 본문 검증 실패, 프로토콜 정책 밖 share type, `DHSS=True` NFS의 share network 누락·사용 불가 |
 | `429` | 분당 생성 한도 초과 |
 | `502` | Manila API 5xx (외부 서비스 장애) |
+| `503` | `share_type` 생략 시 기본 share type 정책 미설정(`file_storage_share_type_policy_unconfigured`) 또는 정책 저장소 사용 불가(`resource_policy_unavailable`) |
 | `500` | 기타 생성 실패 |
 
 ### DELETE /api/v1/file-storage/{file_storage_id}

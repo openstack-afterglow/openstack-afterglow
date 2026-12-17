@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+## [1.54.6] - 2026-12-16 (UTC)
+
+### Fixed
+
+- NFS 파일 스토리지를 만들 수 없었습니다. 화면은 share network가 필요 없는 NFS type(`driver_handles_share_servers=False`, 예: NFS-Ganesha로 내보내는 CephFS)에서 network 없이 요청하는데, 서버는 모든 NFS 요청에 tenant share network를 요구해 422로 거부했습니다. 이제 share network는 `DHSS=True` NFS type에서만 요구합니다. / NFS file storage could not be created: the UI correctly omits a share network for `DHSS=False` NFS types (e.g. CephFS via NFS-Ganesha), but the server required one for every NFS request; it is now required only for `DHSS=True` types.
+- 파일 스토리지 생성에서 share type 정책 오류가 500으로 끝났습니다. 프로토콜 정책 밖의 share type은 422, `share_type`을 생략했는데 기본 share type 정책이 설정되지 않은 경우는 503 `file_storage_share_type_policy_unconfigured`, 정책 저장소 장애는 503 `resource_policy_unavailable`로 응답합니다. / Share type policy failures on file storage create returned 500; they now return 422 (type outside the protocol policy) or 503 (`file_storage_share_type_policy_unconfigured`, `resource_policy_unavailable`).
+
 ## [1.54.5] - 2026-12-16 (UTC)
 
 ### Fixed

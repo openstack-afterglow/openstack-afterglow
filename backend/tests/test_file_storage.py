@@ -87,6 +87,98 @@ async def test_create_file_storage(client, mock_conn):
     assert resp.status_code == 201
 
 
+_CEPHFS_NFS_TYPE = {
+    "id": "type-ganesha",
+    "name": "cephfsnfstype",
+    "extra_specs": {"driver_handles_share_servers": "False", "storage_protocol": "NFS"},
+}
+
+
+@pytest.mark.asyncio
+async def test_create_nfs_share_on_dhss_false_type_needs_no_share_network(client, mock_conn):
+    """A DHSS=False NFS type (CephFS via NFS-Ganesha) is created without a tenant share network."""
+    create = MagicMock(return_value=make_file_storage("share-new"))
+    with (
+        patch("app.api.storage.file_storage.manila.create_file_storage", new=create),
+        patch("app.api.storage.file_storage.manila.list_share_types", return_value=[_CEPHFS_NFS_TYPE]),
+        patch(
+            "app.services.resource_policies.validate_existing_selection",
+            new=AsyncMock(return_value={"id": "type-ganesha", "name": "cephfsnfstype"}),
+        ),
+        patch("app.api.storage.file_storage.manila.get_share_network") as get_share_network,
+    ):
+        resp = await client.post(
+            "/api/v1/file-storage",
+            json={"name": "nfs-share", "size_gb": 1, "share_type": "cephfsnfstype", "share_proto": "NFS"},
+        )
+    assert resp.status_code == 201
+    assert create.call_args.kwargs["share_network_id"] == ""
+    assert create.call_args.kwargs["share_type"] == "cephfsnfstype"
+    get_share_network.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_nfs_share_on_dhss_true_type_still_requires_share_network(client, mock_conn):
+    dhss_type = {"id": "type-nfs", "name": "nfs-tenant", "extra_specs": {"driver_handles_share_servers": "True"}}
+    with (
+        patch("app.api.storage.file_storage.manila.create_file_storage") as create,
+        patch("app.api.storage.file_storage.manila.list_share_types", return_value=[dhss_type]),
+        patch(
+            "app.services.resource_policies.validate_existing_selection",
+            new=AsyncMock(return_value={"id": "type-nfs", "name": "nfs-tenant"}),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/file-storage",
+            json={"name": "nfs-share", "size_gb": 1, "share_type": "nfs-tenant", "share_proto": "NFS"},
+        )
+    assert resp.status_code == 422
+    create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_without_share_type_and_unconfigured_policy_is_503(client, mock_conn):
+    """A missing default share type policy is an operator configuration fault, not a 500."""
+    from app.services.resource_policies import ResourcePolicyValidationError
+
+    with (
+        patch("app.api.storage.file_storage.manila.create_file_storage") as create,
+        patch("app.api.storage.file_storage.manila.list_share_types", return_value=[_CEPHFS_NFS_TYPE]),
+        patch(
+            "app.services.resource_policy_store.resolve_policy_snapshot",
+            new=AsyncMock(
+                side_effect=ResourcePolicyValidationError(
+                    "required resource policies are not configured: manila.nfs_share_type"
+                )
+            ),
+        ),
+    ):
+        resp = await client.post("/api/v1/file-storage", json={"name": "nfs-share", "size_gb": 1, "share_proto": "NFS"})
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "file_storage_share_type_policy_unconfigured"
+    create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_with_share_type_outside_protocol_policy_is_422(client, mock_conn):
+    from app.services.resource_policies import ResourcePolicyValidationError
+
+    with (
+        patch("app.api.storage.file_storage.manila.create_file_storage") as create,
+        patch("app.api.storage.file_storage.manila.list_share_types", return_value=[_CEPHFS_NFS_TYPE]),
+        patch(
+            "app.services.resource_policies.validate_existing_selection",
+            new=AsyncMock(side_effect=ResourcePolicyValidationError("selected resource is unavailable")),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/file-storage",
+            json={"name": "share", "size_gb": 1, "share_type": "cephfsnfstype", "share_proto": "CEPHFS"},
+        )
+    assert resp.status_code == 422
+    create.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_delete_file_storage(client, mock_conn):
     with (
@@ -668,6 +760,12 @@ async def test_create_file_storage_nfs_uses_selected_policy(client, mock_conn):
         patch(
             "app.services.resource_policy_store.resolve_policy_snapshot",
             new=AsyncMock(return_value={"manila.nfs_share_type": {"id": "type-nfs", "name": "nfs-policy"}}),
+        ),
+        patch(
+            "app.api.storage.file_storage.manila.list_share_types",
+            return_value=[
+                {"id": "type-nfs", "name": "nfs-policy", "extra_specs": {"driver_handles_share_servers": "True"}}
+            ],
         ),
         patch("app.api.storage.file_storage.manila.get_share_network", return_value={"id": "network-1"}),
     ):
