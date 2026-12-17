@@ -264,6 +264,8 @@ This state keeps two copies of each credential: the restored provider-row fields
 | Manila | 선택 | 공유 파일시스템 (OverlayFS 기능) |
 | Octavia | 선택 | 로드밸런서 |
 
+Ceph NFS(NFS-Ganesha)로 Manila NFS share를 제공하는 경우, `cmount_path`가 없는 예전 export가 하나라도 있으면 Ceph 20.x에서 NFS share 삭제와 접근 규칙 회수가 실패한다. DMS Lab의 전환 절차는 [Ceph NFS legacy export 전환 런북](ceph-nfs-legacy-export-migration.md)에 있다.
+
 ---
 
 ## Docker 빌드 캐시
