@@ -11,7 +11,9 @@
 - [x] Decision by the owner: A.
 - [x] Implement A with denial tests for every consumer, an AST guard against reading the flag from a principal, and mutation checks (10 caught).
 - [x] Architecture note and changelog.
-- [ ] Release, roll out c1, c2, c3, and compare `ms_auth` with the 1.55.x baseline (p50 about 0.75 s warm, `default` domain chain about 0.36 s of it); then archive.
+- [x] Release 1.55.4 (tag `1.55.4` -> `146ec1cb7`; api `sha256:b83cef89...`, frontend `sha256:d5fbc1be...`, worker `sha256:3c30e8d7...`; `latest` equal, revision label `146ec1cb7`, Helm 1.55.4) and roll out c1, c2, c3 one at a time (2026-12-18 07:56-08:04Z, recovery point `/etc/kolla/afterglow-release-backups/1.55.4-20261218T074904Z`): each controller healthy, digest equal, restarts 0, 0 ERROR/CRITICAL/Traceback since start, no HAProxy afterglow server down, public health 5/5 200; only the nine Afterglow containers changed. The first reconfigure stopped in Kolla fact gathering with `changed=0` because `dms-compute5`, `dms-compute6`, `dms-compute7` and `palimpsest-hub-build-worker-034` had no route; the retry passed `kolla_ansible_delegate_facts_hosts` without those four (recovery point `extra-vars.json`).
+- [ ] Compare production `ms_auth` with the baseline (p50 about 0.75 s on 1.44.4-1.48.0). Not yet possible: in the first minutes after the rollout there were 57 authenticated requests, mostly admin routes (p50 738-890 ms, which carry the admin chain) and five member requests (`activity/interactions` p50 666 ms, `usage-schedules` 1,084 ms, `unread-count` 3,635 ms on two requests), too few and too noisy to compare, and the 1.55.3 container logs are gone with the old containers. Container measurement before the rollout: `domain_context` for a `default` domain user 357 -> 64 ms without the manager proof. Re-read `ms_auth` for member routes on daytime traffic, then archive this change.
+
 
 ## Production result (1.44.3 baseline vs the first 20 minutes of 1.44.4)
 

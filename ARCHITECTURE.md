@@ -2539,8 +2539,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "4a648534693da0ba820371f009fc68609e59b27d85accde3d6b02e03d5af3739",
-  "reviewed_at": "2026-12-18T07:30:05Z",
-  "summary": "Release 1.55.4: prove the domain manager only where a route needs it"
+  "reviewed_at": "2026-12-18T08:07:19Z",
+  "summary": "Record the 1.55.4 rollout in shorten-auth-read-chain"
 }
 ```
 <!-- architecture-review:end -->
