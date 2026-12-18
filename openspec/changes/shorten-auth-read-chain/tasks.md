@@ -7,7 +7,8 @@
 - [x] Architecture note and changelog.
 - [x] Release 1.44.4 (tag `1.44.4` -> `1af9e7110`; api `sha256:5439ec74...`, frontend `sha256:8455c4fa...`, worker `sha256:9f41412a...`) together with the Palimpsest image-job delete change already on `dev`, and roll out c1, c2, c3 one at a time, each verified. Recovery point `/etc/kolla/afterglow-release-backups/1.44.4-20261213T172027Z`.
 - [x] Compare production `ms_auth` before and after, and read `ms_native_wait` against `ms_native_exec` (see below).
-- [ ] Decide on computing `is_domain_manager` only where needed (security policy; see proposal).
+- [x] Design options for computing `is_domain_manager` only where needed written up in the proposal (A lazy principal field, B short per-domain cache, C leave).
+- [ ] Decision by the security owner: A, B (with an explicit revocation window) or C; implement only after it.
 
 ## Production result (1.44.3 baseline vs the first 20 minutes of 1.44.4)
 

@@ -2538,8 +2538,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "359143af8e3d471e04ef7879949765dec9ca1e8cec17499ef4f754152ddac4a2",
-  "reviewed_at": "2026-12-18T04:42:15Z",
-  "summary": "Archive fix-host-health-event-loop-stall with the post-rollout traffic events evidence"
+  "reviewed_at": "2026-12-18T04:43:02Z",
+  "summary": "Design options for lazy is_domain_manager in the auth read chain proposal"
 }
 ```
 <!-- architecture-review:end -->
