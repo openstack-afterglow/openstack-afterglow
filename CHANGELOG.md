@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- API 워커가 시작할 때 Keystone 디렉터리를 한 번 읽어 두어, 배포 직후 각 워커의 첫 요청(첫 composer 옵션 등)이 겪던 약 0.9초의 콜드 스타트를 없앱니다(콜드 871~1,032 ms → 미리 읽은 뒤 95~169 ms). 읽기 전용이고 결과를 저장하지 않으며, 준비 상태를 기다리게 하거나 실패하면 시작을 막지 않습니다.
+
+### Changed (English)
+
+- API workers now read the Keystone directory once at start, removing the cold start of about 0.9 s that the first request on each worker after a deploy (the first composer options, for one) paid (cold 871-1,032 ms, 95-169 ms after the warm-up). The read is read-only, nothing is stored, and it neither delays readiness nor blocks startup when it fails.
+
 ## [1.55.4] - 2026-12-18 (UTC)
 
 ### Fixed

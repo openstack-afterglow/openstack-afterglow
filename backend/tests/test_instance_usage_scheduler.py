@@ -16,6 +16,7 @@ from openstack.exceptions import ResourceNotFound
 from app.models.instance_usage import UsageScheduleRequest
 from app.services import instance_usage as usage
 from app.services import instance_usage_scheduler as scheduler
+from app.services import managed_flavors
 from app.services.work_dispatcher import DispatcherUnavailable
 
 NOW = datetime(2026, 10, 29, tzinfo=UTC)
@@ -915,6 +916,11 @@ async def test_startup_opt_in_controls_real_native_census_and_expiry(monkeypatch
         ),
     )
     monkeypatch.setattr(main, "_background_tasks", set())
+
+    async def hung_directory():
+        await asyncio.Event().wait()  # a warm-up that never finishes must not hold startup
+
+    monkeypatch.setattr(managed_flavors, "_pool_projects", hung_directory)
     monkeypatch.setattr(auto_backup, "scheduler_loop", unrelated)
     monkeypatch.setattr(auto_snapshot, "scheduler_loop", unrelated)
     monkeypatch.setattr(infrastructure_fabric, "monitoring_loop", unrelated)
@@ -926,9 +932,10 @@ async def test_startup_opt_in_controls_real_native_census_and_expiry(monkeypatch
     monkeypatch.setattr(instance_usage_cleanup, "reconcile_managed_deletes", cleanup)
 
     try:
-        await main.start_background_workers()
+        await asyncio.wait_for(main.start_background_workers(), 5)
         await asyncio.wait_for(unrelated_started.wait(), 2)
         names = {task.get_name() for task in main._background_tasks}
+        assert "native-directory-warmup" in names
         assert ("instance-usage-dispatch" in names) is enabled
         if enabled:
             await asyncio.wait_for(action_seen.wait(), 3)

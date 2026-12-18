@@ -1445,6 +1445,31 @@ async def _deferred_load_gpu_catalog() -> None:
     _logger.warning("GPU 장치 카탈로그 DB 로드 최종 실패 — 내장/config 카탈로그로 동작")
 
 
+_DIRECTORY_WARMUP_TIMEOUT = 30.0
+
+
+async def _warm_native_directory() -> None:
+    """Make the worker's first Keystone use cold-free: one directory read, result and errors discarded.
+
+    The first read in a new process costs about 0.9 s (lazy admin client, service token, TLS connections for
+    the fan-out) against about 0.1 s afterwards, and it lands on the first composer or authentication
+    request. This is the same read-only directory read the composer makes with the service credential;
+    nothing is kept (its memo dies with its operation), so no authority outlives it. It runs as a background
+    task: readiness never waits for it, and a failure or timeout only costs the warm-up.
+    """
+    import time
+
+    from app.services import managed_flavors
+
+    started = time.perf_counter()
+    try:
+        await asyncio.wait_for(managed_flavors._pool_projects(), _DIRECTORY_WARMUP_TIMEOUT)
+    except Exception:
+        _logger.warning("Native directory warm-up skipped")
+        return
+    _logger.info("Native directory warmed", extra={"warmup_ms": round((time.perf_counter() - started) * 1000)})
+
+
 _background_tasks: set[asyncio.Task[None]] = set()
 _notification_collector = None
 
@@ -1474,6 +1499,7 @@ async def start_background_workers():
     from app.services.backup_account_reconciler import scheduler_loop as backup_account_reconciliation_loop
 
     _start_background(backup_account_reconciliation_loop(), name="backup-system-account-reconciliation")
+    _start_background(_warm_native_directory(), name="native-directory-warmup")
 
     # DB 초기화 (database.url 설정 시)
     from app.database import init_db
