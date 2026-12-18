@@ -1082,7 +1082,7 @@ def api(env, wire, monkeypatch):
         # Dashboard transport is outside this session consumer's boundary.
         assert (token, project_id) == ("scoped-fed", personal["id"])
 
-    def validate_native(token, project_id="", *, operation=None):
+    def validate_native(token, project_id="", *, operation=None, prove_manager=True):
         native_validations.append((token, project_id))
         assert token == "unscoped-fed" and project_id in ("", personal["id"])
         return {

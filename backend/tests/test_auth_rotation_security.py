@@ -57,7 +57,7 @@ async def security_client(monkeypatch, auth_directory):
     conn = MagicMock()
     conn.identity.get_user.return_value.default_project_id = ""
 
-    def validate(_token, project_id="", *, operation=None):
+    def validate(_token, project_id="", *, operation=None, prove_manager=True):
         project = auth_directory.projects.get(project_id)
         domain = auth_directory.domains[project["domain_id"] if project else "default"]
         return dict(
@@ -383,7 +383,7 @@ async def test_session_revoked_during_keystone_validation_is_not_rotated(securit
     started = threading.Event()
     release = threading.Event()
 
-    def validation(_token, project_id="", *, operation=None):
+    def validation(_token, project_id="", *, operation=None, prove_manager=True):
         started.set()
         assert release.wait(timeout=5)
         return dict(

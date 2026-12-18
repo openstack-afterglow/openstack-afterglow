@@ -8,7 +8,10 @@
 - [x] Release 1.44.4 (tag `1.44.4` -> `1af9e7110`; api `sha256:5439ec74...`, frontend `sha256:8455c4fa...`, worker `sha256:9f41412a...`) together with the Palimpsest image-job delete change already on `dev`, and roll out c1, c2, c3 one at a time, each verified. Recovery point `/etc/kolla/afterglow-release-backups/1.44.4-20261213T172027Z`.
 - [x] Compare production `ms_auth` before and after, and read `ms_native_wait` against `ms_native_exec` (see below).
 - [x] Design options for computing `is_domain_manager` only where needed written up in the proposal (A lazy principal field, B short per-domain cache, C leave).
-- [ ] Decision by the security owner: A, B (with an explicit revocation window) or C; implement only after it.
+- [x] Decision by the owner: A.
+- [x] Implement A with denial tests for every consumer, an AST guard against reading the flag from a principal, and mutation checks (10 caught).
+- [x] Architecture note and changelog.
+- [ ] Release, roll out c1, c2, c3, and compare `ms_auth` with the 1.55.x baseline (p50 about 0.75 s warm, `default` domain chain about 0.36 s of it); then archive.
 
 ## Production result (1.44.3 baseline vs the first 20 minutes of 1.44.4)
 

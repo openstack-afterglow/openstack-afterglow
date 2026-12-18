@@ -14,6 +14,7 @@ import json
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
@@ -860,6 +861,8 @@ async def test_auth_me_succeeds_after_external_custom_role_outdates_cached_catal
         "identity_domain_name": "Default",
     }
     app.dependency_overrides[get_token_info] = lambda: token
+    # The manager proof needs Keystone reads this fake does not model; the test is about role visibility.
+    monkeypatch.setattr("app.api.identity.auth.principal_is_domain_manager", AsyncMock(return_value=False))
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get("/api/v1/auth/me")

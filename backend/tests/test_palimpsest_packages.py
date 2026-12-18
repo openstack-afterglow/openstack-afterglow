@@ -159,7 +159,7 @@ async def package_client(monkeypatch):
 
     issued = {}
 
-    def validate_native(token, project_id="", *, operation=None):
+    def validate_native(token, project_id="", *, operation=None, prove_manager=True):
         from keystoneauth1.exceptions.http import Unauthorized
 
         user_id = state.assignment_user_id if token == "original-subject" else issued.get(token)

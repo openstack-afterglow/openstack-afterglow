@@ -36,7 +36,7 @@ from app.models.gpu_reservations import (
     UpdateResidentReservationRequest,
     normalize_ssh_public_key,
 )
-from app.services import gpu_access, gpu_keys, gpu_resident, gpu_resident_ssh
+from app.services import domain_scope, gpu_access, gpu_keys, gpu_resident, gpu_resident_ssh
 from app.services import gpu_reservations as base
 
 DOMAIN = "domain-1"
@@ -77,6 +77,12 @@ async def store(tmp_path, monkeypatch):
     monkeypatch.setattr(base, "_verify_project_writer", AsyncMock(return_value={"roles": ["member"]}))
     monkeypatch.setattr(base, "_verify_project_domain", AsyncMock())
     monkeypatch.setattr(gpu_resident_ssh.k3s_crypto, "_get_key", lambda: bytes(32))
+    # The manager proof is Keystone's (tests/test_principal_domain_manager.py); these tests choose its answer.
+    monkeypatch.setattr(
+        domain_scope,
+        "principal_is_domain_manager",
+        AsyncMock(side_effect=lambda principal, **_: principal["is_domain_manager"]),
+    )
 
     async def passthrough(fn, *args, **kwargs):
         return fn(*args, **kwargs)

@@ -172,7 +172,9 @@ async def _resident_connection(row: GpuResidentInstance):
 async def get_settings(token_info: dict) -> dict[str, Any]:
     project_id, domain_id, _ = _scope(token_info)
     await base._verify_project_domain(project_id, domain_id)
-    manager = token_info.get("is_domain_manager") is True
+    from app.services.domain_scope import principal_is_domain_manager
+
+    manager = await principal_is_domain_manager(token_info)
     async with base._storage() as session:
         mode = await base.domain_mode(session, domain_id)
         rows = (

@@ -71,19 +71,19 @@ def _quiet(fn, *args, **kwargs):
     return run
 
 
-def warm_authority(operation, user_id, domain_id) -> None:
+def warm_authority(operation, user_id, domain_id, *, manager: bool = False) -> None:
     if not all(isinstance(value, str) and value for value in (user_id, domain_id)):
         return
     if not _slots.acquire(blocking=False):
         return
     try:
         with request_phases.phase("auth_warm"):
-            _warm(operation, user_id, domain_id)
+            _warm(operation, user_id, domain_id, manager)
     finally:
         _slots.release()
 
 
-def _warm(operation, user_id, domain_id) -> None:
+def _warm(operation, user_id, domain_id, manager) -> None:
     # Bind the lazy admin client before fan-out so every thread shares one client and session.
     ks = operation.ks
     reads = operation.reads
@@ -105,13 +105,18 @@ def _warm(operation, user_id, domain_id) -> None:
     if default is None:
         return
     default_id = default["id"]
+    # The user's effective assignments, which the ordered domain membership check reads.
+    membership = _quiet(domain_projects.assert_membership, user_id, domain_id, operation=operation)
+    if not manager:
+        membership()
+        return
+    # The manager proof (only for a caller that asks for it, see domain_scope.principal_is_domain_manager):
+    # the Default project's assignments, the raw graph and the domain's managed group.
     run_parallel(
         _quiet(domain_projects._effective, ks, default_id, catalog, reads=reads),
         _quiet(domain_projects._exact, ks.projects, default_id, reads=reads),
         _quiet(domain_projects._raw, ks, catalog, reads=reads),
-        # The user's effective assignments, which the ordered domain membership check reads.
-        _quiet(domain_projects.assert_membership, user_id, domain_id, operation=operation),
-        # Queued behind the first finisher; the domain's managed group, read when the manager proof starts.
+        membership,
         _quiet(domain_projects._projection, domain_id, ks, reads=reads),
         max_workers=_FANOUT,
     )

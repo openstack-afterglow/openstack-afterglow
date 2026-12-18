@@ -61,10 +61,16 @@ def _validate_cache_key(token_hash: str, project_id: str) -> str:
 
 
 async def _cached_validate(token: str, project_id: str, *, operation=None) -> dict:
-    """Read current native proof/roles; never reuse a revoked scoped credential."""
+    """Read current native proof/roles; never reuse a revoked scoped credential.
+
+    This is the per-request authentication: it does not prove ``is_domain_manager`` (most of its reads, and
+    almost no route needs it); ``principal_is_domain_manager`` proves it for those that do.
+    """
     if operation is not None:
-        return await operation.run(keystone.validate_session, token, project_id=project_id, operation=operation)
-    return await asyncio.to_thread(keystone.validate_session, token, project_id=project_id)
+        return await operation.run(
+            keystone.validate_session, token, project_id=project_id, operation=operation, prove_manager=False
+        )
+    return await asyncio.to_thread(keystone.validate_session, token, project_id=project_id, prove_manager=False)
 
 
 async def invalidate_token_cache(token: str, project_id: str | None) -> None:
@@ -132,7 +138,7 @@ async def get_native_operation(request: Request):
     # mutation handlers retain their separate fresh guard operations.
     path = request.url.path
     share = (
-        (request.method == "GET" and path == "/api/v1/projects/capabilities")
+        (request.method == "GET" and path in ("/api/v1/projects/capabilities", "/api/v1/auth/me"))
         or path == "/api/v1/chat"
         or path.startswith("/api/v1/chat/")
     )
@@ -355,7 +361,9 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
     from app.services.domain_scope import assert_domain_resource, assert_project_domain, domain_context
 
     # Authority observations belong only to this authentication operation.
-    context = await operation.run(domain_context, payload["sub"], domain_id, operation=operation)
+    context = await operation.run(
+        domain_context, payload["sub"], domain_id, operation=operation, prove_manager=False
+    )
     assert_domain_resource(identity_domain_id, context.get("identity_domain_id"))
     # ── 세션 타임아웃 검증 (JWT 경로) ─────────────────────────────────────────
     # 최초 로그인 시작시간은 회전/프로젝트 전환 뒤에도 동일하다.

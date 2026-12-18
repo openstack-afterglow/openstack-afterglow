@@ -12,6 +12,14 @@
 - GitLab 등 조직 SSO 로그인이 가끔 `/auth/callback`에서 '로그인 화면으로 돌아가기'만 보이고 멈췄습니다. 코드 교환이 진행되는 몇 초 사이에 이 브라우저의 이전 세션이 복구되거나 다른 탭의 세션(다른 탭에서 동시에 끝난 로그인 포함)이 전달되면, 콜백 화면이 방금 발급된 세션을 버리고 로그아웃까지 호출해 refresh cookie를 지웠기 때문입니다. 이제 콜백 화면에서는 이전 세션 복구를 시작하지 않고, 교환 중 도착한 세션은 새 로그인으로 대체합니다. 명시 로그아웃이나 다른 곳에서 세션이 지워진 경우에만 교환 결과를 폐기합니다. / Organization SSO sign-in sometimes stopped at `/auth/callback` showing only "Back to sign-in": a session restored or adopted from another tab during the multi-second code exchange made the page discard the issued session and log it out, clearing the refresh cookie. The callback no longer restores the previous session, and a session arriving mid-exchange is superseded by the new login; only logout or a session cleared elsewhere discards it.
 - 정지(`SHUTOFF`)·보관(`SHELVED_OFFLOADED`) 상태 VM이 Prometheus 수집 대상에 계속 올라 항상 실패(down)로 보였습니다. Afterglow 서비스 디스커버리(`GET /api/v1/sd/prometheus/targets`)는 이제 Nova 상태가 `ACTIVE`인 VM만 내보냅니다. 그 VM의 GPU 설치기 등록은 Nova에 남아 있는 동안 유지되어, 다시 켜면 바로 수집됩니다. / Shut-off and shelved VMs stayed in Prometheus discovery and always showed as down. Afterglow discovery now lists only Nova `ACTIVE` servers; their GPU installer registration is kept while Nova still lists them, so scraping resumes once they are active again.
 
+### Changed
+
+- 요청마다 수행하던 도메인 매니저 증명을 매니저 값이 필요한 곳(`/auth/me`, GPU 상주 설정)으로 옮겼습니다. 이 증명은 인증 Keystone 읽기의 큰 몫인데 대부분의 화면·API는 값을 쓰지 않았습니다(운영 컨테이너에서 `default` 도메인의 도메인 컨텍스트 357 → 64 ms). 요청 principal에는 `is_domain_manager`가 아예 없고(`False`가 아닙니다), 값이 필요한 곳이 그때의 검증된 사용자·도메인으로 같은 증명을 하므로 인증 뒤에 매니저 권한이 회수되면 그 자리에서 반영되고, 증명이 실패하면 일반 멤버가 아니라 오류가 됩니다. 매니저 증명 불일치는 이제 그 도메인의 모든 API가 아니라 매니저 값을 쓰는 API만 막습니다. API 응답과 DB는 변하지 않습니다.
+
+### Changed (English)
+
+- The per-request domain manager proof moved to the places that need the value (`/auth/me`, GPU resident settings). The proof is a large part of an authentication's Keystone reads and most screens and APIs never use the value (in a production container the `default` domain's domain context went 357 -> 64 ms). The request principal no longer has `is_domain_manager` at all (not `False`); the consumer proves it for its verified user and domain at that moment, so a manager revoked after authentication is seen there, and a failed proof is an error, never a plain member. A manager-proof mismatch now blocks only the APIs that use the manager value, not every API of that domain. API responses and the database are unchanged.
+
 ## [1.55.3] - 2026-12-18 (UTC)
 
 ### Fixed

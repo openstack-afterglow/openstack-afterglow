@@ -229,12 +229,20 @@ def role_eligible(role: dict, domain_id: str | None) -> bool:
     return role.get("domain_id") is None or bool(domain_id and role.get("domain_id") == domain_id)
 
 
-def domain_context(user_id: str, domain_id: str, *, operation=None) -> dict:
+def domain_context(user_id: str, domain_id: str, *, operation=None, prove_manager: bool = True) -> dict:
+    """The user's authority over one domain.
+
+    ``is_domain_manager`` is always present unless the caller passes ``prove_manager=False``; then the key is
+    absent (never ``False``), so a consumer that forgot to ask for it fails with a ``KeyError`` instead of
+    treating an unproven manager as a plain member. Only the per-request authentication does that, because
+    the manager proof is most of its cost and almost no route needs it: those that do call
+    ``principal_is_domain_manager``.
+    """
     from app.services.native_operation import NativeOperation
 
     if operation is None:
         with NativeOperation() as operation:
-            return domain_context(user_id, domain_id, operation=operation)
+            return domain_context(user_id, domain_id, operation=operation, prove_manager=prove_manager)
     domain = resolve_domain(domain_id, operation=operation)
     # Context arguments must be canonical IDs, not an alias accepted by resolve.
     assert_domain_resource(domain_id, domain["id"])
@@ -255,14 +263,39 @@ def domain_context(user_id: str, domain_id: str, *, operation=None) -> dict:
     except HTTPException as exc:
         if exc.status_code != 403 or not has_scope_authority(user_id, operation=operation):
             raise
-    return {
+    result = {
         "identity_domain_id": identity_domain["id"],
         "identity_domain_name": identity_domain["name"],
         "domain_id": domain["id"],
         "domain_name": domain["name"],
         "domain_kind": domain.get("kind", "legacy"),
-        "is_domain_manager": domain_projects.has_manager(user_id, domain["id"], **context),
     }
+    if prove_manager:
+        result["is_domain_manager"] = domain_projects.has_manager(user_id, domain["id"], **context)
+    return result
+
+
+async def principal_is_domain_manager(principal: dict, *, operation=None) -> bool:
+    """Whether the authenticated principal is a manager of its working domain, proven now.
+
+    The per-request principal does not carry the answer (see ``domain_context``). This is the same proof
+    the authentication used to make for every request, on the same verified user and working domain, made
+    only by the routes that need it; a failure surfaces here exactly as it did there. A caller inside a
+    request passes the request's own authentication operation so the reads it already made are reused.
+    """
+    from app.services import authority_warm
+    from app.services.native_operation import NativeOperation
+
+    user_id, domain_id = principal.get("user_id"), principal.get("domain_id")
+    if not (isinstance(user_id, str) and user_id and isinstance(domain_id, str) and domain_id):
+        raise HTTPException(403, "An authoritative domain is required")
+    if operation is None:
+        async with NativeOperation() as operation:
+            return await principal_is_domain_manager(principal, operation=operation)
+    if authority_warm.enabled():
+        await operation.run(authority_warm.warm_authority, operation, user_id, domain_id, manager=True)
+    context = await operation.run(domain_context, user_id, domain_id, operation=operation)
+    return context["is_domain_manager"] is True
 
 
 def assert_token_context(

@@ -375,7 +375,7 @@ def get_identity_user(user_id: str, *, operation=None) -> dict:
     }
 
 
-def _access_info(access, *, operation=None) -> dict:
+def _access_info(access, *, operation=None, prove_manager: bool = True) -> dict:
     from app.services.domain_scope import assert_domain_resource, domain_context, resolve_domain
 
     with authentication_step("native_identity_subject"):
@@ -393,10 +393,11 @@ def _access_info(access, *, operation=None) -> dict:
                 "domain_id": home["id"],
                 "domain_name": home["name"],
                 "domain_kind": "account",
-                "is_domain_manager": False,
             }
+            if prove_manager:
+                context["is_domain_manager"] = False
         else:
-            context = domain_context(access.user_id, working_domain, operation=operation)
+            context = domain_context(access.user_id, working_domain, operation=operation, prove_manager=prove_manager)
     if project_id:
         from app.services.domain_projects import assert_project_membership
 
@@ -505,15 +506,17 @@ def authenticate(
     return data
 
 
-def validate_token(token: str, project_id: str = "", *, operation=None) -> dict:
+def validate_token(token: str, project_id: str = "", *, operation=None, prove_manager: bool = True) -> dict:
     """
     토큰 유효성 검증. 유효하면 토큰 정보 반환, 아니면 예외 발생.
+
+    ``prove_manager=False`` leaves ``is_domain_manager`` out of the result (see ``domain_scope.domain_context``).
     """
     from app.services.native_operation import NativeOperation
 
     if operation is None:
         with NativeOperation() as operation:
-            return validate_token(token, project_id, operation=operation)
+            return validate_token(token, project_id, operation=operation, prove_manager=prove_manager)
     settings = get_settings()
 
     kwargs = {"auth_url": settings.os_auth_url, "token": token}
@@ -537,7 +540,7 @@ def validate_token(token: str, project_id: str = "", *, operation=None) -> dict:
         raise
 
     operation.subjects[access.auth_token] = (access, sess)
-    return _access_info(access, operation=operation)
+    return _access_info(access, operation=operation, prove_manager=prove_manager)
 
 
 class ProjectAccessDenied(HTTPException):
@@ -547,7 +550,7 @@ class ProjectAccessDenied(HTTPException):
         super().__init__(403, "Native project access was rejected")
 
 
-def validate_session(token: str, project_id: str = "", *, operation=None) -> dict:
+def validate_session(token: str, project_id: str = "", *, operation=None, prove_manager: bool = True) -> dict:
     """Verify/renew caller-owned login proof before deriving any project token.
 
     A scoped legacy credential is converted before its project authority can be
@@ -558,12 +561,12 @@ def validate_session(token: str, project_id: str = "", *, operation=None) -> dic
 
     if operation is None:
         with NativeOperation() as operation:
-            return validate_session(token, project_id, operation=operation)
+            return validate_session(token, project_id, operation=operation, prove_manager=prove_manager)
     subject = operation.subjects.get(token)
     root = (
-        _access_info(subject[0], operation=operation)
+        _access_info(subject[0], operation=operation, prove_manager=prove_manager)
         if subject is not None and not subject[0].project_id and not getattr(subject[0], "scoped", False)
-        else validate_token(token, operation=operation)
+        else validate_token(token, operation=operation, prove_manager=prove_manager)
     )
     root_subject = operation.subjects.get(root.get("token"))
     if root_subject is not None and getattr(root_subject[0], "scoped", False):
@@ -581,12 +584,12 @@ def validate_session(token: str, project_id: str = "", *, operation=None) -> dic
             raise ProjectAccessDenied() from exc
         raise
     try:
-        scoped = validate_token(root["token"], project_id, operation=operation)
+        scoped = validate_token(root["token"], project_id, operation=operation, prove_manager=prove_manager)
     except Unauthorized as exc:
         # A concurrent user/native-login revocation must not be downgraded to
         # project denial merely because it reached the scoped exchange first.
         operation.invalidate()
-        fresh = validate_session(root["token"], operation=operation)
+        fresh = validate_session(root["token"], operation=operation, prove_manager=prove_manager)
         if fresh["user_id"] != root["user_id"] or fresh["identity_domain_id"] != root["identity_domain_id"]:
             raise HTTPException(403, "Native login identity changed") from exc
         raise ProjectAccessDenied() from exc

@@ -1139,10 +1139,10 @@ async def test_domain_switch_outage_preserves_original_session(domain_client, mo
     if failure == "native":
         validate = keystone.validate_token
 
-        def unavailable(token, project_id="", *, operation=None):
+        def unavailable(token, project_id="", *, operation=None, prove_manager=True):
             if project_id == "foreign":
                 raise ConnectionError("synthetic target authority outage")
-            return validate(token, project_id, operation=operation)
+            return validate(token, project_id, operation=operation, prove_manager=prove_manager)
 
         monkeypatch.setattr(keystone, "validate_token", unavailable)
     else:
@@ -1276,8 +1276,8 @@ async def test_rotation_publication_rechecks_native_authority(domain_client, mon
     enforce_policy = auth._enforce_session_policy
     target = "own" if path.endswith("refresh") else "second"
 
-    def disabled_after_exchange(token, project_id="", *, operation=None):
-        result = validate(token, project_id, operation=operation)
+    def disabled_after_exchange(token, project_id="", *, operation=None, prove_manager=True):
+        result = validate(token, project_id, operation=operation, prove_manager=prove_manager)
         if project_id == target:
             state.projects[target] = {**state.projects[target], "enabled": False}
         return result
@@ -2242,7 +2242,9 @@ async def test_me_metadata_handoff_never_applies_to_a_changed_principal(domain_c
     principal[changed] = not principal[changed] if changed == "is_system_admin" else "different"
     fresh = AsyncMock(return_value={"available_domains": [], "can_create_domain": False})
     monkeypatch.setattr(auth, "_domain_metadata", fresh)
-    current = await auth.me(principal)
+    # The principal above was edited on purpose; its manager proof is not what this test is about.
+    monkeypatch.setattr(auth, "principal_is_domain_manager", AsyncMock(return_value=False))
+    current = await auth.me(boundary_request("/api/v1/auth/me"), principal)
     assert current.available_domains == [] and current.can_create_domain is False
     assert current.user_id == principal["user_id"]
     assert current.identity_domain_id == principal["identity_domain_id"]
@@ -2261,9 +2263,9 @@ async def test_session_policy_changes_during_native_exchange_are_denied(domain_c
     policy = domain_auth.get_policy
     tightened = False
 
-    def exchange(token, project_id="", *, operation=None):
+    def exchange(token, project_id="", *, operation=None, prove_manager=True):
         nonlocal tightened
-        result = validate(token, project_id, operation=operation)
+        result = validate(token, project_id, operation=operation, prove_manager=prove_manager)
         if project_id == original["project_id"]:
             tightened = True
         return result
@@ -2323,9 +2325,9 @@ async def test_provider_revocation_during_native_exchange_is_denied(
 
         monkeypatch.setattr(organization_provisioning, "require_current", current_organization)
 
-    def exchange(token, project_id="", *, operation=None):
+    def exchange(token, project_id="", *, operation=None, prove_manager=True):
         nonlocal organization_revoked
-        result = validate(token, project_id, operation=operation)
+        result = validate(token, project_id, operation=operation, prove_manager=prove_manager)
         if project_id == original["project_id"]:
             if change == "provider":
                 env.provider.enabled = False
@@ -2361,7 +2363,7 @@ async def test_me_never_trusts_a_plain_metadata_dto(domain_client, monkeypatch):
     }
     fresh = AsyncMock(return_value={"available_domains": [], "can_create_domain": False})
     monkeypatch.setattr(auth, "_domain_metadata", fresh)
-    current = await auth.me(principal)
+    current = await auth.me(boundary_request("/api/v1/auth/me"), principal)
     assert current.available_domains == [] and current.can_create_domain is False
 
 

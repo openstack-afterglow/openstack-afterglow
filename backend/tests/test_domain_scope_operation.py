@@ -233,7 +233,7 @@ async def test_fresh_administrator_guard_reuses_only_its_reads_and_observes_next
         "is_system_admin": True,
     }
 
-    def validated(token, project_id="", *, operation=None):
+    def validated(token, project_id="", *, operation=None, prove_manager=True):
         assert token == "native-creator"
         return {**principal, "project_id": project_id, "domain_id": "tenant-a", "roles": ["member"]}
 

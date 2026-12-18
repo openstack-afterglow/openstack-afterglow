@@ -16,8 +16,8 @@ from tests.test_domain_projects import grant, row
 
 
 def ordered_authority(operation):
-    """What the ordered authentication reads for one request, in its own order."""
-    context = domain_scope.domain_context("creator", "tenant-a", operation=operation)
+    """What the ordered per-request authentication reads, in its own order (it does not prove the manager)."""
+    context = domain_scope.domain_context("creator", "tenant-a", operation=operation, prove_manager=False)
     return context, keystone._is_system_admin("creator", operation=operation)
 
 
@@ -59,6 +59,7 @@ def group_managed_default(native):
 
 
 def ordered_member(operation):
+    """What the manager proof (``principal_is_domain_manager``) reads: the full domain context."""
     context = domain_scope.domain_context("ordinary", "tenant-a", operation=operation)
     return context, keystone._is_system_admin("ordinary", operation=operation)
 
@@ -71,7 +72,7 @@ def test_warm_also_reads_the_groups_and_manager_users_behind_the_default_project
     native.read_calls.clear()
 
     with NativeOperation() as operation:
-        authority_warm.warm_authority(operation, "ordinary", "tenant-a")
+        authority_warm.warm_authority(operation, "ordinary", "tenant-a", manager=True)
         warmed_reads = Counter(native.read_calls)
         native.read_calls.clear()
         result = ordered_member(operation)
@@ -106,7 +107,7 @@ def test_the_group_read_and_the_manager_user_reads_overlap(native, monkeypatch):
     monkeypatch.setattr(native.users, "get", timed("user", native.users.get))
 
     with NativeOperation() as operation:
-        authority_warm.warm_authority(operation, "ordinary", "tenant-a")
+        authority_warm.warm_authority(operation, "ordinary", "tenant-a", manager=True)
 
     # The manager users are read only by the manager proof's own stage: that read starts while the group
     # is still being read instead of after it.

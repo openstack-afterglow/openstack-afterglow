@@ -19,6 +19,7 @@ from app.api.deps import (
     get_token_info,
     has_project_write_permission,
     invalidate_token_cache,
+    request_native_operation,
 )
 from app.config import get_settings
 from app.models.auth import DomainInfo, LoginRequest, ProjectInfo, TokenResponse, UserInfo, WorkspaceInfo
@@ -46,6 +47,7 @@ from app.services.domain_scope import (
     assert_project_domain,
     assert_token_context,
     domain_context,
+    principal_is_domain_manager,
     resolve_domain,
 )
 from app.services.identity_roles import _field, _to_completion, visible_role_names
@@ -680,7 +682,7 @@ async def _login(request: Request, req: LoginRequest, background_tasks: Backgrou
 
 
 @router.get("/me", response_model=UserInfo)
-async def me(token_info: dict = Depends(get_token_info)):
+async def me(request: Request, token_info: dict = Depends(get_token_info)):
     observed = token_info.get("_authenticated_domain_metadata")
     if isinstance(observed, _AuthenticatedDomainMetadata) and observed.owner == _domain_metadata_owner(token_info):
         metadata = observed.metadata
@@ -699,7 +701,9 @@ async def me(token_info: dict = Depends(get_token_info)):
         auth_method=token_info.get("auth_method", "password"),
         domain_id=token_info["domain_id"],
         domain_name=token_info["domain_name"],
-        is_domain_manager=token_info.get("is_domain_manager", False),
+        is_domain_manager=await principal_is_domain_manager(
+            token_info, operation=request_native_operation(request, token_info)
+        ),
         identity_domain_id=token_info["identity_domain_id"],
         identity_domain_name=token_info["identity_domain_name"],
         **metadata,

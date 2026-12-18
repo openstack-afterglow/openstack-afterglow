@@ -36,3 +36,11 @@ Consumers of the value (31 references in `backend/app`): `api/deps.py:790` (mana
 Recommendation: A, with the accessor raising when the value was never resolved, one denial test per consumer, and a mutation test that removes the resolution at each consumer. B only with an explicit revocation window from the security owner.
 
 Also seen in the 1.55.3 containers (create composer-options, first evaluation in a fresh process): `ms_directory` is 531-618 ms cold against 100-160 ms warm, so the first composer request of every worker pays about 0.4 s of directory reads; a worker-start warm-up of the directory snapshot is a separate, security-neutral option not yet designed.
+
+## Decision and implementation (option A)
+
+Option A was chosen by the owner. `domain_context(..., prove_manager=False)` skips the manager proof and leaves `is_domain_manager` out of the result; the per-request authentication (`deps._resolve_jwt_session`, `_cached_validate`, `keystone.validate_session`/`validate_token`/`_access_info`) passes it, every other caller keeps the default. The principal has no `is_domain_manager`; `/auth/me` and `gpu_resident.get_settings` call `domain_scope.principal_is_domain_manager(principal)`, which makes the same proof for the verified user and working domain at that moment. `authority_warm.warm_authority(..., manager=True)` warms the manager reads only for that consumer path. `/auth/me` shares the authentication operation like `/projects/capabilities`.
+
+Measured before implementing (c2 container, idle, `domain_context` with and without the proof, 6 reads of 7): `default` domain 357 -> 64 ms (82% of the call), another domain 365 -> 339 ms (7%) and 510 -> 381 ms (25%). The saving is largest where the domain has many managers and groups.
+
+Security properties held by `tests/test_principal_domain_manager.py`: authentication makes no manager-proof read; the key is absent rather than `False`; a manager revoked after authentication is a member at the consumer; a failed proof is an error, not a plain member; a principal carrying a forged `is_domain_manager` is not believed; an AST scan fails if any code reads the flag from `token_info`/`principal`. Ten mutations of the new code were caught.
