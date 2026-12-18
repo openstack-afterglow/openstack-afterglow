@@ -2541,8 +2541,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "08d7c9eefacdb5c3eb4413b1dfbfa9dedc660b3850ecc2a6fce5e378ef22c6bc",
-  "reviewed_at": "2026-12-18T14:00:40Z",
-  "summary": "Release 1.55.5: version metadata and changelog only on top of host relocation/ERROR recovery and 409 action fix; no schema change."
+  "reviewed_at": "2026-12-18T15:35:50Z",
+  "summary": "Record the worker-start warm-up rollout evidence"
 }
 ```
 <!-- architecture-review:end -->
