@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "Aktiver planlegging",
 	"hypervisors.operations.migrateAll": "Tøm verten",
 	"hypervisors.operations.evacuateAll": "Evakuer alle instanser",
-	"hypervisors.operations.migrateHelp": "Deaktiver planlegging først. Kvalifiserte aktive VM-er direkt migreres; GPU- og avslåtte VM-er kaldmigreres. VM-er hoppes over hvis kompatibel kapasitet på en frisk vert mangler.",
+	"hypervisors.operations.migrateHelp": "Deaktiver planlegging først. Aktive VM-er med et mål som har samme CPU-modell direktemigreres; GPU-VM-er, avslåtte VM-er og VM-er som bare har mål med en annen CPU-modell, kaldmigreres. VM-er hoppes over hvis kompatibel kapasitet på en frisk vert mangler.",
 	"hypervisors.operations.confirmLabel": "Bekreft vertsoperasjon",
 	"hypervisors.operations.disableConfirm": "Stopp planlegging for å hindre at nye instanser plasseres på denne verten. Eksisterende instanser flyttes ikke.",
 	"hypervisors.operations.requiredReason": "Årsak til deaktivering (obligatorisk)",

@@ -159,7 +159,7 @@ describe('admin hypervisor host controls', () => {
 				if (path.startsWith('/api/v1/admin/relocation-progress?')) return progress();
 				throw new Error(`Unexpected GET ${path}`);
 			});
-			api.post.mockResolvedValueOnce({ source_host: 'compute-1', mode: 'migrate', items: [
+			api.post.mockResolvedValueOnce({ source_host: 'compute-1', mode: 'migrate', requested_at: '2026-12-18T00:00:00+00:00', items: [
 				{ id: 'vm-1', name: 'production-vm', action: 'cold-migrate', outcome: 'requested' },
 			] });
 			const section = await openHost();
@@ -169,7 +169,7 @@ describe('admin hypervisor host controls', () => {
 			expect(within(results).queryByText(/크기 조정 확정 필요/)).toBeNull();
 			await vi.advanceTimersByTimeAsync(3_100);
 			expect(await within(results).findByText(/이동됨 · 크기 조정 확정 필요\(compute-9\)/)).toBeTruthy();
-			expect(api.get).toHaveBeenCalledWith('/api/v1/admin/relocation-progress?source_host=compute-1&ids=vm-1', 'admin-token', 'admin-project');
+			expect(api.get).toHaveBeenCalledWith('/api/v1/admin/relocation-progress?source_host=compute-1&since=2026-12-18T00%3A00%3A00%2B00%3A00&ids=vm-1', 'admin-token', 'admin-project');
 			// A terminal phase stops polling.
 			await vi.advanceTimersByTimeAsync(20_000);
 			expect(progress).toHaveBeenCalledOnce();

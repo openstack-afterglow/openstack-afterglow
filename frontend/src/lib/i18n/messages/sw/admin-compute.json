@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "Washa upangaji",
 	"hypervisors.operations.migrateAll": "Ondoa instansi zote kutoka Host",
 	"hypervisors.operations.evacuateAll": "Ondoa instansi zote kwa dharura",
-	"hypervisors.operations.migrateHelp": "Zima upangaji kwanza. Instansi zinazofaa zinazoendesha zitahamishwa moja kwa moja; za GPU na zilizozimwa zitahamishwa baada ya kuzima. Ruka zisipopatikana rasilimali zinazolingana kwenye Host salama.",
+	"hypervisors.operations.migrateHelp": "Zima upangaji kwanza. Instansi zinazoendesha zenye lengo la modeli ile ile ya CPU zitahamishwa moja kwa moja; za GPU, zilizozimwa na zenye malengo ya modeli tofauti ya CPU pekee zitahamishwa baada ya kuzima. Ruka zisipopatikana rasilimali zinazolingana kwenye Host salama.",
 	"hypervisors.operations.confirmLabel": "Thibitisha operesheni ya Host",
 	"hypervisors.operations.disableConfirm": "Simamisha upangaji ili kuzuia instansi mpya kuwekwa kwenye Host hii. Instansi zilizopo hazitahamishwa.",
 	"hypervisors.operations.requiredReason": "Sababu ya kuzima (inahitajika)",

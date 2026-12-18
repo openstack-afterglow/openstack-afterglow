@@ -76,6 +76,7 @@
 	export interface HostRelocationResult {
 		source_host: string;
 		mode: 'migrate' | 'evacuate';
+		requested_at?: string;
 		items: HostRelocationItem[];
 	}
 

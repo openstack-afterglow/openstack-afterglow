@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "Dayakan penjadualan",
 	"hypervisors.operations.migrateAll": "Kosongkan hos",
 	"hypervisors.operations.evacuateAll": "Pindah kecemasan semua instans",
-	"hypervisors.operations.migrateHelp": "Nyahdayakan penjadualan dahulu. VM berjalan yang sesuai dimigrasikan secara langsung; GPU dan VM terhenti dimigrasikan secara sejuk. VM dilangkau jika kapasiti sihat yang serasi tiada.",
+	"hypervisors.operations.migrateHelp": "Nyahdayakan penjadualan dahulu. VM berjalan yang mempunyai sasaran dengan model CPU yang sama dimigrasikan secara langsung; GPU, VM terhenti dan VM yang hanya mempunyai sasaran model CPU berbeza dimigrasikan secara sejuk. VM dilangkau jika kapasiti sihat yang serasi tiada.",
 	"hypervisors.operations.confirmLabel": "Sahkan operasi hos",
 	"hypervisors.operations.disableConfirm": "Hentikan penjadualan untuk menghalang instans baharu ditempatkan pada hos ini. Instans sedia ada tidak akan berpindah.",
 	"hypervisors.operations.requiredReason": "Sebab penyahdayaan (wajib)",

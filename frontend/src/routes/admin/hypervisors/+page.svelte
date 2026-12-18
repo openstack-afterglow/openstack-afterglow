@@ -62,6 +62,7 @@
 		const alive = () => generation === progressGeneration && context.hvId === selectedId && selection === selectionGeneration;
 		const deadline = Date.now() + PROGRESS_WINDOW_MS;
 		const query = new URLSearchParams({ source_host: result.source_host });
+		if (result.requested_at) query.set('since', result.requested_at);
 		for (const id of ids) query.append('ids', id);
 		const poll = async () => {
 			if (!alive()) return;

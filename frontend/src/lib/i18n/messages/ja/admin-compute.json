@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "スケジューリングを有効化",
 	"hypervisors.operations.migrateAll": "ホストを退避",
 	"hypervisors.operations.evacuateAll": "すべてのインスタンスを退避",
-	"hypervisors.operations.migrateHelp": "先にスケジューリングを無効にしてください。可能な稼働VMはライブ移行し、GPUと停止中のVMはコールド移行します。適合する正常な空き容量がなければスキップします。",
+	"hypervisors.operations.migrateHelp": "先にスケジューリングを無効にしてください。同じCPUモデルの移行先がある稼働VMはライブ移行し、GPU・停止中のVMとCPUモデルが異なる移行先しかないVMはコールド移行します。適合する正常な空き容量がなければスキップします。",
 	"hypervisors.operations.confirmLabel": "ホスト操作の確認",
 	"hypervisors.operations.disableConfirm": "このホストに新しいインスタンスが配置されないようにスケジューリングを停止します。既存のインスタンスは移動しません。",
 	"hypervisors.operations.requiredReason": "無効化の理由（必須）",

@@ -608,7 +608,7 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 | `GET` | `/api/v1/admin/instances/{server_id}/recovery-analysis` | ERROR 인스턴스의 복구 안전 점검 및 계획 | - |
 | `POST` | `/api/v1/admin/instances/{server_id}/recover` | 재진단 후 복구 실행 및 Nova 상태 관찰 | `plan_fingerprint` (필수, 소문자 16진수 64자) |
 | `GET` | `/api/v1/admin/instances/{server_id}/recovery-status` | 재실행 없이 Nova 상태 한 번 관찰 | 쿼리 `requested_at` (필수, timezone 있는 ISO 8601), `unconfirmed_action`, `observation_may_recover` (필요시) |
-| `GET` | `/api/v1/admin/relocation-progress` | 호스트 비우기·대피 후 요청된 인스턴스의 현재 Nova 상태를 매번 새로 읽어 단계 판정: `pending`(진행 중) · `needs_confirm`(`VERIFY_RESIZE`, 크기 조정 확정 필요) · `completed`(원본이 아닌 호스트에서 작업 없이 ACTIVE/SHUTOFF) · `failed`(ERROR) · `unknown`(조회 불가). 하이퍼바이저 화면이 3초 뒤부터 5초 간격, 최대 15분 조회 | 쿼리 `source_host`, `ids`(반복, 최대 200) |
+| `GET` | `/api/v1/admin/relocation-progress` | 호스트 비우기·대피 후 요청된 인스턴스의 현재 Nova 상태를 매번 새로 읽어 단계 판정: `pending`(진행 중) · `needs_confirm`(`VERIFY_RESIZE`, 크기 조정 확정 필요) · `completed`(원본이 아닌 호스트에서 작업 없이 ACTIVE/SHUTOFF) · `failed`(ERROR, 또는 `since` 이후 가장 최근 마이그레이션 기록이 `error`/`failed`/`cancelled`인데 원본 호스트로 롤백된 경우) · `unknown`(조회 불가). 하이퍼바이저 화면이 3초 뒤부터 5초 간격, 최대 15분 조회 | 쿼리 `source_host`, `ids`(반복, 최대 200), `since`(relocate 응답의 `requested_at`, 선택) |
 | `GET` | `/api/v1/admin/instance-recovery/errors` | 모든 프로젝트의 ERROR 인스턴스(최대 50개)를 각각 진단하고 최근 복구 시도 1건을 함께 반환. 분석 실패는 해당 항목만 `analysis_failed` | - |
 | `GET` | `/api/v1/admin/instances/{server_id}/recovery-history` | `recover` 활동 기록 최신순 20건(상태·시나리오·관측 상태·단계 결과). 활동 저장소 불가 시 `503` | - |
 | `GET` | `/api/v1/admin/instances/health` | 전체 인스턴스 헬스 스냅샷 | - |

@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "스케줄링 활성화",
 	"hypervisors.operations.migrateAll": "호스트 비우기",
 	"hypervisors.operations.evacuateAll": "모든 인스턴스 대피",
-	"hypervisors.operations.migrateHelp": "정상 호스트의 스케줄링을 먼저 비활성화한 뒤 실행합니다. 가능한 VM은 라이브 마이그레이션하고 GPU·정지 VM은 콜드 마이그레이션합니다. 여유 자원과 GPU가 맞는 대상이 없으면 건너뜁니다.",
+	"hypervisors.operations.migrateHelp": "정상 호스트의 스케줄링을 먼저 비활성화한 뒤 실행합니다. CPU 모델이 같은 대상이 있는 실행 중 VM은 라이브 마이그레이션하고, GPU·정지 VM과 CPU 모델이 다른 대상만 있는 VM은 콜드 마이그레이션합니다. 여유 자원과 GPU가 맞는 대상이 없으면 건너뜁니다.",
 	"hypervisors.operations.confirmLabel": "호스트 작업 확인",
 	"hypervisors.operations.disableConfirm": "이 호스트에 새 인스턴스가 배치되지 않도록 스케줄링을 중지합니다. 기존 인스턴스는 이동하지 않습니다.",
 	"hypervisors.operations.requiredReason": "비활성화 사유 (필수)",

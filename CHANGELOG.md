@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.55.7] - 2026-12-18 (UTC)
+
+### Fixed
+
+- 호스트 비우기·대피 진행 표시가 Nova가 실패한 마이그레이션을 원본 호스트의 ACTIVE로 되돌린 경우를 계속 "이동 진행 중"으로 보여 주던 문제를 고쳤습니다. 이동 요청 시각(`requested_at`) 이후 생긴 가장 최근 마이그레이션 기록이 `error`·`failed`·`cancelled`이면 "이동 실패"로 표시합니다.
+- 호스트 비우기 안내 문구가 CPU 모델이 다른 대상만 있는 VM도 콜드 마이그레이션한다는 점을 설명합니다.
+
+### Fixed (English)
+
+- Host drain and evacuation progress kept showing "moving" when Nova rolled a failed migration back to ACTIVE on the source host. The newest migration record created after the request time (`requested_at`) now marks the instance failed when its status is `error`, `failed` or `cancelled`.
+- The host drain help text now says VMs whose only targets have a different CPU model are cold-migrated.
+
 ## [1.55.6] - 2026-12-18 (UTC)
 
 ### Changed

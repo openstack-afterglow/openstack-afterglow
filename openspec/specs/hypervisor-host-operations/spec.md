@@ -68,3 +68,7 @@ After a drain or evacuation, the system SHALL re-read each requested instance fr
 #### Scenario: Cold-migrated instance awaits confirmation
 - **WHEN** a requested instance reaches `VERIFY_RESIZE` on another host
 - **THEN** its result shows that it moved and needs resize confirmation, and polling stops for it
+
+#### Scenario: Nova rolls a failed migration back to the source host
+- **WHEN** a requested instance is ACTIVE on the source host with no task and its newest migration record created after the request is `error`, `failed` or `cancelled`
+- **THEN** its result shows the move failed instead of moving

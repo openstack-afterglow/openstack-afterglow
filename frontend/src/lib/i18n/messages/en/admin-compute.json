@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "Enable scheduling",
 	"hypervisors.operations.migrateAll": "Drain host",
 	"hypervisors.operations.evacuateAll": "Evacuate all instances",
-	"hypervisors.operations.migrateHelp": "Disable scheduling first. Live-migrate eligible running VMs; cold-migrate GPU and stopped VMs. Skip VMs when matching healthy capacity is unavailable.",
+	"hypervisors.operations.migrateHelp": "Disable scheduling first. Live-migrate running VMs that have a target with the same CPU model; cold-migrate GPU and stopped VMs, and VMs whose only targets have a different CPU model. Skip VMs when matching healthy capacity is unavailable.",
 	"hypervisors.operations.confirmLabel": "Confirm host operation",
 	"hypervisors.operations.disableConfirm": "Stop scheduling to prevent new instances from being placed on this host. Existing instances will not move.",
 	"hypervisors.operations.requiredReason": "Reason for disabling (required)",

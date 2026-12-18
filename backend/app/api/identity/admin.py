@@ -1095,10 +1095,19 @@ def _planned_relocation(conn, host: str, servers: list[dict], mode: str) -> dict
 
 
 _RELOCATION_PROGRESS_LIMIT = 200
+_MIGRATION_LIST_HEADERS = {"OpenStack-API-Version": "compute 2.59"}
+_FAILED_MIGRATION_STATUSES = frozenset({"error", "failed", "cancelled"})
+# Nova and Afterglow clocks are NTP-synced; tolerate small skew around the request time.
+_MIGRATION_SINCE_SKEW_S = 5
 
 
-def _relocation_phase(server: dict | None, source_host: str) -> dict:
-    """Classify one relocated server from a fresh Nova read; acceptance is not completion."""
+def _relocation_phase(server: dict | None, source_host: str, migration: dict | None = None) -> dict:
+    """Classify one relocated server from a fresh Nova read; acceptance is not completion.
+
+    ``migration`` is the newest migration record created after the relocate request. Nova
+    rolls many failures back to ACTIVE on the source host with no task, so only that record
+    distinguishes a failed move from a request still waiting to start.
+    """
     if server is None:
         return {"phase": "unknown", "host": None, "status": None}
     status = server.get("status")
@@ -1110,12 +1119,45 @@ def _relocation_phase(server: dict | None, source_host: str) -> dict:
         phase = "needs_confirm"
     elif host and host != source_host and task is None and status in ("ACTIVE", "SHUTOFF"):
         phase = "completed"
+    elif (
+        host == source_host
+        and task is None
+        and migration is not None
+        and str(migration.get("status") or "").lower() in _FAILED_MIGRATION_STATUSES
+    ):
+        phase = "failed"
     else:
         phase = "pending"
     return {"phase": phase, "host": host, "status": status}
 
 
-def _collect_relocation_progress(conn, source_host: str, ids: list[str]) -> dict[str, dict]:
+def _parse_nova_time(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _latest_migration_since(conn, endpoint: str, server_id: str, since: datetime) -> dict | None:
+    response = conn.session.get(
+        f"{endpoint}/os-migrations",
+        params={"instance_uuid": server_id},
+        headers=_MIGRATION_LIST_HEADERS,
+    )
+    response.raise_for_status()
+    floor = since.timestamp() - _MIGRATION_SINCE_SKEW_S
+    recent = [
+        (created, record)
+        for record in response.json().get("migrations", [])
+        if (created := _parse_nova_time(record.get("created_at"))) is not None and created.timestamp() >= floor
+    ]
+    return max(recent, key=lambda item: item[0])[1] if recent else None
+
+
+def _collect_relocation_progress(conn, source_host: str, ids: list[str], since: datetime | None) -> dict[str, dict]:
     endpoint = conn.compute.get_endpoint()
     progress = {}
     for server_id in ids:
@@ -1124,8 +1166,20 @@ def _collect_relocation_progress(conn, source_host: str, ids: list[str]) -> dict
             response.raise_for_status()
             server = response.json()["server"]
         except Exception:
-            server = None
-        progress[server_id] = _relocation_phase(server, source_host)
+            progress[server_id] = _relocation_phase(None, source_host)
+            continue
+        migration = None
+        if (
+            since is not None
+            and server.get("OS-EXT-SRV-ATTR:host") == source_host
+            and server.get("OS-EXT-STS:task_state") is None
+            and server.get("status") not in ("ERROR", "VERIFY_RESIZE")
+        ):
+            try:
+                migration = _latest_migration_since(conn, endpoint, server_id, since)
+            except Exception:
+                migration = None
+        progress[server_id] = _relocation_phase(server, source_host, migration)
     return progress
 
 
@@ -1134,11 +1188,16 @@ async def get_relocation_progress(
     response: Response,
     source_host: str = Query(..., min_length=1),
     ids: list[str] = Query(..., min_length=1, max_length=_RELOCATION_PROGRESS_LIMIT),
+    since: datetime | None = Query(
+        None, description="Relocate request time (`requested_at`); enables rollback detection"
+    ),
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """Per-instance relocation progress after host drain or evacuation (fresh Nova read each call)."""
     response.headers["Cache-Control"] = "no-store"
-    return {"items": await asyncio.to_thread(_collect_relocation_progress, conn, source_host, ids)}
+    if since is not None and since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    return {"items": await asyncio.to_thread(_collect_relocation_progress, conn, source_host, ids, since)}
 
 
 class HypervisorRelocateRequest(BaseModel):
@@ -1164,7 +1223,12 @@ async def relocate_hypervisor_servers(
 
         host = service["host"]
         endpoint = conn.compute.get_endpoint()
-        result = {"source_host": host, "mode": req.mode, "items": []}
+        result = {
+            "source_host": host,
+            "mode": req.mode,
+            "requested_at": datetime.now(UTC).isoformat(),
+            "items": [],
+        }
         # Fully enumerate before dispatch; a failed page must not cause a partial batch.
         servers = list(nova_hosts.host_servers(conn, host))
         # A long paginated scan can outlive a scheduling or host-state change.

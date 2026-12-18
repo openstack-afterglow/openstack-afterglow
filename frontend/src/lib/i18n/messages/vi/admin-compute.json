@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "Bật lập lịch",
 	"hypervisors.operations.migrateAll": "Giải phóng máy chủ",
 	"hypervisors.operations.evacuateAll": "Sơ tán tất cả phiên bản máy",
-	"hypervisors.operations.migrateHelp": "Hãy tắt lập lịch trước. VM đang chạy phù hợp sẽ di chuyển trực tiếp; VM GPU và VM đã tắt sẽ di chuyển nguội. Bỏ qua VM nếu không có sức chứa tương thích trên máy chủ khỏe mạnh.",
+	"hypervisors.operations.migrateHelp": "Hãy tắt lập lịch trước. VM đang chạy có máy đích cùng mẫu CPU sẽ di chuyển trực tiếp; VM GPU, VM đã tắt và VM chỉ có máy đích khác mẫu CPU sẽ di chuyển nguội. Bỏ qua VM nếu không có sức chứa tương thích trên máy chủ khỏe mạnh.",
 	"hypervisors.operations.confirmLabel": "Xác nhận thao tác máy chủ",
 	"hypervisors.operations.disableConfirm": "Dừng lập lịch để ngăn việc bố trí phiên bản máy mới trên máy chủ này. Các phiên bản máy hiện có sẽ không di chuyển.",
 	"hypervisors.operations.requiredReason": "Lý do vô hiệu hóa (bắt buộc)",

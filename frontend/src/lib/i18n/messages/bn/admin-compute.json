@@ -311,7 +311,7 @@
 	"hypervisors.operations.enableScheduling": "শিডিউলিং সক্রিয় করুন",
 	"hypervisors.operations.migrateAll": "হোস্ট খালি করুন",
 	"hypervisors.operations.evacuateAll": "সব ইনস্ট্যান্স সরিয়ে নিন",
-	"hypervisors.operations.migrateHelp": "আগে scheduling নিষ্ক্রিয় করুন। উপযুক্ত চলমান VM live migrate হবে; GPU ও বন্ধ VM cold migrate হবে। উপযুক্ত সুস্থ ক্ষমতা না থাকলে VM বাদ যাবে।",
+	"hypervisors.operations.migrateHelp": "আগে scheduling নিষ্ক্রিয় করুন। একই CPU মডেলের লক্ষ্য থাকলে চলমান VM live migrate হবে; GPU, বন্ধ VM এবং শুধু ভিন্ন CPU মডেলের লক্ষ্য থাকা VM cold migrate হবে। উপযুক্ত সুস্থ ক্ষমতা না থাকলে VM বাদ যাবে।",
 	"hypervisors.operations.confirmLabel": "হোস্টের কাজ নিশ্চিত করুন",
 	"hypervisors.operations.disableConfirm": "এই হোস্টে নতুন ইনস্ট্যান্স স্থাপন ঠেকাতে শিডিউলিং বন্ধ করুন। বিদ্যমান ইনস্ট্যান্স স্থানান্তরিত হবে না।",
 	"hypervisors.operations.requiredReason": "নিষ্ক্রিয় করার কারণ (আবশ্যক)",
