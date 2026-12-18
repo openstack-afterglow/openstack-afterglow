@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [1.55.11] - 2026-12-19 (UTC)
+
 ### Changed
 
 - 도메인 관리자 권한을 OpenStack 표준대로 도메인 scope `manager` grant로 판정합니다. 기존 Default 프로젝트 `manager` grant는 다음 로그인·권한 변경 시 같은 사용자(또는 그룹)의 도메인 grant로 자동 이전되며, 이전 전에도 관리자로 인정됩니다. 도메인 관리자는 이제 모든 프로젝트를 읽기 전용으로만 보고(이전에는 모든 프로젝트의 manager), 리소스를 다룰 프로젝트에는 자신이나 다른 사용자에게 프로젝트 `manager` 이하 역할을 직접 부여합니다. 프로젝트 `manager`는 그 프로젝트 안의 관리 권한이며 도메인 관리자 권한이 아닙니다. 프로젝트 owner·도메인 관리자·시스템 관리자만 이를 부여·회수하고, Default 프로젝트에는 부여할 수 없습니다(422 `manager_requires_domain_scope`).
@@ -24,6 +26,12 @@
 ### Fixed (English)
 
 - Project role grants and revocations no longer fail immediately with 409 when background role-graph reconciliation holds the lease. They now wait up to 15 seconds for the shared lease. The GPU reservation page also avoids rendering a default mode before its settings response arrives.
+
+## [1.55.10] - 2026-12-19 (UTC)
+
+### Fixed
+
+- 일반 사용자에게는 파일 스토리지(NFS·CephFS)의 마운트 경로가 어디에도 나오지 않았습니다(생성 완료 화면, 상세 화면, 관리 도구 모두). Manila가 일반 사용자 응답에는 `is_admin_only` 필드를 아예 싣지 않는데, Afterglow는 그 값이 정확히 `False`인 항목만 남겨서 모든 항목을 버렸습니다. 이제 `True`인 항목(관리자 전용)만 제외합니다. 1.55.9의 생성 응답 병합은 올바른 변경이었지만 이 필터 때문에 효과가 없었습니다. / Members never saw a file storage mount path (create wizard, detail page, tools): Manila omits `is_admin_only` from member responses entirely, and Afterglow kept only entries where it was exactly `False`, discarding all of them. Only entries marked `True` (admin-only) are dropped now. The 1.55.9 create-response merge was right but had no effect because of this filter.
 
 ## [1.55.9] - 2026-12-19 (UTC)
 

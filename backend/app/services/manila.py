@@ -901,7 +901,7 @@ def get_export_locations(conn, file_storage_id: str) -> list[str]:
     client = get_client(conn)
     data = client.get(f"shares/{file_storage_id}/export_locations")
     locations = data.get("export_locations", [])
-    return [loc["path"] for loc in locations if loc.get("is_admin_only") is False]
+    return [loc["path"] for loc in locations if not loc.get("is_admin_only")]
 
 
 def get_export_location_details(conn, file_storage_id: str) -> list[dict]:
@@ -909,7 +909,8 @@ def get_export_location_details(conn, file_storage_id: str) -> list[dict]:
 
     Manila 2.9+에서 share 인라인 뷰에 export_locations가 포함되지 않으므로
     상세 조회 시 이 함수로 별도 취득한다.
-    is_admin_only=True인 항목은 제외한다.
+    Manila는 일반 사용자에게 `is_admin_only` 필드를 아예 싣지 않고(관리자 전용 항목도 내려 주지 않는다),
+    관리자에게는 항목마다 싣는다. 그래서 필드가 없는 항목은 보이는 항목이고 True인 항목만 제외한다.
     """
     client = get_client(conn)
     data = client.get(f"shares/{file_storage_id}/export_locations")
@@ -920,7 +921,7 @@ def get_export_location_details(conn, file_storage_id: str) -> list[dict]:
             "share_instance_id": loc.get("share_instance_id"),
         }
         for loc in data.get("export_locations", [])
-        if loc.get("is_admin_only") is False
+        if not loc.get("is_admin_only")
     ]
 
 
