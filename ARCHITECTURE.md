@@ -2539,8 +2539,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "4a648534693da0ba820371f009fc68609e59b27d85accde3d6b02e03d5af3739",
-  "reviewed_at": "2026-12-18T11:21:22Z",
-  "summary": "Archive shorten-auth-read-chain with the production and container measurements"
+  "reviewed_at": "2026-12-18T12:56:53Z",
+  "summary": "Record the auth profile, cold directory and c3 findings in worker-start-warmup"
 }
 ```
 <!-- architecture-review:end -->
