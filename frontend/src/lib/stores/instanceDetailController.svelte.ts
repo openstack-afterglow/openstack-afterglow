@@ -1039,7 +1039,8 @@ export function createInstanceDetailController(opts: InstanceDetailControllerOpt
 		const experience = beginExperienceAction('compute', 'update', 'resource.detail');
 		try {
 			if (type === 'live') {
-				await api.withExperience(experience).post(`/api/v1/admin/instances/${instance.id}/live-migrate`, { host: host || null, block_migration: 'auto' }, tok(), ownPid());
+				const outcome = await api.withExperience(experience).post<{ mode?: 'live' | 'cold'; host?: string | null }>(`/api/v1/admin/instances/${instance.id}/live-migrate`, { host: host || null, block_migration: 'auto' }, tok(), ownPid());
+				if (outcome?.mode === 'cold') toast.warning(t('controller.migration.coldFallback', { host: outcome.host ?? '-' }), 8000);
 			} else {
 				await api.withExperience(experience).post(`/api/v1/admin/instances/${instance.id}/cold-migrate`, { host: host || null }, tok(), ownPid());
 			}

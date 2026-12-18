@@ -521,7 +521,13 @@ async def test_live_migrate_error_message_exposed(admin_client, mock_conn):
     err = Exception("live migrate failure")
     err.message = "No valid host was found"  # type: ignore[attr-defined]
 
-    with patch("app.api.identity.admin.nova.live_migrate_server", side_effect=err):
+    with (
+        patch(
+            "app.api.identity.admin._live_migration_decision",
+            return_value={"action": "live-migrate", "host": "compute2", "reason": None},
+        ),
+        patch("app.api.identity.admin.nova.live_migrate_server", side_effect=err),
+    ):
         resp = await admin_client.post(
             "/api/v1/admin/instances/inst-1/live-migrate",
             json={"host": None, "block_migration": "auto"},
@@ -635,3 +641,89 @@ async def test_evacuate_error_exposed(admin_client, mock_conn):
         resp = await admin_client.post("/api/v1/admin/instances/inst-1/evacuate", json={})
     assert resp.status_code == 400
     assert "No valid host was found" in resp.json()["detail"]
+
+
+def _decision_conn(source_model, target_model):
+    conn = MagicMock()
+    conn.compute.get_endpoint.return_value = "http://nova"
+    conn.session.get.return_value.json.return_value = {
+        "server": {"id": "inst-1", "status": "ACTIVE", "OS-EXT-SRV-ATTR:host": "compute10"}
+    }
+    return conn, [
+        {"hypervisor_hostname": "compute10", "service": {"host": "compute10"}, "cpu_info": {"model": source_model}},
+        {"hypervisor_hostname": "compute5", "service": {"host": "compute5"}, "cpu_info": {"model": target_model}},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("target_model", "action", "reason"),
+    [
+        ("Broadwell-IBRS", "live-migrate", None),
+        ("Skylake-Client-noTSX-IBRS", "cold-migrate", "cpu_model_mismatch"),
+        (None, "cold-migrate", "cpu_model_mismatch"),
+    ],
+)
+def test_explicit_target_live_migrates_only_on_same_cpu_model(target_model, action, reason):
+    from app.api.identity import admin
+
+    conn, hypervisors = _decision_conn("Broadwell-IBRS", target_model)
+    with patch("app.services.openstack_inventory._fetch_hypervisors_raw", return_value=hypervisors):
+        decision = admin._live_migration_decision(conn, "inst-1", "compute5")
+    assert decision == {"action": action, "host": "compute5", "reason": reason}
+
+
+def test_automatic_target_uses_capacity_and_cpu_aware_plan():
+    from app.api.identity import admin
+
+    conn, _ = _decision_conn("Broadwell-IBRS", None)
+    plan = {
+        "inst-1": {
+            "outcome": "planned",
+            "action": "cold-migrate",
+            "target_host": "compute5",
+            "reason": "cpu_model_mismatch",
+        }
+    }
+    with patch("app.api.identity.admin._planned_relocation", return_value=plan) as planned:
+        decision = admin._live_migration_decision(conn, "inst-1", None)
+    assert planned.call_args.args[1:] == (
+        "compute10",
+        [conn.session.get.return_value.json.return_value["server"]],
+        "migrate",
+    )
+    assert decision == {"action": "cold-migrate", "host": "compute5", "reason": "cpu_model_mismatch"}
+
+
+@pytest.mark.asyncio
+async def test_live_migrate_endpoint_cold_migrates_across_cpu_models(admin_client, mock_conn):
+    decision = {"action": "cold-migrate", "host": "compute5", "reason": "cpu_model_mismatch"}
+    with (
+        patch("app.api.identity.admin._live_migration_decision", return_value=decision),
+        patch("app.api.identity.admin.nova.live_migrate_server") as live,
+        patch("app.api.identity.admin.nova.cold_migrate_server") as cold,
+    ):
+        resp = await admin_client.post(
+            "/api/v1/admin/instances/inst-1/live-migrate", json={"host": "compute5", "block_migration": "auto"}
+        )
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"status": "migrating", "mode": "cold", "host": "compute5", "reason": "cpu_model_mismatch"}
+    live.assert_not_called()
+    cold.assert_called_once_with(mock_conn, "inst-1", "compute5")
+
+
+@pytest.mark.asyncio
+async def test_live_migrate_endpoint_reports_unplaceable_without_nova_action(admin_client, mock_conn):
+    from fastapi import HTTPException
+
+    with (
+        patch(
+            "app.api.identity.admin._live_migration_decision",
+            side_effect=HTTPException(status_code=409, detail="자원이 충분한 대상 호스트가 없습니다"),
+        ),
+        patch("app.api.identity.admin.nova.live_migrate_server") as live,
+        patch("app.api.identity.admin.nova.cold_migrate_server") as cold,
+    ):
+        resp = await admin_client.post("/api/v1/admin/instances/inst-1/live-migrate", json={"host": None})
+    assert resp.status_code == 409
+    live.assert_not_called()
+    cold.assert_not_called()

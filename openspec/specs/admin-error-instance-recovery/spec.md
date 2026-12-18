@@ -5,10 +5,10 @@ Let system administrators find every ERROR instance, see a safe recovery plan fo
 
 ## Requirements
 ### Requirement: Recovery is refused where an in-place restart cannot succeed
-Recovery analysis SHALL require that Nova assigned the instance to a compute host, that the host has exactly one `up`, not forced-down `nova-compute` service, and, for GPU flavors, that Placement still holds a PCI/GPU allocation for the instance. A confirmed failure SHALL select a manual scenario (`scheduling_failed`, `host_down`, `gpu_unavailable`) with no executable steps; an unreadable condition SHALL block execution without claiming that scenario.
+Recovery analysis SHALL require that Nova assigned the instance to a compute host, that the host has exactly one `up`, not forced-down `nova-compute` service, and, for GPU flavors, that Placement holds every GPU kind and count the flavor requests on the current compute node's provider tree only, with no other GPU kind. A confirmed failure SHALL select a manual scenario (`scheduling_failed`, `host_down`, `gpu_unavailable`) with no executable steps; an unreadable condition SHALL block execution without claiming that scenario.
 
-#### Scenario: GPU allocation was lost
-- **WHEN** an ERROR GPU instance has no PCI/GPU resource in its Placement allocations
+#### Scenario: GPU allocation was lost or only partly retained
+- **WHEN** an ERROR GPU instance requesting two GPUs holds one, holds another GPU kind, or holds its GPU on a different host
 - **THEN** analysis reports `gpu_unavailable`, `auto_executable` is false, and execution sends no Nova reset or reboot
 
 #### Scenario: Source compute service cannot be identified

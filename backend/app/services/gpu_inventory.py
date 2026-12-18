@@ -521,6 +521,39 @@ def normalize_gpu_alias(alias: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "", alias).upper()
 
 
+_VIRTUAL_GPU_CLASSES = frozenset({"PGPU", "VGPU"})
+
+
+def gpu_alias_resource_classes(alias: str) -> set[str]:
+    """Placement resource classes that can satisfy one normalized flavor GPU alias.
+
+    Nova reports passthrough devices as ``CUSTOM_PCI_<VENDOR>_<PRODUCT>``. The generic
+    ``GPU`` demand from ``resources:PGPU``/``VGPU`` extra specs maps to those classes.
+    """
+    if alias == "GPU":
+        return set(_VIRTUAL_GPU_CLASSES)
+    classes = set()
+    for vendor, devices in PCI_DEVICE_MAP.items():
+        for device, info in devices.items():
+            if info.get("is_audio"):
+                continue
+            names = [info.get("name", ""), *info.get("aliases", [])]
+            if any(normalize_gpu_alias(name) == alias for name in names if name):
+                classes.add(f"CUSTOM_PCI_{vendor.upper()}_{device.upper()}")
+    return classes
+
+
+def is_gpu_resource_class(resource_class: str) -> bool:
+    """True for GPU device classes; known audio functions are excluded, unknown PCI counts as GPU."""
+    if resource_class in _VIRTUAL_GPU_CLASSES:
+        return True
+    if not resource_class.startswith("CUSTOM_PCI_"):
+        return False
+    vendor, _, device = resource_class.removeprefix("CUSTOM_PCI_").partition("_")
+    info = PCI_DEVICE_MAP.get(vendor, {}).get(device)
+    return not (info and info.get("is_audio"))
+
+
 async def get_all_gpu_aliases(conn) -> list[str]:
     """클러스터의 모든 GPU PCI alias 반환 (flavor extra_specs + Placement API 통합)."""
     import asyncio

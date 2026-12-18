@@ -476,7 +476,7 @@ UI: [로그인 모니터링](/admin/monitoring/logins).
 | `POST` | `/api/v1/admin/hypervisors/{hypervisor_id}/removal-check` | 캐시를 우회해 호스트 메타데이터·현재/보존 서버·이주·Placement tree를 점검. `{report, review_token, expires_at}`를 반환하고 모든 조건을 통과한 보고서에만 5분·1회용 승인 발급 |
 | `POST` | `/api/v1/admin/hypervisors/{hypervisor_id}/remove` | 보고서 검토·실제 `nova-compute` 중지 확인·정확한 호스트명·제거 사유를 받은 뒤 최신 상태를 재점검하고 검증한 Nova compute service 등록만 삭제. 삭제 접수와 검증 완료를 구분 |
 
-`state`(`up/down`)는 호스트 생존 상태, `status`(`enabled/disabled`)는 새 인스턴스 스케줄링 허용 여부로 독립입니다. 비우기는 정상 호스트에서 스케줄링을 먼저 비활성화한 뒤 실행하며, 기존 API의 `{ "mode": "migrate" }` 계약을 유지합니다. GPU가 아닌 ACTIVE VM은 라이브 마이그레이션을 요청하고 GPU 또는 SHUTOFF VM은 콜드 마이그레이션을 요청합니다. 대상별 vCPU·RAM·disk·정확히 일치하는 GPU 여유량을 예약하며, Placement에 `DISK_GB` 인벤토리가 없는 대상(공유·Ceph 스토리지)은 디스크로 제한하지 않고 이미지 없는 volume-backed 인스턴스는 루트 디스크 수요를 0으로 계산하며, GPU 장치가 없거나 수요를 판별할 수 없으면 이주/대피를 요청하지 않습니다. 리소스가 부족하면 GPU 작업을 먼저, 이어 ACTIVE 작업을 배치하고, 같은 우선순위에서는 최대 대상 capacity에 대한 정규화 footprint가 작은 VM부터 결정적으로 처리합니다. 요청 전 capacity는 snapshot이므로 다른 스케줄러와 경합할 수 있으며 Nova가 최종 배치를 거부할 수 있습니다. `down`만으로 호스트가 펜싱되었다고 판단할 수 없으므로, 대피 전 운영자가 원본의 전원 차단·격리를 반드시 확인해야 합니다. API의 `requested`는 Nova가 비동기 작업을 접수했다는 뜻이며 **이동 완료·복구 성공이 아닙니다**. 개별 VM의 상태와 목적지, cold migration의 `VERIFY_RESIZE` 확정 여부를 후속 확인하세요.
+`state`(`up/down`)는 호스트 생존 상태, `status`(`enabled/disabled`)는 새 인스턴스 스케줄링 허용 여부로 독립입니다. 비우기는 정상 호스트에서 스케줄링을 먼저 비활성화한 뒤 실행하며, 기존 API의 `{ "mode": "migrate" }` 계약을 유지합니다. GPU가 아닌 ACTIVE VM은 라이브 마이그레이션을 요청하고 GPU 또는 SHUTOFF VM은 콜드 마이그레이션을 요청합니다. 라이브 대상 VM은 원본과 같은 CPU 모델의 대상을 먼저 고르고, 다른 모델만 남으면 콜드 마이그레이션으로 바꿉니다(결과 상세에 표시). `host-model` 게스트는 CPU 세대가 다른 호스트로 라이브 이동하면 전송 후 `guest CPU doesn't match specification`으로 실패하기 때문입니다. 대상별 vCPU·RAM·disk·정확히 일치하는 GPU 여유량을 예약하며, Placement에 `DISK_GB` 인벤토리가 없는 대상(공유·Ceph 스토리지)은 디스크로 제한하지 않고 이미지 없는 volume-backed 인스턴스는 루트 디스크 수요를 0으로 계산하되 flavor의 로컬 `ephemeral` 디스크는 항상 수요에 포함하며, GPU 장치가 없거나 수요를 판별할 수 없으면 이주/대피를 요청하지 않습니다. 리소스가 부족하면 GPU 작업을 먼저, 이어 ACTIVE 작업을 배치하고, 같은 우선순위에서는 최대 대상 capacity에 대한 정규화 footprint가 작은 VM부터 결정적으로 처리합니다. 요청 전 capacity는 snapshot이므로 다른 스케줄러와 경합할 수 있으며 Nova가 최종 배치를 거부할 수 있습니다. `down`만으로 호스트가 펜싱되었다고 판단할 수 없으므로, 대피 전 운영자가 원본의 전원 차단·격리를 반드시 확인해야 합니다. API의 `requested`는 Nova가 비동기 작업을 접수했다는 뜻이며 **이동 완료·복구 성공이 아닙니다**. 개별 VM의 상태와 목적지, cold migration의 `VERIFY_RESIZE` 확정 여부를 후속 확인하세요.
 
 하이퍼바이저 상세의 `servers[]`는 각 VM의 `domain_id/domain_name`, `project_id/project_name`, `flavor_id/flavor_name`과 기존 `flavor`를 제공합니다. `/admin/all-instances`와 호스트 상세는 완전한 CPU-only flavor snapshot에만 별도 `flavor_display_name`을 제공합니다. 이 값은 표시 전용이며 native 식별자와 다른 경우에도 API 요청·소유권·권한 판단에는 사용하지 않습니다. UI는 **도메인 - 프로젝트 - Flavor**로 표시하고 전체 UUID는 상세에서 확인할 수 있습니다. Native 소유 metadata가 없는 경우 확인 불가/삭제 상태를 표시하며 사용자 home이나 이름으로 보완하지 않습니다.
 
@@ -595,7 +595,7 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 
 | 메서드 | 경로 | 설명 | 요청 본문 |
 |--------|------|------|-----------|
-| `POST` | `/api/v1/admin/instances/{server_id}/live-migrate` | 라이브 마이그레이션 시작 | `host` (선택), `block_migration` (선택) |
+| `POST` | `/api/v1/admin/instances/{server_id}/live-migrate` | 라이브 마이그레이션 시작. 원본·대상 하이퍼바이저의 libvirt CPU 모델(`cpu_info.model`)이 다르거나 확인되지 않으면 같은 대상으로 콜드 마이그레이션을 요청한다. `host`를 비우면 Nova 스케줄러에 맡기지 않고 Afterglow가 용량·GPU·CPU 모델로 대상을 정하며, 놓을 곳이 없으면 Nova 요청 없이 409. 응답 `{status, mode: live\|cold, host, reason}` (`reason=cpu_model_mismatch`) | `host` (선택), `block_migration` (선택) |
 | `POST` | `/api/v1/admin/instances/{server_id}/live-migrate/abort` | 진행 중 라이브 마이그레이션 중단 | - |
 | `POST` | `/api/v1/admin/instances/{server_id}/live-migrate/force-complete` | 라이브 마이그레이션 강제 완료 | - |
 | `POST` | `/api/v1/admin/instances/{server_id}/cold-migrate` | 콜드 마이그레이션 (`host` 지정 시 해당 호스트로) | `host` (선택) |
@@ -608,6 +608,7 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 | `GET` | `/api/v1/admin/instances/{server_id}/recovery-analysis` | ERROR 인스턴스의 복구 안전 점검 및 계획 | - |
 | `POST` | `/api/v1/admin/instances/{server_id}/recover` | 재진단 후 복구 실행 및 Nova 상태 관찰 | `plan_fingerprint` (필수, 소문자 16진수 64자) |
 | `GET` | `/api/v1/admin/instances/{server_id}/recovery-status` | 재실행 없이 Nova 상태 한 번 관찰 | 쿼리 `requested_at` (필수, timezone 있는 ISO 8601), `unconfirmed_action`, `observation_may_recover` (필요시) |
+| `GET` | `/api/v1/admin/relocation-progress` | 호스트 비우기·대피 후 요청된 인스턴스의 현재 Nova 상태를 매번 새로 읽어 단계 판정: `pending`(진행 중) · `needs_confirm`(`VERIFY_RESIZE`, 크기 조정 확정 필요) · `completed`(원본이 아닌 호스트에서 작업 없이 ACTIVE/SHUTOFF) · `failed`(ERROR) · `unknown`(조회 불가). 하이퍼바이저 화면이 3초 뒤부터 5초 간격, 최대 15분 조회 | 쿼리 `source_host`, `ids`(반복, 최대 200) |
 | `GET` | `/api/v1/admin/instance-recovery/errors` | 모든 프로젝트의 ERROR 인스턴스(최대 50개)를 각각 진단하고 최근 복구 시도 1건을 함께 반환. 분석 실패는 해당 항목만 `analysis_failed` | - |
 | `GET` | `/api/v1/admin/instances/{server_id}/recovery-history` | `recover` 활동 기록 최신순 20건(상태·시나리오·관측 상태·단계 결과). 활동 저장소 불가 시 `503` | - |
 | `GET` | `/api/v1/admin/instances/health` | 전체 인스턴스 헬스 스냅샷 | - |
@@ -621,7 +622,7 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 
 복구 경로는 관리자 전용입니다. `recovery-analysis`는 서버가 ERROR가 아니거나 필요한 OpenStack 조회가 실패해도 진단 결과(`auto_executable: false`)를 반환합니다.
 
-모든 시나리오는 공통 검사로 `compute_host_assigned`(Nova가 호스트를 배정함), `compute_service_up`(그 호스트의 `nova-compute`가 하나로 특정되고 `up`이며 forced_down 아님)을 포함하고, GPU flavor는 `gpu_allocation_retained`(Placement consumer 할당에 `CUSTOM_PCI_*`/`PGPU`/`VGPU`가 남아 있음)를 추가합니다. 호스트 미배정·서비스 down 확인·GPU 할당 소실이 **확정**되면 시나리오가 각각 `scheduling_failed`, `host_down`, `gpu_unavailable`로 바뀌고 단계는 `manual` 하나뿐입니다. 조회 실패처럼 확정되지 않은 경우는 시나리오를 바꾸지 않고 자동 실행만 차단합니다. GPU 할당이 사라진 인스턴스를 원래 호스트에서 재시작하면 PCI 장치 부족으로 다시 ERROR가 되므로 자동 복구하지 않습니다.
+모든 시나리오는 공통 검사로 `compute_host_assigned`(Nova가 호스트를 배정함), `compute_service_up`(그 호스트의 `nova-compute`가 하나로 특정되고 `up`이며 forced_down 아님)을 포함하고, GPU flavor는 `gpu_allocation_retained`를 추가합니다. flavor alias가 가리키는 GPU 리소스 클래스(`CUSTOM_PCI_<vendor>_<product>`, `resources:PGPU/VGPU`는 `PGPU`/`VGPU`)가 요구 개수만큼 **현재 compute 노드의 Placement 공급자 트리에만** 할당되어 있고 다른 GPU 종류가 없어야 통과합니다. 2개 중 1개만 남음, 다른 종류, 다른 호스트에 남은 할당은 확정된 `gpu_unavailable`이며, 조회 불가나 alias를 리소스로 매핑할 수 없는 경우는 시나리오를 바꾸지 않고 실행만 막습니다. 호스트 미배정·서비스 down 확인·GPU 할당 소실이 **확정**되면 시나리오가 각각 `scheduling_failed`, `host_down`, `gpu_unavailable`로 바뀌고 단계는 `manual` 하나뿐입니다. 조회 실패처럼 확정되지 않은 경우는 시나리오를 바꾸지 않고 자동 실행만 차단합니다. GPU 할당이 사라진 인스턴스를 원래 호스트에서 재시작하면 PCI 장치 부족으로 다시 ERROR가 되므로 자동 복구하지 않습니다.
 
 관리자 인스턴스 화면의 **ERROR 인스턴스 복구** 패널은 펼칠 때만 `instance-recovery/errors`를 호출합니다. 일괄 실행은 확인 체크 후 `auto_executable` 항목만 목록에서 받은 `plan_fingerprint`로 `recover`를 하나씩 순차 호출합니다. 각 요청은 서버에서 재진단·잠금·감사되며, `409`(계획 변경·진행 중)는 건너뜀으로 표시합니다. 진행 결과는 `recover` 활동 기록으로 남고 `recovery-history`로 추적합니다.
 

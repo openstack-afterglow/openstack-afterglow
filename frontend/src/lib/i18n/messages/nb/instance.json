@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "Kontroller først at instansen har status ACTIVE og støtter gjesteagenten.",
 	"controller.password.requestSent": "Forespørsel om passordendring sendt. Kontroller at endringen er tatt i bruk via gjestekonsollen, RDP eller SSH.",
 	"controller.migration.failed": "Migrering mislyktes",
+	"controller.migration.coldFallback": "CPU-modellene på kilde- og målverten er ulike, så kaldmigrering ({host}) ble bedt om i stedet for direktemigrering. Gjesten starter kort på nytt, og flyttingen må bekreftes som endret størrelse.",
 	"controller.migration.abortRequested": "Forespørsel om å avbryte migreringen sendt.",
 	"controller.migration.abortFailed": "Kunne ikke avbryte migreringen",
 	"controller.migration.forceCompleteRequested": "Forespørsel om tvungen fullføring av migreringen sendt.",

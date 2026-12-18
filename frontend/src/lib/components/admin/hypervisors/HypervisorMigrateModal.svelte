@@ -5,6 +5,7 @@
 	import { dialogFocus } from '$lib/utils/dialogFocus';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import { toast } from '$lib/stores/toast';
 
 	let {
 		open = $bindable(false),
@@ -63,12 +64,13 @@
 		error = '';
 		try {
 			if (type === 'live') {
-				await api.post(
+				const outcome = await api.post<{ mode?: 'live' | 'cold'; host?: string | null }>(
 					`/api/v1/admin/instances/${serverId}/live-migrate`,
 					{ host: selectedHost || null, block_migration: 'auto' },
 					$auth.token ?? undefined,
 					$auth.projectId ?? undefined,
 				);
+				if (outcome?.mode === 'cold') toast.warning(t('hypervisors.migrate.coldFallback', { host: outcome.host ?? '-' }), 8000);
 			} else {
 				await api.post(
 					`/api/v1/admin/instances/${serverId}/cold-migrate`,

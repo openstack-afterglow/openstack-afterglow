@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "Kwanza hakikisha kwamba instansi iko katika hali ya ACTIVE na inasaidia programu wakala ya mfumo mgeni.",
 	"controller.password.requestSent": "Ombi la kubadilisha nenosiri limetumwa. Thibitisha kuwa mabadiliko yametekelezwa kupitia konsoli ya mfumo mgeni, RDP, au SSH.",
 	"controller.migration.failed": "Uhamishaji umeshindwa",
+	"controller.migration.coldFallback": "Miundo ya CPU ya Host chanzo na lengwa inatofautiana, kwa hivyo uhamishaji baada ya kuzima ({host}) umeombwa badala ya uhamishaji wa moja kwa moja. Mfumo mgeni utawashwa upya kwa muda mfupi na uhamisho unahitaji uthibitisho wa kubadilisha ukubwa.",
 	"controller.migration.abortRequested": "Ombi la kusitisha uhamishaji limetumwa.",
 	"controller.migration.abortFailed": "Imeshindwa kusitisha uhamishaji",
 	"controller.migration.forceCompleteRequested": "Ombi la kulazimisha kukamilika kwa uhamishaji limetumwa.",

@@ -1247,20 +1247,56 @@ def test_source_compute_service_must_be_up(mock_conn, service, scenario):
     assert analysis["auto_executable"] is False
 
 
-def _gpu_server(conn, resources):
+_GPU_CHILD = "00000000-0000-4000-8000-0000000000aa"
+_OTHER_HOST_CHILD = "00000000-0000-4000-8000-0000000000bb"
+
+
+def _gpu_server(conn, allocations, *, alias="RTX4090:2", tree_error=False):
     conn.compute.get_server.return_value.flavor = {
         "id": "gpu-flavor",
         "disk": 0,
-        "original_name": "gpu.rtx-4090x1",
-        "extra_specs": {"pci_passthrough:alias": "RTX4090:1"},
+        "original_name": "gpu.rtx-4090x2",
+        "extra_specs": {"pci_passthrough:alias": f"{alias},AD102-audio:2"},
     }
-    conn.placement.get.return_value.json.return_value = {"allocations": {_SOURCE_PROVIDER: {"resources": resources}}}
+
+    def placement_get(path, params=None, **kwargs):
+        response = MagicMock()
+        if path == "/resource_providers" and params == {"name": _SOURCE_NODE}:
+            if tree_error:
+                raise RuntimeError("Placement unavailable")
+            response.json.return_value = {"resource_providers": [{"uuid": _SOURCE_PROVIDER, "name": _SOURCE_NODE}]}
+        elif path == "/resource_providers" and params == {"in_tree": _SOURCE_PROVIDER}:
+            response.json.return_value = {"resource_providers": [{"uuid": _SOURCE_PROVIDER}, {"uuid": _GPU_CHILD}]}
+        else:
+            response.json.return_value = {"allocations": allocations}
+        return response
+
+    conn.placement.get.side_effect = placement_get
     return conn
 
 
-def test_gpu_server_without_device_allocation_is_not_restarted(mock_conn):
-    conn = _gpu_server(_configure_recovery(mock_conn, "generic_error"), {"VCPU": 4, "MEMORY_MB": 8192})
-    analysis = instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+def _gpu_analysis(mock_conn, allocations, **kwargs):
+    conn = _gpu_server(_configure_recovery(mock_conn, "generic_error"), allocations, **kwargs)
+    return conn, instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+
+
+_HOST_CPU = {_SOURCE_PROVIDER: {"resources": {"VCPU": 4, "MEMORY_MB": 8192}}}
+
+
+@pytest.mark.parametrize(
+    ("gpu_allocations", "fragment"),
+    [
+        ({}, "RTX4090 필요 2개"),
+        ({_GPU_CHILD: {"resources": {"CUSTOM_PCI_10DE_2684": 1, "CUSTOM_PCI_10DE_22BA": 1}}}, "할당 1개"),
+        ({_GPU_CHILD: {"resources": {"CUSTOM_PCI_10DE_2684": 1, "CUSTOM_PCI_10DE_2204": 1}}}, "요청하지 않은 GPU 종류"),
+        ({_OTHER_HOST_CHILD: {"resources": {"CUSTOM_PCI_10DE_2684": 2}}}, "다른 호스트에 남은 GPU 할당"),
+    ],
+    ids=["none", "one-of-two", "other-kind", "other-host"],
+)
+def test_gpu_allocation_must_match_flavor_kind_count_and_host(mock_conn, gpu_allocations, fragment):
+    conn, analysis = _gpu_analysis(mock_conn, {**_HOST_CPU, **gpu_allocations})
+    check = next(item for item in analysis["checks"] if item["key"] == "gpu_allocation_retained")
+    assert check["passed"] is False and fragment in check["detail"]
     assert analysis["scenario"] == "gpu_unavailable"
     assert analysis["auto_executable"] is False
     with pytest.raises(ValueError, match="자동 복구 조건 미충족"):
@@ -1268,12 +1304,26 @@ def test_gpu_server_without_device_allocation_is_not_restarted(mock_conn):
     _assert_no_mutations(conn)
 
 
-def test_gpu_server_with_retained_device_keeps_restart_plan(mock_conn):
-    conn = _gpu_server(
-        _configure_recovery(mock_conn, "generic_error"),
-        {"VCPU": 4, "MEMORY_MB": 8192, "CUSTOM_PCI_10DE_2684": 1},
+@pytest.mark.parametrize(
+    ("kwargs", "fragment"),
+    [({"tree_error": True}, "읽을 수 없어"), ({"alias": "UNKNOWN-GPU:1"}, "확인할 수 없습니다")],
+    ids=["placement-unreadable", "alias-unmapped"],
+)
+def test_unverifiable_gpu_allocation_blocks_without_gpu_scenario(mock_conn, kwargs, fragment):
+    conn, analysis = _gpu_analysis(
+        mock_conn, {**_HOST_CPU, _GPU_CHILD: {"resources": {"CUSTOM_PCI_10DE_2684": 2}}}, **kwargs
     )
-    analysis = instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+    check = next(item for item in analysis["checks"] if item["key"] == "gpu_allocation_retained")
+    assert check["passed"] is False and fragment in check["detail"]
+    assert analysis["scenario"] == "generic_error"
+    assert analysis["auto_executable"] is False
+
+
+def test_gpu_server_with_full_allocation_on_its_host_keeps_restart_plan(mock_conn):
+    _, analysis = _gpu_analysis(
+        mock_conn,
+        {**_HOST_CPU, _GPU_CHILD: {"resources": {"CUSTOM_PCI_10DE_2684": 2, "CUSTOM_PCI_10DE_22BA": 2}}},
+    )
     assert _checks(analysis)["gpu_allocation_retained"] is True
     assert analysis["scenario"] == "generic_error"
     assert analysis["auto_executable"] is True

@@ -7,6 +7,34 @@
 
 ## [Unreleased]
 
+## [1.55.6] - 2026-12-18 (UTC)
+
+### Changed
+
+- 관리자 라이브 마이그레이션이 원본과 대상 호스트의 CPU 모델을 비교합니다. 모델이 다르거나 확인되지 않으면 같은 대상으로 콜드 마이그레이션을 요청하고 화면에 알립니다. 대상을 비워 두면 Nova 스케줄러에 맡기지 않고 용량·GPU·CPU 모델을 보고 Afterglow가 대상을 고르며, 놓을 곳이 없으면 요청하지 않습니다. 호스트 비우기도 같은 CPU 모델 대상을 먼저 고르고, 다른 모델로만 갈 수 있으면 콜드 마이그레이션으로 바꿉니다. CPU 세대가 다른 호스트(예: Xeon E5 v4 ↔ 12·13세대 Core)로 라이브 이동하면 `guest CPU doesn't match specification`으로 실패해 인스턴스가 ERROR가 되던 문제를 막습니다.
+
+### Changed (English)
+
+- Admin live migration now compares the CPU models of the source and target hosts. When they differ or are unknown, it requests cold migration to the same target and tells the administrator. Without a target, Afterglow chooses one by capacity, GPU and CPU model instead of leaving it to the Nova scheduler, and sends nothing when no host fits. Host drain also prefers targets with the source CPU model and switches to cold migration when only another model fits. This prevents live moves across CPU generations (for example Xeon E5 v4 to 12th/13th gen Core) from failing with `guest CPU doesn't match specification` and leaving the instance in ERROR.
+
+### Fixed
+
+- ERROR 인스턴스 복구의 GPU 검사가 GPU 할당이 하나라도 있으면 통과하던 것을, flavor가 요구하는 GPU 종류·개수가 모두 현재 호스트에 할당되어 있을 때만 통과하도록 고쳤습니다. 2개 중 1개만 남은 경우, 다른 종류, 다른 호스트에 남은 할당, 조회 불가는 모두 재시작하지 않습니다.
+- 호스트 이동 계획이 카탈로그 flavor를 가져올 때 로컬 `ephemeral` 디스크를 빠뜨려, 볼륨 부팅 VM의 임시 디스크를 대상 용량 계산에서 놓치던 문제를 고쳤습니다.
+
+### Fixed (English)
+
+- The ERROR recovery GPU check passed when any GPU allocation existed; it now passes only when every GPU kind and count the flavor requests is allocated on the instance's current host. One of two left, another kind, an allocation left on another host, and unreadable data all keep the instance from restarting.
+- Host relocation planning dropped the flavor's local `ephemeral` disk when reading catalog flavors, so a volume-backed VM's ephemeral disk was missed in target capacity.
+
+### Added
+
+- 호스트 비우기·대피 결과에서 요청 접수와 실제 이동을 구분합니다. 요청된 인스턴스마다 Nova 상태를 다시 읽어 "이동 진행 중", "이동 완료(호스트)", "이동됨 · 크기 조정 확정 필요", "이동 실패"를 표시합니다(`GET /api/v1/admin/relocation-progress`).
+
+### Added (English)
+
+- Host drain and evacuation results now separate acceptance from the actual move: each requested instance is re-read from Nova and shown as moving, moved (host), moved with resize confirmation needed, or failed (`GET /api/v1/admin/relocation-progress`).
+
 ## [1.55.5] - 2026-12-18 (UTC)
 
 ### Added

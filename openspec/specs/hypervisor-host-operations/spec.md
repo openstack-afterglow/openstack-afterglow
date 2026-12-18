@@ -37,7 +37,7 @@ The system SHALL expose whole-host evacuation for `down` source hosts only after
 - **THEN** eligible instances receive individual evacuation requests, unsupported or stale instances are skipped, failures are shown per instance, and accepted requests are labeled as pending relocation rather than completion
 
 ### Requirement: Whole-host relocation reserves verified target capacity before dispatch
-Before dispatching any evacuation or drain request, the system SHALL plan every source instance against fresh capacity of healthy, enabled target hosts and reserve each planned placement before planning the next. Capacity SHALL include vCPU and RAM from Placement (allocation ratio and reserved applied), local disk only where the target reports `DISK_GB` inventory, and exact compatible free GPU devices. Volume-backed instances SHALL NOT count root-disk demand. Planning order SHALL be deterministic: GPU workloads, then ACTIVE workloads, then smaller normalized footprint, then server ID. An instance without a fitting target SHALL be skipped with a reason and SHALL NOT receive a Nova request.
+Before dispatching any evacuation or drain request, the system SHALL plan every source instance against fresh capacity of healthy, enabled target hosts and reserve each planned placement before planning the next. Capacity SHALL include vCPU and RAM from Placement (allocation ratio and reserved applied), local disk only where the target reports `DISK_GB` inventory, and exact compatible free GPU devices. Volume-backed instances SHALL NOT count root-disk demand, while the flavor's local ephemeral disk SHALL always count. Planning order SHALL be deterministic: GPU workloads, then ACTIVE workloads, then smaller normalized footprint, then server ID. An instance without a fitting target SHALL be skipped with a reason and SHALL NOT receive a Nova request.
 
 #### Scenario: GPU instance has no compatible free device
 - **WHEN** a fenced evacuation or drain includes a GPU instance and no healthy enabled target has a free device of the same type
@@ -50,3 +50,21 @@ Before dispatching any evacuation or drain request, the system SHALL plan every 
 #### Scenario: Healthy-host drain
 - **WHEN** an administrator drains an `up/disabled` host
 - **THEN** non-GPU ACTIVE instances request live migration and GPU or SHUTOFF instances request cold migration to their planned target host
+
+### Requirement: Live migration only targets hosts with the same CPU model
+The system SHALL request live migration only when the source and target hypervisors report the same libvirt CPU model. When the models differ or either is unknown, the system SHALL request cold migration to the chosen target instead and report that change. A single-instance live migration without an explicit target SHALL be planned by the system against verified capacity, GPU and CPU model rather than delegated to the scheduler, and SHALL send no Nova request when no target fits.
+
+#### Scenario: Explicit target with a different CPU generation
+- **WHEN** an administrator requests live migration of an instance to a host whose CPU model differs from the source host
+- **THEN** a cold migration to that host is requested and the response reports `mode: cold` with reason `cpu_model_mismatch`
+
+#### Scenario: Drain with mixed CPU generations
+- **WHEN** a host drain plans a running non-GPU instance and both same-model and other-model targets have capacity
+- **THEN** the same-model target is chosen for live migration; only when no same-model target fits is a cold migration to another model planned
+
+### Requirement: Relocation results distinguish acceptance from completion
+After a drain or evacuation, the system SHALL re-read each requested instance from Nova and report it as pending, moved, moved with resize confirmation needed (`VERIFY_RESIZE`), failed (`ERROR`) or unknown, and SHALL NOT present an accepted request as a completed move.
+
+#### Scenario: Cold-migrated instance awaits confirmation
+- **WHEN** a requested instance reaches `VERIFY_RESIZE` on another host
+- **THEN** its result shows that it moved and needs resize confirmation, and polling stops for it

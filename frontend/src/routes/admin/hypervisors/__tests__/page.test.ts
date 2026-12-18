@@ -147,6 +147,37 @@ describe('admin hypervisor host controls', () => {
 		));
 	});
 
+	it('follows each accepted request until Nova shows the move finished, separately from acceptance', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const progress = vi.fn(async () => ({ items: { 'vm-1': { phase: 'needs_confirm', host: 'compute-9', status: 'VERIFY_RESIZE' } } }));
+			const detail = host();
+			api.get.mockImplementation(async (path: string) => {
+				if (path === '/api/v1/admin/hypervisors') return [{ ...detail, name: 'compute-1' }];
+				if (path === '/api/v1/admin/hypervisors/hv-1') return detail;
+				if (path === '/api/v1/admin/gpu-hosts') return { aggregated_hosts: [], gpu_types: [] };
+				if (path.startsWith('/api/v1/admin/relocation-progress?')) return progress();
+				throw new Error(`Unexpected GET ${path}`);
+			});
+			api.post.mockResolvedValueOnce({ source_host: 'compute-1', mode: 'migrate', items: [
+				{ id: 'vm-1', name: 'production-vm', action: 'cold-migrate', outcome: 'requested' },
+			] });
+			const section = await openHost();
+			await fireEvent.click(within(section).getByRole('button', { name: '호스트 비우기' }));
+			await fireEvent.click(within(section).getByRole('button', { name: '호스트 비우기 시작' }));
+			const results = await within(section).findByRole('status', { name: '호스트 이동 요청 결과' });
+			expect(within(results).queryByText(/크기 조정 확정 필요/)).toBeNull();
+			await vi.advanceTimersByTimeAsync(3_100);
+			expect(await within(results).findByText(/이동됨 · 크기 조정 확정 필요\(compute-9\)/)).toBeTruthy();
+			expect(api.get).toHaveBeenCalledWith('/api/v1/admin/relocation-progress?source_host=compute-1&ids=vm-1', 'admin-token', 'admin-project');
+			// A terminal phase stops polling.
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(progress).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('submits a whole-host request once, blocks host switching while pending, then refreshes', async () => {
 		const other = { ...host('up', 'enabled'), id: 'hv-2', name: 'compute-2', hypervisor_hostname: 'compute-2' };
 		let detail = host();

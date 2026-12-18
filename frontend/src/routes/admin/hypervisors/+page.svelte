@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PageShell from '$lib/components/ui/PageShell.svelte';
-	import { onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -15,7 +15,7 @@
 	import type { HypervisorRow } from '$lib/components/admin/hypervisors/HypervisorTable.svelte';
 	import HypervisorDetailPanel from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import type { HypervisorDetail } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
-	import type { HostRelocationResult } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
+	import type { HostRelocationResult, RelocationProgress } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import HypervisorMigrateModal from '$lib/components/admin/hypervisors/HypervisorMigrateModal.svelte';
 	import type { AggregatedHost, GpuResponse, GpuType } from '$lib/types/gpu';
 	import { t } from '$lib/i18n/ns/admin-compute';
@@ -37,6 +37,47 @@
 	let actionPending = $state(false);
 	let actionError = $state('');
 	let relocationResult = $state<HostRelocationResult | null>(null);
+	let relocationProgress = $state<Record<string, RelocationProgress>>({});
+	let progressTimer: ReturnType<typeof setTimeout> | null = null;
+	let progressGeneration = 0;
+	const PROGRESS_FIRST_MS = 3_000;
+	const PROGRESS_INTERVAL_MS = 5_000;
+	const PROGRESS_WINDOW_MS = 15 * 60_000;
+	const PROGRESS_TERMINAL = new Set(['completed', 'failed', 'needs_confirm']);
+
+	function stopProgress() {
+		progressGeneration += 1;
+		if (progressTimer) clearTimeout(progressTimer);
+		progressTimer = null;
+		relocationProgress = {};
+	}
+
+	// Nova accepting a request is not completion: re-read each requested server until it lands.
+	function trackProgress(result: HostRelocationResult, context: ReturnType<typeof hostContext>) {
+		stopProgress();
+		const ids = result.items.filter(item => item.outcome === 'requested').map(item => item.id);
+		if (ids.length === 0) return;
+		const generation = progressGeneration;
+		const selection = selectionGeneration;
+		const alive = () => generation === progressGeneration && context.hvId === selectedId && selection === selectionGeneration;
+		const deadline = Date.now() + PROGRESS_WINDOW_MS;
+		const query = new URLSearchParams({ source_host: result.source_host });
+		for (const id of ids) query.append('ids', id);
+		const poll = async () => {
+			if (!alive()) return;
+			try {
+				const read = await api.get<{ items: Record<string, RelocationProgress> }>(`/api/v1/admin/relocation-progress?${query}`, context.token, context.projectId);
+				if (!alive()) return;
+				relocationProgress = read.items;
+				if (ids.every(id => PROGRESS_TERMINAL.has(read.items[id]?.phase))) return;
+			} catch {
+				// A failed read keeps the last observation; the next poll retries.
+			}
+			if (alive() && Date.now() < deadline) progressTimer = setTimeout(poll, PROGRESS_INTERVAL_MS);
+		};
+		progressTimer = setTimeout(poll, PROGRESS_FIRST_MS);
+	}
+	onDestroy(stopProgress);
 	let inspection = $state<RemovalInspection | null>(null);
 	let removalResult = $state<RemovalResult | null>(null);
 	let removalNotice = $state('');
@@ -72,6 +113,7 @@
 		detailError = '';
 		actionError = '';
 		relocationResult = null;
+		stopProgress();
 		inspection = null;
 		removalResult = null;
 		removalNotice = '';
@@ -279,6 +321,7 @@
 		actionPending = true;
 		actionError = '';
 		relocationResult = null;
+		stopProgress();
 		try {
 			await api.put(`/api/v1/admin/hypervisors/${context.hvId}/service`, enabled ? { status: 'enabled' } : { status: 'disabled', reason: reason!.trim() }, context.token, context.projectId);
 			if (!context.current()) return false;
@@ -301,10 +344,12 @@
 		actionPending = true;
 		actionError = '';
 		relocationResult = null;
+		stopProgress();
 		try {
 			const response = await api.post<HostRelocationResult>(`/api/v1/admin/hypervisors/${context.hvId}/relocate`, mode === 'evacuate' ? { mode, fenced: true } : { mode }, context.token, context.projectId);
 			if (!context.current()) return false;
 			relocationResult = response;
+			trackProgress(response, context);
 			await refreshHost(context.hvId);
 			return true;
 		} catch (e) {
@@ -400,6 +445,7 @@
 		pending={actionPending}
 		error={actionError}
 		result={relocationResult}
+		progress={relocationProgress}
 		onSchedule={scheduleHost}
 		onRelocate={relocateHost}
 		onMigrate={openMigrate}

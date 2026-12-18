@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "First verify that the instance is ACTIVE and supports the guest agent.",
 	"controller.password.requestSent": "Password-change request sent. Verify its application through the guest console, RDP, or SSH.",
 	"controller.migration.failed": "Migration failed",
+	"controller.migration.coldFallback": "The source and target CPU models differ, so cold migration ({host}) was requested instead of live migration. The guest restarts briefly and the move needs resize confirmation.",
 	"controller.migration.abortRequested": "Migration abort request sent.",
 	"controller.migration.abortFailed": "Failed to abort migration",
 	"controller.migration.forceCompleteRequested": "Migration force-complete request sent.",

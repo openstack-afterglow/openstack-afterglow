@@ -1047,6 +1047,8 @@ def _planned_relocation(conn, host: str, servers: list[dict], mode: str) -> dict
             "vcpus": flavor.vcpus,
             "ram": flavor.ram,
             "disk": flavor.disk,
+            # Local ephemeral disk is claimed as DISK_GB even for volume-backed servers.
+            "ephemeral": getattr(flavor, "ephemeral", 0) or 0,
             "extra_specs": nova_service.flavor_extra_specs(conn.compute, flavor),
         }
     alias_map = build_alias_to_device_name_map()
@@ -1085,8 +1087,58 @@ def _planned_relocation(conn, host: str, servers: list[dict], mode: str) -> dict
         workloads.append(workload)
     if not any(not item.get("unsupported") for item in workloads):
         return {row["id"]: row for row in plan_relocation(workloads, [], mode=mode)}
-    capacities = collect_host_capacities(conn, source_host=host)
-    return {row["id"]: row for row in plan_relocation(workloads, capacities, mode=mode)}
+    capacities, cpu_models = collect_host_capacities(conn, source_host=host)
+    return {
+        row["id"]: row
+        for row in plan_relocation(workloads, capacities, mode=mode, source_cpu_model=cpu_models.get(host))
+    }
+
+
+_RELOCATION_PROGRESS_LIMIT = 200
+
+
+def _relocation_phase(server: dict | None, source_host: str) -> dict:
+    """Classify one relocated server from a fresh Nova read; acceptance is not completion."""
+    if server is None:
+        return {"phase": "unknown", "host": None, "status": None}
+    status = server.get("status")
+    host = server.get("OS-EXT-SRV-ATTR:host")
+    task = server.get("OS-EXT-STS:task_state")
+    if status == "ERROR":
+        phase = "failed"
+    elif status == "VERIFY_RESIZE":
+        phase = "needs_confirm"
+    elif host and host != source_host and task is None and status in ("ACTIVE", "SHUTOFF"):
+        phase = "completed"
+    else:
+        phase = "pending"
+    return {"phase": phase, "host": host, "status": status}
+
+
+def _collect_relocation_progress(conn, source_host: str, ids: list[str]) -> dict[str, dict]:
+    endpoint = conn.compute.get_endpoint()
+    progress = {}
+    for server_id in ids:
+        try:
+            response = conn.session.get(f"{endpoint}/servers/{server_id}", headers=nova_hosts.NOVA_HOST_HEADERS)
+            response.raise_for_status()
+            server = response.json()["server"]
+        except Exception:
+            server = None
+        progress[server_id] = _relocation_phase(server, source_host)
+    return progress
+
+
+@router.get("/relocation-progress", dependencies=[Depends(require_admin)])
+async def get_relocation_progress(
+    response: Response,
+    source_host: str = Query(..., min_length=1),
+    ids: list[str] = Query(..., min_length=1, max_length=_RELOCATION_PROGRESS_LIMIT),
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+):
+    """Per-instance relocation progress after host drain or evacuation (fresh Nova read each call)."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"items": await asyncio.to_thread(_collect_relocation_progress, conn, source_host, ids)}
 
 
 class HypervisorRelocateRequest(BaseModel):
@@ -1193,7 +1245,10 @@ async def relocate_hypervisor_servers(
                         **entry,
                         "action": action_name,
                         "outcome": "requested",
-                        "detail": f"대상 {target_host}; Nova 요청 접수, 완료되지 않음",
+                        "detail": (
+                            "CPU 모델이 달라 콜드 마이그레이션; " if plan["reason"] == "cpu_model_mismatch" else ""
+                        )
+                        + f"대상 {target_host}; Nova 요청 접수, 완료되지 않음",
                     }
                 )
             except Exception:
@@ -2625,16 +2680,74 @@ async def list_compute_hosts(
         raise HTTPException(status_code=500, detail="컴퓨트 호스트 목록 조회 실패")
 
 
+_MIGRATION_SKIP_MESSAGES = {
+    "insufficient_capacity": "자원이 충분한 대상 호스트가 없습니다",
+    "gpu_unavailable": "호환되는 빈 GPU가 있는 대상 호스트가 없습니다",
+    "unsupported_state": "현재 상태에서는 이동할 수 없습니다(ACTIVE 또는 SHUTOFF만 가능)",
+    "resource_demand_unavailable": "인스턴스 자원 요구량을 확인할 수 없습니다",
+    "gpu_type_unknown": "인스턴스 GPU 종류를 확인할 수 없습니다",
+}
+
+
+def _live_migration_decision(conn, server_id: str, requested_host: str | None) -> dict:
+    """Choose live or cold migration so a guest never resumes on a different CPU model.
+
+    With ``host-model`` guests a live migration to a host of another CPU generation fails
+    after transfer starts (missing CPU features) and leaves the instance in ERROR. An
+    explicit target is kept but switched to cold migration when the CPU models differ or
+    are unknown. Without a target Afterglow plans one itself (capacity, GPU, CPU model)
+    instead of letting the scheduler pick an incompatible host.
+    """
+    from app.services.openstack_inventory import _fetch_hypervisors_raw
+
+    endpoint = conn.compute.get_endpoint()
+    response = conn.session.get(f"{endpoint}/servers/{server_id}", headers=nova_hosts.NOVA_HOST_HEADERS)
+    response.raise_for_status()
+    server = response.json()["server"]
+    source = server.get("OS-EXT-SRV-ATTR:host")
+    if not source:
+        raise HTTPException(status_code=409, detail="인스턴스가 배정된 호스트가 없어 이동할 수 없습니다")
+    if requested_host:
+        models: dict[str, str | None] = {}
+        for hypervisor in _fetch_hypervisors_raw(conn, strict=True):
+            service = hypervisor.get("service") or {}
+            name = service.get("host") or hypervisor.get("hypervisor_hostname")
+            if name:
+                models[name] = nova.extract_cpu_model(hypervisor)
+        source_model = models.get(source)
+        if source_model is not None and source_model == models.get(requested_host):
+            return {"action": "live-migrate", "host": requested_host, "reason": None}
+        return {"action": "cold-migrate", "host": requested_host, "reason": "cpu_model_mismatch"}
+    plan = _planned_relocation(conn, source, [server], "migrate")[server_id]
+    if plan["outcome"] == "skipped":
+        raise HTTPException(
+            status_code=409,
+            detail=_MIGRATION_SKIP_MESSAGES.get(plan["reason"], "이동할 수 있는 대상 호스트가 없습니다"),
+        )
+    return {"action": plan["action"], "host": plan["target_host"], "reason": plan["reason"]}
+
+
 @router.post("/instances/{server_id}/live-migrate", dependencies=[Depends(require_admin)])
 async def live_migrate_instance(
     server_id: str,
     req: LiveMigrateRequest,
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
-    """인스턴스 라이브 마이그레이션."""
+    """인스턴스 라이브 마이그레이션. CPU 모델이 다른 대상이면 콜드 마이그레이션으로 바꾼다."""
     try:
-        await asyncio.to_thread(nova.live_migrate_server, conn, server_id, req.host, req.block_migration)
-        return {"status": "migrating"}
+        decision = await asyncio.to_thread(_live_migration_decision, conn, server_id, req.host)
+        if decision["action"] == "live-migrate":
+            await asyncio.to_thread(nova.live_migrate_server, conn, server_id, decision["host"], req.block_migration)
+        else:
+            await asyncio.to_thread(nova.cold_migrate_server, conn, server_id, decision["host"])
+        return {
+            "status": "migrating",
+            "mode": "live" if decision["action"] == "live-migrate" else "cold",
+            "host": decision["host"],
+            "reason": decision["reason"],
+        }
+    except HTTPException:
+        raise
     except Exception as e:
         _logger.warning("라이브 마이그레이션 실패: %s", e)
         raise HTTPException(status_code=400, detail=nova._extract_os_error(e))

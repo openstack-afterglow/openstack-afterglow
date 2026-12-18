@@ -79,7 +79,20 @@
 		items: HostRelocationItem[];
 	}
 
+	export interface RelocationProgress {
+		phase: 'pending' | 'completed' | 'needs_confirm' | 'failed' | 'unknown';
+		host: string | null;
+		status: string | null;
+	}
+
 	const OUTCOME_KEY = { requested: 'hypervisors.outcome.requested', failed: 'hypervisors.outcome.failed', skipped: 'hypervisors.outcome.skipped' } as const;
+	const PHASE_KEY = {
+		pending: 'hypervisors.progress.pending',
+		completed: 'hypervisors.progress.completed',
+		needs_confirm: 'hypervisors.progress.needsConfirm',
+		failed: 'hypervisors.progress.failed',
+		unknown: 'hypervisors.progress.unknown',
+	} as const;
 	const ACTION_KEY = {
 		'live-migrate': 'hypervisors.action.liveMigrate',
 		'cold-migrate': 'hypervisors.action.coldMigrate',
@@ -106,6 +119,7 @@
 		pending = false,
 		error = '',
 		result = null,
+		progress = {},
 		onSchedule,
 		onRelocate,
 		inspection = null,
@@ -124,6 +138,7 @@
 		pending?: boolean;
 		error?: string;
 		result?: HostRelocationResult | null;
+		progress?: Record<string, RelocationProgress>;
 		onSchedule: (enabled: boolean, reason?: string) => Promise<boolean>;
 		onRelocate: (mode: 'migrate' | 'evacuate', fenced: boolean) => Promise<boolean>;
 		inspection?: RemovalInspection | null;
@@ -298,6 +313,9 @@
 							{#each result.items as item (item.id)}
 								<li class={item.outcome === 'failed' ? 'text-[var(--color-state-danger-text)]' : item.outcome === 'skipped' ? 'text-ink-2' : 'text-ink-0'}>
 									{t('hypervisors.result.item', { name: item.name || item.id, id: item.id, outcome: t(OUTCOME_KEY[item.outcome]), action: item.action ? 'present' : 'none', actionLabel: item.action ? t(ACTION_KEY[item.action]) : '', detail: item.detail ? 'present' : 'none', detailText: item.detail ?? '' })}
+									{#if item.outcome === 'requested' && progress[item.id]}
+										<span class={progress[item.id].phase === 'failed' ? 'text-[var(--color-state-danger-text)]' : progress[item.id].phase === 'completed' ? 'text-[var(--color-state-success-text)]' : 'text-ink-2'}> · {t(PHASE_KEY[progress[item.id].phase], { host: progress[item.id].host ?? '-' })}</span>
+									{/if}
 								</li>
 							{/each}
 						</ul>

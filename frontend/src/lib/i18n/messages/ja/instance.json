@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "インスタンスがACTIVEで、ゲストエージェントに対応していることを先に確認してください。",
 	"controller.password.requestSent": "パスワード変更リクエストを送信しました。ゲストのコンソール・RDP・SSHで実際の適用を確認してください。",
 	"controller.migration.failed": "マイグレーションに失敗しました",
+	"controller.migration.coldFallback": "移行元と移行先の CPU モデルが異なるため、ライブではなくコールド移行（{host}）を要求しました。ゲストは一時的に再起動し、移動後にリサイズの確定が必要です。",
 	"controller.migration.abortRequested": "マイグレーション中断リクエストを送信しました。",
 	"controller.migration.abortFailed": "マイグレーションの中断に失敗しました",
 	"controller.migration.forceCompleteRequested": "マイグレーション強制完了リクエストを送信しました。",

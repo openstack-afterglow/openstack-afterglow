@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "প্রথমে ACTIVE অবস্থা এবং গেস্ট এজেন্ট সমর্থন আছে কি না যাচাই করতে হবে।",
 	"controller.password.requestSent": "পাসওয়ার্ড পরিবর্তনের অনুরোধ পাঠানো হয়েছে। পরিবর্তনটি কার্যকর হয়েছে কি না গেস্টের কনসোল, RDP বা SSH দিয়ে যাচাই করুন।",
 	"controller.migration.failed": "স্থানান্তর ব্যর্থ হয়েছে",
+	"controller.migration.coldFallback": "উৎস ও লক্ষ্য হোস্টের CPU মডেল আলাদা, তাই লাইভের বদলে কোল্ড মাইগ্রেশন ({host}) অনুরোধ করা হয়েছে। গেস্ট কিছুক্ষণ রিস্টার্ট হবে এবং স্থানান্তরের পরে রিসাইজ নিশ্চিত করতে হবে।",
 	"controller.migration.abortRequested": "স্থানান্তর বন্ধ করার অনুরোধ পাঠানো হয়েছে।",
 	"controller.migration.abortFailed": "স্থানান্তর বন্ধ করতে ব্যর্থ",
 	"controller.migration.forceCompleteRequested": "জোরপূর্বক স্থানান্তর সম্পন্ন করার অনুরোধ পাঠানো হয়েছে।",

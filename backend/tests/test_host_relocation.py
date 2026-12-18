@@ -57,8 +57,9 @@ def test_gpu_instances_require_matching_free_gpu_and_reserve_each_device():
 def test_maintenance_drain_uses_live_when_possible_and_cold_for_gpu():
     result = plan_relocation(
         [_instance("gpu", gpu={"RTX4090": 1}), _instance("cpu")],
-        [_host(gpu={"RTX4090": 1})],
+        [{**_host(gpu={"RTX4090": 1}), "cpu_model": "Broadwell-IBRS"}],
         mode="migrate",
+        source_cpu_model="Broadwell-IBRS",
     )
     by_id = {row["id"]: row for row in result}
     assert by_id["cpu"]["action"] == "live-migrate"
@@ -73,3 +74,32 @@ def test_ineligible_and_unhealthy_hosts_never_receive_assignments():
     )
     assert result[0]["outcome"] == "skipped"
     assert result[0]["reason"] == "insufficient_capacity"
+
+
+def test_live_migration_prefers_same_cpu_model_target():
+    same = {**_host("broadwell-host", cpu=4), "cpu_model": "Broadwell-IBRS"}
+    other = {**_host("alderlake-host", cpu=64), "cpu_model": "Skylake-Client-noTSX-IBRS"}
+    result = plan_relocation([_instance("vm")], [other, same], mode="migrate", source_cpu_model="Broadwell-IBRS")
+    assert (result[0]["target_host"], result[0]["action"], result[0]["reason"]) == (
+        "broadwell-host",
+        "live-migrate",
+        None,
+    )
+
+
+def test_different_or_unknown_cpu_model_falls_back_to_cold_migration():
+    other = {**_host("alderlake-host"), "cpu_model": "Skylake-Client-noTSX-IBRS"}
+    mismatch = plan_relocation([_instance("vm")], [other], mode="migrate", source_cpu_model="Broadwell-IBRS")
+    unknown = plan_relocation([_instance("vm")], [other], mode="migrate", source_cpu_model=None)
+    for result in (mismatch, unknown):
+        assert (result[0]["action"], result[0]["reason"]) == ("cold-migrate", "cpu_model_mismatch")
+
+
+def test_cpu_model_does_not_change_evacuation_or_stopped_guests():
+    other = {**_host("alderlake-host"), "cpu_model": "Skylake-Client-noTSX-IBRS"}
+    evacuated = plan_relocation([_instance("vm")], [other], mode="evacuate", source_cpu_model="Broadwell-IBRS")
+    stopped = plan_relocation(
+        [_instance("vm", status="SHUTOFF")], [other], mode="migrate", source_cpu_model="Broadwell-IBRS"
+    )
+    assert (evacuated[0]["action"], evacuated[0]["reason"]) == ("evacuate", None)
+    assert (stopped[0]["action"], stopped[0]["reason"]) == ("cold-migrate", None)

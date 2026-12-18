@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "Trước tiên, hãy xác minh rằng phiên bản máy ở trạng thái ACTIVE và hỗ trợ tác nhân trên máy khách.",
 	"controller.password.requestSent": "Đã gửi yêu cầu thay đổi mật khẩu. Hãy xác minh việc áp dụng qua bảng điều khiển của máy khách, RDP hoặc SSH.",
 	"controller.migration.failed": "Di chuyển thất bại",
+	"controller.migration.coldFallback": "Mẫu CPU của máy chủ nguồn và đích khác nhau nên đã yêu cầu di chuyển nguội ({host}) thay vì di chuyển trực tiếp. Máy ảo sẽ khởi động lại trong giây lát và cần xác nhận thay đổi kích thước sau khi di chuyển.",
 	"controller.migration.abortRequested": "Đã gửi yêu cầu hủy bỏ di chuyển.",
 	"controller.migration.abortFailed": "Không thể hủy bỏ di chuyển",
 	"controller.migration.forceCompleteRequested": "Đã gửi yêu cầu buộc hoàn tất di chuyển.",

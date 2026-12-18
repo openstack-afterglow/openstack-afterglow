@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from copy import copy
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -596,14 +597,51 @@ def _blocking(check: dict) -> dict:
     return {**check, "blocking": True}
 
 
-def _is_gpu_resource(resource_class: str) -> bool:
-    return resource_class.startswith("CUSTOM_PCI_") or resource_class in {"PGPU", "VGPU"}
+def _host_provider_uuids(conn: openstack.connection.Connection, node: str) -> set[str]:
+    """Every Placement provider in the named compute node's tree (root plus PCI children)."""
+    roots = conn.placement.get(
+        "/resource_providers", params={"name": node}, microversion="1.14", raise_exc=True
+    ).json()["resource_providers"]
+    if not isinstance(roots, list) or len(roots) != 1 or roots[0].get("name") != node:
+        raise ValueError("Compute node provider not unique")
+    tree = conn.placement.get(
+        "/resource_providers", params={"in_tree": roots[0]["uuid"]}, microversion="1.14", raise_exc=True
+    ).json()["resource_providers"]
+    uuids = {provider["uuid"] for provider in tree if isinstance(provider, dict) and provider.get("uuid")}
+    if roots[0]["uuid"] not in uuids:
+        raise ValueError("Compute node tree incomplete")
+    return uuids
 
 
-def _check_gpu_allocation_retained(conn: openstack.connection.Connection, server_id: str) -> dict:
-    """A GPU guest can only restart in place while Placement still holds its device."""
+def _check_gpu_allocation_retained(conn: openstack.connection.Connection, server_id: str, srv: dict) -> dict:
+    """A GPU guest restarts in place only if Placement still holds exactly its devices on its host.
+
+    The flavor's GPU kinds and counts must be allocated in full, only on the current compute
+    node's provider tree, with no other GPU kind. A partial, foreign or stray allocation is a
+    confirmed blocking condition; unreadable or unmappable data blocks without claiming it.
+    """
+    from app.services.flavor_eligibility import parse_gpu_demand
+    from app.services.gpu_inventory import gpu_alias_resource_classes, is_gpu_resource_class
+
     key, label = "gpu_allocation_retained", "GPU 장치 할당 유지"
+    flavor = srv["flavor"]
+    specs = flavor.get("extra_specs") or {}
+    has_virtual_gpu = any(re.fullmatch(r"resources\d*:[VP]GPU", str(spec)) for spec in specs)
+    demand = {alias: (gpu_alias_resource_classes(alias), count) for alias, count in parse_gpu_demand(flavor).items()}
+    # parse_gpu_demand falls back to a generic {"GPU": 1} when no alias is recognised;
+    # only an explicit resources:PGPU/VGPU spec maps "GPU" to virtual GPU classes.
+    unmapped = sorted(
+        alias for alias, (classes, _) in demand.items() if not classes or (alias == "GPU" and not has_virtual_gpu)
+    )
+    if unmapped:
+        return _check(
+            key, label, False, f"flavor GPU 종류({', '.join(unmapped)})를 Placement 리소스로 확인할 수 없습니다"
+        )
+    node = srv.get("hypervisor_hostname")
     try:
+        if not isinstance(node, str) or not node:
+            raise ValueError("Compute node unknown")
+        host_providers = _host_provider_uuids(conn, node)
         allocations = conn.placement.get(f"/allocations/{quote(server_id, safe='')}", raise_exc=True).json()[
             "allocations"
         ]
@@ -611,24 +649,44 @@ def _check_gpu_allocation_retained(conn: openstack.connection.Connection, server
             raise ValueError("Invalid Placement allocations")
     except Exception:
         logger.warning("GPU Placement 할당 수집 실패")
-        return _check(key, label, False, "Placement 할당을 읽을 수 없어 GPU 확보 여부를 확인할 수 없습니다")
-    held = sorted(
-        resource_class
-        for allocation in allocations.values()
-        if isinstance(allocation, dict) and isinstance(allocation.get("resources"), dict)
-        for resource_class, amount in allocation["resources"].items()
-        if _is_gpu_resource(resource_class) and isinstance(amount, int) and amount > 0
-    )
-    if not held:
+        return _check(
+            key, label, False, "Placement 할당 또는 호스트 공급자를 읽을 수 없어 GPU 확보 여부를 확인할 수 없습니다"
+        )
+    on_host: dict[str, int] = {}
+    elsewhere: set[str] = set()
+    for provider, allocation in allocations.items():
+        resources = allocation.get("resources") if isinstance(allocation, dict) else None
+        for resource_class, amount in (resources or {}).items():
+            if not is_gpu_resource_class(resource_class) or not isinstance(amount, int) or amount <= 0:
+                continue
+            if provider in host_providers:
+                on_host[resource_class] = on_host.get(resource_class, 0) + amount
+            else:
+                elsewhere.add(resource_class)
+    problems = []
+    if elsewhere:
+        problems.append(f"다른 호스트에 남은 GPU 할당({', '.join(sorted(elsewhere))})")
+    expected_classes = set().union(*(classes for classes, _ in demand.values())) if demand else set()
+    for alias, (classes, count) in sorted(demand.items()):
+        held = sum(on_host.get(resource_class, 0) for resource_class in classes)
+        if held != count:
+            problems.append(f"{alias} 필요 {count}개, {node} 할당 {held}개")
+    stray = sorted(set(on_host) - expected_classes)
+    if stray:
+        problems.append(f"요청하지 않은 GPU 종류 할당({', '.join(stray)})")
+    if problems:
         return _blocking(
             _check(
                 key,
                 label,
                 False,
-                "GPU 장치 할당이 없습니다. 재시작은 PCI 장치 부족으로 다시 실패하므로, 호환 GPU가 비어 있는 호스트가 생긴 뒤 처리하세요",
+                "GPU 할당이 flavor와 일치하지 않습니다: "
+                + "; ".join(problems)
+                + ". 재시작은 PCI 장치 부족으로 다시 실패하므로, 호환 GPU가 비어 있는 호스트가 생긴 뒤 처리하세요",
             )
         )
-    return _check(key, label, True, f"GPU 할당 유지: {', '.join(held)}")
+    held_text = ", ".join(f"{resource_class}×{amount}" for resource_class, amount in sorted(on_host.items()))
+    return _check(key, label, True, f"{node}에 flavor GPU 할당 유지: {held_text}")
 
 
 def _flavor_requests_gpu(flavor: dict) -> bool:
@@ -853,7 +911,7 @@ def analyze_error_instance(
         _check_compute_service_up(conn, srv),
     ]
     if srv is not None and _flavor_requests_gpu(srv.get("flavor") or {}):
-        checks.append(_check_gpu_allocation_retained(conn, server_id))
+        checks.append(_check_gpu_allocation_retained(conn, server_id, srv))
 
     if live_failure:
         host = srv.get("compute_host") if srv else None

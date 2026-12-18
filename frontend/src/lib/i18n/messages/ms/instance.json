@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "Sahkan dahulu bahawa instans berstatus ACTIVE dan menyokong ejen tetamu.",
 	"controller.password.requestSent": "Permintaan perubahan kata laluan dihantar. Sahkan pelaksanaannya melalui konsol tetamu, RDP atau SSH.",
 	"controller.migration.failed": "Migrasi gagal",
+	"controller.migration.coldFallback": "Model CPU hos sumber dan sasaran berbeza, jadi migrasi sejuk ({host}) diminta dan bukan migrasi langsung. Tetamu dimulakan semula seketika dan pemindahan perlu pengesahan saiz semula.",
 	"controller.migration.abortRequested": "Permintaan menghentikan migrasi dihantar.",
 	"controller.migration.abortFailed": "Gagal menghentikan migrasi",
 	"controller.migration.forceCompleteRequested": "Permintaan memaksa migrasi selesai dihantar.",

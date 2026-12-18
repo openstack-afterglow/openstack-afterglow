@@ -413,6 +413,7 @@
 	"controller.password.unavailable": "请先确认实例处于 ACTIVE 状态且支持客户机代理。",
 	"controller.password.requestSent": "密码更改请求已发送。请通过客户机控制台、RDP 或 SSH 验证是否实际生效。",
 	"controller.migration.failed": "迁移失败",
+	"controller.migration.coldFallback": "源主机与目标主机的 CPU 型号不同，已改为请求冷迁移（{host}）而非热迁移。来宾系统会短暂重启，迁移后需要确认调整大小。",
 	"controller.migration.abortRequested": "已发送中止迁移请求。",
 	"controller.migration.abortFailed": "中止迁移失败",
 	"controller.migration.forceCompleteRequested": "已发送强制完成迁移请求。",
