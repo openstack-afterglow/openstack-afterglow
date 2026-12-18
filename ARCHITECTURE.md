@@ -2539,8 +2539,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "4a648534693da0ba820371f009fc68609e59b27d85accde3d6b02e03d5af3739",
-  "reviewed_at": "2026-12-18T08:09:03Z",
-  "summary": "Record the measured production ms_auth after the lazy manager proof"
+  "reviewed_at": "2026-12-18T11:14:14Z",
+  "summary": "Record that the lazy manager proof is in effect and its size in the container"
 }
 ```
 <!-- architecture-review:end -->
