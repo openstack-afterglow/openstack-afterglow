@@ -2538,9 +2538,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "636c720b7f984e49759130e4939811a41d945e6b03a153eea361a154859d25da",
-  "reviewed_at": "2026-12-18T07:21:43Z",
-  "summary": "Skip the per-request domain manager proof; consumers prove it on demand"
+  "source_sha256": "4a648534693da0ba820371f009fc68609e59b27d85accde3d6b02e03d5af3739",
+  "reviewed_at": "2026-12-18T07:30:05Z",
+  "summary": "Release 1.55.4: prove the domain manager only where a route needs it"
 }
 ```
 <!-- architecture-review:end -->

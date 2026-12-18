@@ -361,9 +361,7 @@ async def _resolve_jwt_session(request, bearer_token, x_project_id, *, preserve_
     from app.services.domain_scope import assert_domain_resource, assert_project_domain, domain_context
 
     # Authority observations belong only to this authentication operation.
-    context = await operation.run(
-        domain_context, payload["sub"], domain_id, operation=operation, prove_manager=False
-    )
+    context = await operation.run(domain_context, payload["sub"], domain_id, operation=operation, prove_manager=False)
     assert_domain_resource(identity_domain_id, context.get("identity_domain_id"))
     # ── 세션 타임아웃 검증 (JWT 경로) ─────────────────────────────────────────
     # 최초 로그인 시작시간은 회전/프로젝트 전환 뒤에도 동일하다.
