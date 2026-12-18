@@ -2540,9 +2540,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4ac0661aed15a674ea81a3095ffe6a10a49cce9d87add3b44e8a7d2f2cd40373",
-  "reviewed_at": "2026-12-18T13:45:53Z",
-  "summary": "Instance simple actions return 409 for Nova state conflicts instead of 500; no schema or topology change."
+  "source_sha256": "08d7c9eefacdb5c3eb4413b1dfbfa9dedc660b3850ecc2a6fce5e378ef22c6bc",
+  "reviewed_at": "2026-12-18T14:00:40Z",
+  "summary": "Release 1.55.5: version metadata and changelog only on top of host relocation/ERROR recovery and 409 action fix; no schema change."
 }
 ```
 <!-- architecture-review:end -->

@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.55.5] - 2026-12-18 (UTC)
+
+### Added
+
+- 관리자 하이퍼바이저의 호스트 대피·비우기가 요청 전에 정상·활성 대상 호스트의 최신 vCPU·RAM·디스크·호환 GPU 여유량을 인스턴스별로 예약해 계획합니다. GPU VM은 같은 종류의 빈 GPU가 있을 때만 옮기고, 자원이 모자라면 GPU → 실행 중 → 작은 요구량 순으로 배치하며 남는 VM은 Nova 요청 없이 사유와 함께 건너뜁니다. 정상 호스트 비우기는 일반 실행 VM을 라이브 마이그레이션, GPU·정지 VM을 콜드 마이그레이션으로 계획된 대상에 요청합니다. `DISK_GB` 인벤토리가 없는 공유 스토리지 호스트는 디스크로 제한하지 않고, 볼륨 부팅 VM은 루트 디스크 수요를 0으로 계산합니다.
+- 관리자 인스턴스 화면에 **ERROR 인스턴스 복구** 패널을 추가했습니다. 모든 프로젝트의 ERROR 인스턴스를 진단해 계획과 최근 복구 시도를 보여 주고, 확인 후 자동 복구 가능한 항목만 기존 복구 경로(서버 재진단·잠금·감사)로 하나씩 실행하며 항목별 결과와 기록(`GET /api/v1/admin/instances/{id}/recovery-history`)을 제공합니다. 복구 분석은 호스트 미배정, 소스 `nova-compute` down, GPU 할당 소실을 확인하면 재시작 대신 수동 시나리오(`scheduling_failed`·`host_down`·`gpu_unavailable`)로 분류합니다.
+
+### Added (English)
+
+- Admin hypervisor evacuation and host drain now plan every instance against fresh vCPU, RAM, disk and compatible GPU capacity of healthy enabled targets, reserving each placement before dispatch. GPU VMs move only when a free GPU of the same type exists; when capacity runs short, placement goes GPU, then running, then smaller footprint, and the rest are skipped with a reason and no Nova request. Draining a healthy host requests live migration for regular running VMs and cold migration for GPU or stopped VMs to the planned target. Shared-storage hosts without `DISK_GB` inventory are not disk-constrained and volume-backed VMs have no root-disk demand.
+- The admin instances page adds an **ERROR instance recovery** panel: it diagnoses ERROR instances in every project with their plan and latest recovery attempt, runs only automatically recoverable items one by one through the existing recovery path (server re-analysis, lock, audit) after confirmation, and shows per-item results and history (`GET /api/v1/admin/instances/{id}/recovery-history`). Recovery analysis now classifies an unassigned host, a down source `nova-compute` or a lost GPU allocation as manual scenarios (`scheduling_failed`, `host_down`, `gpu_unavailable`) instead of restarting.
+
 ### Changed
 
 - API 워커가 시작할 때 Keystone 디렉터리를 한 번 읽어 두어, 배포 직후 각 워커의 첫 요청(첫 composer 옵션 등)이 겪던 약 0.9초의 콜드 스타트를 없앱니다(콜드 871~1,032 ms → 미리 읽은 뒤 95~169 ms). 읽기 전용이고 결과를 저장하지 않으며, 준비 상태를 기다리게 하거나 실패하면 시작을 막지 않습니다.
