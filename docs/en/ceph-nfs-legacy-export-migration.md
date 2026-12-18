@@ -2,6 +2,17 @@
 
 Written 2026-12-17 UTC for the `nfs-cephfs` NFS cluster. The Korean original, [`docs/ceph-nfs-legacy-export-migration.md`](../ceph-nfs-legacy-export-migration.md), carries the full commands and is authoritative. The procedure stops every NFS client for a few minutes and has not been run end to end yet; the export-12 canary is its first validation.
 
+## Status (2026-12-19): the migration is done; this document is now reference
+
+- All 12 exports were moved to the shared cephx user with `cmount_path "/"` on 2026-12-18 01:39–01:41 KST by cycling the layer shares' access rules through Manila, which makes the driver recreate each export. That is simpler than the direct `nfs export apply` path below.
+- Right after, the NFS daemons restarted and the **Ganesha daemons on storage1 and storage4 failed to create all 12 exports** (`start_reclaim failed: Operation not permitted`, `No export entries found in configuration file !!!`). From 2026-12-17 16:40 UTC they served nothing for about 26 hours while `ceph orch ps` showed `running`. Only the freshly deployed storage3 daemon worked.
+- Fixed on 2026-12-19 with `ceph orch daemon restart <daemon> --force` (the old cephx users' sessions had expired). All three daemons now hold shared-user sessions and create the 12 exports cleanly.
+- [INFERENCE] Ganesha reclaims the previous MDS session at start and is refused when that session belongs to a different cephx user; restarting once the old session is gone succeeds.
+
+Checks that would have caught it: MDS `session ls` must show one open `nfs.nfs-cephfs.manila.3786030a` session per daemon host, and each daemon log must be free of `start_reclaim failed|Unable to mount Ceph cluster|Could not create export|No export entries`. `ceph orch daemon restart` of an NFS daemon needs `--force`.
+
+If the NFS daemon set changes, the Manila driver keeps the old `nfs cluster info` for its process lifetime, so new shares and existing shares keep advertising the removed host (172.30.2.102 after 2026-12-18). Recovery: restart `manila_share` on each controller one at a time, then `POST /v2/services/ensure-shares` (microversion 2.86, body `{"ensure_shares": {"host": "<controller>@cephfsnfs1"}}`) per NFS backend host; restart alone does not rewrite stored export locations. Ensure re-applies NFS access rules, so back up the exports first and re-check export count, sessions and daemon ages afterwards (unchanged on 2026-12-19). Afterglow mounts `locations[0]`, so a dead first entry breaks mounts.
+
 ## Why
 
 - Ceph 20.2.5 `ceph nfs export rm` reads `fsal.cmount_path` of every export and fails with `EINVAL 'cmount_path'` while any export lacks it.

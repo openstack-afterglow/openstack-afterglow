@@ -147,7 +147,7 @@ Share network는 선택한 share type이 `DHSS=True`인 NFS에서만 필요합�
 | `metadata` | object | 아니오 | | 메타데이터 |
 | `share_proto` | string | 아니오 | `CEPHFS` \| `NFS` | 프로토콜 (기본값: `CEPHFS`) |
 
-**응답 (201 Created)** — `FileStorageInfo` 객체
+**응답 (201 Created)** — `FileStorageInfo` 객체. 마운트 경로(`export_locations`, `nfs_export_location`)는 Manila 하위 리소스에서 병합해 생성 응답에도 포함합니다.
 
 **오류**
 
