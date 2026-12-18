@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [1.55.10] - 2026-12-19 (UTC)
+
+### Fixed
+
+- 일반 사용자에게는 파일 스토리지(NFS·CephFS)의 마운트 경로가 어디에도 나오지 않았습니다(생성 완료 화면, 상세 화면, 관리 도구 모두). Manila가 일반 사용자 응답에는 `is_admin_only` 필드를 아예 싣지 않는데, Afterglow는 그 값이 정확히 `False`인 항목만 남겨서 모든 항목을 버렸습니다. 이제 `True`인 항목(관리자 전용)만 제외합니다. 1.55.9의 생성 응답 병합은 올바른 변경이었지만 이 필터 때문에 효과가 없었습니다. / Members never saw a file storage mount path (create wizard, detail page, tools): Manila omits `is_admin_only` from member responses entirely, and Afterglow kept only entries where it was exactly `False`, discarding all of them. Only entries marked `True` (admin-only) are dropped now. The 1.55.9 create-response merge was right but had no effect because of this filter.
+
 ## [1.55.9] - 2026-12-19 (UTC)
 
 ### Fixed

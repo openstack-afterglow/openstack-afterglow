@@ -245,20 +245,11 @@ def test_create_file_storage_returns_export_locations():
         "project_id": "test-project-123",
         "created_at": "2024-01-01T00:00:00Z",
     }
+    # A member's Manila response has no `is_admin_only` field at all.
     locations = {
         "export_locations": [
-            {
-                "path": "172.30.2.101:/volumes/_nogroup/a/b",
-                "preferred": True,
-                "share_instance_id": "i1",
-                "is_admin_only": False,
-            },
-            {
-                "path": "172.30.2.103:/volumes/_nogroup/a/b",
-                "preferred": True,
-                "share_instance_id": "i1",
-                "is_admin_only": False,
-            },
+            {"path": "172.30.2.101:/volumes/_nogroup/a/b", "preferred": True, "share_instance_id": "i1"},
+            {"path": "172.30.2.103:/volumes/_nogroup/a/b", "preferred": True, "share_instance_id": "i1"},
         ]
     }
     fake_client = MagicMock()
@@ -274,6 +265,25 @@ def test_create_file_storage_returns_export_locations():
 
     assert created.export_locations == ["172.30.2.101:/volumes/_nogroup/a/b", "172.30.2.103:/volumes/_nogroup/a/b"]
     assert created.nfs_export_location == "172.30.2.101:/volumes/_nogroup/a/b"
+
+
+def test_export_locations_keep_members_entries_and_drop_admin_only_ones():
+    """Members get no `is_admin_only` field (all entries visible); admins get it per entry, True means hide."""
+    from app.services import manila as manila_svc
+
+    admin_view = {
+        "export_locations": [
+            {"path": "10.0.0.1:/a", "is_admin_only": False, "preferred": True},
+            {"path": "10.0.0.2:/secret", "is_admin_only": True, "preferred": False},
+        ]
+    }
+    member_view = {"export_locations": [{"path": "10.0.0.1:/a", "preferred": True}]}
+    for view, expected in ((admin_view, ["10.0.0.1:/a"]), (member_view, ["10.0.0.1:/a"])):
+        fake_client = MagicMock()
+        fake_client.get.return_value = view
+        with patch("app.services.manila.get_client", return_value=fake_client):
+            assert manila_svc.get_export_locations(MagicMock(), "s1") == expected
+            assert [d["path"] for d in manila_svc.get_export_location_details(MagicMock(), "s1")] == expected
 
 
 # ─────────────────────────────────────────────────────────────────
