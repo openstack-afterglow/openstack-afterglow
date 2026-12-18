@@ -104,7 +104,7 @@ def actor(user_id="creator"):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing", ["default", "active-manager"])
-async def test_admin_project_creation_requires_explicit_bootstrap_and_enabled_default_manager(policy_native, missing):
+async def test_admin_project_creation_requires_explicit_bootstrap_and_enabled_domain_manager(policy_native, missing):
     native = policy_native
     if missing == "default":
         del native.project_rows["default-a"]
@@ -134,7 +134,7 @@ async def test_admin_created_project_has_common_native_readers_and_explicit_sole
     )
     assert native.members["projection-tenant-a"] == {"creator"}
     manager_access = await project_service.get_project_access(created["id"], "creator")
-    assert manager_access == {"is_owner": False, "is_manager": False, "roles": ["manager"]}
+    assert manager_access == {"is_owner": False, "is_manager": False, "roles": ["project_reader", "reader"]}
     assert await project_service.get_project_access(created["id"], "operator") == {
         "is_owner": True,
         "is_manager": True,
@@ -197,7 +197,7 @@ async def test_committed_disable_timeout_reconciles_native_projection(policy_nat
     native = policy_native
     if surface == "iam":
         native.user_rows["creator"].domain_id = "tenant-a"
-    native.raw.append(grant("manager", user="second", project="default-a"))
+    native.raw.append(grant("manager", user="second", domain="tenant-a"))
     await domain_projects.sync_manager_access("tenant-a")
     assert native.members["projection-tenant-a"] == {"creator", "second"}
 
@@ -231,8 +231,8 @@ async def test_committed_disable_timeout_reconciles_native_projection(policy_nat
 async def test_committed_manager_edge_timeout_reconciles_projection_and_failure_audit(policy_native):
     native = policy_native
     native.raw = [
-        grant("alias", user="creator", project="default-a"),
-        grant("manager", user="second", project="default-a"),
+        grant("alias", user="creator", domain="tenant-a"),
+        grant("manager", user="second", domain="tenant-a"),
     ]
     await domain_projects.sync_manager_access("tenant-a")
     assert native.members["projection-tenant-a"] == {"creator", "second"}
@@ -359,13 +359,13 @@ async def test_generic_group_inputs_cannot_spoof_or_poison_manager_projection(
     await domain_projects.sync_manager_access("tenant-a")
     assert native.members["projection-tenant-a"] == {"creator"}
     assert domain_projects.has_manager("creator", "tenant-a")
-    assert (await project_service.get_project_access("work-a", "creator"))["roles"] == ["manager"]
+    assert (await project_service.get_project_access("work-a", "creator"))["roles"] == ["project_reader", "reader"]
 
 
 @pytest.mark.asyncio
 async def test_direct_manager_revoke_lost_reply_removes_native_read_projection(policy_native):
     native = policy_native
-    native.raw.append(grant("manager", user="second", project="default-a"))
+    native.raw.append(grant("manager", user="second", domain="tenant-a"))
     await domain_projects.sync_manager_access("tenant-a")
     revoke = native.roles.revoke
 
@@ -386,7 +386,7 @@ async def test_direct_manager_revoke_lost_reply_removes_native_read_projection(p
 async def test_home_domain_disable_lost_reply_removes_external_manager_projection(policy_native):
     native = policy_native
     native.user_rows["second"].domain_id = "tenant-b"
-    native.raw.append(grant("manager", user="second", project="default-a"))
+    native.raw.append(grant("manager", user="second", domain="tenant-a"))
     await domain_projects.sync_manager_access("tenant-a")
 
     def disable_then_timeout(domain_id, **attrs):

@@ -244,12 +244,15 @@ def directory(monkeypatch):
     )
     native_assignments = state.assignments
 
+    def managers():
+        return [assignment(uid, "manager", domain_id="domain") for uid in sorted(state.managers)]
+
     def assignments(project=None, effective=False, user=None, domain=None, system=None, group=None):
         if domain:
             return [
                 row
-                for row in state.domain_direct
-                if row["scope"]["domain"]["id"] == domain and (user is None or row["user"]["id"] == user)
+                for row in [*state.domain_direct, *managers()]
+                if row["scope"]["domain"]["id"] == domain and (user is None or row.get("user") == {"id": user})
             ]
         if system:
             if group is not None:
@@ -262,14 +265,11 @@ def directory(monkeypatch):
         rows = []
         if project is None:
             rows.extend(state.domain_direct)
+            rows.extend(managers())
         if project in {None, PROJECT}:
             rows.extend(native_assignments(PROJECT, effective))
         if project in {None, "default-project"}:
             rows.extend(state.default_direct)
-            rows.extend(
-                {"user": {"id": uid}, "role": {"id": rid("manager")}, "scope": {"project": {"id": "default-project"}}}
-                for uid in state.managers
-            )
         rows.extend(r for r in state.personal_direct if project is None or r["scope"]["project"]["id"] == project)
         rows.extend(r for r in state.extra_direct if project is None or r["scope"]["project"]["id"] == project)
         if user is not None:
@@ -379,8 +379,7 @@ def directory(monkeypatch):
     monkeypatch.setattr(project_service.activity, "record", AsyncMock())
     monkeypatch.setattr(domain_auth, "get_policy", get_policy)
     monkeypatch.setattr("aiosmtplib.SMTP", SMTP)
-    # Role/member authority uses actual Default native grants above. Projection
-    # provider operations are exercised in test_domain_projects, not SMTP tests.
+    # Projection provider operations are exercised in test_domain_projects.
     monkeypatch.setattr(domain_projects, "sync_manager_access", AsyncMock())
     monkeypatch.setattr(domain_projects, "apply_default_quotas", AsyncMock())
     monkeypatch.setattr(
@@ -695,6 +694,21 @@ async def test_domain_authority_can_add_member_but_never_remove_last_owner(direc
     with pytest.raises(HTTPException) as revoked:
         await project_service.replace_member_roles(PROJECT, "new", [], manager(), domain_management=True, remove=True)
     assert revoked.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_domain_manager_can_grant_project_manager_without_delegating_domain_authority(directory):
+    choices = await project_service.assignable_roles(PROJECT, manager(), domain_management=True)
+    assert {role["id"]: role["grade"] for role in choices["roles"]}[rid("manager")] == "manager"
+
+    await project_service.replace_member_roles(
+        PROJECT, "member", [rid("project_member"), rid("manager")], manager(), domain_management=True
+    )
+
+    access = await project_service.get_project_access(PROJECT, "member")
+    assert access["is_manager"] and not access["is_owner"]
+    assert ("grant", "member", rid("manager")) in directory.calls
+    assert not domain_projects.has_manager("member", "domain", ks=directory.ks, catalog=directory.catalog)
 
 
 @pytest.mark.asyncio
@@ -1231,7 +1245,7 @@ async def test_cached_enrollment_row_is_refreshed_after_concurrent_revoke(direct
 
 
 @pytest.mark.asyncio
-async def test_system_admin_without_default_manager_grant_has_no_user_iam_context(directory):
+async def test_system_admin_without_domain_manager_grant_has_no_user_iam_context(directory):
     assert "system-admin" not in directory.managers
     app = FastAPI()
     app.include_router(iam.router, prefix="/api/v1/iam")
@@ -1729,7 +1743,7 @@ async def test_external_invitee_accepts_same_account_and_home_identity_stays_rea
 
 
 @pytest.mark.asyncio
-async def test_cross_identity_default_manager_controls_working_domain_not_home_credentials(directory):
+async def test_cross_identity_domain_manager_controls_working_domain_not_home_credentials(directory):
     directory.users["domain-manager"].domain_id = "other"
     directory.default_direct.append(
         {
@@ -1751,7 +1765,7 @@ async def test_cross_identity_default_manager_controls_working_domain_not_home_c
 
 
 @pytest.mark.asyncio
-async def test_last_default_manager_disable_is_guarded_before_native_write(directory):
+async def test_last_domain_manager_disable_is_guarded_before_native_write(directory):
     with pytest.raises(HTTPException) as denied:
         await domain_iam.update_user("domain-manager", {"enabled": False}, manager())
     assert denied.value.status_code == 409
@@ -1780,7 +1794,7 @@ async def test_revoked_invitation_issuer_cannot_grant_external_membership(direct
 @pytest.mark.asyncio
 @pytest.mark.parametrize("group_id", [None, "team"])
 @pytest.mark.parametrize("alias", [False, True])
-async def test_manager_bearing_user_and_group_grants_rejected_outside_default(directory, group_id, alias):
+async def test_manager_bearing_user_and_group_grants_require_domain_scope(directory, group_id, alias):
     directory.default_direct.append(assignment("foreign", "project_reader", project_id="default-project"))
     directory.groups["team"] = ["foreign"]
     role_id = rid("manager")
@@ -1805,18 +1819,20 @@ async def test_manager_bearing_user_and_group_grants_rejected_outside_default(di
         await identity_roles.change_project_assignment(
             conn,
             manager("system-admin"),
-            PROJECT,
+            "default-project",
             role_id,
             user_id="foreign" if group_id is None else None,
             group_id=group_id,
         )
     assert denied.value.status_code == 422
-    assert denied.value.detail == "manager_requires_default_project"
+    assert denied.value.detail == "manager_requires_domain_scope"
     assert not writes and not directory.calls
 
 
 @pytest.mark.asyncio
 async def test_generic_native_default_manager_revoke_refuses_last_before_write(directory):
+    directory.managers.clear()
+    directory.default_direct.append(assignment("domain-manager", "manager", project_id="default-project"))
     writes = []
     conn = SimpleNamespace(
         identity=directory.sdk_identity(
@@ -1838,7 +1854,7 @@ async def test_generic_native_default_manager_revoke_refuses_last_before_write(d
 
 
 @pytest.mark.asyncio
-async def test_role_graph_cannot_remove_last_indirect_default_manager(directory):
+async def test_role_graph_cannot_remove_last_indirect_domain_manager(directory):
     roles = [{"id": row["id"], "name": row["name"], "domain_id": row["domain_id"]} for row in directory.catalog]
     roles.append({"id": "indirect-manager", "name": "management-alias", "domain_id": None})
     edges = [
@@ -1847,15 +1863,9 @@ async def test_role_graph_cannot_remove_last_indirect_default_manager(directory)
     ]
     edges.append({"prior_role": {"id": "indirect-manager"}, "implies": [{"id": rid("manager")}]})
     directory.catalog = identity_roles._catalog(roles, edges)
-    native = directory.ks.role_assignments.list
-
-    def assignments(**kwargs):
-        return [
-            {**row, "role": {"id": "indirect-manager"}} if row["role"]["id"] == rid("manager") else row
-            for row in native(**kwargs)
-        ]
-
-    directory.ks.role_assignments.list = assignments
+    directory.managers.clear()
+    row = assignment("domain-manager", "manager", domain_id="domain")
+    directory.domain_direct.append({**row, "role": {"id": "indirect-manager"}})
     assert domain_projects.has_manager("domain-manager", "domain", ks=directory.ks, catalog=directory.catalog)
     writes = []
     conn = SimpleNamespace(identity=directory.sdk_identity(delete=lambda path: writes.append(path)))
@@ -1867,36 +1877,10 @@ async def test_role_graph_cannot_remove_last_indirect_default_manager(directory)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("delete", [False, True])
-async def test_last_group_default_manager_membership_and_group_delete_are_guarded(directory, delete):
+async def test_last_group_domain_manager_membership_and_group_delete_are_guarded(directory, delete):
     directory.managers.clear()
     directory.groups["team"] = ["domain-manager"]
-    native = directory.ks.role_assignments.list
-
-    def assignments(project=None, effective=False, user=None, **kwargs):
-        rows = list(native(project=project, effective=effective, user=user, **kwargs))
-        if project in {None, "default-project"} and not kwargs.get("domain") and not kwargs.get("system"):
-            if effective:
-                rows.extend(
-                    {
-                        "user": {"id": uid},
-                        "role": {"id": rid("manager")},
-                        "scope": {"project": {"id": "default-project"}},
-                        "links": {"membership": f"https://identity/v3/groups/team/users/{uid}"},
-                    }
-                    for uid in directory.groups["team"]
-                    if user is None or user == uid
-                )
-            elif user is None:
-                rows.append(
-                    {
-                        "group": {"id": "team"},
-                        "role": {"id": rid("manager")},
-                        "scope": {"project": {"id": "default-project"}},
-                    }
-                )
-        return rows
-
-    directory.ks.role_assignments.list = assignments
+    directory.domain_direct.append(assignment(None, "manager", group="team", domain_id="domain"))
     assert domain_projects.has_manager("domain-manager", "domain", ks=directory.ks, catalog=directory.catalog)
     writes = []
     conn = SimpleNamespace(
@@ -1961,13 +1945,27 @@ async def test_managed_projection_group_cannot_be_tampered_with(directory, actio
 
 
 @pytest.mark.asyncio
-async def test_manager_revoke_with_another_enabled_manager_removes_actual_authority(directory, monkeypatch):
+async def test_manager_revoke_with_another_enabled_manager_waits_for_graph_lease(directory, monkeypatch):
     directory.managers.add("admin")
+    directory.managers.remove("domain-manager")
+    legacy = assignment("domain-manager", "manager", project_id="default-project")
+    directory.default_direct.append(legacy)
     monkeypatch.setattr(identity_roles, "_assignment_invalidation", AsyncMock())
+    requested_wait = []
+    graph_lock = identity_roles._graph_lock
+
+    @asynccontextmanager
+    async def capture_graph_lock(conn, *, wait=False):
+        requested_wait.append(wait)
+        async with graph_lock(conn, wait=wait) as lease:
+            yield lease
+
+    monkeypatch.setattr(identity_roles, "_graph_lock", capture_graph_lock)
 
     def revoke(project_id, user_id, role_id):
         assert (project_id, role_id) == ("default-project", rid("manager"))
-        directory.managers.remove(user_id)
+        assert user_id == "domain-manager"
+        directory.default_direct.remove(legacy)
 
     conn = SimpleNamespace(identity=directory.sdk_identity(unassign_project_role_from_user=revoke))
     result = await identity_roles.change_project_assignment(
@@ -1979,6 +1977,7 @@ async def test_manager_revoke_with_another_enabled_manager_removes_actual_author
         remove=True,
     )
     assert result == {"status": "revoked"}
+    assert requested_wait == [True]
     assert domain_projects.has_manager("admin", "domain", ks=directory.ks, catalog=directory.catalog)
     assert not domain_projects.has_manager("domain-manager", "domain", ks=directory.ks, catalog=directory.catalog)
     with pytest.raises(HTTPException) as denied:

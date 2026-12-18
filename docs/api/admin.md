@@ -870,7 +870,7 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `GET /api/v1/admin/domains/{domain_id}/members` | 없음 | 200 `{domain_id,items:[{id,name,email,enabled,domain_id}]}`; 활성 home/joined membership 후보 |
 | `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id,owner_user_id}`; `owner_user_id`는 현재 manager인 owner 또는 `null` |
 | `PUT /api/v1/admin/domains/{domain_id}/owner` | `{user_id}` (현재 domain manager) | 200 `{domain_id,owner_user_id}`; owner가 없는 도메인의 최초 지정과 복구용 |
-| `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id}` |
+| `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id}`; 도메인 자체에 대한 직접 `manager` grant를 부여하고 Default reader를 보장. 남은 legacy Default `manager` grant는 먼저 도메인 grant로 이전 |
 | `DELETE /api/v1/admin/domains/{domain_id}/managers` | query `user_id`, `role_id` 필수 | 204 |
 | `GET /api/v1/admin/domains/{domain_id}/enrollment-operations` | 없음 | 200 `{items:[EnrollmentOperation]}`; interrupted/failed 등록·초대·관리자 사용자 생성 작업 |
 | `POST /api/v1/admin/domains/{domain_id}/enrollment-operations/{operation_id}/reconcile` | `{native_writes_settled:true}` (strict boolean) | 200 operation DTO; 원 native 요청 종료 확인 후 provenance/readback 기록 |
@@ -1024,6 +1024,7 @@ Native 삭제는 `ignore_missing=False`입니다. 대상 부재404를 성공으�
 | `GET` | `/api/v1/admin/projects/{project_id}/deletion-check` | 대상 프로젝트의 실제 할당 리소스를 캐시 없이 검사 | - |
 | `DELETE` | `/api/v1/admin/projects/{project_id}` | 새 리소스 검사를 통과한 빈 프로젝트만 삭제 (`204`) | - |
 | `GET` | `/api/v1/admin/projects/{project_id}/members` | 사용자·그룹 역할 할당 목록 | - |
+| `PUT` | `/api/v1/admin/projects/{project_id}/owner` | 시스템 관리자가 어떤 도메인의 조직 프로젝트든 단일 `project_owner`를 지정(소유자가 없으면 최초 지정, 있으면 이전). 대상은 그 도메인 구성원이어야 함. Default·personal 프로젝트는 거부, 미종결 소유권 작업은 409 | `{user_id}` (body), 선택 `domain_id` query |
 | `GET` | `/api/v1/admin/projects/{project_id}/activity` | 프로젝트 활동 로그 | - |
 | `POST` | `/api/v1/admin/projects/{project_id}/sync-monitoring-sg` | 모니터링용 보안 그룹 동기화 | - |
 | `POST` | `/api/v1/projects/{project_id}/ownership-transfer/reconcile` | **관리자 전용이지만 `/admin` prefix 밖**; 원 native 요청 종료 확인 후 소유권 journal/readback 정산 | `operation_id`, `native_calls_settled:true` (strict boolean), 선택 `domain_id` (생략 시 현재 working domain) |
@@ -1239,6 +1240,8 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 역할 CRUD·상속·프리셋 적용은 verified system admin 전용입니다. 프로젝트 `admin` 이름이나 DB manager는 권한이 아닙니다. 프로젝트 owner/admin은 [프로젝트 API](projects.md), 도메인 관리자는 [도메인 IAM](iam.md)의 현재 safe role ID를 사용합니다. 일반 identity 응답은 표시용 이름·OpenStack can_write·서비스별 service_permissions를 구분합니다. 초대 role_ids도 IAM의 safe catalog로 검증합니다.
 
 프로젝트 `POST /roles/assign`·`/roles/assign-group`는 native `admin`과 exact retired 서비스 역할의 새 할당을 거부합니다. 사용자/그룹·domain/project 역할 선택과 초대·application credential 발급에는 표준 member/reader·현재 safe project/custom role ID를 사용하며 retired 항목은 새 선택지로 제공하지 않습니다. 기존 direct admin/retired IDs는 일반 전체 선택 저장에서 보존하고 명시적 DELETE/역할 제거는 실제 owner·마지막 manager 보호 아래 처리합니다. `project_admin`과 전용 canonical human `system:all` admin grant/revoke·세션 회수는 유지합니다. 전체 `/roles`는 정의 inventory이므로 기존 admin/retired 행을 계속 반환하며 grantable 목록과 구분합니다. Retired role ID를 담은 pending 초대는422 재초대 안내를 반환하고 표준 역할로 명시 재발급해야 합니다.
+
+프로젝트 사용자·그룹 역할 할당/회수는 공유 role-graph lease의 대기자로 동작하며 최대 15초 기다립니다. 그 뒤에도 lease가 점유 중이면 409 `Another role change is in progress`를 반환합니다. 프로젝트 scope `manager`는 일반 프로젝트에 부여할 수 있으며 도메인 권한이 아닙니다. canonical Default 프로젝트에는 manager 계열 역할을 새로 부여할 수 없습니다(422 `manager_requires_domain_scope`). 도메인 매니저는 도메인 scope grant이며 아래 도메인 매니저 API로 관리합니다.
 
 목록 항목은 `id`, `name`, `description`, `domain_id`, `protected`, `system_only`, `retired`, `assignable`, `implied_role_ids`(직접 하위), `inherited_role_ids`(전체 하위), `parent_role_ids`(직접 상위)를 반환합니다. `A → B`는 실제 native graph의 권한 포함이며 조회로 계층을 만들지 않습니다. 표준 `admin → manager → member → reader`와 project/custom edge는 현재 native 상태 그대로 표시합니다. Retired metadata는 readonly이며 기존 edge의 명시적 회수와 새 retired edge/grant 금지를 구분합니다.
 

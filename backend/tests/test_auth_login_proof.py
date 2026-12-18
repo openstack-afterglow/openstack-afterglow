@@ -504,20 +504,20 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
     response = await organization_login(client)
     assert response.status_code == 200, response.text
     tokens = response.json()
+    assert tokens["is_domain_manager"] is True
     _, original = await stored(response)
+    # Workspace selection migrates the legacy grant to the domain. Revoke that
+    # grant as well as direct project access, leaving the projection stale.
+    state.roles.revoke("manager", user="ordinary", domain="tenant-a")
     state.raw = [
         row
         for row in state.raw
-        if row.scope.get("project", {}).get("id") != "work-a"
-        and not (
-            row.scope.get("project", {}).get("id") == "default-a"
-            and getattr(row, "user", {}).get("id") == "ordinary"
-            and row.role["id"] == "manager"
-        )
+        if row.scope.get("project", {}).get("id") != "work-a" or getattr(row, "user", {}).get("id") != "ordinary"
     ]
-    grants_after_removal = list(state.raw)
-    # Domain remains allowed, but neither its manager status nor stale JWT may
-    # recreate a project grant or grant access to ordinary cloud operations.
+    effective = state.assignments(user="ordinary", project="work-a", effective=True)
+    assert {row.role["id"] for row in effective} == {"project_reader"}
+    grants_after_removal, mutations_after_removal = list(state.raw), list(state.calls)
+    # The separate Default reader grant keeps the domain accessible.
     denied = await client.get("/api/v1/projects/current/permissions", headers=headers(tokens))
     assert denied.status_code == 403, denied.text
     context = await client.get("/api/v1/auth/workspaces", headers=headers(tokens))
@@ -532,6 +532,7 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
     # A stale reserved reader projection is not current membership. Read/refresh
     # must reject its authority without silently provisioning or removing grants.
     assert state.raw == grants_after_removal
+    assert state.calls == mutations_after_removal
     switched = await client.post(
         "/api/v1/auth/token/project", json={"project_id": "default-a"}, headers=headers(selected)
     )

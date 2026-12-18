@@ -20,6 +20,8 @@ from app.services import (
 from tests.ownership_journal import ownership_journal as ownership_journal
 from tests.test_domain_iam import directory as directory
 from tests.test_domain_iam import manager
+from tests.test_domain_projects import domain_native as domain_native
+from tests.test_domain_projects import grant
 from tests.test_project_membership_roles import assignment, rid
 
 pytestmark = pytest.mark.usefixtures("ownership_journal")
@@ -38,11 +40,9 @@ async def grades(directory, monkeypatch):
         directory.users[uid] = SimpleNamespace(
             id=uid, name=uid, email=f"{uid}@test.invalid", enabled=True, domain_id="domain", password="x"
         )
-    directory.managers = set()
+    directory.managers = {OWNER, "mgr2"}
     directory.default_direct.extend(
         [
-            row(OWNER, "manager"),
-            row("mgr2", "manager"),
             row("reader1", "reader"),
             row("member1", "member"),
             row("member1", "reader"),
@@ -95,6 +95,28 @@ async def test_non_owner_manager_moves_reader_member_but_not_manager_grades(grad
             await domain_iam_grades.set_grade(target, wanted, manager("mgr2"))
         assert denied.value.status_code == 403 and denied.value.detail == "domain_owner_required"
     grades.change.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_promoting_manager_writes_domain_grant_and_keeps_default_reader(domain_native):
+    native = domain_native
+    native.raw = [
+        grant("manager", user="creator", domain="tenant-a"),
+        grant("project_reader", user="ordinary", project="default-a"),
+    ]
+    async with domain_owner.session() as db:
+        await domain_owner.assign(db, "tenant-a", "creator", "creator")
+
+    result = await domain_iam_grades.set_grade("ordinary", "manager", manager("creator", "tenant-a"))
+
+    assert result == {"user_id": "ordinary", "grade": "manager"}
+    assert [(row.role["id"], row.scope) for row in native.assignments(user="ordinary")] == [
+        ("project_reader", {"project": {"id": "default-a"}}),
+        ("manager", {"domain": {"id": "tenant-a"}}),
+    ]
+    assert domain_projects.has_manager("ordinary", "tenant-a")
+    listing = await domain_iam_grades.list_users(manager("creator", "tenant-a"))
+    assert next(item for item in listing["items"] if item["id"] == "ordinary")["grade"] == "manager"
 
 
 @pytest.mark.asyncio

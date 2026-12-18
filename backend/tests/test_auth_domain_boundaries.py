@@ -286,8 +286,10 @@ async def test_login_canonicalizes_domain_filters_foreign_default_and_reads_actu
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("username", ["manager", "signup"])
-async def test_users_without_organization_projects_get_personal_primary(domain_client, username):
+@pytest.mark.parametrize(("username", "organization_status"), [("manager", 200), ("signup", 403)])
+async def test_personal_primary_login_keeps_workspace_access_for_domain_grants(
+    domain_client, username, organization_status
+):
     client, state = domain_client
     state.grants[username] = []
     tokens = await login(client, username, select_organization=False)
@@ -301,14 +303,24 @@ async def test_users_without_organization_projects_get_personal_primary(domain_c
     assert rotated.status_code == 200
     renewed = browser_tokens(rotated)
     assert (renewed["project_id"], renewed["domain_id"]) == ("personal-" + username, "personal")
+    assert (await session(renewed))[1]["domain_id"] == "personal"
     selected = await client.post(
         "/api/v1/auth/token/workspace",
         json={"domain_id": "tenant-a", "project_id": ""},
         headers={"Authorization": f"Bearer {rotated.json()['token']}"},
     )
-    assert selected.status_code == 403
+    assert selected.status_code == organization_status, selected.text
     assert state.grants[username] == ["personal-" + username]
-    assert (await session(renewed))[1]["domain_id"] == "personal"
+    if organization_status == 200:
+        workspace = browser_tokens(selected)
+        assert (workspace["domain_id"], workspace["project_id"], workspace["is_domain_manager"]) == (
+            "tenant-a",
+            "",
+            True,
+        )
+        assert (await session(workspace))[1]["domain_id"] == "tenant-a"
+    else:
+        assert (await session(renewed))[1]["domain_id"] == "personal"
 
 
 @pytest.mark.asyncio

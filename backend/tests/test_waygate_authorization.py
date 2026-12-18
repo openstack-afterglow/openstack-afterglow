@@ -131,8 +131,10 @@ async def bff(monkeypatch, auth_directory, native_auth):
     async def identity(request: Request):
         # Replace session storage/transport, not native authority. Validation also
         # checks the enabled user/home/project and current project membership.
-        await asyncio.to_thread(domain_scope.domain_context, USER, "default")
-        info = await asyncio.to_thread(keystone.validate_token, native_auth.token, project_id=PROJECT)
+        await asyncio.to_thread(domain_scope.domain_context, USER, "default", prove_manager=False)
+        info = await asyncio.to_thread(
+            keystone.validate_session, native_auth.token, project_id=PROJECT, prove_manager=False
+        )
         # A stale positive claim is only a candidate: require_admin must recheck it.
         info["is_system_admin"] = info["is_system_admin"] or session["system_claim"]
         request.state.token_info = info
@@ -203,5 +205,5 @@ async def test_current_native_identity_and_membership_required_before_forwarding
         directory.assignments.clear()
     # Native invalid identity is 401; disabled scopes/revoked membership are 403.
     response = await client.get(f"/api/v1/waygate/servers/{SERVER}/clients")
-    assert response.status_code == (401 if resource == "user" else 403)
+    assert response.status_code == (401 if resource == "user" else 403), response.text
     assert upstream == []

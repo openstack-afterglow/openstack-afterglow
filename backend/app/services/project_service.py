@@ -180,6 +180,10 @@ async def create_project_for_user(
 
 # Keystone project membership. ProjectRole is intentionally used only by the
 # explicit legacy migration below; it never participates in authorization.
+# Grades that manage a project's members. Project-level native ``manager`` (never on the canonical Default
+# project, see ``domain_projects.assert_manager_assignment``) is granted only by the project owner, a domain
+# manager or a system administrator.
+_PROJECT_MANAGEMENT = frozenset({"project_owner", "project_admin", "manager"})
 _PROJECT_GRADES = {
     "project_owner": "owner",
     "project_admin": "admin",
@@ -271,15 +275,15 @@ def _expanded_role_ids(rows, catalog, user_id):
 def _access(rows, catalog, user_id):
     ids = _expanded_role_ids(rows, catalog, user_id)
     names = sorted(role["name"] for role in catalog if role["id"] in ids)
-    if {"project_owner", "project_admin"} & set(names):
+    if _PROJECT_MANAGEMENT & set(names):
         safe = _managed_roles(catalog)
-        for name in {"project_owner", "project_admin"} & set(names):
+        for name in _PROJECT_MANAGEMENT & set(names):
             matches = [row for row in catalog if row["domain_id"] is None and row["name"] == name]
             if len(matches) != 1 or matches[0]["id"] not in safe:
                 raise identity_roles._unavailable("Project management role graph is unsafe")
     return {
         "is_owner": "project_owner" in names,
-        "is_manager": bool({"project_owner", "project_admin"} & set(names)),
+        "is_manager": bool(_PROJECT_MANAGEMENT & set(names)),
         "roles": names,
     }
 
@@ -513,6 +517,7 @@ def _managed_roles(catalog):
     definitions = {row["name"]: row for row in ROLE_PRESETS if row["area"] == "project"}
     definitions.update(
         {
+            "manager": {"area": "project", "grade": "manager"},
             "member": {"area": "project", "grade": "member"},
             "reader": {"area": "project", "grade": "reader"},
         }
@@ -536,6 +541,8 @@ def _managed_roles(catalog):
             allowed = set(order[order.index(name) :]) | {"member", "reader"}
             if name == "project_reader":
                 allowed.discard("member")
+        elif name == "manager":
+            allowed = {"member", "reader"}
         elif name == "member":
             allowed = {"reader"}
         else:
@@ -550,7 +557,9 @@ def _managed_roles(catalog):
         cyclic = any(
             rid == row["id"] or row["id"] in by_id[rid]["inherited_role_ids"] for rid in row["implied_role_ids"]
         )
-        if row["system_only"] or cyclic or not bounded_descendants <= allowed:
+        # Canonical ``manager`` is system_only only because it names the core persona; its bounded
+        # descendants (member/reader) keep administrator authority out of the project manager grade.
+        if (row["system_only"] and name != "manager") or cyclic or not bounded_descendants <= allowed:
             continue
         # Reject a domain-specific/duplicate descendant, even when its label is safe.
         if any(
@@ -590,7 +599,8 @@ async def assignable_roles(project_id, token_info, *, domain_management=False):
         "roles": [
             row
             for row in _managed_roles(catalog).values()
-            if row["name"] != "project_owner" and (authority or access["is_owner"] or row["name"] != "project_admin")
+            if row["name"] != "project_owner"
+            and (authority or access["is_owner"] or row["name"] not in {"project_admin", "manager"})
         ],
         "is_owner": access["is_owner"],
         "can_manage_owners": False,
@@ -691,10 +701,7 @@ async def replace_member_roles(
         removed = current - desired
         # Simulate all revocations together: individually redundant manager
         # grants can jointly represent the last Default manager.
-        if any(
-            rid in native_admin_ids | retired_ids and identity_roles._manager_bearing_role(catalog, rid)
-            for rid in removed
-        ):
+        if any(identity_roles._manager_bearing_role(catalog, rid) for rid in removed):
             await _provider_call(
                 domain_projects.assert_managers_remain,
                 ks=ks,
@@ -706,9 +713,9 @@ async def replace_member_roles(
         for rid in desired:
             if rid in managed and managed[rid]["name"] in _PROJECT_GRADES:
                 _required_project_role(catalog, managed[rid]["name"], require_hierarchy=True)
-        protected = {rid for rid, row in managed.items() if row["name"] in {"project_owner", "project_admin"}}
+        protected = {rid for rid, row in managed.items() if row["name"] in _PROJECT_MANAGEMENT}
         if not access["is_owner"] and not authority and (desired ^ current) & protected:
-            raise HTTPException(status_code=403, detail="Only an owner may change project owner/admin grants")
+            raise HTTPException(status_code=403, detail="Only an owner may change project owner/admin/manager grants")
         if any(identity_roles._owner_bearing_role(catalog, rid) for rid in desired ^ current):
             raise HTTPException(status_code=409, detail="Use explicit project ownership transfer")
         await identity_roles._session_ready({user_id} if current != desired else ())
@@ -1046,21 +1053,43 @@ async def project_ownership(project_id, token_info):
 
 @identity_roles._complete_mutation
 async def transfer_project_ownership(project_id, user_id, token_info):
-    authority = await _domain_access(project_id, token_info)
+    await _domain_access(project_id, token_info)
+    return await _move_ownership(project_id, user_id, token_info, system=False)
+
+
+@identity_roles._complete_mutation
+async def designate_project_owner(project_id, user_id, token_info):
+    """System administrator: make a joined user the sole owner of any organization project.
+
+    Unlike a transfer this also establishes an owner for a project that has none.
+    """
+    return await _move_ownership(project_id, user_id, token_info, system=True)
+
+
+async def _move_ownership(project_id, user_id, token_info, *, system):
     async with _membership_write(project_id) as (lease, ks, catalog, effective, direct):
-        authority = await _domain_access(project_id, token_info)
         from app.services import domain_projects
         from app.services import project_ownership_journal as journal
-
-        project = await _provider_call(ks.projects.get, project_id)
         from app.services.account_spaces import domain_kind
 
-        domain = await _provider_call(ks.domains.get, token_info["domain_id"])
-        if domain_kind(domain) == "personal":
+        project = await _provider_call(ks.projects.get, project_id)
+        if system:
+            from app.services.domain_scope import has_scope_authority
+
+            if not await _provider_call(has_scope_authority, token_info["user_id"]):
+                raise HTTPException(403, "System administrator required")
+            authority = True
+            domain_id = identity_roles._field(project, "domain_id")
+        else:
+            authority = await _domain_access(project_id, token_info)
+            domain_id = token_info["domain_id"]
+        domain = await _provider_call(ks.domains.get, domain_id)
+        if domain_kind(domain) in {"personal", "account"}:
             raise HTTPException(403, "personal_project_ownership_is_private")
         await _provider_call(domain_projects.assert_default_immutable, project_id, delete=True, project=project, ks=ks)
-        await _eligible_user(ks, token_info["domain_id"], user_id)
+        await _eligible_user(ks, domain_id, user_id)
         state = await _ownership_state(ks, catalog, project_id)
+        role = _required_project_role(catalog, "project_owner", require_hierarchy=True)
         operation = await journal.get(project_id)
         if operation and operation["status"] in {"applying", "unknown"}:
             raise HTTPException(409, "project_ownership_native_operation_unresolved")
@@ -1072,6 +1101,27 @@ async def transfer_project_ownership(project_id, user_id, token_info):
             old = operation["from_user_id"]
             if state["status"] == "conflict" or state["owner_user_id"] not in {None, old, user_id}:
                 raise HTTPException(409, "Native ownership conflicts with settled transfer recovery")
+        elif system and state["status"] == "missing":
+            await identity_roles._session_ready({user_id})
+            try:
+                await _write_initial_owner(ks, catalog, lease, project_id, user_id, role)
+            finally:
+                await invalidate_project_lists(user_id, domain_id)
+                await identity_roles._applied(
+                    None,
+                    catalog,
+                    None,
+                    {user_id},
+                    token_info,
+                    "project_ownership_designate",
+                    {"project_id": project_id},
+                )
+            return {
+                **await _verify_unique_owner(ks, catalog, project_id, user_id),
+                "transfer_operation": await journal.get(project_id),
+                "can_transfer": True,
+                "can_delete": True,
+            }
         else:
             if state["status"] != "unique":
                 raise HTTPException(409, "Project ownership is missing or conflicting; no grants were changed")
@@ -1081,9 +1131,8 @@ async def transfer_project_ownership(project_id, user_id, token_info):
             if old == user_id:
                 raise HTTPException(409, "The selected user already owns this project")
         await backup_system_account.assert_not_system_account(old, conn=ks)
-        role = _required_project_role(catalog, "project_owner", require_hierarchy=True)
         await identity_roles._session_ready({old, user_id})
-        operation = await journal.begin(project_id, token_info["domain_id"], old, user_id, lease=lease)
+        operation = await journal.begin(project_id, domain_id, old, user_id, lease=lease)
         succeeded = False
         try:
             if state["owner_user_id"] == old:
@@ -1103,7 +1152,7 @@ async def transfer_project_ownership(project_id, user_id, token_info):
             raise
         finally:
             for uid in {old, user_id}:
-                await invalidate_project_lists(uid, token_info["domain_id"])
+                await invalidate_project_lists(uid, domain_id)
             await identity_roles._applied(
                 None,
                 catalog,

@@ -14,7 +14,7 @@ nav_order: 13
 
 ## 인증과 도메인 경계
 
-모든 route는 access bearer와 `require_domain_manager`를 요구합니다. 서버는 작업 도메인의 canonical `Default` 프로젝트에서 현재 유효한 `manager`를 확인합니다. 직접·그룹·범위 상속·실제 역할 ID 추론을 포함하되 다른 프로젝트의 manager/admin 이름이나 JWT의 과거 flag는 권한 근거가 아닙니다. **System admin만으로는 사용자 IAM을 우회할 수 없습니다.** 선택 프로젝트와 무관하므로 읽기 전용 일반 프로젝트 또는 프로젝트 미선택 상태에서도 해당 Default manager는 접근합니다. Body/query 또는 `X-Project-Id`로 작업 도메인을 바꾸지 못하며, 인증 API의 명시적 도메인 전환을 먼저 수행해야 합니다.
+모든 route는 access bearer와 `require_domain_manager`를 요구합니다. 서버는 작업 도메인 자체에 대한 직접(비상속) native `manager` 계열 grant(사용자 또는 그룹 구성원, 실제 역할 ID 추론 포함)를 확인합니다. 이전 형태인 canonical `Default` 프로젝트의 정확한 `manager` grant는 다음 동기화에서 도메인 grant로 자동 이전되기 전까지 인정합니다. 프로젝트 grant·상속(inherited) grant·다른 프로젝트의 manager/admin 이름이나 JWT의 과거 flag는 권한 근거가 아닙니다. 도메인 매니저는 모든 프로젝트를 읽기 전용(상속 `project_reader`)으로 보고, 리소스를 다뤄야 하는 프로젝트에는 프로젝트 멤버 API로 자신 또는 다른 사용자에게 프로젝트 `manager` 이하 역할(`manager`·`project_admin`·member·reader)을 부여합니다. 프로젝트 `manager`는 도메인 권한이 아니며, canonical `Default` 프로젝트에는 manager 계열 역할을 부여할 수 없습니다(422 `manager_requires_domain_scope`). 프로젝트 `manager`·`project_admin`의 부여·회수는 프로젝트 owner, 도메인 매니저, 시스템 관리자만 할 수 있습니다. **System admin만으로는 사용자 IAM을 우회할 수 없습니다.** 선택 프로젝트와 무관하므로 읽기 전용 일반 프로젝트 또는 프로젝트 미선택 상태에서도 도메인 매니저는 접근합니다. Body/query 또는 `X-Project-Id`로 작업 도메인을 바꾸지 못하며, 인증 API의 명시적 도메인 전환을 먼저 수행해야 합니다.
 
 사용자 화면은 사용자(`/dashboard/iam/users`)·프로젝트(`/dashboard/iam/projects`)·그룹(`/dashboard/iam/groups`) 관리 페이지로 분리한다. 사용자 관리는 users/invitations/login/recovery/monitoring을 다루며 작업 도메인 카드나 identity 도메인 열을 표시하지 않는다. 초대 탭은 이메일 입력에서 **도메인에 초대**를 바로 실행하거나 **초대 이메일 발송**으로 프로젝트별 역할을 함께 선택할 수 있다. 첫 방식은 선택 프로젝트 없이 초대하고 수락 시 Default reader를 부여한다. 기존 OIDC 계정은 원래 홈 도메인 identity로 로그인해 수락한다. 프로젝트 관리는 `/api/v1/projects/capabilities`의 `is_domain_manager`가 확인된 조직 도메인에서만 열리고, 프로젝트 목록은 편집·멤버·제거 액션을 가진 표이며 편집·멤버 상세는 오른쪽 slide-in으로 연다. 과거 `project_creator` 진입·위임 UI는 제거되었다. 프로젝트 선택창의 새 프로젝트는 같은 fresh capability를 사용하고 활성 조직 도메인의 프로젝트 관리로 이동할 수 있다.
 
@@ -30,7 +30,7 @@ IAM JSON body는 알 수 없는 필드를 거부합니다. Project quota PATCH�
 |---|---|---|
 | `GET /context` | 없음 | `{domain_id,domain_name,is_domain_manager,is_system_admin}` |
 | `GET /users` | 없음 | `{items:[User],owner_user_id,caller_is_owner,owner_required}`; User는 `grade`(`reader\|member\|manager\|null`)·`is_owner`·`grade_editable`을 포함 |
-| `PUT /users/{user_id}/grade` | `{grade:"reader"\|"member"\|"manager"}` | `{user_id,grade}`; 20회/분. reader↔member는 모든 manager, manager 부여·회수·변경은 도메인 owner만 |
+| `PUT /users/{user_id}/grade` | `{grade:"reader"\|"member"\|"manager"}` | `{user_id,grade}`; 20회/분. reader↔member(Default 프로젝트 grant)는 모든 manager, manager(도메인 scope grant) 부여·회수·변경은 도메인 owner만 |
 | `POST /ownership/transfer` | `{user_id}` (현재 manager) | `{owner_user_id}`; 10회/분. 현재 owner만, 한 SQL commit으로 새 owner 지정 |
 | `POST /users` | 없음 | **405**; manager 직접 human 생성은 제공하지 않음 |
 | `PATCH /users/{user_id}` | UpdateUser | User; 20회/분 |
@@ -92,7 +92,7 @@ Native CPU/RAM 프로젝트 quota, domain allocation budget 및 새 프로젝트
 삭제된 프로젝트의 stale cap이 있으면 관리 snapshot은 저장 정책/revision과 `stale_project_caps`, `projection_unavailable`을 제공하되 사용량을0으로 만들지 않습니다. Admission은 계속 fail closed이며 명시 DELETE-cap은 exact404·완전한 같은 domain directory 부재·모든 Placement usage0을 확인한 대상만 정리합니다. 다른 domain으로 이동했거나 응답 불명/잔여 allocation이 있으면 제거하지 않습니다. 일반 프로젝트 삭제도 같은 graph lease에서 cap-aware preflight와 확인된 native 삭제 뒤 cap cleanup을 수행합니다. Native DELETE 결과가 불명이면 cap을 보존하고 자동 재전송하지 않습니다.
 
 
-Directory 목록에는 limit/marker 계약이 없고 native 작업 domain inventory를 검증해 반환합니다. `/context`의 `is_domain_manager=true`는 해당 Default의 현재 유효 manager를 뜻합니다. `is_system_admin`은 별도 현재 system authority이며 이 값만으로 IAM에 진입할 수 없습니다.
+Directory 목록에는 limit/marker 계약이 없고 native 작업 domain inventory를 검증해 반환합니다. `/context`의 `is_domain_manager=true`는 해당 도메인의 현재 도메인 scope manager를 뜻합니다. `is_system_admin`은 별도 현재 system authority이며 이 값만으로 IAM에 진입할 수 없습니다.
 
 ## 사용자 요청·응답
 

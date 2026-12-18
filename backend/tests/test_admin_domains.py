@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 
 from app.api.deps import get_admin_os_conn, get_os_conn, get_token_info, require_admin
+from app.api.identity import admin_identity
 from app.api.identity import domains as domains_api
 from app.services import (
     activity,
@@ -126,6 +127,26 @@ async def test_membership_directory_tracks_joined_home_identity_without_credenti
         domain_native.raw.remove(joined)
         refreshed = await http.get("/api/v1/admin/domains/tenant-a/members")
         assert "second" not in {row["id"] for row in refreshed.json()["items"]}
+
+
+@pytest.mark.asyncio
+async def test_membership_directory_includes_foreign_home_manager_without_project_access(app, domain_native):
+    from tests.test_domain_projects import grant
+
+    manager = grant("manager", user="second", domain="tenant-a")
+    domain_native.raw.append(manager)
+    assert domain_native.user_rows["second"].domain_id == "home"
+    assert not domain_native.assignments(project="default-a", user="second", effective=True)
+    assert not domain_native.assignments(project="work-a", user="second", effective=True)
+    path = "/api/v1/admin/domains/tenant-a/members"
+    async with client(app) as http:
+        response = await http.get(path)
+        assert response.status_code == 200
+        assert {row["id"]: row["domain_id"] for row in response.json()["items"]}["second"] == "home"
+        domain_native.raw.remove(manager)
+        response = await http.get(path)
+        assert response.status_code == 200
+        assert "second" not in {row["id"] for row in response.json()["items"]}
 
 
 @pytest.fixture
@@ -329,12 +350,12 @@ async def test_domain_create_update_and_native_conflict(app, native, domain_nati
 
 
 @pytest.mark.asyncio
-async def test_manager_list_resolves_effective_Default_authority_including_external_accounts(app, domain_native):
+async def test_manager_list_resolves_domain_authority_including_external_accounts(app, domain_native):
     from tests.test_domain_projects import grant, row
 
     domain_native.group_rows["external"] = row(id="external", name="Team", domain_id="home", description="")
     domain_native.members["external"] = {"second"}
-    domain_native.raw.append(grant("alias", group="external", project="default-a"))
+    domain_native.raw.append(grant("alias", group="external", domain="tenant-a"))
     domain_native.raw.append(grant("admin", user="ordinary", domain="tenant-a"))
     async with client(app) as http:
         response = await http.get("/api/v1/admin/domains/tenant-a/managers")
@@ -364,7 +385,7 @@ async def test_manager_route_grants_only_canonical_manager(app, native, domain_n
 
 
 @pytest.mark.asyncio
-async def test_manager_grant_and_revoke_use_Default_project_and_protect_last_manager(app, native, domain_native):
+async def test_manager_grant_and_revoke_use_domain_scope_and_protect_last_manager(app, native, domain_native):
     from tests.test_domain_projects import grant
 
     domain_native.raw.append(grant("project_reader", user="other", project="default-a"))
@@ -383,12 +404,54 @@ async def test_manager_grant_and_revoke_use_Default_project_and_protect_last_man
         )
     assert last.status_code == 409
     assert granted.status_code == 201 and revoked.status_code == 204 and absent.status_code == 404
-    assert ("grant", "manager", "other", None, "default-a", None, False) in domain_native.calls
-    assert ("revoke", "manager", "creator", "default-a") in domain_native.calls
+    assert ("grant", "manager", "other", None, None, "tenant-a", False) in domain_native.calls
+    assert ("revoke", "manager", "creator", None, None, "tenant-a", False) in domain_native.calls
+    assert not any(
+        row.role == {"id": "manager"} and getattr(row, "user", {}) == {"id": "creator"} for row in domain_native.raw
+    )
     assert domain_native.members["projection-tenant-a"] == {"other"}
     native.identity.assign_domain_role_to_user.assert_not_called()
     native.identity.unassign_domain_role_from_user.assert_not_called()
     assert [audit["action"] for audit in app.state.audits] == ["domain.manager.grant", "domain.manager.revoke"]
+
+
+@pytest.mark.asyncio
+async def test_system_admin_designates_and_transfers_project_owner_across_domains(app, domain_native):
+    from tests.test_domain_projects import grant, row
+
+    app.include_router(admin_identity.router, prefix="/api/v1/admin")
+    app.state.info.update(domain_id="tenant-a", project_id="work-a", is_system_admin=False)
+    domain_native.raw.extend(
+        [
+            grant("project_reader", user="creator", project="work-b"),
+            grant("project_reader", user="second", project="work-b"),
+        ]
+    )
+
+    def owners():
+        return {
+            item.user["id"]
+            for item in domain_native.assignments(project="work-b")
+            if item.role["id"] == "project_owner"
+        }
+
+    path = "/api/v1/admin/projects/work-b/owner"
+    async with client(app) as http:
+        denied = await http.put(path, json={"user_id": "creator"})
+        assert denied.status_code == 403 and owners() == set()
+        assert not domain_native.calls
+        app.state.info["is_system_admin"] = True
+        domain_native.raw.append(row(role={"id": "admin"}, user={"id": "operator"}, scope={"system": {"all": True}}))
+        designated = await http.put(path, json={"user_id": "creator"})
+        assert designated.status_code == 200, designated.text
+        assert designated.json()["owner_user_id"] == "creator" and owners() == {"creator"}
+        before = list(domain_native.calls)
+        repeat = await http.put(path, json={"user_id": "creator"})
+        assert repeat.status_code == 409 and owners() == {"creator"}
+        assert domain_native.calls == before
+        transferred = await http.put(path, json={"user_id": "second"})
+        assert transferred.status_code == 200, transferred.text
+        assert transferred.json()["owner_user_id"] == "second" and owners() == {"second"}
 
 
 @pytest.mark.asyncio

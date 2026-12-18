@@ -22,6 +22,7 @@ from app.services.service_permissions import ROLE_IMPLICATIONS
 from tests.ownership_journal import ownership_journal as ownership_journal
 from tests.test_default_domain_policy import policy_native as policy_native
 from tests.test_domain_projects import domain_native as domain_native
+from tests.test_domain_projects import grant
 
 
 @pytest.fixture(autouse=True)
@@ -447,6 +448,7 @@ async def test_project_mutation_detaches_overlapping_get_and_preserves_current_c
     policy_native.raw.append(
         SimpleNamespace(user={"id": "test-user-123"}, role={"id": "admin"}, scope={"system": {"all": True}})
     )
+    policy_native.raw.append(grant("manager", user="creator", domain="default"))
     role_ids = {role.id for role in policy_native.role_rows}
     for prior, child in ROLE_IMPLICATIONS:
         edge = {"prior_role": {"id": prior}, "implies": [{"id": child}]}
@@ -524,7 +526,7 @@ async def test_project_mutation_detaches_overlapping_get_and_preserves_current_c
             mock_conn.block_storage = policy_native.conn.block_storage
             mock_conn.session = policy_native.conn.session
             response = await admin_client.post(url, json={"name": "Created Lab", "domain_id": "default"})
-            assert response.status_code == 201
+            assert response.status_code == 201, response.text
             assert response.json()["enabled"] is True
             async with project_mutation_db() as session:
                 operation = (await session.execute(select(ProjectOwnershipTransfer))).scalar_one()

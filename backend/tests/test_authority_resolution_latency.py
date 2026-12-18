@@ -167,7 +167,8 @@ async def test_endpoint_round_trip_benchmark(delayed_browser, monkeypatch, path)
     # These regressions guard physical I/O, not a projection of fake call totals.
     assert all(count == 1 for count in counts.values()), counts
     assert 2 <= recorder.peak <= 4
-    assert len(recorder.calls) == 41
+    # The domain manager proof (auth/me, capabilities) checks the fixture's one domain-scope manager is active.
+    assert len(recorder.calls) == (41 if path.startswith("/api/v1/chat/") else 42)
     if path == "/api/v1/projects/capabilities":
         assert response.json()["can_create_project"] is False
     if path == "/api/v1/auth/me":

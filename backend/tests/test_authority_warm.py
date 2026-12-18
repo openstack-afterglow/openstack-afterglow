@@ -48,12 +48,13 @@ def test_warm_then_ordered_makes_exactly_the_reads_the_ordered_pass_alone_makes(
     assert warmed_reads + Counter(native.read_calls) == expected_reads
 
 
-def group_managed_default(native):
-    """A plain member of tenant-a whose Default project is managed through a group of two users."""
+def group_managed_domain(native):
+    """A member of tenant-a with two domain managers, one whose grant is only through a group."""
     native.group_rows["external"] = row(id="external", name="external", domain_id="home", description="")
     native.members["external"] = {"creator", "second"}
     native.raw = [
-        grant("manager", group="external", project="default-a"),
+        grant("manager", user="creator", domain="tenant-a"),
+        grant("manager", group="external", domain="tenant-a"),
         grant("project_reader", user="ordinary", project="default-a"),
     ]
 
@@ -64,8 +65,8 @@ def ordered_member(operation):
     return context, keystone._is_system_admin("ordinary", operation=operation)
 
 
-def test_warm_also_reads_the_groups_and_manager_users_behind_the_default_project(native):
-    group_managed_default(native)
+def test_warm_reads_domain_manager_sources_and_defers_group_only_users(native):
+    group_managed_domain(native)
     with NativeOperation() as plain:
         expected = ordered_member(plain)
     expected_reads = Counter(native.read_calls)
@@ -79,16 +80,19 @@ def test_warm_also_reads_the_groups_and_manager_users_behind_the_default_project
 
     assert result == expected
     assert result[0]["is_domain_manager"] is False
-    assert max(warmed_reads.values()) == 1
-    # The group, its members and both manager users were read before the ordered pass, which finds all
-    # of them and makes no native call of its own.
-    assert native.read_calls == []
-    assert warmed_reads == expected_reads
-    assert {("group", "external"), ("user", "creator"), ("user", "second")} <= set(warmed_reads)
+    # The warm pass reads the raw graph and expands group membership. Exact lookup of the
+    # group-only manager waits for the ordered proof; the directly granted manager is already warm.
+    assert native.read_calls == [("user", "second")]
+    assert warmed_reads + Counter(native.read_calls) == expected_reads
+    assert warmed_reads[("assignments.list", None, None, None, False, None)] == 1
+    assert expected_reads[("assignments.list", "default-a", None, None, True, None)] == 0
+    assert warmed_reads[("group", "external")] == 1
+    assert warmed_reads[("users.list", "external", None)] == 1
+    assert warmed_reads[("user", "creator")] == 1
 
 
-def test_the_group_read_and_the_manager_user_reads_overlap(native, monkeypatch):
-    group_managed_default(native)
+def test_group_and_direct_manager_user_reads_overlap(native, monkeypatch):
+    group_managed_domain(native)
     spans, lock = {}, threading.Lock()
 
     def timed(kind, original):
@@ -109,8 +113,7 @@ def test_the_group_read_and_the_manager_user_reads_overlap(native, monkeypatch):
     with NativeOperation() as operation:
         authority_warm.warm_authority(operation, "ordinary", "tenant-a", manager=True)
 
-    # The manager users are read only by the manager proof's own stage: that read starts while the group
-    # is still being read instead of after it.
+    # The direct manager user read can start while the independent group source is still being read.
     (group_start, group_end), (user_start, user_end) = spans[("group", "external")], spans[("user", "creator")]
     assert user_start < group_end and group_start < user_end
 

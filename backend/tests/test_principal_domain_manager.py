@@ -114,14 +114,20 @@ def test_the_default_context_still_carries_the_proof(native):
         assert domain_scope.domain_context("ordinary", "tenant-a", operation=operation)["is_domain_manager"] is False
 
 
-def test_the_skipped_proof_makes_fewer_reads_than_the_full_context(native):
+def test_direct_manager_proof_reuses_all_native_reads_from_the_context(native):
+    native.raw = [
+        grant("manager", user="creator", domain="tenant-a"),
+        grant("project_reader", user="creator", project="default-a"),
+    ]
     with NativeOperation() as operation:
-        domain_scope.domain_context("creator", "tenant-a", operation=operation, prove_manager=False)
-    skipped = len(native.read_calls)
+        skipped = domain_scope.domain_context("creator", "tenant-a", operation=operation, prove_manager=False)
+    skipped_reads = native.read_calls.copy()
     native.read_calls.clear()
     with NativeOperation() as operation:
-        domain_scope.domain_context("creator", "tenant-a", operation=operation)
-    assert skipped < len(native.read_calls)
+        proved = domain_scope.domain_context("creator", "tenant-a", operation=operation)
+    assert proved == {**skipped, "is_domain_manager": True}
+    assert len(skipped_reads) == 6
+    assert native.read_calls == skipped_reads
 
 
 # --- the per-request authentication -------------------------------------------------------------------

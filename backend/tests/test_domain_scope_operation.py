@@ -40,7 +40,7 @@ def test_nested_context_reuses_identity_domain_project_and_full_graph(domain_nat
         id="external-managers", name="External managers", domain_id="home", description=""
     )
     n.members["external-managers"] = {"second"}
-    n.raw.append(row(group={"id": "external-managers"}, role={"id": "alias"}, scope={"project": {"id": "default-a"}}))
+    n.raw.append(row(group={"id": "external-managers"}, role={"id": "alias"}, scope={"domain": {"id": "tenant-a"}}))
     roles = Mock(wraps=n.roles.list)
     edges = Mock(wraps=n.inference_rules.list_inference_roles)
     monkeypatch.setattr(n.roles, "list", roles)
@@ -67,7 +67,8 @@ def test_nested_context_reuses_identity_domain_project_and_full_graph(domain_nat
     assert counts[("domain", "home")] == 1
     assert counts[("project", "default-a")] == 1
     assert counts[("assignments.list", None, None, None, False, None)] == 1
-    assert counts[("assignments.list", "default-a", None, None, True, None)] == 1
+    assert counts[("assignments.list", None, "creator", None, True, None)] == 1
+    assert counts[("assignments.list", "default-a", None, None, True, None)] == 0
     assert roles.call_args_list == [((), {}), ((), {"system": "all", "user": "creator"})]
     edges.assert_called_once_with()
     client.assert_called_once_with()

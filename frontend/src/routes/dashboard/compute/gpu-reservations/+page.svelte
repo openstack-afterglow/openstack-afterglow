@@ -578,7 +578,11 @@
 	{#if actionError}<Alert tone="danger">{actionError}</Alert>{/if}
 
 
-	{#if mode === 'resident'}
+	{#if !settings}
+		<section aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
+			{#if loading}<LoadingState variant="surface" label={tc('state.loading')} />{/if}
+		</section>
+	{:else if mode === 'resident'}
 		<GpuResidentTimeline
 			lanes={residents}
 			{flavors}

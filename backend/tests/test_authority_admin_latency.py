@@ -62,7 +62,8 @@ async def test_admin_chat_round_trip_benchmark(delayed_browser, monkeypatch, adm
     if os.environ.get("AUTHORITY_BENCHMARK"):
         return
     counts = Counter((label, args, query) for label, args, query, _ in recorder.calls)
-    assert len(recorder.calls) == (82 if admin_source == "direct" else 84)
+    # Includes the domain manager proof's active check of the fixture's domain-scope manager.
+    assert len(recorder.calls) == (83 if admin_source == "direct" else 85)
     assert counts[("users.get", ("user",), ())] == 2
     assert counts[("domains.get", ("tenant-a",), ())] == 2
     assert counts[("roles.list", (), (("system", "all"), ("user", "user")))] == 2

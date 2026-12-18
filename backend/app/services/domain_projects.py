@@ -1,11 +1,13 @@
-"""Default-project authority, native read-only projection and domain membership.
+"""Domain manager authority, native read-only projection and domain membership.
 
-Reads never provision roles or projects. Native writes share the identity role
-lease; Keystone remains authoritative, including external group/inference grants.
+A domain manager holds a direct (non-inherited) native grant on the domain itself; project work needs a
+separate project grant (``project_admin`` and below). Exact ``manager`` grants left on the canonical Default
+project are the earlier form: they count until ``_sync`` moves them to the domain under the role lease.
+Reads never provision roles or projects. Native writes share the identity role lease; Keystone remains
+authoritative, including external group/inference grants.
 Operation-local observations are discarded before leased guards and after writes.
-Login skips mutation only after proving the direct reader and the full manager projection; v1 reader grants migrate under the lease.
-Role changes invalidate validation snapshots, never durable login families/proof.
-The projection is derived access, not an independent domain membership grant.
+The projection group gives every domain manager inherited read-only access to the domain's projects; it is
+derived access, not an independent domain membership grant.
 """
 
 from __future__ import annotations
@@ -264,74 +266,104 @@ def _effective(ks, project_id, catalog, *, reads=None, operation=None):
     return reads[key]
 
 
-def _derived_rows(ks, project_id, domain_id, catalog, *, reads):
-    """Effective rows not inherited through the managed projection group.
+def _bears_manager(catalog, role_id, manager_id):
+    return manager_id in {role_id} | identity_roles._descendant_ids(catalog, role_id)
 
-    The projection is derived access: its domain-inherited grant also covers Default, so counting
-    those rows would make projection membership prove the manager set that defines the projection.
+
+def _authority_rows(graph, catalog, domain_id, default):
+    """Raw grants that make domain managers.
+
+    Authority is a direct (non-inherited) grant on the domain itself. An exact `manager` grant on the
+    canonical Default project is the pre-domain-scope form: it keeps counting until `_sync` moves it to
+    the domain, so no manager loses authority between a deployment and that migration.
     """
-    from app.services.project_service import _group_ids
-
-    rows = _effective(ks, project_id, catalog, reads=reads)
-    group = _projection(domain_id, ks, reads=reads)
-    if group is None:
-        return rows
-    gid = _field(group, "id")
-    return [row for row in rows if gid not in _group_ids(row)]
-
-
-def _manager_users(ks, project, catalog, *, reads=None, raw=None, operation=None):
-    from app.services.project_service import _expanded_role_ids
-
-    ks, reads = _read_context(ks, reads, operation)
-    key = ("domain_projects", "managers", project["id"], memo_identity(reads, catalog))
-    if key in reads:
-        return reads[key]
     manager = _canonical(catalog, "manager")["id"]
-    rows = _derived_rows(ks, project["id"], _field(project, "domain_id"), catalog, reads=reads)
-    users = {_field(_field(row, "user"), "id") for row in rows}
-    native_project = _exact(ks.projects, project["id"], reads=reads)
-    sources = _sources(ks, native_project, catalog, raw, exclude_projection=True, reads=reads)
-    legitimate = {
-        uid
-        for source in sources
-        if manager in {source["role_id"]} | identity_roles._descendant_ids(catalog, source["role_id"])
-        for uid in source["users"]
-    }
-    effective = {uid for uid in users if manager in _expanded_role_ids(rows, catalog, uid)}
-    active = {uid for uid in effective | legitimate if _active_user(ks, uid, reads=reads)}
-    effective &= active
-    legitimate &= active
-    if effective != legitimate:
-        raise _unavailable()
-    reads[key] = effective
-    return effective
+    return [
+        {**meta, "legacy": meta["kind"] == "project"}
+        for meta in graph
+        if not meta["inherited"]
+        and (
+            (meta["kind"] == "domain" and meta["scope_id"] == domain_id)
+            or (
+                default is not None
+                and meta["kind"] == "project"
+                and meta["scope_id"] == default["id"]
+                and meta["role_id"] == manager
+            )
+        )
+    ]
 
 
-def manager_proof_warmers(ks, project, catalog, *, reads):
-    """The reads ``_manager_users`` makes after the Default project's assignments are in ``reads``.
+_LOOKUP = object()
+
+
+def _authority_sources(ks, domain_id, catalog, raw=None, *, reads=None, operation=None, default=_LOOKUP):
+    """Domain authority grants with group members expanded; see ``_authority_rows``."""
+    ks, reads = _read_context(ks, reads, operation)
+    key = ("domain_projects", "authority_sources", domain_id, memo_identity(reads, catalog))
+    memo = raw is None and default is _LOOKUP
+    if memo and key in reads:
+        return reads[key]
+    graph = _raw(ks, catalog, reads=reads) if raw is None else [_assignment(row, catalog) for row in raw]
+    if default is _LOOKUP:
+        default = default_project(domain_id, ks=ks, reads=reads)
+    applicable = _authority_rows(graph, catalog, domain_id, default)
+    _warm_sources(ks, ((meta, True) for meta in applicable), reads=reads)
+    result = []
+    for meta in applicable:
+        if meta["group_id"]:
+            # The projection holds only its inherited reader grant; a direct authority grant is tampering.
+            if _is_projection_group(_exact(ks.groups, meta["group_id"], reads=reads)):
+                raise _unavailable()
+            users = _group_users(ks, meta["group_id"], reads=reads)
+        else:
+            users = {meta["user_id"]}
+        result.append({**meta, "users": users})
+    if memo:
+        reads[key] = result
+    return result
+
+
+def _manager_users(ks, domain_id, catalog, *, reads=None, raw=None, operation=None, default=_LOOKUP):
+    """Active users holding domain-scope manager authority (directly or through a group)."""
+    ks, reads = _read_context(ks, reads, operation)
+    key = ("domain_projects", "managers", domain_id, memo_identity(reads, catalog))
+    if raw is None and default is _LOOKUP and key in reads:
+        return reads[key]
+    result = set()
+    if account_spaces.domain_kind(_exact(ks.domains, domain_id, reads=reads)) not in {"account", "personal"}:
+        manager = _canonical(catalog, "manager")["id"]
+        candidates = {
+            uid
+            for source in _authority_sources(ks, domain_id, catalog, raw, reads=reads, default=default)
+            if _bears_manager(catalog, source["role_id"], manager)
+            for uid in source["users"]
+        }
+        result = {uid for uid in sorted(candidates) if _active_user(ks, uid, reads=reads)}
+    if raw is None and default is _LOOKUP:
+        reads[key] = result
+    return result
+
+
+def manager_proof_warmers(ks, domain_id, catalog, *, reads):
+    """The reads ``_manager_users`` makes after the raw graph and Default project are in ``reads``.
 
     Latency only, like ``_warm_exact``: returns ``(sources, active_users, group_count)`` where the two
     callables make exactly the group/member reads and the manager-user reads the ordered pass will make,
     so they can run side by side. Raises when an input is missing; the caller then skips the warm-up and
     the ordered pass reads and reports what is wrong.
     """
-    from app.services.project_service import _expanded_role_ids
-
     manager = _canonical(catalog, "manager")["id"]
-    rows = _derived_rows(ks, project["id"], _field(project, "domain_id"), catalog, reads=reads)
-    native_project = _exact(ks.projects, project["id"], reads=reads)
-    graph = _raw(ks, catalog, reads=reads)
-    ancestors = _ancestors(ks, native_project, reads=reads)
-    groups = {meta["group_id"] for meta in graph if meta["group_id"] and _applies(meta, native_project, ancestors)}
+    rows = _authority_rows(
+        _raw(ks, catalog, reads=reads), catalog, domain_id, default_project(domain_id, ks=ks, reads=reads)
+    )
+    groups = {meta["group_id"] for meta in rows if meta["group_id"]}
     managers = sorted(
-        uid
-        for uid in {_field(_field(row, "user"), "id") for row in rows}
-        if manager in _expanded_role_ids(rows, catalog, uid)
+        {meta["user_id"] for meta in rows if meta["user_id"] and _bears_manager(catalog, meta["role_id"], manager)}
     )
 
     def sources():
-        _sources(ks, native_project, catalog, None, exclude_projection=True, reads=reads)
+        _authority_sources(ks, domain_id, catalog, reads=reads)
 
     def active_users():
         for uid in managers:
@@ -345,11 +377,8 @@ def has_manager(user_id, domain_id, *, ks=None, catalog=None, operation=None):
     ks, reads = _read_context(ks, operation=operation)
     if not _active_user(ks, user_id, reads=reads) or not _enabled(_exact(ks.domains, domain_id, reads=reads)):
         return False
-    project = default_project(domain_id, ks=ks, reads=reads)
-    if project is None:
-        return False
     catalog = catalog if catalog is not None else _catalog(ks, operation=operation)
-    return user_id in _manager_users(ks, project, catalog, reads=reads)
+    return user_id in _manager_users(ks, domain_id, catalog, reads=reads)
 
 
 def _projection(domain_id, ks, *, reads=None, operation=None):
@@ -608,7 +637,18 @@ def _accessible_domains(ks, user_id, user, reads, *, operation=None):
             continue
         if any(user_id in source["users"] for source in sources):
             domains[domain_id] = {"id": domain_id, "name": domain_display.display_name(domain), "kind": kind}
-    # The effective sources above already include current Default managers.
+    # Legacy Default managers are among the sources above; domain-scope managers may hold no project grant.
+    for domain_id in sorted({meta["scope_id"] for meta in reads[effective_key] if meta["kind"] == "domain"}):
+        if domain_id in domains:
+            continue
+        domain = _exact(ks.domains, domain_id, reads=reads)
+        kind = account_spaces.domain_kind(domain)
+        if (
+            _enabled(domain)
+            and kind not in {"account", "personal"}
+            and user_id in _manager_users(ks, domain_id, catalog, reads=reads)
+        ):
+            domains[domain_id] = {"id": domain_id, "name": domain_display.display_name(domain), "kind": kind}
     if any(not isinstance(d["name"], str) or not d["name"] for d in domains.values()):
         raise _unavailable()
     reads[key] = sorted(domains.values(), key=lambda d: (d["name"], d["id"]))
@@ -658,21 +698,31 @@ def assert_project_membership(user_id, project_id, *, ks=None, operation=None):
         return
     if any(user_id in source["users"] for source in sources):
         return
-    default = default_project(domain_id, ks=ks, reads=reads)
-    if default is None or user_id not in _manager_users(ks, default, catalog, reads=reads):
+    if user_id not in _manager_users(ks, domain_id, catalog, reads=reads):
         raise HTTPException(403, "project_membership_denied")
 
 
 def assert_manager_assignment(project_id, role_id, *, catalog=None, ks=None):
+    """Project-level ``manager`` is allowed except on the canonical Default project.
+
+    Domain manager authority is a domain-scope grant. On Default, a ``manager`` grant is the earlier form of
+    that authority (migrated by ``_sync``), so a new one there would mint domain authority; refuse it.
+    """
     ks = _client(ks)
     catalog = catalog if catalog is not None else _catalog(ks)
-    manager = _canonical(catalog, "manager")["id"]
-    if manager not in {role_id} | identity_roles._descendant_ids(catalog, role_id):
+    if not _bears_manager(catalog, role_id, _canonical(catalog, "manager")["id"]):
         return
-    project = _exact(ks.projects, project_id)
-    default = default_project(_field(project, "domain_id"), ks=ks)
-    if default is None or default["id"] != project_id:
-        raise HTTPException(422, "manager_requires_default_project")
+    if _is_default_project(ks, project_id):
+        raise HTTPException(422, "manager_requires_domain_scope")
+
+
+def _is_default_project(ks, project_id, *, reads=None):
+    project = _exact(ks.projects, project_id, reads=reads)
+    domain_id = _field(project, "domain_id")
+    if not isinstance(domain_id, str) or not domain_id:
+        raise _unavailable()
+    default = default_project(domain_id, ks=ks, reads=reads)
+    return default is not None and default["id"] == project_id
 
 
 def assert_default_immutable(project_id, *, attrs=None, delete=False, ks=None, project=None):
@@ -721,6 +771,7 @@ def assert_managers_remain(
     remove_group_user_id=None,
     delete_group=False,
     project_id=None,
+    assignment_domain_id=None,
     role_id=None,
     remove_assignment=False,
     removed_role_ids=(),
@@ -734,8 +785,10 @@ def assert_managers_remain(
     A projected catalog simulates the entire graph change at once while retaining
     exact native role identities, rather than testing independently safe edges.
 
-    The raw-source reconstruction must agree with Keystone's effective managers;
+    The raw-source reconstruction must agree with the domain manager proof;
     a provider that omits provenance cannot silently authorize last-manager loss.
+    An assignment removal targets ``assignment_domain_id`` (domain scope) or
+    ``project_id`` (a legacy Default-project grant).
     Returns domains whose projection must be resynchronized under the same lease.
     """
     if catalog is None:
@@ -790,38 +843,33 @@ def assert_managers_remain(
         return set()
     ks = _client(ks)
     raw = list(_call(ks.role_assignments.list))
-    # An inference addition cannot turn an existing domain/system/ordinary project
-    # grant into a newly minted manager outside Default.
     if graph_change:
+        # A new implication edge must not turn existing grants into manager grants where a direct grant would
+        # be refused: inherited grants (manager on every project) or grants on a canonical Default project.
+        # Direct domain grants become domain authority (simulated below); other direct project grants become
+        # project-level manager, which a direct assignment may also create.
+        reads = {}
         for row in raw:
             meta = _assignment(row, catalog)
-            if manager in changed_roles[meta["role_id"]] and manager not in old_roles[meta["role_id"]]:
-                if meta["kind"] != "project" or meta["inherited"]:
-                    raise HTTPException(422, "manager_requires_default_project")
-                assert_manager_assignment(meta["scope_id"], meta["role_id"], catalog=changed_catalog, ks=ks)
-    if group_id is not None and not delete_group and remove_group_user_id is None and not remove_assignment:
-        for row in raw:
-            meta = _assignment(row, catalog)
-            if meta["group_id"] == group_id and manager in old_roles[meta["role_id"]]:
-                if meta["kind"] != "project" or meta["inherited"]:
-                    raise HTTPException(422, "manager_requires_default_project")
-                assert_manager_assignment(meta["scope_id"], meta["role_id"], catalog=catalog, ks=ks)
+            newly_manager = manager in changed_roles[meta["role_id"]] and manager not in old_roles[meta["role_id"]]
+            if newly_manager and (
+                meta["inherited"]
+                or (meta["kind"] == "project" and _is_default_project(ks, meta["scope_id"], reads=reads))
+            ):
+                raise HTTPException(422, "manager_requires_domain_scope")
+    target = ("domain", assignment_domain_id) if assignment_domain_id is not None else ("project", project_id)
     for domain in _call(ks.domains.list):
         domain_id = _field(domain, "id")
         if not isinstance(domain_id, str) or not domain_id:
             raise _unavailable()
-        if not _enabled(domain):
+        if not _enabled(domain) or account_spaces.domain_kind(domain) in {"account", "personal"}:
             continue
-        project = default_project(domain_id, ks=ks)
-        if project is None:
-            continue
-        if graph_change:
+        sources = _authority_sources(ks, domain_id, catalog, raw)
+        if graph_change and sources:
             _roles(changed_catalog)
-        native_project = _exact(ks.projects, project["id"])
-        sources = _sources(ks, native_project, catalog, raw, exclude_projection=True)
         if group_id is not None and any(source["group_id"] == group_id for source in sources):
             affected.add(domain_id)
-        if project_id == project["id"] or graph_change:
+        if graph_change or any((source["kind"], source["scope_id"]) == target for source in sources):
             affected.add(domain_id)
         current, retained = set(), set()
         for source in sources:
@@ -841,9 +889,7 @@ def assert_managers_remain(
                     or (source["group_id"] == group_id and (delete_group or uid == remove_group_user_id))
                     or (
                         bool(removed_roles)
-                        and source["kind"] == "project"
-                        and not source["inherited"]
-                        and source["scope_id"] == project_id
+                        and (source["kind"], source["scope_id"]) == target
                         and source["role_id"] in removed_roles
                         and (
                             (user_id is not None and source["user_id"] == user_id)
@@ -853,7 +899,7 @@ def assert_managers_remain(
                 )
                 if not removed and manager in changed_roles[source["role_id"]]:
                     retained.add(uid)
-        effective = _manager_users(ks, project, catalog)
+        effective = _manager_users(ks, domain_id, catalog)
         if current != effective:
             raise _unavailable()
         if current != retained:
@@ -901,6 +947,54 @@ async def _invalidate(domain_id, users=()):
     await cache.invalidate("afterglow:session:*")
 
 
+async def _migrate_legacy_managers(domain_id, project, lease, ks, catalog):
+    """Move exact Default-project ``manager`` grants to the domain itself, then verify the readback.
+
+    Each principal (user or group) gains the domain grant before its Default grant is revoked, so its
+    manager authority never lapses. Runs under the role-graph lease; a partial outcome fails closed.
+    """
+    from app.services import backup_system_account
+
+    manager = _canonical(catalog, "manager")["id"]
+
+    def graph():
+        return [_assignment(row, catalog) for row in _call(ks.role_assignments.list)]
+
+    def domain_principals(rows):
+        return {
+            (meta["user_id"], meta["group_id"])
+            for meta in rows
+            if meta["kind"] == "domain"
+            and meta["scope_id"] == domain_id
+            and not meta["inherited"]
+            and meta["role_id"] == manager
+        }
+
+    rows = await asyncio.to_thread(graph)
+    legacy = [meta for meta in _authority_rows(rows, catalog, domain_id, project) if meta["legacy"]]
+    if not legacy:
+        return
+    users = set()
+    for meta in legacy:
+        users |= {meta["user_id"]} if meta["user_id"] else await asyncio.to_thread(_group_users, ks, meta["group_id"])
+    await backup_system_account.assert_no_system_accounts(users, conn=ks)
+    await identity_roles._session_ready(users)
+    present = domain_principals(rows)
+    try:
+        for meta in legacy:
+            principal = {"user": meta["user_id"]} if meta["user_id"] else {"group": meta["group_id"]}
+            if (meta["user_id"], meta["group_id"]) not in present:
+                await identity_roles._write(lease, ks.roles.grant, manager, domain=domain_id, **principal)
+            await identity_roles._write(lease, ks.roles.revoke, manager, project=project["id"], **principal)
+        checked = await asyncio.to_thread(graph)
+        if any(meta["legacy"] for meta in _authority_rows(checked, catalog, domain_id, project)) or not {
+            (meta["user_id"], meta["group_id"]) for meta in legacy
+        } <= domain_principals(checked):
+            raise _unavailable()
+    finally:
+        await _invalidate(domain_id, users)
+
+
 async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_project=None):
     domain = await asyncio.to_thread(_exact, ks.domains, domain_id)
     if account_spaces.domain_kind(domain) in {"account", "personal"}:
@@ -915,7 +1009,12 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
     if project is None:
         return
     manager, reader = _roles(catalog)
-    managers = await asyncio.to_thread(_manager_users, ks, project, catalog)
+    if staged_project is None:
+        await _migrate_legacy_managers(domain_id, project, lease, ks, catalog)
+    # A staged Default is disabled, which the Default lookup rejects; it holds no legacy grant anyway.
+    managers = await asyncio.to_thread(
+        _manager_users, ks, domain_id, catalog, default=None if staged_project else _LOOKUP
+    )
     from app.services import backup_system_account
 
     await backup_system_account.assert_no_system_accounts(managers, conn=ks)
@@ -950,20 +1049,13 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
         if backup_system_account.system_account_marker(user):
             await backup_system_account.assert_not_system_account(uid, conn=ks, user=user)
     grants = list(await asyncio.to_thread(ks.role_assignments.list, group=gid))
-    wanted = {
-        "role_id": manager["id"],
-        "kind": "domain",
-        "scope_id": domain_id,
-        "inherited": True,
-        "user_id": None,
-        "group_id": gid,
-    }
-    # Only the exact v1 reader grant may be migrated; any other shape is tampering or foreign authority.
-    legacy = {**wanted, "role_id": reader["id"]}
+    wanted = _projection_grant(reader["id"], domain_id, gid)
+    # The v2 projection granted manager on every project; only that exact grant may be migrated to the
+    # read-only projection. Any other shape is tampering or foreign authority.
+    legacy = _projection_grant(manager["id"], domain_id, gid)
     parsed = [_assignment(row, catalog) for row in grants]
     if parsed not in ([], [wanted], [legacy]):
         raise _unavailable()
-    migrate = parsed == [legacy]
     changed = members != managers or parsed != [wanted]
     if changed:
         await identity_roles._session_ready(members | managers)
@@ -972,14 +1064,13 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
             await identity_roles._write(lease, ks.users.remove_from_group, uid, gid)
         for uid in sorted(managers - members):
             await identity_roles._write(lease, ks.users.add_to_group, uid, gid)
-        if migrate:
-            # v1 projections granted reader; revoke that exact grant under this lease, then grant manager.
+        if parsed == [legacy]:
             await identity_roles._write(
-                lease, ks.roles.revoke, reader["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
+                lease, ks.roles.revoke, manager["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
             )
         if parsed != [wanted]:
             await identity_roles._write(
-                lease, ks.roles.grant, manager["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
+                lease, ks.roles.grant, reader["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
             )
         checked_members = {_field(u, "id") for u in await asyncio.to_thread(ks.users.list, group=gid)}
         checked_grants = [_assignment(r, catalog) for r in await asyncio.to_thread(ks.role_assignments.list, group=gid)]
@@ -988,6 +1079,17 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
     finally:
         if changed:
             await _invalidate(domain_id, members | managers)
+
+
+def _projection_grant(role_id, domain_id, group_id):
+    return {
+        "role_id": role_id,
+        "kind": "domain",
+        "scope_id": domain_id,
+        "inherited": True,
+        "user_id": None,
+        "group_id": group_id,
+    }
 
 
 @identity_roles._complete_mutation
@@ -1018,23 +1120,18 @@ def _login_access_current(user_id, domain_id, project, *, operation):
     }
     if wanted_direct not in _raw(ks, catalog, reads=reads):
         return False
-    managers = _manager_users(ks, project, catalog, reads=reads)
+    if any(meta["legacy"] for meta in _authority_rows(_raw(ks, catalog, reads=reads), catalog, domain_id, project)):
+        return False  # Default-project managers move to the domain under the repair lease.
+    managers = _manager_users(ks, domain_id, catalog, reads=reads)
     group = _projection(domain_id, ks, reads=reads)
     if group is None:
         return False
     gid = _field(group, "id")
-    wanted_projection = {
-        "role_id": manager["id"],
-        "kind": "domain",
-        "scope_id": domain_id,
-        "inherited": True,
-        "user_id": None,
-        "group_id": gid,
-    }
+    wanted_projection = _projection_grant(reader["id"], domain_id, gid)
     key = ("domain_projects", "projection_grants", gid, memo_identity(reads, catalog))
     if key not in reads:
         grants = [_assignment(row, catalog) for row in _call(ks.role_assignments.list, group=gid)]
-        if any(row != wanted_projection for row in grants):
+        if grants not in ([], [wanted_projection], [_projection_grant(manager["id"], domain_id, gid)]):
             raise _unavailable()
         reads[key] = grants
     return reads[key] == [wanted_projection] and _group_users(ks, gid, reads=reads) == managers
@@ -1138,6 +1235,7 @@ async def _bootstrap(domain_id, creator_id, lease, ks, catalog, *, grant_manager
     if not isinstance(pid, str) or not pid or pid in existing:
         raise _unavailable()
     created_groups = []
+    granted_domain_manager = False
     try:
         staged = await asyncio.to_thread(_exact, ks.projects, pid)
         if _field(staged, "name") != "Default" or _field(staged, "domain_id") != domain_id or _enabled(staged):
@@ -1147,19 +1245,21 @@ async def _bootstrap(domain_id, creator_id, lease, ks, catalog, *, grant_manager
         if state["status"] != "missing":
             raise HTTPException(409, "domain_default_owner_conflict")
         await _write_initial_owner(ks, catalog, lease, pid, creator_id, owner)
-        if grant_manager:
-            await identity_roles._write(lease, ks.roles.grant, manager["id"], user=creator_id, project=pid)
+        if grant_manager and creator_id not in await asyncio.to_thread(
+            _manager_users, ks, domain_id, catalog, default=None
+        ):
+            granted_domain_manager = True
+            await identity_roles._write(lease, ks.roles.grant, manager["id"], user=creator_id, domain=domain_id)
         await _ensure_reader(lease, ks, catalog, pid, creator_id)
         await _sync(domain_id, lease, ks, catalog, created_groups=created_groups, staged_project=project)
         await apply_default_quotas(domain_id, pid, lease)
         await _verify_unique_owner(ks, catalog, pid, creator_id)
         rows = await asyncio.to_thread(_assignment_rows, ks, pid)
-        required = {owner["id"], _roles(catalog)[1]["id"]}
-        if grant_manager:
-            required.add(manager["id"])
-        if not required <= _direct_ids(rows, creator_id):
+        if not {owner["id"], _roles(catalog)[1]["id"]} <= _direct_ids(rows, creator_id):
             raise _unavailable()
-        if grant_manager and creator_id not in await asyncio.to_thread(_manager_users, ks, project, catalog):
+        if grant_manager and creator_id not in await asyncio.to_thread(
+            _manager_users, ks, domain_id, catalog, default=None
+        ):
             raise _unavailable()
         # Keystone permits grants on a disabled project, but rejects project
         # creation under a disabled ancestor. Only activate after all grants and
@@ -1169,7 +1269,7 @@ async def _bootstrap(domain_id, creator_id, lease, ks, catalog, *, grant_manager
         if verified is None or verified["id"] != pid:
             raise _unavailable()
         await _verify_unique_owner(ks, catalog, pid, creator_id)
-        if grant_manager and creator_id not in await asyncio.to_thread(_manager_users, ks, verified, catalog):
+        if grant_manager and creator_id not in await asyncio.to_thread(_manager_users, ks, domain_id, catalog):
             raise _unavailable()
         return verified
     except Exception:
@@ -1194,7 +1294,7 @@ async def _bootstrap(domain_id, creator_id, lease, ks, catalog, *, grant_manager
                         meta["kind"] != "domain"
                         or meta["scope_id"] != domain_id
                         or not meta["inherited"]
-                        or meta["role_id"] != _roles(catalog)[0]["id"]
+                        or meta["role_id"] != _roles(catalog)[1]["id"]
                         or meta["group_id"] != gid
                     ):
                         raise _unavailable()
@@ -1213,10 +1313,11 @@ async def _bootstrap(domain_id, creator_id, lease, ks, catalog, *, grant_manager
                     or meta["user_id"] != creator_id
                     or meta["group_id"] is not None
                     or meta["inherited"]
-                    or meta["role_id"]
-                    not in {owner["id"], _roles(catalog)[1]["id"]} | ({manager["id"]} if grant_manager else set())
+                    or meta["role_id"] not in {owner["id"], _roles(catalog)[1]["id"]}
                 ):
                     raise _unavailable()
+            if granted_domain_manager:
+                await identity_roles._write(lease, ks.roles.revoke, manager["id"], user=creator_id, domain=domain_id)
             await identity_roles._write(lease, ks.projects.delete, pid)
             if pid in {_field(p, "id") for p in await asyncio.to_thread(ks.projects.list, domain=domain_id)}:
                 raise _unavailable()
@@ -1329,6 +1430,15 @@ async def create_domain(*, name, description, enabled, creator_id, mutation=None
         }
 
 
+def _direct_domain_managers(ks, domain_id, catalog, *, reads=None):
+    """Users with their own (not group) canonical ``manager`` authority grant, including a legacy one."""
+    manager = _canonical(catalog, "manager")["id"]
+    ks, reads = _read_context(ks, reads)
+    default = default_project(domain_id, ks=ks, reads=reads)
+    rows = _authority_rows(_raw(ks, catalog, reads=reads), catalog, domain_id, default)
+    return {meta["user_id"] for meta in rows if meta["user_id"] and meta["role_id"] == manager}
+
+
 def managers(domain_id, *, ks=None, catalog=None):
     from app.services import backup_system_account
 
@@ -1336,24 +1446,22 @@ def managers(domain_id, *, ks=None, catalog=None):
     catalog = catalog if catalog is not None else _catalog(ks)
     role = _canonical(catalog, "manager")
     project = default_project(domain_id, ks=ks)
+    reads = {}
+    direct = _direct_domain_managers(ks, domain_id, catalog, reads=reads)
     items = []
-    if project:
-        from app.services.project_service import _assignment_rows, _direct_ids
-
-        direct = _assignment_rows(ks, project["id"])
-        for uid in sorted(_manager_users(ks, project, catalog)):
-            user = _exact(ks.users, uid)
-            items.append(
-                {
-                    "user_id": uid,
-                    "user_name": _field(user, "name", ""),
-                    "user_domain_id": _field(user, "domain_id"),
-                    "role_id": role["id"],
-                    "role_name": "manager",
-                    "direct": role["id"] in _direct_ids(direct, uid),
-                    "system_account": backup_system_account.system_account_marker(user),
-                }
-            )
+    for uid in sorted(_manager_users(ks, domain_id, catalog, reads=reads)):
+        user = _exact(ks.users, uid, reads=reads)
+        items.append(
+            {
+                "user_id": uid,
+                "user_name": _field(user, "name", ""),
+                "user_domain_id": _field(user, "domain_id"),
+                "role_id": role["id"],
+                "role_name": "manager",
+                "direct": uid in direct,
+                "system_account": backup_system_account.system_account_marker(user),
+            }
+        )
     return {
         "items": items,
         "roles": [{"id": role["id"], "name": "manager", "grantable": True}],
@@ -1363,8 +1471,7 @@ def managers(domain_id, *, ks=None, catalog=None):
 
 @identity_roles._complete_mutation
 async def change_manager(domain_id, user_id, role_id, *, remove, actor):
-    from app.services.project_service import _assignment_rows, _direct_ids
-
+    """Grant or revoke a user's own domain-scope ``manager`` grant (the domain manager grade)."""
     async with _mutation() as (lease, ks, catalog):
         from app.services import backup_system_account
 
@@ -1381,8 +1488,9 @@ async def change_manager(domain_id, user_id, role_id, *, remove, actor):
             raise HTTPException(403, "domain_user_disabled")
         if not remove:
             await asyncio.to_thread(assert_membership, user_id, domain_id, ks=ks)
-        direct = await asyncio.to_thread(_assignment_rows, ks, project["id"])
-        exists = role_id in _direct_ids(direct, user_id)
+        # Move any Default-project manager grant to the domain first, so the change below sees one form.
+        await _migrate_legacy_managers(domain_id, project, lease, ks, catalog)
+        exists = user_id in await asyncio.to_thread(_direct_domain_managers, ks, domain_id, catalog)
         if remove and not exists:
             raise HTTPException(404, "domain_manager_direct_grant_not_found")
         await identity_roles._session_ready({user_id})
@@ -1393,7 +1501,7 @@ async def change_manager(domain_id, user_id, role_id, *, remove, actor):
                 ks=ks,
                 catalog=catalog,
                 user_id=user_id,
-                project_id=project["id"],
+                assignment_domain_id=domain_id,
                 role_id=role_id,
                 remove_assignment=True,
             )
@@ -1401,9 +1509,9 @@ async def change_manager(domain_id, user_id, role_id, *, remove, actor):
         try:
             if changed:
                 method = ks.roles.revoke if remove else ks.roles.grant
-                await identity_roles._write(lease, method, role_id, user=user_id, project=project["id"])
-                checked = await asyncio.to_thread(_assignment_rows, ks, project["id"])
-                if (role_id in _direct_ids(checked, user_id)) is remove:
+                await identity_roles._write(lease, method, role_id, user=user_id, domain=domain_id)
+                checked = await asyncio.to_thread(_direct_domain_managers, ks, domain_id, catalog)
+                if (user_id in checked) is remove:
                     raise _unavailable()
             if not remove:
                 await _ensure_reader(lease, ks, catalog, project["id"], user_id)

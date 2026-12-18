@@ -1155,7 +1155,7 @@ async def change_project_assignment(
     """Generic system-admin assignment cannot circumvent scoped owner protection."""
     from app.services import backup_system_account
 
-    async with _graph_lock(conn) as lease:
+    async with _graph_lock(conn, wait=True) as lease:
         if user_id is not None:
             await backup_system_account.assert_not_system_account(user_id, conn=conn)
         if group_id is not None:

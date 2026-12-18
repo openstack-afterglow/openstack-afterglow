@@ -147,10 +147,10 @@ async def test_nonpersonal_member_does_not_change_unique_owner_or_manager_projec
     project = await account_spaces.ensure_personal_project("foreign")
     # The existing organization is independent of Personal primary ownership.
     default = domain_projects.default_project("domain", ks=state.ks)
-    before_managers = domain_projects._manager_users(state.ks, default, state.catalog)
+    before_managers = domain_projects._manager_users(state.ks, "domain", state.catalog)
+    assert before_managers == {"domain-manager"}
     state.ks.roles.grant(rid("member"), user=SYSTEM_ID, project=default["id"])
-    assert domain_projects._manager_users(state.ks, default, state.catalog) == before_managers
-    assert SYSTEM_ID not in before_managers
+    assert domain_projects._manager_users(state.ks, "domain", state.catalog) == before_managers
     state.ks.roles.grant(rid("member"), user=SYSTEM_ID, project=project["id"])
     before = deepcopy(state.calls)
     assert account_spaces.personal_project("foreign") == project

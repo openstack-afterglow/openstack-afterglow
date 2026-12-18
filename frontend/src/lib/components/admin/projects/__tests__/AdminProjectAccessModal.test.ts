@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	post: vi.fn(),
 	delete: vi.fn(),
+	put: vi.fn(),
 }));
 
 vi.mock('$lib/api/client', () => ({
@@ -317,5 +318,67 @@ describe('AdminProjectAccessModal', () => {
 		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'member' }));
 		expect(mocks.post).not.toHaveBeenCalled();
 		expect(mocks.delete).not.toHaveBeenCalled();
+	});
+
+	it('offers project-level manager but keeps owner-bearing roles off the checkboxes', async () => {
+		roles = [
+			...defaultRoles,
+			{ id: 'r-manager', name: 'manager' },
+			{ id: 'r-owner', name: 'project_owner' },
+			{ id: 'r-padmin', name: 'project_admin' },
+		] as typeof roles;
+		renderModal();
+		await fireEvent.click(await screen.findByRole('button', { name: 'pieroot 권한' }));
+		const dialog = screen.getByRole('dialog', { name: 'pieroot — 세부 권한' });
+		expect(within(dialog).queryByRole('checkbox', { name: 'project_owner' })).toBeNull();
+		expect(within(dialog).getByRole('checkbox', { name: 'project_admin' })).toBeTruthy();
+		await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'manager' }));
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith(
+			'/api/v1/admin/roles/assign?domain_id=domain-a',
+			{ user_id: 'u2', project_id: 'p1', role_id: 'r-manager', domain_id: 'domain-a' },
+			'token',
+			'admin-project',
+		));
+	});
+
+	it('keeps manager-bearing roles off the Default project, where manager is domain authority', async () => {
+		roles = [
+			...defaultRoles,
+			{ id: 'r-manager', name: 'manager' },
+			{ id: 'r-alias', name: 'ops-lead', inherited_role_ids: ['r-manager', 'r-member'] },
+		] as typeof roles;
+		members.push({ user_id: 'u2', user_name: 'pieroot', role_id: 'r-manager', role_name: 'manager', type: 'user' });
+		render(AdminProjectAccessModal, { project: { ...project, name: 'Default' }, domainId: 'domain-a', onClose: vi.fn() });
+		await fireEvent.click(await screen.findByRole('button', { name: 'pieroot 권한' }));
+		const dialog = screen.getByRole('dialog', { name: 'pieroot — 세부 권한' });
+		for (const name of ['manager', 'ops-lead']) expect(within(dialog).queryByRole('checkbox', { name })).toBeNull();
+		expect(within(dialog).getByText('manager')).toBeTruthy();
+	});
+
+	it('designates a user as the sole project owner and reloads members', async () => {
+		roles = [...defaultRoles, { id: 'r-owner', name: 'project_owner' }];
+		mocks.put.mockResolvedValue({ status: 'unique', owner_user_id: 'u2' });
+		renderModal();
+		await fireEvent.click(await screen.findByRole('button', { name: 'pieroot 권한' }));
+		const dialog = screen.getByRole('dialog', { name: 'pieroot — 세부 권한' });
+		members.push({ user_id: 'u2', user_name: 'pieroot', role_id: 'r-owner', role_name: 'project_owner', type: 'user' });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '소유자로 지정' }));
+		await waitFor(() => expect(mocks.put).toHaveBeenCalledWith(
+			'/api/v1/admin/projects/p1/owner?domain_id=domain-a',
+			{ user_id: 'u2' },
+			'token',
+			'admin-project',
+		));
+		expect(await within(dialog).findByText('현재 소유자')).toBeTruthy();
+	});
+
+	it('shows the server reason when owner designation is refused', async () => {
+		roles = [...defaultRoles, { id: 'r-owner', name: 'project_owner' }];
+		mocks.put.mockRejectedValue(new ApiError(409, 'project_ownership_native_operation_unresolved'));
+		renderModal();
+		await fireEvent.click(await screen.findByRole('button', { name: 'pieroot 권한' }));
+		const dialog = screen.getByRole('dialog', { name: 'pieroot — 세부 권한' });
+		await fireEvent.click(within(dialog).getByRole('button', { name: '소유자로 지정' }));
+		expect(await within(dialog).findByText('project_ownership_native_operation_unresolved')).toBeTruthy();
 	});
 });

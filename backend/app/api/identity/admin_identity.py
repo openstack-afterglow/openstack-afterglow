@@ -1227,6 +1227,20 @@ async def list_project_members(
         raise
 
 
+class DesignateProjectOwnerRequest(BaseModel):
+    user_id: str = Field(min_length=1)
+
+
+@router.put("/projects/{project_id}/owner", dependencies=[Depends(require_admin), Depends(_selected_objects)])
+async def designate_project_owner(
+    project_id: str,
+    req: DesignateProjectOwnerRequest,
+    token_info: dict = Depends(get_token_info),
+):
+    """System administrator: make a joined user the sole owner of a project in any domain."""
+    return await project_service.designate_project_owner(project_id, req.user_id, token_info)
+
+
 # ============================================================================
 # Quotas
 # ============================================================================

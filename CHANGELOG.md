@@ -7,6 +7,24 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 도메인 관리자 권한을 OpenStack 표준대로 도메인 scope `manager` grant로 판정합니다. 기존 Default 프로젝트 `manager` grant는 다음 로그인·권한 변경 시 같은 사용자(또는 그룹)의 도메인 grant로 자동 이전되며, 이전 전에도 관리자로 인정됩니다. 도메인 관리자는 이제 모든 프로젝트를 읽기 전용으로만 보고(이전에는 모든 프로젝트의 manager), 리소스를 다룰 프로젝트에는 자신이나 다른 사용자에게 프로젝트 `manager` 이하 역할을 직접 부여합니다. 프로젝트 `manager`는 그 프로젝트 안의 관리 권한이며 도메인 관리자 권한이 아닙니다. 프로젝트 owner·도메인 관리자·시스템 관리자만 이를 부여·회수하고, Default 프로젝트에는 부여할 수 없습니다(422 `manager_requires_domain_scope`).
+- 시스템 관리자는 관리자 사용자 화면에서 도메인 소유자를 지정하고, 프로젝트 접근 권한 화면(`PUT /api/v1/admin/projects/{project_id}/owner`)에서 어떤 도메인의 프로젝트든 소유자를 지정할 수 있습니다. 소유자가 없는 프로젝트에도 지정할 수 있습니다.
+
+### Changed (English)
+
+- Domain manager authority now comes from a domain-scope `manager` grant, as in standard OpenStack. Existing `manager` grants on the Default project move to the same user's (or group's) domain grant at the next login or role change and keep counting until then. Domain managers now see every project read-only (previously manager on every project) and grant themselves or others project `manager` and below on the projects they work in. A project `manager` manages that project only and is not domain authority. Only the project owner, a domain manager or a system administrator grants or revokes it, and never on the Default project (422 `manager_requires_domain_scope`).
+- System administrators can designate the domain owner from the admin user screen and the owner of any project in any domain from the project access screen (`PUT /api/v1/admin/projects/{project_id}/owner`), including projects that have no owner.
+
+### Fixed
+
+- 프로젝트 역할을 부여·회수할 때 백그라운드 역할 그래프 reconcile이 lease를 잡고 있으면 즉시 409로 실패하던 문제를 수정했습니다. 이제 공유 lease를 최대 15초 기다립니다. GPU 예약 화면도 설정 응답이 도착하기 전에는 기본 모드 화면을 표시하지 않습니다.
+
+### Fixed (English)
+
+- Project role grants and revocations no longer fail immediately with 409 when background role-graph reconciliation holds the lease. They now wait up to 15 seconds for the shared lease. The GPU reservation page also avoids rendering a default mode before its settings response arrives.
+
 ## [1.55.8] - 2026-12-18 (UTC)
 
 ### Fixed

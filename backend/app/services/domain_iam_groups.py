@@ -57,6 +57,12 @@ def _manageable(ks, catalog, group_id, domain_id, *, reads):
             raise identity_roles._unavailable("Group assignment scope is unavailable")
         if meta["role_id"] not in managed:
             return False
+        if managed[meta["role_id"]]["name"] == "manager" and (
+            meta["kind"] != "project" or domain_projects._is_default_project(ks, meta["scope_id"], reads=reads)
+        ):
+            # A group holding domain manager authority (domain scope, or the legacy Default form) makes domain
+            # managers; that stays owner-only.
+            return False
         if meta["kind"] == "project":
             project = domain_projects._exact(ks.projects, meta["scope_id"], reads=reads)
             if _field(project, "domain_id") != domain_id:

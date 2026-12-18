@@ -129,7 +129,8 @@ async def native_login(monkeypatch, domain_native, ownership_journal):
         return sess
 
     def projects(user):
-        ids = {r.scope["project"]["id"] for r in n.assignments(user=user, effective=True)}
+        # Keystone's user project listing covers project grants only; domain-scope grants are not projects.
+        ids = {r.scope["project"]["id"] for r in n.assignments(user=user, effective=True) if "project" in r.scope}
         return [n.project_rows[pid] for pid in n.project_rows if pid in ids]
 
     monkeypatch.setattr(keystone.v3, "Password", Password)

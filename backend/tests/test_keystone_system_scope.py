@@ -43,15 +43,19 @@ def test_project_domain_and_malformed_system_roles_never_authorize(auth_director
     assert keystone._is_system_admin("user-1") is False
 
 
-def test_inferred_domain_manager_does_not_replace_default_project_authority(auth_directory):
+def test_inferred_manager_requires_direct_domain_scope(auth_directory):
     auth_directory.roles.append({"id": "custom", "name": "operators", "domain_id": None})
     auth_directory.inferences = [{"prior_role": {"id": "custom"}, "implies": [{"id": "manager-role"}]}]
-    auth_directory.assignments = [
-        assignment({"domain": {"id": "default"}}, role="custom", links={"assignment": "/groups/g/roles/custom"})
-    ]
-    assert domain_context("user-1", "default")["is_domain_manager"] is False
+    auth_directory.projects["default-project"] = {
+        "id": "default-project",
+        "name": "Default",
+        "domain_id": "default",
+        "enabled": True,
+    }
+    auth_directory.assignments = [assignment({"domain": {"id": "default"}}, role="custom")]
+    assert domain_context("user-1", "default")["is_domain_manager"] is True
     assert keystone._is_system_admin("user-1") is False
-    auth_directory.assignments[0]["scope"] = {"project": {"id": "p"}}
+    auth_directory.assignments[0]["scope"] = {"project": {"id": "default-project"}}
     assert domain_context("user-1", "default")["is_domain_manager"] is False
 
 

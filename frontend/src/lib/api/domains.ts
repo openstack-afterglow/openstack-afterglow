@@ -23,9 +23,13 @@ export interface DomainMonitoring {
   coverage: { window: DomainWindow; observed_at: string; partial: boolean; notes: string[] };
 }
 export interface DomainManager {
-  user_id: string; user_name: string; user_domain_id: string | null; role_id: string; role_name: string;
+  user_id: string; user_name: string; user_domain_id: string | null; role_id: string; role_name: string; direct?: boolean;
 }
-export interface DomainManagers { items: DomainManager[]; roles: Array<{ id: string; name: string; grantable: boolean }> }
+export interface DomainManagers {
+  items: DomainManager[];
+  roles: Array<{ id: string; name: string; grantable: boolean }>;
+  owner_user_id?: string | null;
+}
 export function domainPath(path: string, domainId: string): string {
   const [pathname, query = ''] = path.split('?');
   const params = new URLSearchParams(query);
@@ -45,4 +49,5 @@ export const domainsApi = {
   managers: (id: string, { token, projectId }: AdminAuthority) => api.get<DomainManagers>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers`, token, projectId),
   grantManager: (id: string, user_id: string, role_id: string, { token, projectId }: AdminAuthority) => api.post<DomainManagers>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers`, { user_id, role_id }, token, projectId),
   revokeManager: (id: string, user_id: string, role_id: string, { token, projectId }: AdminAuthority) => api.delete<void>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers?${new URLSearchParams({ user_id, role_id })}`, token, projectId),
+  designateOwner: (id: string, user_id: string, { token, projectId }: AdminAuthority) => api.put<{ domain_id: string; owner_user_id: string }>(`/api/v1/admin/domains/${encodeURIComponent(id)}/owner`, { user_id }, token, projectId),
 };

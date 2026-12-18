@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps import get_token_info, require_admin
 from app.api.identity.projects import router
 from app.database import get_session
-from app.services import cache, identity_roles, session_store
+from app.services import cache, domain_projects, identity_roles, session_store
 from app.services import project_service as service
 from app.services.service_permissions import ROLE_IMPLICATIONS, ROLE_PRESETS
 from tests.admin_gate import synthetic_verified_admin
@@ -26,8 +26,9 @@ def rid(name):
     return f"existing-{name}-id"
 
 
-def assignment(user_id, role, *, group=None, inherited=False, project_id=PROJECT):
-    row = {"role": {"id": rid(role)}, "scope": {"project": {"id": project_id}}}
+def assignment(user_id, role, *, group=None, inherited=False, project_id=PROJECT, domain_id=None):
+    scope = {"domain": {"id": domain_id}} if domain_id is not None else {"project": {"id": project_id}}
+    row = {"role": {"id": rid(role)}, "scope": scope}
     if user_id:
         row["user"] = {"id": user_id}
     if group:
@@ -68,6 +69,7 @@ class Membership:
             assignment("admin", "project_admin"),
             assignment("member", "project_member"),
         ]
+        self.domain_direct = []
         self.inherited = []
         self.groups = {}
         self.calls = []
@@ -100,7 +102,7 @@ class Membership:
             ),
             projects=SimpleNamespace(
                 get=lambda pid: SimpleNamespace(id=pid, name="Tenant", domain_id="domain", enabled=True),
-                list=lambda **kwargs: [SimpleNamespace(id=PROJECT, name="Tenant", domain_id="domain", enabled=True)],
+                list=lambda domain=None: [self.ks.projects.get(PROJECT)] if domain in {None, "domain"} else [],
             ),
             domains=SimpleNamespace(
                 get=lambda did: SimpleNamespace(id=did, name=did, enabled=True),
@@ -179,7 +181,14 @@ class Membership:
     def assignments(self, project=None, effective=False, user=None, **kwargs):
         if self.fail:
             raise RuntimeError("Keystone unavailable")
-        if project not in {None, PROJECT} or kwargs.get("domain") or kwargs.get("system"):
+        if kwargs.get("domain"):
+            return [
+                row
+                for row in self.domain_direct
+                if row["scope"]["domain"]["id"] == kwargs["domain"]
+                and (user is None or row.get("user") == {"id": user})
+            ]
+        if project not in {None, PROJECT} or kwargs.get("system"):
             return []
         if not effective:
             rows = list(self.direct)
@@ -192,6 +201,8 @@ class Membership:
                     gid = row["group"]["id"]
                     name = next(role["name"] for role in self.catalog if role["id"] == row["role"]["id"])
                     rows.extend(assignment(uid, name, group=gid) for uid in self.groups[gid])
+        if project is None and not effective:
+            rows.extend(self.domain_direct)
         return [row for row in rows if user is None or row.get("user", {}).get("id") == user]
 
     def grant(self, role_id, *, user, project):
@@ -237,8 +248,6 @@ def membership(monkeypatch, ownership_journal):
     monkeypatch.setattr(identity_roles, "_trusted_catalog", lambda: state.catalog)
     monkeypatch.setattr(service, "_membership_write", state.write)
     monkeypatch.setattr(identity_roles.activity, "record", AsyncMock())
-    from app.services import domain_projects
-
     # This suite models a legacy domain without a Default project. Projection
     # mutation behavior is covered by the Default-domain service suite.
     monkeypatch.setattr(domain_projects, "sync_manager_access", AsyncMock())
@@ -275,14 +284,10 @@ async def test_effective_assignment_revocation_removes_manager_without_db_author
 
 
 @pytest.mark.asyncio
-async def test_native_manager_does_not_authorize_project_membership(membership):
+async def test_native_manager_can_manage_standard_project_membership(membership):
     membership.direct.append(assignment("native-manager", "manager"))
-    access = await service.get_project_access(PROJECT, "native-manager")
-    assert not access["is_manager"]
-    with pytest.raises(HTTPException) as denied:
-        await service.replace_member_roles(PROJECT, "member", [rid("project_reader")], token("native-manager"))
-    assert denied.value.status_code == 403
-    assert not membership.calls
+    result = await service.replace_member_roles(PROJECT, "member", [rid("project_reader")], token("native-manager"))
+    assert result["direct_role_ids"] == [rid("project_reader")]
 
 
 @pytest.mark.asyncio
@@ -437,6 +442,33 @@ async def test_admin_cannot_edit_owner_or_change_protected_grants(membership, ta
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("granted", [False, True], ids=["grant", "revoke"])
+async def test_project_admin_cannot_change_project_manager_grant(membership, granted):
+    if granted:
+        membership.direct.append(assignment("member", "manager"))
+    desired = [rid("project_member")] if granted else [rid("project_member"), rid("manager")]
+    choices = await service.assignable_roles(PROJECT, token("admin"))
+    assert not {rid("manager"), rid("project_admin")} & {role["id"] for role in choices["roles"]}
+
+    with pytest.raises(HTTPException) as denied:
+        await service.replace_member_roles(PROJECT, "member", desired, token("admin"))
+    assert (denied.value.status_code, denied.value.detail) == (
+        403,
+        "Only an owner may change project owner/admin/manager grants",
+    )
+    assert not membership.calls
+
+
+@pytest.mark.asyncio
+async def test_project_owner_can_revoke_project_manager_grant(membership):
+    membership.direct.append(assignment("member", "manager"))
+    result = await service.replace_member_roles(PROJECT, "member", [rid("project_member")], token())
+    assert result["direct_role_ids"] == [rid("project_member")]
+    assert not result["is_manager"]
+    assert membership.calls == [("revoke", "member", rid("manager"))]
+
+
+@pytest.mark.asyncio
 async def test_system_admin_without_effective_ownership_cannot_change_owner(membership):
     with pytest.raises(HTTPException) as denied:
         await service.replace_member_roles(PROJECT, "owner", [], token("platform", system_admin=True))
@@ -511,8 +543,8 @@ async def test_native_reader_assignment_does_not_mint_member_or_management_autho
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("role", ["admin", "manager", "unrelated"])
-async def test_native_and_unknown_roles_are_never_delegable(membership, role):
+@pytest.mark.parametrize("role", ["admin", "unrelated"])
+async def test_native_admin_and_unknown_roles_are_never_delegable(membership, role):
     with pytest.raises(HTTPException) as invalid:
         await service.replace_member_roles(PROJECT, "member", [rid(role)], token())
     assert invalid.value.status_code == 422
@@ -706,38 +738,26 @@ async def test_membership_http_rejects_new_admin_and_allows_existing_direct_revo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("role", ["admin", "lumen_admin"])
-async def test_removal_only_replacement_preserves_actual_default_last_manager_guard(membership, role):
-    if role != "admin":
-        membership.add_roles(role)
-    membership.catalog = identity_roles._catalog(
-        membership.catalog,
-        [
-            {"prior_role": {"id": row["id"]}, "implies": [{"id": child} for child in row["implied_role_ids"]]}
-            for row in membership.catalog
-        ]
-        + [{"prior_role": {"id": rid(role)}, "implies": [{"id": rid("manager")}]}],
-    )
+async def test_removing_default_project_alias_preserves_domain_manager_grant(membership, role):
+    retired = [role] if role != "admin" else []
+    membership.add_roles(*retired, implications=[(role, "manager")])
     membership.ks.projects.get = lambda pid: SimpleNamespace(id=pid, name="Default", domain_id="domain", enabled=True)
     membership.ks.projects.list = lambda **kwargs: [membership.ks.projects.get(PROJECT)]
     membership.ks.domains.list = lambda: [membership.ks.domains.get("domain")]
     membership.direct.append(assignment("member", role))
-    with pytest.raises(HTTPException) as denied:
-        await service.replace_member_roles(PROJECT, "member", [rid("reader")], token())
-    assert denied.value.status_code == 409
-    assert denied.value.detail == "last_domain_manager"
-    assert membership.calls == []
-    membership.direct.append(assignment("second-manager", "manager"))
+    membership.domain_direct.append(assignment("member", role, domain_id="domain"))
+    assert domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
     removed = await service.replace_member_roles(PROJECT, "member", [rid("reader")], token())
     assert rid(role) not in removed["direct_role_ids"]
     assert rid("project_reader") in removed["direct_role_ids"]
     assert ("revoke", "member", rid(role)) in membership.calls
-    assert ("revoke", "second-manager", rid("manager")) not in membership.calls
+    assert domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("roles", [("lumen_admin", "waygate_admin"), ("admin", "lumen_admin")])
 @pytest.mark.parametrize("remove", [False, True])
-async def test_combined_removal_only_grants_preserve_actual_default_last_manager(membership, roles, remove):
+async def test_combined_removal_of_project_aliases_preserves_default_reader(membership, roles, remove):
     retired = [name for name in roles if name != "admin"]
     membership.add_roles(
         *retired,
@@ -747,17 +767,9 @@ async def test_combined_removal_only_grants_preserve_actual_default_last_manager
     membership.ks.projects.list = lambda **kwargs: [membership.ks.projects.get(PROJECT)]
     membership.ks.domains.list = lambda: [membership.ks.domains.get("domain")]
     membership.direct.extend(assignment("member", name) for name in (*roles, "reader", "unrelated"))
-    original = list(membership.direct)
     requested = [] if remove else [rid("project_member"), rid("reader")]
 
-    with pytest.raises(HTTPException) as denied:
-        await service.replace_member_roles(PROJECT, "member", requested, token(), remove=remove)
-    assert denied.value.status_code == 409
-    assert denied.value.detail == "last_domain_manager"
-    assert membership.direct == original
-    assert membership.calls == []
-
-    membership.direct.append(assignment("second-manager", "manager"))
+    assert not domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
     updated = await service.replace_member_roles(PROJECT, "member", requested, token(), remove=remove)
     expected = {rid("unrelated"), rid("project_reader")}
     if not remove:
@@ -772,7 +784,7 @@ async def test_combined_removal_only_grants_preserve_actual_default_last_manager
         rid(name) for name in roles
     } | ({rid("project_member"), rid("reader")} if remove else set())
     assert all(user_id == "member" for _, user_id, _ in membership.calls)
-    assert service._direct_ids(membership.direct, "second-manager") == {rid("manager")}
+    assert not domain_projects.has_manager("member", "domain", ks=membership.ks, catalog=membership.catalog)
 
 
 @pytest.mark.asyncio
@@ -1216,6 +1228,18 @@ async def test_default_required_reader_survives_ordinary_member_removal(membersh
     assert not removed["is_manager"] and not removed["is_owner"]
     assert ("revoke", "member", rid("project_reader")) not in membership.calls
     assert not (await service.get_project_access(PROJECT, "member"))["is_manager"]
+
+
+@pytest.mark.asyncio
+async def test_project_owner_cannot_revoke_last_legacy_default_manager_grant(membership):
+    membership.ks.projects.get = lambda pid: SimpleNamespace(id=pid, name="Default", domain_id="domain", enabled=True)
+    membership.ks.projects.list = lambda **kwargs: [membership.ks.projects.get(PROJECT)]
+    membership.direct.extend([assignment("member", "manager"), assignment("member", "project_reader")])
+
+    with pytest.raises(HTTPException) as denied:
+        await service.replace_member_roles(PROJECT, "member", [rid("project_reader")], token())
+    assert (denied.value.status_code, denied.value.detail) == (409, "last_domain_manager")
+    assert not membership.calls
 
 
 @pytest.mark.asyncio

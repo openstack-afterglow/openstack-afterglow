@@ -37,7 +37,7 @@
 	}
 	interface User extends SystemAccountIdentity { id: string; name: string; domain_id: string; }
 	interface Group { id: string; name: string; description: string; domain_id: string; }
-	interface Role { id: string; name: string; retired?: boolean; assignable?: boolean; }
+	interface Role { id: string; name: string; retired?: boolean; assignable?: boolean; inherited_role_ids?: string[]; }
 	interface Principal extends SystemAccountIdentity {
 		key: string;
 		id: string;
@@ -74,10 +74,21 @@
 	let detailError = $state('');
 	let roleBusy = $state<string | null>(null);
 	let removingKey = $state<string | null>(null);
+	let ownerBusy = $state(false);
 
 	let readerRole = $derived(allRoles.find((role) => isAssignableRole(role) && role.name.toLowerCase() === 'reader') ?? null);
+	let managerRoleId = $derived(allRoles.find((role) => role.name === 'manager')?.id ?? null);
+	let ownerRoleId = $derived(allRoles.find((role) => role.name === 'project_owner')?.id ?? null);
+	// Ownership moves only by designation. A manager grant on the canonical Default project would be domain
+	// authority, which is managed per domain; other projects may hold a project-level manager.
+	function projectAssignable(role: Role): boolean {
+		if (!isAssignableRole(role)) return false;
+		const lineage = [role.id, ...(role.inherited_role_ids ?? [])];
+		if (ownerRoleId && lineage.includes(ownerRoleId)) return false;
+		return !(project?.name === 'Default' && managerRoleId && lineage.includes(managerRoleId));
+	}
 	let orderedRoles = $derived(
-		allRoles.filter(isAssignableRole).sort((a, b) => {
+		allRoles.filter(projectAssignable).sort((a, b) => {
 			const ai = ROLE_ORDER.indexOf(a.name.toLowerCase());
 			const bi = ROLE_ORDER.indexOf(b.name.toLowerCase());
 			if (ai !== bi) return (ai === -1 ? ROLE_ORDER.length : ai) - (bi === -1 ? ROLE_ORDER.length : bi);
@@ -145,7 +156,7 @@
 		membersLoading = !!scope;
 		addError = scope || !request.target ? '' : td('projects.accessLoadFailed');
 		addSaving = false;
-		detailPrincipal = null; detailError = ''; roleBusy = null; removingKey = null;
+		detailPrincipal = null; detailError = ''; roleBusy = null; removingKey = null; ownerBusy = false;
 		if (scope) {
 			void Promise.all([
 				api.get<Member[]>(path(request, `/api/v1/admin/projects/${encodeURIComponent(request.target)}/members`), request.token, request.projectId),
@@ -198,7 +209,7 @@
 		const request = scope;
 		if (!request || !current(request) || !detailPrincipal || roleBusy) return;
 		if (isSystemAccount(detailPrincipal) || isSystemAccount(principals.find(principal => principal.key === detailPrincipal?.key))) return;
-		if (!isAssignableRole(role)) return;
+		if (!projectAssignable(role)) return;
 		if (!checked && role.id === readerRole?.id) return;
 		const principal = detailPrincipal;
 		roleBusy = role.id; detailError = '';
@@ -223,6 +234,19 @@
 		} catch (error) {
 			if (current(request)) addError = error instanceof ApiError ? error.message : t('projectAccess.removeMemberFailed');
 		} finally { if (current(request)) removingKey = null; }
+	}
+	async function designateOwner() {
+		const request = scope;
+		const principal = detailPrincipal;
+		if (!request || !current(request) || !principal || principal.type !== 'user' || ownerBusy) return;
+		if (isSystemAccount(principal) || isSystemAccount(principals.find(item => item.key === principal.key))) return;
+		ownerBusy = true; detailError = '';
+		try {
+			await api.put(path(request, `/api/v1/admin/projects/${encodeURIComponent(request.target)}/owner`), { user_id: principal.id }, request.token, request.projectId);
+			if (current(request)) await reloadMembers(request);
+		} catch (error) {
+			if (current(request)) detailError = error instanceof ApiError ? error.message : t('projectAccess.ownerFailed');
+		} finally { if (current(request)) ownerBusy = false; }
 	}
 </script>
 
@@ -362,7 +386,7 @@
 			<p class="text-xs text-ink-2 mb-3">{t('projectAccess.detailHelp')}</p>
 			<SystemAccountNotice identity={principals.find(principal => principal.key === detailPrincipal?.key) ?? detailPrincipal} />
 			{#if detailError}<Alert tone="danger" class="mb-3">{detailError}</Alert>{/if}
-			{#each (principals.find(principal => principal.key === detailPrincipal?.key)?.roles ?? []).filter(role => !isAssignableRole(allRoles.find(row => row.id === role.role_id) ?? { name: role.role_name })) as role (role.role_id)}
+			{#each (principals.find(principal => principal.key === detailPrincipal?.key)?.roles ?? []).filter(role => !projectAssignable(allRoles.find(row => row.id === role.role_id) ?? { id: role.role_id, name: role.role_name })) as role (role.role_id)}
 				<p class="mb-3 text-xs text-ink-2 [overflow-wrap:anywhere]"><code>{role.role_name}</code> · {t('projectAccess.readOnlyRole')}</p>
 			{/each}
 			<ul class="overflow-y-auto flex-1 min-h-0 divide-y divide-line/30" aria-label={t('projectAccess.roleListLabel')}>
@@ -378,6 +402,16 @@
 					</li>
 				{/each}
 			</ul>
+			{#if detailPrincipal.type === 'user' && ownerRoleId}
+				<div class="mt-3 border-t border-line pt-3">
+					<p class="text-xs text-ink-2 mb-2">{t('projectAccess.ownerHelp')}</p>
+					{#if detailRoleIds.has(ownerRoleId)}
+						<Pill tone="neutral" size="xs">{t('projectAccess.isOwner')}</Pill>
+					{:else}
+						<Button ariaBusy={ownerBusy} variant="secondary" size="sm" disabled={ownerBusy || roleBusy !== null || isSystemAccount(detailPrincipal) || isSystemAccount(principals.find(principal => principal.key === detailPrincipal?.key))} onclick={designateOwner}>{#if ownerBusy}<LoadingState variant="inline" label={t('state.saving')} />{:else}{t('projectAccess.makeOwner')}{/if}</Button>
+					{/if}
+				</div>
+			{/if}
 			<div class="flex justify-end mt-4">
 				<Button variant="secondary" size="sm" onclick={() => { detailPrincipal = null; }}>{tc('actions.close')}</Button>
 			</div>

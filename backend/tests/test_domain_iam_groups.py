@@ -184,10 +184,50 @@ async def test_list_hides_projection_and_marks_groups_outside_domain_authority(c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scope",
+    [
+        pytest.param({"domain": {"id": "domain"}}, id="domain"),
+        pytest.param({"project": {"id": "default-project"}}, id="legacy-default"),
+    ],
+)
+async def test_group_with_domain_manager_grant_is_read_only(client, native, scope):
+    native.group_grants.append(grant("team", "manager", scope))
+    listed = await client.get(ROOT)
+    assert listed.status_code == 200
+    assert next(item for item in listed.json()["items"] if item["id"] == "team")["protected"]
+
+    for denied in (
+        await client.patch(f"{ROOT}/team", json={"name": "Renamed"}),
+        await client.delete(f"{ROOT}/team"),
+        await client.put(f"{ROOT}/team/members/admin"),
+        await client.delete(f"{ROOT}/team/members/member"),
+    ):
+        assert (denied.status_code, denied.json()["detail"]) == (403, "domain_group_read_only")
+    assert not native.group_writes
+
+
+@pytest.mark.asyncio
+async def test_group_with_ordinary_project_manager_grant_is_editable(client, native):
+    native.group_grants.append(grant("team", "manager", {"project": {"id": PROJECT}}))
+    updated = await client.patch(f"{ROOT}/team", json={"name": "Renamed"})
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Renamed"
+
+
+@pytest.mark.asyncio
 async def test_list_fails_closed_on_foreign_directory_rows(client, native):
-    native.ks.groups.list = lambda **kwargs: [native.group_rows["other-team"]]
+    list_groups = native.ks.groups.list
+
+    def foreign_directory(*, domain=None, user=None):
+        if domain == "domain":
+            return [native.group_rows["other-team"]]
+        return list_groups(domain=domain, user=user)
+
+    native.ks.groups.list = foreign_directory
     response = await client.get(ROOT)
-    assert response.status_code == 503
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Resource is outside the current domain"
 
 
 @pytest.mark.asyncio

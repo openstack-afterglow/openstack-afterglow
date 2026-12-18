@@ -104,26 +104,18 @@ def _warm(operation, user_id, domain_id, manager) -> None:
         return  # Not warmed; the ordered pass reads and reports what is wrong.
     if default is None:
         return
-    default_id = default["id"]
     # The user's effective assignments, which the ordered domain membership check reads.
     membership = _quiet(domain_projects.assert_membership, user_id, domain_id, operation=operation)
     if not manager:
         membership()
         return
     # The manager proof (only for a caller that asks for it, see domain_scope.principal_is_domain_manager):
-    # the Default project's assignments, the raw graph and the domain's managed group.
-    run_parallel(
-        _quiet(domain_projects._effective, ks, default_id, catalog, reads=reads),
-        _quiet(domain_projects._exact, ks.projects, default_id, reads=reads),
-        _quiet(domain_projects._raw, ks, catalog, reads=reads),
-        membership,
-        _quiet(domain_projects._projection, domain_id, ks, reads=reads),
-        max_workers=_FANOUT,
-    )
-    # What the manager proof reads next depends on those answers: the groups behind the Default project's
-    # assignments (and their members) and the manager users themselves. They do not depend on each other.
+    # the raw graph (domain-scope and legacy Default grants).
+    run_parallel(_quiet(domain_projects._raw, ks, catalog, reads=reads), membership, max_workers=_FANOUT)
+    # What the manager proof reads next depends on those answers: the groups behind the domain's
+    # authority grants (and their members) and the manager users themselves. They do not depend on each other.
     try:
-        sources, active_users, groups = domain_projects.manager_proof_warmers(ks, default, catalog, reads=reads)
+        sources, active_users, groups = domain_projects.manager_proof_warmers(ks, domain_id, catalog, reads=reads)
     except Exception:
         return
     # The group reads fan out by themselves; keep one request within _FANOUT reads at a time.

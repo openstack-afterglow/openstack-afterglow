@@ -1,8 +1,8 @@
-"""Default-project grades (reader / member / manager) and succession of the domain owner.
+"""Domain grades (reader / member / manager) and succession of the domain owner.
 
-Grades are direct native assignments in the canonical Default project. Any manager may move
-a non-manager between reader and member; only the domain owner may add, remove or change a
-manager. The owner is a single SQL row per domain and changes hands only by explicit
+Reader and member are direct native assignments in the canonical Default project; manager is a
+direct native grant on the domain itself. Any manager may move a non-manager between reader and
+member; only the domain owner may add, remove or change a manager. The owner is a single SQL row per domain and changes hands only by explicit
 succession to another current manager.
 """
 
@@ -27,23 +27,22 @@ def _snapshot(ks, catalog, domain_id):
     project = domain_projects.default_project(domain_id, ks=ks)
     if project is None:
         raise HTTPException(409, "domain_default_bootstrap_required")
-    managers = domain_projects._manager_users(ks, project, catalog)
+    managers = domain_projects._manager_users(ks, domain_id, catalog)
+    direct_managers = domain_projects._direct_domain_managers(ks, domain_id, catalog)
     effective = project_service._assignment_rows(ks, project["id"], effective=True)
     direct = project_service._assignment_rows(ks, project["id"])
-    return project, managers, effective, direct
+    return project, (managers, direct_managers), effective, direct
 
 
-def _grade(catalog, rows, uid, managers, manager_id, *, direct):
+def _grade(catalog, rows, uid, managers, *, direct):
+    """``managers`` is every domain manager, or only those with their own domain grant when ``direct``."""
+    if uid in managers:
+        return "manager"
     if direct:
         ids = project_service._direct_ids(rows, uid)
-        names = {role["name"] for role in catalog if role["id"] in ids}
-        if manager_id in ids:
-            return "manager"
     else:
         ids = project_service._expanded_role_ids(rows, catalog, uid)
-        names = {role["name"] for role in catalog if role["id"] in ids}
-        if uid in managers:
-            return "manager"
+    names = {role["name"] for role in catalog if role["id"] in ids}
     if "member" in names:
         return "member"
     return "reader" if "reader" in names or ids else None
@@ -59,14 +58,13 @@ async def _load(domain_id):
 async def list_users(token_info):
     result = await domain_iam.list_resources("users", token_info)
     domain_id = token_info["domain_id"]
-    _, catalog, _, managers, effective, direct = await _load(domain_id)
-    manager_id = domain_projects._canonical(catalog, "manager")["id"]
+    _, catalog, _, (managers, direct_managers), effective, direct = await _load(domain_id)
     owner_id = await domain_owner.get(domain_id)
     owner_id = owner_id if owner_id in managers else None
     caller = token_info["user_id"]
     for item in result["items"]:
         uid = item["id"]
-        grade = _grade(catalog, effective, uid, managers, manager_id, direct=False)
+        grade = _grade(catalog, effective, uid, managers, direct=False)
         item["grade"] = grade
         item["is_owner"] = uid == owner_id
         # `protected` guards credentials and already covers every manager; grade edits only
@@ -76,7 +74,7 @@ async def list_users(token_info):
         )
         item["grade_editable"] = (
             grade is not None
-            and grade == _grade(catalog, direct, uid, managers, manager_id, direct=True)
+            and grade == _grade(catalog, direct, uid, direct_managers, direct=True)
             and not privileged
             and "system_account" not in item
         )
@@ -112,11 +110,11 @@ async def set_grade(user_id, grade, token_info):
         await backup_system_account.assert_not_system_account(user_id, user=user)
         if await domain_iam.protected_user(user, domain_id, credentials=False):
             raise HTTPException(403, "Privileged or service account is read-only in domain IAM")
-        ks, catalog, project, managers, effective, direct = await _load(domain_id)
+        ks, catalog, project, (managers, direct_managers), effective, direct = await _load(domain_id)
         manager_id = domain_projects._canonical(catalog, "manager")["id"]
         owner_id = owner_id if owner_id in managers else None
-        current = _grade(catalog, effective, user_id, managers, manager_id, direct=False)
-        if current is None or current != _grade(catalog, direct, user_id, managers, manager_id, direct=True):
+        current = _grade(catalog, effective, user_id, managers, direct=False)
+        if current is None or current != _grade(catalog, direct, user_id, direct_managers, direct=True):
             raise HTTPException(409, "domain_grade_not_direct")
         if user_id == owner_id:
             raise HTTPException(409, "domain_owner_transfer_required")
@@ -154,7 +152,7 @@ async def transfer_ownership(user_id, token_info):
             raise HTTPException(403, "domain_owner_required")
         if user_id == caller:
             raise HTTPException(409, "domain_owner_already")
-        ks, catalog, project, managers, effective, direct = await _load(domain_id)
+        ks, catalog, project, (managers, _), effective, direct = await _load(domain_id)
         if user_id not in managers:
             raise HTTPException(409, "domain_owner_target_must_be_manager")
         await backup_system_account.assert_not_system_account(user_id, conn=ks)
@@ -168,7 +166,7 @@ async def designate_owner(domain_id, user_id, token_info):
     async with domain_owner.locked(domain_id) as (db, _):
         ks = await _provider_call(keystone._get_admin_ks_client)
         catalog = await _provider_call(identity_roles._trusted_catalog)
-        _, managers, _, _ = await _provider_call(_snapshot, ks, catalog, domain_id)
+        _, (managers, _), _, _ = await _provider_call(_snapshot, ks, catalog, domain_id)
         if user_id not in managers:
             raise HTTPException(409, "domain_owner_target_must_be_manager")
         await backup_system_account.assert_not_system_account(user_id, conn=ks)

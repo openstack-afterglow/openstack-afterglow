@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '$lib/stores/auth';
 import { initLocale } from '$lib/i18n/runtime.svelte';
 import UserDomainManagers from '../UserDomainManagers.svelte';
-const mocks = vi.hoisted(() => ({ managers: vi.fn(), grantManager: vi.fn(), revokeManager: vi.fn() }));
+const mocks = vi.hoisted(() => ({ managers: vi.fn(), grantManager: vi.fn(), revokeManager: vi.fn(), designateOwner: vi.fn() }));
 vi.mock('$lib/api/domains', () => ({ domainsApi: mocks }));
 const roles = [{ id: 'native-manager', name: 'manager', grantable: true }, { id: 'native-admin', name: 'admin', grantable: false }];
 
@@ -45,5 +45,26 @@ describe('native domain manager bootstrap', () => {
     await tick();
     expect(changed).not.toHaveBeenCalled();
     expect(mocks.managers).toHaveBeenLastCalledWith('tenant-b', { token: 'system-token', projectId: 'operator-project' });
+  });
+
+  it('designates a current manager as domain owner and then protects the owner grant', async () => {
+    const manager = { user_id: 'alice', user_name: 'alice', user_domain_id: 'tenant-a', role_id: 'native-manager', role_name: 'manager' };
+    mocks.managers.mockResolvedValueOnce({ items: [manager], roles, owner_user_id: null })
+      .mockResolvedValueOnce({ items: [manager], roles, owner_user_id: 'alice' });
+    mocks.designateOwner.mockResolvedValue({ domain_id: 'tenant-a', owner_user_id: 'alice' });
+    const changed = vi.fn();
+    render(UserDomainManagers, { userId: 'alice', domainId: 'tenant-a', onChanged: changed });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Make domain owner' }));
+    expect(mocks.designateOwner).toHaveBeenCalledWith('tenant-a', 'alice', { token: 'system-token', projectId: 'operator-project' });
+    await screen.findByText('Domain owner');
+    expect(changed).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Make domain owner' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Revoke role · manager' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers owner designation only to users who are already managers', async () => {
+    render(UserDomainManagers, { userId: 'alice', domainId: 'tenant-a' });
+    await screen.findByText('No direct domain manager roles. Inspect group/inherited authority in the permissions list above.');
+    expect(screen.queryByRole('button', { name: 'Make domain owner' })).toBeNull();
   });
 });
