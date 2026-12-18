@@ -616,6 +616,8 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 
 **bulk-action 제한**: `action`은 시작/정지/재부팅/스냅샷 등 허용된 값이어야 하며, 각 인스턴스별 결과가 개별 집계됩니다. 일부 실패해도 나머지는 계속 진행됩니다.
 
+관리자 인스턴스 목록의 일괄 시작·정지·삭제는 각 인스턴스의 관리자 전용 `POST /api/v1/admin/instances/{server_id}/start|stop` 또는 `DELETE /api/v1/admin/instances/{server_id}` 경로를 최대 4개씩 호출합니다. 일부 항목이 실패해도 나머지를 처리하며, 실패한 인스턴스별 안전한 HTTP 상태와 작업 결과를 목록에 표시합니다. Nova 응답 본문은 노출하지 않으며 `5xx` 응답은 공통 민감 정보 sanitization을 따릅니다.
+
 이름 변경은 [공용 인스턴스 이름 변경 계약](instances.md#put-apiv1instancesinstance_idname)을 따릅니다. Native name-only update 뒤 ID·이름·소유 프로젝트를 재조회하여 일치한 경우만 성공하며 guest hostname·전원 상태는 바꾸지 않습니다. 사용자 경로의 관리자 소유권 우회를 허용하는 대신 이 명시적 관리자 경로를 사용합니다. 기존 관리자·사용자 크기 변경 화면은 `SHUTOFF`에서만 노출되며 이 작업으로 변경하지 않습니다.
 
 ### ERROR 인스턴스 복구

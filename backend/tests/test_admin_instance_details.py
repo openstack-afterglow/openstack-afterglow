@@ -378,6 +378,15 @@ async def test_foreign_instance_action_and_attached_child_mutations(
 
 
 @pytest.mark.asyncio
+async def test_admin_action_returns_safe_nova_conflict_status(admin_client, mock_conn, native_detail):
+    mock_conn.compute.start_server.side_effect = HttpException(message="private upstream detail", http_status=409)
+    response = await admin_client.post("/api/v1/admin/instances/vm/start")
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Nova start 거부 (HTTP 409)"
+    assert "private upstream detail" not in response.text
+
+
+@pytest.mark.asyncio
 async def test_metrics_use_verified_executor_for_native_telemetry(admin_client, mock_conn, native_detail, monkeypatch):
     from app.api.compute import instance_metrics
 

@@ -41,6 +41,7 @@
 	import { coalesceReload } from '$lib/utils/coalesceReload';
 	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
+	import { executeBulkMutations } from '$lib/utils/bulkActions';
 	import type { ResourceSort } from '$lib/utils/resourceSort';
 
 	let allInstances = $state<AdminInstance[]>([]);
@@ -104,6 +105,7 @@
 	const token = $derived($auth.token ?? undefined);
 	const selection = createResourceSelection();
 	let bulkActioning = $state(false);
+	let bulkErrors = $state<string[]>([]);
 	let recoveryInst = $state<{ id: string; name: string } | null>(null);
 	let recoveryReload = $state(0);
 	let projectEffectReady = $state(false);
@@ -302,18 +304,32 @@
 		if (!owns()) return;
 
 		bulkActioning = true;
+		bulkErrors = [];
 		try {
-			const res = await api.post<{ results: { id: string; ok: boolean }[] }>(
-				'/api/v1/instances/bulk-action',
-				{ action, instance_ids: ids },
-				requestToken,
-				requestProjectId,
-			);
-			const successfulIds = res.results.filter((result) => result.ok).map((result) => result.id);
-			const failed = ids.length - successfulIds.length;
+			const failureDetails = new Map<string, string>();
+			const results = await executeBulkMutations(ids, async (id) => {
+				const path = action === 'delete'
+					? `/api/v1/admin/instances/${encodeURIComponent(id)}`
+					: `/api/v1/admin/instances/${encodeURIComponent(id)}/${action}`;
+				try {
+					if (action === 'delete') await api.delete<void>(path, requestToken, requestProjectId);
+					else await api.post<void>(path, undefined, requestToken, requestProjectId);
+				} catch (reason) {
+					failureDetails.set(id, reason instanceof Error ? reason.message : String(reason));
+					throw reason;
+				}
+			});
+			const successfulIds = results.filter((result) => result.ok).map((result) => result.id);
+			const failures = results.filter((result) => !result.ok);
 			if (successfulIds.length > 0) toast.success(t('instances.bulk.success', { count: successfulIds.length, action }));
-			if (failed > 0) toast.error(t('instances.bulk.failedCount', { count: failed }));
-			if (($auth.projectId ?? undefined) === requestProjectId) {
+			if (failures.length > 0) {
+				bulkErrors = failures.map((failure) => {
+					const name = allInstances.find((row) => row.id === failure.id)?.name ?? failure.id;
+					return `${name}: ${failureDetails.get(failure.id) || t('instances.bulk.failed', { action })}`;
+				});
+				toast.error(t('instances.bulk.failedCount', { count: failures.length }));
+			}
+			if (($auth.projectId ?? undefined) === requestProjectId && api.isCurrent()) {
 				selection.remove(successfulIds);
 				void load(markerStack[markerStack.length - 1]);
 			}
@@ -393,6 +409,11 @@
 	/>
 	{/if}
 
+	{#if bulkErrors.length > 0}
+		<Alert tone="danger" title={t('instances.bulk.failedCount', { count: bulkErrors.length })}>
+			<ul class="list-disc space-y-1 pl-5">{#each bulkErrors as error}<li>{error}</li>{/each}</ul>
+		</Alert>
+	{/if}
 	<div data-tour="admin-compute-list">
 	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
 	{:else if loading}

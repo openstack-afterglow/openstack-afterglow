@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.55.8] - 2026-12-18 (UTC)
+
+### Fixed
+
+- 관리자 인스턴스 목록의 일괄 시작·정지·삭제가 프로젝트 소유권을 검사하는 사용자 경로를 호출해 다른 프로젝트의 인스턴스에서 실패하던 문제를 고쳤습니다. 이제 관리자 전용 인스턴스 경로를 최대 4개씩 호출하고, 일부가 실패해도 나머지를 처리합니다.
+- 일괄 작업에서 실패한 인스턴스마다 이름과 HTTP 상태를 목록에 표시합니다. Nova가 4xx로 거부하면 같은 상태와 일반 문구(`Nova start 거부 (HTTP 409)` 등)를 돌려주며 Nova 응답 본문은 노출하지 않습니다.
+
+### Fixed (English)
+
+- Bulk start, stop and delete in the administrator instance list called the project-scoped user endpoints and failed for instances owned by other projects. They now call the administrator per-instance endpoints, at most four at a time, and continue past individual failures.
+- Bulk actions list each failed instance with its HTTP status. A Nova 4xx rejection returns that status with a generic message (for example `Nova start 거부 (HTTP 409)`); Nova response bodies are not shown.
+
 ## [1.55.7] - 2026-12-18 (UTC)
 
 ### Fixed

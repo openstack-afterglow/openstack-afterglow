@@ -1085,7 +1085,14 @@ async def _admin_action(conn, instance_id, action):
     server = await asyncio.to_thread(_server, conn, instance_id)
     if action in {"start", "unshelve"}:
         instance_usage.require_resume_schedule(server)
-    await asyncio.to_thread(getattr(nova, f"{action}_server"), conn, instance_id)
+    try:
+        await asyncio.to_thread(getattr(nova, f"{action}_server"), conn, instance_id)
+    except HttpException as exc:
+        status = exc.status_code
+        if not isinstance(status, int) or not 400 <= status < 500:
+            raise
+        detail = f"Nova {action} 거부 (HTTP {status})"
+        raise HTTPException(status_code=status, detail=detail) from exc
     await _invalidate_detail(server)
 
 

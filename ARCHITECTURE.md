@@ -1238,6 +1238,7 @@ Keystone 생성일이 없으면 기존 `activity_logs`에서 해당 resource typ
 Frontend의 `adminInventoryScope`·`createAdminInventoryApi`·`AdminInventoryScope`는 관측 조건과 revision을 공유한다. Domain·project는 독립된 AND 조건이며 domain 변경으로 불일치 project를 해제한다. Scope/auth revision은 자원 page/marker·selection/detail과 늦은 mutation 피드백을 끊지만 header의 active domain/project나 native 인증을 바꾸지 않는다. `AdminProjectPicker`를 quota 및 flavor access·port create·volume transfer의 독립 대상 picker에도 재사용한다. Mutation의 network 등 가용 옵션은 관측 필터로 축소하지 않는다. 공지 recipient project directory는 선택 recipient domain에 한정한다. 사용자·프로젝트·그룹·credential·chat quota의 required identity-domain 경계는 유지한다.
 
 관리자 개요는 `/overview/domains`·`DomainUsageTable`로 domain resource monitor를 표시하고 project quota 표/endpoint는 퇴역한다. Complete Keystone project/domain directory와 Nova/Cinder inventory를 native 소유 UUID로 join하며0자원 domain·전체 native project 수도 표시한다. 삭제 owner/domain·소유 미확인·누락 flavor 수치는 별도 상태/null이고 directory 실패는503이다. 전체 인스턴스·볼륨은 모든 scope에서 완전 조회→필터→UUID 정렬→marker를 적용한다. URL domain/project와 독립 picker를 동기화하고 검색 변경은 기존 상세·선택·marker를 바로 폐기한다. 볼륨은 scope 전체 count/GiB·attached/available·도메인 합계와 상세 필터 합계를 분리하며 host VM은 domain/project/flavor 이름과 UUID를 표시한다.
+관리자 인스턴스 목록의 일괄 시작·정지·삭제는 사용자 프로젝트 소유권 경로를 호출하지 않고 `/api/v1/admin/instances/{id}/{action}` 또는 관리자 삭제 경로로 각 항목을 처리한다. 다른 프로젝트 소유 인스턴스도 현재 시스템 관리자 권한으로 처리하며, 실패한 인스턴스 이름과 안전한 HTTP 상태를 목록에 남긴다. Nova 응답 본문은 노출하지 않고, 5xx 상세는 기존 sanitization을 유지한다. 구조·스키마 영향 없음.
 
 `projectNames`는 성공 metadata를30초 동안 single-flight/read cache로 재사용하고 반환 값은 복사한다. Session·actor·home/working domain·project·system/domain authority와 mock revision이 바뀌면 동기 무효화하며 explicit refresh는 기존 API cache도 우회한다. Workspace chooser의 별도30초 display snapshot은 permission context도 포함하고 어떠한 cache도 권한 증명이 아니다. Native membership/admin 검증과 no-store 인증 계약은 유지한다.
 
@@ -2540,9 +2541,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "50d72d180721831235e287fa9f72fea376865d8471d7d5981e9b4978c72788bb",
-  "reviewed_at": "2026-12-18T17:12:58Z",
-  "summary": "1.55.7: relocation progress detects Nova rollbacks via os-migrations since requested_at; drain help names CPU-model rule; no schema change."
+  "source_sha256": "29ccb1e1ac58aec60bcf07ec6b5d652d99836c36977dec1fa53adf652daec721",
+  "reviewed_at": "2026-12-18T18:21:33Z",
+  "summary": "1.55.8: admin bulk start/stop/delete use administrator per-instance paths (max 4 concurrent) with safe per-instance HTTP status; Nova 4xx mapped without body; no schema change."
 }
 ```
 <!-- architecture-review:end -->

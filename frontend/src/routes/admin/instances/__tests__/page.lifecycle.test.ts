@@ -5,10 +5,10 @@ import { tick } from 'svelte';
 import type { AdminInstance } from '$lib/types/adminInstance';
 
 const mocks = vi.hoisted(() => ({
-	get: vi.fn(), post: vi.fn(), confirm: vi.fn(), error: vi.fn(),
+	get: vi.fn(), post: vi.fn(), delete: vi.fn(), confirm: vi.fn(), error: vi.fn(),
 	refresh: undefined as undefined | (() => void),
 }));
-vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, post: mocks.post, prefetch: vi.fn() }, ApiError: class extends Error { status = 500; } }));
+vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, post: mocks.post, delete: mocks.delete, prefetch: vi.fn() }, ApiError: class extends Error { status = 500; } }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'token-a', projectId: 'project-a', isSystemAdmin: true }),
 }));
@@ -43,6 +43,9 @@ async function select(id: string) {
 function bulkDelete() {
 	return within(screen.getByRole('region', { name: t('instances.bulk.label') })).queryByRole('button', { name: t('instances.bulk.delete') });
 }
+function bulkStart() {
+	return within(screen.getByRole('region', { name: t('instances.bulk.label') })).queryByRole('button', { name: t('instances.bulk.start') });
+}
 async function refreshRows(next: AdminInstance[]) {
 	rows = next;
 	mocks.refresh!();
@@ -64,7 +67,8 @@ describe('administrator instance list lifecycle safety', () => {
 			if (path.endsWith('/health')) return Promise.resolve({ total: rows.length, active: 0, error: 0, with_alerts: 0, gpu_count: 0 });
 			return Promise.resolve([]);
 		});
-		mocks.post.mockReset().mockResolvedValue({ results: [{ id: 'vm-a', ok: true }, { id: 'vm-b', ok: true }] });
+		mocks.post.mockReset().mockResolvedValue(undefined);
+		mocks.delete.mockReset().mockResolvedValue(undefined);
 		mocks.confirm.mockReset().mockResolvedValue(true);
 	});
 	afterEach(() => vi.unstubAllGlobals());
@@ -83,13 +87,29 @@ describe('administrator instance list lifecycle safety', () => {
 		expect(mocks.post).not.toHaveBeenCalled();
 	});
 
-	it('dispatches every selected stopped ID without filtering live rows', async () => {
+	it('dispatches administrator actions through foreign-project admin endpoints', async () => {
+		await mount();
+		await select('vm-a');
+		await fireEvent.click(bulkStart()!);
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/admin/instances/vm-a/start', undefined, 'token-a', 'project-a'));
+	});
+
+	it('shows per-instance HTTP status for failed administrator actions', async () => {
+		await mount();
+		mocks.post.mockRejectedValueOnce(new Error('Nova start 거부 (HTTP 409)'));
+		await select('vm-a');
+		await fireEvent.click(bulkStart()!);
+		expect((await screen.findByRole('alert')).textContent).toContain('vm-a: Nova start 거부 (HTTP 409)');
+	});
+
+	it('dispatches every selected stopped ID through administrator delete endpoints', async () => {
 		await mount();
 		await select('vm-a');
 		await select('vm-b');
 		await fireEvent.click(bulkDelete()!);
-		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/instances/bulk-action',
-			{ action: 'delete', instance_ids: ['vm-a', 'vm-b'] }, 'token-a', 'project-a'));
+		await waitFor(() => expect(mocks.delete).toHaveBeenCalledTimes(2));
+		expect(mocks.delete).toHaveBeenCalledWith('/api/v1/admin/instances/vm-a', 'token-a', 'project-a');
+		expect(mocks.delete).toHaveBeenCalledWith('/api/v1/admin/instances/vm-b', 'token-a', 'project-a');
 		expect(mocks.confirm.mock.calls[0][0]).toContain(instanceT('panel.stoppedQuotaWarning'));
 		expect(mocks.confirm).toHaveBeenCalledExactlyOnceWith(`${t('instances.bulk.deleteConfirm', { count: 2 })}\n\n${instanceT('panel.stoppedQuotaWarning')}`);
 	});
@@ -155,6 +175,7 @@ describe('administrator instance list lifecycle safety', () => {
 			await pending.promise;
 			await Promise.resolve();
 			expect(mocks.post).not.toHaveBeenCalled();
+			expect(mocks.delete).not.toHaveBeenCalled();
 		},
 	);
 
@@ -165,8 +186,9 @@ describe('administrator instance list lifecycle safety', () => {
 		await select('vm-b');
 		const overlay = within(screen.getByRole('region', { name: t('instances.bulk.label') }));
 		await fireEvent.click(overlay.getByRole('button', { name: t('instances.bulk.stop') }));
-		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/instances/bulk-action',
-			{ action: 'stop', instance_ids: ['vm-a', 'vm-b'] }, 'token-a', 'project-a'));
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+		expect(mocks.post).toHaveBeenCalledWith('/api/v1/admin/instances/vm-a/stop', undefined, 'token-a', 'project-a');
+		expect(mocks.post).toHaveBeenCalledWith('/api/v1/admin/instances/vm-b/stop', undefined, 'token-a', 'project-a');
 		expect(mocks.confirm.mock.calls[0][0]).toContain(instanceT('panel.stoppedQuotaWarning'));
 	});
 });
