@@ -35,3 +35,18 @@ The system SHALL expose whole-host evacuation for `down` source hosts only after
 #### Scenario: Fenced down host has eligible and ineligible instances
 - **WHEN** an administrator confirms fencing and evacuation for a down hypervisor with mixed instance states
 - **THEN** eligible instances receive individual evacuation requests, unsupported or stale instances are skipped, failures are shown per instance, and accepted requests are labeled as pending relocation rather than completion
+
+### Requirement: Whole-host relocation reserves verified target capacity before dispatch
+Before dispatching any evacuation or drain request, the system SHALL plan every source instance against fresh capacity of healthy, enabled target hosts and reserve each planned placement before planning the next. Capacity SHALL include vCPU and RAM from Placement (allocation ratio and reserved applied), local disk only where the target reports `DISK_GB` inventory, and exact compatible free GPU devices. Volume-backed instances SHALL NOT count root-disk demand. Planning order SHALL be deterministic: GPU workloads, then ACTIVE workloads, then smaller normalized footprint, then server ID. An instance without a fitting target SHALL be skipped with a reason and SHALL NOT receive a Nova request.
+
+#### Scenario: GPU instance has no compatible free device
+- **WHEN** a fenced evacuation or drain includes a GPU instance and no healthy enabled target has a free device of the same type
+- **THEN** that instance is reported as skipped with `gpu_unavailable` and no Nova evacuate or migrate request is sent for it
+
+#### Scenario: Remaining capacity cannot hold every instance
+- **WHEN** the summed demand of source instances exceeds the remaining capacity of healthy targets
+- **THEN** instances are placed in priority order until capacity is exhausted, the rest are skipped with `insufficient_capacity`, and each planned request names its reserved target host
+
+#### Scenario: Healthy-host drain
+- **WHEN** an administrator drains an `up/disabled` host
+- **THEN** non-GPU ACTIVE instances request live migration and GPU or SHUTOFF instances request cold migration to their planned target host

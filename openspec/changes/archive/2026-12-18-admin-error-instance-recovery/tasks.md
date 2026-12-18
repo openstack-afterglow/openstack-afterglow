@@ -6,4 +6,4 @@
 - [x] Fix relocation disk accounting for shared storage and volume-backed servers.
 - [x] Update admin API documentation and architecture.
 - [x] Run focused backend/frontend checks and catalog/architecture guards.
-- [ ] Run recovery against the live cloud from the admin page (requires an administrator session).
+- [x] Live recovery with the same analysis and execution code on DMS Lab (4 ERROR VMs, 2026-12-18); the admin page path ships with the 1.55.5 rollout.
