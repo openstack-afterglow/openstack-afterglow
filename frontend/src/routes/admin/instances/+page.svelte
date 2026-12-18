@@ -32,6 +32,7 @@
 	import { confirmInstanceDeletion } from '$lib/utils/instanceDeleteConfirmation';
 	import { isTransitional } from '$lib/utils/instanceStatus';
 	import RecoveryModal from '$lib/components/admin/instances/RecoveryModal.svelte';
+	import ErrorRecoveryPanel from '$lib/components/admin/instances/ErrorRecoveryPanel.svelte';
 	import type { AdminInstance, PagedResponse, TsPoint } from '$lib/types/adminInstance';
 	import { Button, EmptyState, Pagination, SelectInput } from '$lib/components/ui';
 	import BulkSelectionOverlay from '$lib/components/ui/BulkSelectionOverlay.svelte';
@@ -103,7 +104,8 @@
 	const token = $derived($auth.token ?? undefined);
 	const selection = createResourceSelection();
 	let bulkActioning = $state(false);
-	let recoveryInst = $state<AdminInstance | null>(null);
+	let recoveryInst = $state<{ id: string; name: string } | null>(null);
+	let recoveryReload = $state(0);
 	let projectEffectReady = $state(false);
 	let lastProjectId = $state<string | undefined>(undefined);
 	let loadGeneration = $state(0);
@@ -208,8 +210,8 @@
 
 	function openDetail(inst: AdminInstance) { invalidateInstanceDetailSelection(); selectedInstanceId = inst.id; selectedProjectId = inst.project_id; }
 	function closeDetail() { invalidateInstanceDetailSelection(); selectedInstanceId = null; selectedProjectId = null; }
-	function openRecovery(inst: AdminInstance) { recoveryInst = inst; }
-	function closeRecovery() { recoveryInst = null; }
+	function openRecovery(inst: { id: string; name: string }) { recoveryInst = inst; }
+	function closeRecovery() { recoveryInst = null; recoveryReload += 1; }
 	// Several native column conditions applied together (filter sheet, reset) issue one provider query.
 	const onFilterChange = coalesceReload(() => {
 		markerStack = [];
@@ -383,7 +385,13 @@
 		</div>
 	</details>
 	{/if}
-
+	{#if !api.scoped}
+	<ErrorRecoveryPanel
+		onInspect={openRecovery}
+		reloadKey={recoveryReload}
+		onChanged={() => { void load(markerStack[markerStack.length - 1], { refresh: true }); }}
+	/>
+	{/if}
 
 	<div data-tour="admin-compute-list">
 	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>

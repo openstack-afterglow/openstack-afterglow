@@ -213,6 +213,15 @@ def test_cold_migrate_server_with_host_uses_microversion_2_56():
     assert body == {"migrate": {"host": "compute2"}}
 
 
+def test_cold_migrate_server_with_host_surfaces_native_rejection():
+    conn = MagicMock()
+    conn.compute.get_endpoint.return_value = "http://nova:8774/v2.1"
+    response = conn.session.post.return_value
+    response.raise_for_status.side_effect = RuntimeError("Nova rejected target")
+    with pytest.raises(RuntimeError, match="Nova rejected target"):
+        nova.cold_migrate_server(conn, "server-1", host="compute2")
+
+
 def test_cold_migrate_server_no_host_uses_sdk():
     """host 미지정 시 기존 SDK 경로(migrate_server)를 사용한다."""
     conn = MagicMock()

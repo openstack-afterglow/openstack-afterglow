@@ -1024,6 +1024,71 @@ def _source_ready(hypervisor: dict, service: dict, mode: str) -> bool:
     return mode == "evacuate" or (hypervisor.get("status") == "disabled" and service.get("status") == "disabled")
 
 
+def _planned_relocation(conn, host: str, servers: list[dict], mode: str) -> dict[str, dict]:
+    from app.services import nova as nova_service
+    from app.services.flavor_eligibility import parse_gpu_demand
+    from app.services.gpu_inventory import (
+        build_alias_to_device_name_map,
+        is_gpu_flavor,
+        normalize_gpu_alias,
+    )
+    from app.services.host_relocation import collect_host_capacities, plan_relocation
+
+    supported_statuses = ("ACTIVE", "SHUTOFF", "ERROR") if mode == "evacuate" else ("ACTIVE", "SHUTOFF")
+    flavor_ids = {
+        str((server.get("flavor") or {}).get("id") or "")
+        for server in servers
+        if server.get("status") in supported_statuses
+    }
+    flavor_catalog = {}
+    for flavor_id in sorted(flavor_ids - {""}):
+        flavor = conn.compute.get_flavor(flavor_id)
+        flavor_catalog[flavor_id] = {
+            "vcpus": flavor.vcpus,
+            "ram": flavor.ram,
+            "disk": flavor.disk,
+            "extra_specs": nova_service.flavor_extra_specs(conn.compute, flavor),
+        }
+    alias_map = build_alias_to_device_name_map()
+    workloads = []
+    for server in servers:
+        flavor = server.get("flavor") or {}
+        flavor_id = str(flavor.get("id") or "")
+        catalog_flavor = flavor_catalog.get(flavor_id)
+        if catalog_flavor:
+            flavor = {"id": flavor_id, **catalog_flavor}
+        status = server.get("status", "")
+        workload = {
+            "id": server["id"],
+            "status": status,
+            "vcpus": int(flavor.get("vcpus", 0) or 0),
+            "memory_mb": int(flavor.get("ram", 0) or 0),
+            # Volume-backed servers (empty image) boot from Cinder; Nova claims no local DISK_GB.
+            "disk_gb": (int(flavor.get("disk", 0) or 0) if server.get("image") else 0)
+            + int(flavor.get("ephemeral", 0) or 0),
+            "gpus": {},
+        }
+        if status not in (("ACTIVE", "SHUTOFF", "ERROR") if mode == "evacuate" else ("ACTIVE", "SHUTOFF")):
+            workload["unsupported"] = "unsupported_state"
+        elif not workload["vcpus"] or not workload["memory_mb"]:
+            workload["unsupported"] = "resource_demand_unavailable"
+        elif is_gpu_flavor(flavor):
+            for alias, count in parse_gpu_demand(flavor).items():
+                if alias == "GPU":
+                    workload["unsupported"] = "gpu_type_unknown"
+                    break
+                device = alias_map.get(alias) or alias_map.get(normalize_gpu_alias(alias).lower())
+                if not device:
+                    workload["unsupported"] = "gpu_type_unknown"
+                    break
+                workload["gpus"][device] = workload["gpus"].get(device, 0) + count
+        workloads.append(workload)
+    if not any(not item.get("unsupported") for item in workloads):
+        return {row["id"]: row for row in plan_relocation(workloads, [], mode=mode)}
+    capacities = collect_host_capacities(conn, source_host=host)
+    return {row["id"]: row for row in plan_relocation(workloads, capacities, mode=mode)}
+
+
 class HypervisorRelocateRequest(BaseModel):
     mode: Literal["migrate", "evacuate"]
     fenced: bool = False
@@ -1061,10 +1126,14 @@ async def relocate_hypervisor_servers(
             raise HTTPException(status_code=409, detail="목록 조회 중 소스 호스트 상태가 변경되었습니다")
         if lease.lost:
             raise HTTPException(status_code=409, detail="호스트 작업 잠금을 잃었습니다")
+        plans = _planned_relocation(conn, host, servers, req.mode)
         for item in servers:
             server_id = item["id"]
             entry = {"id": server_id, "name": item.get("name", "")}
-            action_name = None
+            plan = plans[server_id]
+            if plan["outcome"] == "skipped":
+                result["items"].append({**entry, "action": None, "outcome": "skipped", "detail": plan["reason"]})
+                continue
             if lease.lost:
                 result["items"].append(
                     {
@@ -1075,8 +1144,8 @@ async def relocate_hypervisor_servers(
                     }
                 )
                 continue
+            action_name = None
             try:
-                # The list can be stale; re-read each item immediately before requesting the action.
                 response = conn.session.get(f"{endpoint}/servers/{server_id}", headers=nova_hosts.NOVA_HOST_HEADERS)
                 response.raise_for_status()
                 server = response.json()["server"]
@@ -1095,35 +1164,37 @@ async def relocate_hypervisor_servers(
                         {**entry, "action": None, "outcome": "skipped", "detail": "소스 호스트에서 이동되었습니다"}
                     )
                     continue
-                state = server.get("status")
-                if state not in ("ACTIVE", "SHUTOFF"):
+                if server.get("status") != item.get("status"):
                     result["items"].append(
                         {
                             **entry,
                             "action": None,
                             "outcome": "skipped",
-                            "detail": f"지원하지 않는 상태: {state or 'unknown'}",
+                            "detail": "계획 후 인스턴스 상태가 변경되었습니다",
                         }
                     )
                     continue
-                action_name = (
-                    "evacuate" if req.mode == "evacuate" else "live-migrate" if state == "ACTIVE" else "cold-migrate"
-                )
+                action_name = plan["action"]
+                target_host = plan["target_host"]
                 if req.mode == "migrate":
-                    if state == "ACTIVE":
-                        nova.live_migrate_server(conn, server_id)
+                    if action_name == "live-migrate":
+                        nova.live_migrate_server(conn, server_id, host=target_host)
                     else:
-                        nova.cold_migrate_server(conn, server_id)
+                        nova.cold_migrate_server(conn, server_id, host=target_host)
                 else:
-                    # 2.14+ Nova determines shared storage itself; do not send onSharedStorage.
                     action = conn.session.post(
                         f"{endpoint}/servers/{server_id}/action",
-                        json={"evacuate": {}},
+                        json={"evacuate": {"host": target_host}},
                         headers=nova_hosts.NOVA_HOST_HEADERS,
                     )
                     action.raise_for_status()
                 result["items"].append(
-                    {**entry, "action": action_name, "outcome": "requested", "detail": "Nova 요청 접수; 완료되지 않음"}
+                    {
+                        **entry,
+                        "action": action_name,
+                        "outcome": "requested",
+                        "detail": f"대상 {target_host}; Nova 요청 접수, 완료되지 않음",
+                    }
                 )
             except Exception:
                 _logger.warning("호스트 인스턴스 이주 요청 거부: %s", server_id, exc_info=True)
@@ -2781,6 +2852,140 @@ async def get_instance_recovery_status(
         unconfirmed_action,
         observation_may_recover,
     )
+
+
+_ERROR_RECOVERY_LIMIT = 50
+_RECOVERY_HISTORY_LIMIT = 20
+
+
+def _recovery_summary(analysis: dict) -> dict:
+    server = analysis["server"]
+    return {
+        "id": server["id"],
+        "name": server["name"],
+        "compute_host": server["compute_host"],
+        "fault": server["fault"],
+        "scenario": analysis["scenario"],
+        "scenario_description": analysis["scenario_description"],
+        "auto_executable": analysis["auto_executable"],
+        "plan_fingerprint": analysis["plan_fingerprint"],
+        "failed_checks": [
+            {"key": check["key"], "label": check["label"], "detail": check["detail"]}
+            for check in analysis["checks"]
+            if not check["passed"]
+        ],
+        "steps": [{"action": step["action"], "description": step["description"]} for step in analysis["steps"]],
+    }
+
+
+def _collect_error_recovery(conn) -> dict:
+    """Analyze every ERROR server once; one failed analysis never hides the rest."""
+    servers = []
+    for server in conn.compute.servers(details=True, all_projects=True, status="ERROR"):
+        servers.append(server)
+        if len(servers) > _ERROR_RECOVERY_LIMIT:
+            break
+    items = []
+    for server in servers[:_ERROR_RECOVERY_LIMIT]:
+        project_id = getattr(server, "project_id", None)
+        try:
+            item = _recovery_summary(instance_recovery.analyze_error_instance(conn, server.id))
+        except Exception:
+            _logger.warning("ERROR 인스턴스 분석 실패: %s", server.id)
+            item = {
+                "id": server.id,
+                "name": getattr(server, "name", "") or "",
+                "compute_host": getattr(server, "compute_host", None),
+                "fault": None,
+                "scenario": "analysis_failed",
+                "scenario_description": "진단 정보를 수집할 수 없습니다",
+                "auto_executable": False,
+                "plan_fingerprint": None,
+                "failed_checks": [],
+                "steps": [],
+            }
+        items.append({**item, "project_id": project_id})
+    return {"items": items, "truncated": len(servers) > _ERROR_RECOVERY_LIMIT}
+
+
+def _history_entry(row) -> dict:
+    extra = row.extra if isinstance(row.extra, dict) else {}
+    return {
+        "created_at": row.created_at.isoformat(),
+        "status": row.status,
+        "username": row.username,
+        "scenario": extra.get("scenario"),
+        "executed": extra.get("executed"),
+        "recovered": extra.get("recovered"),
+        "observed_status": extra.get("observed_status"),
+        "steps": [
+            {"action": step.get("action"), "status": step.get("status"), "detail": step.get("detail")}
+            for step in extra.get("steps") or ()
+            if isinstance(step, dict)
+        ],
+    }
+
+
+async def _recovery_history(server_ids: list[str], limit: int) -> dict[str, list[dict]] | None:
+    """Recovery attempts recorded by POST /recover; None when the activity store is unavailable."""
+    from sqlalchemy import select
+
+    from app.database import get_session_factory, is_db_available
+    from app.models.activity import ActivityLog
+
+    factory = get_session_factory() if is_db_available() else None
+    if not factory or not server_ids:
+        return None if not factory else {}
+    history: dict[str, list[dict]] = {server_id: [] for server_id in server_ids}
+    try:
+        async with factory() as session:
+            rows = await session.execute(
+                select(ActivityLog)
+                .where(
+                    ActivityLog.resource_type == "instance",
+                    ActivityLog.action == "recover",
+                    ActivityLog.resource_id.in_(server_ids),
+                )
+                .order_by(ActivityLog.id.desc())
+                .limit(limit * len(server_ids))
+            )
+            for row in rows.scalars():
+                entries = history[row.resource_id]
+                if len(entries) < limit:
+                    entries.append(_history_entry(row))
+    except Exception:
+        _logger.warning("복구 이력 조회 실패", exc_info=True)
+        return None
+    return history
+
+
+@router.get("/instance-recovery/errors", dependencies=[Depends(require_admin)])
+async def list_error_recovery(
+    response: Response,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+):
+    """All ERROR servers with their fresh recovery plan and latest recorded attempt."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        result = await asyncio.to_thread(_collect_error_recovery, conn)
+    except Exception:
+        _logger.warning("ERROR 인스턴스 목록 조회 실패", exc_info=True)
+        raise HTTPException(status_code=503, detail="ERROR 인스턴스 목록을 조회할 수 없습니다") from None
+    history = await _recovery_history([item["id"] for item in result["items"]], 1)
+    for item in result["items"]:
+        item["last_attempt"] = (history.get(item["id"]) or [None])[0] if history is not None else None
+    result["history_available"] = history is not None
+    return result
+
+
+@router.get("/instances/{server_id}/recovery-history", dependencies=[Depends(require_admin)])
+async def get_instance_recovery_history(server_id: str, response: Response):
+    """Recorded recovery attempts, newest first; observations, not guest readiness."""
+    response.headers["Cache-Control"] = "no-store"
+    history = await _recovery_history([server_id], _RECOVERY_HISTORY_LIMIT)
+    if history is None:
+        raise HTTPException(status_code=503, detail="복구 이력을 조회할 수 없습니다")
+    return {"items": history[server_id]}
 
 
 class RecoverInstanceRequest(BaseModel):

@@ -72,7 +72,7 @@ describe('admin hypervisor host controls', () => {
 		await waitFor(() => expect(screen.getByRole('cell', { name: '허용 (enabled)' })).toBeTruthy());
 		expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/hypervisors/hv-1/service', { status: 'enabled' }, 'admin-token', 'admin-project');
 		expect(api.post).not.toHaveBeenCalled();
-		expect(within(section).queryByRole('button', { name: '모든 인스턴스 마이그레이션' })).toBeNull();
+		expect(within(section).queryByRole('button', { name: '호스트 비우기' })).toBeNull();
 	});
 
 	it('requires a nonblank disable reason, reports failure, and never schedules migration automatically', async () => {
@@ -95,9 +95,9 @@ describe('admin hypervisor host controls', () => {
 		const pending = Promise.withResolvers<unknown>();
 		api.post.mockReturnValueOnce(pending.promise);
 		const section = await openHost();
-		await fireEvent.click(within(section).getByRole('button', { name: '모든 인스턴스 마이그레이션' }));
+		await fireEvent.click(within(section).getByRole('button', { name: '호스트 비우기' }));
 		expect(api.post).not.toHaveBeenCalled();
-		await fireEvent.click(within(section).getByRole('button', { name: '마이그레이션 요청' }));
+		await fireEvent.click(within(section).getByRole('button', { name: '호스트 비우기 시작' }));
 		await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
 		expect((within(section).getByRole('button', { name: '요청 중...' }) as HTMLButtonElement).disabled).toBe(true);
 		pending.resolve({ source_host: 'compute-1', mode: 'migrate', items: [
@@ -118,7 +118,7 @@ describe('admin hypervisor host controls', () => {
 	it('requires positive fencing acknowledgement for down-host evacuation and hides bulk actions when empty', async () => {
 		serve(host('down', 'disabled'));
 		const section = await openHost();
-		expect(within(section).queryByRole('button', { name: '모든 인스턴스 마이그레이션' })).toBeNull();
+		expect(within(section).queryByRole('button', { name: '호스트 비우기' })).toBeNull();
 		await fireEvent.click(within(section).getByRole('button', { name: '모든 인스턴스 대피' }));
 		const submit = within(section).getByRole('button', { name: '대피 요청' }) as HTMLButtonElement;
 		expect(submit.disabled).toBe(true);
@@ -136,7 +136,7 @@ describe('admin hypervisor host controls', () => {
 	it('offers evacuation on a down host even if its scheduling status was enabled', async () => {
 		serve(host('down', 'enabled'));
 		const section = await openHost();
-		expect(within(section).queryByRole('button', { name: '모든 인스턴스 마이그레이션' })).toBeNull();
+		expect(within(section).queryByRole('button', { name: '호스트 비우기' })).toBeNull();
 		await fireEvent.click(within(section).getByRole('button', { name: '모든 인스턴스 대피' }));
 		const submit = within(section).getByRole('button', { name: '대피 요청' }) as HTMLButtonElement;
 		expect(submit.disabled).toBe(true);
@@ -159,8 +159,8 @@ describe('admin hypervisor host controls', () => {
 		const pending = Promise.withResolvers<unknown>();
 		api.post.mockReturnValueOnce(pending.promise);
 		const section = await openHost();
-		await fireEvent.click(within(section).getByRole('button', { name: '모든 인스턴스 마이그레이션' }));
-		const submit = within(section).getByRole('button', { name: '마이그레이션 요청' });
+		await fireEvent.click(within(section).getByRole('button', { name: '호스트 비우기' }));
+		const submit = within(section).getByRole('button', { name: '호스트 비우기 시작' });
 		await fireEvent.click(submit);
 		await fireEvent.click(submit);
 		await fireEvent.click(screen.getByRole('button', { name: 'compute-2' }));
@@ -170,7 +170,7 @@ describe('admin hypervisor host controls', () => {
 		detail = host('up', 'disabled', []);
 		pending.resolve({ source_host: 'compute-1', mode: 'migrate', items: [{ id: 'vm-1', name: 'production-vm', action: 'live-migrate', outcome: 'requested' }] });
 		expect(await within(section).findByRole('status', { name: '호스트 이동 요청 결과' })).toBeTruthy();
-		await waitFor(() => expect(within(section).queryByRole('button', { name: '모든 인스턴스 마이그레이션' })).toBeNull());
+		await waitFor(() => expect(within(section).queryByRole('button', { name: '호스트 비우기' })).toBeNull());
 		expect(api.post).toHaveBeenCalledOnce();
 	});
 

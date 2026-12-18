@@ -15,6 +15,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth } from '$lib/stores/auth';
 	import type { RecoveryAnalysis, RecoveryObservation, RecoveryResult, RecoveryStep } from '$lib/types/adminInstance';
+	import { checkLabel, scenarioLabel } from './recoveryLabels';
 
 	interface Props {
 		serverId: string;
@@ -58,27 +59,6 @@
 		planChanged: t('instances.recovery.planChanged'),
 		serviceUnavailable: t('instances.recovery.serviceUnavailable'),
 		unknown: t('instances.recovery.executeFailed'),
-	});
-	const scenarioLabels = $derived<Record<string, string>>({
-		migration_failed_volume_stuck: t('instances.recovery.scenario.migrationVolume'),
-		volume_stuck: t('instances.recovery.scenario.volume'),
-		generic_error: t('instances.recovery.scenario.error'),
-		live_migration_rolled_back: t('instances.recovery.scenario.liveRollback'),
-		manual_review: t('instances.recovery.scenario.manual'),
-	});
-	const checkLabels = $derived<Record<string, string>>({
-		is_error_state: t('instances.recovery.check.errorState'),
-		volume_backed: t('instances.recovery.check.volumeBacked'),
-		ports_healthy: t('instances.recovery.check.portsHealthy'),
-		migrations_known: t('instances.recovery.check.migrationsKnown'),
-		volumes_known: t('instances.recovery.check.volumesKnown'),
-		no_task_in_progress: t('instances.recovery.check.noTask'),
-		live_migration_source: t('instances.recovery.check.liveSource'),
-		live_migration_rollback: t('instances.recovery.check.liveRollback'),
-		live_migration_ports: t('instances.recovery.check.livePorts'),
-		live_migration_volumes: t('instances.recovery.check.liveVolumes'),
-		live_migration_placement: t('instances.recovery.check.livePlacement'),
-		live_migration_power_state: t('instances.recovery.check.livePower'),
 	});
 
 	function stepLabel(step: RecoveryStep): string {
@@ -305,7 +285,7 @@
 
 					<div class="flex flex-wrap items-baseline gap-x-2 text-sm">
 						<h3 class="section-title">{t('instances.recovery.scenarioLabel')}</h3>
-						<p>{scenarioLabels[analysis.scenario] ?? analysis.scenario}</p>
+						<p>{scenarioLabel(analysis.scenario)}</p>
 					</div>
 
 					<div class="grid gap-4 sm:grid-cols-2">
@@ -347,7 +327,7 @@
 						<ul class="space-y-2">
 							{#each analysis.checks as check (check.key)}
 								<li class="flex flex-wrap items-baseline gap-x-2 text-sm">
-									<span>{checkLabels[check.key] ?? check.label}</span>
+									<span>{checkLabel(check.key, check.label)}</span>
 									<Pill tone={check.passed ? 'success' : 'danger'} size="xs">
 										{check.passed ? t('instances.recovery.check.passed') : t('instances.recovery.check.notPassed')}
 									</Pill>

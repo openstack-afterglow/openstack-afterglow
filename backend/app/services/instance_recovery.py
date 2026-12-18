@@ -117,6 +117,8 @@ def _collect_server(conn: openstack.connection.Connection, server_id: str) -> di
         if srv.id != server_id:
             raise ValueError("Server identity mismatch")
         flavor = getattr(srv, "flavor", {}) or {}
+        if not isinstance(flavor, dict):
+            flavor = flavor.to_dict() if hasattr(flavor, "to_dict") else {}
         disk = flavor.get("disk") if isinstance(flavor, dict) else getattr(flavor, "disk", None)
         image = getattr(srv, "image", {}) or {}
         fault_raw = getattr(srv, "fault", None)
@@ -144,6 +146,7 @@ def _collect_server(conn: openstack.connection.Connection, server_id: str) -> di
             "compute_host": getattr(srv, "compute_host", None),
             "hypervisor_hostname": getattr(srv, "hypervisor_hostname", None),
             "flavor_disk": int(disk) if disk is not None else -1,
+            "flavor": flavor,
             "image_id": image.get("id") if isinstance(image, dict) else getattr(image, "id", None),
             "fault": fault,
         }
@@ -544,6 +547,116 @@ def _check_no_task_in_progress(srv: dict | None, active_migs: list | None) -> di
     }
 
 
+def _check_compute_host_assigned(srv: dict | None) -> dict:
+    key, label = "compute_host_assigned", "컴퓨트 호스트 배정"
+    host = srv.get("compute_host") if srv else None
+    if isinstance(host, str) and host:
+        return _check(key, label, True, f"호스트 {host}에 배정됨")
+    return _blocking(
+        _check(
+            key,
+            label,
+            False,
+            "스케줄러가 호스트를 배정하지 못했습니다(No valid host 등). 재시작으로 복구할 수 없어 자원 확보 후 재생성이 필요합니다",
+        )
+    )
+
+
+def _check_compute_service_up(conn: openstack.connection.Connection, srv: dict | None) -> dict:
+    key, label = "compute_service_up", "호스트 nova-compute 정상"
+    host = srv.get("compute_host") if srv else None
+    if not isinstance(host, str) or not host:
+        return _check(key, label, False, "배정된 호스트가 없어 서비스를 확인할 수 없습니다")
+    try:
+        services = [
+            service
+            for service in conn.compute.services(binary="nova-compute", host=host)
+            if getattr(service, "host", None) == host
+        ]
+    except Exception:
+        logger.warning("nova-compute 서비스 조회 실패")
+        return _check(key, label, False, "nova-compute 서비스 상태를 읽을 수 없습니다")
+    if len(services) != 1:
+        return _check(key, label, False, f"호스트 {host}의 nova-compute 서비스를 하나로 특정할 수 없습니다")
+    service = services[0]
+    if getattr(service, "state", None) != "up" or getattr(service, "is_forced_down", False):
+        return _blocking(
+            _check(
+                key,
+                label,
+                False,
+                f"호스트 {host}의 nova-compute가 down입니다. 하이퍼바이저 화면에서 펜싱 확인 후 대피하세요",
+            )
+        )
+    return _check(key, label, True, f"호스트 {host}의 nova-compute up")
+
+
+def _blocking(check: dict) -> dict:
+    """Mark a failure that positively establishes a non-restartable scenario (not merely unknown)."""
+    return {**check, "blocking": True}
+
+
+def _is_gpu_resource(resource_class: str) -> bool:
+    return resource_class.startswith("CUSTOM_PCI_") or resource_class in {"PGPU", "VGPU"}
+
+
+def _check_gpu_allocation_retained(conn: openstack.connection.Connection, server_id: str) -> dict:
+    """A GPU guest can only restart in place while Placement still holds its device."""
+    key, label = "gpu_allocation_retained", "GPU 장치 할당 유지"
+    try:
+        allocations = conn.placement.get(f"/allocations/{quote(server_id, safe='')}", raise_exc=True).json()[
+            "allocations"
+        ]
+        if not isinstance(allocations, dict):
+            raise ValueError("Invalid Placement allocations")
+    except Exception:
+        logger.warning("GPU Placement 할당 수집 실패")
+        return _check(key, label, False, "Placement 할당을 읽을 수 없어 GPU 확보 여부를 확인할 수 없습니다")
+    held = sorted(
+        resource_class
+        for allocation in allocations.values()
+        if isinstance(allocation, dict) and isinstance(allocation.get("resources"), dict)
+        for resource_class, amount in allocation["resources"].items()
+        if _is_gpu_resource(resource_class) and isinstance(amount, int) and amount > 0
+    )
+    if not held:
+        return _blocking(
+            _check(
+                key,
+                label,
+                False,
+                "GPU 장치 할당이 없습니다. 재시작은 PCI 장치 부족으로 다시 실패하므로, 호환 GPU가 비어 있는 호스트가 생긴 뒤 처리하세요",
+            )
+        )
+    return _check(key, label, True, f"GPU 할당 유지: {', '.join(held)}")
+
+
+def _flavor_requests_gpu(flavor: dict) -> bool:
+    from app.services.gpu_inventory import is_gpu_flavor
+
+    return is_gpu_flavor(flavor)
+
+
+# Failed placement preconditions map to an explicit, non-executable scenario.
+_BLOCKING_SCENARIOS = (
+    (
+        "compute_host_assigned",
+        "scheduling_failed",
+        "스케줄링에 실패해 호스트가 없습니다. 자원(GPU 포함)을 확보한 뒤 인스턴스를 재생성하세요.",
+    ),
+    (
+        "compute_service_up",
+        "host_down",
+        "소스 호스트 nova-compute가 down입니다. 하이퍼바이저 화면에서 펜싱 확인 후 대피하세요.",
+    ),
+    (
+        "gpu_allocation_retained",
+        "gpu_unavailable",
+        "GPU 장치 할당이 사라져 재시작이 실패합니다. 호환 GPU 여유가 생긴 뒤 콜드 마이그레이션 또는 재생성하세요.",
+    ),
+)
+_MANUAL_SCENARIOS = {"manual_review", *(scenario for _, scenario, _ in _BLOCKING_SCENARIOS)}
+
 # ---------------------------------------------------------------------------
 # 시나리오 판정
 # ---------------------------------------------------------------------------
@@ -736,7 +849,11 @@ def analyze_error_instance(
             else "볼륨 또는 연결 정보를 읽을 수 없습니다",
         ),
         _check_no_task_in_progress(srv, active_migs),
+        _check_compute_host_assigned(srv),
+        _check_compute_service_up(conn, srv),
     ]
+    if srv is not None and _flavor_requests_gpu(srv.get("flavor") or {}):
+        checks.append(_check_gpu_allocation_retained(conn, server_id))
 
     if live_failure:
         host = srv.get("compute_host") if srv else None
@@ -809,7 +926,15 @@ def analyze_error_instance(
             ]
     else:
         scenario, scenario_description, steps = _determine_scenario(srv, volumes or [], migrations or [])
-    auto_executable = scenario != "manual_review" and all(c["passed"] for c in checks)
+    failed_keys = {check["key"] for check in checks if not check["passed"]}
+    blocking_keys = {check["key"] for check in checks if check.get("blocking")}
+    if srv is not None and srv["status"] == "ERROR":
+        for check_key, blocking_scenario, blocking_description in _BLOCKING_SCENARIOS:
+            if check_key in blocking_keys:
+                scenario, scenario_description = blocking_scenario, blocking_description
+                steps = [{"action": "manual", "params": {}, "description": blocking_description}]
+                break
+    auto_executable = scenario not in _MANUAL_SCENARIOS and not failed_keys
     placement_note: str | None = None
     if (
         migration_history["passed"]

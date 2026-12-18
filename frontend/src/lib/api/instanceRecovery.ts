@@ -1,5 +1,7 @@
 import { api } from '$lib/api/client';
-import type { RecoveryAnalysis, RecoveryObservation, RecoveryRequest, RecoveryResult, UnconfirmedRecoveryAction } from '$lib/types/adminInstance';
+import type {
+	ErrorRecoveryList, RecoveryAnalysis, RecoveryAttempt, RecoveryObservation, RecoveryRequest, RecoveryResult, UnconfirmedRecoveryAction,
+} from '$lib/types/adminInstance';
 
 interface RecoveryScope {
 	token: string;
@@ -30,6 +32,16 @@ export const instanceRecoveryApi = {
 	execute(serverId: string, request: RecoveryRequest, { token, projectId, signal }: RecoveryScope) {
 		return api.post<RecoveryResult>(`${instancePath(serverId)}/recover`, request, token, projectId, {
 			signal, replayOnUnauthorized: false, timeoutMs: 120_000,
+		});
+	},
+	listErrors({ token, projectId, signal }: RecoveryScope) {
+		return api.get<ErrorRecoveryList>('/api/v1/admin/instance-recovery/errors', token, projectId, {
+			signal, cache: 'no-store', replayOnUnauthorized: true, timeoutMs: 120_000,
+		});
+	},
+	history(serverId: string, { token, projectId, signal }: RecoveryScope) {
+		return api.get<{ items: RecoveryAttempt[] }>(`${instancePath(serverId)}/recovery-history`, token, projectId, {
+			signal, cache: 'no-store', replayOnUnauthorized: true,
 		});
 	},
 };

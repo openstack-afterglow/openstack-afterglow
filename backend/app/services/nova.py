@@ -652,11 +652,12 @@ def cold_migrate_server(conn: openstack.connection.Connection, server_id: str, h
     """
     if host:
         endpoint = conn.compute.get_endpoint()
-        conn.session.post(
+        response = conn.session.post(
             f"{endpoint}/servers/{server_id}/action",
             json={"migrate": {"host": host}},
             headers={"OpenStack-API-Version": "compute 2.56"},
         )
+        response.raise_for_status()
     else:
         conn.compute.migrate_server(server_id)
 

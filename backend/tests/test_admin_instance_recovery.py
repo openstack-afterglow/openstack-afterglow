@@ -53,6 +53,8 @@ _BASE_CHECKS = {
     "migrations_known",
     "volumes_known",
     "no_task_in_progress",
+    "compute_host_assigned",
+    "compute_service_up",
 }
 
 
@@ -143,6 +145,7 @@ def _configure_recovery(conn, scenario):
         )
     ]
     conn.compute.get.return_value.json.return_value = _observed_server()
+    conn.compute.services.return_value = [SimpleNamespace(host=_SOURCE, state="up", is_forced_down=False)]
 
     def reset_server_state(_server_id, state):
         conn.compute.get_server.return_value.status = state.upper()
@@ -1212,3 +1215,171 @@ async def test_recover_accepts_matching_legacy_plan(admin_client, mock_conn, mon
     assert body["scenario"] == "generic_error"
     assert _actions(body) == _RECOVERY_STEPS
     conn.compute.reboot_server.assert_called_once_with(_SERVER_ID, "HARD")
+
+
+def test_unscheduled_server_is_never_restarted(mock_conn):
+    conn = _configure_recovery(mock_conn, "generic_error")
+    conn.compute.get_server.return_value.compute_host = None
+    analysis = instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+    assert analysis["scenario"] == "scheduling_failed"
+    assert analysis["auto_executable"] is False
+    assert [step["action"] for step in analysis["steps"]] == ["manual"]
+    with pytest.raises(ValueError, match="자동 복구 조건 미충족"):
+        instance_recovery.execute_recovery(conn, _SERVER_ID, plan_fingerprint=_UNMATCHED_FINGERPRINT)
+    _assert_no_mutations(conn)
+
+
+@pytest.mark.parametrize(
+    ("service", "scenario"),
+    [
+        (SimpleNamespace(host=_SOURCE, state="down", is_forced_down=False), "host_down"),
+        (SimpleNamespace(host=_SOURCE, state="up", is_forced_down=True), "host_down"),
+        (None, "generic_error"),
+    ],
+)
+def test_source_compute_service_must_be_up(mock_conn, service, scenario):
+    conn = _configure_recovery(mock_conn, "generic_error")
+    conn.compute.services.return_value = [service] if service else []
+    analysis = instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+    # An unidentifiable service blocks execution without claiming the host is down.
+    assert analysis["scenario"] == scenario
+    assert _checks(analysis)["compute_service_up"] is False
+    assert analysis["auto_executable"] is False
+
+
+def _gpu_server(conn, resources):
+    conn.compute.get_server.return_value.flavor = {
+        "id": "gpu-flavor",
+        "disk": 0,
+        "original_name": "gpu.rtx-4090x1",
+        "extra_specs": {"pci_passthrough:alias": "RTX4090:1"},
+    }
+    conn.placement.get.return_value.json.return_value = {"allocations": {_SOURCE_PROVIDER: {"resources": resources}}}
+    return conn
+
+
+def test_gpu_server_without_device_allocation_is_not_restarted(mock_conn):
+    conn = _gpu_server(_configure_recovery(mock_conn, "generic_error"), {"VCPU": 4, "MEMORY_MB": 8192})
+    analysis = instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+    assert analysis["scenario"] == "gpu_unavailable"
+    assert analysis["auto_executable"] is False
+    with pytest.raises(ValueError, match="자동 복구 조건 미충족"):
+        instance_recovery.execute_recovery(conn, _SERVER_ID, plan_fingerprint=_UNMATCHED_FINGERPRINT)
+    _assert_no_mutations(conn)
+
+
+def test_gpu_server_with_retained_device_keeps_restart_plan(mock_conn):
+    conn = _gpu_server(
+        _configure_recovery(mock_conn, "generic_error"),
+        {"VCPU": 4, "MEMORY_MB": 8192, "CUSTOM_PCI_10DE_2684": 1},
+    )
+    analysis = instance_recovery.analyze_error_instance(conn, _SERVER_ID)
+    assert _checks(analysis)["gpu_allocation_retained"] is True
+    assert analysis["scenario"] == "generic_error"
+    assert analysis["auto_executable"] is True
+
+
+@pytest.mark.asyncio
+async def test_error_recovery_list_isolates_failed_analysis(admin_client, mock_conn, monkeypatch):
+    ok_id, broken_id = "ok-server", "broken-server"
+    mock_conn.compute.servers.return_value = [
+        SimpleNamespace(id=ok_id, name="ok", project_id="p1", compute_host=_SOURCE),
+        SimpleNamespace(id=broken_id, name="broken", project_id="p2", compute_host=_SOURCE),
+    ]
+
+    def analyze(conn, server_id):
+        if server_id == broken_id:
+            raise RuntimeError("private detail")
+        return {
+            "server": {"id": ok_id, "name": "ok", "compute_host": _SOURCE, "fault": None},
+            "checks": [{"key": "compute_service_up", "label": "x", "passed": False, "detail": "down"}],
+            "scenario": "host_down",
+            "scenario_description": "desc",
+            "steps": [{"action": "manual", "params": {}, "description": "desc"}],
+            "auto_executable": False,
+            "plan_fingerprint": None,
+        }
+
+    monkeypatch.setattr(instance_recovery, "analyze_error_instance", analyze)
+    monkeypatch.setattr(admin, "_recovery_history", AsyncMock(return_value=None))
+    resp = await admin_client.get("/api/v1/admin/instance-recovery/errors")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["history_available"] is False
+    assert [(item["id"], item["scenario"], item["project_id"]) for item in body["items"]] == [
+        (ok_id, "host_down", "p1"),
+        (broken_id, "analysis_failed", "p2"),
+    ]
+    assert body["items"][0]["failed_checks"] == [{"key": "compute_service_up", "label": "x", "detail": "down"}]
+    assert "private detail" not in resp.text
+    mock_conn.compute.servers.assert_called_once_with(details=True, all_projects=True, status="ERROR")
+
+
+@pytest.mark.asyncio
+async def test_recovery_history_reports_unavailable_store(admin_client, monkeypatch):
+    monkeypatch.setattr(admin, "_recovery_history", AsyncMock(return_value=None))
+    resp = await admin_client.get(f"{_INSTANCE_URL}/recovery-history")
+    assert resp.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_error_recovery_list_requires_admin(client):
+    resp = await client.get("/api/v1/admin/instance-recovery/errors")
+    assert resp.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_recovery_history_returns_newest_attempts_per_server(tmp_path, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app import database
+    from app.models.activity import ActivityLog
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'recovery-history.sqlite'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(lambda sync: ActivityLog.__table__.create(sync))
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    base = {"project_id": "p", "user_id": "u", "username": "admin", "resource_type": "instance"}
+    async with factory() as session:
+        session.add_all(
+            [
+                ActivityLog(
+                    **base, id=1, resource_id="a", action="recover", status="failed", extra={"scenario": "old"}
+                ),
+                ActivityLog(
+                    **base,
+                    id=2,
+                    resource_id="a",
+                    action="recover",
+                    status="success",
+                    extra={
+                        "scenario": "generic_error",
+                        "recovered": True,
+                        "steps": [{"action": "hard_reboot", "status": "success"}],
+                    },
+                ),
+                ActivityLog(**base, id=3, resource_id="a", action="reboot", status="success"),
+                ActivityLog(
+                    **base,
+                    id=4,
+                    resource_id="b",
+                    action="recover",
+                    status="observed",
+                    extra={"scenario": "volume_stuck"},
+                ),
+            ]
+        )
+        await session.commit()
+    monkeypatch.setattr(database, "is_db_available", lambda: True)
+    monkeypatch.setattr(database, "get_session_factory", lambda: factory)
+    try:
+        latest = await admin._recovery_history(["a", "b", "c"], 1)
+        full = await admin._recovery_history(["a"], 20)
+    finally:
+        await engine.dispose()
+
+    assert latest["a"][0]["status"] == "success"
+    assert latest["a"][0]["steps"] == [{"action": "hard_reboot", "status": "success", "detail": None}]
+    assert latest["b"][0]["scenario"] == "volume_stuck"
+    assert latest["c"] == []
+    assert [entry["scenario"] for entry in full["a"]] == ["generic_error", "old"]

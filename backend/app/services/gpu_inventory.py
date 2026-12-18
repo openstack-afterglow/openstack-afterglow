@@ -198,17 +198,14 @@ def _find_root_uuid(uuid: str, rp_map: dict) -> str:
     return current
 
 
-def _collect_gpu_hosts(conn) -> dict:
-    """Placement API로 호스트별 GPU 정보를 수집한다 (동기 함수).
-
-    반환값: {hosts, aggregated_hosts, summary, gpu_types}
-    aggregated_hosts 각 항목: {name, gpus, gpu_groups, gpu_total, gpu_used}
-    gpu_groups 각 항목: {device_name, vendor_name, total, used}
-    """
+def collect_placement_gpu_hosts(conn, *, strict: bool = False) -> list[dict]:
+    """Collect root Placement providers and their physical GPU inventories."""
     placement_ep = conn.placement.get_endpoint()
 
     # 1) 모든 리소스 프로바이더 조회
     rps_resp = conn.session.get(f"{placement_ep}/resource_providers")
+    if strict:
+        rps_resp.raise_for_status()
     all_rps = rps_resp.json().get("resource_providers", [])
 
     # RP UUID → RP 전체 데이터 맵
@@ -238,17 +235,16 @@ def _collect_gpu_hosts(conn) -> dict:
 
         try:
             inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/inventories")
+            if strict:
+                inv_resp.raise_for_status()
             inventories = inv_resp.json().get("inventories", {})
-
-            # usages 별도 조회 (inventory에는 used 필드가 없음)
             usages: dict[str, int] = {}
             has_pci = any(rc.startswith("CUSTOM_PCI_") for rc in inventories)
             if has_pci:
-                try:
-                    usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/usages")
-                    usages = usage_resp.json().get("usages", {})
-                except Exception:
-                    pass
+                usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{rp['uuid']}/usages")
+                if strict:
+                    usage_resp.raise_for_status()
+                usages = usage_resp.json().get("usages", {})
 
             for rc_name, inv_data in inventories.items():
                 if not rc_name.startswith("CUSTOM_PCI_"):
@@ -289,23 +285,24 @@ def _collect_gpu_hosts(conn) -> dict:
                 host_map[root_uuid]["gpu_used"] += gpu_info["used"]
         except Exception:
             _logger.warning("RP %s 인벤토리 조회 실패", rp.get("uuid"), exc_info=True)
-
+            if strict:
+                raise
     # 3) 자식 RP에서 GPU를 찾지 못한 호스트: 루트 RP 인벤토리도 확인
     for host_uuid, host_info in host_map.items():
         if host_info["gpu_total"] > 0:
             continue
         try:
             inv_resp = conn.session.get(f"{placement_ep}/resource_providers/{host_uuid}/inventories")
+            if strict:
+                inv_resp.raise_for_status()
             inventories = inv_resp.json().get("inventories", {})
-
             usages2: dict[str, int] = {}
             has_pci = any(rc.startswith("CUSTOM_PCI_") for rc in inventories)
             if has_pci:
-                try:
-                    usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{host_uuid}/usages")
-                    usages2 = usage_resp.json().get("usages", {})
-                except Exception:
-                    pass
+                usage_resp = conn.session.get(f"{placement_ep}/resource_providers/{host_uuid}/usages")
+                if strict:
+                    usage_resp.raise_for_status()
+                usages2 = usage_resp.json().get("usages", {})
 
             for rc_name, inv_data in inventories.items():
                 if not rc_name.startswith("CUSTOM_PCI_"):
@@ -335,12 +332,24 @@ def _collect_gpu_hosts(conn) -> dict:
                 host_info["gpu_used"] += gpu_info["used"]
         except Exception:
             _logger.warning("루트 RP %s 인벤토리 조회 실패", host_uuid, exc_info=True)
-
+            if strict:
+                raise
     # GPU가 있는 호스트만 필터링하여 정렬
     gpu_hosts = sorted(
         [h for h in host_map.values() if h["gpu_total"] > 0],
         key=lambda h: h["name"],
     )
+    return gpu_hosts
+
+
+def _collect_gpu_hosts(conn) -> dict:
+    """Placement API로 호스트별 GPU 정보를 수집한다 (동기 함수).
+
+    반환값: {hosts, aggregated_hosts, summary, gpu_types}
+    aggregated_hosts 각 항목: {name, gpus, gpu_groups, gpu_total, gpu_used}
+    gpu_groups 각 항목: {device_name, vendor_name, total, used}
+    """
+    gpu_hosts = collect_placement_gpu_hosts(conn)
 
     total_gpus = sum(h["gpu_total"] for h in gpu_hosts)
     used_gpus = sum(h["gpu_used"] for h in gpu_hosts)
