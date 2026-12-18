@@ -1,0 +1,3 @@
+- [x] Merge export locations into the create response + test
+- [x] API docs KO/EN, ARCHITECTURE, CHANGELOG, version 1.55.9
+- [ ] Gate, tag, roll DMS Lab, live member check

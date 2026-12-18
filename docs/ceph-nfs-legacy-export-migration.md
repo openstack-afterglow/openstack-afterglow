@@ -2,6 +2,24 @@
 
 작성: 2026-12-17 UTC. 대상: DMS Lab Ceph 클러스터의 NFS 클러스터 `nfs-cephfs`.
 
+## 0. 현재 상태 (2026-12-19) — 전환은 끝났고, 이 문서는 참고·재발 방지용이다
+
+- 12개 export는 2026-12-18 01:39–01:41 KST(UTC 12-17 16:3x–16:4x)에 Manila 접근 규칙을 지웠다 다시 만드는 방식으로 공용 cephx 사용자와 `cmount_path "/"`로 모두 전환됐다. Manila 드라이버가 export를 다시 만들기 때문에 Ceph를 직접 고치지 않아도 된다. 이 방법은 5절의 `ceph nfs export apply` 직접 전환보다 단순하다.
+- 그 직후 NFS 데몬이 재시작되면서 **storage1·storage4의 Ganesha가 export 12개를 모두 만들지 못했다**(`start_reclaim failed: Operation not permitted`, `No export entries found in configuration file !!!`). 2026-12-17 16:40 UTC부터 2026-12-19 03:44 KST까지 약 26시간 동안 그 두 데몬은 아무 export도 제공하지 않았다. 새로 배치한 storage3 데몬만 정상이었다. 이 동안 `ceph orch ps`는 세 데몬 모두 `running`이었다.
+- 2026-12-19에 `ceph orch daemon restart <daemon> --force`로 두 데몬을 다시 시작해 복구했다. 옛 cephx 사용자의 세션은 이미 만료돼 MDS에 없었다. 세 데몬 모두 공용 사용자 세션(27 caps)을 갖고 export 12개를 오류 없이 만든다.
+- 추정(미확정): Ganesha가 시작할 때 이전 MDS 세션을 reclaim하는데, 그 세션이 다른 cephx 사용자 소유이면 `EPERM`으로 거부된다. 옛 세션이 없어진 뒤 재시작하면 성공한다. 5-5의 "세션 정리 후 시작" 단계가 이 문제를 피한다.
+
+### 이번에 알게 된 점검 방법
+
+- `ceph orch ps`의 `running`은 export가 열렸다는 뜻이 아니다. 아래 둘을 함께 본다.
+  - MDS `session ls`에서 `nfs.nfs-cephfs.manila.3786030a`가 데몬 호스트마다 하나씩(캐시된 caps 수가 비슷하게) `open`인지.
+  - 각 데몬 로그에 `start_reclaim failed|Unable to mount Ceph cluster|Could not create export|No export entries`가 없는지. 데몬 로그는 호스트에서 `podman logs`(storage1) 또는 `docker logs`(storage4)로 본다.
+- NFS 데몬을 `ceph orch daemon restart`로 다시 시작하려면 `--force`가 필요하다(경고만 나오고 실행되지 않는다).
+- 데몬 구성이 바뀌면(예: 2026-12-18 storage2 → storage3) Manila 드라이버(`NFSClusterProtocolHelper`)는 프로세스 수명 동안 `nfs cluster info`를 캐시하므로 새 share의 export 위치에 사라진 호스트(172.30.2.102)가 계속 나온다. 이미 만든 share의 DB export 위치도 그대로 남는다.
+  - 복구: 각 controller에서 `docker restart manila_share`를 한 대씩 실행해 캐시를 비운 뒤, `POST /v2/services/ensure-shares`(microversion 2.86, 본문 `{"ensure_shares": {"host": "<controller>@cephfsnfs1"}}`)로 NFS backend 호스트마다 export 위치를 다시 쓴다. 재시작만으로는 기존 share의 위치가 바뀌지 않는다. `openstack share service ensure shares`는 이 환경의 클라이언트가 본문을 잘못 보내 400이 난다.
+  - ensure는 NFS share의 접근 규칙을 다시 적용한다(`reapply_rules_while_ensuring_shares = True`). 실행 전에 5-1처럼 export를 백업하고, 실행 뒤 export 수·세션 수·데몬 재시작 여부를 확인한다. 2026-12-19 실행에서는 변화가 없었다.
+  - Afterglow는 `locations[0]`을 NFS 경로로 쓴다. 첫 항목이 죽은 호스트이면 마운트가 실패한다.
+
 이 문서는 점검 시간에 실행할 절차다. 평상시에 실행하지 않는다. 모든 NFS 클라이언트가 수 분간 멈춘다.
 
 이 절차는 아직 한 번도 끝까지 실행되지 않았다. 5-4~5-6의 canary 단계가 첫 검증이다.

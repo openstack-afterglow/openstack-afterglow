@@ -520,7 +520,14 @@ def create_file_storage(
                 pass
             raise RuntimeError(f"파일 스토리지 생성 실패 (error 상태){failure_reason} [{file_storage_id}]")
 
-    return _parse_file_storage(client.get(f"shares/{file_storage_id}")["share"])
+    share = client.get(f"shares/{file_storage_id}")["share"]
+    # Manila 2.9+ 는 export_locations를 share 본문에 싣지 않는다. 상세 조회와 같이 하위 리소스를 병합해야
+    # 생성 마법사 완료 화면이 마운트 경로를 보여 준다(실패해도 생성 결과는 돌려준다).
+    try:
+        export_details = get_export_location_details(conn, file_storage_id)
+    except Exception:
+        export_details = []
+    return _parse_file_storage(share, export_detail_list=export_details)
 
 
 def delete_file_storage(conn, file_storage_id: str) -> None:

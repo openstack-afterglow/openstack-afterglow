@@ -25,6 +25,12 @@
 
 - Project role grants and revocations no longer fail immediately with 409 when background role-graph reconciliation holds the lease. They now wait up to 15 seconds for the shared lease. The GPU reservation page also avoids rendering a default mode before its settings response arrives.
 
+## [1.55.9] - 2026-12-19 (UTC)
+
+### Fixed
+
+- 파일 스토리지 생성 마법사의 완료 화면에 마운트 경로(export 위치)가 나오지 않았습니다. Manila가 생성 응답의 share 본문에 export 위치를 싣지 않는데, 상세 조회와 달리 생성 응답은 하위 리소스를 병합하지 않았기 때문입니다. 이제 생성 응답에도 `export_locations`와 `nfs_export_location`이 들어갑니다. / The file storage create wizard's completion step showed no mount path: Manila omits export locations from the share body and, unlike the detail endpoint, the create response did not merge the export-location sub-resource. It now returns `export_locations` and `nfs_export_location`.
+
 ## [1.55.8] - 2026-12-18 (UTC)
 
 ### Fixed

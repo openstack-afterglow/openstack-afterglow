@@ -145,7 +145,7 @@ A share network is required only for NFS on a share type with `DHSS=True`; a mis
 | `metadata` | object | No | | Metadata |
 | `share_proto` | string | No | `CEPHFS` \| `NFS` | Protocol (default: `CEPHFS`) |
 
-**Response (201 Created)** — `FileStorageInfo` object
+**Response (201 Created)** — `FileStorageInfo` object. The mount paths (`export_locations`, `nfs_export_location`) are merged from the Manila sub-resource and included in the create response too.
 
 **Errors**
 

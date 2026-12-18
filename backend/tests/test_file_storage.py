@@ -230,6 +230,52 @@ async def test_revoke_access_rule(client, mock_conn):
     assert resp.status_code == 204
 
 
+def test_create_file_storage_returns_export_locations():
+    """The create response carries the export paths so the wizard can show them (Manila omits them inline)."""
+    from app.services import manila as manila_svc
+
+    share = {
+        "id": "s9",
+        "name": "f",
+        "status": "available",
+        "share_proto": "NFS",
+        "size": 1,
+        "metadata": {},
+        "is_public": False,
+        "project_id": "test-project-123",
+        "created_at": "2024-01-01T00:00:00Z",
+    }
+    locations = {
+        "export_locations": [
+            {
+                "path": "172.30.2.101:/volumes/_nogroup/a/b",
+                "preferred": True,
+                "share_instance_id": "i1",
+                "is_admin_only": False,
+            },
+            {
+                "path": "172.30.2.103:/volumes/_nogroup/a/b",
+                "preferred": True,
+                "share_instance_id": "i1",
+                "is_admin_only": False,
+            },
+        ]
+    }
+    fake_client = MagicMock()
+    fake_client.post.return_value = {"share": {"id": "s9", "status": "creating"}}
+    fake_client.get.side_effect = lambda path, **kw: (
+        locations if path.endswith("/export_locations") else {"share": share}
+    )
+
+    with patch("app.services.manila.get_client", return_value=fake_client), patch("time.sleep"):
+        created = manila_svc.create_file_storage(
+            conn=MagicMock(), name="f", size_gb=1, share_network_id="", share_type="cephfsnfstype", share_proto="NFS"
+        )
+
+    assert created.export_locations == ["172.30.2.101:/volumes/_nogroup/a/b", "172.30.2.103:/volumes/_nogroup/a/b"]
+    assert created.nfs_export_location == "172.30.2.101:/volumes/_nogroup/a/b"
+
+
 # ─────────────────────────────────────────────────────────────────
 # CephFS share_network_id 차단 테스트
 # ─────────────────────────────────────────────────────────────────
