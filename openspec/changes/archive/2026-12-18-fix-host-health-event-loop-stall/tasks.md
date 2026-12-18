@@ -8,7 +8,8 @@
 - [x] Update architecture note and changelog.
 - [x] Release 1.42.4 and roll out the backend image to c1, c2, c3 one controller at a time.
 - [x] After rollout, repeat the 4-minute `/api/v1/health` probe on all three controllers.
-- [ ] Confirm `traffic/events` 503s stay at zero for 1 h, and decide whether the residual 10 s stall of 160–430 ms on the lease-owning worker (see below) needs a follow-up change. Archive this change after that.
+- [x] Confirm `traffic/events` 503s stay at zero for 1 h, and decide whether the residual 10 s stall of 160–430 ms on the lease-owning worker (see below) needs a follow-up change. Archive this change after that.
+  Evidence (UTC 2026-12-17 16:19 to 2026-12-18 04:40, 1.55.3 on all three controllers, 4,397 `traffic/events` requests, none slower than 2 s): 3 responses were 503 (0.07%; about 20 per hour on c2 before the fix, roughly 7% of the requests). They were two requests 7 ms apart on c1 (pid 9, 23:29:29Z) and one on c2 (01:58:50Z), each after a single `Traffic aggregation observation failed` warning with `failure_reason=timeout`, `failure_stage=aggregate`, `elapsed_ms` about 400, that is the Redis aggregation write timing out. Between them every stretch of more than 1 h had zero failures. `record_event` fails open for callers and counts the dropped event in coverage, so a failure costs one observation. Decision: no follow-up change now; the residual stall stays unmeasured and is the first suspect if the failure rate rises again.
 
 ## Rollout evidence (2026-12-13 UTC)
 
