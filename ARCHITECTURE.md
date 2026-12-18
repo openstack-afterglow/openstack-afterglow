@@ -2540,9 +2540,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "763b9407a7f344a0d55dc6ad6f5f9dbd9dcc4ceb9831da45b7019ec76f2a91ac",
-  "reviewed_at": "2026-12-18T13:27:22Z",
-  "summary": "GPU-safe host relocation/drain, ERROR instance recovery panel with host/GPU recovery gates and history endpoints; no schema change."
+  "source_sha256": "4ac0661aed15a674ea81a3095ffe6a10a49cce9d87add3b44e8a7d2f2cd40373",
+  "reviewed_at": "2026-12-18T13:45:53Z",
+  "summary": "Instance simple actions return 409 for Nova state conflicts instead of 500; no schema or topology change."
 }
 ```
 <!-- architecture-review:end -->

@@ -461,6 +461,24 @@ async def test_start_instance(client, mock_conn):
 
 
 @pytest.mark.asyncio
+async def test_start_instance_already_powering_on_returns_409_without_internal_url(client, mock_conn):
+    from openstack.exceptions import ConflictException
+
+    conflict = ConflictException(
+        message="Client Error for url: http://172.30.0.253:8774/v2.1/servers/inst-1/action, "
+        "Cannot 'start' instance inst-1 while it is in task_state powering-on",
+        http_status=409,
+    )
+    with (
+        patch("app.api.compute.instances.nova.get_server", return_value=_own_server()),
+        patch("app.api.compute.instances.nova.start_server", side_effect=conflict),
+    ):
+        resp = await client.post("/api/v1/instances/inst-1/start")
+    assert resp.status_code == 409
+    assert "172.30.0.253" not in resp.text
+
+
+@pytest.mark.asyncio
 async def test_stop_instance(client, mock_conn):
     with (
         patch("app.api.compute.instances.nova.get_server", return_value=_own_server()),

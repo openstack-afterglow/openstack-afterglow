@@ -1962,6 +1962,13 @@ async def _simple_action(
             resource_id=instance_id,
             error_message=str(e)[:500],
         )
+        if isinstance(e, ConflictException):
+            # Nova rejects an action the current vm/task state does not allow (for example a
+            # second start while the first is still powering on); that is not a server failure.
+            raise HTTPException(
+                status_code=409,
+                detail="인스턴스가 이미 다른 작업을 진행 중이거나 현재 상태에서 실행할 수 없습니다. 상태를 새로고침한 뒤 다시 시도하세요",
+            ) from None
         raise HTTPException(status_code=500, detail="작업 실패")
 
 

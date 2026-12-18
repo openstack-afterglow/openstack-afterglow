@@ -15,6 +15,14 @@
 
 - API workers now read the Keystone directory once at start, removing the cold start of about 0.9 s that the first request on each worker after a deploy (the first composer options, for one) paid (cold 871-1,032 ms, 95-169 ms after the warm-up). The read is read-only, nothing is stored, and it neither delays readiness nor blocks startup when it fails.
 
+### Fixed
+
+- 이미 켜지는 중이거나 켜져 있는 VM에 시작·정지·재부팅 등을 다시 요청하면 Nova의 상태 충돌(409)이 500 "작업 실패"로 보여, VM이 시작되지 않는 것처럼 보였습니다. 이제 409와 함께 "다른 작업 진행 중이거나 현재 상태에서 실행할 수 없음" 안내를 반환하며 내부 주소는 노출하지 않습니다.
+
+### Fixed (English)
+
+- Repeating start, stop, reboot and similar actions on a VM that was already powering on or running turned Nova's state conflict (409) into a 500 "operation failed", so the VM looked like it would not start. The API now returns 409 with a "busy or not allowed in the current state" message and does not expose internal endpoints.
+
 ## [1.55.4] - 2026-12-18 (UTC)
 
 ### Fixed
