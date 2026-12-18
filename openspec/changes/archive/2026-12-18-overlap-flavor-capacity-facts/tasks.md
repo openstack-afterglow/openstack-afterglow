@@ -7,7 +7,8 @@
 - [x] Existing single-shape test narrowed: it now forbids the shape/inventory pool only, because the facts read always overlaps the roots read.
 - [x] Architecture note and changelog.
 - [x] Release 1.46.1 (tag `1.46.1` -> `df07c2b0e`; api `sha256:c4f5ffdf...`, frontend `sha256:34979596...`, worker `sha256:1667a526...`; no migration) and roll out c1, c2, c3 one at a time, each verified (healthy, restarts 0, no ERROR/CRITICAL/Traceback in the verification window, HAProxy UP, public health 5/5). Recovery point `/etc/kolla/afterglow-release-backups/1.46.1-20261214T093211Z`. The tag also carries the already released 1.45.0 and 1.46.0 frontend changes from `dev`.
-- [ ] Compare `ms_capacity_*` and composer-options totals from real production requests (no `/api/v1/flavors*` request reached a controller in the first 15 minutes after the rollout).
+- [x] Compare `ms_capacity_*` and composer-options totals from real production requests (no `/api/v1/flavors*` request reached a controller in the first 15 minutes after the rollout).
+  Evidence: Real requests (UTC 12-17 02:21-02:22, 1.53.1) had `ms_capacity_wait` 0. c2/c3 containers on 1.55.3 (admin connection, one request at a time, real project and server; not a user request): create path median 505-606 ms handler time (first run 1,128-1,168 ms, of which cold `ms_directory` 531-618 ms), resize path median 615-653 ms. `ms_capacity_wait` median 8 ms (max 245 ms), `ms_capacity_total` 414 ms, `ms_capacity_facts` median 279 ms in parallel with roots and shapes.
 
 ## Container measurement (c2, 8 alternating runs each, identical results)
 

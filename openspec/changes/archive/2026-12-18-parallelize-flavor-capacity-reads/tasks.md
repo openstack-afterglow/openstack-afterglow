@@ -7,7 +7,8 @@
 - [x] Container comparison: evaluation 3.0 s -> 1.0 s (5 runs each).
 - [x] Architecture note and changelog.
 - [x] Release 1.44.2 and roll out to c1, c2, c3 one at a time.
-- [ ] Re-measure the production p50 of the three flavors endpoints when real traffic arrives (none in the 50 minutes after the rollout); archive this change and `fix-flavors-endpoint-cost` once composer-options is under 3 s.
+- [x] Re-measure the production p50 of the three flavors endpoints when real traffic arrives (none in the 50 minutes after the rollout); archive this change and `fix-flavors-endpoint-cost` once composer-options is under 3 s.
+  Evidence: Real composer-options requests after the 1.53.1 rollout (UTC 12-17 02:21-02:22, 6 requests): total p50 2,148 ms, 5 of 6 under 3 s (the 7,124 ms outlier was an authentication spike, not the flavor work). Handler time without authentication is 0.5-0.65 s in the containers on 1.55.3. The sample is small; authentication, not the flavor evaluation, now sets the tail.
 
 ## Rollout evidence (2026-12-13 UTC)
 

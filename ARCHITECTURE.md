@@ -2538,8 +2538,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "359143af8e3d471e04ef7879949765dec9ca1e8cec17499ef4f754152ddac4a2",
-  "reviewed_at": "2026-12-17T16:32:47Z",
-  "summary": "Record the compute quota overlap in the 1.55.3 changelog"
+  "reviewed_at": "2026-12-18T04:41:17Z",
+  "summary": "Archive the composer latency OpenSpec changes with production container evidence"
 }
 ```
 <!-- architecture-review:end -->

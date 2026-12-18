@@ -7,8 +7,8 @@
 - [x] Real-data comparison on c2: list_flavors 1205/508 -> 503/14 ms (wall/CPU), visibility 833/429 -> 460/10 ms, composer-options 3.55 -> 2.97 s with logins 5 -> 0; results identical to the SDK path for 295 flavors.
 - [x] Architecture note and changelog.
 - [x] Release 1.44.1 and roll out to c1, c2, c3 one at a time.
-- [ ] Decide on the follow-up below; archive this change once it is done or dropped.
-- [ ] Follow-up candidate, not in this change: bounded parallelism for the sequential Placement `allocation_candidates` calls and `flavor_capacity` shape CPU.
+- [x] Decided: the follow-up below is done (see `parallelize-flavor-capacity-reads`, `overlap-flavor-capacity-facts`); archived with them.
+- [x] Follow-up, shipped in other changes: shape `allocation_candidates` and inventory reads run concurrently (up to 16 workers, 1.44.2/1.46.x) and the Nova facts overlap them.
 
 ## Rollout evidence (2026-12-13 UTC)
 

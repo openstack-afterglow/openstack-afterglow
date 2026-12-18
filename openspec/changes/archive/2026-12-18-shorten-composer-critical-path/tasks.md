@@ -7,7 +7,8 @@
 - [x] Tests: directory lists concurrent and bounded with the same result, failure/invalid-domain precedence both ways; warm covers the group-managed Default project for a plain member with identical read set and zero reads left for the ordered pass; the group read and the manager user read overlap. Mutations (no stage three, serial stage three, serial directory, list errors raised first) are caught.
 - [x] Architecture note and changelog.
 - [x] Release 1.46.2 (tag `1.46.2` -> `cb2a22188`; api `sha256:6a5056e4...`, frontend `sha256:7965cf67...`, worker `sha256:92b3bfdd...`; no migration; the tag also carries the Kolla `haproxy_cert_sync.py` tool already on `dev`) and roll out c1, c2, c3 one at a time, each verified (healthy, restarts 0, no ERROR/CRITICAL/Traceback in the window, HAProxy UP, public health 5/5). Recovery point `/etc/kolla/afterglow-release-backups/1.46.2-20261214T105056Z`.
-- [ ] Compare `ms_auth`, `ms_directory`, `ms_capacity_*` and composer-options totals from real requests (none reached a controller in the first 25 minutes after the rollout).
+- [x] Compare `ms_auth`, `ms_directory`, `ms_capacity_*` and composer-options totals from real requests (none reached a controller in the first 25 minutes after the rollout).
+  Evidence: Real requests (UTC 12-15 16:01-16:02 on 1.51.0, UTC 12-17 02:21-02:22 on 1.53.1): `ms_directory` 146-168 ms warm, `ms_capacity_wait` 0 after the 1.53.1 changes, composer-options totals median 2,148 ms with 5 of 6 under 3 s (the 7,124 ms outlier was an authentication spike). c2/c3 containers on 1.55.3 (admin connection, one request at a time, real project and server; not a user request): create path median 505-606 ms handler time (first run 1,128-1,168 ms, of which cold `ms_directory` 531-618 ms), resize path median 615-653 ms. 
 
 ## Container measurements (c2, alternating old and new code in one process)
 

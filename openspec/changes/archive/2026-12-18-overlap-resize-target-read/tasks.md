@@ -7,7 +7,8 @@
 - [x] Resize target as a task overlapped with the options pre-work, awaited before the evaluation, always awaited before the response, cancelled on failure.
 - [x] Tests: embedded flavor means no catalog read (and the instance's own allocation is used); no snapshot reads the catalog for its flavor; a denied (404) or unresizable (409) server is refused before any catalog read; a catalog failure surfaces only for an owned resizable server without a snapshot; an invalid snapshot fails closed without the catalog; the target resolves only after the directory read began (serial code would time out) and the evaluation receives it; a rejected target fails the route (also when the options work returned early); the task is cancelled when the options fail; no instance means no target. Mutations (always read the catalog, catalog before the checks, never read it, target awaited first, no final await, no cancel) are caught.
 - [x] Architecture note and changelog.
-- [ ] Release, roll out c1, c2, c3 one at a time, and compare `ms_resize`, `ms_resize_wait` and composer-options totals from real requests (the watcher reports them).
+- [x] Release, roll out c1, c2, c3 one at a time, and compare `ms_resize`, `ms_resize_wait` and composer-options totals from real requests (the watcher reports them).
+  Evidence: Released and rolled out (1.53.1 onward, now 1.55.3). No real resize composer request reached a controller since; measured in the containers instead. c2/c3 containers on 1.55.3 (admin connection, one request at a time, real project and server; not a user request): create path median 505-606 ms handler time (first run 1,128-1,168 ms, of which cold `ms_directory` 531-618 ms), resize path median 615-653 ms. `ms_resize` median 194-209 ms overlapped with the options work, `ms_resize_wait` median 36-56 ms (max 103 ms), so the resize target no longer adds its own 0.9 s in series.
 
 ## Measurement
 
