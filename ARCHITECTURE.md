@@ -2545,9 +2545,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "97667ccd17dc50558497364eec026d7de2e955d456c2244b3be697712f0532a1",
-  "reviewed_at": "2026-12-18T19:45:15Z",
-  "summary": "Merged 1.55.9 file-storage fix with domain-scope manager authority, project manager grade and owner designation."
+  "source_sha256": "cf03b7f7215c4d16a865f10bff4fed063d074fc43532557501fceb1fa017a0e2",
+  "reviewed_at": "2026-12-18T19:58:06Z",
+  "summary": "1.55.11: domain-scope manager authority, project manager grade, owner designation; merged 1.55.9/1.55.10 file-storage fixes."
 }
 ```
 <!-- architecture-review:end -->
