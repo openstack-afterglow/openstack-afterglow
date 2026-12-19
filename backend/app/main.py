@@ -113,13 +113,13 @@ from app.api.identity.admin_host_health import router as admin_host_health_route
 from app.api.identity.admin_identity import router as admin_identity_router
 from app.api.identity.admin_images import router as admin_images_router
 from app.api.identity.admin_infrastructure_topology import router as admin_infrastructure_topology_router
-from app.api.identity.admin_physical_paths import router as admin_physical_paths_router
 from app.api.identity.admin_instances import router as admin_instances_router
 from app.api.identity.admin_mail_delivery import router as admin_mail_delivery_router
 from app.api.identity.admin_mail_settings import router as admin_mail_settings_router
 from app.api.identity.admin_notion import router as admin_notion_router
 from app.api.identity.admin_orphans import router as admin_orphans_router
 from app.api.identity.admin_password_reset import router as admin_password_reset_router
+from app.api.identity.admin_physical_paths import router as admin_physical_paths_router
 from app.api.identity.admin_resource_details import router as admin_resource_details_router
 from app.api.identity.admin_resource_policies import router as admin_resource_policies_router
 from app.api.identity.admin_secrets import router as admin_secrets_router
