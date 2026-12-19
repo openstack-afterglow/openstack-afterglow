@@ -75,8 +75,8 @@
 			is_shared: network.is_shared,
 		})),
 	);
-	let view = $state<UserTopologyView>('grid');
-	onMount(() => { view = readTopologyView('grid'); });
+	let view = $state<UserTopologyView>('canvas');
+	onMount(() => { view = readTopologyView('canvas', true); });
 	const viewOptions = $derived([
 		{ value: 'grid', label: isoText('view.grid') },
 		{ value: 'lane', label: t('topology.lane') },

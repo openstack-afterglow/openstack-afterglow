@@ -2070,7 +2070,9 @@ openstacksdk `Proxy.request`의 raw `get/put/delete` 기본값은 `raise_exc=Fal
 
 상세 패널의 닫기 버튼은 [`SlidePanel.svelte`](frontend/src/lib/components/SlidePanel.svelte)가 `[data-slide-panel-close]` 하나로만 그린다. 자식 패널이 자기 × 를 또 그리면 헤더에 닫기가 두 개 보이므로 금지하며, [`panelChrome.test.ts`](frontend/src/lib/design/__tests__/panelChrome.test.ts)가 SlidePanel 아래 컴포넌트 트리를 정적으로 스캔해 이를 고정한다(자체 크롬을 소유하는 `ui/` 프리미티브와 전면 오버레이는 제외). 튜토리얼 투어도 이 정본 셀렉터를 쓴다.
 
-사용자 `/dashboard/network/topology`에서는 저장된 `topology.view`가 없을 때 등각 그리드를 표시한다. 레인 [`GlobalTopology.svelte`](frontend/src/lib/components/GlobalTopology.svelte)와 편집 [`TopologyCanvas.svelte`](frontend/src/lib/components/topology/canvas/TopologyCanvas.svelte)는 기존 선택·편집 동작을 유지하며, `/admin/topology`는 캔버스를 기본으로 `grid` 값을 지원하지 않는다. 그리드의 리소스 버튼은 기존 상세 `SlidePanel`과 인텐트 prefetch를 호출한다.
+사용자 `/dashboard/network/topology`에서는 저장된 `topology.view`가 없을 때 케이블 캔버스를 표시하며 등각 그리드와 레인을 선택할 수 있다. 레인 [`GlobalTopology.svelte`](frontend/src/lib/components/GlobalTopology.svelte)와 편집 [`TopologyCanvas.svelte`](frontend/src/lib/components/topology/canvas/TopologyCanvas.svelte)는 기존 선택·편집 동작을 유지하며, `/admin/topology`는 캔버스를 기본으로 `grid` 값을 지원하지 않는다. 그리드의 리소스 버튼은 기존 상세 `SlidePanel`과 인텐트 prefetch를 호출한다.
+
+공용 `components/ports`는 Neutron 포트를 RJ45 형태의 논리 단자로 표현한다. 네트워크 상세는 `GET /api/v1/networks/ports?network_id=…`의 현재 프로젝트 범위 또는 관리자 `GET /api/v1/admin/all-ports?network_id=…`의 기존 페이지네이션/권한 범위를 사용한다. 인스턴스는 기존 Nova 인터페이스·보안 그룹·Floating IP, 라우터는 기존 상세의 인터페이스 및 외부 게이트웨이를 사용한다. 가상 포트의 색은 종류/상태이며 회선 속도가 아니다. 토폴로지의 단자 라벨은 해당 리소스 포트 식별자이며, 관측값이 없는 링크에는 트래픽 배지를 추가하지 않는다. 관리자 인프라에서는 관측 자료가 명시적으로 physical인 호스트 NIC와 IF-MIB 행만 물리 포트 패널에 포함하고 LLDP 증거가 있는 링크만 물리 케이블로 그린다.
 
 [`topologyIsoScene.ts`](frontend/src/lib/components/topology/topologyIsoScene.ts)는 같은 `TopologyData`를 사용자 프로젝트의 등각 `IsoScene`으로 변환한다. 위쪽 오른편을 북쪽으로 두고 인터넷 구름(`internet`) → 외부망 tier → 라우터 행 → 테넌트망 tier 순으로 배치한다. 망마다 slab 북쪽에 스위치 노드(`switch:<networkId>`)가 있으며 인스턴스/DB/LB NIC, 라우터 gateway·interface, Floating IP 경로는 모두 해당 스위치에 연결한다. 라우터는 slab 밖에서 연결한 스위치들의 x 평균 아래에 둔다. 같은 tier의 두 망에만 연결된 워크로드는 greedy path cover로 이웃한 두 slab의 겹침 영역에 놓고, 그 밖의 다중 연결은 첫 망에 두고 모든 스위치로 연결한다. 명시적 `network_id`가 없으면 유일한 이름이나 고정 IP의 유일한 CIDR 일치만 허용한다. 모호한 주소는 연결선을 그리지 않고 배지에 남긴다. 공유망은 원 소유권을 바꾸지 않고 표현하며 인터넷 구름에는 외부망 스위치만 연결한다. 페이지는 스위치 선택을 해당 망 선택으로 처리한다.
 
@@ -2549,9 +2551,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1cc1e4510a052f61a88e46cf527a4a64cf4887cdfb460ea79a4de1deab516061",
-  "reviewed_at": "2026-12-19T16:27:14Z",
-  "summary": "Merge dev (#128 reconciler census) into #129: fresh role reads only before authority writes; admin flavor N+1 removal; 1.55.16"
+  "source_sha256": "c6d859082316dfe5d169def13bd6027d69b0d700a216d29e6e96da6aa4a9297b",
+  "reviewed_at": "2026-12-19T19:38:29Z",
+  "summary": "Reviewed scoped Neutron inventories, logical cable canvas, and LLDP/IF-MIB physical port views"
 }
 ```
 <!-- architecture-review:end -->

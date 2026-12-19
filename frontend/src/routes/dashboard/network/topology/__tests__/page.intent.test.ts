@@ -106,7 +106,8 @@ describe('topology detail intent', () => {
 		});
 	});
 
-	it('defaults to grid, uses the same intent contract, and persists both transitions', async () => {
+	it('defaults to canvas, retains grid intent, and persists both transitions', async () => {
+		localStorage.setItem('topology.view', 'grid');
 		await expectIntentContract(/grid-workload/);
 		expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
 		await fireEvent.click(screen.getByRole('button', { name: '캔버스' }));

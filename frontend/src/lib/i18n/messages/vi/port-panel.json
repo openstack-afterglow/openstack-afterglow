@@ -1,0 +1,18 @@
+{
+	"ports": "Cổng chuyển mạch",
+	"nic": "Card mạng",
+	"instance": "Máy ảo",
+	"router": "Bộ định tuyến",
+	"dhcp": "DHCP",
+	"external": "Cổng ngoài",
+	"loadBalancer": "Cân bằng tải",
+	"other": "Khác",
+	"up": "Đang chạy",
+	"down": "Ngừng",
+	"unknown": "Không rõ",
+	"empty": "Không có cổng hiển thị.",
+	"unavailable": "Không tải được cổng.",
+	"connections": "Kết nối cổng",
+	"logical": "Kết nối logic, không phải dây vật lý",
+	"segments": "Mạng con và phân đoạn nhà cung cấp"
+}

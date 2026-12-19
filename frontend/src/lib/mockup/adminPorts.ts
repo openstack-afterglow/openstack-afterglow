@@ -22,7 +22,7 @@ export function mockAdminPorts(method: string, path: string, params: URLSearchPa
 	return undefined;
 }
 
-function derivedPorts(): MockPort[] {
+export function derivedPorts(): MockPort[] {
 	const { topology } = getMockupState();
 	const ports: MockPort[] = [];
 	for (const instance of topology.instances) {
@@ -59,7 +59,8 @@ function listPorts(params: URLSearchParams) {
 	const domain = params.get('domain_id');
 	if (domain && domain !== 'mock-domain') throw new ApiError(404, 'inventory_domain_not_found');
 	const project = params.get('project_id');
-	const scoped = [...derivedPorts(), ...(getMockupState().adminPorts as MockPort[])].filter((port) => !project || port.project_id === project);
+	const network = params.get('network_id');
+	const scoped = [...derivedPorts(), ...(getMockupState().adminPorts as MockPort[])].filter(port => (!project || port.project_id === project) && (!network || port.network_id === network));
 	const limit = Math.max(1, Math.min(100, Number(params.get('limit')) || 20));
 	const marker = params.get('marker');
 	const start = marker ? scoped.findIndex((port) => port.id === marker) + 1 : 0;

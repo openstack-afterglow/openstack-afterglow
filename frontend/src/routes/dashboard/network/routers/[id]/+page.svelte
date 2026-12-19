@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RouterPorts from '$lib/components/ports/RouterPorts.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-pages';
@@ -168,6 +169,7 @@
 			onSet={setGateway}
 			onRemove={removeGateway}
 		/>
+		<RouterPorts router={router} />
 		<RouterInterfacesSection
 			{router}
 			{availableNetworks}

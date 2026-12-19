@@ -1,0 +1,18 @@
+{
+	"ports": "Svitsjporter",
+	"nic": "Nettverkskort",
+	"instance": "Instans",
+	"router": "Ruter",
+	"dhcp": "DHCP",
+	"external": "Ekstern gateway",
+	"loadBalancer": "Lastbalanserer",
+	"other": "Annet",
+	"up": "Oppe",
+	"down": "Nede",
+	"unknown": "Ukjent",
+	"empty": "Ingen synlige porter.",
+	"unavailable": "Portene kunne ikke lastes.",
+	"connections": "Portforbindelser",
+	"logical": "Logisk tilkobling, ikke fysisk kabling",
+	"segments": "Subnett og leverandørsegment"
+}

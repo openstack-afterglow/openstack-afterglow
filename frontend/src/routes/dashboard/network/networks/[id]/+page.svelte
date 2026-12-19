@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NetworkPorts from '$lib/components/ports/NetworkPorts.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-pages';
@@ -269,6 +270,7 @@
 			<NetworkTopology {network} />
 		</div>
 
+		<NetworkPorts {network} />
 		<SubnetTableSection
 			{network}
 			availableRouters={managedRouters}

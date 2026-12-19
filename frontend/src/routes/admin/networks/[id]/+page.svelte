@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NetworkPorts from '$lib/components/ports/NetworkPorts.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { untrack } from 'svelte';
 	import { Alert, Button } from '$lib/components/ui';
@@ -219,6 +220,7 @@
 		{#if ownerWarning}<Alert tone="warning" class="mb-4" title={t('networksPage.ownerWarning')}>{t('networksPage.ownerWarningBody')}</Alert>{/if}
 		<NetworkInfoCard {network} ownerName={network.project_id ? ownerNames.get(network.project_id) : undefined} />
 		{#key JSON.stringify([$auth.userId, $auth.projectId, network.id])}
+			<NetworkPorts {network} admin />
 			<SubnetSection
 				subnets={network.subnet_details}
 				onAdd={addSubnet}

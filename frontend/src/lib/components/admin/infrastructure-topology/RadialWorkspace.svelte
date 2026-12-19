@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PortJack from '$lib/components/ports/PortJack.svelte';
+	import { cablePath } from '$lib/components/ports/ports';
 	import { untrack } from 'svelte';
 	import type { TopologySelection } from '$lib/types/infrastructureTopology';
 	import { Viewport } from '$lib/components/topology/canvas/viewport.svelte';
@@ -7,7 +9,7 @@
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import { t } from '$lib/i18n/ns/infra-topology';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { curve, edgeRate, edgeWindow, magnitude, visibleGraph, SCALE, LAYERS, type EvidenceLayer, type FlowMetric, type RadialGraph } from './radialGraph';
+	import { curve, edgeRate, edgeWindow, magnitude, visibleGraph, SCALE, LAYERS, type RadialEdge, type EvidenceLayer, type FlowMetric, type RadialGraph } from './radialGraph';
 	import { edgeLabel, rateLabel, stateLabel, windowLabel } from './presentation';
 	let { graph, selection, onselect }: { graph: RadialGraph; selection: TopologySelection | null; onselect: (next: TopologySelection) => void } = $props();
 	let metric = $state<FlowMetric>('pps');
@@ -19,6 +21,11 @@
 	const visibleNodes = $derived(rendered.nodes);
 	const visibleEdges = $derived(rendered.edges);
 	const positions = $derived(new Map(graph.nodes.map(node => [node.id, viewport.toScreen(node.x, node.y)])));
+	function pathFor(edge: RadialEdge, points: ReadonlyMap<string, { x: number; y: number }>) {
+		const source = points.get(edge.source)!, target = points.get(edge.target)!;
+		return edge.link && !edge.port ? cablePath(source.x, source.y, target.x, target.y) : curve(source, target, edge.lane).d;
+	}
+
 	const windows = $derived(visibleEdges.flatMap(edge => { const value = edgeWindow(edge); return value === null ? [] : [value]; }));
 	const selectedEdge = $derived(selection?.kind === 'edge' ? graph.edges.find(edge => edge.id === selection?.id) : undefined);
 	// Labels never overlap nodes or other labels at overview zoom. Full names remain in the native navigator.
@@ -119,21 +126,21 @@
 			<text x={viewport.panX - graph.hostRadius * viewport.k * 0.75} y={viewport.panY - graph.hostRadius * viewport.k * 0.8} text-anchor="middle" class="core-label">{t('role.compute')}</text>
 			<text x={viewport.panX + graph.hostRadius * viewport.k * 0.75} y={viewport.panY - graph.hostRadius * viewport.k * 0.8} text-anchor="middle" class="core-label">{t('role.storage')}</text>
 			{#each visibleEdges as edge (edge.id)}
-				{@const shape = curve(positions.get(edge.source)!, positions.get(edge.target)!, edge.lane)}
+				{@const path = pathFor(edge, positions)}
 				{@const scaled = magnitude(edgeRate(edge, metric), edge.state, metric)}
-				<path d={shape.d} data-edge-id={edge.id} data-edge-kind={edge.layer} data-edge-state={edge.state} data-rate={scaled.rate ?? 'unknown'} class="connection" class:physical={edge.layer === 'physical'} class:probe={edge.layer === 'probe'} class:diagnostic={edge.layer === 'trace' || edge.layer === 'route'} class:unknown={scaled.unknown && (edge.layer === 'flow' || edge.layer === 'physical')} class:error={edge.state === 'error' || edge.state === 'down'} class:selected={selection?.kind === 'edge' && selection.id === edge.id} class:membership={edge.membership} class:zero={scaled.zero}
+				<path d={path} data-edge-id={edge.id} data-edge-kind={edge.layer} data-edge-state={edge.state} data-rate={scaled.rate ?? 'unknown'} class="connection" class:physical={edge.layer === 'physical'} class:probe={edge.layer === 'probe'} class:diagnostic={edge.layer === 'trace' || edge.layer === 'route'} class:unknown={scaled.unknown && (edge.layer === 'flow' || edge.layer === 'physical')} class:error={edge.state === 'error' || edge.state === 'down'} class:selected={selection?.kind === 'edge' && selection.id === edge.id} class:membership={edge.membership} class:zero={scaled.zero}
 					stroke-width={edge.flow || edge.port ? scaled.width : 1.5} opacity={edge.flow || edge.port ? scaled.opacity : 0.7} marker-end={edge.membership || edge.link && !edge.port ? undefined : `url(#${componentId}-arrow)`} />
 			{/each}
 		</svg>
 		<!-- SVG hit targets are pointer-only; the native evidence list below is the keyboard equivalent. -->
 		<svg class="hits" width="100%" height="100%" aria-hidden="true">
-			{#each visibleEdges.filter(edge => !edge.membership) as edge (edge.id)}<path data-edge-hit={edge.id} d={curve(positions.get(edge.source)!, positions.get(edge.target)!, edge.lane).d} stroke="transparent" stroke-width="44" fill="none"><title>{edgeLabel(edge, graph, metric)}</title></path>{/each}
+			{#each visibleEdges.filter(edge => !edge.membership) as edge (edge.id)}<path data-edge-hit={edge.id} d={pathFor(edge, positions)} stroke="transparent" stroke-width="44" fill="none"><title>{edgeLabel(edge, graph, metric)}</title></path>{/each}
 		</svg>
 		{#each visibleNodes as node (node.id)}
 			{@const point = positions.get(node.id)!}
 			<div class="node" data-node-id={node.id} data-node-kind={node.kind} style:transform={`translate(${point.x}px, ${point.y}px)`} style:--node-scale={Math.min(1, viewport.k)}>
 				<Button variant={selection?.kind === 'node' && selection.id === node.id ? 'primary' : 'secondary'} ariaPressed={selection?.kind === 'node' && selection.id === node.id} ariaLabel={node.label} onclick={() => onselect({ kind: 'node', id: node.id })} class="node-button">
-					<span aria-hidden="true">{node.kind === 'host' ? '▣' : node.kind === 'switch' ? '▤' : node.kind === 'port' ? '○' : node.kind === 'gap' ? '*' : '◇'}</span>
+					{#if node.kind === 'port'}<PortJack />{:else}<span aria-hidden="true">{node.kind === 'host' ? '▣' : node.kind === 'switch' ? '▤' : node.kind === 'gap' ? '*' : '◇'}</span>{/if}
 				</Button>
 				{#if labeled.has(node.id)}<span class="node-name" title={node.label}>{node.label}</span><span class="node-state">{t(`workspace.kind.${node.kind}`)} · {node.kind === 'peer' ? t(node.state === 'up' ? 'probe.up' : node.state === 'down' ? 'probe.down' : 'probe.unknown') : stateLabel(node.state)}</span>{/if}
 			</div>

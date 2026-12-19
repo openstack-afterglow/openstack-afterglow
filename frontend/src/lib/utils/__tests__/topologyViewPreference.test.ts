@@ -15,13 +15,13 @@ describe('topologyViewPreference', () => {
 		expect(readTopologyView()).toBe('canvas');
 	});
 
-	it('defaults the user route to grid without changing the admin route', () => {
-		expect(readTopologyView('grid')).toBe('grid');
+	it('defaults both routes to canvas and restores grid only for the user route', () => {
+		expect(readTopologyView('canvas', true)).toBe('canvas');
 		writeTopologyView('grid');
-		expect(readTopologyView('grid')).toBe('grid');
+		expect(readTopologyView('canvas', true)).toBe('grid');
 		expect(readTopologyView()).toBe('canvas');
 		writeTopologyView('lane');
-		expect(readTopologyView('grid')).toBe('lane');
+		expect(readTopologyView('canvas', true)).toBe('lane');
 	});
 
 	it('알 수 없는 값은 기본값으로 대체한다', () => {

@@ -1,0 +1,18 @@
+{
+	"ports": "Switch ports",
+	"nic": "NICs",
+	"instance": "Instance",
+	"router": "Router",
+	"dhcp": "DHCP",
+	"external": "External gateway",
+	"loadBalancer": "Load balancer",
+	"other": "Other",
+	"up": "Up",
+	"down": "Down",
+	"unknown": "Unknown",
+	"empty": "No visible ports.",
+	"unavailable": "Ports could not be loaded.",
+	"connections": "Port connections",
+	"logical": "Logical attachment, not physical wiring",
+	"segments": "Subnets and provider segment"
+}

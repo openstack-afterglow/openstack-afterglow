@@ -1,0 +1,18 @@
+{
+	"ports": "Milango ya swichi",
+	"nic": "Kadi za mtandao",
+	"instance": "Mashine pepe",
+	"router": "Kipanga njia",
+	"dhcp": "DHCP",
+	"external": "Lango la nje",
+	"loadBalancer": "Kisawazisha mzigo",
+	"other": "Nyingine",
+	"up": "Inafanya kazi",
+	"down": "Haifanyi kazi",
+	"unknown": "Haijulikani",
+	"empty": "Hakuna milango inayoonekana.",
+	"unavailable": "Milango haikupakiwa.",
+	"connections": "Miunganisho ya milango",
+	"logical": "Muunganisho wa kimantiki, si kebo halisi",
+	"segments": "Mitandao midogo na sehemu ya mtoa huduma"
+}

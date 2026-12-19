@@ -1,0 +1,18 @@
+{
+	"ports": "交换机端口",
+	"nic": "网卡",
+	"instance": "实例",
+	"router": "路由器",
+	"dhcp": "DHCP",
+	"external": "外部网关",
+	"loadBalancer": "负载均衡器",
+	"other": "其他",
+	"up": "已连接",
+	"down": "断开",
+	"unknown": "未知",
+	"empty": "没有可见端口。",
+	"unavailable": "无法加载端口。",
+	"connections": "端口连接",
+	"logical": "逻辑连接，非物理布线",
+	"segments": "子网和提供商网段"
+}

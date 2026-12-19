@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PortGrid from '$lib/components/ports/PortGrid.svelte';
+	import { portState } from '$lib/components/ports/ports';
 	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
@@ -109,6 +111,10 @@
 	{#if device}
 		<dl class="metadata"><div><dt>{t('system')}</dt><dd>{device.name}</dd></div><div><dt>{t('chassis')}</dt><dd>{device.chassis_id}</dd></div><div><dt>{t('workspace.fabric')}</dt><dd>{t(`workspace.fabricState.${snapshot.fabric.state}`)}</dd></div></dl>
 		<p class="text-xs text-ink-2">{t('workspace.physicalNotice')} {t('workspace.snmpNotice')}</p>
+		<PortGrid label={t('port')} ports={devicePorts.filter(item => item.physical === true).map(item => ({
+			id: item.id, label: item.name, kind: 'other', state: ctrl.verified && item.state === 'fresh' ? portState(item.operstate) : 'unknown',
+			peer: snapshot.fabric.links.flatMap(link => link.source_port_id === item.id ? [link.target.port] : link.target_port_id === item.id ? [link.source.port] : []).join(' · '),
+		}))} />
 		{#if port && !devicePorts.length}<Alert tone="info">{t('workspace.portUnknown')}</Alert>{/if}
 	{/if}
 	{#if port}{@render portMetrics(port)}{/if}
@@ -129,6 +135,12 @@
 			<div class="flex flex-wrap items-center gap-2"><h3 class="font-semibold font-mono break-all">{host.name}</h3><Pill tone={ctrl.verified && host.observation_state === 'fresh' ? 'success' : 'neutral'}>{t(`state.${ctrl.verified ? host.observation_state : 'stale'}`)}</Pill><span class="text-xs">{t(`role.${host.role}`)}</span></div>
 			<dl class="metadata"><div><dt>{t('ip')}</dt><dd>{host.address ?? t('unknown')}</dd></div><div><dt>{t('reachability')}</dt><dd>{t(`state.${ctrl.verified ? host.reachability.status : 'unknown'}`)}</dd></div><div><dt>{t('heartbeat')}</dt><dd>{t(`state.${ctrl.verified ? host.heartbeat.status : 'unknown'}`)}</dd></div><div><dt>{t('captured')}</dt><dd>{timestamp(host.observation?.captured_at ?? null)}</dd></div><div><dt>{t('source.flows')}</dt><dd>{t(`state.${host.observation?.sources.flows ?? 'unmeasured'}`)}</dd></div></dl>
 			{#if host.observation && ((host.observation.interfaces_omitted ?? 0) > 0 || (host.observation.evidence_omitted ?? 0) > 0)}<Alert tone="warning">{t('omittedNotice', { interfaces: (host.observation.interfaces_omitted ?? 0).toLocaleString(intlLocale()), evidence: (host.observation.evidence_omitted ?? 0).toLocaleString(intlLocale()) })}</Alert>{/if}
+			{#if host.observation?.interfaces.some(item => item.physical === true)}
+				<PortGrid label={t('nic')} ports={host.observation.interfaces.filter(item => item.physical === true).map(item => ({
+					id: item.name, label: item.name, kind: 'other', detail: [item.mac, ...item.addresses].filter(Boolean).join(' · '),
+					state: ctrl.verified && host.observation_state === 'fresh' ? portState(item.operstate) : 'unknown',
+				}))} />
+			{/if}
 			{#if host.observation?.interfaces.length}<Field label={t('nic')} for="infra-nic"><SelectInput id="infra-nic" bind:value={ctrl.selectedNic}>{#each host.observation.interfaces as nic (nic.name)}<option value={nic.name}>{nic.name}</option>{/each}</SelectInput></Field><NicDetails {host} name={ctrl.selectedNic} verified={ctrl.verified} />{:else}<p class="text-sm text-ink-2">{t('noNics')}</p>{/if}
 			<details><summary>{t('peers')} · {probes.length.toLocaleString(intlLocale())}</summary><p class="text-xs text-ink-2">{t('probeNotice')}</p>
 				{#each probes as probe}<div class="probe-record"><strong>{probe.sourceName} → {probe.targetName}</strong><p class="font-mono">{probe.address}:{probe.port} · {t(`probe.${probe.status}`)}</p><p>{timestamp(probe.checked_at)} · {probe.latency_ms === null ? t('unknown') : t('rttValue', { value: probe.latency_ms.toLocaleString(intlLocale(), { maximumFractionDigits: 2 }) })}</p>{#if probe.error}<p>{t(`probeError.${probe.error}`)}</p>{/if}</div>{:else}<p>{t('probeEmpty')}</p>{/each}

@@ -7,7 +7,9 @@
 	import { api, ApiError } from '$lib/api/client';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
-	import GlobalTopology from '$lib/components/GlobalTopology.svelte';
+	import TopologyCanvas from '$lib/components/topology/canvas/TopologyCanvas.svelte';
+	import { goto } from '$app/navigation';
+	import { t as portT } from '$lib/i18n/ns/port-panel';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import type { TopologyData } from '$lib/types/topology';
@@ -83,45 +85,11 @@
 		{@const _visibleNets = data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId)}
 		{@const _projectRouters = data.routers.filter(r => r.project_id === $auth.projectId)}
 		{@const _projectFips = data.floating_ips.filter(f => !f.project_id || f.project_id === $auth.projectId)}
-		<div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
-			<GlobalTopology {data} projectId={$auth.projectId} />
-		</div>
-
-		<!-- 범례 -->
-		<div class="flex flex-wrap gap-5 text-xs text-ink-2 px-1">
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-2 h-4 rounded" style="background:#ea580c"></span>
-				{t('network.external')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-2 h-4 rounded" style="background:#0d9488"></span>
-				{t('network.shared')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-2 h-4 rounded" style="background:#3b82f6"></span>
-				{t('network.internal')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-3 h-3 rounded-full" style="background:#1c1400;border:1px solid #f59e0b"></span>
-				{t('legacy.externalRouter')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-3 h-3 rounded-full" style="background:#0f172a;border:1px solid #64748b"></span>
-				{t('legacy.internalRouter')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-3 h-3 rounded" style="background:#052e16;border:1px solid #22c55e"></span>
-				{t('legacy.activeInstance')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-3 h-3 rounded" style="background:#450a0a;border:1px solid #ef4444"></span>
-				{t('legacy.stoppedInstance')}
-			</span>
-			<span class="flex items-center gap-1.5">
-				<span class="inline-block w-3 h-3 rounded" style="background:#1c1917;border:1px solid #78716c"></span>
-				{t('legacy.otherInstance')}
-			</span>
-		</div>
+		<p class="mb-2 text-sm text-ink-2">{portT('logical')}</p>
+		<TopologyCanvas {data} projectId={$auth.projectId}
+			onSelectInstance={id => { void goto(`/dashboard/compute/instances/${encodeURIComponent(id)}`); }}
+			onSelectRouter={id => { void goto(`/dashboard/network/routers/${encodeURIComponent(id)}`); }}
+			onSelectNetwork={id => { void goto(`/dashboard/network/networks/${encodeURIComponent(id)}`); }} />
 
 		<!-- 요약 (현재 프로젝트 기준) -->
 		<div class="mt-4 flex gap-6 text-xs text-ink-2 px-1">

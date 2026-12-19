@@ -23,7 +23,7 @@ import { mockAdminAnnouncements } from '$lib/mockup/adminAnnouncements';
 import { mockIdentityAdmin } from '$lib/mockup/identityAdmin';
 import { mockAdminResources } from '$lib/mockup/adminResources';
 import { mockAdminFloatingIps } from '$lib/mockup/adminFloatingIps';
-import { mockAdminPorts } from '$lib/mockup/adminPorts';
+import { derivedPorts, mockAdminPorts } from '$lib/mockup/adminPorts';
 import { mockAdminUsers } from '$lib/mockup/adminUsers';
 import { mockAdminSystemAdmins } from '$lib/mockup/adminSystemAdmins';
 import { mockAdminGroups } from '$lib/mockup/adminGroups';
@@ -1467,6 +1467,10 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 
 	if (method === 'GET' && pathname === '/api/v1/networks') return state.topology.networks.map((net) => ({ id: net.id, name: net.name, status: net.status, subnets: net.subnet_details.map((subnet) => subnet.id), cidrs: net.subnet_details.map((subnet) => subnet.cidr), is_external: net.is_external, is_shared: net.is_shared, project_id: net.project_id }));
 	if (method === 'GET' && pathname === '/api/v1/networks/floating-ips') return state.topology.floating_ips;
+	if (method === 'GET' && pathname === '/api/v1/networks/ports') {
+		const id = params.get('network_id');
+		return [...derivedPorts(), ...state.adminPorts].filter(port => port.project_id === (requestProjectId ?? state.selectedProjectId) && (!id || port.network_id === id));
+	}
 	if (method === 'GET' && pathname === '/api/v1/networks/topology') {
 		return {
 			...state.topology,

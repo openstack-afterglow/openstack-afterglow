@@ -11,12 +11,13 @@ export function isTopologyView(v: unknown): v is TopologyView {
 
 /** SSR 과 저장소 접근 예외에서도 안전하게 기본값을 돌려준다. */
 export function readTopologyView(): TopologyView;
-export function readTopologyView(defaultView: 'grid'): UserTopologyView;
-export function readTopologyView(defaultView: UserTopologyView = DEFAULT_TOPOLOGY_VIEW): UserTopologyView {
+export function readTopologyView(defaultView: 'grid', allowGrid?: true): UserTopologyView;
+export function readTopologyView(defaultView: 'canvas', allowGrid: true): UserTopologyView;
+export function readTopologyView(defaultView: UserTopologyView = DEFAULT_TOPOLOGY_VIEW, allowGrid = defaultView === 'grid'): UserTopologyView {
 	try {
 		if (typeof localStorage === 'undefined') return defaultView;
 		const v = localStorage.getItem(TOPOLOGY_VIEW_STORAGE_KEY);
-		return isTopologyView(v) ? v : defaultView;
+		return isTopologyView(v) || (allowGrid && v === 'grid') ? v : defaultView;
 	} catch {
 		return defaultView;
 	}

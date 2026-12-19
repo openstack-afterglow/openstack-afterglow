@@ -1,0 +1,18 @@
+{
+	"ports": "スイッチポート",
+	"nic": "NIC",
+	"instance": "インスタンス",
+	"router": "ルーター",
+	"dhcp": "DHCP",
+	"external": "外部ゲートウェイ",
+	"loadBalancer": "ロードバランサー",
+	"other": "その他",
+	"up": "稼働中",
+	"down": "停止",
+	"unknown": "不明",
+	"empty": "表示できるポートはありません。",
+	"unavailable": "ポートを読み込めませんでした。",
+	"connections": "ポート接続",
+	"logical": "物理配線ではなく論理接続",
+	"segments": "サブネットとプロバイダーセグメント"
+}

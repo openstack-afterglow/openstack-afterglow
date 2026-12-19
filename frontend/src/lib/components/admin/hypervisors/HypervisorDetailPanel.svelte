@@ -388,6 +388,18 @@
 			<!-- VM 목록 -->
 				<div class="bg-surface-base border border-line rounded-xl p-4">
 					<h3 class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('hypervisors.detail.vmList', { count: detail.servers.length })}</h3>
+					{#if detail.servers.length}
+						<ul class="mb-3 flex max-h-36 flex-wrap gap-2 overflow-auto rounded-md bg-surface-sunken p-2">
+							{#each detail.servers as vm (vm.id)}
+								<li class="max-w-full">
+									<button class="flex min-h-11 max-w-full flex-wrap items-center gap-2 rounded-md border border-line bg-surface-raised px-2 text-left disabled:text-ink-3"
+										disabled={!vm.project_id} onclick={() => onOpenDetail(vm.id, vm.project_id)}>
+										<span class="break-all font-medium">{vm.name || vm.id}</span><span class="font-mono text-xs">{vm.id.slice(0, 8)}</span><StatusChip status={vm.status} />
+									</button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
 					<TableViewControls view={serverView} />
 					{#if serverView.rows.length === 0}<p class="py-3 text-xs text-ink-2">{detail.servers.length ? tc('table.noMatches') : t('hypervisors.removal.serversEmpty')}</p>{/if}
 					<ResponsiveTable>

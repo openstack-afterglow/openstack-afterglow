@@ -2140,6 +2140,7 @@ async def list_all_ports(
     marker: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
     domain_id: str | None = Query(None, min_length=1),
+    network_id: str | None = None,
     scope: AdminResourceScope = Depends(admin_resource_scope),
 ):
     """전체 프로젝트의 포트 목록 (페이지네이션)."""
@@ -2153,8 +2154,12 @@ async def list_all_ports(
                 kwargs["marker"] = marker
             if project_id:
                 kwargs["project_id"] = project_id
+            if network_id:
+                kwargs["network_id"] = network_id
             items = []
             for p in conn.network.ports(**kwargs):
+                if network_id and p.network_id != network_id:
+                    continue
                 if domain_id and not scope.includes(p):
                     continue
                 items.append(

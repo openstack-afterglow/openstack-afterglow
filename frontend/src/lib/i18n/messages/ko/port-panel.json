@@ -1,0 +1,18 @@
+{
+	"ports": "스위치 포트",
+	"nic": "NIC",
+	"instance": "인스턴스",
+	"router": "라우터",
+	"dhcp": "DHCP",
+	"external": "외부 게이트웨이",
+	"loadBalancer": "로드 밸런서",
+	"other": "기타",
+	"up": "연결됨",
+	"down": "다운",
+	"unknown": "알 수 없음",
+	"empty": "표시할 수 있는 포트가 없습니다.",
+	"unavailable": "포트를 불러오지 못했습니다.",
+	"connections": "포트 연결",
+	"logical": "물리 배선이 아닌 논리 연결",
+	"segments": "서브넷 및 프로바이더 세그먼트"
+}

@@ -144,7 +144,7 @@ describe('TopologyCanvas', () => {
 		expect(cardOf('sw:net-app')!.classList.contains('is-dim')).toBe(true);
 	});
 
-	it('모든 실제 케이블은 직각 경로와 geometry의 양 끝 포트 점을 렌더링한다', () => {
+	it('모든 실제 케이블은 직각 경로와 geometry의 양 끝 포트 단자을 렌더링한다', () => {
 		renderCanvas();
 		const graph = buildGraph(makeFixture(), { projectId: P, showAll: false });
 		const layout = autoLayout(graph);
@@ -155,10 +155,10 @@ describe('TopologyCanvas', () => {
 			expect(path.getAttribute('d')).not.toMatch(/[CQAST]/i);
 			const points = geometry.geom.get(edge.key)!;
 			for (const [end, point] of [['from', points.a], ['to', points.b]] as const) {
-				const port = document.querySelector<SVGCircleElement>(`circle[data-edge-port="${edge.key}"][data-port-end="${end}"]`)!;
+				const port = document.querySelector<SVGRectElement>(`rect[data-edge-port="${edge.key}"][data-port-end="${end}"]`)!;
 				expect(port, `${edge.key}:${end}`).not.toBeNull();
-				expect(Number(port.getAttribute('cx'))).toBe(Math.round(point.x * 10) / 10);
-				expect(Number(port.getAttribute('cy'))).toBe(Math.round(point.y * 10) / 10);
+				expect(Number(port.getAttribute('x')) + Number(port.getAttribute('width')) / 2).toBeCloseTo(point.x, 1);
+				expect(Number(port.getAttribute('y')) + Number(port.getAttribute('height')) / 2).toBeCloseTo(point.y, 1);
 			}
 		}
 		expect(document.querySelectorAll('.port-dot')).toHaveLength(graph.edges.length * 2);

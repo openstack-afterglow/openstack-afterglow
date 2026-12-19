@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PortJack from '$lib/components/ports/PortJack.svelte';
 	import { t } from '$lib/i18n/ns/topology';
 	// 캔버스 노드 카드. 크기·위치는 layout pos 로만 결정하고, 텔레메트리는 문자열 prop 으로 받아 재배치 없이 갱신한다.
 	import Pill from '$lib/components/ui/Pill.svelte';
@@ -142,7 +143,7 @@
 			{:else if node.kind === 'vm'}
 				<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><ellipse cx="8" cy="5" rx="5" ry="2" /><path d="M3 5v6M13 5v6M3 11a5 2 0 0 0 10 0" /></svg>
 			{:else if node.kind === 'switch'}
-				<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="5" width="12" height="6" rx="1" /><path d="M5 8h1M8 8h1M11 8h1" /></svg>
+				<PortJack />
 			{:else if node.kind === 'router'}
 				<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6" /><path d="M8 4v8M4 8h8M5.5 5.5l5 5M10.5 5.5l-5 5" /></svg>
 			{:else}
@@ -177,6 +178,7 @@
 					style:--net={colorOfNet(graph, nic.netId)}
 					title="{nic.label} · {graph.netById.get(nic.netId)?.name ?? ''} · {nic.ip}{nic.mac ? ' · ' + nic.mac : ''}"
 				>
+					<span class="node-jack"><PortJack kind="instance" /></span>
 					<span class="nic-port">{nic.label}</span>
 					<span class="nic-ip">{nic.ip}</span>
 					<span class="nic-bps mono">{nicRates?.get(nic.key) ?? '—'}</span>
@@ -305,13 +307,13 @@
 		white-space: nowrap;
 		min-width: 0;
 	}
-	.nic-row::before { content: ''; width: 6px; height: 6px; border-radius: 999px; background: var(--net); flex-shrink: 0; }
+	.node-jack { display: inline-flex; }
+	.node-jack :global(svg) { width: 14px; height: auto; }
 	.nic-row:hover { background: var(--color-surface-sunken); }
 	.nic-port { color: var(--net); font-weight: 500; min-width: 2.25rem; }
 	.nic-ip { color: var(--color-ink-0); }
 	.nic-bps { margin-left: auto; color: var(--color-ink-2); }
 	.nic-fip-row { padding-left: 1.25rem; color: var(--color-topology-external); }
-	.nic-fip-row::before { background: transparent; width: 0; }
 	.nic-fip-row .nic-ip { color: var(--color-topology-external); }
 	.parked-note { display: flex; align-items: center; height: 20px; padding: 0 0.5rem; font-size: 0.75rem; color: var(--color-ink-2); }
 	.node.is-link-source { border-color: var(--color-accent); box-shadow: 0 0 0 4px var(--accent-ring); }

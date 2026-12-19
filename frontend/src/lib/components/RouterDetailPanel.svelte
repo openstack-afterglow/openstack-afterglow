@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RouterPorts from '$lib/components/ports/RouterPorts.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { auth } from '$lib/stores/auth';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -55,6 +56,7 @@
 	{:else if s.router}
 		<RouterInfoSection {highlightDelete} />
 		<RouterGatewaySection />
+		<RouterPorts router={s.router} />
 		<RouterInterfacesSection />
 	{/if}
 </div>

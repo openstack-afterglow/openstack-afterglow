@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PortGrid from '$lib/components/ports/PortGrid.svelte';
+	import { portKind, portState } from '$lib/components/ports/ports';
+	import { t as portT } from '$lib/i18n/ns/port-panel';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as scopeT } from '$lib/i18n/ns/domain-admin';
 	let inventoryError = $state('');
@@ -27,6 +30,7 @@
 	import { t } from '$lib/i18n/ns/admin-network';
 
 	let ports = $state<PortInfo[]>([]);
+	let portPanelOpen = $state(false);
 	let loading = $state(true);
 	let hasInventory = $state(false);
 	let pageSize = $state(20);
@@ -201,6 +205,15 @@
 		<LoadingState variant="surface" label={t('portsPage.loading')} />
 	{/if}
 	{#key JSON.stringify([$auth.userId, $auth.projectId, Boolean($auth.token)])}
+		{#if ports.length}
+			<details bind:open={portPanelOpen} class="mb-4 rounded-lg border border-line bg-surface-base px-3">
+				<summary class="cursor-pointer py-3 font-medium">{portT('ports')}</summary>
+				{#if portPanelOpen}<div class="pb-3"><PortGrid ports={ports.map((port, index) => ({ id: port.id, label: port.name || String(index + 1),
+					kind: portKind(port.device_owner), state: portState(port.status), status: port.status,
+					detail: [port.mac_address, ...(port.fixed_ips ?? []).map(ip => ip.ip_address)].filter(Boolean).join(' · '),
+				}))} /></div>{/if}
+			</details>
+		{/if}
 		<PortsTable
 			{ports}
 			{markerStack}

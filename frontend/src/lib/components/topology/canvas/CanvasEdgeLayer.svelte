@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { CanvasEdgeKind } from './types';
+	import type { CanvasEdgeKind, Side } from './types';
 
 	export interface EdgeRenderItem {
 		key: string;
@@ -16,7 +16,8 @@
 		/** trunk 의 호버·클릭용 투명 히트 경로와 툴팁 */
 		hitTitle: string | null;
 		/** Geometry-owned connection points, including every NIC and both switch faces. */
-		ports: readonly { x: number; y: number; end: 'from' | 'to' }[];
+		ports: readonly { x: number; y: number; end: 'from' | 'to'; side: Side; label?: string }[];
+		rate?: { x: number; y: number; label: string };
 		/**
 		 * 첫 도착 진입 cascade 단계. null 이면 진입 모션 없음.
 		 * 실선은 pathLength=1 로 그려지고(이때 width 는 월드 단위), 점선은 이미 대시가 있으므로 페이드한다.
@@ -43,6 +44,13 @@
 	const hitEdges = $derived(edges.filter((e) => e.hitTitle != null));
 	const ports = $derived(edges.filter((e) => e.ports.length > 0));
 </script>
+
+{#snippet label(text: string, x: number, y: number)}
+	<g transform={`translate(${x}, ${y})`} class="cable-label">
+		<rect x={-(text.length * 3.3 + 5)} y="-8" width={text.length * 6.6 + 10} height="16" rx="8" />
+		<text text-anchor="middle" dominant-baseline="central">{text}</text>
+	</g>
+{/snippet}
 
 {#snippet edgePath(e: EdgeRenderItem, kindClass: string)}
 	{@const drawing = e.enter !== null && !e.dash}
@@ -77,19 +85,24 @@
 	<g>
 		{#each ports as e (e.key)}
 			{#each e.ports as port (port.end)}
-				<circle
+				<rect
 					class="port-dot"
 					class:motion-fade={e.enter !== null}
 					data-edge-port={e.key}
 					data-port-end={port.end}
-					r="3.5"
-					cx={r1(port.x)}
-					cy={r1(port.y)}
+					rx="2" width="10" height="8"
+					x={r1(port.x - 5)}
+					y={r1(port.y - 4)}
 					style:--net={e.color}
 					style:opacity={e.opacity}
 					style:--motion-index={e.enter ?? undefined}
 				/>
+				{#if port.label}
+					{@const dx = port.label.length * 3.3 + 12}
+					{@render label(port.label, port.x + (port.side === 'LEFT' ? -dx : port.side === 'RIGHT' ? dx : 0), port.y + (port.side === 'TOP' ? -14 : port.side === 'BOTTOM' ? 14 : 0))}
+				{/if}
 			{/each}
+			{#if e.rate}{@render label(e.rate.label, e.rate.x, e.rate.y)}{/if}
 		{/each}
 	</g>
 	<g>
@@ -128,6 +141,8 @@
 		vector-effect: non-scaling-stroke;
 		cursor: pointer;
 	}
+	.cable-label rect { fill: var(--color-surface-raised); stroke: var(--color-line-2); }
+	.cable-label text { fill: var(--color-ink-0); font: 600 11px var(--font-mono); }
 	.port-dot { fill: var(--net); stroke: var(--color-surface-base); stroke-width: 1; }
 	:global(.topology-world[data-lod='compact']) .edge-fip:not(.is-forced) { opacity: 0 !important; }
 	:global(.topology-world[data-lod='noip']) .port-dot,

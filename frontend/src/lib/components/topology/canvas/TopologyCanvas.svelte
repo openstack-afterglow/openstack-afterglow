@@ -421,6 +421,13 @@
 			else if (q && !(q.nodes.has(e.from) || q.nodes.has(e.to))) op = 0.15;
 			if (hovered) { op = 1; w = base.width + 0.5; }
 			const net = graph.netById.get(e.netId);
+			const source = graph.nodes.get(e.from);
+			const portLabel = e.nic?.label
+				?? (source?.kind === 'router' ? source.ports.find(port => port.netId === e.netId)?.label : undefined)
+				?? (e.kind === 'lbvip' ? 'VIP' : undefined);
+			const labelsVisible = vp.k >= 0.85 && (incident || hovered || (!active && graph.edges.length <= 20));
+			const showJacks = e.kind === 'cable' || e.kind === 'trunk' || e.kind === 'lbvip';
+			const rate = labelsVisible && (e.kind === 'cable' || e.kind === 'lbvip') ? edgeRate(e, traffic, graph) : null;
 			out.push({
 				key: e.key,
 				kind: e.kind,
@@ -435,7 +442,9 @@
 				hitTitle: e.kind === 'trunk'
 					? t(isUplinkTrunk(e, graph) ? 'canvas.trunkUplink' : 'canvas.trunkConnected', { name: net?.name ?? '' })
 					: null,
-				ports: [{ ...g.a, end: 'from' }, { ...g.b, end: 'to' }],
+				ports: [{ ...g.a, end: 'from', side: g.sa, label: labelsVisible ? portLabel : undefined },
+					{ ...g.b, end: 'to', side: g.sb, label: labelsVisible && showJacks && (e.portId ?? e.lbId) ? (e.portId ?? e.lbId)?.slice(0, 8) : undefined }],
+				rate: rate ? { ...g.mid, label: fmtRateShort(rate) } : undefined,
 				// 위쪽 끝 노드가 들어오는 단계에서 함께 그려진다
 				enter: bands ? Math.min(bands.get(e.from) ?? 0, bands.get(e.to) ?? 0) : null,
 			});
@@ -543,7 +552,8 @@
 				seenUplinkRouters.add(e.from);
 			}
 			const g = geometry.geom.get(e.key);
-			if (!g) continue;
+			const rate = edgeRate(e, traffic, graph);
+			if (!g || !rate) continue;
 			const incident = Boolean(activeId) && (e.from === activeId || e.to === activeId);
 			out.push({
 				key: e.key,
@@ -551,7 +561,7 @@
 				netName: graph.netById.get(e.netId)?.name ?? '',
 				sx: g.mid.x * k + panX,
 				sy: g.mid.y * k + panY,
-				rateText: fmtRate(edgeRate(e, traffic, graph)),
+				rateText: fmtRate(rate),
 				dim: (Boolean(activeId) && !incident) || (Boolean(match) && !match!.nets.has(e.netId)),
 			});
 		}

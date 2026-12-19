@@ -1,0 +1,18 @@
+{
+	"ports": "Port suis",
+	"nic": "Kad rangkaian",
+	"instance": "Tika",
+	"router": "Penghala",
+	"dhcp": "DHCP",
+	"external": "Get laluan luar",
+	"loadBalancer": "Pengimbang beban",
+	"other": "Lain-lain",
+	"up": "Aktif",
+	"down": "Terputus",
+	"unknown": "Tidak diketahui",
+	"empty": "Tiada port kelihatan.",
+	"unavailable": "Port tidak dapat dimuatkan.",
+	"connections": "Sambungan port",
+	"logical": "Sambungan logik, bukan kabel fizikal",
+	"segments": "Subnet dan segmen pembekal"
+}
