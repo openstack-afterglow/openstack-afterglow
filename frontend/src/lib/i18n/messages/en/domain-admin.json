@@ -130,5 +130,12 @@
 	"managers.roster": "Domain managers",
 	"managers.add": "Add manager",
 	"managers.noOwner": "No owner is designated.",
-	"managers.none": "This domain has no managers."
+	"managers.none": "This domain has no managers.",
+	"tabs.overview": "Overview",
+	"tabs.managers": "Managers",
+	"tabs.observation": "Observations",
+	"tabs.compute": "Compute pool",
+	"tabs.vpn": "VPN ranges",
+	"tabs.budget": "Budget",
+	"managers.roleBusy": "Another role change is still running. Please try again shortly."
 }

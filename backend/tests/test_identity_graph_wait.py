@@ -105,7 +105,7 @@ async def test_fifo_and_failfast_writer_cannot_jump_live_queue(graph_env, monkey
     first_entered, second_entered, release_first = asyncio.Event(), asyncio.Event(), asyncio.Event()
     tasks = []
     try:
-        async with identity_roles._graph_lock(env.conn):
+        async with identity_roles._graph_lock(env.conn, wait=False):
             first = asyncio.create_task(_one_write(env, first_entered, release_first))
             tasks.append(first)
             first_poll = await env.gate.parked()
@@ -118,7 +118,7 @@ async def test_fifo_and_failfast_writer_cannot_jump_live_queue(graph_env, monkey
             assert queued[0][0] == first_owner
             assert queued[0][1] < queued[1][1]
         with pytest.raises(HTTPException) as error:
-            async with identity_roles._graph_lock(env.conn):
+            async with identity_roles._graph_lock(env.conn, wait=False):
                 pytest.fail("fail-fast writer jumped the foreground queue")
         assert error.value.status_code == 409
         assert await env.redis.get(env.key) is None
@@ -330,7 +330,7 @@ async def test_concurrent_queue_registration_fences_failfast_admission(graph_env
 
     monkeypatch.setattr(env.redis, "pipeline", pipeline)
     with pytest.raises(HTTPException) as error:
-        async with identity_roles._graph_lock(env.conn):
+        async with identity_roles._graph_lock(env.conn, wait=False):
             pytest.fail("writer admitted after the queue changed during WATCH")
     assert error.value.status_code == 409
     assert await env.redis.get(env.key) is None

@@ -130,5 +130,12 @@
 	"managers.roster": "ডোমেইন ম্যানেজার",
 	"managers.add": "ম্যানেজার যোগ করুন",
 	"managers.noOwner": "কোনো মালিক নির্ধারণ করা হয়নি।",
-	"managers.none": "এই ডোমেইনে কোনো ম্যানেজার নেই।"
+	"managers.none": "এই ডোমেইনে কোনো ম্যানেজার নেই।",
+	"tabs.overview": "সারাংশ",
+	"tabs.managers": "পরিচালক",
+	"tabs.observation": "পর্যবেক্ষণ",
+	"tabs.compute": "কম্পিউট পুল",
+	"tabs.vpn": "ভিপিএন পরিসর",
+	"tabs.budget": "বাজেট",
+	"managers.roleBusy": "অন্য একটি ভূমিকা পরিবর্তন চলছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
 }

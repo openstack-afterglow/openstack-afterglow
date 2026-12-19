@@ -28,6 +28,10 @@
   let window = $state<DomainWindow>('24h');
   let revision = $state(0);
   let snapshotScope = ''; 
+  // These legacy anchors only exist after the monitoring snapshot arrives.
+  function restoreAnchor(node: HTMLElement) {
+    if (location.hash === `#${node.id}`) node.scrollIntoView?.();
+  }
   const statusKeys = { ready: 'state.available', partial: 'state.partial', unavailable: 'state.unavailable', denied: 'state.denied', disabled: 'state.disabled', unlimited: 'state.unlimited' } as const;
   function stateLabel(state: ObservationState) { return t(statusKeys[state]); }
   function count(value: number | null | undefined) { return value == null ? t('state.unavailable') : value.toLocaleString(intlLocale()); }
@@ -140,7 +144,7 @@
     </Alert>
   {/if}
     <section class="mb-6" aria-labelledby="domain-observation-summary">
-      <h2 id="domain-observation-summary" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.summary')}</h2>
+      <h2 use:restoreAnchor id="domain-observation-summary" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.summary')}</h2>
       <ObservationTable model={observationView0} renderNoMatches={false}>
 {#snippet children(tableView)}
 <ResponsiveTable>
@@ -166,7 +170,7 @@
   {#if data}
     {@const monitoring = data}
     <section class="mb-6" aria-labelledby="domain-resource-observations">
-      <h2 id="domain-resource-observations" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.resources')}</h2>
+      <h2 use:restoreAnchor id="domain-resource-observations" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.resources')}</h2>
       <p class="text-sm text-ink-2 mb-3">{t('monitor.resourceHelp')}</p>
       <ObservationTable model={observationView1} renderNoMatches={false}>
 {#snippet children(tableView)}
@@ -198,7 +202,7 @@
 </ObservationTable>
     </section>
     <section class="mb-6" aria-labelledby="domain-request-observations">
-      <h2 id="domain-request-observations" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.requests')} · {stateLabel(data.requests.state)}</h2>
+      <h2 use:restoreAnchor id="domain-request-observations" class="text-sm font-semibold text-ink-0 mb-3">{t('monitor.requests')} · {stateLabel(data.requests.state)}</h2>
       <p class="text-sm text-ink-2 mb-3">{t('monitor.requestHelp')}</p>
         <ObservationTable model={observationView2} renderNoMatches={false}>
 {#snippet children(tableView)}

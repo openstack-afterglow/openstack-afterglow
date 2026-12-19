@@ -48,6 +48,7 @@ describe('quota domain and dependent project pickers', () => {
 		expect(screen.queryByRole('region', { name: tp('title') })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: gpuT('openDomain') }));
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/domains/d-b/compute-pool', 'token', 'admin-project', { cache: 'no-store' }));
+		expect(screen.getByRole('link', { name: tp('managePools') }).getAttribute('href')).toBe('/admin/domains/d-b?tab=compute');
 		expect(screen.getByRole('region', { name: tp('title') })).toBeTruthy();
 		expect(mocks.put).not.toHaveBeenCalled(); expect(mocks.post).not.toHaveBeenCalled();
 	});

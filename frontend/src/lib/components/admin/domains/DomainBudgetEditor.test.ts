@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { auth, authReady, projectSwitching, logoutInProgress } from '$lib/stores/auth';
 import type { DomainBudgets } from '$lib/api/workspaceIam';
 import { t } from '$lib/i18n/ns/workspace-iam';
-import { t as tp } from '$lib/i18n/ns/compute-pools';
+import { t as td } from '$lib/i18n/ns/domain-admin';
+import { page } from '$app/state';
+import { goto } from '$app/navigation';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError: class ApiError extends Error {} }));
 vi.mock('$app/state', () => ({ page: { params: { id: 'domain-a' }, url: new URL('http://localhost/admin/domains/domain-a') } }));
@@ -16,21 +18,36 @@ const ceilings = { instances: 3, cores: 8, ram: 16384 };
 const budgets: DomainBudgets = { domain_id: 'domain-a', revision: 1, ceilings, defaults: {}, enforcement_scope: 'afterglow_project_allocations', defaults_future_only: true, drift: false, allocations: {}, projects: [], operations: [], allocation_blocked: false, blocking_operation_id: null };
 beforeEach(() => { vi.resetAllMocks(); auth.set({ ...originalAuth, token: 'token', sessionId: 'session-a', userId: 'admin', projectId: 'admin-project', isSystemAdmin: true }); authReady.set(true); projectSwitching.set(false); logoutInProgress.set(false); mocks.get.mockResolvedValue(budgets); mocks.put.mockResolvedValue({ ...budgets, revision: 2 }); });
 afterEach(() => { cleanup(); auth.set(originalAuth); authReady.set(originalReady); projectSwitching.set(originalSwitching); logoutInProgress.set(originalLogout); });
-it.each(['active', 'paused', 'failed', 'pending'] as const)('saves native CPU/RAM ceilings on the domain route independently of %s pool lookup', async state => {
+function openRoute(query: string) {
+	Object.assign(page, { url: new URL(`http://localhost/admin/domains/domain-a?domain_id=domain-a${query}`) });
 	mocks.get.mockImplementation((path: string) => {
 		if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'domain-a', name: 'Domain A', enabled: true }] });
-		if (path.endsWith('/compute-pool')) return state === 'failed' ? Promise.reject(new Error('pool lookup failed')) : state === 'pending' ? new Promise(() => {}) : Promise.resolve({ domain_id: 'domain-a', state, enabled: state === 'active', revision: 3, limits: { CPU: 100, MEMORY_MB: 999999 }, project_limits: {}, usage: {}, available: {}, projects: [], policy_ready: true, control_scope: 'afterglow', gpu_profiles: [] });
 		if (path.endsWith('/quotas')) return Promise.resolve(budgets);
-		return Promise.reject(new Error('monitoring unavailable'));
+		return Promise.reject(new Error('unexpected request'));
 	});
 	render(DomainPage);
+}
+it('opens overview without panel requests and preserves domain context on tab navigation', async () => {
+	openRoute('');
+	const tab = await screen.findByRole('tab', { name: td('tabs.compute') });
+	expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(['/api/v1/admin/domains']);
+	await fireEvent.click(tab);
+	expect(goto).toHaveBeenCalledWith(new URL(`${page.url}&tab=compute`), { keepFocus: true, noScroll: true });
+});
+it('opens the observation panel for legacy section bookmarks without fetching other panels', async () => {
+	openRoute('#domain-resource-observations');
+	const tab = await screen.findByRole('tab', { name: td('tabs.observation'), selected: true });
+	expect(screen.getByRole('tabpanel').id).toBe(tab.getAttribute('aria-controls'));
+	expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(['/api/v1/admin/domains', '/api/v1/admin/domains/domain-a/monitoring?window=24h']);
+	await fireEvent.click(screen.getByRole('tab', { name: td('tabs.compute') }));
+	expect(goto).toHaveBeenCalledWith(new URL('http://localhost/admin/domains/domain-a?domain_id=domain-a&tab=compute'), { keepFocus: true, noScroll: true });
+});
+it('opens a budget deep link and saves native CPU/RAM ceilings without loading pool policy', async () => {
+	openRoute('&tab=budget');
 	const cores = await screen.findByLabelText(t('field.cores')) as HTMLInputElement;
 	expect(cores.value).toBe('8');
 	expect((screen.getByLabelText(t('field.ram')) as HTMLInputElement).value).toBe('16384');
-	expect(screen.getByRole('region', { name: tp('title') })).toBeTruthy();
-	await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/domains/domain-a/compute-pool', 'token', 'admin-project', { cache: 'no-store' }));
-	if (state === 'active' || state === 'paused') await screen.findByText(tp(`poolState.${state}`));
-	if (state === 'failed') await screen.findByText(tp('loadFailed'));
+	expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(['/api/v1/admin/domains', '/api/v1/admin/domains/domain-a/quotas']);
 	await fireEvent.input(cores, { target: { value: '12' } });
 	await fireEvent.input(screen.getByLabelText(t('field.ram')), { target: { value: '24576' } });
 	await fireEvent.click(screen.getByRole('button', { name: t('save') }));
