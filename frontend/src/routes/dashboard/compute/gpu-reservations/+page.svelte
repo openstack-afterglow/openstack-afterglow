@@ -560,7 +560,7 @@
 </svelte:head>
 
 <PageShell class="space-y-5 pb-24">
-	{#if mode !== 'resident'}
+	{#if settings && mode !== 'resident'}
 	<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
 		{#snippet actions()}
 			{#if $auth.token && $auth.projectId}
@@ -579,9 +579,11 @@
 
 
 	{#if !settings}
-		<section aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
-			{#if loading}<LoadingState variant="surface" label={tc('state.loading')} />{/if}
-		</section>
+		{#if loading}
+			<section aria-busy="true" class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
+				<LoadingState variant="surface" label={tc('state.loading')} />
+			</section>
+		{/if}
 	{:else if mode === 'resident'}
 		<GpuResidentTimeline
 			lanes={residents}
@@ -713,7 +715,7 @@
 		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
 	{/if}
 
-	{#if mode !== 'resident'}{@render reservationList()}{/if}
+	{#if settings && mode !== 'resident'}{@render reservationList()}{/if}
 </PageShell>
 
 {#snippet reservationList()}

@@ -856,7 +856,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 `/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
 
-**GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
+**GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
 
@@ -2545,9 +2545,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cf03b7f7215c4d16a865f10bff4fed063d074fc43532557501fceb1fa017a0e2",
-  "reviewed_at": "2026-12-18T20:42:47Z",
-  "summary": "1.55.9/1.55.10 export location rollout record"
+  "source_sha256": "ab02dd1f039335ffe715cbf07f33fce20b98ee1817b3f9ef4bfcac9b8e30d954",
+  "reviewed_at": "2026-12-19T00:25:11Z",
+  "summary": "GPU reservation page renders only a loading state until settings load, including on-demand header and schedule list."
 }
 ```
 <!-- architecture-review:end -->

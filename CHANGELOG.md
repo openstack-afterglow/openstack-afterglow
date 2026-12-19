@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.55.12] - 2026-12-19 (UTC)
+
+### Fixed
+
+- GPU 예약 화면이 설정 응답을 받기 전에 일반 예약 모드의 머리말·안내문과 "도메인 예약 일정" 목록을 잠깐 보여 주던 문제를 수정했습니다. 이제 응답이 올 때까지 로딩 표시만 보이고, 응답 후 실제 예약 방식(상주·일반)에 맞는 화면만 그립니다.
+
+### Fixed (English)
+
+- The GPU reservation page no longer flashes the on-demand header, introduction and domain reservation schedule before its settings response arrives. It shows only a loading state until settings load, then renders the view for the configured reservation mode.
+
 ## [1.55.11] - 2026-12-19 (UTC)
 
 ### Changed
