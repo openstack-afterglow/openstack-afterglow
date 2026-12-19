@@ -2547,9 +2547,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9fab26b505fbe7158e151a4f56c571c4d5f33c3de0bd5a61456a74c09aa1c624",
-  "reviewed_at": "2026-12-19T12:41:40Z",
-  "summary": "Reviewed Lumen-backed model lifecycle and reasoning, synthetic catalog and realtime transcription PCM readiness, capture and regression coverage."
+  "source_sha256": "701fecd433c523bf21270a33b456a97f0e59174979ba18b7ae5fbf06176b9de9",
+  "reviewed_at": "2026-12-19T13:19:46Z",
+  "summary": "1.55.13 Gemini Helium mockup pricing corrected to official $1.50/$7.50/$0.075; no architecture change"
 }
 ```
 <!-- architecture-review:end -->
