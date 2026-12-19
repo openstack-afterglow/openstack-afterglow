@@ -24,7 +24,7 @@
 	"actions.edit": "Chỉnh sửa",
 	"actions.save": "Lưu",
 	"actions.cancel": "Hủy",
-	"actions.inspect": "Giám sát",
+	"actions.inspect": "Chi tiết miền",
 	"inventory.title": "Miền",
 	"inventory.breadcrumb": "Quản trị / Danh tính",
 	"inventory.description": "Tạo miền Keystone và quản lý ranh giới cách ly người dùng/dự án. Các tài khoản hiện có sẽ không được di chuyển.",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "Tải thêm người dùng",
 	"systemGrant.grant": "Cấp quyền truy cập",
 	"monitor.lowerBound": "Ít nhất {value}",
-	"credentials.rollbackFailed": "Thông tin xác thực đã được tạo, nhưng không thể thu hồi để hoàn tác. Thông tin xác thực này có thể vẫn còn hiệu lực. Hãy xem lại danh sách và thu hồi nếu cần trước khi tạo thông tin xác thực khác."
+	"credentials.rollbackFailed": "Thông tin xác thực đã được tạo, nhưng không thể thu hồi để hoàn tác. Thông tin xác thực này có thể vẫn còn hiệu lực. Hãy xem lại danh sách và thu hồi nếu cần trước khi tạo thông tin xác thực khác.",
+	"managers.roster": "Người quản lý miền",
+	"managers.add": "Thêm người quản lý",
+	"managers.noOwner": "Chưa chỉ định chủ sở hữu.",
+	"managers.none": "Miền này không có người quản lý."
 }

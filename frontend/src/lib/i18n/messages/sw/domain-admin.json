@@ -24,7 +24,7 @@
 	"actions.edit": "Hariri",
 	"actions.save": "Hifadhi",
 	"actions.cancel": "Ghairi",
-	"actions.inspect": "Ufuatiliaji",
+	"actions.inspect": "Maelezo ya kikoa",
 	"inventory.title": "Vikoa",
 	"inventory.breadcrumb": "Usimamizi / Utambulisho",
 	"inventory.description": "Unda vikoa vya Keystone na usimamie mipaka inayotenganisha watumiaji na miradi. Akaunti zilizopo hazihamishwi.",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "Pakia watumiaji zaidi",
 	"systemGrant.grant": "Toa ufikiaji",
 	"monitor.lowerBound": "Angalau {value}",
-	"credentials.rollbackFailed": "Kitambulisho kimeundwa, lakini kubatilishwa kwake wakati wa kutengua mabadiliko kumeshindikana. Huenda bado kinatumika. Kagua orodha na ukiondoe ikihitajika kabla ya kuunda kitambulisho kingine."
+	"credentials.rollbackFailed": "Kitambulisho kimeundwa, lakini kubatilishwa kwake wakati wa kutengua mabadiliko kumeshindikana. Huenda bado kinatumika. Kagua orodha na ukiondoe ikihitajika kabla ya kuunda kitambulisho kingine.",
+	"managers.roster": "Wasimamizi wa kikoa",
+	"managers.add": "Ongeza msimamizi",
+	"managers.noOwner": "Hakuna mmiliki aliyeteuliwa.",
+	"managers.none": "Kikoa hiki hakina wasimamizi."
 }

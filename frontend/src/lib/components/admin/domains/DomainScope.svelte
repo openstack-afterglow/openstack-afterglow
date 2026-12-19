@@ -14,7 +14,7 @@
   import Button from '$lib/components/ui/Button.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import { t } from '$lib/i18n/ns/domain-admin';
-  let { children, initialDomainId = '', actions }: { children: Snippet<[string, string]>; initialDomainId?: string; actions?: Snippet } = $props();
+  let { children, initialDomainId = '', actions }: { children: Snippet<[string, string, AdminDomain]>; initialDomainId?: string; actions?: Snippet } = $props();
   const id = $props.id();
   let domains = $state<AdminDomain[]>([]);
   let loading = $state(true);
@@ -80,6 +80,6 @@
 </PageShell>
 {#if $authReady && !$projectSwitching && $auth.isSystemAdmin && selected && verifiedAuthority === authority}
   {#key `${authority}:${selected.id}`}
-    {@render children(selected.id, selected.name)}
+    {@render children(selected.id, selected.name, selected)}
   {/key}
 {/if}

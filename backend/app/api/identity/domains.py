@@ -290,7 +290,10 @@ async def revoke_domain_manager(
     conn=Depends(get_admin_os_conn),
     token_info=Depends(get_token_info),
 ):
-    await domain_projects.change_manager(domain_id, user_id, role_id, remove=True, actor=token_info)
+    async with domain_owner.locked(domain_id) as (_, owner_id):
+        if user_id == owner_id:
+            raise HTTPException(409, "domain_owner_transfer_required")
+        await domain_projects.change_manager(domain_id, user_id, role_id, remove=True, actor=token_info)
     await _audit(token_info, "domain.manager.revoke", domain_id, target_user_id=user_id, role_id=role_id)
 
 

@@ -870,13 +870,15 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `GET /api/v1/admin/domains/{domain_id}/members` | 없음 | 200 `{domain_id,items:[{id,name,email,enabled,domain_id}]}`; 활성 home/joined membership 후보 |
 | `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id,owner_user_id}`; `owner_user_id`는 현재 manager인 owner 또는 `null` |
 | `PUT /api/v1/admin/domains/{domain_id}/owner` | `{user_id}` (현재 domain manager) | 200 `{domain_id,owner_user_id}`; owner가 없는 도메인의 최초 지정과 복구용 |
-| `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id}`; 도메인 자체에 대한 직접 `manager` grant를 부여하고 Default reader를 보장. 남은 legacy Default `manager` grant는 먼저 도메인 grant로 이전 |
+| `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id,owner_user_id}`; 도메인 자체에 대한 직접 `manager` grant를 부여하고 Default reader를 보장. 남은 legacy Default `manager` grant는 먼저 도메인 grant로 이전 |
 | `DELETE /api/v1/admin/domains/{domain_id}/managers` | query `user_id`, `role_id` 필수 | 204 |
 | `GET /api/v1/admin/domains/{domain_id}/enrollment-operations` | 없음 | 200 `{items:[EnrollmentOperation]}`; interrupted/failed 등록·초대·관리자 사용자 생성 작업 |
 | `POST /api/v1/admin/domains/{domain_id}/enrollment-operations/{operation_id}/reconcile` | `{native_writes_settled:true}` (strict boolean) | 200 operation DTO; 원 native 요청 종료 확인 후 provenance/readback 기록 |
 | `DELETE /api/v1/admin/domains/{domain_id}/enrollment-operations/{operation_id}` | 없음 | 204; 검증된 해당 작업의 추가 효과만 보상하고 취소 |
 | `GET /api/v1/admin/domains/{domain_id}/vpn-reserved-ranges` | 없음 | 200 VpnReservedRanges |
 | `PUT /api/v1/admin/domains/{domain_id}/vpn-reserved-ranges` | `{vpn_reserved_cidrs,revision}` | 200 갱신된 VpnReservedRanges |
+
+관리자 도메인 상세에서는 현재 매니저 중 `owner_user_id`와 일치하는 사용자에게 소유자 배지를 표시합니다. 소유자가 없으면 기존 매니저를 첫 소유자로 지정할 수 있습니다. 직접 부여한 역할만 회수할 수 있고, 현재 소유자를 회수하면 `409 domain_owner_transfer_required`가 반환됩니다. 소유권 이전은 이전 소유자의 매니저 역할을 회수하지 않습니다.
 
 `GET /domains/{domain_id}/members`는 verified system admin용 membership 후보 directory이며 `Cache-Control: no-store, private`입니다. 공통 `domain_iam.directory_users`의 fresh native home/joined 목록에서 enabled 사용자만 반환하고 pagination/query 필터는 없습니다. 최상위 `domain_id`는 선택한 working domain, 각 item의 `domain_id`는 계정의 immutable native home입니다. `protected` 필드·credential metadata·blob·secret은 반환하지 않습니다. 이 목록은 project/group 역할·membership 후보를 위한 것이며 `/admin/users?domain_id=...`의 home-only profile 관리나 credential owner/project 검증을 확장하지 않습니다. 단순 후보 응답은 실제 mutation 인가를 대신하지 않습니다.
 

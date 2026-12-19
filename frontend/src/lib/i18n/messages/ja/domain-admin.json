@@ -24,7 +24,7 @@
 	"actions.edit": "編集",
 	"actions.save": "保存",
 	"actions.cancel": "キャンセル",
-	"actions.inspect": "監視",
+	"actions.inspect": "ドメインの詳細",
 	"inventory.title": "ドメイン",
 	"inventory.breadcrumb": "管理者 / Identity",
 	"inventory.description": "Keystone ドメインを作成し、ユーザー・プロジェクトの分離境界を管理します。既存アカウントは移動しません。",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "ユーザーをさらに読み込む",
 	"systemGrant.grant": "アクセス権を付与",
 	"monitor.lowerBound": "少なくとも {value}",
-	"credentials.rollbackFailed": "認証情報は作成されましたが、ロールバックによる失効に失敗しました。まだ有効な可能性があります。再作成する前に一覧を確認し、必要なら失効させてください。"
+	"credentials.rollbackFailed": "認証情報は作成されましたが、ロールバックによる失効に失敗しました。まだ有効な可能性があります。再作成する前に一覧を確認し、必要なら失効させてください。",
+	"managers.roster": "ドメインマネージャー",
+	"managers.add": "マネージャーを追加",
+	"managers.noOwner": "所有者が指定されていません。",
+	"managers.none": "このドメインにはマネージャーがいません。"
 }

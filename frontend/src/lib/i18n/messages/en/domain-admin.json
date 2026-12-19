@@ -24,7 +24,7 @@
 	"actions.edit": "Edit",
 	"actions.save": "Save",
 	"actions.cancel": "Cancel",
-	"actions.inspect": "Monitoring",
+	"actions.inspect": "Domain details",
 	"inventory.title": "Domains",
 	"inventory.breadcrumb": "Admin / Identity",
 	"inventory.description": "Create Keystone domains and manage user/project isolation boundaries. Existing accounts are not moved.",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "Load more users",
 	"systemGrant.grant": "Grant access",
 	"monitor.lowerBound": "At least {value}",
-	"credentials.rollbackFailed": "The credential was created, but rollback revocation failed. It may still be active. Review the list and revoke it if needed before creating another credential."
+	"credentials.rollbackFailed": "The credential was created, but rollback revocation failed. It may still be active. Review the list and revoke it if needed before creating another credential.",
+	"managers.roster": "Domain managers",
+	"managers.add": "Add manager",
+	"managers.noOwner": "No owner is designated.",
+	"managers.none": "This domain has no managers."
 }
