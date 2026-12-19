@@ -870,7 +870,7 @@ GitHub 공개키 SSH 접근을 선택한 VM 생성 전에 GitHub 사용자 존�
 
 `409`는 stale revision·진행 중/불명 상태·coordination 불가·손상 metadata, `422`는 입력/날짜/사유 위반입니다. Native 조회 실패는 빈 목록이나 `null`로 바꾸지 않으며, 목록의 `errors`도 확인해야 합니다. `502` 쓰기 결과는 적용 여부가 불명일 수 있어 새 조회와 필요 시 운영자 조정 없이 자동 재전송하지 않습니다.
 
-도메인 정책은 `GET`/`PUT /api/v1/instances/usage-extension-policy`, 요청 목록은 `GET /api/v1/instances/usage-extension-requests`, 결정은 `POST /api/v1/instances/usage-extension-requests/{id}/review`입니다. 정책 변경은 해당 도메인의 현재 manager, 검토는 해당 도메인 manager 또는 해당 프로젝트의 현재 admin/owner 권한을 검증합니다. 목록은 `limit`/`cursor`와 `next_cursor`를 사용합니다. 정책·요청 revision과 현재 native 일정을 다시 확인하며, `applying`/`uncertain` 결과는 성공으로 간주하거나 자동 재전송하지 않습니다. SQL 정책·요청 저장소 장애는 자동 승인으로 대체하지 않습니다.
+도메인 정책은 `GET`/`PUT /api/v1/instances/usage-extension-policy`, 요청 목록은 `GET /api/v1/instances/usage-extension-requests`, 결정은 `POST /api/v1/instances/usage-extension-requests/{id}/review`입니다. 정책 변경은 해당 도메인의 현재 manager, 검토는 해당 도메인 manager 또는 해당 프로젝트의 현재 admin/owner 권한을 검증합니다. 목록은 `limit`/`cursor`와 `next_cursor`를 사용합니다. 정책·요청 revision과 현재 native 일정을 다시 확인하며, `applying`/`uncertain` 결과는 성공으로 간주하거나 자동 재전송하지 않습니다. SQL 정책·요청 저장소 장애는 자동 승인으로 대체하지 않습니다. 승인 시 대상 인스턴스가 이미 삭제되었으면(Nova 404) 요청을 종료 상태 `instance_deleted`로 닫고 `410`을 반환합니다(거절은 그대로 가능). Afterglow에서 인스턴스를 삭제하면 해당 인스턴스의 `pending`/`deferred` 요청도 `instance_deleted`로 닫힙니다. `503`은 실제 SQL 저장소 장애에만 쓰입니다.
 
 ### 만료 동작과 데이터 경계
 

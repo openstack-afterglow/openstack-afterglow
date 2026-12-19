@@ -4,6 +4,8 @@ Native provider transport/authority is isolated; these are not production or
 cross-process deployment qualification.
 """
 
+import secrets
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
@@ -999,3 +1001,166 @@ async def test_delayed_rejection_cannot_overwrite_newer_native_intent(
         current = await session.get(Extension, row["id"])
         assert current.status == new_status
         assert current.revision == "e" * 32
+
+
+def _delete_native(mock_conn):
+    from openstack.exceptions import ResourceNotFound
+
+    def gone(_server_id):
+        raise ResourceNotFound()
+
+    mock_conn.compute.get_server = gone
+
+
+@pytest.mark.asyncio
+async def test_system_approval_of_deleted_instance_closes_request_with_410(
+    client, admin_client, mock_conn, usage_cloud, governance_store
+):
+    submitted = await client.post(
+        f"{BASE}/{INSTANCE}/usage-schedule/extend", json=extension(usage_cloud, beyond_month=True)
+    )
+    assert submitted.status_code == 202, submitted.text
+    row = submitted.json()["request"]
+    _delete_native(mock_conn)
+    path = f"{ADMIN_QUEUE}/{row['id']}/review"
+    response = await admin_client.post(path, json={"decision": "approve", "revision": row["revision"]})
+    assert response.status_code == 410, response.text
+    assert "no longer exists" in response.json()["detail"]
+    async with governance_store() as session:
+        closed = await session.get(Extension, row["id"])
+        assert closed.status == governance.INSTANCE_DELETED
+        assert closed.revision != row["revision"] and closed.reviewed_at is not None
+    mock_conn.compute.set_server_metadata.assert_not_called()
+    assert (await admin_client.get(ADMIN_QUEUE)).json()["items"] == []
+    listed = (await admin_client.get(ADMIN_QUEUE, params={"status": "all"})).json()["items"]
+    assert [(item["status"], item["can_review"]) for item in listed] == [("instance_deleted", False)]
+    # A closed request is terminal; retrying is a plain 409, never a native write.
+    retry = await admin_client.post(path, json={"decision": "approve", "revision": listed[0]["revision"]})
+    assert retry.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_domain_approval_of_deleted_instance_closes_request_with_410(
+    client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    await manual(governance_store)
+    row = await pending(client, usage_cloud)
+    monkeypatch.setattr(governance, "live_access", AsyncMock(return_value=access(review=True)))
+    _delete_native(mock_conn)
+    response = await review(client, row)
+    assert response.status_code == 410, response.text
+    async with governance_store() as session:
+        assert (await session.get(Extension, row["id"])).status == governance.INSTANCE_DELETED
+    mock_conn.compute.set_server_metadata.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_rejecting_request_of_deleted_instance_still_works(
+    client, admin_client, mock_conn, usage_cloud, governance_store
+):
+    submitted = await client.post(
+        f"{BASE}/{INSTANCE}/usage-schedule/extend", json=extension(usage_cloud, beyond_month=True)
+    )
+    row = submitted.json()["request"]
+    _delete_native(mock_conn)
+    response = await admin_client.post(
+        f"{ADMIN_QUEUE}/{row['id']}/review", json={"decision": "reject", "revision": row["revision"]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_session_scope_reports_only_database_failures_as_storage_unavailable(monkeypatch):
+    from openstack.exceptions import ResourceNotFound
+    from sqlalchemy.exc import OperationalError
+
+    from app import database
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    monkeypatch.setattr(database, "get_session_factory", lambda: session)
+    monkeypatch.setattr(database, "is_db_available", lambda: True)
+    with pytest.raises(ResourceNotFound):
+        async with governance.session_scope():
+            raise ResourceNotFound()
+    with pytest.raises(HTTPException) as caught:
+        async with governance.session_scope():
+            raise HTTPException(409, "changed")
+    assert caught.value.status_code == 409
+    with pytest.raises(HTTPException) as caught:
+        async with governance.session_scope():
+            raise OperationalError("COMMIT", {}, Exception("lost"))
+    assert caught.value.status_code == 503
+    assert "do not retry an uncertain write" in caught.value.detail
+
+
+async def _seed(factory, status, *, instance=INSTANCE):
+    async with factory() as session:
+        row = Extension(
+            id=secrets.token_hex(16),
+            cloud_id="c" * 64,
+            domain_id=DOMAIN,
+            project_id=PROJECT,
+            instance_id=instance,
+            instance_name="usage-vm",
+            requested_by="test-user-123",
+            requested_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(days=60),
+            reason="Long-running evaluation",
+            schedule_revision="a" * 32,
+            policy_revision="0" * 32,
+            revision=secrets.token_hex(16),
+            approval="system",
+            status=status,
+        )
+        session.add(row)
+        await session.commit()
+        return row.id
+
+
+@pytest.mark.asyncio
+async def test_instance_delete_closes_waiting_requests_only(mock_conn, governance_store):
+    ids = {status: await _seed(governance_store, status) for status in ("pending", "deferred", "applying", "uncertain")}
+    other = await _seed(governance_store, "pending", instance="other-instance")
+    assert await governance.close_deleted_instance_requests(mock_conn, PROJECT, INSTANCE) == 2
+    async with governance_store() as session:
+        states = {status: (await session.get(Extension, rid)).status for status, rid in ids.items()}
+        assert (await session.get(Extension, other)).status == "pending"
+    assert states == {
+        "pending": "instance_deleted",
+        "deferred": "instance_deleted",
+        "applying": "applying",
+        "uncertain": "uncertain",
+    }
+    assert await governance.close_deleted_instance_requests(mock_conn, PROJECT, INSTANCE) == 0
+
+
+@pytest.mark.asyncio
+async def test_instance_delete_request_cleanup_never_fails_the_delete(mock_conn, monkeypatch):
+    @asynccontextmanager
+    async def unavailable():
+        raise HTTPException(503, "Usage extension policy storage is unavailable")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(governance, "session_scope", unavailable)
+    assert await governance.close_deleted_instance_requests(mock_conn, PROJECT, INSTANCE) == 0
+
+
+@pytest.mark.asyncio
+async def test_successful_instance_delete_records_and_closes_requests(mock_conn, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.api.compute import instances
+
+    close = AsyncMock(return_value=1)
+    monkeypatch.setattr(instances.instance_usage_governance, "close_deleted_instance_requests", close)
+    monkeypatch.setattr(instances, "invalidate", AsyncMock())
+    monkeypatch.setattr(instances.cache_invalidation, "invalidate_mutation_count", AsyncMock())
+    monkeypatch.setattr(instances, "rec", AsyncMock())
+    await instances._record_instance_deletion(
+        mock_conn, {"user_id": "u"}, SimpleNamespace(name="usage-vm"), INSTANCE, PROJECT
+    )
+    close.assert_awaited_once_with(mock_conn, PROJECT, INSTANCE)

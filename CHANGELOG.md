@@ -7,6 +7,20 @@
 
 ## [Unreleased]
 
+## [1.55.17] - 2026-12-20 (UTC)
+
+### Fixed
+
+- 관리자 › 컴퓨트 › 사용 기간 승인에서 이미 삭제된 인스턴스의 연장 요청을 승인하면 "내부 서버 오류"(503 저장소 장애)가 나던 문제를 고쳤습니다. 이제 요청을 새 종료 상태 "인스턴스 삭제됨 — 요청 종료"로 닫고 410을 반환하며, 화면은 안내 후 목록을 다시 불러옵니다. 거절은 그대로 가능합니다. 도메인·프로젝트 검토 화면도 같습니다.
+- Afterglow에서 인스턴스를 삭제하면 그 인스턴스의 대기·예약 연장 요청을 함께 닫아 승인 대기열에 남지 않습니다.
+- 사용 기간 승인 저장소 오류 처리가 Nova 오류 등 데이터베이스가 아닌 오류를 "저장소 사용 불가" 503으로 바꾸지 않습니다. 실제 DB 오류는 계속 재시도 금지 503으로 보고합니다.
+
+### Fixed (English)
+
+- Approving a usage extension request (Admin › Compute › Usage approvals) for an instance that was already deleted returned "internal server error" (a misleading 503 storage failure). The request is now closed with the new terminal status "Instance deleted — request closed" and the API returns 410; the page explains this and reloads the list. Rejecting still works, and the domain/project review panel behaves the same.
+- Deleting an instance through Afterglow now closes its pending and deferred extension requests, so they no longer stay in the approval queue.
+- Usage extension storage handling no longer reports non-database errors (for example Nova errors) as a 503 "storage unavailable"; real database failures are still reported as a do-not-retry 503.
+
 ## [1.55.16] - 2026-12-20 (UTC)
 
 ### Fixed

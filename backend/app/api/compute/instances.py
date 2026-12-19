@@ -1904,6 +1904,7 @@ async def _bulk_delete_one(
 
 
 async def _record_instance_deletion(conn, token_info: dict, server, instance_id: str, pid: str) -> None:
+    await instance_usage_governance.close_deleted_instance_requests(conn, pid, instance_id)
     await invalidate(f"afterglow:nova:{pid}:instances")
     await invalidate(f"afterglow:nova:{pid}:servers")
     await invalidate(f"afterglow:nova:{pid}:instance:{instance_id}")

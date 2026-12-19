@@ -124,6 +124,7 @@
 			|| !requests?.some(row => row.id === request.id && row.revision === request.revision)) return;
 		busy = true; mutationError = ''; notice = '';
 		abort = new AbortController();
+		let reload = '';
 		try {
 			const result = await api.post<UsageExtensionRequest>(`${root}/usage-extension-requests/${encodeURIComponent(request.id)}/review`,
 				{ decision, revision: request.revision }, value.token, value.project,
@@ -135,8 +136,19 @@
 			requests = requests!.map(row => row.id === result.id ? result : row);
 			notice = ['approved', 'deferred', 'rejected'].includes(result.status) ? t('reviewSaved') : '';
 		} catch (cause) {
-			if (current(value)) { confirmed = false; mutationError = cause instanceof ApiError ? cause.message : t('operationFailed'); }
+			if (!current(value)) return;
+			confirmed = false;
+			// 409/410 mean the row changed server-side (410: instance deleted, request closed); reload it.
+			if (cause instanceof ApiError && (cause.status === 409 || cause.status === 410)) {
+				reload = t(cause.status === 410 ? 'requestInstanceDeleted' : 'admin.conflict');
+			} else mutationError = cause instanceof ApiError ? cause.message : t('operationFailed');
 		} finally { if (current(value)) busy = false; }
+		if (reload && current(value)) {
+			const reloading = refresh(); // bumps generation synchronously; keep the refreshed owner
+			const next = owner();
+			await reloading;
+			if (current(next)) mutationError = reload;
+		}
 	}
 	function date(value: string) {
 		return new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -200,7 +212,7 @@
 				<div class="min-w-0"><h3 class="break-words text-sm font-semibold text-ink-0">{request.instance_name || request.instance_id}</h3><p class="break-all text-xs text-ink-2">{request.instance_id}</p></div>
 				<div class="flex flex-wrap gap-2">
 					<Pill tone="neutral" class="max-w-full whitespace-normal">{t(request.approval === 'system' ? 'approvalSystem' : 'approvalDomain')}</Pill>
-					<Pill tone={request.status === 'approved' ? 'success' : ['uncertain', 'stale'].includes(request.status) ? 'danger' : 'neutral'} class="max-w-full whitespace-normal">{t(`request.${request.status}`)}</Pill>
+					<Pill tone={request.status === 'approved' ? 'success' : ['uncertain', 'stale'].includes(request.status) ? 'danger' : request.status === 'instance_deleted' ? 'warning' : 'neutral'} class="max-w-full whitespace-normal">{t(`request.${request.status}`)}</Pill>
 				</div>
 			</div>
 			<dl class="grid min-w-0 gap-3 text-sm md:grid-cols-2">

@@ -18,8 +18,9 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
+from openstack.exceptions import ResourceNotFound
 from sqlalchemy import and_, case, or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app import database
@@ -32,6 +33,8 @@ from app.services import instance_usage as usage
 DEFAULT_REVISION = "0" * 32
 WRITE_ROLES = {"admin", "manager", "member", "project_owner", "project_admin", "project_member"}
 REVIEW_ROLES = {"admin", "project_owner", "project_admin"}
+# Terminal status for requests whose native instance no longer exists (VARCHAR(16)).
+INSTANCE_DELETED = "instance_deleted"
 _logger = logging.getLogger(__name__)
 
 
@@ -43,9 +46,9 @@ async def session_scope():
     try:
         async with factory() as session:
             yield session
-    except HTTPException:
-        raise
-    except Exception as exc:
+    except SQLAlchemyError as exc:
+        # Only real database failures are storage failures. Native provider and
+        # HTTP errors raised by the body keep their own meaning and status.
         raise HTTPException(
             503, "Usage extension policy storage is unavailable; do not retry an uncertain write"
         ) from exc
@@ -742,7 +745,17 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
                     raise HTTPException(409, "Usage schedule is busy or coordination is unavailable")
                 if await unresolved(session, row.cloud_id, row.project_id, row.instance_id):
                     raise HTTPException(409, "An uncertain extension requires explicit operator reconciliation")
-                fresh = await usage.sdk_call(usage.safe_compute_proxy(target).get_server, row.instance_id)
+                try:
+                    fresh = await usage.sdk_call(usage.safe_compute_proxy(target).get_server, row.instance_id)
+                except ResourceNotFound:
+                    # The instance was deleted outside the approval flow; nothing
+                    # can be applied, so close the request instead of leaving it
+                    # actionable forever.
+                    row.status, row.revision = INSTANCE_DELETED, secrets.token_hex(16)
+                    row.reviewed_by, row.reviewed_at = token_info["user_id"], datetime.now(UTC)
+                    await graph.assert_owned()
+                    await _commit_request(session)
+                    raise HTTPException(410, "Instance no longer exists; the extension request was closed") from None
                 usage.require_server_scope(target, fresh, row.instance_id)
                 update = UsageScheduleUpdate(
                     expires_at=aware_timestamp(
@@ -803,3 +816,39 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
                 return request_dto(row)
         finally:
             await usage.sdk_call(target.close)
+
+
+async def close_deleted_instance_requests(conn, project_id, instance_id) -> int:
+    """Best-effort: close waiting extension intents after Afterglow deleted their instance.
+
+    Only ``pending`` and ``deferred`` rows are closed; ``applying``/``uncertain`` keep
+    their operator reconciliation fence. The mapped revision column fences a racing
+    review, which then fails with 409 instead of applying to a deleted instance.
+    Never raises: instance deletion has already succeeded.
+    """
+    try:
+        async with session_scope() as session:
+            cloud = await cloud_id(conn)
+            rows = (
+                await session.scalars(
+                    select(Extension).where(
+                        Extension.cloud_id == cloud,
+                        Extension.project_id == project_id,
+                        Extension.instance_id == instance_id,
+                        Extension.status.in_(["pending", "deferred"]),
+                    )
+                )
+            ).all()
+            if not rows:
+                return 0
+            closed_at = datetime.now(UTC)
+            for row in rows:
+                row.status, row.revision = INSTANCE_DELETED, secrets.token_hex(16)
+                row.reviewed_at = closed_at
+            await _commit_request(session)
+            return len(rows)
+    except Exception as exc:
+        _logger.warning(
+            "Closing usage extension requests of deleted instance %s failed (%s)", instance_id, type(exc).__name__
+        )
+        return 0

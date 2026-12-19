@@ -103,6 +103,7 @@
 	"request.stale": "Yêu cầu cũ — hãy gửi mới",
 	"request.uncertain": "Chưa rõ — cần quản trị viên đối soát",
 	"request.deferred": "Đã đặt lịch gia hạn — áp dụng khi khôi phục",
+	"request.instance_deleted": "Máy ảo đã bị xóa — yêu cầu đã đóng",
 	"loadMore": "Tải thêm yêu cầu",
 	"actionShelve": "Lưu trữ",
 	"actionDelete": "Xóa",
@@ -127,5 +128,6 @@
 	"admin.actions": "Thao tác",
 	"admin.confirmApprove": "Phê duyệt yêu cầu gia hạn sử dụng {instance} đến {expires}?",
 	"admin.confirmReject": "Từ chối yêu cầu gia hạn sử dụng {instance} đến {expires}?",
-	"admin.conflict": "Yêu cầu đã thay đổi hoặc hiện không thể xét duyệt. Đang tải lại danh sách."
+	"admin.conflict": "Yêu cầu đã thay đổi hoặc hiện không thể xét duyệt. Đang tải lại danh sách.",
+	"requestInstanceDeleted": "Máy ảo không còn tồn tại nên yêu cầu đã được đóng. Đang tải lại danh sách."
 }
