@@ -20,6 +20,7 @@
 	"catalog.version": "目录版本：{version}",
 	"catalog.verified": "核实日期：{date}",
 	"catalog.source": "官方来源",
+	"catalog.deprecated": "已弃用",
 	"catalog.description": "只读目录，包含官方公布的规格和价格。开发者核实来源后更新。兼容 API 不使用此目录。",
 	"family.native": "原生",
 	"family.compatible": "兼容 API",

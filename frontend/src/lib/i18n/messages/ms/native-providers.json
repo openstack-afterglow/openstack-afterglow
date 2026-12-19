@@ -20,6 +20,7 @@
 	"catalog.version": "Versi katalog: {version}",
 	"catalog.verified": "Disahkan: {date}",
 	"catalog.source": "Sumber rasmi",
+	"catalog.deprecated": "Ditamatkan sokongan",
 	"catalog.description": "Katalog baca sahaja bagi spesifikasi dan harga rasmi. Pembangun menyemak dan mengemas kini sumber. API serasi tidak menggunakan katalog ini.",
 	"family.native": "Natif",
 	"family.compatible": "API serasi",

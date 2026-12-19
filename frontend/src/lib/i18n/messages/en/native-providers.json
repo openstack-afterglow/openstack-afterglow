@@ -20,6 +20,7 @@
 	"catalog.version": "Catalog version: {version}",
 	"catalog.verified": "Verified: {date}",
 	"catalog.source": "Official source",
+	"catalog.deprecated": "Deprecated",
 	"catalog.description": "Read-only catalog of officially published specifications and prices. Developers verify and update sources. Compatible APIs never use this catalog.",
 	"family.native": "Native",
 	"family.compatible": "Compatible API",

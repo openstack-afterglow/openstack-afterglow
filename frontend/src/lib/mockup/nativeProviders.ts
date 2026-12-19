@@ -4,7 +4,7 @@ import { onMockupRevisionChange } from './state';
 import type { NativeCatalog, NativeCatalogEntry } from '$lib/api/nativeCatalog';
 
 /** Synthetic registry and Decisions fixtures. No provider or native IAM request runs. */
-const version = '2026-11-17';
+const version = '2026-12-18';
 const catalogEntry: NativeCatalogEntry = {
 	id: 'gpt-6-luna', aliases: [], kind: 'text', display_name: 'GPT-6 Luna', status: 'active',
 	context_window: 1048576, max_output_tokens: 65536,
@@ -45,7 +45,13 @@ const nativeCatalog: NativeCatalog = {
 			tutorialEntry('tutorial-claude-deprecated', 'Claude Deprecated · Synthetic', 'https://platform.claude.com/docs/en/about-claude/pricing', { status: 'deprecated' }),
 		] },
 		{ provider_type: 'gemini', display_name: 'Google Gemini', pricing_sources: ['https://ai.google.dev/gemini-api/docs/pricing'], models: [
-			tutorialEntry('gemini-3.1-pro-preview', 'Gemini Pro · Tutorial', 'https://ai.google.dev/gemini-api/docs/pricing', { status: 'preview', token_pricing: { input: '2', output: '12', cache_read: '0.20', long_context: { threshold_tokens: 200000, input: '4', output: '18', cache_read: '0.40' } } }),
+			tutorialEntry('gemini-helium', 'Gemini Helium · Tutorial', 'https://aistudio.google.com/docs/models/gemini-helium.md', {
+				input_modalities: ['text', 'image', 'audio', 'video', 'pdf'],
+				capabilities: { vision: true, tool_call: true, reasoning: true, reasoning_options: [{ type: 'effort', values: ['minimal', 'low', 'medium', 'high', 'xhigh'] }] },
+				token_pricing: { input: '1.50', output: '7.50', cache_read: '0.075' }
+			}),
+			tutorialEntry('gemini-4-carbon', 'Gemini Carbon · Tutorial', 'https://aistudio.google.com/docs/models/gemini-4-carbon.md', { token_pricing: null }),
+			tutorialEntry('gemini-4-argon', 'Gemini 4 Argon · Tutorial', 'https://aistudio.google.com/docs/models/gemini-4-argon.md', { status: 'deprecated', token_pricing: null }),
 			tutorialEntry('gemini-embedding-001', 'Gemini Embedding · Tutorial', 'https://ai.google.dev/gemini-api/docs/pricing', { kind: 'embedding', input_modalities: ['text'], max_output_tokens: null, token_pricing: { input: '0.15' }, embedding: { default_dimensions: 3072, supports_dimensions: true, min_dimensions: 128, max_dimensions: 3072, allowed_dimensions: null } }),
 			tutorialEntry('tutorial-gemini-image', 'Gemini Image · Synthetic', 'https://ai.google.dev/gemini-api/docs/pricing', { kind: 'image', token_pricing: null, media_pricing: { billing_basis: 'unit', image_per_unit: '0.03', reservation_usd: '0.10' } }),
 		] },

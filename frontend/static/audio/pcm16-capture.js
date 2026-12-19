@@ -3,7 +3,7 @@ class Pcm16Capture extends AudioWorkletProcessor {
 	constructor(options) {
 		super();
 		const targetRate = options.processorOptions.targetRate;
-		if (targetRate !== 16000 && targetRate !== 24000) throw new Error('Unsupported PCM sample rate');
+		if (targetRate !== 8000 && targetRate !== 16000 && targetRate !== 24000) throw new Error('Unsupported PCM sample rate');
 		this.ratio = sampleRate / targetRate;
 		this.phase = 0;
 		this.sum = 0;

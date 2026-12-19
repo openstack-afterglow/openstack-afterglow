@@ -20,6 +20,7 @@
 	"catalog.version": "Toleo la katalogi: {version}",
 	"catalog.verified": "Imethibitishwa: {date}",
 	"catalog.source": "Chanzo rasmi",
+	"catalog.deprecated": "Föråldrad",
 	"catalog.description": "Katalogi ya kusoma tu ya vipimo na bei rasmi. Wasanidi huthibitisha na kusasisha vyanzo. API zinazooana hazitumii katalogi hii.",
 	"family.native": "Asili",
 	"family.compatible": "API inayooana",

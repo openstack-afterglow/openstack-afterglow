@@ -20,6 +20,7 @@
 	"catalog.version": "Phiên bản danh mục: {version}",
 	"catalog.verified": "Đã xác minh: {date}",
 	"catalog.source": "Nguồn chính thức",
+	"catalog.deprecated": "Đã ngừng khuyến nghị",
 	"catalog.description": "Danh mục chỉ đọc chứa thông số và giá công bố chính thức. Nhà phát triển xác minh và cập nhật nguồn. API tương thích không dùng danh mục này.",
 	"family.native": "Gốc",
 	"family.compatible": "API tương thích",

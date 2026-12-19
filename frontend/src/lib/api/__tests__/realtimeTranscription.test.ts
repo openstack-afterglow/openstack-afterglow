@@ -7,10 +7,13 @@ const model: RealtimeModel = { id: 17, provider_id: 2, provider_type: 'openai', 
 const caps: RealtimeCapabilities = { model_id: 17, model_kind: 'realtime', realtime_kind: 'transcription', model_capabilities: model.capabilities, available_voices: [], default_voice: null, input_sample_rate_hz: 24000, output_sample_rate_hz: 0, max_duration_seconds: 300 };
 
 describe('native realtime transcription contract', () => {
+	it.each([8000, 16000])('accepts an advertised %i Hz input-only Gemini transcription route', (input_sample_rate_hz) => {
+		expect(realtimeReadiness({ ...model, provider_type: 'gemini', model_name: 'gemini-transcribe-live-1' }, { ...caps, input_sample_rate_hz })).toBeNull();
+	});
 	it('requires priced native input but no voice, output gate or output PCM rate', () => expect(realtimeReadiness(model, caps)).toBeNull());
 	it('does not infer transcription from a model name without native capability metadata', () => expect(realtimeReadiness(model, { ...caps, realtime_kind: undefined })).not.toBeNull());
 	it.each([
-		{ ...caps, realtime_kind: 'live' }, { ...caps, input_sample_rate_hz: 16000 },
+		{ ...caps, realtime_kind: 'live' }, { ...caps, input_sample_rate_hz: 48000 },
 		{ ...caps, output_sample_rate_hz: 24000 }, { ...caps, max_duration_seconds: 0 },
 		{ ...caps, model_capabilities: { feature_gates: { audio_input: { ...input, pricing_available: false } } } },
 	])('rejects unsupported/malformed/unpriced transcription metadata %#', (value) => expect(realtimeReadiness(model, value)).not.toBeNull());

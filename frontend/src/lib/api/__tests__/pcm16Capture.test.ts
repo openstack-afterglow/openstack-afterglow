@@ -8,15 +8,15 @@ interface CaptureProcessor {
 }
 
 describe('PCM capture turn boundary', () => {
-	it('flushes the remaining PCM before its acknowledgment and never replays it', () => {
+	it.each([8000, 16000, 24000])('flushes %i Hz PCM before its acknowledgment and never replays it', (targetRate) => {
 		const sent: unknown[] = [];
 		let Processor: new(options: { processorOptions: { targetRate: number } }) => CaptureProcessor;
 		class Base { port = { postMessage: (message: unknown) => sent.push(message), onmessage: null }; }
 		runInNewContext(readFileSync('static/audio/pcm16-capture.js', 'utf8'), {
-			AudioWorkletProcessor: Base, sampleRate: 24000,
+			AudioWorkletProcessor: Base, sampleRate: targetRate,
 			registerProcessor: (_name: string, value: typeof Processor) => { Processor = value; }
 		});
-		const processor = new Processor!({ processorOptions: { targetRate: 24000 } });
+		const processor = new Processor!({ processorOptions: { targetRate } });
 		processor.process([[new Float32Array([0.5, -0.5])]]);
 		expect(sent).toEqual([]);
 		processor.port.onmessage({ data: { type: 'flush', id: 1 } });

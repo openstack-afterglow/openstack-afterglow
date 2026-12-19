@@ -20,6 +20,7 @@
 	"catalog.version": "ক্যাটালগ সংস্করণ: {version}",
 	"catalog.verified": "যাচাই: {date}",
 	"catalog.source": "আনুষ্ঠানিক উৎস",
+	"catalog.deprecated": "অবচিত",
 	"catalog.description": "আনুষ্ঠানিকভাবে প্রকাশিত বিবরণ ও মূল্যের শুধু-পঠন ক্যাটালগ। ডেভেলপাররা উৎস যাচাই করে হালনাগাদ করেন। সামঞ্জস্যপূর্ণ API এটি ব্যবহার করে না।",
 	"family.native": "নেটিভ",
 	"family.compatible": "সামঞ্জস্যপূর্ণ API",

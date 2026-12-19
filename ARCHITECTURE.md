@@ -1854,6 +1854,8 @@ The selected Waygate server has a read-only `IsoGridView` next to the existing l
 
 ### 신규 provider 모델 onboarding
 
+등록 목록·discovery·등록 검토의 지원 중단 배지는 Lumen `catalog_entry.status=deprecated`를 그대로 표시한다. 배지는 API ID, 라우팅, 활성화 및 가격을 변경하지 않는다. Gemini Helium의 `minimal`부터 `xhigh`까지 채팅 effort도 별도 ID 규칙 없이 Lumen이 광고한 `reasoning_options`를 쓰며 `auto`는 provider 기본으로 남긴다. 실시간 전사는 Lumen이 광고하는 8/16/24 kHz 입력 및 0 Hz 출력만 받으며, WebSocket `session.ready`의 형식이 광고와 일치해야 마이크 캡처를 시작한다. 브라우저는 새 Google transport를 열지 않는다.
+
 `ChatConfiguration`은 Lumen이 소유한 provider별 `available-models` 응답으로 live 성공·정상 empty·safe 실패·미지원을 구분한다. Live 실패·중간 페이지 실패·한도 초과에 정적 fallback이나 부분 후보를 제공하지 않으며 미지원 설정의 정적 목록만 참고용으로 표시한다. Discovery는 모델·가격·capability를 저장하지 않는다. 공개 ID·provider metadata·표시명과 수동 입력/출력 단가를 검토한 뒤 기존 CRUD로 등록·활성화하거나 비활성 저장한다. 정적 catalog 가격은 exact model entry만 인정하고 미확인은 native admission이 거부한다. 최신 모델명이나 유사 모델 가격·기능을 Afterglow에 hardcode하지 않는다.
 
 조회는 generation/provider/token/project/화면 수명 fence를 사용하고 순차 등록은 provider·선택 ID·인증 scope snapshot을 고정한다. `frontend/src/lib/stores/chatModels.ts`는 같은 탭 event와 BroadcastChannel 무효화 신호만 전달하며 credential·model payload를 저장하지 않는다. `ChatPanel.loadModels`는 신호·focus·visible·online 및 선택기의 명시적 목록 새로고침에 active 목록을 읽고 유효한 선택을 보존한다. 오래된 generation/token/project 응답을 버리고 실패는 기존 목록을 지우지 않으며 선택기에 오류와 재시도를 제공한다.
@@ -2545,9 +2547,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ab02dd1f039335ffe715cbf07f33fce20b98ee1817b3f9ef4bfcac9b8e30d954",
-  "reviewed_at": "2026-12-19T00:25:11Z",
-  "summary": "GPU reservation page renders only a loading state until settings load, including on-demand header and schedule list."
+  "source_sha256": "9fab26b505fbe7158e151a4f56c571c4d5f33c3de0bd5a61456a74c09aa1c624",
+  "reviewed_at": "2026-12-19T12:41:40Z",
+  "summary": "Reviewed Lumen-backed model lifecycle and reasoning, synthetic catalog and realtime transcription PCM readiness, capture and regression coverage."
 }
 ```
 <!-- architecture-review:end -->

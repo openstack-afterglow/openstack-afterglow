@@ -60,6 +60,40 @@ beforeEach(() => {
 afterEach(() => { cleanup(); initLocale('ko'); });
 
 describe('native catalog registry', () => {
+	const gemini = { ...provider, name: 'Fixture Gemini', provider_type: 'gemini', api_provider: 'gemini' };
+	const argon: NativeCatalogEntry = { ...entry, id: 'gemini-4-argon', display_name: 'Gemini 4 Argon', status: 'deprecated' };
+
+	it('labels a deprecated registration without changing its public model ID', async () => {
+		serve([
+			model({ model_name: `gemini/${argon.id}`, display_name: argon.display_name, api_provider: 'gemini', catalog_entry: argon }),
+			model({ id: 8, model_name: 'gemini-4-carbon', display_name: 'Gemini Carbon', api_provider: 'gemini', catalog_entry: null })
+		], [gemini]);
+		render(ChatConfiguration, { section: 'models' });
+		await screen.findByText(argon.display_name);
+		expect(screen.getAllByText(t('catalog.deprecated'))).toHaveLength(1);
+		expect(screen.getByText(argon.id)).toBeTruthy();
+		expect(calls.patch).not.toHaveBeenCalled();
+	});
+
+	it('warns about deprecated native catalog candidates in discovery and review', async () => {
+		const carbon = { ...argon, id: 'gemini-4-carbon', display_name: 'Gemini Carbon', status: 'active' };
+		calls.get.mockImplementation(async (path: string) => {
+			if (path.endsWith('/providers')) return [gemini];
+			if (path.endsWith('/available-models')) return { provider_id: 1, fetched_at: '', live_status: 'success', source: 'api', complete: true, error: null,
+				models: [argon.id, carbon.id], candidates: [argon, carbon].map((catalog_entry) => ({ id: catalog_entry.id, display_name: catalog_entry.display_name, model_kind: 'text', purpose: 'chat', catalog_entry })) };
+			return [];
+		});
+		render(ChatConfiguration, { section: 'models' });
+		const dialog = await openCreation();
+		await fireEvent.click(within(dialog).getByRole('button', { name: adminT('configuration.loadModels') }));
+		const choice = await within(dialog).findByRole('checkbox', { name: argon.id });
+		expect(choice.closest('label')?.textContent).toContain(t('catalog.deprecated'));
+		expect(within(dialog).getAllByText(t('catalog.deprecated'))).toHaveLength(1);
+		await fireEvent.click(choice);
+		await fireEvent.click(within(dialog).getByRole('button', { name: adminT('configuration.reviewSelectedModels') }));
+		expect(within(within(dialog).getByTestId('registration-entry')).getByText(t('catalog.deprecated'))).toBeTruthy();
+	});
+
 	it('clears every stored price slot explicitly without storing native_catalog provenance', async () => {
 		render(ChatConfiguration, { section: 'models' });
 		const dialog = await openPricing();
