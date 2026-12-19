@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/object-storage';
 	import type { SwiftContainer } from '$lib/types/common';
 	import { formatStorage } from '$lib/utils/format';
@@ -7,14 +8,26 @@
 		container,
 		deletingId,
 		onDelete,
+		canDelete,
+		entrance = null,
+		deleteTour,
 	}: {
 		container: SwiftContainer;
 		deletingId: string | null;
-		onDelete: (name: string) => Promise<void>;
+		onDelete: (container: SwiftContainer) => Promise<void>;
+		canDelete: (container: SwiftContainer) => boolean;
+		/** Cascade slot when this row arrives for the first time; null renders it in place. */
+		entrance?: number | null;
+		/** Tutorial anchor for this row's delete control; set only on the bucket the tour created. */
+		deleteTour?: string;
 	} = $props();
 </script>
 
-<tr class="border-b border-line/50 hover:bg-surface-sunken/30 transition-colors {container.is_quarantine ? 'bg-amber-950/20' : ''} {container.is_trash ? 'bg-orange-950/10' : ''} {container.is_deleted ? 'bg-red-950/20' : ''}">
+<tr
+	class="border-b border-line/50 hover:bg-surface-sunken/30 transition-colors {container.is_quarantine ? 'bg-state-warning/10' : ''} {container.is_trash ? 'bg-state-neutral/10' : ''} {container.is_deleted ? 'bg-state-danger/10' : ''}"
+	class:motion-fade={entrance !== null}
+	style:--motion-index={entrance}
+>
 	<td class="py-3 px-4">
 		<a
 			href="/admin/object-storage/{encodeURIComponent(container.name)}{container.project_id ? `?project_id=${encodeURIComponent(container.project_id)}` : ''}"
@@ -53,9 +66,10 @@
 	<td class="py-3 px-4 text-ink-2">{formatStorage(Math.round(container.bytes / 1073741824))}</td>
 	<td class="py-3 px-4 text-right">
 		<button
-			onclick={(e) => { e.stopPropagation(); onDelete(container.name); }}
-			disabled={deletingId === container.name}
+			onclick={(e) => { e.stopPropagation(); if (canDelete(container)) onDelete(container); }}
+			disabled={!canDelete(container) || deletingId === `${container.project_id ?? ''}/${container.name}`}
+			data-tour={deleteTour}
 			class="text-red-400 hover:text-red-300 disabled:text-ink-3 text-xs px-2 py-1 rounded border border-red-900 hover:border-red-700 disabled:border-line-2 transition-colors"
-		>{deletingId === container.name ? t('buckets.row.deleting') : t('buckets.row.delete')}</button>
+		>{#if deletingId === `${container.project_id ?? ''}/${container.name}`}<LoadingState variant="control" label="" />{/if}{deletingId === `${container.project_id ?? ''}/${container.name}` ? t('buckets.row.deleting') : t('buckets.row.delete')}</button>
 	</td>
 </tr>

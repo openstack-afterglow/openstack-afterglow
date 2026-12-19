@@ -1,0 +1,155 @@
+---
+# Keep the Afterglow service login identical in MariaDB, in every running ProxySQL and in the
+# ProxySQL users fragment Kolla renders, before bootstrap and the container restart use it.
+#
+# A run whose configured login already works through the service address changes nothing here
+# (deploy still re-applies the MariaDB grants), so per-controller rollouts remain valid. A changed
+# or missing login is applied to MariaDB first, then to every ProxySQL frontend without restarting
+# it. Containers still holding the previous password fail new connections until start.yml restarts
+# them, so a rotation must be one run over the whole Afterglow group.
+- name: DB accounts | Resolve the native provisioning target
+  ansible.builtin.include_tasks: db_target.yml
+
+- name: DB accounts | Check whether the configured service login already works
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: mysql_query
+    module_args:
+      login_host: "{{ afterglow_database_address }}"
+      login_port: "{{ afterglow_database_port }}"
+      login_user: "{{ afterglow_database_provisioning.username }}"
+      login_password: "{{ afterglow_database_provisioning.password }}"
+      login_db: "{{ afterglow_database_provisioning.database }}"
+      query: SELECT 1
+  register: afterglow_database_login_probe
+  ignore_errors: true
+  changed_when: false
+  run_once: true
+  delegate_to: "{{ groups['afterglow'][0] }}"
+  no_log: true
+  when: afterglow_database_provisioning.managed | bool
+
+- name: DB accounts | Record whether the login must be applied
+  ansible.builtin.set_fact:
+    afterglow_database_login_apply: >-
+      {{ (afterglow_database_provisioning.managed | bool)
+         and (afterglow_database_login_probe is failed) }}
+    afterglow_database_proxysql_apply: >-
+      {{ (afterglow_database_provisioning.managed | bool)
+         and (afterglow_database_login_probe is failed)
+         and (enable_proxysql | bool) }}
+
+- name: DB accounts | Require every ProxySQL frontend in this run before changing a login
+  ansible.builtin.assert:
+    that:
+      - groups.get('loadbalancer', []) | difference(ansible_play_hosts_all) | length == 0
+      # ProxySQL admin runs on SQLite, which does not undo MySQL backslash escaping.
+      - afterglow_database_provisioning.password is match('^[A-Za-z0-9._~+=-]+$')
+    fail_msg: >-
+      The configured Afterglow database login does not work through {{ afterglow_database_address }}.
+      Applying it changes MariaDB and every ProxySQL frontend, so run the whole Afterglow group in one
+      play (every loadbalancer host included, no single-controller --limit) and keep the password within
+      ^[A-Za-z0-9._~+=-]+$.
+  run_once: true
+  any_errors_fatal: true
+  no_log: true
+  when: afterglow_database_proxysql_apply | bool
+
+- name: DB accounts | Check the administrative login before any change
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: mysql_query
+    module_args:
+      login_host: "{{ afterglow_database_admin_address }}"
+      login_port: "{{ afterglow_database_admin_port }}"
+      login_user: "{{ afterglow_database_admin_user }}"
+      login_password: "{{ afterglow_database_admin_password }}"
+      query: SELECT 1
+  register: afterglow_database_admin_probe
+  ignore_errors: true
+  changed_when: false
+  run_once: true
+  delegate_to: "{{ groups['afterglow'][0] }}"
+  no_log: true
+  when: >-
+    (afterglow_database_login_apply | bool)
+    or ((afterglow_database_provisioning.managed | bool) and kolla_action | default('deploy') == 'deploy')
+
+- name: DB accounts | Refuse an administrative login that cannot connect
+  ansible.builtin.assert:
+    that:
+      - afterglow_database_admin_probe is not failed
+    fail_msg: >-
+      {{ afterglow_database_admin_user }} cannot log in at
+      {{ afterglow_database_admin_address }}:{{ afterglow_database_admin_port }}. When the service address
+      is a ProxySQL VIP that does not route this account, set afterglow_database_admin_address to a
+      MariaDB node (and afterglow_database_admin_user/password if needed) before changing the login.
+  run_once: true
+  any_errors_fatal: true
+  when: afterglow_database_admin_probe is not skipped
+
+- name: DB accounts | Apply the MariaDB account state
+  ansible.builtin.include_tasks: preconditions_db.yml
+  when: afterglow_database_admin_probe is not skipped
+
+- name: DB accounts | Render the ProxySQL identity read at ProxySQL start
+  ansible.builtin.include_role:
+    name: proxysql-config
+  vars:
+    proxysql_project: "{{ afterglow_proxysql_project }}"
+    proxysql_project_database_shard: "{{ afterglow_database_shard }}"
+  when:
+    - afterglow_database_proxysql_apply | bool
+    - inventory_hostname in groups.get('loadbalancer', [])
+
+- name: DB accounts | Load the service login into the running ProxySQL
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: mysql_query
+    module_args:
+      login_host: "{{ api_interface_address }}"
+      login_port: "{{ proxysql_admin_port }}"
+      login_user: "{{ proxysql_admin_user | default('kolla-admin') }}"
+      login_password: "{{ proxysql_admin_password }}"
+      query:
+        # Insert only for a first install; an existing row keeps its operator-tuned hostgroup.
+        - >-
+          INSERT OR IGNORE INTO mysql_users
+          (username, password, default_hostgroup, transaction_persistent, active)
+          VALUES (%(user)s, %(password)s, %(hostgroup)s, 1, 1)
+        - UPDATE mysql_users SET password=%(password)s WHERE username=%(user)s
+        - LOAD MYSQL USERS TO RUNTIME
+        - SAVE MYSQL USERS TO DISK
+      named_args:
+        user: "{{ afterglow_database_provisioning.username }}"
+        password: "{{ afterglow_database_provisioning.password }}"
+        hostgroup: "{{ (afterglow_database_shard_id | int) * 10 }}"
+  no_log: true
+  when:
+    - afterglow_database_proxysql_apply | bool
+    - inventory_hostname in groups.get('loadbalancer', [])
+
+- name: DB accounts | Require the configured login to work through the service address
+  become: true
+  kolla_toolbox:
+    container_engine: "{{ kolla_container_engine }}"
+    module_name: mysql_query
+    module_args:
+      login_host: "{{ afterglow_database_address }}"
+      login_port: "{{ afterglow_database_port }}"
+      login_user: "{{ afterglow_database_provisioning.username }}"
+      login_password: "{{ afterglow_database_provisioning.password }}"
+      login_db: "{{ afterglow_database_provisioning.database }}"
+      query: SELECT 1
+  register: afterglow_database_login_recheck
+  until: afterglow_database_login_recheck is not failed
+  retries: 5
+  delay: 3
+  changed_when: false
+  run_once: true
+  delegate_to: "{{ groups['afterglow'][0] }}"
+  no_log: true
+  when: afterglow_database_login_apply | bool

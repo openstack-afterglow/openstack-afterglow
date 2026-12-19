@@ -1,11 +1,14 @@
 <script lang="ts">
+	import { t as tn } from '$lib/i18n/ns/network-pages';
+	import { t as tl } from '$lib/i18n/ns/common';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import NetworkTopology from '$lib/components/NetworkTopology.svelte';
 	import DashboardNetworkHeader from '$lib/components/dashboard/networks/id/DashboardNetworkHeader.svelte';
 	import DashboardNetworkInfoCard from '$lib/components/dashboard/networks/id/DashboardNetworkInfoCard.svelte';
@@ -13,6 +16,7 @@
 	import DashboardRouterTable from '$lib/components/dashboard/networks/id/DashboardRouterTable.svelte';
 	import type { NetworkDetail } from '$lib/types/networks';
 	import { toast } from '$lib/stores/toast';
+	import { provideTableViewVisibility } from '$lib/utils/tableView.svelte';
 
 	let network = $state<NetworkDetail | null>(null);
 	let loading = $state(true);
@@ -21,7 +25,7 @@
 	let addingSubnet = $state(false);
 	let subnetError = $state('');
 	const canManageNetwork = $derived(
-		Boolean(network && ($auth.isSystemAdmin || (network.project_id && network.project_id === $auth.projectId)) && !network.is_external)
+		Boolean(network && network.project_id && network.project_id === $auth.projectId && !network.is_external)
 	);
 
 	$effect(() => {
@@ -31,7 +35,8 @@
 	});
 
 	async function fetchNetwork(id: string) {
-		loading = true;
+		if (network?.id !== id) network = null;
+		loading = !network;
 		error = '';
 		try {
 			network = await api.get<NetworkDetail>(
@@ -93,9 +98,10 @@
 			addingSubnet = false;
 		}
 	}
+	provideTableViewVisibility(() => !error && !loading && network?.id === $page.params.id);
 </script>
 
-<div class="p-4 md:p-6 max-w-5xl mx-auto">
+<PageShell>
 	<div class="mb-6">
 		<a href="/dashboard" class="text-ink-2 hover:text-ink-1 text-sm transition-colors">
 			{t('network.page.backDashboard')}
@@ -106,9 +112,13 @@
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">
 			{error}
 		</div>
-	{:else if loading}
-		<LoadingSkeleton variant="card" rows={5} />
-	{:else if network}
+	{/if}
+	{#if loading && !network}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: tn('networks.title') })} />
+	{/if}
+	{#if network}
+	{#key `${$auth.projectId ?? ''}:${network.id}`}
+	<div hidden={Boolean(error) || loading}>
 		<DashboardNetworkHeader {network} {deleting} canManage={canManageNetwork} onDelete={deleteNetwork} />
 		<DashboardNetworkInfoCard {network} />
 		<div class="bg-surface-base border border-line rounded-lg p-6 mb-4">
@@ -123,8 +133,8 @@
 			addError={subnetError}
 			onAdd={addSubnet}
 		/>
-		{#if network.routers.length > 0}
 			<DashboardRouterTable routers={network.routers} />
-		{/if}
+	</div>
+	{/key}
 	{/if}
-</div>
+</PageShell>

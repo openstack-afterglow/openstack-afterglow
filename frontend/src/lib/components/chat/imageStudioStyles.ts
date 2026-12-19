@@ -5,7 +5,7 @@ export interface ImageStudioStyle {
 	labelKey: `imageStudio.style.${'photo' | 'cinematic' | 'watercolor' | 'illustration' | 'threeDimensional' | 'pixelArt'}`;
 	/** Locally hosted original thumbnail. */
 	image: string;
-	/** Korean text appended verbatim to the prompt, regardless of UI locale; no separate style flag. */
+	/** Korean text appended verbatim regardless of UI locale; the style ID is only gallery metadata. */
 	instruction: string;
 }
 
@@ -24,4 +24,11 @@ export function composeImagePrompt(draft: string, styleId: string | null | undef
 	const style = IMAGE_STUDIO_STYLES.find((candidate) => candidate.id === styleId);
 	if (!text || !style) return text;
 	return `${text}\n\n스타일: ${style.instruction}`;
+}
+
+/** Only explicit requested dimensions define a developing preview's aspect ratio. */
+export function imageRequestAspectRatio(size: string | null | undefined): string | null {
+	const dimensions = size?.match(/^(\d+)x(\d+)$/);
+	if (!dimensions || Number(dimensions[1]) <= 0 || Number(dimensions[2]) <= 0) return null;
+	return `${dimensions[1]} / ${dimensions[2]}`;
 }

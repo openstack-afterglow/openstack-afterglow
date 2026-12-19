@@ -1,0 +1,6 @@
+- [x] Trace GPU settings authorization to the Default-project manager grant.
+- [x] Make project user/group role assignment and revocation wait for the role-graph lease.
+- [x] Gate GPU reservation mode rendering on loaded settings.
+- [x] Add regression assertion for the role assignment lease wait mode.
+- [x] Update architecture, API, and changelog documentation.
+- [x] Run backend role-graph and frontend route checks; run architecture freshness checks.

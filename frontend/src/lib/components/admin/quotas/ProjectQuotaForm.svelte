@@ -1,9 +1,12 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { tick, untrack } from 'svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { Quotas } from '$lib/types/quotas';
 	import Alert from '$lib/components/ui/Alert.svelte';
+  import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 
 	function formatRam(mb: number): string {
 		if (mb >= 1024) {
@@ -262,19 +265,41 @@
 
 		{#if !isAvailable}
 			{#if sec.id === 'file_storage' && (!secError || secError === 'service_disabled')}
-				<div class="bg-surface-sunken/60 border border-line-2 rounded-lg p-4 text-sm text-ink-2">
+				<div class="py-4 text-sm text-ink-2">
 					{t('quotaForm.fileStorageDisabled')}
 				</div>
 			{:else if secError}
-				<Alert tone="danger" title={t('quotaForm.serviceUnavailableTitle', { label: sec.label })} class="text-sm">
+				<Alert flat tone="danger" title={t('quotaForm.serviceUnavailableTitle', { label: sec.label })} class="text-sm">
 					{secError}
 				</Alert>
 			{:else}
-				<div class="bg-surface-sunken/60 border border-line-2 rounded-lg p-4 text-sm text-ink-2">
+				<div class="py-4 text-sm text-ink-2">
 					{t('quotaForm.serviceUnavailable', { label: sec.label })}
 				</div>
 			{/if}
 		{:else}
+      <ResponsiveTable embedded>
+        {#snippet cards()}
+          {#each sec.fields as field (field.key)}
+            {@const quotaItem = secQuotas[field.key]}
+            {@const isSupported = quotaItem !== undefined && quotaItem !== null}
+            <CompactResourceCard>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for={`field-${sec.id}-${field.key}`} class="text-sm font-medium">{field.label}</label>
+                {#if !isSupported}<span class="text-xs text-ink-2">{t('quotaForm.unsupported')}</span>{:else if drafts[sec.id]?.[field.key] === -1}<span class="text-xs text-accent">{t('quotaForm.unlimited')}</span>{/if}
+              </div>
+              {#if isSupported}
+                {@const inUse = quotaItem.in_use}
+                <div class="flex flex-wrap justify-between gap-2 text-xs text-ink-2"><span>{t('quotaForm.usage', { usage: inUse == null ? '-' : field.formatUsage ? field.formatUsage(inUse) : field.unit ? `${inUse} ${field.unit}` : inUse })}</span>{#if drafts[sec.id]?.[field.key] !== baselines[sec.id]?.[field.key]}<span class="text-warm-text">{t('quotaForm.editing')}</span>{/if}</div>
+                <input id={`field-${sec.id}-${field.key}`} data-testid={`quota-${sec.id}-${field.key}`} type="number" min="-1" bind:value={drafts[sec.id][field.key]} class="min-h-11 w-full rounded-lg border border-line-2 bg-surface-sunken px-3 py-2 text-sm text-ink-0" />
+              {:else}
+                <p class="text-xs text-ink-2">{t('quotaForm.usage', { usage: '-' })}</p>
+                <input id={`field-${sec.id}-${field.key}`} data-testid={`quota-${sec.id}-${field.key}-disabled`} disabled value="" placeholder={t('quotaForm.unsupportedPlaceholder')} class="min-h-11 w-full rounded-lg border border-line bg-surface-sunken px-3 py-2 text-sm text-ink-2" />
+              {/if}
+              {#snippet details()}{#if field.help}<p class="text-xs text-ink-2">{field.help}</p>{/if}{/snippet}
+            </CompactResourceCard>
+          {/each}
+        {/snippet}
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
 				{#each sec.fields as field}
 					{@const quotaItem = secQuotas[field.key]}
@@ -285,9 +310,9 @@
 								{field.label}
 							</label>
 							{#if !isSupported}
-								<span class="text-[10px] text-ink-3 bg-surface-sunken px-1.5 py-0.5 rounded border border-line/40">{t('quotaForm.unsupported')}</span>
+								<span class="text-[11px] text-ink-3 bg-surface-sunken px-1.5 py-0.5 rounded border border-line/40">{t('quotaForm.unsupported')}</span>
 							{:else if drafts[sec.id]?.[field.key] === -1}
-								<span class="text-[10px] text-accent font-medium bg-accent/10 px-1.5 py-0.5 rounded">{t('quotaForm.unlimited')}</span>
+								<span class="text-[11px] text-accent font-medium bg-accent/10 px-1.5 py-0.5 rounded">{t('quotaForm.unlimited')}</span>
 							{/if}
 						</div>
 
@@ -321,19 +346,20 @@
 							/>
 						{/if}
 						{#if field.help}
-							<p class="text-[11px] text-ink-3 mt-1">{field.help}</p>
+							<p class="text-[11px] text-ink-2 mt-1">{field.help}</p>
 						{/if}
 					</div>
 				{/each}
 			</div>
+      </ResponsiveTable>
 
 			{#if displayError}
-				<Alert tone="danger" class="mt-4">{displayError}</Alert>
+				<Alert flat tone="danger" class="mt-4">{displayError}</Alert>
 			{/if}
 			{#if displaySuccess}
-				<div class="bg-state-success/12 border border-state-success/32 text-state-success-text rounded-lg px-4 py-2.5 text-sm mt-4">
+				<Alert flat tone="success" class="mt-4">
 					{displaySuccess}
-				</div>
+				</Alert>
 			{/if}
 
 			<div class="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-line/50">
@@ -354,7 +380,7 @@
 					disabled={!onSaveSection || !hasChanges(sec.id) || saving || isSaving}
 					class="px-4 py-1.5 bg-action-warm hover:bg-action-warm-hover text-ink-0 text-sm font-medium rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
 				>
-					{isSaving ? t('quotaForm.saving') : t('quotaForm.saveSection', { label: sec.label })}
+					{#if isSaving}<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{t('quotaForm.saving')}</span></span>{:else}{t('quotaForm.saveSection', { label: sec.label })}{/if}
 				</button>
 			</div>
 		{/if}

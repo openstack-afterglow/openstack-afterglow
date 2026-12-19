@@ -17,6 +17,8 @@ Manila 공유 파일 시스템(CephFS/NFS)을 관리합니다.
 
 > **공유 백업 미지원:** 이 경로는 공유 생성·조회·접근 관리를 제공하며 share-backup 생성·복원 API는 제공하지 않습니다. 운영 Manila의 실험적 share-backup API(2.80+, experimental header)는 확인됐으나 `manila-data`의 독립 NFS 백업 저장소와 데이터 노드 access IP가 설정되지 않았습니다. 현재 기본 NFS backup driver는 native CEPHFS 공유를 mount할 수도 없습니다. 저장소·드라이버 준비와 실제 생성·복원 검증 전에는 File Storage 공유 스냅샷을 백업으로 간주하지 마세요.
 
+콘솔 직접 상세의 접근 규칙과 복사 가능한 CephX key는 share ID·auth token·project에 귀속됩니다. 다른 share 또는 인증 scope로 전환하면 이전 규칙을 즉시 숨기고 새 조회 전까지 revoke 액션을 제공하지 않습니다. 같은 scope의 background refresh는 기존 행을 유지하며, 오래된 응답·확인 결과가 새로운 share에 적용되지는 않습니다.
+
 ---
 
 ## 인증 헤더
@@ -25,6 +27,8 @@ Manila 공유 파일 시스템(CephFS/NFS)을 관리합니다.
 |------|------|
 | `Authorization` | `Bearer <access_token>` (로그인 응답의 access JWT) |
 | `X-Project-Id` | (선택) 프로젝트 UUID — 생략 시 토큰의 프로젝트로 처리, 다른 값이면 rescope |
+
+Manila REST URL의 `/v2/{project_id}`는 **native token의 실제 인증 프로젝트**입니다. 별도 administrator executor를 쓰는 경로는 `_afterglow_authenticated_project_id`를 사용하고, 그 metadata가 없는 SDK 연결은 `current_project_id`를 사용합니다. Header의 논리 workspace를 catalog URL에 덧붙이지 않으며 native project가 없으면 요청 전에 거부합니다. Catalog가 이미 `/v2/{executor-project}`를 포함하면 project를 다시 추가하지 않고 `/v2` root인 경우에만 해당 executor project를 붙입니다. Quota의 `quota-sets/{target_project}`는 이 transport prefix와 별도이며 원래 명시 대상 프로젝트를 유지합니다.
 
 > **소유권 모델:** Afterglow는 share의 `metadata.union_project_id`로 소유 프로젝트를 추적합니다.
 > 단건 조회/변경 시 이 값이 호출자 프로젝트와 다르면 `404`(존재 은폐)를 반환합니다.
@@ -117,9 +121,9 @@ Manila 공유 파일 시스템(CephFS/NFS)을 관리합니다.
 
 새 Manila share를 생성합니다. **속도 제한: 분당 5회**
 
-`share_type`/`share_network_id`를 생략하면 설정 파일의 기본값이 적용됩니다. 프로토콜에 따라 기본 share 타입이 달라집니다 — `NFS`는 `os_manila_nfs_share_type`, 그 외는 `os_manila_share_type`.
+`share_type`을 생략하면 관리자 리소스 정책의 기본 share type이 적용됩니다 — `NFS`는 `manila.nfs_share_type`, 그 외는 `manila.cephfs_share_type`. 해당 정책이 설정되지 않았으면 `503 file_storage_share_type_policy_unconfigured`로 거부합니다. `share_type`을 지정하면 그 프로토콜 정책이 허용하는 tenant share type이어야 하며, 아니면 `422`입니다.
 
-NFS share의 `share_network_id`는 선택한 share type이 `DHSS=True`일 때만 Manila에 전달됩니다. `DHSS=False`이면 제외하고, share type의 DHSS 값을 확인할 수 없으면 잘못된 share를 생성하지 않고 오류로 중단합니다.
+Share network는 선택한 share type이 `DHSS=True`인 NFS에서만 필요합니다. 이때 `share_network_id`가 없거나 사용할 수 없으면 `422`입니다. `DHSS=False` NFS type(예: NFS-Ganesha로 내보내는 CephFS)은 share network 없이 생성하며 전달된 값은 Manila에 보내지 않습니다. CephFS는 share network를 쓰지 않습니다.
 
 **요청 본문** — `CreateFileStorageRequest`
 
@@ -138,12 +142,12 @@ NFS share의 `share_network_id`는 선택한 share type이 `DHSS=True`일 때만
 |------|------|------|------|------|
 | `name` | string | 예 | 1~255자 | Share 이름 |
 | `size_gb` | integer | 예 | 1~16384 | 크기 (GB) |
-| `share_type` | string | 아니오 | 최대 255자 | Manila share 타입. 기본값: 설정 파일 |
-| `share_network_id` | string | 아니오 | | Share 네트워크 UUID. 기본값: 설정 파일 |
+| `share_type` | string | 아니오 | 최대 255자 | Manila share 타입 ID 또는 이름. 기본값: 프로토콜별 리소스 정책 |
+| `share_network_id` | string | 아니오 | | Share 네트워크 UUID. `DHSS=True` NFS type에서만 필수 |
 | `metadata` | object | 아니오 | | 메타데이터 |
 | `share_proto` | string | 아니오 | `CEPHFS` \| `NFS` | 프로토콜 (기본값: `CEPHFS`) |
 
-**응답 (201 Created)** — `FileStorageInfo` 객체
+**응답 (201 Created)** — `FileStorageInfo` 객체. 마운트 경로(`export_locations`, `nfs_export_location`)는 Manila 하위 리소스에서 병합해 생성 응답에도 포함합니다.
 
 **오류**
 
@@ -151,9 +155,10 @@ NFS share의 `share_network_id`는 선택한 share type이 `DHSS=True`일 때만
 |------|------|
 | `4xx` | Manila API가 4xx로 응답 (상태 코드·메시지 그대로 전달) |
 | `409` | Manila 폴링 오류 (error 상태, capabilities filter 실패 등 — 실패 사유 노출) |
-| `422` | 요청 본문 검증 실패 |
+| `422` | 요청 본문 검증 실패, 프로토콜 정책 밖 share type, `DHSS=True` NFS의 share network 누락·사용 불가 |
 | `429` | 분당 생성 한도 초과 |
 | `502` | Manila API 5xx (외부 서비스 장애) |
+| `503` | `share_type` 생략 시 기본 share type 정책 미설정(`file_storage_share_type_policy_unconfigured`) 또는 정책 저장소 사용 불가(`resource_policy_unavailable`) |
 | `500` | 기타 생성 실패 |
 
 ### DELETE /api/v1/file-storage/{file_storage_id}

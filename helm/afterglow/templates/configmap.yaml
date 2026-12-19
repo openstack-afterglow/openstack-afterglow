@@ -11,9 +11,28 @@ data:
   PUBLIC_S3_BASE: {{ .Values.openstack.s3Endpoint | quote }}
   APP_GRAFANA_BASE: {{ .Values.monitoring.grafanaBaseUrl | quote }}
   PUBLIC_API_BASE: {{ $publicApiBase | quote }}
+  TRAFFIC_ANALYTICS_INGEST_URL: "http://backend:8000/api/v1/monitoring/traffic/events"
+  TRAFFIC_ANALYTICS_PEER_IS_SOCKET: "true"
+  ceph.conf: |
+{{ .Values.ceph.rbdConfContent | indent 4 }}
   afterglow.conf: |
     # Afterglow 통합 설정 파일
     # 비밀 값은 secret.yaml의 환경변수로 주입됩니다.
+
+    [DEFAULT]
+    debug = {{ .Values.debug | default false }}
+
+    [instance_usage]
+    scheduler_enabled = {{ .Values.instanceUsage.schedulerEnabled | default false }}
+    adoption_reference_at = {{ .Values.instanceUsage.adoptionReferenceAt | default "" | quote }}
+
+    [backup_system_account]
+    enabled = {{ .Values.backupSystemAccount.enabled | default false }}
+
+    [logging]
+    log_directory = {{ .Values.logging.logDirectory | default "logs" | quote }}
+    log_level = {{ .Values.logging.logLevel | default "INFO" | quote }}
+    max_bytes = {{ .Values.logging.maxBytes | default 52428800 }}
 
     [openstack]
     auth_url = {{ .Values.openstack.authUrl | quote }}
@@ -50,6 +69,17 @@ data:
     swift_endpoint = {{ .Values.openstack.swiftEndpoint | quote }}
     swift_upload_timeout = {{ .Values.openstack.swiftUploadTimeout }}
     trash_retention_days = {{ .Values.openstack.trashRetentionDays }}
+
+    [ceph]
+    rbd_conf_path = {{ .Values.ceph.rbdConfPath | quote }}
+    rbd_keyring_path = {{ .Values.ceph.rbdKeyringPath | quote }}
+    rbd_client_name = {{ .Values.ceph.rbdClientName | quote }}
+    rbd_cluster_fsid = {{ .Values.ceph.rbdClusterFsid | quote }}
+    rbd_command_timeout_seconds = {{ .Values.ceph.rbdCommandTimeoutSeconds }}
+    [ceph.rbd_volume_pools]
+    {{- range $backend, $pool := .Values.ceph.rbdVolumePools }}
+    {{ $backend | quote }} = {{ $pool | quote }}
+    {{- end }}
 
     [app]
     backend_port = {{ .Values.app.backendPort }}
@@ -88,7 +118,6 @@ data:
     [session]
     timeout_seconds = {{ .Values.session.timeoutSeconds }}
     warning_before_seconds = {{ .Values.session.warningBeforeSeconds }}
-    absolute_timeout = {{ .Values.session.absoluteTimeout }}
     jwt_access_ttl = {{ .Values.session.jwtAccessTtl }}
     jwt_refresh_ttl = {{ .Values.session.jwtRefreshTtl }}
     token_ip_binding_mode = {{ .Values.session.tokenIpBindingMode | quote }}
@@ -141,10 +170,13 @@ data:
     {{- range $svc := list "magnum" "manila" "zun" "cloud_shell" "k3s" "swift" "trove" "barbican" "mcp" }}
     {{ $svc }} = {{ index $.Values.services $svc }}
     {{- end }}
+    lumen_external_url = {{ .Values.services.lumenExternalUrl | quote }}
 
     [cloud_shell]
     service_project_id = {{ .Values.cloudShell.serviceProjectId | quote }}
     image = {{ .Values.cloudShell.image | quote }}
+    image_pull_policy = {{ .Values.cloudShell.imagePullPolicy | quote }}
+    registry_id = {{ .Values.cloudShell.registryId | quote }}
     network_id = {{ .Values.cloudShell.networkId | quote }}
     security_group = {{ .Values.cloudShell.securityGroup | quote }}
     auth_url = {{ .Values.cloudShell.authUrl | quote }}
@@ -153,11 +185,17 @@ data:
     home_size_gib = {{ .Values.cloudShell.homeSizeGib }}
     cpu = {{ .Values.cloudShell.cpu }}
     memory_mib = {{ .Values.cloudShell.memoryMib }}
+    blocked_cidrs = {{ .Values.cloudShell.blockedCidrs | toJson }}
     idle_timeout_seconds = {{ .Values.cloudShell.idleTimeoutSeconds }}
     max_session_seconds = {{ .Values.cloudShell.maxSessionSeconds }}
     ticket_ttl_seconds = {{ .Values.cloudShell.ticketTtlSeconds }}
     reconcile_interval_seconds = {{ .Values.cloudShell.reconcileIntervalSeconds }}
     zun_websocket_origin = {{ .Values.cloudShell.zunWebsocketOrigin | quote }}
+
+    {{- with .Values.auth.configToml }}
+
+{{ . | indent 4 }}
+    {{- end }}
 
     [mcp]
     public_url = {{ .Values.mcp.publicUrl | quote }}
@@ -260,12 +298,6 @@ data:
     reconcile_interval = {{ .Values.workerRuntime.reconcileInterval }}
     fail_closed = {{ .Values.workerRuntime.failClosed }}
 
-    [worker_runtime.workers.drover]
-    enabled = {{ .Values.workerRuntime.workers.drover.enabled }}
-    desired_replicas = {{ .Values.workerRuntime.workers.drover.desiredReplicas }}
-    max_replicas = {{ .Values.workerRuntime.workers.drover.maxReplicas }}
-    module = {{ .Values.workerRuntime.workers.drover.module | quote }}
-
     [worker_runtime.workers.notion_worker]
     enabled = {{ .Values.workerRuntime.workers.notionWorker.enabled }}
     desired_replicas = {{ .Values.workerRuntime.workers.notionWorker.desiredReplicas }}
@@ -305,17 +337,7 @@ data:
     [cors]
     origins = {{ .Values.cors.origins | quote }}
 
-    [gitlab_oidc]
-    enabled = {{ .Values.gitlabOidc.enabled }}
-    gitlab_url = {{ .Values.gitlabOidc.gitlabUrl | quote }}
-    client_id = {{ .Values.gitlabOidc.clientId | quote }}
-    # client_secret은 secret.yaml의 GITLAB_OIDC_CLIENT_SECRET 환경변수로 주입됩니다
-    idp_id = {{ .Values.gitlabOidc.idpId | quote }}
-    protocol_id = {{ .Values.gitlabOidc.protocolId | quote }}
-    redirect_uri = {{ .Values.gitlabOidc.redirectUri | quote }}
-    scopes = {{ .Values.gitlabOidc.scopes | quote }}
-
-    {{- if .Values.smtp.enabled }}
+    {{- if or .Values.smtp.enabled .Values.smtp.host }}
 
     [smtp]
     enabled = {{ .Values.smtp.enabled }}
@@ -326,13 +348,34 @@ data:
     from_address = {{ .Values.smtp.fromAddress | quote }}
     from_name = {{ .Values.smtp.fromName | quote }}
     use_tls = {{ .Values.smtp.useTls }}
+    use_ssl = {{ .Values.smtp.useSsl }}
+    security = {{ .Values.smtp.security | quote }}
     timeout_seconds = {{ .Values.smtp.timeoutSeconds }}
 
     [smtp.invitation]
     token_expiry_days = {{ .Values.smtp.invitation.tokenExpiryDays }}
     {{- end }}
 
+    {{- if or .Values.imap.enabled .Values.imap.host }}
+    [imap]
+    enabled = {{ .Values.imap.enabled }}
+    host = {{ .Values.imap.host | quote }}
+    port = {{ .Values.imap.port }}
+    username = {{ .Values.imap.username | quote }}
+    # password is injected by IMAP_PASSWORD from secret.yaml
+    security = {{ .Values.imap.security | quote }}
+    mailbox = {{ .Values.imap.mailbox | quote }}
+    timeout_seconds = {{ .Values.imap.timeoutSeconds }}
+    {{- end }}
+
     [monitoring]
+    host_healthcheck_enabled = {{ .Values.monitoring.hostHealthcheckEnabled }}
+    host_healthcheck_targets = [{{ range $i, $target := .Values.monitoring.hostHealthcheckTargets }}{{ if $i }}, {{ end }}{ name = {{ $target.name | quote }}, address = {{ $target.address | quote }}, role = {{ $target.role | quote }}, port = {{ default 9100 $target.port }} }{{ end }}]
+    infrastructure_topology_enabled = {{ .Values.monitoring.infrastructureTopologyEnabled }}
+    infrastructure_topology_retention_seconds = {{ .Values.monitoring.infrastructureTopologyRetentionSeconds }}
+    infrastructure_topology_trace_targets = {{ .Values.monitoring.infrastructureTopologyTraceTargets | toJson }}
+    infrastructure_topology_peer_targets = [{{ range $i, $target := .Values.monitoring.infrastructureTopologyPeerTargets }}{{ if $i }}, {{ end }}{ source_host_id = {{ $target.source_host_id | quote }}, target_host_id = {{ $target.target_host_id | quote }}, address = {{ $target.address | quote }}, port = {{ default 9100 $target.port }} }{{ end }}]
+    # Observer identities are injected by Secret environment, never by this ConfigMap.
     prometheus_base_url = {{ .Values.monitoring.prometheusBaseUrl | quote }}
     prometheus_username = {{ .Values.monitoring.prometheusUsername | quote }}
     # prometheus_password는 secret.yaml의 PROMETHEUS_PASSWORD 환경변수로 주입됩니다
@@ -349,10 +392,12 @@ data:
 
     [monitoring.dashboards]
     node_uid = {{ .Values.monitoring.dashboards.nodeUid | quote }}
+    node_temperatures_uid = {{ .Values.monitoring.dashboards.nodeTemperaturesUid | quote }}
     rabbitmq_uid = {{ .Values.monitoring.dashboards.rabbitmqUid | quote }}
     mysqld_uid = {{ .Values.monitoring.dashboards.mysqldUid | quote }}
     proxysql_uid = {{ .Values.monitoring.dashboards.proxysqlUid | quote }}
     memcached_uid = {{ .Values.monitoring.dashboards.memcachedUid | quote }}
+    valkey_uid = {{ .Values.monitoring.dashboards.valkeyUid | quote }}
     etcd_uid = {{ .Values.monitoring.dashboards.etcdUid | quote }}
     haproxy_uid = {{ .Values.monitoring.dashboards.haproxyUid | quote }}
     libvirt_uid = {{ .Values.monitoring.dashboards.libvirtUid | quote }}
@@ -361,6 +406,36 @@ data:
     instance_cpu_uid = {{ .Values.monitoring.dashboards.instanceCpuUid | quote }}
     instance_gpu_uid = {{ .Values.monitoring.dashboards.instanceGpuUid | quote }}
 
+    [monitoring.infrastructure_fabric]
+    revision = {{ .Values.monitoring.infrastructureFabric.revision }}
+    poll_interval_seconds = {{ .Values.monitoring.infrastructureFabric.pollIntervalSeconds }}
+    freshness_seconds = {{ .Values.monitoring.infrastructureFabric.freshnessSeconds }}
+    timeout_seconds = {{ .Values.monitoring.infrastructureFabric.timeoutSeconds }}
+    retries = {{ .Values.monitoring.infrastructureFabric.retries }}
+    concurrency = {{ .Values.monitoring.infrastructureFabric.concurrency }}
+    poll_budget_seconds = {{ .Values.monitoring.infrastructureFabric.pollBudgetSeconds }}
+    max_ports = {{ .Values.monitoring.infrastructureFabric.maxPorts }}
+    max_neighbors = {{ .Values.monitoring.infrastructureFabric.maxNeighbors }}
+    max_varbinds = {{ .Values.monitoring.infrastructureFabric.maxVarbinds }}
+    retention_seconds = {{ .Values.monitoring.infrastructureFabric.retentionSeconds }}
+    # AuthPriv targets are injected by MONITORING_INFRASTRUCTURE_FABRIC__TARGETS Secret.
+
+    [experience]
+    enabled = {{ .Values.experience.enabled }}
+    anonymous_read_enabled = {{ .Values.experience.anonymousReadEnabled }}
+    detail_retention_days = {{ .Values.experience.detailRetentionDays }}
+    aggregate_retention_days = {{ .Values.experience.aggregateRetentionDays }}
+
+    [traffic_analytics]
+    enabled = {{ .Values.trafficAnalytics.enabled }}
+    retention_days = {{ .Values.trafficAnalytics.retentionDays }}
+    geoip_mmdb = {{ .Values.trafficAnalytics.geoipMmdb | quote }}
+    cluster_cidrs = {{ .Values.trafficAnalytics.clusterCidrs | toJson }}
+    backend_trusted_proxy_cidrs = {{ .Values.trafficAnalytics.backendTrustedProxyCidrs | toJson }}
+    frontend_trusted_proxy_cidrs = {{ .Values.trafficAnalytics.frontendTrustedProxyCidrs | toJson }}
+    site_country = {{ .Values.trafficAnalytics.siteCountry | quote }}
+    # HMAC and ingestion secrets are injected by TRAFFIC_ANALYTICS__* environment keys.
+
     {{- if .Values.notion.enabled }}
 
     [notion]
@@ -368,12 +443,11 @@ data:
     {{- end }}
 
     [security]
-    admin_legacy_project_policy = {{ .Values.security.adminLegacyProjectPolicy }}
     login_max_attempts = {{ .Values.security.loginMaxAttempts }}
     login_lockout_seconds = {{ .Values.security.loginLockoutSeconds }}
     login_backoff_base = {{ .Values.security.loginBackoffBase }}
   config.gpu.toml: |
-{{- if .Values.gpu.configToml }}
+{{- if hasKey .Values.gpu "configToml" }}
 {{ .Values.gpu.configToml | indent 4 }}
 {{- else }}
 {{ .Files.Get "files/config.gpu.toml" | indent 4 }}

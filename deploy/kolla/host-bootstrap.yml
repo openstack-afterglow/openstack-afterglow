@@ -1,0 +1,16 @@
+---
+- name: Configure Afterglow IOMMU settings on selected compute hosts
+  hosts: compute
+  gather_facts: true
+  become: true
+  serial: "{{ kolla_serial | default('0') }}"
+  tasks:
+    - name: Configure IOMMU and VFIO modules for the next boot
+      ansible.builtin.include_role:
+        name: afterglow
+        tasks_from: iommu_bootstrap
+
+    - name: Report whether GPU IOMMU groups allow GPU-only passthrough
+      ansible.builtin.include_role:
+        name: afterglow
+        tasks_from: gpu_group_preflight

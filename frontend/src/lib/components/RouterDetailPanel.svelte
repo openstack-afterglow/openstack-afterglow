@@ -7,14 +7,17 @@
 	import RouterInfoSection from '$lib/components/router/RouterInfoSection.svelte';
 	import RouterGatewaySection from '$lib/components/router/RouterGatewaySection.svelte';
 	import RouterInterfacesSection from '$lib/components/router/RouterInterfacesSection.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 
 	interface Props {
 		routerId: string;
 		onClose?: () => void;
 		onDeleted?: () => void;
+		/** True only for the router a tutorial just created; anchors its delete button. */
+		highlightDelete?: boolean;
 	}
 
-	let { routerId, onClose, onDeleted }: Props = $props();
+	let { routerId, onClose, onDeleted, highlightDelete = false }: Props = $props();
 
 	const s = createRouterDetailController({
 		routerId: () => routerId,
@@ -26,8 +29,9 @@
 	});
 	provideRouterDetailController(s);
 
-	const ar = createAutoRefresh(() => s.fetchRouter(), {
+	const ar = createAutoRefresh((force) => s.fetchRouter(force), {
 		storageKey: 'router-detail-panel',
+		invokeOnMount: false,
 		defaultActive: true,
 		defaultInterval: 30,
 		intervalOptions: [10, 15, 30, 60],
@@ -41,15 +45,15 @@
 	});
 </script>
 
-<div class="p-6 text-ink-1">
+<div class="flex min-h-full flex-col text-ink-1 {s.loading && !s.router ? '' : 'p-6'}">
 	<RouterDetailHeader {ar} {onClose} {routerId} />
 
-	{#if s.loading}
-		<div class="text-ink-2 text-sm">{t('router.loading')}</div>
+	{#if s.loading && !s.router}
+		<LoadingState variant="surface" label={t('router.loading')} />
 	{:else if s.error}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">{s.error}</div>
 	{:else if s.router}
-		<RouterInfoSection />
+		<RouterInfoSection {highlightDelete} />
 		<RouterGatewaySection />
 		<RouterInterfacesSection />
 	{/if}

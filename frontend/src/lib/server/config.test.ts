@@ -70,6 +70,29 @@ describe('loadPublicSiteConfig fallback', () => {
 		expect(loadPublicSiteConfig().runtime.api_base).toBe('https://cloud.dmslab.re.kr');
 	});
 
+	async function loadWithToml(toml: string) {
+		vi.doMock('fs', async (importOriginal) => ({
+			...(await importOriginal()),
+			readFileSync: vi.fn(() => toml),
+		}));
+		// Loaded after the filesystem mock: the module caches its TOML-derived config on first load.
+		const { loadPublicSiteConfig } = await import('./config');
+		return loadPublicSiteConfig();
+	}
+
+	it('publishes an explicit bare-origin MCP URL as the exact root resource', async () => {
+		const config = await loadWithToml('[mcp]\npublic_url = "https://MCP.example.test/"\n');
+
+		expect(config.mcp_url).toBe('https://mcp.example.test');
+	});
+
+	it('keeps an explicit MCP path exactly and leaves the unset fallback to the API base', async () => {
+		expect((await loadWithToml('[mcp]\npublic_url = "https://mcp.example.test/control/mcp/"\n')).mcp_url).toBe(
+			'https://mcp.example.test/control/mcp',
+		);
+		vi.resetModules();
+		expect((await loadWithToml('[app]\nsite_name = "Afterglow"\n')).mcp_url).toBe('');
+	});
 });
 
 describe('frontend CSP branding origins', () => {
@@ -99,7 +122,6 @@ describe('frontend CSP branding origins', () => {
 					s3_base: s3Origin,
 					grafana_base: '',
 					librechat_base: '',
-					gitlab_base: '',
 				},
 			}),
 		}));
@@ -135,9 +157,8 @@ describe('frontend CSP branding origins', () => {
 		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
 	});
 
-	it('includes librechat_base and gitlab_base in frame-src (LibreChat embed + its own OIDC redirect)', async () => {
+	it('includes librechat_base in frame-src for the LibreChat embed', async () => {
 		const librechatOrigin = 'https://chat.dmslab.re.kr';
-		const gitlabOrigin = 'https://git.dmslab.re.kr';
 
 		vi.resetModules();
 		vi.doMock('$lib/server/config', () => ({
@@ -155,7 +176,6 @@ describe('frontend CSP branding origins', () => {
 					s3_base: '',
 					grafana_base: '',
 					librechat_base: librechatOrigin,
-					gitlab_base: gitlabOrigin,
 				},
 			}),
 		}));
@@ -174,6 +194,5 @@ describe('frontend CSP branding origins', () => {
 		const frameSrcDirective = csp!.split(';').map((d) => d.trim()).find((d) => d.startsWith('frame-src'));
 
 		expect(frameSrcDirective).toContain(librechatOrigin);
-		expect(frameSrcDirective).toContain(gitlabOrigin);
 	});
 });

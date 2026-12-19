@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, select
 from app.api.deps import CacheMode, cache_mode, get_os_conn, get_token_info
 from app.config import get_settings
 from app.database import get_session_factory, is_db_available
-from app.services import cinder, nova, prom_query
+from app.services import cinder, compute_pools, flavor_automation_policy, native_telemetry, nova, prom_query
 from app.services import manila as manila_svc
 from app.services import neutron as neutron_svc
 from app.services import swift as swift_svc
@@ -26,9 +26,18 @@ from app.services import trove as trove_svc
 from app.services.cache import cached_call, ttl_fast, ttl_normal, ttl_static
 from app.services.flavor_eligibility import parse_gpu_demand
 from app.services.keystone import get_drover_proxy
+from app.services.quota_forecast import (
+    _FORECAST_HORIZON_DAYS,
+    _FORECAST_WINDOW_DAYS,
+    _allocation_series,
+    _linear_forecast,
+)
 
 router = APIRouter()
 _logger = logging.getLogger(__name__)
+# Display inventory survives the default 30-second poll. Native quota,
+# compute-pool accounting and admission keep their own fresh read contracts.
+_INVENTORY_TTL_SECONDS = 45
 
 
 def _dashboard_service_unavailable(detail: str) -> HTTPException:
@@ -64,6 +73,7 @@ def _list_servers_as_dicts(conn):
             "status": getattr(s, "status", "") or "",
             "flavor_id": getattr(s, "flavor_id", None),
             "flavor_name": getattr(s, "flavor_name", None),
+            "flavor_display_name": getattr(s, "flavor_display_name", None),
             "ip_addresses": [_serialize_ip_address(ip) for ip in (getattr(s, "ip_addresses", None) or [])],
             "created_at": getattr(s, "created_at", None),
         }
@@ -108,6 +118,7 @@ def _recent_instances(servers: list[dict], limit: int = 5) -> list[dict]:
                     "name": row.get("name", "") or "",
                     "status": row.get("status", "") or "",
                     "flavor_name": row.get("flavor_name"),
+                    "flavor_display_name": row.get("flavor_display_name"),
                     "ip_addresses": row.get("ip_addresses") or [],
                     "created_at": row.get("created_at"),
                 },
@@ -135,100 +146,43 @@ def _usage_hours(created_at: str | None) -> float:
         return 0.0
 
 
-def _gpu_count_from_flavor(name: str, extra_specs: dict) -> int:
-    # 1차: pci_passthrough:alias 에서 GPU 디바이스 카운트 (audio 제외)
-    alias = extra_specs.get("pci_passthrough:alias", "")
-    if alias:
-        count = 0
-        for entry in alias.split(","):
-            entry = entry.strip()
-            if ":" not in entry:
-                continue
-            dev, num = entry.rsplit(":", 1)
-            if "audio" in dev.lower():
-                continue
-            try:
-                count += int(num)
-            except ValueError:
-                count += 1
-        if count > 0:
-            return count
-    # 2차: :category 키에 gpu 포함 여부
-    cat = extra_specs.get(":category", "")
-    if "gpu" in cat.lower():
-        return 1
-    # 3차: 이름 기반 fallback
-    m = re.match(r"^gpu[._]\w+?(?:x(\d+))?[._]", name)
-    if m:
-        return int(m.group(1)) if m.group(1) else 1
-    return 0
-
-
-_FORECAST_WINDOW_DAYS = 7
-_FORECAST_HORIZON_DAYS = 30
-
-
-def _quota_pct(in_use: float, limit: float) -> float | None:
-    """Return a bounded quota percentage, or ``None`` for unlimited/unknown limits."""
-    if limit > 0:
-        return min(100.0, round(in_use / limit * 100, 1))
+async def _gpu_policy_for_flavors(flavors):
+    if any(
+        isinstance(flavor, dict)
+        and (flavor.get("extra_specs") or {}).get("afterglow:managed_by") == "domain-compute-v1"
+        for flavor in flavors
+    ):
+        return await flavor_automation_policy.capabilities()
     return None
 
 
-def _allocation_series(
-    rows: list[dict],
-    sample_times: list[datetime],
-    weight: Callable[[dict], float],
-) -> list[float]:
-    """Sum the allocation weight of usage rows alive at each sample time."""
-    series: list[float] = []
-    for sample in sample_times:
-        total = 0.0
-        for row in rows:
-            started = row["started"]
-            ended = row["ended"]
-            if started is not None and started <= sample and (ended is None or ended > sample):
-                total += weight(row)
-        series.append(round(total, 2))
-    return series
+async def _gpu_demand_from_flavor(flavor, capabilities):
+    specs = flavor.get("extra_specs") or {}
+    if specs.get("afterglow:managed_by") != "domain-compute-v1":
+        return parse_gpu_demand(flavor)
+    if capabilities is None:
+        raise HTTPException(503, "compute_pool_gpu_accounting_unqualified")
+    try:
+        return await compute_pools.approved_gpu_requirements(specs, capabilities)
+    except compute_pools.ComputePoolUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
-def _linear_forecast(
-    series: list[float],
-    *,
-    in_use: float,
-    limit: float,
-    has_rows: bool,
-    window_days: int = _FORECAST_WINDOW_DAYS,
-    horizon_days: int = _FORECAST_HORIZON_DAYS,
-) -> dict:
-    """Extend the least-squares daily slope of the recent allocation window."""
-    points = series[-window_days:]
-    trend_available = has_rows and len(points) >= 2
-    slope: float | None = None
-    if trend_available:
-        count = len(points)
-        x_mean = (count - 1) / 2
-        y_mean = sum(points) / count
-        denominator = sum((x - x_mean) ** 2 for x in range(count))
-        slope = round(sum((x - x_mean) * (y - y_mean) for x, y in enumerate(points)) / denominator, 2)
+async def _gpu_count_from_flavor(name: str, extra_specs: dict, capabilities=None) -> int:
+    return sum((await _gpu_demand_from_flavor({"name": name, "extra_specs": extra_specs}, capabilities)).values())
 
-    projected_pct: float | None = None
-    days_to_limit: int | None = None
-    if limit > 0 and slope is not None:
-        projected_pct = max(0.0, min(100.0, round((in_use + slope * horizon_days) / limit * 100, 1)))
-        if in_use >= limit:
-            days_to_limit = 0
-        elif slope > 0:
-            days_to_limit = math.ceil((limit - in_use) / slope)
-    return {
-        "current_pct": _quota_pct(in_use, limit),
-        "slope_per_day": slope,
-        "projected_pct": projected_pct,
-        "days_to_limit": days_to_limit,
-        "trend_available": trend_available,
-        "series": series,
-    }
+
+def _gpu_count_from_missing_flavor(name: str | None) -> int:
+    """Infer legacy display counts only when no native flavor record is available."""
+    name = name or ""
+    for pattern in (
+        r"gpu\..+x([1-9]\d*)_\d+c_\d+g(?:\.[0-9a-f]{12}(?:[0-9a-f]{20})?)?",
+        r"gpu\..+\.([1-9]\d*)gpu\.\d+c\.\d+g(?:\.[0-9a-f]{12}(?:[0-9a-f]{20})?)?",
+    ):
+        match = re.fullmatch(pattern, name, re.IGNORECASE)
+        if match:
+            return int(match.group(1))
+    return sum(parse_gpu_demand({"name": name, "extra_specs": {}}).values())
 
 
 def _usage_quota_entry(source: object, key: str) -> dict:
@@ -236,10 +190,113 @@ def _usage_quota_entry(source: object, key: str) -> dict:
     entry = source.get(key) if isinstance(source, dict) else None
     if isinstance(entry, dict) and "limit" in entry and "in_use" in entry:
         try:
-            return {"in_use": int(entry["in_use"]), "limit": int(entry["limit"])}
+            values = {"in_use": int(entry["in_use"]), "limit": int(entry["limit"])}
+            if entry.get("quota_scope") == "domain":
+                values.update(
+                    {
+                        key: entry[key]
+                        for key in ("quota_scope", "domain_id", "available", "project_limit", "project_in_use")
+                        if key in entry
+                    }
+                )
+            return values
         except (TypeError, ValueError):
             pass
     return {"in_use": 0, "limit": 0}
+
+
+def _shared_pool_quota(snapshot: dict, resource: str) -> dict:
+    headroom = [snapshot["available"].get(resource, 0), snapshot["project_available"].get(resource, -1)]
+    finite = [value for value in headroom if value != -1]
+    return {
+        "limit": snapshot["limits"].get(resource, -1 if resource in {"CPU", "MEMORY_MB"} else 0),
+        "in_use": snapshot["usage"].get(resource, 0),
+        "reserved": 0,
+        "available": min(finite) if finite else -1,
+        "quota_scope": "domain",
+        "control_scope": "afterglow",
+        "domain_id": snapshot["domain_id"],
+        "project_limit": snapshot["project_limits"].get(resource),
+        "project_in_use": snapshot["project_usage"].get(resource, 0),
+    }
+
+
+async def _with_compute_pool(conn, project_id: str, quota: dict, *, snapshot=None) -> tuple[dict, dict | None]:
+    try:
+        if isinstance(snapshot, compute_pools.ComputePoolUnavailable):
+            raise snapshot
+        if isinstance(snapshot, BaseException):
+            raise compute_pools.ComputePoolUnavailable("compute_pool_native_unavailable") from snapshot
+        snapshot = snapshot if snapshot is not None else await compute_pools.project_pool_snapshot(conn, project_id)
+    except compute_pools.ComputePoolUnavailable as exc:
+        # Keep the exact fail-closed reason so transient dashboard warnings are diagnosable.
+        code = str(exc) if re.fullmatch(r"compute_pool_[a-z_]+", str(exc)) else "compute_pool_native_unavailable"
+        cause = exc.__cause__
+        # The log filter masks every string argument, so the bounded internal
+        # code and exception class name are part of the message itself.
+        _logger.warning(
+            f"Compute pool snapshot unavailable: reason={code} cause={type(cause).__name__ if cause else 'none'}"
+        )
+        return {**quota, "cores": None, "ram": None}, {
+            "state": "unavailable",
+            "policy_ready": False,
+            "control_scope": "afterglow",
+            "domain_id": None,
+            "limits": {},
+            "usage": {},
+            "available": {},
+            "project_limits": {},
+            "project_usage": {},
+            "project_available": {},
+            "error": code,
+        }
+    if snapshot["state"] == "unmanaged":
+        return quota, None
+    summary = {
+        key: snapshot[key]
+        for key in (
+            "state",
+            "domain_id",
+            "policy_ready",
+            "control_scope",
+            "limits",
+            "usage",
+            "available",
+            "project_limits",
+            "project_usage",
+            "project_available",
+        )
+    }
+    if snapshot["state"] == "active" and snapshot.get("policy_ready") is not True:
+        summary.update(state="unavailable", error="compute_pool_policy_unavailable")
+        return {**quota, "cores": None, "ram": None}, summary
+    if snapshot["state"] != "active":
+        return {**quota, "cores": None, "ram": None}, summary
+    effective = dict(quota)
+    for key, resource in (("cores", "CPU"), ("ram", "MEMORY_MB")):
+        native = quota.get(key)
+        if not isinstance(native, dict):
+            effective[key] = None
+            continue
+        shared = _shared_pool_quota(snapshot, resource)
+        native_available = native.get("available")
+        if native_available is None:
+            limit, used, reserved = native.get("limit"), native.get("in_use"), native.get("reserved", 0)
+            if all(type(value) is int for value in (limit, used, reserved)):
+                native_available = -1 if limit == -1 else max(0, limit - used - reserved)
+        if type(native_available) is not int:
+            effective[key] = None
+            continue
+        finite = [value for value in (native_available, shared["available"]) if value != -1]
+        effective[key] = {
+            **shared,
+            "available": min(finite) if finite else -1,
+            "pool_available": shared["available"],
+            "native_project_limit": native.get("limit"),
+            "native_project_in_use": native.get("in_use"),
+            "native_project_available": native_available,
+        }
+    return effective, summary
 
 
 @router.get("/summary")
@@ -255,7 +312,7 @@ async def get_dashboard_summary(
         try:
             servers = await cached_call(
                 f"afterglow:nova:{project_id}:servers",
-                ttl_fast(),
+                _INVENTORY_TTL_SECONDS,
                 lambda: _list_servers_as_dicts(conn),
                 enabled=cm.enabled,
                 refresh=cm.refresh,
@@ -279,7 +336,7 @@ async def get_dashboard_summary(
         servers, all_flavors = await asyncio.gather(
             cached_call(
                 f"afterglow:nova:{project_id}:servers",
-                ttl_fast(),
+                _INVENTORY_TTL_SECONDS,
                 lambda: _list_servers_as_dicts(conn),
                 enabled=cm.enabled,
                 refresh=cm.refresh,
@@ -297,6 +354,7 @@ async def get_dashboard_summary(
 
     flavors_by_id: dict = {f["id"]: f for f in all_flavors}
     flavors_by_name: dict = {f["name"]: f for f in all_flavors}
+    gpu_policy = await _gpu_policy_for_flavors(all_flavors)
 
     gpu_used = 0
     for s in servers:
@@ -305,7 +363,11 @@ async def get_dashboard_summary(
         fl = flavors_by_id.get(s.get("flavor_id") or "", {})
         if not fl and s.get("flavor_name"):
             fl = flavors_by_name.get(s["flavor_name"], {})
-        gpu_used += _gpu_count_from_flavor(fl.get("name", ""), fl.get("extra_specs", {}))
+        gpu_used += (
+            await _gpu_count_from_flavor(fl.get("name", ""), fl.get("extra_specs", {}), gpu_policy)
+            if fl
+            else _gpu_count_from_missing_flavor(s.get("flavor_name"))
+        )
 
     return {
         "instances": {
@@ -556,6 +618,8 @@ async def get_project_quotas(
                 overview.get("network"),
                 overview.get("file_storage"),
             )
+            compute, pool = await _with_compute_pool(conn, project_id, overview["compute"])
+            overview = {**overview, "compute": compute, **({"compute_pool": pool} if pool else {})}
             return {**overview, "alerts": _overview_quota_alerts(overview)}
         except HTTPException:
             raise
@@ -565,41 +629,52 @@ async def get_project_quotas(
 
     async def _fetch_quotas():
         tasks: list = [
-            asyncio.to_thread(nova.get_project_quota, conn, project_id),
+            asyncio.to_thread(nova.get_project_quota, conn, project_id, include_native=True),
             asyncio.to_thread(cinder.get_volume_quota, conn, project_id),
             asyncio.to_thread(neutron_svc.get_network_quota, conn, project_id),
         ]
         if settings.service_manila_enabled:
             tasks.append(asyncio.to_thread(manila_svc.get_file_storage_quota, conn))
         if settings.service_trove_enabled:
-            tasks.append(asyncio.to_thread(trove_svc.count_instances, conn))
+            tasks.append(asyncio.to_thread(trove_svc.count_instances, conn, strict=True))
         if settings.service_swift_enabled:
-            tasks.append(asyncio.to_thread(swift_svc.get_account_metadata, conn))
-        return list(await asyncio.gather(*tasks))
+            tasks.append(asyncio.to_thread(swift_svc.get_account_metadata, conn, strict=True))
+        results = list(await asyncio.gather(*tasks, return_exceptions=True))
+        required_count = 3 + int(settings.service_manila_enabled)
+        for index, result in enumerate(results):
+            if isinstance(result, BaseException):
+                if index < required_count or not isinstance(result, Exception):
+                    raise result
+                _logger.warning("dashboard optional quota usage 조회 실패", exc_info=result)
+                results[index] = None
+        return results
 
     try:
         results = await cached_call(
-            f"afterglow:dashboard:{project_id}:quotas",
+            f"afterglow:dashboard:{project_id}:quotas:native-v2",
             ttl_normal(),
             _fetch_quotas,
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
-        compute_q, volume_q, network_q = results[0], results[1], results[2]
+        compute_projection, volume_q, network_q = results[0], results[1], results[2]
+        compute_q = compute_projection["compute"]
+        native_compute_q = compute_projection["native_compute"]
         idx = 3
         file_storage_q = results[idx] if settings.service_manila_enabled else {"limit": 0, "in_use": 0, "reserved": 0}
         if settings.service_manila_enabled:
             idx += 1
-        trove_count: int = results[idx] if settings.service_trove_enabled else 0
+        trove_count: int | None = results[idx] if settings.service_trove_enabled else None
         if settings.service_trove_enabled:
             idx += 1
-        swift_meta: dict = (
-            results[idx]
-            if settings.service_swift_enabled
-            else {"container_count": 0, "object_count": 0, "bytes_used": 0}
-        )
+        swift_meta: dict | None = results[idx] if settings.service_swift_enabled else None
     except Exception:
         raise HTTPException(status_code=500, detail="작업 실패")
+    try:
+        pool_snapshot = await compute_pools.project_pool_snapshot(conn, project_id)
+    except compute_pools.ComputePoolUnavailable as exc:
+        pool_snapshot = exc
+    compute_q, pool = await _with_compute_pool(conn, project_id, compute_q, snapshot=pool_snapshot)
 
     # Afterglow local GPU quota authority.
     gpu_quota: list[dict] = []
@@ -608,23 +683,62 @@ async def get_project_quotas(
         from app.services.gpu_quota import get_effective_gpu_quota_status
 
         pid = conn._afterglow_project_id
-        status_list = await get_effective_gpu_quota_status(conn, pid)
+        if isinstance(pool_snapshot, BaseException):
+            raise pool_snapshot
+        status_list = await get_effective_gpu_quota_status(conn, pid, pool_snapshot=pool_snapshot)
         if not isinstance(status_list, list):
             raise ValueError("get_effective_gpu_quota_status response is not a list")
         gpu_quota = status_list
     except Exception:
         gpu_quota_available = False
         _logger.warning("GPU quota 조회 실패", exc_info=True)
+    if pool and pool["state"] != "active":
+        gpu_quota, gpu_quota_available = [], False
+
+    optional_usage = (
+        ("database", settings.service_trove_enabled, trove_count),
+        ("object_storage", settings.service_swift_enabled, swift_meta),
+    )
 
     return {
         "compute": compute_q,
+        "native_compute": native_compute_q,
         "storage": volume_q,
         "network": network_q,
         "file_storage": file_storage_q,
         "gpu": gpu_quota,
         "gpu_available": gpu_quota_available,
+        **({"compute_pool": pool} if pool else {}),
         "database": {"instances_count": trove_count},
         "object_storage": swift_meta,
+        "unavailable_sections": [name for name, enabled, value in optional_usage if enabled and value is None],
+        "disabled_sections": [name for name, enabled, _value in optional_usage if not enabled],
+    }
+
+
+@router.get("/snapshot")
+async def get_dashboard_snapshot(
+    response: Response,
+    recent_limit: int = Query(12, ge=5, le=12),
+    conn: openstack.connection.Connection = Depends(get_os_conn),
+    cm: CacheMode = Depends(cache_mode),
+):
+    """Share one current native proof across the overview's core read sections."""
+    from app.services.identity_roles import _to_completion
+
+    response.headers["Cache-Control"] = "private, no-store"
+    results = await _to_completion(
+        asyncio.gather(
+            get_dashboard_summary(view="overview", recent_limit=recent_limit, conn=conn, cm=cm),
+            get_project_quotas(view="overview", conn=conn, cm=cm),
+            return_exceptions=True,
+        )
+    )
+    return {
+        name: {"data": None, "error": f"{name}_unavailable"}
+        if isinstance(result, BaseException)
+        else {"data": result, "error": None}
+        for name, result in zip(("summary", "quotas"), results, strict=True)
     }
 
 
@@ -642,13 +756,12 @@ async def get_gpu_available(
         raise HTTPException(status_code=404, detail="GPU 가용량 조회가 비활성화되어 있습니다")
 
     def _collect():
-        import openstack
-
+        from app.services import native_transport
         from app.services.gpu_inventory import _collect_gpu_hosts
 
         # get_admin_connection_for_project()는 project_id(UUID)를 기대하므로
         # admin project는 project_name으로 직접 연결 생성 (gpu_quota.py와 동일 패턴)
-        admin_conn = openstack.connect(
+        admin_conn = native_transport.connect(
             load_envvars=False,
             load_yaml_config=False,
             auth_url=s.os_auth_url,
@@ -668,6 +781,7 @@ async def get_gpu_available(
             "gpu_types": [
                 {
                     "device_name": t["device_name"],
+                    "resource_class": t["resource_class"],
                     "vendor": t["vendor"],
                     "total": t["total"],
                     "used": t["used"],
@@ -695,29 +809,28 @@ async def get_gpu_available(
         status_list = await get_effective_gpu_quota_status(conn, pid)
         if not isinstance(status_list, list):
             raise ValueError("get_effective_gpu_quota_status response is not a list")
+        pooled = any(isinstance(item, dict) and item.get("quota_scope") == "domain" for item in status_list)
+        key_field = "resource_class" if pooled else "gpu_type"
         quotas = {
-            item["gpu_type"]: item["limit"]
+            item[key_field]: item
             for item in status_list
-            if isinstance(item, dict) and isinstance(item.get("gpu_type"), str) and type(item.get("limit")) is int
+            if isinstance(item, dict) and isinstance(item.get(key_field), str) and type(item.get("limit")) is int
         }
-        usage = {
-            item["gpu_type"]: item["in_use"]
-            for item in status_list
-            if isinstance(item, dict) and isinstance(item.get("gpu_type"), str) and type(item.get("in_use")) is int
-        }
-        name_to_alias = build_device_name_to_alias_map()
+        name_to_alias = {} if pooled else build_device_name_to_alias_map()
 
         filtered = []
         for t in data["gpu_types"]:
-            alias = name_to_alias.get(t["device_name"], "")
-            limit = quotas.get(alias, 0)
+            key = t.get("resource_class") if pooled else name_to_alias.get(t["device_name"], "")
+            quota = quotas.get(key, {})
+            limit = quota.get("limit", 0)
             if limit == 0:
                 continue
-            in_use = usage.get(alias, 0)
+            in_use = quota.get("in_use", 0)
             if limit == -1:
-                filtered.append(t)
+                remaining = quota.get("available", -1)
+                filtered.append(t if remaining == -1 else {**t, "available": min(remaining, t["available"])})
             else:
-                quota_remaining = max(limit - in_use, 0)
+                quota_remaining = quota.get("available", max(limit - in_use, 0))
                 filtered.append(
                     {
                         **t,
@@ -793,7 +906,7 @@ async def get_dashboard_overview(
         servers, compute_lim, volume_lim, fips = await asyncio.gather(
             cached_call(
                 f"afterglow:nova:{project_id}:servers",
-                ttl_fast(),
+                _INVENTORY_TTL_SECONDS,
                 lambda: _list_servers_as_dicts(conn),
                 enabled=cm.enabled,
                 refresh=cm.refresh,
@@ -881,6 +994,7 @@ async def get_dashboard_overview(
 
 @router.get("/usage-stats")
 async def get_dashboard_usage_stats(
+    response: Response,
     period: str = Query("30d", alias="range", description="24h|7d|14d|30d"),
     conn: openstack.connection.Connection = Depends(get_os_conn),
     cm: CacheMode = Depends(cache_mode),
@@ -893,7 +1007,7 @@ async def get_dashboard_usage_stats(
         servers, flavors, volumes, nova_usage = await asyncio.gather(
             cached_call(
                 f"afterglow:nova:{project_id}:servers",
-                ttl_fast(),
+                _INVENTORY_TTL_SECONDS,
                 lambda: _list_servers_as_dicts(conn),
                 enabled=cm.enabled,
                 refresh=cm.refresh,
@@ -936,6 +1050,7 @@ async def get_dashboard_usage_stats(
 
     flavors_by_id = {f["id"]: f for f in flavors}
     flavors_by_name = {f["name"]: f for f in flavors}
+    gpu_policy = await _gpu_policy_for_flavors(flavors)
 
     # 인스턴스별 vCPU/RAM (모든 상태 포함, vCPU 내림차순)
     top_instances = []
@@ -951,22 +1066,42 @@ async def get_dashboard_usage_stats(
                 "id": s.get("id"),
                 "name": s.get("name", ""),
                 "flavor_name": fl_name,
+                "flavor_display_name": s.get("flavor_display_name"),
                 "vcpus": fl_vcpus,
                 "ram_mb": fl_ram,
                 "disk_gb": fl_disk,
                 "status": s.get("status", "ACTIVE"),
                 "usage_hours": _usage_hours(s.get("created_at")),
-                "gpu": _gpu_count_from_flavor(fl_name, fl_extra),
+                "gpu": (
+                    await _gpu_count_from_flavor(fl_name, fl_extra, gpu_policy)
+                    if fl
+                    else _gpu_count_from_missing_flavor(fl_name)
+                ),
             }
         )
     top_instances.sort(key=lambda x: x["vcpus"], reverse=True)
     top20 = top_instances[:20]
 
-    # 인스턴스별 실 사용률 — libvirt instant query (Prometheus 미가용 시 silent fallback)
+    response.headers["Cache-Control"] = "no-store"
+    now = int(datetime.now(UTC).timestamp())
+    native = await native_telemetry.project_series(
+        conn, project_id, ["cpu", "memory"], start_ts=now - 600, end_ts=now, step_s=60
+    )
+    native_instances = native.get("instances", {})
+    native_values = {"cpu": {}, "memory": {}}
+    for inst in top20:
+        observed = native_instances.get(inst["id"], {})
+        for key in native_values:
+            measurement = observed.get(key, {})
+            if measurement.get("series"):
+                native_values[key][inst["id"]] = round(measurement["series"][-1]["value"], 1)
+
+    # Keep existing libvirt measurements only where native data is missing.
     uuids = [inst["id"] for inst in top20 if prom_query.is_safe_label_value(inst.get("id"))]
-    cpu_by_id: dict[str, float] = {}
-    ram_by_id: dict[str, float] = {}
-    if uuids:
+    cpu_by_id: dict[str, float] = dict(native_values["cpu"])
+    ram_by_id: dict[str, float] = dict(native_values["memory"])
+    fallback_status = {"cpu": "not_collected", "ram": "not_collected"}
+    if uuids and (len(cpu_by_id) < len(uuids) or len(ram_by_id) < len(uuids)):
         uuid_re = "|".join(uuids)
         cpu_expr = (
             f"sum by (instance_id) (rate(libvirt_domain_info_cpu_time_seconds_total[2m])"
@@ -979,22 +1114,41 @@ async def get_dashboard_usage_stats(
             f"avg by (instance_id) (libvirt_domain_memory_stats_used_percent"
             f' * on (instance, domain) group_left(instance_id) libvirt_domain_openstack_info{{instance_id=~"{uuid_re}"}})'
         )
-        try:
-            cpu_results, ram_results = await asyncio.gather(
-                prom_query.query_instant_multi(cpu_expr),
-                prom_query.query_instant_multi(ram_expr),
+        missing = [
+            (prefix, values, expression)
+            for prefix, values, expression in (("cpu", cpu_by_id, cpu_expr), ("ram", ram_by_id, ram_expr))
+            if any(iid not in values for iid in uuids)
+        ]
+        fallback_results = await asyncio.gather(
+            *(prom_query.query_instant_multi(expression) for _, _, expression in missing), return_exceptions=True
+        )
+        for (prefix, values, _), result in zip(missing, fallback_results, strict=True):
+            if isinstance(result, Exception):
+                fallback_status[prefix] = "unavailable"
+                continue
+            values.update(
+                {
+                    labels["instance_id"]: round(value, 1)
+                    for labels, value in result
+                    if labels.get("instance_id") in uuids
+                    and labels["instance_id"] not in values
+                    and math.isfinite(value)
+                }
             )
-            cpu_by_id = {
-                lbl["instance_id"]: round(v, 1) for lbl, v in cpu_results if "instance_id" in lbl and not math.isnan(v)
-            }
-            ram_by_id = {
-                lbl["instance_id"]: round(v, 1) for lbl, v in ram_results if "instance_id" in lbl and not math.isnan(v)
-            }
-        except Exception:
-            pass
     for inst in top20:
         inst["cpu_pct"] = cpu_by_id.get(inst["id"])
         inst["ram_pct"] = ram_by_id.get(inst["id"])
+        observed = native_instances.get(inst["id"], {})
+        for prefix, key, values in (("cpu", "cpu", cpu_by_id), ("ram", "memory", ram_by_id)):
+            selected_native = inst["id"] in native_values[key]
+            measurement = observed.get(key, {})
+            inst[f"{prefix}_source"] = "gnocchi" if selected_native else ("libvirt" if inst["id"] in values else None)
+            inst[f"{prefix}_status"] = (
+                measurement.get("status", "available")
+                if selected_native
+                else ("available" if inst["id"] in values else fallback_status[prefix])
+            )
+            inst[f"{prefix}_native_status"] = measurement.get("status", native.get("status", "not_collected"))
 
     # 볼륨 타입별 집계
     vol_by_type: dict[str, int] = defaultdict(int)
@@ -1038,7 +1192,7 @@ async def get_dashboard_usage_report(
     end_dt = today.isoformat()
 
     try:
-        nova_usage, compute_q, volume_q, flavor_list, gpu_status = await asyncio.gather(
+        nova_usage, compute_q, volume_q, flavor_list, pool_snapshot = await asyncio.gather(
             cached_call(
                 f"afterglow:dashboard:{project_id}:nova_usage:{start_dt}:{end_dt}",
                 ttl_fast(),
@@ -1067,7 +1221,7 @@ async def get_dashboard_usage_report(
                 enabled=cm.enabled,
                 refresh=cm.refresh,
             ),
-            get_effective_gpu_quota_status(conn, project_id),
+            compute_pools.project_pool_snapshot(conn, project_id),
             return_exceptions=True,
         )
     except Exception:
@@ -1076,6 +1230,13 @@ async def get_dashboard_usage_report(
     usage = nova_usage if isinstance(nova_usage, dict) else {}
     quota = compute_q if isinstance(compute_q, dict) else {}
     volume_quota = volume_q if isinstance(volume_q, dict) else {}
+    quota, pool = await _with_compute_pool(conn, project_id, quota, snapshot=pool_snapshot)
+    try:
+        if isinstance(pool_snapshot, BaseException):
+            raise pool_snapshot
+        gpu_status = await get_effective_gpu_quota_status(conn, project_id, pool_snapshot=pool_snapshot)
+    except Exception as exc:
+        gpu_status = exc
     flavors = flavor_list if isinstance(flavor_list, list) else []
     gpu_available = isinstance(gpu_status, list)
     if not gpu_available:
@@ -1084,14 +1245,19 @@ async def get_dashboard_usage_report(
             exc_info=gpu_status if isinstance(gpu_status, BaseException) else None,
         )
     gpu_rows = gpu_status if gpu_available else []
+    if pool and pool["state"] != "active":
+        gpu_rows, gpu_available = [], False
 
     flavors_by_name = {f["name"]: f for f in flavors if isinstance(f, dict) and isinstance(f.get("name"), str)}
+    gpu_policy = await _gpu_policy_for_flavors(flavors)
     rows: list[dict] = []
     for su in usage.get("server_usages") or []:
         if not isinstance(su, dict):
             continue
         flavor_name = su.get("flavor") or "unknown"
-        gpu_map = parse_gpu_demand(flavors_by_name.get(flavor_name) or {"name": flavor_name, "extra_specs": {}})
+        gpu_map = await _gpu_demand_from_flavor(
+            flavors_by_name.get(flavor_name) or {"name": flavor_name, "extra_specs": {}}, gpu_policy
+        )
         rows.append(
             {
                 "su": su,
@@ -1159,7 +1325,27 @@ async def get_dashboard_usage_report(
     ram_quota = _usage_quota_entry(quota, "ram")
     volume_gb_quota = _usage_quota_entry(volume_quota, "gigabytes")
     gpu_quota = [
-        {"gpu_type": r["gpu_type"], "in_use": int(r.get("in_use") or 0), "limit": int(r.get("limit") or 0)}
+        {
+            "gpu_type": r["gpu_type"],
+            "in_use": int(r.get("in_use") or 0),
+            "limit": int(r.get("limit") or 0),
+            **(
+                {
+                    key: r[key]
+                    for key in (
+                        "quota_scope",
+                        "domain_id",
+                        "available",
+                        "project_limit",
+                        "project_in_use",
+                        "resource_class",
+                    )
+                    if key in r
+                }
+                if r.get("quota_scope") == "domain"
+                else {}
+            ),
+        }
         for r in gpu_rows
         if isinstance(r, dict) and isinstance(r.get("gpu_type"), str) and (r.get("limit") != 0 or r.get("in_use"))
     ]
@@ -1170,6 +1356,17 @@ async def get_dashboard_usage_report(
     has_rows = any(row["started"] is not None for row in rows)
 
     def _resource_forecast(weight: Callable[[dict], float], entry: dict) -> dict:
+        if pool and pool["state"] != "active":
+            return _linear_forecast([], in_use=0, limit=0, has_rows=False)
+        if entry.get("quota_scope") == "domain":
+            return {
+                **_linear_forecast([], in_use=entry["in_use"], limit=entry["limit"], has_rows=False),
+                **{
+                    key: entry[key]
+                    for key in ("quota_scope", "domain_id", "available", "project_limit", "project_in_use")
+                    if key in entry
+                },
+            }
         return _linear_forecast(
             _allocation_series(rows, samples, weight),
             in_use=entry["in_use"],
@@ -1177,7 +1374,7 @@ async def get_dashboard_usage_report(
             has_rows=has_rows,
         )
 
-    response.headers["Cache-Control"] = "private, max-age=60"
+    response.headers["Cache-Control"] = "no-store, private" if pool else "private, max-age=60"
     return {
         "range": period,
         "start": start_dt,
@@ -1195,6 +1392,7 @@ async def get_dashboard_usage_report(
             "volumes": _usage_quota_entry(volume_quota, "volumes"),
             "gpu": gpu_quota,
             "gpu_available": gpu_available,
+            **({"compute_pool": pool} if pool else {}),
         },
         "forecast": {
             "window_days": _FORECAST_WINDOW_DAYS,
@@ -1213,14 +1411,68 @@ async def get_dashboard_usage_report(
     }
 
 
+def _native_project_trends(observation: dict, *, include_network: bool) -> dict:
+    """Aggregate aligned measured samples, retaining partial native coverage."""
+    instances = observation.get("instances", {})
+    selected = {}
+    for key in ("vcpu", "memory", *(("network",) if include_network else ())):
+        buckets = defaultdict(list)
+        partial = bool(observation.get("truncated")) or observation.get("status") == "partial"
+        for metrics in instances.values():
+            names = {"vcpu": ("cpu", "vcpus"), "memory": ("memory",), "network": ("network_rx", "network_tx")}[key]
+            measurements = [metrics.get(name, {}) for name in names]
+            if any(measurement.get("status") != "available" for measurement in measurements):
+                partial = True
+            samples = [
+                {point["ts"]: point["value"] for point in measurement.get("series", [])} for measurement in measurements
+            ]
+            if not samples:
+                continue
+            for stamp in samples[0]:
+                if any(stamp not in sample for sample in samples[1:]):
+                    partial = True
+                    continue
+                values = [sample[stamp] for sample in samples]
+                if key == "vcpu":
+                    if values[1] <= 0:
+                        partial = True
+                        continue
+                    buckets[stamp].append((values[0] * values[1], values[1]))
+                elif key == "memory":
+                    buckets[stamp].append((values[0], 1))
+                else:
+                    buckets[stamp].append(((values[0] + values[1]) / 1024, 1))
+        data = []
+        for stamp in sorted(buckets):
+            contributors = buckets[stamp]
+            partial |= len(contributors) < len(instances)
+            numerator = sum(value for value, _ in contributors)
+            value = numerator if key == "network" else numerator / sum(weight for _, weight in contributors)
+            data.append(round(value, 2))
+        if data:
+            selected[key] = {
+                "data": data,
+                "points": len(data),
+                "available": True,
+                "unit": "KiB/s" if key == "network" else "%",
+                "source": "gnocchi",
+                "status": "partial" if partial else "available",
+                "native_status": "partial" if partial else "available",
+                "scope": "native_policy",
+            }
+    return selected
+
+
 @router.get("/metrics/trend")
 async def get_dashboard_metrics_trend(
+    response: Response,
+    conn=Depends(get_os_conn),
     token_info: dict = Depends(get_token_info),
     range_: str = Query("14d", alias="range", description="24h|7d|14d"),
     include_network: bool = Query(True),
     cm: CacheMode = Depends(cache_mode),
 ):
-    """Project-scoped vCPU/memory/storage/network PromQL trend."""
+    """Project measurements: native telemetry first, exporter fallback per metric."""
     if range_ not in ("24h", "7d", "14d"):
         raise HTTPException(status_code=400, detail=f"유효하지 않은 range: {range_}. 허용값: 24h, 7d, 14d")
 
@@ -1234,14 +1486,20 @@ async def get_dashboard_metrics_trend(
         "14d": {"seconds": 14 * 86400, "step": 6 * 3600, "ttl": 300},
     }
     cfg = range_cfg[range_]
-    cache_key = f"afterglow:dashboard:trend:{project_id}:{range_}"
+    response.headers["Cache-Control"] = "no-store"
+    now = int(datetime.now(UTC).timestamp())
+    start = now - cfg["seconds"]
+    step = cfg["step"]
+    keys = ["cpu", "memory", "vcpus"]
+    if include_network:
+        keys.extend(("network_rx", "network_tx"))
+    native = await native_telemetry.project_series(conn, project_id, keys, start_ts=start, end_ts=now, step_s=step)
+    native_trends = _native_project_trends(native, include_network=include_network)
+    cache_key = f"afterglow:dashboard:trend:{project_id}:{range_}:prom-only:{','.join(sorted(native_trends))}"
     if not include_network:
         cache_key += ":network-0"
 
     async def _query_all() -> dict:
-        now = int(datetime.now(UTC).timestamp())
-        start = now - cfg["seconds"]
-        step = cfg["step"]
 
         def _vals(series: list[dict]) -> list[float]:
             values: list[float] = []
@@ -1254,17 +1512,16 @@ async def get_dashboard_metrics_trend(
                     values.append(round(value, 2))
             return values
 
-        async def _safe_query(expr: str) -> dict:
+        async def _safe_query(expr: str, key: str) -> dict:
+            if key in native_trends:
+                return {"data": [], "reachable": False, "status": "not_collected"}
             try:
                 series = await prom_query.query_range(expr, start_ts=start, end_ts=now, step_s=step)
-                return {"data": _vals(series), "reachable": True}
+                return {"data": _vals(series), "reachable": True, "status": "not_collected"}
             except prom_query.PromBadQuery:
-                # A 4xx proves the Prometheus endpoint itself is reachable.
-                return {"data": [], "reachable": True}
-            except prom_query.PromUnavailable:
-                return {"data": [], "reachable": False}
+                return {"data": [], "reachable": True, "status": "unavailable"}
             except Exception:
-                return {"data": [], "reachable": False}
+                return {"data": [], "reachable": False, "status": "unavailable"}
 
         info = f'libvirt_domain_openstack_info{{project_id="{project_id}"}}'
         vcpu_expr = (
@@ -1284,9 +1541,9 @@ async def get_dashboard_metrics_trend(
             f'fstype!~"tmpfs|overlay|squashfs|devtmpfs"}})) * 100'
         )
         query_coroutines = [
-            _safe_query(vcpu_expr),
-            _safe_query(mem_expr),
-            _safe_query(storage_expr),
+            _safe_query(vcpu_expr, "vcpu"),
+            _safe_query(mem_expr, "memory"),
+            _safe_query(storage_expr, "storage"),
         ]
         if include_network:
             net_expr = (
@@ -1296,33 +1553,50 @@ async def get_dashboard_metrics_trend(
                 f" * on (instance, domain) group_left(instance_id) {info}))"
                 f" / 1024"
             )
-            query_coroutines.append(_safe_query(net_expr))
+            query_coroutines.append(_safe_query(net_expr, "network"))
 
         results = await asyncio.gather(*query_coroutines)
         vcpu_result, mem_result, storage_result = results[:3]
         if include_network:
             network_result = results[3]
         else:
-            network_result = {"data": [], "reachable": True}
+            network_result = {"data": [], "reachable": False, "status": "not_collected"}
 
-        def _series(result: dict, *, unit: str | None = None) -> dict:
+        def _series(result: dict, *, unit: str = "%", source: str = "libvirt") -> dict:
             data = result["data"]
-            payload = {"data": data, "points": len(data), "available": bool(data)}
-            if unit is not None:
-                payload["unit"] = unit
-            return payload
+            return {
+                "data": data,
+                "points": len(data),
+                "available": bool(data),
+                "unit": unit,
+                "source": source if data else None,
+                "status": "available" if data else result["status"],
+            }
 
-        enabled_results = (vcpu_result, mem_result, storage_result)
+        enabled_results = (vcpu_result, mem_result, storage_result, network_result)
         return {
             "vcpu": _series(vcpu_result),
             "memory": _series(mem_result),
-            "storage": _series(storage_result),
+            "storage": _series(storage_result, source="prometheus"),
             "network": _series(network_result, unit="KiB/s"),
-            "prometheus_available": any(result["reachable"] for result in enabled_results),
+            "monitoring_available": any(result["reachable"] for result in enabled_results),
             "range": range_,
         }
 
-    return await cached_call(cache_key, cfg["ttl"], _query_all, enabled=cm.enabled, refresh=cm.refresh)
+    fallback = await cached_call(cache_key, cfg["ttl"], _query_all, enabled=cm.enabled, refresh=cm.refresh)
+    result = {**fallback, **native_trends}
+    native_readable = native.get("status") in ("available", "partial", "not_collected")
+    result["monitoring_available"] = bool(fallback["monitoring_available"] or native_readable)
+    for key in ("vcpu", "memory", "storage", "network"):
+        if key not in native_trends:
+            native_status = native.get("status", "not_collected")
+            if native_status in ("available", "partial"):
+                native_status = "not_collected"
+            result[key] = {
+                **result[key],
+                "native_status": native_status if key != "storage" and (key != "network" or include_network) else None,
+            }
+    return result
 
 
 @router.get("/activity")
@@ -1409,7 +1683,9 @@ async def get_dashboard_notifications(
     notifications: list[dict] = []
 
     servers, compute_limits, volume_limits = await asyncio.gather(
-        cached_call(f"afterglow:nova:{project_id}:servers", ttl_fast(), lambda: _list_servers_as_dicts(conn)),
+        cached_call(
+            f"afterglow:nova:{project_id}:servers", _INVENTORY_TTL_SECONDS, lambda: _list_servers_as_dicts(conn)
+        ),
         cached_call(f"afterglow:nova:{project_id}:limits", ttl_normal(), lambda: nova.get_project_limits(conn)),
         cached_call(f"afterglow:cinder:{project_id}:limits", ttl_normal(), lambda: cinder.get_volume_limits(conn)),
         return_exceptions=True,

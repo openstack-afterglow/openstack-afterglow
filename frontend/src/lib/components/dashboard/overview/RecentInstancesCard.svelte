@@ -1,24 +1,60 @@
 <script lang="ts">
+	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import type { Snippet } from 'svelte';
 	import type { DashboardRecentInstance } from '$lib/types/compute';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
+	import { CompactResourceCard, ResponsiveTable, TableShell } from '$lib/components/ui';
+	import { consumerInstanceFlavorLabel } from '$lib/utils/flavorDisplay';
 
 	let {
 		instances,
 		pending,
 		error,
+		loaded = false,
+		emptyContent,
 	}: {
 		instances: DashboardRecentInstance[];
 		pending: boolean;
 		error: string | null;
+		loaded?: boolean;
+		emptyContent?: Snippet;
 	} = $props();
 
 	function getFirstIp(instance: DashboardRecentInstance): string {
 		return instance.ip_addresses?.[0]?.addr ?? '—';
 	}
+	let search = $state('');
+	const columns = $derived<TableColumn<DashboardRecentInstance>[]>([
+		{ key: 'name', label: t('recentInstances.name'), value: row => row.name },
+		{ key: 'status', label: t('recentInstances.status'), value: row => row.status },
+		{ key: 'ip', label: 'IP', value: row => row.ip_addresses?.[0]?.addr },
+		{ key: 'flavor', label: t('recentInstances.flavor'), value: consumerInstanceFlavorLabel },
+	]);
+	const view = createTableView({ rows: () => instances, columns: () => columns, search: () => search });
 </script>
+
+{#snippet tableState()}
+	{#if pending && !loaded && instances.length === 0}
+		<LoadingState variant="surface" label={tc('state.loadingNamed', { name: t('recentInstances.title') })} />
+	{:else if error && !loaded && instances.length === 0}
+		<Alert tone="danger"><span>{t('recentInstances.loadFailed')}</span></Alert>
+	{:else if instances.length === 0}
+		{#if error}<Alert tone="danger" class="mb-3"><span>{t('recentInstances.loadFailed')}</span></Alert>{/if}
+		{#if emptyContent}{@render emptyContent()}{:else}<p class="py-2 text-sm text-ink-2">{t('recentInstances.empty')}</p>{/if}
+	{:else}
+		{#if error}<Alert tone="danger" class="mb-3"><span>{t('recentInstances.loadFailed')}</span></Alert>{/if}
+		<p class="py-3 text-sm text-ink-2">{tc('table.noMatches')}</p>
+	{/if}
+{/snippet}
 
 <Card padding="lg">
 	<div class="flex items-center mb-3.5">
@@ -26,77 +62,33 @@
 		<a href="/dashboard/compute/instances" class="ml-auto text-[13px] text-[var(--color-ink-2)] hover:text-[var(--color-ink-0)] transition-colors">{t('recentInstances.viewAll')}</a>
 	</div>
 
-	{#if error && instances.length > 0}
+	<RegexSearch id="recent-instance-search" bind:value={search} />
+	<TableViewControls {view} />
+	{#if error && instances.length > 0 && view.rows.length > 0}
 		<Alert tone="danger" class="mb-3">
 			<span>{t('recentInstances.loadFailed')}</span>
 		</Alert>
 	{/if}
 
-	{#if pending && instances.length === 0}
-		<div class="space-y-2">
-			{#each Array(4) as _}
-				<div class="h-10 bg-[var(--color-surface-sunken)] rounded animate-pulse"></div>
-			{/each}
-		</div>
-	{:else if error && instances.length === 0}
-		<Alert tone="danger">
-			<span>{t('recentInstances.loadFailed')}</span>
-		</Alert>
-	{:else if instances.length === 0}
-		<div class="text-[var(--color-ink-2)] text-sm py-6 text-center">{t('recentInstances.empty')}</div>
-	{:else}
-		<div class="overflow-x-auto">
-			<div class="min-w-[620px]">
-				<div class="grid grid-cols-[minmax(180px,1.7fr)_160px_130px_120px] rounded-t-lg border border-b-0 border-[var(--color-line)] bg-[var(--color-surface-sunken)] px-3.5 py-2 text-xs font-medium tracking-tight text-[var(--color-ink-2)]">
-					<div>{t('recentInstances.name')}</div>
-					<div>{t('recentInstances.status')}</div>
-					<div>IP</div>
-					<div>{t('recentInstances.flavor')}</div>
-				</div>
-				<div class="recent-instance-list overflow-hidden rounded-b-lg border border-[var(--color-line)]">
-					{#each instances as instance, i}
-						<a href="/dashboard/compute/instances"
-							class="recent-instance-row grid grid-cols-[minmax(180px,1.7fr)_160px_130px_120px] px-3.5 py-2.5 text-[13px] items-center hover:bg-[var(--color-surface-sunken)] transition-colors {i < instances.length - 1 ? 'border-b border-[var(--color-line)]' : ''}">
-							<div class="text-[var(--color-ink-0)] font-medium truncate">{instance.name}</div>
-							<div><StatusChip status={instance.status} /></div>
-							<div class="text-[var(--color-ink-1)] font-mono text-xs">{getFirstIp(instance)}</div>
-							<div class="text-[var(--color-ink-2)] text-xs">{instance.flavor_name ?? '—'}</div>
-						</a>
-					{/each}
-				</div>
-			</div>
-		</div>
-	{/if}
+		<ResponsiveTable embedded class="mt-3">
+			{#snippet cards()}
+				{#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+				{#each view.rows as instance (instance.id)}
+					<CompactResourceCard>
+						<a class="font-medium text-ink-0 hover:underline" href="/dashboard/instances/{encodeURIComponent(instance.id)}">{instance.name}</a>
+						<StatusChip status={instance.status} kind="server" />
+						<dl class="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2"><div><dt>IP</dt><dd class="tabular-nums">{getFirstIp(instance)}</dd></div><div><dt>{t('recentInstances.flavor')}</dt><dd>{consumerInstanceFlavorLabel(instance)}</dd></div></dl>
+					</CompactResourceCard>
+				{/each}
+			{/snippet}
+			<TableShell><table>
+				<thead><tr>{#each columns as column}<TableColumnHeader {view} columnKey={column.key} />{/each}</tr></thead>
+				<tbody>
+					{#if view.rows.length === 0}
+						<TablePlaceholderRow colspan={columns.length}>{@render tableState()}</TablePlaceholderRow>
+					{/if}
+{#each view.rows as instance (instance.id)}<tr><td><a class="font-medium text-ink-0 hover:underline" href="/dashboard/instances/{encodeURIComponent(instance.id)}">{instance.name}</a></td><td><StatusChip status={instance.status} kind="server" /></td><td class="tabular-nums">{getFirstIp(instance)}</td><td>{consumerInstanceFlavorLabel(instance)}</td></tr>{/each}</tbody>
+			</table></TableShell>
+		</ResponsiveTable>
 </Card>
 
-<style>
-	.recent-instance-row:nth-child(n + 6) {
-		display: none;
-	}
-
-	@media (min-height: 840px) {
-		.recent-instance-row:nth-child(n) {
-			display: grid;
-		}
-
-		.recent-instance-row:nth-child(n + 9) {
-			display: none;
-		}
-	}
-
-	@media (min-height: 980px) {
-		.recent-instance-row:nth-child(n) {
-			display: grid;
-		}
-
-		.recent-instance-row:nth-child(n + 11) {
-			display: none;
-		}
-	}
-
-	@media (min-height: 1180px) {
-		.recent-instance-row:nth-child(n) {
-			display: grid;
-		}
-	}
-</style>

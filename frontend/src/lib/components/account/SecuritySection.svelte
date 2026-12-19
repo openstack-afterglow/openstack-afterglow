@@ -3,11 +3,20 @@
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import RichText from '$lib/i18n/RichText.svelte';
   import { auth, clearAuth, logoutInProgress } from '$lib/stores/auth';
-  import { api, ApiError, beginSessionRevocation, endSessionRevocation } from '$lib/api/client';
+  import { api, ApiError } from '$lib/api/client';
+  import { startLogout } from '$lib/utils/logout';
   import { goto } from '$app/navigation';
-  import { onMount } from 'svelte';
-  import { toast } from '$lib/stores/toast';
+  import { onDestroy, onMount } from 'svelte';
   import { cloudShell } from '$lib/stores/cloudShell.svelte';
+  import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import Alert from '$lib/components/ui/Alert.svelte';
+  import Button from '$lib/components/ui/Button.svelte';
+  import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
+  import { t as tc } from '$lib/i18n/ns/common';
+  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+  import { createTableView } from '$lib/utils/tableView.svelte';
+  import { sessionScopeKey } from '$lib/utils/authSession';
 
   const token = $derived($auth.token ?? undefined);
   const projectId = $derived($auth.projectId ?? undefined);
@@ -25,6 +34,10 @@
     exp: number;
     device_type: string;
     os: string;
+    browser_name?: string;
+    browser_major?: string;
+    country_code?: string;
+    is_current?: boolean;
   }
 
   let sessions = $state<Session[]>([]);
@@ -35,14 +48,43 @@
   let showConfirm = $state(false);
   let deletingJti = $state<string | null>(null); // 삭제 확인 대기 중인 jti
   let removingJti = $state<string | null>(null); // API 요청 진행 중인 jti
+  const uid = $props.id();
+  let search = $state('');
+  const view = createTableView<Session>({
+    locale: () => intlLocale(),
+    rows: () => sessions,
+    search: () => search,
+    columns: () => [
+      { key: 'ip', label: 'IP', value: row => [row.origin_ip, countryLabel(row.country_code)].filter(Boolean).join(' · ') },
+      { key: 'device', label: tc('table.device'), value: row => deviceLabel(row) },
+      { key: 'status', label: tc('table.status'), value: row => row.blacklisted ? t('security.blocked') : t('security.active') },
+      { key: 'lastUsed', label: tc('table.lastUsed'), value: row => row.last_seen || null, format: value => formatTime(Number(value)) },
+      { key: 'lastIp', label: tc('table.recentIp'), value: row => row.last_ip },
+    ],
+  });
+  let viewOwner = '';
+  const unsubscribeView = auth.subscribe(state => {
+    const next = sessionScopeKey(state);
+    if (viewOwner !== next) { viewOwner = next; search = ''; view.reset(); }
+  });
+  onDestroy(unsubscribeView);
 
   function deviceLabel(sess: Session): string {
     const os = sess.os && sess.os !== 'unknown' ? sess.os : '';
     const dt = sess.device_type && sess.device_type !== 'unknown' ? sess.device_type : '';
-    if (os && dt) return `${os} · ${dt}`;
-    if (os) return os;
-    if (dt) return dt;
-    return t('security.unknown');
+    const browser = sess.browser_name === 'unknown' ? t('security.otherBrowser') : sess.browser_name;
+    const browserLabel = browser ? [browser, sess.browser_major].filter(Boolean).join(' ') : '';
+    return [browserLabel, os, dt].filter(Boolean).join(' · ') || t('security.unknown');
+  }
+
+  function countryLabel(code?: string): string {
+    if (!code || !/^[A-Z]{2}$/.test(code) || code === 'XX') return '';
+    try {
+      const name = new Intl.DisplayNames([intlLocale()], { type: 'region' }).of(code);
+      return name && name !== code ? `${name} (${code})` : code;
+    } catch {
+      return code;
+    }
   }
 
   async function loadSessions() {
@@ -85,31 +127,11 @@
     }
   }
 
-  async function logoutAll() {
+  function logoutAll() {
     showConfirm = false;
+    if (revoking || $logoutInProgress) return;
     revoking = true;
-    error = '';
-    success = '';
-    await cloudShell.close('logout', { keepDock: false });
-    logoutInProgress.set(true);
-    try {
-      const pendingRefresh = beginSessionRevocation();
-      await pendingRefresh;
-      const logoutToken = $auth.token;
-      await api.post('/api/v1/auth/logout-all', {}, logoutToken ?? undefined, projectId);
-      success = t('security.signedOut');
-      clearAuth();
-      // duration 0 = 자동 소멸 없음. 확인 문구는 root layout 의 Toast 가 로그인 화면까지 옮기고
-      // 사용자가 직접 닫는다. 1.5초 타이머로 확인 문구를 빼앗지 않는다 (WCAG 2.2.1).
-      toast.success(t('security.signedOut'), 0);
-      void goto('/login', { replaceState: true }).finally(() => logoutInProgress.set(false));
-    } catch (e) {
-      error = e instanceof ApiError ? e.message : t('security.revokeFailed');
-      logoutInProgress.set(false);
-      revoking = false;
-    } finally {
-      endSessionRevocation();
-    }
+    void startLogout({ all: true });
   }
 
   function formatTime(unixTs: number): string {
@@ -122,38 +144,48 @@
   onMount(loadSessions);
 </script>
 
-{#snippet sessionCount(text: string)}<span class="text-ink-2 font-medium">{text}</span>{/snippet}
+{#snippet sessionCount(_text: string)}<AnimatedNumber value={sessions.length} class="text-ink-2 font-medium" />{/snippet}
 {#snippet recentIp(text: string)}<span class="font-mono">{text}</span>{/snippet}
 
-<div class="bg-surface-base border border-line rounded-xl p-5">
+<div class="motion-fade bg-surface-base border border-line rounded-xl p-5">
   <div class="flex items-center justify-between mb-4">
-    <h3 class="text-sm font-semibold text-ink-0">{t('security.title')}</h3>
+    <h2 class="text-sm font-semibold text-ink-0">{t('security.title')}</h2>
     <button
       onclick={loadSessions}
       class="text-xs text-ink-2 hover:text-ink-2 transition-colors"
       disabled={loadingSessions}
-    >{loadingSessions ? t('security.loading') : t('security.refresh')}</button>
+    >{#if loadingSessions}<LoadingState variant="control" label={t('security.loading')}  />{:else}{t('security.refresh')}{/if}</button>
   </div>
 
   {#if error}
-    <div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-3 py-2 text-xs mb-3">{error}</div>
+    <Alert flat tone="danger" class="mb-3">{error}</Alert>
   {/if}
   {#if success}
-    <div class="bg-green-900/40 border border-green-700 text-green-300 rounded-lg px-3 py-2 text-xs mb-3">{success}</div>
+    <Alert flat tone="success" class="mb-3">{success}</Alert>
   {/if}
 
   <!-- 활성 세션 목록 -->
+  {#if removingJti}<LoadingState variant="control" label={t('security.deleting')}  />{/if}
+  <RegexSearch id={`${uid}-search`} bind:value={search} />
+  <TableViewControls {view} class="" />
   {#if sessions.length > 0}
     <div class="mb-4 space-y-2">
       <p class="text-xs text-ink-2 mb-2"><RichText segments={t.rich('security.count', { count: sessions.length })} tags={{ count: sessionCount }} /></p>
-      {#each sessions as sess (sess.jti)}
-        <div class="bg-surface-sunken/60 rounded-lg px-3 py-2 text-xs {sess.blacklisted ? 'border border-red-800/60' : 'border border-line-2/40'}">
-          <div class="flex items-center justify-between gap-2">
+      {#if view.rows.length === 0}<p role="status" class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
+      {#each view.rows as sess (sess.jti)}
+        <div class="border-t border-line py-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-col gap-0.5 min-w-0">
-              <span class="text-ink-2 font-mono truncate">{sess.origin_ip || '—'}</span>
-              <span class="text-ink-2">{deviceLabel(sess)}</span>
+              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-ink-2">
+                <span class="font-mono break-all">{sess.origin_ip || '—'}</span>
+                {#if countryLabel(sess.country_code)}<span>{countryLabel(sess.country_code)}</span>{/if}
+              </div>
+              <span class="text-ink-2 break-words">{deviceLabel(sess)}</span>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-2">
+              {#if sess.is_current}
+                <span class="text-ink-2 text-xs font-medium">{t('security.currentSession')}</span>
+              {/if}
               {#if sess.blacklisted}
                 <span class="text-red-400 text-xs font-semibold uppercase">{t('security.blocked')}</span>
               {:else}
@@ -161,11 +193,11 @@
               {/if}
               {#if deletingJti === sess.jti}
                 <div class="flex items-center gap-1">
-                  <button
+                  <Button
+                    variant="danger" size="xs"
                     onclick={() => deleteSession(sess.jti)}
                     disabled={removingJti === sess.jti}
-                    class="px-2 py-0.5 bg-red-700 hover:bg-red-600 disabled:opacity-50 text-ink-0 text-xs rounded transition-colors"
-                  >{removingJti === sess.jti ? t('security.deleting') : t('security.confirm')}</button>
+                  >{t('security.confirm')}</Button>
                   <button
                     onclick={() => { deletingJti = null; }}
                     class="px-2 py-0.5 bg-surface-selected hover:bg-surface-selected text-ink-0 text-xs rounded transition-colors"
@@ -199,28 +231,28 @@
       {t('security.logoutHelp')}
     </p>
     {#if showConfirm}
-      <div class="bg-red-950/40 border border-red-800/60 rounded-lg px-3 py-3 mb-3">
-        <p class="text-xs text-red-300 mb-2">
+      <Alert flat tone="danger" class="mb-3">
+        <p class="text-xs mb-2">
           <RichText segments={t.rich('security.logoutConfirm')} />
         </p>
-        <div class="flex gap-2">
-          <button
+        <div class="flex flex-wrap gap-2">
+          <Button
+            variant="danger" size="xs"
             onclick={logoutAll}
             disabled={revoking}
-            class="px-3 py-1.5 bg-red-700 hover:bg-red-600 disabled:opacity-50 text-ink-0 text-xs rounded-lg transition-colors"
-          >{revoking ? t('security.revoking') : t('security.confirm')}</button>
+          >{#if revoking}<LoadingState variant="control" label={t('security.revoking')}  />{:else}{t('security.confirm')}{/if}</Button>
           <button
             onclick={() => { showConfirm = false; }}
             class="px-3 py-1.5 bg-surface-selected hover:bg-surface-selected text-ink-0 text-xs rounded-lg transition-colors"
           >{t('security.cancel')}</button>
         </div>
-      </div>
+      </Alert>
     {:else}
-      <button
+      <Button
+        variant="danger"
         onclick={() => { showConfirm = true; }}
         disabled={revoking}
-        class="px-4 py-2 bg-red-700/80 hover:bg-red-600 disabled:opacity-50 text-ink-0 text-sm rounded-lg transition-colors"
-      >{t('security.logoutAll')}</button>
+      >{t('security.logoutAll')}</Button>
     {/if}
   </div>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/chat-studio';
 	import { renderMarkdown, highlightCodeBlocks } from '$lib/api/chatMarkdown';
 	import { enhanceChatMarkdown } from '$lib/api/chatRichOutput';
@@ -8,12 +9,13 @@
 		content: string;
 		/** 스트리밍 중이면 코드 하이라이트를 미룬다(델타마다 재하이라이트 방지). */
 		streaming?: boolean;
+		citations?: unknown;
 	}
-	let { content, streaming = false }: Props = $props();
+	let { content, streaming = false, citations = [] }: Props = $props();
 
 	let host = $state<HTMLDivElement | null>(null);
 	// 스트리밍 중에는 캐시 미사용(매 델타 partial), 완료 후에는 content-keyed 캐시로 재파싱 방지.
-	const html = $derived(renderMarkdown(content, { cache: !streaming }));
+	const html = $derived(renderMarkdown(content, { cache: !streaming, citations }));
 
 
 	async function copyCode(button: HTMLButtonElement, code: string) {
@@ -78,10 +80,11 @@
 	});
 </script>
 
-<div bind:this={host} class="md-body" class:streaming>
+<div bind:this={host} class="md-body">
 	<!-- renderMarkdown 이 DOMPurify.sanitize 로 살균한 HTML -->
 	{@html html}
 </div>
+{#if streaming && content.length > 0}<LoadingState variant="inline" label="" aria-hidden="true" />{/if}
 
 <style>
 	.md-body {
@@ -90,17 +93,6 @@
 		color: var(--color-ink-1);
 		word-break: break-word;
 		overflow-wrap: anywhere;
-	}
-	.md-body.streaming::after {
-		content: '';
-		display: inline-block;
-		width: 0.45rem;
-		height: 1.05em;
-		margin-left: 0.14rem;
-		vertical-align: -0.16em;
-		border-radius: 1px;
-		background: var(--color-accent);
-		animation: stream-cursor-blink 0.9s steps(1, end) infinite;
 	}
 	.md-body :global(.math-display) {
 		display: block;
@@ -132,12 +124,6 @@
 	.md-body :global(pre[data-mermaid-error]) {
 		border-color: var(--color-state-warning);
 	}
-	@keyframes stream-cursor-blink {
-		50% { opacity: 0; }
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.md-body.streaming::after { animation: none; }
-	}
 	.md-body :global(p) {
 		margin: 0 0 0.75em;
 	}
@@ -161,6 +147,11 @@
 		margin: 0 0 0.75em;
 		padding-left: 1.4em;
 	}
+	/* Tailwind preflight 가 list-style 을 지우므로 마크다운 목록 기호를 되살린다. */
+	.md-body :global(ul) { list-style: disc; }
+	.md-body :global(ol) { list-style: decimal; }
+	.md-body :global(ul ul) { list-style: circle; }
+	.md-body :global(li::marker) { color: var(--color-ink-2); }
 	.md-body :global(li) {
 		margin: 0.2em 0;
 	}
@@ -178,7 +169,7 @@
 	.md-body :global(blockquote) {
 		margin: 0 0 0.75em;
 		padding: 0.25em 0 0.25em 0.9em;
-		border-left: 3px solid var(--color-line-2);
+		border-left: 1px solid var(--color-line-2);
 		color: var(--color-ink-2);
 	}
 	.md-body :global(hr) {
@@ -205,6 +196,9 @@
 		border: 1px solid var(--color-line);
 		background: var(--color-surface-sunken);
 		overflow-x: auto;
+		white-space: pre;
+		word-break: normal;
+		overflow-wrap: normal;
 		font-size: 0.82em;
 		line-height: 1.55;
 	}
@@ -222,8 +216,16 @@
 		font-size: 0.75rem;
 		line-height: 1.2;
 		cursor: pointer;
-		opacity: 0;
-		transition: opacity 0.15s, background 0.15s;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.md-body :global(.chat-code-copy) {
+			opacity: 0;
+		}
+	}
+	@media (any-pointer: coarse) {
+		.md-body :global(.chat-code-copy) {
+			opacity: 1;
+		}
 	}
 	.md-body :global(pre:hover .chat-code-copy),
 	.md-body :global(pre:focus-within .chat-code-copy) {
@@ -255,11 +257,22 @@
 		color: var(--shiki-light, inherit);
 		background-color: var(--shiki-light-bg, transparent);
 	}
+	.md-body :global(.markdown-table-scroll) {
+		margin: 0 0 0.75em;
+		overflow-x: auto;
+	}
+	.md-body :global(.markdown-table-scroll:focus-visible) {
+		outline: none;
+		box-shadow: var(--focus-ring);
+	}
 	.md-body :global(table) {
 		border-collapse: collapse;
-		margin: 0 0 0.75em;
 		font-size: 0.9em;
+	}
+	/* Model-provided HTML tables do not use Marked's GFM table renderer. */
+	.md-body :global(:not(.markdown-table-scroll) > table) {
 		display: block;
+		margin: 0 0 0.75em;
 		overflow-x: auto;
 	}
 	.md-body :global(th),
@@ -267,6 +280,11 @@
 		border: 1px solid var(--color-line);
 		padding: 0.35em 0.65em;
 		text-align: left;
+	}
+	/* 표는 가로 스크롤되므로 머리글·식별자(code)는 줄바꿈해 쪼개지 않는다. */
+	.md-body :global(th),
+	.md-body :global(td code) {
+		white-space: nowrap;
 	}
 	.md-body :global(th) {
 		background: var(--color-surface-sunken);

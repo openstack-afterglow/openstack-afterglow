@@ -1,11 +1,14 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
+  import PageShell from '$lib/components/ui/PageShell.svelte';
   import { t } from '$lib/i18n/ns/network-pages';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { auth } from '$lib/stores/auth';
+  import { sessionScopeKey } from '$lib/utils/authSession';
   import { api, ApiError } from '$lib/api/client';
   import type { Router, Network } from '$lib/types/networks';
-  import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -19,6 +22,12 @@
   import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
   import { executeBulkMutations } from '$lib/utils/bulkActions';
   import { toast } from '$lib/stores/toast';
+  import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
+  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+  import { t as tr } from '$lib/i18n/ns/network-resources';
+  import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 
   let selectedRouterId = $state<string | null>(null);
 
@@ -37,9 +46,24 @@
   let refreshing = $state(false);
   let error = $state('');
   let showModal = $state(false);
+  // Tutorial delete anchors attach only to the router created in this view.
+  let lastCreated = $state<string | null>(null);
   let selection = createResourceSelection();
   let busy = $state(false);
-  let selectableIds = $derived(new Set(routers.filter((router) => $auth.isSystemAdmin || (router.project_id && router.project_id === $auth.projectId)).map((router) => router.id)));
+  let stateVersion = 0;
+  let live = true;
+  onDestroy(() => { live = false; });
+  let search = $state('');
+  const columns = (): TableColumn<Router>[] => [
+    { key: 'name', label: tr('network.labels.name'), value: row => row.name || row.id },
+    { key: 'status', label: t('networksTable.status'), value: row => row.status },
+    { key: 'gateway', label: tr('network.routers.externalGateway'), value: row => row.external_gateway_network_id },
+    { key: 'subnets', label: tr('network.routers.connectedSubnets'), value: row => row.connected_subnet_ids.length },
+  ];
+  const view = createTableView({ rows: () => routers, columns, search: () => search, searchable: row => [row.name, row.id, row.status, row.external_gateway_network_id ?? ''] });
+  const visibleSelectableIds = $derived(new Set(view.rows.filter(row => selectableIds.has(row.id)).map(row => row.id)));
+  $effect(() => { const ids = visibleSelectableIds; untrack(() => selection.retain(ids)); });
+  let selectableIds = $derived(new Set(routers.filter((router) => router.project_id && router.project_id === $auth.projectId).map((router) => router.id)));
 
   async function bulkDelete() {
     const ids = [...selection.ids];
@@ -48,26 +72,41 @@
     const tokenSnapshot = $auth.token ?? undefined;
     const projectSnapshot = $auth.projectId ?? undefined;
     busy = true;
+    const experience = beginExperienceAction('network', 'delete', 'resource.list');
     try {
-      const results = await executeBulkMutations(ids, (id) => api.delete(`/api/v1/routers/${id}`, tokenSnapshot, projectSnapshot));
+      const results = await executeBulkMutations(ids, (id) => api.withExperience(experience).delete(`/api/v1/routers/${id}`, tokenSnapshot, projectSnapshot));
       const succeeded = results.filter((result) => result.ok).map((result) => result.id);
       if (projectSnapshot === ($auth.projectId ?? undefined)) selection.remove(succeeded);
       if (succeeded.length > 0) toast.success(t('routers.bulkDone', { count: succeeded.length }));
       const failedCount = results.length - succeeded.length;
-      if (failedCount > 0) toast.error(t('routers.bulkFailed', { count: failedCount }));
-      if (projectSnapshot === ($auth.projectId ?? undefined)) await fetchRouters({ refresh: true });
+      if (failedCount > 0) {
+        toast.error(t('routers.bulkFailed', { count: failedCount }));
+        experienceState(experience, 'error');
+        if (experience) void experienceApplied(experience);
+      }
+      if (projectSnapshot === ($auth.projectId ?? undefined)) await fetchRouters({ refresh: true }, experience);
     } finally {
       busy = false;
     }
   }
 
-  async function fetchRouters(opts?: { refresh?: boolean }) {
+  async function fetchRouters(opts?: { refresh?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('network', 'resource.list')) {
+    const projectId = $auth.projectId, userId = $auth.userId;
+    let appliedVersion = 0;
+    const current = () => live && appliedVersion === stateVersion && $auth.projectId === projectId && $auth.userId === userId;
+    if (loading || refreshing) experienceState(experience, 'loading');
     try {
-      routers = await api.get<Router[]>('/api/v1/routers', $auth.token ?? undefined, $auth.projectId ?? undefined, opts);
+      routers = await api.withExperience(experience).get<Router[]>('/api/v1/routers', $auth.token ?? undefined, $auth.projectId ?? undefined, opts);
       if (selection.count > 0) selection.retain(routers.map((router) => router.id));
       error = '';
+      appliedVersion = ++stateVersion;
+      if (experience?.action !== 'create') experienceState(experience, routers.length ? 'ready' : 'empty');
+      if (experience) void experienceApplied(experience, {}, current);
     } catch (e) {
       error = e instanceof ApiError ? t('routers.loadFailed', { status: e.status }) : t('routers.serverError');
+      appliedVersion = ++stateVersion;
+      experienceState(experience, 'error');
+      if (experience) void experienceApplied(experience, {}, current);
     } finally {
       loading = false;
     }
@@ -75,7 +114,7 @@
 
   async function forceRefresh() {
     refreshing = true;
-    try { await fetchRouters({ refresh: true }); } finally { refreshing = false; }
+    try { await fetchRouters({ refresh: true }, beginExperienceAction('network', 'refresh', 'resource.list')); } finally { refreshing = false; }
   }
 
   async function fetchNetworks() {
@@ -95,13 +134,16 @@
   }
 
   async function createRouter(form: { name: string; external_network_id: string }): Promise<string | true> {
+    const experience = beginExperienceAction('network', 'create', 'resource.list');
     try {
       const body: Record<string, unknown> = { name: form.name };
       if (form.external_network_id) body.external_network_id = form.external_network_id;
-      await api.post('/api/v1/routers', body, $auth.token ?? undefined, $auth.projectId ?? undefined);
-      await fetchRouters();
+      const created = await api.withExperience(experience).post<Router>('/api/v1/routers', body, $auth.token ?? undefined, $auth.projectId ?? undefined);
+      lastCreated = created.id;
+      await fetchRouters(undefined, experience);
       return true;
     } catch (e) {
+      experienceState(experience, 'error');
       return e instanceof ApiError ? e.message : t('routers.createFailed');
     }
   }
@@ -120,11 +162,15 @@
     invokeOnMount: false,
   });
 
+  const viewOwner = $derived(sessionScopeKey($auth));
   $effect(() => {
-    const projectId = $auth.projectId;
+    viewOwner;
+    const projectId = untrack(() => $auth.projectId);
     if (!projectId) return;
     untrack(() => {
       selection.clear();
+      lastCreated = null;
+      search = ''; view.reset();
       loading = true;
       void fetchRouters();
     });
@@ -132,7 +178,7 @@
 </script>
 <RouterCreateModal bind:open={showModal} {externalNetworks} onCreate={createRouter} />
 
-<div class="bulk-selection-page p-4 md:p-8">
+<PageShell class="bulk-selection-page">
   <PageHeader breadcrumb={t('routers.breadcrumb')} title={t('routers.title')}>
     {#snippet actions()}
       <AutoRefreshControl
@@ -142,28 +188,35 @@
         refreshing={refreshing}
         onManualRefresh={forceRefresh}
       />
-      <Button onclick={openCreate} onintent={prefetchNetworks} variant="primary">{t('routers.createButton')}</Button>
+      <TutorialStartButton tour="routers" compactOnMobile />
+      <Button onclick={openCreate} onintent={prefetchNetworks} variant="primary" dataTour="routers-create-open">{t('routers.createButton')}</Button>
     {/snippet}
   </PageHeader>
 
+  <RegexSearch id="router-search" bind:value={search} />
+  <TableViewControls {view} class="" />
+  {#if routers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
   {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 
+  <div data-tour="routers-list-section">
   {#if loading}
-    <LoadingSkeleton variant="card" rows={4} />
+    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('routers.title') })} />
   {:else if routers.length === 0}
     <RouterEmptyState />
   {:else}
     <RouterCardGrid
-      {routers} {externalNetworkName}
+      routers={view.rows} {externalNetworkName}
+      highlightId={lastCreated}
       selectedIds={selection.ids}
-      selectableIds={selectableIds}
+      selectableIds={visibleSelectableIds}
       selectionDisabled={busy}
       onToggleSelect={(id) => selection.toggle(id)}
-      onToggleAll={() => selection.toggleAll(selectableIds)}
+      onToggleAll={() => selection.toggleAll(visibleSelectableIds)}
       onOpen={openRouterPanel}
     />
   {/if}
-</div>
+  </div>
+</PageShell>
 
 <BulkSelectionOverlay
   count={selection.count}
@@ -177,6 +230,7 @@
   <SlidePanel onClose={closeRouterPanel} ariaLabel={t('routers.detail')} width="w-full md:w-[60vw] max-w-2xl">
     <RouterDetailPanel
       routerId={selectedRouterId}
+      highlightDelete={lastCreated !== null && selectedRouterId === lastCreated}
       onClose={closeRouterPanel}
       onDeleted={() => { fetchRouters(); closeRouterPanel(); }}
     />

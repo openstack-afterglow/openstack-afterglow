@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/topology';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
 	import GlobalTopology from '$lib/components/GlobalTopology.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
@@ -29,16 +32,17 @@
 		});
 	});
 
-	async function fetchTopology() {
+	async function fetchTopology(force = false) {
 		if (!data) loading = true;
 		else refreshing = true;
-		error = '';
+		if (!data) error = '';
 		try {
 			data = await api.get<TopologyData>(
 				'/api/v1/networks/topology',
 				$auth.token ?? undefined,
-				$auth.projectId ?? undefined
+				$auth.projectId ?? undefined, { refresh: force }
 			);
+			error = '';
 		} catch (e) {
 			error = e instanceof ApiError ? t('topology.loadFailed', { status: e.status, message: e.message }) : t('topology.serverError');
 		} finally {
@@ -48,7 +52,7 @@
 	}
 </script>
 
-<div class="p-4 md:p-6 max-w-screen-2xl mx-auto">
+<PageShell>
 	<div class="mb-6 flex items-center justify-between">
 		<div>
 			<a href="/dashboard" class="text-ink-2 hover:text-ink-1 text-sm transition-colors">
@@ -61,16 +65,20 @@
 			bind:intervalSeconds={ar.intervalSeconds}
 			intervalOptions={ar.intervalOptions}
 			refreshing={loading || refreshing}
-			onManualRefresh={fetchTopology}
+			onManualRefresh={ar.refresh}
 		/>
 	</div>
 
+	<!-- 갱신 실패는 그려진 토폴로지를 내리지 않는다(다시 마운트되면 자동 갱신이 진입 모션을 재생한다) -->
 	{#if error}
-		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm">
-			{error}
-		</div>
-	{:else if loading}
-		<LoadingSkeleton variant="card" rows={8} />
+		{#if data}
+			<div role="status" class="mb-4 rounded-lg border border-state-danger/30 bg-state-danger/10 px-4 py-3 text-sm text-state-danger">{error}</div>
+		{:else}
+			<Alert tone="danger" class="mb-4">{error}</Alert>
+		{/if}
+	{/if}
+	{#if loading}
+		<LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('legacy.title') })} />
 	{:else if data}
 		{@const _visibleNets = data.networks.filter(n => n.is_external || n.is_shared || n.project_id === $auth.projectId)}
 		{@const _projectRouters = data.routers.filter(r => r.project_id === $auth.projectId)}
@@ -123,4 +131,4 @@
 			<span>{t('summary.floatingIps', { count: _projectFips.length })}</span>
 		</div>
 	{/if}
-</div>
+</PageShell>

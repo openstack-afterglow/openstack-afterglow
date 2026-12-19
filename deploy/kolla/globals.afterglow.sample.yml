@@ -26,6 +26,7 @@ enable_drover: "yes"
 enable_drover_api: "yes"
 enable_drover_worker: "yes"
 
+
 enable_lumen: "yes"
 enable_lumen_api: "yes"
 enable_lumen_worker: "yes"
@@ -47,8 +48,14 @@ waygate_image_tag: "latest"
 lumen_image_tag: "latest"
 palimpsest_image_tag: "latest"
 # Cloud Shell is a Zun workload, not a Kolla-managed long-running service.
-# Enable it only with a published multi-architecture manifest digest.
-# afterglow_cloud_shell_image: "ghcr.io/openstack-afterglow/afterglow-cloud-shell@sha256:<64-hex-digest>"
+# Default: ghcr.io/openstack-afterglow/openstack-client:slim. Enabled workloads
+# freeze the effective selection to a digest before immutable/native checks.
+# An explicit backend TOML image overrides this native default as well.
+# afterglow_cloud_shell_image: "ghcr.io/openstack-afterglow/openstack-client:slim"
+# Empty policy preserves Zun defaults; explicit always/ifnotpresent/never requires admin policy permission.
+# afterglow_cloud_shell_image_pull_policy: ""
+# Private GHCR/GitLab credentials belong in a Zun registry in the dedicated project.
+# afterglow_cloud_shell_registry_id: ""
 
 # The integration resolves moving channel tags (`latest` or `stable`) before
 # service-owned immutable-reference prechecks and shares exact digests across
@@ -76,16 +83,23 @@ palimpsest_image_tag: "latest"
 # are required. Plugin-owned settings below define public ingress URLs, HAProxy
 # routing, container listening ports, and service-specific parameters.
 afterglow_public_endpoint_url: "https://cloud.dmslab.re.kr"
+# Uvicorn trusts loopback and loadbalancer inventory API IPs automatically.
+# For a different trusted ingress topology, list only its real peer IPs/CIDRs:
+# afterglow_backend_forwarded_allow_ips: "127.0.0.1,::1,192.0.2.10"
 # Route this hostname through Kolla's existing external VIP/TLS frontend.
-# The plugin forwards /api/ to the API backend and other paths to the frontend.
+# API, /mcp (including OAuth), and discovery go to backend; consent stays frontend.
 afterglow_public_haproxy_enabled: true
 afterglow_public_haproxy_fqdn: "cloud.dmslab.re.kr"
 afterglow_public_haproxy_router_port: 18082
 afterglow_backend_port: 8000
 afterglow_frontend_port: 3080
 afterglow_backend_listen_port: 18000
+# Uvicorn processes per backend host; default 1. Assess DB pools and stream
+# interruption before increasing this value and reconfiguring.
+afterglow_backend_workers: 1
 afterglow_frontend_listen_port: 18081
 afterglow_public_api_base: "https://cloud.dmslab.re.kr"
+afterglow_mcp_public_url: "https://cloud.dmslab.re.kr/mcp"
 afterglow_ceph_monitors: "172.30.2.101:6789,172.30.2.102:6789,172.30.2.103:6789"
 
 # Optional Ceph RBD delete-recovery inspection. Both source files must exist on
@@ -131,10 +145,18 @@ lumen_public_endpoint_url: "https://lumen.dmslab.re.kr"
 lumen_public_haproxy_enabled: true
 lumen_public_haproxy_fqdn: "lumen.dmslab.re.kr"
 
-palimpsest_external_url: "https://palimpsest.dmslab.re.kr"
 palimpsest_public_endpoint_url: "https://palimpsest.dmslab.re.kr"
-palimpsest_public_haproxy_enabled: true
-palimpsest_public_haproxy_fqdn: "palimpsest.dmslab.re.kr"
+# Explicit sample opt-in, limited to the exact validated HTTPS origin on older roles too.
+palimpsest_public_haproxy_enabled: >-
+  {{ palimpsest_public_endpoint_url is match('^https://[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]/?\Z')
+     and palimpsest_public_endpoint_url in
+       ['https://' ~ palimpsest_public_haproxy_fqdn, 'https://' ~ palimpsest_public_haproxy_fqdn ~ '/'] }}
+palimpsest_public_haproxy_fqdn: >-
+  {{ palimpsest_public_endpoint_url | regex_replace('^https://([^/]+)/?$', '\1')
+     if palimpsest_public_endpoint_url is match('^https://[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]/?\Z')
+     else '' }}
+# HAProxy hostname and Afterglow services.palimpsest_internal_url derive from this URL.
+# Optional separate trusted BFF route: afterglow_service_palimpsest_internal_url.
 
 # ── 4. MariaDB _kolla Schemas & Keystone Contracts ───────────────────────────
 # Use dedicated plugin schemas to leave stock afterglow schema untouched
@@ -233,6 +255,8 @@ afterglow_service_cloud_shell_enabled: false
 # afterglow_cloud_shell_home_size_gib: 5
 # afterglow_cloud_shell_cpu: 1.0
 # afterglow_cloud_shell_memory_mib: 1024
+# Match the native driver on all computes; append actual operator management CIDRs.
+# afterglow_cloud_shell_blocked_cidrs: ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"]
 # afterglow_cloud_shell_idle_timeout_seconds: 1200
 # afterglow_cloud_shell_max_session_seconds: 3600
 # afterglow_cloud_shell_ticket_ttl_seconds: 60

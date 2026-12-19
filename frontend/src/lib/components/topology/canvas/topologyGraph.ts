@@ -10,6 +10,7 @@ import type {
 	TrafficRate,
 } from '$lib/types/topology';
 import { _ipv4InCidr, byName, cmpArr, edgeIntensity, flowDotCount, flowRate, NO_TELEMETRY_STYLE, normalizeMac, slug, uniq } from './canvasHelpers';
+import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
 import type {
 	CanvasEdge,
 	CanvasFip,
@@ -26,13 +27,16 @@ import type {
 	RouterPort,
 	VmNode,
 } from './types';
+import { groupNetworksByDomain } from '../domainGroups';
 
 export interface BuildGraphOpts {
 	projectId: string | null;
 	showAll: boolean;
+	adminView?: boolean;
 }
 
 export const switchId = (netId: string): string => `sw:${netId}`;
+export const internetId = (netId: string): string => `internet:${netId}`;
 
 function netColor(kind: CanvasNet['kind']): string {
 	if (kind === 'external') return 'var(--color-topology-external)';
@@ -121,6 +125,11 @@ export function buildGraph(data: TopologyData, opts: BuildGraphOpts): CanvasGrap
 			status: n.status,
 			netIds: [n.id],
 		});
+		if (n.kind === 'external') {
+			const upstreamId = internetId(n.id);
+			nodes.set(upstreamId, { id: upstreamId, kind: 'internet', netId: n.id, netIds: [n.id], name: 'Internet', status: n.status });
+			addEdge({ kind: 'uplink', from: upstreamId, to: id, netId: n.id });
+		}
 	}
 
 	for (const r of routersRaw) {
@@ -191,7 +200,7 @@ export function buildGraph(data: TopologyData, opts: BuildGraphOpts): CanvasGrap
 		}
 		const nics: CanvasNic[] = [...groups.values()]
 			.sort((a, b) => cmpArr(rankNet(a.netId), rankNet(b.netId)) || a.ips[0].localeCompare(b.ips[0]))
-			.map((g, idx) => ({ ...g, idx, rowIdx: 0, label: `eth${idx}`, ip: g.ips[0], key: `${inst.id}|${g.netId}|${idx}` }));
+			.map((g, idx) => ({ ...g, idx, rowIdx: 0, label: `eth${idx}`, ip: g.ips[0], key: `${inst.id}|${g.netId}|${g.portId ?? 'legacy'}` }));
 		for (const a of inst.ip_addresses) {
 			if (a.type !== 'floating') continue;
 			const f = fipByAddr.get(a.addr);
@@ -225,8 +234,7 @@ export function buildGraph(data: TopologyData, opts: BuildGraphOpts): CanvasGrap
 		nodes.set(node.id, node);
 		for (const nic of nics) {
 			addEdge({ kind: 'cable', from: inst.id, to: switchId(nic.netId), netId: nic.netId, nic, portId: nic.portId, instanceId: inst.id }, nic.key);
-			// Floating IP 선은 그 IP 가 속한 외부 네트워크의 가상 스위치로 직접 잇는다
-			// (합성 코어 노드를 없앤 뒤로 외부망 자체가 인터넷 경계를 나타낸다).
+			// Floating IP remains attached to its native external network switch, not the illustrative Internet uplink.
 			for (const f of nic.fips) {
 				const target = f.netId && netById.has(f.netId) ? f.netId : null;
 				if (!target) continue;
@@ -274,7 +282,8 @@ export function buildGraph(data: TopologyData, opts: BuildGraphOpts): CanvasGrap
 		push(e.from, e);
 		push(e.to, e);
 	}
-	return { nets, netById, nodes, edges, edgesByNode, subnetNet, subnetById, fipByAddr };
+	const domainGroups = opts.adminView ? groupNetworksByDomain(nets.map((n) => n.raw)) : undefined;
+	return { nets, netById, nodes, edges, edgesByNode, subnetNet, subnetById, fipByAddr, domainGroups };
 }
 
 /** tenant 존 순서에 따라 내부 네트워크 색을 두 톤으로 교차 배정한다(인접 존 구분용). */
@@ -291,7 +300,7 @@ export function colorOfNet(graph: CanvasGraph | null | undefined, netId: string 
 	return (netId && graph?.netById.get(netId)?.color) || 'var(--color-state-neutral)';
 }
 
-/** LB 활성화 시 지연 생성하는 멤버 곡선. VIP 네트워크의 NIC 에 앵커하고 없으면 첫 NIC 을 쓴다. */
+/** Lazy LB member links anchor to the VIP network NIC, falling back to the first NIC. */
 export function buildMemberEdges(graph: CanvasGraph, lbId: string, pos?: ReadonlyMap<string, Rect>): CanvasEdge[] {
 	const lb = graph.nodes.get(lbId);
 	if (!lb || lb.kind !== 'lb') return [];
@@ -307,64 +316,37 @@ export function buildMemberEdges(graph: CanvasGraph, lbId: string, pos?: Readonl
 	return out;
 }
 
-/**
- * 검색어 해석: CIDR(포함 검사) → IP prefix → MAC(콜론 유무 무관) → 이름 포함.
- * 빈 검색어는 null. 매칭된 네트워크의 스위치는 항상 nodes 에 포함된다.
- */
+/** Regex highlights never alter ownership, graph layout, or relationship edges. */
 export function matchesQuery(graph: CanvasGraph, raw: string): QueryMatch | null {
-	const q = raw.trim().toLowerCase();
-	if (!q) return null;
+	const compiled = compileRegexSearch(raw);
+	if (!compiled.regex && !compiled.error) return null;
 	const nodes = new Set<string>();
 	const nets = new Set<string>();
-	const isCidr = /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(q);
-	const isIpish = /^[\d.]+$/.test(q);
-	const macQ = normalizeMac(q);
-	const isMac = !isIpish && macQ.length >= 4 && /^[0-9a-f:.\-]+$/.test(q);
-	for (const n of graph.nets) {
-		const hit = isCidr
-			? n.cidrs.some((c) => c === q || _ipv4InCidr(c.split('/')[0], q))
-			: isIpish
-				? n.cidrs.some((c) => c.includes(q))
-				: isMac
-					? false
-					: n.name.toLowerCase().includes(q) || n.cidrs.some((c) => c.includes(q));
-		if (hit) {
-			nets.add(n.id);
-			nodes.add(switchId(n.id));
+	for (const net of graph.nets) {
+		const ownerHit = graph.domainGroups?.some(group => group.netIds.includes(net.id)
+			&& matchesRegexSearch(compiled, [group.name ?? '', group.domainId ?? '', net.project_id ?? '', net.raw.project_name ?? '']));
+		if (ownerHit || matchesRegexSearch(compiled, [net.name, net.id, ...net.cidrs])) {
+			nets.add(net.id);
 		}
 	}
 	for (const node of graph.nodes.values()) {
-		let hit = false;
+		const fields = [node.name, node.id];
 		if (node.kind === 'vm') {
-			if (isCidr) hit = node.nics.some((nic) => nic.ips.some((ip) => _ipv4InCidr(ip, q)) || nic.fips.some((f) => _ipv4InCidr(f.addr, q)));
-			else if (isIpish) hit = node.nics.some((nic) => nic.ips.some((ip) => ip.startsWith(q)) || nic.fips.some((f) => f.addr.startsWith(q)));
-			else if (isMac) hit = node.nics.some((nic) => Boolean(nic.mac) && normalizeMac(nic.mac).includes(macQ));
-			else hit = node.name.toLowerCase().includes(q);
+			for (const nic of node.nics) fields.push(...nic.ips, ...nic.fips.map(fip => fip.addr), nic.mac ?? '', nic.mac ? normalizeMac(nic.mac) : '');
 		} else if (node.kind === 'router') {
-			hit = isCidr
-				? node.ports.some((p) => Boolean(p.ip) && _ipv4InCidr(p.ip as string, q))
-				: isIpish
-					? node.ports.some((p) => Boolean(p.ip) && (p.ip as string).startsWith(q))
-					: isMac
-						? false
-						: node.name.toLowerCase().includes(q);
+			for (const port of node.ports) if (port.ip) fields.push(port.ip);
 		} else if (node.kind === 'lb') {
-			hit = isCidr
-				? Boolean(node.vip) && _ipv4InCidr(node.vip as string, q)
-				: isIpish
-					? (node.vip ?? '').startsWith(q)
-					: isMac
-						? false
-						: node.name.toLowerCase().includes(q);
-		} else if (node.kind === 'switch') {
-			if (!isCidr && !isIpish && !isMac && node.name.toLowerCase().includes(q)) {
-				hit = true;
-				nets.add(node.netId);
-			}
+			if (node.vip) fields.push(node.vip);
 		}
-		if (hit) nodes.add(node.id);
+		if (matchesRegexSearch(compiled, fields)) {
+			nodes.add(node.id);
+			if (node.kind === 'switch' || node.kind === 'internet') nets.add(node.netId);
+		}
 	}
-	for (const nid of nets) nodes.add(switchId(nid));
+	for (const nid of nets) {
+		nodes.add(switchId(nid));
+		if (graph.netById.get(nid)?.kind === 'external') nodes.add(internetId(nid));
+	}
 	return { nodes, nets };
 }
 
@@ -387,7 +369,7 @@ export function edgeRate(
 	if (!t) return null;
 	switch (e.kind) {
 		case 'cable': {
-			if (e.portId && t.interfaces?.[e.portId]) return t.interfaces[e.portId];
+			if (e.portId) return t.interfaces?.[e.portId] ?? null;
 			let acc: TrafficRate | null = null;
 			for (const v of Object.values(t.interfaces ?? {})) {
 				if (v.instance_id === e.instanceId && v.network_id === e.netId) {
@@ -450,7 +432,7 @@ function sumNetworks(traffic: TopologyTraffic, netIds: readonly string[]): Traff
  *
  *   max(rx,tx)  ≤  T  ≤  rx + tx
  *
- * 로만 좁혀진다 — 미지수 3개에 식 2개라 EW 를 계측으로 가를 수 없다(`flowStreams` 와 같은 한계).
+ * 로만 좁혀진다 — 미지수 3개에 식 2개라 EW 를 계측으로 가를 수 없다.
  * 두 끝값은 각각 최악 2배 틀린다: 순수 동서에서 `rx+tx` 가 2배 과대(실측 2026-09-13:
  * dmslab 3-tier 235k/230k → 465k), 양방향 남북에서 `max` 가 2배 과소다.
  * 그래서 구간의 **중점**을 쓴다 — 과대 1.5배·과소 1.33배로 최악 오차가 가장 작고,
@@ -458,16 +440,6 @@ function sumNetworks(traffic: TopologyTraffic, netIds: readonly string[]): Traff
  */
 export function switchThroughput(rate: { rx_bps: number; tx_bps: number }): number {
 	return Math.max(rate.rx_bps, rate.tx_bps) + Math.min(rate.rx_bps, rate.tx_bps) / 2;
-}
-
-/**
- * 강도 인코딩(굵기·불투명도·흐름)에 쓸 스칼라.
- *
- * - **케이블과 그 밖**: `rx + tx`. NIC 하나의 두 방향은 진짜로 서로 다른 방향이라 이중 계상이 없다.
- * - **트렁크**: `switchThroughput`.
- */
-export function intensityBps(kind: CanvasEdge['kind'], rate: { rx_bps: number; tx_bps: number }): number {
-	return kind === 'trunk' ? switchThroughput(rate) : rate.rx_bps + rate.tx_bps;
 }
 
 /**
@@ -510,18 +482,6 @@ export function edgeStyle(e: CanvasEdge, traffic: TopologyTraffic | null | undef
 	return { opacity, width, dash, bps, rate };
 }
 
-/**
- * 이 미만이면 흐름을 그리지 않는다 — "사용량 없음" 을 0 이 아니라 "점 없음" 으로 읽게 한다.
- * 실측(2026-09-13)에서 NIC 43개 중 `1e5` 이상은 4개뿐이라 흐름이 사실상 보이지 않았다.
- * `1e4` 는 같은 표본에서 21/43 이 이 문턱을 넘는다.
- *
- * **다만 화면에 실제로 점이 붙는 엣지 수는 이 문턱이 아니라 `rebuildFlow` 의 전역 점 예산(60)이
- * 정한다.** 후보를 bps 내림차순으로 훑으며 예산이 차면 멈추므로, 문턱을 넘고도 점이 없는 엣지가
- * 생긴다(실측 표본·경로 길이 기준 상위 8~15개만 배정). 이는 문턱과 무관한 성능 예산이며 굵기·
- * 불투명도는 43개 전부에 그대로 실린다.
- */
-export const FLOW_MIN_BPS = 1e4;
-
 /** 한 엣지에 흘릴 점 스트림. `dir=true` 는 엣지의 from→to(인스턴스→스위치) 방향이다. */
 export interface FlowStream {
 	bps: number;
@@ -530,37 +490,26 @@ export interface FlowStream {
 }
 
 /**
- * 엣지 하나에 어떤 점 스트림을 흘릴지 정한다.
- *
- * - **라우터가 전혀 없는 망(isolated)의 케이블**: 나갈 경로가 없으므로 그 망의 NIC 트래픽은
- *   정의상 전부 내부 통신이다. tx(인스턴스→스위치)와 rx(스위치→인스턴스)를 각각의 사용량만큼
- *   따로 흘려 인스턴스 ↔ 스위치 ↔ 인스턴스가 눈에 보이게 한다.
- * - **그 밖의 모든 엣지**: 게이트웨이 방향 한 줄만 흘린다. 라우터가 있는 망은 내부/외부 비중을
- *   계측으로 가를 수 없다(Σtx = 내부+유출, Σrx = 내부+유입 — 미지수 3개에 식 2개). 없는 데이터는 그리지 않는다.
- *
- * 쌍 단위(A→B) 경로는 어느 경우에도 계측되지 않는다 — exporter 에 peer 라벨이 없다.
+ * NIC 하나의 측정된 tx(인스턴스→스위치)와 rx(스위치→인스턴스)를 독립적으로 흘린다.
+ * 라우터 유무는 방향·사용량을 바꾸지 않고, 격리 망의 기존 표시만 유지한다.
+ * 유한한 양수만 후보가 되며 낮은 사용량도 숨기지 않는다. 0 또는 미계측 방향은 정적이다.
+ * 트렁크 합산·FIP·LB 연결은 이 NIC 구간의 측정이 아니므로 점을 복제하지 않는다.
+ * exporter 에 peer 라벨이 없어 쌍 단위(A→B) 경로나 Internet 트래픽을 추론하지 않는다.
  */
 export function flowStreams(
 	edge: Pick<CanvasEdge, 'kind' | 'netId'>,
 	rate: { rx_bps: number; tx_bps: number },
 	isolatedNet: boolean,
-	/** 게이트웨이 방향 스트림에 쓸 스칼라. 생략하면 `intensityBps` 로 계산한다.
-	 *  uplink 트렁크처럼 `edgeStyle` 이 망별 합으로 따로 계산하는 경우 그 값을 넘겨야 어긋나지 않는다. */
-	aggregateBps?: number,
 ): FlowStream[] {
-	if (edge.kind === 'cable' && isolatedNet) {
-		return [
-			{ bps: rate.tx_bps, dir: true, internal: true },
-			{ bps: rate.rx_bps, dir: false, internal: true },
-		].filter((s) => s.bps >= FLOW_MIN_BPS);
-	}
-	const bps = aggregateBps ?? intensityBps(edge.kind, rate);
-	if (bps < FLOW_MIN_BPS) return [];
-	return [{ bps, dir: rate.tx_bps >= rate.rx_bps, internal: false }];
+	if (edge.kind !== 'cable') return [];
+	return [
+		{ bps: rate.tx_bps, dir: true, internal: isolatedNet },
+		{ bps: rate.rx_bps, dir: false, internal: isolatedNet },
+	].filter((s) => Number.isFinite(s.bps) && s.bps > 0);
 }
 
 /**
- * 흐름 점 전역 예산. **성능 한도**이며 사용량 문턱(`FLOW_MIN_BPS`)과는 별개다.
+ * 흐름 점 전역 예산. 사용량 문턱이 아니라 **성능 한도**다.
  * 대규모(인스턴스 40+) 화면에서 rAF 마다 옮길 원 개수의 상한이다.
  */
 export const FLOW_DOT_BUDGET = 60;
@@ -581,7 +530,7 @@ export interface FlowAllocation {
  * 잘린 개수는 통과 빈도를 그만큼 거짓으로 낮춰(8개 중 4개면 절반) 사용량을 잘못 읽게 만든다.
  * 건너뛴 뒤에도 계속 훑으므로 남은 예산은 더 한가한(그래서 더 적게 필요한) 엣지에게 돌아간다.
  *
- * 그 결과 화면에 점이 붙는 엣지 수는 `FLOW_MIN_BPS` 가 아니라 이 예산이 정한다.
+ * 그 결과 유한한 양수인 방향도 이 예산에 따라 화면에 점이 없을 수 있다.
  * 굵기·불투명도에는 이런 절단이 없어 모든 엣지가 사용량대로 그려진다.
  */
 export function allocateFlowDots(

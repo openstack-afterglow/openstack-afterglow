@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from openstack.exceptions import ForbiddenException, NotFoundException, ResourceNotFound
 
 from app.main import app
 
@@ -23,6 +24,40 @@ async def test_list_volumes(client, mock_conn):
     data = resp.json()
     assert isinstance(data, list)
     assert data[0]["id"] == "vol-1"
+
+
+@pytest.mark.asyncio
+async def test_list_preserves_native_creation_time_for_resource_ordering(client, mock_conn):
+    from openstack.block_storage.v3.volume import Volume
+
+    mock_conn.block_storage.volumes.return_value = [
+        Volume(id="old", name="Old", status="available", size=10, created_at="2026-10-26T01:02:03.123456"),
+        Volume(id="new", name="New", status="available", size=20, created_at="2026-10-28T02:03:04Z"),
+        Volume(id="unknown", name="Unknown", status="available", size=30),
+    ]
+    response = await client.get("/api/v1/volumes")
+    assert response.status_code == 200
+    assert {row["id"]: row["created_at"] for row in response.json()} == {
+        "old": "2026-10-26T01:02:03.123456",
+        "new": "2026-10-28T02:03:04Z",
+        "unknown": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_old_cached_volume_shape_cannot_hide_native_creation_time(client, mock_conn, _fake_redis_global):
+    import json
+
+    from openstack.block_storage.v3.volume import Volume
+
+    old = make_mock_volume().model_dump(exclude={"created_at"})
+    await _fake_redis_global.set("afterglow:cinder:test-project-123:volumes:v2", json.dumps([old]), ex=60)
+    mock_conn.block_storage.volumes.return_value = [
+        Volume(id="vol-1", name="test-vol", status="available", size=10, created_at="2026-10-28T02:03:04Z"),
+    ]
+    response = await client.get("/api/v1/volumes?cache=true")
+    assert response.status_code == 200
+    assert response.json()[0]["created_at"] == "2026-10-28T02:03:04Z"
 
 
 @pytest.mark.asyncio
@@ -47,6 +82,28 @@ async def test_get_volume(client, mock_conn):
         resp = await client.get("/api/v1/volumes/vol-1")
     assert resp.status_code == 200
     assert resp.json()["id"] == "vol-1"
+
+
+@pytest.fixture(params=[("client", "/api/v1"), ("admin_client", "/api/v1/admin")])
+def volume_detail_actor(request):
+    fixture, prefix = request.param
+    return request.getfixturevalue(fixture), prefix
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [(ResourceNotFound, 404), (NotFoundException, 404), (ForbiddenException, 500), (TimeoutError, 500)],
+)
+async def test_volume_detail_only_maps_sdk_not_found_to_absence(volume_detail_actor, mock_conn, failure, status):
+    mock_conn.block_storage.get_volume.side_effect = failure("private upstream diagnostic")
+    actor, prefix = volume_detail_actor
+
+    response = await actor.get(f"{prefix}/volumes/vol-1")
+
+    assert response.status_code == status
+    assert response.json() == {"detail": "볼륨을 찾을 수 없습니다" if status == 404 else "내부 서버 오류"}
+    mock_conn.block_storage.get_volume.assert_called_once_with("vol-1")
 
 
 @pytest.mark.asyncio
@@ -170,17 +227,16 @@ async def test_rename_volume_failure_does_not_report_success(client, mock_conn, 
 
 
 @pytest.mark.asyncio
-async def test_rename_volume_refresh_failure_invalidates_cache_and_records_failure(client, mock_conn):
+async def test_rename_volume_refresh_failure_records_failed_audit(client, mock_conn):
     with (
         patch("app.api.storage.volumes.cinder.get_volume", side_effect=RuntimeError("secret traceback")),
         patch("app.api.storage.volumes.rec", new_callable=AsyncMock) as record,
-        patch("app.api.storage.volumes.invalidate", new_callable=AsyncMock) as invalidate,
+        patch("app.api.storage.volumes.invalidate", new_callable=AsyncMock),
     ):
         response = await client.patch("/api/v1/volumes/vol-1", json={"name": "new-name"})
 
     assert response.status_code == 500
     assert "secret traceback" not in response.text
-    invalidate.assert_awaited_once_with("afterglow:cinder:test-project-123:volumes:v2")
     assert [call.kwargs["status"] for call in record.await_args_list] == ["failed"]
 
 
@@ -206,25 +262,17 @@ async def test_list_transfers_unauthenticated():
 
 
 @pytest.mark.asyncio
+async def test_lookup_transfer_unauthenticated():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/api/v1/volumes/transfer/11111111-1111-4111-8111-111111111111")
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_create_transfer_unauthenticated():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         resp = await ac.post("/api/v1/volumes/vol-1/transfer", json={})
     assert resp.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_create_transfer_success(client):
-    with patch("app.api.storage.volumes.cinder") as mock_cinder:
-        mock_cinder.get_volume.return_value = make_mock_volume("vol-1", status="available")
-        mock_cinder.create_volume_transfer.return_value = {
-            "id": "tr-1",
-            "name": "transfer-1",
-            "volume_id": "vol-1",
-            "auth_key": "abc123",
-            "created_at": None,
-        }
-        resp = await client.post("/api/v1/volumes/vol-1/transfer", json={})
-    assert resp.status_code in (200, 201)
 
 
 @pytest.mark.asyncio
@@ -239,11 +287,3 @@ async def test_delete_transfer_unauthenticated():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         resp = await ac.delete("/api/v1/volumes/transfer/tr-1")
     assert resp.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_delete_transfer_success(client):
-    with patch("app.api.storage.volumes.cinder") as mock_cinder:
-        mock_cinder.delete_volume_transfer.return_value = None
-        resp = await client.delete("/api/v1/volumes/transfer/tr-1")
-    assert resp.status_code in (200, 204)

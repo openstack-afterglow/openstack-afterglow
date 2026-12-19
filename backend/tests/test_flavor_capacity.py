@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import logging
 import re
+import threading
 import time
 import urllib.parse
 from copy import deepcopy
+from unittest.mock import AsyncMock
 
 import pytest
 import requests
@@ -17,7 +17,7 @@ from keystoneauth1 import session as ks_session
 from openstack import connection
 
 from app.models.compute import FlavorInfo
-from app.services import flavor_capacity, gpu_inventory
+from app.services import flavor_automation_policy, flavor_capacity, gpu_inventory
 
 BASE = "http://capacity.test"
 GPU_RC = "CUSTOM_PCI_10DE_2203"
@@ -100,6 +100,7 @@ class FakeCloud(requests.adapters.BaseAdapter):
         self.calls: list[tuple[str, dict, str | None]] = []
         self.opened = 0
         self.closed = 0
+        self.connect_options: list[dict] = []
 
     def add_host(self, root, *, vcpu=(32, 0), pcpu=None, ram=(65536, 0), gpus=(), zone=ZONE):
         host = HOST_NAMES[root]
@@ -276,9 +277,9 @@ def cloud(monkeypatch):
     fake = FakeCloud()
     monkeypatch.setattr(gpu_inventory, "PCI_DEVICE_MAP", deepcopy(gpu_inventory._DEFAULT_PCI_DEVICE_MAP))
     monkeypatch.setattr(flavor_capacity, "_operator", None)
-    monkeypatch.setattr(flavor_capacity, "_shared_snapshot", None)
 
-    def connect():
+    def connect(**options):
+        fake.connect_options.append(options)
         transport = requests.Session()
         transport.mount(f"{BASE}/", fake)
         conn = connection.Connection(
@@ -300,7 +301,6 @@ def cloud(monkeypatch):
     monkeypatch.setattr("app.database.is_db_available", lambda: False)
     yield fake
     flavor_capacity._operator = None
-    flavor_capacity._shared_snapshot = None
 
 
 async def evaluate(*flavors, zone=ZONE, fresh=True):
@@ -350,6 +350,16 @@ async def test_gpu_root_cpu_shortage_is_insufficient_despite_spare_cpu_elsewhere
     # Shortage telemetry describes the GPU host, not the CPU-rich host without a GPU.
     assert observed(result["gpu"]) == ("insufficient", 0, "VCPU", 6, 16384)
     assert observed(result["cpu"]) == ("available", 1, "VCPU", 64, 262144)
+
+
+async def test_the_operator_session_uses_the_shared_service_token_not_a_password_login(cloud):
+    cloud.add_host(ROOT_B, vcpu=(64, 0), ram=(262144, 0))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
+
+    assert (await evaluate(flavor("cpu", vcpus=2, ram=2048)))["cpu"].status == "available"
+
+    # A new password login costs the first evaluation on every worker about 400 ms before any read.
+    assert cloud.connect_options == [{"shared_token": True}]
 
 
 async def test_each_admission_reads_fresh_contention_on_one_operator_session(cloud):
@@ -744,44 +754,6 @@ async def test_operator_session_is_replaced_after_a_snapshot_failure(cloud):
     assert (cloud.opened, cloud.closed) == (2, 1)
 
 
-async def test_discovery_shares_a_single_flight_snapshot_but_admission_reads_fresh(cloud, monkeypatch):
-    cloud.add_host(ROOT_B, vcpu=(64, 0), ram=(262144, 0))
-    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
-    cpu = flavor("cpu", vcpus=8, ram=8192)
-
-    first, second = await asyncio.gather(evaluate(cpu, fresh=False), evaluate(cpu, fresh=False))
-    assert first["cpu"].status == second["cpu"].status == "available"
-    assert len(cloud.candidate_queries()) == 1  # concurrent wizard polls share one Placement snapshot
-
-    cloud.usages[ROOT_B]["VCPU"] = 60  # 4 vCPUs left
-    assert (await evaluate(cpu, fresh=False))["cpu"].status == "available"  # still within the snapshot TTL
-    assert (await evaluate(cpu))["cpu"].status == "insufficient"  # create admission never uses that snapshot
-
-    monkeypatch.setattr(flavor_capacity, "_SNAPSHOT_TTL_SECONDS", 0.0)
-    assert (await evaluate(cpu, fresh=False))["cpu"].status == "insufficient"  # an expired snapshot is replaced
-
-
-async def test_discovery_reuses_a_failed_shape_until_the_snapshot_expires(cloud, monkeypatch, caplog):
-    cloud.add_host(ROOT_B, vcpu=(64, 0), ram=(262144, 0))
-    cloud.failures["/placement/allocation_candidates"] = (503, b'{"errors": [{"status": 503}]}')
-    small, large = flavor("small", vcpus=2, ram=2048), flavor("large", vcpus=8, ram=8192)
-    caplog.set_level(logging.WARNING, logger=flavor_capacity.__name__)
-
-    for _ in range(3):  # wizard polls during a Placement outage
-        result = await evaluate(small, large, fresh=False)
-        assert {capacity.status for capacity in result.values()} == {"unavailable"}
-    assert len(cloud.candidate_queries()) == 1  # one failed shape query, not one per flavor per poll
-    # Polls must not flood the log either: one line for the failed shape, without a traceback.
-    logged = [record for record in caplog.records if record.name == flavor_capacity.__name__]
-    assert [(record.levelno, record.exc_info) for record in logged] == [(logging.WARNING, None)]
-    assert "HTTP 503" in logged[0].getMessage()
-
-    del cloud.failures["/placement/allocation_candidates"]
-    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
-    monkeypatch.setattr(flavor_capacity, "_SNAPSHOT_TTL_SECONDS", 0.0)
-    assert (await evaluate(small, fresh=False))["small"].status == "available"
-
-
 async def test_stalled_placement_returns_unavailable_within_the_deadline(cloud, monkeypatch):
     monkeypatch.setattr(flavor_capacity, "_REQUEST_TIMEOUT_SECONDS", 0.2)
     monkeypatch.setattr(flavor_capacity, "_DEADLINE_SECONDS", 0.5)
@@ -816,6 +788,7 @@ async def test_equal_demands_share_one_query_and_response_hides_identifiers(clou
         assert identifier not in payload
     assert set(result["gpu-a"].model_dump()) == {
         "status",
+        "reason",
         "checked_at",
         "candidate_hosts",
         "cpu_resource_class",
@@ -823,6 +796,7 @@ async def test_equal_demands_share_one_query_and_response_hides_identifiers(clou
         "remaining_ram_mb",
         "numa_unverified",
     }
+    assert result["gpu-a"].reason is None
 
 
 async def test_boot_from_volume_ignores_flavor_disk_but_honors_explicit_disk(cloud):
@@ -843,3 +817,307 @@ async def test_boot_from_volume_ignores_flavor_disk_but_honors_explicit_disk(clo
         "VCPU:1,MEMORY_MB:1",
         "VCPU:1,MEMORY_MB:1,DISK_GB:20",
     ]
+
+
+async def test_cpu_and_ram_free_on_different_hosts_do_not_admit_one_vm(cloud):
+    cloud.add_host(ROOT_A, vcpu=(32, 0), ram=(65536, 65024))
+    cloud.add_host(ROOT_B, vcpu=(32, 31), ram=(65536, 0))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_A: ONE}), allocation({ROOT_B: ONE})]
+    result = (await evaluate(flavor("fragmented", vcpus=8, ram=8192)))["fragmented"]
+    assert result.status == "insufficient"
+    assert result.candidate_hosts == 0
+
+
+@pytest.mark.parametrize(
+    "field,value", [("state", None), ("status", None), ("forced_down", None), ("state", "down"), ("status", "disabled")]
+)
+async def test_cpu_create_never_uses_unknown_down_or_disabled_compute(cloud, field, value):
+    cloud.add_host(ROOT_B, vcpu=(32, 0), ram=(65536, 0))
+    cloud.service(ROOT_B)[field] = value
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
+    result = (await evaluate(flavor("cpu", vcpus=2, ram=4096)))["cpu"]
+    assert result.status == ("unavailable" if value is None else "insufficient")
+    assert result.candidate_hosts == 0
+
+
+async def test_exact_single_host_cpu_ram_boundary_is_inclusive_then_freshly_exhausted(cloud):
+    cloud.add_host(ROOT_B, vcpu=(8, 4), ram=(8192, 4096))
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
+    cpu = flavor("boundary", vcpus=4, ram=4096)
+    assert (await evaluate(cpu))["boundary"].status == "available"
+    cloud.usages[ROOT_B]["MEMORY_MB"] += 1
+    assert (await evaluate(cpu))["boundary"].status == "insufficient"
+
+
+async def test_managed_capacity_uses_fresh_exact_approved_alias_not_builtin_names(cloud, monkeypatch):
+    cloud.add_host(ROOT_A, gpus=[(GPU_A1, 0)])
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: ONE, GPU_A1: {GPU_RC: 1}})]
+    monkeypatch.setattr(gpu_inventory, "PCI_DEVICE_MAP", {})
+    profile = {
+        "name": "4090",
+        "enabled": True,
+        "resource_class": GPU_RC,
+        "resource_requirements": {GPU_RC: 1},
+        "alias_resource_classes": {"fresh-special": GPU_RC},
+    }
+    load = AsyncMock(return_value={"gpu_profiles": [profile]})
+    monkeypatch.setattr(flavor_automation_policy, "load_policy", load)
+    managed = flavor(
+        "approved",
+        name="gpu.4090.1gpu.4c.8g",
+        specs={
+            "afterglow:managed_by": "domain-compute-v1",
+            "pci_passthrough:alias": "fresh-special:1",
+        },
+    )
+    assert (await evaluate(managed))["approved"].status == "available"
+    assert load.await_count == 1
+    profile["enabled"] = False
+    assert (await evaluate(managed))["approved"].status == "unavailable"
+    assert load.await_count == 2
+
+
+async def test_managed_capacity_never_falls_back_to_builtin_alias_when_unapproved(cloud, monkeypatch):
+    cloud.add_host(ROOT_A, gpus=[(GPU_A1, 0)])
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: ONE, GPU_A1: {GPU_RC: 1}})]
+    monkeypatch.setattr(flavor_automation_policy, "load_policy", AsyncMock(return_value={"gpu_profiles": []}))
+    managed = flavor("unapproved", specs={"afterglow:managed_by": "domain-compute-v1", **GPU_SPECS})
+    assert (await evaluate(managed))["unapproved"].status == "unavailable"
+    assert not cloud.candidate_queries()
+
+
+async def test_approved_managed_alias_does_not_make_down_compute_schedulable(cloud, monkeypatch):
+    cloud.add_host(ROOT_A, gpus=[(GPU_A1, 0)])
+    cloud.service(ROOT_A)["state"] = "down"
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: ONE, GPU_A1: {GPU_RC: 1}})]
+    profile = {
+        "enabled": True,
+        "resource_requirements": {GPU_RC: 1},
+        "alias_resource_classes": {"fresh-special": GPU_RC},
+    }
+    monkeypatch.setattr(flavor_automation_policy, "load_policy", AsyncMock(return_value={"gpu_profiles": [profile]}))
+    managed = flavor(
+        "down", specs={"afterglow:managed_by": "domain-compute-v1", "pci_passthrough:alias": "fresh-special:1"}
+    )
+    assert (await evaluate(managed))["down"].status == "insufficient"
+
+
+def test_approved_grouped_resources_preserve_exact_scheduling_constraints():
+    catalog = flavor_capacity._ApprovedAliasCatalog(
+        [
+            {
+                "enabled": True,
+                "resource_requirements": {GPU_RC: 1, AUDIO_RC: 1},
+                "alias_resource_classes": {"fresh-special": GPU_RC, "fresh-companion": AUDIO_RC},
+            }
+        ]
+    )
+    managed = flavor(
+        "grouped",
+        specs={
+            "resourcesgpu:" + GPU_RC: "2",
+            "resourcesaudio:" + AUDIO_RC: "2",
+            "traitgpu:CUSTOM_APPROVED": "required",
+            "traitaudio:CUSTOM_EXCLUDED": "forbidden",
+            "same_subtree": "gpu,audio",
+            "group_policy": "isolate",
+        },
+    )
+    demand = flavor_capacity._parse_demand(managed, catalog)
+    assert demand.shape.expected() == {"VCPU": 1, "MEMORY_MB": 1, GPU_RC: 2, AUDIO_RC: 2}
+    query = dict(demand.shape.query())
+    assert query["resources_APP0"] == AUDIO_RC + ":2"
+    assert query["resources_APP1"] == GPU_RC + ":2"
+    assert query["required_APP0"] == "!CUSTOM_EXCLUDED"
+    assert query["required_APP1"] == "CUSTOM_APPROVED"
+    assert query["same_subtree"] == "_APP1,_APP0"
+    assert query["group_policy"] == "isolate"
+    assert not any(key.startswith("resources_PCI") for key in query)
+    managed.extra_specs["pci_passthrough:alias"] = "fresh-special:2,fresh-companion:2"
+    with pytest.raises(ValueError, match="overlapping"):
+        flavor_capacity._parse_demand(managed, catalog)
+
+
+def test_disjoint_approved_alias_and_explicit_groups_preserve_both_native_demands():
+    catalog = flavor_capacity._ApprovedAliasCatalog(
+        [
+            {
+                "enabled": True,
+                "resource_requirements": {GPU_RC: 1, AUDIO_RC: 1},
+                "alias_resource_classes": {"fresh-special": GPU_RC},
+            }
+        ]
+    )
+    demand = flavor_capacity._parse_demand(
+        flavor(
+            "disjoint",
+            specs={
+                "resourcesaudio:" + AUDIO_RC: "2",
+                "pci_passthrough:alias": "fresh-special:2",
+            },
+        ),
+        catalog,
+    )
+    assert demand.shape.expected() == {"VCPU": 1, "MEMORY_MB": 1, GPU_RC: 2, AUDIO_RC: 2}
+    query = dict(demand.shape.query())
+    assert query["resources_APP0"] == AUDIO_RC + ":2"
+    assert query["resources_PCI0"] == query["resources_PCI1"] == GPU_RC + ":1"
+
+
+def _two_shape_cloud(cloud, *, gpu_taken=False):
+    cloud.add_host(ROOT_A, vcpu=(32, 0), ram=(65536, 0), gpus=[(GPU_A1, 1), (GPU_A2, 1 if gpu_taken else 0)])
+    cloud.add_host(ROOT_B, vcpu=(64, 0), ram=(262144, 0))
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: ONE, GPU_A2: {GPU_RC: 1}})]
+    cloud.answers[CPU_SHAPE] = [allocation({ROOT_B: ONE})]
+    return flavor("gpu", specs=GPU_SPECS, name="gpu.3090ti_4c"), flavor("cpu", vcpus=2, ram=2048)
+
+
+def _comparable(result):
+    return {key: value.model_dump(exclude={"checked_at"}) for key, value in result.items()}
+
+
+def _track_concurrency(cloud, monkeypatch, suffix, delay=0.15):
+    gauge = {"now": 0, "max": 0}
+    lock = threading.Lock()
+    original = cloud.send
+
+    def send(request, **kwargs):
+        if request.url.split("?")[0].endswith(suffix):
+            with lock:
+                gauge["now"] += 1
+                gauge["max"] = max(gauge["max"], gauge["now"])
+            try:
+                time.sleep(delay)
+                return original(request, **kwargs)
+            finally:
+                with lock:
+                    gauge["now"] -= 1
+        return original(request, **kwargs)
+
+    monkeypatch.setattr(cloud, "send", send)
+    return gauge
+
+
+async def test_distinct_shapes_are_read_concurrently_and_judged_exactly_as_serial_reads_do(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud, gpu_taken=True)
+    gauge = _track_concurrency(cloud, monkeypatch, "/allocation_candidates")
+
+    concurrent = await evaluate(gpu, cpu)
+
+    assert gauge["max"] == 2
+    assert [concurrent[key].status for key in ("gpu", "cpu")] == ["insufficient", "available"]
+    monkeypatch.setattr(flavor_capacity, "_prefetch", lambda *args, **kwargs: {})
+    serial = await evaluate(gpu, cpu)
+    assert _comparable(concurrent) == _comparable(serial)
+
+
+async def test_provider_inventories_are_read_concurrently_once_each(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud)
+    gauge = _track_concurrency(cloud, monkeypatch, "/inventories")
+
+    result = await evaluate(gpu, cpu)
+
+    assert [result[key].status for key in ("gpu", "cpu")] == ["available", "available"]
+    reads = [path for path, _, _ in cloud.calls if path.endswith("/inventories")]
+    assert len(reads) == len(set(reads)) >= 2
+    assert gauge["max"] >= 2
+
+
+NOVA_FACTS = ("/os-services", "/os-aggregates", "/os-hypervisors/detail")
+
+
+async def test_the_nova_facts_are_read_concurrently_and_judged_exactly_as_serial_reads_do(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud, gpu_taken=True)
+    gauge = _track_concurrency(cloud, monkeypatch, NOVA_FACTS)
+
+    concurrent = await evaluate(gpu, cpu)
+
+    assert gauge["max"] == 3
+    assert [concurrent[key].status for key in ("gpu", "cpu")] == ["insufficient", "available"]
+    monkeypatch.setattr(flavor_capacity, "run_parallel", lambda *calls, max_workers=None: [call() for call in calls])
+    assert _comparable(concurrent) == _comparable(await evaluate(gpu, cpu))
+
+
+async def test_the_nova_facts_are_read_while_placement_is_read_not_before_it(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud)
+    cloud.stalls["/compute/v2.1/os-hypervisors/detail"] = 0.3
+    events: list[tuple[str, str]] = []
+    original = cloud.send
+
+    def send(request, **kwargs):
+        path = request.url.split("?")[0].split("/", 3)[-1]
+        events.append(("start", path))
+        try:
+            return original(request, **kwargs)
+        finally:
+            events.append(("end", path))
+
+    monkeypatch.setattr(cloud, "send", send)
+
+    assert [(await evaluate(gpu, cpu))[key].status for key in ("gpu", "cpu")] == ["available", "available"]
+
+    names = [(kind, path) for kind, path in events]
+    hypervisors_done = names.index(("end", "compute/v2.1/os-hypervisors/detail"))
+    assert any(kind == "start" and path.endswith("allocation_candidates") for kind, path in names[:hypervisors_done])
+    # Nothing that depends on the facts ran ahead of them: inventories are planned from eligible hosts only.
+    assert not any(path.endswith("/inventories") for _, path in names[:hypervisors_done])
+
+
+async def test_a_facts_failure_is_the_one_reported_when_placement_also_fails(cloud, caplog):
+    cloud.add_host(ROOT_A, vcpu=(32, 0), ram=(65536, 0), gpus=[(GPU_A1, 0)])
+    cloud.answers[GPU_SHAPE] = [EXPLAINED]
+    cloud.failures["/compute/v2.1/os-services"] = (403, b'{"forbidden": {"code": 403}}')
+    cloud.failures["/compute/v2.1/os-hypervisors/detail"] = (500, b"{}")
+    cloud.failures["/placement/resource_providers"] = (503, b"{}")
+
+    with caplog.at_level("WARNING", logger=flavor_capacity._logger.name):
+        capacity = (await evaluate(flavor("gpu", specs=GPU_SPECS, name="gpu.3090ti_4c")))["gpu"]
+
+    assert capacity.status == "unavailable"
+    (record,) = [r for r in caplog.records if r.getMessage() == "flavor host capacity snapshot unavailable"]
+    # The first read in the serial order (services) is reported, not whichever failed first on the wall clock.
+    assert str(record.exc_info[1]) == "compute 2.53 returned HTTP 403"
+
+
+async def test_a_single_shape_keeps_the_plain_serial_path(cloud, monkeypatch):
+    gpu, _ = _two_shape_cloud(cloud)
+
+    real = flavor_capacity.ThreadPoolExecutor
+
+    def only_the_facts_read(*args, **kwargs):
+        # The Nova facts overlap the provider-roots read for every evaluation; one shape has nothing to overlap.
+        if kwargs.get("thread_name_prefix") != "capacity-facts":
+            raise AssertionError("one shape has nothing to overlap")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(flavor_capacity, "ThreadPoolExecutor", only_the_facts_read)
+
+    assert (await evaluate(gpu))["gpu"].status == "available"
+
+
+async def test_a_failed_shape_fails_only_its_flavors_and_is_reported_once(cloud, caplog):
+    gpu, cpu = _two_shape_cloud(cloud)
+    larger_gpu = flavor("gpu-large", vcpus=8, ram=16384, specs=GPU_SPECS, name="gpu.3090ti_8c")
+    cloud.answers[GPU_SHAPE] = [allocation({ROOT_A: {"VCPU": 0, "MEMORY_MB": 1}, GPU_A2: {GPU_RC: 1}})]
+
+    with caplog.at_level("WARNING", logger=flavor_capacity._logger.name):
+        result = await evaluate(gpu, cpu, larger_gpu)
+
+    assert [result[key].status for key in ("gpu", "cpu", "gpu-large")] == ["unavailable", "available", "unavailable"]
+    # The first flavor of the failed shape carries the cause; the second reuses the cached failure silently.
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum(m.startswith("flavor gpu host capacity unavailable") for m in messages) == 1
+    assert not any("gpu-large" in m for m in messages)
+
+
+async def test_an_inventory_outage_is_unavailable_with_or_without_prefetch(cloud, monkeypatch):
+    gpu, cpu = _two_shape_cloud(cloud)
+    for provider in (ROOT_A, ROOT_B):
+        cloud.failures[f"/placement/resource_providers/{provider}/inventories"] = (500, b"{}")
+
+    concurrent = await evaluate(gpu, cpu)
+    monkeypatch.setattr(flavor_capacity, "_prefetch", lambda *args, **kwargs: {})
+    serial = await evaluate(gpu, cpu)
+
+    assert [concurrent[key].status for key in ("gpu", "cpu")] == ["unavailable", "unavailable"]
+    assert _comparable(concurrent) == _comparable(serial)

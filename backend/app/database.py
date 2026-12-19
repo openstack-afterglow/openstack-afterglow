@@ -5,10 +5,12 @@ url이 비어있으면 DB 연결 없이 Redis 폴백으로 동작.
 """
 
 import logging
+import socket
 import sys
 import time
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -16,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import Pool
 
 _logger = logging.getLogger(__name__)
 
@@ -25,6 +28,42 @@ _session_factory: async_sessionmaker | None = None
 # circuit breaker: OperationalError 발생 시 일정 시간 DB 호출 차단
 _db_unhealthy_until: float = 0.0
 _default_unhealthy_seconds: int = 15
+
+# aiomysql has no read timeout. When the MariaDB VIP moves (a keepalived/haproxy restart), a
+# connection opened from the old VIP holder can stall in zero-window persist probing forever,
+# and a request holding a Redis graph lease then renews it indefinitely. Bound unacknowledged
+# sends and silent peers in the kernel; an idle-but-healthy query is unaffected.
+_DEAD_PEER_TIMEOUT_MS = 30_000
+_KEEPALIVE_IDLE_SECONDS = 30
+_KEEPALIVE_INTERVAL_SECONDS = 10
+_KEEPALIVE_PROBES = 3
+
+
+def bound_dead_peer(sock) -> None:
+    """Make a stalled or vanished database peer fail the connection instead of hanging it."""
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for name, value in (
+        ("TCP_USER_TIMEOUT", _DEAD_PEER_TIMEOUT_MS),
+        ("TCP_KEEPIDLE", _KEEPALIVE_IDLE_SECONDS),
+        ("TCP_KEEPINTVL", _KEEPALIVE_INTERVAL_SECONDS),
+        ("TCP_KEEPCNT", _KEEPALIVE_PROBES),
+    ):
+        option = getattr(socket, name, None)
+        if option is not None:  # Linux production; other kernels keep the defaults.
+            sock.setsockopt(socket.IPPROTO_TCP, option, value)
+
+
+def _driver_socket(dbapi_connection):
+    writer = getattr(getattr(dbapi_connection, "driver_connection", None), "_writer", None)
+    return writer.get_extra_info("socket") if writer is not None else None
+
+
+@event.listens_for(Pool, "connect")
+def _bound_new_connection(dbapi_connection, _record):
+    # Every pooled aiomysql connection; other drivers expose no stream writer and are left alone.
+    sock = _driver_socket(dbapi_connection)
+    if sock is not None:
+        bound_dead_peer(sock)
 
 
 class Base(DeclarativeBase):
@@ -56,6 +95,7 @@ def init_db(
         connect_args={"connect_timeout": connect_timeout},
         echo=False,
     )
+
     _session_factory = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
     _logger.info("데이터베이스 연결 초기화 완료: %s", _mask_url(database_url))
 
@@ -120,7 +160,25 @@ async def create_tables() -> None:
     """ORM 모델 기반으로 테이블 자동 생성 (auto_create_tables=true 시 호출)."""
     if _engine is None:
         return
+    from app.models.account_spaces import PersonalProjectIntent, SharedDomainIntent  # noqa: F401
     from app.models.db import Base as _ModelBase  # noqa: F401 — side effect: 모델 등록
+    from app.models.domain_owner import DomainOwner  # noqa: F401
+    from app.models.email_delivery import (  # noqa: F401
+        EmailDelivery,
+        EmailNotificationCursor,
+        EmailOperation,
+        EmailPreference,
+    )
+    from app.models.experience import (  # noqa: F401
+        ExperienceAggregate,
+        ExperienceCatalog,
+        ExperienceHold,
+        ExperienceOperationLink,
+        ExperienceRecord,
+    )
+    from app.models.gpu_quota_requests import GpuQuotaRequest  # noqa: F401
+    from app.models.instance_usage_governance import InstanceUsageExtensionRequest, InstanceUsagePolicy  # noqa: F401
+    from app.models.organization_provisioning import OrganizationBinding  # noqa: F401
 
     async with _engine.begin() as conn:
         await conn.run_sync(_ModelBase.metadata.create_all)

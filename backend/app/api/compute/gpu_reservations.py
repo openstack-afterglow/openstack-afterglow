@@ -1,0 +1,182 @@
+"""Domain GPU reservation endpoints (on-demand and resident modes)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, Path, Query, Response
+from pydantic import AwareDatetime
+
+from app.api.deps import (
+    get_os_conn,
+    get_os_conn_write,
+    get_token_info,
+    require_domain_manager,
+    require_project_write,
+)
+from app.models.gpu_reservations import (
+    AddGpuSshKeyRequest,
+    CreateGpuReservationRequest,
+    CreateResidentReservationRequest,
+    GpuResidentInstanceRequest,
+    UpdateGpuReservationRequest,
+    UpdateGpuReservationSettingsRequest,
+    UpdateResidentReservationRequest,
+)
+from app.services import gpu_keys, gpu_reservations, gpu_resident
+
+
+def _private(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(dependencies=[Depends(_private)])
+
+
+@router.get("/gpu-reservations/capacity")
+async def get_gpu_reservation_capacity(
+    conn=Depends(get_os_conn),
+    token_info: dict = Depends(get_token_info),
+):
+    return await gpu_reservations.capacity_snapshot(conn, token_info)
+
+
+@router.get("/gpu-reservations")
+async def list_gpu_reservations(
+    starts_at: AwareDatetime | None = Query(default=None, alias="from"),
+    ends_at: AwareDatetime | None = Query(default=None, alias="to"),
+    cursor: str | None = Query(default=None, max_length=128),
+    conn=Depends(get_os_conn),
+    token_info: dict = Depends(get_token_info),
+):
+    now = datetime.now(UTC)
+    return await gpu_reservations.list_reservations(
+        conn,
+        token_info,
+        starts_at=starts_at or now - timedelta(days=1),
+        ends_at=ends_at or now + timedelta(days=14),
+        cursor=cursor,
+    )
+
+
+@router.post("/gpu-reservations", status_code=201)
+async def create_gpu_reservation(
+    request: CreateGpuReservationRequest,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    return await gpu_reservations.create_reservation(conn, token_info, request)
+
+
+@router.post("/gpu-reservations/{reservation_id}/cancel")
+async def cancel_gpu_reservation(
+    reservation_id: str,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    return await gpu_reservations.cancel_reservation(conn, token_info, reservation_id)
+
+
+@router.post("/gpu-reservations/{reservation_id}/finish")
+async def finish_gpu_reservation(
+    reservation_id: str,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    return await gpu_reservations.finish_reservation(conn, token_info, reservation_id)
+
+
+@router.get("/gpu-reservations/settings")
+async def get_gpu_reservation_settings(token_info: dict = Depends(get_token_info)):
+    return await gpu_resident.get_settings(token_info)
+
+
+@router.put("/gpu-reservations/settings")
+async def update_gpu_reservation_settings(
+    request: UpdateGpuReservationSettingsRequest,
+    token_info: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.set_mode(token_info, request.mode)
+
+
+@router.post("/gpu-reservations/resident-instances", status_code=201)
+async def add_gpu_resident_instance(
+    request: GpuResidentInstanceRequest,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+    _manager: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.add_resident(conn, token_info, request)
+
+
+@router.delete("/gpu-reservations/resident-instances/{resident_id}")
+async def remove_gpu_resident_instance(
+    resident_id: str,
+    token_info: dict = Depends(require_domain_manager),
+):
+    return await gpu_resident.remove_resident(token_info, resident_id)
+
+
+@router.get("/gpu-reservations/resident-metrics")
+async def get_gpu_resident_metrics(
+    starts_at: AwareDatetime | None = Query(default=None, alias="from"),
+    ends_at: AwareDatetime | None = Query(default=None, alias="to"),
+    token_info: dict = Depends(get_token_info),
+):
+    now = datetime.now(UTC)
+    return await gpu_resident.resident_metrics(
+        token_info,
+        starts_at or now - timedelta(days=1),
+        ends_at or now,
+    )
+
+
+@router.post("/gpu-reservations/resident", status_code=201)
+async def create_gpu_resident_reservation(
+    request: CreateResidentReservationRequest,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    return await gpu_resident.create_resident_reservation(conn, token_info, request)
+
+
+@router.put("/gpu-reservations/resident/{reservation_id}")
+async def update_gpu_resident_reservation(
+    reservation_id: str,
+    request: UpdateResidentReservationRequest,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    return await gpu_resident.update_resident_reservation(conn, token_info, reservation_id, request)
+
+
+@router.get("/gpu-reservations/keys")
+async def list_gpu_ssh_keys(token_info: dict = Depends(get_token_info)):
+    return await gpu_keys.list_keys(token_info)
+
+
+@router.post("/gpu-reservations/keys", status_code=201)
+async def add_gpu_ssh_key(
+    request: AddGpuSshKeyRequest,
+    token_info: dict = Depends(get_token_info),
+):
+    return await gpu_keys.add_key(token_info, request)
+
+
+@router.delete("/gpu-reservations/keys/{key_id}")
+async def delete_gpu_ssh_key(
+    key_id: str = Path(pattern=r"^[0-9a-f]{64}$"),
+    token_info: dict = Depends(get_token_info),
+):
+    return await gpu_keys.delete_key(token_info, key_id)
+
+
+# Registered last: a path parameter must not shadow the static /settings route.
+@router.put("/gpu-reservations/{reservation_id}")
+async def update_gpu_reservation(
+    reservation_id: str,
+    request: UpdateGpuReservationRequest,
+    conn=Depends(get_os_conn_write),
+    token_info: dict = Depends(require_project_write),
+):
+    return await gpu_reservations.update_reservation(conn, token_info, reservation_id, request)

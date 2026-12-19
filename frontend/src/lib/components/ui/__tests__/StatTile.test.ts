@@ -1,6 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import LinkedStatTileFixture from './StatTileLinkedFixture.svelte';
+import StatTile from '../StatTile.svelte';
 
 
 describe('StatTile', () => {
@@ -14,4 +15,12 @@ describe('StatTile', () => {
 		expect(linkedTile?.textContent).toContain('4');
 		expect(linkedTile?.textContent).toContain('명');
 	});
+
+	it('preserves numeric precision and literal string values', async () => {
+		const view = render(StatTile, { label: '사용률', value: 12.5 });
+		expect(view.container.querySelector('.stat-value')?.textContent).toBe('12.5');
+		await view.rerender({ label: '사용률', value: '무제한' });
+		expect(view.container.querySelector('.stat-value')?.textContent).toBe('무제한');
+	});
+
 });

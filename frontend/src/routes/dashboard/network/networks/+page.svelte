@@ -1,13 +1,16 @@
 <script lang="ts">
+	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/network-pages';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { auth } from '$lib/stores/auth';
+  import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
+  import { sessionScopeKey } from '$lib/utils/authSession';
   import { api, ApiError } from '$lib/api/client';
   import { createSwr } from '$lib/utils/swr.svelte';
   import { apiMut } from '$lib/api/mutations';
   import type { Network, FloatingIp } from '$lib/types/networks';
-  import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import SlidePanel from '$lib/components/SlidePanel.svelte';
@@ -20,13 +23,18 @@
   import { toast } from '$lib/stores/toast';
   import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
   import { executeBulkMutations, partitionBulkIds } from '$lib/utils/bulkActions';
-  import { Alert, Button, EmptyState, PageHeader, PageShell, ResourceToolbar } from '$lib/components/ui';
+  import { Alert, Button, EmptyState, Field, Pagination, PageHeader, PageShell, ResourceToolbar, SelectInput } from '$lib/components/ui';
+  import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
+  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
   let networks = $state<Network[]>([]);
   let floatingIps = $state<FloatingIp[]>([]);
   let loading = $state(true);
   let refreshing = $state(false);
   let error = $state('');
+  let hasInventory = $state(false);
   let deleting = $state<string | null>(null);
   let selectedNetworkId = $state<string | null>(null);
   let defaultNetworkId = $state<string | null>(null);
@@ -35,10 +43,42 @@
   let showModal = $state(false);
   let creating = $state(false);
   let createError = $state('');
+  let lastCreated = $state<string | null>(null);
   let activeDomain = $state<'networks' | 'floating-ips' | null>(null);
   let selection = createResourceSelection();
   let busy = $state(false);
+  let search = $state('');
+  const columns = (): TableColumn<Network>[] => [
+    { key: 'name', label: tl('table.name'), value: row => row.name || row.id },
+    { key: 'cidr', label: 'CIDR', value: row => row.cidrs?.join(', ') || null, filterValues: row => row.cidrs?.length ? row.cidrs : [null] },
+    { key: 'type', label: t('networksTable.type'), value: row => row.is_external ? 'external' : row.is_shared ? 'shared' : 'internal', format: (_value, row) => row.is_external ? t('networksTable.external') : row.is_shared ? t('networksTable.shared') : t('networksTable.internal') },
+    { key: 'subnets', label: t('networksTable.subnets'), value: row => row.subnets.length },
+    { key: 'status', label: t('networksTable.status'), value: row => row.status },
+  ];
+  const view = createTableView({ rows: () => networks, columns, search: () => search, searchable: row => [row.name, row.id, ...(row.cidrs ?? [])] });
+  let floatingSearch = $state('');
+  const floatingColumns = (): TableColumn<FloatingIp>[] => [
+    { key: 'address', label: t('floatingIpCard.title'), value: row => row.floating_ip_address },
+    { key: 'fixed', label: t('floatingIps.columns.fixedIp'), value: row => row.fixed_ip_address },
+    { key: 'status', label: t('floatingIps.columns.status'), value: row => row.status },
+  ];
+  const floatingView = createTableView({ rows: () => floatingIps, columns: floatingColumns, search: () => floatingSearch, searchable: row => [row.id, row.floating_ip_address, row.fixed_ip_address ?? '', row.status] });
+  const visibleFloatingIds = $derived(new Set(floatingView.rows.map(row => row.id)));
+  $effect(() => { const ids = visibleFloatingIds; untrack(() => { if (activeDomain === 'floating-ips') selection.retain(ids); }); });
+  let displayPage = $state(1);
+  let pageSize = $state(20);
+  let stateVersion = 0;
+  let live = true;
+  onDestroy(() => { live = false; });
+  const filteredNetworks = $derived(view.rows);
+  const pageCount = $derived(Math.max(1, Math.ceil(filteredNetworks.length / pageSize)));
+  const visibleNetworks = $derived(filteredNetworks.slice((Math.min(displayPage, pageCount) - 1) * pageSize, Math.min(displayPage, pageCount) * pageSize));
+  $effect(() => { search; view.sort; view.filters; pageSize; displayPage = 1; });
+  $effect(() => { if (displayPage > pageCount) displayPage = pageCount; });
   let selectableNetworkIds = $derived(new Set(networks.filter((network) => network.project_id === $auth.projectId && !network.is_external).map((network) => network.id)));
+  const visibleSelectableIds = $derived(new Set(visibleNetworks.filter((network) => selectableNetworkIds.has(network.id)).map((network) => network.id)));
+  $effect(() => { search; view.sort; view.filters; displayPage; pageSize; untrack(() => { if (activeDomain === 'networks') selection.clear(); }); });
+  $effect(() => { const ids = visibleSelectableIds; untrack(() => { if (activeDomain === 'networks') selection.retain(ids); }); });
   let selectableFloatingIpIds = $derived(new Set(floatingIps.map((fip) => fip.id)));
 
   function toggleSelect(domain: 'networks' | 'floating-ips', id: string) {
@@ -53,7 +93,7 @@
       selection.clear();
       activeDomain = domain;
     }
-    selection.toggleAll(domain === 'networks' ? selectableNetworkIds : selectableFloatingIpIds);
+    selection.toggleAll(domain === 'networks' ? visibleSelectableIds : visibleFloatingIds);
   }
 
 
@@ -63,23 +103,39 @@
   const pid = () => $auth.projectId ?? undefined;
   const { swrGet, swrSet } = createSwr(() => $auth.projectId);
 
-  async function fetchNetworks(opts?: { refresh?: boolean }) {
+  async function fetchNetworks(opts?: { refresh?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('network', 'resource.list')) {
     const path = '/api/v1/networks';
+    const projectId = pid(), userId = $auth.userId;
+    let appliedVersion = 0;
+    const current = () => live && appliedVersion === stateVersion && pid() === projectId && $auth.userId === userId;
+    if (loading || refreshing) experienceState(experience, 'loading');
     const cached = swrGet<Network[]>(path);
-    if (cached && networks.length === 0) networks = cached;
+    if (cached && networks.length === 0) {
+      networks = cached;
+      const cachedVersion = ++stateVersion;
+      experienceState(experience, cached.length ? 'ready' : 'empty');
+      if (experience) void experienceApplied(experience, { transport: 'cache' }, () => live && stateVersion === cachedVersion && pid() === projectId && $auth.userId === userId);
+    }
     try {
-      networks = await api.get<Network[]>(path, tok(), pid(), opts);
+      networks = await api.withExperience(experience).get<Network[]>(path, tok(), pid(), opts);
+      hasInventory = true;
       swrSet(path, networks);
-      if (activeDomain === 'networks') selection.retain(networks.map((network) => network.id));
+      if (activeDomain === 'networks') selection.retain(visibleSelectableIds);
       error = '';
+      appliedVersion = ++stateVersion;
+      if (experience?.action !== 'create') experienceState(experience, networks.length ? 'ready' : 'empty');
+      if (experience) void experienceApplied(experience, {}, current);
     } catch (e) {
-      if (!cached) error = e instanceof ApiError ? t('networks.loadFailed', { status: e.status }) : t('networks.serverError');
+      error = e instanceof ApiError ? t('networks.loadFailed', { status: e.status }) : t('networks.serverError');
+      appliedVersion = ++stateVersion;
+      experienceState(experience, 'error');
+      if (experience) void experienceApplied(experience, {}, current);
     } finally { loading = false; }
   }
 
   async function fetchDefaultNetwork() {
     try {
-      const record = await api.get<{ network_id: string }>('/api/v1/networks/default', tok(), pid());
+      const record = await api.get<{ network_id: string | null }>('/api/v1/networks/default', tok(), pid());
       defaultNetworkId = record.network_id;
     } catch { defaultNetworkId = null; }
   }
@@ -90,21 +146,31 @@
       return;
     }
     settingDefault = networkId;
+    const experience = beginExperienceAction('network', 'update', 'resource.list');
     try {
-      await api.put('/api/v1/networks/default', { network_id: networkId }, tok(), pid());
+      await api.withExperience(experience).put('/api/v1/networks/default', { network_id: networkId }, tok(), pid());
       defaultNetworkId = networkId;
+      if (experience) void experienceApplied(experience);
     } catch (e) {
       toast.error(t('networks.setDefaultFailed', { error: e instanceof ApiError ? e.message : String(e) }));
+      experienceState(experience, 'error');
+      if (experience) void experienceApplied(experience);
     } finally { settingDefault = null; }
   }
 
-  async function fetchFloatingIps(opts?: { refresh?: boolean }) {
+  async function fetchFloatingIps(opts?: { refresh?: boolean }, experience: ExperienceContext | undefined = beginExperienceLoad('network', 'resource.list')) {
+    const projectId = pid(), userId = $auth.userId;
     try {
-      floatingIps = await api.get<FloatingIp[]>('/api/v1/networks/floating-ips', tok(), pid(), opts);
+      floatingIps = await api.withExperience(experience).get<FloatingIp[]>('/api/v1/networks/floating-ips', tok(), pid(), opts);
       if (activeDomain === 'floating-ips') selection.retain(floatingIps.map((fip) => fip.id));
+      experienceState(experience, floatingIps.length ? 'ready' : 'empty');
+      if (experience) {
+        const assigned = floatingIps;
+        void experienceApplied(experience, {}, () => live && floatingIps === assigned && pid() === projectId && $auth.userId === userId);
+      }
     } catch { /* 오류 무시 */ }
   }
-  async function runBulkAction(domain: 'networks' | 'floating-ips', eligible: ReadonlySet<string>, mutate: (id: string, token: string | undefined, projectId: string | undefined) => Promise<unknown>) {
+  async function runBulkAction(domain: 'networks' | 'floating-ips', eligible: ReadonlySet<string>, mutate: (id: string, token: string | undefined, projectId: string | undefined, experience: ExperienceContext | undefined) => Promise<unknown>) {
     const snapshotIds = [...selection.ids];
     const { eligible: eligibleIds, skipped } = partitionBulkIds(snapshotIds, eligible);
     if (eligibleIds.length === 0) return;
@@ -112,18 +178,23 @@
     const tokenSnapshot = tok();
     const projectSnapshot = pid();
     busy = true;
+    const experience = beginExperienceAction('network', 'delete', 'resource.list');
     try {
-      const results = await executeBulkMutations(eligibleIds, (id) => mutate(id, tokenSnapshot, projectSnapshot));
+      const results = await executeBulkMutations(eligibleIds, (id) => mutate(id, tokenSnapshot, projectSnapshot, experience));
       const succeeded = results.filter((result) => result.ok).map((result) => result.id);
       const failedCount = results.length - succeeded.length;
       const sameProjectDomain = projectSnapshot === pid() && activeDomain === domain;
       if (sameProjectDomain) selection.remove(succeeded);
       if (succeeded.length > 0) toast.success(t(domain === 'networks' ? 'networks.bulk.deleteDone' : 'networks.bulk.releaseDone', { count: succeeded.length }));
-      if (failedCount > 0) toast.error(t(domain === 'networks' ? 'networks.bulk.deleteFailed' : 'networks.bulk.releaseFailed', { count: failedCount }));
+      if (failedCount > 0) {
+        toast.error(t(domain === 'networks' ? 'networks.bulk.deleteFailed' : 'networks.bulk.releaseFailed', { count: failedCount }));
+        experienceState(experience, 'error');
+        if (experience) void experienceApplied(experience);
+      }
       if (skipped.length > 0) toast.warning(t(domain === 'networks' ? 'networks.bulk.deleteSkipped' : 'networks.bulk.releaseSkipped', { count: skipped.length }));
       if (sameProjectDomain) {
-        if (domain === 'networks') await fetchNetworks({ refresh: true });
-        else await fetchFloatingIps();
+        if (domain === 'networks') await fetchNetworks({ refresh: true }, experience);
+        else await fetchFloatingIps(undefined, experience);
       }
     } finally {
       busy = false;
@@ -136,7 +207,7 @@
         label: t('networks.delete'),
         tone: 'danger',
         disabled: partitionBulkIds(selection.ids, selectableNetworkIds).eligible.length === 0,
-        onAction: () => runBulkAction('networks', selectableNetworkIds, (id, token, projectId) => api.delete(`/api/v1/networks/${id}`, token, projectId)),
+        onAction: () => runBulkAction('networks', selectableNetworkIds, (id, token, projectId, experience) => api.withExperience(experience).delete(`/api/v1/networks/${id}`, token, projectId)),
       }];
     }
     if (activeDomain === 'floating-ips') {
@@ -145,26 +216,34 @@
         label: t('networks.release'),
         tone: 'warning',
         disabled: partitionBulkIds(selection.ids, selectableFloatingIpIds).eligible.length === 0,
-        onAction: () => runBulkAction('floating-ips', selectableFloatingIpIds, (id, token, projectId) => api.delete(`/api/v1/networks/floating-ips/${id}`, token, projectId)),
+        onAction: () => runBulkAction('floating-ips', selectableFloatingIpIds, (id, token, projectId, experience) => api.withExperience(experience).delete(`/api/v1/networks/floating-ips/${id}`, token, projectId)),
       }];
     }
     return [];
   }
 
   async function forceRefresh() {
+    const experience = beginExperienceAction('network', 'refresh', 'resource.list');
     refreshing = true;
-    try { await Promise.all([fetchNetworks({ refresh: true }), fetchFloatingIps({ refresh: true })]); }
+    try { await Promise.all([fetchNetworks({ refresh: true }, experience), fetchFloatingIps({ refresh: true }, experience)]); }
     finally { refreshing = false; }
   }
 
   async function createNetwork(body: Record<string, unknown>): Promise<boolean> {
     creating = true; createError = '';
+    const experience = beginExperienceAction('network', 'create', 'resource.list');
     try {
-      await apiMut(t('networks.create'), () => api.post('/api/v1/networks', body, tok(), pid()));
-      await fetchNetworks();
+      const created = await apiMut(t('networks.create'), () => api.withExperience(experience).post<Network>('/api/v1/networks', body, tok(), pid()));
+      lastCreated = created.id;
+      await fetchNetworks(undefined, experience);
+      // Show the page holding the new network so its row (and the tutorial anchor) is visible.
+      const index = filteredNetworks.findIndex((network) => network.id === created.id);
+      if (index >= 0) displayPage = Math.floor(index / pageSize) + 1;
       return true;
     } catch (e) {
       createError = e instanceof ApiError ? e.message : t('networks.createFailed');
+      experienceState(experience, 'error');
+      if (experience) void experienceApplied(experience);
       return false;
     } finally { creating = false; }
   }
@@ -172,12 +251,16 @@
   async function deleteNetwork(id: string, name: string, isExternal: boolean) {
     if (!selectableNetworkIds.has(id)) { toast.warning(t('networks.onlyOwnedDelete')); return; }
     if (isExternal) { toast.warning(t('networks.externalDelete')); return; }
-    if (!await confirmDialog(t('networks.deleteConfirm', { name: name || id.slice(0, 8) }))) return;
+    if (!await confirmDialog(`${t('networks.deleteConfirm', { name: name ? `${name} (${id})` : id })}\n${t('list.deleteImpact')}`)) return;
     deleting = id;
+    const experience = beginExperienceAction('network', 'delete', 'resource.list');
     try {
-      await apiMut(t('networks.deleteAction'), () => api.delete(`/api/v1/networks/${id}`, tok(), pid()));
-      await fetchNetworks();
-    } catch { /* error toast shown by apiMut */ }
+      await apiMut(t('networks.deleteAction'), () => api.withExperience(experience).delete(`/api/v1/networks/${id}`, tok(), pid()));
+      await fetchNetworks(undefined, experience);
+    } catch {
+      experienceState(experience, 'error');
+      if (experience) void experienceApplied(experience);
+    }
     finally { deleting = null; }
   }
 
@@ -190,16 +273,24 @@
     history.pushState({}, '', '/dashboard/network/networks');
   }
 
-  const ar = createAutoRefresh(() => { fetchNetworks(); fetchFloatingIps(); }, {
+  const ar = createAutoRefresh(async () => { await Promise.allSettled([fetchNetworks(), fetchFloatingIps()]); }, {
     storageKey: 'dashboard-network-networks',
     defaultActive: true, defaultInterval: 30, intervalOptions: [10, 15, 30, 60], invokeOnMount: false,
   });
 
+  const viewOwner = $derived(sessionScopeKey($auth));
   $effect(() => {
-    const projectId = $auth.projectId;
+    viewOwner;
+    const projectId = untrack(() => $auth.projectId);
     untrack(() => {
       selection.clear();
       activeDomain = null;
+      hasInventory = false;
+      displayPage = 1;
+      search = '';
+      view.reset();
+      floatingSearch = '';
+      floatingView.reset();
       if (!projectId) return;
       loading = true;
       void fetchNetworks();
@@ -209,15 +300,31 @@
   });
 </script>
 
+{#snippet listPlaceholder()}
+	{#if loading}
+	    <LoadingState variant="surface" label={tl('state.loadingNamed', { name: t('networks.title') })} />
+	{:else if error}
+	<Alert tone="danger">{error}</Alert>
+	{:else if networks.length === 0 && floatingIps.length === 0}
+	    <EmptyState headline={t('networks.empty')} description={t('networks.emptyDescription')} />
+	{:else if networks.length > 0}
+	<EmptyState headline={t('list.noMatches')} />
+	{/if}
+{/snippet}
+
 <NetworkCreateModal bind:open={showModal} {creating} error={createError} onCreate={createNetwork} />
 
 <PageShell class="bulk-selection-page space-y-4">
-  <PageHeader breadcrumb={t('networks.breadcrumb')} title={t('networks.title')}>
+  <PageHeader breadcrumb={t('networks.breadcrumb')} title={hasInventory ? `${t('networks.title')} (${networks.length})` : t('networks.title')}>
     {#snippet actions()}
-      <Button onclick={() => showModal = true} variant="primary">{t('networks.createButton')}</Button>
+      <TutorialStartButton tour="networks" compactOnMobile />
+      <Button onclick={() => showModal = true} variant="primary" dataTour="networks-create-open">{t('networks.createButton')}</Button>
     {/snippet}
   </PageHeader>
+  <p class="text-[13px] text-ink-2" aria-live="polite">{$auth.domainName ? `${$auth.domainName} / ` : ''}{$auth.projectName || $auth.projectId || '—'} · {#if hasInventory}{t('list.results', { shown: filteredNetworks.length, total: networks.length })}{:else if loading}<LoadingState variant="inline" label={t('list.loading')} />{:else}{t('list.unavailable')}{/if}</p>
   <ResourceToolbar label={t('networks.toolbar')}>
+    <RegexSearch id="user-network-search" bind:value={search} label={t('list.search')} placeholder={t('list.searchPlaceholder')} class="min-w-0 w-full md:flex-1 md:basis-48" />
+    <Button variant="ghost" onclick={() => { search = ''; view.reset(); }}>{t('list.reset')}</Button>
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}
@@ -228,36 +335,49 @@
       />
     {/snippet}
   </ResourceToolbar>
+  <TableViewControls {view} class={networks.length && !loading ? 'lg:hidden' : ''} />
 
-  {#if error}<Alert tone="danger">{error}</Alert>{/if}
+  {#if error && !loading && visibleNetworks.length > 0}<Alert tone="danger">{error}</Alert>{/if}
 
-  {#if loading}
-    <LoadingSkeleton variant="table" rows={5} />
-  {:else if networks.length === 0 && floatingIps.length === 0}
-    <EmptyState headline={t('networks.empty')} description={t('networks.emptyDescription')} />
-  {:else}
+  <div data-tour="networks-list">
     <div class="flex flex-col gap-4">
       <NetworksTableCard
-        {networks} {defaultNetworkId} {deleting} {settingDefault}
+        {view}
+        placeholder={loading || error || networks.length > 0 || floatingIps.length === 0 ? listPlaceholder : undefined}
+        networks={loading ? [] : visibleNetworks} {defaultNetworkId} {deleting} {settingDefault}
         selectedIds={selection.ids}
-        selectableIds={selectableNetworkIds}
-        selectionDisabled={busy}
+        selectableIds={visibleSelectableIds}
+        selectionDisabled={loading || busy}
         onToggleSelect={(id) => toggleSelect('networks', id)}
         onToggleAll={() => toggleAll('networks')}
         onOpenPanel={openNetworkPanel} onSetDefault={setAsDefault} onDelete={deleteNetwork}
+        highlightId={lastCreated}
       />
+      {#if !loading && (networks.length > 0 || floatingIps.length > 0 || error)}
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <Field label={t('list.pageSize')} for="user-networks-page-size"><SelectInput id="user-networks-page-size" bind:value={() => String(pageSize), (value) => pageSize = Number(value)}>{#each [20, 50, 100] as size}<option value={size}>{size}</option>{/each}</SelectInput></Field>
+        <Pagination class="!mt-0" page={displayPage} totalPages={pageCount} hasPrev={displayPage > 1} hasNext={displayPage < pageCount} onPrev={() => displayPage--} onNext={() => displayPage++} />
+      </div>
+      {/if}
+    </div>
+  </div>
+  <section class="space-y-3">
+    <RegexSearch id="network-floating-search" bind:value={floatingSearch} label={t('floatingIpCard.title')} />
+    <TableViewControls view={floatingView} class="" />
+    {#if !loading}
       <FloatingIpCard
-        {floatingIps}
+        emptyLabel={floatingIps.length ? tl('table.noMatches') : undefined}
+        floatingIps={floatingView.rows}
         hasExternalNetwork={networks.some((n) => n.is_external)}
         selectedIds={selection.ids}
-        selectableIds={selectableFloatingIpIds}
+        selectableIds={visibleFloatingIds}
         selectionDisabled={busy}
         onToggleSelect={(id) => toggleSelect('floating-ips', id)}
         onToggleAll={() => toggleAll('floating-ips')}
         onAllocateClick={() => (showAllocateModal = true)}
       />
-    </div>
-  {/if}
+    {/if}
+  </section>
 </PageShell>
 
 <BulkSelectionOverlay
@@ -270,7 +390,7 @@
 
 <FloatingIpAllocateModal
   bind:open={showAllocateModal} {networks}
-  token={tok()} projectId={pid()} onAllocated={fetchFloatingIps}
+  token={tok()} projectId={pid()} onAllocated={() => fetchFloatingIps()}
 />
 
 {#if selectedNetworkId}

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 _logger = logging.getLogger(__name__)
 
 
-def _fetch_hypervisors_raw(conn: openstack.connection.Connection) -> list[dict]:
+def _fetch_hypervisors_raw(conn: openstack.connection.Connection, *, strict: bool = False) -> list[dict]:
     """Nova microversion 2.53으로 하이퍼바이저 raw JSON 조회.
     2.88+ 에서 vcpus/memory_mb 등 필드가 deprecated되므로 2.53을 명시적으로 사용."""
     endpoint = conn.compute.get_endpoint()
@@ -23,7 +23,40 @@ def _fetch_hypervisors_raw(conn: openstack.connection.Connection) -> list[dict]:
         f"{endpoint}/os-hypervisors/detail",
         headers={"OpenStack-API-Version": "compute 2.53"},
     )
-    return resp.json().get("hypervisors", [])
+    resp.raise_for_status()
+    data = resp.json().get("hypervisors", None if strict else [])
+    if not isinstance(data, list):
+        raise RuntimeError("Nova hypervisor inventory response is invalid")
+    return data
+
+
+def list_servers_complete(conn, filters: dict | None = None) -> list[dict]:
+    """Consume Nova's native marker pages without trusting next-link destinations."""
+    endpoint = conn.compute.get_endpoint().rstrip("/")
+    params = {**(filters or {}), "all_tenants": "1", "limit": "1000"}
+    params.pop("marker", None)
+    rows = []
+    seen = set()
+    while True:
+        response = conn.session.get(
+            f"{endpoint}/servers/detail",
+            params=dict(params),
+            headers={"OpenStack-API-Version": "compute 2.53"},
+        )
+        response.raise_for_status()
+        body = response.json()
+        batch = body.get("servers")
+        if not isinstance(batch, list):
+            raise RuntimeError("Nova inventory response is invalid")
+        rows.extend(batch)
+        has_next = any(link.get("rel") == "next" for link in body.get("servers_links", []))
+        if not has_next and len(batch) < 1000:
+            return rows
+        marker = batch[-1].get("id") if batch else None
+        if not marker or marker in seen:
+            raise RuntimeError("Nova inventory pagination did not advance")
+        seen.add(marker)
+        params["marker"] = marker
 
 
 async def collect_instance_data(
@@ -37,15 +70,13 @@ async def collect_instance_data(
     host_to_page_id: Hypervisor DB의 {호스트명 → page_id} 맵 (openstack resource relation 설정용)
     gpu_name_to_page_id: GPU Spec DB의 {GPU정식이름 → page_id} 맵 (GPU spec relation 설정용)
     """
-    import openstack
-
     from app.config import get_settings
-    from app.services import notion_sync
+    from app.services import native_transport, notion_sync
     from app.services.gpu_inventory import build_alias_to_device_name_map, resolve_alias_to_device_name
 
     settings = get_settings()
     alias_to_device_name = build_alias_to_device_name_map()
-    conn = openstack.connect(
+    conn = native_transport.connect(
         auth_url=settings.os_auth_url,
         username=settings.os_username,
         password=settings.os_password,
@@ -58,9 +89,9 @@ async def collect_instance_data(
     try:
 
         def _collect():
-            from app.services.nova import list_flavors
+            from app.services.nova import list_catalog_flavors
 
-            flavor_infos = list_flavors(conn)
+            flavor_infos = list_catalog_flavors(conn)
             flavors_by_id = {flavor.id: flavor for flavor in flavor_infos}
             flavors_by_name = {flavor.name: flavor for flavor in flavor_infos}
 
@@ -196,14 +227,13 @@ async def collect_hypervisor_data(gpu_name_to_page_id: dict[str, str] | None = N
     gpu_name_to_page_id: GPU Spec DB의 {GPU정식이름 → page_id} 맵.
                          제공 시 각 하이퍼바이저의 GPU relation page_id 목록을 설정한다.
     """
-    import openstack
-
     from app.config import get_settings
+    from app.services import native_transport
     from app.services.gpu_inventory import _collect_gpu_hosts
     from app.services.openstack_inventory import _fetch_hypervisors_raw
 
     settings = get_settings()
-    conn = openstack.connect(
+    conn = native_transport.connect(
         auth_url=settings.os_auth_url,
         username=settings.os_username,
         password=settings.os_password,

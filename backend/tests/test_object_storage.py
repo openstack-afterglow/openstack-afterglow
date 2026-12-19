@@ -70,6 +70,77 @@ async def test_delete_container_unauthenticated():
     assert resp.status_code in (401, 404, 405)
 
 
+@pytest.mark.asyncio
+async def test_get_bucket_metadata_read_returns_actual_scoped_metadata(client, mock_conn):
+    metadata = {"name": "lookup-bucket", "count": 3, "bytes": 2048}
+    with patch("app.services.swift.get_container_metadata", return_value=metadata) as lookup:
+        response = await client.get("/api/v1/object-storage/lookup-bucket")
+
+    assert response.status_code == 200
+    assert response.json() == metadata
+    lookup.assert_called_once_with(mock_conn, "lookup-bucket")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504])
+async def test_get_bucket_metadata_native_read_status_preserves_denial_without_inventing_absence(
+    client, mock_conn, status
+):
+    from openstack.exceptions import HttpException
+
+    with patch(
+        "app.services.swift.get_container_metadata",
+        side_effect=HttpException("PRIVATE_NATIVE_BUCKET_BODY", http_status=status),
+    ) as lookup:
+        response = await client.get("/api/v1/object-storage/lookup-bucket")
+
+    lookup.assert_called_once_with(mock_conn, "lookup-bucket")
+    expected = 404 if status in (401, 403, 404) else 503
+    assert response.status_code == expected
+    assert response.json() == {
+        "detail": (
+            "컨테이너를 찾을 수 없습니다" if expected == 404 else "오브젝트 스토리지 서비스에 연결할 수 없습니다"
+        )
+    }
+    assert "PRIVATE_NATIVE_BUCKET_BODY" not in response.text
+    assert "PRIVATE_NATIVE_BUCKET_BODY" not in str(response.headers)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_kind", ["connection", "timeout", "unexpected"])
+async def test_get_bucket_metadata_transport_and_unexpected_read_failures_are_sanitized_unavailable(
+    client, failure_kind
+):
+    from requests.exceptions import ConnectionError, Timeout
+
+    error_type = {"connection": ConnectionError, "timeout": Timeout, "unexpected": RuntimeError}[failure_kind]
+    with patch("app.services.swift.get_container_metadata", side_effect=error_type("PRIVATE_NATIVE_BUCKET_BODY")):
+        response = await client.get("/api/v1/object-storage/lookup-bucket")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "오브젝트 스토리지 서비스에 연결할 수 없습니다"}
+    assert "PRIVATE_NATIVE_BUCKET_BODY" not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403, 404])
+async def test_get_bucket_metadata_keeps_local_lookup_denial_opaque_without_forwarding_provider_headers(client, status):
+    from fastapi import HTTPException
+
+    error = HTTPException(
+        status,
+        "PRIVATE_NATIVE_BUCKET_BODY",
+        headers={"X-Native-Private": "PRIVATE_HEADER"},
+    )
+    with patch("app.services.swift.get_container_metadata", side_effect=error):
+        response = await client.get("/api/v1/object-storage/lookup-bucket")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "컨테이너를 찾을 수 없습니다"}
+    assert "X-Native-Private" not in response.headers
+    assert "PRIVATE_HEADER" not in str(response.headers)
+
+
 # ---------------------------------------------------------------------------
 # 오브젝트 업로드
 # ---------------------------------------------------------------------------
@@ -858,9 +929,10 @@ async def test_object_listing_route_navigates_and_rejects_failed_page_without_ca
     )
     with patch("app.services.swift._apply_endpoint_override"):
         failed = await client.get(failing_url)
-    assert failed.status_code == 500
-    # main.py intentionally redacts 5xx details; the route still logs its public error.
-    assert failed.json()["detail"] == "내부 서버 오류"
+    assert failed.status_code == 503
+    # A provider outage is reported as unavailable (never as a 200 partial list or an opaque 500),
+    # with the static public message shared by the sibling object reads.
+    assert failed.json()["detail"] == "오브젝트 스토리지 서비스에 연결할 수 없습니다"
     swift.fail_when = lambda *_args: None
     with patch("app.services.swift._apply_endpoint_override"):
         recovered = await client.get(failing_url)
@@ -1156,93 +1228,62 @@ async def test_download_with_valid_token():
 
 
 # ---------------------------------------------------------------------------
-# admin all_projects 테스트
+# Administrator account inventory
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_list_containers_all_projects_requires_admin(non_admin_client):
-    """all_projects=true + is_system_admin=False → 403."""
-    resp = await non_admin_client.get("/api/v1/object-storage?all_projects=true")
+    resp = await non_admin_client.get("/api/v1/admin/object-storage")
     assert resp.status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_list_containers_all_projects_fans_out(admin_client):
-    """admin + all_projects=true → 프로젝트별 fan-out, project_id 포함 결과."""
-    from unittest.mock import MagicMock, patch
+async def test_list_containers_all_projects_fans_out(admin_client, mock_conn):
+    from types import SimpleNamespace
 
-    fake_projects = [{"id": "p1", "name": "alpha"}, {"id": "p2", "name": "beta"}]
-    sub_conn_p1 = MagicMock()
-    sub_conn_p1.close = MagicMock()
-    sub_conn_p2 = MagicMock()
-    sub_conn_p2.close = MagicMock()
-    conns = {"p1": sub_conn_p1, "p2": sub_conn_p2}
-    containers_by_conn_id = {
-        id(sub_conn_p1): [{"name": "bucket-a", "count": 3, "bytes": 1024}],
-        id(sub_conn_p2): [{"name": "bucket-b", "count": 5, "bytes": 2048}],
-    }
-
+    projects = {"p1": {"id": "p1", "name": "alpha"}, "p2": {"id": "p2", "name": "beta"}}
     with (
-        patch("app.services.keystone.list_projects", return_value=fake_projects),
+        patch("app.api.object_storage.containers.inventory_directory", return_value=SimpleNamespace(projects=projects)),
+        patch("app.services.keystone.get_admin_connection_for_project") as rescope,
         patch(
-            "app.services.keystone.get_admin_connection_for_project",
-            side_effect=lambda pid: conns[pid],
-        ),
-        patch(
-            "app.services.swift.list_containers",
-            side_effect=lambda conn, include_quarantine=False, include_trash=False: containers_by_conn_id[id(conn)],
-        ),
+            "app.services.swift.list_project_containers", return_value=[{"name": "bucket", "count": 1, "bytes": 2}]
+        ) as listing,
+        patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
     ):
-        resp = await admin_client.get("/api/v1/object-storage?all_projects=true")
+        resp = await admin_client.get("/api/v1/admin/object-storage")
     assert resp.status_code == 200
-    body = resp.json()
-    assert len(body) == 2
-    assert {b["project_id"] for b in body} == {"p1", "p2"}
-    sub_conn_p1.close.assert_called_once()
-    sub_conn_p2.close.assert_called_once()
+    assert {row["project_id"] for row in resp.json()["items"]} == {"p1", "p2"}
+    assert {call.args[1] for call in listing.call_args_list} == {"p1", "p2"}
+    assert all(call.args[0] is mock_conn for call in listing.call_args_list)
+    rescope.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_list_containers_include_quarantine_requires_admin(non_admin_client):
-    """include_quarantine=true + non-admin → 403."""
     resp = await non_admin_client.get("/api/v1/object-storage?include_quarantine=true")
     assert resp.status_code == 403
 
 
 @pytest.mark.asyncio
 async def test_list_containers_all_projects_include_quarantine_propagates(admin_client):
-    """admin all_projects + include_quarantine 가 list_containers 까지 전달된다."""
-    from unittest.mock import MagicMock, patch
-
-    fake_projects = [{"id": "p1", "name": "alpha"}]
-    sub_conn = MagicMock()
-    sub_conn.close = MagicMock()
-
-    captured: dict = {}
-
-    def _list(conn, include_quarantine=False, include_trash=False):
-        captured["include_quarantine"] = include_quarantine
-        return [
-            {"name": "test", "count": 4, "bytes": 1024},
-            {"name": "test-quarantine", "count": 17, "bytes": 512, "is_quarantine": True},
-        ]
+    from types import SimpleNamespace
 
     with (
-        patch("app.services.keystone.list_projects", return_value=fake_projects),
         patch(
-            "app.services.keystone.get_admin_connection_for_project",
-            return_value=sub_conn,
+            "app.api.object_storage.containers.inventory_directory",
+            return_value=SimpleNamespace(projects={"p1": {"id": "p1", "name": "alpha"}}),
         ),
-        patch("app.services.swift.list_containers", side_effect=_list),
+        patch(
+            "app.services.swift.list_project_containers",
+            return_value=[{"name": "test-quarantine", "is_quarantine": True}],
+        ) as listing,
+        patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
     ):
-        resp = await admin_client.get("/api/v1/object-storage?all_projects=true&include_quarantine=true")
+        resp = await admin_client.get("/api/v1/admin/object-storage?include_quarantine=true&include_trash=true")
     assert resp.status_code == 200
-    assert captured["include_quarantine"] is True
-    body = resp.json()
-    quarantine_entries = [b for b in body if b.get("is_quarantine")]
-    assert len(quarantine_entries) == 1
-    assert quarantine_entries[0]["name"] == "test-quarantine"
+    assert listing.call_args.args[2:] == (True, True)
+    assert resp.json()["items"][0]["is_quarantine"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -1278,72 +1319,60 @@ async def test_create_container_accepts_valid_name(client, mock_conn):
 
 @pytest.mark.asyncio
 async def test_list_containers_all_projects_runs_concurrently(admin_client):
-    """asyncio.gather 병렬화: 3 프로젝트 × 0.3s sleep → 전체 < 0.5s (sequential 이면 0.9s+)."""
     import time
+    from types import SimpleNamespace
 
-    fake_projects = [{"id": f"p{i}", "name": f"proj{i}"} for i in range(1, 4)]
-    sub_conns = {pid["id"]: MagicMock() for pid in fake_projects}
-    for c in sub_conns.values():
-        c.close = MagicMock()
+    projects = {f"p{i}": {"id": f"p{i}", "name": f"proj{i}"} for i in range(3)}
 
-    def _slow_list(conn, include_quarantine=False, include_trash=False):
+    def slow_list(*_args):
         time.sleep(0.3)
         return [{"name": "bucket", "count": 1, "bytes": 100}]
 
     with (
-        patch("app.services.keystone.list_projects", return_value=fake_projects),
-        patch(
-            "app.services.keystone.get_admin_connection_for_project",
-            side_effect=lambda pid: sub_conns[pid],
-        ),
-        patch("app.services.swift.list_containers", side_effect=_slow_list),
+        patch("app.api.object_storage.containers.inventory_directory", return_value=SimpleNamespace(projects=projects)),
+        patch("app.services.swift.list_project_containers", side_effect=slow_list),
+        patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
     ):
         start = time.monotonic()
-        resp = await admin_client.get("/api/v1/object-storage?all_projects=true")
+        resp = await admin_client.get("/api/v1/admin/object-storage")
         elapsed = time.monotonic() - start
-
     assert resp.status_code == 200
-    assert len(resp.json()) == 3
-    # sequential 이면 ~0.9s, parallel 이면 ~0.3s. 0.6s 이하면 병렬 동작 확인.
+    assert len(resp.json()["items"]) == 3
     assert elapsed < 0.6, f"expected parallel <0.6s, got {elapsed:.2f}s"
 
 
 @pytest.mark.asyncio
-async def test_list_containers_all_projects_skips_unauthorized(admin_client):
-    """한 프로젝트는 401 raise → 결과에서 제외 + 다른 프로젝트는 정상 포함."""
-    from keystoneauth1.exceptions.http import Unauthorized
+@pytest.mark.parametrize("status", [401, 403, 500, 503])
+async def test_list_containers_all_projects_preserves_readable_rows_and_reports_unavailable_account(
+    admin_client, status
+):
+    from types import SimpleNamespace
 
-    fake_projects = [
-        {"id": "p1", "name": "good"},
-        {"id": "p2", "name": "denied"},
-    ]
-    good_conn = MagicMock()
-    good_conn.close = MagicMock()
+    from openstack.exceptions import HttpException
 
-    def _get_conn(pid: str):
+    def listing(_conn, pid, *_flags):
         if pid == "p2":
-            raise Unauthorized("not allowed")
-        return good_conn
+            raise HttpException("private provider error", http_status=status)
+        return [{"name": "ok-bucket", "count": 1, "bytes": 100}]
 
     with (
-        patch("app.services.keystone.list_projects", return_value=fake_projects),
         patch(
-            "app.services.keystone.get_admin_connection_for_project",
-            side_effect=_get_conn,
+            "app.api.object_storage.containers.inventory_directory",
+            return_value=SimpleNamespace(projects={pid: {"id": pid, "name": pid} for pid in ("p1", "p2")}),
         ),
-        patch(
-            "app.services.swift.list_containers",
-            side_effect=lambda conn, include_quarantine=False, include_trash=False: [
-                {"name": "ok-bucket", "count": 1, "bytes": 100}
-            ],
-        ),
+        patch("app.services.swift.list_project_containers", side_effect=listing),
+        patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
     ):
-        resp = await admin_client.get("/api/v1/object-storage?all_projects=true")
-
+        resp = await admin_client.get("/api/v1/admin/object-storage")
     assert resp.status_code == 200
     body = resp.json()
-    project_ids = {b["project_id"] for b in body}
-    assert project_ids == {"p1"}, f"p2 should be skipped, got {project_ids}"
+    assert body["items"] == [{"name": "ok-bucket", "count": 1, "bytes": 100, "project_id": "p1", "project_name": "p1"}]
+    assert body["partial"] is True
+    assert body["project_count"] == 2
+    assert body["unavailable_projects"] == [
+        {"project_id": "p2", "project_name": "p2", "reason": "denied" if status in {401, 403} else "failed"}
+    ]
+    assert "private provider error" not in resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -1582,6 +1611,27 @@ async def test_list_objects_uses_cached_call(client, mock_conn):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider_status", "expected"),
+    [(404, 404), (403, 404), (401, 404), (500, 503), (503, 503)],
+)
+async def test_list_objects_provider_failure_status(client, mock_conn, provider_status, expected):
+    """A missing/denied container is opaque 404; a Swift outage is 503, never an unlogged 500."""
+    from openstack.exceptions import HttpException
+
+    async def _run_through(key, ttl, fn, **_kwargs):
+        return fn()
+
+    with (
+        patch("app.api.object_storage.containers.cache.cached_call", side_effect=_run_through),
+        patch("app.services.swift.list_objects", side_effect=HttpException(http_status=provider_status)),
+    ):
+        resp = await client.get("/api/v1/object-storage/chat-attachments/objects")
+
+    assert resp.status_code == expected
+
+
+@pytest.mark.asyncio
 async def test_list_objects_different_prefix_uses_different_key(client, mock_conn):
     """prefix가 다르면 다른 캐시 키가 사용된다."""
     from unittest.mock import patch
@@ -1722,3 +1772,230 @@ async def test_create_container_no_invalidation_on_failure(client, mock_conn):
     if resp.status_code == 500:
         mock_inv.assert_not_called()
         mock_mut.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_owned_trash_cleanup_stops_after_first_accepted_delete(_fake_redis_global, monkeypatch):
+    import secrets
+
+    from app.services import swift as swift_service
+    from app.services.cache import _get_redis
+    from app.services.work_dispatcher import DispatcherUnavailable, WorkDispatcher, run_sync, work_lease
+
+    redis = await _get_redis()
+    prefix = f"afterglow:test:trash-drain:{secrets.token_hex(12)}"
+    conn, provider = _swift_conn({"first": b"a", "retained": b"b"}, extra=("bucket_segments",))
+    provider.containers["bucket_segments"]["retained-segment"] = b"segment"
+    monkeypatch.setattr(swift_service, "_apply_endpoint_override", lambda _: None)
+    try:
+        async with WorkDispatcher(redis, prefix) as worker:
+            await worker.publish(["trash"])
+            async with work_lease(worker, *await worker.claim(90)) as lease:
+                send = provider.send
+
+                def accepted_then_revoked(request, **kwargs):
+                    response = send(request, **kwargs)
+                    if request.method == "DELETE":
+                        lease.revoke()
+                    return response
+
+                monkeypatch.setattr(provider, "send", accepted_then_revoked)
+                with pytest.raises(DispatcherUnavailable):
+                    await run_sync(swift_service.delete_container, conn, "bucket")
+        assert set(provider.containers["bucket"]) == {"retained"}
+        assert provider.containers["bucket_segments"] == {"retained-segment": b"segment"}
+        assert provider.mutations() == [("DELETE", "bucket", "first")]
+    finally:
+        conn.close()
+        keys = [key async for key in redis.scan_iter(match=f"{prefix}:*")]
+        if keys:
+            await redis.delete(*keys)
+
+
+# ---------------------------------------------------------------------------
+# 단건 오브젝트 조회 실패 분류 (absence vs outage)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504])
+async def test_get_object_metadata_native_read_status_preserves_denial_without_inventing_absence(
+    client, mock_conn, status
+):
+    from openstack.exceptions import HttpException
+
+    with patch(
+        "app.services.swift.get_object_metadata",
+        side_effect=HttpException("PRIVATE_NATIVE_OBJECT_BODY", http_status=status),
+    ) as lookup:
+        response = await client.get("/api/v1/object-storage/lookup-bucket/objects/doc.txt/metadata")
+
+    lookup.assert_called_once_with(mock_conn, "lookup-bucket", "doc.txt")
+    expected = 404 if status in (401, 403, 404) else 503
+    assert response.status_code == expected
+    assert response.json() == {
+        "detail": (
+            "오브젝트를 찾을 수 없습니다" if expected == 404 else "오브젝트 스토리지 서비스에 연결할 수 없습니다"
+        )
+    }
+    assert "PRIVATE_NATIVE_OBJECT_BODY" not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_kind", ["connection", "timeout", "unexpected"])
+async def test_get_object_metadata_transport_and_unexpected_read_failures_are_sanitized_unavailable(
+    client, failure_kind
+):
+    from requests.exceptions import ConnectionError, Timeout
+
+    error_type = {"connection": ConnectionError, "timeout": Timeout, "unexpected": RuntimeError}[failure_kind]
+    with patch("app.services.swift.get_object_metadata", side_effect=error_type("PRIVATE_NATIVE_OBJECT_BODY")):
+        response = await client.get("/api/v1/object-storage/lookup-bucket/objects/doc.txt/metadata")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "오브젝트 스토리지 서비스에 연결할 수 없습니다"}
+    assert "PRIVATE_NATIVE_OBJECT_BODY" not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504])
+async def test_preview_object_native_read_status_preserves_denial_without_inventing_absence(client, mock_conn, status):
+    from openstack.exceptions import HttpException
+
+    with patch(
+        "app.services.swift.stream_object",
+        side_effect=HttpException("PRIVATE_NATIVE_OBJECT_BODY", http_status=status),
+    ) as lookup:
+        response = await client.get("/api/v1/object-storage/lookup-bucket/objects/doc.txt/preview")
+
+    lookup.assert_called_once_with(mock_conn, "lookup-bucket", "doc.txt")
+    expected = 404 if status in (401, 403, 404) else 503
+    assert response.status_code == expected
+    assert "PRIVATE_NATIVE_OBJECT_BODY" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_preview_object_streams_inline_bytes(client, mock_conn):
+    """preview 성공 경로: StreamingResponse + inline Content-Disposition 유지."""
+
+    def fake_chunks():
+        yield b"hello"
+
+    with patch("app.services.swift.stream_object", return_value=(fake_chunks(), "text/plain", 5)):
+        response = await client.get("/api/v1/object-storage/c/objects/o.txt/preview")
+
+    assert response.status_code == 200
+    assert "inline" in response.headers.get("content-disposition", "")
+    assert response.content == b"hello"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504])
+async def test_download_object_native_read_status_preserves_denial_without_inventing_absence(client, mock_conn, status):
+    from openstack.exceptions import HttpException
+
+    with (
+        patch(
+            "app.api.object_storage.containers._resolve_swift_conn",
+            new=AsyncMock(return_value=mock_conn),
+        ),
+        patch(
+            "app.services.swift.stream_object",
+            side_effect=HttpException("PRIVATE_NATIVE_OBJECT_BODY", http_status=status),
+        ),
+    ):
+        response = await client.get("/api/v1/object-storage/lookup-bucket/objects/doc.txt/download?token=t")
+
+    expected = 404 if status in (401, 403, 404) else 503
+    assert response.status_code == expected
+    assert "PRIVATE_NATIVE_OBJECT_BODY" not in response.text
+
+
+# ---------------------------------------------------------------------------
+# fail-closed 회귀: 목록/계정 조회는 장애를 빈 값으로 위장하지 않는다
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_list_containers_installed_sdk_outage_is_not_an_empty_account(status):
+    """설치된 SDK가 받은 5xx 계정 목록 응답은 호출자 오류이며 빈 계정이 아니다."""
+    from app.services.swift import list_containers
+
+    conn, swift = _swift_conn({})
+    swift.fail_when = lambda method, container, key, query: status if not container else None
+    with patch("app.services.swift._apply_endpoint_override"), pytest.raises(Exception) as raised:
+        list_containers(conn)
+    assert raised.value.status_code == status
+    assert len([request for request in swift.requests if not request[1]]) == 1
+
+
+@pytest.mark.parametrize("status", [401, 404])
+def test_list_containers_installed_sdk_uninitialized_or_denied_account_is_empty(status):
+    """계정 미초기화(404)·권한 없음(401)만 빈 목록으로 인정한다."""
+    from app.services.swift import list_containers
+
+    conn, swift = _swift_conn({})
+    swift.fail_when = lambda method, container, key, query: status if not container else None
+    with patch("app.services.swift._apply_endpoint_override"):
+        assert list_containers(conn) == []
+
+
+def test_list_containers_installed_sdk_valid_empty_account_is_one_read():
+    from app.services.swift import list_containers
+
+    conn, swift = _swift_conn({})
+    with patch("app.services.swift._apply_endpoint_override"):
+        assert list_containers(conn) == []
+    assert len([request for request in swift.requests if not request[1]]) == 1
+
+
+@pytest.mark.parametrize("status", [500, 503])
+def test_list_trash_objects_installed_sdk_outage_is_not_an_empty_trash(status):
+    """휴지통 버킷 조회 장애는 빈 휴지통이 아니라 호출자 오류이다."""
+    from app.services.swift import list_trash_objects
+
+    conn, swift = _swift_conn({}, container="bucket-trash")
+    swift.fail_when = lambda method, container, key, query: status if container == "bucket-trash" else None
+    with patch("app.services.swift._apply_endpoint_override"), pytest.raises(Exception) as raised:
+        list_trash_objects(conn, "bucket")
+    assert raised.value.status_code == status
+
+
+def test_list_trash_objects_installed_sdk_missing_trash_bucket_is_empty():
+    """삭제 이력이 없어 휴지통 버킷이 없는(404) 경우만 빈 목록이다."""
+    from app.services.swift import list_trash_objects
+
+    conn, swift = _swift_conn({})
+    with patch("app.services.swift._apply_endpoint_override"):
+        assert list_trash_objects(conn, "bucket") == []
+
+
+@pytest.mark.asyncio
+async def test_account_route_fails_closed_with_installed_sdk(client, mock_conn):
+    """GET /account는 설치된 SDK가 받은 5xx를 0-카운터 200이 아니라 500으로 노출한다."""
+    from app.services import swift
+
+    conn, provider = _swift_conn({})
+    provider.fail_when = lambda method, container, key, query: 503 if not container else None
+    real = swift.get_account_metadata
+    with patch("app.services.swift.get_account_metadata", side_effect=lambda _conn, **kwargs: real(conn, **kwargs)):
+        resp = await client.get("/api/v1/object-storage/account")
+    assert resp.status_code == 500
+    assert "container_count" not in resp.text
+
+
+@pytest.mark.asyncio
+async def test_container_list_does_not_serve_legacy_fake_empty_cache(client, mock_conn):
+    """장애를 빈 목록으로 캐시하던 레거시 항목이 현재 provider 장애를 가리지 않는다."""
+    from openstack.exceptions import HttpException
+
+    from app.services import cache
+    from app.services.cache import keys
+
+    legacy_key = keys.project_key("swift", mock_conn._afterglow_project_id, "containers")
+    assert await cache.cached_call(legacy_key, 300, lambda: [], enabled=True) == []
+    mock_conn.object_store.containers.side_effect = HttpException("PRIVATE_NATIVE_SWIFT_BODY", http_status=503)
+    with patch("app.services.swift._apply_endpoint_override"):
+        resp = await client.get("/api/v1/object-storage?cache=true")
+    assert resp.status_code == 500
+    assert "PRIVATE_NATIVE_SWIFT_BODY" not in resp.text

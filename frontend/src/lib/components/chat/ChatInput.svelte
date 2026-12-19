@@ -1,8 +1,16 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { t } from '$lib/i18n/ns/chat-panel';
+	import { serviceCapabilities } from '$lib/stores/servicePermissions';
+	import { managedSandboxTools, managedSandboxIssueMessage } from '$lib/stores/managedSandboxTools';
+	import { t as mcpT } from '$lib/i18n/ns/mcp-gallery';
+	import ManagedSandboxToolsPicker from './ManagedSandboxToolsPicker.svelte';
+	import LumenPermissionNotice from './LumenPermissionNotice.svelte';
+	import PersonalWorkspaceNotice from './PersonalWorkspaceNotice.svelte';
+	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import type { ContextState, ModelCapabilities } from '$lib/api/chatContracts';
+	import type { CloudToolsCatalogue, ContextState, ModelCapabilities } from '$lib/api/chatContracts';
+	import { siteConfig } from '$lib/config/site';
 	import { effortLabel, effortOptionsFor } from '$lib/api/chatEffort';
 	import {
 		completeChatAttachment,
@@ -13,9 +21,15 @@
 	} from '$lib/api/chatAttachments';
 	import { toast } from '$lib/stores/toast';
 	import ModelCapabilityBadges from './ModelCapabilityBadges.svelte';
+	import ComposerModelMenu from './ComposerModelMenu.svelte';
+	import type { AvailableModel } from '$lib/api/chatTree';
+	import type { ModelTier } from '$lib/api/modelTiers';
 	import UsageRing from '$lib/components/ui/UsageRing.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import ChatContextPanel from './ChatContextPanel.svelte';
+	import type { ChatTokenUsage } from '$lib/api/chatTokenUsage';
 
 	export type ComposerCommand = {
 		id: string;
@@ -41,10 +55,23 @@
 		contextBeforeTokens?: number | null;
 		contextAfterTokens?: number | null;
 		contextError?: string | null;
+		/** 대화 누적·최근 실행 토큰 사용량 — 컨텍스트 패널에 표시. */
+		tokenUsage?: ChatTokenUsage | null;
 		/** 현재 모델 능력 — effort 선택기·배지·첨부 게이팅. */
 		modelCaps?: ModelCapabilities | null;
 		/** Lumen `reasoning_none_supported` — true일 때만 effort "없음"을 노출. */
 		reasoningNoneSupported?: boolean;
+		/** 입력창 오른쪽 아래 모델·강도 메뉴. onSelectModel 이 있으면 강도 버튼 대신 이 메뉴를 쓴다. */
+		modelLabel?: string;
+		quickModels?: AvailableModel[];
+		selectedModelId?: number | null;
+		tierOptions?: { tier: ModelTier; primary: AvailableModel }[];
+		selectedTier?: ModelTier | null;
+		onSelectTier?: (tier: ModelTier) => void;
+		modelLocked?: boolean;
+		isModelSelectable?: (model: AvailableModel) => boolean;
+		onSelectModel?: (model: AvailableModel) => void;
+		onMoreModels?: () => void;
 		searchEnabled?: boolean;
 	/** 선택된 thinking effort(auto=provider 기본, none=명시적 비활성). */
 	effort?: string | null;
@@ -53,6 +80,8 @@
 		/** 대화별 tool/MCP 선택 — null=활성 전체(기본), 배열=해당 id 만. tool_call 지원 모델만 노출. */
 		availableTools?: { id: number; name: string }[];
 		availableMcp?: { id: number; name: string }[];
+		/** Managed cloud tools are implicitly enabled, never custom integer IDs. */
+		cloudTools?: CloudToolsCatalogue | null;
 		selectedToolIds?: number[] | null;
 		selectedMcpIds?: number[] | null;
 		/** 스킬 선택 — opt-in(기본 미선택 [], 선택된 것만 주입). 모든 모델에서 사용 가능(프롬프트 주입). */
@@ -81,14 +110,26 @@
 		contextBeforeTokens = null,
 		contextAfterTokens = null,
 		contextError = null,
+		tokenUsage = null,
 		placeholder,
 		modelCaps = null,
 		reasoningNoneSupported = false,
+		modelLabel = '',
+		quickModels = [],
+		selectedModelId = null,
+		tierOptions = [],
+		selectedTier = null,
+		onSelectTier,
+		modelLocked = false,
+		isModelSelectable,
+		onSelectModel,
+		onMoreModels,
 		searchEnabled = $bindable(false),
 		effort = $bindable(null),
 		attachments = $bindable([]),
 		availableTools = [],
 		availableMcp = [],
+		cloudTools = null,
 		selectedToolIds = $bindable(null),
 		selectedMcpIds = $bindable(null),
 		availableSkills = [],
@@ -102,37 +143,132 @@
 		onStop,
 		children
 	}: Props = $props();
+	const componentId = $props.id();
+	const personalNoticeId = `${componentId}-personal-workspace`;
 	const shownPlaceholder = $derived(placeholder ?? t('input.placeholder'));
 
+	let contextInfoOpen = $state(false);
 	let ta = $state<HTMLTextAreaElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let effortOpen = $state(false);
 	let plusOpen = $state(false);
-	let contextInfoOpen = $state(false);
+	let plusTrigger = $state<HTMLButtonElement | null>(null);
+	let plusMenu = $state<HTMLDivElement | null>(null);
+	let plusPlacement = $state<'above' | 'below'>('above');
+
+	async function enterPlusMenu(event: KeyboardEvent) {
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		event.preventDefault();
+		plusOpen = true;
+		await tick();
+		const items = plusMenu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([aria-disabled="true"])');
+		(event.key === 'ArrowUp' ? items?.[items.length - 1] : items?.[0])?.focus();
+	}
+
+	function plusMenuKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			plusOpen = false;
+			plusTrigger?.focus();
+			return;
+		}
+		if (event.key === 'Tab') { plusOpen = false; return; }
+		if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+		const items = Array.from(plusMenu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([aria-disabled="true"])') ?? []);
+		if (!items.length) return;
+		event.preventDefault();
+		const current = items.indexOf(document.activeElement as HTMLButtonElement);
+		const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+			: (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+		items[next].focus();
+	}
 	let dragOver = $state(false);
 	const searchGate = $derived(modelCaps?.feature_gates?.web_search);
 	const hasNativeSearch = $derived(Boolean(modelCaps?.web_search) && searchGate?.mode === 'native');
 	const searchRequired = $derived(Boolean(modelCaps?.web_search_required));
-	const searchAvailable = $derived(searchGate?.available === true && searchGate?.pricing_available === true);
+	const searchAvailable = $derived($serviceCapabilities('lumen-tools_user') && searchGate?.available === true && searchGate?.pricing_available === true);
 	const searchTitle = $derived(!searchAvailable
 		? t('input.searchUnavailable')
 		: searchRequired ? t('input.searchRequired') : t('input.searchDescription'));
 
 	// The backend disables these gates when the scanned S3/ClamAV pipeline is unavailable.
 	const canAttachImage = $derived(
-		Boolean(modelCaps?.vision) && (modelCaps?.feature_gates?.image_input?.available ?? true)
+		$serviceCapabilities('lumen-chat_user') && $serviceCapabilities('lumen-assets_editor') && Boolean(modelCaps?.vision) && (modelCaps?.feature_gates?.image_input?.available ?? true)
 	);
 	const canAttachDocument = $derived(
-		Boolean(modelCaps?.feature_gates?.document_input?.available)
+		$serviceCapabilities('lumen-chat_user') && $serviceCapabilities('lumen-assets_editor') && Boolean(modelCaps?.feature_gates?.document_input?.available)
 	);
 	const canAttach = $derived(canAttachImage || canAttachDocument);
-	// tool_call 지원 + 사용 가능한 tool/MCP 가 있을 때만 도구 선택 노출.
+	const canUseCloudTools = $derived(
+		$siteConfig.services.mcp && $serviceCapabilities('lumen-tools_user') && Boolean(modelCaps?.tool_call) && cloudTools?.enabled === true && cloudTools.project_id === projectId
+	);
 	const canUseTools = $derived(
-		Boolean(modelCaps?.tool_call) && availableTools.length + availableMcp.length > 0
+		$serviceCapabilities('lumen-tools_user') && Boolean(modelCaps?.tool_call) && (canUseCloudTools || availableTools.length + availableMcp.length > 0)
 	);
 	// 스킬은 프롬프트 주입이라 tool_call 없이도 사용 가능.
-	const canUseSkills = $derived(availableSkills.length > 0);
-	const hasPlus = $derived(canAttach || canUseTools || canUseSkills);
+	const canUseSkills = $derived($serviceCapabilities('lumen-tools_user') && availableSkills.length > 0);
+	// Selected names remain removable even after model support or authority is lost.
+	const hasManagedSelection = $derived($managedSandboxTools.selected.length > 0);
+	const showManagedTools = $derived(
+		($managedSandboxTools.canSelect && Boolean(modelCaps?.tool_call)) ||
+		hasManagedSelection || $managedSandboxTools.issue === 'invalid_saved' || $managedSandboxTools.issue === 'too_many'
+	);
+	const managedSelectionError = $derived.by(() => {
+		const state = $managedSandboxTools;
+		if (state.issue === 'invalid_saved' || state.issue === 'too_many') {
+			return managedSandboxIssueMessage(state.issue);
+		}
+		if (!hasManagedSelection) return null;
+		if (!$serviceCapabilities('lumen-tools_user')) return managedSandboxIssueMessage('permission');
+		if (!modelCaps?.tool_call) return mcpT('selectionModelUnsupported');
+		return state.issue ? managedSandboxIssueMessage(state.issue, state.unavailable) : null;
+	});
+
+	$effect(() => {
+		if (!plusOpen || !plusTrigger || !plusMenu) return;
+		// Selection warnings can change composer height without resizing the viewport.
+		void $managedSandboxTools;
+		void managedSelectionError;
+		const trigger = plusTrigger;
+		const menu = plusMenu;
+		const composer = trigger.closest('.composer');
+		const header = document.querySelector<HTMLElement>('.console-header');
+		const viewport = window.visualViewport;
+		let active = true;
+		const updateBounds = () => {
+			if (!active || !menu.isConnected || !trigger.isConnected) return;
+			const anchor = trigger.getBoundingClientRect();
+			const viewportTop = viewport?.offsetTop ?? 0;
+			const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+			const topBoundary = Math.max(viewportTop, header?.getBoundingClientRect().bottom ?? 0);
+			const style = getComputedStyle(menu);
+			const above = Math.max(0, anchor.top - topBoundary - (parseFloat(style.marginBottom) || 0));
+			const below = Math.max(0, viewportBottom - anchor.bottom - (parseFloat(style.marginTop) || 0));
+			plusPlacement = below > above ? 'below' : 'above';
+			menu.style.setProperty('--composer-menu-height', `${Math.floor(Math.max(above, below))}px`);
+		};
+		updateBounds();
+		void tick().then(updateBounds);
+		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateBounds);
+		observer?.observe(trigger);
+		observer?.observe(menu);
+		if (composer) observer?.observe(composer);
+		if (header) observer?.observe(header);
+		window.addEventListener('resize', updateBounds);
+		window.addEventListener('scroll', updateBounds, true);
+		viewport?.addEventListener('resize', updateBounds);
+		viewport?.addEventListener('scroll', updateBounds);
+		return () => {
+			active = false;
+			observer?.disconnect();
+			window.removeEventListener('resize', updateBounds);
+			window.removeEventListener('scroll', updateBounds, true);
+			viewport?.removeEventListener('resize', updateBounds);
+			viewport?.removeEventListener('scroll', updateBounds);
+		};
+	});
+	const hasPlus = $derived(canAttach || canUseTools || canUseSkills || showManagedTools);
 
 	type ComposerQuickAction = {
 		kind: 'quick-action';
@@ -180,8 +316,8 @@
 			id: 'features',
 			name: t('input.toolsAndSkills'),
 			description: t('input.toolsAndSkillsDescription'),
-			disabled: !canUseTools && !canUseSkills,
-			disabledReason: !canUseTools && !canUseSkills ? t('input.toolsAndSkillsUnavailable') : undefined,
+			disabled: !canUseTools && !canUseSkills && !showManagedTools,
+			disabledReason: !canUseTools && !canUseSkills && !showManagedTools ? t('input.toolsAndSkillsUnavailable') : undefined,
 			onSelect: () => (plusOpen = true)
 		}
 	]);
@@ -194,7 +330,7 @@
 			const actions = quickActions.filter((action) =>
 				`${action.name} ${action.description}`.toLocaleLowerCase().includes(normalized)
 			);
-			const agents = availableAgents
+			const agents = ($serviceCapabilities('lumen-tools_user') ? availableAgents : [])
 				.filter((agent) => agent.name.toLocaleLowerCase().includes(normalized))
 				.map((agent) => ({ kind: 'agent' as const, id: agent.id, name: agent.name }));
 			return [...actions, ...agents].slice(0, 7);
@@ -207,7 +343,7 @@
 			)
 			.slice(0, 7)
 			.map((command) => ({ kind: 'command' as const, ...command }));
-		const skillShortcuts = availableSkills
+		const skillShortcuts = (canUseSkills ? availableSkills : [])
 			.filter((skill) => skill.name.toLocaleLowerCase().includes(normalized))
 			.slice(0, 5)
 			.map((skill) => ({ kind: 'skill' as const, id: skill.id, name: skill.name }));
@@ -298,22 +434,25 @@
 		return selected === null ? true : selected.includes(id);
 	}
 	function toggleTool(id: number) {
+		if (!canUseTools) return;
 		const cur = selectedToolIds ?? availableTools.map((tool) => tool.id);
 		selectedToolIds = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
 	}
 	function toggleMcp(id: number) {
+		if (!canUseTools) return;
 		const cur = selectedMcpIds ?? availableMcp.map((m) => m.id);
 		selectedMcpIds = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
 	}
 	// 스킬은 opt-in — 빈 목록에서 시작해 선택 시 추가.
 	function toggleSkill(id: number) {
+		if (!canUseSkills) return;
 		selectedSkillIds = selectedSkillIds.includes(id)
 			? selectedSkillIds.filter((x) => x !== id)
 			: [...selectedSkillIds, id];
 	}
 
 	async function addFiles(files: FileList | File[]) {
-		if (!canAttach) return;
+		if (disabled || !canAttach) return;
 		for (const file of Array.from(files)) {
 			const image = isChatImageMime(file.type);
 			const document = isChatDocumentMime(file.type);
@@ -367,13 +506,25 @@
 	// 내용에 맞춰 높이 자동 조절(최대 12rem)
 	function autoGrow() {
 		const el = ta;
-		if (!el) return;
+		if (!el || el.clientWidth === 0) return;
 		el.style.height = 'auto';
 		el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
 	}
 	$effect(() => {
 		void value;
 		autoGrow();
+	});
+	$effect(() => {
+		const el = ta;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		let width = 0;
+		const observer = new ResizeObserver(([entry]) => {
+			if (entry.contentRect.width === width) return;
+			width = entry.contentRect.width;
+			if (width > 0) autoGrow();
+		});
+		observer.observe(el);
+		return () => observer.disconnect();
 	});
 
 	async function onKeydown(e: KeyboardEvent) {
@@ -410,7 +561,8 @@
 		effortOpen = false;
 	}
 
-	const canSend = $derived(!disabled && !sendDisabled && !streaming && value.trim().length > 0);
+	// The Personal domain has no credit pool; Lumen still decides admission for every other scope.
+	const canSend = $derived(!$personalWorkspace && $serviceCapabilities('lumen-chat_user') && (!searchRequired || $serviceCapabilities('lumen-tools_user')) && !disabled && !sendDisabled && !streaming && !$managedSandboxTools.preparing && !managedSelectionError && value.trim().length > 0);
 
 	const format = $derived(new Intl.NumberFormat(intlLocale()));
 	const knownContext = $derived(
@@ -423,6 +575,7 @@
 			contextState.utilization !== null
 			&& contextState.breakdown?.complete !== false
 	);
+	const contextBusy = $derived(contextPhase === 'compacting' || (contextLoading && !knownContext));
 	const contextPercent = $derived(
 		Math.max(0, Math.round((contextState?.utilization ?? 0) * 100))
 	);
@@ -498,10 +651,12 @@
 
 
 <div class="composer">
+	<LumenPermissionNotice leaves={['lumen-chat_user', 'lumen-tools_user', 'lumen-assets_editor']} />
+	<PersonalWorkspaceNotice id={personalNoticeId} />
 	<input
 		bind:this={fileInput}
 		type="file"
-		accept="image/jpeg,image/png,image/webp,application/pdf"
+		accept={canAttachImage ? 'image/jpeg,image/png,image/webp,application/pdf' : 'application/pdf'}
 		multiple
 		hidden
 		onchange={onFilePick}
@@ -563,18 +718,20 @@
 		{#if attachments.length}
 			<div class="chips">
 				{#each attachments as a (a.previewUrl ?? a.assetId ?? a.name)}
-					<div class="chip" class:uploading={a.status === 'uploading'}>
-						{#if a.previewUrl}
-							<img src={a.previewUrl} alt={a.name} />
-						{:else}
-							<span class="chip-name">{a.name}</span>
-						{/if}
+					<div class="attachment-chip" aria-busy={a.status === 'uploading'}>
+						<div class="chip" class:uploading={a.status === 'uploading'}>
+							{#if a.previewUrl}
+								<img src={a.previewUrl} alt={a.name} />
+							{:else}
+								<span class="chip-name">{a.name}</span>
+							{/if}
+							<button type="button" class="chip-x" title={t('input.remove')} aria-label={t('input.removeAttachment')} onclick={() => removeAttachment(a)}>
+								<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" /></svg>
+							</button>
+						</div>
 						{#if a.status === 'uploading'}
-							<span class="chip-spin"></span>
+							<LoadingState variant="inline" label={t('input.uploading')} />
 						{/if}
-						<button type="button" class="chip-x" title={t('input.remove')} aria-label={t('input.removeAttachment')} onclick={() => removeAttachment(a)}>
-							<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" /></svg>
-						</button>
 					</div>
 				{/each}
 			</div>
@@ -595,11 +752,13 @@
 			}}
 		></textarea>
 
-		<div class="toolbar">
+		<div class="toolbar" class:with-model-menu={Boolean(onSelectModel)}>
 			<div class="tb-left">
 				<div class="plus" title={!hasPlus ? attachmentUnavailableReason : undefined}>
 					<button
 						type="button"
+						bind:this={plusTrigger}
+						onkeydown={enterPlusMenu}
 						class="tool-shell"
 						disabled={!hasPlus || streaming}
 						title={plusTitle}
@@ -612,7 +771,7 @@
 					</button>
 					{#if plusOpen}
 						<div class="scrim" role="button" tabindex="-1" aria-label={t('input.close')} onclick={() => (plusOpen = false)} onkeydown={(e) => e.key === 'Escape' && (plusOpen = false)}></div>
-						<div class="plus-menu" role="menu">
+						<div class="plus-menu" data-placement={plusPlacement} role="menu" tabindex="-1" bind:this={plusMenu} onkeydown={plusMenuKeydown}>
 							{#if canAttach}
 								<button type="button" class="plus-opt" role="menuitem" onclick={() => fileInput?.click()}>
 									<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="2.6" /></svg>
@@ -625,6 +784,21 @@
 							{#if canUseTools}
 								{#if canAttach}<div class="plus-sep"></div>{/if}
 								<div class="plus-head">{t('input.tools')}</div>
+								{#if canUseCloudTools && cloudTools}
+									<div class="plus-opt cloud-tool" role="menuitem" aria-disabled="true" aria-label={t('input.cloudTools')}>
+										<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 18h12a4 4 0 0 0 0-8 6 6 0 0 0-11.5-2A5 5 0 0 0 6 18z" /></svg>
+										<div class="plus-opt-copy">
+											<span class="plus-opt-name">{t('input.cloudTools')}</span>
+											<span class="plus-opt-description">{t('input.cloudBuiltin')}</span>
+											<StatusChip status={cloudTools.access_level} />
+											<span class="plus-opt-description">{cloudTools.source === 'lumen' ? t('input.cloudDefault') : t('input.cloudSelected')}</span>
+											{#if cloudTools.selection_name}<span class="plus-opt-description">{cloudTools.selection_name}</span>{/if}
+											<span class="plus-opt-description">{t('input.cloudProjects', { projects: cloudTools.allowed_projects.map((project) => `${project.name || project.id} (${project.id})`).join(', ') })}</span>
+											<span class="plus-opt-description">{t('input.cloudAutomatic')}</span>
+										</div>
+									</div>
+									{#if availableTools.length || availableMcp.length}<div class="plus-sep"></div>{/if}
+								{/if}
 								{#each availableTools as tool (tool.id)}
 									<button type="button" class="plus-opt toggle" role="menuitemcheckbox" aria-checked={isOn(tool.id, selectedToolIds)} onclick={() => toggleTool(tool.id)}>
 										<span class="check" class:on={isOn(tool.id, selectedToolIds)}>
@@ -642,6 +816,10 @@
 										<span class="tool-name truncate">{m.name}</span>
 									</button>
 								{/each}
+							{/if}
+							{#if showManagedTools}
+								{#if canAttach || canUseTools}<div class="plus-sep"></div>{/if}
+								<ManagedSandboxToolsPicker menu />
 							{/if}
 							{#if canUseSkills}
 								{#if canAttach || canUseTools}<div class="plus-sep"></div>{/if}
@@ -685,8 +863,8 @@
 						aria-live="polite"
 						aria-atomic="true"
 					>
-						{#if contextPhase === 'compacting' || (contextLoading && !knownContext)}
-							<span class="context-spinner" aria-hidden="true"></span>
+						{#if contextBusy}
+							<LoadingState variant="inline" label={contextStatus} />
 						{:else if knownContext}
 							<button
 								type="button"
@@ -715,11 +893,30 @@
 								onclick={toggleContextDetails}
 							><span class="context-reason-icon">?</span></button>
 						{/if}
-						<span class="context-status-text">{contextStatus}</span>
+						{#if !contextBusy}
+							<span class="context-status-text">{contextStatus}</span>
+						{/if}
 					</div>
 				{/if}
 
-				{#if showEffort}
+				{#if onSelectModel}
+					<ComposerModelMenu
+						label={modelLabel}
+						models={quickModels}
+						selectedId={selectedModelId}
+						tiers={tierOptions}
+						{selectedTier}
+						{onSelectTier}
+						{effort}
+						{effortOptions}
+						{modelLocked}
+						{streaming}
+						isSelectable={isModelSelectable}
+						{onSelectModel}
+						onEffort={(value) => (effort = value)}
+						onMoreModels={() => onMoreModels?.()}
+					/>
+				{:else if showEffort}
 					<div class="effort">
 						<button
 							type="button"
@@ -746,16 +943,20 @@
 				{/if}
 
 				{#if streaming}
+					<LoadingState variant="inline" label={t('sidebar.generatingResponse')} />
 					<button type="button" class="send stop" onclick={onStop} title={t('input.stopGeneration')} aria-label={t('input.stopGeneration')}>
 						<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
 					</button>
 				{:else}
-					<button type="button" class="send" disabled={!canSend} onclick={onSend} title={t('input.send')} aria-label={t('input.send')}>
+					<button type="button" class="send" disabled={!canSend} onclick={() => { if (canSend) onSend(); }} title={t('input.send')} aria-label={t('input.send')} aria-describedby={$personalWorkspace ? personalNoticeId : undefined}>
 						<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
 					</button>
 				{/if}
 			</div>
 		</div>
+		{#if managedSelectionError}
+			<p role="alert">{managedSelectionError}</p>
+		{/if}
 	</div>
 	{#if children}
 		<div class="composer-footer">{@render children()}</div>
@@ -764,7 +965,7 @@
 </div>
 
 {#if contextInfoOpen}
-	<ChatContextPanel state={contextError ? null : contextState} explanation={contextDetail} onClose={() => (contextInfoOpen = false)} />
+	<ChatContextPanel state={contextError ? null : contextState} explanation={contextDetail} usage={tokenUsage} onClose={() => (contextInfoOpen = false)} />
 {/if}
 
 <style>
@@ -867,7 +1068,7 @@
 	.shortcut-description {
 		overflow: hidden;
 		color: var(--color-ink-2);
-		font-size: 0.68rem;
+		font-size: 0.6875rem;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -875,7 +1076,7 @@
 		max-width: 8rem;
 		overflow: hidden;
 		color: var(--color-ink-2);
-		font-size: 0.68rem;
+		font-size: 0.6875rem;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -894,7 +1095,7 @@
 		gap: 0.32rem;
 		min-width: 0;
 		color: var(--color-ink-2);
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
@@ -903,7 +1104,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.context-spinner,
 	.context-reason-icon {
 		display: inline-flex;
 		width: 1.125rem;
@@ -929,12 +1129,6 @@
 	.context-meter:focus-visible {
 		outline: none;
 		box-shadow: var(--focus-ring);
-	}
-	.context-spinner {
-		border: 2px solid var(--color-line-2);
-		border-top-color: currentColor;
-		border-radius: 50%;
-		animation: spin 0.8s linear infinite;
 	}
 	.context-reason-icon {
 		padding: 0;
@@ -967,9 +1161,12 @@
 	}
 	.tb-right {
 		display: flex;
+		flex-wrap: wrap;
+		min-width: 0;
+		max-width: 100%;
 		align-items: center;
 		gap: 0.4rem;
-		flex-shrink: 0;
+		flex-shrink: 1;
 		margin-left: auto;
 	}
 	.input-wrap.drag-over {
@@ -981,6 +1178,13 @@
 		flex-wrap: wrap;
 		gap: 0.4rem;
 		padding: 0.15rem 0.2rem 0;
+	}
+	.attachment-chip {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.25rem;
+		max-width: 100%;
 	}
 	.chip {
 		position: relative;
@@ -999,22 +1203,6 @@
 	}
 	.chip.uploading img {
 		opacity: 0.5;
-	}
-	.chip-spin {
-		position: absolute;
-		inset: 50% auto auto 50%;
-		width: 1rem;
-		height: 1rem;
-		margin: -0.5rem 0 0 -0.5rem;
-		border-radius: 50%;
-		border: 2px solid var(--color-line-2);
-		border-top-color: var(--color-accent);
-		animation: spin 0.8s linear infinite;
-	}
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 	.chip-x {
 		position: absolute;
@@ -1067,16 +1255,28 @@
 	}
 	.plus-menu {
 		position: absolute;
-		bottom: calc(100% + 0.35rem);
+		bottom: 100%;
+		margin-block: 0.35rem;
 		left: 0;
 		z-index: 21;
 		min-width: min(18rem, calc(100vw - 2rem));
+		max-width: min(24rem, calc(100vw - 2rem));
+		box-sizing: border-box;
+		max-height: min(28rem, var(--composer-menu-height, 60dvh));
+		overflow-y: auto;
 		background: var(--color-surface-raised);
 		border: 1px solid var(--color-line);
 		border-radius: 0.6rem;
 		box-shadow: 0 10px 28px color-mix(in oklab, var(--color-ink-0) 20%, transparent);
 		padding: 0.3rem;
 	}
+	.plus-menu[data-placement='below'] {
+		top: 100%;
+		bottom: auto;
+	}
+	.cloud-tool { cursor: default; }
+	.cloud-tool .plus-opt-description { font-size: 0.75rem; overflow-wrap: anywhere; }
+	.cloud-tool > svg { flex-shrink: 0; margin-top: 0.2rem; }
 	.composer-footer {
 		width: 95%;
 		margin: -1px auto 0;
@@ -1109,12 +1309,6 @@
 		font-size: 0.7rem;
 		line-height: 1.35;
 	}
-	@media (min-width: 768px) and (max-width: 1023px) {
-		.plus-menu {
-			right: 0;
-			left: auto;
-		}
-	}
 	.plus-opt:hover {
 		background: var(--color-surface-sunken);
 		color: var(--color-ink-0);
@@ -1126,7 +1320,7 @@
 	}
 	.plus-head {
 		padding: 0.35rem 0.55rem 0.2rem;
-		font-size: 0.64rem;
+		font-size: 0.6875rem;
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.03em;
@@ -1208,7 +1402,7 @@
 	}
 	.effort-head {
 		padding: 0.3rem 0.55rem;
-		font-size: 0.66rem;
+		font-size: 0.6875rem;
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.03em;
@@ -1263,7 +1457,7 @@
 	.hint {
 		margin: 0.5rem 0 0;
 		text-align: center;
-		font-size: 0.6875rem;
+		font-size: 0.75rem;
 		color: var(--color-ink-2);
 	}
 
@@ -1339,6 +1533,35 @@
 	}
 
 	@media (max-width: 47.9375rem) {
+		/* 모바일: + 버튼·능력 배지·전송 컨트롤을 한 줄에 둔다. 배지가 넘치면 가로로 스크롤한다. */
+		.toolbar {
+			flex-wrap: nowrap;
+		}
+		.tb-left {
+			flex: 1 1 0;
+			flex-wrap: nowrap;
+		}
+		.tb-left :global(.badges) {
+			flex-shrink: 1;
+			flex-wrap: nowrap;
+			min-width: 0;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+		/* 좁은 폭에서는 능력 배지를 아이콘만 보인다(이름은 title 로 남는다). */
+		.tb-left :global(.badges .label) {
+			display: none;
+		}
+		/* 모델 메뉴가 있으면 모바일에서는 배지를 숨긴다 — 모델 이름·강도가 그 자리를 쓴다. */
+		.toolbar.with-model-menu .tb-left :global(.badges) {
+			display: none;
+		}
+		.tb-left :global(.badges) {
+			gap: 0.2rem;
+		}
+		.tb-left :global(.badges .badge) {
+			padding-inline: 0.3rem;
+		}
 		.tool-shell,
 		.send,
 		.effort-btn {

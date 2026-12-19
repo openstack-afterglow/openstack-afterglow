@@ -211,6 +211,66 @@ async def test_cached_call_refresh_waits_for_older_load_and_keeps_fresh_cache(ba
     assert json.loads(await backend.get(key)) == {"value": "fresh"}
 
 
+async def test_simultaneous_refreshes_share_fresh_result_after_ordinary_load(backend):
+    key = "afterglow:test:refresh-burst"
+    old_started = asyncio.Event()
+    release_old = asyncio.Event()
+    fresh_started = asyncio.Event()
+    release_fresh = asyncio.Event()
+    calls = []
+
+    async def old_origin():
+        old_started.set()
+        await release_old.wait()
+        return {"revision": "old"}
+
+    async def fresh_origin():
+        calls.append("fresh")
+        fresh_started.set()
+        await release_fresh.wait()
+        return {"revision": "current"}
+
+    old = asyncio.create_task(cached_call(key, 60, old_origin))
+    await old_started.wait()
+    refreshed = [asyncio.create_task(cached_call(key, 60, fresh_origin, refresh=True)) for _ in range(8)]
+    try:
+        await asyncio.sleep(0)
+        assert not fresh_started.is_set()
+        release_old.set()
+        await asyncio.wait_for(fresh_started.wait(), 1)
+        release_fresh.set()
+        assert await old == {"revision": "old"}
+        assert await asyncio.gather(*refreshed) == [{"revision": "current"}] * 8
+        assert calls == ["fresh"]
+        assert json.loads(await backend.get(key)) == {"revision": "current"}
+    finally:
+        release_old.set()
+        release_fresh.set()
+        await asyncio.gather(old, *refreshed, return_exceptions=True)
+
+
+async def test_cancelled_refresh_waiter_cannot_cancel_shared_refresh_or_poison_next_read(backend):
+    key = "afterglow:test:refresh-cancel"
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fresh_origin():
+        started.set()
+        await release.wait()
+        return {"revision": "current"}
+
+    cancelled = asyncio.create_task(cached_call(key, 60, fresh_origin, refresh=True))
+    await started.wait()
+    survivor = asyncio.create_task(cached_call(key, 60, fresh_origin, refresh=True))
+    await asyncio.sleep(0)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    release.set()
+    assert await survivor == {"revision": "current"}
+    assert await cached_call(key, 60, lambda: {"revision": "wrong"}) == {"revision": "current"}
+
+
 async def test_cached_call_refresh(backend: RedisBackend) -> None:
     calls = {"n": 0}
 
@@ -552,104 +612,3 @@ async def test_invalidate_project_specific_service(backend: RedisBackend) -> Non
     assert await backend.get("afterglow:nova:p1:servers") is None
     # neutron 은 살아 있어야 한다
     assert await backend.get("afterglow:neutron:p1:networks") == "y"
-
-
-# ── Redis Sentinel HA 클라이언트 팩토리 ────────────────────────────────────────
-
-
-def test_sentinel_factory_selected_when_enabled(monkeypatch) -> None:
-    """sentinel_enabled=True 시 _build_sentinel_client 경로가 선택된다."""
-    import app.services.cache.redis_backend as rb_module
-    from app.config import Settings
-
-    fake_client = fakeredis.FakeRedis(decode_responses=True)
-    sentinel_called = []
-
-    def mock_build(settings):
-        sentinel_called.append(settings.sentinel_master_name)
-        return fake_client
-
-    fake_settings = Settings(
-        sentinel_enabled=True,
-        sentinel_master_name="mymaster",
-        sentinel_hosts="sentinel-a:26379",
-    )
-    monkeypatch.setattr(rb_module, "get_settings", lambda: fake_settings)
-    monkeypatch.setattr(rb_module.RedisBackend, "_build_sentinel_client", staticmethod(mock_build))
-
-    b = rb_module.RedisBackend()
-    client = b._get_client()
-    assert sentinel_called == ["mymaster"], "sentinel_enabled=True 이면 _build_sentinel_client를 호출해야 한다"
-    assert client is fake_client
-
-
-def test_url_factory_selected_when_sentinel_disabled(monkeypatch) -> None:
-    """sentinel_enabled=False 시 from_url 경로가 선택된다."""
-    import app.services.cache.redis_backend as rb_module
-    from app.config import Settings
-
-    url_called = []
-
-    def mock_from_url(url, **kwargs):
-        url_called.append(url)
-        return fakeredis.FakeRedis(decode_responses=True)
-
-    fake_settings = Settings(sentinel_enabled=False, redis_url="redis://test-host:6379/0")
-    monkeypatch.setattr(rb_module, "get_settings", lambda: fake_settings)
-    monkeypatch.setattr(rb_module.aioredis, "from_url", mock_from_url)
-
-    b = rb_module.RedisBackend()
-    b._get_client()
-    assert url_called == ["redis://test-host:6379/0"], "sentinel_enabled=False 이면 from_url을 호출해야 한다"
-
-
-def test_build_sentinel_client_preserves_redis_auth_and_database(monkeypatch) -> None:
-    """Sentinel가 찾은 master에도 redis_url의 인증 정보와 DB index를 적용한다."""
-    import app.services.cache.redis_backend as rb_module
-    from app.config import Settings
-
-    fake_settings = Settings(
-        redis_url="redis://cache-user:p%40ss@first-replica:6379/5",
-        sentinel_enabled=True,
-        sentinel_master_name="kolla",
-        sentinel_hosts="sentinel-a:26379,sentinel-b:26379, sentinel-c:26380",
-    )
-
-    captured_hosts: list = []
-    captured_sentinel_kwargs: dict = {}
-    captured_master: dict = {}
-    fake_master = fakeredis.FakeRedis(decode_responses=True)
-
-    class FakeSentinel:
-        def __init__(self, hosts, **kwargs):
-            captured_hosts.extend(hosts)
-            captured_sentinel_kwargs.update(kwargs)
-
-        def master_for(self, name, **kwargs):
-            captured_master.update({"name": name, **kwargs})
-            return fake_master
-
-    import redis.asyncio.sentinel as sentinel_mod
-
-    monkeypatch.setattr(sentinel_mod, "Sentinel", FakeSentinel)
-
-    client = rb_module.RedisBackend._build_sentinel_client(fake_settings)
-    assert captured_hosts == [
-        ("sentinel-a", 26379),
-        ("sentinel-b", 26379),
-        ("sentinel-c", 26380),
-    ]
-    assert captured_sentinel_kwargs == {
-        "socket_timeout": 5,
-        "socket_connect_timeout": 3,
-    }
-    assert captured_master == {
-        "name": "kolla",
-        "username": "cache-user",
-        "password": "p@ss",
-        "db": 5,
-        "decode_responses": True,
-        "socket_keepalive": True,
-        "health_check_interval": 30,
-    }
-    assert client is fake_master

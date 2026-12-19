@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
+import re
 
 _logger = logging.getLogger(__name__)
 
@@ -60,6 +61,36 @@ def parse_device(user_agent: str) -> tuple[str, str]:
         device_type = "unknown"
 
     return device_type, os_name
+
+
+# More specific Chromium products must precede Chrome; Safari's engine version
+# is not its browser version. UA metadata is descriptive, never authentication.
+_BROWSER_PATTERNS = tuple(
+    (name, re.compile(pattern))
+    for name, pattern in (
+        ("Samsung Internet", r"\bSamsungBrowser/([0-9]{1,6})(?:[.\s]|$)"),
+        ("Whale", r"\bWhale/([0-9]{1,6})(?:[.\s]|$)"),
+        ("Edge", r"\b(?:Edg|EdgA|EdgiOS|Edge)/([0-9]{1,6})(?:[.\s]|$)"),
+        ("Opera", r"\b(?:OPR|OPiOS)/([0-9]{1,6})(?:[.\s]|$)"),
+        ("Firefox", r"\b(?:Firefox|FxiOS)/([0-9]{1,6})(?:[.\s]|$)"),
+        ("Chrome", r"\b(?:Chrome|CriOS)/([0-9]{1,6})(?:[.\s]|$)"),
+    )
+)
+_SAFARI_VERSION = re.compile(r"\bVersion/([0-9]{1,6})(?:[.\s]|$)")
+
+
+def parse_browser(user_agent: str) -> tuple[str, str]:
+    """Return only an allowlisted browser name and its reported major version.
+
+    Chromium browsers without their own product token (including Dia) report
+    Chrome. Never infer a brand from fingerprints or retain the full UA.
+    """
+    for name, pattern in _BROWSER_PATTERNS:
+        if match := pattern.search(user_agent):
+            return name, match[1]
+    if "Safari/" in user_agent and (match := _SAFARI_VERSION.search(user_agent)):
+        return "Safari", match[1]
+    return "unknown", ""
 
 
 def get_origin(request) -> tuple[str, str]:
@@ -119,10 +150,10 @@ def check_binding(
     origin_ip = sess.get("origin_ip", "")
     origin_fp = sess.get("origin_fp", "")
 
-    # 레거시 세션(origin 미기록) — 지연 백필 신호 후 통과
-    # 배포 시 기존 세션 대량 로그아웃 방지용 안전장치
-    if not origin_ip:
-        return "ok", "legacy_session"
+    # A missing login origin cannot establish strict/subnet binding. Never
+    # adopt the current caller as the origin of an old potentially stolen token.
+    if not origin_ip and mode in {"strict", "subnet", "log"}:
+        return ("block" if mode in {"strict", "subnet"} else "log"), "legacy_session"
 
     ip_match = cur_ip == origin_ip
     subnet_match = _same_subnet(cur_ip, origin_ip)

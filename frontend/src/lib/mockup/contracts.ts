@@ -1,3 +1,5 @@
+import { isDocsPath } from '$lib/docs/paths';
+
 // 사용자에게 노출되는 이름은 "튜토리얼"이다: URL은 ?tutorial=on|admin|off.
 // (내부 심볼의 Mockup 접두어는 가상 데이터 레이어를 가리키는 구현 용어로 유지한다.)
 export type MockupProfileId = 'on' | 'admin';
@@ -31,15 +33,36 @@ export const ADMIN_ALLOWED_PATHS = [
 	'/login',
 	'/admin',
 	'/admin/instances',
+	'/admin/usage-requests',
+	'/admin/images',
 	'/admin/volumes',
 	'/admin/libraries',
 	'/admin/topology',
 	'/admin/containers',
+	'/admin/announcements',
+	'/admin/application-credentials',
 	'/admin/secrets',
 	'/admin/monitoring',
 	'/admin/services',
 	'/admin/users',
 	'/admin/quotas',
+	'/admin/domains',
+	'/admin/roles',
+	'/admin/flavors',
+	'/admin/projects',
+	'/admin/networks',
+	'/admin/routers',
+	'/admin/floating-ips',
+	'/admin/ports',
+	'/admin/object-storage',
+	'/admin/groups',
+	'/admin/system-admins',
+	'/admin/chat',
+	'/admin/chat/models',
+	'/admin/chat/tools',
+	'/admin/chat/settings',
+	'/dashboard/chat/tools',
+	'/dashboard/chat/settings',
 ] as const;
 
 const PROFILE_ALLOWED_PATHS: Record<MockupProfileId, readonly string[]> = {
@@ -89,7 +112,9 @@ export function buildMockupSession(profile: MockupProfileId): MockupSession {
 }
 
 export function isMockupPathAllowed(profile: MockupProfileId, pathname: string): boolean {
+	if (isDocsPath(pathname)) return true;
 	if (PROFILE_ALLOWED_PATHS[profile].includes(pathname)) return true;
+	if (profile === 'admin' && /^\/admin\/domains\/[^/]+$/.test(pathname)) return true;
 	// 튜토리얼은 대시보드 전체를 실제와 동일하게 탐색할 수 있다.
 	return profile === 'on' && pathname.startsWith('/dashboard/');
 }

@@ -135,8 +135,8 @@
             stdin: >-
               {{
                 {'refs': afterglow_requested_image_refs} | combine(
-                  {'auth_config': {'username': docker_registry_username, 'password': docker_registry_password | default(''), 'serveraddress': docker_registry | default('quay.io')}}
-                  if (docker_registry_username | default('') | length > 0) else {}
+                  {'auth_config': {'username': docker_registry_username, 'password': docker_registry_password | default('', true), 'serveraddress': docker_registry | default('quay.io', true)}}
+                  if (docker_registry_username | default('', true) | length > 0) else {}
                 ) | to_json
               }}
           become: true
@@ -177,7 +177,9 @@
           - hostvars[ansible_play_hosts_all[0]].afterglow_image_ref_selection_service | default('') == afterglow_image_ref_service
         fail_msg: >-
           Image reference selection for {{ afterglow_image_ref_service }} did not complete
-          on the first targeted controller. Refusing unresolved, stale or other-service inputs.
+          on the first targeted controller ({{ ansible_play_hosts_all[0] }}). Refusing unresolved, stale or other-service inputs.
+          {{ ('The first controller is no longer active in this play, so this may be a secondary failure; inspect its first fatal earlier in the output.')
+             if ansible_play_hosts_all[0] not in ansible_play_hosts else '' }}
         quiet: true
 
     - name: Image references | Apply frozen references to locally enabled components

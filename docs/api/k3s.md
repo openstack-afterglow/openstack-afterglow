@@ -8,6 +8,8 @@ nav_order: 40
 
 k3s 프로비저너는 **Magnum 없이** OpenStack Nova VM + cloud-init 만으로 k3s(경량 Kubernetes)를 직접 설치·운영하는 서브시스템입니다. 클러스터 생성/삭제/스케일, kubeconfig 다운로드, HA(embedded-etcd) 부트스트랩, 인증서 회전, 노드그룹, Stampede 오토스케일, Cloud Provider OpenStack 플러그인 배포를 담당합니다.
 
+Drover는 자체적으로 OpenStack 리소스를 프로비저닝하며 매 GPU 워커 생성 전에 Afterglow의 `/api/v1/internal/k3s/gpu-admission`을 다시 확인합니다. Afterglow의 내부 K3s API는 GPU admission만 담당하며 Nova 생성 권한이나 용량 예약을 부여하지 않습니다.
+
 클러스터 내부 Kubernetes 리소스(Pod/Deployment/ConfigMap/Secret/Cloud Shell 등)를 조회·조작하는 프록시성 API는 별도 문서 [k3s 리소스 관리](k3s-resources.md)를 참고하세요.
 
 > **활성화 조건:** `afterglow.conf [services] k3s = true`
@@ -27,6 +29,45 @@ k3s 프로비저너는 **Magnum 없이** OpenStack Nova VM + cloud-init 만으�
 | Tags | `k3s`, `k3s-health`, `k3s-callback`, `k3s-templates`, `k3s-nodegroups`, `k3s-certificates` 등 |
 
 > 모든 경로는 `/api/v1` 단독 마운트입니다. 예외적으로 `POST /callback` 만 cloud-init baked VM 호환을 위해 레거시 `/api/k3s/callback` 를 함께 유지합니다(신규 레거시 추가 금지).
+
+## 내부 GPU admission: 인증 scope와 대상 project
+
+`POST /api/v1/internal/k3s/gpu-admission`은 브라우저 Bearer 대신 `X-Afterglow-K3s-Admission-Token`을 사용하는 Drover 전용 경계입니다. 토큰 값은 문서·명령 인자·로그에 기록하지 않습니다. JSON 본문은 `{"project_id":"<target-project-id>","flavor_id":"<nova-flavor-id>"}`입니다. 두 값은 공백을 제거한 뒤 `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`를 만족해야 합니다.
+
+- **고정 인증 project:** DB resource policy `openstack.service_project`의 ID만 `resource_policy_store.get_service_project_connection()`에 사용합니다. 요청 `project_id`로 서비스 password를 인증하거나 tenant membership을 추가하지 않습니다. 정책 누락·DB/Keystone 장애는 503이며 admin project·환경 설정으로 fallback하지 않습니다.
+- **대상 flavor 가시성:** 서비스 connection의 관리자 조회 가능 여부와 요청 project의 Nova 사용 가능 여부를 분리합니다. Public flavor는 허용하고, private flavor는 `get_flavor_access`의 `tenant_id` 또는 `project_id`에 요청 project가 있을 때만 허용합니다. Flavor가 없거나 공유되지 않았으면 400입니다. Extra specs가 비어 있으면 `fetch_flavor_extra_specs`로 명시 조회하며 metadata 404를 포함한 조회 실패는 CPU flavor로 간주하지 않고 503입니다.
+- **대상 quota/usage:** `require_gpu_quota(conn, flavor, project_id=project_id)`에 요청 project를 명시합니다. 인증 scope가 다르면 Nova `servers(details=True, all_projects=True, project_id=project_id)`를 조회하고 각 server의 실제 소유 project도 확인합니다. 다른 project는 제외하고 소유권을 확인할 수 없으면 503입니다. 서비스/admin project의 usage를 대신 쓰지 않습니다.
+- **변하지 않는 정본:** 기존 GPU/PCI alias 판별·정규화와 Afterglow DB quota를 유지합니다. `__default__` quota 위에 project override가 적용되며 미설정/0은 거부, -1은 무제한입니다. GPU 요청은 현재 usage와 requested count 합으로 검사합니다. 이 endpoint는 quota reservation·DB schema·membership·Placement capacity를 바꾸지 않습니다. 허용은 실제 Nova scheduling이나 GPU allocatable 성공의 증거가 아닙니다.
+
+| 결과 | HTTP / 본문 |
+|---|---|
+| GPU 허용 | 200 / `{"gpu_required":true}` |
+| 가시적인 비-GPU flavor | 200 / `{"gpu_required":false}` |
+| admission token 누락·불일치·미설정 | 401 |
+| 잘못된 문자열 ID / 존재하지 않거나 비공유 flavor | 400 |
+| 잘못된 JSON schema(필수 필드 누락·잘못된 타입) | 422 |
+| 실제 GPU quota 부족 | 409 |
+| 정책·인증·가시성·metadata·DB quota·Nova usage 확인 불가 | 503 (fail closed) |
+
+소스: [`internal_k3s.py`](../../backend/app/api/internal_k3s.py)의 `_get_project_flavor`·`k3s_gpu_admission`, [`resource_policy_store.py`](../../backend/app/services/resource_policy_store.py)의 `get_service_project_connection`, [`gpu_inventory.py`](../../backend/app/services/gpu_inventory.py)의 `require_gpu_quota`, [`gpu_quota.py`](../../backend/app/services/gpu_quota.py)의 `get_effective_gpu_quotas`·`_get_project_gpu_usage`·`check_gpu_quota`. Focused64개와 관련 K3s/instances target은 **test-passed**다. Immutable1.30.13 backend의 운영 순차 배포와 실제 공개 HTTPS200/`gpu_required=true`, auth401·invalid-ID400·schema422·기존 비공유 flavor400은 별도 [tagged artifact·rollout·native 검증 기록](../testing.md#tagged-artifact-backend-only-rollout-and-deployed-http)에 기록했다. Admission 성공은 GPU VM/Pod·Stampede acceptance가 아니다.
+
+## Drover 서비스 권한과 자격 등급
+
+Native Drover는 현재 Keystone 권위와 자신의 `oslo.policy` action·운영자 `policy.yaml`을 검증합니다. `drover_admin/editor/user/reader`는 규칙에서 직접 평가하며 상속 leaf나 별도 native member를 서비스 인가의 필수 조건으로 삼지 않습니다. 아래 세부 role은 기본 정책의 선택적 제한 grant이자 UI capability label입니다. BFF는 action 정책을 복제하지 않습니다. 실제 Nova/Neutron/guest 실행은 보유한 최소 native provider role·제한된 Trust/application credential을 별도로 요구하며 서비스 grade가 provider role을 만들지 않습니다. 프로젝트 `admin`을 policy에서 허용해도 system-admin 전용 작업·project ownership·credential ceiling을 우회하지 못합니다.
+
+| 세부 역할 | 프로젝트 안에서 허용하는 작업 |
+|---|---|
+| `drover-inventory_reader` | 비밀 없는 클러스터·상태·이벤트 메타데이터 |
+| `drover-access_user` | `grade=user` 읽기 전용 TokenRequest kubeconfig |
+| `drover-clusters_editor` | 클러스터 생성·편집·스케일 |
+| `drover-workloads_editor` | `grade=editor` 및 본인 workload namespace 안의 리소스 편집·exec |
+| `drover-clusters_admin` | 클러스터 삭제·인증서 회전 |
+| `drover-access_admin` | 명시적인 `grade=admin` 전체 자격 및 workload 관리 |
+
+기본 다운로드는 현재 권한에 따른 `user` 또는 `editor`이며, 콘솔은 전체 자격을 별도 확인 액션으로만 요청합니다. Native의 기본 grade는 `user`이므로 workload-only 호출자는 `grade=editor`를 명시해야 합니다. 낮은 등급 발급 실패 시 저장된 administrator 인증서로 대체하지 않습니다. 템플릿·전역 관리자 API는 verified system-admin만 허용합니다.
+
+TokenRequest는 principal 만료로 제한하지만 이미 발급한 bearer는 만료까지 Kubernetes에서 유효할 수 있습니다. 이미 다운로드한 administrator 인증서는 이 역할 변경으로 회수되지 않습니다. 운영 trust 회전은 별도 승인 작업입니다. 로컬 격리 k3s smoke는 실제 RBAC/TokenRequest/admission을 실행했지만, unchanged Cloud Shell 기본 image/PATH의 운영 준비나 실제 OpenStack 삭제·배포를 증명하지 않습니다.
+
 
 ---
 
@@ -207,7 +248,7 @@ SSE 스트림으로 클러스터를 비동기 생성합니다. **Rate limit: 5�
 | `allowed_cidrs` | string[] | — | SSH/API(22·6443) 접근 허용 CIDR. 미지정 시 `0.0.0.0/0`. **최대 20개**, 유효 CIDR 검증 |
 | `template_id` | string | — | 클러스터 템플릿. 지정 시 기본값 병합(본문 명시값 우선) |
 | `master_count` | int | — | `1`(단일) 또는 `3`(embedded-etcd HA). 그 외 값은 `422` |
-| `stampede_enabled` | bool | — | Stampede 오토스케일 모드(개발 단계, 기본 `false`) |
+| `stampede_enabled` | bool | — | Stampede 오토스케일 모드(개발 단계). Drover 0.4.13부터 생략 시 `true`이며 Afterglow 생성 화면도 기본으로 켜고 사용자가 끄면 `false`를 명시해 보낸다. 처음 만든 기본 워커 그룹은 자동 축소 대상이 아니다. |
 
 Drover 생성 화면은 `is_external` 네트워크만 선택지로 보여줍니다. **관리자 외부 Provider 기본 네트워크 사용**을 선택하면 `network_id`를 요청에서 생략하고, 외부 Provider 네트워크를 직접 선택하면 해당 ID를 전송합니다. 초기 클러스터 노드는 이 Provider 네트워크에 직접 연결됩니다. 내부 네트워크는 생성 시 선택하지 않으며, 필요한 경우 생성 후 아래 노드 인터페이스 API로 별도 NIC를 추가합니다.
 
@@ -261,7 +302,13 @@ Drover 생성 화면은 `is_external` 네트워크만 선택지로 보여줍니�
 
 ## Stampede 오토스케일
 
-클러스터 단위 오토스케일 모드를 제어합니다. 서버 전역 설정 `afterglow.conf [k3s] stampede_enabled` 가 꺼져 있으면 enable 시 `400`.
+클러스터 단위 오토스케일 모드를 제어합니다. 새 클러스터는 생성 시 기본으로 켜집니다. Drover 서버 전역 설정 `[drover] stampede_enabled`(Kolla `drover_stampede_enabled`, 0.4.13부터 기본 `true`)가 꺼져 있으면 enable 시 `400`. 클러스터에 현재 사용자 자원 권한이 없으면(이전 버전에서 만든 클러스터) enable은 `409`이며 아래 재인가가 먼저 필요합니다.
+
+**GPU 계약의 버전 경계:** Drover **v0.4.14**는 발행·배포했으며 새 native GPU/CSI/자연 축소 인수시험은 [별도 receipt](../drover-gpu-api-dashboard-handoff.md#6-v0414-실제-운영-receipt)에 기록합니다. 정상 GPU flavor의 새 worker는 `accelerator=<정규화 GPU 타입>`(예: `RTX3060LHR`), `afterglow.io/gpu-type=<GPU 타입>`, `afterglow.io/gpu=true` label로 등록됩니다. `nova.list_flavors`는 빈 목록 specs를 `fetch_flavor_extra_specs`로 명시 조회하고 실패를 CPU로 숨기지 않으며 초기 agent는 control-plane 자원 생성 전에 preflight합니다(성공한 빈 specs는 정상 CPU). 초기 agent·수동 그룹·planner·Drover catalog의 계약이며 Afterglow flavor UI/기존 Node 자동 갱신은 아닙니다. GPU Pod의 normalized selector, GPU requests/limits, `runtimeClassName:nvidia`, matching toleration과 정확한 UI 경계는 [인수인계](../drover-gpu-api-dashboard-handoff.md)를 따릅니다. 대시보드 구현은 별도 pending입니다.
+
+**GPU taint·CSI 주의:** 자동 taint는 없습니다. 전용 그룹은 기존 nodegroup API의 driver-compatible `image_id`와 명시적 `taints=[{key:nvidia.com/gpu,value:"true",effect:NoSchedule}]`로 구성합니다. v0.4.14 [Cinder](https://github.com/openstack-afterglow/drover/blob/v0.4.14/drover/templates/k3s_plugins/cinder_csi/manifests.yaml.j2)·[Manila](https://github.com/openstack-afterglow/drover/blob/v0.4.14/drover/templates/k3s_plugins/manila_csi/manifests.yaml.j2)·[NFS](https://github.com/openstack-afterglow/drover/blob/v0.4.14/drover/templates/k3s_plugins/manila_csi/nfs_csi.yaml.j2) node DaemonSet은 `key:nvidia.com/gpu,operator:Exists,effect:NoSchedule`만 추가합니다. all-taint/NoExecute·CSI controller/credential 확장이나 기존 설치 자동 갱신은 없습니다. Pod에도 toleration을 명시하며 실제 GPU node plugin Ready와 mount/I/O를 확인합니다. 이번 새 guest에서 확인한 결과가 기존 guest에 소급 적용되지는 않습니다.
+
+**PVC timing:** Pending PVC/unbound storage는 Stampede 증설 수요가 아닙니다. PVC 없는 GPU Pod 또는 명시적 capacity로 먼저 worker를 준비하고 Ready/allocatable 이후 Cinder RWO·Manila NFS RWX mount를 확인합니다. native NFS provider 연결이 필요하면 caller-authorized API와 해당 VM 범위를 별도로 확인합니다. 축소 전 해당 workload/PVC만 안전하게 정리하며 기존600초 idle/300초 cooldown·PDB·local storage·control-plane guard를 유지합니다. Pod/Deployment/PVC는 인가된 kubeconfig로 표준 Kubernetes API에 제출합니다. durable Operation과 실제 GPU/mount 성공은 구별하며 이번 [새 receipt](../drover-gpu-api-dashboard-handoff.md#6-v0414-실제-운영-receipt)는 대시보드 구현 완료가 아닙니다.
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
@@ -269,6 +316,20 @@ Drover 생성 화면은 `is_external` 네트워크만 선택지로 보여줍니�
 | `POST` | `/{cluster_id}/stampede/disable` | Stampede 비활성화 (`200`) |
 | `GET` | `/{cluster_id}/stampede` | 클러스터·노드그룹별 Stampede 상태 (in-flight, capacity, quota 등) |
 | `GET` | `/{cluster_id}/stampede/events` | 스케일 이벤트 이력 (최신순, `limit` 1~200 기본 50) |
+
+---
+
+## 클러스터 자원 권한 재인가
+
+Stampede·상태 조정·게스트 클라우드 플러그인은 현재 프로젝트 사용자의 제한된 application credential로 실행됩니다. 응답에는 credential 참조만 있고 secret은 없습니다.
+
+| 메서드 | 경로 | 권한 | 설명 |
+|--------|------|------|------|
+| `GET` | `/{cluster_id}/authorization` | `drover-inventory_reader` | `authorized`, 활성/진행 중 세대, 본인 회수 대기 목록 |
+| `POST` | `/{cluster_id}/authorization` | `drover-clusters_admin` | 호출자 본인의 제한된 credential로 재인가 (`202`, ACTIVE 클러스터만, 다른 변경 진행 중이면 `409`) |
+| `POST` | `/{cluster_id}/authorization/retire` | 본인 소유 | 호출자 소유의 교체된 credential만 삭제 |
+
+**운영 전환(아직 배포하지 않음):** 이전 worker 작업을 drain한 뒤 Drover 004·Waygate 006·Palimpsest export delegation의 additive schema를 적용하고, native provisioning을 지원하는 Drover를 Afterglow보다 먼저 올립니다. 이후 현재 프로젝트 역할을 가진 운영자가 legacy Drover 클러스터를 재인가하고 실제 guest credential rollout과 Stampede를 확인합니다. 운영 Keystone Trust/application-credential 정책, Glance·Barbican·Octavia 역할, Waygate zero-disk용 Cinder quota는 별도 검증 대상입니다. 위임이 없는 이전 queued 작업은 새로 제출해야 합니다. 기존 tenant service/manager 역할과 사용자의 이전 credential 삭제는 별도 승인 및 소유자 회수를 거칩니다. migration 077과 ledger는 보존되며 이전 intent 테이블은 비활성 데이터로 남습니다. 시스템 관리자 home-project token만으로 다른 tenant의 실행 권한이 생기지 않으며 해당 프로젝트 역할과 project-scoped token이 필요합니다.
 
 ---
 
@@ -339,7 +400,7 @@ Drover 생성 화면은 `is_external` 네트워크만 선택지로 보여줍니�
 
 - `role` 은 `agent` 만 허용 — 커스텀 `server` 노드그룹은 미지원 (`422`). `server` 그룹의 `node_count` 변경도 `422`.
 - `labels` 키/값, `taints` 키/값/effect 는 K8s 명명 규칙 정규식으로 화이트리스트 검증(쉘 메타문자 차단). `effect` 는 `NoSchedule`/`PreferNoSchedule`/`NoExecute` 만 허용. 위반 시 `422`.
-- `stampede_enabled=true` 는 `flavor_id` 필수, `min_size ≤ max_size`.
+- `stampede_enabled=true` 는 `flavor_id` 필수, `min_size ≤ max_size`. Afterglow 노드그룹 생성 화면은 오토스케일을 기본으로 켜며, API에서 생략하면 Drover는 명시적 `flavor_id`가 있는 그룹만 켭니다.
 
 ---
 

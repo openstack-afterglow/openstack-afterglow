@@ -3,14 +3,19 @@
   import { useLoadbalancerDetailController } from '$lib/stores/loadbalancerDetailController.svelte';
   import DetailHeader from '$lib/components/ui/DetailHeader.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
+  import type { AutoRefreshController } from '$lib/utils/autoRefresh.svelte';
 
   interface Props {
-    ar: { active: boolean; intervalSeconds: number; intervalOptions: number[] };
+    ar: AutoRefreshController;
     onClose?: () => void;
   }
   let { ar = $bindable(), onClose }: Props = $props();
 
   const s = useLoadbalancerDetailController();
+  const pending = createPendingAction();
+  const deletingLb = $derived(pending.isActive('delete', s.saving));
 </script>
 
 <div class="flex items-center justify-between mb-4">
@@ -20,7 +25,7 @@
     bind:intervalSeconds={ar.intervalSeconds}
     intervalOptions={ar.intervalOptions}
     refreshing={s.loading}
-    onManualRefresh={() => s.fetchAll()}
+    onManualRefresh={ar.refresh}
   />
 </div>
 
@@ -37,11 +42,14 @@
       {/if}
     {/snippet}
     {#snippet actions()}
+      {#if s.canMutate}
       <button
-        onclick={() => s.deleteLb()}
+        onclick={() => pending.run('delete', () => s.deleteLb())}
         disabled={s.saving}
-        class="text-red-400 hover:text-red-300 disabled:text-ink-3 text-sm px-3 py-1.5 rounded border border-red-900 hover:border-red-700 disabled:border-line-2 transition-colors"
-      >{s.isProtected ? t('lb.actions.forceDelete') : t('lb.actions.delete')}</button>
+        aria-busy={deletingLb}
+        class="inline-flex items-center gap-1.5 text-red-400 hover:text-red-300 disabled:text-ink-3 text-sm px-3 py-1.5 rounded border border-red-900 hover:border-red-700 disabled:border-line-2 transition-colors"
+      >{#if deletingLb}<LoadingState variant="control" label="" />{/if}{deletingLb ? t('lb.actions.deleting') : s.isProtected ? t('lb.actions.forceDelete') : t('lb.actions.delete')}</button>
+      {/if}
     {/snippet}
   </DetailHeader>
 {/if}

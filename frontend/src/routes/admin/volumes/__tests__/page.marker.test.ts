@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { writable } from 'svelte/store';
+import { ApiError } from '$lib/api/client';
 
-const { mockGet, mockPrefetch } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrefetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrefetch: vi.fn(), active: false }));
+const { mockGet, mockPrefetch } = mocks;
 
-vi.mock('$lib/api/client', () => ({ api: { get: mockGet, prefetch: mockPrefetch } }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }) }));
+vi.mock('$lib/api/client', () => ({
+	api: { get: mocks.mockGet, prefetch: mocks.mockPrefetch },
+	ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } },
+}));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project' }), authReady: writable(true), projectSwitching: writable(false) }));
 vi.mock('$lib/stores/projectNames', async () => {
 	const names = writable(new Map<string, string>());
 	return { projectNames: Object.assign(names, { load: vi.fn().mockResolvedValue(new Map<string, string>()) }) };
 });
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
-	createAutoRefresh: () => ({ active: false, intervalSeconds: 30, intervalOptions: [15, 30, 60] }),
+	createAutoRefresh: () => ({ active: mocks.active, intervalSeconds: 30, intervalOptions: [15, 30, 60] }),
 }));
 vi.mock('$lib/components/admin/volumes/AdminVolumeTable.svelte', async () => ({
 	default: (await import('./_AdminVolumeTableProbe.svelte')).default,
@@ -22,6 +27,7 @@ import Page from '../+page.svelte';
 describe('admin volume marker generation', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
+		mocks.active = false;
 		vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
 		mockGet.mockReset();
 		mockPrefetch.mockReset().mockResolvedValue(undefined);
@@ -29,6 +35,7 @@ describe('admin volume marker generation', () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	});
 
@@ -38,13 +45,13 @@ describe('admin volume marker generation', () => {
 		const pending = [oldRequest, newRequest];
 		mockGet.mockImplementation((path: string) => {
 			if (path.startsWith('/api/v1/admin/all-volumes')) return pending.shift()!.promise;
-			if (path === '/api/v1/admin/volumes/status-summary') return Promise.resolve({ total: 0, by_status: {} });
+			if (path.startsWith('/api/v1/admin/volumes/status-summary')) return Promise.resolve({ total: 0, total_gb: 0, attached_count: 0, attached_gb: 0, available_count: 0, available_gb: 0, statuses: [], domains: [], filtered_total: 0, filtered_gb: 0 });
 			return Promise.resolve([]);
 		});
 
 		render(Page);
 		await vi.waitFor(() => expect(mockGet.mock.calls.some((call) => String(call[0]).includes('limit=20'))).toBe(true));
-		await fireEvent.click(screen.getByRole('button', { name: '10' }));
+		await fireEvent.change(within(screen.getByTestId('admin-volume-footer')).getByRole('combobox'), { target: { value: '10' } });
 		await vi.waitFor(() => expect(mockGet.mock.calls.some((call) => String(call[0]).includes('limit=10'))).toBe(true));
 
 		newRequest.resolve({
@@ -60,6 +67,36 @@ describe('admin volume marker generation', () => {
 
 		expect(screen.queryByText('Stale volume')).toBeNull();
 		expect(mockPrefetch).toHaveBeenCalledOnce();
-		expect(mockPrefetch.mock.calls[0][0]).toBe('/api/v1/admin/all-volumes?limit=10&marker=new-marker');
+		expect(mockPrefetch.mock.calls[0][0]).toBe('/api/v1/admin/all-volumes?limit=10&sort=created_desc&marker=new-marker');
+	});
+
+	it('invalidates a deleted next marker and restores pagination only on normal list refresh', async () => {
+		mocks.active = true;
+		vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+		const path = '/api/v1/admin/all-volumes?limit=20&sort=created_desc';
+		const list = vi.fn()
+			.mockResolvedValueOnce({ items: [{ id: 'gone', name: 'Deleting volume', status: 'deleting' }], next_marker: 'gone' })
+			.mockResolvedValueOnce({ items: [{ id: 'new', name: 'New marker', status: 'available' }], next_marker: 'new' });
+		mockGet.mockImplementation((url: string) => {
+			if (url === path) return list();
+			if (url === '/api/v1/admin/volumes/gone') return Promise.reject(new ApiError(404, 'missing'));
+			if (url.startsWith('/api/v1/admin/volumes/status-summary')) return Promise.resolve({ total: 0, total_gb: 0, attached_count: 0, attached_gb: 0, available_count: 0, available_gb: 0, statuses: [], domains: [], filtered_total: 0, filtered_gb: 0 });
+			return Promise.resolve([]);
+		});
+
+		render(Page);
+		await vi.advanceTimersByTimeAsync(0);
+		const next = screen.getByRole<HTMLButtonElement>('button', { name: '다음 →' });
+		expect(next.disabled).toBe(false);
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(next.disabled).toBe(true);
+		expect(screen.queryByText('Deleting volume')).toBeNull();
+		expect(list).toHaveBeenCalledOnce();
+
+		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침' }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByText('New marker')).toBeTruthy();
+		expect(next.disabled).toBe(false);
+		expect(list).toHaveBeenCalledTimes(2);
 	});
 });

@@ -1,7 +1,12 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t } from '$lib/i18n/ns/topology';
 	// 토폴로지 네트워크(스위치) 읽기 전용 상세. 페이지가 SlidePanel 안에 렌더링한다.
 	// 조작 컨트롤은 두지 않으며, provider 세그먼트·MTU 등 관리자 행은 showProvider 일 때만 렌더링한다.
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import SectionHeader from '$lib/components/ui/SectionHeader.svelte';
@@ -18,6 +23,10 @@
 	import { fmtRate } from './canvasHelpers';
 	import TrafficSparkline from './TrafficSparkline.svelte';
 	import { untrack } from 'svelte';
+	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import { t as tc } from '$lib/i18n/ns/common';
 
 	interface Props {
 		networkId: string;
@@ -45,6 +54,15 @@
 	}: Props = $props();
 
 	const net = $derived(data.networks.find((n) => n.id === networkId) ?? null);
+	type SubnetRow = TopologyData['networks'][number]['subnet_details'][number];
+	const columns = (): TableColumn<SubnetRow>[] => [
+		{ key: 'name', label: t('panel.name'), value: row => row.name || row.id },
+		{ key: 'cidr', label: 'CIDR', value: row => row.cidr },
+		{ key: 'gateway', label: t('panel.gateway'), value: row => row.gateway_ip },
+		{ key: 'dhcp', label: 'DHCP', value: row => row.dhcp_enabled, format: value => t(value === true ? 'panel.enabled' : 'panel.disabled') },
+	];
+	const view = createTableView({ rows: () => net?.subnet_details ?? [], columns });
+	$effect(() => { networkId; untrack(() => view.reset()); });
 	const kind = $derived(net ? (net.is_external ? 'external' : net.is_shared ? 'shared' : 'internal') : 'internal');
 	const subnetIds = $derived(new Set((net?.subnet_details ?? []).map((s) => s.id)));
 	const routers = $derived<TopologyRouter[]>(
@@ -210,8 +228,9 @@
 					onchange={(v) => (historyRange = v)}
 				/>
 				{#if historyLoading}
-					<p class="text-sm text-ink-2">{t('panel.loading')}</p>
-				{:else if historyError}
+					<LoadingState variant={history ? 'inline' : 'section'} label={t('panel.loading')}  />
+				{/if}
+				{#if historyError}
 					<p class="text-sm text-ink-2">{historyError}</p>
 				{:else if history?.series.length}
 					<TrafficSparkline series={history.series} rangeLabel={sampledAt ? t('panel.sampleIntervalAt', { seconds: history.step_s, sampledAt }) : t('panel.sampleInterval', { seconds: history.step_s })} />
@@ -238,15 +257,20 @@
 
 		<section class="space-y-2">
 			<SectionHeader title={t('resource.subnet')} meta={t('panel.count', { count: net.subnet_details.length })} />
-			{#if net.subnet_details.length}
+			<TableViewControls {view} class={net.subnet_details.length ? 'lg:hidden' : ''} />
+				<ResponsiveTable>{#snippet cards()}{#if view.rows.length === 0}<div class="col-span-full"><p class="text-sm text-ink-2">{net.subnet_details.length ? tc('table.noMatches') : t('empty.subnets')}</p></div>{/if}{#each view.rows as sub (sub.id)}<CompactResourceCard>
+					<h3 class="text-sm font-medium">{sub.name || sub.id}</h3><p class="font-mono text-xs">{sub.cidr}</p>
+					{#snippet details()}<p class="text-xs">{t('panel.gateway')}: <code>{sub.gateway_ip ?? '—'}</code></p><p class="text-xs">DHCP: {sub.dhcp_enabled ? t('panel.enabled') : t('panel.disabled')}</p>{/snippet}
+				</CompactResourceCard>{/each}{/snippet}
 				<TableShell density="compact">
 					<table>
 						<thead>
-							<tr><th>{t('panel.name')}</th><th>CIDR</th><th>{t('panel.gateway')}</th><th>DHCP</th></tr>
+							<tr><TableColumnHeader {view} columnKey="name" /><TableColumnHeader {view} columnKey="cidr" /><TableColumnHeader {view} columnKey="gateway" /><TableColumnHeader {view} columnKey="dhcp" /></tr>
 						</thead>
 						<tbody>
-							{#each net.subnet_details as sub (sub.id)}
-								<tr>
+							{#if view.rows.length === 0}<TablePlaceholderRow colspan={4}><p class="text-sm text-ink-2">{net.subnet_details.length ? tc('table.noMatches') : t('empty.subnets')}</p></TablePlaceholderRow>{/if}
+							{#each view.rows as sub (sub.id)}
+								<tr in:rowEnter out:rowExit use:rowChanged={sub}>
 									<td>{sub.name || sub.id}</td>
 									<td class="mono">{sub.cidr}</td>
 									<td class="mono">{sub.gateway_ip ?? '—'}</td>
@@ -256,9 +280,7 @@
 						</tbody>
 					</table>
 				</TableShell>
-			{:else}
-				<p class="text-sm text-ink-2">{t('empty.subnets')}</p>
-			{/if}
+				</ResponsiveTable>
 		</section>
 
 		<section class="space-y-2">

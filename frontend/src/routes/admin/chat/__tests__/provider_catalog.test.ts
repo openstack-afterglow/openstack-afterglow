@@ -1,19 +1,26 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { writable } from 'svelte/store';
+import { t as nativeT } from '$lib/i18n/ns/native-providers';
 
 const mocks = vi.hoisted(() => {
+	const { writable } = require('svelte/store');
 	class ApiError extends Error {
 		constructor(message: string, public status: number) { super(message); }
 	}
 	return {
 		get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(),
+		auth: writable({ token: 'token', projectId: 'project' }),
+		authReady: writable(true), projectSwitching: writable(false),
 		confirm: vi.fn(), invalidate: vi.fn(), ApiError
 	};
 });
-vi.mock('$lib/stores/auth', () => {
-	const { readable } = require('svelte/store');
-	return { auth: readable({ token: 'token', projectId: 'project' }) };
-});
+vi.mock('$lib/stores/auth', () => ({ auth: mocks.auth, authReady: mocks.authReady, projectSwitching: mocks.projectSwitching }));
+// Personal extension permissions are unrelated to these admin flows; do not consume API fixtures.
+vi.mock('$lib/stores/servicePermissions', () => ({
+	serviceCapabilities: writable<(leaf: string) => boolean>(() => false),
+	projectPermissions: writable({ permissions: null, loading: false, error: '' })
+}));
 vi.mock('$lib/api/client', () => ({
 	api: { get: mocks.get, post: mocks.post, patch: mocks.patch, delete: mocks.delete },
 	ApiError: mocks.ApiError
@@ -43,8 +50,20 @@ const model = {
 };
 const second = { ...model, id: 71, display_name: 'Second', model_name: 'openai/second', sort_order: 0, is_title_model: false };
 const hidden = { ...model, id: 20, provider_id: 2, display_name: 'Hidden', model_name: 'openai/hidden', sort_order: 100, is_title_model: false };
+const image = { ...second, id: 72, display_name: 'Image', model_name: 'openai/image', model_kind: 'image', sort_order: 5 };
+const providerTabStorageKey = 'afterglow.admin.models.providerTab';
+const hiddenKindsStorageKey = 'afterglow.admin.models.hiddenKinds';
 let providers: typeof nim[];
 let models: typeof model[];
+
+type ModelOrderRequest = { provider_id: number; expected_model_ids: number[]; model_ids: number[] };
+function persistModelOrder(body: ModelOrderRequest) {
+	const expected = models.filter((row) => row.provider_id === body.provider_id)
+		.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).map((row) => row.id);
+	if (JSON.stringify(expected) !== JSON.stringify(body.expected_model_ids)) throw new mocks.ApiError('order conflict', 409);
+	const ranks = new Map(body.model_ids.map((id, index) => [id, index]));
+	models = models.map((row) => row.provider_id === body.provider_id ? { ...row, sort_order: ranks.get(row.id)! } : row);
+}
 
 function modelRow(id: number): HTMLElement {
 	const checkbox = screen.getByRole('checkbox', { name: `${models.find((row) => row.id === id)!.display_name} 선택` });
@@ -57,19 +76,43 @@ function rowOrder(container: HTMLElement): number[] {
 	return Array.from(container.querySelectorAll('[data-model-id]'), (row) => Number(row.getAttribute('data-model-id')));
 }
 function deferred<T>() {
-	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((done) => { resolve = done; });
-	return { promise, resolve };
+	return Promise.withResolvers<T>();
+}
+
+async function dragEvent(target: HTMLElement, type: string, properties: Record<string, unknown> = {}) {
+	const event = new Event(type, { bubbles: true, cancelable: true });
+	Object.assign(event, properties);
+	await fireEvent(target, event);
+	return event;
+}
+async function startDrag(target: HTMLElement) {
+	await fireEvent.mouseDown(target, { button: 0 });
+	return dragEvent(target, 'dragstart', { dataTransfer: { setData: vi.fn(), effectAllowed: 'none' } });
+}
+async function dragModel(source: HTMLElement, target: HTMLElement, edge: 'before' | 'after') {
+	await startDrag(source);
+	const clientY = edge === 'before' ? -1 : 1;
+	await dragEvent(target, 'dragover', { clientY, dataTransfer: {} });
+	await dragEvent(target, 'drop', { clientY });
+	await dragEvent(source, 'dragend');
 }
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	localStorage.removeItem(providerTabStorageKey);
+	localStorage.removeItem(hiddenKindsStorageKey);
+	localStorage.setItem(providerTabStorageKey, '7');
+	mocks.auth.set({ token: 'token', projectId: 'project' });
+	mocks.authReady.set(true); mocks.projectSwitching.set(false);
 	providers = [{ ...nim }, { ...empty }, { ...other }];
 	models = [{ ...model }, { ...hidden }, { ...second }];
 	mocks.get.mockImplementation(async (path: string) => {
 		if (path === '/api/v1/chat/admin/providers') return providers.map((row) => ({ ...row }));
 		if (path === '/api/v1/chat/admin/models') return models.map((row) => ({ ...row }));
 		return [];
+	});
+	mocks.post.mockImplementation(async (path: string, body: ModelOrderRequest) => {
+		if (path === '/api/v1/chat/admin/models/reorder') persistModelOrder(body);
 	});
 	mocks.patch.mockImplementation(async (path: string, body: Record<string, unknown>) => {
 		const id = Number(path.split('/').at(-1));
@@ -114,22 +157,25 @@ describe('provider catalog administration', () => {
 		expect((screen.getByRole('textbox', { name: '표시 이름' }) as HTMLInputElement).value).toBe('NVIDIA');
 	});
 
-	it('keeps independent creation fields and credentials after a failed create, then publishes server data on retry', async () => {
+	it('keeps public creation fields after failure but requires a fresh credential for retry', async () => {
 		render(ProviderPage);
 		await screen.findByText('NVIDIA NIM');
 		await fireEvent.input(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'New NVIDIA' } });
 		await fireEvent.input(screen.getByRole('textbox', { name: 'API provider' }), { target: { value: 'nvidia' } });
 		await fireEvent.input(screen.getByRole('textbox', { name: '프로바이더 표시 순서' }), { target: { value: '3' } });
-		await fireEvent.input(screen.getByLabelText('API Base'), { target: { value: 'https://new.example/v1' } });
+		await fireEvent.change(screen.getByRole('combobox', { name: '연결 방식' }), { target: { value: 'openai-compatible' } });
+		await fireEvent.input(screen.getByRole('textbox', { name: nativeT('compatible.baseUrl') }), { target: { value: 'https://new.example/v1' } });
 		await fireEvent.input(screen.getByLabelText('API 키'), { target: { value: 'draft-secret' } });
 		mocks.post.mockRejectedValueOnce(new mocks.ApiError('draft-secret', 503));
 		await fireEvent.click(screen.getByRole('button', { name: '+ 프로바이더 추가' }));
 		await screen.findByRole('alert');
 		expect((screen.getByRole('textbox', { name: 'API provider' }) as HTMLInputElement).value).toBe('nvidia');
 		expect((screen.getByRole('textbox', { name: '프로바이더 표시 순서' }) as HTMLInputElement).value).toBe('3');
-		expect((screen.getByLabelText('API Base') as HTMLInputElement).value).toBe('https://new.example/v1');
-		expect((screen.getByLabelText('API 키') as HTMLInputElement).value).toBe('draft-secret');
+		expect((screen.getByRole('textbox', { name: nativeT('compatible.baseUrl') }) as HTMLInputElement).value).toBe('https://new.example/v1');
+		expect((screen.getByLabelText('API 키') as HTMLInputElement).value).toBe('');
+		await fireEvent.input(screen.getByLabelText('API 키'), { target: { value: 'fresh-retry-secret' } });
 		mocks.post.mockImplementationOnce(async (_path: string, body: Record<string, unknown>) => {
+			expect(body.api_key).toBe('fresh-retry-secret');
 			const created = { ...nim, ...body, id: 12 };
 			providers.push(created);
 			return created;
@@ -166,54 +212,74 @@ describe('provider catalog administration', () => {
 
 	it('uses rank then ID ordering for provider rows, all provider controls and registered models', async () => {
 		providers = [{ ...nim, sort_order: 0 }, { ...empty, sort_order: 0 }, { ...other, sort_order: 5 }];
-		models = [{ ...model, sort_order: 0 }, { ...second, sort_order: 0 }, { ...hidden }];
+		models = [{ ...model, sort_order: 0 }, { ...second, sort_order: 0 }, { ...hidden }, { ...second, id: 90, provider_id: 9, display_name: 'Third group' }];
 		const view = render(ProviderPage);
 		await screen.findByText('NVIDIA NIM');
 		expect(Array.from(view.container.querySelectorAll('[data-provider-id]'), (row) => Number(row.getAttribute('data-provider-id')))).toEqual([7, 9, 2]);
 		view.unmount();
 		const modelView = render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
-		expect(rowOrder(modelView.container)).toEqual([70, 71, 20]);
-		for (const label of ['조회 프로바이더', '수동 등록 프로바이더', '등록 모델 프로바이더 필터']) {
-			expect(within(screen.getByLabelText(label)).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual(['NVIDIA NIM', 'Empty', 'Other']);
-		}
+		const panel = screen.getByRole('tabpanel', { name: 'NVIDIA NIM' });
+		expect(within(panel).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['텍스트 · 2']);
+		expect(rowOrder(modelView.container)).toEqual([70, 71]);
+		expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['NVIDIA NIM', 'Empty', 'Other']);
+		await fireEvent.click(screen.getByRole('button', { name: '+ 모델 추가' }));
+		expect(within(screen.getByLabelText('조회 프로바이더')).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual(['NVIDIA NIM', 'Empty', 'Other']);
+		await fireEvent.click(screen.getByRole('button', { name: '직접 입력' }));
+		expect(within(screen.getByLabelText('조회 프로바이더')).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual(['NVIDIA NIM', 'Empty', 'Other']);
 	});
 
-	it('clears selection on registered filter changes and bulk deletes only visible models independently of creation selection', async () => {
+	it('clears selection on provider and kind changes and bulk deletes only visible models', async () => {
+		models.push(image);
 		const view = render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
-		await fireEvent.change(screen.getByLabelText('조회 프로바이더'), { target: { value: '2' } });
-		await fireEvent.click(screen.getByRole('checkbox', { name: 'Hidden 선택' }));
-		await fireEvent.change(screen.getByLabelText('등록 모델 프로바이더 필터'), { target: { value: '7' } });
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Nemotron 선택' }));
+		await fireEvent.click(screen.getByRole('tab', { name: 'Other' }));
 		expect(screen.queryByRole('button', { name: /선택 삭제/ })).toBeNull();
-		expect(screen.queryByRole('checkbox', { name: 'Hidden 선택' })).toBeNull();
-		expect((screen.getByLabelText('조회 프로바이더') as HTMLSelectElement).value).toBe('2');
-		expect((screen.getByLabelText('수동 등록 프로바이더') as HTMLSelectElement).value).toBe('2');
-		expect(rowOrder(view.container)).toEqual([71, 70]);
-		for (const action of ['가격 수정', '기능 수정', '순서 수정', '비활성화', '제목요약 해제', '삭제']) {
+		expect(screen.getByRole('checkbox', { name: 'Hidden 선택' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('tab', { name: 'NVIDIA NIM' }));
+		expect(rowOrder(view.container)).toEqual([71, 70, 72]);
+		for (const action of ['가격 수정', '기능 수정', 'Nemotron 위로 이동', 'Nemotron 아래로 이동', '비활성화', '제목요약 해제', '삭제']) {
 			expect(within(modelRow(70)).getByRole('button', { name: action })).toBeTruthy();
 		}
-		await fireEvent.click(screen.getByRole('checkbox', { name: '전체 선택' }));
-		await fireEvent.click(screen.getByRole('button', { name: '선택 삭제 (2)' }));
-		await screen.findByText('선택한 프로바이더에 등록된 모델이 없습니다.');
-		expect(models.map((row) => row.id)).toEqual([20]);
-		await fireEvent.change(screen.getByLabelText('등록 모델 프로바이더 필터'), { target: { value: '' } });
-		expect((await screen.findByRole('checkbox', { name: 'Hidden 선택' }) as HTMLInputElement).checked).toBe(false);
+		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: true }));
+		expect(screen.queryByRole('button', { name: /선택 삭제/ })).toBeNull();
+		expect(screen.queryByRole('checkbox', { name: 'Nemotron 선택' })).toBeNull();
+		await fireEvent.click(screen.getByRole('checkbox', { name: '현재 탭에 표시된 모델 전체 선택' }));
+		await fireEvent.click(screen.getByRole('button', { name: '선택 삭제 (1)' }));
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([]));
+		expect(models.map((row) => row.id)).toEqual([70, 20, 71]);
 	});
 
-	it('does not delete hidden rows when the filter changes while confirmation is open', async () => {
+	it('does not delete hidden rows when the provider changes while confirmation is open', async () => {
+		models.push(image);
 		const confirmation = deferred<boolean>();
 		mocks.confirm.mockReturnValueOnce(confirmation.promise);
 		render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
-		await fireEvent.click(screen.getByRole('checkbox', { name: '전체 선택' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: '현재 탭에 표시된 모델 전체 선택' }));
 		await fireEvent.click(screen.getByRole('button', { name: '선택 삭제 (3)' }));
-		await fireEvent.change(screen.getByLabelText('등록 모델 프로바이더 필터'), { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('tab', { name: 'Other' }));
 		confirmation.resolve(true);
 		await confirmation.promise;
 		await waitFor(() => expect(screen.queryByRole('button', { name: /선택 삭제/ })).toBeNull());
 		expect(mocks.delete).not.toHaveBeenCalled();
-		expect(models.map((row) => row.id)).toEqual([70, 20, 71]);
+		expect(models.map((row) => row.id)).toEqual([70, 20, 71, 72]);
+	});
+	it('restores selected provider and hidden model kinds from local storage', async () => {
+		models.push(image);
+		const first = render(ModelPage);
+		await screen.findByRole('tab', { name: 'NVIDIA NIM', selected: true });
+		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: true }));
+		expect(JSON.parse(localStorage.getItem(hiddenKindsStorageKey) ?? '[]')).toEqual(['text']);
+		await fireEvent.click(screen.getByRole('tab', { name: 'Other' }));
+		expect(localStorage.getItem(providerTabStorageKey)).toBe('2');
+		await fireEvent.click(screen.getByRole('tab', { name: 'NVIDIA NIM' }));
+		first.unmount();
+		render(ModelPage);
+		await screen.findByRole('tab', { name: 'NVIDIA NIM', selected: true });
+		expect(screen.getByRole('button', { name: '텍스트 · 2', pressed: false })).toBeTruthy();
+		expect(screen.getByRole('checkbox', { name: 'Image 선택' })).toBeTruthy();
 	});
 
 	it('drops stale selected IDs on reload so a later reappearing row is not selected', async () => {
@@ -230,50 +296,235 @@ describe('provider catalog administration', () => {
 		expect((await screen.findByRole('checkbox', { name: 'Nemotron 선택' }) as HTMLInputElement).checked).toBe(false);
 	});
 
-	it('edits model rank with retryable drafts without altering pricing, capabilities, title or activation', async () => {
+	it('drags a whole card before or after another card and retains its non-order configuration after reload', async () => {
 		const view = render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
-		expect(rowOrder(view.container)).toEqual([20, 71, 70]);
-		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: '순서 수정' }));
-		const dialog = screen.getByRole('dialog', { name: '모델 표시 순서' });
-		const input = within(dialog).getByRole('textbox', { name: '모델 표시 순서' });
-		for (const value of ['', '-1', '0.5', '2147483648']) {
-			await fireEvent.input(input, { target: { value } });
-			await fireEvent.click(within(dialog).getByRole('button', { name: '저장' }));
-			expect(input.getAttribute('aria-invalid')).toBe('true');
-		}
-		expect(mocks.patch).not.toHaveBeenCalled();
-		await fireEvent.input(input, { target: { value: '0' } });
-		mocks.patch.mockRejectedValueOnce(new mocks.ApiError('unsafe upstream details', 409));
-		await fireEvent.click(within(dialog).getByRole('button', { name: '저장' }));
-		await within(dialog).findByRole('alert');
-		expect((input as HTMLInputElement).value).toBe('0');
-		expect(rowOrder(view.container)).toEqual([20, 71, 70]);
-		await fireEvent.click(within(dialog).getByRole('button', { name: '저장' }));
-		await waitFor(() => expect(rowOrder(view.container)).toEqual([20, 70, 71]));
-		expect(screen.queryByRole('dialog')).toBeNull();
+		expect(rowOrder(view.container)).toEqual([71, 70]);
+		await dragModel(modelRow(70), modelRow(71), 'before');
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([70, 71]));
+		await waitFor(() => expect(modelRow(70).getAttribute('draggable')).toBe('true'));
 		expect(within(modelRow(70)).getByText(/입력 1.25 · 출력 5 USD/)).toBeTruthy();
 		expect(within(modelRow(70)).getByRole('button', { name: '제목요약 해제' })).toBeTruthy();
 		expect(within(modelRow(70)).getByRole('button', { name: '비활성화' })).toBeTruthy();
+		await dragModel(modelRow(70), modelRow(71), 'after');
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([71, 70]));
+		await waitFor(() => expect(modelRow(70).getAttribute('draggable')).toBe('true'));
+		view.unmount();
+		const reloaded = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		expect(rowOrder(reloaded.container)).toEqual([71, 70]);
 	});
 
-	it('does not overwrite server-side price or default changes made while the order editor is open', async () => {
+	it.each(['drag', 'keyboard'])('sends complete provider lists and preserves hidden-kind slots during %s reorder', async (method) => {
+		models.push(image);
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		expect(rowOrder(view.container)).toEqual([71, 70, 72]);
+		if (method === 'drag') {
+			await dragModel(modelRow(70), modelRow(71), 'before');
+		} else {
+			await fireEvent.click(within(modelRow(70)).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		}
+		const list = screen.getByRole('list', { name: 'NVIDIA NIM · 텍스트' });
+		await waitFor(() => expect(list.getAttribute('aria-busy')).toBe('false'));
+		expect(rowOrder(view.container)).toEqual([70, 71, 72]);
+		expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/v1/chat/admin/models/reorder', {
+			provider_id: 7, expected_model_ids: [71, 72, 70], model_ids: [70, 72, 71]
+		}, 'token', 'project');
+		expect(models.find((row) => row.id === 20)?.sort_order).toBe(100);
+		expect(models.find((row) => row.id === 72)?.sort_order).toBe(1);
+		expect((within(modelRow(72)).getByRole('button', { name: 'Image 위로 이동' }) as HTMLButtonElement).disabled).toBe(true);
+		expect((within(modelRow(72)).getByRole('button', { name: 'Image 아래로 이동' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('restores server order after a conflict, keeps concurrent price changes and permits a keyboard/touch retry', async () => {
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		mocks.post.mockImplementationOnce(async () => {
+			models = models.map((row) => row.id === 70 ? { ...row, effective_input_price_per_million: '2', is_active: false, is_title_model: false } : row);
+			throw new mocks.ApiError('unsafe upstream details', 409);
+		});
+		await dragModel(modelRow(70), modelRow(71), 'before');
+		await screen.findByRole('alert');
+		await screen.findByText(/입력 2 · 출력 5 USD/);
+		expect(rowOrder(view.container)).toEqual([71, 70]);
+		expect(screen.queryByText('unsafe upstream details')).toBeNull();
+		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([70, 71]));
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(within(modelRow(70)).getByRole('button', { name: '활성화' })).toBeTruthy();
+		expect(within(modelRow(70)).getByRole('button', { name: '제목요약 지정' })).toBeTruthy();
+	});
+
+	it('ignores cross-provider drops, control starts, canceled drags and kind changes mid-drag', async () => {
+		models.push(image);
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		const control = within(modelRow(70)).getByRole('button', { name: '가격 수정' });
+		await fireEvent.mouseDown(control, { button: 0 });
+		expect((await dragEvent(modelRow(70), 'dragstart', { dataTransfer: { setData: vi.fn() } })).defaultPrevented).toBe(true);
+		await startDrag(modelRow(70));
+		await dragEvent(modelRow(70), 'dragend');
+		await dragEvent(modelRow(71), 'drop', { clientY: -1 });
+		await startDrag(modelRow(70));
+		await fireEvent.click(screen.getByRole('tab', { name: 'Other' }));
+		await dragEvent(modelRow(20), 'dragover', { clientY: -1 });
+		await dragEvent(modelRow(20), 'drop', { clientY: -1 });
+		await fireEvent.click(screen.getByRole('tab', { name: 'NVIDIA NIM' }));
+		await startDrag(modelRow(70));
+		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: true }));
+		await dragEvent(modelRow(72), 'dragover', { clientY: -1 });
+		await dragEvent(modelRow(72), 'drop', { clientY: -1 });
+		expect(rowOrder(view.container)).toEqual([72]);
+		expect(mocks.post).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: '텍스트 · 2', pressed: false }));
+		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: '가격 수정' }));
+		expect((within(screen.getByRole('dialog')).getByLabelText('입력') as HTMLInputElement).value).toBe('1.25');
+	});
+
+	it('keeps cards and focus available for consecutive moves and persists only the latest queued order', async () => {
+		models.push({ ...second, id: 72, display_name: 'Third', sort_order: 5 });
+		const pending = deferred<void>();
+		mocks.post.mockImplementationOnce(async (_path: string, body: ModelOrderRequest) => {
+			await pending.promise;
+			persistModelOrder(body);
+		});
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		const list = screen.getByRole('list', { name: 'NVIDIA NIM · 텍스트' });
+		const card = modelRow(70);
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		expect(rowOrder(view.container)).toEqual([71, 70, 72]);
+		expect((within(card).getByRole('button', { name: 'Nemotron 위로 이동' }) as HTMLButtonElement).disabled).toBe(false);
+		await dragModel(card, modelRow(71), 'before');
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 아래로 이동' }));
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		expect(rowOrder(view.container)).toEqual([70, 71, 72]);
+		expect(document.activeElement).toBe(within(card).getByRole('button', { name: 'Nemotron 아래로 이동' }));
+		expect(mocks.post).toHaveBeenCalledTimes(1);
+		pending.resolve();
+		await waitFor(() => expect(list.getAttribute('aria-busy')).toBe('false'));
+		expect(list.isConnected).toBe(true);
+		expect(modelRow(70)).toBe(card);
+		expect(mocks.post).toHaveBeenCalledTimes(2);
+		view.unmount();
+		const reloaded = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		expect(rowOrder(reloaded.container)).toEqual([70, 71, 72]);
+	});
+
+	it('keeps the exposed list during reconciliation and ignores a stale read when another move is queued', async () => {
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		const list = screen.getByRole('list', { name: 'NVIDIA NIM · 텍스트' });
+		const card = modelRow(70);
+		const read = deferred<typeof models>();
+		mocks.get.mockImplementationOnce(async (path: string) => {
+			expect(path).toBe('/api/v1/chat/admin/models');
+			return read.promise;
+		});
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		const savedSnapshot = models.map((row) => ({ ...row }));
+		expect(list.isConnected).toBe(true);
+		expect(rowOrder(view.container)).toEqual([70, 71]);
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 아래로 이동' }));
+		expect(rowOrder(view.container)).toEqual([71, 70]);
+		read.resolve(savedSnapshot);
+		await waitFor(() => expect(list.getAttribute('aria-busy')).toBe('false'));
+		expect(rowOrder(view.container)).toEqual([71, 70]);
+		expect(modelRow(70)).toBe(card);
+		expect(models.filter((row) => row.provider_id === 7).sort((a, b) => a.sort_order - b.sort_order).map((row) => row.id)).toEqual([71, 70]);
+	});
+
+	it('keeps each provider order isolated when switching provider tabs', async () => {
+		models.push({ ...hidden, id: 21, display_name: 'Other Second', sort_order: 101 });
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		await fireEvent.click(screen.getByRole('tab', { name: 'Other' }));
+		await fireEvent.click(within(modelRow(20)).getByRole('button', { name: 'Hidden 아래로 이동' }));
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([21, 20]));
+		const otherList = screen.getByRole('list', { name: 'Other · 텍스트' });
+		await waitFor(() => expect(otherList.getAttribute('aria-busy')).toBe('false'));
+		await fireEvent.click(screen.getByRole('tab', { name: 'NVIDIA NIM' }));
+		expect(rowOrder(view.container)).toEqual([71, 70]);
+		expect(models.filter((row) => row.provider_id === 7).sort((a, b) => a.sort_order - b.sort_order).map((row) => row.id)).toEqual([71, 70]);
+	});
+
+	it.each([409, 503])('restores the last confirmed order when a subsequent queued save fails with %i', async (status) => {
+		models.push({ ...second, id: 72, display_name: 'Third', sort_order: 5 });
+		const pending = deferred<void>();
+		mocks.post.mockImplementationOnce(async (_path: string, body: ModelOrderRequest) => {
+			await pending.promise;
+			persistModelOrder(body);
+		}).mockImplementationOnce(async () => {
+			models = models.map((row) => row.id === 70 ? { ...row, effective_input_price_per_million: '2' } : row);
+			throw new mocks.ApiError('unsafe private failure', status);
+		});
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		const list = screen.getByRole('list', { name: 'NVIDIA NIM · 텍스트' });
+		const card = modelRow(70);
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		expect(rowOrder(view.container)).toEqual([70, 71, 72]);
+		pending.resolve();
+		await screen.findByRole('alert');
+		await waitFor(() => expect(list.getAttribute('aria-busy')).toBe('false'));
+		expect(rowOrder(view.container)).toEqual([71, 70, 72]);
+		expect(within(card).getByText(/입력 2 · 출력 5 USD/)).toBeTruthy();
+		expect(screen.queryByText('unsafe private failure')).toBeNull();
+		expect(modelRow(70)).toBe(card);
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		await waitFor(() => expect(list.getAttribute('aria-busy')).toBe('false'));
+		expect(rowOrder(view.container)).toEqual([70, 71, 72]);
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('retains a confirmed move and reports a failed background read without rolling back the saved order', async () => {
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		const card = modelRow(70);
+		mocks.get.mockRejectedValueOnce(new mocks.ApiError('private catalog failure', 503));
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		await screen.findByRole('alert');
+		expect(rowOrder(view.container)).toEqual([70, 71]);
+		expect(screen.queryByText('private catalog failure')).toBeNull();
+		view.unmount();
+		const reloaded = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		expect(rowOrder(reloaded.container)).toEqual([70, 71]);
+	});
+
+	it('applies changed server metadata after saving while retaining the keyed card and its selection', async () => {
 		render(ModelPage);
 		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
-		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: '순서 수정' }));
-		const dialog = screen.getByRole('dialog', { name: '모델 표시 순서' });
-		await fireEvent.input(within(dialog).getByRole('textbox', { name: '모델 표시 순서' }), { target: { value: '2147483647' } });
-		const concurrent = {
-			...model, input_price_per_million: '2', effective_input_price_per_million: '2',
-			cache_read_price_per_million: '0.4', capabilities: { vision: false },
-			is_active: false, is_title_model: false
-		};
-		models = models.map((row) => row.id === 70 ? concurrent : row);
-		await fireEvent.click(within(dialog).getByRole('button', { name: '저장' }));
-		await screen.findByText(/입력 2 · 출력 5 USD/);
-		expect(screen.queryByRole('dialog')).toBeNull();
-		expect(within(modelRow(70)).getByText(/입력 2 · 출력 5 USD/)).toBeTruthy();
-		expect(within(modelRow(70)).getByRole('button', { name: '제목요약 지정' })).toBeTruthy();
-		expect(within(modelRow(70)).getByRole('button', { name: '활성화' })).toBeTruthy();
+		const card = modelRow(70);
+		await fireEvent.click(within(card).getByRole('checkbox', { name: 'Nemotron 선택' }));
+		mocks.post.mockImplementationOnce(async (_path: string, body: ModelOrderRequest) => {
+			persistModelOrder(body);
+			models = models.map((row) => row.id === 70 ? { ...row, effective_input_price_per_million: '2', is_active: false } : row);
+		});
+		await fireEvent.click(within(card).getByRole('button', { name: 'Nemotron 위로 이동' }));
+		await within(card).findByText(/입력 2 · 출력 5 USD/);
+		expect(modelRow(70)).toBe(card);
+		expect(within(card).getByRole('button', { name: '활성화' })).toBeTruthy();
+		expect((within(card).getByRole('checkbox', { name: 'Nemotron 선택' }) as HTMLInputElement).checked).toBe(true);
+	});
+
+	it('discards a late failure and pending moves after the auth scope changes', async () => {
+		const pending = Promise.withResolvers<void>();
+		mocks.post.mockReturnValueOnce(pending.promise);
+		const view = render(ModelPage);
+		await screen.findByRole('checkbox', { name: 'Nemotron 선택' });
+		await dragModel(modelRow(70), modelRow(71), 'before');
+		await fireEvent.click(within(modelRow(70)).getByRole('button', { name: 'Nemotron 아래로 이동' }));
+		expect(rowOrder(view.container)).toEqual([71, 70]);
+		models = [{ ...model, id: 90, display_name: 'Fresh A', sort_order: 0 }, { ...model, id: 91, display_name: 'Fresh B', sort_order: 1 }];
+		mocks.auth.set({ token: 'fresh-token', projectId: 'fresh-project' });
+		await screen.findByRole('checkbox', { name: 'Fresh A 선택' });
+		pending.reject(new mocks.ApiError('old-scope-error', 503));
+		await waitFor(() => expect(rowOrder(view.container)).toEqual([90, 91]));
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect((within(modelRow(90)).getByRole('button', { name: 'Fresh A 아래로 이동' }) as HTMLButtonElement).disabled).toBe(false);
 	});
 });

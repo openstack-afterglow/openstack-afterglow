@@ -266,6 +266,10 @@ class LayerConsume(Base):
     project_id: Mapped[str | None] = mapped_column(VARCHAR(64), nullable=True, index=True)
     artifact_ids: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
     resource_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    transport: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="nfs", server_default="nfs")
+    run_id: Mapped[str | None] = mapped_column(CHAR(32), nullable=True)
+    resources: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    cleanup_state: Mapped[str | None] = mapped_column(VARCHAR(32), nullable=True)
     server_name: Mapped[str | None] = mapped_column(VARCHAR(128))
 
     # 상태: creating/active/error
@@ -316,6 +320,7 @@ class LayerArtifact(Base):
     base_image_visibility: Mapped[str | None] = mapped_column(VARCHAR(32), nullable=True)
     base_image_owner: Mapped[str | None] = mapped_column(VARCHAR(128), nullable=True)
     source_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    block_source: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     sqsh_filename: Mapped[str] = mapped_column(VARCHAR(256), nullable=False)
     # 이 레이어 전용 Manila NFS share ID (동적 생성, 봉인 후 RO)
     share_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
@@ -433,7 +438,7 @@ class LayerProfile(Base):
 
 
 class ProjectRole(Base):
-    """afterglow 자체 프로젝트 관리자 역할 (Keystone role과 별개)."""
+    """Legacy manager migration input only; never a source of project authority."""
 
     __tablename__ = "project_roles"
 
@@ -462,7 +467,7 @@ class ProjectInvitation(Base):
     invited_by_name: Mapped[str] = mapped_column(VARCHAR(255), nullable=False, default="")
     token_hash: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, unique=True)
     status: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="pending")
-    keystone_role: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, default="member")
+    keystone_role: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, default="project_member")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
@@ -530,11 +535,18 @@ class UserTutorialStatus(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
 
+from app.models.account_recovery import AccountRecovery  # noqa: E402,F401
+
 # ActivityLog 모델을 Base.metadata 에 등록 (create_tables 자동 감지)
 from app.models.activity import ActivityLog  # noqa: E402,F401
 
 # Announcement/AnnouncementRead 모델을 Base.metadata 에 등록 (create_tables 자동 감지)
 from app.models.announcement import Announcement, AnnouncementRead  # noqa: E402,F401
+from app.models.domain_auth import DomainIdentityProvider, DomainLoginPolicy  # noqa: E402,F401
+from app.models.domain_iam import DomainEnrollment  # noqa: E402,F401
+from app.models.domain_network_policy import DomainNetworkPolicy  # noqa: E402,F401
+from app.models.domain_quotas import DomainQuotaOperation, DomainQuotaPolicy  # noqa: E402,F401
+from app.models.enrollment_policy import EnrollmentPolicy, SignupRequest  # noqa: E402,F401
 
 # Afterglow owns only the MCP control-plane persistence. Lumen owns chat state.
 from app.models.mcp_authority import (  # noqa: E402,F401
@@ -549,6 +561,7 @@ from app.models.mcp_authority import (  # noqa: E402,F401
     McpPersonalToken,
     McpToolInvocation,
 )
+from app.models.project_ownership import ProjectOwnershipTransfer  # noqa: E402,F401
 
 
 class VmCloudInitSnippet(Base):
@@ -681,33 +694,129 @@ class GpuQuotaReservation(Base):
     )
 
 
-class K3sProvisioningIntent(Base):
-    """Durable, non-secret Stampede agent provisioning intent."""
+class GpuReservation(Base):
+    """Durable user request to allocate an approved GPU profile during a window."""
 
-    __tablename__ = "k3s_provisioning_intents"
+    __tablename__ = "gpu_reservations"
 
-    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
-    idempotency_key: Mapped[str] = mapped_column(VARCHAR(128), nullable=False, unique=True)
-    project_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False, index=True)
-    cluster_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
-    nodegroup_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
-    name: Mapped[str] = mapped_column(VARCHAR(128), nullable=False)
-    flavor_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
-    image_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
-    network_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
-    resource_metadata: Mapped[dict | None] = mapped_column("metadata", JSON)
-    boot_volume_size_gb: Mapped[int] = mapped_column(INT, nullable=False)
-    volume_availability_zone: Mapped[str] = mapped_column(VARCHAR(128), nullable=False)
-    security_group_id: Mapped[str | None] = mapped_column(VARCHAR(64))
-    config_drive: Mapped[bool] = mapped_column(BOOLEAN, nullable=False, default=False)
-    request_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)
-    state: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="pending", index=True)
-    error_message: Mapped[str | None] = mapped_column(TEXT)
-    boot_volume_id: Mapped[str | None] = mapped_column(VARCHAR(64))
-    server_id: Mapped[str | None] = mapped_column(VARCHAR(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
-    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
+    reservation_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    project_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    user_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    gpu_profile: Mapped[str] = mapped_column(VARCHAR(128), nullable=False)
+    resource_class: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    profile_fingerprint: Mapped[str] = mapped_column(CHAR(64), nullable=False)
+    gpu_count: Mapped[int] = mapped_column(INT, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False)
+    status: Mapped[str] = mapped_column(VARCHAR(24), nullable=False, default="scheduled")
+    instance_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    instance_request: Mapped[dict] = mapped_column(JSON, nullable=False)
+    last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
+    resource_released_at: Mapped[datetime | None] = mapped_column(DATETIME(fsp=6))
+    revision: Mapped[str] = mapped_column(CHAR(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+    mode: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="on_demand", server_default="on_demand")
+    resident_id: Mapped[str | None] = mapped_column(CHAR(36))
+    access_user: Mapped[str | None] = mapped_column(VARCHAR(32))
+    ssh_public_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
+    floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    fixed_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    note: Mapped[str | None] = mapped_column(VARCHAR(120))
 
-    __table_args__ = (Index("idx_k3s_provisioning_intents_project_state", "project_id", "state"),)
+    __table_args__ = (
+        Index(
+            "idx_gpu_reservations_profile_window",
+            "domain_id",
+            "resource_class",
+            "starts_at",
+            "ends_at",
+            "status",
+        ),
+        Index("idx_gpu_reservations_project_start", "project_id", "starts_at", "status"),
+        Index("idx_gpu_reservations_domain_start", "domain_id", "starts_at", "reservation_id"),
+        Index("idx_gpu_reservations_due", "status", "starts_at"),
+        Index("idx_gpu_reservations_instance", "instance_id"),
+        Index("idx_gpu_reservations_resident_window", "resident_id", "starts_at", "ends_at", "status"),
+    )
+
+
+class GpuReservationCapacityLock(Base):
+    """Transactional mutex for overlap checks on one domain GPU resource class."""
+
+    __tablename__ = "gpu_reservation_capacity_locks"
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    resource_class: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    touched_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+
+class GpuReservationDomainSettings(Base):
+    """Per-domain GPU reservation mode chosen by a domain manager."""
+
+    __tablename__ = "gpu_reservation_domain_settings"
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    mode: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="on_demand", server_default="on_demand")
+    updated_by: Mapped[str | None] = mapped_column(VARCHAR(64))
+    updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+
+class GpuResidentInstance(Base):
+    """Always-on pooled GPU VM that resident-mode reservations take turns using."""
+
+    __tablename__ = "gpu_resident_instances"
+
+    resident_id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    project_id: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    created_by: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    name: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    gpu_profile: Mapped[str] = mapped_column(VARCHAR(128), nullable=False)
+    resource_class: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    gpu_count: Mapped[int] = mapped_column(INT, nullable=False)
+    profile_fingerprint: Mapped[str] = mapped_column(CHAR(64), nullable=False)
+    instance_request: Mapped[dict] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(VARCHAR(24), nullable=False, default="pending")
+    instance_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    management: Mapped[str] = mapped_column(VARCHAR(16), nullable=False, default="managed", server_default="managed")
+    ssh_user: Mapped[str] = mapped_column(VARCHAR(32), nullable=False, default="ubuntu", server_default="ubuntu")
+    ssh_host_key: Mapped[str | None] = mapped_column(VARCHAR(1024))
+    floating_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    fixed_ip: Mapped[str | None] = mapped_column(VARCHAR(64))
+    last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
+    trust_id: Mapped[str | None] = mapped_column(VARCHAR(64))
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now, onupdate=_now)
+
+    __table_args__ = (
+        UniqueConstraint("domain_id", "name", name="uq_gpu_resident_instances_name"),
+        Index("idx_gpu_resident_instances_domain", "domain_id", "status"),
+        Index("idx_gpu_resident_instances_instance", "instance_id"),
+    )
+
+
+class GpuResidentManagementKey(Base):
+    """One encrypted resident SSH keypair per Keystone domain."""
+
+    __tablename__ = "gpu_resident_management_keys"
+
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    public_key: Mapped[str] = mapped_column(VARCHAR(1024), nullable=False)
+    encrypted_private_key: Mapped[str] = mapped_column(TEXT, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)
+
+
+class GpuUserSshKey(Base):
+    """A user's own SSH public key kept for GPU reservations; the private half never reaches Afterglow."""
+
+    __tablename__ = "gpu_user_ssh_keys"
+
+    user_id: Mapped[str] = mapped_column(VARCHAR(64), primary_key=True)
+    key_id: Mapped[str] = mapped_column(CHAR(64), primary_key=True)
+    key_type: Mapped[str] = mapped_column(VARCHAR(48), nullable=False)
+    public_key: Mapped[str] = mapped_column(VARCHAR(1024), nullable=False)
+    fingerprint: Mapped[str] = mapped_column(VARCHAR(64), nullable=False)
+    comment: Mapped[str | None] = mapped_column(VARCHAR(128))
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6), nullable=False, default=_now)

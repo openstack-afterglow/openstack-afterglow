@@ -1,15 +1,24 @@
 <script lang="ts">
+	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
+	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
 	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import type { UserUsageDetail } from '$lib/api/chatQuotas';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import { t as tableT } from '$lib/i18n/ns/common';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t } from '$lib/i18n/ns/admin-chat-usage';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 
@@ -31,7 +40,7 @@
 
 	const token = $derived($auth.token ?? undefined);
 	const projectId = $derived($auth.projectId ?? undefined);
-	const scopeKey = $derived(open && user && token ? `${user.id}:${token}:${projectId ?? ''}` : '');
+	const scopeKey = $derived(open && user && token ? `${user.id}:${projectId ?? ''}` : '');
 	let range = $state<'7d' | '30d' | '90d' | '1y' | 'all'>('30d');
 	let source = $state<'' | 'web' | 'api'>('');
 	let detail = $state<UserUsageDetail | null>(null);
@@ -104,13 +113,32 @@
 			range = '30d';
 			source = '';
 			detail = null;
+			for (const model of [observationView0, observationView1]) {
+				model.search = '';
+				model.view.reset();
+			}
 			void load(true);
 		});
 		return () => {
 			generation += 1;
 		};
 	});
+
+	const observationView0 = createObservationView(() => (detail?.by_model ?? []), () => ([{ key: 'model', label: t('model'), value: row => row.model_name }, { key: 'input', label: t('input'), value: row => row.prompt_tokens }, { key: 'output', label: t('output'), value: row => row.completion_tokens }, { key: 'total', label: t('total'), value: row => row.total_tokens }, { key: 'credit', label: t('credits'), value: row => Number(row.credited_cost) }, { key: 'cost', label: t('cost'), value: row => Number(row.raw_cost) }, { key: 'requests', label: t('requests'), value: row => row.request_count }]));
+	const observationView1 = createObservationView(() => (detail?.records ?? []), () => ([{ key: 'time', label: t('time'), value: row => row.created_at }, { key: 'source', label: t('source'), value: row => row.source }, { key: 'model', label: t('model'), value: row => row.model_name }, { key: 'input', label: t('input'), value: row => row.prompt_tokens }, { key: 'output', label: t('output'), value: row => row.completion_tokens }, { key: 'total', label: t('total'), value: row => row.total_tokens }, { key: 'credit', label: t('credits'), value: row => Number(row.credited_cost) }, { key: 'cost', label: t('cost'), value: row => Number(row.raw_cost) }]));
 </script>
+
+{#snippet usageState(sourceCount: number, showError = true)}
+	{#if error && showError}
+		<Alert class="mt-4">{error}</Alert>
+	{:else if loading && sourceCount === 0}
+		<LoadingState variant="section" />
+	{:else if sourceCount > 0}
+		<p class="text-sm text-ink-2" role="status">{tableT('table.noMatches')}</p>
+	{:else if detail}
+		<EmptyState headline={t('noRecords')} class="py-4 [&_.motion-enter]:animate-none" />
+	{/if}
+{/snippet}
 
 <Modal {open} {onClose} ariaLabel={t('modalLabel')}>
 	<div class="flex max-h-[calc(100dvh-2rem)] w-[min(72rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-[var(--color-line)] bg-[var(--color-surface-raised)] shadow-[var(--shadow-restraint)]">
@@ -149,13 +177,11 @@
 				{/if}
 			</div>
 
-			{#if error}
-				<Alert class="mt-4">{error}</Alert>
-			{/if}
 
-			{#if loading}
-				<div class="mt-5"><LoadingSkeleton variant="table" rows={5} /></div>
-			{:else if detail}
+			{#if loading && detail && (detail.by_model.length || detail.records.length)}
+				<div class="mt-5"><LoadingState variant="inline" /></div>
+			{/if}
+			{#if detail}
 				<div class="mt-5 grid grid-cols-2 gap-2 md:grid-cols-4">
 					<div class="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-base)] p-3">
 						<p class="text-xs text-[var(--color-ink-3)]">{t('totalTokens')}</p>
@@ -184,19 +210,30 @@
 								<span class="ml-2 tabular-nums text-[var(--color-ink-2)]">{t('sourceSummary', { tokens: formatNumber(item.total_tokens), credits: formatDecimal(item.credited_cost, 2) })}</span>
 							</div>
 						{/each}
-						{#if detail.by_source.length === 0}<span class="text-sm text-[var(--color-ink-3)]">{t('noRecords')}</span>{/if}
+						{#if detail.by_source.length === 0}<EmptyState headline={t('noRecords')} class="py-4 [&_.motion-enter]:animate-none" />{/if}
 					</div>
 				</section>
+			{/if}
 
 				<section class="mt-6" aria-labelledby="usage-model-title">
 					<h3 id="usage-model-title" class="mb-2 text-sm font-semibold text-[var(--color-ink-1)]">{t('modelUsage')}</h3>
-					<div class="hidden md:block">
+					<ObservationTable model={observationView0} renderNoMatches={false}>
+{#snippet children(tableView)}
+<ResponsiveTable>
+						{#snippet cards()}
+							{#each tableView.rows as item (`${item.provider ?? ''}:${item.model_name}`)}
+								<CompactResourceCard><p class="font-medium">{item.model_name}</p><p class="text-xs text-ink-2">{item.provider ?? t('unknown')}</p><dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('totalTokens')}</dt><dd>{formatNumber(item.total_tokens)}</dd></div><div><dt>{t('credits')}</dt><dd>{formatDecimal(item.credited_cost, 2)}</dd></div></dl>{#snippet details()}<dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('inputOutput')}</dt><dd>{formatNumber(item.prompt_tokens)} / {formatNumber(item.completion_tokens)}</dd></div><div><dt>{t('requests')}</dt><dd>{formatNumber(item.request_count)}</dd></div><div><dt>{t('cost')}</dt><dd>${formatDecimal(item.raw_cost)}</dd></div></dl>{/snippet}</CompactResourceCard>
+							{:else}{@render usageState(detail?.by_model.length ?? 0, false)}{/each}
+						{/snippet}
 						<TableShell density="compact">
 							<table>
-								<thead><tr><th>{t('model')}</th><th>{t('input')}</th><th>{t('output')}</th><th>{t('total')}</th><th>{t('credits')}</th><th>{t('cost')}</th><th>{t('requests')}</th></tr></thead>
+								<thead><tr><TableColumnHeader view={tableView} columnKey="model" /><TableColumnHeader view={tableView} columnKey="input" /><TableColumnHeader view={tableView} columnKey="output" /><TableColumnHeader view={tableView} columnKey="total" /><TableColumnHeader view={tableView} columnKey="credit" /><TableColumnHeader view={tableView} columnKey="cost" /><TableColumnHeader view={tableView} columnKey="requests" /></tr></thead>
 								<tbody>
-									{#each detail.by_model as item (`${item.provider ?? ''}:${item.model_name}`)}
-										<tr>
+									{#if tableView.rows.length === 0 && (loading || detail)}
+										<TablePlaceholderRow colspan={7}>{@render usageState(detail?.by_model.length ?? 0, false)}</TablePlaceholderRow>
+									{/if}
+									{#each tableView.rows as item (`${item.provider ?? ''}:${item.model_name}`)}
+										<tr in:rowEnter out:rowExit use:rowChanged={item}>
 											<td><div class="font-medium text-[var(--color-ink-1)]">{item.model_name}</div><div class="text-xs text-[var(--color-ink-3)]">{item.provider ?? t('unknown')}</div></td>
 											<td class="tabular-nums">{formatNumber(item.prompt_tokens)}</td>
 											<td class="tabular-nums">{formatNumber(item.completion_tokens)}</td>
@@ -206,39 +243,34 @@
 											<td class="tabular-nums">{formatNumber(item.request_count)}</td>
 										</tr>
 									{/each}
-									{#if detail.by_model.length === 0}<tr><td colspan="7" class="text-center text-[var(--color-ink-3)]">{t('noRecords')}</td></tr>{/if}
 								</tbody>
 							</table>
 						</TableShell>
-					</div>
-					<div class="grid gap-2 md:hidden">
-						{#each detail.by_model as item (`mobile:${item.provider ?? ''}:${item.model_name}`)}
-							<article class="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-base)] p-3">
-								<div class="flex items-start justify-between gap-3">
-									<div class="min-w-0"><h4 class="truncate text-sm font-medium text-[var(--color-ink-1)]">{item.model_name}</h4><p class="text-xs text-[var(--color-ink-3)]">{item.provider ?? t('unknown')}</p></div>
-									<span class="shrink-0 text-sm font-semibold tabular-nums text-[var(--color-ink-1)]">{t('tokenCount', { tokens: formatNumber(item.total_tokens) })}</span>
-								</div>
-								<dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-									<div><dt class="text-[var(--color-ink-3)]">{t('inputOutput')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">{formatNumber(item.prompt_tokens)} / {formatNumber(item.completion_tokens)}</dd></div>
-									<div><dt class="text-[var(--color-ink-3)]">{t('requests')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">{formatNumber(item.request_count)}</dd></div>
-									<div><dt class="text-[var(--color-ink-3)]">{t('credits')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">{formatDecimal(item.credited_cost, 2)}</dd></div>
-									<div><dt class="text-[var(--color-ink-3)]">{t('cost')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">${formatDecimal(item.raw_cost)}</dd></div>
-								</dl>
-							</article>
-						{/each}
-						{#if detail.by_model.length === 0}<p class="text-sm text-[var(--color-ink-3)]">{t('noRecords')}</p>{/if}
-					</div>
+					</ResponsiveTable>
+{/snippet}
+</ObservationTable>
 				</section>
 
 				<section class="mt-6" aria-labelledby="usage-ledger-title">
 					<h3 id="usage-ledger-title" class="mb-2 text-sm font-semibold text-[var(--color-ink-1)]">{t('ledger')}</h3>
-					<div class="hidden md:block">
+					<ObservationTable model={observationView1} loaded renderNoMatches={false}>
+{#snippet children(tableView)}
+<ResponsiveTable>
+						{#snippet cards()}
+							{#if error || tableView.rows.length === 0}{@render usageState(detail?.records.length ?? 0)}{/if}
+							{#each tableView.rows as record (record.id)}
+								<CompactResourceCard><div class="flex flex-wrap items-start justify-between gap-2"><p class="font-medium">{record.model_name}</p><Pill tone="neutral" size="xs">{sourceLabel(record.source)}</Pill></div><p>{formatDate(record.created_at)}</p><dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('totalTokens')}</dt><dd>{formatNumber(record.total_tokens)}</dd></div><div><dt>{t('credits')}</dt><dd>{formatDecimal(record.credited_cost, 2)}</dd></div></dl>{#snippet details()}<p>{record.provider ?? t('unknown')}{record.api_key_id ? t('apiKeySuffix', { id: String(record.api_key_id) }) : ''}</p><dl class="grid grid-cols-2 gap-2 tabular-nums"><div><dt>{t('inputOutput')}</dt><dd>{formatNumber(record.prompt_tokens)} / {formatNumber(record.completion_tokens)}</dd></div><div><dt>{t('cost')}</dt><dd>${formatDecimal(record.raw_cost)}</dd></div></dl>{/snippet}</CompactResourceCard>
+							{/each}
+						{/snippet}
 						<TableShell density="compact">
 							<table>
-								<thead><tr><th>{t('time')}</th><th>{t('source')}</th><th>{t('model')}</th><th>{t('input')}</th><th>{t('output')}</th><th>{t('total')}</th><th>{t('credits')}</th><th>{t('cost')}</th></tr></thead>
+								<thead><tr><TableColumnHeader view={tableView} columnKey="time" /><TableColumnHeader view={tableView} columnKey="source" /><TableColumnHeader view={tableView} columnKey="model" /><TableColumnHeader view={tableView} columnKey="input" /><TableColumnHeader view={tableView} columnKey="output" /><TableColumnHeader view={tableView} columnKey="total" /><TableColumnHeader view={tableView} columnKey="credit" /><TableColumnHeader view={tableView} columnKey="cost" /></tr></thead>
 								<tbody>
-									{#each detail.records as record (record.id)}
-										<tr>
+									{#if error || (tableView.rows.length === 0 && (loading || detail))}
+										<TablePlaceholderRow colspan={8}>{@render usageState(detail?.records.length ?? 0)}</TablePlaceholderRow>
+									{/if}
+									{#each tableView.rows as record (record.id)}
+										<tr in:rowEnter out:rowExit use:rowChanged={record}>
 											<td class="whitespace-nowrap">{formatDate(record.created_at)}</td>
 											<td><Pill tone="neutral" size="xs">{sourceLabel(record.source)}</Pill></td>
 											<td><div class="font-medium text-[var(--color-ink-1)]">{record.model_name}</div><div class="text-xs text-[var(--color-ink-3)]">{record.provider ?? t('unknown')}{record.api_key_id ? t('apiKeySuffix', { id: String(record.api_key_id) }) : ''}</div></td>
@@ -249,34 +281,16 @@
 											<td class="tabular-nums">${formatDecimal(record.raw_cost)}</td>
 										</tr>
 									{/each}
-									{#if detail.records.length === 0}<tr><td colspan="8" class="text-center text-[var(--color-ink-3)]">{t('noRecords')}</td></tr>{/if}
 								</tbody>
 							</table>
 						</TableShell>
-					</div>
-					<div class="grid gap-2 md:hidden">
-						{#each detail.records as record (record.id)}
-							<article class="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-base)] p-3">
-								<div class="flex items-start justify-between gap-3">
-									<div class="min-w-0"><h4 class="truncate text-sm font-medium text-[var(--color-ink-1)]">{record.model_name}</h4><p class="truncate text-xs text-[var(--color-ink-3)]">{record.provider ?? t('unknown')}{record.api_key_id ? t('apiKeySuffix', { id: String(record.api_key_id) }) : ''}</p></div>
-									<Pill tone="neutral" size="xs">{sourceLabel(record.source)}</Pill>
-								</div>
-								<p class="mt-2 text-xs text-[var(--color-ink-3)]">{formatDate(record.created_at)}</p>
-								<dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-									<div><dt class="text-[var(--color-ink-3)]">{t('inputOutput')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">{formatNumber(record.prompt_tokens)} / {formatNumber(record.completion_tokens)}</dd></div>
-									<div><dt class="text-[var(--color-ink-3)]">{t('totalTokens')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">{formatNumber(record.total_tokens)}</dd></div>
-									<div><dt class="text-[var(--color-ink-3)]">{t('credits')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">{formatDecimal(record.credited_cost, 2)}</dd></div>
-									<div><dt class="text-[var(--color-ink-3)]">{t('cost')}</dt><dd class="mt-0.5 tabular-nums text-[var(--color-ink-2)]">${formatDecimal(record.raw_cost)}</dd></div>
-								</dl>
-							</article>
-						{/each}
-						{#if detail.records.length === 0}<p class="text-sm text-[var(--color-ink-3)]">{t('noRecords')}</p>{/if}
-					</div>
-					{#if detail.next_before_id}
-						<div class="mt-3 flex justify-center"><Button variant="secondary" size="sm" disabled={loadingMore} onclick={() => void load(false)}>{loadingMore ? t('loadingMore') : t('moreRecords')}</Button></div>
+					</ResponsiveTable>
+{/snippet}
+</ObservationTable>
+					{#if detail?.next_before_id}
+						<div class="mt-3 flex justify-center"><Button variant="secondary" size="sm" disabled={loadingMore} ariaBusy={loadingMore} onclick={() => void load(false)}>{#if loadingMore}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{loadingMore ? t('loadingMore') : t('moreRecords')}</Button></div>
 					{/if}
 				</section>
-			{/if}
 		</div>
 	</div>
 </Modal>

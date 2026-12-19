@@ -1,33 +1,97 @@
 <script lang="ts">
+ import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
+ import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/object-storage';
+	import { t as commonT } from '$lib/i18n/ns/common';
+	import { untrack } from 'svelte';
 	import { useObjectBrowser } from '$lib/stores/objectBrowser.svelte';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import FileIcon from '$lib/components/ui/FileIcon.svelte';
 	import { formatObjectSize, formatDate, shortContentType } from '$lib/utils/format';
 	import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
+	import { createArrivals } from './arrivals';
+ import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+ import ObjectFileCard from './ObjectFileCard.svelte';
+ import ObjectFolderCard from './ObjectFolderCard.svelte';
+
+	// Rows fade in only the first time their name renders in this container (initial load, a newly
+	// opened folder, an upload). Manual refresh, polling and filter typing remount rows that were
+	// already shown — including rows of previously visited prefixes and re-expanded folders — without
+	// replaying the entrance. Pass a parent-owned tracker so it also survives view switches that
+	// unmount this table.
+	import type { Snippet } from 'svelte';
+	let { placeholder, arrivals = createArrivals() }: { placeholder?: Snippet; arrivals?: ReturnType<typeof createArrivals> } = $props();
 
 	const s = useObjectBrowser();
+	const downloadPendingLabel = $derived(`${t('views.treeTable.download')}: ${commonT('state.processing')}`);
 	let tableRef = $state<HTMLTableElement | null>(null);
+
+	let arrivalContainer = untrack(() => s.containerName);
+	$effect.pre(() => {
+		const name = s.containerName;
+		if (name === arrivalContainer) return;
+		arrivalContainer = name;
+		arrivals.reset();
+	});
+
+	// Retain a settled directory only while refreshing that exact listing.
+	let completedListing = $state<string | null>(null);
+	let completedObjects = $state.raw<typeof s.objects | null>(null);
+	let pendingListing = '';
+	let listingWasLoading = true;
+	$effect.pre(() => {
+		const owner = JSON.stringify([s.containerName, s.prefix]);
+		if (s.loading) pendingListing = owner;
+		else if (listingWasLoading) {
+			completedListing = pendingListing || owner;
+			completedObjects = s.objects;
+		}
+		listingWasLoading = s.loading;
+	});
+	const retainedListing = $derived(completedObjects === s.objects && completedListing === JSON.stringify([s.containerName, s.prefix]));
 </script>
 
-{#if s.loading}
-	<LoadingSkeleton variant="table" rows={5} />
-{:else if s.treeRows.length === 0}
-	<div class="text-ink-2 text-sm py-8 text-center">
-		<svg class="w-12 h-12 mx-auto text-ink-2 mb-3" viewBox="0 0 20 20" fill="currentColor">
-			<path d="M2 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
-		</svg>
-		{#if s.filterText.trim()}
-			<p>{t('views.treeTable.noResults')}</p>
-			<p class="text-ink-2 text-xs mt-1">{t('views.treeTable.searchHint')}</p>
-		{:else}
-			<p>{t('views.treeTable.noObjects')}</p>
-			<p class="text-ink-2 text-xs mt-1">{t('views.treeTable.emptyHint')}</p>
-		{/if}
-	</div>
-{:else}
-	<div class="overflow-x-auto">
-		<table class="w-full text-sm table-fixed" bind:this={tableRef}>
+{#snippet tableState()}
+	{#if s.loading && !retainedListing}
+		<LoadingState variant="surface" />
+	{:else if placeholder}
+		{@render placeholder()}
+	{:else}
+		<div class="text-ink-2 text-sm py-8 text-center">
+			<svg class="w-12 h-12 mx-auto text-ink-2 mb-3" viewBox="0 0 20 20" fill="currentColor">
+				<path d="M2 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
+			</svg>
+			{#if s.filterText.length > 0}
+				<p>{t('views.treeTable.noResults')}</p>
+				<p class="text-ink-2 text-xs mt-1">{t('views.treeTable.searchHint')}</p>
+			{:else}
+				<p>{t('views.treeTable.noObjects')}</p>
+				<p class="text-ink-2 text-xs mt-1">{t('views.treeTable.emptyHint')}</p>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#if s.loading && retainedListing}<LoadingState variant="inline" />{/if}
+ <ResponsiveTable>
+  {#snippet cards()}
+   {#if (s.loading && !retainedListing) || !!placeholder || s.treeRows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+   {#if (!s.loading || retainedListing) && !placeholder}
+   <div class="responsive-card-toolbar flex flex-wrap items-center gap-2 text-xs">
+    <SelectionCheckbox checked={s.visibleSelectedCount > 0 && s.visibleSelectedCount === s.visibleObjectCount} indeterminate={s.visibleSelectedCount > 0 && s.visibleSelectedCount < s.visibleObjectCount} disabled={s.bulkDeleting || s.bulkMoving} ariaLabel={t('views.treeTable.selectAllVisible')} onclick={s.toggleSelectAll} />
+   </div>
+   {#each s.treeRows as row (row.obj.name)}
+    <div class="min-w-0 space-y-1">
+     {#if row.isDir}
+      {#if !row.fullPath && (s.filterText.length === 0 || s.searchScope === 'expanded')}<button onclick={() => s.toggleExpand(row.obj.name)} aria-busy={row.isLoading} class="min-h-11 px-2 text-xs text-ink-2">{#if row.isLoading}<LoadingState variant="control" label={commonT('state.loading')} />{:else}{row.isExpanded ? t('views.treeTable.collapse') : t('views.treeTable.expand')}{/if} · {s.baseName(row.obj.name)}</button>{/if}
+      <ObjectFolderCard obj={row.obj} fullPath={row.fullPath || row.depth > 0} selectable={!row.contextOnly} />
+     {:else}<ObjectFileCard obj={row.obj} fullPath={row.fullPath || row.depth > 0} compact />{/if}
+    </div>
+   {/each}
+   {/if}
+  {/snippet}
+	<div class="min-w-0 max-w-full overflow-x-auto" role="region" tabindex="0" aria-label={t('browser.files')}>
+		<table class="w-full min-w-[72rem] text-sm table-fixed" bind:this={tableRef}>
 			<colgroup>
 				<col style="width: 2.5rem" />
 				<col style="width: {s.colWidths.name}%" />
@@ -47,33 +111,40 @@
 							onclick={s.toggleSelectAll}
 						/>
 					</th>
-					<th class="text-left py-3 px-4 font-medium relative">
-						<button onclick={() => s.toggleSort('name')} class="hover:text-ink-2 transition-colors">{t('views.treeTable.nameSort', { icon: s.sortIcon('name') })}</button>
+					<th class="text-left py-3 px-4 font-medium relative" aria-sort={s.view.direction('name')}>
+						<TableColumnControl view={s.view} columnKey="name" />
 						<button type="button" aria-label={t('views.treeTable.resizeName')} class="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60" onmousedown={(e) => s.onResizeStart(e, 'name', tableRef)}></button>
 					</th>
-					<th class="text-left py-3 px-4 font-medium relative">
-						<button onclick={() => s.toggleSort('bytes')} class="hover:text-ink-2 transition-colors">{t('views.treeTable.sizeSort', { icon: s.sortIcon('bytes') })}</button>
+					<th class="text-left py-3 px-4 font-medium relative" aria-sort={s.view.direction('bytes')}>
+						<TableColumnControl view={s.view} columnKey="bytes" />
 						<button type="button" aria-label={t('views.treeTable.resizeSize')} class="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60" onmousedown={(e) => s.onResizeStart(e, 'bytes', tableRef)}></button>
 					</th>
-					<th class="text-left py-3 px-4 font-medium relative">
-						{t('views.treeTable.type')}
+					<th class="text-left py-3 px-4 font-medium relative" aria-sort={s.view.direction('type')}>
+						<TableColumnControl view={s.view} columnKey="type" />
 						<button type="button" aria-label={t('views.treeTable.resizeType')} class="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60" onmousedown={(e) => s.onResizeStart(e, 'type', tableRef)}></button>
 					</th>
-					<th class="text-left py-3 px-4 font-medium relative">
-						<button onclick={() => s.toggleSort('last_modified')} class="hover:text-ink-2 transition-colors">{t('views.treeTable.modifiedSort', { icon: s.sortIcon('last_modified') })}</button>
+					<th class="text-left py-3 px-4 font-medium relative" aria-sort={s.view.direction('last_modified')}>
+						<TableColumnControl view={s.view} columnKey="last_modified" />
 						<button type="button" aria-label={t('views.treeTable.resizeModified')} class="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60" onmousedown={(e) => s.onResizeStart(e, 'modified', tableRef)}></button>
 					</th>
 					<th class="text-right py-3 px-4 font-medium">{t('views.treeTable.actions')}</th>
 				</tr>
 			</thead>
 			<tbody>
+				{#if (s.loading && !retainedListing) || !!placeholder || s.treeRows.length === 0}
+					<TablePlaceholderRow colspan={6}>{@render tableState()}</TablePlaceholderRow>
+				{:else}
 				{#each s.treeRows as row (row.obj.name)}
 					{@const obj = row.obj}
 					{@const isDir = row.isDir}
 					{@const rowLabel = row.fullPath ? obj.name : (s.baseName(obj.name) || obj.name)}
+					{@const downloadPreparing = s.downloading === obj.name}
+					{@const order = arrivals.next(obj.name)}
 					<tr
 						class="resource-selection-surface group border-b border-line/50 hover:bg-surface-sunken/30 transition-colors cursor-pointer"
-						data-selected={s.selected.has(obj.name)}
+						class:motion-fade={order !== null}
+						style:--motion-index={order}
+						data-selected={!row.contextOnly && s.selected.has(obj.name)}
 						onclick={(e) => {
 							const target = e.target as HTMLElement;
 							if (target.closest('button, input, a, label')) return;
@@ -83,24 +154,23 @@
 					>
 						<td class="py-3 px-4">
 							<SelectionCheckbox
-								checked={s.selected.has(obj.name)}
-								disabled={s.bulkDeleting || s.bulkMoving}
+								checked={!row.contextOnly && s.selected.has(obj.name)}
+								disabled={row.contextOnly || s.bulkDeleting || s.bulkMoving}
 								ariaLabel={t('views.treeTable.select', { name: rowLabel })}
 								onclick={() => s.toggleSelect(obj.name)}
 							/>
 						</td>
 						<td class="py-3 px-4">
 							<div class="flex items-center gap-2.5" style="padding-left: {row.depth * 16}px">
-								{#if isDir && !row.fullPath && (!s.filterText.trim() || s.searchScope === 'expanded')}
+								{#if isDir && !row.fullPath && (s.filterText.length === 0 || s.searchScope === 'expanded')}
 									<button
 										onclick={(e) => { e.stopPropagation(); s.toggleExpand(obj.name); }}
-										title={row.isExpanded ? t('views.treeTable.collapse') : t('views.treeTable.expand')}
+										title={row.isLoading ? `${t('views.treeTable.folder')} ${rowLabel}: ${commonT('state.loading')}` : row.isExpanded ? t('views.treeTable.collapse') : t('views.treeTable.expand')}
+										aria-busy={row.isLoading}
 										class="w-4 h-4 shrink-0 flex items-center justify-center text-ink-2 hover:text-ink-1 transition-colors"
 									>
 										{#if row.isLoading}
-											<svg class="w-3 h-3 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-												<path d="M12 2a10 10 0 0110 10" stroke-linecap="round"/>
-											</svg>
+											<LoadingState variant="control" label="" />
 										{:else}
 											<svg class="w-3 h-3 transition-transform {row.isExpanded ? 'rotate-90' : ''}" viewBox="0 0 20 20" fill="currentColor">
 												<path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/>
@@ -126,15 +196,26 @@
 						</td>
 						<td class="py-3 px-4 text-ink-2 text-xs whitespace-nowrap">{isDir ? t('views.treeTable.unavailable') : formatDate(obj.last_modified)}</td>
 						<td class="py-3 px-4 text-right">
-							<div class="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+							<div class="flex items-center justify-end gap-0.5 transition-opacity {downloadPreparing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}">
 								{#if !isDir && s.isPreviewable(obj.content_type)}
 									<button onclick={() => s.openPreview(obj)} title={t('views.treeTable.preview')} class="p-1.5 text-ink-2 hover:text-ink-0 hover:bg-surface-selected rounded transition-colors">
 										<svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/></svg>
 									</button>
 								{/if}
 								{#if !isDir}
-									<button onclick={() => s.downloadObject(obj.name)} title={t('views.treeTable.download')} class="p-1.5 text-ink-2 hover:text-ink-0 hover:bg-surface-selected rounded transition-colors">
-										<svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
+									<button
+										onclick={() => s.downloadObject(obj.name)}
+										disabled={downloadPreparing}
+										aria-busy={downloadPreparing}
+										aria-label={downloadPreparing ? downloadPendingLabel : t('views.treeTable.download')}
+										title={downloadPreparing ? downloadPendingLabel : t('views.treeTable.download')}
+										class="p-1.5 text-ink-2 hover:text-ink-0 hover:bg-surface-selected rounded transition-colors disabled:cursor-default"
+									>
+										{#if downloadPreparing}
+											<LoadingState variant="control" label="" />
+										{:else}
+											<svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
+										{/if}
 									</button>
 								{/if}
 								<button onclick={() => s.openRename(obj.name)} title={t('views.treeTable.rename')} class="p-1.5 text-ink-2 hover:text-ink-0 hover:bg-surface-selected rounded transition-colors">
@@ -150,7 +231,8 @@
 						</td>
 					</tr>
 				{/each}
+				{/if}
 			</tbody>
 		</table>
 	</div>
-{/if}
+ </ResponsiveTable>

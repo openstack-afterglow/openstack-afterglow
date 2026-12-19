@@ -3,10 +3,10 @@
 	import { t } from '$lib/i18n/ns/topology';
 	// 캔버스형 토폴로지 뷰. 순수 모듈(topologyGraph/topologyLayout)에 파생을 맡기고 이 컴포넌트는
 	// 상호작용(팬/줌/드래그/검색/선택)과 DOM 배선만 담당한다. 콜백 계약은 GlobalTopology 와 동일하며 onSelectNetwork 만 추가된다.
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, tick } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { REDUCED_MOTION_QUERY } from '$lib/design/tokens';
+	import { MOTION_DURATION_MS, REDUCED_MOTION_QUERY } from '$lib/design/tokens';
 	import type { TopologyData, TopologyLoadBalancer, TopologyTraffic } from '$lib/types/topology';
 	import { prefersReducedMotion } from '$lib/utils/motion';
 	import { fmtRate, fmtRateShort, KIND_LABEL, NET_KIND_LABEL, clamp } from './canvasHelpers';
@@ -14,7 +14,11 @@
 	import CanvasHud, { type HudBadgeItem, type HudLabelItem } from './CanvasHud.svelte';
 	import CanvasNodeCard from './CanvasNodeCard.svelte';
 	import CanvasToolbar from './CanvasToolbar.svelte';
+	import CanvasOwnershipOverview from './CanvasOwnershipOverview.svelte';
+	import CanvasLegend from './CanvasLegend.svelte';
 	import CanvasZoneLayer, { type ZoneRenderItem } from './CanvasZoneLayer.svelte';
+	import CanvasDomainLayer from './CanvasDomainLayer.svelte';
+	import { domainGroupLabel } from '../domainGroups';
 	import { clearManualPositions, layoutStorageKey, loadManualPositions, saveManualPositions, type LayoutScope } from './layoutStorage';
 	import {
 		assignTenantColors,
@@ -24,7 +28,6 @@
 		edgeRate,
 		edgeStyle,
 		allocateFlowDots,
-		FLOW_MIN_BPS,
 		flowStreams,
 		isUplinkTrunk,
 		matchesQuery,
@@ -32,9 +35,10 @@
 		switchId,
 		trunkNetIds,
 	} from './topologyGraph';
-	import { FIT_K_MAX, K_MAX, K_MIN, applyManualPositions, autoLayout, center, computeGeometry, contentBounds, cubic, nodeBounds, resolveManualOverlap, sideFor, zoomAt as zoomAtPure } from './topologyLayout';
-	import type { CanvasEdge, CanvasNet, EdgeStyle, ManualPositions, Pt, Rect, ViewState } from './types';
-	import { createViewport } from './viewport.svelte';
+	import { FIT_K_MAX, K_MAX, K_MIN, applyManualPositions, autoLayout, center, computeGeometry, contentBounds, orthogonal, fitTransform, nodeBounds, packDomainGroups, resolveManualOverlap, sideFor, slotAnchor, zoomAt as zoomAtPure } from './topologyLayout';
+	import type { CanvasEdge, CanvasNet, EdgeStyle, ManualPositions, Pt, Rect, Side, ViewState } from './types';
+	import { createViewport, easeEmphasized, interpolateView } from './viewport.svelte';
+	import { createFirstArrival, enterStep } from '../firstArrival.svelte';
 	import { canLink, linkRequest, type TopologyLinkRequest } from './link-types';
 	import { canStartLink, linkTargets, resolveLink, type LinkRequest } from './topologyLink';
 	import type { CreateKind } from './CanvasToolbar.svelte';
@@ -44,6 +48,7 @@
 		traffic?: TopologyTraffic | null;
 		projectId?: string | null;
 		showAll?: boolean;
+		arrivalScope?: string;
 		/** 부모가 전달하면 controlled(GlobalTopology 와 동일). 네트워크 id 를 주면 해당 스위치를 강조한다. */
 		selectedId?: string | null;
 		/** 관리자 화면: 존 라벨에 VLAN/VXLAN·MTU pill 표시 */
@@ -74,6 +79,7 @@
 		traffic = null,
 		projectId = null,
 		showAll = false,
+		arrivalScope = projectId ?? '',
 		selectedId: selectedIdProp = undefined,
 		adminView = false,
 		editable = false,
@@ -98,7 +104,7 @@
 
 	// ───────── 그래프·자동 배치(구조 변경에만 반응, traffic 은 읽지 않는다)
 	const built = $derived.by(() => {
-		const graph = buildGraph(data, { projectId, showAll });
+		const graph = buildGraph(data, { projectId, showAll, adminView });
 		const layout = autoLayout(graph);
 		assignTenantColors(graph, [...layout.order.lower, ...layout.order.solo]);
 		return { graph, layout };
@@ -106,6 +112,54 @@
 	const graph = $derived(built.graph);
 	const layout = $derived(built.layout);
 	const storageKey = $derived(layoutStorageKey(storageScope, projectId));
+
+	let query = $state('');
+	let ownershipOverview = $state(false);
+	let legendOpen = $state(false);
+	$effect(() => {
+		void storageScope; void arrivalScope; void projectId;
+		ownershipOverview = adminView && showAll;
+	});
+	async function leaveOverview(): Promise<boolean> {
+		const scope = storageKey;
+		ownershipOverview = false;
+		await tick();
+		if (scope !== storageKey || ownershipOverview) return false;
+		const { w, h } = measure();
+		vw = w;
+		vh = h;
+		if (needsInitialFit && w > 0 && h > 0) {
+			needsInitialFit = false;
+			fitAll(false);
+		}
+		return true;
+	}
+	function withVisibleGraph(action: () => void) {
+		if (!ownershipOverview) { action(); return; }
+		void leaveOverview().then((ready) => { if (ready) action(); });
+	}
+	async function openResource(id: string) {
+		if (!await leaveOverview() || !graph.nodes.has(id)) return;
+		if (selectedId !== id) select(id);
+		focusNode(id, 0.65, 1.2);
+		viewportEl?.focus({ preventScroll: true });
+	}
+	// ───────── 진입 모션: 스코프(저장 범위·프로젝트·전체 보기)별 첫 그래프 도착에만. 자동 갱신·드래그·검색·카메라 이동은 다시 켜지 않는다.
+	const arrival = createFirstArrival({
+		scope: () => `${storageScope}|${arrivalScope}`,
+		data: () => data,
+		filter: () => `${projectId ?? ''}|${showAll}|${query}`,
+		ready: () => graph.nodes.size > 0,
+	});
+	/** 진입 cascade 단계: 자동 배치의 위→아래 줄 순서(상한 MOTION_STAGGER_LIMIT). 진입 창 밖에서는 만들지 않는다. */
+	const enterBands = $derived.by(() => {
+		if (!arrival.active) return null;
+		const rows = [...new Set([...layout.pos.values()].map((r) => Math.round(r.y)))].sort((a, b) => a - b);
+		const rank = new Map(rows.map((y, i) => [y, enterStep(i)]));
+		const bands = new Map<string, number>();
+		for (const [id, r] of layout.pos) bands.set(id, rank.get(Math.round(r.y)) ?? 0);
+		return bands;
+	});
 
 	/** 현재 노드 위치(수동 배치 반영). 드래그는 항목 단위로 갱신해 해당 카드만 다시 그린다. */
 	const pos = new SvelteMap<string, Rect>();
@@ -148,6 +202,7 @@
 			lastStorageKey = key;
 			autoPos = new Map([...fresh.pos].map(([id, r]) => [id, { x: r.x, y: r.y }]));
 			const pruned = applyManualPositions(fresh, source);
+			packDomainGroups(graph, fresh, false);
 			manual = pruned;
 			persistManual(key, pruned);
 			slotOrderCache = undefined;
@@ -182,8 +237,6 @@
 	const worldTransform = $derived(`translate(${vp.panX}px, ${vp.panY}px) scale(${vp.k})`);
 	const gridSize = $derived(`${120 * vp.k}px ${120 * vp.k}px, ${120 * vp.k}px ${120 * vp.k}px, ${24 * vp.k}px ${24 * vp.k}px, ${24 * vp.k}px ${24 * vp.k}px`);
 	const gridPosition = $derived(`${vp.panX}px ${vp.panY}px`);
-	const svgW = $derived(Math.max(layout.bands.RIGHT_X + 800, 1600));
-	const svgH = $derived(Math.max(layout.bands.BOTTOM_Y + 1200, 1600));
 
 	function measure(): { w: number; h: number } {
 		return { w: viewportEl?.clientWidth ?? 0, h: viewportEl?.clientHeight ?? 0 };
@@ -194,19 +247,28 @@
 	let hoveredId = $state<string | null>(null);
 	let hoveredNicKey = $state<string | null>(null);
 	let hoveredEdgeKey = $state<string | null>(null);
-	let query = $state('');
 	let matchIdx = -1;
 	let liveText = $state('');
 	let liveTimer: ReturnType<typeof setTimeout> | null = null;
 	let link = $state<{ sourceId: string; pt: Pt; targets: Set<string>; hoverId: string | null } | null>(null);
+	function connectionSide(id: string, peerId: string, rect: Rect, peer: Rect): Side {
+		const node = graph.nodes.get(id), other = graph.nodes.get(peerId);
+		if (node?.kind === 'switch') {
+			return other?.kind === 'router' && graph.netById.get(node.netId)?.tier !== 'provider' ? 'TOP' : 'BOTTOM';
+		}
+		const a = center(rect), b = center(peer);
+		return sideFor(b.x - a.x, b.y - a.y);
+	}
 	const linkPath = $derived.by(() => {
 		if (!link) return null;
 		const p = pos.get(link.sourceId);
 		if (!p) return null;
-		const a = { x: p.x + p.w, y: p.y + p.h / 2 };
+		const sa: Side = graph.nodes.get(link.sourceId)?.kind === 'switch' ? 'BOTTOM' : 'RIGHT';
+		const a = slotAnchor(p, sa, 0, 1);
 		const tp = link.hoverId ? pos.get(link.hoverId) : null;
-		const b = tp ? center(tp) : link.pt;
-		return { d: cubic(a, 'RIGHT', b, sideFor(a.x - b.x, a.y - b.y)).d, snapped: Boolean(tp) };
+		const sb = tp && link.hoverId ? connectionSide(link.hoverId, link.sourceId, tp, p) : sideFor(a.x - link.pt.x, a.y - link.pt.y);
+		const b = tp ? slotAnchor(tp, sb, 0, 1) : link.pt;
+		return { ...orthogonal(a, sa, b, sb), snapped: Boolean(tp) };
 	});
 	const pendingPath = $derived.by(() => {
 		if (!pendingLink) return null;
@@ -217,10 +279,8 @@
 		const pa = pos.get(aId),
 			pb = pos.get(bId);
 		if (!pa || !pb) return null;
-		const ca = center(pa),
-			cb = center(pb);
-		const sa = sideFor(cb.x - ca.x, cb.y - ca.y);
-		return cubic(ca, sa, cb, sideFor(ca.x - cb.x, ca.y - cb.y)).d;
+		const sa = connectionSide(aId, bId, pa, pb), sb = connectionSide(bId, aId, pb, pa);
+		return orthogonal(slotAnchor(pa, sa, 0, 1), sa, slotAnchor(pb, sb, 0, 1), sb);
 	});
 	const linkFrom = $derived(link?.sourceId ?? null);
 	const linkTargetIds = $derived(link ? link.targets : new Set<string>());
@@ -280,7 +340,7 @@
 		if (node.kind === 'vm') onSelectInstance?.(node.id);
 		else if (node.kind === 'router') onSelectRouter?.(node.id);
 		else if (node.kind === 'lb') onSelectLoadBalancer?.(node.raw);
-		else if (node.kind === 'switch') onSelectNetwork?.(node.netId);
+		else if (node.kind === 'switch' || node.kind === 'internet') onSelectNetwork?.(node.netId);
 	}
 
 	function selectNetwork(netId: string) {
@@ -297,7 +357,7 @@
 		if (node.kind === 'vm') onSelectInstance?.(node.id);
 		else if (node.kind === 'router') onSelectRouter?.(node.id);
 		else if (node.kind === 'lb') onSelectLoadBalancer?.(node.raw);
-		else if (node.kind === 'switch') onSelectNetwork?.(node.netId);
+		else if (node.kind === 'switch' || node.kind === 'internet') onSelectNetwork?.(node.netId);
 	}
 	function fireIntent(id: string) {
 		const node = graph.nodes.get(id);
@@ -331,6 +391,9 @@
 		slotOrderCache = res.slotOrder;
 		return res;
 	});
+	const canvasBounds = $derived(contentBounds(geometry.zones, pos, geometry.domains));
+	const svgW = $derived(Math.max(canvasBounds.x + canvasBounds.w + 800, 1600));
+	const svgH = $derived(Math.max(canvasBounds.y + canvasBounds.h + 1200, 1600));
 	const baseStyles = $derived.by(() => {
 		const m = new Map<string, EdgeStyle>();
 		for (const e of allEdges) m.set(e.key, edgeStyle(e, traffic, graph));
@@ -346,6 +409,7 @@
 		const out: EdgeRenderItem[] = [];
 		const q = match;
 		const active = activeId;
+		const bands = enterBands;
 		for (const e of allEdges) {
 			const g = geometry.geom.get(e.key);
 			const base = baseStyles.get(e.key);
@@ -353,10 +417,9 @@
 			let op = base.opacity, w = base.width;
 			const incident = Boolean(active) && (e.from === active || e.to === active);
 			const hovered = hoveredEdgeKey === e.key || (hoveredNicKey != null && e.nic?.key === hoveredNicKey);
-			if (active) op = incident ? Math.min(1, op * 1.4) : selectedId ? 0.12 : 0.2;
+			if (active) { op = incident ? Math.max(0.8, Math.min(1, op * 1.4)) : selectedId ? 0.12 : 0.2; if (incident) w = Math.max(w, 1.75); }
 			else if (q && !(q.nodes.has(e.from) || q.nodes.has(e.to))) op = 0.15;
 			if (hovered) { op = 1; w = base.width + 0.5; }
-			const toNode = graph.nodes.get(e.to);
 			const net = graph.netById.get(e.netId);
 			out.push({
 				key: e.key,
@@ -365,13 +428,16 @@
 				d: g.d,
 				color: colorOfNet(graph, e.netId),
 				opacity: op,
-				width: w,
+				// 실선 draw-in 동안은 non-scaling-stroke 를 끄므로(CanvasEdgeLayer) 월드 굵기로 넘겨 화면 굵기를 유지한다
+				width: bands && !base.dash ? w / vp.k : w,
 				dash: base.dash,
 				forced: e.kind === 'fip' && incident,
 				hitTitle: e.kind === 'trunk'
 					? t(isUplinkTrunk(e, graph) ? 'canvas.trunkUplink' : 'canvas.trunkConnected', { name: net?.name ?? '' })
 					: null,
-				port: toNode?.kind === 'switch' && (e.kind === 'cable' || e.kind === 'lbvip') ? g.b : null,
+				ports: [{ ...g.a, end: 'from' }, { ...g.b, end: 'to' }],
+				// 위쪽 끝 노드가 들어오는 단계에서 함께 그려진다
+				enter: bands ? Math.min(bands.get(e.from) ?? 0, bands.get(e.to) ?? 0) : null,
 			});
 		}
 		return out;
@@ -391,6 +457,7 @@
 				dim: Boolean(match) && !match!.nets.has(n.id),
 				match: Boolean(match) && match!.nets.has(n.id),
 				down: n.status !== 'ACTIVE',
+				enter: enterBands ? (enterBands.get(switchId(n.id)) ?? 0) : null,
 			})),
 	);
 
@@ -400,21 +467,25 @@
 		return t(r.provider_network_type === 'vlan' ? 'canvas.segmentVlan' : 'canvas.segmentVxlan', { id: r.provider_segmentation_id });
 	}
 
+	const networkInstanceCounts = $derived.by(() => {
+		const counts = new Map<string, number>();
+		for (const node of graph.nodes.values()) if (node.kind === 'vm') {
+			for (const netId of node.netIds) counts.set(netId, (counts.get(netId) ?? 0) + 1);
+		}
+		return counts;
+	});
 	const hudLabels = $derived.by((): HudLabelItem[] => {
 		const { panX, panY, k } = vp;
 		const out: HudLabelItem[] = [];
-		// 행(밴드)마다 따로 돌아야 한다 — 아래 prev 밀기는 "같은 줄에서 왼쪽 존과 겹치면 오른쪽으로" 규칙이라
-		// 여러 행을 flatten 한 배열로 돌리면 행 경계를 넘어 이어져 라벨이 자기 존 밖으로 밀린다.
+		// Anchors belong to their own zones. CanvasHud packs measured screen-space
+		// text against every card/header and HUD item, not the previous world zone.
 		for (const list of [layout.order.provider, ...layout.bands.rows.map((r) => r.netIds)]) {
-			let prev: Rect | null = null;
 			for (const nid of list) {
 				const z = geometry.zones.get(nid);
 				const n = graph.netById.get(nid);
 				if (!z || !n) continue;
-				let lx = z.x + 12;
-				if (prev && prev.x + prev.w > z.x) lx = prev.x + prev.w + 12;
-				const sx = lx * k + panX, sy = z.y * k + panY;
-				const avail = Math.max(56, (z.x + z.w) * k + panX - sx - 8);
+				const sx = (z.x + 12) * k + panX, sy = z.y * k + panY;
+				const avail = Math.max(160, z.w * k - 20);
 				const adminPills: string[] = [];
 				if (adminView) {
 					const seg = segmentLabel(n);
@@ -426,9 +497,9 @@
 				out.push({
 					netId: nid,
 					name: n.name,
-					cidrText: n.cidrs.length > 1 ? t('canvas.moreCidrs', { cidr: n.cidrs[0], count: n.cidrs.length - 1 }) : (n.cidrs[0] ?? ''),
+					cidrText: k < 0.5 ? t('summary.instances', { count: networkInstanceCounts.get(nid) ?? 0 }) : n.cidrs.length > 1 ? t('canvas.moreCidrs', { cidr: n.cidrs[0], count: n.cidrs.length - 1 }) : (n.cidrs[0] ?? ''),
+					summary: k < 0.5,
 					kindLabel: NET_KIND_LABEL[n.kind],
-					isInternet: n.kind === 'external',
 					isolated: n.isolated,
 					statusText: n.status !== 'ACTIVE' ? n.status : null,
 					adminPills,
@@ -436,14 +507,18 @@
 					sx,
 					sy,
 					avail,
-					size: avail >= 240 ? 'full' : avail >= 120 ? 'mid' : 'min',
 					active: activeNets.has(nid),
 					dim: dimBySearch || dimByActive,
 				});
-				prev = z;
 			}
 		}
 		return out;
+	});
+	const hudObstacles = $derived.by((): Rect[] => {
+		const { panX, panY, k } = vp;
+		const rects = [...pos.values()].map((r) => ({ x: r.x * k + panX, y: r.y * k + panY, w: r.w * k, h: r.h * k }));
+		for (const r of geometry.domains.values()) rects.push({ x: r.x * k + panX + 10, y: r.y * k + panY + 4, w: Math.max(1, r.w * k - 20), h: 24 });
+		return rects;
 	});
 
 	const hudBadges = $derived.by((): HudBadgeItem[] => {
@@ -458,10 +533,8 @@
 			// tenant 트렁크는 `trunkNetIds` 가 항상 `[e.netId]` 한 개이므로 여기서 전부 걸러지고,
 			// 살아남는 배지는 정의상 언제나 uplink 다(`CanvasHud` 가 캡션 분기를 두지 않는 이유).
 			// 실측(2026-09-13, Neutron 라우터 30개 전수): tenant 망을 2개 이상 무는 라우터는 0개.
-			//
-			// 별개의 기존 결함 — 배지는 라우터↔스위치 중점에 놓이는데 라우터 x 는 intNetIds 로만
-			// 정해지므로(topologyLayout `routerHome`) 그 중점이 남의 존 안에 떨어져 카드를 덮을 수
-			// 있다. 남기는 배지도 이 결함을 그대로 가진다. 이 게이트가 고치는 것이 아니다.
+			// The midpoint is only an anchor; CanvasHud moves the measured badge
+			// away from cards, network labels and other badges.
 			if (trunkNetIds(e, graph).length < 2) continue;
 			// 한 라우터가 provider 트렁크를 둘 이상 물면(게이트웨이 + shared interface)
 			// `trunkNetIds` 가 같아 **같은 합을 provider 마다 반복**한다. 하나만 남긴다.
@@ -487,7 +560,7 @@
 
 	const offscreen = $derived.by(() => {
 		if (vw <= 0 || vh <= 0) return false;
-		const b = contentBounds(geometry.zones, pos);
+		const b = contentBounds(geometry.zones, pos, geometry.domains);
 		const { panX, panY, k } = vp;
 		const x1 = b.x * k + panX, y1 = b.y * k + panY, x2 = x1 + b.w * k, y2 = y1 + b.h * k;
 		return x2 < 0 || y2 < 0 || x1 > vw || y1 > vh;
@@ -512,39 +585,71 @@
 	function frame() { raf = 0; flushPending(); }
 	function currentView(): ViewState { return pendingView ?? vp.view; }
 
-	// ───────── 뷰 조작
-	function fitAll() {
-		const { w, h } = measure();
+	// ───────── 카메라 전환(맞춤·확대/축소·초기화·검색 이동). emphasized 곡선의 rAF 보간이며,
+	// 사용자가 포인터·휠·키보드로 직접 화면을 움직이면 즉시 멈춘다. reduced-motion 이면 바로 도착한다.
+	let camera = 0;
+	/** 진행 중인 전환의 도착 뷰. 연속 확대는 중간 뷰가 아니라 여기서 이어 계산한다. */
+	let cameraTarget: ViewState | null = null;
+	function cancelCamera() {
+		if (camera) cafFn(camera);
+		camera = 0;
+		cameraTarget = null;
+	}
+	function moveCamera(target: ViewState, duration: number) {
+		cancelCamera();
+		const from = currentView();
 		pendingView = null;
-		vp.fitBounds(contentBounds(geometry.zones, pos), w, h, 40, FIT_K_MAX);
+		if (prefersReducedMotion() || (from.k === target.k && from.panX === target.panX && from.panY === target.panY)) {
+			vp.set(target);
+			return;
+		}
+		const { w, h } = measure();
+		// 진행률은 rAF 타임스탬프끼리만 잰다(첫 프레임이 0). performance.now() 와 섞으면 시계가 어긋날 수 있다.
+		let t0 = -1;
+		cameraTarget = target;
+		const step = (now: number) => {
+			if (t0 < 0) t0 = now;
+			const t = Math.min(1, (now - t0) / duration);
+			vp.set(interpolateView(from, target, easeEmphasized(t), w, h));
+			if (t < 1) camera = rafFn(step);
+			else { camera = 0; cameraTarget = null; }
+		};
+		camera = rafFn(step);
+	}
+
+	// ───────── 뷰 조작
+	function fitAll(animate = true) {
+		const { w, h } = measure();
+		const target = fitTransform(contentBounds(geometry.zones, pos, geometry.domains), w, h, 40, K_MIN, FIT_K_MAX);
+		if (animate) moveCamera(target, MOTION_DURATION_MS.data);
+		else { cancelCamera(); pendingView = null; vp.set(target); }
 	}
 	function fitZone(nid: string) {
 		const z = geometry.zones.get(nid);
 		if (!z) return;
 		const { w, h } = measure();
-		pendingView = null;
-		vp.fitBounds(z, w, h, 48, 1.4);
+		moveCamera(fitTransform(z, w, h, 48, K_MIN, 1.4), MOTION_DURATION_MS.data);
 	}
 	function zoomBy(f: number) {
 		const { w, h } = measure();
-		pendingView = zoomAtPure(currentView(), w / 2, h / 2, currentView().k * f);
-		schedule();
+		const base = cameraTarget ?? currentView();
+		moveCamera(zoomAtPure(base, w / 2, h / 2, base.k * f), MOTION_DURATION_MS.panel);
 	}
 	function focusNode(id: string, kMin = K_MIN, kMax = FIT_K_MAX) {
 		const b = nodeBounds(id, { pos, zoneMembers: layout.zoneMembers }, geometry.zones);
 		if (!b) return;
 		const { w, h } = measure();
-		pendingView = null;
-		vp.fitBounds(b, w, h, 48, kMax, kMin);
+		moveCamera(fitTransform(b, w, h, 48, kMin, kMax), MOTION_DURATION_MS.data);
 	}
 	function ensureVisible(id: string) {
 		const p = pos.get(id);
 		if (!p) return;
 		const { w, h } = measure();
 		if (w <= 0 || h <= 0) return;
-		const { panX, panY, k } = currentView();
+		const { panX, panY, k } = cameraTarget ?? currentView();
 		const sx1 = p.x * k + panX, sy1 = p.y * k + panY, sx2 = sx1 + p.w * k, sy2 = sy1 + p.h * k;
 		if (sx1 >= 0 && sy1 >= 0 && sx2 <= w && sy2 <= h) return;
+		cancelCamera();
 		pendingView = { k, panX: w / 2 - (p.x + p.w / 2) * k, panY: h / 2 - (p.y + p.h / 2) * k };
 		schedule();
 	}
@@ -562,6 +667,7 @@
 			pos.set(id, { ...pos.get(id)!, ...moved[id] });
 			announce(t('canvas.moved', { name: graph.nodes.get(id)?.name ?? t('canvas.node') }));
 		}
+		packDomainGroups(graph, { pos, zoneMembers: layout.zoneMembers }, false);
 		const auto = autoPos.get(id);
 		if (auto && auto.x === r.x && auto.y === r.y) {
 			// 자동 배치 좌표와 같으면 핀을 만들지 않는다(이미 있던 핀은 해제)
@@ -599,14 +705,22 @@
 		if (e.key === 'Escape') {
 			query = '';
 			matchIdx = -1;
+			if (ownershipOverview) {
+				e.preventDefault();
+				(e.target as HTMLInputElement | null)?.focus({ preventScroll: true });
+				return;
+			}
 			(e.target as HTMLInputElement | null)?.blur();
 			viewportEl?.focus({ preventScroll: true });
 		} else if (e.key === 'Enter' && matchList.length) {
 			e.preventDefault();
 			matchIdx = (matchIdx + 1) % matchList.length;
 			const id = matchList[matchIdx];
-			focusNode(id);
-			announce(`${matchIdx + 1}/${matchList.length} ${graph.nodes.get(id)?.name ?? id}`);
+			withVisibleGraph(() => {
+				if (!graph.nodes.has(id)) return;
+				focusNode(id);
+				announce(`${matchIdx + 1}/${matchList.length} ${graph.nodes.get(id)?.name ?? id}`);
+			});
 		}
 	}
 
@@ -671,6 +785,8 @@
 			if (e.pointerType === 'mouse' && e.button !== 0 && !panOnly) return;
 			if (panOnly) e.preventDefault();
 			if (closest(e.target, '[data-hud-control]')) return;
+			// 직접 조작이 시작되면 진행 중인 카메라 전환은 그 자리에서 멈춘다
+			cancelCamera();
 			const handleEl = panOnly ? null : closest(e.target, '[data-link-handle]') || closest(e.target, '[data-link-source]');
 			if (handleEl && (onConnect || onCreateCable)) {
 				const sourceId = handleEl.getAttribute('data-link-handle') || closest(handleEl, '[data-node-id]')?.getAttribute('data-node-id');
@@ -862,6 +978,7 @@
 		 */
 		const onWheel = (e: WheelEvent) => {
 			e.preventDefault();
+			cancelCamera();
 			// deltaMode: 0 픽셀, 1 줄, 2 페이지
 			const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight || window.innerHeight : 1;
 			const v = currentView();
@@ -912,6 +1029,7 @@
 			let handled = true;
 			if (arrow && nodeId && e.shiftKey) nudge(nodeId, arrow[0] * 8, arrow[1] * 8);
 			else if (arrow) {
+				cancelCamera();
 				const step = e.shiftKey ? 200 : 40;
 				const v = currentView();
 				pendingView = { k: v.k, panX: v.panX - arrow[0] * step, panY: v.panY - arrow[1] * step };
@@ -977,7 +1095,8 @@
 			const { w, h } = measure();
 			vw = w;
 			vh = h;
-			if (needsInitialFit && w > 0 && h > 0) { needsInitialFit = false; fitAll(); }
+			// 첫 화면 맞춤은 진입 모션과 겹치지 않도록 카메라 전환 없이 바로 맞춘다
+			if (needsInitialFit && w > 0 && h > 0) { needsInitialFit = false; fitAll(false); }
 		};
 		sync();
 		let ro: ResizeObserver | null = null;
@@ -999,19 +1118,20 @@
 			mq?.removeEventListener?.('change', onMq);
 			stopFlow();
 			if (raf) { cafFn(raf); raf = 0; }
+			cancelCamera();
 			if (liveTimer) clearTimeout(liveTimer);
 		};
 	});
 
-	// ───────── 패킷 흐름 시뮬레이션(기본 on · 토글로 끌 수 있음 · reduced-motion 하드 off · DESIGN.md named motion exception)
-	let flowOn = $state(true);
+	// 구조 애니메이션은 명시적으로 켠 경우에만 재생하며 reduced-motion 에서는 완전히 중지한다.
+	let flowOn = $state(false);
 	let reducedMotion = $state(prefersReducedMotion());
 	type FlowDot = { el: SVGCircleElement; key: string; t: number; dir: boolean; speed: number };
 	type FlowPath = { path: SVGPathElement; d: string; len: number };
 	const flow = { dots: [] as FlowDot[], paths: new Map<string, FlowPath>(), raf: 0, last: 0 };
 	const hasPathApi = typeof SVGPathElement !== 'undefined' && 'getPointAtLength' in SVGPathElement.prototype && 'getTotalLength' in SVGPathElement.prototype;
 	/** 실제 애니메이션 게이트: 토글 on 이고 reduced-motion 이 아닐 때만. flowOn 자체는 effect 에서 쓰지 않는다(체크박스는 툴바가 disabled 처리). */
-	const flowActive = $derived(flowOn && !reducedMotion);
+	const flowActive = $derived(flowOn && !reducedMotion && !ownershipOverview);
 	const flowAllowed = () =>
 		hasPathApi && flowActive && !pinching && (typeof document === 'undefined' || document.visibilityState === 'visible');
 
@@ -1052,16 +1172,16 @@
 			const key = p.getAttribute('data-key');
 			if (key) flow.paths.set(key, { path: p, d: p.getAttribute('d') ?? '', len: p.getTotalLength() || 1 });
 		}
-		const cands: { e: CanvasEdge; bps: number; rate: { rx_bps: number; tx_bps: number } }[] = [];
+		const cands: { e: CanvasEdge; bps: number; streams: ReturnType<typeof flowStreams> }[] = [];
 		for (const e of graph.edges) {
-			if (e.kind !== 'cable' && e.kind !== 'trunk') continue;
-			const st = baseStyles.get(e.key);
-			if (!st?.bps || !st.rate) continue;
+			if (e.kind !== 'cable') continue;
+			const rate = baseStyles.get(e.key)?.rate;
+			if (!rate) continue;
 			const from = graph.nodes.get(e.from);
 			if (from?.kind === 'vm' && from.status === 'SHUTOFF') continue;
-			if (from?.kind === 'router' && from.status === 'DOWN') continue;
-			if (st.bps < FLOW_MIN_BPS) continue;
-			cands.push({ e, bps: st.bps, rate: st.rate });
+			const streams = flowStreams(e, rate, graph.netById.get(e.netId)?.isolated === true);
+			if (!streams.length) continue;
+			cands.push({ e, bps: streams.reduce((sum, stream) => sum + stream.bps, 0), streams });
 		}
 		cands.sort((a, b) => b.bps - a.bps);
 		const r = (2.5 / Math.max(vp.k, K_MIN)).toFixed(2);
@@ -1069,6 +1189,8 @@
 			for (let i = 0; i < n; i++) {
 				const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
 				el.setAttribute('class', internal ? 'flow-dot is-internal' : 'flow-dot');
+				el.setAttribute('data-edge-key', key);
+				el.setAttribute('data-flow-direction', dir ? 'tx' : 'rx');
 				el.setAttribute('r', r);
 				el.style.setProperty('--net', colorOfNet(graph, netId));
 				g.append(el);
@@ -1081,8 +1203,7 @@
 			cands.flatMap((c) => {
 				const p = flow.paths.get(c.e.key);
 				if (!p) return [];
-				const isolatedNet = graph.netById.get(c.e.netId)?.isolated === true;
-				return [{ key: c.e.key, netId: c.e.netId, len: p.len, streams: flowStreams(c.e, c.rate, isolatedNet, c.bps) }];
+				return [{ key: c.e.key, netId: c.e.netId, len: p.len, streams: c.streams }];
 			}),
 		);
 		for (const a of alloc) emit(a.key, a.netId, a.n, a.dir, a.speed, a.internal);
@@ -1122,16 +1243,25 @@
 		{reducedMotion}
 		editable={editable || Boolean(onCreate)}
 		matchCount={match ? matchList.length : null}
-		onfit={fitAll}
-		onreset={resetLayout}
+		onfit={() => withVisibleGraph(fitAll)}
+		onzoomin={() => withVisibleGraph(() => zoomBy(1.2))}
+		onzoomout={() => withVisibleGraph(() => zoomBy(1 / 1.2))}
+		onoverview={adminView && showAll ? () => { ownershipOverview = true; } : undefined}
+		{ownershipOverview}
+		{legendOpen}
+		onlegend={() => { legendOpen = !legendOpen; }}
+		onreset={() => withVisibleGraph(resetLayout)}
 	/>
+	{#if legendOpen}<CanvasLegend />{/if}
 
 	<div class="stage">
+		{#if ownershipOverview}<CanvasOwnershipOverview {graph} {query} onopen={openResource} />{/if}
 		<!-- role=application 은 WAI-ARIA 위젯 컨테이너이며 포커스를 받아 키보드 조작을 위임한다. aria-query 분류 때문에 svelte 가 오탐한다. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
 			bind:this={viewportEl}
 			class="viewport"
+			hidden={ownershipOverview}
 			class:is-panning={panning}
 			class:is-linking={Boolean(link)}
 			role="application"
@@ -1144,13 +1274,17 @@
 			style:background-position={gridPosition}
 		>
 			<div class="world topology-world" class:is-gesturing={gesturing} data-lod={lod} style:transform={worldTransform} data-linking={link ? 'true' : undefined}>
+				<CanvasDomainLayer groups={graph.domainGroups ?? []} rects={geometry.domains} {query} {domainGroupLabel} panX={vp.panX} panY={vp.panY} k={vp.k} world={true} />
 				<CanvasZoneLayer zones={zoneRender} width={svgW} height={svgH} />
 				<CanvasEdgeLayer edges={edgeRender} width={svgW} height={svgH} />
 				<svg class="layer-link" aria-hidden="true" width={svgW} height={svgH}>
-					{#if pendingPath}<path class="edge-pending" d={pendingPath} />{/if}
-					{#if linkPath}<path class="edge-link" class:is-snapped={linkPath.snapped} d={linkPath.d} />{/if}
+					{#if pendingPath}<path class="edge-pending" d={pendingPath.d} />{/if}
+					{#if linkPath}
+						<path class="edge-link" class:is-snapped={linkPath.snapped} d={linkPath.d} />
+						<circle class="link-endpoint" cx={linkPath.b.x} cy={linkPath.b.y} r="3" />
+					{/if}
 				</svg>
-				<svg class="layer-flow" aria-hidden="true" width={svgW} height={svgH}><g bind:this={flowGroupEl}></g></svg>
+				<svg class="layer-flow" class:is-entering={arrival.active} aria-hidden="true" width={svgW} height={svgH}><g bind:this={flowGroupEl}></g></svg>
 				<div class="layer-nodes">
 					{#each layout.domOrder as id (id)}
 						{@const node = graph.nodes.get(id)}
@@ -1168,6 +1302,7 @@
 								{nicRates}
 								rateText={node.kind === 'switch' ? fmtRate(traffic?.networks?.[node.netId]) : node.kind === 'lb' ? fmtRate(traffic?.load_balancers?.[id]) : null}
 								dataTour={id === firstRouterId ? 'admin-network-resource' : undefined}
+								enterIndex={enterBands?.get(id) ?? null}
 								setSelected={select}
 								linkable={Boolean(onConnect || onCreateCable) && canStartLink(graph, id, projectId)}
 								linkTarget={link ? (id === link.sourceId ? null : link.targets.has(id) ? 'valid' : 'invalid') : null}
@@ -1180,17 +1315,13 @@
 					{/each}
 				</div>
 			</div>
-			<CanvasHud labels={hudLabels} badges={hudBadges} {badgesHidden} {selectedNetId} onselectnet={selectNetwork} />
+			<CanvasDomainLayer groups={graph.domainGroups ?? []} rects={geometry.domains} {query} {domainGroupLabel} panX={vp.panX} panY={vp.panY} k={vp.k} />
+			<CanvasHud labels={hudLabels} badges={hudBadges} obstacles={hudObstacles} viewportWidth={vw} viewportHeight={vh} {badgesHidden} {selectedNetId} onselectnet={selectNetwork} entering={arrival.active} />
 
-			<div class="corner" data-hud-control>
-				<Button variant="secondary" size="icon" ariaLabel={t('canvas.zoomIn')} title={t('canvas.zoomInHint')} onclick={() => zoomBy(1.2)}>+</Button>
-				<Button variant="secondary" size="icon" ariaLabel={t('canvas.zoomOut')} title={t('canvas.zoomOutHint')} onclick={() => zoomBy(1 / 1.2)}>−</Button>
-				<Button variant="secondary" size="icon" ariaLabel={t('toolbar.fit')} title={t('canvas.fitHint')} onclick={fitAll}>⤢</Button>
-			</div>
 
 			{#if offscreen}
 				<div class="offscreen-hint" data-hud-control>
-					<Button variant="secondary" size="sm" onclick={fitAll}>{t('canvas.returnContent')}</Button>
+					<Button variant="secondary" size="sm" onclick={() => fitAll()}>{t('canvas.returnContent')}</Button>
 				</div>
 			{/if}
 			{#if manualCount > 0}
@@ -1199,9 +1330,11 @@
 				</div>
 			{/if}
 		</div>
-		<p class="stage-help" id={helpId}>
-			<RichText segments={t.rich('canvas.help')} tags={{ key: keyboardKey }} />
-		</p>
+		{#if selectedId && !ownershipOverview}<p class="selection-note">{t('canvas.directConnections')}</p>{/if}
+		<details class="stage-help">
+			<summary>{t('canvas.helpTitle')}</summary>
+			<p id={helpId}><RichText segments={t.rich('canvas.help')} tags={{ key: keyboardKey }} /></p>
+		</details>
 	</div>
 
 	<div class="sr-only" aria-live="polite" aria-atomic="true">{liveText}</div>
@@ -1209,8 +1342,10 @@
 
 <style>
 	.canvas-root { display: grid; gap: 0.75rem; }
+	.selection-note { margin: 0; font-size: 0.8125rem; color: var(--color-ink-2); }
 	.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 	.stage { position: relative; }
+	:global(.light) .viewport { background-color: var(--color-surface-base); }
 	.viewport {
 		position: relative;
 		overflow: hidden;
@@ -1235,20 +1370,28 @@
 	.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 	.world.is-gesturing { will-change: transform; }
 	.layer-flow { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+	/* 첫 도착 때 패킷은 경로 draw-in(cascade 상한 + data)이 끝난 뒤에 나타난다 */
+	.layer-flow.is-entering {
+		animation: motion-fade var(--motion-duration-panel) var(--motion-ease-out)
+			calc(var(--motion-duration-stagger) * 8 + var(--motion-duration-data)) backwards;
+	}
 	.layer-flow :global(.flow-dot) { fill: var(--net); stroke: var(--color-surface-base); stroke-width: 1; pointer-events: none; }
 	.viewport.is-linking { cursor: crosshair; }
 	.layer-link { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 	.edge-link { fill: none; stroke: var(--color-accent); stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 	.edge-link.is-snapped { stroke-dasharray: none; stroke-width: 2.5; }
 	.edge-pending { fill: none; stroke: var(--color-topology-link); stroke-width: 2; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
-	/* 내부 통신(라우터 없는 망) 점은 테두리를 없애 게이트웨이 방향 점과 구분한다 — 색만으로 구분하지 않도록 범례에 설명이 있다 */
+	.link-endpoint { fill: var(--color-accent); stroke: var(--color-surface-base); stroke-width: 1; }
+	/* 라우터 없는 격리 망의 기존 점 표시를 유지한다. 방향은 모든 NIC에서 각각의 TX/RX 측정값을 따른다. */
 	.layer-flow :global(.flow-dot.is-internal) { stroke: none; }
 	.layer-nodes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-	.corner { position: absolute; right: 0.75rem; bottom: 0.75rem; display: flex; flex-direction: column; gap: 0.25rem; }
-	@media (max-width: 767px) { .corner :global(.btn-icon) { width: 44px; height: 44px; } }
 	.offscreen-hint { position: absolute; left: 50%; top: 0.75rem; transform: translateX(-50%); }
 	.manual-chip { position: absolute; left: 0.75rem; bottom: 0.75rem; }
-	.stage-help { margin: 0.375rem 0.25rem 0; font-size: 0.75rem; color: var(--color-ink-2); }
+	.stage-help { margin: 0.375rem 0.25rem 0; font-size: 0.8125rem; color: var(--color-ink-2); }
+	.stage-help summary { cursor: pointer; min-height: 36px; display: list-item; align-content: center; }
+	.stage-help summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+	.stage-help p { max-width: 75ch; margin: 0.375rem 0; }
+	.viewport[hidden] { display: none; }
 	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	@media (forced-colors: active) {
 		.viewport:focus-visible { outline: 2px solid CanvasText; }

@@ -1,12 +1,23 @@
 <script lang="ts">
 	import { t as tr } from '$lib/i18n/ns/database';
+	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
+	import type { Snippet } from 'svelte';
   import type { DbBackup, DbInstance } from '$lib/types/database';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
   import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+  import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
+  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
+	import { t as tl } from '$lib/i18n/ns/common';
+	import type { TableView } from '$lib/utils/tableView.svelte';
+	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
+	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
   let {
     backups,
     instances,
+		view,
+		placeholder,
     selectedIds = new Set<string>(),
     selectableIds = new Set<string>(),
     selectionDisabled = false,
@@ -19,6 +30,8 @@
   }: {
     backups: DbBackup[];
     instances: DbInstance[];
+		view: TableView<DbBackup>;
+		placeholder?: Snippet;
     selectedIds?: ReadonlySet<string>;
     selectableIds?: ReadonlySet<string>;
     selectionDisabled?: boolean;
@@ -44,7 +57,7 @@
   }
 
   function formatSize(size: number | undefined): string {
-    return size ? `${size} GB` : '-';
+    return size == null ? '-' : `${size} GB`;
   }
 
   function formatDate(value: string | undefined): string {
@@ -59,22 +72,53 @@
   }
 </script>
 
+{#snippet tableState()}
+	{#if placeholder}
+		{@render placeholder()}
+	{:else}
+		<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>
+	{/if}
+{/snippet}
+
+<TableViewControls {view} />
+<ResponsiveTable>
+  {#snippet cards()}
+   {#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}
+    <div class="responsive-card-toolbar text-sm"><SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={tr('selection.allBackups')} onclick={onToggleAll} /><span>{tr('selection.all')}</span><span aria-live="polite">{tr('selection.count', { count: selectedSelectableCount })}</span></div>
+    {#each view.rows as backup (backup.id)}
+      {@const instance = findInstance(backup)}
+      {@const stuck = isStuck(backup)}
+      <CompactResourceCard selected={selectedIds.has(backup.id)}>
+        <div class="flex items-start gap-2"><SelectionCheckbox checked={selectedIds.has(backup.id)} disabled={selectionDisabled || !selectableIds.has(backup.id)} ariaLabel={tr('selection.item', { name: backup.name || backup.id.slice(0, 8) })} onclick={() => onToggleSelect(backup.id)} /><strong class="min-w-0 break-all">{backup.name || backup.id.slice(0, 8)}</strong><StatusChip status={backup.status} />{#if stuck}<span class="db-backups-table__stuck text-xs" title={tr('backups.stuckHelp')}>{tr('backups.stuck')}</span>{/if}</div>
+        <p class="text-xs text-ink-2">{datastoreLabel(backup)} · {backup.size == null ? '-' : `${backup.size} GB`}</p>
+        <p class="text-xs">{tr('backups.source')}: {#if instance}<a href="/dashboard/database/instances/{instance.id}" class="db-backups-table__link">{instance.name}</a>{:else if backup.instance_id}{tr('backups.sourceDeleted')}{:else}—{/if}</p>
+        {#snippet details()}<p class="text-xs break-all">{backup.id}</p><p class="text-xs">{tr('labels.created')}: {formatDate(backup.created_at)}</p>{/snippet}
+        {#snippet actions()}
+          <button onclick={() => onRestore(backup)} onpointerenter={onRestoreIntent} onfocus={onRestoreIntent} disabled={selectionDisabled} class="db-backups-table__action db-backups-table__restore text-xs px-2 py-1 rounded">{tr('actions.restore')}</button>
+          <button onclick={() => onDelete(backup.id, backup.name, stuck)} disabled={deleting === backup.id || selectionDisabled} class="db-backups-table__action db-backups-table__delete inline-flex items-center gap-1 text-xs px-2 py-1 rounded">{#if deleting === backup.id}<LoadingState variant="control" label="" />{tr('state.deletingShort')}{:else}{tr('actions.delete')}{/if}</button>
+        {/snippet}
+      </CompactResourceCard>
+    {/each}
+  {/snippet}
 <div class="db-backups-table rounded-xl overflow-hidden">
   <table class="w-full text-sm">
     <thead>
       <tr class="db-backups-table__head text-xs">
         <th class="text-left px-3 py-3"><div class="inline-flex items-center gap-2"><SelectionCheckbox checked={allSelected} indeterminate={indeterminate} disabled={selectionDisabled} ariaLabel={tr('selection.allBackups')} onclick={onToggleAll} /><span>{tr('selection.all')}</span><span class="db-backups-table__selection-count normal-case" aria-live="polite">{tr('selection.count', { count: selectedSelectableCount })}</span></div></th>
-        <th class="text-left px-4 py-3 font-medium">{tr('labels.name')}</th>
-        <th class="text-left px-4 py-3 font-medium">{tr('labels.status')}</th>
-        <th class="text-left px-4 py-3 font-medium">{tr('backups.source')}</th>
-        <th class="text-left px-4 py-3 font-medium">{tr('labels.datastoreEnglish')}</th>
-        <th class="text-left px-4 py-3 font-medium">{tr('labels.size')}</th>
-        <th class="text-left px-4 py-3 font-medium">{tr('labels.created')}</th>
+        <TableColumnHeader {view} columnKey="name" />
+        <TableColumnHeader {view} columnKey="status" />
+        <TableColumnHeader {view} columnKey="source" />
+        <TableColumnHeader {view} columnKey="datastore" />
+        <TableColumnHeader {view} columnKey="size" />
+        <TableColumnHeader {view} columnKey="created" />
         <th class="text-right px-4 py-3 font-medium">{tr('labels.actions')}</th>
       </tr>
     </thead>
-    <tbody>
-      {#each backups as backup (backup.id)}
+    <tbody class="motion-stagger">
+      {#if view.rows.length === 0}
+        <TablePlaceholderRow colspan={8}>{@render tableState()}</TablePlaceholderRow>
+      {/if}
+      {#each view.rows as backup (backup.id)}
         {@const instance = findInstance(backup)}
         {@const stuck = isStuck(backup)}
         <tr class="resource-selection-surface db-backups-table__row transition-colors" data-selected={selectedIds.has(backup.id)}>
@@ -100,7 +144,7 @@
           <td class="px-4 py-3">
             <div class="flex justify-end gap-1">
               <button onclick={() => onRestore(backup)} onpointerenter={onRestoreIntent} onfocus={onRestoreIntent} disabled={selectionDisabled} class="db-backups-table__action db-backups-table__restore text-xs px-2 py-0.5 rounded transition-colors">{tr('actions.restore')}</button>
-              <button onclick={() => onDelete(backup.id, backup.name, stuck)} disabled={deleting === backup.id || selectionDisabled} class="db-backups-table__action db-backups-table__delete text-xs px-2 py-0.5 rounded transition-colors">{deleting === backup.id ? '...' : tr('actions.delete')}</button>
+              <button onclick={() => onDelete(backup.id, backup.name, stuck)} disabled={deleting === backup.id || selectionDisabled} class="db-backups-table__action db-backups-table__delete inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded transition-colors">{#if deleting === backup.id}<LoadingState variant="control" label="" />{tr('state.deletingShort')}{:else}{tr('actions.delete')}{/if}</button>
             </div>
           </td>
         </tr>
@@ -108,6 +152,7 @@
     </tbody>
   </table>
 </div>
+</ResponsiveTable>
 
 <style>
   .db-backups-table {

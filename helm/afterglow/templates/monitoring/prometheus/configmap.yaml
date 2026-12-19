@@ -19,7 +19,7 @@ data:
         scrape_interval: 30s
         metrics_path: /metrics
         http_sd_configs:
-          - url: 'http://backend:8000/api/sd/prometheus/targets'
+          - url: 'http://backend:8000/api/v1/sd/prometheus/targets'
             authorization:
               type: Bearer
               credentials_file: /etc/prometheus/sd-token
@@ -35,7 +35,7 @@ data:
         scrape_interval: 30s
         metrics_path: /metrics
         http_sd_configs:
-          - url: 'http://backend:8000/api/sd/prometheus/targets'
+          - url: 'http://backend:8000/api/v1/sd/prometheus/targets'
             authorization:
               type: Bearer
               credentials_file: /etc/prometheus/sd-token

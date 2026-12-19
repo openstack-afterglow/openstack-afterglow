@@ -18,7 +18,7 @@ vi.mock('$lib/api/client', () => {
 });
 vi.mock('$lib/stores/wizard', () => ({ wizard: { update: mocks.wizardUpdate }, openWizard: mocks.openWizard }));
 vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog: mocks.confirm }));
-vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', projectId: 'project-a' }) }));
+vi.mock('$lib/stores/auth', () => ({ auth: writable({ token: 'token', userId: 'user-a', projectId: 'project-a', canWrite: true }), authReady: writable(true), canWrite: writable(true), projectSwitching: writable(false), getAuthVerificationEpoch: () => 1 }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({
 	createAutoRefresh: () => ({ active: false, intervalSeconds: 15, intervalOptions: [10, 15, 30, 60] }),
 }));
@@ -51,7 +51,7 @@ function routeGets(volume: Volume, instanceNames: Record<string, string>) {
 		const match = path.match(/^\/api\/v1\/instances\/(.+)$/);
 		if (match) {
 			const name = instanceNames[decodeURIComponent(match[1])];
-			return name ? Promise.resolve({ id: match[1], name }) : Promise.reject(new ApiError(404, 'not found'));
+			return name ? Promise.resolve({ id: match[1], name, status: 'SHUTOFF', project_id: 'project-a' }) : Promise.reject(new ApiError(404, 'not found'));
 		}
 		return Promise.reject(new Error(`unexpected GET ${path}`));
 	});
@@ -201,6 +201,26 @@ describe('VolumeDetailPanel', () => {
 		expect(screen.getByRole('heading', { name: 'data-disk' })).toBeTruthy();
 		expect(onRenamed).not.toHaveBeenCalled();
 	});
+
+	it.each([['list panel', true], ['direct route', false]])('preselects the volume through Auto Backup settings from the shared %s actions without mutating it', async (_surface, embedded) => {
+		const volume = attachedVolume({ id: 'vol /한?&=#', attachments: [] });
+		routeGets(volume, {});
+		render(VolumeDetailPanel, { props: { volumeId: volume.id, ...(embedded ? { onClose: vi.fn() } : {}) } });
+		await openVolumeMenu();
+		const menu = screen.getByRole('group', { name: 'data-disk 볼륨 작업 옵션' });
+		const link = within(menu).getByRole('link', { name: '자동 백업 설정' });
+		expect(link.getAttribute('href')).toBe('/dashboard/volumes/backups?auto-backup=vol%20%2F%ED%95%9C%3F%26%3D%23');
+		const url = new URL(link.getAttribute('href')!, 'http://localhost');
+		expect([...url.searchParams.entries()]).toEqual([['auto-backup', volume.id]]);
+		expect(mocks.get).toHaveBeenCalledWith(`/api/v1/volumes/${volume.id}`, 'token', 'project-a', expect.any(Object));
+		link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+		await fireEvent.click(link);
+		expect(screen.queryByRole('group', { name: 'data-disk 볼륨 작업 옵션' })).toBeNull();
+		expect(mocks.post).not.toHaveBeenCalled();
+		expect(mocks.patch).not.toHaveBeenCalled();
+		expect(mocks.delete).not.toHaveBeenCalled();
+	});
+
 	it.each([['list panel', true], ['direct route', false]])('offers boot, resize, backup and transfer from the %s', async (_surface, embedded) => {
 		const volume = attachedVolume({ status: 'available', bootable: true, attachments: [] });
 		routeGets(volume, {});
@@ -226,10 +246,10 @@ describe('VolumeDetailPanel', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '이전' }));
 	});
 
-	it('keeps attached-volume deletion disabled and submits resize with the selected project', async () => {
+	it('keeps attached deletion disabled and preflights stopped owning servers before a scoped expansion', async () => {
 		const volume = attachedVolume({ attachments: [{ server_id: 'server-a' }] });
 		routeGets(volume, { 'server-a': 'web-01' });
-		mocks.post.mockResolvedValue({});
+		mocks.post.mockResolvedValue({ ...volume, status: 'extending' });
 		const onChanged = vi.fn();
 		render(VolumeDetailPanel, { props: { volumeId: 'vol-1', onChanged } });
 		await openVolumeMenu();
@@ -240,6 +260,7 @@ describe('VolumeDetailPanel', () => {
 		await fireEvent.click(screen.getByRole('button', { name: '용량 확장' }));
 		await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '확장' }));
 		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/api/v1/volumes/vol-1/extend', { new_size: 30 }, 'token', 'project-a'));
+		expect(instanceGetCount('server-a')).toBeGreaterThanOrEqual(2);
 		await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
 	});
 

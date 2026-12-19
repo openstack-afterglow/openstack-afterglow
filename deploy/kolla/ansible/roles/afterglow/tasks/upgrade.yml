@@ -1,6 +1,16 @@
 ---
+- name: Include precheck tasks
+  ansible.builtin.include_tasks: precheck.yml
+
 - name: Include pull tasks
   ansible.builtin.include_tasks: pull.yml
+
+- name: Include config tasks
+  ansible.builtin.include_tasks: config.yml
+
+- name: Include database account tasks
+  ansible.builtin.include_tasks: db_accounts.yml
+  when: afterglow_manage_database_accounts | bool
 
 - name: Include bootstrap service tasks
   ansible.builtin.include_tasks: bootstrap_service.yml

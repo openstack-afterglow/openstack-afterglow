@@ -11,10 +11,13 @@ Zun "컨테이너"와 혼동 방지를 위해 변수/응답 키에 object_storag
 from __future__ import annotations
 
 import concurrent.futures
-import contextlib
 import logging
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
+
+from app.services.work_dispatcher import DispatcherUnavailable, checkpoint_sync
 
 if TYPE_CHECKING:
     pass
@@ -37,15 +40,14 @@ def _is_account_not_found(exc: Exception) -> bool:
     """Ceph RGW에서 Swift 계정이 초기화되지 않은 경우 404를 반환하는지 확인."""
     from openstack.exceptions import ResourceNotFound
 
-    return isinstance(exc, ResourceNotFound) or (hasattr(exc, "status_code") and getattr(exc, "status_code", 0) == 404)
+    return (
+        isinstance(exc, ResourceNotFound)
+        or (getattr(exc, "http_status", None) or getattr(exc, "status_code", None)) == 404
+    )
 
 
 def _is_unauthorized(exc: Exception) -> bool:
-    """Keystone/Swift 401 Unauthorized 검사.
-
-    admin fan-out 시 일부 프로젝트에 admin role 이 없으면 Keystone rescope 가
-    Unauthorized raise. traceback 출력하지 않고 info 로 swallow 하기 위해 분기.
-    """
+    """Recognize a native Keystone/Swift 401 without swallowing other failures."""
     try:
         from keystoneauth1.exceptions.http import Unauthorized
 
@@ -74,6 +76,88 @@ def _require_swift_success(response, action: str) -> None:
         raise RuntimeError(f"Swift {action} returned HTTP {response.status_code}")
 
 
+def _container_inventory(proxy, include_quarantine: bool, include_trash: bool) -> list[dict]:
+    all_containers = list(proxy.containers())
+    seg_bytes_by_origin: dict[str, int] = {}
+    for container in all_containers:
+        name = container.name or ""
+        if name.endswith("_segments"):
+            origin = name[: -len("_segments")]
+            seg_bytes_by_origin[origin] = seg_bytes_by_origin.get(origin, 0) + (getattr(container, "bytes", 0) or 0)
+
+    result = []
+    for container in all_containers:
+        name = container.name or ""
+        if name.endswith("_segments"):
+            continue
+        quarantine, trash = name.endswith("-quarantine"), name.endswith("-trash")
+        if (quarantine and not include_quarantine) or (trash and not include_trash):
+            continue
+        entry = {
+            "name": name,
+            "count": getattr(container, "count", 0) or 0,
+            "bytes": (getattr(container, "bytes", 0) or 0) + seg_bytes_by_origin.get(name, 0),
+        }
+        if quarantine:
+            entry["is_quarantine"] = True
+        if trash:
+            entry["is_trash"] = True
+        result.append(entry)
+    return result
+
+
+def list_project_containers(
+    conn, project_id: str, include_quarantine: bool = False, include_trash: bool = False
+) -> list[dict]:
+    """Read one exact Swift account using the verified fixed admin-project credential.
+
+    Keystone project membership is not Swift account ownership: do not rescope the
+    executor into each tenant. The native Swift reseller/admin policy still decides
+    whether its token may read AUTH_<project_id>. Never mutate the shared proxy while
+    parallel account reads are running, and never turn provider denials into emptiness.
+    """
+    proxy = _project_account_proxy(conn, project_id)
+    try:
+        return _container_inventory(proxy, include_quarantine, include_trash)
+    except Exception as exc:
+        if _is_account_not_found(exc):
+            return []
+        raise
+
+
+def _project_account_proxy(conn, project_id: str):
+    """Build an isolated account proxy from the verified admin-project endpoint."""
+    from openstack.object_store.v1._proxy import Proxy
+
+    authenticated_project = getattr(conn, "_afterglow_authenticated_project_id", None)
+    if not isinstance(authenticated_project, str) or not authenticated_project:
+        raise ValueError("Swift administrator project scope is unavailable")
+    if not isinstance(project_id, str) or not project_id:
+        raise ValueError("Swift target project is unavailable")
+    endpoint = _get_swift_endpoint(conn) or conn.object_store.get_endpoint()
+    if not isinstance(endpoint, str):
+        raise ValueError("Swift administrator endpoint is unavailable")
+    endpoint = endpoint.replace("%(project_id)s", authenticated_project)
+    parts = urlsplit(endpoint)
+    prefix, separator, account = parts.path.rstrip("/").rpartition("/")
+    if (
+        parts.scheme not in {"http", "https"}
+        or not parts.netloc
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or not separator
+        or prefix.rsplit("/", 1)[-1] != "v1"
+        or any(segment.startswith("AUTH_") for segment in unquote(prefix).split("/"))
+        or account != "AUTH_" + authenticated_project
+        or any(segment in {".", ".."} for segment in unquote(parts.path).split("/"))
+    ):
+        raise ValueError("Swift administrator account endpoint is unverified")
+    target = urlunsplit(parts._replace(path=prefix + "/AUTH_" + quote(project_id, safe="")))
+    return Proxy(session=conn.session, service_type="object-store", endpoint_override=target)
+
+
 def list_containers(
     conn,
     include_quarantine: bool = False,
@@ -97,56 +181,16 @@ def list_containers(
             endpoint = "(resolve failed)"
         _logger.info("Swift list_containers: project_id=%s endpoint=%s", project_id, endpoint)
 
-        # SLO segment 컨테이너({name}_segments)는 사용자 목록에서 숨기고,
-        # 그 bytes 는 원본 컨테이너에 합산해서 표시.
-        all_containers = list(conn.object_store.containers())
-        seg_bytes_by_origin: dict[str, int] = {}
-        for c in all_containers:
-            cname = c.name or ""
-            if cname.endswith("_segments"):
-                origin = cname[: -len("_segments")]
-                seg_bytes_by_origin[origin] = seg_bytes_by_origin.get(origin, 0) + (getattr(c, "bytes", 0) or 0)
-
-        result = []
-        for c in all_containers:
-            cname = c.name or ""
-            if cname.endswith("_segments"):
-                continue
-            is_quarantine = cname.endswith("-quarantine")
-            if is_quarantine and not include_quarantine:
-                continue
-            is_trash = cname.endswith("-trash")
-            if is_trash and not include_trash:
-                continue
-            base_bytes = getattr(c, "bytes", 0) or 0
-            entry = {
-                "name": cname,
-                "count": getattr(c, "count", 0) or 0,
-                "bytes": base_bytes + seg_bytes_by_origin.get(cname, 0),
-            }
-            if is_quarantine:
-                entry["is_quarantine"] = True
-            if is_trash:
-                entry["is_trash"] = True
-            result.append(entry)
-        _logger.info(
-            "Swift 컨테이너 목록 조회: %d개 (quarantine=%s, trash=%s)",
-            len(result),
-            include_quarantine,
-            include_trash,
-        )
-        return result
+        return _container_inventory(conn.object_store, include_quarantine, include_trash)
     except Exception as exc:
-        if _is_account_not_found(exc):
-            _logger.info("Swift 계정 미초기화 (404) — 빈 목록 반환")
-        elif _is_unauthorized(exc):
-            _logger.info("Swift 401 Unauthorized — 권한 없음, 빈 목록 반환")
-        else:
-            _logger.warning("Swift 컨테이너 목록 조회 실패", exc_info=True)
-        return []
+        if _is_account_not_found(exc) or _is_unauthorized(exc):
+            _logger.info("Swift 계정 미초기화/권한 없음 — 빈 목록 반환")
+            return []
+        _logger.warning("Swift 컨테이너 목록 조회 실패", exc_info=True)
+        raise
 
 
-def count_containers(conn, *, timeout: float | int | None = None) -> int:
+def count_containers(conn, *, timeout: float | int | None = None, strict: bool = False) -> int:
     """현재 계정의 오브젝트 스토리지 컨테이너 수 반환."""
     _apply_endpoint_override(conn)
     try:
@@ -162,79 +206,84 @@ def count_containers(conn, *, timeout: float | int | None = None) -> int:
                 val = headers.get("x-account-container-count")
         if val is not None:
             try:
-                return int(val)
+                count = int(val)
+                if strict and count < 0:
+                    raise ValueError("Invalid Swift container count")
+                return count
             except (ValueError, TypeError):
+                if strict:
+                    raise ValueError("Invalid Swift container count")
                 return 0
+        if strict:
+            raise ValueError("Missing Swift container count")
         return 0
     except Exception as exc:
+        if strict and not _is_account_not_found(exc):
+            raise
         if not _is_account_not_found(exc):
             _logger.debug("Swift 컨테이너 수 조회 실패", exc_info=True)
         return 0
 
 
+@dataclass(frozen=True)
+class AccountContainerCount:
+    container_count: int
+    unreadable_accounts: int
+
+
 def count_containers_all_projects(
-    admin_token: str,
+    conn,
     *,
     per_request_timeout: float = 2.0,
     total_budget: float = 8.0,
     max_workers: int = 8,
-) -> int:
-    """admin 토큰으로 모든 프로젝트 fan-out 해서 swift 컨테이너 총 수 반환.
+) -> AccountContainerCount:
+    """Count readable accounts using only the verified admin-project credential.
 
-    admin overview의 cross-project 카운트 용도. swift 계정은 프로젝트별로 분리되므로
-    admin 본인 프로젝트의 conn.object_store만 보면 0이 나올 수 있어 fan-out 필요.
-    한 프로젝트가 401/404여도 해당 프로젝트만 0으로 처리하고 나머지는 합산한다.
-    타임아웃 발생 시 부분합 대신 0을 반환한다.
+    Consume the complete native project inventory, then HEAD each exact account.
+    A 404 is empty; 401/403 is unreadable, never proof of an empty RGW account.
+    Any other error or unfinished read invalidates the entire observation.
     """
-    from app.services import keystone
-
-    try:
-        projects = keystone.list_projects(admin_token)
-    except Exception:
-        _logger.warning("admin 프로젝트 목록 조회 실패", exc_info=True)
-        return 0
-
-    project_ids = [p["id"] for p in projects if isinstance(p, dict) and p.get("id")]
+    projects = list(conn.identity.projects())
+    project_ids = [getattr(project, "id", None) for project in projects]
+    if any(not isinstance(pid, str) or not pid for pid in project_ids) or len(set(project_ids)) != len(project_ids):
+        raise ValueError("Invalid project inventory for Swift overview")
     if not project_ids:
-        return 0
+        return AccountContainerCount(0, 0)
 
-    def _count_for_project(pid: str) -> int:
-        sub_conn = None
+    def _count_for_project(pid: str) -> AccountContainerCount:
+        proxy = _project_account_proxy(conn, pid)
         try:
-            sub_conn = keystone.get_admin_connection_for_project(pid)
-            if hasattr(sub_conn, "session") and sub_conn.session is not None:
-                sub_conn.session.timeout = per_request_timeout
-            return count_containers(sub_conn, timeout=per_request_timeout)
+            response = proxy.head("/", connect_retries=0, raise_exc=True, timeout=per_request_timeout)
+            _require_swift_success(response, "account HEAD")
+            headers = response.headers
+            value = headers.get("X-Account-Container-Count")
+            if value is None:
+                value = headers.get("x-account-container-count")
+            if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+                raise ValueError("Invalid Swift container count")
+            return AccountContainerCount(int(value), 0)
         except Exception as exc:
-            if not _is_unauthorized(exc):
-                _logger.debug("프로젝트 %s connection 실패", pid, exc_info=True)
-            return 0
-        finally:
-            if sub_conn is not None:
-                with contextlib.suppress(Exception):
-                    sub_conn.close()
+            if _is_account_not_found(exc):
+                return AccountContainerCount(0, 0)
+            status = getattr(exc, "http_status", None) or getattr(exc, "status_code", None)
+            if _is_unauthorized(exc) or status == 403:
+                return AccountContainerCount(0, 1)
+            raise
 
     workers = min(max(1, max_workers), len(project_ids))
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
     try:
         futures = [executor.submit(_count_for_project, pid) for pid in project_ids]
-        done, not_done = concurrent.futures.wait(futures, timeout=total_budget)
-
+        _, not_done = concurrent.futures.wait(futures, timeout=total_budget)
         if not_done:
-            _logger.warning(
-                "Swift all-project 카운트 타임아웃 (budget=%s, pending=%d/%d)",
-                total_budget,
-                len(not_done),
-                len(futures),
-            )
-            for f in not_done:
-                f.cancel()
-            return 0
-
-        total = 0
-        for f in futures:
-            total += f.result()
-        return total
+            for future in not_done:
+                future.cancel()
+            raise TimeoutError("Swift all-project inventory incomplete")
+        counts = [future.result() for future in futures]
+        return AccountContainerCount(
+            sum(result.container_count for result in counts), sum(result.unreadable_accounts for result in counts)
+        )
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
 
@@ -243,11 +292,16 @@ def get_account_metadata(conn, *, strict: bool = False) -> dict:
     """Return current-account usage metadata.
 
     A missing account is represented as empty usage. With ``strict=True``, all
-    other provider failures are propagated so callers can fail closed.
+    other provider failures and incomplete usage headers are propagated.
     """
     _apply_endpoint_override(conn)
     try:
         meta = conn.object_store.get_account_metadata()
+        if strict:
+            for field in ("account_container_count", "account_object_count", "account_bytes_used"):
+                value = getattr(meta, field, None)
+                if type(value) is not int or value < 0:
+                    raise ValueError("invalid Swift account usage metadata")
         result = {
             "container_count": int(getattr(meta, "account_container_count", 0) or 0),
             "object_count": int(getattr(meta, "account_object_count", 0) or 0),
@@ -374,12 +428,17 @@ def delete_container(conn, name: str) -> None:
             obj_name = o.name or ""
             try:
                 delete_object(conn, name, obj_name)
+            except DispatcherUnavailable:
+                raise
             except Exception:
                 _logger.warning("객체 삭제 실패 container=%s name=%s", name, obj_name, exc_info=True)
+    except DispatcherUnavailable:
+        raise
     except Exception:
         _logger.debug("컨테이너 객체 목록 조회 실패: %s", name, exc_info=True)
 
     # 2. 원본 컨테이너 삭제
+    checkpoint_sync()
     conn.object_store.delete_container(name, ignore_missing=False)
 
     # 3. _segments 컨테이너 정리 (SLO 분할 파일의 orphan 방지)
@@ -388,11 +447,17 @@ def delete_container(conn, name: str) -> None:
         for o in conn.object_store.objects(seg_name):
             obj_name = o.name or ""
             try:
+                checkpoint_sync()
                 conn.object_store.delete_object(obj_name, container=seg_name, ignore_missing=True)
+            except DispatcherUnavailable:
+                raise
             except Exception:
                 _logger.warning("SLO segment 삭제 실패 container=%s name=%s", seg_name, obj_name, exc_info=True)
+        checkpoint_sync()
         conn.object_store.delete_container(seg_name, ignore_missing=True)
         _logger.info("SLO segments 컨테이너 정리: %s", seg_name)
+    except DispatcherUnavailable:
+        raise
     except Exception:
         # segments 가 없는 경우(SLO 미사용 버킷) 정상
         _logger.debug("SLO segments 정리 스킵 또는 부재: %s", seg_name, exc_info=True)
@@ -712,6 +777,7 @@ def delete_object(conn, container: str, name: str) -> None:
     _apply_endpoint_override(conn)
     if name.endswith("/"):
         encoded = "/" + urllib.parse.quote(container, safe="") + "/" + urllib.parse.quote(name, safe="/")
+        checkpoint_sync()
         _require_swift_success(conn.object_store.delete(encoded), "directory marker delete")
         return
 
@@ -734,8 +800,10 @@ def delete_object(conn, container: str, name: str) -> None:
             + urllib.parse.quote(name, safe="/")
             + "?multipart-manifest=delete"
         )
+        checkpoint_sync()
         _require_swift_success(conn.object_store.delete(encoded), "SLO manifest delete")
     else:
+        checkpoint_sync()
         conn.object_store.delete_object(name, ignore_missing=False, container=container)
 
 
@@ -1044,8 +1112,12 @@ def list_trash_objects(conn, container: str) -> list[dict]:
     trash_container = _trash_container_name(container)
     try:
         objects = list_objects(conn, trash_container, delimiter="")
-    except Exception:
-        return []
+    except Exception as exc:
+        # 휴지통 버킷 자체가 없으면(삭제 이력 없음) 빈 목록이 정상.
+        # 그 외 장애(타임아웃/5xx)는 빈 목록으로 위장하지 않고 전파한다.
+        if _is_account_not_found(exc):
+            return []
+        raise
 
     result = []
     for obj in objects:

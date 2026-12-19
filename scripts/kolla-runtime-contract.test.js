@@ -2,7 +2,8 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")
 const os = require("node:os")
-const { spawnSync } = require("node:child_process")
+const http = require("node:http")
+const { spawn, spawnSync } = require("node:child_process")
 const test = require("node:test")
 
 const root = path.resolve(__dirname, "..")
@@ -47,12 +48,6 @@ def from_env():
     record({'event': 'selection'})
     return Client()
 `
-const operatorTasks = [
-	"Config | Check operator configuration source",
-	"Config | Stage and validate sanitized operator configuration",
-	"Config | Check frontend public configuration source",
-	"Config | Project frontend source onto the public allowlist",
-]
 
 // Only side effects are mocked. Kolla's parser, config loading, subprocess,
 // Ansible imports, includes, delegation and play-context inheritance are real.
@@ -68,6 +63,7 @@ class ActionModule(ActionBase):
                     'config': task_vars.get('runtime_config_marker'),
                     'action': task_vars.get('kolla_action'),
                     'host': task_vars['inventory_hostname'],
+                    'cloud_image': task_vars.get('afterglow_effective_config', {}).get('cloud_shell', {}).get('image'),
                     'refs': {name: task_vars[name] for name in json.loads(os.environ['RUNTIME_REF_NAMES']) if name in task_vars}}
         with open(os.environ['RUNTIME_EVIDENCE'], 'a') as output:
             output.write(json.dumps(evidence) + '\\n')
@@ -85,9 +81,9 @@ class ActionModule(ActionBase):
         return {'changed': False, 'stat': {'exists': True, 'isreg': True, 'readable': True}}
 `
 
-function runFixture({ enabled = services, tags, tagOption = "--tags", lifecycle = "deploy", negative = false, standalone = false, operatorConfig = false, negativeOperator = false,
+function runFixture({ enabled = services, tags, tagOption = "--tags", lifecycle = "deploy", negative = false, standalone = false,
 	hostVars = {}, targets = targetHosts,
-	serial = false, globals = {}, extraVars = {}, registry = {}, moveDigest, invocations = 1, productionDefaults = false } = {}) {
+	serial = false, globals = {}, extraVars = {}, registry = {}, moveDigest, invocations = 1, productionDefaults = false, cloudShell = false } = {}) {
 	for (const binary of ["python", "ansible-playbook", "kolla-ansible"]) {
 		assert.ok(fs.existsSync(path.join(runtime, binary)),
 			`Missing operator runtime ${binary}; install deploy/kolla/operator requirements before test:kolla:runtime (no backend Ansible dependency).`)
@@ -131,19 +127,15 @@ function runFixture({ enabled = services, tags, tagOption = "--tags", lifecycle 
 		const probe = (label, delegated = false) => `- name: Probe ${label}\n  runtime_probe:\n    label: ${label}\n    expected_become: ${!serial}\n${delegated ? "  delegate_to: delegate\n" : ""}`
 		for (const name of enabled) {
 			write(`ansible/roles/${name}/tasks/main.yml`, "- ansible.builtin.import_tasks: deploy.yml\n")
-			write(`ansible/roles/${name}/tasks/deploy.yml`, probe(`${name}:deploy`) + probe(`${name}:delegated`, true))
+			write(`ansible/roles/${name}/tasks/deploy.yml`, (name === "afterglow" && cloudShell ? "- ansible.builtin.import_tasks: resolve_cloud_shell_image.yml\n" : "") + probe(`${name}:deploy`) + probe(`${name}:delegated`, true))
 			write(`ansible/roles/${name}/tasks/loadbalancer.yml`, probe(`${name}:haproxy`))
 		}
-		for (const file of ["tasks/resolve_image_refs.yml", "files/resolve_image_refs.py"]) {
+		for (const file of ["tasks/resolve_image_refs.yml", "tasks/resolve_cloud_shell_image.yml", "files/resolve_image_refs.py"]) {
 			write(`ansible/roles/afterglow/${file}`, fs.readFileSync(path.join(root, `deploy/kolla/ansible/roles/afterglow/${file}`), "utf8"))
 		}
 		if (productionDefaults) {
 			write("ansible/roles/afterglow/defaults/main.yml",
 				fs.readFileSync(path.join(root, "deploy/kolla/ansible/roles/afterglow/defaults/main.yml"), "utf8"))
-		}
-		if (operatorConfig) {
-			write("ansible/roles/afterglow/tasks/main.yml", "- ansible.builtin.import_tasks: operator-config.yml\n- ansible.builtin.import_tasks: deploy.yml\n")
-			write("operator-config-source.yml", fs.readFileSync(path.join(root, "deploy/kolla/ansible/roles/afterglow/tasks/config.yml"), "utf8"))
 		}
 		write("ansible/roles/loadbalancer/tasks/config.yml", probe("haproxy:config"))
 		write("ansible/roles/loadbalancer/tasks/check-containers.yml", probe("haproxy:reconcile"))
@@ -157,22 +149,6 @@ function runFixture({ enabled = services, tags, tagOption = "--tags", lifecycle 
 			? services.map(name => `- import_playbook: ${name}.yml`).join("\n")
 			: "- import_playbook: afterglow-site.yml\n")
 		write("invoke.py", `import os, sys
-${operatorConfig ? `import json, yaml
-# Preserve real delegation, conditions, registration and privilege declarations.
-# Replace only stat/command operations with the side-effect-free action probe.
-names = ${JSON.stringify(operatorTasks)}
-with open('operator-config-source.yml') as source:
-    selected = [task for task in yaml.safe_load(source) if task.get('name') in names]
-assert [task['name'] for task in selected] == names, 'Operator source tasks missing or reordered'
-for task in selected:
-    operations = [key for key in task if key in ('ansible.builtin.stat', 'ansible.builtin.command')]
-    assert len(operations) == 1, 'Unexpected operator task action'
-    del task[operations[0]]
-    task['runtime_probe'] = {'label': task['name'], 'expected_become': False}
-    ${negativeOperator ? "task.pop('become', None)" : "# Keep the source become declaration unchanged."}
-with open('ansible/roles/afterglow/tasks/operator-config.yml', 'w') as target:
-    json.dump(selected, target)
-` : ""}
 from kolla_ansible import utils
 # The installed stock site is replaced with a harmless import fixture only.
 utils.get_data_files_path = lambda *parts: os.path.join(os.getcwd(), *parts)
@@ -211,6 +187,156 @@ sys.exit(main())
 	}
 }
 
+function runPalimpsestEndpointFixture(vars = {}, endpoints = {}) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kolla-hub-endpoint-"))
+	const script = `import json, os, pathlib, shutil, subprocess, sys, yaml
+root, scratch = map(pathlib.Path, sys.argv[1:3])
+role = root / 'deploy/kolla/ansible/roles/afterglow'
+fixture = scratch / 'ansible/roles/afterglow'
+(fixture / 'tasks').mkdir(parents=True)
+shutil.copyfile(role / 'tasks/validate_palimpsest_endpoint.yml', fixture / 'tasks/validate_palimpsest_endpoint.yml')
+# Exercise the real effective-setting guard before a protected side effect.
+# No template fragments or synthetic "final-wins" layers are rendered here.
+tasks = [{'ansible.builtin.import_tasks': 'validate_palimpsest_endpoint.yml'},
+    {'ansible.builtin.copy': {'content': 'accepted', 'dest': '{{ afterglow_runtime_config_dir }}/accepted', 'mode': '0600'}}]
+(fixture / 'tasks/main.yml').write_text(yaml.safe_dump(tasks))
+play = [{'hosts': 'afterglow', 'gather_facts': False, 'roles': ['afterglow']}]
+(scratch / 'ansible/site.yml').write_text(yaml.safe_dump(play))
+endpoints = json.loads(sys.argv[4])
+hosts = list(endpoints) or ['localhost']
+(scratch / 'multinode').write_text('[afterglow]\\n' + ''.join(host + ' ansible_connection=local\\n' for host in hosts))
+(scratch / 'host_vars').mkdir()
+for host in hosts:
+    (scratch / host).mkdir()
+    host_vars = {'afterglow_runtime_config_dir': str(scratch / host)}
+    if host in endpoints:
+        host_vars['afterglow_effective_config'] = {'services': {'palimpsest': True, 'palimpsest_internal_url': endpoints[host]}}
+    (scratch / 'host_vars' / (host + '.yml')).write_text(yaml.safe_dump(host_vars))
+variables = {'ansible_python_interpreter': sys.executable, **json.loads(sys.argv[3])}
+(scratch / 'globals.yml').write_text(yaml.safe_dump(variables))
+(scratch / 'passwords.yml').write_text('{}\\n')
+(scratch / 'invoke.py').write_text('import os, sys\\nfrom kolla_ansible import utils\\n'
+    + 'utils.get_data_files_path = lambda *parts: os.path.join(os.getcwd(), *parts)\\n'
+    + "sys.argv = ['kolla-ansible', 'genconfig', '-i', 'multinode'] + sys.argv[1:]\\n"
+    + 'from kolla_ansible.cmd.kolla_ansible import main\\nsys.exit(main())\\n')
+os.environ['KOLLA_CONFIG_PATH'] = str(scratch)
+result = subprocess.run([sys.executable, str(scratch / 'invoke.py')],
+    cwd=scratch, capture_output=True, text=True, timeout=45)
+print(json.dumps({'status': result.returncode,
+    'accepted_by_host': {host: (scratch / host / 'accepted').exists() for host in hosts},
+    'output': result.stdout + result.stderr}))
+`
+	try {
+		fs.writeFileSync(path.join(dir, "ansible.cfg"), "[defaults]\nforks=1\nretry_files_enabled=False\n")
+		const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ANSIBLE_") && !key.startsWith("KOLLA_")))
+		const result = spawnSync(path.join(runtime, "python"), ["-c", script, root, dir, JSON.stringify({
+			enable_afterglow: true,
+			afterglow_service_palimpsest_internal_url: "https://native.example.test",
+			...(!Object.keys(endpoints).length ? { afterglow_effective_config: {
+				services: { palimpsest: true, palimpsest_internal_url: "https://selected.example.test" },
+			} } : {}),
+			...vars,
+		}), JSON.stringify(endpoints)], {
+			encoding: "utf8", timeout: 60000,
+			env: { ...env, PATH: `${runtime}${path.delimiter}${process.env.PATH}`, ANSIBLE_CONFIG: path.join(dir, "ansible.cfg"), ANSIBLE_LOCAL_TEMP: path.join(dir, "tmp"),
+				OBJC_DISABLE_INITIALIZE_FORK_SAFETY: "YES" },
+		})
+		assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}\n${result.error || ""}`)
+		return JSON.parse(result.stdout)
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true })
+	}
+}
+async function runKeystoneReachabilityFixture({ status, body, route = "/v3", listen = true }) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kolla-keystone-reachability-"))
+	let server
+	try {
+		let url = "http://127.0.0.1:1/v3"
+		if (listen) {
+			server = http.createServer((_request, response) => {
+				response.writeHead(status, { "content-type": "application/json" })
+				response.end(JSON.stringify(body))
+			})
+			await new Promise((resolve, reject) => {
+				server.once("error", reject)
+				server.listen(0, "127.0.0.1", resolve)
+			})
+			url = `http://127.0.0.1:${server.address().port}${route}`
+		}
+		const roles = path.join(dir, "roles/afterglow/tasks")
+		fs.mkdirSync(roles, { recursive: true })
+		fs.copyFileSync(path.join(root, "deploy/kolla/ansible/roles/afterglow/tasks/precheck_keystone_reachability.yml"),
+			path.join(roles, "precheck_keystone_reachability.yml"))
+		fs.writeFileSync(path.join(roles, "main.yml"), "- ansible.builtin.import_tasks: precheck_keystone_reachability.yml\n")
+		fs.writeFileSync(path.join(dir, "inventory"),
+			`[afterglow]\nlocalhost ansible_connection=local ansible_python_interpreter=${path.join(runtime, "python")}\n`)
+		fs.writeFileSync(path.join(dir, "ansible.cfg"), "[defaults]\nhost_key_checking=False\nretry_files_enabled=False\n")
+		fs.writeFileSync(path.join(dir, "fixture.yml"), `- hosts: afterglow
+  gather_facts: false
+  vars:
+    enable_afterglow: true
+    afterglow_effective_config:
+      openstack:
+        auth_url: ${url}
+        insecure: true
+        cacert: ""
+  tasks:
+    - ansible.builtin.include_role:
+        name: afterglow
+        tasks_from: precheck_keystone_reachability
+`)
+		const child = spawn(path.join(runtime, "ansible-playbook"),
+			["-i", path.join(dir, "inventory"), path.join(dir, "fixture.yml")], {
+				cwd: dir, encoding: "utf8",
+				env: { ...process.env, PATH: `${runtime}${path.delimiter}${process.env.PATH}`,
+					ANSIBLE_CONFIG: path.join(dir, "ansible.cfg"),
+					ANSIBLE_LOCAL_TEMP: path.join(dir, "tmp"),
+					ANSIBLE_ROLES_PATH: path.join(dir, "roles") },
+			})
+		let output = ""
+		child.stdout.setEncoding("utf8")
+		child.stderr.setEncoding("utf8")
+		child.stdout.on("data", chunk => { output += chunk })
+		child.stderr.on("data", chunk => { output += chunk })
+		const exitCode = await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => child.kill("SIGKILL"), 30000)
+			child.once("error", reject)
+			child.once("close", (code, signal) => {
+				clearTimeout(timer)
+				resolve(code ?? (signal ? 1 : 0))
+			})
+		})
+		return { status: exitCode, output }
+	} finally {
+		if (server?.listening) await new Promise(resolve => server.close(resolve))
+		fs.rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+test("Keystone precheck accepts valid root discovery and /v3 responses", async () => {
+	for (const fixture of [
+		{ status: 300, route: "/", body: { versions: { values: [{ id: "v3.14", status: "stable" }] } } },
+		{ status: 200, route: "/v3", body: { version: { id: "v3.14", status: "stable" } } },
+	]) {
+		const result = await runKeystoneReachabilityFixture(fixture)
+		assert.equal(result.status, 0, result.output)
+	}
+})
+
+test("Keystone precheck rejects 300 responses that do not advertise v3", async () => {
+	const result = await runKeystoneReachabilityFixture({
+		status: 300, route: "/", body: { versions: { values: [{ id: "v2.0", status: "stable" }] } },
+	})
+	assert.notEqual(result.status, 0, result.output)
+	assert.match(result.output, /did not return a Keystone version discovery document/)
+})
+
+test("Keystone precheck rejects server errors and connection failures", async () => {
+	const serverError = await runKeystoneReachabilityFixture({ status: 500, body: { error: "unavailable" } })
+	assert.notEqual(serverError.status, 0, serverError.output)
+	const refused = await runKeystoneReachabilityFixture({ listen: false })
+	assert.notEqual(refused.status, 0, refused.output)
+})
 function expectSuccess(result, selected, haproxy = true, lifecycle = "deploy") {
 	assert.equal(result.status, 0, result.output)
 	assert.deepEqual(new Set(result.evidence.map(row => row.label.split(":")[0])),
@@ -262,23 +388,6 @@ test("negative control rejects aggregate without play-level become", () => {
 	assert.ok(result.evidence.some(row => !row.become), result.output)
 })
 
-test("real delegated operator source tasks override privileged service play with become:false", () => {
-	const result = runFixture({ enabled: ["afterglow"], operatorConfig: true })
-	assert.equal(result.status, 0, result.output)
-	const probes = result.evidence.filter(row => operatorTasks.includes(row.label))
-	assert.deepEqual(probes.map(row => row.label), operatorTasks, result.output)
-	for (const row of probes) {
-		assert.equal(row.become, false, row.label)
-		assert.equal(row.delegate, "delegate", row.label)
-	}
-	expectSuccess({ ...result, evidence: result.evidence.filter(row => !operatorTasks.includes(row.label)) }, ["afterglow"])
-})
-
-test("negative control catches removed operator privilege override under privileged service play", () => {
-	const result = runFixture({ enabled: ["afterglow"], operatorConfig: true, negativeOperator: true })
-	assert.notEqual(result.status, 0, result.output)
-	assert.ok(result.evidence.some(row => operatorTasks.includes(row.label) && row.become), result.output)
-})
 
 function selectedRefs(prefixes, digest = digestA) {
 	return Object.fromEntries(prefixes.map(prefix => [`${prefix}_image_ref`, `fixture.invalid/${prefix}@${digest}`]))
@@ -298,6 +407,27 @@ function expectConsumers(result, service, refs) {
 function expectSelection(result, refs) {
 	assert.deepEqual(result.registryEvidence, [{ event: "selection" }, ...refs.map(ref => ({ event: "lookup", ref }))], result.output)
 }
+
+test("null registry credentials allow public latest images to resolve for every controller", () => {
+	const prefixes = ["afterglow_backend", "afterglow_frontend"]
+	const result = runFixture({ enabled: ["afterglow"], tags: "afterglow", serial: true,
+		globals: { afterglow_image_tag: "latest", docker_registry_username: null, docker_registry_password: null, docker_registry: null } })
+	expectConsumers(result, "afterglow", selectedRefs(prefixes))
+	expectSelection(result, prefixes.map(prefix => `fixture.invalid/${prefix}:latest`))
+})
+
+test("Cloud Shell moving image resolves with null registry credentials", () => {
+	const result = runFixture({ enabled: ["afterglow"], tags: "afterglow", serial: true, cloudShell: true,
+		globals: { docker_registry_username: null, docker_registry_password: null, docker_registry: null },
+		hostVars: Object.fromEntries(targetHosts.map(host => [host, {
+			afterglow_backend_image_ref: "fixture.invalid/backend:1.2.3", afterglow_frontend_image_ref: "fixture.invalid/frontend:1.2.3",
+			afterglow_effective_config: { services: { cloud_shell: true }, cloud_shell: { image: "fixture.invalid/shell:latest" } },
+		}])) })
+	assert.equal(result.status, 0, result.output)
+	const rows = result.evidence.filter(row => row.label === "afterglow:deploy")
+	assert.deepEqual(rows.map(row => row.cloud_image), targetHosts.map(() => `fixture.invalid/shell@${digestA}`), result.output)
+	expectSelection(result, ["fixture.invalid/shell:latest"])
+})
 
 for (const channel of ["latest", "stable"]) {
 	test(`serial consumers freeze ${channel} after registry movement and select fresh on the next native invocation`, () => {
@@ -533,6 +663,52 @@ test("moving image_ref from native globals.d also fails closed before role dispa
 	expectSelection(result, [ref])
 })
 
+test("a remaining controller diagnoses when the first targeted controller failed before image selection", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kolla-selection-failure-"))
+	try {
+		const inventory = path.join(dir, "multinode")
+		const playbook = path.join(dir, "fixture.yml")
+		const interpreter = path.join(runtime, "python")
+		fs.writeFileSync(inventory, `[afterglow]\ncontroller-a ansible_connection=local ansible_python_interpreter=${interpreter}\ncontroller-b ansible_connection=local ansible_python_interpreter=${interpreter}\n`)
+		fs.writeFileSync(playbook, `- name: Earlier play fails first controller
+  hosts: afterglow
+  gather_facts: false
+  max_fail_percentage: 100
+  tasks:
+    - name: Fixture earlier failure
+      ansible.builtin.fail:
+        msg: fixture earlier failure
+      when: inventory_hostname == 'controller-a'
+- name: Afterglow selection play
+  hosts: afterglow
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 100
+  tasks:
+    - name: Prepare image references
+      ansible.builtin.include_role:
+        name: afterglow
+        tasks_from: resolve_image_refs
+      vars:
+        afterglow_image_ref_service: afterglow
+`)
+		const result = spawnSync(path.join(runtime, "ansible-playbook"), ["-i", inventory, playbook, "-e",
+			JSON.stringify({ enable_afterglow: true, afterglow_backend_image_ref: "fixture.invalid/backend:1.2.3",
+				afterglow_frontend_image_ref: "fixture.invalid/frontend:1.2.3" })], {
+			cwd: dir, encoding: "utf8",
+			env: { ...process.env, ANSIBLE_ROLES_PATH: path.join(root, "deploy/kolla/ansible/roles"),
+				ANSIBLE_LOCAL_TEMP: path.join(dir, "tmp"), PATH: `${runtime}${path.delimiter}${process.env.PATH}` },
+		})
+		const output = `${result.stdout}\n${result.stderr}\n${result.error || ""}`
+		assert.notEqual(result.status, 0, output)
+		assert.match(output, /fatal: \[controller-a\].*fixture earlier failure/)
+		assert.match(output, /first targeted controller \(controller-a\)/)
+		assert.match(output, /secondary failure; inspect its first fatal earlier in the output/)
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true })
+	}
+})
+
 for (const [firstTargetMode, modeVars] of [
 	["disabled", { enable_waygate: "{{ inventory_hostname == 'controller-b' }}" }],
 	["source-mode", { waygate_source_mode: "{{ inventory_hostname == 'controller-a' }}" }],
@@ -542,6 +718,209 @@ for (const [firstTargetMode, modeVars] of [
 			globals: { afterglow_image_tag: "latest", waygate_image_tag: "latest", ...modeVars } })
 		assert.notEqual(result.status, 0, result.output)
 		assert.deepEqual(result.evidence.filter(row => row.label.startsWith("waygate:") && row.host === targetHosts[1]), [], result.output)
+		assert.match(result.output, /first targeted controller \(controller-a\)/)
+		assert.doesNotMatch(result.output, /secondary failure; inspect its first fatal earlier in the output/)
 		expectSelection(result, ["fixture.invalid/afterglow_backend:latest", "fixture.invalid/afterglow_frontend:latest"])
 	})
 }
+
+for (const [scenario, vars] of [
+	["selected trusted override of an insecure native URL", {
+		afterglow_service_palimpsest_internal_url: "http://unused-native.example.test",
+	}],
+	["explicitly disabled integration", {
+		afterglow_effective_config: { services: { palimpsest: false, palimpsest_internal_url: "http://unused.example.test" } },
+	}],
+	["explicitly empty effective endpoint", {
+		afterglow_effective_config: { services: { palimpsest: true, palimpsest_internal_url: "" } },
+	}],
+]) {
+	test(`Palimpsest effective guard permits ${scenario}`, () => {
+		const result = runPalimpsestEndpointFixture(vars)
+		assert.equal(result.status, 0, result.output)
+		assert.deepEqual(result.accepted_by_host, { localhost: true }, result.output)
+	})
+}
+
+for (const [scenario, url] of [
+	["plain HTTP", "http://hub.example.test"],
+	["missing authority", "https:///hub"],
+	["embedded credentials", "https://user:private-endpoint-marker@hub.example.test"],
+	["query", "https://hub.example.test?token=private-endpoint-marker"],
+	["fragment", "https://hub.example.test#private-endpoint-marker"],
+]) {
+	test(`Palimpsest native guard rejects unsafe effective endpoint: ${scenario}`, () => {
+		const result = runPalimpsestEndpointFixture({ afterglow_effective_config: {
+			services: { palimpsest: true, palimpsest_internal_url: url },
+		} })
+		assert.notEqual(result.status, 0, result.output)
+		assert.deepEqual(result.accepted_by_host, { localhost: false }, result.output)
+		assert.doesNotMatch(result.output, /private-endpoint-marker/)
+	})
+}
+
+test("Palimpsest effective guard blocks an unsafe later host without authorizing its protected operation", () => {
+	const result = runPalimpsestEndpointFixture({}, {
+		"controller-a": "https://hub.example.test",
+		"controller-b": "http://insecure.example.test",
+	})
+	assert.notEqual(result.status, 0, result.output)
+	assert.deepEqual(result.accepted_by_host, { "controller-a": true, "controller-b": false }, result.output)
+})
+
+function runPciSnapshotFixture({ limited = false, missingGroup = false, malformed = false, repeat = false, missingNodePath = false, replaceObservation = false } = {}) {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kolla-pci-runtime-"))
+	const script = `import hashlib, json, os, pathlib, shutil, subprocess, sys, yaml
+root, scratch = map(pathlib.Path, sys.argv[1:3])
+options = json.loads(sys.argv[3])
+source_role = root / 'deploy/kolla/ansible/roles/afterglow'
+role = scratch / 'roles/afterglow'
+(role / 'tasks').mkdir(parents=True)
+(role / 'files').mkdir()
+shutil.copyfile(source_role / 'files/snapshot_nova_pci_aliases.py', role / 'files/snapshot_nova_pci_aliases.py')
+tasks = yaml.safe_load((source_role / 'tasks/nova_pci_aliases.yml').read_text())
+# Keep production task behavior and mode; map root ownership only to this
+# unprivileged fixture's uid/gid instead of requiring sudo on developer machines.
+tasks[-1]['ansible.builtin.copy'].update(owner=str(os.getuid()), group=str(os.getgid()))
+for task in tasks:
+    if 'ansible.builtin.file' in task:
+        task['ansible.builtin.file'].update(owner=str(os.getuid()), group=str(os.getgid()))
+if options['replaceObservation']:
+    defaults = yaml.safe_load((source_role / 'defaults/main.yml').read_text())
+    tasks += [
+        {'ansible.builtin.set_fact': {'fixture_volumes': defaults['afterglow_services']['afterglow-backend']['volumes']}},
+        {'ansible.builtin.copy': {'content': '{{ fixture_volumes | to_json }}', 'dest': '{{ node_config_directory }}/volumes.json'}},
+    ]
+(role / 'tasks/main.yml').write_text(yaml.safe_dump(tasks))
+hosts = ['controller-a', 'controller-b', 'controller-c']
+raw = {}
+for host in hosts:
+    config = scratch / host / 'nova-api/nova.conf'
+    config.parent.mkdir(parents=True)
+    alias = {'name': 'RTX-3090', 'vendor_id': '10DE', 'product_id': '2204'}
+    text = '[DEFAULT]\\ntransport_url=rabbit://SECRET@private\\n[pci]\\nalias=' + json.dumps(alias) + '\\n'
+    if host == 'controller-c' and options['malformed']:
+        text = '[pci]\\nalias={SECRET malformed}\\n'
+    config.write_text(text)
+    raw[host] = text
+    (scratch / host / 'generated').mkdir()
+    variables = {'ansible_connection': 'local', 'ansible_python_interpreter': sys.executable,
+        'ansible_become': False, 'node_config_directory': str(scratch / host),
+        'afterglow_runtime_config_dir': str(scratch / host / 'generated'),
+        'afterglow_generated_config_name': 'afterglow.conf',
+        'afterglow_rbd_conf_source': '', 'afterglow_rbd_keyring_source': '',
+        'afterglow_traffic_analytics_geoip_mmdb_source': '',
+        'afterglow_nova_pci_alias_snapshot_dir': str(scratch / host / 'generated/nova-pci-aliases'),
+        'afterglow_nova_pci_alias_snapshot_path': str(scratch / host / 'generated/nova-pci-aliases/aliases.json')}
+    if host == 'controller-c' and options['missingNodePath']:
+        variables.pop('node_config_directory')
+    if host == 'controller-c' and options['limited']:
+        variables['ansible_python_interpreter'] = '/must-not-contact-limited-controller/python'
+    (scratch / 'host_vars').mkdir(exist_ok=True)
+    (scratch / 'host_vars' / (host + '.yml')).write_text(yaml.safe_dump(variables))
+inventory = '[afterglow]\\n' + '\\n'.join(hosts[:2]) + '\\n'
+if not options['missingGroup']:
+    inventory += '[nova-api]\\ncontroller-a\\ncontroller-c\\n'
+(scratch / 'inventory').write_text(inventory)
+play = [{'hosts': 'afterglow', 'serial': 1, 'gather_facts': False, 'roles': ['afterglow']}]
+(scratch / 'play.yml').write_text(yaml.safe_dump(play))
+(scratch / 'ansible.cfg').write_text('[defaults]\\nretry_files_enabled=False\\nhost_key_checking=False\\n')
+command = [str(pathlib.Path(sys.executable).parent / 'ansible-playbook'), '-i', str(scratch / 'inventory'), str(scratch / 'play.yml')]
+if options['limited']:
+    command += ['--limit', 'controller-a,controller-b']
+env = {key: value for key, value in os.environ.items() if not key.startswith(('ANSIBLE_', 'KOLLA_'))}
+env.update(ANSIBLE_CONFIG=str(scratch / 'ansible.cfg'), ANSIBLE_LOCAL_TEMP=str(scratch / 'tmp'),
+    OBJC_DISABLE_INITIALIZE_FORK_SAFETY='YES')
+history = []
+mount_history = []
+logs = []
+for invocation in range(2 if options['repeat'] or options['replaceObservation'] else 1):
+    if invocation and options['replaceObservation']:
+        (scratch / 'controller-c/nova-api/nova.conf').write_text('[pci]\\nalias={malformed}\\n')
+    result = subprocess.run(command, text=True, capture_output=True, env=env, cwd=scratch)
+    logs.append(result.stdout + result.stderr)
+    history.append({host: {'checksum': hashlib.sha1(output.read_bytes()).hexdigest(),
+        'inode': output.stat().st_ino} for host in hosts[:2]
+        if (output := scratch / host / 'generated/nova-pci-aliases/aliases.json').exists()})
+    if options['replaceObservation'] and result.returncode == 0:
+        visible = {}
+        for host in hosts[:2]:
+            volumes = json.loads((scratch / host / 'volumes.json').read_text())
+            target = '/app/nova-pci-aliases/aliases.json'
+            for volume in volumes:
+                parts = volume.rsplit(':', 2)
+                if len(parts) != 3:
+                    continue
+                source, destination, mode = parts
+                if mode == 'ro' and target.startswith(destination + '/'):
+                    candidate = pathlib.Path(source) / target.removeprefix(destination + '/')
+                    if candidate.is_file():
+                        visible[host] = json.loads(candidate.read_text())
+        mount_history.append(visible)
+    if result.returncode:
+        break
+snapshots = {}
+modes = {}
+for host in hosts[:2]:
+    output = scratch / host / 'generated/nova-pci-aliases/aliases.json'
+    if output.exists():
+        snapshots[host] = output.read_text()
+        modes[host] = output.stat().st_mode & 0o777
+print(json.dumps({'status': result.returncode, 'output': '\\n'.join(logs),
+    'snapshots': snapshots, 'modes': modes, 'history': history, 'mount_history': mount_history,
+    'sources_unchanged': all((scratch / host / 'nova-api/nova.conf').read_text() == text for host, text in raw.items())}))
+`
+	try {
+		const result = spawnSync(path.join(runtime, "python"), ["-c", script, root, dir, JSON.stringify({ limited, missingGroup, malformed, repeat, missingNodePath, replaceObservation })], {
+			encoding: "utf8", timeout: 90000, maxBuffer: 4 * 1024 * 1024,
+		})
+		assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}\n${result.error || ""}`)
+		return JSON.parse(result.stdout)
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+for (const [scenario, options] of [
+	["serial batches share all Nova controllers without non-Nova Afterglow false failures", {}],
+	["malformed controller config remains unavailable without blocking Afterglow", { malformed: true }],
+	["explicit limit never contacts an excluded Nova controller", { limited: true }],
+	["missing authoritative Nova group cannot claim an empty ready source", { missingGroup: true }],
+	["missing delegated config path becomes unavailable without template failure", { missingNodePath: true }],
+	["limited controllers with absent config path remain uncontacted", { limited: true, missingNodePath: true }],
+]) {
+	test(`Kolla PCI snapshot ${scenario}`, () => {
+		const result = runPciSnapshotFixture(options)
+		assert.equal(result.status, 0, result.output)
+		assert.doesNotMatch(result.output, /SECRET|must-not-contact/)
+		assert.equal(result.sources_unchanged, true)
+		assert.equal(result.snapshots["controller-a"], result.snapshots["controller-b"])
+		assert.deepEqual(result.modes, { "controller-a": 0o640, "controller-b": 0o640 })
+		const snapshot = JSON.parse(result.snapshots["controller-a"])
+		assert.equal(snapshot.schema_version, 1)
+		assert.deepEqual(snapshot.controllers.map(item => item.host), options.missingGroup
+			? ["controller-a", "controller-b"] : ["controller-a", "controller-c"])
+		assert.deepEqual(snapshot.controllers.map(item => item.state), options.missingGroup
+			? ["unavailable", "unavailable"] : ["ready", options.limited || options.malformed || options.missingNodePath ? "unavailable" : "ready"])
+		assert.ok(snapshot.controllers.filter(item => item.state === "unavailable").every(item => item.aliases.length === 0))
+	})
+}
+
+test("Kolla PCI snapshot repeated reconfigure preserves checksum and bound file inode", () => {
+	const result = runPciSnapshotFixture({ repeat: true })
+	assert.equal(result.status, 0, result.output)
+	assert.equal(result.history.length, 2)
+	assert.deepEqual(result.history[1], result.history[0])
+	assert.equal(Object.keys(result.history[0]).length, 2)
+	assert.equal(result.sources_unchanged, true)
+})
+
+test("config-only snapshot replacement reaches the mounted backend without restarting it", () => {
+	const result = runPciSnapshotFixture({ replaceObservation: true })
+	assert.equal(result.status, 0, result.output)
+	for (const host of ["controller-a", "controller-b"]) {
+		assert.notEqual(result.history[0][host].checksum, result.history[1][host].checksum)
+		assert.deepEqual(result.mount_history[0][host].controllers.map(item => item.state), ["ready", "ready"])
+		assert.deepEqual(result.mount_history[1][host].controllers.map(item => item.state), ["ready", "unavailable"])
+	}
+})

@@ -90,11 +90,4 @@
 
 <div class="relative h-full min-h-0 bg-surface-canvas" aria-label={t('shell.terminalAria')}>
 	<div bind:this={terminalElement} class="h-full w-full p-2"></div>
-	{#if cloudShell.phase !== 'ready'}
-		<div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-surface-canvas/70" aria-hidden="true">
-			<p class="rounded-md border border-line bg-surface-raised px-3 py-2 text-xs text-ink-2">
-				{cloudShell.statusStep || cloudShell.phaseLabel}
-			</p>
-		</div>
-	{/if}
 </div>

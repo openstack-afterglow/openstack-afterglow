@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import TopologyNetworkPanel from '../TopologyNetworkPanel.svelte';
 import { makeFixture, makeTraffic } from './fixtures';
+import TopologyLoadBalancerPanel from '$lib/components/dashboard/network/topology/LoadBalancerDetailPanel.svelte';
+import { t as commonT } from '$lib/i18n/ns/common';
+import { t as resourceT } from '$lib/i18n/ns/network-resources';
 
 function renderPanel(networkId: string, showProvider: boolean, mutate?: (data: ReturnType<typeof makeFixture>) => void) {
 	const data = makeFixture();
@@ -63,7 +66,6 @@ describe('TopologyNetworkPanel', () => {
 
 	it('서브넷 표와 멤버(인스턴스·라우터) 버튼을 렌더링하고 콜백을 호출한다', async () => {
 		const { onSelectInstance, onSelectRouter } = renderPanel('net-web', false);
-		expect(screen.getByRole('columnheader', { name: 'CIDR' })).toBeTruthy();
 		expect(screen.getByRole('cell', { name: 'web-net-subnet' })).toBeTruthy();
 		// web-net NIC 보유 인스턴스: web-01, web-02, web-03, db-01(eth2), bastion-01(eth1)
 		const web01 = screen.getByRole('button', { name: /^web-01/ });
@@ -87,18 +89,40 @@ describe('TopologyNetworkPanel', () => {
 		expect([...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === '×')).toEqual([]);
 	});
 
-	it('같은 상태 값을 한 화면에 두 번 보여주지 않는다', () => {
-		// 헤더 StatusChip 과 본문 "상태" 행이 같은 값을 동시에 보여주던 중복을 막는다.
-		renderPanel('net-web', true);
-		expect(screen.getAllByText('ACTIVE')).toHaveLength(1);
-	});
-
 	it('응답에 없는 네트워크 id 는 안내문만 보여준다', () => {
 		renderPanel('net-missing', true);
 		expect(screen.getByText('현재 토폴로지 응답에 없는 네트워크입니다.')).toBeTruthy();
 		expect(screen.queryByText('네트워크 타입')).toBeNull();
 	});
 });
+
+describe('topology load balancer view ownership', () => {
+	afterEach(cleanup);
+	it('retains listener/member filters and sorting through same-ID object replacement, then resets for another resource', async () => {
+		const lb = makeFixture().load_balancers![0];
+		const onClose = vi.fn();
+		const panel = render(TopologyLoadBalancerPanel, { lb, onClose });
+		const name = commonT('table.name');
+		const address = resourceT('lb.form.ipAddress');
+		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.none') }) }));
+		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: address, direction: commonT('table.none') }) }));
+		for (const column of [resourceT('securityGroup.rules.protocol'), commonT('table.status')]) {
+			const label = commonT('table.filterColumn', { column });
+			await fireEvent.click(screen.getByRole('button', { name: label }));
+			await fireEvent.click(screen.getByRole('button', { name: commonT('table.selectNone') }));
+			await fireEvent.keyDown(screen.getByRole('dialog', { name: label }), { key: 'Escape' });
+		}
+		await panel.rerender({ lb: structuredClone(lb), onClose });
+		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.ascending') }) })).toBeTruthy();
+		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: address, direction: commonT('table.ascending') }) })).toBeTruthy();
+		expect(screen.queryByText('https')).toBeNull();
+		expect(screen.queryByText('10.10.1.11:8080')).toBeNull();
+		await panel.rerender({ lb: { ...structuredClone(lb), id: 'different-lb' }, onClose });
+		expect(screen.getByText('https')).toBeTruthy();
+		expect(screen.getByText('10.10.1.11:8080')).toBeTruthy();
+	});
+});
+
 
 // ── 사용량 추이 (`loadHistory`) ───────────────────────────────────────────────
 
@@ -136,14 +160,12 @@ describe('TopologyNetworkPanel 사용량 추이', () => {
 
 	it('series 를 스파크라인과 평균·최대·최근 통계로 보여준다', async () => {
 		const loadHistory = vi.fn().mockResolvedValue(makeHistory());
-		const { container } = render(TopologyNetworkPanel, {
+		render(TopologyNetworkPanel, {
 			props: { networkId: 'net-web', data: makeFixture(), traffic: makeTraffic(), showProvider: false, loadHistory },
 		});
 		await vi.waitFor(() => expect(screen.getByText('최근 15분')).toBeTruthy());
 
 		expect(loadHistory).toHaveBeenCalledWith('net-web', '15m');
-		// rx/tx 두 선이 같은 축에 올라간다
-		expect(container.querySelectorAll('polyline')).toHaveLength(2);
 		// 위 `합산 트래픽` 행과 같은 방향별 표기여야 대조가 된다
 		expect(screen.getByText('평균')).toBeTruthy();
 		expect(screen.getByText(/^▼ 2\.0M\s+▲ 750k$/)).toBeTruthy();

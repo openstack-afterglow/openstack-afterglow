@@ -1,10 +1,12 @@
 <script lang="ts">
+	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
+	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { createAdminDatabaseInstanceDetailController } from '$lib/stores/adminDatabaseInstanceDetailController.svelte';
-	import LoadingSkeleton from '$lib/components/LoadingSkeleton.svelte';
+	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import DbInstanceHeader from '$lib/components/admin/database-instances/id/DbInstanceHeader.svelte';
 	import DbConnectionInfoCard from '$lib/components/admin/database-instances/id/DbConnectionInfoCard.svelte';
 	import DbDatabasesSection from '$lib/components/admin/database-instances/id/DbDatabasesSection.svelte';
@@ -16,12 +18,17 @@
 		instanceId: () => $page.params.id!,
 		token: () => $auth.token ?? undefined,
 		projectId: () => $auth.projectId ?? undefined,
+		owner: () => $authDisplayContext.key,
 	});
 
-	onMount(ctrl.loadAll);
+	ctrl.watchStatus();
+	$effect(() => {
+		void $authDisplayContext.key;
+		if ($page.params.id) untrack(() => { void ctrl.loadAll(); });
+	});
 </script>
 
-<div class="p-4 md:p-8 max-w-4xl">
+<PageShell>
 	<div class="flex items-center gap-2 mb-2">
 		<a href="/admin/database-instances" class="text-ink-2 hover:text-ink-2 text-sm">{tr('instances.title')}</a>
 		<span class="text-ink-2">/</span>
@@ -29,18 +36,22 @@
 	</div>
 
 	{#if ctrl.loading}
-		<LoadingSkeleton variant="detail" rows={8} />
+		<LoadingState variant="surface" />
+	{:else if ctrl.loadError}
+		<div role="alert" class="text-state-danger-text text-sm">{ctrl.loadError}</div>
 	{:else if !ctrl.instance}
 		<div class="text-ink-2 text-sm">{tr('instance.notFound')}</div>
 	{:else}
-		<DbInstanceHeader instance={ctrl.instance} deleting={ctrl.deleting} onDelete={ctrl.deleteInstance} />
+		<DbInstanceHeader instance={ctrl.instance} deleting={ctrl.deleting} canMutate={ctrl.canMutate} onDelete={ctrl.deleteInstance} />
 
 		<DbInstanceMetaGrid instance={ctrl.instance} />
 
-		<DbConnectionInfoCard instance={ctrl.instance} rootInfo={ctrl.rootInfo} enablingRoot={ctrl.enablingRoot} onEnableRoot={ctrl.enableRoot} />
+		<DbConnectionInfoCard instance={ctrl.instance} rootInfo={ctrl.rootInfo} enablingRoot={ctrl.enablingRoot} canMutate={ctrl.canMutate} onEnableRoot={ctrl.enableRoot} />
 
 		<DbDatabasesSection
 			databases={ctrl.databases}
+			canMutate={ctrl.canMutate}
+			loadError={ctrl.databasesReadError}
 			deletingDb={ctrl.deletingDb}
 			addError={ctrl.dbError}
 			creating={ctrl.creatingDb}
@@ -50,6 +61,8 @@
 
 		<DbUsersSection
 			users={ctrl.users}
+			canMutate={ctrl.canMutate}
+			loadError={ctrl.usersReadError}
 			deletingUser={ctrl.deletingUser}
 			addError={ctrl.userError}
 			creating={ctrl.creatingUser}
@@ -59,6 +72,8 @@
 
 		<DbBackupsSection
 			backups={ctrl.backups}
+			canMutate={ctrl.canMutate}
+			loadError={ctrl.backupsReadError}
 			deletingBackup={ctrl.deletingBackup}
 			restoringBackup={ctrl.restoringBackup}
 			addError={ctrl.backupError}
@@ -68,4 +83,4 @@
 			onRestore={ctrl.restoreBackup}
 		/>
 	{/if}
-</div>
+</PageShell>

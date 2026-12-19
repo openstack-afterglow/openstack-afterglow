@@ -8,4 +8,6 @@
 	} = $props();
 </script>
 
-<ChatPanel initialWorkspaceId={data.workspaceId} />
+<div class="app-workspace-height flex min-h-0 min-w-0 w-full flex-col">
+	<ChatPanel initialWorkspaceId={data.workspaceId} />
+</div>

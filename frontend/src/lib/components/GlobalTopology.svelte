@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { t } from '$lib/i18n/ns/topology';
+	import { domainGroupLabel, groupNetworksByDomain } from './topology/domainGroups';
 	import { onMount, untrack, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import NetworkLane from './topology/NetworkLane.svelte';
@@ -7,6 +8,7 @@
 	import TopologyHeader from './topology/TopologyHeader.svelte';
 	import TopologySidebar from './topology/TopologySidebar.svelte';
 	import { createTopologyDerivedController } from './topology/topologyDerivedController.svelte.ts';
+	import { createFirstArrival } from './topology/firstArrival.svelte.ts';
 	import { LANE_W, LANE_GAP, LANE_PAD, SIDEBAR_W } from './topology/topologyHelpers.ts';
 	import type {
 		TopologyData, TopologyTraffic, TopologyLoadBalancer, ItemRow,
@@ -16,6 +18,8 @@
 		data,
 		projectId = null,
 		showAll = false,
+		arrivalScope = projectId ?? '',
+		adminView = false,
 		fitWidth: _fitWidth = false,
 		traffic = null,
 		selectedId: selectedIdProp = undefined as string | null | undefined,
@@ -29,6 +33,8 @@
 		data: TopologyData;
 		projectId?: string | null;
 		showAll?: boolean;
+		arrivalScope?: string;
+		adminView?: boolean;
 		fitWidth?: boolean;
 		traffic?: TopologyTraffic | null;
 		selectedId?: string | null;
@@ -61,12 +67,21 @@
 		data: () => data,
 		projectId: () => projectId,
 		showAll: () => showAll,
+		adminView: () => adminView,
 		traffic: () => traffic,
 		selectedId: () => selectedId,
 		hoveredId: () => hoveredId,
 		anchors: () => anchors,
 		sidebarHeight: () => sidebarHeight,
 		searchTerm: () => searchTerm,
+	});
+
+	// 진입 모션은 스코프(프로젝트·전체 보기)별 첫 도착에만 켠다. 자동 갱신·재측정·스크롤·검색·그룹 접기는 다시 켜지 않는다.
+	const arrival = createFirstArrival({
+		scope: () => arrivalScope,
+		data: () => data,
+		filter: () => `${projectId ?? ''}|${showAll}|${searchTerm}|${groupCollapsed.router}|${groupCollapsed.lb}|${groupCollapsed.instance}`,
+		ready: () => ctrl.orderedNetworks.length > 0 || ctrl.filteredRows.length > 0 || ctrl.filteredLbItems.length > 0,
 	});
 
 	function offsetWithin(el: HTMLElement, ancestor: HTMLElement): { x: number; y: number } {
@@ -154,6 +169,7 @@
 	}
 </script>
 
+
 <div class="w-full" bind:this={containerEl}>
 	<TopologyHeader
 		bind:searchTerm
@@ -164,12 +180,19 @@
 
 	{#if ctrl.orderedNetworks.length > 0}
 		<div class="sticky top-0 z-30 overflow-hidden -mx-6 px-0 mb-1"
-		     style="background: {isLight ? '#f9fafb' : '#111827'}">
+		     style="background: var(--color-surface-base)">
 			<div class="flex" style="width: max-content; transform: translateX({-scrollLeft}px); will-change: transform">
 				<div style="width: {SIDEBAR_W + 24}px; flex-shrink: 0"></div>
 				<div class="flex-shrink-0" style="width: {ctrl.canvasContentW}px">
+					{#if adminView}
+						<div class="flex text-xs text-ink-1" style="gap: {LANE_GAP}px; padding: 0 {LANE_PAD}px">
+							{#each groupNetworksByDomain(ctrl.orderedNetworks) as group (group.id)}
+								<div class="truncate rounded border border-line-2 px-2 py-2" data-lane-domain={group.id} style="width: {group.netIds.length * (LANE_W + LANE_GAP) - LANE_GAP}px" title="{domainGroupLabel(group)} — {t('domain.ownershipOnly')}">{domainGroupLabel(group)}</div>
+							{/each}
+						</div>
+					{/if}
 					<div class="flex py-2" style="gap: {LANE_GAP}px; padding-left: {LANE_PAD}px; padding-right: {LANE_PAD}px">
-						{#each ctrl.orderedNetworks as net (net.id)}
+						{#each ctrl.orderedNetworks as net, i (net.id)}
 							<div style="width: {LANE_W}px; flex-shrink: 0">
 								<NetworkLane
 									mode="card"
@@ -180,6 +203,8 @@
 									dimmed={highlightedNetId !== null && highlightedNetId !== net.id}
 									laneHeight={ctrl.laneHeight}
 									onSelect={() => { highlightedNetId = highlightedNetId === net.id ? null : net.id; }}
+									entering={arrival.active}
+									enterIndex={i}
 								/>
 							</div>
 						{/each}
@@ -195,7 +220,7 @@
 			<!-- 사이드바: sticky left, sidebarEl 에 바인딩하여 anchor 측정 기준점 확보 -->
 			<div
 				class="sticky left-0 z-20 flex-shrink-0 flex flex-col gap-3 pr-4"
-				style="width: {SIDEBAR_W}px; background: {isLight ? '#f9fafb' : '#111827'}"
+				style="width: {SIDEBAR_W}px; background: var(--color-surface-base)"
 				bind:this={sidebarEl}
 			>
 				<TopologySidebar
@@ -213,6 +238,8 @@
 					onScheduleMeasure={scheduleMeasure}
 					onIntentRow={intentRow}
 					{onCancelIntent}
+					entering={arrival.active}
+					sidebarOrder={ctrl.sidebarOrder}
 				/>
 			</div>
 
@@ -225,7 +252,7 @@
 					</div>
 				{:else}
 					<div class="flex" style="gap: {LANE_GAP}px; padding: 0 {LANE_PAD}px">
-						{#each ctrl.orderedNetworks as net (net.id)}
+						{#each ctrl.orderedNetworks as net, i (net.id)}
 							<div style="width: {LANE_W}px; flex-shrink: 0">
 								<NetworkLane
 									mode="rail"
@@ -235,6 +262,8 @@
 									highlighted={highlightedNetId === net.id}
 									dimmed={highlightedNetId !== null && highlightedNetId !== net.id}
 									laneHeight={ctrl.laneHeight}
+									entering={arrival.active}
+									enterIndex={i}
 								/>
 							</div>
 						{/each}
@@ -251,6 +280,7 @@
 				lbCurves={ctrl.lbCurves}
 				selectedKey={selectedId}
 				hoveredKey={hoveredId}
+				entering={arrival.active}
 			/>
 		</div>
 	</div>

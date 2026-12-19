@@ -103,46 +103,11 @@ write_files:
 {% endif %}
 
 {% if gpu_available %}
-  # GPU 스택(드라이버 + packaged DCGM daemon/exporter) 설치 스크립트
-  - path: /opt/afterglow/install_gpu_monitoring.sh
+  # Canonical GPU installer: NVIDIA driver (when none works) + DCGM 4 exporter + service discovery report
+  - path: {{ gpu_installer_path }}
     permissions: "0750"
-    content: |
-      #!/usr/bin/env bash
-      set -euo pipefail
-      export DEBIAN_FRONTEND=noninteractive
-
-      ARCH_DEB="$(dpkg --print-architecture)"
-      case "$ARCH_DEB" in
-        amd64) CUDA_REPO_ARCH=x86_64 ;;
-        arm64) CUDA_REPO_ARCH=sbsa ;;
-        *) echo "unsupported NVIDIA repository architecture: $ARCH_DEB" >&2; exit 1 ;;
-      esac
-
-      # NVIDIA 드라이버 (없을 때만)
-      if ! command -v nvidia-smi >/dev/null 2>&1; then
-        echo "[gpu-install] NVIDIA 드라이버 미발견 — ubuntu-drivers autoinstall"
-        apt-get update
-        apt-get install -y ubuntu-drivers-common
-        ubuntu-drivers autoinstall
-      fi
-
-      # NVIDIA CUDA repository + supported DCGM packages
-      . /etc/os-release
-      DISTRO="ubuntu${VERSION_ID//./}"
-      KEYRING_PKG="cuda-keyring_1.1-1_all.deb"
-      if [ ! -f /usr/share/keyrings/cuda-archive-keyring.gpg ]; then
-        curl -fsSL \
-          "https://developer.download.nvidia.com/compute/cuda/repos/${DISTRO}/${CUDA_REPO_ARCH}/${KEYRING_PKG}" \
-          -o "/tmp/${KEYRING_PKG}"
-        dpkg -i "/tmp/${KEYRING_PKG}"
-        rm -f "/tmp/${KEYRING_PKG}"
-      fi
-      apt-get update
-      apt-get install -y \
-        datacenter-gpu-manager \
-        datacenter-gpu-manager-exporter
-      systemctl enable --now nvidia-dcgm.service
-      systemctl enable --now nvidia-dcgm-exporter.service
+    encoding: gz+b64
+    content: {{ gpu_installer_payload }}
 {% endif %}
 
 {% if has_layers and union_cephx_rotate_hours > 0 %}
@@ -268,7 +233,7 @@ runcmd:
 {% endif %}
 {% endif %}
 {% if gpu_available %}
-  - /opt/afterglow/install_gpu_monitoring.sh
+  - {{ gpu_installer_command | yaml_str }}
 {% endif %}
 {% if data_mounts %}
   - systemctl enable --now afterglow-data-mounts.service
