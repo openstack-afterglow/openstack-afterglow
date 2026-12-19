@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -76,8 +77,8 @@ def _require_swift_success(response, action: str) -> None:
         raise RuntimeError(f"Swift {action} returned HTTP {response.status_code}")
 
 
-def _container_inventory(proxy, include_quarantine: bool, include_trash: bool) -> list[dict]:
-    all_containers = list(proxy.containers())
+def _container_inventory(all_containers, include_quarantine: bool, include_trash: bool) -> list[dict]:
+    all_containers = list(all_containers)
     seg_bytes_by_origin: dict[str, int] = {}
     for container in all_containers:
         name = container.name or ""
@@ -106,23 +107,79 @@ def _container_inventory(proxy, include_quarantine: bool, include_trash: bool) -
     return result
 
 
+@dataclass(frozen=True)
+class ProjectContainerListing:
+    items: list[dict]
+    readable: bool = True
+
+
+def is_rgw_unprovisioned_candidate(exc: Exception) -> bool:
+    """Recognize the ambiguous RGW account error, not an arbitrary HTTP 403.
+
+    Callers must also have a successful account read in the same inventory.
+    The response alone cannot distinguish an absent RGW user from a denial.
+    """
+    response = getattr(exc, "response", None)
+    if response is None or response.status_code != 403:
+        return False
+    try:
+        data = response.json()
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("Code") == "AccessDenied" and data.get("Message") == ""
+
+
+def _get_project_account(proxy, *, timeout: float, **query):
+    # Use the exact validated account URL, not SDK's slash-suffixed resource
+    # path or a provider-supplied pagination link. RGW supports explicit JSON.
+    return proxy.get(
+        proxy.endpoint_override,
+        params={"format": "json", **query},
+        timeout=timeout,
+        redirect=False,
+        allow_reauth=False,
+        raise_exc=False,
+        connect_retries=0,
+        status_code_retries=0,
+    )
+
+
 def list_project_containers(
     conn, project_id: str, include_quarantine: bool = False, include_trash: bool = False
-) -> list[dict]:
-    """Read one exact Swift account using the verified fixed admin-project credential.
+) -> ProjectContainerListing:
+    """Read one exact account without rescoping or mutating the shared proxy."""
+    from openstack.object_store.v1.container import Container
 
-    Keystone project membership is not Swift account ownership: do not rescope the
-    executor into each tenant. The native Swift reseller/admin policy still decides
-    whether its token may read AUTH_<project_id>. Never mutate the shared proxy while
-    parallel account reads are running, and never turn provider denials into emptiness.
-    """
     proxy = _project_account_proxy(conn, project_id)
-    try:
-        return _container_inventory(proxy, include_quarantine, include_trash)
-    except Exception as exc:
-        if _is_account_not_found(exc):
-            return []
-        raise
+    rows = []
+    marker = ""
+    while True:
+        with _get_project_account(proxy, timeout=5.0, **({"marker": marker} if marker else {})) as response:
+            if response.status_code == 404 and not marker:
+                return ProjectContainerListing([], readable=False)
+            if response.status_code == 204:
+                break
+            if response.status_code != 200:
+                if marker:
+                    # An error after a successful page is not an absent account.
+                    raise RuntimeError(f"Swift account pagination returned HTTP {response.status_code}")
+                _require_swift_success(response, "account GET")
+                raise RuntimeError(f"Swift account GET returned HTTP {response.status_code}")
+            try:
+                page = response.json()
+            except ValueError:
+                raise RuntimeError("Malformed Swift account listing") from None
+            if not isinstance(page, list):
+                raise RuntimeError("Malformed Swift account listing")
+            if not page:
+                break
+            for row in page:
+                name = row.get("name") if isinstance(row, dict) else None
+                if not isinstance(name, str) or name <= marker:
+                    raise RuntimeError("Invalid Swift account listing marker")
+                marker = name
+                rows.append(Container.existing(name=name, count=row.get("count"), bytes=row.get("bytes")))
+    return ProjectContainerListing(_container_inventory(rows, include_quarantine, include_trash))
 
 
 def _project_account_proxy(conn, project_id: str):
@@ -181,7 +238,7 @@ def list_containers(
             endpoint = "(resolve failed)"
         _logger.info("Swift list_containers: project_id=%s endpoint=%s", project_id, endpoint)
 
-        return _container_inventory(conn.object_store, include_quarantine, include_trash)
+        return _container_inventory(conn.object_store.containers(), include_quarantine, include_trash)
     except Exception as exc:
         if _is_account_not_found(exc) or _is_unauthorized(exc):
             _logger.info("Swift 계정 미초기화/권한 없음 — 빈 목록 반환")
@@ -241,7 +298,7 @@ def count_containers_all_projects(
     """Count readable accounts using only the verified admin-project credential.
 
     Consume the complete native project inventory, then HEAD each exact account.
-    A 404 is empty; 401/403 is unreadable, never proof of an empty RGW account.
+    A 404 is empty; a 403 needs a matching RGW GET and a successful peer HEAD.
     Any other error or unfinished read invalidates the entire observation.
     """
     projects = list(conn.identity.projects())
@@ -251,7 +308,7 @@ def count_containers_all_projects(
     if not project_ids:
         return AccountContainerCount(0, 0)
 
-    def _count_for_project(pid: str) -> AccountContainerCount:
+    def _count_for_project(pid: str) -> tuple[int | None, int]:
         proxy = _project_account_proxy(conn, pid)
         try:
             response = proxy.head("/", connect_retries=0, raise_exc=True, timeout=per_request_timeout)
@@ -262,28 +319,45 @@ def count_containers_all_projects(
                 value = headers.get("x-account-container-count")
             if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
                 raise ValueError("Invalid Swift container count")
-            return AccountContainerCount(int(value), 0)
+            return int(value), 200
         except Exception as exc:
             if _is_account_not_found(exc):
-                return AccountContainerCount(0, 0)
+                return None, 404
             status = getattr(exc, "http_status", None) or getattr(exc, "status_code", None)
-            if _is_unauthorized(exc) or status == 403:
-                return AccountContainerCount(0, 1)
+            if _is_unauthorized(exc):
+                return None, 401
+            if status == 403:
+                return None, 403
             raise
+
+    def _confirm_rgw_candidate(pid: str) -> bool:
+        proxy = _project_account_proxy(conn, pid)
+        with _get_project_account(proxy, timeout=per_request_timeout, limit=1) as response:
+            if response.status_code != 403:
+                return False
+            try:
+                _require_swift_success(response, "account GET")
+            except Exception as exc:
+                return is_rgw_unprovisioned_candidate(exc)
+        return False
 
     workers = min(max(1, max_workers), len(project_ids))
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
-    try:
-        futures = [executor.submit(_count_for_project, pid) for pid in project_ids]
-        _, not_done = concurrent.futures.wait(futures, timeout=total_budget)
+    deadline = time.monotonic() + total_budget
+
+    def _collect(futures):
+        _, not_done = concurrent.futures.wait(futures, timeout=max(0.0, deadline - time.monotonic()))
         if not_done:
-            for future in not_done:
-                future.cancel()
             raise TimeoutError("Swift all-project inventory incomplete")
-        counts = [future.result() for future in futures]
-        return AccountContainerCount(
-            sum(result.container_count for result in counts), sum(result.unreadable_accounts for result in counts)
-        )
+        return [future.result() for future in futures]
+
+    try:
+        counts = _collect([executor.submit(_count_for_project, pid) for pid in project_ids])
+        unreadable = sum(status in {401, 403} for _, status in counts)
+        if any(count is not None for count, _ in counts):
+            candidates = [pid for pid, (_, status) in zip(project_ids, counts, strict=True) if status == 403]
+            unreadable -= sum(_collect([executor.submit(_confirm_rgw_candidate, pid) for pid in candidates]))
+        return AccountContainerCount(sum(count or 0 for count, _ in counts), unreadable)
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
 

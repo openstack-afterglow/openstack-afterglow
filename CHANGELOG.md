@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.55.17] - 2026-12-20 (UTC)
+
+### Fixed
+
+- 관리자 오브젝트 스토리지가 정확한 Swift 계정 URL에서 JSON으로 버킷을 읽습니다. 같은 조회에서 정상 계정이 확인되면 RGW 미생성 계정은 부분 조회 경고 대신 접힌 안내로 표시하고 전체 합계를 유지합니다. 전체 접근 실패는 계속 부분 조회로 표시합니다.
+
+### Fixed (English)
+
+- Admin Object Storage reads JSON from the exact Swift account URL. With a successful account read in the same inventory, unprovisioned RGW accounts appear in a collapsed note without suppressing totals. An all-account denial remains a partial result.
+
 ## [1.55.16] - 2026-12-20 (UTC)
 
 ### Fixed

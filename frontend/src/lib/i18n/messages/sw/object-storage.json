@@ -274,6 +274,7 @@
 	"buckets.adminPage.projectActionsOnly": "Bucket huundwa katika mradi uliothibitishwa wa sasa. Ni bucket zinazomilikiwa na mradi huo pekee zinazoweza kufutwa; bucket za miradi mingine ni za kusoma tu.",
 	"buckets.adminPage.partial": "Imeshindwa kusoma akaunti {unavailable} kati ya miradi {total}. Bucket zinazosomeka pekee zinaonyeshwa; jumla za mfumo hazipatikani.",
 	"buckets.adminPage.unavailableAccounts": "Miradi isiyopatikana",
+	"buckets.adminPage.unprovisionedAccounts": "Miradi ambayo bado haina akaunti ya Swift: {count} (hakuna ndoo)",
 	"buckets.adminPage.accountReason.denied": "Ufikiaji asilia umekataliwa",
 	"buckets.adminPage.accountReason.failed": "Utafutaji asilia umeshindwa",
 	"buckets.adminPage.partialEmpty": "Hakuna bucket zinazoweza kuonyeshwa kutoka akaunti zinazosomeka. Orodha kamili haijathibitishwa.",

@@ -274,6 +274,7 @@
 	"buckets.adminPage.projectActionsOnly": "বাকেট বর্তমান প্রমাণীকৃত প্রকল্পে তৈরি হয়। শুধু সেই প্রকল্পের মালিকানাধীন বাকেট মুছতে পারবেন; অন্য প্রকল্পের বাকেট শুধু দেখা যাবে।",
 	"buckets.adminPage.partial": "মোট {total}টি প্রকল্প অ্যাকাউন্টের মধ্যে {unavailable}টি পড়া যায়নি। শুধু পড়া যায় এমন বাকেট দেখানো হচ্ছে; সামগ্রিক মোট পাওয়া যাচ্ছে না।",
 	"buckets.adminPage.unavailableAccounts": "অনুপলব্ধ প্রকল্প",
+	"buckets.adminPage.unprovisionedAccounts": "এখনও Swift অ্যাকাউন্ট নেই এমন প্রকল্প: {count} (কোনো বাকেট নেই)",
 	"buckets.adminPage.accountReason.denied": "মূল পরিষেবায় প্রবেশ প্রত্যাখ্যাত",
 	"buckets.adminPage.accountReason.failed": "মূল পরিষেবার অনুসন্ধান ব্যর্থ",
 	"buckets.adminPage.partialEmpty": "পড়া যায় এমন অ্যাকাউন্টে দেখানোর মতো বাকেট নেই। সম্পূর্ণ তালিকা যাচাই করা হয়নি।",

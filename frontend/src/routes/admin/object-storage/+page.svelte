@@ -31,9 +31,11 @@
 		bytes_used: number;
 	}
 
-	interface UnavailableAccount { project_id: string; project_name: string; reason: 'denied' | 'failed' }
-	interface AdminSwiftInventory { items: SwiftContainer[]; project_count: number; partial: boolean; unavailable_projects: UnavailableAccount[] }
+	interface InventoryProject { project_id: string; project_name: string }
+	interface UnavailableAccount extends InventoryProject { reason: 'denied' | 'failed' }
+	interface AdminSwiftInventory { items: SwiftContainer[]; project_count: number; partial: boolean; unavailable_projects: UnavailableAccount[]; unprovisioned_projects: InventoryProject[] }
 	let unavailableAccounts = $state<UnavailableAccount[]>([]);
+	let unprovisionedAccounts = $state<InventoryProject[]>([]);
 	let queriedProjects = $state(0);
 	let partial = $state(false);
 
@@ -67,10 +69,11 @@
 			);
 			containers = result.items;
 			unavailableAccounts = result.unavailable_projects;
+			unprovisionedAccounts = result.unprovisioned_projects ?? [];
 			queriedProjects = result.project_count;
 			partial = result.partial;
 		} catch (reason) {
-			containers = []; unavailableAccounts = []; partial = false;
+			containers = []; unavailableAccounts = []; unprovisionedAccounts = []; partial = false;
 			inventoryError = reason instanceof Error ? reason.message : scopeT('state.unavailable');
 		} finally {
 			loading = false;
@@ -179,6 +182,17 @@
 			<ul class="mt-3 max-h-64 space-y-2 overflow-y-auto text-sm text-ink-2">
 				{#each unavailableAccounts as account (account.project_id)}
 					<li class="break-words">{account.project_name} · <code class="break-all">{account.project_id}</code> · {t(`buckets.adminPage.accountReason.${account.reason}`)}</li>
+				{/each}
+			</ul>
+		</details>
+	{/if}
+
+	{#if unprovisionedAccounts.length > 0}
+		<details class="my-3 rounded-lg border border-line p-3">
+			<summary class="cursor-pointer text-sm text-ink-2">{t('buckets.adminPage.unprovisionedAccounts', { count: unprovisionedAccounts.length })}</summary>
+			<ul class="mt-3 max-h-64 space-y-2 overflow-y-auto text-sm text-ink-2">
+				{#each unprovisionedAccounts as account (account.project_id)}
+					<li class="break-words">{account.project_name} · <code class="break-all">{account.project_id}</code></li>
 				{/each}
 			</ul>
 		</details>

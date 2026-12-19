@@ -274,6 +274,7 @@
 	"buckets.adminPage.projectActionsOnly": "Buckets are created in the current authenticated project. Only buckets owned by that project can be deleted; other projects' buckets are read-only.",
 	"buckets.adminPage.partial": "Could not read {unavailable} of {total} project accounts. Only readable buckets are shown; global totals are unavailable.",
 	"buckets.adminPage.unavailableAccounts": "Unavailable projects",
+	"buckets.adminPage.unprovisionedAccounts": "Projects without a Swift account yet: {count} (no buckets)",
 	"buckets.adminPage.accountReason.denied": "Native access denied",
 	"buckets.adminPage.accountReason.failed": "Native lookup failed",
 	"buckets.adminPage.partialEmpty": "No buckets can be shown from readable accounts. The complete inventory is unverified.",

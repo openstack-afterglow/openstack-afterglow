@@ -37,7 +37,7 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	auth.set({ ...initial, token: 'human-token', sessionId: 'session', userId: 'human', projectId: 'project-a', domainId: 'domain-a', isSystemAdmin: true });
 	setAdminInventoryScope('', '');
-	mocks.get.mockResolvedValue({ items: buckets, project_count: 2, partial: false, unavailable_projects: [] });
+	mocks.get.mockResolvedValue({ items: buckets, project_count: 2, partial: false, unavailable_projects: [], unprovisioned_projects: [] });
 	mocks.delete.mockResolvedValue(undefined);
 	mocks.confirm.mockResolvedValue(true);
 });
@@ -87,7 +87,7 @@ describe.each([true, false])('administrator Swift account inventory (desktop=%s)
 		expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/object-storage?include_quarantine=true&include_trash=true&include_deleted=true', 'human-token', undefined, expect.any(Object));
 	});
 	it('retains readable accounts and discloses missing accounts without presenting global totals', async () => {
-		mocks.get.mockResolvedValue({ items: [buckets[0]], project_count: 2, partial: true, unavailable_projects: [{ project_id: 'project-b', project_name: 'Beta', reason: 'denied' }] });
+		mocks.get.mockResolvedValue({ items: [buckets[0]], project_count: 2, partial: true, unavailable_projects: [{ project_id: 'project-b', project_name: 'Beta', reason: 'denied' }], unprovisioned_projects: [] });
 		render(Page);
 		await screen.findByRole('link', { name: 'same-name' });
 		expect(screen.queryByTestId('inventory-totals')).toBeNull();
@@ -96,8 +96,20 @@ describe.each([true, false])('administrator Swift account inventory (desktop=%s)
 		expect(screen.getByText(/네이티브 접근 거부/)).toBeTruthy();
 		expect(screen.getAllByRole('link', { name: 'same-name' })).toHaveLength(1);
 	});
+	it('renders the 27 readable buckets and a collapsed neutral note for 19 unprovisioned accounts', async () => {
+		const items = Array.from({ length: 27 }, (_, i) => ({ ...buckets[0], project_id: `readable-${i}` }));
+		const unprovisioned_projects = Array.from({ length: 19 }, (_, i) => ({ project_id: `new-${i}`, project_name: `New ${i}`, reason: 'not_provisioned' }));
+		mocks.get.mockResolvedValue({ items, project_count: 46, partial: false, unavailable_projects: [], unprovisioned_projects });
+		render(Page);
+		expect(await screen.findAllByRole('link', { name: 'same-name' })).toHaveLength(27);
+		const note = screen.getByText('Swift 계정이 아직 생성되지 않은 프로젝트 19개(버킷 없음)').closest('details');
+		expect(note?.open).toBe(false);
+		expect(note?.textContent).toContain('new-18');
+		expect(screen.getByTestId('inventory-totals')).toBeTruthy();
+		expect(screen.queryByText(/계정을 조회하지 못했습니다/)).toBeNull();
+	});
 	it('does not show a successful empty list when every selected account is unavailable', async () => {
-		mocks.get.mockResolvedValue({ items: [], project_count: 1, partial: true, unavailable_projects: [{ project_id: 'project-b', project_name: 'Beta', reason: 'denied' }] });
+		mocks.get.mockResolvedValue({ items: [], project_count: 1, partial: true, unavailable_projects: [{ project_id: 'project-b', project_name: 'Beta', reason: 'denied' }], unprovisioned_projects: [] });
 		render(Page);
 		await screen.findByText('조회 가능한 계정에서 표시할 버킷이 없습니다. 전체 목록은 확인되지 않았습니다.');
 		expect(screen.queryByText('생성된 버킷이 없습니다.')).toBeNull();

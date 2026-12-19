@@ -439,7 +439,7 @@ Provider organization의 `require_current`는 SQL binding snapshot을 읽고 검
 
 관리자 overview의 native read는 strict collector를 요청해 성공한0과 실패/null을 구분하고 `collected_at`, `unavailable_sections`, `disabled_sections` 및 독립 volume/image capacity를 반환한다. Placement inventory와 allocation-ratio 용량은 Nova allocated vCPU 및 실측 CPU와 다른 분모이며, storage pool 합계·provisioned Cinder·Glance bytes는 실제 물리 사용량으로 합성하지 않는다. Monitoring은 실패한 선택 service counter만 unavailable로 두고 확인한 telemetry/다른 section을 보존한다. Identity group/domain 실패도 기존 partial metadata를 사용한다. Endpoint/권한/기존 cache·retry 정책은 보존하고 DB/schema·background collector는 추가하지 않는다.
 
-Swift overview의 `count_containers_all_projects(conn)`는 검증된 고정 admin-project 연결로 Keystone 전체 project inventory를 끝까지 읽고, `list_project_containers`와 같은 검증 account URL/독립 proxy로 각 `AUTH_<project_id>`를 병렬 HEAD한다. Tenant별 Keystone rescope와 공유 proxy/session 변경은 하지 않는다. 404는 빈 계정이며 401/403은 Ceph RGW의 미생성/거부 구별이 불가능하므로 0으로 단정하지 않고 `object_storage_unreadable_accounts`로 센다. `object_storage_containers_count`는 읽을 수 있는 계정의 합이며 일부 계정 미확인은 카드의 지역화된 보조 문구로 표시하고 `unavailable_sections`에는 넣지 않는다. 전체 project inventory 실패·잘못된 count header·그 외 provider 오류·요청/전체 예산 timeout은 두 값을 null로 하고 `object_storage` unavailable을 유지한다. Service disabled는 두 값 null과 `disabled_sections`로 구분하며 native 정책·쓰기·계정 생성은 바꾸지 않는다.
+Swift overview의 `count_containers_all_projects(conn)`는 검증된 고정 admin-project 연결로 Keystone 프로젝트 목록을 읽고 각 `AUTH_<project_id>`를 병렬 HEAD한다. 404는 빈 계정이며 401과 확인되지 않은 403은 `object_storage_unreadable_accounts`로 센다. 유효한 count를 얻은 HEAD가 하나 이상일 때만 403 계정에 `limit=1&format=json` GET을 보내어 RGW의 빈 `Message` / `AccessDenied` 응답을 확인한다. 해당 응답은 미생성으로 처리한다. 읽을 수 있는 계정의 합은 `object_storage_containers_count`이고 일부 계정 미확인은 보조 문구로 표시한다. Directory/HEAD 실패(5xx, 잘못된 헤더 등)와 요청 또는 전체 예산 timeout은 기존대로 섹션을 unavailable로 둔다. 재인증·우회·쓰기·계정 생성은 하지 않는다.
 
 필수 overview 응답 field cutover는 read-through namespace를 `afterglow:admin:overview:v3`로 이동한다. 이전 JSON이 새 response model을500으로 깨뜨리거나 실패/null을 다시0으로 보이게 하지 않으며 기존 `overview*` mutation 무효화와 TTL은 유지한다. 브라우저 공통 GET은 `cache=true`를 사용할 수 있으므로 명시 caller만의 예외가 아니다. 새 frontend/API cohort와 구형 response를 혼동하지 않는다.
 
@@ -2036,7 +2036,7 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 ### 관리자 Swift inventory
 
-`GET /api/v1/admin/object-storage`는 consumer 목록의 이전 `all_projects` 분기를 대체한다. Fresh human system-admin·검증된 고정 native admin-project executor와 fresh 프로젝트 디렉터리에서 정확한 계정만 조회하며 재인증·공유 endpoint 변경은 없다. 응답은 readable `items`, `project_count`, `partial`, 안전한 `unavailable_projects`다. Account404만 빈 계정이고403/서버 장애는 per-project unavailable이며 다른 readable rows를 숨기지 않는다. Partial UI는 전체 합계를 숨기고 미조회 프로젝트를 공개한다. Directory/endpoint 검증은 전체 오류이며403을 빈 계정으로 바꾸지 않는다. Consumer 격리와 `(project_id,name)`·현재 프로젝트 mutation 경계를 유지한다. 실제 Kolla account-in-URL=yes와 AUTH catalog 형태는 확인됐지만57enabled 계정 중27foreign403이 관찰되어 전체 권한은 가정하지 않는다. 신규 schema/config/IAM 변경은 없고 원 screenshot500 traceback은 확정하지 않는다.
+`GET /api/v1/admin/object-storage`는 fresh human system-admin·검증된 고정 native admin-project executor와 fresh 프로젝트 디렉터리를 요구한다. SDK 기본 목록 URL 대신 정확한 `AUTH_<project_id>` URL에 `format=json`을 명시하고 marker로 페이지를 읽는다. 공유 endpoint 변경, tenant rescope, 재인증, redirect는 하지 않는다. 응답은 `items`, `project_count`, `partial`, `unavailable_projects`, `unprovisioned_projects`다. 첫 페이지 404는 빈 계정이지만 credential 증거가 아니다. 동일 실행에서 하나 이상의 정상 목록 응답을 검증한 경우에만 첫 페이지의 특정 RGW 403 (`AccessDenied`, 빈 `Message`)을 `not_provisioned`로 추정한다. 같은 응답을 내는 실제 정책 거부는 구별할 수 없으므로 이 분류는 인벤토리 한정이며 권한 판단에 사용하지 않는다. 전부 403, 401, 기타 거부와 서버/전송 오류는 `partial`을 유지한다. 화면은 `partial` 여부와 무관하게 읽은 행을 표시하고, 부분 조회에서는 합계를 숨긴다. 미생성 계정은 접힌 중립 안내에만 표시한다. MCP object-storage는 현재 프로젝트의 정확한 scope만 사용하므로 이 추정을 적용하지 않는다.
 
 ### 오브젝트 업로드 검사와 그리드 탐색기
 
@@ -2549,9 +2549,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1cc1e4510a052f61a88e46cf527a4a64cf4887cdfb460ea79a4de1deab516061",
-  "reviewed_at": "2026-12-19T16:27:14Z",
-  "summary": "Merge dev (#128 reconciler census) into #129: fresh role reads only before authority writes; admin flavor N+1 removal; 1.55.16"
+  "source_sha256": "7e6c4a3aeb11a650b04f5863d169a0c09022adcfc88f343c64c63f52e83f5f14",
+  "reviewed_at": "2026-12-19T19:22:27Z",
+  "summary": "Swift admin inventory: exact JSON account reads, same-run RGW evidence, overview and localized partial UI"
 }
 ```
 <!-- architecture-review:end -->
