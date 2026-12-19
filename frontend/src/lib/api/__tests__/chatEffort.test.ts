@@ -40,6 +40,18 @@ describe('effortOptionsFor', () => {
 		expect(effortOptionsFor(model.capabilities, model.reasoning_none_supported)).toEqual(['auto', 'low', 'medium', 'high']);
 		expect(normalizeEffort('none', model.capabilities, model.reasoning_none_supported)).toBe('auto');
 	});
+	it('preserves all advertised Gemini Helium efforts and leaves the provider default on auto', () => {
+		const values = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+		const caps = { reasoning: true, reasoning_options: [{ type: 'effort', values }] };
+		expect(effortOptionsFor(caps)).toEqual(['auto', ...values]);
+		for (const value of values) expect(normalizeEffort(value, caps)).toBe(value);
+		expect(normalizeEffort(null, caps)).toBe('auto');
+		expect(normalizeEffort('none', caps)).toBe('auto');
+		expect(effortLabel('minimal')).not.toBe(effortLabel('none'));
+		expect(effortLabel('xhigh')).not.toBe(effortLabel('high'));
+		expect(effortLabel('minimal')).not.toBe('minimal');
+		expect(effortLabel('xhigh')).not.toBe('xhigh');
+	});
 	it('reasoning 미지원이면 none 지원 값과 무관하게 빈 배열', () => {
 		expect(effortOptionsFor({ reasoning: false }, true)).toEqual([]);
 	});

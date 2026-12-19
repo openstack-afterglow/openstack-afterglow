@@ -20,6 +20,7 @@
 	"catalog.version": "カタログ版: {version}",
 	"catalog.verified": "確認日: {date}",
 	"catalog.source": "公式出典",
+	"catalog.deprecated": "非推奨",
 	"catalog.description": "公式公開の仕様と価格を収録した読み取り専用カタログです。開発者が出典を確認して更新します。互換 API には適用されません。",
 	"family.native": "ネイティブ",
 	"family.compatible": "互換 API",

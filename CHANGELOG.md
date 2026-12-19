@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.55.13] - 2026-12-19 (UTC)
+
+### Changed
+
+- 관리자 모델 목록·검색·등록 검토에서 Lumen 카탈로그의 지원 중단 상태를 표시합니다. 튜토리얼 카탈로그는 Gemini Helium, Carbon과 지원 중단된 Argon을 예시로 보여 줍니다.
+- 오디오 스튜디오가 기존 24 kHz 외에도 Lumen이 광고하는 8/16 kHz 실시간 전사 입력을 지원합니다. Gemini Helium의 `minimal`과 `xhigh`는 독립된 선택지로 유지되며 `자동`은 공급자 기본값입니다.
+
+### Changed (English)
+
+- The admin model inventory, discovery and registration review show the deprecated status from Lumen. The tutorial catalog now illustrates Gemini Helium, Carbon and deprecated Argon.
+- Audio Studio accepts advertised 8/16 kHz realtime transcription input alongside 24 kHz. Gemini Helium's `minimal` and `xhigh` remain distinct choices, and `Auto` leaves the default to the provider.
+
 ## [1.55.12] - 2026-12-19 (UTC)
 
 ### Fixed

@@ -570,9 +570,14 @@ describe('Realtime Voice', () => {
 		} finally { state.mockRestore(); discarded.mockRestore(); applied.mockRestore(); }
 	});
 
-	it.each(['gpt-realtime-whisper', 'gpt-transcribe'])('commits PCM and retains terminal transcription for %s', async (modelName) => {
-		current = { ...model(), model_name: modelName, display_name: modelName };
-		calls.capabilities.mockResolvedValue({ ...capability(), realtime_kind: 'transcription', available_voices: [], default_voice: null, output_sample_rate_hz: 0 });
+	it.each([
+		{ modelName: 'gpt-realtime-whisper', provider: 'openai', rate: 24000 },
+		{ modelName: 'gpt-transcribe', provider: 'openai', rate: 24000 },
+		{ modelName: 'gemini-transcribe-live-1', provider: 'gemini', rate: 16000 },
+		{ modelName: 'gemini-transcribe-live-1', provider: 'gemini', rate: 8000 }
+	])('commits $rate Hz PCM and retains terminal transcription for $modelName', async ({ modelName, provider, rate }) => {
+		current = { ...model(), provider_type: provider, model_name: modelName, display_name: modelName };
+		calls.capabilities.mockResolvedValue({ ...capability(), realtime_kind: 'transcription', available_voices: [], default_voice: null, input_sample_rate_hz: rate, output_sample_rate_hz: 0 });
 		const track = { stop: vi.fn(), enabled: true };
 		vi.stubGlobal('navigator', { userAgent: navigator.userAgent, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } });
 		renderVoice();
@@ -584,7 +589,7 @@ describe('Realtime Voice', () => {
 		expect(calls.createSession).toHaveBeenCalledWith(17, null, expect.anything(), expect.any(String), expect.any(AbortSignal), 'transcription', { max_duration_seconds: 300 });
 		const socket = Socket.instances[0];
 		socket.open();
-		socket.message({ type: 'session.ready', realtime_kind: 'transcription', input_sample_rate_hz: 24000, output_sample_rate_hz: 0 });
+		socket.message({ type: 'session.ready', realtime_kind: 'transcription', input_sample_rate_hz: rate, output_sample_rate_hz: 0 });
 		await screen.findByText(t('realtimeVoice.connectedMicrophoneOn'));
 		Capture.current?.port.onmessage?.({ data: new Int16Array([10, -10]).buffer } as MessageEvent<ArrayBuffer>);
 		await fireEvent.click(screen.getByRole('button', { name: t('realtimeTranscription.commit') }));

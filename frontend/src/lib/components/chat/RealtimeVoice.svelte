@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
-	import { realtimeVoiceApi, realtimeReadiness, realtimeMode, applyTranscriptionFrame, pcm16Base64, decodePcm16, REALTIME_OUTPUT_LANGUAGE, REALTIME_REASONING_EFFORTS, type RealtimeReasoningEffort, type RealtimeModel, type RealtimeCapabilities, type RealtimeScope, type RealtimeMode, type RealtimeTranscript } from '$lib/api/realtimeVoice';
+	import { realtimeVoiceApi, realtimeReadiness, realtimeMode, applyTranscriptionFrame, pcm16Base64, decodePcm16, REALTIME_OUTPUT_LANGUAGE, REALTIME_REASONING_EFFORTS, REALTIME_TRANSCRIPTION_INPUT_RATES, type RealtimeReasoningEffort, type RealtimeModel, type RealtimeCapabilities, type RealtimeScope, type RealtimeMode, type RealtimeTranscript } from '$lib/api/realtimeVoice';
 	import { ApiError } from '$lib/api/client';
 	import { encodeRealtimeImageFrame, REALTIME_IMAGE_ACCEPT, REALTIME_IMAGE_FRAME_BYTES, REALTIME_IMAGES_PER_SESSION } from '$lib/api/realtimeImage';
 	import { Alert, Button, Card, Field, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
@@ -359,7 +359,7 @@
 				case 'session.ready':
 					if (connected || context) break;
 					if (media && (packet.realtime_kind ?? 'conversation') === activeMode &&
-						[16000, 24000].includes(packet.input_sample_rate_hz) &&
+						(activeMode === 'transcription' ? REALTIME_TRANSCRIPTION_INPUT_RATES : [16000, 24000]).includes(packet.input_sample_rate_hz) &&
 						(activeMode === 'conversation' || packet.input_sample_rate_hz === capabilities?.input_sample_rate_hz) &&
 						packet.output_sample_rate_hz === (activeMode === 'transcription' ? 0 : 24000)) {
 						void captureAudio(media, packet.input_sample_rate_hz, epoch, experience).catch(() => { if (epoch === generation && activeOwner === ownerKey && scope) { error = t('realtimeVoice.microphoneStreamFailed'); experienceState(experience, 'error', 5); stop(false, false, activeMode === 'transcription'); } });

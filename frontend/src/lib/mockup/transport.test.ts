@@ -468,9 +468,13 @@ describe('mockup transport', () => {
 		const { maybeMockJson } = await import('./transport');
 		const catalog = await maybeMockJson<{ catalog_version: string; providers: { provider_type: string; models: { id: string; source_urls: string[] }[] }[] }>('GET', '/api/v1/chat/admin/models/native-catalog');
 		if (typeof catalog === 'symbol') throw new Error('Expected synthetic catalog');
-		expect(catalog).toMatchObject({ catalog_version: '2026-11-17', providers: expect.arrayContaining([
+		expect(catalog).toMatchObject({ catalog_version: '2026-12-18', providers: expect.arrayContaining([
 			expect.objectContaining({ provider_type: 'openai', models: expect.arrayContaining([expect.objectContaining({ id: 'gpt-6-luna', token_pricing: expect.objectContaining({ long_context: expect.objectContaining({ threshold_tokens: 272000 }) }) }), expect.objectContaining({ id: 'text-embedding-3-small', embedding: expect.objectContaining({ default_dimensions: 1536, min_dimensions: 1, max_dimensions: 1536, allowed_dimensions: null }) })]) }),
-			expect.objectContaining({ provider_type: 'anthropic' }), expect.objectContaining({ provider_type: 'gemini' }), expect.objectContaining({ provider_type: 'perplexity' }),
+			expect.objectContaining({ provider_type: 'anthropic' }), expect.objectContaining({ provider_type: 'gemini', models: expect.arrayContaining([
+				expect.objectContaining({ id: 'gemini-helium', status: 'active', capabilities: expect.objectContaining({ reasoning_options: [{ type: 'effort', values: ['minimal', 'low', 'medium', 'high', 'xhigh'] }] }) }),
+				expect.objectContaining({ id: 'gemini-4-carbon', status: 'active' }),
+				expect.objectContaining({ id: 'gemini-4-argon', status: 'deprecated' }),
+			]) }), expect.objectContaining({ provider_type: 'perplexity' }),
 		]) });
 		expect(catalog.providers.every(provider => provider.models.length >= 3)).toBe(true);
 		const rows = await maybeMockJson<{ id: number; provider_family: string; price_origin: string }[]>('GET', '/api/v1/chat/admin/models');

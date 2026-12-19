@@ -6,6 +6,7 @@ import type { ExperienceContext } from '$lib/utils/experience';
 
 export type RealtimeMode = 'conversation' | 'transcription' | 'translation' | 'live';
 export const REALTIME_OUTPUT_LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+export const REALTIME_TRANSCRIPTION_INPUT_RATES: readonly number[] = [8000, 16000, 24000];
 export const REALTIME_REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type RealtimeReasoningEffort = typeof REALTIME_REASONING_EFFORTS[number];
 export interface RealtimeTranscript {
@@ -83,7 +84,7 @@ export function realtimeReadiness(model: RealtimeModel | undefined, current: Rea
 		}
 	}
 	if (mode === 'transcription') {
-		if (current.input_sample_rate_hz !== 24000 || current.output_sample_rate_hz !== 0 || current.max_duration_seconds < 10) return t('realtimeVoiceApi.streamFormatUnverified');
+		if (!REALTIME_TRANSCRIPTION_INPUT_RATES.includes(current.input_sample_rate_hz) || current.output_sample_rate_hz !== 0) return t('realtimeVoiceApi.streamFormatUnverified');
 	} else if (mode === 'translation') {
 		if (current.input_sample_rate_hz !== 24000 || current.output_sample_rate_hz !== 24000 ||
 			!current.realtime_session_fields?.includes('output_language')) return t('realtimeVoiceApi.streamFormatUnverified');

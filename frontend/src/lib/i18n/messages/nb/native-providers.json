@@ -20,6 +20,7 @@
 	"catalog.version": "Katalogversjon: {version}",
 	"catalog.verified": "Bekreftet: {date}",
 	"catalog.source": "Offisiell kilde",
+	"catalog.deprecated": "Utfaset",
 	"catalog.description": "Skrivebeskyttet katalog over offisielle spesifikasjoner og priser. Utviklere bekrefter og oppdaterer kildene. Kompatible API-er bruker aldri katalogen.",
 	"family.native": "Innebygd",
 	"family.compatible": "Kompatibelt API",

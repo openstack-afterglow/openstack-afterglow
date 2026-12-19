@@ -2342,6 +2342,7 @@
 								<span class="truncate text-sm font-medium text-[var(--color-ink-1)]">{displayModelTitle(m)}</span>
 							<Pill tone={m.is_active ? 'success' : 'neutral'} size="xs">{(m.model_kind ?? 'text') === 'text' ? (m.is_active ? t('configuration.activeSaved') : t('configuration.inactiveSaved')) : (m.is_active ? t('configuration.adminEnabledExecutionSeparate') : t('configuration.adminDisabledSaved'))}</Pill>
 							<Pill tone="neutral" size="xs">{modelKindLabel(m.model_kind ?? 'text')}</Pill>
+							{#if m.catalog_entry?.status === 'deprecated'}<Pill tone="warning" size="xs">{nativeT('catalog.deprecated')}</Pill>{/if}
 							{#if m.provider_family}<Pill tone="neutral" size="xs">{nativeT(m.provider_family === 'native' ? 'family.native' : 'family.compatible')}</Pill>{/if}
 							<Pill tone={m.price_origin === 'manual' ? 'success' : catalogPriced ? 'accent' : 'neutral'} size="xs">{nativeT(m.price_origin === 'manual' ? 'price.manual' : catalogPriced ? 'price.nativeCatalog' : 'price.unpriced')}</Pill>
 								{#if m.catalog_version}<span class="text-xs text-ink-2">{nativeT('catalog.version', { version: m.catalog_version })}</span>{/if}
@@ -2505,6 +2506,7 @@
 							{#each registrationReview.entries as entry, index (entry.name)}
 								<div class="border-t border-line pt-4" data-testid="registration-entry">
 									<p class="break-all font-mono text-sm text-ink-1">{entry.name}</p>
+									{#if entry.catalogEntry?.status === 'deprecated'}<Pill tone="warning" size="xs">{nativeT('catalog.deprecated')}</Pill>{/if}
 									<p class="mt-1 text-xs text-ink-2">{t('configuration.registrationReportedLimits', { v0: entry.purpose === 'unknown' ? t('pricing.candidateReadiness', { kind: t('pricing.unknownPurpose') }) : entry.purpose === 'non_chat' ? t('pricing.candidateReadiness', { kind: t('pricing.nonChatPurpose') }) : t('configuration.reviewChatCandidate'), v1: entry.inputTokenLimit == null ? t('configuration.unknown') : formatNumber(entry.inputTokenLimit), v2: entry.outputTokenLimit == null ? t('configuration.unknown') : formatNumber(entry.outputTokenLimit) })}</p>
 									{#if registrationOutcomes[entry.name] === 'success'}
 										<Pill tone="success" size="sm">{t('configuration.registeredNoRepeatRequest')}</Pill>
@@ -2624,6 +2626,7 @@
 										<input class="mt-1" type="checkbox" aria-label={candidate.id} disabled={registeringBulk} bind:checked={selectedAvail[candidate.id]} />
 										<span class="min-w-0 break-all"><span class="block font-mono">{candidate.id}</span>
 											{#if candidate.display_name}<span class="block text-xs text-[var(--color-ink-2)]">{candidate.display_name}</span>{/if}
+											{#if candidate.catalog_entry?.status === 'deprecated'}<Pill tone="warning" size="xs">{nativeT('catalog.deprecated')}</Pill>{/if}
 											<span class="block text-xs text-[var(--color-ink-2)]">{t('pricing.candidateReadiness', { kind: knownModelKind(candidate.model_kind) ? MEDIA_LABELS[knownModelKind(candidate.model_kind)!] : candidate.model_kind == null && candidate.purpose === 'chat' ? t('pricing.textCandidate') : t('pricing.unknownKind') })}</span>
 										</span>
 									</label>
