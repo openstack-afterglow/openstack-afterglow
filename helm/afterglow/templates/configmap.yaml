@@ -28,6 +28,7 @@ data:
 
     [backup_system_account]
     enabled = {{ .Values.backupSystemAccount.enabled | default false }}
+    sweep_seconds = {{ .Values.backupSystemAccount.sweepSeconds }}
 
     [logging]
     log_directory = {{ .Values.logging.logDirectory | default "logs" | quote }}

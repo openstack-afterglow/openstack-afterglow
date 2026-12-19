@@ -34,6 +34,7 @@ MUTATION_RENEW_SECONDS = 10
 MAX_WRITES = 20
 GRACE_SECONDS = 300
 POLL_SECONDS = 15
+READY_TTL_SECONDS = 120
 _LANES = ("afterglow:auto_backup", "afterglow:auto_snapshot")
 _ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 _logger = logging.getLogger(__name__)
@@ -516,12 +517,20 @@ async def reconcile(redis, admin) -> dict:
     account = await backup_system_account.ensure_account(redis, admin)
     user_id = _identifier(account["id"])
     ids = {row["id"] for row in snapshot["projects"]}
-    await work.run_sync(_direct_roles, admin, user_id, ids)  # Detect foreign authority after account creation too.
+    if snapshot["account"] and snapshot["account"]["id"] == user_id:
+        assignments = {row["id"]: set(row["roles"]) for row in snapshot["projects"]}
+    else:
+        # A created/replaced principal was not covered by the initial census.
+        assignments = await work.run_sync(_direct_roles, admin, user_id, ids)
     cursor = _text(await redis.get(f"{PREFIX}:cursor"))
     rows = snapshot["projects"]
     rows = [row for row in rows if row["id"] > cursor] + [row for row in rows if row["id"] <= cursor]
     seconds, microseconds = await redis.time()
     now = seconds + microseconds / 1_000_000
+    interval = get_settings().backup_system_account_sweep_seconds
+    if inventory.needed:
+        # Never stretch the validity of a readiness proof to match the idle interval.
+        interval = min(interval, READY_TTL_SECONDS // 2)
     processed = 0
     for row in rows:
         if _budget.get()[0] >= MAX_WRITES:
@@ -532,11 +541,15 @@ async def reconcile(redis, admin) -> dict:
         # Set cursor before starting: a failed provider cannot starve later projects.
         await _persist(redis, f"{PREFIX}:cursor", project_id)
         try:
-            quota = await work.run_sync(_quota, admin, project_id)
-            desired = derive_backup_gigabytes(quota["gigabytes"])
-            roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+            quota = row["quota"]
+            desired = row["desired_backup_gigabytes"]
+            roles = assignments[project_id]
             member = snapshot["member_role_id"]
             needed = project_id in inventory.needed
+            if quota["backup_gigabytes"] != desired or roles != ({member} if needed else set()):
+                # Recheck Cinder before repairing native drift, not for every idle row.
+                quota = await work.run_sync(_quota, admin, project_id)
+                desired = derive_backup_gigabytes(quota["gigabytes"])
             if not needed or roles != {member} or quota["backup_gigabytes"] != desired:
                 await _delete(redis, f"{PREFIX}:ready:{project_id}")
             if quota["backup_gigabytes"] != desired:
@@ -549,16 +562,19 @@ async def reconcile(redis, admin) -> dict:
             if needed and member not in roles:
                 await _fresh_policy(redis, project_id, needed=True)
                 await run_write(admin.identity.assign_project_role_to_user, project_id, user_id, member)
-                roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+                assignments = await work.run_sync(_direct_roles, admin, user_id, ids)
+                roles = assignments[project_id]
                 if member not in roles:
                     raise InventoryUnavailable("member_grant_readback_mismatch")
             for role_id in sorted(roles - {member}):
                 await _fresh_policy(redis, project_id, needed=needed)
                 await run_write(admin.identity.unassign_project_role_from_user, project_id, user_id, role_id)
-                roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+                assignments = await work.run_sync(_direct_roles, admin, user_id, ids)
+                roles = assignments[project_id]
                 if role_id in roles:
                     raise InventoryUnavailable("direct_role_removal_readback_mismatch")
             if not needed and member in roles:
+                interval = POLL_SECONDS  # Keep observing absence throughout the grace window.
                 key = f"{PREFIX}:no_need:{project_id}"
                 raw = await redis.get(key)
                 if raw is None:
@@ -573,13 +589,13 @@ async def reconcile(redis, admin) -> dict:
                         await work.run_sync(_quota, admin, project_id)
                         await _fresh_policy(redis, project_id, needed=False)
                         await run_write(admin.identity.unassign_project_role_from_user, project_id, user_id, member)
-                        roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+                        assignments = await work.run_sync(_direct_roles, admin, user_id, ids)
+                        roles = assignments[project_id]
                         if member in roles:
                             raise InventoryUnavailable("member_revoke_readback_mismatch")
             if needed:
                 final_quota = await work.run_sync(_quota, admin, project_id)
-                final_roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
-                if final_roles == {member} and final_quota["backup_gigabytes"] == derive_backup_gigabytes(
+                if roles == {member} and final_quota["backup_gigabytes"] == derive_backup_gigabytes(
                     final_quota["gigabytes"]
                 ):
                     await _persist(
@@ -588,10 +604,11 @@ async def reconcile(redis, admin) -> dict:
                         _dump(
                             {"user_id": user_id, "checked_at": now, "backup_gigabytes": final_quota["backup_gigabytes"]}
                         ),
-                        ex=120,
+                        ex=READY_TTL_SECONDS,
                     )
                     await _delete(redis, f"{PREFIX}:requests:{project_id}")
                 else:
+                    interval = POLL_SECONDS
                     await _delete(redis, f"{PREFIX}:ready:{project_id}")
             processed += 1
         except WriteBudgetExhausted:
@@ -610,6 +627,7 @@ async def reconcile(redis, admin) -> dict:
         "state": "reconciled",
         "projects": len(rows),
         "processed": processed,
+        "next_sweep_seconds": interval if processed == len(rows) and not _budget.get()[0] else POLL_SECONDS,
         "writes": _budget.get()[0],
         "managed_user_id": user_id,
         "checked_at": datetime.now(UTC).isoformat(),
@@ -621,7 +639,13 @@ async def _warn(redis, reason: str):
         _logger.warning("Backup account reconciliation unavailable", extra={"reason": reason, "retry_seconds": 300})
 
 
-async def scheduler_tick(dispatcher) -> None:
+@dataclass(frozen=True)
+class SweepWindow:
+    deadline: float
+    registries: list[set]
+
+
+async def scheduler_tick(dispatcher, window: SweepWindow | None = None) -> SweepWindow | None:
     """Only the elected participant advertises and claims its singleton role."""
     from app.services import backup_system_account
     from app.services.keystone import get_admin_project_connection
@@ -647,9 +671,16 @@ async def scheduler_tick(dispatcher) -> None:
                 admin = None
                 try:
                     await checkpoint_leader()
+                    # Redis membership is only a wake-up hint. The native census and
+                    # its authoritative policy validation are never shared across sweeps.
+                    registries = [await dispatcher.redis.smembers(f"{lane}:all_configs") for lane in _LANES]
+                    started = time.monotonic()
+                    if window and started < window.deadline and registries == window.registries:
+                        return window
                     admin = await work.open_connection(get_admin_project_connection)
                     receipt = await reconcile(dispatcher.redis, admin)
                     await _persist(dispatcher.redis, STATUS_KEY, _dump(receipt))
+                    return SweepWindow(started + receipt["next_sweep_seconds"], registries)
                 except work.DispatcherUnavailable:
                     raise
                 except Exception as exc:
@@ -688,8 +719,9 @@ async def scheduler_loop() -> None:
             redis = await _get_redis()
             worker_id = f"backup-account:{secrets.token_hex(24)}"
             async with work.WorkDispatcher(redis, PREFIX, worker_id=worker_id, roles=(worker_id,)) as dispatcher:
+                window = None
                 while not dispatcher.lost and get_settings().backup_system_account_enabled:
-                    await scheduler_tick(dispatcher)
+                    window = await scheduler_tick(dispatcher, window)
                     await asyncio.sleep(POLL_SECONDS)
         except Exception:
             # Redis may be unavailable, so rate-limit this process-local fallback.

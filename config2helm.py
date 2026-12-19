@@ -99,7 +99,8 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
         "adoptionReferenceAt": adoption_reference,
     }
     out["backupSystemAccount"] = {
-        "enabled": cfg.get("backup_system_account", {}).get("enabled", False)
+        "enabled": cfg.get("backup_system_account", {}).get("enabled", False),
+        "sweepSeconds": cfg.get("backup_system_account", {}).get("sweep_seconds", 300),
     }
 
     os_cfg = cfg.get("openstack", {})

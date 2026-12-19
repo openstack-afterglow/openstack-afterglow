@@ -184,7 +184,11 @@ def setup(monkeypatch):
     monkeypatch.setattr(account, "load_account", AsyncMock(return_value=saved))
     monkeypatch.setattr(account, "ensure_account", AsyncMock(return_value=saved))
     monkeypatch.setattr(account, "_cached_domain", None)
-    monkeypatch.setattr(service, "get_settings", lambda: SimpleNamespace(backup_system_account_enabled=True))
+    monkeypatch.setattr(
+        service,
+        "get_settings",
+        lambda: SimpleNamespace(backup_system_account_enabled=True, backup_system_account_sweep_seconds=300),
+    )
     dispatcher = SimpleNamespace(is_leader=AsyncMock(return_value=True))
     token = service._current.set(dispatcher)
     budget = service._budget.set([0])
@@ -195,6 +199,71 @@ def setup(monkeypatch):
         service._budget.reset(budget)
         service._mutation_lease.reset(stable)
         service._current.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [1, 48])
+async def test_steady_state_reads_user_inventory_once(setup, count):
+    redis, _, _ = setup
+    native = Native(tuple(f"p{i}" for i in range(count)))
+    for project_id in native.projects:
+        policy(redis, project_id)
+        native.grants[project_id].add("member1")
+    native.identity.get = MagicMock(wraps=native.identity.get)
+    native.identity.role_assignments = MagicMock(wraps=native.identity.role_assignments)
+    receipt = await service.reconcile(redis, native)
+    assert receipt["processed"] == count and receipt["writes"] == 0
+    assert (native.identity.get.call_count, native.identity.role_assignments.call_count) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_role_writes_refresh_whole_snapshot_for_verification_and_later_rows(setup):
+    redis, _, _ = setup
+    native = Native(("p1", "p2"))
+    policy(redis, "p1")
+    policy(redis, "p2")
+    native.grants["p1"].add("reader")
+    reads = []
+
+    def assignments(**kwargs):
+        reads.append(tuple(native.mutations))
+        return native.assignments(**kwargs)
+
+    def grant(pid, uid, rid):
+        native.grant(pid, uid, rid)
+        native.grants["p2"].add("member1")  # Concurrent change visible at grant readback.
+
+    native.identity.role_assignments = assignments
+    native.identity.get = MagicMock(wraps=native.identity.get)
+    native.identity.assign_project_role_to_user = grant
+    receipt = await service.reconcile(redis, native)
+    grant_event = ("grant", "p1", "member1")
+    removal = ("revoke", "p1", "reader")
+    assert reads == [(), (grant_event,), (grant_event, removal)]
+    assert native.identity.get.call_count == 3
+    assert receipt["writes"] == 2
+    assert await redis.get(f"{service.PREFIX}:ready:p2")
+
+
+@pytest.mark.asyncio
+async def test_unapplied_member_write_fails_readback(setup):
+    redis, native, _ = setup
+    policy(redis)
+    native.identity.assign_project_role_to_user = MagicMock()  # provider accepted but did not apply
+    with pytest.raises(service.InventoryUnavailable, match="member_grant_readback_mismatch"):
+        await service.reconcile(redis, native)
+    assert not await redis.get(f"{service.PREFIX}:ready:p1")
+
+
+@pytest.mark.asyncio
+async def test_created_user_is_checked_for_foreign_authority(setup):
+    redis, native, _ = setup
+    native.user = None
+    native.groups = [{"id": "foreign"}]
+    with pytest.raises(service.InventoryUnavailable, match="unsupported_group_authority"):
+        await service.reconcile(redis, native)
+    account.ensure_account.assert_awaited_once()
+    assert not native.mutations
 
 
 @pytest.mark.asyncio
@@ -231,7 +300,7 @@ async def test_leader_publishes_own_role_and_holds_lease(setup, monkeypatch):
 
     async def reconcile(*args):
         assert held
-        return {"state": "reconciled", "writes": 0}
+        return {"state": "reconciled", "writes": 0, "next_sweep_seconds": 300}
 
     monkeypatch.setattr(service.work, "work_lease", lease)
     monkeypatch.setattr(service.work, "open_connection", AsyncMock(return_value=native))
@@ -240,6 +309,42 @@ async def test_leader_publishes_own_role_and_holds_lease(setup, monkeypatch):
     dispatcher.publish.assert_awaited_once_with(["worker1"], rebalance=True)
     native.close.assert_called_once()
     assert json.loads(redis.values[service.STATUS_KEY])["state"] == "reconciled"
+
+
+@pytest.mark.asyncio
+async def test_idle_ticks_keep_leases_but_only_open_cloud_on_deadline_or_registry_change(setup, monkeypatch):
+    from dataclasses import replace
+
+    redis, native, dispatcher = setup
+    dispatcher.redis = redis
+    dispatcher.worker_id = "worker1"
+    dispatcher.publish = AsyncMock(return_value=True)
+    dispatcher.claim = AsyncMock(return_value=("worker1", "owner1"))
+
+    @asynccontextmanager
+    async def lease(*args):
+        yield SimpleNamespace(revoke=MagicMock())
+
+    factory = AsyncMock(return_value=native)
+    monkeypatch.setattr(service.work, "work_lease", lease)
+    monkeypatch.setattr(service.work, "open_connection", factory)
+    native.session.get = MagicMock(wraps=native.session.get)
+    idle = await service.scheduler_tick(dispatcher)
+    assert json.loads(redis.values[service.STATUS_KEY])["next_sweep_seconds"] == 300
+    assert await service.scheduler_tick(dispatcher, idle) is idle
+    assert dispatcher.claim.await_count == 2
+    assert factory.await_count == 1
+    assert native.session.get.call_count == 1
+    expired = replace(idle, deadline=0)
+    idle = await service.scheduler_tick(dispatcher, expired)
+    assert factory.await_count == 2
+    policy(redis, lane=1)
+    changed = await service.scheduler_tick(dispatcher, idle)
+    assert factory.await_count == 3 and changed != idle
+    assert native.grants["p1"] == {"member1"}
+    assert json.loads(redis.values[service.STATUS_KEY])["next_sweep_seconds"] == service.POLL_SECONDS
+    await service.scheduler_tick(dispatcher, replace(changed, deadline=0))
+    assert json.loads(redis.values[service.STATUS_KEY])["next_sweep_seconds"] == 60
 
 
 @pytest.mark.asyncio
@@ -311,8 +416,9 @@ async def test_group_authority_fails_closed(setup):
 async def test_revoke_requires_durable_grace_and_fresh_inventory(setup):
     redis, native, _ = setup
     native.grants["p1"] = {"member1"}
-    await service.reconcile(redis, native)
+    receipt = await service.reconcile(redis, native)
     key = f"{service.PREFIX}:no_need:p1"
+    assert receipt["next_sweep_seconds"] == service.POLL_SECONDS
     assert redis.values[key] == "1000.0"
     assert key not in redis.ttls
     assert native.grants["p1"] == {"member1"}
@@ -361,11 +467,13 @@ async def test_incomplete_inventory_never_revokes(setup, damage):
 
 
 @pytest.mark.asyncio
-async def test_cinder_failure_prevents_any_role_removal(setup, monkeypatch):
+@pytest.mark.parametrize("fail_at_read", [1, 2])
+async def test_cinder_failure_prevents_any_role_removal(setup, monkeypatch, fail_at_read):
     redis, native, _ = setup
     native.grants["p1"] = {"member1", "admin1"}
     redis.values[f"{service.PREFIX}:no_need:p1"] = "100"
-    monkeypatch.setattr(native.session, "get", MagicMock(side_effect=RuntimeError("unavailable")))
+    outcomes = [native.get("/p1")] * (fail_at_read - 1) + [RuntimeError("unavailable")]
+    monkeypatch.setattr(native.session, "get", MagicMock(side_effect=outcomes))
     with pytest.raises(RuntimeError):
         await service.reconcile(redis, native)
     assert not native.mutations
@@ -538,8 +646,11 @@ def test_settings_flag_is_false_by_default_and_toml_opt_in(monkeypatch):
     from app import config
 
     assert config.Settings.model_fields["backup_system_account_enabled"].default is False
-    monkeypatch.setattr(config, "load_raw_toml", lambda: {"backup_system_account": {"enabled": True}})
+    monkeypatch.setattr(
+        config, "load_raw_toml", lambda: {"backup_system_account": {"enabled": True, "sweep_seconds": 45}}
+    )
     assert config._load_toml()["backup_system_account_enabled"] is True
+    assert config._load_toml()["backup_system_account_sweep_seconds"] == 45
 
 
 def test_installed_managed_user_resource_keeps_options_and_provenance():
