@@ -213,7 +213,9 @@ async def test_steady_state_reads_user_inventory_once(setup, count):
     native.identity.role_assignments = MagicMock(wraps=native.identity.role_assignments)
     receipt = await service.reconcile(redis, native)
     assert receipt["processed"] == count and receipt["writes"] == 0
+    # Readiness is published from the sweep census: no per-project role re-read.
     assert (native.identity.get.call_count, native.identity.role_assignments.call_count) == (1, 1)
+    assert all(f"{service.PREFIX}:ready:{project_id}" in redis.values for project_id in native.projects)
 
 
 @pytest.mark.asyncio
@@ -239,8 +241,10 @@ async def test_role_writes_refresh_whole_snapshot_for_verification_and_later_row
     receipt = await service.reconcile(redis, native)
     grant_event = ("grant", "p1", "member1")
     removal = ("revoke", "p1", "reader")
-    assert reads == [(), (grant_event,), (grant_event, removal)]
-    assert native.identity.get.call_count == 3
+    # Census, fresh read right before the first planned write, then each write's
+    # readback (which is also the fresh read for the next write).
+    assert reads == [(), (), (grant_event,), (grant_event, removal)]
+    assert native.identity.get.call_count == 4
     assert receipt["writes"] == 2
     assert await redis.get(f"{service.PREFIX}:ready:p2")
 
@@ -888,3 +892,44 @@ def test_fake_identity_surface_exists_on_the_real_sdk_proxy():
 
     for name in vars(Native().identity):
         assert hasattr(Proxy, name), name
+
+
+@pytest.mark.asyncio
+async def test_planned_role_write_is_decided_on_a_fresh_read_not_the_cycle_start_observation(setup, monkeypatch):
+    redis, native, _ = setup
+    policy(redis)
+    reads = []
+    original = service._direct_roles
+
+    def direct_roles(*args):
+        reads.append(len(reads))
+        if len(reads) == 2:  # The pre-write re-read: another writer granted member after the census.
+            native.grants["p1"] = {"member1"}
+        return original(*args)
+
+    monkeypatch.setattr(service, "_direct_roles", direct_roles)
+    await service.reconcile(redis, native)
+    assert ("grant", "p1", "member1") not in native.mutations
+    assert len(reads) == 2  # Census + pre-write read; readiness adds no role read.
+    assert native.grants["p1"] == {"member1"}
+    assert f"{service.PREFIX}:ready:p1" in redis.values
+
+
+@pytest.mark.asyncio
+async def test_revoke_after_grace_rereads_the_assignment_before_removing_authority(setup):
+    redis, native, _ = setup
+    native.grants["p1"] = {"member1"}
+    redis.values[f"{service.PREFIX}:no_need:p1"] = "100"
+    original = native.identity.role_assignments
+    observed = []
+
+    def assignments(*, user_id):
+        observed.append(len(observed))
+        if len(observed) == 2:  # The census said member; it is gone before the revoke decision.
+            native.grants["p1"] = set()
+        return original(user_id=user_id)
+
+    native.identity.role_assignments = assignments
+    await service.reconcile(redis, native)
+    assert not [m for m in native.mutations if m[0] == "revoke"]
+    assert len(observed) == 2

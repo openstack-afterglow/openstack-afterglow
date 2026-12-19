@@ -17,6 +17,7 @@ from app.services.flavor_eligibility import (
     evaluate_project_flavors,
     require_flavor_eligible,
 )
+from tests.flavor_stubs import stub_project_flavors
 
 FLAVOR = FlavorInfo(
     id="gpu-large",
@@ -57,7 +58,7 @@ def capacity(status="available"):
 
 @pytest.fixture
 def sources(monkeypatch, mock_conn):
-    monkeypatch.setattr("app.services.nova.list_flavors", lambda _conn: [FLAVOR])
+    stub_project_flavors(monkeypatch, [FLAVOR])
     monkeypatch.setattr("app.services.nova.get_project_quota", lambda _conn, _pid, **_kwargs: QUOTA)
     monkeypatch.setattr("app.services.gpu_quota.get_effective_gpu_quota_status", AsyncMock(return_value=GPU_STATUS))
     monkeypatch.setattr(
@@ -84,7 +85,7 @@ async def test_create_rechecks_changed_capacity_before_any_mutation(
     admin_client, sources, monkeypatch, status, expected_status, flavor, endpoint
 ):
     # A previously available list cannot authorize a create after another VM took capacity or the check failed.
-    monkeypatch.setattr("app.services.nova.list_flavors", lambda _conn: [flavor])
+    stub_project_flavors(monkeypatch, [flavor])
     sources.return_value = {flavor.id: capacity()}
     discovered = await admin_client.get(WIZARD_LIST)
     assert discovered.status_code == 200
@@ -133,7 +134,7 @@ async def test_multi_vm_admin_list_does_not_claim_single_vm_capacity(admin_clien
 @pytest.mark.parametrize("failure", ["exception", "unavailable-snapshot"])
 async def test_unknown_capacity_blocks_every_flavor(admin_client, mock_conn, sources, monkeypatch, endpoint, failure):
     # An unverified snapshot never admits a VM: an operator or Placement outage blocks CPU and GPU flavors alike.
-    monkeypatch.setattr("app.services.nova.list_flavors", lambda _conn: [FLAVOR, CPU_FLAVOR])
+    stub_project_flavors(monkeypatch, [FLAVOR, CPU_FLAVOR])
     if failure == "exception":
         sources.side_effect = RuntimeError("provider-private-id in failed authority")
     else:

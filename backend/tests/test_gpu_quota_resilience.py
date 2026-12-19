@@ -7,6 +7,7 @@ from fastapi import HTTPException, Response
 
 from app.models.compute import CreateInstanceRequest, FlavorInfo, InstanceInfo
 from app.services.gpu_inventory import is_gpu_flavor, require_gpu_quota
+from tests.flavor_stubs import project_flavor
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -214,7 +215,7 @@ async def test_cpu_flavor_bypasses_gpu_quota_check():
 
     # Route / endpoint level execution test
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[cpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([cpu_flavor])),
         patch("app.services.gpu_quota.check_gpu_quota") as mock_check,
         patch("app.services.instance_names.ensure_unique_instance_name", return_value="test-cpu-vm"),
         patch("app.api.compute.instances._resolve_create_placement", return_value=(req, "nova", "nova")),
@@ -265,7 +266,7 @@ async def test_gpu_quota_allow_reaches_mutation_boundary():
     )
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch(
             "app.services.gpu_quota.get_effective_gpu_quota_status",
             return_value=[{"gpu_type": "GPUA100", "limit": 1, "in_use": 0, "available": 1}],
@@ -328,7 +329,9 @@ async def test_nonstandard_flavor_name_gpu_quota_checked():
     from app.services.gpu_quota import GpuQuotaDenied
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[nonstandard_gpu_flavor]),
+        patch(
+            "app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([nonstandard_gpu_flavor])
+        ),
         patch(
             "app.services.gpu_quota.check_gpu_quota", side_effect=GpuQuotaDenied("H100 GPU quota limit reached")
         ) as mock_check,
@@ -382,7 +385,7 @@ async def test_sync_instance_creation_gpu_quota_denial_prevents_mutation():
     from app.services.gpu_quota import GpuQuotaDenied
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch("app.services.gpu_quota.check_gpu_quota", side_effect=GpuQuotaDenied("GPU quota limit exceeded")),
         patch("app.services.instance_names.ensure_unique_instance_name", return_value="test-gpu-vm"),
         patch("app.api.compute.instances._resolve_create_placement", return_value=(req, "nova", "nova")),
@@ -432,7 +435,7 @@ async def test_sync_instance_creation_name_only_gpu_quota_unavailable_returns_50
     from app.services.gpu_quota import GpuQuotaUnavailable
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch(
             "app.services.gpu_quota.check_gpu_quota",
             side_effect=GpuQuotaUnavailable("GPU quota 서비스에 접근할 수 없습니다"),
@@ -487,7 +490,7 @@ async def test_sync_instance_creation_gpu_quota_authority_unavailable_returns_50
     from app.services.gpu_quota import GpuQuotaUnavailable
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch(
             "app.services.gpu_quota.check_gpu_quota",
             side_effect=GpuQuotaUnavailable("GPU quota 서비스에 접근할 수 없습니다"),
@@ -538,7 +541,7 @@ async def test_tenant_async_quota_denial_returns_409_before_streaming(client, mo
     from app.services.gpu_quota import GpuQuotaDenied
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch("app.services.gpu_quota.check_gpu_quota", side_effect=GpuQuotaDenied("Tenant GPU quota exceeded")),
         patch("app.services.instance_names.ensure_unique_instance_name", return_value="tenant-sse-vm"),
         patch("app.api.compute.instances._prepare_data_mounts", new_callable=AsyncMock) as mock_data_mounts,
@@ -579,7 +582,7 @@ async def test_tenant_async_quota_unavailable_returns_503_before_streaming(clien
     from app.services.gpu_quota import GpuQuotaUnavailable
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch("app.services.gpu_quota.check_gpu_quota", side_effect=GpuQuotaUnavailable("GPU quota timeout")),
         patch("app.services.instance_names.ensure_unique_instance_name", return_value="tenant-sse-vm"),
         patch("app.api.compute.instances._prepare_data_mounts", new_callable=AsyncMock) as mock_data_mounts,
@@ -619,7 +622,7 @@ async def test_admin_async_quota_denial_returns_409_before_streaming(admin_clien
 
     with (
         patch("app.api.identity.admin_instances.keystone.get_admin_connection_for_project", return_value=mock_conn),
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.identity.admin_instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch(
             "app.services.gpu_quota.check_gpu_quota",
             side_effect=GpuQuotaDenied("Admin target project GPU quota exceeded"),
@@ -660,7 +663,7 @@ async def test_admin_async_quota_unavailable_returns_503_before_streaming(admin_
 
     with (
         patch("app.api.identity.admin_instances.keystone.get_admin_connection_for_project", return_value=mock_conn),
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[gpu_flavor]),
+        patch("app.api.identity.admin_instances.nova.find_project_flavor", side_effect=project_flavor([gpu_flavor])),
         patch("app.services.gpu_quota.check_gpu_quota", side_effect=GpuQuotaUnavailable("Admin connection failed")),
         patch("app.services.instance_names.ensure_unique_instance_name", return_value="admin-sse-vm"),
         patch("app.api.identity.admin_instances.cinder.create_volume_from_image") as mock_cinder,

@@ -15,6 +15,7 @@ import requests
 
 from app.services import flavor_automation_policy, flavor_capacity, flavor_discovery, keystone, nova
 from app.services.flavor_capacity import evaluate_flavor_capacities as native_capacity_evaluator
+from tests.flavor_stubs import stub_project_flavors
 from tests.test_flavor_capacity import (
     CPU_SHAPE,
     ONE,
@@ -325,7 +326,7 @@ async def test_create_rejects_fresh_spec_and_capacity_shortage_despite_ready_sto
     # Either stale specs (4 units) or stale capacity (16 free units) would admit
     # this request. Only the fresh 8-unit spec AND the fresh 4-unit headroom reject it.
     changed = old.model_copy(update={"extra_specs": {"resources:VCPU": "8"}})
-    monkeypatch.setattr(nova, "list_flavors", lambda _conn: [changed])
+    stub_project_flavors(monkeypatch, [changed])
     cloud.usages[ROOT_B]["VCPU"] = 12
     with (
         patch("app.services.cinder.create_volume_from_image") as volume,

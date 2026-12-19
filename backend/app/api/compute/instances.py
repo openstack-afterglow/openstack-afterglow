@@ -217,7 +217,13 @@ class BulkActionRequest(BaseModel):
 
 def _resolve_names(servers: list, conn) -> list[dict]:
     """서버 목록에 flavor_name / image_name 을 resolve해서 반환."""
-    flavors_by_id = {f.id: f.name for f in nova.list_flavors(conn)}
+    # Naming the flavor an already-listed server runs on is not an admission decision: no per-flavor ACL
+    # (os-flavor-access) read, and no catalog read at all when Nova already embedded every original_name.
+    flavors_by_id = (
+        {f.id: f.name for f in nova.list_catalog_flavors(conn)}
+        if any(not s.flavor_name and s.flavor_id for s in servers)
+        else {}
+    )
     images: dict = {}
     try:
         images = {img.id: img.name for img in glance.list_images(conn)}
@@ -664,8 +670,8 @@ async def create_instance(
     password_plan = await run_native(preflight_password, conn, req)
     if req.admin_pass is not None:
         req = await _verify_github_ssh(req, token_info=token_info)
-    flavors = await run_native(nova.list_flavors, conn)
-    flavor = next((f for f in flavors if f.id == req.flavor_id), None)
+    # Admission needs the requested flavor only: one listing and, for a private flavor, one fresh ACL read.
+    flavor = await run_native(nova.find_project_flavor, conn, req.flavor_id)
     if flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
     usage_metadata, usage_intent = instance_usage.prepare_user_creation(flavor, req.usage_schedule)
@@ -998,15 +1004,14 @@ async def create_instance_async(
     # Each failure is re-raised at the point the former sequential flow raised it.
     identity, flavors_outcome = await asyncio.gather(
         check_identity(),
-        run_native(nova.list_flavors, conn),
+        run_native(nova.find_project_flavor, conn, req.flavor_id),
         return_exceptions=True,
     )
     req = _unwrap_preflight(identity)
     password_plan = await run_native(preflight_password, conn, req)
     if req.admin_pass is not None:
         req = await _verify_github_ssh(req, token_info=token_info)
-    sse_flavors = _unwrap_preflight(flavors_outcome)
-    sse_flavor = next((flavor for flavor in sse_flavors if flavor.id == req.flavor_id), None)
+    sse_flavor = _unwrap_preflight(flavors_outcome)
     if sse_flavor is None:
         raise HTTPException(status_code=400, detail="Invalid flavor ID")
     usage_metadata, usage_intent = instance_usage.prepare_user_creation(sse_flavor, req.usage_schedule)

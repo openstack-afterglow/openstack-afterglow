@@ -11,6 +11,7 @@ from openstack.compute.v2.server import Server
 
 from app.models.compute import CreateInstanceRequest, FlavorInfo
 from app.services.instance_password import preflight_password
+from tests.flavor_stubs import project_flavor
 
 PASSWORD = "  quote'\"$(`exec`)\\secret safe’ ; $script:Injected=$true; #9!😀  "
 ACCOUNT = "Operator' ‘smart’ $(`literal`) 😀"
@@ -67,8 +68,8 @@ def password_cloud(monkeypatch, mock_conn):
     mock_conn.compute.get_server.return_value = Server(id=SERVER_ID, status="ERROR", fault={})
     monkeypatch.setattr(
         instances.nova,
-        "list_flavors",
-        lambda _conn: [FlavorInfo(id="flavor-1", name="m1.small", vcpus=2, ram=4096, disk=0)],
+        "find_project_flavor",
+        project_flavor([FlavorInfo(id="flavor-1", name="m1.small", vcpus=2, ram=4096, disk=0)]),
     )
     monkeypatch.setattr(instances.instance_orch, "resolve_availability_zones", AsyncMock(return_value=("nova", "nova")))
     monkeypatch.setattr(instances.instance_orch, "compute_effective_security_groups", AsyncMock(return_value=[]))
@@ -204,17 +205,19 @@ async def test_gpu_password_uses_native_windows_delivery_or_linux_bootstrap(
     password_cloud.metadata = metadata
     mock_conn.block_storage.get_volume.return_value.volume_image_metadata = metadata
     monkeypatch.setattr(
-        "app.api.compute.instances.nova.list_flavors",
-        lambda _conn: [
-            FlavorInfo(
-                id="flavor-1",
-                name="gpu.a100x1_small",
-                vcpus=4,
-                ram=8192,
-                disk=0,
-                extra_specs={"pci_passthrough:alias": "a100:1"},
-            )
-        ],
+        "app.api.compute.instances.nova.find_project_flavor",
+        project_flavor(
+            [
+                FlavorInfo(
+                    id="flavor-1",
+                    name="gpu.a100x1_small",
+                    vcpus=4,
+                    ram=8192,
+                    disk=0,
+                    extra_specs={"pci_passthrough:alias": "a100:1"},
+                )
+            ]
+        ),
     )
     password_cloud.admit.return_value = SimpleNamespace(gpu_requested={"a100": 1})
     payload = {**BASE, "admin_pass": PASSWORD, "usage_schedule": {}}
@@ -302,8 +305,8 @@ async def test_windows_password_rejects_linux_bootstrap_conflicts_before_effects
     client, password_cloud, monkeypatch, route, extra
 ):
     monkeypatch.setattr(
-        "app.api.compute.instances.nova.list_flavors",
-        lambda _conn: [FlavorInfo(id="flavor-1", name="gpu.a100x1_small", vcpus=4, ram=8192, disk=0)],
+        "app.api.compute.instances.nova.find_project_flavor",
+        project_flavor([FlavorInfo(id="flavor-1", name="gpu.a100x1_small", vcpus=4, ram=8192, disk=0)]),
     )
     payload = {**BASE, "admin_pass": PASSWORD, "usage_schedule": {}, **extra}
     response = await client.post(route, json=payload)

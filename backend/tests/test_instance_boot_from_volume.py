@@ -9,6 +9,7 @@ from openstack.block_storage.v3.volume import Volume
 from app.models.compute import InstanceInfo
 from app.models.storage import VolumeInfo
 from app.services.cinder import _vol_to_info
+from tests.flavor_stubs import project_flavor
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -29,8 +30,8 @@ def _resolve_default_placement_policies(monkeypatch):
         resolve_zones,
     )
     monkeypatch.setattr(
-        "app.api.compute.instances.nova.list_flavors",
-        lambda _conn: [_make_flavor()],
+        "app.api.compute.instances.nova.find_project_flavor",
+        project_flavor([_make_flavor()]),
     )
 
 
@@ -116,7 +117,7 @@ async def test_boot_from_volume_skips_create_volume_from_image(client, mock_conn
         patch("app.api.compute.instances.cinder.create_volume_from_image") as mock_create_img,
         patch("app.api.compute.instances.cinder.create_empty_volume") as mock_create_empty,
         patch("app.api.compute.instances.cinder.rename_volume", return_value=None),
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor()]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([_make_flavor()])),
         patch("app.api.compute.instances.nova.create_server", return_value=_make_server()) as mock_create_srv,
         patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
         patch("app.api.compute.instances.cloudinit.generate_userdata") as mock_generate,
@@ -145,7 +146,7 @@ async def test_boot_from_volume_forces_delete_on_termination_false(client, mock_
         patch("app.api.compute.instances.cinder.create_volume_from_image") as mock_create_img,
         patch("app.api.compute.instances.cinder.create_empty_volume") as mock_create_empty,
         patch("app.api.compute.instances.cinder.rename_volume", return_value=None),
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor()]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([_make_flavor()])),
         patch("app.api.compute.instances.nova.create_server", return_value=_make_server()) as mock_create_srv,
         patch("app.api.compute.instances.neutron.list_networks", return_value=[]),
         patch("app.api.compute.instances.cloudinit.generate_userdata", return_value=""),

@@ -7,6 +7,7 @@ import pytest
 
 from app.services import cloudinit
 from tests.conftest import make_mock_conn
+from tests.flavor_stubs import project_flavor
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -181,7 +182,10 @@ async def test_admin_create_instance_calls_admin_conn(admin_client):
             "app.api.identity.admin_instances.keystone.get_admin_connection_for_project",
             return_value=mock_conn,
         ) as mock_get_conn,
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[_make_flavor("flavor-1")]),
+        patch(
+            "app.api.identity.admin_instances.nova.find_project_flavor",
+            side_effect=project_flavor([_make_flavor("flavor-1")]),
+        ),
         patch(
             "app.api.identity.admin_instances.cinder.get_volume",
             return_value=_make_boot_vol(),
@@ -214,7 +218,9 @@ async def test_admin_create_instance_from_image_sse(admin_client):
             "app.api.identity.admin_instances.keystone.get_admin_connection_for_project",
             return_value=mock_conn,
         ),
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[_make_flavor()]),
+        patch(
+            "app.api.identity.admin_instances.nova.find_project_flavor", side_effect=project_flavor([_make_flavor()])
+        ),
         patch("app.api.identity.admin_instances.cinder.create_volume_from_image", return_value=boot_vol),
         patch("app.api.identity.admin_instances.cinder.rename_volume", return_value=None),
         patch("app.api.identity.admin_instances.nova.create_server", return_value=_make_server()),
@@ -239,7 +245,9 @@ async def test_admin_create_instance_boot_from_volume(admin_client):
             "app.api.identity.admin_instances.keystone.get_admin_connection_for_project",
             return_value=mock_conn,
         ),
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[_make_flavor()]),
+        patch(
+            "app.api.identity.admin_instances.nova.find_project_flavor", side_effect=project_flavor([_make_flavor()])
+        ),
         patch(
             "app.api.identity.admin_instances.cinder.get_volume",
             return_value=_make_boot_vol(),
@@ -277,7 +285,9 @@ async def test_admin_create_instance_no_keypair_allowed(admin_client):
             "app.api.identity.admin_instances.keystone.get_admin_connection_for_project",
             return_value=mock_conn,
         ),
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[_make_flavor()]),
+        patch(
+            "app.api.identity.admin_instances.nova.find_project_flavor", side_effect=project_flavor([_make_flavor()])
+        ),
         patch("app.api.identity.admin_instances.cinder.create_volume_from_image", return_value=boot_vol),
         patch("app.api.identity.admin_instances.cinder.rename_volume", return_value=None),
         patch(
@@ -318,7 +328,10 @@ async def test_admin_gpu_only_has_userdata_without_layer_health_or_metadata(admi
             "app.api.identity.admin_instances.keystone.get_admin_connection_for_project",
             return_value=mock_conn,
         ),
-        patch("app.api.identity.admin_instances.nova.list_flavors", return_value=[_make_flavor("flavor-1")]),
+        patch(
+            "app.api.identity.admin_instances.nova.find_project_flavor",
+            side_effect=project_flavor([_make_flavor("flavor-1")]),
+        ),
         patch("app.services.flavor_eligibility.admit_flavor", new_callable=AsyncMock, return_value=admission),
         patch("app.services.flavor_eligibility.release_admission", new_callable=AsyncMock),
         patch(

@@ -77,23 +77,46 @@ def _requires_flavor_access_check(conn) -> bool:
     return native_admin if type(native_admin) is bool else getattr(conn, "_afterglow_is_system_admin", False) is True
 
 
+def _project_grants(conn, flavor_ids: list[str], project_id: str) -> dict[str, bool]:
+    """Fresh native ACL answer for exactly these private flavors (one `os-flavor-access` read each)."""
+
+    def allowed(flavor_id):
+        access = conn.compute.get_flavor_access(flavor_id)
+        return flavor_id, any((entry.get("tenant_id") or entry.get("project_id")) == project_id for entry in access)
+
+    # One authenticated operation owns this connection and drains all workers
+    # before it returns. Never cache these authorization decisions: a revoked
+    # grant must not stay admissible. Callers bound the cost by asking only for
+    # the flavors they actually decide on (see find_project_flavor).
+    with ThreadPoolExecutor(max_workers=min(8, len(flavor_ids)) or 1) as workers:
+        return dict(workers.map(allowed, flavor_ids))
+
+
 def _project_visible_flavors(conn, flavors, project_id):
     rows = list(flavors)
     if project_id is None or not _requires_flavor_access_check(conn):
         return rows
-    private = [flavor for flavor in rows if getattr(flavor, "is_public", None) is not True]
-
-    def allowed(flavor):
-        access = conn.compute.get_flavor_access(flavor.id)
-        return str(flavor.id), any(
-            (entry.get("tenant_id") or entry.get("project_id")) == project_id for entry in access
-        )
-
-    # One authenticated operation owns this connection and drains all workers
-    # before it returns. Never cache these authorization decisions.
-    with ThreadPoolExecutor(max_workers=min(8, len(private)) or 1) as workers:
-        grants = dict(workers.map(allowed, private))
+    private = [str(flavor.id) for flavor in rows if getattr(flavor, "is_public", None) is not True]
+    grants = _project_grants(conn, private, project_id)
     return [flavor for flavor in rows if getattr(flavor, "is_public", None) is True or grants[str(flavor.id)]]
+
+
+_ROW_PUBLIC = "os-flavor-access:is_public"
+
+
+def _project_visible_rows(conn, rows: list[dict], project_id) -> list[dict] | None:
+    """Plain Nova rows the project may use, or None when a row cannot drive an ACL decision.
+
+    The same rule as _project_visible_flavors on the native listing: public rows pass, every other row
+    needs a fresh grant. A row without an explicit boolean marker returns None so the SDK path decides,
+    rather than guessing a default for an admission decision.
+    """
+    if project_id is None or not _requires_flavor_access_check(conn):
+        return rows
+    if any(type(row.get(_ROW_PUBLIC)) is not bool for row in rows):
+        return None
+    grants = _project_grants(conn, [row["id"] for row in rows if row[_ROW_PUBLIC] is not True], project_id)
+    return [row for row in rows if row[_ROW_PUBLIC] is True or grants[row["id"]]]
 
 
 # First compute microversion whose flavor listing carries `extra_specs` (the SDK's Flavor maximum).
@@ -129,21 +152,56 @@ def _native_flavor_rows(conn) -> list[dict] | None:
 
 def project_flavor_visibility(conn: openstack.connection.Connection) -> dict[str, bool]:
     """Read current native visibility; an administrator's catalog is not target access."""
-    if not _requires_flavor_access_check(conn):
-        rows = _native_flavor_rows(conn)
-        if rows is not None:
-            return {str(row["id"]): row.get("os-flavor-access:is_public", True) is True for row in rows}
+    rows = _native_flavor_rows(conn)
+    if rows is not None:
+        visible = _project_visible_rows(conn, rows, conn._afterglow_project_id)
+        if visible is not None:
+            return {str(row["id"]): row.get(_ROW_PUBLIC, True) is True for row in visible}
     rows = _project_visible_flavors(conn, conn.compute.flavors(is_public=None), conn._afterglow_project_id)
     return {str(flavor.id): getattr(flavor, "is_public", None) is True for flavor in rows}
 
 
 def list_flavors(conn: openstack.connection.Connection) -> list[FlavorInfo]:
-    """Project-visible choices; native administrator catalogs require explicit target ACLs."""
+    """Project-visible choices; native administrator catalogs require explicit target ACLs.
+
+    For an access-checked connection this reads one ACL per private flavor. Use find_project_flavor when
+    only one flavor is admitted, and list_catalog_flavors when only resolving flavors servers already use.
+    """
     return _list_flavors(conn, project_id=conn._afterglow_project_id)
 
 
+def find_project_flavor(
+    conn: openstack.connection.Connection, flavor_id: str, *, project_id: str | None = None
+) -> FlavorInfo | None:
+    """The one project-visible flavor `flavor_id`, or None: the same admission answer as list_flavors.
+
+    An access-checked connection reads the native ACL of this flavor only, fresh, instead of every private
+    flavor's ACL (224 reads per admin create before).
+    """
+    target = conn._afterglow_project_id if project_id is None else project_id
+    return next(iter(_list_flavors(conn, project_id=target, flavor_ids={str(flavor_id)})), None)
+
+
+def first_project_visible_flavor(conn, flavors: list[FlavorInfo], project_id: str | None) -> FlavorInfo | None:
+    """The first of `flavors` (catalog rows, in preference order) the project may use, or None.
+
+    Public flavors need no ACL; each private one is checked fresh, one at a time, until the first grant, so
+    a suggestion costs at most one ACL read per private flavor ranked ahead of it.
+    """
+    for flavor in flavors:
+        if project_id is None or not _requires_flavor_access_check(conn) or flavor.is_public is True:
+            return flavor
+        if _project_grants(conn, [str(flavor.id)], project_id)[str(flavor.id)]:
+            return flavor
+    return None
+
+
 def list_catalog_flavors(conn: openstack.connection.Connection) -> list[FlavorInfo]:
-    """Operator inventory only; never use this global catalog for project admission."""
+    """Operator inventory and name/spec resolution only; never use this global catalog for project admission.
+
+    Resolving the flavor an already-visible server runs on is not an admission decision, so it needs no
+    ACL read: one native listing, whatever the connection.
+    """
     return _list_flavors(conn, project_id=None)
 
 
@@ -168,16 +226,32 @@ def _flavor_info(compute, flavor, *, raw: bool) -> FlavorInfo:
     )
 
 
-def _list_flavors(conn: openstack.connection.Connection, *, project_id: str | None) -> list[FlavorInfo]:
+def _list_flavors(
+    conn: openstack.connection.Connection, *, project_id: str | None, flavor_ids: set[str] | None = None
+) -> list[FlavorInfo]:
+    """One native listing (extra_specs included at 2.61); private rows need a fresh ACL on checked conns.
+
+    ``flavor_ids`` narrows the answer before any ACL or extra-spec read, so a single-flavor admission
+    reads one ACL instead of one per private flavor.
+    """
     flavors = []
-    # Same admission rule as _project_visible_flavors: only an access-checked conn needs per-flavor grants.
-    rows = _native_flavor_rows(conn) if project_id is None or not _requires_flavor_access_check(conn) else None
+    rows = _native_flavor_rows(conn)
     if rows is not None:
-        try:
-            return sorted((_flavor_info(conn.compute, row, raw=True) for row in rows), key=lambda x: (x.vcpus, x.ram))
-        except (KeyError, TypeError):
-            pass  # An incomplete row is not trusted; the SDK path decides.
-    for f in _project_visible_flavors(conn, conn.compute.flavors(is_public=None), project_id):
+        if flavor_ids is not None:
+            rows = [row for row in rows if row["id"] in flavor_ids]
+        # Same admission rule as _project_visible_flavors: only an access-checked conn needs per-flavor grants.
+        visible = _project_visible_rows(conn, rows, project_id)
+        if visible is not None:
+            try:
+                return sorted(
+                    (_flavor_info(conn.compute, row, raw=True) for row in visible), key=lambda x: (x.vcpus, x.ram)
+                )
+            except (KeyError, TypeError):
+                pass  # An incomplete row is not trusted; the SDK path decides.
+    candidates = conn.compute.flavors(is_public=None)
+    if flavor_ids is not None:
+        candidates = [flavor for flavor in candidates if str(flavor.id) in flavor_ids]
+    for f in _project_visible_flavors(conn, candidates, project_id):
         flavors.append(_flavor_info(conn.compute, f, raw=False))
     return sorted(flavors, key=lambda x: (x.vcpus, x.ram))
 

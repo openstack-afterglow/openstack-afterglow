@@ -7,6 +7,7 @@ import pytest
 
 from app.models.compute import FlavorCapacityInfo, FlavorInfo
 from app.services.resource_policy_store import ResourcePolicyStorageUnavailable
+from tests.flavor_stubs import project_flavor
 
 FLAVOR = FlavorInfo(id="cpu-small", name="cpu.2c_4g", vcpus=2, ram=4096, disk=20, extra_specs={})
 QUOTA = {
@@ -38,7 +39,7 @@ def insufficient_capacity():
 @pytest.fixture
 def preflight(monkeypatch, mock_conn):
     """Everything the preflight reads, ending in a capacity denial so nothing is ever created."""
-    monkeypatch.setattr("app.services.nova.list_flavors", lambda _conn: [FLAVOR])
+    monkeypatch.setattr("app.services.nova.find_project_flavor", project_flavor([FLAVOR]))
     monkeypatch.setattr("app.services.nova.get_project_quota", lambda _conn, _pid, **_kwargs: QUOTA)
     monkeypatch.setattr("app.services.gpu_quota.get_effective_gpu_quota_status", AsyncMock(return_value=[]))
     monkeypatch.setattr(
@@ -76,12 +77,12 @@ async def test_name_check_and_flavor_list_run_at_the_same_time(admin_client, pre
         meeting.wait()
         return name
 
-    def list_flavors(_conn):
+    def find_project_flavor(_conn, flavor_id, **_kwargs):
         meeting.wait()
-        return [FLAVOR]
+        return FLAVOR if FLAVOR.id == flavor_id else None
 
     monkeypatch.setattr("app.services.instance_names.ensure_unique_instance_name", unique_name)
-    monkeypatch.setattr("app.services.nova.list_flavors", list_flavors)
+    monkeypatch.setattr("app.services.nova.find_project_flavor", find_project_flavor)
 
     response = await post(admin_client)
 
@@ -96,7 +97,7 @@ async def test_invalid_name_still_wins_over_an_invalid_flavor(admin_client, pref
         raise ValueError("이름이 올바르지 않습니다")
 
     monkeypatch.setattr("app.services.instance_names.ensure_unique_instance_name", unique_name)
-    monkeypatch.setattr("app.services.nova.list_flavors", lambda _conn: [])
+    monkeypatch.setattr("app.services.nova.find_project_flavor", project_flavor([]))
 
     response = await post(admin_client)
 
@@ -108,7 +109,7 @@ async def test_invalid_name_still_wins_over_an_invalid_flavor(admin_client, pref
 async def test_invalid_flavor_is_reported_before_placement_is_resolved(admin_client, preflight, monkeypatch):
     # Placement can create the default network, so a rejected request must never reach it.
     resolve_zones = AsyncMock(side_effect=ResourcePolicyStorageUnavailable("policy store down"))
-    monkeypatch.setattr("app.services.nova.list_flavors", lambda _conn: [])
+    monkeypatch.setattr("app.services.nova.find_project_flavor", project_flavor([]))
     monkeypatch.setattr("app.services.instance_orchestration.resolve_availability_zones", resolve_zones)
 
     response = await post(admin_client)
