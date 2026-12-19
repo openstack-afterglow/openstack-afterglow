@@ -33,7 +33,7 @@ export function mockAdminObjectStorage(method: string, path: string, params: URL
 		];
 		const project = params.get('project_id');
 		const scoped = accounts.filter((account) => !project || account.project_id === project);
-		return { items: scoped.flatMap((account) => account.items), project_count: scoped.length, partial: false, unavailable_projects: [] };
+		return { items: scoped.flatMap((account) => account.items), project_count: scoped.length, partial: false, unavailable_projects: [], unprovisioned_projects: [] };
 	}
 	const deleted = path.match(/^\/api\/v1\/object-storage\/([^/]+)$/);
 	if (!((path === BUCKETS && method === 'POST') || (deleted && method === 'DELETE'))) return undefined;

@@ -274,6 +274,7 @@
 	"buckets.adminPage.projectActionsOnly": "Bøtter opprettes i det gjeldende autentiserte prosjektet. Bare bøtter som eies av dette prosjektet kan slettes; andre prosjekters bøtter er skrivebeskyttet.",
 	"buckets.adminPage.partial": "Kunne ikke lese {unavailable} av {total} prosjektkontoer. Bare lesbare bøtter vises; globale summer er utilgjengelige.",
 	"buckets.adminPage.unavailableAccounts": "Utilgjengelige prosjekter",
+	"buckets.adminPage.unprovisionedAccounts": "Prosjekter som ennå ikke har en Swift-konto: {count} (ingen bøtter)",
 	"buckets.adminPage.accountReason.denied": "Tilgang avvist av den underliggende tjenesten",
 	"buckets.adminPage.accountReason.failed": "Oppslag i den underliggende tjenesten mislyktes",
 	"buckets.adminPage.partialEmpty": "Ingen bøtter kan vises fra lesbare kontoer. Hele oversikten er ikke bekreftet.",

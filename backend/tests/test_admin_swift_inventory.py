@@ -24,6 +24,8 @@ class AccountProvider(BaseAdapter):
     def __init__(self):
         self.requests = []
         self.failure = None
+        self.unprovisioned = set()
+        self.canonical_listing_only = False
         self.accounts = {
             "a": [
                 {"name": "bucket", "count": 2, "bytes": 10},
@@ -76,6 +78,13 @@ class AccountProvider(BaseAdapter):
             pid = path.rsplit("AUTH_", 1)[1]
             if self.failure is not None:
                 status, body = self.failure, {"error": "private provider failure"}
+            elif pid in self.unprovisioned:
+                status, body = 403, {"Code": "AccessDenied", "Message": ""}
+            elif self.canonical_listing_only and (
+                urlsplit(request.url).path.endswith("/")
+                or parse_qs(urlsplit(request.url).query).get("format") != ["json"]
+            ):
+                status, body = 404, {}
             elif pid == "empty":
                 status, body = 404, {}
             else:
@@ -119,9 +128,9 @@ def native_connection():
 def test_admin_swift_native_account_targeting_and_pagination():
     with native_connection() as (conn, provider), patch.object(swift, "_get_swift_endpoint", return_value=None):
         original = conn.object_store.get_endpoint()
-        rows = swift.list_project_containers(conn, "a", True, True)
-        other = swift.list_project_containers(conn, "b")
-        assert swift.list_project_containers(conn, "empty") == []
+        rows = swift.list_project_containers(conn, "a", True, True).items
+        other = swift.list_project_containers(conn, "b").items
+        assert swift.list_project_containers(conn, "empty") == swift.ProjectContainerListing([], readable=False)
         assert conn.object_store.get_endpoint() == original
     assert rows == [
         {"name": "bucket", "count": 2, "bytes": 30},
@@ -223,6 +232,7 @@ async def test_admin_swift_projectless_caller_and_exact_owner_filter(admin_clien
     assert body["partial"] is False
     assert body["project_count"] == len(owners)
     assert body["unavailable_projects"] == []
+    assert body["unprovisioned_projects"] == []
     assert any(row.get("is_deleted") and row["deleted_at"] == 123 for row in body["items"]) == ("a" in owners)
     assert {
         urlsplit(request.url).path.rstrip("/").rsplit("AUTH_", 1)[1]
@@ -253,3 +263,45 @@ async def test_consumer_swift_rejects_obsolete_inventory_conditions(client, quer
         result = await client.get("/api/v1/object-storage?" + query)
     assert result.status_code == 403
     listing.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other", ["b", "empty", "missing2"])
+async def test_rgw_account_classification_requires_readable_peer(other):
+    from types import SimpleNamespace
+
+    from app.api.object_storage.containers import _list_all_projects_containers
+
+    projects = {pid: {"id": pid, "name": f"Project {pid}"} for pid in ("missing", other)}
+    with (
+        native_connection() as (conn, provider),
+        patch.object(swift, "_get_swift_endpoint", return_value=None),
+        patch("app.api.object_storage.containers.inventory_directory", return_value=SimpleNamespace(projects=projects)),
+        patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
+    ):
+        provider.unprovisioned = {"missing", "missing2"}
+        provider.canonical_listing_only = True
+        if other == "b":
+            from openstack.exceptions import NotFoundException
+
+            with pytest.raises(NotFoundException):
+                list(swift._project_account_proxy(conn, "b").containers())
+        result = await _list_all_projects_containers(conn)
+
+    assert result.project_count == 2
+    if other == "b":
+        assert result.items == [
+            {"name": "bucket", "count": 1, "bytes": 50, "project_id": "b", "project_name": "Project b"}
+        ]
+        assert result.partial is False
+        assert result.unavailable_projects == []
+        assert [account.model_dump() for account in result.unprovisioned_projects] == [
+            {"project_id": "missing", "project_name": "Project missing", "reason": "not_provisioned"}
+        ]
+    else:
+        assert result.items == []
+        assert result.partial is True
+        assert result.unprovisioned_projects == []
+        assert [account.reason for account in result.unavailable_projects] == ["denied"] * (
+            2 if other == "missing2" else 1
+        )

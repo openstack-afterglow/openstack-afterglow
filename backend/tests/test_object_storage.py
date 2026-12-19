@@ -15,6 +15,7 @@ from requests import Response
 from requests.adapters import BaseAdapter
 
 from app.main import app
+from app.services.swift import ProjectContainerListing
 
 # ---------------------------------------------------------------------------
 # 계정 메타데이터
@@ -1247,7 +1248,8 @@ async def test_list_containers_all_projects_fans_out(admin_client, mock_conn):
         patch("app.api.object_storage.containers.inventory_directory", return_value=SimpleNamespace(projects=projects)),
         patch("app.services.keystone.get_admin_connection_for_project") as rescope,
         patch(
-            "app.services.swift.list_project_containers", return_value=[{"name": "bucket", "count": 1, "bytes": 2}]
+            "app.services.swift.list_project_containers",
+            return_value=ProjectContainerListing([{"name": "bucket", "count": 1, "bytes": 2}]),
         ) as listing,
         patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
     ):
@@ -1276,7 +1278,7 @@ async def test_list_containers_all_projects_include_quarantine_propagates(admin_
         ),
         patch(
             "app.services.swift.list_project_containers",
-            return_value=[{"name": "test-quarantine", "is_quarantine": True}],
+            return_value=ProjectContainerListing([{"name": "test-quarantine", "is_quarantine": True}]),
         ) as listing,
         patch("app.api.object_storage.containers._get_deleted_containers", AsyncMock(return_value={})),
     ):
@@ -1326,7 +1328,7 @@ async def test_list_containers_all_projects_runs_concurrently(admin_client):
 
     def slow_list(*_args):
         time.sleep(0.3)
-        return [{"name": "bucket", "count": 1, "bytes": 100}]
+        return ProjectContainerListing([{"name": "bucket", "count": 1, "bytes": 100}])
 
     with (
         patch("app.api.object_storage.containers.inventory_directory", return_value=SimpleNamespace(projects=projects)),
@@ -1353,7 +1355,7 @@ async def test_list_containers_all_projects_preserves_readable_rows_and_reports_
     def listing(_conn, pid, *_flags):
         if pid == "p2":
             raise HttpException("private provider error", http_status=status)
-        return [{"name": "ok-bucket", "count": 1, "bytes": 100}]
+        return ProjectContainerListing([{"name": "ok-bucket", "count": 1, "bytes": 100}])
 
     with (
         patch(

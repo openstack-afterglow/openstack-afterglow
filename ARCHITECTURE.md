@@ -439,7 +439,7 @@ Provider organization의 `require_current`는 SQL binding snapshot을 읽고 검
 
 관리자 overview의 native read는 strict collector를 요청해 성공한0과 실패/null을 구분하고 `collected_at`, `unavailable_sections`, `disabled_sections` 및 독립 volume/image capacity를 반환한다. Placement inventory와 allocation-ratio 용량은 Nova allocated vCPU 및 실측 CPU와 다른 분모이며, storage pool 합계·provisioned Cinder·Glance bytes는 실제 물리 사용량으로 합성하지 않는다. Monitoring은 실패한 선택 service counter만 unavailable로 두고 확인한 telemetry/다른 section을 보존한다. Identity group/domain 실패도 기존 partial metadata를 사용한다. Endpoint/권한/기존 cache·retry 정책은 보존하고 DB/schema·background collector는 추가하지 않는다.
 
-Swift overview의 `count_containers_all_projects(conn)`는 검증된 고정 admin-project 연결로 Keystone 전체 project inventory를 끝까지 읽고, `list_project_containers`와 같은 검증 account URL/독립 proxy로 각 `AUTH_<project_id>`를 병렬 HEAD한다. Tenant별 Keystone rescope와 공유 proxy/session 변경은 하지 않는다. 404는 빈 계정이며 401/403은 Ceph RGW의 미생성/거부 구별이 불가능하므로 0으로 단정하지 않고 `object_storage_unreadable_accounts`로 센다. `object_storage_containers_count`는 읽을 수 있는 계정의 합이며 일부 계정 미확인은 카드의 지역화된 보조 문구로 표시하고 `unavailable_sections`에는 넣지 않는다. 전체 project inventory 실패·잘못된 count header·그 외 provider 오류·요청/전체 예산 timeout은 두 값을 null로 하고 `object_storage` unavailable을 유지한다. Service disabled는 두 값 null과 `disabled_sections`로 구분하며 native 정책·쓰기·계정 생성은 바꾸지 않는다.
+Swift overview의 `count_containers_all_projects(conn)`는 검증된 고정 admin-project 연결로 Keystone 프로젝트 목록을 읽고 각 `AUTH_<project_id>`를 병렬 HEAD한다. 404는 빈 계정이며 401과 확인되지 않은 403은 `object_storage_unreadable_accounts`로 센다. 유효한 count를 얻은 HEAD가 하나 이상일 때만 403 계정에 `limit=1&format=json` GET을 보내어 RGW의 빈 `Message` / `AccessDenied` 응답을 확인한다. 해당 응답은 미생성으로 처리한다. 읽을 수 있는 계정의 합은 `object_storage_containers_count`이고 일부 계정 미확인은 보조 문구로 표시한다. Directory/HEAD 실패(5xx, 잘못된 헤더 등)와 요청 또는 전체 예산 timeout은 기존대로 섹션을 unavailable로 둔다. 재인증·우회·쓰기·계정 생성은 하지 않는다.
 
 필수 overview 응답 field cutover는 read-through namespace를 `afterglow:admin:overview:v3`로 이동한다. 이전 JSON이 새 response model을500으로 깨뜨리거나 실패/null을 다시0으로 보이게 하지 않으며 기존 `overview*` mutation 무효화와 TTL은 유지한다. 브라우저 공통 GET은 `cache=true`를 사용할 수 있으므로 명시 caller만의 예외가 아니다. 새 frontend/API cohort와 구형 response를 혼동하지 않는다.
 
@@ -1329,7 +1329,7 @@ Background scheduler와 managed resource cleanup은 `instance_usage.operator_con
 
 공통 기준은 유한한 adoption window이다. 종료일 이후 미등록인 CLI/Horizon 생성 VM이나 prefix key가 지워진 VM은 기준을 유지하는 동안 일정 없이 남으며 cycle warning이 운영 신호다. 운영자는 inventory를 검토해 기준을 비우거나 의도적으로 앞으로 옮겨야 한다. `get_settings()`가 process별 cache이므로 설정 변경은 모든 same-cloud writer의 일치하는 설정·재시작을 요구한다. Adoption은 tick 시작 시간이 아닌 fresh 현재 시각으로 검증하며 metadata 전송 직전의 native read·lease preflight 후에도 종료일이 지나면409로 쓰기를 거부한다. 유효한 unquoted TOML offset datetime은 runtime 및 K8s/Helm 렌더에서 ISO 문자열로 전달한다.
 
-`instance_usage_governance`는 미래 종료일 단축과 기존 종료일로부터 최대 한 calendar month의 사유 있는 연장을 공통 검증한다. 기본 자동 승인이고 현재 도메인 manager가 수동 검토를 켜면 동일 도메인 manager 또는 정확한 프로젝트 admin/owner가 요청을 검토한다. 대기 요청은 native 만료를 변경하거나 만료 처리를 멈추지 않는다. SQL revision/요청·graph lease와 동일 VM usage lease를 사용하고, Nova 전송 전 durable `applying`을 기록하며 불명 결과는 `uncertain`으로 남겨 재전송하지 않는다. 검토 executor의 실제 admin-project 인증과 별도 target binding·소유권을 확인한다. 승인 시 fresh Nova 조회가 404(`ResourceNotFound`)이면 요청을 종료 상태 `instance_deleted`(VARCHAR(16), schema 변경 없음)로 commit하고 410을 반환하며, 거절은 Nova를 읽지 않으므로 그대로 동작한다. 요청자 write 권한 재확인은 이 읽기 전용 존재 확인 뒤(쓰기 전)에 수행해 요청자·프로젝트가 함께 사라진 고아 요청도 닫힌다. Afterglow 삭제 경로(단건·bulk·관리자 삭제의 `_record_instance_deletion`)는 Nova 삭제 제출 후 `close_deleted_instance_requests`로 같은 인스턴스의 `pending`/`deferred` 요청을 best-effort로 닫고(`applying`/`uncertain`은 운영자 조정 fence로 유지), 동시 검토는 매핑된 revision version fence로 409가 된다. Afterglow 밖에서 삭제된 인스턴스의 요청은 목록에서 Nova를 행마다 읽지 않으므로 검토 시점에 닫힌다. `session_scope`는 `SQLAlchemyError`만 "storage unavailable; do not retry an uncertain write" 503으로 바꾸고 native SDK·HTTP 예외는 원래 의미로 전파한다(1.55.17). 구형 writer는 승인 정책을 우회할 수 있으므로 운영 cutover 전 schema·모든 writer·공유 coordination·복구를 함께 확인해야 한다.
+`instance_usage_governance`는 미래 종료일 단축과 기존 종료일로부터 최대 한 calendar month의 사유 있는 연장을 공통 검증한다. 기본 자동 승인이고 현재 도메인 manager가 수동 검토를 켜면 동일 도메인 manager 또는 정확한 프로젝트 admin/owner가 요청을 검토한다. 대기 요청은 native 만료를 변경하거나 만료 처리를 멈추지 않는다. SQL revision/요청·graph lease와 동일 VM usage lease를 사용하고, Nova 전송 전 durable `applying`을 기록하며 불명 결과는 `uncertain`으로 남겨 재전송하지 않는다. 검토 executor의 실제 admin-project 인증과 별도 target binding·소유권을 확인한다. 승인 시 fresh Nova 조회가 404(`ResourceNotFound`)이면 요청을 종료 상태 `instance_deleted`(VARCHAR(16), schema 변경 없음)로 commit하고 410을 반환하며, 거절은 Nova를 읽지 않으므로 그대로 동작한다. 요청자 write 권한 재확인은 이 읽기 전용 존재 확인 뒤(쓰기 전)에 수행해 요청자·프로젝트가 함께 사라진 고아 요청도 닫힌다. Afterglow 삭제 경로(단건·bulk·관리자 삭제의 `_record_instance_deletion`)는 Nova 삭제 제출 후 `close_deleted_instance_requests`로 같은 인스턴스의 `pending`/`deferred` 요청을 best-effort로 닫고(`applying`/`uncertain`은 운영자 조정 fence로 유지), 동시 검토는 매핑된 revision version fence로 409가 된다. Afterglow 밖에서 삭제된 인스턴스의 요청은 목록에서 Nova를 행마다 읽지 않으므로 검토 시점에 닫힌다. `session_scope`는 `SQLAlchemyError`만 "storage unavailable; do not retry an uncertain write" 503으로 바꾸고 native SDK·HTTP 예외는 원래 의미로 전파한다(1.55.18). 구형 writer는 승인 정책을 우회할 수 있으므로 운영 cutover 전 schema·모든 writer·공유 coordination·복구를 함께 확인해야 한다.
 
 요청 ORM 변경은 각 SQL UPDATE에 기존 `revision` 조건을 적용한다. 늦게 도착한 거절·stale 처리가 더 최신 `applying`·`uncertain`·`approved` 상태를 덮지 않으며 충돌은 rollback 후409로 보고한다. Native 결과가 이미 전송되었을 가능성은 별도 확인해야 한다.
 
@@ -2036,7 +2036,7 @@ UTC 표시 후속 scoped review는 같은28개 overlay의 실제 현재 source�
 
 ### 관리자 Swift inventory
 
-`GET /api/v1/admin/object-storage`는 consumer 목록의 이전 `all_projects` 분기를 대체한다. Fresh human system-admin·검증된 고정 native admin-project executor와 fresh 프로젝트 디렉터리에서 정확한 계정만 조회하며 재인증·공유 endpoint 변경은 없다. 응답은 readable `items`, `project_count`, `partial`, 안전한 `unavailable_projects`다. Account404만 빈 계정이고403/서버 장애는 per-project unavailable이며 다른 readable rows를 숨기지 않는다. Partial UI는 전체 합계를 숨기고 미조회 프로젝트를 공개한다. Directory/endpoint 검증은 전체 오류이며403을 빈 계정으로 바꾸지 않는다. Consumer 격리와 `(project_id,name)`·현재 프로젝트 mutation 경계를 유지한다. 실제 Kolla account-in-URL=yes와 AUTH catalog 형태는 확인됐지만57enabled 계정 중27foreign403이 관찰되어 전체 권한은 가정하지 않는다. 신규 schema/config/IAM 변경은 없고 원 screenshot500 traceback은 확정하지 않는다.
+`GET /api/v1/admin/object-storage`는 fresh human system-admin·검증된 고정 native admin-project executor와 fresh 프로젝트 디렉터리를 요구한다. SDK 기본 목록 URL 대신 정확한 `AUTH_<project_id>` URL에 `format=json`을 명시하고 marker로 페이지를 읽는다. 공유 endpoint 변경, tenant rescope, 재인증, redirect는 하지 않는다. 응답은 `items`, `project_count`, `partial`, `unavailable_projects`, `unprovisioned_projects`다. 첫 페이지 404는 빈 계정이지만 credential 증거가 아니다. 동일 실행에서 하나 이상의 정상 목록 응답을 검증한 경우에만 첫 페이지의 특정 RGW 403 (`AccessDenied`, 빈 `Message`)을 `not_provisioned`로 추정한다. 같은 응답을 내는 실제 정책 거부는 구별할 수 없으므로 이 분류는 인벤토리 한정이며 권한 판단에 사용하지 않는다. 전부 403, 401, 기타 거부와 서버/전송 오류는 `partial`을 유지한다. 화면은 `partial` 여부와 무관하게 읽은 행을 표시하고, 부분 조회에서는 합계를 숨긴다. 미생성 계정은 접힌 중립 안내에만 표시한다. MCP object-storage는 현재 프로젝트의 정확한 scope만 사용하므로 이 추정을 적용하지 않는다.
 
 ### 오브젝트 업로드 검사와 그리드 탐색기
 
@@ -2549,9 +2549,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "93924eca4521298db8994d01647cb5a751f4cf1529ee032333d39453d26bcf10",
-  "reviewed_at": "2026-12-19T19:19:53Z",
-  "summary": "Reviewed usage extension review path: Nova 404 on approval closes request as instance_deleted with 410 before the requester re-check, session_scope narrowed to SQLAlchemyError, delete path closes pending/deferred requests, admin/domain review UI labels and reloads, experience catalog regenerated; 1.55.17"
+  "source_sha256": "7e6c4a3aeb11a650b04f5863d169a0c09022adcfc88f343c64c63f52e83f5f14",
+  "reviewed_at": "2026-12-19T19:22:27Z",
+  "summary": "Swift admin inventory: exact JSON account reads, same-run RGW evidence, overview and localized partial UI"
 }
 ```
 <!-- architecture-review:end -->

@@ -1,7 +1,7 @@
-- [x] `origin/dev` 1.55.16(`151ebc194`) 기준 원인 확인: `review_request` Nova 404 → `session_scope` 503 변환, 삭제 경로 요청 미정리.
+- [x] `origin/dev` 1.55.16(`151ebc194`) 기준(이후 1.55.17 `bc2d16d44` merge) 원인 확인: `review_request` Nova 404 → `session_scope` 503 변환, 삭제 경로 요청 미정리.
 - [x] `session_scope`를 `SQLAlchemyError`로 축소. DB 오류의 재시도 금지 503 유지.
 - [x] 시스템·도메인 승인에서 삭제 인스턴스 요청을 `instance_deleted`로 닫고 410 반환. 거절 유지.
 - [x] 인스턴스 삭제 성공 후 `pending`/`deferred` 요청 종료(`applying`/`uncertain` 유지).
 - [x] 관리자 대기열·도메인 검토 패널 상태 라벨 9개 언어, 410/409 후 재조회.
 - [x] pytest(승인 시스템/도메인, 거절, session_scope, 삭제 정리)·vitest 추가. 시스템 승인 정상 경로 기존 테스트 통과 확인.
-- [x] 버전 1.55.17, CHANGELOG ko/en, ARCHITECTURE·API 문서 갱신. 운영 배포 제외.
+- [x] 버전 1.55.18, CHANGELOG ko/en, ARCHITECTURE·API 문서 갱신. 운영 배포 제외.

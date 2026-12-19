@@ -181,7 +181,8 @@ describe('usage extension policy and reviewer queue', () => {
 	it('reloads the queue and labels the closed request when the instance was deleted (410)', async () => {
 		reads(policy(), [request({ can_review: true })]);
 		const { ApiError } = await import('$lib/api/client');
-		const gone = Object.assign(new ApiError('Instance no longer exists'), { status: 410 });
+		// The module mock's ApiError is a bare Error subclass, so set status explicitly.
+		const gone = Object.assign(new ApiError(410, 'Instance no longer exists'), { status: 410 });
 		transport.post.mockImplementation(async () => {
 			reads(policy(), [request({ status: 'instance_deleted', revision: 'request-revision-b' })]);
 			throw gone;

@@ -1,4 +1,4 @@
-# 삭제된 인스턴스의 사용 기간 연장 요청 종료 (1.55.17)
+# 삭제된 인스턴스의 사용 기간 연장 요청 종료 (1.55.18)
 
 운영 로그에서 시스템 승인(`approval=system`)이 503 "내부 서버 오류"로 실패했다. 대상 인스턴스가 요청 당일 사용자에 의해 삭제되어 `review_request`의 fresh `get_server`가 Nova 404(`ResourceNotFound`)를 냈고, `session_scope`가 HTTPException이 아닌 모든 예외를 "storage unavailable; do not retry an uncertain write" 503으로 바꿨다. 요청은 닫히지 않아 대기열에 계속 남았다.
 

@@ -274,6 +274,7 @@
 	"buckets.adminPage.projectActionsOnly": "存储桶创建在当前认证项目中，且只能删除该项目拥有的存储桶。其他项目的存储桶为只读。",
 	"buckets.adminPage.partial": "无法读取 {total} 个项目账户中的 {unavailable} 个。仅显示可读取的存储桶，不提供全局总计。",
 	"buckets.adminPage.unavailableAccounts": "无法读取的项目",
+	"buckets.adminPage.unprovisionedAccounts": "尚未创建 Swift 账户的项目：{count} 个（无存储桶）",
 	"buckets.adminPage.accountReason.denied": "原生访问被拒绝",
 	"buckets.adminPage.accountReason.failed": "原生查询失败",
 	"buckets.adminPage.partialEmpty": "可读取的账户中没有可显示的存储桶。完整列表尚未验证。",

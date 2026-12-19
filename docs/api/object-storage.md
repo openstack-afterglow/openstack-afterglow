@@ -104,13 +104,11 @@ OpenStack Swift(Ceph RGW) 기반의 오브젝트 스토리지를 관리합니다
 
 ### GET /api/v1/admin/object-storage
 
-Fresh system-admin 권위를 확인한 뒤 고정 native admin-project executor로 프로젝트별 Swift `AUTH_<project_id>` 계정을 조회합니다. `domain_id`와 `project_id`는 native 소유권 기준 AND 조건입니다. 응답은 `{items, project_count, partial, unavailable_projects}`이며 `items`는 기존 버킷 필드와 `project_id`·`project_name`, `unavailable_projects[]`는 `{project_id, project_name, reason:"denied"|"failed"}`입니다. `(project_id, name)`이 버킷 식별자입니다. `include_quarantine`·`include_trash`·`include_deleted` 의미는 유지됩니다.
+Fresh system-admin 권위를 확인한 뒤 고정 native admin-project executor로 프로젝트별 Swift `AUTH_<project_id>` 계정을 조회합니다. `domain_id`와 `project_id`는 native 소유권 기준 AND 조건입니다. 응답은 `{items, project_count, partial, unavailable_projects, unprovisioned_projects}`입니다. `items`에 버킷 필드와 `project_id`·`project_name`이 포함됩니다. `(project_id, name)`이 버킷 식별자입니다. `include_quarantine`·`include_trash`·`include_deleted` 의미는 유지됩니다.
 
-Native account404만 빈 계정으로 인정합니다. 401/403과 native 서버/전송 실패는 해당 프로젝트의 `denied/failed`로 명시하고 다른 readable 계정의 버킷을 유지합니다. 이 경우 `partial=true`이며 UI는 전체 합계를 숨기고 미조회 프로젝트를 펼쳐 보여 줍니다. 전부 조회 불가여도 정상 빈 목록으로 표시하지 않습니다. Directory/대상 endpoint 검증 오류는 전체503입니다. 검증된 executor endpoint의 account suffix만 치환하며 토큰 scope·공유 endpoint를 변경하지 않습니다. 생성·삭제는 실제 현재 프로젝트에 한정합니다.
+계정의 첫 목록 GET이 404이면 빈 계정입니다. 같은 실행에 성공한 계정 읽기가 있을 때만 RGW의 `403 {"Code":"AccessDenied","Message":""}`를 미생성으로 추정합니다. 해당 프로젝트는 `unprovisioned_projects`에 `{project_id, project_name, reason:"not_provisioned"}`로 표시합니다. 이 신호 자체로는 같은 오류를 내는 정책 거부를 구분할 수 없습니다. 그 외 거부·서버·전송 실패는 `unavailable_projects`에 `{project_id, project_name, reason:"denied"|"failed"}`로 표시합니다. `partial`은 미조회 프로젝트가 있으면 `true`이며, UI는 이때도 읽은 행을 표시하되 전체 합계를 숨깁니다. 전부 403인 경우 정상 빈 목록으로 표시하지 않습니다.
 
-운영 선행 조건은 account-in-URL을 지원하는 native RGW와 `.../v1/AUTH_<executor>` 카탈로그/override, 허용된 계정에 대한 실제 native 권한입니다. Kolla `ceph_rgw_swift_account_in_url=yes`만으로 모든 계정 조회 권한이 생기지 않습니다. 현재 환경에서 endpoint 형태와 flag는 확인했지만57개 enabled 계정 HEAD 중 executor1개·foreign29개가204, foreign27개는403이었습니다. 403을 존재하지 않는 계정이나 빈 버킷으로 추정하지 않으며 native 정책·role·RGW 설정을 자동 변경하지 않습니다.
-
-
+운영 선행 조건은 account-in-URL을 지원하는 RGW와 `.../v1/AUTH_<executor>` 카탈로그/override 및 실제 native 읽기 권한입니다. Directory/대상 endpoint 검증 오류는 전체 503입니다. 토큰 scope·공유 endpoint·native 정책은 변경하지 않습니다. 생성·삭제는 실제 현재 프로젝트에 한정합니다.
 
 ### POST /api/v1/object-storage
 
