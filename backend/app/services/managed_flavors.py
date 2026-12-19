@@ -1490,7 +1490,7 @@ async def _reconcile(
     return report, diagnostics
 
 
-async def reconcile(conn):
+async def reconcile(conn, *, background=False):
     staged_facts = (None, False)
     if (await _load())["enabled"]:
         try:
@@ -1499,7 +1499,7 @@ async def reconcile(conn):
             # Current policy under the lease decides whether retained support
             # is sufficient; never replace it with this pre-lock snapshot.
             staged_facts = (None, False)
-    async with identity_roles._graph_lock(conn) as lease:
+    async with identity_roles._graph_lock(conn, wait=not background) as lease:
         state = await _load()
         capability = await flavor_automation_policy.capabilities()
         if not state["enabled"]:
@@ -1562,7 +1562,7 @@ async def reconciliation_loop():
             if (await _load())["enabled"]:
                 conn = await open_connection(get_admin_project_connection)
                 try:
-                    await reconcile(conn)
+                    await reconcile(conn, background=True)
                 finally:
                     await close_connection(conn)
         except asyncio.CancelledError:

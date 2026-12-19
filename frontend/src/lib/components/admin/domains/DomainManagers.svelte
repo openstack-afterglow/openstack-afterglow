@@ -78,7 +78,12 @@
       if (request === generation) revision++;
     } catch (reason) {
       // A lost response need not mean the write failed. Read back before another action.
-      if (request === generation) { error = reason instanceof ApiError ? reason.message : t('managers.failed'); revision++; }
+      if (request === generation) {
+        const contention = reason instanceof ApiError && reason.status === 409 &&
+          ['Another role change is in progress', 'Role graph wait expired; retry'].includes(reason.message);
+        error = contention ? t('managers.roleBusy') : reason instanceof ApiError ? reason.message : t('managers.failed');
+        revision++;
+      }
     } finally { if (request === generation) busy = false; }
   }
 </script>

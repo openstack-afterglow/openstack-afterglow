@@ -130,5 +130,12 @@
 	"managers.roster": "域管理员",
 	"managers.add": "添加域管理员",
 	"managers.noOwner": "尚未指定所有者。",
-	"managers.none": "此域没有管理员。"
+	"managers.none": "此域没有管理员。",
+	"tabs.overview": "概览",
+	"tabs.managers": "管理员",
+	"tabs.observation": "观测",
+	"tabs.compute": "计算资源池",
+	"tabs.vpn": "VPN 地址范围",
+	"tabs.budget": "预算",
+	"managers.roleBusy": "另一项角色更改仍在进行中，请稍后重试。"
 }

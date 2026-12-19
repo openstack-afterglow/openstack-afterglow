@@ -130,5 +130,12 @@
 	"managers.roster": "Domeneforvaltere",
 	"managers.add": "Legg til forvalter",
 	"managers.noOwner": "Ingen eier er utpekt.",
-	"managers.none": "Dette domenet har ingen forvaltere."
+	"managers.none": "Dette domenet har ingen forvaltere.",
+	"tabs.overview": "Oversikt",
+	"tabs.managers": "Forvaltere",
+	"tabs.observation": "Observasjoner",
+	"tabs.compute": "Beregningsressurser",
+	"tabs.vpn": "VPN-områder",
+	"tabs.budget": "Budsjett",
+	"managers.roleBusy": "En annen rolleendring pågår. Prøv igjen om litt."
 }

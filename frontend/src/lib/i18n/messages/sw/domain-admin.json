@@ -130,5 +130,12 @@
 	"managers.roster": "Wasimamizi wa kikoa",
 	"managers.add": "Ongeza msimamizi",
 	"managers.noOwner": "Hakuna mmiliki aliyeteuliwa.",
-	"managers.none": "Kikoa hiki hakina wasimamizi."
+	"managers.none": "Kikoa hiki hakina wasimamizi.",
+	"tabs.overview": "Muhtasari",
+	"tabs.managers": "Wasimamizi",
+	"tabs.observation": "Ufuatiliaji",
+	"tabs.compute": "Rasilimali za ukokotoaji",
+	"tabs.vpn": "Masafa ya VPN",
+	"tabs.budget": "Bajeti",
+	"managers.roleBusy": "Badiliko jingine la jukumu linaendelea. Tafadhali jaribu tena baada ya muda mfupi."
 }

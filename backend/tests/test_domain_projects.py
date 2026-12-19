@@ -855,18 +855,23 @@ def test_accessible_domains_reads_workspaces_concurrently_without_changing_the_a
     n.raw += [grant("reader", user="creator", project="work-b"), grant("reader", user="creator", project="work-a")]
     expected = domain_projects.accessible_domains("creator")
     n.read_calls.clear()
-    reads = _track_exact_reads(n)
+    get_row = n.get_row
+    # Require actual overlap in each independent batch instead of timing the whole
+    # request (scheduler delays under xdist need not indicate serial SDK reads).
+    project_reads = threading.Barrier(2, timeout=5)
+    domain_reads = threading.Barrier(2, timeout=5)
 
-    started = time.perf_counter()
-    actual = domain_projects.accessible_domains("creator")
-    elapsed = time.perf_counter() - started
+    def concurrent_read(kind, rows, id):
+        if kind == "project" and id in {"work-a", "work-b"}:
+            project_reads.wait()
+        if kind == "domain" and id in {"tenant-a", "tenant-b"}:
+            domain_reads.wait()
+        return get_row(kind, rows, id)
 
-    assert actual == expected
-    assert reads.peak >= 2, "independent project reads must overlap"
-    project_reads = [call for call in n.read_calls if call[0] == "project"]
-    assert len(project_reads) == len(set(project_reads)), "each project is still read exactly once"
-    # work-a, work-b, default-a plus their domains: strictly serial would exceed 7 reads x 30 ms.
-    assert elapsed < 7 * 0.03
+    n.get_row = concurrent_read
+    assert domain_projects.accessible_domains("creator") == expected
+    projects = [call for call in n.read_calls if call[0] == "project"]
+    assert len(projects) == len(set(projects)), "each project is still read exactly once"
 
 
 def test_accessible_domains_fan_out_is_capped_per_request(domain_native):

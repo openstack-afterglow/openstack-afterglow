@@ -130,5 +130,12 @@
 	"managers.roster": "ドメインマネージャー",
 	"managers.add": "マネージャーを追加",
 	"managers.noOwner": "所有者が指定されていません。",
-	"managers.none": "このドメインにはマネージャーがいません。"
+	"managers.none": "このドメインにはマネージャーがいません。",
+	"tabs.overview": "概要",
+	"tabs.managers": "マネージャー",
+	"tabs.observation": "観測",
+	"tabs.compute": "コンピュートプール",
+	"tabs.vpn": "VPN 範囲",
+	"tabs.budget": "予算",
+	"managers.roleBusy": "別のロール変更が進行中です。しばらくしてから再試行してください。"
 }
