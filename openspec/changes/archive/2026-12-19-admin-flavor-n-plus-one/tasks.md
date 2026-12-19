@@ -1,0 +1,6 @@
+- [x] Native 2.61 listing for access-checked connections; fresh per-private-flavor ACL only where a project choice list needs it
+- [x] `find_project_flavor` for create admission; `list_catalog_flavors` for name/spec resolution; `first_project_visible_flavor` for resize suggestions
+- [x] Call-count tests (224 private flavors): 1 listing, 0 extra_specs/get; 0 ACL reads for name resolution; 1 ACL read per single-flavor admission
+- [x] Reconciler reuses the cycle-start role read; fresh reads before writes, after writes, before revoke and before readiness; call-count + safety tests
+- [x] Version 1.55.15, CHANGELOG, ARCHITECTURE stamp
+- [ ] PR to `dev` (requester verifies CI and merges; no tag/release/deploy in this change)

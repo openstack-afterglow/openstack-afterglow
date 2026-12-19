@@ -777,3 +777,83 @@ def test_fake_identity_surface_exists_on_the_real_sdk_proxy():
 
     for name in vars(Native().identity):
         assert hasattr(Proxy, name), name
+
+
+class CountingNative(Native):
+    """Counts Keystone role reads: each _direct_roles is one groups GET plus one role_assignments listing."""
+
+    def __init__(self, projects):
+        super().__init__(projects)
+        self.keystone_reads = []
+        self.identity.get = self.counted_groups
+        self.identity.role_assignments = self.counted_assignments
+
+    def counted_groups(self, url):
+        self.keystone_reads.append("groups")
+        return self.identity_get(url)
+
+    def counted_assignments(self, *, user_id):
+        self.keystone_reads.append("role_assignments")
+        return self.assignments(user_id=user_id)
+
+
+@pytest.mark.asyncio
+async def test_no_change_cycle_reads_roles_once_plus_once_per_ready_publication(setup, monkeypatch):
+    # Production: 49 projects re-read the same user's roles per project (2 Keystone calls each, every 15 s).
+    redis, _, _ = setup
+    projects = tuple(f"p{index:02d}" for index in range(49))
+    native = CountingNative(projects)
+    needed = projects[:3]
+    for project_id in needed:
+        policy(redis, project_id)
+        native.grants[project_id] = {"member1"}
+    calls = []
+    original = service._direct_roles
+    monkeypatch.setattr(service, "_direct_roles", lambda *args: calls.append(args[1]) or original(*args))
+
+    receipt = await service.reconcile(redis, native)
+
+    assert receipt["processed"] == 49 and not native.mutations
+    # Snapshot + cycle-start foreign-authority check + one fresh read before each readiness publication.
+    assert len(calls) == 2 + len(needed)
+    assert len(native.keystone_reads) == 2 * (2 + len(needed))  # Before: 2 * (2 + 49 + 3) = 108 per cycle.
+    assert all(f"{service.PREFIX}:ready:{project_id}" in redis.values for project_id in needed)
+
+
+@pytest.mark.asyncio
+async def test_planned_role_write_is_decided_on_a_fresh_read_not_the_cycle_start_observation(setup, monkeypatch):
+    redis, native, _ = setup
+    policy(redis)
+    reads = []
+    original = service._direct_roles
+
+    def direct_roles(*args):
+        reads.append(len(reads))
+        if len(reads) == 3:  # The per-project re-read: another writer granted member after cycle start.
+            native.grants["p1"] = {"member1"}
+        return original(*args)
+
+    monkeypatch.setattr(service, "_direct_roles", direct_roles)
+    await service.reconcile(redis, native)
+    assert ("grant", "p1", "member1") not in native.mutations
+    assert native.grants["p1"] == {"member1"}
+    assert f"{service.PREFIX}:ready:p1" in redis.values
+
+
+@pytest.mark.asyncio
+async def test_revoke_after_grace_rereads_the_assignment_before_removing_authority(setup):
+    redis, native, _ = setup
+    native.grants["p1"] = {"member1"}
+    redis.values[f"{service.PREFIX}:no_need:p1"] = "100"
+    original = native.identity.role_assignments
+    observed = []
+
+    def assignments(*, user_id):
+        observed.append(len(observed))
+        if len(observed) == 3:  # Cycle-start observations said member; it is gone before the revoke decision.
+            native.grants["p1"] = set()
+        return original(user_id=user_id)
+
+    native.identity.role_assignments = assignments
+    await service.reconcile(redis, native)
+    assert not [m for m in native.mutations if m[0] == "revoke"]

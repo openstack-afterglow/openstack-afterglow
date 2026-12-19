@@ -516,7 +516,15 @@ async def reconcile(redis, admin) -> dict:
     account = await backup_system_account.ensure_account(redis, admin)
     user_id = _identifier(account["id"])
     ids = {row["id"] for row in snapshot["projects"]}
-    await work.run_sync(_direct_roles, admin, user_id, ids)  # Detect foreign authority after account creation too.
+    # Detect foreign authority after account creation too. One Keystone read covers every project, so this
+    # cycle-start observation is reused for each unchanged project instead of re-reading it per project
+    # (2 Keystone calls per project per 15 s cycle). Any planned role write, every write readback and every
+    # readiness publication below still re-reads fresh.
+    assignments = await work.run_sync(_direct_roles, admin, user_id, ids)
+
+    async def fresh_roles(project_id: str) -> set[str]:
+        return (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+
     cursor = _text(await redis.get(f"{PREFIX}:cursor"))
     rows = snapshot["projects"]
     rows = [row for row in rows if row["id"] > cursor] + [row for row in rows if row["id"] <= cursor]
@@ -534,9 +542,12 @@ async def reconcile(redis, admin) -> dict:
         try:
             quota = await work.run_sync(_quota, admin, project_id)
             desired = derive_backup_gigabytes(quota["gigabytes"])
-            roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
             member = snapshot["member_role_id"]
             needed = project_id in inventory.needed
+            roles = set(assignments[project_id])
+            if (needed and member not in roles) or roles - {member}:
+                # A role write is planned: decide it on a fresh read, never on the cycle-start observation.
+                roles = await fresh_roles(project_id)
             if not needed or roles != {member} or quota["backup_gigabytes"] != desired:
                 await _delete(redis, f"{PREFIX}:ready:{project_id}")
             if quota["backup_gigabytes"] != desired:
@@ -549,13 +560,13 @@ async def reconcile(redis, admin) -> dict:
             if needed and member not in roles:
                 await _fresh_policy(redis, project_id, needed=True)
                 await run_write(admin.identity.assign_project_role_to_user, project_id, user_id, member)
-                roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+                roles = await fresh_roles(project_id)
                 if member not in roles:
                     raise InventoryUnavailable("member_grant_readback_mismatch")
             for role_id in sorted(roles - {member}):
                 await _fresh_policy(redis, project_id, needed=needed)
                 await run_write(admin.identity.unassign_project_role_from_user, project_id, user_id, role_id)
-                roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+                roles = await fresh_roles(project_id)
                 if role_id in roles:
                     raise InventoryUnavailable("direct_role_removal_readback_mismatch")
             if not needed and member in roles:
@@ -569,16 +580,18 @@ async def reconcile(redis, admin) -> dict:
                     except ValueError:
                         raise InventoryUnavailable("invalid_no_need_timestamp") from None
                     if 0 <= since <= now - GRACE_SECONDS:
-                        # Re-read Cinder immediately before removing authority.
+                        # Re-read Cinder and the exact assignment immediately before removing authority.
                         await work.run_sync(_quota, admin, project_id)
                         await _fresh_policy(redis, project_id, needed=False)
-                        await run_write(admin.identity.unassign_project_role_from_user, project_id, user_id, member)
-                        roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
-                        if member in roles:
-                            raise InventoryUnavailable("member_revoke_readback_mismatch")
+                        if member in await fresh_roles(project_id):
+                            await run_write(admin.identity.unassign_project_role_from_user, project_id, user_id, member)
+                            roles = await fresh_roles(project_id)
+                            if member in roles:
+                                raise InventoryUnavailable("member_revoke_readback_mismatch")
             if needed:
+                # Readiness is published only on a read taken now, never on the cycle-start observation.
                 final_quota = await work.run_sync(_quota, admin, project_id)
-                final_roles = (await work.run_sync(_direct_roles, admin, user_id, ids))[project_id]
+                final_roles = await fresh_roles(project_id)
                 if final_roles == {member} and final_quota["backup_gigabytes"] == derive_backup_gigabytes(
                     final_quota["gigabytes"]
                 ):

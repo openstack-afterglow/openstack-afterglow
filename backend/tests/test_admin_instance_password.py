@@ -24,6 +24,7 @@ from app.services import (
     vm_cloud_init_library,
 )
 from tests.conftest import make_mock_conn
+from tests.flavor_stubs import project_flavor
 
 PATH = "/api/v1/admin/instances/async"
 PROJECT = "target-password-project"
@@ -92,7 +93,7 @@ def boundary(monkeypatch, mock_conn):
     connection = MagicMock(return_value=target)
     monkeypatch.setattr(keystone, "get_admin_connection_for_project", connection)
     flavor = FlavorInfo(id="small", name="small", vcpus=2, ram=2048, disk=0, extra_specs={})
-    monkeypatch.setattr(nova, "list_flavors", lambda conn: [flavor])
+    monkeypatch.setattr(nova, "find_project_flavor", project_flavor([flavor]))
     admission = AsyncMock(return_value=SimpleNamespace(gpu_requested={}))
     release = AsyncMock()
     monkeypatch.setattr(flavor_eligibility, "admit_flavor", admission)
@@ -452,7 +453,7 @@ async def test_admin_password_connection_creation_error_is_private(admin_client,
 async def test_admin_password_readonly_flavor_error_closes_without_disclosure(
     admin_client, boundary, monkeypatch, caplog
 ):
-    monkeypatch.setattr(nova, "list_flavors", MagicMock(side_effect=RuntimeError(f"flavor failure {PASSWORD}")))
+    monkeypatch.setattr(nova, "find_project_flavor", MagicMock(side_effect=RuntimeError(f"flavor failure {PASSWORD}")))
     response = await admin_client.post(PATH, json=payload())
     assert response.status_code == 400
     assert PASSWORD not in response.text + caplog.text

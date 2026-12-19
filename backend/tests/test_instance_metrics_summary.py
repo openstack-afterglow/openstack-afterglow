@@ -132,7 +132,7 @@ async def test_summary_returns_stats(client):
     """통계(min/avg/max)가 올바르게 반환되는지 확인."""
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch(
             "app.api.compute.instance_metrics.query_instant_multi",
             new=AsyncMock(return_value=_instant(5.0)),
@@ -152,7 +152,7 @@ async def test_summary_cpu_low_triggers_recommendation(client):
     """CPU 평균 < 10% → underutilized=True, reason에 cpu_avg<10 포함."""
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch(
             "app.api.compute.instance_metrics.query_instant_multi",
             new=AsyncMock(return_value=_instant(5.0)),
@@ -184,7 +184,7 @@ async def test_summary_mem_low_triggers_recommendation(client):
 
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch("app.api.compute.instance_metrics.query_instant_multi", side_effect=_side),
     ):
         resp = await client.get("/api/v1/instances/inst-1/metrics-summary?range=7d")
@@ -200,7 +200,7 @@ async def test_summary_no_recommendation_when_both_normal(client):
     """CPU ≥ 10%, RAM ≥ 20% → underutilized=False."""
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch(
             "app.api.compute.instance_metrics.query_instant_multi",
             new=AsyncMock(return_value=_instant(50.0)),  # 50% — 높음
@@ -225,7 +225,7 @@ async def test_summary_suggested_flavor_excludes_disk_shrink(client):
     # _SMALL_FLAVOR (disk=50, vcpus=2, ram=4096) 는 후보
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch(
             "app.api.compute.instance_metrics.query_instant_multi",
             new=AsyncMock(return_value=_instant(5.0)),
@@ -246,7 +246,7 @@ async def test_summary_preserves_native_flavor_identity_and_canonical_cpu_labels
     smaller = _SMALL_FLAVOR.model_copy(update={"display_name": "cpu.2c_4g"})
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=[current, smaller]),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=[current, smaller]),
         patch("app.api.compute.instance_metrics.query_instant_multi", new=AsyncMock(return_value=_instant(5.0))),
     ):
         response = await client.get("/api/v1/instances/inst-1/metrics-summary?range=7d")
@@ -278,7 +278,7 @@ async def test_summary_no_suggested_when_no_candidate(client):
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=smallest_instance),
         patch(
-            "app.api.compute.instance_metrics.nova.list_flavors",
+            "app.api.compute.instance_metrics.nova.list_catalog_flavors",
             return_value=[_SMALL_FLAVOR, _LARGE_FLAVOR, _GPU_FLAVOR],
         ),
         patch(
@@ -326,7 +326,7 @@ async def test_summary_admin_can_access_any(admin_client):
     """관리자는 다른 프로젝트 인스턴스도 조회 가능."""
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_OTHER_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch(
             "app.api.compute.instance_metrics.query_instant_multi",
             new=AsyncMock(return_value=_instant(50.0, "inst-other")),
@@ -385,7 +385,7 @@ async def test_summary_libvirt_fallback(client):
 
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch("app.api.compute.instance_metrics.query_instant_multi", side_effect=_side),
     ):
         resp = await client.get("/api/v1/instances/inst-1/metrics-summary")
@@ -489,7 +489,7 @@ async def test_summary_native_measurements_survive_independent_exporter_outage(c
     instance.return_value = {"cpu": _native(0.0, 2.0), "memory": _native(5.0, 10.0)}
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors", return_value=_DEFAULT_FLAVORS),
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors", return_value=_DEFAULT_FLAVORS),
         patch(
             "app.api.compute.instance_metrics.query_instant_multi", new=AsyncMock(side_effect=PromUnavailable("down"))
         ),
@@ -656,7 +656,7 @@ async def test_partial_low_usage_remains_visible_without_idle_or_resize_advice(c
     project.return_value = {"status": "partial", "instances": {"inst-1": metrics}}
     with (
         patch("app.api.compute.instance_metrics.nova.get_server", return_value=_FAKE_INSTANCE),
-        patch("app.api.compute.instance_metrics.nova.list_flavors") as flavors,
+        patch("app.api.compute.instance_metrics.nova.list_catalog_flavors") as flavors,
         patch("app.api.compute.instance_metrics.query_instant_multi", new=AsyncMock(return_value=[])),
     ):
         summary = await client.get("/api/v1/instances/inst-1/metrics-summary")

@@ -10,6 +10,7 @@ from app.api.compute.instances import _verify_github_ssh
 from app.models.compute import CreateInstanceRequest
 from app.services import github_ssh, nova
 from tests.conftest import make_mock_conn
+from tests.flavor_stubs import project_flavor
 
 _BASE_PAYLOAD = {
     "name": "github-vm",
@@ -122,8 +123,8 @@ def creation_boundary(monkeypatch, mock_conn, available_flavor_capacity):
     monkeypatch.setattr(instance_orchestration, "compute_effective_security_groups", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         nova,
-        "list_flavors",
-        lambda _conn: [SimpleNamespace(id="flavor-1", name="small", is_gpu=False, extra_specs={}, vcpus=2, ram=2048)],
+        "find_project_flavor",
+        project_flavor([SimpleNamespace(id="flavor-1", name="small", is_gpu=False, extra_specs={}, vcpus=2, ram=2048)]),
     )
     monkeypatch.setattr(
         instances.cinder,

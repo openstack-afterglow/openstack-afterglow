@@ -657,11 +657,11 @@ async def instance_metrics_summary(server, range: str, conn, *, flavor_conn=None
                 if mem_avg is not None and mem_avg < 20:
                     reason_parts.append("mem_avg<20")
 
-                all_flavors = await _to_completion(
-                    asyncio.to_thread(nova._list_flavors, flavor_conn, project_id=server.project_id)
-                    if flavor_conn is not None
-                    else asyncio.to_thread(nova.list_flavors, conn)
-                )
+                # The server's own flavor is resolved, not admitted: one catalog listing, no ACL reads.
+                # Only the shape-matching suggestions are narrowed to the project's fresh native access.
+                target_conn = flavor_conn if flavor_conn is not None else conn
+                target_project = target_conn._afterglow_project_id  # Unchanged: list_flavors(target_conn) scope.
+                all_flavors = await _to_completion(asyncio.to_thread(nova.list_catalog_flavors, target_conn))
                 cur_flavor = next((f for f in all_flavors if f.id == server.flavor_id), None)
 
                 current_flavor_info = None
@@ -701,8 +701,16 @@ async def instance_metrics_summary(server, range: str, conn, *, flavor_conn=None
                             and f.vcpus >= need_vcpus
                             and f.ram >= need_ram_mb
                         ]
-                        if candidates:
-                            best = min(candidates, key=lambda f: (f.vcpus, f.ram, f.disk))
+                        # Best fit first; a private suggestion needs a fresh grant for the server's project.
+                        best = await _to_completion(
+                            asyncio.to_thread(
+                                nova.first_project_visible_flavor,
+                                target_conn,
+                                sorted(candidates, key=lambda f: (f.vcpus, f.ram, f.disk)),
+                                target_project,
+                            )
+                        )
+                        if best is not None:
                             suggested_flavor_info = {
                                 "id": best.id,
                                 "name": best.name,

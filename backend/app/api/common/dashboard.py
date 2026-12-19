@@ -131,8 +131,13 @@ def _recent_instances(servers: list[dict], limit: int = 5) -> list[dict]:
 
 
 def _list_flavors_as_dicts(conn):
-    """플레이버 목록을 dict 리스트로 반환 (캐시 직렬화 호환)."""
-    return [f.model_dump() for f in nova.list_flavors(conn)]
+    """플레이버 목록을 dict 리스트로 반환 (캐시 직렬화 호환).
+
+    Only resolves the flavors of this project's own servers/usages (GPU counts, names); it is never
+    returned as a choice list nor used for admission, so it is the catalog: one native listing with
+    extra_specs and no per-flavor ACL reads on administrator connections.
+    """
+    return [f.model_dump() for f in nova.list_catalog_flavors(conn)]
 
 
 def _usage_hours(created_at: str | None) -> float:

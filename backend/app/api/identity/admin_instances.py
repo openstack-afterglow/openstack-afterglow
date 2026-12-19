@@ -340,8 +340,8 @@ async def admin_create_instance_async(
             logger.warning("Admin password request connection close failed")
 
     try:
-        sse_flavors = await run_native(nova.list_flavors, conn, experience=experience)
-        sse_flavor = next((flavor for flavor in sse_flavors if flavor.id == req.flavor_id), None)
+        # Target-project admission of the requested flavor only: one fresh ACL read, not one per private flavor.
+        sse_flavor = await run_native(nova.find_project_flavor, conn, req.flavor_id, experience=experience)
         if sse_flavor is None:
             raise HTTPException(status_code=400, detail="Invalid flavor ID")
     except asyncio.CancelledError:

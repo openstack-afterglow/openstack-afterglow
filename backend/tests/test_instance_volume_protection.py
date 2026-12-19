@@ -11,6 +11,7 @@ from app.api.identity import admin_instances
 from app.models.compute import InstanceInfo
 from app.services import auto_backup, auto_snapshot, flavor_eligibility, volume_protection
 from tests.conftest import make_mock_conn
+from tests.flavor_stubs import project_flavor
 
 PROJECT = "test-project-123"
 TARGET = "target-protection-project"
@@ -36,7 +37,7 @@ async def protection_cloud(monkeypatch, mock_conn):
             id=VOLUME, project_id=conn._afterglow_project_id, status="in-use", bootable=True
         )
     monkeypatch.setattr(admin_instances, "_make_admin_conn", lambda *_args: target)
-    monkeypatch.setattr(instances.nova, "list_flavors", lambda _conn: [SimpleNamespace(id="flavor-1")])
+    monkeypatch.setattr(instances.nova, "find_project_flavor", project_flavor([SimpleNamespace(id="flavor-1")]))
     monkeypatch.setattr(instances.instance_orch, "resolve_availability_zones", AsyncMock(return_value=("nova", "nova")))
     monkeypatch.setattr(instances.instance_orch, "compute_effective_security_groups", AsyncMock(return_value=[]))
     monkeypatch.setattr(flavor_eligibility, "admit_flavor", AsyncMock(return_value=SimpleNamespace(gpu_requested=0)))

@@ -19,6 +19,7 @@ from app.models.instance_usage_governance import InstanceUsageExtensionRequest, 
 from app.services import instance_usage as usage
 from app.services import instance_usage_governance as governance
 from tests.conftest import make_token_info
+from tests.flavor_stubs import project_flavor
 
 PROJECT = "test-project-123"
 INSTANCE = "usage-instance"
@@ -274,7 +275,7 @@ async def test_member_cannot_access_global_schedule_surface(client, usage_cloud)
     ],
 )
 async def test_required_schedule_rejected_before_allocation(admin_client, monkeypatch, mock_conn, route, flavor):
-    monkeypatch.setattr(instances.nova, "list_flavors", lambda _conn: [flavor])
+    monkeypatch.setattr(instances.nova, "find_project_flavor", project_flavor([flavor]))
     monkeypatch.setattr(admin_instances, "_make_admin_conn", lambda *_args: mock_conn)
     monkeypatch.setattr(instances, "preflight_password", lambda *_args: SimpleNamespace(windows=False))
     monkeypatch.setattr(admin_instances, "preflight_password", lambda *_args: SimpleNamespace(windows=False))
@@ -316,7 +317,7 @@ async def test_user_create_long_schedule_defaults_and_submits_without_rollback(
         flavor_eligibility, "admit_flavor", AsyncMock(return_value=SimpleNamespace(gpu_requested=False))
     )
     monkeypatch.setattr(flavor_eligibility, "release_admission", AsyncMock())
-    monkeypatch.setattr(instances.nova, "list_flavors", lambda _conn: [flavor])
+    monkeypatch.setattr(instances.nova, "find_project_flavor", project_flavor([flavor]))
     monkeypatch.setattr(instances.nova, "create_server", create)
     monkeypatch.setattr(instances.nova, "delete_server", rollback)
     monkeypatch.setattr(

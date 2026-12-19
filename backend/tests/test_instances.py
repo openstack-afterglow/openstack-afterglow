@@ -11,6 +11,7 @@ from openstack.exceptions import HttpException
 from app.models.compute import InstanceInfo
 from app.models.instance_usage import UsageScheduleRequest
 from app.services import instance_usage
+from tests.flavor_stubs import project_flavor
 
 pytestmark = pytest.mark.usefixtures("available_flavor_capacity")
 
@@ -165,7 +166,7 @@ async def test_list_instances(client, mock_conn):
                 make_instance(_BOOT_SERVER_ID).model_copy(update={"project_id": _BOOT_PROJECT_ID, "metadata": metadata})
             ],
         ),
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([])),
         patch("app.api.compute.instances.glance.list_images", return_value=[]),
         patch("app.api.compute.instances.nova.list_volume_attachments", return_value=[]),
         patch("app.api.compute.instances.cinder.get_volume_image_metadata", return_value={}),
@@ -266,7 +267,7 @@ async def test_instance_status_distinguishes_nova_unavailability(client, mock_co
 async def test_get_instance(client, mock_conn):
     with (
         patch("app.api.compute.instances.nova.get_server", return_value=make_instance()),
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([])),
         patch("app.api.compute.instances.glance.list_images", return_value=[]),
     ):
         resp = await client.get("/api/v1/instances/inst-1")
@@ -1050,7 +1051,10 @@ async def test_create_instance_non_gpu_attaches_node_exporter_only(client, mock_
     fake_vol.id = "vol-boot"
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=False)]),
+        patch(
+            "app.api.compute.instances.nova.find_project_flavor",
+            side_effect=project_flavor([_make_flavor(is_gpu=False)]),
+        ),
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
         patch("app.api.compute.instances.cloudinit.generate_userdata") as mock_generate,
@@ -1096,7 +1100,10 @@ async def test_create_instance_gpu_attaches_both_sgs(client, mock_conn):
     fake_vol.id = "vol-boot"
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=True)]),
+        patch(
+            "app.api.compute.instances.nova.find_project_flavor",
+            side_effect=project_flavor([_make_flavor(is_gpu=True)]),
+        ),
         patch(
             "app.services.flavor_eligibility.admit_flavor", new_callable=AsyncMock, return_value=admission
         ) as mock_admit,
@@ -1147,7 +1154,7 @@ async def test_domain_pool_gpu_creation_keeps_gpu_initialization(client, mock_co
         return make_instance("srv-new")
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[flavor()]),
+        patch("app.api.compute.instances.nova.find_project_flavor", side_effect=project_flavor([flavor()])),
         patch("app.services.compute_pools.project_pool_snapshot", new_callable=AsyncMock, return_value=pool_snapshot()),
         patch("app.services.flavor_eligibility.nova.get_project_quota", return_value=legacy_quota()),
         patch("app.services.instance_names.ensure_unique_instance_name", side_effect=lambda _conn, name: name),
@@ -1190,7 +1197,10 @@ async def test_create_instance_monitoring_sg_skipped_when_disabled(client, mock_
     fake_vol.id = "vol-boot"
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=False)]),
+        patch(
+            "app.api.compute.instances.nova.find_project_flavor",
+            side_effect=project_flavor([_make_flavor(is_gpu=False)]),
+        ),
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
         patch("app.api.compute.instances.cloudinit.generate_userdata"),
@@ -1235,7 +1245,10 @@ async def test_create_instance_monitoring_sg_skipped_when_no_cidr(client, mock_c
     fake_vol.id = "vol-boot"
 
     with (
-        patch("app.api.compute.instances.nova.list_flavors", return_value=[_make_flavor(is_gpu=False)]),
+        patch(
+            "app.api.compute.instances.nova.find_project_flavor",
+            side_effect=project_flavor([_make_flavor(is_gpu=False)]),
+        ),
         patch("app.api.compute.instances.cinder.create_volume_from_image", return_value=fake_vol),
         patch("app.api.compute.instances.cinder.rename_volume"),
         patch("app.api.compute.instances.cloudinit.generate_userdata"),
