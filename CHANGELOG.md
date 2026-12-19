@@ -7,17 +7,23 @@
 
 ## [Unreleased]
 
-## [1.55.15] - 2026-12-19 (UTC)
+## [1.55.16] - 2026-12-20 (UTC)
 
 ### Fixed
 
 - 시스템 관리자의 인스턴스 목록·대시보드·메트릭 요약·VM 생성이 느리던 문제를 고쳤습니다. 관리자 연결에서 flavor 목록 하나를 읽을 때마다 private flavor 수만큼 Nova `os-flavor-access`·`os-extra_specs`·`GET /flavors/{id}`를 호출하던 것(운영 224개 기준 요청당 약 800회)을, 한 번의 `GET /flavors/detail`(microversion 2.61, extra_specs 포함)로 바꿨습니다. 이미 보이는 서버의 flavor 이름·사양 해석은 접근 권한을 읽지 않고, VM 생성은 요청한 flavor 하나의 접근 권한만 매번 새로 확인합니다. 권한 판정은 여전히 캐시하지 않습니다.
-- 백업 시스템 계정 reconciler가 15초 주기마다 프로젝트 수만큼 같은 사용자의 Keystone 그룹·역할 할당을 다시 읽던 것(49개 프로젝트 기준 주기당 `4 + 2×(49 + 준비 게시 프로젝트 수)`회)을, 주기 시작 관측을 재사용하고 역할 쓰기 직전·쓰기 확인·준비 상태 게시 직전에만 새로 읽도록 줄였습니다(변경 없는 주기 기준 `4 + 2×준비 게시 프로젝트 수`회).
+- 백업 계정 조정기가 역할 부여·추가 역할 제거·유예 만료 회수를 주기 시작에 읽은 역할 목록이 아니라 쓰기 직전에 새로 읽은 Keystone 할당으로 결정합니다. 변경 없는 주기의 Keystone 조회 횟수(주기당 그룹·역할 각 1회)는 그대로입니다.
 
 ### Fixed (English)
 
 - Faster instance lists, dashboard, metrics summaries and VM creation for system administrators. An administrator connection no longer calls Nova `os-flavor-access`, `os-extra_specs` and `GET /flavors/{id}` per private flavor on every flavor listing (about 800 calls per request with 224 private flavors); it reads one `GET /flavors/detail` (microversion 2.61, extra_specs included). Naming the flavors of already-visible servers reads no access lists, and VM creation reads only the requested flavor's access list, fresh. Authorization decisions are still never cached.
-- The backup system account reconciler no longer re-reads the same user's Keystone groups and role assignments for every project in each 15-second cycle (`4 + 2×(49 + ready projects)` calls per cycle with 49 projects; now `4 + 2×ready projects` in a no-change cycle). It reuses the cycle-start observation and re-reads only before a role write, after each write and immediately before publishing readiness.
+- The backup account reconciler now decides member grants, extra-role removals and grace-expired revokes on a Keystone assignment read taken immediately before the write instead of the sweep-start census. A no-change sweep still reads the user's groups and role assignments once.
+
+## [1.55.15] - 2026-12-19 (UTC)
+
+### Fixed
+
+- 백업 계정 조정기가 변경 없는 프로젝트마다 Keystone 역할·그룹 전체 목록을 다시 읽지 않습니다. 역할 쓰기 후 검증은 유지하고, 유휴 시 전체 Cinder 쿼터 검사 간격은 기본 300초로 늘렸습니다. 리스 확인은 기존대로 15초마다 수행합니다.
 
 ## [1.55.14] - 2026-12-19 (UTC)
 

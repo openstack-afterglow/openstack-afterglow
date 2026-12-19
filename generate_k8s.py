@@ -657,6 +657,7 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append("")
     lines.append("[backup_system_account]")
     lines.append(f"enabled = {_toml_bool(cfg.get('backup_system_account', {}).get('enabled', False))}")
+    lines.append(f"sweep_seconds = {cfg.get('backup_system_account', {}).get('sweep_seconds', 300)}")
     lines.append("")
 
     # [openstack]

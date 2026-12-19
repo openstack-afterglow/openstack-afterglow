@@ -134,7 +134,9 @@ def _load_toml() -> dict:
     instance_usage = data.get("instance_usage", {})
     flat["instance_usage_scheduler_enabled"] = instance_usage.get("scheduler_enabled", False)
     flat["instance_usage_adoption_reference_at"] = instance_usage.get("adoption_reference_at", "")
-    flat["backup_system_account_enabled"] = data.get("backup_system_account", {}).get("enabled", False)
+    backup_account = data.get("backup_system_account", {})
+    flat["backup_system_account_enabled"] = backup_account.get("enabled", False)
+    flat["backup_system_account_sweep_seconds"] = backup_account.get("sweep_seconds", 300)
 
     ceph = data.get("ceph", {})
     flat["ceph_rbd_conf_path"] = ceph.get("rbd_conf_path", "")
@@ -508,6 +510,7 @@ class Settings(BaseSettings):
 
     # Elected machine-user, direct-member and Cinder backup-capacity reconciliation.
     backup_system_account_enabled: bool = False
+    backup_system_account_sweep_seconds: int = Field(default=300, ge=15)
 
     # Global native census/expiry writer: opt in only for the shared cloud Redis cohort.
     instance_usage_scheduler_enabled: bool = False

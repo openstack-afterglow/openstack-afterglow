@@ -14,6 +14,7 @@ adoption_reference_at = ""
 # Machine identity/IAM/quota writes require explicit operator TOML opt-in.
 [backup_system_account]
 enabled = false
+sweep_seconds = 300
 
 [openstack]
 auth_url = {{ afterglow_keystone_auth_url | to_json }}

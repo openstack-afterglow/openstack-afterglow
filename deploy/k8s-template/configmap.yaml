@@ -29,6 +29,7 @@ data:
     # Machine identity/IAM/quota writer requires explicit operator opt-in.
     [backup_system_account]
     enabled = false
+    sweep_seconds = 300
 
     [openstack]
     auth_url = "https://keystone.example.com/v3"
