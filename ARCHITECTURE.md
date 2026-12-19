@@ -1329,7 +1329,7 @@ Background scheduler와 managed resource cleanup은 `instance_usage.operator_con
 
 공통 기준은 유한한 adoption window이다. 종료일 이후 미등록인 CLI/Horizon 생성 VM이나 prefix key가 지워진 VM은 기준을 유지하는 동안 일정 없이 남으며 cycle warning이 운영 신호다. 운영자는 inventory를 검토해 기준을 비우거나 의도적으로 앞으로 옮겨야 한다. `get_settings()`가 process별 cache이므로 설정 변경은 모든 same-cloud writer의 일치하는 설정·재시작을 요구한다. Adoption은 tick 시작 시간이 아닌 fresh 현재 시각으로 검증하며 metadata 전송 직전의 native read·lease preflight 후에도 종료일이 지나면409로 쓰기를 거부한다. 유효한 unquoted TOML offset datetime은 runtime 및 K8s/Helm 렌더에서 ISO 문자열로 전달한다.
 
-`instance_usage_governance`는 미래 종료일 단축과 기존 종료일로부터 최대 한 calendar month의 사유 있는 연장을 공통 검증한다. 기본 자동 승인이고 현재 도메인 manager가 수동 검토를 켜면 동일 도메인 manager 또는 정확한 프로젝트 admin/owner가 요청을 검토한다. 대기 요청은 native 만료를 변경하거나 만료 처리를 멈추지 않는다. SQL revision/요청·graph lease와 동일 VM usage lease를 사용하고, Nova 전송 전 durable `applying`을 기록하며 불명 결과는 `uncertain`으로 남겨 재전송하지 않는다. 검토 executor의 실제 admin-project 인증과 별도 target binding·소유권을 확인한다. 승인 시 fresh Nova 조회가 404(`ResourceNotFound`)이면 요청을 종료 상태 `instance_deleted`(VARCHAR(16), schema 변경 없음)로 commit하고 410을 반환하며, 거절은 Nova를 읽지 않으므로 그대로 동작한다. Afterglow 삭제 경로(단건·bulk·관리자 삭제의 `_record_instance_deletion`)는 Nova 삭제 제출 후 `close_deleted_instance_requests`로 같은 인스턴스의 `pending`/`deferred` 요청을 best-effort로 닫고(`applying`/`uncertain`은 운영자 조정 fence로 유지), 동시 검토는 매핑된 revision version fence로 409가 된다. Afterglow 밖에서 삭제된 인스턴스의 요청은 목록에서 Nova를 행마다 읽지 않으므로 검토 시점에 닫힌다. `session_scope`는 `SQLAlchemyError`만 "storage unavailable; do not retry an uncertain write" 503으로 바꾸고 native SDK·HTTP 예외는 원래 의미로 전파한다(1.55.17). 구형 writer는 승인 정책을 우회할 수 있으므로 운영 cutover 전 schema·모든 writer·공유 coordination·복구를 함께 확인해야 한다.
+`instance_usage_governance`는 미래 종료일 단축과 기존 종료일로부터 최대 한 calendar month의 사유 있는 연장을 공통 검증한다. 기본 자동 승인이고 현재 도메인 manager가 수동 검토를 켜면 동일 도메인 manager 또는 정확한 프로젝트 admin/owner가 요청을 검토한다. 대기 요청은 native 만료를 변경하거나 만료 처리를 멈추지 않는다. SQL revision/요청·graph lease와 동일 VM usage lease를 사용하고, Nova 전송 전 durable `applying`을 기록하며 불명 결과는 `uncertain`으로 남겨 재전송하지 않는다. 검토 executor의 실제 admin-project 인증과 별도 target binding·소유권을 확인한다. 승인 시 fresh Nova 조회가 404(`ResourceNotFound`)이면 요청을 종료 상태 `instance_deleted`(VARCHAR(16), schema 변경 없음)로 commit하고 410을 반환하며, 거절은 Nova를 읽지 않으므로 그대로 동작한다. 요청자 write 권한 재확인은 이 읽기 전용 존재 확인 뒤(쓰기 전)에 수행해 요청자·프로젝트가 함께 사라진 고아 요청도 닫힌다. Afterglow 삭제 경로(단건·bulk·관리자 삭제의 `_record_instance_deletion`)는 Nova 삭제 제출 후 `close_deleted_instance_requests`로 같은 인스턴스의 `pending`/`deferred` 요청을 best-effort로 닫고(`applying`/`uncertain`은 운영자 조정 fence로 유지), 동시 검토는 매핑된 revision version fence로 409가 된다. Afterglow 밖에서 삭제된 인스턴스의 요청은 목록에서 Nova를 행마다 읽지 않으므로 검토 시점에 닫힌다. `session_scope`는 `SQLAlchemyError`만 "storage unavailable; do not retry an uncertain write" 503으로 바꾸고 native SDK·HTTP 예외는 원래 의미로 전파한다(1.55.17). 구형 writer는 승인 정책을 우회할 수 있으므로 운영 cutover 전 schema·모든 writer·공유 coordination·복구를 함께 확인해야 한다.
 
 요청 ORM 변경은 각 SQL UPDATE에 기존 `revision` 조건을 적용한다. 늦게 도착한 거절·stale 처리가 더 최신 `applying`·`uncertain`·`approved` 상태를 덮지 않으며 충돌은 rollback 후409로 보고한다. Native 결과가 이미 전송되었을 가능성은 별도 확인해야 한다.
 
@@ -2549,9 +2549,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "33489ecc0b5686750cfe3e0dfcbfba9b831a45b2b2d66703be0216a01f8fdcd6",
-  "reviewed_at": "2026-12-19T18:39:00Z",
-  "summary": "Reviewed usage extension review path: Nova 404 on approval closes request as instance_deleted with 410, session_scope narrowed to SQLAlchemyError, delete path closes pending/deferred requests, admin/domain review UI labels and reloads, experience catalog regenerated; 1.55.17"
+  "source_sha256": "93924eca4521298db8994d01647cb5a751f4cf1529ee032333d39453d26bcf10",
+  "reviewed_at": "2026-12-19T19:19:53Z",
+  "summary": "Reviewed usage extension review path: Nova 404 on approval closes request as instance_deleted with 410 before the requester re-check, session_scope narrowed to SQLAlchemyError, delete path closes pending/deferred requests, admin/domain review UI labels and reloads, experience catalog regenerated; 1.55.17"
 }
 ```
 <!-- architecture-review:end -->

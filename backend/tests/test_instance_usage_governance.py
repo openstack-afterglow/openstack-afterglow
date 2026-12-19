@@ -1164,3 +1164,21 @@ async def test_successful_instance_delete_records_and_closes_requests(mock_conn,
         mock_conn, {"user_id": "u"}, SimpleNamespace(name="usage-vm"), INSTANCE, PROJECT
     )
     close.assert_awaited_once_with(mock_conn, PROJECT, INSTANCE)
+
+
+@pytest.mark.asyncio
+async def test_deleted_instance_closes_even_when_requester_authority_is_gone(
+    client, admin_client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    submitted = await client.post(
+        f"{BASE}/{INSTANCE}/usage-schedule/extend", json=extension(usage_cloud, beyond_month=True)
+    )
+    row = submitted.json()["request"]
+    _delete_native(mock_conn)
+    monkeypatch.setattr(governance, "live_access", AsyncMock(side_effect=HTTPException(503, "Native project gone")))
+    response = await admin_client.post(
+        f"{ADMIN_QUEUE}/{row['id']}/review", json={"decision": "approve", "revision": row["revision"]}
+    )
+    assert response.status_code == 410, response.text
+    async with governance_store() as session:
+        assert (await session.get(Extension, row["id"])).status == governance.INSTANCE_DELETED

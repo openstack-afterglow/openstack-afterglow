@@ -731,10 +731,6 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
             await graph.assert_owned()
             await _commit_request(session)
             return request_dto(row)
-        requester = await live_access(row.requested_by, row.domain_id, row.project_id)
-        if not requester["write"]:
-            raise HTTPException(403, "The requester no longer has native project write authority")
-
         target = await usage.sdk_call(keystone.get_admin_project_connection)
         try:
             await usage.sdk_call(usage.bind_operator_scope, target, row.project_id)
@@ -757,6 +753,11 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
                     await _commit_request(session)
                     raise HTTPException(410, "Instance no longer exists; the extension request was closed") from None
                 usage.require_server_scope(target, fresh, row.instance_id)
+                # Checked after the read-only existence probe so a deleted instance
+                # (often with its requester/project gone too) still closes above.
+                requester = await live_access(row.requested_by, row.domain_id, row.project_id)
+                if not requester["write"]:
+                    raise HTTPException(403, "The requester no longer has native project write authority")
                 update = UsageScheduleUpdate(
                     expires_at=aware_timestamp(
                         row.expires_at.replace(tzinfo=UTC) if row.expires_at.tzinfo is None else row.expires_at
