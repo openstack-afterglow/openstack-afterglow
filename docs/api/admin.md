@@ -327,6 +327,27 @@ Port `measurement=snmp_if_mib`, `operstate=up/down/unknown`; reason은 flow와 �
 Configured device ID는 `switch:<target.id>`, port는 `switch:<target.id>:if:<ifindex>`, LLDP-only device는 canonical chassis hash의 `switch:lldp:<24 hex>`입니다. `coverage.error`는 쉼표로 구분한 코드 또는 null이며 `snmp_configuration_pending`, `snmp_store_unavailable`, `snmp_unmeasured`, `snmp_stale_sample`, `snmp_timeout`, `snmp_authentication`, `snmp_network_unreachable`, `snmp_unsupported`, `snmp_dependency_unavailable`, `snmp_collector_error`, `snmp_cardinality_exceeded`, `snmp_invalid_response`, `snmp_missing_counters`, `snmp_missing_lldp`, `snmp_missing_uptime`, `snmp_identity_mismatch`, `snmp_counter_overflow`, `snmp_duplicate_sample`을 구분합니다. 이들은 snapshot coverage이지 credential·raw SNMP 오류 문자열을 노출하는 HTTP 오류가 아닙니다.
 
 단일 radial workspace는 flow/physical 기본 layer와 선택적 route/probe/trace layer, 동일 node/edge selection과 inspector를 사용합니다. Rate polling은 camera를 초기화하지 않고 resize·Fit만 다시 맞춥니다. Pointer/touch pan·pinch, keyboard Arrow pan·+/− zoom·Home/0 Fit, native evidence 목록의 선택을 제공합니다. Desktop 옆/tablet 아래 inspector와 mobile modal sheet의 닫기·재열기·focus 복귀는 [`DESIGN.md`](../../DESIGN.md#administrative-observation-surfaces)를 따릅니다.
+
+### 물리 경로 (`/api/v1/admin/physical-paths`)
+
+인스턴스 vNIC → 호스트 가상 스위치(OVS bridge/bond) → 호스트 물리 NIC → 케이블 → 스위치 포트를 하나의 정규화된 모델로 반환합니다. 모든 route는 `require_admin`이며 `Cache-Control: no-store`입니다. 프로젝트 사용자는 403이고 기존 vNIC 화면만 봅니다(스위치 이름·포트·호스트는 물리 인프라 정보).
+
+| 메서드 | 경로 | 응답 |
+|---|---|---|
+| `GET` | `/api/v1/admin/physical-paths/instances/{server_id}` | `{subject,vnics,hosts,cables,switches,...meta}` |
+| `GET` | `/api/v1/admin/physical-paths/networks/{network_id}` | 위 + `carriage[]`(호스트별 포트 수·운반 NIC); vNIC 최대 200개, 초과 시 `vnics_truncated=true`; 없으면 `404 network_not_found` |
+| `GET` | `/api/v1/admin/physical-paths/routers/{router_id}` | 위; `subject.external_network_id/ha/distributed`; 없으면 `404 router_not_found` |
+| `GET` | `/api/v1/admin/physical-paths/switches` | `{switches:[{id,name,chassis_id,state,port_count,ports_up,host_count,source}]}` |
+| `GET` | `/api/v1/admin/physical-paths/switches/{switch_id}` | `{switch,ports[{...,cables,uplinks}],uplinks,hosts,attachments,vlan_source:"declared_only"}`; 없으면 `404 switch_not_found` |
+| `GET` | `/api/v1/admin/physical-paths/declared-links` | `{items,error}` |
+| `POST` | `/api/v1/admin/physical-paths/declared-links` | `{host_id,host_interface,switch_id|switch_name,switch_port,physical_network?,vlans?,note?}` → `201`; 같은 NIC 중복은 `409 declared_link_exists` |
+| `PUT`/`DELETE` | `/api/v1/admin/physical-paths/declared-links/{link_id}` | 수정 `200`/삭제 `204`; 없으면 `404 declared_link_not_found` |
+
+- **케이블은 근거가 있을 때만** 반환합니다. `evidence=lldp`는 저장된 observer/SNMP fabric의 host↔switch LLDP join, `evidence=operator_declared`는 `infrastructure_declared_links`(migration 120)의 운영자 선언입니다. 같은 NIC·포트로 둘이 일치하면 LLDP 케이블 하나에 `declared_link_id`를 남기고, 다르면 두 케이블 모두 `conflict=true`입니다. 그 밖의 NIC는 케이블 없이 반환하며 화면은 "상대 미확인" 점선 stub으로 그립니다.
+- vNIC의 `uplinks[].basis`는 증거 강도입니다: `declared`(선언의 physical_network), `bridge_member`(L2 agent `bridge_mappings`의 bridge에 enslave), `bridge_mac`(OVS port는 master가 `ovs-system`이므로, mapping된 OVS bridge의 MAC과 같은 MAC의 NIC/bond), `tunnel_address`(agent tunnel IP를 가진 인터페이스), `ovs_member`(ovs-system 소속), 증명 불가 시 `unverified`. `tap`은 OVS/bridge hybrid plug의 port-id 규칙으로만 계산하며 vhostuser/SR-IOV는 null입니다.
+- Host NIC는 observer가 보낸 `mtu`·`master`(bond/bridge/OVS)·`speed_mbps`(sysfs)를, 스위치 포트는 SNMP `ifHighSpeed`(`speed_mbps`)·`ifAlias`(`alias`)를 사용합니다. 구버전 observer/agent는 null입니다. VLAN membership은 polling하지 않으므로(`vlan_source=declared_only`) 선언 텍스트만 표시합니다.
+- 비용: 요청마다 Neutron ports 1회 + networks 1회(id 목록 batch), L2 agents는 60초 cache, fabric snapshot은 5초 coalesced cache입니다. 포트별·호스트별 추가 조회가 없습니다. Switch 상세는 연결 호스트의 bound ports를 `binding:host_id` 목록 1회로 읽습니다. Neutron/agent/선언 저장소 장애는 `errors[]`(`neutron_ports_unavailable`, `agents_unavailable`, `declared_store_unavailable`)로 부분 응답합니다.
+- 선언 생성·수정·삭제는 activity log `infrastructure_link.declare/update/delete`(before/after)에 기록합니다.
 ---
 
 ## 트래픽 분석

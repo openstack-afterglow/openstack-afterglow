@@ -453,3 +453,33 @@ async def test_declared_link_mutations_are_audited(client, monkeypatch):
 def test_ovn_bridge_mapping_strings_parse():
     assert service._parse_mappings("physnet1:br-ex, physnet2:br-vlan") == {"physnet1": "br-ex", "physnet2": "br-vlan"}
     assert service._parse_mappings(None) == {}
+
+
+def test_ovs_provider_bridge_mac_names_the_carrying_nic():
+    """Real OVS shape (dms-controller1): both NICs report master=ovs-system; the bridge MAC decides."""
+
+    def nic(name, mac, *, physical=True):
+        row = interface(name, physical=physical, master="ovs-system" if physical else None, speed=1000)
+        row["mac"] = mac
+        return row
+
+    host = {
+        "id": HOST,
+        "name": "cmp-1",
+        "role": "compute",
+        "observation": {
+            "interfaces": [
+                nic("eno1", "ac:1f:6b:14:4d:1e"),
+                nic("eno2", "AC:1F:6B:14:4D:1F"),
+                nic("br-tenant", "ac:1f:6b:14:4d:1e", physical=False),
+                nic("br-provider", "ac:1f:6b:14:4d:1f", physical=False),
+            ]
+        },
+    }
+    agents = {"cmp-1": {"agent_type": "Open vSwitch agent", "bridge_mappings": {"physnet1": "br-provider"}}}
+    fabric = service.Fabric({"hosts": [host], "fabric": {}}, [], agents, [])
+    vlan = [{"network_type": "vlan", "physical_network": "physnet1", "segmentation_id": 101}]
+    assert fabric.uplinks(host, vlan) == [{"interface": "eno2", "basis": "bridge_mac"}]
+    # Without a MAC match both OVS members stay weak candidates, never a single guessed cable.
+    agents["cmp-1"]["bridge_mappings"] = {"physnet1": "br-missing"}
+    assert {row["basis"] for row in fabric.uplinks(host, vlan)} == {"ovs_member"}

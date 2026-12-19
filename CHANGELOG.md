@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+## [1.56.0] - 2026-12-20 (UTC)
+
+### Added
+
+- 관리자용 물리 경로 API(`/api/v1/admin/physical-paths/...`)를 추가했습니다. 인스턴스·네트워크·라우터마다 vNIC(Neutron 포트·MAC·IP·VLAN/VXLAN·tap) → 호스트 가상 스위치(OVS bridge·bond) → 호스트 물리 NIC(속도·링크 상태·MTU·bond 소속) → 케이블 → 스위치 포트를, 스위치마다 포트 목록·이웃·연결된 호스트와 인스턴스를 반환합니다. 케이블은 LLDP로 확인됐거나 운영자가 선언한 경우에만 표시하고, 나머지는 "상대 미확인"으로 둡니다. 연결을 추측하지 않습니다.
+- 운영자가 LLDP로 보이지 않는 케이블을 호스트 NIC와 스위치 포트 사이에 선언·수정·삭제할 수 있습니다(감사 로그 기록, migration 120). LLDP와 일치하면 하나의 확인된 케이블로, 다르면 충돌로 표시합니다.
+- 호스트 관측기는 NIC 속도·MTU·bond/bridge 소속을, SNMP 수집기는 스위치 포트 속도(ifHighSpeed)와 별칭(ifAlias)을 함께 보고합니다. 구버전 관측기는 빈 값으로 남습니다.
+- 프로젝트 사용자는 이 정보에 접근할 수 없습니다(403). 요청당 Neutron 조회 수가 포트 수와 무관하게 고정됩니다.
+
+### Added (English)
+
+- Admin physical path API (`/api/v1/admin/physical-paths/...`): for an instance, network or router it returns vNIC (Neutron port, MAC, IP, VLAN/VXLAN, tap) → host virtual switch (OVS bridge, bond) → host physical NIC (speed, link state, MTU, bond membership) → cable → switch port; for a switch it returns its ports, neighbours and attached hosts and instances. A cable is shown only when LLDP verified it or an operator declared it; everything else stays an "unknown peer". Connections are never guessed.
+- Operators can declare, edit and delete cables that LLDP does not see between a host NIC and a switch port (audit-logged, migration 120). A declaration matching LLDP becomes one verified cable; a mismatch is flagged as a conflict.
+- The host observer now also reports NIC speed, MTU and bond/bridge membership, and the SNMP collector reports switch port speed (ifHighSpeed) and alias (ifAlias). Older observers leave these empty.
+- Project users cannot read any of this (403). The number of Neutron reads per request is fixed regardless of the port count.
+
 ## [1.55.19] - 2026-12-20 (UTC)
 
 ### Fixed

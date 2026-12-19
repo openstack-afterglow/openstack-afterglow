@@ -346,7 +346,7 @@ class Fabric:
             return names
 
         result: dict[str, str] = {}
-        rank = {"declared": 0, "tunnel_address": 1, "bridge_member": 1, "ovs_member": 2}
+        rank = {"declared": 0, "tunnel_address": 1, "bridge_member": 1, "bridge_mac": 2, "ovs_member": 3}
         cables = {nic["name"]: self.cables.get((host["id"], nic["name"]), []) for nic in physical}
 
         def offer(name: str, basis: str) -> None:
@@ -378,11 +378,22 @@ class Fabric:
             for name in declared:
                 offer(name, "declared")
             bridge = agent.get("bridge_mappings", {}).get(physnet)
+            # OVS ports report master=ovs-system, not the bridge. An OVS bridge inherits the MAC
+            # of its (lowest) port, so a provider bridge MAC equal to one NIC/bond MAC names it.
+            bridge_mac = ((interfaces.get(bridge) or {}).get("mac") or "").lower() if bridge else ""
+
+            def macs(nic: dict) -> set[str]:
+                rows = [nic, *(interfaces.get(name) or {} for name in chain(nic) if name != "ovs-system")]
+                return {(row.get("mac") or "").lower() for row in rows} - {""}
+
+            mac_owners = {nic["name"] for nic in physical if bridge_mac and bridge_mac in macs(nic)}
             for nic in physical:
                 links = chain(nic)
                 if bridge and bridge in links:
                     offer(nic["name"], "bridge_member")
-                elif "ovs-system" in links and not declared:
+                elif nic["name"] in mac_owners and "ovs-system" in links:
+                    offer(nic["name"], "bridge_mac")
+                elif "ovs-system" in links and not declared and not mac_owners:
                     offer(nic["name"], "ovs_member")
         if not result and any(segment["network_type"] in {"vlan", "flat", *OVERLAY_TYPES} for segment in segments):
             for nic in physical:
