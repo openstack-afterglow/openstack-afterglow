@@ -24,7 +24,7 @@
 	"actions.edit": "Rediger",
 	"actions.save": "Lagre",
 	"actions.cancel": "Avbryt",
-	"actions.inspect": "Overvåking",
+	"actions.inspect": "Domenedetaljer",
 	"inventory.title": "Domener",
 	"inventory.breadcrumb": "Administrasjon / Identitet",
 	"inventory.description": "Opprett Keystone-domener og administrer grensene som skiller brukere og prosjekter. Eksisterende kontoer flyttes ikke.",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "Last inn flere brukere",
 	"systemGrant.grant": "Gi tilgang",
 	"monitor.lowerBound": "Minst {value}",
-	"credentials.rollbackFailed": "Legitimasjonen ble opprettet, men tilbakekalling ved tilbakerulling mislyktes. Den kan fortsatt være aktiv. Gå gjennom listen og tilbakekall den om nødvendig før du oppretter ny legitimasjon."
+	"credentials.rollbackFailed": "Legitimasjonen ble opprettet, men tilbakekalling ved tilbakerulling mislyktes. Den kan fortsatt være aktiv. Gå gjennom listen og tilbakekall den om nødvendig før du oppretter ny legitimasjon.",
+	"managers.roster": "Domeneforvaltere",
+	"managers.add": "Legg til forvalter",
+	"managers.noOwner": "Ingen eier er utpekt.",
+	"managers.none": "Dette domenet har ingen forvaltere."
 }

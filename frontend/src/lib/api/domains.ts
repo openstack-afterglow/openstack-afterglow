@@ -1,3 +1,4 @@
+import type { SystemAccountIdentity } from '$lib/types/common';
 import { api } from './client';
 import type { ExperienceContext } from '$lib/utils/experience';
 
@@ -22,12 +23,14 @@ export interface DomainMonitoring {
   activity: { state: ObservationState; recent_users: number | null; events: number | null; last_seen: string | null; hour_distribution: Array<{ hour: number; events: number }> | null };
   coverage: { window: DomainWindow; observed_at: string; partial: boolean; notes: string[] };
 }
-export interface DomainManager {
+export interface DomainCandidate extends SystemAccountIdentity { id: string; name: string; email: string; domain_id: string; enabled: boolean }
+export interface DomainManager extends SystemAccountIdentity {
   user_id: string; user_name: string; user_domain_id: string | null; role_id: string; role_name: string; direct?: boolean;
 }
 export interface DomainManagers {
   items: DomainManager[];
   roles: Array<{ id: string; name: string; grantable: boolean }>;
+  default_project_id?: string | null;
   owner_user_id?: string | null;
 }
 export function domainPath(path: string, domainId: string): string {
@@ -46,8 +49,9 @@ export const domainsApi = {
   create: (draft: DomainDraft, { token, projectId }: AdminAuthority) => api.post<AdminDomain>('/api/v1/admin/domains', draft, token, projectId),
   update: (id: string, draft: DomainDraft, { token, projectId }: AdminAuthority) => api.patch<AdminDomain>(`/api/v1/admin/domains/${encodeURIComponent(id)}`, draft, token, projectId),
   monitoring: (id: string, window: DomainWindow, { token, projectId }: AdminAuthority) => api.get<DomainMonitoring>(`/api/v1/admin/domains/${encodeURIComponent(id)}/monitoring?window=${window}`, token, projectId),
-  managers: (id: string, { token, projectId }: AdminAuthority) => api.get<DomainManagers>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers`, token, projectId),
-  grantManager: (id: string, user_id: string, role_id: string, { token, projectId }: AdminAuthority) => api.post<DomainManagers>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers`, { user_id, role_id }, token, projectId),
-  revokeManager: (id: string, user_id: string, role_id: string, { token, projectId }: AdminAuthority) => api.delete<void>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers?${new URLSearchParams({ user_id, role_id })}`, token, projectId),
-  designateOwner: (id: string, user_id: string, { token, projectId }: AdminAuthority) => api.put<{ domain_id: string; owner_user_id: string }>(`/api/v1/admin/domains/${encodeURIComponent(id)}/owner`, { user_id }, token, projectId),
+  members: (id: string, { token, projectId }: AdminAuthority) => api.get<{ domain_id: string; items: DomainCandidate[] }>(`/api/v1/admin/domains/${encodeURIComponent(id)}/members`, token, projectId, { refresh: true }),
+  managers: (id: string, { token, projectId }: AdminAuthority) => api.get<DomainManagers>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers`, token, projectId, { refresh: true }),
+  grantManager: (id: string, user_id: string, role_id: string, { token, projectId }: AdminAuthority) => api.post<DomainManagers>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers`, { user_id, role_id }, token, projectId, { replayOnUnauthorized: false }),
+  revokeManager: (id: string, user_id: string, role_id: string, { token, projectId }: AdminAuthority) => api.delete<void>(`/api/v1/admin/domains/${encodeURIComponent(id)}/managers?${new URLSearchParams({ user_id, role_id })}`, token, projectId, { replayOnUnauthorized: false }),
+  designateOwner: (id: string, user_id: string, { token, projectId }: AdminAuthority) => api.put<{ domain_id: string; owner_user_id: string }>(`/api/v1/admin/domains/${encodeURIComponent(id)}/owner`, { user_id }, token, projectId, { replayOnUnauthorized: false }),
 };

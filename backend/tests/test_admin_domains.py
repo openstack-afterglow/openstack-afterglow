@@ -99,6 +99,7 @@ async def test_every_domain_route_requires_verified_system_admin(app, native):
             ("POST", "/api/v1/admin/domains/tenant-a/managers"),
             ("DELETE", "/api/v1/admin/domains/tenant-a/managers?user_id=u-a&role_id=r"),
             ("POST", "/api/v1/admin/domains/tenant-a/default"),
+            ("PUT", "/api/v1/admin/domains/tenant-a/owner"),
         ]:
             response = await http.request(method, path, json={"name": "x", "user_id": "u", "role_id": "r"})
             assert response.status_code == 403, path
@@ -413,6 +414,31 @@ async def test_manager_grant_and_revoke_use_domain_scope_and_protect_last_manage
     native.identity.assign_domain_role_to_user.assert_not_called()
     native.identity.unassign_domain_role_from_user.assert_not_called()
     assert [audit["action"] for audit in app.state.audits] == ["domain.manager.grant", "domain.manager.revoke"]
+
+
+@pytest.mark.asyncio
+async def test_admin_designates_missing_domain_owner_and_must_transfer_before_revocation(app, domain_native):
+    from tests.test_domain_projects import grant
+
+    root = "/api/v1/admin/domains/tenant-a"
+    domain_native.raw.append(grant("project_reader", user="other", project="default-a"))
+    target = {"user_id": "other", "role_id": "manager"}
+    async with client(app) as http:
+        assert (await http.get(f"{root}/managers")).json()["owner_user_id"] is None
+        assert (await http.put(f"{root}/owner", json={"user_id": "other"})).status_code == 409
+        granted = await http.post(f"{root}/managers", json=target)
+        assert granted.status_code == 201 and {row["user_id"] for row in granted.json()["items"]} == {
+            "creator",
+            "other",
+        }
+        assert (await http.put(f"{root}/owner", json={"user_id": "other"})).status_code == 200
+        assert (await http.get(f"{root}/managers")).json()["owner_user_id"] == "other"
+        refused = await http.delete(f"{root}/managers", params=target)
+        assert refused.status_code == 409 and refused.json()["detail"] == "domain_owner_transfer_required"
+        assert domain_projects.has_manager("other", "tenant-a")
+        assert (await http.put(f"{root}/owner", json={"user_id": "creator"})).status_code == 200
+        assert (await http.delete(f"{root}/managers", params=target)).status_code == 204
+    assert app.state.audits[-2]["extra"]["previous_owner"] == "other"
 
 
 @pytest.mark.asyncio

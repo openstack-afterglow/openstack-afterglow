@@ -24,7 +24,7 @@
 	"actions.edit": "编辑",
 	"actions.save": "保存",
 	"actions.cancel": "取消",
-	"actions.inspect": "监控",
+	"actions.inspect": "域详情",
 	"inventory.title": "域",
 	"inventory.breadcrumb": "管理员 / Identity",
 	"inventory.description": "创建 Keystone 域并管理用户和项目隔离边界，不会迁移现有账户。",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "加载更多用户",
 	"systemGrant.grant": "授予访问权限",
 	"monitor.lowerBound": "至少 {value}",
-	"credentials.rollbackFailed": "凭据已创建，但回滚撤销失败，可能仍然有效。再次创建前请检查列表，并在需要时撤销。"
+	"credentials.rollbackFailed": "凭据已创建，但回滚撤销失败，可能仍然有效。再次创建前请检查列表，并在需要时撤销。",
+	"managers.roster": "域管理员",
+	"managers.add": "添加域管理员",
+	"managers.noOwner": "尚未指定所有者。",
+	"managers.none": "此域没有管理员。"
 }

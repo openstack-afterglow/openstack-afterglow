@@ -163,15 +163,20 @@ async def transfer_ownership(user_id, token_info):
 
 async def designate_owner(domain_id, user_id, token_info):
     """System-administrator bootstrap or recovery; the target must already be a domain manager."""
-    async with domain_owner.locked(domain_id) as (db, _):
-        ks = await _provider_call(keystone._get_admin_ks_client)
-        catalog = await _provider_call(identity_roles._trusted_catalog)
+    # Match set_grade's owner -> graph lock order. In particular there is no
+    # owner row to lock on first designation: serialize the native check and
+    # SQL commit with change_manager's check and grant removal.
+    async with (
+        domain_owner.locked(domain_id) as (db, previous_owner),
+        domain_projects._mutation() as (lease, ks, catalog),
+    ):
         _, (managers, _), _, _ = await _provider_call(_snapshot, ks, catalog, domain_id)
         if user_id not in managers:
             raise HTTPException(409, "domain_owner_target_must_be_manager")
         await backup_system_account.assert_not_system_account(user_id, conn=ks)
+        await lease.assert_owned()
         await domain_owner.assign(db, domain_id, user_id, token_info["user_id"])
-    await _record(token_info, domain_id, "domain.owner.designate", user_id)
+    await _record(token_info, domain_id, "domain.owner.designate", user_id, previous_owner=previous_owner)
     return {"domain_id": domain_id, "owner_user_id": user_id}
 
 

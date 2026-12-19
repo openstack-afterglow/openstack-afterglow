@@ -24,7 +24,7 @@
 	"actions.edit": "수정",
 	"actions.save": "저장",
 	"actions.cancel": "취소",
-	"actions.inspect": "모니터링",
+	"actions.inspect": "도메인 상세",
 	"inventory.title": "도메인",
 	"inventory.breadcrumb": "관리자 / Identity",
 	"inventory.description": "Keystone 도메인을 만들고 사용자·프로젝트 격리 경계를 관리합니다. 기존 계정은 이동하지 않습니다.",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "사용자 더 불러오기",
 	"systemGrant.grant": "권한 부여",
 	"monitor.lowerBound": "최소 {value}",
-	"credentials.rollbackFailed": "자격 증명이 생성되었지만 되돌리기 삭제에 실패했습니다. 자격 증명이 아직 활성 상태일 수 있습니다. 다시 생성하기 전에 목록을 확인하고 필요하면 삭제하세요."
+	"credentials.rollbackFailed": "자격 증명이 생성되었지만 되돌리기 삭제에 실패했습니다. 자격 증명이 아직 활성 상태일 수 있습니다. 다시 생성하기 전에 목록을 확인하고 필요하면 삭제하세요.",
+	"managers.roster": "도메인 매니저",
+	"managers.add": "매니저 추가",
+	"managers.noOwner": "지정된 소유자가 없습니다.",
+	"managers.none": "이 도메인에는 매니저가 없습니다."
 }

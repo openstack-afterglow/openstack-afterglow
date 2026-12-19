@@ -24,7 +24,7 @@
 	"actions.edit": "Sunting",
 	"actions.save": "Simpan",
 	"actions.cancel": "Batal",
-	"actions.inspect": "Pemantauan",
+	"actions.inspect": "Butiran domain",
 	"inventory.title": "Domain",
 	"inventory.breadcrumb": "Pentadbir / Identiti",
 	"inventory.description": "Cipta domain Keystone dan urus sempadan pengasingan pengguna serta projek. Akaun sedia ada tidak dipindahkan.",
@@ -126,5 +126,9 @@
 	"systemGrant.loadMore": "Muatkan lebih banyak pengguna",
 	"systemGrant.grant": "Berikan akses",
 	"monitor.lowerBound": "Sekurang-kurangnya {value}",
-	"credentials.rollbackFailed": "Bukti kelayakan telah dicipta, tetapi penarikan balik untuk membuat asal gagal. Bukti kelayakan itu mungkin masih aktif. Semak senarai dan tarik balik bukti kelayakan tersebut jika perlu sebelum mencipta bukti kelayakan yang lain."
+	"credentials.rollbackFailed": "Bukti kelayakan telah dicipta, tetapi penarikan balik untuk membuat asal gagal. Bukti kelayakan itu mungkin masih aktif. Semak senarai dan tarik balik bukti kelayakan tersebut jika perlu sebelum mencipta bukti kelayakan yang lain.",
+	"managers.roster": "Pengurus domain",
+	"managers.add": "Tambah pengurus",
+	"managers.noOwner": "Tiada pemilik telah ditetapkan.",
+	"managers.none": "Domain ini tidak mempunyai pengurus."
 }
