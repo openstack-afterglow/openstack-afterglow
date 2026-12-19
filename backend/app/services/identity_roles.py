@@ -675,7 +675,8 @@ async def _acquire_graph_lock(lease, *, wait):
 
 
 @asynccontextmanager
-async def _graph_lock(conn, *, wait=False):
+async def _graph_lock(conn, *, wait=True):
+    """Foreground writers queue; periodic reconciliation explicitly opts out."""
     owner = secrets.token_hex(24)
     try:
         endpoint = await asyncio.to_thread(conn.endpoint_for, "identity")

@@ -708,7 +708,9 @@ async def test_post_write_invalidation_failure_reports_applied_change(role_env, 
 
 
 @pytest.mark.asyncio
-async def test_graph_lease_serializes_writes_and_is_released(role_env):
+async def test_graph_lease_serializes_writes_and_is_released(role_env, monkeypatch):
+    # The foreground request must reach its admission deadline before the test holder releases.
+    monkeypatch.setattr(identity_roles, "_GRAPH_WAIT_SECONDS", 1)
     p, client, redis = role_env.provider, role_env.client, role_env.redis
     key = "afterglow:identity-role-graph:" + hashlib.sha256(b"https://keystone.invalid/v3").hexdigest()
     await redis.set(key, "another-request", ex=60)

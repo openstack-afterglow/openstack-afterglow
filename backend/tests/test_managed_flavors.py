@@ -159,7 +159,7 @@ def environment(monkeypatch):
         return function(*args, **kwargs)
 
     @asynccontextmanager
-    async def lock(conn):
+    async def lock(conn, *, wait=True):
         yield lease
 
     def observe(conn):
@@ -2162,7 +2162,7 @@ async def test_supported_observation_occurs_outside_graph_and_fresh_disable_prev
         return copy.deepcopy(env.inventory["hosts"]), True
 
     @asynccontextmanager
-    async def lock(conn):
+    async def lock(conn, *, wait=True):
         nonlocal locked
         assert observed
         locked = True
@@ -2233,8 +2233,16 @@ async def test_real_graph_waiter_acquires_only_after_generated_unit_is_settled(e
     waiter = None
     settled = []
 
+    from app.services import domain_projects
+
+    conn.close = lambda: None
+    monkeypatch.setattr(domain_projects.keystone, "get_admin_project_connection", lambda: conn)
+    monkeypatch.setattr(svc.identity_roles, "load_catalog", lambda connection: {})
+
     async def foreground():
-        async with _graph_lock(conn, wait=True):
+        started = asyncio.get_running_loop().time()
+        async with domain_projects._mutation(ks=object()):
+            assert asyncio.get_running_loop().time() - started < svc.identity_roles._GRAPH_WAIT_SECONDS
             assert len(env.compute.rows) == 1
             fid = next(iter(env.compute.rows))
             assert env.compute.access[fid] == {"p1"}
@@ -2256,7 +2264,7 @@ async def test_real_graph_waiter_acquires_only_after_generated_unit_is_settled(e
 
     monkeypatch.setattr(svc, "_save", save_then_queue)
     try:
-        result = await svc.reconcile(conn)
+        result = await svc.reconcile(conn, background=True)
         assert result["status"] == "idle" and len(result["items"]) == 1
         assert result["diagnostics"][0]["code"] == "foreground_iam_waiting"
         assert waiter is not None

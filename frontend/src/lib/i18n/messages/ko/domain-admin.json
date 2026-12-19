@@ -130,5 +130,12 @@
 	"managers.roster": "도메인 매니저",
 	"managers.add": "매니저 추가",
 	"managers.noOwner": "지정된 소유자가 없습니다.",
-	"managers.none": "이 도메인에는 매니저가 없습니다."
+	"managers.none": "이 도메인에는 매니저가 없습니다.",
+	"tabs.overview": "개요",
+	"tabs.managers": "매니저",
+	"tabs.observation": "관측",
+	"tabs.compute": "컴퓨트 풀",
+	"tabs.vpn": "VPN 대역",
+	"tabs.budget": "예산",
+	"managers.roleBusy": "다른 역할 변경이 진행 중입니다. 잠시 후 다시 시도하세요."
 }

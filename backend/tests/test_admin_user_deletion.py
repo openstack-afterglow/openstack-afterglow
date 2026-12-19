@@ -410,7 +410,9 @@ async def test_delete_native_failures_are_visible_and_fence_sessions(deletion, s
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["cancel", "lost-reply"])
-async def test_delete_settles_native_work_and_cleanup_before_unlock(deletion, failure):
+async def test_delete_settles_native_work_and_cleanup_before_unlock(deletion, failure, monkeypatch):
+    # The foreground request must reach its admission deadline before the test holder releases.
+    monkeypatch.setattr(identity_roles, "_GRAPH_WAIT_SECONDS", 1)
     jti = await login_session("target")
     entered, release = threading.Event(), threading.Event()
     original = deletion.conn.identity.delete_user.side_effect

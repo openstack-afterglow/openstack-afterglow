@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { auth } from '$lib/stores/auth';
 import { t } from '$lib/i18n/ns/domain-admin';
+import { ApiError } from '$lib/api/client';
 import DomainManagers from './DomainManagers.svelte';
 
 const api = vi.hoisted(() => ({ managers: vi.fn(), members: vi.fn(), grantManager: vi.fn(), designateOwner: vi.fn(), revokeManager: vi.fn() }));
@@ -53,4 +54,12 @@ it('does not apply an outstanding confirmation to another domain', async () => {
   await view.rerender({ domainId: 'other', enabled: true }); pending.resolve(true);
   await waitFor(() => expect(api.managers).toHaveBeenCalledWith('other', actor));
   expect(api.designateOwner).not.toHaveBeenCalled();
+});
+
+it('translates role graph contention and reads back the roster before retry', async () => {
+  api.revokeManager.mockRejectedValue(new ApiError(409, 'Another role change is in progress'));
+  mount();
+  await fireEvent.click((await managerRow('second')).getByRole('button', { name: t('managers.revoke') }));
+  expect(await screen.findByText(t('managers.roleBusy'))).toBeTruthy();
+  expect(api.managers).toHaveBeenCalledTimes(2);
 });

@@ -130,5 +130,12 @@
 	"managers.roster": "Pengurus domain",
 	"managers.add": "Tambah pengurus",
 	"managers.noOwner": "Tiada pemilik telah ditetapkan.",
-	"managers.none": "Domain ini tidak mempunyai pengurus."
+	"managers.none": "Domain ini tidak mempunyai pengurus.",
+	"tabs.overview": "Gambaran keseluruhan",
+	"tabs.managers": "Pengurus",
+	"tabs.observation": "Pemerhatian",
+	"tabs.compute": "Kumpulan pengkomputeran",
+	"tabs.vpn": "Julat VPN",
+	"tabs.budget": "Belanjawan",
+	"managers.roleBusy": "Perubahan peranan lain sedang berjalan. Sila cuba lagi sebentar nanti."
 }

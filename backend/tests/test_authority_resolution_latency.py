@@ -34,6 +34,7 @@ class Recorder:
     def __init__(self, monkeypatch, ks, delay=0.01):
         self.calls = []
         self.delay = delay
+        self.service_seconds = Counter()
         self.active = self.peak = 0
         self.group_started = self.group_finished = None
         self.lock = threading.Lock()
@@ -64,11 +65,13 @@ class Recorder:
                 self.peak = max(self.peak, self.active)
                 if label in {"groups.get", "users.list"} and self.group_started is None:
                     self.group_started = time.perf_counter()
+            started = time.perf_counter()
             try:
                 time.sleep(self.delay)
                 return original(*args, **kwargs)
             finally:
                 with self.lock:
+                    self.service_seconds[label] += time.perf_counter() - started
                     self.active -= 1
                     if label in {"groups.get", "users.list"}:
                         self.group_finished = time.perf_counter()
@@ -77,6 +80,7 @@ class Recorder:
 
     def reset(self):
         self.calls.clear()
+        self.service_seconds.clear()
         self.peak = 0
         self.group_started = self.group_finished = None
 
@@ -322,7 +326,10 @@ def test_many_groups_scale_with_bounded_parallel_rounds(domain_native, monkeypat
     # Twelve groups each need one exact GET and one membership list. They
     # overlap across projects: three two-read rounds, not twelve serial pairs.
     assert sum(label in {"groups.get", "users.list"} for label, *_ in recorder.calls) == 24
-    assert recorder.group_finished - recorder.group_started < 24 * recorder.delay * 0.6
+    # sleep() can overshoot under load. Compare wall time with the actual
+    # accumulated native-call time (the cost of doing the same reads serially).
+    group_seconds = recorder.service_seconds["groups.get"] + recorder.service_seconds["users.list"]
+    assert recorder.group_finished - recorder.group_started < group_seconds * 0.6
     recorder.reset()
     monkeypatch.setattr(domain_projects, "run_parallel", lambda *calls, **kwargs: [call() for call in calls])
     started = time.perf_counter()
@@ -380,7 +387,7 @@ def test_system_group_assignment_reads_share_four_way_warmup(domain_native, monk
     elapsed = time.perf_counter() - started
     assert 2 <= recorder.peak <= 4
     assert len(recorder.calls) == 10
-    assert elapsed < 10 * recorder.delay * 0.8
+    assert elapsed < sum(recorder.service_seconds.values()) * 0.8
 
 
 @pytest.mark.asyncio

@@ -130,5 +130,12 @@
 	"managers.roster": "Người quản lý miền",
 	"managers.add": "Thêm người quản lý",
 	"managers.noOwner": "Chưa chỉ định chủ sở hữu.",
-	"managers.none": "Miền này không có người quản lý."
+	"managers.none": "Miền này không có người quản lý.",
+	"tabs.overview": "Tổng quan",
+	"tabs.managers": "Người quản lý",
+	"tabs.observation": "Quan sát",
+	"tabs.compute": "Nhóm tài nguyên tính toán",
+	"tabs.vpn": "Dải VPN",
+	"tabs.budget": "Ngân sách",
+	"managers.roleBusy": "Một thay đổi vai trò khác đang diễn ra. Vui lòng thử lại sau ít phút."
 }

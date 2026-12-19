@@ -816,6 +816,8 @@ Mounted chooser의 알려진 대상은 domain directory와 workspace를 병행 �
 
 `domain_quotas`의 domain quota는 **Afterglow가 변경하는 native 프로젝트 limit 합계의 allocation budget**이지 cloud-wide 실제 사용량 cap이 아니다. System-admin은 domain ceiling, manager는 future-only project defaults와 해당 domain native project limits를 관리한다. Disabled project도 합계에 포함하고0/무제한(-1)/unknown을 구분한다. 공유 renewable graph lease→SQL intent→각 service native write→readback 순서로 모든 first-party 생성·활성화·기존 admin quota/compute-policy writer를 직렬화한다. Partial/unknown은 서비스별 실제 결과와 durable operation으로 남고 applying/unknown은 새 할당을 차단한다. System-admin의 원래 호출 종료 확인 뒤 exact readback reconciliation만 fence를 해제하며 외부 native 관리자의 drift는 감지·표시한다.
 
+관리자 도메인 상세는 DomainScope 권한 검증 후 `?tab=`으로 개요·매니저·관측·컴퓨트 풀·VPN 대역·예산 중 하나만 마운트한다. 그래프 lease는 foreground FIFO 대기가 기본이며 주기적 managed flavor reconcile만 `wait=False`로 진입한다. 도메인 매니저·소유자·멤버 변경도 기존 15초 한도 내에서 대기한다.
+
 Admin·manager 쿼터 writer(`domain_quotas.update_project`)는 graph lease를 대기자(`wait=True`)로 잡는다. 관리 대상 flavor 자동 reconcile 같은 백그라운드 holder는 전체 pass 동안 lease를 보유하고 대기자에게만 settled boundary에서 양보하므로, fail-fast writer는 pass마다 `409 Another role change is in progress`로 거부됐다. 대기는 최대 15초이며 그 뒤에도 점유 중이면 같은 409로 실패한다.
 
 Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 active/paused/GPU-only pool에서도 모두 유지한다. Pool metadata로 cores/ram을 숨기거나 제거하지 않고 disabled 신규 프로젝트에 native defaults를 적용/readback한 뒤 enable한다. Native quota와 Afterglow usage cap은 별도 권위이므로 pool 조회 실패는 검증된 native quota editor를 막지 않는다. 기존 예산/사용량·reservation/unknown journal·exact caller/domain·revision·native readback 안전장치는 유지하며 자동 quota 증액이나 pool metadata 변경은 없다.
@@ -2549,9 +2551,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7e6c4a3aeb11a650b04f5863d169a0c09022adcfc88f343c64c63f52e83f5f14",
-  "reviewed_at": "2026-12-19T19:22:27Z",
-  "summary": "Swift admin inventory: exact JSON account reads, same-run RGW evidence, overview and localized partial UI"
+  "source_sha256": "31f1e0acbda254cdc14526be65833564c4f0b45d2545dbed0f855abe72b82027",
+  "reviewed_at": "2026-12-19T19:41:21Z",
+  "summary": "Integrated dev PR 130; verified FIFO admission and owner safeguards, settled reconcile handoff, measured parallel-read bounds and six scoped domain tabs."
 }
 ```
 <!-- architecture-review:end -->

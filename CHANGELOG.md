@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.55.18] - 2026-12-20 (UTC)
+
+### Fixed
+
+- 도메인 매니저·소유자 등 역할 변경이 백그라운드 조정기와 겹치면 즉시 거부하지 않고 최대 15초 대기합니다. 시간 초과 시 매니저 화면에 재시도 안내를 표시합니다.
+- 도메인 상세를 공유 가능한 여섯 개 탭으로 분리했습니다. 관측·컴퓨트 풀 등은 해당 탭을 열 때만 조회합니다.
+
+### Fixed (English)
+
+- Foreground role changes, including domain manager and owner edits, now queue behind reconciliation for up to 15 seconds. The manager panel offers a localized retry hint on timeout.
+- Domain detail now has six linkable tabs and loads only the selected panel's data.
+
 ## [1.55.17] - 2026-12-20 (UTC)
 
 ### Fixed
