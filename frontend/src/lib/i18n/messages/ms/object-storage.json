@@ -274,6 +274,7 @@
 	"buckets.adminPage.projectActionsOnly": "Baldi dicipta dalam projek yang disahkan semasa. Hanya baldi milik projek itu boleh dipadam; baldi projek lain adalah baca sahaja.",
 	"buckets.adminPage.partial": "Tidak dapat membaca {unavailable} daripada {total} akaun projek. Hanya baldi yang boleh dibaca dipaparkan; jumlah keseluruhan tidak tersedia.",
 	"buckets.adminPage.unavailableAccounts": "Projek tidak tersedia",
+	"buckets.adminPage.unprovisionedAccounts": "Projek yang belum mempunyai akaun Swift: {count} (tiada baldi storan)",
 	"buckets.adminPage.accountReason.denied": "Akses asli ditolak",
 	"buckets.adminPage.accountReason.failed": "Carian asli gagal",
 	"buckets.adminPage.partialEmpty": "Tiada baldi boleh dipaparkan daripada akaun yang boleh dibaca. Inventori lengkap belum disahkan.",

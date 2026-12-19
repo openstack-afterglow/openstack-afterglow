@@ -7,6 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.common.admin_resource_scope import page, resolve_scope
+from app.services.swift import ProjectContainerListing
 
 
 def project(pid, domain="domain-a"):
@@ -263,7 +264,9 @@ async def test_swift_fanout_selects_only_domain_projects(admin_client, directory
 
     with (
         patch("app.services.keystone.get_admin_connection_for_project") as rescope,
-        patch("app.services.swift.list_project_containers", return_value=[{"name": "bucket"}]) as listing,
+        patch(
+            "app.services.swift.list_project_containers", return_value=ProjectContainerListing([{"name": "bucket"}])
+        ) as listing,
         patch.object(containers, "_get_deleted_containers", AsyncMock(return_value={})),
     ):
         result = await admin_client.get("/api/v1/admin/object-storage?domain_id=domain-a&project_id=a")
@@ -273,6 +276,7 @@ async def test_swift_fanout_selects_only_domain_projects(admin_client, directory
         "project_count": 1,
         "partial": False,
         "unavailable_projects": [],
+        "unprovisioned_projects": [],
     }
     listing.assert_called_once_with(directory, "a", False, False)
     rescope.assert_not_called()

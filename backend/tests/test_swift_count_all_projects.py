@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from keystoneauth1.exceptions.http import Forbidden, Unauthorized
 from openstack.exceptions import ResourceNotFound
+from requests import Response
 
 from app.services import swift
 
@@ -21,6 +22,8 @@ def accounts(monkeypatch):
     original_timeout = conn.session.timeout
     proxies = {pid: MagicMock() for pid in ("p1", "p2")}
     for proxy in proxies.values():
+        proxy.get.return_value.__enter__.return_value.status_code = 403
+        proxy.get.return_value.__enter__.return_value.json.return_value = {"message": "denied"}
         proxy.head.return_value = SimpleNamespace(status_code=204, headers={"X-Account-Container-Count": "2"})
 
     def proxy(**kwargs):
@@ -62,6 +65,33 @@ def test_all_unreadable_accounts_remain_explicit(accounts):
     for proxy in proxies.values():
         proxy.head.side_effect = Forbidden("may be denied or never created")
     assert swift.count_containers_all_projects(conn) == swift.AccountContainerCount(0, 2)
+
+
+@pytest.mark.parametrize("peer_status", [204, 404, 403])
+def test_dashboard_rgw_signature_requires_successful_peer(accounts, peer_status):
+    conn, proxies = accounts
+    if peer_status == 404:
+        proxies["p1"].head.side_effect = ResourceNotFound("not initialized")
+    elif peer_status == 403:
+        proxies["p1"].head.side_effect = Forbidden("denied")
+    proxies["p2"].head.side_effect = Forbidden("denied")
+    response = Response()
+    response.status_code = 403
+    response.headers["Content-Type"] = "application/json"
+    response._content = b'{"Code":"AccessDenied","Message":""}'
+    proxies["p2"].get.return_value = response
+    assert (
+        swift.count_containers_all_projects(conn)
+        == {
+            204: swift.AccountContainerCount(2, 0),
+            404: swift.AccountContainerCount(0, 1),
+            403: swift.AccountContainerCount(0, 2),
+        }[peer_status]
+    )
+    if peer_status == 204:
+        assert proxies["p2"].get.call_args.kwargs["params"] == {"limit": 1, "format": "json"}
+    else:
+        proxies["p2"].get.assert_not_called()
 
 
 @pytest.mark.parametrize("error", [RuntimeError("provider unavailable"), TimeoutError("request expired")])

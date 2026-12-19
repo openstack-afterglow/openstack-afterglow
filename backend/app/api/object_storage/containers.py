@@ -194,7 +194,7 @@ async def get_object_storage_account(
 class UnavailableSwiftAccount(BaseModel):
     project_id: str
     project_name: str
-    reason: Literal["denied", "failed"]
+    reason: Literal["denied", "failed", "not_provisioned"]
 
 
 class AdminSwiftInventory(BaseModel):
@@ -202,6 +202,7 @@ class AdminSwiftInventory(BaseModel):
     project_count: int
     partial: bool
     unavailable_projects: list[UnavailableSwiftAccount]
+    unprovisioned_projects: list[UnavailableSwiftAccount]
 
 
 async def _list_all_projects_containers(
@@ -227,24 +228,27 @@ async def _list_all_projects_containers(
     ]
     semaphore = asyncio.Semaphore(8)
 
-    async def _one(project) -> tuple[list[dict], UnavailableSwiftAccount | None]:
+    async def _one(project) -> tuple[list[dict], UnavailableSwiftAccount | None, bool]:
         pid = field(project, "id")
         async with semaphore:
             name = await asyncio.to_thread(display_name, project)
             try:
-                containers = await asyncio.to_thread(
+                listing = await asyncio.to_thread(
                     swift.list_project_containers, conn, pid, include_quarantine, include_trash
                 )
             except ValueError:
                 # Invalid endpoint/account construction is not partial provider visibility.
                 raise
             except Exception as exc:
-                _logger.warning("프로젝트 %s 의 Swift 컨테이너 조회 실패", pid, exc_info=True)
                 status = getattr(exc, "status_code", None) or getattr(exc, "http_status", None)
-                return [], UnavailableSwiftAccount(
-                    project_id=pid, project_name=name, reason="denied" if status in {401, 403} else "failed"
-                )
+                if swift.is_rgw_unprovisioned_candidate(exc):
+                    reason = "not_provisioned"
+                else:
+                    reason = "denied" if status in {401, 403} else "failed"
+                    _logger.warning("프로젝트 %s 의 Swift 컨테이너 조회 실패", pid, exc_info=True)
+                return [], UnavailableSwiftAccount(project_id=pid, project_name=name, reason=reason), False
 
+            containers = listing.items
             # 소프트 삭제 정보 주석 처리 (캐시 뮤테이션 방지: 새 dict 복사본 생성)
             if containers:
                 deleted_map = await _get_deleted_containers(pid)
@@ -260,15 +264,27 @@ async def _list_all_projects_containers(
                 else:
                     containers = [c for c in containers if c["name"] not in deleted_map]
 
-            return [{**c, "project_id": pid, "project_name": name} for c in containers], None
+            return [{**c, "project_id": pid, "project_name": name} for c in containers], None, listing.readable
 
     results = await asyncio.gather(*[_one(project) for project in projects])
-    unavailable = [failure for _, failure in results if failure is not None]
+    proven = any(readable for _, _, readable in results)
+    unavailable = []
+    unprovisioned = []
+    for _, failure, _ in results:
+        if failure is None:
+            continue
+        if failure.reason == "not_provisioned":
+            if proven:
+                unprovisioned.append(failure)
+                continue
+            failure = failure.model_copy(update={"reason": "denied"})
+        unavailable.append(failure)
     return AdminSwiftInventory(
-        items=[item for items, _ in results for item in items],
+        items=[item for items, _, _ in results for item in items],
         project_count=len(projects),
         partial=bool(unavailable),
         unavailable_projects=unavailable,
+        unprovisioned_projects=unprovisioned,
     )
 
 
