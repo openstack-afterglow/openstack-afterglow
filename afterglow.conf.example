@@ -39,6 +39,9 @@ adoption_reference_at = ""
 # CLI backend/scripts/backup_system_account.py --report is always read-only.
 # Environment override: BACKUP_SYSTEM_ACCOUNT_ENABLED.
 enabled = false
+# Maximum idle sweep interval; leadership still polls every 15s.
+# Environment override: BACKUP_SYSTEM_ACCOUNT_SWEEP_SECONDS.
+sweep_seconds = 300
 
 [openstack]
 auth_url = "http://keystone.example.com:5000/v3"

@@ -1541,7 +1541,7 @@ Shutdown은 두 loop를 한 번씩 cancel/await하고 blocked thread factory/SDK
 
 [`backup_system_account.py`](backend/app/services/backup_system_account.py)는 configured operator user domain의 예약 `afterglow-auto-backup` principal을 소유한다. 별도 HKDF domain·cloud/domain/name AAD의 AES-GCM envelope에 canonical user ID·domain·generated64-character mixed-class password를 저장하며 authoritative Redis `afterglow:backup_account:identity`를 기존 암호화 key와 함께 복구해야 한다. 새 password secret·SQL migration은 없다. Pinned SDK User가 options/custom 필드를 버리므로 전용 `_ManagedUser` resource에 machine options와 provenance를 명시한다.
 
-[`backup_account_reconciler.py`](backend/app/services/backup_account_reconciler.py)는 기본false인 `[backup_system_account].enabled` 아래 별도 WorkDispatcher namespace의 elected leader singleton·renewable work lease로 실행된다.15초마다 완전한 정책/journal·native project/role/Cinder quota inventory를 읽은 뒤 최대20개 native writes/cycle을 수행하며 cursor로 backlog를 순환한다. 계정 삭제/disabled·lockout/expiry/first-use 옵션·MFA rules drift를 복구한다. Password reset은 실패한 unscoped proof 때만900초 최소 간격으로 수행하며, fresh unscoped 검증 뒤 암호문을 저장한다. Native password write 뒤 Redis 저장 전 crash는 다음 건강한 leader가 backoff 뒤 복구한다. Native 오류 text·secret·ciphertext를 로그/응답에 넣지 않는다.
+[`backup_account_reconciler.py`](backend/app/services/backup_account_reconciler.py)는 기본false인 `[backup_system_account].enabled` 아래 별도 WorkDispatcher namespace의 elected leader singleton·renewable work lease로 실행된다.15초마다 리스와 양쪽 정책 registry 멤버를 확인하고, 전체 검사는 유휴 시 `[backup_system_account].sweep_seconds`(기본 300초), 준비 영수증 갱신이 필요하면 최대 60초 간격으로 수행한다. Registry 멤버 변경·유예·미완료 작업·쓰기 뒤에는 다음 폴에서 재검사한다. 전체 검사마다 정책/journal·native project/role/Cinder quota inventory를 확인하고 사용자 그룹·역할은 한 번만 조회한다(새 계정 또는 역할 쓰기 뒤에는 다시 읽어 검증). 이후 최대20개 native writes/cycle을 수행하며 cursor로 backlog를 순환한다. 계정 삭제/disabled·lockout/expiry/first-use 옵션·MFA rules drift를 복구한다. Password reset은 실패한 unscoped proof 때만900초 최소 간격으로 수행하며, fresh unscoped 검증 뒤 암호문을 저장한다. Native password write 뒤 Redis 저장 전 crash는 다음 건강한 leader가 backoff 뒤 복구한다. Native 오류 text·secret·ciphertext를 로그/응답에 넣지 않는다.
 
 권한 필요는 backup/snapshot config record(일시 중지 포함) 또는 active journal이다. Request marker는 hint일 뿐 grant 근거가 아니다. Exact canonical global `member`만 프로젝트에 부여하고 readback하며, 필요가 사라진 뒤300초 grace·양쪽 registry 재관측 후 exact assignment를 회수한다. 불완전 native/Redis/Cinder 관측에서는 삭제하지 않는다. 지원하지 않는 group/domain/system/inherited authority는 fail-closed 보고한다. 정책 저장/VM 보호 atomic registration은 reconcile hint를 남기고 첫 실행은 matching account readiness·quota/role 확인 전 제출하지 않는다.
 
@@ -2549,9 +2549,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "dbff6b0851e87b9e1a886fcbde0033a72addd904115d9b67e85306e87f51c5c3",
-  "reviewed_at": "2026-12-19T13:40:27Z",
-  "summary": "Reviewed system-admin domain-detail manager roster and joined-user picker, canonical manager grants, locked ownership bootstrap/succession, scoped UI, nine locales and regression tests."
+  "source_sha256": "3a8ac198de02a1e1839b9164854217325869e8aee5ddf69f582c47f9d42c0bcb",
+  "reviewed_at": "2026-12-19T16:05:58Z",
+  "summary": "백업 계정 역할·그룹 조회를 주기별 스냅샷으로 제한하고 역할 쓰기 readback, Cinder 변경 전 검증, 리스 및 유휴 주기 설정 경로를 확인했다."
 }
 ```
 <!-- architecture-review:end -->

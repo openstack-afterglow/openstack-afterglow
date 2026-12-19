@@ -35,12 +35,12 @@ DMSLAB와 같은 fake에서 `gigabytes=10868`, `backup_gigabytes=1000`, 정책1�
 
 1. Owner가 읽기 전용 전체 보고서의 account·role·**모든 프로젝트 quota** 변경을 명시 승인한다. 수동 native `backup_gigabytes` 값은 활성 reconciler가 다시 덮어쓴다.
 2. 별도 승인된 배포 절차로 모든 API의 같은 effective 설정에서 `[backup_system_account].enabled = true`를 적용하고 재시작한다. K8s/Kolla/Helm 생성 경로는 같은 flag를 전달하며 추가 secret은 만들지 않는다. 이 문서의 계획은 Kolla 실행 승인이 아니다.
-3.15초 주기 leader가 실행 lease 아래 최대20개 native writes/cycle을 처리한다. 계정의 lockout/expiry/first-use 예외·MFA rules 제거, exact `member` readback, quota readback, 관리자 status와 기존 policy `last_error`를 확인한다. Password reset은 unscoped proof 실패 때만900초 최소 간격으로 수행하며 scoped401에는 reset하지 않는다.
+3. Leader는 15초마다 리스를 확인하고 전체 검사는 유휴 시 `sweep_seconds`(기본 300초), 준비 영수증 갱신 시 최대 60초 간격으로 실행한다. 정책 registry 변경이나 유예·미완료 작업은 다음 폴에서 확인한다. 한 검사에서 실행 lease 아래 최대20개 native writes/cycle을 처리한다. 계정의 lockout/expiry/first-use 예외·MFA rules 제거, exact `member` readback, quota readback, 관리자 status와 기존 policy `last_error`를 확인한다. Password reset은 unscoped proof 실패 때만900초 최소 간격으로 수행하며 scoped401에는 reset하지 않는다.
 4. 실제 target token의 project/user와 backup/snapshot owner·source·최종 상태를 확인한다. Guest/volume restore는 별도 승인된 실제 복구 시험으로 검증한다. Source/local fake 성공을 운영 예약 복구로 보고하지 않는다.
 
 전역 `gigabytes=-1`이면 backup capacity도 `-1`이다. `gigabytes_<type>`는 전역 한도에 더하지 않고 변경하지 않는다. `backups` 개수 기본20은 유지하므로 여러 볼륨·tier 보존 합계가 이를 넘으면 native quota가 생성을 막을 수 있다.
 
-정책이 일시 중지되어도 레코드가 남으면 role을 유지한다. 마지막 정책과 active journal이 모두 사라진 뒤300초 grace와 fresh 완전 관측을 거쳐 회수한다. 직접 Keystone 삭제·비활성·옵션/직접 역할 drift는 건강한15초 주기+bounded backlog 내에서 복구하지만 native 장애와 password backoff는 지연시킨다. Group/domain/system/inherited 등 지원하지 않는 authority drift는 fail-closed 보고하며 운영자가 exact native 원인을 검토해야 한다. 비활성화는 새 native 복구를 중지할 뿐, 이미 만든 계정·암호문·역할·backup·journal을 삭제하지 않는다.
+정책이 일시 중지되어도 레코드가 남으면 role을 유지한다. 마지막 정책과 active journal이 모두 사라진 뒤300초 grace와 fresh 완전 관측을 거쳐 회수한다. 직접 Keystone 삭제·비활성·옵션/직접 역할 drift는 건강한 전체 검사 주기+bounded backlog 내에서 복구하지만 native 장애와 password backoff는 지연시킨다. Group/domain/system/inherited 등 지원하지 않는 authority drift는 fail-closed 보고하며 운영자가 exact native 원인을 검토해야 한다. 비활성화는 새 native 복구를 중지할 뿐, 이미 만든 계정·암호문·역할·backup·journal을 삭제하지 않는다.
 
 Leader 인계에는 unique-worker work lease 외에 모든 incarnation이 공유하는90초 stable mutation lease를 사용한다.10초 token 갱신을 이전 SDK/connection drain이 끝날 때까지 유지하므로 새 leader는 이전 lease를 우회하지 않는다. Process crash/Redis partition 뒤 expiry는 in-flight native I/O 취소의 증거가 아니며 password-reset 최소 interval과 exact idempotent role/quota readback 경계를 함께 유지해야 한다.
 

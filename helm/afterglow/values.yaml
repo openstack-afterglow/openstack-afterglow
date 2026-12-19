@@ -18,6 +18,7 @@ instanceUsage:
 # Machine identity/IAM/quota writer; explicitly enable only for one shared Redis cohort.
 backupSystemAccount:
   enabled: false
+  sweepSeconds: 300
 
 # -----------------------------------------------------------------------------
 # 이미지
