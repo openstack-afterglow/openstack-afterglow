@@ -2549,9 +2549,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7e6c4a3aeb11a650b04f5863d169a0c09022adcfc88f343c64c63f52e83f5f14",
-  "reviewed_at": "2026-12-19T19:22:27Z",
-  "summary": "Swift admin inventory: exact JSON account reads, same-run RGW evidence, overview and localized partial UI"
+  "source_sha256": "78eb03785feef174d965d8ecce7c1240ba0d8c3cdbea391bc7f126e8227c4c60",
+  "reviewed_at": "2026-12-19T20:07:52Z",
+  "summary": "Reviewed usage extension review path after merging dev 1.55.17 (#130): Nova 404 on approval closes request as instance_deleted with 410 before the requester re-check, session_scope narrowed to SQLAlchemyError, delete path closes pending/deferred requests, admin/domain review UI labels and reloads; 1.55.18"
 }
 ```
 <!-- architecture-review:end -->
