@@ -7,8 +7,9 @@
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import { t } from '$lib/i18n/ns/infra-topology';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { curve, edgeRate, edgeWindow, magnitude, visibleGraph, SCALE, LAYERS, type EvidenceLayer, type FlowMetric, type RadialGraph } from './radialGraph';
+	import { curve, curveAt, edgeRate, edgeWindow, magnitude, visibleGraph, SCALE, LAYERS, type EvidenceLayer, type FlowMetric, type RadialGraph } from './radialGraph';
 	import { edgeLabel, rateLabel, stateLabel, windowLabel } from './presentation';
+	import { speedLabel } from '$lib/components/physical/ports';
 	let { graph, selection, onselect }: { graph: RadialGraph; selection: TopologySelection | null; onselect: (next: TopologySelection) => void } = $props();
 	let metric = $state<FlowMetric>('pps');
 	let layers = $state<Record<EvidenceLayer, boolean>>({ flow: true, physical: true, route: false, probe: false, trace: false });
@@ -124,6 +125,13 @@
 				<path d={shape.d} data-edge-id={edge.id} data-edge-kind={edge.layer} data-edge-state={edge.state} data-rate={scaled.rate ?? 'unknown'} class="connection" class:physical={edge.layer === 'physical'} class:probe={edge.layer === 'probe'} class:diagnostic={edge.layer === 'trace' || edge.layer === 'route'} class:unknown={scaled.unknown && (edge.layer === 'flow' || edge.layer === 'physical')} class:error={edge.state === 'error' || edge.state === 'down'} class:selected={selection?.kind === 'edge' && selection.id === edge.id} class:membership={edge.membership} class:zero={scaled.zero}
 					stroke-width={edge.flow || edge.port ? scaled.width : 1.5} opacity={edge.flow || edge.port ? scaled.opacity : 0.7} marker-end={edge.membership || edge.link && !edge.port ? undefined : `url(#${componentId}-arrow)`} />
 			{/each}
+			<!-- Port tags at both cable ends (LLDP links only) once zoomed in or selected; text, not colour, carries the port. -->
+			{#each visibleEdges.filter(edge => edge.link && !edge.membership && (viewport.k >= 0.75 || (selection?.kind === 'edge' && selection.id === edge.id))) as edge (edge.id)}
+				{#each [{ at: 0.16, label: edge.link!.source.port }, { at: 0.84, label: `${edge.link!.target.port}${speedLabel(edge.port?.speed_mbps) ? ` | ${speedLabel(edge.port?.speed_mbps)}` : ''}` }] as tag, index (index)}
+					{@const point = curveAt(positions.get(edge.source)!, positions.get(edge.target)!, edge.lane, tag.at)}
+					<g class="port-tag" data-port-tag={edge.id} transform={`translate(${point.x}, ${point.y})`}><rect x={-(tag.label.length * 3.3 + 8)} y="-8" width={tag.label.length * 6.6 + 16} height="16" rx="8" /><text text-anchor="middle" y="3.5">{tag.label}</text></g>
+				{/each}
+			{/each}
 		</svg>
 		<!-- SVG hit targets are pointer-only; the native evidence list below is the keyboard equivalent. -->
 		<svg class="hits" width="100%" height="100%" aria-hidden="true">
@@ -166,6 +174,8 @@
 	.error { stroke: var(--color-state-danger); stroke-dasharray: 4 4; }
 	.zero { stroke-dasharray: 1 4; }
 	.selected { stroke: var(--color-action-warm); }
+	.port-tag rect { fill: var(--color-surface-raised); stroke: var(--color-chart-2); stroke-width: 1; }
+	.port-tag text { fill: var(--color-ink-1); font: 10px var(--font-mono); }
 	.node { position: absolute; left: 0; top: 0; width: 0; height: 0; display: flex; align-items: center; flex-direction: column; }
 	.node :global(.node-button) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; flex-shrink: 0; transform: translateY(-50%) scale(var(--node-scale)); padding: 0; border-radius: var(--radius-md); }
 	.node-name, .node-state { position: absolute; top: 25px; width: 130px; text-align: center; font: 11px var(--font-mono); color: var(--color-ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

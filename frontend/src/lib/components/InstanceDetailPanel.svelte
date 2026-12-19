@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { auth, canWrite } from '$lib/stores/auth';
 	import { goto } from '$app/navigation';
@@ -312,6 +313,7 @@
 		{/if}
 		<ConsoleSection />
 		<NetworkSection />
+		<PhysicalPathSection kind="instance" id={instanceId} />
 		<VolumesSection />
 	{/if}
 </div>

@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+## [1.57.0] - 2026-12-20 (UTC)
+
+### Added
+
+- 시스템 관리자는 인스턴스·네트워크·라우터 상세의 "물리 연결" 섹션에서 가상 NIC → 호스트 가상 스위치(OVS bridge·bond) → 호스트 물리 NIC 포트 → 케이블 → 스위치 포트를 실제 장비처럼 볼 수 있습니다. 포트는 RJ45/SFP 모양으로 속도별 색(10G 보라, 1G 초록 등)·링크 상태(끊김 ×, 미확인 ?)·트래픽 LED를 표시하고, 케이블 양 끝에 "포트 | 속도" 라벨이 붙습니다. LLDP로 확인된 케이블은 실선, 운영자 선언은 점선, 상대를 모르는 포트는 짧은 점선 stub으로 구분합니다. 섹션은 기본으로 접혀 있고 펼칠 때만 불러옵니다.
+- 새 관리자 화면 "스위치"(인프라 토폴로지 › 스위치·포트 보기): 스위치 목록과 운영자 선언 케이블 추가·삭제, 스위치 상세(랙 형태 포트 배열, 포트별 속도·상태·수신/송신·별칭, 연결된 호스트 NIC와 스위치 간 업링크, 선언된 VLAN, 연결된 호스트별 인스턴스·라우터·DHCP 포트 수).
+- 인프라 토폴로지 지도는 확대하거나 링크를 선택하면 물리 링크 양 끝에 포트 이름·속도를 표시하고, 스위치를 선택하면 inspector에 포트 배열과 스위치 상세 링크를 보여 줍니다.
+- 프로젝트 사용자 화면은 바뀌지 않으며 물리 인프라 정보를 요청하지 않습니다.
+
+### Added (English)
+
+- System administrators get a "Physical connections" section on instance, network and router details showing virtual NIC → host virtual switch (OVS bridge, bond) → host physical NIC port → cable → switch port like real hardware. Ports are drawn as RJ45/SFP jacks with speed colours (10G purple, 1G green, …), link state (down ×, unknown ?) and a traffic LED, and each cable end carries a "port | speed" label. LLDP-verified cables are solid, operator-declared cables are dashed, and ports with an unknown peer show a short dotted stub. The section starts collapsed and loads only when opened.
+- New admin "Switches" pages (Infrastructure topology › Switches and ports): the switch list with operator-declared cable add/delete, and a switch detail with a rack-style port panel, per-port speed/state/RX/TX/alias, connected host NICs and switch uplinks, declared VLANs and per-host instance/router/DHCP port counts.
+- The infrastructure topology map labels both ends of physical links with port name and speed when zoomed in or selected, and selecting a switch shows its port panel and a link to the switch detail in the inspector.
+- Project user pages are unchanged and never request physical infrastructure data.
+
 ## [1.56.0] - 2026-12-20 (UTC)
 
 ### Added

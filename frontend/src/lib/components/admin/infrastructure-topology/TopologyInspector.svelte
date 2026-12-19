@@ -8,6 +8,11 @@
 	import type { InfrastructureTopologySnapshot, SwitchPort, TopologySelection } from '$lib/types/infrastructureTopology';
 	import type { InfrastructureTopologyController } from '$lib/stores/infrastructureTopologyController.svelte';
 	import { t } from '$lib/i18n/ns/infra-topology';
+	import { t as tp } from '$lib/i18n/ns/physical-ports';
+	import PortStrip from '$lib/components/physical/PortStrip.svelte';
+	import PortPill from '$lib/components/physical/PortPill.svelte';
+	import { isActive } from '$lib/components/physical/ports';
+	import { switchHref } from '$lib/components/physical/pathModel';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
@@ -99,6 +104,8 @@
 		{/if}
 		{#if edge.link}
 			<p class="text-xs text-ink-2">{t('workspace.physicalNotice')}</p>
+			{@const ends = [edge.link.source, edge.link.target].map((endpoint) => ({ endpoint, port: endpoint.kind === 'switch' ? snapshot.fabric.ports.find((item) => item.device_id === endpoint.id && item.name === endpoint.port) : undefined, nic: endpoint.kind === 'host' ? snapshot.hosts.find((item) => item.id === endpoint.id)?.observation?.interfaces.find((item) => item.name === endpoint.port) : undefined }))}
+			<div class="flex flex-wrap items-center gap-2" role="group" aria-label={tp('topology.cableEnds')}>{#each ends as end, index (index)}{#if index}<span aria-hidden="true">↔</span>{/if}<PortPill owner={end.endpoint.kind === 'host' ? (snapshot.hosts.find((item) => item.id === end.endpoint.id)?.name ?? end.endpoint.id) : (snapshot.fabric.devices.find((item) => item.id === end.endpoint.id)?.name ?? end.endpoint.id)} label={end.endpoint.port} speedMbps={end.port?.speed_mbps ?? end.nic?.speed_mbps} state={end.port?.operstate ?? end.nic?.operstate ?? 'unknown'} />{/each}</div>
 			<dl class="metadata"><div><dt>{t('sources')}</dt><dd>LLDP</dd></div><div><dt>{t('captured')}</dt><dd>{timestamp(edge.link.captured_at)}</dd></div><div><dt>{t('probeSource')}</dt><dd>{edge.link.source.id} · {edge.link.source.port}</dd></div><div><dt>{t('probeTarget')}</dt><dd>{edge.link.target.id} · {edge.link.target.port}</dd></div></dl>
 			{#if !port}<Alert tone="info">{t('workspace.portUnknown')}</Alert>{/if}
 			<div class="flex flex-wrap gap-2">{#each [edge.link.source, edge.link.target] as endpoint}<Button variant="secondary" onclick={() => onselect({ kind: 'node', id: endpoint.kind === 'host' ? `host:${endpoint.id}` : `switch:${endpoint.id}` })}>{endpoint.id}</Button>{/each}</div>
@@ -107,6 +114,8 @@
 		{#if edge.route}<p class="text-xs text-ink-2">{t('workspace.routeNotice')}</p><dl class="metadata"><div><dt>{t('nic')}</dt><dd>{edge.route.interface}</dd></div><div><dt>{t('destination')}</dt><dd>{edge.route.destination}</dd></div><div><dt>{t('gateway')}</dt><dd>{edge.route.gateway ?? t('unknown')}</dd></div><div><dt>{t('metricPriority')}</dt><dd>{edge.route.metric?.toLocaleString(intlLocale()) ?? t('unknown')}</dd></div></dl>{/if}
 	{/if}
 	{#if device}
+		{#if devicePorts.length}<div class="space-y-1"><p class="text-xs font-semibold text-ink-2">{tp('topology.chassis')}</p><PortStrip layout="rack" size="sm" ariaLabel={tp('switch.portsAria', { name: device.name })} selected={port ? port.id : null} ports={devicePorts.map((item) => ({ key: item.id, name: item.name, speedMbps: item.speed_mbps, state: item.operstate, active: isActive(item.rx_bytes_per_second, item.tx_bytes_per_second) }))} onselect={(item) => onselect({ kind: 'node', id: `port:${item.key}` })} /></div>{/if}
+		{#if switchHref(device.id)}<Button variant="secondary" href={switchHref(device.id) ?? undefined}>{tp('topology.openSwitch')}</Button>{/if}
 		<dl class="metadata"><div><dt>{t('system')}</dt><dd>{device.name}</dd></div><div><dt>{t('chassis')}</dt><dd>{device.chassis_id}</dd></div><div><dt>{t('workspace.fabric')}</dt><dd>{t(`workspace.fabricState.${snapshot.fabric.state}`)}</dd></div></dl>
 		<p class="text-xs text-ink-2">{t('workspace.physicalNotice')} {t('workspace.snmpNotice')}</p>
 		{#if port && !devicePorts.length}<Alert tone="info">{t('workspace.portUnknown')}</Alert>{/if}

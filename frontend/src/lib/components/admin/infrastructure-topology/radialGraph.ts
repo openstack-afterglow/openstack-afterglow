@@ -228,3 +228,15 @@ export function curve(source: { x: number; y: number }, target: { x: number; y: 
 	const middle = { x: (a.x + b.x) / 2 - uy * bend, y: (a.y + b.y) / 2 + ux * bend };
 	return { d: `M ${a.x} ${a.y} Q ${middle.x} ${middle.y} ${b.x} ${b.y}`, x: (a.x + 2 * middle.x + b.x) / 4, y: (a.y + 2 * middle.y + b.y) / 4 };
 }
+
+/** Point at parameter t (0..1) on the same trimmed quadratic as `curve`, for cable-end port tags. */
+export function curveAt(source: { x: number; y: number }, target: { x: number; y: number }, lane: number, t: number) {
+	const dx = target.x - source.x, dy = target.y - source.y, length = Math.hypot(dx, dy);
+	if (length === 0) return { x: source.x, y: source.y };
+	const ux = dx / length, uy = dy / length, bend = lane * Math.min(70, length * 0.16);
+	const startTrim = Math.min(24, length * 0.4), endTrim = Math.min(27, length * 0.4);
+	const a = { x: source.x + ux * startTrim, y: source.y + uy * startTrim }, b = { x: target.x - ux * endTrim, y: target.y - uy * endTrim };
+	const m = { x: (a.x + b.x) / 2 - uy * bend, y: (a.y + b.y) / 2 + ux * bend };
+	const u = 1 - t;
+	return { x: u * u * a.x + 2 * u * t * m.x + t * t * b.x, y: u * u * a.y + 2 * u * t * m.y + t * t * b.y };
+}
