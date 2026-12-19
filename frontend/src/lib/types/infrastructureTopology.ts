@@ -31,6 +31,8 @@ export interface ObservedInterface extends InterfaceCounters {
 	addresses: string[];
 	ifindex: number | null;
 	physical: boolean | null;
+	/** Optional kernel facts from newer observers (null/absent otherwise). */
+	mtu?: number | null; master?: string | null; speed_mbps?: number | null;
 	rates: InterfaceCounters;
 	history: { ts: number; rates: InterfaceCounters }[];
 }
@@ -113,6 +115,8 @@ export interface FabricEndpoint { kind: 'host' | 'switch'; id: string; port: str
 export interface SwitchPort {
 	id: string; device_id: string; ifindex: number; name: string;
 	physical?: boolean | null;
+	/** IF-MIB ifHighSpeed (Mb/s) and ifAlias; null/absent on older collectors. */
+	speed_mbps?: number | null; alias?: string | null;
 	captured_at: number | null; state: MeasurementState; operstate: 'up' | 'down' | 'unknown';
 	window_seconds: number | null;
 	rx_packets_per_second: number | null; tx_packets_per_second: number | null;

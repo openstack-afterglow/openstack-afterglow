@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { untrack } from 'svelte';
 	import { Alert, Button } from '$lib/components/ui';
@@ -232,5 +233,6 @@
 			/>
 		{/key}
 			<RouterTable routers={network.routers} />
+		<PhysicalPathSection kind="network" id={network.id} />
 	{/if}
 </PageShell>

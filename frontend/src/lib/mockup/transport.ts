@@ -24,6 +24,7 @@ import { mockIdentityAdmin } from '$lib/mockup/identityAdmin';
 import { mockAdminResources } from '$lib/mockup/adminResources';
 import { mockAdminFloatingIps } from '$lib/mockup/adminFloatingIps';
 import { mockAdminPorts } from '$lib/mockup/adminPorts';
+import { mockPhysicalPaths } from '$lib/mockup/physicalPaths';
 import { mockAdminUsers } from '$lib/mockup/adminUsers';
 import { mockAdminSystemAdmins } from '$lib/mockup/adminSystemAdmins';
 import { mockAdminGroups } from '$lib/mockup/adminGroups';
@@ -802,6 +803,8 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (adminFloatingIps !== undefined) return adminFloatingIps;
 	const adminPorts = mockAdminPorts(method, pathname, params, body, profile);
 	if (adminPorts !== undefined) return adminPorts;
+	const physicalPaths = mockPhysicalPaths(method, pathname, profile);
+	if (physicalPaths !== undefined) return physicalPaths;
 	const adminUsers = mockAdminUsers(method, pathname, params, body, profile);
 	if (adminUsers !== undefined) return adminUsers;
 	const adminSystemAdmins = mockAdminSystemAdmins(method, pathname, body, profile);

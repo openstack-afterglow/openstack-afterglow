@@ -6,6 +6,7 @@
 	import { createInfrastructureTopologyController } from '$lib/stores/infrastructureTopologyController.svelte';
 	import type { TopologySelection } from '$lib/types/infrastructureTopology';
 	import { t } from '$lib/i18n/ns/infra-topology';
+	import { t as tp } from '$lib/i18n/ns/physical-ports';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -46,7 +47,7 @@
 
 <PageShell>
 	<PageHeader title={t('title')} breadcrumb={t('monitoring')} subtitle={t('description')}>
-		{#snippet actions()}<Button variant="secondary" disabled={!ctrl.allowed || ctrl.loading} onclick={ctrl.load}>{t('refresh')}</Button>{/snippet}
+		{#snippet actions()}<Button variant="ghost" href="/admin/infrastructure-topology/switches">{tp('topology.allSwitches')}</Button><Button variant="secondary" disabled={!ctrl.allowed || ctrl.loading} onclick={ctrl.load}>{t('refresh')}</Button>{/snippet}
 	</PageHeader>
 	{#if (ctrl.loading || !$authReady || $projectSwitching) && !ctrl.snapshot}<LoadingState variant="surface" label={t('loading')} />{/if}
 	<div class="space-y-4">

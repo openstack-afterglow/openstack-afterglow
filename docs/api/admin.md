@@ -348,6 +348,7 @@ Configured device ID는 `switch:<target.id>`, port는 `switch:<target.id>:if:<if
 - Host NIC는 observer가 보낸 `mtu`·`master`(bond/bridge/OVS)·`speed_mbps`(sysfs)를, 스위치 포트는 SNMP `ifHighSpeed`(`speed_mbps`)·`ifAlias`(`alias`)를 사용합니다. 구버전 observer/agent는 null입니다. VLAN membership은 polling하지 않으므로(`vlan_source=declared_only`) 선언 텍스트만 표시합니다.
 - 비용: 요청마다 Neutron ports 1회 + networks 1회(id 목록 batch), L2 agents는 60초 cache, fabric snapshot은 5초 coalesced cache입니다. 포트별·호스트별 추가 조회가 없습니다. Switch 상세는 연결 호스트의 bound ports를 `binding:host_id` 목록 1회로 읽습니다. Neutron/agent/선언 저장소 장애는 `errors[]`(`neutron_ports_unavailable`, `agents_unavailable`, `declared_store_unavailable`)로 부분 응답합니다.
 - 선언 생성·수정·삭제는 activity log `infrastructure_link.declare/update/delete`(before/after)에 기록합니다.
+- UI: 인스턴스·네트워크·라우터 상세의 관리자 전용 "물리 연결" 섹션(기본 접힘, 펼칠 때 요청 1회), [스위치 목록·선언 케이블](/admin/infrastructure-topology/switches), 스위치 상세 `/admin/infrastructure-topology/switches/{switch_id}`. 프로젝트 사용자 화면은 요청하지 않습니다.
 ---
 
 ## 트래픽 분석

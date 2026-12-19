@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { t as tn } from '$lib/i18n/ns/network-pages';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -135,6 +136,7 @@
 		/>
 			<DashboardRouterTable routers={network.routers} />
 	</div>
+	<PhysicalPathSection kind="network" id={network.id} />
 	{/key}
 	{/if}
 </PageShell>

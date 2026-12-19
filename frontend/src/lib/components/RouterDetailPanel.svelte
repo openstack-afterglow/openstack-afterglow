@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { auth } from '$lib/stores/auth';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -56,5 +57,6 @@
 		<RouterInfoSection {highlightDelete} />
 		<RouterGatewaySection />
 		<RouterInterfacesSection />
+		<PhysicalPathSection kind="router" id={routerId} />
 	{/if}
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PhysicalPathSection from '$lib/components/physical/PhysicalPathSection.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
@@ -155,6 +156,7 @@
 			onRemove={removeInterface}
 		/>
 	</div>
+		{#if id}<PhysicalPathSection kind="router" {id} />{/if}
 	{/key}
 	{/if}
 </PageShell>
