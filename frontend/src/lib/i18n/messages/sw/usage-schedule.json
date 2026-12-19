@@ -103,6 +103,7 @@
 	"request.stale": "Ombi la zamani — tuma jipya",
 	"request.uncertain": "Haijulikani — msimamizi ahakikishe",
 	"request.deferred": "Kuongeza muda kumepangwa — kutatumika wakati wa kurejesha",
+	"request.instance_deleted": "Instance imefutwa — ombi limefungwa",
 	"loadMore": "Pakia maombi zaidi",
 	"actionShelve": "Hifadhi",
 	"actionDelete": "Futa",
@@ -127,5 +128,6 @@
 	"admin.actions": "Vitendo",
 	"admin.confirmApprove": "Je, uidhinishe ombi la kuongeza muda wa kutumia {instance} hadi {expires}?",
 	"admin.confirmReject": "Je, ukatae ombi la kuongeza muda wa kutumia {instance} hadi {expires}?",
-	"admin.conflict": "Ombi limebadilika au haliwezi kukaguliwa sasa. Orodha inapakiwa upya."
+	"admin.conflict": "Ombi limebadilika au haliwezi kukaguliwa sasa. Orodha inapakiwa upya.",
+	"requestInstanceDeleted": "Instance haipo tena, kwa hiyo ombi limefungwa. Orodha inapakiwa upya."
 }

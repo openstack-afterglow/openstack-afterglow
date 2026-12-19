@@ -94,7 +94,9 @@
 				}
 			} catch (cause) {
 				if (!current(owner.key, signal)) return;
-				if (cause instanceof ApiError && cause.status === 409) toast.warning(t('admin.conflict'));
+				// 410: the instance was deleted and the server closed the request.
+				if (cause instanceof ApiError && cause.status === 410) toast.warning(t('requestInstanceDeleted'));
+				else if (cause instanceof ApiError && cause.status === 409) toast.warning(t('admin.conflict'));
 				else toast.error(cause instanceof ApiError ? cause.message : t('operationFailed'));
 			}
 			await load();
@@ -135,7 +137,7 @@
 {/snippet}
 
 {#snippet status(row: UsageExtensionRequest)}
-	<Pill tone={row.status === 'approved' ? 'success' : ['uncertain', 'stale'].includes(row.status) ? 'danger' : 'neutral'}
+	<Pill tone={row.status === 'approved' ? 'success' : ['uncertain', 'stale'].includes(row.status) ? 'danger' : row.status === 'instance_deleted' ? 'warning' : 'neutral'}
 		class="max-w-full whitespace-normal">{t(`request.${row.status}`)}</Pill>
 {/snippet}
 

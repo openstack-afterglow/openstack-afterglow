@@ -178,6 +178,25 @@ describe('usage extension policy and reviewer queue', () => {
 		expect(transport.post).toHaveBeenCalledTimes(1);
 	});
 
+	it('reloads the queue and labels the closed request when the instance was deleted (410)', async () => {
+		reads(policy(), [request({ can_review: true })]);
+		const { ApiError } = await import('$lib/api/client');
+		// The module mock's ApiError is a bare Error subclass, so set status explicitly.
+		const gone = Object.assign(new ApiError(410, 'Instance no longer exists'), { status: 410 });
+		transport.post.mockImplementation(async () => {
+			reads(policy(), [request({ status: 'instance_deleted', revision: 'request-revision-b' })]);
+			throw gone;
+		});
+		render(UsageExtensionReview); await ready();
+		const before = transport.get.mock.calls.length;
+		await fireEvent.click(screen.getByRole('button', { name: t('approve') }));
+		await screen.findByText(t('requestInstanceDeleted'));
+		await screen.findByText(t('request.instance_deleted'));
+		expect(transport.get.mock.calls.length).toBeGreaterThan(before);
+		expect(screen.queryByRole('button', { name: t('approve') })).toBeNull();
+		expect(transport.post).toHaveBeenCalledTimes(1);
+	});
+
 	it('discards old request results after same-tick logical-login ABA', async () => {
 		const old = Promise.withResolvers<UsageExtensionPage>();
 		transport.get.mockImplementation((url: string) => url.startsWith(policyPath) ? Promise.resolve(policy()) : old.promise);

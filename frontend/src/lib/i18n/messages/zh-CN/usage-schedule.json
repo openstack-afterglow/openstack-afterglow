@@ -103,6 +103,7 @@
 	"request.stale": "申请已过期 — 请重新申请",
 	"request.uncertain": "结果不确定 — 需管理员核对",
 	"request.deferred": "延期已预约 — 恢复时应用",
+	"request.instance_deleted": "实例已删除 — 请求已关闭",
 	"loadMore": "加载更多申请",
 	"actionShelve": "归档",
 	"actionDelete": "删除",
@@ -127,5 +128,6 @@
 	"admin.actions": "操作",
 	"admin.confirmApprove": "是否批准将 {instance} 的使用期限延至 {expires} 的请求？",
 	"admin.confirmReject": "是否拒绝将 {instance} 的使用期限延至 {expires} 的请求？",
-	"admin.conflict": "请求已更改或暂时无法审核。正在重新加载列表。"
+	"admin.conflict": "请求已更改或暂时无法审核。正在重新加载列表。",
+	"requestInstanceDeleted": "实例已不存在，请求已关闭。正在重新加载列表。"
 }

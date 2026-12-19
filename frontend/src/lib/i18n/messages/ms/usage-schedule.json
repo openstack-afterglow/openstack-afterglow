@@ -103,6 +103,7 @@
 	"request.stale": "Permintaan lapuk — hantar semula",
 	"request.uncertain": "Tidak pasti — perlu penyelarasan pentadbir",
 	"request.deferred": "Pelanjutan dijadualkan — digunakan semasa pemulihan",
+	"request.instance_deleted": "Instans dipadam — permintaan ditutup",
 	"loadMore": "Muatkan lebih banyak permintaan",
 	"actionShelve": "Arkib",
 	"actionDelete": "Padam",
@@ -127,5 +128,6 @@
 	"admin.actions": "Tindakan",
 	"admin.confirmApprove": "Luluskan permintaan untuk melanjutkan penggunaan {instance} hingga {expires}?",
 	"admin.confirmReject": "Tolak permintaan untuk melanjutkan penggunaan {instance} hingga {expires}?",
-	"admin.conflict": "Permintaan telah berubah atau tidak dapat disemak sekarang. Senarai sedang dimuat semula."
+	"admin.conflict": "Permintaan telah berubah atau tidak dapat disemak sekarang. Senarai sedang dimuat semula.",
+	"requestInstanceDeleted": "Instans tidak lagi wujud, jadi permintaan telah ditutup. Senarai sedang dimuat semula."
 }

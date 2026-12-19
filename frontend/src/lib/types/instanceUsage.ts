@@ -48,7 +48,7 @@ export interface UsageExtensionRequest {
 	policy_revision: string;
 	revision: string;
 	approval: 'domain' | 'system' | 'none';
-	status: 'pending' | 'deferred' | 'applying' | 'approved' | 'rejected' | 'stale' | 'uncertain';
+	status: 'pending' | 'deferred' | 'applying' | 'approved' | 'rejected' | 'stale' | 'uncertain' | 'instance_deleted';
 	reviewed_by: string | null;
 	reviewed_at: string | null;
 	can_review: boolean;

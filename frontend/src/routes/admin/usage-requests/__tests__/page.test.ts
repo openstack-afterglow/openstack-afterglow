@@ -118,6 +118,28 @@ describe('system usage approval queue', () => {
 		expect(mocks.success).not.toHaveBeenCalled();
 	});
 
+	it('reports a deleted instance as closed and refreshes instead of a generic error', async () => {
+		mocks.get.mockResolvedValueOnce(first).mockResolvedValueOnce(empty);
+		mocks.post.mockRejectedValueOnce(new ApiError(410, 'Instance no longer exists'));
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: t('approve') }));
+		await screen.findByText(t('admin.emptyPending'));
+		expect(mocks.warning).toHaveBeenCalledExactlyOnceWith(t('requestInstanceDeleted'));
+		expect(mocks.error).not.toHaveBeenCalled();
+		expect(mocks.get).toHaveBeenCalledTimes(2);
+		expect(mocks.post).toHaveBeenCalledTimes(1);
+	});
+
+	it('labels a request closed by instance deletion without review actions', async () => {
+		const closed = { ...request, status: 'instance_deleted' as const, can_review: false };
+		mocks.get.mockResolvedValueOnce(first).mockResolvedValueOnce({ items: [closed], next_cursor: null });
+		render(Page);
+		await screen.findByRole('button', { name: t('approve') });
+		await fireEvent.click(screen.getByRole('button', { name: t('admin.all') }));
+		await screen.findByText(t('request.instance_deleted'));
+		expect(screen.queryByRole('button', { name: t('approve') })).toBeNull();
+	});
+
 	it('clears rows and does not submit a confirmation after administrator authority changes', async () => {
 		const confirmation = Promise.withResolvers<boolean>();
 		mocks.confirm.mockReturnValueOnce(confirmation.promise);
