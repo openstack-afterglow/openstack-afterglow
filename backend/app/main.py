@@ -119,6 +119,7 @@ from app.api.identity.admin_mail_settings import router as admin_mail_settings_r
 from app.api.identity.admin_notion import router as admin_notion_router
 from app.api.identity.admin_orphans import router as admin_orphans_router
 from app.api.identity.admin_password_reset import router as admin_password_reset_router
+from app.api.identity.admin_physical_paths import router as admin_physical_paths_router
 from app.api.identity.admin_resource_details import router as admin_resource_details_router
 from app.api.identity.admin_resource_policies import router as admin_resource_policies_router
 from app.api.identity.admin_secrets import router as admin_secrets_router
@@ -837,6 +838,7 @@ app.include_router(admin_credentials_router, prefix="/api/v1/admin", tags=["admi
 app.include_router(enrollment_policy_router, prefix="/api/v1/admin", tags=["admin-enrollment"])
 app.include_router(admin_host_health_router, prefix="/api/v1/admin", tags=["admin-host-health"])
 app.include_router(admin_infrastructure_topology_router, prefix="/api/v1/admin", tags=["admin-infrastructure-topology"])
+app.include_router(admin_physical_paths_router, prefix="/api/v1/admin", tags=["admin-physical-paths"])
 app.include_router(host_observations_router, prefix="/api/v1/monitoring", tags=["host-observations"])
 app.include_router(admin_traffic_router, prefix="/api/v1/admin/monitoring/traffic", tags=["admin-traffic"])
 app.include_router(traffic_ingest_router, prefix="/api/v1/monitoring/traffic", tags=["traffic"])

@@ -694,3 +694,15 @@ async def test_revision_change_prevents_queued_targets_from_starting_native_requ
         assert exc.value.subgroup(fabric.LeaseLost) is not None
         assert calls == ["sw-1"]
         assert await redis.get(keys[2]) is None
+
+
+def test_port_speed_and_alias_are_read_from_the_existing_ifx_walk():
+    data = values()
+    data[fabric.IFX + (15, 7)] = 10000
+    data[fabric.IFX + (18, 7)] = b"cmp-1 eth0"
+    port = fabric.parse_sample(data, FabricSettings(), 1000).ports[0]
+    assert (port.speed_mbps, port.alias) == (10000, "cmp-1 eth0")
+    data[fabric.IFX + (18, 7)] = b"\x00bad"
+    del data[fabric.IFX + (15, 7)]
+    port = fabric.parse_sample(data, FabricSettings(), 1000).ports[0]
+    assert (port.speed_mbps, port.alias) == (None, None)

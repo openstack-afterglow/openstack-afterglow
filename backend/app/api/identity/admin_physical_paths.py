@@ -1,0 +1,140 @@
+"""Admin-only physical path views and operator-declared cables.
+
+Tenants never reach these routes: switch names, ports, hosts and cabling are physical
+infrastructure detail. Project pages keep their existing virtual-NIC views.
+"""
+
+import re
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.api.deps import get_admin_os_conn, require_admin
+from app.models.infrastructure_topology import HostId, InterfaceName
+from app.services import activity
+from app.services import physical_path as service
+
+router = APIRouter(dependencies=[Depends(require_admin)])
+ResourceId = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")]
+SwitchId = Annotated[str, Path(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9_.:@/ -]+$")]
+LinkId = Annotated[str, Path(min_length=36, max_length=36, pattern=r"^[0-9a-f-]{36}$")]
+VLANS = re.compile(r"^\s*\d{1,4}(\s*-\s*\d{1,4})?(\s*,\s*\d{1,4}(\s*-\s*\d{1,4})?)*\s*$")
+
+
+class DeclaredLinkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, hide_input_in_errors=True)
+
+    host_id: HostId
+    host_interface: InterfaceName
+    switch_id: str | None = Field(default=None, max_length=128, pattern=r"^switch:[a-z0-9][a-z0-9_.-]*$")
+    switch_name: str | None = Field(default=None, min_length=1, max_length=128)
+    switch_port: str = Field(min_length=1, max_length=128)
+    physical_network: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+    vlans: str | None = Field(default=None, max_length=255)
+    note: str | None = Field(default=None, max_length=255)
+
+    @field_validator("switch_name", "switch_port", "note")
+    @classmethod
+    def printable(cls, value):
+        if value is not None and any(ord(char) < 32 for char in value):
+            raise ValueError("Printable text only")
+        return value or None
+
+    @field_validator("vlans")
+    @classmethod
+    def vlan_list(cls, value):
+        if not value:
+            return None
+        if not VLANS.match(value):
+            raise ValueError("VLANs must be a list like 100,200-210")
+        numbers = [int(item) for item in re.findall(r"\d+", value)]
+        if any(not 1 <= number <= 4094 for number in numbers):
+            raise ValueError("VLAN ids must be 1-4094")
+        return re.sub(r"\s+", "", value)
+
+    @model_validator(mode="after")
+    def one_switch_identity(self):
+        if bool(self.switch_id) == bool(self.switch_name):
+            raise ValueError("Declare either a polled switch_id or a free switch_name")
+        return self
+
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+async def _audit(token_info: dict, action: str, link_id: str, **extra) -> None:
+    await activity.record(
+        project_id="",
+        user_id=token_info.get("user_id", ""),
+        username=token_info.get("username", ""),
+        resource_type="infrastructure_link",
+        action=action,
+        status="success",
+        resource_id=link_id,
+        service="afterglow",
+        extra=extra,
+    )
+
+
+@router.get("/physical-paths/instances/{server_id}")
+async def instance_path(response: Response, server_id: ResourceId, conn=Depends(get_admin_os_conn)):
+    _no_store(response)
+    return await service.instance_path(conn, server_id)
+
+
+@router.get("/physical-paths/networks/{network_id}")
+async def network_path(response: Response, network_id: ResourceId, conn=Depends(get_admin_os_conn)):
+    _no_store(response)
+    return await service.network_path(conn, network_id)
+
+
+@router.get("/physical-paths/routers/{router_id}")
+async def router_path(response: Response, router_id: ResourceId, conn=Depends(get_admin_os_conn)):
+    _no_store(response)
+    return await service.router_path(conn, router_id)
+
+
+@router.get("/physical-paths/switches")
+async def list_switches(response: Response, conn=Depends(get_admin_os_conn)):
+    _no_store(response)
+    return await service.switches(conn)
+
+
+@router.get("/physical-paths/switches/{switch_id:path}")
+async def switch_detail(response: Response, switch_id: SwitchId, conn=Depends(get_admin_os_conn)):
+    _no_store(response)
+    return await service.switch_detail(conn, switch_id)
+
+
+@router.get("/physical-paths/declared-links")
+async def list_declared_links(response: Response):
+    _no_store(response)
+    rows, error = await service.declared_links()
+    return {"items": rows, "error": error}
+
+
+@router.post("/physical-paths/declared-links", status_code=201)
+async def create_declared_link(body: DeclaredLinkBody, token_info: dict = Depends(require_admin)):
+    row = await service.create_declared_link(body, token_info.get("user_id", ""))
+    await _audit(token_info, "infrastructure_link.declare", row["id"], after=row)
+    return row
+
+
+@router.put("/physical-paths/declared-links/{link_id}")
+async def update_declared_link(
+    body: DeclaredLinkBody,
+    link_id: LinkId,
+    token_info: dict = Depends(require_admin),
+):
+    before, after = await service.update_declared_link(link_id, body, token_info.get("user_id", ""))
+    await _audit(token_info, "infrastructure_link.update", link_id, before=before, after=after)
+    return after
+
+
+@router.delete("/physical-paths/declared-links/{link_id}", status_code=204)
+async def delete_declared_link(link_id: LinkId, token_info: dict = Depends(require_admin)):
+    before = await service.delete_declared_link(link_id)
+    await _audit(token_info, "infrastructure_link.delete", link_id, before=before)
+    return Response(status_code=204)

@@ -1,0 +1,9 @@
+- [x] 기존 근거 감사: observer interfaces/LLDP, SNMP fabric devices/ports/links, Neutron port binding·agent bridge_mappings.
+- [x] Observer 선택 필드 `mtu`·`master`·sysfs `speed_mbps`, SNMP `ifHighSpeed`·`ifAlias` 수집(구버전 null 허용).
+- [x] 운영자 선언 케이블 저장소(migration 120, NIC당 1행)와 CRUD API, activity log before/after.
+- [x] `GET /api/v1/admin/physical-paths/{instances,networks,routers}/{id}`, `switches`, `switches/{id}`; LLDP·선언 일치/충돌, uplink 근거 강도.
+- [x] pytest: 근거 순위, 미관측 호스트, 선언 일치/충돌, carriage, 라우터, 스위치 상세, 테넌트 403(상위 호출 0회), 호출 수 고정.
+- [x] PR1 문서: `docs/api/admin.md`, `ARCHITECTURE.md`, CHANGELOG ko/en, 버전 1.56.0.
+- [ ] PR2 frontend 컴포넌트·fixture 테스트, 인스턴스/네트워크/라우터 상세, 스위치 상세 페이지, 인프라 토폴로지 포트 표시.
+- [ ] i18n 9개 로케일, experience catalog, 데스크톱·390px 스크린샷.
+- [ ] 완료 후 archive.

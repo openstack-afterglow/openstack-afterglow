@@ -1443,6 +1443,8 @@ Frontend의 `radialGraph.ts`·`RadialWorkspace.svelte`·`TopologyInspector.svelt
 
 Radial viewport는 rate polling에 재배치/자동 fit하지 않고 resize·명시적 Fit에서 맞춘다. Switch/port 군집 전체가 controller core와 host sector를 침범하지 않도록 port 수에 따라 고정 배치 반경을 정하며 counter 값은 위치에 영향을 주지 않는다. Overview glyph는 camera scale을 따라 축소하고 detail zoom 및 같은 identity의 native navigator는44px 선택을 유지한다. Pointer/touch pan·pinch와 keyboard pan/zoom/Fit, native node/edge evidence 목록이 같은 selection을 공유한다. Desktop은 옆 inspector, tablet은 아래 inspector, mobile은 닫아도 selection을 보존하는 modal `SlidePanel`을 사용한다. 숨김·권한 변경·응답 세대 경계는 controller가 fence하고 retained snapshot을 현재 측정으로 표시하지 않는다. 정확한 공개 필드·상태·오류 및 조작은 `docs/api/admin.md`와 `DESIGN.md`를 따른다.
 
+**물리 경로 (Afterglow 1.56.0, source/local).** `admin_physical_paths.py`(`require_admin`, no-store)와 `services/physical_path.py`는 인스턴스·네트워크·라우터·스위치 기준의 정규화된 물리 경로(vNIC → OVS/bridge·bond → host 물리 NIC → 케이블 → switch port → switch 간 LLDP uplink)를 투영한다. 입력은 이미 소유한 근거뿐이다: Neutron ports/networks(요청당 ports 1회·networks id-batch 1회), L2 agent `bridge_mappings`/tunnel IP(60초 cache), 저장된 observer+SNMP fabric snapshot(5초 coalesced cache, GET은 poll을 시작하지 않음), 운영자 선언 `infrastructure_declared_links`(migration 120, NIC당 1행). 케이블은 LLDP join 또는 선언이 있을 때만 만들며, 일치하면 LLDP 케이블 하나에 선언 provenance를 붙이고 불일치는 양쪽 `conflict`로 남긴다. 나머지 NIC는 상대 미확인이며 uplink 운반은 `declared/bridge_member/tunnel_address/bridge_mac/ovs_member/unverified`의 근거 강도로만 표시한다. Observer는 선택 필드 `mtu`·`master`·sysfs `speed_mbps`를, SNMP 수집기는 `ifHighSpeed`·`ifAlias`를 추가로 보고하며(구버전은 null) VLAN membership은 polling하지 않는다. 프로젝트 사용자는 이 API에 접근할 수 없고(403, 상위 호출 0회) 기존 vNIC 화면만 본다. 선언 변경은 activity log에 before/after로 기록한다. 정확한 필드는 `docs/api/admin.md`를 따른다.
+
 `traffic_analytics`는 backend middleware와 별도 writer 인증을 가진 SvelteKit reporter를 source별로 분리 집계한다. V2 event의 `schema_version:2`, `peer_ip`, `peer_verified`, `forwarded_for`는 원래 socket peer provenance를 전달하는 wire 경계이며 원본 client 주소를 신뢰하는 alias가 아니다. Backend의 rewrite 전 private ASGI extension과 frontend의 `TRAFFIC_ANALYTICS_PEER_IS_SOCKET`/`ADDRESS_HEADER` 경계가 각각 필요하고, analytics 전용 `backend_trusted_proxy_cidrs`·`frontend_trusted_proxy_cidrs`로 전체 bounded XFF를 검증한 뒤 오른쪽부터 trusted hop만 제거한다. 인증·rate-limit·Uvicorn proxy trust는 이 설정으로 바꾸지 않는다. 검증된 주소가 `cluster_cidrs`에 있을 때만 internal, 그 밖의 global 주소만 external, 나머지는 unknown이다. 외부 ingress 경유 여부·사설 주소·route category는 내부 판정의 대체 근거가 아니다.
 
 국가는 전체 IPv4/IPv6 DB-IP Country MMDB(`geoip_mmdb`)를 메모리 맵으로 오프라인 조회하며 runtime 외부 lookup/download·CSV fallback은 없다. Redis Lua는 source별 v2 UTC hourly counters·origin별 dimension/HLL·단기 UUID dedupe·TTL을 갱신하고 주소·XFF는 메모리의 국가/origin/HMAC 계산 뒤 저장하지 않는다. Snapshot은 `origin` filter, `origins`, route별 origin 수와 geo/origin unknown reasons·provider/version/attribution·classification coverage를 반환한다. 구 writer의 version 없는 `client_ip` event는 명시적 legacy ingress로만 수용해 주소를 무시하며, 기존 v1 bucket과 함께 `legacy_unclassified`로 남긴다. Backend-first wire 전환이 필요하고 과거 raw IP가 없으므로 MMDB/CIDR 변경으로 과거를 재분류하지 않는다. 현재 DB metadata도 과거 bucket의 dataset 증명이 아니다. Backend/frontend를 합쳐 요청·고유 방문자라고 주장하지 않는다. HTTP body bytes의 미측정은 null이고 로컬 Natural Earth 세계지도의 국가→서비스 위치 연결선은 논리적 access flow이지 인터넷 router 경로·물리 링크·host flow가 아니다.
@@ -2551,9 +2553,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "876beb4f42d2040bb792dd77a73ac565e30ac08d61eb6e0983a0ba7b3f59543d",
-  "reviewed_at": "2026-12-19T20:13:17Z",
-  "summary": "Reviewed foreground IAM admission, settled reconciliation and domain-detail tabs including legacy bookmarks on dev #133 (usage extension cleanup); 1.55.19."
+  "source_sha256": "c5f80e97cec02035c7513dce9f6da3a25461f371675144fc24c6667b2db1685d",
+  "reviewed_at": "2026-12-19T21:57:44Z",
+  "summary": "Reviewed admin physical-path API (instances/networks/routers/switches), operator-declared cable store migration 120, OVS bridge-MAC uplink evidence, observer mtu/master/speed and SNMP ifHighSpeed/ifAlias on dev 1.55.19 (#131); admin-only, fixed Neutron call counts; 1.56.0."
 }
 ```
 <!-- architecture-review:end -->
