@@ -47,7 +47,7 @@
 	{#if ctrl.loading}
 		<LoadingState variant="surface" />
 	{:else}
-			<Alert tone="info" class="mb-4">{tp('legacyHelp')}<div class="mt-2"><Button variant="link" href={selectedDomain ? `/admin/domains/${encodeURIComponent(selectedDomain)}` : '/admin/domains'}>{tp('managePools')}</Button></div></Alert>
+			<Alert tone="info" class="mb-4">{tp('legacyHelp')}<div class="mt-2"><Button variant="link" href={selectedDomain ? `/admin/domains/${encodeURIComponent(selectedDomain)}?tab=compute` : '/admin/domains'}>{tp('managePools')}</Button></div></Alert>
 
 			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6 max-w-3xl">
 				<Field for="quota-domain-scope" label={td('scope.domain')}>

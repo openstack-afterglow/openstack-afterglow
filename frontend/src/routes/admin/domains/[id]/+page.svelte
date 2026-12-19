@@ -13,9 +13,12 @@
 
   const id = $props.id();
   const sections = ['overview', 'managers', 'observation', 'compute', 'vpn', 'budget'] as const;
+  const observationAnchors = ['#domain-observation-summary', '#domain-resource-observations', '#domain-request-observations'];
+  const requested = $derived(page.url.searchParams.get('tab') ?? (observationAnchors.includes(page.url.hash) ? 'observation' : 'overview'));
   function select(value: string) {
     const url = new URL(page.url);
     url.searchParams.set('tab', value);
+    url.hash = '';
     void goto(url, { keepFocus: true, noScroll: true });
   }
 </script>
@@ -24,7 +27,7 @@
   {#snippet children(domainId, domainName, domain)}
     {@const items = sections.filter(key => key !== 'managers' || (domain.kind !== 'account' && domain.kind !== 'personal'))
       .map(value => ({ value, label: t(`tabs.${value}`), panelId: `${id}-panel-${value}` }))}
-    {@const active = items.find(item => item.value === page.url.searchParams.get('tab'))?.value ?? 'overview'}
+    {@const active = items.find(item => item.value === requested)?.value ?? 'overview'}
     <PageShell>
       <h1 class="mb-3 break-words text-xl font-semibold text-ink-0">{domainName}</h1>
       <Tabs {id} {items} value={active} onchange={select} ariaLabel={t('scope.domain')} />

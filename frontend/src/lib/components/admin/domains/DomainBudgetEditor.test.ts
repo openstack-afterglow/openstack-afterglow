@@ -34,6 +34,14 @@ it('opens overview without panel requests and preserves domain context on tab na
 	await fireEvent.click(tab);
 	expect(goto).toHaveBeenCalledWith(new URL(`${page.url}&tab=compute`), { keepFocus: true, noScroll: true });
 });
+it('opens the observation panel for legacy section bookmarks without fetching other panels', async () => {
+	openRoute('#domain-resource-observations');
+	const tab = await screen.findByRole('tab', { name: td('tabs.observation'), selected: true });
+	expect(screen.getByRole('tabpanel').id).toBe(tab.getAttribute('aria-controls'));
+	expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(['/api/v1/admin/domains', '/api/v1/admin/domains/domain-a/monitoring?window=24h']);
+	await fireEvent.click(screen.getByRole('tab', { name: td('tabs.compute') }));
+	expect(goto).toHaveBeenCalledWith(new URL('http://localhost/admin/domains/domain-a?domain_id=domain-a&tab=compute'), { keepFocus: true, noScroll: true });
+});
 it('opens a budget deep link and saves native CPU/RAM ceilings without loading pool policy', async () => {
 	openRoute('&tab=budget');
 	const cores = await screen.findByLabelText(t('field.cores')) as HTMLInputElement;

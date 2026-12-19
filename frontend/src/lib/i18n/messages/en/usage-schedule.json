@@ -103,6 +103,7 @@
 	"request.stale": "Stale — submit a fresh request",
 	"request.uncertain": "Uncertain — administrator reconciliation required",
 	"request.deferred": "Extension scheduled — applied on restore",
+	"request.instance_deleted": "Instance deleted — request closed",
 	"loadMore": "Load more requests",
 	"actionShelve": "Archive",
 	"actionDelete": "Delete",
@@ -127,5 +128,6 @@
 	"admin.actions": "Actions",
 	"admin.confirmApprove": "Approve the request to extend usage for {instance} until {expires}?",
 	"admin.confirmReject": "Reject the request to extend usage for {instance} until {expires}?",
-	"admin.conflict": "The request changed or cannot be reviewed right now. Reloading the list."
+	"admin.conflict": "The request changed or cannot be reviewed right now. Reloading the list.",
+	"requestInstanceDeleted": "The instance no longer exists, so the request was closed. Reloading the list."
 }

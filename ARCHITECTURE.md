@@ -2551,9 +2551,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "31f1e0acbda254cdc14526be65833564c4f0b45d2545dbed0f855abe72b82027",
-  "reviewed_at": "2026-12-19T19:41:21Z",
-  "summary": "Integrated dev PR 130; verified FIFO admission and owner safeguards, settled reconcile handoff, measured parallel-read bounds and six scoped domain tabs."
+  "source_sha256": "876beb4f42d2040bb792dd77a73ac565e30ac08d61eb6e0983a0ba7b3f59543d",
+  "reviewed_at": "2026-12-19T20:13:17Z",
+  "summary": "Reviewed foreground IAM admission, settled reconciliation and domain-detail tabs including legacy bookmarks on dev #133 (usage extension cleanup); 1.55.19."
 }
 ```
 <!-- architecture-review:end -->

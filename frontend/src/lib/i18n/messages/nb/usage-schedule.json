@@ -103,6 +103,7 @@
 	"request.stale": "Foreldet — send en ny forespørsel",
 	"request.uncertain": "Usikkert — administrator må avklare",
 	"request.deferred": "Forlengelse planlagt – brukes ved gjenoppretting",
+	"request.instance_deleted": "Instansen er slettet – forespørselen er lukket",
 	"loadMore": "Last inn flere forespørsler",
 	"actionShelve": "Arkiver",
 	"actionDelete": "Slett",
@@ -127,5 +128,6 @@
 	"admin.actions": "Handlinger",
 	"admin.confirmApprove": "Godkjenne forespørselen om å forlenge bruken av {instance} til {expires}?",
 	"admin.confirmReject": "Avslå forespørselen om å forlenge bruken av {instance} til {expires}?",
-	"admin.conflict": "Forespørselen er endret eller kan ikke behandles nå. Laster inn listen på nytt."
+	"admin.conflict": "Forespørselen er endret eller kan ikke behandles nå. Laster inn listen på nytt.",
+	"requestInstanceDeleted": "Instansen finnes ikke lenger, så forespørselen ble lukket. Laster inn listen på nytt."
 }

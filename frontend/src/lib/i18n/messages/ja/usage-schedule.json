@@ -103,6 +103,7 @@
 	"request.stale": "古い申請 — 再申請してください",
 	"request.uncertain": "結果不明 — 管理者による確認が必要",
 	"request.deferred": "延長予約 — 復元時に適用",
+	"request.instance_deleted": "インスタンス削除済み — 申請終了",
 	"loadMore": "申請をさらに読み込む",
 	"actionShelve": "アーカイブ",
 	"actionDelete": "削除",
@@ -127,5 +128,6 @@
 	"admin.actions": "操作",
 	"admin.confirmApprove": "{instance}の利用期間を{expires}まで延長する申請を承認しますか？",
 	"admin.confirmReject": "{instance}の利用期間を{expires}まで延長する申請を却下しますか？",
-	"admin.conflict": "申請が変更されたか、現在は審査できません。一覧を再読み込みします。"
+	"admin.conflict": "申請が変更されたか、現在は審査できません。一覧を再読み込みします。",
+	"requestInstanceDeleted": "インスタンスが既に削除されているため、申請を終了しました。一覧を再読み込みします。"
 }
