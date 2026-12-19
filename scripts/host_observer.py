@@ -354,6 +354,8 @@ def parse_interfaces(value, *, addresses=False):
             "name": name, "mac": text(row.get("address"), 64, optional=True),
             "operstate": text(row.get("operstate", "unknown"), 24),
             "ifindex": integer(row.get("ifindex"), (1 << 31) - 1, optional=True),
+            "mtu": link_mtu(row.get("mtu")),
+            "master": link_master(row.get("master")),
             "addresses": [], "rx_bytes": None, "tx_bytes": None, "rx_packets": None, "tx_packets": None,
         }
         if item["ifindex"] == 0:
@@ -365,6 +367,27 @@ def parse_interfaces(value, *, addresses=False):
                 item["addresses"].append(f"{ip}/{prefix}")
         result[name] = item
     return result
+
+
+def link_mtu(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and 68 <= value <= 65535 else None
+
+
+def link_master(value):
+    """The enslaving bond/bridge/OVS datapath; malformed names are dropped, not fatal."""
+    try:
+        return interface_name(value) if isinstance(value, str) else None
+    except ObserverError:
+        return None
+
+
+def link_speed(name, sys_root=Path("/sys")):
+    """Negotiated sysfs speed in Mb/s; unknown (-1), absent or unreadable stays null."""
+    try:
+        speed = int((sys_root / "class/net" / name / "speed").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return speed if 1 <= speed <= 10_000_000 else None
 
 
 def parse_neighbors(value):
@@ -604,6 +627,7 @@ def capture_report(proc_root=Path("/proc"), sys_root=Path("/sys"), flow_snapshot
     for name, item in interfaces.items():
         item.update(counters.get(name, {}))
         item["physical"] = physical_interface(name, sys_root)
+        item["speed_mbps"] = link_speed(name, sys_root) if item["physical"] is True else None
     if link_state != "measured":
         address_state = "unsupported" if link_state == address_state == "unsupported" else "error"
     all_routes = (routes or []) + (routes6 or [])

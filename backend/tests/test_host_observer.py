@@ -285,6 +285,9 @@ def test_capture_actual_dual_stack_evidence_and_counter_positions(monkeypatch):
         "operstate": "UP",
         "ifindex": 2,
         "physical": None,
+        "mtu": LINK.get("mtu"),
+        "master": None,
+        "speed_mbps": None,
         "addresses": ["192.0.2.10/24", "2001:db8::10/64"],
         "rx_bytes": 12345,
         "rx_packets": 17,
@@ -1505,3 +1508,22 @@ def test_physical_interface_qualification_rejects_virtual_master_alias_and_unkno
     virtual.mkdir()
     assert cli.physical_interface("bond0", sys_root) is False
     assert cli.physical_interface("missing", sys_root) is None
+
+
+def test_link_facts_mtu_master_and_speed(tmp_path):
+    rows = cli.parse_interfaces(
+        [
+            {"ifname": "eth0", "ifindex": 2, "mtu": 9000, "master": "bond0", "operstate": "UP"},
+            {"ifname": "bond0", "ifindex": 3, "mtu": 70000, "master": "bad name!", "operstate": "UP"},
+        ]
+    )
+    assert (rows["eth0"]["mtu"], rows["eth0"]["master"]) == (9000, "bond0")
+    assert (rows["bond0"]["mtu"], rows["bond0"]["master"]) == (None, None)
+    net = tmp_path / "class/net"
+    (net / "eth0").mkdir(parents=True)
+    (net / "eth0/speed").write_text("25000\n")
+    (net / "eth1").mkdir()
+    (net / "eth1/speed").write_text("-1\n")
+    assert cli.link_speed("eth0", tmp_path) == 25000
+    assert cli.link_speed("eth1", tmp_path) is None
+    assert cli.link_speed("missing", tmp_path) is None

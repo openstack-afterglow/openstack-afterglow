@@ -222,6 +222,8 @@ def parse_sample(values, config, captured_at):
                 mac=mac.hex(":") if isinstance(mac, bytes) and len(mac) == 6 else None,
                 physical=physical,
                 operstate={1: "up", 2: "down"}.get(values.get(IF + (8, index)), "unknown"),
+                speed_mbps=_uint(values.get(IFX + (15, index)), 2**32 - 1),
+                alias=(_text(values.get(IFX + (18, index))) or None),
                 discontinuity=_uint(values.get(IFX + (19, index)), 2**32 - 1),
                 **counts,
             )
@@ -744,6 +746,8 @@ def project(settings, records, clock, host_observations=None, error=None):
                         ifindex=port.ifindex,
                         name=port.name,
                         physical=port.physical,
+                        speed_mbps=port.speed_mbps,
+                        alias=port.alias,
                         captured_at=sample.captured_at,
                         state=state,
                         operstate=port.operstate,

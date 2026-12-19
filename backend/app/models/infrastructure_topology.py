@@ -125,6 +125,11 @@ class Interface(StrictModel):
     tx_packets: Counter | None = None
     ifindex: int | None = Field(default=None, ge=1)
     physical: bool | None = Field(default=None, strict=True)
+    # Optional kernel facts (older observers omit them): link MTU, the enslaving
+    # bond/bridge/OVS datapath name, and the negotiated sysfs speed of a physical NIC.
+    mtu: int | None = Field(default=None, strict=True, ge=68, le=65535)
+    master: InterfaceName | None = None
+    speed_mbps: int | None = Field(default=None, strict=True, ge=1, le=10_000_000)
 
     @field_validator("addresses")
     @classmethod

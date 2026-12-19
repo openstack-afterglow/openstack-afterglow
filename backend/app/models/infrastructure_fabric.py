@@ -108,6 +108,9 @@ class SwitchPort(StrictModel):
     ifindex: int = Field(ge=1, le=2**31 - 1)
     name: str
     physical: bool | None = Field(default=None, strict=True)
+    # IF-MIB ifHighSpeed (Mb/s) and operator ifAlias; null when the agent does not report them.
+    speed_mbps: int | None = Field(default=None, ge=0, le=2**32 - 1)
+    alias: str | None = Field(default=None, max_length=128)
     captured_at: Timestamp | None
     state: State
     operstate: Literal["up", "down", "unknown"]
@@ -162,6 +165,8 @@ class PortSample(StrictModel):
     mac: str | None = Field(default=None, max_length=128)
     physical: bool | None = Field(default=None, strict=True)
     operstate: Literal["up", "down", "unknown"] = "unknown"
+    speed_mbps: int | None = Field(default=None, strict=True, ge=0, le=2**32 - 1)
+    alias: str | None = Field(default=None, max_length=128)
     discontinuity: int | None = Field(default=None, strict=True, ge=0, le=2**32 - 1)
     rx_bytes: CounterString | None = None
     tx_bytes: CounterString | None = None
