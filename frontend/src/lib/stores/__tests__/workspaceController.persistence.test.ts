@@ -5,7 +5,6 @@ import type * as ClientModule from '$lib/api/client';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), baseUrl: 'http://localhost:8000', withExperience() { return this; } }));
 vi.mock('$app/environment', () => ({ browser: true }));
 vi.mock('$lib/api/client', async importOriginal => ({ ...(await importOriginal<typeof ClientModule>()), api: mocks, getBaseUrl: () => mocks.baseUrl }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: vi.fn().mockResolvedValue(undefined) } }));
 const key = 'afterglow_workspace_display_v1';
 const home = { id: 'home', name: 'Home' };
 const inventory = { domain: home, projects: [{ id: 'project', name: 'Project' }], default_project_id: 'project', is_domain_manager: true, can_create_project: true };

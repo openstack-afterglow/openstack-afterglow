@@ -16,7 +16,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.api.deps import CacheMode, cache_mode, get_admin_os_conn, require_admin
 from app.config import get_settings
 from app.services.cache import cached_call, ttl_normal
-from app.services.service_proxy import join_version_aware_url
 
 _logger = logging.getLogger(__name__)
 
@@ -30,7 +29,6 @@ VALID_CATEGORIES = {
     "network",
     "shared_file_system",
     "orchestration",
-    "container",
     "container_infra",
     "endpoints",
     "storage_pools",
@@ -184,33 +182,6 @@ def _fetch_orchestration(conn, settings) -> list[dict]:
     return result
 
 
-def _fetch_container(conn, settings) -> list[dict]:
-    result = []
-    if not settings.service_zun_enabled:
-        return result
-    try:
-        zun_ep = _get_ep(conn, "container")
-        if zun_ep:
-            url = join_version_aware_url(zun_ep, "/v1/services")
-            resp = conn.session.get(url, timeout=_SERVICE_TIMEOUT)
-            for svc in resp.json().get("services", []):
-                result.append(
-                    {
-                        "id": svc.get("id", ""),
-                        "binary": svc.get("binary", ""),
-                        "host": svc.get("host", ""),
-                        "status": "disabled" if svc.get("disabled", False) else "enabled",
-                        "state": svc.get("state", ""),
-                        "zone": svc.get("availability_zone", ""),
-                        "updated_at": svc.get("updated_at") or None,
-                        "disabled_reason": None,
-                    }
-                )
-    except Exception:
-        _logger.warning("Zun 서비스 조회 실패", exc_info=True)
-    return result
-
-
 def _fetch_container_infra(conn, settings) -> list[dict]:
     result = []
     if not settings.service_magnum_enabled:
@@ -302,7 +273,6 @@ def _make_fetch_map(conn, settings):
         "network": lambda: _fetch_network(conn),
         "shared_file_system": lambda: _fetch_shared_file_system(conn, settings),
         "orchestration": lambda: _fetch_orchestration(conn, settings),
-        "container": lambda: _fetch_container(conn, settings),
         "container_infra": lambda: _fetch_container_infra(conn, settings),
         "endpoints": lambda: _fetch_endpoints(conn),
         "storage_pools": lambda: _fetch_storage_pools(conn),
@@ -320,7 +290,7 @@ async def list_services(
     cm: CacheMode = Depends(cache_mode),
     category: str | None = Query(None),
 ):
-    """Nova, Cinder, Neutron, Manila, Heat, Zun, Magnum 서비스 상태 + API Endpoints + Storage Pools 조회.
+    """Nova, Cinder, Neutron, Manila, Heat, Magnum 서비스 상태 + API Endpoints + Storage Pools 조회.
 
     category 파라미터가 있으면 해당 카테고리만 조회하고 별도 캐시 키로 캐싱한다.
     category 없으면 전체를 병렬로 조회하여 반환한다.

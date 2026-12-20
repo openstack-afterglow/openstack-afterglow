@@ -72,7 +72,7 @@
 		share_snapshots: 'projectDelete.resources.share_snapshots', object_containers: 'projectDelete.resources.object_containers',
 		secrets: 'projectDelete.resources.secrets', secret_containers: 'projectDelete.resources.secret_containers',
 		database_instances: 'projectDelete.resources.database_instances', database_backups: 'projectDelete.resources.database_backups',
-		containers: 'projectDelete.resources.containers', clusters: 'projectDelete.resources.clusters', stacks: 'projectDelete.resources.stacks',
+		clusters: 'projectDelete.resources.clusters', stacks: 'projectDelete.resources.stacks',
 		share_networks: 'projectDelete.resources.share_networks', security_services: 'projectDelete.resources.security_services',
 		secret_orders: 'projectDelete.resources.secret_orders', database_configurations: 'projectDelete.resources.database_configurations',
 		cluster_templates: 'projectDelete.resources.cluster_templates',

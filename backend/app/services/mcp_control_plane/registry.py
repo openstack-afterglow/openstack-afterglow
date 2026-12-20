@@ -64,15 +64,6 @@ from app.services.mcp_control_plane.compute import (
     request_project_server_delete,
 )
 from app.services.mcp_control_plane.connection import McpConsumerConnectionError
-from app.services.mcp_control_plane.container import (
-    McpContainerError,
-    get_project_container,
-    list_project_containers,
-    preview_project_container_action,
-    preview_project_container_delete,
-    request_project_container_action,
-    request_project_container_delete,
-)
 from app.services.mcp_control_plane.dashboard import McpDashboardError, project_quotas
 from app.services.mcp_control_plane.database import (
     McpDatabaseError,
@@ -233,7 +224,6 @@ _TOOL_DOMAIN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("afterglow_load_balancer_", "load_balancer"),
     ("afterglow_dns_", "dns"),
     ("afterglow_database_", "database"),
-    ("afterglow_container_", "containers"),
     ("afterglow_file_storage_", "file_storage"),
     ("afterglow_k3s_", "k3s"),
     ("afterglow_object_storage_", "object_storage"),
@@ -254,7 +244,6 @@ _INVENTORY_SERVICE_FLAGS = {
     "storage": None,
     "network": None,
     "database": "service_trove_enabled",
-    "containers": "service_zun_enabled",
     "platform": None,
     "operations": None,
     "file_storage": "service_manila_enabled",
@@ -1433,157 +1422,6 @@ async def _database_instance_delete(
     except (McpConsumerConnectionError, McpDatabaseError) as exc:
         raise ValueError("MCP database instance deletion is unavailable") from exc
     return DatabaseInstanceDeleteOutput.model_validate(instance)
-
-
-class ContainerListArguments(McpDomainArguments):
-    limit: int = Field(default=50, ge=1, le=100)
-
-
-class ContainerGetArguments(McpDomainArguments):
-    container_id: UUID = Field(strict=False)
-
-
-class ContainerSummaryOutput(McpDomainOutput):
-    id: str
-    name: str
-    status: str
-    image: str | None
-    created_at: str | None
-
-
-class ContainerListOutput(McpDomainOutput):
-    containers: list[ContainerSummaryOutput]
-
-
-async def _container_list(context: ConsumerCloudContext, arguments: ContainerListArguments) -> ContainerListOutput:
-    try:
-        async with context.openstack_connection() as conn:
-            containers = await list_project_containers(conn, project_id=context.project_id, limit=arguments.limit)
-    except (McpConsumerConnectionError, McpContainerError) as exc:
-        raise ValueError("MCP container data is unavailable") from exc
-    return ContainerListOutput.model_validate({"containers": containers})
-
-
-async def _container_get(context: ConsumerCloudContext, arguments: ContainerGetArguments) -> ContainerSummaryOutput:
-    try:
-        async with context.openstack_connection() as conn:
-            container = await get_project_container(
-                conn,
-                project_id=context.project_id,
-                container_id=str(arguments.container_id),
-            )
-    except (McpConsumerConnectionError, McpContainerError) as exc:
-        raise ValueError("MCP container is unavailable") from exc
-    return ContainerSummaryOutput.model_validate(container)
-
-
-class ContainerActionArguments(McpDomainArguments):
-    container_id: UUID = Field(strict=False)
-    action: Literal["start", "stop"]
-
-
-class ContainerActionOutput(ContainerSummaryOutput):
-    requested_action: Literal["start", "stop"]
-
-
-async def _container_action_preview(
-    context: ConsumerCloudContext, arguments: ContainerActionArguments
-) -> McpMutationPreview:
-    try:
-        async with context.openstack_connection() as conn:
-            container = await preview_project_container_action(
-                conn,
-                project_id=context.project_id,
-                container_id=str(arguments.container_id),
-                action=arguments.action,
-            )
-    except (McpConsumerConnectionError, McpContainerError) as exc:
-        raise ValueError("MCP container action is unavailable") from exc
-    fingerprint = sha256(
-        json.dumps(
-            {"container_id": container["id"], "status": container["status"], "action": arguments.action},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
-    return McpMutationPreview(
-        resource_identity=f"zun-container:{container['id']}",
-        current_state=container["status"],
-        intended_transition=arguments.action,
-        dependent_resources=[],
-        destructive=True,
-        estimated_effect="asynchronous Zun lifecycle transition",
-        fingerprint=fingerprint,
-    )
-
-
-async def _container_action(
-    context: ConsumerCloudContext, arguments: ContainerActionArguments
-) -> ContainerActionOutput:
-    try:
-        async with context.openstack_connection() as conn:
-            container = await request_project_container_action(
-                conn,
-                project_id=context.project_id,
-                container_id=str(arguments.container_id),
-                action=arguments.action,
-            )
-    except (McpConsumerConnectionError, McpContainerError) as exc:
-        raise ValueError("MCP container action is unavailable") from exc
-    return ContainerActionOutput.model_validate(container)
-
-
-class ContainerDeleteArguments(McpDomainArguments):
-    container_id: UUID = Field(strict=False)
-
-
-class ContainerDeleteOutput(ContainerSummaryOutput):
-    requested_action: Literal["delete"]
-
-
-async def _container_delete_preview(
-    context: ConsumerCloudContext, arguments: ContainerDeleteArguments
-) -> McpMutationPreview:
-    try:
-        async with context.openstack_connection() as conn:
-            container = await preview_project_container_delete(
-                conn,
-                project_id=context.project_id,
-                container_id=str(arguments.container_id),
-            )
-    except (McpConsumerConnectionError, McpContainerError) as exc:
-        raise ValueError("MCP container deletion is unavailable") from exc
-    fingerprint = sha256(
-        json.dumps(
-            {"container_id": container["id"], "status": container["status"], "action": "delete"},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
-    return McpMutationPreview(
-        resource_identity=f"zun-container:{container['id']}",
-        current_state=container["status"],
-        intended_transition="delete",
-        dependent_resources=[],
-        destructive=True,
-        estimated_effect="delete stopped Zun container",
-        fingerprint=fingerprint,
-    )
-
-
-async def _container_delete(
-    context: ConsumerCloudContext, arguments: ContainerDeleteArguments
-) -> ContainerDeleteOutput:
-    try:
-        async with context.openstack_connection() as conn:
-            container = await request_project_container_delete(
-                conn,
-                project_id=context.project_id,
-                container_id=str(arguments.container_id),
-            )
-    except (McpConsumerConnectionError, McpContainerError) as exc:
-        raise ValueError("MCP container deletion is unavailable") from exc
-    return ContainerDeleteOutput.model_validate(container)
 
 
 class NetworkListArguments(McpDomainArguments):
@@ -3569,58 +3407,6 @@ _ENTRIES: tuple[RegistryEntry, ...] = (
         preview_builder=_database_instance_delete_preview,
     ),
     RegistryEntry(
-        name="afterglow_container_list",
-        description="List bounded safe metadata for Zun containers owned by the current project.",
-        arguments=ContainerListArguments,
-        output=ContainerListOutput,
-        minimum_scope="mcp:read",
-        effect="read",
-        service_flag="service_zun_enabled",
-        timeout_seconds=15,
-        result_max_bytes=128 * 1024,
-        handler=_container_list,
-    ),
-    RegistryEntry(
-        name="afterglow_container_get",
-        description="Return safe metadata for one Zun container owned by the current project.",
-        arguments=ContainerGetArguments,
-        output=ContainerSummaryOutput,
-        minimum_scope="mcp:read",
-        effect="read",
-        service_flag="service_zun_enabled",
-        timeout_seconds=15,
-        result_max_bytes=16 * 1024,
-        handler=_container_get,
-    ),
-    RegistryEntry(
-        name="afterglow_container_action",
-        description="Request one bounded start or stop action for a current-project Zun container.",
-        arguments=ContainerActionArguments,
-        output=ContainerActionOutput,
-        minimum_scope="mcp:write",
-        effect="external_mutation",
-        destructive=True,
-        service_flag="service_zun_enabled",
-        timeout_seconds=30,
-        result_max_bytes=64 * 1024,
-        handler=_container_action,
-        preview_builder=_container_action_preview,
-    ),
-    RegistryEntry(
-        name="afterglow_container_delete",
-        description="Delete one stopped current-project Zun container without force or implicit stop.",
-        arguments=ContainerDeleteArguments,
-        output=ContainerDeleteOutput,
-        minimum_scope="mcp:write",
-        effect="external_mutation",
-        destructive=True,
-        service_flag="service_zun_enabled",
-        timeout_seconds=30,
-        result_max_bytes=64 * 1024,
-        handler=_container_delete,
-        preview_builder=_container_delete_preview,
-    ),
-    RegistryEntry(
         name="afterglow_network_list",
         description="List bounded current-project and explicitly shared Neutron network metadata.",
         arguments=NetworkListArguments,
@@ -3895,7 +3681,6 @@ def enabled_service_fingerprint() -> str:
             key: getattr(settings, key)
             for key in (
                 "service_trove_enabled",
-                "service_zun_enabled",
                 "service_manila_enabled",
                 "service_k3s_enabled",
                 "service_swift_enabled",

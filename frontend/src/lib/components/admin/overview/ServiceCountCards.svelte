@@ -4,7 +4,6 @@
 	import type { Overview } from '$lib/types/adminOverview';
 	let { overview }: { overview: Overview } = $props();
 	const services = $derived([
-		{ label: t('overview.services.containers'), href: '/admin/containers', value: overview.containers_count, disabled: overview.disabled_sections?.includes('containers') },
 		{ label: t('overview.services.fileStorage'), href: '/admin/file-storage', value: overview.file_storage_count, disabled: overview.disabled_sections?.includes('file_storage') },
 		{ label: t('overview.services.database'), href: '/admin/database-instances', value: overview.database_instances_count, disabled: overview.disabled_sections?.includes('database') },
 		{ label: t('overview.services.objectStorage'), href: '/admin/object-storage', value: overview.object_storage_containers_count, disabled: overview.disabled_sections?.includes('object_storage'), unreadable: overview.object_storage_unreadable_accounts },

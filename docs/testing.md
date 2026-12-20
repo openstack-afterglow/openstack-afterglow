@@ -6,6 +6,8 @@ nav_order: 8
 
 # 국소 기능테스트 가이드
 
+> **2026-12-20 (1.58.0) 안내:** OpenStack Zun(컨테이너 서비스)과 이를 사용하던 전역 Cloud Shell 구현은 제거되었습니다. 아래 날짜별 검증 기록에 남은 Zun·Cloud Shell·Kuryr 관련 내용은 당시의 과거 증거이며 현재 지원 범위나 실행 가능한 테스트 명령이 아닙니다(`test:cloud-shell`, `test:live:cloud-shell` 등은 더 이상 없음).
+
 ## 운영 1.32.28 릴리스·롤아웃
 
 - Afterglow: 불변 tag `1.32.28` → `83b7cf88830805eb177b50c6b5b924447a5b6d91`(PR #113, 검토한 `a1de3680`과 트리 동일). [Tag 빌드](https://github.com/openstack-afterglow/openstack-afterglow/actions/runs/44328818195)(테스트·amd64 이미지)와 [Helm](https://github.com/openstack-afterglow/openstack-afterglow/actions/runs/44328820625) 통과. [GitHub Release](https://github.com/openstack-afterglow/openstack-afterglow/releases/tag/1.32.28)는 2026-11-18 15:35:16 UTC에 공개했다.

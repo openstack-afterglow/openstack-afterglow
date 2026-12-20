@@ -86,7 +86,7 @@ localStorage.removeItem('afterglow.i18n.debug');
 location.reload();
 ```
 
-Key mode activates after hydration. Switching language remounts page content and can reset unsaved page forms. The header, expanded sidebar sections, VM creation panel and root-mounted Cloud Shell/upload state stay mounted. Existing toasts and stored error messages may keep the language captured when the event occurred. Review line wrapping, clipped buttons and accessible labels at narrow widths as well as desktop.
+Key mode activates after hydration. Switching language remounts page content and can reset unsaved page forms. The header, expanded sidebar sections, VM creation panel and root-mounted upload state stay mounted. Existing toasts and stored error messages may keep the language captured when the event occurred. Review line wrapping, clipped buttons and accessible labels at narrow widths as well as desktop.
 
 Dashboard, administrator and Palimpsest layouts remount only ordinary page children inside `main`. Container detail and the Drover list, detail and administrator list are exceptions: they keep the page, live WebSocket and scrollback mounted while updating display text and terminal accessible names. Palimpsest package drafts and one-time issued secrets are still discarded, so store a needed secret securely before changing language. Security-group unions retain policy semantics and ordering while calculating display labels in the active locale. The Korean suffix in image-style guidance is the actual provider prompt, not a missing translation.
 
@@ -118,7 +118,7 @@ The initial post-merge checks identify new omissions and define the work scope. 
 
 Use `t.rich(key, values)` and `<RichText segments={...} />` for tagged messages. Interpolated values are protected as text, not HTML. Plain `t()` preserves tag characters and must not render rich messages. Wire interactive links through custom snippets; child element styles require `:global(...)` or the `classes` prop.
 
-Global Cloud Shell, container terminals and the k3s shell use `terminalLocale.ts` to update xterm's input accessible name and excessive-output announcement. Locale updates do not translate or reset existing terminal buffers or remote output. The Korean catalog preserves the English announcements present in the original UI.
+The k3s shell uses `terminalLocale.ts` to update xterm's input accessible name and excessive-output announcement. Locale updates do not translate or reset existing terminal buffers or remote output. The Korean catalog preserves the English announcements present in the original UI.
 
 Call `intlLocale()` at formatting time for displayed numbers/dates. Do not modify API ISO timestamps, identifiers, code or backend request data. Scan hard-coded Korean text:
 

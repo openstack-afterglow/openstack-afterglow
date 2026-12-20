@@ -9,7 +9,6 @@ const ADMIN_TOUR_PATHS = [
 	'/admin/volumes',
 	'/admin/libraries',
 	'/admin/topology',
-	'/admin/containers',
 	'/admin/announcements',
 	'/admin/application-credentials',
 	'/admin/secrets',

@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "Delete volume snapshot",
 	"task.deleteBackup": "Delete volume backup",
 	"task.deleteDatabase": "Delete database instance",
-	"task.deleteContainer": "Delete container",
 	"task.deleteNetwork": "Delete network",
 	"task.deleteSubnet": "Delete subnet",
 	"task.mcp": "MCP: {name}",

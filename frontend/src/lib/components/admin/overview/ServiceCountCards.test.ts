@@ -11,7 +11,7 @@ function snapshot(): Overview {
 		hypervisor_count: 0, running_vms: 0, gpu_instances: 0,
 		vcpus: { total: 0, allowed: 0, used: 0 }, ram_gb: { total: 0, used: 0 },
 		disk_gb: { total: 0, used: 0, volumes: 0, images: 0 },
-		containers_count: 0, file_storage_count: 0, database_instances_count: 0,
+		file_storage_count: 0, database_instances_count: 0,
 		object_storage_containers_count: 12, object_storage_unreadable_accounts: 10,
 	};
 }

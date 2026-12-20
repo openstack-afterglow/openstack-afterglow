@@ -829,7 +829,7 @@ Canonical consumer registry는 일반 dashboard REST API의 자동 공개가 아
 | 컨테이너 | `id`, `name`, `status`, `image`, `created_at` | 없음 | start/stop, 삭제 |
 | 데이터베이스 | `id`, `name`, `status`, `datastore_type`, `datastore_version`, `created_at` | 없음 | restart, 삭제 |
 
-- 각 list의 `limit`은 기본50·최대100이다. Resource data cursor/marker, 이름·상태 filter, 정렬 인자는 제공하지 않는다. VM/Cinder/Neutron은 SDK iteration을 limit에서 중단하고 Trove/Zun은 native 첫 응답 page만 읽는다. 최대100이라는 사실이 그 프로젝트 전체 inventory의 완전성을 뜻하지 않으며, MCP `tools/list`의 schema cursor와는 별개다.
+- 각 list의 `limit`은 기본50·최대100이다. Resource data cursor/marker, 이름·상태 filter, 정렬 인자는 제공하지 않는다. VM/Cinder/Neutron은 SDK iteration을 limit에서 중단하고 Trove는 native 첫 응답 page만 읽는다. 최대100이라는 사실이 그 프로젝트 전체 inventory의 완전성을 뜻하지 않으며, MCP `tools/list`의 schema cursor와는 별개다.
 - 상세 GET도 VM summary 자체에 flavor/image/AZ/실측 metric/console, volume type/encryption 전체, network router/Floating IP, container logs/exec/환경 변수·자원량, DB 접속 주소/flavor/volume/사용자·database·backup을 추가하지 않는다. Port의 IP·security group은 별도 allowlist schema이며 비밀 원문과 임의 provider metadata는 반환하지 않는다.
 - Container/DB 생성, snapshot·backup 생성/복원, VM resize는 registry에 없다. Flavor/image/keypair 선택지와 아래 network/interface/volume 관리 도구는 기존 summary를 native 전체 응답으로 확장하지 않는다. 이 범위 밖 자원까지 완전한 native CRUD를 제공하는 것은 아니다.
 - Storage list는 승인된 target-project credential의 native scope로 조회하고 `project_id` query filter를 보내지 않는다. 반환 record의 owner와 snapshot/backup parent-volume owner는 독립적으로 검증한다. Cinder 기본 정책에서 backup project attribute가 생략되면 nonempty backup 조회는 owner 확인 불가로 거부하며, 조회 실패를 빈 목록으로 바꾸거나 관리자 자격으로 재시도하지 않는다.

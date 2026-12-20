@@ -220,8 +220,6 @@ def route_category(template: str | None, source: Source) -> str:
             "keypairs",
             "compute",
             "k3s",
-            "containers",
-            "zun",
         },
         "network": {
             "networks",
@@ -639,7 +637,6 @@ def domain_service(template: str | None) -> str:
         "octavia": {"loadbalancers"},
         "manila": {"file-storage", "share-snapshots", "share-networks", "security-services"},
         "magnum": {"clusters"},
-        "zun": {"containers", "cloud-shell"},
         "drover": {"k3s"},
         "palimpsest": {"palimpsest"},
         "trove": {"database-instances"},

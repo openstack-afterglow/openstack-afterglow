@@ -38,7 +38,6 @@ export const ADMIN_ALLOWED_PATHS = [
 	'/admin/volumes',
 	'/admin/libraries',
 	'/admin/topology',
-	'/admin/containers',
 	'/admin/announcements',
 	'/admin/application-credentials',
 	'/admin/secrets',
@@ -79,8 +78,6 @@ const PROFILE_HOME_PATH: Record<MockupProfileId, MockupSession['homePath']> = {
 export const MOCKUP_SERVICE_OVERRIDES = {
 	magnum: true,
 	manila: true,
-	zun: true,
-	cloud_shell: false,
 	k3s: true,
 	trove: true,
 	swift: true,

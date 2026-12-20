@@ -656,10 +656,10 @@ def test_join_version_aware_url_variants():
     assert join_version_aware_url("http://10.0.0.1:9517", "/v1/containers") == "http://10.0.0.1:9517/v1/containers"
     assert (
         join_version_aware_url(
-            "https://zun.local:9517/v1",
+            "https://api.local:9517/v1",
             "/v1/containers/c1/logs?stdout=true&stderr=true#top",
         )
-        == "https://zun.local:9517/v1/containers/c1/logs?stdout=true&stderr=true#top"
+        == "https://api.local:9517/v1/containers/c1/logs?stdout=true&stderr=true#top"
     )
     assert (
         _append_query(
@@ -670,13 +670,13 @@ def test_join_version_aware_url_variants():
     )
 
     with pytest.raises(ValueError, match="must be relative"):
-        join_version_aware_url("http://zun.local", "https://evil.example/v1/containers")
+        join_version_aware_url("http://api.local", "https://evil.example/v1/containers")
     with pytest.raises(ValueError, match="must be relative"):
-        join_version_aware_url("http://zun.local", "//evil.example/v1/containers")
+        join_version_aware_url("http://api.local", "//evil.example/v1/containers")
     with pytest.raises(ValueError, match="cannot contain"):
-        join_version_aware_url("http://zun.local/v1?foo=bar", "/v1/containers")
+        join_version_aware_url("http://api.local/v1?foo=bar", "/v1/containers")
     with pytest.raises(ValueError, match="cannot contain"):
-        join_version_aware_url("http://zun.local/v1#section", "/v1/containers")
+        join_version_aware_url("http://api.local/v1#section", "/v1/containers")
 
 
 @pytest.mark.parametrize("fetch", [proxy, get_json])

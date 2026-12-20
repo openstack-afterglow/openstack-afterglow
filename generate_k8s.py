@@ -621,7 +621,6 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     nova = cfg.get("nova", {})
     gpu = cfg.get("gpu", {})
     svc = cfg.get("services", {})
-    cloud_shell = cfg.get("cloud_shell", {})
     instance_health = cfg.get("instance_health", {})
     builder = cfg.get("builder", {})
     palimpsest = cfg.get("palimpsest", {})
@@ -842,7 +841,6 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     for svc_name in (
         "magnum",
         "manila",
-        "zun",
         "k3s",
         "swift",
         "trove",
@@ -851,7 +849,6 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
         "palimpsest",
         "chat",
         "mcp",
-        "cloud_shell",
     ):
         if svc_name in svc:
             lines.append(f"{svc_name} = {_toml_bool(svc[svc_name])}")
@@ -864,32 +861,6 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     ):
         if endpoint_name in svc:
             lines.append(f"{endpoint_name} = {_toml_str(svc[endpoint_name])}")
-    lines.append("")
-    lines.append("[cloud_shell]")
-    for key, default in (
-        ("service_project_id", ""),
-        ("image", "ghcr.io/openstack-afterglow/openstack-client:slim"),
-        ("image_pull_policy", ""),
-        ("registry_id", ""),
-        ("network_id", ""),
-        ("security_group", "default"),
-        ("auth_url", ""),
-        ("interface", "public"),
-        ("volume_type", ""),
-        ("home_size_gib", 5),
-        ("cpu", 1.0),
-        ("memory_mib", 1024),
-        (
-            "blocked_cidrs",
-            ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"],
-        ),
-        ("idle_timeout_seconds", 1200),
-        ("max_session_seconds", 3600),
-        ("ticket_ttl_seconds", 60),
-        ("reconcile_interval_seconds", 60),
-        ("zun_websocket_origin", ""),
-    ):
-        lines.append(f"{key} = {_toml_val(cloud_shell.get(key, default))}")
     lines.append("")
     if mcp:
         lines.append("[mcp]")

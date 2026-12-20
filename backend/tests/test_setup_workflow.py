@@ -58,9 +58,6 @@ def test_first_run_and_rerun_share_canonical_config_without_secret_rotation(tmp_
     cfg = tomllib.loads(original)
     assert cfg["app"]["site_name"] == "Chosen cloud"
     assert len(cfg["app"]["secret_key"]) >= 32
-    assert cfg["cloud_shell"]["image"] == "ghcr.io/openstack-afterglow/openstack-client:slim"
-    assert cfg["cloud_shell"]["image_pull_policy"] == ""
-    assert cfg["cloud_shell"]["registry_id"] == ""
     assert cfg["openstack"]["password"] == "synthetic-private-password"
     artifacts = directory / "generated"
     cm = yaml.safe_load((artifacts / "k8s/configmap.yaml").read_text())

@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "Vùng chứa bí mật",
 	"projectDelete.resources.database_instances": "Phiên bản cơ sở dữ liệu",
 	"projectDelete.resources.database_backups": "Bản sao lưu cơ sở dữ liệu",
-	"projectDelete.resources.containers": "Vùng chứa",
 	"projectDelete.resources.clusters": "Cụm",
 	"projectDelete.resources.stacks": "Ngăn xếp",
 	"projectDelete.resources.share_networks": "Mạng chia sẻ",

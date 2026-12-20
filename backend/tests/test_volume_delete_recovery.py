@@ -887,7 +887,7 @@ def test_creation_force_delete_busy_return_to_available_is_failed_with_refreshed
 @pytest.mark.parametrize(
     "metadata",
     [
-        {"afterglow_managed_by": "afterglow", "afterglow_purpose": "cloud-shell-home"},
+        {"afterglow_managed_by": "afterglow", "afterglow_purpose": "managed-volume"},
         {"afterglow_layer_artifact_id": "artifact-private"},
         {"afterglow_consume_id": "consume-private"},
     ],

@@ -116,7 +116,7 @@ describe('frontend CSP branding origins', () => {
 				logo_light_path: 'https://cdn.example.com/login-light.png',
 				favicon_path: '/favicon.svg',
 				refresh_interval_ms: 5000,
-				services: { magnum: false, manila: false, zun: false, k3s: false, trove: false, swift: false, barbican: false },
+				services: { magnum: false, manila: false, k3s: false, trove: false, swift: false, barbican: false },
 				runtime: {
 					api_base: apiOrigin,
 					s3_base: s3Origin,
@@ -170,7 +170,7 @@ describe('frontend CSP branding origins', () => {
 				logo_light_path: '/afterglow-logo.svg',
 				favicon_path: '/favicon.svg',
 				refresh_interval_ms: 5000,
-				services: { magnum: false, manila: false, zun: false, k3s: false, trove: false, swift: false, barbican: false },
+				services: { magnum: false, manila: false, k3s: false, trove: false, swift: false, barbican: false },
 				runtime: {
 					api_base: 'https://api.example.com',
 					s3_base: '',

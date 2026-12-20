@@ -7,7 +7,6 @@
 	import { auth, authReady, clearAuth, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { clearPasswordCreateContinuation, storePasswordCreateContinuation } from '$lib/utils/mcpConsent';
-	import { cloudShell } from '$lib/stores/cloudShell.svelte';
 	import { toast } from '$lib/stores/toast';
 	import { isOnboardingToken } from '$lib/utils/domainLogin';
 	import Alert from '$lib/components/ui/Alert.svelte';
@@ -111,9 +110,7 @@
 			else toast.error(message, undefined, undefined, { context: notice.context, message: metadata });
 		} else if (known && !revocationFailed) toast.success(message, 0);
 		else toast.error(message);
-		void cloudShell.close('logout', { keepDock: false }).catch(() => {}).finally(() => {
 			void goto('/login', { replaceState: true }).finally(() => logoutInProgress.set(false));
-		});
 	}
 	async function complete(event: SubmitEvent) {
 		event.preventDefault();

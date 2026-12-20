@@ -15,12 +15,44 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocke
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from websockets.exceptions import ConnectionClosed
 
-from app.api.cloud_shell import _origin_allowed
 from app.api.deps import get_token_info
 from app.config import get_settings
 from app.services import service_proxy, ws_ticket
 from app.services.lumen_ingress import attach_lumen_ingress
 from app.services.service_authorization import authorize_service_request
+
+
+def _canonical_origin(value: str) -> tuple[str, str, int | None] | None:
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    return parsed.scheme, (parsed.hostname or "").lower(), port
+
+
+def _origin_allowed(origin: str | None) -> bool:
+    if not origin:
+        return False
+    requested = _canonical_origin(origin)
+    if requested is None:
+        return False
+    settings = get_settings()
+    allowed = {_canonical_origin(value) for value in settings.cors_origin_list}
+    if settings.frontend_base_url:
+        allowed.add(_canonical_origin(settings.frontend_base_url))
+    return requested in allowed
+
 
 router = APIRouter()
 _MAX_FRAME_BYTES = 64 * 1024

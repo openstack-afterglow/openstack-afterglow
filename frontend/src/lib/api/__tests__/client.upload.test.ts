@@ -509,7 +509,7 @@ describe('getBaseUrl', () => {
 			logo_path: '/afterglow-logo.svg',
 			favicon_path: '/favicon.svg',
 			refresh_interval_ms: 5000,
-			services: { magnum: false, manila: false, zun: false, k3s: false, trove: false, swift: false, barbican: false },
+			services: { magnum: false, manila: false, k3s: false, trove: false, swift: false, barbican: false },
 			runtime: { api_base: 'http://api.example.com', s3_base: '', grafana_base: '', librechat_base: '' },
 		});
 		const { getBaseUrl } = await import('../client');

@@ -43,7 +43,6 @@
 	"logout.back": "Quay lại đăng nhập",
 	"logout.finished": "Đã đăng xuất",
 	"logout.partialTitle": "Đã đăng xuất trong trình duyệt này",
-	"logout.shellFailed": "Không thể xác nhận các kết nối đang mở đã được đóng.",
 	"logout.localFailed": "Không thể xác nhận toàn bộ thông tin đăng nhập đã được xóa khỏi trình duyệt này. Vui lòng đóng cửa sổ này.",
 	"logout.allExplanation": "Đang yêu cầu kết thúc phiên ở mọi nơi và xóa thông tin đăng nhập khỏi trình duyệt này.",
 	"logout.allPartial": "Đã xóa thông tin đăng nhập khỏi trình duyệt này. Không thể xác nhận việc đăng xuất trên các thiết bị khác.",

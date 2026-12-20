@@ -1,7 +1,7 @@
 {
 	"name": "frontend",
 	"private": true,
-	"version": "1.57.5",
+	"version": "1.58.0",
 	"type": "module",
 	"scripts": {
 		"dev": "node scripts/run-with-file-log.mjs vite dev",

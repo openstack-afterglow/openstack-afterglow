@@ -2,7 +2,7 @@
 export const RESOURCE_CATEGORIES = [
 	'instances', 'volumes', 'floating_ips', 'networks', 'subnets', 'routers',
 	'security_groups', 'load_balancers', 'images', 'keypairs', 'database_instances',
-	'database_backups', 'k3s_clusters', 'waygate_gateways', 'containers', 'magnum_clusters',
+	'database_backups', 'k3s_clusters', 'waygate_gateways', 'magnum_clusters',
 	'shares', 'share_snapshots', 'share_networks', 'security_services', 'buckets',
 	'volume_snapshots', 'volume_backups', 'packages', 'secrets',
 ] as const;

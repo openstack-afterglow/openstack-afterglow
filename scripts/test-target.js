@@ -106,7 +106,6 @@ const targets = {
 				"tests/test_session_device.py",
 				"tests/test_session_security.py",
 				"tests/test_session_family_revocation.py",
-				"tests/test_session_shell_cleanup.py",
 				"tests/test_token_binding.py",
 				"tests/test_x_auth_token_removal.py",
 				"tests/test_login_guard.py",
@@ -356,21 +355,6 @@ const targets = {
 		},
 		frontend: {
 			selectors: ["src/lib/config/site.test.ts", "src/lib/server/config.test.ts"]
-		}
-	},
-	"cloud-shell": {
-		description: "Cloud Shell config, lifecycle, tickets, isolation, and protocol",
-		liveServices: "none",
-		backend: {
-			selectors: ["tests/test_cloud_shell.py", "tests/test_cloud_shell_authority.py", "tests/test_session_shell_cleanup.py", "tests/test_cloud_shell_security.py", "tests/test_cloud_shell_security_config.py", "tests/test_cloud_shell_ticket_logging.py", "tests/test_cloud_shell_live_safety.py"]
-		},
-		frontend: {
-			selectors: [
-				"src/lib/stores/cloudShell.svelte.test.ts",
-				"src/lib/components/cloud-shell/CloudShellTerminal.test.ts",
-				"src/lib/components/__tests__/ProjectSelector.test.ts",
-				"src/lib/config/statusColors.test.ts"
-			]
 		}
 	},
 	chat: {
@@ -772,14 +756,6 @@ const targets = {
 		liveServices: "Redis + OpenStack credentials",
 		backend: {
 			selectors: ["tests/integration/test_storage.py", "tests/integration/test_file_storage.py"]
-		}
-	},
-	"live:cloud-shell": {
-		description: "Live Cloud Shell approve, CLI, home reuse, cleanup, and reset",
-		liveServices: "Redis + Keystone + Zun + Cinder + Neutron + published Cloud Shell image",
-		backend: {
-			selectors: ["tests/integration/test_cloud_shell.py"],
-			extraArgs: ["-m", "slow"]
 		}
 	},
 	"live:layers": {

@@ -106,8 +106,7 @@ nav_order: 70
 {
   "refresh_interval_ms": 5000,
   "manila_enabled": true,
-  "magnum_enabled": false,
-  "zun_enabled": false
+  "magnum_enabled": false
 }
 ```
 
@@ -116,7 +115,6 @@ nav_order: 70
 | `refresh_interval_ms` | integer | 대시보드 자동 새로고침 간격 (ms) |
 | `manila_enabled` | boolean | Manila 파일 스토리지 서비스 활성화 여부 |
 | `magnum_enabled` | boolean | Magnum 컨테이너 인프라 서비스 활성화 여부 |
-| `zun_enabled` | boolean | Zun 컨테이너 서비스 활성화 여부 |
 
 ### GET /api/v1/dashboard/quotas
 
@@ -290,7 +288,6 @@ Afterglow 라이브러리 카탈로그를 반환합니다. 각 라이브러리�
   "site_name": "Afterglow",
   "refresh_interval_ms": 5000,
   "manila_enabled": true,
-  "magnum_enabled": false,
-  "zun_enabled": false
+  "magnum_enabled": false
 }
 ```

@@ -326,7 +326,7 @@ def test_consumer_registry_excludes_lumen_service_and_its_api_key_controls():
 async def test_capabilities_reports_only_domains_with_registered_enabled_tools(monkeypatch):
     monkeypatch.setattr(
         "app.services.mcp_control_plane.registry_types.get_settings",
-        lambda: SimpleNamespace(service_trove_enabled=True, service_zun_enabled=True),
+        lambda: SimpleNamespace(service_trove_enabled=True),
     )
     principal = McpPrincipal(
         grant_id="grant-a",
@@ -343,7 +343,6 @@ async def test_capabilities_reports_only_domains_with_registered_enabled_tools(m
 
     assert result.enabled_domains == [
         "compute",
-        "containers",
         "database",
         "dns",
         "identity",

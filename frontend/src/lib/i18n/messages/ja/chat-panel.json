@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "ボリュームスナップショットを削除",
 	"task.deleteBackup": "ボリュームバックアップを削除",
 	"task.deleteDatabase": "データベースインスタンスを削除",
-	"task.deleteContainer": "コンテナーを削除",
 	"task.deleteNetwork": "ネットワークを削除",
 	"task.deleteSubnet": "サブネットを削除",
 	"task.mcp": "MCP：{name}",

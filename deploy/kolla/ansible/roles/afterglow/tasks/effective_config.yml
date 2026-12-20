@@ -74,10 +74,6 @@
     cacheable: false
   no_log: true
 
-- name: Effective config | Freeze selected Cloud Shell workload image
-  ansible.builtin.include_tasks: resolve_cloud_shell_image.yml
-  when: afterglow_effective_config.services.cloud_shell | bool
-
 - name: Effective config | Serialize validated effective backend configuration
   become: false
   ansible.builtin.command:

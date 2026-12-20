@@ -43,7 +43,6 @@
 	"logout.back": "返回登录",
 	"logout.finished": "已退出登录",
 	"logout.partialTitle": "已在此浏览器中退出登录",
-	"logout.shellFailed": "无法确认已打开的连接是否已关闭。",
 	"logout.localFailed": "无法确认此浏览器中的登录凭据是否已全部移除。请关闭此窗口。",
 	"logout.allExplanation": "正在请求结束所有位置的会话，并移除此浏览器中的登录凭据。",
 	"logout.allPartial": "已移除此浏览器中的登录凭据，但无法确认其他设备是否已退出登录。",

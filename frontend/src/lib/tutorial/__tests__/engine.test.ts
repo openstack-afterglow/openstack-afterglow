@@ -121,7 +121,6 @@ describe('tour definitions', () => {
 			['admin-library', '/admin/libraries', '라이브러리 관리', 'admin-library-ready'],
 			['admin-waygate', '/admin/waygate', 'Waygate 관리', 'waygate-ready'],
 			['admin-network', '/admin/topology', '네트워크 관리', 'admin-network-ready'],
-			['admin-containers', '/admin/containers', '컨테이너 관리', 'admin-containers-ready'],
 			['admin-key-manager', '/admin/secrets', 'Key Manager 관리', 'admin-key-manager-ready'],
 			['admin-monitoring', '/admin/monitoring', '통합 모니터링', 'admin-monitoring-list-ready'],
 			['admin-system', '/admin/services', '시스템 서비스', 'admin-system-panel-ready'],
@@ -356,19 +355,6 @@ describe('image inventory tutorial behavior', () => {
 });
 
 describe('administrator tour engine behavior', () => {
-	it('waits for settlement before skipping an empty detail chain and completes', async () => {
-		document.body.innerHTML = `
-			<div data-tour="admin-containers-ready"></div>
-			<div data-tour="admin-containers-list"></div>
-		`;
-		const complete = vi.fn();
-		window.addEventListener('afterglow:tour-complete', complete, { once: true });
-
-		await startTour('admin-containers', 2);
-
-		await vi.waitFor(() => expect(complete).toHaveBeenCalledOnce());
-		expect(readPersistedTour()).toBeNull();
-	});
 
 	it('reopens a compute detail on resume and Previous closes it before returning to the row', async () => {
 		document.body.innerHTML = `

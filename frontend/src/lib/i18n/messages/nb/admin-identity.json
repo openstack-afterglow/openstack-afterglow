@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "Hemmelighetscontainere",
 	"projectDelete.resources.database_instances": "Databaseinstanser",
 	"projectDelete.resources.database_backups": "Databasesikkerhetskopier",
-	"projectDelete.resources.containers": "Containere",
 	"projectDelete.resources.clusters": "Klynger",
 	"projectDelete.resources.stacks": "Stakker",
 	"projectDelete.resources.share_networks": "Delingsnettverk",

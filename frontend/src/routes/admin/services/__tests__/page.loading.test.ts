@@ -14,7 +14,7 @@ vi.mock('$lib/stores/auth', () => ({
 }));
 vi.mock('$lib/config/site', () => ({
 	siteConfig: writable({
-		services: { magnum: true, manila: true, zun: true },
+		services: { magnum: true, manila: true },
 	}),
 }));
 vi.mock('$lib/utils/autoRefresh.svelte', () => ({

@@ -165,11 +165,9 @@ async def test_lost_eval_reply_recovers_exact_atomic_attempt(security_client, _f
         return result
 
     monkeypatch.setattr(_fake_redis_global, "eval", lose_reply)
-    with patch.object(session_store, "_revoke_shell_credentials", AsyncMock()) as cleanup:
-        response = await _refresh(security_client, old)
+    response = await _refresh(security_client, old)
     assert response.status_code == 200, response.text
     assert len(attempts) == 2 and attempts[0] == attempts[1]
-    cleanup.assert_not_awaited()
     new_jti, session = await _session(response)
     assert session["started_at"] == original["started_at"]
     assert session["scope_revision"] == original["scope_revision"]

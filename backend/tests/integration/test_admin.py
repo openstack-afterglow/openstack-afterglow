@@ -248,17 +248,7 @@ async def test_admin_all_file_storages(client, settings):
 
 
 # ─────────────────────────────────────────────────────────────────
-# 관리자 컨테이너 (Zun)
 # ─────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_admin_all_containers(client, settings):
-    if not settings.service_zun_enabled:
-        pytest.skip("Zun 비활성화")
-    resp = await client.get("/api/v1/admin/all-containers")
-    assert resp.status_code == 200
-    assert isinstance(resp.json(), list)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -352,8 +342,6 @@ if _s.service_manila_enabled:
         "/api/v1/admin/file-storage/builds",
         "/api/v1/admin/all-file-storages",
     ]
-if _s.service_zun_enabled:
-    _ADMIN_CONDITIONAL_PATHS.append("/api/v1/admin/all-containers")
 if getattr(_s, "service_k3s_enabled", False):
     _ADMIN_CONDITIONAL_PATHS += [
         "/api/v1/admin/k3s-clusters",

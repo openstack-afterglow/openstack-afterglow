@@ -554,7 +554,6 @@ Nova `DELETE /os-services/{service_uuid}`의 `204`는 접수입니다. 이후 se
 |--------|------|------|
 | `GET` | `/api/v1/admin/all-instances` | 도메인·프로젝트별 인스턴스 목록 (페이지네이션) |
 | `GET` | `/api/v1/admin/all-volumes` | 도메인·프로젝트별 볼륨 목록 (페이지네이션) |
-| `GET` | `/api/v1/admin/all-containers` | 전체 Zun 컨테이너 목록 (Zun 활성화 시) |
 | `GET` | `/api/v1/admin/all-file-storages` | 전체 Manila 파일 스토리지 목록 (Manila 활성화 시) |
 | `GET` | `/api/v1/admin/all-networks` | 전체 네트워크 목록 |
 | `GET` | `/api/v1/admin/all-subnets` | 서브넷 목록; 관리자 네트워크 화면의 서브넷 목록 진입점과 연결 |
@@ -567,7 +566,7 @@ Nova `DELETE /os-services/{service_uuid}`의 `204`는 접수입니다. 이후 se
 
 Swift의 all-project fan-out 중 한 프로젝트의 인증/조회가 실패하면503 `object_storage_inventory_unavailable`로 반환하며 나머지만 성공한 부분 목록으로 보고하지 않습니다. 도메인/프로젝트 조건은 fan-out 대상 프로젝트를 먼저 제한합니다.
 
-도메인을 지정하면 fresh system-admin guard를 통과한 configured provider 연결로 native 도메인과 소유 프로젝트 UUID를 새로 확인한 후 complete inventory를 제한합니다. 이름이 같은 프로젝트를 합치지 않으며 없는 도메인은404, 디렉터리 장애·불명확한 metadata는503입니다. 전역 inventory cache 재사용보다 directory 확인이 먼저이며 scoped 결과를 전역 cache에 저장하지 않습니다. Nova/Zun/Trove/Manila 및 Barbican project quota는 native 페이지를 끝까지 읽고 자원에 도메인이 직접 붙어 있다고 가정하지 않습니다.
+도메인을 지정하면 fresh system-admin guard를 통과한 configured provider 연결로 native 도메인과 소유 프로젝트 UUID를 새로 확인한 후 complete inventory를 제한합니다. 이름이 같은 프로젝트를 합치지 않으며 없는 도메인은404, 디렉터리 장애·불명확한 metadata는503입니다. 전역 inventory cache 재사용보다 directory 확인이 먼저이며 scoped 결과를 전역 cache에 저장하지 않습니다. Nova/Trove/Manila 및 Barbican project quota는 native 페이지를 끝까지 읽고 자원에 도메인이 직접 붙어 있다고 가정하지 않습니다.
 
 Interactive 관리자의 기본 workspace도 Personal/member입니다. **Nova2025.2 all-tenants server·hypervisor·flavor-access의 scope는 project**이므로 관리자 경로 전체를 system token으로 바꾸지 않습니다. Provider inventory·selected-domain resource directory·quota·Flavor CRUD/ACL·자격 metadata·Aodh/Gnocchi telemetry 조회는 명시적 `get_admin_os_conn`에서 fresh native system-admin caller guard 뒤 기존 configured 고정 admin project/service credential로 실행합니다. 인증 결과의 project scope·admin role·SDK native is_admin_project 의미를 확인하며, Keystone이 legacy marker를 생략하는 경우 SDK 기본 true를 존중합니다. 명시 false/null/non-boolean, 잘못된 scope 또는 unavailable executor는503이고 다른 scope/계정으로 재시도하지 않습니다. `_afterglow_project_id`는 caller logical workspace, `_afterglow_authenticated_project_id`는 실제 executor project입니다. 사람의 Personal admin grant·기존 native grant·원 로그인 증명·header workspace는 변경하지 않습니다. Application credential 생성/context는 native owner/project/role ceiling 때문에 caller-bound `get_os_conn`을 유지하고 library build/consume/import는 caller-project trust·ledger를 보존합니다. Aodh 생성·수정·삭제도 trust+ 액션의 human trustor/owner를 보존하기 위해 caller token을 유지합니다. Drover·Palimpsest Hub proxy는 별도 서비스의 native 인가를 위해 원래 human token을 전달합니다. 도메인 관리자 IAM·compute-pool/quotas 경로는 기존 권한 경계를 유지합니다. 이는 caller impersonation이 아니라 검증된 system admin만 쓸 수 있는 명시적 configured provider 실행이며 권한 없는 caller는 executor 인증 전에 거부됩니다.
 
@@ -843,20 +842,6 @@ Recovery는 볼륨별 Redis `NX EX=600` lock을 잡습니다. 같은 볼륨의 �
 
 ---
 
-## Zun 컨테이너 관리
-
-Zun 서비스 활성화 시에만 사용 가능합니다.
-
-| 메서드 | 경로 | 설명 |
-|--------|------|------|
-| `GET` | `/api/v1/admin/containers/{container_id}` | 컨테이너 상세 |
-| `GET` | `/api/v1/admin/containers/{container_id}/logs` | 컨테이너 로그 |
-| `POST` | `/api/v1/admin/containers/{container_id}/start` | 컨테이너 시작 |
-| `POST` | `/api/v1/admin/containers/{container_id}/stop` | 컨테이너 정지 |
-| `DELETE` | `/api/v1/admin/containers/{container_id}` | 컨테이너 삭제 (`204`) |
-
----
-
 ## 가입 정책·개인 프로젝트 quota와 승인 대기열
 
 시스템 관리자 → 설정에서 제어합니다. 모든 경로는 `/api/v1/admin` 기준이고 read도 fresh native `system:all` admin 검증을 요구합니다. Domain/project manager나 저장된 브라우저 flag는 권한이 아닙니다. 응답은 no-store/private입니다.
@@ -958,7 +943,7 @@ System admin은 임의 도메인의 VPN 예약 대역을 domain manager의 [`/ap
 응답 최상위는 `{domain,directory,resources,requests,logins,sessions,activity,coverage}`입니다. `domain={id,name,enabled}`의 name은 공통 표시 이름입니다. `directory.projects`는 exact native domain 프로젝트 수이며 disabled 프로젝트도 포함합니다. `directory.users`는 **native home 사용자와 현재 활성 프로젝트의 명시적 source/effective membership으로 확인된 joined 사용자의 합집합**입니다. Joined 외부 계정은 계정과 home domain이 활성일 때만 포함하며 stale manager projection만으로 부활시키지 않습니다. 따라서 이 사용자 수는 home만 나열하는 `GET /admin/users?domain_id=...`의 total과 같지 않을 수 있습니다. Directory 실패는 snapshot을 중단하며 native 조회 오류는 403 `domain_monitoring_native_denied`, 404 `domain_not_found`, 503 `domain_monitoring_directory_unavailable` 등으로 반환합니다. Joined IAM directory 검증 오류는 해당 서비스의 오류 계약을 그대로 사용할 수 있습니다.
 
 - `resources[]`: `{service,metric,kind,value,unit,status,error?}`. Kind는 `count/utilization/allocation`, status는 `ready/partial/denied/unavailable/disabled/unlimited`. 명시적 owner project가 domain inventory에 속한 리소스만 귀속하며 ownerless row는 추정하지 않습니다. 일부 owner 누락은 known lower-bound count·partial, 전부 owner 누락은 null/unavailable(`owner_unavailable`). Nova vcpu/RAM과 Cinder volume GiB utilization은 실제 provisioned 자원 합계이며 실시간 CPU 사용률이 아닙니다. 필요한 크기 값 누락은 null/partial(`value_unavailable`).
-- Count metric은 Nova instances/keypairs, Cinder volumes/snapshots/backups, Neutron floating_ips/networks/subnets/routers/security_groups, Octavia load_balancers, Glance images, Trove database_instances/backups, Drover k3s_clusters, Waygate gateways, Zun containers, Magnum clusters, Manila shares/snapshots/networks/security_services, Swift buckets, Palimpsest packages, Barbican secrets입니다. `keypairs`, Trove, Drover, Waygate, Magnum, Swift, Palimpsest, Barbican은 usable cross-project API가 없어 **null/unavailable `domain_aggregate_unsupported`**입니다. 비활성 선택 서비스는 null/disabled `service_disabled`; native 거부/장애는 `native_denied`/`native_unavailable`입니다.
+- Count metric은 Nova instances/keypairs, Cinder volumes/snapshots/backups, Neutron floating_ips/networks/subnets/routers/security_groups, Octavia load_balancers, Glance images, Trove database_instances/backups, Drover k3s_clusters, Waygate gateways, Magnum clusters, Manila shares/snapshots/networks/security_services, Swift buckets, Palimpsest packages, Barbican secrets입니다. `keypairs`, Trove, Drover, Waygate, Magnum, Swift, Palimpsest, Barbican은 usable cross-project API가 없어 **null/unavailable `domain_aggregate_unsupported`**입니다. 비활성 선택 서비스는 null/disabled `service_disabled`; native 거부/장애는 `native_denied`/`native_unavailable`입니다.
 - Allocation은 Nova instances/cores/ram과 Cinder volumes/gigabytes의 project quota 한도 합입니다. Domain 최대100개 프로젝트·동시8개 조회; 초과는 null/partial `project_limit_exceeded`. 무제한(-1)은 null/unlimited이며 finite 합계로 표시하지 않습니다.
 - `requests={state,window,total,errors,services,timeline}`: token으로 domain이 귀속된 Afterglow **backend 요청**만입니다. Services는 `{service,requests,errors}`, timeline은 UTC `{at,requests,errors}`. State `ready/partial/unavailable/disabled`; empty store는 partial이며 total/errors/timeline은 null입니다. Frontend 익명 pageview나 cloud 전체 요청은 아닙니다.
 - `logins={state,successes,recorded_failures,failure_history,timeline}`: 보존 SQL Afterglow auth/login 관측입니다. `failure_history="not_collected"`이며 실패0은 실제 실패 없음의 증거가 아닙니다. Timeline은 UTC `{at,successes,recorded_failures}`. `activity={state,recent_users,events,last_seen,hour_distribution}`는 domain 프로젝트 활동과 domain-only auth 관측이며 hour distribution은 UTC `{hour,events}`. 최대10000 row를 넘으면 partial·집계 수치 null; DB 장애는 unavailable·null입니다.
@@ -1105,7 +1090,6 @@ Owner는 한 명의 직접 canonical `project_owner`여야 합니다. admin/memb
 | Swift/RGW | `object_containers` — 빈 컨테이너·segment/trash 등도 포함 |
 | Barbican | `secrets`, `secret_containers`, `secret_orders` — payload는 조회·반환하지 않음 |
 | Trove | `database_instances`, `database_backups`, `database_configurations` |
-| Zun | `containers` |
 | Magnum | `clusters`, `cluster_templates` |
 | Heat | `stacks` — nested/hidden stack 포함 |
 
@@ -1153,10 +1137,10 @@ DELETE는 GET 결과의 시각이나 UI 확인 여부에 의존하지 않고 같
 
 삭제 보고서의 **제거** 링크는 즉시 삭제하지 않고 `/admin/projects/{project_id}/resources?domain_id=<domain>&kind=<type>`로 이동합니다. 목록은 해당 프로젝트·리소스 유형에 고정되며 인증 workspace를 바꾸지 않습니다. 확인된0개·미설치 서비스에는 제거를 실행할 대상이 없고, 미확인 상태는 모니터에서 다시 확인할 수 있습니다. 모니터에서 개별 리소스의 이름·전체ID를 확인하고 **제거**를 명시적으로 승인해야 실제 삭제를 요청합니다. 자동 일괄 정리·force bypass는 없으며 정리 후 프로젝트 목록으로 돌아가 삭제 검사를 다시 실행합니다.
 
-- `GET /api/v1/admin/projects/{project_id}/resources?domain_id=<domain>&kind=<type>`:28종과 `child_projects` 중 한 유형의 complete 목록을 반환합니다. `{project_id,kind,status,reason,resources,count}`에서 status는 `ok`·`unavailable`·`skipped`이며 미확인 count는 null입니다. 이름/ID/상태 외 provider payload·secret 내용은 반환하지 않습니다.
+- `GET /api/v1/admin/projects/{project_id}/resources?domain_id=<domain>&kind=<type>`:27종과 `child_projects` 중 한 유형의 complete 목록을 반환합니다. `{project_id,kind,status,reason,resources,count}`에서 status는 `ok`·`unavailable`·`skipped`이며 미확인 count는 null입니다. 이름/ID/상태 외 provider payload·secret 내용은 반환하지 않습니다.
 - `DELETE /api/v1/admin/projects/{project_id}/resources/{kind}/{resource_id}?domain_id=<domain>`:정확한 native 소유권을 새로 검증하고 개별 일반 삭제만 요청합니다. Native 권한·상태·종속 자원·managed resource 보호는 그대로 적용되며, 하위 프로젝트에는 기존 최종 전체 자원 검사를 적용합니다. `204`는 비동기 서비스에서 접수일 수 있어 새 목록에서 부재가 확인되어야 정리 완료입니다. 응답 불명은 자동 재전송하지 않습니다.
 - Afterglow가 별도 종속 자원 삭제 요청을 일괄 실행하지 않는다는 뜻이지 native 서비스의 삭제 의미를 바꾸는 것은 아닙니다. Heat stack 하위 자원이나 Nova의 `delete_on_termination` 볼륨은 서비스의 기본 lifecycle에 따라 함께 삭제될 수 있으며 개별 확인창에서 이를 경고합니다.
-- 인스턴스의 관리형 Manila 접근 grant와 Cloud Shell home volume·Palimpsest/Drover 등 관리 자원은 기존 lifecycle/원장을 우회하여 일반 삭제하지 않습니다. 명시적인 native 거부와 전송/응답 불명은 UI에서 구분하며, 어느 경우에도 자동 재전송하지 않습니다.
+- 인스턴스의 관리형 Manila 접근 grant와 Palimpsest/Drover 등 관리 자원은 기존 lifecycle/원장을 우회하여 일반 삭제하지 않습니다. 명시적인 native 거부와 전송/응답 불명은 UI에서 구분하며, 어느 경우에도 자동 재전송하지 않습니다.
 - Swift/Barbican처럼 실제 target credential이 필요한 서비스는 검증된 인간 세션 root와 기존 target-project scope 교환을 사용합니다. System admin만으로 대상 membership이 생기지 않으며 service password·역할 자동 부여·header scope 가장은 없습니다.
 - Trove 표준 관리자 구성 응답이 소유 project/tenant를 제공하지 않으면 정확한 detail 조회 이후에도 `resource_ownership_unverified`로 차단합니다. Target URL만으로 owner를 추정하지 않습니다. Manila owner/managed metadata에 필요한 native microversion 미지원 역시 unavailable이며 보안 검사를 우회하지 않습니다.
 
@@ -1461,7 +1445,7 @@ Barbican(key-manager) 서비스가 활성화된 경우에만 마운트됩니다.
 
 ### GET /api/v1/admin/services
 
-Nova·Cinder·Neutron·Manila·Heat·Zun 서비스 상태, API 엔드포인트, 스토리지 풀 정보를 종합 조회합니다. `refresh` (query) 지원.
+Nova·Cinder·Neutron·Manila·Heat 서비스 상태, API 엔드포인트, 스토리지 풀 정보를 종합 조회합니다. `refresh` (query) 지원.
 
 응답은 `compute` / `block_storage` / `network` / `shared_file_system` / `orchestration` / `container` / `container_infra` / `endpoints` / `storage_pools` 필드로 구성됩니다.
 

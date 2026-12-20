@@ -979,13 +979,6 @@ def test_kolla_country_mount_configuration_preserves_other_operator_settings(sou
     for key in (
         "backend_port",
         "frontend_port",
-        "cloud_shell_home_size_gib",
-        "cloud_shell_cpu",
-        "cloud_shell_memory_mib",
-        "cloud_shell_idle_timeout_seconds",
-        "cloud_shell_max_session_seconds",
-        "cloud_shell_ticket_ttl_seconds",
-        "cloud_shell_reconcile_interval_seconds",
     ):
         context["afterglow_" + key] = 1
     context.update(
@@ -1697,3 +1690,26 @@ def test_mail_helm_roundtrip_injects_api_and_worker_passwords(tmp_path):
         environment = {item["name"]: item for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
         for key in ("SMTP_PASSWORD", "IMAP_PASSWORD"):
             assert environment[key]["valueFrom"]["secretKeyRef"]["key"] == key
+
+
+def test_historical_config_ignores_retired_options(tmp_path):
+    path = tmp_path / "afterglow.conf"
+    path.write_text(
+        "[services]\nzun = false\ncloud_shell = false\n"
+        '[cloud_shell]\nzun_websocket_origin = "obsolete"\nmemory_mib = "obsolete"\n'
+        '[openstack]\nregion_name = "HistoricalConfigRegion"\n'
+    )
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "backend")}
+    env.pop("OS_REGION_NAME", None)
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.config import get_settings; s = get_settings(); "
+            "assert s.os_region_name == 'HistoricalConfigRegion'; "
+            "assert not any('cloud_shell' in k or 'zun' in k for k in s.model_dump())",
+        ],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+    )

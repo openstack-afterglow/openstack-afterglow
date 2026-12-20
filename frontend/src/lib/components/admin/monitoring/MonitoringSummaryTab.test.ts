@@ -56,7 +56,6 @@ const summary: MonitoringSummary = {
 		port_count: 0,
 	},
 	containers: {
-		zun_count: 0,
 		k3s_count: 0,
 		k3s_active: 0,
 		k3s_available: false,
@@ -75,7 +74,6 @@ describe('MonitoringSummaryTab', () => {
 			unavailable_sections: ['instances', 'containers', 'file_storage'],
 			compute: { ...summary.compute, instance_stats: null, gpu_instances: null },
 			storage: { ...summary.storage, file_storage_count: null },
-			containers: { ...summary.containers, zun_count: null },
 			telemetry: telemetry({ resources: [{ id: 'known-host', name: 'Known host', type: 'compute_host', metrics: { 'hardware.cpu.util': meter([{ ts: 60, value: 25 }]) } }] }),
 		}, loading: false, refreshing: false });
 		expect(screen.getByText(t('overview.availability.partial'))).toBeTruthy();

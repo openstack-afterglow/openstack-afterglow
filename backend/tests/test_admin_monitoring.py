@@ -50,7 +50,6 @@ async def test_monitoring_summary_includes_k3s_active(admin_client, monkeypatch)
             "app.api.identity.admin._fetch_overview_servers",
             return_value={"instance_stats": {}, "gpu_instances": 0},
         ),
-        patch("app.api.identity.admin._fetch_overview_containers", return_value=0),
         patch("app.api.identity.admin._fetch_overview_file_storage", return_value=0),
         patch("app.api.identity.admin._count_database_instances_admin", return_value=0),
         patch("app.api.identity.admin._count_identity_users_projects", return_value=(0, 0)),
@@ -89,7 +88,6 @@ async def test_monitoring_summary_k3s_zero_when_empty(admin_client, monkeypatch)
             "app.api.identity.admin._fetch_overview_servers",
             return_value={"instance_stats": {}, "gpu_instances": 0},
         ),
-        patch("app.api.identity.admin._fetch_overview_containers", return_value=0),
         patch("app.api.identity.admin._fetch_overview_file_storage", return_value=0),
         patch("app.api.identity.admin._count_database_instances_admin", return_value=0),
         patch("app.api.identity.admin._count_identity_users_projects", return_value=(0, 0)),
@@ -124,7 +122,6 @@ async def test_monitoring_summary_marks_drover_unavailable(admin_client, monkeyp
             "app.api.identity.admin._fetch_overview_servers",
             return_value={"instance_stats": {}, "gpu_instances": 0},
         ),
-        patch("app.api.identity.admin._fetch_overview_containers", return_value=0),
         patch("app.api.identity.admin._fetch_overview_file_storage", return_value=0),
         patch("app.api.identity.admin._count_database_instances_admin", return_value=0),
         patch("app.api.identity.admin._count_identity_users_projects", return_value=(0, 0)),
@@ -145,7 +142,6 @@ async def test_monitoring_summary_marks_drover_unavailable(admin_client, monkeyp
 
     assert resp.status_code == 200
     assert resp.json()["containers"] == {
-        "zun_count": 0,
         "k3s_count": 0,
         "k3s_active": 0,
         "k3s_available": False,
@@ -164,7 +160,6 @@ async def test_monitoring_summary_includes_new_groups(admin_client, monkeypatch)
             "app.api.identity.admin._fetch_overview_servers",
             return_value={"instance_stats": {}, "gpu_instances": 0},
         ),
-        patch("app.api.identity.admin._fetch_overview_containers", return_value=0),
         patch("app.api.identity.admin._fetch_overview_file_storage", return_value=0),
         patch("app.api.identity.admin._count_database_instances_admin", return_value=3),
         patch("app.api.identity.admin._count_identity_users_projects", return_value=(7, 2)),
@@ -218,7 +213,6 @@ async def test_monitoring_summary_handles_per_resource_failure(admin_client, mon
             "app.api.identity.admin._fetch_overview_servers",
             return_value={"instance_stats": {}, "gpu_instances": 0},
         ),
-        patch("app.api.identity.admin._fetch_overview_containers", return_value=0),
         patch("app.api.identity.admin._fetch_overview_file_storage", return_value=0),
         patch("app.api.identity.admin._count_database_instances_admin", return_value=0),
         patch("app.api.identity.admin._count_identity_users_projects", return_value=(0, 0)),

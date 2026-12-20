@@ -117,7 +117,6 @@
 	"myResources.category.database_backups": "データベースバックアップ",
 	"myResources.category.k3s_clusters": "K3s クラスター",
 	"myResources.category.waygate_gateways": "Waygate ゲートウェイ",
-	"myResources.category.containers": "コンテナー",
 	"myResources.category.magnum_clusters": "Magnum クラスター",
 	"myResources.category.shares": "共有ファイル",
 	"myResources.category.share_snapshots": "共有スナップショット",

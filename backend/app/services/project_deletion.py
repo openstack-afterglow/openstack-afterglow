@@ -12,9 +12,6 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from app.services import zun
-from app.services.service_proxy import join_version_aware_url
-
 _PAGE_SIZE = 200
 _SAMPLE_LIMIT = 5
 _OWNER_KEYS = ("project_id", "tenant_id")
@@ -380,17 +377,6 @@ def inspect_project_resources(conn: Any, project_id: str) -> dict:
         "database",
         ("database",),
         lambda: _raw_pages(conn.database, "/configurations", "configurations"),
-    )
-    optional(
-        "containers",
-        "container",
-        ("container",),
-        lambda: _raw_pages(
-            conn.session,
-            join_version_aware_url(zun._get_zun_endpoint(conn), "/v1/containers"),
-            "containers",
-            params={"all_projects": True},
-        ),
     )
     # Magnum admin lists span every project. The compact cluster list omits
     # project_id; detail preserves it.

@@ -7,7 +7,6 @@
   import { startLogout } from '$lib/utils/logout';
   import { goto } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
-  import { cloudShell } from '$lib/stores/cloudShell.svelte';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -111,7 +110,6 @@
       await api.delete(`/api/v1/auth/sessions/${jti}`, token, projectId);
       await loadSessions();
       if (sessions.length === 0) {
-        await cloudShell.close('logout', { keepDock: false });
         logoutInProgress.set(true);
         clearAuth();
         try {

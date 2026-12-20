@@ -16,7 +16,6 @@ const INVENTORY_PATHS: Record<string, true> = {
 	'/api/v1/admin/all-floating-ips': true,
 	'/api/v1/admin/all-subnets': true,
 	'/api/v1/admin/topology': true,
-	'/api/v1/admin/all-containers': true,
 	'/api/v1/admin/all-file-storages': true,
 	'/api/v1/admin/all-loadbalancers': true,
 	'/api/v1/admin/images': true,

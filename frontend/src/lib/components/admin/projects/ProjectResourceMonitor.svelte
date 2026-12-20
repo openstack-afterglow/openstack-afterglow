@@ -28,7 +28,7 @@
 	const kinds = ['instances', 'server_groups', 'volumes', 'volume_snapshots', 'volume_backups',
 		'networks', 'subnets', 'routers', 'ports', 'floating_ips', 'security_groups', 'images',
 		'load_balancers', 'shares', 'share_snapshots', 'object_containers', 'secrets', 'secret_containers',
-		'database_instances', 'database_backups', 'containers', 'clusters', 'stacks', 'share_networks',
+		'database_instances', 'database_backups', 'clusters', 'stacks', 'share_networks',
 		'security_services', 'secret_orders', 'database_configurations', 'cluster_templates', 'child_projects'] as const;
 	type Kind = typeof kinds[number];
 	interface Resource { id: string; name: string | null; status: string | null }

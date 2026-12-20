@@ -117,7 +117,6 @@
 	"myResources.category.database_backups": "Nakala rudufu za hifadhidata",
 	"myResources.category.k3s_clusters": "Makundi ya K3s",
 	"myResources.category.waygate_gateways": "Malango ya Waygate",
-	"myResources.category.containers": "Makontena",
 	"myResources.category.magnum_clusters": "Makundi ya Magnum",
 	"myResources.category.shares": "Share",
 	"myResources.category.share_snapshots": "Nakala za muda za share",

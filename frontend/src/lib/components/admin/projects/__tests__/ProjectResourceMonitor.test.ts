@@ -58,12 +58,12 @@ describe('ProjectResourceMonitor scoped normal deletion', () => {
 		await screen.findByText(resource.name);
 		expect(mocks.get).toHaveBeenCalledOnce();
 	});
-	it('loads the initial URL kind, preserves exact scope on filter navigation and back link, and offers all 29 kinds', async () => {
+	it('loads the initial URL kind, preserves exact scope on filter navigation and back link, and offers all 28 kinds', async () => {
 		render(Route);
 		await screen.findByText(resource.name);
 		expect(mocks.get).toHaveBeenCalledWith(listPath, 'admin-token', 'observation-project', expect.objectContaining({ refresh: true, cache: 'no-store', signal: expect.any(AbortSignal) }));
 		const picker = screen.getByRole('combobox', { name: t('resourceMonitor.kind') }) as HTMLSelectElement;
-		expect(picker.value).toBe('volumes'); expect(picker.options).toHaveLength(29);
+		expect(picker.value).toBe('volumes'); expect(picker.options).toHaveLength(28);
 		expect([...picker.options].every(option => option.text !== option.value)).toBe(true);
 		expect(screen.getByRole('link', { name: t('resourceMonitor.back') }).getAttribute('href')).toBe('/admin/projects?domain_id=domain+%2F%3F');
 		await fireEvent.change(picker, { target: { value: 'volumes' } });

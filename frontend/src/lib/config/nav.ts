@@ -160,7 +160,6 @@ export const userNavSections: NavSection[] = [
     service: 'containers',
     items: [
       withLabel('items.k8sClusters', { href: '/dashboard/containers/clusters', icon: navIcons.cluster, service: 'magnum' }),
-      withLabel('items.containers', { href: '/dashboard/containers/instances', icon: navIcons.container, service: 'zun' }),
       withLabel('items.drover', { href: '/dashboard/drover', icon: navIcons.cluster, service: 'k3s' }),
     ],
   }),
@@ -257,10 +256,9 @@ export const adminNavSections: NavSection[] = [
     ],
   }),
   withLabel('sections.containers', {
-    prefix: '/admin/containers',
+    prefix: '/admin/drover',
     icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
     items: [
-      withLabel('items.allContainers', { href: '/admin/containers', icon: navIcons.container, service: 'zun' }),
       withLabel('items.drover', { href: '/admin/drover', icon: navIcons.cluster, service: 'k3s' }),
       withLabel('items.clusterTemplates', { href: '/admin/drover/templates', icon: navIcons.templates, service: 'k3s' }),
     ],

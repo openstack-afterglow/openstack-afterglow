@@ -1,6 +1,6 @@
 ---
 # Input: afterglow_image_ref_service. Only application images are listed here;
-# datastore, Cloud Shell and unmanaged Lumen pool images remain role/operator-owned.
+# datastore and unmanaged Lumen pool images remain role/operator-owned.
 # Keep this include private: sibling preparation must not publish Afterglow's
 # defaults (or evaluate its credential-bearing service dictionaries).
 - name: Image references | Prepare enabled application images

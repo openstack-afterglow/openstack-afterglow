@@ -85,10 +85,9 @@ _mark("api.compute")
 # ---------------------------------------------------------------------------
 # app.api.container
 # ---------------------------------------------------------------------------
-from app.api.container import clusters_router, containers_router
+from app.api.container import clusters_router
 
 _mark("api.container")
-from app.api.cloud_shell import router as cloud_shell_router
 from app.api.common.traffic_analytics import (
     admin_router as admin_traffic_router,
 )
@@ -427,8 +426,6 @@ _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/gpu-reservations", "gpu_reservation"),
     ("/api/v1/keypairs", "keypair"),
     ("/api/v1/networks", "network"),
-    ("/api/v1/cloud-shell", "cloud_shell"),
-    ("/api/v1/containers", "container"),
     ("/api/v1/libraries", "library"),
     ("/api/v1/volumes", "volume"),
     ("/api/v1/routers", "router"),
@@ -671,7 +668,6 @@ async def activity_audit_middleware(request: Request, call_next):
         }
         rtype, rid = mapped if mapped else ("auth" if auth_request else "request", None)
         if not info.get("user_id") or rtype in {
-            "cloud_shell",
             "invitation",
             "secret",
             "secret_container",
@@ -894,10 +890,6 @@ if _svc_cfg.service_manila_enabled:
     )
 if _svc_cfg.service_magnum_enabled:
     app.include_router(clusters_router, prefix="/api/v1/clusters", tags=["clusters"])
-if _svc_cfg.service_zun_enabled:
-    app.include_router(containers_router, prefix="/api/v1/containers", tags=["containers"])
-if _svc_cfg.service_cloud_shell_enabled:
-    app.include_router(cloud_shell_router, prefix="/api/v1/cloud-shell", tags=["cloud-shell"])
 if _svc_cfg.service_k3s_enabled:
     from app.api.drover import drover_admin_router, drover_callback_router, drover_proxy_router
     from app.api.internal_k3s import router as internal_k3s_router
@@ -1573,10 +1565,6 @@ async def start_background_workers():
     if _svc_cfg.service_mcp_enabled:
         await start_mcp_transport()
         roles["mcp-cleanup"] = _mcp_cleanup_loop
-    if _svc_cfg.service_cloud_shell_enabled:
-        from app.services.cloud_shell import reconciliation_loop
-
-        roles["cloud-shell-reconciliation"] = reconciliation_loop
 
     if _db_cfg.worker_runtime_mode != "static" and _db_cfg.worker_runtime_reconcile_interval > 0:
         from app.services.worker_runtime import reconcile_loop

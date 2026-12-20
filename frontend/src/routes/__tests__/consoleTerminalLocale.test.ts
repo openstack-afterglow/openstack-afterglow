@@ -91,17 +91,16 @@ vi.mock('$lib/api/client', () => ({
 // The SvelteKit mock supplies a writable store; the public API intentionally exposes Readable.
 const routePage = page as unknown as Writable<{ url: URL; route: { id: string } }>;
 
-async function mountTerminal(route: string, kind: 'container' | 'k3s') {
+async function mountTerminal(route: string) {
 	routePage.set({ url: new URL(`http://localhost${route.replace('[id]', 'resource')}`), route: { id: route } });
-	render(Harness, { kind, admin: route.startsWith('/admin/') });
+	render(Harness, { admin: route.startsWith('/admin/') });
 	await waitFor(() => expect(sockets).toHaveLength(1));
 	sockets[0].open();
 	await tick();
 	return { terminal: terminals[0], socket: sockets[0] };
 }
 
-function output(kind: 'container' | 'k3s', text: string) {
-	if (kind === 'container') return text;
+function output(text: string) {
 	const bytes = new TextEncoder().encode(text);
 	const frame = new Uint8Array(bytes.length + 1);
 	frame[0] = 1;
@@ -126,21 +125,16 @@ describe('console terminal lifetime across language changes', () => {
 		initLocale('ko');
 	});
 
-	it.each([
-		['/dashboard/containers/instances/[id]', 'container'],
-		['/dashboard/drover', 'k3s'],
-		['/dashboard/drover/[id]', 'k3s'],
-		['/admin/drover', 'k3s'],
-	] as const)('preserves input, socket and remote output on %s', async (route, kind) => {
-		const { terminal, socket } = await mountTerminal(route, kind);
-		socket.message(output(kind, 'before-language-change\n'));
+	it.each(['/dashboard/drover', '/dashboard/drover/[id]', '/admin/drover'] as const)('preserves input, socket and remote output on %s', async (route) => {
+		const { terminal, socket } = await mountTerminal(route);
+		socket.message(output('before-language-change\n'));
 		for (const locale of ['en', 'ja', 'zh-CN', 'ko'] as const) {
 			setLocale(locale);
 			await tick();
 			expect(terminal.disposed).toBe(false);
 			expect(socket.readyState).toBe(TestSocket.OPEN);
 		}
-		socket.message(output(kind, 'after-language-change\n'));
+		socket.message(output('after-language-change\n'));
 		const text = terminal.writes.map(value => typeof value === 'string' ? value : new TextDecoder().decode(value)).join('');
 		expect(text).toContain('before-language-change\nafter-language-change\n');
 		terminal.emitData('echo still-connected\n');
@@ -152,15 +146,15 @@ describe('console terminal lifetime across language changes', () => {
 	});
 
 	it.each(['/dashboard/account', '/admin/settings'])('retains locale remount cleanup for ordinary pages at %s', async route => {
-		const { terminal, socket } = await mountTerminal(route, 'container');
+		const { terminal, socket } = await mountTerminal(route);
 		setLocale('en');
 		await tick();
 		expect(socket.readyState).toBe(TestSocket.CLOSED);
 		expect(terminal.disposed).toBe(true);
 	});
 
-	it.each(['/dashboard/containers/instances/[id]', '/admin/drover'])('retires old private state on logical scope ABA at %s', async route => {
-		const { terminal, socket } = await mountTerminal(route, 'container');
+	it.each(['/dashboard/drover/[id]', '/admin/drover'])('retires old private state on logical scope ABA at %s', async route => {
+		const { terminal, socket } = await mountTerminal(route);
 		auth.update(state => ({ ...state, projectId: 'other-project' }));
 		auth.update(state => ({ ...state, projectId: 'project' }));
 		await tick();
@@ -168,8 +162,8 @@ describe('console terminal lifetime across language changes', () => {
 		expect(socket.readyState).toBe(TestSocket.CLOSED);
 	});
 
-	it.each(['/dashboard/containers/instances/[id]', '/admin/drover'])('keeps the workspace mounted across ordinary bearer rotation at %s', async route => {
-		const { terminal } = await mountTerminal(route, 'container');
+	it.each(['/dashboard/drover/[id]', '/admin/drover'])('keeps the workspace mounted across ordinary bearer rotation at %s', async route => {
+		const { terminal } = await mountTerminal(route);
 		auth.update(state => ({ ...state, token: 'rotated-synthetic-token' }));
 		await tick();
 		// The terminal transport may renew, but the mounted terminal/input survives.
@@ -177,7 +171,7 @@ describe('console terminal lifetime across language changes', () => {
 	});
 
 	it('does not mount an outgoing private page during a pending project switch', async () => {
-		await mountTerminal('/dashboard/containers/instances/[id]', 'container');
+		await mountTerminal('/dashboard/drover/[id]');
 		projectSwitching.set(true);
 		await tick();
 		const duringSwitch = sockets.length;

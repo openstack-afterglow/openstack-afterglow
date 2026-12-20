@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "Futa nakala ya muda ya volumu",
 	"task.deleteBackup": "Futa nakala rudufu ya volumu",
 	"task.deleteDatabase": "Futa instansi ya hifadhidata",
-	"task.deleteContainer": "Futa kontena",
 	"task.deleteNetwork": "Futa mtandao",
 	"task.deleteSubnet": "Futa subnet",
 	"task.mcp": "MCP: {name}",

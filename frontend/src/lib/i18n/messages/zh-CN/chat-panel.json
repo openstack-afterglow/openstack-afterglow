@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "删除卷快照",
 	"task.deleteBackup": "删除卷备份",
 	"task.deleteDatabase": "删除数据库实例",
-	"task.deleteContainer": "删除容器",
 	"task.deleteNetwork": "删除网络",
 	"task.deleteSubnet": "删除子网",
 	"task.mcp": "MCP：{name}",

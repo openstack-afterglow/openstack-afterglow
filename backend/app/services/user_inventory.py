@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, quote, urlsplit
 from fastapi import HTTPException, Request
 
 from app.config import get_settings
-from app.services import keystone, manila, project_service, service_proxy, swift, zun
+from app.services import keystone, manila, project_service, service_proxy, swift
 from app.services.cache import cached_call, ttl_normal
 from app.services.palimpsest_authorization import authorize_current_package_request
 from app.services.service_authorization import authorize_service_request
@@ -38,7 +38,6 @@ CATALOG = {
     "database_backups": ("/dashboard/database/backups", "trove"),
     "k3s_clusters": ("/dashboard/drover", "k3s"),
     "waygate_gateways": ("/dashboard/network/waygate", "waygate"),
-    "containers": ("/dashboard/containers/instances", "zun"),
     "magnum_clusters": ("/dashboard/containers/clusters", "magnum"),
     "shares": ("/dashboard/file-storage", "manila"),
     "share_snapshots": ("/dashboard/file-storage/snapshots", "manila"),
@@ -59,7 +58,6 @@ DETAIL = {
     "load_balancers",
     "database_instances",
     "k3s_clusters",
-    "containers",
     "magnum_clusters",
     "shares",
     "buckets",
@@ -259,13 +257,6 @@ def rest_list(get, path: str, key: str, endpoint: str = "") -> list:
         if not isinstance(links, list):
             raise ValueError("Invalid continuation links")
         next_links = [link.get("href") for link in links if isinstance(link, dict) and link.get("rel") == "next"]
-        # Zun's native collection API also emits a top-level next URL.
-        native_next = payload.get("next")
-        if native_next is not None:
-            if not isinstance(native_next, str) or not native_next:
-                raise ValueError("Invalid native continuation")
-            if not next_links or next_links != [native_next]:
-                next_links.append(native_next)
         if len(next_links) > 1:
             raise ValueError("Ambiguous continuation")
         path = _relative_next(next_links[0], endpoint, path) if next_links else ""
@@ -318,13 +309,6 @@ def native_rows(conn, category: str, project_id: str, user_id: str) -> list:
         return rest_list(client.get, path, key, client._url("/").rstrip("/"))
     if category == "magnum_clusters":
         return list(conn.container_infrastructure_management.clusters())
-    if category == "containers":
-        endpoint = zun._get_zun_endpoint(conn)
-
-        def get(path):
-            return conn.session.get(service_proxy.join_version_aware_url(endpoint, path))
-
-        return rest_list(get, "/v1/containers", "containers", endpoint)
     if category == "buckets":
         swift._apply_endpoint_override(conn)
         # Swift's account endpoint (AUTH_<project>) is project-bound and does not

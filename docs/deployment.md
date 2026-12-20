@@ -4,7 +4,7 @@
 
 Afterglow는 Docker Compose(개발/소규모), Kubernetes(프로덕션), ArgoCD(GitOps) 세 가지 배포 방식을 지원합니다.
 
-Kolla 표준 `reconfigure`는 Cloud Shell 또는 Manila 활성 시 toolbox CLI의 인증 설정을 각 검사보다 먼저 준비한다. 애플리케이션 이미지의 `latest` 자동 선택은 명시적 `*_image_ref`와 버전 pin이 없는 경우에만 적용되며, datastore pin과 migration 전 복구 검증은 별도로 유지한다.
+Kolla 표준 `reconfigure`는 Manila 활성 시 toolbox CLI의 인증 설정을 각 검사보다 먼저 준비한다. 애플리케이션 이미지의 `latest` 자동 선택은 명시적 `*_image_ref`와 버전 pin이 없는 경우에만 적용되며, datastore pin과 migration 전 복구 검증은 별도로 유지한다.
 Kolla 이미지 선택의 readiness 오류가 남은 controller에서 발생하면, 첫 targeted controller가 앞선 태스크에서 실패했는지 확인하고 출력에서 그 호스트의 첫 `fatal`을 찾습니다. 선택은 첫 targeted controller에서만 실행되므로 이 오류는 원래 실패의 2차 증상일 수 있습니다.
 Kolla의 `afterglow_backend_workers`는 backend **호스트당** Uvicorn 프로세스 수이며 기본값은 기존과 같은 `1`이다. 양의 정수만 허용한다. 증설 전 프로세스별 DB 연결 풀·메모리·백그라운드 작업과 스트림 재연결을 검증하고, 별도 승인된 reconfigure에서 적용한다. 설정 변경만으로 운영에 반영되지 않는다. 자세한 내용은 `deploy/kolla/README.md`를 참조한다.
 현재 `/api/v1/metrics`의 counter·histogram은 프로세스별이며 multiprocess collector가 없다. 워커가 여러 개면 scrape마다 다른 registry에 도달할 수 있으므로 이 지표만으로 전체 처리량이나 p95/p99를 판단하지 않는다. 워커 수 비교에는 외부 부하 생성기 또는 ingress의 요청 시간과 스트림 첫 이벤트·완료 시간을 사용한다.
@@ -1636,7 +1636,7 @@ Kolla는 매 `genconfig`/`reconfigure`/`upgrade`에서 현재 globals/passwords(
 ### 공유 background process의 다중 컨트롤러 분배
 
 - 모든 Afterglow API·Notion worker replica는 같은 Redis/Valkey primary·logical DB와 같은 SQL DB를 사용해야 합니다. Namespace는 `afterglow:background:api`(API 유지보수 역할), `afterglow:auto_backup`, `afterglow:builds`, `afterglow:notion:work`, `afterglow:db_auto_backup`, `afterglow:worker_runtime:<mode>:<hash>`입니다. 새 설정 키·cron·worker service는 없습니다.
-- API의 snapshot·block-consumer·host-health·GPU exporter 보안 그룹 재부착(`gpu-monitoring-security-groups`, `[monitoring] auto_sg_enabled`와 `scrape_cidr`가 있을 때)·Swift trash·MCP·Cloud Shell 정리 루프는 설정된 역할만 살아 있는 API process에 나뉘며, process가 합류·이탈하면 재분배합니다. Cinder/Trove 백업·Notion 대상·build/import·worker-runtime 대상은 모든 process가 참여하고 leader만 registry를 발행합니다. 분배는 process 단위이므로 controller별 worker 수가 다르면 물리 가중치는 같지 않습니다.
+- API의 snapshot·block-consumer·host-health·GPU exporter 보안 그룹 재부착(`gpu-monitoring-security-groups`, `[monitoring] auto_sg_enabled`와 `scrape_cidr`가 있을 때)·Swift trash·MCP 정리 루프는 설정된 역할만 살아 있는 API process에 나뉘며, process가 합류·이탈하면 재분배합니다. Cinder/Trove 백업·Notion 대상·build/import·worker-runtime 대상은 모든 process가 참여하고 leader만 registry를 발행합니다. 분배는 process 단위이므로 controller별 worker 수가 다르면 물리 가중치는 같지 않습니다.
 - 정상 종료(SIGTERM)는 진행 중 SDK·HTTP를 drain한 뒤 lease를 회수하고 membership에서 빠집니다. Hard crash 인계는45초 membership 만료와 다음 heartbeat/scan을 기다리며 해당 대상의 남은90초 execution lease를 우회하지 않습니다. Leader crash 동안에도 정상 실행자의 배정은 후계 leader 스캔까지 유지됩니다.
 - Worker runtime 관리는 Docker는 Engine ID, Kubernetes는 `notion-worker` Deployment UID 단위로 조정합니다. Kubernetes는 기존 Deployment `get`과 `deployments/scale` `patch` 권한만 쓰며, scale PATCH에 UID·resourceVersion precondition을 포함하므로 재생성·동시 변경된 Deployment는 409로 거부되고 다음 주기에 다시 읽습니다.
 - 이미 접수되었거나 결과가 불명확한 CREATE·백업은 재발행하지 않고 관측합니다. 이 보장은 공유 Redis persistence·failover 데이터 보존, 시간 동기화와 모든 replica의 동일 버전 전환을 전제로 합니다. 구형 process와 혼합 실행하지 말고 전체 API·worker를 함께 교체하세요. Drover·Lumen·Waygate·Palimpsest Hub는 각 저장소의 rollout 절차(구형 SQL worker·controller 중지 후 교체)를 따릅니다.
@@ -1715,130 +1715,6 @@ kolla-ansible reconfigure -i multinode --limit control --tags prometheus        
 ```
 
 검증: Bearer 토큰으로 SD 엔드포인트가 200과 `dcgm_exporter` 그룹을 반환하는지, Prometheus `/api/v1/targets`의 `scrapePool=dcgm-exporter-afterglow-sd`가 `up`인지, 등록된 GPU 게스트의 `DCGM_FI_DEV_GPU_UTIL{instance_id="<uuid>"}` 시리즈가 보이는지 확인합니다. 롤백은 백업한 `prometheus.yml.d`와 `afterglow.conf`/`secrets.yml`을 복원하고 같은 두 reconfigure를 반복합니다(새 파일을 지우면 job이 사라집니다).
-
----
-
-## 전역 Cloud Shell 선택 배포
-
-Cloud Shell은 Afterglow backend Pod/container 안에서 shell을 실행하지 않습니다. 운영자가 미리 만든 **전용 OpenStack 프로젝트**에서 사용자별·논리 프로젝트별 Cinder 홈과 세션별 Zun 컨테이너를 실행합니다. 일반 Afterglow 서비스 프로젝트, 사용자 tenant 프로젝트, Cloud Shell 프로젝트는 서로 달라야 합니다.
-
-#### OpenStack 선행 조건
-
-1. `afterglow-cloud-shell` 같은 전용 프로젝트를 하나 만들고 UUID를 고정합니다. 이름이 중복되면 활성화하지 않습니다.
-2. Afterglow service user가 이 전용 프로젝트에서 Zun·Cinder·Neutron 자원을 관리할 역할을 받아야 합니다. 세션 정리는 owner 권한의 `stop=true` 삭제를 사용하므로 기본 policy에서는 `member`로 충분하며, Kolla Keystone setup은 기존대로 전용 프로젝트 `admin`을 부여합니다. 사용자 Keystone token으로 Zun/Cinder lifecycle을 관리하지 않습니다.
-3. `network_id`는 선택 사항입니다. 비우면 전용 프로젝트의 기존 default-network 정책을 따릅니다. 선택 네트워크는 subnet과 external 연결이 필요하며 명시적 override는 전용 프로젝트 소유여야 합니다. `security_group`은 exact project-owned ID로 확정하고 실제 규칙이 모두 egress이며 ingress·remote-group/address-group이 없어야 합니다. Self-ingress가 있는 `default`는 거부되므로 별도 egress-only 그룹을 준비합니다. Kolla가 기존 규칙을 자동 변경하지 않으며 backend default-network 준비 정책은 유지합니다.
-4. Zun, Kuryr, etcd, Docker/containerd Zun integration, Cinder-backed Zun volume mount와 하나 이상의 `zun-compute`를 준비합니다. Backend에서 Keystone/Cinder/Zun API와 Zun exec WebSocket endpoint에 접근할 수 있어야 합니다. Zun API는 container microversion 1.36 이상을 지원해야 하고, zun-compute는 Cinder volume을 attach해 처음 mount할 때 ext4로 format할 수 있어야 합니다.
-5. Image 정본은 [openstack-afterglow/openstack-client](https://github.com/openstack-afterglow/openstack-client)이며 GitLab 최신화 소스와 Afterglow의 보안 bootstrap을 함께 빌드합니다. 기본은 `ghcr.io/openstack-afterglow/openstack-client:slim`(Debian), 대안은 `:alpine`입니다. 운영 설정에는 `linux/amd64`와 `linux/arm64` manifest의 실제 `@sha256:<manifest-digest>`를 사용하고 이동 태그나 bare image는 사용하지 않습니다. Afterglow monorepo는 별도 Cloud Shell image를 빌드하지 않습니다.
-6. Cinder volume count/gigabytes와 Zun container/CPU/RAM quota는 **전용 프로젝트**에 적용합니다. 사용자 tenant quota를 Cloud Shell 용량으로 사용하거나 늘리지 않습니다. 최대 동시 세션은 전역 사용자당 1개지만 영구 홈은 사용자×논리 프로젝트마다 하나이므로 예상 project 수를 volume quota에 반영합니다.
-7. **모든 eligible compute**에 `services/zun-cloud-shell`의 pinned native integration을 설치·qualification한 다음 strict backend를 활성화합니다. Stock Zun의 CPU shares는 quota가 아니고 container1.36에 임의 PID/rootfs/I/O 제어 옵션을 보내지 않습니다. Native proof가 없거나 불일치하면 셸은 `ready`에 도달하지 않습니다. 이 변경은 compute 이미지·rootwrap·네트워크를 자동 배포하지 않습니다.
-
-기본 runtime 설정 예시:
-
-```toml
-[services]
-zun = true
-cloud_shell = true
-
-[cloud_shell]
-service_project_id = "<dedicated-project-uuid>"
-image = "ghcr.io/openstack-afterglow/openstack-client@sha256:<64-hex-digest>"
-image_pull_policy = "" # Zun 기본값; always / ifnotpresent / never 선택 가능
-registry_id = "" # 비공개 registry는 전용 프로젝트의 Zun registry UUID
-network_id = "" # 전용 프로젝트 default 네트워크
-security_group = "cloud-shell-egress-only"
-auth_url = "https://keystone.example.com:5000/v3"
-interface = "public"
-volume_type = "ceph"
-home_size_gib = 5
-cpu = 1.0
-memory_mib = 1024
-# 세 mandatory metadata 주소 + 실제 operator 관리망. Native compute와 exact 일치.
-blocked_cidrs = ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"]
-idle_timeout_seconds = 1200
-max_session_seconds = 3600
-ticket_ttl_seconds = 60
-reconcile_interval_seconds = 60
-zun_websocket_origin = "wss://zun.example.com"
-```
-
-`auth_url`과 `zun_websocket_origin`은 backend가 신뢰하는 고정 HTTPS/WSS endpoint입니다. 브라우저에 공개되는 값이 아니며 redirect나 untrusted HTTP fallback을 허용하지 않습니다. `SECRET_KEY`는 관리 volume/container metadata HMAC에도 쓰이므로 홈을 유지하는 동안 회전하면 기존 리소스를 자동 채택하지 않습니다.
-
-#### Native build·host qualification
-
-`services/zun-cloud-shell`은 Zun commit `17a8a03d19ac0a063ff7bb7e54e8503bd60536cd`만 설치 대상으로 받습니다. `prepare_build.py`는 requirements commit·constraints/source digest·전체 입력 manifest를 검증하고 binary wheel만 다운로드합니다. 각 `linux/arm64`, `linux/amd64`용 Python3.12 builder에서 architecture-matching 승인 wheelhouse를 준비합니다. Wheel 없는 sdist를 networked install로 우회하지 말고 별도 offline builder에서 준비한 wheel을 제공합니다. 빌드는 network 없이 수행하며 approved digest-pinned base에 git·cc/static libc·nsenter·iproute2와 wheel의 native library가 필요합니다.
-
-```bash
-# 저장소 root. 각 architecture builder에서 TARGET_ARCH와 승인 base digest를 설정한다.
-python services/zun-cloud-shell/prepare_build.py --prepare "services/zun-cloud-shell/build-inputs/${TARGET_ARCH:?}" --wheelhouse "${APPROVED_WHEELHOUSE:?}"
-docker build --network none --platform "linux/${TARGET_ARCH}" --build-arg PYTHON_IMAGE="${APPROVED_NATIVE_BASE:?}" -f services/zun-cloud-shell/Dockerfile -t "afterglow-cloud-shell-native:${TARGET_ARCH}" services/zun-cloud-shell
-docker build --network none --platform "linux/${TARGET_ARCH}" --build-arg COMPILER_IMAGE="${APPROVED_NATIVE_BASE}" -f services/zun-cloud-shell/sandbox/Dockerfile -t "afterglow-cloud-shell-holder:${TARGET_ARCH}" services/zun-cloud-shell
-```
-
-첫 Dockerfile은 installed-native 검증 image입니다. 운영 Kolla Zun image 자체를 자동 생성·승격하지 않습니다. 운영 builder도 같은 pinned pristine Zun source에 `install.py`를 실행하고 extension package를 설치해야 합니다. Installer는 index의 assume-unchanged/skip-worktree나 replace object를 신뢰하지 않고 전체 실제 bytes/mode·고정 anchor를 쓰기 전에 검증하며 이미 patch된 tree 재적용도 거부합니다. 기존 실행 중 파일을 덮어쓰지 말고 새 image의 loaded-driver/module 경로와 receipt digest를 확인합니다.
-
-운영 Zun 설정의 `[afterglow_cloud_shell]`에는 `enabled=true`, 정확한 `service_project_id`/`service_user_id`, backend와 동일한 `blocked_cidrs`, 게시·확인한 holder의 digest-pinned `sandbox_image`, host-local worker들이 공유하는 `lock_path=/var/lib/zun/cloud-shell-locks`를 둡니다. Default는 disabled이며 사용자 label로 enforcement를 우회하지 않습니다. Root-owned effective rootwrap filter에 installer의 `afterglow-cloud-shell` registration(`afterglow_zun_cloud_shell.namespace.context`)을 반영하고 host `/proc/<pid>/ns/net` 및 `/var/run/docker/netns/*`가 실제 Docker daemon의 namespace와 동일하게 보여야 합니다. Remote Docker·다른 VM의 PID·필요한 host visibility/capability가 없는 topology는 지원하는 척하지 않고 거부합니다.
-
-Native holder가 Kuryr network를 먼저 확보하고 host privsep가 **사용자 container 생성/시작 전** metadata/관리망 policy denial을 설치·readback합니다. Holder는 static `/pause`, UID65534·cap-drop-ALL·no-new-privileges·RO·CPU0.1/RAM32MiB/PID8/log없음이며 user container는 그 network namespace에 들어갑니다. Session당 holder overhead도 호스트 capacity에 포함합니다. User runtime은 CFS CPU0.01..1.0, RAM256..1024MiB/swap동일, PID512, RO rootfs, tmpfs128MiB/shm64MiB, json-file8m×3, private runc/no-restart를 확인합니다. 최초 setuid bootstrap을 깨는 container-wide no-new-privileges/cap-drop-ALL/nosuid를 user workload에 임의 추가하지 않습니다.
-
-Mandatory deny는 IPv4 metadata와 두 IPv6 metadata 경로뿐이며 실제 관리망은 운영자가 추가해야 합니다. CLI가 필요한 catalog endpoint까지 차단하지 않도록 positive control과 함께 검증합니다. Lifecycle/show/sync/exec·동시 reboot/readback, 정확한 user-before-holder/own-port cleanup, Cinder attach/detach·보존, 두 architecture holder 실행을 staging에서 검증합니다. 공유 kernel·user namespace remapping·RBD I/O QoS는 이 profile의 보장이 아니며 별도 host/storage 정책입니다. Local fake Docker/Kuryr tests나 별도 Linux namespace smoke는 실제 compute fleet 수용 증거가 아닙니다.
-
-롤아웃 순서는 신규 승인을 비활성화하고 활성 lease/기존 stock container를 보존 정리 → 전체 eligible native compute image/config/privsep/Kuryr qualification → backend/frontend strict admission 전환 → disposable identity live smoke입니다. Native hook을 먼저 활성화하면서 이전 stock 관리 세션을 채택하지 않습니다. DMSLab의 승인된 실제 재설정은 `/etc/kolla`에서 `kolla-ansible reconfigure -i multinode --limit compute`, 이어서 `kolla-ansible reconfigure -i multinode --limit control --tags afterglow,lumen,waygate,drover,palimpsest` 순서와 전체 group 범위를 유지하며 실행 전 별도 운영 승인이 필요합니다.
-
-Resource-owner fence/strict receipt reader를 모르는 구형 API와 혼용하지 않습니다. 기존 승인/lease/receipt를 drain하고 matching API cohort를 전환합니다. No-TTL owner는 liveness TTL 만료만으로 지우지 않으며 receipt 유실·손상·unknown CREATE/home은 exact native inventory/소유권/완료 증거를 복구하는 운영자 reconciliation 대상입니다. Redis `resource-owner` key 삭제를 자동 복구나 재접속 요령으로 사용하지 않습니다.
-
-#### 이미지 소스와 가져오기 정책 선택
-
-- `image`에는 GHCR 또는 호환 registry의 전체 image reference를 지정합니다. 원본 GitLab 주소는 `glcr.dmslab.re.kr/system/openstack/openstack-client`입니다. 어느 registry든 Afterglow bootstrap helper와 위 PTY protocol을 포함한 이미지만 사용할 수 있습니다. 일반 CLI image로 자동 대체하지 않습니다.
-- `image_pull_policy`의 빈 값은 요청 필드를 생략해 Zun 기본값을 따릅니다. `always`는 매번 pull, `ifnotpresent`는 로컬에 없을 때 pull, `never`는 로컬 image만 사용합니다. Stock Zun의 명시적 pull policy는 `container:create:image_pull_policy` 관리자 권한이 필요하므로 member 전용 서비스 계정은 빈 값을 유지합니다. 권한 오류 때 임의로 다른 정책으로 재시도하지 않습니다.
-- 비공개 GHCR/GitLab은 전용 Cloud Shell 프로젝트에 registry 인증정보를 등록하고 해당 UUID를 `registry_id`로 지정합니다. GHCR은 최소 `read:packages` 권한의 credential을 사용합니다. 비밀번호·PAT는 Zun에서 관리하며 Afterglow 설정·브라우저에는 넣지 않습니다. Zun POST는 `image_driver="docker"`와 선택 시 `registry=<UUID>`를 사용합니다(`registry_id`는 응답 필드).
-- 환경 변수 `CLOUD_SHELL_IMAGE`, `CLOUD_SHELL_IMAGE_PULL_POLICY`, `CLOUD_SHELL_REGISTRY_ID`가 TOML보다 우선합니다. Kolla는 `afterglow_cloud_shell_image{,_pull_policy}`와 `afterglow_cloud_shell_registry_id`, Helm은 `cloudShell.image`, `cloudShell.imagePullPolicy`, `cloudShell.registryId`로 같은 값을 전달합니다. Helm의 이 정책은 backend Pod의 Kubernetes pull policy가 아니라 Zun workload 설정입니다.
-- 아직 image가 게시되지 않았으면 `cloud_shell=false`로 설정을 준비할 수 있습니다. 활성 세션의 pull 실패는 오류이며 fallback image나 가짜 ready를 만들지 않습니다. 생성된 세션 container는 기존 exact-owner cleanup을 따르고 영구 홈은 유지합니다. 비공개 package의 게시 여부와 pull 권한은 별도로 준비해야 합니다.
-
-
-#### Kolla
-
-`/etc/kolla/config/afterglow/globals.yml`에 `afterglow_service_zun_enabled: true`, `afterglow_service_cloud_shell_enabled: true`와 `afterglow_cloud_shell_*` 값을 설정합니다. Image는 digest-pinned manifest이며 project ID, public auth URL, Zun WSS origin을 지정합니다. Network ID는 기본 선택 시 비워 두고 security group의 기본값은 `default`입니다. Stock Kolla 변수 `enable_zun`, `enable_kuryr`, `enable_etcd`, `docker_configure_for_zun`, `containerd_configure_for_zun`, `zun_configure_for_cinder_ceph`도 모두 활성화합니다.
-
-```bash
-cd /etc/kolla
-kolla-ansible prechecks -i multinode --tags afterglow
-kolla-ansible deploy -i multinode --tags afterglow
-```
-
-Kolla precheck는 static CPU/RAM/CIDR bounds, 전용 project 분리, network/security-group 소유권, project-scoped Zun/Cinder list, 선택 volume type과 compute image 접근을 확인합니다. **실제 SG 규칙/namespace/runtime proof/fleet qualification은 이 precheck의 보장이 아닙니다.** Backend가 홈 생성 전에 실제 SG 규칙을 검증합니다. Keystone 단계는 미리 만든 project와 기존 service-user grant만 처리하며 이 source 변경을 운영 권한 변경으로 간주하지 않습니다.
-
-비공개 image는 각 compute의 Docker client가 manifest를 검사할 credential도 준비해야 합니다. Zun registry credential과 호스트 Docker login은 별개이며 `registry_id`를 설정했다고 Kolla precheck 인증이 자동으로 이전되지 않습니다.
-
-Stock `kolla_toolbox` may omit `python-zunclient`, so `openstack appcontainer list` is not a dependable deployment prerequisite. The Afterglow role uses its packaged `check_cloud_shell_zun.py` inside the existing toolbox instead: it loads the same `kolla` cloud credentials/TLS/catalog, removes the original project/system selectors, authenticates the exact dedicated project, verifies the token project and reads native Zun1.36 containers with limit1. Any denial, substituted scope, invalid list or transport error fails the precheck without printing credentials or resource bodies. It does not install a client package or replace the shared toolbox image. Runtime service-user access and real shell provisioning remain separate acceptance checks.
-
-
-
-#### Kubernetes와 Helm
-
-`config2helm.py --config <경로>/afterglow.conf`는 `[services].cloud_shell`과 `[cloud_shell]` 전체 runtime 설정을 Helm 값으로 변환합니다. 수동 values 편집 없이 선택한 image/pull policy/registry UUID를 유지하며, registry 비밀은 이 변환에 넣지 않습니다.
-
-`generate_k8s.py`는 같은 `[services]`와 `[cloud_shell]` 값을 ConfigMap의 `afterglow.conf`에 렌더합니다. Helm은 `services.zun`, `services.cloud_shell`, `cloudShell.*` values를 같은 계약으로 렌더합니다. Backend Pod는 Keystone/Cinder/Zun HTTP·WSS와 DNS에 접근해야 하며, 실제 image pull과 registry 접근은 Zun compute가 담당합니다. Kubernetes backend Pod의 `imagePullSecrets`로 Zun workload를 인증하지 않습니다. Browser ingress는 기존 `/api/` WebSocket upgrade를 보존합니다.
-
-#### 확인, live smoke, rollback
-
-```bash
-# 정적/모의 lifecycle과 배포 계약
-npm run test:cloud-shell
-npm run test:kolla:contract
-# Image build/CLI/PTY bootstrap smoke는 openstack-client 저장소의 GitHub Actions와 README를 따릅니다.
-
-# 실제 승인 → OpenStack CLI → 종료 → 홈 재사용 → 초기화 (resource mutation)
-# username은 tests/integration/credentials.toml [user]의 disposable identity와 정확히 일치해야 한다.
-CLOUD_SHELL_LIVE_USER_IDENTITY=cloud-shell-smoke \
-CLOUD_SHELL_LIVE_CONFIRM=reset-disposable-home \
-npm run test:live:cloud-shell
-```
-
-Live target은 일반 사용자 integration credential, Redis, 활성화된 Cloud Shell 설정, 실제 Zun/Cinder/Neutron, 게시된 이미지를 요구합니다. `CLOUD_SHELL_LIVE_USER_IDENTITY`는 선택된 integration username과 정확히 일치해야 하고 `CLOUD_SHELL_LIVE_CONFIRM=reset-disposable-home`을 별도로 지정해야 합니다. Test는 첫 조회에서 active session 또는 기존 home이 하나라도 있으면 mutation 전에 실패하므로 운영 사용자 workspace를 채택하거나 삭제하지 않습니다. 오직 absent/inactive baseline에서 자신이 만든 홈만 마지막에 초기화합니다. 별도로 shell에서 catalog/DNS와 허용한 outbound 목적지를 확인하되 secret/token을 출력하지 않습니다. 기본 최대 세션은 1시간이므로 expiry·재조정은 unit contract와 운영 staging의 짧은 허용 설정에서 확인하고 production 값을 검증 목적으로 낮추지 않습니다.
-
-명령 자동완성·`cloud-shell-help`는 workload image 기능입니다. 독립 `openstack-client` 저장소의 네 조합(slim/alpine × amd64/arm64) image smoke가 실제 setuid PTY에서 Tab 결과와 빈/기존 Cinder 홈, 중첩 Bash를 검증한 뒤 게시된 manifest digest로만 `afterglow_cloud_shell_image`를 갱신합니다. 갱신은 기존 표준 Kolla Afterglow reconfigure를 따르며 새 세션부터 적용됩니다. 열린 세션 종료·사용자 홈 reset·dotfile 재작성은 하지 않습니다. Source 변경이나 로컬 image만으로 운영 image가 바뀌었다고 보고하지 않습니다.
-
-Rollback은 먼저 `cloud_shell=false`로 재배포해 새 승인과 router mount를 중지합니다. 최대 세션 시간과 reconciler 정리가 지난 뒤 전용 프로젝트의 managed Zun container가 0인지 확인합니다. 사용자 홈 Cinder volume은 자동 삭제하지 않습니다. 보존/백업/삭제 정책을 정한 뒤 managed metadata가 일치하는 volume만 처리하고, 마지막에 service-user role·network·project를 운영 절차로 제거합니다. 설정을 되돌리는 과정에서 tenant volume이나 이름만 같은 resource를 삭제하지 않습니다.
 
 ---
 

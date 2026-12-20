@@ -117,7 +117,6 @@
 	"myResources.category.database_backups": "Bản sao lưu cơ sở dữ liệu",
 	"myResources.category.k3s_clusters": "Cụm K3s",
 	"myResources.category.waygate_gateways": "Cổng mạng Waygate",
-	"myResources.category.containers": "Vùng chứa",
 	"myResources.category.magnum_clusters": "Cụm Magnum",
 	"myResources.category.shares": "Tài nguyên chia sẻ",
 	"myResources.category.share_snapshots": "Bản chụp nhanh tài nguyên chia sẻ",

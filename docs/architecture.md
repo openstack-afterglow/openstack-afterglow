@@ -34,24 +34,7 @@ python3 scripts/check_architecture.py --staged
 
 Root layout은 전체 폭 header의 브랜드·프로젝트·중앙 검색과 오른쪽 utility를 소유하며, 프로젝트 오른쪽에 별도 서비스 sidebar 복원 버튼을 두지 않습니다. `Sidebar`·`AdminSidebar`는 목적지별 SVG를 포함한 기존 nav 선언·서비스·beta·mockup 조건을 공유 `ConsoleNavigation`에 전달합니다. 모든 폭의 modal 전체 메뉴와 tablet/desktop의 15rem 서비스 sidebar 또는 3.5rem 아이콘 rail을 분리합니다. 가장 긴 visible route 일치가 현재 페이지 제목과 소속 항목을 정합니다. Sidebar 최상단의 같은 버튼으로 접고 펼치며, rail도 각 목적지·tooltip·현재 선택·focus를 유지합니다. Mobile은 panel/rail 폭을 예약하지 않고 drawer에 중복 현재 페이지 row를 만들지 않습니다. 개요와 활동 바로 아래의 독립 topology는 sidebar 공간을 예약하지 않습니다. 프로젝트 설정은 기존 ProjectSelector popup에만 둡니다.
 
-전체 메뉴의 `sidebarOpen`과 서비스 패널/rail의 `sidebarExpanded`는 독립 상태입니다. `ConsoleNavigation`이 route context에 맞는 expanded/collapsed/hidden 상태를 설정하며 `--app-sidebar-offset`의 15rem/3.5rem/0 경계를 고정 panel과 Cloud Shell dock도 사용합니다. SlidePanel은 flex shrink로 현재 workspace에 맞추면서 caller의 폭·최대 폭과 저장된 선호 폭을 보존합니다. `dialogFocus`는 숨겨진 조상·inert 아래 컨트롤을 Tab 순환에서 제외하며, drawer의 프로젝트 popup은 같은 dialog에 portal됩니다. URL·API 권한·project rescope·Cloud Shell lifecycle은 변경하지 않습니다. 실제 UI·breakpoint 계약은 [디자인 시스템](https://github.com/openstack-afterglow/openstack-afterglow/blob/main/DESIGN.md)을 따릅니다.
-
-## 전역 Cloud Shell 경계
-
-Global Cloud Shell은 기존 프로젝트별 Zun container terminal이나 k3s exec overlay의 별칭이 아닙니다. Root layout에 한 번 mount되는 사용자 shell이며 route 이동에는 유지되고 project 전환·logout 전에 종료됩니다. UI는 `cloudShell.svelte.ts` singleton state machine이 consent → ticketing → provisioning → authorizing → ready → ending/error를 소유하고, terminal bytes는 xterm과 WebSocket 사이에 binary로만 전달합니다.
-
-Backend는 두 credential domain을 분리합니다.
-
-- Caller-scoped Keystone token: 승인 시 current user/project를 재검증하고 shell 안의 OpenStack CLI 권한으로만 사용합니다. Browser에 반환하지 않고 ephemeral container의 `/dev/shm/afterglow` tmpfs에 0600으로 주입합니다.
-- Dedicated service-project connection: Cinder home, Zun container/exec, cleanup/reconciliation lifecycle에만 사용합니다. 일반 Afterglow service project와 Cloud Shell project는 같을 수 없습니다.
-
-Redis의 purpose-bound single-use ticket이 HTTP 승인과 WebSocket을 연결하고 user-wide reservation/active/heartbeat key가 전체 탭·프로젝트에서 한 세션만 허용합니다. 영구 Cinder home은 user×logical-project fingerprint와 HMAC metadata로 식별하고, ephemeral Zun container는 user/workspace/session/expiry label과 HMAC signature로 식별합니다. 이름 충돌, 중복, signature 불일치, Cinder/Zun 조회 실패는 정리 대상으로 추정하지 않습니다.
-
-Zun exec upstream은 binary subprotocol이고 Afterglow WebSocket은 terminal input/output을 최대 64KiB binary frame으로 relay합니다. Text는 bounded resize/ping/status/ready/error control뿐입니다. Backend가 fixed Origin allowlist를 검사하고, idle/max expiry·disconnect·project switch·logout 뒤 exact container를 삭제한 다음 lease를 해제합니다. Startup/interval reconciler는 signed managed orphan만 삭제합니다. Persistent home reset은 active reservation/lease가 없고 detached `available`인 exact managed volume만 삭제합니다.
-
-Image와 CLI/PTY bootstrap의 정본은 독립 [openstack-afterglow/openstack-client](https://github.com/openstack-afterglow/openstack-client) 저장소입니다. Afterglow는 중복 image build/package/version sync를 유지하지 않고 기본 `ghcr.io/openstack-afterglow/openstack-client:slim` 또는 호환 image reference를 설정으로 선택합니다. Debian/Alpine 각각 amd64/arm64의 실제 CLI·bootstrap 검증 후 그 저장소에서 GHCR로 게시합니다. 빈 `image_pull_policy`는 Zun 기본값을 따르고 명시적 `always`/`ifnotpresent`/`never`는 stock Zun 관리자 policy 권한이 필요합니다. 비공개 registry credential은 Zun이 소유하고 Afterglow에는 선택할 `registry_id` UUID만 둡니다. 미게시·인가·pull 실패는 오류이며 다른 image로 대체하거나 영구 홈을 삭제하지 않습니다.
-
-배포는 운영자가 미리 만든 dedicated project, routed network, 검증된 security group, Cinder-backed Zun, multi-architecture digest-pinned image와 project quota를 요구합니다. 기본 `default` security group은 egress-only를 보장하지 않으므로 기존 ingress 규칙도 확인합니다. 상세 설정·precheck·rollback은 [배포 가이드](deployment.md#전역-cloud-shell-선택-배포), API/protocol은 [Cloud Shell API](api/cloud-shell.md), threat model은 [보안 모델](security.md#전역-cloud-shell-자격격리-경계)을 따릅니다.
+전체 메뉴의 `sidebarOpen`과 서비스 패널/rail의 `sidebarExpanded`는 독립 상태입니다. `ConsoleNavigation`이 route context에 맞는 expanded/collapsed/hidden 상태를 설정하며 `--app-sidebar-offset`의 15rem/3.5rem/0 경계를 고정 panel도 사용합니다. SlidePanel은 flex shrink로 현재 workspace에 맞추면서 caller의 폭·최대 폭과 저장된 선호 폭을 보존합니다. `dialogFocus`는 숨겨진 조상·inert 아래 컨트롤을 Tab 순환에서 제외하며, drawer의 프로젝트 popup은 같은 dialog에 portal됩니다. URL·API 권한·project rescope는 변경하지 않습니다. 실제 UI·breakpoint 계약은 [디자인 시스템](https://github.com/openstack-afterglow/openstack-afterglow/blob/main/DESIGN.md)을 따릅니다.
 
 ## 채팅 컨텍스트 검사와 로컬 실행 경계
 

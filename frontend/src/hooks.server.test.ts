@@ -16,8 +16,6 @@ const baseConfig: PublicSiteConfig = {
 	services: {
 		magnum: false,
 		manila: false,
-		zun: false,
-		cloud_shell: false,
 		k3s: false,
 		trove: false,
 		swift: false,
@@ -407,7 +405,6 @@ describe('hooks.server mockup gating', () => {
 		'/admin/volumes',
 		'/admin/libraries',
 		'/admin/topology',
-		'/admin/containers',
 		'/admin/secrets',
 		'/admin/monitoring',
 		'/admin/services',

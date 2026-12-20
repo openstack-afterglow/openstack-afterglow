@@ -60,7 +60,7 @@ not grant sudo or change global Ansible settings.
    - Selection readiness is bound to its service. An earlier service's references cannot authorize an unprepared later published-image target when its first target is disabled or in source mode; split these target sets with `--limit`.
    - Explicit version or `@sha256:...` component `*_image_ref` pins remain available for controlled releases and rollback and skip registry lookup. Moving channels belong in `*_image_tag`, not mutable or bare `*_image_ref` overrides.
    - Effective component image/ref and service namespace/tag inputs are collected from their published consumers, preserving a pin on a later-only worker. Contradictory effective inputs for the same component fail before registry or credential access; reconcile them or split targets with `--limit`.
-   - Source-build mode remains an optional development path; it is not used for production deployment. Stock Kolla images, datastore pins, Cloud Shell's multi-architecture digest requirement, and unmanaged Lumen sandbox images are unchanged.
+   - Source-build mode remains an optional development path; it is not used for production deployment. Stock Kolla images, datastore pins, and unmanaged Lumen sandbox images are unchanged.
 5. **Datastores & Credential Reuse**:
    - **MariaDB**: Creates plugin-owned `_kolla` schemas (`afterglow_kolla`, `drover_kolla`, `lumen_kolla`, `waygate_kolla`, `palimpsest_kolla`).
    - **Valkey (Redis)**: Current Kolla deploys Valkey server+Sentinel. Afterglow gives its Redis client every Kolla Sentinel address and the Kolla monitor name, so cache/session writes follow a promoted master without rewriting configuration; the generated `redis_url` still carries the existing master password and service DB index. The plugin creates no Redis container, so a full or Valkey-tagged Kolla deployment (`enable_valkey: "yes"`) must establish Valkey before plugin-only tagged operations. Other plugin services retain the connection behavior defined by their own roles. Explicit service indexes remain (5: Afterglow, 6: Waygate, 7: Drover, 8: Lumen, 9: Palimpsest).
@@ -463,14 +463,6 @@ source can override only allowlisted keys. Server-only traffic ingestion credent
 stay in the private backend result and private frontend environment, never a public
 service map or projection. All secret-bearing Ansible inputs/results use `no_log`.
 
-The Cloud Shell defaults are `ghcr.io/openstack-afterglow/openstack-client:slim`,
-empty `image_pull_policy`, and empty `registry_id`. When Cloud Shell is enabled,
-the role resolves its effective selected default tag through the canonical image
-resolver before immutable-digest and native Zun/security checks. Explicit image
-pins remain authoritative; a different unpinned version tag does not bypass the
-immutable-image requirement. Re-merging after native project/share discovery
-retains the digest only for the same selected effective image input.
-
 #### Offline country MMDB and observation settings
 
 Provision a **complete offline DB-IP country IPv4/IPv6 MMDB** on the deployment host. The role does not download databases or perform runtime external IP lookups. Record provider release, source URL, license/attribution and SHA-256 of the **uncompressed database**, not its archive. [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite) requires results-page attribution: `IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0`. The locally qualified October2026 database is 8,348,509bytes with SHA-256 `dbd70ccfa2a13627eaf4913d19920a1a229f1b3c5439ac01c509995b6364202a` and metadata version `2026-10-01`. This is not a deployed configuration or a pin for a later release.
@@ -679,41 +671,6 @@ kolla-ansible reconfigure --tags afterglow
 Set `afterglow_public_endpoint_url` to the browser-facing HTTP(S) origin without a path. The role renders it into the frontend `ORIGIN`, backend CORS origin, frontend base URL, OAuth callback, and instance-health callback base. The DMSLab configuration uses `https://cloud.dmslab.re.kr`.
 
 `afterglow_public_api_base` is the browser API origin. DMSLab's ingress routes `https://cloud.dmslab.re.kr/api/v1` to the backend, so it uses the same HTTPS origin and avoids mixed-content requests.
-
-### Global Cloud Shell
-
-Cloud Shell is a Zun workload in an operator-owned dedicated project, not a long-running Kolla container. Prepare one exact project. Empty `afterglow_cloud_shell_network_id` reuses the dedicated project's existing default-network policy; explicit IDs must be owned and the selected network needs subnet/external connectivity. Resolve one exact project-owned security group whose **observed rules are egress-only, without remote-group/address-group grants**. A self-ingress `default` group is rejected; the role does not rewrite its rules. The backend performs this rule admission before home creation.
-
-Required plugin globals:
-
-```yaml
-afterglow_service_zun_enabled: true
-afterglow_service_cloud_shell_enabled: true
-afterglow_cloud_shell_project_name: "afterglow-cloud-shell"
-afterglow_cloud_shell_project_id: "<dedicated-project-uuid>"
-afterglow_cloud_shell_image: "ghcr.io/openstack-afterglow/openstack-client@sha256:<64-hex-digest>"
-afterglow_cloud_shell_image_pull_policy: "" # Zun default, or admin-only always/ifnotpresent/never
-afterglow_cloud_shell_registry_id: "" # Private registry UUID in the dedicated project
-afterglow_cloud_shell_network_id: ""  # optional: empty uses the dedicated project's default network
-afterglow_cloud_shell_security_group: "cloud-shell-egress-only"
-afterglow_cloud_shell_auth_url: "https://keystone.example.com:5000/v3"
-afterglow_cloud_shell_zun_websocket_origin: "wss://zun.example.com"
-afterglow_cloud_shell_volume_type: "ceph"
-afterglow_cloud_shell_blocked_cidrs: ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"] # add actual management networks; match every native compute
-```
-
-Stock Kolla must also enable `enable_zun`, `enable_kuryr`, `enable_etcd`, `docker_configure_for_zun`, `containerd_configure_for_zun`, and `zun_configure_for_cinder_ceph`, with at least one host in `zun-compute`. The Cloud Shell image must be an immutable multi-architecture manifest digest accessible from every Zun compute host. The Zun API must support container microversion 1.36, and zun-compute must be able to attach Cinder (Ceph RBD) volumes and format them as ext4 on first mount.
-
-The source image and its CLI/bootstrap validation are owned by [openstack-client](https://github.com/openstack-afterglow/openstack-client), not Afterglow's image matrix. `slim`/`latest` select Debian and `alpine` selects Alpine in development; production still requires a published manifest digest. Private GHCR pulls require a Zun registry credential with `read:packages` and its UUID above. The per-compute Docker login used for manifest prechecks is separate. Registry passwords/PATs do not belong in Afterglow globals or browser state. Keep the service disabled while an image or pull credential is unavailable; there is no fallback image.
-
-
-`kolla-ansible prechecks -i multinode --tags afterglow` verifies that the dedicated project differs from the general Afterglow service project, that an explicit network belongs to it, that the security group resolves uniquely inside it by ID then name and belongs to it, that scoped Zun/Cinder calls succeed, and that every Zun compute can inspect the image. Keystone setup grants the existing Afterglow service user `admin` in the pre-created project; it does not provision the project or networking.
-
-Static prechecks do not prove SG rules, Docker enforcement or fleet namespace isolation. Before enabling the stricter backend, qualify the pinned `services/zun-cloud-shell` build on **every eligible Zun compute** with the exact dedicated service project/user, digest-pinned static holder, host-shared lock path, effective root-owned privsep/rootwrap registration, and real Docker PID/sandbox visibility. The native driver owns pre-user CFS/memory/swap/PID/rootfs/tmpfs/log enforcement and metadata/operator-CIDR denial; the backend requires its exact runtime readback. An unpatched/unknown runtime cannot authorize a terminal. The monorepo verification Dockerfile is not a production Kolla Zun image, and this role does not install the native hook automatically. See the [native build and qualification contract](../../docs/deployment.md#native-buildhost-qualification).
-
-Plan a coordinated cutover with new approvals disabled and existing sessions drained, then native compute qualification before backend/frontend admission. Preserve home volumes. The user runtime must retain the initial setuid bootstrap; do not apply holder-style cap-drop-ALL/no-new-privileges/nosuid container-wide to it. Storage I/O QoS, user namespace remapping, externally issued credentials and external ingress/WAF ticket logs remain separate operational boundaries.
-
-Disable `afterglow_service_cloud_shell_enabled` before rollback. Wait through the maximum session/reconciliation window and verify no managed Zun containers remain. Persistent home volumes are deliberately retained until the operator applies an explicit backup/deletion policy; remove the role assignment and dedicated project only after that decision. See [`docs/deployment.md`](../../docs/deployment.md#전역-cloud-shell-선택-배포) for runtime settings, verification, and rollback order.
 
 ### Kolla External HAProxy Route
 

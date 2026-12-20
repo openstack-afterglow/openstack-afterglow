@@ -8,7 +8,6 @@ import CreateProjectModal from '../projects/CreateProjectModal.svelte';
 import IamProjects from '../iam/IamProjects.svelte';
 import { api } from '$lib/api/client';
 import { acceptAuthVerification, auth, authReady, clearAuth, getAuthVerificationEpoch, logoutInProgress, projectSwitching, setAuth, setLoginAuth } from '$lib/stores/auth';
-import { cloudShell } from '$lib/stores/cloudShell.svelte';
 import { initLocale } from '$lib/i18n/runtime.svelte';
 import { t } from '$lib/i18n/ns/workspace-selector';
 import { workspacePreferenceKey } from '$lib/stores/workspacePreferences';
@@ -43,7 +42,6 @@ beforeEach(() => {
 		: path.startsWith('/api/v1/projects/capabilities') ? { domain_id: home.id, can_create_project: true }
 		: inventory(path.includes('domain_id=team') ? team : home));
 	vi.mocked(api.post).mockResolvedValue(response());
-	vi.spyOn(cloudShell, 'close').mockResolvedValue();
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); clearAuth(); logoutInProgress.set(false); projectSwitching.set(false); initLocale('ko'); });
 
@@ -240,8 +238,6 @@ describe('authorized workspace selector', () => {
 		expect(api.post).toHaveBeenCalledWith('/api/v1/auth/token/workspace', { domain_id: team.id, project_id: second.id }, 'original-token', undefined, expect.objectContaining({ replayOnUnauthorized: false, cache: 'no-store' }));
 		expect(api.post).toHaveBeenCalledOnce();
 		expect(get(auth)).toMatchObject({ projectId: second.id, identityDomainId: home.id, sessionId, federated: true });
-		expect(cloudShell.close).toHaveBeenCalledWith('project-switch', { keepDock: false });
-		expect(vi.mocked(cloudShell.close).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.post).mock.invocationCallOrder[0]);
 	});
 
 	it.each(['logout', 'aba', 'unmount'] as const)('cancels publication and releases the switch lock after %s', async (kind) => {

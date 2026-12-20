@@ -128,7 +128,6 @@ gpu:
 services:
   magnum: false
   manila: true
-  zun: true
   k3s: true
   swift: true
   trove: true

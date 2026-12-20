@@ -117,7 +117,6 @@
 	"myResources.category.database_backups": "Databasesikkerhetskopier",
 	"myResources.category.k3s_clusters": "K3s-klynger",
 	"myResources.category.waygate_gateways": "Waygate-nettverksporter",
-	"myResources.category.containers": "Containere",
 	"myResources.category.magnum_clusters": "Magnum-klynger",
 	"myResources.category.shares": "Delinger",
 	"myResources.category.share_snapshots": "Øyeblikksbilder av delinger",

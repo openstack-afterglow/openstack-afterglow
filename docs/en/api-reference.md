@@ -103,7 +103,7 @@ Prometheus SD (`/api/v1/sd/...`) and the baked paths for VM agents use a separat
 
 | Document | Base Path | Description |
 |------|-----------|------|
-| [Containers](../api/containers.md) | `/api/v1/clusters`, `/api/v1/containers` | Magnum clusters, Zun containers — *optional* |
+| [Clusters](../api/clusters.md) | `/api/v1/clusters` | Magnum clusters — *optional* |
 | [k3s Clusters (k3s)](api/k3s.md) | `/api/v1/k3s/clusters` | Lightweight Kubernetes provisioning (SSE), scale, kubeconfig, certificates, nodegroups — *optional* |
 | [k3s Resource Management](api/k3s-resources.md) | `/api/v1/k3s/clusters/...` | In-cluster k8s resources (pods/deployments/services/configmaps/secrets/shell) — *optional* |
 

@@ -453,30 +453,12 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 1,
 		tokens: ["text-gray-400"],
 	},
-	"frontend/src/lib/components/container/ContainerActionsBar.svelte": {
-		count: 22,
-		tokens: ["bg-blue-900/30","bg-gray-800","bg-green-900/30","bg-orange-900/30","bg-red-900/30","border-green-800","border-orange-800","border-red-800","text-blue-400","text-gray-400","text-green-400","text-orange-400","text-red-400"],
-	},
-	"frontend/src/lib/components/container/ContainerBasicInfoSection.svelte": {
-		count: 17,
-		tokens: ["bg-gray-900","border-gray-800","text-gray-300","text-gray-400","text-gray-500"],
-	},
-	"frontend/src/lib/components/container/ContainerDetailHeader.svelte": {
-		count: 3,
-		tokens: ["border-gray-800","text-gray-400","text-gray-500"],
-	},
-	"frontend/src/lib/components/container/ContainerLogsSection.svelte": {
-		count: 9,
-		tokens: ["bg-gray-900","bg-gray-950","border-gray-800","text-blue-300","text-blue-400","text-gray-300","text-gray-400","text-gray-600"],
-	},
-	"frontend/src/lib/components/container/ContainerNetworkSection.svelte": {
-		count: 5,
-		tokens: ["bg-gray-900","border-gray-800","text-gray-300","text-gray-400","text-gray-500"],
-	},
-	"frontend/src/lib/components/ContainerDetailPanel.svelte": {
-		count: 2,
-		tokens: ["text-gray-500","text-red-400"],
-	},
+
+
+
+
+
+
 	"frontend/src/lib/components/dashboard/containers/clusters/id/ClusterDetailGrid.svelte": {
 		count: 26,
 		tokens: ["bg-gray-800","bg-gray-900","bg-gray-950","border-gray-800","text-gray-400","text-gray-500","text-green-300"],
@@ -497,38 +479,14 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 10,
 		tokens: ["border-gray-800","border-gray-800/50","text-gray-400","text-gray-500","text-gray-600"],
 	},
-	"frontend/src/lib/components/dashboard/containers/instances/ContainerCreateModal.svelte": {
-		count: 55,
-		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-900","border-blue-500","border-gray-600","border-gray-700","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-gray-600","text-red-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/ContainersTable.svelte": {
-		count: 16,
-		tokens: ["bg-gray-800/50","border-gray-800","border-gray-800/50","text-blue-400","text-gray-400","text-gray-600","text-green-300","text-green-400","text-orange-300","text-orange-400","text-red-300","text-red-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerDetailGrid.svelte": {
-		count: 19,
-		tokens: ["bg-gray-800","bg-gray-900","border-gray-800","text-gray-400","text-gray-500","text-green-300"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerDetailHeader.svelte": {
-		count: 14,
-		tokens: ["bg-blue-900/30","bg-green-900/30","bg-orange-900/30","bg-red-900/30","border-blue-800","border-green-800","border-orange-800","border-red-800","text-blue-400","text-gray-400","text-gray-500","text-green-400","text-orange-400","text-red-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerLogsPanel.svelte": {
-		count: 6,
-		tokens: ["bg-gray-900","bg-gray-950","border-gray-800","text-gray-300","text-gray-500","text-gray-600"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/id/ContainerTerminalPanel.svelte": {
-		count: 14,
-		tokens: ["#0f172a","#60a5fa","#e2e8f0","bg-gray-800","bg-gray-900","border-gray-700","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-green-400","text-yellow-400"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/ZunServiceBanner.svelte": {
-		count: 3,
-		tokens: ["bg-yellow-900/30","border-yellow-700","text-yellow-300"],
-	},
-	"frontend/src/lib/components/dashboard/containers/instances/ZunServiceUnavailable.svelte": {
-		count: 1,
-		tokens: ["text-gray-600"],
-	},
+
+
+
+
+
+
+
+
 	"frontend/src/lib/components/dashboard/drover/DroverClusterGrid.svelte": {
 		count: 5,
 		tokens: ["bg-gray-900","border-gray-800","text-blue-300","text-blue-400","text-gray-600"],
@@ -1425,10 +1383,7 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 3,
 		tokens: ["text-blue-300","text-blue-400","text-gray-600"],
 	},
-	"frontend/src/lib/components/volume/VolumesLoadingState.svelte": {
-		count: 5,
-		tokens: ["bg-gray-800","bg-gray-900","border-gray-800"],
-	},
+
 	"frontend/src/lib/components/volume/VolumeSnapshotModal.svelte": {
 		count: 26,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-red-900/20","border-blue-500","border-gray-600","border-gray-700","border-red-800","text-amber-400","text-gray-300","text-gray-400","text-gray-500","text-red-400"],
@@ -1521,10 +1476,7 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 6,
 		tokens: ["bg-green-900/30","bg-red-900/30","bg-yellow-900/30","text-green-400","text-red-400","text-yellow-400"],
 	},
-	"frontend/src/lib/types/zunContainer.ts": {
-		count: 10,
-		tokens: ["bg-blue-900/30","bg-gray-800","bg-green-900/30","bg-orange-900/30","bg-red-900/30","text-blue-400","text-gray-400","text-green-400","text-orange-400","text-red-400"],
-	},
+
 	"frontend/src/lib/utils/format.ts": {
 		count: 8,
 		tokens: ["bg-blue-900/30","bg-cyan-900/30","bg-gray-800","bg-green-900/30","text-blue-400","text-cyan-400","text-gray-400","text-green-400"],
@@ -1561,10 +1513,7 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 34,
 		tokens: ["bg-emerald-400","bg-gray-800","bg-gray-900","border-amber-500/40","border-blue-500/40","border-cyan-500/40","border-gray-800","border-violet-500/40","text-emerald-400","text-gray-200","text-gray-500"],
 	},
-	"frontend/src/routes/admin/containers/+page.svelte": {
-		count: 11,
-		tokens: ["bg-gray-800/30","bg-gray-800/50","border-gray-800","border-gray-800/50","text-gray-400","text-gray-500","text-gray-600"],
-	},
+
 	"frontend/src/routes/admin/database-instances/[id]/+page.svelte": {
 		count: 4,
 		tokens: ["text-gray-300","text-gray-500","text-gray-700"],
@@ -1753,14 +1702,8 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 9,
 		tokens: ["bg-blue-500","bg-blue-600","bg-red-900/40","border-red-700","text-amber-400","text-gray-500","text-gray-600","text-red-300"],
 	},
-	"frontend/src/routes/dashboard/containers/instances/[id]/+page.svelte": {
-		count: 4,
-		tokens: ["bg-red-900/40","border-red-700","text-gray-400","text-red-300"],
-	},
-	"frontend/src/routes/dashboard/containers/instances/+page.svelte": {
-		count: 5,
-		tokens: ["bg-blue-500","bg-blue-600","bg-red-900/40","border-red-700","text-red-300"],
-	},
+
+
 	"frontend/src/routes/dashboard/database/backups/+page.svelte": {
 		count: 28,
 		tokens: ["bg-gray-800/30","bg-gray-900","bg-red-900/40","border-blue-700","border-blue-900","border-gray-800","border-gray-800/50","border-red-700","border-red-900","text-blue-300","text-blue-400","text-gray-400","text-gray-500","text-gray-600","text-red-300","text-red-400"],

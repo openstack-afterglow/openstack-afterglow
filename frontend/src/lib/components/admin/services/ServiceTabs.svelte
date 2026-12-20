@@ -2,7 +2,7 @@
 	import { t } from '$lib/i18n/ns/common';
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	type TabKey = 'compute' | 'network' | 'block_storage' | 'shared_file_system' | 'orchestration' | 'container' | 'container_infra' | 'endpoints' | 'storage_pools';
+	type TabKey = 'compute' | 'network' | 'block_storage' | 'shared_file_system' | 'orchestration' | 'container_infra' | 'endpoints' | 'storage_pools';
 
 	let {
 		tabs,

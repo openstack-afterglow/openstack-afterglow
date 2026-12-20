@@ -332,9 +332,6 @@ def test_canonical_values_render_actual_chart_with_private_boundary(tmp_path, cf
     assert toml["mcp"]["public_url"] == cfg["mcp"]["public_url"]
     assert toml["mcp"]["oauth_consent_url"] == cfg["mcp"]["oauth_consent_url"]
     assert "lumen_ingress_secret" not in toml["services"]
-    assert toml["cloud_shell"]["image"] == "ghcr.io/openstack-afterglow/openstack-client:slim"
-    assert toml["cloud_shell"]["image_pull_policy"] == ""
-    assert toml["cloud_shell"]["registry_id"] == ""
     gpu_text = configmap["data"]["config.gpu.toml"]
     assert tomllib.loads(gpu_text or "").get("gpu", {}).get("devices", []) == (
         [{**devices[0], "is_audio": False}] if devices else []
