@@ -1,4 +1,5 @@
 {
+	"tabs.overview": "개요",
 	"actions.cancel": "취소",
 	"actions.createBackup": "+ 백업 생성",
 	"form.description": "설명 (선택)",

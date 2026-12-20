@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '$lib/api/client';
 import type * as ClientModule from '$lib/api/client';
 import type * as AuthModule from '$lib/stores/auth';
 import { t } from '$lib/i18n/ns/database';
@@ -28,14 +29,14 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	transport.get.mockImplementation((path: string) => {
 		if (path === '/api/v1/database-instances/db-a') return Promise.resolve(INSTANCE);
-		if (path.endsWith('/auto-backup')) return Promise.reject(new Error('none'));
+		if (path.endsWith('/auto-backup')) return Promise.reject(new ApiError(404, 'none'));
 		return Promise.resolve([]);
 	});
 	transport.post.mockResolvedValue({ id: 'backup-new', name: 'created', status: 'NEW', size: 0, created_at: '2026-07-09T00:00:00Z' });
 });
 
 async function openBackupForm(): Promise<HTMLInputElement> {
-	render(DbInstanceDetailPanel, { instanceId: 'db-a', token: 'token-a', projectId: 'project-a' });
+	render(DbInstanceDetailPanel, { active: 'backups', instanceId: 'db-a', token: 'token-a', projectId: 'project-a' });
 	await fireEvent.click(await screen.findByRole('button', { name: t('actions.createBackup') }));
 	return screen.getByPlaceholderText(t('backups.namePlaceholder', { name: INSTANCE.name })) as HTMLInputElement;
 }

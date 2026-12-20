@@ -1,3 +1,4 @@
+import type { DbDetailTab } from '$lib/components/database/detailTabs';
 import type { Locale } from '$lib/i18n/locales';
 import type { MockupSession } from '$lib/mockup/contracts';
 import type { PublicSiteConfig } from '$lib/types/siteConfig';
@@ -19,6 +20,7 @@ declare global {
 		// interface PageData {}
 		interface PageState {
 			chatWorkspacePath?: string;
+			dbDetail?: { id: string; tab: DbDetailTab };
 		}
 		// interface Platform {}
 	}

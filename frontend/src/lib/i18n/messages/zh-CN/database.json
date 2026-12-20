@@ -1,4 +1,5 @@
 {
+	"tabs.overview": "概览",
 	"actions.cancel": "取消",
 	"actions.createBackup": "+ 创建备份",
 	"form.description": "描述（可选）",

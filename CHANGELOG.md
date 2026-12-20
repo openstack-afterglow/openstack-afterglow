@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.57.1] - 2026-12-20 (UTC)
+
+### Changed
+
+- 사용자·관리자 DB 인스턴스 상세를 개요, 연결 정보, 데이터베이스, 유저, 백업 탭으로 나눴습니다. 상태는 계속 표시하며, 선택한 탭에 필요한 데이터만 조회합니다. 탭 링크를 공유하거나 브라우저 뒤로 가기로 이전 탭에 돌아갈 수 있습니다.
+
+### Changed (English)
+
+- Project and admin database instance details now have Overview, Connection, Databases, Users and Backups tabs. Status stays visible and reads are scoped to the current tab. Tab links can be shared and browser Back restores the previous tab.
+
 ## [1.57.0] - 2026-12-20 (UTC)
 
 ### Added

@@ -34,7 +34,9 @@ beforeEach(() => {
 describe('administrator database detail transport', () => {
   it('loads all foreign-project reads through explicit admin routes and guards every caller-native action', async () => {
     const controller = createAdminDatabaseInstanceDetailController(options);
-    await controller.loadAll();
+    await controller.loadInstance();
+    expect(mocks.get.mock.calls.map(([path]) => path)).toEqual(['/api/v1/admin/database-instances/db']);
+    for (const tab of ['databases', 'users', 'backups'] as const) await controller.loadTab(tab);
     expect(mocks.get.mock.calls.map(call => call[0])).toEqual([
       '/api/v1/admin/database-instances/db', '/api/v1/admin/database-instances/db/databases',
       '/api/v1/admin/database-instances/db/users', '/api/v1/admin/database-instances/db/backups',
@@ -55,7 +57,7 @@ describe('administrator database detail transport', () => {
   it('keeps same-project writes caller-native and refreshes only administrator reads', async () => {
     owner = 'personal';
     const controller = createAdminDatabaseInstanceDetailController(options);
-    await controller.loadAll();
+    await controller.loadInstance();
     expect(controller.canMutate).toBe(true);
     expect(await controller.createDb({ name: 'new', character_set: '', collate: '' })).toBe(true);
     expect(await controller.createUser({ name: 'user', password: 'pass', databases: 'new' })).toBe(true);
@@ -71,7 +73,8 @@ describe('administrator database detail transport', () => {
     mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/database-instances/db'
       ? Promise.resolve({ id: 'db', project_id: 'foreign' }) : Promise.reject(new ApiError(502, 'native child unavailable')));
     const controller = createAdminDatabaseInstanceDetailController(options);
-    await controller.loadAll();
+    await controller.loadInstance();
+    for (const tab of ['databases', 'users', 'backups'] as const) await controller.loadTab(tab);
     const shared = { addError: '', creating: false, canMutate: false, onAdd: vi.fn(), onDelete: vi.fn() };
     render(DbDatabasesSection, { props: { ...shared, databases: [], deletingDb: null, loadError: controller.databasesReadError } });
     render(DbUsersSection, { props: { ...shared, users: [], deletingUser: null, loadError: controller.usersReadError } });
@@ -85,7 +88,7 @@ describe('administrator database detail transport', () => {
   it('missing owner never enables native writes', async () => {
     owner = undefined;
     const controller = createAdminDatabaseInstanceDetailController(options);
-    await controller.loadAll();
+    await controller.loadInstance();
     expect(controller.canMutate).toBe(false);
     await controller.enableRoot(); expect(mocks.post).not.toHaveBeenCalled();
   });
@@ -99,7 +102,7 @@ describe('administrator database detail transport', () => {
     const controller = createAdminDatabaseInstanceDetailController(options);
     const assignedErrors: string[] = [];
     mocks.applied.mockImplementation(() => { assignedErrors.push(controller.usersReadError); });
-    await controller.loadAll();
+    await controller.loadTab('users');
     expect(mocks.withExperience).toHaveBeenCalledWith(experience);
     expect(mocks.state).toHaveBeenLastCalledWith(experience, 'error');
     expect(assignedErrors.at(-1)).toBe(controller.usersReadError);
@@ -113,7 +116,7 @@ describe('administrator database detail transport', () => {
   it('keeps a user creation and its administrator readback on one context without serializing credentials', async () => {
     owner = 'personal';
     const controller = createAdminDatabaseInstanceDetailController(options);
-    await controller.loadAll();
+    await controller.loadInstance();
     vi.clearAllMocks();
     const experience = { actionId: 'create-action' };
     mocks.begin.mockReturnValue(experience); mocks.withExperience.mockReturnValue(mocks);
@@ -136,7 +139,7 @@ describe('administrator database detail transport', () => {
     const pending = Promise.withResolvers<unknown>();
     mocks.get.mockReturnValue(pending.promise);
     const controller = createAdminDatabaseInstanceDetailController({ ...options, instanceId: () => instanceId });
-    const loading = controller.loadAll();
+    const loading = controller.loadInstance();
     instanceId = 'next-db';
     pending.resolve([]);
     await loading;
@@ -147,7 +150,7 @@ describe('administrator database detail transport', () => {
   it('captures delete intent before confirmation and discards the same context on cancellation', async () => {
     owner = 'personal';
     const controller = createAdminDatabaseInstanceDetailController(options);
-    await controller.loadAll(); vi.clearAllMocks();
+    await controller.loadInstance(); vi.clearAllMocks();
     const experience = { actionId: 'confirmed-handler' };
     mocks.begin.mockReturnValue(experience);
     const confirmation = Promise.withResolvers<boolean>();

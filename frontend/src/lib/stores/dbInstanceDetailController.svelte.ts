@@ -1,3 +1,4 @@
+import type { DbDetailTab } from '$lib/components/database/detailTabs';
 import { t as tr } from '$lib/i18n/ns/database';
 import { getContext, setContext } from 'svelte';
 import { api, ApiError } from '$lib/api/client';
@@ -18,6 +19,7 @@ export interface DbInstanceDetailControllerOpts {
 	token: () => string | undefined;
 	projectId: () => string | undefined;
 	owner?: () => string;
+	active?: () => DbDetailTab;
 	onDeleted?: () => void;
 }
 
@@ -64,7 +66,6 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		max_monthly: number;
 	}
 	let autoBackupConfig = $state<AutoBackupConfig | null>(null);
-	let loadingAutoBackup = $state(false);
 	let savingAutoBackup = $state(false);
 	let backupSearch = $state('');
 	let userSearch = $state('');
@@ -125,24 +126,6 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 			: ''
 	);
 
-	async function loadAutoBackupConfig() {
-		const observation = observe('load');
-		const id = opts.instanceId();
-		const tok = opts.token();
-		const proj = opts.projectId();
-		loadingAutoBackup = true;
-		try {
-			const cfg = await observation.client.get<AutoBackupConfig>(`/api/v1/database-instances/${id}/auto-backup`, tok, proj);
-			autoBackupConfig = cfg;
-			observation.applied('ready');
-		} catch {
-			autoBackupConfig = null;
-			observation.applied('error');
-		} finally {
-			loadingAutoBackup = false;
-		}
-	}
-
 	async function saveAutoBackupConfig(max_daily: number, max_weekly: number, max_monthly: number) {
 		const observation = observe('update');
 		const id = opts.instanceId();
@@ -186,7 +169,7 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 	}
 
 	// AutoRefresh
-	const ar = createAutoRefresh(() => loadAll(), {
+	const ar = createAutoRefresh(() => refresh(), {
 		storageKey: 'dashboard-db-instance-detail',
 		invokeOnMount: false,
 		defaultActive: true,
@@ -210,66 +193,89 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 	});
 
 	// Handlers
-	async function loadAll(parent?: ExperienceContext) {
+	let tabGeneration = 0;
+	let settledTab: DbDetailTab | null = null;
+	let tabLoading = $state(false);
+	let tabError = $state('');
+
+	async function loadTab(tab: DbDetailTab, parent?: ExperienceContext) {
+		const generation = ++tabGeneration;
+		const requestedOwner = owner;
+		const current = () => owner === requestedOwner && generation === tabGeneration;
+		const path = `/api/v1/database-instances/${opts.instanceId()}`;
+		const tok = opts.token();
+		const proj = opts.projectId();
+		tabLoading = settledTab !== tab;
+		tabError = '';
+		const ctx = parent ?? beginExperienceLoad('database', 'resource.detail');
+		async function read<T>(url: string, assign: (value: T) => void, onError?: (error: unknown) => boolean) {
+			const observation = observe('load', ctx);
+			try {
+				const value = await observation.client.get<T>(url, tok, proj);
+				if (!current()) return;
+				assign(value);
+				observation.applied(Array.isArray(value) && !value.length ? 'empty' : 'ready');
+			} catch (error) {
+				if (!current()) return;
+				const handled = onError?.(error);
+				if (!handled) tabError = tr('instances.loadFailed');
+				observation.applied(handled ? 'empty' : 'error');
+			}
+		}
+		const reads = [];
+		if ((tab === 'overview' || tab === 'backups') && !flavors.length)
+			reads.push(read<DbFlavor[]>('/api/v1/database-instances/flavors', v => { flavors = v; }, () => true));
+		if (tab === 'connection')
+			reads.push(read<FloatingIp[]>('/api/v1/networks/floating-ips', v => { floatingIps = v; }));
+		if (tab === 'databases' || tab === 'users')
+			reads.push(read<DbDatabase[]>(`${path}/databases`, v => { databases = v; }));
+		if (tab === 'users') reads.push(read<DbUser[]>(`${path}/users`, v => { users = v; }));
+		if (tab === 'backups') {
+			reads.push(read<DbBackup[]>(`${path}/backups`, v => { backups = v; }));
+			reads.push(read<AutoBackupConfig>(`${path}/auto-backup`, v => { autoBackupConfig = v; }, error => {
+				autoBackupConfig = null;
+				return error instanceof ApiError && error.status === 404;
+			}));
+		}
+		await Promise.all(reads);
+		if (current()) { settledTab = tab; tabLoading = false; }
+	}
+
+	async function refresh(parent?: ExperienceContext) {
 		const requestedOwner = owner;
 		const generation = ++loadGeneration;
 		const current = () => owner === requestedOwner && loadGeneration === generation;
 		loadedOwner = requestedOwner;
 		const ctx = parent ?? beginExperienceLoad('database', 'resource.detail');
 		const detail = observe('load', ctx);
-		const dbs = observe('load', ctx);
-		const userList = observe('load', ctx);
-		const backupList = observe('load', ctx);
-		const floating = observe('load', ctx);
-		const auto = observe('load', ctx);
-		const flavorList = observe('load', ctx);
 		experienceState(ctx, 'loading');
-		const id = opts.instanceId();
-		const tok = opts.token();
-		const proj = opts.projectId();
 		instanceReadError = '';
 		loading = true;
-		await Promise.allSettled([
-			detail.client.get<DbInstance>(`/api/v1/database-instances/${id}`, tok, proj, reconcileStatus ? { refresh: true } : undefined)
-				.then(v => {
-					if (!current()) return;
-					reconcileStatus = false;
-					instance = v; instanceReadError = ''; loading = false;
-					detail.applied(v ? 'ready' : 'empty');
-				})
-				.catch((error) => {
-					if (!current()) return;
-					instance = null;
-					instanceReadError = error instanceof ApiError && error.status === 404 ? '' : tr('instances.loadFailed');
-					loading = false;
-					detail.applied(instanceReadError ? 'error' : 'empty');
-				}),
-			dbs.client.get<DbDatabase[]>(`/api/v1/database-instances/${id}/databases`, tok, proj)
-				.then(v => { if (current()) { databases = v; dbs.applied(v.length ? 'ready' : 'empty'); } })
-				.catch(() => {}),
-			userList.client.get<DbUser[]>(`/api/v1/database-instances/${id}/users`, tok, proj)
-				.then(v => { if (current()) { users = v; userList.applied(v.length ? 'ready' : 'empty'); } })
-				.catch(() => {}),
-			backupList.client.get<DbBackup[]>(`/api/v1/database-instances/${id}/backups`, tok, proj)
-				.then(v => { if (current()) { backups = v; backupList.applied(v.length ? 'ready' : 'empty'); } })
-				.catch(() => {}),
-			flavors.length === 0
-				? flavorList.client.get<DbFlavor[]>('/api/v1/database-instances/flavors', tok, proj)
-					.then(v => { if (current()) { flavors = v; flavorList.applied(v.length ? 'ready' : 'empty'); } })
-					.catch(() => {})
-				: Promise.resolve(),
-			floating.client.get<FloatingIp[]>('/api/v1/networks/floating-ips', tok, proj)
-				.then(v => { if (current()) { floatingIps = v; floating.applied(v.length ? 'ready' : 'empty'); } })
-				.catch(() => {}),
-			auto.client.get<AutoBackupConfig>(`/api/v1/database-instances/${id}/auto-backup`, tok, proj)
-				.then(v => { if (current()) { autoBackupConfig = v; auto.applied('ready'); } })
-				.catch(() => { if (current()) { autoBackupConfig = null; auto.applied('error'); } }),
-		]);
-		if (current()) loading = false;
+		const tabRead = loadTab(opts.active?.() ?? 'overview', ctx);
+		try {
+			const v = await detail.client.get<DbInstance>(`/api/v1/database-instances/${opts.instanceId()}`, opts.token(), opts.projectId(), reconcileStatus ? { refresh: true } : undefined);
+			if (!current()) return;
+			reconcileStatus = false;
+			instance = v;
+			detail.applied(v ? 'ready' : 'empty');
+		} catch (error) {
+			if (!current()) return;
+			instance = null;
+			instanceReadError = error instanceof ApiError && error.status === 404 ? '' : tr('instances.loadFailed');
+			detail.applied(instanceReadError ? 'error' : 'empty');
+		} finally {
+			if (current()) loading = false;
+		}
+		await tabRead;
 	}
 
 	function reset() {
 		loadGeneration += 1;
+		tabGeneration++;
+		settledTab = null;
+		flavors = [];
+		floatingIps = [];
+		autoBackupConfig = null;
 		loadedOwner = '';
 		reconcileStatus = false;
 		instance = null;
@@ -544,7 +550,6 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		get restoringBackup() { return restoringBackup; },
 		get lastCreatedBackupId() { return lastCreatedBackupId; },
 		get autoBackupConfig() { return autoBackupConfig; },
-		get loadingAutoBackup() { return loadingAutoBackup; },
 		get savingAutoBackup() { return savingAutoBackup; },
 
 		// Derived getters
@@ -561,9 +566,11 @@ export function createDbInstanceDetailController(opts: DbInstanceDetailControlle
 		set backupError(v: string) { backupError = v; },
 
 		// Handlers
-		loadAll,
+		loadTab,
+		refresh,
+		get tabError() { return tabError; },
+		get tabLoading() { return tabLoading; },
 		reset,
-		loadAutoBackupConfig,
 		saveAutoBackupConfig,
 		disableAutoBackup,
 		attachFip,
