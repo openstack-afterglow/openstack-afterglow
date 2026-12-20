@@ -77,6 +77,13 @@ class FabricSettings(StrictModel):
     max_neighbors: int = Field(default=256, strict=True, ge=1, le=1024)
     max_varbinds: int = Field(default=16384, strict=True, ge=256, le=65536)
     retention_seconds: int = Field(default=3600, strict=True, ge=10, le=86400)
+    # Read-only Q-BRIDGE-MIB/LLDP-EXT-DOT1-MIB VLAN evidence for the configured targets. It runs as
+    # its own slow cycle and never delays or fails the counter cycle above.
+    collect_vlans: bool = Field(default=True, strict=True)
+    vlan_poll_interval_seconds: int = Field(default=300, strict=True, ge=30, le=86400)
+    vlan_freshness_seconds: int = Field(default=900, strict=True, ge=60, le=172800)
+    vlan_poll_budget_seconds: int = Field(default=20, strict=True, ge=1, le=120)
+    max_vlans: int = Field(default=512, strict=True, ge=1, le=4094)
 
     @model_validator(mode="after")
     def bounded_unique_targets(self):
@@ -93,6 +100,8 @@ class FabricSettings(StrictModel):
             raise ValueError("Freshness must cover the polling interval")
         if self.retention_seconds < self.freshness_seconds * 2:
             raise ValueError("Retention must cover two freshness windows")
+        if self.vlan_freshness_seconds < self.vlan_poll_interval_seconds:
+            raise ValueError("VLAN freshness must cover the VLAN polling interval")
         return self
 
 
@@ -219,4 +228,96 @@ class DeviceSample(StrictModel):
         for values in ([port.ifindex for port in self.ports], [port.number for port in self.local_ports]):
             if len(values) != len(set(values)):
                 raise ValueError("Duplicate SNMP table rows")
+        return self
+
+
+VlanId = Annotated[int, Field(strict=True, ge=1, le=4094)]
+# Canonical ascending VLAN id list, e.g. "1,100-110"; empty means no VLAN.
+VlanRanges = Annotated[
+    str, Field(max_length=16384, pattern=r"^(?:[0-9]{1,4}(?:-[0-9]{1,4})?(?:,[0-9]{1,4}(?:-[0-9]{1,4})?)*)?$")
+]
+
+
+def expand_vlans(value: str | None) -> list[int]:
+    """ "100,200-202" -> [100, 200, 201, 202]; raises on ids outside 1-4094 or reversed ranges."""
+    result: set[int] = set()
+    for part in (value or "").replace(" ", "").split(","):
+        if not part:
+            continue
+        low, _, high = part.partition("-")
+        first, last = int(low), int(high or low)
+        if not 1 <= first <= last <= 4094:
+            raise ValueError("VLAN ids must be 1-4094 in ascending ranges")
+        result.update(range(first, last + 1))
+    return sorted(result)
+
+
+def compress_vlans(values) -> str:
+    """[100, 200, 201, 202] -> "100,200-202" (canonical, merged, ascending)."""
+    ids = sorted({int(value) for value in values})
+    parts: list[str] = []
+    index = 0
+    while index < len(ids):
+        end = index
+        while end + 1 < len(ids) and ids[end + 1] == ids[end] + 1:
+            end += 1
+        parts.append(str(ids[index]) if end == index else f"{ids[index]}-{ids[end]}")
+        index = end + 1
+    return ",".join(parts)
+
+
+def canonical_vlans(value: str | None) -> str:
+    return compress_vlans(expand_vlans(value))
+
+
+class PortVlans(StrictModel):
+    """Q-BRIDGE-MIB evidence for one ifIndex (bridge port resolved through dot1dBasePortIfIndex)."""
+
+    ifindex: int = Field(strict=True, ge=1, le=2**31 - 1)
+    pvid: VlanId | None = None
+    untagged: VlanRanges = ""
+    tagged: VlanRanges = ""
+    # Egress membership whose tagging the agent did not report.
+    member: VlanRanges = ""
+
+    _canonical = field_validator("untagged", "tagged", "member")(canonical_vlans)
+
+
+class LldpPortVlans(StrictModel):
+    """LLDP-EXT-DOT1-MIB local data for one lldpLocPortNum (not an ifIndex)."""
+
+    number: int = Field(strict=True, ge=1, le=2**31 - 1)
+    pvid: VlanId | None = None
+    # VLANs the port advertises by name; LLDP does not say whether they are tagged.
+    member: VlanRanges = ""
+
+    _canonical = field_validator("member")(canonical_vlans)
+
+
+VlanSampleError = Literal[
+    "snmp_vlan_unsupported",
+    "snmp_vlan_unmapped_ports",
+    "snmp_vlan_invalid_response",
+    "snmp_vlan_names_truncated",
+]
+
+
+class VlanSample(StrictModel):
+    captured_at: Timestamp
+    chassis_id: str | None = Field(default=None, max_length=128)
+    # Which Q-BRIDGE table supplied egress membership; null when only PVIDs/LLDP were available.
+    membership: Literal["current", "static"] | None = None
+    ports: list[PortVlans] = Field(default_factory=list, max_length=1024)
+    lldp_ports: list[LldpPortVlans] = Field(default_factory=list, max_length=1024)
+    names: dict[str, str] = Field(default_factory=dict, max_length=4094)
+    errors: list[VlanSampleError] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def unique_rows(self):
+        for values in ([port.ifindex for port in self.ports], [port.number for port in self.lldp_ports]):
+            if len(values) != len(set(values)):
+                raise ValueError("Duplicate SNMP VLAN rows")
+        for key, name in self.names.items():
+            if not key.isdigit() or not 1 <= int(key) <= 4094 or not name or len(name) > 64:
+                raise ValueError("Invalid VLAN name row")
         return self

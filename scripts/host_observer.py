@@ -19,6 +19,11 @@ Reads only existing iproute2 address/link/route/neighbour tables, /proc/net/dev,
 /proc/sys/kernel/random/boot_id, read-only sysfs physical-interface identities,
 and installed lldpcli neighbour data. Never scans, installs tools, captures
 packets, performs DNS target lookup or uses a shell.
+When lldpcli is not installed and systemd-networkd is active, the neighbour
+frames networkd already stores in /run/systemd/netif/lldp are read instead
+(world-readable state files; no socket, no capture). Both LLDP sources also
+report the neighbour's IEEE 802.1 Port VLAN ID and VLAN Name TLVs when the
+switch advertises them; absent TLVs stay absent, never a guessed VLAN.
 Missing tools are unsupported; invalid, oversized or failed sources are errors,
 not invented empty measurements. Counters are cumulative; the backend calculates
 rates and reset/stale handling. Lists and command/HTTP output have hard bounds;
@@ -97,6 +102,11 @@ PEER_CYCLE_SECONDS = 8.0
 PEER_CACHE_SECONDS = 20.0
 MAX_SOURCE_INTERFACES = 4096
 MAX_REPORT_INTERFACES = 64
+MAX_LLDP_NEIGHBORS = 128
+MAX_LLDP_VLANS = 64
+MAX_LLDP_FRAME = 9216
+NETWORKD_LLDP = "systemd/netif/lldp"
+IEEE_8021_OUI = b"\x00\x80\xc2"
 VM_PORT_PREFIXES = ("tap", "qbr", "qvb", "qvo", "veth", "vnet", "tun")
 HOST_ID_PATTERN = r"(?:compute|controller|storage):[a-z0-9][a-z0-9_.-]{0,252}"
 
@@ -523,7 +533,53 @@ def lldp_management_address(chassis):
     # Metadata only; never feed this address into probe/SNMP admission.
     return sorted({literal_ip(value) for value in advertised})[0] if advertised else None
 
-def parse_lldp(value):
+def vlan_id(value):
+    """1-4094 or None; LLDP uses 0 for "no port VLAN" and JSON renders ids as strings."""
+    try:
+        number = int(value) if isinstance(value, (int, str)) and not isinstance(value, bool) else 0
+    except ValueError:
+        return None
+    return number if 1 <= number <= 4094 else None
+
+
+def vlan_evidence(pvid, named):
+    """Optional report keys for advertised 802.1 TLVs. Nothing advertised -> no keys at all."""
+    result = {}
+    if pvid is not None:
+        result["pvid"] = pvid
+    if named:
+        ordered = sorted(named.items())
+        result["vlans"] = [{"id": number, "name": name} for number, name in ordered[:MAX_LLDP_VLANS]]
+        if len(ordered) > MAX_LLDP_VLANS:
+            result["vlans_truncated"] = True  # An incomplete list must not read as "not a member".
+    return result
+
+
+def lldpcli_vlans(neighbor):
+    """VLAN rows of `lldpcli show neighbors details` for one neighbour."""
+    entries = neighbor.get("vlan")
+    if entries is None:
+        return {}
+    if isinstance(entries, dict):
+        entries = [entries]
+    pvid, named = None, {}
+    for entry in rows(entries, 4094):
+        number = vlan_id(entry.get("vlan-id"))
+        if number is None:
+            continue
+        name = entry.get("value")
+        try:
+            named[number] = text(name, 64, optional=True)
+        except ObserverError:
+            named[number] = None
+        if entry.get("pvid") in ("yes", True):
+            pvid = number
+    if pvid is not None and named.get(pvid) is None and len(named) == 1:
+        named = {}  # A lone unnamed row is the Port VLAN ID TLV, not a VLAN Name TLV.
+    return vlan_evidence(pvid, named)
+
+
+def parse_lldp(value, *, vlans=False):
     try:
         interfaces = value["lldp"].get("interface", [])
     except (KeyError, TypeError, AttributeError):
@@ -553,9 +609,106 @@ def parse_lldp(value):
                                "system_name": text(chassis.get("name"), 128, optional=True),
                                "management_address": lldp_management_address(chassis),
                                "port_description": text(port.get("descr"), 128, optional=True)})
+                if vlans:
+                    result[-1].update(lldpcli_vlans(neighbor))
             except (KeyError, TypeError, ValueError, AttributeError):
                 raise ObserverError("invalid_source") from None
     return result
+
+
+def lldp_identifier(subtype, value, mac_subtype, network_subtype):
+    """Chassis/port id text in the same form lldpcli and the SNMP collector use."""
+    if subtype == mac_subtype and len(value) == 6:
+        return value.hex(":")
+    if subtype == network_subtype and len(value) in (5, 17) and value[0] in (1, 2):
+        return str(ipaddress.ip_address(value[1:]))
+    try:
+        return text(value.decode("utf-8"), 128)
+    except UnicodeDecodeError:
+        raise ObserverError("invalid_source") from None
+
+
+def parse_lldp_frame(frame: bytes):
+    """One stored LLDPDU (Ethernet header + TLVs) -> the neighbour fields this observer reports."""
+    if len(frame) < 14 or len(frame) > MAX_LLDP_FRAME or frame[12:14] != b"\x88\xcc":
+        raise ObserverError("invalid_source")
+    fields = {"system_name": None, "management_address": None, "port_description": None}
+    pvid, named, offset = None, {}, 14
+    while offset < len(frame):
+        header = int.from_bytes(frame[offset:offset + 2], "big")
+        kind, length = header >> 9, header & 0x1FF
+        body = frame[offset + 2:offset + 2 + length]
+        if offset + 2 > len(frame) or len(body) != length:
+            raise ObserverError("invalid_source")
+        offset += 2 + length
+        if kind == 0:
+            break
+        try:
+            if kind == 1 and length >= 2:
+                fields["chassis_id"] = lldp_identifier(body[0], body[1:], 4, 5)
+            elif kind == 2 and length >= 2:
+                fields["port_id"] = lldp_identifier(body[0], body[1:], 3, 4)
+            elif kind == 4 and body:
+                fields["port_description"] = text(body.decode("utf-8"), 128)
+            elif kind == 5 and body:
+                fields["system_name"] = text(body.decode("utf-8"), 128)
+            elif kind == 8 and length >= 2 and fields["management_address"] is None:
+                size, family, address = body[0], body[1], body[2:1 + body[0]]
+                if (family, len(address), size) in ((1, 4, 5), (2, 16, 17)):
+                    # Metadata only; never feed this address into probe/SNMP admission.
+                    fields["management_address"] = str(ipaddress.ip_address(address))
+            elif kind == 127 and length >= 6 and body[:3] == IEEE_8021_OUI:
+                if body[3] == 1 and length == 6:
+                    pvid = vlan_id(int.from_bytes(body[4:6], "big"))
+                elif body[3] == 3 and length >= 7 and length == 7 + body[6]:
+                    number = vlan_id(int.from_bytes(body[4:6], "big"))
+                    if number is not None:
+                        try:
+                            named[number] = text(body[7:].decode("utf-8"), 64) if body[6] else None
+                        except (ObserverError, UnicodeDecodeError):
+                            named[number] = None
+        except UnicodeDecodeError:
+            raise ObserverError("invalid_source") from None
+    if "chassis_id" not in fields or "port_id" not in fields:
+        raise ObserverError("invalid_source")
+    return {**fields, **vlan_evidence(pvid, named)}
+
+
+def networkd_lldp(interfaces, run_root=Path("/run")):
+    """Neighbours systemd-networkd already received, used only when lldpcli is not installed.
+
+    networkd keeps one file per ifindex holding `<le64 length><raw frame>` records and drops
+    expired neighbours itself, so the files are trusted only while the service is active.
+    """
+    directory = run_root / NETWORKD_LLDP
+    try:
+        if not directory.is_dir() or directory.is_symlink():
+            return None, "unsupported"
+        if run_command(["systemctl", "is-active", "systemd-networkd.service"]).strip() != b"active":
+            return None, "unsupported"
+    except (ObserverError, OSError):
+        return None, "unsupported"
+    result = []
+    try:
+        for name, item in sorted(interfaces.items()):
+            index = item.get("ifindex")
+            path = directory / str(index)
+            if index is None or path.is_symlink() or not path.is_file():
+                continue
+            data = read_bounded(path, MAX_BYTES)
+            offset = 0
+            while offset < len(data):
+                size = int.from_bytes(data[offset:offset + 8], "little")
+                frame = data[offset + 8:offset + 8 + size]
+                if len(data) - offset < 8 or len(frame) != size or len(result) >= MAX_LLDP_NEIGHBORS:
+                    raise ObserverError("invalid_source")
+                offset += 8 + size
+                neighbor = parse_lldp_frame(frame)
+                result.append({"interface": name, "chassis_id": neighbor.pop("chassis_id"),
+                               "port_id": neighbor.pop("port_id"), **neighbor})
+    except (ObserverError, OSError):
+        return None, "error"
+    return result, "measured"
 
 
 def source(command, parser):
@@ -591,7 +744,7 @@ def physical_interface(name, sys_root=Path("/sys")):
 
 
 
-def capture_report(proc_root=Path("/proc"), sys_root=Path("/sys"), flow_snapshot_file=None):
+def capture_report(proc_root=Path("/proc"), sys_root=Path("/sys"), flow_snapshot_file=None, run_root=Path("/run")):
     boot = read_bounded(proc_root / "sys/kernel/random/boot_id", 65).strip()
     try:
         boot_id = str(uuid.UUID(boot.decode("ascii")))
@@ -604,6 +757,16 @@ def capture_report(proc_root=Path("/proc"), sys_root=Path("/sys"), flow_snapshot
     # IPv6 is a distinct iproute2 family, not present in the default IPv4 table.
     routes6, route6_state = source(["ip", "-j", "-6", "route", "show", "table", "all"], parse_routes)
     lldp, lldp_state = source(["lldpcli", "-f", "json", "show", "neighbors"], parse_lldp)
+    if lldp_state == "measured" and lldp:
+        # VLAN TLVs appear only in the detailed view. Its failure leaves the neighbours above
+        # as they are: a cable without VLAN evidence, never an error and never a guess.
+        detailed, detailed_state = source(["lldpcli", "-f", "json", "show", "neighbors", "details"],
+                                          lambda value: parse_lldp(value, vlans=True))
+        if detailed_state == "measured":
+            advertised = {(row["interface"], row["chassis_id"], row["port_id"]): row for row in detailed}
+            for row in lldp:
+                extra = advertised.get((row["interface"], row["chassis_id"], row["port_id"]), {})
+                row.update({key: extra[key] for key in ("pvid", "vlans", "vlans_truncated") if key in extra})
     try:
         counters = parse_counters(read_bounded(proc_root / "net/dev"))
         counter_state = "measured"
@@ -618,6 +781,8 @@ def capture_report(proc_root=Path("/proc"), sys_root=Path("/sys"), flow_snapshot
                 interfaces[name] = address
             else:
                 interfaces[name]["addresses"] = address["addresses"]
+    if lldp_state == "unsupported":
+        lldp, lldp_state = networkd_lldp(interfaces, run_root)
     omitted_names = set()
     if len(interfaces) > MAX_REPORT_INTERFACES:
         ranked = sorted(interfaces, key=lambda name: (interface_priority(name, sys_root), name))

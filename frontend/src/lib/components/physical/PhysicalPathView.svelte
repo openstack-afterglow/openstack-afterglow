@@ -8,6 +8,7 @@
 	import DeviceChassis from './DeviceChassis.svelte';
 	import PortJack from './PortJack.svelte';
 	import PortPill from './PortPill.svelte';
+	import { vlanShort } from './vlanText';
 	import { buildPathModel, segmentLabel, switchHref, vnicAnchor, type CableRow } from './pathModel';
 	import { isActive, orthogonalPath, speedLabel, verticalPath, type CableTone } from './ports';
 
@@ -122,7 +123,7 @@
 					{#each item.ports as row (row.anchor)}
 						<li class="nic">
 							<PortJack name={row.port.name} speedMbps={row.port.speed_mbps} state={row.port.operstate ?? 'unknown'} active={isActive(row.port.rx_bytes_per_second, row.port.tx_bytes_per_second)} anchor={row.anchor} size="sm" />
-							<PortPill label={row.port.name} speedMbps={row.port.speed_mbps} state={row.port.operstate ?? 'unknown'} />
+							<PortPill label={row.port.name} speedMbps={row.port.speed_mbps} state={row.port.operstate ?? 'unknown'} vlan={vlanShort(row.port.vlan)} />
 						</li>
 					{/each}
 				</ul>
@@ -141,7 +142,7 @@
 			<li class="cable-row">
 				<PortPill owner={end.name} label={row.cable.host_interface} speedMbps={end.nic?.speed_mbps} state={end.nic?.operstate} />
 				<span aria-hidden="true" class="wire wire-{row.tone}"></span>
-				<PortPill owner={row.switchName} label={row.cable.switch_port} speedMbps={row.port?.speed_mbps} state={row.port?.operstate ?? 'unknown'} />
+				<PortPill owner={row.switchName} label={row.cable.switch_port} speedMbps={row.port?.speed_mbps} state={row.port?.operstate ?? 'unknown'} vlan={vlanShort(row.port?.vlan)} />
 				<Pill tone={TONE[row.tone]} size="xs">{evidenceLabel(row)}</Pill>
 				{#if row.cable.vlans}<span class="text-xs text-ink-2">VLAN {row.cable.vlans}</span>{/if}
 			</li>

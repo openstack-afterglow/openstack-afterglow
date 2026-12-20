@@ -85,6 +85,11 @@ data:
     max_neighbors = 256
     max_varbinds = 16384
     retention_seconds = 3600
+    vlan_poll_interval_seconds = 300
+    vlan_freshness_seconds = 900
+    vlan_poll_budget_seconds = 20
+    max_vlans = 512
+    collect_vlans = true
 
     [traffic_analytics]
     enabled = false

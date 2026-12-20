@@ -16,13 +16,17 @@
 		anchor?: string;
 		/** Extra accessible description, e.g. "LLDP-verified cable to Te1/0/4". */
 		description?: string;
+		/** Tiny second label line, e.g. the access VLAN "20" or "T" for a trunk (details stay in `description`). */
+		badge?: string | null;
+		/** Dimmed while a filter (for example a VLAN id) does not match this port. */
+		muted?: boolean;
 		size?: 'sm' | 'md';
 		tabindex?: number;
 		onselect?: () => void;
 		onkeydown?: (event: KeyboardEvent) => void;
 	}
 
-	let { name, speedMbps = null, state = null, active = false, selected = false, label = null, anchor, description, size = 'md', tabindex, onselect, onkeydown }: Props = $props();
+	let { name, speedMbps = null, state = null, active = false, selected = false, label = null, anchor, description, badge = null, muted = false, size = 'md', tabindex, onselect, onkeydown }: Props = $props();
 
 	const link = $derived(jackState(state));
 	const tier = $derived(speedTier(speedMbps));
@@ -54,7 +58,7 @@
 	</svg>
 {/snippet}
 
-<span class="jack jack-{size}" style:--jack-tone={tone} data-link={link} data-speed={tier}>
+<span class="jack jack-{size}" class:muted style:--jack-tone={tone} data-link={link} data-speed={tier}>
 	{#if onselect}
 		<button type="button" class="hit" class:selected aria-label={aria} aria-pressed={selected} title={aria} data-port-anchor={anchor} {tabindex} onclick={onselect} {onkeydown}>
 			{@render glyph()}
@@ -63,6 +67,7 @@
 		<span class="hit" role="img" aria-label={aria} title={aria} data-port-anchor={anchor}>{@render glyph()}</span>
 	{/if}
 	{#if label}<span class="label" aria-hidden="true">{label}</span>{/if}
+	{#if badge}<span class="badge" aria-hidden="true">{badge}</span>{/if}
 </span>
 
 <style>
@@ -85,6 +90,8 @@
 	.mark { stroke: var(--color-state-danger); stroke-width: 2; stroke-linecap: round; }
 	.mark-text { fill: var(--color-ink-2); font: 700 0.5rem var(--font-mono); }
 	.label { font: 0.625rem/1 var(--font-mono); color: var(--color-ink-2); max-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.badge { font: 600 0.5625rem/1 var(--font-mono); color: var(--color-ink-1); max-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.muted { opacity: 0.35; }
 	@keyframes blink { 50% { opacity: 0.35; } }
 	@media (prefers-reduced-motion: reduce) { .led.activity.lit { animation: none; } }
 </style>

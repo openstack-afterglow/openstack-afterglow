@@ -5,11 +5,17 @@ Admin-only projection over data Afterglow already owns:
 * Neutron ports/networks (one batched read per request kind, never per port),
 * Neutron L2 agent ``configurations`` (bridge mappings, tunnel address; cached briefly),
 * the stored host-observer/SNMP fabric snapshot (cached briefly; GET never starts a poll),
-* operator-declared cables from ``infrastructure_declared_links``.
+* operator-declared cables from ``infrastructure_declared_links``,
+* stored switch VLAN evidence (SNMP Q-BRIDGE-MIB / LLDP-EXT-DOT1-MIB; GET never polls), the
+  802.1 VLAN TLVs hosts received over LLDP, and operator-declared port VLANs from
+  ``infrastructure_declared_port_vlans``.
 
 A cable is emitted only when LLDP evidence or an operator declaration exists. Anything
 else stays an explicit ``unknown`` peer; uplink membership that cannot be proven is
-labelled ``unverified`` instead of being guessed.
+labelled ``unverified`` instead of being guessed. Port VLANs follow the same rule: every
+value names its source (``snmp`` / ``lldp`` / ``declared``), a port without evidence has
+``vlan: null``, and a declaration never overrides a fresh measurement (it is flagged
+``conflict`` instead).
 """
 
 import asyncio
@@ -24,7 +30,9 @@ from sqlalchemy import select
 from app.api.common.errors import public_service_error
 from app.database import get_session_factory
 from app.models.infrastructure_declared_link import InfrastructureDeclaredLink
-from app.services import infrastructure_topology
+from app.models.infrastructure_declared_port_vlan import InfrastructureDeclaredPortVlan
+from app.models.infrastructure_fabric import canonical_chassis, compress_vlans, expand_vlans
+from app.services import infrastructure_fabric, infrastructure_topology
 
 SNAPSHOT_TTL_SECONDS = 5.0
 AGENT_TTL_SECONDS = 60.0
@@ -44,14 +52,21 @@ NETWORK_FIELDS = (
     "shared",
 )
 
+# Declared VLAN ranges longer than this stay one range row instead of thousands of VLAN rows.
+WIDE_VLAN_RANGE = 256
+# Fresh measurements first, then declarations, then stale measurements (see _effective_vlan).
+VLAN_BASIS_RANK = {"q_bridge": 0, "lldp_local": 1, "lldp_host": 2, "operator": 3, "declared_cable": 4}
+
 _snapshot_cache: dict[str, Any] = {"at": 0.0, "value": None}
 _agent_cache: dict[str, Any] = {"at": 0.0, "value": None}
+_vlan_cache: dict[str, Any] = {"at": 0.0, "value": None}
 _snapshot_lock = asyncio.Lock()
 
 
 def reset_caches() -> None:
     _snapshot_cache.update(at=0.0, value=None)
     _agent_cache.update(at=0.0, value=None)
+    _vlan_cache.update(at=0.0, value=None)
 
 
 def _get(obj, *names, default=None):
@@ -81,6 +96,19 @@ async def _topology_snapshot() -> dict:
         value = await infrastructure_topology.snapshot()
         _snapshot_cache.update(at=time.monotonic(), value=value)
         return value
+
+
+async def _vlan_snapshot() -> dict:
+    """Stored SNMP VLAN evidence; a store failure degrades to "no SNMP evidence", never an error page."""
+    now = time.monotonic()
+    if _vlan_cache["value"] is not None and now - _vlan_cache["at"] < SNAPSHOT_TTL_SECONDS:
+        return _vlan_cache["value"]
+    try:
+        value = await infrastructure_fabric.vlan_snapshot()
+    except Exception:
+        value = {"state": "unavailable", "error": "snmp_store_unavailable", "devices": {}}
+    _vlan_cache.update(at=time.monotonic(), value=value)
+    return value
 
 
 def _parse_mappings(value) -> dict[str, str]:
@@ -153,6 +181,36 @@ async def declared_links() -> tuple[list[dict], str | None]:
     except Exception:
         return [], "declared_store_unavailable"
     return sorted((_declared_row(row) for row in rows), key=lambda r: (r["host_id"], r["host_interface"])), None
+
+
+def _declared_vlan_row(row: InfrastructureDeclaredPortVlan) -> dict:
+    return {
+        "id": row.id,
+        "switch_id": row.switch_id,
+        "switch_port": row.switch_port,
+        "mode": row.mode,
+        "access_vlan": row.access_vlan,
+        "native_vlan": row.native_vlan,
+        "tagged_vlans": row.tagged_vlans,
+        "note": row.note,
+        "created_by_user_id": row.created_by_user_id,
+        "updated_by_user_id": row.updated_by_user_id,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+async def declared_port_vlans() -> tuple[list[dict], str | None]:
+    # Its own code: before migration 121 is applied cables still load while VLAN declarations do not.
+    factory = get_session_factory()
+    if factory is None:
+        return [], "declared_vlan_store_unavailable"
+    try:
+        async with factory() as db:
+            rows = (await db.execute(select(InfrastructureDeclaredPortVlan))).scalars().all()
+    except Exception:
+        return [], "declared_vlan_store_unavailable"
+    return sorted((_declared_vlan_row(row) for row in rows), key=lambda r: (r["switch_id"], r["switch_port"])), None
 
 
 def _networks_sync(conn, ids: list[str]) -> dict[str, dict]:
@@ -229,10 +287,160 @@ def _switch_port(port: dict) -> dict:
     }
 
 
+def _vlan_set(value) -> set[int]:
+    try:
+        return set(expand_vlans(value))
+    except (ValueError, TypeError):
+        return set()  # A malformed stored list is no evidence, not a guessed one.
+
+
+def _vlan_evidence(
+    source: str,
+    basis: str,
+    state: str,
+    *,
+    pvid: int | None = None,
+    untagged=(),
+    tagged=(),
+    member=(),
+    complete: bool = False,
+    mode: str | None = None,
+    captured_at: float | None = None,
+    **extra,
+) -> dict:
+    """One source's claim about one port. `complete` means the whole membership is known."""
+    untagged, tagged, member = set(untagged), set(tagged), set(member)
+    if complete and mode is None:
+        # Measured Q-BRIDGE membership: the mode is read off the tables, not assumed.
+        mode = (
+            "trunk" if tagged else "hybrid" if len(untagged) > 1 else "access" if untagged or pvid is not None else None
+        )
+    access = native = None
+    if mode == "access":
+        access = pvid if pvid is not None else next(iter(untagged), None)
+    elif mode in {"trunk", "hybrid"} and pvid is not None and pvid in untagged:
+        native = pvid
+    return {
+        "source": source,
+        "basis": basis,
+        "state": state,
+        "captured_at": captured_at,
+        "mode": mode,
+        "pvid": pvid,
+        "access_vlan": access,
+        "native_vlan": native,
+        "untagged_vlans": compress_vlans(untagged) or None,
+        "tagged_vlans": compress_vlans(tagged) or None,
+        "member_vlans": compress_vlans(member) or None,
+        "complete": complete,
+        "conflict": False,
+        **extra,
+    }
+
+
+def _vlan_current(evidence: dict) -> bool:
+    return evidence["state"] in {"fresh", "declared"}
+
+
+def _effective_vlan(evidence: list[dict]) -> dict | None:
+    """Merge a port's evidence without inventing anything.
+
+    Order: fresh SNMP Q-BRIDGE, fresh LLDP, operator declaration, stale measurements. The PVID
+    comes from the first source that reports one; mode and membership from the first source that
+    knows the mode, else from the first that lists any member VLAN. A declaration that disagrees
+    with a fresh measurement is kept, shown and flagged, never applied over the measurement.
+    """
+    if not evidence:
+        return None
+    ordered = sorted(evidence, key=lambda row: (not _vlan_current(row), VLAN_BASIS_RANK[row["basis"]]))
+    measured = [row for row in ordered if row["source"] != "declared" and row["state"] == "fresh"]
+    for declared in (row for row in ordered if row["basis"] == "operator"):
+        for row in measured:
+            declared_pvid = declared["access_vlan"] or declared["native_vlan"]
+            if row["pvid"] is not None and declared_pvid is not None and row["pvid"] != declared_pvid:
+                declared["conflict"] = True
+            if row["complete"] and any(row[key] != declared[key] for key in ("mode", "untagged_vlans", "tagged_vlans")):
+                declared["conflict"] = True
+    membership = next((row for row in ordered if row["mode"] is not None), None) or next(
+        (row for row in ordered if row["untagged_vlans"] or row["tagged_vlans"] or row["member_vlans"]), None
+    )
+    pvid = next((row for row in ordered if row["pvid"] is not None), None)
+    primary = membership or pvid or ordered[0]
+    return {
+        "mode": membership["mode"] if membership else None,
+        "access_vlan": membership["access_vlan"] if membership else None,
+        "native_vlan": membership["native_vlan"] if membership else None,
+        "pvid": pvid["pvid"] if pvid else None,
+        "pvid_source": pvid["source"] if pvid else None,
+        "untagged_vlans": membership["untagged_vlans"] if membership else None,
+        "tagged_vlans": membership["tagged_vlans"] if membership else None,
+        "member_vlans": membership["member_vlans"] if membership else None,
+        "source": primary["source"],
+        "basis": primary["basis"],
+        "state": primary["state"],
+        "captured_at": primary["captured_at"],
+        "sources": sorted({row["source"] for row in evidence}),
+        "conflict": any(row["conflict"] for row in evidence),
+    }
+
+
+def _vlan_table(ports: list[dict], names: dict[str, str]) -> tuple[list[dict], list[dict]]:
+    """Which ports carry each VLAN, from every port's effective view (so it matches the labels)."""
+    rows: dict[int, dict[tuple[str, str], list[str]]] = {}
+    wide: dict[tuple[int, str, str, str], list[str]] = {}
+    for port in ports:
+        vlan = port.get("vlan")
+        if not vlan:
+            continue
+        buckets = {key: _vlan_set(vlan[f"{key}_vlans"]) for key in ("untagged", "tagged", "member")}
+        listed = set().union(*buckets.values())
+        if vlan["pvid"] is not None and vlan["pvid"] not in listed:
+            # A PVID alone proves the ingress VLAN, not egress membership: keep it a separate kind.
+            rows.setdefault(vlan["pvid"], {}).setdefault(("pvid", vlan["pvid_source"]), []).append(port["name"])
+        for tagging, ids in buckets.items():
+            ordered = sorted(ids)
+            start = 0
+            for index in range(1, len(ordered) + 1):
+                if index < len(ordered) and ordered[index] == ordered[index - 1] + 1:
+                    continue
+                run = ordered[start:index]
+                start = index
+                if vlan["source"] == "declared" and len(run) > WIDE_VLAN_RANGE:
+                    key = (run[0], f"{run[0]}-{run[-1]}", tagging, vlan["source"])
+                    wide.setdefault(key, []).append(port["name"])
+                    continue
+                for vlan_id in run:
+                    rows.setdefault(vlan_id, {}).setdefault((tagging, vlan["source"]), []).append(port["name"])
+    table = [
+        {
+            "vlan_id": vlan_id,
+            "name": names.get(str(vlan_id)),
+            "members": [
+                {"tagging": tagging, "source": source, "ports": carriers}
+                for (tagging, source), carriers in sorted(members.items())
+            ],
+        }
+        for vlan_id, members in sorted(rows.items())
+    ]
+    ranges = [
+        {"range": value, "tagging": tagging, "source": source, "ports": carriers}
+        for (_, value, tagging, source), carriers in sorted(wide.items())
+    ]
+    return table, ranges
+
+
 class Fabric:
     """Indexes one snapshot + declarations; every lookup below is in-memory."""
 
-    def __init__(self, snapshot: dict, declared: list[dict], agents: dict[str, dict], errors: list[str]):
+    def __init__(
+        self,
+        snapshot: dict,
+        declared: list[dict],
+        agents: dict[str, dict],
+        errors: list[str],
+        vlans: dict | None = None,
+        declared_vlans: list[dict] | None = None,
+    ):
         self.snapshot = snapshot
         fabric = snapshot.get("fabric") or {}
         self.errors = [e for e in errors if e]
@@ -310,9 +518,138 @@ class Fabric:
                     "chassis_id": None,
                     "state": "declared",
                 }
+        self.vlans = vlans or {"state": "unconfigured", "error": None, "devices": {}}
+        self.vlan_names: dict[str, dict[str, str]] = {}
+        self.vlan_evidence: dict[tuple[str, str], list[dict]] = {}
+        self._index_vlans(declared_vlans or [])
 
     def _add(self, cable: dict) -> None:
         self.cables.setdefault((cable["host_id"], cable["host_interface"]), []).append(cable)
+
+    @staticmethod
+    def _vlan_key(switch_id: str, port_id: str | None, name: str) -> tuple[str, str]:
+        return switch_id, port_id or "name:" + name
+
+    def _index_vlans(self, declared_vlans: list[dict]) -> None:
+        def add(switch_id: str, port_id: str | None, name: str, evidence: dict) -> None:
+            self.vlan_evidence.setdefault(self._vlan_key(switch_id, port_id, name), []).append(evidence)
+
+        # 1. SNMP: Q-BRIDGE-MIB membership/PVID and the switch's own LLDP-EXT-DOT1 local data.
+        for switch_id, device in sorted((self.vlans.get("devices") or {}).items()):
+            self.vlan_names.setdefault(switch_id, {}).update(device.get("names") or {})
+            for row in device.get("ports", []):
+                port = self.ports.get(f"{switch_id}:if:{row['ifindex']}")
+                if port is None:
+                    continue  # No ifName for this ifIndex: nothing to attach the VLANs to.
+                add(
+                    switch_id,
+                    port["id"],
+                    port["name"],
+                    _vlan_evidence(
+                        "snmp",
+                        row["basis"],
+                        "fresh" if device["state"] == "fresh" else "stale",
+                        pvid=row["pvid"],
+                        untagged=_vlan_set(row["untagged"]),
+                        tagged=_vlan_set(row["tagged"]),
+                        member=_vlan_set(row["member"]),
+                        complete=bool(row["complete"]),
+                        captured_at=device.get("captured_at"),
+                    ),
+                )
+        # 2. LLDP: 802.1 TLVs a host received from the switch port at the far end of its cable.
+        for cables in self.cables.values():
+            for cable in cables:
+                if cable["evidence"] != "lldp":
+                    continue
+                host = self.hosts.get(cable["host_id"]) or {}
+                observation = host.get("observation") or {}
+                chassis = (self.devices.get(cable["switch_id"]) or {}).get("chassis_id")
+                for row in observation.get("lldp") or []:
+                    if row.get("interface") != cable["host_interface"] or row.get("port_id") != cable["switch_port"]:
+                        continue
+                    if chassis and canonical_chassis(row.get("chassis_id") or "") != chassis:
+                        continue
+                    advertised = [item for item in row.get("vlans") or [] if isinstance(item, dict)]
+                    if row.get("pvid") is None and not advertised:
+                        continue
+                    names = self.vlan_names.setdefault(cable["switch_id"], {})
+                    for item in advertised:
+                        if item.get("name"):
+                            names.setdefault(str(item["id"]), item["name"])
+                    add(
+                        cable["switch_id"],
+                        cable["switch_port_id"],
+                        cable["switch_port"],
+                        _vlan_evidence(
+                            "lldp",
+                            "lldp_host",
+                            "fresh" if cable["state"] == "fresh" else "stale",
+                            pvid=row.get("pvid"),
+                            member={item["id"] for item in advertised},
+                            captured_at=observation.get("captured_at"),
+                            host_id=cable["host_id"],
+                            host_interface=cable["host_interface"],
+                            truncated=bool(row.get("vlans_truncated")),
+                        ),
+                    )
+        # 3. Operator-declared port VLANs.
+        for row in declared_vlans:
+            switch_id = row["switch_id"]
+            if switch_id not in self.devices:
+                self.devices[switch_id] = {
+                    "id": switch_id,
+                    "name": switch_id.split(":", 1)[1] if switch_id.startswith("declared:") else switch_id,
+                    "chassis_id": None,
+                    "state": "declared",
+                }
+            trunk = row["mode"] == "trunk"
+            untagged = row["native_vlan"] if trunk else row["access_vlan"]
+            add(
+                switch_id,
+                self._port_id(switch_id, row["switch_port"]),
+                row["switch_port"],
+                _vlan_evidence(
+                    "declared",
+                    "operator",
+                    "declared",
+                    pvid=untagged,
+                    untagged=() if untagged is None else {untagged},
+                    tagged=_vlan_set(row["tagged_vlans"]) - {untagged} if trunk else (),
+                    complete=True,
+                    mode="trunk" if trunk else "access",
+                    declared_id=row["id"],
+                    note=row["note"],
+                ),
+            )
+        # 4. VLANs noted on an operator-declared cable: membership only, tagging unknown.
+        for cables in self.cables.values():
+            for cable in cables:
+                if cable.get("vlans") and cable.get("declared_link_id"):
+                    add(
+                        cable["switch_id"],
+                        cable["switch_port_id"],
+                        cable["switch_port"],
+                        _vlan_evidence(
+                            "declared",
+                            "declared_cable",
+                            "declared",
+                            member=_vlan_set(cable["vlans"]),
+                            declared_link_id=cable["declared_link_id"],
+                        ),
+                    )
+
+    def port_vlan_evidence(self, switch_id: str, port_id: str | None, name: str) -> list[dict]:
+        rows = list(self.vlan_evidence.get(self._vlan_key(switch_id, port_id, name), []))
+        if port_id is not None:
+            # A row keyed by name (declared before the port was polled) still belongs to the port.
+            rows += self.vlan_evidence.get(self._vlan_key(switch_id, None, name), [])
+        rows = [dict(row) for row in rows]
+        rows.sort(key=lambda row: (not _vlan_current(row), VLAN_BASIS_RANK[row["basis"]]))
+        return rows
+
+    def port_vlan(self, switch_id: str, port_id: str | None, name: str) -> dict | None:
+        return _effective_vlan(self.port_vlan_evidence(switch_id, port_id, name))
 
     def _port_id(self, device_id: str, name: str) -> str | None:
         matches = [
@@ -446,11 +783,14 @@ class Fabric:
                         },
                     )
                     port = self.ports.get(cable["switch_port_id"] or "")
-                    view["ports"][cable["switch_port"]] = (
-                        _switch_port(port)
-                        if port
-                        else {"id": None, "device_id": cable["switch_id"], "name": cable["switch_port"]}
-                    )
+                    view["ports"][cable["switch_port"]] = {
+                        **(
+                            _switch_port(port)
+                            if port
+                            else {"id": None, "device_id": cable["switch_id"], "name": cable["switch_port"]}
+                        ),
+                        "vlan": self.port_vlan(cable["switch_id"], cable["switch_port_id"], cable["switch_port"]),
+                    }
         for view in switches.values():
             view["ports"] = sorted(view["ports"].values(), key=lambda row: row["name"])
         return {
@@ -468,10 +808,16 @@ class Fabric:
 
 
 async def _fabric(conn) -> Fabric:
-    snapshot, (agents, agent_error), (declared, declared_error) = await asyncio.gather(
-        _topology_snapshot(), _agents(conn), declared_links()
+    (
+        snapshot,
+        (agents, agent_error),
+        (declared, declared_error),
+        vlans,
+        (declared_vlans, vlan_error),
+    ) = await asyncio.gather(
+        _topology_snapshot(), _agents(conn), declared_links(), _vlan_snapshot(), declared_port_vlans()
     )
-    return Fabric(snapshot, declared, agents, [agent_error, declared_error])
+    return Fabric(snapshot, declared, agents, [agent_error, declared_error, vlan_error], vlans, declared_vlans)
 
 
 def _vnic(port, networks: dict[str, dict], fabric: Fabric) -> tuple[dict, dict | None]:
@@ -706,6 +1052,23 @@ async def switch_detail(conn, switch_id: str) -> dict:
                 "rx_bytes_per_second": None,
                 "tx_bytes_per_second": None,
             }
+    for (owner, key), evidence in fabric.vlan_evidence.items():
+        # A port known only from a VLAN declaration stays visible, like a declared-only cable port.
+        name = key[5:] if key.startswith("name:") else None
+        if owner == switch_id and name and name not in ports and any(row["basis"] == "operator" for row in evidence):
+            ports[name] = {
+                "id": None,
+                "device_id": switch_id,
+                "name": name,
+                "alias": None,
+                "ifindex": None,
+                "speed_mbps": None,
+                "operstate": "unknown",
+                "state": "declared",
+                "physical": True,
+                "rx_bytes_per_second": None,
+                "tx_bytes_per_second": None,
+            }
     by_port: dict[str, list[dict]] = {}
     for cable in cables:
         key = cable["switch_port_id"] or cable["switch_port"]
@@ -736,6 +1099,7 @@ async def switch_detail(conn, switch_id: str) -> dict:
         port_cables = port_cables or [
             cable for cable in cables if cable["switch_port_id"] is None and cable["switch_port"] == port["name"]
         ]
+        evidence = fabric.port_vlan_evidence(switch_id, port["id"], port["name"])
         rows.append(
             {
                 **port,
@@ -745,12 +1109,30 @@ async def switch_detail(conn, switch_id: str) -> dict:
                     for row in uplinks
                     if row["port_id"] == port["id"] or (row["port_id"] is None and row["port"] == port["name"])
                 ],
+                # null means "not collected": no SNMP, LLDP or declared evidence for this port.
+                "vlan": _effective_vlan(evidence),
+                "vlan_evidence": evidence,
             }
         )
     rows.sort(key=lambda row: (row["ifindex"] is None, row["ifindex"] or 0, row["name"]))
     meta = fabric.meta()
     if neutron_error:
         meta["errors"] = sorted(set(meta["errors"] + [neutron_error]))
+    vlan_table, vlan_ranges = _vlan_table(rows, fabric.vlan_names.get(switch_id, {}))
+    sources = {source for row in rows for source in (row["vlan"] or {}).get("sources", [])}
+    polled = (fabric.vlans.get("devices") or {}).get(switch_id)
+    if polled:
+        snmp_vlans = {key: polled.get(key) for key in ("state", "error", "captured_at", "membership", "warnings")}
+    else:
+        # Not an SNMP target (LLDP-discovered or declared switch), or VLAN polling is off.
+        state = fabric.vlans.get("state")
+        snmp_vlans = {
+            "state": state if state in {"unconfigured", "disabled", "unavailable"} else "not_target",
+            "error": fabric.vlans.get("error"),
+            "captured_at": None,
+            "membership": None,
+            "warnings": [],
+        }
     return {
         **meta,
         "switch": {
@@ -765,8 +1147,25 @@ async def switch_detail(conn, switch_id: str) -> dict:
         "uplinks": uplinks,
         "hosts": [fabric.host_view(host) for host in hosts],
         "attachments": instances,
-        # VLAN membership is not polled (no Q-BRIDGE-MIB walk); only operator declarations carry VLAN text.
-        "vlan_source": "declared_only",
+        "vlans": vlan_table,
+        "vlan_ranges": vlan_ranges,
+        "vlan_collection": {
+            "snmp": snmp_vlans,
+            "ports_total": len(rows),
+            "ports_with_evidence": sum(1 for row in rows if row["vlan"]),
+            "ports_by_source": {
+                source: sum(1 for row in rows if source in (row["vlan"] or {}).get("sources", []))
+                for source in ("snmp", "lldp", "declared")
+            },
+        },
+        # Best evidence class present on this switch; "none" means nothing was collected or declared.
+        "vlan_source": "snmp"
+        if "snmp" in sources
+        else "lldp"
+        if "lldp" in sources
+        else "declared_only"
+        if "declared" in sources
+        else "none",
     }
 
 
@@ -850,3 +1249,84 @@ async def delete_declared_link(link_id: str) -> dict:
         raise
     except Exception as exc:
         raise public_service_error(503, "declared_store_unavailable") from exc
+
+
+async def create_declared_port_vlan(body, actor_id: str) -> dict:
+    factory = get_session_factory()
+    if factory is None:
+        raise public_service_error(503, "declared_vlan_store_unavailable")
+    row = InfrastructureDeclaredPortVlan(
+        id=str(uuid.uuid4()),
+        created_by_user_id=actor_id,
+        updated_by_user_id=actor_id,
+        **body.model_dump(),
+    )
+    try:
+        async with factory() as db:
+            existing = (
+                await db.execute(
+                    select(InfrastructureDeclaredPortVlan).where(
+                        InfrastructureDeclaredPortVlan.switch_id == body.switch_id,
+                        InfrastructureDeclaredPortVlan.switch_port == body.switch_port,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                raise public_service_error(409, "declared_port_vlan_exists")
+            db.add(row)
+            await db.commit()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise public_service_error(503, "declared_vlan_store_unavailable") from exc
+    return _declared_vlan_row(row)
+
+
+async def update_declared_port_vlan(vlan_id: str, body, actor_id: str) -> tuple[dict, dict]:
+    factory = get_session_factory()
+    if factory is None:
+        raise public_service_error(503, "declared_vlan_store_unavailable")
+    try:
+        async with factory() as db:
+            row = (
+                await db.execute(
+                    select(InfrastructureDeclaredPortVlan)
+                    .where(InfrastructureDeclaredPortVlan.id == vlan_id)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                raise public_service_error(404, "declared_port_vlan_not_found")
+            before = _declared_vlan_row(row)
+            for key, value in body.model_dump().items():
+                setattr(row, key, value)
+            row.updated_by_user_id = actor_id
+            await db.commit()
+            return before, _declared_vlan_row(row)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise public_service_error(503, "declared_vlan_store_unavailable") from exc
+
+
+async def delete_declared_port_vlan(vlan_id: str) -> dict:
+    factory = get_session_factory()
+    if factory is None:
+        raise public_service_error(503, "declared_vlan_store_unavailable")
+    try:
+        async with factory() as db:
+            row = (
+                await db.execute(
+                    select(InfrastructureDeclaredPortVlan).where(InfrastructureDeclaredPortVlan.id == vlan_id)
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                raise public_service_error(404, "declared_port_vlan_not_found")
+            before = _declared_vlan_row(row)
+            await db.delete(row)
+            await db.commit()
+            return before
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise public_service_error(503, "declared_vlan_store_unavailable") from exc

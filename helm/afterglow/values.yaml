@@ -731,6 +731,12 @@ monitoring:
     maxNeighbors: 256
     maxVarbinds: 16384
     retentionSeconds: 3600
+    # Read-only port VLAN evidence (Q-BRIDGE-MIB / LLDP-EXT-DOT1-MIB) on its own slow, isolated cycle.
+    collectVlans: true
+    vlanPollIntervalSeconds: 300
+    vlanFreshnessSeconds: 900
+    vlanPollBudgetSeconds: 20
+    maxVlans: 512
   prometheusBaseUrl: "http://prometheus:9090"
   prometheusUsername: ""
   scrapeCidr: ""

@@ -419,6 +419,11 @@ data:
     max_neighbors = {{ .Values.monitoring.infrastructureFabric.maxNeighbors }}
     max_varbinds = {{ .Values.monitoring.infrastructureFabric.maxVarbinds }}
     retention_seconds = {{ .Values.monitoring.infrastructureFabric.retentionSeconds }}
+    collect_vlans = {{ .Values.monitoring.infrastructureFabric.collectVlans }}
+    vlan_poll_interval_seconds = {{ .Values.monitoring.infrastructureFabric.vlanPollIntervalSeconds }}
+    vlan_freshness_seconds = {{ .Values.monitoring.infrastructureFabric.vlanFreshnessSeconds }}
+    vlan_poll_budget_seconds = {{ .Values.monitoring.infrastructureFabric.vlanPollBudgetSeconds }}
+    max_vlans = {{ .Values.monitoring.infrastructureFabric.maxVlans }}
     # AuthPriv targets are injected by MONITORING_INFRASTRUCTURE_FABRIC__TARGETS Secret.
 
     [experience]

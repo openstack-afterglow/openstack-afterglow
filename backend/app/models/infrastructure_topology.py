@@ -162,6 +162,11 @@ class Route(StrictModel):
         return literal_ip(value) if value is not None else None
 
 
+class LldpVlan(StrictModel):
+    id: int = Field(strict=True, ge=1, le=4094)
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class Lldp(StrictModel):
     interface: InterfaceName
     chassis_id: str = Field(min_length=1, max_length=128)
@@ -169,6 +174,18 @@ class Lldp(StrictModel):
     system_name: str | None = Field(default=None, max_length=128)
     management_address: str | None = Field(default=None, max_length=64)
     port_description: str | None = Field(default=None, max_length=128)
+    # IEEE 802.1 TLVs the neighbour advertised for its own port (older observers omit them):
+    # Port VLAN ID, and VLAN Name rows that name member VLANs without saying tagged/untagged.
+    pvid: int | None = Field(default=None, strict=True, ge=1, le=4094)
+    vlans: list[LldpVlan] = Field(default_factory=list, max_length=64)
+    vlans_truncated: bool = Field(default=False, strict=True)
+
+    @field_validator("vlans")
+    @classmethod
+    def unique_vlans(cls, values):
+        if len({row.id for row in values}) != len(values):
+            raise ValueError("Advertised VLAN ids must be unique")
+        return values
 
     @field_validator("management_address")
     @classmethod

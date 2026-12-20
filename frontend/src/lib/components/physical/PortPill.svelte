@@ -9,10 +9,12 @@
 		state?: string | null;
 		/** Optional owner shown before the port, e.g. a host or switch name. */
 		owner?: string | null;
+		/** Evidenced VLAN text ("VLAN 20", "trunk"); omitted when the VLAN was not collected. */
+		vlan?: string | null;
 		class?: string;
 	}
 
-	let { label, speedMbps = null, state = null, owner = null, class: className = '' }: Props = $props();
+	let { label, speedMbps = null, state = null, owner = null, vlan = null, class: className = '' }: Props = $props();
 	const link = $derived(jackState(state));
 	const speed = $derived(speedLabel(speedMbps));
 	const tone = $derived(link === 'down' ? 'var(--color-state-danger)' : SPEED_TONE[speedTier(speedMbps)]);
@@ -24,6 +26,7 @@
 	<span class="name">{label}</span>
 	<span class="sep" aria-hidden="true">|</span>
 	<span class="speed">{speed ?? t('speedUnknownShort')}</span>
+	{#if vlan}<span class="sep" aria-hidden="true">|</span><span class="vlan">{vlan}</span>{/if}
 	<span class="sr-only">{t(`state.${link}`)}</span>
 </span>
 
@@ -35,4 +38,5 @@
 	.name { overflow: hidden; text-overflow: ellipsis; }
 	.sep { color: var(--color-line-2); }
 	.speed { color: var(--pill-tone); font-weight: 600; }
+	.vlan { color: var(--color-ink-1); overflow: hidden; text-overflow: ellipsis; }
 </style>

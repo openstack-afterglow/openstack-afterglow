@@ -584,6 +584,11 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
                 "max_neighbors",
                 "max_varbinds",
                 "retention_seconds",
+                "collect_vlans",
+                "vlan_poll_interval_seconds",
+                "vlan_freshness_seconds",
+                "vlan_poll_budget_seconds",
+                "max_vlans",
             )
             if k in fabric
         }

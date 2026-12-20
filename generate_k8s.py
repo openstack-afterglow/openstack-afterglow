@@ -1176,8 +1176,13 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
         ("max_neighbors", 256),
         ("max_varbinds", 16384),
         ("retention_seconds", 3600),
+        ("vlan_poll_interval_seconds", 300),
+        ("vlan_freshness_seconds", 900),
+        ("vlan_poll_budget_seconds", 20),
+        ("max_vlans", 512),
     ):
         lines.append(f"{key} = {fabric.get(key, default)}")
+    lines.append(f"collect_vlans = {_toml_bool(fabric.get('collect_vlans', True))}")
     lines.append(
         "# AuthPriv target credentials are injected through MONITORING_INFRASTRUCTURE_FABRIC__TARGETS Secret"
     )

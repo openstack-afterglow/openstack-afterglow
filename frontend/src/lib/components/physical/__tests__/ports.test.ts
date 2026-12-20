@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { bitRate, cableTone, connector, jackState, orthogonalPath, shortPortLabel, speedLabel, speedTier, verticalPath, vlanRanges } from '../ports';
+import { beforeEach } from 'vitest';
+import { initLocale } from '$lib/i18n/runtime.svelte';
+import { t } from '$lib/i18n/ns/physical-ports';
+import { bitRate, cableTone, connector, jackState, orthogonalPath, parseVlanId, shortPortLabel, speedLabel, speedTier, verticalPath, vlanCarriage, vlanContains, vlanLabel, vlanRanges } from '../ports';
+import { vlanBadge, vlanShort, vlanSummary } from '../vlanText';
+import { evidence, portVlan } from './fixtures';
 import { buildPathModel, switchHref } from '../pathModel';
 import { instancePath } from './fixtures';
 
@@ -60,5 +65,37 @@ describe('physical path model', () => {
 	it('links only polled switches to the switch detail page', () => {
 		expect(switchHref('switch:core1')).toBe('/admin/infrastructure-topology/switches/switch%3Acore1');
 		expect(switchHref('declared:Rack A')).toBeNull();
+	});
+});
+
+describe('port VLAN presentation', () => {
+	beforeEach(() => initLocale('ko'));
+	const access = portVlan({ mode: 'access', access_vlan: 20, pvid: 20, untagged_vlans: '20' });
+	const trunk = portVlan({ mode: 'trunk', native_vlan: 1, pvid: 1, untagged_vlans: '1', tagged_vlans: '20,100-110' });
+	const pvidOnly = portVlan({ pvid: 30, source: 'lldp', basis: 'lldp_host' });
+
+	it('labels access, trunk and PVID-only ports without presenting a PVID as an access VLAN', () => {
+		expect(vlanLabel(access)).toEqual({ kind: 'access', id: 20 });
+		expect(vlanLabel(trunk)).toEqual({ kind: 'trunk', id: 1 });
+		expect(vlanLabel(pvidOnly)).toEqual({ kind: 'pvid', id: 30 });
+		expect([vlanShort(access), vlanShort(trunk), vlanShort(pvidOnly)]).toEqual(['VLAN 20', t('vlan.mode.trunk'), 'PVID 30']);
+		expect([vlanBadge(access), vlanBadge(trunk), vlanBadge(portVlan({ mode: 'hybrid' })), vlanBadge(pvidOnly)]).toEqual(['20', 'T', 'H', 'P30']);
+	});
+
+	it('never produces a label or badge for a port that was not collected', () => {
+		expect([vlanLabel(null), vlanLabel(undefined), vlanShort(null), vlanBadge(undefined)]).toEqual([null, null, null, null]);
+		expect(vlanSummary(null)).toBe(t('vlan.notCollected'));
+		// A member list without mode or PVID (a declared cable note) has no short label either.
+		expect(vlanLabel(portVlan({ member_vlans: '100-110', source: 'declared', basis: 'declared_cable' }))).toBeNull();
+	});
+
+	it('summarises each evidence row and finds how a port carries one VLAN', () => {
+		expect(vlanSummary(access)).toBe(t('vlan.accessValue', { vlan: '20' }));
+		expect(vlanSummary(trunk)).toBe([t('vlan.mode.trunk'), t('vlan.nativeValue', { vlan: '1' }), t('vlan.taggedValue', { vlans: '20,100-110' }), t('vlan.untaggedValue', { vlans: '1' })].join(' · '));
+		expect(vlanSummary(evidence({ pvid: 7, basis: 'lldp_host', source: 'lldp', member_vlans: '7,30', complete: false }))).toBe(`PVID 7 · ${t('vlan.memberValue', { vlans: '7,30' })}`);
+		expect([vlanCarriage(trunk, 1), vlanCarriage(trunk, 105), vlanCarriage(trunk, 300), vlanCarriage(pvidOnly, 30), vlanCarriage(null, 1)]).toEqual(['untagged', 'tagged', null, 'pvid', null]);
+		expect(vlanCarriage(portVlan({ member_vlans: '40-50' }), 45)).toBe('member');
+		expect([vlanContains('1,100-110', 110), vlanContains('1,100-110', 111), vlanContains(null, 1)]).toEqual([true, false, false]);
+		expect([parseVlanId(' 20 '), parseVlanId('4094'), parseVlanId('0'), parseVlanId('4095'), parseVlanId('2x'), parseVlanId('')]).toEqual([20, 4094, null, null, null, null]);
 	});
 });

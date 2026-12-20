@@ -946,8 +946,13 @@ Backend는 **명시적으로 등록한 literal management endpoint**에만 read-
 | `poll_budget_seconds` | 30(1–120) |
 | `max_ports` / `max_neighbors` / `max_varbinds` | 256(1–1024) / 256(1–1024) / 16384(256–65536) |
 | `retention_seconds` | 3600(10–86400), freshness의 최소2배 |
+| `collect_vlans` | `true`. 포트 VLAN 근거(Q-BRIDGE-MIB·LLDP-EXT-DOT1-MIB)를 별도 주기로 수집. 끄려면 `false`와 새 revision |
+| `vlan_poll_interval_seconds` / `vlan_freshness_seconds` | 300(30–86400) / 900(60–172800), freshness ≥ interval |
+| `vlan_poll_budget_seconds` / `max_vlans` | 20(1–120) / 512(1–4094) |
 
 Target마다 `id`, `name`, expected `chassis_id`, `management_ip`, `username`, protected `auth_key`/`priv_key`가 필요하며 identity/chassis/endpoint는 유일해야 합니다. `port=161`, `auth_protocol=sha256`(sha384/sha512/sha1 지원), `priv_protocol=aes128`, `context_name=""`가 기본값입니다. Secret target 배열을 public ConfigMap/frontend projection·command argv·logs에 넣지 않습니다. Helm은 `monitoring.infrastructureFabric.*`와 `secrets.infrastructureFabricTargets`를 분리하고 Kolla는0600 backend operator TOML 또는 protected backend Secret을 사용합니다. Revision을 내리는 대신 rollback 설정에도 새 revision을 부여하여 lease/generation fence를 갱신합니다.
+
+**포트 VLAN 수집.** 같은 target·자격·lease 아래에서 카운터 주기와 분리된 느린 주기로 BRIDGE-MIB `dot1dBasePortIfIndex`, Q-BRIDGE-MIB `dot1qPvid`·`dot1qVlanCurrentEgressPorts`/`UntaggedPorts`(없으면 Static)·`dot1qVlanStaticName`, LLDP-EXT-DOT1-MIB `lldpXdot1LocPortVlanId`만 읽습니다(GET/GETBULK, SET 없음). 결과는 별도 Redis key에 저장하므로 카운터·케이블 수집과 실패가 격리되고, 한 스위치의 timeout·미지원·한도 초과는 그 스위치의 VLAN 상태에만 남습니다. SNMP read view에 `1.3.6.1.2.1.17`(BRIDGE/Q-BRIDGE)이 포함되지 않으면 VLAN은 "수집 안 됨"으로 남고 카운터는 그대로 동작합니다. 새 다섯 설정이 기본값이면 generation이 바뀌지 않으므로 업그레이드만으로 revision을 올릴 필요가 없습니다. 값을 바꿀 때는 다른 편집과 같이 revision을 올립니다. 장비가 표준 MIB를 제공하지 않거나 SNMP 대상이 없으면 호스트 LLDP TLV와 운영자 선언(migration 121 `infrastructure_declared_port_vlans`, 스위치 상세 화면)이 근거가 됩니다.
 
 측정된 cable join은 **ifType6 + ifConnectorPresent1**인 physical port, actual chassis, 모호하지 않은 exact port alias와 physical host NIC evidence가 함께 맞을 때만 허용합니다. LLDP localPortNum은 ifIndex가 아닙니다. Logical/LAG/unknown port·bond 광고·불명확 alias는 cable rate로 승격하지 않고 진단 근거만 남깁니다. Uptime wrap 뒤에도 discontinuity를 보존하며 reboot/identity/reset/stale·누락 packet component는 rate null입니다. Cumulative uint64는 decimal string, rate는 bounded number로 처리합니다. Switch port counters는 해당 port 전체 관측이지 특정 host peer traffic의 대체 측정이 아닙니다.
 
