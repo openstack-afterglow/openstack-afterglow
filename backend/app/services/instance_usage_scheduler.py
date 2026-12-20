@@ -29,6 +29,7 @@ _logger = logging.getLogger(__name__)
 _PREFIX = "afterglow:instance_usage"
 _POLL_SECONDS = 60
 _LEASE_SECONDS = 90
+_VM_STATE_BACKOFF_SECONDS = 24 * 60 * 60
 _REQUESTED = {"shelve_requested", "offload_requested", "stop_requested", "delete_requested", "volume_flags_requested"}
 _IN_FLIGHT = _REQUESTED | {"unknown", "volumes_ready"}
 _SAFE_REQUEST = dict(redirect=False, allow_reauth=False, connect_retries=0, status_code_retries=0)
@@ -453,118 +454,137 @@ async def _cycle(conn, project_id, server_id, clock, redis):
 
             await finish_managed_delete(conn, server_id, project_id, lease=lease)
             return  # Exact scoped native 404 only; no inventory row is an authority.
-        if info is None:
-            catalog = await usage.sdk_call(_catalog, conn)
-            if not await usage.sdk_call(_resolve_required, conn, server, catalog):
-                return
-            server, info = await _current(conn, lease, project_id, server_id)
-            if info is not None or not await usage.sdk_call(_resolve_required, conn, server, catalog):
-                return
-            # Only first adoption uses this reference; existing native metadata is authoritative.
-            metadata = usage.adoption_metadata(
-                now=max(clock, _clock()), reference_at=get_settings().instance_usage_adoption_reference_at
-            )
-            await checkpoint()
-            await usage.write_schedule_metadata(
-                conn, server, metadata, lease=lease, adoption_clock=lambda: max(clock, _clock())
-            )
+        if info and datetime.fromisoformat(info.expires_at.replace("Z", "+00:00")) > clock:
             return
-        if datetime.fromisoformat(info.expires_at.replace("Z", "+00:00")) > clock:
-            return
-        if info.state == "complete" and (info.expiry_action != "shelve" or _status(server) == "SHELVED_OFFLOADED"):
-            return
-        server, info = await _current(conn, lease, project_id, server_id, revision=info.revision, due=clock)
-        status = _status(server)
-        proxy = usage.safe_compute_proxy(conn)
-        if info.expiry_action == "warn":
-            if info.state not in _IN_FLIGHT | {"complete"}:
-                await _mark(conn, server, lease, "complete")
+        status = _value(server, "status")
+        key = f"{lease.key}:vm-state:{status}:{info.revision if info else 'adoption'}"
+        if await redis.exists(key):
             return
         try:
-            if info.expiry_action == "shelve":
-                if status == "SHELVED_OFFLOADED":
-                    await _mark(conn, server, lease, "complete")
-                elif status == "SHELVED" and info.state in {"active", "blocked", "complete", "shelve_requested"}:
-                    await _dispatch(
-                        conn,
-                        server,
-                        info,
-                        lease,
-                        project_id,
-                        server_id,
-                        clock,
-                        "offload_requested",
-                        proxy.shelve_offload_server,
-                    )
-                elif status in {"ACTIVE", "SHUTOFF"} and info.state in {"active", "blocked", "complete"}:
-                    await _dispatch(
-                        conn, server, info, lease, project_id, server_id, clock, "shelve_requested", proxy.shelve_server
-                    )
-                elif info.state in _IN_FLIGHT:
-                    return  # Requested/unknown markers are read-only until native status advances.
-                else:
-                    await _mark(
-                        conn, server, lease, "blocked", "Native server is busy or not in a supported shelve state"
-                    )
+            await _apply_due(conn, project_id, server_id, clock, lease, server, info)
+        except usage.MetadataVMStateConflict:
+            # The marker was refused, not committed with an unknown outcome.
+            # Backoff is coordination only: never clear markers or authorize replay.
+            if await redis.set(key, "1", nx=True, ex=_VM_STATE_BACKOFF_SECONDS):
+                action = info.expiry_action if info else "adoption"
+                _logger.log(
+                    logging.WARNING if action == "delete" else logging.INFO,
+                    "Usage metadata deferred: Nova rejected marker in current VM state "
+                    "(server=%s observed_status=%s action=%s backoff_seconds=%d)",
+                    server_id,
+                    status,
+                    action,
+                    _VM_STATE_BACKOFF_SECONDS,
+                )
+
+
+async def _apply_due(conn, project_id, server_id, clock, lease, server, info):
+    if info is None:
+        catalog = await usage.sdk_call(_catalog, conn)
+        if not await usage.sdk_call(_resolve_required, conn, server, catalog):
+            return
+        server, info = await _current(conn, lease, project_id, server_id)
+        if info is not None or not await usage.sdk_call(_resolve_required, conn, server, catalog):
+            return
+        # Only first adoption uses this reference; existing native metadata is authoritative.
+        metadata = usage.adoption_metadata(
+            now=max(clock, _clock()), reference_at=get_settings().instance_usage_adoption_reference_at
+        )
+        await checkpoint()
+        await usage.write_schedule_metadata(
+            conn, server, metadata, lease=lease, adoption_clock=lambda: max(clock, _clock())
+        )
+        return
+    if info.state == "complete" and (info.expiry_action != "shelve" or _status(server) == "SHELVED_OFFLOADED"):
+        return
+    server, info = await _current(conn, lease, project_id, server_id, revision=info.revision, due=clock)
+    status = _status(server)
+    proxy = usage.safe_compute_proxy(conn)
+    if info.expiry_action == "warn":
+        if info.state not in _IN_FLIGHT | {"complete"}:
+            await _mark(conn, server, lease, "complete")
+        return
+    try:
+        if info.expiry_action == "shelve":
+            if status == "SHELVED_OFFLOADED":
+                await _mark(conn, server, lease, "complete")
+            elif status == "SHELVED" and info.state in {"active", "blocked", "complete", "shelve_requested"}:
+                await _dispatch(
+                    conn,
+                    server,
+                    info,
+                    lease,
+                    project_id,
+                    server_id,
+                    clock,
+                    "offload_requested",
+                    proxy.shelve_offload_server,
+                )
+            elif status in {"ACTIVE", "SHUTOFF"} and info.state in {"active", "blocked", "complete"}:
+                await _dispatch(
+                    conn, server, info, lease, project_id, server_id, clock, "shelve_requested", proxy.shelve_server
+                )
+            elif info.state in _IN_FLIGHT:
+                return  # Requested/unknown markers are read-only until native status advances.
             else:
-                if info.state == "delete_requested":
-                    return  # Never replay DELETE or overwrite managed grant operation markers.
-                elif status == "ACTIVE" and info.state in {"active", "blocked"}:
-                    await _managed_prepare(conn, server, info, lease)
-                    await _dispatch(
-                        conn, server, info, lease, project_id, server_id, clock, "stop_requested", proxy.stop_server
-                    )
-                elif status in {"SHUTOFF", "SHELVED", "SHELVED_OFFLOADED"} and info.state in {
-                    "active",
+                await _mark(conn, server, lease, "blocked", "Native server is busy or not in a supported shelve state")
+        else:
+            if info.state == "delete_requested":
+                return  # Never replay DELETE or overwrite managed grant operation markers.
+            elif status == "ACTIVE" and info.state in {"active", "blocked"}:
+                await _managed_prepare(conn, server, info, lease)
+                await _dispatch(
+                    conn, server, info, lease, project_id, server_id, clock, "stop_requested", proxy.stop_server
+                )
+            elif status in {"SHUTOFF", "SHELVED", "SHELVED_OFFLOADED"} and info.state in {
+                "active",
+                "blocked",
+                "stop_requested",
+                "volume_flags_requested",
+                "volumes_ready",
+            }:
+                if info.state != "volumes_ready":
+                    server = await _prepare_volumes(conn, server, info, lease, project_id, server_id, clock)
+                    info = usage.parse_schedule(server)
+                await _dispatch(
+                    conn,
+                    server,
+                    info,
+                    lease,
+                    project_id,
+                    server_id,
+                    clock,
+                    "delete_requested",
+                    partial(proxy.delete_server, ignore_missing=False, force=False),
+                )
+            elif info.state in _IN_FLIGHT:
+                return  # Preserve the exact durable operation marker across restarts.
+            else:
+                await _mark(conn, server, lease, "blocked", "Native server is busy or not in a supported delete state")
+    except (usage.MetadataVMStateConflict, DispatcherUnavailable, asyncio.CancelledError):
+        raise
+    except Exception as exc:
+        if isinstance(exc, HTTPException) and exc.status_code == 502:
+            # The marker write itself may have an unknown result. Do not
+            # issue a second metadata POST merely to describe its failure.
+            raise
+        # A requested marker MUST survive an uncertain action or flag write.
+        # Never reset it to a state that authorizes another native request.
+        with suppress(Exception):
+            fresh, current = await _current(conn, lease, project_id, server_id)
+            if (
+                current is not None
+                and current.state not in _IN_FLIGHT
+                and current.revision == usage.parse_schedule(server).revision
+            ):
+                await _mark(
+                    conn,
+                    fresh,
+                    lease,
                     "blocked",
-                    "stop_requested",
-                    "volume_flags_requested",
-                    "volumes_ready",
-                }:
-                    if info.state != "volumes_ready":
-                        server = await _prepare_volumes(conn, server, info, lease, project_id, server_id, clock)
-                        info = usage.parse_schedule(server)
-                    await _dispatch(
-                        conn,
-                        server,
-                        info,
-                        lease,
-                        project_id,
-                        server_id,
-                        clock,
-                        "delete_requested",
-                        partial(proxy.delete_server, ignore_missing=False, force=False),
-                    )
-                elif info.state in _IN_FLIGHT:
-                    return  # Preserve the exact durable operation marker across restarts.
-                else:
-                    await _mark(
-                        conn, server, lease, "blocked", "Native server is busy or not in a supported delete state"
-                    )
-        except (DispatcherUnavailable, asyncio.CancelledError):
-            raise
-        except Exception as exc:
-            if isinstance(exc, HTTPException) and exc.status_code == 502:
-                # The marker write itself may have an unknown result. Do not
-                # issue a second metadata POST merely to describe its failure.
-                raise
-            # A requested marker MUST survive an uncertain action or flag write.
-            # Never reset it to a state that authorizes another native request.
-            with suppress(Exception):
-                fresh, current = await _current(conn, lease, project_id, server_id)
-                if (
-                    current is not None
-                    and current.state not in _IN_FLIGHT
-                    and current.revision == usage.parse_schedule(server).revision
-                ):
-                    await _mark(
-                        conn,
-                        fresh,
-                        lease,
-                        "blocked",
-                        "Native operation or safety proof failed; inspect native status before reconciliation",
-                    )
-            raise
+                    "Native operation or safety proof failed; inspect native status before reconciliation",
+                )
+        raise
 
 
 async def reclaim_gpu_reservation_instance(conn, reservation_id, project_id, server_id, *, now=None, redis=None):

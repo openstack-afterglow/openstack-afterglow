@@ -28,6 +28,9 @@ class Redis:
         self.values = {}
         self.available = True
 
+    async def exists(self, key):
+        return key in self.values
+
     async def set(self, key, value, **_):
         if not self.available:
             raise OSError("offline")

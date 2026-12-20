@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.57.2] - 2026-12-20 (UTC)
+
+### Fixed
+
+- 사용 기간 스케줄러가 오프로드된 인스턴스에 Nova 메타데이터 쓰기를 반복하지 않습니다. 오프로드로 보관은 충족되지만 삭제는 완료로 간주하지 않습니다. 삭제는 경고와 함께 보류하며 상태가 바뀌면 기존 볼륨 보호 검사를 거칩니다.
+
+### Fixed (English)
+
+- The usage scheduler no longer repeatedly writes Nova metadata to offloaded instances. Offload satisfies shelving, not deletion. A pending delete is reported and must pass the normal volume checks when the server leaves that state.
+
 ## [1.57.1] - 2026-12-20 (UTC)
 
 ### Changed

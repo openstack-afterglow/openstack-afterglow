@@ -322,6 +322,23 @@ async def sdk_call(fn, *args, **kwargs):
         raise
 
 
+class MetadataVMStateConflict(HTTPException):
+    def __init__(self):
+        super().__init__(409, "Nova rejected the usage metadata update in the current VM state")
+
+
+def _vm_state_conflict(response):
+    try:
+        fault = response.json()
+    except ValueError:
+        return False
+    if not isinstance(fault, dict):
+        return False
+    conflict = fault.get("conflictingRequest") or fault.get("conflict")
+    message = conflict.get("message") if isinstance(conflict, dict) else None
+    return isinstance(message, str) and "vm_state" in message.lower().split()
+
+
 def safe_compute_proxy(conn):
     """Copy the adapter, never modify a shared connection/session retry policy."""
     proxy = copy(conn.compute)
@@ -331,6 +348,8 @@ def safe_compute_proxy(conn):
         kwargs.update(redirect=False, allow_reauth=False, connect_retries=0, status_code_retries=0)
         response = native_request(url, method, **kwargs)
         status = getattr(response, "status_code", None)
+        if status == 409 and method.upper() == "POST" and url.endswith("/metadata") and _vm_state_conflict(response):
+            raise MetadataVMStateConflict()
         if isinstance(status, int) and 300 <= status < 400:
             raise HTTPException(502, "Native usage response was redirected and could not be verified")
         if method.upper() in {"POST", "PUT", "PATCH", "DELETE"} and (
@@ -616,7 +635,7 @@ async def write_schedule_metadata(conn, server, changes: dict, *, lease, adoptio
             raise ValueError("Unrelated metadata changed during native write")
         parse_schedule(refreshed)
         return refreshed
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, MetadataVMStateConflict):
         raise
     except HTTPException as exc:
         if not submitted and exc.status_code == 409:
