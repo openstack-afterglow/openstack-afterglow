@@ -337,6 +337,7 @@ Configured device ID는 `switch:<target.id>`, port는 `switch:<target.id>:if:<if
 | `GET` | `/api/v1/admin/physical-paths/instances/{server_id}` | `{subject,vnics,hosts,cables,switches,...meta}` |
 | `GET` | `/api/v1/admin/physical-paths/networks/{network_id}` | 위 + `carriage[]`(호스트별 포트 수·운반 NIC); vNIC 최대 200개, 초과 시 `vnics_truncated=true`; 없으면 `404 network_not_found` |
 | `GET` | `/api/v1/admin/physical-paths/routers/{router_id}` | 위; `subject.external_network_id/ha/distributed`; 없으면 `404 router_not_found` |
+| `GET` | `/api/v1/admin/physical-paths/cables` | `{cables:[{id,evidence,state,host_id,host_interface,switch_id,switch_port,switch_port_id,physical_network,vlans,declared_link_id,conflict}],switches:[...],...meta}`; LLDP 확인·운영자 선언 케이블 전체(근거 없는 NIC는 포함하지 않음). Neutron 포트 조회 없음 |
 | `GET` | `/api/v1/admin/physical-paths/switches` | `{switches:[{id,name,chassis_id,state,port_count,ports_up,host_count,source}]}` |
 | `GET` | `/api/v1/admin/physical-paths/switches/{switch_id}` | `{switch,ports[{...,cables,uplinks,vlan,vlan_evidence}],uplinks,hosts,attachments,vlans,vlan_ranges,vlan_collection,vlan_source}`; 없으면 `404 switch_not_found` |
 | `GET` | `/api/v1/admin/physical-paths/declared-links` | `{items,error}` |

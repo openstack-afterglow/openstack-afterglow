@@ -226,6 +226,20 @@ describe('admin hypervisor host controls', () => {
 		expect(api.post).not.toHaveBeenCalled();
 	});
 
+	it('lists every VM on the host as a chip with its status and never opens an instance without a project', async () => {
+		serve(host('up', 'enabled', [server, { ...server, id: 'vm-2-abcdef-0123', name: '', status: 'SHUTOFF', project_id: '' }]));
+		await openHost();
+		const chips = within(await screen.findByTestId('hypervisor-vm-chips')).getAllByRole('button');
+		expect(chips).toHaveLength(2);
+		expect(chips[0].textContent).toContain('production-vm'); expect(chips[0].textContent).toContain('vm-1'); expect((chips[0] as HTMLButtonElement).disabled).toBe(false);
+		// No name: the id stands in. No project: the chip is inert rather than guessing a scope.
+		expect(chips[1].textContent).toContain('vm-2-abcdef-0123'); expect(chips[1].textContent).toContain('vm-2-abc'); expect((chips[1] as HTMLButtonElement).disabled).toBe(true);
+		cleanup();
+		serve(host('up', 'enabled', []));
+		await openHost();
+		expect(screen.queryByTestId('hypervisor-vm-chips')).toBeNull();
+	});
+
 	it('shows actual domain, project and flavor names with full UUIDs even when names repeat', async () => {
 		serve(host('up', 'enabled', [
 			{ ...server, project_name: 'Repeated project', domain_id: 'domain-a', domain_name: 'Repeated domain', owner_status: 'known', flavor_id: 'flavor-a', flavor_name: 'Repeated flavor' },

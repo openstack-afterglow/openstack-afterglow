@@ -421,6 +421,14 @@
 			else if (q && !(q.nodes.has(e.from) || q.nodes.has(e.to))) op = 0.15;
 			if (hovered) { op = 1; w = base.width + 0.5; }
 			const net = graph.netById.get(e.netId);
+			// Cable-end labels are the resource's own port identifiers (NIC name, router port, VIP and
+			// the Neutron port id prefix). They appear on the focused cable, or everywhere on a small map.
+			const source = graph.nodes.get(e.from);
+			const nearLabel = e.nic?.label
+				?? (source?.kind === 'router' ? source.ports.find((port) => port.netId === e.netId)?.label : undefined)
+				?? (e.kind === 'lbvip' ? 'VIP' : undefined);
+			const labelsVisible = vp.k >= 0.85 && (incident || hovered || (!active && graph.edges.length <= 20));
+			const farId = e.kind === 'cable' || e.kind === 'trunk' || e.kind === 'lbvip' ? (e.portId ?? e.lbId) : undefined;
 			out.push({
 				key: e.key,
 				kind: e.kind,
@@ -435,7 +443,8 @@
 				hitTitle: e.kind === 'trunk'
 					? t(isUplinkTrunk(e, graph) ? 'canvas.trunkUplink' : 'canvas.trunkConnected', { name: net?.name ?? '' })
 					: null,
-				ports: [{ ...g.a, end: 'from' }, { ...g.b, end: 'to' }],
+				ports: [{ ...g.a, end: 'from', side: g.sa, label: labelsVisible ? nearLabel : undefined },
+					{ ...g.b, end: 'to', side: g.sb, label: labelsVisible && farId ? farId.slice(0, 8) : undefined }],
 				// 위쪽 끝 노드가 들어오는 단계에서 함께 그려진다
 				enter: bands ? Math.min(bands.get(e.from) ?? 0, bands.get(e.to) ?? 0) : null,
 			});

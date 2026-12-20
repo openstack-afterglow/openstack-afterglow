@@ -164,6 +164,28 @@ describe('TopologyCanvas', () => {
 		expect(document.querySelectorAll('.port-dot')).toHaveLength(graph.edges.length * 2);
 	});
 
+	it('선택한 노드의 케이블 끝에만 NIC·포트 식별자를 표시하고 큰 지도의 나머지 케이블에는 라벨을 만들지 않는다', async () => {
+		renderCanvas({ selectedId: undefined });
+		const graph = buildGraph(makeFixture(), { projectId: P, showAll: false });
+		const labels = () => [...document.querySelectorAll('.cable-label')].map((label) => label.getAttribute('data-port-label')!);
+		// 케이블이 20개를 넘는 지도는 기본 상태에서 라벨 없이 깨끗하게 유지한다.
+		expect(graph.edges.length).toBeGreaterThan(20);
+		expect(labels()).toEqual([]);
+		await fireEvent.click(cardOf('vm-web-01')!);
+		const incident = graph.edges.filter((edge) => edge.from === 'vm-web-01' || edge.to === 'vm-web-01');
+		const nicEdges = incident.filter((edge) => edge.kind === 'cable' && edge.nic);
+		expect(nicEdges.length).toBeGreaterThan(0);
+		for (const edge of nicEdges) {
+			expect(labels(), edge.key).toContain(edge.nic!.label);
+			if (edge.portId) expect(labels(), edge.key).toContain(edge.portId.slice(0, 8));
+		}
+		// 라벨은 토폴로지 API가 돌려준 식별자뿐이다. 선택하지 않은 노드의 케이블에는 라벨이 없다.
+		const known = new Set(incident.flatMap((edge) => [edge.nic?.label, (edge.portId ?? edge.lbId)?.slice(0, 8), 'VIP']).filter(Boolean));
+		for (const label of labels()) expect(known.has(label), label).toBe(true);
+		expect(labels().length).toBeLessThanOrEqual(incident.length * 2);
+		expect(document.querySelectorAll('.port-dot')).toHaveLength(graph.edges.length * 2);
+	});
+
 	it('LB 카드 클릭은 raw TopologyLoadBalancer 를 넘기고 비제어 모드에서 눌린 상태가 된다', async () => {
 		const { onSelectLoadBalancer, onSelectInstance, onSelectNetwork } = renderCanvas({ selectedId: undefined });
 		await fireEvent.click(cardOf('lb-web')!);

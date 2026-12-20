@@ -807,7 +807,12 @@ class Fabric:
         }
 
 
-async def _fabric(conn) -> Fabric:
+async def _fabric(conn, *, include_vlans: bool = True) -> Fabric:
+    if not include_vlans:
+        snapshot, (agents, agent_error), (declared, declared_error) = await asyncio.gather(
+            _topology_snapshot(), _agents(conn), declared_links()
+        )
+        return Fabric(snapshot, declared, agents, [agent_error, declared_error])
     (
         snapshot,
         (agents, agent_error),
@@ -999,6 +1004,17 @@ def _switch_index(fabric: Fabric) -> list[dict]:
 async def switches(conn) -> dict:
     fabric = await _fabric(conn)
     return {**fabric.meta(), "switches": _switch_index(fabric)}
+
+
+async def cables(conn) -> dict:
+    """Every evidenced host↔switch cable for the infrastructure map; never a Neutron port read."""
+    fabric = await _fabric(conn, include_vlans=False)
+    rows = [cable for group in fabric.cables.values() for cable in group]
+    return {
+        **fabric.meta(),
+        "cables": sorted(rows, key=lambda row: row["id"]),
+        "switches": _switch_index(fabric),
+    }
 
 
 async def switch_detail(conn, switch_id: str) -> dict:

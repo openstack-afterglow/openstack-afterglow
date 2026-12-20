@@ -194,7 +194,7 @@
 	"workspace.measurement": "Measurement evidence/state",
 	"workspace.skb": "Linux skb header counter",
 	"workspace.flowNotice": "Measured Linux skb packets/bytes may differ from wire packets due to offloading. Sender observations are preferred; sender and receiver are never summed.",
-	"workspace.physicalNotice": "Physical links require LLDP evidence. Unresolved ports/missing switch counters remain unknown, never filled with host NIC rates.",
+	"workspace.physicalNotice": "Physical links require LLDP evidence or an operator declaration. Unresolved ports/missing switch counters remain unknown, never filled with host NIC rates.",
 	"workspace.snmpNotice": "SNMP IF-MIB RX/TX at this port only; never summed with remote endpoints or host skb flows.",
 	"workspace.routeNotice": "Reported destination/gateway route evidence, not a physical cable or measured packet traversal.",
 	"workspace.portUnknown": "Switch-port counters are unknown; host NIC quantities are not substitutes.",

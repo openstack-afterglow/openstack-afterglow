@@ -149,6 +149,13 @@ async def router_path(response: Response, router_id: ResourceId, conn=Depends(ge
     return await service.router_path(conn, router_id)
 
 
+@router.get("/physical-paths/cables")
+async def list_cables(response: Response, conn=Depends(get_admin_os_conn)):
+    """LLDP-verified and operator-declared cables with their switches (infrastructure map overlay)."""
+    _no_store(response)
+    return await service.cables(conn)
+
+
 @router.get("/physical-paths/switches")
 async def list_switches(response: Response, conn=Depends(get_admin_os_conn)):
     _no_store(response)

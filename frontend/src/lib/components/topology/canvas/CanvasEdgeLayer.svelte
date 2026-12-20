@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { CanvasEdgeKind } from './types';
+	import type { CanvasEdgeKind, Side } from './types';
 
 	export interface EdgeRenderItem {
 		key: string;
@@ -16,7 +16,7 @@
 		/** trunk 의 호버·클릭용 투명 히트 경로와 툴팁 */
 		hitTitle: string | null;
 		/** Geometry-owned connection points, including every NIC and both switch faces. */
-		ports: readonly { x: number; y: number; end: 'from' | 'to' }[];
+		ports: readonly { x: number; y: number; end: 'from' | 'to'; side?: Side; /** Port identifier shown beside the terminal (NIC name, port id); absent when hidden. */ label?: string }[];
 		/**
 		 * 첫 도착 진입 cascade 단계. null 이면 진입 모션 없음.
 		 * 실선은 pathLength=1 로 그려지고(이때 width 는 월드 단위), 점선은 이미 대시가 있으므로 페이드한다.
@@ -42,6 +42,19 @@
 	const memberEdges = $derived(edges.filter((e) => e.kind === 'lbmember'));
 	const hitEdges = $derived(edges.filter((e) => e.hitTitle != null));
 	const ports = $derived(edges.filter((e) => e.ports.length > 0));
+	// Port labels sit just outside their terminal. Near-end labels (NIC, router port) are placed
+	// first; a label that would cover one already placed is left out rather than drawn on top of it.
+	const portLabels = $derived.by(() => {
+		const placed: { key: string; text: string; x: number; y: number; w: number }[] = [];
+		for (const end of ['from', 'to'] as const) for (const e of ports) for (const port of e.ports) {
+			if (port.end !== end || !port.label) continue;
+			const w = port.label.length * 6.6 + 10, dx = w / 2 + 7;
+			const x = port.x + (port.side === 'LEFT' ? -dx : port.side === 'RIGHT' ? dx : 0), y = port.y + (port.side === 'TOP' ? -14 : port.side === 'BOTTOM' ? 14 : 0);
+			if (placed.some((other) => Math.abs(other.x - x) < (other.w + w) / 2 + 2 && Math.abs(other.y - y) < 18)) continue;
+			placed.push({ key: `${e.key}:${end}`, text: port.label, x, y, w });
+		}
+		return placed;
+	});
 </script>
 
 {#snippet edgePath(e: EdgeRenderItem, kindClass: string)}
@@ -93,6 +106,14 @@
 		{/each}
 	</g>
 	<g>
+		{#each portLabels as label (label.key)}
+			<g transform={`translate(${r1(label.x)}, ${r1(label.y)})`} class="cable-label" data-port-label={label.text}>
+				<rect x={-label.w / 2} y="-8" width={label.w} height="16" rx="8" />
+				<text text-anchor="middle" dominant-baseline="central">{label.text}</text>
+			</g>
+		{/each}
+	</g>
+	<g>
 		{#each memberEdges as e (e.key)}
 			{@render edgePath(e, 'edge-lbmember')}
 		{/each}
@@ -128,8 +149,12 @@
 		vector-effect: non-scaling-stroke;
 		cursor: pointer;
 	}
+	.cable-label rect { fill: var(--color-surface-raised); stroke: var(--color-line-2); }
+	.cable-label text { fill: var(--color-ink-0); font: 600 11px var(--font-mono); }
 	.port-dot { fill: var(--net); stroke: var(--color-surface-base); stroke-width: 1; }
 	:global(.topology-world[data-lod='compact']) .edge-fip:not(.is-forced) { opacity: 0 !important; }
 	:global(.topology-world[data-lod='noip']) .port-dot,
-	:global(.topology-world[data-lod='compact']) .port-dot { display: none; }
+	:global(.topology-world[data-lod='compact']) .port-dot,
+	:global(.topology-world[data-lod='noip']) .cable-label,
+	:global(.topology-world[data-lod='compact']) .cable-label { display: none; }
 </style>

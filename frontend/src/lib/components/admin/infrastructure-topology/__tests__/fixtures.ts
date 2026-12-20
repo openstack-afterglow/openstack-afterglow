@@ -1,4 +1,5 @@
 import type { FabricSnapshot, InfrastructureTopologySnapshot, SwitchPort, TopologyFlow, TopologyHost, TopologyTrace } from '$lib/types/infrastructureTopology';
+import type { PhysicalCable, PhysicalCableOverview } from '$lib/types/physicalPath';
 
 export function makeHost(id = 'compute:node-a'): TopologyHost {
 	return {
@@ -62,4 +63,31 @@ export function makeNetworkHosts(): TopologyHost[] {
 	const hosts = [makeHost(), makeHost('controller:node-b')]; hosts[0].traces = [makeTrace()];
 	const second = makeTrace(); second.id = 'trace-b'; second.target = '198.51.100.7'; second.result!.hops[0].rtt_ms = 3.6; second.result!.hops[2].ip = second.target;
 	hosts[1].traces = [second]; return hosts;
+}
+export function makeCable(overrides: Partial<PhysicalCable>): PhysicalCable {
+	return { id: 'declared:d1', evidence: 'operator_declared', state: 'declared', host_id: 'compute:node-a', host_interface: 'eno2', switch_id: 'switch:sw-b', switch_port: 'Ethernet9', switch_port_id: null, physical_network: 'physnet1', vlans: '100-110', declared_link_id: 'd1', conflict: false, note: 'patch panel A3', ...overrides };
+}
+/** node-a: eno1 cabled by LLDP, eno2 declared, eno3 with no evidence, bond0 virtual. */
+export function makeCabledSnapshot(): InfrastructureTopologySnapshot {
+	const snapshot = makeMeshSnapshot(), interfaces = snapshot.hosts[0].observation!.interfaces;
+	for (const [name, physical, speed] of [['eno2', true, 10_000], ['eno3', true, null], ['bond0', false, null]] as const)
+		interfaces.push({ ...interfaces[0], name, physical, speed_mbps: speed, addresses: [] });
+	return snapshot;
+}
+export function makeOverview(extra: PhysicalCable[] = []): PhysicalCableOverview {
+	return {
+		generated_at: 1_800_000_000, fabric_state: 'available', observer_enabled: true, errors: [],
+		cables: [
+			makeCable({ id: 'fabric-link:0', evidence: 'lldp', state: 'fresh', host_interface: 'eno1', switch_id: 'switch:sw-a', switch_port: 'Ethernet5', switch_port_id: 'switch:sw-a:if:5', physical_network: null, vlans: null, declared_link_id: null, note: null }),
+			makeCable({}),
+			makeCable({ id: 'declared:d2', declared_link_id: 'd2', host_id: 'storage:node-c', host_interface: 'eno9', switch_id: 'declared:mgmt-edge', switch_port: 'Gi0/7', vlans: null, physical_network: null, note: null }),
+			makeCable({ id: 'declared:ghost', declared_link_id: 'ghost', host_id: 'compute:not-in-inventory', switch_port: 'Ethernet10' }),
+			...extra,
+		],
+		switches: [
+			{ id: 'switch:sw-a', name: 'switch-a', chassis_id: '02:00:00:00:00:01', state: 'fresh', port_count: 2, ports_up: 2, host_count: 2, source: 'snmp' },
+			{ id: 'switch:sw-b', name: 'switch-b', chassis_id: '02:00:00:00:00:02', state: 'fresh', port_count: 1, ports_up: 1, host_count: 2, source: 'snmp' },
+			{ id: 'declared:mgmt-edge', name: 'mgmt-edge', chassis_id: null, state: 'declared', port_count: 0, ports_up: 0, host_count: 1, source: 'declared' },
+		],
+	};
 }

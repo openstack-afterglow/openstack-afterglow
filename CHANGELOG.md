@@ -7,7 +7,7 @@
 
 ## [Unreleased]
 
-## [1.57.4] - 2026-12-20 (UTC)
+## [1.57.5] - 2026-12-20 (UTC)
 
 ### Added
 
@@ -16,6 +16,32 @@
 ### Added (English)
 
 - Admin switch details show per-port PVID, tagged and native VLANs with SNMP, LLDP or operator-declared evidence. Missing data stays unknown; SNMP VLAN polling is off by default.
+
+## [1.57.4] - 2026-12-20 (UTC)
+
+### Added
+
+- 인프라 토폴로지 지도가 운영자가 선언한 케이블도 그립니다. LLDP로 확인된 케이블은 초록 실선, 운영자 선언은 파란 점선, 선언과 LLDP가 서로 다른 포트를 가리키면 양쪽 모두 주황 점선으로 표시하고, 케이블 양 끝에 포트 이름(속도가 보고되면 속도 포함)을 붙입니다. 선언에만 나오는 스위치는 "운영자 선언"으로 구분된 노드가 됩니다. 근거가 없는 포트는 지도에서 연결하지 않습니다.
+- 지도에서 호스트를 선택하면 inspector가 물리 NIC 포트마다 케이블 상대를 보여 줍니다. 상대는 LLDP 확인·운영자 선언으로 구분하고, 근거가 없는 NIC는 점선 "상대 미확인"으로 둡니다. 스위치를 선택하면 포트별로 연결된 호스트 NIC와 스위치 간 업링크를 보여 주고, 근거가 없는 나머지 포트 수를 알려 줍니다. 상대를 누르면 반대편 장비로 이동합니다.
+- 하이퍼바이저 상세의 VM 목록 위에 그 호스트의 VM을 이름·ID 앞 8자·상태가 있는 칩으로 한눈에 보여 줍니다. 칩을 누르면 인스턴스 상세가 열립니다.
+- 프로젝트·관리자 네트워크 토폴로지 캔버스는 85% 이상으로 확대했을 때, 선택하거나 가리킨 노드의 케이블 양 끝에 NIC 이름·라우터 포트·VIP와 Neutron 포트 ID 앞 8자를 표시합니다. 케이블이 20개 이하인 지도는 선택 없이도 표시합니다. 라벨끼리 겹치면 겹치는 쪽을 생략합니다.
+- 관리자 API `GET /api/v1/admin/physical-paths/cables`를 추가했습니다. LLDP로 확인됐거나 운영자가 선언한 호스트↔스위치 케이블 전체와 스위치 목록을 반환하며 Neutron 포트를 조회하지 않습니다. 프로젝트 사용자는 접근할 수 없습니다(403).
+
+### Fixed
+
+- 인프라 토폴로지 지도에서 스위치 포트 쪽에서 시작하는 방향(TX)의 케이블에 호스트 NIC 이름과 스위치 포트 이름이 서로 바뀌어 붙던 문제를 고쳤습니다. 관측된 케이블 하나에는 포트 이름을 한 번만 붙이고, 다른 라벨을 가리는 라벨은 생략합니다.
+
+### Added (English)
+
+- The infrastructure topology map now also draws operator-declared cables. LLDP-verified cables are solid green, operator-declared cables are dashed blue, and when a declaration and LLDP name different ports both are dashed amber; each cable end carries its port name (with the speed when it was reported). A switch named only by a declaration becomes a node marked "Operator declared". Ports without evidence are never connected on the map.
+- Selecting a host on the map lists each physical NIC port with its cable peer in the inspector. Peers are marked LLDP verified or operator declared, and a NIC without evidence stays a dashed "Unknown peer". Selecting a switch lists the host NICs and switch-to-switch uplinks per port and says how many remaining ports have no evidence. Clicking a peer opens the device at the far end.
+- The hypervisor detail shows the host's VMs as chips (name, first 8 characters of the ID, status) above the VM table. A chip opens the instance detail.
+- The project and admin network topology canvas labels both ends of the cables of the selected or hovered node with the NIC name, router port or VIP and the first 8 characters of the Neutron port ID, once zoomed to 85% or more. Maps with 20 cables or fewer show the labels without a selection. A label that would overlap another is left out.
+- New admin API `GET /api/v1/admin/physical-paths/cables`: every host-to-switch cable that LLDP verified or an operator declared, plus the switch list, without any Neutron port read. Project users cannot call it (403).
+
+### Fixed (English)
+
+- On the infrastructure topology map, a cable drawn from the switch port side (TX) had the host NIC name and the switch port name swapped. An observed cable is now labelled once, and a label that would cover another is left out.
 
 ## [1.57.3] - 2026-12-20 (UTC)
 

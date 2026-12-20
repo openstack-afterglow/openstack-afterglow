@@ -144,6 +144,7 @@ export function mockPhysicalPaths(method: string, pathname: string, profile: Moc
 	const subject = rest.match(/^\/(instances|networks|routers)\/([^/]+)$/);
 	if (subject) return path(({ instances: 'instance', networks: 'network', routers: 'router' } as const)[subject[1] as 'instances'], decodeURIComponent(subject[2]));
 	if (rest === '/switches') return { ...meta, switches: SWITCHES };
+	if (rest === '/cables') return { ...meta, cables: CABLES, switches: SWITCHES };
 	if (rest === '/declared-links') return { items: [{ id: 'mock-declared-1', host_id: 'compute:dms-compute2', host_interface: 'ens1f1', switch_id: CORE, switch_name: null, switch_port: 'Te1/0/4', physical_network: 'physnet1', vlans: '101-110', note: 'LLDP disabled on this NIC', created_by_user_id: 'admin', updated_by_user_id: 'admin', created_at: null, updated_at: null }], error: null };
 	if (rest.startsWith('/switches/')) return switchDetail();
 	return undefined;
