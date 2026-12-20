@@ -194,7 +194,7 @@
 	"workspace.measurement": "Bukti/keadaan pengukuran",
 	"workspace.skb": "Pembilang pengepala skb Linux",
 	"workspace.flowNotice": "Paket/bait skb Linux yang diukur mungkin berbeza daripada paket pada wayar akibat pemindahan pemprosesan. Pemerhatian penghantar diutamakan; penghantar dan penerima tidak pernah dijumlahkan.",
-	"workspace.physicalNotice": "Pautan fizikal memerlukan bukti LLDP. Port yang belum dikenal pasti/pembilang suis yang tiada kekal tidak diketahui, dan tidak pernah diisi dengan kadar NIC hos.",
+	"workspace.physicalNotice": "Pautan fizikal memerlukan bukti LLDP atau pengisytiharan pengendali. Port yang belum dikenal pasti/pembilang suis yang tiada kekal tidak diketahui, dan tidak pernah diisi dengan kadar NIC hos.",
 	"workspace.snmpNotice": "SNMP IF-MIB RX/TX pada port ini sahaja; tidak pernah dijumlahkan dengan titik akhir jauh atau aliran skb hos.",
 	"workspace.routeNotice": "Bukti laluan destinasi/get laluan yang dilaporkan, bukan kabel fizikal atau laluan lintasan paket yang diukur.",
 	"workspace.portUnknown": "Pembilang port suis tidak diketahui; kuantiti NIC hos bukan pengganti.",

@@ -376,6 +376,39 @@ async def test_switch_detail_ports_neighbours_and_attachments(client, fake):
     assert (await client.get("/api/v1/admin/physical-paths/switches/switch:none")).status_code == 404
 
 
+async def test_cable_overview_lists_only_evidenced_cables(client, fake, monkeypatch):
+    response = await client.get("/api/v1/admin/physical-paths/cables")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    # The map overlay never reads Neutron ports: one agent read and the stored snapshot only.
+    assert sorted(call[0] for call in fake.network.calls) == ["agents", "snapshot"]
+    cables = {cable["host_interface"]: cable for cable in body["cables"]}
+    assert [cable["id"] for cable in body["cables"]] == sorted(cable["id"] for cable in body["cables"])
+    assert set(cables) == {"eth0", "eth1", "eth2"}  # eth3 has no evidence: no invented cable.
+    assert cables["eth0"]["evidence"] == "lldp" and cables["eth0"]["conflict"] is False
+    assert cables["eth1"]["evidence"] == "operator_declared" and cables["eth1"]["vlans"] == "100-200"
+    assert cables["eth1"]["switch_port_id"] == "switch:sw-1:if:2"
+    assert cables["eth2"]["switch_id"] == "declared:mgmt-edge" and cables["eth2"]["switch_port_id"] is None
+    assert {row["id"]: row["source"] for row in body["switches"]} == {
+        "declared:mgmt-edge": "declared",
+        "switch:sw-1": "snmp",
+    }
+    assert body["observer_enabled"] is True and body["errors"] == []
+
+    async def conflicting():
+        return [{**DECLARED[0], "host_interface": "eth0", "switch_port": "Te1/0/9"}], "declared_store_unavailable"
+
+    service.reset_caches()
+    monkeypatch.setattr(service, "declared_links", conflicting)
+    body = (await client.get("/api/v1/admin/physical-paths/cables")).json()
+    assert sorted((c["evidence"], c["conflict"]) for c in body["cables"]) == [
+        ("lldp", True),
+        ("operator_declared", True),
+    ]
+    assert body["errors"] == ["declared_store_unavailable"]
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -383,6 +416,7 @@ async def test_switch_detail_ports_neighbours_and_attachments(client, fake):
         "/api/v1/admin/physical-paths/networks/net-vlan",
         "/api/v1/admin/physical-paths/routers/r-1",
         "/api/v1/admin/physical-paths/switches",
+        "/api/v1/admin/physical-paths/cables",
         "/api/v1/admin/physical-paths/switches/switch:sw-1",
         "/api/v1/admin/physical-paths/declared-links",
     ],

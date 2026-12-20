@@ -194,7 +194,7 @@
 	"workspace.measurement": "Målegrunnlag/-tilstand",
 	"workspace.skb": "Teller for Linux skb-hoder",
 	"workspace.flowNotice": "Målte Linux skb-pakker/-byte kan avvike fra pakker på den fysiske forbindelsen på grunn av avlastning. Observasjoner fra avsender foretrekkes; avsender og mottaker summeres aldri.",
-	"workspace.physicalNotice": "Fysiske forbindelser krever LLDP-dokumentasjon. Uavklarte porter og manglende svitsjtellere forblir ukjente og fylles aldri inn med overføringsrater fra vertens nettverkskort.",
+	"workspace.physicalNotice": "Fysiske forbindelser krever LLDP-dokumentasjon eller en operatørdeklarasjon. Uavklarte porter og manglende svitsjtellere forblir ukjente og fylles aldri inn med overføringsrater fra vertens nettverkskort.",
 	"workspace.snmpNotice": "SNMP IF-MIB RX/TX kun på denne porten; summeres aldri med eksterne endepunkter eller vertens skb-trafikkstrømmer.",
 	"workspace.routeNotice": "Rapportert rutedokumentasjon for mål/nettverksport, ikke en fysisk kabel eller målt pakkepassasje.",
 	"workspace.portUnknown": "Svitsjporttellere er ukjente; verdier fra vertens nettverkskort kan ikke brukes som erstatning.",

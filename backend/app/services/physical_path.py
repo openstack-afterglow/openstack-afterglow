@@ -655,6 +655,17 @@ async def switches(conn) -> dict:
     return {**fabric.meta(), "switches": _switch_index(fabric)}
 
 
+async def cables(conn) -> dict:
+    """Every evidenced host↔switch cable for the infrastructure map; never a Neutron port read."""
+    fabric = await _fabric(conn)
+    rows = [cable for group in fabric.cables.values() for cable in group]
+    return {
+        **fabric.meta(),
+        "cables": sorted(rows, key=lambda row: row["id"]),
+        "switches": _switch_index(fabric),
+    }
+
+
 async def switch_detail(conn, switch_id: str) -> dict:
     fabric = await _fabric(conn)
     device = fabric.devices.get(switch_id)

@@ -46,6 +46,8 @@ export interface SwitchDetail extends PathMeta {
 	vlan_source: 'declared_only';
 }
 export interface SwitchIndexRow { id: string; name: string; chassis_id: string | null; state: string; port_count: number; ports_up: number; host_count: number; source: 'snmp' | 'lldp' | 'declared' }
+/** Every evidenced host↔switch cable plus the switch index; the infrastructure map overlay. */
+export interface PhysicalCableOverview extends PathMeta { cables: PhysicalCable[]; switches: SwitchIndexRow[] }
 export interface DeclaredLink {
 	id: string; host_id: string; host_interface: string; switch_id: string | null; switch_name: string | null; switch_port: string;
 	physical_network: string | null; vlans: string | null; note: string | null; created_by_user_id: string; updated_by_user_id: string;

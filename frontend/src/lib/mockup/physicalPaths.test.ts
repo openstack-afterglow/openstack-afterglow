@@ -11,6 +11,10 @@ describe('tutorial physical-path fixture', () => {
 		const network = mockPhysicalPaths('GET', '/api/v1/admin/physical-paths/networks/net-1', 'admin') as { carriage: unknown[] };
 		expect(network.carriage).toHaveLength(2);
 		expect((mockPhysicalPaths('GET', '/api/v1/admin/physical-paths/switches/switch%3Adms-core-sw1', 'admin') as { ports: unknown[] }).ports).toHaveLength(24);
+		const overview = mockPhysicalPaths('GET', '/api/v1/admin/physical-paths/cables', 'admin') as { cables: { evidence: string }[]; switches: unknown[] };
+		expect(overview.cables.map((row) => row.evidence).sort()).toEqual(['lldp', 'lldp', 'lldp', 'operator_declared']);
+		expect(overview.switches).toHaveLength(2);
+		expect(mockPhysicalPaths('GET', '/api/v1/admin/physical-paths/cables', 'on')).toBeUndefined();
 		expect(mockPhysicalPaths('POST', '/api/v1/admin/physical-paths/declared-links', 'admin')).toBeUndefined();
 		expect(isMockupPathAllowed('admin', '/admin/infrastructure-topology/switches/switch%3Adms-core-sw1')).toBe(true);
 		expect(isMockupPathAllowed('on', '/admin/infrastructure-topology/switches')).toBe(false);

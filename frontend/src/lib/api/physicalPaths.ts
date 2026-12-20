@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { DeclaredLink, DeclaredLinkInput, PhysicalPath, SwitchDetail, SwitchIndexRow, PathMeta } from '$lib/types/physicalPath';
+import type { DeclaredLink, DeclaredLinkInput, PhysicalCableOverview, PhysicalPath, SwitchDetail, SwitchIndexRow, PathMeta } from '$lib/types/physicalPath';
 
 const base = '/api/v1/admin/physical-paths';
 export type PathSubject = 'instance' | 'network' | 'router';
@@ -11,6 +11,10 @@ export function getPhysicalPath(kind: PathSubject, id: string, token?: string, p
 }
 export function listPhysicalSwitches(token?: string, projectId?: string) {
 	return api.get<PathMeta & { switches: SwitchIndexRow[] }>(`${base}/switches`, token, projectId);
+}
+/** LLDP-verified and operator-declared cables for the infrastructure map; no Neutron port reads. */
+export function listPhysicalCables(token?: string, projectId?: string, signal?: AbortSignal) {
+	return api.get<PhysicalCableOverview>(`${base}/cables`, token, projectId, { signal });
 }
 export function getPhysicalSwitch(id: string, token?: string, projectId?: string) {
 	// Device ids contain ':' — keep them readable; the backend route accepts a path segment.

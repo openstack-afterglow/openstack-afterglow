@@ -194,7 +194,7 @@
 	"workspace.measurement": "測定根拠・状態",
 	"workspace.skb": "Linux skbヘッダーカウンター",
 	"workspace.flowNotice": "実測Linux skbのパケット・バイトはオフロードにより物理回線のパケット数と異なる場合があります。送信観測を優先し、受信観測と合算しません。",
-	"workspace.physicalNotice": "物理リンクはLLDPの根拠のみです。未解決ポートや未収集スイッチカウンターは不明のまま保持し、ホストNICレートで補いません。",
+	"workspace.physicalNotice": "物理リンクはLLDPの根拠または運用者の宣言がある場合のみ表示します。未解決ポートや未収集スイッチカウンターは不明のまま保持し、ホストNICレートで補いません。",
 	"workspace.snmpNotice": "SNMP IF-MIBによる当該ポートのRX/TX観測です。遠隔端点やホストskbフローとは合算しません。",
 	"workspace.routeNotice": "報告された宛先・ゲートウェイのルーティング根拠です。物理ケーブルや実測パケット通過を意味しません。",
 	"workspace.portUnknown": "スイッチポートのカウンターは不明です。ホストNICの量で代用しません。",
