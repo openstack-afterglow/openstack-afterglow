@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { DeclaredLink, DeclaredLinkInput, PhysicalCableOverview, PhysicalPath, SwitchDetail, SwitchIndexRow, PathMeta } from '$lib/types/physicalPath';
+import type { DeclaredLink, DeclaredLinkInput, DeclaredPortVlan, DeclaredPortVlanInput, PhysicalCableOverview, PhysicalPath, SwitchDetail, SwitchIndexRow, PathMeta } from '$lib/types/physicalPath';
 
 const base = '/api/v1/admin/physical-paths';
 export type PathSubject = 'instance' | 'network' | 'router';
@@ -28,4 +28,14 @@ export function createDeclaredLink(body: DeclaredLinkInput, token?: string, proj
 }
 export function deleteDeclaredLink(id: string, token?: string, projectId?: string) {
 	return api.delete<void>(`${base}/declared-links/${encodeURIComponent(id)}`, token, projectId);
+}
+/** Operator-declared VLANs of one switch port: stored and audited, always shown as "declared". */
+export function createDeclaredPortVlan(body: DeclaredPortVlanInput, token?: string, projectId?: string) {
+	return api.post<DeclaredPortVlan>(`${base}/declared-port-vlans`, body, token, projectId);
+}
+export function updateDeclaredPortVlan(id: string, body: DeclaredPortVlanInput, token?: string, projectId?: string) {
+	return api.put<DeclaredPortVlan>(`${base}/declared-port-vlans/${encodeURIComponent(id)}`, body, token, projectId);
+}
+export function deleteDeclaredPortVlan(id: string, token?: string, projectId?: string) {
+	return api.delete<void>(`${base}/declared-port-vlans/${encodeURIComponent(id)}`, token, projectId);
 }

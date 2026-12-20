@@ -70,6 +70,8 @@ def mock_capture(monkeypatch, *, faults=None):
     commands = []
 
     def read(path, maximum=cli.MAX_BYTES):
+        if "netif/lldp" in str(path):
+            return Path(path).read_bytes()  # The networkd fallback reads a real (tmp) state file.
         return (BOOT + "\n").encode() if str(path).endswith("boot_id") else COUNTERS
 
     def command(argv, timeout=cli.COMMAND_TIMEOUT):
@@ -84,7 +86,14 @@ def mock_capture(monkeypatch, *, faults=None):
             ("ip", "-j", "route", "show", "table", "all"): [ROUTE],
             ("ip", "-j", "-6", "route", "show", "table", "all"): [{"dev": "eth0", "dst": "2001:db8::/64"}],
             ("lldpcli", "-f", "json", "show", "neighbors"): LLDP,
+            # The detailed view repeats the neighbours and may add 802.1 VLAN rows.
+            ("lldpcli", "-f", "json", "show", "neighbors", "details"): faults.get("details", LLDP),
         }
+        if key[0] == "systemctl":
+            # No networkd fallback unless a test opts in; never ask the machine running the tests.
+            if "networkd" not in faults:
+                raise cli.ObserverError("command_missing")
+            return faults["networkd"]
         return json_bytes(values[key])
 
     monkeypatch.setattr(cli, "read_bounded", read)
@@ -815,7 +824,8 @@ def test_capture_timestamp_matches_final_counter_sample(monkeypatch):
     monkeypatch.setattr(cli, "run_command", delayed_command)
     monkeypatch.setattr(cli.time, "time", lambda: clock[0])
     report = cli.capture_report()
-    assert report["captured_at"] == 124.0
+    # Seven passive commands (the six tables plus the lldpcli detailed view) precede the counters.
+    assert report["captured_at"] == 128.0
 
 
 def test_ipv6_route_selection_and_trace_family(monkeypatch):
@@ -1527,3 +1537,169 @@ def test_link_facts_mtu_master_and_speed(tmp_path):
     assert cli.link_speed("eth0", tmp_path) == 25000
     assert cli.link_speed("eth1", tmp_path) is None
     assert cli.link_speed("missing", tmp_path) is None
+
+
+# --- 802.1 VLAN TLVs (Port VLAN ID, VLAN Name) from the LLDP neighbour --------------------
+
+
+def lldp_tlv(kind, body):
+    return ((kind << 9) | len(body)).to_bytes(2, "big") + body
+
+
+def lldp_frame(*, pvid=7, names=((7, b"servers"), (30, b"")), system=b"switch-a", port=b"Ethernet1"):
+    """A documentation-only LLDPDU as systemd-networkd stores it (Ethernet header + TLVs)."""
+    frame = bytes.fromhex("0180c200000e") + bytes.fromhex("020000000100") + b"\x88\xcc"
+    frame += lldp_tlv(1, b"\x04" + bytes.fromhex("020000000100"))
+    frame += lldp_tlv(2, b"\x05" + port)
+    frame += lldp_tlv(3, (120).to_bytes(2, "big"))
+    frame += lldp_tlv(5, system)
+    frame += lldp_tlv(8, b"\x05\x01" + bytes([192, 0, 2, 2]) + b"\x02" + (1).to_bytes(4, "big") + b"\x00")
+    frame += lldp_tlv(4, b"uplink compute rack")
+    if pvid is not None:
+        frame += lldp_tlv(127, b"\x00\x80\xc2\x01" + pvid.to_bytes(2, "big"))
+    for number, name in names:
+        frame += lldp_tlv(127, b"\x00\x80\xc2\x03" + number.to_bytes(2, "big") + bytes([len(name)]) + name)
+    frame += lldp_tlv(127, b"\x00\x12\x0f\x04" + (9216).to_bytes(2, "big"))  # 802.3 TLVs are ignored.
+    return frame + lldp_tlv(0, b"")
+
+
+def networkd_file(*frames):
+    return b"".join(len(frame).to_bytes(8, "little") + frame for frame in frames)
+
+
+def detailed(vlan):
+    value = json.loads(json.dumps(LLDP))
+    value["lldp"]["interface"][0]["eth0"]["vlan"] = vlan
+    return value
+
+
+def test_lldpcli_detail_rows_add_advertised_pvid_and_vlan_names(monkeypatch):
+    from app.models.infrastructure_topology import Observation
+
+    rows = [{"vlan-id": "7", "pvid": "yes", "value": "servers"}, {"vlan-id": "30", "pvid": "no", "value": "storage"}]
+    mock_capture(monkeypatch, faults={"details": detailed(rows)})
+    report = cli.capture_report()
+    assert report["lldp"][0]["pvid"] == 7
+    assert report["lldp"][0]["vlans"] == [{"id": 7, "name": "servers"}, {"id": 30, "name": "storage"}]
+    assert "vlans_truncated" not in report["lldp"][0]
+    parsed = Observation.model_validate(report).lldp[0]
+    assert parsed.pvid == 7 and [(row.id, row.name) for row in parsed.vlans] == [(7, "servers"), (30, "storage")]
+
+
+@pytest.mark.parametrize(
+    "vlan,expected",
+    [
+        ({"vlan-id": "20", "pvid": "yes"}, {"pvid": 20}),  # Port VLAN ID TLV only.
+        ({"vlan-id": "20", "value": "storage"}, {"vlans": [{"id": 20, "name": "storage"}]}),
+        ({"vlan-id": "0", "pvid": "yes"}, {}),  # 0 means "no port VLAN id".
+        ({"vlan-id": "5000", "pvid": "yes"}, {}),
+        (None, {}),
+    ],
+)
+def test_lldpcli_vlan_shapes_never_invent_a_vlan(vlan, expected):
+    neighbor = cli.parse_lldp(detailed(vlan) if vlan is not None else LLDP, vlans=True)[0]
+    assert {key: neighbor[key] for key in ("pvid", "vlans", "vlans_truncated") if key in neighbor} == expected
+
+
+def test_lldpcli_detail_failure_keeps_neighbours_without_vlan_evidence(monkeypatch):
+    mock_capture(monkeypatch, faults={("lldpcli", "-f", "json", "show", "neighbors", "details"): "timeout"})
+    report = cli.capture_report()
+    assert report["sources"]["lldp"] == "measured" and report["lldp"] == cli.parse_lldp(LLDP)
+    many = [{"vlan-id": str(number), "value": f"v{number}"} for number in range(1, 80)]
+    neighbor = cli.parse_lldp(detailed(many), vlans=True)[0]
+    assert len(neighbor["vlans"]) == cli.MAX_LLDP_VLANS and neighbor["vlans_truncated"] is True
+
+
+def test_stored_lldp_frame_decodes_identity_pvid_and_vlan_names():
+    neighbor = cli.parse_lldp_frame(lldp_frame())
+    assert neighbor == {
+        "chassis_id": "02:00:00:00:01:00",
+        "port_id": "Ethernet1",
+        "system_name": "switch-a",
+        "management_address": "192.0.2.2",
+        "port_description": "uplink compute rack",
+        "pvid": 7,
+        "vlans": [{"id": 7, "name": "servers"}, {"id": 30, "name": None}],
+    }
+    plain = cli.parse_lldp_frame(lldp_frame(pvid=None, names=()))
+    assert "pvid" not in plain and "vlans" not in plain
+    assert "pvid" not in cli.parse_lldp_frame(lldp_frame(pvid=0, names=()))
+    for broken in (b"", lldp_frame()[:40], b"\x00" * 14 + lldp_frame()[14:], lldp_frame()[:14] + lldp_tlv(0, b"")):
+        with pytest.raises(cli.ObserverError, match="invalid_source"):
+            cli.parse_lldp_frame(broken)
+
+
+def networkd(tmp_path, data, index=2):
+    directory = tmp_path / "systemd/netif/lldp"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / str(index)).write_bytes(data)
+    return tmp_path
+
+
+def test_networkd_neighbours_are_used_only_when_lldpcli_is_missing(monkeypatch, tmp_path):
+    from app.models.infrastructure_topology import Observation
+
+    run_root = networkd(tmp_path, networkd_file(lldp_frame()))
+    missing = {("lldpcli", "-f", "json", "show", "neighbors"): "command_missing"}
+    commands = mock_capture(monkeypatch, faults={**missing, "networkd": b"active\n"})
+    report = cli.capture_report(run_root=run_root)
+    assert report["sources"]["lldp"] == "measured"
+    assert report["lldp"] == [
+        {
+            "interface": "eth0",
+            "chassis_id": "02:00:00:00:01:00",
+            "port_id": "Ethernet1",
+            "system_name": "switch-a",
+            "management_address": "192.0.2.2",
+            "port_description": "uplink compute rack",
+            "pvid": 7,
+            "vlans": [{"id": 7, "name": "servers"}, {"id": 30, "name": None}],
+        }
+    ]
+    assert Observation.model_validate(report).lldp[0].pvid == 7
+    assert ["systemctl", "is-active", "systemd-networkd.service"] in commands
+    # An installed lldpcli stays the only LLDP source; the stored frames are not read at all.
+    commands = mock_capture(monkeypatch, faults={"networkd": b"active\n"})
+    report = cli.capture_report(run_root=run_root)
+    assert report["lldp"] == cli.parse_lldp(LLDP) and all(command[0] != "systemctl" for command in commands)
+
+
+@pytest.mark.parametrize("active", [b"inactive\n", None])
+def test_stopped_networkd_frames_are_unsupported_not_stale_evidence(monkeypatch, tmp_path, active):
+    run_root = networkd(tmp_path, networkd_file(lldp_frame()))
+    faults = {("lldpcli", "-f", "json", "show", "neighbors"): "command_missing"}
+    if active is not None:
+        faults["networkd"] = active
+    mock_capture(monkeypatch, faults=faults)
+    report = cli.capture_report(run_root=run_root)
+    assert report["sources"]["lldp"] == "unsupported" and report["lldp"] == []
+    # No state directory at all is the same answer, without asking systemd.
+    assert cli.networkd_lldp({"eth0": {"ifindex": 2}}, tmp_path / "absent") == (None, "unsupported")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        networkd_file(lldp_frame())[:-3],  # Truncated record.
+        (5000).to_bytes(8, "little") + b"\x00" * 16,  # Length beyond the file.
+        networkd_file(lldp_frame()[:20]),  # Not an LLDPDU.
+    ],
+)
+def test_malformed_networkd_state_is_a_source_error(monkeypatch, tmp_path, data):
+    run_root = networkd(tmp_path, data)
+    monkeypatch.setattr(cli, "run_command", lambda argv, timeout=cli.COMMAND_TIMEOUT: b"active\n")
+    assert cli.networkd_lldp({"eth0": {"ifindex": 2}}, run_root) == (None, "error")
+    # Files of interfaces that are not reported, and interfaces without a file, are simply skipped.
+    assert cli.networkd_lldp({"eth9": {"ifindex": 9}, "eth1": {"ifindex": None}}, run_root) == ([], "measured")
+
+
+def test_backend_rejects_out_of_range_or_duplicate_advertised_vlans():
+    from pydantic import ValidationError
+
+    from app.models.infrastructure_topology import Lldp
+
+    base = {"interface": "eth0", "chassis_id": "02:00:00:00:01:00", "port_id": "Ethernet1"}
+    assert Lldp(**base).pvid is None and Lldp(**base).vlans == []
+    for bad in ({"pvid": 0}, {"pvid": 4095}, {"vlans": [{"id": 7}, {"id": 7}]}, {"vlans": [{"id": 5000}]}):
+        with pytest.raises(ValidationError):
+            Lldp(**base, **bad)

@@ -1,16 +1,17 @@
-"""Admin-only physical path views and operator-declared cables.
+"""Admin-only physical path views, operator-declared cables and operator-declared port VLANs.
 
 Tenants never reach these routes: switch names, ports, hosts and cabling are physical
 infrastructure detail. Project pages keep their existing virtual-NIC views.
 """
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.deps import get_admin_os_conn, require_admin
+from app.models.infrastructure_fabric import canonical_vlans, expand_vlans
 from app.models.infrastructure_topology import HostId, InterfaceName
 from app.services import activity
 from app.services import physical_path as service
@@ -60,16 +61,68 @@ class DeclaredLinkBody(BaseModel):
         return self
 
 
+class DeclaredPortVlanBody(BaseModel):
+    """An operator's statement about one switch port: access VLAN, or trunk native + tagged VLANs."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, hide_input_in_errors=True)
+
+    # The id shown on the switch page: a polled/LLDP-discovered "switch:…" or a "declared:<name>" switch.
+    switch_id: str = Field(min_length=8, max_length=160, pattern=r"^(switch|declared):[A-Za-z0-9_.:@/ -]+$")
+    switch_port: str = Field(min_length=1, max_length=128)
+    mode: Literal["access", "trunk"]
+    access_vlan: int | None = Field(default=None, strict=True, ge=1, le=4094)
+    native_vlan: int | None = Field(default=None, strict=True, ge=1, le=4094)
+    tagged_vlans: str | None = Field(default=None, max_length=2048)
+    note: str | None = Field(default=None, max_length=255)
+
+    @field_validator("switch_port", "note")
+    @classmethod
+    def printable(cls, value):
+        if value is not None and any(ord(char) < 32 for char in value):
+            raise ValueError("Printable text only")
+        return value or None
+
+    @field_validator("tagged_vlans")
+    @classmethod
+    def vlan_list(cls, value):
+        if not value:
+            return None
+        if not VLANS.match(value):
+            raise ValueError("VLANs must be a list like 100,200-210")
+        try:
+            return canonical_vlans(value)
+        except ValueError:
+            raise ValueError("VLAN ids must be 1-4094 in ascending ranges") from None
+
+    @model_validator(mode="after")
+    def coherent_mode(self):
+        if self.mode == "access":
+            if self.access_vlan is None or self.native_vlan is not None or self.tagged_vlans is not None:
+                raise ValueError("An access port declares exactly one access VLAN")
+            return self
+        if self.access_vlan is not None or not self.tagged_vlans:
+            raise ValueError("A trunk port declares tagged VLANs and an optional native VLAN")
+        if self.native_vlan is not None:
+            # The native VLAN is untagged by definition; an "allowed" list that repeats it is normalised.
+            tagged = [value for value in expand_vlans(self.tagged_vlans) if value != self.native_vlan]
+            if not tagged:
+                raise ValueError("A trunk port needs at least one tagged VLAN besides the native VLAN")
+            self.tagged_vlans = canonical_vlans(",".join(map(str, tagged)))
+        return self
+
+
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-async def _audit(token_info: dict, action: str, link_id: str, **extra) -> None:
+async def _audit(
+    token_info: dict, action: str, link_id: str, resource_type: str = "infrastructure_link", **extra
+) -> None:
     await activity.record(
         project_id="",
         user_id=token_info.get("user_id", ""),
         username=token_info.get("username", ""),
-        resource_type="infrastructure_link",
+        resource_type=resource_type,
         action=action,
         status="success",
         resource_id=link_id,
@@ -144,4 +197,38 @@ async def update_declared_link(
 async def delete_declared_link(link_id: LinkId, token_info: dict = Depends(require_admin)):
     before = await service.delete_declared_link(link_id)
     await _audit(token_info, "infrastructure_link.delete", link_id, before=before)
+    return Response(status_code=204)
+
+
+@router.get("/physical-paths/declared-port-vlans")
+async def list_declared_port_vlans(response: Response):
+    _no_store(response)
+    rows, error = await service.declared_port_vlans()
+    return {"items": rows, "error": error}
+
+
+@router.post("/physical-paths/declared-port-vlans", status_code=201)
+async def create_declared_port_vlan(body: DeclaredPortVlanBody, token_info: dict = Depends(require_admin)):
+    row = await service.create_declared_port_vlan(body, token_info.get("user_id", ""))
+    await _audit(token_info, "infrastructure_port_vlan.declare", row["id"], "infrastructure_port_vlan", after=row)
+    return row
+
+
+@router.put("/physical-paths/declared-port-vlans/{vlan_id}")
+async def update_declared_port_vlan(
+    body: DeclaredPortVlanBody,
+    vlan_id: LinkId,
+    token_info: dict = Depends(require_admin),
+):
+    before, after = await service.update_declared_port_vlan(vlan_id, body, token_info.get("user_id", ""))
+    await _audit(
+        token_info, "infrastructure_port_vlan.update", vlan_id, "infrastructure_port_vlan", before=before, after=after
+    )
+    return after
+
+
+@router.delete("/physical-paths/declared-port-vlans/{vlan_id}", status_code=204)
+async def delete_declared_port_vlan(vlan_id: LinkId, token_info: dict = Depends(require_admin)):
+    before = await service.delete_declared_port_vlan(vlan_id)
+    await _audit(token_info, "infrastructure_port_vlan.delete", vlan_id, "infrastructure_port_vlan", before=before)
     return Response(status_code=204)

@@ -7,6 +7,8 @@
 		active?: boolean;
 		anchor?: string;
 		description?: string;
+		badge?: string | null;
+		muted?: boolean;
 	}
 </script>
 
@@ -54,6 +56,8 @@
 				active={port.active}
 				anchor={port.anchor}
 				description={port.description}
+				badge={port.badge}
+				muted={port.muted}
 				label={shortPortLabel(port.name)}
 				selected={selected === port.key}
 				{size}

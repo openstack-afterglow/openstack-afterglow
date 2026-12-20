@@ -769,6 +769,15 @@ max_ports = 256
 max_neighbors = 256
 max_varbinds = 16384
 retention_seconds = 3600
+# 포트 VLAN(읽기 전용): Q-BRIDGE-MIB dot1qPvid·dot1qVlanCurrent/Static Egress·UntaggedPorts,
+# BRIDGE-MIB dot1dBasePortIfIndex, LLDP-EXT-DOT1-MIB lldpXdot1LocPortVlanId. 카운터 주기와 분리된
+# 느린 주기로 대상별 격리 수집하며 실패해도 카운터·케이블 수집에 영향이 없습니다.
+# 끄려면 collect_vlans = false 로 두고 revision을 올립니다. 기본값을 바꾸지 않으면 generation은 그대로입니다.
+collect_vlans = true
+vlan_poll_interval_seconds = 300
+vlan_freshness_seconds = 900
+vlan_poll_budget_seconds = 20
+max_vlans = 512
 # target의 username/auth_key/priv_key는 보호된 operator TOML 또는
 # MONITORING_INFRASTRUCTURE_FABRIC__TARGETS Secret JSON에만 둡니다. ConfigMap/공개 frontend에는 금지.
 

@@ -1,4 +1,5 @@
-import type { HostNic, PhysicalCable, PhysicalHost, PhysicalPath, PhysicalSwitchPort, SwitchDetail, SwitchIndexRow } from '$lib/types/physicalPath';
+import type { HostNic, PhysicalCable, PhysicalHost, PhysicalPath, PhysicalSwitchPort, PortVlan, PortVlanEvidence, SwitchDetail, SwitchIndexRow, VlanRow, VlanTagging } from '$lib/types/physicalPath';
+import { vlanRanges } from '$lib/components/physical/ports';
 import type { MockupProfileId } from './contracts';
 
 // Tutorial (admin profile) fixture for the physical-path views. Shapes follow a small OVS lab:
@@ -20,12 +21,48 @@ const HOSTS: PhysicalHost[] = [
 	host('compute:dms-compute1', 'dms-compute1', 'compute', [nic('ens1f0', 10_000), nic('ens1f1', 10_000), nic('eno1', 1000, { master: null, mtu: 1500, rx_bytes_per_second: 0, tx_bytes_per_second: 0 })]),
 	host('compute:dms-compute2', 'dms-compute2', 'compute', [nic('ens1f0', 10_000), nic('ens1f1', 10_000), nic('eno1', null, { operstate: 'down', master: null, mtu: 1500, rx_bytes_per_second: null, tx_bytes_per_second: null })]),
 ];
+// VLANs as the SNMP poller would report them (Q-BRIDGE-MIB): 10G server ports are trunks, the 1G
+// ports are access ports, port 4 only carries the VLAN note of its operator-declared cable, and the
+// unused ports 7-22 were never collected (shown as "not collected", never as VLAN 1).
+const SNMP = { source: 'snmp', basis: 'q_bridge', state: 'fresh', captured_at: NOW - 120, conflict: false } as const;
+const EMPTY = { mode: null, access_vlan: null, native_vlan: null, pvid: null, untagged_vlans: null, tagged_vlans: null, member_vlans: null } as const;
+function vlanEvidence(index: number): PortVlanEvidence[] {
+	if (index <= 3 || index >= 23) return [{ ...EMPTY, ...SNMP, mode: 'trunk', native_vlan: 1, pvid: 1, untagged_vlans: '1', tagged_vlans: index >= 23 ? '10,101-110' : '101-110', complete: true }];
+	if (index === 4) return [{ ...EMPTY, source: 'declared', basis: 'declared_cable', state: 'declared', captured_at: null, conflict: false, member_vlans: '101-110', complete: false, declared_link_id: 'mock-declared-1' }];
+	if (index <= 6) return [{ ...EMPTY, ...SNMP, mode: 'access', access_vlan: 10, pvid: 10, untagged_vlans: '10', complete: true }];
+	return [];
+}
+function vlanOf(index: number): PortVlan | null {
+	const [row] = vlanEvidence(index);
+	if (!row) return null;
+	const { complete: _complete, declared_link_id: _link, ...view } = row;
+	return { ...view, pvid_source: row.pvid === null ? null : row.source, sources: [row.source] };
+}
+function vlanTable(ports: PhysicalSwitchPort[]): VlanRow[] {
+	const rows = new Map<number, Map<string, string[]>>();
+	for (const port of ports) {
+		const vlan = port.vlan;
+		if (!vlan) continue;
+		for (const [tagging, text] of [['untagged', vlan.untagged_vlans], ['tagged', vlan.tagged_vlans], ['member', vlan.member_vlans]] as const) {
+			for (const range of vlanRanges(text)) for (let id = range.from; id <= range.to; id++) {
+				const members = rows.get(id) ?? new Map<string, string[]>();
+				members.set(`${tagging}:${vlan.source}`, [...(members.get(`${tagging}:${vlan.source}`) ?? []), port.name]);
+				rows.set(id, members);
+			}
+		}
+	}
+	const names: Record<number, string> = { 1: 'default', 10: 'mgmt', 101: 'provider-101' };
+	return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([vlan_id, members]) => ({
+		vlan_id, name: names[vlan_id] ?? null,
+		members: [...members.entries()].sort().map(([key, list]) => ({ tagging: key.split(':')[0] as VlanTagging, source: key.split(':')[1] as PortVlan['source'], ports: list })),
+	}));
+}
 const port = (index: number, extra: Partial<PhysicalSwitchPort> = {}): PhysicalSwitchPort => ({
 	id: `${CORE}:if:${index}`, device_id: CORE, name: `Te1/0/${index}`, alias: null, ifindex: index, speed_mbps: 10_000,
 	operstate: index <= 6 || index >= 23 ? 'up' : 'down', state: 'fresh', physical: true,
 	rx_bytes_per_second: index <= 4 ? 1_100_000 + index * 90_000 : null, tx_bytes_per_second: index <= 4 ? 900_000 : null, ...extra,
 });
-const PORTS = Array.from({ length: 24 }, (_, i) => port(i + 1, i + 1 >= 5 && i + 1 <= 6 ? { speed_mbps: 1000 } : {}));
+const PORTS = Array.from({ length: 24 }, (_, i) => port(i + 1, { ...(i + 1 >= 5 && i + 1 <= 6 ? { speed_mbps: 1000 } : {}), vlan: vlanOf(i + 1) }));
 const cable = (id: string, hostId: string, iface: string, index: number, declared = false): PhysicalCable => ({
 	id, evidence: declared ? 'operator_declared' : 'lldp', state: declared ? 'declared' : 'fresh', host_id: hostId, host_interface: iface,
 	switch_id: CORE, switch_port: `Te1/0/${index}`, switch_port_id: `${CORE}:if:${index}`,
@@ -75,6 +112,7 @@ function switchDetail(): SwitchDetail {
 		ports: PORTS.map((row) => ({
 			...row,
 			cables: CABLES.filter((item) => item.switch_port === row.name),
+			vlan_evidence: vlanEvidence(row.ifindex ?? 0),
 			uplinks: row.ifindex === 24 ? [{ id: 'fabric-link:up', evidence: 'lldp' as const, state: 'fresh', port: row.name, port_id: row.id, peer_switch_id: 'switch:dms-spine-sw1', peer_switch_name: 'dms-spine-sw1', peer_port: 'Hu1/0/1', peer_port_id: null }] : [],
 		})),
 		uplinks: [],
@@ -83,7 +121,14 @@ function switchDetail(): SwitchDetail {
 			'compute:dms-compute1': [{ device_id: 'vm-1', device_owner: 'compute:nova', port_id: 'p1', network_id: 'mock-net', status: 'ACTIVE' }, { device_id: 'vm-2', device_owner: 'compute:nova', port_id: 'p2', network_id: 'mock-net', status: 'ACTIVE' }, { device_id: 'r-1', device_owner: 'network:router_gateway', port_id: 'p3', network_id: 'ext', status: 'ACTIVE' }],
 			'compute:dms-compute2': [{ device_id: 'vm-3', device_owner: 'compute:nova', port_id: 'p4', network_id: 'mock-net', status: 'ACTIVE' }],
 		},
-		vlan_source: 'declared_only',
+		vlans: vlanTable(PORTS),
+		vlan_ranges: [],
+		vlan_collection: {
+			snmp: { state: 'fresh', error: null, captured_at: NOW - 120, membership: 'current', warnings: [] },
+			ports_total: PORTS.length, ports_with_evidence: PORTS.filter((row) => row.vlan).length,
+			ports_by_source: { snmp: PORTS.filter((row) => row.vlan?.source === 'snmp').length, lldp: 0, declared: PORTS.filter((row) => row.vlan?.source === 'declared').length },
+		},
+		vlan_source: 'snmp',
 	};
 }
 

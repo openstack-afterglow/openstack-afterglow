@@ -178,6 +178,7 @@ async def create_tables() -> None:
     )
     from app.models.gpu_quota_requests import GpuQuotaRequest  # noqa: F401
     from app.models.infrastructure_declared_link import InfrastructureDeclaredLink  # noqa: F401
+    from app.models.infrastructure_declared_port_vlan import InfrastructureDeclaredPortVlan  # noqa: F401
     from app.models.instance_usage_governance import InstanceUsageExtensionRequest, InstanceUsagePolicy  # noqa: F401
     from app.models.organization_provisioning import OrganizationBinding  # noqa: F401
 

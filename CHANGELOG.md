@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.57.5] - 2026-12-20 (UTC)
+
+### Added
+
+- 관리자 스위치 상세에서 포트별 PVID·태그·네이티브 VLAN과 근거(SNMP, LLDP, 운영자 선언)를 확인할 수 있습니다. 미수집 값은 추정하지 않으며 SNMP VLAN 폴링은 기본 비활성입니다.
+
+### Added (English)
+
+- Admin switch details show per-port PVID, tagged and native VLANs with SNMP, LLDP or operator-declared evidence. Missing data stays unknown; SNMP VLAN polling is off by default.
+
 ## [1.57.4] - 2026-12-20 (UTC)
 
 ### Added

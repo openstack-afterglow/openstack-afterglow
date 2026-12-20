@@ -22,10 +22,14 @@ from app.models.infrastructure_fabric import (
     DeviceSample,
     FabricSettings,
     FabricSnapshot,
+    LldpPortVlans,
     LocalPort,
     PortSample,
+    PortVlans,
     RemotePort,
+    VlanSample,
     canonical_chassis,
+    compress_vlans,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +41,28 @@ IFX = (1, 3, 6, 1, 2, 1, 31, 1, 1, 1)
 LLDP = (1, 0, 8802, 1, 1, 2, 1)
 UPTIME = (1, 3, 6, 1, 2, 1, 1, 3, 0)
 BOOTS = (1, 3, 6, 1, 6, 3, 10, 2, 1, 2, 0)
+# BRIDGE-MIB dot1dBasePortIfIndex: the only accepted bridge-port -> ifIndex mapping.
+BRIDGE_PORT_IFINDEX = (1, 3, 6, 1, 2, 1, 17, 1, 4, 1, 2)
+QBRIDGE_VLAN = (1, 3, 6, 1, 2, 1, 17, 7, 1, 4)
+Q_CURRENT_EGRESS = QBRIDGE_VLAN + (2, 1, 4)  # dot1qVlanCurrentEgressPorts.{timeMark}.{vlan}
+Q_CURRENT_UNTAGGED = QBRIDGE_VLAN + (2, 1, 5)  # dot1qVlanCurrentUntaggedPorts.{timeMark}.{vlan}
+Q_STATIC_NAME = QBRIDGE_VLAN + (3, 1, 1)  # dot1qVlanStaticName.{vlan}
+Q_STATIC_EGRESS = QBRIDGE_VLAN + (3, 1, 2)  # dot1qVlanStaticEgressPorts.{vlan}
+Q_STATIC_UNTAGGED = QBRIDGE_VLAN + (3, 1, 4)  # dot1qVlanStaticUntaggedPorts.{vlan}
+Q_PVID = QBRIDGE_VLAN + (5, 1, 1)  # dot1qPvid.{bridgePort}
+# LLDP-EXT-DOT1-MIB lldpXdot1LocalData: the switch's own advertised port VLAN id and VLAN names.
+LLDP_DOT1_LOCAL = LLDP + (5, 32962, 1, 2)
+LLDP_LOCAL_PVID = LLDP_DOT1_LOCAL + (1, 1, 1)  # lldpXdot1LocPortVlanId.{lldpLocPortNum}
+LLDP_LOCAL_VLAN_NAME = LLDP_DOT1_LOCAL + (3, 1, 2)  # lldpXdot1LocVlanName.{lldpLocPortNum}.{vlan}
+MAX_VLAN_STATE_BYTES = 8 * 1024 * 1024
+MAX_PORTLIST_BYTES = 512
+VLAN_SETTINGS = (
+    "collect_vlans",
+    "vlan_poll_interval_seconds",
+    "vlan_freshness_seconds",
+    "vlan_poll_budget_seconds",
+    "max_vlans",
+)
 ERRORS = frozenset(
     {
         "snmp_timeout",
@@ -115,9 +141,18 @@ def _keys(settings):
     return tuple(f"{base}:{suffix}" for suffix in ("generation", "lease", "state"))
 
 
+def _vlan_key(settings):
+    return _keys(settings)[0].rsplit(":", 1)[0] + ":vlans"
+
+
 def generation(settings):
     config = _config(settings)
     payload = config.model_dump(mode="json")
+    # Default VLAN options stay out of the digest so an upgrade keeps the active generation
+    # (and the running collector) of an unchanged operator configuration.
+    for key in VLAN_SETTINGS:
+        if payload.get(key) == type(config).model_fields[key].default:
+            payload.pop(key, None)
     # Include secret changes in the generation, but never persist the plaintext.
     for row, target in zip(payload["targets"], config.targets, strict=True):
         for key in ("auth_key", "priv_key"):
@@ -325,6 +360,29 @@ def _snmp_error(indication, status):
     return "snmp_collector_error"
 
 
+async def _session(snmp, target, config):
+    """authPriv user, exact literal transport and context shared by the read-only readers."""
+    auth = snmp.UsmUserData(
+        target.username,
+        authKey=target.auth_key.get_secret_value(),
+        privKey=target.priv_key.get_secret_value(),
+        authProtocol={
+            "sha1": snmp.usmHMACSHAAuthProtocol,
+            "sha256": snmp.usmHMAC192SHA256AuthProtocol,
+            "sha384": snmp.usmHMAC256SHA384AuthProtocol,
+            "sha512": snmp.usmHMAC384SHA512AuthProtocol,
+        }[target.auth_protocol],
+        privProtocol=snmp.usmAesCfb128Protocol,
+    )
+    transport_type = (
+        snmp.Udp6TransportTarget if ipaddress.ip_address(target.management_ip).version == 6 else snmp.UdpTransportTarget
+    )
+    transport = await transport_type.create(
+        (target.management_ip, target.port), timeout=config.timeout_seconds, retries=config.retries
+    )
+    return auth, transport, snmp.ContextData(contextName=target.context_name)
+
+
 async def read_snmp(target, config):
     """Execute real SNMPv3 GET/GETBULK, never SET, with a total per-device deadline."""
     try:
@@ -337,27 +395,7 @@ async def read_snmp(target, config):
     records = 0
     try:
         async with asyncio.timeout(config.poll_budget_seconds):
-            auth = snmp.UsmUserData(
-                target.username,
-                authKey=target.auth_key.get_secret_value(),
-                privKey=target.priv_key.get_secret_value(),
-                authProtocol={
-                    "sha1": snmp.usmHMACSHAAuthProtocol,
-                    "sha256": snmp.usmHMAC192SHA256AuthProtocol,
-                    "sha384": snmp.usmHMAC256SHA384AuthProtocol,
-                    "sha512": snmp.usmHMAC384SHA512AuthProtocol,
-                }[target.auth_protocol],
-                privProtocol=snmp.usmAesCfb128Protocol,
-            )
-            transport_type = (
-                snmp.Udp6TransportTarget
-                if ipaddress.ip_address(target.management_ip).version == 6
-                else snmp.UdpTransportTarget
-            )
-            transport = await transport_type.create(
-                (target.management_ip, target.port), timeout=config.timeout_seconds, retries=config.retries
-            )
-            context = snmp.ContextData(contextName=target.context_name)
+            auth, transport, context = await _session(snmp, target, config)
 
             async def request(command, *args):
                 result = await command(engine, auth, transport, context, *args, lookupMib=False)
@@ -470,6 +508,236 @@ async def read_snmp(target, config):
         raise PollError("snmp_network_unreachable") from None
     finally:
         engine.close_dispatcher()  # Also closes cancelled requests' UDP transports/timers.
+
+
+def _portlist(value):
+    """Q-BRIDGE PortList: the most significant bit of the first octet is bridge port 1."""
+    if not isinstance(value, bytes):
+        return None
+    return {index * 8 + bit + 1 for index, octet in enumerate(value) for bit in range(8) if octet & (0x80 >> bit)}
+
+
+def _vlan_id(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 4094 else None
+
+
+def _rows(values, root, width):
+    """{index suffix: value} for one column; rows with another index width are ignored."""
+    size = len(root)
+    return {oid[size:]: value for oid, value in values.items() if oid[:size] == root and len(oid) == size + width}
+
+
+def parse_vlan_sample(values, config, captured_at, *, names_truncated=False):
+    """Decode Q-BRIDGE-MIB / LLDP-EXT-DOT1-MIB values. Nothing is inferred: a bridge port without a
+    dot1dBasePortIfIndex row is dropped (and reported), tagging the agent did not report stays unknown."""
+    errors = set()
+    bridge = {}
+    for (port,), ifindex in _rows(values, BRIDGE_PORT_IFINDEX, 1).items():
+        if 1 <= port <= 65535 and _uint(ifindex, 2**31 - 1):
+            bridge[port] = ifindex
+    pvid_rows = _rows(values, Q_PVID, 1)
+    lldp_pvid_rows = _rows(values, LLDP_LOCAL_PVID, 1)
+    if max(len(bridge), len(pvid_rows), len(lldp_pvid_rows)) > config.max_ports:
+        raise PollError("snmp_cardinality_exceeded")
+    tables = {}
+    for name, root, width in (
+        ("current_egress", Q_CURRENT_EGRESS, 2),
+        ("current_untagged", Q_CURRENT_UNTAGGED, 2),
+        ("static_egress", Q_STATIC_EGRESS, 1),
+        ("static_untagged", Q_STATIC_UNTAGGED, 1),
+    ):
+        table = {}
+        for suffix, raw in sorted(_rows(values, root, width).items()):
+            vlan, ports = _vlan_id(suffix[-1]), _portlist(raw)
+            if vlan is None:
+                continue  # dot1qVlanIndex above 4094 names a vendor-internal VLAN, not an 802.1Q id.
+            if ports is None:
+                errors.add("snmp_vlan_invalid_response")
+                continue
+            table[vlan] = ports  # A later dot1qVlanTimeMark row replaces the earlier view.
+        if len(table) > config.max_vlans:
+            raise PollError("snmp_cardinality_exceeded")
+        tables[name] = table
+    membership = "current" if tables["current_egress"] else "static" if tables["static_egress"] else None
+    egress = tables[f"{membership}_egress"] if membership else {}
+    untagged_table = tables[f"{membership}_untagged"] if membership else {}
+    per_port = {}
+    unmapped = False
+
+    def entry(port):
+        nonlocal unmapped
+        ifindex = bridge.get(port)
+        if ifindex is None:
+            unmapped = True  # Never assume bridge port == ifIndex.
+            return None
+        return per_port.setdefault(ifindex, {"pvid": None, "untagged": set(), "tagged": set(), "member": set()})
+
+    for (port,), value in sorted(pvid_rows.items()):
+        vlan = _vlan_id(value)
+        if vlan is None:
+            continue
+        row = entry(port)
+        if row is not None:
+            row["pvid"] = vlan
+    for vlan, ports in sorted(egress.items()):
+        untagged = untagged_table.get(vlan)
+        for port in sorted(ports):
+            row = entry(port)
+            if row is None:
+                continue
+            row["member" if untagged is None else "untagged" if port in untagged else "tagged"].add(vlan)
+    if unmapped:
+        errors.add("snmp_vlan_unmapped_ports")
+    names = {}
+    for (vlan,), raw in sorted(_rows(values, Q_STATIC_NAME, 1).items()):
+        name = _text(raw)
+        if _vlan_id(vlan) and name and len(name) <= 64:
+            names[str(vlan)] = name
+    if len(names) > config.max_vlans:
+        raise PollError("snmp_cardinality_exceeded")
+    lldp = {}
+    for (number,), value in sorted(lldp_pvid_rows.items()):
+        if 1 <= number <= 2**31 - 1:
+            lldp.setdefault(number, {"pvid": None, "member": set()})["pvid"] = _vlan_id(value)
+    for (number, vlan), raw in sorted(_rows(values, LLDP_LOCAL_VLAN_NAME, 2).items()):
+        if not 1 <= number <= 2**31 - 1 or _vlan_id(vlan) is None:
+            continue
+        lldp.setdefault(number, {"pvid": None, "member": set()})["member"].add(vlan)
+        name = _text(raw)
+        if name and len(name) <= 64:
+            names.setdefault(str(vlan), name)
+    if len(lldp) > config.max_ports or len(names) > 4094:
+        raise PollError("snmp_cardinality_exceeded")
+    if names_truncated:
+        # A partial name table would read as "not a member"; keep the complete PVIDs only.
+        errors.add("snmp_vlan_names_truncated")
+        for row in lldp.values():
+            row["member"] = set()
+    lldp = {number: row for number, row in lldp.items() if row["pvid"] is not None or row["member"]}
+    if not per_port and not lldp:
+        errors.add("snmp_vlan_unsupported")
+    return VlanSample(
+        captured_at=captured_at,
+        chassis_id=_identifier(values.get(LLDP + (3, 2, 0)), values.get(LLDP + (3, 1, 0))),
+        membership=membership,
+        ports=[
+            PortVlans(
+                ifindex=ifindex,
+                pvid=row["pvid"],
+                untagged=compress_vlans(row["untagged"]),
+                tagged=compress_vlans(row["tagged"]),
+                member=compress_vlans(row["member"]),
+            )
+            for ifindex, row in sorted(per_port.items())
+        ],
+        lldp_ports=[
+            LldpPortVlans(number=number, pvid=row["pvid"], member=compress_vlans(row["member"]))
+            for number, row in sorted(lldp.items())
+        ],
+        names=names,
+        errors=sorted(errors),
+    )
+
+
+async def read_snmp_vlans(target, config):
+    """Read-only SNMPv3 GET/GETBULK of the VLAN columns with its own deadline and varbind budget."""
+    try:
+        from pysnmp.hlapi.v3arch import asyncio as snmp
+        from pysnmp.proto import rfc1902, rfc1905
+    except ImportError:
+        raise PollError("snmp_dependency_unavailable") from None
+    engine = snmp.SnmpEngine(maxMessageSize=16384)
+    values = {}
+    records = 0
+    try:
+        async with asyncio.timeout(config.vlan_poll_budget_seconds):
+            auth, transport, context = await _session(snmp, target, config)
+
+            async def request(command, *args):
+                indication, status, _, bindings = await command(
+                    engine, auth, transport, context, *args, lookupMib=False
+                )
+                if indication or status:
+                    raise PollError(_snmp_error(indication, status))
+                if len(bindings) > 50:
+                    raise PollError("snmp_cardinality_exceeded")
+                return bindings
+
+            def native(value, octets):
+                if isinstance(value, rfc1902.OctetString):
+                    raw = value.asOctets()
+                    if len(raw) > octets:
+                        raise PollError("snmp_invalid_response")
+                    return raw
+                if isinstance(value, (rfc1902.Integer, rfc1902.Integer32, rfc1902.Gauge32, rfc1902.Unsigned32)):
+                    return int(value)
+                return None
+
+            async def walk(root, rows, octets=256):
+                """Walk one column; False when it is longer than `rows` (nothing partial is kept)."""
+                nonlocal records
+                found = {}
+                cursor = root
+                while True:
+                    bindings = await request(snmp.bulk_cmd, 0, 25, snmp.ObjectType(snmp.ObjectIdentity(cursor)))
+                    if not bindings:
+                        break
+                    for oid, value in bindings:
+                        numeric = tuple(oid)
+                        if numeric[: len(root)] != root or isinstance(
+                            value, (rfc1905.NoSuchObject, rfc1905.NoSuchInstance, rfc1905.EndOfMibView)
+                        ):
+                            values.update(found)
+                            return True
+                        if numeric <= cursor:
+                            raise PollError("snmp_invalid_response")
+                        cursor = numeric
+                        records += 1
+                        if records > config.max_varbinds:
+                            raise PollError("snmp_cardinality_exceeded")
+                        if len(found) >= rows:
+                            return False
+                        decoded = native(value, octets)
+                        if decoded is not None:
+                            found[numeric] = decoded
+                values.update(found)
+                return True
+
+            chassis = (LLDP + (3, 1, 0), LLDP + (3, 2, 0))
+            for oid, value in await request(snmp.get_cmd, *(snmp.ObjectType(snmp.ObjectIdentity(o)) for o in chassis)):
+                decoded = native(value, 256)
+                if tuple(oid) in chassis and decoded is not None:
+                    values[tuple(oid)] = decoded
+            identity = _identifier(values.get(chassis[1]), values.get(chassis[0]))
+            if identity is not None and identity != target.chassis_id:
+                raise PollError("snmp_identity_mismatch")  # Never attach another device's VLANs.
+            for root, rows, octets in (
+                (BRIDGE_PORT_IFINDEX, config.max_ports, 256),
+                (Q_PVID, config.max_ports, 256),
+                (Q_CURRENT_EGRESS, config.max_vlans, MAX_PORTLIST_BYTES),
+                (Q_CURRENT_UNTAGGED, config.max_vlans, MAX_PORTLIST_BYTES),
+                (Q_STATIC_EGRESS, config.max_vlans, MAX_PORTLIST_BYTES),
+                (Q_STATIC_UNTAGGED, config.max_vlans, MAX_PORTLIST_BYTES),
+                (Q_STATIC_NAME, config.max_vlans, 256),
+                (LLDP_LOCAL_PVID, config.max_ports, 256),
+            ):
+                if not await walk(root, rows, octets):
+                    raise PollError("snmp_cardinality_exceeded")
+            names_truncated = False
+            if not any(oid[: len(Q_STATIC_EGRESS)] in (Q_CURRENT_EGRESS, Q_STATIC_EGRESS) for oid in values):
+                # Without Q-BRIDGE membership the advertised VLAN names are the only member list.
+                # The table is ports x VLANs, so an oversized one is dropped whole, never truncated.
+                names_truncated = not await walk(LLDP_LOCAL_VLAN_NAME, min(config.max_varbinds, config.max_ports * 64))
+            sample = parse_vlan_sample(values, config, time.time(), names_truncated=names_truncated)
+            if sample.chassis_id is not None and sample.chassis_id != target.chassis_id:
+                raise PollError("snmp_identity_mismatch")
+            return sample
+    except TimeoutError:
+        raise PollError("snmp_timeout") from None
+    except OSError:
+        raise PollError("snmp_network_unreachable") from None
+    finally:
+        engine.close_dispatcher()
 
 
 def port_rates(current, prior, sample, old, config):
@@ -619,7 +887,92 @@ async def collect_once(settings, redis, owner, *, reader=read_snmp, now=None):
     return records
 
 
-async def monitoring_loop(*, settings=None, redis=None, reader=read_snmp):
+def _decode_vlan_state(raw, config, expected_generation):
+    if not raw:
+        return {}
+    if len(raw) > MAX_VLAN_STATE_BYTES:
+        raise ValueError("Oversized fabric VLAN state")
+    decoded = json.loads(raw)
+    if decoded.get("generation") != expected_generation:
+        return {}
+    devices = decoded.get("devices", {})
+    allowed = {target.id for target in config.targets}
+    if not isinstance(devices, dict) or not set(devices) <= allowed:
+        raise ValueError("Invalid fabric VLAN state")
+    for record in devices.values():
+        if record.get("error") not in ERRORS | {None} or not isinstance(record.get("attempted_at"), (int, float)):
+            raise ValueError("Invalid fabric VLAN source")
+        if record.get("sample") is not None:
+            parsed = VlanSample.model_validate(record["sample"])
+            if len(parsed.ports) > config.max_ports or len(parsed.lldp_ports) > config.max_ports:
+                raise ValueError("Invalid fabric VLAN cardinality")
+    return devices
+
+
+async def collect_vlans_once(settings, redis, owner, *, reader=read_snmp_vlans, now=None):
+    """Poll the VLAN tables of the targets that are due. Separate key, deadline and failure domain:
+    a VLAN error never touches the counter state and one switch never blocks another."""
+    config = _config(settings)
+    if not config.collect_vlans or not config.targets:
+        return {}
+    keys, key, gen = _keys(settings), _vlan_key(settings), generation(settings)
+    if not await redis.eval(_RENEW, 2, *keys[:2], gen, owner, LEASE_SECONDS):
+        raise LeaseLost()
+    try:
+        previous = _decode_vlan_state(await redis.get(key), config, gen)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        previous = {}
+    started = time.time() if now is None else now
+    due = [
+        target
+        for target in config.targets
+        if not 0 <= started - previous.get(target.id, {}).get("attempted_at", 0) < config.vlan_poll_interval_seconds
+    ]
+    if not due:
+        return previous
+    semaphore = asyncio.Semaphore(config.concurrency)
+
+    async def poll(target):
+        async with semaphore:
+            if not await redis.eval(_RENEW, 2, *keys[:2], gen, owner, LEASE_SECONDS):
+                raise LeaseLost()
+            clock = time.time() if now is None else now
+            try:
+                async with asyncio.timeout(config.vlan_poll_budget_seconds):
+                    sample = VlanSample.model_validate(await reader(target, config))
+                if len(sample.ports) > config.max_ports or len(sample.lldp_ports) > config.max_ports:
+                    raise PollError("snmp_cardinality_exceeded")
+                if not 0 <= clock - sample.captured_at <= config.vlan_freshness_seconds:
+                    raise PollError("snmp_stale_sample")
+                if sample.chassis_id is not None and sample.chassis_id != target.chassis_id:
+                    raise PollError("snmp_identity_mismatch")
+                return target.id, {"sample": sample.model_dump(), "error": None, "attempted_at": clock}
+            except (PollError, TimeoutError) as exc:
+                error = exc.code if isinstance(exc, PollError) else "snmp_timeout"
+            except LeaseLost:
+                raise
+            except Exception:
+                error = "snmp_collector_error"
+            # Keep the last real observation; its own captured_at makes it stale, never refreshed.
+            return target.id, {
+                "sample": previous.get(target.id, {}).get("sample"),
+                "error": error,
+                "attempted_at": clock,
+            }
+
+    async with asyncio.TaskGroup() as group:
+        polls = [group.create_task(poll(target)) for target in due]
+    records = {**previous, **dict(task.result() for task in polls)}
+    encoded = json.dumps({"generation": gen, "devices": records}, allow_nan=False, separators=(",", ":"))
+    if len(encoded.encode()) > MAX_VLAN_STATE_BYTES:
+        raise PollError("snmp_cardinality_exceeded")
+    ttl = max(config.retention_seconds, config.vlan_freshness_seconds * 2)
+    if not await redis.eval(_PUBLISH, 3, *keys[:2], key, gen, owner, encoded, ttl):
+        raise LeaseLost()
+    return records
+
+
+async def monitoring_loop(*, settings=None, redis=None, reader=read_snmp, vlan_reader=None):
     """App owns cancellation/await. A changed generation permanently retires old runners."""
     if settings is None:
         from app.config import get_settings
@@ -627,6 +980,8 @@ async def monitoring_loop(*, settings=None, redis=None, reader=read_snmp):
         settings = get_settings()
     config = _config(settings)
     keys, gen = _keys(settings), generation(settings)
+    if vlan_reader is None and reader is read_snmp:
+        vlan_reader = read_snmp_vlans  # Injected test readers do not start native VLAN walks.
     registered = False
     while True:
         tasks = []
@@ -660,7 +1015,20 @@ async def monitoring_loop(*, settings=None, redis=None, reader=read_snmp):
                         await collect_once(settings, client, owner, reader=reader)
                         await asyncio.sleep(max(0, config.poll_interval_seconds - (time.monotonic() - started)))
 
+                async def vlan_cycles(client=client, owner=owner):
+                    while True:
+                        try:
+                            await collect_vlans_once(settings, client, owner, reader=vlan_reader)
+                        except LeaseLost:
+                            raise
+                        except Exception:
+                            # Fixed text only; VLAN trouble never stops the counter cycles.
+                            logger.warning("fabric: VLAN collection unavailable")
+                        await asyncio.sleep(min(30, config.vlan_poll_interval_seconds))
+
                 tasks = [asyncio.create_task(renew()), asyncio.create_task(cycles())]
+                if config.collect_vlans and vlan_reader is not None:
+                    tasks.append(asyncio.create_task(vlan_cycles()))
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
                     task.result()
@@ -884,3 +1252,99 @@ async def snapshot(*, settings=None, redis=None, now=None, host_observations=Non
     except Exception:
         return project(settings, {}, clock, host_observations, "snmp_store_unavailable")
     return project(settings, records, clock, host_observations)
+
+
+def project_vlans(settings, vlan_records, records, clock, error=None):
+    """Stored VLAN evidence per switch, keyed like the fabric ports (ifIndex). LLDP local port
+    numbers are resolved through the same exact-name rule as cables; unresolved rows are dropped."""
+    config = _config(settings)
+    state = (
+        "unconfigured"
+        if not config.targets
+        else "disabled"
+        if not config.collect_vlans
+        else "unavailable"
+        if error
+        else "available"
+    )
+    devices = {}
+    for target in sorted(config.targets, key=lambda item: item.id):
+        record = vlan_records.get(target.id) or {}
+        sample = VlanSample.model_validate(record["sample"]) if record.get("sample") else None
+        fresh = sample is not None and 0 <= clock - sample.captured_at <= config.vlan_freshness_seconds
+        device = dict(
+            state="fresh" if fresh else "stale" if sample else "error" if record.get("error") else "unmeasured",
+            error=record.get("error") or error,
+            captured_at=sample.captured_at if sample else None,
+            membership=sample.membership if sample else None,
+            warnings=list(sample.errors) if sample else [],
+            names=dict(sample.names) if sample else {},
+            ports=[],
+        )
+        devices[device_id(target)] = device
+        if sample is None:
+            continue
+        for port in sample.ports:
+            device["ports"].append(
+                dict(
+                    ifindex=port.ifindex,
+                    basis="q_bridge",
+                    pvid=port.pvid,
+                    untagged=port.untagged,
+                    tagged=port.tagged,
+                    member=port.member,
+                    complete=sample.membership is not None,
+                )
+            )
+        main = (records.get(target.id) or {}).get("sample")
+        main = DeviceSample.model_validate(main) if main else None
+        if main is None or main.chassis_id != target.chassis_id:
+            continue
+        locals_by_number = {port.number: port for port in main.local_ports}
+        for row in sample.lldp_ports:
+            local = locals_by_number.get(row.number)
+            ifindex = _resolve_port(local.port_id, main.local_ports, main.ports) if local else None
+            if ifindex is None:
+                continue  # lldpLocPortNum is not an ifIndex; no name match means no claim.
+            device["ports"].append(
+                dict(
+                    ifindex=ifindex,
+                    basis="lldp_local",
+                    pvid=row.pvid,
+                    untagged="",
+                    tagged="",
+                    member=row.member,
+                    complete=False,
+                )
+            )
+    return {"state": state, "error": error, "generated_at": clock, "devices": devices}
+
+
+async def vlan_snapshot(*, settings=None, redis=None, now=None):
+    """Read stored VLAN observations only; API calls never start an SNMP request."""
+    if settings is None:
+        from app.config import get_settings
+
+        settings = get_settings()
+    clock = time.time() if now is None else now
+    config = _config(settings)
+    if not config.targets or not config.collect_vlans:
+        return project_vlans(settings, {}, {}, clock)
+    try:
+        if redis is None:
+            from app.services.cache import _get_redis
+
+            redis = await _get_redis()
+        keys, gen = _keys(settings), generation(settings)
+        active, raw, raw_vlans = await redis.mget(keys[0], keys[2], _vlan_key(settings))
+        active = active.decode() if isinstance(active, bytes) else active
+        if active != gen:
+            return project_vlans(settings, {}, {}, clock, "snmp_configuration_pending")
+        vlan_records = _decode_vlan_state(raw_vlans, config, gen)
+        try:
+            records = _decode_state(raw, config, gen)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            records = {}  # Q-BRIDGE rows need no counter state; only LLDP-local rows are skipped.
+    except Exception:
+        return project_vlans(settings, {}, {}, clock, "snmp_store_unavailable")
+    return project_vlans(settings, vlan_records, records, clock)

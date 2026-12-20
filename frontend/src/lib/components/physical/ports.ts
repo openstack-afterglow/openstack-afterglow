@@ -77,6 +77,45 @@ export function vlanRanges(value: string | null | undefined): { from: number; to
 	});
 }
 
+/** True when the canonical range text ("1,100-110") includes the VLAN id. */
+export function vlanContains(value: string | null | undefined, id: number): boolean {
+	return vlanRanges(value).some((range) => range.from <= id && id <= range.to);
+}
+
+export interface VlanLabel { kind: 'access' | 'trunk' | 'hybrid' | 'pvid'; id: number | null }
+interface VlanView {
+	mode: 'access' | 'trunk' | 'hybrid' | null; access_vlan: number | null; native_vlan: number | null; pvid: number | null;
+	untagged_vlans: string | null; tagged_vlans: string | null; member_vlans: string | null;
+}
+
+/**
+ * Short port label from the merged VLAN view. A PVID without a known mode stays a "pvid" (it is the
+ * ingress VLAN, not proof of an access port); null means nothing short can be said honestly.
+ */
+export function vlanLabel(vlan: VlanView | null | undefined): VlanLabel | null {
+	if (!vlan) return null;
+	if (vlan.mode === 'access') return { kind: 'access', id: vlan.access_vlan ?? vlan.pvid };
+	if (vlan.mode === 'trunk' || vlan.mode === 'hybrid') return { kind: vlan.mode, id: vlan.native_vlan };
+	return vlan.pvid === null ? null : { kind: 'pvid', id: vlan.pvid };
+}
+
+/** How a port carries one VLAN according to its merged view; null when it does not. */
+export function vlanCarriage(vlan: VlanView | null | undefined, id: number): 'untagged' | 'tagged' | 'member' | 'pvid' | null {
+	if (!vlan) return null;
+	if (vlanContains(vlan.untagged_vlans, id)) return 'untagged';
+	if (vlanContains(vlan.tagged_vlans, id)) return 'tagged';
+	if (vlanContains(vlan.member_vlans, id)) return 'member';
+	return vlan.pvid === id ? 'pvid' : null;
+}
+
+/** "20", " 20 " → 20; anything that is not a VLAN id 1-4094 → null (the filter is then off). */
+export function parseVlanId(value: string): number | null {
+	const text = value.trim();
+	if (!/^\d{1,4}$/.test(text)) return null;
+	const id = Number.parseInt(text, 10);
+	return id >= 1 && id <= 4094 ? id : null;
+}
+
 /** Speed tiers reuse chart tokens (no new palette): 10G purple and 1G green as in common NMS maps. */
 export const SPEED_TONE: Record<SpeedTier, string> = {
 	'100g': 'var(--color-chart-6)',
