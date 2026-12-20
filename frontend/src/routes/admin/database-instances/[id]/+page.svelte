@@ -6,6 +6,7 @@
 	import { auth } from '$lib/stores/auth';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { createAdminDatabaseInstanceDetailController } from '$lib/stores/adminDatabaseInstanceDetailController.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import DbInstanceHeader from '$lib/components/admin/database-instances/id/DbInstanceHeader.svelte';
 	import DbConnectionInfoCard from '$lib/components/admin/database-instances/id/DbConnectionInfoCard.svelte';
@@ -63,10 +64,9 @@
 				{:else if tab === 'overview'}
 					<DbInstanceMetaGrid instance={ctrl.instance} />
 					{#if ctrl.canMutate}
-						<button onclick={ctrl.deleteInstance} disabled={ctrl.deleting}
-							class="text-red-400 hover:text-red-300 disabled:text-ink-3 text-sm px-3 py-1.5 rounded border border-red-900 hover:border-red-700 transition-colors">
+						<Button variant="danger-outline" size="sm" onclick={ctrl.deleteInstance} disabled={ctrl.deleting}>
 							{#if ctrl.deleting}<span class="inline-flex items-center gap-2" role="status"><LoadingState variant="control" label="" aria-hidden="true" /><span>{tr('state.deleting')}</span></span>{:else}{tr('actions.deleteInstance')}{/if}
-						</button>
+						</Button>
 					{/if}
 				{:else if tab === 'connection'}
 					<DbConnectionInfoCard instance={ctrl.instance} rootInfo={ctrl.rootInfo} enablingRoot={ctrl.enablingRoot} canMutate={ctrl.canMutate} onEnableRoot={ctrl.enableRoot} />

@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [1.57.3] - 2026-12-20 (UTC)
+
+### Fixed
+
+- 사용자·관리자 DB 개요의 인스턴스 삭제 버튼이 공통 위험 작업 스타일을 사용하도록 수정했습니다. 삭제 확인과 권한 검사는 그대로입니다.
+
+### Fixed (English)
+
+- The delete action on project and admin database overviews now uses the shared danger button style. Confirmation and permission checks are unchanged.
+
 ## [1.57.2] - 2026-12-20 (UTC)
 
 ### Fixed
