@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
+from fastapi import HTTPException
 from keystoneauth1.session import Session
 from keystoneauth1.token_endpoint import Token
 from openstack.connection import Connection
@@ -23,11 +24,16 @@ NOW = datetime(2026, 10, 29, tzinfo=UTC)
 class Redis:
     def __init__(self):
         self.items = {}
+        self.ttls = {}
 
-    async def set(self, key, owner, **_):
+    async def exists(self, key):
+        return key in self.items
+
+    async def set(self, key, owner, *, nx, ex):
         if key in self.items:
             return False
         self.items[key] = owner
+        self.ttls[key] = ex
         return True
 
     async def eval(self, script, _, key, owner, *args):
@@ -224,6 +230,15 @@ def native_usage(monkeypatch):
             path = urlsplit(self.path).path
             if path.endswith("/metadata"):
                 state["metadata_posts"].append(body)
+                if state["status"] == "SHELVED_OFFLOADED" and not state.get("accept_offloaded_marker"):
+                    return self.reply(
+                        409,
+                        {
+                            "conflictingRequest": {
+                                "message": f"Cannot 'update server' instance {SERVER} while it is in vm_state shelved_offloaded"
+                            }
+                        },
+                    )
                 if self.failing("metadata"):
                     return
                 state["metadata"].update(body["metadata"])
@@ -473,7 +488,9 @@ async def test_native_shelve_requires_offloaded_readback_for_completion(native_u
     assert native.state["status"] == "SHELVED_OFFLOADED"
     assert native.state["metadata"][usage.METADATA_PREFIX + "state"] == "offload_requested"
     await tick(conn)
-    assert native.state["metadata"][usage.METADATA_PREFIX + "state"] == "complete"
+    assert native.state["metadata"][usage.METADATA_PREFIX + "state"] == "offload_requested"
+    assert usage.parse_effective_schedule(conn.compute.get_server(SERVER)).state == "complete"
+    assert len(native.state["metadata_posts"]) == 3  # completion marker was refused
     assert native.state["action_posts"] == [{"shelve": None}, {"shelveOffload": None}]
     assert native.state["flag_puts"] == native.state["deletes"] == []
 
@@ -610,3 +627,62 @@ async def test_native_catalog_inline_empty_specs_avoid_per_flavor_gets(native_us
     assert not any(path.endswith("/os-extra_specs") for path, _ in native.state["gets"])
     assert len([path for path, _ in native.state["gets"] if path.endswith("/flavors/detail")]) == 1
     assert len([path for path, _ in native.state["gets"] if path.endswith("/servers/detail")]) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["adoption", "shelve", "delete"])
+async def test_vm_state_conflict_defers_only_rejected_marker(native_usage, caplog, action):
+    native = native_usage
+    conn = native.configure(action="delete" if action == "delete" else "shelve", status="SHELVED_OFFLOADED")
+    if action == "adoption":
+        native.state["metadata"] = {"unrelated": "preserve"}
+    original = native.state["metadata"].copy()
+    redis = Redis()
+    caplog.set_level("INFO", logger=scheduler.__name__)
+    for _ in range(3):
+        await scheduler._cycle(conn, PROJECT, SERVER, NOW, redis)
+    assert len(native.state["metadata_posts"]) == 1
+    assert native.state["metadata"] == original
+    assert native.state["action_posts"] == native.state["flag_puts"] == native.state["deletes"] == []
+    deferred = [r for r in caplog.records if "Usage metadata deferred" in r.message]
+    assert len(deferred) == 1
+    assert [redis.ttls[key] for key in redis.items] == [24 * 60 * 60]
+    if action == "delete":
+        assert all(r.levelname == "WARNING" for r in deferred)
+    native.state["status"] = "SHUTOFF"
+    await scheduler._cycle(conn, PROJECT, SERVER, NOW, redis)
+    if action == "delete":
+        assert len(native.state["flag_puts"]) == len(native.state["deletes"]) == 1
+    elif action == "shelve":
+        assert native.state["action_posts"] == [{"shelve": None}]
+    else:
+        assert usage.parse_schedule(conn.compute.get_server(SERVER)).source == "adopted"
+
+
+@pytest.mark.asyncio
+async def test_unrelated_metadata_conflict_is_not_a_state_deferral(native_usage):
+    conn = native_usage.configure()
+    native_usage.state.update(failure=409, fail_kind="metadata")
+    with pytest.raises(HTTPException) as exc:
+        await tick(conn)
+    assert exc.value.status_code == 502
+    assert len(native_usage.state["metadata_posts"]) == 1
+    assert native_usage.state["action_posts"] == []
+
+
+@pytest.mark.asyncio
+async def test_expired_backoff_rechecks_native_delete_fences_without_unshelving(native_usage):
+    native = native_usage
+    conn = native.configure(action="delete", status="SHELVED_OFFLOADED")
+    redis = Redis()
+    await scheduler._cycle(conn, PROJECT, SERVER, NOW, redis)
+    assert native.state["deletes"] == native.state["flag_puts"] == []
+    # Expiring a coordination key is not proof of eligibility. A Nova that
+    # accepts the markers can carry out the ordinary guarded delete.
+    native.state["accept_offloaded_marker"] = True
+    (deferred_key,) = redis.items
+    del redis.items[deferred_key]
+    await scheduler._cycle(conn, PROJECT, SERVER, NOW + timedelta(days=1), redis)
+    assert native.state["action_posts"] == []
+    assert len(native.state["flag_puts"]) == len(native.state["deletes"]) == 1
+    assert native.state["metadata"][usage.METADATA_PREFIX + "state"] == "delete_requested"

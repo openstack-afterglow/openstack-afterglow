@@ -38,6 +38,9 @@ class CoordinationRedis:
     def __init__(self):
         self.items = {}
 
+    async def exists(self, key):
+        return key in self.items
+
     async def set(self, key, owner, **_):
         if key in self.items:
             return False
