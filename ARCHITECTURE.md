@@ -4,7 +4,7 @@
 
 Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 배포된 Drover·Lumen·Waygate·Palimpsest 서비스로 가는 인증된 BFF(gateway)이다. 브라우저 UI는 SvelteKit이 제공하지만 OpenStack 자원 생성과 권한 검사는 FastAPI 백엔드가 소유한다. 저장소 URL은 <https://github.com/openstack-afterglow/openstack-afterglow>이다.
 
-**Trove DB 상세 (source/local):** 관리자 상세·프로젝트 상세·목록 드로어는 `DbDetailTabs`와 공유 `Tabs`로 `?tab=` 선택과 검색 앵커를 해석한다. 인스턴스 상태는 탭 밖에서 독립 갱신하며, 하위 조회는 선택 탭과 인증 소유자·요청 세대에 묶인다. 프로젝트 유저 권한 편집에는 DB 목록, 복원에는 플레이버가 필요하다. 관리자 읽기는 관리자 경로, 변경은 기존 동일 프로젝트 권한 검사를 유지한다.
+**Trove DB 상세 (source/local):** 관리자 상세·프로젝트 상세·목록 드로어는 `DbDetailTabs`와 공유 `Tabs`로 `?tab=` 선택과 검색 앵커를 해석한다. 인스턴스 상태는 탭 밖에서 독립 갱신하며, 하위 조회는 선택 탭과 인증 소유자·요청 세대에 묶인다. 프로젝트 유저 권한 편집에는 DB 목록, 복원에는 플레이버가 필요하다. 개요의 삭제 동작은 공유 danger-outline Button을 사용한다. 관리자 읽기는 관리자 경로, 변경은 기존 동일 프로젝트 권한 검사를 유지한다.
 
 **Lumen 대시보드 통합 — source/local:** 관리자 모델 등록·수정은 임베딩에 입력 토큰 가격만 전송하고 미디어 가격 상태를 배제한다. `frontend/src/lib/api/mediaReadiness.ts`가 레지스트리·Image/Audio Studio의 같은 native feature gate를 해석한다. 미설정된 ClamAV/S3, 미지원 모델·과금 기준, 단가 누락은 서로 다른 차단 상태이며 UI 문구만으로 실행 권한이나 준비 상태를 만들지 않는다.
 
@@ -2559,9 +2559,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b66eb5d82f5a7e6556c8bafc227e1e4d15fd4789f3cf097b892b6018532f2a8f",
-  "reviewed_at": "2026-12-20T09:58:00Z",
-  "summary": "Reviewed per-instance Nova VM-state rejection backoff; scoped 404, lifecycle markers and guarded delete remain authoritative (1.57.2)."
+  "source_sha256": "05d421d3e2f33c9bffcb7ca7cf688ba2de2fa9370b55340f3dd8c30b3011ba27",
+  "reviewed_at": "2026-12-20T10:08:35Z",
+  "summary": "Reviewed shared danger-outline buttons on administrator and project Trove overviews; same authority and confirmation, no new raw color tokens."
 }
 ```
 <!-- architecture-review:end -->

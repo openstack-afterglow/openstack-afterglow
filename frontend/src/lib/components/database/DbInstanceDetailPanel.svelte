@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { createDbInstanceDetailController, provideDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import DbInstanceHeader from '$lib/components/database/DbInstanceHeader.svelte';
 	import DbInfoSection from '$lib/components/database/DbInfoSection.svelte';
@@ -76,10 +77,9 @@
 					<Alert tone="danger">{s.tabError}</Alert>
 				{:else if tab === 'overview'}
 					<DbInfoSection />
-					<button onclick={() => s.deleteInstance()} disabled={s.deleting}
-						class="mt-4 inline-flex items-center gap-1.5 text-red-400 hover:text-red-300 disabled:text-ink-3 text-xs px-2 py-1.5 rounded border border-red-900 hover:border-red-700 transition-colors">
+					<Button variant="danger-outline" size="sm" onclick={() => s.deleteInstance()} disabled={s.deleting} class="mt-4">
 						{#if s.deleting}<LoadingState variant="control" label="" />{/if}{s.deleting ? tr('state.deleting') : tr('actions.deleteInstance')}
-					</button>
+					</Button>
 				{:else if tab === 'connection'}
 					<DbConnectionSection />
 				{:else if tab === 'databases'}
