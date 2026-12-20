@@ -1,5 +1,7 @@
 # Afterglow Design System
 
+DB instance details use the shared horizontally scrollable `Tabs` below the persistent name/status header. The overview owns instance deletion; connection, databases, users and backups own their respective actions. Direct pages and the project drawer expose the same keyboard and deep-link behavior.
+
 ## Product character & authority
 
 Afterglow is a dark-first cloud operations console: neutral graphite surfaces support dense operational work, warm orange identifies the single highest-priority affirmative action, and blue/purple remain reserved for data and semantic information. Light mode remaps the same semantic hierarchy; it is not a separate brand.

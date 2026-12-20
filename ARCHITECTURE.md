@@ -4,6 +4,8 @@
 
 Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 배포된 Drover·Lumen·Waygate·Palimpsest 서비스로 가는 인증된 BFF(gateway)이다. 브라우저 UI는 SvelteKit이 제공하지만 OpenStack 자원 생성과 권한 검사는 FastAPI 백엔드가 소유한다. 저장소 URL은 <https://github.com/openstack-afterglow/openstack-afterglow>이다.
 
+**Trove DB 상세 (source/local):** 관리자 상세·프로젝트 상세·목록 드로어는 `DbDetailTabs`와 공유 `Tabs`로 `?tab=` 선택과 검색 앵커를 해석한다. 인스턴스 상태는 탭 밖에서 독립 갱신하며, 하위 조회는 선택 탭과 인증 소유자·요청 세대에 묶인다. 프로젝트 유저 권한 편집에는 DB 목록, 복원에는 플레이버가 필요하다. 관리자 읽기는 관리자 경로, 변경은 기존 동일 프로젝트 권한 검사를 유지한다.
+
 **Lumen 대시보드 통합 — source/local:** 관리자 모델 등록·수정은 임베딩에 입력 토큰 가격만 전송하고 미디어 가격 상태를 배제한다. `frontend/src/lib/api/mediaReadiness.ts`가 레지스트리·Image/Audio Studio의 같은 native feature gate를 해석한다. 미설정된 ClamAV/S3, 미지원 모델·과금 기준, 단가 누락은 서로 다른 차단 상태이며 UI 문구만으로 실행 권한이나 준비 상태를 만들지 않는다.
 
 **Lumen 채팅 작업 내역 — source/local:** `ChatPanel` → `ChatWindow` → `ChatMessage` → `ExecutionTimeline`이 Lumen 공개 run journal로 하나의 실시간/종료 작업 패널을 구성한다. 경과 시간은 실제 UTC run 경계(`execution.started_at`, terminal 시각)를 따르고 종료 시 한 번 접히며, 이후 사용자의 재열기는 독립적으로 유지한다. 승인 카드는 streaming 여부가 아니라 정확한 run/call의 미결 pending 기록에 묶이고, 결정은 기존 owner/project/run 승인 fence가 소유한다. 비공개 모델 추론은 계속 제외한다.
@@ -2555,9 +2557,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0c4eef0a2d46db25ed74456a1cca31fb2e6a973076b444343897cde24396ebf8",
-  "reviewed_at": "2026-12-19T22:46:40Z",
-  "summary": "Reviewed admin physical-path UI: physical/ components (PortJack, PortStrip, PortPill, CableLink, DeviceChassis), admin-only collapsed sections on instance/network/router details, new /admin/infrastructure-topology/switches pages, topology inspector strip and map port tags, tutorial fixture, physical-ports i18n on dev 1.56.0 (#134); 1.57.0."
+  "source_sha256": "b63ffcfb4d53b3196523b03afb894410678e448223d91dbc2605274b561a5213",
+  "reviewed_at": "2026-12-20T09:52:51Z",
+  "summary": "Verified tab-scoped Trove detail reads in project, drawer and admin routes, URL state, accessible tab navigation and existing mutation authority."
 }
 ```
 <!-- architecture-review:end -->

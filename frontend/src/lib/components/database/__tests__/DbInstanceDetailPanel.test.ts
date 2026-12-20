@@ -123,16 +123,21 @@ describe('database detail table conditions', () => {
 			return Promise.resolve([]);
 		});
 		const panel = render(DbInstanceDetailPanel, { instanceId: 'db-a', token: 'token-a', projectId: 'project-a' });
-		await waitFor(() => expect(panel.container.querySelector('#database-detail-backups-search')).toBeTruthy());
-		const backupSearch = panel.container.querySelector('#database-detail-backups-search') as HTMLInputElement;
-		const userSearch = panel.container.querySelector('#database-detail-users-search') as HTMLInputElement;
-		const databaseSearch = panel.container.querySelector('#database-detail-databases-search') as HTMLInputElement;
+		await screen.findByText('database-parent');
+		expect(transport.get.mock.calls.map(([path]) => path).sort()).toEqual(['/api/v1/database-instances/db-a', '/api/v1/database-instances/flavors']);
+		async function open(tab: 'users' | 'databases' | 'backups') {
+			await fireEvent.click(screen.getByRole('tab', { name: t(tab === 'users' ? 'users.title' : `labels.${tab}`) }));
+			const selector = `#database-detail-${tab}-search`;
+			await waitFor(() => expect(panel.container.querySelector(selector)).toBeTruthy());
+			return panel.container.querySelector(selector) as HTMLInputElement;
+		}
+		await fireEvent.input(await open('users'), { target: { value: '^app-' } });
+		await fireEvent.input(await open('databases'), { target: { value: '^app-data$' } });
+		const backupSearch = await open('backups');
 		await fireEvent.input(backupSearch, { target: { value: '^daily|^weekly' } });
-		await fireEvent.input(userSearch, { target: { value: '^app-' } });
-		await fireEvent.input(databaseSearch, { target: { value: '^app-data$' } });
 		const table = screen.getByRole('table');
 		expect(table.closest('.responsive-table')?.classList.contains('responsive-table-embedded')).toBe(true);
-		expect(panel.container.querySelectorAll('.responsive-table-embedded')).toHaveLength(3);
+		expect(panel.container.querySelectorAll('.responsive-table-embedded')).toHaveLength(1);
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: t('labels.size'), direction: common('table.none') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.sortColumn', { column: t('labels.size'), direction: common('table.ascending') }) }));
 		await fireEvent.click(within(table).getByRole('button', { name: common('table.filterColumn', { column: t('labels.status') }) }));
@@ -142,8 +147,6 @@ describe('database detail table conditions', () => {
 		await panel.rerender({ instanceId: 'db-a', token: 'token-renewed', projectId: 'project-a' });
 		await settleAssignments();
 		expect(backupSearch.value).toBe('^daily|^weekly');
-		expect(userSearch.value).toBe('^app-');
-		expect(databaseSearch.value).toBe('^app-data$');
 		expect(within(screen.getByRole('table')).queryByText('weekly-secondary')).toBeNull();
 		expect(screen.getByRole('table').querySelector('th[aria-sort="descending"]')).toBeTruthy();
 		await fireEvent.input(backupSearch, { target: { value: '[' } });
@@ -154,6 +157,9 @@ describe('database detail table conditions', () => {
 		expect(screen.getByText(common('table.regexError'))).toBeTruthy();
 		await fireEvent.input(backupSearch, { target: { value: '^daily' } });
 		expect(within(screen.getByRole('table')).getByText('daily-primary')).toBeTruthy();
+		expect((await open('users')).value).toBe('^app-');
+		expect((await open('databases')).value).toBe('^app-data$');
+		await open('backups');
 		await panel.rerender({ instanceId: 'db-b', token: 'token-renewed', projectId: 'project-a' });
 		await settleAssignments();
 		expect((panel.container.querySelector('#database-detail-backups-search') as HTMLInputElement).value).toBe('');

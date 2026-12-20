@@ -1,3 +1,4 @@
+import type { DbDetailTab } from '$lib/components/database/detailTabs';
 import { t as tr } from '$lib/i18n/ns/database';
 import { confirmDialog } from '$lib/stores/confirm.svelte';
 import { api, ApiError } from '$lib/api/client';
@@ -76,7 +77,10 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
     };
   }
 
-  async function loadAll() {
+  let tabGeneration = 0;
+  let tabLoading = $state(false);
+
+  async function loadInstance() {
     const requestedOwner = owner;
     const generation = ++loadGeneration;
     const current = () => owner === requestedOwner && loadGeneration === generation;
@@ -92,23 +96,57 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
     const observation = observe('load');
     loading = true;
     experienceState(observation.experience, 'loading');
-    await Promise.allSettled([
-      observation.request.get<DbInstance>(`/api/v1/admin/database-instances/${id()}`, tok(), pid())
-        .then(v => { if (current()) { instance = v; loadError = ''; } })
-        .catch(e => { if (current()) { instance = null; loadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
-      observation.request.get<DbDatabase[]>(`/api/v1/admin/database-instances/${id()}/databases`, tok(), pid())
-        .then(v => { if (current()) { databases = v; databasesReadError = ''; } })
-        .catch(e => { if (current()) { databases = []; databasesReadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
-      observation.request.get<DbUser[]>(`/api/v1/admin/database-instances/${id()}/users`, tok(), pid())
-        .then(v => { if (current()) { users = v; usersReadError = ''; } })
-        .catch(e => { if (current()) { users = []; usersReadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
-      observation.request.get<DbBackup[]>(`/api/v1/admin/database-instances/${id()}/backups`, tok(), pid())
-        .then(v => { if (current()) { backups = v; backupsReadError = ''; } })
-        .catch(e => { if (current()) { backups = []; backupsReadError = e instanceof ApiError ? e.message : tr('errors.failed'); } }),
-    ]);
-    if (!current()) return;
-    loading = false;
-    observation.applied(loadError || databasesReadError || usersReadError || backupsReadError ? 'error' : instance ? 'ready' : 'empty');
+    try {
+      const value = await observation.request.get<DbInstance>(`/api/v1/admin/database-instances/${id()}`, tok(), pid());
+      if (!current()) return;
+      instance = value;
+      loadError = '';
+      observation.applied(value ? 'ready' : 'empty');
+    } catch (e) {
+      if (!current()) return;
+      instance = null;
+      loadError = e instanceof ApiError ? e.message : tr('errors.failed');
+      observation.applied('error');
+    } finally {
+      if (current()) loading = false;
+    }
+  }
+
+  async function loadTab(tab: DbDetailTab) {
+    const generation = ++tabGeneration;
+    const requestedOwner = owner;
+    const current = () => generation === tabGeneration && requestedOwner === owner;
+    if (tab === 'overview' || tab === 'connection') { tabLoading = false; return; }
+    const observation = observe('load');
+    experienceState(observation.experience, 'loading');
+    tabLoading = true;
+    const url = `/api/v1/admin/database-instances/${id()}/${tab}`;
+    try {
+      let count: number;
+      if (tab === 'databases') {
+        const rows = await observation.request.get<DbDatabase[]>(url, tok(), pid());
+        if (!current()) return;
+        databases = rows; databasesReadError = ''; count = rows.length;
+      } else if (tab === 'users') {
+        const rows = await observation.request.get<DbUser[]>(url, tok(), pid());
+        if (!current()) return;
+        users = rows; usersReadError = ''; count = rows.length;
+      } else {
+        const rows = await observation.request.get<DbBackup[]>(url, tok(), pid());
+        if (!current()) return;
+        backups = rows; backupsReadError = ''; count = rows.length;
+      }
+      observation.applied(count ? 'ready' : 'empty');
+    } catch (e) {
+      if (!current()) return;
+      const error = e instanceof ApiError ? e.message : tr('errors.failed');
+      if (tab === 'databases') { databases = []; databasesReadError = error; }
+      else if (tab === 'users') { users = []; usersReadError = error; }
+      else { backups = []; backupsReadError = error; }
+      observation.applied('error');
+    } finally {
+      if (current()) tabLoading = false;
+    }
   }
 
   async function deleteInstance() {
@@ -271,7 +309,9 @@ export function createAdminDatabaseInstanceDetailController(opts: AdminDbInstanc
     get restoringBackup() { return restoringBackup; },
     get deleting() { return deleting; },
     watchStatus,
-    loadAll,
+    loadInstance,
+    loadTab,
+    get tabLoading() { return tabLoading; },
     deleteInstance,
     enableRoot,
     createDb,

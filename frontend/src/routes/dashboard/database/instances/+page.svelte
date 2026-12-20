@@ -2,6 +2,9 @@
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
+	import { detailTabUrl, type DbDetailTab } from '$lib/components/database/detailTabs';
+	import { page } from '$app/state';
+	import { readPersistedTour } from '$lib/tutorial/engine';
 	import { pushState } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
@@ -34,7 +37,7 @@
 	let showCreatePanel = $state(false);
 	// The instance this page just created; only its row carries the tutorial delete anchor.
 	let lastCreatedId = $state<string | null>(null);
-	let selectedInstanceId = $state<string | null>(null);
+	const selectedInstanceId = $derived(page.state.dbDetail?.id);
 	const selection = createResourceSelection();
 	let bulkBusy = $state(false);
 	let search = $state('');
@@ -59,12 +62,21 @@
 	}
 
 	function openPanel(id: string) {
-		selectedInstanceId = id;
-		pushState(`/dashboard/database/instances/${id}`, {});
+		const tab = readPersistedTour()?.tourId === 'database-backups' ? 'backups' : 'overview';
+		const url = new URL(page.url);
+		url.pathname = `/dashboard/database/instances/${id}`;
+		if (tab === 'backups') url.searchParams.set('tab', tab);
+		else url.searchParams.delete('tab');
+		pushState(url, { dbDetail: { id, tab } });
+	}
+
+	function selectPanelTab(tab: DbDetailTab) {
+		if (!selectedInstanceId) return;
+		// Shallow routing retains the list's page.url, not the visible detail URL.
+		pushState(detailTabUrl(new URL(window.location.href), tab), { dbDetail: { id: selectedInstanceId, tab } });
 	}
 
 	function closePanel() {
-		selectedInstanceId = null;
 		pushState('/dashboard/database/instances', {});
 	}
 
@@ -211,6 +223,8 @@
 	<SlidePanel onClose={closePanel} ariaLabel={tr('instances.detail')} width="w-full md:w-[70vw] max-w-4xl">
 		<DbInstanceDetailPanel
 			instanceId={selectedInstanceId}
+			active={page.state.dbDetail?.tab}
+			onselect={selectPanelTab}
 			token={$auth.token ?? undefined}
 			projectId={$auth.projectId ?? undefined}
 			onClose={closePanel}
