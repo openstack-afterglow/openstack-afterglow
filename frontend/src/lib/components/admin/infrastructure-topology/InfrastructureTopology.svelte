@@ -17,9 +17,40 @@
 	import TopologyInspector from './TopologyInspector.svelte';
 	import { buildRadialGraph } from './radialGraph';
 	import { fabricErrorMessages, timestamp } from './presentation';
+	import { untrack } from 'svelte';
+	import { listPhysicalCables } from '$lib/api/physicalPaths';
+	import { evidenceErrors } from '$lib/components/physical/labels';
+	import type { PhysicalCableOverview } from '$lib/types/physicalPath';
 	const ctrl = createInfrastructureTopologyController();
 	let mobile = $state(false), inspectorOpen = $state(false);
-	const graph = $derived(ctrl.snapshot ? buildRadialGraph(ctrl.snapshot, ctrl.verified) : null);
+	// Operator-declared cables are not part of the observation snapshot. They are read from the
+	// physical-path API (same evidence merge as the detail pages) at most once a minute; when that
+	// read fails the map keeps the LLDP-observed cables and says so.
+	let overview = $state<PhysicalCableOverview | null>(null), overviewFailed = $state(false);
+	let overviewAt = 0, overviewEpoch = 0, overviewOwner = '', overviewAbort: AbortController | null = null;
+	async function loadOverview() {
+		const state = get(auth), epoch = ++overviewEpoch, abort = new AbortController();
+		overviewAbort?.abort(); overviewAbort = abort; overviewAt = Date.now();
+		try {
+			const next = await listPhysicalCables(state.token ?? undefined, state.projectId ?? undefined, abort.signal);
+			if (epoch !== overviewEpoch) return;
+			if (!next || !Array.isArray(next.cables) || !Array.isArray(next.switches) || !Array.isArray(next.errors)) throw new Error('malformed cable overview');
+			overview = next; overviewFailed = false;
+		} catch {
+			if (epoch === overviewEpoch && !abort.signal.aborted) { overview = null; overviewFailed = true; }
+		}
+	}
+	$effect(() => {
+		const allowed = ctrl.allowed, owner = `${$auth.userId ?? ''}:${$auth.projectId ?? ''}`;
+		void ctrl.snapshot; void owner;
+		untrack(() => {
+			if (!allowed) { ++overviewEpoch; overviewAbort?.abort(); overview = null; overviewFailed = false; overviewAt = 0; overviewOwner = ''; return; }
+			if (owner !== overviewOwner) { overviewOwner = owner; overview = null; overviewAt = 0; }
+			if (ctrl.snapshot && Date.now() - overviewAt >= 60_000) void loadOverview();
+		});
+	});
+	function refresh() { overviewAt = 0; void ctrl.load(); if (ctrl.allowed) void loadOverview(); }
+	const graph = $derived(ctrl.snapshot ? buildRadialGraph(ctrl.snapshot, ctrl.verified, overview) : null);
 	function select(next: TopologySelection) {
 		const edge = next.kind === 'edge' ? graph?.edges.find(item => item.id === next.id) : undefined;
 		const hostId = next.kind === 'node' ? graph?.nodes.find(node => node.id === next.id)?.hostId : edge?.hostId;
@@ -41,13 +72,13 @@
 		document.addEventListener('visibilitychange', visibility);
 		window.addEventListener('online', visibility);
 		window.addEventListener('offline', visibility);
-		return () => { subscriptions.forEach(unsubscribe => unsubscribe()); mq?.removeEventListener('change', resize); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', visibility); window.removeEventListener('offline', visibility); ctrl.dispose(); };
+		return () => { subscriptions.forEach(unsubscribe => unsubscribe()); mq?.removeEventListener('change', resize); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', visibility); window.removeEventListener('offline', visibility); ++overviewEpoch; overviewAbort?.abort(); ctrl.dispose(); };
 	});
 </script>
 
 <PageShell>
 	<PageHeader title={t('title')} breadcrumb={t('monitoring')} subtitle={t('description')}>
-		{#snippet actions()}<Button variant="ghost" href="/admin/infrastructure-topology/switches">{tp('topology.allSwitches')}</Button><Button variant="secondary" disabled={!ctrl.allowed || ctrl.loading} onclick={ctrl.load}>{t('refresh')}</Button>{/snippet}
+		{#snippet actions()}<Button variant="ghost" href="/admin/infrastructure-topology/switches">{tp('topology.allSwitches')}</Button><Button variant="secondary" disabled={!ctrl.allowed || ctrl.loading} onclick={refresh}>{t('refresh')}</Button>{/snippet}
 	</PageHeader>
 	{#if (ctrl.loading || !$authReady || $projectSwitching) && !ctrl.snapshot}<LoadingState variant="surface" label={t('loading')} />{/if}
 	<div class="space-y-4">
@@ -65,14 +96,15 @@
 				<p>{t('workspace.fabric')} · {ctrl.verified ? t(`workspace.fabricState.${ctrl.snapshot.fabric.state}`) : t('workspace.retained')} · {timestamp(ctrl.snapshot.fabric.coverage.last_observed_at)}</p>
 				{#each fabricErrorMessages(ctrl.snapshot.fabric.coverage.error) as message}<p role="status">{message}</p>{/each}
 				<p class="coverage-notice">{t('workspace.flowNotice')} {t('workspace.physicalNotice')}</p>
+				{#if overviewFailed}<p role="status">{tp('topology.cablesUnavailable')}</p>{:else if overview?.errors.length}<p role="status">{tp('section.partial', { errors: evidenceErrors(overview.errors) })}</p>{/if}
 			</div>
 			<div class="workspace-grid">
 				<div class="graph-pane"><RadialWorkspace {graph} selection={ctrl.selection} onselect={select} /></div>
-				{#if !mobile}<aside class="inspector-pane"><TopologyInspector {ctrl} {graph} snapshot={ctrl.snapshot} onselect={select} /></aside>{/if}
+				{#if !mobile}<aside class="inspector-pane"><TopologyInspector {ctrl} {graph} snapshot={ctrl.snapshot} {overview} onselect={select} /></aside>{/if}
 			</div>
 			{#if mobile}
 				<Button variant="secondary" disabled={!ctrl.selection} onclick={() => { inspectorOpen = true; }}>{t('workspace.openInspector')}</Button>
-				{#if inspectorOpen}<div class="inspector-modal"><SlidePanel onClose={() => { inspectorOpen = false; }} resizable={false} ariaLabel={t('workspace.inspector')}><div class="p-4 pb-8"><TopologyInspector {ctrl} {graph} snapshot={ctrl.snapshot} onselect={select} /></div></SlidePanel></div>{/if}
+				{#if inspectorOpen}<div class="inspector-modal"><SlidePanel onClose={() => { inspectorOpen = false; }} resizable={false} ariaLabel={t('workspace.inspector')}><div class="p-4 pb-8"><TopologyInspector {ctrl} {graph} snapshot={ctrl.snapshot} {overview} onselect={select} /></div></SlidePanel></div>{/if}
 			{/if}
 		{/if}
 	</div>

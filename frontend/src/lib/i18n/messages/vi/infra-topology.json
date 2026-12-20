@@ -194,7 +194,7 @@
 	"workspace.measurement": "Bằng chứng/trạng thái đo",
 	"workspace.skb": "Bộ đếm tiêu đề skb của Linux",
 	"workspace.flowNotice": "Số gói tin/byte skb của Linux đo thực tế có thể khác với số gói tin trên đường truyền vật lý do cơ chế chuyển tải xử lý. Ưu tiên quan sát từ bên gửi; không bao giờ cộng gộp quan sát từ bên gửi và bên nhận.",
-	"workspace.physicalNotice": "Liên kết vật lý yêu cầu bằng chứng LLDP. Các cổng chưa xác định và bộ đếm bộ chuyển mạch bị thiếu vẫn được coi là không rõ, không bao giờ được điền bằng tốc độ NIC của máy chủ.",
+	"workspace.physicalNotice": "Liên kết vật lý yêu cầu bằng chứng LLDP hoặc khai báo của người vận hành. Các cổng chưa xác định và bộ đếm bộ chuyển mạch bị thiếu vẫn được coi là không rõ, không bao giờ được điền bằng tốc độ NIC của máy chủ.",
 	"workspace.snmpNotice": "Chỉ quan sát RX/TX qua SNMP IF-MIB tại cổng này; không bao giờ cộng gộp với các điểm cuối từ xa hoặc luồng skb của máy chủ.",
 	"workspace.routeNotice": "Bằng chứng định tuyến đến đích/cổng mạng được báo cáo, không phải cáp vật lý hay bằng chứng đo thực tế về gói tin đi qua.",
 	"workspace.portUnknown": "Không rõ các bộ đếm cổng bộ chuyển mạch; số liệu NIC của máy chủ không được dùng để thay thế.",

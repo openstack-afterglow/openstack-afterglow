@@ -194,7 +194,7 @@
 	"workspace.measurement": "测量证据与状态",
 	"workspace.skb": "Linux skb报头计数器",
 	"workspace.flowNotice": "Linux skb实测数据包和字节数可能因卸载而不同于线缆数据包。优先使用发送方观测，绝不与接收方相加。",
-	"workspace.physicalNotice": "物理链路必须有LLDP证据。未解析端口或缺失的交换机计数器保持未知，绝不以主机NIC速率填补。",
+	"workspace.physicalNotice": "物理链路必须有LLDP证据或运维声明。未解析端口或缺失的交换机计数器保持未知，绝不以主机NIC速率填补。",
 	"workspace.snmpNotice": "SNMP IF-MIB仅测量此端口的RX/TX，绝不与远端或主机skb流量相加。",
 	"workspace.routeNotice": "这是报告的目标和网关路由证据，并非物理电缆或实测数据包经过路径。",
 	"workspace.portUnknown": "交换机端口计数器未知，不使用主机NIC数量代替。",

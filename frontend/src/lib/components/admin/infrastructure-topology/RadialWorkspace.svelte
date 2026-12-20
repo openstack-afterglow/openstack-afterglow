@@ -7,9 +7,10 @@
 	import ToggleGroup from '$lib/components/ui/ToggleGroup.svelte';
 	import { t } from '$lib/i18n/ns/infra-topology';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { curve, curveAt, edgeRate, edgeWindow, magnitude, visibleGraph, SCALE, LAYERS, type EvidenceLayer, type FlowMetric, type RadialGraph } from './radialGraph';
+	import { curve, curveAt, edgeRate, edgeWindow, magnitude, visibleGraph, SCALE, LAYERS, type CableEnd, type EvidenceLayer, type FlowMetric, type RadialEdge, type RadialGraph } from './radialGraph';
 	import { edgeLabel, rateLabel, stateLabel, windowLabel } from './presentation';
 	import { speedLabel } from '$lib/components/physical/ports';
+	import { t as tp } from '$lib/i18n/ns/physical-ports';
 	let { graph, selection, onselect }: { graph: RadialGraph; selection: TopologySelection | null; onselect: (next: TopologySelection) => void } = $props();
 	let metric = $state<FlowMetric>('pps');
 	let layers = $state<Record<EvidenceLayer, boolean>>({ flow: true, physical: true, route: false, probe: false, trace: false });
@@ -20,6 +21,24 @@
 	const visibleNodes = $derived(rendered.nodes);
 	const visibleEdges = $derived(rendered.edges);
 	const positions = $derived(new Map(graph.nodes.map(node => [node.id, viewport.toScreen(node.x, node.y)])));
+	// A cable-end tag is the port name, plus the link speed only when it was reported.
+	const tagText = (end: CableEnd) => { const speed = speedLabel(end.speedMbps); return speed ? `${end.label} | ${speed}` : end.label; };
+	// Tags appear once zoomed in, or for the selection at any zoom. An observed cable is two directed
+	// edges and is tagged once (RX); a tag that would cover another is left out, since the same port
+	// names stay readable in the evidence list and the inspector. The selection is placed first.
+	const portTags = $derived.by(() => {
+		const chosen = (edge: RadialEdge) => selection?.kind === 'edge' && selection.id === edge.id;
+		const tags: { key: string; edge: RadialEdge; side: 'source' | 'target'; text: string; x: number; y: number; width: number }[] = [];
+		const edges = visibleEdges.filter(edge => edge.ends && (chosen(edge) || (viewport.k >= 0.75 && edge.portDirection !== 'tx'))).toSorted((a, b) => Number(chosen(b)) - Number(chosen(a)));
+		for (const edge of edges) for (const side of ['source', 'target'] as const) {
+			const text = tagText(edge.ends![side]), width = text.length * 6.6 + 16;
+			const point = curveAt(positions.get(edge.source)!, positions.get(edge.target)!, edge.lane, side === 'source' ? 0.16 : 0.84);
+			if (!chosen(edge) && tags.some(other => Math.abs(other.x - point.x) < (other.width + width) / 2 && Math.abs(other.y - point.y) < 16)) continue;
+			tags.push({ key: `${edge.id}:${side}`, edge, side, text, x: point.x, y: point.y, width });
+		}
+		return tags;
+	});
+	const hasDeclared = $derived(graph.edges.some(edge => edge.evidence === 'operator_declared'));
 	const windows = $derived(visibleEdges.flatMap(edge => { const value = edgeWindow(edge); return value === null ? [] : [value]; }));
 	const selectedEdge = $derived(selection?.kind === 'edge' ? graph.edges.find(edge => edge.id === selection?.id) : undefined);
 	// Labels never overlap nodes or other labels at overview zoom. Full names remain in the native navigator.
@@ -110,6 +129,15 @@
 		{#each SCALE[metric].ticks as value}<span><svg width="30" height="12" aria-hidden="true"><path d="M 1 6 H 29" stroke="var(--color-accent)" stroke-width={magnitude(value, 'fresh', metric).width} opacity={magnitude(value, 'fresh', metric).opacity} /></svg>{rateLabel(value, metric)}</span>{/each}
 	</div>
 	<p class="text-xs text-ink-2">{t('workspace.states')}</p>
+	{#if layers.physical}
+		<div class="evidence" role="group" aria-label={tp('topology.evidence')}>
+			<span class="font-semibold">{tp('topology.evidence')}</span>
+			<span><i class="wire" aria-hidden="true"></i>{tp('cable.verified')}</span>
+			<span><i class="wire declared" aria-hidden="true"></i>{tp('cable.declared')}</span>
+			{#if hasDeclared}<span><i class="wire conflict" aria-hidden="true"></i>{tp('cable.conflict')}</span>{/if}
+			<span>{tp('topology.noGuess')}</span>
+		</div>
+	{/if}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="canvas" role="region" tabindex="0" aria-label={t('workspace.diagram')} use:gestures bind:clientWidth={width} bind:clientHeight={height}>
 		<svg width="100%" height="100%" aria-hidden="true">
@@ -122,15 +150,12 @@
 			{#each visibleEdges as edge (edge.id)}
 				{@const shape = curve(positions.get(edge.source)!, positions.get(edge.target)!, edge.lane)}
 				{@const scaled = magnitude(edgeRate(edge, metric), edge.state, metric)}
-				<path d={shape.d} data-edge-id={edge.id} data-edge-kind={edge.layer} data-edge-state={edge.state} data-rate={scaled.rate ?? 'unknown'} class="connection" class:physical={edge.layer === 'physical'} class:probe={edge.layer === 'probe'} class:diagnostic={edge.layer === 'trace' || edge.layer === 'route'} class:unknown={scaled.unknown && (edge.layer === 'flow' || edge.layer === 'physical')} class:error={edge.state === 'error' || edge.state === 'down'} class:selected={selection?.kind === 'edge' && selection.id === edge.id} class:membership={edge.membership} class:zero={scaled.zero}
-					stroke-width={edge.flow || edge.port ? scaled.width : 1.5} opacity={edge.flow || edge.port ? scaled.opacity : 0.7} marker-end={edge.membership || edge.link && !edge.port ? undefined : `url(#${componentId}-arrow)`} />
+				<path d={shape.d} data-edge-id={edge.id} data-edge-kind={edge.layer} data-edge-state={edge.state} data-edge-evidence={edge.evidence} data-rate={scaled.rate ?? 'unknown'} class="connection" class:physical={edge.layer === 'physical'} class:probe={edge.layer === 'probe'} class:diagnostic={edge.layer === 'trace' || edge.layer === 'route'} class:unknown={scaled.unknown && edge.evidence !== 'operator_declared' && (edge.layer === 'flow' || edge.layer === 'physical')} class:declared={edge.evidence === 'operator_declared'} class:conflict={edge.conflict === true} class:error={edge.state === 'error' || edge.state === 'down'} class:selected={selection?.kind === 'edge' && selection.id === edge.id} class:membership={edge.membership} class:zero={scaled.zero}
+					stroke-width={edge.flow || edge.port ? scaled.width : edge.evidence === 'operator_declared' ? 2 : 1.5} opacity={edge.flow || edge.port ? scaled.opacity : edge.evidence === 'operator_declared' ? 0.9 : 0.7} marker-end={edge.membership || edge.evidence && !edge.port ? undefined : `url(#${componentId}-arrow)`} />
 			{/each}
-			<!-- Port tags at both cable ends (LLDP links only) once zoomed in or selected; text, not colour, carries the port. -->
-			{#each visibleEdges.filter(edge => edge.link && !edge.membership && (viewport.k >= 0.75 || (selection?.kind === 'edge' && selection.id === edge.id))) as edge (edge.id)}
-				{#each [{ at: 0.16, label: edge.link!.source.port }, { at: 0.84, label: `${edge.link!.target.port}${speedLabel(edge.port?.speed_mbps) ? ` | ${speedLabel(edge.port?.speed_mbps)}` : ''}` }] as tag, index (index)}
-					{@const point = curveAt(positions.get(edge.source)!, positions.get(edge.target)!, edge.lane, tag.at)}
-					<g class="port-tag" data-port-tag={edge.id} transform={`translate(${point.x}, ${point.y})`}><rect x={-(tag.label.length * 3.3 + 8)} y="-8" width={tag.label.length * 6.6 + 16} height="16" rx="8" /><text text-anchor="middle" y="3.5">{tag.label}</text></g>
-				{/each}
+			<!-- Port tags at both cable ends (LLDP links and operator-declared cables only); text, not colour, carries the port. -->
+			{#each portTags as tag (tag.key)}
+				<g class="port-tag" class:declared={tag.edge.evidence === 'operator_declared'} class:conflict={tag.edge.conflict === true} data-port-tag={tag.edge.id} data-port-tag-end={tag.side} transform={`translate(${tag.x}, ${tag.y})`}><rect x={-tag.width / 2} y="-8" width={tag.width} height="16" rx="8" /><text text-anchor="middle" y="3.5">{tag.text}</text></g>
 			{/each}
 		</svg>
 		<!-- SVG hit targets are pointer-only; the native evidence list below is the keyboard equivalent. -->
@@ -141,7 +166,12 @@
 			{@const point = positions.get(node.id)!}
 			<div class="node" data-node-id={node.id} data-node-kind={node.kind} style:transform={`translate(${point.x}px, ${point.y}px)`} style:--node-scale={Math.min(1, viewport.k)}>
 				<Button variant={selection?.kind === 'node' && selection.id === node.id ? 'primary' : 'secondary'} ariaPressed={selection?.kind === 'node' && selection.id === node.id} ariaLabel={node.label} onclick={() => onselect({ kind: 'node', id: node.id })} class="node-button">
-					<span aria-hidden="true">{node.kind === 'host' ? '▣' : node.kind === 'switch' ? '▤' : node.kind === 'port' ? '○' : node.kind === 'gap' ? '*' : '◇'}</span>
+					{#if node.kind === 'port'}
+						<!-- A switch port is a physical socket: drawn as an RJ45 jack, not an abstract dot. -->
+						<svg class="jack-glyph" viewBox="0 0 28 24" aria-hidden="true"><rect x="1.5" y="2" width="25" height="20" rx="2" class="jack-body" /><path d="M 6 7 H 22 V 15 H 18 V 18 H 10 V 15 H 6 Z" class="jack-socket" /></svg>
+					{:else}
+						<span aria-hidden="true">{node.kind === 'host' ? '▣' : node.kind === 'switch' ? '▤' : node.kind === 'gap' ? '*' : '◇'}</span>
+					{/if}
 				</Button>
 				{#if labeled.has(node.id)}<span class="node-name" title={node.label}>{node.label}</span><span class="node-state">{t(`workspace.kind.${node.kind}`)} · {node.kind === 'peer' ? t(node.state === 'up' ? 'probe.up' : node.state === 'down' ? 'probe.down' : 'probe.unknown') : stateLabel(node.state)}</span>{/if}
 			</div>
@@ -173,9 +203,22 @@
 	.unknown, .membership { stroke: var(--color-line-2); stroke-dasharray: 4 4; }
 	.error { stroke: var(--color-state-danger); stroke-dasharray: 4 4; }
 	.zero { stroke-dasharray: 1 4; }
+	/* Cable evidence: LLDP keeps the solid physical tone; a declaration is dashed in its own tone. */
+	.declared { stroke: var(--color-chart-1); stroke-dasharray: 7 4; }
+	.conflict { stroke: var(--color-state-warning); stroke-dasharray: 7 4; }
 	.selected { stroke: var(--color-action-warm); }
 	.port-tag rect { fill: var(--color-surface-raised); stroke: var(--color-chart-2); stroke-width: 1; }
 	.port-tag text { fill: var(--color-ink-1); font: 10px var(--font-mono); }
+	.port-tag.declared rect { stroke: var(--color-chart-1); stroke-dasharray: 3 2; }
+	.port-tag.conflict rect { stroke: var(--color-state-warning); }
+	.jack-glyph { width: 1.375rem; height: 1.125rem; }
+	.jack-body { fill: none; stroke: currentColor; stroke-width: 1.5; }
+	.jack-socket { fill: currentColor; opacity: 0.55; }
+	.evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 1rem; font-size: 11px; color: var(--color-ink-2); }
+	.evidence span { display: inline-flex; align-items: center; gap: 0.3rem; }
+	.wire { display: inline-block; width: 1.5rem; border-top: 2px solid var(--color-chart-2); }
+	.wire.declared { border-top: 2px dashed var(--color-chart-1); }
+	.wire.conflict { border-top: 2px dashed var(--color-state-warning); }
 	.node { position: absolute; left: 0; top: 0; width: 0; height: 0; display: flex; align-items: center; flex-direction: column; }
 	.node :global(.node-button) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; flex-shrink: 0; transform: translateY(-50%) scale(var(--node-scale)); padding: 0; border-radius: var(--radius-md); }
 	.node-name, .node-state { position: absolute; top: 25px; width: 130px; text-align: center; font: 11px var(--font-mono); color: var(--color-ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

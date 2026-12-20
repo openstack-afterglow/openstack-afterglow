@@ -26,6 +26,8 @@ vi.mock('svelte/reactivity', async importOriginal => ({
 
 const { read, submit } = vi.hoisted(() => ({ read: vi.fn(), submit: vi.fn() }));
 vi.mock('$lib/api/infrastructureTopology', () => ({ getInfrastructureTopology: read, submitInfrastructureTrace: submit }));
+// The map also reads the cable overview; these suites cover observation only, so it stays empty.
+vi.mock('$lib/api/physicalPaths', () => ({ listPhysicalCables: vi.fn(() => Promise.resolve({ generated_at: 1_800_000_000, fabric_state: 'available', observer_enabled: true, errors: [], cables: [], switches: [] })) }));
 function verifyAuthority() {
 	// Model root /auth/me acceptance separately from raw token/owner changes.
 	expect(acceptAuthVerification(getAuthVerificationEpoch(), {})).toBe(true);

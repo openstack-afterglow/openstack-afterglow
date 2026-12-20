@@ -1,4 +1,5 @@
 import type { FabricLink, InfrastructureTopologySnapshot, ObservedRoute, SwitchPort, TopologyFlow, TopologyTrace } from '$lib/types/infrastructureTopology';
+import type { CableEvidence, PhysicalCable, PhysicalCableOverview } from '$lib/types/physicalPath';
 import { buildPeerProbeEdges, collapseHops, safeRate, type PeerProbeEdge } from './evidence';
 
 export type FlowMetric = 'pps' | 'Bps';
@@ -12,12 +13,20 @@ export interface RadialNode {
 	id: string; kind: 'host' | 'switch' | 'port' | 'router' | 'gap' | 'destination' | 'peer' | 'route';
 	label: string; x: number; y: number; state: string; layer?: EvidenceLayer;
 	hostId?: string; deviceId?: string; portId?: string; traceIds?: string[];
+	/** A switch known only from operator-declared cables (never polled, no LLDP). */
+	declared?: boolean;
 }
+/** The port at one drawn end of a cable; the speed is shown only when it was reported. */
+export interface CableEnd { label: string; speedMbps?: number | null }
 export interface RadialEdge {
 	id: string; source: string; target: string; layer: EvidenceLayer; state: string;
 	hostId?: string; flow?: TopologyFlow; observations?: TopologyFlow[]; receiverOnly?: boolean;
 	link?: FabricLink; port?: SwitchPort; portDirection?: 'rx' | 'tx'; probe?: PeerProbeEdge;
 	trace?: TopologyTrace; route?: ObservedRoute; membership?: boolean; lane: number;
+	/** Why this cable is drawn: LLDP observation or an operator declaration. Never a guess. */
+	evidence?: CableEvidence; cable?: PhysicalCable; conflict?: boolean;
+	/** Port names at the drawn source/target ends (they follow the edge, not the LLDP record). */
+	ends?: { source: CableEnd; target: CableEnd };
 }
 export interface RadialGraph {
 	nodes: RadialNode[]; edges: RadialEdge[];
@@ -74,16 +83,27 @@ export function selectFlowObservations(flows: TopologyFlow[]) {
 }
 
 /** Layout reads identities only, never rate/status. Controllers are anchors, not transit nodes. */
-export function buildRadialGraph(snapshot: InfrastructureTopologySnapshot, verified: boolean): RadialGraph {
+export function buildRadialGraph(snapshot: InfrastructureTopologySnapshot, verified: boolean, overview: PhysicalCableOverview | null = null): RadialGraph {
 	const nodes = new Map<string, RadialNode>(), edges: RadialEdge[] = [];
 	const hosts = snapshot.hosts.toSorted((a, b) => naturalId(a.id, b.id));
-	const devices = snapshot.fabric.devices.toSorted((a, b) => naturalId(a.id, b.id));
+	const hostIds = new Set(hosts.map(host => host.id));
+	// Operator-declared cables are evidence too. A switch that only a declaration names becomes a
+	// node of its own, marked declared; nothing else about it is assumed.
+	const declaredCables = (overview?.cables ?? []).filter(cable => cable.evidence === 'operator_declared' && hostIds.has(cable.host_id)).toSorted((a, b) => naturalId(a.id, b.id));
+	const lldpCables = new Map((overview?.cables ?? []).filter(cable => cable.evidence === 'lldp').map(cable => [cable.id, cable]));
+	const polled = new Set(snapshot.fabric.devices.map(device => device.id));
+	const declaredDevices = new Map<string, { id: string; name: string; state: string }>();
+	for (const cable of declaredCables) if (!polled.has(cable.switch_id) && !declaredDevices.has(cable.switch_id))
+		declaredDevices.set(cable.switch_id, { id: cable.switch_id, name: overview?.switches.find(row => row.id === cable.switch_id)?.name ?? cable.switch_id, state: 'declared' });
+	const devices: { id: string; name: string; state: string }[] = [...snapshot.fabric.devices, ...declaredDevices.values()].toSorted((a, b) => naturalId(a.id, b.id));
 	const ports = new Map(snapshot.fabric.ports.map(port => [port.id, port]));
 	const state = (value: string) => verified ? value : 'stale';
 	const polar = (radius: number, angle: number) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
 	const add = (node: RadialNode) => { if (!nodes.has(node.id)) nodes.set(node.id, node); return nodes.get(node.id)!; };
 	for (const host of hosts) add({ id: hostNode(host.id), kind: 'host', label: host.name, x: 0, y: 0, state: state(host.observation_state), hostId: host.id });
-	for (const device of devices) add({ id: switchNode(device.id), kind: 'switch', label: device.name, x: 0, y: 0, state: state(device.state), deviceId: device.id, layer: 'physical' });
+	for (const device of devices) add({ id: switchNode(device.id), kind: 'switch', label: device.name, x: 0, y: 0, state: declaredDevices.has(device.id) ? 'declared' : state(device.state), deviceId: device.id, layer: 'physical', declared: declaredDevices.has(device.id) || undefined });
+	const nicSpeed = (hostId: string, name: string) => snapshot.hosts.find(host => host.id === hostId)?.observation?.interfaces.find(nic => nic.name === name)?.speed_mbps ?? null;
+	const cableEnd = (value: FabricLink['source'], port?: SwitchPort): CableEnd => ({ label: value.port, speedMbps: value.kind === 'host' ? nicSpeed(value.id, value.port) : port?.speed_mbps ?? null });
 	// Port identity comes from a resolved IF-MIB row, or an explicit unresolved LLDP endpoint.
 	const portNodes = new Map<string, { node: RadialNode; deviceId: string }>();
 	const endpoint = (value: FabricLink['source'], portId: string | null) => {
@@ -107,12 +127,27 @@ export function buildRadialGraph(snapshot: InfrastructureTopologySnapshot, verif
 		if (!source || !target || source === target) continue;
 		const resolved = (link.source.kind !== 'switch' || sourcePort !== undefined) && (link.target.kind !== 'switch' || targetPort !== undefined);
 		const observed = resolved ? (sourcePort?.state === 'fresh' ? sourcePort : targetPort?.state === 'fresh' ? targetPort : sourcePort ?? targetPort) : undefined;
-		if (!observed) edges.push({ id: `physical:${link.id}`, source, target, layer: 'physical', state: state(link.state), link, lane: 0 });
+		const cable = lldpCables.get(link.id), conflict = cable?.conflict || undefined;
+		const sourceEnd = cableEnd(link.source, sourcePort), targetEnd = cableEnd(link.target, targetPort);
+		if (!observed) edges.push({ id: `physical:${link.id}`, source, target, layer: 'physical', state: state(link.state), link, lane: 0, evidence: 'lldp', cable, conflict, ends: { source: sourceEnd, target: targetEnd } });
 		else for (const direction of ['rx', 'tx'] as const) {
 			const local = observed === sourcePort ? source : target, remote = local === source ? target : source;
-			edges.push({ id: `physical:${link.id}:${direction}`, source: direction === 'rx' ? remote : local, target: direction === 'rx' ? local : remote,
-				layer: 'physical', state: state(link.state === 'fresh' ? observed.state : link.state), link, port: observed, portDirection: direction, lane: 1 });
+			const from = direction === 'rx' ? remote : local;
+			edges.push({ id: `physical:${link.id}:${direction}`, source: from, target: direction === 'rx' ? local : remote,
+				layer: 'physical', state: state(link.state === 'fresh' ? observed.state : link.state), link, port: observed, portDirection: direction, lane: 1,
+				// The TX edge is drawn from the switch port: its port names follow the drawn ends.
+				evidence: 'lldp', cable, conflict, ends: from === source ? { source: sourceEnd, target: targetEnd } : { source: targetEnd, target: sourceEnd } });
 		}
+	}
+	for (const cable of declaredCables) {
+		const switchEnd = { kind: 'switch' as const, id: cable.switch_id, port: cable.switch_port };
+		const port = physicalPort(switchEnd, cable.switch_port_id);
+		const target = endpoint(switchEnd, port?.id ?? null);
+		if (!target) continue;
+		// Drawn from the declaration alone: no rate, no direction, and its state is not an observation.
+		edges.push({ id: `physical:${cable.id}`, source: hostNode(cable.host_id), target, layer: 'physical', state: cable.conflict ? 'conflict' : 'declared', lane: 0,
+			evidence: 'operator_declared', cable, conflict: cable.conflict || undefined,
+			ends: { source: { label: cable.host_interface, speedMbps: nicSpeed(cable.host_id, cable.host_interface) }, target: { label: cable.switch_port, speedMbps: port?.speed_mbps ?? null } } });
 	}
 	const portGroups = new Map<string, { node: RadialNode; deviceId: string }[]>();
 	for (const item of portNodes.values()) {

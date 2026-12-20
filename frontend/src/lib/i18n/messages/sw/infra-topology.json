@@ -194,7 +194,7 @@
 	"workspace.measurement": "Ushahidi/hali ya kipimo",
 	"workspace.skb": "Kihesabu vichwa vya Linux skb",
 	"workspace.flowNotice": "Pakiti/baiti za Linux skb zilizopimwa zinaweza kutofautiana na pakiti kwenye kiungo halisi kutokana na kuhamishia uchakataji kwenye vifaa. Uchunguzi wa mtumaji hupewa kipaumbele; uchunguzi wa mtumaji na mpokeaji haujumlishwi kamwe.",
-	"workspace.physicalNotice": "Viungo halisi vinahitaji ushahidi wa LLDP. Hali ya porti ambazo hazijatambuliwa na thamani za vihesabu vya swichi vinavyokosekana hubaki hazijulikani; viwango vya uhamishaji vya NIC ya Host havitumiki kamwe kujaza taarifa hizo.",
+	"workspace.physicalNotice": "Viungo halisi vinahitaji ushahidi wa LLDP au tangazo la mwendeshaji. Hali ya porti ambazo hazijatambuliwa na thamani za vihesabu vya swichi vinavyokosekana hubaki hazijulikani; viwango vya uhamishaji vya NIC ya Host havitumiki kamwe kujaza taarifa hizo.",
 	"workspace.snmpNotice": "SNMP IF-MIB RX/TX kwenye porti hii pekee; haijumlishwi kamwe na sehemu za mwisho za mbali au mitiririko ya skb ya Host.",
 	"workspace.routeNotice": "Ushahidi ulioripotiwa wa njia ya lengwa/lango, si kebo halisi wala upitaji wa pakiti uliopimwa.",
 	"workspace.portUnknown": "Thamani za vihesabu vya porti za swichi hazijulikani; kiasi cha NIC ya Host si mbadala wake.",
