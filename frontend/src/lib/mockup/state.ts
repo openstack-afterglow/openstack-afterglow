@@ -11,7 +11,6 @@ import type { AnnouncementAdmin } from '$lib/types/announcements';
 import type { Flavor, FlavorOption } from '$lib/types/flavor';
 import type { PortInfo } from '$lib/types/networks';
 import type { Group } from '$lib/types/adminGroup';
-import type { ZunContainer } from '$lib/types/zunContainer';
 import type { SwiftContainer } from '$lib/types/objectStorage';
 import type { Instance } from '$lib/types/compute';
 import type { AdminVolume, AdminVolumeDetail, Volume, VolumeDeleteDiagnostic } from '$lib/types/volume';
@@ -23,7 +22,6 @@ import type { Project } from '$lib/stores/auth';
 import type { AdminInstance, TsPoint } from '$lib/types/adminInstance';
 import type { EndpointGroup, NetworkAgent, Service, StoragePool } from '$lib/types/adminServices';
 import type { SwiftContainer as OwnedSwiftContainer, User } from '$lib/types/common';
-import type { ZunContainerDetail } from '$lib/types/zunContainer';
 import type { MonitoringSummary } from '$lib/components/admin/monitoring/MonitoringSummaryTab.svelte';
 import type { McpClientObservation } from '$lib/components/account/McpAccessSection.svelte';
 import type { ComputePool } from '$lib/api/computePools';
@@ -82,7 +80,6 @@ interface MockupState {
 	adminObjectContainers: OwnedSwiftContainer[];
 	keypairs: Keypair[];
 	securityGroups: SecurityGroup[];
-	containers: ZunContainer[];
 	adminApplicationCredentials: ApplicationCredential[];
 	fileShares: FileStorage[];
 	volumeSnapshots: VolumeSnapshot[];
@@ -135,19 +132,6 @@ interface MockupState {
 			imports: Record<string, unknown>[];
 			consumes: Record<string, unknown>[];
 		};
-		containers: {
-			uuid: string;
-			name: string;
-			status: string;
-			image: string | null;
-			cpu: number | null;
-			memory: string | null;
-			host: string | null;
-			created_at: string | null;
-			project_id: string | null;
-		}[];
-		containerDetails: Record<string, ZunContainerDetail>;
-		containerLogs: Record<string, string>;
 		keyManagerQuotas: { project_id: string; project_quotas: { secrets: number; orders: number; containers: number } }[];
 		monitoringSummary: MonitoringSummary;
 		services: {
@@ -156,7 +140,6 @@ interface MockupState {
 			block_storage: Service[];
 			shared_file_system: Service[];
 			orchestration: Service[];
-			container: Service[];
 			container_infra: Service[];
 			endpoints: EndpointGroup[];
 			storage_pools: StoragePool[];
@@ -360,7 +343,6 @@ function seedState(): MockupState {
 		adminObjectContainers: [],
 		keypairs: [{ name: 'demo-keypair', fingerprint: 'd4:1f:3a:9c:52:7e:08:b1:6d:2a:94:c3:5f:e0:17:8b', type: 'ssh' }],
 		securityGroups: [{ id: 'mock-sg-default', name: 'default', description: 'Mock default SG', rules: [{ id: 'mock-rule-ssh', direction: 'ingress', protocol: 'tcp', port_range_min: 22, port_range_max: 22, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' }, { id: 'mock-rule-v6', direction: 'egress', protocol: null, port_range_min: null, port_range_max: null, remote_ip_prefix: '::/0', remote_group_id: null, ethertype: 'IPv6' }] }],
-		containers: [],
 		adminApplicationCredentials: [{ id: 'mock-app-cred-1', domain_id: 'mock-domain', user_id: 'mock-admin-1', name: 'ci-deploy', description: 'Sample CI deployment credential', project_id: 'mock-admin-project', expires_at: '2027-01-31T00:00:00.000Z', unrestricted: false, roles: [{ id: 'mock-role-member', name: 'member' }] }],
 		fileShares: [{ id: 'mock-share-1', name: 'demo-dataset', status: 'available', size: 200, share_proto: 'CEPHFS', export_locations: ['192.0.2.10:6789:/volumes/demo-dataset'], metadata: {}, project_id: PROJECT_ID, created_at: NOW, is_public: false, library_name: null, library_version: null, built_at: null, progress: '100%', user_id: 'mock-user-1', user_name: 'demo-user', access_rules_status: 'active', host: 'sample-manila-host', availability_zone: 'nova', share_type_name: 'cephfs', share_network_id: null, export_location_details: [{ path: '192.0.2.10:6789:/volumes/demo-dataset', preferred: true, share_instance_id: null }] }],
 		volumeSnapshots: [{ id: 'mock-volume-snapshot-1', name: 'root-disk-before-upgrade', status: 'available', volume_id: 'mock-volume-1', size: 80, description: '', created_at: '2026-07-08T20:00:00Z', project_id: PROJECT_ID }],
@@ -438,7 +420,7 @@ function seedState(): MockupState {
 			disabled_sections: [],
 		},
 		admin: {
-			overview: { collected_at: NOW, unavailable_sections: [], disabled_sections: [], hypervisor_count: 7, running_vms: 46, gpu_instances: 8, instance_stats: { total: 58, active: 46, shutoff: 9, error: 3, other: 0 }, vcpus: { total: 768, allowed: 620, used: 312 }, ram_gb: { total: 2048, used: 890 }, disk_gb: { total: 78000, used: 31200, volumes: 30000, images: 1200 }, containers_count: 12, file_storage_count: 9, database_instances_count: 5, object_storage_containers_count: 18, object_storage_unreadable_accounts: 0 },
+			overview: { collected_at: NOW, unavailable_sections: [], disabled_sections: [], hypervisor_count: 7, running_vms: 46, gpu_instances: 8, instance_stats: { total: 58, active: 46, shutoff: 9, error: 3, other: 0 }, vcpus: { total: 768, allowed: 620, used: 312 }, ram_gb: { total: 2048, used: 890 }, disk_gb: { total: 78000, used: 31200, volumes: 30000, images: 1200 }, file_storage_count: 9, database_instances_count: 5, object_storage_containers_count: 18, object_storage_unreadable_accounts: 0 },
 			domains: [
 				{ domain_id: 'mock-domain', domain_name: 'Demo', owner_status: 'known', project_ids: [PROJECT_ID, 'mock-project-2', 'mock-project-3', 'mock-project-4'], project_count: 4, instances: 49, vcpus: 228, ram_mb: 593920, gpu_instances: 8, volumes: 20, volume_gb: 8950, attached_volumes: 14, attached_gb: 7200, available_volumes: 6, available_gb: 1750 },
 			],
@@ -547,18 +529,6 @@ function seedState(): MockupState {
 				],
 				consumes: [{ id: 701, profile_name: 'sample-ml-stack', server_id: null, port_id: null, server_name: 'sample-consume-deleted', share_id: 'mock-share-consume', status: 'deleted', error_message: null, created_at: '2026-07-02T10:00:00Z', completed_at: '2026-07-02T11:00:00Z', vm_status: null, vm_ip: null }],
 			},
-			containers: [
-				{ uuid: 'mock-container-1', name: 'sample-api', status: 'Running', image: 'ghcr.io/example/sample-api:1.4', cpu: 2, memory: '2048', host: 'sample-hypervisor-a', created_at: '2026-07-05T08:00:00Z', project_id: PROJECT_ID },
-				{ uuid: 'mock-container-2', name: 'sample-worker', status: 'Stopped', image: 'ghcr.io/example/sample-worker:1.4', cpu: 1, memory: '1024', host: 'sample-hypervisor-b', created_at: '2026-07-06T09:00:00Z', project_id: 'mock-project-3' },
-			],
-			containerDetails: {
-				'mock-container-1': { uuid: 'mock-container-1', name: 'sample-api', status: 'Running', status_reason: null, image: 'ghcr.io/example/sample-api:1.4', command: 'python -m sample_api', cpu: 2, memory: '2048', created_at: '2026-07-05T08:00:00Z', addresses: { 'sample-private': [{ addr: '192.0.2.91' }] } },
-				'mock-container-2': { uuid: 'mock-container-2', name: 'sample-worker', status: 'Stopped', status_reason: 'Tutorial fixture', image: 'ghcr.io/example/sample-worker:1.4', command: 'python worker.py', cpu: 1, memory: '1024', created_at: '2026-07-06T09:00:00Z', addresses: { 'sample-private': [{ addr: '192.0.2.92' }] } },
-			},
-			containerLogs: {
-				'mock-container-1': '2026-07-09T00:00:00Z INFO sample-api ready\n2026-07-09T00:01:00Z INFO health check ok',
-				'mock-container-2': '2026-07-08T22:00:00Z INFO sample-worker stopped cleanly',
-			},
 			keyManagerQuotas: [
 				{ project_id: PROJECT_ID, project_quotas: { secrets: 100, orders: 20, containers: 20 } },
 				{ project_id: 'mock-project-2', project_quotas: { secrets: -1, orders: 50, containers: 25 } },
@@ -567,7 +537,7 @@ function seedState(): MockupState {
 				compute: { hypervisors_total: 7, hypervisors_up: 7, vcpus_used: 312, vcpus_total: 768, memory_used_mb: 911360, memory_total_mb: 2097152, running_vms: 46, gpu_instances: 8, instance_stats: { total: 58, active: 46, shutoff: 9, error: 3, other: 0 } },
 				storage: { volume_count: 32, volume_by_status: { available: 12, 'in-use': 19, error: 1 }, total_gb: 7200, file_storage_count: 9, volume_snapshot_count: 14, volume_backup_count: 8, share_snapshot_count: 5, image_count: 22 },
 				network: { network_count: 18, router_count: 7, router_active: 7, floatingip_count: 12, floatingip_active: 10, port_count: 96, subnet_count: 24, security_group_count: 31, load_balancer_count: 4, load_balancer_active: 4 },
-				containers: { zun_count: 2, k3s_count: 3, k3s_active: 1 },
+				containers: { k3s_count: 3, k3s_active: 1 },
 				data_services: { database_instance_count: 5 },
 				identity: { user_count: 128, project_count: 24 },
 			},
@@ -577,7 +547,6 @@ function seedState(): MockupState {
 				block_storage: [{ id: 'mock-cinder-service', binary: 'cinder-volume', host: 'sample-storage-a@ceph', status: 'enabled', state: 'up', zone: 'nova', updated_at: NOW, disabled_reason: null }],
 				shared_file_system: [{ id: 'mock-manila-service', binary: 'manila-share', host: 'sample-storage-a', status: 'enabled', state: 'up', zone: 'nova', updated_at: NOW, disabled_reason: null }],
 				orchestration: [{ id: 'mock-heat-service', binary: 'heat-engine', host: 'sample-controller-a', status: 'enabled', state: 'up', zone: 'internal', updated_at: NOW, disabled_reason: null }],
-				container: [{ id: 'mock-zun-service', binary: 'zun-compute', host: 'sample-hypervisor-a', status: 'enabled', state: 'up', zone: 'nova', updated_at: NOW, disabled_reason: null }],
 				container_infra: [{ id: 'mock-magnum-service', binary: 'magnum-conductor', host: 'sample-controller-a', status: 'enabled', state: 'up', zone: 'internal', updated_at: NOW, disabled_reason: null }],
 				endpoints: [{ service_id: 'mock-nova-endpoint', name: 'nova', service: 'compute', region: 'RegionOne', endpoints: { public: 'https://api.example.test/compute', internal: 'http://nova-api.openstack.svc', admin: 'http://nova-api.openstack.svc' } }],
 				storage_pools: [{ name: 'sample-storage-a@ceph#rbd', volume_backend_name: 'ceph', driver_version: '3.0.0', storage_protocol: 'ceph', vendor_name: 'Open Source', total_capacity_gb: 16000, free_capacity_gb: 8800, allocated_capacity_gb: 7200 }],

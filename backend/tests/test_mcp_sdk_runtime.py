@@ -293,7 +293,6 @@ async def test_tools_metadata_marks_deletions_and_lifecycle_changes_destructive(
         "get_settings",
         lambda: SimpleNamespace(
             service_trove_enabled=True,
-            service_zun_enabled=True,
             service_manila_enabled=True,
             service_k3s_enabled=True,
             service_swift_enabled=True,
@@ -304,7 +303,6 @@ async def test_tools_metadata_marks_deletions_and_lifecycle_changes_destructive(
     tools = (await transport._list_tools(None)).tools
     metadata = {tool.name: tool.annotations for tool in tools}
     assert metadata["afterglow_vm_action"].destructiveHint is True
-    assert metadata["afterglow_container_action"].destructiveHint is True
     assert metadata["afterglow_database_instance_restart"].destructiveHint is True
 
 
@@ -319,8 +317,6 @@ async def test_tools_metadata_marks_deletions_and_lifecycle_changes_destructive(
         ("storage", "_prepare_backup_delete", "request_project_backup_delete", "backup_id", None),
         ("network", "_prepare_network_delete", "request_project_network_delete", "network_id", None),
         ("network", "_prepare_subnet_delete", "request_project_subnet_delete", "subnet_id", None),
-        ("container", "_prepare_container_action", "request_project_container_action", "container_id", "stop"),
-        ("container", "_prepare_container_delete", "request_project_container_delete", "container_id", None),
         ("database", "_prepare_instance_restart", "request_project_database_instance_restart", "instance_id", None),
         ("database", "_prepare_instance_delete", "request_project_database_instance_delete", "instance_id", None),
     ],
@@ -359,8 +355,6 @@ async def test_every_mutation_adapter_fences_after_slow_final_validation(
         return SimpleNamespace(status_code=202)
 
     monkeypatch.setattr(module, prepare_name, validate_owner_and_state)
-    if module_name == "container":
-        monkeypatch.setattr(module, "_endpoint", lambda _conn: "https://synthetic.invalid")
     proxy = SimpleNamespace(
         get_server=lambda server_id: SimpleNamespace(
             id=server_id, name="vm-a", status="ACTIVE", project_id="project-a", metadata={}

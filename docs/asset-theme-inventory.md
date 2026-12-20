@@ -40,7 +40,6 @@
 
 - `frontend/src/lib/components/AdminVolumeDetailPanel.svelte`
 - `frontend/src/lib/components/AutoRefreshControl.svelte`
-- `frontend/src/lib/components/ContainerDetailPanel.svelte`
 - `frontend/src/lib/components/FileStorageDetailPanel.svelte`
 - `frontend/src/lib/components/ImageDetailPanel.svelte`
 - `frontend/src/lib/components/InstanceDetailPanel.svelte`
@@ -196,17 +195,10 @@
 - `frontend/src/lib/components/chat/ThinkingBlock.svelte`
 - `frontend/src/lib/components/chat/ToolCallCard.svelte`
 - `frontend/src/lib/components/chat/ToolCategoryGroup.svelte`
-- `frontend/src/lib/components/cloud-shell/CloudShellDock.svelte`
-- `frontend/src/lib/components/container/ContainerActionsBar.svelte`
-- `frontend/src/lib/components/container/ContainerLogsSection.svelte`
 - `frontend/src/lib/components/dashboard/TopologyCard.svelte`
 - `frontend/src/lib/components/dashboard/containers/clusters/id/ClusterEventsTab.svelte`
 - `frontend/src/lib/components/dashboard/containers/clusters/id/ClusterProgressBar.svelte`
 - `frontend/src/lib/components/dashboard/containers/clusters/id/ClusterResourcesTab.svelte`
-- `frontend/src/lib/components/dashboard/containers/instances/ContainerCreateModal.svelte`
-- `frontend/src/lib/components/dashboard/containers/instances/ContainersTable.svelte`
-- `frontend/src/lib/components/dashboard/containers/instances/id/ContainerDetailHeader.svelte`
-- `frontend/src/lib/components/dashboard/containers/instances/id/ContainerTerminalPanel.svelte`
 - `frontend/src/lib/components/dashboard/drover/DroverClusterGrid.svelte`
 - `frontend/src/lib/components/dashboard/drover/K3sClusterCard.svelte`
 - `frontend/src/lib/components/dashboard/drover/K3sNodegroupCard.svelte`
@@ -400,7 +392,6 @@
 - `frontend/src/routes/admin/+layout.svelte`
 - `frontend/src/routes/admin/+page.svelte`
 - `frontend/src/routes/admin/announcements/+page.svelte`
-- `frontend/src/routes/admin/containers/+page.svelte`
 - `frontend/src/routes/admin/database-instances/+page.svelte`
 - `frontend/src/routes/admin/database-instances/[id]/+page.svelte`
 - `frontend/src/routes/admin/domains/+page.svelte`
@@ -440,8 +431,6 @@
 - `frontend/src/routes/dashboard/compute/keypairs/+page.svelte`
 - `frontend/src/routes/dashboard/containers/clusters/+page.svelte`
 - `frontend/src/routes/dashboard/containers/clusters/[id]/+page.svelte`
-- `frontend/src/routes/dashboard/containers/instances/+page.svelte`
-- `frontend/src/routes/dashboard/containers/instances/[id]/+page.svelte`
 - `frontend/src/routes/dashboard/database/backups/+page.svelte`
 - `frontend/src/routes/dashboard/database/instances/+page.svelte`
 - `frontend/src/routes/dashboard/file-storage/+page.svelte`
@@ -575,8 +564,6 @@
 - `frontend/src/lib/components/chat/ThinkingBlock.svelte`
 - `frontend/src/lib/components/chat/ToolCallCard.svelte`
 - `frontend/src/lib/components/chat/ToolCategoryGroup.svelte`
-- `frontend/src/lib/components/cloud-shell/CloudShellDock.svelte`
-- `frontend/src/lib/components/cloud-shell/CloudShellTrigger.svelte`
 - `frontend/src/lib/components/dashboard/drover/K3sClusterCard.svelte`
 - `frontend/src/lib/components/dashboard/images/ImageCard.svelte`
 - `frontend/src/lib/components/dashboard/images/ImageCatalogToolbar.svelte`

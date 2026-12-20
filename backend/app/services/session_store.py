@@ -334,20 +334,6 @@ def _user_index_key(user_id: str) -> str:
     return f"{_USER_INDEX_PREFIX}{user_id}"
 
 
-async def _revoke_shell_credentials(user_id: str, family_id: str | None = None, *, strict: bool = False) -> bool:
-    """Keep committed login transitions authoritative while receipts retain cleanup."""
-    from app.services.cloud_shell_authority import ShellAuthorityError, revoke_login_credentials
-
-    try:
-        await revoke_login_credentials(user_id, family_id)
-    except ShellAuthorityError:
-        _logger.warning("Cloud Shell credential cleanup pending after committed session transition")
-        if strict:
-            raise
-        return False
-    return True
-
-
 async def store_session(
     jti: str,
     keystone_token: str,
@@ -462,9 +448,6 @@ async def store_session(
             # Route it through the refresh handler's receipt recovery so current
             # native/provider/domain policy is rechecked before returning bytes.
             return False
-        if result[2] != result[3]:
-            family = result[1].decode() if isinstance(result[1], bytes) else result[1]
-            await _revoke_shell_credentials(user_id, family)
         return True
     async with r.pipeline() as pipe:
         pipe.setex(_key(jti), ttl, data)
@@ -511,8 +494,6 @@ async def _delete_family(jti: str, user_id: str = "") -> tuple[bool, dict | None
 async def delete_session(jti: str) -> dict | None:
     """Invalidate the family and return its current native subject for revocation."""
     _, session = await _delete_family(jti)
-    if session is not None and not await _revoke_shell_credentials(session["user_id"], session.get("family_id") or jti):
-        session["cloud_shell_cleanup_pending"] = True
     return session
 
 
@@ -548,7 +529,6 @@ async def revoke_user_sessions(user_id: str, *, revoke_keystone: bool = True, st
                 except Exception:
                     native_failed = True
                     _logger.warning("Native token revocation failed after atomic session removal", exc_info=True)
-    await _revoke_shell_credentials(user_id, strict=strict_keystone)
     if native_failed and strict_keystone:
         raise RuntimeError("Native token revocation failed after atomic session removal")
     return len(deleted)
@@ -561,12 +541,7 @@ async def blacklist_session(jti: str, reason: str = "") -> None:
     이미 삭제된 세션이면 no-op.
     """
     r = await _get_redis()
-    raw = await r.eval(
-        _BLACKLIST_SCRIPT, 2, _key(jti), f"{_FAMILY_ALIAS_PREFIX}{jti}", reason, jti, _PREFIX, _FAMILY_PREFIX
-    )
-    if raw:
-        session = json.loads(raw)
-        await _revoke_shell_credentials(session["user_id"], session.get("family_id") or jti)
+    await r.eval(_BLACKLIST_SCRIPT, 2, _key(jti), f"{_FAMILY_ALIAS_PREFIX}{jti}", reason, jti, _PREFIX, _FAMILY_PREFIX)
 
 
 def session_seen_needs_touch(session: dict, ip: str, fp: str, *, now: int | None = None) -> bool:
@@ -603,8 +578,6 @@ async def delete_session_owned(user_id: str, jti: str, *, revoke_keystone: bool 
                 await asyncio.to_thread(keystone.revoke_token, token)
             except Exception:
                 _logger.warning("Native token revocation failed after atomic family removal", exc_info=True)
-    if removed and session is not None:
-        await _revoke_shell_credentials(user_id, session.get("family_id") or jti)
     return removed
 
 

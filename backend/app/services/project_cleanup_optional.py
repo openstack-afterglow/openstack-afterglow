@@ -14,9 +14,8 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from fastapi import HTTPException
 from openstack.proxy import Proxy
 
-from app.services import barbican, zun
+from app.services import barbican
 from app.services import project_deletion as inventory
-from app.services.service_proxy import join_version_aware_url
 
 # proxy, collection path/key, detail envelope, catalog aliases, offset pagination
 _SPECS = {
@@ -53,7 +52,6 @@ _SPECS = {
     "database_instances": ("database", "/mgmt/instances", "instances", "instance", ("database",), False),
     "database_backups": ("database", "/backups", "backups", "backup", ("database",), False),
     "database_configurations": ("database", "/configurations", "configurations", "configuration", ("database",), False),
-    "containers": ("session", "/v1/containers", "containers", None, ("container",), False),
     "clusters": (
         "container_infrastructure_management",
         "/clusters/detail",
@@ -242,8 +240,6 @@ def _provider(conn: Any, project_id: str, kind: str):
         # Snapshot ownership is exposed at 2.17; snapshot management metadata
         # at 2.73. Never silently drop either guard on an older provider.
         proxy.request = partial(proxy.request, microversion="2.73")
-    if kind == "containers":
-        path = join_version_aware_url(zun._get_zun_endpoint(conn), path)
     if kind == "object_containers" or kind in _PRIVATE:
         _scope(conn, project_id, proxy, account=kind == "object_containers")
     elif not inventory._native_admin(conn):
@@ -287,8 +283,6 @@ def _rows(conn: Any, project_id: str, kind: str, provider):
         params["all_tenants"] = True
     elif kind == "database_backups":
         params.update(all_projects=True, project_id=project_id)
-    elif kind == "containers":
-        params["all_projects"] = True
     elif kind == "stacks":
         params.update(tenant=project_id, show_nested=True, show_hidden=True)
     seen = set()
@@ -367,8 +361,6 @@ def _assert_unmanaged(kind: str, row: dict) -> None:
         raise HTTPException(409, "resource_is_system_managed")
     if kind == "stacks" and row.get("parent"):
         raise HTTPException(409, "resource_is_system_managed")
-    if kind == "containers" and row.get("status") not in ("Stopped", "STOPPED", "Created", "CREATED", "Error", "ERROR"):
-        raise HTTPException(409, "container_must_be_stopped")
 
 
 def _assert_stack_not_cluster_managed(conn: Any, project_id: str, stack_id: str) -> None:
@@ -424,13 +416,10 @@ def delete_resource(conn: Any, project_id: str, kind: str, resource_id: str) -> 
         if kind == "stacks":
             name = membership.get("stack_name")
             path = f"/stacks/{_segment(name)}/{identifier}"
-        elif kind == "containers":
-            path = f"{collection}/{identifier}"
         else:
             base = collection.removesuffix("/detail")
             path = f"{base}/{identifier}"
-        params = {"all_projects": True} if kind == "containers" else None
-        row = _detail(proxy, path, envelope, resource_id, params=params, kind=kind)
+        row = _detail(proxy, path, envelope, resource_id, kind=kind)
         if kind == "database_configurations":
             owner = _configuration_owner(conn, project_id, proxy, row)
         else:
@@ -450,7 +439,7 @@ def delete_resource(conn: Any, project_id: str, kind: str, resource_id: str) -> 
             _assert_unmanaged("shares", parent)
         if kind == "database_instances":
             path = f"/instances/{identifier}"
-        _checked(proxy.delete(path, params=params))
+        _checked(proxy.delete(path))
     except HTTPException:
         raise
     except inventory._UnverifiedInventory as exc:

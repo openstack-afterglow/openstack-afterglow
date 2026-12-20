@@ -101,7 +101,7 @@ beforeEach(async () => {
 	(canManageOrganizationProjects as Writable<boolean>).set(false);
 	betaFeatures.set({ ...DEFAULT_BETA_FEATURES });
 	initSiteConfig({ services: {
-		magnum: false, zun: false, k3s: false, manila: false,
+		magnum: false, k3s: false, manila: false,
 		trove: false, swift: false, chat: false, waygate: false,
 	} });
 	await navigate('/dashboard');
@@ -199,7 +199,7 @@ describe('Sidebar global navigation', () => {
 		expect(shortcuts()).toEqual(['/dashboard/compute/images', '/dashboard/volumes']);
 	});
 	it('retains bounded scroll areas and at most twenty saved pins', async () => {
-		initSiteConfig({ services: { magnum: true, zun: true, k3s: true, manila: true, trove: true, swift: true, chat: true, waygate: true } });
+		initSiteConfig({ services: { magnum: true, k3s: true, manila: true, trove: true, swift: true, chat: true, waygate: true } });
 		const rendered = render(Sidebar);
 		await openCatalog();
 		const paths = globalServices().getAllByRole('link').map(link => link.getAttribute('href'));
@@ -244,7 +244,7 @@ describe('Sidebar global navigation', () => {
 		for (const href of ['/dashboard/compute/instances', '/dashboard/network/topology']) destination(menu, href);
 	});
 	it('makes service and overview destinations reachable in the global drawer', async () => {
-		initSiteConfig({ services: { magnum: true, zun: true, k3s: true, manila: true, trove: true, swift: true, chat: true, waygate: true } });
+		initSiteConfig({ services: { magnum: true, k3s: true, manila: true, trove: true, swift: true, chat: true, waygate: true } });
 		betaFeatures.set({ ...DEFAULT_BETA_FEATURES, keyManager: true, volumeSnapshots: true, fileStorageSnapshots: true, fileStorageShareNetworks: true, fileStorageSecurityServices: true });
 		render(Sidebar);
 		const menu = await openCatalog();
@@ -252,7 +252,7 @@ describe('Sidebar global navigation', () => {
 			'/dashboard', '/dashboard/usage', '/dashboard/usage-report', '/dashboard/activity', '/dashboard/network/topology',
 			'/dashboard/compute/instances', '/dashboard/compute/images', '/dashboard/volumes', '/dashboard/volumes/backups', '/dashboard/volumes/snapshots',
 			'/dashboard/file-storage', '/dashboard/file-storage/snapshots', '/dashboard/file-storage/networks', '/dashboard/file-storage/security-services',
-			'/dashboard/containers/clusters', '/dashboard/containers/instances', '/dashboard/drover', '/dashboard/database/instances', '/dashboard/database/backups',
+			'/dashboard/containers/clusters', '/dashboard/drover', '/dashboard/database/instances', '/dashboard/database/backups',
 			'/dashboard/object-storage/buckets', '/dashboard/secrets', '/dashboard/chat', '/dashboard/chat/images', '/dashboard/chat/audio',
 			'/dashboard/network/networks', '/dashboard/network/floating-ips', '/dashboard/network/routers', '/dashboard/network/loadbalancers', '/dashboard/network/security-groups', '/dashboard/network/waygate',
 		]) destination(menu, href);
@@ -475,7 +475,7 @@ describe('Sidebar navigation ownership', () => {
 		render(Sidebar);
 		await tick();
 		expect(destination(screen, '/dashboard/drover').getAttribute('aria-current')).toBe('page');
-		for (const href of ['/dashboard/containers/clusters', '/dashboard/containers/instances']) expect(queryDestination(screen, href)).toBeNull();
+		for (const href of ['/dashboard/containers/clusters']) expect(queryDestination(screen, href)).toBeNull();
 	});
 	it('selects the longest volume destination for backup details and the parent for volume details', async () => {
 		await navigate('/dashboard/volumes/backups/backup-1');
@@ -523,13 +523,13 @@ describe('Sidebar navigation ownership', () => {
 
 describe('Sidebar service and beta visibility', () => {
 	it.each([
-		['magnum', '/dashboard/containers/clusters'], ['zun', '/dashboard/containers/instances'], ['k3s', '/dashboard/drover'],
+		['magnum', '/dashboard/containers/clusters'], ['k3s', '/dashboard/drover'],
 	] as const)('shows the container service when only %s is enabled, without leaking sibling items', async (service, href) => {
 		initSiteConfig({ services: { [service]: true } });
 		render(Sidebar);
 		const menu = await openCatalog();
 		destination(menu, href);
-		for (const sibling of ['/dashboard/containers/clusters', '/dashboard/containers/instances', '/dashboard/drover'].filter(item => item !== href)) expect(queryDestination(menu, sibling)).toBeNull();
+		for (const sibling of ['/dashboard/containers/clusters', '/dashboard/drover'].filter(item => item !== href)) expect(queryDestination(menu, sibling)).toBeNull();
 		initSiteConfig({ services: { [service]: false } });
 		await tick();
 		expect(queryDestination(menu, href)).toBeNull();

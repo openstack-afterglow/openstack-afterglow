@@ -25,10 +25,8 @@ from app.services import (
     login_monitoring,
     manila,
     quota_native,
-    service_proxy,
     traffic_analytics,
     user_inventory,
-    zun,
 )
 from app.services.nova import parse_nova_timestamp
 from app.services.quota_forecast import (
@@ -58,7 +56,6 @@ SERVICE = {
     "database_backups": "trove",
     "k3s_clusters": "drover",
     "waygate_gateways": "waygate",
-    "containers": "zun",
     "magnum_clusters": "magnum",
     "shares": "manila",
     "share_snapshots": "manila",
@@ -157,13 +154,6 @@ def _admin_rows(conn, category: str) -> list:
             "security_services": ("security_services", "/security-services/detail?all_tenants=1"),
         }[category]
         return user_inventory.rest_list(client.get, path, key, client._url("/").rstrip("/"))
-    if category == "containers":
-        endpoint = zun._get_zun_endpoint(conn)
-
-        def get(path):
-            return conn.session.get(service_proxy.join_version_aware_url(endpoint, path))
-
-        return user_inventory.rest_list(get, "/v1/containers?all_projects=True", "containers", endpoint)
     raise ValueError("Unsupported domain aggregate")
 
 

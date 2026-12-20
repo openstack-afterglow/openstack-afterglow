@@ -43,7 +43,6 @@
 	"logout.back": "Kembali ke log masuk",
 	"logout.finished": "Anda telah log keluar",
 	"logout.partialTitle": "Anda telah log keluar dalam pelayar ini",
-	"logout.shellFailed": "Penutupan sambungan terbuka tidak dapat disahkan.",
 	"logout.localFailed": "Pengalihan keluar semua kelayakan log masuk daripada pelayar ini tidak dapat disahkan. Sila tutup tetingkap ini.",
 	"logout.allExplanation": "Meminta sesi ditamatkan di semua lokasi dan mengalih keluar kelayakan log masuk daripada pelayar ini.",
 	"logout.allPartial": "Kelayakan log masuk telah dialih keluar daripada pelayar ini. Log keluar pada peranti lain tidak dapat disahkan.",

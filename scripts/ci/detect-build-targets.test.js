@@ -76,7 +76,7 @@ test("path rules keep the Afterglow deployment set coupling", () => {
 	assert.deepEqual(targetsForFiles(["backend/app/main.py"]), ["backend", "frontend", "worker"]);
 	assert.deepEqual(targetsForFiles(["services/afterglow-crypto/x.py"]), ["backend", "frontend", "worker"]);
 	assert.deepEqual(targetsForFiles(["frontend/src/app.html"]), ["frontend"]);
-	assert.deepEqual(targetsForFiles(["cloud-shell/src/bootstrap.py"]), []);
+	assert.deepEqual(targetsForFiles(["unrelated-service/src/bootstrap.py"]), []);
 	assert.deepEqual(targetsForFiles(["Dockerfile"]), ALL_TARGETS);
 	assert.deepEqual(targetsForFiles([".dockerignore"]), ALL_TARGETS);
 	assert.deepEqual(targetsForFiles([".github/workflows/docker-build.yml"]), ALL_TARGETS);
@@ -90,7 +90,7 @@ test("workflow_dispatch maps the requested set and rejects unknown values", () =
 	assert.deepEqual(decide("backend"), ["backend"]);
 	assert.deepEqual(decide("frontend"), ["frontend"]);
 	assert.deepEqual(decide("worker"), ["worker"]);
-	assert.throws(() => decide("cloud-shell"), /Unsupported dispatch target: cloud-shell/);
+	assert.throws(() => decide("unrelated-service"), /Unsupported dispatch target: unrelated-service/);
 	assert.deepEqual(decide("afterglow"), ALL_TARGETS);
 	assert.deepEqual(decide("all"), ALL_TARGETS);
 	assert.throws(() => decide("database"), /Unsupported dispatch target: database/);
@@ -184,7 +184,7 @@ test("no image paths and images that are not published (bootstrap) build nothing
 test("retired package paths do not select a build or query the retired image", () => {
 	const exec = fakeExec([
 		fetchBefore,
-		diffBefore(["cloud-shell/pyproject.toml", "cloud-shell/src/bootstrap.py"]),
+		diffBefore(["unrelated-service/pyproject.toml", "unrelated-service/src/bootstrap.py"]),
 		inspect("afterglow-api", JSON.stringify(config())),
 		inspect("afterglow", JSON.stringify(config())),
 		inspect("afterglow-worker", JSON.stringify(config())),
@@ -351,7 +351,7 @@ test("main writes the single remaining target list to GITHUB_OUTPUT", () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "detect-targets-"));
 	const output = path.join(dir, "out");
 	try {
-		const exec = fakeExec([fetchBefore, diffBefore(["cloud-shell/x", "frontend/y"]), allUnlabeled]);
+		const exec = fakeExec([fetchBefore, diffBefore(["unrelated-service/x", "frontend/y"]), allUnlabeled]);
 		const stdout = { write: () => {} };
 		assert.equal(main(devPushEnv({ GITHUB_OUTPUT: output }), { exec, stdout }), 0);
 		assert.equal(

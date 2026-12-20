@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "Makontena ya siri",
 	"projectDelete.resources.database_instances": "Instansi za hifadhidata",
 	"projectDelete.resources.database_backups": "Nakala rudufu za hifadhidata",
-	"projectDelete.resources.containers": "Makontena",
 	"projectDelete.resources.clusters": "Makundi",
 	"projectDelete.resources.stacks": "Marundo",
 	"projectDelete.resources.share_networks": "Mitandao ya share",

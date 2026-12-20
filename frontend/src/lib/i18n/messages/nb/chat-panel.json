@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "Slett volumøyeblikksbilde",
 	"task.deleteBackup": "Slett volumsikkerhetskopi",
 	"task.deleteDatabase": "Slett databaseinstans",
-	"task.deleteContainer": "Slett container",
 	"task.deleteNetwork": "Slett nettverk",
 	"task.deleteSubnet": "Slett undernett",
 	"task.mcp": "MCP: {name}",

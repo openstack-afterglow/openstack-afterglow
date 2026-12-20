@@ -125,7 +125,6 @@ def test_public_projection_has_an_independent_closed_allowlist() -> None:
         "services": {
             "magnum": False,
             "manila": True,
-            "zun": False,
             "k3s": False,
             "trove": True,
             "swift": False,

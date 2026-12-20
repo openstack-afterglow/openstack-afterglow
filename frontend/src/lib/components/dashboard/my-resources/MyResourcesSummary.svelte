@@ -7,7 +7,7 @@
 	const groups: { id: 'infrastructure' | 'network' | 'logical' | 'storage'; categories: ResourceCategory[] }[] = [
 		{ id: 'infrastructure', categories: ['instances', 'volumes', 'images', 'keypairs', 'volume_snapshots', 'volume_backups'] },
 		{ id: 'network', categories: ['floating_ips', 'networks', 'subnets', 'routers', 'security_groups', 'load_balancers'] },
-		{ id: 'logical', categories: ['database_instances', 'database_backups', 'k3s_clusters', 'waygate_gateways', 'containers', 'magnum_clusters'] },
+		{ id: 'logical', categories: ['database_instances', 'database_backups', 'k3s_clusters', 'waygate_gateways', 'magnum_clusters'] },
 		{ id: 'storage', categories: ['shares', 'share_snapshots', 'share_networks', 'security_services', 'buckets', 'packages', 'secrets'] },
 	];
 	const metrics = ['vcpus', 'ram_mb', 'storage_gb'] as const;

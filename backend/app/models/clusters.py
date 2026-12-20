@@ -56,49 +56,6 @@ class CreateClusterRequest(BaseModel):
         return _validate_resource_name(v)
 
 
-class ZunContainerInfo(BaseModel):
-    uuid: str
-    name: str
-    status: str
-    status_reason: str | None = None
-    image: str | None = None
-    command: str | None = None
-    cpu: float | None = None
-    memory: str | None = None
-    created_at: str | None = None
-    addresses: dict | None = None
-    host: str | None = None
-    project_id: str | None = None
-
-
-class PortMapping(BaseModel):
-    container_port: int
-    host_port: int | None = None
-    protocol: str = "tcp"
-
-
-class CreateZunContainerRequest(BaseModel):
-    name: str
-    image: str
-    command: str | None = None
-    cpu: float | None = None
-    memory: str | None = None
-    environment: dict[str, str] | None = None
-    ports: list[PortMapping] | None = None
-    auto_remove: bool = False
-
-    @field_validator("name")
-    @classmethod
-    def validate_name(cls, v: str) -> str:
-        return _validate_resource_name(v)
-
-
-class ContainerListResponse(BaseModel):
-    items: list[ZunContainerInfo]
-    service_available: bool = True
-    message: str = ""
-
-
 class StackResourceInfo(BaseModel):
     resource_name: str
     resource_type: str

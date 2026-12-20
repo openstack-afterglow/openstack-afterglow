@@ -43,7 +43,6 @@ import { createK3sClusterListController } from './k3sClusterListController.svelt
 import { createK3sClusterDetailController } from './k3sClusterDetailController.svelte';
 import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 import { createK3sProgress } from './k3sProgress.svelte';
-import { createContainerDetailController } from './containerDetailController.svelte';
 
 const cluster: K3sCluster = {
 	id: 'c', name: 'demo', status: 'ACTIVE', status_reason: null, server_vm_id: 'server',
@@ -641,61 +640,16 @@ describe('Explicit cloud follow-up observations', () => {
 		expect(mocks.applied).toHaveBeenCalledOnce();
 		expect(JSON.stringify(mocks.state.mock.calls)).not.toContain('private-namespace');
 	});
-
-	it('preserves the container action context through its actual readback assignment', async () => {
-		const context = { actionId: 'container-start' };
-		mocks.begin.mockReturnValue(context);
-		mocks.get.mockResolvedValue({ id: 'private-id', name: 'private-name', status: 'Running' });
-		const detail = createContainerDetailController({
-			containerId: () => 'private-id', adminMode: () => false,
-			token: () => 'token-a', projectId: () => 'project-a',
-		});
-		await detail.handleAction('start');
-		expect(mocks.begin).toHaveBeenCalledOnce();
-		expect(mocks.withExperience.mock.calls).toEqual([[context], [context]]);
-		expect(detail.container?.status).toBe('Running');
-		expect(mocks.applied).toHaveBeenCalledOnce();
-		expect(JSON.stringify(mocks.state.mock.calls)).not.toContain('private');
-	});
-
-	it('records actual overlapping container writes rather than inventing a product stale-result guard', async () => {
-		mocks.begin.mockReturnValue({ actionId: 'container-read' });
-		const old = Promise.withResolvers<{ logs: string }>();
-		mocks.get.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ logs: 'new private content' });
-		const detail = createContainerDetailController({
-			containerId: () => 'private-id', adminMode: () => false,
-			token: () => 'token-a', projectId: () => 'project-a',
-		});
-		const first = detail.fetchLogs();
-		await detail.fetchLogs();
-		old.resolve({ logs: 'old private content' });
-		await first;
-		expect(detail.logs).toBe('old private content');
-		expect(mocks.applied).toHaveBeenCalledTimes(2);
-		expect(mocks.applied.mock.calls.every(call => call.length === 2)).toBe(true);
-		expect(mocks.discarded).not.toHaveBeenCalled();
-		expect(JSON.stringify(mocks.state.mock.calls)).not.toContain('private');
-	});
 });
 
-it('uses passive source loads for polling and reserves action context for manual refresh', async () => {
+it('uses passive source loads for polling and does not open an action context', async () => {
 	const passive = { spanId: 'passive-owner' };
-	const manual = { actionId: 'manual-refresh' };
 	mocks.load.mockReturnValue(passive);
-	mocks.begin.mockReturnValue(manual);
 	const { list, detail } = setup();
-	const container = createContainerDetailController({
-		containerId: () => 'container', adminMode: () => false,
-		token: () => 'token-a', projectId: () => 'project-a',
-	});
 	await list.fetchClusters();
 	await detail.loadCluster();
-	await container.fetchContainer();
 	expect(mocks.begin).not.toHaveBeenCalled();
-	expect(mocks.load).toHaveBeenCalledTimes(3);
-	await container.fetchContainer(true);
-	expect(mocks.begin).toHaveBeenCalledWith('container', 'refresh', 'resource.detail');
-	expect(mocks.withExperience).toHaveBeenLastCalledWith(manual);
+	expect(mocks.load).toHaveBeenCalledTimes(2);
 });
 
 it('passes availability-read context in authenticated request options, never in RequestInit', async () => {

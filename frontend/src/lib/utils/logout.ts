@@ -3,7 +3,6 @@ import { tick } from 'svelte';
 import { get, readonly, writable } from 'svelte/store';
 import { api, beginSessionRevocation, endSessionRevocation } from '$lib/api/client';
 import { AUTH_STORAGE_KEY, auth, clearAuth, exitMockAuth, isMockAuthActive, logoutInProgress } from '$lib/stores/auth';
-import { cloudShell } from '$lib/stores/cloudShell.svelte';
 import { MOCKUP_SESSION_KEY, MOCKUP_STORAGE_KEY } from '$lib/mockup/contracts';
 import { sessionScopeKey } from './authSession';
 import { beginExperienceLoad, recordExperience, type ExperienceContext } from './experience';
@@ -12,7 +11,6 @@ export type LogoutStep = 'pending' | 'active' | 'done' | 'warning';
 export interface LogoutProgress {
 	phase: 'idle' | 'running' | 'complete';
 	all: boolean;
-	shell: LogoutStep;
 	server: LogoutStep;
 	local: LogoutStep;
 	serverNotRequired: boolean;
@@ -20,7 +18,7 @@ export interface LogoutProgress {
 }
 
 const progress = writable<LogoutProgress>({
-	phase: 'idle', all: false, shell: 'pending', server: 'pending', local: 'pending',
+	phase: 'idle', all: false, server: 'pending', local: 'pending',
 	serverNotRequired: false, loginHref: '/login',
 });
 export const logoutProgress = readonly(progress);
@@ -81,29 +79,17 @@ function beginLogout(all: boolean, navigate: boolean, broadcast = true, experien
 	const pendingRefresh = beginSessionRevocation();
 	// Attach immediately: navigation/render may outlast a rejected refresh.
 	const settledRefresh = pendingRefresh.catch(() => null);
-	progress.set({ phase: 'running', all, shell: 'pending', server: 'pending', local: 'pending',
+	progress.set({ phase: 'running', all, server: 'pending', local: 'pending',
 		serverNotRequired: false, loginHref: mock ? '/login?tutorial=off' : '/login' });
 	const result = Promise.withResolvers<void>();
 	inFlight = result.promise;
 	completed = null;
-	// Navigation starts synchronously, before waiting for shell, refresh or server cleanup.
+	// Navigation starts synchronously, before waiting for refresh or server cleanup.
 	const navigation = navigate ? goto('/logout', { replaceState: true }).catch(() => undefined) : Promise.resolve();
 	void (async () => {
 		try {
 			await navigation;
 			await paintLogoutPage();
-			progress.update(value => ({ ...value, shell: 'active' }));
-			try {
-				if (!ownsSession()) throw new Error('Logout session replaced');
-				await cloudShell.close('logout', { keepDock: false });
-				progress.update(value => ({ ...value, shell: 'done' }));
-				if (ownsSession()) recordExperience(context, 'view.state_changed', { state: 'loading', step: 1 });
-			} catch {
-				progress.update(value => ({ ...value, shell: 'warning' }));
-				if (ownsSession()) {
-					recordExperience(context, 'view.state_changed', { state: 'error', step: 0 });
-				}
-			}
 			progress.update(value => ({ ...value, server: 'active' }));
 			await settledRefresh;
 			const current = get(auth);
@@ -125,7 +111,7 @@ function beginLogout(all: boolean, navigate: boolean, broadcast = true, experien
 				}
 			}
 		} catch {
-			progress.update(value => ({ ...value, shell: value.shell === 'done' ? 'done' : 'warning', server: 'warning' }));
+			progress.update(value => ({ ...value, server: 'warning' }));
 			if (ownsSession()) {
 				recordExperience(context, 'view.state_changed', { state: 'error', step: 1 });
 			}

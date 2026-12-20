@@ -213,32 +213,6 @@ Backend `uv.lock`, frontend Bun·npm lock, root CLI `uv.lock`, operator `uv.lock
 - Afterglow는 device code, issued Gateway API key 또는 provider credential을 DB/localStorage에 저장하지 않는다. Lumen이 user/project binding, hashed grant/key, one-time consume, fixed scope와 24시간 expiry를 소유한다. UI는 current project, exact scopes와 expiry를 승인 전에 표시한다.
 - Invalid/expired/consumed code는 safe OAuth reason을 사용자 행동으로 바꾸어 새 Claude Code connection을 안내한다. Browser/client logs와 analytics에 query code나 credential을 넣지 않는다.
 
-### 전역 Cloud Shell 자격·격리 경계
-
-- Cloud Shell 승인은 current browser login family·user·identity home·working domain/project·scope revision을 검증하고, caller root proof에서 별도로 발급된 scoped token의 사용자/project/만료를 대조한다. 만료까지120초 미만인 token은 새 세션에 사용하지 않는다. 정상 refresh는 family를 유지하지만 scope ABA·logout·단일/전체 세션 폐기·blacklist는 이전 terminal 권위를 복원하지 않는다.
-- Opaque single-use ticket과 별도로 exact 파생 token cleanup receipt를 Redis에 보존한다. Ticket 소비 후 active key에는 fingerprint/session만 남지만 receipt는 폐기 성공 또는 native expiry까지 secret을 가진다. 따라서 Redis TLS/auth·ACL·backup 접근도 credential 경계다. Caller 원본 token DELETE의 파생 chain 전파에 의존하지 않으며 실패한 explicit revocation은 pending receipt로 남긴다. Redis/authority 불명은 새 실행·입력을 거부한다.
-- 브라우저는 Keystone token, 서비스 프로젝트 자격, Zun exec URL을 받지 않습니다. Backend가 Zun binary WebSocket에 직접 연결하고 browser에는 configured public Afterglow API relay만 노출합니다. Frontend CSP `connect-src`는 설정된 API HTTP(S) origin과 정확히 대응하는 WS(S) origin만 추가합니다. Handshake 뒤 `Origin`을 frontend/CORS allowlist와 정확히 비교하며 누락·userinfo·path/query가 있는 origin도 거부합니다.
-- Bootstrap은 PTY echo를 먼저 끈 뒤 bounded payload를 받고, token을 `/dev/shm/afterglow/secure.yaml`의 UID/GID 1000·mode 0600 파일에만 씁니다. `/dev/shm`은 컨테이너 tmpfs이고 영구 Cinder mount `/home/cloudshell`과 분리됩니다. 그 뒤 UID/GID 1000, 빈 supplementary group, `no-new-privs`, 비어 있는 inheritable/ambient/bounding capability로 `bash --login`을 exec합니다. Image layer와 persistent home에는 credential을 쓰지 않습니다.
-- Image/CLI/bootstrap source와 all-four runtime build gate는 독립 `openstack-afterglow/openstack-client` 저장소가 소유합니다. SDK에는 top-level `clouds` mapping의 public config와 별도 secure config를 명시적으로 선택하게 하며 shell 환경에는 token 값 대신 `OS_CLIENT_CONFIG_FILE`/`OS_CLIENT_SECURE_FILE` 경로만 둡니다. 비공개 image credential은 native Zun registry가 관리하고 Afterglow에는 UUID만 설정합니다. 미게시·pull·policy 오류를 다른 image/권한으로 우회하지 않으며 영구 홈은 유지합니다. Source 저장소와 초기 GHCR package는 private으로 유지하고 실제 package ACL·compute pull 권한을 별도로 검증합니다.
-- 전용 프로젝트의 ordinary Zun container는 checked native `cloud-shell-v1` integration과 정확한 service user만 생성한다. Native CREATE에 CFS quota·memory/swap·PID·read-only rootfs·bounded tmpfs/shm·log rotation이 들어가며 실제 Docker inspect와 pre-user network namespace readback 뒤에만 proof를 만든다. Backend는 proof의 exact schema/값과 관찰된 egress-only SG 규칙을 확인한다. Request label만으로 opt-out/proof를 만들 수 없으며 service-project credential은 lifecycle에만, caller 파생 token은 shell에만 사용한다.
-- 영구 홈과 컨테이너는 이름만으로 채택/삭제하지 않습니다. HMAC signature, service-project resource metadata, user/workspace/session fingerprint, expiry가 모두 맞아야 합니다. 중복·collision·metadata 불일치·조회 실패는 자동 정리 대신 fail-closed 상태로 남깁니다.
-- User-wide singleton은 탭/프로젝트 전체에 적용한다. 서버는 입력 전과1초 주기에 현재 family·active ownership을 확인하고, native token GET/현재 역할은 consume·준비·bootstrap/ready 및 실행 중30초 주기로 재검사한다. 역할 변경의 즉시 전파·검증 후 native write와의 분산 원자성을 보장하지 않는다. 준비 heartbeat를 유지하며 취소된 native 쓰기는 lock을 유지한 채 drain한다. Versioned receipt retirement와 matching coordination 해제로 stale snapshot·늦은 CREATE/cleanup이 새 세션을 지우지 못하게 하며 persistent home은 reset 전까지 보존한다.
-- Singleton admission은 별도 no-TTL `resource-owner` fence를 원자 비교하므로 active/reservation TTL만 지나 새 셸을 만들거나 홈을 reset할 수 없다. Exact token/resource/home cleanup이 matching owner를 해제한다. Malformed receipt의 version/flags/lease는 fail-closed하고 다른 receipt/고아 정리는 계속한다. Cleanup evidence 유실은 자동 소유권 해제가 아니며 수동 reconciliation이 필요하다. 파생 폐기 장애가 이미 commit된 session rotation/blacklist/revocation을 예외로 덮어쓰지 않고 strict caller의 실패·logout pending 신호는 유지한다.
-- Audit에는 project/user/action/status와 safe error code만 남긴다. Source-owned HAProxy의 exact ticket WS path는 access log를 억제하고 application 및 독립 Uvicorn handler에도 sanitizer를 적용한다. Token·ticket·bootstrap payload·exec URL·terminal bytes를 application/audit DB에 저장하지 않는다. 외부 ingress/WAF/agent 로그는 별도 검증 대상이다.
-
-주요 위협과 남은 경계:
-
-| 위협 | 완화 | 남은 운영 책임 |
-|---|---|---|
-| Ticket 재사용·다른 protocol 사용 | purpose-bound atomic consume, 짧은 TTL, user-wide reservation | Redis TLS/auth와 접근 제어 |
-| Cross-site WebSocket hijacking | exact Origin allowlist, opaque ticket | 공개 ingress의 HTTPS/WSS 및 WebSocket upgrade |
-| Token의 영구 홈 유출 | PTY echo off, tmpfs 0600 config, ephemeral container, token은 home에 미기록 | Zun compute/root와 memory dump 접근 통제 |
-| 서비스 프로젝트 resource 탈취/오삭제 | dedicated project, signed exact metadata, duplicate/collision fail-closed | project/network/security-group/quotas와 `SECRET_KEY` lifecycle |
-| 컨테이너 escape·네트워크 남용 | native pre-start profile/readback, private holder namespace의 metadata/operator-CIDR denial, egress-only SG admission, 최종 interactive shell의 빈 capabilities/no-new-privs | 모든 eligible compute의 loaded native build·Kuryr/privsep/kernel/registry qualification, 실제 관리 CIDR·스토리지 QoS·user namespace 정책 |
-| 중단 뒤 orphan·credential 잔여 | versioned receipt, 정확한 파생 token 폐기, signed exact-container cleanup, preparation heartbeat와 reconciliation | provider outage/unknown CREATE 처리·alerting, capacity/holder overhead, 보존 홈의 수동 정책 |
-
-Native helper는 최초 setuid bootstrap을 허용해야 하므로 container 전체에 임의 `no-new-privileges`/`nosuid`/cap-drop-ALL을 덧씌우지 않는다. 최종 user shell이 권한을 내리는 계약과 runtime hardening을 함께 검증한다. Kernel 공유 위험·운영자 root 접근·별도 CLI에서 사용자가 발급한 후속 token/application credential까지 이 broker가 모두 회수한다는 보장은 아니다. 복사된 동일 파생 token은 명시 폐기 대상이지만 새 native credential의 발급/chain 정책은 배포 Keystone 권위다.
-
 ### 리버스 프록시 IP 추출
 
 - `X-Forwarded-For` / `X-Real-IP` 헤더는 `settings.trusted_proxies` (CIDR 리스트)

@@ -23,7 +23,6 @@ def test_missing_config_uses_canonical_example_and_never_rotates(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     initial = path.read_bytes()
     example = tomllib.loads((ROOT / "afterglow.conf.example").read_text())
-    assert cfg["cloud_shell"] == example["cloud_shell"]
     assert len(cfg["app"]["secret_key"]) >= 32
     cfg["app"]["secret_key"] = example["app"]["secret_key"]
     assert cfg == example

@@ -296,14 +296,6 @@ def _fetch_overview_servers(conn) -> dict:
     return {"gpu_instances": gpu_instances, "instance_stats": instance_stats}
 
 
-def _fetch_overview_containers(conn) -> int | None:
-    if not get_settings().service_zun_enabled:
-        return None
-    from app.services.zun import list_containers_admin
-
-    return len(list_containers_admin(conn))
-
-
 def _fetch_overview_file_storage(conn) -> int | None:
     if not get_settings().service_manila_enabled:
         return None
@@ -438,7 +430,6 @@ class AdminOverviewResponse(BaseModel):
     vcpus: OverviewCpu
     ram_gb: OverviewMemory
     disk_gb: OverviewDisk
-    containers_count: int | None
     file_storage_count: int | None
     database_instances_count: int | None
     object_storage_containers_count: int | None
@@ -458,7 +449,6 @@ async def admin_overview(
                 f_disk = executor.submit(_fetch_overview_disk, conn)
                 f_cpu = executor.submit(_fetch_overview_placement, conn)
                 f_srv = executor.submit(_fetch_overview_servers, conn)
-                f_ctr = executor.submit(_fetch_overview_containers, conn)
                 f_fs = executor.submit(_fetch_overview_file_storage, conn)
                 f_db = executor.submit(_fetch_overview_database_instances, conn)
                 f_os = executor.submit(_fetch_overview_object_storage, conn)
@@ -468,7 +458,6 @@ async def admin_overview(
             disabled = [
                 name
                 for name, enabled in (
-                    ("containers", settings.service_zun_enabled),
                     ("file_storage", settings.service_manila_enabled),
                     ("database", settings.service_trove_enabled),
                     ("object_storage", settings.service_swift_enabled),
@@ -488,7 +477,6 @@ async def admin_overview(
             disk = observed("storage", f_disk)
             cpu = observed("placement", f_cpu)
             srv = observed("instances", f_srv)
-            ctr = observed("containers", f_ctr)
             fs = observed("file_storage", f_fs)
             db = observed("database", f_db)
             os_count = observed("object_storage", f_os)
@@ -520,7 +508,6 @@ async def admin_overview(
                     "volumes": disk["volume_gb"],
                     "images": disk["image_gb"],
                 },
-                "containers_count": ctr,
                 "file_storage_count": fs,
                 "database_instances_count": db,
                 "object_storage_containers_count": os_count.container_count if os_count is not None else None,
@@ -613,7 +600,6 @@ async def get_monitoring_summary(
             srv_data,
             storage_block,
             network_block,
-            zun_count,
             file_storage_count,
             volume_snapshot_count,
             volume_backup_count,
@@ -629,7 +615,6 @@ async def get_monitoring_summary(
             asyncio.to_thread(observed, "instances", _fetch_overview_servers),
             asyncio.to_thread(_collect_storage_block, conn),
             asyncio.to_thread(_collect_network_block, conn),
-            asyncio.to_thread(observed, "containers", _fetch_overview_containers),
             asyncio.to_thread(observed, "file_storage", _fetch_overview_file_storage),
             asyncio.to_thread(_count_volume_snapshots, conn),
             asyncio.to_thread(_count_volume_backups, conn),
@@ -682,7 +667,6 @@ async def get_monitoring_summary(
                 "load_balancer_active": lb_pair[1],
             },
             "containers": {
-                "zun_count": zun_count,
                 "k3s_count": k3s_total,
                 "k3s_active": k3s_active,
                 "k3s_available": k3s_available,
@@ -1653,127 +1637,6 @@ async def list_all_volumes(
         raise
     except Exception:
         raise HTTPException(status_code=500, detail="전체 볼륨 조회 실패")
-
-
-@router.get("/all-containers", dependencies=[Depends(require_admin)])
-async def list_all_containers(
-    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
-    cm: CacheMode = Depends(cache_mode),
-    scope: AdminResourceScope = Depends(admin_resource_scope),
-):
-    """전체 프로젝트의 컨테이너 목록 (Zun)."""
-    if not get_settings().service_zun_enabled:
-        return []
-    from app.services.zun import ZunServiceUnavailable, list_containers_admin
-
-    try:
-        result = await cached_call(
-            "afterglow:admin:containers",
-            ttl_normal(),
-            lambda: list_containers_admin(conn),
-            enabled=cm.enabled,
-            refresh=cm.refresh,
-        )
-        return scope.filter(result)
-    except ZunServiceUnavailable:
-        return []
-    except Exception:
-        raise HTTPException(status_code=500, detail="컨테이너 조회 실패")
-
-
-@router.get("/containers/{container_id}", dependencies=[Depends(require_admin)])
-async def get_admin_container(
-    container_id: str,
-    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
-):
-    """관리자용 컨테이너 단건 조회."""
-    if not get_settings().service_zun_enabled:
-        raise HTTPException(status_code=503, detail="Zun 서비스가 비활성화되어 있습니다")
-    from app.api.common.owner_check import native_resource_read_failure
-    from app.services.zun import ZunServiceUnavailable, get_container
-
-    try:
-        return await asyncio.to_thread(get_container, conn, container_id)
-    except ZunServiceUnavailable:
-        raise HTTPException(status_code=503, detail="컨테이너 서비스를 사용할 수 없습니다")
-    except Exception as exc:
-        raise native_resource_read_failure(
-            exc,
-            not_found_detail="컨테이너를 찾을 수 없습니다",
-            unavailable_detail="컨테이너 서비스에 연결할 수 없습니다",
-        )
-
-
-@router.get("/containers/{container_id}/logs", dependencies=[Depends(require_admin)])
-async def get_admin_container_logs(
-    container_id: str,
-    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
-):
-    """관리자용 컨테이너 로그 조회."""
-    if not get_settings().service_zun_enabled:
-        raise HTTPException(status_code=503, detail="Zun 서비스가 비활성화되어 있습니다")
-    from app.services.zun import ZunServiceUnavailable, get_container_logs
-
-    try:
-        logs = await asyncio.to_thread(get_container_logs, conn, container_id)
-        return {"logs": logs}
-    except ZunServiceUnavailable:
-        raise HTTPException(status_code=503, detail="컨테이너 서비스를 사용할 수 없습니다")
-    except Exception:
-        raise HTTPException(status_code=404, detail="컨테이너를 찾을 수 없습니다")
-
-
-@router.post("/containers/{container_id}/start", dependencies=[Depends(require_admin)])
-async def start_admin_container(
-    container_id: str,
-    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
-):
-    """관리자용 컨테이너 시작."""
-    if not get_settings().service_zun_enabled:
-        raise HTTPException(status_code=503, detail="Zun 서비스가 비활성화되어 있습니다")
-    from app.services import zun as _zun
-
-    try:
-        await asyncio.to_thread(_zun.start_container, conn, container_id)
-        return {"status": "started"}
-    except Exception:
-        _logger.warning("컨테이너 시작 실패: %s", container_id, exc_info=True)
-        raise HTTPException(status_code=500, detail="컨테이너 시작 실패")
-
-
-@router.post("/containers/{container_id}/stop", dependencies=[Depends(require_admin)])
-async def stop_admin_container(
-    container_id: str,
-    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
-):
-    """관리자용 컨테이너 중지."""
-    if not get_settings().service_zun_enabled:
-        raise HTTPException(status_code=503, detail="Zun 서비스가 비활성화되어 있습니다")
-    from app.services import zun as _zun
-
-    try:
-        await asyncio.to_thread(_zun.stop_container, conn, container_id)
-        return {"status": "stopped"}
-    except Exception:
-        _logger.warning("컨테이너 중지 실패: %s", container_id, exc_info=True)
-        raise HTTPException(status_code=500, detail="컨테이너 중지 실패")
-
-
-@router.delete("/containers/{container_id}", status_code=204, dependencies=[Depends(require_admin)])
-async def delete_admin_container(
-    container_id: str,
-    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
-):
-    """관리자용 컨테이너 삭제."""
-    if not get_settings().service_zun_enabled:
-        raise HTTPException(status_code=503, detail="Zun 서비스가 비활성화되어 있습니다")
-    from app.services import zun as _zun
-
-    try:
-        await asyncio.to_thread(_zun.delete_container, conn, container_id)
-    except Exception:
-        _logger.warning("컨테이너 삭제 실패: %s", container_id, exc_info=True)
-        raise HTTPException(status_code=500, detail="컨테이너 삭제 실패")
 
 
 @router.get("/all-file-storages", dependencies=[Depends(require_admin)])

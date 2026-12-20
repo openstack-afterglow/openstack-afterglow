@@ -30,7 +30,7 @@ function summary(hostName: string): MonitoringSummary {
 		compute: { hypervisors_total: 1, hypervisors_up: 1, vcpus_used: 2, vcpus_total: 8, memory_used_mb: 1024, memory_total_mb: 4096, running_vms: 1, gpu_instances: 0, instance_stats: { total: 1, active: 1, shutoff: 0, error: 0, other: 0 } },
 		storage: { volume_count: 0, volume_by_status: {}, total_gb: 0, file_storage_count: 0 },
 		network: { network_count: 0, router_count: 0, router_active: 0, floatingip_count: 0, floatingip_active: 0, port_count: 0 },
-		containers: { zun_count: 0, k3s_count: 0 },
+		containers: { k3s_count: 0 },
 		telemetry: { source: 'gnocchi', status: 'partial', error: null, truncated: false, resources: [{ id: hostName, name: hostName, type: 'compute_host', metrics: {} }] },
 	};
 }

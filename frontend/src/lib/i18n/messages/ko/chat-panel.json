@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "볼륨 스냅샷 삭제",
 	"task.deleteBackup": "볼륨 백업 삭제",
 	"task.deleteDatabase": "데이터베이스 인스턴스 삭제",
-	"task.deleteContainer": "컨테이너 삭제",
 	"task.deleteNetwork": "네트워크 삭제",
 	"task.deleteSubnet": "서브넷 삭제",
 	"task.mcp": "MCP: {name}",

@@ -93,9 +93,6 @@ class NativeProvider(BaseAdapter):
         self.proxy = Adapter(session=native_session, service_type=service, endpoint_override=self.endpoint)
         self.conn = SimpleNamespace(session=native_session, current_project_id=TARGET)
         setattr(self.conn, self.spec[0], self.proxy)
-        if kind == "containers":
-            # Zun intentionally has no openstacksdk proxy: use the real session.
-            self.conn.session = native_session
 
     def row(self, identifier, owner=TARGET):
         result = {"id": identifier, "project_id": owner, "name": SECRET, "status": "STOPPED"}
@@ -113,13 +110,7 @@ class NativeProvider(BaseAdapter):
         self.calls.append((request.method, request.url, dict(request.headers)))
         if parsed.hostname != "native.test":
             raise AssertionError("Authentication forwarded to provider next URL")
-        if self.kind == "containers":
-            path = unquote(parsed.path)
         collection = self.spec[1]
-        if self.kind == "containers":
-            collection = "/v1/containers"
-        if self.kind == "containers" and path != collection and parse_qs(parsed.query).get("all_projects") != ["True"]:
-            return response(request, 404, {"error": SECRET})
         if request.method == "DELETE":
             return response(request, self.delete_status, {"error": SECRET} if self.delete_status != 204 else None)
         if self.denied:
@@ -176,7 +167,7 @@ def test_all_optional_kinds_return_complete_metadata_and_one_normal_delete(kind)
     assert len(mutations) == 1
     method, url, _ = mutations[0]
     assert method == "DELETE"
-    assert parse_qs(urlsplit(url).query) == ({"all_projects": ["True"]} if kind == "containers" else {})
+    assert parse_qs(urlsplit(url).query) == {}
     assert "force" not in url and "cascade" not in url and "stop=" not in url
     if kind == "stacks":
         assert "/stacks/stack%20name/resource-0" in url
@@ -310,7 +301,7 @@ def test_trove_non_admin_exact_tenant_native_path_is_authoritative_for_ownerless
     assert sum(method == "DELETE" for method, _, _ in native.calls) == 1
 
 
-@pytest.mark.parametrize("kind", ["shares", "share_snapshots", "load_balancers", "clusters", "stacks", "containers"])
+@pytest.mark.parametrize("kind", ["shares", "share_snapshots", "load_balancers", "clusters", "stacks"])
 def test_managed_native_metadata_cannot_be_deleted(kind):
     native = NativeProvider(kind)
     native.detail_changes["metadata"] = {"drover_cluster_id": "cluster"}
@@ -332,16 +323,7 @@ def test_managed_barbican_names_are_never_exposed_or_deleted(kind):
     assert not any(method == "DELETE" for method, _, _ in native.calls)
 
 
-def test_running_zun_requires_explicit_stop_elsewhere_and_never_forces_or_stops():
-    native = NativeProvider("containers")
-    native.detail_changes["status"] = "Running"
-    with pytest.raises(HTTPException) as error:
-        cleanup.delete_resource(native.conn, TARGET, native.kind, "resource-0")
-    assert error.value.detail == "container_must_be_stopped"
-    assert not any(method != "GET" for method, _, _ in native.calls)
-
-
-@pytest.mark.parametrize("kind", ["shares", "secrets", "clusters", "stacks", "containers"])
+@pytest.mark.parametrize("kind", ["shares", "secrets", "clusters", "stacks"])
 def test_provider_next_url_is_never_a_credential_destination(kind):
     native = NativeProvider(kind)
     native.next_url = "http://credential-sink.test/steal"
@@ -460,7 +442,7 @@ def test_missing_private_identity_never_projects_the_secret_name_as_identifier(k
     assert SECRET not in json.dumps(result)
 
 
-@pytest.mark.parametrize("kind", ["shares", "load_balancers", "clusters", "containers", "stacks"])
+@pytest.mark.parametrize("kind", ["shares", "load_balancers", "clusters", "stacks"])
 def test_member_scoped_admin_ui_authority_cannot_prove_global_optional_inventory(kind):
     native = NativeProvider(kind)
     native.conn.session.auth = AccessInfoPlugin(token({native.spec[4][0]: native.endpoint}, roles=("member",)))

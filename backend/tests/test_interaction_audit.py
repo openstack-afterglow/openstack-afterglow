@@ -359,7 +359,7 @@ async def test_anonymous_resource_and_authenticated_ticket_paths_never_persist_r
     async def anonymous_failure(instance_id: str):
         return JSONResponse({"detail": "Rejected"}, status_code=401)
 
-    @application.post("/api/v1/cloud-shell/{ticket}")
+    @application.post("/api/v1/invitations/{ticket}")
     async def authenticated_ticket(request: Request, ticket: str):
         request.state.token_info = ACTOR.copy()
         return JSONResponse({"detail": "Expired"}, status_code=409)
@@ -368,7 +368,7 @@ async def test_anonymous_resource_and_authenticated_ticket_paths_never_persist_r
         transport=httpx.ASGITransport(app=application), base_url="http://audit.test"
     ) as client:
         await client.post("/api/v1/instances/PATH_SECRET")
-        await client.post("/api/v1/cloud-shell/TICKET_SECRET")
+        await client.post("/api/v1/invitations/TICKET_SECRET")
     rows = await activity.list_events()
     assert len(rows) == 2 and all(row["resource_id"] is None for row in rows)
     assert "PATH_SECRET" not in json.dumps(rows) and "TICKET_SECRET" not in json.dumps(rows)

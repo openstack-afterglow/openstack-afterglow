@@ -17,17 +17,15 @@
 	let networkAgents = $state<NetworkAgent[]>([]);
 	let sharedFsServices = $state<Service[]>([]);
 	let orchestrationServices = $state<Service[]>([]);
-	let containerServices = $state<Service[]>([]);
 	let magnumServices = $state<Service[]>([]);
 	let endpoints = $state<EndpointGroup[]>([]);
 	let storagePools = $state<StoragePool[]>([]);
 
-	const allCategories: TabKey[] = ['compute', 'network', 'block_storage', 'shared_file_system', 'orchestration', 'container', 'container_infra', 'endpoints', 'storage_pools'];
+	const allCategories: TabKey[] = ['compute', 'network', 'block_storage', 'shared_file_system', 'orchestration', 'container_infra', 'endpoints', 'storage_pools'];
 
 	const serviceTabMap: Partial<Record<TabKey, keyof NonNullable<typeof $siteConfig>['services']>> = {
 		container_infra: 'magnum',
 		shared_file_system: 'manila',
-		container: 'zun',
 	};
 
 	let loadingMap = $state<Record<TabKey, boolean>>(Object.fromEntries(allCategories.map(c => [c, false])) as Record<TabKey, boolean>);
@@ -47,7 +45,6 @@
 		{ key: 'block_storage', label: t('services.tabs.blockStorage'), count: () => blockStorageServices.length },
 		{ key: 'shared_file_system', label: t('services.tabs.fileStorage'), count: () => sharedFsServices.length },
 		{ key: 'orchestration', label: t('services.tabs.orchestrator'), count: () => orchestrationServices.length },
-		{ key: 'container', label: t('services.tabs.container'), count: () => containerServices.length },
 		{ key: 'container_infra', label: 'Magnum', count: () => magnumServices.length },
 		{ key: 'endpoints', label: t('services.tabs.apiEndpoints'), count: () => endpoints.length },
 		{ key: 'storage_pools', label: t('services.tabs.storagePools'), count: () => storagePools.length },
@@ -93,7 +90,6 @@
 				case 'network': networkAgents = (res.network as NetworkAgent[]) || []; break;
 				case 'shared_file_system': sharedFsServices = (res.shared_file_system as Service[]) || []; break;
 				case 'orchestration': orchestrationServices = (res.orchestration as Service[]) || []; break;
-				case 'container': containerServices = (res.container as Service[]) || []; break;
 				case 'container_infra': magnumServices = (res.container_infra as Service[]) || []; break;
 				case 'endpoints': endpoints = (res.endpoints as EndpointGroup[]) || []; break;
 				case 'storage_pools': storagePools = (res.storage_pools as StoragePool[]) || []; break;
@@ -144,7 +140,6 @@
 			networkAgents = [];
 			sharedFsServices = [];
 			orchestrationServices = [];
-			containerServices = [];
 			magnumServices = [];
 			endpoints = [];
 			storagePools = [];
@@ -197,7 +192,6 @@
 		{networkAgents}
 		{sharedFsServices}
 		{orchestrationServices}
-		{containerServices}
 		{magnumServices}
 		{endpoints}
 		{storagePools}

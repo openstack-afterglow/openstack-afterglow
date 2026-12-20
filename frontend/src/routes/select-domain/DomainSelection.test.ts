@@ -18,12 +18,11 @@ import { dialogState } from '$lib/stores/confirm.svelte';
 
 import type * as ExperienceModule from '$lib/utils/experience';
 const experience = vi.hoisted(() => ({ begin: vi.fn(), applied: vi.fn(), state: vi.fn(), message: vi.fn(), record: vi.fn() }));
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn(), close: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn() }));
 vi.mock('$app/environment', () => ({ browser: true, dev: false, building: false, version: 'test' }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$app/stores', () => ({ page: { subscribe(run: (value: unknown) => void) { run({ data: { mockup: { active: false } } }); return () => {}; } } }));
 vi.mock('$lib/api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: { get: mocks.get, post: mocks.post, withExperience: () => ({ get: mocks.get, post: mocks.post }) }, beginSessionRevocation: vi.fn(), endSessionRevocation: vi.fn() }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: mocks.close } }));
 vi.mock('$lib/utils/experience', async importOriginal => {
 	const actual = await importOriginal<typeof ExperienceModule>();
 	return {
@@ -53,7 +52,7 @@ beforeEach(() => {
 	vi.resetAllMocks(); initLocale('en'); localStorage.clear(); sessionStorage.clear(); clearAuth(); logoutInProgress.set(false); projectSwitching.set(false);
 	setLoginAuth({ token: 'home-token', userId: 'alice', username: 'alice', identityDomainId: home.id, identityDomainName: home.name, domainId: home.id, domainName: home.name, projectId: null, availableDomains: [home], canCreateDomain: true, federated: true, isDomainManager: false });
 	expect(acceptAuthVerification(getAuthVerificationEpoch(), {})).toBe(true);
-	browse(); mocks.post.mockResolvedValue(switchResponse); mocks.goto.mockResolvedValue(undefined); mocks.close.mockResolvedValue(undefined);
+	browse(); mocks.post.mockResolvedValue(switchResponse); mocks.goto.mockResolvedValue(undefined);
 	experience.applied.mockResolvedValue(undefined);
 });
 afterEach(() => { cleanup(); projectSwitching.set(false); logoutInProgress.set(false); clearAuth(); sessionStorage.clear(); initLocale('ko'); });
@@ -155,7 +154,7 @@ describe('home-first workspace chooser', () => {
 		expect(mocks.goto).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('button', { name: action === 'continue' ? t('continue') : /^Home project/ }));
 		expect(mocks.goto).toHaveBeenCalledExactlyOnceWith(intent === 'invitation' ? `/invitations/${invitation}` : intent === 'mcp' ? '/oauth/mcp/authorize' : '/dashboard');
-		expect(get(auth)).toEqual(session); expect(mocks.post).not.toHaveBeenCalled(); expect(mocks.close).not.toHaveBeenCalled();
+		expect(get(auth)).toEqual(session); expect(mocks.post).not.toHaveBeenCalled();
 		expect(takePendingInvitationPath()).toBeNull();
 		expect(pendingMcpConsentTicket()).toBe(intent === 'normal' ? null : ticket);
 	});
@@ -231,7 +230,7 @@ describe('shared domain and project continuation', () => {
 		const sessionId = get(auth).sessionId; const pending = Promise.withResolvers<SessionTokenResponse>(); mocks.post.mockReturnValueOnce(pending.promise);
 		render(Page); await chooseTeam(); expect(get(auth).domainId).toBe(home.id);
 		await fireEvent.click(screen.getByRole('button', { name: /^Team project/ }));
-		expect(get(projectSwitching)).toBe(true); expect(mocks.close).toHaveBeenCalledWith('project-switch', { keepDock: false });
+		expect(get(projectSwitching)).toBe(true);
 		pending.resolve(switchResponse); await waitFor(() => expect(get(auth).domainId).toBe(team.id));
 		expect(get(auth)).toMatchObject({ identityDomainId: home.id, projectId: 'team-project', federated: true, sessionId });
 		expect(mocks.post).toHaveBeenCalledWith('/api/v1/auth/token/workspace', { domain_id: team.id, project_id: 'team-project' }, 'home-token', undefined, expect.objectContaining({ replayOnUnauthorized: false, cache: 'no-store' }));
@@ -350,7 +349,7 @@ describe('explicit creation in the browsed domain', () => {
 		expect(logout.disabled).toBe(true); expect(close.disabled).toBe(true);
 		await fireEvent.click(proceed); await fireEvent.click(logout); await fireEvent.click(close);
 		await fireEvent.keyDown(document, { key: 'Escape' });
-		expect(mocks.goto).not.toHaveBeenCalled(); expect(mocks.close).not.toHaveBeenCalled();
+		expect(mocks.goto).not.toHaveBeenCalled();
 		expect(get(logoutInProgress)).toBe(false); expect(get(auth).token).toBe('home-token');
 		expect(signal.aborted).toBe(false); expect(mocks.post).toHaveBeenCalledOnce();
 		expect(pendingMcpConsentTicket()).toBe('m'.repeat(32));

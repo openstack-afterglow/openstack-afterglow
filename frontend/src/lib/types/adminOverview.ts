@@ -9,7 +9,6 @@ export interface Overview {
 	vcpus: { total: number | null; allowed: number | null; used: number | null };
 	ram_gb: { total: number | null; used: number | null };
 	disk_gb: { total: number | null; used: number | null; volumes: number | null; images: number | null };
-	containers_count: number | null;
 	file_storage_count: number | null;
 	database_instances_count: number | null;
 	object_storage_containers_count: number | null;

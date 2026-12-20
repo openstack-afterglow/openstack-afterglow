@@ -11,7 +11,7 @@ const DEFAULTS: PublicSiteConfig = {
 	favicon_path: '/favicon.svg',
 	refresh_interval_ms: 5000,
 	experience_enabled: false,
-	services: { magnum: false, manila: false, zun: false, cloud_shell: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
+	services: { magnum: false, manila: false, k3s: false, trove: false, swift: false, barbican: false, waygate: false, chat: false, mcp: false },
 	mcp_url: '',
 	runtime: {
 		api_base: 'http://localhost:8000',
@@ -136,8 +136,6 @@ export function loadPublicSiteConfig(): PublicSiteConfig {
 			services: {
 				magnum: Boolean(services.magnum ?? false),
 				manila: Boolean(services.manila ?? false),
-				zun: Boolean(services.zun ?? false),
-				cloud_shell: Boolean(services.cloud_shell ?? false) && Boolean(services.zun ?? false),
 				k3s: Boolean(services.k3s ?? false),
 				trove: Boolean(services.trove ?? false),
 				swift: Boolean(services.swift ?? false),

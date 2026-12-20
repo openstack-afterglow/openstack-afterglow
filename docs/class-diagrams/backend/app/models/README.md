@@ -4,14 +4,14 @@
 
 ## 책임
 `backend/app/models`의 책임은 <<class>>, <<enumeration>>, <<orm>>, <<pydantic>>으로 표현되는 운영 타입 계약을 정의하는 것이다.
-이 문서는 187개 source type과 62개 정적 관계를 8개 Mermaid class diagram으로 나누어 보여준다.
+이 문서는 183개 source type과 60개 정적 관계를 8개 Mermaid class diagram으로 나누어 보여준다.
 
 ## 포함 파일
 - `backend/app/models/activity.py`
 - `backend/app/models/auth.py`
 - `backend/app/models/barbican.py`
 - `backend/app/models/compute.py`
-- `backend/app/models/containers.py`
+- `backend/app/models/clusters.py`
 - `backend/app/models/database.py`
 - `backend/app/models/db.py`
 - `backend/app/models/instance_health.py`
@@ -335,8 +335,8 @@ class T_backend_app_models_compute_py_AdminPasswordPrecheck_448131954d4d["AdminP
   +os_admin_user: str | None
   +server_status: str
 }
-%% source-type: backend/app/models/containers.py::ClusterTemplateInfo
-class T_backend_app_models_containers_py_ClusterTemplateInfo_333e2f33b021["ClusterTemplateInfo (backend/app/models/containers.py)"] {
+%% source-type: backend/app/models/clusters.py::ClusterTemplateInfo
+class T_backend_app_models_clusters_py_ClusterTemplateInfo_333e2f33b021["ClusterTemplateInfo (backend/app/models/clusters.py)"] {
   <<pydantic>>
   +id: str
   +name: str
@@ -349,8 +349,8 @@ class T_backend_app_models_containers_py_ClusterTemplateInfo_333e2f33b021["Clust
   +hidden: bool
   +created_at: str | None
 }
-%% source-type: backend/app/models/containers.py::ClusterInfo
-class T_backend_app_models_containers_py_ClusterInfo_e49919e8c77e["ClusterInfo (backend/app/models/containers.py)"] {
+%% source-type: backend/app/models/clusters.py::ClusterInfo
+class T_backend_app_models_clusters_py_ClusterInfo_e49919e8c77e["ClusterInfo (backend/app/models/clusters.py)"] {
   <<pydantic>>
   +id: str
   +name: str
@@ -365,8 +365,8 @@ class T_backend_app_models_containers_py_ClusterInfo_e49919e8c77e["ClusterInfo (
   +updated_at: str | None
   +stack_id: str | None
 }
-%% source-type: backend/app/models/containers.py::CreateClusterRequest
-class T_backend_app_models_containers_py_CreateClusterRequest_8a81cb6928f9["CreateClusterRequest (backend/app/models/containers.py)"] {
+%% source-type: backend/app/models/clusters.py::CreateClusterRequest
+class T_backend_app_models_clusters_py_CreateClusterRequest_8a81cb6928f9["CreateClusterRequest (backend/app/models/clusters.py)"] {
   <<pydantic>>
   +name: str
   +cluster_template_id: str
@@ -376,50 +376,8 @@ class T_backend_app_models_containers_py_CreateClusterRequest_8a81cb6928f9["Crea
   +create_timeout: int | None
   +validate_name(v: str): str
 }
-%% source-type: backend/app/models/containers.py::ZunContainerInfo
-class T_backend_app_models_containers_py_ZunContainerInfo_c549f3bc52de["ZunContainerInfo (backend/app/models/containers.py)"] {
-  <<pydantic>>
-  +uuid: str
-  +name: str
-  +status: str
-  +status_reason: str | None
-  +image: str | None
-  +command: str | None
-  +cpu: float | None
-  +memory: str | None
-  +created_at: str | None
-  +addresses: dict | None
-  +host: str | None
-}
-%% source-type: backend/app/models/containers.py::PortMapping
-class T_backend_app_models_containers_py_PortMapping_fe94caeaa4c3["PortMapping (backend/app/models/containers.py)"] {
-  <<pydantic>>
-  +container_port: int
-  +host_port: int | None
-  +protocol: str
-}
-%% source-type: backend/app/models/containers.py::CreateZunContainerRequest
-class T_backend_app_models_containers_py_CreateZunContainerRequest_a0c793c984d3["CreateZunContainerRequest (backend/app/models/containers.py)"] {
-  <<pydantic>>
-  +name: str
-  +image: str
-  +command: str | None
-  +cpu: float | None
-  +memory: str | None
-  +environment: dict~str; str~ | None
-  +ports: list~PortMapping~ | None
-  +auto_remove: bool
-  +validate_name(v: str): str
-}
-%% source-type: backend/app/models/containers.py::ContainerListResponse
-class T_backend_app_models_containers_py_ContainerListResponse_dc05218cfdf1["ContainerListResponse (backend/app/models/containers.py)"] {
-  <<pydantic>>
-  +items: list~ZunContainerInfo~
-  +service_available: bool
-  +message: str
-}
-%% source-type: backend/app/models/containers.py::StackResourceInfo
-class T_backend_app_models_containers_py_StackResourceInfo_12a39aaa3edf["StackResourceInfo (backend/app/models/containers.py)"] {
+%% source-type: backend/app/models/clusters.py::StackResourceInfo
+class T_backend_app_models_clusters_py_StackResourceInfo_12a39aaa3edf["StackResourceInfo (backend/app/models/clusters.py)"] {
   <<pydantic>>
   +resource_name: str
   +resource_type: str
@@ -428,8 +386,8 @@ class T_backend_app_models_containers_py_StackResourceInfo_12a39aaa3edf["StackRe
   +resource_status_reason: str | None
   +created_at: str | None
 }
-%% source-type: backend/app/models/containers.py::StackEventInfo
-class T_backend_app_models_containers_py_StackEventInfo_c7bee96e5a96["StackEventInfo (backend/app/models/containers.py)"] {
+%% source-type: backend/app/models/clusters.py::StackEventInfo
+class T_backend_app_models_clusters_py_StackEventInfo_c7bee96e5a96["StackEventInfo (backend/app/models/clusters.py)"] {
   <<pydantic>>
   +resource_name: str
   +resource_status: str
@@ -539,8 +497,6 @@ class T_backend_app_models_db_py_GpuQuota_9103a19c3e2a["GpuQuota (backend/app/mo
 class T_backend_app_models_db_py_K3sNodegroup_960f16cb73e4["K3sNodegroup (backend/app/models/db.py)"] {
   <<reference>>
 }
-T_backend_app_models_containers_py_CreateZunContainerRequest_a0c793c984d3 --> T_backend_app_models_containers_py_PortMapping_fe94caeaa4c3 : associates
-T_backend_app_models_containers_py_ContainerListResponse_dc05218cfdf1 --> T_backend_app_models_containers_py_ZunContainerInfo_c549f3bc52de : associates
 T_backend_app_models_database_py_CreateDbInstanceRequest_202a9c901266 --> T_backend_app_models_database_py_DbUserSpec_6647f2e48ced : associates
 T_backend_app_models_db_py_K3sCluster_02250f0cf16d --> T_backend_app_models_db_py_K3sNodegroup_960f16cb73e4 : associates
 T_backend_app_models_db_py_K3sNodegroup_960f16cb73e4 --> T_backend_app_models_db_py_K3sCluster_02250f0cf16d : associates
@@ -549,8 +505,6 @@ T_backend_app_models_db_py_K3sCluster_02250f0cf16d --> T_backend_app_models_db_p
 ```
 
 ### 관계 설명
-- `backend/app/models/containers.py::CreateZunContainerRequest --> backend/app/models/containers.py::PortMapping` — 근거: `backend/app/models/containers.py::CreateZunContainerRequest.ports`; 관계: `associates`.
-- `backend/app/models/containers.py::ContainerListResponse --> backend/app/models/containers.py::ZunContainerInfo` — 근거: `backend/app/models/containers.py::ContainerListResponse.items`; 관계: `associates`.
 - `backend/app/models/database.py::CreateDbInstanceRequest --> backend/app/models/database.py::DbUserSpec` — 근거: `backend/app/models/database.py::CreateDbInstanceRequest.users`; 관계: `associates`.
 - `backend/app/models/db.py::K3sCluster --> backend/app/models/db.py::K3sNodegroup` — 근거: `backend/app/models/db.py::K3sCluster.nodegroups`; 관계: `associates`.
 - `backend/app/models/db.py::K3sNodegroup --> backend/app/models/db.py::K3sCluster` — 근거: `backend/app/models/db.py::K3sNodegroup.cluster`; 관계: `associates`.

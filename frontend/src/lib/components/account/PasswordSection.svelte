@@ -8,7 +8,6 @@
   import { api, ApiError } from '$lib/api/client';
   import { Alert, Button, Card, Field, TextInput } from '$lib/components/ui';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
-  import { cloudShell } from '$lib/stores/cloudShell.svelte';
   import { toast } from '$lib/stores/toast';
 
   type PasswordMode = 'create' | 'change' | 'unavailable';
@@ -91,9 +90,7 @@
     logoutInProgress.set(true);
     clearAuth();
     if (known) toast.success(message, 0); else toast.error(message);
-    void cloudShell.close('logout', { keepDock: false }).catch(() => {}).finally(() => {
       void goto('/login', { replaceState: true }).finally(() => logoutInProgress.set(false));
-    });
   }
 
   async function submit(event: SubmitEvent) {

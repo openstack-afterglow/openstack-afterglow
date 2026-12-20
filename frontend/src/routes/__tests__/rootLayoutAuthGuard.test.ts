@@ -34,7 +34,7 @@ const data = {
 		site_name: 'Afterglow', site_description: '', logo_path: '', logo_dark_path: '', logo_light_path: '',
 		favicon_path: '', refresh_interval_ms: 5000,
 		services: {
-			magnum: false, manila: false, zun: false, cloud_shell: false, k3s: false, trove: false,
+			magnum: false, manila: false, k3s: false, trove: false,
 			swift: false, barbican: false, waygate: false, chat: false, mcp: false,
 		},
 		runtime: { api_base: '', s3_base: '', grafana_base: '', librechat_base: '' },

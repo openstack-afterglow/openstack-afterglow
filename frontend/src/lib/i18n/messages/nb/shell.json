@@ -43,7 +43,6 @@
 	"logout.back": "Tilbake til innlogging",
 	"logout.finished": "Du er logget ut",
 	"logout.partialTitle": "Du er logget ut i denne nettleseren",
-	"logout.shellFailed": "Kunne ikke bekrefte at åpne tilkoblinger ble lukket.",
 	"logout.localFailed": "Kunne ikke bekrefte at alle innloggingsopplysninger ble fjernet fra denne nettleseren. Lukk dette vinduet.",
 	"logout.allExplanation": "Ber om at økter avsluttes overalt, og fjerner innloggingsopplysninger fra denne nettleseren.",
 	"logout.allPartial": "Innloggingsopplysningene er fjernet fra denne nettleseren. Utlogging på andre enheter kunne ikke bekreftes.",

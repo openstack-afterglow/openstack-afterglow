@@ -13,7 +13,6 @@ const TOOL_TASK_LABELS: Record<string, string> = {
 	get afterglow_volume_snapshot_delete() { return t('task.deleteSnapshot'); },
 	get afterglow_volume_backup_delete() { return t('task.deleteBackup'); },
 	get afterglow_database_instance_delete() { return t('task.deleteDatabase'); },
-	get afterglow_container_delete() { return t('task.deleteContainer'); },
 	get afterglow_network_delete() { return t('task.deleteNetwork'); },
 	get afterglow_subnet_delete() { return t('task.deleteSubnet'); }
 };

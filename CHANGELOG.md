@@ -7,6 +7,28 @@
 
 ## [Unreleased]
 
+## [1.58.0] - 2026-12-20 (UTC)
+
+### Removed
+
+- OpenStack Zun(컨테이너 서비스) 지원을 모두 제거했습니다. 대시보드·관리자의 Containers(Zun) 화면과 메뉴, `/api/v1/containers` 계열 API, MCP 컨테이너 도구, 컨테이너 쿼터·인벤토리 항목, 튜토리얼과 번역 문구가 사라집니다. Magnum 클러스터, Drover k3s, Swift 컨테이너(버킷), Barbican 시크릿 컨테이너는 그대로입니다.
+- Zun을 사용하던 전역 Cloud Shell 구현(API, 백엔드 서비스, `services/zun-cloud-shell`, 화면 dock, Kolla/Helm 설정과 사전 점검)을 제거했습니다. kata-container 기반 대체 기능은 이후 별도로 제공할 예정이며 기존 구현은 git 기록에 남아 있습니다.
+- Kolla 사전 점검에서 원격 `openstack-client:slim` 이미지를 검사하던 단계를 제거했습니다.
+
+### Changed
+
+- 기존 `afterglow.conf`에 남은 `[services] zun`/`cloud_shell`, `zun_websocket_origin`, `[cloud_shell]` 섹션 같은 제거된 설정 키는 무시되며 시작을 막지 않습니다. 운영 설정을 바꿀 필요가 없습니다. 데이터베이스 변경은 없습니다.
+
+### Removed (English)
+
+- Removed all OpenStack Zun (container service) support: the Containers (Zun) dashboard/admin pages and menus, the `/api/v1/containers` API family, MCP container tools, container quota and inventory entries, tutorials and translations. Magnum clusters, Drover k3s, Swift containers (buckets) and Barbican secret containers are unchanged.
+- Removed the Zun-based global Cloud Shell (API, backend services, `services/zun-cloud-shell`, the dock UI, Kolla/Helm settings and prechecks). A kata-container based replacement is planned separately; git history keeps the old implementation.
+- Removed the Kolla precheck step that inspected the remote `openstack-client:slim` image.
+
+### Changed (English)
+
+- Retired keys that may remain in an existing `afterglow.conf` (`[services] zun`/`cloud_shell`, `zun_websocket_origin`, the `[cloud_shell]` section) are ignored and never block startup, so production configuration needs no change. There is no database change.
+
 ## [1.57.5] - 2026-12-20 (UTC)
 
 ### Added

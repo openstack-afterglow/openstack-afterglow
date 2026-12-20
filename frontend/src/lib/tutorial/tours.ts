@@ -2,7 +2,6 @@ import { get } from 'svelte/store';
 import { sidebarOpen } from '$lib/stores/sidebar';
 import { t } from '$lib/i18n/ns/tutorial';
 import { bucketSteps } from './steps/storage';
-import { containerSteps } from './steps/containers';
 import { secretSteps, volumeBackupSteps } from './steps/storage-secrets';
 import { iamProjectSteps } from './steps/identity';
 import { keypairSteps, floatingIpSteps, securityGroupSteps, networkSteps } from './steps/compute-network';
@@ -29,7 +28,6 @@ export const TOUR_IDS = [
 	'instance-detail-delete',
 	'volume',
 	'buckets',
-	'containers',
 	'secrets',
 	'volume-backups',
 	'iam-projects',
@@ -53,7 +51,6 @@ export const TOUR_IDS = [
 	'admin-library',
 	'admin-waygate',
 	'admin-network',
-	'admin-containers',
 	'admin-key-manager',
 	'admin-monitoring',
 	'admin-system',
@@ -139,7 +136,6 @@ const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'instance-detail-delete': { get label() { return t('tours.instanceDetailDelete.label'); }, get summary() { return t('tours.instanceDetailDelete.summary'); } },
 	volume: { get label() { return t('tours.volume.label'); }, get summary() { return t('tours.volume.summary'); } },
 	buckets: { get label() { return t('tours.buckets.label'); }, get summary() { return t('tours.buckets.summary'); } },
-	containers: { get label() { return t('tours.containers.label'); }, get summary() { return t('tours.containers.summary'); } },
 	secrets: { get label() { return t('tours.secrets.label'); }, get summary() { return t('tours.secrets.summary'); } },
 	'volume-backups': { get label() { return t('tours.volumeBackups.label'); }, get summary() { return t('tours.volumeBackups.summary'); } },
 	'iam-projects': { get label() { return t('tours.iamProjects.label'); }, get summary() { return t('tours.iamProjects.summary'); } },
@@ -174,10 +170,6 @@ const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'admin-network': {
 		get label() { return t('tours.adminNetwork.label'); },
 		get summary() { return t('tours.adminNetwork.summary'); },
-	},
-	'admin-containers': {
-		get label() { return t('tours.adminContainers.label'); },
-		get summary() { return t('tours.adminContainers.summary'); },
 	},
 	'admin-key-manager': {
 		get label() { return t('tours.adminKeyManager.label'); },
@@ -594,56 +586,6 @@ function adminNetworkSteps(): TourStep[] {
 	];
 }
 
-function adminContainersSteps(): TourStep[] {
-	const ready = '[data-tour="admin-containers-ready"]';
-	const row = '[data-tour="admin-containers-row"]';
-	return [
-		{
-			element: '[data-tour="admin-containers-header"]',
-			route: '/admin/containers',
-			get title() { return t('tours.adminContainers.step1.title'); },
-			get description() { return t('tours.adminContainers.step1.description'); },
-		},
-		{
-			element: '[data-tour="admin-containers-list"]',
-			readyElement: ready,
-			waitTimeoutMs: 20000,
-			get title() { return t('tours.adminContainers.step2.title'); },
-			get description() { return t('tours.adminContainers.step2.description'); },
-		},
-		{
-			element: row,
-			prepare: () => clickTourElement('[data-slide-panel-close]'),
-			advanceOn: 'click',
-			skipReadyElement: ready,
-			skipIf: () => isTourElementMissing(row),
-			showPrevious: true,
-			waitTimeoutMs: 20000,
-			get title() { return t('tours.adminContainers.step3.title'); },
-			get description() { return t('tours.adminContainers.step3.description'); },
-		},
-		{
-			element: '[data-tour="admin-containers-detail"]',
-			prepare: () => clickTourElement(row),
-			skipReadyElement: ready,
-			skipIf: () => isTourElementMissing(row),
-			waitTimeoutMs: 20000,
-			get title() { return t('tours.adminContainers.step4.title'); },
-			get description() { return t('tours.adminContainers.step4.description'); },
-		},
-		{
-			element: '[data-tour="admin-containers-logs"]',
-			prepare: () => clickTourElement(row),
-			advanceOn: 'click',
-			skipReadyElement: ready,
-			skipIf: () => isTourElementMissing(row),
-			showPrevious: true,
-			waitTimeoutMs: 20000,
-			get title() { return t('tours.adminContainers.step5.title'); },
-			get description() { return t('tours.adminContainers.step5.description'); },
-		},
-	];
-}
 
 function adminKeyManagerSteps(): TourStep[] {
 	const ready = '[data-tour="admin-key-manager-ready"]';
@@ -904,7 +846,6 @@ const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	volume: volumeSteps,
 	drover: droverSteps,
 	buckets: bucketSteps,
-	containers: containerSteps,
 	secrets: secretSteps,
 	'volume-backups': volumeBackupSteps,
 	'iam-projects': iamProjectSteps,
@@ -927,7 +868,6 @@ const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	'admin-library': adminLibrarySteps,
 	'admin-waygate': () => waygateSteps('/admin/waygate', 'tours.adminWaygate.step1.title'),
 	'admin-network': adminNetworkSteps,
-	'admin-containers': adminContainersSteps,
 	'admin-key-manager': adminKeyManagerSteps,
 	'admin-monitoring': adminMonitoringSteps,
 	'admin-system': adminSystemSteps,

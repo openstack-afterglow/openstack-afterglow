@@ -28,7 +28,6 @@ _RAW = {
     "database_instances": ("database", "/mgmt/instances", "instances"),
     "database_backups": ("database", "/backups", "backups"),
     "database_configurations": ("database", "/configurations", "configurations"),
-    "containers": ("session", "/v1/containers", "containers"),
     "clusters": ("container_infrastructure_management", "/clusters/detail", "clusters"),
     "cluster_templates": ("container_infrastructure_management", "/clustertemplates", "clustertemplates"),
     "stacks": ("orchestration", "/stacks", "stacks"),
@@ -78,7 +77,6 @@ def optional_inventory(mock_conn, ownership_journal, monkeypatch):
     access = mock_conn.session.auth.get_access.return_value
     access.role_names = ["admin"]
     access.is_admin_project = True
-    mock_conn.session.get_endpoint.return_value = "https://zun.example/v1"
     mock_conn.object_store.get_endpoint.return_value = f"https://swift.example/v1/AUTH_{_TARGET}"
     mock_conn.database.get_endpoint.return_value = f"https://trove.example/v1.0/{_TARGET}"
     mock_conn.orchestration.get_endpoint.return_value = f"https://heat.example/v1/{_TARGET}"

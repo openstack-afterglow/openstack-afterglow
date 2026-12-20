@@ -13,8 +13,6 @@ export interface PublicSiteConfig {
 	services: {
 		magnum: boolean;
 		manila: boolean;
-		zun: boolean;
-		cloud_shell: boolean;
 		k3s: boolean;
 		trove: boolean;
 		swift: boolean;

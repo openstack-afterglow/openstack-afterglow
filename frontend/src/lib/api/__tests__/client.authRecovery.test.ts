@@ -3,7 +3,6 @@ import { get } from 'svelte/store';
 import type * as AppEnvironment from '$app/environment';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: vi.fn().mockResolvedValue(undefined) } }));
 const mockFetch = vi.fn();
 
 const postMessage = vi.fn();

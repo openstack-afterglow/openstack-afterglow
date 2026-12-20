@@ -41,10 +41,6 @@
 	import { buildMockAuth } from '$lib/mockup/auth';
 	import { MOCKUP_QUERY_KEY, MOCKUP_SESSION_KEY, MOCKUP_SERVICE_OVERRIDES, isMockupProfileId, isMockupPathAllowed, getMockupHomePath } from '$lib/mockup/contracts';
 	import type { MockupProfileId } from '$lib/mockup/contracts';
-	import CloudShellTrigger from '$lib/components/cloud-shell/CloudShellTrigger.svelte';
-	import CloudShellAuthorizeDialog from '$lib/components/cloud-shell/CloudShellAuthorizeDialog.svelte';
-	import CloudShellDock from '$lib/components/cloud-shell/CloudShellDock.svelte';
-	import { cloudShell } from '$lib/stores/cloudShell.svelte';
 	import { t } from '$lib/i18n/ns/shell';
 	import { t as tn } from '$lib/i18n/ns/nav';
 	import { getLocale, initLocale, restoreKeyDebugMode, setLocale } from '$lib/i18n/runtime.svelte';
@@ -277,24 +273,6 @@
 	const shelllessRoutes = ['/', '/login', '/logout', '/signup', '/recover', '/auth/callback', '/select-project', '/select-domain', '/oauth/claude/authorize', '/oauth/mcp/authorize'];
 	const showAppChrome = $derived($isLoggedIn && !$logoutInProgress && !isDocumentationRoute && !shelllessRoutes.includes($page.url.pathname) && !isOnboardingRoute);
 	$effect(() => {
-		const token = $auth.token;
-		const projectId = $auth.projectId;
-		const userId = $auth.userId;
-		const sessionId = $auth.sessionId;
-		const enabled = $siteConfig.services.cloud_shell && !mockup.active && !isMockAuthActive();
-		if (!enabled || !token || !projectId || !userId || !sessionId) {
-			cloudShell.bindIdentity(null);
-			return;
-		}
-		cloudShell.bindIdentity({
-			token,
-			userId,
-			sessionId,
-			projectId,
-			projectName: $auth.projectName || projectId,
-		});
-	});
-	$effect(() => {
 		$page.url.pathname;
 		sidebarOpen.close();
 	});
@@ -411,7 +389,6 @@
 		experienceCollector?.destroy();
 		experienceCollector = undefined;
 		authVerification.dispose();
-		void cloudShell.close('destroy', { keepDock: false });
 	});
 
 	// 테마 변경 시 <html> 클래스 업데이트
@@ -480,11 +457,6 @@
 			<button onclick={() => palette.open()} aria-label={t('search.label')} class="hidden size-11 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-surface-sunken hover:text-ink-0 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] md:flex xl:hidden">
 				<svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0" /></svg>
 			</button>
-			{#if $siteConfig.services.cloud_shell && !mockup.active}
-				<div class="hidden shrink-0 lg:block">
-					<CloudShellTrigger />
-				</div>
-			{/if}
 
 			{#if $isAdmin && !mockupAdminActive}
 				{#if $page.url.pathname.startsWith('/admin')}
@@ -522,10 +494,6 @@
 	{/if}
 {/if}
 
-{#if $isLoggedIn && !$logoutInProgress && $page.url.pathname !== '/logout' && $siteConfig.services.cloud_shell && !mockup.active}
-	<CloudShellAuthorizeDialog />
-	<CloudShellDock />
-{/if}
 
 {#if $isLoggedIn}
 	<ConfirmDialog />

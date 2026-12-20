@@ -57,11 +57,11 @@ describe('allNavItems service inheritance', () => {
 	});
 
   it.each([
-    ['/admin/drover', '/admin/containers'],
+    ['/admin/drover', '/admin/drover'],
     ['/admin/usage-requests', '/admin/instances'],
-    ['/admin/drover/templates', '/admin/containers'],
+    ['/admin/drover/templates', '/admin/drover'],
     ['/admin/system-info', '/admin/services'],
-    ['/admin/drover/cluster-1', '/admin/containers'],
+    ['/admin/drover/cluster-1', '/admin/drover'],
     ['/admin/chat/stats/daily', '/admin/chat'],
     ['/admin/libraries/123', '/admin/libraries'],
     ['/admin/waygate', '/admin/topology'],

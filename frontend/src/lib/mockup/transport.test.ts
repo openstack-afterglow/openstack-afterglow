@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_MCP_CONSENT_TICKET, MOCKUP_SESSION_KEY } from '$lib/mockup/contracts';
 import type { K3sSseProgressMessage } from '$lib/api/k3sSseStream';
 import type { K3sCluster } from '$lib/types/k3s';
-import { parseContainerListResponse } from '$lib/types/zunContainer';
 import type { UserDashboardSummary } from '$lib/types/userDashboard';
 import type { SecretInfo, ContainerInfo, OrderInfo, QuotaInfo } from '$lib/api/secrets';
 let fetchMock = vi.fn();
@@ -519,16 +518,6 @@ describe('mockup transport', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('uses the native container envelope for inventory and unwraps it for My Resources', async () => {
-		// resetModules recreates the mutable tutorial singleton at this transport boundary.
-		const { maybeMockJson } = await import('./transport');
-		const response = await maybeMockJson('GET', '/api/v1/containers', undefined, 'mock-token-tutorial-scoped', 'mock-project-1');
-		expect(parseContainerListResponse(response)).toEqual({ items: [], service_available: true, message: '' });
-		const summary = await maybeMockJson<UserDashboardSummary>('GET', '/api/v1/user-dashboard/summary', undefined, 'mock-token-tutorial-scoped', 'mock-project-1');
-		if (!summary || typeof summary !== 'object' || !('projects' in summary)) throw new Error('Expected tutorial user-dashboard summary');
-		expect(summary.projects.find(project => project.project_id === 'mock-project-1')?.resources.containers).toMatchObject({ state: 'ready', count: 0, items: [] });
-		expect(fetchMock).not.toHaveBeenCalled();
-	});
 	it('serves domain-owned administrator resource totals without the retired project quota monitor', async () => {
 		sessionStorage.setItem(MOCKUP_SESSION_KEY, 'admin');
 		// Module-boundary test: vi.resetModules recreates the mutable fixture singleton.
@@ -1031,11 +1020,8 @@ describe('mockup transport', () => {
 		]);
 
 		expect(await maybeMockJson('GET', '/api/v1/admin/topology')).toMatchObject({ routers: expect.any(Array) });
-		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/all-containers')).toHaveLength(2);
 		expect(await maybeMockJson('GET', '/api/v1/admin/object-storage')).toMatchObject({ items: [expect.objectContaining({ name: 'sample-artifacts', project_id: 'mock-project-1' })], partial: false, unavailable_projects: [], unprovisioned_projects: [] });
 		expect(await maybeMockJson('GET', '/api/v1/admin/object-storage?domain_id=mock-domain&project_id=foreign')).toEqual({ items: [], project_count: 0, partial: false, unavailable_projects: [], unprovisioned_projects: [] });
-		expect(await maybeMockJson('GET', '/api/v1/admin/containers/mock-container-1')).toMatchObject({ status: 'Running' });
-		expect(await maybeMockJson('GET', '/api/v1/admin/containers/mock-container-1/logs')).toMatchObject({ logs: expect.stringContaining('ready') });
 		expect(await maybeMockJson<Array<unknown>>('GET', '/api/v1/admin/key-manager/project-quotas')).toHaveLength(2);
 		expect(await maybeMockJson('GET', '/api/v1/admin/monitoring/summary')).toMatchObject({ compute: { running_vms: 46 } });
 		expect(await maybeMockJson('GET', '/api/v1/admin/services?category=compute')).toMatchObject({ compute: [expect.objectContaining({ binary: 'nova-compute' })] });

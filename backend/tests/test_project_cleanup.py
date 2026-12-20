@@ -361,7 +361,7 @@ def test_transport_copy_disables_mutation_replay_without_changing_shared_proxy()
     "metadata",
     [
         {"afterglow_share_grant_share": "private-grant"},
-        {"afterglow_managed_by": "afterglow", "afterglow_purpose": "cloud-shell-home"},
+        {"afterglow_managed_by": "afterglow", "afterglow_purpose": "managed-volume"},
         {"afterglow_workspace": "workspace", "afterglow_signature": "signature"},
     ],
 )

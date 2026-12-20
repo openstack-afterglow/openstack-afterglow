@@ -166,7 +166,6 @@ async def test_port_domain_filter_precedes_pagination(admin_client, directory):
         "all-routers",
         "all-floating-ips",
         "all-loadbalancers",
-        "all-containers",
         "all-file-storages",
     ],
 )
@@ -365,19 +364,6 @@ def test_trove_native_pages_preserve_owning_project(directory):
     rows = trove.list_instances_admin_all_projects(directory)
     assert [row["project_id"] for row in rows] == ["a", "b"]
     assert directory.database.get.call_args.kwargs["params"] == {"marker": "one"}
-
-
-def test_zun_native_next_pages_preserve_project(directory):
-    from app.services import zun
-
-    directory.session.get.side_effect = [
-        response({"containers": [{"uuid": "one", "project_id": "a"}], "next": "ignored"}),
-        response({"containers": [{"uuid": "two", "project_id": "b"}]}),
-    ]
-    with patch.object(zun, "_get_zun_endpoint", return_value="http://zun/v1"):
-        rows = zun.list_containers_admin(directory)
-    assert [row.project_id for row in rows] == ["a", "b"]
-    assert directory.session.get.call_args.kwargs["params"] == {"marker": "one"}
 
 
 def test_manila_native_pages_are_complete(directory):

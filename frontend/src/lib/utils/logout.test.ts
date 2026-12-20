@@ -7,7 +7,6 @@ import type { ExperienceContext } from './experience';
 const mocks = vi.hoisted(() => ({ goto: vi.fn(), close: vi.fn(), post: vi.fn(), begin: vi.fn(), end: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$lib/api/client', () => ({ api: { post: mocks.post }, beginSessionRevocation: mocks.begin, endSessionRevocation: mocks.end }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: mocks.close } }));
 
 let authModule: typeof AuthModule;
 let workflow: typeof LogoutModule;
@@ -37,15 +36,15 @@ describe('visible logout workflow', () => {
 		expect(mocks.begin).toHaveBeenCalledOnce();
 		expect(mocks.goto).toHaveBeenCalledExactlyOnceWith('/logout', { replaceState: true });
 		expect(mocks.close).not.toHaveBeenCalled(); expect(mocks.post).not.toHaveBeenCalled();
-		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'running', shell: 'pending', server: 'pending', local: 'pending' });
-		await vi.waitFor(() => expect(get(workflow.logoutProgress)).toMatchObject({ shell: 'done', server: 'active', local: 'pending' }));
+		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'running', server: 'pending', local: 'pending' });
+		await vi.waitFor(() => expect(get(workflow.logoutProgress)).toMatchObject({ server: 'active', local: 'pending' }));
 		expect(get(authModule.auth).token).toBe('access-old');
 		authModule.setAuth({ token: 'access-fresh' }); refresh.resolve('access-fresh');
 		await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/api/v1/auth/logout', {}, 'access-fresh', 'project', { suppressAuthRedirect: true }));
 		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'running', server: 'active', local: 'pending' });
 		expect(get(authModule.auth).token).toBe('access-fresh');
 		request.resolve({ message: 'Logged out' }); await logout;
-		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', shell: 'done', server: 'done', local: 'done', serverNotRequired: false });
+		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', server: 'done', local: 'done', serverNotRequired: false });
 		expect(get(authModule.auth)).toMatchObject({ token: null });
 		expect(sessionStorage.getItem(authModule.AUTH_STORAGE_KEY)).toBeNull();
 		expect(writeCookie).toHaveBeenCalledWith('afterglow_session=; path=/; SameSite=Lax; max-age=0');
@@ -63,7 +62,6 @@ describe('visible logout workflow', () => {
 		request.resolve({}); await first;
 		expect(workflow.ensureLogoutStarted()).toBe(first);
 		expect(mocks.goto).toHaveBeenCalledOnce(); expect(mocks.begin).toHaveBeenCalledOnce();
-		expect(mocks.close).toHaveBeenCalledExactlyOnceWith('logout', { keepDock: false });
 		expect(mocks.post.mock.calls[0][0]).toBe('/api/v1/auth/logout');
 	});
 
@@ -94,12 +92,6 @@ describe('visible logout workflow', () => {
 		expect(document.cookie).not.toContain('afterglow_session=');
 	});
 
-	it('continues revocation and local removal after connection cleanup rejects', async () => {
-		mocks.close.mockRejectedValue(new Error('Socket close failed'));
-		await workflow.startLogout();
-		expect(get(workflow.logoutProgress)).toMatchObject({ phase: 'complete', shell: 'warning', server: 'done', local: 'done' });
-		expect(mocks.post).toHaveBeenCalledOnce();
-	});
 
 	it('does not revoke or clear a new login that replaced the owner while refresh was pending', async () => {
 		const refresh = Promise.withResolvers<string | null>(); mocks.begin.mockReturnValue(refresh.promise);

@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get, writable } from 'svelte/store';
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn(), close: vi.fn(), error: vi.fn(), invitation: vi.fn(), destination: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), goto: vi.fn(), error: vi.fn(), invitation: vi.fn(), destination: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$lib/api/client', () => ({ api: { get: mocks.get, post: mocks.post } }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({}), authReady: writable(true), logoutInProgress: writable(false), projectSwitching: writable(false), setAuth: vi.fn(), clearAuth: vi.fn()
 }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: mocks.close } }));
 vi.mock('$lib/stores/toast', () => ({ toast: { error: mocks.error } }));
 vi.mock('./domainLogin', () => ({ takePendingInvitationPath: mocks.invitation }));
 vi.mock('./mcpConsent', () => ({ postAuthDestination: mocks.destination }));
@@ -19,14 +18,13 @@ beforeEach(() => {
 	vi.resetAllMocks(); auth.set(original as never); authReady.set(true); logoutInProgress.set(false); projectSwitching.set(false);
 	vi.mocked(setAuth).mockImplementation(update => { auth.update(state => ({ ...state, ...update })); });
 	vi.mocked(clearAuth).mockImplementation(() => { authReady.set(false); auth.update(state => ({ ...state, token: null, projectId: null })); });
-	mocks.close.mockResolvedValue(undefined); mocks.get.mockResolvedValue([{ id: 'team', name: 'Team' }]); mocks.post.mockResolvedValue(response); mocks.goto.mockResolvedValue(undefined);
+	mocks.get.mockResolvedValue([{ id: 'team', name: 'Team' }]); mocks.post.mockResolvedValue(response); mocks.goto.mockResolvedValue(undefined);
 	mocks.invitation.mockReturnValue(null); mocks.destination.mockImplementation(path => path);
 });
 
 describe('successful active-project deletion continuation', () => {
 	it('exchanges the deleted scope once and preserves immutable home identity and logical session', async () => {
 		await continueAfterProjectDeletion('deleted', 'team');
-		expect(mocks.close).toHaveBeenCalledWith('project-switch', { keepDock: false });
 		expect(mocks.post).toHaveBeenCalledWith('/api/v1/auth/token/domain', { domain_id: 'team' }, 'old-token', undefined, { replayOnUnauthorized: false, suppressAuthRedirect: true, cache: 'no-store' });
 		expect(get(auth)).toMatchObject({ token: 'new-token', projectId: 'default', identityDomainId: 'home', domainId: 'team', sessionId: 'login-session', federated: true, availableProjects: [] });
 		expect(mocks.goto).toHaveBeenCalledWith('/dashboard'); expect(get(projectSwitching)).toBe(false);
@@ -63,6 +61,6 @@ describe('successful active-project deletion continuation', () => {
 	});
 	it('does not change the session when another project was deleted', async () => {
 		await continueAfterProjectDeletion('not-active', 'team');
-		expect(mocks.get).not.toHaveBeenCalled(); expect(mocks.close).not.toHaveBeenCalled(); expect(get(auth).token).toBe('old-token');
+		expect(mocks.get).not.toHaveBeenCalled(); expect(get(auth).token).toBe('old-token');
 	});
 });

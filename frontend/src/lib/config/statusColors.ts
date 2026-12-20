@@ -44,13 +44,6 @@ export const STATUS_STYLES: Record<string, StatusStyle> = {
   manage:              { tone: 'warning', get label() { return t('manage'); } },
 
 
-  // Global Cloud Shell session lifecycle.
-  cloud_shell_preparing:   { tone: 'warning', pulse: true, get label() { return t('cloudShellPreparing'); } },
-  cloud_shell_authorizing: { tone: 'info', pulse: true, get label() { return t('cloudShellAuthorizing'); } },
-  cloud_shell_ready:       { tone: 'success', get label() { return t('cloudShellReady'); } },
-  cloud_shell_ending:      { tone: 'warning', pulse: true, get label() { return t('cloudShellEnding'); } },
-  cloud_shell_closed:      { tone: 'neutral', get label() { return t('cloudShellClosed'); } },
-  cloud_shell_error:       { tone: 'danger', get label() { return t('error'); } },
   // warning + pulse — active transitions (building, deleting, detaching)
   BUILD:               { tone: 'warning', pulse: true },
   PENDING:             { tone: 'warning', pulse: true },

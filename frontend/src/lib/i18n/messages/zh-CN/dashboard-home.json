@@ -117,7 +117,6 @@
 	"myResources.category.database_backups": "数据库备份",
 	"myResources.category.k3s_clusters": "K3s 集群",
 	"myResources.category.waygate_gateways": "Waygate 网关",
-	"myResources.category.containers": "容器",
 	"myResources.category.magnum_clusters": "Magnum 集群",
 	"myResources.category.shares": "共享文件",
 	"myResources.category.share_snapshots": "共享快照",

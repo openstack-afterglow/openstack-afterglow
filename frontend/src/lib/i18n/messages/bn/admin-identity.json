@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "সিক্রেট কনটেইনার",
 	"projectDelete.resources.database_instances": "ডাটাবেস ইনস্ট্যান্স",
 	"projectDelete.resources.database_backups": "ডাটাবেস ব্যাকআপ",
-	"projectDelete.resources.containers": "কনটেইনার",
 	"projectDelete.resources.clusters": "ক্লাস্টার",
 	"projectDelete.resources.stacks": "স্ট্যাক",
 	"projectDelete.resources.share_networks": "শেয়ার নেটওয়ার্ক",

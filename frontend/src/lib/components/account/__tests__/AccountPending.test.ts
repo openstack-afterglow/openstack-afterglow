@@ -20,7 +20,6 @@ vi.mock('$lib/stores/confirm.svelte', () => ({ confirmDialog }));
 vi.mock('$lib/stores/servicePermissions', () => ({
 	canManageProject: writable(true), projectPermissions: writable({ permissions: { is_owner: true }, loading: false, error: '' }), refreshProjectPermissions: vi.fn(),
 }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock('$lib/stores/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 import ProfileSection from '../ProfileSection.svelte';
@@ -34,7 +33,6 @@ import { auth, authReady, canManageDomain, clearAuth, logoutInProgress } from '$
 import { projectPermissions } from '$lib/stores/servicePermissions';
 import { goto } from '$app/navigation';
 import { toast } from '$lib/stores/toast';
-import { cloudShell } from '$lib/stores/cloudShell.svelte';
 import type { PermissionState } from '$lib/stores/servicePermissions';
 const permissionFixture = projectPermissions as Writable<PermissionState>;
 
@@ -57,7 +55,6 @@ beforeEach(() => {
 	api.get.mockResolvedValue({ mode: 'change' });
 	(authReady as Writable<boolean>).set(true); (logoutInProgress as Writable<boolean>).set(false);
 	vi.mocked(goto).mockResolvedValue(undefined);
-	vi.mocked(cloudShell.close).mockResolvedValue(undefined);
 	auth.update((state) => ({ ...state, token: 'token', projectId: 'project', userId: 'me', federated: false, domainId: 'domain-1', domainName: 'Domain', isDomainManager: false }));
 	(canManageDomain as Writable<boolean>).set(false);
 	permissionFixture.set({ permissions: { is_owner: true, is_manager: true, can_write: true, service_permissions: {} }, loading: false, error: '' });

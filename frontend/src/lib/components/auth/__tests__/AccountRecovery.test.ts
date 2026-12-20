@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('$app/stores', () => ({ page: writable({ params: { token: 'recovery_token_12345678901234567890' } }) }));
 vi.mock('$lib/api/client', () => ({ api: mocks, ApiError }));
 vi.mock('$app/navigation', () => ({ goto: mocks.goto, invalidate: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('$lib/stores/cloudShell.svelte', () => ({ cloudShell: { close: mocks.close } }));
 vi.mock('$lib/stores/toast', () => ({ toast: { success: mocks.success, error: mocks.error } }));
 vi.mock('$lib/stores/auth', () => ({
  auth: writable({ token: null, userId: null, identityDomainId: null, projectId: null, domainId: null, sessionId: null }),

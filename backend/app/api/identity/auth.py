@@ -717,7 +717,6 @@ async def logout(response: Response, token_info: dict = Depends(get_token_info))
     pid = token_info.get("project_id") or "noscope"
     refresh_jti = token_info.get("refresh_jti")
     keystone_token = token if not refresh_jti else None
-    shell_cleanup_pending = False
 
     if refresh_jti:
         try:
@@ -731,7 +730,6 @@ async def logout(response: Response, token_info: dict = Depends(get_token_info))
                 if removed.get("user_id") != token_info["user_id"]:
                     raise HTTPException(status_code=403, detail="세션 소유권이 일치하지 않습니다.")
                 keystone_token = removed.get("keystone_token") or keystone_token
-                shell_cleanup_pending = removed.get("cloud_shell_cleanup_pending") is True
         except HTTPException:
             raise
         except Exception as exc:
@@ -749,10 +747,6 @@ async def logout(response: Response, token_info: dict = Depends(get_token_info))
             ) from exc
     await invalidate_token_cache(token, pid)
     clear_refresh_cookie(response)
-    if shell_cleanup_pending:
-        raise HTTPException(
-            status_code=503, detail="Cloud Shell 자격 증명 폐기가 대기 중입니다. 세션은 종료되었습니다."
-        )
     return {"message": "로그아웃 완료"}
 
 

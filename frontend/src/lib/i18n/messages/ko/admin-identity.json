@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "시크릿 컨테이너",
 	"projectDelete.resources.database_instances": "데이터베이스 인스턴스",
 	"projectDelete.resources.database_backups": "데이터베이스 백업",
-	"projectDelete.resources.containers": "컨테이너",
 	"projectDelete.resources.clusters": "클러스터",
 	"projectDelete.resources.stacks": "스택",
 	"projectDelete.resources.share_networks": "공유 네트워크",

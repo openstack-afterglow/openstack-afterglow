@@ -34,7 +34,7 @@
 		const svcs = $siteConfig.services as Record<string, boolean> | undefined;
 		if (!section.service) return true;
 		if (section.service === 'manila') return svcs?.manila ?? false;
-		if (section.service === 'containers') return (svcs?.magnum ?? false) || (svcs?.zun ?? false) || (svcs?.k3s ?? false);
+		if (section.service === 'containers') return (svcs?.magnum ?? false) || (svcs?.k3s ?? false);
 		// AI 채팅은 services.chat([services] chat = true + [chat] base_url 설정)일 때만 노출
 		if (section.service === 'chat') return svcs?.chat ?? false;
 		return svcs?.[section.service] ?? false;
@@ -54,7 +54,6 @@
 		const svcs = $siteConfig.services as Record<string, boolean> | undefined;
 		if (!item.service) return true;
 		if (item.service === 'magnum') return svcs?.magnum ?? false;
-		if (item.service === 'zun') return svcs?.zun ?? false;
 		if (item.service === 'k3s') return svcs?.k3s ?? false;
 		if (item.service === 'waygate') return svcs?.waygate ?? false;
 		if (item.service === 'chat') return svcs?.chat ?? false;

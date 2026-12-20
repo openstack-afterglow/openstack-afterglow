@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "Bekas rahsia",
 	"projectDelete.resources.database_instances": "Instans pangkalan data",
 	"projectDelete.resources.database_backups": "Sandaran pangkalan data",
-	"projectDelete.resources.containers": "Bekas",
 	"projectDelete.resources.clusters": "Kluster",
 	"projectDelete.resources.stacks": "Tindanan",
 	"projectDelete.resources.share_networks": "Rangkaian perkongsian",

@@ -3,7 +3,6 @@
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 
 import pytest
 from fastapi import HTTPException, Request
@@ -29,7 +28,6 @@ CATEGORIES = {
     "database_backups",
     "k3s_clusters",
     "waygate_gateways",
-    "containers",
     "magnum_clusters",
     "shares",
     "share_snapshots",
@@ -165,7 +163,6 @@ class InventoryState:
             "snapshots": "share_snapshots",
             "share_networks": "share_networks",
             "security_services": "security_services",
-            "containers": "containers",
         }[key]
         return {key: self.rows(project, category)}
 
@@ -211,12 +208,6 @@ class InventoryState:
             ),
         )
         conn.object_store.get_endpoint = lambda: f"https://swift.test/v1/AUTH_{project}"
-        conn.session.get = lambda url: self.rest(
-            project,
-            urlsplit(url).path + ("?" + urlsplit(url).query if urlsplit(url).query else ""),
-            "containers",
-            "https://zun.test/v1",
-        )
         self.connections.append(conn)
         return conn
 
@@ -341,7 +332,6 @@ async def inventory_http(monkeypatch, auth_directory):
     monkeypatch.setattr(inventory.keystone.v3, "Token", Token)
     monkeypatch.setattr(inventory.keystone._get_admin_ks_client().role_assignments, "list", observed_assignments)
     monkeypatch.setattr(inventory.manila, "get_client", state.manila)
-    monkeypatch.setattr(inventory.zun, "_get_zun_endpoint", lambda conn: "https://zun.test/v1")
     monkeypatch.setattr(inventory.swift, "_apply_endpoint_override", lambda conn: None)
     monkeypatch.setattr(inventory.service_proxy, "get_json", state.remote)
     monkeypatch.setattr(inventory.service_proxy, "package_member_request", state.package)
@@ -518,7 +508,7 @@ async def test_summary_all_categories_owning_metadata_and_no_secrets(inventory_h
 @pytest.mark.asyncio
 async def test_summary_rejects_foreign_owners_and_labels_unknown_creator_project_shared(inventory_http):
     state, client = inventory_http
-    for category in ("instances", "volumes", "networks", "images", "containers", "k3s_clusters", "waygate_gateways"):
+    for category in ("instances", "volumes", "networks", "images", "k3s_clusters", "waygate_gateways"):
         owner_field = "owner" if category == "images" else "project_id"
         state.data["p-a", category] = [{"id": "foreign", owner_field: "foreign", "user_id": "user-a"}]
     for category in ("instances", "volumes", "keypairs"):
@@ -551,7 +541,6 @@ async def test_summary_distinguishes_disabled_denied_failed_empty_and_partial(in
     state.errors["p-a", "volumes"] = RuntimeError("SECRET-DATABASE-URL")
     state.errors["p-b", "volumes"] = HTTPException(403, "private policy detail")
     state.errors["p-a", "instances"] = RuntimeError("Nova outage")
-    state.errors["p-a", "containers"] = HTTPException(401, "expired native credential")
     state.errors["p-b", "shares"] = HTTPException(503, "Manila outage")
     state.data["p-b", "instances"] = [
         {"id": "vm", "project_id": "p-b", "user_id": "user-a", "flavor": {"vcpus": 4, "ram": 4096}}
@@ -563,7 +552,6 @@ async def test_summary_distinguishes_disabled_denied_failed_empty_and_partial(in
     alpha, beta = data["projects"]
     assert alpha["resources"]["k3s_clusters"]["state"] == "denied"
     assert alpha["resources"]["waygate_gateways"]["state"] == "denied"
-    assert alpha["resources"]["containers"]["state"] == "denied"
     assert alpha["resources"]["networks"] == {"state": "ready", "count": 0, "items": []}
     assert alpha["resources"]["volumes"]["state"] == "failed"
     assert beta["resources"]["volumes"]["state"] == "denied"
@@ -787,7 +775,6 @@ async def test_summary_empty_membership_is_known_empty_not_injected_current_proj
         ("share_snapshots", "snapshots", "/snapshots/detail", "https://manila.test/v2/p-a"),
         ("share_networks", "share_networks", "/share-networks/detail", "https://manila.test/v2/p-a"),
         ("security_services", "security_services", "/security-services/detail", "https://manila.test/v2/p-a"),
-        ("containers", "containers", "/v1/containers", "https://zun.test"),
     ],
 )
 async def test_summary_native_pagination_complete(category, key, path, endpoint, inventory_http):
@@ -1006,9 +993,7 @@ async def test_summary_native_scope_without_creator_is_project_owned(inventory_h
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "category", ["networks", "instances", "images", "containers", "k3s_clusters", "waygate_gateways"]
-)
+@pytest.mark.parametrize("category", ["networks", "instances", "images", "k3s_clusters", "waygate_gateways"])
 async def test_summary_missing_required_provider_owner_is_unavailable(inventory_http, category):
     state, client = inventory_http
     state.data["p-a", category] = [{"id": "not-proven", "user_id": "user-a"}]
@@ -1109,40 +1094,6 @@ async def test_summary_project_rescope_outage_is_not_empty(inventory_http, monke
     )
     assert not any(project == "p-b" for project, _ in state.calls)
     assert "private rescope" not in response.text
-
-
-@pytest.mark.asyncio
-async def test_summary_zun_native_top_level_next_pagination(inventory_http):
-    state, client = inventory_http
-    state.pages["p-a", "/v1/containers"] = {
-        "containers": [{"uuid": "container-1", "project_id": "p-a"}],
-        "next": "https://zun.test/v1/containers?marker=container-1",
-    }
-    state.pages["p-a", "/v1/containers?marker=container-1"] = {
-        "containers": [{"uuid": "container-2", "project_id": "p-a"}],
-        "next": None,
-    }
-    response = await client.get(URL)
-    assert response.status_code == 200
-    value = response.json()["projects"][0]["resources"]["containers"]
-    assert value["state"] == "ready" and value["count"] == 2
-    assert [item["id"] for item in value["items"]] == ["container-1", "container-2"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "native_next", ["https://foreign.test/v1/containers?marker=x", "/v1/containers?all_projects=True", {}, ""]
-)
-async def test_summary_zun_native_next_rejects_unsafe_or_malformed_url(inventory_http, native_next):
-    state, client = inventory_http
-    state.pages["p-a", "/v1/containers"] = {
-        "containers": [{"uuid": "partial", "project_id": "p-a"}],
-        "next": native_next,
-    }
-    response = await client.get(URL)
-    assert response.status_code == 200
-    value = response.json()["projects"][0]["resources"]["containers"]
-    assert value == {"state": "failed", "count": None, "items": [], "error": "inventory_unavailable"}
 
 
 @pytest.mark.asyncio

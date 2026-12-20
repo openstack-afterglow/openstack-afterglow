@@ -28,7 +28,6 @@ _PUBLIC_SCHEMA: dict[str, dict[str, type]] = {
     "services": {
         "magnum": bool,
         "manila": bool,
-        "zun": bool,
         "k3s": bool,
         "trove": bool,
         "swift": bool,

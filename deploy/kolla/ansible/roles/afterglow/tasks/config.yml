@@ -24,33 +24,6 @@
     - afterglow_effective_config.openstack.service_project_id | length == 0
     - afterglow_service_project_lookup.projects | default([]) | length == 1
 
-- name: Config | Resolve Cloud Shell service project ID
-  become: true
-  kolla_toolbox:
-    container_engine: "{{ kolla_container_engine }}"
-    module_name: openstack.cloud.project_info
-    module_args:
-      auth: "{{ openstack_auth }}"
-      cloud: "{{ openstack_auth_cloud }}"
-      name: "{{ afterglow_cloud_shell_project_name }}"
-  register: afterglow_cloud_shell_project_lookup
-  changed_when: false
-  no_log: true
-  when:
-    - inventory_hostname in groups['afterglow']
-    - afterglow_effective_config.services.cloud_shell | bool
-    - afterglow_effective_config.cloud_shell.service_project_id | length == 0
-
-- name: Config | Set resolved native Cloud Shell service project ID
-  ansible.builtin.set_fact:
-    afterglow_cloud_shell_project_id: "{{ afterglow_cloud_shell_project_lookup.projects[0].id }}"
-  no_log: true
-  when:
-    - inventory_hostname in groups['afterglow']
-    - afterglow_effective_config.services.cloud_shell | bool
-    - afterglow_effective_config.cloud_shell.service_project_id | length == 0
-    - afterglow_cloud_shell_project_lookup.projects | default([]) | length == 1
-
 # Rebuild from current native inputs, not a previously merged/generated output.
 # Operator keys remain authoritative after native project-ID discovery as well.
 - name: Config | Refresh effective settings after project discovery
@@ -60,11 +33,7 @@
   ansible.builtin.assert:
     that:
       - afterglow_effective_config.openstack.service_project_id | length > 0
-      - >-
-        not (afterglow_effective_config.services.cloud_shell | bool) or
-        (afterglow_effective_config.cloud_shell.service_project_id | length > 0 and
-         afterglow_effective_config.cloud_shell.service_project_id != afterglow_effective_config.openstack.service_project_id)
-    fail_msg: "Afterglow service project must resolve uniquely; enabled Cloud Shell requires a different dedicated project"
+    fail_msg: "Afterglow service project must resolve uniquely"
   no_log: true
   when: inventory_hostname in groups['afterglow']
 

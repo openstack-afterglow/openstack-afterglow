@@ -63,7 +63,6 @@
 			load_balancer_active?: number;
 		};
 		containers: {
-			zun_count: number | null;
 			k3s_count: number;
 			k3s_active?: number;
 			k3s_available?: boolean;
@@ -305,7 +304,6 @@
 			<h2 class="text-sm font-semibold text-ink-0 mb-4">{t('monitoring.summary.containers')}</h2>
 
 			<div class="grid grid-cols-2 gap-3">
-				<SummaryStatCard value={summary.containers.zun_count ?? t(summary.unavailable_sections?.includes('containers') ? 'overview.availability.unknown' : 'overview.availability.disabled')} label={t('monitoring.summary.zunContainers')} size="lg" />
 				<SummaryStatCard
 					value={summary.containers.k3s_available === false ? t('monitoring.summary.unavailable') : summary.containers.k3s_count}
 					label={t('monitoring.summary.droverClusters')}
@@ -320,9 +318,6 @@
 			</div>
 
 			<div class="mt-4 pt-4 border-t border-line grid grid-cols-2 gap-2">
-				<a href="/admin/containers" class="flex items-center justify-center gap-1.5 text-xs text-warm-text hover:text-warm-text-hover transition-colors bg-surface-sunken rounded-lg py-2">
-					{t('monitoring.summary.containerList')}
-				</a>
 				<a href="/admin/drover" class="flex items-center justify-center gap-1.5 text-xs text-warm-text hover:text-warm-text-hover transition-colors bg-surface-sunken rounded-lg py-2">
 					{t('monitoring.summary.droverLink')}
 				</a>

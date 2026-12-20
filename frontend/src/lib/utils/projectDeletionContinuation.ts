@@ -2,7 +2,6 @@ import { goto } from '$app/navigation';
 import { derived, get } from 'svelte/store';
 import { api } from '$lib/api/client';
 import { auth, authReady, logoutInProgress, projectSwitching, setAuth, clearAuth } from '$lib/stores/auth';
-import { cloudShell } from '$lib/stores/cloudShell.svelte';
 import { toast } from '$lib/stores/toast';
 import type { AvailableDomain, SessionTokenResponse } from '$lib/types/auth';
 import { domainAuthState, sessionScopeKey } from './authSession';
@@ -25,7 +24,6 @@ export async function continueAfterProjectDeletion(projectId: string, domainId: 
 	const current = () => !retired && sessionScopeKey(get(auth)) === owner && get(authReady) && !get(logoutInProgress);
 	const options = { replayOnUnauthorized: false, suppressAuthRedirect: true, cache: 'no-store' as const };
 	try {
-		await cloudShell.close('project-switch', { keepDock: false });
 		if (!current()) return;
 		const domains = await api.get<AvailableDomain[]>('/api/v1/auth/domains', get(auth).token!, undefined, { refresh: true, suppressAuthRedirect: true });
 		if (!current()) return;

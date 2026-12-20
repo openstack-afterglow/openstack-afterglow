@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "ভলিউম স্ন্যাপশট মুছে ফেলা",
 	"task.deleteBackup": "ভলিউম ব্যাকআপ মুছে ফেলা",
 	"task.deleteDatabase": "ডেটাবেস ইনস্ট্যান্স মুছে ফেলা",
-	"task.deleteContainer": "কনটেইনার মুছে ফেলা",
 	"task.deleteNetwork": "নেটওয়ার্ক মুছে ফেলা",
 	"task.deleteSubnet": "সাবনেট মুছে ফেলা",
 	"task.mcp": "MCP: {name}",

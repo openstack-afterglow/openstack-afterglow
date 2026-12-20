@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "Xóa bản chụp nhanh ổ đĩa",
 	"task.deleteBackup": "Xóa bản sao lưu ổ đĩa",
 	"task.deleteDatabase": "Xóa phiên bản cơ sở dữ liệu",
-	"task.deleteContainer": "Xóa vùng chứa",
 	"task.deleteNetwork": "Xóa mạng",
 	"task.deleteSubnet": "Xóa mạng con",
 	"task.mcp": "MCP: {name}",

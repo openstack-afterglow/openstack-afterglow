@@ -252,13 +252,6 @@ def _render_backend_template(**overrides: object) -> str:
     for key in (
         "backend_port",
         "frontend_port",
-        "cloud_shell_home_size_gib",
-        "cloud_shell_cpu",
-        "cloud_shell_memory_mib",
-        "cloud_shell_idle_timeout_seconds",
-        "cloud_shell_max_session_seconds",
-        "cloud_shell_ticket_ttl_seconds",
-        "cloud_shell_reconcile_interval_seconds",
     ):
         context["afterglow_" + key] = 1
     context["afterglow_rbd_volume_pools"] = {}

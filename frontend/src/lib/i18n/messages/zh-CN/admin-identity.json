@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "密钥容器",
 	"projectDelete.resources.database_instances": "数据库实例",
 	"projectDelete.resources.database_backups": "数据库备份",
-	"projectDelete.resources.containers": "容器",
 	"projectDelete.resources.clusters": "集群",
 	"projectDelete.resources.stacks": "栈",
 	"projectDelete.resources.share_networks": "共享网络",

@@ -191,7 +191,6 @@ async def test_unsupported_disabled_and_failed_services_are_explicit(native, mon
     monkeypatch.setattr(monitoring, "_admin_rows", denied)
     data = await monitoring.manager_workspace(native.conn, DOMAIN)
     assert metric(data["resources"], "keypairs")["error"] == "domain_aggregate_unsupported"
-    assert metric(data["resources"], "containers")["status"] == "disabled"
     assert metric(data["resources"], "networks")["status"] == "denied"
     assert metric(data["resources"], "quota_network")["value"] is None
     assert metric(data["resources"], "quota_shares")["status"] == "disabled"

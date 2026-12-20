@@ -43,7 +43,6 @@
 	"logout.back": "Back to sign in",
 	"logout.finished": "You have been signed out",
 	"logout.partialTitle": "Signed out in this browser",
-	"logout.shellFailed": "Could not confirm that open connections were closed.",
 	"logout.localFailed": "Could not confirm that all sign-in credentials were removed from this browser. Please close this window.",
 	"logout.allExplanation": "Requesting that sessions end everywhere and removing sign-in credentials from this browser.",
 	"logout.allPartial": "Sign-in credentials have been removed from this browser. Sign-out on other devices could not be confirmed.",

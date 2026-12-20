@@ -56,7 +56,6 @@
 	"task.deleteSnapshot": "Padam petikan volum",
 	"task.deleteBackup": "Padam sandaran volum",
 	"task.deleteDatabase": "Padam instans pangkalan data",
-	"task.deleteContainer": "Padam bekas",
 	"task.deleteNetwork": "Padam rangkaian",
 	"task.deleteSubnet": "Padam subnet",
 	"task.mcp": "MCP: {name}",

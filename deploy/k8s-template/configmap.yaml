@@ -393,32 +393,8 @@ data:
     [services]
     magnum = false
     manila = true
-    zun = true
-    cloud_shell = false
     k3s = true
     lumen_external_url = ""
-
-    [cloud_shell]
-    service_project_id = ""
-    # Production must pin the published manifest digest before enabling Cloud Shell.
-    image = "ghcr.io/openstack-afterglow/openstack-client:slim"
-    image_pull_policy = ""
-    registry_id = ""
-    # Empty network_id uses the dedicated project's external-connected default network.
-    # "default" resolves the dedicated project's default group with its existing rules.
-    network_id = ""
-    security_group = "default"
-    auth_url = ""
-    interface = "public"
-    volume_type = ""
-    home_size_gib = 5
-    cpu = 1.0
-    memory_mib = 1024
-    idle_timeout_seconds = 1200
-    max_session_seconds = 3600
-    ticket_ttl_seconds = 60
-    reconcile_interval_seconds = 60
-    zun_websocket_origin = ""
 
     [instance_health]
     callback_base_url = "https://example.com/"

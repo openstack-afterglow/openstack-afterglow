@@ -5,7 +5,6 @@ openstacksdk의 conn.object_store 프록시를 사용.
 오브젝트 목록(list_objects)은 부분·빈 결과가 캐시되지 않도록 오류를 전파한다.
 
 주의: Swift "컨테이너"는 오브젝트 스토리지 버킷을 의미.
-Zun "컨테이너"와 혼동 방지를 위해 변수/응답 키에 object_storage_ 접두어 사용.
 """
 
 from __future__ import annotations

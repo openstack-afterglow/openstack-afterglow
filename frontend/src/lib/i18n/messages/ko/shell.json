@@ -43,7 +43,6 @@
 	"logout.back": "로그인으로 돌아가기",
 	"logout.finished": "로그아웃이 완료되었습니다",
 	"logout.partialTitle": "브라우저에서 로그아웃했습니다",
-	"logout.shellFailed": "열린 연결의 종료를 확인하지 못했습니다.",
 	"logout.localFailed": "브라우저 인증정보를 완전히 제거했는지 확인하지 못했습니다. 이 창을 닫아 주세요.",
 	"logout.allExplanation": "모든 위치의 세션 종료를 요청하고 이 브라우저의 인증정보를 제거합니다.",
 	"logout.allPartial": "이 브라우저의 인증정보는 제거했습니다. 다른 기기의 세션 종료는 확인하지 못했습니다.",

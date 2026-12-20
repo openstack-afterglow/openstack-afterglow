@@ -16,7 +16,6 @@ def _sources(monkeypatch):
         admin,
         "get_settings",
         lambda: SimpleNamespace(
-            service_zun_enabled=True,
             service_manila_enabled=True,
             service_trove_enabled=True,
             service_swift_enabled=True,
@@ -37,7 +36,6 @@ def _sources(monkeypatch):
             "gpu_instances": 0,
             "instance_stats": {"total": 0, "active": 0, "shutoff": 0, "error": 0, "other": 0},
         },
-        "containers": 0,
         "file_storage": 0,
         "database_instances": 0,
         "object_storage": AccountContainerCount(0, 0),
@@ -58,7 +56,6 @@ async def test_overview_successful_empty_inventory_is_zero(admin_client, monkeyp
     assert data["vcpus"] == {"total": 0, "allowed": 0, "used": 0}
     assert data["disk_gb"] == {"total": 0, "used": 0, "volumes": 0, "images": 0}
     assert data["instance_stats"]["total"] == 0
-    assert data["containers_count"] == 0
     assert data["object_storage_containers_count"] == 0
     assert data["object_storage_unreadable_accounts"] == 0
     assert data["unavailable_sections"] == []
@@ -73,7 +70,6 @@ async def test_overview_successful_empty_inventory_is_zero(admin_client, monkeyp
         ("hypervisors", "hypervisors", "hypervisor_count"),
         ("placement", "placement", None),
         ("servers", "instances", "instance_stats"),
-        ("containers", "containers", "containers_count"),
         ("file_storage", "file_storage", "file_storage_count"),
         ("database_instances", "database", "database_instances_count"),
         ("object_storage", "object_storage", "object_storage_containers_count"),
@@ -179,14 +175,12 @@ def test_disabled_collectors_are_not_empty_inventories(monkeypatch):
         admin,
         "get_settings",
         lambda: SimpleNamespace(
-            service_zun_enabled=False,
             service_manila_enabled=False,
             service_trove_enabled=False,
             service_swift_enabled=False,
         ),
     )
     conn = MagicMock()
-    assert admin._fetch_overview_containers(conn) is None
     assert admin._fetch_overview_file_storage(conn) is None
     assert admin._fetch_overview_database_instances(conn) is None
     assert admin._fetch_overview_object_storage(conn) is None
@@ -252,7 +246,6 @@ async def test_overview_disabled_swift_has_no_observation(admin_client, monkeypa
         admin,
         "get_settings",
         lambda: SimpleNamespace(
-            service_zun_enabled=True,
             service_manila_enabled=True,
             service_trove_enabled=True,
             service_swift_enabled=False,
@@ -264,27 +257,6 @@ async def test_overview_disabled_swift_has_no_observation(admin_client, monkeypa
     assert data["object_storage_unreadable_accounts"] is None
     assert data["disabled_sections"] == ["object_storage"]
     assert "object_storage" not in data["unavailable_sections"]
-
-
-@pytest.mark.asyncio
-async def test_overview_disabled_source_has_explicit_availability(admin_client, monkeypatch):
-    patch_redis_cache_miss(monkeypatch)
-    _sources(monkeypatch)
-    monkeypatch.setattr(
-        admin,
-        "get_settings",
-        lambda: SimpleNamespace(
-            service_zun_enabled=False,
-            service_manila_enabled=True,
-            service_trove_enabled=True,
-            service_swift_enabled=True,
-        ),
-    )
-    monkeypatch.setattr(admin, "_fetch_overview_containers", lambda conn: None)
-    data = (await admin_client.get("/api/v1/admin/overview")).json()
-    assert data["containers_count"] is None
-    assert data["disabled_sections"] == ["containers"]
-    assert "containers" not in data["unavailable_sections"]
 
 
 @pytest.mark.asyncio
@@ -301,9 +273,7 @@ async def test_identity_summary_marks_failed_sections(admin_client, mock_conn, m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("collector", "section"), [("servers", "instances"), ("containers", "containers"), ("file_storage", "file_storage")]
-)
+@pytest.mark.parametrize(("collector", "section"), [("servers", "instances"), ("file_storage", "file_storage")])
 async def test_monitoring_preserves_known_sections_after_optional_failure(
     admin_client, monkeypatch, collector, section
 ):
@@ -342,8 +312,6 @@ async def test_monitoring_preserves_known_sections_after_optional_failure(
     if section == "instances":
         assert data["compute"]["instance_stats"] is None
         assert data["compute"]["gpu_instances"] is None
-    elif section == "containers":
-        assert data["containers"]["zun_count"] is None
     else:
         assert data["storage"]["file_storage_count"] is None
 

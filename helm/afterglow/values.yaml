@@ -564,8 +564,6 @@ gpu:
 services:
   magnum: false
   manila: true
-  zun: false
-  cloud_shell: false
   k3s: true
   swift: false
   trove: false
@@ -575,36 +573,6 @@ services:
   lumenExternalUrl: ""
 
 # -----------------------------------------------------------------------------
-# [cloud_shell]
-# -----------------------------------------------------------------------------
-cloudShell:
-  serviceProjectId: ""
-  # Production must override this development tag with a published manifest digest.
-  image: "ghcr.io/openstack-afterglow/openstack-client:slim"
-  # Empty uses Zun's default. Explicit policies require Zun's admin policy permission.
-  imagePullPolicy: ""
-  # Optional private-registry UUID owned by the dedicated Cloud Shell project.
-  registryId: ""
-  # Containers and home volumes live in serviceProjectId, never in user projects.
-  # Empty networkId uses that project's external-connected default network.
-  networkId: ""
-  # Selected group must have no ingress or remote-group rules; ordinary default
-  # groups with lateral ingress are rejected. Egress SGs alone do not deny metadata.
-  securityGroup: "default"
-  authUrl: ""
-  interface: "public"
-  volumeType: ""
-  homeSizeGib: 5
-  cpu: 1.0
-  memoryMib: 1024
-  # Must match native driver deny routes; append operator management CIDRs.
-  blockedCidrs: ["169.254.169.254/32", "fd00:ec2::254/128", "fe80::a9fe:a9fe/128"]
-  idleTimeoutSeconds: 1200
-  maxSessionSeconds: 3600
-  ticketTtlSeconds: 60
-  reconcileIntervalSeconds: 60
-  zunWebsocketOrigin: ""
-
 # File-managed login methods; generated from [auth] without client secrets.
 auth:
   configToml: ""

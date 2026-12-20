@@ -48,7 +48,7 @@ beforeEach(() => {
 	initLocale('ko');
 	for (const key of preferenceKeys) localStorage.removeItem(key);
 	mockPage.set({ url: new URL('http://localhost/admin/chat/users'), data: {} });
-	initSiteConfig({ services: { chat: false, k3s: false, zun: false, waygate: false, manila: false, trove: false, swift: false } });
+	initSiteConfig({ services: { chat: false, k3s: false, waygate: false, manila: false, trove: false, swift: false } });
 	betaFeatures.set({ ...DEFAULT_BETA_FEATURES });
 	sidebarOpen.close();
 	sidebarExpanded.open();
@@ -66,7 +66,7 @@ afterEach(() => {
 	auth.set(initialAuth);
 	for (const key of preferenceKeys) localStorage.removeItem(key);
 	betaFeatures.set({ ...DEFAULT_BETA_FEATURES });
-	siteConfig.update(current => ({ ...current, services: { ...current.services, chat: false, k3s: false, zun: false, waygate: false, manila: false, trove: false, swift: false } }));
+	siteConfig.update(current => ({ ...current, services: { ...current.services, chat: false, k3s: false, waygate: false, manila: false, trove: false, swift: false } }));
 });
 async function openCatalog() {
 	sidebarOpen.open();
@@ -255,7 +255,7 @@ describe('administrator global navigation', () => {
 		expect(get(auth)).toEqual(authBefore);
 	});
 	it('makes all administration destinations reachable from the global drawer', async () => {
-		initSiteConfig({ services: { chat: true, zun: true, k3s: true, waygate: true, manila: true, trove: true, swift: true } });
+		initSiteConfig({ services: { chat: true, k3s: true, waygate: true, manila: true, trove: true, swift: true } });
 		betaFeatures.update(current => ({ ...current, keyManager: true }));
 		await navigate('/admin');
 		render(AdminSidebar);
@@ -264,7 +264,7 @@ describe('administrator global navigation', () => {
 			'/admin', '/admin/instances', '/admin/usage-requests', '/admin/flavors', '/admin/images', '/admin/hypervisors',
 			'/admin/volumes', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage',
 			'/admin/topology', '/admin/networks', '/admin/floating-ips', '/admin/routers', '/admin/loadbalancers', '/admin/ports', '/admin/waygate',
-			'/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains',
+			'/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains',
 			'/admin/libraries', '/admin/secrets', '/admin/monitoring', '/admin/monitoring/node', '/admin/monitoring/aodh', '/admin/monitoring/gnocchi',
 			'/admin/monitoring/mysql', '/admin/monitoring/proxysql', '/admin/monitoring/haproxy', '/admin/monitoring/rabbitmq', '/admin/monitoring/memcached', '/admin/monitoring/valkey',
 			'/admin/monitoring/etcd', '/admin/monitoring/libvirt', '/admin/monitoring/openstack', '/admin/monitoring/ceph',
@@ -305,7 +305,7 @@ describe('administrator contextual navigation ownership', () => {
 		['/admin/monitoring/gnocchi', '/admin/monitoring/gnocchi', '/admin/monitoring/aodh'],
 		['/admin/projects/project-1', '/admin/projects', '/admin/users'],
 	])('selects the longest visible route and its siblings at %s', async (path, href, sibling) => {
-		initSiteConfig({ services: { zun: true, k3s: true, chat: true, waygate: true } });
+		initSiteConfig({ services: { k3s: true, chat: true, waygate: true } });
 		await navigate(path);
 		render(AdminSidebar);
 		await tick();
@@ -339,20 +339,6 @@ describe('administrator contextual navigation ownership', () => {
 });
 
 describe('administrator navigation visibility gates', () => {
-	it.each([
-		[{ zun: false, k3s: true }, '/admin/drover/templates', ['/admin/containers'], ['/admin/drover', '/admin/drover/templates']],
-		[{ zun: true, k3s: false }, '/admin/containers', ['/admin/drover', '/admin/drover/templates'], ['/admin/containers']],
-	] as const)('preserves independent container service gates with %j', async (services, href, hidden, visible) => {
-		initSiteConfig({ services });
-		await navigate(href);
-		render(AdminSidebar);
-		await tick();
-		expect(destination(screen, href).getAttribute('aria-current')).toBe('page');
-		for (const path of hidden) expect(queryDestination(screen, path)).toBeNull();
-		const menu = await openCatalog();
-		for (const path of hidden) expect(queryDestination(menu, path)).toBeNull();
-		for (const path of visible) destination(menu, path);
-	});
 	it('removes disabled service destinations without hiding the remaining groups', async () => {
 		await navigate('/admin/networks');
 		render(AdminSidebar);
@@ -360,7 +346,7 @@ describe('administrator navigation visibility gates', () => {
 		expect(destination(screen, '/admin/networks').getAttribute('aria-current')).toBe('page');
 		expect(queryDestination(screen, '/admin/waygate')).toBeNull();
 		const menu = await openCatalog();
-		for (const href of ['/admin/containers', '/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains', '/admin/waygate', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage']) expect(queryDestination(menu, href)).toBeNull();
+		for (const href of ['/admin/drover', '/admin/drover/templates', '/admin/chat', '/admin/chat/models', '/admin/chat/tools', '/admin/chat/stats', '/admin/chat/users', '/admin/chat/domains', '/admin/waygate', '/admin/file-storage', '/admin/database-instances', '/admin/object-storage']) expect(queryDestination(menu, href)).toBeNull();
 		for (const key of ['sections.lumen', 'sections.containers'] as const) expect(menu.queryByRole('button', { name: t(key) })).toBeNull();
 		for (const href of ['/admin/volumes', '/admin/networks']) destination(menu, href);
 	});
@@ -386,7 +372,6 @@ describe('administrator navigation visibility gates', () => {
 		await tick();
 		expect(destination(screen, '/admin/secrets').getAttribute('aria-current')).toBe('page');
 		const menu = await openCatalog();
-		destination(menu, '/admin/containers');
 		destination(menu, '/admin/secrets');
 		destination(menu, '/admin/projects');
 		destination(menu, '/admin/chat');

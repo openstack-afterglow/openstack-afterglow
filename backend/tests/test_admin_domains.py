@@ -607,7 +607,6 @@ async def test_monitoring_counts_only_authoritative_domain_projects_and_reports_
     assert metric(data, "volume_backups")["value"] is None
     assert metric(data, "volume_backups")["error"] == "owner_unavailable"
     assert metric(data, "keypairs")["error"] == "domain_aggregate_unsupported"
-    assert metric(data, "containers")["status"] == "disabled"
     assert metric(data, "quota_instances") == {**metric(data, "quota_instances"), "value": 10, "kind": "allocation"}
     assert metric(data, "quota_cores")["status"] == "unlimited" and metric(data, "quota_cores")["value"] is None
     assert metric(data, "quota_gigabytes")["status"] == "denied" and metric(data, "quota_gigabytes")["value"] is None

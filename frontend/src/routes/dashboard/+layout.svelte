@@ -25,8 +25,7 @@
 	);
 	// Terminal routes own live sockets and scrollback; language is display state, not their lifetime.
 	const pageLocaleKey = $derived(
-		$page.route.id === '/dashboard/containers/instances/[id]'
-		|| $page.route.id === '/dashboard/drover'
+		$page.route.id === '/dashboard/drover'
 		|| $page.route.id === '/dashboard/drover/[id]'
 			? $page.route.id
 			: getLocale(),

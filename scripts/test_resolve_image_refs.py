@@ -155,27 +155,27 @@ class ResolverTests(unittest.TestCase):
 
     def test_selected_slim_tag_is_frozen_without_changing_pins_or_local_source(self):
         refs = {
-            "cloud_shell": "ghcr.io/openstack-afterglow/openstack-client:slim",
+            "workload": "registry.example/workload:slim",
             "version": "registry.example:5000/team/backend:v1.2.3",
             "digest": f"registry.example:5000/team/backend@{_INDEX_DIGEST}",
             "tag_and_digest": f"ghcr.io/team/backend:latest@{_INDEX_DIGEST}",
             "source": "afterglow-local/backend:123456789abc",
         }
         status, stdout, stderr = self.invoke(
-            {"refs": refs, "force_refs": ["cloud_shell", "digest", "tag_and_digest", "source"]},
-            {refs["cloud_shell"]: RegistryFixture(_INDEX_DIGEST)},
+            {"refs": refs, "force_refs": ["workload", "digest", "tag_and_digest", "source"]},
+            {refs["workload"]: RegistryFixture(_INDEX_DIGEST)},
         )
         self.assertEqual(status, 0)
         self.assertEqual(stderr, "")
         self.assertEqual(json.loads(stdout), {
             **refs,
-            "cloud_shell": f"ghcr.io/openstack-afterglow/openstack-client@{_INDEX_DIGEST}",
+            "workload": f"registry.example/workload@{_INDEX_DIGEST}",
         })
 
     def test_missing_selected_slim_never_falls_back_to_another_tag(self):
-        selected = "ghcr.io/openstack-afterglow/openstack-client:slim"
+        selected = "registry.example/workload:slim"
         self.assert_failure(self.invoke(
-            {"refs": {"cloud_shell": selected}, "force_refs": ["cloud_shell"]},
+            {"refs": {"workload": selected}, "force_refs": ["workload"]},
             {
                 selected: RuntimeError(f"manifest unknown; password={_SECRET}"),
                 selected.removesuffix(":slim") + ":latest": RegistryFixture(_PLATFORM_DIGEST),

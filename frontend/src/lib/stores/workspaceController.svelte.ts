@@ -5,7 +5,6 @@ import { siteConfig } from '$lib/config/site';
 import { auth, authReady, logoutInProgress, projectSwitching, setAuth, type AuthState } from './auth';
 import type { AvailableDomain, CreatedDomain, SessionTokenResponse } from '$lib/types/auth';
 import { domainAuthState, sessionScopeKey } from '$lib/utils/authSession';
-import { cloudShell } from './cloudShell.svelte';
 import { emptyWorkspacePreferences, readWorkspacePreferences, saveWorkspacePreferences, workspacePreferenceKey, type ResourceKind, type ResourcePreference } from './workspacePreferences';
 import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, recordExperience, type ExperienceContext } from '$lib/utils/experience';
 
@@ -278,7 +277,6 @@ export function createWorkspaceController(onSelected: () => void) {
 		busy = true; ownsSwitch = true; projectSwitching.set(true); error = '';
 		experienceState(experience, 'loading');
 		try {
-			await cloudShell.close('project-switch', { keepDock: false });
 			if (!current(request) || signal.aborted || domainId !== target) { experienceDiscarded(experience, signal.aborted ? 'aborted' : 'scope_changed'); return; }
 			const response = await api.withExperience(experience).post<SessionTokenResponse>(projectId === null ? '/api/v1/auth/token/domain' : '/api/v1/auth/token/workspace', { domain_id: target, ...(projectId === null ? {} : { project_id: projectId }) }, get(auth).token!, undefined, { ...mutationOptions, signal });
 			if (!current(request) || signal.aborted || domainId !== target) { experienceDiscarded(experience, signal.aborted ? 'aborted' : 'scope_changed'); return; }

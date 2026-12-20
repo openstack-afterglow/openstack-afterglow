@@ -113,7 +113,6 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
     gpu = cfg.get("gpu", {})
     svc = cfg.get("services", {})
     mcp = cfg.get("mcp", {})
-    cloud_shell = cfg.get("cloud_shell", {})
     k3s = cfg.get("k3s", {})
     db = cfg.get("database", {})
     cors = cfg.get("cors", {})
@@ -347,8 +346,6 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
     for k in (
         "magnum",
         "manila",
-        "zun",
-        "cloud_shell",
         "k3s",
         "swift",
         "trove",
@@ -361,33 +358,6 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
         svc_out["lumenExternalUrl"] = svc["lumen_external_url"]
     if svc_out:
         out["services"] = svc_out
-
-    # ── Cloud Shell ────────────────────────────────────────────────────────
-    cloud_shell_out: dict = {}
-    for k in (
-        "service_project_id",
-        "image",
-        "image_pull_policy",
-        "registry_id",
-        "network_id",
-        "security_group",
-        "auth_url",
-        "interface",
-        "volume_type",
-        "home_size_gib",
-        "cpu",
-        "memory_mib",
-        "blocked_cidrs",
-        "idle_timeout_seconds",
-        "max_session_seconds",
-        "ticket_ttl_seconds",
-        "reconcile_interval_seconds",
-        "zun_websocket_origin",
-    ):
-        if k in cloud_shell:
-            cloud_shell_out[_s(k)] = cloud_shell[k]
-    if cloud_shell_out:
-        out["cloudShell"] = cloud_shell_out
 
     # ── MCP ────────────────────────────────────────────────────────────────
     mcp_out: dict = {}

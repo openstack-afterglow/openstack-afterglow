@@ -43,7 +43,6 @@
 	"logout.back": "Rudi kwenye ukurasa wa kuingia",
 	"logout.finished": "Umeondoka kwenye akaunti",
 	"logout.partialTitle": "Umeondoka kwenye akaunti katika kivinjari hiki",
-	"logout.shellFailed": "Haikuwezekana kuthibitisha kuwa miunganisho iliyo wazi imefungwa.",
 	"logout.localFailed": "Haikuwezekana kuthibitisha kuwa taarifa zote za kuingia zimeondolewa kwenye kivinjari hiki. Tafadhali funga dirisha hili.",
 	"logout.allExplanation": "Inaomba vipindi vimalizike kila mahali na inaondoa taarifa za kuingia kwenye kivinjari hiki.",
 	"logout.allPartial": "Taarifa za kuingia zimeondolewa kwenye kivinjari hiki. Haikuwezekana kuthibitisha kuondoka kwenye vifaa vingine.",

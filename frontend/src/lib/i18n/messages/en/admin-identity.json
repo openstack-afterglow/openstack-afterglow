@@ -212,7 +212,6 @@
 	"projectDelete.resources.secret_containers": "Secret containers",
 	"projectDelete.resources.database_instances": "Database instances",
 	"projectDelete.resources.database_backups": "Database backups",
-	"projectDelete.resources.containers": "Containers",
 	"projectDelete.resources.clusters": "Clusters",
 	"projectDelete.resources.stacks": "Stacks",
 	"projectDelete.resources.share_networks": "Share networks",

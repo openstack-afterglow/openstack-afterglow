@@ -364,8 +364,7 @@ an effective mutable `*_image_ref` override is rejected rather than dispatched.
 Remove old mutable or bare `*_image_ref` entries from globals and extra-vars,
 and use the service `*_image_tag` instead (for example,
 `-e afterglow_image_tag=latest`). Immutable `*_image_ref` pins remain supported.
-This does not change stock images, datastore pins, Cloud Shell's digest
-requirement, unmanaged Lumen sandbox images, root-role package pins, human
+This does not change stock images, datastore pins, unmanaged Lumen sandbox images, root-role package pins, human
 promotion, or the deployment guide's reviewed schema migration requirements.
 
 See [the deployment guide](../README.md) for inventory, configuration, legacy

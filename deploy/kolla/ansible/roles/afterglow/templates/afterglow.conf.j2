@@ -85,8 +85,6 @@ default_network_external_id = ""
 [services]
 magnum = {{ afterglow_service_magnum_enabled | bool | lower }}
 manila = {{ afterglow_service_manila_enabled | bool | lower }}
-zun = {{ afterglow_service_zun_enabled | bool | lower }}
-cloud_shell = {{ afterglow_service_cloud_shell_enabled | bool | lower }}
 k3s = {{ afterglow_service_k3s_enabled | bool | lower }}
 swift = {{ afterglow_service_swift_enabled | bool | lower }}
 trove = {{ afterglow_service_trove_enabled | bool | lower }}
@@ -100,26 +98,6 @@ lumen_ingress_secret = {{ (lumen_afterglow_ingress_secret if lumen_afterglow_ing
 {% if afterglow_service_palimpsest_enabled | bool and afterglow_service_palimpsest_internal_url %}
 palimpsest_internal_url = {{ afterglow_service_palimpsest_internal_url | to_json }}
 {% endif %}
-
-[cloud_shell]
-service_project_id = {{ afterglow_cloud_shell_project_id | to_json }}
-image = {{ afterglow_cloud_shell_image | to_json }}
-image_pull_policy = {{ afterglow_cloud_shell_image_pull_policy | to_json }}
-registry_id = {{ afterglow_cloud_shell_registry_id | to_json }}
-network_id = {{ afterglow_cloud_shell_network_id | to_json }}
-security_group = {{ afterglow_cloud_shell_security_group | to_json }}
-auth_url = {{ afterglow_cloud_shell_auth_url | to_json }}
-interface = {{ afterglow_cloud_shell_interface | to_json }}
-volume_type = {{ afterglow_cloud_shell_volume_type | to_json }}
-home_size_gib = {{ afterglow_cloud_shell_home_size_gib }}
-cpu = {{ afterglow_cloud_shell_cpu }}
-memory_mib = {{ afterglow_cloud_shell_memory_mib }}
-blocked_cidrs = {{ afterglow_cloud_shell_blocked_cidrs | to_json }}
-idle_timeout_seconds = {{ afterglow_cloud_shell_idle_timeout_seconds }}
-max_session_seconds = {{ afterglow_cloud_shell_max_session_seconds }}
-ticket_ttl_seconds = {{ afterglow_cloud_shell_ticket_ttl_seconds }}
-reconcile_interval_seconds = {{ afterglow_cloud_shell_reconcile_interval_seconds }}
-zun_websocket_origin = {{ afterglow_cloud_shell_zun_websocket_origin | to_json }}
 
 [instance_health]
 callback_base_url = {{ afterglow_instance_health_callback_base_url | to_json }}

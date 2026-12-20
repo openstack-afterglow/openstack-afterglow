@@ -915,7 +915,6 @@ async def test_startup_opt_in_controls_real_native_census_and_expiry(monkeypatch
         SimpleNamespace(
             service_swift_enabled=False,
             service_mcp_enabled=False,
-            service_cloud_shell_enabled=False,
         ),
     )
     monkeypatch.setattr(main, "_background_tasks", set())

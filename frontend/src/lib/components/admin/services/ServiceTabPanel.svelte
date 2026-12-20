@@ -6,10 +6,10 @@
   import NetworkAgentTable from './NetworkAgentTable.svelte';
   import EndpointsTable from './EndpointsTable.svelte';
   import StoragePoolsList from './StoragePoolsList.svelte';
-  import { COMPUTE_COLUMNS, BLOCK_STORAGE_COLUMNS, SHARED_FS_COLUMNS, ORCHESTRATION_COLUMNS, CONTAINER_COLUMNS, CONTAINER_INFRA_COLUMNS } from './serviceColumns.js';
-  let { activeTab, computeServices, blockStorageServices, networkAgents, sharedFsServices, orchestrationServices, containerServices, magnumServices, endpoints, storagePools, loadingMap }: {
+  import { COMPUTE_COLUMNS, BLOCK_STORAGE_COLUMNS, SHARED_FS_COLUMNS, ORCHESTRATION_COLUMNS, CONTAINER_INFRA_COLUMNS } from './serviceColumns.js';
+  let { activeTab, computeServices, blockStorageServices, networkAgents, sharedFsServices, orchestrationServices, magnumServices, endpoints, storagePools, loadingMap }: {
     activeTab: TabKey; computeServices: Service[]; blockStorageServices: Service[]; networkAgents: NetworkAgent[];
-    sharedFsServices: Service[]; orchestrationServices: Service[]; containerServices: Service[]; magnumServices: Service[];
+    sharedFsServices: Service[]; orchestrationServices: Service[]; magnumServices: Service[];
     endpoints: EndpointGroup[]; storagePools: StoragePool[]; loadingMap: Record<TabKey, boolean>;
   } = $props();
   const serviceTabs = $derived([
@@ -17,7 +17,6 @@
     { key: 'block_storage' as const, rows: blockStorageServices, columns: BLOCK_STORAGE_COLUMNS, empty: t('services.panel.noData') },
     { key: 'shared_file_system' as const, rows: sharedFsServices, columns: SHARED_FS_COLUMNS, empty: t('services.panel.manilaUnavailable') },
     { key: 'orchestration' as const, rows: orchestrationServices, columns: ORCHESTRATION_COLUMNS, empty: t('services.panel.heatUnavailable') },
-    { key: 'container' as const, rows: containerServices, columns: CONTAINER_COLUMNS, empty: t('services.panel.zunUnavailable') },
     { key: 'container_infra' as const, rows: magnumServices, columns: CONTAINER_INFRA_COLUMNS, empty: t('services.panel.magnumUnavailable') },
   ]);
 </script>

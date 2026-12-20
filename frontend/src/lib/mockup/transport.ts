@@ -13,9 +13,7 @@ import { isTourId } from '$lib/tutorial/tours';
 import { t } from '$lib/i18n/ns/tutorial';
 import { sortResources, type ResourceSort } from '$lib/utils/resourceSort';
 import { mockComputePolicy } from '$lib/mockup/computePools';
-import { mockContainers } from '$lib/mockup/containers';
 import { mockObjectStorage } from '$lib/mockup/objectStorage';
-import { parseContainerListResponse } from '$lib/types/zunContainer';
 import { mockComputeNetwork } from '$lib/mockup/computeNetwork';
 import { mockStorageSecrets } from '$lib/mockup/storageSecrets';
 import { mockIdentity } from '$lib/mockup/identity';
@@ -303,13 +301,13 @@ function userInventoryFixture(profile: MockupProfileId, projectId?: string): Use
 		networks: '/api/v1/networks', routers: '/api/v1/routers', security_groups: '/api/v1/security-groups',
 		load_balancers: '/api/v1/loadbalancers', images: '/api/v1/images', keypairs: '/api/v1/keypairs',
 		database_instances: '/api/v1/database-instances', database_backups: '/api/v1/database-instances/backups',
-		k3s_clusters: '/api/v1/k3s/clusters', containers: '/api/v1/containers', magnum_clusters: '/api/v1/clusters',
+		k3s_clusters: '/api/v1/k3s/clusters', magnum_clusters: '/api/v1/clusters',
 		shares: '/api/v1/file-storage', share_snapshots: '/api/v1/share-snapshots', share_networks: '/api/v1/share-networks',
 		security_services: '/api/v1/security-services', buckets: '/api/v1/object-storage', volume_snapshots: '/api/v1/volume-snapshots',
 	};
 	const gates: Partial<Record<ResourceCategory, keyof typeof services>> = {
 		database_instances: 'trove', database_backups: 'trove', k3s_clusters: 'k3s', waygate_gateways: 'waygate',
-		containers: 'zun', magnum_clusters: 'magnum', shares: 'manila', share_snapshots: 'manila',
+		magnum_clusters: 'magnum', shares: 'manila', share_snapshots: 'manila',
 		share_networks: 'manila', security_services: 'manila', buckets: 'swift', secrets: 'barbican',
 	};
 	const routes: Record<ResourceCategory, string> = {
@@ -318,7 +316,7 @@ function userInventoryFixture(profile: MockupProfileId, projectId?: string): Use
 		security_groups: '/dashboard/network/security-groups', load_balancers: '/dashboard/network/loadbalancers',
 		images: '/dashboard/compute/images', keypairs: '/dashboard/compute/keypairs', database_instances: '/dashboard/database/instances',
 		database_backups: '/dashboard/database/backups', k3s_clusters: '/dashboard/drover', waygate_gateways: '/dashboard/network/waygate',
-		containers: '/dashboard/containers/instances', magnum_clusters: '/dashboard/containers/clusters', shares: '/dashboard/file-storage',
+		magnum_clusters: '/dashboard/containers/clusters', shares: '/dashboard/file-storage',
 		share_snapshots: '/dashboard/file-storage/snapshots', share_networks: '/dashboard/file-storage/networks',
 		security_services: '/dashboard/file-storage/security-services', buckets: '/dashboard/object-storage/buckets',
 		volume_snapshots: '/dashboard/volumes/snapshots', volume_backups: '/dashboard/volumes/backups', packages: '/palimpsest/packages', secrets: '/dashboard/secrets',
@@ -330,14 +328,13 @@ function userInventoryFixture(profile: MockupProfileId, projectId?: string): Use
 			let rows: Record<string, unknown>[] = [];
 			if (project.id === state.selectedProjectId || category === 'keypairs') {
 				if (category === 'subnets') rows = state.topology.networks.filter(net => net.project_id === project.id).flatMap(net => net.subnet_details.map(subnet => ({ ...subnet, network_id: net.id })));
-				else if (category === 'containers') rows = parseContainerListResponse(jsonFixture('GET', paths.containers!, undefined, profile, project.id)).items as unknown as Record<string, unknown>[];
 				else if (paths[category]) rows = jsonFixture('GET', paths[category]!, undefined, profile, project.id) as Record<string, unknown>[];
 			}
 			const items: ResourceItem[] = rows.filter(row => !row.project_id || row.project_id === project.id).map(row => {
 				const id = String(row.id ?? row.uuid ?? row.name);
 				const personal = ['instances', 'volumes', 'keypairs'].includes(category);
 				const item: ResourceItem = { id, name: String(row.name ?? row.floating_ip_address ?? id), status: String(row.status ?? row.provisioning_status ?? ''), project_id: project.id, project_name: project.name, owner_scope: personal ? 'user' : 'project', owner_id: personal ? userId : project.id, href: routes[category] };
-				if (['instances', 'volumes', 'networks', 'routers', 'load_balancers', 'database_instances', 'k3s_clusters', 'containers', 'magnum_clusters', 'shares', 'buckets'].includes(category)) item.href += '/' + encodeURIComponent(id);
+				if (['instances', 'volumes', 'networks', 'routers', 'load_balancers', 'database_instances', 'k3s_clusters', 'magnum_clusters', 'shares', 'buckets'].includes(category)) item.href += '/' + encodeURIComponent(id);
 				if (category === 'subnets') item.href += '/' + encodeURIComponent(String(row.network_id));
 				if (category === 'instances') { item.vcpus = null; item.ram_mb = null; item.flavor_name = String(row.flavor_name ?? ''); }
 				if (category === 'volumes') item.size = typeof row.size === 'number' ? row.size : null;
@@ -1150,13 +1147,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	}
 
 	if (profile === 'admin' && pathname === '/api/v1/admin/topology') return state.topology;
-	if (profile === 'admin' && pathname === '/api/v1/admin/all-containers') return state.admin.containers;
-	const adminContainerLogsId = pathname.match(/^\/api\/v1\/admin\/containers\/([^/]+)\/logs$/)?.[1];
-	if (profile === 'admin' && adminContainerLogsId) {
-		return { logs: state.admin.containerLogs[adminContainerLogsId] ?? '' };
-	}
-	const adminContainerId = pathname.match(/^\/api\/v1\/admin\/containers\/([^/]+)$/)?.[1];
-	if (profile === 'admin' && adminContainerId) return state.admin.containerDetails[adminContainerId] ?? mockUnsupported();
 	if (profile === 'admin' && pathname === '/api/v1/admin/key-manager/project-quotas') return state.admin.keyManagerQuotas;
 	if (profile === 'admin' && pathname === '/api/v1/admin/monitoring/summary') return {
 		...state.admin.monitoringSummary,
@@ -1349,8 +1339,6 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (databaseContainers !== undefined) return databaseContainers;
 	const databaseBackups = mockDatabaseBackups(method, pathname, body);
 	if (databaseBackups !== undefined) return databaseBackups;
-	const containers = mockContainers(method, pathname, body);
-	if (containers !== undefined) return containers;
 	const identity = mockIdentity(method, pathname, params, body, profile);
 	if (identity !== undefined) return identity;
 	const objectStorage = mockObjectStorage(method, pathname, body);

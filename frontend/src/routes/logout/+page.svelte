@@ -11,7 +11,7 @@
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { beginAuthExperience, createAuthNoticePresenter, type AuthExperience } from '$lib/components/auth/authExperience';
 
-	const steps = ['shell', 'server', 'local'] as const;
+	const steps = ['server', 'local'] as const;
 	const statusKeys = { pending: 'logout.pending', active: 'logout.active', done: 'logout.complete', warning: 'logout.unconfirmed' } as const satisfies Record<LogoutStep, Parameters<typeof t>[0]>;
 	const finished = $derived($logoutProgress.phase === 'complete');
 	const partial = $derived(steps.some(step => $logoutProgress[step] === 'warning'));
@@ -37,9 +37,6 @@
 		const key = progress.phase !== 'complete' ? null : progress.local === 'warning' ? 'logout.localFailed' : progress.server === 'warning' ? progress.all ? 'logout.allPartial' : 'logout.partial' : !partial ? 'logout.done' : null;
 		if (key) t(key);
 		presentNotice('result', observation, 'shell', key, progress.local === 'warning' ? 'danger' : partial ? 'warning' : 'success');
-		const shell = progress.phase === 'complete' && progress.shell === 'warning' ? 'logout.shellFailed' : null;
-		if (shell) t(shell);
-		presentNotice('shell', observation, 'shell', shell, 'warning');
 	});
 
 	onMount(() => {
@@ -86,9 +83,6 @@
 					<p class="logout-status" data-tone="warning" role="status">{$logoutProgress.all ? t('logout.allPartial') : t('logout.partial')}</p>
 				{:else if !partial}
 					<p class="logout-status" data-tone="success" role="status">{t('logout.done')}</p>
-				{/if}
-				{#if $logoutProgress.shell === 'warning'}
-					<p class="logout-status" data-tone="warning" role="status">{t('logout.shellFailed')}</p>
 				{/if}
 			</div>
 		{/if}

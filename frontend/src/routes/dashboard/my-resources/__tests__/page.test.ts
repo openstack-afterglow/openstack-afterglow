@@ -42,7 +42,7 @@ const routes: Record<ResourceCategory, string> = {
 	images: '/dashboard/compute/images', keypairs: '/dashboard/compute/keypairs',
 	database_instances: '/dashboard/database/instances/db', database_backups: '/dashboard/database/backups',
 	k3s_clusters: '/dashboard/drover/cluster', waygate_gateways: '/dashboard/network/waygate',
-	containers: '/dashboard/containers/instances/container', magnum_clusters: '/dashboard/containers/clusters/cluster',
+	magnum_clusters: '/dashboard/containers/clusters/cluster',
 	shares: '/dashboard/file-storage/share', share_snapshots: '/dashboard/file-storage/snapshots',
 	share_networks: '/dashboard/file-storage/networks', security_services: '/dashboard/file-storage/security-services',
 	buckets: '/dashboard/object-storage/buckets/bucket', volume_snapshots: '/dashboard/volumes/snapshots',
@@ -104,12 +104,12 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('my resources inventory consumer', () => {
-	it('renders all 25 real catalogs, five-item previews, show-more and route links', async () => {
+	it('renders all 24 real catalogs, five-item previews, show-more and route links', async () => {
 		mocks.apiGet.mockResolvedValueOnce(summary(7));
 		const { container } = render(Page);
 		await snapshot(container);
-		expect(container.querySelectorAll('[data-resource-category]')).toHaveLength(25);
-		expect(container.querySelectorAll('[data-total-category]')).toHaveLength(25);
+		expect(container.querySelectorAll('[data-resource-category]')).toHaveLength(24);
+		expect(container.querySelectorAll('[data-total-category]')).toHaveLength(24);
 		for (const category of RESOURCE_CATEGORIES) {
 			const section = card(container, category);
 			expect(within(section).getByRole('heading', { name: t(`myResources.category.${category}`) })).toBeTruthy();
@@ -178,7 +178,7 @@ describe('my resources inventory consumer', () => {
 	it('distinguishes disabled, denied, failed, partial known counts and nullable usage', async () => {
 		const response = summary(0);
 		response.projects.push(project('other', 0));
-		for (const [category, state] of [['containers', 'disabled'], ['secrets', 'denied'], ['shares', 'failed']] as const) {
+		for (const [category, state] of [['magnum_clusters', 'disabled'], ['secrets', 'denied'], ['shares', 'failed']] as const) {
 			response.projects[0].resources[category] = { state, count: null, items: [], ...(state === 'failed' ? { error: 'Inventory unavailable' } : {}) };
 			response.projects[1].resources[category] = { state, count: null, items: [] };
 			response.totals.resources[category] = { state, count: null, known_count: 0 };
@@ -191,7 +191,7 @@ describe('my resources inventory consumer', () => {
 		mocks.apiGet.mockResolvedValueOnce(response);
 		const { container } = render(Page);
 		await snapshot(container);
-		for (const [category, state] of [['containers', 'disabled'], ['secrets', 'denied'], ['shares', 'failed']] as const) {
+		for (const [category, state] of [['magnum_clusters', 'disabled'], ['secrets', 'denied'], ['shares', 'failed']] as const) {
 			const section = card(container, category);
 			expect(section.querySelector(`[data-inventory-state="${state}"]`)).not.toBeNull();
 			expect(section.querySelector('[data-project-count]')!.textContent).toBe(t('myResources.unknown'));
@@ -211,7 +211,7 @@ describe('my resources inventory consumer', () => {
 		expect(region.getAttribute('role')).toBe('region');
 		expect(region.getAttribute('tabindex')).toBe('0');
 		expect(region.querySelectorAll('tbody tr')).toHaveLength(2);
-		expect(region.querySelectorAll('tbody tr:first-child [data-usage-category]')).toHaveLength(25);
+		expect(region.querySelectorAll('tbody tr:first-child [data-usage-category]')).toHaveLength(24);
 		for (const group of ['infrastructure', 'network', 'logical', 'storage'] as const) {
 			expect(screen.getByRole('heading', { name: t(`myResources.group.${group}`) })).toBeTruthy();
 		}

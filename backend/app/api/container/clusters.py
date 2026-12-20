@@ -18,7 +18,7 @@ from app.services import cache
 from app.services.cache import invalidation, keys
 
 logger = logging.getLogger(__name__)
-from app.models.containers import (
+from app.models.clusters import (
     ClusterInfo,
     ClusterTemplateInfo,
     CreateClusterRequest,

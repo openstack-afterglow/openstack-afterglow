@@ -267,7 +267,7 @@ UID 우선순위는 `GRAFANA_DASHBOARD_VALKEY_UID` → `[monitoring.dashboards].
   "logo_light_path": "/afterglow-logo.svg",
   "favicon_path": "/favicon.svg",
   "services": {
-    "magnum": false, "manila": true, "zun": false, "k3s": true,
+    "magnum": false, "manila": true, "k3s": true,
     "trove": false, "swift": true, "barbican": true, "vpn": false, "chat": false
   }
 }
@@ -296,7 +296,7 @@ Bundled SVG 사용과 관리자 업로드 허용 형식은 별개입니다. 관�
 > 태그: `user-dashboard`
 > 기본 경로: `/api/v1/user-dashboard`
 
-현재 Keystone membership으로 확인한 프로젝트마다25종 사용자 inventory를 독립 조회합니다. 관리자 전체 목록이나 서비스 계정으로 권한을 확대하지 않습니다.
+현재 Keystone membership으로 확인한 프로젝트마다24종 사용자 inventory를 독립 조회합니다. 관리자 전체 목록이나 서비스 계정으로 권한을 확대하지 않습니다.
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
