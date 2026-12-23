@@ -1194,3 +1194,30 @@ mapping은 `projects` 절로 정의한 Personal 템플릿을 반드시 가져야
 운영 로그인이나 native 매핑을 변경하기 전에 별도 새 client로 `scripts/oidc_group_probe.py`를 실행할 수 있습니다. Loopback 콜백에서 검증한 ID token의 `groups_direct`와 동일 subject UserInfo의 `groups`·역할별 그룹을 분리하여 private 파일에 기록합니다. Token·secret은 저장하지 않으며 실제 Keystone HTTP/WSGI 전달을 관측한 결과는 아닙니다. 등록 URI·최소 scope·검사와 offline mapping 입력 방법은 [OIDC 그룹 진단](../oidc-group-diagnostics.md)을 따릅니다.
 
 현재 GitLab 환경에서는 관리자 페이지의 소문자 정규화로 `groups`와 `groups_direct`의 그룹 값이 모두 소문자로 전달됨을 사용자가 확인했습니다. **GitLab과 연동할 이 시스템의 그룹 이름도 소문자로 지정하고, 매핑 대상 도메인에서 실제 claim의 전체 경로와 정확히 일치시켜야 자동 매핑됩니다.** 예를 들어 `research/ml-team`은 `Research/ML-Team` 또는 `ml-team`과 다릅니다. 진단 도구가 원문 claim이나 기존 그룹 이름을 자동 변환하는 것은 아닙니다.
+
+## TOTP 2단계 인증 등록·해제·초기화 (slice 2a)
+
+`[security].totp_enabled`(기본 false)가 켜져 있을 때만 동작한다. 꺼져 있으면 아래 모든 endpoint가 403 `second_factor_disabled`이고 아무것도 쓰지 않는다. **로그인 경로는 아직 두 번째 요소를 묻지 않는다.** 모든 응답은 `Cache-Control: no-store, private`이며 오류는 `{detail, code}` 형식이다. 비밀과 복구 코드는 표시된 응답에서 한 번만 나오고 로그·활동 기록에는 없다.
+
+본인용(`/api/v1/profile`, Keystone이 지금 받아들이는 세션 필요. 아니면 401 `second_factor_session_required`):
+
+| Method | 경로 | 요청 | 응답 | 오류 code |
+|---|---|---|---|---|
+| GET | `/second-factor` | – | `state`(`none`/`pending`/`active`), `required`, `enforced`, `operator_rules`, `stray_credentials`, `recovery_codes_remaining` | 503 `second_factor_unavailable` |
+| POST | `/second-factor/enrolment` | – | `secret`, `otpauth_uri`, `expires_in`(900초). 다시 부르면 새 비밀로 교체 | 409 `second_factor_already_active`, 409 `second_factor_rules_conflict`, 403 `second_factor_exempt` |
+| POST | `/second-factor/enrolment/confirm` | `{code}` | `recovery_codes`(10개, 한 번만) | 403 `second_factor_invalid`, 409 `second_factor_setup_expired`, 409 `second_factor_already_active`, 409 `second_factor_rules_conflict`, 409 `second_factor_credential_missing`, 429 `second_factor_limited` |
+| POST | `/second-factor/disable` | `{code}`(TOTP 또는 복구 코드) | `{state:"none"}` | 403 `second_factor_required_for_admin`, 403 `second_factor_invalid`, 409 `second_factor_not_enrolled`, 429 `second_factor_limited` |
+| POST | `/second-factor/recovery-codes` | `{code}` | `recovery_codes`(이전 것은 무효) | 403 `second_factor_invalid`, 409 `second_factor_not_enrolled`, 429 `second_factor_limited` |
+
+관리자용(`/api/v1/admin`, 다른 관리자 identity route와 같은 `require_admin`):
+
+| Method | 경로 | 응답 | 오류 code |
+|---|---|---|---|
+| GET | `/users/{user_id}/second-factor` | 본인용 상태와 같음 | 403 `system_admin_required` |
+| POST | `/users/{user_id}/second-factor/reset` | `{state:"none"}`. 규칙·행·credential 제거, 반복 가능, 활동 기록 `admin_second_factor_reset` | 403 `second_factor_self_reset`, 409 `second_factor_rules_conflict`, 403 `system_admin_required` |
+
+- 코드 시도는 사용자당 시간당 15회 예산을 쓰고, Redis·SQL·Keystone 장애는 503 `second_factor_unavailable`(또는 `unavailable`)로 거부한다.
+- `enforced: false`인 `active` 상태는 등록이 중간에 끊긴 것이다. 새 코드로 confirm을 다시 호출하면 Keystone 규칙을 쓰고 복구 코드를 새로 준다.
+- 시스템 관리자는 해제할 수 없다. 다른 관리자의 초기화 뒤 다시 등록한다.
+- 쓰기 순서와 crash 지점, `["token"]` 규칙을 넣지 않는 이유는 `openspec/changes/2026-12-24-totp-second-factor/proposal.md`에 있다.
+

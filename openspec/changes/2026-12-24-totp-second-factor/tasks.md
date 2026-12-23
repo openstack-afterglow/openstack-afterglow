@@ -39,7 +39,23 @@ Federated 로그인을 호출하는 경로. Challenge 응답과 브라우저 결
 
 ### API와 Keystone
 
-- [ ] 규칙은 `["password","totp"]`에 `["mapped"]`(배포의 federation method)와 `["application_credential"]`을 더해 쓴다. 기존 규칙과 다른 user options를 보존한다. 이유는 `proposal.md`의 "반드시 반영할 사실" 1·2.
+#### Slice 2a (구현됨): 등록·해제·초기화 API와 Keystone 쓰기
+
+- [x] `services/second_factor_enrolment.py`: `begin`·`confirm`·`disable`·`regenerate_recovery_codes`·`admin_reset`·`status`와 로그인 경로용 `ensure_enforced`·`active_secret`
+- [x] 규칙 `[["password","totp"],["mapped"],["openid"],["application_credential"]]`와 `multi_factor_auth_enabled`. 다른 user options 보존, 운영자가 쓴 다른 규칙이 있으면 `second_factor_rules_conflict`로 거부. `["token"]` 규칙은 넣지 않는다(`proposal.md`).
+- [x] 쓰기 순서와 crash 지점별 상태(`proposal.md` "Slice 2a 설계"), 재시도 가능한 confirm, 남은 credential 회수
+- [x] HTTP: `/api/v1/profile/second-factor*`, `/api/v1/admin/users/{user_id}/second-factor*`. 모든 응답 no-store, 스위치가 꺼지면 `second_factor_disabled`
+- [x] 관리자 초기화: `require_admin`, 본인 초기화 거부, 활동 기록
+- [x] 운영 Keystone의 credential 정책은 기본값(RULE_ADMIN_REQUIRED)이다(요청자가 운영 29.1.1.dev3에서 확인). 그래도 기록된 credential ID만 읽는다.
+- [x] pytest `tests/test_second_factor_enrolment.py` (가짜 Keystone client. 실제 Keystone 확인은 아래 항목에 남음)
+
+#### Slice 2b와 rollout에 남은 것
+
+- [ ] 로그인 경로는 활성 요소가 있는 사용자에게 `ensure_enforced(user_id)`를 호출하고, federated 검증은 `active_secret(user_id)`를 `verify_code`에 넘긴다.
+- [ ] `must_enrol`인 사람을 위한 등록 전용 세션. 2a의 endpoint는 일반 세션을 요구한다.
+- [ ] 등록 뒤 기존 비밀번호 세션의 project 전환은 Keystone이 거부한다(`proposal.md`). 등록·해제·초기화 뒤 세션 폐기와 재로그인 안내.
+
+- [x] 규칙은 `["password","totp"]`에 `["mapped"]`(배포의 federation method)와 `["application_credential"]`을 더해 쓴다. 기존 규칙과 다른 user options를 보존한다. 이유는 `proposal.md`의 "반드시 반영할 사실" 1·2.
 - [ ] 규칙을 쓰기 전 Keystone `[auth] methods`에 `totp`가 있는지, 쓴 뒤 비밀번호만으로 거부되는지 확인한다. 아니면 활성화하지 않는다.
 - [ ] 등록 API: `begin_enrolment` → `confirm_enrolment` → Keystone `totp` credential 생성 → `activate` → MFA 규칙. 중간 실패 때 남은 credential을 회수한다. `must_enrol`인 사람은 일반 세션 없이 등록만 할 수 있어야 한다.
 - [ ] Federated 검증 때 `credential_id`의 blob을 admin 연결로 읽어 `verify_code`에 넘긴다. 비밀을 로그·응답에 넣지 않는다.
@@ -48,7 +64,7 @@ Federated 로그인을 호출하는 경로. Challenge 응답과 브라우저 결
 - [ ] 해제·재등록과 관리자 초기화: 두 번째 요소 확인 필수, 마지막 관리자 보호, credential·규칙·행 제거, 세션 폐기, 감사 기록.
 - [ ] 모든 관리자가 잠겼을 때의 host 복구 스크립트
 - [ ] 만료된 `pending` 행 정리와 사용자 삭제 때 행 제거
-- [ ] 배포의 Keystone credential 정책이 본인의 `totp` credential 조회·추가를 허용하는지 확인
+- [x] 배포의 Keystone credential 정책이 본인의 `totp` credential 조회·추가를 허용하는지 확인
 - [ ] Endpoint별 pytest와 격리 Keystone에서 비밀번호·GitLab·application credential·trust 실제 확인
 
 ## Slice 3: 화면

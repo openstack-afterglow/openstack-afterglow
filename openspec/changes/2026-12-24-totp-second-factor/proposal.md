@@ -37,12 +37,47 @@ Keystone master source(`auth/core.py`의 `UserMFARulesValidator`, `api/_shared/a
 4. **시간 창이 다르다.** Keystone은 현재와 이전 step(`[totp] included_previous_windows`)만 받는다. Afterglow가 받는 다음 step 코드는 비밀번호 로그인에서 Keystone이 거부한다. Keystone에는 재사용 방지가 없다.
 5. **Keystone 기본 정책은 본인의 credential 조회·생성을 허용할 수 있다.** 첫 요소만 통과한 native token을 브라우저에 주면 비밀을 읽거나 두 번째 `totp` credential을 추가할 수 있다. 배포 정책을 확인하고 기록된 credential ID만 신뢰한다.
 
+## Slice 2a 설계 (등록·해제·초기화 API, Keystone 쓰기)
+
+로그인 경로는 아직 바뀌지 않는다. 모든 endpoint는 `[security].totp_enabled`가 꺼져 있으면 403 `second_factor_disabled`로 거부하고 아무것도 읽거나 쓰지 않는다.
+
+### 쓰기 순서
+
+세 저장소(Keystone `totp` credential, SQL 행, Keystone user MFA 규칙)를 하나의 transaction으로 묶을 수 없다. **credential 없이 규칙만 있는 상태**(비밀번호 로그인 잠김)가 절대 생기지 않는 순서를 쓴다.
+
+- 등록 확인: ① credential 생성(같은 비밀의 것이 있으면 재사용) → ② SQL 행 활성화 → ③ 기록되지 않은 `totp` credential 삭제 후 규칙 쓰기(쓴 뒤 다시 읽어 확인).
+  - ① 뒤 중단: 행은 `pending`, 규칙 없음. 잠기지 않는다. 같은 코드 창 안의 재시도는 그 credential을 재사용하고, 새로 시작한 등록은 ③에서 지운다. `status`의 `stray_credentials`로 보인다.
+  - ② 뒤 중단: 요소는 활성이고 Afterglow는 요구하지만 Keystone은 강제하지 않는다. `status`의 `enforced: false`로 보인다. 새 코드로 confirm을 다시 부르면 ③을 끝내고 복구 코드를 새로 발급한다(중단된 시도의 복구 코드는 보여 준 적이 없다). 로그인 경로는 `ensure_enforced`로 코드 없이 같은 복구를 한다.
+  - ③은 기록된 credential이 실제로 있을 때만 규칙을 쓴다. 없으면 409 `second_factor_credential_missing`이고 관리자 초기화가 필요하다.
+- 해제·관리자 초기화: ① 규칙 제거 → ② SQL 행 삭제 → ③ 사용자의 `totp` credential 전부 삭제.
+  - ① 뒤 중단: 위 "② 뒤 중단"과 같은 상태다. 다시 해제하거나 confirm으로 되돌린다.
+  - ② 뒤 중단: 기록되지 않은 credential만 남는다. 다음 등록 또는 관리자 초기화(반복 가능)가 지운다.
+- 동시에 온 confirm은 SQL 조건부 UPDATE로 하나만 이긴다. 진 쪽은 자기가 만든 credential만 지운다.
+
+### 규칙 없는 `totp` credential은 무해하지 않다
+
+Keystone은 `totp`를 단독 인증 방법으로도 받는다. `[auth] methods`에 `totp`가 들어간 뒤에는 규칙이 없는 사용자의 `totp` credential만으로 로그인할 수 있고, Keystone에는 시도 제한이 없어 6자리 코드를 추측할 수 있다. 그래서 위의 "강제되지 않는 활성 요소"와 "남은 credential"은 반드시 복구해야 하는 상태로 다룬다. Keystone 문서·source 기준이며 운영에서 확인하지 않았다. Rollout 때 Keystone 앞단의 시도 제한을 검토한다.
+
+### `["token"]` 규칙은 넣지 않는다
+
+- 필요 없다. Keystone `token` 방법은 원래 token의 methods를 이어받고(`auth/plugins/token.py`), 규칙은 "규칙의 method가 모두 포함되면 통과"로 검사한다. `password`+`totp`로 받은 token의 rescope는 `{token, password, totp}`라서 첫 규칙을, federated token은 `mapped`/`openid` 규칙을 통과한다.
+- 넣으면 우회가 된다. `["token"]`은 어떤 token이든 통과시키므로 등록 전에 비밀번호만으로 받은 token, 그리고 `totp`가 로드되지 않아 규칙이 `["password"]`로 약해진 동안 받은 token이 두 번째 요소 없이 계속 새 scope의 token을 만든다.
+- 결과: 등록 시점에 살아 있던 **비밀번호 세션**은 Keystone이 `totp`를 로드한 뒤 project 전환(rescope)이 401이 된다. 의도한 동작이며 slice 2b가 등록 뒤 재로그인으로 처리한다. Keystone master source로 확인했고 운영 버전에서 실제 rescope는 시험하지 않았다.
+
+### 그 밖의 결정
+
+- 규칙에 `["openid"]`도 넣는다. 운영 Keystone의 methods에 `mapped`와 `openid`가 모두 있다.
+- 운영자가 직접 쓴 다른 MFA 규칙이 있으면 등록·초기화 모두 409 `second_factor_rules_conflict`로 거부하고 건드리지 않는다. Options는 두 key만 PATCH하므로 나머지는 Keystone이 보존한다.
+- 시스템 관리자는 해제할 수 없다(403 `second_factor_required_for_admin`). 관리자 초기화는 본인에게 쓸 수 없다(403 `second_factor_self_reset`). 초기화된 관리자는 다음 로그인에서 `must_enrol`이 되므로 마지막 관리자 보호는 따로 필요 없다.
+- 서비스 계정은 등록할 수 없다(403 `second_factor_exempt`).
+- 등록 confirm은 사용자의 기록되지 않은 `totp` credential을 지운다. Keystone은 사용자의 모든 `totp` credential을 받으므로 Afterglow가 모르는 비밀이 남으면 안 된다.
+
 ## 남은 위험
 
 - Afterglow 서비스 계정(`service_user_id`)은 제외된다. 사람이 그 계정으로 로그인하면 두 번째 요소 없이 들어온다. 스위치를 켜기 전에 사람과 서비스의 계정을 분리해야 한다.
 - 스위치를 켜면 Redis·SQL·Keystone 장애 때 로그인이 거부된다(의도한 fail-closed). 관리자가 모두 잠겼을 때의 host 복구 절차는 slice 2에서 정한다.
 - 비밀번호를 아는 공격자는 시도 예산을 소진시켜 최대 한 시간 동안 본인의 로그인을 막을 수 있다.
 
-## 범위 밖 (slice 1)
+## 범위 밖
 
-HTTP endpoint, 로그인 연결, Keystone 쓰기, frontend.
+Slice 1: HTTP endpoint, 로그인 연결, Keystone 쓰기, frontend. Slice 2a: 로그인 연결(2b), frontend, 세션 폐기, host 복구 스크립트.
