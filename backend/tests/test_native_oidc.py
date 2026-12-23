@@ -5,15 +5,17 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import jwt
 import pytest
 from fastapi import HTTPException
 from keystoneauth1.exceptions.http import Unauthorized
 from keystoneclient.exceptions import NotFound
 
-from app.services import account_identity, account_spaces, native_oidc
+from app.services import account_identity, account_spaces, enrollment_policy, native_oidc
 from app.services import domain_auth as svc
 from tests.test_domain_auth import ISSUER, configure_file_auth, oidc_fields, start
 from tests.test_domain_auth import api as api
@@ -447,7 +449,6 @@ async def test_deleted_password_primary_recovers_signed_username_project(native_
     fixture = native_env
     fixture.user.name = "different-local-name"
     fixture.user.afterglow_local_password = True
-    fixture.user.federated[0]["protocols"][0]["unique_id"] = "different-local-name"
     snapshot = copy.deepcopy(vars(fixture.user))
     state, binding = await start(fixture.env.wire.idp, "cfg:native")
     login = await svc.complete_authorization("good-code", state, binding)
@@ -466,20 +467,141 @@ async def test_native_project_template_is_mapping_derived(env):
 @pytest.mark.parametrize("failure", ["service", "subject", "email", "domain", "native-provider"])
 async def test_native_identity_readback_rejects_and_revokes(native_env, failure):
     fixture = native_env
-    if failure == "service":
-        fixture.user.afterglow_service_identity = True
-    elif failure == "subject":
-        fixture.user.afterglow_external_identities[0]["subject"] = "other-subject"
-    elif failure == "email":
-        fixture.user.email = "other@corp.example"
-    elif failure == "domain":
-        fixture.user.domain_id = "dom-b"
-    else:
-        fixture.env.wire.federation.idp_id = "other-idp"
+    exchange = fixture.env.wire.federation.handler
+
+    def drift(request):
+        # The account changes between the pre-exchange check and the readback.
+        if failure == "service":
+            fixture.user.afterglow_service_identity = True
+        elif failure == "subject":
+            fixture.user.afterglow_external_identities[0]["subject"] = "other-subject"
+        elif failure == "email":
+            fixture.user.email = "other@corp.example"
+        elif failure == "domain":
+            fixture.user.domain_id = "dom-b"
+        else:
+            fixture.env.wire.federation.idp_id = "other-idp"
+        return exchange(request)
+
+    fixture.env.wire.federation.handler = drift
     state, binding = await start(fixture.env.wire.idp, "cfg:native")
     with pytest.raises(svc.DomainAuthUnavailable):
         await svc.complete_authorization("good-code", state, binding)
     assert fixture.env.keystone.revoked == ["unscoped-fed"]
+
+
+def unregister(fixture):
+    """Remove the account; the ephemeral rule creates it only when an exchange happens."""
+    ks, federation = fixture.env.keystone, fixture.env.wire.federation
+    del ks.user_rows[fixture.user.id], ks.project_rows[fixture.project.id]
+    fixture.user.afterglow_external_identities = []
+    exchange = federation.handler
+
+    def create(request):
+        ks.user_rows[fixture.user.id] = fixture.user
+        ks.project_rows[fixture.project.id] = fixture.project
+        return exchange(request)
+
+    federation.handler = create
+
+
+async def signup_ticket(fixture):
+    state, binding = await start(fixture.env.wire.idp, "cfg:native")
+    with pytest.raises(svc.AccountEntryRequired) as required:
+        await svc.complete_authorization("good-code", state, binding)
+    assert fixture.env.wire.federation.calls == []
+    return required.value, binding
+
+
+async def test_native_unknown_identity_creates_only_after_confirmation(native_env, monkeypatch):
+    fixture = native_env
+    unregister(fixture)
+    required, binding = await signup_ticket(fixture)
+    assert (required.action, required.email, required.username) == ("create", "dev@corp.example", "dev")
+    assert fixture.user.id not in fixture.env.keystone.user_rows
+    monkeypatch.setattr(enrollment_policy, "require_signup_approval", AsyncMock(return_value="approval"))
+    consume = AsyncMock()
+    monkeypatch.setattr(enrollment_policy, "consume_approval", consume)
+    ticket = getattr(required, "entry_" + "token")
+    login = await svc.complete_account_entry(ticket, binding, action="create")
+    assert login.user_id == fixture.user.id and login.login_email.casefold() == "dev@corp.example"
+    assert len(fixture.env.wire.federation.calls) == 1
+    assert consume.await_args.args[1] == "approval" and consume.await_args.kwargs == {"user_id": fixture.user.id}
+    with pytest.raises(svc.DomainAuthError):
+        await svc.complete_account_entry(ticket, binding, action="create")
+
+
+@pytest.mark.parametrize("status", ["signup_approval_pending", "signup_approval_rejected"])
+async def test_native_signup_waits_for_administrator_approval(native_env, monkeypatch, status):
+    fixture = native_env
+    unregister(fixture)
+    required, binding = await signup_ticket(fixture)
+    monkeypatch.setattr(enrollment_policy, "require_signup_approval", AsyncMock(side_effect=HTTPException(403, status)))
+    with pytest.raises(svc.DomainAuthDenied) as denied:
+        await svc.complete_account_entry(getattr(required, "entry_" + "token"), binding, action="create")
+    assert denied.value.code == status and fixture.env.wire.federation.calls == []
+
+
+async def test_native_signup_rejects_an_account_that_appeared(native_env):
+    fixture = native_env
+    unregister(fixture)
+    required, binding = await signup_ticket(fixture)
+    fixture.env.keystone.user_rows[fixture.user.id] = fixture.user
+    with pytest.raises(svc.DomainAuthConflict) as denied:
+        await svc.complete_account_entry(getattr(required, "entry_" + "token"), binding, action="create")
+    assert denied.value.code == "account_changed" and fixture.env.wire.federation.calls == []
+
+
+@pytest.mark.parametrize("registered", [True, False], ids=["login", "signup"])
+@pytest.mark.parametrize("verified", [False, None, "true"])
+async def test_native_unverified_email_never_logs_in_or_signs_up(native_env, registered, verified):
+    fixture = native_env
+    if not registered:
+        unregister(fixture)
+    fixture.env.wire.idp.claims["email_verified"] = verified
+    state, binding = await start(fixture.env.wire.idp, "cfg:native")
+    with pytest.raises(svc.DomainAuthDenied) as denied:
+        await svc.complete_authorization("good-code", state, binding)
+    assert denied.value.code == "email_not_verified" and fixture.env.wire.federation.calls == []
+
+
+@pytest.mark.parametrize(
+    ("overlap", "code"),
+    [
+        ("email", "account_email_conflict"),
+        ("name", "native_binding_conflict"),
+        ("project", "native_binding_conflict"),
+        ("disabled", "account_disabled"),
+        ("reused-username", "native_binding_conflict"),
+    ],
+)
+async def test_native_overlap_never_creates_a_duplicate_or_joins_another_account(native_env, overlap, code):
+    fixture = native_env
+    ks, user = fixture.env.keystone, fixture.user
+    if overlap == "disabled":
+        user.enabled = False
+    elif overlap == "reused-username":
+        user.email = "other@corp.example"
+    else:
+        user.federated = []
+        user.afterglow_external_identities = []
+        user.name = "DEV" if overlap == "name" else "someone"
+        if overlap != "email":
+            user.email = "other@corp.example"
+        if overlap != "project":
+            del ks.project_rows[fixture.project.id]
+    state, binding = await start(fixture.env.wire.idp, "cfg:native")
+    with pytest.raises(svc.DomainAuthError) as denied:
+        await svc.complete_authorization("good-code", state, binding)
+    assert denied.value.code == code and fixture.env.wire.federation.calls == []
+
+
+def test_native_ticket_expires_with_its_id_token():
+    now = int(time.time())
+    bearer = jwt.encode({"exp": now + 60}, "k" * 32, algorithm="HS256")
+    assert 55 <= svc._bearer_ttl(bearer) <= 60
+    assert svc._bearer_ttl(jwt.encode({"exp": now - 5}, "k" * 32, algorithm="HS256")) == 1
+    assert svc._bearer_ttl("opaque") == svc.STATE_TTL_SECONDS
 
 
 async def test_native_pin_revision_invalidates_pending_authorization(native_env):
@@ -772,3 +894,28 @@ async def test_federate_rejects_a_local_result_the_pinned_rule_does_not_authoriz
         )
     assert denied.value.status_code == 503 and denied.value.code == "native_mapping_unsafe"
     svc._revoke_quietly.assert_awaited_once_with("tok")
+
+
+@pytest.mark.parametrize("state", ["linked", "missing", "email-changed"])
+def test_account_exists_follows_the_pinned_local_email_rule(monkeypatch, state):
+    descriptor = native_oidc.NativeMapping(
+        "p", ISSUER, "c", "idp-a", "openid", "m", "x", "dom-accounts", "dom-personal", "{0}-project"
+    )
+    rule = {
+        "local": [{"user": {"type": "local", "name": "canonical", "domain": {"id": "dom-accounts"}}}],
+        "remote": [{"type": "OIDC-email", "any_one_of": ["linked@example.test"]}],
+    }
+    email = "other@example.test" if state == "email-changed" else "linked@example.test"
+    user = SimpleNamespace(id="u", name="canonical", domain_id="dom-accounts", enabled=True, email=email)
+    rows = [] if state == "missing" else [user]
+    monkeypatch.setattr(account_identity, "_account_users", lambda *_: rows)
+    ks = SimpleNamespace(
+        federation=SimpleNamespace(mappings=SimpleNamespace(get=lambda _: SimpleNamespace(rules=[rule])))
+    )
+    identity = svc.VerifiedIdentity("linked@example.test", "b", ISSUER, "7", username="gitlab-name")
+    if state == "linked":
+        assert native_oidc.account_exists(identity, ks=ks, descriptor=descriptor) is True
+    else:
+        with pytest.raises(svc.DomainAuthConflict) as denied:
+            native_oidc.account_exists(identity, ks=ks, descriptor=descriptor)
+        assert denied.value.code == "native_binding_conflict"

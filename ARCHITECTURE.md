@@ -2521,9 +2521,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fb09a9cca2ea78f4f64c03b493833b88110eb88baef691d6e2fd0cafe63b5dbe",
-  "reviewed_at": "2026-12-20T14:26:18Z",
-  "summary": "1.58.0 Zun 및 Zun 기반 Cloud Shell 제거: backend 서비스/라우터/모델/MCP 도구, services/zun-cloud-shell, Kolla·Helm·K8s 설정과 precheck, frontend 화면/번역 삭제를 source에서 검토했고 제거된 설정 키 무시와 Magnum/Drover/Swift/Barbican 경계 유지를 확인했다."
+  "source_sha256": "9e333e0225f59c5cb551a0b62a773932cea6f87c9ff9abd2f867e8ce147700da",
+  "reviewed_at": "2026-12-23T13:15:34Z",
+  "summary": "GitLab/OIDC 신규 사용자는 확인된 이메일로 가입을 확인한 뒤에만 계정 생성"
 }
 ```
 <!-- architecture-review:end -->

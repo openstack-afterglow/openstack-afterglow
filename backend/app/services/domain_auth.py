@@ -155,7 +155,9 @@ class AccountLinkRequired(DomainAuthConflict):
 class AccountEntryRequired(DomainAuthConflict):
     code = "account_entry_required"
 
-    def __init__(self, entry_token: str, domain_id: str, identity, user=None, *, transfer_existing=False):
+    def __init__(
+        self, entry_token: str, domain_id: str, identity, user=None, *, transfer_existing=False, username=None
+    ):
         from app.services.identity_roles import _field
 
         super().__init__("Confirm connecting this account" if user is not None else "Confirm creating an account")
@@ -163,7 +165,7 @@ class AccountEntryRequired(DomainAuthConflict):
         self.domain_id = domain_id
         self.action = "connect" if user is not None else "create"
         self.email = identity.email.casefold()
-        self.username = _field(user, "name") if user is not None else None
+        self.username = _field(user, "name") if user is not None else username
         self.transfer_existing = transfer_existing
 
 
@@ -1954,7 +1956,20 @@ async def _consume_link_ticket(ticket: str, browser_binding: str) -> dict:
     return record
 
 
-async def _entry_ticket(row, identity: VerifiedIdentity, user, browser_binding: str, *, ks, transfer=None) -> str:
+def _bearer_ttl(bearer: str) -> int:
+    """Bound a native signup ticket by the already verified ID token it will exchange."""
+    try:
+        payload = bearer.split(".")[1]
+        expires = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"]
+        remaining = int(expires - time.time())
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return STATE_TTL_SECONDS
+    return max(1, min(STATE_TTL_SECONDS, remaining))
+
+
+async def _entry_ticket(
+    row, identity: VerifiedIdentity, user, browser_binding: str, *, ks, transfer=None, native=None
+) -> str:
     from app.services import account_identity, account_spaces
     from app.services.identity_roles import _field
 
@@ -1973,6 +1988,8 @@ async def _entry_ticket(row, identity: VerifiedIdentity, user, browser_binding: 
         "issuer": identity.issuer,
         "subject": identity.subject,
         "bearer": identity.bearer,
+        "username": identity.username,
+        "native": native.sha256 if native is not None else None,
         "transfer_source": {
             "id": _field(transfer, "id"),
             "domain_id": _field(transfer, "domain_id"),
@@ -1988,7 +2005,7 @@ async def _entry_ticket(row, identity: VerifiedIdentity, user, browser_binding: 
         stored = await (await _redis()).set(
             "afterglow:domain_auth:entry:" + _digest(ticket),
             base64.urlsafe_b64encode(nonce + encrypted).decode(),
-            ex=STATE_TTL_SECONDS,
+            ex=_bearer_ttl(identity.bearer) if native is not None else STATE_TTL_SECONDS,
             nx=True,
         )
         if not stored:
@@ -2134,6 +2151,11 @@ async def complete_authorization(code: str, state: str, browser_binding: str) ->
         if mode is not None:
             from app.services import native_oidc
 
+            # Keystone's ephemeral rule creates an account on exchange, so an
+            # unknown identity must confirm signup before any exchange happens.
+            if not await asyncio.to_thread(native_oidc.account_exists, identity, ks=ks, descriptor=mode):
+                ticket = await _entry_ticket(row, identity, None, browser_binding, ks=ks, native=mode)
+                raise AccountEntryRequired(ticket, domain_id, identity, username=identity.username)
             return await native_oidc.federate(
                 row, identity, domain, ks=ks, lease=lease, catalog=catalog, descriptor=mode
             )
@@ -2205,6 +2227,37 @@ async def complete_account_entry(ticket: str, browser_binding: str, *, action: s
         raise
 
 
+async def _complete_native_signup(row, identity, domain, *, action, mode, lease, ks, catalog) -> FederatedLogin:
+    """Create the confirmed account through Keystone's pinned ephemeral rule."""
+    from app.services import backup_system_account, enrollment_policy, native_oidc
+
+    if action != "create" or await asyncio.to_thread(native_oidc.account_exists, identity, ks=ks, descriptor=mode):
+        raise DomainAuthConflict("Account ownership changed; start login again", code="account_changed")
+    await backup_system_account.assert_login_allowed(username=identity.username, domain_id=mode.account_domain_id)
+    async with _factory()() as session:
+        try:
+            approval_id = await enrollment_policy.require_signup_approval(
+                session,
+                source=row.kind,
+                email=identity.email,
+                issuer=identity.issuer,
+                subject=identity.subject,
+                domain_id=row.domain_id,
+                provider_id=row.id,
+            )
+        except HTTPException as exc:
+            if exc.status_code == 403 and exc.detail in ("signup_approval_pending", "signup_approval_rejected"):
+                raise DomainAuthDenied("New account approval is required", code=exc.detail) from None
+            raise
+        login = await native_oidc.federate(row, identity, domain, ks=ks, lease=lease, catalog=catalog, descriptor=mode)
+        try:
+            await enrollment_policy.consume_approval(session, approval_id, user_id=login.user_id)
+        except BaseException:
+            await _revoke_quietly(login.unscoped_token)
+            raise
+    return login
+
+
 async def _complete_account_entry(ticket: str, browser_binding: str, *, action: str) -> FederatedLogin:
     """Confirm only an operator-verified Accounts proposal, with fresh native fences."""
     from app.services import account_identity, account_spaces, domain_iam
@@ -2216,15 +2269,22 @@ async def _complete_account_entry(ticket: str, browser_binding: str, *, action: 
     row = await _current_provider(domain["id"], record["provider_id"], record["revision"])
     if row.kind != "oidc" or not row.id.startswith(_CONFIG_PROVIDER_PREFIX):
         raise DomainAuthDenied("Provider cannot authorize account entry", code="provider_disabled")
-    identity = VerifiedIdentity(record["email"], record["bearer"], record["issuer"], record["subject"])
+    identity = VerifiedIdentity(
+        record["email"], record["bearer"], record["issuer"], record["subject"], username=record.get("username", "")
+    )
     enforce_email(await get_policy(domain["id"]), identity.email)
     async with domain_iam._iam_write() as (lease, ks, catalog):
         row = await _current_provider(domain["id"], row.id, int(row.revision))
-        if await asyncio.to_thread(_require_native_mapping, ks, row) is not None:
+        mode = await asyncio.to_thread(_require_native_mapping, ks, row)
+        if (mode.sha256 if mode is not None else None) != record.get("native"):
             raise DomainAuthConflict("Native mapping changed; start login again", code="account_changed")
         account = await asyncio.to_thread(account_spaces.shared_domain, "account", ks=ks)
         if account_identity._field(account, "id") != record["identity_domain_id"]:
             raise DomainAuthConflict("Accounts identity domain changed", code="account_changed")
+        if mode is not None:
+            return await _complete_native_signup(
+                row, identity, domain, action=action, mode=mode, lease=lease, ks=ks, catalog=catalog
+            )
         await account_identity.recover_identity_transfer(row, identity, lease=lease, ks=ks)
         bound, existing, transfer = await account_identity.directory(ks, identity, row)
         source = record.get("transfer_source")

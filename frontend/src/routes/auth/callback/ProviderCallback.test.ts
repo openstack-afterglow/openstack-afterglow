@@ -470,7 +470,7 @@ describe('fresh provider sign-in after approval', () => {
 });
 
 describe('Accounts provider entry confirmation', () => {
-	const entry = (action: 'connect' | 'create' = 'connect') => ({ entry_token: 'private-entry-ticket', domain_id: 'team', action, email: 'alice@example.com', ...(action === 'connect' ? { username: 'canonical-alice' } : {}) });
+	const entry = (action: 'connect' | 'create' = 'connect') => ({ entry_token: 'private-entry-ticket', domain_id: 'team', action, email: 'alice@example.com', username: 'canonical-alice' });
 	const required = (action: 'connect' | 'create' = 'connect') => new ApiError(409, 'account_entry_required', 'account_entry_required', undefined, entry(action));
 	const submitLabel = (action: 'connect' | 'create') => t(action === 'connect' ? 'entry.connect' : 'entry.create');
 
@@ -481,8 +481,8 @@ describe('Accounts provider entry confirmation', () => {
 		render(Page);
 		const confirm = await screen.findByRole('button', { name: submitLabel(action) });
 		expect(screen.getByText('alice@example.com')).toBeTruthy();
-		if (action === 'connect') expect(screen.getByText('canonical-alice')).toBeTruthy();
-		else expect(screen.getByText(t('entry.createDescription'))).toBeTruthy();
+		expect(screen.getByText('canonical-alice')).toBeTruthy();
+		if (action === 'create') expect(screen.getByText(t('entry.createDescription'))).toBeTruthy();
 		expect(screen.queryByRole('textbox')).toBeNull(); expect(screen.queryByLabelText(/^Password/)).toBeNull();
 		expect(screen.queryByRole('button', { name: submitLabel(action === 'connect' ? 'create' : 'connect') })).toBeNull();
 		expect(mocks.post).toHaveBeenCalledOnce(); expect(get(auth).token).toBeNull();

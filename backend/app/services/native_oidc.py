@@ -473,11 +473,7 @@ def _federation_identity_reason(native, descriptor):
     return None
 
 
-async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
-    from app.api.deps import _load_backup_system_identity
-    from app.services import account_spaces, backup_system_account, organization_provisioning
-    from app.services import domain_auth as svc
-
+def _require_username(identity, descriptor):
     username = identity.username
     _require(
         identity.issuer == descriptor.issuer
@@ -486,6 +482,70 @@ async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
         and not any(ord(c) < 32 for c in username),
         "Verified OIDC username is required",
     )
+
+
+def account_exists(identity, *, ks, descriptor):
+    """Return whether the exchange resolves an existing account; False means it would create one.
+
+    Keystone selects a local account by the mapping's exact email rule, otherwise
+    a shadow user by username. Any other overlap would create a duplicate account
+    or join another user's Personal project, so it is refused, never offered as signup.
+    """
+    from app.services import account_identity
+    from app.services.domain_auth import DomainAuthConflict, DomainAuthDenied
+
+    _require_username(identity, descriptor)
+    users = account_identity._account_users(ks, descriptor.account_domain_id)
+    local_names = {
+        local["user"].get("name")
+        for rule in _field(ks.federation.mappings.get(descriptor.mapping_id), "rules", [])
+        if any(
+            remote.get("type") == "OIDC-email" and identity.email in (remote.get("any_one_of") or [])
+            for remote in rule.get("remote", [])
+        )
+        for local in rule.get("local", [])
+        if isinstance(local.get("user"), dict) and local["user"].get("type") == "local"
+    }
+    if local_names:
+        targets = [user for user in users if _field(user, "name") in local_names]
+    else:
+        targets = [
+            user
+            for user in users
+            for idp in _field(user, "federated", []) or []
+            if idp.get("idp_id") == descriptor.idp_id
+            and any(
+                protocol.get("protocol_id") == descriptor.protocol_id
+                and protocol.get("unique_id") == quote(identity.username)
+                for protocol in idp.get("protocols", [])
+            )
+        ]
+    if targets or local_names:
+        if len(targets) == 1 and _field(targets[0], "enabled") is not True:
+            raise DomainAuthDenied("Account is disabled", code="account_disabled")
+        if len(targets) != 1 or not _email_user(targets[0], identity, descriptor):
+            raise DomainAuthConflict("External identity belongs to another account", code="native_binding_conflict")
+        return True
+    email = identity.email.casefold()
+    if any((_field(user, "email") or "").casefold() == email for user in users):
+        raise DomainAuthConflict("Email belongs to an unlinked account", code="account_email_conflict")
+    name = identity.username.casefold()
+    project = descriptor.project_template.format(identity.username).casefold()
+    if any((_field(user, "name") or "").casefold() == name for user in users) or any(
+        (_field(row, "name") or "").casefold() == project
+        for row in ks.projects.list(domain=descriptor.personal_domain_id)
+    ):
+        raise DomainAuthConflict("Username belongs to another account", code="native_binding_conflict")
+    return False
+
+
+async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
+    from app.api.deps import _load_backup_system_identity
+    from app.services import account_spaces, backup_system_account, organization_provisioning
+    from app.services import domain_auth as svc
+
+    username = identity.username
+    _require_username(identity, descriptor)
     await lease.assert_owned()
     await svc.require_provider(domain["id"], row.id, int(row.revision), identity.email)
     await _load_backup_system_identity()

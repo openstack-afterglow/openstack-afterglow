@@ -267,7 +267,7 @@
 					{#if entryTicket.transfer_existing}<Alert tone="warning">{t('entry.transferExisting')}</Alert>{/if}
 					<dl class="auth-flow-fields text-sm">
 						<div><dt class="text-ink-2">{t('entry.email')}</dt><dd class="text-ink-0 break-words">{entryTicket.email}</dd></div>
-						{#if entryTicket.action === 'connect'}<div><dt class="text-ink-2">{t('entry.username')}</dt><dd class="text-ink-0 break-words">{entryTicket.username}</dd></div>{/if}
+						{#if entryTicket.username}<div><dt class="text-ink-2">{t('entry.username')}</dt><dd class="text-ink-0 break-words">{entryTicket.username}</dd></div>{/if}
 					</dl>
 					<form onsubmit={confirmEntry}>
 						<Button type="submit" disabled={linking} ariaBusy={linking} class="w-full">{#if linking}<LoadingState variant="control" label={t('callback.processing')} />{:else}{t(entryTicket.action === 'connect' ? 'entry.connect' : 'entry.create')}{/if}</Button>
