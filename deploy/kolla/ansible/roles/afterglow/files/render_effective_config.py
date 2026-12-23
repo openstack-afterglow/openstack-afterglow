@@ -64,39 +64,66 @@ def native_mapping_digest(schema_version: Any, rules: Any) -> str:
     return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _afterglow_account_rule(rule: Any) -> bool:
-    """Shape of the per-account rule the backend adds for an administrator-approved signup."""
-    try:
-        (local,) = rule["local"]
-        user = local["user"]
-        emails = rule["remote"][0]
-        return (
-            set(rule) == {"local", "remote"}
-            and set(local) == {"user"}
-            and set(user) == {"name", "type", "domain"}
-            and user["type"] == "local"
-            and set(user["domain"]) == {"id"}
-            and 1 <= len(rule["remote"]) <= 2
-            and set(emails) == {"type", "any_one_of"}
-            and emails["type"] == "OIDC-email"
-        )
-    except (KeyError, TypeError, ValueError, IndexError):
+MAX_ACCOUNT_RULES = 2000  # backend native_oidc.MAX_MANAGED_RULES
+
+
+def _afterglow_account_rule(rule: Any, account_domain_id: Any) -> bool:
+    """Exactly backend native_oidc._managed_rule: one verified email set to one local Accounts name.
+
+    Precheck and runtime must agree rule for rule, or a mapping that passes here
+    is refused at login (or the reverse). A parity test compares both functions.
+    """
+    if not isinstance(rule, dict) or set(rule) != {"local", "remote"}:
         return False
+    local, remote = rule["local"], rule["remote"]
+    if not isinstance(local, list) or len(local) != 1 or not isinstance(local[0], dict) or set(local[0]) != {"user"}:
+        return False
+    user = local[0]["user"]
+    if (
+        not isinstance(user, dict)
+        or set(user) != {"name", "type", "domain"}
+        or user["type"] != "local"
+        or not isinstance(account_domain_id, str)
+        or user["domain"] != {"id": account_domain_id}
+        or not isinstance(user["name"], str)
+        or not user["name"]
+        or "{" in user["name"]
+        or "}" in user["name"]
+    ):
+        return False
+    if not isinstance(remote, list) or not 1 <= len(remote) <= 2 or any(not isinstance(v, dict) for v in remote):
+        return False
+    emails = remote[0]
+    if (
+        set(emails) != {"type", "any_one_of"}
+        or emails["type"] != "OIDC-email"
+        or not isinstance(emails["any_one_of"], list)
+        or not 1 <= len(emails["any_one_of"]) <= 3
+        or any(not isinstance(v, str) or "@" not in v for v in emails["any_one_of"])
+        or len({v.casefold() for v in emails["any_one_of"]}) != 1
+    ):
+        return False
+    return len(remote) == 1 or (
+        set(remote[1]) == {"type", "any_one_of"}
+        and remote[1]["type"] == "OIDC-email_verified"
+        and isinstance(remote[1]["any_one_of"], list)
+        and all(isinstance(v, str) for v in remote[1]["any_one_of"])
+    )
 
 
-def live_mapping_digest(schema_version: Any, rules: Any, pin: str) -> str:
+def live_mapping_digest(schema_version: Any, rules: Any, pin: str, account_domain_id: Any) -> str:
     """Digest of the operator part of a live mapping.
 
     The backend keeps approved accounts' exact local rules in front of the pinned
-    operator document (native_oidc.split_mapping). Only such leading rules are
-    set aside; any other difference still yields a digest that is not the pin.
+    operator document (native_oidc.split_mapping). Only such leading rules, of the
+    same exact shape and for the pinned Accounts domain, are set aside;
+    any other difference still yields a digest that is not the pin.
     """
     full = native_mapping_digest(schema_version, rules)
-    leading = 0
-    while leading < len(rules) - 1 and _afterglow_account_rule(rules[leading]):
-        leading += 1
-    for cut in range(leading, 0, -1):
-        if native_mapping_digest(schema_version, rules[cut:]) == pin:
+    for cut in range(min(len(rules) - 1, MAX_ACCOUNT_RULES), 0, -1):
+        if native_mapping_digest(schema_version, rules[cut:]) == pin and all(
+            _afterglow_account_rule(rule, account_domain_id) for rule in rules[:cut]
+        ):
             return pin
     return full
 
@@ -131,16 +158,21 @@ def pin_native_mappings(config: dict[str, Any], mappings: Any) -> dict[str, Any]
 
 
 def native_mapping_pins(config: dict[str, Any]) -> list[dict[str, str]]:
-    """Pinned native providers as (mapping_id, sha256) pairs for the live Keystone precheck."""
+    """Pinned native providers (mapping_id, sha256, account_domain_id) for the live Keystone precheck."""
     auth = config.get("auth")
     providers = auth.get("providers", {}) if isinstance(auth, dict) else {}
     pins = []
     for provider in providers.values() if isinstance(providers, dict) else []:
         pin = provider.get("native_mapping") if isinstance(provider, dict) else None
         if isinstance(pin, dict):
-            pins.append({"mapping_id": str(pin.get("mapping_id", "")), "sha256": str(pin.get("sha256", ""))})
+            pins.append(
+                {
+                    "mapping_id": str(pin.get("mapping_id", "")),
+                    "sha256": str(pin.get("sha256", "")),
+                    "account_domain_id": str(pin.get("account_domain_id", "")),
+                }
+            )
     return pins
-
 
 
 def _key(value: str) -> str:
@@ -163,9 +195,7 @@ def _value(value: Any) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(_value(item) for item in value) + "]"
     if isinstance(value, Mapping):
-        return "{ " + ", ".join(
-            f"{_key(key)} = {_value(item)}" for key, item in sorted(value.items())
-        ) + " }"
+        return "{ " + ", ".join(f"{_key(key)} = {_value(item)}" for key, item in sorted(value.items())) + " }"
     raise TypeError(f"unsupported TOML value type: {type(value).__name__}")
 
 
@@ -202,8 +232,8 @@ def main() -> None:
             print(json.dumps(config))
         elif sys.argv[1:] == ["--mapping-digest"]:
             print(native_mapping_digest(request.get("schema_version"), request.get("rules")))
-        elif len(sys.argv) == 3 and sys.argv[1] == "--live-mapping-digest":
-            print(live_mapping_digest(request.get("schema_version"), request.get("rules"), sys.argv[2]))
+        elif len(sys.argv) == 4 and sys.argv[1] == "--live-mapping-digest":
+            print(live_mapping_digest(request.get("schema_version"), request.get("rules"), sys.argv[2], sys.argv[3]))
         elif sys.argv[1:] == ["--native-pins"]:
             print(json.dumps(native_mapping_pins(request)))
         else:

@@ -132,7 +132,10 @@ def test_live_digest_sets_aside_only_afterglow_account_rules(renderer) -> None:
             {"type": "OIDC-email_verified", "any_one_of": ["1", "true"]},
         ],
     }
-    live = renderer.live_mapping_digest
+
+    def live(version, rules, pin, account="acct"):
+        return renderer.live_mapping_digest(version, rules, pin, account)
+
     assert live("2.0", RULES, pin) == pin
     assert live("2.0", [approved, *RULES], pin) == pin
     assert live("2.0", [approved, approved, *RULES], pin) == pin
@@ -154,10 +157,70 @@ def test_live_digest_sets_aside_only_afterglow_account_rules(renderer) -> None:
             native_oidc.split_mapping(SimpleNamespace(id="m", schema_version="2.0", rules=tampered), descriptor) is None
         )
     result = subprocess.run(
-        [sys.executable, str(_HELPER), "--live-mapping-digest", pin],
+        [sys.executable, str(_HELPER), "--live-mapping-digest", pin, "acct"],
         input=json.dumps({"schema_version": "2.0", "rules": [approved, *RULES], "id": "m"}),
         capture_output=True,
         text=True,
         check=True,
     )
     assert result.stdout.strip() == pin
+
+
+def _variants(approved):
+    """Leading rules on which a loose shape check and the backend guard used to disagree."""
+    user = approved["local"][0]["user"]
+    emails, fence = approved["remote"]
+
+    def with_user(**changes):
+        return {**approved, "local": [{"user": {**user, **changes}}]}
+
+    def with_emails(values):
+        return {**approved, "remote": [{**emails, "any_one_of": values}, fence]}
+
+    return {
+        "exact": approved,
+        "no-fence": {**approved, "remote": [emails]},
+        "other-domain": with_user(domain={"id": "elsewhere"}),
+        "template-name": with_user(name="{0}"),
+        "empty-name": with_user(name=""),
+        "numeric-name": with_user(name=7),
+        "two-people": with_emails(["a@example.test", "b@example.test"]),
+        "four-spellings": with_emails(["A@x.test", "a@x.test", "a@X.test", "A@X.test"]),
+        "no-email": with_emails([]),
+        "not-an-address": with_emails(["newcomer"]),
+        "non-string-email": with_emails([1]),
+        "regex-email": {**approved, "remote": [{**emails, "regex": True}, fence]},
+        "other-second-predicate": {**approved, "remote": [emails, {"type": "OIDC-groups", "any_one_of": ["x"]}]},
+        "fence-not-any-one-of": {**approved, "remote": [emails, {"type": "OIDC-email_verified", "not_any_of": ["0"]}]},
+        "three-predicates": {**approved, "remote": [emails, fence, fence]},
+        "extra-key": {**approved, "extra": 1},
+        "not-a-rule": "rule",
+    }
+
+
+def test_precheck_and_runtime_accept_exactly_the_same_leading_rules(renderer) -> None:
+    pin = renderer.native_mapping_digest("2.0", RULES)
+    approved = {
+        "local": [{"user": {"name": "newcomer", "type": "local", "domain": {"id": "acct"}}}],
+        "remote": [
+            {"type": "OIDC-email", "any_one_of": ["Newcomer@Example.test", "newcomer@example.test"]},
+            {"type": "OIDC-email_verified", "any_one_of": ["1", "true"]},
+        ],
+    }
+    descriptor = SimpleNamespace(mapping_id="m", sha256=pin, account_domain_id="acct")
+    accepted = set()
+    for name, rule in _variants(approved).items():
+        runtime = native_oidc._managed_rule(rule, descriptor)
+        assert renderer._afterglow_account_rule(rule, "acct") is runtime, name
+        mapping = SimpleNamespace(id="m", schema_version="2.0", rules=[rule, *RULES])
+        assert (renderer.live_mapping_digest("2.0", [rule, *RULES], pin, "acct") == pin) is (
+            native_oidc.split_mapping(mapping, descriptor) is not None
+        ), name
+        if runtime:
+            accepted.add(name)
+    assert accepted == {"exact", "no-fence"}
+    assert renderer.MAX_ACCOUNT_RULES == native_oidc.MAX_MANAGED_RULES
+    # The precheck receives the same Accounts domain the runtime pins.
+    assert renderer.native_mapping_pins(_config(pin)) == [
+        {"mapping_id": "sso_oidc_mapping", "sha256": pin, "account_domain_id": "acct"}
+    ]
