@@ -5,6 +5,8 @@ MariaDB executes pinned SQL106; MySQL uses its reviewed state-driven equivalent.
 DDL commits implicitly; schema-before-writer backup and rollback prerequisites
 remain mandatory. SQL107 is diagnostic-only; SQL108 adds usage governance tables.
 SQL111 adds the approval scope to existing usage request tables.
+SQL122 adds the OIDC signup-approval columns and rule table; both bootstrap and
+--verify-only refuse a schema without them, so no backend starts before it.
 """
 
 from __future__ import annotations
@@ -32,6 +34,13 @@ _SQL108_SHA256 = "fc7f6c0d7e6dcf7162a16af0f7e330eaca24bc60ff2196faf617ecd1b4cfa4
 _SQL111_ID = "111-instance-usage-approval"
 _SQL111_PATH = "backend/migrations/111_instance_usage_approval.sql"
 _SQL111_SHA256 = "6025fc86642c165e1e7d8c4b7d14b3324c17a444359604cb130749b32347213a"
+_SQL122_ID = "122-oidc-signup-approval"
+_SQL122_PATH = "backend/migrations/122_oidc_signup_approval.sql"
+_SQL122_SHA256 = "a75083bf2c56d7811515ada8a4a318fd481d8518e7842428935b934b6decfad1"
+_SQL122_TABLE = "native_mapping_rules"
+_SQL122_TABLE_COLUMNS = frozenset(
+    {"id", "provider_id", "mapping_id", "email", "username", "user_id", "request_id", "rule", "created_at"}
+)
 _USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
@@ -123,6 +132,74 @@ def load_sql111() -> str:
     if hashlib.sha256(payload).hexdigest() != _SQL111_SHA256:
         raise MigrationLedgerError("SQL111 immutable payload checksum does not match")
     return payload.decode("utf-8").strip().removesuffix(";")
+
+
+def load_sql122() -> list[tuple[str, str | None, str]]:
+    """Admit only the immutable additive signup-approval DDL: (table, added column or None, statement)."""
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL122_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL122_PATH, _SQL122_SHA256):
+        raise MigrationLedgerError("SQL122 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "122_oidc_signup_approval.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL122_SHA256:
+        raise MigrationLedgerError("SQL122 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode("utf-8").splitlines() if not line.lstrip().startswith("--"))
+    steps = []
+    for statement in (part.strip() for part in sql.split(";")):
+        if not statement:
+            continue
+        column = re.match(
+            r"\AALTER TABLE ([a-z_]+) ADD COLUMN IF NOT EXISTS ([a-z_]+) ([A-Z0-9() ]+ NULL)\Z", statement
+        )
+        table = re.match(r"\ACREATE TABLE IF NOT EXISTS ([a-z_]+)\s*\(", statement)
+        if column is not None:
+            # Portable form: MySQL has no ADD COLUMN IF NOT EXISTS; absence is checked by the caller.
+            steps.append((column[1], column[2], f"ALTER TABLE {column[1]} ADD COLUMN {column[2]} {column[3]}"))
+        elif table is not None and table[1] == _SQL122_TABLE:
+            steps.append((table[1], None, statement))
+        else:
+            raise MigrationLedgerError("SQL122 contains unsupported DDL")
+    if [table for table, column, _ in steps if column is None] != [_SQL122_TABLE]:
+        raise MigrationLedgerError("SQL122 table set does not match")
+    return steps
+
+
+def _verify_sql122(sync) -> None:
+    """Every SQL122 column (nullable) and the rule table must exist before a backend may start."""
+    inspector = inspect(sync)
+    tables = set(inspector.get_table_names())
+    errors = []
+    for table, column, _ in load_sql122():
+        if table not in tables:
+            errors.append(f"{table} is missing")
+            continue
+        columns = {item["name"]: item for item in inspector.get_columns(table)}
+        if column is None:
+            if not set(columns) >= _SQL122_TABLE_COLUMNS:
+                errors.append(f"{table} columns are incomplete")
+            unique = [tuple(item["column_names"]) for item in inspector.get_unique_constraints(table)]
+            unique += [tuple(item["column_names"]) for item in inspector.get_indexes(table) if item["unique"]]
+            if ("mapping_id", "email") not in unique:
+                errors.append(f"{table} email uniqueness is missing")
+        elif column not in columns:
+            errors.append(f"{table}.{column} is missing")
+        elif columns[column]["nullable"] is not True:
+            errors.append(f"{table}.{column} must be nullable")
+    if errors:
+        raise MigrationLedgerError("SQL122 schema verification failed: " + "; ".join(sorted(set(errors))))
+
+
+async def ensure_sql122(conn: AsyncConnection) -> None:
+    """Apply the missing parts of SQL122, then verify all of it; idempotent."""
+    for table, column, statement in load_sql122():
+        present = await conn.run_sync(
+            lambda sync, table=table, column=column: (
+                table in inspect(sync).get_table_names()
+                and (column is None or any(item["name"] == column for item in inspect(sync).get_columns(table)))
+            )
+        )
+        if not present:
+            await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql122)
 
 
 def _check_signature(expression: str) -> tuple:
@@ -692,6 +769,7 @@ async def bootstrap_database(
         load_sql107()
         load_sql108()
         load_sql111()
+        load_sql122()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -708,6 +786,8 @@ async def bootstrap_database(
             if canonical:
                 await ensure_sql107(conn, registered)
                 await ensure_sql108(conn, registered)
+                # OIDC signup approval: a backend must never start on a schema without it.
+                await ensure_sql122(conn)
             return changed
     finally:
         await engine.dispose()
@@ -721,6 +801,7 @@ async def verify_database(database_url: str) -> None:
     load_sql107()
     load_sql108()
     load_sql111()
+    load_sql122()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -741,6 +822,7 @@ async def verify_database(database_url: str) -> None:
                 raise MigrationLedgerError("SQL106 schema verification failed: " + "; ".join(errors))
             await conn.run_sync(lambda sync: _verify_sql107(sync, metadata))
             await conn.run_sync(lambda sync: _verify_sql107(sync, metadata, tables=_USAGE_GOVERNANCE_TABLES))
+            await conn.run_sync(_verify_sql122)
     finally:
         await engine.dispose()
 
