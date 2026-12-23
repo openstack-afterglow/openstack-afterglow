@@ -244,19 +244,50 @@ async def recorded_rules(descriptor, *, session=None):
     return rows
 
 
-async def reconcile(descriptor, *, ks, lease, session=None):
-    """Require pinned operator document + exactly the recorded rules; restore missing ones.
+def _live_rules(rows, descriptor, ks, staged_user_id):
+    """Recorded rules whose account still exists, enabled, under the recorded name."""
+    if not rows:
+        return []
+    from app.services import account_identity
+
+    users = {_field(user, "id"): user for user in account_identity._account_users(ks, descriptor.account_domain_id)}
+    live = []
+    for row in rows:
+        user = users.get(row.user_id)
+        if (
+            user is not None
+            and _field(user, "name") == row.username
+            # The account being approved is linked while still disabled.
+            and (_field(user, "enabled") is True or row.user_id == staged_user_id)
+        ):
+            live.append(row.rule)
+        else:
+            logger.warning("native mapping %s: account rule %s is withheld", descriptor.mapping_id, row.id)
+    return live
+
+
+async def reconcile(descriptor, *, ks, lease, session=None, staged_user_id=None):
+    """Require pinned operator document + exactly the live recorded rules; restore missing ones.
+
+    A rule is written only while its account exists, is enabled and keeps the recorded
+    name: a local rule selects by name, so a deleted or renamed account's rule could
+    hand the email to whoever holds that name next. Such rules are withheld (and
+    removed from Keystone); the record stays until the account is retired.
 
     Kolla re-registers the operator's document on each Keystone reconfigure, which
     drops Afterglow's rules. Restoring is idempotent and runs under the identity
     graph lease. A leading rule that was never recorded is refused, not adopted.
     """
     rows = await recorded_rules(descriptor, session=session)
-    wanted = [row.rule for row in rows]
+    try:
+        wanted = await asyncio.to_thread(_live_rules, rows, descriptor, ks, staged_user_id)
+    except Exception:
+        _require(False, "Native account rule owners could not be read")
     version, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
     if managed == wanted:
         return rows
-    _require(all(rule in wanted for rule in managed), "Native mapping contains an unrecorded account rule")
+    recorded = [row.rule for row in rows]
+    _require(all(rule in recorded for rule in managed), "Native mapping contains an unrecorded account rule")
     from app.services import identity_roles
 
     logger.warning(
@@ -384,7 +415,7 @@ async def link_account(descriptor, *, email, claim_email, username, user_id, req
         )
         await lease.assert_owned()
         await session.commit()
-    return await reconcile(descriptor, ks=ks, lease=lease, session=session)
+    return await reconcile(descriptor, ks=ks, lease=lease, session=session, staged_user_id=user_id)
 
 
 def _project_template(mapping, descriptor):

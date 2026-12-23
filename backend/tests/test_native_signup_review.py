@@ -437,6 +437,47 @@ async def test_rules_are_restored_after_the_operator_document_is_reconfigured(si
     assert login.user_id == "new-user" and len(fixture.mapping_writes) == 1
 
 
+@pytest.mark.parametrize("change", ["disabled", "renamed", "deleted"])
+async def test_rules_are_not_restored_for_an_account_that_is_gone_renamed_or_disabled(signup, change):
+    fixture = signup
+    ks = fixture.env.keystone
+    await approved(fixture)
+    fixture.mapping["rules"] = copy.deepcopy(fixture.operator_rules)
+    fixture.mapping_writes.clear()
+    if change == "disabled":
+        ks.user_rows["new-user"].enabled = False
+    elif change == "renamed":
+        ks.user_rows["new-user"].name = "someone-else"
+    else:
+        del ks.user_rows["new-user"]
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthError)
+    # The local rule selects by name: it must not come back for this account.
+    assert fixture.mapping["rules"] == fixture.operator_rules
+    assert all(RULE not in write["rules"] for write in fixture.mapping_writes)
+    assert change == "deleted" or fixture.mapping_writes == []
+
+
+@pytest.mark.parametrize("change", ["disabled", "renamed"])
+async def test_a_present_rule_is_withdrawn_when_its_account_is_renamed_or_disabled(signup, change):
+    fixture = signup
+    ks = fixture.env.keystone
+    await approved(fixture)
+    assert fixture.mapping["rules"][0] == RULE
+    if change == "disabled":
+        ks.user_rows["new-user"].enabled = False
+    else:
+        ks.user_rows["new-user"].name = "someone-else"
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthError)
+    assert fixture.mapping["rules"] == fixture.operator_rules
+    if change == "disabled":
+        # The record stays: re-enabling the same account restores its rule.
+        ks.user_rows["new-user"].enabled = True
+        login, _ = await callback(fixture)
+        assert login.user_id == "new-user" and fixture.mapping["rules"][0] == RULE
+
+
 async def test_restore_also_runs_for_an_ordinary_existing_user(signup):
     fixture = signup
     await approved(fixture)
