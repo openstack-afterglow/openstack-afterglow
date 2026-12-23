@@ -52,7 +52,9 @@ _PREFIX = "afterglow:domain_auth:signup:"
 _USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,254}")
 # requested: waiting, nothing in Keystone. creating/created/approving: approval in progress.
 _WAITING = "requested"
-_STAGED = frozenset({"created", "approving"})
+# "approving": the decision is committed; "activating": the account may already be enabled.
+_STARTED = frozenset({"approving", "activating"})
+_STAGED = frozenset({"created", *_STARTED})
 
 
 class SignupLimited(svc.DomainAuthError):
@@ -708,6 +710,24 @@ async def _create_account(row, mode, *, session, lease, ks) -> None:
     logger.info("oidc signup request %s: approved account created (disabled until linked)", row.id)
 
 
+async def _mapping_mode(row, account_domain_id: str, *, session, lease, ks):
+    """The request's provider must still carry the pinned native mapping, with exactly the recorded rules."""
+    from app.services import native_oidc
+
+    try:
+        provider = await svc._load_provider(row.domain_id, row.provider_id, cached_discovery=True)
+        if provider is None or not svc._configured(provider):
+            raise HTTPException(409, "signup_provider_unavailable")
+        svc.enforce_email(await svc.get_policy(row.domain_id), row.email)
+        mode = await asyncio.to_thread(svc._require_native_mapping, ks, provider)
+        if mode is None or mode.account_domain_id != account_domain_id:
+            raise HTTPException(409, "signup_provider_unavailable")
+        await native_oidc.reconcile(mode, ks=ks, lease=lease, session=session)
+    except svc.DomainAuthError as exc:
+        raise HTTPException(409 if exc.status_code < 500 else 503, exc.code) from None
+    return mode
+
+
 async def _approve(row, account_domain_id: str, *, session, mutation, actor) -> dict:
     from app.services import (
         account_spaces,
@@ -724,21 +744,15 @@ async def _approve(row, account_domain_id: str, *, session, mutation, actor) -> 
         raise HTTPException(409, "signup_account_not_ready")
     if not enrollment_policy.signup_email_allowed(await enrollment_policy.read_policy(session=session), row.email):
         raise HTTPException(409, "signup_email_not_allowed")
-    try:
-        provider = await svc._load_provider(row.domain_id, row.provider_id, cached_discovery=True)
-        if provider is None or not svc._configured(provider):
-            raise HTTPException(409, "signup_provider_unavailable")
-        svc.enforce_email(await svc.get_policy(row.domain_id), row.email)
-        mode = await asyncio.to_thread(svc._require_native_mapping, ks, provider)
-        if mode is None or mode.account_domain_id != account_domain_id:
-            raise HTTPException(409, "signup_provider_unavailable")
-        await native_oidc.reconcile(mode, ks=ks, lease=lease, session=session)
-    except svc.DomainAuthError as exc:
-        raise HTTPException(409 if exc.status_code < 500 else 503, exc.code) from None
+    mode = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
     if row.account_state in {_WAITING, "creating"}:
         await _create_account(row, mode, session=session, lease=lease, ks=ks)
-    user = await _staged_user(row, account_domain_id, ks, approving=row.account_state == "approving")
-    row.account_state = "approving"
+    user = await _staged_user(row, account_domain_id, ks, approving=row.account_state in _STARTED)
+    if row.account_state != "activating":
+        row.account_state = "approving"
+    # The administrator's decision is durable before anything can make the account usable.
+    row.reviewed_at = row.reviewed_at or datetime.now(UTC)
+    row.reviewed_by_user_id = row.reviewed_by_user_id or actor["user_id"]
     await lease.assert_owned()
     await session.commit()
     project = await account_spaces.provision_signup_primary(user, session, mutation)
@@ -756,6 +770,11 @@ async def _approve(row, account_domain_id: str, *, session, mutation, actor) -> 
         )
     except svc.DomainAuthError as exc:
         raise HTTPException(503, exc.code) from None
+    # Activation journal: from here the account may be enabled even if the reply or the
+    # final commit is lost; approval retries from this state and rejection cancels it.
+    row.account_state = "activating"
+    await lease.assert_owned()
+    await session.commit()
     await identity_roles._write(lease, ks.users.update, row.user_id, enabled=True)
     from app.services import domain_iam
 
@@ -795,9 +814,26 @@ async def _reject(row, account_domain_id, *, session, lease, ks, actor) -> dict:
     from app.models.account_spaces import PersonalProjectIntent
     from app.services import domain_iam, enrollment_policy, identity_roles
 
-    if row.account_state == "approving":
-        # Approval already started native work; finish it, then disable the account normally.
-        raise HTTPException(409, "signup_approval_in_progress")
+    state = "removed"
+    if row.account_state in _STARTED:
+        # Cancel an interrupted approval: the account may be enabled and linked although the
+        # request is still pending. Disable first, then retire its rule, then close the request.
+        user = await domain_iam._native_user(ks, row.user_id) if row.user_id else None
+        if user is not None:
+            if not row.account_marker or _field(user, "afterglow_enrollment_id") != row.account_marker:
+                raise _conflict()
+            await identity_roles._write(lease, ks.users.update, row.user_id, enabled=False)
+            checked = await domain_iam._native_user(ks, row.user_id)
+            if checked is not None and _field(checked, "enabled") is not False:
+                raise HTTPException(503, "signup_account_disable_unverified")
+        from app.services import native_oidc
+
+        mode = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
+        try:
+            await native_oidc.unlink_account(mode, request_id=row.id, ks=ks, lease=lease, session=session)
+        except svc.DomainAuthError as exc:
+            raise HTTPException(503, exc.code) from None
+        state = "disabled"
     if row.account_state == "created":
         user = await _staged_user(row, account_domain_id, ks, missing_ok=True)
         if user is not None:
@@ -815,7 +851,7 @@ async def _reject(row, account_domain_id, *, session, lease, ks, actor) -> dict:
             await identity_roles._write(lease, ks.users.delete, row.user_id)
             if await domain_iam._native_user(ks, row.user_id) is not None:
                 raise HTTPException(503, "signup_account_removal_unverified")
-    row.status, row.account_state = "rejected", "removed"
+    row.status, row.account_state = "rejected", state
     # The sealed secret does not outlive the decision.
     row.sealed_credential, row.expires_at = None, None
     row.reviewed_at, row.reviewed_by_user_id = datetime.now(UTC), actor["user_id"]

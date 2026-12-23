@@ -14,7 +14,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models.account_spaces import PersonalProjectIntent
-from app.models.enrollment_policy import EnrollmentPolicy, EnrollmentPolicyUpdate, SignupRequest
+from app.models.enrollment_policy import (
+    EnrollmentPolicy,
+    EnrollmentPolicyUpdate,
+    NativeMappingRule,
+    SignupRequest,
+)
 from app.services import account_spaces, domain_iam, enrollment_policy, native_oidc, native_signup
 from app.services import domain_auth as svc
 from tests.test_domain_auth import api as api
@@ -183,12 +188,22 @@ async def test_resumed_approval_refuses_an_account_someone_else_touched(signup, 
         user.email = "other@corp.example"
     else:
         user.federated = [{"idp_id": "idp-a", "protocols": [{"protocol_id": "openid", "unique_id": "dev"}]}]
-    for decision in ("approved", "rejected"):
-        with pytest.raises(HTTPException) as refused:
-            await review(request.id, decision)
-        assert refused.value.status_code == 409
+    with pytest.raises(HTTPException) as refused:
+        await review(request.id, "approved")
+    assert refused.value.status_code == 409
     assert "new-user" in ks.user_rows and fixture.mapping_writes == [] and await recorded(fixture) == []
     assert (await the_request(fixture)).status == "pending"
+    if tamper == "marker":
+        # Not provably the account this request created: rejection does not touch it either.
+        with pytest.raises(HTTPException) as refused:
+            await review(request.id, "rejected")
+        assert refused.value.status_code == 409 and (await the_request(fixture)).status == "pending"
+        return
+    # Cancelling never merges or deletes a touched account: it is left disabled and unlinked.
+    cancelled = await review(request.id, "rejected")
+    assert (cancelled["status"], cancelled["account_state"]) == ("rejected", "disabled")
+    assert ks.user_rows["new-user"].enabled is False
+    assert fixture.mapping_writes == [] and await recorded(fixture) == []
 
 
 @pytest.mark.parametrize("taken", ["email", "username", "disabled", "linked"])
@@ -287,7 +302,7 @@ async def test_reject_removes_only_the_account_an_interrupted_approval_created(s
     assert (await the_request(fixture)).sealed_credential is None
 
 
-async def test_interrupted_approval_resumes_and_cannot_be_rejected_midway(signup, monkeypatch):
+async def test_interrupted_approval_keeps_the_decision_and_resumes(signup, monkeypatch):
     fixture = signup
     ks = fixture.env.keystone
     request = await submitted(fixture)
@@ -299,9 +314,8 @@ async def test_interrupted_approval_resumes_and_cannot_be_rejected_midway(signup
     stored = await the_request(fixture)
     assert (stored.status, stored.account_state) == ("pending", "approving")
     assert ks.user_rows["new-user"].enabled is False and fixture.mapping_writes == []
-    with pytest.raises(HTTPException) as midway:
-        await review(request.id, "rejected")
-    assert (midway.value.status_code, midway.value.detail) == (409, "signup_approval_in_progress")
+    # The decision was committed before any activation work.
+    assert stored.reviewed_by_user_id and stored.reviewed_at is not None
     result, _ = await callback(fixture)
     assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_pending"
     monkeypatch.setattr(native_oidc, "link_account", link)
@@ -313,6 +327,61 @@ async def test_interrupted_approval_resumes_and_cannot_be_rejected_midway(signup
     as_approved_local_account(fixture)
     login, _ = await callback(fixture)
     assert login.user_id == "new-user"
+
+
+async def lost_enable_reply(fixture):
+    """Keystone enables the account, but the reply never arrives."""
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    update = ks.users.update
+
+    def enabled_but_lost(user_id, **fields):
+        update(user_id, **fields)
+        if fields.get("enabled") is True:
+            raise ConnectionError("reply lost")
+
+    ks.users.update = enabled_but_lost
+    with pytest.raises(HTTPException) as failed:
+        await review(request.id, "approved")
+    ks.users.update = update
+    assert failed.value.status_code == 503
+    stored = await the_request(fixture)
+    # Journaled: the request says the account may be enabled, and who decided it.
+    assert (stored.status, stored.account_state) == ("pending", "activating")
+    assert stored.reviewed_by_user_id and ks.user_rows["new-user"].enabled is True
+    return request
+
+
+async def test_lost_enable_reply_is_journaled_and_rejection_disables_and_unlinks(signup):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await lost_enable_reply(fixture)
+    async with fixture.env.db() as session:
+        assert len((await session.execute(select(NativeMappingRule))).scalars().all()) == 1
+    rejected = await review(request.id, "rejected")
+    assert (rejected["status"], rejected["account_state"]) == ("rejected", "disabled")
+    assert ks.user_rows["new-user"].enabled is False
+    async with fixture.env.db() as session:
+        assert (await session.execute(select(NativeMappingRule))).scalars().all() == []
+    managed, _ = native_oidc.split_mapping(
+        ks.federation.mappings.get(descriptor(fixture).mapping_id), descriptor(fixture)
+    )
+    assert managed == []
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_rejected"
+    with pytest.raises(HTTPException) as again:
+        await review(request.id, "approved")
+    assert again.value.status_code == 409 and ks.user_rows["new-user"].enabled is False
+
+
+async def test_lost_enable_reply_is_recovered_by_approving_again(signup):
+    fixture = signup
+    request = await lost_enable_reply(fixture)
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_pending"
+    assert (await review(request.id, "approved"))["status"] == "approved"
+    stored = await the_request(fixture)
+    assert (stored.status, stored.account_state) == ("consumed", "active")
 
 
 # ── 6. link with the pinned mapping ─────────────────────────────────────────
