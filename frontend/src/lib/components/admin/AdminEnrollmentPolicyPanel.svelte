@@ -24,8 +24,13 @@
 	const writeOptions = { cache: 'no-store', replayOnUnauthorized: false } as const;
 	const filters: SignupRequestFilter[] = ['pending', 'approved', 'rejected', 'all'];
 	const knownFields = new Set<string>(Object.values(quotaFields).flat());
-	// 409 details that refuse a staged-account decision before any write.
-	const refusals: Record<string, 'enrollment.refused.notAllowed' | 'enrollment.refused.inProgress' | 'enrollment.refused.changed' | undefined> = {
+	// 409 details that refuse an SSO signup decision; the request itself is unchanged (or already erased when expired).
+	const refusals: Record<string, 'enrollment.refused.notAllowed' | 'enrollment.refused.inProgress' | 'enrollment.refused.changed' | 'enrollment.refused.expired' | 'enrollment.refused.accountExists' | undefined> = {
+		signup_request_expired: 'enrollment.refused.expired',
+		account_changed: 'enrollment.refused.accountExists',
+		account_email_conflict: 'enrollment.refused.accountExists',
+		native_binding_conflict: 'enrollment.refused.accountExists',
+		account_disabled: 'enrollment.refused.accountExists',
 		signup_email_not_allowed: 'enrollment.refused.notAllowed',
 		signup_approval_in_progress: 'enrollment.refused.inProgress',
 		signup_account_changed: 'enrollment.refused.changed',

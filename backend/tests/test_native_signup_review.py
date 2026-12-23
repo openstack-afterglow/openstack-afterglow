@@ -119,7 +119,7 @@ async def test_oidc_signup_needs_approval_even_when_the_policy_is_automatic(sign
     fixture = signup
     await set_allowed([], mode="auto")
     request = await submitted(fixture)
-    assert request.status == "pending" and fixture.env.keystone.user_rows["new-user"].enabled is False
+    assert request.status == "pending" and fixture.env.keystone.user_writes == []
     result, _ = await callback(fixture)
     assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_pending"
     assert fixture.env.wire.federation.calls == []
@@ -132,9 +132,13 @@ async def test_pending_and_rejected_people_get_a_clear_answer(signup):
     for _ in range(2):
         result, _ = await callback(fixture)
         assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_pending"
+    assert fixture.env.wire.federation.calls == []
     rejected = await review(request.id, "rejected")
     assert (rejected["status"], rejected["account_state"]) == ("rejected", "removed")
-    assert "new-user" not in ks.user_rows and ks.project_writes == [] and fixture.mapping_writes == []
+    # Nothing was ever created, and the sealed secret is erased with the decision.
+    assert ks.user_writes == [] and ks.project_writes == [] and fixture.mapping_writes == []
+    stored = await the_request(fixture)
+    assert stored.sealed_credential is None and stored.expires_at is None
     assert await recorded(fixture) == []
     assert await review(request.id, "rejected") == rejected
     with pytest.raises(HTTPException) as late:
@@ -145,14 +149,26 @@ async def test_pending_and_rejected_people_get_a_clear_answer(signup):
     assert fixture.env.wire.federation.calls == [] and "new-user" not in ks.user_rows
 
 
+async def interrupted_after_create(fixture, monkeypatch):
+    """An approval that created the disabled account and then lost its mapping write."""
+    request = await submitted(fixture)
+    with monkeypatch.context() as patch:
+        patch.setattr(native_oidc, "link_account", AsyncMock(side_effect=HTTPException(503, "lost")))
+        with pytest.raises(HTTPException):
+            await review(request.id, "approved")
+    assert (await the_request(fixture)).account_state == "approving"
+    return request
+
+
 @pytest.mark.parametrize("tamper", ["enabled", "role", "group", "marker", "renamed", "email", "federated"])
-async def test_review_refuses_an_account_someone_else_touched(signup, tamper):
+async def test_resumed_approval_refuses_an_account_someone_else_touched(signup, monkeypatch, tamper):
     fixture = signup
     ks = fixture.env.keystone
-    request = await submitted(fixture)
+    request = await interrupted_after_create(fixture, monkeypatch)
     user = ks.user_rows["new-user"]
     if tamper == "enabled":
-        user.enabled = True
+        # Enabled is tolerated only together with this approval's own Personal grant.
+        user.enabled = None
     elif tamper == "role":
         ks.project_rows["other"] = SimpleNamespace(id="other", name="other", domain_id="dom-a", enabled=True)
         ks.roles.grant(rid("member"), user="new-user", project="other")
@@ -175,15 +191,100 @@ async def test_review_refuses_an_account_someone_else_touched(signup, tamper):
     assert (await the_request(fixture)).status == "pending"
 
 
-async def test_reject_removes_only_the_account_this_request_created(signup):
+@pytest.mark.parametrize("taken", ["email", "username", "disabled", "linked"])
+async def test_approval_race_never_merges_into_an_account_that_appeared_meanwhile(signup, taken):
     fixture = signup
     ks = fixture.env.keystone
     request = await submitted(fixture)
+    # While the request waited, another path produced an account with the same e-mail or name.
+    restore_account(fixture)
+    user = fixture.user
+    if taken == "disabled":
+        user.enabled = False
+    elif taken != "linked":
+        user.federated, user.afterglow_external_identities = [], []
+        user.name = "someone" if taken == "email" else "DEV"
+        if taken == "username":
+            user.email = "other@corp.example"
+    before = (user.name, user.email, user.enabled, ks.assignments[:])
+    with pytest.raises(HTTPException) as refused:
+        await review(request.id, "approved")
+    assert refused.value.status_code == 409
+    assert (user.name, user.email, user.enabled, ks.assignments) == before
+    assert ks.user_writes == [] and fixture.mapping_writes == [] and await recorded(fixture) == []
+    stored = await the_request(fixture)
+    assert (stored.status, stored.account_state, stored.user_id) == ("pending", "requested", None)
+    # The administrator can still close the request; nothing of the other account is removed.
+    assert (await review(request.id, "rejected"))["status"] == "rejected"
+    assert fixture.user.id in ks.user_rows and ks.user_writes == []
+
+
+async def test_concurrent_decisions_create_exactly_one_account(signup, monkeypatch):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    # Model the identity graph lease: one reviewer at a time, as in production.
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    from app.services import identity_roles
+
+    gate = asyncio.Lock()
+
+    @asynccontextmanager
+    async def graph(_conn, **_):
+        async with gate:
+            yield SimpleNamespace(assert_owned=AsyncMock())
+
+    monkeypatch.setattr(identity_roles, "_graph_lock", graph)
+    results = await asyncio.gather(
+        review(request.id, "approved"),
+        review(request.id, "approved"),
+        review(request.id, "rejected"),
+        return_exceptions=True,
+    )
+    assert [r["status"] for r in results[:2]] == ["approved", "approved"]
+    assert isinstance(results[2], HTTPException) and results[2].status_code == 409
+    assert len([write for write in ks.user_writes if write[0] == "create"]) == 1
+    assert len([write for write in ks.project_writes if write[0] == "create"]) == 1
+    assert len(await recorded(fixture)) == 1 and list(ks.user_rows) == ["new-user"]
+
+
+async def test_reject_wins_a_race_and_a_later_approval_creates_nothing(signup):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    assert (await review(request.id, "rejected"))["status"] == "rejected"
+    with pytest.raises(HTTPException) as late:
+        await review(request.id, "approved")
+    assert (late.value.status_code, late.value.detail) == (409, "signup_request_already_reviewed")
+    assert ks.user_writes == [] and fixture.mapping_writes == []
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_rejected"
+
+
+async def test_reject_removes_only_the_account_an_interrupted_approval_created(signup):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    create = ks.users.create
+
+    def landed_but_lost(name, domain, **kwargs):
+        create(name, domain, **kwargs)
+        raise ConnectionError("reply lost")
+
+    ks.users.create = landed_but_lost
+    with pytest.raises(HTTPException):
+        await review(request.id, "approved")
+    ks.users.create = create
+    assert ks.user_rows["new-user"].enabled is False
     ks.user_rows["bystander"] = SimpleNamespace(
         id="bystander", name="bystander", domain_id="dom-accounts", email="bystander@corp.example", enabled=False
     )
-    await review(request.id, "rejected")
+    rejected = await review(request.id, "rejected")
+    assert (rejected["status"], rejected["account_state"]) == ("rejected", "removed")
     assert set(ks.user_rows) == {"bystander"}
+    assert (await the_request(fixture)).sealed_credential is None
 
 
 async def test_interrupted_approval_resumes_and_cannot_be_rejected_midway(signup, monkeypatch):
@@ -329,7 +430,7 @@ async def test_unrecorded_rule_for_the_same_person_is_not_adopted(signup):
     assert isinstance(result, svc.DomainAuthUnavailable) and result.code == "native_mapping_unsafe"
     with pytest.raises(HTTPException) as refused:
         await review(request.id, "approved")
-    assert refused.value.status_code == 503 and fixture.env.keystone.user_rows["new-user"].enabled is False
+    assert refused.value.status_code == 503 and fixture.env.keystone.user_writes == []
 
 
 async def test_recorded_rule_authorizes_only_its_own_account(signup):
@@ -533,7 +634,7 @@ async def test_allow_list_is_enforced_again_at_code_sending_submit_and_approval(
     with pytest.raises(HTTPException) as refused:
         await review(request.id, "approved")
     assert (refused.value.status_code, refused.value.detail) == (409, "signup_email_not_allowed")
-    assert ks.user_rows["new-user"].enabled is False and fixture.mapping_writes == []
+    assert ks.user_writes == [] and fixture.mapping_writes == []
     # The administrator may still reject, or widen the list and approve.
     await set_allowed(["dev@corp.example"], revision=5)
     assert (await review(request.id, "approved"))["status"] == "approved"

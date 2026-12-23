@@ -273,7 +273,7 @@ async def require_signup_approval(session, *, source, email, issuer="", subject=
             )
         ).scalar_one_or_none()
         if row is None:
-            # OIDC signup always waits for an administrator, whatever the mode says.
+            # Native OIDC signup never reaches this point: native_signup always requires a review.
             if (await read_policy(session=sql))["approval_mode"] == "auto":
                 return None
             row = SignupRequest(
@@ -375,6 +375,10 @@ async def list_requests(*, status="pending", cursor=None):
     if cursor is not None:
         query = query.where(SignupRequest.id > _request_id(cursor))
     async with _session() as sql:
+        from app.services import native_signup
+
+        # Lapsed OIDC requests and their sealed secrets are erased before anyone can act on them.
+        await native_signup.purge_expired(sql)
         rows = list((await sql.execute(query)).scalars())
         return {
             "items": [request_dto(row) for row in rows[:50]],
@@ -394,7 +398,7 @@ async def review_request(conn, request_id, decision, *, token_info):
         if row is None:
             raise HTTPException(404, "signup_request_not_found")
         if row.account_state is not None:
-            # Administrator-approved OIDC signup owns a disabled Keystone account.
+            # Administrator-approved OIDC signup: the account is created by this approval only.
             from app.services import native_signup
 
             return await native_signup.review(conn, row, decision, session=sql, lease=lease, actor=token_info)

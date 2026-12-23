@@ -385,10 +385,12 @@
 	"enrollment.allowedEmailsHelp": "한 줄에 하나씩 정확한 이메일 주소 또는 @example.com 형식의 도메인을 입력하세요. 최대 200개입니다. 비워 두면 기존 도메인 제한 외에 추가 제한이 없습니다. SSO 가입 신청과 공개 이메일 가입 모두에 적용됩니다.",
 	"enrollment.allowedEmailsInvalid": "허용 이메일 목록에 올바르지 않은 항목이 있습니다. 이메일 주소 또는 @도메인 형식인지 확인하세요.",
 	"enrollment.oidcAlwaysReview": "관리자 승인형 SSO 가입 신청(이메일 코드 확인 후 비밀번호를 정해 제출하는 신청)은 승인 방식 설정과 관계없이 항상 관리자 승인이 필요합니다.",
-	"enrollment.oidcReviewHelp": "SSO 가입 신청을 승인하면 비활성 상태로 준비된 계정이 활성화되고 개인 프로젝트와 SSO 로그인 연결이 만들어집니다. 거절하면 이 신청으로 만든 미활성 계정만 삭제됩니다.",
-	"enrollment.accountDecision": "{email} 신청을 처리했습니다: {status}. 준비된 계정에 결과를 반영했습니다.",
+	"enrollment.oidcReviewHelp": "SSO 가입 신청은 승인 전까지 계정·프로젝트·역할을 만들지 않습니다. 승인하면 그때 계정과 개인 프로젝트, SSO 로그인 연결이 만들어집니다. 거절하거나 기한 안에 검토하지 않으면 신청과 암호화해 보관한 비밀번호가 삭제됩니다.",
+	"enrollment.accountDecision": "{email} 신청을 처리했습니다: {status}.",
 	"enrollment.approvedNotifyFailed": "승인과 계정 활성화는 완료되었지만 안내 메일을 보내지 못했습니다. 신청자에게 직접 알려 주세요. 승인을 반복하지 마세요.",
 	"enrollment.refused.notAllowed": "이 이메일은 가입 신청 허용 목록에 없습니다. 목록을 수정하거나 요청을 거절하세요.",
 	"enrollment.refused.inProgress": "승인 처리가 이미 시작되어 거절할 수 없습니다. 승인을 다시 실행해 완료한 뒤 필요하면 계정을 비활성화하세요.",
-	"enrollment.refused.changed": "신청으로 준비된 계정 또는 인증 제공자 설정이 변경되어 처리할 수 없습니다. 계정 상태를 확인한 뒤 요청을 다시 불러오세요."
+	"enrollment.refused.changed": "신청 계정 또는 인증 제공자 설정이 변경되어 처리할 수 없습니다. 계정 상태를 확인한 뒤 요청을 다시 불러오세요.",
+	"enrollment.refused.expired": "신청이 검토 기한을 넘겨 삭제되었습니다. 신청자가 로그인부터 다시 신청해야 합니다. 요청을 다시 불러오세요.",
+	"enrollment.refused.accountExists": "같은 이메일 또는 사용자 이름의 계정이 이미 있어 승인할 수 없습니다. 기존 계정과 합치지 않습니다. 계정을 확인한 뒤 요청을 거절하세요."
 }

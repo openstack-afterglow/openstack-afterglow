@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select, text
 
@@ -515,55 +516,135 @@ async def test_longest_allowed_secret_is_accepted(signup):
     assert (await native_signup.submit(ticket, binding, "y" * 1024, "y" * 1024))["status"] == "pending"
 
 
-async def test_submit_stages_a_disabled_grantless_account_and_never_signs_in(signup):
+async def scan_stores_for(fixture, needle):
+    """The plaintext must be nowhere in Redis or in any SQL table."""
+    redis = await svc._redis()
+    for key in await redis.keys("*"):
+        kind = await redis.type(key)
+        value = await redis.get(key) if kind == "string" else await redis.hgetall(key) if kind == "hash" else kind
+        assert needle not in str(key) and needle not in str(value)
+    async with fixture.env.db() as session:
+        tables = (await session.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))).scalars().all()
+        for table in tables:
+            for row in (await session.execute(text(f'SELECT * FROM "{table}"'))).all():
+                assert needle not in repr(tuple(row))
+    return set(tables)
+
+
+async def test_submit_records_a_request_only_and_never_signs_in(signup):
     fixture = signup
     ks = fixture.env.keystone
     request = await submitted(fixture)
-    user = ks.user_rows["new-user"]
-    assert (user.name, user.domain_id, user.email, user.enabled) == ("dev", "dom-accounts", "Dev@corp.example", False)
-    assert user.afterglow_enrollment_id == request.account_marker
-    assert user.afterglow_external_identities == [{"issuer": ISSUER, "subject": "4242"}]
-    assert ks.role_assignments.list(user="new-user") == [] and ks.groups.list(user="new-user") == []
-    assert ks.project_writes == [] and fixture.mapping_writes == [] and await recorded(fixture) == []
+    # No Keystone user, project, role or mapping rule exists for a waiting request.
+    assert ks.user_writes == [] and ks.user_rows == {} and ks.project_writes == [] and ks.assignments == []
+    assert fixture.mapping_writes == [] and await recorded(fixture) == []
     assert fixture.env.wire.federation.calls == []
     assert (request.status, request.account_state, request.user_id, request.username) == (
         "pending",
-        "created",
-        "new-user",
+        "requested",
+        None,
         "dev",
     )
     assert request.mailbox_verified_at is not None and request.source == "oidc"
+    assert request.sealed_credential and CHOSEN not in request.sealed_credential
+    lifetime = (request.expires_at - request.created_at).total_seconds()
+    assert lifetime == native_signup.REQUEST_TTL_SECONDS
     listed = (await enrollment_policy.list_requests())["items"]
     assert [(r["email"], r["username"], r["provider_id"], r["status"]) for r in listed] == [
         (EMAIL, "dev", "cfg:native", "pending")
     ]
     assert listed[0]["mailbox_verified_at"] and listed[0]["created_at"]
+    # Reviewers never receive the sealed material.
+    assert not any("sealed" in key or "marker" in key for key in listed[0])
 
 
-async def test_chosen_secret_is_absent_from_sql_redis_and_logs(signup, caplog):
+async def test_chosen_secret_is_only_ever_stored_sealed_and_never_logged(signup, caplog):
     fixture = signup
     caplog.set_level(logging.DEBUG)
     request = await submitted(fixture)
+    # Waiting: only bound ciphertext exists, and Keystone has not been told anything.
+    tables = await scan_stores_for(fixture, CHOSEN)
+    assert {"signup_requests", "native_mapping_rules"} <= tables
+    assert fixture.env.keystone.user_writes == []
     await review(request.id, "approved")
     as_approved_local_account(fixture)
     login, _ = await callback(fixture)
     assert login.user_id == "new-user"
     assert CHOSEN not in caplog.text
-    redis = await svc._redis()
-    for key in await redis.keys("*"):
-        kind = await redis.type(key)
-        value = await redis.get(key) if kind == "string" else await redis.hgetall(key) if kind == "hash" else kind
-        assert CHOSEN not in str(key) and CHOSEN not in str(value)
-    async with fixture.env.db() as session:
-        tables = (await session.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))).scalars().all()
-        assert {"signup_requests", "native_mapping_rules", "personal_project_intents"} <= set(tables)
-        for table in tables:
-            for row in (await session.execute(text(f'SELECT * FROM "{table}"'))).all():
-                assert CHOSEN not in repr(tuple(row))
+    assert "personal_project_intents" in await scan_stores_for(fixture, CHOSEN)
+    assert (await the_request(fixture)).sealed_credential is None
     assert not any(column.name.startswith("pass") for column in SignupRequest.__table__.columns)
-    # Keystone alone received it, exactly once.
+    # Keystone alone received it, exactly once, at approval.
     creates = [write for write in fixture.env.keystone.user_writes if write[0] == "create"]
     assert len(creates) == 1 and CHOSEN in creates[0][2].values()
+
+
+async def test_sealed_secret_opens_only_for_its_own_unexpired_request(signup):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    assert native_signup._unseal(request)["secret"] == CHOSEN
+    for change in (
+        {"id": "00000000-0000-4000-8000-00000000000f"},
+        {"identity_hash": native_signup._identity_hash(ISSUER, "9999")},
+        {"account_marker": "0" * 64},
+        {"sealed_credential": request.sealed_credential[:-4] + "AAAA"},
+        {"sealed_credential": None},
+        {"expires_at": request.created_at},
+    ):
+        moved = SimpleNamespace(
+            **{
+                name: getattr(request, name)
+                for name in ("id", "identity_hash", "account_marker", "sealed_credential", "expires_at")
+            }
+        )
+        vars(moved).update(change)
+        with pytest.raises(HTTPException) as gone:
+            native_signup._unseal(moved)
+        assert (gone.value.status_code, gone.value.detail) == (409, "signup_request_expired")
+    # Ciphertext damaged in SQL: approval refuses and creates nothing.
+    async with fixture.env.db() as session:
+        row = await session.get(SignupRequest, request.id)
+        row.sealed_credential = request.sealed_credential[:-4] + "AAAA"
+        await session.commit()
+    with pytest.raises(HTTPException) as refused:
+        await review(request.id, "approved")
+    assert (refused.value.status_code, refused.value.detail) == (409, "signup_request_expired")
+    assert ks.user_writes == [] and fixture.mapping_writes == []
+
+
+async def test_unreviewed_request_expires_with_its_sealed_secret(signup):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+
+    async def lapse():
+        async with fixture.env.db() as session:
+            row = await session.get(SignupRequest, request.id)
+            row.expires_at = row.created_at
+            await session.commit()
+
+    await lapse()
+    # An administrator can no longer approve it; the row and its ciphertext are erased.
+    with pytest.raises(HTTPException) as late:
+        await review(request.id, "approved")
+    assert (late.value.status_code, late.value.detail) == (409, "signup_request_expired")
+    async with fixture.env.db() as session:
+        assert (await session.execute(select(SignupRequest))).scalars().all() == []
+    assert ks.user_writes == [] and fixture.mapping_writes == []
+    # The person is offered the form again, and a new request can be approved normally.
+    await (await svc._redis()).delete(native_signup._PREFIX + "addr:" + svc._digest(EMAIL))
+    request = await submitted(fixture)
+    await lapse()
+    assert (await enrollment_policy.list_requests())["items"] == []
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.AccountSignupRequired)
+    await (await svc._redis()).delete(native_signup._PREFIX + "addr:" + svc._digest(EMAIL))
+    request = await submitted(fixture)
+    await lapse()
+    assert await native_signup.purge_expired_requests() == 1
+    assert await native_signup.purge_expired_requests() == 0
+    assert ks.user_writes == []
 
 
 async def test_duplicate_submit_is_idempotent(signup):
@@ -581,14 +662,17 @@ async def test_duplicate_submit_is_idempotent(signup):
         "email": EMAIL,
         "username": "dev",
     }
-    creates = [write for write in fixture.env.keystone.user_writes if write[0] == "create"]
-    assert len(creates) == 1 and CHOSEN in creates[0][2].values()
     async with fixture.env.db() as session:
         assert len((await session.execute(select(SignupRequest))).scalars().all()) == 1
+    assert fixture.env.keystone.user_writes == []
+    # The first request's secret stands; the replayed form could not swap it.
+    await review((await the_request(fixture)).id, "approved")
+    creates = [write for write in fixture.env.keystone.user_writes if write[0] == "create"]
+    assert len(creates) == 1 and CHOSEN in creates[0][2].values()
 
 
 @pytest.mark.parametrize("landed", [True, False], ids=["created-in-keystone", "never-created"])
-async def test_unknown_create_outcome_is_settled_by_the_marker(signup, landed):
+async def test_unknown_create_outcome_at_approval_is_settled_by_the_marker(signup, landed):
     fixture = signup
     ks = fixture.env.keystone
     create = ks.users.create
@@ -598,26 +682,29 @@ async def test_unknown_create_outcome_is_settled_by_the_marker(signup, landed):
             create(name, domain, **kwargs)
         raise ConnectionError("reply lost")
 
+    request = await submitted(fixture)
     ks.users.create = interrupted
-    ticket, binding = await verified(fixture)
-    with pytest.raises(svc.DomainAuthUnavailable) as unknown:
-        await native_signup.submit(ticket, binding, CHOSEN, CHOSEN)
-    assert unknown.value.code == "signup_account_outcome_unknown"
-    request = await the_request(fixture)
-    assert (request.status, request.account_state, request.user_id) == ("pending", "creating", None)
+    with pytest.raises(HTTPException) as unknown:
+        await review(request.id, "approved")
+    assert (unknown.value.status_code, unknown.value.detail) == (503, "signup_account_outcome_unknown")
+    stored = await the_request(fixture)
+    assert (stored.status, stored.account_state, stored.user_id) == ("pending", "creating", None)
+    assert stored.sealed_credential and fixture.mapping_writes == []
     ks.users.create = create
+    # Still unapproved: the person gets no exchange and no second form.
     result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_pending"
+    assert fixture.env.wire.federation.calls == []
+    stored = await the_request(fixture)
     if landed:
-        # The retry adopts the exact marked account instead of creating a second one.
-        assert isinstance(result, svc.DomainAuthDenied) and result.code == "signup_approval_pending"
-        request = await the_request(fixture)
-        assert (request.account_state, request.user_id) == ("created", "new-user")
-        assert len(ks.user_rows) == 1
+        # The exact marked account was adopted instead of creating a second one.
+        assert (stored.account_state, stored.user_id, stored.sealed_credential) == ("created", "new-user", None)
+        assert ks.user_rows["new-user"].enabled is False
     else:
-        assert isinstance(result, svc.AccountSignupRequired)
-        assert (await native_signup.submit(ticket, binding, CHOSEN, CHOSEN))["status"] == "pending"
-        assert (await the_request(fixture)).account_state == "created"
-    assert len([user for user in ks.user_rows.values() if user.name == "dev"]) == 1
+        assert stored.account_state == "creating" and ks.user_rows == {}
+    assert (await review(request.id, "approved"))["status"] == "approved"
+    assert [user.name for user in ks.user_rows.values()] == ["dev"] and ks.user_rows["new-user"].enabled is True
+    assert (await the_request(fixture)).sealed_credential is None
 
 
 async def test_account_that_appeared_before_submit_is_never_overwritten(signup):
@@ -692,15 +779,20 @@ async def test_api_signup_ignores_a_client_supplied_email_and_never_returns_a_se
         assert done.json() == {"status": "pending", "email": EMAIL, "username": "dev"}
         assert "set-cookie" not in done.headers or "afterglow_refresh" not in done.headers["set-cookie"]
         assert CHOSEN not in done.text
-    user = fixture.env.keystone.user_rows["new-user"]
-    assert (user.name, user.email, user.enabled) == ("dev", "Dev@corp.example", False)
+        # The submitted ticket is spent: replaying the same form is refused.
+        replay = await client.post("/api/v1/auth/providers/signup", json=fields)
+        assert replay.status_code == 401 and replay.json()["code"] == "invalid_signup_ticket"
+    assert fixture.env.keystone.user_writes == [] and fixture.env.keystone.user_rows == {}
     assert [mail.to for mail in fixture.sent] == ["Dev@corp.example"]
+    request = await the_request(fixture)
+    assert (request.email, request.username, request.account_state) == (EMAIL, "dev", "requested")
+    assert fixture.env.wire.federation.calls == []
     request = await the_request(fixture)
     assert (request.email, request.username) == (EMAIL, "dev")
     assert fixture.env.wire.federation.calls == []
 
 
-async def test_late_landing_create_is_adopted_after_a_second_attempt(signup):
+async def test_late_landing_create_is_adopted_after_a_second_approval_attempt(signup):
     fixture = signup
     ks = fixture.env.keystone
     create, late = ks.users.create, []
@@ -709,21 +801,19 @@ async def test_late_landing_create_is_adopted_after_a_second_attempt(signup):
         late.append((name, domain, kwargs))
         raise ConnectionError("reply lost")
 
+    request = await submitted(fixture)
     ks.users.create = lost
-    ticket, binding = await verified(fixture)
     for _ in range(2):
-        with pytest.raises(svc.DomainAuthUnavailable) as unknown:
-            await native_signup.submit(ticket, binding, CHOSEN, CHOSEN)
-        assert unknown.value.code == "signup_account_outcome_unknown"
+        with pytest.raises(HTTPException) as unknown:
+            await review(request.id, "approved")
+        assert unknown.value.detail == "signup_account_outcome_unknown"
     # Both attempts carried the same creation marker; the first one now lands in Keystone.
     assert late[0][2]["afterglow_enrollment_id"] == late[1][2]["afterglow_enrollment_id"]
     ks.users.create = create
     create(late[0][0], late[0][1], **late[0][2])
-    assert (await native_signup.submit(ticket, binding, "another-" + CHOSEN, "another-" + CHOSEN))[
-        "status"
-    ] == "pending"
-    request = await the_request(fixture)
-    assert (request.account_state, request.user_id) == ("created", "new-user")
+    assert (await review(request.id, "approved"))["status"] == "approved"
+    stored = await the_request(fixture)
+    assert (stored.account_state, stored.user_id) == ("active", "new-user")
     assert [user.name for user in ks.user_rows.values()] == ["dev"]
 
 
@@ -762,3 +852,16 @@ async def test_missing_schema_refuses_instead_of_guessing(signup):
     result, _ = await callback(fixture)
     assert isinstance(result, svc.DomainAuthUnavailable) and result.code == "native_mapping_unsafe"
     assert fixture.env.wire.federation.calls == []
+
+
+async def test_signup_is_closed_when_the_provider_cannot_prove_the_account_state(signup):
+    fixture = signup
+    # Same native provider, but without the GitLab account-state lookup.
+    configure_file_auth(
+        fixture.env.settings, providers={"native": oidc_fields(native_mapping=fixture.config)}, default=["native"]
+    )
+    result, _ = await callback(fixture)
+    assert isinstance(result, svc.DomainAuthDenied) and result.code == "provider_account_status_required"
+    assert not isinstance(result, svc.AccountSignupRequired) and account_api_calls(fixture) == []
+    assert fixture.env.wire.federation.calls == [] and fixture.env.keystone.user_writes == []
+    assert await (await svc._redis()).keys(native_signup._PREFIX + "t:*") == []

@@ -310,7 +310,8 @@ trusted_proxies = "127.0.0.1/32,::1/128"
 # personal_domain_id = "personal-domain-id"
 # # With native_mapping, an identity without an Accounts user is never created by
 # # Keystone. It gets an administrator-reviewed signup form (mailbox code + sign-in
-# # secret). On approval Afterglow adds one exact local rule for that account in
+# # secret); signup needs account_status above. Submitting stores a request only
+# # (no Keystone user). On approval Afterglow adds one exact local rule for that account in
 # # front of this pinned document and restores it when Keystone loses it; every
 # # other difference from the pin is still refused. Requires SQL migration 122
 # # and working SMTP. See docs/deployment.md "관리자 승인 OIDC 가입".

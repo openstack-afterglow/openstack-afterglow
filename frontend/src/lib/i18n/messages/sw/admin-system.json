@@ -385,10 +385,12 @@
 	"enrollment.allowedEmailsHelp": "Weka anwani moja kamili ya barua pepe au kikoa kimoja katika muundo @example.com kwa kila mstari, hadi maingizo 200. Orodha tupu haiongezi kizuizi zaidi ya vikomo vya vikoa vilivyopo. Inatumika kwa maombi ya usajili ya SSO na usajili wa umma kwa barua pepe.",
 	"enrollment.allowedEmailsInvalid": "Orodha ya barua pepe zinazoruhusiwa ina ingizo batili. Tumia anwani ya barua pepe au muundo wa @kikoa.",
 	"enrollment.oidcAlwaysReview": "Maombi ya usajili ya SSO yanayokaguliwa na msimamizi (yanayowasilishwa kwa msimbo wa barua pepe na nenosiri lililochaguliwa) huhitaji idhini ya msimamizi kila wakati, bila kujali hali ya idhini.",
-	"enrollment.oidcReviewHelp": "Kuidhinisha ombi la usajili la SSO huwasha akaunti iliyoandaliwa na kuzimwa, na huunda mradi wake binafsi na kiungo cha kuingia cha SSO. Kulikataa hufuta tu akaunti ambayo haijawahi kuwashwa iliyoundwa na ombi hili.",
-	"enrollment.accountDecision": "Ombi la {email} limeshughulikiwa: {status}. Akaunti iliyoandaliwa inaonyesha matokeo.",
+	"enrollment.oidcReviewHelp": "Ombi la usajili la SSO haliundi akaunti, mradi wala jukumu lolote hadi liidhinishwe. Linapoidhinishwa ndipo akaunti, mradi binafsi na kiungo cha kuingia kwa SSO huundwa. Likikataliwa au lisipokaguliwa ndani ya muda uliowekwa, ombi na nenosiri lililohifadhiwa kwa usimbaji fiche hufutwa.",
+	"enrollment.accountDecision": "Ombi la {email} limeshughulikiwa: {status}.",
 	"enrollment.approvedNotifyFailed": "Idhini na uwashaji wa akaunti vimekamilika, lakini barua pepe ya arifa haikuweza kutumwa. Mjulishe mwombaji moja kwa moja. Usirudie idhini.",
 	"enrollment.refused.notAllowed": "Barua pepe hii haipo kwenye orodha ya wanaoruhusiwa kuomba usajili. Badilisha orodha au kataa ombi.",
 	"enrollment.refused.inProgress": "Idhini tayari imeanza na ombi haliwezi kukataliwa. Endesha idhini tena ili kuikamilisha, kisha zima akaunti ikihitajika.",
-	"enrollment.refused.changed": "Akaunti iliyoandaliwa au usanidi wa mtoa utambulisho umebadilika, kwa hivyo ombi haliwezi kushughulikiwa. Kagua akaunti kisha pakia maombi upya."
+	"enrollment.refused.changed": "Akaunti iliyoombwa au usanidi wa mtoa huduma wa utambulisho umebadilika, kwa hivyo ombi haliwezi kushughulikiwa. Kagua akaunti kisha upakie maombi upya.",
+	"enrollment.refused.expired": "Ombi limepita muda wa ukaguzi na limefutwa. Mwombaji lazima aingie na kuomba tena. Pakia maombi upya.",
+	"enrollment.refused.accountExists": "Tayari kuna akaunti yenye barua pepe au jina la mtumiaji lilelile, kwa hivyo ombi haliwezi kuidhinishwa. Akaunti haziunganishwi kamwe. Kagua akaunti hiyo, kisha ukatae ombi."
 }

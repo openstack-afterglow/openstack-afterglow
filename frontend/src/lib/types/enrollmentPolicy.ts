@@ -38,7 +38,7 @@ export interface SignupRequest {
 	created_at: string;
 	reviewed_at: string | null;
 	reviewed_by_user_id: string | null;
-	/** Administrator-approved OIDC signup only: the staged account and its mailbox proof. */
+	/** Administrator-approved OIDC signup only. `requested` means no account exists yet; approval creates it. */
 	username?: string | null;
 	user_id?: string | null;
 	account_state?: string | null;

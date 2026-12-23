@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import BOOLEAN, INT, JSON, VARCHAR, DateTime, Index, UniqueConstraint
+from sqlalchemy import BOOLEAN, INT, JSON, TEXT, VARCHAR, DateTime, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -56,13 +56,17 @@ class SignupRequest(Base):
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     consumed_by_user_id: Mapped[str | None] = mapped_column(VARCHAR(64), nullable=True)
     # Administrator-approved OIDC signup only; NULL for every other request.
-    # The chosen secret is never stored here: Keystone holds its only hash.
+    # No Keystone account exists while a request waits. The chosen sign-in secret is kept only
+    # as AES-GCM ciphertext bound to this row (sealed_credential) and is erased on approval,
+    # rejection and expiry; the plaintext is never stored or logged.
     username: Mapped[str | None] = mapped_column(VARCHAR(255), nullable=True)
     claim_email: Mapped[str | None] = mapped_column(VARCHAR(320), nullable=True)
     user_id: Mapped[str | None] = mapped_column(VARCHAR(64), nullable=True)
     account_marker: Mapped[str | None] = mapped_column(VARCHAR(64), nullable=True)
     account_state: Mapped[str | None] = mapped_column(VARCHAR(16), nullable=True)
     mailbox_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sealed_credential: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("idx_signup_request_status_id", "status", "id"),)
 

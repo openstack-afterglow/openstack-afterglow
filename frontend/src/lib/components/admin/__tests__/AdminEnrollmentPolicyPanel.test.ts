@@ -335,8 +335,8 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 		await submit(); await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
 	});
 
-	it('shows the staged account of an SSO signup request and reports its approval, mail failure and refusals', async () => {
-		const staged: SignupRequest = { ...request(), username: 'dev', user_id: 'user-new', account_state: 'created', mailbox_verified_at: '2026-10-19T00:59:00Z' };
+	it('shows a waiting SSO signup request (no account yet) and reports its approval, mail failure and refusals', async () => {
+		const staged: SignupRequest = { ...request(), username: 'dev', user_id: null, account_state: 'requested', mailbox_verified_at: '2026-10-19T00:59:00Z' };
 		mocks.get.mockImplementation((path: string) => Promise.resolve(path === policyPath ? policy() : page([staged])));
 		render(AdminEnrollmentPolicyPanel); await loaded();
 		const article = row(staged);
@@ -349,6 +349,9 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 			['signup_email_not_allowed', 'enrollment.refused.notAllowed'],
 			['signup_approval_in_progress', 'enrollment.refused.inProgress'],
 			['signup_account_changed', 'enrollment.refused.changed'],
+			['signup_request_expired', 'enrollment.refused.expired'],
+			['account_email_conflict', 'enrollment.refused.accountExists'],
+			['account_changed', 'enrollment.refused.accountExists'],
 		] as const) {
 			mocks.post.mockRejectedValueOnce(new ApiError(409, detail));
 			await fireEvent.click(button(detail === 'signup_approval_in_progress' ? 'enrollment.reject' : 'enrollment.approve'));
@@ -356,12 +359,12 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 			// A named refusal wrote nothing: the request stays listed and actionable.
 			expect(row(staged)).toBeTruthy(); expect(button('enrollment.approve').disabled).toBe(false);
 		}
-		mocks.post.mockResolvedValueOnce({ ...staged, status: 'approved', account_state: 'active', notification: 'failed' });
+		mocks.post.mockResolvedValueOnce({ ...staged, status: 'approved', user_id: 'user-new', account_state: 'active', notification: 'failed' });
 		await fireEvent.click(button('enrollment.approve'));
 		await screen.findByText(t('enrollment.accountDecision', { email: staged.email, status: t('enrollment.status.approved') }));
 		expect(screen.getByText(t('enrollment.approvedNotifyFailed'))).toBeTruthy();
 		expect(screen.queryByText(t('enrollment.decisionRecorded', { email: staged.email, status: t('enrollment.status.approved') }))).toBeNull();
-		expect(mocks.post).toHaveBeenCalledTimes(4); expect(mocks.put).not.toHaveBeenCalled();
+		expect(mocks.post).toHaveBeenCalledTimes(7); expect(mocks.put).not.toHaveBeenCalled();
 	});
 
 	it('does not present a queue failure as verified empty', async () => {

@@ -385,10 +385,12 @@
 	"enrollment.allowedEmailsHelp": "Enter one exact email address or one domain in the form @example.com per line, up to 200 entries. An empty list adds no restriction beyond the existing domain limits. It applies to SSO signup requests and to public email signup.",
 	"enrollment.allowedEmailsInvalid": "The allowed email list contains an invalid entry. Use an email address or the @domain form.",
 	"enrollment.oidcAlwaysReview": "Administrator-reviewed SSO signup requests (submitted with a mailed code and a chosen password) always need administrator approval, whatever the approval mode says.",
-	"enrollment.oidcReviewHelp": "Approving an SSO signup request enables the staged, disabled account and creates its personal project and SSO sign-in link. Rejecting it deletes only the never-enabled account this request created.",
-	"enrollment.accountDecision": "The request for {email} was processed: {status}. The staged account reflects the result.",
+	"enrollment.oidcReviewHelp": "An SSO signup request creates no account, project or role until it is approved. Approving it creates the account, its personal project and its SSO sign-in link. Rejecting it, or leaving it unreviewed past its deadline, deletes the request and the encrypted password kept for it.",
+	"enrollment.accountDecision": "The request for {email} was processed: {status}.",
 	"enrollment.approvedNotifyFailed": "Approval and account activation are complete, but the notification email could not be sent. Tell the applicant directly. Do not repeat the approval.",
 	"enrollment.refused.notAllowed": "This email is not on the signup allow-list. Change the list or reject the request.",
 	"enrollment.refused.inProgress": "Approval has already started and the request cannot be rejected. Run the approval again to finish it, then disable the account if needed.",
-	"enrollment.refused.changed": "The staged account or the identity provider configuration has changed, so the request cannot be processed. Check the account and reload the requests."
+	"enrollment.refused.changed": "The requested account or the identity provider configuration has changed, so the request cannot be processed. Check the account and reload the requests.",
+	"enrollment.refused.expired": "The request passed its review deadline and was deleted. The applicant must sign in and apply again. Reload the requests.",
+	"enrollment.refused.accountExists": "An account with the same email or username already exists, so the request cannot be approved. Accounts are never merged. Check the account, then reject the request."
 }

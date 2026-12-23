@@ -68,6 +68,7 @@
 		account_ambiguous: 'callback.accountAmbiguous', account_disabled: 'callback.accountDisabled',
 		provider_account_not_active: 'callback.providerAccountNotActive', signup_email_not_allowed: 'providerSignup.error.notAllowed',
 		signup_username_invalid: 'callback.signupUsernameInvalid',
+		provider_account_status_required: 'callback.providerDisabled',
 		invalid_entry_token: 'callback.invalidState',
 	};
 	function callbackErrorMessage(e: unknown, observation: AuthExperience): string {
