@@ -79,6 +79,33 @@ async def external_env(env, monkeypatch):
         )
         await session.commit()
 
+    # OIDC never creates an account without an administrator decision, even in auto mode.
+    # These account-shape tests stand in for that administrator: while the policy is "auto"
+    # the pending OIDC request is approved exactly as the review endpoint records it.
+    real_approval = enrollment_policy.require_signup_approval
+    env.administrator_approves_oidc = True
+
+    async def reviewed_approval(session, **identity):
+        try:
+            return await real_approval(session, **identity)
+        except HTTPException as exc:
+            if identity.get("source") != "oidc" or exc.detail != "signup_approval_pending":
+                raise
+            async with env.db() as sql:
+                policy = await sql.get(EnrollmentPolicy, 1)
+                if not env.administrator_approves_oidc or policy.approval_mode != "auto":
+                    raise
+                for request in (
+                    await sql.execute(select(SignupRequest).where(SignupRequest.status == "pending"))
+                ).scalars():
+                    request.status = "approved"
+                    request.reviewed_at = datetime.now(UTC)
+                    request.reviewed_by_user_id = "reviewer"
+                await sql.commit()
+            return await real_approval(session, **identity)
+
+    monkeypatch.setattr(enrollment_policy, "require_signup_approval", reviewed_approval)
+
     env.quota_applications = []
     limits = {}
 
@@ -224,7 +251,9 @@ async def test_external_account_home_and_personal_project_preserve_reader_only_o
         enrollment = (await session.execute(select(DomainEnrollment))).scalar_one()
         assert enrollment.status == "accepted" and enrollment.identity_domain_id == home
         assert enrollment.personal_quotas == {"instances": 0}
-        assert (await session.execute(select(SignupRequest))).scalars().all() == []
+        # Auto mode queues nothing for GitHub; OIDC always consumes one administrator decision.
+        requests = (await session.execute(select(SignupRequest))).scalars().all()
+        assert [r.status for r in requests] == (["consumed"] if kind == "oidc" else [])
 
 
 @pytest.mark.parametrize("origin", ["sql", "config"])
@@ -2174,3 +2203,23 @@ def test_tenant_sql_oidc_cannot_use_accounts_email_mapping(env):
         svc._require_native_mapping(env.keystone, row)
     assert caught.value.code == "native_mapping_unsafe"
     assert env.keystone.user_writes == [] and env.wire.federation.calls == []
+
+
+@pytest.mark.parametrize("kind", ["oidc", "github"])
+async def test_auto_approval_mode_never_creates_an_oidc_account_without_an_administrator(external_env, kind):
+    """A provider without a native pin shares the boundary: auto mode is not an OIDC decision."""
+    env = external_env
+    env.administrator_approves_oidc = False
+    provider = await external_provider(env, kind)
+    state, browser = await start(env.wire.idp, provider["id"])
+    if kind == "github":
+        assert (await svc.complete_authorization("good-code", state, browser)).user_id
+        return
+    with pytest.raises(svc.DomainAuthDenied) as pending:
+        await svc.complete_authorization("good-code", state, browser)
+    assert pending.value.code == "signup_approval_pending"
+    assert env.keystone.user_rows == {} and env.keystone.user_writes == []
+    assert env.wire.federation.calls == []
+    async with env.db() as session:
+        assert [r.status for r in (await session.execute(select(SignupRequest))).scalars()] == ["pending"]
+        assert (await session.execute(select(DomainEnrollment))).scalars().all() == []

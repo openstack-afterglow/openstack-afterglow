@@ -7,7 +7,7 @@
 	import { t } from '$lib/i18n/ns/admin-system';
 	import { t as tq } from '$lib/i18n/ns/workspace-iam';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	import { Alert, Button, Card, Field, SelectInput, TextInput } from '$lib/components/ui';
+	import { Alert, Button, Card, Field, SelectInput, TextareaInput, TextInput } from '$lib/components/ui';
 	import type { EnrollmentPolicy, EnrollmentPolicyWrite, SignupRequest, SignupRequestFilter, SignupRequestPage } from '$lib/types/enrollmentPolicy';
 	import PersonalQuotaConvergence from './PersonalQuotaConvergence.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -24,6 +24,19 @@
 	const writeOptions = { cache: 'no-store', replayOnUnauthorized: false } as const;
 	const filters: SignupRequestFilter[] = ['pending', 'approved', 'rejected', 'all'];
 	const knownFields = new Set<string>(Object.values(quotaFields).flat());
+	// 409 details that refuse an SSO signup decision; the request itself is unchanged (or already erased when expired).
+	const refusals: Record<string, 'enrollment.refused.notAllowed' | 'enrollment.refused.inProgress' | 'enrollment.refused.changed' | 'enrollment.refused.expired' | 'enrollment.refused.accountExists' | undefined> = {
+		signup_request_expired: 'enrollment.refused.expired',
+		account_changed: 'enrollment.refused.accountExists',
+		account_email_conflict: 'enrollment.refused.accountExists',
+		native_binding_conflict: 'enrollment.refused.accountExists',
+		account_disabled: 'enrollment.refused.accountExists',
+		signup_email_not_allowed: 'enrollment.refused.notAllowed',
+		signup_approval_in_progress: 'enrollment.refused.inProgress',
+		signup_account_changed: 'enrollment.refused.changed',
+		signup_account_not_ready: 'enrollment.refused.changed',
+		signup_provider_unavailable: 'enrollment.refused.changed',
+	};
 
 	let mounted = $state(false);
 	let epoch = $state(0);
@@ -31,6 +44,7 @@
 	let publicSignup = $state(false);
 	let signupButtonVisible = $state(false);
 	let approvalMode = $state('auto');
+	let allowedEmails = $state('');
 	let quotas = $state<Record<string, string>>({});
 	let policyLoading = $state(false);
 	let saving = $state(false);
@@ -55,6 +69,7 @@
 		state: queuePresentation,
 		columns: () => [
 			{ key: 'email', label: tc('table.email'), value: (row) => row.email },
+			{ key: 'username', label: t('enrollment.username'), value: (row) => row.username ?? '' },
 			{ key: 'id', label: t('enrollment.requestId'), value: (row) => row.id },
 			{
 				key: 'status', label: t('enrollment.status'), value: (row) => row.status,
@@ -95,7 +110,7 @@
 	}
 
 	function clearPrivateState(preservePresentation = false) {
-		policy = null; page = null; quotas = {}; publicSignup = false; signupButtonVisible = false; approvalMode = 'auto';
+		policy = null; page = null; quotas = {}; publicSignup = false; signupButtonVisible = false; approvalMode = 'auto'; allowedEmails = '';
 		policyError = ''; policyNotice = ''; queueError = ''; queueNotice = '';
 		saving = false; decisionId = null; policyLoading = false; queueLoading = false;
 		reloadRequired = false; cursor = null; history = [];
@@ -144,6 +159,7 @@
 		publicSignup = next.public_signup_enabled;
 		signupButtonVisible = next.public_signup_button_visible;
 		approvalMode = next.approval_mode;
+		allowedEmails = (next.allowed_signup_emails ?? []).join('\n');
 		quotas = Object.fromEntries(Object.values(next.quota_fields).flat().map(key => [key, next.personal_quotas[key]?.toString() ?? '']));
 	}
 
@@ -177,9 +193,15 @@
 			}
 			personalQuotas[key] = Number(value);
 		}
+		// One exact address or one whole "@domain" per line; the server normalizes and stays authoritative.
+		const allowed = [...new Set(allowedEmails.split(/[\n,]/).map(entry => entry.trim()).filter(Boolean))];
+		if (allowed.length > 200 || allowed.some(entry => !/^(?:[^\s@]+)?@[^\s@]+\.[^\s@]+$/.test(entry))) {
+			policyError = t('enrollment.allowedEmailsInvalid'); return;
+		}
 		const body: EnrollmentPolicyWrite = { revision: policy.revision, public_signup_enabled: publicSignup,
 			public_signup_button_visible: signupButtonVisible,
-			approval_mode: approvalMode as EnrollmentPolicy['approval_mode'], personal_quotas: personalQuotas };
+			approval_mode: approvalMode as EnrollmentPolicy['approval_mode'], personal_quotas: personalQuotas,
+			allowed_signup_emails: allowed };
 		saving = true; policyError = ''; policyNotice = '';
 		try {
 			const result = await api.put<EnrollmentPolicy>(policyPath, body, owner.token, owner.projectId, writeOptions);
@@ -187,6 +209,10 @@
 			applyPolicy(result); policyNotice = t('enrollment.saved');
 		} catch (cause) {
 			if (!owner.current()) return;
+			if (cause instanceof ApiError && cause.status === 422 && cause.message === 'allowed_signup_emails_invalid') {
+				// Refused before any write: the draft stays editable.
+				policyError = t('enrollment.allowedEmailsInvalid'); return;
+			}
 			reloadRequired = true;
 			policyError = t(cause instanceof ApiError && cause.status === 409 ? 'enrollment.conflict' : 'enrollment.saveFailed');
 		} finally {
@@ -222,9 +248,14 @@
 			if (!owner.current()) return;
 			page = { ...page, items: page.items.map(item => item.id === request.id ? result : item)
 				.filter(item => filter === 'all' || item.status === filter) };
-			queueNotice = t('enrollment.decisionRecorded', { email: result.email, status: t(`enrollment.status.${result.status}`) });
+			const staged = !!result.account_state;
+			queueNotice = t(staged ? 'enrollment.accountDecision' : 'enrollment.decisionRecorded', { email: result.email, status: t(`enrollment.status.${result.status}`) });
+			if (staged && result.notification === 'failed') queueError = t('enrollment.approvedNotifyFailed');
 		} catch (cause) {
 			if (!owner.current()) return;
+			const refusal = cause instanceof ApiError && cause.status === 409 ? refusals[cause.message] : undefined;
+			// A named refusal wrote nothing; the listed request is still accurate.
+			if (refusal) { queueError = t(refusal); return; }
 			page = null;
 			queueError = t(cause instanceof ApiError && cause.status === 503
 				&& cause.message === 'signup_approval_notification_failed; approval remains approved'
@@ -267,6 +298,10 @@
 								<option value="auto">{t('enrollment.mode.auto')}</option><option value="admin">{t('enrollment.mode.admin')}</option>
 							</SelectInput>
 						</Field>
+						<p>{t('enrollment.oidcAlwaysReview')}</p>
+						<Field label={t('enrollment.allowedEmails')} for={`${uid}-allowed-emails`} help={t('enrollment.allowedEmailsHelp')}>
+							<TextareaInput id={`${uid}-allowed-emails`} bind:value={allowedEmails} rows={5} placeholder="@example.com" />
+						</Field>
 					</div>
 					<div class="quota-task" hidden={section === 'policy'}>
 					<h3>{t('enrollment.quotas')}</h3><p id={`${uid}-quota-help`}>{t('enrollment.quotaHelp')}</p>
@@ -308,6 +343,7 @@
 				<Button variant="subtle" onclick={() => loadQueue(null, [])} disabled={!authorized || queueLoading || decisionId !== null}>{t('enrollment.reloadQueue')}</Button>
 			</div>
 			<p>{t('enrollment.mailUnconfirmed')}</p>
+			<p>{t('enrollment.oidcReviewHelp')}</p>
 			<fieldset disabled={!authorized || decisionId !== null} aria-label={t('enrollment.filter')}>
 				<RegexSearch id={`${uid}-request-search`} bind:value={queueSearch} />
 				<p>{tc('table.loadedScope')}</p>
@@ -327,6 +363,10 @@
 								<h3>{request.email}</h3>
 								<dl>
 									<div><dt>{t('enrollment.requestId')}</dt><dd class="identifier">{request.id}</dd></div>
+									{#if request.account_state}
+										<div><dt>{t('enrollment.username')}</dt><dd class="identifier">{request.username ?? t('enrollment.notProvided')}</dd></div>
+										<div><dt>{t('enrollment.mailbox')}</dt><dd>{#if request.mailbox_verified_at}<time datetime={request.mailbox_verified_at}>{request.mailbox_verified_at}</time>{:else}{t('enrollment.mailboxNotChecked')}{/if}</dd></div>
+									{/if}
 									<div><dt>{t('enrollment.status')}</dt><dd>{t(`enrollment.status.${request.status}`)}</dd></div>
 									<div><dt>{t('enrollment.source')}</dt><dd>{t(`enrollment.source.${request.source}`)}</dd></div>
 									<div><dt>{t('enrollment.domain')}</dt><dd class="identifier">{request.domain_id ?? t('enrollment.notProvided')}</dd></div>

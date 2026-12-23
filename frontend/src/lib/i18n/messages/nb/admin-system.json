@@ -377,5 +377,20 @@
 	"announcements.history.author": "Forfatter",
 	"announcements.status.active": "Publisert",
 	"announcements.status.inactive": "Inaktiv",
-	"announcements.actions.delete": "Slett kunngjøring"
+	"announcements.actions.delete": "Slett kunngjøring",
+	"enrollment.username": "Brukernavn",
+	"enrollment.mailbox": "Bekreftelse av postkasse",
+	"enrollment.mailboxNotChecked": "Ikke en del av denne forespørselen",
+	"enrollment.allowedEmails": "E-postadresser som kan be om registrering",
+	"enrollment.allowedEmailsHelp": "Skriv inn én nøyaktig e-postadresse eller ett domene på formen @example.com per linje, opptil 200 oppføringer. En tom liste gir ingen begrensning utover de eksisterende domenegrensene. Den gjelder både SSO-registreringsforespørsler og offentlig e-postregistrering.",
+	"enrollment.allowedEmailsInvalid": "Listen over tillatte e-postadresser inneholder en ugyldig oppføring. Bruk en e-postadresse eller formen @domene.",
+	"enrollment.oidcAlwaysReview": "Administratorvurderte SSO-registreringsforespørsler (sendt inn med kode fra e-post og et valgt passord) krever alltid godkjenning fra en administrator, uansett godkjenningsmodus.",
+	"enrollment.oidcReviewHelp": "En SSO-registreringsforespørsel oppretter ingen konto, prosjekt eller rolle før den er godkjent. Ved godkjenning opprettes kontoen, det personlige prosjektet og SSO-påloggingskoblingen. Hvis den avvises eller ikke behandles innen fristen, slettes forespørselen og det krypterte passordet som er lagret for den.",
+	"enrollment.accountDecision": "Forespørselen for {email} er behandlet: {status}.",
+	"enrollment.approvedNotifyFailed": "Godkjenning og kontoaktivering er fullført, men varsel-e-posten kunne ikke sendes. Gi søkeren beskjed direkte. Ikke gjenta godkjenningen.",
+	"enrollment.refused.notAllowed": "Denne e-postadressen står ikke på listen over tillatte registreringer. Endre listen eller avvis forespørselen.",
+	"enrollment.refused.inProgress": "Godkjenningen er allerede startet, og forespørselen kan ikke avvises. Kjør godkjenningen på nytt for å fullføre den, og deaktiver deretter kontoen om nødvendig.",
+	"enrollment.refused.changed": "Den forespurte kontoen eller konfigurasjonen av identitetsleverandøren er endret, så forespørselen kan ikke behandles. Kontroller kontoen og last inn forespørslene på nytt.",
+	"enrollment.refused.expired": "Forespørselen passerte behandlingsfristen og ble slettet. Søkeren må logge inn og søke på nytt. Last inn forespørslene på nytt.",
+	"enrollment.refused.accountExists": "Det finnes allerede en konto med samme e-postadresse eller brukernavn, så forespørselen kan ikke godkjennes. Kontoer slås aldri sammen. Kontroller kontoen, og avvis deretter forespørselen."
 }

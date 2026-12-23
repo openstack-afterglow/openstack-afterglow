@@ -545,6 +545,22 @@ Backend source의 `issue_federated_login`은 한 요청의 `NativeOperation`에�
 
 예외적으로 **같은 verified 이메일의 enabled Default 계정이 정확한 issuer/sub와 native tuple을 소유**하면 `transfer_existing:true`로 로그인 연결 이전을 명시합니다. 확인 뒤 이 정확한 연결만 Accounts 계정으로 이전하며 legacy 사용자·password·home·프로젝트 선호·grant/resource와 다른 provider 연결은 보존합니다. 두 계정을 병합하거나 native email mapping으로 우회하지 않습니다. Native 두 사용자 쓰기는 SQL102의 암호화된 transfer journal로 추적합니다. Source/target 쓰기·readback이 모두 확정된 `attached` 이후 native token 검증 실패만 exact snapshot 보상 대상입니다. `applying`/`detached`/`attaching`/`restoring` 또는 process death/timeout의 미확정 결과는 `recovery_required`로 남고 fresh OAuth만으로 재전송하지 않습니다. 운영자가 기존 native 요청의 종료를 확인한 뒤 IAM lease 안에서 `account_identity.recover_identity_transfer(...,native_writes_settled=True)`를 실행해 현재 exact snapshots와 journal-owned fields를 대조·readback해야 합니다. 이 settlement flag는 공개 API body로 받지 않습니다. 다른 home·다른 이메일·모호한 소유권은 자동 이전 대상이 아닙니다.
 
+### Native provider의 관리자 승인 가입
+
+`native_mapping`이 있는 registry OIDC provider는 위 `account_entry_required` 확인 흐름을 쓰지 않는다. 검증된 identity와 일치하는 enabled Accounts 사용자가 정확히 하나면 로그인하고, 없으면 Keystone 교환 없이 409 `{detail,code:"account_signup_required",signup_ticket,domain_id,email,username,provider_name,expires_in}`를 반환한다. 비활성(`account_disabled`), 충돌(`account_email_conflict`·`native_binding_conflict`), 사용할 수 없는 provider 사용자 이름(`signup_username_invalid`), 허용 목록 밖 이메일(`signup_email_not_allowed`)은 가입 제안 없이 거부한다. `account_status="gitlab"` provider에서 GitLab 계정이 active·confirmed가 아니거나 확인할 수 없으면 403 `provider_account_not_active`다.
+
+| 메서드 | 경로 | 본문 | 결과 |
+|---|---|---|---|
+| `POST` | `/api/v1/auth/providers/signup/code` | `{signup_ticket}` | 200 `{sent,verified,expires_in,resends_remaining}`. Provider 이메일로 6자리 코드 발송(5회/분) |
+| `POST` | `/api/v1/auth/providers/signup/verify` | `{signup_ticket,code}` | 200 `{verified:true}` (10회/분) |
+| `POST` | `/api/v1/auth/providers/signup` | `{signup_ticket,password,password_confirm}` | 200 `{status:"pending",email,username}`. JWT·refresh cookie 없음(5회/분) |
+
+세 요청 모두 same-site 브라우저와 callback이 연장한 state cookie가 필요하다. Ticket은 15분 유효하며 domain·provider revision·mapping pin에 묶인다. 이메일·사용자 이름은 ticket에서만 읽으므로 본문에 넣어도 무시되거나(제출) 422(`code`/`verify`)다. 코드는 10분 유효·1회용이고 오답 5회(`signup_code_attempts_exceeded`, 429), 발송 3회(`signup_code_resend_limit`)·60초 간격(`signup_code_cooldown`)으로 제한한다. 그 밖의 코드: `invalid_signup_ticket`(401), `signup_code_invalid`·`signup_code_expired`·`signup_email_unverified`(403), `signup_code_delivery_failed`·`smtp_not_configured`(503), `signup_password_invalid`·`signup_password_mismatch`(422, 12~1024자·제어 문자 금지), `provider_account_status_required`(403, provider에 `account_status`가 없어 가입을 열 수 없음).
+
+코드 시도 횟수는 ticket별 5회 외에 메일함·provider identity별로 1시간 15회를 모든 ticket이 공유하며(`signup_code_attempts_exceeded`), 코드는 동시에 제출돼도 한 번만 소비된다. 승인된 계정은 첫 provider 로그인 전에는 비밀번호 로그인이 403 `signup_first_login_required`다.
+
+제출은 관리자 검토 **요청만** 만든다. Keystone 사용자·프로젝트·역할은 만들지 않는다. 비밀번호 평문은 저장·로그하지 않으며 그 요청 행에만 열리는 AES-GCM 암호문으로 보관하다가 승인 완료·거절·만료(14일) 때 지운다. Ticket은 제출 성공 시 폐기되어 재사용하면 401 `invalid_signup_ticket`이다. 계정은 관리자가 승인할 때 만들어진다. 같은 사람이 다시 로그인하면 403 `signup_approval_pending` 또는 `signup_approval_rejected`를 받는다. 승인 뒤 다음 OIDC 로그인은 정상 발급된다.
+
 **남는 중복 이메일 경계:** 이 기능은 native user merge가 아닙니다. Accounts와 Default에 같은 이메일이 계속 존재하면 Accounts 비밀번호 로그인은 Accounts-only alias 조회로 정상 선택하고 Default-only 사용자명은 공개 로그인에서 거부하지만, 기존 이메일 복구/초대/이메일 변경의 global uniqueness는 계속 중복으로 판단합니다. 복구 요청은 enumeration 방지202를 반환하더라도 메일/proof를 발급하지 않을 수 있습니다. 해당 workflow의 사용이 필요하면 별도 검토된 legacy 이메일 정리가 필요하며 이번 연결 과정에서 임의 변경하지 않습니다.
 
 **배포 선행 조건:** SQL102 `account_identity_transfers` 조회는 transfer 후보뿐 아니라 이미 Accounts에 연결된 사용자를 포함한 provider callback 전체의 fence입니다. Table 부재는503이며 새 backend를 켜기 전에 migration102와 실제 ORM SELECT를 검증해야 합니다. 이 source 변경은 운영 schema 적용 승인이 아닙니다.

@@ -565,6 +565,7 @@ async def test_native_oidc_mapping_cannot_publish_machine_and_revokes_exchange(p
             lease=SimpleNamespace(assert_owned=AsyncMock()),
             catalog=protected_identity.catalog,
             descriptor=SimpleNamespace(issuer="issuer"),
+            user_id=SYSTEM_ID,
         )
     assert (denied.value.status_code, denied.value.detail) == (403, "system_account_protected")
     revoke.assert_awaited_once_with("forbidden-native-token")
@@ -664,6 +665,7 @@ async def test_public_native_oidc_hydrates_before_first_personal_proof(
         lease=SimpleNamespace(assert_owned=AsyncMock()),
         catalog=state.catalog,
         descriptor=descriptor,
+        user_id="human",
     )
     if load_succeeds:
         result = await call

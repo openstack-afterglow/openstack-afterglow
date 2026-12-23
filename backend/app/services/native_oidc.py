@@ -1,7 +1,10 @@
 """Explicit, digest-pinned native federation; Keystone owns users and grants.
 
-Only operator registry providers with native_mapping opt-in use this path. Native
-configuration is read back, never rewritten, and normal account entry is unchanged.
+Only operator registry providers with native_mapping opt-in use this path. The
+operator's mapping document stays pinned by digest and is never rewritten. The
+only native write is the exact per-account local rule of an administrator-approved
+signup: those rules are recorded in SQL, placed before the operator document and
+restored when Keystone loses them. Normal account entry is unchanged.
 """
 
 from __future__ import annotations
@@ -19,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 MODE = "ephemeral"
 SUPPORTED_SCHEMAS = ("2.0",)
+MAX_MANAGED_RULES = 2000
+_EMAIL_ATTRIBUTE = "OIDC-email"
+_VERIFIED_ATTRIBUTE = "OIDC-email_verified"
 
 
 def _field(value, name, default=None):
@@ -102,17 +108,314 @@ def configured(row):
     _require(False, "Native provider configuration changed")
 
 
-def mapping_matches(mapping, descriptor):
-    document = {key: _field(mapping, key) for key in ("schema_version", "rules")}
+def _digest(schema_version, rules):
     try:
-        digest = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        document = {"schema_version": schema_version, "rules": rules}
+        return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     except (TypeError, ValueError):
+        return None
+
+
+def _managed_rule(rule, descriptor):
+    """Only the exact shape Afterglow writes: one verified email set to one local Accounts name."""
+    if not isinstance(rule, dict) or set(rule) != {"local", "remote"}:
         return False
-    return (
-        _field(mapping, "id") == descriptor.mapping_id
-        and document["schema_version"] in SUPPORTED_SCHEMAS
-        and digest == descriptor.sha256
+    local, remote = rule["local"], rule["remote"]
+    if not isinstance(local, list) or len(local) != 1 or not isinstance(local[0], dict) or set(local[0]) != {"user"}:
+        return False
+    user = local[0]["user"]
+    if (
+        not isinstance(user, dict)
+        or set(user) != {"name", "type", "domain"}
+        or user["type"] != "local"
+        or user["domain"] != {"id": descriptor.account_domain_id}
+        or not isinstance(user["name"], str)
+        or not user["name"]
+        or "{" in user["name"]
+        or "}" in user["name"]
+    ):
+        return False
+    if not isinstance(remote, list) or not 1 <= len(remote) <= 2 or any(not isinstance(v, dict) for v in remote):
+        return False
+    emails = remote[0]
+    if (
+        set(emails) != {"type", "any_one_of"}
+        or emails["type"] != _EMAIL_ATTRIBUTE
+        or not isinstance(emails["any_one_of"], list)
+        or not 1 <= len(emails["any_one_of"]) <= 3
+        or any(not isinstance(v, str) or "@" not in v for v in emails["any_one_of"])
+        or len({v.casefold() for v in emails["any_one_of"]}) != 1
+    ):
+        return False
+    return len(remote) == 1 or (
+        set(remote[1]) == {"type", "any_one_of"}
+        and remote[1]["type"] == _VERIFIED_ATTRIBUTE
+        and isinstance(remote[1]["any_one_of"], list)
+        and all(isinstance(v, str) for v in remote[1]["any_one_of"])
     )
+
+
+def split_mapping(mapping, descriptor):
+    """Return (managed prefix, operator rules) when the operator part still equals the pin.
+
+    The pin stays strict: only leading rules of the exact managed shape may sit
+    before the unchanged operator document. Any other difference returns None.
+    """
+    rules, version = _field(mapping, "rules"), _field(mapping, "schema_version")
+    if (
+        _field(mapping, "id") != descriptor.mapping_id
+        or version not in SUPPORTED_SCHEMAS
+        or not isinstance(rules, list)
+    ):
+        return None
+    leading = 0
+    while leading < min(len(rules), MAX_MANAGED_RULES) and _managed_rule(rules[leading], descriptor):
+        leading += 1
+    # An operator document may itself begin with rules of the managed shape.
+    for cut in range(leading, -1, -1):
+        if _digest(version, rules[cut:]) == descriptor.sha256:
+            return rules[:cut], rules[cut:]
+    return None
+
+
+def mapping_matches(mapping, descriptor):
+    return split_mapping(mapping, descriptor) is not None
+
+
+def managed_rule(descriptor, operator_rules, *, username, emails):
+    """The exact local rule for one approved account; mirrors the operator's verified-email fence."""
+    remote = [{"type": _EMAIL_ATTRIBUTE, "any_one_of": list(dict.fromkeys(emails))}]
+    fences = [
+        value
+        for rule in operator_rules
+        if isinstance(rule, dict)
+        for value in (rule.get("remote") or [])
+        if isinstance(value, dict) and value.get("type") == _VERIFIED_ATTRIBUTE
+    ]
+    if fences and all(value == fences[0] for value in fences) and set(fences[0]) == {"type", "any_one_of"}:
+        remote.append(json.loads(json.dumps(fences[0])))
+    rule = {
+        "local": [{"user": {"name": username, "type": "local", "domain": {"id": descriptor.account_domain_id}}}],
+        "remote": remote,
+    }
+    _require(_managed_rule(rule, descriptor), "Native account rule is invalid")
+    return rule
+
+
+def _mapping_document(ks, descriptor):
+    mapping = ks.federation.mappings.get(descriptor.mapping_id)
+    parts = split_mapping(mapping, descriptor)
+    _require(parts is not None, "Native federation configuration changed")
+    return _field(mapping, "schema_version"), parts[0], parts[1]
+
+
+def _write_rules(ks, descriptor, schema_version, rules):
+    # Keystone validates a PATCH by the schema version in its body.
+    ks.federation.mappings.update(descriptor.mapping_id, rules=rules, schema_version=schema_version)
+
+
+async def recorded_rules(descriptor, *, session=None):
+    """Rules Afterglow recorded for this mapping, in the order they are written."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.models.enrollment_policy import NativeMappingRule
+    from app.services import domain_auth as svc
+
+    query = (
+        select(NativeMappingRule)
+        .where(NativeMappingRule.mapping_id == descriptor.mapping_id)
+        .order_by(NativeMappingRule.id)
+        .limit(MAX_MANAGED_RULES + 1)
+    )
+    try:
+        if session is not None:
+            rows = list((await session.execute(query)).scalars())
+        else:
+            async with svc._factory()() as owned:
+                rows = list((await owned.execute(query)).scalars())
+    except SQLAlchemyError:
+        raise svc.DomainAuthUnavailable("Native account rules are unavailable", code="native_mapping_unsafe") from None
+    _require(
+        len(rows) <= MAX_MANAGED_RULES
+        and all(row.provider_id == descriptor.provider_id and _managed_rule(row.rule, descriptor) for row in rows),
+        "Recorded native account rules are invalid",
+    )
+    return rows
+
+
+def _live_rules(rows, descriptor, ks, staged_user_id):
+    """Recorded rules whose account still exists, enabled, under the recorded name."""
+    if not rows:
+        return []
+    from app.services import account_identity
+
+    users = {_field(user, "id"): user for user in account_identity._account_users(ks, descriptor.account_domain_id)}
+    live = []
+    for row in rows:
+        user = users.get(row.user_id)
+        if (
+            user is not None
+            and _field(user, "name") == row.username
+            # The account being approved is linked while still disabled.
+            and (_field(user, "enabled") is True or row.user_id == staged_user_id)
+        ):
+            live.append(row.rule)
+        else:
+            logger.warning("native mapping %s: account rule %s is withheld", descriptor.mapping_id, row.id)
+    return live
+
+
+async def reconcile(descriptor, *, ks, lease, session=None, staged_user_id=None):
+    """Require pinned operator document + exactly the live recorded rules; restore missing ones.
+
+    A rule is written only while its account exists, is enabled and keeps the recorded
+    name: a local rule selects by name, so a deleted or renamed account's rule could
+    hand the email to whoever holds that name next. Such rules are withheld (and
+    removed from Keystone); the record stays until the account is retired.
+
+    Kolla re-registers the operator's document on each Keystone reconfigure, which
+    drops Afterglow's rules. Restoring is idempotent and runs under the identity
+    graph lease. A leading rule that was never recorded is refused, not adopted.
+    """
+    rows = await recorded_rules(descriptor, session=session)
+    try:
+        wanted = await asyncio.to_thread(_live_rules, rows, descriptor, ks, staged_user_id)
+    except Exception:
+        _require(False, "Native account rule owners could not be read")
+    version, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    if managed == wanted:
+        return rows
+    recorded = [row.rule for row in rows]
+    _require(all(rule in recorded for rule in managed), "Native mapping contains an unrecorded account rule")
+    from app.services import identity_roles
+
+    logger.warning(
+        "native mapping %s: writing %d recorded account rule(s); %d were present",
+        descriptor.mapping_id,
+        len(wanted),
+        len(managed),
+    )
+    try:
+        await identity_roles._write(lease, _write_rules, ks, descriptor, version, [*wanted, *operator])
+        checked = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    except Exception as exc:
+        from app.services.domain_auth import DomainAuthError
+
+        if isinstance(exc, DomainAuthError):
+            raise
+        logger.warning("native account rule restore failed: %s", type(exc).__name__)
+        _require(False, "Native account rules could not be restored")
+    _require(checked[1] == wanted and checked[2] == operator, "Native account rule readback failed")
+    await lease.assert_owned()
+    return rows
+
+
+def require_recorded_owner(rows, email, user_id):
+    """A recorded rule authorizes only the account it was approved for."""
+    key = (email or "").casefold()
+    _require(
+        all(row.user_id == user_id for row in rows if row.email == key),
+        "Native account rule belongs to another account",
+    )
+
+
+async def unlink_account(descriptor, *, request_id, ks, lease, session):
+    """Retire the rule of a deleted approved account: Keystone first, then the record.
+
+    A crash in between leaves a recorded rule that the next reconcile restores,
+    never an unrecorded rule that would refuse every native login.
+    """
+    from sqlalchemy import select
+
+    from app.models.enrollment_policy import NativeMappingRule
+    from app.services import identity_roles
+
+    await reconcile(descriptor, ks=ks, lease=lease, session=session)
+    rows = list(
+        (
+            await session.execute(
+                select(NativeMappingRule).where(
+                    NativeMappingRule.mapping_id == descriptor.mapping_id, NativeMappingRule.request_id == request_id
+                )
+            )
+        ).scalars()
+    )
+    if not rows:
+        return
+    version, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    retired = [row.rule for row in rows]
+    kept = [rule for rule in managed if rule not in retired]
+    try:
+        await identity_roles._write(lease, _write_rules, ks, descriptor, version, [*kept, *operator])
+        checked = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    except Exception as exc:
+        from app.services.domain_auth import DomainAuthError
+
+        if isinstance(exc, DomainAuthError):
+            raise
+        _require(False, "Native account rule could not be retired")
+    _require(checked[1] == kept and checked[2] == operator, "Native account rule readback failed")
+    for row in rows:
+        await session.delete(row)
+    await lease.assert_owned()
+    await session.commit()
+
+
+async def link_account(descriptor, *, email, claim_email, username, user_id, request_id, ks, lease, session):
+    """Record, then write, the exact rule that lets one approved account federate."""
+    from sqlalchemy import select
+
+    from app.models.enrollment_policy import NativeMappingRule
+    from app.services import domain_auth as svc
+
+    key = svc.normalize_email(email).casefold()
+    existing = (
+        await session.execute(
+            select(NativeMappingRule).where(
+                NativeMappingRule.mapping_id == descriptor.mapping_id, NativeMappingRule.email == key
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        _require(
+            existing.user_id == user_id and existing.username == username and existing.request_id == request_id,
+            "Native account rule belongs to another account",
+        )
+    else:
+        _, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
+        _require(len(managed) < MAX_MANAGED_RULES, "Native account rule capacity is exhausted")
+        for rule in operator:
+            for remote in rule.get("remote", []) if isinstance(rule, dict) else []:
+                values = remote.get("any_one_of") if isinstance(remote, dict) else None
+                _require(
+                    not (
+                        isinstance(remote, dict)
+                        and remote.get("type") == _EMAIL_ATTRIBUTE
+                        and isinstance(values, list)
+                        and any(isinstance(v, str) and v.casefold() == key for v in values)
+                        and any(isinstance(local, dict) and "user" in local for local in rule.get("local", []))
+                    ),
+                    "The operator mapping already selects an account for this email",
+                )
+        # Keystone compares the provider's own spelling; Afterglow compares its normalized form.
+        spelled = claim_email or email
+        _require(svc.normalize_email(spelled).casefold() == key, "Native account rule email changed")
+        emails = [spelled, svc.normalize_email(spelled)]
+        session.add(
+            NativeMappingRule(
+                provider_id=descriptor.provider_id,
+                mapping_id=descriptor.mapping_id,
+                email=key,
+                username=username,
+                user_id=user_id,
+                request_id=request_id,
+                rule=managed_rule(descriptor, operator, username=username, emails=emails),
+            )
+        )
+        await lease.assert_owned()
+        await session.commit()
+    return await reconcile(descriptor, ks=ks, lease=lease, session=session, staged_user_id=user_id)
 
 
 def _project_template(mapping, descriptor):
@@ -473,11 +776,7 @@ def _federation_identity_reason(native, descriptor):
     return None
 
 
-async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
-    from app.api.deps import _load_backup_system_identity
-    from app.services import account_spaces, backup_system_account, organization_provisioning
-    from app.services import domain_auth as svc
-
+def _require_username(identity, descriptor):
     username = identity.username
     _require(
         identity.issuer == descriptor.issuer
@@ -486,6 +785,152 @@ async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
         and not any(ord(c) < 32 for c in username),
         "Verified OIDC username is required",
     )
+
+
+_YES, _NO, _MAYBE = "yes", "no", "maybe"
+
+
+def _predicate(remote, identity):
+    """Evaluate one remote requirement the way Keystone does; anything not provable is _MAYBE."""
+    if not isinstance(remote, dict) or not isinstance(remote.get("type"), str):
+        return _MAYBE
+    kind, keys = remote["type"], set(remote) - {"type"}
+    known = {
+        _EMAIL_ATTRIBUTE: identity.claim_email or identity.email,
+        "OIDC-preferred_username": identity.username,
+    }
+    if kind == _VERIFIED_ATTRIBUTE:
+        # Afterglow itself required the verified claim; the transport renders it as true/1.
+        if not keys:
+            return _YES
+        values = remote.get("any_one_of")
+        if keys != {"any_one_of"} or not isinstance(values, list):
+            return _MAYBE
+        return _YES if any(isinstance(v, str) and v.casefold() in ("true", "1") for v in values) else _NO
+    if kind not in known:
+        return _MAYBE
+    if not keys:
+        return _YES
+    values = remote.get("any_one_of", remote.get("not_any_of"))
+    if keys not in ({"any_one_of"}, {"not_any_of"}) or not isinstance(values, list):
+        return _MAYBE
+    if not all(isinstance(v, str) for v in values):
+        return _MAYBE
+    exact = known[kind] in values
+    if not exact and kind == _EMAIL_ATTRIBUTE and identity.email.casefold() in {v.casefold() for v in values}:
+        # Keystone compares the provider's spelling; a case-only difference is not provable here.
+        return _MAYBE
+    return (_YES if exact else _NO) if "any_one_of" in keys else (_NO if exact else _YES)
+
+
+def _rule_target(rule, identity, descriptor, users):
+    """The users one user-selecting rule resolves to; None when the rule's result cannot be proven."""
+    remote = rule.get("remote") if isinstance(rule.get("remote"), list) else []
+    selecting = [v for v in rule.get("local", []) if isinstance(v, dict) and "user" in v]
+    user = selecting[0]["user"]
+    name = user.get("name") if isinstance(user, dict) else None
+    if not isinstance(name, str) or "id" in user or user.get("domain") != {"id": descriptor.account_domain_id}:
+        return None
+    if user.get("type") == "local":
+        if "{" in name or "}" in name:
+            return None
+        return [row for row in users if _field(row, "name") == name]
+    position = name[1:-1]
+    if (
+        user.get("type", "ephemeral") != "ephemeral"
+        or not position.isdigit()
+        or name != "{" + position + "}"
+        or int(position) >= len(remote)
+        or any(not isinstance(v, dict) or set(v) != {"type"} for v in remote[: int(position) + 1])
+        or remote[int(position)] != {"type": "OIDC-preferred_username"}
+    ):
+        return None
+    return [
+        row
+        for row in users
+        for idp in _field(row, "federated", []) or []
+        if isinstance(idp, dict)
+        and idp.get("idp_id") == descriptor.idp_id
+        and any(
+            protocol.get("protocol_id") == descriptor.protocol_id
+            and protocol.get("unique_id") == quote(identity.username)
+            for protocol in idp.get("protocols", [])
+        )
+    ]
+
+
+def _walk_rules(rules, identity, descriptor, users):
+    """Every result Keystone's first-user-wins rule walk may produce: (target lists, proven).
+
+    Each result is (ephemeral, users); an ephemeral rule without a user would create one.
+    """
+    from app.services.domain_auth import DomainAuthUnavailable
+
+    outcomes = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise DomainAuthUnavailable("Native mapping rule is not provable", code="native_mapping_unsafe")
+        if not any(isinstance(v, dict) and "user" in v for v in rule.get("local") or []):
+            continue  # group-only rules never select the account
+        remote = rule.get("remote") if isinstance(rule.get("remote"), list) else [None]
+        verdicts = [_predicate(v, identity) for v in remote]
+        if _NO in verdicts:
+            continue
+        targets = _rule_target(rule, identity, descriptor, users)
+        if targets is None:
+            raise DomainAuthUnavailable("Native mapping rule is not provable", code="native_mapping_unsafe")
+        ephemeral = next(v["user"] for v in rule["local"] if isinstance(v, dict) and "user" in v).get("type") != "local"
+        outcomes.append((ephemeral, targets))
+        if _MAYBE not in verdicts:
+            return outcomes, True
+    return outcomes, False
+
+
+def resolve_account(identity, *, ks, descriptor):
+    """Return the one existing account ID the exchange will select; None when no rule selects an account.
+
+    The walk mirrors Keystone: rules in order, every remote requirement of a rule,
+    the first user-selecting match wins. When a requirement is not provable every
+    possible result must be the same existing account, otherwise the login is
+    refused before any exchange. A result that would create a shadow user is never
+    exchanged: alone it is offered signup, next to another result it is refused.
+    """
+    from app.services import account_identity
+    from app.services.domain_auth import DomainAuthConflict, DomainAuthDenied
+
+    _require_username(identity, descriptor)
+    users = account_identity._account_users(ks, descriptor.account_domain_id)
+    rules = _field(ks.federation.mappings.get(descriptor.mapping_id), "rules", [])
+    outcomes, _ = _walk_rules(rules, identity, descriptor, users)
+    ids = {tuple(sorted(str(_field(row, "id")) for row in targets)) for _, targets in outcomes}
+    # No exchange follows "no account yet": every possible result would only create a shadow user.
+    if any(targets or not ephemeral for ephemeral, targets in outcomes):
+        targets = outcomes[0][1]
+        if len(ids) == 1 and len(targets) == 1 and _field(targets[0], "enabled") is not True:
+            raise DomainAuthDenied("Account is disabled", code="account_disabled")
+        if len(ids) != 1 or len(targets) != 1 or not _email_user(targets[0], identity, descriptor):
+            raise DomainAuthConflict("External identity belongs to another account", code="native_binding_conflict")
+        return _field(targets[0], "id")
+    email = identity.email.casefold()
+    if any((_field(user, "email") or "").casefold() == email for user in users):
+        raise DomainAuthConflict("Email belongs to an unlinked account", code="account_email_conflict")
+    name = identity.username.casefold()
+    project = descriptor.project_template.format(identity.username).casefold()
+    if any((_field(user, "name") or "").casefold() == name for user in users) or any(
+        (_field(row, "name") or "").casefold() == project
+        for row in ks.projects.list(domain=descriptor.personal_domain_id)
+    ):
+        raise DomainAuthConflict("Username belongs to another account", code="native_binding_conflict")
+    return None
+
+
+async def federate(row, identity, domain, *, ks, lease, catalog, descriptor, user_id):
+    from app.api.deps import _load_backup_system_identity
+    from app.services import account_spaces, backup_system_account, organization_provisioning
+    from app.services import domain_auth as svc
+
+    username = identity.username
+    _require_username(identity, descriptor)
     await lease.assert_owned()
     await svc.require_provider(domain["id"], row.id, int(row.revision), identity.email)
     await _load_backup_system_identity()
@@ -502,6 +947,8 @@ async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
             reason = await asyncio.to_thread(_local_identity_reason, native, identity, descriptor, ks)
         else:
             reason = _federation_identity_reason(native, descriptor)
+        if reason is None and (not isinstance(user_id, str) or not user_id or native.get("id") != user_id):
+            reason = "resolved_account_mismatch"
         if reason is not None:
             # Server-side diagnosis only: the public detail stays one generic message.
             logger.warning("native federation identity rejected: reason=%s", reason)

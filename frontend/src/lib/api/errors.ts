@@ -7,11 +7,22 @@ export interface ProviderEntryTicket {
 	transfer_existing?: boolean;
 }
 
+/** A verified provider identity without an account; the email and username are fixed by the provider. */
+export interface ProviderSignupTicket {
+	signup_ticket: string;
+	domain_id: string;
+	email: string;
+	username: string;
+	provider_name: string;
+	expires_in: number;
+}
+
 /** Decode only the bounded callback metadata; bearer tickets never become error text. */
 export function decodeProviderCallbackError(body: unknown): {
 	code?: string;
 	linkTicket?: { link_token: string; domain_id: string };
 	entryTicket?: ProviderEntryTicket;
+	signupTicket?: ProviderSignupTicket;
 } {
 	if (!body || typeof body !== 'object') return {};
 	const root = body as Record<string, unknown>;
@@ -30,6 +41,14 @@ export function decodeProviderCallbackError(body: unknown): {
 			entry_token: payload.entry_token, domain_id: payload.domain_id, action: payload.action, email: payload.email,
 			...(nonempty(payload.username) ? { username: payload.username } : {}),
 			...(typeof payload.transfer_existing === 'boolean' ? { transfer_existing: payload.transfer_existing } : {}),
+		} };
+	}
+	if (code === 'account_signup_required' && nonempty(payload.signup_ticket) && nonempty(payload.domain_id)
+		&& nonempty(payload.email) && nonempty(payload.username)) {
+		return { code, signupTicket: {
+			signup_ticket: payload.signup_ticket, domain_id: payload.domain_id, email: payload.email, username: payload.username,
+			provider_name: nonempty(payload.provider_name) ? payload.provider_name : '',
+			expires_in: typeof payload.expires_in === 'number' && payload.expires_in > 0 ? payload.expires_in : 0,
 		} };
 	}
 	return { code };
@@ -55,7 +74,7 @@ export class ApiError extends Error {
 	/** Stable JSON `code`, including known signup-approval codes returned as HTTP 403 `detail`. */
 	code?: string;
 
-	constructor(status: number, message: string, code?: string, public linkTicket?: { link_token: string; domain_id: string }, public entryTicket?: ProviderEntryTicket, public imagePricingNotReady?: ImagePricingNotReady) {
+	constructor(status: number, message: string, code?: string, public linkTicket?: { link_token: string; domain_id: string }, public entryTicket?: ProviderEntryTicket, public imagePricingNotReady?: ImagePricingNotReady, public signupTicket?: ProviderSignupTicket) {
 		super(message);
 		this.status = status;
 		this.code = code;

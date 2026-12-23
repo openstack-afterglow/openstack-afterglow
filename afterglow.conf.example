@@ -290,6 +290,13 @@ trusted_proxies = "127.0.0.1/32,::1/128"
 # keystone_idp_id = "native_sso"
 # keystone_protocol_id = "openid"
 # federation_token_type = "id_token"
+# # GitLab only: after the code exchange, ask <issuer_url>/api/v4/user whether the
+# # account is active (state = "active"), confirmed (confirmed_at set) and is the
+# # same subject and email as the ID token. Blocked, pending-approval, deactivated
+# # or unconfirmed accounts, and any API error, are refused for login AND signup
+# # before Keystone is contacted. Requires the read_user scope (checked at load).
+# scopes = ["openid", "email", "profile", "read_user"]
+# account_status = "gitlab"
 # [auth.providers.native_sso.native_mapping]
 # mode = "ephemeral"
 # mapping_id = "reviewed-native-mapping"
@@ -301,6 +308,13 @@ trusted_proxies = "127.0.0.1/32,::1/128"
 # # Exact existing canonical Keystone domain IDs, not their display names; distinct.
 # account_domain_id = "accounts-domain-id"
 # personal_domain_id = "personal-domain-id"
+# # With native_mapping, an identity without an Accounts user is never created by
+# # Keystone. It gets an administrator-reviewed signup form (mailbox code + sign-in
+# # secret); signup needs account_status above. Submitting stores a request only
+# # (no Keystone user). On approval Afterglow adds one exact local rule for that account in
+# # front of this pinned document and restores it when Keystone loses it; every
+# # other difference from the pin is still refused. Requires SQL migration 122
+# # and working SMTP. See docs/deployment.md "관리자 승인 OIDC 가입".
 #
 # Optional additional OIDC issuer and GitHub login; no application source changes.
 # [auth.providers.campus_sso]

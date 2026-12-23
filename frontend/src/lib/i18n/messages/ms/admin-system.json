@@ -377,5 +377,20 @@
 	"announcements.history.author": "Pengarang",
 	"announcements.status.active": "Diterbitkan",
 	"announcements.status.inactive": "Tidak aktif",
-	"announcements.actions.delete": "Padam pengumuman"
+	"announcements.actions.delete": "Padam pengumuman",
+	"enrollment.username": "Nama pengguna",
+	"enrollment.mailbox": "Pengesahan peti mel",
+	"enrollment.mailboxNotChecked": "Bukan sebahagian daripada permohonan ini",
+	"enrollment.allowedEmails": "E-mel yang dibenarkan memohon pendaftaran",
+	"enrollment.allowedEmailsHelp": "Masukkan satu alamat e-mel yang tepat atau satu domain dalam bentuk @example.com bagi setiap baris, sehingga 200 entri. Senarai kosong tidak menambah sekatan selain had domain sedia ada. Ia terpakai untuk permohonan pendaftaran SSO dan pendaftaran e-mel awam.",
+	"enrollment.allowedEmailsInvalid": "Senarai e-mel yang dibenarkan mengandungi entri tidak sah. Gunakan alamat e-mel atau bentuk @domain.",
+	"enrollment.oidcAlwaysReview": "Permohonan pendaftaran SSO yang disemak pentadbir (dihantar dengan kod e-mel dan kata laluan pilihan) sentiasa memerlukan kelulusan pentadbir, tanpa mengira mod kelulusan.",
+	"enrollment.oidcReviewHelp": "Permohonan pendaftaran SSO tidak mencipta sebarang akaun, projek atau peranan sehingga diluluskan. Apabila diluluskan, barulah akaun, projek peribadi dan pautan log masuk SSO dicipta. Jika ditolak atau tidak disemak dalam tempoh yang ditetapkan, permohonan dan kata laluan yang disimpan secara tersulit akan dipadam.",
+	"enrollment.accountDecision": "Permohonan untuk {email} telah diproses: {status}.",
+	"enrollment.approvedNotifyFailed": "Kelulusan dan pengaktifan akaun telah selesai, tetapi e-mel pemberitahuan tidak dapat dihantar. Maklumkan pemohon secara terus. Jangan ulangi kelulusan.",
+	"enrollment.refused.notAllowed": "E-mel ini tiada dalam senarai dibenarkan untuk pendaftaran. Ubah senarai atau tolak permohonan.",
+	"enrollment.refused.inProgress": "Kelulusan telah bermula dan permohonan tidak boleh ditolak. Jalankan kelulusan sekali lagi untuk menyelesaikannya, kemudian nyahaktifkan akaun jika perlu.",
+	"enrollment.refused.changed": "Akaun yang dimohon atau konfigurasi penyedia identiti telah berubah, jadi permohonan tidak dapat diproses. Semak akaun itu dan muat semula permohonan.",
+	"enrollment.refused.expired": "Permohonan telah melepasi tarikh akhir semakan dan dipadam. Pemohon perlu log masuk dan memohon semula. Muat semula permohonan.",
+	"enrollment.refused.accountExists": "Akaun dengan e-mel atau nama pengguna yang sama sudah wujud, jadi permohonan tidak dapat diluluskan. Akaun tidak sekali-kali digabungkan. Semak akaun itu, kemudian tolak permohonan."
 }

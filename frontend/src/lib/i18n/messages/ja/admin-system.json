@@ -377,5 +377,20 @@
 	"announcements.history.author": "作成者",
 	"announcements.status.active": "公開中",
 	"announcements.status.inactive": "無効",
-	"announcements.actions.delete": "お知らせを削除"
+	"announcements.actions.delete": "お知らせを削除",
+	"enrollment.username": "ユーザー名",
+	"enrollment.mailbox": "メール受信の確認",
+	"enrollment.mailboxNotChecked": "この申請では対象外",
+	"enrollment.allowedEmails": "サインアップ申請を許可するメール",
+	"enrollment.allowedEmailsHelp": "1行に1つ、正確なメールアドレスまたは @example.com 形式のドメインを入力してください。最大200件です。空の場合、既存のドメイン制限以外の制限は追加されません。SSO のサインアップ申請と公開メールサインアップの両方に適用されます。",
+	"enrollment.allowedEmailsInvalid": "許可メールの一覧に無効な項目があります。メールアドレスまたは @ドメイン 形式を使用してください。",
+	"enrollment.oidcAlwaysReview": "管理者承認型の SSO サインアップ申請（メールのコードを確認し、パスワードを設定して送信する申請）は、承認方式の設定にかかわらず常に管理者の承認が必要です。",
+	"enrollment.oidcReviewHelp": "SSO 登録申請は、承認されるまでアカウント・プロジェクト・ロールを作成しません。承認すると、その時点でアカウント、個人プロジェクト、SSO ログイン連携が作成されます。拒否した場合や期限内に審査しなかった場合は、申請と暗号化して保管したパスワードが削除されます。",
+	"enrollment.accountDecision": "{email} の申請を処理しました: {status}。",
+	"enrollment.approvedNotifyFailed": "承認とアカウントの有効化は完了しましたが、通知メールを送信できませんでした。申請者に直接伝えてください。承認を繰り返さないでください。",
+	"enrollment.refused.notAllowed": "このメールはサインアップ申請の許可リストにありません。リストを変更するか、申請を却下してください。",
+	"enrollment.refused.inProgress": "承認処理がすでに開始されているため却下できません。承認を再実行して完了させ、必要であればアカウントを無効にしてください。",
+	"enrollment.refused.changed": "申請アカウントまたは認証プロバイダーの設定が変更されたため処理できません。アカウントの状態を確認してから申請を再読み込みしてください。",
+	"enrollment.refused.expired": "申請は審査期限を過ぎたため削除されました。申請者はログインからやり直す必要があります。申請を再読み込みしてください。",
+	"enrollment.refused.accountExists": "同じメールアドレスまたはユーザー名のアカウントが既に存在するため承認できません。既存のアカウントとは統合しません。アカウントを確認してから申請を拒否してください。"
 }

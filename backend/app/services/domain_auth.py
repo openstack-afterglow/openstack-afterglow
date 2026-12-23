@@ -167,6 +167,21 @@ class AccountEntryRequired(DomainAuthConflict):
         self.transfer_existing = transfer_existing
 
 
+class AccountSignupRequired(DomainAuthConflict):
+    """A verified identity without an account: offer the administrator-reviewed signup form."""
+
+    code = "account_signup_required"
+
+    def __init__(self, signup_ticket: str, domain_id: str, identity, *, provider_name: str, expires_in: int):
+        super().__init__("Request an account to continue")
+        self.signup_ticket = signup_ticket
+        self.domain_id = domain_id
+        self.email = identity.email.casefold()
+        self.username = identity.username
+        self.provider_name = provider_name
+        self.expires_in = expires_in
+
+
 class DomainAuthInvalid(DomainAuthError):
     status_code = 422
     code = "invalid"
@@ -193,6 +208,15 @@ def domain_auth_error_response(exc: DomainAuthError) -> JSONResponse:
             payload["username"] = exc.username
         if exc.transfer_existing:
             payload["transfer_existing"] = True
+    if isinstance(exc, AccountSignupRequired):
+        payload.update(
+            signup_ticket=exc.signup_ticket,
+            domain_id=exc.domain_id,
+            email=exc.email,
+            username=exc.username,
+            provider_name=exc.provider_name,
+            expires_in=exc.expires_in,
+        )
     return JSONResponse(payload, status_code=exc.status_code)
 
 
@@ -824,6 +848,10 @@ async def _load_config_provider(
     native_mapping = getattr(provider, "native_mapping", None)
     if native_mapping is not None:
         fingerprint_fields["native_mapping"] = native_mapping.model_dump()
+    account_status = getattr(provider, "account_status", None)
+    if account_status is not None:
+        # Absent for every other provider, so their existing revisions do not move.
+        fingerprint_fields["account_status"] = account_status
     discovery_fingerprint = None
     metadata = None
     if provider.kind == "oidc":
@@ -861,6 +889,7 @@ async def _load_config_provider(
     row._config_discovery_fingerprint = discovery_fingerprint
     row._organization = organization
     row._native_mapping = native_mapping
+    row._account_status = account_status
     return row
 
 
@@ -1514,6 +1543,7 @@ class VerifiedIdentity:
     issuer: str
     subject: str
     username: str = ""
+    claim_email: str = ""  # the provider's own spelling; native mapping rules match it verbatim
 
 
 async def _exchange_code(
@@ -1550,6 +1580,49 @@ async def _exchange_code(
 
 def _verified_flag(value: object) -> bool:
     return value is True
+
+
+async def _require_gitlab_account(
+    client: httpx.AsyncClient, issuer: str, access_token: str, subject: str, email: str
+) -> None:
+    """Ask GitLab itself whether this account is active and confirmed; anything else fails closed.
+
+    The ID token and UserInfo carry no account state, and GitLab reports addresses as verified
+    without proof when e-mail confirmation is switched off. Blocked, pending-approval,
+    deactivated and unconfirmed accounts, and every error, are refused before Keystone is asked.
+    """
+    denied = DomainAuthDenied(
+        "The identity provider account is not active and confirmed", code="provider_account_not_active"
+    )
+    try:
+        account = await _provider_json(
+            client,
+            "GET",
+            issuer.rstrip("/") + "/api/v4/user",
+            what="account",
+            headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+        )
+    except DomainAuthError as exc:
+        logger.warning("provider account state is unavailable: code=%s", exc.code)
+        raise denied from None
+    reason = None
+    if not isinstance(account, dict):
+        reason = "malformed"
+    elif type(account.get("id")) is not int or str(account["id"]) != subject:
+        reason = "subject_mismatch"
+    elif account.get("state") != "active":
+        reason = "not_active"
+    elif not isinstance(account.get("confirmed_at"), str) or not account["confirmed_at"].strip():
+        reason = "unconfirmed"
+    else:
+        try:
+            if normalize_email(account.get("email")).casefold() != normalize_email(email).casefold():
+                reason = "email_mismatch"
+        except DomainAuthError:
+            reason = "email_mismatch"
+    if reason is not None:
+        logger.warning("provider account refused: reason=%s", reason)
+        raise denied
 
 
 async def _verify_id_token(
@@ -1635,6 +1708,8 @@ async def _oidc_identity(
             email, verified = info.get("email"), info.get("email_verified")
     if not email or not _verified_flag(verified):
         raise DomainAuthDenied("The identity provider did not verify this email", code="email_not_verified")
+    if getattr(row, "_account_status", None) == "gitlab":
+        await _require_gitlab_account(client, metadata.issuer, tokens["access_token"], claims["sub"], email)
     bearer = tokens["access_token"] if forward_access else tokens["id_token"]
     return VerifiedIdentity(
         email=normalize_email(email),
@@ -1642,6 +1717,7 @@ async def _oidc_identity(
         issuer=metadata.issuer,
         subject=claims["sub"],
         username=claims.get("preferred_username", ""),
+        claim_email=email if isinstance(email, str) else "",
     )
 
 
@@ -2132,11 +2208,29 @@ async def complete_authorization(code: str, state: str, browser_binding: str) ->
         row = await _current_provider(domain_id, row.id, int(row.revision))
         mode = await asyncio.to_thread(_require_native_mapping, ks, row)
         if mode is not None:
-            from app.services import native_oidc
+            from app.services import native_oidc, native_signup
 
-            return await native_oidc.federate(
-                row, identity, domain, ks=ks, lease=lease, catalog=catalog, descriptor=mode
+            # Pinned operator document + exactly the rules recorded for approved accounts.
+            rules = await native_oidc.reconcile(mode, ks=ks, lease=lease)
+            # A person who already asked gets the decision, never a second form or a conflict.
+            await native_signup.require_no_open_request(row, identity, ks=ks, lease=lease)
+            # Keystone must never create an account: an unknown identity gets no exchange,
+            # only a signup ticket for the administrator-reviewed form.
+            # The account is fixed before the exchange and must be the one Keystone returns.
+            account_id = await asyncio.to_thread(native_oidc.resolve_account, identity, ks=ks, descriptor=mode)
+            if account_id is None:
+                raise await native_signup.offer(row, identity, browser_binding, mode)
+            login = await native_oidc.federate(
+                row, identity, domain, ks=ks, lease=lease, catalog=catalog, descriptor=mode, user_id=account_id
             )
+            try:
+                native_oidc.require_recorded_owner(rules, identity.email, login.user_id)
+                # This callback re-checked the verified email and the provider account state.
+                await native_signup.record_first_login(login.user_id)
+            except BaseException:
+                await _revoke_quietly(login.unscoped_token)
+                raise
+            return login
         await account_identity.recover_identity_transfer(row, identity, lease=lease, ks=ks)
         bound, existing, transfer = await account_identity.directory(ks, identity, row)
         if bound is None and row.kind == "oidc" and row.id.startswith(_CONFIG_PROVIDER_PREFIX):
@@ -2221,6 +2315,7 @@ async def _complete_account_entry(ticket: str, browser_binding: str, *, action: 
     async with domain_iam._iam_write() as (lease, ks, catalog):
         row = await _current_provider(domain["id"], row.id, int(row.revision))
         if await asyncio.to_thread(_require_native_mapping, ks, row) is not None:
+            # Native providers never create or connect accounts by a confirmation click.
             raise DomainAuthConflict("Native mapping changed; start login again", code="account_changed")
         account = await asyncio.to_thread(account_spaces.shared_domain, "account", ks=ks)
         if account_identity._field(account, "id") != record["identity_domain_id"]:

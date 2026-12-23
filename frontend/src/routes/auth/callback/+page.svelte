@@ -5,13 +5,14 @@
 	import { auth, authReady, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 	import { derived, get } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
-	import type { ProviderEntryTicket } from '$lib/api/errors';
+	import type { ProviderEntryTicket, ProviderSignupTicket } from '$lib/api/errors';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import TextInput from '$lib/components/ui/TextInput.svelte';
 	import AuthStudioShell from '$lib/components/auth/AuthStudioShell.svelte';
+	import ProviderSignupForm from '$lib/components/auth/ProviderSignupForm.svelte';
 	import { enterConsole } from '$lib/stores/consoleEntry';
 	import type { LoginResponse, ProviderLinkResponse } from '$lib/types/auth';
 	import { loginAuthState, sessionScopeKey, type LoginAuthMapping } from '$lib/utils/authSession';
@@ -27,6 +28,7 @@
 	let linking = $state(false);
 	let ticket = $state<{ link_token: string; domain_id: string } | null>(null);
 	let entryTicket = $state<ProviderEntryTicket | null>(null);
+	let signupTicket = $state<ProviderSignupTicket | null>(null);
 	let linked = $state<ProviderLinkResponse | null>(null);
 	let username = $state('');
 	let password = $state('');
@@ -45,6 +47,7 @@
 		abandoned || $logoutInProgress || $projectSwitching ? t('common.backToLogin')
 			: loading ? t('callback.processing')
 			: approval ? t('login.sso.title')
+			: signupTicket ? t('providerSignup.title')
 			: linked ? t('link.completeTitle')
 			: entryTicket ? t(entryTicket.action === 'connect' ? 'entry.connectTitle' : 'entry.createTitle')
 			: ticket ? t('link.title')
@@ -63,6 +66,9 @@
 		native_binding_conflict: 'callback.nativeBindingConflict', account_email_conflict: 'callback.accountEmailConflict',
 		account_changed: 'callback.accountChanged', invalid_entry_action: 'callback.accountChanged',
 		account_ambiguous: 'callback.accountAmbiguous', account_disabled: 'callback.accountDisabled',
+		provider_account_not_active: 'callback.providerAccountNotActive', signup_email_not_allowed: 'providerSignup.error.notAllowed',
+		signup_username_invalid: 'callback.signupUsernameInvalid',
+		provider_account_status_required: 'callback.providerDisabled',
 		invalid_entry_token: 'callback.invalidState',
 	};
 	function callbackErrorMessage(e: unknown, observation: AuthExperience): string {
@@ -79,7 +85,7 @@
 	function terminalApproval(e: unknown, observation: AuthExperience): boolean {
 		const decision = e instanceof ApiError ? signupApprovalState(e) : null;
 		if (!decision) return false;
-		approval = decision; ticket = null; entryTicket = null; linked = null; password = ''; username = ''; error = ''; loading = false; linking = false;
+		approval = decision; ticket = null; entryTicket = null; signupTicket = null; linked = null; password = ''; username = ''; error = ''; loading = false; linking = false;
 		observation.state('ready');
 		viewExperience = observation;
 		return true;
@@ -182,7 +188,7 @@
 			if (exchanging && !get(logoutInProgress) && !get(projectSwitching) && (token || !exchangeToken)) {
 				owner = key; exchangeToken = token; return;
 			}
-			abandoned = true; ticket = null; entryTicket = null; linked = null; approval = null; password = ''; username = ''; error = ''; loading = false; linking = false;
+			abandoned = true; ticket = null; entryTicket = null; signupTicket = null; linked = null; approval = null; password = ''; username = ''; error = ''; loading = false; linking = false;
 			settleReadiness?.();
 		});
 		const unsubscribeAuthority = derived([authReady, logoutInProgress, projectSwitching], values => JSON.stringify(values)).subscribe(() => { authorityGeneration++; });
@@ -227,6 +233,9 @@
 				if (e instanceof ApiError && e.status === 409 && e.code === 'account_entry_required' && e.entryTicket) {
 					if (originDomain && e.entryTicket.domain_id !== originDomain) error = text('callback.foreignDomain');
 					else entryTicket = e.entryTicket;
+				} else if (e instanceof ApiError && e.status === 409 && e.code === 'account_signup_required' && e.signupTicket) {
+					if (originDomain && e.signupTicket.domain_id !== originDomain) error = text('callback.foreignDomain');
+					else signupTicket = e.signupTicket;
 				} else if (e instanceof ApiError && e.status === 409 && e.code === 'account_link_required' && e.linkTicket) {
 					if (originDomain && e.linkTicket.domain_id !== originDomain) error = text('callback.foreignDomain');
 					else { ticket = e.linkTicket; originDomain = ticket.domain_id; }
@@ -258,6 +267,8 @@
 					{t(approval === 'pending' ? 'signup.approval.providerPending' : 'signup.approval.providerRejected')}
 				</Alert>
 				<Button href={loginPath} class="w-full">{t('link.signInAgain')}</Button>
+			{:else if signupTicket}
+				<ProviderSignupForm ticket={signupTicket} {loginPath} />
 			{:else if linked}
 				<Alert tone="success">{t('link.complete', { domain: linked.domain_name })}</Alert>
 				<Button href={loginPath} class="w-full">{t('link.signInAgain')}</Button>

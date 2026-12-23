@@ -32,7 +32,7 @@ function policy(overrides: Partial<EnrollmentPolicy> = {}): EnrollmentPolicy {
 	return { revision: 7, public_signup_enabled: false, public_signup_button_visible: true, approval_mode: 'admin',
 		personal_quotas: { instances: 0, cores: -1, ram: 1024 },
 		quota_fields: { compute: ['instances', 'cores', 'ram', 'future_native_key'] },
-		defaults_future_only: true, smtp_configured: false, ...overrides };
+		defaults_future_only: true, smtp_configured: false, allowed_signup_emails: [], ...overrides };
 }
 function request(id = 'request-a', status: SignupRequest['status'] = 'pending'): SignupRequest {
 	return { id, source: 'oidc', email: `${id}@example.test`, domain_id: 'organization-a', provider_id: 'oidc-provider-a', status,
@@ -144,7 +144,7 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 		await fireEvent.input(field(t('enrollment.quotaKey', { key: 'future_native_key' })), { target: { value: '42' } });
 		await submit(); await submit();
 		expect(mocks.put.mock.calls).toEqual([[policyPath, { revision: 7, public_signup_enabled: true, public_signup_button_visible: true, approval_mode: 'auto',
-			personal_quotas: { instances: 0, cores: -1, future_native_key: 42 } }, 'token-a', 'project-a', writeOptions]]);
+			personal_quotas: { instances: 0, cores: -1, future_native_key: 42 }, allowed_signup_emails: [] }, 'token-a', 'project-a', writeOptions]]);
 		expect(button('enrollment.saving').disabled).toBe(true);
 		expect(button('enrollment.reloadPolicy').disabled).toBe(true);
 		saving.resolve(policy({ revision: 8, public_signup_enabled: true, approval_mode: 'auto', personal_quotas: { instances: 0, cores: -1, future_native_key: 42 } }));
@@ -169,7 +169,7 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 		expect(mocks.put).not.toHaveBeenCalled(); expect(registration().checked).toBe(enabled);
 		await submit(); await screen.findByText(t('enrollment.saved'));
 		expect(mocks.put.mock.calls[0][1]).toEqual({ revision: 7, public_signup_enabled: enabled,
-			public_signup_button_visible: false, approval_mode: 'admin', personal_quotas: current.personal_quotas });
+			public_signup_button_visible: false, approval_mode: 'admin', personal_quotas: current.personal_quotas, allowed_signup_emails: [] });
 		await fireEvent.click(button('enrollment.reloadPolicy'));
 		await waitFor(() => expect(visibility().checked).toBe(false));
 		expect(registration().checked).toBe(enabled);
@@ -303,6 +303,68 @@ describe('AdminEnrollmentPolicyPanel consumer', () => {
 		const approved = await screen.findByRole('article', { name: t('enrollment.requestLabel', { email: request().email, id: request().id }) });
 		await within(approved).findByText(t('enrollment.status.approved'));
 		expect(screen.queryByRole('button', { name: t('enrollment.approve') })).toBeNull(); expect(mocks.post).toHaveBeenCalledTimes(1);
+	});
+
+	it('edits the allowed signup emails as exact addresses or whole domains and refuses malformed entries before saving', async () => {
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path === policyPath ? policy({ allowed_signup_emails: ['@corp.example', 'guest@partner.example'] }) : page()));
+		render(AdminEnrollmentPolicyPanel); await loaded();
+		const list = field(t('enrollment.allowedEmails'));
+		expect(list.value).toBe('@corp.example\nguest@partner.example');
+		expect(list.getAttribute('aria-describedby')).toBe(`${list.id}-message`);
+		expect(document.getElementById(`${list.id}-message`)?.textContent).toBe(t('enrollment.allowedEmailsHelp'));
+		expect(screen.getByText(t('enrollment.oidcAlwaysReview'))).toBeTruthy();
+		for (const invalid of ['not-an-address', 'a@b', '@', 'two words@corp.example']) {
+			await fireEvent.input(list, { target: { value: invalid } }); await submit();
+			await screen.findByText(t('enrollment.allowedEmailsInvalid'));
+		}
+		expect(mocks.put).not.toHaveBeenCalled();
+		await fireEvent.input(list, { target: { value: ' @corp.example \n\nnew@partner.example, @corp.example' } }); await submit();
+		await screen.findByText(t('enrollment.saved'));
+		expect(mocks.put.mock.calls[0][1].allowed_signup_emails).toEqual(['@corp.example', 'new@partner.example']);
+		await fireEvent.input(field(t('enrollment.allowedEmails')), { target: { value: '' } }); await submit();
+		await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
+		expect(mocks.put.mock.calls[1][1].allowed_signup_emails).toEqual([]);
+	});
+
+	it('keeps the draft editable when the server refuses the allowed email list', async () => {
+		mocks.put.mockRejectedValueOnce(new ApiError(422, 'allowed_signup_emails_invalid'));
+		render(AdminEnrollmentPolicyPanel); await loaded();
+		await fireEvent.input(field(t('enrollment.allowedEmails')), { target: { value: '@corp.example' } }); await submit();
+		await screen.findByText(t('enrollment.allowedEmailsInvalid'));
+		expect(button('enrollment.save').disabled).toBe(false);
+		await submit(); await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2));
+	});
+
+	it('shows a waiting SSO signup request (no account yet) and reports its approval, mail failure and refusals', async () => {
+		const staged: SignupRequest = { ...request(), username: 'dev', user_id: null, account_state: 'requested', mailbox_verified_at: '2026-10-19T00:59:00Z' };
+		mocks.get.mockImplementation((path: string) => Promise.resolve(path === policyPath ? policy() : page([staged])));
+		render(AdminEnrollmentPolicyPanel); await loaded();
+		const article = row(staged);
+		expect(within(article).getByText('dev')).toBeTruthy();
+		expect(within(article).getByText(t('enrollment.mailbox'))).toBeTruthy();
+		expect(within(article).getByText('2026-10-19T00:59:00Z')).toBeTruthy();
+		expect(within(article).getByText(staged.provider_id!)).toBeTruthy();
+		expect(screen.getByText(t('enrollment.oidcReviewHelp'))).toBeTruthy();
+		for (const [detail, key] of [
+			['signup_email_not_allowed', 'enrollment.refused.notAllowed'],
+			['signup_approval_in_progress', 'enrollment.refused.inProgress'],
+			['signup_account_changed', 'enrollment.refused.changed'],
+			['signup_request_expired', 'enrollment.refused.expired'],
+			['account_email_conflict', 'enrollment.refused.accountExists'],
+			['account_changed', 'enrollment.refused.accountExists'],
+		] as const) {
+			mocks.post.mockRejectedValueOnce(new ApiError(409, detail));
+			await fireEvent.click(button(detail === 'signup_approval_in_progress' ? 'enrollment.reject' : 'enrollment.approve'));
+			await screen.findByText(t(key));
+			// A named refusal wrote nothing: the request stays listed and actionable.
+			expect(row(staged)).toBeTruthy(); expect(button('enrollment.approve').disabled).toBe(false);
+		}
+		mocks.post.mockResolvedValueOnce({ ...staged, status: 'approved', user_id: 'user-new', account_state: 'active', notification: 'failed' });
+		await fireEvent.click(button('enrollment.approve'));
+		await screen.findByText(t('enrollment.accountDecision', { email: staged.email, status: t('enrollment.status.approved') }));
+		expect(screen.getByText(t('enrollment.approvedNotifyFailed'))).toBeTruthy();
+		expect(screen.queryByText(t('enrollment.decisionRecorded', { email: staged.email, status: t('enrollment.status.approved') }))).toBeNull();
+		expect(mocks.post).toHaveBeenCalledTimes(7); expect(mocks.put).not.toHaveBeenCalled();
 	});
 
 	it('does not present a queue failure as verified empty', async () => {

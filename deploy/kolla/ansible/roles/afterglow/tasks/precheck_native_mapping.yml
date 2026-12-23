@@ -38,7 +38,11 @@
       - "{{ ansible_playbook_python }}"
       - -c
       - "{{ lookup('ansible.builtin.file', role_path ~ '/files/render_effective_config.py') }}"
-      - --mapping-digest
+      # Approved accounts' exact local rules precede the pinned document; only those are set aside.
+      # The shape is the backend's native_oidc._managed_rule, for the pinned Accounts domain.
+      - --live-mapping-digest
+      - "{{ item.item.sha256 }}"
+      - "{{ item.item.account_domain_id }}"
     stdin: "{{ item.stdout | from_json | to_json }}"
   loop: "{{ afterglow_native_live.results | default([]) }}"
   register: afterglow_native_digests
@@ -52,6 +56,6 @@
   ansible.builtin.assert:
     that:
       - afterglow_native_digests.results | map(attribute='stdout') | list == afterglow_native_pins_out.stdout | from_json | map(attribute='sha256') | list
-    fail_msg: "Live Keystone mapping differs from the Kolla mapping source it pins; reconcile the mapping source and Keystone before reconfigure"
+    fail_msg: "Live Keystone mapping differs from the Kolla mapping source it pins (beyond Afterglow's per-account rules); reconcile the mapping source and Keystone before reconfigure"
   run_once: true
   when: afterglow_native_pins_out.stdout | from_json | length > 0

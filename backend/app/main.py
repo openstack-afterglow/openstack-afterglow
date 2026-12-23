@@ -1228,6 +1228,20 @@ async def _mcp_cleanup_loop() -> None:
         await asyncio.sleep(300)
 
 
+async def _signup_expiry_loop() -> None:
+    """Erase OIDC signup requests nobody reviewed in time, together with their sealed secret."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            from app.services import native_signup
+
+            await _background_checkpoint()
+            await native_signup.purge_expired_requests()
+        except Exception:
+            _logger.warning("OIDC signup request expiry sweep failed", exc_info=True)
+        await asyncio.sleep(3600)
+
+
 async def _trash_cleanup_loop() -> None:
     """1시간 간격으로 만료된 휴지통 오브젝트·버킷을 영구 삭제.
 
@@ -1572,6 +1586,9 @@ async def start_background_workers():
         # Local Engines and Kubernetes namespaces have independent target pools.
         _start_background(reconcile_loop(), name="worker-runtime-target-reconciliation")
 
+    if _db_cfg.database_url:
+        # Requests are also erased lazily on every read; this bounds how long ciphertext can linger.
+        roles["signup-request-expiry"] = _signup_expiry_loop
     if _db_cfg.database_url:
         from app.services.library_builder import build_worker_loop
 

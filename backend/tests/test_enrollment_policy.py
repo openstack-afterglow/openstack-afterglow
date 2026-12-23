@@ -45,6 +45,11 @@ SAFE_FIELDS = {
     "created_at",
     "reviewed_at",
     "reviewed_by_user_id",
+    "username",
+    "user_id",
+    "account_state",
+    "mailbox_verified_at",
+    "consumed_at",
 }
 
 
@@ -224,9 +229,19 @@ def test_policy_rejects_coercion_and_unknown_quota_fields(quotas):
 @pytest.mark.asyncio
 async def test_auto_creates_no_queue_and_none_consumption_is_noop(policy_db):
     async with policy_db.factory() as session:
-        assert await service.require_signup_approval(session, **IDENTITY) is None
+        assert await service.require_signup_approval(session, **{**IDENTITY, "source": "github"}) is None
         await service.consume_approval(session, None, user_id="user")
         assert (await session.execute(select(SignupRequest))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_auto_mode_still_queues_every_oidc_identity_for_an_administrator(policy_db):
+    async with policy_db.factory() as session:
+        with pytest.raises(HTTPException) as error:
+            await service.require_signup_approval(session, **IDENTITY)
+        assert error.value.status_code == 403 and error.value.detail == "signup_approval_pending"
+        rows = (await session.execute(select(SignupRequest))).scalars().all()
+        assert [(row.source, row.status) for row in rows] == [("oidc", "pending")]
 
 
 @pytest.mark.asyncio
