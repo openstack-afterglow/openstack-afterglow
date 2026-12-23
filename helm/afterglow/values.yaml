@@ -783,6 +783,8 @@ security:
   loginMaxAttempts: 10
   loginLockoutSeconds: 300
   loginBackoffBase: 2
+  # TOTP second factor (system administrators must, other people may). Off by default.
+  totpEnabled: false
 
 # -----------------------------------------------------------------------------
 # 리소스 요청/제한

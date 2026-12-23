@@ -225,6 +225,19 @@ def test_instance_usage_scheduler_opt_in_precedence(isolated_debug_config_dir, t
     assert app_config.get_settings().instance_usage_scheduler_enabled is expected
 
 
+@pytest.mark.parametrize("toml_enabled", [None, False, True])
+@pytest.mark.parametrize("environment_enabled", [None, "false", "true"])
+def test_totp_is_off_unless_the_operator_opts_in(isolated_debug_config_dir, toml_enabled, environment_enabled):
+    if toml_enabled is not None:
+        (isolated_debug_config_dir / "afterglow.conf").write_text(
+            f"[security]\ntotp_enabled = {str(toml_enabled).lower()}\n", encoding="utf-8"
+        )
+    if environment_enabled is not None:
+        os.environ["TOTP_ENABLED"] = environment_enabled
+    expected = environment_enabled == "true" if environment_enabled is not None else bool(toml_enabled)
+    assert app_config.get_settings().totp_enabled is expected
+
+
 @pytest.mark.parametrize("toml_reference", [None, "", "2026-10-31T09:00:00+09:00"])
 @pytest.mark.parametrize("environment_reference", [None, "", "2026-11-05T00:00:00Z"])
 def test_instance_usage_adoption_reference_config_precedence(

@@ -432,6 +432,7 @@ data:
     login_max_attempts = {{ .Values.security.loginMaxAttempts }}
     login_lockout_seconds = {{ .Values.security.loginLockoutSeconds }}
     login_backoff_base = {{ .Values.security.loginBackoffBase }}
+    totp_enabled = {{ .Values.security.totpEnabled | default false }}
   config.gpu.toml: |
 {{- if hasKey .Values.gpu "configToml" }}
 {{ .Values.gpu.configToml | indent 4 }}

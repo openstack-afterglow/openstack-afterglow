@@ -431,6 +431,10 @@ token_ip_binding_mode = "subnet"
 login_max_attempts = 10       # 연속 실패 후 계정 잠금 임계값
 login_lockout_seconds = 300   # 기본 잠금 시간 (초)
 login_backoff_base = 2        # 지수 백오프 밑수 (실패 반복 시 잠금 시간 증가)
+# TOTP 2단계 인증 (기본 비활성). 시스템 관리자는 필수, 일반 사용자는 선택입니다.
+# 로그인 연결과 등록 화면이 아직 없으므로 현재 버전에서는 켜도 로그인 동작이 바뀌지 않습니다.
+# 데이터베이스와 Redis가 필요합니다. Environment override: TOTP_ENABLED.
+totp_enabled = false
 
 [nova]
 boot_volume_size_gb = 20
