@@ -377,5 +377,18 @@
 	"announcements.history.author": "Forfatter",
 	"announcements.status.active": "Publisert",
 	"announcements.status.inactive": "Inaktiv",
-	"announcements.actions.delete": "Slett kunngjøring"
+	"announcements.actions.delete": "Slett kunngjøring",
+	"enrollment.username": "Brukernavn",
+	"enrollment.mailbox": "Bekreftelse av postkasse",
+	"enrollment.mailboxNotChecked": "Ikke en del av denne forespørselen",
+	"enrollment.allowedEmails": "E-postadresser som kan be om registrering",
+	"enrollment.allowedEmailsHelp": "Skriv inn én nøyaktig e-postadresse eller ett domene på formen @example.com per linje, opptil 200 oppføringer. En tom liste gir ingen begrensning utover de eksisterende domenegrensene. Den gjelder både SSO-registreringsforespørsler og offentlig e-postregistrering.",
+	"enrollment.allowedEmailsInvalid": "Listen over tillatte e-postadresser inneholder en ugyldig oppføring. Bruk en e-postadresse eller formen @domene.",
+	"enrollment.oidcAlwaysReview": "Administratorvurderte SSO-registreringsforespørsler (sendt inn med kode fra e-post og et valgt passord) krever alltid godkjenning fra en administrator, uansett godkjenningsmodus.",
+	"enrollment.oidcReviewHelp": "Når en SSO-registreringsforespørsel godkjennes, aktiveres den klargjorte, deaktiverte kontoen, og det personlige prosjektet og SSO-innloggingskoblingen opprettes. Avvisning sletter bare den aldri aktiverte kontoen som denne forespørselen opprettet.",
+	"enrollment.accountDecision": "Forespørselen for {email} er behandlet: {status}. Den klargjorte kontoen gjenspeiler resultatet.",
+	"enrollment.approvedNotifyFailed": "Godkjenning og kontoaktivering er fullført, men varsel-e-posten kunne ikke sendes. Gi søkeren beskjed direkte. Ikke gjenta godkjenningen.",
+	"enrollment.refused.notAllowed": "Denne e-postadressen står ikke på listen over tillatte registreringer. Endre listen eller avvis forespørselen.",
+	"enrollment.refused.inProgress": "Godkjenningen er allerede startet, og forespørselen kan ikke avvises. Kjør godkjenningen på nytt for å fullføre den, og deaktiver deretter kontoen om nødvendig.",
+	"enrollment.refused.changed": "Den klargjorte kontoen eller konfigurasjonen av identitetsleverandøren er endret, så forespørselen kan ikke behandles. Kontroller kontoen og last inn forespørslene på nytt."
 }

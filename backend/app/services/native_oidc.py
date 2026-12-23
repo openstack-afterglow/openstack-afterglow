@@ -1,7 +1,10 @@
 """Explicit, digest-pinned native federation; Keystone owns users and grants.
 
-Only operator registry providers with native_mapping opt-in use this path. Native
-configuration is read back, never rewritten, and normal account entry is unchanged.
+Only operator registry providers with native_mapping opt-in use this path. The
+operator's mapping document stays pinned by digest and is never rewritten. The
+only native write is the exact per-account local rule of an administrator-approved
+signup: those rules are recorded in SQL, placed before the operator document and
+restored when Keystone loses them. Normal account entry is unchanged.
 """
 
 from __future__ import annotations
@@ -19,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 MODE = "ephemeral"
 SUPPORTED_SCHEMAS = ("2.0",)
+MAX_MANAGED_RULES = 2000
+_EMAIL_ATTRIBUTE = "OIDC-email"
+_VERIFIED_ATTRIBUTE = "OIDC-email_verified"
 
 
 def _field(value, name, default=None):
@@ -102,17 +108,283 @@ def configured(row):
     _require(False, "Native provider configuration changed")
 
 
-def mapping_matches(mapping, descriptor):
-    document = {key: _field(mapping, key) for key in ("schema_version", "rules")}
+def _digest(schema_version, rules):
     try:
-        digest = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        document = {"schema_version": schema_version, "rules": rules}
+        return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     except (TypeError, ValueError):
+        return None
+
+
+def _managed_rule(rule, descriptor):
+    """Only the exact shape Afterglow writes: one verified email set to one local Accounts name."""
+    if not isinstance(rule, dict) or set(rule) != {"local", "remote"}:
         return False
-    return (
-        _field(mapping, "id") == descriptor.mapping_id
-        and document["schema_version"] in SUPPORTED_SCHEMAS
-        and digest == descriptor.sha256
+    local, remote = rule["local"], rule["remote"]
+    if not isinstance(local, list) or len(local) != 1 or not isinstance(local[0], dict) or set(local[0]) != {"user"}:
+        return False
+    user = local[0]["user"]
+    if (
+        not isinstance(user, dict)
+        or set(user) != {"name", "type", "domain"}
+        or user["type"] != "local"
+        or user["domain"] != {"id": descriptor.account_domain_id}
+        or not isinstance(user["name"], str)
+        or not user["name"]
+        or "{" in user["name"]
+        or "}" in user["name"]
+    ):
+        return False
+    if not isinstance(remote, list) or not 1 <= len(remote) <= 2 or any(not isinstance(v, dict) for v in remote):
+        return False
+    emails = remote[0]
+    if (
+        set(emails) != {"type", "any_one_of"}
+        or emails["type"] != _EMAIL_ATTRIBUTE
+        or not isinstance(emails["any_one_of"], list)
+        or not 1 <= len(emails["any_one_of"]) <= 3
+        or any(not isinstance(v, str) or "@" not in v for v in emails["any_one_of"])
+        or len({v.casefold() for v in emails["any_one_of"]}) != 1
+    ):
+        return False
+    return len(remote) == 1 or (
+        set(remote[1]) == {"type", "any_one_of"}
+        and remote[1]["type"] == _VERIFIED_ATTRIBUTE
+        and isinstance(remote[1]["any_one_of"], list)
+        and all(isinstance(v, str) for v in remote[1]["any_one_of"])
     )
+
+
+def split_mapping(mapping, descriptor):
+    """Return (managed prefix, operator rules) when the operator part still equals the pin.
+
+    The pin stays strict: only leading rules of the exact managed shape may sit
+    before the unchanged operator document. Any other difference returns None.
+    """
+    rules, version = _field(mapping, "rules"), _field(mapping, "schema_version")
+    if (
+        _field(mapping, "id") != descriptor.mapping_id
+        or version not in SUPPORTED_SCHEMAS
+        or not isinstance(rules, list)
+    ):
+        return None
+    leading = 0
+    while leading < min(len(rules), MAX_MANAGED_RULES) and _managed_rule(rules[leading], descriptor):
+        leading += 1
+    # An operator document may itself begin with rules of the managed shape.
+    for cut in range(leading, -1, -1):
+        if _digest(version, rules[cut:]) == descriptor.sha256:
+            return rules[:cut], rules[cut:]
+    return None
+
+
+def mapping_matches(mapping, descriptor):
+    return split_mapping(mapping, descriptor) is not None
+
+
+def managed_rule(descriptor, operator_rules, *, username, emails):
+    """The exact local rule for one approved account; mirrors the operator's verified-email fence."""
+    remote = [{"type": _EMAIL_ATTRIBUTE, "any_one_of": list(dict.fromkeys(emails))}]
+    fences = [
+        value
+        for rule in operator_rules
+        if isinstance(rule, dict)
+        for value in (rule.get("remote") or [])
+        if isinstance(value, dict) and value.get("type") == _VERIFIED_ATTRIBUTE
+    ]
+    if fences and all(value == fences[0] for value in fences) and set(fences[0]) == {"type", "any_one_of"}:
+        remote.append(json.loads(json.dumps(fences[0])))
+    rule = {
+        "local": [{"user": {"name": username, "type": "local", "domain": {"id": descriptor.account_domain_id}}}],
+        "remote": remote,
+    }
+    _require(_managed_rule(rule, descriptor), "Native account rule is invalid")
+    return rule
+
+
+def _mapping_document(ks, descriptor):
+    mapping = ks.federation.mappings.get(descriptor.mapping_id)
+    parts = split_mapping(mapping, descriptor)
+    _require(parts is not None, "Native federation configuration changed")
+    return _field(mapping, "schema_version"), parts[0], parts[1]
+
+
+def _write_rules(ks, descriptor, schema_version, rules):
+    # Keystone validates a PATCH by the schema version in its body.
+    ks.federation.mappings.update(descriptor.mapping_id, rules=rules, schema_version=schema_version)
+
+
+async def recorded_rules(descriptor, *, session=None):
+    """Rules Afterglow recorded for this mapping, in the order they are written."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.models.enrollment_policy import NativeMappingRule
+    from app.services import domain_auth as svc
+
+    query = (
+        select(NativeMappingRule)
+        .where(NativeMappingRule.mapping_id == descriptor.mapping_id)
+        .order_by(NativeMappingRule.id)
+        .limit(MAX_MANAGED_RULES + 1)
+    )
+    try:
+        if session is not None:
+            rows = list((await session.execute(query)).scalars())
+        else:
+            async with svc._factory()() as owned:
+                rows = list((await owned.execute(query)).scalars())
+    except SQLAlchemyError:
+        raise svc.DomainAuthUnavailable("Native account rules are unavailable", code="native_mapping_unsafe") from None
+    _require(
+        len(rows) <= MAX_MANAGED_RULES
+        and all(row.provider_id == descriptor.provider_id and _managed_rule(row.rule, descriptor) for row in rows),
+        "Recorded native account rules are invalid",
+    )
+    return rows
+
+
+async def reconcile(descriptor, *, ks, lease, session=None):
+    """Require pinned operator document + exactly the recorded rules; restore missing ones.
+
+    Kolla re-registers the operator's document on each Keystone reconfigure, which
+    drops Afterglow's rules. Restoring is idempotent and runs under the identity
+    graph lease. A leading rule that was never recorded is refused, not adopted.
+    """
+    rows = await recorded_rules(descriptor, session=session)
+    wanted = [row.rule for row in rows]
+    version, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    if managed == wanted:
+        return rows
+    _require(all(rule in wanted for rule in managed), "Native mapping contains an unrecorded account rule")
+    from app.services import identity_roles
+
+    logger.warning(
+        "native mapping %s: writing %d recorded account rule(s); %d were present",
+        descriptor.mapping_id,
+        len(wanted),
+        len(managed),
+    )
+    try:
+        await identity_roles._write(lease, _write_rules, ks, descriptor, version, [*wanted, *operator])
+        checked = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    except Exception as exc:
+        from app.services.domain_auth import DomainAuthError
+
+        if isinstance(exc, DomainAuthError):
+            raise
+        logger.warning("native account rule restore failed: %s", type(exc).__name__)
+        _require(False, "Native account rules could not be restored")
+    _require(checked[1] == wanted and checked[2] == operator, "Native account rule readback failed")
+    await lease.assert_owned()
+    return rows
+
+
+def require_recorded_owner(rows, email, user_id):
+    """A recorded rule authorizes only the account it was approved for."""
+    key = (email or "").casefold()
+    _require(
+        all(row.user_id == user_id for row in rows if row.email == key),
+        "Native account rule belongs to another account",
+    )
+
+
+async def unlink_account(descriptor, *, request_id, ks, lease, session):
+    """Retire the rule of a deleted approved account: Keystone first, then the record.
+
+    A crash in between leaves a recorded rule that the next reconcile restores,
+    never an unrecorded rule that would refuse every native login.
+    """
+    from sqlalchemy import select
+
+    from app.models.enrollment_policy import NativeMappingRule
+    from app.services import identity_roles
+
+    await reconcile(descriptor, ks=ks, lease=lease, session=session)
+    rows = list(
+        (
+            await session.execute(
+                select(NativeMappingRule).where(
+                    NativeMappingRule.mapping_id == descriptor.mapping_id, NativeMappingRule.request_id == request_id
+                )
+            )
+        ).scalars()
+    )
+    if not rows:
+        return
+    version, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    retired = [row.rule for row in rows]
+    kept = [rule for rule in managed if rule not in retired]
+    try:
+        await identity_roles._write(lease, _write_rules, ks, descriptor, version, [*kept, *operator])
+        checked = await asyncio.to_thread(_mapping_document, ks, descriptor)
+    except Exception as exc:
+        from app.services.domain_auth import DomainAuthError
+
+        if isinstance(exc, DomainAuthError):
+            raise
+        _require(False, "Native account rule could not be retired")
+    _require(checked[1] == kept and checked[2] == operator, "Native account rule readback failed")
+    for row in rows:
+        await session.delete(row)
+    await lease.assert_owned()
+    await session.commit()
+
+
+async def link_account(descriptor, *, email, claim_email, username, user_id, request_id, ks, lease, session):
+    """Record, then write, the exact rule that lets one approved account federate."""
+    from sqlalchemy import select
+
+    from app.models.enrollment_policy import NativeMappingRule
+    from app.services import domain_auth as svc
+
+    key = svc.normalize_email(email).casefold()
+    existing = (
+        await session.execute(
+            select(NativeMappingRule).where(
+                NativeMappingRule.mapping_id == descriptor.mapping_id, NativeMappingRule.email == key
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        _require(
+            existing.user_id == user_id and existing.username == username and existing.request_id == request_id,
+            "Native account rule belongs to another account",
+        )
+    else:
+        _, managed, operator = await asyncio.to_thread(_mapping_document, ks, descriptor)
+        _require(len(managed) < MAX_MANAGED_RULES, "Native account rule capacity is exhausted")
+        for rule in operator:
+            for remote in rule.get("remote", []) if isinstance(rule, dict) else []:
+                values = remote.get("any_one_of") if isinstance(remote, dict) else None
+                _require(
+                    not (
+                        isinstance(remote, dict)
+                        and remote.get("type") == _EMAIL_ATTRIBUTE
+                        and isinstance(values, list)
+                        and any(isinstance(v, str) and v.casefold() == key for v in values)
+                        and any(isinstance(local, dict) and "user" in local for local in rule.get("local", []))
+                    ),
+                    "The operator mapping already selects an account for this email",
+                )
+        # Keystone compares the provider's own spelling; Afterglow compares its normalized form.
+        spelled = claim_email or email
+        _require(svc.normalize_email(spelled).casefold() == key, "Native account rule email changed")
+        emails = [spelled, svc.normalize_email(spelled)]
+        session.add(
+            NativeMappingRule(
+                provider_id=descriptor.provider_id,
+                mapping_id=descriptor.mapping_id,
+                email=key,
+                username=username,
+                user_id=user_id,
+                request_id=request_id,
+                rule=managed_rule(descriptor, operator, username=username, emails=emails),
+            )
+        )
+        await lease.assert_owned()
+        await session.commit()
+    return await reconcile(descriptor, ks=ks, lease=lease, session=session)
 
 
 def _project_template(mapping, descriptor):

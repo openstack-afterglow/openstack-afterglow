@@ -5,17 +5,15 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import jwt
 import pytest
 from fastapi import HTTPException
 from keystoneauth1.exceptions.http import Unauthorized
 from keystoneclient.exceptions import NotFound
 
-from app.services import account_identity, account_spaces, enrollment_policy, native_oidc
+from app.services import account_identity, account_spaces, native_oidc
 from app.services import domain_auth as svc
 from tests.test_domain_auth import ISSUER, configure_file_auth, oidc_fields, start
 from tests.test_domain_auth import api as api
@@ -505,53 +503,6 @@ def unregister(fixture):
     federation.handler = create
 
 
-async def signup_ticket(fixture):
-    state, binding = await start(fixture.env.wire.idp, "cfg:native")
-    with pytest.raises(svc.AccountEntryRequired) as required:
-        await svc.complete_authorization("good-code", state, binding)
-    assert fixture.env.wire.federation.calls == []
-    return required.value, binding
-
-
-async def test_native_unknown_identity_creates_only_after_confirmation(native_env, monkeypatch):
-    fixture = native_env
-    unregister(fixture)
-    required, binding = await signup_ticket(fixture)
-    assert (required.action, required.email, required.username) == ("create", "dev@corp.example", "dev")
-    assert fixture.user.id not in fixture.env.keystone.user_rows
-    monkeypatch.setattr(enrollment_policy, "require_signup_approval", AsyncMock(return_value="approval"))
-    consume = AsyncMock()
-    monkeypatch.setattr(enrollment_policy, "consume_approval", consume)
-    ticket = getattr(required, "entry_" + "token")
-    login = await svc.complete_account_entry(ticket, binding, action="create")
-    assert login.user_id == fixture.user.id and login.login_email.casefold() == "dev@corp.example"
-    assert len(fixture.env.wire.federation.calls) == 1
-    assert consume.await_args.args[1] == "approval" and consume.await_args.kwargs == {"user_id": fixture.user.id}
-    with pytest.raises(svc.DomainAuthError):
-        await svc.complete_account_entry(ticket, binding, action="create")
-
-
-@pytest.mark.parametrize("status", ["signup_approval_pending", "signup_approval_rejected"])
-async def test_native_signup_waits_for_administrator_approval(native_env, monkeypatch, status):
-    fixture = native_env
-    unregister(fixture)
-    required, binding = await signup_ticket(fixture)
-    monkeypatch.setattr(enrollment_policy, "require_signup_approval", AsyncMock(side_effect=HTTPException(403, status)))
-    with pytest.raises(svc.DomainAuthDenied) as denied:
-        await svc.complete_account_entry(getattr(required, "entry_" + "token"), binding, action="create")
-    assert denied.value.code == status and fixture.env.wire.federation.calls == []
-
-
-async def test_native_signup_rejects_an_account_that_appeared(native_env):
-    fixture = native_env
-    unregister(fixture)
-    required, binding = await signup_ticket(fixture)
-    fixture.env.keystone.user_rows[fixture.user.id] = fixture.user
-    with pytest.raises(svc.DomainAuthConflict) as denied:
-        await svc.complete_account_entry(getattr(required, "entry_" + "token"), binding, action="create")
-    assert denied.value.code == "account_changed" and fixture.env.wire.federation.calls == []
-
-
 @pytest.mark.parametrize("registered", [True, False], ids=["login", "signup"])
 @pytest.mark.parametrize("verified", [False, None, "true"])
 async def test_native_unverified_email_never_logs_in_or_signs_up(native_env, registered, verified):
@@ -594,14 +545,6 @@ async def test_native_overlap_never_creates_a_duplicate_or_joins_another_account
     with pytest.raises(svc.DomainAuthError) as denied:
         await svc.complete_authorization("good-code", state, binding)
     assert denied.value.code == code and fixture.env.wire.federation.calls == []
-
-
-def test_native_ticket_expires_with_its_id_token():
-    now = int(time.time())
-    bearer = jwt.encode({"exp": now + 60}, "k" * 32, algorithm="HS256")
-    assert 55 <= svc._bearer_ttl(bearer) <= 60
-    assert svc._bearer_ttl(jwt.encode({"exp": now - 5}, "k" * 32, algorithm="HS256")) == 1
-    assert svc._bearer_ttl("opaque") == svc.STATE_TTL_SECONDS
 
 
 async def test_native_pin_revision_invalidates_pending_authorization(native_env):

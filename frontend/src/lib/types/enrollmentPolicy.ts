@@ -5,6 +5,8 @@ export interface EnrollmentPolicyWrite {
 	approval_mode: 'auto' | 'admin';
 	/** Sparse native quota keys. Omission retains the native default; -1 is unlimited. */
 	personal_quotas: Record<string, number>;
+	/** Exact addresses or `@domain` entries; an empty list adds no restriction. */
+	allowed_signup_emails: string[];
 }
 
 export interface EnrollmentPolicy extends EnrollmentPolicyWrite {
@@ -36,6 +38,14 @@ export interface SignupRequest {
 	created_at: string;
 	reviewed_at: string | null;
 	reviewed_by_user_id: string | null;
+	/** Administrator-approved OIDC signup only: the staged account and its mailbox proof. */
+	username?: string | null;
+	user_id?: string | null;
+	account_state?: string | null;
+	mailbox_verified_at?: string | null;
+	consumed_at?: string | null;
+	/** Present only in an approval response: whether the applicant was told by mail. */
+	notification?: 'sent' | 'failed';
 }
 
 export interface SignupRequestPage {

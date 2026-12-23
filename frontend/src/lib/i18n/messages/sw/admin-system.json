@@ -377,5 +377,18 @@
 	"announcements.history.author": "Mwandishi",
 	"announcements.status.active": "Imechapishwa",
 	"announcements.status.inactive": "Haitumiki",
-	"announcements.actions.delete": "Futa tangazo"
+	"announcements.actions.delete": "Futa tangazo",
+	"enrollment.username": "Jina la mtumiaji",
+	"enrollment.mailbox": "Uthibitisho wa kisanduku cha barua",
+	"enrollment.mailboxNotChecked": "Si sehemu ya ombi hili",
+	"enrollment.allowedEmails": "Barua pepe zinazoruhusiwa kuomba usajili",
+	"enrollment.allowedEmailsHelp": "Weka anwani moja kamili ya barua pepe au kikoa kimoja katika muundo @example.com kwa kila mstari, hadi maingizo 200. Orodha tupu haiongezi kizuizi zaidi ya vikomo vya vikoa vilivyopo. Inatumika kwa maombi ya usajili ya SSO na usajili wa umma kwa barua pepe.",
+	"enrollment.allowedEmailsInvalid": "Orodha ya barua pepe zinazoruhusiwa ina ingizo batili. Tumia anwani ya barua pepe au muundo wa @kikoa.",
+	"enrollment.oidcAlwaysReview": "Maombi ya usajili ya SSO yanayokaguliwa na msimamizi (yanayowasilishwa kwa msimbo wa barua pepe na nenosiri lililochaguliwa) huhitaji idhini ya msimamizi kila wakati, bila kujali hali ya idhini.",
+	"enrollment.oidcReviewHelp": "Kuidhinisha ombi la usajili la SSO huwasha akaunti iliyoandaliwa na kuzimwa, na huunda mradi wake binafsi na kiungo cha kuingia cha SSO. Kulikataa hufuta tu akaunti ambayo haijawahi kuwashwa iliyoundwa na ombi hili.",
+	"enrollment.accountDecision": "Ombi la {email} limeshughulikiwa: {status}. Akaunti iliyoandaliwa inaonyesha matokeo.",
+	"enrollment.approvedNotifyFailed": "Idhini na uwashaji wa akaunti vimekamilika, lakini barua pepe ya arifa haikuweza kutumwa. Mjulishe mwombaji moja kwa moja. Usirudie idhini.",
+	"enrollment.refused.notAllowed": "Barua pepe hii haipo kwenye orodha ya wanaoruhusiwa kuomba usajili. Badilisha orodha au kataa ombi.",
+	"enrollment.refused.inProgress": "Idhini tayari imeanza na ombi haliwezi kukataliwa. Endesha idhini tena ili kuikamilisha, kisha zima akaunti ikihitajika.",
+	"enrollment.refused.changed": "Akaunti iliyoandaliwa au usanidi wa mtoa utambulisho umebadilika, kwa hivyo ombi haliwezi kushughulikiwa. Kagua akaunti kisha pakia maombi upya."
 }

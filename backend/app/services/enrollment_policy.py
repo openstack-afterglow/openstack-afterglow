@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.api.common.errors import public_service_error
@@ -78,6 +78,54 @@ def _fields():
     }
 
 
+MAX_ALLOWED_SIGNUP_EMAILS = 200
+
+
+def normalize_allowed_signup_emails(values):
+    """Exact addresses or whole "@domain" entries, casefolded, unique and sorted."""
+    from app.services.domain_auth import DomainAuthError, normalize_email, normalize_email_domain
+
+    if values is None:
+        return []
+    if not isinstance(values, list) or len(values) > MAX_ALLOWED_SIGNUP_EMAILS:
+        raise HTTPException(422, "allowed_signup_emails_invalid")
+    result = set()
+    for value in values:
+        if not isinstance(value, str) or not 3 <= len(value.strip()) <= 255:
+            raise HTTPException(422, "allowed_signup_emails_invalid")
+        value = value.strip()
+        try:
+            if value.startswith("@"):
+                result.add("@" + normalize_email_domain(value[1:]))
+            else:
+                result.add(normalize_email(value).casefold())
+        except DomainAuthError as exc:
+            raise HTTPException(422, "allowed_signup_emails_invalid") from exc
+    if any(len(entry) > 255 for entry in result):
+        raise HTTPException(422, "allowed_signup_emails_invalid")
+    return sorted(result)
+
+
+def signup_email_allowed(policy, email):
+    """An empty list adds no restriction; otherwise the address or its domain must be listed."""
+    from app.services.domain_auth import DomainAuthError, normalize_email
+
+    allowed = policy.get("allowed_signup_emails") or []
+    if not allowed:
+        return True
+    try:
+        address = normalize_email(email).casefold()
+    except DomainAuthError:
+        return False
+    return address in allowed or "@" + address.rsplit("@", 1)[1] in allowed
+
+
+async def require_signup_email_allowed(email, *, session=None):
+    """Server-side gate for every signup stage; SQL failure refuses."""
+    if not signup_email_allowed(await read_policy(session=session), email):
+        raise HTTPException(403, "signup_email_not_allowed")
+
+
 def _policy_dto(row):
     settings = get_settings()
     quotas = (
@@ -87,7 +135,16 @@ def _policy_dto(row):
     )
     if row is not None and (row.approval_mode not in {"auto", "admin"} or row.revision < 1):
         raise public_service_error(503, "enrollment_policy_invalid")
+    allowed = getattr(row, "allowed_signup_emails", None) if row is not None else None
+    if allowed is not None and (
+        not isinstance(allowed, list)
+        or len(allowed) > MAX_ALLOWED_SIGNUP_EMAILS
+        or any(not isinstance(entry, str) or not entry for entry in allowed)
+    ):
+        # A malformed list must never silently mean "everyone may sign up".
+        raise public_service_error(503, "enrollment_policy_invalid")
     return {
+        "allowed_signup_emails": list(allowed or []),
         "revision": row.revision if row is not None else 0,
         "public_signup_enabled": row.public_signup_enabled if row is not None else settings.auth.public_signup_enabled,
         "public_signup_button_visible": (
@@ -126,9 +183,15 @@ async def _audit(token_info, action, resource_id, *, extra=None, status="success
 async def update_policy(conn, attrs, *, token_info):
     req = EnrollmentPolicyUpdate.model_validate(attrs)
     quotas = _limits(req.personal_quotas)
+    allowed = (
+        normalize_allowed_signup_emails(req.allowed_signup_emails) if req.allowed_signup_emails is not None else None
+    )
     async with identity_roles._graph_lock(conn) as lease:
         async with _session() as sql:
+            if allowed is None:
+                allowed = (await read_policy(session=sql))["allowed_signup_emails"]
             values = {
+                "allowed_signup_emails": allowed,
                 "revision": req.revision + 1,
                 "public_signup_enabled": req.public_signup_enabled,
                 "public_signup_button_visible": req.public_signup_button_visible,
@@ -210,6 +273,7 @@ async def require_signup_approval(session, *, source, email, issuer="", subject=
             )
         ).scalar_one_or_none()
         if row is None:
+            # OIDC signup always waits for an administrator, whatever the mode says.
             if (await read_policy(session=sql))["approval_mode"] == "auto":
                 return None
             row = SignupRequest(
@@ -267,12 +331,18 @@ def _timestamp(value):
 
 def request_dto(row):
     return {
+        "username": row.username,
+        "user_id": row.user_id,
+        "account_state": row.account_state,
+        "mailbox_verified_at": _timestamp(row.mailbox_verified_at),
+        "consumed_at": _timestamp(row.consumed_at),
         "id": row.id,
         "source": row.source,
         "email": row.email,
         "domain_id": row.domain_id,
         "provider_id": row.provider_id,
-        "status": row.status,
+        # An approved OIDC signup is consumed by its own approval; reviewers see "approved".
+        "status": "approved" if row.status == "consumed" and row.account_state is not None else row.status,
         "created_at": _timestamp(row.created_at),
         "reviewed_at": _timestamp(row.reviewed_at),
         "reviewed_by_user_id": row.reviewed_by_user_id,
@@ -292,7 +362,15 @@ async def list_requests(*, status="pending", cursor=None):
     if status not in {"pending", "approved", "rejected", "all"}:
         raise HTTPException(422, "signup_request_status_invalid")
     query = select(SignupRequest).order_by(SignupRequest.id).limit(51)
-    if status != "all":
+    if status == "approved":
+        # An approved OIDC signup is consumed by its own approval; keep it visible as approved.
+        query = query.where(
+            or_(
+                SignupRequest.status == "approved",
+                and_(SignupRequest.status == "consumed", SignupRequest.account_state.is_not(None)),
+            )
+        )
+    elif status != "all":
         query = query.where(SignupRequest.status == status)
     if cursor is not None:
         query = query.where(SignupRequest.id > _request_id(cursor))
@@ -315,8 +393,20 @@ async def review_request(conn, request_id, decision, *, token_info):
         ).scalar_one_or_none()
         if row is None:
             raise HTTPException(404, "signup_request_not_found")
+        if row.account_state is not None:
+            # Administrator-approved OIDC signup owns a disabled Keystone account.
+            from app.services import native_signup
+
+            return await native_signup.review(conn, row, decision, session=sql, lease=lease, actor=token_info)
         if row.status == decision:
             return request_dto(row)
+        if (
+            decision == "approved"
+            and row.status == "pending"
+            and row.source in {"email", "oidc"}
+            and not signup_email_allowed(await read_policy(session=sql), row.email)
+        ):
+            raise HTTPException(409, "signup_email_not_allowed")
         if row.status != "pending":
             raise HTTPException(409, "signup_request_already_reviewed")
         await lease.assert_owned()

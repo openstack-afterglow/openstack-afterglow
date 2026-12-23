@@ -45,6 +45,11 @@ SAFE_FIELDS = {
     "created_at",
     "reviewed_at",
     "reviewed_by_user_id",
+    "username",
+    "user_id",
+    "account_state",
+    "mailbox_verified_at",
+    "consumed_at",
 }
 
 

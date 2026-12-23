@@ -377,5 +377,18 @@
 	"announcements.history.author": "Tác giả",
 	"announcements.status.active": "Đang hiển thị",
 	"announcements.status.inactive": "Không hoạt động",
-	"announcements.actions.delete": "Xóa thông báo chung"
+	"announcements.actions.delete": "Xóa thông báo chung",
+	"enrollment.username": "Tên người dùng",
+	"enrollment.mailbox": "Xác minh hộp thư",
+	"enrollment.mailboxNotChecked": "Không thuộc yêu cầu này",
+	"enrollment.allowedEmails": "Email được phép yêu cầu đăng ký",
+	"enrollment.allowedEmailsHelp": "Nhập mỗi dòng một địa chỉ email chính xác hoặc một miền theo dạng @example.com, tối đa 200 mục. Danh sách trống không thêm hạn chế nào ngoài các giới hạn miền hiện có. Danh sách áp dụng cho yêu cầu đăng ký SSO và đăng ký công khai bằng email.",
+	"enrollment.allowedEmailsInvalid": "Danh sách email được phép có mục không hợp lệ. Hãy dùng địa chỉ email hoặc dạng @miền.",
+	"enrollment.oidcAlwaysReview": "Yêu cầu đăng ký SSO do quản trị viên xem xét (gửi kèm mã trong email và mật khẩu đã chọn) luôn cần quản trị viên phê duyệt, bất kể chế độ phê duyệt.",
+	"enrollment.oidcReviewHelp": "Phê duyệt yêu cầu đăng ký SSO sẽ bật tài khoản đã được chuẩn bị ở trạng thái vô hiệu, đồng thời tạo dự án cá nhân và liên kết đăng nhập SSO. Từ chối chỉ xóa tài khoản chưa từng được bật do yêu cầu này tạo ra.",
+	"enrollment.accountDecision": "Đã xử lý yêu cầu của {email}: {status}. Tài khoản đã chuẩn bị phản ánh kết quả này.",
+	"enrollment.approvedNotifyFailed": "Việc phê duyệt và kích hoạt tài khoản đã hoàn tất, nhưng không thể gửi email thông báo. Hãy báo trực tiếp cho người yêu cầu. Không lặp lại việc phê duyệt.",
+	"enrollment.refused.notAllowed": "Email này không có trong danh sách được phép đăng ký. Hãy sửa danh sách hoặc từ chối yêu cầu.",
+	"enrollment.refused.inProgress": "Việc phê duyệt đã bắt đầu nên không thể từ chối yêu cầu. Hãy chạy lại phê duyệt để hoàn tất, sau đó vô hiệu hóa tài khoản nếu cần.",
+	"enrollment.refused.changed": "Tài khoản đã chuẩn bị hoặc cấu hình nhà cung cấp danh tính đã thay đổi nên không thể xử lý yêu cầu. Hãy kiểm tra tài khoản rồi tải lại danh sách yêu cầu."
 }

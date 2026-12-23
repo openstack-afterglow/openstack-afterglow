@@ -530,6 +530,38 @@ async def _create_intent(user, session, mutation, *, primary, description="", pe
     return await provision_primary(intent, session, mutation)
 
 
+async def provision_signup_primary(user, session, mutation):
+    """Approved signup: the first-login intent journal, for an account that is still disabled.
+
+    The caller holds the graph lease and has just proven the staged account. A
+    repeated approval resumes the same intent; it never starts a second project.
+    """
+    from app.services.project_service import _provider_call
+
+    _, ks, catalog = mutation
+    uid = _field(user, "id")
+    intent = (
+        await session.execute(
+            select(PersonalProjectIntent).where(PersonalProjectIntent.primary_user_id == uid).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if intent is None:
+        return await _create_intent(user, session, mutation, primary=True)
+    shared = await _provider_call(shared_domain, "personal", ks=ks)
+    if (
+        intent.user_id != uid
+        or intent.identity_domain_id != _field(user, "domain_id")
+        or intent.personal_domain_id != _field(shared, "id")
+    ):
+        raise HTTPException(503, "Personal identity binding changed")
+    if intent.status != "accepted":
+        return await provision_primary(intent, session, mutation)
+    existing = await _provider_call(personal_project, uid, ks=ks, catalog=catalog, domain=shared)
+    if existing is None or not existing["enabled"] or existing["id"] != intent.personal_project_id:
+        raise HTTPException(503, "Personal primary binding is unavailable")
+    return existing
+
+
 @_complete
 async def ensure_personal_project(user_id, *, operation=None):
     """Verified human login only; do not move/reset native user or existing grants."""

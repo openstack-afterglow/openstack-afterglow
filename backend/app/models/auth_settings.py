@@ -141,6 +141,8 @@ class AuthProvider(_AuthModel):
     token_endpoint_auth_method: Literal["client_secret_basic", "client_secret_post"] = "client_secret_basic"
     organization: AuthOrganization | None = None
     native_mapping: AuthNativeMapping | None = None
+    # Explicit opt-in: the issuer's own account API must prove an active, confirmed account.
+    account_status: Literal["gitlab"] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -195,6 +197,8 @@ class AuthProvider(_AuthModel):
                 raise ValueError("native mapping requires OIDC id_token federation")
             if self.organization is not None:
                 raise ValueError("native mapping owns organization grants and cannot configure organization")
+        if self.account_status == "gitlab" and (self.kind != "oidc" or "read_user" not in self.scopes):
+            raise ValueError("account_status gitlab requires an OIDC provider with the read_user scope")
         if self.enabled and not self.client_secret.get_secret_value().strip():
             raise ValueError("enabled providers require a client secret")
         if not 1 <= len(self.scopes) <= 20 or any(

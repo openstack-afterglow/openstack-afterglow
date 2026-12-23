@@ -215,6 +215,33 @@ Kolla의 native mapping/handler가 정본이다. 이미 운영 중인 schema-2.0
 
 Version-bound operator module mount가 있는 배포는 새 이미지가 해당 동작을 포함하는지 검증한 뒤 기존 manifest/base hashes와 비교해 명시적으로 이관해야 한다. Overlay를 새 이미지 위에 무조건 유지하거나 native mapping을 변경해 validator를 우회하지 않는다. 원래 계정/암호/프로젝트/grant와 Personal receipt/history는 보존한다. 이 source 통합은 새 migration이나 운영 IAM 일괄 변경을 요구하지 않는다. 실제 신규 SSO의 native provisioning/metadata writes는 승인된 사용자 로그인에서만 수행하며 synthetic callback proof와 구분한다. 기존 어댑터가 지원하지 않는 다른 provider/Default 버튼을 같은 trust로 자동 확대하지 않는다.
 
+## 관리자 승인 OIDC 가입 (SQL 122, source only·미배포)
+
+Native mapping provider(`[auth.providers.<key>.native_mapping]`)에서 Accounts 계정이 없는 사람은 더 이상 Keystone 교환으로 계정이 생기지 않는다. 확인된 identity는 가입 신청 폼을 받고, 시스템 관리자가 승인해야 로그인할 수 있다. 기존 사용자의 로그인과 native mapping이 없는 provider의 동작은 바뀌지 않는다.
+
+**운영자가 추가할 설정** (GitLab provider 예: `dmslab_gitlab_domain`):
+
+```toml
+[auth.providers.dmslab_gitlab_domain]
+scopes = ["openid", "email", "profile", "read_user"]
+account_status = "gitlab"
+```
+
+`account_status = "gitlab"`은 code 교환 직후 `<issuer_url>/api/v4/user`로 계정 상태를 확인한다. ID token `sub`와 같은 id, `state = "active"`, non-null `confirmed_at`, 같은 이메일이 아니면(오류·필드 누락 포함) 로그인과 가입 모두 `provider_account_not_active`로 거부하고 Keystone에 묻지 않는다. `read_user` scope가 없으면 설정 로드가 실패한다. GitLab application에도 `read_user` scope를 허용해야 한다. 이 키는 provider revision에 포함되므로 적용 시점에 진행 중이던 로그인 state는 `provider_changed`로 한 번 무효화된다.
+
+**배포 순서** (하나라도 건너뛰면 배포하지 않는다):
+
+1. `backend/migrations/122_oidc_signup_approval.sql`을 먼저 적용한다. 모든 컬럼이 nullable이고 새 테이블만 추가하므로 이전 backend가 실행 중이어도 안전하다. **이 migration 없이 새 backend를 시작하면 native OIDC 로그인이 `native_mapping_unsafe`(503)로 닫힌다**(매 callback이 `native_mapping_rules`를 읽는다).
+2. SMTP가 준비됐는지 확인한다. 가입 코드와 승인 안내 메일에 필요하다. SMTP가 없으면 기존 사용자 로그인은 되지만 가입 코드는 503 `smtp_not_configured`다.
+3. GitLab application에 `read_user` scope를 추가하고 위 설정을 넣는다.
+4. Afterglow service 계정이 Keystone `identity:update_mapping`을 할 수 있는지 확인한다(admin project 연결이 쓰는 기존 admin 권한이면 충분하다).
+5. 모든 backend replica를 새 이미지로 교체한다. 혼합 구간에는 이전 replica가 새 가입 신청(`account_state`가 있는 요청)을 승인/거절하지 못하게 관리자 검토를 잠시 멈춘다. 이전 replica는 승인된 계정의 규칙이 붙은 mapping을 pin 불일치로 거부하므로, 첫 승인은 교체가 끝난 뒤에 한다.
+6. 시스템 관리자 → 설정 → 가입 정책에서 필요하면 "가입 신청 허용 이메일"을 설정한다.
+
+**Mapping과 Kolla:** 승인 시 Afterglow는 그 계정의 exact local 규칙 하나를 pinned 운영자 문서 **앞**에 추가하고 SQL `native_mapping_rules`에 기록한다. 운영자 문서 부분의 digest pin은 그대로 엄격하다. Kolla가 Keystone reconfigure에서 운영자 문서를 재등록하면 규칙이 사라지지만, 다음 native 로그인·가입·승인 요청이 identity graph lease 아래에서 복원한 뒤 진행한다. Afterglow Kolla precheck(`precheck_native_mapping.yml`)는 같은 형태의 선행 규칙만 제외하고 live mapping을 비교한다. 운영자가 mapping 원본을 바꾸면 기존처럼 pin을 다시 유도해 배포해야 하며, 그 사이에는 native 로그인이 닫힌다. 운영자가 같은 이메일의 local 규칙을 원본에 직접 넣으면 Afterglow는 두 번째 규칙을 추가하지 않고 승인을 503으로 멈춘다. `native_mapping_rules` 행을 직접 지우면 해당 규칙이 "기록에 없는 규칙"이 되어 모든 native 로그인이 닫히므로 SQL과 Keystone을 따로 고치지 않는다.
+
+**되돌리기:** 이전 이미지로 되돌리려면 먼저 `native_mapping_rules`가 비어 있어야 한다. 승인된 계정이 있으면 이전 backend는 규칙이 붙은 mapping을 거부한다. 그 경우 운영자 mapping 원본에 해당 계정들의 exact local 규칙을 옮기고 pin을 다시 유도한 뒤 되돌린다. Migration 122 자체는 되돌릴 필요가 없다.
+
 ## Account-entry and signup visibility cutover (1.30.23–1.30.24)
 
 Changed enrollment readers require manifest-owned101 before startup; create_tables/bootstrap does not add a column to an existing enrollment_policy table. Qualify encrypted SQL/Redis restore with original keys/engine and drain old native/local writers before that additive schema step. Add only non-null default-true public_signup_button_visible, preserving absent policy row, admission, approval, quotas and revision. Source0.23/candidate ORM compatibility was verified;0.24 changes only the worker dependency environment and introduces no further schema operation.

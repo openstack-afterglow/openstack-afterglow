@@ -166,6 +166,7 @@ _AUTH_PROVIDER_FIELDS = frozenset(
         "token_endpoint_auth_method",
         "organization",
         "native_mapping",
+        "account_status",
     }
 )
 

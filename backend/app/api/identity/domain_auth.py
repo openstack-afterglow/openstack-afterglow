@@ -92,6 +92,41 @@ class ProviderEntryRequest(BaseModel):
     action: Literal["connect", "create"]
 
 
+class SignupTicketRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    signup_ticket: str = Field(min_length=16, max_length=256)
+
+
+class SignupCodeRequest(SignupTicketRequest):
+    code: str = Field(min_length=1, max_length=16)
+
+
+class SignupSubmitRequest(BaseModel):
+    # Unknown fields are dropped, never honoured: an e-mail or username sent by
+    # the client cannot replace the provider's, which only the ticket carries.
+    model_config = ConfigDict(extra="ignore", hide_input_in_errors=True)
+    signup_ticket: str = Field(min_length=16, max_length=256)
+    password: SecretStr = Field(min_length=1, max_length=4096)
+    password_confirm: SecretStr = Field(min_length=1, max_length=4096)
+
+
+class SignupCodeResponse(BaseModel):
+    sent: bool
+    verified: bool
+    expires_in: int
+    resends_remaining: int
+
+
+class SignupVerifiedResponse(BaseModel):
+    verified: Literal[True]
+
+
+class SignupPendingResponse(BaseModel):
+    status: Literal["pending"]
+    email: str
+    username: str
+
+
 class ProviderLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     link_token: str = Field(min_length=16, max_length=256)
@@ -278,10 +313,57 @@ async def provider_callback(
             exc.detail,
         )
         failure = svc.domain_auth_error_response(exc)
-        if not isinstance(exc, (svc.AccountLinkRequired, svc.AccountEntryRequired)):
+        if isinstance(exc, svc.AccountSignupRequired):
+            # The same browser binding must outlive the mailed code and the form.
+            failure.set_cookie(
+                key=svc.STATE_COOKIE,
+                value=binding,
+                max_age=exc.expires_in,
+                httponly=True,
+                secure=svc.cookie_secure(),
+                samesite="lax",
+                path=svc.STATE_COOKIE_PATH,
+            )
+        elif not isinstance(exc, (svc.AccountLinkRequired, svc.AccountEntryRequired)):
             _clear_state_cookie(failure)
         return failure
     return await _finish_provider_login(request, background_tasks, response, login)
+
+
+@public_router.post("/providers/signup/code", response_model=SignupCodeResponse)
+@limiter.limit("5/minute")
+async def provider_signup_code(request: Request, req: SignupTicketRequest):
+    """Mail a one-time code to the provider's address for this browser-bound ticket."""
+    from app.services import native_signup
+
+    svc.require_same_site_browser(request)
+    return await native_signup.send_code(req.signup_ticket, request.cookies.get(svc.STATE_COOKIE, ""))
+
+
+@public_router.post("/providers/signup/verify", response_model=SignupVerifiedResponse)
+@limiter.limit("10/minute")
+async def provider_signup_verify(request: Request, req: SignupCodeRequest):
+    from app.services import native_signup
+
+    svc.require_same_site_browser(request)
+    return await native_signup.verify_code(req.signup_ticket, request.cookies.get(svc.STATE_COOKIE, ""), req.code)
+
+
+@public_router.post("/providers/signup", response_model=SignupPendingResponse)
+@limiter.limit("5/minute")
+async def provider_signup(request: Request, req: SignupSubmitRequest, response: Response):
+    """Request an account for administrator review; this never signs the person in."""
+    from app.services import native_signup
+
+    svc.require_same_site_browser(request)
+    result = await native_signup.submit(
+        req.signup_ticket,
+        request.cookies.get(svc.STATE_COOKIE, ""),
+        req.password.get_secret_value(),
+        req.password_confirm.get_secret_value(),
+    )
+    _clear_state_cookie(response)
+    return result
 
 
 @public_router.post("/providers/entry", response_model=TokenResponse)

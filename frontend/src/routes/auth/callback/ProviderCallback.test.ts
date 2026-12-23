@@ -469,8 +469,46 @@ describe('fresh provider sign-in after approval', () => {
 	});
 });
 
+describe('administrator-reviewed provider signup', () => {
+	const signup = { signup_ticket: 'private-signup-ticket', domain_id: 'team', email: 'alice@example.com', username: 'alice', provider_name: 'GitLab', expires_in: 900 };
+	const required = (ticket = signup) => new ApiError(409, 'account_signup_required', 'account_signup_required', undefined, undefined, undefined, ticket);
+
+	it('offers the signup form for an unknown verified identity and never publishes a session', async () => {
+		mocks.post.mockRejectedValueOnce(required()); render(Page);
+		await screen.findByRole('button', { name: t('providerSignup.sendCode') });
+		expect(screen.getByRole('heading').textContent).toContain(t('providerSignup.title'));
+		expect(screen.getByText('alice@example.com')).toBeTruthy(); expect(screen.getByText('alice')).toBeTruthy();
+		expect(document.body.textContent).not.toContain('private-signup-ticket');
+		expect(get(auth).token).toBeNull(); expect(mocks.goto).not.toHaveBeenCalled(); expect(mocks.post).toHaveBeenCalledOnce();
+	});
+
+	it('rejects a signup offer outside the pending provider origin domain', async () => {
+		mocks.post.mockRejectedValueOnce(required({ ...signup, domain_id: 'foreign' }));
+		render(Page); await screen.findByText(t('callback.foreignDomain'));
+		expect(screen.queryByRole('button', { name: t('providerSignup.sendCode') })).toBeNull();
+	});
+
+	it.each([
+		['provider_account_not_active', 403, 'callback.providerAccountNotActive'],
+		['signup_email_not_allowed', 403, 'providerSignup.error.notAllowed'],
+		['signup_username_invalid', 409, 'callback.signupUsernameInvalid'],
+	] as const)('explains %s without offering signup', async (code, status, key) => {
+		mocks.post.mockRejectedValueOnce(new ApiError(status, 'private-native-detail', code)); render(Page);
+		expect((await screen.findByRole('alert')).textContent).toContain(t(key));
+		expect(document.body.textContent).not.toContain('private-native-detail');
+		expect(screen.queryByRole('button', { name: t('providerSignup.sendCode') })).toBeNull();
+	});
+
+	it.each([['signup_approval_pending', 'signup.approval.providerPending'], ['signup_approval_rejected', 'signup.approval.providerRejected']] as const)(
+		'tells a returning applicant the decision for %s', async (code, key) => {
+			mocks.post.mockRejectedValueOnce(new ApiError(403, code, code)); render(Page);
+			await screen.findByText(t(key));
+			expect(screen.queryByRole('button', { name: t('providerSignup.sendCode') })).toBeNull(); expect(get(auth).token).toBeNull();
+		});
+});
+
 describe('Accounts provider entry confirmation', () => {
-	const entry = (action: 'connect' | 'create' = 'connect') => ({ entry_token: 'private-entry-ticket', domain_id: 'team', action, email: 'alice@example.com', username: 'canonical-alice' });
+	const entry = (action: 'connect' | 'create' = 'connect') => ({ entry_token: 'private-entry-ticket', domain_id: 'team', action, email: 'alice@example.com', ...(action === 'connect' ? { username: 'canonical-alice' } : {}) });
 	const required = (action: 'connect' | 'create' = 'connect') => new ApiError(409, 'account_entry_required', 'account_entry_required', undefined, entry(action));
 	const submitLabel = (action: 'connect' | 'create') => t(action === 'connect' ? 'entry.connect' : 'entry.create');
 
@@ -481,8 +519,8 @@ describe('Accounts provider entry confirmation', () => {
 		render(Page);
 		const confirm = await screen.findByRole('button', { name: submitLabel(action) });
 		expect(screen.getByText('alice@example.com')).toBeTruthy();
-		expect(screen.getByText('canonical-alice')).toBeTruthy();
-		if (action === 'create') expect(screen.getByText(t('entry.createDescription'))).toBeTruthy();
+		if (action === 'connect') expect(screen.getByText('canonical-alice')).toBeTruthy();
+		else expect(screen.getByText(t('entry.createDescription'))).toBeTruthy();
 		expect(screen.queryByRole('textbox')).toBeNull(); expect(screen.queryByLabelText(/^Password/)).toBeNull();
 		expect(screen.queryByRole('button', { name: submitLabel(action === 'connect' ? 'create' : 'connect') })).toBeNull();
 		expect(mocks.post).toHaveBeenCalledOnce(); expect(get(auth).token).toBeNull();

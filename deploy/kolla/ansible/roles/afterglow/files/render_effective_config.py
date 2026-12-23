@@ -64,6 +64,43 @@ def native_mapping_digest(schema_version: Any, rules: Any) -> str:
     return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _afterglow_account_rule(rule: Any) -> bool:
+    """Shape of the per-account rule the backend adds for an administrator-approved signup."""
+    try:
+        (local,) = rule["local"]
+        user = local["user"]
+        emails = rule["remote"][0]
+        return (
+            set(rule) == {"local", "remote"}
+            and set(local) == {"user"}
+            and set(user) == {"name", "type", "domain"}
+            and user["type"] == "local"
+            and set(user["domain"]) == {"id"}
+            and 1 <= len(rule["remote"]) <= 2
+            and set(emails) == {"type", "any_one_of"}
+            and emails["type"] == "OIDC-email"
+        )
+    except (KeyError, TypeError, ValueError, IndexError):
+        return False
+
+
+def live_mapping_digest(schema_version: Any, rules: Any, pin: str) -> str:
+    """Digest of the operator part of a live mapping.
+
+    The backend keeps approved accounts' exact local rules in front of the pinned
+    operator document (native_oidc.split_mapping). Only such leading rules are
+    set aside; any other difference still yields a digest that is not the pin.
+    """
+    full = native_mapping_digest(schema_version, rules)
+    leading = 0
+    while leading < len(rules) - 1 and _afterglow_account_rule(rules[leading]):
+        leading += 1
+    for cut in range(leading, 0, -1):
+        if native_mapping_digest(schema_version, rules[cut:]) == pin:
+            return pin
+    return full
+
+
 def pin_native_mappings(config: dict[str, Any], mappings: Any) -> dict[str, Any]:
     """Derive each native provider's pin from the Kolla mapping source it must match.
 
@@ -165,6 +202,8 @@ def main() -> None:
             print(json.dumps(config))
         elif sys.argv[1:] == ["--mapping-digest"]:
             print(native_mapping_digest(request.get("schema_version"), request.get("rules")))
+        elif len(sys.argv) == 3 and sys.argv[1] == "--live-mapping-digest":
+            print(live_mapping_digest(request.get("schema_version"), request.get("rules"), sys.argv[2]))
         elif sys.argv[1:] == ["--native-pins"]:
             print(json.dumps(native_mapping_pins(request)))
         else:

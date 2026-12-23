@@ -66,7 +66,9 @@ def _pin(config: dict) -> str:
 def test_derived_pin_is_accepted_by_backend_guard(renderer, tmp_path: Path) -> None:
     pin = _pin(renderer.pin_native_mappings(_config(), _mappings(_source(tmp_path, RULES))))
     live = {"id": "sso_oidc_mapping", "schema_version": "2.0", "rules": RULES}
-    assert native_oidc.mapping_matches(live, SimpleNamespace(mapping_id="sso_oidc_mapping", sha256=pin))
+    assert native_oidc.mapping_matches(
+        live, SimpleNamespace(mapping_id="sso_oidc_mapping", sha256=pin, account_domain_id="acct")
+    )
 
 
 def test_changed_source_rules_move_the_derived_pin_and_reject_the_old_one(renderer, tmp_path: Path) -> None:
@@ -75,7 +77,9 @@ def test_changed_source_rules_move_the_derived_pin_and_reject_the_old_one(render
     new = _pin(renderer.pin_native_mappings(_config(), _mappings(_source(tmp_path, changed))))
     assert new != old
     live = {"id": "sso_oidc_mapping", "schema_version": "2.0", "rules": changed}
-    assert not native_oidc.mapping_matches(live, SimpleNamespace(mapping_id="sso_oidc_mapping", sha256=old))
+    assert not native_oidc.mapping_matches(
+        live, SimpleNamespace(mapping_id="sso_oidc_mapping", sha256=old, account_domain_id="acct")
+    )
 
 
 def test_operator_declared_pin_must_equal_the_derived_value(renderer, tmp_path: Path) -> None:
@@ -117,3 +121,43 @@ def test_live_digest_cli_matches_the_derived_pin(renderer, tmp_path: Path) -> No
         check=True,
     )
     assert completed.stdout.strip() == derived
+
+
+def test_live_digest_sets_aside_only_afterglow_account_rules(renderer) -> None:
+    pin = renderer.native_mapping_digest("2.0", RULES)
+    approved = {
+        "local": [{"user": {"name": "newcomer", "type": "local", "domain": {"id": "acct"}}}],
+        "remote": [
+            {"type": "OIDC-email", "any_one_of": ["Newcomer@Example.test", "Newcomer@example.test"]},
+            {"type": "OIDC-email_verified", "any_one_of": ["1", "true"]},
+        ],
+    }
+    live = renderer.live_mapping_digest
+    assert live("2.0", RULES, pin) == pin
+    assert live("2.0", [approved, *RULES], pin) == pin
+    assert live("2.0", [approved, approved, *RULES], pin) == pin
+    # The same documents are what the backend guard accepts.
+    descriptor = SimpleNamespace(mapping_id="m", sha256=pin, account_domain_id="acct")
+    mapping = SimpleNamespace(id="m", schema_version="2.0", rules=[approved, *RULES])
+    assert native_oidc.split_mapping(mapping, descriptor) == ([approved], RULES)
+    ephemeral = {**approved, "local": [{"user": {"name": "{0}", "type": "ephemeral", "domain": {"id": "acct"}}}]}
+    grouped = {**approved, "local": [*approved["local"], {"group": {"name": "admins", "domain": {"id": "acct"}}}]}
+    for tampered in (
+        [*RULES, approved],
+        [ephemeral, *RULES],
+        [grouped, *RULES],
+        [approved, RULES[1]],
+        [approved, RULES[0], {**RULES[1], "remote": [{"type": "OIDC-groups_direct"}]}],
+    ):
+        assert live("2.0", tampered, pin) != pin
+        assert (
+            native_oidc.split_mapping(SimpleNamespace(id="m", schema_version="2.0", rules=tampered), descriptor) is None
+        )
+    result = subprocess.run(
+        [sys.executable, str(_HELPER), "--live-mapping-digest", pin],
+        input=json.dumps({"schema_version": "2.0", "rules": [approved, *RULES], "id": "m"}),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == pin

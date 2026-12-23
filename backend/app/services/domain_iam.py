@@ -1104,6 +1104,9 @@ async def _public_signup_email(email, *, session=None):
         raise HTTPException(422, "Email address is too long")
     if allowed and email.rsplit("@", 1)[1] not in allowed:
         raise HTTPException(403, "email_domain_not_allowed")
+    # Administrator allow-list: enforced when the link is mailed, opened and redeemed.
+    if not enrollment_policy.signup_email_allowed(policy, email):
+        raise HTTPException(403, "signup_email_not_allowed")
     return email
 
 
@@ -1808,6 +1811,8 @@ async def enroll_external(provider, identity, *, lease, ks, catalog, admission_d
         raise HTTPException(503, "signup_policy_storage_unavailable")
     async with factory() as session:
         # No native or enrollment effects precede the administrator decision.
+        if provider.kind == "oidc":
+            await enrollment_policy.require_signup_email_allowed(identity.email, session=session)
         await enrollment_policy.require_signup_approval(
             session,
             source=provider.kind,

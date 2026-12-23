@@ -26,7 +26,7 @@ from app.models.account_spaces import AccountIdentityTransfer, PersonalProjectIn
 from app.models.domain_auth import DomainIdentityProvider, DomainLoginPolicy
 from app.models.domain_iam import DomainEnrollment
 from app.models.domain_quotas import DomainQuotaPolicy
-from app.models.enrollment_policy import EnrollmentPolicy, SignupRequest
+from app.models.enrollment_policy import EnrollmentPolicy, NativeMappingRule, SignupRequest
 from app.models.organization_provisioning import OrganizationBinding
 from app.services import domain_auth as svc
 from app.services.mcp_control_plane import ssrf
@@ -354,6 +354,7 @@ async def db(monkeypatch, tmp_path):
         await connection.run_sync(DomainQuotaPolicy.__table__.create)
         await connection.run_sync(EnrollmentPolicy.__table__.create)
         await connection.run_sync(SignupRequest.__table__.create)
+        await connection.run_sync(NativeMappingRule.__table__.create)
         await connection.run_sync(SharedDomainIntent.__table__.create)
         await connection.run_sync(PersonalProjectIntent.__table__.create)
         await connection.run_sync(OrganizationBinding.__table__.create)
@@ -436,6 +437,8 @@ class FakeIdp:
         self.userinfo_subject = "subject-1"
         self.authorization_query = ""
         self.token_query = ""
+        self.gitlab_user = None
+        self.gitlab_status = 200
 
     def remember(self, authorize_url: str):
         query = parse_qs(urlsplit(authorize_url).query)
@@ -483,6 +486,11 @@ class FakeIdp:
             return httpx.Response(
                 200, json={"sub": self.userinfo_subject, "email": "Dev@corp.example", "email_verified": True}
             )
+        if bare_url == f"{self.issuer}/api/v4/user":
+            assert request.headers["authorization"] == "Bearer at"
+            if self.gitlab_status != 200:
+                return httpx.Response(self.gitlab_status, json={"message": "unavailable"})
+            return httpx.Response(200, json=self.gitlab_user)
         if bare_url in (f"{self.issuer}/token", "https://github.com/login/oauth/access_token"):
             if self.token_redirect:
                 return httpx.Response(302, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
