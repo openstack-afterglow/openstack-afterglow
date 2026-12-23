@@ -526,7 +526,7 @@ async def _require_no_collision(identity, mode, ks, session) -> None:
     from app.services import backup_system_account, domain_iam, native_oidc
 
     # Raises for a same-email, same-username, unlinked or disabled account; never merges.
-    if await asyncio.to_thread(native_oidc.account_exists, identity, ks=ks, descriptor=mode):
+    if await asyncio.to_thread(native_oidc.resolve_account, identity, ks=ks, descriptor=mode):
         raise svc.DomainAuthConflict("An account already exists; sign in", code="account_changed")
     await backup_system_account.assert_login_allowed(username=identity.username, domain_id=mode.account_domain_id)
     if identity.username == svc.get_settings().os_username:

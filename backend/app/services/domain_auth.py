@@ -2216,10 +2216,12 @@ async def complete_authorization(code: str, state: str, browser_binding: str) ->
             await native_signup.require_no_open_request(row, identity, ks=ks, lease=lease)
             # Keystone must never create an account: an unknown identity gets no exchange,
             # only a signup ticket for the administrator-reviewed form.
-            if not await asyncio.to_thread(native_oidc.account_exists, identity, ks=ks, descriptor=mode):
+            # The account is fixed before the exchange and must be the one Keystone returns.
+            account_id = await asyncio.to_thread(native_oidc.resolve_account, identity, ks=ks, descriptor=mode)
+            if account_id is None:
                 raise await native_signup.offer(row, identity, browser_binding, mode)
             login = await native_oidc.federate(
-                row, identity, domain, ks=ks, lease=lease, catalog=catalog, descriptor=mode
+                row, identity, domain, ks=ks, lease=lease, catalog=catalog, descriptor=mode, user_id=account_id
             )
             try:
                 native_oidc.require_recorded_owner(rules, identity.email, login.user_id)

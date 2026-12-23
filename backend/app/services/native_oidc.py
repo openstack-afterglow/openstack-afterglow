@@ -756,48 +756,130 @@ def _require_username(identity, descriptor):
     )
 
 
-def account_exists(identity, *, ks, descriptor):
-    """Return whether the exchange resolves an existing account; False means it would create one.
+_YES, _NO, _MAYBE = "yes", "no", "maybe"
 
-    Keystone selects a local account by the mapping's exact email rule, otherwise
-    a shadow user by username. Any other overlap would create a duplicate account
-    or join another user's Personal project, so it is refused, never offered as signup.
+
+def _predicate(remote, identity):
+    """Evaluate one remote requirement the way Keystone does; anything not provable is _MAYBE."""
+    if not isinstance(remote, dict) or not isinstance(remote.get("type"), str):
+        return _MAYBE
+    kind, keys = remote["type"], set(remote) - {"type"}
+    known = {
+        _EMAIL_ATTRIBUTE: identity.claim_email or identity.email,
+        "OIDC-preferred_username": identity.username,
+    }
+    if kind == _VERIFIED_ATTRIBUTE:
+        # Afterglow itself required the verified claim; the transport renders it as true/1.
+        if not keys:
+            return _YES
+        values = remote.get("any_one_of")
+        if keys != {"any_one_of"} or not isinstance(values, list):
+            return _MAYBE
+        return _YES if any(isinstance(v, str) and v.casefold() in ("true", "1") for v in values) else _NO
+    if kind not in known:
+        return _MAYBE
+    if not keys:
+        return _YES
+    values = remote.get("any_one_of", remote.get("not_any_of"))
+    if keys not in ({"any_one_of"}, {"not_any_of"}) or not isinstance(values, list):
+        return _MAYBE
+    if not all(isinstance(v, str) for v in values):
+        return _MAYBE
+    exact = known[kind] in values
+    if not exact and kind == _EMAIL_ATTRIBUTE and identity.email.casefold() in {v.casefold() for v in values}:
+        # Keystone compares the provider's spelling; a case-only difference is not provable here.
+        return _MAYBE
+    return (_YES if exact else _NO) if "any_one_of" in keys else (_NO if exact else _YES)
+
+
+def _rule_target(rule, identity, descriptor, users):
+    """The users one user-selecting rule resolves to; None when the rule's result cannot be proven."""
+    remote = rule.get("remote") if isinstance(rule.get("remote"), list) else []
+    selecting = [v for v in rule.get("local", []) if isinstance(v, dict) and "user" in v]
+    user = selecting[0]["user"]
+    name = user.get("name") if isinstance(user, dict) else None
+    if not isinstance(name, str) or "id" in user or user.get("domain") != {"id": descriptor.account_domain_id}:
+        return None
+    if user.get("type") == "local":
+        if "{" in name or "}" in name:
+            return None
+        return [row for row in users if _field(row, "name") == name]
+    position = name[1:-1]
+    if (
+        user.get("type", "ephemeral") != "ephemeral"
+        or not position.isdigit()
+        or name != "{" + position + "}"
+        or int(position) >= len(remote)
+        or any(not isinstance(v, dict) or set(v) != {"type"} for v in remote[: int(position) + 1])
+        or remote[int(position)] != {"type": "OIDC-preferred_username"}
+    ):
+        return None
+    return [
+        row
+        for row in users
+        for idp in _field(row, "federated", []) or []
+        if isinstance(idp, dict)
+        and idp.get("idp_id") == descriptor.idp_id
+        and any(
+            protocol.get("protocol_id") == descriptor.protocol_id
+            and protocol.get("unique_id") == quote(identity.username)
+            for protocol in idp.get("protocols", [])
+        )
+    ]
+
+
+def _walk_rules(rules, identity, descriptor, users):
+    """Every result Keystone's first-user-wins rule walk may produce: (target lists, proven).
+
+    Each result is (ephemeral, users); an ephemeral rule without a user would create one.
+    """
+    from app.services.domain_auth import DomainAuthUnavailable
+
+    outcomes = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise DomainAuthUnavailable("Native mapping rule is not provable", code="native_mapping_unsafe")
+        if not any(isinstance(v, dict) and "user" in v for v in rule.get("local") or []):
+            continue  # group-only rules never select the account
+        remote = rule.get("remote") if isinstance(rule.get("remote"), list) else [None]
+        verdicts = [_predicate(v, identity) for v in remote]
+        if _NO in verdicts:
+            continue
+        targets = _rule_target(rule, identity, descriptor, users)
+        if targets is None:
+            raise DomainAuthUnavailable("Native mapping rule is not provable", code="native_mapping_unsafe")
+        ephemeral = next(v["user"] for v in rule["local"] if isinstance(v, dict) and "user" in v).get("type") != "local"
+        outcomes.append((ephemeral, targets))
+        if _MAYBE not in verdicts:
+            return outcomes, True
+    return outcomes, False
+
+
+def resolve_account(identity, *, ks, descriptor):
+    """Return the one existing account ID the exchange will select; None when no rule selects an account.
+
+    The walk mirrors Keystone: rules in order, every remote requirement of a rule,
+    the first user-selecting match wins. When a requirement is not provable every
+    possible result must be the same existing account, otherwise the login is
+    refused before any exchange. A result that would create a shadow user is never
+    exchanged: alone it is offered signup, next to another result it is refused.
     """
     from app.services import account_identity
     from app.services.domain_auth import DomainAuthConflict, DomainAuthDenied
 
     _require_username(identity, descriptor)
     users = account_identity._account_users(ks, descriptor.account_domain_id)
-    local_names = {
-        local["user"].get("name")
-        for rule in _field(ks.federation.mappings.get(descriptor.mapping_id), "rules", [])
-        if any(
-            remote.get("type") == "OIDC-email" and identity.email in (remote.get("any_one_of") or [])
-            for remote in rule.get("remote", [])
-        )
-        for local in rule.get("local", [])
-        if isinstance(local.get("user"), dict) and local["user"].get("type") == "local"
-    }
-    if local_names:
-        targets = [user for user in users if _field(user, "name") in local_names]
-    else:
-        targets = [
-            user
-            for user in users
-            for idp in _field(user, "federated", []) or []
-            if idp.get("idp_id") == descriptor.idp_id
-            and any(
-                protocol.get("protocol_id") == descriptor.protocol_id
-                and protocol.get("unique_id") == quote(identity.username)
-                for protocol in idp.get("protocols", [])
-            )
-        ]
-    if targets or local_names:
-        if len(targets) == 1 and _field(targets[0], "enabled") is not True:
+    rules = _field(ks.federation.mappings.get(descriptor.mapping_id), "rules", [])
+    outcomes, _ = _walk_rules(rules, identity, descriptor, users)
+    ids = {tuple(sorted(str(_field(row, "id")) for row in targets)) for _, targets in outcomes}
+    # No exchange follows "no account yet": every possible result would only create a shadow user.
+    if any(targets or not ephemeral for ephemeral, targets in outcomes):
+        targets = outcomes[0][1]
+        if len(ids) == 1 and len(targets) == 1 and _field(targets[0], "enabled") is not True:
             raise DomainAuthDenied("Account is disabled", code="account_disabled")
-        if len(targets) != 1 or not _email_user(targets[0], identity, descriptor):
+        if len(ids) != 1 or len(targets) != 1 or not _email_user(targets[0], identity, descriptor):
             raise DomainAuthConflict("External identity belongs to another account", code="native_binding_conflict")
-        return True
+        return _field(targets[0], "id")
     email = identity.email.casefold()
     if any((_field(user, "email") or "").casefold() == email for user in users):
         raise DomainAuthConflict("Email belongs to an unlinked account", code="account_email_conflict")
@@ -808,10 +890,10 @@ def account_exists(identity, *, ks, descriptor):
         for row in ks.projects.list(domain=descriptor.personal_domain_id)
     ):
         raise DomainAuthConflict("Username belongs to another account", code="native_binding_conflict")
-    return False
+    return None
 
 
-async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
+async def federate(row, identity, domain, *, ks, lease, catalog, descriptor, user_id):
     from app.api.deps import _load_backup_system_identity
     from app.services import account_spaces, backup_system_account, organization_provisioning
     from app.services import domain_auth as svc
@@ -834,6 +916,8 @@ async def federate(row, identity, domain, *, ks, lease, catalog, descriptor):
             reason = await asyncio.to_thread(_local_identity_reason, native, identity, descriptor, ks)
         else:
             reason = _federation_identity_reason(native, descriptor)
+        if reason is None and (not isinstance(user_id, str) or not user_id or native.get("id") != user_id):
+            reason = "resolved_account_mismatch"
         if reason is not None:
             # Server-side diagnosis only: the public detail stays one generic message.
             logger.warning("native federation identity rejected: reason=%s", reason)

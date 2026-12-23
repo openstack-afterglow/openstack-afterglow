@@ -802,6 +802,7 @@ async def test_federate_links_a_local_rule_account_without_template_lookup(local
         lease=lease,
         catalog=None,
         descriptor=local_federate.descriptor,
+        user_id="local-user-id",
     )
     assert login.user_id == "local-user-id" and login.unscoped_token == "tok"
     assert lease.assert_owned.await_count >= 1
@@ -834,13 +835,14 @@ async def test_federate_rejects_a_local_result_the_pinned_rule_does_not_authoriz
             lease=lease,
             catalog=None,
             descriptor=local_federate.descriptor,
+            user_id="local-user-id",
         )
     assert denied.value.status_code == 503 and denied.value.code == "native_mapping_unsafe"
     svc._revoke_quietly.assert_awaited_once_with("tok")
 
 
 @pytest.mark.parametrize("state", ["linked", "missing", "email-changed"])
-def test_account_exists_follows_the_pinned_local_email_rule(monkeypatch, state):
+def test_resolve_account_follows_the_pinned_local_email_rule(monkeypatch, state):
     descriptor = native_oidc.NativeMapping(
         "p", ISSUER, "c", "idp-a", "openid", "m", "x", "dom-accounts", "dom-personal", "{0}-project"
     )
@@ -857,8 +859,111 @@ def test_account_exists_follows_the_pinned_local_email_rule(monkeypatch, state):
     )
     identity = svc.VerifiedIdentity("linked@example.test", "b", ISSUER, "7", username="gitlab-name")
     if state == "linked":
-        assert native_oidc.account_exists(identity, ks=ks, descriptor=descriptor) is True
+        assert native_oidc.resolve_account(identity, ks=ks, descriptor=descriptor) == "u"
     else:
         with pytest.raises(svc.DomainAuthConflict) as denied:
-            native_oidc.account_exists(identity, ks=ks, descriptor=descriptor)
+            native_oidc.resolve_account(identity, ks=ks, descriptor=descriptor)
         assert denied.value.code == "native_binding_conflict"
+
+
+async def test_federate_refuses_an_account_other_than_the_one_resolved_before_the_exchange(local_federate, monkeypatch):
+    svc = local_federate.svc
+    native = {"id": "local-user-id", "name": "linked-user", "domain": {"id": "dom-accounts"}}
+    monkeypatch.setattr(svc, "keystone_federate", AsyncMock(return_value=("tok", native)))
+    with pytest.raises(svc.DomainAuthUnavailable) as denied:
+        await native_oidc.federate(
+            SimpleNamespace(id="cfg:native", revision=1, kind="oidc"),
+            _local_identity(),
+            {"id": "dom-login", "name": "dmslab"},
+            ks=local_federate.ks,
+            lease=SimpleNamespace(assert_owned=AsyncMock()),
+            catalog=None,
+            descriptor=local_federate.descriptor,
+            user_id="another-user-id",
+        )
+    assert denied.value.code == "native_mapping_unsafe"
+    svc._revoke_quietly.assert_awaited_once_with("tok")
+
+
+def _production_like(extra=None):
+    """Exact local rules, one ephemeral rule fenced to known emails, one group-only rule."""
+    local = {
+        "local": [{"user": {"type": "local", "name": "canonical", "domain": {"id": "dom-accounts"}}}],
+        "remote": [{"type": "OIDC-email", "any_one_of": ["Linked@Example.test"]}, *(extra or [])],
+    }
+    ephemeral = {
+        "local": [{"user": {"type": "ephemeral", "name": "{0}", "domain": {"id": "dom-accounts"}}}],
+        "remote": [
+            {"type": "OIDC-preferred_username"},
+            {"type": "OIDC-email", "any_one_of": ["old@example.test", "linked@example.test"]},
+            {"type": "OIDC-groups_direct"},
+        ],
+    }
+    groups = {
+        "local": [{"groups": "{0}", "domain": {"id": "dom-accounts"}}],
+        "remote": [{"type": "OIDC-groups_direct"}, {"type": "OIDC-email", "any_one_of": ["old@example.test"]}],
+    }
+    return [local, ephemeral, groups]
+
+
+def _resolve(monkeypatch, rules, users, *, email, claim, username="gitlab-name"):
+    descriptor = native_oidc.NativeMapping(
+        "p", ISSUER, "c", "idp-a", "openid", "m", "x", "dom-accounts", "dom-personal", "{0}-project"
+    )
+    monkeypatch.setattr(account_identity, "_account_users", lambda *_: users)
+    ks = SimpleNamespace(
+        federation=SimpleNamespace(mappings=SimpleNamespace(get=lambda _: SimpleNamespace(rules=rules))),
+        projects=SimpleNamespace(list=lambda **_: []),
+    )
+    identity = svc.VerifiedIdentity(email, "b", ISSUER, "7", username=username, claim_email=claim)
+    return native_oidc.resolve_account(identity, ks=ks, descriptor=descriptor)
+
+
+def _shadow(uid, name, email):
+    federated = [{"idp_id": "idp-a", "protocols": [{"protocol_id": "openid", "unique_id": name}]}]
+    return SimpleNamespace(id=uid, name=name, domain_id="dom-accounts", enabled=True, email=email, federated=federated)
+
+
+def test_resolve_account_refuses_when_another_predicate_would_send_keystone_to_the_ephemeral_rule(monkeypatch):
+    canonical = SimpleNamespace(
+        id="u", name="canonical", domain_id="dom-accounts", enabled=True, email="linked@example.test"
+    )
+    # Exact spelling: the local rule is the proven first match.
+    rules = _production_like()
+    assert _resolve(monkeypatch, rules, [canonical], email="linked@example.test", claim="Linked@Example.test") == "u"
+    # The matched rule carries a second predicate that fails: Keystone would skip it and
+    # provision through the ephemeral rule, so nothing is exchanged.
+    fenced = _production_like([{"type": "OIDC-preferred_username", "any_one_of": ["someone-else"]}])
+    with pytest.raises(svc.DomainAuthConflict) as denied:
+        _resolve(monkeypatch, fenced, [canonical], email="linked@example.test", claim="Linked@Example.test")
+    assert denied.value.code == "account_email_conflict"
+    # Case-only difference: local and ephemeral rules are both possible and name different results.
+    with pytest.raises(svc.DomainAuthConflict) as denied:
+        _resolve(monkeypatch, rules, [canonical], email="linked@example.test", claim="linked@example.test")
+    assert denied.value.code == "native_binding_conflict"
+
+
+def test_resolve_account_keeps_existing_users_and_offers_signup_only_to_unknown_identities(monkeypatch):
+    old = _shadow("s", "gitlab-name", "old@example.test")
+    rules = _production_like()
+    # A fenced shadow user: the only possible result is that existing account.
+    assert _resolve(monkeypatch, rules, [old], email="old@example.test", claim="old@example.test") == "s"
+    # A case-only difference on an exact rule with no other possible rule keeps working.
+    canonical = SimpleNamespace(
+        id="u", name="canonical", domain_id="dom-accounts", enabled=True, email="x@example.test"
+    )
+    only = [
+        {
+            "local": [{"user": {"type": "local", "name": "canonical", "domain": {"id": "dom-accounts"}}}],
+            "remote": [{"type": "OIDC-email", "any_one_of": ["X@example.test"]}],
+        },
+        *rules[1:],
+    ]
+    assert _resolve(monkeypatch, only, [canonical], email="x@example.test", claim="x@example.test") == "u"
+    # No rule selects an account for an unknown email: no account, no exchange.
+    assert _resolve(monkeypatch, rules, [old], email="new@example.test", claim="new@example.test", username="n") is None
+    # A user-selecting rule whose result cannot be proven is refused.
+    odd = [{"local": [{"user": {"name": "{0}", "id": "{1}"}}], "remote": [{"type": "OIDC-preferred_username"}]}]
+    with pytest.raises(svc.DomainAuthUnavailable) as denied:
+        _resolve(monkeypatch, odd, [], email="new@example.test", claim="new@example.test")
+    assert denied.value.code == "native_mapping_unsafe"
