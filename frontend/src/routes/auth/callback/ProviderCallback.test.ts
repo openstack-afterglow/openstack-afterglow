@@ -260,6 +260,51 @@ describe('provider home-first handoff', () => {
 		expect(get(auth).availableDomains?.map(row => row.id)).toEqual(['personal', 'team']);
 	});
 
+	const staleSession = { token: 'stale-session', userId: 'alice', identityDomainId: 'home', domainId: 'home' };
+	const callbackCalls = () => mocks.post.mock.calls.filter(([path]) => String(path).endsWith('/providers/callback'));
+
+	it('completes login when a stale session adopted from another tab is rejected during the exchange', async () => {
+		const pending = Promise.withResolvers<typeof response>();
+		mocks.post.mockImplementation((path: string) => path.endsWith('/providers/callback') ? pending.promise : Promise.resolve({}));
+		render(Page);
+		await waitFor(() => expect(callbackCalls()).toHaveLength(1));
+		auth.update(state => ({ ...state, ...staleSession }));
+		clearAuth({ broadcast: false });
+		pending.resolve(response);
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/dashboard', { replaceState: true }));
+		expect(get(auth).token).toBe(response.token);
+		expect(mocks.post.mock.calls.some(([path]) => String(path).endsWith('/logout'))).toBe(false);
+	});
+
+	it('starts the exchange after this tab\'s own restored session is rejected', async () => {
+		auth.update(state => ({ ...state, ...staleSession }));
+		expect(get(authReady)).toBe(false);
+		render(Page);
+		await tick();
+		expect(callbackCalls()).toHaveLength(0);
+		clearAuth({ broadcast: false });
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/dashboard', { replaceState: true }));
+		expect(callbackCalls()).toHaveLength(1);
+		expect(get(auth).token).toBe(response.token);
+	});
+
+	it.each(['waiting', 'exchanging'] as const)('still abandons on an explicit logout while %s', async phase => {
+		const pending = Promise.withResolvers<typeof response>();
+		mocks.post.mockImplementation((path: string) => path.endsWith('/providers/callback') ? pending.promise : Promise.resolve({}));
+		if (phase === 'waiting') auth.update(state => ({ ...state, ...staleSession }));
+		render(Page);
+		if (phase === 'exchanging') {
+			await waitFor(() => expect(callbackCalls()).toHaveLength(1));
+			auth.update(state => ({ ...state, ...staleSession }));
+		}
+		clearAuth();
+		pending.resolve(response);
+		await tick(); await tick();
+		expect(callbackCalls()).toHaveLength(phase === 'waiting' ? 0 : 1);
+		expect(get(auth).token).toBeNull();
+		expect(mocks.goto).not.toHaveBeenCalled();
+	});
+
 	it.each(['aba', 'unmount'] as const)('revokes rather than publishing a late provider response after %s', async (kind) => {
 		const pending = Promise.withResolvers<typeof response>();
 		mocks.post.mockImplementation((path: string) => path.endsWith('/providers/callback') ? pending.promise : Promise.resolve({}));

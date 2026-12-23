@@ -477,11 +477,19 @@ export function setAvailableProjects(projects: Project[]) {
 	}));
 }
 
+let rejectedSessions = 0;
+
+/** Counts sessions the server rejected, which unlike an explicit logout express no user intent. */
+export function getRejectedSessionCount(): number {
+	return rejectedSessions;
+}
+
 /** Explicit logout/revocation broadcasts; automatic credential rejection clears only this tab. */
 export function clearAuth({ broadcast = true }: { broadcast?: boolean } = {}) {
 	pendingVerifiedLogin = null;
 	pendingReadyContinuation = null;
 	pendingVerifiedRefresh = null;
+	if (!broadcast && get(auth).token) rejectedSessions += 1;
 	invalidateVerification();
 	if (broadcast && persistenceMode === 'real' && typeof window !== 'undefined' && get(auth).token) {
 		try {

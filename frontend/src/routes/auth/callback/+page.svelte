@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { auth, authReady, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
+	import { auth, authReady, getRejectedSessionCount, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 	import { derived, get } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
 	import type { ProviderEntryTicket, ProviderSignupTicket } from '$lib/api/errors';
@@ -174,9 +174,11 @@
 		let settleReadiness: (() => void) | null = null;
 		// While the one-use code is being exchanged, the response already replaces this browser's
 		// refresh cookie. A session restored or adopted from another tab meanwhile is superseded by
-		// it, so only logout (explicit, or a token cleared elsewhere) or a scope switch abandons it.
+		// it, so only an explicit logout or a scope switch abandons it. A stale session the server
+		// rejects (restored here or adopted from a peer tab) is not a logout: this login replaces it.
 		let exchanging = false;
 		let exchangeToken = get(auth).token;
+		let rejections = getRejectedSessionCount();
 		const unsubscribe = derived([auth, authReady, logoutInProgress, projectSwitching], ownerKey).subscribe(key => {
 			if (key === owner) return;
 			// Root verification may finish a restored session before this one-use exchange starts.
@@ -185,6 +187,11 @@
 				owner = key; awaitingReadiness = false; settleReadiness?.(); return;
 			}
 			const token = get(auth).token;
+			const rejected = !token && getRejectedSessionCount() !== rejections;
+			rejections = getRejectedSessionCount();
+			if (rejected && (awaitingReadiness || exchanging) && !get(logoutInProgress) && !get(projectSwitching)) {
+				owner = key; exchangeToken = null; awaitingReadiness = false; settleReadiness?.(); return;
+			}
 			if (exchanging && !get(logoutInProgress) && !get(projectSwitching) && (token || !exchangeToken)) {
 				owner = key; exchangeToken = token; return;
 			}
