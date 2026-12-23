@@ -453,7 +453,8 @@ async def test_attempt_budget_is_shared_by_every_ticket_of_one_mailbox_and_ident
     assert limited.value.code == "signup_code_attempts_exceeded"
     budgets = [key async for key in redis.scan_iter(native_signup._PREFIX + "attempts:*")]
     assert len(budgets) == 2
-    assert all(0 < await redis.ttl(key) <= native_signup.SHARED_CODE_WINDOW_SECONDS for key in budgets)
+    for key in budgets:
+        assert 0 < await redis.ttl(key) <= native_signup.SHARED_CODE_WINDOW_SECONDS
 
 
 async def test_a_code_is_consumed_by_exactly_one_of_two_concurrent_presentations(signup):
