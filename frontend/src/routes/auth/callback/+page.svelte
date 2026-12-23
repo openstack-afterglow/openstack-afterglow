@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { auth, authReady, getRejectedSessionCount, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
+	import { auth, authReady, clearAuth, getRejectedSessionCount, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 	import { derived, get } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
 	import type { ProviderEntryTicket, ProviderSignupTicket } from '$lib/api/errors';
@@ -13,6 +13,9 @@
 	import TextInput from '$lib/components/ui/TextInput.svelte';
 	import AuthStudioShell from '$lib/components/auth/AuthStudioShell.svelte';
 	import ProviderSignupForm from '$lib/components/auth/ProviderSignupForm.svelte';
+	import SecondFactorCode from '$lib/components/auth/SecondFactorCode.svelte';
+	import SecondFactorSetup from '$lib/components/auth/SecondFactorSetup.svelte';
+	import { providerSecondFactor, secondFactorRequest, secondFactorMessage, type SecondFactorSetup as Setup, type SecondFactorRecovery } from '$lib/api/secondFactor';
 	import { enterConsole } from '$lib/stores/consoleEntry';
 	import type { LoginResponse, ProviderLinkResponse } from '$lib/types/auth';
 	import { loginAuthState, sessionScopeKey, type LoginAuthMapping } from '$lib/utils/authSession';
@@ -23,6 +26,9 @@
 	const t = translate;
 
 	let error = $state('');
+	let factorTicket = $state<string>();
+	let enrolmentTicket = $state<string>();
+	let enrolmentComplete = $state(false);
 	let approval = $state<SignupApprovalState | null>(null);
 	let loading = $state(true);
 	let linking = $state(false);
@@ -46,6 +52,7 @@
 	const callbackTitle = $derived(
 		abandoned || $logoutInProgress || $projectSwitching ? t('common.backToLogin')
 			: loading ? t('callback.processing')
+			: factorTicket || enrolmentTicket || enrolmentComplete ? t('secondFactor.title')
 			: approval ? t('login.sso.title')
 			: signupTicket ? t('providerSignup.title')
 			: linked ? t('link.completeTitle')
@@ -74,6 +81,7 @@
 	function callbackErrorMessage(e: unknown, observation: AuthExperience): string {
 		const t = observedAuthText(observation, 'domain-auth', translate);
 		if (!(e instanceof ApiError)) return t('callback.unavailable');
+		if (e.code?.startsWith('second_factor_')) return secondFactorMessage(e);
 		const key = e.code ? CODE_MESSAGES[e.code] : undefined;
 		if (key) return t(key);
 		if (e.status === 401) return ticket ? t('login.password.invalid') : t('callback.invalidState');
@@ -106,6 +114,36 @@
 		beginAuthExperience('auth.callback', 'load', () => active).state('loading');
 		await enterConsole(() => goto(freshLoginDestination(mapped.target), { replaceState: true }), 'sso');
 	}
+	function acceptFactorChallenge(cause: unknown): boolean {
+		if (!(cause instanceof ApiError)) return false;
+		if (cause.status === 401 && cause.code === 'second_factor_required' && cause.secondFactorTicket) factorTicket = cause.secondFactorTicket;
+		else if (cause.status === 403 && cause.code === 'second_factor_enrolment_required' && cause.enrolmentTicket) enrolmentTicket = cause.enrolmentTicket;
+		else return false;
+		return true;
+	}
+	async function verifyFactor(code: string) {
+		if (!factorTicket || linking || !active || abandoned) return;
+		const observation = beginAuthExperience('auth.callback', 'approve', () => active && !abandoned);
+		linking = true; error = '';
+		try {
+			const data = await api.post<LoginResponse>(providerSecondFactor, { ticket: factorTicket, code }, undefined, undefined, secondFactorRequest);
+			await publish(data, observation);
+			if (active) factorTicket = undefined;
+		} catch (cause) {
+			if (!active || abandoned) return;
+			// A redemption consumes its ticket, even when the code is wrong.
+			factorTicket = cause instanceof ApiError && cause.code === 'second_factor_invalid' ? cause.secondFactorTicket : undefined;
+			error = secondFactorMessage(cause);
+		} finally { if (active) linking = false; }
+	}
+	async function restartLogin() {
+		abandoned = true; factorTicket = undefined; enrolmentTicket = undefined; enrolmentComplete = false;
+		await goto(loginPath, { replaceState: true });
+	}
+	async function finishEnrolment() {
+		clearAuth({ broadcast: false });
+		await restartLogin();
+	}
 	async function confirmEntry(event: Event) {
 		event.preventDefault();
 		if (!entryTicket || linking || !active || abandoned) return;
@@ -120,7 +158,9 @@
 		} catch (e) {
 			if (active && !abandoned) {
 				if (terminalApproval(e, observation)) { rendered = true; return; }
-				error = callbackErrorMessage(e, observation); observation.state('error'); rendered = true;
+				if (acceptFactorChallenge(e)) observation.state('ready');
+				else { error = callbackErrorMessage(e, observation); observation.state('error'); }
+				rendered = true;
 			}
 			else observation.discard(active ? 'stale' : 'unmounted');
 		} finally { entryTicket = null; if (active) { linking = false; if (rendered && !abandoned) void observation.applied(); } }
@@ -189,18 +229,18 @@
 			const token = get(auth).token;
 			const rejected = !token && getRejectedSessionCount() !== rejections;
 			rejections = getRejectedSessionCount();
-			if (rejected && (awaitingReadiness || exchanging) && !get(logoutInProgress) && !get(projectSwitching)) {
+			if (rejected && (awaitingReadiness || exchanging || factorTicket || enrolmentTicket || enrolmentComplete) && !get(logoutInProgress) && !get(projectSwitching)) {
 				owner = key; exchangeToken = null; awaitingReadiness = false; settleReadiness?.(); return;
 			}
-			if (exchanging && !get(logoutInProgress) && !get(projectSwitching) && (token || !exchangeToken)) {
+			if ((exchanging || factorTicket || enrolmentTicket || enrolmentComplete) && !get(logoutInProgress) && !get(projectSwitching) && (token || !exchangeToken)) {
 				owner = key; exchangeToken = token; return;
 			}
-			abandoned = true; ticket = null; entryTicket = null; signupTicket = null; linked = null; approval = null; password = ''; username = ''; error = ''; loading = false; linking = false;
+			abandoned = true; factorTicket = undefined; enrolmentTicket = undefined; enrolmentComplete = false; ticket = null; entryTicket = null; signupTicket = null; linked = null; approval = null; password = ''; username = ''; error = ''; loading = false; linking = false;
 			settleReadiness?.();
 		});
 		const unsubscribeAuthority = derived([authReady, logoutInProgress, projectSwitching], values => JSON.stringify(values)).subscribe(() => { authorityGeneration++; });
 		void complete();
-		return () => { active = false; settleReadiness?.(); ticket = null; entryTicket = null; approval = null; password = ''; username = ''; unsubscribe(); unsubscribeAuthority(); };
+		return () => { active = false; settleReadiness?.(); factorTicket = undefined; enrolmentTicket = undefined; enrolmentComplete = false; ticket = null; entryTicket = null; approval = null; password = ''; username = ''; unsubscribe(); unsubscribeAuthority(); };
 		async function complete() {
 			const observation = beginAuthExperience('auth.callback', 'load', () => active && !abandoned);
 			viewExperience = observation;
@@ -237,7 +277,9 @@
 			} catch (e) {
 				if (!active || abandoned) { observation.discard(active ? 'stale' : 'unmounted'); return; }
 				if (terminalApproval(e, observation)) { void observation.applied(); return; }
-				if (e instanceof ApiError && e.status === 409 && e.code === 'account_entry_required' && e.entryTicket) {
+				if (acceptFactorChallenge(e)) {
+					// Keep the challenge only in the mounted callback.
+				} else if (e instanceof ApiError && e.status === 409 && e.code === 'account_entry_required' && e.entryTicket) {
 					if (originDomain && e.entryTicket.domain_id !== originDomain) error = text('callback.foreignDomain');
 					else entryTicket = e.entryTicket;
 				} else if (e instanceof ApiError && e.status === 409 && e.code === 'account_signup_required' && e.signupTicket) {
@@ -269,7 +311,15 @@
 			<Button href={loginPath} class="w-full">{t('common.backToLogin')}</Button>
 		{:else}
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
-			{#if approval}
+			{#if enrolmentTicket || enrolmentComplete}
+				<SecondFactorSetup forced
+					begin={() => api.post<Setup>(`${providerSecondFactor}/enrolment`, { ticket: enrolmentTicket }, undefined, undefined, secondFactorRequest)}
+					confirm={(code) => api.post<SecondFactorRecovery>(`${providerSecondFactor}/enrolment/confirm`, { ticket: enrolmentTicket, code }, undefined, undefined, secondFactorRequest)}
+					onconfirmed={() => { enrolmentComplete = true; enrolmentTicket = undefined; }}
+					oncancel={restartLogin} onsaved={finishEnrolment} />
+			{:else if factorTicket}
+				<SecondFactorCode onverify={verifyFactor} oncancel={restartLogin} busy={linking} cancelLabel={t('common.backToLogin')} />
+			{:else if approval}
 				<Alert tone={approval === 'pending' ? 'info' : 'warning'} title={t(approval === 'pending' ? 'signup.approval.pendingTitle' : 'signup.approval.rejectedTitle')}>
 					{t(approval === 'pending' ? 'signup.approval.providerPending' : 'signup.approval.providerRejected')}
 				</Alert>

@@ -743,3 +743,33 @@ describe('one-use callback semantic observations', () => {
 		expect(mocks.goto).not.toHaveBeenCalled();
 	});
 });
+
+describe('provider second factor', () => {
+	const challenge = (value: string, wrong = false) => new ApiError(wrong ? 403 : 401, '', wrong ? 'second_factor_invalid' : 'second_factor_required', undefined, undefined, undefined, undefined, { secondFactorTicket: value });
+	async function verify(code: string) {
+		await fireEvent.input(await screen.findByLabelText(/^Authenticator code/), { target: { value: code } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+	}
+	it('replaces a consumed wrong-code ticket and finishes with the replacement', async () => {
+		mocks.post.mockRejectedValueOnce(challenge('demo-first')).mockRejectedValueOnce(challenge('demo-next', true)).mockResolvedValueOnce(response);
+		render(Page);
+		await verify('123456');
+		expect(await screen.findByText('The code is incorrect or has already been used.')).toBeTruthy();
+		expect(mocks.goto).not.toHaveBeenCalled();
+		await verify('654321');
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/dashboard', { replaceState: true }));
+		expect(mocks.post.mock.calls.slice(1).map(call => call.slice(0, 2))).toEqual([
+			['/api/v1/auth/providers/second-factor', { ticket: 'demo-first', code: '123456' }],
+			['/api/v1/auth/providers/second-factor', { ticket: 'demo-next', code: '654321' }],
+		]);
+		expect(JSON.stringify(sessionStorage)).not.toContain('demo-next');
+	});
+	it('offers a fresh login when the ticket expires', async () => {
+		mocks.post.mockRejectedValueOnce(challenge('demo-first')).mockRejectedValueOnce(new ApiError(401, '', 'second_factor_ticket_invalid'));
+		render(Page);
+		await verify('123456');
+		expect(await screen.findByText(/This verification step has expired/)).toBeTruthy();
+		expect(screen.queryByLabelText(/^Authenticator code/)).toBeNull();
+		expect(screen.getByRole('link', { name: t('common.backToLogin') }).getAttribute('href')).toBe('/login?reauthenticate=1');
+	});
+});

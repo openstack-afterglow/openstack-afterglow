@@ -17,6 +17,17 @@ export interface ProviderSignupTicket {
 	expires_in: number;
 }
 
+export function decodeSecondFactorTickets(body: unknown, code?: string): { secondFactorTicket?: string; enrolmentTicket?: string } {
+	if (!body || typeof body !== 'object') return {};
+	const root = body as Record<string, unknown>;
+	const payload = typeof root.code !== 'string' && root.detail && typeof root.detail === 'object'
+		? root.detail as Record<string, unknown> : root;
+	const ticket = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
+	if (code === 'second_factor_required' || code === 'second_factor_invalid') return { secondFactorTicket: ticket(payload.second_factor_ticket) };
+	if (code === 'second_factor_enrolment_required') return { enrolmentTicket: ticket(payload.enrolment_ticket) };
+	return {};
+}
+
 /** Decode only the bounded callback metadata; bearer tickets never become error text. */
 export function decodeProviderCallbackError(body: unknown): {
 	code?: string;
@@ -71,12 +82,16 @@ export function decodeImagePricingNotReady(body: unknown): ImagePricingNotReady 
 
 export class ApiError extends Error {
 	status: number;
+	readonly secondFactorTicket?: string;
+	readonly enrolmentTicket?: string;
 	/** Stable JSON `code`, including known signup-approval codes returned as HTTP 403 `detail`. */
 	code?: string;
 
-	constructor(status: number, message: string, code?: string, public linkTicket?: { link_token: string; domain_id: string }, public entryTicket?: ProviderEntryTicket, public imagePricingNotReady?: ImagePricingNotReady, public signupTicket?: ProviderSignupTicket) {
+	constructor(status: number, message: string, code?: string, public linkTicket?: { link_token: string; domain_id: string }, public entryTicket?: ProviderEntryTicket, public imagePricingNotReady?: ImagePricingNotReady, public signupTicket?: ProviderSignupTicket, tickets?: ReturnType<typeof decodeSecondFactorTickets>) {
 		super(message);
 		this.status = status;
 		this.code = code;
+		// Non-enumerable: tickets are available to the flow, not generic error serialization.
+		Object.defineProperties(this, { secondFactorTicket: { value: tickets?.secondFactorTicket }, enrolmentTicket: { value: tickets?.enrolmentTicket } });
 	}
 }
