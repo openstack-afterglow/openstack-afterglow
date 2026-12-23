@@ -43,6 +43,10 @@ SIGNUP_TTL_SECONDS = 900
 CODE_TTL_SECONDS = 600
 CODE_ATTEMPTS = 5
 CODE_SENDS = 3
+# One budget per mailbox and per provider identity, shared by every ticket: a fresh
+# provider login (a new ticket) must not buy more guesses at the mailbox code.
+SHARED_CODE_ATTEMPTS = CODE_ATTEMPTS * CODE_SENDS
+SHARED_CODE_WINDOW_SECONDS = 3600
 RESEND_COOLDOWN_SECONDS = 60
 SECRET_MIN_LENGTH = 12
 SECRET_MAX_LENGTH = 1024
@@ -262,13 +266,23 @@ async def send_code(ticket: str, browser_binding: str) -> dict:
 
 async def verify_code(ticket: str, browser_binding: str, code: object) -> dict:
     """Confirm the mailbox; attempts are counted atomically before any comparison."""
-    digest, _ = await _ticket(ticket, browser_binding)
+    digest, record = await _ticket(ticket, browser_binding)
     try:
         redis = await svc._redis()
         attempts = int(await redis.incr(_key("a", digest)))
         if attempts == 1:
             await redis.expire(_key("a", digest), SIGNUP_TTL_SECONDS)
-        if attempts > CODE_ATTEMPTS:
+        shared = 0
+        for owner in (
+            "addr:" + svc._digest(record["email"].casefold()),
+            "id:" + _identity_hash(record["issuer"], record["subject"]),
+        ):
+            budget = _PREFIX + "attempts:" + owner
+            used = int(await redis.incr(budget))
+            if used == 1:
+                await redis.expire(budget, SHARED_CODE_WINDOW_SECONDS)
+            shared = max(shared, used)
+        if attempts > CODE_ATTEMPTS or shared > SHARED_CODE_ATTEMPTS:
             await redis.delete(_key("c", digest))
             raise SignupLimited("Too many incorrect codes; start again", code="signup_code_attempts_exceeded")
         stored = await redis.get(_key("c", digest))
@@ -277,8 +291,10 @@ async def verify_code(ticket: str, browser_binding: str, code: object) -> dict:
         supplied = code if isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code) else ""
         if not supplied or not hmac.compare_digest(str(stored), _code_hash(digest, supplied)):
             raise svc.DomainAuthDenied("The code is incorrect", code="signup_code_invalid")
-        # One use: a confirmed code can never be presented again.
-        await redis.delete(_key("c", digest))
+        # One use, atomically: of concurrent presentations only the one whose DEL removed the
+        # code confirms the mailbox; a confirmed code can never be presented again.
+        if int(await redis.delete(_key("c", digest))) != 1:
+            raise svc.DomainAuthDenied("The code has expired; request a new one", code="signup_code_expired")
         remaining = await redis.ttl(_key("t", digest))
         await redis.set(_key("v", digest), "1", ex=remaining if isinstance(remaining, int) and remaining > 0 else 1)
     except svc.DomainAuthError:

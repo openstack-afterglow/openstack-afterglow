@@ -5,6 +5,7 @@ No live GitLab, Keystone or mailbox is contacted; addresses use reserved example
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import re
@@ -431,6 +432,43 @@ async def test_code_and_ticket_expire(signup):
             await call
         assert denied.value.code == "invalid_signup_ticket"
     assert fixture.env.keystone.user_writes == []
+
+
+async def test_attempt_budget_is_shared_by_every_ticket_of_one_mailbox_and_identity(signup):
+    fixture = signup
+    spent = 0
+    while spent < native_signup.SHARED_CODE_ATTEMPTS:
+        # A fresh provider login mints a fresh ticket with a fresh per-ticket counter.
+        ticket, binding = await offered(fixture)
+        for _ in range(native_signup.CODE_ATTEMPTS):
+            with pytest.raises(svc.DomainAuthError) as denied:
+                await native_signup.verify_code(ticket, binding, "000000")
+            assert denied.value.code in {"signup_code_expired", "signup_code_invalid"}
+            spent += 1
+    ticket, binding = await offered(fixture)
+    redis = await svc._redis()
+    await native_signup.send_code(ticket, binding)
+    with pytest.raises(native_signup.SignupLimited) as limited:
+        await native_signup.verify_code(ticket, binding, mailed_code(fixture))
+    assert limited.value.code == "signup_code_attempts_exceeded"
+    budgets = [key async for key in redis.scan_iter(native_signup._PREFIX + "attempts:*")]
+    assert len(budgets) == 2
+    assert all(0 < await redis.ttl(key) <= native_signup.SHARED_CODE_WINDOW_SECONDS for key in budgets)
+
+
+async def test_a_code_is_consumed_by_exactly_one_of_two_concurrent_presentations(signup):
+    fixture = signup
+    ticket, binding = await offered(fixture)
+    await native_signup.send_code(ticket, binding)
+    code = mailed_code(fixture)
+    results = await asyncio.gather(
+        native_signup.verify_code(ticket, binding, code),
+        native_signup.verify_code(ticket, binding, code),
+        return_exceptions=True,
+    )
+    assert sum(result == {"verified": True} for result in results) == 1
+    refused = [result for result in results if isinstance(result, svc.DomainAuthError)]
+    assert [result.code for result in refused] == ["signup_code_expired"]
 
 
 async def test_code_attempts_are_limited_even_for_the_right_code(signup):
