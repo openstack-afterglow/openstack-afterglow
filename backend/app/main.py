@@ -143,6 +143,8 @@ from app.api.identity.profile_mail import router as profile_mail_router
 from app.api.identity.profile_password import admin_router as admin_profile_password_router
 from app.api.identity.profile_password import router as profile_password_router
 from app.api.identity.projects import router as projects_router
+from app.api.identity.second_factor import admin_router as admin_second_factor_router
+from app.api.identity.second_factor import router as second_factor_router
 from app.api.identity.vpn_reserved_ranges import router as vpn_reserved_ranges_router
 from app.api.mcp import auth_router as mcp_oauth_router
 from app.api.mcp import root_router as mcp_root_router
@@ -847,6 +849,8 @@ app.include_router(admin_resource_policies_router, prefix="/api/v1/admin", tags=
 app.include_router(profile_router, prefix="/api/v1/profile", tags=["profile"])
 app.include_router(profile_password_router, prefix="/api/v1/profile", tags=["profile"])
 app.include_router(profile_mail_router, prefix="/api/v1/profile", tags=["profile"])
+app.include_router(second_factor_router, prefix="/api/v1/profile", tags=["profile"])
+app.include_router(admin_second_factor_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_profile_password_router, prefix="/api/v1/admin/identity", tags=["admin-identity"])
 app.include_router(profile_activity_router, prefix="/api/v1/profile/activity", tags=["profile-activity"])
 app.include_router(admin_activity_router, prefix="/api/v1/admin", tags=["admin-activity"])
