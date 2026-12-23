@@ -273,8 +273,10 @@ async def require_signup_approval(session, *, source, email, issuer="", subject=
             )
         ).scalar_one_or_none()
         if row is None:
-            # Native OIDC signup never reaches this point: native_signup always requires a review.
-            if (await read_policy(session=sql))["approval_mode"] == "auto":
+            # An OIDC identity never creates an account without an administrator decision,
+            # whatever the approval mode and whether or not the provider has a native pin.
+            mode = (await read_policy(session=sql))["approval_mode"]  # unreadable policy stays a 503
+            if source != "oidc" and mode == "auto":
                 return None
             row = SignupRequest(
                 id=str(uuid4()),
