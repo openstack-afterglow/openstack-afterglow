@@ -22,6 +22,14 @@
 - [x] backend identity/auth/enrollment/migration 관련 pytest, ruff check/format
 - [x] frontend vitest(콜백·가입 폼·관리자 패널·API), svelte-check, `i18n:check`, `i18n:scan`
 
+## 리뷰 차단 사항 반영 (2026-12-24)
+
+- [x] H1 교환 전 Keystone 규칙 선택을 재현해 계정 ID 하나를 확정, 교환 후 동일 ID 요구(`native_oidc.resolve_account`)
+- [x] H2 OIDC 신규 계정은 `approval_mode=auto`에서도 관리자 승인(`require_signup_approval`)
+- [x] H3 결정 선커밋·`activating` 저널·재승인 복구·거절 취소(비활성화+규칙 회수)
+- [x] H4 SQL 122 적용·검증을 `bootstrap_schema`/`--verify-only` 필수 단계로
+- [x] M: provider revision 결속·첫 provider 로그인 게이트, 미확정 생성 중 거절 보류, stale 규칙 미복원, 코드 원자 소비·공유 예산, Kolla/런타임 형태 검사 일치, 봉인 비밀번호 백업 보존 문서화
+
 ## 검증 (하지 않은 것)
 
 - [ ] `npm run test:gate` 전체

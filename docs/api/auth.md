@@ -557,6 +557,8 @@ Backend source의 `issue_federated_login`은 한 요청의 `NativeOperation`에�
 
 세 요청 모두 same-site 브라우저와 callback이 연장한 state cookie가 필요하다. Ticket은 15분 유효하며 domain·provider revision·mapping pin에 묶인다. 이메일·사용자 이름은 ticket에서만 읽으므로 본문에 넣어도 무시되거나(제출) 422(`code`/`verify`)다. 코드는 10분 유효·1회용이고 오답 5회(`signup_code_attempts_exceeded`, 429), 발송 3회(`signup_code_resend_limit`)·60초 간격(`signup_code_cooldown`)으로 제한한다. 그 밖의 코드: `invalid_signup_ticket`(401), `signup_code_invalid`·`signup_code_expired`·`signup_email_unverified`(403), `signup_code_delivery_failed`·`smtp_not_configured`(503), `signup_password_invalid`·`signup_password_mismatch`(422, 12~1024자·제어 문자 금지), `provider_account_status_required`(403, provider에 `account_status`가 없어 가입을 열 수 없음).
 
+코드 시도 횟수는 ticket별 5회 외에 메일함·provider identity별로 1시간 15회를 모든 ticket이 공유하며(`signup_code_attempts_exceeded`), 코드는 동시에 제출돼도 한 번만 소비된다. 승인된 계정은 첫 provider 로그인 전에는 비밀번호 로그인이 403 `signup_first_login_required`다.
+
 제출은 관리자 검토 **요청만** 만든다. Keystone 사용자·프로젝트·역할은 만들지 않는다. 비밀번호 평문은 저장·로그하지 않으며 그 요청 행에만 열리는 AES-GCM 암호문으로 보관하다가 승인 완료·거절·만료(14일) 때 지운다. Ticket은 제출 성공 시 폐기되어 재사용하면 401 `invalid_signup_ticket`이다. 계정은 관리자가 승인할 때 만들어진다. 같은 사람이 다시 로그인하면 403 `signup_approval_pending` 또는 `signup_approval_rejected`를 받는다. 승인 뒤 다음 OIDC 로그인은 정상 발급된다.
 
 **남는 중복 이메일 경계:** 이 기능은 native user merge가 아닙니다. Accounts와 Default에 같은 이메일이 계속 존재하면 Accounts 비밀번호 로그인은 Accounts-only alias 조회로 정상 선택하고 Default-only 사용자명은 공개 로그인에서 거부하지만, 기존 이메일 복구/초대/이메일 변경의 global uniqueness는 계속 중복으로 판단합니다. 복구 요청은 enumeration 방지202를 반환하더라도 메일/proof를 발급하지 않을 수 있습니다. 해당 workflow의 사용이 필요하면 별도 검토된 legacy 이메일 정리가 필요하며 이번 연결 과정에서 임의 변경하지 않습니다.
