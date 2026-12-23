@@ -67,6 +67,9 @@ class SignupRequest(Base):
     mailbox_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sealed_credential: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set by the first provider login after approval (fresh verified-email and account-state
+    # check). Until then the approved account cannot be used through any other sign-in method.
+    first_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("idx_signup_request_status_id", "status", "id"),)
 

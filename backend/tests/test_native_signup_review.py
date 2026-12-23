@@ -363,6 +363,57 @@ async def test_interrupted_approval_keeps_the_decision_and_resumes(signup, monke
     assert login.user_id == "new-user"
 
 
+async def test_approved_account_is_unusable_until_a_fresh_provider_login(signup):
+    fixture = signup
+    await approved(fixture)
+    # The sign-in secret alone must not open the account on a proof that may be days old.
+    with pytest.raises(svc.DomainAuthDenied) as early:
+        await native_signup.require_first_login("new-user")
+    assert early.value.code == "signup_first_login_required" and early.value.status_code == 403
+    assert (await the_request(fixture)).first_login_at is None
+    # A refused provider login (the fresh check fails) proves nothing.
+    result, _ = await callback(fixture)
+    if isinstance(result, svc.DomainAuthError):
+        with pytest.raises(svc.DomainAuthDenied):
+            await native_signup.require_first_login("new-user")
+    as_approved_local_account(fixture)
+    login, _ = await callback(fixture)
+    assert login.user_id == "new-user"
+    assert (await the_request(fixture)).first_login_at is not None
+    await native_signup.require_first_login("new-user")
+    # Accounts this flow never created are not affected.
+    await native_signup.require_first_login("someone-else")
+
+
+def test_the_sign_in_secret_login_path_enforces_the_first_provider_login():
+    import inspect
+
+    from app.api.identity import auth
+
+    source = inspect.getsource(auth._login)
+    assert 'native_signup.require_first_login(account["id"])' in source
+    assert source.index("require_first_login") < source.index("_prepare_initial_session")
+
+
+async def test_approval_refuses_a_proof_made_under_another_provider_revision(signup, monkeypatch):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    current = native_signup._mapping_mode
+
+    async def reconfigured(*args, **kwargs):
+        mode, revision = await current(*args, **kwargs)
+        return mode, revision + 1
+
+    monkeypatch.setattr(native_signup, "_mapping_mode", reconfigured)
+    with pytest.raises(HTTPException) as changed:
+        await review(request.id, "approved")
+    assert (changed.value.status_code, changed.value.detail) == (409, "signup_provider_changed")
+    assert "new-user" not in ks.user_rows and (await the_request(fixture)).account_state == "requested"
+    monkeypatch.setattr(native_signup, "_mapping_mode", current)
+    assert (await review(request.id, "approved"))["status"] == "approved"
+
+
 async def lost_enable_reply(fixture):
     """Keystone enables the account, but the reply never arrives."""
     ks = fixture.env.keystone

@@ -14,6 +14,7 @@ ALTER TABLE signup_requests ADD COLUMN IF NOT EXISTS account_state VARCHAR(16) N
 ALTER TABLE signup_requests ADD COLUMN IF NOT EXISTS mailbox_verified_at DATETIME(6) NULL;
 ALTER TABLE signup_requests ADD COLUMN IF NOT EXISTS sealed_credential TEXT NULL;
 ALTER TABLE signup_requests ADD COLUMN IF NOT EXISTS expires_at DATETIME(6) NULL;
+ALTER TABLE signup_requests ADD COLUMN IF NOT EXISTS first_login_at DATETIME(6) NULL;
 
 -- Exact per-account rules Afterglow added to a pinned native mapping, restored when Keystone
 -- loses them (Kolla re-registers the operator document on every Keystone reconfigure).

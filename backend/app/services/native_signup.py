@@ -311,10 +311,18 @@ def _seal_aad(request_id: str, identity_hash: str, marker: str) -> bytes:
     return f"{request_id}:{identity_hash}:{marker}".encode()
 
 
-def _seal(request_id: str, identity_hash: str, marker: str, secret: str, issuer: str, subject: str) -> str:
-    """Encrypt the chosen secret for exactly one request row; a copy to another row cannot be opened."""
+def _seal(
+    request_id: str, identity_hash: str, marker: str, secret: str, issuer: str, subject: str, revision: int
+) -> str:
+    """Encrypt the chosen secret for exactly one request row; a copy to another row cannot be opened.
+
+    The provider revision that proved the identity is sealed with it: approval refuses
+    when the provider's configuration changed after the person was verified.
+    """
     nonce = os.urandom(12)
-    body = json.dumps({"secret": secret, "issuer": issuer, "subject": subject}, ensure_ascii=False).encode()
+    body = json.dumps(
+        {"secret": secret, "issuer": issuer, "subject": subject, "revision": int(revision)}, ensure_ascii=False
+    ).encode()
     sealed = AESGCM(svc.derive_encryption_subkey(b"domain_idp_signup_secret")).encrypt(
         nonce, body, _seal_aad(request_id, identity_hash, marker)
     )
@@ -509,6 +517,54 @@ async def require_no_open_request(row, identity, *, ks, lease) -> None:
         raise _storage_error() from None
 
 
+_GRANTED = ("approving", "activating", "active")
+
+
+async def record_first_login(user_id: str) -> None:
+    """The provider just re-proved this person (verified email, active account): the approved account is usable."""
+    try:
+        async with svc._factory()() as session:
+            await session.execute(
+                update(SignupRequest)
+                .where(
+                    SignupRequest.user_id == user_id,
+                    SignupRequest.account_state.in_(_GRANTED),
+                    SignupRequest.first_login_at.is_(None),
+                )
+                .values(first_login_at=datetime.now(UTC))
+            )
+            await session.commit()
+    except SQLAlchemyError:
+        raise _storage_error() from None
+
+
+async def require_first_login(user_id: str) -> None:
+    """Refuse every other sign-in method until the approved person signed in through the provider once.
+
+    Approval may come days after the provider proved the identity. The account's own
+    sign-in secret must not make it usable before a fresh provider check succeeded.
+    """
+    try:
+        async with svc._factory()() as session:
+            waiting = (
+                await session.execute(
+                    select(SignupRequest.id)
+                    .where(
+                        SignupRequest.user_id == user_id,
+                        SignupRequest.account_state.in_(_GRANTED),
+                        SignupRequest.first_login_at.is_(None),
+                    )
+                    .limit(1)
+                )
+            ).first()
+    except SQLAlchemyError:
+        raise _storage_error() from None
+    if waiting is not None:
+        raise svc.DomainAuthDenied(
+            "Sign in with your identity provider once before using a password", code="signup_first_login_required"
+        )
+
+
 def _domain_error(exc: HTTPException) -> svc.DomainAuthError:
     detail = exc.detail if isinstance(exc.detail, str) else "signup_unavailable"
     if exc.status_code == 409:
@@ -632,7 +688,7 @@ async def _submit(ticket: str, browser_binding: str, secret: str) -> dict:
                 "account_state": _WAITING,
                 "mailbox_verified_at": now,
                 "sealed_credential": _seal(
-                    request_id, identity_hash, marker, secret, identity.issuer, identity.subject
+                    request_id, identity_hash, marker, secret, identity.issuer, identity.subject, int(row.revision)
                 ),
                 "expires_at": now + timedelta(seconds=REQUEST_TTL_SECONDS),
             }
@@ -681,11 +737,15 @@ async def review(conn, row, decision: str, *, session, lease, actor) -> dict:
     return await _reject(row, account, session=session, lease=lease, ks=ks, actor=actor)
 
 
-async def _create_account(row, mode, *, session, lease, ks, actor) -> None:
+async def _create_account(row, mode, revision, *, session, lease, ks, actor) -> None:
     """The only place a signup request becomes a Keystone account: disabled, grant-free, marked."""
     from app.services import identity_roles
 
     opened = _unseal(row)
+    if type(opened.get("revision")) is not int or opened["revision"] != revision:
+        # The proof was made under another provider configuration: the person must ask again.
+        opened.clear()
+        raise HTTPException(409, "signup_provider_changed")
     spelled = svc.normalize_email(row.claim_email or row.email)
     if spelled.casefold() != row.email:
         raise _conflict()
@@ -745,7 +805,7 @@ async def _mapping_mode(row, account_domain_id: str, *, session, lease, ks):
         await native_oidc.reconcile(mode, ks=ks, lease=lease, session=session)
     except svc.DomainAuthError as exc:
         raise HTTPException(409 if exc.status_code < 500 else 503, exc.code) from None
-    return mode
+    return mode, int(provider.revision)
 
 
 async def _approve(row, account_domain_id: str, *, session, mutation, actor) -> dict:
@@ -764,9 +824,9 @@ async def _approve(row, account_domain_id: str, *, session, mutation, actor) -> 
         raise HTTPException(409, "signup_account_not_ready")
     if not enrollment_policy.signup_email_allowed(await enrollment_policy.read_policy(session=session), row.email):
         raise HTTPException(409, "signup_email_not_allowed")
-    mode = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
+    mode, revision = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
     if row.account_state in {_WAITING, "creating"}:
-        await _create_account(row, mode, session=session, lease=lease, ks=ks, actor=actor)
+        await _create_account(row, mode, revision, session=session, lease=lease, ks=ks, actor=actor)
     user = await _staged_user(row, account_domain_id, ks, approving=row.account_state in _STARTED)
     if row.account_state != "activating":
         row.account_state = "approving"
@@ -855,7 +915,7 @@ async def _reject(row, account_domain_id, *, session, lease, ks, actor) -> dict:
                 raise HTTPException(503, "signup_account_disable_unverified")
         from app.services import native_oidc
 
-        mode = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
+        mode, _ = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
         try:
             await native_oidc.unlink_account(mode, request_id=row.id, ks=ks, lease=lease, session=session)
         except svc.DomainAuthError as exc:

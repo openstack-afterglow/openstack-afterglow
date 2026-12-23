@@ -2225,6 +2225,8 @@ async def complete_authorization(code: str, state: str, browser_binding: str) ->
             )
             try:
                 native_oidc.require_recorded_owner(rules, identity.email, login.user_id)
+                # This callback re-checked the verified email and the provider account state.
+                await native_signup.record_first_login(login.user_id)
             except BaseException:
                 await _revoke_quietly(login.unscoped_token)
                 raise

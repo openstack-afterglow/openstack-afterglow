@@ -36,7 +36,7 @@ _SQL111_PATH = "backend/migrations/111_instance_usage_approval.sql"
 _SQL111_SHA256 = "6025fc86642c165e1e7d8c4b7d14b3324c17a444359604cb130749b32347213a"
 _SQL122_ID = "122-oidc-signup-approval"
 _SQL122_PATH = "backend/migrations/122_oidc_signup_approval.sql"
-_SQL122_SHA256 = "a75083bf2c56d7811515ada8a4a318fd481d8518e7842428935b934b6decfad1"
+_SQL122_SHA256 = "4e45e09a20f9a998da4fc2dabd684569bbc9c02c4f3f9c96ea0162540db61efa"
 _SQL122_TABLE = "native_mapping_rules"
 _SQL122_TABLE_COLUMNS = frozenset(
     {"id", "provider_id", "mapping_id", "email", "username", "user_id", "request_id", "rule", "created_at"}

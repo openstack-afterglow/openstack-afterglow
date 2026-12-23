@@ -618,6 +618,10 @@ async def _login(request: Request, req: LoginRequest, background_tasks: Backgrou
     assert_domain_resource(account["domain_id"], data.get("identity_domain_id"))
     if data.get("user_id") != account["id"]:
         raise HTTPException(401, "Native account subject changed")
+    # An administrator-approved OIDC signup is usable only after its first provider login.
+    from app.services import native_signup
+
+    await native_signup.require_first_login(account["id"])
 
     with authentication_step("password_policy"):
         await require_password(account["domain_id"], data["email"])
