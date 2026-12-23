@@ -54,6 +54,8 @@ _USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,254}")
 _WAITING = "requested"
 # "approving": the decision is committed; "activating": the account may already be enabled.
 _STARTED = frozenset({"approving", "activating"})
+# A Keystone create whose reply was lost may still land for this long; rejection waits it out.
+_CREATE_SETTLE = timedelta(minutes=10)
 _STAGED = frozenset({"created", *_STARTED})
 
 
@@ -663,7 +665,7 @@ async def review(conn, row, decision: str, *, session, lease, actor) -> dict:
     return await _reject(row, account, session=session, lease=lease, ks=ks, actor=actor)
 
 
-async def _create_account(row, mode, *, session, lease, ks) -> None:
+async def _create_account(row, mode, *, session, lease, ks, actor) -> None:
     """The only place a signup request becomes a Keystone account: disabled, grant-free, marked."""
     from app.services import identity_roles
 
@@ -681,6 +683,8 @@ async def _create_account(row, mode, *, session, lease, ks) -> None:
         raise HTTPException(409 if exc.status_code < 500 else 503, exc.code) from None
     # The intent is durable before the native write; a crash leaves an exact marker to adopt.
     row.account_state = "creating"
+    # The decision and its time are durable with the intent; rejection waits on this clock.
+    row.reviewed_at, row.reviewed_by_user_id = datetime.now(UTC), actor["user_id"]
     await lease.assert_owned()
     await session.commit()
     try:
@@ -746,7 +750,7 @@ async def _approve(row, account_domain_id: str, *, session, mutation, actor) -> 
         raise HTTPException(409, "signup_email_not_allowed")
     mode = await _mapping_mode(row, account_domain_id, session=session, lease=lease, ks=ks)
     if row.account_state in {_WAITING, "creating"}:
-        await _create_account(row, mode, session=session, lease=lease, ks=ks)
+        await _create_account(row, mode, session=session, lease=lease, ks=ks, actor=actor)
     user = await _staged_user(row, account_domain_id, ks, approving=row.account_state in _STARTED)
     if row.account_state != "activating":
         row.account_state = "approving"
@@ -815,6 +819,13 @@ async def _reject(row, account_domain_id, *, session, lease, ks, actor) -> dict:
     from app.services import domain_iam, enrollment_policy, identity_roles
 
     state = "removed"
+    if row.account_state == "creating":
+        # The create's outcome is unknown and no marked account is visible yet. Closing the
+        # request now could leave a late-landing account nobody owns, so it stays open until
+        # the write can no longer land; the next decision adopts or settles it by marker.
+        started = row.reviewed_at.replace(tzinfo=UTC) if row.reviewed_at is not None else None
+        if started is None or datetime.now(UTC) - started < _CREATE_SETTLE:
+            raise HTTPException(409, "signup_account_outcome_unknown")
     if row.account_state in _STARTED:
         # Cancel an interrupted approval: the account may be enabled and linked although the
         # request is still pending. Disable first, then retire its rule, then close the request.

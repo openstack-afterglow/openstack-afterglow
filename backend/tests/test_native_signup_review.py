@@ -302,6 +302,40 @@ async def test_reject_removes_only_the_account_an_interrupted_approval_created(s
     assert (await the_request(fixture)).sealed_credential is None
 
 
+@pytest.mark.parametrize("lands", [True, False])
+async def test_rejection_waits_while_a_remote_create_is_unsettled(signup, monkeypatch, lands):
+    fixture = signup
+    ks = fixture.env.keystone
+    request = await submitted(fixture)
+    create, late = ks.users.create, []
+
+    def lost_before_landing(name, domain, **kwargs):
+        late.append((name, domain, kwargs))
+        raise ConnectionError("no reply")
+
+    ks.users.create = lost_before_landing
+    with pytest.raises(HTTPException):
+        await review(request.id, "approved")
+    ks.users.create = create
+    stored = await the_request(fixture)
+    assert (stored.status, stored.account_state) == ("pending", "creating") and stored.reviewed_by_user_id
+    # Nothing is visible yet, but the create may still land: the request must stay open.
+    with pytest.raises(HTTPException) as unsettled:
+        await review(request.id, "rejected")
+    assert (unsettled.value.status_code, unsettled.value.detail) == (409, "signup_account_outcome_unknown")
+    assert (await the_request(fixture)).status == "pending"
+    if lands:
+        name, domain, kwargs = late[0]
+        create(name, domain, **kwargs)
+        rejected = await review(request.id, "rejected")
+        assert "new-user" not in ks.user_rows
+    else:
+        monkeypatch.setattr(native_signup, "_CREATE_SETTLE", native_signup.timedelta(0))
+        rejected = await review(request.id, "rejected")
+    assert (rejected["status"], rejected["account_state"]) == ("rejected", "removed")
+    assert (await the_request(fixture)).sealed_credential is None
+
+
 async def test_interrupted_approval_keeps_the_decision_and_resumes(signup, monkeypatch):
     fixture = signup
     ks = fixture.env.keystone
