@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
+
 Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 배포된 Drover·Lumen·Waygate·Palimpsest 서비스로 가는 인증된 BFF(gateway)이다. 브라우저 UI는 SvelteKit이 제공하지만 OpenStack 자원 생성과 권한 검사는 FastAPI 백엔드가 소유한다. 저장소 URL은 <https://github.com/openstack-afterglow/openstack-afterglow>이다.
 
 **Trove DB 상세 (source/local):** 관리자 상세·프로젝트 상세·목록 드로어는 `DbDetailTabs`와 공유 `Tabs`로 `?tab=` 선택과 검색 앵커를 해석한다. 인스턴스 상태는 탭 밖에서 독립 갱신하며, 하위 조회는 선택 탭과 인증 소유자·요청 세대에 묶인다. 프로젝트 유저 권한 편집에는 DB 목록, 복원에는 플레이버가 필요하다. 개요의 삭제 동작은 공유 danger-outline Button을 사용한다. 관리자 읽기는 관리자 경로, 변경은 기존 동일 프로젝트 권한 검사를 유지한다.
@@ -2521,9 +2523,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fb09a9cca2ea78f4f64c03b493833b88110eb88baef691d6e2fd0cafe63b5dbe",
-  "reviewed_at": "2026-12-20T14:26:18Z",
-  "summary": "1.58.0 Zun 및 Zun 기반 Cloud Shell 제거: backend 서비스/라우터/모델/MCP 도구, services/zun-cloud-shell, Kolla·Helm·K8s 설정과 precheck, frontend 화면/번역 삭제를 source에서 검토했고 제거된 설정 키 무시와 Magnum/Drover/Swift/Barbican 경계 유지를 확인했다."
+  "source_sha256": "dd71d4be4247ff5207b9caa187e666536c8dd34ab14b681be3338bca45b1880a",
+  "reviewed_at": "2026-12-21T20:48:32Z",
+  "summary": "Reviewed Afterglow Kolla backend-only nofile ulimit and lifecycle."
 }
 ```
 <!-- architecture-review:end -->
