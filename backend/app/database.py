@@ -181,6 +181,7 @@ async def create_tables() -> None:
     from app.models.infrastructure_declared_port_vlan import InfrastructureDeclaredPortVlan  # noqa: F401
     from app.models.instance_usage_governance import InstanceUsageExtensionRequest, InstanceUsagePolicy  # noqa: F401
     from app.models.organization_provisioning import OrganizationBinding  # noqa: F401
+    from app.models.totp import UserTotpFactor  # noqa: F401
 
     async with _engine.begin() as conn:
         await conn.run_sync(_ModelBase.metadata.create_all)

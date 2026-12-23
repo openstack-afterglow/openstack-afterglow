@@ -1,8 +1,9 @@
 ---
 # Prerequisite of every start: this container applies and verifies the pinned schema
-# (SQL106/107/108/111 and SQL122's signup columns + native_mapping_rules). A non-zero
-# exit stops the play before start.yml, so no backend starts without SQL122.
-- name: Bootstrap | Initialize tables and apply and verify pinned migrations (SQL106, SQL122)
+# (SQL106/107/108/111 and SQL122's signup columns + native_mapping_rules, and
+# SQL123's user_totp_factors). A non-zero
+# exit stops the play before start.yml, so no backend starts without SQL122 and SQL123.
+- name: Bootstrap | Initialize tables and apply and verify pinned migrations (SQL106, SQL122, SQL123)
   become: true
   community.docker.docker_container:
     name: afterglow_bootstrap
