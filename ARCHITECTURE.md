@@ -970,6 +970,8 @@ Mapping pin은 운영자 문서에 대해 엄격하게 유지된다. `native_oid
 
 가입 정책에는 `allowed_signup_emails`(정확한 주소 또는 `@domain`, casefold·IDNA 정규화, 최대 200개, revision CAS)가 추가됐다. 빈 목록은 추가 제한이 없다. Ticket 발급·코드 발송·제출·승인과 공개 이메일 가입(`_public_signup_email`, 승인 시 재확인)에서 서버가 강제하며 저장값이 손상되면 503으로 닫는다.
 
+TOTP 2단계 인증 핵심(2026-12-24, SQL 123, slice 1/3): `services/totp.py`는 RFC 6238 계산·복구 코드 순수 함수이고 `services/second_factor.py`가 정책(`requirement` → `not_required`/`required`/`must_enrol`), 사용자당 시간당 15회 Redis 시도 예산, `last_step` 조건부 UPDATE 재사용 방지, `revision` CAS 복구 코드 사용, 등록 상태를 소유한다. 활성 비밀은 Keystone `totp` credential에만 두고 `user_totp_factors`에는 그 ID와 복구 코드 salted hash만 저장한다. 확인 전 비밀만 HKDF sub-key AES-GCM(AAD `user_id:factor_id`)으로 봉인하며 활성화 때 지운다. `[security].totp_enabled`는 기본 false이고 **아직 어떤 로그인 경로도 이 모듈을 호출하지 않으므로** 로그인 동작은 같다. SQL·Redis·관리자 확인 실패는 503이다. 연결 지점과 Keystone MFA 규칙 주의점은 `openspec/changes/2026-12-24-totp-second-factor/`에 있다.
+
 `Settings.auth`의 `[auth.providers.<key>]`는 공급자 인스턴스 레지스트리다. 정확한 canonical Keystone domain ID의 `[auth.domain]`에 명시한 `allow_providers`가 `[auth.default].allow_providers`를 대체하며, 생략한 도메인 목록은 default를 상속하고 둘 다 생략하면 활성 파일 공급자와 해당 도메인의 활성 SQL 공급자를 허용한다. 명시적 `[]`는 외부 공급자를 하나도 허용하지 않는다. 목록은 파일 registry key 또는 canonical SQL provider UUID를 사용하고 첫 등장 순서를 보존하며 공통·SQL 공급자를 추가로 붙이지 않는다. 같은 kind의 공급자도 독립 ID로 유지한다. 공개 목록·authorize·callback·refresh·verification이 같은 effective allowlist를 집행하며 거부된 SQL 공급자는 password 제거의 대체 login 근거가 되지 않는다. Password/email/signup SQL 정책·native domain/federation 경계는 유지한다. 기존 `auth.default.providers`·`auth.domain.<ID>.providers` selector는 거부하므로 필요한 전체 목록을 `allow_providers`로 이관해야 한다. `cfg:<key>` 공급자는 SQL 동기화 없이 domain-bound AEAD transient row로 기존 federation 흐름에 연결하고 보안 설정/secret의 keyed 44-bit revision을 Redis Lua cjson의14자리 decimal 재직렬화에서도 정확히 유지한다. OIDC 목적지는 issuer/client/secret별 Redis cache에서 관측한 binding과 비교해 drift를 자격 전송 전에 거부하지만, pin 유실 뒤 재관측한 목적지가 새 기준이 될 잔여 위험이 있으며 Redis 내구성을 보장하지 않는다. Pinning 재설계는 하지 않는다. 파일 로그인 성공을 SQL last-method proof로 승격하지 않는다. K8s/Helm은 목록 생략·빈 목록·빈 domain table의 상속 의미와 비밀 없는 TOML/API·worker nested Secret env 분리를 보존하며 새 schema·migration·Keystone 자동 설정은 없다. `LoginPage`의44px provider action만 기존 primitive로 보장하고 나머지 UI/인가 구조는 유지한다. 로컬 HTTP/브라우저와 실제 운영 federation·배포의 검증 경계는 `docs/testing.md`에 기록한다.
 
 기존 도메인의 새 참여는 초대가 기본이다. Effective `auto_join_email_domains`는 선택된 provider key/SQL UUID와 verified exact email host의 map이며 도메인 값이 default를 대체하고 생략은 상속, `{}`는 자동 참여 거부다. DMSLab GitLab의 `gmail.com`/`konkuk.ac.kr` 예외는 operator TOML 예시일 뿐 source 분기가 아니다. 기존 canonical Default가 준비되어 있어야 reader만 추가하며 autojoin으로 owner/manager를 bootstrap하지 않는다. 공개 가입은 별도 기본 off 설정이고 기존 canonical 이메일에는 새 계정 대신 원래 home 로그인/복구·초대 연결만 제공한다. `/signup`·`/recover`와 token-bearing 가입/초대/복구 경로는 서버와 client root guard 양쪽에서 공개·chrome-free이며 no-store/no-referrer와 URL proof redaction을 적용한다.
@@ -2535,9 +2537,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5b8583e13bbd7b604097a53ae6173b888727cfa4d7adc42f85fe5500aea1052f",
-  "reviewed_at": "2026-12-23T19:08:25Z",
-  "summary": "1.58.2: 만료된 세션 거부가 진행 중인 OIDC 콜백을 중단하지 않도록 수정"
+  "source_sha256": "01b8499b7b746deb7b1afacf8313e3082b3d62d67aadfad605fce1efac7ec39e",
+  "reviewed_at": "2026-12-23T19:40:33Z",
+  "summary": "TOTP 2단계 인증 slice 1: 순수 TOTP·복구 코드 모듈, SQL 123 user_totp_factors와 bootstrap gate, 정책·Redis 시도 예산·재사용 방지, 기본 false 스위치. 로그인 경로는 아직 호출하지 않아 동작 변화 없음."
 }
 ```
 <!-- architecture-review:end -->
