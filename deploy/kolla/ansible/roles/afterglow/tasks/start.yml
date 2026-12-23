@@ -63,6 +63,8 @@
     ports: "{{ item.value.ports | default([]) }}"
     network_mode: "{{ item.value.network_mode | default(omit) }}"
     groups: "{{ item.value.groups | default(omit) }}"
+    # Persistent Docker HostConfig limit for the API only; leave other services untouched.
+    ulimits: "{{ ['nofile:65536:65536'] if item.key == 'afterglow-backend' else omit }}"
     labels:
       kolla_version: "2025.2"
       config_hash: "{{ afterglow_config_stats.results | map(attribute='stat.checksum') | join(':') }}:{{ [afterglow_traffic_analytics_geoip_mmdb_source, afterglow_traffic_analytics_geoip_mmdb_sha256, afterglow_country_runtime_stat.stat.checksum | default('disabled')] | to_json | hash('sha256') }}"

@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
+
 Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 배포된 Drover·Lumen·Waygate·Palimpsest 서비스로 가는 인증된 BFF(gateway)이다. 브라우저 UI는 SvelteKit이 제공하지만 OpenStack 자원 생성과 권한 검사는 FastAPI 백엔드가 소유한다. 저장소 URL은 <https://github.com/openstack-afterglow/openstack-afterglow>이다.
 
 **Trove DB 상세 (source/local):** 관리자 상세·프로젝트 상세·목록 드로어는 `DbDetailTabs`와 공유 `Tabs`로 `?tab=` 선택과 검색 앵커를 해석한다. 인스턴스 상태는 탭 밖에서 독립 갱신하며, 하위 조회는 선택 탭과 인증 소유자·요청 세대에 묶인다. 프로젝트 유저 권한 편집에는 DB 목록, 복원에는 플레이버가 필요하다. 개요의 삭제 동작은 공유 danger-outline Button을 사용한다. 관리자 읽기는 관리자 경로, 변경은 기존 동일 프로젝트 권한 검사를 유지한다.
@@ -2533,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c773f7a2f9d3a938d8d65bfc10a87e4e8104d9e06f718e6ec229a7391844bfb0",
-  "reviewed_at": "2026-12-23T18:12:19Z",
-  "summary": "OIDC 관리자 승인 가입 리뷰 차단 사항 반영: 교환 전 계정 ID 확정(resolve_account)과 교환 후 동일 ID 요구, OIDC 신규 계정 상시 관리자 승인, 승인 결정 선커밋·activating 저널·거절 취소, SQL 122 bootstrap 필수 적용·검증(first_login_at 추가), provider revision 결속·첫 provider 로그인 게이트, stale mapping 규칙 미복원, 메일함 코드 원자 소비·공유 시도 예산, Kolla precheck와 런타임 규칙 형태 일치, 봉인 비밀번호 백업 보존 문서화"
+  "source_sha256": "a36803740753cf64dba68d7ce1970ced5d8b49769201738be41a54d9080d0b67",
+  "reviewed_at": "2026-12-23T18:39:32Z",
+  "summary": "1.58.1: 관리자 승인 OIDC 가입(SQL 122)과 Kolla backend nofile 한도 통합"
 }
 ```
 <!-- architecture-review:end -->

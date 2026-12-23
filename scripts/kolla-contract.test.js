@@ -1133,3 +1133,21 @@ test("Kolla Git-role promoter behavioral regressions", () => {
 })
 
 
+
+test("Afterglow nofile limit is persistent and backend-only in the real lifecycle", () => {
+	const role = "deploy/kolla/ansible/roles/afterglow/"
+	const defaults = readRepoFile(`${role}defaults/main.yml`)
+	const start = readRepoFile(`${role}tasks/start.yml`)
+	assert.match(defaults, /afterglow-backend:\s*\n\s*container_name: afterglow_backend\b/)
+	assert.match(defaults, /afterglow-frontend:\s*\n\s*container_name: afterglow_frontend\b/)
+	assert.match(defaults, /afterglow-notion-worker:\s*\n\s*container_name: afterglow_notion_worker\b/)
+	const task = start.slice(start.indexOf("- name: Start | Start Afterglow containers"))
+	assert.match(task, /community\.docker\.docker_container:/)
+	assert.match(task, /ulimits: "\{\{ \['nofile:65536:65536'\] if item\.key == 'afterglow-backend' else omit \}\}"/)
+	assert.equal((start.match(/^\s+ulimits:/gm) || []).length, 1)
+	assert.match(task, /loop: "\{\{ afterglow_services \| dict2items \}\}"/)
+	assert.match(task, /item\.value\.enabled \| bool/)
+	for (const action of ["deploy", "reconfigure", "upgrade"]) {
+		assert.match(readRepoFile(`${role}tasks/${action}.yml`), /include_tasks: start\.yml/)
+	}
+})
