@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
+import time
 from contextlib import suppress
 
 from keystoneauth1.exceptions import NotFound
@@ -33,6 +35,8 @@ from sqlalchemy import delete, update
 from app.models.totp import UserTotpFactor
 from app.services import domain_auth as svc
 from app.services import second_factor, totp
+
+logger = logging.getLogger(__name__)
 
 ISSUER = "Afterglow"
 # Keystone checks the rules for every method, so the federated and application
@@ -52,6 +56,54 @@ def _not_enrolled() -> svc.DomainAuthConflict:
 def require_enabled() -> None:
     if svc.get_settings().totp_enabled is not True:
         raise svc.DomainAuthDenied("The second factor is switched off", code="second_factor_disabled")
+
+
+# ── readiness ───────────────────────────────────────────────────────────────
+
+# Keystone drops a method it has not loaded from every rule, so without ``totp`` in
+# its ``[auth] methods`` the rules written here would require the password alone.
+READY_TTL_SECONDS, NOT_READY_TTL_SECONDS = 60, 10
+_ready_cache: tuple[bool, float] | None = None
+
+
+async def _probe() -> bool:
+    """Ask Keystone, without credentials, whether it loaded the ``totp`` method.
+
+    An empty ``totp`` login is refused as 401 "unsupported method" before any plugin
+    runs when the method is not loaded, and as a malformed request (400) by the
+    plugin when it is. Anything else counts as not loaded.
+    """
+    body = {"auth": {"identity": {"methods": ["totp"], "totp": {}}}}
+    async with svc._keystone_client() as client:
+        response = await client.post(f"{svc.get_settings().os_auth_url}/auth/tokens", json=body)
+    if response.status_code == 400:
+        return True
+    if response.status_code != 401:
+        return False
+    message = str(response.json()["error"]["message"]).casefold()
+    return bool(message) and "unsupported" not in message
+
+
+async def ready(*, fresh: bool = False) -> bool:
+    """Whether a factor would really be enforced; cached briefly, False when unknown."""
+    global _ready_cache
+    now = time.monotonic()
+    if not fresh and _ready_cache is not None and now < _ready_cache[1]:
+        return _ready_cache[0]
+    try:
+        result = await _probe() is True
+    except Exception:
+        result = False
+    _ready_cache = (result, now + (READY_TTL_SECONDS if result else NOT_READY_TTL_SECONDS))
+    return result
+
+
+async def require_ready(*, fresh: bool = False) -> None:
+    if not await ready(fresh=fresh):
+        logger.error("Keystone does not accept the totp method; the second factor is refused")
+        raise svc.DomainAuthUnavailable(
+            "The second factor is not ready on this deployment", code="second_factor_not_ready"
+        )
 
 
 # ── Keystone (synchronous; run through _ks) ─────────────────────────────────
@@ -183,6 +235,8 @@ async def status(user_id: str) -> dict:
     return {
         "state": "active" if active else "pending" if pending else "none",
         "required": await _is_system_admin(user_id),
+        # False: Keystone has not loaded ``totp``; setup and logins with a factor are refused.
+        "ready": await ready(),
         # False with an active factor: Keystone does not enforce it; confirm again.
         "enforced": active is not None and observed["rules"] == "ours",
         "operator_rules": observed["rules"] == "foreign",
@@ -210,6 +264,31 @@ async def _verify(user_id: str, code: object) -> UserTotpFactor:
     return factor
 
 
+async def verify_login(user_id: str, code: object) -> str:
+    """Accept one code for a login and return the active secret.
+
+    The password path needs the secret: Keystone takes no recovery code and only its
+    own current and previous step, so the caller computes the code Keystone expects.
+    """
+    require_enabled()
+    factor = await _verify(user_id, code)
+    return await _ks(_read_secret, user_id, factor.credential_id)
+
+
+async def end_sessions(user_id: str) -> None:
+    """End every session of the user after a factor change; the person logs in again.
+
+    A session opened by password alone holds a token that Keystone no longer rescopes
+    once the rules exist, so it would fail at the next project switch instead.
+    """
+    from app.services import session_store
+
+    try:
+        await session_store.revoke_user_sessions(user_id, revoke_keystone=True)
+    except Exception:
+        logger.warning("Sessions could not be ended after a second-factor change")
+
+
 async def _new_recovery_codes(user_id: str) -> list[str]:
     codes = totp.generate_recovery_codes()
     async with second_factor._storage() as session:
@@ -233,6 +312,7 @@ async def _new_recovery_codes(user_id: str) -> list[str]:
 async def begin(user_id: str, account: str) -> dict:
     """Start setup. The secret in the result is shown once and is not retrievable later."""
     require_enabled()
+    await require_ready()
     try:
         exempt = await second_factor._is_service_account(user_id)
     except Exception:
@@ -254,6 +334,7 @@ async def confirm(user_id: str, code: object) -> list[str]:
     Safe to repeat: an unfinished confirm is completed, a finished one is refused.
     """
     require_enabled()
+    await require_ready()
     active = await _active(user_id)
     if active is not None:
         if await _ks(_refuse_foreign_rules, user_id) == "ours":
@@ -262,7 +343,9 @@ async def confirm(user_id: str, code: object) -> list[str]:
         # shown, so a valid code gets enforcement and a fresh set.
         await _verify(user_id, code)
         await _ks(_enforce, user_id, active.credential_id)
-        return await _new_recovery_codes(user_id)
+        codes = await _new_recovery_codes(user_id)
+        await end_sessions(user_id)
+        return codes
     confirmed = await second_factor.confirm_enrolment(user_id, code)
     await _ks(_refuse_foreign_rules, user_id)
     credential_id, created = await _ks(_place_credential, user_id, confirmed.secret)
@@ -274,6 +357,7 @@ async def confirm(user_id: str, code: object) -> list[str]:
             await _ks(_delete_credential, credential_id)
         raise
     await _ks(_enforce, user_id, credential_id)
+    await end_sessions(user_id)
     return codes
 
 
@@ -296,6 +380,7 @@ async def _remove(user_id: str) -> None:
     async with second_factor._storage() as session:
         await session.execute(delete(UserTotpFactor).where(UserTotpFactor.user_id == user_id))
     await _ks(_delete_credentials, user_id)
+    await end_sessions(user_id)
 
 
 async def disable(user_id: str, code: object) -> None:

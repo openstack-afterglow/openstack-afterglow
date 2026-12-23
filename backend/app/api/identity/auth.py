@@ -587,8 +587,27 @@ async def recover_personal_project(
         return publish_refresh_cookie(response, await _login(request, req, background_tasks, operation))
 
 
+async def _second_factor_step(account: dict, req: LoginRequest, data: dict | None, operation: NativeOperation) -> dict:
+    """Token data of a login that satisfied the second-factor policy, or the next step as an error."""
+    from app.services import second_factor_login
+
+    if data is not None and data.get("second_factor_passed"):
+        return data
+    try:
+        data = await second_factor_login.password_login(account, req.password, req.code, data, operation=operation)
+    except (HTTPException, DomainAuthError):
+        raise
+    except Unauthorized as exc:
+        raise HTTPException(status_code=401, detail="인증 실패") from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503, detail="인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+        ) from exc
+    return {**data, "second_factor_passed": True}
+
+
 async def _login(request: Request, req: LoginRequest, background_tasks: BackgroundTasks, operation: NativeOperation):
-    from app.services import backup_system_account
+    from app.services import backup_system_account, second_factor_login
     from app.services.account_identity import authenticate_password, password_account
     from app.services.domain_auth import DomainAuthDenied, get_policy, require_password
 
@@ -611,9 +630,12 @@ async def _login(request: Request, req: LoginRequest, background_tasks: Backgrou
     except (HTTPException, DomainAuthError):
         raise
     except Exception as exc:
-        raise HTTPException(
-            status_code=503, detail="인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
-        ) from exc
+        if not second_factor_login.password_accepted(exc):
+            raise HTTPException(
+                status_code=503, detail="인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+            ) from exc
+        # Keystone accepted the password and enforces the account's second factor.
+        data = await _second_factor_step(account, req, None, operation)
 
     assert_domain_resource(account["domain_id"], data.get("identity_domain_id"))
     if data.get("user_id") != account["id"]:
@@ -625,6 +647,9 @@ async def _login(request: Request, req: LoginRequest, background_tasks: Backgrou
 
     with authentication_step("password_policy"):
         await require_password(account["domain_id"], data["email"])
+    if second_factor_login.enabled():
+        with authentication_step("second_factor"):
+            data = await _second_factor_step(account, req, data, operation)
     # Policy I/O must not carry pre-proof directory authority into provisioning.
     operation.invalidate()
     data = await _prepare_initial_session(data, operation=operation)

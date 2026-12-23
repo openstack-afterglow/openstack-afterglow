@@ -93,6 +93,8 @@ async def env(tmp_path, monkeypatch):
         ks=FakeKeystone(),
         records=[],
         live_user=USER,
+        ready=True,
+        ended=[],
     )
 
     async def get_redis():
@@ -109,6 +111,16 @@ async def env(tmp_path, monkeypatch):
             raise RuntimeError("token revoked")
         return {"user_id": state.live_user}
 
+    async def probe():
+        return state.ready
+
+    async def revoke_user_sessions(user_id, **kwargs):
+        state.ended.append(user_id)
+        return 1
+
+    monkeypatch.setattr(enrolment, "_probe", probe)
+    monkeypatch.setattr(enrolment, "_ready_cache", None)
+    monkeypatch.setattr("app.services.session_store.revoke_user_sessions", revoke_user_sessions)
     monkeypatch.setattr(svc, "_factory", lambda: factory)
     monkeypatch.setattr(svc, "_redis", get_redis)
     monkeypatch.setattr(svc, "get_settings", lambda: state.settings)
@@ -174,6 +186,7 @@ async def test_enrolment_writes_credential_row_and_rules_and_keeps_other_options
     assert await enrolment.status(USER) == {
         "state": "active",
         "required": False,
+        "ready": True,
         "enforced": True,
         "operator_rules": False,
         "stray_credentials": 0,
@@ -567,6 +580,7 @@ async def test_http_administrator_cannot_disable(env, http):
     assert (await http.get(BASE)).json() == {
         "state": "active",
         "required": True,
+        "ready": True,
         "enforced": True,
         "operator_rules": False,
         "stray_credentials": 0,
