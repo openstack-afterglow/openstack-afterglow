@@ -543,7 +543,13 @@ async def require_first_login(user_id: str) -> None:
 
     Approval may come days after the provider proved the identity. The account's own
     sign-in secret must not make it usable before a fresh provider check succeeded.
+    A deployment without a database has no signup requests; a configured but
+    unreachable database refuses instead of guessing.
     """
+    from app import database
+
+    if not database.is_db_configured():
+        return
     try:
         async with svc._factory()() as session:
             waiting = (

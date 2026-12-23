@@ -363,8 +363,13 @@ async def test_interrupted_approval_keeps_the_decision_and_resumes(signup, monke
     assert login.user_id == "new-user"
 
 
-async def test_approved_account_is_unusable_until_a_fresh_provider_login(signup):
+async def test_approved_account_is_unusable_until_a_fresh_provider_login(signup, monkeypatch):
+    from app import database
+
     fixture = signup
+    # Without any database there are no signup requests and nothing to refuse.
+    await native_signup.require_first_login("new-user")
+    monkeypatch.setattr(database, "is_db_configured", lambda: True)
     await approved(fixture)
     # The sign-in secret alone must not open the account on a proof that may be days old.
     with pytest.raises(svc.DomainAuthDenied) as early:
