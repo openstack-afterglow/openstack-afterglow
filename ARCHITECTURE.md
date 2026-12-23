@@ -2533,9 +2533,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "967af784ac7ee9ef72dd730788404e96bc4304e47d4c9dfc7c3033eb5e64f28d",
-  "reviewed_at": "2026-12-23T16:37:58Z",
-  "summary": "관리자 승인 OIDC(GitLab) 가입: 제출은 신청 행과 AES-GCM 봉인 비밀번호만 만들고 Keystone 계정은 승인 때만 생성, 승인 시 충돌 재검사, 14일 만료(lazy + signup-request-expiry role), account_status 없는 native provider의 가입 차단, pinned 운영자 문서 + SQL native_mapping_rules 기록 규칙, SQL 122(sealed 컬럼·expires_at), 관리자 패널·9개 locale을 source에서 검토했다."
+  "source_sha256": "c773f7a2f9d3a938d8d65bfc10a87e4e8104d9e06f718e6ec229a7391844bfb0",
+  "reviewed_at": "2026-12-23T18:12:19Z",
+  "summary": "OIDC 관리자 승인 가입 리뷰 차단 사항 반영: 교환 전 계정 ID 확정(resolve_account)과 교환 후 동일 ID 요구, OIDC 신규 계정 상시 관리자 승인, 승인 결정 선커밋·activating 저널·거절 취소, SQL 122 bootstrap 필수 적용·검증(first_login_at 추가), provider revision 결속·첫 provider 로그인 게이트, stale mapping 규칙 미복원, 메일함 코드 원자 소비·공유 시도 예산, Kolla precheck와 런타임 규칙 형태 일치, 봉인 비밀번호 백업 보존 문서화"
 }
 ```
 <!-- architecture-review:end -->
