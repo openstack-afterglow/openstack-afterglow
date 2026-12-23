@@ -14,14 +14,14 @@
 
 새 세션을 만드는 곳은 두 함수뿐이다. 두 곳 모두 세션 발급(`_build_token_response`)보다 앞이어야 한다.
 
-- [ ] `backend/app/api/identity/auth.py::_login` — `requirement(account["id"], "password")`. 비밀번호 확인과 `native_signup.require_first_login`·`require_password` 뒤, `_prepare_initial_session` 앞. `must_enrol`은 비밀번호가 증명된 뒤에만 알린다(계정 존재 노출 방지).
-- [ ] `backend/app/api/identity/auth.py::issue_federated_login` — `requirement(user_id, "federated")`. `_enforce_session_policy`와 두 번째 신원 확인 뒤, `_prepare_initial_session` 앞.
+- [x] `backend/app/api/identity/auth.py::_login` — `requirement(account["id"], "password")`. 비밀번호 확인과 `native_signup.require_first_login`·`require_password` 뒤, `_prepare_initial_session` 앞. `must_enrol`은 비밀번호가 증명된 뒤에만 알린다(계정 존재 노출 방지).
+- [x] `backend/app/api/identity/auth.py::issue_federated_login` — `requirement(user_id, "federated")`. `_enforce_session_policy`와 두 번째 신원 확인 뒤, `_prepare_initial_session` 앞.
 
 Federated 로그인을 호출하는 경로. Challenge 응답과 브라우저 결속을 여기서 처리한다.
 
-- [ ] `backend/app/api/identity/domain_auth.py::_finish_provider_login` — 현재는 모든 예외에서 native token을 폐기하고 state cookie를 지운다. "코드 필요"는 일회용·브라우저 결속 challenge로 바꾸고, 그동안 token은 서버에 봉인해 두거나 폐기 후 다시 교환한다.
-- [ ] `backend/app/api/identity/domain_auth.py::provider_callback` — `_finish_provider_login` 호출자
-- [ ] `backend/app/api/identity/domain_auth.py::provider_entry` — `_finish_provider_login` 호출자
+- [x] `backend/app/api/identity/domain_auth.py::_finish_provider_login` — 현재는 모든 예외에서 native token을 폐기하고 state cookie를 지운다. "코드 필요"는 일회용·브라우저 결속 challenge로 바꾸고, 그동안 token은 서버에 봉인해 두거나 폐기 후 다시 교환한다.
+- [x] `backend/app/api/identity/domain_auth.py::provider_callback` — `_finish_provider_login` 호출자
+- [x] `backend/app/api/identity/domain_auth.py::provider_entry` — `_finish_provider_login` 호출자
 
 이미 있는 세션을 이어 가는 경로. 스위치를 켜기 전의 관리자 세션과 새로 관리자가 된 사용자의 세션이 계속 살아남지 않게 한다. 세션에 두 번째 요소를 통과한 시각을 기록하고 확인한다.
 
@@ -31,8 +31,8 @@ Federated 로그인을 호출하는 경로. Challenge 응답과 브라우저 결
 
 비밀번호만으로 Keystone에 인증하는 경로. 사용자에게 MFA 규칙이 생기면 코드를 함께 보내지 않는 한 실패한다.
 
-- [ ] `backend/app/services/keystone.py::authenticate` — `password`+`totp` 요청을 만드는 단일 지점. 401 receipt(코드 필요)와 비밀번호 오류를 구분한다.
-- [ ] `backend/app/services/account_identity.py::authenticate_password` — 코드 오류를 비밀번호 잠금 횟수로 세지 않는다.
+- [x] `backend/app/services/keystone.py::authenticate` — `password`+`totp` 요청을 만드는 단일 지점. 401 receipt(코드 필요)와 비밀번호 오류를 구분한다.
+- [x] `backend/app/services/account_identity.py::authenticate_password` — 코드 오류를 비밀번호 잠금 횟수로 세지 않는다.
 - [ ] `backend/app/services/domain_auth.py::complete_account_link` — 비밀번호로 증명하는 provider 연결
 - [ ] `backend/app/api/identity/profile.py::change_password` — 현재 비밀번호 확인
 - [ ] `backend/app/services/account_recovery.py::request_email_change` — 현재 비밀번호 확인
@@ -49,11 +49,23 @@ Federated 로그인을 호출하는 경로. Challenge 응답과 브라우저 결
 - [x] 운영 Keystone의 credential 정책은 기본값(RULE_ADMIN_REQUIRED)이다(요청자가 운영 29.1.1.dev3에서 확인). 그래도 기록된 credential ID만 읽는다.
 - [x] pytest `tests/test_second_factor_enrolment.py` (가짜 Keystone client. 실제 Keystone 확인은 아래 항목에 남음)
 
-#### Slice 2b와 rollout에 남은 것
+#### Slice 2b (구현됨): 로그인 연결
 
-- [ ] 로그인 경로는 활성 요소가 있는 사용자에게 `ensure_enforced(user_id)`를 호출하고, federated 검증은 `active_secret(user_id)`를 `verify_code`에 넘긴다.
-- [ ] `must_enrol`인 사람을 위한 등록 전용 세션. 2a의 endpoint는 일반 세션을 요구한다.
-- [ ] 등록 뒤 기존 비밀번호 세션의 project 전환은 Keystone이 거부한다(`proposal.md`). 등록·해제·초기화 뒤 세션 폐기와 재로그인 안내.
+- [x] `services/second_factor_login.py`: 비밀번호 로그인(`password_login`), provider 로그인(`federated_gate`·`redeem_federated`), 등록 전용 ticket(`enrol_begin`·`enrol_confirm`)
+- [x] 검사 위치는 계획과 다르다. Provider 로그인은 `issue_federated_login` 안이 아니라 그 호출자 `_finish_provider_login`의 맨 앞에서 검사한다. 코드가 확인된 뒤 `issue_federated_login`이 session policy와 신원 확인을 처음부터 다시 실행한다.
+- [x] 준비 확인 `second_factor_enrolment.ready`(probe, 60초·실패 10초 cache). 준비되지 않으면 등록과 요소가 있는 사용자의 로그인을 503 `second_factor_not_ready`로 거부
+- [x] 등록·해제·초기화 뒤 사용자의 모든 세션 폐기(`end_sessions`)
+- [x] Host 복구 `backend/scripts/reset_second_factor.py`
+- [x] pytest `tests/test_second_factor_login.py`(Keystone 29.1.0에서 측정한 동작을 흉내 낸 가짜)
+- [ ] 스위치를 켜기 전부터 있던 관리자 세션과 새로 관리자가 된 사람의 기존 세션은 만료까지 유지된다(위 "이미 있는 세션" 세 항목). Rollout 때 세션을 폐기한다.
+- [ ] 요소가 있는 사용자는 비밀번호 변경·이메일 변경·비밀번호로 증명하는 provider 연결을 할 수 없다(위 세 항목, Keystone이 비밀번호만으로는 401 receipt를 준다). 세션은 만들어지지 않는다.
+- [ ] Federated 로그인에 규칙이 걸린 상태, 401 receipt 형식, probe 응답(400/401)은 실제 Keystone에서 확인하지 않았다.
+
+#### Rollout에 남은 것
+
+- [x] 로그인 경로는 활성 요소가 있는 사용자에게 `ensure_enforced(user_id)`를 호출하고, federated 검증은 `active_secret(user_id)`를 `verify_code`에 넘긴다.
+- [x] `must_enrol`인 사람을 위한 등록 전용 세션. 2a의 endpoint는 일반 세션을 요구한다.
+- [x] 등록 뒤 기존 비밀번호 세션의 project 전환은 Keystone이 거부한다(`proposal.md`). 등록·해제·초기화 뒤 세션 폐기와 재로그인 안내.
 
 - [x] 규칙은 `["password","totp"]`에 `["mapped"]`(배포의 federation method)와 `["application_credential"]`을 더해 쓴다. 기존 규칙과 다른 user options를 보존한다. 이유는 `proposal.md`의 "반드시 반영할 사실" 1·2.
 - [ ] 규칙을 쓰기 전 Keystone `[auth] methods`에 `totp`가 있는지, 쓴 뒤 비밀번호만으로 거부되는지 확인한다. 아니면 활성화하지 않는다.

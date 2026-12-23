@@ -72,10 +72,73 @@ Keystone은 `totp`를 단독 인증 방법으로도 받는다. `[auth] methods`�
 - 서비스 계정은 등록할 수 없다(403 `second_factor_exempt`).
 - 등록 confirm은 사용자의 기록되지 않은 `totp` credential을 지운다. Keystone은 사용자의 모든 `totp` credential을 받으므로 Afterglow가 모르는 비밀이 남으면 안 된다.
 
+## Slice 2b 설계 (로그인 연결)
+
+### Rollout 전제 (필수)
+
+스위치를 켜기 전에 두 가지가 모두 참이어야 한다.
+
+1. Keystone `[auth] methods`에 `totp`가 있다. 없으면 규칙이 조용히 `["password"]`로 약해진다. Afterglow는 probe로 확인해 등록과 요소가 있는 사용자의 로그인을 거부하지만, Keystone에 직접 하는 비밀번호 로그인은 막지 못한다.
+2. Keystone 정책에서 `identity:get_credential`·`list_credentials`·`create_credential`·`update_credential`·`delete_credential`이 admin 전용이다. Keystone 29.1.0 기본 정책에서는 일반 사용자 token이 자기 `totp` credential의 비밀을 읽고(200) 두 번째 `totp` credential을 만들 수 있었다(201). `identity:ec2_*`(OS-EC2 API)는 그대로 둔다. Afterglow의 S3 연결이 사용자 token으로 `/users/{id}/credentials/OS-EC2`를 쓴다.
+
+Afterglow가 generic credential API를 부르는 곳은 두 군데이고 둘 다 서비스 admin 연결이다: `second_factor_enrolment`와 관리자 화면 `/api/v1/admin/user-credentials`. 사용자 token으로 부르는 곳은 없다. 관리자 화면 API는 시스템 관리자가 다른 사용자의 `totp` credential을 읽거나 만들 수 있게 한다(남은 위험).
+
+### 비밀번호 로그인
+
+Ticket 없이 같은 요청에 코드를 받는다. 브라우저는 두 번째 요청에 username·password·code를 함께 보내고 서버는 비밀번호를 어디에도 저장하지 않는다. 가장 단순하고, 훔칠 ticket도 서버에 둘 비밀번호도 없다.
+
+1. 지금처럼 비밀번호만으로 Keystone에 인증한다. 틀리면 지금과 같은 401이고 정책은 읽지 않는다. 그래서 틀린 비밀번호의 응답으로는 요소가 있는지 알 수 없다.
+2. Keystone이 401 receipt(`MissingAuthMethods`)를 주면 비밀번호는 맞고 규칙이 실제로 강제되고 있다는 뜻이다. Token이 나오면 기존 검사 뒤에 정책을 읽는다.
+3. `required`: `ensure_enforced` → 준비 확인 → 코드가 없으면 401 `second_factor_required`. 코드가 있으면 Afterglow가 먼저 검증한다(예산, 재사용 방지, 복구 코드). 그 뒤 Keystone에 `password`+`totp`로 인증하고 그 token으로 세션을 만든다.
+4. Keystone에 보내는 passcode는 사용자가 입력한 값이 아니라 Afterglow가 비밀로 계산한 현재 step의 코드다. Keystone은 복구 코드를 모르고 다음 step 코드를 거부하기 때문이다. Keystone 시계가 늦을 수 있어 거부되면 이전 step으로 한 번 더 시도한다. 둘 다 거부되면 503 `second_factor_unavailable`이고 비밀번호 실패로 세지 않는다.
+5. 비밀번호만으로 token이 나왔는데 정책이 `required`이면 Keystone이 강제하지 않고 있던 것이다. 그 token은 폐기하고 규칙을 복구한 뒤 probe를 새로 실행한다. `totp`가 없으면 503 `second_factor_not_ready`다.
+6. Afterglow가 쓰지 않은 규칙 때문에 receipt가 오면 503 `second_factor_unavailable`이다.
+
+### Provider 로그인
+
+`_finish_provider_login` 맨 앞에서 검사한다. `required`이면 native token을 포함한 로그인 정보를 AES-GCM으로 봉인해 Redis에 5분 두고, 일회용·브라우저 결속 ticket을 401 `second_factor_required`로 돌려준다. `POST /providers/second-factor`가 ticket을 `GETDEL`로 소비하고 코드를 검증한 뒤 `issue_federated_login`을 처음부터 실행한다. TOTP 코드는 `active_secret`로, 복구 코드는 직접 사용한다.
+
+- 틀린 코드: ticket은 소비되고 남은 시간만큼 유효한 새 ticket이 403 `second_factor_invalid` 응답에 온다. 추측은 사용자 예산(시간당 15회)이 막는다.
+- 다른 브라우저, 예산 초과, 장애, 요소 제거: native token을 폐기하고 로그인을 끝낸다.
+- 만료: Redis가 ticket을 지운다. 이때는 봉인된 token을 폐기할 수 없고 Keystone 만료까지 남는다. 봉인 키 없이는 꺼낼 수 없다.
+
+### 시스템 관리자 등록 (`must_enrol`)
+
+세션을 만들지 않고 native token을 폐기한다. 403 `second_factor_enrolment_required`로 등록 전용 ticket(10분, 브라우저 결속)을 준다. 이 ticket은 `POST /providers/second-factor/enrolment`와 `.../enrolment/confirm`에서만 통하고 확인이 성공하면 지워진다. 등록 시작·재시도를 위해 일회용은 아니며 코드 시도는 사용자 예산을 쓴다. 등록 뒤에는 새로 로그인한다.
+
+모든 관리자가 잠겼을 때는 host에서 `backend/scripts/reset_second_factor.py --user-id <id>`를 실행한다(`docs/deployment.md`).
+
+### 준비 확인 (probe)
+
+`POST /v3/auth/tokens`에 `{"methods":["totp"],"totp":{}}`를 인증 없이 보낸다. Keystone은 로드되지 않은 method를 plugin 실행 전에 401 "unsupported method"로 거부하고, 로드된 `totp` plugin은 `user`가 없는 요청을 400으로 거부한다. 400, 또는 "unsupported"가 없는 401만 준비됨으로 본다. 결과는 60초(실패는 10초) process 안에 둔다. Keystone source 기준이며 실제 Keystone에서 확인하지 않았다.
+
+### 세션
+
+등록·해제·초기화가 끝나면 그 사용자의 모든 Afterglow 세션을 폐기한다(현재 세션 포함). 비밀번호만으로 만든 세션의 token은 규칙이 생긴 뒤 rescope가 401이므로 project 전환에서 실패하는 대신 다시 로그인하게 된다. 폐기 실패는 등록 결과를 되돌리지 않는다(복구 코드는 한 번만 보인다).
+
+### 세션을 만드는 경로
+
+Afterglow 세션은 `_build_token_response`의 `session_store.store_session` 한 곳에서만 만들어진다.
+
+| 경로 | 상태 |
+|------|------|
+| `POST /auth/login`, `POST /auth/personal-project/recovery` (`_login`) | 적용 |
+| `POST /auth/providers/callback`, `/providers/entry` (`_finish_provider_login`) | 적용. 가입 승인 뒤 첫 로그인과 계정 연결 확인(entry)도 이 경로다 |
+| `POST /auth/providers/second-factor` | 코드 확인 뒤에만 세션 |
+| `POST /auth/refresh`, `/token/project`, `/token/domain`, `/token/workspace` | 기존 세션의 연장. 새 검사는 없다. 스위치를 켜기 전의 관리자 세션은 만료까지 남는다(미해결) |
+| `/providers/link`, `/providers/link/authenticated` | 세션을 만들지 않는다. 요소가 있는 사용자의 비밀번호 증명은 실패한다(미해결) |
+| `/providers/signup*` | 세션을 만들지 않는다 |
+| MCP OAuth 동의, chat | Afterglow 세션을 만들지 않는다(`store_session`·`sign_access`·`sign_refresh` 호출자는 `_build_token_response`뿐). MCP 동의 endpoint는 이미 있는 세션(`get_current_user`)을 요구한다. MCP는 application credential로 Keystone에 인증하며 규칙의 `application_credential`로 통과한다(제외, 사람이 없는 경로) |
+| API 파일 로그인 | backend에 별도 세션 발급 경로가 없다. `store_session` 호출자를 기준으로 확인했다 |
+
 ## 남은 위험
 
 - Afterglow 서비스 계정(`service_user_id`)은 제외된다. 사람이 그 계정으로 로그인하면 두 번째 요소 없이 들어온다. 스위치를 켜기 전에 사람과 서비스의 계정을 분리해야 한다.
-- 스위치를 켜면 Redis·SQL·Keystone 장애 때 로그인이 거부된다(의도한 fail-closed). 관리자가 모두 잠겼을 때의 host 복구 절차는 slice 2에서 정한다.
+- 스위치를 켜면 Redis·SQL·Keystone 장애 때 로그인이 거부된다(의도한 fail-closed). 관리자가 모두 잠겼을 때는 `backend/scripts/reset_second_factor.py`를 쓴다.
+- 스위치를 켜기 전에 만들어진 관리자 세션은 만료까지 유지된다. 스위치를 켤 때 세션을 폐기한다.
+- 요소가 있는 사용자는 비밀번호 변경, 이메일 변경, 비밀번호로 증명하는 provider 연결을 할 수 없다. Keystone이 비밀번호만으로는 인증을 거부하기 때문이다.
+- 시스템 관리자는 `/api/v1/admin/user-credentials`로 다른 사용자의 `totp` credential을 읽거나 만들 수 있다.
+- Provider 로그인 ticket이 만료되면 봉인된 native token은 폐기되지 않고 Keystone 만료까지 남는다.
 - 비밀번호를 아는 공격자는 시도 예산을 소진시켜 최대 한 시간 동안 본인의 로그인을 막을 수 있다.
 
 ## 범위 밖

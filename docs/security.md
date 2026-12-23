@@ -97,9 +97,9 @@ Backend `uv.lock`, frontend Bun·npm lock, root CLI `uv.lock`, operator `uv.lock
 - **원자적 family 회수**: Redis Lua는 refresh/작업 전환과 같은 직렬화 경계에서 현재 family/JTI를 제거하고 그 시점의 native token을 캡처합니다. 이전 JTI alias는 최신 family 회수 대상으로만 해석하며 이전 bearer를 되살리지 않습니다. 이후 각 captured token의 native revoke를 수행하므로 느린 native 호출 전에 Afterglow 자격은 제거됩니다. Strict recovery caller는 모든 captured token을 시도한 뒤 실패를 알리며 삭제한 family를 복원하지 않습니다.
 - **정확한 native revoke 증거**: 회수할 subject token이 reset으로 이미 무효여도 operator 인증으로 그 exact token을 revoke합니다. Native token endpoint의 정확한404 `Failed to validate token`/`Could not recognize Fernet token`만 이미 무효화로 수용합니다. 일반 proxy/endpoint/directory404, 권한/연결 오류는 성공 증거가 아닙니다. 이 회수는 Afterglow가 캡처한 세션/token 범위이며 모든 외부 IdP 세션·직접 발급 Keystone 자격·application credential 전체 회수 보장이 아닙니다.
 
-### TOTP 2단계 인증 (핵심만 구현, 로그인 미연결)
+### TOTP 2단계 인증 (기본 꺼짐)
 
-시스템 관리자는 필수, 일반 사용자는 선택이다. 서비스 계정·application credential·trust·자동화는 제외한다. `[security].totp_enabled`는 기본 false이며 현재는 켜도 로그인에 적용되지 않는다. 로그인 연결 전에는 2단계 인증이 있다고 간주하지 않는다.
+시스템 관리자는 필수, 일반 사용자는 선택이다. 서비스 계정·application credential·trust·자동화는 제외한다. `[security].totp_enabled`는 기본 false다. 켜면 비밀번호 로그인은 Keystone이 `password`+`totp`로 강제하고 provider 로그인은 Afterglow가 일회용·브라우저 결속 ticket 뒤에서 코드를 확인한다. 켜기 전 필수 전제(Keystone `totp` method, credential 정책 admin 전용)와 host 복구는 `docs/deployment.md`, 흐름과 남은 위험은 `openspec/changes/2026-12-24-totp-second-factor/proposal.md`에 있다. 스위치를 켜고 전제를 확인하기 전에는 2단계 인증이 있다고 간주하지 않는다.
 
 - 활성 비밀은 Keystone `totp` credential에만 있다. SQL에는 확인 전 비밀의 행 결속 AES-GCM 암호문(15분, 활성화 때 삭제)과 복구 코드의 salted hash만 있다.
 - 같은 time step은 사용자당 한 번만, 복구 코드는 한 번만 쓸 수 있다. 동시 제출은 하나만 통과한다.
