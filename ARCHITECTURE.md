@@ -405,7 +405,7 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 인스턴스 상세는 `InstanceDetailPanel`이 하나의 `createInstanceUsageController`를 소유해 생성일 아래 만료일·만료 동작 표시와 header의 기간 연장 modal(`UsageScheduleSection`)이 같은 조회 결과를 공유한다. `#usage-schedule` 알림 링크는 modal을 한 번 열고, 사용 기간 조회 실패는 패널에서 오류와 재시도를 표시해 자동 보류·삭제 대상이 만료 정보 없이 보이지 않게 한다. 인스턴스 상세의 파일 스토리지 접근 권한·Afterglow 정보(union strategy/libraries) 섹션은 제거했으며 해당 backend API는 유지한다.
 
-관리자 `/admin/all-instances`는 기존 Nova `/servers/detail` 페이지에서 `addresses`의 `OS-EXT-IPS:type`으로 고정·유동 IPv4/IPv6를 분리한다. 소유 범위와 기존 서버 필터의 교집합에서 `ip` 및 `ip_cidr` 조건을 평가한 뒤 정렬·marker를 적용한다. 미확인 주소는 빈 주소와 구별하며 필터 정확성을 보장할 수 없으면502로 실패한다. 인스턴스별 provider 조회나 권한 변경은 없다.
+관리자 `/admin/all-instances`는 기존 Nova `/servers/detail` 페이지에서 `addresses`의 `OS-EXT-IPS:type`으로 고정·유동 IPv4/IPv6를 분리한다. 소유 범위와 기존 서버 필터의 교집합에서 `ip` 및 `ip_cidr` 조건을 평가한 뒤 정렬·marker를 적용한다. 미확인 주소는 빈 주소와 구별하며 필터 정확성을 보장할 수 없으면502로 실패한다. 인스턴스별 provider 조회나 권한 변경은 없다. `/admin/instances`는 표와 모바일 카드에 주소 유형을 분리해서 표시한다. IP 필터는 기존 전체 인벤토리 query와 첫 페이지 초기화 흐름을 따르고, regex는 로드한 행만 대상으로 한다. 기존 scoped `all-subnets` 목록은 선택적 CIDR 제안에만 사용한다.
 
 사용자 `/instances` 및 관리자 `/admin/all-instances` 목록의 `usage_expires_at`은 기존 Nova 행에서 `instance_usage.inventory_expiry`가 검증한 적용 중 일정이며 별도 VM 조회를 하지 않는다. 승인 대기 날짜를 사용하지 않는다. `UsageExpiryNotice`는 동일한 7일·3일·1일 기준을 사용자/관리자 행의 `Pill`과 상세 `Alert`에 적용한다. 상세는 `createInstanceUsageController`의 현재 일정을 사용하며, 대시보드 상단은 활성 프로젝트 `UsageScheduleReminders` 조회·알림 권한 경계를 그대로 쓴다.
 
@@ -2537,9 +2537,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "92930a95840c2924a3810170b543dc05a7102eba91f32b386c7d50e005c214e2",
-  "reviewed_at": "2026-12-24T08:32:03Z",
-  "summary": "관리자 인스턴스 Nova 주소와 전체 인벤토리 IP 필터 계약 검토"
+  "source_sha256": "e2dc8c413d9d1c5a5c8c3372fca6d6487ccedf10b7eb29621f9019eb31d59e06",
+  "reviewed_at": "2026-12-24T09:05:59Z",
+  "summary": "관리자 인스턴스 표·모바일의 Nova IP 표시, 전체 IPv4/IPv6 검색 및 CIDR 필터, 검증 오류와 스코프·페이지네이션 계약 검토"
 }
 ```
 <!-- architecture-review:end -->
