@@ -1,3 +1,5 @@
+import { t as applicationsText } from '$lib/i18n/ns/drover-pages';
+import type { ApplicationRequest } from '$lib/api/k3sApplications';
 import { t } from '$lib/i18n/ns/drover';
 import { api, ApiError } from '$lib/api/client';
 import { streamK3sProgress } from '$lib/api/k3sSseStream';
@@ -81,10 +83,13 @@ export function createK3sClusterListController(opts: K3sClusterListOpts) {
   async function createCluster(form: {
     name: string; agent_count: number; agent_flavor_id: string;
     network_id: string; key_name: string; os_type: string; template_id?: string;
-    master_count: number; stampede_enabled?: boolean;
+    master_count: number; stampede_enabled?: boolean; application_template?: ApplicationRequest;
   }) {
     if (!get(k3sPermissions).editClusters) return;
     if (creating) return;
+    let { application_template: application, ...clusterForm } = form;
+    const hasApplication = !!application;
+    form = clusterForm;
     const progress = createK3sProgress();
     k3sOperations.track(progress, form.name);
     const ctx = beginExperienceAction('k3s', 'create', 'shared.stream');
@@ -95,25 +100,29 @@ export function createK3sClusterListController(opts: K3sClusterListOpts) {
     showModal = false;
     try {
       const body = {
-        name: form.name,
-        agent_count: form.agent_count,
-        os_type: form.os_type,
-        ...(form.agent_flavor_id ? { agent_flavor_id: form.agent_flavor_id } : {}),
-        ...(form.network_id ? { network_id: form.network_id } : {}),
-        ...(get(k3sPermissions).adminCredentials && form.key_name ? { key_name: form.key_name } : {}),
-        ...(form.template_id ? { template_id: form.template_id } : {}),
+        name: clusterForm.name,
+        agent_count: clusterForm.agent_count,
+        os_type: clusterForm.os_type,
+        ...(clusterForm.agent_flavor_id ? { agent_flavor_id: clusterForm.agent_flavor_id } : {}),
+        ...(clusterForm.network_id ? { network_id: clusterForm.network_id } : {}),
+        ...(get(k3sPermissions).adminCredentials && clusterForm.key_name ? { key_name: clusterForm.key_name } : {}),
+        ...(clusterForm.template_id ? { template_id: clusterForm.template_id } : {}),
+        ...(application ? { master_count: clusterForm.master_count, application_template: application } : {}),
         // Drover enables omitted requests; always send the user's choice so switching it off opts out.
-        stampede_enabled: form.stampede_enabled ?? true,
+        stampede_enabled: clusterForm.stampede_enabled ?? true,
       };
-      for await (const msg of streamK3sProgress('/api/v1/k3s/clusters/async', {
-        method: 'POST', body, token: opts.token(), projectId: opts.projectId(), experience: ctx,
-      })) {
+      const stream = streamK3sProgress('/api/v1/k3s/clusters/async', {
+        method: 'POST', body, token: opts.token(), projectId: opts.projectId(), experience: ctx, ...(hasApplication ? { sensitive: true } : {}),
+      });
+      application = undefined;
+      for await (const msg of stream) {
         if (!current() || !k3sOperations.owns(progress)) { experienceDiscarded(ctx, 'scope_changed'); break; }
         progress.apply(msg, ctx);
       }
     } catch (e) {
       if (current() && k3sOperations.owns(progress)) {
-        if (e instanceof ApiError && e.code === 'drover_pre_admission_refused') refuse(progress, e, ctx);
+        if (hasApplication) progress.disconnect(applicationsText('apps.requestFailed'));
+        else if (e instanceof ApiError && e.code === 'drover_pre_admission_refused') refuse(progress, e, ctx);
         else progress.disconnect(String(e));
       }
     } finally {
