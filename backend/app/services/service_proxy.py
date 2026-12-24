@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import ssl
@@ -177,6 +178,43 @@ def _forwarded_headers(request: Request) -> dict[str, str]:
     return headers
 
 
+_DROVER_APPLICATION_ERRORS = frozenset(
+    {
+        "application_template_not_found",
+        "invalid_application_inputs",
+        "application_minimum_nodes",
+        "application_installation_not_found",
+        "application_storage_unavailable",
+        "cluster_not_found",
+        "cluster_not_active",
+        "application_already_installed",
+        "application_not_failed",
+        "application_installation_busy",
+    }
+)
+
+
+async def _drover_application_error(upstream: httpx.Response) -> JSONResponse:
+    # In particular, FastAPI/Pydantic validation errors may echo the submitted input.
+    detail = "application_request_failed"
+    try:
+        body = bytearray()
+        async for chunk in upstream.aiter_bytes(chunk_size=4096):
+            body.extend(chunk)
+            if len(body) > 16 * 1024:
+                break
+        else:
+            payload = json.loads(body)
+            code = payload.get("detail") if isinstance(payload, dict) else None
+            if isinstance(code, str) and code in _DROVER_APPLICATION_ERRORS:
+                detail = code
+    except (ValueError, httpx.HTTPError):
+        pass
+    return JSONResponse(
+        status_code=upstream.status_code, content={"detail": detail}, headers={"Cache-Control": "no-store"}
+    )
+
+
 async def _forward(
     service_type: str,
     request: Request,
@@ -240,16 +278,32 @@ async def _forward(
             content={"detail": f"{service_type} 서비스를 사용할 수 없습니다"},
         )
 
+    private_drover = sensitive and service_type == "drover"
+    if private_drover and not upstream_response.is_success:
+        try:
+            return await _drover_application_error(upstream_response)
+        finally:
+            await upstream_response.aclose()
+            await client.aclose()
+
     raw_headers = [
         (name.lower().encode("latin-1"), value.encode("latin-1"))
         for name, value in upstream_response.headers.multi_items()
-        if name.lower() not in EXCLUDED_RESPONSE_HEADERS
+        if name.lower() not in EXCLUDED_RESPONSE_HEADERS and not (private_drover and name.lower() == "cache-control")
     ]
+
+    if private_drover:
+        raw_headers.append((b"cache-control", b"no-store"))
 
     async def stream_content():
         try:
             async for chunk in upstream_response.aiter_raw():
                 yield chunk
+        except Exception:
+            if not private_drover:
+                raise
+            # Never surface raw transport errors from a request carrying application inputs.
+            _logger.warning("Upstream private Drover response ended unexpectedly")
         finally:
             await upstream_response.aclose()
             await client.aclose()
@@ -275,6 +329,13 @@ async def proxy(
     if not token or not logical_project_id:
         raise HTTPException(status_code=401, detail="인증이 필요합니다")
     await authorize_service_request(service_type, request, upstream_path)
+    if service_type == "drover" and upstream_path.rstrip("/") == "/v1/clusters/async" and request.method == "POST":
+        # Inspect only after scope authorization; Request.stream() replays the original bytes.
+        try:
+            body = await request.json()
+            sensitive = sensitive or not isinstance(body, dict) or "application_template" in body
+        except (UnicodeError, ValueError):
+            sensitive = True
     content = await prepare_body(request) if prepare_body is not None else None
 
     connection_project_id = token_info.get("connection_project_id", logical_project_id)

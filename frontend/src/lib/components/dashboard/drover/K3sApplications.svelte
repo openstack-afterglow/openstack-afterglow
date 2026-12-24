@@ -1,0 +1,166 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { applicationTitle, t } from '$lib/i18n/ns/drover-pages';
+  import { applicationStatus, applicationTemplates, changeApplication, tooSmall, unavailable, working,
+    ApplicationHttpError, type ApplicationInputs as Inputs, type ApplicationScope,
+    type ApplicationStatus, type ApplicationTemplate } from '$lib/api/k3sApplications';
+  import type { K3sCluster } from '$lib/types/k3s';
+  import { confirmDialog } from '$lib/stores/confirm.svelte';
+  import Alert from '$lib/components/ui/Alert.svelte';
+  import Button from '$lib/components/ui/Button.svelte';
+  import StatusChip from '$lib/components/ui/StatusChip.svelte';
+  import ApplicationInputs from './ApplicationInputs.svelte';
+
+  let { cluster, token, projectId, editable }: { cluster: K3sCluster; token?: string; projectId?: string; editable: boolean } = $props();
+  let templates = $state<ApplicationTemplate[]>([]);
+  let statuses = $state<Record<string, ApplicationStatus | null>>({});
+  let failure = $state('');
+  let pending = $state('');
+  let editor = $state('');
+  let valid = $state(false);
+  let form = $state<{ take: () => Inputs }>();
+  let scope: ApplicationScope | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const heading = $props.id();
+  const states = { PENDING: 'apps.pending', INSTALLING: 'apps.installing', VERIFYING: 'apps.verifying', READY: 'apps.ready',
+    FAILED: 'apps.failed', REMOVING: 'apps.removing', REMOVED: 'apps.removed' } as const;
+  const steps: Record<string, string> = { queued: 'apps.pending', preflight: 'apps.preflight', prepare_guest: 'apps.prepare',
+    'arc-controller': 'apps.controller', 'arc-runners': 'apps.runners', health_checks: 'apps.verifying',
+    remove_namespaces: 'apps.namespaces', complete: 'apps.complete' };
+
+  function safeError(code: string | null) {
+    switch (code) {
+      case 'application_minimum_capacity': case 'application_minimum_nodes': return t('apps.tooSmall');
+      case 'application_health_timeout': return t('apps.healthTimeout');
+      case 'application_removal_timeout': return t('apps.removalTimeout');
+      case 'invalid_application_inputs': return t('apps.invalid');
+      case 'cluster_not_active': return t('apps.clusterInactive');
+      case 'namespace_conflict': case 'helm_release_conflict': return t('apps.conflict');
+      default: return t('apps.requestFailed');
+    }
+  }
+  function hide() { templates = []; statuses = {}; editor = ''; failure = ''; }
+  function schedule(id: string, owner: ApplicationScope) {
+    clearTimeout(timer);
+    const ids = Object.keys(statuses).filter(template => working(statuses[template]?.state));
+    if (!ids.length || owner.signal.aborted) return;
+    timer = setTimeout(() => { void refresh(id, owner, ids); }, 3000);
+  }
+  async function refresh(id: string, owner: ApplicationScope, ids: string[]) {
+    try {
+      const rows = await Promise.all(ids.map(async template => [template, await applicationStatus(id, template, owner)] as const));
+      if (owner.signal.aborted) return false;
+      for (const [template, status] of rows) if (pending !== template) statuses[template] = status;
+      schedule(id, owner);
+      return true;
+    } catch (error) {
+      if (!owner.signal.aborted) {
+        if (unavailable(error)) hide();
+        else failure = 'status';
+      }
+      return false;
+    }
+  }
+  $effect(() => {
+    const id = cluster.id;
+    const project = projectId;
+    void editable;
+    const controller = new AbortController();
+    const owner = { token: untrack(() => token), projectId: project, signal: controller.signal };
+    scope = owner;
+    hide();
+    pending = '';
+    void (async () => {
+      try {
+        const items = await applicationTemplates(owner);
+        if (owner.signal.aborted || !items.length) return;
+        const loaded = await refresh(id, owner, items.map(item => item.id));
+        // A temporary status failure keeps the section with a refresh action; denial and absence hide it.
+        if (!owner.signal.aborted && (loaded || failure === 'status')) templates = items;
+      } catch { /* Optional catalogue is unavailable. */ }
+    })();
+    return () => { controller.abort(); clearTimeout(timer); };
+  });
+
+  async function mutate(template: ApplicationTemplate, action: 'install' | 'retry' | 'remove') {
+    const owner = scope;
+    const id = cluster.id;
+    if (!owner || owner.signal.aborted || pending || !editable || cluster.status !== 'ACTIVE') return;
+    if (action === 'install' && (!form || !valid || tooSmall(template, cluster.master_count, cluster.agent_count))) return;
+    pending = template.id;
+    failure = '';
+    clearTimeout(timer);
+    try {
+      if (action === 'remove' && !await confirmDialog(t('apps.confirmRemove', { name: applicationTitle(template) }))) return;
+      if (owner.signal.aborted || !editable || cluster.status !== 'ACTIVE') return;
+      const response = changeApplication(id, template.id, { ...owner, token }, action, action === 'install' ? form?.take() : undefined);
+      editor = '';
+      const status = await response;
+      if (!owner.signal.aborted) statuses[template.id] = status;
+    } catch (error) {
+      if (!owner.signal.aborted) {
+        if (unavailable(error)) hide();
+        else failure = error instanceof ApplicationHttpError ? error.code ?? 'unknown' : 'unknown';
+      }
+    } finally {
+      if (!owner.signal.aborted) { pending = ''; schedule(id, owner); }
+    }
+  }
+</script>
+
+{#if templates.length}
+  <section class="mt-4 space-y-3" aria-labelledby={heading}>
+    <h2 id={heading} class="text-lg font-semibold text-ink-0">{t('apps.title')}</h2>
+    {#if failure}
+      <Alert>{failure === 'status' ? t('apps.statusFailed') : safeError(failure)}</Alert>
+      {#if failure === 'status'}
+        <Button variant="secondary" onclick={() => {
+          failure = '';
+          if (scope) void refresh(cluster.id, { ...scope, token }, templates.map(item => item.id));
+        }}>{t('apps.refresh')}</Button>
+      {/if}
+    {/if}
+    {#each templates as template (template.id)}
+      {@const status = statuses[template.id]}
+      {@const undersized = tooSmall(template, cluster.master_count, cluster.agent_count)}
+      <article class="space-y-3 rounded-lg border border-line-2 p-4">
+        <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+          <h3 class="font-medium text-ink-0">{applicationTitle(template)}</h3>
+          {#if status}
+            <StatusChip status={Object.hasOwn(states, status.state) ? status.state : undefined} label={Object.hasOwn(states, status.state) ? t(states[status.state]) : t('apps.unknown')} />
+          {:else}
+            <span class="text-sm text-ink-2">{t(status === null ? 'apps.notInstalled' : 'apps.unknown')}</span>
+          {/if}
+        </div>
+        {#if status?.step}
+          {@const step = Object.hasOwn(steps, status.step) ? steps[status.step] as Parameters<typeof t>[0] : undefined}
+          <p class="text-sm text-ink-2">{t('apps.step', { step: step ? t(step) : template.charts?.find(chart => chart.id === status.step)?.id ?? t('apps.unknown') })}</p>
+        {/if}
+        {#if status?.state === 'FAILED'}<Alert>{safeError(status.error_code)}</Alert>{/if}
+        {#if editable && cluster.status === 'ACTIVE' && status !== undefined}
+          {#if !status || status.state === 'REMOVED'}
+            {#if editor === template.id}
+              {#key template.id}
+                <ApplicationInputs {template} bind:this={form} bind:valid />
+              {/key}
+              {#if undersized}<Alert>{t('apps.tooSmall')}</Alert>{/if}
+              <div class="flex flex-wrap gap-2">
+                <Button disabled={!valid || undersized || !!pending} onclick={() => void mutate(template, 'install')}>{t('apps.install')}</Button>
+                <Button variant="secondary" onclick={() => { editor = ''; valid = false; }}>{t('actions.cancel')}</Button>
+              </div>
+            {:else}
+              <Button variant="secondary" disabled={!!pending} onclick={() => { valid = false; editor = template.id; }}>{t('apps.install')}</Button>
+            {/if}
+          {:else if !working(status.state)}
+            <div class="flex flex-wrap gap-2">
+              {#if status.state === 'FAILED'}
+                <Button variant="secondary" disabled={!!pending} onclick={() => void mutate(template, 'retry')}>{t('apps.retry')}</Button>
+              {/if}
+              <Button variant="danger-outline" disabled={!!pending} onclick={() => void mutate(template, 'remove')}>{t('apps.remove')}</Button>
+            </div>
+          {/if}
+        {/if}
+      </article>
+    {/each}
+  </section>
+{/if}

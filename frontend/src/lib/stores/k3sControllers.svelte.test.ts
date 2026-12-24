@@ -458,6 +458,16 @@ describe('Drover handlers independently enforce current exact leaves', () => {
 		await list.createCluster({ ...form, stampede_enabled: choice });
 		expect(mocks.stream.mock.calls[0][1].body.stampede_enabled).toBe(expected);
 	});
+	it('keeps plain create unchanged and adds the application only when selected', async () => {
+		grant('drover-clusters_editor');
+		const { list } = setup();
+		await list.createCluster(form);
+		expect(mocks.stream.mock.calls[0][1].body).toEqual({ name: 'demo', agent_count: 1, os_type: 'ubuntu', stampede_enabled: true });
+		const application = { id: 'future-app', inputs: { workers: 3 } };
+		await list.createCluster({ ...form, master_count: 3, application_template: application });
+		expect(mocks.stream.mock.calls[1][1].body).toEqual({ name: 'demo', agent_count: 1, os_type: 'ubuntu', stampede_enabled: true,
+			master_count: 3, application_template: application });
+	});
 	it('uses workloads_editor or access_admin for resource reads/edits, never cluster editor alone', async () => {
 		const { detail } = setup();
 		detail.selectedNamespace = 'backend-private-namespace';

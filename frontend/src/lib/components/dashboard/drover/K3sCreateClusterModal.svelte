@@ -1,6 +1,9 @@
 <script lang="ts">
-	import { t } from '$lib/i18n/ns/drover-pages';
+	import { applicationTitle, t } from '$lib/i18n/ns/drover-pages';
 	import { untrack } from 'svelte';
+	import ApplicationInputs from './ApplicationInputs.svelte';
+	import Alert from '$lib/components/ui/Alert.svelte';
+	import { applicationTemplates, tooSmall, type ApplicationTemplate, type ApplicationRequest } from '$lib/api/k3sApplications';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { api } from '$lib/api/client';
 	import { k3sPermissions } from '$lib/stores/k3sPermissions';
@@ -32,6 +35,7 @@
 			template_id?: string;
 			master_count: number;
 			stampede_enabled: boolean;
+			application_template?: ApplicationRequest;
 		}) => void;
 	} = $props();
 
@@ -40,6 +44,33 @@
 	let networks = $state<K3sNetwork[]>([]);
 	let keypairs = $state<K3sKeypair[]>([]);
 	let templates = $state<K3sClusterTemplate[]>([]);
+
+	let applications = $state<ApplicationTemplate[]>([]);
+	let applicationId = $state('');
+	let applicationForm = $state<{ take: () => ApplicationRequest["inputs"] }>();
+	let applicationValid = $state(false);
+	const application = $derived(applications.find(item => item.id === applicationId));
+	const undersized = $derived(application && tooSmall(application, form.master_count, form.agent_count, flavors.find(f => f.id === form.agent_flavor_id)));
+	$effect(() => {
+		const scopedProject = projectId;
+		applications = [];
+		applicationId = '';
+		applicationValid = false;
+		if (!open || !$k3sPermissions.editClusters) return;
+		const controller = new AbortController();
+		void applicationTemplates({ token: untrack(() => token), projectId: scopedProject, signal: controller.signal })
+			.then(items => { if (!controller.signal.aborted) applications = items; })
+			.catch(() => { /* Optional feature must not obstruct cluster creation. */ });
+		return () => controller.abort();
+	});
+
+	function submit() {
+		if (!$k3sPermissions.editClusters || creating || (application && (!applicationValid || undersized || !applicationForm))) return;
+		const inputs = application && applicationForm ? applicationForm.take() : undefined;
+		open = false;
+		onCreate({ ...form, key_name: $k3sPermissions.adminCredentials ? form.key_name : '', template_id: form.template_id || undefined,
+			...(application && inputs ? { application_template: { id: application.id, inputs } } : {}) });
+	}
 
 	// Track only the open transition: permission reloads (token refresh) must not wipe an in-progress form.
 	$effect(() => {
@@ -232,6 +263,22 @@
 						</div>
 					{/if}
 				</div>
+				{#if applications.length}
+					<Field label={t('apps.optional')} for="drover-application-template">
+						<SelectInput id="drover-application-template" bind:value={applicationId} onchange={() => { applicationValid = false; }}>
+							<option value="">{t('create.noTemplate')}</option>
+							{#each applications as item (item.id)}
+								<option value={item.id}>{applicationTitle(item)}</option>
+							{/each}
+						</SelectInput>
+					</Field>
+					{#if application}
+						{#key application.id}
+							<ApplicationInputs template={application} bind:this={applicationForm} bind:valid={applicationValid} />
+						{/key}
+						{#if undersized}<Alert>{t('apps.tooSmall')}</Alert>{/if}
+					{/if}
+				{/if}
 			</div>
 			{#if createError}
 				<div class="mt-4 text-red-400 text-xs bg-red-900/20 border border-red-800 rounded px-3 py-2">{createError}</div>
@@ -239,7 +286,7 @@
 			<div class="flex justify-end gap-3 mt-6">
 				<button onclick={() => open = false}
 					class="px-4 py-2 text-sm text-ink-2 hover:text-ink-0 transition-colors">{t('actions.cancel')}</button>
-                <button data-tour="drover-create-submit" onclick={() => { if (!$k3sPermissions.editClusters) return; open = false; onCreate({...form, key_name: $k3sPermissions.adminCredentials ? form.key_name : '', template_id: form.template_id || undefined}); }} disabled={!$k3sPermissions.editClusters || creating}
+                <button data-tour="drover-create-submit" onclick={submit} disabled={!$k3sPermissions.editClusters || creating || (!!application && (!applicationValid || !!undersized))}
 					class="px-5 py-2 bg-action-warm hover:bg-action-warm-hover disabled:bg-surface-selected disabled:text-ink-3 text-action-on-warm text-sm font-medium rounded-lg transition-colors">
 					{t('actions.create')}
 				</button>
