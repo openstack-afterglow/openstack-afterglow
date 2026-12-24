@@ -928,3 +928,19 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 | `host` | string | SSH 접속 대상: floating IP 또는 외부 네트워크에서 직접 연결 가능한 고정 IP |
 | `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
 | `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |
+
+### 상주 인스턴스 데이터 볼륨
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/volumes`.
+
+| 메서드 | 상대 경로 | 요청 본문 및 권한 |
+|---|---|---|
+| GET | 기본 경로 | 본인 볼륨만 반환. 도메인 매니저는 이 VM의 모든 볼륨을 조회할 수 있습니다. |
+| POST | 기본 경로 | `{"name":"data","size_gb":100}`. 본인의 활성 예약과 프로젝트 쓰기 권한이 필요합니다. |
+| POST | `/{volume}/extend` | `{"size_gb":200,"revision":7}`. 본인의 활성 예약과 프로젝트 쓰기 권한이 필요하며 용량은 현재보다 커야 합니다. |
+| DELETE | `/{volume}` | `{"confirmation":"data"}`. 이름을 정확히 입력해야 하며 본인 또는 도메인 매니저만 삭제할 수 있습니다. 활성 예약은 필요하지 않습니다. |
+| POST | `/{volume}/retry` | 본인 또는 해당 삭제 작업을 담당할 수 있는 도메인 매니저. 기존 작업의 체크포인트를 재개합니다. |
+
+`{volume}`은 Cinder ID가 아닌 목록의 `id`입니다. GET은 `{volumes, can_write}`를 반환합니다. 쓰기는 볼륨 행(`id`, `name`, `size_gb`, `target_size_gb`, `access_user`, `is_owner`, `mount_path`, `operation`, `step`, `status`, `revision`, `last_error_code`)과 `202`를 반환합니다. 실제 처리는 워커가 하므로 `working`이면 GET으로 진행을 확인하세요. 성공적으로 삭제된 행은 목록에서 사라집니다. `mount_path`는 `ready` 상태에서 사용할 수 있습니다. `size_gb` 단위는 GiB입니다. 이름은 영문 소문자·숫자로 시작하며 소문자·숫자·`-`·`_`를 최대 48자까지 사용할 수 있습니다.
+
+`gpu_resident_volume_` 접두사의 주요 오류는 `active_booking_required`, `resident_unavailable`, `not_found`, `confirmation_required`, `name_taken`, `in_progress`, `revision_conflict`, `size_not_larger`, `limit`, `count_limit`, `quota`, `quota_unavailable`입니다. 워커의 `busy`는 볼륨이 마운트된 상태로 남았다는 뜻입니다. `create_unconfirmed`의 재시도는 Cinder에서 기존 볼륨만 찾으며 새로 생성하지 않습니다. `identity_unverified`는 소유·연결을 증명할 수 없음을, `restore_failed`는 Cinder 상태로 인해 이전 구성을 자동으로 복구하지 못했음을 뜻합니다. 상주 VM 제거는 관리 중인 볼륨이 있으면 `409 gpu_resident_has_volumes`를 반환합니다.

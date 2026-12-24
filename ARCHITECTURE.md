@@ -866,6 +866,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 `gpu_resident_volume_worker`는 상주 tick마다 한 단계씩 진행한다. Cinder/Nova 쓰기 전에 pending 상태를 커밋하고, 응답 유실 시 trust 프로젝트의 Cinder 이름·행 태그와 Nova attachment를 다시 확인한다. Cinder 생성 POST는 결과를 증명하지 못하면 재전송하지 않는다. 게스트 쓰기는 고정된 관리 호스트 키와 root 소유 systemd 작업을 통해 수행하고 SSH로는 종료 상태만 확인한다. 빈 디스크에만 ext4를 만들고 관리 계정 UID와 UUID를 검증한 뒤 `/mnt/afterglow/<user>/<name>`에 마운트한다. 일반 umount가 바쁘면 기존 마운트를 유지한다. Cinder 확장 실패 후 기존 크기의 볼륨이 attach 가능한 경우 이전 마운트를 복구한다. Cinder가 attach 불가능한 오류 상태를 유지하면 provider 상태를 강제로 고치지 않는다.
 
+상주 상세의 `ResidentVolumes`는 현재 세션 범위에서만 볼륨과 마운트 경로를 표시한다. 진행 중에는 4초 간격으로 새 상태를 확인하고, 작업 완료 뒤에는 예약 시작·종료를 알 수 있도록 30초 간격으로 조회한다. 화면 이동·세션 전환 시 이전 응답을 폐기한다. DELETE의 JSON 확인문은 공용 API 클라이언트의 선택 필드로 보내며, 볼륨 쓰기를 401 후 자동 재전송하지 않는다.
+
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
@@ -2539,9 +2541,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "308d9e4f8c8bf948a28729bbb5d6f2560af1182d4a65bdfaa96576f3feb7949c",
-  "reviewed_at": "2026-12-24T09:32:29Z",
-  "summary": "SQL125 and resident volume authorization, quota locks, checkpointed Cinder/Nova/guest operations, resident removal guard, and actual Linux loop-device plus MariaDB validation."
+  "source_sha256": "a6a835fd9a02c52c10a16b43ec4484df8e0ffdcc2a69e8c74f79acdf30c9c793",
+  "reviewed_at": "2026-12-24T09:59:12Z",
+  "summary": "Review resident GPU volume panel, confirmation API usage, localization, and polling"
 }
 ```
 <!-- architecture-review:end -->
