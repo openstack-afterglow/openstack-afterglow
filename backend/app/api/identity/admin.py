@@ -83,6 +83,7 @@ from app.services.cache import (
 )
 from app.services.cache import invalidation as cache_invalidation
 from app.services.flavor_presentation import canonical_cpu_display_name
+from app.services.gpu_resident_volume_loans import assert_not_borrowed
 from app.services.keystone import get_drover_proxy
 from app.services.octavia import TopologyLoadBalancersUnavailable, get_topology_lbs
 
@@ -2343,6 +2344,7 @@ async def recover_delete_volume(
     token_info: dict = Depends(get_token_info),
 ):
     """관리자 복구 또는 명시적 force-delete를 잠금과 최신 상태 검증 아래 실행한다."""
+    await assert_not_borrowed(volume_id)
     mode = req.mode if req is not None else "force_delete"
     lock_key = f"afterglow:volume-recovery:lock:{volume_id}"
     try:
@@ -2530,6 +2532,7 @@ async def delete_volume(
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 삭제. error* 상태이면 force-delete로 자동 폴백하여 Cinder DB를 정리한다."""
+    await assert_not_borrowed(volume_id)
     try:
         project_id = await asyncio.to_thread(_delete_admin_volume, conn, volume_id)
         await _invalidate_volume_recovery_caches(project_id)
@@ -2546,6 +2549,8 @@ async def force_delete_admin_volume(
     from openstack.exceptions import ResourceNotFound
 
     from app.services import cinder
+
+    await assert_not_borrowed(volume_id)
 
     def _force_delete():
         try:
@@ -2582,6 +2587,8 @@ async def extend_volume(
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """볼륨 용량 확장."""
+
+    await assert_not_borrowed(volume_id)
 
     def _extend():
         try:
@@ -3215,6 +3222,7 @@ class AdminAcceptVolumeTransferRequest(AcceptVolumeTransferRequest):
 
 
 async def _admin_transfer_source(conn, volume_id: str):
+    await assert_not_borrowed(volume_id)
     volume = await _transfer_call(conn.block_storage.get_volume, volume_id)
     await _transfer_call(volume_transfers.required_id, volume, "id", volume_id)
     owner = await _transfer_call(volume_transfers.volume_owner, volume)

@@ -352,8 +352,18 @@ async def preview_project_volume_delete(conn: Any, *, project_id: str, volume_id
         raise McpStorageError("Cinder volume deletion is unavailable") from exc
 
 
+async def _refuse_borrowed(volume_id: str) -> None:
+    from app.services.gpu_resident_volume_loans import assert_not_borrowed
+
+    try:
+        await assert_not_borrowed(volume_id)
+    except HTTPException as exc:
+        raise McpStorageError(str(exc.detail)) from None
+
+
 async def request_project_volume_delete(conn: Any, *, project_id: str, volume_id: str) -> dict[str, str | int | None]:
     """Delete only a currently available exact-project volume without force."""
+    await _refuse_borrowed(volume_id)
     try:
         return await run_sdk(_delete_volume, conn, project_id=project_id, volume_id=volume_id)
     except McpStorageError:
@@ -813,6 +823,7 @@ async def preview_project_volume_extend(conn: Any, *, project_id: str, volume_id
 
 async def request_project_volume_extend(conn: Any, *, project_id: str, volume_id: str, size_gb: int) -> dict[str, Any]:
     """Request one offline extension; acceptance is not readiness."""
+    await _refuse_borrowed(volume_id)
     return await _run_volume_management(
         _extend_volume, conn, project_id=project_id, volume_id=volume_id, size_gb=size_gb
     )
@@ -832,6 +843,7 @@ async def _request_server_volume_mutation(
 ) -> dict[str, Any]:
     from openstack.compute.v2.server import Server
 
+    await _refuse_borrowed(volume_id)
     try:
         server = await run_sdk(_management_server, conn, project_id=project_id, server_id=server_id)
         async with instance_usage.volume_mutation_lease(conn, server) as lease:

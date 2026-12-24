@@ -35,7 +35,9 @@ for p in /mnt/afterglow "$parent"; do
 done
 [[ ! -L $path ]]
 
-# /sys gives an unambiguous set, including colliding truncated serials even when
+"""
+
+FIND_DISK = r"""# /sys gives an unambiguous set, including colliding truncated serials even when
 # udev can only create one symlink. by-id aliases are corroborating candidates.
 shopt -s nullglob
 declare -A disks=()
@@ -57,7 +59,11 @@ for alias in /dev/disk/by-id/{virtio-,scsi-0QEMU_QEMU_HARDDISK_}{"$serial","${se
         disks[$disk]=1
     fi
 done
-if (( ${#disks[@]} == 0 )); then exit 76; fi
+"""
+
+SCRIPT += (
+    FIND_DISK
+    + r"""if (( ${#disks[@]} == 0 )); then exit 76; fi
 [[ ${#disks[@]} == 1 ]] || exit 77
 for disk in "${!disks[@]}"; do [[ -b $disk ]]; done
 dev=$(lsblk -dnro MAJ:MIN -- "$disk")
@@ -143,6 +149,140 @@ chmod 0700 -- "$path"
 chown -- "$uid" "$path"
 edit_fstab add
 """
+)
+
+BORROW_SCRIPT = (
+    r"""set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 077
+action=$1 user=$2 name=$3 serial=$4 unused=$5 size=$6
+[[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ && $name =~ ^loan-[a-f0-9-]{36}$ ]]
+[[ $serial =~ ^[a-f0-9-]{36}$ && $size =~ ^[0-9]+$ ]]
+root_dir() {
+    [[ ! -L $1 && -d $1 && $(stat -c %u -- "$1") == 0 ]]
+    local mode
+    mode=$(stat -c %a -- "$1")
+    (( (8#$mode & 0022) == 0 ))
+}
+root_dir /run
+exec 9>/run/afterglow-resident-volumes.lock
+flock -x 9
+parent=/mnt/afterglow/$user
+wrapper=$parent/$name
+path=$wrapper/data
+root_dir /mnt
+for p in /mnt/afterglow "$parent"; do
+    if [[ ! -e $p && ! -L $p ]]; then mkdir -m 0711 -- "$p"; fi
+    root_dir "$p"
+done
+mounts=$(findmnt -rno MAJ:MIN,TARGET)
+# Do not follow a symlink or apply permissions to any mounted filesystem.
+[[ ! -L $wrapper && ! -L $path ]]
+! awk -v p="$wrapper" '$2==p {found=1} END {exit !found}' <<<"$mounts" || exit 77
+if [[ -e $wrapper ]]; then root_dir "$wrapper"; fi
+actual=$(awk -v p="$path" '$2==p {print $1}' <<<"$mounts")
+cleanup() {
+    if [[ -d $path ]]; then root_dir "$path"; rmdir -- "$path"; fi
+    if [[ -d $wrapper ]]; then rmdir -- "$wrapper"; fi
+}
+"""
+    + FIND_DISK
+    + r"""
+if (( ${#disks[@]} == 0 )); then
+    if [[ $action == borrow_unmount && ! $actual ]]; then cleanup; exit 0; fi
+    exit 76
+fi
+[[ ${#disks[@]} == 1 ]] || exit 77
+for disk in "${!disks[@]}"; do [[ -b $disk ]]; done
+tree=$(lsblk -nrpo NAME,TYPE,MAJ:MIN -- "$disk")
+read -r whole kind dev <<< "$tree"
+[[ $whole == "$disk" && ( $kind == disk || $kind == loop ) && $dev =~ ^[0-9]+:[0-9]+$ ]]
+# Never detach a disk that is mounted anywhere except our single mountpoint.
+awk -v tree="$tree" -v p="$path" '
+    BEGIN {n=split(tree, rows, "\n"); for (i=1; i<=n; i++) { split(rows[i], f); devices[f[3]]=1 }}
+    $1 in devices && $2!=p { exit 1 }
+' <<< "$mounts"
+if [[ $actual ]]; then
+    awk -v dev="$actual" '$3==dev {n++} END {exit n!=1}' <<< "$tree" || exit 77
+fi
+if [[ $action == borrow_unmount ]]; then
+    if [[ $actual ]]; then
+        if ! umount -- "$path"; then exit 75; fi
+        if findmnt -rn -M "$path" >/dev/null; then exit 75; fi
+    fi
+    cleanup
+    exit 0
+fi
+[[ $action == borrow_mount ]]
+# The disk and optionally exactly one direct partition. Reject signatures
+# coexisting with the filesystem, holders, RAID, LVM, swap and unknown content.
+mapfile -t nodes <<< "$tree"
+signatures=$(wipefs --noheadings --output TYPE -- "$disk" | sort -u)
+if (( ${#nodes[@]} == 2 )); then
+    [[ $signatures == dos || $signatures == gpt || $signatures == $'PMBR\ngpt' ]] || exit 79
+    read -r device kind dev <<< "${nodes[1]}"
+    [[ $kind == part && $dev =~ ^[0-9]+:[0-9]+$ && -b $device ]] || exit 79
+    signatures=$(wipefs --noheadings --output TYPE -- "$device" | sort -u)
+elif (( ${#nodes[@]} == 1 )); then
+    device=$disk
+else
+    exit 79
+fi
+[[ $signatures == ext4 || $signatures == xfs ]] || exit 79
+fs=$(blkid -p -s TYPE -o value -- "$device") || exit 79
+[[ $fs == "$signatures" ]] || exit 79
+if [[ $actual ]]; then
+    [[ $actual == "$dev" && $(findmnt -rn -M "$path" -o FSTYPE) == "$fs" ]]
+    opts=,$(findmnt -rn -M "$path" -o OPTIONS),
+    [[ $opts == *,nosuid,* && $opts == *,nodev,* ]]
+fi
+uid=$(id -u -- "$user")
+marker=/var/lib/afterglow-resident-access/$user.uid
+[[ $uid =~ ^[0-9]+$ && $uid -ge 1000 && -f $marker && ! -L $marker && $(cat -- "$marker") == "$uid" ]]
+grant() {
+    # Traverse on the host wrapper only, after the mount is final. Never
+    # chmod/chown the mountpoint after mounting: that would change the volume.
+    if command -v setfacl >/dev/null; then
+        setfacl -m "u:$uid:--x" -- "$wrapper"
+    else
+        chgrp -- "$(id -g -- "$user")" "$wrapper"
+        chmod 0710 -- "$wrapper"
+    fi
+}
+if [[ $actual ]]; then grant; exit 0; fi
+[[ $(blockdev --getsize64 "$disk") -eq $((size * 1073741824)) ]]
+if [[ ! -e $wrapper ]]; then mkdir -m 0700 -- "$wrapper"; fi
+root_dir "$wrapper"
+if [[ ! -e $path ]]; then mkdir -m 0755 -- "$path"; fi
+root_dir "$path"
+mount -t "$fs" -o nosuid,nodev -- "$device" "$path"
+# Files keep their stored IDs. If they belong to one non-root account, swap that
+# account with the reservation user in this mount only (idmapped mount): the user
+# can use them and new files are stored under the previous owner. Never map root.
+owner=$(stat -c %u:%g -- "$path")
+if [[ $owner == 0:* ]]; then
+    owner=$(find "$path" -xdev -mindepth 1 -maxdepth 1 ! -uid 0 -printf '%U:%G\n' | sort -u | head -n 2)
+fi
+swap_ids() {
+    local kind=$1 a=$2 b=$3 lo hi
+    lo=$((a < b ? a : b)) hi=$((a < b ? b : a))
+    if (( a == b || lo == 0 )); then echo "$kind:0:0:4294967295"; return; fi
+    printf '%s' "$kind:0:0:$lo $kind:$lo:$hi:1 "
+    if (( hi - lo > 1 )); then printf '%s' "$kind:$((lo + 1)):$((lo + 1)):$((hi - lo - 1)) "; fi
+    echo "$kind:$hi:$lo:1 $kind:$((hi + 1)):$((hi + 1)):$((4294967294 - hi))"
+}
+if [[ $owner =~ ^([0-9]+):([0-9]+)$ && ${BASH_REMATCH[1]} != 0 && ${BASH_REMATCH[1]} != "$uid" ]]; then
+    map="$(swap_ids u "${BASH_REMATCH[1]}" "$uid") $(swap_ids g "${BASH_REMATCH[2]}" "$(id -g -- "$user")")"
+    umount -- "$path"
+    # Old util-linux ignores X-mount.*; an old kernel rejects it. Both keep plain IDs.
+    if ! mount -t "$fs" -o "nosuid,nodev,X-mount.idmap=$map" -- "$device" "$path"; then
+        if ! findmnt -rn -M "$path" >/dev/null; then mount -t "$fs" -o nosuid,nodev -- "$device" "$path"; fi
+    fi
+fi
+[[ $(findmnt -rn -M "$path" -o MAJ:MIN,FSTYPE) == "$dev $fs" ]]
+grant
+"""
+)
 
 # Start without waiting for fsck/resize, then poll the exit status. systemd owns
 # the process across an SSH/worker crash. /run loss on reboot simply replays the
@@ -178,6 +318,7 @@ exit 78
 async def run(resident, row, volume_id: str, action: str, size: int) -> int:
     if gpu_access.is_protected_linux_username(row.access_user) or row.access_user == resident.ssh_user:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+    borrowed = action in {"borrow_mount", "borrow_unmount"}
     command = shlex.join(
         [
             "sudo",
@@ -190,13 +331,13 @@ async def run(resident, row, volume_id: str, action: str, size: int) -> int:
             str(row.revision),
             "/bin/bash",
             "-c",
-            SCRIPT,
+            BORROW_SCRIPT if borrowed else SCRIPT,
             "bash",
             action,
             row.access_user,
-            row.name,
+            f"loan-{row.id}" if borrowed else row.name,
             str(UUID(volume_id)),
-            str(UUID(row.fs_uuid)),
+            "-" if borrowed else str(UUID(row.fs_uuid)),
             str(size),
         ]
     )

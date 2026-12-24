@@ -95,6 +95,7 @@ from app.services.cache import (
 )
 from app.services.cache import invalidation as cache_invalidation
 from app.services.experience_context import capture_experience_context, emit_experience, emit_experience_cleanup
+from app.services.gpu_resident_volume_loans import assert_not_borrowed
 from app.services.instance_password import PASSWORD_PROVISIONING_ERROR, preflight_password
 from app.services.resource_policies import ResourcePolicyValidationError
 from app.services.resource_policy_store import ResourcePolicyStorageUnavailable
@@ -1561,6 +1562,7 @@ async def attach_volume_to_instance(
 ):
     volume_id = body.volume_id
     pid = conn._afterglow_project_id
+    await assert_not_borrowed(volume_id)
     try:
         server = await read_usage_server(conn, instance_id)
         ensure_server_not_waygate_managed(server)
@@ -1603,6 +1605,7 @@ async def detach_volume_from_instance(
     token_info: dict = Depends(require_project_write),
 ):
     pid = conn._afterglow_project_id
+    await assert_not_borrowed(volume_id)
     try:
         server = await read_usage_server(conn, instance_id)
         ensure_server_not_waygate_managed(server)
@@ -1656,6 +1659,7 @@ async def update_volume_attachment(
     token_info: dict = Depends(require_project_write),
 ):
     pid = conn._afterglow_project_id
+    await assert_not_borrowed(volume_id)
     try:
         server = await read_usage_server(conn, instance_id)
         ensure_server_not_waygate_managed(server)

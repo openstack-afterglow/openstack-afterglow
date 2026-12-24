@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.compute import gpu_resident_volumes as routes
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
+from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
 from app.services import domain_scope, gpu_resident, gpu_resident_volume_guest, nova
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_volume_worker as worker
@@ -127,7 +128,7 @@ class Cloud:
 async def environment(monkeypatch, tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'volumes.sqlite'}")
     async with engine.begin() as conn:
-        for model in (GpuReservation, GpuResidentInstance, Volume):
+        for model in (GpuReservation, GpuResidentInstance, Volume, Loan):
             await conn.run_sync(model.__table__.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     cloud = Cloud()
