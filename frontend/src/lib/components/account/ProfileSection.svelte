@@ -6,7 +6,9 @@
   import { t as ta } from '$lib/i18n/ns/domain-auth';
   import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
   import { sessionScopeKey } from '$lib/utils/authSession';
-  import { api } from '$lib/api/client';
+  import { api, ApiError } from '$lib/api/client';
+  import { secondFactorCode, secondFactorMessage, secondFactorRequest } from '$lib/api/secondFactor';
+  import AccountSecondFactorField from './AccountSecondFactorField.svelte';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -29,6 +31,9 @@
   let editEmail = $state('');
   let editDescription = $state('');
   let currentPassword = $state('');
+  let pending = $state.raw<{ email: string; current_password: string } | null>(null);
+  let code = $state('');
+  const shortCode = $derived(code.trim().length < 6);
   let imageError = $state('');
   let imageSuccess = $state(false);
   let uploadInput = $state<HTMLInputElement>();
@@ -37,13 +42,15 @@
   let authorityGeneration = 0;
   const blocked = $derived(!$auth.token || !$authReady || $logoutInProgress || $projectSwitching || !profile.id || loading || saving || sending);
   const imageBlocked = $derived(blocked || $profileImage.loading || $profileImage.busy);
+  function clearEmailProof() { currentPassword = ''; pending = null; code = ''; }
+
   onMount(() => {
     let previous = '';
     const unsubscribe = auth.subscribe(state => {
       const key = sessionScopeKey(state);
       if (key === previous) return;
       previous = key; generation++;
-      currentPassword = ''; emailSent = false; emailError = ''; success = ''; error = ''; saving = false; sending = false;
+      clearEmailProof(); emailSent = false; emailError = ''; success = ''; error = ''; saving = false; sending = false;
       imageError = ''; imageSuccess = false;
       profile = { id: '', name: '', email: '', description: '' }; editName = ''; editEmail = ''; editDescription = '';
       if (state.token) void load(generation, state.token, state.projectId ?? undefined);
@@ -51,9 +58,9 @@
     });
     let authority = '';
     const unsubscribeAuthority = derived([authReady, logoutInProgress, projectSwitching], values => JSON.stringify(values)).subscribe(key => {
-      if (key !== authority) { authority = key; authorityGeneration++; currentPassword = ''; emailSent = false; success = ''; imageSuccess = false; imageError = ''; }
+      if (key !== authority) { authority = key; authorityGeneration++; clearEmailProof(); emailError = ''; emailSent = false; success = ''; imageSuccess = false; imageError = ''; }
     });
-    return () => { live = false; generation++; currentPassword = ''; unsubscribe(); unsubscribeAuthority(); };
+    return () => { live = false; generation++; clearEmailProof(); unsubscribe(); unsubscribeAuthority(); };
   });
   async function load(boundary: number, token: string, projectId?: string) {
     loading = true;
@@ -83,17 +90,30 @@
   }
   async function changeEmail(event: SubmitEvent) {
     event.preventDefault();
-    if (blocked || !editEmail.trim() || editEmail.trim() === profile.email || !currentPassword) return;
+    if (blocked || (pending ? shortCode : !editEmail.trim() || editEmail.trim() === profile.email || !currentPassword)) return;
     const boundary = generation;
     const authority = authorityGeneration;
-    const body = { email: editEmail.trim(), current_password: currentPassword };
-    currentPassword = ''; sending = true; emailError = ''; emailSent = false;
+    const current = () => live && boundary === generation && authority === authorityGeneration;
+    const body = pending ?? { email: editEmail.trim(), current_password: currentPassword };
+    const payload = pending ? { ...body, code: code.trim() } : body;
+    currentPassword = ''; code = ''; sending = true; emailError = ''; emailSent = false;
     try {
-      await api.post('/api/v1/auth/email/changes', body, $auth.token ?? undefined, undefined, { suppressAuthRedirect: true, cache: 'no-store', replayOnUnauthorized: false });
-      if (live && boundary === generation && authority === authorityGeneration) emailSent = true;
-    } catch { if (live && boundary === generation && authority === authorityGeneration) emailError = ta('emailChange.failed'); }
-    finally { if (live && boundary === generation) sending = false; }
+      await api.post('/api/v1/auth/email/changes', payload, $auth.token ?? undefined, undefined, secondFactorRequest);
+      if (current()) { clearEmailProof(); emailSent = true; }
+    } catch (e) {
+      if (!current()) return;
+      if (e instanceof ApiError && e.code === 'second_factor_required') {
+        pending = body;
+      } else if (pending && secondFactorCode(e) === 'second_factor_invalid') {
+        emailError = secondFactorMessage(e);
+      } else {
+        const factor = e instanceof ApiError && (e.code?.startsWith('second_factor_') || (pending && e.status === 429));
+        clearEmailProof();
+        emailError = factor ? secondFactorMessage(e) : ta('emailChange.failed');
+      }
+    } finally { if (live && boundary === generation) sending = false; }
   }
+
   async function saveImage(kind: 'gravatar' | 'generated' | 'upload', file?: File) {
     if (imageBlocked) return;
     const boundary = generation;
@@ -148,9 +168,14 @@
       <p class="text-sm text-ink-2 break-all">{t('profile.email')}: {profile.email}</p>
       {#if emailError}<Alert flat tone="danger">{emailError}</Alert>{/if}
       {#if emailSent}<Alert flat tone="info">{ta('emailChange.sent')}</Alert>{/if}
-      <Field for="profile-email" label={ta('emailChange.newEmail')} help={ta('emailChange.help')} required><TextInput id="profile-email" type="email" autocomplete="email" bind:value={editEmail} disabled={blocked} required /></Field>
-      <Field for="profile-email-password" label={ta('emailChange.currentPassword')} required><TextInput id="profile-email-password" type="password" autocomplete="current-password" bind:value={currentPassword} maxlength={1024} disabled={blocked} required /></Field>
-      <Button type="submit" variant="secondary" disabled={blocked || !currentPassword || editEmail.trim() === profile.email} ariaBusy={sending}>{#if sending}<LoadingState variant="control" label={ta('emailChange.submit')} />{:else}{ta('emailChange.submit')}{/if}</Button>
+      {#if pending}
+        <AccountSecondFactorField bind:code disabled={blocked} />
+      {:else}
+        <Field for="profile-email" label={ta('emailChange.newEmail')} help={ta('emailChange.help')} required><TextInput id="profile-email" type="email" autocomplete="email" bind:value={editEmail} disabled={blocked} required /></Field>
+        <Field for="profile-email-password" label={ta('emailChange.currentPassword')} required><TextInput id="profile-email-password" type="password" autocomplete="current-password" bind:value={currentPassword} maxlength={1024} disabled={blocked} required /></Field>
+      {/if}
+      {#if pending}<Button variant="ghost" disabled={blocked} onclick={() => { clearEmailProof(); editEmail = profile.email; emailError = ''; }}>{ta('select.cancel')}</Button>{/if}
+      <Button type="submit" variant="secondary" disabled={blocked || (pending ? shortCode : !currentPassword || editEmail.trim() === profile.email)} ariaBusy={sending}>{#if sending}<LoadingState variant="control" label={ta('emailChange.submit')} />{:else}{ta(pending ? 'secondFactor.verify' : 'emailChange.submit')}{/if}</Button>
     </form>
   {/if}
 </Card>

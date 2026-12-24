@@ -439,11 +439,19 @@ class PasswordRejected(Unauthorized):
 
 
 def authenticate(
-    username: str, password: str, project_name: str, domain_name: str, *, operation=None, unscoped_only: bool = False
+    username: str,
+    password: str,
+    project_name: str,
+    domain_name: str,
+    *,
+    operation=None,
+    unscoped_only: bool = False,
+    passcode: str | None = None,
 ) -> dict:
     """Verify a password; login may defer scope selection until Default is ready.
 
     Other callers retain the historical initial-project selection contract.
+    ``passcode`` adds the ``totp`` method, so Keystone itself checks both factors.
     """
     from app.services.domain_scope import assert_domain_resource, assert_token_context, resolve_domain
     from app.services.native_operation import NativeOperation
@@ -451,18 +459,28 @@ def authenticate(
     if operation is None:
         with NativeOperation() as operation:
             return authenticate(
-                username, password, project_name, domain_name, operation=operation, unscoped_only=unscoped_only
+                username,
+                password,
+                project_name,
+                domain_name,
+                operation=operation,
+                unscoped_only=unscoped_only,
+                passcode=passcode,
             )
     with authentication_step("native_domain_resolution"):
         domain = resolve_domain(domain_name, operation=operation)
     settings = get_settings()
-    auth = v3.Password(
-        auth_url=settings.os_auth_url,
-        username=username,
-        password=password,
-        user_domain_id=domain["id"],
-        unscoped=True,
-    )
+    identity = {"username": username, "password": password, "user_domain_id": domain["id"]}
+    if passcode is None:
+        auth = v3.Password(auth_url=settings.os_auth_url, unscoped=True, **identity)
+    else:
+        auth = v3.MultiFactor(
+            auth_url=settings.os_auth_url,
+            auth_methods=["v3password", "v3totp"],
+            passcode=passcode,
+            unscoped=True,
+            **identity,
+        )
     sess = operation.own_session(native_transport.create_session(auth=auth, timeout=30, verify=settings.ssl_verify))
     try:
         with authentication_step("native_password_exchange"):

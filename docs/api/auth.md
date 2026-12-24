@@ -1194,3 +1194,98 @@ mapping은 `projects` 절로 정의한 Personal 템플릿을 반드시 가져야
 운영 로그인이나 native 매핑을 변경하기 전에 별도 새 client로 `scripts/oidc_group_probe.py`를 실행할 수 있습니다. Loopback 콜백에서 검증한 ID token의 `groups_direct`와 동일 subject UserInfo의 `groups`·역할별 그룹을 분리하여 private 파일에 기록합니다. Token·secret은 저장하지 않으며 실제 Keystone HTTP/WSGI 전달을 관측한 결과는 아닙니다. 등록 URI·최소 scope·검사와 offline mapping 입력 방법은 [OIDC 그룹 진단](../oidc-group-diagnostics.md)을 따릅니다.
 
 현재 GitLab 환경에서는 관리자 페이지의 소문자 정규화로 `groups`와 `groups_direct`의 그룹 값이 모두 소문자로 전달됨을 사용자가 확인했습니다. **GitLab과 연동할 이 시스템의 그룹 이름도 소문자로 지정하고, 매핑 대상 도메인에서 실제 claim의 전체 경로와 정확히 일치시켜야 자동 매핑됩니다.** 예를 들어 `research/ml-team`은 `Research/ML-Team` 또는 `ml-team`과 다릅니다. 진단 도구가 원문 claim이나 기존 그룹 이름을 자동 변환하는 것은 아닙니다.
+
+## TOTP 2단계 인증 등록·해제·초기화 (slice 2a)
+
+`[security].totp_enabled`(기본 false)가 켜져 있을 때만 동작한다. 꺼져 있으면 아래 모든 endpoint가 403 `second_factor_disabled`이고 아무것도 쓰지 않는다. 로그인 연결은 아래 "TOTP 2단계 인증 로그인 (slice 2b)" 절에 있다. 모든 응답은 `Cache-Control: no-store, private`이며 오류는 `{detail, code}` 형식이다. 비밀과 복구 코드는 표시된 응답에서 한 번만 나오고 로그·활동 기록에는 없다.
+
+본인용(`/api/v1/profile`, Keystone이 지금 받아들이는 세션 필요. 아니면 401 `second_factor_session_required`):
+
+| Method | 경로 | 요청 | 응답 | 오류 code |
+|---|---|---|---|---|
+| GET | `/second-factor` | – | `state`(`none`/`pending`/`active`), `required`, `ready`, `enforced`, `operator_rules`, `stray_credentials`, `recovery_codes_remaining` | 503 `second_factor_unavailable` |
+| POST | `/second-factor/enrolment` | – | `secret`, `otpauth_uri`, `expires_in`(900초). 다시 부르면 새 비밀로 교체 | 409 `second_factor_already_active`, 409 `second_factor_rules_conflict`, 403 `second_factor_exempt` |
+| POST | `/second-factor/enrolment/confirm` | `{code}` | `recovery_codes`(10개, 한 번만) | 403 `second_factor_invalid`, 409 `second_factor_setup_expired`, 409 `second_factor_already_active`, 409 `second_factor_rules_conflict`, 409 `second_factor_credential_missing`, 429 `second_factor_limited` |
+| POST | `/second-factor/disable` | `{code}`(TOTP 또는 복구 코드) | `{state:"none"}` | 403 `second_factor_required_by_policy`, 403 `second_factor_invalid`, 409 `second_factor_not_enrolled`, 429 `second_factor_limited` |
+| POST | `/second-factor/recovery-codes` | `{code}` | `recovery_codes`(이전 것은 무효) | 403 `second_factor_invalid`, 409 `second_factor_not_enrolled`, 429 `second_factor_limited` |
+
+관리자용(`/api/v1/admin`, 다른 관리자 identity route와 같은 `require_admin`):
+
+| Method | 경로 | 응답 | 오류 code |
+|---|---|---|---|
+| GET | `/users/{user_id}/second-factor` | 본인용 상태와 같음 | 403 `system_admin_required` |
+| POST | `/users/{user_id}/second-factor/reset` | `{state:"none"}`. 규칙·행·credential 제거, 반복 가능, 활동 기록 `admin_second_factor_reset` | 403 `second_factor_self_reset`, 409 `second_factor_rules_conflict`, 403 `system_admin_required` |
+
+- 코드 시도는 사용자당 시간당 15회 예산을 쓰고, Redis·SQL·Keystone 장애는 503 `second_factor_unavailable`(또는 `unavailable`)로 거부한다.
+- `enforced: false`인 `active` 상태는 등록이 중간에 끊긴 것이다. 새 코드로 confirm을 다시 호출하면 Keystone 규칙을 쓰고 복구 코드를 새로 준다.
+- `required`는 현재 정책 때문에 등록·유지가 필수인지 나타낸다. 해당 계정은 직접 해제할 수 없다. 정책상 선택 사항이어도 활성 요소가 있는 사용자는 로그인 때 코드를 제시해야 한다.
+- 쓰기 순서와 crash 지점, `["token"]` 규칙을 넣지 않는 이유는 `openspec/changes/2026-12-24-totp-second-factor/proposal.md`에 있다.
+
+## TOTP 2단계 인증 정책
+
+`GET /api/v1/admin/second-factor-policy`와 `PUT /api/v1/admin/second-factor-policy`는 모두 현재 시스템 관리자(`require_admin`) 전용이다. 응답은 캐시하지 않는다.
+
+- GET: `{"scope":"none","revision":0,"enabled":true}` 형식. `enabled`는 서버의 `[security].totp_enabled` 값으로, GET은 기능이 꺼져 있어도 동작한다. 저장된 행이 없으면 `scope`는 `none`, `revision`은 `0`이다.
+- PUT: `{"scope":"admins","revision":0}` 형식. 읽은 리비전이 필요하며, 성공하면 저장된 범위, 증가한 리비전과 `enabled`를 같은 형식으로 돌려준다. 변경 범위와 관리자 ID는 활동 기록에 남긴다.
+- 범위: `none`은 선택 등록, `admins`는 시스템 관리자만 필수, `all`은 모든 대화형 로그인 사용자에게 필수다. 서비스 계정, application credential, trust 및 자동화 방식은 제외된다. 이미 등록한 사용자는 범위와 무관하게 계속 요소를 사용한다.
+- 오류: 403 `system_admin_required`(권한 없음), 403 `second_factor_disabled`(꺼짐, PUT만), 409 `second_factor_policy_revision_conflict`(새로 읽고 다시 결정), 409 `second_factor_policy_enrolment_required`(범위를 넓히는 관리자의 활성 요소 없음), 503 `second_factor_unavailable`(저장소 장애). 정책 거부의 문자열 코드는 `code`에 있고, 권한·저장소 오류는 `detail`을 사용한다. 적용 범위를 줄이는 데 활성 요소는 필요하지 않다.
+- 정책 변경은 기존 세션을 종료하지 않으며 다음 로그인부터 적용된다.
+
+## TOTP 2단계 인증 로그인 (slice 2b)
+
+`[security].totp_enabled`가 꺼져 있으면 아래는 모두 적용되지 않고 로그인 요청·응답·조회는 이전과 같다(`code` 필드는 무시). 켜져 있을 때 활성 요소가 있는 사용자는 `required`, 요소가 없는 사용자는 정책 적용 대상이면 `must_enrol`이다. 어떤 단계도 세션·refresh cookie·native token을 주지 않고, 코드·ticket·비밀번호는 로그와 활동 기록에 남지 않는다.
+
+**비밀번호 로그인** `POST /api/v1/auth/login` (`/personal-project/recovery` 동일). Body에 선택 필드 `code`(6자리 TOTP 또는 복구 코드, 6~64자)가 추가됐다. Ticket은 없다. 두 번째 요청에 `username`·`password`·`code`를 함께 다시 보낸다.
+
+| 상황 | 응답 |
+|------|------|
+| 비밀번호 틀림 (요소 유무와 무관하게 같음) | 401 `{"detail":"인증 실패"}` |
+| 비밀번호 맞음, 요소 있음, `code` 없음 | 401 `{detail, code:"second_factor_required"}` |
+| 비밀번호+올바른 코드 | 200 `TokenResponse` (Keystone에는 `password`+`totp`로 인증) |
+| 틀린·이미 쓴 코드 | 403 `second_factor_invalid` |
+| 시도 예산 초과 (사용자당 시간당 15회) | 429 `second_factor_limited` |
+| Keystone이 `totp`를 로드하지 않음 | 503 `second_factor_not_ready` |
+| Redis·SQL·Keystone 장애, Keystone이 요소를 거부 | 503 `second_factor_unavailable` |
+| 요소 없는 정책 적용 대상 사용자 | 403 `{detail, code:"second_factor_enrolment_required", enrolment_ticket, expires_in:600}` + 새 provider state cookie(`domain_auth.STATE_COOKIE`, `Path=/api/v1/auth/providers`, HttpOnly, 10분) |
+
+**계정 변경 재인증** `POST /api/v1/profile/password`와 `POST /api/v1/auth/email/changes`도 선택 필드 `code`(TOTP 또는 복구 코드, 6~64자)를 받는다. 두 요청은 기존 계정 세션을 계속 사용하며 로그인·등록 ticket을 발급하지 않는다. 이메일 변경의 새 주소 확인 단계는 그대로다.
+
+| 상황 | 응답 |
+|------|------|
+| 현재 비밀번호만 증명, 요소 필요 | 401 `{detail, code:"second_factor_required"}`. 같은 변경 요청을 `code`와 함께 다시 보낸다. |
+| 올바른 코드 | 비밀번호 변경 200 또는 이메일 확인 요청 202. Keystone에는 비밀번호와 저장된 요소에서 계산한 TOTP로 재인증한다. |
+| 틀린·이미 쓴 코드 / 시도 예산 초과 | 403 `second_factor_invalid` / 429 `second_factor_limited`. 로그인과 같은 예산·재사용 방지를 적용한다. |
+| 등록이 필요한 사용자 | 403 `second_factor_enrolment_required`. 로그인에서 등록을 완료해야 한다. |
+| 요소 준비 안 됨 / 검증 장애 | 503 `second_factor_not_ready` / `second_factor_unavailable` |
+
+현재 비밀번호가 틀리면 전과 같은 오류를 돌려주고 요소를 조회하거나 코드 예산을 쓰지 않는다. 기능이 꺼져 있으면 유효한 형식의 `code`는 무시하고 기존 재인증 동작을 유지한다.
+
+**Provider 로그인** `POST /api/v1/auth/providers/callback`·`/providers/entry`가 신원을 확인한 뒤:
+
+| 상황 | 응답 |
+|------|------|
+| 요소 있음 | 401 `{detail, code:"second_factor_required", second_factor_ticket, expires_in:300}`. State cookie 유지 |
+| 요소 없는 정책 적용 대상 사용자 | 403 `second_factor_enrolment_required` + `enrolment_ticket`. Native token은 폐기 |
+| 준비 안 됨 / 장애 | 503 `second_factor_not_ready` / `second_factor_unavailable`. Native token 폐기 |
+
+`POST /api/v1/auth/providers/second-factor` `{ticket, code}` (10회/분, same-site 브라우저, state cookie 필요):
+
+| 상황 | 응답 |
+|------|------|
+| 올바른 TOTP 또는 복구 코드 | 200 `TokenResponse` + refresh cookie |
+| 틀린 코드 | 403 `{detail, code:"second_factor_invalid", second_factor_ticket, expires_in}`. 이전 ticket은 소비됐고 새 ticket으로 다시 시도 |
+| 이미 쓴·만료된 ticket, 다른 브라우저, 그 사이 요소 제거 | 401 `second_factor_ticket_invalid`. 로그인을 처음부터 다시 |
+| 기능 꺼짐 | 403 `second_factor_disabled` |
+| 예산 초과 | 429 `second_factor_limited`. 로그인 종료 |
+
+**등록 전용 단계** (세션 없음, `enrolment_ticket`과 같은 브라우저의 state cookie 필요, 10분):
+
+| Method | Path | Body | 성공 | 주요 오류 |
+|--------|------|------|------|-----------|
+| POST | `/api/v1/auth/providers/second-factor/enrolment` | `{ticket}` | `secret`, `otpauth_uri`, `expires_in` | 401 `second_factor_ticket_invalid`, 503 `second_factor_not_ready` |
+| POST | `/api/v1/auth/providers/second-factor/enrolment/confirm` | `{ticket, code}` | `{recovery_codes, login_required:true}`. Ticket 삭제, 세션 없음 | 403 `second_factor_invalid`(같은 ticket으로 재시도), 429 `second_factor_limited` |
+
+확인 뒤에는 처음부터 다시 로그인한다. 이 ticket은 다른 endpoint에서 통하지 않는다.
+
+**세션:** 등록 확인·해제·관리자 초기화가 성공하면 그 사용자의 모든 세션이 폐기된다(요청한 세션 포함). 응답은 정상적으로 오고 다음 요청부터 401이므로 화면은 결과(복구 코드)를 보여 준 뒤 로그인으로 보낸다. `GET /profile/second-factor`에 `ready`(Keystone이 `totp`를 로드했는지)가 추가됐고, 등록 시작·확인은 준비되지 않으면 503 `second_factor_not_ready`다.
+

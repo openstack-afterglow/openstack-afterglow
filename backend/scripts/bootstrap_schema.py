@@ -7,6 +7,7 @@ remain mandatory. SQL107 is diagnostic-only; SQL108 adds usage governance tables
 SQL111 adds the approval scope to existing usage request tables.
 SQL122 adds the OIDC signup-approval columns and rule table; both bootstrap and
 --verify-only refuse a schema without them, so no backend starts before it.
+SQL123 adds the TOTP second-factor table under the same rule.
 """
 
 from __future__ import annotations
@@ -44,6 +45,24 @@ _SQL122_TABLE = "native_mapping_rules"
 _SQL122_TABLE_COLUMNS = frozenset(
     {"id", "provider_id", "mapping_id", "email", "username", "user_id", "request_id", "rule", "created_at"}
 )
+_SQL123_ID = "123-user-totp-factors"
+_SQL123_PATH = "backend/migrations/123_user_totp_factors.sql"
+_SQL123_SHA256 = "e7b1fc4035e32ad9a1c4a66b0ec00b264754bd70d2fe4dda37981b83c6063075"
+_SQL123_TABLE = "user_totp_factors"
+# Column name -> nullable.
+_SQL123_TABLE_COLUMNS = {
+    "user_id": False,
+    "factor_id": False,
+    "state": False,
+    "credential_id": True,
+    "sealed_secret": True,
+    "last_step": True,
+    "recovery_code_hashes": True,
+    "revision": False,
+    "created_at": False,
+    "activated_at": True,
+    "updated_at": False,
+}
 _SQL126_ID = "126-gpu-resident-volumes"
 _SQL126_PATH = "backend/migrations/126_gpu_resident_volumes.sql"
 _SQL126_SHA256 = "98e050f6336f31b8b34c04c7b1daf9f6912c8136617b9276b709e37aba09ce6d"
@@ -72,6 +91,11 @@ _CHECKS = {
     ),
     "chk_mcp_oauth_token_expiry": "expires_at IS NOT NULL OR token_type = 'refresh'",
 }
+_SQL125_ID = "125-second-factor-policy"
+_SQL125_PATH = "backend/migrations/125_second_factor_policy.sql"
+_SQL125_SHA256 = "81741234ed0c75985fd7c6e6707db68f04d57148d02fda674753a72496aa8699"
+_SQL125_TABLE = "second_factor_policy"
+_SQL125_TABLE_COLUMNS = dict.fromkeys(("id", "scope", "revision", "updated_by_user_id", "updated_at"), False)
 
 
 def load_sql106() -> list[str]:
@@ -209,6 +233,47 @@ async def ensure_sql122(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql122)
 
 
+def load_sql123() -> str:
+    """Admit only the immutable additive TOTP factor table."""
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL123_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL123_PATH, _SQL123_SHA256):
+        raise MigrationLedgerError("SQL123 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "123_user_totp_factors.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL123_SHA256:
+        raise MigrationLedgerError("SQL123 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode("utf-8").splitlines() if not line.lstrip().startswith("--"))
+    statements = [statement.strip() for statement in sql.split(";") if statement.strip()]
+    if len(statements) != 1 or not re.match(rf"\ACREATE TABLE IF NOT EXISTS {_SQL123_TABLE}\s*\(", statements[0]):
+        raise MigrationLedgerError("SQL123 contains unsupported DDL")
+    return statements[0]
+
+
+def _verify_sql123(sync) -> None:
+    """The TOTP factor table must exist, one row per user, before a backend may start."""
+    inspector = inspect(sync)
+    if _SQL123_TABLE not in inspector.get_table_names():
+        raise MigrationLedgerError(f"SQL123 schema verification failed: {_SQL123_TABLE} is missing")
+    columns = {item["name"]: item["nullable"] for item in inspector.get_columns(_SQL123_TABLE)}
+    errors = []
+    for name, nullable in _SQL123_TABLE_COLUMNS.items():
+        if name not in columns:
+            errors.append(f"{_SQL123_TABLE}.{name} is missing")
+        elif columns[name] is not nullable:
+            errors.append(f"{_SQL123_TABLE}.{name} must be {'nullable' if nullable else 'NOT NULL'}")
+    if inspector.get_pk_constraint(_SQL123_TABLE)["constrained_columns"] != ["user_id"]:
+        errors.append(f"{_SQL123_TABLE} must have one row per user")
+    if errors:
+        raise MigrationLedgerError("SQL123 schema verification failed: " + "; ".join(errors))
+
+
+async def ensure_sql123(conn: AsyncConnection) -> None:
+    """Create the SQL123 table when it is absent, then verify it; idempotent."""
+    statement = load_sql123()
+    if not await conn.run_sync(lambda sync: _SQL123_TABLE in inspect(sync).get_table_names()):
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql123)
+
+
 def load_sql124() -> str:
     """Pin the nullable JSON column; no rewrite of existing bookings."""
     migration = next((item for item in load_manifest() if item.logical_id == _SQL124_ID), None)
@@ -242,6 +307,47 @@ async def ensure_sql124(conn: AsyncConnection) -> None:
     ):
         await conn.exec_driver_sql(statement)
     await conn.run_sync(_verify_sql124)
+
+
+def load_sql125() -> str:
+    """Admit only the immutable additive second-factor policy table."""
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL125_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL125_PATH, _SQL125_SHA256):
+        raise MigrationLedgerError("SQL125 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "125_second_factor_policy.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL125_SHA256:
+        raise MigrationLedgerError("SQL125 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode("utf-8").splitlines() if not line.lstrip().startswith("--"))
+    statements = [statement.strip() for statement in sql.split(";") if statement.strip()]
+    if len(statements) != 1 or not re.match(rf"\ACREATE TABLE IF NOT EXISTS {_SQL125_TABLE}\s*\(", statements[0]):
+        raise MigrationLedgerError("SQL125 contains unsupported DDL")
+    return statements[0]
+
+
+def _verify_sql125(sync) -> None:
+    """The second-factor policy table must support one row per singleton key."""
+    inspector = inspect(sync)
+    if _SQL125_TABLE not in inspector.get_table_names():
+        raise MigrationLedgerError(f"SQL125 schema verification failed: {_SQL125_TABLE} is missing")
+    columns = {item["name"]: item["nullable"] for item in inspector.get_columns(_SQL125_TABLE)}
+    errors = []
+    for name, nullable in _SQL125_TABLE_COLUMNS.items():
+        if name not in columns:
+            errors.append(f"{_SQL125_TABLE}.{name} is missing")
+        elif columns[name] is not nullable:
+            errors.append(f"{_SQL125_TABLE}.{name} must be {'nullable' if nullable else 'NOT NULL'}")
+    if inspector.get_pk_constraint(_SQL125_TABLE)["constrained_columns"] != ["id"]:
+        errors.append(f"{_SQL125_TABLE} must have id as its primary key")
+    if errors:
+        raise MigrationLedgerError("SQL125 schema verification failed: " + "; ".join(errors))
+
+
+async def ensure_sql125(conn: AsyncConnection) -> None:
+    """Create the SQL125 table when it is absent, then verify it; idempotent."""
+    statement = load_sql125()
+    if not await conn.run_sync(lambda sync: _SQL125_TABLE in inspect(sync).get_table_names()):
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql125)
 
 
 def load_sql126() -> str:
@@ -648,6 +754,8 @@ def model_metadata() -> MetaData:
         mcp_authority,
         organization_provisioning,
         project_ownership,
+        second_factor_policy,
+        totp,
     )
 
     return Base.metadata
@@ -855,7 +963,9 @@ async def bootstrap_database(
         load_sql108()
         load_sql111()
         load_sql122()
+        load_sql123()
         load_sql124()
+        load_sql125()
         load_sql126()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -875,7 +985,9 @@ async def bootstrap_database(
                 await ensure_sql108(conn, registered)
                 # OIDC signup approval: a backend must never start on a schema without it.
                 await ensure_sql122(conn)
+                await ensure_sql123(conn)
                 await ensure_sql124(conn)
+                await ensure_sql125(conn)
                 await ensure_sql126(conn)
             return changed
     finally:
@@ -891,7 +1003,9 @@ async def verify_database(database_url: str) -> None:
     load_sql108()
     load_sql111()
     load_sql122()
+    load_sql123()
     load_sql124()
+    load_sql125()
     load_sql126()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -914,7 +1028,9 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(lambda sync: _verify_sql107(sync, metadata))
             await conn.run_sync(lambda sync: _verify_sql107(sync, metadata, tables=_USAGE_GOVERNANCE_TABLES))
             await conn.run_sync(_verify_sql122)
+            await conn.run_sync(_verify_sql123)
             await conn.run_sync(_verify_sql124)
+            await conn.run_sync(_verify_sql125)
             await conn.run_sync(_verify_sql126)
     finally:
         await engine.dispose()

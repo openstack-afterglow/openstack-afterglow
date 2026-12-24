@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_os_conn, get_token_info
 from app.rate_limit import limiter
-from app.services import backup_system_account, keystone, profile_images
+from app.services import backup_system_account, domain_auth, keystone, profile_images, second_factor_login
 
 _logger = logging.getLogger(__name__)
 
@@ -25,8 +25,9 @@ class UpdateProfileRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=1024)
-    new_password: str = Field(min_length=1, max_length=1024)
+    current_password: str = Field(min_length=1, max_length=1024, repr=False)
+    new_password: str = Field(min_length=1, max_length=1024, repr=False)
+    code: str | None = Field(default=None, min_length=6, max_length=64, repr=False)
 
 
 class ProfileImageRequest(BaseModel):
@@ -261,15 +262,20 @@ async def change_password(
 
     async with NativeOperation() as operation:
         try:
-            current = await operation.run(
-                keystone.authenticate,
-                token_info["username"],
+            current = await second_factor_login.reauthenticate(
+                {
+                    "id": token_info["user_id"],
+                    "name": token_info["username"],
+                    "domain_id": token_info["identity_domain_id"],
+                },
                 req.current_password,
-                "",
-                token_info["identity_domain_id"],
-                unscoped_only=True,
+                req.code,
                 operation=operation,
             )
+        except domain_auth.DomainAuthError as exc:
+            failure = domain_auth.domain_auth_error_response(exc)
+            failure.headers["Cache-Control"] = "no-store, private"
+            return failure
         except keystone.PasswordRejected as exc:
             raise HTTPException(401, "password_current_invalid") from exc
         except Unauthorized as exc:
@@ -281,14 +287,7 @@ async def change_password(
         except Exception as exc:
             raise HTTPException(503, "password_verification_unavailable") from exc
 
-        if (
-            current.get("user_id") != token_info["user_id"]
-            or current.get("identity_domain_id") != token_info["identity_domain_id"]
-        ):
-            raise HTTPException(403, "password_identity_mismatch")
         proof = current.get("token")
-        if not isinstance(proof, str) or not proof:
-            raise HTTPException(503, "password_verification_unavailable")
 
         def _change():
             settings = keystone.get_settings()
@@ -325,4 +324,15 @@ async def change_password(
                 raise HTTPException(400, "password_change_rejected")
             raise HTTPException(502, "password_change_outcome_unknown")
 
-        return await operation.run(_change)
+        try:
+            if (
+                current.get("user_id") != token_info["user_id"]
+                or current.get("identity_domain_id") != token_info["identity_domain_id"]
+            ):
+                raise HTTPException(403, "password_identity_mismatch")
+            if not isinstance(proof, str) or not proof:
+                raise HTTPException(503, "password_verification_unavailable")
+            return await operation.run(_change)
+        finally:
+            if second_factor_login.enabled() and isinstance(proof, str) and proof:
+                await domain_auth._revoke_quietly(proof)

@@ -217,7 +217,20 @@ def domain_auth_error_response(exc: DomainAuthError) -> JSONResponse:
             provider_name=exc.provider_name,
             expires_in=exc.expires_in,
         )
-    return JSONResponse(payload, status_code=exc.status_code)
+    payload.update(getattr(exc, "payload", None) or {})
+    response = JSONResponse(payload, status_code=exc.status_code)
+    if binding := getattr(exc, "browser_binding", None):
+        # A step that starts outside the provider flow gets its own browser binding.
+        response.set_cookie(
+            key=STATE_COOKIE,
+            value=binding,
+            max_age=STATE_TTL_SECONDS,
+            httponly=True,
+            secure=cookie_secure(),
+            samesite="lax",
+            path=STATE_COOKIE_PATH,
+        )
+    return response
 
 
 # ── normalization ───────────────────────────────────────────────────────────

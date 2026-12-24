@@ -4,7 +4,8 @@ import { siteConfig } from '$lib/config/site';
 import { auth, authRestoring, clearSessionMarker, getAuthVerificationEpoch, hasSessionMarker, isMockAuthActive, logoutInProgress, projectSwitching, recordAuthServiceFailure, requestSharedAuth, setAuth, setLoginAuth } from '$lib/stores/auth';
 import type { AuthState } from '$lib/stores/auth';
 import { refreshAuthState, restoredAuthState, sessionScopeKey, type SessionStateUpdate } from '$lib/utils/authSession';
-import { ApiError, decodeImagePricingNotReady, decodeProviderCallbackError, type ImagePricingNotReady, type ProviderEntryTicket, type ProviderSignupTicket } from '$lib/api/errors';
+import { ApiError, decodeImagePricingNotReady, decodeProviderCallbackError, decodeSecondFactorTickets, type ImagePricingNotReady, type ProviderEntryTicket, type ProviderSignupTicket } from '$lib/api/errors';
+import { holdSecondFactorResult, secondFactorResultPending } from '$lib/stores/secondFactorResult';
 import { isDocsPath } from '$lib/docs/paths';
 import { t as tt } from '$lib/i18n/ns/tutorial';
 import { t } from '$lib/i18n/ns/shared';
@@ -114,7 +115,7 @@ async function handleAdminForbidden(): Promise<void> {
  */
 async function handleUnauthorized(): Promise<void> {
 	if (typeof window === 'undefined') return;
-	if (_redirectingTo401 || get(logoutInProgress)) return;
+	if (_redirectingTo401 || get(logoutInProgress) || get(secondFactorResultPending)) return;
 
 	// Mark synchronously before any import or refresh wait so concurrent 401s
 	// cannot run a competing clear-and-redirect sequence.
@@ -136,12 +137,12 @@ async function handleUnauthorized(): Promise<void> {
 			import('$lib/stores/auth'),
 			import('$app/navigation'),
 		]);
-		if (get(logoutInProgress) || get(auth).token !== rejectedToken || getAuthVerificationEpoch() !== rejectedEpoch) return;
+		if (get(secondFactorResultPending) || get(logoutInProgress) || get(auth).token !== rejectedToken || getAuthVerificationEpoch() !== rejectedEpoch) return;
 		// A stale duplicated tab must not revoke another tab's healthy rotated credentials.
 		clearAuth({ broadcast: false });
 		if (!isAuthPublicPath(window.location.pathname)) await goto('/login', { replaceState: true });
 	} catch {
-		if (!get(logoutInProgress) && (!get(auth).token || getAuthVerificationEpoch() === rejectedEpoch) && !isAuthPublicPath(window.location.pathname)) window.location.replace('/login');
+		if (!get(secondFactorResultPending) && !get(logoutInProgress) && (!get(auth).token || getAuthVerificationEpoch() === rejectedEpoch) && !isAuthPublicPath(window.location.pathname)) window.location.replace('/login');
 	} finally {
 		setTimeout(() => { _redirectingTo401 = false; }, 1000);
 	}
@@ -207,7 +208,7 @@ function computeRetryAt(retryAfterHeader: string | null | undefined, now: number
 }
 
 async function tryRefresh({ allowDuringRevocation = false, allowDuringScopeChange = false, preflight = false }: { allowDuringRevocation?: boolean; allowDuringScopeChange?: boolean; preflight?: boolean } = {}): Promise<string | null> {
-	if (_sessionRevocationInProgress && !allowDuringRevocation) return null;
+	if (get(secondFactorResultPending) || (_sessionRevocationInProgress && !allowDuringRevocation)) return null;
 	if (_refreshPromise) return _refreshPromise;
 	if (get(projectSwitching) && !allowDuringScopeChange) {
 		const previous = get(auth);
@@ -382,6 +383,12 @@ export async function refreshSession({ proactive = false }: { proactive?: boolea
 	return token;
 }
 
+/** Protect the one-time result and drain any earlier refresh before the mutation. */
+export function beginSecondFactorChange() {
+	const release = holdSecondFactorResult();
+	return { release, settled: (_refreshPromise ?? Promise.resolve(null)).catch(() => null) };
+}
+
 /**
  * Fence new refreshes while an explicit logout revokes the freshest token.
  * A refresh already running keeps its normal state transition, so callers can
@@ -496,7 +503,7 @@ async function withAuthRecovery<T extends { status: number }>(
 	// user, domain and project; never under a later login or another project scope.
 	const scopeKey = token ? requestScopeKey(token) : null;
 	let requestToken = token;
-	if (token && !_sessionRevocationInProgress) {
+	if (token && !_sessionRevocationInProgress && !get(secondFactorResultPending)) {
 		const state = get(auth);
 		// Background-tab timers can be suspended. The request itself owns this
 		// check and waits for rotation before sending a soon-to-expire token.
@@ -660,15 +667,17 @@ async function request<T>(
 		let linkTicket: { link_token: string; domain_id: string } | undefined;
 		let entryTicket: ProviderEntryTicket | undefined;
 		let signupTicket: ProviderSignupTicket | undefined;
+		let secondFactorTickets: ReturnType<typeof decodeSecondFactorTickets> | undefined;
 		let imagePricingNotReady: ImagePricingNotReady | undefined;
 		try {
 			const body = await res.json();
 			detail = formatErrorDetail(body, res.statusText);
 			({ code, linkTicket, entryTicket, signupTicket } = decodeProviderCallbackError(body));
+			secondFactorTickets = decodeSecondFactorTickets(body, code);
 			imagePricingNotReady = decodeImagePricingNotReady(body);
 			if (!code && res.status === 403 && (body?.detail === 'signup_approval_pending' || body?.detail === 'signup_approval_rejected')) code = body.detail;
 			// Never serialize a bearer ticket into an error message or alert, even if malformed.
-			if (code === 'account_link_required' || code === 'account_entry_required' || code === 'account_signup_required') detail = code;
+			if (code?.startsWith('second_factor_') || code === 'account_link_required' || code === 'account_entry_required' || code === 'account_signup_required') detail = code;
 		} catch {
 			detail = await res.text().catch(() => res.statusText);
 		}
@@ -678,7 +687,7 @@ async function request<T>(
 		if (res.status === 403 && code === 'system_admin_required' && /^\/api\/v1\/admin(?:\/|$|[?#])/.test(path)) {
 			void handleAdminForbidden();
 		}
-		throw new ApiError(res.status, detail, code, linkTicket, entryTicket, imagePricingNotReady, signupTicket);
+		throw new ApiError(res.status, detail, code, linkTicket, entryTicket, imagePricingNotReady, signupTicket, secondFactorTickets);
 	}
 
 	if (res.status === 204) return undefined as T;

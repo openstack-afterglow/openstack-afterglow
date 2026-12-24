@@ -19,10 +19,8 @@ vi.mock('$app/stores', () => ({
 	page: writable({ data: { mockup: { active: false } }, url: new URL('http://localhost/login') }),
 }));
 vi.mock('$lib/stores/theme', () => ({ resolvedTheme: readable('dark'), theme: writable('system') }));
-vi.mock('$lib/api/client', () => ({
-	ApiError: class ApiError extends Error {
-		constructor(public status: number, message: string, public code?: string) { super(message); }
-	},
+vi.mock('$lib/api/client', async () => ({
+	ApiError: (await import('$lib/api/errors')).ApiError,
 	api: { get: mocks.get, post: mocks.post },
 }));
 
@@ -519,5 +517,65 @@ describe('portable registered-source login entry', () => {
 		const { password, button } = await fillCredentials();
 		password.form!.requestSubmit(button);
 		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/dashboard'));
+	});
+});
+
+describe('password second factor', () => {
+	it('keeps the original request and screen when no factor challenge is returned', async () => {
+		mocks.post.mockResolvedValueOnce(response);
+		render(LoginPage);
+		await fireEvent.click((await fillCredentials()).button);
+		await waitFor(() => expect(get(auth).token).toBe(response.token));
+		expect(mocks.post).toHaveBeenCalledOnce();
+		expect(mocks.post.mock.calls[0][1]).not.toHaveProperty('code');
+		expect(screen.queryByLabelText(/^Authenticator code/)).toBeNull();
+	});
+	it('resends the original login with a code, surviving rejection of a stored session', async () => {
+		const attempt = Promise.withResolvers<LoginResponse>();
+		mocks.post.mockReturnValueOnce(attempt.promise).mockResolvedValueOnce(response);
+		setLoginAuth({ token: 'previous-session', userId: 'alice', domainId: 'home', projectId: 'home-project' });
+		loginPage.set({ ...get(loginPage), url: new URL('http://localhost/login?reauthenticate=1') });
+		render(LoginPage);
+		await fireEvent.click((await fillCredentials()).button);
+		clearAuth({ broadcast: false });
+		attempt.reject(new ApiError(401, '', 'second_factor_required'));
+		const input = await screen.findByLabelText(/^Authenticator code/);
+		await fireEvent.input(input, { target: { value: '012345' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+		expect(mocks.post.mock.calls[1].slice(0, 2)).toEqual(['/api/v1/auth/login', { ...mocks.post.mock.calls[0][1], code: '012345' }]);
+		await waitFor(() => expect(get(auth).token).toBe(response.token));
+		expect(screen.queryByLabelText(/^Authenticator code/)).toBeNull();
+	});
+
+	it('forgets the login secret on cancellation', async () => {
+		mocks.post.mockRejectedValueOnce(new ApiError(401, '', 'second_factor_required'));
+		render(LoginPage);
+		await fireEvent.click((await fillCredentials()).button);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+		expect(screen.getByLabelText<HTMLInputElement>(/^Password/).value).toBe('');
+	});
+
+	it('requires administrator setup and shows recovery codes before returning to login', async () => {
+		mocks.post.mockRejectedValueOnce(new ApiError(403, '', 'second_factor_enrolment_required', undefined, undefined, undefined, undefined, { enrolmentTicket: 'demo-enrolment' }))
+			.mockResolvedValueOnce({ secret: 'DEMOSETUPKEY', otpauth_uri: 'otpauth://totp/Afterglow:fixture?secret=DEMOSETUPKEY', expires_in: 900 })
+			.mockResolvedValueOnce({ recovery_codes: ['demo-recovery'], login_required: true });
+		render(LoginPage);
+		await fireEvent.click((await fillCredentials()).button);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Start setup' }));
+		expect(await screen.findByRole('img', { name: 'Authenticator setup QR code' })).toBeTruthy();
+		expect(screen.getByText('DEMOSETUPKEY')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText(/^Authenticator code/), { target: { value: '123456' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+		expect(await screen.findByText('demo-recovery')).toBeTruthy();
+		expect(screen.queryByText('DEMOSETUPKEY')).toBeNull();
+		expect(mocks.goto).not.toHaveBeenCalled();
+		expect(mocks.post.mock.calls.slice(1).map(call => call.slice(0, 2))).toEqual([
+			['/api/v1/auth/providers/second-factor/enrolment', { ticket: 'demo-enrolment' }],
+			['/api/v1/auth/providers/second-factor/enrolment/confirm', { ticket: 'demo-enrolment', code: '123456' }],
+		]);
+		await fireEvent.click(screen.getByRole('button', { name: 'I saved my recovery codes' }));
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/login?reauthenticate=1', { replaceState: true }));
+		expect(screen.queryByText('demo-recovery')).toBeNull();
 	});
 });

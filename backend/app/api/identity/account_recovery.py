@@ -10,7 +10,7 @@ from app.api.deps import get_token_info
 from app.api.identity.iam import IamRoute, StrictBody
 from app.database import get_session
 from app.rate_limit import limiter
-from app.services import account_recovery
+from app.services import account_recovery, domain_auth
 
 
 class RecoveryRoute(IamRoute):
@@ -49,6 +49,7 @@ class CompletePassword(RecoveryToken):
 
 class EmailChange(RecoveryRequest):
     current_password: str = Field(min_length=1, max_length=1024, repr=False)
+    code: str | None = Field(default=None, min_length=6, max_length=64, repr=False)
 
 
 @router.post("/recovery/username", status_code=202)
@@ -111,7 +112,12 @@ async def request_email_change(
     token_info: dict = Depends(get_token_info),
     session: AsyncSession = Depends(get_session),
 ):
-    return await account_recovery.request_email_change(req.email, req.current_password, token_info, session)
+    try:
+        return await account_recovery.request_email_change(
+            req.email, req.current_password, token_info, session, code=req.code
+        )
+    except domain_auth.DomainAuthError as exc:
+        return domain_auth.domain_auth_error_response(exc)
 
 
 @router.post("/email/changes/accept")

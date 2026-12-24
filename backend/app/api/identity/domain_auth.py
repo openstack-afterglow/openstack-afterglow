@@ -21,6 +21,7 @@ from app.api.deps import get_token_info, require_domain_manager
 from app.models.auth import LoginOptionsResponse, TokenResponse
 from app.rate_limit import limiter
 from app.services import domain_auth as svc
+from app.services import second_factor_login
 from app.utils.auth_diagnostics import authentication_operation, authentication_step
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,16 @@ class ProviderEntryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     entry_token: str = Field(min_length=16, max_length=256)
     action: Literal["connect", "create"]
+
+
+class SecondFactorTicketRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    ticket: str = Field(min_length=16, max_length=256, repr=False)
+
+
+class SecondFactorCodeRequest(SecondFactorTicketRequest):
+    code: str = Field(min_length=6, max_length=64, repr=False)
 
 
 class SignupTicketRequest(BaseModel):
@@ -425,9 +436,69 @@ async def provider_link_authenticated(
     return linked
 
 
-async def _finish_provider_login(request, background_tasks, response, login):
+@public_router.post("/providers/second-factor", response_model=TokenResponse)
+@limiter.limit("10/minute")
+async def provider_second_factor(
+    request: Request, req: SecondFactorCodeRequest, background_tasks: BackgroundTasks, response: Response
+):
+    """Finish a provider login that waits for its TOTP or recovery code."""
+    try:
+        svc.require_same_site_browser(request)
+        login = await second_factor_login.redeem_federated(
+            req.ticket, request.cookies.get(svc.STATE_COOKIE, ""), req.code
+        )
+    except svc.DomainAuthError as exc:
+        failure = svc.domain_auth_error_response(exc)
+        if not getattr(exc, "payload", None):
+            # Only a wrong code continues, with the next ticket in the answer.
+            _clear_state_cookie(failure)
+        return failure
+    return await _finish_provider_login(request, background_tasks, response, login, second_factor_passed=True)
+
+
+@public_router.post("/providers/second-factor/enrolment")
+@limiter.limit("10/minute")
+async def second_factor_enrolment_begin(request: Request, req: SecondFactorTicketRequest):
+    """Start the setup a system administrator needs before the first session."""
+    svc.require_same_site_browser(request)
+    return await second_factor_login.enrol_begin(req.ticket, request.cookies.get(svc.STATE_COOKIE, ""))
+
+
+@public_router.post("/providers/second-factor/enrolment/confirm")
+@limiter.limit("10/minute")
+async def second_factor_enrolment_confirm(request: Request, req: SecondFactorCodeRequest, response: Response):
+    """Activate the factor. No session follows: the person logs in again with it."""
+    from app.services import activity
+
+    svc.require_same_site_browser(request)
+    user_id, username, codes = await second_factor_login.enrol_confirm(
+        req.ticket, request.cookies.get(svc.STATE_COOKIE, ""), req.code
+    )
+    await activity.record(
+        project_id="",
+        user_id=user_id,
+        username=username,
+        resource_type="identity",
+        action="second_factor_enrol",
+        status="success",
+        resource_id=user_id,
+    )
+    _clear_state_cookie(response)
+    return {"recovery_codes": codes, "login_required": True}
+
+
+async def _finish_provider_login(request, background_tasks, response, login, *, second_factor_passed=False):
     from app.api.identity.auth import issue_federated_login, publish_refresh_cookie
 
+    if not second_factor_passed:
+        try:
+            await second_factor_login.federated_gate(login, request.cookies.get(svc.STATE_COOKIE, ""))
+        except svc.DomainAuthError as exc:
+            failure = svc.domain_auth_error_response(exc)
+            if not isinstance(exc, (second_factor_login.SecondFactorRequired, second_factor_login.EnrolmentRequired)):
+                await svc._revoke_quietly(login.unscoped_token)
+                _clear_state_cookie(failure)
+            return failure
     token = None
     try:
         token = await issue_federated_login(

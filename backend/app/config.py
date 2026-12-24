@@ -346,6 +346,7 @@ def _load_toml() -> dict:
     flat["login_max_attempts"] = security.get("login_max_attempts", 10)
     flat["login_lockout_seconds"] = security.get("login_lockout_seconds", 300)
     flat["login_backoff_base"] = security.get("login_backoff_base", 2)
+    flat["totp_enabled"] = security.get("totp_enabled", False)
 
     db = data.get("database", {})
     flat["database_url"] = db.get("url", "")
@@ -796,6 +797,8 @@ class Settings(BaseSettings):
     login_max_attempts: int = 10  # 잠금 임계값 (실패 횟수)
     login_lockout_seconds: int = 300  # 기본 잠금 시간 (초, 5분)
     login_backoff_base: int = 2  # 지수 백오프 밑수
+    # TOTP second factor: system administrators must, other people may. Needs the database and Redis.
+    totp_enabled: bool = False
 
     # Nova 기본값
     boot_volume_size_gb: int = 20

@@ -606,7 +606,12 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
 
     # ── security ───────────────────────────────────────────────────────────
     sec_out: dict = {}
-    for k in ("login_max_attempts", "login_lockout_seconds", "login_backoff_base"):
+    for k in (
+        "login_max_attempts",
+        "login_lockout_seconds",
+        "login_backoff_base",
+        "totp_enabled",
+    ):
         if k in sec:
             sec_out[_s(k)] = sec[k]
     if sec_out:
