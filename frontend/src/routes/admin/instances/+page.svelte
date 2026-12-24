@@ -116,15 +116,16 @@
 	let instancesPath = $state('');
 	const unsubscribeAuth = auth.subscribe(() => { scopeRevision += 1; });
 
-	function targetsStopped(ids: readonly string[]) {
+	function targetsInStatus(ids: readonly string[], status: 'ACTIVE' | 'SHUTOFF') {
 		if (!$auth.token || !$auth.isSystemAdmin || instancesRevision !== scopeRevision || ids.length === 0
 			|| instancesPath !== listPath(markerStack[markerStack.length - 1])) return false;
 		return ids.every((id) => {
 			const row = allInstances.find((instance) => instance.id === id);
-			return row?.status === 'SHUTOFF';
+			return row?.status === status;
 		});
 	}
-	const canBulkDelete = $derived(targetsStopped([...selection.ids]));
+	const canBulkStop = $derived(targetsInStatus([...selection.ids], 'ACTIVE'));
+	const selectionStopped = $derived(targetsInStatus([...selection.ids], 'SHUTOFF'));
 
 	const visibleInstances = $derived(nativeStatus ? view.rows.filter(row => row.status === nativeStatus) : view.rows);
 	const selectableIds = $derived(new Set(visibleInstances.map((instance) => instance.id)));
@@ -449,9 +450,9 @@
 		count={selection.count}
 		ariaLabel={t('instances.bulk.label')}
 		actions={[
-			{ key: 'start', label: t('instances.bulk.start'), tone: 'success', onAction: () => bulkAction('start') },
-			{ key: 'stop', label: t('instances.bulk.stop'), tone: 'warning', onAction: () => bulkAction('stop') },
-			...(canBulkDelete ? [{ key: 'delete', label: t('instances.bulk.delete'), tone: 'danger' as const, onAction: () => bulkAction('delete') }] : []),
+			...(selectionStopped ? [{ key: 'start', label: t('instances.bulk.start'), tone: 'success' as const, onAction: () => bulkAction('start') }] : []),
+			...(canBulkStop ? [{ key: 'stop', label: t('instances.bulk.stop'), tone: 'warning' as const, onAction: () => bulkAction('stop') }] : []),
+			...(selectionStopped ? [{ key: 'delete', label: t('instances.bulk.delete'), tone: 'danger' as const, onAction: () => bulkAction('delete') }] : []),
 		]}
 		busy={bulkActioning}
 		onClear={() => selection.clear()}
