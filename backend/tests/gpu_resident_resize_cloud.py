@@ -169,9 +169,9 @@ class Cloud:
         def change():
             blocks = body["block_device_mapping_v2"]
             if self.outcomes.get(body["flavorRef"]) == "reject":
-                raise BadRequestException("no")
+                raise BadRequestException("no", http_status=400)
             if self.port.device_id or any(self.disks[item["uuid"]].status != "available" for item in blocks):
-                raise ConflictException("in use")
+                raise ConflictException("in use", http_status=409)
             assert not self.live, "two servers"
             assert all(item["delete_on_termination"] is False for item in blocks)
             assert [item["uuid"] for item in blocks if item["boot_index"] == 0] == [ROOT]

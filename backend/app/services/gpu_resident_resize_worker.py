@@ -37,7 +37,8 @@ LOG = logging.getLogger(__name__)
 SETTLE = timedelta(minutes=3)
 SHUTDOWN = timedelta(minutes=5)
 REFRESH = timedelta(minutes=10)
-MAX_ATTEMPTS = 6
+# Requests for each flavor; the old one always gets its own.
+MAX_ATTEMPTS = 4
 TIMEOUTS = {
     "preflight": timedelta(minutes=10),
     "prepare": timedelta(minutes=10),
@@ -69,34 +70,38 @@ def _code(value: str) -> str:
     return value if value.startswith("gpu_") else resize.PREFIX + value
 
 
-async def _current(session, row) -> Resize:
+async def _current(session, row) -> Resize | None:
+    """The locked row, or None when another worker advanced it. Callers raise outside of the storage block, which
+    would report any other exception as a storage outage."""
     current = await session.get(Resize, row.resident_id, with_for_update=True, populate_existing=True)
     if current is None or (current.id, current.revision) != (row.id, row.revision) or current.result is not None:
-        raise Superseded
+        return None
     return current
 
 
 async def _save(row, now, step=None, **facts) -> None:
     await checkpoint()
     at = base._db_time(now)
+    values = None
     async with base._storage() as session:
         current = await _current(session, row)
-        current.due_at = at
-        current.revision += 1
-        if step is not None:
-            current.step, current.step_at = step, at
-        if facts:
-            current.facts = {**current.facts, **facts}
-        values = {key: getattr(current, key) for key in ("due_at", "revision", "step", "step_at", "facts")}
-        await session.commit()
+        if current is not None:
+            current.due_at = at
+            current.revision += 1
+            if step is not None:
+                current.step, current.step_at = step, at
+            if facts:
+                current.facts = {**current.facts, **facts}
+            values = {key: getattr(current, key) for key in ("due_at", "revision", "step", "step_at", "facts")}
+            await session.commit()
+    if values is None:
+        raise Superseded
     for key, value in values.items():
         setattr(row, key, value)
 
 
-async def _finish(row, now, result, *, code=None, server_id=None, status="ready", flavor_id=None) -> None:
-    """End the change, moving every reference to the old server in the same transaction."""
-    await checkpoint()
-    at = base._db_time(now)
+async def _end(row, at, result, *, code, server_id, status, flavor_id) -> tuple[str, str] | None:
+    """One transaction; returns the project and name, or None when another worker advanced the row."""
     facts = row.facts
     attention = result == "attention"
     async with base._storage() as session:
@@ -106,6 +111,8 @@ async def _finish(row, now, result, *, code=None, server_id=None, status="ready"
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(row.resident_id)})
         resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True, populate_existing=True)
         current = await _current(session, row)
+        if current is None:
+            return None
         current.result, current.error_code = result, code
         current.revision += 1
         current.due_at = at
@@ -167,8 +174,21 @@ async def _finish(row, now, result, *, code=None, server_id=None, status="ready"
                 },
             )
         )
-        project_id, name = resident.project_id, resize.display_name(resident)
+        ended = resident.project_id, resize.display_name(resident)
         await session.commit()
+        return ended
+
+
+async def _finish(row, now, result, *, code=None, server_id=None, status="ready", flavor_id=None) -> None:
+    """End the change, moving every reference to the old server in the same transaction."""
+    await checkpoint()
+    at = base._db_time(now)
+    facts = row.facts
+    attention = result == "attention"
+    ended = await _end(row, at, result, code=code, server_id=server_id, status=status, flavor_id=flavor_id)
+    if ended is None:
+        raise Superseded
+    project_id, name = ended
     if attention:
         LOG.error(
             "Resident CPU and memory change needs attention; all disks and ports are kept (resident=%s, step=%s, %s)",
@@ -240,7 +260,7 @@ async def _creation_failed(row, now, code) -> None:
         await _finish(row, now, "attention", code=code)
     else:
         LOG.warning("Resident server is created again with its old flavor (resident=%s, %s)", row.resident_id, code)
-        await _save(row, now, "discard", restoring=True, failure=code)
+        await _save(row, now, "discard", restoring=True, failure=code, tried=len(row.facts["attempts"]))
 
 
 async def _wait(row, now) -> None:
@@ -374,7 +394,7 @@ async def _create(conn, resident, row, now):
     if not await run_native(native.released, conn, resident, row.facts):
         await _wait(row, now)
         return
-    if len(row.facts["attempts"]) >= MAX_ATTEMPTS * (1 + row.facts.get("retries", 0)):
+    if len(row.facts["attempts"]) - row.facts.get("tried", 0) >= MAX_ATTEMPTS:
         await _creation_failed(row, now, "create_unconfirmed")
         return
     attempt = str(uuid4())
@@ -474,16 +494,16 @@ async def _recover(conn, resident, row, now):
         else:
             raise Stop("server_error")
         return
-    retries = row.facts.get("retries", 0) + 1
+    tried = len(row.facts["attempts"])
     server = await run_native(native.servers, conn, resident, row.facts)
     if server is None:
-        await _save(row, now, "create", retries=retries)
+        await _save(row, now, "create", tried=tried)
     elif server.status == "ERROR":
-        await _save(row, now, "discard", retries=retries)
+        await _save(row, now, "discard", tried=tried)
     else:
         if server.status == "SHUTOFF" and not server.task_state:
             await run_native(nova.start_server, conn, server.id)
-        await _save(row, now, "building", new_server=server.id, retries=retries)
+        await _save(row, now, "building", new_server=server.id, tried=tried)
 
 
 STEPS = {

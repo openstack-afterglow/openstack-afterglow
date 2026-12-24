@@ -816,7 +816,9 @@ app.include_router(domain_policy_router, prefix="/api/v1/iam", tags=["iam-login-
 app.include_router(iam_router, prefix="/api/v1/iam", tags=["iam"])
 app.include_router(domain_quotas_router, prefix="/api/v1", tags=["domain-quotas"])
 app.include_router(vpn_reserved_ranges_router, prefix="/api/v1", tags=["domain-network-policy"])
-app.include_router(admin_dashboard_router, prefix="/api/v1/admin", tags=["admin-dashboard"])
+app.include_router(
+    admin_dashboard_router, prefix="/api/v1/admin", tags=["admin-dashboard"], dependencies=_RESIDENT_GUARD
+)
 # Static /instances/health must precede the instance-ID route; async precedes the legacy admin router.
 app.include_router(
     admin_instances_router, prefix="/api/v1/admin", tags=["admin-instances"], dependencies=_RESIDENT_GUARD

@@ -114,7 +114,7 @@ async def env(monkeypatch, tmp_path):
         return state.cloud.mount_code
 
     async def eligible(conn, project, target, *, current_flavor):
-        assert current_flavor.id == CURRENT.id
+        assert current_flavor.id in {server.flavor_id for server in state.cloud.live.values()}
         if state.quota:
             raise state.quota
 
@@ -463,7 +463,24 @@ async def test_requests_that_never_arrive_end_with_everything_kept(env, monkeypa
     monkeypatch.setattr(env.cloud, "create_server", _raise(TimeoutError()))
     row = await drive(env)
     assert (row.result, row.error_code) == ("attention", CODE + "create_unconfirmed")
-    assert len(row.facts["attempts"]) == worker.MAX_ATTEMPTS
+    # The old flavor is requested as often as the new one was.
+    assert len(row.facts["attempts"]) == 2 * worker.MAX_ATTEMPTS and row.facts["restoring"]
+    env.cloud.assert_kept()
+
+
+async def test_a_new_flavor_that_is_never_confirmed_goes_back_to_the_old_one(env, monkeypatch):
+    await request()
+    create = env.cloud.create_server
+
+    def unavailable(**body):
+        if body["flavorRef"] == BIGGER.id:
+            raise HttpException("down", http_status=503)
+        return create(**body)
+
+    monkeypatch.setattr(env.cloud, "create_server", unavailable)
+    row = await drive(env)
+    assert (row.result, row.error_code) == ("restored", CODE + "create_unconfirmed")
+    assert env.cloud.created == [CURRENT.id]
     env.cloud.assert_kept()
 
 
@@ -489,6 +506,8 @@ async def test_two_workers_cannot_both_advance_a_step(env):
     await step_to(env, "stop")
     with pytest.raises(worker.Superseded):
         await worker._save(stale, env.now, "create")
+    with pytest.raises(worker.Superseded):
+        await worker._finish(stale, env.now, "failed", server_id=OLD)
     assert (await read(env)).step == "stop"
 
 
@@ -544,7 +563,7 @@ async def test_when_the_old_flavor_fails_too_everything_is_kept_and_marked(env, 
     resident = await read(env, GpuResidentInstance)
     assert (resident.status, resident.instance_id, resident.last_error_code) == ("error", None, resize.ATTENTION)
     assert (await read(env, GpuReservation, booking)).last_error_code == resize.ATTENTION
-    assert any(item.levelname == "ERROR" and RID in item.getMessage() for item in caplog.records)
+    assert any(item.levelname == "ERROR" and "needs attention" in item.getMessage() for item in caplog.records)
     assert env.mails[-1][:2] == ("alice", "attention")
     assert [item.status for item in await activities(env)] == ["failed"]
     events = list(env.cloud.events)
