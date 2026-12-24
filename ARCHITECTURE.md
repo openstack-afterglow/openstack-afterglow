@@ -2539,9 +2539,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "25e14773dc9edffc747fcdefc9634deee23b603c5d8ec621930378e53feae237",
-  "reviewed_at": "2026-12-24T10:07:21Z",
-  "summary": "One TableControls format for table search and filters"
+  "source_sha256": "99cafb40235329561703d100947467f067b0bde8ee3abf457022edde222fb940",
+  "reviewed_at": "2026-12-24T10:09:22Z",
+  "summary": "Release 1.58.4"
 }
 ```
 <!-- architecture-review:end -->
