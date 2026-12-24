@@ -353,7 +353,7 @@ def _inventory_fits(inventory, used, returned, wanted):
         and 0 < ratio < 1000
         and 0 <= returned <= used
         and 0 <= reserved <= total
-        and 0 < step
+        and step > 0
         and minimum <= wanted <= maximum
         and wanted % step == 0
         and used - returned + wanted <= int((total - reserved) * ratio)

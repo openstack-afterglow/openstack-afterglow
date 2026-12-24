@@ -3650,6 +3650,14 @@ async def dispatch(
     return entry.output.model_validate(result)
 
 
+async def _refuse_held_resources(arguments: McpDomainArguments) -> None:
+    """The same rule as the HTTP routes: nothing may change what an unfinished resident resize depends on."""
+    from app.services.gpu_resident_resize import holds
+
+    if await holds(arguments.model_dump(mode="json")):
+        raise ValueError("A resident GPU instance is being resized; try again when it has finished")
+
+
 async def build_mutation_preview(
     context: ConsumerCloudContext, *, entry: RegistryEntry, arguments: McpDomainArguments
 ) -> McpMutationPreview:
@@ -3663,6 +3671,7 @@ async def build_mutation_preview(
     try:
         with sdk_deadline(entry.timeout_seconds):
             async with asyncio.timeout(entry.timeout_seconds):
+                await _refuse_held_resources(arguments)
                 preview = await entry.preview_builder(context, arguments)
     except TimeoutError as exc:
         raise ValueError("MCP mutation preview timed out") from exc

@@ -64,6 +64,7 @@ from app.api.common.interactions import router as interactions_router
 from app.api.common.lumen_installers import build_installer_router
 from app.api.common.metrics import record_request as _record_request
 from app.services.gpu_installer import public_origin
+from app.services.gpu_resident_resize import guard_resources
 
 _mark("api.common")
 
@@ -800,6 +801,8 @@ app.add_middleware(ExperienceMiddleware)
 app.add_middleware(ProbeCompletionLogMiddleware)
 
 # Identity
+# Disks and ports of a resident GPU instance are attached to nothing while its server is created again.
+_RESIDENT_GUARD = [Depends(guard_resources)]
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(mcp_access_router, prefix="/api/v1/auth", tags=["mcp-access"])
 app.include_router(mcp_router, prefix="/api/v1/mcp", tags=["mcp"])
@@ -815,8 +818,10 @@ app.include_router(domain_quotas_router, prefix="/api/v1", tags=["domain-quotas"
 app.include_router(vpn_reserved_ranges_router, prefix="/api/v1", tags=["domain-network-policy"])
 app.include_router(admin_dashboard_router, prefix="/api/v1/admin", tags=["admin-dashboard"])
 # Static /instances/health must precede the instance-ID route; async precedes the legacy admin router.
-app.include_router(admin_instances_router, prefix="/api/v1/admin", tags=["admin-instances"])
-app.include_router(admin_router, prefix="/api/v1/admin", tags=["admin"])
+app.include_router(
+    admin_instances_router, prefix="/api/v1/admin", tags=["admin-instances"], dependencies=_RESIDENT_GUARD
+)
+app.include_router(admin_router, prefix="/api/v1/admin", tags=["admin"], dependencies=_RESIDENT_GUARD)
 app.include_router(admin_resource_details_router, prefix="/api/v1/admin", tags=["admin-resource-details"])
 app.include_router(admin_services_router, prefix="/api/v1/admin", tags=["admin-services"])
 app.include_router(admin_telemetry_router, prefix="/api/v1/admin/telemetry", tags=["admin-telemetry"])
@@ -859,7 +864,7 @@ app.include_router(admin_activity_router, prefix="/api/v1/admin", tags=["admin-a
 app.include_router(interactions_router, prefix="/api/v1/activity", tags=["activity"])
 app.include_router(experience_router, prefix="/api/v1/activity", tags=["experience"])
 app.include_router(admin_experience_router, prefix="/api/v1/admin", tags=["experience"])
-app.include_router(admin_orphans_router, prefix="/api/v1/admin", tags=["admin-orphans"])
+app.include_router(admin_orphans_router, prefix="/api/v1/admin", tags=["admin-orphans"], dependencies=_RESIDENT_GUARD)
 app.include_router(admin_announcements_router, prefix="/api/v1/admin/announcements", tags=["admin-announcements"])
 app.include_router(projects_router, prefix="/api/v1/projects", tags=["projects"])
 # Compute
@@ -870,14 +875,18 @@ app.include_router(instance_health_router, prefix="/api/v1/instances", tags=["in
 # 레거시 /api/instances 유지 — cloud-init baked VM 호환 (health/report, rotate-cephx)
 app.include_router(instance_health_router, prefix="/api/instances", tags=["instance-health"], include_in_schema=False)
 app.include_router(instance_metrics_router, prefix="/api/v1/instances", tags=["instance-metrics"])
-app.include_router(instances_router, prefix="/api/v1/instances", tags=["instances"])
+app.include_router(instances_router, prefix="/api/v1/instances", tags=["instances"], dependencies=_RESIDENT_GUARD)
 app.include_router(keypairs_router, prefix="/api/v1/keypairs", tags=["keypairs"])
 # Storage (backups 먼저 등록 — /api/volumes/{id} catch-all 보다 앞에)
-app.include_router(volume_backups_router, prefix="/api/v1/volumes/backups", tags=["volume-backups"])
-app.include_router(volume_snapshots_router, prefix="/api/v1/volume-snapshots", tags=["volume-snapshots"])
-app.include_router(volumes_router, prefix="/api/v1/volumes", tags=["volumes"])
+app.include_router(
+    volume_backups_router, prefix="/api/v1/volumes/backups", tags=["volume-backups"], dependencies=_RESIDENT_GUARD
+)
+app.include_router(
+    volume_snapshots_router, prefix="/api/v1/volume-snapshots", tags=["volume-snapshots"], dependencies=_RESIDENT_GUARD
+)
+app.include_router(volumes_router, prefix="/api/v1/volumes", tags=["volumes"], dependencies=_RESIDENT_GUARD)
 # Network
-app.include_router(networks_router, prefix="/api/v1/networks", tags=["networks"])
+app.include_router(networks_router, prefix="/api/v1/networks", tags=["networks"], dependencies=_RESIDENT_GUARD)
 app.include_router(routers_router, prefix="/api/v1/routers", tags=["routers"])
 app.include_router(loadbalancers_router, prefix="/api/v1/loadbalancers", tags=["loadbalancers"])
 app.include_router(security_groups_router, prefix="/api/v1/security-groups", tags=["security-groups"])

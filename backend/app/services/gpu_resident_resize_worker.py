@@ -36,6 +36,7 @@ LOG = logging.getLogger(__name__)
 # Time after which a request without a visible result may be repeated, once nothing it needs is in use.
 SETTLE = timedelta(minutes=3)
 SHUTDOWN = timedelta(minutes=5)
+REFRESH = timedelta(minutes=10)
 MAX_ATTEMPTS = 6
 TIMEOUTS = {
     "preflight": timedelta(minutes=10),
@@ -354,7 +355,12 @@ async def _resume(conn, resident, row, now):
         await _finish(row, now, "failed", code=row.facts["failure"], server_id=old, status="starting")
         return
     if server.status == "SHUTOFF" and not server.task_state:
-        await run_native(nova.start_server, conn, old)
+        # Nova starts a server with the ports it has cached and may have dropped them while they were unbound. Its
+        # periodic refresh finds them again; without one they were never dropped.
+        cached = {item.get("addr") for items in (server.addresses or {}).values() for item in items}
+        known = {item["ip_address"] for port in row.facts["ports"] for item in port["fixed_ips"]}
+        if known <= cached or _elapsed(row, now) >= REFRESH:
+            await run_native(nova.start_server, conn, old)
     await _wait(row, now)
 
 

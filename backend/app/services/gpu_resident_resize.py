@@ -361,33 +361,61 @@ async def assert_idle(session, resident_id: str) -> None:
         raise error("in_progress")
 
 
-async def assert_resources_free(identifiers) -> None:
-    """Refuse a change to a server, disk, port or floating IP that an unfinished resize depends on.
+async def _held() -> set[str]:
+    """Every server, disk, port and floating IP that an unfinished resize depends on."""
+    if base.get_session_factory() is None:
+        return set()
+    async with base._storage() as session:
+        rows = (
+            await session.scalars(
+                select(Resize.facts).where(or_(Resize.result.is_(None), Resize.result == "attention"))
+            )
+        ).all()
+    held = set()
+    for facts in rows:
+        held |= {facts["old_server"], facts.get("new_server"), facts["boot_volume"], *facts["volume_ids"]}
+        for port in facts["ports"]:
+            held |= {port["id"], *(item["id"] for item in port["floating_ips"])}
+    return held - {None}
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from _strings(item)
+
+
+async def holds(arguments) -> bool:
+    """Whether a change names something, at any depth, that an unfinished resize depends on.
 
     The disks and ports are attached to nothing for a while, so their own state does not protect them.
     """
-    wanted = {str(item) for item in identifiers if item}
-    if not wanted or base.get_session_factory() is None:
-        return
-    async with base._storage() as session:
-        rows = (
-            await session.scalars(select(Resize.facts).where(or_(Resize.result.is_(None), Resize.result == "attention")))
-        ).all()
-    for facts in rows:
-        held = {facts["old_server"], facts.get("new_server"), facts["boot_volume"], *facts["volume_ids"]}
-        for port in facts["ports"]:
-            held |= {port["id"], *(item["id"] for item in port["floating_ips"])}
-        if wanted & held:
-            raise HTTPException(
-                409,
-                {
-                    "code": PREFIX + "in_progress",
-                    "message": "상주 GPU 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
-                },
-            )
+    held = await _held()
+    return bool(held) and not held.isdisjoint(_strings(arguments))
 
 
 async def guard_resources(request: Request) -> None:
-    """Router dependency: every write whose path names a resource held by an unfinished resize is refused."""
-    if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        await assert_resources_free(request.path_params.values())
+    """Router dependency: refuse a write whose path or JSON body names a held resource."""
+    if request.method in {"GET", "HEAD", "OPTIONS"}:
+        return
+    held = await _held()
+    if not held:
+        return
+    named = set(_strings(dict(request.path_params)))
+    try:
+        named.update(_strings(await request.json()))
+    except ValueError:
+        pass  # No JSON body: an ID can only be in the path.
+    if named & held:
+        raise HTTPException(
+            409,
+            {
+                "code": PREFIX + "in_progress",
+                "message": "상주 GPU 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
+            },
+        )

@@ -395,9 +395,8 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
         ).scalar_one_or_none()
         if row is None:
             raise HTTPException(404, "gpu_resident_not_found")
-        from app.services.gpu_resident_volumes import assert_empty
-
         from app.services.gpu_resident_resize import assert_idle
+        from app.services.gpu_resident_volumes import assert_empty
 
         await assert_idle(session, resident_id)
         await assert_empty(session, resident_id)
@@ -1071,9 +1070,7 @@ async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) ->
             if stored is not None and stored.status == "removing":
                 from app.models.gpu_resident_resize import GpuResidentResize
 
-                await session.execute(
-                    delete(GpuResidentResize).where(GpuResidentResize.resident_id == row.resident_id)
-                )
+                await session.execute(delete(GpuResidentResize).where(GpuResidentResize.resident_id == row.resident_id))
                 await session.delete(stored)
                 await session.commit()
                 await _delete_trust(row.trust_id)
