@@ -145,6 +145,7 @@ from app.api.identity.profile_password import router as profile_password_router
 from app.api.identity.projects import router as projects_router
 from app.api.identity.second_factor import admin_router as admin_second_factor_router
 from app.api.identity.second_factor import router as second_factor_router
+from app.api.identity.second_factor_policy import router as second_factor_policy_router
 from app.api.identity.vpn_reserved_ranges import router as vpn_reserved_ranges_router
 from app.api.mcp import auth_router as mcp_oauth_router
 from app.api.mcp import root_router as mcp_root_router
@@ -834,6 +835,7 @@ app.include_router(organization_bindings_router, prefix="/api/v1/admin", tags=["
 app.include_router(admin_domains_router, prefix="/api/v1/admin", tags=["admin-domains"])
 app.include_router(admin_credentials_router, prefix="/api/v1/admin", tags=["admin-credentials"])
 app.include_router(enrollment_policy_router, prefix="/api/v1/admin", tags=["admin-enrollment"])
+app.include_router(second_factor_policy_router, prefix="/api/v1/admin", tags=["admin-second-factor"])
 app.include_router(admin_host_health_router, prefix="/api/v1/admin", tags=["admin-host-health"])
 app.include_router(admin_infrastructure_topology_router, prefix="/api/v1/admin", tags=["admin-infrastructure-topology"])
 app.include_router(admin_physical_paths_router, prefix="/api/v1/admin", tags=["admin-physical-paths"])

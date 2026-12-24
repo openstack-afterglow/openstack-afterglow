@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "認証アプリのコードを使う",
 	"secondFactor.useRecovery": "リカバリーコードを使う",
 	"secondFactor.setup": "設定を開始",
-	"secondFactor.required": "システム管理者には二要素認証が必須です。",
+	"secondFactor.required": "ログインポリシーにより、このアカウントには二要素認証が必要です。",
 	"secondFactor.scan": "認証アプリでQRコードを読み取るか、下のキーを入力してください。",
 	"secondFactor.qr": "認証アプリ設定用QRコード",
 	"secondFactor.manualKey": "手動設定キー:",

@@ -87,6 +87,11 @@ _CHECKS = {
     ),
     "chk_mcp_oauth_token_expiry": "expires_at IS NOT NULL OR token_type = 'refresh'",
 }
+_SQL125_ID = "125-second-factor-policy"
+_SQL125_PATH = "backend/migrations/125_second_factor_policy.sql"
+_SQL125_SHA256 = "81741234ed0c75985fd7c6e6707db68f04d57148d02fda674753a72496aa8699"
+_SQL125_TABLE = "second_factor_policy"
+_SQL125_TABLE_COLUMNS = dict.fromkeys(("id", "scope", "revision", "updated_by_user_id", "updated_at"), False)
 
 
 def load_sql106() -> list[str]:
@@ -298,6 +303,47 @@ async def ensure_sql124(conn: AsyncConnection) -> None:
     ):
         await conn.exec_driver_sql(statement)
     await conn.run_sync(_verify_sql124)
+
+
+def load_sql125() -> str:
+    """Admit only the immutable additive second-factor policy table."""
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL125_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL125_PATH, _SQL125_SHA256):
+        raise MigrationLedgerError("SQL125 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "125_second_factor_policy.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL125_SHA256:
+        raise MigrationLedgerError("SQL125 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode("utf-8").splitlines() if not line.lstrip().startswith("--"))
+    statements = [statement.strip() for statement in sql.split(";") if statement.strip()]
+    if len(statements) != 1 or not re.match(rf"\ACREATE TABLE IF NOT EXISTS {_SQL125_TABLE}\s*\(", statements[0]):
+        raise MigrationLedgerError("SQL125 contains unsupported DDL")
+    return statements[0]
+
+
+def _verify_sql125(sync) -> None:
+    """The second-factor policy table must support one row per singleton key."""
+    inspector = inspect(sync)
+    if _SQL125_TABLE not in inspector.get_table_names():
+        raise MigrationLedgerError(f"SQL125 schema verification failed: {_SQL125_TABLE} is missing")
+    columns = {item["name"]: item["nullable"] for item in inspector.get_columns(_SQL125_TABLE)}
+    errors = []
+    for name, nullable in _SQL125_TABLE_COLUMNS.items():
+        if name not in columns:
+            errors.append(f"{_SQL125_TABLE}.{name} is missing")
+        elif columns[name] is not nullable:
+            errors.append(f"{_SQL125_TABLE}.{name} must be {'nullable' if nullable else 'NOT NULL'}")
+    if inspector.get_pk_constraint(_SQL125_TABLE)["constrained_columns"] != ["id"]:
+        errors.append(f"{_SQL125_TABLE} must have id as its primary key")
+    if errors:
+        raise MigrationLedgerError("SQL125 schema verification failed: " + "; ".join(errors))
+
+
+async def ensure_sql125(conn: AsyncConnection) -> None:
+    """Create the SQL125 table when it is absent, then verify it; idempotent."""
+    statement = load_sql125()
+    if not await conn.run_sync(lambda sync: _SQL125_TABLE in inspect(sync).get_table_names()):
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql125)
 
 
 def _check_signature(expression: str) -> tuple:
@@ -661,6 +707,7 @@ def model_metadata() -> MetaData:
         mcp_authority,
         organization_provisioning,
         project_ownership,
+        second_factor_policy,
         totp,
     )
 
@@ -871,6 +918,7 @@ async def bootstrap_database(
         load_sql122()
         load_sql123()
         load_sql124()
+        load_sql125()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -891,6 +939,7 @@ async def bootstrap_database(
                 await ensure_sql122(conn)
                 await ensure_sql123(conn)
                 await ensure_sql124(conn)
+                await ensure_sql125(conn)
             return changed
     finally:
         await engine.dispose()
@@ -907,6 +956,7 @@ async def verify_database(database_url: str) -> None:
     load_sql122()
     load_sql123()
     load_sql124()
+    load_sql125()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -930,6 +980,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql122)
             await conn.run_sync(_verify_sql123)
             await conn.run_sync(_verify_sql124)
+            await conn.run_sync(_verify_sql125)
     finally:
         await engine.dispose()
 

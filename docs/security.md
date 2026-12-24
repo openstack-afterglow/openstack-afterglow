@@ -99,7 +99,7 @@ Backend `uv.lock`, frontend Bun·npm lock, root CLI `uv.lock`, operator `uv.lock
 
 ### TOTP 2단계 인증 (기본 꺼짐)
 
-시스템 관리자는 필수, 일반 사용자는 선택이다. 서비스 계정·application credential·trust·자동화는 제외한다. `[security].totp_enabled`는 기본 false다. 켜면 비밀번호 로그인은 Keystone이 `password`+`totp`로 강제하고 provider 로그인은 Afterglow가 일회용·브라우저 결속 ticket 뒤에서 코드를 확인한다. 켜기 전 필수 전제(Keystone `totp` method, credential 정책 admin 전용)와 host 복구는 `docs/deployment.md`, 흐름과 남은 위험은 `openspec/changes/2026-12-24-totp-second-factor/proposal.md`에 있다. 스위치를 켜고 전제를 확인하기 전에는 2단계 인증이 있다고 간주하지 않는다.
+켜도 기본 정책(`none`)은 모두 선택 등록이다. 시스템 관리자는 설정 → 보안에서 `admins`(시스템 관리자만) 또는 `all`(모든 대화형 사용자)로 넓힐 수 있다. 변경하는 관리자부터 활성 요소가 있어야 하며, 범위를 줄이는 데는 요소가 필요 없다. 정책 변경은 기존 세션을 종료하지 않으며 다음 로그인부터 적용된다. 이미 등록한 사용자는 범위와 무관하게 요소를 사용한다. 서비스 계정·application credential·trust·자동화는 제외한다. `[security].totp_enabled`는 기본 false다. 켜면 비밀번호 로그인은 Keystone이 `password`+`totp`로 강제하고 provider 로그인은 Afterglow가 일회용·브라우저 결속 ticket 뒤에서 코드를 확인한다. 켜기 전 필수 전제(Keystone `totp` method, credential 정책 admin 전용)와 host 복구는 `docs/deployment.md`, 흐름과 남은 위험은 `openspec/changes/2026-12-24-totp-second-factor/proposal.md`에 있다. 스위치를 켜고 전제를 확인하기 전에는 2단계 인증이 있다고 간주하지 않는다.
 
 - 활성 비밀은 Keystone `totp` credential에만 있다. SQL에는 확인 전 비밀의 행 결속 AES-GCM 암호문(15분, 활성화 때 삭제)과 복구 코드의 salted hash만 있다.
 - 같은 time step은 사용자당 한 번만, 복구 코드는 한 번만 쓸 수 있다. 동시 제출은 하나만 통과한다.

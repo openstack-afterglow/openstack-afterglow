@@ -216,25 +216,17 @@ async def _active(user_id: str) -> UserTotpFactor | None:
         return await second_factor._load(session, user_id, "active")
 
 
-async def _is_system_admin(user_id: str) -> bool:
-    from app.services import keystone
-
-    try:
-        return await asyncio.to_thread(keystone._is_system_admin, user_id) is True
-    except Exception:
-        raise _unavailable() from None
-
-
 async def status(user_id: str) -> dict:
     """What the person or an administrator may see; never a secret or a code."""
     require_enabled()
     async with second_factor._storage() as session:
         active = await second_factor._load(session, user_id, "active")
         pending = active is None and await second_factor._load(session, user_id, "pending") is not None
+        required = await second_factor.policy_requires(user_id, session=session)
     observed = await _ks(_observe, user_id, active.credential_id if active else None)
     return {
         "state": "active" if active else "pending" if pending else "none",
-        "required": await _is_system_admin(user_id),
+        "required": required,
         # False: Keystone has not loaded ``totp``; setup and logins with a factor are refused.
         "ready": await ready(),
         # False with an active factor: Keystone does not enforce it; confirm again.
@@ -379,18 +371,35 @@ async def _remove(user_id: str) -> None:
     await _ks(_clear_rules, user_id)
     async with second_factor._storage() as session:
         await session.execute(delete(UserTotpFactor).where(UserTotpFactor.user_id == user_id))
+    await _finish_removal(user_id)
+
+
+async def _finish_removal(user_id: str) -> None:
     await _ks(_delete_credentials, user_id)
     await end_sessions(user_id)
 
 
+async def _require_disable_allowed(session, user_id: str) -> None:
+    if await second_factor.policy_requires(user_id, session=session):
+        raise svc.DomainAuthDenied(
+            "Your sign-in policy requires a second factor", code="second_factor_required_by_policy"
+        )
+
+
 async def disable(user_id: str, code: object) -> None:
     require_enabled()
-    if await _is_system_admin(user_id):
-        raise svc.DomainAuthDenied(
-            "System administrators must keep a second factor", code="second_factor_required_for_admin"
-        )
-    await _verify(user_id, code)
-    await _remove(user_id)
+    async with second_factor._storage() as session:
+        await _require_disable_allowed(session, user_id)
+    verified = await _verify(user_id, code)
+    async with second_factor._storage() as session:
+        # Policy raises and self-removal of the raising admin’s factor cannot both win.
+        active = await second_factor._load(session, user_id, "active", for_update=True)
+        if active is None or active.factor_id != verified.factor_id:
+            raise _not_enrolled()
+        await _require_disable_allowed(session, user_id)
+        await _ks(_clear_rules, user_id)
+        await session.execute(delete(UserTotpFactor).where(UserTotpFactor.user_id == user_id))
+    await _finish_removal(user_id)
 
 
 async def admin_reset(actor_id: str, user_id: str) -> None:

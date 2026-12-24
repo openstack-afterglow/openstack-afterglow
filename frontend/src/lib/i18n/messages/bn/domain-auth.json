@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "অ্যাপের কোড ব্যবহার করুন",
 	"secondFactor.useRecovery": "পুনরুদ্ধার কোড ব্যবহার করুন",
 	"secondFactor.setup": "সেটআপ শুরু করুন",
-	"secondFactor.required": "সিস্টেম প্রশাসকদের দুই-ধাপ যাচাইকরণ ব্যবহার করতে হবে।",
+	"secondFactor.required": "সাইন-ইন নীতি অনুযায়ী এই অ্যাকাউন্টে দুই-ধাপ যাচাইকরণ বাধ্যতামূলক।",
 	"secondFactor.scan": "প্রমাণীকরণ অ্যাপ দিয়ে QR কোড স্ক্যান করুন অথবা নিচের কী লিখুন।",
 	"secondFactor.qr": "প্রমাণীকরণ অ্যাপ সেটআপের QR কোড",
 	"secondFactor.manualKey": "ম্যানুয়াল সেটআপ কী:",

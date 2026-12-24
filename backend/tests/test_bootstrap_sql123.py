@@ -75,3 +75,20 @@ def test_a_changed_payload_is_refused(monkeypatch):
 def test_both_bootstrap_and_verify_only_gate_on_sql123():
     assert "ensure_sql123(conn)" in pyinspect.getsource(bootstrap_schema.bootstrap_database)
     assert "_verify_sql123" in pyinspect.getsource(bootstrap_schema.verify_database)
+
+
+async def test_sql123_can_be_applied_after_already_applied_sql124(empty_schema, monkeypatch):
+    # The ledger validates the manifest by identity and checksum, not a high-water mark.
+    from scripts.baseline_migrations import load_manifest
+
+    ids = [item.logical_id.split("-")[0] for item in load_manifest()]
+    assert ids[ids.index("122") : ids.index("124") + 1] == ["122", "123", "124"]
+    await empty_schema.exec_driver_sql("CREATE TABLE gpu_reservations (id INTEGER PRIMARY KEY)")
+    await bootstrap_schema.ensure_sql124(empty_schema)
+    await empty_schema.exec_driver_sql("INSERT INTO gpu_reservations VALUES (1, '[0]')")
+    await empty_schema.commit()
+    statement = _portable(bootstrap_schema.load_sql123())
+    monkeypatch.setattr(bootstrap_schema, "load_sql123", lambda: statement)
+    await bootstrap_schema.ensure_sql123(empty_schema)
+    await bootstrap_schema.ensure_sql124(empty_schema)
+    assert (await empty_schema.exec_driver_sql("SELECT gpu_indices FROM gpu_reservations")).scalar_one() == "[0]"

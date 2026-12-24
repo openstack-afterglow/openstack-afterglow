@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api import deps
 from app.api.identity import second_factor as api
 from app.main import app
+from app.models.second_factor_policy import SecondFactorPolicy
 from app.models.totp import UserTotpFactor
 from app.services import backup_system_account, second_factor, totp
 from app.services import domain_auth as svc
@@ -83,6 +84,7 @@ async def env(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'totp.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(UserTotpFactor.__table__.create)
+        await conn.run_sync(SecondFactorPolicy.__table__.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     state = SimpleNamespace(
@@ -133,6 +135,13 @@ async def env(tmp_path, monkeypatch):
     monkeypatch.setattr(api.activity, "record", record)
     yield state
     await engine.dispose()
+
+
+async def _set_policy(env, scope):
+    async with env.factory.begin() as session:
+        session.add(
+            SecondFactorPolicy(id=1, scope=scope, revision=1, updated_by_user_id="root", updated_at=datetime.now(UTC))
+        )
 
 
 def _code(env, secret, skew=0):
@@ -401,13 +410,24 @@ async def test_disable_needs_a_valid_code_and_removes_everything(env):
     assert await _code_error(enrolment.disable(USER, codes[3])) == "second_factor_not_enrolled"
 
 
-async def test_a_system_administrator_cannot_disable(env):
-    secret, codes = await _enrol(env, "root")
-    assert await _code_error(enrolment.disable("root", _code(env, secret))) == "second_factor_required_for_admin"
-    assert await _code_error(enrolment.disable("root", codes[0])) == "second_factor_required_for_admin"
-    observed = await enrolment.status("root")
-    assert observed["enforced"] is True and observed["required"] is True
-    assert observed["recovery_codes_remaining"] == 10
+@pytest.mark.parametrize("scope", ["none", "admins", "all"])
+@pytest.mark.parametrize("user_id", ["root", USER])
+async def test_disable_and_status_follow_the_policy(env, scope, user_id):
+    await _set_policy(env, scope)
+    secret, _ = await _enrol(env, user_id)
+    required = scope == "all" or (scope == "admins" and user_id == "root")
+    assert (await enrolment.status(user_id))["required"] is required
+    if required:
+        assert await _code_error(enrolment.disable(user_id, _code(env, secret))) == "second_factor_required_by_policy"
+        assert (await enrolment.status(user_id))["state"] == "active"
+    else:
+        await enrolment.disable(user_id, _code(env, secret))
+        assert (await enrolment.status(user_id))["state"] == "none"
+
+
+async def test_service_accounts_are_not_marked_required(env):
+    await _set_policy(env, "all")
+    assert (await enrolment.status("backup-account"))["required"] is False
 
 
 async def test_recovery_codes_are_replaced_only_for_a_valid_code(env):
@@ -456,6 +476,7 @@ async def test_removal_crash_points_never_leave_rules_without_a_credential(env, 
 
 
 async def test_admin_reset_refuses_the_actor_and_does_not_touch_other_users(env):
+    await _set_policy(env, "admins")
     await _enrol(env, "root")
     _tick(env)
     await _enrol(env, "root2")
@@ -571,12 +592,13 @@ async def test_http_switch_off_and_dead_session_refuse_without_writing(env, http
 
 
 async def test_http_administrator_cannot_disable(env, http):
+    await _set_policy(env, "admins")
     _as(env, "root")
     secret = (await http.post(f"{BASE}/enrolment")).json()["secret"]
     assert (await http.post(f"{BASE}/enrolment/confirm", json={"code": _code(env, secret)})).status_code == 200
     _tick(env)
     refused = await http.post(f"{BASE}/disable", json={"code": _code(env, secret)})
-    assert (refused.status_code, refused.json()["code"]) == (403, "second_factor_required_for_admin")
+    assert (refused.status_code, refused.json()["code"]) == (403, "second_factor_required_by_policy")
     assert (await http.get(BASE)).json() == {
         "state": "active",
         "required": True,
@@ -624,3 +646,95 @@ async def test_http_admin_reset_is_admin_only_audited_and_not_for_oneself(env, h
     ]
     # Repeating it (for example after a partial failure) is harmless.
     assert (await http.post(reset.format(USER))).status_code == 200
+
+
+POLICY = "/api/v1/admin/second-factor-policy"
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT"])
+async def test_policy_endpoint_is_for_system_administrators_only(env, http, method):
+    response = await http.request(method, POLICY, json={"scope": "none", "revision": 0} if method == "PUT" else None)
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "system_admin_required"
+
+
+async def test_policy_endpoint_revision_guard_and_audit(env, http):
+    _as(env, "root")
+    env.admin_gate()
+    initial = await http.get(POLICY)
+    assert initial.json() == {"scope": "none", "revision": 0, "enabled": True}
+    assert "no-store" in initial.headers["cache-control"]
+
+    async def put(scope, revision):
+        return await http.put(POLICY, json={"scope": scope, "revision": revision})
+
+    await enrolment.begin("root", "root")  # Pending is not active.
+    guarded = await put("admins", 0)
+    assert (guarded.status_code, guarded.json()["code"]) == (409, "second_factor_policy_enrolment_required")
+    assert (await http.get(POLICY)).json() == initial.json()
+    await _enrol(env, "root")
+    before = list(env.ended)
+    assert (await put("admins", 0)).json() == {"scope": "admins", "revision": 1, "enabled": True}
+    for revision in (0, 2):
+        stale = await put("none", revision)
+        assert (stale.status_code, stale.json()["code"]) == (409, "second_factor_policy_revision_conflict")
+    _as(env, "root2")  # No active factor, but lowering is always permitted.
+    guarded = await put("all", 1)
+    assert (guarded.status_code, guarded.json()["code"]) == (409, "second_factor_policy_enrolment_required")
+    _as(env, "root")
+    assert (await put("all", 1)).json() == {"scope": "all", "revision": 2, "enabled": True}
+    _as(env, "root2")
+    assert (await put("none", 2)).json() == {"scope": "none", "revision": 3, "enabled": True}
+    assert env.ended == before
+    assert [r["action"] for r in env.records] == ["second_factor_policy.update"] * 3
+    assert env.records[-1]["extra"] == {"previous_scope": "all", "scope": "none", "revision": 3}
+    async with env.factory() as session:
+        row = await session.get(SecondFactorPolicy, 1)
+        assert row.updated_by_user_id == "root2" and row.updated_at is not None
+
+
+async def test_policy_endpoint_when_feature_off(env, http):
+    _as(env, "root")
+    env.admin_gate()
+    await _set_policy(env, "all")
+    env.settings.totp_enabled = False
+    assert (await http.get(POLICY)).json() == {"scope": "all", "revision": 1, "enabled": False}
+    refused = await http.put(POLICY, json={"scope": "none", "revision": 1})
+    assert (refused.status_code, refused.json()["code"]) == (403, "second_factor_disabled")
+    assert env.records == []
+
+
+async def test_policy_endpoint_reports_unavailable_storage(env, http, monkeypatch):
+    _as(env, "root")
+    env.admin_gate()
+
+    def unavailable():
+        raise svc.DomainAuthUnavailable("not a public error message")
+
+    monkeypatch.setattr(svc, "_factory", unavailable)
+    result = await http.get(POLICY)
+    assert (result.status_code, result.json()["detail"]) == (503, "second_factor_unavailable")
+
+
+@pytest.mark.parametrize(
+    "body", [{"scope": "users", "revision": 0}, {"scope": "all"}, {"scope": "none", "revision": True}]
+)
+async def test_policy_endpoint_validates_scope_and_revision(env, http, body):
+    _as(env, "root")
+    env.admin_gate()
+    assert (await http.put(POLICY, json=body)).status_code == 422
+
+
+async def test_self_disable_checks_policy_again_after_code_verification(env, monkeypatch):
+    secret, _ = await _enrol(env, "root")
+    verify = enrolment._verify
+
+    async def verify_then_raise_policy(user_id, code):
+        verified = await verify(user_id, code)
+        await _set_policy(env, "admins")
+        return verified
+
+    monkeypatch.setattr(enrolment, "_verify", verify_then_raise_policy)
+    assert await _code_error(enrolment.disable("root", _code(env, secret))) == "second_factor_required_by_policy"
+    result = await enrolment.status("root")
+    assert result["enforced"] and result["required"]

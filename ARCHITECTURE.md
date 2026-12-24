@@ -1122,6 +1122,10 @@ Consumer registry의 list/get은 제한된 summary schema를 반환하며 상세
 실제3controller의 Afterglow1.32.1와 Cinder 로그에서 잘못된 query의 HTTP400을 확인했다. 별도 Waygate0.3.5는 application-credential token을 `v3.Token.get_access`로 재발급하려다 Keystone403→Waygate401이 되는 배포본이었다. 인접 Waygate의 기존 local WIP는 원본 token GET inspection·scope/expiry·restricted-role ceiling을 유지하는 경로이며 별도 실행 검증했다. 이 WIP는 배포 source와 ancestry가 달라 무검토 image 교체로 수용하지 않는다. 사용자는 소스 수정·검증까지만 선택했으며 운영 rollout·정책/DB/키 변경은 없다. 검토 범위와 실제/synthetic 증거는 [testing](docs/testing.md#mcp-조회-실패와-상세도-조사-2026-11-02-source-only)를 따른다.
 
 
+### 대화형 로그인 2단계 인증 정책
+
+`[security].totp_enabled`는 기본적으로 꺼져 있고 꺼진 로그인은 정책 SQL을 조회하지 않는다. 켜면 SQL 123의 활성 요소가 있는 사용자는 범위와 무관하게 요소를 사용하고, 아직 등록하지 않은 사용자는 SQL 125의 단일 정책(`none`/`admins`/`all`, 행이 없으면 `none`)을 따른다. 비대화형 로그인과 서비스 계정은 제외한다. `/api/v1/admin/second-factor-policy`는 시스템 관리자 전용이며 리비전 비교·감사 기록과 범위 확대 시 변경자의 활성 요소 검사를 적용한다. 변경은 기존 세션을 종료하지 않고 다음 로그인부터 적용된다. SQL 123/125는 SQL 124가 이미 적용되어 있어도 부트스트랩할 수 있다.
+
 ### 브라우저·MCP 보안 경계 보강
 
 Browser refresh-session JSON의 `started_at`은 로그인 시 기록하고 refresh/rescope의 Redis Lua 원자적 교체가 최초 값과 origin/device/domain/family를 운반한다. Legacy 값은 기존 timeout marker와 서명된 JWT iat의 이른 값으로 채우며 Redis TTL을 연장하지 않는다. 만료된 refresh record를 삭제하여 같은 access/refresh 재요청으로 수명이 재생성되지 않는다. 회전은 현재 record의 존재·사용자·blacklist·deadline을 다시 확인하고 한 요청만 새 JTI/index를 게시한다. Domain federation callback도 실제 request origin/device를 기록한다. Origin이 없는 과거 세션은 strict/subnet에서 거부하고 현재 caller로 origin을 재설정하지 않는다. Logout의 Redis 폐기 실패는503이며 upstream revoke 실패도 완료로 숨기지 않는다.
@@ -2539,9 +2543,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5d73f2c116b966881ccefb9d8f7e85d96680d6201b58268989709baee28c99ba",
-  "reviewed_at": "2026-12-24T10:35:04Z",
-  "summary": "Merge dev 1.58.4; retain additive TOTP SQL123 alongside SQL124"
+  "source_sha256": "e2dfbea3c33b6a995b6c15fc34b9fa2df57fb4fc9779467b12a4313d00876cd2",
+  "reviewed_at": "2026-12-24T11:21:30Z",
+  "summary": "Store revisioned optional TOTP enforcement policy; expose system-admin security settings and bootstrap SQL125"
 }
 ```
 <!-- architecture-review:end -->

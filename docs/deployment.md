@@ -238,7 +238,7 @@ account_status = "gitlab"
 5. 모든 backend replica를 새 이미지로 교체한다. 대기 중 신청의 비밀번호 암호문은 backend 암호화 키(다른 at-rest 암호화와 같은 키)에서 유도한 키로 봉인되므로 키를 교체하면 대기 중 신청은 승인할 수 없고(`signup_request_expired`) 다시 신청해야 한다. 혼합 구간에는 이전 replica가 새 가입 신청(`account_state`가 있는 요청)을 승인/거절하지 못하게 관리자 검토를 잠시 멈춘다. 이전 replica는 승인된 계정의 규칙이 붙은 mapping을 pin 불일치로 거부하므로, 첫 승인은 교체가 끝난 뒤에 한다.
 6. 시스템 관리자 → 설정 → 가입 정책에서 필요하면 "가입 신청 허용 이메일"을 설정한다.
 
-SQL 123(`123_user_totp_factors.sql`)도 schema bootstrap의 필수 단계다. `user_totp_factors` 테이블 하나만 추가하므로 이전 backend가 실행 중이어도 안전하고, bootstrap과 `--verify-only`는 이 테이블이 없으면 실패한다. `[security].totp_enabled`는 false로 둔다. 켜면 비밀번호·provider 로그인에 바로 적용되므로 아래 전제를 확인한 뒤에만 켠다.
+SQL 123(`123_user_totp_factors.sql`)과 SQL 125(`125_second_factor_policy.sql`)는 각각 테이블 하나를 추가하는 필수 schema bootstrap 단계다. SQL 124가 이미 적용된 기존 DB에도 SQL 123과 125를 적용할 수 있다. Bootstrap은 가장 큰 번호가 아니라 각 테이블과 열의 존재 및 스키마를 확인하고, `--verify-only`는 필수 테이블이 없으면 실패한다. `[security].totp_enabled`의 기본값은 false다. 아래 전제를 확인한 뒤 켠다.
 
 ### TOTP 2단계 인증을 켜기 전 (필수 전제와 복구)
 
@@ -247,7 +247,7 @@ SQL 123(`123_user_totp_factors.sql`)도 schema bootstrap의 필수 단계다. `u
 1. **Keystone `[auth] methods`에 `totp`가 있다.** 없으면 Keystone은 사용자 MFA 규칙에서 `totp`를 조용히 빼고 비밀번호만으로 token을 준다(29.1.0에서 확인). Afterglow는 인증 없는 probe(`POST /v3/auth/tokens`, `methods:["totp"]`, 빈 `totp`)로 확인해 준비되지 않았으면 등록과 요소가 있는 사용자의 로그인을 503 `second_factor_not_ready`로 거부한다. 요소가 없는 사용자의 로그인은 영향이 없다. Keystone에 직접 하는 비밀번호 로그인은 Afterglow가 막을 수 없다.
 2. **Keystone 정책에서 `identity:get_credential`, `identity:list_credentials`, `identity:create_credential`, `identity:update_credential`, `identity:delete_credential`이 admin 전용이다.** 29.1.0 기본 정책에서는 일반 사용자 token으로 자기 `totp` 비밀을 읽고(200) `totp` credential을 더 만들 수 있었다(201). 규칙이 없는 사용자에게 `totp` credential만 있으면 6자리 코드만으로 로그인된다. `identity:ec2_*`(OS-EC2 credential API)는 바꾸지 않는다. S3 연결이 사용자 token으로 쓴다. Afterglow 자신은 generic credential API를 서비스 admin 연결로만 부른다.
 
-켠 뒤 확인: 시험 계정으로 등록하고 (a) 비밀번호만으로 Keystone에 직접 인증하면 401, (b) Afterglow에서 비밀번호+코드 로그인 성공, (c) GitLab 로그인에서 코드 요구, (d) application credential 인증 성공. 스위치를 켜기 전에 만들어진 관리자 세션은 만료까지 유지되므로 켠 직후 관리자 세션을 폐기한다(각자 "모든 기기에서 로그아웃"). 요소가 있는 사용자는 현재 비밀번호 변경·이메일 변경·비밀번호로 증명하는 provider 연결을 할 수 없다.
+켠 뒤 확인: 시험 계정으로 등록하고 (a) 비밀번호만으로 Keystone에 직접 인증하면 401, (b) Afterglow에서 비밀번호+코드 로그인 성공, (c) GitLab 로그인에서 코드 요구, (d) application credential 인증 성공. 처음 켤 때 저장된 정책이 없으면 등록은 모두 선택 사항이다. 관리자 → 설정 → 보안에서 필수 범위(시스템 관리자만 또는 모든 대화형 사용자)를 바꾸려면 관리자가 먼저 본인 계정에 등록해야 한다. 정책 변경은 기존 세션을 종료하지 않으며 다음 로그인부터 적용된다. 즉시 새 로그인을 요구하려면 각자 “모든 기기에서 로그아웃”을 사용한다.
 
 **시스템 관리자가 모두 잠겼을 때(host 복구):** 인증기와 복구 코드를 잃었거나 Keystone이 `totp`를 더 이상 받지 않을 때, backend container에서 한 사용자의 요소를 지운다.
 
@@ -255,7 +255,7 @@ SQL 123(`123_user_totp_factors.sql`)도 schema bootstrap의 필수 단계다. `u
 docker exec -it <afterglow-backend-container> python scripts/reset_second_factor.py --user-id <Keystone user id>
 ```
 
-Keystone MFA 규칙 → SQL 행 → 모든 `totp` credential 순서로 지우고 그 사용자의 세션을 끝낸다. 스위치 값과 관계없이 동작하고 실패하면 다시 실행한다. 운영자가 직접 쓴 규칙은 건드리지 않고 중단한다. 그 뒤 관리자는 비밀번호나 GitLab으로 로그인해 등록 전용 단계에서 새로 등록한다. 급하면 `[security].totp_enabled=false`로 되돌릴 수 있지만 Keystone 규칙은 남으므로, 요소가 있는 사용자의 비밀번호 로그인은 위 script로 지우기 전까지 503이다.
+Keystone MFA 규칙 → SQL 행 → 모든 `totp` credential 순서로 지우고 그 사용자의 세션을 끝낸다. 스위치 값과 관계없이 동작하고 실패하면 다시 실행한다. 운영자가 직접 쓴 규칙은 건드리지 않고 중단한다. 그 뒤 관리자는 비밀번호나 GitLab으로 로그인해 등록 전용 단계(정책상 필수) 또는 계정 보안(선택 사항)에서 새로 등록한다. 급하면 `[security].totp_enabled=false`로 되돌릴 수 있지만 Keystone 규칙은 남으므로, 요소가 있는 사용자의 비밀번호 로그인은 위 script로 지우기 전까지 503이다.
 
 **Mapping과 Kolla:** 승인 시 Afterglow는 그 계정의 exact local 규칙 하나를 pinned 운영자 문서 **앞**에 추가하고 SQL `native_mapping_rules`에 기록한다. 운영자 문서 부분의 digest pin은 그대로 엄격하다. Kolla가 Keystone reconfigure에서 운영자 문서를 재등록하면 규칙이 사라지지만, 다음 native 로그인·가입·승인 요청이 identity graph lease 아래에서 복원한 뒤 진행한다. Afterglow Kolla precheck(`precheck_native_mapping.yml`)는 같은 형태의 선행 규칙만 제외하고 live mapping을 비교한다. 운영자가 mapping 원본을 바꾸면 기존처럼 pin을 다시 유도해 배포해야 하며, 그 사이에는 native 로그인이 닫힌다. 운영자가 같은 이메일의 local 규칙을 원본에 직접 넣으면 Afterglow는 두 번째 규칙을 추가하지 않고 승인을 503으로 멈춘다. `native_mapping_rules` 행을 직접 지우면 해당 규칙이 "기록에 없는 규칙"이 되어 모든 native 로그인이 닫히므로 SQL과 Keystone을 따로 고치지 않는다.
 

@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -23,6 +24,7 @@ from keystoneauth1.exceptions.http import Unauthorized
 from app.api.deps import get_token_info
 from app.database import get_session
 from app.main import app
+from app.models.second_factor_policy import SecondFactorPolicy
 from app.models.totp import UserTotpFactor
 from app.services import (
     account_recovery,
@@ -69,6 +71,12 @@ async def sf(native_login, monkeypatch, ownership_journal):
     client, native = native_login
     async with ownership_journal() as sql:
         await (await sql.connection()).run_sync(UserTotpFactor.__table__.create)
+        await (await sql.connection()).run_sync(SecondFactorPolicy.__table__.create)
+        await sql.execute(
+            SecondFactorPolicy.__table__.insert().values(
+                id=1, scope="admins", revision=1, updated_at=datetime.now(UTC), updated_by_user_id="root"
+            )
+        )
         await sql.commit()
     state = SimpleNamespace(
         client=client,

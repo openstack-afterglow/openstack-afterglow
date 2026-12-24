@@ -1,7 +1,7 @@
 """Second-factor policy, enrolment state, replay protection and attempt budget.
 
-System administrators must use a TOTP second factor, other people may. Nothing calls
-this module from a login path yet, and ``totp_enabled`` is off by default.
+When ``totp_enabled`` is on, unenrolled users follow the stored enforcement scope.
+Enrolled users always use their factor for interactive login.
 
 An active secret lives only in the Keystone ``totp`` credential of the user: callers read
 it there and pass it in. SQL keeps a sealed copy only while an enrolment is pending.
@@ -25,9 +25,12 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.models.second_factor_policy import SecondFactorPolicy, SecondFactorScope
 from app.models.totp import UserTotpFactor
 from app.services import domain_auth as svc
 from app.services import totp
+
+SCOPE_RANK = {"none": 0, "admins": 1, "all": 2}
 
 Requirement = Literal["not_required", "required", "must_enrol"]
 
@@ -55,6 +58,10 @@ def _denied() -> svc.DomainAuthDenied:
     return svc.DomainAuthDenied("The code is incorrect or was already used", code="second_factor_invalid")
 
 
+def _unavailable() -> svc.DomainAuthUnavailable:
+    return svc.DomainAuthUnavailable("The second factor is unavailable", code="second_factor_unavailable")
+
+
 @asynccontextmanager
 async def _storage():
     try:
@@ -62,15 +69,17 @@ async def _storage():
             yield session
             await session.commit()
     except SQLAlchemyError as exc:
-        raise svc._storage_failure(exc) from None
+        svc._storage_failure(exc)
+        raise _unavailable() from None
+    except svc.DomainAuthUnavailable:
+        raise _unavailable() from None
 
 
-async def _load(session, user_id: str, state: str) -> UserTotpFactor | None:
-    return (
-        await session.execute(
-            select(UserTotpFactor).where(UserTotpFactor.user_id == user_id, UserTotpFactor.state == state)
-        )
-    ).scalar_one_or_none()
+async def _load(session, user_id: str, state: str, *, for_update: bool = False) -> UserTotpFactor | None:
+    query = select(UserTotpFactor).where(UserTotpFactor.user_id == user_id, UserTotpFactor.state == state)
+    if for_update:
+        query = query.with_for_update()
+    return (await session.execute(query)).scalar_one_or_none()
 
 
 # ── policy ──────────────────────────────────────────────────────────────────
@@ -84,32 +93,52 @@ async def _is_service_account(user_id: str) -> bool:
     return user_id == await backup_system_account.managed_user_id()
 
 
-async def requirement(user_id: str, method: str) -> Requirement:
-    """Decide what a login of ``user_id`` through ``method`` needs beyond its first factor.
+async def policy_state(session) -> tuple[SecondFactorScope, int]:
+    row = await session.get(SecondFactorPolicy, 1)
+    if row is None:
+        return "none", 0
+    if row.scope not in SCOPE_RANK or row.revision < 1:
+        raise _unavailable()
+    return row.scope, row.revision
 
-    ``must_enrol`` means the person has to set up a factor before getting a normal
-    session. The administrator check is live on every call, so a new grant counts at
-    the next login. A pending enrolment proves nothing and never satisfies the policy.
-    """
+
+async def _scope_applies(scope: SecondFactorScope, user_id: str) -> bool:
     from app.services import keystone
 
+    if scope != "admins":
+        return scope == "all"
+    try:
+        return await asyncio.to_thread(keystone._is_system_admin, user_id) is True
+    except Exception:
+        raise _unavailable() from None
+
+
+async def policy_requires(user_id: str, *, session) -> bool:
+    """Whether the enrolment policy forces this account to keep a factor."""
+    scope, _ = await policy_state(session)
+    if scope == "none":
+        return False
+    try:
+        exempt = await _is_service_account(user_id)
+    except Exception:
+        raise _unavailable() from None
+    return not exempt and await _scope_applies(scope, user_id)
+
+
+async def requirement(user_id: str, method: str) -> Requirement:
+    """Decide what a new interactive login needs; pending enrolment proves nothing."""
     if svc.get_settings().totp_enabled is not True or method in EXEMPT_METHODS:
         return "not_required"
     try:
         if await _is_service_account(user_id):
             return "not_required"
-        async with _storage() as session:
-            enrolled = await _load(session, user_id, "active") is not None
-        if enrolled:
-            return "required"
-        admin = await asyncio.to_thread(keystone._is_system_admin, user_id)
-    except svc.DomainAuthError:
-        raise
     except Exception:
-        raise svc.DomainAuthUnavailable(
-            "Second-factor policy is unavailable", code="second_factor_unavailable"
-        ) from None
-    return "must_enrol" if admin else "not_required"
+        raise _unavailable() from None
+    async with _storage() as session:
+        if await _load(session, user_id, "active") is not None:
+            return "required"
+        scope, _ = await policy_state(session)
+    return "must_enrol" if await _scope_applies(scope, user_id) else "not_required"
 
 
 # ── attempt budget ──────────────────────────────────────────────────────────

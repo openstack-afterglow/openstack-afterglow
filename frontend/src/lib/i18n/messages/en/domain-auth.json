@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "Use an authenticator code",
 	"secondFactor.useRecovery": "Use a recovery code",
 	"secondFactor.setup": "Start setup",
-	"secondFactor.required": "Two-factor authentication is required for system administrators.",
+	"secondFactor.required": "The sign-in policy requires two-factor authentication for this account.",
 	"secondFactor.scan": "Scan the QR code with your authenticator app or enter the key below.",
 	"secondFactor.qr": "Authenticator setup QR code",
 	"secondFactor.manualKey": "Manual setup key:",

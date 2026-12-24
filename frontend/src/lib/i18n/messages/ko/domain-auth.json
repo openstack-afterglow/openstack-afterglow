@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "인증 앱 코드 사용",
 	"secondFactor.useRecovery": "복구 코드 사용",
 	"secondFactor.setup": "등록 시작",
-	"secondFactor.required": "시스템 관리자에게는 2단계 인증이 필수입니다.",
+	"secondFactor.required": "로그인 정책에 따라 이 계정에는 2단계 인증이 필요합니다.",
 	"secondFactor.scan": "인증 앱으로 QR 코드를 스캔하거나 아래 키를 입력하세요.",
 	"secondFactor.qr": "인증 앱 등록용 QR 코드",
 	"secondFactor.manualKey": "수동 등록 키:",

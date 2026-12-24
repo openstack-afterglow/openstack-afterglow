@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "使用验证器代码",
 	"secondFactor.useRecovery": "使用恢复代码",
 	"secondFactor.setup": "开始设置",
-	"secondFactor.required": "系统管理员必须使用双重身份验证。",
+	"secondFactor.required": "登录策略要求此账号使用双因素认证。",
 	"secondFactor.scan": "用验证器应用扫描二维码，或输入下方密钥。",
 	"secondFactor.qr": "验证器设置二维码",
 	"secondFactor.manualKey": "手动设置密钥：",

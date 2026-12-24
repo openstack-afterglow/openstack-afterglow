@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "Guna kod aplikasi pengesah",
 	"secondFactor.useRecovery": "Guna kod pemulihan",
 	"secondFactor.setup": "Mulakan persediaan",
-	"secondFactor.required": "Pentadbir sistem mesti menggunakan pengesahan dua faktor.",
+	"secondFactor.required": "Dasar log masuk mewajibkan pengesahan dua faktor untuk akaun ini.",
 	"secondFactor.scan": "Imbas kod QR dengan aplikasi pengesah atau masukkan kunci di bawah.",
 	"secondFactor.qr": "Kod QR persediaan pengesah",
 	"secondFactor.manualKey": "Kunci persediaan manual:",

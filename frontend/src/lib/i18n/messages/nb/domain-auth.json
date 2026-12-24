@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "Bruk kode fra autentiseringsappen",
 	"secondFactor.useRecovery": "Bruk en gjenopprettingskode",
 	"secondFactor.setup": "Start oppsett",
-	"secondFactor.required": "Systemadministratorer må bruke tofaktorautentisering.",
+	"secondFactor.required": "Påloggingsreglene krever tofaktorautentisering for denne kontoen.",
 	"secondFactor.scan": "Skann QR-koden med autentiseringsappen, eller skriv inn nøkkelen nedenfor.",
 	"secondFactor.qr": "QR-kode for oppsett av autentiseringsappen",
 	"secondFactor.manualKey": "Nøkkel for manuelt oppsett:",

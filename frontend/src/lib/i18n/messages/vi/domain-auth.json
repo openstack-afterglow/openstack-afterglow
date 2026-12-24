@@ -217,7 +217,7 @@
 	"secondFactor.useCode": "Dùng mã ứng dụng xác thực",
 	"secondFactor.useRecovery": "Dùng mã khôi phục",
 	"secondFactor.setup": "Bắt đầu thiết lập",
-	"secondFactor.required": "Quản trị viên hệ thống phải dùng xác thực hai yếu tố.",
+	"secondFactor.required": "Chính sách đăng nhập yêu cầu tài khoản này dùng xác thực hai yếu tố.",
 	"secondFactor.scan": "Quét mã QR bằng ứng dụng xác thực hoặc nhập khóa bên dưới.",
 	"secondFactor.qr": "Mã QR thiết lập ứng dụng xác thực",
 	"secondFactor.manualKey": "Khóa thiết lập thủ công:",

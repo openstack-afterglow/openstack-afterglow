@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.models.second_factor_policy import SecondFactorPolicy
 from app.models.totp import UserTotpFactor
 from app.services import backup_system_account, second_factor, totp
 from app.services import domain_auth as svc
@@ -26,6 +27,7 @@ async def env(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'totp.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(UserTotpFactor.__table__.create)
+        await conn.run_sync(SecondFactorPolicy.__table__.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     state = SimpleNamespace(
@@ -56,6 +58,13 @@ async def env(tmp_path, monkeypatch):
     monkeypatch.setattr(backup_system_account, "managed_user_id", managed_user_id)
     yield state
     await engine.dispose()
+
+
+async def _set_policy(env, scope):
+    async with env.factory.begin() as session:
+        session.add(
+            SecondFactorPolicy(id=1, scope=scope, revision=1, updated_by_user_id="root", updated_at=datetime.now(UTC))
+        )
 
 
 async def _row(env, user_id=USER):
@@ -89,45 +98,64 @@ def _broken_redis():
 # ── policy ──────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("scope", [None, "none", "admins", "all"])
 @pytest.mark.parametrize("method", ["password", "federated", "a-method-added-later"])
 @pytest.mark.parametrize(
-    ("user_id", "enrolled", "expected"),
+    ("user_id", "enrolled"),
     [
-        ("root", False, "must_enrol"),
-        ("root", True, "required"),
-        (USER, False, "not_required"),
-        (USER, True, "required"),
-        ("afterglow-service", False, "not_required"),
-        ("backup-account", False, "not_required"),
+        ("root", False),
+        ("root", True),
+        (USER, False),
+        (USER, True),
+        ("afterglow-service", True),
+        ("backup-account", True),
     ],
 )
-async def test_policy_for_interactive_logins(env, method, user_id, enrolled, expected):
-    # Even a service account that somehow holds the administrator role stays exempt.
+async def test_policy_for_interactive_logins(env, scope, method, user_id, enrolled):
     env.admins |= {"afterglow-service", "backup-account"}
+    if scope is not None:
+        await _set_policy(env, scope)
     if enrolled:
         await _enrol(env, user_id)
+    expected = "not_required"
+    if user_id in {"root", USER}:
+        if enrolled:
+            expected = "required"
+        elif scope == "all" or (scope == "admins" and user_id == "root"):
+            expected = "must_enrol"
     assert await second_factor.requirement(user_id, method) == expected
 
 
+@pytest.mark.parametrize("scope", ["none", "admins", "all"])
 @pytest.mark.parametrize("method", ["application_credential", "trust", "service", "automation"])
-async def test_non_interactive_methods_are_exempt_even_for_enrolled_administrators(env, method):
+async def test_non_interactive_methods_are_exempt_even_for_enrolled_administrators(env, scope, method):
+    await _set_policy(env, scope)
     await _enrol(env, "root")
     assert await second_factor.requirement("root", method) == "not_required"
     assert env.admin_checks == []
 
 
 @pytest.mark.parametrize("user_id", ["root", USER])
-async def test_a_pending_enrolment_proves_nothing(env, user_id):
+async def test_a_pending_enrolment_does_not_satisfy_policy(env, user_id):
+    await _set_policy(env, "all")
     await second_factor.begin_enrolment(user_id)
-    assert await second_factor.requirement(user_id, "password") == (
-        "must_enrol" if user_id == "root" else "not_required"
-    )
+    assert await second_factor.requirement(user_id, "password") == "must_enrol"
 
 
 async def test_the_administrator_check_is_live(env):
+    await _set_policy(env, "admins")
     assert await second_factor.requirement(USER, "federated") == "not_required"
     env.admins.add(USER)
     assert await second_factor.requirement(USER, "federated") == "must_enrol"
+
+
+async def test_missing_policy_table_is_not_an_absent_policy_row(env, monkeypatch):
+    monkeypatch.setattr(svc.database, "mark_db_unhealthy", lambda _exc: True)
+    async with env.factory.begin() as session:
+        await (await session.connection()).run_sync(SecondFactorPolicy.__table__.drop)
+    with pytest.raises(svc.DomainAuthUnavailable) as refused:
+        await second_factor.requirement(USER, "federated")
+    assert refused.value.code == "second_factor_unavailable"
 
 
 async def test_switched_off_touches_nothing(env, monkeypatch):
@@ -145,6 +173,8 @@ async def test_switched_off_touches_nothing(env, monkeypatch):
 
 @pytest.mark.parametrize("broken", ["service_user_id", "_is_system_admin"])
 async def test_policy_fails_closed_when_keystone_is_unavailable(env, monkeypatch, broken):
+    await _set_policy(env, "admins")
+
     def refuse(*_args):
         raise RuntimeError("keystone is down")
 

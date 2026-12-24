@@ -6,7 +6,7 @@
 
 ## 결정 (소유자)
 
-- 시스템 관리자는 필수, 일반 사용자는 선택이다.
+- SQL 125의 리비전 기반 단일 정책으로 등록을 선택 사항(`none`, 기본), 시스템 관리자만 필수(`admins`), 모든 대화형 사용자 필수(`all`) 중에서 정한다. 적용 범위를 넓히는 관리자는 먼저 활성 요소를 갖춰야 한다. 이미 등록한 사용자는 계속 요소를 사용한다. 정책 변경은 기존 세션을 끝내지 않으며 다음 로그인에서 적용된다.
 - 서비스 계정, application credential, trust, 자동화는 제외한다.
 - 비밀번호 로그인은 나중에 Keystone이 직접 강제한다(`totp` credential + 사용자별 `multi_factor_auth_rules`).
 - GitLab/OIDC 로그인은 provider callback 뒤에 Afterglow가 코드를 묻는다.
@@ -68,7 +68,7 @@ Keystone은 `totp`를 단독 인증 방법으로도 받는다. `[auth] methods`�
 
 - 규칙에 `["openid"]`도 넣는다. 운영 Keystone의 methods에 `mapped`와 `openid`가 모두 있다.
 - 운영자가 직접 쓴 다른 MFA 규칙이 있으면 등록·초기화 모두 409 `second_factor_rules_conflict`로 거부하고 건드리지 않는다. Options는 두 key만 PATCH하므로 나머지는 Keystone이 보존한다.
-- 시스템 관리자는 해제할 수 없다(403 `second_factor_required_for_admin`). 관리자 초기화는 본인에게 쓸 수 없다(403 `second_factor_self_reset`). 초기화된 관리자는 다음 로그인에서 `must_enrol`이 되므로 마지막 관리자 보호는 따로 필요 없다.
+- 현재 정책에 해당하는 사람은 해제할 수 없다(403 `second_factor_required_by_policy`). 관리자 초기화는 본인에게 쓸 수 없다(403 `second_factor_self_reset`). 초기화된 사용자는 정책상 필수일 때 다음 로그인에서 `must_enrol`이 된다.
 - 서비스 계정은 등록할 수 없다(403 `second_factor_exempt`).
 - 등록 confirm은 사용자의 기록되지 않은 `totp` credential을 지운다. Keystone은 사용자의 모든 `totp` credential을 받으므로 Afterglow가 모르는 비밀이 남으면 안 된다.
 
@@ -102,7 +102,7 @@ Ticket 없이 같은 요청에 코드를 받는다. 브라우저는 두 번째 �
 - 다른 브라우저, 예산 초과, 장애, 요소 제거: native token을 폐기하고 로그인을 끝낸다.
 - 만료: Redis가 ticket을 지운다. 이때는 봉인된 token을 폐기할 수 없고 Keystone 만료까지 남는다. 봉인 키 없이는 꺼낼 수 없다.
 
-### 시스템 관리자 등록 (`must_enrol`)
+### 정책 적용 대상 사용자 등록 (`must_enrol`)
 
 세션을 만들지 않고 native token을 폐기한다. 403 `second_factor_enrolment_required`로 등록 전용 ticket(10분, 브라우저 결속)을 준다. 이 ticket은 `POST /providers/second-factor/enrolment`와 `.../enrolment/confirm`에서만 통하고 확인이 성공하면 지워진다. 등록 시작·재시도를 위해 일회용은 아니며 코드 시도는 사용자 예산을 쓴다. 등록 뒤에는 새로 로그인한다.
 
@@ -144,3 +144,7 @@ Afterglow 세션은 `_build_token_response`의 `session_store.store_session` 한
 ## 범위 밖
 
 Slice 1: HTTP endpoint, 로그인 연결, Keystone 쓰기, frontend. Slice 2a: 로그인 연결(2b), frontend, 세션 폐기, host 복구 스크립트.
+
+### 관리자 정책 설정
+
+`GET`/`PUT /api/v1/admin/second-factor-policy`는 `require_admin` 전용이다. GET은 기능이 꺼져도 저장된 `scope`, `revision`, 서버 `enabled`를 알려 준다. 기능이 꺼져 있으면 PUT을 거부한다. PUT은 리비전 비교 후 저장하고 범위 변경을 감사 기록에 남긴다. SQL 조회 장애는 `second_factor_unavailable`로 거부한다. SQL 123은 SQL 124가 적용된 DB에도 추가되며 SQL 125는 부트스트랩과 검증에 포함한다.
