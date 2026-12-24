@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c24f5f72ea21045aeee01fd24c6446dd2b3c137812171c243f4318f48970c046",
-  "reviewed_at": "2026-12-24T08:38:57Z",
-  "summary": "Release 1.58.3: subnet editing, domain invitations, manager project writes, native denial messages"
+  "source_sha256": "884b73571d861098808da9cfea3663a3bcd2f00f2f3f8756eea59819a6570764",
+  "reviewed_at": "2026-12-24T09:00:48Z",
+  "summary": "Login proof tests expect inherited project_member for domain managers"
 }
 ```
 <!-- architecture-review:end -->

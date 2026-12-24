@@ -466,7 +466,9 @@ async def test_own_project_role_edit_renews_current_roles_without_logout(login_p
     assert me.status_code == 200, me.text
     assert "project_admin" not in me.json()["roles"]
     assert "project_reader" in me.json()["roles"]
-    assert me.json()["can_write"] is False
+    # Still a domain manager: the inherited project_member keeps write on every project of the domain.
+    assert "project_member" in me.json()["roles"]
+    assert me.json()["can_write"] is True
     _, after = await stored(response)
     assert state.issued[after["keystone_token"]] == ("ordinary", "")
     assert after["started_at"] == original["started_at"]
@@ -515,7 +517,7 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
         if row.scope.get("project", {}).get("id") != "work-a" or getattr(row, "user", {}).get("id") != "ordinary"
     ]
     effective = state.assignments(user="ordinary", project="work-a", effective=True)
-    assert {row.role["id"] for row in effective} == {"project_reader"}
+    assert {row.role["id"] for row in effective} == {"project_member"}
     grants_after_removal, mutations_after_removal = list(state.raw), list(state.calls)
     # The separate Default reader grant keeps the domain accessible.
     denied = await client.get("/api/v1/projects/current/permissions", headers=headers(tokens))
@@ -529,7 +531,7 @@ async def test_project_loss_is_403_refresh_projectless_and_selection_still_works
         refresh_claims(refreshed)
         assert refreshed.json()["project_id"] == "" and refreshed.json()["roles"] == []
         selected = refreshed.json()
-    # A stale reserved reader projection is not current membership. Read/refresh
+    # A stale reserved manager projection is not current membership. Read/refresh
     # must reject its authority without silently provisioning or removing grants.
     assert state.raw == grants_after_removal
     assert state.calls == mutations_after_removal
