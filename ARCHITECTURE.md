@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0fc79ce85bc30ec6305e6d197e28529dd15aa505ca38e19476f2c66a8203c9e8",
-  "reviewed_at": "2026-12-24T08:00:57Z",
-  "summary": "Administrator subnet editing: PATCH /admin/subnets/{id}, revision precondition and edit dialog"
+  "source_sha256": "8cb30fa190bf1fb903dddc2bdfa8a51d21de01a47081fbe18f20d32bcc445c6b",
+  "reviewed_at": "2026-12-24T09:10:56Z",
+  "summary": "Resident SQL124, locked GPU-set reservations, isolated SSH grants, and DCGM GPU label series"
 }
 ```
 <!-- architecture-review:end -->

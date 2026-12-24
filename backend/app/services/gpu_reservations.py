@@ -203,6 +203,7 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         "reservation_id": row.reservation_id,
         "mode": row.mode,
         "resident_id": row.resident_id,
+        "gpu_indices": row.gpu_indices,
         "gpu_profile": row.gpu_profile,
         "gpu_count": row.gpu_count,
         "starts_at": _iso(row.starts_at),

@@ -24,6 +24,7 @@ from app.services.prom_query import (
     is_safe_label_value,
     query_instant_multi,
     query_range,
+    query_range_multi,
 )
 
 
@@ -111,7 +112,7 @@ _SUMMARY_METRICS: tuple[str, ...] = ("cpu", "memory", "disk_read", "disk_write")
 _RECOMMEND_HEADROOM: float = 1.3
 
 
-def _build_expr(metric: str, instance_id: str) -> str:
+def _build_expr(metric: str, instance_id: str, *, per_gpu: bool = False) -> str:
     # kolla-ansible OpenStack SD 가 부여한 라벨 — instance_id (UUID) 가 unique key.
     # job 필터를 두지 않아 internal/external 두 job 모두 커버한다.
     sel = f'instance_id="{instance_id}"'
@@ -134,18 +135,19 @@ def _build_expr(metric: str, instance_id: str) -> str:
         return f"sum by (instance_id) (rate(node_disk_read_bytes_total{{{sel}}}[2m]))"
     if metric == "disk_write":
         return f"sum by (instance_id) (rate(node_disk_written_bytes_total{{{sel}}}[2m]))"
+    group = "instance_id, gpu" if per_gpu else "instance_id"
     if metric == "gpu_util":
         return (
-            f"(avg by (instance_id) (DCGM_FI_DEV_GPU_UTIL{{{sel}}})) "
-            f"or (avg by (instance_id) (DCGM_FI_DEV_GPU_UTIL_RATIO{{{sel}}}) * 100)"
+            f"(avg by ({group}) (DCGM_FI_DEV_GPU_UTIL{{{sel}}})) "
+            f"or (avg by ({group}) (DCGM_FI_DEV_GPU_UTIL_RATIO{{{sel}}}) * 100)"
         )
     if metric == "gpu_mem":
         return (
-            f"(avg by (instance_id) (DCGM_FI_DEV_FB_USED{{{sel}}} / "
+            f"(avg by ({group}) (DCGM_FI_DEV_FB_USED{{{sel}}} / "
             f"(DCGM_FI_DEV_FB_USED{{{sel}}} + DCGM_FI_DEV_FB_FREE{{{sel}}} + "
             # Older GPUs/exporters do not report FB_RESERVED; treat it as zero instead of dropping the series.
             f"(DCGM_FI_DEV_FB_RESERVED{{{sel}}} or DCGM_FI_DEV_FB_USED{{{sel}}} * 0))) * 100) "
-            f"or (avg by (instance_id) (DCGM_FI_DEV_FB_USED_BYTES{{{sel}}} / "
+            f"or (avg by ({group}) (DCGM_FI_DEV_FB_USED_BYTES{{{sel}}} / "
             f"DCGM_FI_DEV_FB_CAPACITY_BYTES{{{sel}}}) * 100)"
         )
     if metric == "gpu_temp":
@@ -244,6 +246,23 @@ async def _native_instance_series(conn, server, metrics: list[str], *, start_ts:
     except Exception:
         # Native discovery/policy failure must not disable independent exporters.
         return {metric: {"status": "unavailable", "error": "native_unavailable"} for metric in metrics}
+
+
+async def resident_gpu_series(
+    metric: str, instance_id: str, count: int, *, start_ts: int, end_ts: int, step_s: int
+) -> dict[int, dict]:
+    by_label = {str(i): {"series": [], "unit": _UNITS[metric], "status": "unavailable"} for i in range(count)}
+    try:
+        results = await query_range_multi(
+            _build_expr(metric, instance_id, per_gpu=True), start_ts=start_ts, end_ts=end_ts, step_s=step_s
+        )
+    except (PromUnavailable, PromBadQuery):
+        results = []
+    for labels, samples in results:
+        entry = by_label.get(labels.get("gpu", ""))
+        if entry is not None and samples:
+            entry.update(series=[{"ts": ts, "value": value} for ts, value in samples], status="available")
+    return {int(label): entry for label, entry in by_label.items()}
 
 
 async def _metric_series(

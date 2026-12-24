@@ -441,8 +441,38 @@ def _window(request, now: datetime) -> tuple[datetime, datetime]:
     return start, end
 
 
-async def _lane_overlap(session, resident_id: str, start: datetime, end: datetime, *, exclude: str | None = None):
-    statement = select(GpuReservation.reservation_id).where(
+def _gpu_set(indices: list[int] | None, count: int) -> set[int]:
+    return set(range(count)) if indices is None else set(indices)
+
+
+def _validate_gpu_indices(indices: list[int] | None, count: int) -> list[int] | None:
+    if indices is None:
+        return None
+    if not indices or any(index < 0 or index >= count for index in indices):
+        raise HTTPException(422, "gpu_resident_gpu_indices_invalid")
+    return sorted(set(indices))
+
+
+def _same_account(candidate: GpuReservation, user_id: str, access_user: str | None) -> bool:
+    return candidate.user_id == user_id or (access_user is not None and candidate.access_user == access_user)
+
+
+def _shares_gpu(candidate: GpuReservation, indices: list[int] | None) -> bool:
+    return candidate.gpu_indices is None or indices is None or not set(candidate.gpu_indices).isdisjoint(indices)
+
+
+async def _check_lane_overlap(
+    session,
+    resident_id: str,
+    start: datetime,
+    end: datetime,
+    *,
+    user_id: str,
+    access_user: str,
+    indices: list[int] | None,
+    exclude: str | None = None,
+) -> None:
+    statement = select(GpuReservation).where(
         GpuReservation.resident_id == resident_id,
         GpuReservation.status.in_(base._HELD),
         GpuReservation.starts_at < base._db_time(end),
@@ -450,7 +480,12 @@ async def _lane_overlap(session, resident_id: str, start: datetime, end: datetim
     )
     if exclude is not None:
         statement = statement.where(GpuReservation.reservation_id != exclude)
-    return await session.scalar(statement.limit(1))
+    # A locking read sees fresh rows even if update already opened a REPEATABLE READ snapshot.
+    rows = (await session.scalars(statement.with_for_update())).all()
+    if any(_same_account(row, user_id, access_user) for row in rows):
+        raise HTTPException(409, "gpu_resident_user_window_taken")
+    if any(_shares_gpu(row, indices) for row in rows):
+        raise HTTPException(409, "gpu_resident_window_taken")
 
 
 @identity_roles._complete_mutation
@@ -472,6 +507,7 @@ async def create_resident_reservation(
         resident = await session.get(GpuResidentInstance, resident_id)
         if resident is None or resident.domain_id != domain_id or resident.status == "removing":
             raise HTTPException(404, "gpu_resident_not_found")
+        indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
         existing = await session.get(GpuReservation, reservation_id)
         if existing is not None:
             if (
@@ -482,11 +518,13 @@ async def create_resident_reservation(
                 and existing.ends_at == base._db_time(end)
                 and existing.ssh_public_key == public_key
                 and existing.note == request.note
+                and _gpu_set(existing.gpu_indices, resident.gpu_count) == _gpu_set(indices, resident.gpu_count)
             ):
                 return base._dto(existing, project_id=project_id, user_id=user_id, now=now)
             raise HTTPException(409, "gpu_reservation_idempotency_conflict")
-        if await _lane_overlap(session, resident_id, start, end) is not None:
-            raise HTTPException(409, "gpu_resident_window_taken")
+        await _check_lane_overlap(
+            session, resident_id, start, end, user_id=user_id, access_user=access_user, indices=indices
+        )
         if await base.open_reservation_count(session, user_id) >= MAX_OPEN_RESERVATIONS_PER_USER:
             raise HTTPException(409, "gpu_reservation_user_limit_reached")
         row = GpuReservation(
@@ -508,6 +546,7 @@ async def create_resident_reservation(
             mode="resident",
             resident_id=resident_id,
             access_user=access_user,
+            gpu_indices=indices,
             ssh_public_key=public_key,
             note=request.note,
             floating_ip=resident.floating_ip,
@@ -555,13 +594,27 @@ async def update_resident_reservation(
             raise HTTPException(409, "gpu_reservation_changed")
         if row.status not in base._EDITABLE or row.instance_id is not None:
             raise HTTPException(409, "gpu_reservation_not_editable")
-        if await _lane_overlap(session, row.resident_id, start, end, exclude=reservation_id) is not None:
-            raise HTTPException(409, "gpu_resident_window_taken")
+        resident = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
+        if resident is None or resident.domain_id != domain_id or resident.status == "removing":
+            raise HTTPException(404, "gpu_resident_not_found")
+        indices = _validate_gpu_indices(request.gpu_indices, resident.gpu_count)
+        access_user = gpu_access.linux_username(token_info.get("username"), user_id)
+        await _check_lane_overlap(
+            session,
+            row.resident_id,
+            start,
+            end,
+            user_id=user_id,
+            access_user=access_user,
+            indices=indices,
+            exclude=reservation_id,
+        )
+        row.gpu_indices = indices
         row.starts_at = base._db_time(start)
         row.ends_at = base._db_time(end)
         row.ssh_public_key = public_key
         row.note = request.note
-        row.access_user = gpu_access.linux_username(token_info.get("username"), user_id)
+        row.access_user = access_user
         row.revision = secrets.token_hex(16)
         row.updated_at = base._db_time(now)
         result = base._dto(row, project_id=project_id, user_id=user_id, now=now)
@@ -596,7 +649,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
     gate = asyncio.Semaphore(_TIMELINE_CONCURRENCY)
 
     async def collect(row: GpuResidentInstance) -> dict[str, Any]:
-        from app.api.compute.instance_metrics import _UNITS, _metric_series
+        from app.api.compute.instance_metrics import _UNITS, _metric_series, resident_gpu_series
 
         async def one(metric: str) -> tuple[str, dict[str, Any]]:
             async with gate:
@@ -614,14 +667,34 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
                 "status": result.get("status", "unavailable"),
             }
 
-        metrics = dict(await asyncio.gather(*(one(metric) for metric in _TIMELINE_METRICS)))
+        async def per_gpu(metric: str) -> dict[int, dict]:
+            async with gate:
+                return await resident_gpu_series(
+                    metric,
+                    row.instance_id,
+                    row.gpu_count,
+                    start_ts=int(start.timestamp()),
+                    end_ts=int(end.timestamp()),
+                    step_s=step_s,
+                )
+
+        async def gpu_metrics() -> dict[int, dict]:
+            if row.gpu_count <= 1:
+                return {}
+            util, mem = await asyncio.gather(per_gpu("gpu_util"), per_gpu("gpu_mem"))
+            return {index: {"gpu_util": util[index], "gpu_mem": mem[index]} for index in util}
+
+        aggregate, per_device = await asyncio.gather(
+            asyncio.gather(*(one(metric) for metric in _TIMELINE_METRICS)), gpu_metrics()
+        )
         return {
             "resident_id": row.resident_id,
             "name": row.name,
             "gpu_profile": row.gpu_profile,
             "gpu_count": row.gpu_count,
             "status": row.status,
-            "metrics": metrics,
+            "metrics": dict(aggregate),
+            "gpu_metrics": per_device,
         }
 
     lanes = await asyncio.gather(*(collect(row) for row in rows))
@@ -1056,26 +1129,36 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
 async def _claim_grant(row: GpuReservation, resident: GpuResidentInstance, now: datetime) -> bool:
     """Freeze the key/window before SSH so an ambiguous reply can still be revoked."""
     async with base._storage() as session:
+        await base._lock_profiles(session, row.domain_id, {_resident_lock(resident.resident_id)})
         stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True)
-        if stored is None or stored.revision != row.revision or stored.status not in base._EDITABLE:
+        if (
+            stored is None
+            or stored.revision != row.revision
+            or stored.status not in base._EDITABLE
+            or stored.instance_id is not None
+        ):
             return False
-        pending = await session.scalar(
-            select(GpuReservation.reservation_id)
-            .where(
-                GpuReservation.resident_id == resident.resident_id,
-                GpuReservation.reservation_id != row.reservation_id,
-                GpuReservation.instance_id.is_not(None),
-                GpuReservation.resource_released_at.is_(None),
-                GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+        pending = (
+            await session.scalars(
+                select(GpuReservation)
+                .where(
+                    GpuReservation.resident_id == resident.resident_id,
+                    GpuReservation.reservation_id != row.reservation_id,
+                    GpuReservation.instance_id.is_not(None),
+                    GpuReservation.resource_released_at.is_(None),
+                    GpuReservation.status.in_((*base._EDITABLE, "active", "completed")),
+                )
+                .with_for_update()
             )
-            .limit(1)
-        )
-        if pending is not None:
+        ).all()
+        if any(
+            _same_account(other, stored.user_id, stored.access_user) or _shares_gpu(other, stored.gpu_indices)
+            for other in pending
+        ):
             return False
-        if stored.instance_id is None:
-            stored.instance_id = resident.instance_id
-            stored.updated_at = base._db_time(now)
-            await session.commit()
+        stored.instance_id = resident.instance_id
+        stored.updated_at = base._db_time(now)
+        await session.commit()
         return True
 
 
@@ -1134,7 +1217,13 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
             if not await _claim_grant(row, resident, now):
                 return
             await gpu_resident_ssh.grant(
-                resident, resident.floating_ip, row.reservation_id, row.access_user, row.ssh_public_key, row.ends_at
+                resident,
+                resident.floating_ip,
+                row.reservation_id,
+                row.access_user,
+                row.ssh_public_key,
+                row.ends_at,
+                sorted(_gpu_set(row.gpu_indices, resident.gpu_count)) if resident.gpu_count > 1 else None,
             )
     except gpu_resident_ssh.ManagementSshError as exc:
         await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
