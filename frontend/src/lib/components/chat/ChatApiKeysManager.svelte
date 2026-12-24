@@ -26,6 +26,9 @@
 	import IssuedLumenKey from './IssuedLumenKey.svelte';
 	import { t } from '$lib/i18n/ns/chat-settings';
 	import RichText from '$lib/i18n/RichText.svelte';
+	import { t as limitsT } from '$lib/i18n/ns/chat-limits';
+	import { formatLimitTime, limitLabel, parseUsageRates, ratesPath, ratesRouteMissing, type UsageLimit } from '$lib/api/chatLimits';
+	import Pill from '$lib/components/ui/Pill.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 
 	const token = $derived($auth.token ?? undefined);
@@ -214,11 +217,32 @@ export ANTHROPIC_DEFAULT_HAIKU_MODEL="$LUMEN_MODEL"
 # export LUMEN_PROVIDER="replace-with-provider-id"
 # export ANTHROPIC_CUSTOM_HEADERS="X-Lumen-Provider: $LUMEN_PROVIDER"
 claude` : '');
+	// The OpenAI-compatible base already ends in /v1.
+	const limitsExample = $derived(sdkBases ? `curl --fail-with-body --silent --show-error ${shellQuote(`${sdkBases.openai}/limits`)} \\
+  -H "Authorization: Bearer $LUMEN_API_KEY"` : '');
 	const installerReady = $derived($siteConfig.lumen_installer_configured === true && installOrigin !== '');
 	const posixInstallerCommand = $derived(installerReady ?
 		`curl -fsSL ${shellQuote(`${installOrigin}/install/lumen.sh`)} | sh` : '');
 	const windowsInstallerCommand = $derived(installerReady ?
 		`irm ${powershellQuote(`${installOrigin}/install/lumen.ps1`)} | iex` : '');
+
+	// Lumen's own reservation numbers per key. An older Lumen answers 404 and nothing is added.
+	let keyLimits = $state.raw<UsageLimit[] | null>(null);
+	let limitsOffered = $state(false);
+	const accountBlock = $derived(keyLimits?.find((entry) => entry.blocked && (entry.kind === 'user_monthly' || entry.kind === 'user_weekly')));
+
+	async function loadLimits(requestToken: string, requestProject: string | undefined, current: () => boolean) {
+		try {
+			const { limits } = parseUsageRates(await api.get<unknown>(ratesPath('hour'), requestToken, requestProject, { refresh: true }));
+			if (!current()) return;
+			keyLimits = limits;
+			limitsOffered = true;
+		} catch (cause) {
+			if (!current()) return;
+			keyLimits = null;
+			limitsOffered = !ratesRouteMissing(cause);
+		}
+	}
 
 	async function load() {
 		const generation = ++listGeneration;
@@ -227,6 +251,7 @@ claude` : '');
 		const requestToken = token;
 		const requestProject = projectId;
 		loading = true;
+		void loadLimits(requestToken, requestProject, () => boundary === boundaryGeneration && generation === listGeneration);
 		try {
 			const result = await api.get<ApiKey[]>('/api/v1/chat/api-keys', requestToken, requestProject, { refresh: true });
 			if (boundary === boundaryGeneration && generation === listGeneration && $serviceCapabilities('lumen-keys_editor')) {
@@ -447,6 +472,7 @@ claude` : '');
 		++boundaryGeneration;
 		++listGeneration;
 		keys = [];
+		keyLimits = null;
 		keyListLoaded = false;
 		issued = null;
 		showAll = false;
@@ -458,6 +484,7 @@ claude` : '');
 		++boundaryGeneration;
 		++listGeneration;
 		keys = [];
+		keyLimits = null;
 		keyListLoaded = false;
 		issued = null;
 		closeCreate();
@@ -492,6 +519,23 @@ claude` : '');
 	const codeCls = 'block overflow-x-auto rounded-lg bg-[var(--color-surface-sunken)] p-3 font-mono text-xs text-[var(--color-ink-2)]';
 </script>
 
+{#snippet limitStatus(id: number)}
+	{@const entries = keyLimits?.filter((entry) => entry.api_key_id === id) ?? []}
+	{@const reached = entries.filter((entry) => entry.blocked)}
+	{@const reserved = Math.max(0, ...entries.map((entry) => entry.reserved))}
+	{#if entries.length}
+		<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+			{#each reached as entry (entry.kind)}
+				<Pill tone="danger" size="xs">{limitsT('keys.blocked', { limit: limitLabel(entry.kind) })}</Pill>
+				{#if entry.resets_at}<span>{limitsT('keys.resets', { time: formatLimitTime(entry.resets_at) })}</span>{/if}
+			{:else}
+				<Pill size="xs">{limitsT('keys.available')}</Pill>
+			{/each}
+			{#if reserved > 0}<span class="tabular-nums">{limitsT('keys.reserved', { value: formatCredit(String(reserved)) })}</span>{/if}
+		</div>
+	{/if}
+{/snippet}
+
 <section>
 	<LumenPermissionNotice leaves={['lumen-keys_editor', 'lumen-resources_admin']} />
 	<h3 class="mb-1 text-sm font-semibold text-[var(--color-ink-1)]">{t('apiKeys.title')}</h3>
@@ -503,6 +547,11 @@ claude` : '');
 		</Button>
 	</div>
 
+	{#if accountBlock}
+		<Alert class="mb-3">
+			{limitsT('keys.accountBlocked', { limit: limitLabel(accountBlock.kind) })}{#if accountBlock.resets_at}<span> {limitsT('keys.resets', { time: formatLimitTime(accountBlock.resets_at) })}</span>{/if}
+		</Alert>
+	{/if}
 	{#if loading && keyListLoaded}<LoadingState variant="inline" label={t('apiKeys.loading')} />{/if}
 	{#if loading && !keyListLoaded}
 		<LoadingState label={t('apiKeys.loading')} />
@@ -527,6 +576,7 @@ claude` : '');
 							<div class="mt-1 text-xs tabular-nums text-[var(--color-ink-2)]">
 								{t('apiKeys.usage', { monthlyUsed: formatCredit(k.month_credited_cost, '0'), monthlyLimit: formatCredit(k.effective_monthly_credit_limit), weeklyUsed: formatCredit(k.week_credited_cost, '0'), weeklyLimit: formatCredit(k.effective_weekly_credit_limit) })}
 							</div>
+							{#if k.is_active}{@render limitStatus(k.id)}{/if}
 						</div>
 						{#if k.is_active}
 							<div class="flex shrink-0 flex-wrap gap-1">
@@ -740,6 +790,21 @@ claude` : '');
 			</div>
 		{:else}
 			<p class="text-xs text-ink-2">{t('apiKeys.guide.signIn')}</p>
+		{/if}
+		{#if limitsOffered && sdkBases}
+			<section class="mt-5 border-t border-[var(--color-line)] pt-5" aria-labelledby="lumen-limits-guide-heading">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h5 id="lumen-limits-guide-heading" class="text-sm font-semibold text-[var(--color-ink-1)]">{limitsT('guide.title')}</h5>
+					<Button variant="ghost" size="sm" onclick={() => copyText(limitsExample)}>{limitsT('guide.copy')}</Button>
+				</div>
+				<p class="mt-1 text-sm leading-6 text-ink-2"><RichText segments={limitsT.rich('guide.check', { endpoint: 'GET /v1/limits' })} classes={{ code: inlineCodeCls }} /></p>
+				<pre class="{codeCls} mt-2 max-w-full whitespace-pre" role="region" aria-label={limitsT('guide.commandLabel')}><code>{limitsExample}</code></pre>
+				<ul class="mt-3 list-inside list-disc space-y-1 text-sm leading-6 text-ink-2">
+					<li><RichText segments={limitsT.rich('guide.source', { header: 'X-Lumen-Limit-Source' })} classes={{ code: inlineCodeCls }} /></li>
+					<li>{limitsT('guide.retryLumen')}</li>
+					<li><RichText segments={limitsT.rich('guide.retryProvider', { header: 'Retry-After' })} classes={{ code: inlineCodeCls }} /></li>
+				</ul>
+			</section>
 		{/if}
 		<section class="mt-5 border-t border-[var(--color-line)] pt-5" aria-labelledby="lumen-installer-heading">
 			<h5 id="lumen-installer-heading" class="text-sm font-semibold text-[var(--color-ink-1)]">{t('apiKeys.installer.title')}</h5>

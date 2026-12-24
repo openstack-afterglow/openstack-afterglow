@@ -2,14 +2,15 @@
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/chat-settings';
 	import ChatSettings, {
-		type ChatSettingsSection
+		type ChatSettingsSection,
+		type ChatUsageTab
 	} from '$lib/components/chat/ChatSettings.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 
 	let {
 		data
 	}: {
-		data: { section: ChatSettingsSection };
+		data: { section: ChatSettingsSection; usageTab?: ChatUsageTab };
 	} = $props();
 </script>
 
@@ -18,7 +19,7 @@
 		<Button href="/dashboard/chat" variant="ghost" size="sm" class="min-h-11">{t('settingsPage.backToChat')}</Button>
 	</div>
 	<div class="settings-body">
-		<ChatSettings initialSection={data.section} />
+		<ChatSettings initialSection={data.section} initialUsageTab={data.usageTab} />
 	</div>
 </PageShell>
 

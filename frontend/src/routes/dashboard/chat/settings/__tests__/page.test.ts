@@ -39,6 +39,13 @@ describe('/dashboard/chat/settings route', () => {
 		expect(data).toEqual({ section: 'mcp' });
 	});
 
+	it.each([
+		['section=usage&view=rates', 'rates'], ['view=rates', 'rates'], ['section=usage&view=bogus', undefined], ['section=mcp&view=rates', undefined]
+	])('reads the usage tab from %s', (query, usageTab) => {
+		const data = load({ url: new URL(`http://localhost:3080/dashboard/chat/settings?${query}`) } as Parameters<typeof load>[0]);
+		expect(data).toMatchObject({ usageTab });
+	});
+
 	it('falls back to usage for an unknown section', () => {
 		const data = load({
 			url: new URL('http://localhost:3080/dashboard/chat/settings?section=bogus')
@@ -53,4 +60,3 @@ describe('/dashboard/chat/settings route', () => {
 		expect(returnToChat.getAttribute('href')).toBe('/dashboard/chat');
 	});
 });
-
