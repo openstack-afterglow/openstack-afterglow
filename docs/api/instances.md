@@ -956,3 +956,32 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 `{volume}`은 Cinder ID가 아닌 목록의 `id`입니다. GET은 `{volumes, can_write}`를 반환합니다. 쓰기는 볼륨 행(`id`, `name`, `size_gb`, `target_size_gb`, `access_user`, `is_owner`, `mount_path`, `operation`, `step`, `status`, `revision`, `last_error_code`)과 `202`를 반환합니다. 실제 처리는 워커가 하므로 `working`이면 GET으로 진행을 확인하세요. 성공적으로 삭제된 행은 목록에서 사라집니다. `mount_path`는 `ready` 상태에서 사용할 수 있습니다. `size_gb` 단위는 GiB입니다. 이름은 영문 소문자·숫자로 시작하며 소문자·숫자·`-`·`_`를 최대 48자까지 사용할 수 있습니다.
 
 `gpu_resident_volume_` 접두사의 주요 오류는 `active_booking_required`, `resident_unavailable`, `not_found`, `confirmation_required`, `name_taken`, `in_progress`, `revision_conflict`, `size_not_larger`, `limit`, `count_limit`, `quota`, `quota_unavailable`입니다. 워커의 `busy`는 볼륨이 마운트된 상태로 남았다는 뜻입니다. `create_unconfirmed`의 재시도는 Cinder에서 기존 볼륨만 찾으며 새로 생성하지 않습니다. `identity_unverified`는 소유·연결을 증명할 수 없음을, `restore_failed`는 Cinder 상태로 인해 이전 구성을 자동으로 복구하지 못했음을 뜻합니다. 상주 VM 제거는 관리 중인 볼륨이 있으면 `409 gpu_resident_has_volumes`를 반환합니다.
+
+### 상주 인스턴스 CPU·메모리 변경
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 응답 |
+|---|---|---|
+| GET | 기본 경로 | `{operation, can_start, confirmation_name, affected}`. DB만 읽으므로 서버가 없는 동안에도 조회할 수 있습니다. |
+| GET | `/flavors` | `{current, flavors}`. 같은 GPU 구성의 사양만 반환합니다. `selectable: false`이면 `blockers`에 이유가 있습니다. |
+| POST | 기본 경로 | `{"flavor_id":"…","confirmation":"인스턴스 이름","affected_ids":["예약 ID"]}`. `202`와 작업을 반환합니다. |
+| POST | `/retry` | `attention` 상태의 작업을 현재 남아 있는 서버·디스크·포트를 확인한 뒤 이어서 진행합니다. `202`. |
+
+`affected`는 진행 중인 예약과 2시간 안에 시작할 예약입니다. `affected_ids`는 이 목록과 정확히 같아야 하며, 그사이 목록이 바뀌면 `409 gpu_resident_resize_confirmation`입니다. 작업의 `status`는 `working`, `succeeded`, `restored`(기존 사양으로 다시 만듦), `failed`(삭제 전에 중단하고 기존 서버 유지), `attention`(담당자 확인 필요, 디스크와 포트는 모두 보존)입니다.
+
+워커는 다음 순서로 진행하며 각 단계를 요청 전에 SQL 128 `gpu_resident_resizes`에 저장합니다.
+
+1. `preflight`: 디스크·포트·사양·할당량·호스트 여유를 다시 확인하고 예약자에게 알립니다.
+2. `prepare`: 다시 만든 서버에서 cloud-init이 호스트 키와 계정을 바꾸지 않도록 게스트의 cloud-init을 끕니다. 변경이 끝난 뒤에도 꺼진 상태로 남습니다.
+3. `stop`: 기존 서버를 정상 종료합니다.
+4. `release`: Nova가 서버와 함께 포트를 지우지 않도록 포트의 연결 정보를 비웁니다.
+5. `delete`, `deleting`: 부팅 디스크와 모든 데이터 볼륨의 `delete_on_termination`이 `false`인지, 포트가 분리되었는지 다시 확인한 뒤 서버를 삭제합니다.
+6. `create`, `creating`, `building`: 같은 디스크와 포트로 새 서버를 만듭니다.
+7. `verify`: 사양, 디스크, 포트, 고정된 SSH 호스트 키, 데이터 볼륨 마운트를 확인합니다.
+
+삭제 전 단계에서 실패하면 `resume`이 포트를 되돌리고 기존 서버를 시작합니다. 새 서버가 실패하면 `discard`로 그 서버만 지우고 기존 사양으로 다시 만듭니다. 기존 사양도 실패하면 더 지우지 않고 `attention`으로 멈춥니다. 응답이 유실되면 요청마다 저장한 표식으로 서버를 찾으며, 디스크와 포트가 비어 있을 때만 다시 요청합니다.
+
+변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 들어간 인스턴스·볼륨·네트워크·관리자·MCP 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
+
+`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.

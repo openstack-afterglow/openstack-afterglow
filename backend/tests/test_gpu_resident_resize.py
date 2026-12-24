@@ -500,6 +500,22 @@ async def test_a_delete_that_was_lost_is_repeated_for_the_same_server(env, monke
     env.cloud.assert_kept()
 
 
+async def test_a_lost_delete_is_not_repeated_when_a_disk_would_go_with_the_server(env, monkeypatch):
+    await request()
+    calls = []
+
+    def lost(sid, **kwargs):
+        calls.append(sid)
+        env.cloud.live[sid].keep = False
+        raise TimeoutError
+
+    monkeypatch.setattr(env.cloud, "delete_server", lost)
+    row = await drive(env)
+    assert (row.result, row.error_code) == ("attention", CODE + "delete_on_termination")
+    assert calls == [OLD]
+    assert "create" not in env.cloud.events
+
+
 async def test_two_workers_cannot_both_advance_a_step(env):
     await request()
     stale = await read(env)
