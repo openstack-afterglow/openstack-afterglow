@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5b8583e13bbd7b604097a53ae6173b888727cfa4d7adc42f85fe5500aea1052f",
-  "reviewed_at": "2026-12-23T19:08:25Z",
-  "summary": "1.58.2: 만료된 세션 거부가 진행 중인 OIDC 콜백을 중단하지 않도록 수정"
+  "source_sha256": "0fc79ce85bc30ec6305e6d197e28529dd15aa505ca38e19476f2c66a8203c9e8",
+  "reviewed_at": "2026-12-24T08:00:57Z",
+  "summary": "Administrator subnet editing: PATCH /admin/subnets/{id}, revision precondition and edit dialog"
 }
 ```
 <!-- architecture-review:end -->

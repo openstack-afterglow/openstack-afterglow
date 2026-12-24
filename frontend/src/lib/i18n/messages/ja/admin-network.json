@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "フローティングIPサービス",
 	"subnetDetailPage.attachmentOther": "その他のデバイス",
 	"subnetDetailPage.attachmentUnattached": "未接続",
-	"networksPage.timeseriesWarning": "ネットワーク履歴を取得できません"
+	"networksPage.timeseriesWarning": "ネットワーク履歴を取得できません",
+	"subnetEdit.action": "編集",
+	"subnetEdit.title": "サブネットを編集",
+	"subnetEdit.cidrFixed": "CIDRは作成後に変更できません。",
+	"subnetEdit.gatewayHelp": "空欄にするとゲートウェイを削除します。",
+	"subnetEdit.poolsHelp": "自動割り当てに使うIP範囲です。割り当て済みのIPは変わりません。",
+	"subnetEdit.addPool": "範囲を追加",
+	"subnetEdit.removePool": "範囲を削除",
+	"subnetEdit.dns": "DNSサーバー",
+	"subnetEdit.dnsHelp": "1行に1つずつ入力します。",
+	"subnetEdit.warning": "ゲートウェイまたはDHCPを変更すると、このサブネットのインスタンスの通信に影響する場合があります。",
+	"subnetEdit.save": "保存",
+	"subnetEdit.conflict": "編集中にサブネットが別の場所で変更されました。閉じて更新してからやり直してください。",
+	"subnetEdit.reserved": "ゲートウェイがVPN予約範囲に含まれています。",
+	"subnetEdit.invalid": "IPアドレスと範囲を確認してください。",
+	"subnetEdit.unknown": "保存結果を確認できませんでした。閉じて更新し、現在の値を確認してください。"
 }
