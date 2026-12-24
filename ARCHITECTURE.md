@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "52fa78dfb57178cb44ac0ea7d28768599c00a9cbdc33a16cac1501ea09b1bf36",
-  "reviewed_at": "2026-12-24T08:15:17Z",
-  "summary": "Cross-domain user invitations: domain_access marker role, invite endpoints and members tab"
+  "source_sha256": "b73a18eb883c734c1697c69f09fe4d4082844c256c459e89aa94cf1effab8085",
+  "reviewed_at": "2026-12-24T08:37:50Z",
+  "summary": "Status-aware bulk instance actions"
 }
 ```
 <!-- architecture-review:end -->
