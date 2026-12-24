@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "7cd02a25c16ae9a34aeb6a9d04a4b6ae6bd5634f3e94890aa6da5872ac119c23",
-  "reviewed_at": "2026-12-24T08:23:07Z",
-  "summary": "Report native permission denials of instance actions and volume rename as 403"
+  "source_sha256": "b73a18eb883c734c1697c69f09fe4d4082844c256c459e89aa94cf1effab8085",
+  "reviewed_at": "2026-12-24T08:37:50Z",
+  "summary": "Status-aware bulk instance actions"
 }
 ```
 <!-- architecture-review:end -->
