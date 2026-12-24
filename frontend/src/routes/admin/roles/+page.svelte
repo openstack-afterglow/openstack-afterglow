@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { onMount } from 'svelte';
 	import { derived, get } from 'svelte/store';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
@@ -344,8 +345,7 @@
 			<div class="space-y-4 min-w-0">
 				<Alert tone="info">{t('rolePresets.previewHelp')}</Alert>
 				{#if actionError || loadError}<Alert tone="danger">{actionError || loadError}</Alert>{/if}
-				<RegexSearch id="role-preset-search" bind:value={presetQuery} label={tc('table.search')} />
-				<TableViewControls view={presetRoleView} class="" />
+				<TableControls view={presetRoleView} id="role-preset-search" label={tc('table.search')} bind:search={presetQuery} />
 				<ul class="space-y-2 text-sm">{#each presetRoleView.rows as item (item.name)}<li class="[overflow-wrap:anywhere]"><code>{item.name}</code><span class="text-ink-2"> — {item.description}</span></li>{:else}<li class="text-ink-2">{tc('table.noMatches')}</li>{/each}</ul>
 				<h3 class="text-sm font-semibold">{t('rolePresets.directImplications')}</h3>
 				<TableViewControls view={presetEdgeView} class="" />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -9,8 +10,6 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
 	let search = $state('');
@@ -37,8 +36,7 @@
 	} = $props();
 </script>
 
-<RegexSearch id="{id}-search" bind:value={search} />
-<TableViewControls {view} />
+<TableControls {view} id="{id}-search" bind:search class="lg:hidden" />
 	{#if routers.length > 0 && view.rows.length === 0}<p class="my-3 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>
 	{#snippet cards()}

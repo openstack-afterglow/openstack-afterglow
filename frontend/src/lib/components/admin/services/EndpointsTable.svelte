@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
@@ -10,8 +11,6 @@
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import type { EndpointGroup } from '$lib/types/adminServices';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
 	const endpointFields: TableColumn<EndpointGroup>[] = $derived([
@@ -49,8 +48,7 @@
 {/snippet}
 
 <div>
-	<RegexSearch id="{id}-search" bind:value={search} placeholder={t('services.endpoints.searchPlaceholder')} />
-	<TableViewControls {view} />
+	<TableControls {view} id="{id}-search" placeholder={t('services.endpoints.searchPlaceholder')} bind:search class="lg:hidden" />
 
 		<ResponsiveTable>
 			{#snippet cards()}

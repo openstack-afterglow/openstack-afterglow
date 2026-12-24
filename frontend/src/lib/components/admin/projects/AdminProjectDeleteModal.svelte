@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { untrack } from 'svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -290,7 +289,7 @@
 					<Alert tone="warning">{t('projectDelete.unavailable')}</Alert>
 				{/if}
 				{#if !session}<p class="text-xs text-ink-2">{t('projectDelete.cleanupHelp')}</p>{/if}
-				<RegexSearch id={`${reportId}-search`} bind:value={reportSearch} /><TableViewControls view={reportView} class="" />
+				<TableControls view={reportView} id={`${reportId}-search`} bind:search={reportSearch} compact />
 				<ul class="max-h-[40dvh] overflow-y-auto divide-y divide-line text-sm" aria-label={t('projectDelete.reportLabel')}>
 					{#each reportView.rows as row}
 						<li class="py-2 min-w-0">

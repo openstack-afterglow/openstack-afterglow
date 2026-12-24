@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/containers-shell';
   import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -8,9 +9,7 @@
  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
   import type { TableView } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
   let { events, view, search = $bindable(''), loading, onRefresh }: {
     events: StackEvent[]; view: TableView<StackEvent>; search?: string; loading: boolean; onRefresh: () => void;
@@ -31,8 +30,7 @@
   <div class="text-sm text-ink-2">{tc('table.loadedScope')}</div>
   <button onclick={onRefresh} class="text-xs text-ink-2 hover:text-ink-0 transition-colors">{t('clusters.actions.refresh')}</button>
 </div>
-<RegexSearch id="legacy-cluster-events-search" bind:value={search} class="mb-3" />
-<TableViewControls {view} />
+<TableControls {view} id="legacy-cluster-events-search" bind:search class="lg:hidden" />
 {#if loading && events.length > 0}<LoadingState variant="inline" />{/if}
  <ResponsiveTable>
   {#snippet cards()}

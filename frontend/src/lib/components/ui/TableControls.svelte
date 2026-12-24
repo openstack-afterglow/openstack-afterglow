@@ -16,15 +16,17 @@
 		label?: string;
 		placeholder?: string;
 		compact?: boolean;
+		/** For pickers whose candidates load later: keep the search box so a query can be typed first. */
+		persistent?: boolean;
 		/** Pass `lg:hidden` when desktop column headers already carry sort and filter. */
 		class?: string;
 	}
-	let { view, id, search = $bindable(''), label, placeholder, compact = false, class: className = '' }: Props = $props();
+	let { view, id, search = $bindable(''), label, placeholder, compact = false, persistent = false, class: className = '' }: Props = $props();
 	const active = $derived(Boolean(search || view.sort || Object.keys(view.filters).length
 		|| view.columns.some((column) => column.rangeFilter && (column.rangeFilter.min() || column.rangeFilter.max()))));
 </script>
 
-{#if view.total > 0 || active}
+{#if persistent || view.total > 0 || active}
 	<div class="table-controls" class:compact>
 		{#if compact}
 			<TableFilterSheet {view} searchId={id} bind:search />

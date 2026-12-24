@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import { t } from '$lib/i18n/ns/drover';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { untrack } from 'svelte';
@@ -119,8 +118,7 @@
       </select>
     </div>
 
-    <RegexSearch id="k3s-interfaces-search" bind:value={tableState.search} />
-    <TableViewControls {view} class="" />
+    <TableControls {view} id="k3s-interfaces-search" bind:search={tableState.search} compact />
     <!-- 인터페이스 목록 -->
     {#if loadingIfaces}
       <div class="text-xs text-ink-2 py-2"><LoadingState variant="control" label={t('networks.loading')} /></div>

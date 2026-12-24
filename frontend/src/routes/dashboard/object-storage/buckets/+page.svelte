@@ -1,8 +1,7 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/object-storage';
@@ -259,7 +258,7 @@
 		{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={t('buckets.dashboardPage.toolbar')}>
- {#snippet filters()}<RegexSearch id="bucket-search" bind:value={search} /><TableViewControls {view} class="" />{/snippet}
+ {#snippet filters()}<TableControls {view} id="bucket-search" bind:search />{/snippet}
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}
@@ -336,7 +335,7 @@
 				<h2 class="text-sm font-medium text-ink-2 mb-3 flex items-center gap-2">
 					<span class="text-red-400">🗑</span> {t('buckets.dashboardPage.trashTitle')}
 				</h2>
-				<RegexSearch id="bucket-trash-search" bind:value={trashSearch} /><TableViewControls view={trashView} class="" />
+				<TableControls view={trashView} id="bucket-trash-search" bind:search={trashSearch} />
 {#if trashView.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 				<SelectionToolbar
 					label={t('buckets.dashboardPage.trashBuckets')}

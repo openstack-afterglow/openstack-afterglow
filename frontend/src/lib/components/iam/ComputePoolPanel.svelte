@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { auth, authReady, projectSwitching, logoutInProgress } from '$lib/stores/auth';
@@ -134,10 +133,10 @@
 			{#if data.state === 'paused'}<Alert tone="warning">{t('pauseHelp')}</Alert>{/if}
 			{#if data.stale_project_caps?.length || staleSearch || Object.keys(staleView.filters).length || staleView.sort}
 				{#if data.stale_project_caps?.length}<Alert tone="warning">{t('staleCapHelp')}</Alert>{/if}
-				<RegexSearch id={`${uid}-stale-search`} bind:value={staleSearch} /><TableViewControls view={staleView} class="" />
+				<TableControls view={staleView} id={`${uid}-stale-search`} bind:search={staleSearch} />
 				<ul class="divide-y divide-line">{#each staleView.rows as id (id)}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><code class="min-w-0 break-all text-xs text-ink-1">{id}</code><Button variant="secondary" disabled={blocked || loading || busy || reloadRequired || !allowed(true) || data.control_scope !== 'afterglow'} onclick={() => removeStaleCap(id)}>{t('verifyRemoveCap')}</Button></li>{/each}</ul>
 			{/if}
-			<RegexSearch id={`${uid}-pool-search`} bind:value={poolSearch} /><TableViewControls view={poolView} class="" />
+			<TableControls view={poolView} id={`${uid}-pool-search`} bind:search={poolSearch} />
 			<div class="divide-y divide-line">
 				{#each poolView.rows as key (key)}
 					<div class="grid min-w-0 grid-cols-1 gap-3 py-3 md:grid-cols-2">
@@ -150,7 +149,7 @@
 			<div class="space-y-3 border-t border-line pt-4">
 				<h3 class="text-sm font-semibold text-ink-0">{t('projectCaps')}</h3><p class="text-sm text-ink-2">{t('capHelp')}</p>
 				<Field for={`${uid}-project`} label={t('project')}><SearchSelect id={`${uid}-project`} value={project} options={data.projects.map(row => ({ value: row.id, label: row.name || row.id, description: row.enabled ? row.id : `${row.id} · ${t('disabled')}` }))} disabled={blocked || loading || busy || reloadRequired || !allowed() || data.state === 'unmanaged'} placeholder={t('chooseProject')} ariaLabel={t('project')} onchange={selectProject} /></Field>
-				<RegexSearch id={`${uid}-cap-search`} bind:value={capSearch} /><TableViewControls view={capView} class="" />
+				<TableControls view={capView} id={`${uid}-cap-search`} bind:search={capSearch} />
 				{#if project}<code class="block break-all text-xs text-ink-2">{project}</code><div class="grid grid-cols-1 gap-3 md:grid-cols-2">{#each capView.rows as key (key)}<Field for={`${uid}-cap-${key}`} label={label(key)} help={t('capLimitHelp', { limit: number(computePoolLimit(data.limits, key)) })} error={capValues === null ? t('invalidCap') : ''}><TextInput id={`${uid}-cap-${key}`} bind:value={capDraft[key]} disabled={locked || data.state === 'unmanaged' || !data.projects.some(row => row.id === project && row.enabled)} inputmode="numeric" ariaInvalid={capValues === null} /></Field>{/each}</div><div class="flex flex-wrap gap-2"><Button variant="accent" disabled={locked || data.state === 'unmanaged' || capValues === null || !data.projects.some(row => row.id === project && row.enabled)} onclick={() => save('cap')}>{t('saveCap')}</Button><Button variant="secondary" disabled={locked || data.state === 'unmanaged' || !data.project_limits[project]} onclick={() => save('remove')}>{t('removeCap')}</Button></div>{/if}
 			</div>
 		{/if}

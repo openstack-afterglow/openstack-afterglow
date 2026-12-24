@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
@@ -21,8 +22,6 @@
 	import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
@@ -203,8 +202,7 @@
 
 			{#if managingUserId}<LoadingState variant="inline" label={tc('state.processing')}  />{/if}
 			{#if membersLoading && members.length > 0}<LoadingState variant="inline" label={tc('state.loading')}  />{/if}
-			<RegexSearch id={`${uid}-search`} bind:value={search} />
-			<TableViewControls {view} />
+			<TableControls {view} id={`${uid}-search`} bind:search class="lg:hidden" />
 				<ResponsiveTable embedded class="mt-3">{#snippet cards()}
 					{#each view.rows as m (m.user_id)}<CompactResourceCard>
 						<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{m.username || m.user_id}</h3><span class="text-xs">{m.is_owner ? 'owner' : m.is_manager ? 'admin' : 'member'}</span></div><p class="text-sm break-all">{m.email || '—'}</p>{#if m.group_name}<p class="text-xs text-ink-2">{m.group_name}</p>{/if}

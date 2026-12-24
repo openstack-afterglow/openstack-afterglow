@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import { onMount, untrack } from 'svelte';
@@ -312,8 +313,7 @@
         {:else}
           <div id="package-keys" role="tabpanel" aria-labelledby="package-tabs-keys" tabindex="0" class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-ink-2">{t('keys.description')}</p><Button disabled={!controller.canIssue || !!controller.busy.issue || !!controller.busy.revoke || !!controller.issued} onclick={() => { resetForm(); showCreate = true; }}>{t('keys.issue')}</Button></div>
-            <RegexSearch id="native-package-key-search" bind:value={keySearch} />
-            <TableViewControls view={keyView} class={keyView.rows.length ? 'lg:hidden' : ''} />
+            <TableControls view={keyView} id="native-package-key-search" bind:search={keySearch} class={keyView.rows.length ? 'lg:hidden' : ''} />
             {#if !controller.canIssue}<Alert tone="warning">{t('keys.denied')}</Alert>{/if}
             {#if controller.errors.keys && keyView.rows.length}<Alert tone="danger">{controller.errors.keys}</Alert><Button variant="secondary" onclick={() => controller.loadKeys()}>{t('keys.retry')}</Button>{/if}
             {#if controller.errors.issue}<Alert tone="danger">{controller.errors.issue}</Alert>{/if}

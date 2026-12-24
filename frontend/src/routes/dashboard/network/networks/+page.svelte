@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/network-pages';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -362,8 +363,7 @@
     </div>
   </div>
   <section class="space-y-3">
-    <RegexSearch id="network-floating-search" bind:value={floatingSearch} label={t('floatingIpCard.title')} />
-    <TableViewControls view={floatingView} class="" />
+    <TableControls view={floatingView} id="network-floating-search" label={t('floatingIpCard.title')} bind:search={floatingSearch} />
     {#if !loading}
       <FloatingIpCard
         emptyLabel={floatingIps.length ? tl('table.noMatches') : undefined}

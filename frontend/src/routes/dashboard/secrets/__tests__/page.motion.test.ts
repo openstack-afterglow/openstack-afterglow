@@ -56,10 +56,8 @@ describe('Key Manager operation status', () => {
 		await fireEvent.click(screen.getByTitle('지금 새로고침'));
 		await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 		expect(screen.getByText(td(emptyKey))).toBeTruthy();
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^not-present$' } });
-		expect(screen.getByText(td(emptyKey))).toBeTruthy();
+		expect(screen.queryByRole('searchbox')).toBeNull();
 		expect(screen.queryByText(tc('table.noMatches'))).toBeNull();
-		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '' } });
 		const rows = tab === 'secrets' ? [secret('retained')] : tab === 'containers'
 			? [{ id: 'retained', name: 'retained', type: 'generic', status: 'ACTIVE', secret_refs: [] }]
 			: [{ id: 'retained', type: 'key', status: 'ACTIVE', created: null, secret_ref: null, error_reason: null }];
@@ -101,8 +99,8 @@ describe('Key Manager operation status', () => {
 		expect(screen.queryByText('second', { selector: 'span' })).toBeNull();
 		auth.update(state => ({ ...state, sessionId: 'different-session' }));
 		await tick();
-		expect(search.value).toBe('');
 		expect(await screen.findByText('second', { selector: 'span' })).toBeTruthy();
+		expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
 		expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: name, direction: tc('table.none') }) })).toBeTruthy();
 	});
 

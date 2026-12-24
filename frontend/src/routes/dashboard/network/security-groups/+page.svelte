@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -21,8 +22,6 @@
 	import { executeBulkMutations, partitionBulkIds } from '$lib/utils/bulkActions';
 	import { t } from '$lib/i18n/ns/network-pages';
 	import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tr } from '$lib/i18n/ns/network-resources';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 
@@ -430,8 +429,7 @@
 			<div class="sm:col-span-2"><LoadingState variant="section" label={t('securityGroups.quotaLoading')}  /></div>
 		{/if}
 	</div>
-	<RegexSearch id="security-group-search" bind:value={search} />
-	<TableViewControls {view} class="" />
+	<TableControls {view} id="security-group-search" bind:search />
 	{#if securityGroups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 	{#if sgError}<p role="alert" class="text-sm text-state-danger-text mb-4">{sgError}</p>{/if}
 	<div data-tour="security-groups-list">

@@ -1,8 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -379,8 +379,7 @@
 			<!-- 최근 변경 로그 -->
 			<div class="bg-surface-base border border-line rounded-lg p-4">
 				<p class="text-xs font-semibold text-ink-2 mb-2">{t('userPage.recentChanges')}</p>
-				<RegexSearch id="admin-users-activity-search" bind:value={activitySearch} />
-				<TableViewControls view={activityView} class="" />
+				<TableControls view={activityView} id="admin-users-activity-search" bind:search={activitySearch} />
 				<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 				{#if loadingActivity && activityLog.length === 0}
 					<p class="text-xs text-ink-2"><LoadingState variant="inline" label={t('userPage.loading')} /></p>

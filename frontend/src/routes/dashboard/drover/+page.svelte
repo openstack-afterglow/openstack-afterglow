@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import type { K3sCluster } from '$lib/types/k3s';
 	import { t as td } from '$lib/i18n/ns/drover';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -93,8 +92,7 @@
 
 	<p class="text-sm text-ink-2 mb-6 text-balance break-keep">{t('dashboard.description')}</p>
 
-	<RegexSearch id="drover-cluster-search" bind:value={search} />
-	<TableViewControls {view} class="" />
+	<TableControls {view} id="drover-cluster-search" bind:search />
 	{#if ctrl.error}
 		<Alert tone="danger" title={t('clusterError.loadFailed')} class="mb-4">{ctrl.error}{#snippet actions()}<Button variant="secondary" size="sm" onclick={ctrl.forceRefresh} disabled={ctrl.refreshing}>{t('clusterError.reload')}</Button>{/snippet}</Alert>
 	{/if}

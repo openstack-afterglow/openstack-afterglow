@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import type { WorkspaceMetric } from '$lib/api/workspaceIam';
@@ -18,7 +17,7 @@
 	const tableView = createTableView<WorkspaceMetric>({ rows: () => metrics, locale: () => intlLocale(), search: () => tableSearch, searchable: row => [row.service, row.metric, resourceLabel(row.metric), row.kind, String(row.value ?? ''), row.status, row.error ?? ''], columns: () => [{ key: 'service', label: t('service'), value: row => row.service }, { key: 'metric', label: t('metric'), value: row => resourceLabel(row.metric) }, { key: 'kind', label: t('kind'), value: row => row.kind }, { key: 'value', label: t('value'), value: row => row.value }, { key: 'status', label: t('status'), value: row => row.status }, { key: 'reason', label: t('reason'), value: row => row.error }] });
 </script>
 
-<RegexSearch id={searchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+<TableControls view={tableView} id={searchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>
 	{#snippet cards()}
 		{#each tableView.rows as metric}

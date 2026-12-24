@@ -1,6 +1,5 @@
 <script lang="ts">
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { t as common } from '$lib/i18n/ns/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -110,8 +109,7 @@
 			<section class="min-w-0 overflow-hidden rounded-lg border border-line bg-surface-base" aria-label={t('observability.instances')}>
 				<div class="space-y-3 border-b border-line p-4">
 					<h2 class="text-sm font-semibold text-ink-0">{t('observability.instances')}</h2>
-					<RegexSearch id="observability-instance-search" bind:value={search} label={t('observability.search')} />
-					<TableViewControls view={instanceView} class="" />
+					<TableControls view={instanceView} id="observability-instance-search" label={t('observability.search')} bind:search />
 				</div>
 				<div class="min-h-48 max-h-72 overflow-y-auto lg:max-h-[36rem]" aria-busy={loading}>
 					{#if !$authReady || $projectSwitching || (loading && currentInstances.length === 0)}

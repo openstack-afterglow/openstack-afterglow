@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { untrack } from 'svelte';
  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
  import type { Snippet } from 'svelte';
@@ -7,8 +8,6 @@
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/object-storage';
@@ -66,8 +65,7 @@
 	{/if}
 {/snippet}
 
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} />
+<TableControls {view} id={searchId} bind:search class="lg:hidden" />
 <ResponsiveTable>
  {#snippet cards()}
   {#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}

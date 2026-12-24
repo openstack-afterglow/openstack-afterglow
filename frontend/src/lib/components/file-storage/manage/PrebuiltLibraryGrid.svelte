@@ -1,11 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { untrack } from 'svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
   import { t } from '$lib/i18n/ns/file-storage';
   import { t as ts } from '$lib/i18n/ns/status';
@@ -45,8 +44,7 @@
 
 {#snippet storageId(text: string)}<span class="font-mono">{text}</span>{/snippet}
 
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} class="" />
+<TableControls {view} id={searchId} bind:search />
 {#if libraries.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
   {#each view.rows as lib (lib.id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/account';
   import { t as tc } from '$lib/i18n/ns/common';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -6,8 +7,6 @@
   import { api, ApiError } from '$lib/api/client';
   import ProjectSelector from '$lib/components/ProjectSelector.svelte';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
   import { onDestroy } from 'svelte';
   import { sessionScopeKey } from '$lib/utils/authSession';
@@ -114,8 +113,7 @@
   {#if defaultMsg}
     <div class="text-green-400 text-xs mb-2">{defaultMsg}</div>
   {/if}
-  <RegexSearch id={`${uid}-search`} bind:value={search} />
-  <TableViewControls {view} class="" />
+  <TableControls {view} id={`${uid}-search`} bind:search compact />
 
   {#if loading}
     <LoadingState variant="section" label={tc('state.loading')}  />

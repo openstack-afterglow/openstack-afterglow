@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -19,9 +20,7 @@
   import { t } from '$lib/i18n/ns/domain-admin';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
   import { sessionScopeKey } from '$lib/utils/authSession';
@@ -136,8 +135,7 @@
     {/snippet}
   </PageHeader>
   <p class="text-sm text-ink-2 mb-4">{t('inventory.description')}</p>
-  <RegexSearch id="admin-domain-search" bind:value={query} label={tc('table.search')} />
-  <TableViewControls view={domainView} />
+  <TableControls view={domainView} id="admin-domain-search" label={tc('table.search')} bind:search={query} class="lg:hidden" />
   <p class="mb-3 text-xs text-ink-2">{tc('table.loadedScope')}</p>
   {#if error && domainView.rows.length}<Alert>{error}</Alert>{/if}
     <ResponsiveTable>

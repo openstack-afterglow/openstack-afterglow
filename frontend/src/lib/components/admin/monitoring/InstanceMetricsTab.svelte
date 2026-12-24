@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
 	import MetricsPanel from '$lib/components/instance/MetricsPanel.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
 	import { t as common } from '$lib/i18n/ns/common';
@@ -107,8 +106,7 @@
 	<div data-tour="admin-monitoring-list" class="w-full md:w-72 flex-shrink-0 bg-surface-base border border-line rounded-xl overflow-hidden flex flex-col
 		{selected ? 'hidden md:flex' : 'flex'}">
 		<div class="p-3 border-b border-line">
-			<RegexSearch id="admin-metrics-instance-search" bind:value={search} label={t('monitoring.instances.search')} />
-			<TableViewControls view={instanceView} class="" />
+			<TableControls view={instanceView} id="admin-metrics-instance-search" bind:search label={t('monitoring.instances.search')} />
 			<p class="mt-2 text-xs text-ink-2">{common('table.loadedScope')}</p>
 		</div>
 
