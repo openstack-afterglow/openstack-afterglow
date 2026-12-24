@@ -11,7 +11,7 @@
 	const hasControls = $derived(view.columns.some((column) => column.sortable !== false || column.filterable !== false));
 </script>
 
-{#if (view.total > 0 || active) && (!className.split(/\s+/).includes('lg:hidden') || !tableDesktop.current)}
+{#if !className.split(/\s+/).includes('lg:hidden') || !tableDesktop.current}
 {#if mobileViewport.current}
 	{#if hasControls}
 		<div class="table-view-controls {className}" role="group" aria-label={t('table.controls')}>

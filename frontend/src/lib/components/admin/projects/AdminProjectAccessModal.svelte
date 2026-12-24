@@ -5,7 +5,6 @@
 	import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import { untrack } from 'svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth } from '$lib/stores/auth';
@@ -299,7 +298,7 @@
 								placeholder={accessTab === 'users' ? t('projectAccess.searchUsers') : t('projectAccess.searchGroups')}
 								bind:value={userSearchFilter}
 							/>
-							{#if accessTab === 'users'}<TableViewControls view={userView} class="" />{:else}<TableViewControls view={groupView} class="" />{/if}
+							{#if accessTab === 'users'}<TableControls view={userView} class="" />{:else}<TableControls view={groupView} class="" />{/if}
 						</div>
 						<div class="overflow-y-auto flex-1">
 							{#if accessTab === 'users'}

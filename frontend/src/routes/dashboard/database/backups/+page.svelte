@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { untrack } from 'svelte';
@@ -19,7 +20,6 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { dbBackupColumns } from '$lib/utils/databaseTableColumns';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	let backups = $state<DbBackup[]>([]);
@@ -198,7 +198,7 @@
 		{#snippet actions()}<TutorialStartButton tour="database-backups" compactOnMobile />{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={tr('backups.toolbar')}>
-		<RegexSearch id="database-backups-search" bind:value={search} />
+		<TableControls {view} id="database-backups-search" bind:search class="lg:hidden" />
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}

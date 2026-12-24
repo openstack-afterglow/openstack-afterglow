@@ -187,7 +187,7 @@
 	</PageHeader>
 
 	<FlavorAutomationPanel onChanged={() => load(true)} />
-	<div data-tour="admin-flavors-search"><AdminFlavorsFilters bind:nameFilter /></div>
+	<div data-tour="admin-flavors-search"><AdminFlavorsFilters {view} bind:nameFilter /></div>
 
 		<AdminFlavorsTable
 			placeholder={error || !allowed() || loading || view.rows.length === 0 ? flavorState : undefined}

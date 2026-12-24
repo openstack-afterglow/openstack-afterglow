@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { formatNumber } from '$lib/utils/format';
 	import HypervisorUsageBar from './HypervisorUsageBar.svelte';
@@ -6,7 +7,6 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -56,7 +56,7 @@
 	const view = createTableView<HypervisorRow>({ rows: () => hypervisors, columns: () => columns, locale: intlLocale });
 </script>
 
-<TableViewControls {view} />
+<TableControls {view} class="lg:hidden" />
 {#if view.rows.length === 0}<p class="py-4 text-sm text-ink-2">{hypervisors.length ? tc('table.noMatches') : t('hypervisors.page.empty')}</p>{/if}
 <ResponsiveTable>
 	{#snippet cards()}

@@ -32,7 +32,7 @@
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
   import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
+  import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t as commonText } from '$lib/i18n/ns/common';
 
   let { identity, onGuide }: { identity: AssetIdentity | null; onGuide: () => void } = $props();
@@ -205,7 +205,7 @@
   {:else}
     <section class="space-y-3" aria-labelledby="asset-shared-heading">
       <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 id="asset-shared-heading" class="text-sm font-semibold">{t('source.hub')}</h3><p class="text-xs text-ink-2">{t('source.hubHelp')}</p></div>
-      <TableViewControls view={hubView} class={assets.hub?.items.length ? 'lg:hidden' : ''} />
+      <TableControls view={hubView} class={assets.hub?.items.length ? 'lg:hidden' : ''} />
       {#if assets.errors.hub && hubView.rows.length}{@render failure('hub')}{/if}
       {#if assets.busy.hub && assets.hub?.items.length}<LoadingState variant="inline" />{/if}
           <ResponsiveTable>{#snippet cards()}{#if !hubView.rows.length}{@render hubState()}{/if}{#each hubView.rows as asset (asset.id)}<CompactResourceCard><h4 class="text-sm font-medium break-words">{asset.name}</h4><p class="text-xs text-ink-2">{asset.arch ?? t('unknown')} · {bytes(asset.size_bytes)}</p><p class="text-xs">{asset.chain_complete ? t('dependencies.ready') : t('dependencies.incomplete')}</p>{#snippet details()}<p class="text-xs">{t(`visibility.${asset.visibility}`)} · {asset.ubuntu_base ?? t('unknown')}</p>{/snippet}{#snippet actions()}<Button variant="secondary" size="sm" onclick={() => selectHub(asset)}>{t('use')}</Button>{/snippet}</CompactResourceCard>{/each}{/snippet}
@@ -215,7 +215,7 @@
     </section>
     <section class="space-y-3" aria-labelledby="asset-packages-heading">
       <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 id="asset-packages-heading" class="text-sm font-semibold">{t('source.packages')}</h3><p class="text-xs text-ink-2">{t('source.packagesHelp')}</p></div>
-      <TableViewControls view={packageView} class="" />
+      <TableControls view={packageView} class="" />
       {#if assets.packages?.items.length && !packageView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
       {#if assets.errors.packages}{@render failure('packages')}{:else if assets.busy.packages && !assets.packages}<LoadingState variant="section" />
       {:else if assets.packages}
@@ -228,7 +228,7 @@
     </section>
     <section class="space-y-3" aria-labelledby="asset-cloud-heading">
       <div class="flex flex-wrap items-baseline justify-between gap-2"><h3 id="asset-cloud-heading" class="text-sm font-semibold">{t('source.environments')}</h3><p class="text-xs text-ink-2">{t('source.environmentsHelp')}</p></div>
-      <TableViewControls view={environmentView} class="" />
+      <TableControls view={environmentView} class="" />
       {#if assets.environments?.items.length && !environmentView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
       {#if assets.errors.environments}{@render failure('environments')}{:else if assets.busy.environments && !assets.environments}<LoadingState variant="section" />
       {:else if assets.environments}

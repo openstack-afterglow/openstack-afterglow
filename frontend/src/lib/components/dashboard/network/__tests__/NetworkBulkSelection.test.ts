@@ -25,7 +25,7 @@ vi.mock('$lib/api/waygate', () => ({
   deleteServer: vi.fn(async () => undefined),
   listClients: vi.fn(async () => []),
 }));
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { writable, type Writable } from 'svelte/store';
 import { observedProjectPermissions, serviceCapabilities } from '$lib/stores/servicePermissions';
@@ -260,19 +260,23 @@ describe('network bulk selection controls', () => {
     };
     const panel = render(LbPoolSection, props);
     const address = tn('lb.form.ipAddress');
-    await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: address, direction: tc('table.none') }) }));
     const addressFilter = tc('table.filterColumn', { column: address });
-    await fireEvent.click(screen.getByRole('button', { name: addressFilter }));
-    await fireEvent.click(screen.getByRole('button', { name: tc('table.selectNone') }));
-    await fireEvent.keyDown(screen.getByRole('dialog', { name: addressFilter }), { key: 'Escape' });
+    const sheet = () => within(screen.getByRole('dialog', { name: tc('table.filtersTitle') }));
+    const addressSection = () => within(sheet().getByText(addressFilter).closest('details') as HTMLElement);
+    const sortBy = () => sheet().getByRole('combobox', { name: tc('table.sortBy') }) as HTMLSelectElement;
+    const openFilters = async () => fireEvent.click([...document.querySelectorAll<HTMLElement>('.table-controls.compact button')].at(-1)!);
+    await openFilters();
+    await fireEvent.change(sortBy(), { target: { value: (sheet().getByRole('option', { name: address }) as HTMLOptionElement).value } });
+    await fireEvent.click(addressSection().getByRole('button', { name: tc('table.selectNone') }));
+    await fireEvent.click(sheet().getByRole('button', { name: tc('table.applyQuery') }));
     await panel.rerender({ ...props, pools: [] });
     expect(screen.queryByText('10.0.0.2:80')).toBeNull();
     await panel.rerender({ ...props, pools: structuredClone(pools) });
-    expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: address, direction: tc('table.ascending') }) })).toBeTruthy();
     expect(screen.queryByText('10.0.0.2:80')).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: addressFilter }));
-    await fireEvent.click(screen.getByRole('button', { name: tc('table.resetFilter') }));
-    await fireEvent.keyDown(screen.getByRole('dialog', { name: addressFilter }), { key: 'Escape' });
+    await openFilters();
+    expect(sortBy().selectedOptions[0].textContent).toBe(address);
+    await fireEvent.click(addressSection().getByRole('button', { name: tc('table.selectAll') }));
+    await fireEvent.click(sheet().getByRole('button', { name: tc('table.applyQuery') }));
     expect(screen.getByText('10.0.0.2:80')).toBeTruthy();
   });
 });

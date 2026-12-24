@@ -2,7 +2,6 @@
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -41,7 +40,6 @@
 	} = $props();
 </script>
 
-<TableViewControls {view} />
 <ResponsiveTable>
   {#snippet cards()}
     {#each projects as p (p.id)}

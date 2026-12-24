@@ -338,7 +338,8 @@ describe('credential operator UI', () => {
     const pending = Promise.withResolvers<unknown>(); request.mockImplementationOnce(() => pending.promise); await fireEvent.click(screen.getByRole('button', { name: t('credentials.reveal') }));
     await view.rerender({ kind: 'user', domainId: 'domain-b', domainName: 'Domain B' });
     pending.resolve({ ...credential, blob: 'late-foreign-secret' }); await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByText('late-foreign-secret')).toBeNull(); expect((screen.getByRole('searchbox', { name: t('credentials.search') }) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('late-foreign-secret')).toBeNull(); // The other domain is empty, so its search is gone; a kept query would keep it visible.
+    expect(screen.queryByRole('searchbox', { name: t('credentials.search') })).toBeNull();
     expect((screen.getByRole('combobox', { name: t('credentials.user') }) as HTMLSelectElement).value).toBe('');
   });
   it('keeps once-only secrets through Escape until explicit close', async () => {

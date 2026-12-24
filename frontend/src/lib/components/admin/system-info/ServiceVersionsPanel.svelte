@@ -1,10 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { Alert, CompactResourceCard, LoadingState, ResponsiveTable, TableShell } from '$lib/components/ui';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import type { ServiceVersion, ServiceVersions } from '$lib/types/adminOverview';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -52,7 +52,7 @@
 	</div>
 	{#if view.rows.length}{@render failureAlert()}{/if}
 	{#if loading && data?.services.length}<LoadingState variant="inline" label={t('systemInfo.services.loading')} />{/if}
-	<TableViewControls {view} />
+	<TableControls {view} class="lg:hidden" />
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as row (row.service)}

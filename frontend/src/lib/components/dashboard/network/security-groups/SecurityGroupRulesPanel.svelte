@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import type { SecurityGroup, SecurityGroupInstance, SecurityGroupRule, SecurityGroupRuleDraft } from '$lib/types/securityGroup';
 	import AddRuleForm from './AddRuleForm.svelte';
 	import { t } from '$lib/i18n/ns/network-pages';
@@ -7,7 +8,6 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { untrack } from 'svelte';
 
@@ -130,7 +130,7 @@
 				<button type="button" onclick={onStartAdd} aria-expanded={false} disabled={addingRule || locked} title={lockTitle} class="text-xs text-warm-text border border-action-warm rounded-md px-2 py-1.5 shrink-0 disabled:opacity-50">{t('securityGroupRules.add')}</button>
 			{/if}
 		</div>
-		<TableViewControls {view} />
+		<TableControls {view} class="lg:hidden" />
 		<ResponsiveTable embedded>
 			{#snippet cards()}
 				{#each view.rows as rule (rule.id)}

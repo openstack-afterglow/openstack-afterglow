@@ -12,7 +12,6 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import { isManagedFlavor } from '$lib/api/computePools';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import type { createTableView } from '$lib/utils/tableView.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 
@@ -67,7 +66,6 @@
 	$effect(() => { if (currentPage >= totalPages) currentPage = totalPages - 1; });
 </script>
 
-<TableViewControls {view} />
 <ResponsiveTable>
 	{#snippet cards()}
 		{@render placeholder?.()}

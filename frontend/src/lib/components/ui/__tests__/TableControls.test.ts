@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import { t } from '$lib/i18n/ns/common';
 import Fixture from './TableControlsFixture.svelte';
 
 afterEach(cleanup);
@@ -29,5 +30,18 @@ describe('TableControls', () => {
 		expect(screen.getByTestId('rows').textContent).toBe('db');
 		expect(screen.queryByRole('searchbox')).toBeNull();
 		expect(screen.getByRole('button', { name: /필터.*1/ })).toBeTruthy();
+	});
+
+	it('keeps the open filter dialog while its last condition is cleared on an emptied list', async () => {
+		const { rerender } = render(Fixture, { names: ['web', 'db'] });
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '^web' } });
+		const filter = t('table.filterColumn', { column: 'Name' });
+		await fireEvent.click(screen.getByRole('button', { name: filter }));
+		await fireEvent.click(screen.getByRole('button', { name: t('table.selectNone') }));
+		await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+		await rerender({ names: [] });
+		await fireEvent.click(screen.getByRole('button', { name: filter }));
+		await fireEvent.click(screen.getByRole('button', { name: t('table.resetFilter') }));
+		expect(screen.getByRole('dialog')).toBeTruthy();
 	});
 });

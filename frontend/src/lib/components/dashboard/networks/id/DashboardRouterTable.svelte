@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import type { RouterInfo } from '$lib/types/networks';
@@ -6,7 +7,6 @@
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 
 	let { routers }: { routers: RouterInfo[] } = $props();
@@ -20,7 +20,7 @@
 
 <div class="bg-surface-base border border-line rounded-lg p-6">
 	<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-4">{t('network.routers.title')}</h2>
-	<TableViewControls {view} />
+	<TableControls {view} class="lg:hidden" />
 	{#if routers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	<ResponsiveTable>
 		{#snippet cards()}

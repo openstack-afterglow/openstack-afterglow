@@ -2,7 +2,6 @@
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -404,7 +403,7 @@
 
 		<!-- 검색 · 정렬 · 필터 바 -->
 		<div class="flex flex-wrap gap-2 mb-3" data-tour="admin-identity-filters">
-			<RegexSearch id="admin-users-search" bind:value={search} placeholder={t('userPage.searchPlaceholder')} />
+			<TableControls view={tableView} id="admin-users-search" bind:search placeholder={t('userPage.searchPlaceholder')} class="lg:hidden" />
 		</div>
 
 		<div class="bg-surface-base border border-line rounded-lg p-5" data-tour="admin-identity-list">

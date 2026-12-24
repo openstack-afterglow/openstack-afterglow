@@ -2618,7 +2618,7 @@
 								</Field>
 							</div>
 							<fieldset disabled={registeringBulk}>
-								<TableControls view={availableView} compact />
+								<TableControls view={availableView} />
 							</fieldset>
 							<div class="space-y-1 rounded-lg border border-line p-2">
 								{#each filteredAvailable as candidate (candidate.id)}

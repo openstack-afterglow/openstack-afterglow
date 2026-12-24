@@ -139,14 +139,12 @@ describe('administrator network inventory', () => {
 		await fireEvent.click(resetButton());
 		expect(rows().getAllByTitle(ownerId)).toHaveLength(4);
 	});
-	it('retains controls on successful empty inventory and distinguishes first-load failure from zero', async () => {
+	it('hides search on an empty inventory and distinguishes first-load failure from zero', async () => {
 		installInventory([]);
 		const view = render(Page);
 		await screen.findByText('networksPage.empty');
 		expect(screen.getByText('0 of 0 networks')).toBeTruthy();
-		await search('something');
-		expect(screen.getByText('networksPage.noMatches')).toBeTruthy();
-		await fireEvent.click(resetButton());
+		expect(screen.queryByRole('searchbox')).toBeNull();
 		view.unmount();
 		mocks.get.mockImplementation(async (path: string) => {
 			if (path === '/api/v1/admin/all-networks') throw new Error('offline');
@@ -157,7 +155,7 @@ describe('administrator network inventory', () => {
 		expect(screen.getByText('networksPage.resultsUnavailable')).toBeTruthy();
 		expect(screen.queryByText('0 of 0 networks')).toBeNull();
 		expect(screen.queryByText('networksPage.empty')).toBeNull();
-		expect(searchInput()).toBeTruthy();
+		expect(screen.queryByRole('searchbox')).toBeNull();
 	});
 
 	it('keeps full inventory, filter state and history on failed background refresh and only looks up owners once', async () => {
