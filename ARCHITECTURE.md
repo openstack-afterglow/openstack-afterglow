@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0fc79ce85bc30ec6305e6d197e28529dd15aa505ca38e19476f2c66a8203c9e8",
-  "reviewed_at": "2026-12-24T08:00:57Z",
-  "summary": "Administrator subnet editing: PATCH /admin/subnets/{id}, revision precondition and edit dialog"
+  "source_sha256": "52fa78dfb57178cb44ac0ea7d28768599c00a9cbdc33a16cac1501ea09b1bf36",
+  "reviewed_at": "2026-12-24T08:15:17Z",
+  "summary": "Cross-domain user invitations: domain_access marker role, invite endpoints and members tab"
 }
 ```
 <!-- architecture-review:end -->
