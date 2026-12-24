@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/network-pages';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -26,8 +27,6 @@
   import { Alert, Button, EmptyState, Field, Pagination, PageHeader, PageShell, ResourceToolbar, SelectInput } from '$lib/components/ui';
   import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
   let networks = $state<Network[]>([]);
   let floatingIps = $state<FloatingIp[]>([]);
@@ -95,7 +94,6 @@
     }
     selection.toggleAll(domain === 'networks' ? visibleSelectableIds : visibleFloatingIds);
   }
-
 
   $effect(() => { if (!showModal) createError = ''; });
 
@@ -323,7 +321,7 @@
   </PageHeader>
   <p class="text-[13px] text-ink-2" aria-live="polite">{$auth.domainName ? `${$auth.domainName} / ` : ''}{$auth.projectName || $auth.projectId || '—'} · {#if hasInventory}{t('list.results', { shown: filteredNetworks.length, total: networks.length })}{:else if loading}<LoadingState variant="inline" label={t('list.loading')} />{:else}{t('list.unavailable')}{/if}</p>
   <ResourceToolbar label={t('networks.toolbar')}>
-    <RegexSearch id="user-network-search" bind:value={search} label={t('list.search')} placeholder={t('list.searchPlaceholder')} class="min-w-0 w-full md:flex-1 md:basis-48" />
+    <TableControls {view} id="user-network-search" bind:search label={t('list.search')} placeholder={t('list.searchPlaceholder')} class={networks.length && !loading ? 'lg:hidden' : ''} />
     <Button variant="ghost" onclick={() => { search = ''; view.reset(); }}>{t('list.reset')}</Button>
     {#snippet actions()}
       <AutoRefreshControl
@@ -335,7 +333,6 @@
       />
     {/snippet}
   </ResourceToolbar>
-  <TableViewControls {view} class={networks.length && !loading ? 'lg:hidden' : ''} />
 
   {#if error && !loading && visibleNetworks.length > 0}<Alert tone="danger">{error}</Alert>{/if}
 
@@ -362,8 +359,7 @@
     </div>
   </div>
   <section class="space-y-3">
-    <RegexSearch id="network-floating-search" bind:value={floatingSearch} label={t('floatingIpCard.title')} />
-    <TableViewControls view={floatingView} class="" />
+    <TableControls view={floatingView} id="network-floating-search" label={t('floatingIpCard.title')} bind:search={floatingSearch} />
     {#if !loading}
       <FloatingIpCard
         emptyLabel={floatingIps.length ? tl('table.noMatches') : undefined}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { untrack } from 'svelte';
@@ -26,7 +27,6 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { dbInstanceColumns } from '$lib/utils/databaseTableColumns';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 
 	let instances = $state<DbInstance[]>([]);
@@ -241,7 +241,7 @@
 		{/snippet}
 	</PageHeader>
 	<ResourceToolbar label={tr('instances.toolbar')}>
-		<RegexSearch id="database-instances-search" bind:value={search} />
+		<TableControls {view} id="database-instances-search" bind:search class="lg:hidden" />
 		{#snippet actions()}
 			<AutoRefreshControl
 				bind:active={ar.active}

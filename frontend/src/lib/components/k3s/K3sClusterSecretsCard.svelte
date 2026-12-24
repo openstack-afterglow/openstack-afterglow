@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t as tableT } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/drover';
   import { t as commonT } from '$lib/i18n/ns/common';
@@ -121,8 +120,7 @@
     </div>
   {/if}
 
-  <RegexSearch id="k3s-secrets-search" bind:value={tableState.search} />
-	<TableViewControls {view} class="" />
+  <TableControls {view} id="k3s-secrets-search" bind:search={tableState.search} compact />
 	{#if loading}
     <LoadingState variant="inline" label={commonT('state.loadingNamed', { name: 'Secrets' })} />
   {/if}

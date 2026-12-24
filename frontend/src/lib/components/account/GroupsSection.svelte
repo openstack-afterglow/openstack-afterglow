@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/account';
   import { t as tc } from '$lib/i18n/ns/common';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { auth } from '$lib/stores/auth';
   import { api, ApiError } from '$lib/api/client';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
   import { onDestroy } from 'svelte';
   import { sessionScopeKey } from '$lib/utils/authSession';
@@ -64,8 +63,7 @@
 
 <div class="motion-fade bg-surface-base border border-line rounded-xl p-5">
   <h3 class="text-sm font-semibold text-ink-0 mb-4">{t('groups.title')}</h3>
-  <RegexSearch id={`${uid}-search`} bind:value={search} />
-  <TableViewControls {view} class="" />
+  <TableControls {view} id={`${uid}-search`} bind:search compact />
 
   {#if error}
     <div class="text-red-400 text-xs">{error}</div>

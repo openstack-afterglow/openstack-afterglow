@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { untrack } from 'svelte';
 	import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
@@ -27,8 +26,7 @@
 	<section data-project-usage class="min-w-0 mb-5" aria-labelledby="project-usage-title">
 		<h2 id="project-usage-title" class="text-sm font-semibold text-ink-0 mb-3">{t('projectUsage.title')}</h2>
 		<p class="text-xs text-ink-2 mb-3">{t('myResources.keypairContext')}</p>
-		<RegexSearch id="project-usage-search" bind:value={search} />
-		<TableViewControls {view} />
+		<TableControls {view} id="project-usage-search" bind:search class="lg:hidden" />
 		{#if projects.length > 0 && view.rows.length === 0}<p class="py-3 text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 		<ResponsiveTable>{#snippet cards()}
 			{#each view.rows as project (project.project_id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { auth, authReady, projectSwitching, logoutInProgress } from '$lib/stores/auth';
@@ -10,8 +11,6 @@
 	import { Alert, Button, Card } from '$lib/components/ui';
 	import FlavorAutomationPolicyPanel from './FlavorAutomationPolicyPanel.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { t as computeT } from '$lib/i18n/ns/admin-compute';
 	let { onChanged }: { onChanged?: () => void } = $props();
@@ -91,7 +90,7 @@
 			<label class="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" bind:checked={enabled} disabled={busy || reloadRequired || (!ready && !data.enabled)} />{t('enableAutomation')}</label>
 			<div class="flex flex-wrap gap-2"><Button variant="accent" disabled={busy || reloadRequired || enabled === data.enabled || (!ready && enabled)} onclick={() => mutate()}>{#if busy}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{busy ? t('saving') : t('saveAutomation')}</Button><Button variant="secondary" disabled={busy || reloadRequired || !ready || !data.enabled || data.status === 'running'} onclick={() => mutate(true)}>{t('reconcile')}</Button></div>
 			{#if data.diagnostics.length}<details><summary class="min-h-11 cursor-pointer py-3 text-sm text-ink-1">{t('diagnostics')}</summary><ul class="space-y-2 text-xs text-ink-2">{#each data.diagnostics as row}<li class="break-words"><code>{row.code}</code> · {row.message}</li>{/each}</ul></details>{/if}
-			{#if data.items.length}<details><summary class="min-h-11 cursor-pointer py-3 text-sm text-ink-1">{t('report', { count: data.items.length })}</summary><RegexSearch id="flavor-automation-report-search" bind:value={reportSearch} /><TableViewControls view={reportView} class="" /><ul class="divide-y divide-line">{#each reportView.rows as row (row.id)}<li class="space-y-1 py-3 text-sm"><div class="flex flex-wrap justify-between gap-2"><strong class="break-all font-medium">{row.display_name ?? row.name}</strong><span>{t(`itemStatus.${row.status}`)}</span></div>{#if row.display_name}<p class="break-all text-xs text-ink-2">{row.name}</p>{/if}<code class="block break-all text-xs text-ink-2">{row.id}</code><p class="break-words text-xs text-ink-2">{row.vcpus} vCPU · {row.ram} MiB · GPU {row.gpu_count ?? t('unknown')} · {t('publishedProjects', { count: row.projects })}</p>{#if row.gpu_resource_class}<code class="block break-all text-xs text-ink-2">{row.gpu_resource_class}</code>{/if}{#if row.reason}<p class="break-words text-xs text-ink-2">{row.reason}</p>{/if}</li>{/each}</ul></details>{/if}
+			{#if data.items.length}<details><summary class="min-h-11 cursor-pointer py-3 text-sm text-ink-1">{t('report', { count: data.items.length })}</summary><TableControls view={reportView} id="flavor-automation-report-search" bind:search={reportSearch} compact /><ul class="divide-y divide-line">{#each reportView.rows as row (row.id)}<li class="space-y-1 py-3 text-sm"><div class="flex flex-wrap justify-between gap-2"><strong class="break-all font-medium">{row.display_name ?? row.name}</strong><span>{t(`itemStatus.${row.status}`)}</span></div>{#if row.display_name}<p class="break-all text-xs text-ink-2">{row.name}</p>{/if}<code class="block break-all text-xs text-ink-2">{row.id}</code><p class="break-words text-xs text-ink-2">{row.vcpus} vCPU · {row.ram} MiB · GPU {row.gpu_count ?? t('unknown')} · {t('publishedProjects', { count: row.projects })}</p>{#if row.gpu_resource_class}<code class="block break-all text-xs text-ink-2">{row.gpu_resource_class}</code>{/if}{#if row.reason}<p class="break-words text-xs text-ink-2">{row.reason}</p>{/if}</li>{/each}</ul></details>{/if}
 		{/if}
 	</section>
 </Card>

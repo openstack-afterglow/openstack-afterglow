@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -184,8 +183,7 @@
 			{/snippet}
 		</PageHeader>
 		<p class="text-sm text-ink-2 mb-6">{t('networks.description')}</p>
- <RegexSearch id="ShareNetworkTable-search" bind:value={search} />
- <TableViewControls {view} class={networks.length === 0 ? '' : 'lg:hidden'} />
+ <TableControls {view} id="ShareNetworkTable-search" bind:search class={networks.length === 0 ? '' : 'lg:hidden'} />
  
 		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 			<ShareNetworkTable placeholder={loading || error || networks.length === 0 ? listPlaceholder : undefined} networks={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteNetwork} />

@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t as tl } from '$lib/i18n/ns/common';
   import { t } from '$lib/i18n/ns/volume';
@@ -245,7 +244,7 @@
   </PageHeader>
   <ResourceToolbar label={t('snapshotsPage.toolbar')}>
  <!-- Detail view has no volume search; the toolbar carries the way back and the selected volume instead of an empty panel. -->
- {#snippet filters()}{#if selectedVolumeId}<div class="flex min-w-0 flex-wrap items-center gap-3"><Button variant="secondary" size="sm" onclick={() => selectVolume(null)}>{t('backupGroups.back')}</Button><h2 class="min-w-0 break-all text-lg font-semibold">{selectedGroup ? recoveryVolumeName(selectedGroup, policies.settled && !policies.volumesError) : selectedVolumeId}</h2></div>{:else}<RegexSearch id="VolumeSnapshotsTable-search" bind:value={search} /><TableViewControls view={groupView} />{/if}{/snippet}
+ {#snippet filters()}{#if selectedVolumeId}<div class="flex min-w-0 flex-wrap items-center gap-3"><Button variant="secondary" size="sm" onclick={() => selectVolume(null)}>{t('backupGroups.back')}</Button><h2 class="min-w-0 break-all text-lg font-semibold">{selectedGroup ? recoveryVolumeName(selectedGroup, policies.settled && !policies.volumesError) : selectedVolumeId}</h2></div>{:else}<TableControls view={groupView} id="VolumeSnapshotsTable-search" bind:search class="lg:hidden" />{/if}{/snippet}
     {#snippet actions()}<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={refreshing} onManualRefresh={forceRefresh} />{/snippet}
   </ResourceToolbar>
 

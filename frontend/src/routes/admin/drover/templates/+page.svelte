@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/drover-pages';
 	import RichText from '$lib/i18n/RichText.svelte';
@@ -13,8 +14,6 @@
 	import K3sClusterTemplateModal from '$lib/components/admin/drover/K3sClusterTemplateModal.svelte';
 	import type { K3sClusterTemplate } from '$lib/types/k3s';
 	import Modal from '$lib/components/ui/Modal.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -106,8 +105,7 @@
 		{/snippet}
 	</PageHeader>
 	<div class="mb-4 space-y-3">
-		<RegexSearch id="admin-drover-templates-search" bind:value={search} label={tc('table.search')} />
-		<TableViewControls {view} class="" />
+		<TableControls {view} id="admin-drover-templates-search" label={tc('table.search')} bind:search />
 	</div>
 	{#if loadError}<Alert tone="danger" class="mb-4">{loadError}</Alert>{/if}
 

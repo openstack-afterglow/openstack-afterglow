@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { untrack } from 'svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth, canWrite, projectSwitching } from '$lib/stores/auth';
@@ -70,8 +69,7 @@
 		{#if !$canWrite}<p class="mt-3 text-sm text-ink-2">{t('autoPolicy.reader')}</p>{/if}
 	</Card>
 {#if !volumeId}
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} class="" />
+<TableControls {view} id={searchId} bind:search compact />
 {#if !controller.loading && sourcePolicies.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 {/if}
 	{#if controller.loading}<LoadingState variant="inline" label={t('autoPolicy.loading')} />{/if}

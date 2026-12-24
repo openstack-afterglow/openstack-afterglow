@@ -97,7 +97,10 @@ describe('volume detail parity and list rename', () => {
 		expect((screen.getByRole('button', { name: '볼륨 삭제' }) as HTMLButtonElement).disabled).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: 'data-disk 볼륨 작업' }));
 		const actions = screen.getByRole('group', { name: 'data-disk 볼륨 작업 옵션' });
-		expect(within(actions).getByRole('button', { name: '이름 변경' })).toBeTruthy();
+		expect(within(actions).queryByRole('button', { name: '이름 변경' })).toBeNull();
+		const rename = screen.getByRole('button', { name: '이름 변경' });
+		const refresh = screen.getByRole('button', { name: '지금 새로고침' });
+		expect(rename.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(within(actions).getByRole('button', { name: '용량 확장' })).toBeTruthy();
 		expect(within(actions).getByRole('button', { name: '백업 생성' })).toBeTruthy();
 		expect(within(actions).getByRole('link', { name: '자동 백업 설정' }).getAttribute('href')).toBe('/dashboard/volumes/backups?auto-backup=vol-1');

@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
@@ -113,7 +112,7 @@
 	{#if loading && projects.length}<LoadingState variant="inline" label={t('loading')} />{/if}
 	{#if error}<Alert tone="danger">{error}</Alert>{/if}
 	{#if !loading && !error && !projects.length}<Alert tone="info">{t('emptyProjects')}</Alert>{/if}
-	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 	<div data-tour="iam-projects-list">
 	<ResponsiveTable>
 		{#snippet cards()}

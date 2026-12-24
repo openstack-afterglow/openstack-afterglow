@@ -22,7 +22,8 @@
 	}: {
 		volume: Volume;
 		onclose: () => void;
-		onRename: (volume: Volume) => void;
+		/** Omit where the page already offers rename elsewhere. */
+		onRename?: (volume: Volume) => void;
 		onBoot: (volume: Volume) => void;
 		onExtend: (volume: Volume) => void;
 		onBackup: (volume: Volume) => void;
@@ -44,10 +45,12 @@
 	}
 </script>
 
-<button onclick={() => run(onRename)} class={itemClass}>
+{#if onRename}
+<button onclick={() => run(onRename!)} class={itemClass}>
 	<svg class="w-3.5 h-3.5 text-warm-text" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536M9 13l6.232-6.232a2.5 2.5 0 113.536 3.536L12.536 16.536 8 18l1.464-4.536z" /></svg>
 	{t('operationItems.rename')}
 </button>
+{/if}
 {#if volume.status === 'available' && volume.bootable}
 	<button onclick={() => run(onBoot)} class={itemClass}>
 		<svg class="w-3.5 h-3.5 text-state-success" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3l14 9-14 9V3z" /></svg>

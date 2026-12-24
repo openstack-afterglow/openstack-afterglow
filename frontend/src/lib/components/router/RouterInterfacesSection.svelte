@@ -1,11 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import RouterInterfaceAddForm from './RouterInterfaceAddForm.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
 	import { useRouterDetailController } from '$lib/stores/routerDetailController.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	const s = useRouterDetailController();
 	const pending = createPendingAction();
@@ -26,7 +26,7 @@
 		<RouterInterfaceAddForm />
 	{/if}
 
-	<TableViewControls view={s.interfaceView} class="" />
+	<TableControls view={s.interfaceView} compact />
 	{#if s.router!.interfaces.length > 0 && s.interfaceView.rows.length === 0}<p class="text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 	{#if s.router!.interfaces.length === 0}
 		<p class="text-sm text-ink-2">{t('router.interfaces.empty')}</p>

@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends { id: string }">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { untrack, type Snippet } from 'svelte';
 	import SelectionCheckbox from '$lib/components/ui/SelectionCheckbox.svelte';
@@ -6,7 +7,6 @@
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -77,7 +77,7 @@
 
 	{@render headerNote?.()}
 
-	<TableViewControls {view} />
+	<TableControls {view} class="lg:hidden" />
 	{#if view.rows.length === 0}
 		<div class="text-xs text-ink-2 bg-surface-base border border-line rounded-lg p-4">
 			{items.length === 0 ? emptyMessage : tc('table.noMatches')}

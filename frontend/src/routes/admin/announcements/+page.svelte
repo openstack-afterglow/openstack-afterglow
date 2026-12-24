@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { onDestroy } from 'svelte';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
@@ -310,7 +309,7 @@
 	<div data-tour="admin-announcements-history">
 	<Card padding="lg">
 		<h2 class="text-sm font-semibold text-[var(--color-ink-0)] mb-4">{t('announcements.history.title')}</h2>
-		<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 			<ResponsiveTable embedded>
 				{#snippet cards()}
 					{#each tableView.rows as a (a.id)}

@@ -146,13 +146,15 @@ describe('admin project inventory', () => {
 			await fireEvent.click(screen.getByRole('button', { name: tc('table.sortColumn', { column: ti('form.name'), direction: tc('table.none') }) }));
 			await fireEvent.click(screen.getByRole('button', { name: tc('autoRefresh.refreshNow') }));
 		}
-		const search = screen.getByRole('searchbox', { name: tc('table.search') }) as HTMLInputElement;
-		await fireEvent.input(search, { target: { value: '^Retained project$' } });
+		// Search appears with the first rows, so only a background read can already hold a query.
+		const search = () => screen.getByRole('searchbox', { name: tc('table.search') }) as HTMLInputElement;
+		if (background) await fireEvent.input(search(), { target: { value: '^Retained project$' } });
+		else expect(screen.queryByRole('searchbox', { name: tc('table.search') })).toBeNull();
 		auth.update(state => ({ ...state, token: 'renewed-token' }));
 		pending.resolve(page);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(screen.getByRole('link', { name: 'Retained project' })).toBeTruthy();
-		expect(search.value).toBe('^Retained project$');
+		expect(search().value).toBe(background ? '^Retained project$' : '');
 		const refresh = screen.getByRole('button', { name: tc('autoRefresh.refreshNow') }) as HTMLButtonElement;
 		expect(refresh.disabled).toBe(false);
 		if (background) expect(screen.getByRole('button', { name: tc('table.sortColumn', { column: ti('form.name'), direction: tc('table.ascending') }) })).toBeTruthy();

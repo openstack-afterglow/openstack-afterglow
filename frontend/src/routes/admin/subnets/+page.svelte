@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { onDestroy, onMount } from 'svelte';
@@ -12,8 +13,6 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	let search = $state('');
 	const columns: TableColumn<AdminSubnet>[] = $derived([
@@ -71,8 +70,7 @@
 	<PageHeader breadcrumb={t('networksPage.breadcrumb')} title={t('subnetSection.title')}>
 		{#snippet actions()}<Button variant="secondary" size="sm" disabled={loading} onclick={load}>{t('subnetDetailPage.refresh')}</Button>{/snippet}
 	</PageHeader>
-	<RegexSearch id="subnet-search" bind:value={search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="subnet-search" bind:search class="lg:hidden" />
 	{#if error && rows.length}<Alert tone="danger">{error}</Alert>{/if}
 	{#if loading && subnets.length}<LoadingState variant="inline" />{/if}
 		<ResponsiveTable>

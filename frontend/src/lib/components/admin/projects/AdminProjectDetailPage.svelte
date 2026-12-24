@@ -1,11 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import { untrack } from 'svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
@@ -174,7 +173,7 @@
 				{#if membersLoading && members.length}<LoadingState variant="inline" label={t('projectDetail.membersLoading')} />{/if}
 				{#if membersError && tableView.rows.length}<div class="text-[var(--color-state-danger)] text-sm py-8 text-center">{membersError}</div>{/if}
 				{#if !membersLoading && !membersError}
-					<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+					<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 				{/if}
 <ResponsiveTable>
             {#snippet cards()}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tr } from '$lib/i18n/ns/admin-compute';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onMount, untrack } from 'svelte';
@@ -16,8 +17,6 @@
 	import { Alert } from '$lib/components/ui';
 	import { requiresUsageSchedule } from '$lib/utils/instanceUsage';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 
 	interface Flavor {
@@ -268,8 +267,7 @@
 	</button>
 </div>
 
-<RegexSearch id="flavor-spec-search" bind:value={search} />
-<TableViewControls {view} class="" />
+<TableControls {view} id="flavor-spec-search" bind:search compact />
 {#if isManagedFlavor(flavor)}
 	<dl class="divide-y divide-line">{#each view.rows as [key, value] (key)}<div class="space-y-1 py-3 text-xs"><dt class="break-all font-mono text-ink-1">{key}</dt><dd class="break-all font-mono text-ink-2">{value}</dd></div>{/each}</dl>
 {:else}

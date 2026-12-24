@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { t } from '$lib/i18n/ns/waygate';
@@ -64,10 +65,8 @@
 	import { executeBulkMutations } from '$lib/utils/bulkActions';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonText } from '$lib/i18n/ns/common';
 	import { createWaygateViewState, type WaygateViewState } from '$lib/utils/waygateView.svelte';
 	import IsoGridView from '$lib/components/iso/IsoGridView.svelte';
@@ -1382,8 +1381,7 @@
 	{/if}
 
 	<div data-tour="waygate-list">
-	<RegexSearch id="waygate-server-regex" bind:value={display.servers.search} />
-	<TableViewControls view={serverView} class={servers.length ? 'lg:hidden' : ''} />
+	<TableControls view={serverView} id="waygate-server-regex" bind:search={display.servers.search} class={servers.length ? 'lg:hidden' : ''} />
 	<div data-tour={!loading && !error ? 'waygate-ready' : undefined}>
   <ResponsiveTable>
    {#snippet cards()}
@@ -1583,8 +1581,7 @@
 				{/if}
 			</div>
 
-			<RegexSearch id="waygate-client-regex" bind:value={display.clients.search} />
-			<TableViewControls view={clientView} class="" />
+			<TableControls view={clientView} id="waygate-client-regex" bind:search={display.clients.search} />
 			{#if clients.length && !clientView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
 
 			{#if clientsError}
@@ -1704,8 +1701,7 @@
 				>{t('project.actions.attachNetwork')}</Button>
 				{/if}
 			</div>
-			<RegexSearch id="waygate-attachment-regex" bind:value={display.attachments.search} />
-			<TableViewControls view={attachmentView} class="" />
+			<TableControls view={attachmentView} id="waygate-attachment-regex" bind:search={display.attachments.search} />
 			{#if attachments.length && !attachmentView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
 
 			{#if attachmentsError}

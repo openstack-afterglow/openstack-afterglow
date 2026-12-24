@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
  import Alert from '$lib/components/ui/Alert.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -204,8 +203,7 @@
 				<button onclick={openCreateModal} onpointerenter={prefetchFileStorages} onfocus={prefetchFileStorages} class="bg-surface-selected hover:bg-surface-selected text-ink-0 text-sm font-medium px-4 py-2 rounded-lg transition-colors">{t('snapshots.create')}</button>
 			{/snippet}
 		</PageHeader>
- <RegexSearch id="SnapshotListTable-search" bind:value={search} />
- <TableViewControls {view} class={snapshots.length === 0 ? '' : 'lg:hidden'} />
+ <TableControls {view} id="SnapshotListTable-search" bind:search class={snapshots.length === 0 ? '' : 'lg:hidden'} />
  
 		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 			<SnapshotListTable placeholder={loading || error || snapshots.length === 0 ? listPlaceholder : undefined} snapshots={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onDelete={deleteSnapshot} />

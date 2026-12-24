@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -236,8 +235,7 @@
 			{/snippet}
 		</PageHeader>
 		<p class="text-sm text-ink-2 mb-6">{t('security.description')}</p>
- <RegexSearch id="SecurityServiceTable-search" bind:value={search} />
- <TableViewControls {view} class={loading ? '' : 'lg:hidden'} />
+ <TableControls {view} id="SecurityServiceTable-search" bind:search class={loading ? '' : 'lg:hidden'} />
  
 		{#if error && view.rows.length > 0}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 			<SecurityServiceTable placeholder={listPlaceholder} services={view.rows} {view} {deleting} selectedIds={selection.ids} selectableIds={selectableIds} selectionDisabled={bulkBusy} onToggleSelect={(id) => selection.toggle(id)} onToggleAll={() => selection.toggleAll(selectableIds)} onAttachClick={openAttachModal} onDelete={deleteService} />

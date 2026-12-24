@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { untrack } from 'svelte';
@@ -50,7 +49,7 @@
 		<section class="space-y-2">
 			<h3 class="text-sm font-semibold text-ink-0">{t(`service.${section as QuotaSection}`)}</h3>
 			{#if projectMode && !native?.availability[section as QuotaSection]}<Alert tone="warning">{native?.errors[section as QuotaSection] === 'service_disabled' ? t('disabledService') : t('unknownService')}</Alert>{/if}
-			<RegexSearch id={`${uid}-search-${section}`} bind:value={tableState.searches[section]} /><TableViewControls view={sectionViews[section]} />
+			<TableControls view={sectionViews[section]} id={`${uid}-search-${section}`} bind:search={tableState.searches[section]} class="lg:hidden" />
 <ResponsiveTable>
 				{#snippet cards()}
 					{#each sectionViews[section].rows as field (field)}

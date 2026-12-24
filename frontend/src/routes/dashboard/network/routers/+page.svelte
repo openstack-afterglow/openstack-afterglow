@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
   import { t } from '$lib/i18n/ns/network-pages';
@@ -24,8 +25,6 @@
   import { toast } from '$lib/stores/toast';
   import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceState, type ExperienceContext } from '$lib/utils/experience';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as tr } from '$lib/i18n/ns/network-resources';
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 
@@ -193,8 +192,7 @@
     {/snippet}
   </PageHeader>
 
-  <RegexSearch id="router-search" bind:value={search} />
-  <TableViewControls {view} class="" />
+  <TableControls {view} id="router-search" bind:search />
   {#if routers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
   {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
   import { t } from '$lib/i18n/ns/containers-shell';
@@ -25,8 +26,6 @@
   import { t as td } from '$lib/i18n/ns/drover';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   let clusters = $state<Cluster[]>([]);
   let search = $state('');
   const columns = (): TableColumn<Cluster>[] => [
@@ -202,8 +201,7 @@
   </PageHeader>
 
   {#if error && !loading && (serviceUnavailable || view.rows.length > 0)}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
-  <RegexSearch id="legacy-cluster-search" bind:value={search} class="mb-4" />
-  <TableViewControls {view} />
+  <TableControls {view} id="legacy-cluster-search" bind:search class="lg:hidden" />
 
   {#if serviceUnavailable}
     <div class="text-center py-20 text-ink-2">

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import DbInstancesTable from '../DbInstancesTable.svelte';
+import TableControls from '$lib/components/ui/TableControls.svelte';
 import type { DbInstance } from '$lib/types/database';
 import { createTableView } from '$lib/utils/tableView.svelte';
 import { dbInstanceColumns } from '$lib/utils/databaseTableColumns';
@@ -29,6 +30,7 @@ const instances: DbInstance[] = [
 
 function renderTable(overrides: Partial<{
   selectedIds: ReadonlySet<string>;
+  view: ReturnType<typeof createTableView<DbInstance>>;
   selectableIds: ReadonlySet<string>;
   selectionDisabled: boolean;
   onToggleSelect: (id: string) => void;
@@ -119,7 +121,10 @@ describe('DbInstancesTable selection', () => {
 
 describe('DbInstancesTable typed column controls', () => {
   it('cycles numeric sorting, keeps default row order, and can recover from selecting no values', async () => {
-    renderTable();
+    // The page places the controls above the table; both share one view.
+    const view = createTableView<DbInstance>({ rows: () => instances, columns: dbInstanceColumns });
+    render(TableControls<DbInstance>, { view, class: 'lg:hidden' });
+    renderTable({ view });
     const table = screen.getByRole('table');
     const rowNames = () => within(table).getAllByRole('row').slice(1).map((row) => row.textContent);
     const sizeSort = () => within(table).getByRole('button', { name: common('table.sortColumn', { column: database('labels.sizeGb'), direction: common(`table.${table.querySelector('th[aria-sort="ascending"]') ? 'ascending' : table.querySelector('th[aria-sort="descending"]') ? 'descending' : 'none'}`) }) });

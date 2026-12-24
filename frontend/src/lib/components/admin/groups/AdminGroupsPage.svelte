@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
@@ -6,8 +7,6 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ResourceToolbar from '$lib/components/ui/ResourceToolbar.svelte';
 	import { untrack } from 'svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import type { Group } from '$lib/types/adminGroup';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -96,10 +95,10 @@
 	</PageHeader>
 
 	<ResourceToolbar label={t('groupPage.filters')} class="mb-3">
-		<RegexSearch id="admin-group-search" bind:value={search} label={t('groupPage.search')} class="min-w-0 w-full md:flex-1 md:basis-64" />
+		<TableControls view={groupView} id="admin-group-search" bind:search label={t('groupPage.search')} />
 		<Button variant="ghost" size="sm" disabled={!hasFilters && !groupView.sort} onclick={() => { search = ''; groupView.reset(); }}>{t('groupPage.reset')}</Button>
 	</ResourceToolbar>
-	<TableViewControls view={groupView} class="" />
+	
 	<!-- Settled once the tour's group is deleted and the list reload finished. -->
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2 mb-3" data-tour="admin-groups-results" data-tour-settled={!ctrl.createdGroupId && !ctrl.deleting && !ctrl.loading && !ctrl.refreshing ? 'true' : 'false'}>
 		{#if !ctrl.loading}<span aria-live="polite">{ctrl.error ? t('groupPage.resultsUnavailable') : t('groupPage.results', { shown: filteredGroups.length.toLocaleString(intlLocale()), total: ctrl.groups.length.toLocaleString(intlLocale()) })}</span>{/if}

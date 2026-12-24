@@ -167,8 +167,7 @@ describe('VolumeDetailPanel', () => {
 		const onRenamed = vi.fn();
 		render(VolumeDetailPanel, { props: { volumeId: 'vol-1', onRenamed } });
 
-		await openVolumeMenu();
-		await fireEvent.click(within(screen.getByRole('group', { name: 'data-disk 볼륨 작업 옵션' })).getByRole('button', { name: '이름 변경' }));
+		await fireEvent.click(await screen.findByRole('button', { name: '이름 변경' }));
 		const input = screen.getByRole('textbox');
 		expect((input as HTMLInputElement).value).toBe('data-disk');
 		await fireEvent.input(input, { target: { value: '   ' } });
@@ -191,8 +190,7 @@ describe('VolumeDetailPanel', () => {
 		const onRenamed = vi.fn();
 		render(VolumeDetailPanel, { props: { volumeId: 'vol-1', onRenamed } });
 
-		await openVolumeMenu();
-		await fireEvent.click(within(screen.getByRole('group', { name: 'data-disk 볼륨 작업 옵션' })).getByRole('button', { name: '이름 변경' }));
+		await fireEvent.click(await screen.findByRole('button', { name: '이름 변경' }));
 		await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'next-name' } });
 		await fireEvent.click(screen.getByRole('button', { name: '저장' }));
 

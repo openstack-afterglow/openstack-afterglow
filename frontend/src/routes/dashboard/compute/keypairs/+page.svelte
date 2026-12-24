@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
   import { onDestroy, untrack } from 'svelte';
@@ -137,7 +136,7 @@
     {/snippet}
   </PageHeader>
   <ResourceToolbar label={t('keypairPage.toolbar.label')}>
-    {#snippet filters()}<RegexSearch id="compute-keypairs-search" bind:value={search} />{/snippet}
+    {#snippet filters()}<TableControls {view} id="compute-keypairs-search" bind:search class="lg:hidden" />{/snippet}
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}
@@ -148,7 +147,6 @@
       />
     {/snippet}
   </ResourceToolbar>
-  <TableViewControls {view} />
 
   {#if error}<Alert tone="danger">{error}</Alert>{/if}
 

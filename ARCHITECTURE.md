@@ -2545,9 +2545,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3826f3c49ce0781b464c668a73a2c2ec62658fe74f4dc9ee973273d5043c6ae9",
-  "reviewed_at": "2026-12-24T10:17:02Z",
-  "summary": "Review resident data volumes with per-GPU reservations and SQL124"
+  "source_sha256": "d910232059a54cd4d43df882edab2ba569706632348fa0aaf665ccff3362855b",
+  "reviewed_at": "2026-12-24T10:20:32Z",
+  "summary": "Review resident volume intents, recovery, SQL125 and UI against fetched dev"
 }
 ```
 <!-- architecture-review:end -->

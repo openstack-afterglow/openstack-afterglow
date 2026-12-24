@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -36,8 +37,6 @@
 	import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	type Tab = 'secrets' | 'containers' | 'orders' | 'quota';
 	const selection = createResourceSelection();
@@ -578,14 +577,11 @@
 	{#if activeTab === 'quota' || (activeTab === 'secrets' ? secretView.rows.length : activeTab === 'containers' ? containerView.rows.length : orderView.rows.length)}{@render readError()}{/if}
 
 	{#if activeTab === 'secrets'}
-		<RegexSearch id="secret-search" bind:value={secretSearch} />
-		<TableViewControls view={secretView} class={!loading && secrets.length ? 'lg:hidden' : ''} />
+		<TableControls view={secretView} id="secret-search" bind:search={secretSearch} class={!loading && secrets.length ? 'lg:hidden' : ''} />
 	{:else if activeTab === 'containers'}
-		<RegexSearch id="secret-container-search" bind:value={containerSearch} />
-		<TableViewControls view={containerView} class={!loading && containers.length ? 'lg:hidden' : ''} />
+		<TableControls view={containerView} id="secret-container-search" bind:search={containerSearch} class={!loading && containers.length ? 'lg:hidden' : ''} />
 	{:else if activeTab === 'orders'}
-		<RegexSearch id="secret-order-search" bind:value={orderSearch} />
-		<TableViewControls view={orderView} class={!loading && orders.length ? 'lg:hidden' : ''} />
+		<TableControls view={orderView} id="secret-order-search" bind:search={orderSearch} class={!loading && orders.length ? 'lg:hidden' : ''} />
 	{/if}
 	{#if activeTab === 'secrets'}
 		<div data-tour="secrets-list">

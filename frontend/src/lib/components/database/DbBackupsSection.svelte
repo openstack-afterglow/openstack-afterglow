@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
@@ -10,9 +11,7 @@
  import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { page } from '$app/state';
 	import { isMockAuthActive } from '$lib/stores/auth';
 
@@ -214,8 +213,7 @@
 			</button>
 		</div>
 	{/if}
-	<RegexSearch id="database-detail-backups-search" bind:value={s.backupSearch} />
-	<TableViewControls view={s.backupView} />
+	<TableControls view={s.backupView} id="database-detail-backups-search" bind:search={s.backupSearch} class="lg:hidden" />
 	<div data-tour="database-backups-list">
     <ResponsiveTable embedded>
       {#snippet cards()}

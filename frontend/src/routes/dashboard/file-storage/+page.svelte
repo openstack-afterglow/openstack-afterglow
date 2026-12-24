@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/file-storage';
@@ -187,7 +186,7 @@
     {/snippet}
   </PageHeader>
   <ResourceToolbar label={t('list.toolbar')}>
- {#snippet filters()}<RegexSearch id="file-storage-search" bind:value={search} /><TableViewControls {view} class="" />{/snippet}
+ {#snippet filters()}<TableControls {view} id="file-storage-search" bind:search />{/snippet}
     {#snippet actions()}
       <AutoRefreshControl
         bind:active={ar.active}

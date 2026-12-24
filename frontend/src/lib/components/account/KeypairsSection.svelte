@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -14,8 +15,6 @@
   import { toast } from '$lib/stores/toast';
   import { dialogFocus } from '$lib/utils/dialogFocus';
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
   import { sessionScopeKey } from '$lib/utils/authSession';
@@ -236,8 +235,7 @@
   {#if preferenceError}
     <div role="alert" class="mb-3 text-sm text-state-danger-text">{preferenceError} <Button variant="secondary" size="sm" onclick={fetchKeypairs}>{t('keypairs.defaultReload')}</Button></div>
   {/if}
-  <RegexSearch id={`${uid}-search`} bind:value={search} />
-  <TableViewControls {view} />
+  <TableControls {view} id={`${uid}-search`} bind:search class="lg:hidden" />
 
   {#if loading}
     <LoadingState variant="section" label={tc('state.loading')}  />

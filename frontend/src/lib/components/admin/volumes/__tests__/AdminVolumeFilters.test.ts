@@ -1,13 +1,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createTableView } from '$lib/utils/tableView.svelte';
 import { t } from '$lib/i18n/ns/common';
 import AdminVolumeFilters from '../AdminVolumeFilters.svelte';
 
 afterEach(cleanup);
+const view = createTableView<unknown>({ rows: () => ['fast'], columns: () => [{ key: 'name', label: 'Name', value: String }] });
 
 describe('AdminVolumeFilters regex search', () => {
 	it('shows invalid syntax without replacing the entered expression', async () => {
-		render(AdminVolumeFilters, { nameSearch: '' });
+		render(AdminVolumeFilters, { view, nameSearch: '' });
 		const search = screen.getByRole('searchbox') as HTMLInputElement;
 		await fireEvent.input(search, { target: { value: '[' } });
 		expect(search.value).toBe('[');

@@ -4,7 +4,6 @@
   import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import type { User } from '$lib/types/common';
   import Pagination from '$lib/components/ui/Pagination.svelte';
   import { t } from '$lib/i18n/ns/admin-identity';
@@ -46,7 +45,6 @@
   } = $props();
 </script>
 
-  <div data-tour="admin-identity-status-filter"><TableViewControls {view} /></div>
   <ResponsiveTable {embedded}>
     {#snippet cards()}
       {#each users as u, index (u.id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { auth, projectSwitching } from '$lib/stores/auth';
@@ -13,8 +14,6 @@
 	import type { AdminVolume } from '$lib/types/volume';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	let { volume, initialMode = 'create', onClose, onSuccess }: {
 		volume: Pick<AdminVolume, 'id' | 'name' | 'status'> | null; initialMode?: 'create' | 'receive'; onClose: () => void; onSuccess: () => void;
@@ -177,8 +176,7 @@
 			{/if}
 			{#if pending.length}
 				<Alert tone="warning">{t('volumeTransfer.recoveryHelp')}</Alert>
-				<RegexSearch id={`${id}-pending-search`} bind:value={pendingSearch} />
-				<TableViewControls view={pendingView} />
+				<TableControls view={pendingView} id={`${id}-pending-search`} bind:search={pendingSearch} class="lg:hidden" />
 				<ResponsiveTable>
 					{#snippet cards()}{#each pendingView.rows as transfer (transfer.id)}<CompactResourceCard><p class="break-all font-mono text-xs">{transfer.id}</p><Button variant="danger" disabled={busy || uncertain} onclick={() => cancel(transfer)}>{v('transferModal.cancel')}</Button></CompactResourceCard>{/each}{/snippet}
 					<table class="w-full text-sm"><thead><tr><TableColumnHeader view={pendingView} columnKey="id" /><th>{v('transferModal.cancel')}</th></tr></thead><tbody>{#each pendingView.rows as transfer (transfer.id)}<tr><td class="break-all font-mono text-xs">{transfer.id}</td><td><Button variant="danger" disabled={busy || uncertain} onclick={() => cancel(transfer)}>{v('transferModal.cancel')}</Button></td></tr>{/each}</tbody></table>

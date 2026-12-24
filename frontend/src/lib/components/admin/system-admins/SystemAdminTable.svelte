@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import type { SystemAccountIdentity } from '$lib/types/common';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
@@ -6,8 +7,6 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -90,7 +89,7 @@
 	<Alert tone="danger" class="mb-3">{revokeError}</Alert>
 {/if}
 
-<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>
   {#snippet cards()}
     {#each tableView.rows as admin (admin.user_id)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-storage';
 	import type { AdminVolumeStatusSummary, AdminVolumeDomainSummary } from '$lib/types/volume';
 	import { formatNumber } from '$lib/utils/format';
@@ -10,8 +11,6 @@
 	import { getStatusLabel } from '$lib/config/statusColors';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	let { summary, loading, scoped, onDomain }: {
 		summary: AdminVolumeStatusSummary | null; loading: boolean; scoped: boolean;
@@ -50,8 +49,7 @@
 			<div><dt class="text-xs text-ink-2">{getStatusLabel('available', 'volume')}</dt><dd class="text-sm tabular-nums text-ink-0">{loading ? '—' : capacity(summary?.available_count, summary?.available_gb)}</dd></div>
 		</dl>
 	</Card>
-	<RegexSearch id="admin-volume-domain-search" bind:value={search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="admin-volume-domain-search" bind:search class="lg:hidden" />
 	{#if !loading && summary}
 		<ResponsiveTable>
 			{#snippet cards()}

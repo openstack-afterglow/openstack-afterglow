@@ -16,7 +16,7 @@
 	 * Mobile card-mode replacement for the per-column control row: one trigger opens a full-width
 	 * sheet whose sort/filter choices stay local until the explicit apply action.
 	 */
-	let { view }: { view: TableView<Row> } = $props();
+	let { view, search = $bindable(''), searchId }: { view: TableView<Row>; search?: string; /** Set to include the table search in this sheet. */ searchId?: string } = $props();
 
 	type Range = { min: string; max: string };
 	type Draft = { sort: TableSort | null; filters: Record<string, string[] | null>; ranges: Record<string, Range> };
@@ -28,12 +28,13 @@
 	let draft = $state<Draft>({ sort: null, filters: {}, ranges: {} });
 	let baseline = $state.raw<Draft>({ sort: null, filters: {}, ranges: {} });
 	let queries = $state<Record<string, string>>({});
+	let draftSearch = $state('');
 
 	const sortColumns = $derived(view.columns.filter((column) => column.sortable !== false));
 	const filterColumns = $derived(view.columns.filter((column) => column.filterable !== false));
 	const nativeScope = $derived(filterColumns.some((column) => column.onFilterChange || column.rangeFilter));
 	const activeCount = $derived(filterColumns.filter((column) => Object.hasOwn(view.filters, column.key)
-		|| Boolean(column.rangeFilter && (column.rangeFilter.min() || column.rangeFilter.max()))).length);
+		|| Boolean(column.rangeFilter && (column.rangeFilter.min() || column.rangeFilter.max()))).length + (searchId && search ? 1 : 0));
 	const triggerLabel = $derived(activeCount ? t('table.filtersActive', { count: activeCount.toLocaleString(intlLocale()) }) : t('table.filters'));
 
 	function snapshot(): Draft {
@@ -48,6 +49,7 @@
 
 	function openSheet() {
 		baseline = snapshot();
+		draftSearch = search;
 		draft = snapshot();
 		queries = Object.fromEntries(filterColumns.map((column) => [column.key, '']));
 		open = true;
@@ -58,6 +60,7 @@
 	}
 
 	function resetDraft() {
+		draftSearch = '';
 		draft = {
 			sort: null,
 			filters: Object.fromEntries(filterColumns.map((column) => [column.key, null])),
@@ -73,6 +76,7 @@
 	/** Commit only what the user changed in this sheet, through the table's own setters. */
 	function apply() {
 		const next = $state.snapshot(draft) as Draft;
+		if (searchId && draftSearch !== search) search = draftSearch;
 		for (const column of filterColumns) {
 			const selected = next.filters[column.key] ?? null;
 			if (!sameValues(selected, baseline.filters[column.key] ?? null)) {
@@ -151,6 +155,7 @@
 {#if open}
 	<div use:portal class="table-filter-sheet-host">
 		<SlideOver open={true} title={t('table.filtersTitle')} onClose={closeSheet}>
+			{#if searchId}<RegexSearch id={searchId} bind:value={draftSearch} />{/if}
 			{#if sortColumns.length}
 				<section class="sheet-section" aria-labelledby={`${uid}-sort-heading`}>
 					<h3 id={`${uid}-sort-heading`} class="sheet-heading">{t('table.sortOrder')}</h3>
