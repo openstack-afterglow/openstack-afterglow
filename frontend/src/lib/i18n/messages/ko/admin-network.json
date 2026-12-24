@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "유동 IP 서비스",
 	"subnetDetailPage.attachmentOther": "기타 디바이스",
 	"subnetDetailPage.attachmentUnattached": "연결 없음",
-	"networksPage.timeseriesWarning": "네트워크 이력 조회 불가"
+	"networksPage.timeseriesWarning": "네트워크 이력 조회 불가",
+	"subnetEdit.action": "편집",
+	"subnetEdit.title": "서브넷 편집",
+	"subnetEdit.cidrFixed": "CIDR은 생성한 뒤 바꿀 수 없습니다.",
+	"subnetEdit.gatewayHelp": "비워 두면 게이트웨이를 제거합니다.",
+	"subnetEdit.poolsHelp": "자동으로 할당할 IP 범위입니다. 이미 할당된 IP는 바뀌지 않습니다.",
+	"subnetEdit.addPool": "범위 추가",
+	"subnetEdit.removePool": "범위 삭제",
+	"subnetEdit.dns": "DNS 서버",
+	"subnetEdit.dnsHelp": "한 줄에 하나씩 입력합니다.",
+	"subnetEdit.warning": "게이트웨이나 DHCP를 바꾸면 이 서브넷을 쓰는 인스턴스의 통신에 영향을 줄 수 있습니다.",
+	"subnetEdit.save": "저장",
+	"subnetEdit.conflict": "편집하는 동안 서브넷이 다른 곳에서 변경되었습니다. 창을 닫고 새로고침한 뒤 다시 시도하세요.",
+	"subnetEdit.reserved": "게이트웨이가 VPN 예약 대역에 속해 사용할 수 없습니다.",
+	"subnetEdit.invalid": "입력한 IP 주소와 범위를 확인하세요.",
+	"subnetEdit.unknown": "저장 결과를 확인하지 못했습니다. 창을 닫고 새로고침해 현재 값을 확인하세요."
 }

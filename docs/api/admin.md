@@ -764,6 +764,7 @@ Recovery는 볼륨별 Redis `NX EX=600` lock을 잡습니다. 같은 볼륨의 �
 |--------|------|------|-----------|
 | `GET` | `/api/v1/admin/networks/{network_id}` | 네트워크 상세 | - |
 | `GET` | `/api/v1/admin/subnets/{subnet_id}` | 서브넷의 IP 사용량·할당·포트·DHCP 배치 | - |
+| `PATCH` | `/api/v1/admin/subnets/{subnet_id}` | 서브넷 수정 (`204`) | `name`, `gateway_ip`(`null`이면 제거), `enable_dhcp`, `allocation_pools`, `dns_nameservers`, `expected_revision` (보낸 필드만 변경) |
 | `POST` | `/api/v1/admin/networks` | 네트워크 생성 (`201`) | `name`(필수), `is_external`, `is_shared`, `cidr`, `enable_dhcp` |
 | `PUT` | `/api/v1/admin/networks/{network_id}` | 네트워크 수정 | `name`, `is_shared` (선택) |
 | `DELETE` | `/api/v1/admin/networks/{network_id}` | 네트워크 삭제 (`204`) | - |
@@ -778,6 +779,8 @@ Recovery는 볼륨별 Redis `NX EX=600` lock을 잡습니다. 같은 볼륨의 �
 | `DELETE` | `/api/v1/admin/ports/{port_id}` | 포트 삭제 (`204`) | - |
 
 `cidr`을 지정하면 네트워크와 함께 서브넷도 생성됩니다. 이 `cidr`은 provider/공유 네트워크가 모든 도메인에 보일 수 있으므로 **모든 도메인의 저장된 VPN 예약 대역과 기본 `10.8.0.0/24`의 합집합**과 비교하며, 겹치면 native 호출 전에 `422 vpn_reserved_cidr`(`requested`, `reserved_cidr` 포함), 정책 조회 불가는 `503 vpn_reserved_ranges_unavailable`입니다([도메인별 VPN 예약 대역](#도메인별-vpn-예약-대역)). `PUT /admin/networks/{network_id}`의 `is_shared` 전환은 이 검사를 하지 않습니다.
+
+`PATCH /admin/subnets/{subnet_id}`는 CIDR과 IP 버전을 바꿀 수 없습니다(Neutron 제약). `allocation_pools`와 `dns_nameservers`는 목록 전체를 교체합니다. 상세 조회의 `revision_number`를 `expected_revision`으로 보내면 그 사이 서브넷이 바뀐 경우 `409 subnet_revision_conflict`로 거부합니다. 겹치는 풀, 라우터가 사용 중인 게이트웨이 등 Neutron의 `400`/`403`/`409` 사유는 그대로 전달합니다. 새 게이트웨이가 VPN 예약 대역이면 `422 vpn_reserved_cidr`, Neutron 응답을 확인할 수 없으면 `502 subnet_update_outcome_unknown`이므로 다시 조회해 결과를 확인합니다.
 
 ### 서브넷 IP 사용량과 연결 대상
 

@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "Perkhidmatan IP terapung",
 	"subnetDetailPage.attachmentOther": "Peranti lain",
 	"subnetDetailPage.attachmentUnattached": "Tidak dilampirkan",
-	"networksPage.timeseriesWarning": "Sejarah rangkaian tidak tersedia"
+	"networksPage.timeseriesWarning": "Sejarah rangkaian tidak tersedia",
+	"subnetEdit.action": "Sunting",
+	"subnetEdit.title": "Sunting subnet",
+	"subnetEdit.cidrFixed": "CIDR tidak boleh diubah selepas dicipta.",
+	"subnetEdit.gatewayHelp": "Biarkan kosong untuk membuang get laluan.",
+	"subnetEdit.poolsHelp": "Julat IP untuk peruntukan automatik. Alamat yang telah diperuntukkan tidak berubah.",
+	"subnetEdit.addPool": "Tambah julat",
+	"subnetEdit.removePool": "Buang julat",
+	"subnetEdit.dns": "Pelayan DNS",
+	"subnetEdit.dnsHelp": "Masukkan satu alamat pada setiap baris.",
+	"subnetEdit.warning": "Mengubah get laluan atau DHCP boleh menjejaskan sambungan tika pada subnet ini.",
+	"subnetEdit.save": "Simpan",
+	"subnetEdit.conflict": "Subnet telah diubah di tempat lain semasa anda menyunting. Tutup, muat semula dan cuba lagi.",
+	"subnetEdit.reserved": "Get laluan berada dalam julat yang dikhaskan untuk VPN.",
+	"subnetEdit.invalid": "Semak alamat IP dan julat.",
+	"subnetEdit.unknown": "Hasil tidak dapat disahkan. Tutup dan muat semula untuk menyemak nilai semasa."
 }

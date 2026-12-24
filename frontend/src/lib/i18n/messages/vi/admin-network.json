@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "Dịch vụ IP nổi",
 	"subnetDetailPage.attachmentOther": "Thiết bị khác",
 	"subnetDetailPage.attachmentUnattached": "Chưa gắn",
-	"networksPage.timeseriesWarning": "Không thể truy xuất lịch sử mạng"
+	"networksPage.timeseriesWarning": "Không thể truy xuất lịch sử mạng",
+	"subnetEdit.action": "Chỉnh sửa",
+	"subnetEdit.title": "Chỉnh sửa mạng con",
+	"subnetEdit.cidrFixed": "Không thể thay đổi CIDR sau khi tạo.",
+	"subnetEdit.gatewayHelp": "Để trống để xóa cổng mạng.",
+	"subnetEdit.poolsHelp": "Dải IP dùng để cấp phát tự động. Địa chỉ đã cấp phát không thay đổi.",
+	"subnetEdit.addPool": "Thêm dải",
+	"subnetEdit.removePool": "Xóa dải",
+	"subnetEdit.dns": "Máy chủ DNS",
+	"subnetEdit.dnsHelp": "Nhập mỗi địa chỉ trên một dòng.",
+	"subnetEdit.warning": "Thay đổi cổng mạng hoặc DHCP có thể ảnh hưởng đến kết nối của các máy ảo trong mạng con này.",
+	"subnetEdit.save": "Lưu",
+	"subnetEdit.conflict": "Mạng con đã bị thay đổi ở nơi khác khi bạn đang chỉnh sửa. Hãy đóng, làm mới và thử lại.",
+	"subnetEdit.reserved": "Cổng mạng nằm trong dải dành riêng cho VPN.",
+	"subnetEdit.invalid": "Hãy kiểm tra địa chỉ IP và các dải.",
+	"subnetEdit.unknown": "Không thể xác nhận kết quả. Hãy đóng và làm mới để kiểm tra giá trị hiện tại."
 }

@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "浮动 IP 服务",
 	"subnetDetailPage.attachmentOther": "其他设备",
 	"subnetDetailPage.attachmentUnattached": "未关联",
-	"networksPage.timeseriesWarning": "无法获取网络历史"
+	"networksPage.timeseriesWarning": "无法获取网络历史",
+	"subnetEdit.action": "编辑",
+	"subnetEdit.title": "编辑子网",
+	"subnetEdit.cidrFixed": "CIDR 创建后无法更改。",
+	"subnetEdit.gatewayHelp": "留空将移除网关。",
+	"subnetEdit.poolsHelp": "用于自动分配的 IP 范围。已分配的 IP 不会改变。",
+	"subnetEdit.addPool": "添加范围",
+	"subnetEdit.removePool": "删除范围",
+	"subnetEdit.dns": "DNS 服务器",
+	"subnetEdit.dnsHelp": "每行输入一个地址。",
+	"subnetEdit.warning": "更改网关或 DHCP 可能影响此子网中实例的通信。",
+	"subnetEdit.save": "保存",
+	"subnetEdit.conflict": "编辑期间子网已在别处更改。请关闭窗口并刷新后重试。",
+	"subnetEdit.reserved": "网关位于 VPN 保留范围内。",
+	"subnetEdit.invalid": "请检查 IP 地址和范围。",
+	"subnetEdit.unknown": "无法确认保存结果。请关闭窗口并刷新以查看当前值。"
 }

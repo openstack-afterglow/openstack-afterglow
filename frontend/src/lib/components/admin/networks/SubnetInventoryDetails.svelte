@@ -165,6 +165,10 @@
 						<dd class="text-ink-0 font-medium">IPv{subnet.ip_version}</dd>
 					</div>
 					<div>
+						<dt class="text-xs text-ink-2 mb-1">{t('subnetEdit.dns')}</dt>
+						<dd class="font-mono text-ink-0 break-all">{subnet.dns_nameservers.join(', ') || '-'}</dd>
+					</div>
+					<div>
 						<dt class="text-xs text-ink-2 mb-1">{t('subnetDetailPage.dhcpEnabled')}</dt>
 						<dd>
 							<Pill tone={subnet.dhcp_enabled ? 'success' : 'neutral'}>

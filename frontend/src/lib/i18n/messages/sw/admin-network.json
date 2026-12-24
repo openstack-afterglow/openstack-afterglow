@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "Huduma ya Floating IP",
 	"subnetDetailPage.attachmentOther": "Kifaa kingine",
 	"subnetDetailPage.attachmentUnattached": "Hakijaambatishwa",
-	"networksPage.timeseriesWarning": "Historia ya mitandao haipatikani"
+	"networksPage.timeseriesWarning": "Historia ya mitandao haipatikani",
+	"subnetEdit.action": "Hariri",
+	"subnetEdit.title": "Hariri subnet",
+	"subnetEdit.cidrFixed": "CIDR haiwezi kubadilishwa baada ya kuundwa.",
+	"subnetEdit.gatewayHelp": "Acha wazi ili kuondoa lango.",
+	"subnetEdit.poolsHelp": "Masafa ya IP ya ugawaji wa kiotomatiki. Anwani zilizokwisha gawiwa hazibadiliki.",
+	"subnetEdit.addPool": "Ongeza masafa",
+	"subnetEdit.removePool": "Ondoa masafa",
+	"subnetEdit.dns": "Seva za DNS",
+	"subnetEdit.dnsHelp": "Weka anwani moja kwa kila mstari.",
+	"subnetEdit.warning": "Kubadilisha lango au DHCP kunaweza kuathiri mawasiliano ya instansi kwenye subnet hii.",
+	"subnetEdit.save": "Hifadhi",
+	"subnetEdit.conflict": "Subnet ilibadilishwa mahali pengine ulipokuwa ukihariri. Funga, onyesha upya kisha ujaribu tena.",
+	"subnetEdit.reserved": "Lango liko ndani ya masafa yaliyotengwa kwa VPN.",
+	"subnetEdit.invalid": "Kagua anwani za IP na masafa.",
+	"subnetEdit.unknown": "Matokeo hayakuweza kuthibitishwa. Funga na uonyeshe upya ili kuona thamani za sasa."
 }
