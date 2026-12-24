@@ -2543,9 +2543,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "fbcf918bd54b2bbf23dd575b00310c7df0c18d8a109270994983ad0d23741da8",
-  "reviewed_at": "2026-12-24T11:32:15Z",
-  "summary": "Merge dev GPU test-clock fix alongside revisioned TOTP policy"
+  "source_sha256": "549d78ccbe51c6086468b2baf961faf23239d759defa0a3034203fb124aa0140",
+  "reviewed_at": "2026-12-24T12:06:21Z",
+  "summary": "Release 1.58.5"
 }
 ```
 <!-- architecture-review:end -->
