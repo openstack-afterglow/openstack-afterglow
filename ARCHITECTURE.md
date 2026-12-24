@@ -864,7 +864,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 `/api/v1/gpu-reservations`의 `settings`(GET: 도메인 구성원, PUT: 매니저)·`resident-instances`(POST/DELETE: 매니저)·`resident`(POST/PUT)·`resident-metrics`(GET)가 이를 노출한다. 예약 응답의 `access`(계정·floating IP·SSH 명령)는 요청자 본인에게만 나가며 다른 사용자·프로젝트에는 일정만 보인다. `resident-metrics`는 Prometheus의 DCGM·node_exporter 지표(GPU 사용률·VRAM·CPU·메모리)를 인스턴스별로 조회하고 미수집 값은 비워 둔다. 보존 기간은 Prometheus 설정을 따른다.
 
-**상주 데이터 볼륨.** SQL125 `gpu_resident_volumes`는 인스턴스·도메인·프로젝트·예약자 소유권, Cinder ID와 ext4 UUID, 의도·단계·revision을 저장한다. `gpu_resident_volumes` API는 본인의 활성 예약에서만 생성·확장을 접수하고, 삭제는 이름의 명시적 확인 후 소유자 또는 도메인 매니저가 접수할 수 있다. 기존 profile lock의 VM·프로젝트·사용자 키를 사용해 quota·총 GiB·개수 검증과 상태 저장을 직렬화한다. 볼륨 행이 하나라도 남으면 VM 제거는 `gpu_resident_has_volumes`로 거부된다.
+**상주 데이터 볼륨.** SQL126 `gpu_resident_volumes`는 인스턴스·도메인·프로젝트·예약자 소유권, Cinder ID와 ext4 UUID, 의도·단계·revision을 저장한다. `gpu_resident_volumes` API는 본인의 활성 예약에서만 생성·확장을 접수하고, 삭제는 이름의 명시적 확인 후 소유자 또는 도메인 매니저가 접수할 수 있다. 기존 profile lock의 VM·프로젝트·사용자 키를 사용해 quota·총 GiB·개수 검증과 상태 저장을 직렬화한다. 볼륨 행이 하나라도 남으면 VM 제거는 `gpu_resident_has_volumes`로 거부된다.
 
 `gpu_resident_volume_worker`는 상주 tick마다 한 단계씩 진행한다. Cinder/Nova 쓰기 전에 pending 상태를 커밋하고, 응답 유실 시 trust 프로젝트의 Cinder 이름·행 태그와 Nova attachment를 다시 확인한다. Cinder 생성 POST는 결과를 증명하지 못하면 재전송하지 않는다. 게스트 쓰기는 고정된 관리 호스트 키와 root 소유 systemd 작업을 통해 수행하고 SSH로는 종료 상태만 확인한다. 빈 디스크에만 ext4를 만들고 관리 계정 UID와 UUID를 검증한 뒤 `/mnt/afterglow/<user>/<name>`에 마운트한다. 일반 umount가 바쁘면 기존 마운트를 유지한다. Cinder 확장 실패 후 기존 크기의 볼륨이 attach 가능한 경우 이전 마운트를 복구한다. Cinder가 attach 불가능한 오류 상태를 유지하면 provider 상태를 강제로 고치지 않는다.
 
@@ -2545,9 +2545,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d15897988bf441c1505b3ec9062c7c7fd1524e034a692a4f9451634d1ade3e4b",
-  "reviewed_at": "2026-12-24T10:40:21Z",
-  "summary": "Verify resident volume state, SQL125, guest filesystem safety and localized detail UI"
+  "source_sha256": "f451ab98ba9ca876b98686a558491a9527cfd1f7bfd46478d670ef59ebc68b0d",
+  "reviewed_at": "2026-12-24T11:59:15Z",
+  "summary": "Resident volumes use SQL126 because SQL125 is the second-factor policy"
 }
 ```
 <!-- architecture-review:end -->

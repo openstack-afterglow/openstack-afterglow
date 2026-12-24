@@ -5,7 +5,7 @@ Resident GPU bookings need private project-backed data storage that survives the
 ## What changes
 
 - Authorize and record add, extend and confirmed removal under the reservation profile lock.
-- Reconcile Cinder, Nova and pinned management SSH through SQL125 checkpoints. Refuse to remove residents holding volume rows.
+- Reconcile Cinder, Nova and pinned management SSH through SQL126 checkpoints. Refuse to remove residents holding volume rows.
 - Surface progress, recoverable errors and mount paths from the resident detail page.
 
 ## Limits
