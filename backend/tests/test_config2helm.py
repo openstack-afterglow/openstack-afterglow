@@ -154,6 +154,12 @@ def test_renderer_is_pure_and_does_not_read_configuration(cfg, monkeypatch):
     assert config2helm.load_config is generation_config.load_config
 
 
+def test_totp_switch_reaches_the_chart_and_defaults_to_off(cfg):
+    assert yaml.safe_load((ROOT / "helm/afterglow/values.yaml").read_text())["security"]["totpEnabled"] is False
+    cfg["security"] = {"totp_enabled": True}
+    assert yaml.safe_load(config2helm.render_values(cfg, False))["security"]["totpEnabled"] is True
+
+
 @pytest.mark.parametrize("cfg", [{}, {"gpu": {"devices": []}}])
 def test_empty_gpu_map_explicitly_overrides_bundled_defaults(cfg):
     assert yaml.safe_load(config2helm.render_values(cfg, False))["gpu"]["configToml"] == ""

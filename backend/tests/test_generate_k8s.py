@@ -56,6 +56,11 @@ def test_rendered_analytics_config_loads_with_current_backend_schema(enabled):
     assert settings.site_country == "KR"
 
 
+@pytest.mark.parametrize(("cfg", "expected"), [({}, False), ({"security": {"totp_enabled": True}}, True)])
+def test_render_toml_keeps_totp_off_unless_configured(cfg, expected):
+    assert tomllib.loads(_render_toml_for_k8s(cfg))["security"]["totp_enabled"] is expected
+
+
 def test_render_toml_excludes_removed_nova_image_selector():
     result = _render_toml_for_k8s({"nova": {"server_image_id": "legacy-server-image"}})
 

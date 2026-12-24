@@ -29,6 +29,7 @@ from app.services import (
     keystone,
     mail_settings,
     project_service,
+    second_factor_login,
     session_store,
 )
 from app.services.project_service import _provider_call
@@ -301,7 +302,7 @@ async def inspect(token, session):
 
 
 @identity_roles._complete_mutation
-async def request_email_change(email, current_password, token_info, session):
+async def request_email_change(email, current_password, token_info, session, *, code: str | None = None):
     from app.services import backup_system_account
 
     email = _email(email)
@@ -321,14 +322,14 @@ async def request_email_change(email, current_password, token_info, session):
         # Reauthenticate the native exact home user, never a working-domain alias.
         proof = None
         try:
-            proof = await asyncio.to_thread(
-                keystone.authenticate, _field(user, "name"), current_password, "", home, unscoped_only=True
+            proof = await second_factor_login.reauthenticate(
+                {"id": uid, "name": _field(user, "name"), "domain_id": home}, current_password, code
             )
             if proof.get("user_id") != uid or proof.get("identity_domain_id") != home:
                 raise _error(403, "recovery_ineligible")
         except Unauthorized:
             raise _error(401, "password_rejected") from None
-        except HTTPException:
+        except (HTTPException, domain_auth.DomainAuthError):
             raise
         except Exception:
             raise _error(503, "recovery_unavailable") from None

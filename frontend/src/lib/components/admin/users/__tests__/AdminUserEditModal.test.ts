@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 import { ApiError } from '$lib/api/errors';
+import { dialogState } from '$lib/stores/confirm.svelte';
 import { initLocale } from '$lib/i18n/runtime.svelte';
 import type { User } from '$lib/types/common';
 import ko from '$lib/i18n/messages/ko/admin-identity.json';
@@ -74,6 +75,7 @@ beforeEach(() => {
 	});
 	authReady.set(true); logoutInProgress.set(false); projectSwitching.set(false);
 	mocks.get.mockImplementation((path: string) => {
+		if (path.endsWith('/second-factor')) return Promise.reject(new ApiError(403, '', 'second_factor_disabled'));
 		if (path.includes('/permissions?domain_id=default')) return Promise.resolve(permissions);
 		if (path.includes('/sessions?domain_id=default')) return Promise.resolve(sessionResponse);
 		throw new Error(`Unexpected GET ${path}`);
@@ -105,7 +107,7 @@ describe('AdminUserEditModal permissions and sessions', () => {
 		expect(within(sessionSection()).getByText('차단')).toBeTruthy();
 		expect(mocks.get).toHaveBeenCalledWith(`/api/v1/admin/users/${alice.id}/permissions?domain_id=default`, 'admin-token', 'admin-project');
 		expect(mocks.get).toHaveBeenCalledWith(`/api/v1/admin/users/${alice.id}/sessions?domain_id=default`, 'admin-token', 'admin-project');
-		expect(mocks.get).toHaveBeenCalledTimes(2);
+		expect(mocks.get.mock.calls.filter(([path]) => !path.endsWith('/second-factor'))).toHaveLength(2);
 	});
 
 	it('drops pending foreign-domain sessions and roles when the selected domain changes', async () => {
@@ -121,13 +123,13 @@ describe('AdminUserEditModal permissions and sessions', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(screen.queryByText(longRole)).toBeNull();
 		expect(screen.queryByText('192.0.2.20')).toBeNull();
-		expect(mocks.get).toHaveBeenCalledTimes(2);
+		expect(mocks.get.mock.calls.filter(([path]) => !path.endsWith('/second-factor'))).toHaveLength(2);
 	});
 
 	it('keeps each lookup loading independently without showing an empty or zero-grant result', async () => {
 		const grants = deferred<typeof permissions>();
 		const sessions = deferred<typeof sessionResponse>();
-		mocks.get.mockImplementation((path: string) => path.includes('/permissions?domain_id=default') ? grants.promise : sessions.promise);
+		mocks.get.mockImplementation((path: string) => path.endsWith('/second-factor') ? Promise.reject(new ApiError(403, '', 'second_factor_disabled')) : path.includes('/permissions?domain_id=default') ? grants.promise : sessions.promise);
 		renderModal();
 		expect(permissionSection().getAttribute('aria-busy')).toBe('true');
 		expect(within(permissionSection()).getByRole('status').textContent).toContain('사용자 역할을 불러오는 중...');
@@ -207,7 +209,7 @@ describe('AdminUserEditModal permissions and sessions', () => {
 		await screen.findByText(longRole);
 		const grants = deferred<typeof emptyPermissions>();
 		const sessions = deferred<typeof emptySessions>();
-		mocks.get.mockImplementation((path: string) => path.includes('/permissions?domain_id=default') ? grants.promise : sessions.promise);
+		mocks.get.mockImplementation((path: string) => path.endsWith('/second-factor') ? Promise.reject(new ApiError(403, '', 'second_factor_disabled')) : path.includes('/permissions?domain_id=default') ? grants.promise : sessions.promise);
 		await view.rerender({ user: bob, domainId: 'default', onUpdate: view.onUpdate });
 		expect(screen.queryByText(longRole)).toBeNull();
 		expect(screen.queryByText(`ID: ${projectId}`)).toBeNull();
@@ -335,7 +337,7 @@ describe('AdminUserEditModal permissions and sessions', () => {
 			initLocale(locale);
 			const grants = deferred<typeof emptyPermissions>();
 			const sessions = deferred<typeof emptySessions>();
-			mocks.get.mockImplementation((path: string) => path.includes('/permissions?domain_id=default') ? grants.promise : sessions.promise);
+			mocks.get.mockImplementation((path: string) => path.endsWith('/second-factor') ? Promise.reject(new ApiError(403, '', 'second_factor_disabled')) : path.includes('/permissions?domain_id=default') ? grants.promise : sessions.promise);
 			renderModal();
 			expect(screen.getByText(messages['userEdit.permissionsLoading'])).toBeTruthy();
 			expect(screen.getByText(messages['userEdit.loading'])).toBeTruthy();
@@ -468,4 +470,35 @@ it('disables identity, enabled, password, session and domain-role mutations for 
 	await fireEvent.click(screen.getByRole('button', { name: '수정' }));
 	expect(onUpdate).not.toHaveBeenCalled();
 	expect(mocks.post).not.toHaveBeenCalled();
+});
+
+describe('administrator second-factor controls', () => {
+	const path = `/api/v1/admin/users/${alice.id}/second-factor`;
+	const status = { state: 'active', required: false, ready: true, enforced: true, operator_rules: false, stray_credentials: 0, recovery_codes_remaining: 3 };
+	it('confirms before resetting only the displayed user, then shows the new status', async () => {
+		initLocale('en');
+		const original = mocks.get.getMockImplementation()!;
+		let state = status;
+		mocks.get.mockImplementation((url: string) => url === path ? Promise.resolve(state) : original(url));
+		mocks.post.mockImplementation(() => { state = { ...status, state: 'none', enforced: false, recovery_codes_remaining: 0 }; return Promise.resolve({ state: 'none' }); });
+		renderModal();
+		const trigger = await screen.findByRole('button', { name: 'Reset two-factor authentication' });
+		expect(screen.getByText('Recovery codes left: 3')).toBeTruthy();
+		await fireEvent.click(trigger);
+		expect(dialogState.message).toMatch(/end all their sessions/);
+		dialogState.reject(); await tick();
+		expect(mocks.post).not.toHaveBeenCalled();
+		await fireEvent.click(trigger);
+		dialogState.accept();
+		expect(await screen.findByText('Not enrolled')).toBeTruthy();
+		expect(mocks.post).toHaveBeenCalledWith(`${path}/reset`, {}, 'admin-token', undefined, expect.objectContaining({ replayOnUnauthorized: false }));
+		expect(screen.queryByRole('button', { name: 'Reset two-factor authentication' })).toBeNull();
+	});
+	it('omits status and reset when the API disables the feature', async () => {
+		initLocale('en');
+		renderModal();
+		await waitFor(() => expect(mocks.get.mock.calls.some(([url]) => url === path)).toBe(true));
+		expect(screen.queryByRole('region', { name: 'Two-factor authentication' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Reset two-factor authentication' })).toBeNull();
+	});
 });

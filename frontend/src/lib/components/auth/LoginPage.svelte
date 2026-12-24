@@ -3,7 +3,7 @@
 	import { derived, get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
-	import { auth, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
+	import { auth, clearAuth, getRejectedSessionCount, logoutInProgress, projectSwitching, setLoginAuth } from '$lib/stores/auth';
 	import { api, ApiError } from '$lib/api/client';
 	import AuthStudioShell from '$lib/components/auth/AuthStudioShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -21,6 +21,9 @@
 	import { t } from '$lib/i18n/ns/public-entry';
 	import { t as translateDomain } from '$lib/i18n/ns/domain-auth';
 	import { beginAuthExperience, observedAuthText, createAuthNoticePresenter, type AuthExperience } from './authExperience';
+	import SecondFactorCode from './SecondFactorCode.svelte';
+	import SecondFactorSetup from './SecondFactorSetup.svelte';
+	import { providerSecondFactor, secondFactorRequest, secondFactorMessage, type SecondFactorSetup as Setup, type SecondFactorRecovery } from '$lib/api/secondFactor';
 	import { enterConsole } from '$lib/stores/consoleEntry';
 	const td = translateDomain;
 
@@ -31,6 +34,9 @@
 	let usernameInput = $state<HTMLInputElement | null>(null);
 	let passwordInput = $state<HTMLInputElement | null>(null);
 	let error = $state('');
+	let factorRequired = $state(false);
+	let enrolmentTicket = $state<string>();
+	let enrolmentComplete = $state(false);
 	let personalRecovery = $state(false);
 	let loading = $state(false);
 	let sso = $state(false);
@@ -61,7 +67,7 @@
 		generation++;
 		username = ''; password = ''; error = '';
 		passwordVisible = false;
-		personalRecovery = false;
+		personalRecovery = false; factorRequired = false; enrolmentTicket = undefined; enrolmentComplete = false;
 		loading = false; providerLoading = null;
 	}
 
@@ -70,11 +76,15 @@
 		storeLumenSourceContinuation($page.url.searchParams.get(LUMEN_SOURCE_QUERY));
 		// Subscribe synchronously so A -> B -> A identity/reauth changes cannot revive a response.
 		let owner = '';
+		let rejections = getRejectedSessionCount();
+		let context = '';
 		const unsubscribe = derived([auth, logoutInProgress, projectSwitching, page], ([state, loggingOut, switching, entry]) =>
 			JSON.stringify([sessionScopeKey(state), state.token, loggingOut, switching, entry.url.searchParams.get('reauthenticate') === '1'])
 		).subscribe(key => {
-			if (owner && key !== owner && !publishing) invalidate();
-			owner = key;
+			const nextContext = JSON.stringify([get(logoutInProgress), get(projectSwitching), get(page).url.searchParams.get('reauthenticate') === '1']);
+			const rejected = !get(auth).token && getRejectedSessionCount() !== rejections;
+			if (owner && key !== owner && !publishing && !(rejected && context === nextContext)) invalidate();
+			rejections = getRejectedSessionCount(); context = nextContext; owner = key;
 		});
 		if (initialAuth.token && $page.url.searchParams.get('reauthenticate') !== '1') {
 			const fallback = $page.data.mockup?.active ? $page.data.mockup.homePath : loginDestination(initialAuth);
@@ -141,6 +151,7 @@
 	function passwordErrorMessage(e: unknown, observation: AuthExperience): string {
 		const td = observedAuthText(observation, 'domain-auth', translateDomain);
 		if (!(e instanceof ApiError)) return td('login.password.unavailable');
+		if (e.code?.startsWith('second_factor_')) return secondFactorMessage(e);
 		if (e.code === 'personal_project_retry_available') return td('login.personalRecovery.retryHelp');
 		if (e.code === 'personal_project_recovery_required') return td('login.personalRecovery.operatorHelp');
 		if (e.status === 401) return td('login.password.invalid');
@@ -149,7 +160,7 @@
 		if (e.status === 503 || e.status === 0) return td('login.password.unavailable');
 		return td('login.password.failed', { status: e.status });
 	}
-	async function login() {
+	async function login(code?: string) {
 		if (!active || busy || sso) return;
 		const current = generation;
 		const owns = () => active && current === generation;
@@ -163,7 +174,7 @@
 		try {
 			data = await api.post<LoginResponse>(
 				personalRecovery ? '/api/v1/auth/personal-project/recovery' : '/api/v1/auth/login',
-				{ username, password },
+				{ username, password, ...(code ? { code } : {}) },
 				undefined,
 				undefined,
 				{ suppressAuthRedirect: true, cache: 'no-store', replayOnUnauthorized: false, ...observation.options },
@@ -171,6 +182,16 @@
 		} catch (e) {
 			if (!owns()) { observation.discard(active ? 'stale' : 'unmounted'); return; }
 			loading = false;
+			if (e instanceof ApiError && e.status === 401 && e.code === 'second_factor_required' && !code) {
+				factorRequired = true; observation.state('ready'); void observation.applied(); return;
+			}
+			if (e instanceof ApiError && e.status === 403 && e.code === 'second_factor_enrolment_required' && e.enrolmentTicket) {
+				factorRequired = false; enrolmentTicket = e.enrolmentTicket; password = ''; passwordVisible = false;
+				observation.state('ready'); void observation.applied(); return;
+			}
+			if (code && e instanceof ApiError && (e.status === 401 || e.code?.startsWith('personal_project_'))) {
+				factorRequired = false; password = ''; passwordVisible = false;
+			}
 			if (e instanceof ApiError && (e.code === 'personal_project_retry_available' || e.code === 'personal_project_recovery_required')) {
 				personalRecovery = true;
 				password = '';
@@ -184,6 +205,7 @@
 			discardIssuedSession(data.token);
 			return;
 		}
+		password = ''; factorRequired = false;
 		let mapped: LoginAuthMapping;
 		try {
 			mapped = loginAuthState(data, { federated: false });
@@ -194,13 +216,23 @@
 			observation.validation('authority'); observation.state('error'); void observation.applied();
 			return;
 		}
-		password = '';
 		// Only the still-anonymous draft clearing is applied here; publication changes owner.
 		void observation.applied();
 		publishing = true;
 		try { setLoginAuth(mapped.state); } finally { publishing = false; }
 		beginAuthExperience('auth.login', 'load', () => active).state('loading');
 		await enterConsole(() => goto(freshLoginDestination(mapped.target)), 'password');
+	}
+
+	async function cancelFactor() {
+		invalidate();
+		await tick(); usernameInput?.focus();
+	}
+	async function finishEnrolment() {
+		invalidate();
+		clearAuth({ broadcast: false });
+		await goto('/login?reauthenticate=1', { replaceState: true });
+		await tick(); usernameInput?.focus();
 	}
 
 	async function startProvider(provider: LoginProviderOption) {
@@ -257,7 +289,21 @@
 
 <AuthStudioShell variant="login" localeId="login-locale" themeId="login-theme" footerNote={t('authStudio.login.footerNote')}>
 	<div class="login-form-root motion-stagger">
-		{#if sso}
+		{#if enrolmentTicket || enrolmentComplete}
+			<div class="auth-flow">
+				<h1>{td('secondFactor.title')}</h1>
+				<SecondFactorSetup forced
+					begin={() => api.post<Setup>(`${providerSecondFactor}/enrolment`, { ticket: enrolmentTicket }, undefined, undefined, secondFactorRequest)}
+					confirm={(code) => api.post<SecondFactorRecovery>(`${providerSecondFactor}/enrolment/confirm`, { ticket: enrolmentTicket, code }, undefined, undefined, secondFactorRequest)}
+					onconfirmed={() => { enrolmentComplete = true; enrolmentTicket = undefined; }}
+					oncancel={cancelFactor} onsaved={finishEnrolment} />
+			</div>
+		{:else if factorRequired}
+			<div class="auth-flow">
+				<h1>{td('secondFactor.title')}</h1>
+				<SecondFactorCode onverify={login} oncancel={cancelFactor} {busy} {error} />
+			</div>
+		{:else if sso}
 			<section class="login-form" aria-labelledby="login-sso-title">
 				<div class="login-heading">
 					<h1 id="login-sso-title" tabindex="-1">{td('login.sso.title')}</h1>

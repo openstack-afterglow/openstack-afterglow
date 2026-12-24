@@ -21,6 +21,7 @@
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import RichText from '$lib/i18n/RichText.svelte';
   import { domainPath } from '$lib/api/domains';
+  import AdminUserSecondFactor from './AdminUserSecondFactor.svelte';
   import UserDomainManagers from './UserDomainManagers.svelte';
   import AdminUserEmailComposer from './AdminUserEmailComposer.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -357,6 +358,10 @@
         {/if}
         {#if resettingPassword}<LoadingState variant="inline" label={t('userEdit.resetEmailSending')} />{/if}
       </section>
+
+      {#each scope && $auth.isSystemAdmin ? [scope] : [] as factorScope (factorScope)}
+        <AdminUserSecondFactor userId={factorScope.userId} owns={() => current(factorScope)} disabled={writeBusy} />
+      {/each}
 
       <div data-testid="admin-user-access-grid" class="mt-5 pt-4 border-t border-line grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section aria-labelledby="admin-user-permissions-title" aria-busy={permissionsStatus === 'loading'} class="min-w-0">

@@ -8,6 +8,8 @@ class LoginRequest(BaseModel):
 
     username: str = Field(..., min_length=1, max_length=255)
     password: str = Field(..., min_length=1, max_length=1024)
+    # TOTP or recovery code; read only when the account has a second factor.
+    code: str | None = Field(None, min_length=6, max_length=64, repr=False)
 
 
 class LoginProviderOption(BaseModel):

@@ -1209,6 +1209,7 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
         f"login_lockout_seconds = {security.get('login_lockout_seconds', 300)}"
     )
     lines.append(f"login_backoff_base = {security.get('login_backoff_base', 2)}")
+    lines.append(f"totp_enabled = {_toml_bool(security.get('totp_enabled', False))}")
     lines.append("")
     lines.append(render_auth_toml(cfg))
 
