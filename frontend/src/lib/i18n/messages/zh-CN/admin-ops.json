@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "等待或错误状态集群：{count}",
 	"overview.notices.clustersUnavailable": "无法加载集群状态。",
 	"overview.notices.network": "浮动IP分配达到90%的池：{count}",
+	"overview.notices.volumeLoans": "常驻实例借用的 {count} 个卷延迟归还。",
 	"overview.availability.disabled": "已禁用",
 	"overview.availability.unknown": "不可用",
 	"overview.availability.partial": "部分资源清单来源读取失败：",

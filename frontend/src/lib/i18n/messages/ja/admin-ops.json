@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "待機中またはエラーのクラスター: {count}",
 	"overview.notices.clustersUnavailable": "クラスター状態を読み込めませんでした。",
 	"overview.notices.network": "Floating IP割当90%以上のプール: {count}",
+	"overview.notices.volumeLoans": "常駐インスタンスが借りたボリューム {count} 件の返却が遅れています。",
 	"overview.availability.disabled": "無効",
 	"overview.availability.unknown": "取得不可",
 	"overview.availability.partial": "一部のインベントリーソースを取得できませんでした:",

@@ -4,6 +4,7 @@
 	import { page } from '$app/stores';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import ResidentVolumeLoans from '$lib/components/gpu-reservation/ResidentVolumeLoans.svelte';
 	import ResidentVolumes from '$lib/components/gpu-reservation/ResidentVolumes.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -168,6 +169,8 @@
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
 				<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+				<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
+					instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
 			{/key}
 		{/if}
 		<section aria-labelledby="resident-bookings-title">

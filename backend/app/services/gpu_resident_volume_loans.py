@@ -128,6 +128,8 @@ async def list_loans(principal, resident_id):
                 for row in active + [row for row in rows if not row.active_volume_id][:5]
             ],
             "can_borrow": can_borrow,
+            # Lets the page explain why; the project itself is named to managers only.
+            "same_project": source == resident.project_id,
         }
 
 

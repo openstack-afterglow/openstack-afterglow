@@ -557,11 +557,16 @@ async def test_isolation_limits_and_http_contract(env):
         assert (await client.post(url, json=body)).json()["detail"] == "gpu_volume_loan_already_borrowed"
         listing = await client.get(url)
         assert listing.headers["cache-control"] == "no-store" and listing.json()["can_borrow"]
+        assert listing.json()["same_project"] is False
         # Still visible after switching projects: the volume left its own list.
         principal = dict(OWNER, project_id="elsewhere")
         assert [row["id"] for row in (await client.get(url)).json()["loans"]] == [ident]
         principal = OTHER
-        assert (await client.get(url)).json() == {"loans": [], "can_borrow": False}
+        assert (await client.get(url)).json() == {"loans": [], "can_borrow": False, "same_project": False}
+        principal = dict(OWNER, project_id=VM)
+        listing = (await client.get(url)).json()
+        assert listing["same_project"] and not listing["can_borrow"]
+        principal = OTHER
         assert (await client.post(f"{url}/{ident}/release")).status_code == 404
         foreign = await client.post(url, json=body)
         assert foreign.json()["detail"] == "gpu_resident_volume_active_booking_required"
