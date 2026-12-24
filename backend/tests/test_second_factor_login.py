@@ -11,16 +11,28 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import requests
 from keystoneauth1.exceptions import MissingAuthMethods
 from keystoneauth1.exceptions.http import Unauthorized
 
+from app.api.deps import get_token_info
+from app.database import get_session
+from app.main import app
 from app.models.totp import UserTotpFactor
-from app.services import backup_system_account, keystone, second_factor, session_store, totp
+from app.services import (
+    account_recovery,
+    backup_system_account,
+    domain_iam,
+    keystone,
+    second_factor,
+    session_store,
+    totp,
+)
 from app.services import domain_auth as svc
 from app.services import second_factor_enrolment as enrolment
 from app.services import second_factor_login as login_step
@@ -725,3 +737,175 @@ async def test_host_recovery_script_removes_one_factor(sf, monkeypatch, capsys):
     monkeypatch.setattr(script.sys, "argv", ["reset_second_factor.py", "--user-id", USER])
     assert script.main() == 1
     assert secret not in capsys.readouterr().out
+
+
+# ── authenticated account changes ──────────────────────────────────────────
+
+
+@pytest.fixture(params=["password", "email"])
+def change(sf, monkeypatch, request):
+    method = request.param
+    is_password = method == "password"
+    path = "/api/v1/profile/password" if is_password else "/api/v1/auth/email/changes"
+    body = {"current_password": PASSWORD} | (
+        {"new_password": "replacement-123"} if is_password else {"email": "new@example.test"}
+    )
+    user = sf.native.user_rows[USER]
+    actor = {"user_id": USER, "username": USER, "identity_domain_id": user.domain_id}
+    post = Mock(return_value=SimpleNamespace(status_code=204))
+    issue = AsyncMock()
+    factory = keystone.native_transport.create_session
+
+    def session(**kwargs):
+        result = factory(**kwargs)
+        result.post = post
+        return result
+
+    @asynccontextmanager
+    async def iam_write():
+        yield SimpleNamespace(assert_owned=AsyncMock()), row(users=row(get=lambda uid: sf.native.user_rows[uid])), None
+
+    async def send(**fields):
+        return await sf.client.post(path, json=body | fields)
+
+    monkeypatch.setitem(app.dependency_overrides, get_token_info, lambda: actor)
+    monkeypatch.setitem(app.dependency_overrides, get_session, lambda: SimpleNamespace(rollback=AsyncMock()))
+    monkeypatch.setattr(keystone.native_transport, "create_session", session)
+    monkeypatch.setattr(keystone, "revoke_token", Mock())
+    monkeypatch.setattr(domain_iam, "_iam_write", iam_write)
+    monkeypatch.setattr(domain_iam, "password_policy", AsyncMock(side_effect=lambda home, email, **kwargs: email))
+    for name in ("recovery_enabled", "_eligible", "_address_allowed"):
+        monkeypatch.setattr(account_recovery, name, AsyncMock(return_value=True))
+    monkeypatch.setattr(account_recovery, "_unique", AsyncMock())
+    monkeypatch.setattr(account_recovery, "_issue", issue)
+    return SimpleNamespace(
+        send=send,
+        success=200 if is_password else 202,
+        rejected={"detail": "password_current_invalid"} if is_password else {"detail": {"code": "password_rejected"}},
+        write=post if is_password else issue,
+        revoked=lambda: _revoked(sf) + [call.args[0] for call in keystone.revoke_token.call_args_list],
+    )
+
+
+async def test_change_challenge_wrong_valid_and_replayed_code(sf, change):
+    secret, _ = await _enrol(sf)
+    code = _code(sf, secret)
+    response = await change.send()
+    assert (response.status_code, response.json()["code"]) == (401, "second_factor_required")
+    assert set(response.json()) == {"detail", "code"}
+    response = await change.send(code="xxxxxx")
+    assert (response.status_code, response.json()["code"]) == (403, "second_factor_invalid")
+    change.write.assert_not_called()
+    assert sf.passcodes == [] and change.revoked() == []
+    assert (await change.send(code=code)).status_code == change.success
+    assert sf.passcodes == [code] and change.revoked() == [f"native:{USER}:"]
+    response = await change.send(code=code)
+    assert (response.status_code, response.json()["code"]) == (403, "second_factor_invalid")
+    change.write.assert_called_once()
+    assert sf.passcodes == [code]
+
+
+async def test_change_recovery_code_is_single_use(sf, change):
+    secret, codes = await _enrol(sf)
+    assert (await change.send(code=codes[0])).status_code == change.success
+    assert sf.passcodes == [_code(sf, secret)]
+    assert change.revoked() == [f"native:{USER}:"]
+    response = await change.send(code=codes[0])
+    assert (response.status_code, response.json()["code"]) == (403, "second_factor_invalid")
+    change.write.assert_called_once()
+
+
+async def test_change_wrong_password_does_not_consult_second_factor(sf, change, monkeypatch):
+    await _enrol(sf)
+    requirement = AsyncMock(side_effect=AssertionError("first factor was not proven"))
+    spend = AsyncMock(side_effect=AssertionError("must not spend a code"))
+    monkeypatch.setattr(second_factor, "requirement", requirement)
+    monkeypatch.setattr(second_factor, "spend_attempt", spend)
+    response = await change.send(current_password="wrong", code="123456")
+    assert (response.status_code, response.json()) == (401, change.rejected)
+    requirement.assert_not_awaited()
+    spend.assert_not_awaited()
+    change.write.assert_not_called()
+
+
+async def test_change_attempt_budget(sf, change):
+    secret, _ = await _enrol(sf)
+    await _exhaust_budget()
+    response = await change.send(code=_code(sf, secret))
+    assert (response.status_code, response.json()["code"]) == (429, "second_factor_limited")
+    assert sf.passcodes == []
+    change.write.assert_not_called()
+
+
+@pytest.mark.parametrize("outage", ["redis", "native", "policy", "implicit_first_factor"])
+async def test_change_outages_fail_closed(sf, change, monkeypatch, outage):
+    secret, _ = await _enrol(sf)
+    code = _code(sf, secret)
+    if outage == "redis":
+        sf.redis_down = True
+    elif outage == "native":
+        # The native provider rejects both steps after the locally valid code.
+        sf.keystone_behind = 8
+    elif outage == "policy":
+        sf.totp_loaded = False  # Keystone issued a first-factor-only proof.
+        monkeypatch.setattr(second_factor, "requirement", AsyncMock(side_effect=ConnectionError("policy unavailable")))
+    else:
+        sf.totp_loaded = False
+    response = await change.send(code=code)
+    expected = "second_factor_not_ready" if outage == "implicit_first_factor" else "second_factor_unavailable"
+    assert (response.status_code, response.json()["code"]) == (503, expected)
+    assert change.revoked() == ([f"native:{USER}:"] if outage in {"policy", "implicit_first_factor"} else [])
+    change.write.assert_not_called()
+
+
+async def test_change_admin_must_enrol_without_issuing_a_ticket(sf, change):
+    sf.admins.add(USER)
+    response = await change.send()
+    assert (response.status_code, response.json()["code"]) == (403, "second_factor_enrolment_required")
+    assert set(response.json()) == {"detail", "code"}
+    assert change.revoked() == [f"native:{USER}:"]
+    change.write.assert_not_called()
+
+
+async def test_change_unexpected_first_factor_proof_is_revoked_before_challenge(sf, change, monkeypatch):
+    await _enrol(sf)
+    # The method is loaded, but Keystone fails to enforce the user's rule for this exchange.
+    wrong_proof = keystone.v3.Password.__bases__[0]
+    monkeypatch.setattr(keystone.v3, "Password", wrong_proof)
+    response = await change.send()
+    assert (response.status_code, response.json()["code"]) == (401, "second_factor_required")
+    assert change.revoked() == [f"native:{USER}:"]
+    change.write.assert_not_called()
+
+
+async def test_change_feature_off_retains_native_behavior(sf, change, monkeypatch):
+    await _enrol_while_on(sf)
+    requirement = AsyncMock(side_effect=AssertionError("feature is disabled"))
+    monkeypatch.setattr(second_factor, "requirement", requirement)
+    response = await change.send(code="123456")
+    assert response.status_code == 503  # Native receipt is not a browser challenge when disabled.
+    assert "second_factor" not in response.text
+    change.write.assert_not_called()
+    sf.totp_loaded = False
+    assert (await change.send(code="123456")).status_code == change.success
+    assert sf.passcodes == []
+    requirement.assert_not_awaited()
+    change.write.assert_called_once()
+    assert change.revoked() == ([] if change.success == 200 else [f"native:{USER}:"])
+
+
+@pytest.mark.parametrize("code", ["zxqv", "x" * 65])
+async def test_change_code_length_does_not_echo_input(change, code):
+    current = "sensitive-input-test-value"
+    response = await change.send(current_password=current, code=code)
+    assert response.status_code == 422
+    assert code not in response.text and current not in response.text
+    change.write.assert_not_called()
+
+
+async def test_provider_second_factor_disabled_precedes_ticket_validation(sf):
+    sf.settings.totp_enabled = False
+    sf.redis_down = True
+    response = await sf.client.post(STEP, json={"ticket": "expired-ticket-" * 2, "code": "123456"})
+    assert (response.status_code, response.json()["code"]) == (403, "second_factor_disabled")
+    _no_session(response)

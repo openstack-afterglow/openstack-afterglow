@@ -23,6 +23,7 @@ enter a log line, an exception text or an activity record.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hmac
@@ -39,6 +40,7 @@ from keystoneauth1.exceptions import MissingAuthMethods
 from app.services import domain_auth as svc
 from app.services import second_factor, totp
 from app.services import second_factor_enrolment as enrolment
+from app.services.native_operation import NativeOperation
 
 LOGIN_TICKET_TTL_SECONDS = 300
 ENROLMENT_TICKET_TTL_SECONDS = svc.STATE_TTL_SECONDS
@@ -156,7 +158,50 @@ def password_accepted(exc: BaseException) -> bool:
     return isinstance(exc, MissingAuthMethods) and enabled()
 
 
-async def password_login(account: dict, password: str, code: str | None, data: dict | None, *, operation) -> dict:
+async def reauthenticate(
+    account: dict, password: str, code: str | None, *, operation: NativeOperation | None = None
+) -> dict:
+    """Get an unscoped proof for a sensitive change, not a new browser session."""
+    from app.services import keystone
+
+    run = operation.run if operation is not None else asyncio.to_thread
+    kwargs = {"operation": operation} if operation is not None else {}
+    try:
+        data = await run(
+            keystone.authenticate, account["name"], password, "", account["domain_id"], unscoped_only=True, **kwargs
+        )
+    except MissingAuthMethods as exc:
+        if not password_accepted(exc):
+            raise
+        data = None
+    else:
+        if not enabled() or (data.get("user_id"), data.get("identity_domain_id")) != (
+            account["id"],
+            account["domain_id"],
+        ):
+            # Let the caller reject an unusable proof with its existing response and cleanup.
+            return data
+        if not isinstance(data.get("token"), str) or not data["token"]:
+            raise _unavailable()
+
+    async def finish(op):
+        return await password_login(account, password, code, data, operation=op, allow_enrolment=False)
+
+    try:
+        if operation is not None:
+            return await finish(operation)
+        async with NativeOperation() as proof_operation:
+            return await finish(proof_operation)
+    except svc.DomainAuthError:
+        raise
+    except Exception:
+        # After the first factor was accepted, a native failure is not a bad password.
+        raise _unavailable() from None
+
+
+async def password_login(
+    account: dict, password: str, code: str | None, data: dict | None, *, operation, allow_enrolment: bool = True
+) -> dict:
     """Finish a password login whose password Keystone accepted; returns the token data.
 
     ``data`` is what the password alone obtained, or None when Keystone asked for
@@ -164,12 +209,19 @@ async def password_login(account: dict, password: str, code: str | None, data: d
     revoked and never returned.
     """
     user_id = account["id"]
-    need = await second_factor.requirement(user_id, "password")
+    try:
+        need = await second_factor.requirement(user_id, "password")
+    except BaseException:
+        if data is not None:
+            await svc._revoke_quietly(data["token"])
+        raise
     if need == "not_required" and data is not None:
         return data
     if data is not None:
         await svc._revoke_quietly(data["token"])
     if need == "must_enrol" and data is not None:
+        if not allow_enrolment:
+            raise svc.DomainAuthDenied("Set up a second factor to continue", code=EnrolmentRequired.code)
         binding = secrets.token_urlsafe(32)
         raise EnrolmentRequired(await _enrolment_ticket(user_id, account["name"], binding), binding)
     if need != "required":
@@ -239,6 +291,7 @@ async def federated_gate(login: svc.FederatedLogin, browser_binding: str) -> Non
 
 async def redeem_federated(ticket: object, browser_binding: object, code: object) -> svc.FederatedLogin:
     """Spend the ticket and the code; returns the login that may now get a session."""
+    enrolment.require_enabled()
     record = await _open("login", ticket, browser_binding, consume=True)
     login = svc.FederatedLogin(**record["login"])
     try:

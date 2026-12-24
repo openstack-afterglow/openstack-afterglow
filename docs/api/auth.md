@@ -1238,6 +1238,18 @@ mapping은 `projects` 절로 정의한 Personal 템플릿을 반드시 가져야
 | Redis·SQL·Keystone 장애, Keystone이 요소를 거부 | 503 `second_factor_unavailable` |
 | 요소 없는 시스템 관리자 | 403 `{detail, code:"second_factor_enrolment_required", enrolment_ticket, expires_in:600}` + 새 provider state cookie(`domain_auth.STATE_COOKIE`, `Path=/api/v1/auth/providers`, HttpOnly, 10분) |
 
+**계정 변경 재인증** `POST /api/v1/profile/password`와 `POST /api/v1/auth/email/changes`도 선택 필드 `code`(TOTP 또는 복구 코드, 6~64자)를 받는다. 두 요청은 기존 계정 세션을 계속 사용하며 로그인·등록 ticket을 발급하지 않는다. 이메일 변경의 새 주소 확인 단계는 그대로다.
+
+| 상황 | 응답 |
+|------|------|
+| 현재 비밀번호만 증명, 요소 필요 | 401 `{detail, code:"second_factor_required"}`. 같은 변경 요청을 `code`와 함께 다시 보낸다. |
+| 올바른 코드 | 비밀번호 변경 200 또는 이메일 확인 요청 202. Keystone에는 비밀번호와 저장된 요소에서 계산한 TOTP로 재인증한다. |
+| 틀린·이미 쓴 코드 / 시도 예산 초과 | 403 `second_factor_invalid` / 429 `second_factor_limited`. 로그인과 같은 예산·재사용 방지를 적용한다. |
+| 등록이 필요한 시스템 관리자 | 403 `second_factor_enrolment_required`. 로그인에서 등록을 완료해야 한다. |
+| 요소 준비 안 됨 / 검증 장애 | 503 `second_factor_not_ready` / `second_factor_unavailable` |
+
+현재 비밀번호가 틀리면 전과 같은 오류를 돌려주고 요소를 조회하거나 코드 예산을 쓰지 않는다. 기능이 꺼져 있으면 유효한 형식의 `code`는 무시하고 기존 재인증 동작을 유지한다.
+
 **Provider 로그인** `POST /api/v1/auth/providers/callback`·`/providers/entry`가 신원을 확인한 뒤:
 
 | 상황 | 응답 |
@@ -1253,6 +1265,7 @@ mapping은 `projects` 절로 정의한 Personal 템플릿을 반드시 가져야
 | 올바른 TOTP 또는 복구 코드 | 200 `TokenResponse` + refresh cookie |
 | 틀린 코드 | 403 `{detail, code:"second_factor_invalid", second_factor_ticket, expires_in}`. 이전 ticket은 소비됐고 새 ticket으로 다시 시도 |
 | 이미 쓴·만료된 ticket, 다른 브라우저, 그 사이 요소 제거 | 401 `second_factor_ticket_invalid`. 로그인을 처음부터 다시 |
+| 기능 꺼짐 | 403 `second_factor_disabled` |
 | 예산 초과 | 429 `second_factor_limited`. 로그인 종료 |
 
 **등록 전용 단계** (세션 없음, `enrolment_ticket`과 같은 브라우저의 state cookie 필요, 10분):
