@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
 from pydantic import ValidationError
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
@@ -397,6 +397,9 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
             raise HTTPException(404, "gpu_resident_not_found")
         from app.services.gpu_resident_volumes import assert_empty
 
+        from app.services.gpu_resident_resize import assert_idle
+
+        await assert_idle(session, resident_id)
         await assert_empty(session, resident_id)
         held_status = GpuReservation.status.in_(base._HELD)
         if row.management == "linked":
@@ -633,7 +636,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
         raise HTTPException(422, "gpu_reservation_window_invalid")
     await base._verify_project_domain(project_id, domain_id)
     async with base._storage() as session:
-        rows = (
+        rows = list(
             (
                 await session.execute(
                     select(GpuResidentInstance)
@@ -644,6 +647,19 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             .scalars()
             .all()
         )
+        from app.models.gpu_resident_resize import GpuResidentResize
+
+        # A resident without a server while its size changes stays on the timeline, with the old server's series.
+        resizing = await session.execute(
+            select(GpuResidentInstance, GpuResidentResize.facts)
+            .join(GpuResidentResize, GpuResidentResize.resident_id == GpuResidentInstance.resident_id)
+            .where(GpuResidentInstance.domain_id == domain_id, GpuResidentInstance.instance_id.is_(None))
+        )
+        servers = {row.resident_id: row.instance_id for row in rows}
+        for resident, facts in resizing.all():
+            rows.append(resident)
+            servers[resident.resident_id] = facts.get("new_server") or facts["old_server"]
+    rows.sort(key=lambda row: row.name)
     step_s = max(60, math.ceil((end - start).total_seconds() / 360 / 60) * 60)
     gate = asyncio.Semaphore(_TIMELINE_CONCURRENCY)
 
@@ -654,7 +670,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             async with gate:
                 result = await _metric_series(
                     metric,
-                    row.instance_id,
+                    servers[row.resident_id],
                     None,
                     start_ts=int(start.timestamp()),
                     end_ts=int(end.timestamp()),
@@ -670,7 +686,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             async with gate:
                 return await resident_gpu_series(
                     metric,
-                    row.instance_id,
+                    servers[row.resident_id],
                     row.gpu_count,
                     start_ts=int(start.timestamp()),
                     end_ts=int(end.timestamp()),
@@ -1053,6 +1069,11 @@ async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) ->
         async with base._storage() as session:
             stored = await session.get(GpuResidentInstance, row.resident_id)
             if stored is not None and stored.status == "removing":
+                from app.models.gpu_resident_resize import GpuResidentResize
+
+                await session.execute(
+                    delete(GpuResidentResize).where(GpuResidentResize.resident_id == row.resident_id)
+                )
                 await session.delete(stored)
                 await session.commit()
                 await _delete_trust(row.trust_id)
@@ -1091,6 +1112,15 @@ async def _mark_revocation_pending(row: GpuReservation, now: datetime, code: str
 
 async def _revoke(row: GpuReservation, now: datetime) -> None:
     resident = await _read_resident(row.resident_id) if row.resident_id else None
+    if resident is not None and resident.instance_id is None:
+        from app.services import gpu_resident_resize
+
+        async with base._storage() as session:
+            resizing = await session.get(gpu_resident_resize.Resize, resident.resident_id)
+        if resizing is not None and gpu_resident_resize.unresolved(resizing):
+            # The key is still on the boot disk; withdraw it once the server is back. sshd refuses it after its expiry.
+            await _mark_revocation_pending(row, now, gpu_resident_resize.BOOKING_NOTICE)
+            return
     try:
         if resident is not None and resident.domain_id == row.domain_id and resident.instance_id and row.access_user:
             async with _resident_connection(resident) as conn:
@@ -1129,6 +1159,10 @@ async def _claim_grant(row: GpuReservation, resident: GpuResidentInstance, now: 
     """Freeze the key/window before SSH so an ambiguous reply can still be revoked."""
     async with base._storage() as session:
         await base._lock_profiles(session, row.domain_id, {_resident_lock(resident.resident_id)})
+        # A resize may have been accepted, or finished on another server, since the resident was read.
+        current = await session.get(GpuResidentInstance, resident.resident_id, with_for_update=True)
+        if current is None or (current.status, current.instance_id) != ("ready", resident.instance_id):
+            return False
         stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True)
         if (
             stored is None
@@ -1182,9 +1216,10 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         )
         return
     if resident.status != "ready" or not resident.instance_id or not resident.floating_ip:
-        await base._transition(
-            row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code="gpu_resident_not_ready"
-        )
+        code = "gpu_resident_resizing" if resident.status == "resizing" else "gpu_resident_not_ready"
+        if resident.status == "error" and resident.last_error_code == "gpu_resident_resize_attention":
+            code = resident.last_error_code
+        await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=code)
         return
     try:
         await base._verify_project_writer(row.project_id, row.user_id)
@@ -1255,7 +1290,10 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
 async def resident_tick(*, now: datetime | None = None) -> int:
     """Advance resident VMs, then withdraw finished grants before issuing the next ones on the same VM."""
     clock = base._clock(now)
-    processed = 0
+    from app.services.gpu_resident_resize_worker import tick as resize_tick
+
+    # First, so that bookings waiting for a resized server can start in the same pass.
+    processed = await resize_tick(now=now)
     async with base._storage() as session:
         resident_domains = (
             (

@@ -1,0 +1,393 @@
+"""Admission, view and guards for changing a managed resident's vCPU and memory.
+
+The change deletes the server and creates it again from the same volumes and ports. This module never writes to
+Nova, Cinder or Neutron; ``gpu_resident_resize_worker`` does, from the journal row committed here.
+"""
+
+import logging
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import and_, or_, select
+
+from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_resident_resize import GpuResidentResize as Resize
+from app.models.gpu_resident_volume import GpuResidentVolume
+from app.services import (
+    flavor_automation_policy,
+    flavor_capacity,
+    flavor_eligibility,
+    gpu_resident,
+    identity_roles,
+    nova,
+)
+from app.services import gpu_reservations as base
+from app.services import gpu_resident_resize_native as native
+from app.services.work_dispatcher import DispatcherUnavailable, run_native
+
+LOG = logging.getLogger(__name__)
+# Releases before SQL128 neither advance, grant on, nor delete the server of a resident in this status.
+STATUS = "resizing"
+PREFIX = "gpu_resident_resize_"
+BOOKING_NOTICE = "gpu_resident_resizing"
+ATTENTION = PREFIX + "attention"
+# A booking that starts while the server may still be down is shown and confirmed like a running one.
+IMMINENT = timedelta(hours=2)
+
+
+class ResizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    flavor_id: str = Field(min_length=1, max_length=255)
+    confirmation: str = Field(max_length=255)
+    affected_ids: set[UUID] = Field(default_factory=set, max_length=64)
+
+
+def error(code: str, status: int = 409) -> HTTPException:
+    return HTTPException(status, PREFIX + code)
+
+
+def display_name(resident) -> str:
+    return resident.instance_request.get("instance_name") or resident.name
+
+
+def dto(row: Resize | None) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "id": row.id,
+        "step": row.step,
+        "status": row.result or "working",
+        "error_code": row.error_code,
+        "restoring": bool(row.facts.get("restoring")),
+        "target": row.facts["target"],
+        "previous": row.facts["previous"],
+        "started_at": row.facts["started_at"] + "Z",
+    }
+
+
+async def _resident(session, domain, resident_id, *, lock=False):
+    row = await session.get(GpuResidentInstance, resident_id, with_for_update=lock, populate_existing=lock)
+    if row is None or row.domain_id != domain or row.status == "removing":
+        raise HTTPException(404, "gpu_resident_not_found")
+    return row
+
+
+async def affected_reservations(session, resident_id, now) -> list[GpuReservation]:
+    """Bookings that lose their server now, or whose start may fall into the change."""
+    rows = await session.scalars(
+        select(GpuReservation)
+        .where(
+            GpuReservation.resident_id == resident_id,
+            GpuReservation.ends_at > now,
+            or_(
+                GpuReservation.status == "active",
+                and_(GpuReservation.status.in_(base._EDITABLE), GpuReservation.starts_at <= now + IMMINENT),
+            ),
+        )
+        .order_by(GpuReservation.starts_at, GpuReservation.reservation_id)
+    )
+    return list(rows)
+
+
+async def recorded_volumes(session, resident) -> list[tuple[str, str]]:
+    """(Cinder volume ID, guest mount path) of every resident data volume; refuses while one of them changes."""
+    rows = (
+        await session.scalars(select(GpuResidentVolume).where(GpuResidentVolume.resident_id == resident.resident_id))
+    ).all()
+    if any(row.status != "ready" or not row.volume_id for row in rows):
+        raise error("volume_busy")
+    if any((row.domain_id, row.project_id) != (resident.domain_id, resident.project_id) for row in rows):
+        raise error("volume_identity")
+    return sorted((row.volume_id, row.mount_path) for row in rows)
+
+
+def _check_ready(resident) -> None:
+    if resident.management != "managed":
+        raise error("linked")
+    if resident.status == STATUS or (resident.status == "error" and resident.last_error_code == ATTENTION):
+        raise error("in_progress")
+    if resident.status != "ready" or not resident.instance_id or not resident.ssh_host_key or not resident.floating_ip:
+        raise error("not_ready")
+
+
+async def _candidates(conn, resident, server_id, boot_size=None):
+    """The current flavor, and every other one with the same GPUs that this project may use and whose disk fits."""
+    info = await run_native(nova.get_server, conn, server_id)
+    flavors = await run_native(nova.list_flavors, conn)
+    old = native.current_flavor(info, flavors)
+    local = await run_native(native.local_disk_flavors, conn)
+    if old.id in local:
+        raise native.Unsafe("local_disk")
+    if boot_size is None:
+        boot_size = resident.instance_request.get("boot_volume_size_gb") or old.disk
+    offered = [
+        flavor
+        for flavor in flavors
+        if native.same_gpu(old, flavor)
+        and (flavor.vcpus, flavor.ram) != (old.vcpus, old.ram)
+        and flavor.id not in local
+        and native.disk_fits(flavor, old, boot_size)
+        and flavor_eligibility.is_flavor_frontend_visible(flavor)
+    ]
+    return old, offered
+
+
+async def host_fits(resident, server_id, old, target, zone) -> bool:
+    """Room on the resident's own host after it leaves, or free room for a whole new server on another one."""
+    unknown = False
+    try:
+        policy = await flavor_automation_policy.load_policy()
+        if await run_native(native.same_host_capacity, resident, server_id, old, target, policy, zone):
+            return True
+    except DispatcherUnavailable:
+        raise
+    except Exception:
+        LOG.warning("Resident host capacity is unavailable (resident=%s)", resident.resident_id, exc_info=True)
+        unknown = True
+    free = await flavor_capacity.evaluate_flavor_capacities(
+        [target], project_id=resident.project_id, availability_zone=zone, fresh=True
+    )
+    status = free[target.id].status
+    if status == "available":
+        return True
+    if unknown or status != "insufficient":
+        raise error("capacity_unavailable", 503)
+    return False
+
+
+async def inspect(conn, resident, facts, flavor_id) -> dict:
+    """Every check that must pass while the existing server still runs. Reads only."""
+    observed = await run_native(native.snapshot, conn, resident, facts)
+    old, offered = await _candidates(conn, resident, facts["old_server"], observed["boot_size"])
+    target = next((flavor for flavor in offered if flavor.id == flavor_id), None)
+    if target is None:
+        raise error("flavor_unavailable")
+    for flavor in (old, target):
+        _, _, profile, resource_class, count, fingerprint, _, _ = await base._profile_for_flavor(
+            conn, resident.project_id, flavor.id, resident.domain_id, native_flavor=flavor
+        )
+        if (profile["name"], resource_class, count, fingerprint) != (
+            resident.gpu_profile,
+            resident.resource_class,
+            resident.gpu_count,
+            resident.profile_fingerprint,
+        ):
+            raise error("profile_changed")
+    try:
+        # Only the increase over the allocation that is given back counts against quota.
+        await flavor_eligibility.require_flavor_eligible(conn, resident.project_id, target, current_flavor=old)
+    except flavor_eligibility.FlavorEligibilityDenied:
+        raise error("quota") from None
+    except flavor_eligibility.FlavorEligibilityUnavailable:
+        raise error("quota_unavailable", 503) from None
+    if not await host_fits(resident, facts["old_server"], old, target, observed["zone"]):
+        raise error("capacity")
+    observed.update(old_flavor=old.id, target_flavor=target.id, previous=_size(old), target=_size(target))
+    return observed
+
+
+def _size(flavor) -> dict:
+    return {"name": flavor.name, "vcpus": flavor.vcpus, "ram_mb": flavor.ram}
+
+
+async def view(principal, resident_id) -> dict:
+    """Database state only, so that the page can poll it while the server does not exist."""
+    _, domain, _ = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        resident = await _resident(session, domain, resident_id)
+        operation = await session.get(Resize, resident_id)
+        affected = await affected_reservations(session, resident_id, base._db_time(base._clock()))
+        return {
+            "operation": dto(operation),
+            "can_start": resident.management == "managed" and resident.status == "ready",
+            "confirmation_name": display_name(resident),
+            "affected": [
+                {
+                    "id": row.reservation_id,
+                    "user": row.access_user,
+                    "status": row.status,
+                    "starts_at": base._iso(row.starts_at),
+                    "ends_at": base._iso(row.ends_at),
+                }
+                for row in affected
+            ],
+        }
+
+
+async def options(principal, resident_id) -> dict:
+    _, domain, _ = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        resident = await _resident(session, domain, resident_id)
+    _check_ready(resident)
+    try:
+        async with gpu_resident._resident_connection(resident) as conn:
+            old, offered = await _candidates(conn, resident, resident.instance_id)
+            evaluated = await flavor_eligibility.evaluate_project_flavors(
+                conn, resident.project_id, offered, current_flavor=old
+            )
+    except native.Unsafe as exc:
+        raise error(str(exc)) from None
+    except gpu_resident.ResidentDelegationMissing:
+        raise HTTPException(409, "gpu_resident_delegation_missing") from None
+    return {
+        "current": {"id": old.id, **_size(old)},
+        "flavors": [
+            {
+                "id": flavor.id,
+                **_size(flavor),
+                "selectable": flavor.eligibility.selectable,
+                "blockers": [blocker.code for blocker in flavor.eligibility.blockers],
+            }
+            for flavor in evaluated
+        ],
+    }
+
+
+async def _admit(session, resident, request: ResizeRequest, now):
+    """Database conditions; evaluated again under the resident lock when the change is recorded."""
+    _check_ready(resident)
+    affected = await affected_reservations(session, resident.resident_id, now)
+    if request.confirmation != display_name(resident) or {str(item) for item in request.affected_ids} != {
+        row.reservation_id for row in affected
+    }:
+        raise error("confirmation")
+    # An SSH grant whose outcome is not known yet may still be running.
+    if await session.scalar(
+        select(GpuReservation.reservation_id)
+        .where(
+            GpuReservation.resident_id == resident.resident_id,
+            GpuReservation.status.in_(base._EDITABLE),
+            GpuReservation.instance_id.is_not(None),
+            GpuReservation.resource_released_at.is_(None),
+        )
+        .limit(1)
+    ):
+        raise error("grant_busy")
+    return affected, await recorded_volumes(session, resident)
+
+
+@identity_roles._complete_mutation
+async def start(principal, resident_id, request: ResizeRequest) -> dict:
+    _, domain, user = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        resident = await _resident(session, domain, resident_id)
+        _, volumes = await _admit(session, resident, request, base._db_time(base._clock()))
+    await base._verify_project_writer(resident.project_id, user)
+    facts = {"old_server": resident.instance_id, "recorded_volumes": [volume for volume, _ in volumes]}
+    try:
+        async with gpu_resident._resident_connection(resident) as conn:
+            observed = await inspect(conn, resident, facts, request.flavor_id)
+    except native.Unsafe as exc:
+        raise error(str(exc)) from None
+    except gpu_resident.ResidentDelegationMissing:
+        raise HTTPException(409, "gpu_resident_delegation_missing") from None
+    now = base._db_time(base._clock())
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
+        resident = await _resident(session, domain, resident_id, lock=True)
+        affected, volumes = await _admit(session, resident, request, now)
+        if (resident.instance_id, [volume for volume, _ in volumes]) != (
+            facts["old_server"],
+            facts["recorded_volumes"],
+        ):
+            raise error("changed")
+        row = await session.get(Resize, resident_id, with_for_update=True)
+        if row is not None and unresolved(row):
+            raise error("in_progress")
+        if row is None:
+            row = Resize(resident_id=resident_id, revision=0)
+            session.add(row)
+        row.id = str(uuid4())
+        row.actor_id = user
+        row.step = "preflight"
+        row.result = row.error_code = None
+        row.revision += 1
+        row.step_at = row.due_at = now
+        # The disk and port IDs and everything needed to build the server again are durable before anything stops.
+        row.facts = {
+            **facts,
+            **observed,
+            "mounts": [path for _, path in volumes],
+            "affected": [
+                {"reservation": item.reservation_id, "user": item.user_id, "project": item.project_id}
+                for item in affected
+            ],
+            "attempts": [],
+            "started_at": now.isoformat(),
+        }
+        # Without a server ID, a release before SQL128 has nothing to delete or to report as missing.
+        resident.status, resident.instance_id, resident.last_error_code = STATUS, None, None
+        resident.updated_at = now
+        for item in affected:
+            item.last_error_code = BOOKING_NOTICE
+        await session.commit()
+        return dto(row)
+
+
+@identity_roles._complete_mutation
+async def retry(principal, resident_id) -> dict:
+    """Continue a change that needed attention. It looks at what exists first and never starts from the beginning."""
+    _, domain, user = gpu_resident._scope(principal)
+    now = base._db_time(base._clock())
+    async with base._storage() as session:
+        await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
+        resident = await _resident(session, domain, resident_id, lock=True)
+        row = await session.get(Resize, resident_id, with_for_update=True)
+        if row is None or row.result != "attention":
+            raise error("nothing_to_retry")
+        row.actor_id, row.step, row.result, row.error_code = user, "recover", None, None
+        row.revision += 1
+        row.step_at = row.due_at = now
+        resident.status, resident.last_error_code, resident.updated_at = STATUS, None, now
+        await session.commit()
+        return dto(row)
+
+
+# ---------------------------------------------------------------------------
+# Guards used by the rest of the application
+# ---------------------------------------------------------------------------
+
+
+def unresolved(row: Resize) -> bool:
+    return row.result is None or row.result == "attention"
+
+
+async def assert_idle(session, resident_id: str) -> None:
+    row = await session.get(Resize, resident_id)
+    if row is not None and unresolved(row):
+        raise error("in_progress")
+
+
+async def assert_resources_free(identifiers) -> None:
+    """Refuse a change to a server, disk, port or floating IP that an unfinished resize depends on.
+
+    The disks and ports are attached to nothing for a while, so their own state does not protect them.
+    """
+    wanted = {str(item) for item in identifiers if item}
+    if not wanted or base.get_session_factory() is None:
+        return
+    async with base._storage() as session:
+        rows = (
+            await session.scalars(select(Resize.facts).where(or_(Resize.result.is_(None), Resize.result == "attention")))
+        ).all()
+    for facts in rows:
+        held = {facts["old_server"], facts.get("new_server"), facts["boot_volume"], *facts["volume_ids"]}
+        for port in facts["ports"]:
+            held |= {port["id"], *(item["id"] for item in port["floating_ips"])}
+        if wanted & held:
+            raise HTTPException(
+                409,
+                {
+                    "code": PREFIX + "in_progress",
+                    "message": "상주 GPU 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
+                },
+            )
+
+
+async def guard_resources(request: Request) -> None:
+    """Router dependency: every write whose path names a resource held by an unfinished resize is refused."""
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        await assert_resources_free(request.path_params.values())

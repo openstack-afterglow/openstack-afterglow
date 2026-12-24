@@ -139,6 +139,9 @@ async def request(
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         resident = await _resident(session, domain, resident_id, lock=True)
+        from app.services.gpu_resident_resize import assert_idle
+
+        await assert_idle(session, resident_id)
         # Same lock key across this project's resident VMs; user totals are serialized across the domain.
         await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}", f"volume-user:{user}"})
         now = base._clock()
