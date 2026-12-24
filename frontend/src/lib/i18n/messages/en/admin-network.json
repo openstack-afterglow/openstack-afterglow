@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "Floating IP service",
 	"subnetDetailPage.attachmentOther": "Other device",
 	"subnetDetailPage.attachmentUnattached": "Unattached",
-	"networksPage.timeseriesWarning": "Network history unavailable"
+	"networksPage.timeseriesWarning": "Network history unavailable",
+	"subnetEdit.action": "Edit",
+	"subnetEdit.title": "Edit subnet",
+	"subnetEdit.cidrFixed": "The CIDR cannot be changed after creation.",
+	"subnetEdit.gatewayHelp": "Leave empty to remove the gateway.",
+	"subnetEdit.poolsHelp": "IP ranges used for automatic allocation. Addresses already allocated do not change.",
+	"subnetEdit.addPool": "Add range",
+	"subnetEdit.removePool": "Remove range",
+	"subnetEdit.dns": "DNS servers",
+	"subnetEdit.dnsHelp": "Enter one address per line.",
+	"subnetEdit.warning": "Changing the gateway or DHCP can affect connectivity of instances on this subnet.",
+	"subnetEdit.save": "Save",
+	"subnetEdit.conflict": "The subnet was changed elsewhere while you were editing. Close this dialog, refresh and try again.",
+	"subnetEdit.reserved": "The gateway is inside a range reserved for VPN.",
+	"subnetEdit.invalid": "Check the IP addresses and ranges.",
+	"subnetEdit.unknown": "The result could not be confirmed. Close this dialog and refresh to check the current values."
 }
