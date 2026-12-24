@@ -40,7 +40,6 @@
 	import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { coalesceReload } from '$lib/utils/coalesceReload';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { executeBulkMutations } from '$lib/utils/bulkActions';
 	import type { ResourceSort } from '$lib/utils/resourceSort';
@@ -423,14 +422,13 @@
 	{/if}
 
 	<div data-tour="admin-compute-filters">
-	<AdminInstanceFilters bind:nameSearch bind:ip bind:cidr {cidrs} {ipError} onApply={applyIpFilters}>
+	<AdminInstanceFilters {view} controlsClass={loading || inventoryError || ipError ? '' : 'lg:hidden'} bind:nameSearch bind:ip bind:cidr {cidrs} {ipError} onApply={applyIpFilters}>
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading || refreshing} onManualRefresh={() => { void load(markerStack.at(-1), { refresh: true }); void loadHealth(); }} />
 		{/snippet}
 	</AdminInstanceFilters>
 	</div>
 	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
-	<TableViewControls {view} class={loading || inventoryError || ipError ? '' : 'lg:hidden'} />
 
 	{#if !api.scoped}
 	<details class="rounded-lg border border-line bg-surface-base" data-tour="admin-compute-timeseries">
