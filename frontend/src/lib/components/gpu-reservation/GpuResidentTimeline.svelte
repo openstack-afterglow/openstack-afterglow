@@ -29,6 +29,7 @@
 		flavors?: FlavorOption[];
 		username?: string | null;
 		list?: Snippet;
+		refresh?: Snippet;
 		onopenkeys?: () => void;
 		metrics: ResidentLaneMetrics[];
 		metricsError?: boolean;
@@ -52,6 +53,7 @@
 		flavors = [],
 		username = null,
 		list,
+		refresh,
 		onopenkeys,
 		metrics,
 		metricsError = false,
@@ -268,6 +270,7 @@
 			{#if canRegister}
 				<Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button>
 			{/if}
+			{#if refresh}{@render refresh()}{/if}
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
 		</div>
 	</div>

@@ -1508,3 +1508,39 @@ async def test_update_reloads_the_revision_after_waiting_for_the_resident_lock(s
             ),
         )
     assert (await base._read_reservation(original["reservation_id"])).gpu_indices == [1]
+
+
+@pytest.mark.parametrize(
+    ("status", "instance_id", "released"),
+    [("active", "srv-a", False), ("waiting_capacity", "srv-a", False), ("scheduled", None, True)],
+)
+async def test_owner_finishes_a_started_booking_early(store, status, instance_id, released):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    now = datetime.now(UTC).replace(microsecond=0)
+    row = await _reservation_row(
+        store,
+        lane,
+        status=status,
+        start=now - timedelta(minutes=5),
+        end=now + timedelta(hours=1),
+        instance_id=instance_id,
+    )
+    result = await base.finish_reservation(object(), TOKEN, row.reservation_id)
+    assert result["status"] == "completed"
+    stored = await base._read_reservation(row.reservation_id)
+    assert stored.ends_at < _naive(now + timedelta(minutes=1))
+    # An issued login stays unreleased until the worker has revoked it.
+    assert (stored.resource_released_at is not None) is released
+
+
+async def test_booking_cannot_be_finished_before_it_starts(store):
+    await _seed_mode(store)
+    lane = await _seed_resident(store)
+    now = datetime.now(UTC).replace(microsecond=0)
+    row = await _reservation_row(
+        store, lane, status="scheduled", start=now + timedelta(hours=1), end=now + timedelta(hours=2)
+    )
+    with pytest.raises(HTTPException) as error:
+        await base.finish_reservation(object(), TOKEN, row.reservation_id)
+    assert (error.value.status_code, error.value.detail) == (409, "gpu_reservation_not_started")

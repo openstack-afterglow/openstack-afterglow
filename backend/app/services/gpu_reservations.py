@@ -710,12 +710,17 @@ async def finish_reservation(conn, token_info: dict, reservation_id: str) -> dic
             raise HTTPException(404, "gpu_reservation_not_found")
         if row.status == "completed":
             return _dto(row, project_id=project_id, user_id=user_id, now=now)
-        if row.status not in {"active", "starting"} or row.instance_id is None:
+        # A resident booking past its start may still wait for its login; ending it early must work there too.
+        pending_login = row.mode == "resident" and row.status in _EDITABLE
+        if not pending_login and (row.status not in {"active", "starting"} or row.instance_id is None):
             raise HTTPException(409, "gpu_reservation_not_active")
         if now < row.starts_at.replace(tzinfo=UTC):
             raise HTTPException(409, "gpu_reservation_not_started")
         row.ends_at = min(row.ends_at, _db_time(now))
         row.status = "completed"
+        if row.instance_id is None:
+            # Access was never issued, so the worker has nothing to revoke.
+            row.resource_released_at = _db_time(now)
         row.last_error_code = None
         row.revision = secrets.token_hex(16)
         row.updated_at = _db_time(now)

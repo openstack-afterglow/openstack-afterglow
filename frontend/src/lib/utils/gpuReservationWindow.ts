@@ -64,7 +64,8 @@ export function selectResidentWindow(anchor: number, cursor: number, now: number
 export function residentMutationLevel(row: GpuReservation, now: number): 0 | 1 | 2 {
 	if (!row.can_manage || Date.parse(row.ends_at) <= now) return 2;
 	if (Date.parse(row.starts_at) <= now) {
-		return row.instance_id && (row.status === 'active' || row.status === 'starting') ? 1 : 2;
+		const inUse = row.instance_id && (row.status === 'active' || row.status === 'starting');
+		return inUse || row.status === 'scheduled' || row.status === 'waiting_capacity' ? 1 : 2;
 	}
 	return row.revision && !row.instance_id && (row.status === 'scheduled' || row.status === 'waiting_capacity') ? 0 : 2;
 }

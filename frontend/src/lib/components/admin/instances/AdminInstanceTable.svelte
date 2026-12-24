@@ -58,6 +58,18 @@
 	{/if}
 {/snippet}
 
+{#snippet ipAddresses(addresses: string[] | null | undefined)}
+	{#if !addresses}
+		<span>{t('instances.table.ipsUnavailable')}</span>
+	{:else if addresses.length === 0}
+		<span>-</span>
+	{:else}
+		{#each addresses as address (address)}
+			<span class="block font-mono [overflow-wrap:anywhere]">{address}</span>
+		{/each}
+	{/if}
+{/snippet}
+
 <ResponsiveTable>
 	{#snippet cards()}
 		<div class="responsive-card-toolbar min-h-11 text-xs text-ink-2"><SelectionCheckbox checked={allSelected} indeterminate={partiallySelected} disabled={selectionDisabled || selectableIds.size === 0} onclick={onToggleAll} ariaLabel={t('instances.table.selectAll')} />{t('instances.table.selectAll')}</div>
@@ -69,7 +81,7 @@
 				</div>
 				<ResourceIdentifier id={s.id} />
 				{#if s.usage_expires_at}<UsageExpiryNotice expiresAt={s.usage_expires_at} />{/if}
-				<div class="space-y-1 break-words text-xs text-ink-2"><p>{t('instances.table.flavor')}: {s.flavor_display_name ?? (s.flavor || '—')}</p><p>{t('instances.table.host')}: {s.host || '—'}</p><p>{t('instances.table.project')}</p>{@render ownership(s)}</div>
+				<div class="space-y-1 break-words text-xs text-ink-2"><p>{t('instances.table.flavor')}: {s.flavor_display_name ?? (s.flavor || '—')}</p><p>{t('instances.table.host')}: {s.host || '—'}</p><div>{t('instances.table.fixedIp')}: {@render ipAddresses(s.fixed_ips)}</div><div>{t('instances.table.floatingIp')}: {@render ipAddresses(s.floating_ips)}</div><p>{t('instances.table.project')}</p>{@render ownership(s)}</div>
 				{#snippet actions()}{#if s.status === 'ERROR' && onRecover}<Button variant="secondary" size="sm" onclick={() => onRecover(s)}>{t('instances.table.recover')}</Button>{/if}{/snippet}
 				{#snippet details()}<div class="space-y-2 break-words text-xs text-ink-2"><ResourceIdentifier id={s.id} compact={false} /><p>{t('instances.table.createdAt')}: {s.created_at?.slice(0, 10) ?? '—'}</p>{#if s.fault}<p>{s.fault}</p>{/if}</div>{/snippet}
 			</CompactResourceCard>
@@ -91,6 +103,8 @@
 				{#each view.columns as column (column.key)}
 					<TableColumnHeader {view} columnKey={column.key} />
 				{/each}
+				<th scope="col" class="py-2 pr-4 text-left">{t('instances.table.fixedIp')}</th>
+				<th scope="col" class="py-2 text-left">{t('instances.table.floatingIp')}</th>
 			</tr>
 		</thead>
 		<tbody>
@@ -143,7 +157,9 @@
 					<td class="py-2 pr-4">
 						{@render ownership(s)}
 					</td>
-					<td class="py-2 text-ink-2">{s.created_at?.slice(0, 10) ?? '-'}</td>
+					<td class="py-2 pr-4 text-ink-2">{s.created_at?.slice(0, 10) ?? '-'}</td>
+					<td class="py-2 pr-4 text-ink-2">{@render ipAddresses(s.fixed_ips)}</td>
+					<td class="py-2 text-ink-2">{@render ipAddresses(s.floating_ips)}</td>
 				</tr>
 			{/each}
 		</tbody>

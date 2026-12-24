@@ -597,6 +597,10 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
 
 `all-instances`는 모든 scope에서 complete Nova inventory에 `domain_id/project_id/host/status/name`을 AND로 적용합니다. `name`은 이름 또는 전체 ID의 literal 부분 검색입니다. `all-volumes`도 complete Cinder inventory에 동일한 소유 scope와 `status`, `name`(이름/ID), `volume_type`, `min_size`, `max_size`(GiB 정수)를 적용합니다. `min_size > max_size`는422입니다. 두 row 형식 모두 native 소유 `domain_id/domain_name/project_name/owner_status`를 포함합니다. URL의 domain/project query는 공용 관측 picker와 동기화되며 filter 변경은 열린 상세·선택·marker도 초기화합니다.
 
+`all-instances`의 선택적 `ip`는 단일 IPv4/IPv6 주소의 정확한 일치(표기가 다른 같은 IPv6 주소 포함), `ip_cidr`는 IPv4/IPv6 네트워크 주소와 숫자 프리픽스(예: `10.0.0.0/24`, `2001:db8::/64`)의 범위 일치입니다. 둘 다 고정·유동 IP 전체를 검사합니다. 함께 지정하면 인스턴스가 두 조건을 각각 만족해야 하며 다른 주소가 각 조건에 일치해도 됩니다. 소유 범위와 기존 필터에 AND로 결합하고 정렬·페이지네이션보다 먼저 적용합니다. 잘못된 값은422(`inventory_invalid_ip` 또는 `inventory_invalid_ip_cidr`)이며 필터에 포함되지 않는 `marker`는400(`inventory_marker_outside_scope`)입니다.
+
+각 행의 `fixed_ips`와 `floating_ips`는 Nova `/servers/detail`의 `addresses` 및 `OS-EXT-IPS:type`에서 모든 네트워크에 걸쳐 수집한 주소 배열입니다(인스턴스별 추가 호출 없음). 확인된 주소가 없으면 `[]`, 주소 정보가 누락되거나 잘못되면 `null`입니다. IP 필터가 활성화된 경우 후보 행의 주소를 확인할 수 없으면 부정확한 결과 대신502를 반환합니다. Nova 목록 호출 전체가 실패하면 기존과 같이500입니다. 시스템 관리자 권한은 그대로 필요합니다(비관리자403).
+
 `all-instances`의 `usage_expires_at`은 현재 적용 중인 유효한 일정의 UTC 만료 시각이며, 없으면 `null`입니다. 목록 범위는 바뀌지 않으며 인스턴스별 일정 조회를 추가하지 않습니다. 관리자 상세의 `last_boot_at`은 [사용자 상세와 같은 게스트 측정값 계약](instances.md#get-apiv1instancesinstance_id)을 따릅니다.
 
 두 목록의 `sort`는 `created_desc`(기본, 최신순), `created_asc`(오래된순), `name_asc`, `name_desc`입니다. 전체 필터 결과를 정렬한 **뒤** `limit`+`marker`를 적용하며, 정렬을 바꾸면 marker를 생략해 첫 페이지부터 조회해야 합니다. 날짜는 native 생성 시각을 UTC로 비교하고 timezone 없는 Cinder 시각도 UTC로 해석합니다. 없거나 해석할 수 없는 시각은 두 날짜 방향 모두 마지막에 둡니다. 이름은 대소문자 구분 없는 문자열 순서이며 같은 값은 UUID 오름차순으로 고정합니다. 지원하지 않는 `sort`는422입니다. UI는 정렬 선택을 새로고침에도 유지하고 변경 시 이전 page·선택·prefetch·늦은 응답을 폐기합니다.
@@ -612,7 +616,8 @@ Manila의 `/v2/{project}` URL prefix도 논리 Personal이 아닌 실제 인증 
   "items": [
     {"id": "uuid", "name": "vm", "status": "ACTIVE", "project_id": "uuid",
      "user_id": "uuid", "flavor": "m1.small", "host": "compute01",
-     "created_at": "2024-01-01T00:00:00Z", "usage_expires_at": null, "fault": null}
+     "created_at": "2024-01-01T00:00:00Z", "usage_expires_at": null, "fault": null,
+     "fixed_ips": ["10.0.0.1", "2001:db8::1"], "floating_ips": ["203.0.113.5"]}
   ],
   "next_marker": "uuid-or-null",
   "count": 20
@@ -893,6 +898,8 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `PATCH /api/v1/admin/domains/{domain_id}` | `{name?,description?,enabled?}` | 200 Domain |
 | `GET /api/v1/admin/domains/{domain_id}/monitoring` | `window=24h\|7d\|30d`, 기본24h | 200 monitoring DTO |
 | `GET /api/v1/admin/domains/{domain_id}/members` | 없음 | 200 `{domain_id,items:[{id,name,email,enabled,domain_id}]}`; 활성 home/joined membership 후보 |
+| `GET /api/v1/admin/domains/{domain_id}/invite-options` | 없음 | 200 `{domain_id,users,projects,project_roles,default_available}`; 다른 도메인의 활성 사용자(`joined` 포함)와 Default를 뺀 활성 프로젝트 |
+| `POST /api/v1/admin/domains/{domain_id}/members` | `{user_id,access,projects:[{project_id,role}]}` | 201; `access`는 `default_reader` 또는 `domain_only`, `role`은 `project_reader`/`project_member`/`project_admin` |
 | `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id,owner_user_id}`; `owner_user_id`는 현재 manager인 owner 또는 `null` |
 | `PUT /api/v1/admin/domains/{domain_id}/owner` | `{user_id}` (현재 domain manager) | 200 `{domain_id,owner_user_id}`; owner가 없는 도메인의 최초 지정과 복구용 |
 | `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id,owner_user_id}`; 도메인 자체에 대한 직접 `manager` grant를 부여하고 Default reader를 보장. 남은 legacy Default `manager` grant는 먼저 도메인 grant로 이전 |
@@ -904,6 +911,8 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `PUT /api/v1/admin/domains/{domain_id}/vpn-reserved-ranges` | `{vpn_reserved_cidrs,revision}` | 200 갱신된 VpnReservedRanges |
 
 관리자 도메인 상세에서는 현재 매니저 중 `owner_user_id`와 일치하는 사용자에게 소유자 배지를 표시합니다. 소유자가 없으면 기존 매니저를 첫 소유자로 지정할 수 있습니다. 직접 부여한 역할만 회수할 수 있고, 현재 소유자를 회수하면 `409 domain_owner_transfer_required`가 반환됩니다. 소유권 이전은 이전 소유자의 매니저 역할을 회수하지 않습니다.
+
+다른 도메인 사용자의 초대(`POST /domains/{domain_id}/members`)는 계정을 옮기지 않고 권한만 더합니다. `default_reader`는 Default 프로젝트의 `project_reader`를 부여합니다. `domain_only`는 다른 역할을 포함하지 않는 전역 역할 `domain_access`(없으면 처음 초대할 때 생성)를 도메인에 직접 부여하며, 이 grant가 있는 비관리자는 로그인해도 Default reader가 자동으로 추가되지 않습니다. 모든 검증은 첫 쓰기 전에 끝나고 이미 있는 grant는 건너뛰므로, 중간에 실패하면 같은 요청을 다시 보내 완료합니다. 거부 코드는 `domain_user_is_home`, `domain_user_disabled`, `domain_disabled`, `domain_default_bootstrap_required`, `domain_invite_project_invalid`, `domain_access_role_not_empty`입니다. Accounts·Personal 도메인에는 초대할 수 없습니다.
 
 `GET /domains/{domain_id}/members`는 verified system admin용 membership 후보 directory이며 `Cache-Control: no-store, private`입니다. 공통 `domain_iam.directory_users`의 fresh native home/joined 목록에서 enabled 사용자만 반환하고 pagination/query 필터는 없습니다. 최상위 `domain_id`는 선택한 working domain, 각 item의 `domain_id`는 계정의 immutable native home입니다. `protected` 필드·credential metadata·blob·secret은 반환하지 않습니다. 이 목록은 project/group 역할·membership 후보를 위한 것이며 `/admin/users?domain_id=...`의 home-only profile 관리나 credential owner/project 검증을 확장하지 않습니다. 단순 후보 응답은 실제 mutation 인가를 대신하지 않습니다.
 

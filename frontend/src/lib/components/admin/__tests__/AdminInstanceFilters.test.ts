@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 describe('AdminInstanceFilters regex feedback', () => {
 	it('preserves the entered expression and clears invalid-syntax feedback when repaired', async () => {
-		render(AdminInstanceFilters, { nameSearch: '' });
+		render(AdminInstanceFilters, { nameSearch: '', ip: '', cidr: '', cidrs: [], ipError: null, onApply: () => {} });
 		const search = screen.getByRole('searchbox') as HTMLInputElement;
 		await fireEvent.input(search, { target: { value: '[' } });
 		expect(search.value).toBe('[');
