@@ -94,7 +94,7 @@ describe('Lumen rate and limits view', () => {
 		const name = `${limitLabel('api_key_weekly')} · CLI`;
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toContain(name);
-		expect(alert.textContent).toContain(formatLimitTime('2026-12-28T00:00:00Z'));
+		expect(alert.textContent).toContain(`${t('limits.blocked')} · ${t('chat.resets', { time: formatLimitTime('2026-12-28T00:00:00Z') })}`);
 		const entry = screen.getByRole('heading', { level: 4, name }).closest('li') as HTMLElement;
 		for (const value of ['70', '25', '5', '100']) expect(within(entry).getByText(t('limits.credits', { value }))).toBeTruthy();
 		expect(within(entry).getByText(t('limits.blocked'))).toBeTruthy();

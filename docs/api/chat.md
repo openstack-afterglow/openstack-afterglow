@@ -198,6 +198,7 @@ Afterglow 백엔드는 대부분의 `/api/v1/chat/{path}` 요청을 내부 Lumen
 | `GET /api/v1/chat/usage/timeseries` | `/v1/usage/timeseries` | `bucket`·`range`·`group_by=source|model|api_key`·선택 `scope=domain`; 항목마다 `credited_cost_by_payer`, domain 키 이름·접두사 마스킹 |
 | `GET /api/v1/chat/usage/models` | `/v1/usage/models` | 선택 기간의 모델별 토큰·요청·크레딧 합계, 시스템 사용 제외, 선택 `scope=domain` |
 | `GET /api/v1/chat/usage/records` | `/v1/usage/records` | 사용 기록 페이지(`limit`·`before_id`·`source`·선택 `scope=domain`); 행마다 `billing_scope`, 도메인 보기에서 다른 구성원 ID는 `null`. 모든 usage 응답은 `no-store` |
+| `GET /api/v1/chat/usage/rates` | `/v1/usage/rates` | 호출 속도와 한도(`window=hour\|day\|month`, 선택 `scope=domain`·`api_key_id`·`model`). 지난 1분·60분·24시간의 요청·거부·오류·토큰, 최고 RPM·TPM, 빈 구간을 0으로 채운 시계열, 모델별 합계, 크레딧 한도(`limits`)와 제공자 한도 관측값(`provider_limits`)을 반환한다. 권한과 마스킹은 다른 usage 경로와 같다. 이 경로가 없는 이전 Lumen의 404는 그대로 전달되며 대시보드는 화면을 숨긴다 |
 | `GET/POST /api/v1/chat/api-keys` | `/v1/api-keys` | 개인 키 목록·발급. 프로젝트 선택 없음 |
 | `GET /api/v1/chat/api-keys/issuance-policy` | `/v1/api-keys/issuance-policy` | 허용된 모델 scope와 사용자 한도 |
 | `DELETE /api/v1/chat/api-keys/{id}` | `/v1/api-keys/{id}` | 본인 개인 키 폐기 |

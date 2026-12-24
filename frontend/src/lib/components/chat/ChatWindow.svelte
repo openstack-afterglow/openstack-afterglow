@@ -539,7 +539,7 @@
 	{/if}
 
 	{#if error}
-		<div class="error-bar" role="alert">{error}{#if errorLink} <Button href={errorLink.href} variant="link" size="sm">{errorLink.label}</Button>{/if}</div>
+		<div class="error-bar" role="alert">{error}{#if errorLink}{' '}<Button href={errorLink.href} variant="link" size="sm">{errorLink.label}</Button>{/if}</div>
 	{/if}
 </div>
 

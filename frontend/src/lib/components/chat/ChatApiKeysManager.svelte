@@ -549,7 +549,7 @@ claude` : '');
 
 	{#if accountBlock}
 		<Alert class="mb-3">
-			{limitsT('keys.accountBlocked', { limit: limitLabel(accountBlock.kind) })}{#if accountBlock.resets_at}<span> {limitsT('keys.resets', { time: formatLimitTime(accountBlock.resets_at) })}</span>{/if}
+			{limitsT('keys.accountBlocked', { limit: limitLabel(accountBlock.kind) })}{#if accountBlock.resets_at}<span>{' '}{limitsT('keys.resets', { time: formatLimitTime(accountBlock.resets_at) })}</span>{/if}
 		</Alert>
 	{/if}
 	{#if loading && keyListLoaded}<LoadingState variant="inline" label={t('apiKeys.loading')} />{/if}

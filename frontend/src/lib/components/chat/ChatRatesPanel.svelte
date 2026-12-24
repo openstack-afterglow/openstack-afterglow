@@ -261,7 +261,7 @@
 		{/if}
 		{#each blocked as entry (`${entry.kind}:${entry.api_key_id}`)}
 			<Alert title={limitName(entry)}>
-				{t('limits.blocked')}{#if entry.resets_at}<span> · {t('chat.resets', { time: formatLimitTime(entry.resets_at) })}</span>{/if}
+				{t('limits.blocked')}{#if entry.resets_at}<span>{' · '}{t('chat.resets', { time: formatLimitTime(entry.resets_at) })}</span>{/if}
 			</Alert>
 		{/each}
 

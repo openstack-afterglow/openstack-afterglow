@@ -126,8 +126,7 @@ describe('ChatApiKeysManager', () => {
 		const item = (await screen.findByText('내 CLI')).closest('li') as HTMLElement;
 		if (id === null) {
 			const alert = await screen.findByRole('alert');
-			expect(alert.textContent).toContain(limitsT('keys.accountBlocked', { limit: limitLabel(kind) }));
-			expect(alert.textContent).toContain(when);
+			expect(alert.textContent).toContain(`${limitsT('keys.accountBlocked', { limit: limitLabel(kind) })} ${when}`);
 			expect(within(item).getByText(limitsT('keys.available'))).toBeTruthy();
 		} else {
 			expect(await within(item).findByText(limitsT('keys.blocked', { limit: limitLabel(kind) }))).toBeTruthy();
