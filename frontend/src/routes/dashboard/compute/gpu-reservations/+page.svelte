@@ -28,7 +28,6 @@
 		ReservationInstance,
 		ResidentLaneMetrics,
 		ResidentMetricsResponse,
-		TimelineMetricKey,
 	} from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import type { NetworkInfo } from '$lib/types/networks';
@@ -42,7 +41,7 @@
 		MAX_HORIZON_MS, MAX_RESERVATION_MS, defaultResidentSelection, nextQuarterHour, reservationWindowInvalid, residentMutationLevel,
 		type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
-	import { timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
+	import { bookingGpuLabels, mergeResidentMetrics, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
 	import { reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
@@ -237,24 +236,7 @@
 			if (request !== metricsGeneration || token !== $auth.token || projectId !== $auth.projectId) return;
 			const [earlier, later] = results;
 			if (later) {
-				const byResident = new Map(earlier.lanes.map((lane) => [lane.resident_id, lane]));
-				for (const lane of later.lanes) {
-					const prior = byResident.get(lane.resident_id);
-					if (!prior) {
-						byResident.set(lane.resident_id, lane);
-						continue;
-					}
-					const merged = { ...prior.metrics, ...lane.metrics };
-					for (const key of Object.keys(lane.metrics) as TimelineMetricKey[]) {
-						const nextMetric = lane.metrics[key];
-						const priorSeries = prior.metrics[key]?.series;
-						if (!nextMetric || !priorSeries?.length) continue;
-						const last = priorSeries[priorSeries.length - 1].ts;
-						merged[key] = { ...nextMetric, series: [...priorSeries, ...nextMetric.series.filter((point) => point.ts > last)] };
-					}
-					byResident.set(lane.resident_id, { ...lane, metrics: merged });
-				}
-				metrics = [...byResident.values()];
+				metrics = mergeResidentMetrics(earlier.lanes, later.lanes);
 				metricsStep = Math.max(earlier.step_s, later.step_s);
 			} else {
 				metrics = earlier.lanes;
@@ -794,6 +776,9 @@
 								<div class="flex flex-wrap items-center gap-2"><Pill tone={row.status === 'active' ? 'success' : row.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(row.status)}</Pill><span class="font-medium text-ink-0">{row.gpu_profile} ×{row.gpu_count}</span>{#if residentName(row.resident_id)}<span class="text-sm text-ink-2">{residentName(row.resident_id)}</span>{/if}</div>
 								<p class="mt-2 text-sm tabular-nums text-ink-2">{formatDate(row.starts_at)} – {formatDate(row.ends_at)}</p>
 								{#if row.instance_request?.name}<p class="mt-1 text-sm text-ink-2">{row.instance_request.name}</p>{/if}
+								{#if row.mode === 'resident' && row.gpu_count > 1}
+									<p class="text-sm text-ink-2">{bookingGpuLabels(row)}</p>
+								{/if}
 								{#if row.booked_by}<p class="mt-1 text-sm text-ink-2">{row.booked_by}</p>{/if}
 								{#if row.note}<p class="mt-1 break-words text-sm text-ink-1">{row.note}</p>{/if}
 								{#if row.mode === 'on_demand' && row.can_manage && row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}

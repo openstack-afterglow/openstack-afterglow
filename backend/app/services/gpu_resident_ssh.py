@@ -33,17 +33,35 @@ action=$1
 user=$2
 reservation=$3
 expires=$4
+devices=${5-}
 state=/var/lib/afterglow-resident-access
 install -d -m 0700 -- "$state"
 exec 9>"$state/lock"
 flock -x 9
 managed="$state/$user.uid"
 active="$state/$user.reservation"
+config_dir=/etc/ssh/sshd_config.d
+env_file="$config_dir/90-afterglow-resident-$user.conf"
+removed_env="$state/$user.env-removed"
+reload_sshd() {
+    sshd -t && { systemctl reload ssh.service || systemctl reload sshd.service; }
+}
+clear_environment() {
+    if [ -f "$env_file" ]; then mv -fT -- "$env_file" "$removed_env"; fi
+    # Retain the removal marker if reload fails, so the next revoke retries it.
+    if [ -f "$removed_env" ]; then
+        reload_sshd
+        rm -f -- "$removed_env"
+    fi
+}
 if [ "$action" = revoke ]; then
     [ -f "$active" ] && [ "$(cat -- "$active")" = "$reservation" ] || exit 0
+elif [ -f "$active" ]; then
+    [ "$(cat -- "$active")" = "$reservation" ] || exit 1
 fi
 if ! entry=$(getent passwd "$user"); then
     if [ "$action" = revoke ]; then
+        clear_environment
         rm -f -- "$active"
         exit 0
     fi
@@ -65,6 +83,22 @@ if [ "$action" = grant ]; then
     line=$(printf 'expiry-time="%s" %s' "$expires" "$key")
     printf '%s\n' "$reservation" > "$active.new"
     mv -fT -- "$active.new" "$active"
+    if [ -n "$devices" ]; then
+        [[ $devices =~ ^[0-9]+(,[0-9]+)*$ ]]
+        # SetEnv applies to all SSH session types, without a user-writable shell profile.
+        tmp_env=$(mktemp -- "$config_dir/.afterglow-resident.XXXXXXXX")
+        trap 'rm -f -- "$tmp_env"' EXIT
+        printf 'Match User %s\n    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%s NVIDIA_VISIBLE_DEVICES=%s\n' \
+            "$user" "$devices" "$devices" > "$tmp_env"
+        mv -fT -- "$tmp_env" "$env_file"
+        if ! effective=$(sshd -T -C "user=$user,host=localhost,addr=127.0.0.1") || ! printf '%s\n' "$effective" | awk \
+            -v devices="$devices" 'tolower($1) == "setenv" { for (i = 2; i <= NF; i++) { seen[$i] = 1 } }
+            END { exit !(seen["CUDA_DEVICE_ORDER=PCI_BUS_ID"] && seen["CUDA_VISIBLE_DEVICES=" devices] && seen["NVIDIA_VISIBLE_DEVICES=" devices]) }'; then
+            rm -f -- "$env_file"
+            exit 1
+        fi
+        reload_sshd
+    fi
 fi
 printf '%s' "$line" | runuser -u "$user" -- /bin/bash -c '
     set -eu
@@ -81,7 +115,10 @@ printf '%s' "$line" | runuser -u "$user" -- /bin/bash -c '
     if [ -s "$tmp" ]; then printf "\n" >> "$tmp"; fi
     mv -fT -- "$tmp" authorized_keys
 ' bash "$home" "$action"
-if [ "$action" = revoke ]; then rm -f -- "$active"; fi
+if [ "$action" = revoke ]; then
+    clear_environment
+    rm -f -- "$active"
+fi
 """
 
 
@@ -192,7 +229,9 @@ async def probe(resident: GpuResidentInstance, address: str) -> str:
     return await _run(resident, address, "sudo -n true")
 
 
-def _access_command(resident: GpuResidentInstance, action: str, user: str, reservation_id: str, expires: str) -> str:
+def _access_command(
+    resident: GpuResidentInstance, action: str, user: str, reservation_id: str, expires: str, devices: str = ""
+) -> str:
     if (
         not resident.ssh_host_key
         or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user)
@@ -201,15 +240,33 @@ def _access_command(resident: GpuResidentInstance, action: str, user: str, reser
     ):
         raise ManagementSshError(UNAVAILABLE)
     return shlex.join(
-        ["sudo", "-n", "/bin/bash", "-c", ACCESS_SCRIPT, "bash", action, user, str(UUID(reservation_id)), expires]
+        [
+            "sudo",
+            "-n",
+            "/bin/bash",
+            "-c",
+            ACCESS_SCRIPT,
+            "bash",
+            action,
+            user,
+            str(UUID(reservation_id)),
+            expires,
+        ]
+        + ([devices] if devices else [])
     )
 
 
 async def grant(
-    resident: GpuResidentInstance, address: str, reservation_id: str, user: str, public_key: str, expires_at: datetime
+    resident: GpuResidentInstance,
+    address: str,
+    reservation_id: str,
+    user: str,
+    public_key: str,
+    expires_at: datetime,
+    gpu_indices: list[int] | None = None,
 ) -> None:
     expires = (expires_at.astimezone(UTC) if expires_at.tzinfo else expires_at).strftime("%Y%m%d%H%M%SZ")
-    command = _access_command(resident, "grant", user, reservation_id, expires)
+    command = _access_command(resident, "grant", user, reservation_id, expires, ",".join(map(str, gpu_indices or [])))
     await _run(resident, address, command, stdin=normalize_ssh_public_key(public_key) + "\n")
 
 

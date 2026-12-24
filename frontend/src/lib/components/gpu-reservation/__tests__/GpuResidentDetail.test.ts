@@ -32,7 +32,7 @@ const resident: ResidentInstance = {
 };
 const booking: GpuReservation = {
 	reservation_id: 'booking-now', resident_id: resident.resident_id, mode: 'resident', gpu_profile: 'H100',
-	gpu_count: 2, starts_at: '2026-12-06T09:00:00Z', ends_at: '2026-12-06T11:00:00Z',
+	gpu_count: 2, gpu_indices: [1], starts_at: '2026-12-06T09:00:00Z', ends_at: '2026-12-06T11:00:00Z',
 	status: 'active', booked_by: 'researcher-one', note: 'Train the model', revision: null,
 	instance_id: null, instance_request: null, last_error_code: null, running_after_end: false,
 	can_manage: false, access: null,
@@ -71,6 +71,7 @@ it('shows exact project metadata and current and upcoming bookings across cursor
 	for (const text of ['Research', 'H100 × 2', 'Lab Linux', 'Lab network', '203.0.113.4', 'gpu_resident_instance_missing', tr('resident.status.error'), t('row.disk', { value: '128' })]) {
 		expect(screen.getByText(text)).toBeTruthy();
 	}
+	expect(screen.getAllByText('GPU 1')).toHaveLength(2);
 	expect(screen.getByText(`${t('row.cpu', { value: '8' })} · ${t('row.ram', { value: '16' })}`)).toBeTruthy();
 	expect(screen.getByRole('link', { name: t('detail.back') }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations');
 	expect(screen.getByRole('link', { name: t('detail.instance') }).getAttribute('href')).toBe('/dashboard/compute/instances/server-one');

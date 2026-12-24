@@ -2101,6 +2101,8 @@ Instance TOP의 lane 순번·개수는 동일 `edge.netId` 안에서만 계산�
 
 ## Data and contracts
 
+**상주 GPU 공유:** additive SQL 124의 `gpu_reservations.gpu_indices`가 `NULL`이면 전체 VM을 예약한다. 같은 상주 VM의 create/update/grant는 resident profile lock 아래 GPU 집합과 게스트 계정 충돌을 확인한다. 다른 사용자의 서로소 GPU 예약은 동시에 활성화할 수 있고 회수는 예약 ID와 계정에 한정한다. 다중 GPU 타임라인은 DCGM `gpu` 라벨을 보존하며 `SetEnv` GPU 가시성은 게스트 장치 권한을 강제하지 않는다. [API 계약](docs/api/instances.md#상주-인스턴스의-gpu-선택과-타임라인).
+
 ### 정본과 cache 분리
 
 | 데이터 | authoritative storage | cache/보조 | 불변식 |
@@ -2537,9 +2539,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46fc505d8d34deedbc2baecfb780cc0a457e514a312d3a4a011ef9bc03846c2d",
-  "reviewed_at": "2026-12-24T09:27:14Z",
-  "summary": "Admin instance IPs with GPU booking refresh"
+  "source_sha256": "b7d5d66085af36572360c512618227da5bf68a28becd7f51271164ed62bf6743",
+  "reviewed_at": "2026-12-24T09:45:44Z",
+  "summary": "Per-GPU resident metrics and bookings; whole-VM bookings leave guest sshd unchanged"
 }
 ```
 <!-- architecture-review:end -->
