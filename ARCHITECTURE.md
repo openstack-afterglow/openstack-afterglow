@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "884b73571d861098808da9cfea3663a3bcd2f00f2f3f8756eea59819a6570764",
-  "reviewed_at": "2026-12-24T09:00:48Z",
-  "summary": "Login proof tests expect inherited project_member for domain managers"
+  "source_sha256": "6db4beffe5a3a21d007cf7e01a2d7047ca6f6da7dab91e3b342af278222e201a",
+  "reviewed_at": "2026-12-24T09:14:04Z",
+  "summary": "GPU booking refresh and early completion"
 }
 ```
 <!-- architecture-review:end -->
