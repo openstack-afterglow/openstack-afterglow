@@ -43,7 +43,7 @@
 	<Field for={id} label={t(recovery ? 'secondFactor.recoveryCode' : 'secondFactor.code')}
 		error={invalid ? t(recovery ? 'secondFactor.formatRecovery' : 'secondFactor.formatCode') : undefined} required>
 		<TextInput {id} bind:value={code} bind:element={input} inputmode={recovery ? 'text' : 'numeric'}
-			autocomplete={recovery ? 'off' : 'one-time-code'} maxlength={recovery ? 64 : 6}
+			autocomplete={recovery ? 'off' : 'one-time-code'} spellcheck={false} maxlength={recovery ? 64 : 6}
 			ariaInvalid={invalid} disabled={busy} required />
 	</Field>
 	<Button type="submit" ariaBusy={busy} disabled={busy}>{submitLabel ?? t('secondFactor.verify')}</Button>

@@ -521,6 +521,15 @@ describe('portable registered-source login entry', () => {
 });
 
 describe('password second factor', () => {
+	it('keeps the original request and screen when no factor challenge is returned', async () => {
+		mocks.post.mockResolvedValueOnce(response);
+		render(LoginPage);
+		await fireEvent.click((await fillCredentials()).button);
+		await waitFor(() => expect(get(auth).token).toBe(response.token));
+		expect(mocks.post).toHaveBeenCalledOnce();
+		expect(mocks.post.mock.calls[0][1]).not.toHaveProperty('code');
+		expect(screen.queryByLabelText(/^Authenticator code/)).toBeNull();
+	});
 	it('resends the original login with a code, surviving rejection of a stored session', async () => {
 		const attempt = Promise.withResolvers<LoginResponse>();
 		mocks.post.mockReturnValueOnce(attempt.promise).mockResolvedValueOnce(response);

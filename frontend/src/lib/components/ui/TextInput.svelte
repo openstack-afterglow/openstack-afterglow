@@ -14,6 +14,7 @@
 		max?: number;
 		pattern?: HTMLInputAttributes['pattern'];
 		autocomplete?: HTMLInputAttributes['autocomplete'];
+		spellcheck?: boolean;
 		inputmode?: 'text' | 'decimal' | 'numeric' | 'search' | 'email' | 'url' | 'tel';
 		element?: HTMLInputElement | null;
 		ariaLabel?: string;
@@ -37,6 +38,7 @@
 		min,
 		max,
 		autocomplete,
+		spellcheck,
 		inputmode,
 		pattern,
 		ariaLabel,
@@ -64,6 +66,7 @@
 	{min}
 	{max}
 	{autocomplete}
+	{spellcheck}
 	{inputmode}
 	{pattern}
 	aria-label={ariaLabel}

@@ -82,8 +82,8 @@ export function decodeImagePricingNotReady(body: unknown): ImagePricingNotReady 
 
 export class ApiError extends Error {
 	status: number;
-	readonly secondFactorTicket?: string;
-	readonly enrolmentTicket?: string;
+	declare readonly secondFactorTicket?: string;
+	declare readonly enrolmentTicket?: string;
 	/** Stable JSON `code`, including known signup-approval codes returned as HTTP 403 `detail`. */
 	code?: string;
 

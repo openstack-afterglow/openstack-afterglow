@@ -786,4 +786,19 @@ describe('unauthorized API redirect', () => {
 		}
 	});
 
+	it('does not refresh, clear auth or navigate over a pending second-factor result', async () => {
+		window.location.pathname = '/dashboard/account';
+		const { api, beginSecondFactorChange, refreshSession } = await import('../client');
+		const { release, settled } = beginSecondFactorChange();
+		try {
+			await settled;
+			await expect(api.get('/api/v1/protected', session.value.token, undefined, { refresh: true })).rejects.toMatchObject({ status: 401 });
+			await expect(refreshSession()).resolves.toBeNull();
+			const paths = mockFetch.mock.calls.map(([url]) => String(url));
+			expect(paths).toHaveLength(1);
+			expect(new URL(paths[0]).pathname).toBe('/api/v1/protected');
+			expect(clearAuth).not.toHaveBeenCalled();
+			expect(goto).not.toHaveBeenCalled();
+		} finally { release(); }
+	});
 });

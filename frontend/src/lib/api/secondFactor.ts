@@ -26,7 +26,9 @@ export interface SecondFactorRecovery {
 	login_required?: boolean;
 }
 
-export const secondFactorCode = (cause: unknown) => cause instanceof ApiError ? cause.code : undefined;
+export const secondFactorCode = (cause: unknown) => cause instanceof ApiError
+	? cause.status === 429 ? 'second_factor_limited' : cause.code
+	: undefined;
 
 const messages: Record<string, Parameters<typeof t>[0]> = {
 	second_factor_invalid: 'secondFactor.error.invalid',

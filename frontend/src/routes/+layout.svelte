@@ -12,6 +12,7 @@
 	import { EXPERIENCE_CATALOG_REVISION } from '$lib/i18n/experienceCatalogRevision';
 	import { isTourActive, onTourActivityChange } from '$lib/tutorial/engine';
 	import { resolvedTheme } from '$lib/stores/theme';
+	import { secondFactorResultPending } from '$lib/stores/secondFactorResult';
 	import { api, getBaseUrl, refreshSession, restoreBrowserSession } from '$lib/api/client';
 	import { startLogout } from '$lib/utils/logout';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -78,7 +79,7 @@
 	let recoveryBusy = $state(false);
 	let recoveryClock = $state(Date.now());
 	const authenticationUnavailable = $derived(
-		!!$auth.token && $authRecovery?.token === $auth.token
+		!$secondFactorResultPending && !!$auth.token && $authRecovery?.token === $auth.token
 		&& !mockup.active && !isMockAuthActive() && !isDocumentationRoute && !publicRoutes.includes($page.url.pathname),
 	);
 	const recoveryWait = $derived(Math.max(0, Math.ceil((($authRecovery?.retryAt ?? 0) - recoveryClock) / 1000)));
@@ -278,14 +279,14 @@
 	});
 
 	$effect(() => {
-		if (!mockupClientReady || $authRestoring) return;
+		if (!mockupClientReady || $authRestoring || $secondFactorResultPending) return;
 		if (!$logoutInProgress && !$isLoggedIn && !isDocumentationRoute && !publicRoutes.includes($page.url.pathname) && !isOnboardingRoute) {
 			goto(lumenSourceLoginPath($page.url.pathname), { replaceState: true });
 		}
 	});
 
 	$effect(() => {
-		if (!$logoutInProgress && $page.url.pathname !== '/logout' && $authReady && $isLoggedIn && !$auth.projectId && !isDocumentationRoute && !projectAgnostic && !isOnboardingRoute) {
+		if (!$secondFactorResultPending && !$logoutInProgress && $page.url.pathname !== '/logout' && $authReady && $isLoggedIn && !$auth.projectId && !isDocumentationRoute && !projectAgnostic && !isOnboardingRoute) {
 			storeLumenSourceContinuation($page.url.pathname);
 			goto('/select-project');
 		}
@@ -293,7 +294,7 @@
 
 	// Only restored/unverified sessions need /me; fresh mapped logins are ready.
 	$effect(() => {
-		authVerification.setEnabled($page.url.pathname !== '/logout' && !isDocumentationRoute && !mockup.active);
+		authVerification.setEnabled(!$secondFactorResultPending && $page.url.pathname !== '/logout' && !isDocumentationRoute && !mockup.active);
 	});
 
 	// Landing ↔ login only; every other navigation returns undefined and proceeds untouched.

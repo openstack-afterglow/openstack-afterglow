@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { secondFactorCode, secondFactorMessage, type SecondFactorSetup, type SecondFactorRecovery } from '$lib/api/secondFactor';
@@ -8,13 +8,14 @@
 	import SecondFactorCode from './SecondFactorCode.svelte';
 	import { secondFactorQr } from './secondFactorQr';
 
-	let { begin, confirm, oncancel, onsaved, onconfirmed, forced = false }: {
+	let { begin, confirm, oncancel, onsaved, onconfirmed, forced = false, autoStart = false }: {
 		begin: () => Promise<SecondFactorSetup>;
 		confirm: (code: string) => Promise<SecondFactorRecovery>;
 		oncancel: () => void;
 		onsaved: () => void;
 		onconfirmed?: () => void;
 		forced?: boolean;
+		autoStart?: boolean;
 	} = $props();
 	let setup = $state.raw<SecondFactorSetup>();
 	let codes = $state.raw<string[]>();
@@ -23,7 +24,12 @@
 	let closed = $state(false);
 	let active = false;
 	let controls = $state<HTMLDivElement>();
-	onMount(() => { active = true; controls?.querySelector('button')?.focus(); return () => { active = false; setup = undefined; codes = undefined; }; });
+	function focusControls() { controls?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(); }
+	onMount(() => {
+		active = true; focusControls();
+		if (autoStart) void start();
+		return () => { active = false; setup = undefined; codes = undefined; };
+	});
 	const qr = $derived.by(() => {
 		try { return setup && secondFactorQr(setup.otpauth_uri); }
 		catch { return undefined; } // The manual key remains usable if the QR cannot be rendered.
@@ -40,6 +46,7 @@
 		try { const result = await begin(); if (active) setup = result; }
 		catch (cause) { if (active) fail(cause); }
 		finally { if (active) busy = false; }
+		if (!setup && !codes) { await tick(); if (active) focusControls(); }
 	}
 	async function verify(code: string) {
 		if (busy || !setup) return;
@@ -50,6 +57,7 @@
 			setup = undefined; codes = result.recovery_codes; onconfirmed?.();
 		} catch (cause) { if (active) fail(cause); }
 		finally { if (active) busy = false; }
+		if (!setup && !codes) { await tick(); if (active) focusControls(); }
 	}
 	function saved() { codes = undefined; onsaved(); }
 </script>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ProfileSection from '$lib/components/account/ProfileSection.svelte';
   import LoginPreferenceSection from '$lib/components/account/LoginPreferenceSection.svelte';
+  import SecondFactorSection from '$lib/components/account/SecondFactorSection.svelte';
   import PasswordSection from '$lib/components/account/PasswordSection.svelte';
   import EmailNotificationsSection from '$lib/components/account/EmailNotificationsSection.svelte';
 </script>
@@ -9,6 +10,7 @@
   <ProfileSection />
   <div class="space-y-4">
     <PasswordSection />
+    <SecondFactorSection />
     <LoginPreferenceSection />
     <EmailNotificationsSection />
   </div>

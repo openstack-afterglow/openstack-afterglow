@@ -764,6 +764,19 @@ describe('provider second factor', () => {
 		]);
 		expect(JSON.stringify(sessionStorage)).not.toContain('demo-next');
 	});
+	it('continues an entry challenge even if a peer session is rejected', async () => {
+		const entry = { entry_token: 'demo-entry', action: 'connect' as const, email: 'alice@example.test', username: 'alice', domain_id: 'team' };
+		mocks.post.mockRejectedValueOnce(new ApiError(409, '', 'account_entry_required', undefined, entry))
+			.mockRejectedValueOnce(challenge('demo-entry-factor')).mockResolvedValueOnce(response);
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: t('entry.connect') }));
+		await screen.findByLabelText(/^Authenticator code/);
+		setLoginAuth({ token: 'demo-stale-peer', userId: 'alice', domainId: 'home', projectId: 'default-home' });
+		clearAuth({ broadcast: false });
+		await verify('123456');
+		await waitFor(() => expect(mocks.goto).toHaveBeenCalledWith('/dashboard', { replaceState: true }));
+		expect(mocks.post.mock.calls[2].slice(0, 2)).toEqual(['/api/v1/auth/providers/second-factor', { ticket: 'demo-entry-factor', code: '123456' }]);
+	});
 	it('offers a fresh login when the ticket expires', async () => {
 		mocks.post.mockRejectedValueOnce(challenge('demo-first')).mockRejectedValueOnce(new ApiError(401, '', 'second_factor_ticket_invalid'));
 		render(Page);
