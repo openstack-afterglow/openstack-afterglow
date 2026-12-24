@@ -1219,7 +1219,8 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
                 row.access_user,
                 row.ssh_public_key,
                 row.ends_at,
-                sorted(_gpu_set(row.gpu_indices, resident.gpu_count)) if resident.gpu_count > 1 else None,
+                # A whole-VM booking needs no device hint, so it must not depend on the guest's sshd supporting one.
+                sorted(chosen) if len(chosen := _gpu_set(row.gpu_indices, resident.gpu_count)) < resident.gpu_count else None,
             )
     except gpu_resident_ssh.ManagementSshError as exc:
         await _set_resident(resident.resident_id, {resident.status}, "starting", now=now, error_code=str(exc))
