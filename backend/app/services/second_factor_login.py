@@ -291,10 +291,15 @@ async def federated_gate(login: svc.FederatedLogin, browser_binding: str) -> Non
 
 async def redeem_federated(ticket: object, browser_binding: object, code: object) -> svc.FederatedLogin:
     """Spend the ticket and the code; returns the login that may now get a session."""
-    enrolment.require_enabled()
-    record = await _open("login", ticket, browser_binding, consume=True)
+    try:
+        record = await _open("login", ticket, browser_binding, consume=True)
+    except svc.DomainAuthError:
+        enrolment.require_enabled()
+        raise
     login = svc.FederatedLogin(**record["login"])
     try:
+        # A ticket issued before the switch was turned off still owns a proof to revoke.
+        enrolment.require_enabled()
         if await second_factor.requirement(login.user_id, "federated") != "required":
             raise _invalid()
         await enrolment.verify_login(login.user_id, code)

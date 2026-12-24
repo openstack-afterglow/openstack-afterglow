@@ -2541,9 +2541,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "8808ffb4cf07c2707bc4b95da3c3c582d58a4912f9305060920d7787eb5893ed",
-  "reviewed_at": "2026-12-24T07:50:54Z",
-  "summary": "Reuse the login second factor for account changes and correct the disabled provider response"
+  "source_sha256": "cab6f7911efac5356ef0b4163b24940977e1528079a83b5f39261b8ca26d1199",
+  "reviewed_at": "2026-12-24T08:01:34Z",
+  "summary": "Keep revoking outstanding provider proofs when second-factor authentication is disabled"
 }
 ```
 <!-- architecture-review:end -->

@@ -903,9 +903,19 @@ async def test_change_code_length_does_not_echo_input(change, code):
     change.write.assert_not_called()
 
 
-async def test_provider_second_factor_disabled_precedes_ticket_validation(sf):
+async def test_provider_second_factor_disabled_hides_ticket_errors(sf):
     sf.settings.totp_enabled = False
     sf.redis_down = True
     response = await sf.client.post(STEP, json={"ticket": "expired-ticket-" * 2, "code": "123456"})
     assert (response.status_code, response.json()["code"]) == (403, "second_factor_disabled")
+    _no_session(response)
+
+
+async def test_provider_second_factor_disabled_revokes_an_outstanding_proof(sf):
+    secret, _ = await _enrol(sf)
+    ticket = await _challenge(sf)
+    sf.settings.totp_enabled = False
+    response = await sf.client.post(STEP, json={"ticket": ticket, "code": _code(sf, secret)})
+    assert (response.status_code, response.json()["code"]) == (403, "second_factor_disabled")
+    assert _revoked(sf) == [f"native:{USER}:"]
     _no_session(response)
