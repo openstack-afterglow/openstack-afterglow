@@ -635,6 +635,8 @@ kvm_state_dir = "/var/lib/palimpsest/domains"
 # GPU 가용량을 사용자에게 노출할지 여부
 # true 시 VM 생성 위자드의 GPU Flavor 선택에서 타입별 잔여 수량이 표시됨
 available_visible = false
+# Total resident data volume GiB per user and domain; 0 defers to Cinder quota.
+resident_volume_user_gb_limit = 1024
 
 
 [database]

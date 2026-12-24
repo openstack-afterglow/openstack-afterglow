@@ -1425,10 +1425,10 @@ export const api = {
 			request<T>(path, { method: 'PATCH', body: JSON.stringify(body), signal: opts?.signal, cache: opts?.cache }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
 		);
 	},
-	delete: <T>(path: string, token?: string, projectId?: string, opts?: ApiMutationOptions) => {
+	delete: <T>(path: string, token?: string, projectId?: string, opts?: ApiMutationOptions & { jsonBody?: unknown }) => {
 		const scope = captureRequestScope(token, projectId);
 		return withMutationInvalidation(scope, () =>
-			request<T>(path, { method: 'DELETE', signal: opts?.signal, cache: opts?.cache }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
+			request<T>(path, { method: 'DELETE', body: opts?.jsonBody === undefined ? undefined : JSON.stringify(opts.jsonBody), signal: opts?.signal, cache: opts?.cache }, token, projectId, { ...opts, baseUrl: scope.baseUrl })
 		);
 	},
 
@@ -1625,7 +1625,7 @@ function bindExperienceApi(experience: ExperienceContext | undefined) {
 		post: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: Parameters<typeof api.post>[4]): Promise<T> => api.post<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
 		put: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.put<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
 		patch: <T>(path: string, body: unknown, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.patch<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
-		delete: <T>(path: string, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.delete<T>(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
+		delete: <T>(path: string, token?: string, projectId?: string, opts?: ApiMutationOptions & { jsonBody?: unknown }): Promise<T> => api.delete<T>(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
 		upload: <T>(path: string, body: FormData, token?: string, projectId?: string, opts?: { experience?: ExperienceContext; replayOnUnauthorized?: boolean }): Promise<T> => api.upload<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
 		putBlob: <T>(path: string, body: Blob, token?: string, projectId?: string, opts?: ApiMutationOptions): Promise<T> => api.putBlob<T>(path, body, token, projectId, { ...opts, experience: opts?.experience ?? experience }),
 		prefetch: (path: string, token?: string, projectId?: string, opts?: PrefetchOptions): Promise<void> => api.prefetch(path, token, projectId, { ...opts, experience: opts?.experience ?? experience }),

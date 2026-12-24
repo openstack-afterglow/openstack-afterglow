@@ -4,6 +4,7 @@
 	import { page } from '$app/stores';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import ResidentVolumes from '$lib/components/gpu-reservation/ResidentVolumes.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-resident';
@@ -164,6 +165,11 @@
 				<p class="mt-4 break-words text-sm text-ink-2">{t('detail.projectMismatch', { project: projectName })}</p>
 			{/if}
 		</Card>
+		{#if $auth.token && $auth.projectId}
+			{#key $scope}
+				<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+			{/key}
+		{/if}
 		<section aria-labelledby="resident-bookings-title">
 			<Card surface="base">
 				<h2 id="resident-bookings-title" class="mb-2 text-lg font-semibold text-ink-0">{t('detail.bookings')}</h2>

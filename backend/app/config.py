@@ -263,6 +263,7 @@ def _load_toml() -> dict:
     flat["worker_runtime_kubernetes_manage_deployments"] = wr_k8s.get("manage_deployments", False)
 
     gpu = data.get("gpu", {})
+    flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
     flat["gpu_available_visible"] = gpu.get("available_visible", False)
 
     sess = data.get("session", {})
@@ -769,6 +770,7 @@ class Settings(BaseSettings):
     notion_config_encryption_key: str = ""  # 미설정 시 k3s_kubeconfig_encryption_key 재사용
 
     # GPU
+    gpu_resident_volume_user_gb_limit: int = Field(default=1024, ge=0)
     gpu_available_visible: bool = False  # true 시 사용자에게 GPU 가용량 API 노출
 
     # 세션 관리

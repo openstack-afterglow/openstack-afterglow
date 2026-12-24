@@ -940,3 +940,19 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 다중 GPU VM은 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 연결형 VM은 `/etc/ssh/sshd_config.d/*.conf` 포함, `Match`에서 `SetEnv` 지원, `ssh.service` 또는 `sshd.service` 재로드가 필요합니다. 회수 시 해당 계정의 키와 조각만 제거하며 기존 로그인이나 프로세스는 종료하지 않습니다. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
 
 예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
+### 상주 인스턴스 데이터 볼륨
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/volumes`.
+
+| 메서드 | 상대 경로 | 요청 본문 및 권한 |
+|---|---|---|
+| GET | 기본 경로 | 본인 볼륨만 반환. 도메인 매니저는 이 VM의 모든 볼륨을 조회할 수 있습니다. |
+| POST | 기본 경로 | `{"name":"data","size_gb":100}`. 본인의 활성 예약과 프로젝트 쓰기 권한이 필요합니다. |
+| POST | `/{volume}/extend` | `{"size_gb":200,"revision":7}`. 본인의 활성 예약과 프로젝트 쓰기 권한이 필요하며 용량은 현재보다 커야 합니다. |
+| DELETE | `/{volume}` | `{"confirmation":"data"}`. 이름을 정확히 입력해야 하며 본인 또는 도메인 매니저만 삭제할 수 있습니다. 활성 예약은 필요하지 않습니다. |
+| POST | `/{volume}/retry` | 본인 또는 해당 삭제 작업을 담당할 수 있는 도메인 매니저. 기존 작업의 체크포인트를 재개합니다. |
+
+`{volume}`은 Cinder ID가 아닌 목록의 `id`입니다. GET은 `{volumes, can_write}`를 반환합니다. 쓰기는 볼륨 행(`id`, `name`, `size_gb`, `target_size_gb`, `access_user`, `is_owner`, `mount_path`, `operation`, `step`, `status`, `revision`, `last_error_code`)과 `202`를 반환합니다. 실제 처리는 워커가 하므로 `working`이면 GET으로 진행을 확인하세요. 성공적으로 삭제된 행은 목록에서 사라집니다. `mount_path`는 `ready` 상태에서 사용할 수 있습니다. `size_gb` 단위는 GiB입니다. 이름은 영문 소문자·숫자로 시작하며 소문자·숫자·`-`·`_`를 최대 48자까지 사용할 수 있습니다.
+
+`gpu_resident_volume_` 접두사의 주요 오류는 `active_booking_required`, `resident_unavailable`, `not_found`, `confirmation_required`, `name_taken`, `in_progress`, `revision_conflict`, `size_not_larger`, `limit`, `count_limit`, `quota`, `quota_unavailable`입니다. 워커의 `busy`는 볼륨이 마운트된 상태로 남았다는 뜻입니다. `create_unconfirmed`의 재시도는 Cinder에서 기존 볼륨만 찾으며 새로 생성하지 않습니다. `identity_unverified`는 소유·연결을 증명할 수 없음을, `restore_failed`는 Cinder 상태로 인해 이전 구성을 자동으로 복구하지 못했음을 뜻합니다. 상주 VM 제거는 관리 중인 볼륨이 있으면 `409 gpu_resident_has_volumes`를 반환합니다.
