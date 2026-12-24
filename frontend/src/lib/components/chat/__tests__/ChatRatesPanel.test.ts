@@ -72,7 +72,7 @@ describe('Lumen rate and limits view', () => {
 		expect(screen.getByText(t('outcome.lumen'), { selector: 'li' }).textContent).toContain('5');
 		const models = screen.getByRole('table', { name: t('models.title') });
 		expect(within(models).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['busy', 'quiet']);
-		expect(screen.getByText(t('limits.noMinuteLimit'))).toBeTruthy();
+		expect(screen.getByText(`${t('limits.noMinuteLimit')} ${t('limits.hold')}`)).toBeTruthy();
 	});
 
 	it('explains an empty period without drawing a flat chart', async () => {
@@ -123,7 +123,8 @@ describe('Lumen rate and limits view', () => {
 	});
 
 	it('sends window, model and API key filters within the domain scope', async () => {
-		render(ChatRatesPanel, { view: 'domain' });
+		const onmissing = vi.fn();
+		render(ChatRatesPanel, { view: 'domain', onmissing });
 		await screen.findByRole('table', { name: t('models.title') });
 		expect(ratesCalls()).toEqual(['/api/v1/chat/usage/rates?window=hour&scope=domain']);
 		await fireEvent.click(screen.getByRole('button', { name: t('window.month') }));
@@ -139,6 +140,11 @@ describe('Lumen rate and limits view', () => {
 		await waitFor(() => expect(ratesCalls().at(-1)).toBe('/api/v1/chat/usage/rates?window=month&api_key_id=5&scope=domain'));
 		await choose(t('filter.model'), 'busy');
 		await waitFor(() => expect(ratesCalls().at(-1)).toBe('/api/v1/chat/usage/rates?window=month&api_key_id=5&model=busy&scope=domain'));
+		// A 404 for a filtered key keeps the view: only an unfiltered 404 means the route is missing.
+		answer = async () => { throw new ApiError(404, 'Not Found'); };
+		await fireEvent.click(screen.getByRole('button', { name: t('window.day') }));
+		expect((await screen.findByRole('alert')).textContent).toContain(t('loadFailed'));
+		expect(onmissing).not.toHaveBeenCalled();
 	});
 
 	it('reports a missing route and a refused domain view to its owner', async () => {

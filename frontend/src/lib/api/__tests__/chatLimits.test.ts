@@ -49,16 +49,17 @@ describe('Lumen limits', () => {
 
 	it('names the limit, its reset time or the provider', () => {
 		expect(limitRefusalMessage({ code: 'api_key_weekly_limit', resetsAt: reset })).toBe(
-			`${t('chat.reached', { limit: limitLabel('api_key_weekly') })} ${t('chat.resets', { time: formatLimitTime(reset) })}`);
+			`${t('chat.refused', { limit: limitLabel('api_key_weekly') })} ${t('chat.resets', { time: formatLimitTime(reset) })}`);
 		expect(limitRefusalMessage({ code: 'provider_rate_limited', retryAfterSeconds: 30 })).toBe(`${t('chat.provider')} ${t('chat.retryAfter', { seconds: 30 })}`);
 		expect(limitRefusalMessage({ code: 'provider_rate_limited' })).toContain(t('chat.retryLater'));
 		expect(limitRefusal('user_weekly_limit')).toEqual({ code: 'user_weekly_limit' });
 		expect(limitRefusal(new Error('Model quota exceeded'))).toBeUndefined();
 	});
 
-	it('finds the reset time only on the blocked limit of the same kind', () => {
+	it('finds the reset time of the same kind even when only the hold did not fit', () => {
 		expect(refusalResetTime('user_monthly_limit', [entry])).toBe(reset);
-		expect(refusalResetTime('user_monthly_limit', [{ ...entry, blocked: false }])).toBeUndefined();
+		expect(refusalResetTime('user_monthly_limit', [{ ...entry, blocked: false }])).toBe(reset);
+		expect(refusalResetTime('user_monthly_limit', [{ ...entry, resets_at: null }])).toBeUndefined();
 		expect(refusalResetTime('user_weekly_limit', [entry])).toBeUndefined();
 	});
 });

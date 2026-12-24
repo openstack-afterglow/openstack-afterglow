@@ -388,7 +388,7 @@ print(final.choices[0].message.content)
 | `403 server_tool_not_allowed_for_key` | 요청에 서버/호스팅 도구(웹 검색, 코드 실행, MCP 등)가 있음 | 해당 도구를 빼고 클라이언트가 실행하는 함수 도구를 사용한다. [도구 호출](#도구-호출) 참고. |
 | `409 model_route_ambiguous` | 같은 모델 ID가 여러 provider와 일치 | `X-Lumen-Provider` 헤더를 보낸다. |
 | `domain_credit_insufficient` | 서비스 키의 도메인 선불 잔액 또는 한도 부족. OpenAI 호환 응답은 `429` | 도메인 관리자 또는 시스템 관리자에게 충전·한도 조정을 요청한다. |
-| `api_key_monthly_limit`, `api_key_weekly_limit`, `user_monthly_limit`, `user_weekly_limit` | Lumen 크레딧 한도 도달. `429`이며 `X-Lumen-Limit-Source: lumen` | 초기화 시각까지 기다리거나 한도를 올린다. 그 전에는 재시도해도 거부된다. |
+| `api_key_monthly_limit`, `api_key_weekly_limit`, `user_monthly_limit`, `user_weekly_limit` | 남은 Lumen 크레딧 부족. `429`이며 `X-Lumen-Limit-Source: lumen`. Lumen은 호출 전에 최대 예상 비용을 예약하므로 크레딧이 남아 있어도 큰 요청은 거부될 수 있다 | 초기화 시각까지 기다리거나 한도를 올린다. 크레딧이 조금 남아 있으면 최대 출력 토큰을 줄인다. 같은 요청을 바로 재시도하지 않는다. |
 | `provider_rate_limited` | 모델 제공자의 속도 제한. `429`이며 `X-Lumen-Limit-Source: provider` | `Retry-After`가 있으면 그 초만큼 기다린다. 없으면 대기 시간을 늘려 가며 다시 시도한다. |
 | `429` (그 밖) | code를 보내지 않는 이전 Lumen의 사용자 한도 또는 provider 속도 제한 | 사용량을 확인하고 나중에 다시 시도한다. |
 | `501` | 지원하지 않는 기능(Gemini `countTokens` 등) | 해당 기능을 호출하지 않는다. |

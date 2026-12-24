@@ -198,12 +198,15 @@ export function limitRefusalMessage({ code, resetsAt, retryAfterSeconds }: Limit
 	if (kind === null) {
 		return `${t('chat.provider')} ${retryAfterSeconds ? t('chat.retryAfter', { seconds: retryAfterSeconds }) : t('chat.retryLater')}`;
 	}
-	const reached = t('chat.reached', { limit: limitLabel(kind) });
-	return resetsAt ? `${reached} ${t('chat.resets', { time: formatLimitTime(resetsAt) })}` : reached;
+	const refused = t('chat.refused', { limit: limitLabel(kind) });
+	return resetsAt ? `${refused} ${t('chat.resets', { time: formatLimitTime(resetsAt) })}` : refused;
 }
 
-/** The reset time of the limit behind a refusal that did not carry one, such as a failed run event. */
+/**
+ * The reset time of the limit behind a refusal that did not carry one, such as a failed run event.
+ * The limit need not be blocked: a call is also refused when its own hold exceeds what remains.
+ */
 export function refusalResetTime(code: RefusalCode, limits: readonly UsageLimit[]): string | undefined {
 	const kind = refusalKinds[code];
-	return limits.find((entry) => entry.kind === kind && entry.blocked && entry.resets_at)?.resets_at ?? undefined;
+	return limits.find((entry) => entry.kind === kind && entry.resets_at)?.resets_at ?? undefined;
 }

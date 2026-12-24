@@ -84,7 +84,8 @@
 			rememberKeys(next.limits.flatMap((entry) => entry.api_key_id === null ? [] : [[entry.api_key_id, entry.label]]));
 		} catch (cause) {
 			if (current !== generation) return;
-			if (ratesRouteMissing(cause)) onmissing?.();
+			// A 404 for one filtered key or model says nothing about the route.
+			if (ratesRouteMissing(cause) && !apiKeyId && !model) onmissing?.();
 			else if (view === 'domain' && domainViewDenied(cause)) ondenied?.();
 			failed = true;
 			// Never leave the previous filter's numbers under the new filter.
@@ -374,6 +375,7 @@
 				{rates.request_limits?.enforced
 					? t('limits.minuteLimit', { rpm: number(rates.request_limits.rpm), tpm: number(rates.request_limits.tpm) })
 					: t('limits.noMinuteLimit')}
+				{t('limits.hold')}
 			</p>
 			{#if limits.length === 0}
 				<p class="text-xs text-ink-2">{t('limits.empty')}</p>

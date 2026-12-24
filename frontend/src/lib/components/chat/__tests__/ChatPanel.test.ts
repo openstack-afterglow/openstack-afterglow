@@ -1969,7 +1969,7 @@ describe('ChatPanel', () => {
 		const link = await screen.findByRole('link', { name: limitsT('chat.open') });
 		expect(link.getAttribute('href')).toBe('/dashboard/chat/settings?section=usage&view=rates');
 		const alert = link.closest('[role="alert"]') as HTMLElement;
-		expect(alert.textContent).toContain(limitsT('chat.reached', { limit: limitLabel('user_monthly') }));
+		expect(alert.textContent).toContain(limitsT('chat.refused', { limit: limitLabel('user_monthly') }));
 		await waitFor(() => expect(screen.getByRole('link', { name: limitsT('chat.open') }).closest('[role="alert"]')?.textContent)
 			.toContain(limitsT('chat.resets', { time: formatLimitTime(resets_at) })));
 	});

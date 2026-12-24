@@ -389,7 +389,7 @@ print(final.choices[0].message.content)
 | `403 server_tool_not_allowed_for_key` | The request includes a server or hosted tool (web search, code execution, MCP and similar) | Remove that tool and use client-executed function tools. See [Tool calling](#tool-calling). |
 | `409 model_route_ambiguous` | The model ID matches more than one provider | Send the `X-Lumen-Provider` header. |
 | `domain_credit_insufficient` | The service key's domain prepaid balance or limit is exhausted. OpenAI-compatible responses use `429` | Ask a domain manager or system administrator for a top-up or limit change. |
-| `api_key_monthly_limit`, `api_key_weekly_limit`, `user_monthly_limit`, `user_weekly_limit` | A Lumen credit limit is reached. `429` with `X-Lumen-Limit-Source: lumen` | Wait for the reset time or raise the limit. Retrying earlier keeps failing. |
+| `api_key_monthly_limit`, `api_key_weekly_limit`, `user_monthly_limit`, `user_weekly_limit` | Not enough Lumen credits left. `429` with `X-Lumen-Limit-Source: lumen`. Lumen reserves the highest possible cost before a call, so a large request can be refused while credits remain | Wait for the reset time or raise the limit. If some credits remain, lower the maximum output tokens. Do not retry the same request at once. |
 | `provider_rate_limited` | The model provider is rate limiting. `429` with `X-Lumen-Limit-Source: provider` | Wait the number of seconds in `Retry-After` when present; otherwise retry with increasing delays. |
 | `429` (other) | User limit or provider rate limit from an older Lumen that sends no code | Check usage and retry later. |
 | `501` | Unsupported feature (such as Gemini `countTokens`) | Do not call that feature. |
