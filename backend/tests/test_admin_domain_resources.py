@@ -143,6 +143,51 @@ async def test_instance_full_text_domain_intersection_precedes_stable_marker(adm
 
 
 @pytest.mark.asyncio
+async def test_instance_ip_filters_apply_before_sort_and_pagination(admin_client, resource_directory):
+    def vm(identifier, project="a1", address="10.0.0.1", status="ACTIVE"):
+        return server(
+            identifier,
+            project,
+            status=status,
+            addresses={"private": [{"addr": address, "OS-EXT-IPS:type": "fixed"}]},
+        )
+
+    rows = [
+        vm("vm-wrong-ip", address="10.0.0.10"),
+        vm("vm-wrong-domain", "b1"),
+        vm("vm-wrong-project", "a2"),
+        vm("vm-wrong-status", status="SHUTOFF"),
+        vm("vm-a"),
+        vm("vm-z"),
+        vm("different-name"),
+    ]
+    inventory = resource_directory
+    inventory.compute.get_endpoint.return_value = "http://nova"
+    native_first, native_last = MagicMock(), MagicMock()
+    native_first.json.return_value = {"servers": rows[:5], "servers_links": [{"rel": "next"}]}
+    native_last.json.return_value = {"servers": rows[5:]}
+    inventory.session.get.side_effect = [native_first, native_last] * 3
+    path = "/api/v1/admin/all-instances"
+    params = dict(domain_id="a", project_id="a1", status="ACTIVE", name="vm", sort="name_desc", limit=1)
+    params.update(ip="10.0.0.1", ip_cidr="10.0.0.0/24")
+
+    first = await admin_client.get(path, params=params)
+    assert first.status_code == 200
+    assert [row["id"] for row in first.json()["items"]] == ["vm-z"]
+    assert first.json()["count"] == 1
+    assert first.json()["next_marker"] == "vm-z"
+    second = await admin_client.get(path, params={**params, "marker": first.json()["next_marker"]})
+    assert second.status_code == 200
+    assert [row["id"] for row in second.json()["items"]] == ["vm-a"]
+    assert second.json()["count"] == 1
+    assert second.json()["next_marker"] is None
+    invalid = await admin_client.get(path, params={**params, "marker": "vm-wrong-ip"})
+    assert invalid.status_code == 400
+    assert invalid.json()["detail"] == "inventory_marker_outside_scope"
+    assert inventory.session.get.call_args_list[1].kwargs["params"]["marker"] == "vm-a"
+
+
+@pytest.mark.asyncio
 async def test_volume_summary_is_complete_but_filter_totals_match_full_filtered_inventory(
     admin_client, resource_directory
 ):
