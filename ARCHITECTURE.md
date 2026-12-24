@@ -2539,9 +2539,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "99cafb40235329561703d100947467f067b0bde8ee3abf457022edde222fb940",
-  "reviewed_at": "2026-12-24T10:09:22Z",
-  "summary": "Release 1.58.4"
+  "source_sha256": "3176fb1c1cddca5ecf37cbf28c8cff83013ae5a847be293dfd5e78f9aca7a51f",
+  "reviewed_at": "2026-12-24T10:21:31Z",
+  "summary": "GPU resident test clock"
 }
 ```
 <!-- architecture-review:end -->
