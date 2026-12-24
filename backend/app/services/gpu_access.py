@@ -161,6 +161,22 @@ def _fixed_ipv4_sync(conn, server_id: str) -> str | None:
     return None
 
 
+def _private_port_sync(conn, server_id: str) -> tuple[str, str, str | None] | None:
+    for port in conn.network.ports(device_id=server_id):
+        for item in port.fixed_ips or ():
+            try:
+                address = str(IPv4Address(item.get("ip_address")))
+            except ValueError:
+                continue
+            return address, port.network_id, item.get("subnet_id")
+    return None
+
+
+async def private_port(conn, server_id: str) -> tuple[str, str, str | None] | None:
+    """Address, network and subnet of the first fixed IPv4 in port order, the same address ``fixed_ipv4`` returns."""
+    return await run_native(_private_port_sync, conn, server_id)
+
+
 async def fixed_ipv4(conn, server_id: str) -> str | None:
     """Read the first fixed IPv4 in port order, without changing Neutron or blocking readiness on failure."""
     try:
