@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c86d63d7a5df6bf14ad30176278ea091340e08b725dddcd589c6e8f98fb4c14b",
-  "reviewed_at": "2026-12-24T08:37:25Z",
-  "summary": "Domain managers write in every project of their domain; native manager may include project_admin"
+  "source_sha256": "c24f5f72ea21045aeee01fd24c6446dd2b3c137812171c243f4318f48970c046",
+  "reviewed_at": "2026-12-24T08:38:57Z",
+  "summary": "Release 1.58.3: subnet editing, domain invitations, manager project writes, native denial messages"
 }
 ```
 <!-- architecture-review:end -->
