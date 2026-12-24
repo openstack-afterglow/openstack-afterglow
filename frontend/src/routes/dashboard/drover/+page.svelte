@@ -63,6 +63,7 @@
 	});
 </script>
 
+{#key JSON.stringify([$auth.sessionId, $auth.userId, $auth.projectId])}
 <K3sCreateClusterModal
 	bind:open={ctrl.showModal}
 	token={$auth.token ?? undefined}
@@ -71,6 +72,7 @@
 	creating={ctrl.creating}
 	onCreate={ctrl.createCluster}
 />
+{/key}
 
 
 {#if panel.selectedClusterId}

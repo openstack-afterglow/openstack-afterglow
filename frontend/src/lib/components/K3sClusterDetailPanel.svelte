@@ -9,6 +9,7 @@
   import { createK3sClusterDetailController, provideK3sClusterDetailController, type ActiveTab } from '$lib/stores/k3sClusterDetailController.svelte';
   import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
   import K3sClusterTabs from '$lib/components/k3s/K3sClusterTabs.svelte';
+  import K3sApplications from '$lib/components/dashboard/drover/K3sApplications.svelte';
   import K3sClusterMainPanel from '$lib/components/k3s/K3sClusterMainPanel.svelte';
   import K3sClusterConfigMapsCard from '$lib/components/k3s/K3sClusterConfigMapsCard.svelte';
   import K3sClusterSecretsCard from '$lib/components/k3s/K3sClusterSecretsCard.svelte';
@@ -157,6 +158,11 @@
       >
       {#if s.activeTab === 'main'}
         <K3sClusterMainPanel />
+        {#if !adminMode && $authReady && !$projectSwitching && $k3sPermissions.inventory}
+          {#key [scopeProjectId, clusterId, authorityGeneration]}
+            <K3sApplications cluster={s.cluster} token={$auth.token ?? undefined} projectId={$auth.projectId ?? undefined} editable={$k3sPermissions.editClusters} />
+          {/key}
+        {/if}
       {:else if s.activeTab === 'configmaps' && $k3sPermissions.workloads}
         <K3sNamespaceSelector />
         <K3sClusterConfigMapsCard />
