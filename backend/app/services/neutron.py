@@ -16,6 +16,7 @@ from app.models.storage import (
     AdminSubnetPort,
     AdminTopologyData,
     AdminTopologyNetwork,
+    AdminUpdateSubnetRequest,
     AllocationPool,
     DhcpBindingInfo,
     FloatingIpInfo,
@@ -548,6 +549,8 @@ def get_admin_subnet_detail(conn: openstack.connection.Connection, subnet_id: st
         ip_usage=ip_usage,
         device_names_available=device_names_available,
         allocation_pools=allocation_pools,
+        dns_nameservers=[str(value) for value in _resource_field(subnet, "dns_nameservers") or []],
+        revision_number=_resource_field(subnet, "revision_number"),
         ports=subnet_ports,
         allocations=allocations,
         dhcp_bindings=dhcp_bindings,
@@ -619,6 +622,14 @@ def update_subnet(
         ip_version=s.ip_version,
         dhcp_enabled=bool(s.is_dhcp_enabled),
     )
+
+
+def update_admin_subnet(conn: openstack.connection.Connection, subnet_id: str, req: AdminUpdateSubnetRequest) -> None:
+    """Send only the requested fields; Neutron refuses the write when the revision moved on."""
+    values = req.model_dump(mode="json", exclude_unset=True, exclude={"expected_revision"})
+    if "enable_dhcp" in values:
+        values["is_dhcp_enabled"] = values.pop("enable_dhcp")
+    conn.network.update_subnet(subnet_id, if_revision=req.expected_revision, **values)
 
 
 def create_port(

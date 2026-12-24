@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "ফ্লোটিং IP পরিষেবা",
 	"subnetDetailPage.attachmentOther": "অন্যান্য ডিভাইস",
 	"subnetDetailPage.attachmentUnattached": "সংযুক্ত নয়",
-	"networksPage.timeseriesWarning": "নেটওয়ার্কের ইতিহাস অনুপলব্ধ"
+	"networksPage.timeseriesWarning": "নেটওয়ার্কের ইতিহাস অনুপলব্ধ",
+	"subnetEdit.action": "সম্পাদনা",
+	"subnetEdit.title": "সাবনেট সম্পাদনা",
+	"subnetEdit.cidrFixed": "তৈরির পরে CIDR বদলানো যায় না।",
+	"subnetEdit.gatewayHelp": "গেটওয়ে সরাতে খালি রাখুন।",
+	"subnetEdit.poolsHelp": "স্বয়ংক্রিয় বরাদ্দের IP পরিসর। ইতিমধ্যে বরাদ্দ করা ঠিকানা বদলায় না।",
+	"subnetEdit.addPool": "পরিসর যোগ করুন",
+	"subnetEdit.removePool": "পরিসর মুছুন",
+	"subnetEdit.dns": "DNS সার্ভার",
+	"subnetEdit.dnsHelp": "প্রতি লাইনে একটি ঠিকানা লিখুন।",
+	"subnetEdit.warning": "গেটওয়ে বা DHCP বদলালে এই সাবনেটের ইনস্ট্যান্সের সংযোগে প্রভাব পড়তে পারে।",
+	"subnetEdit.save": "সংরক্ষণ",
+	"subnetEdit.conflict": "সম্পাদনার সময় সাবনেটটি অন্যত্র বদলানো হয়েছে। বন্ধ করে রিফ্রেশ করুন এবং আবার চেষ্টা করুন।",
+	"subnetEdit.reserved": "গেটওয়েটি VPN-এর জন্য সংরক্ষিত পরিসরে রয়েছে।",
+	"subnetEdit.invalid": "IP ঠিকানা ও পরিসর যাচাই করুন।",
+	"subnetEdit.unknown": "ফলাফল নিশ্চিত করা যায়নি। বন্ধ করে রিফ্রেশ করুন এবং বর্তমান মান দেখুন।"
 }
