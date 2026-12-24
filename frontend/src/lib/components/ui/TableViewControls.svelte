@@ -7,10 +7,11 @@
 	import TableFilterSheet from './TableFilterSheet.svelte';
 	import Button from './Button.svelte';
 	let { view, class: className = 'lg:hidden' }: { view: TableView<Row>; class?: string } = $props();
+	const active = $derived(Boolean(view.sort || Object.keys(view.filters).length || view.columns.some((column) => column.rangeFilter && (column.rangeFilter.min() || column.rangeFilter.max()))));
 	const hasControls = $derived(view.columns.some((column) => column.sortable !== false || column.filterable !== false));
 </script>
 
-{#if !className.split(/\s+/).includes('lg:hidden') || !tableDesktop.current}
+{#if (view.total > 0 || active) && (!className.split(/\s+/).includes('lg:hidden') || !tableDesktop.current)}
 {#if mobileViewport.current}
 	{#if hasControls}
 		<div class="table-view-controls {className}" role="group" aria-label={t('table.controls')}>
@@ -24,7 +25,7 @@
 			<TableColumnControl {view} columnKey={column.key} />
 		{/if}
 	{/each}
-	{#if view.sort || Object.keys(view.filters).length || view.columns.some((column) => column.rangeFilter && (column.rangeFilter.min() || column.rangeFilter.max()))}
+	{#if active}
 		<Button variant="ghost" size="xs" onclick={() => view.reset()}>{t('table.resetView')}</Button>
 	{/if}
 </div>

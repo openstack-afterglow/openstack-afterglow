@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-chat';
 	import { t as nativeT } from '$lib/i18n/ns/native-providers';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -44,7 +45,6 @@
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { compileRegexSearch } from '$lib/utils/regexSearch';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let { section = 'providers' }: { section?: 'providers' | 'models' | 'tools' } = $props();
 
@@ -2618,7 +2618,7 @@
 								</Field>
 							</div>
 							<fieldset disabled={registeringBulk}>
-								<TableViewControls view={availableView} class="" />
+								<TableControls view={availableView} compact />
 							</fieldset>
 							<div class="space-y-1 rounded-lg border border-line p-2">
 								{#each filteredAvailable as candidate (candidate.id)}

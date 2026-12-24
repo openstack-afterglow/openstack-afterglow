@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -7,8 +8,6 @@
 	import { Alert, Button, Field, Pagination, ResourceToolbar, SelectInput } from '$lib/components/ui';
 	import { projectNames } from '$lib/stores/projectNames';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/stores/auth';
 	import { api as baseApi, ApiError } from '$lib/api/client';
@@ -242,13 +241,13 @@
 	</div>
 
 	<ResourceToolbar label={t('networksPage.filters.label')} class="mb-3">
-		<RegexSearch id="network-search" bind:value={search} label={t('networksPage.filters.search')} placeholder={t('networksPage.filters.searchPlaceholder')} />
+		<TableControls {view} id="network-search" bind:search label={t('networksPage.filters.search')} placeholder={t('networksPage.filters.searchPlaceholder')} class="lg:hidden" />
 		<Button variant="ghost" size="sm" disabled={!hasFilters} onclick={resetFilters}>{t('networksPage.filters.reset')}</Button>
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading} onManualRefresh={() => refreshAll(true)} />
 		{/snippet}
 	</ResourceToolbar>
-	<TableViewControls {view} />
+	
 	{#if error}
 		<Alert tone="danger" title={t('networksPage.error.loadTitle')}>
 			{error}

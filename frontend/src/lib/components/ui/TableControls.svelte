@@ -11,7 +11,8 @@
 	 */
 	interface Props {
 		view: TableView<Row>;
-		id: string;
+		/** Id of the search input. Omit for a list that has filters but no text search. */
+		id?: string;
 		search?: string;
 		label?: string;
 		placeholder?: string;
@@ -31,7 +32,7 @@
 		{#if compact}
 			<TableFilterSheet {view} searchId={id} bind:search />
 		{:else}
-			<RegexSearch {id} bind:value={search} {label} {placeholder} class="table-controls-search" />
+			{#if id}<RegexSearch {id} bind:value={search} {label} {placeholder} class="table-controls-search" />{/if}
 			<TableViewControls {view} class={className} />
 		{/if}
 	</div>

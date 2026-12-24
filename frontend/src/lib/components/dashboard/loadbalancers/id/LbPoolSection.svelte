@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import type { Pool, Member } from '$lib/types/loadbalancer';
@@ -8,7 +9,6 @@
 	import { CompactResourceCard, Button, StatusChip } from '$lib/components/ui';
 	import { createTableView, type TableView } from '$lib/utils/tableView.svelte';
 	import { poolColumns } from '$lib/utils/loadBalancerTableColumns';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let {
 		pools,
@@ -81,7 +81,7 @@
 		</div>
 	{/if}
 
-	<TableViewControls {view} class="" />
+	<TableControls {view} compact />
 	{#if pools.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if pools.length === 0}
 		<p class="text-sm text-ink-2">{t('lb.pools.empty')}</p>

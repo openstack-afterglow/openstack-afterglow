@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import type { Listener } from '$lib/types/loadbalancer';
@@ -7,7 +8,6 @@
 	import { CompactResourceCard, Button, StatusChip } from '$lib/components/ui';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { listenerColumns } from '$lib/utils/loadBalancerTableColumns';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let {
 		listeners,
@@ -56,7 +56,7 @@
 		</div>
 	{/if}
 
-	<TableViewControls {view} class="" />
+	<TableControls {view} compact />
 	{#if listeners.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if listeners.length === 0}
 		<p class="text-sm text-ink-2">{t('lb.listeners.empty')}</p>

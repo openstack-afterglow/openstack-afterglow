@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { api, ApiError } from '$lib/api/client';
@@ -13,8 +14,6 @@
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let { section = 'all' }: { section?: 'all' | 'policy' | 'quotas' | 'requests' } = $props();
 	const uid = $props.id();
@@ -345,9 +344,9 @@
 			<p>{t('enrollment.mailUnconfirmed')}</p>
 			<p>{t('enrollment.oidcReviewHelp')}</p>
 			<fieldset disabled={!authorized || decisionId !== null} aria-label={t('enrollment.filter')}>
-				<RegexSearch id={`${uid}-request-search`} bind:value={queueSearch} />
+				<TableControls view={queueView} id={`${uid}-request-search`} bind:search={queueSearch} />
 				<p>{tc('table.loadedScope')}</p>
-				<TableViewControls view={queueView} class="" />
+				
 			</fieldset>
 			{#if queueError}<Alert tone="danger">{queueError}</Alert>{/if}
 			{#if queueNotice}<Alert tone="success">{queueNotice}</Alert>{/if}
