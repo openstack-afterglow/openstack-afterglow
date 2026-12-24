@@ -2543,9 +2543,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e2dfbea3c33b6a995b6c15fc34b9fa2df57fb4fc9779467b12a4313d00876cd2",
-  "reviewed_at": "2026-12-24T11:21:30Z",
-  "summary": "Store revisioned optional TOTP enforcement policy; expose system-admin security settings and bootstrap SQL125"
+  "source_sha256": "fbcf918bd54b2bbf23dd575b00310c7df0c18d8a109270994983ad0d23741da8",
+  "reviewed_at": "2026-12-24T11:32:15Z",
+  "summary": "Merge dev GPU test-clock fix alongside revisioned TOTP policy"
 }
 ```
 <!-- architecture-review:end -->
