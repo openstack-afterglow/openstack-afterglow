@@ -2500,6 +2500,7 @@ async def bulk_delete_admin_volumes(
 
     for volume_id in body.volume_ids:
         try:
+            await assert_not_borrowed(volume_id)
             affected_projects.add(await asyncio.to_thread(_delete_admin_volume, conn, volume_id))
             result = BulkDeleteVolumeResult(id=volume_id, ok=True)
         except Exception:

@@ -1184,6 +1184,7 @@ async def project_deletion_check(project_id, token_info):
 async def inspect_project_empty(project_id):
     """Trusted creation compensation uses the same exhaustive proof, no force."""
     from app.services import project_ownership_journal as journal
+    from app.services.gpu_resident_volume_loans import lent_volumes
     from app.services.project_deletion import inspect_project_resources
 
     await journal.assert_resolved(project_id)
@@ -1194,6 +1195,7 @@ async def inspect_project_empty(project_id):
         check["resources"].append(
             await identity_roles._to_completion(_provider_call(inspect_child_projects, ks, project_id))
         )
+        check["resources"] += await lent_volumes(project_id)
         check["can_delete"] = all(
             row["status"] == "skipped" or (row["status"] == "ok" and row["count"] == 0) for row in check["resources"]
         )

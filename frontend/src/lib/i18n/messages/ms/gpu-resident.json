@@ -83,7 +83,7 @@
 	"volumes.stepExtend": "Membesarkan volum Cinder",
 	"volumes.stepDelete": "Memadam volum Cinder",
 	"volumes.stepRestored": "Volum asal telah dilekap semula",
-	"volumes.hasVolumes": "Padam volum data sebelum mengalih keluar tika kekal ini.",
+	"volumes.hasVolumes": "Padam volum data dan pulangkan volum yang dipinjam sebelum mengalih keluar tika kekal ini.",
 	"loans.title": "Volum yang dipinjam daripada projek lain",
 	"loans.about": "Gunakan volum daripada projek anda yang lain pada tika ini sepanjang tempahan. Volum tidak sekali-kali diformat dan akan dikembalikan ke projek asal apabila anda memulangkannya atau tempahan tamat.",
 	"loans.quotaNotice": "Semasa dipinjam, volum dikira dalam kuota projek {project} dan boleh dilihat oleh ahli projek itu.",

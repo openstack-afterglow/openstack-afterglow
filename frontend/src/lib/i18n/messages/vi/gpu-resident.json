@@ -83,7 +83,7 @@
 	"volumes.stepExtend": "Đang mở rộng ổ đĩa Cinder",
 	"volumes.stepDelete": "Đang xóa ổ đĩa Cinder",
 	"volumes.stepRestored": "Đã gắn lại ổ đĩa ban đầu",
-	"volumes.hasVolumes": "Hãy xóa các ổ đĩa dữ liệu trước khi gỡ máy thường trực này.",
+	"volumes.hasVolumes": "Hãy xóa các ổ đĩa dữ liệu và trả lại các ổ đĩa đang mượn trước khi gỡ máy thường trực này.",
 	"loans.title": "Ổ đĩa mượn từ dự án khác",
 	"loans.about": "Dùng ổ đĩa từ dự án khác của bạn trên máy này trong thời gian đặt. Ổ đĩa không bao giờ bị định dạng và sẽ được chuyển về dự án gốc khi bạn trả lại hoặc khi lượt đặt kết thúc.",
 	"loans.quotaNotice": "Trong thời gian mượn, ổ đĩa được tính vào hạn mức của dự án {project} và các thành viên dự án đó có thể thấy ổ đĩa.",

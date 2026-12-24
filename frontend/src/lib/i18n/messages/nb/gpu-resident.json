@@ -83,7 +83,7 @@
 	"volumes.stepExtend": "Utvider Cinder-volumet",
 	"volumes.stepDelete": "Sletter Cinder-volumet",
 	"volumes.stepRestored": "Opprinnelig volum er montert igjen",
-	"volumes.hasVolumes": "Slett datavolumene før du fjerner denne faste instansen.",
+	"volumes.hasVolumes": "Slett datavolumene og lever tilbake lånte volumer før du fjerner denne faste instansen.",
 	"loans.title": "Volumer lånt fra et annet prosjekt",
 	"loans.about": "Bruk et volum fra et av de andre prosjektene dine på denne instansen mens reservasjonen varer. Det formateres aldri, og det flyttes tilbake til det opprinnelige prosjektet når du leverer det tilbake eller reservasjonen utløper.",
 	"loans.quotaNotice": "Mens volumet er utlånt, teller det mot kvoten til prosjektet {project} og er synlig for medlemmene der.",

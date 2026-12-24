@@ -83,7 +83,7 @@
 	"volumes.stepExtend": "Extending the Cinder volume",
 	"volumes.stepDelete": "Deleting the Cinder volume",
 	"volumes.stepRestored": "Original volume mounted again",
-	"volumes.hasVolumes": "Delete the data volumes before removing this resident instance.",
+	"volumes.hasVolumes": "Delete the data volumes and return borrowed volumes before removing this resident instance.",
 	"loans.title": "Volumes borrowed from another project",
 	"loans.about": "Use a volume from one of your other projects on this instance during your reservation. It is never formatted, and it goes back to the project it came from when you return it or the reservation ends.",
 	"loans.quotaNotice": "While borrowed, the volume counts against the quota of the {project} project and is visible to its members.",

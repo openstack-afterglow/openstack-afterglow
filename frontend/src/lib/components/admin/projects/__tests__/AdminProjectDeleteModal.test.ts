@@ -112,6 +112,17 @@ describe('AdminProjectDeleteModal resource inspection', () => {
 		expect(deleteButton().disabled).toBe(true);
 	});
 
+	it('names volumes lent to a resident instance and offers no way to delete them', async () => {
+		mocks.get.mockResolvedValue({ ...blockedReport(), resources: [
+			emptyResource, { ...remainingResource, kind: 'lent_volumes', service: 'volume', samples: [{ id: 'vol-1', name: 'dataset' }] },
+		] });
+		openModal();
+		expect(await screen.findByText('GPU 상주 인스턴스에 빌려준 볼륨')).toBeTruthy();
+		expect(screen.getByText(/dataset/)).toBeTruthy();
+		expect(screen.queryByRole('link', { name: /빌려준 볼륨/ })).toBeNull();
+		expect(deleteButton().disabled).toBe(true);
+	});
+
 	it('keeps unknown inventory actionable but disables empty, absent and unknown-kind cleanup', async () => {
 		mocks.get.mockResolvedValue({ ...unknownReport(), resources: [
 			unavailableResource,

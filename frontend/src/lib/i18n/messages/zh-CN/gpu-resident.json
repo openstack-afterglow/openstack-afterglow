@@ -83,7 +83,7 @@
 	"volumes.stepExtend": "正在扩展 Cinder 卷",
 	"volumes.stepDelete": "正在删除 Cinder 卷",
 	"volumes.stepRestored": "已重新挂载原卷",
-	"volumes.hasVolumes": "请先删除数据卷，再移除此常驻实例。",
+	"volumes.hasVolumes": "请先删除数据卷并归还借用的卷，再移除此常驻实例。",
 	"loans.title": "从其他项目借用的卷",
 	"loans.about": "预约期间，可以在此实例上使用您其他项目中的卷。卷不会被格式化；归还或预约结束后，会转回原项目。",
 	"loans.quotaNotice": "借用期间，该卷计入 {project} 项目的配额，并对该项目的成员可见。",

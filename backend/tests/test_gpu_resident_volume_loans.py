@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 
 from app.api.compute import gpu_resident_volumes as routes
 from app.api.compute import instances
-from app.api.identity import admin, admin_instances, admin_orphans
+from app.api.identity import admin, admin_identity, admin_instances, admin_orphans
 from app.api.storage import volumes
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
@@ -30,6 +30,9 @@ from app.services import (
     instance_usage_cleanup,
     instance_usage_scheduler,
     nova,
+    project_deletion,
+    project_ownership_journal,
+    project_service,
     volume_transfers,
 )
 from app.services import gpu_resident_volume_loan_worker as worker
@@ -672,6 +675,71 @@ async def test_no_other_screen_can_delete_detach_or_resize_a_borrowed_volume(env
             await attempt
     touched.assert_not_awaited()
     assert env.cloud.calls == calls
+
+
+@pytest.mark.asyncio
+async def test_admin_bulk_delete_skips_a_borrowed_volume_and_continues(env, monkeypatch):
+    await borrow(env)
+    deleted = []
+    monkeypatch.setattr(admin, "_delete_admin_volume", lambda conn, volume_id: deleted.append(volume_id) or VM)
+    monkeypatch.setattr(admin, "_invalidate_volume_recovery_caches", AsyncMock())
+    monkeypatch.setattr(admin, "rec", AsyncMock())
+    ordinary = str(uuid4())
+    body = SimpleNamespace(volume_ids=[env.cloud.live.id, ordinary])
+    answer = await admin.bulk_delete_admin_volumes(body, None, {})
+    assert [row.ok for row in answer.results] == [False, True] and deleted == [ordinary]
+
+
+@pytest.mark.asyncio
+async def test_project_that_lent_a_volume_cannot_be_deleted_until_it_is_back(env, monkeypatch):
+    def empty(*_):
+        return {"project_id": SOURCE, "can_delete": True, "resources": []}
+
+    async def provider(call, *args, **_):
+        return call(*args)
+
+    provider_connection = SimpleNamespace(close=lambda: None)
+    monkeypatch.setattr(admin_identity, "_project_deletion_inventory", empty)
+    monkeypatch.setattr(project_deletion, "inspect_project_resources", empty)
+    monkeypatch.setattr(project_ownership_journal, "assert_resolved", AsyncMock())
+    monkeypatch.setattr(project_service, "_provider_call", provider)
+    for name in ("get_admin_project_connection", "_get_admin_ks_client"):
+        monkeypatch.setattr(loans.keystone, name, lambda: provider_connection)
+    skipped = {"kind": "child_projects", "status": "skipped", "count": None}
+    monkeypatch.setattr(project_service, "inspect_child_projects", lambda *_: skipped)
+
+    async def reports(project):
+        return (
+            await admin_identity._project_deletion_report(None, project),
+            await project_service.inspect_project_empty(project),
+        )
+
+    ident = await borrow(env)
+    await drive(env, ident, "mounted")
+    for report in await reports(SOURCE):
+        assert report["can_delete"] is False
+        assert report["resources"][-1] == {
+            "kind": "lent_volumes",
+            "service": "volume",
+            "status": "ok",
+            "count": 1,
+            "samples": [{"id": env.cloud.live.id, "name": "dataset"}],
+            "reason": None,
+        }
+    assert all(report["can_delete"] for report in await reports("unrelated"))
+    # An unreadable ledger must not look like an empty project.
+    factory = loans.get_session_factory
+
+    def broken():
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(loans, "get_session_factory", lambda: broken)
+    for report in await reports(SOURCE):
+        assert not report["can_delete"] and report["resources"][-1]["status"] == "unavailable"
+    monkeypatch.setattr(loans, "get_session_factory", factory)
+    await release(ident)
+    await drive(env, ident, "returned")
+    assert all(report["can_delete"] for report in await reports(SOURCE))
 
 
 @pytest.mark.asyncio

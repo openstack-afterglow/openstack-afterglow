@@ -276,6 +276,30 @@ async def borrowed_volume_ids(project_id):
         return set(await session.scalars(query))
 
 
+async def lent_volumes(project_id):
+    """Extra rows for a project deletion report.
+
+    A project that lent a volume looks empty, but deleting it would leave the
+    volume without a project to return to. Any row here blocks the deletion.
+    """
+    factory = get_session_factory()
+    if factory is None:
+        return []
+    row = {"kind": "lent_volumes", "service": "volume", "samples": []}
+    try:
+        async with factory() as session:
+            query = select(Loan.volume_id, Loan.name).where(
+                Loan.source_project_id == project_id, Loan.active_volume_id.is_not(None)
+            )
+            lent = (await session.execute(query.order_by(Loan.created_at))).all()
+    except Exception:
+        return [dict(row, status="unavailable", count=None, reason="ledger_unavailable")]
+    if not lent:
+        return []
+    samples = [{"id": volume_id, "name": name} for volume_id, name in lent[:5]]
+    return [dict(row, status="ok", count=len(lent), samples=samples, reason=None)]
+
+
 async def delayed_returns():
     factory = get_session_factory()
     if factory is None:
