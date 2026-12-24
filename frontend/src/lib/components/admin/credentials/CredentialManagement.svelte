@@ -1,8 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { compileRegexSearch, matchesRegexSearch } from '$lib/utils/regexSearch';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -82,7 +82,7 @@
   </PageHeader>
   <Alert tone="info" class="mb-4">{t(kind === 'application' ? 'credentials.applicationNotice' : 'credentials.userNotice')}</Alert>
   <ResourceToolbar label={t('credentials.filters')} class="mb-4">
-    <RegexSearch id="credential-search" bind:value={search} label={t('credentials.search')} />
+    <TableControls view={tableView} id="credential-search" bind:search label={t('credentials.search')} class="lg:hidden" />
     <RegexSearch id="credential-user-search" bind:value={userSearch} label={t('credentials.userSearch')} />
     <Field label={t('credentials.user')} for="credential-user" class="min-w-0 w-full md:flex-1 md:basis-48">
       <SelectInput id="credential-user" value={ctrl.selectedUser} ariaLabel={t('credentials.user')} onchange={(event) => ctrl.selectUser((event.currentTarget as HTMLSelectElement).value)}>
@@ -92,7 +92,6 @@
     </Field>
   </ResourceToolbar>
   </div>
-  <TableViewControls view={tableView} />
   {#if ctrl.items.length && ctrl.loading}<LoadingState variant="inline" label={t('state.loading')} />{/if}
   {#if ctrl.items.length && ctrl.directoryLoading}<LoadingState variant="inline" label={t('credentials.directoryLoading')} />{/if}
   {#if ctrl.allowed}

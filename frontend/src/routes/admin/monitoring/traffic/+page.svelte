@@ -1,8 +1,7 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { untrack } from 'svelte';
 	import { createObservationView } from '$lib/components/admin/observation/observationView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { api } from '$lib/api/client';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
@@ -81,7 +80,6 @@
 	{/if}
 {/snippet}
 
-
 <PageShell>
 	<PageHeader breadcrumb={t('page.breadcrumb')} title={t('page.title')} subtitle={t('page.subtitle')}>
 		{#snippet actions()}<Button variant="secondary" disabled={loading || !allowed} onclick={() => { revision++; }}>{t('controls.refresh')}</Button>{/snippet}
@@ -128,9 +126,9 @@
 				<p class="mt-2 text-xs text-ink-2">{t('routes.note')}</p>
 				<Button variant="link" href="/admin/infrastructure-topology">{t('routes.topology')}</Button>
 				{#if !stale}
-					<RegexSearch id="traffic-route-regex" bind:value={routesView.search} />
+					<TableControls view={routesView.view} id="traffic-route-regex" bind:search={routesView.search} class="lg:hidden" />
 					<p class="text-xs text-ink-2">{commonT('table.loadedScope')}</p>
-					<TableViewControls view={routesView.view} />
+					
 				{/if}
 <ResponsiveTable class="mt-3">
 						{#snippet cards()}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { formatNumber, formatStorage } from '$lib/utils/format';
 	import type { GpuDevice } from '$lib/types/gpu';
@@ -13,7 +14,6 @@
 	import type { RemovalInspection, RemovalApproval, RemovalResult } from './removal';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -401,7 +401,7 @@
 							{/each}
 						</ul>
 					{/if}
-					<TableViewControls view={serverView} />
+					<TableControls view={serverView} class="lg:hidden" />
 					{#if serverView.rows.length === 0}<p class="py-3 text-xs text-ink-2">{detail.servers.length ? tc('table.noMatches') : t('hypervisors.removal.serversEmpty')}</p>{/if}
 					<ResponsiveTable>
 						{#snippet cards()}

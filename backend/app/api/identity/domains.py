@@ -5,6 +5,7 @@ Keystone domain IDs are the isolation boundary; names are display metadata.
 """
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -20,6 +21,7 @@ from app.services import (
     domain_display,
     domain_iam,
     domain_iam_grades,
+    domain_invites,
     domain_monitoring,
     domain_owner,
     domain_projects,
@@ -110,6 +112,21 @@ class BootstrapDefaultRequest(BaseModel):
     creator_id: str = Field(min_length=1, max_length=255)
 
 
+class InviteProject(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    project_id: str = Field(min_length=1, max_length=255)
+    role: Literal["project_reader", "project_member", "project_admin"]
+
+
+class InviteMemberRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    user_id: str = Field(min_length=1, max_length=255)
+    access: Literal["default_reader", "domain_only"]
+    projects: list[InviteProject] = Field(default_factory=list, max_length=50)
+
+
 async def _audit(token_info: dict, action: str, domain_id: str, **extra):
     await activity.record(
         project_id="",
@@ -148,6 +165,31 @@ async def list_domain_members(domain_id: str, response: Response):
         }
     except Exception as exc:
         raise _error(exc) from exc
+
+
+@router.get("/domains/{domain_id}/invite-options")
+async def domain_invite_options(domain_id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store, private"
+    try:
+        return await domain_invites.options(domain_id)
+    except Exception as exc:
+        raise _error(exc) from exc
+
+
+@router.post("/domains/{domain_id}/members", status_code=201)
+async def invite_domain_member(domain_id: str, req: InviteMemberRequest, token_info=Depends(get_token_info)):
+    """Admit an existing user of another domain, optionally with roles on this domain's projects."""
+    projects = {item.project_id: item.role for item in req.projects}
+    if len(projects) != len(req.projects):
+        raise HTTPException(422, "domain_invite_project_invalid")
+    try:
+        result = await domain_invites.invite(domain_id, req.user_id, access=req.access, projects=projects)
+    except Exception as exc:
+        raise _error(exc) from exc
+    await _audit(
+        token_info, "domain.member.invite", domain_id, user_id=req.user_id, access=req.access, projects=projects
+    )
+    return result
 
 
 @router.post("/domains", status_code=201)

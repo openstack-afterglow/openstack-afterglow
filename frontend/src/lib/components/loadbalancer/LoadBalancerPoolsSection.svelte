@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/network-resources';
   import { useLoadbalancerDetailController } from '$lib/stores/loadbalancerDetailController.svelte';
   import PoolAddForm from './PoolAddForm.svelte';
@@ -6,7 +7,6 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
   import { CompactResourceCard, Button, StatusChip } from '$lib/components/ui';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
 
   const s = useLoadbalancerDetailController();
@@ -26,7 +26,7 @@
 
   <PoolAddForm />
 
-  <TableViewControls view={s.poolView} class="" />
+  <TableControls view={s.poolView} compact />
   {#if s.pools.length > 0 && s.poolView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
   {#if s.pools.length === 0}
     <p class="text-sm text-ink-2">{t('lb.pools.empty')}</p>

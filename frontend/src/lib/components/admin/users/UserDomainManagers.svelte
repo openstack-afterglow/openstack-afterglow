@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -96,7 +95,7 @@
   <h3 id={`${id}-title`} class="text-sm font-medium text-ink-0 mb-2">{t('managers.title')}</h3>
   <p class="text-xs text-ink-2 mb-3">{t('managers.help')}</p>
   {#if error}<Alert class="mb-3">{error}</Alert>{/if}
-  <RegexSearch id={`${id}-search`} bind:value={search} /><TableViewControls {view} class="" />
+  <TableControls {view} id={`${id}-search`} bind:search />
   {#if loading}<LoadingState variant="section" label={t('state.loading')} />
   {:else if data}
     {#if view.rows.length}

@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import type { DbDatabase } from '$lib/types/database';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -76,8 +75,7 @@
 		</div>
 	{/if}
 	<div class="mb-3 space-y-3">
-		<RegexSearch id="admin-database-databases-search" bind:value={search} label={tc('table.search')} />
-		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} id="admin-database-databases-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 	{#if loadError}
 		<p role="alert" class="text-state-danger-text text-sm">{loadError}</p>

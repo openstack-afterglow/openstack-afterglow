@@ -1,8 +1,7 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { onDestroy, untrack } from 'svelte';
 	import { get } from 'svelte/store';
@@ -163,7 +162,7 @@
 				</form>
 			{/if}
 		{/if}
-		<RegexSearch id={`${uid}-search`} bind:value={tableSearch} /><TableViewControls view={tableView} class="" />
+		<TableControls view={tableView} id={`${uid}-search`} bind:search={tableSearch} />
 		<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 		{#if loading}<LoadingState variant="section" label={t('loading')}  />{:else if loaded && allowed()}
 			{#if !rows.length}<p class="text-sm text-ink-2">{t('empty')}</p>{:else}

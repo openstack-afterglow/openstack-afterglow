@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/admin-system';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -22,9 +23,7 @@
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
@@ -240,8 +239,7 @@
 
 	<div data-tour="admin-key-manager-table">
 	<div class="mb-4 space-y-3">
-		<RegexSearch id="admin-secrets-search" bind:value={search} label={tc('table.search')} />
-		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} id="admin-secrets-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 		<div data-tour={view.rows.length ? 'admin-key-manager-ready' : undefined}>
 		<ResponsiveTable>

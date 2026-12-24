@@ -33,6 +33,7 @@ def _reservation(*, project_id=PROJECT, user_id=USER, status="scheduled", starts
         resource_class="CUSTOM_PCI_10DE_2330",
         profile_fingerprint="a" * 64,
         gpu_count=count,
+        gpu_indices=None,
         starts_at=starts_at or NOW.replace(tzinfo=None),
         ends_at=ends_at or (NOW + timedelta(hours=2)).replace(tzinfo=None),
         status=status,

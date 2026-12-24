@@ -1,6 +1,6 @@
 // TopologyNetworkPanel: 읽기 전용 행, 관리자 전용 provider 행의 노출 조건, 멤버 버튼 콜백.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import TopologyNetworkPanel from '../TopologyNetworkPanel.svelte';
 import { makeFixture, makeTraffic } from './fixtures';
 import TopologyLoadBalancerPanel from '$lib/components/dashboard/network/topology/LoadBalancerDetailPanel.svelte';
@@ -104,17 +104,22 @@ describe('topology load balancer view ownership', () => {
 		const panel = render(TopologyLoadBalancerPanel, { lb, onClose });
 		const name = commonT('table.name');
 		const address = resourceT('lb.form.ipAddress');
-		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.none') }) }));
-		await fireEvent.click(screen.getByRole('button', { name: commonT('table.sortColumn', { column: address, direction: commonT('table.none') }) }));
-		for (const column of [resourceT('securityGroup.rules.protocol'), commonT('table.status')]) {
-			const label = commonT('table.filterColumn', { column });
-			await fireEvent.click(screen.getByRole('button', { name: label }));
-			await fireEvent.click(screen.getByRole('button', { name: commonT('table.selectNone') }));
-			await fireEvent.keyDown(screen.getByRole('dialog', { name: label }), { key: 'Escape' });
+		const sheet = () => within(screen.getByRole('dialog', { name: commonT('table.filtersTitle') }));
+		const sortBy = () => sheet().getByRole('combobox', { name: commonT('table.sortBy') }) as HTMLSelectElement;
+		const openFilters = async (index: number) => fireEvent.click([...document.querySelectorAll<HTMLElement>('.table-controls.compact button')][index]);
+		for (const [index, sort, filter] of [[0, name, resourceT('securityGroup.rules.protocol')], [1, address, commonT('table.status')]] as const) {
+			await openFilters(index);
+			await fireEvent.change(sortBy(), { target: { value: (sheet().getByRole('option', { name: sort }) as HTMLOptionElement).value } });
+			const section = sheet().getByText(commonT('table.filterColumn', { column: filter })).closest('details') as HTMLElement;
+			await fireEvent.click(within(section).getByRole('button', { name: commonT('table.selectNone') }));
+			await fireEvent.click(sheet().getByRole('button', { name: commonT('table.applyQuery') }));
 		}
 		await panel.rerender({ lb: structuredClone(lb), onClose });
-		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: name, direction: commonT('table.ascending') }) })).toBeTruthy();
-		expect(screen.getByRole('button', { name: commonT('table.sortColumn', { column: address, direction: commonT('table.ascending') }) })).toBeTruthy();
+		for (const [index, sort] of [[0, name], [1, address]] as const) {
+			await openFilters(index);
+			expect(sortBy().selectedOptions[0].textContent).toBe(sort);
+			await fireEvent.click(sheet().getByRole('button', { name: commonT('actions.cancel') }));
+		}
 		expect(screen.queryByText('https')).toBeNull();
 		expect(screen.queryByText('10.10.1.11:8080')).toBeNull();
 		await panel.rerender({ lb: { ...structuredClone(lb), id: 'different-lb' }, onClose });

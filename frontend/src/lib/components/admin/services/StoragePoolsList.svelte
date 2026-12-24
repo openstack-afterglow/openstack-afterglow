@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
@@ -7,8 +8,6 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import type { StoragePool } from '$lib/types/adminServices';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
 	const poolFields: TableColumn<StoragePool>[] = $derived([
@@ -39,8 +38,7 @@
 </script>
 
 <div>
-	<RegexSearch id="{id}-search" bind:value={search} placeholder={t('services.pools.searchPlaceholder')} />
-	<TableViewControls {view} class="" />
+	<TableControls {view} id="{id}-search" bind:search placeholder={t('services.pools.searchPlaceholder')} />
 	{#if loading && pools.length === 0}
 		<LoadingState variant="section" />
 	{:else if pools.length === 0}

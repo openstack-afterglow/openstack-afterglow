@@ -1,8 +1,7 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
@@ -122,7 +121,7 @@
 		<div class="flex flex-wrap gap-2"><Button type="button" onclick={() => void sendDomainInvite()} variant="primary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('inviteToDomain')}</Button><Button type="submit" variant="secondary" disabled={blocked || !session.canSubmit() || busy || loading}>{t('sendInvite')}</Button></div>
 	</form></Card>
 	<div><Button variant="secondary" disabled={busy || loading} onclick={load}>{t('refresh')}</Button></div>
-	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as row (row.id)}<CompactResourceCard>

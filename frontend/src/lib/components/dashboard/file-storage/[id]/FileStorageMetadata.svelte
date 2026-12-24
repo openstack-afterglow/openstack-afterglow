@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
  import { untrack } from 'svelte';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { t as commonT } from '$lib/i18n/ns/common';
  import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t } from '$lib/i18n/ns/file-storage';
 	import { ResponsiveTable, CompactResourceCard } from '$lib/components/ui';
@@ -21,8 +20,7 @@
 {#if Object.keys(metadata).length > 0 || search || Object.keys(view.filters).length > 0 || view.sort}
 	<div class="bg-surface-base border border-line rounded-lg p-6">
 		<h2 class="text-sm font-semibold text-ink-2 uppercase tracking-wide mb-4">{t('metadata.title')}</h2>
-		<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} />
+		<TableControls {view} id={searchId} bind:search class="lg:hidden" />
 {#if entries.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.missing')}</p>
 {:else if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 <ResponsiveTable>

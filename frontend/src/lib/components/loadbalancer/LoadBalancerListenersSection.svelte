@@ -1,11 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/network-resources';
   import { useLoadbalancerDetailController } from '$lib/stores/loadbalancerDetailController.svelte';
   import ListenerAddForm from './ListenerAddForm.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
   import { CompactResourceCard, Button, StatusChip } from '$lib/components/ui';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
 
   const s = useLoadbalancerDetailController();
@@ -25,7 +25,7 @@
 
   <ListenerAddForm />
 
-  <TableViewControls view={s.listenerView} class="" />
+  <TableControls view={s.listenerView} compact />
   {#if s.listeners.length > 0 && s.listenerView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
   {#if s.listeners.length === 0}
     <p class="text-sm text-ink-2">{t('lb.listeners.empty')}</p>

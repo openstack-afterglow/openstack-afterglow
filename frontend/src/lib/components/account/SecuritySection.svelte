@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/account';
   import { intlLocale } from '$lib/i18n/runtime.svelte';
   import RichText from '$lib/i18n/RichText.svelte';
@@ -12,8 +13,6 @@
   import Button from '$lib/components/ui/Button.svelte';
   import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { createTableView } from '$lib/utils/tableView.svelte';
   import { sessionScopeKey } from '$lib/utils/authSession';
 
@@ -164,8 +163,7 @@
 
   <!-- 활성 세션 목록 -->
   {#if removingJti}<LoadingState variant="control" label={t('security.deleting')}  />{/if}
-  <RegexSearch id={`${uid}-search`} bind:value={search} />
-  <TableViewControls {view} class="" />
+  <TableControls {view} id={`${uid}-search`} bind:search compact />
   {#if sessions.length > 0}
     <div class="mb-4 space-y-2">
       <p class="text-xs text-ink-2 mb-2"><RichText segments={t.rich('security.count', { count: sessions.length })} tags={{ count: sessionCount }} /></p>

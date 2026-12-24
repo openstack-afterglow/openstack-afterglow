@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { api } from '$lib/api/client';
@@ -10,7 +11,6 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let {
 		router,
@@ -102,7 +102,7 @@
 		</div>
 	{/if}
 
-	<TableViewControls {view} class="" />
+	<TableControls {view} compact />
 	{#if router.interfaces.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if router.interfaces.length === 0}
 		<p class="text-sm text-ink-2">{t('router.interfaces.empty')}</p>

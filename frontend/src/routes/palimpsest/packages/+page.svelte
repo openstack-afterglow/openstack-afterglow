@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import { onMount, untrack } from 'svelte';
@@ -34,9 +35,7 @@
   import { t as assetText } from '$lib/i18n/ns/palimpsest-assets';
   import type { AssetIdentity } from '$lib/api/palimpsestAssets';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import type { PackageVersion } from '$lib/api/palimpsestPackages';
   import { t as commonText } from '$lib/i18n/ns/common';
   import { t as hubText } from '$lib/i18n/ns/palimpsest-hub';
@@ -228,7 +227,6 @@
   {/if}
 {/snippet}
 
-
 <svelte:head><title>{assetText('heading')} · Palimpsest</title></svelte:head>
 <PageShell>
   <PageHeader breadcrumb="Palimpsest" title={assetText('heading')} subtitle={assetText('description')} />
@@ -284,9 +282,9 @@
             {#if controller.errors.inventory && visibleInventory.length}<Alert tone="danger">{controller.errors.inventory}</Alert><Button variant="secondary" onclick={() => controller.loadInventory()}>{t('inventory.retry')}</Button>{/if}
             {#if !controller.canRead}<Alert tone="warning">{t('inventory.denied')}</Alert>
             {:else}
-              <RegexSearch id="native-package-search" bind:value={search} label={t('search.label')} />
+              <TableControls view={inventoryView} id="native-package-search" bind:search label={t('search.label')} class={visibleInventory.length ? 'lg:hidden' : ''} />
               <p class="text-xs text-ink-2">{t('search.scope')}</p>
-              <TableViewControls view={inventoryView} class={visibleInventory.length ? 'lg:hidden' : ''} />
+              
               <p class="text-sm text-ink-2" role="status">{t('search.count', { matched: visibleInventory.length, loaded: controller.inventory?.length ?? 0 })}</p>
                 <ResponsiveTable>{#snippet cards()}{#if !visibleInventory.length}{@render packageInventoryState()}{/if}{#each visibleInventory as item (item.package_id)}<CompactResourceCard>
                   <h2 class="break-all font-mono text-sm font-medium">{item.namespace}/{item.name}</h2><p class="text-xs text-ink-2">{packageType(item.package_type)} · {t('inventory.versions', { count: item.version_count })}</p>
@@ -312,8 +310,7 @@
         {:else}
           <div id="package-keys" role="tabpanel" aria-labelledby="package-tabs-keys" tabindex="0" class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-ink-2">{t('keys.description')}</p><Button disabled={!controller.canIssue || !!controller.busy.issue || !!controller.busy.revoke || !!controller.issued} onclick={() => { resetForm(); showCreate = true; }}>{t('keys.issue')}</Button></div>
-            <RegexSearch id="native-package-key-search" bind:value={keySearch} />
-            <TableViewControls view={keyView} class={keyView.rows.length ? 'lg:hidden' : ''} />
+            <TableControls view={keyView} id="native-package-key-search" bind:search={keySearch} class={keyView.rows.length ? 'lg:hidden' : ''} />
             {#if !controller.canIssue}<Alert tone="warning">{t('keys.denied')}</Alert>{/if}
             {#if controller.errors.keys && keyView.rows.length}<Alert tone="danger">{controller.errors.keys}</Alert><Button variant="secondary" onclick={() => controller.loadKeys()}>{t('keys.retry')}</Button>{/if}
             {#if controller.errors.issue}<Alert tone="danger">{controller.errors.issue}</Alert>{/if}
@@ -365,9 +362,9 @@
     <p class="text-sm text-ink-2">{packageType(controller.detail.package_type)} · {t('context.private')} · {platforms(controller.detail.platforms)}</p>
     <div class="flex flex-wrap gap-2">{#each controller.detail.tags as tag}<Button variant="secondary" disabled={!!controller.busy.version} onclick={() => controller.resolveTag(tag.tag)}>{t('detail.resolve', { tag: tag.tag })}</Button>{/each}</div>
     <h3 class="text-sm font-semibold">{t('detail.history')}</h3>
-    <RegexSearch id="native-package-version-search" bind:value={versionSearch} />
+    <TableControls view={versionView} id="native-package-version-search" bind:search={versionSearch} />
     <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-    <TableViewControls view={versionView} class="" />
+    
     {#if controller.versions?.length && !versionView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
     {#if controller.errors.detail}<Alert tone="danger">{controller.errors.detail}</Alert>{/if}
     {#each versionView.rows as item (item.root_digest)}

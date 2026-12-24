@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { untrack } from 'svelte';
  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -6,8 +7,6 @@
  import type { AccessRule } from '$lib/types/fileStorage';
  import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { t } from '$lib/i18n/ns/file-storage';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -95,8 +94,7 @@
 		</div>
 	{/if}
 
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
+<TableControls {view} id={searchId} bind:search class={s.accessRules.length === 0 ? '' : 'lg:hidden'} />
 	{#if s.accessLoading && s.accessRules.length > 0}<LoadingState variant="inline" label={t('accessRules.loading')} />{/if}
 	{#if s.accessError && view.rows.length > 0}
 		<div class="flex items-center gap-2 py-3 px-3 bg-red-900/20 border border-red-800/50 rounded-md">

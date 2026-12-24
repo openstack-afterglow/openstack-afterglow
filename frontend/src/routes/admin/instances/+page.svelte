@@ -9,6 +9,7 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api as baseApi } from '$lib/api/client';
+	import { ApiError } from '$lib/api/errors';
 	import { createAdminInventoryApi } from '$lib/api/adminInventoryScope';
 	import { adminInventoryScope } from '$lib/stores/adminInventoryScope';
 	const api = createAdminInventoryApi(baseApi);
@@ -39,7 +40,6 @@
 	import { createResourceSelection } from '$lib/utils/resourceSelection.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { coalesceReload } from '$lib/utils/coalesceReload';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { executeBulkMutations } from '$lib/utils/bulkActions';
 	import type { ResourceSort } from '$lib/utils/resourceSort';
@@ -56,13 +56,19 @@
 	let nativeName = $state('');
 	let nativeStatus = $state('');
 	let nativeHost = $state('');
+	let ip = $state('');
+	let cidr = $state('');
+	let nativeIp = $state('');
+	let nativeCidr = $state('');
+	let cidrs = $state<string[]>([]);
+	let ipError = $state<'ip' | 'ip_cidr' | null>(null);
 	let nativeSort = $state<ResourceSort>('created_desc');
 	let availableHosts = $state<string[]>([]);
 	type OwnedInstance = AdminInstance & { project_name?: string | null; domain_name?: string | null; domain_id?: string | null };
 	const view = createTableView<OwnedInstance>({
 		rows: () => allInstances,
 		search: () => nameSearch,
-		searchable: (row) => [row.id, row.name, row.status, row.flavor_display_name ?? '', row.flavor, row.host ?? '', row.project_name ?? '', row.project_id ?? '', row.domain_name ?? '', row.domain_id ?? ''],
+		searchable: (row) => [row.id, row.name, row.status, row.flavor_display_name ?? '', row.flavor, row.host ?? '', row.project_name ?? '', row.project_id ?? '', row.domain_name ?? '', row.domain_id ?? '', ...(row.fixed_ips ?? []), ...(row.floating_ips ?? [])],
 		columns: () => [
 			{ key: 'name', label: t('instances.table.name'), value: (row) => row.name,
 				filterMode: 'single', filterFreeValue: true, filterOptions: () => [],
@@ -116,15 +122,16 @@
 	let instancesPath = $state('');
 	const unsubscribeAuth = auth.subscribe(() => { scopeRevision += 1; });
 
-	function targetsStopped(ids: readonly string[]) {
+	function targetsInStatus(ids: readonly string[], status: 'ACTIVE' | 'SHUTOFF') {
 		if (!$auth.token || !$auth.isSystemAdmin || instancesRevision !== scopeRevision || ids.length === 0
 			|| instancesPath !== listPath(markerStack[markerStack.length - 1])) return false;
 		return ids.every((id) => {
 			const row = allInstances.find((instance) => instance.id === id);
-			return row?.status === 'SHUTOFF';
+			return row?.status === status;
 		});
 	}
-	const canBulkDelete = $derived(targetsStopped([...selection.ids]));
+	const canBulkStop = $derived(targetsInStatus([...selection.ids], 'ACTIVE'));
+	const selectionStopped = $derived(targetsInStatus([...selection.ids], 'SHUTOFF'));
 
 	const visibleInstances = $derived(nativeStatus ? view.rows.filter(row => row.status === nativeStatus) : view.rows);
 	const selectableIds = $derived(new Set(visibleInstances.map((instance) => instance.id)));
@@ -137,6 +144,8 @@
 		if (nativeName) params.set('name', nativeName);
 		if (nativeStatus) params.set('status', nativeStatus);
 		if (nativeHost) params.set('host', nativeHost);
+		if (nativeIp) params.set('ip', nativeIp);
+		if (nativeCidr) params.set('ip_cidr', nativeCidr);
 		return `/api/v1/admin/all-instances?${params}`;
 	}
 	function prefetchNext() {
@@ -172,6 +181,7 @@
 		try {
 			const res = await api.get<PagedResponse<AdminInstance>>(requestPath, requestToken, requestProjectId, opts?.refresh ? { refresh: true } : undefined);
 			if (!owns()) return;
+			ipError = null;
 			allInstances = res.items;
 			instancesRevision = requestRevision;
 			instancesPath = requestPath;
@@ -181,7 +191,19 @@
 			const key = path ? JSON.stringify([path, requestToken ?? null, requestProjectId ?? null]) : null;
 			nextPrefetch.schedule(key, (signal) => path ? api.prefetch(path, requestToken, requestProjectId, { signal }) : undefined);
 		} catch (reason) {
-			if (owns()) { allInstances = []; inventoryError = reason instanceof Error ? reason.message : scopeT('state.unavailable'); }
+			if (owns()) {
+				allInstances = [];
+				nextMarker = null;
+				if (reason instanceof ApiError && reason.status === 422 && reason.message === 'inventory_invalid_ip') {
+					ipError = 'ip';
+				} else if (reason instanceof ApiError && reason.status === 422 && reason.message === 'inventory_invalid_ip_cidr') {
+					ipError = 'ip_cidr';
+				} else {
+					ipError = null;
+					inventoryError = reason instanceof ApiError && reason.status === 502 && (nativeIp || nativeCidr)
+						? t('instances.table.ipsUnavailable') : reason instanceof Error ? reason.message : scopeT('state.unavailable');
+				}
+			}
 		} finally {
 			if (owns()) {
 				loading = false;
@@ -190,6 +212,18 @@
 		}
 	}
 
+
+	async function loadCidrs() {
+		const requestToken = token;
+		const requestProject = projectId;
+		cidrs = [];
+		try {
+			const rows = await api.get<{ cidr: string }[]>('/api/v1/admin/all-subnets', requestToken, requestProject);
+			if (api.isCurrent() && token === requestToken && projectId === requestProject) {
+				cidrs = [...new Set(rows.map(row => row.cidr).filter(Boolean))].sort();
+			}
+		} catch { /* Subnet choices are optional; manual CIDR input remains available. */ }
+	}
 
 	async function loadHosts() {
 		try {
@@ -220,6 +254,19 @@
 		nextMarker = null;
 		void load(undefined, { clearSelection: true });
 	});
+	function applyIpFilters() {
+		nativeIp = ip.trim();
+		nativeCidr = cidr.trim();
+		ipError = null;
+		onFilterChange();
+	}
+	const hasFilters = $derived(!!(nameSearch || nativeName || nativeStatus || nativeHost || nativeIp || nativeCidr || Object.keys(view.filters).length));
+	function clearFilters() {
+		nameSearch = ''; nativeName = ''; nativeStatus = ''; nativeHost = ''; nativeSort = 'created_desc';
+		ip = ''; cidr = '';
+		view.reset();
+		applyIpFilters();
+	}
 	function onPrev() {
 		const prev = markerStack.slice(0, -1);
 		markerStack = prev;
@@ -270,6 +317,7 @@
 		void loadTimeseries(tsRange);
 		void loadHealth();
 		void loadHosts();
+		void loadCidrs();
 	});
 
 	async function bulkAction(action: 'start' | 'stop' | 'delete') {
@@ -349,6 +397,7 @@
 		void loadTimeseries(tsRange);
 		void loadHealth();
 		void loadHosts();
+		void loadCidrs();
 	});
 	onDestroy(() => { unsubscribeAuth(); scopeRevision += 1; loadGeneration += 1; nextPrefetch.cancel(); invalidateInstanceDetailSelection(); });
 </script>
@@ -373,14 +422,13 @@
 	{/if}
 
 	<div data-tour="admin-compute-filters">
-	<AdminInstanceFilters bind:nameSearch>
+	<AdminInstanceFilters {view} controlsClass={loading || inventoryError || ipError ? '' : 'lg:hidden'} bind:nameSearch bind:ip bind:cidr {cidrs} {ipError} onApply={applyIpFilters}>
 		{#snippet actions()}
 			<AutoRefreshControl bind:active={ar.active} bind:intervalSeconds={ar.intervalSeconds} intervalOptions={ar.intervalOptions} refreshing={loading || refreshing} onManualRefresh={() => { void load(markerStack.at(-1), { refresh: true }); void loadHealth(); }} />
 		{/snippet}
 	</AdminInstanceFilters>
 	</div>
 	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
-	<TableViewControls {view} class={loading || inventoryError ? '' : 'lg:hidden'} />
 
 	{#if !api.scoped}
 	<details class="rounded-lg border border-line bg-surface-base" data-tour="admin-compute-timeseries">
@@ -418,10 +466,10 @@
 	{#if inventoryError}<Alert tone="danger">{inventoryError}</Alert>
 	{:else if loading}
 		<LoadingState variant="surface" />
-	{:else}
+	{:else if !ipError}
 		{#if visibleInstances.length === 0}
-			<EmptyState headline={t(nameSearch || nativeName || nativeStatus || nativeHost || Object.keys(view.filters).length ? 'instances.page.filteredEmpty' : 'instances.page.empty')} description={t(nameSearch || nativeName || nativeStatus || nativeHost || Object.keys(view.filters).length ? 'instances.page.filteredEmptyDescription' : 'instances.page.emptyDescription')}>
-				{#snippet cta()}{#if nameSearch || nativeName || nativeStatus || nativeHost || Object.keys(view.filters).length}<Button variant="secondary" onclick={() => { nameSearch = ''; nativeName = ''; nativeStatus = ''; nativeHost = ''; nativeSort = 'created_desc'; view.reset(); onFilterChange(); }}>{t('instances.page.clearFilters')}</Button>{/if}{/snippet}
+			<EmptyState headline={t(hasFilters ? 'instances.page.filteredEmpty' : 'instances.page.empty')} description={t(hasFilters ? 'instances.page.filteredEmptyDescription' : 'instances.page.emptyDescription')}>
+				{#snippet cta()}{#if hasFilters}<Button variant="secondary" onclick={clearFilters}>{t('instances.page.clearFilters')}</Button>{/if}{/snippet}
 			</EmptyState>
 		{/if}
 		<div data-tour="admin-compute-ready">
@@ -440,7 +488,7 @@
 	{/if}
 	</div>
 	<footer class="flex flex-wrap items-end justify-between gap-3 pt-3" data-testid="admin-instance-list-footer">
-		{#if !loading && !inventoryError}<p class="text-sm tabular-nums text-ink-2">{t('instances.page.loadedCount', { count: allInstances.length })}</p>{/if}
+		{#if !loading && !inventoryError && !ipError}<p class="text-sm tabular-nums text-ink-2">{t('instances.page.loadedCount', { count: allInstances.length })}</p>{/if}
 		<div class="flex items-center gap-2"><label for="admin-instance-page-size" class="text-xs text-ink-2">{t('instances.page.pageSize')}</label><SelectInput id="admin-instance-page-size" bind:value={pageSizeInput} onchange={(event) => { pageSizeInput = (event.currentTarget as HTMLSelectElement).value; pageSize = Number(pageSizeInput); onFilterChange(); }}>{#each [10, 20, 30] as size}<option value={String(size)}>{size}</option>{/each}</SelectInput></div>
 		<Pagination class="!mt-0" page={markerStack.length + 1} hasPrev={!loading && markerStack.length > 0} hasNext={!loading && !inventoryError && !!nextMarker} {onPrev} {onNext} onintent={prefetchNext} />
 	</footer>
@@ -449,9 +497,9 @@
 		count={selection.count}
 		ariaLabel={t('instances.bulk.label')}
 		actions={[
-			{ key: 'start', label: t('instances.bulk.start'), tone: 'success', onAction: () => bulkAction('start') },
-			{ key: 'stop', label: t('instances.bulk.stop'), tone: 'warning', onAction: () => bulkAction('stop') },
-			...(canBulkDelete ? [{ key: 'delete', label: t('instances.bulk.delete'), tone: 'danger' as const, onAction: () => bulkAction('delete') }] : []),
+			...(selectionStopped ? [{ key: 'start', label: t('instances.bulk.start'), tone: 'success' as const, onAction: () => bulkAction('start') }] : []),
+			...(canBulkStop ? [{ key: 'stop', label: t('instances.bulk.stop'), tone: 'warning' as const, onAction: () => bulkAction('stop') }] : []),
+			...(selectionStopped ? [{ key: 'delete', label: t('instances.bulk.delete'), tone: 'danger' as const, onAction: () => bulkAction('delete') }] : []),
 		]}
 		busy={bulkActioning}
 		onClear={() => selection.clear()}

@@ -1,11 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { untrack } from 'svelte';
 	import { authDisplayContext } from '$lib/stores/authDisplayContext';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import { useFsWizard, type MetaEntry } from '$lib/stores/fileStorageWizardStore.svelte';
 	import { t } from '$lib/i18n/ns/file-storage';
@@ -90,8 +89,7 @@
 			<span class="block text-xs text-ink-2 uppercase tracking-wide">{t('wizard.basic.metadata')}</span>
 			<button type="button" onclick={s.addMeta} class="text-xs text-warm-text hover:text-warm-text-hover transition-colors">{t('wizard.actions.add')}</button>
 		</div>
-		<RegexSearch id={searchId} bind:value={search} />
-		<TableViewControls {view} class="" />
+		<TableControls {view} id={searchId} bind:search />
 		{#if editableRows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
 		<ResponsiveTable>
 			{#snippet cards()}

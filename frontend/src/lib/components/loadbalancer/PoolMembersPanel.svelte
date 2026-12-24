@@ -1,11 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { t } from '$lib/i18n/ns/network-resources';
   import { useLoadbalancerDetailController } from '$lib/stores/loadbalancerDetailController.svelte';
   import Button from '$lib/components/ui/Button.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
   import { CompactResourceCard, StatusChip } from '$lib/components/ui';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as tc } from '$lib/i18n/ns/common';
 
   interface Props {
@@ -60,7 +60,7 @@
     </div>
   {/if}
 
-  <TableViewControls view={s.memberView} class="" />
+  <TableControls view={s.memberView} compact />
   {#if !s.membersError && s.selectedPoolMembers.length > 0 && s.memberView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
   {#if s.membersError}
     <p role="alert" class="text-state-danger-text text-sm">{s.membersError}</p>

@@ -241,7 +241,13 @@ Instance and volume lists in project and administrator views retain creation-tim
 
 자동 새로고침 메뉴는 전체 화면의 기본 주기를 계속 표시한다. 작업이 진행 중인 행 또는 열린 리소스만 더 자주 갱신되며 다른 행과 주변 섹션은 그대로 둔다. 전체 표를 로딩 상태로 되돌리거나 사용자가 선택한 주기를 임의로 바꾸지 않는다.
 
-목록의 `ResourceToolbar`에는 항상 정규식인 `RegexSearch`와 새로고침을 둔다. 표시용 상태·유형·크기 등의 필터나 정렬 select를 검색 옆에 반복하지 않고 desktop 표의 해당 열 제목에 `TableColumnHeader`, div-grid 제목에는 `TableColumnControl`을 둔다. `<1024px` 카드에서는 같은 view의 `TableViewControls`를 노출한다. 실제 서버 범위·기간·provider query는 별도로 명시하며 부분 페이지에 전체 검색/정렬을 약속하지 않는다. 입력·작업 하단 정렬과44px mobile touch target, 기존 detail/header의 inline 새로고침과 footer `Pagination` 계약은 유지한다.
+테이블·목록의 검색과 필터는 `TableControls` 하나로만 붙인다. 검색창과 필터 줄을 따로 두지 않는다.
+- 전체 목록과 선택용 목록: 기본 형식. 정규식 검색과 필터를 목록 바로 위 한 줄에 둔다.
+- 상세 화면 안의 목록: `compact`. 필터 버튼 하나만 두고 검색은 필터 시트 안에서 한다.
+- 행이 하나도 없으면 아무것도 그리지 않는다. 검색·필터·정렬이 걸려 있으면 해제할 수 있도록 유지한다. 후보를 나중에 불러오는 선택 화면만 `persistent`로 검색창을 유지한다.
+- 검색 하나를 여러 목록이 함께 쓰는 화면(에셋 검색, 프로젝트 접근 권한)과 폴더 밖까지 찾는 오브젝트 브라우저만 `RegexSearch`와 `TableViewControls`를 직접 조합한다.
+
+목록의 `ResourceToolbar`에는 `TableControls`와 새로고침을 둔다. 표시용 상태·유형·크기 등의 필터나 정렬 select를 검색 옆에 반복하지 않고 desktop 표의 해당 열 제목에 `TableColumnHeader`, div-grid 제목에는 `TableColumnControl`을 둔다. `<1024px` 카드에서는 같은 view의 `TableViewControls`를 노출한다. 실제 서버 범위·기간·provider query는 별도로 명시하며 부분 페이지에 전체 검색/정렬을 약속하지 않는다. 입력·작업 하단 정렬과44px mobile touch target, 기존 detail/header의 inline 새로고침과 footer `Pagination` 계약은 유지한다.
 
 Mobile (`<768px`) card mode replaces the per-column row with one `필터` trigger from the same `TableViewControls`, badged with the number of columns that have an active value or range condition. It opens the existing full-width `SlideOver` with every sort and column filter of that view. Edits remain a local draft until `조회하기`, which commits only changed conditions through the view's existing setters; cancel/Escape discards the draft and `열 조건 초기화` clears only the draft. Pages whose native column callbacks reload provider data wrap that reload in `coalesceReload`, so one apply (or reset) issues one query with the final conditions. Tablet card mode (768–1023px) keeps the per-column controls, and desktop headers are unchanged. On mobile the shared `AutoRefreshControl` shows only a 44px round icon-only refresh button (accessible name `지금 새로고침`) without the interval select or label; the bound polling state and interval keep running unchanged, and tablet/desktop keep the labelled interval select.
 

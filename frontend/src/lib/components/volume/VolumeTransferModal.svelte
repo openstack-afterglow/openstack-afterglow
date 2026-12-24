@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { onDestroy, untrack } from 'svelte';
@@ -313,7 +312,7 @@
 					</Field>
 				{/if}
 			{:else if entryMode === 'list'}
- <RegexSearch id="volume-transfer-search" bind:value={transferSearch} /><TableViewControls {view} class="" />
+ <TableControls {view} id="volume-transfer-search" bind:search={transferSearch} />
 {#if !busy && transfers.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
 				<p class="text-sm text-ink-2">{t('transferModal.listHelp')}</p>
 				{#if !busy && !error && transfers.length === 0}<p class="text-sm text-ink-2">{t('transferModal.empty')}</p>{/if}

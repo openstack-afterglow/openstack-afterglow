@@ -4,16 +4,17 @@
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { residentStatusLabel } from '$lib/utils/residentStatus';
-	import type { GpuReservation, ResidentInstance, ResidentLaneMetrics } from '$lib/types/gpuReservation';
+	import type { GpuReservation, ResidentInstance, ResidentLaneMetrics, TimelineMetrics } from '$lib/types/gpuReservation';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import {
-		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, residentWindowTaken, selectResidentWindow,
+		HOUR_MS, MAX_HORIZON_MS, QUARTER_HOUR_MS, defaultResidentSelection, residentWindowConflict, residentWindowTaken, selectResidentWindow,
 		statusHoldsResidentWindow, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import {
 		TIMELINE_RANGES,
 		clipBlock,
 		formatPercent,
+		gpuIndexes,
 		latestValue,
 		percentAt,
 		residentIpSuffix,
@@ -28,6 +29,7 @@
 		flavors?: FlavorOption[];
 		username?: string | null;
 		list?: Snippet;
+		refresh?: Snippet;
 		onopenkeys?: () => void;
 		metrics: ResidentLaneMetrics[];
 		metricsError?: boolean;
@@ -51,6 +53,7 @@
 		flavors = [],
 		username = null,
 		list,
+		refresh,
 		onopenkeys,
 		metrics,
 		metricsError = false,
@@ -77,7 +80,7 @@
 	let viewMode = $state('grid');
 	let preview = $state<{ at: number; x: number; y: number } | null>(null);
 	let selectionError = $state('');
-	let drag = $state<{ id: number; residentId: string; anchorX: number; anchor: number; selection: ReservationSelection | null } | null>(null);
+	let drag = $state<{ id: number; residentId: string; gpuIndex?: number; anchorX: number; anchor: number; selection: ReservationSelection | null } | null>(null);
 	let suppressClick = false;
 
 	// Start with "now" in view; a phone shows only a slice of the axis. Later refreshes never move the scroll.
@@ -131,7 +134,7 @@
 	const latestSample = $derived.by(() => {
 		let latest: number | undefined;
 		for (const lane of metrics) {
-			for (const metric of Object.values(lane.metrics)) {
+			for (const metric of [lane.metrics, ...Object.values(lane.gpu_metrics ?? {})].flatMap(Object.values)) {
 				const sample = metric?.series.at(-1);
 				if (sample && (latest === undefined || sample.ts > latest)) latest = sample.ts;
 			}
@@ -175,13 +178,13 @@
 		return view.start + (view.end - view.start) * percent;
 	}
 
-	function startDrag(event: PointerEvent, residentId: string): void {
+	function startDrag(event: PointerEvent, residentId: string, gpuIndex?: number): void {
 		suppressClick = false;
 		preview = null;
 		if (event.button !== 0 || event.pointerType === 'touch' || drag) return;
 		const target = event.currentTarget as HTMLButtonElement;
 		target.setPointerCapture?.(event.pointerId);
-		drag = { id: event.pointerId, residentId, anchorX: event.clientX, anchor: trackTime(target, event.clientX), selection: null };
+		drag = { id: event.pointerId, residentId, gpuIndex, anchorX: event.clientX, anchor: trackTime(target, event.clientX), selection: null };
 	}
 
 	function moveDrag(event: PointerEvent): void {
@@ -202,46 +205,50 @@
 	function finishDrag(event: PointerEvent): void {
 		if (!drag || event.pointerId !== drag.id) return;
 		moveDrag(event);
-		const { selection, residentId } = drag;
+		const { selection, residentId, gpuIndex } = drag;
 		drag = null;
 		if (!selection) return;
 		suppressClick = true;
-		registerWindow(residentId, selection);
+		registerWindow(residentId, selection, gpuIndex);
 	}
 
-	function registerWindow(residentId: string, selection: ReservationSelection): void {
+	function registerWindow(residentId: string, selection: ReservationSelection, gpuIndex?: number): void {
 		preview = null;
 		const { start, end } = selection;
+		const gpuIndices = gpuIndex === undefined ? undefined : [gpuIndex];
+		const conflict = residentWindowConflict(reservations, residentId, start, end, undefined, gpuIndices);
 		if (start > now + MAX_HORIZON_MS) {
 			selectionError = t('error.gpu_reservation_start_too_far');
-		} else if (residentWindowTaken(reservations, residentId, start, end)) {
-			selectionError = t('error.gpu_resident_window_taken');
+		} else if (conflict) {
+			selectionError = t(`error.${conflict}`);
 		} else {
 			selectionError = '';
-			onregister(residentId, selection);
+			onregister(residentId, gpuIndices ? { ...selection, gpuIndices } : selection);
 		}
 	}
 
-	function clickTrack(event: MouseEvent, residentId: string): void {
+	function clickTrack(event: MouseEvent, residentId: string, gpuIndex?: number): void {
 		if (event.detail === 0) {
 			selectionError = '';
-			onregister(residentId);
+			if (gpuIndex === undefined) onregister(residentId);
+			else onregister(residentId, { ...defaultResidentSelection(now), gpuIndices: [gpuIndex] });
 		} else if (!suppressClick) {
 			const at = trackTime(event.currentTarget, event.clientX);
-			registerWindow(residentId, selectResidentWindow(at, at, Date.now(), false));
+			registerWindow(residentId, selectResidentWindow(at, at, Date.now(), false), gpuIndex);
 		}
 		suppressClick = false;
 	}
 
-	function laneBlocks(residentId: string) {
+	function laneBlocks(residentId: string, gpuIndex?: number) {
 		return reservations
-			.filter((row) => row.resident_id === residentId && shownStatus(row.status))
+			.filter((row) => row.resident_id === residentId && shownStatus(row.status)
+				&& (gpuIndex === undefined || !row.gpu_indices || row.gpu_indices.includes(gpuIndex)))
 			.map((row) => ({ row, block: clipBlock(row.starts_at, row.ends_at, view) }))
 			.filter((item): item is { row: GpuReservation; block: NonNullable<ReturnType<typeof clipBlock>> } => item.block !== null);
 	}
 
-	function reading(lane: ResidentLaneMetrics | undefined, key: 'gpu_util' | 'gpu_mem' | 'cpu' | 'memory'): number | null {
-		return latestValue(lane?.metrics[key]?.series);
+	function reading(metrics: TimelineMetrics | undefined, key: 'gpu_util' | 'gpu_mem' | 'cpu' | 'memory'): number | null {
+		return latestValue(metrics?.[key]?.series);
 	}
 </script>
 
@@ -263,6 +270,7 @@
 			{#if canRegister}
 				<Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button>
 			{/if}
+			{#if refresh}{@render refresh()}{/if}
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}
 		</div>
 	</div>
@@ -331,12 +339,8 @@
 
 				{#each visibleLanes as lane (lane.resident_id)}
 					{@const series = metricsById.get(lane.resident_id)}
-					{@const util = sparkline(series?.metrics.gpu_util?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
-					{@const mem = sparkline(series?.metrics.gpu_mem?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
 					{@const flavor = flavorById.get(lane.flavor_id ?? '')}
 					{@const suffix = residentIpSuffix(lane.floating_ip)}
-					{@const gpu = reading(series, 'gpu_util')}
-					{@const vram = reading(series, 'gpu_mem')}
 					<div class="timeline-label lane-label">
 						<div class="lane-card">
 							<div class="flex items-baseline justify-between gap-2">
@@ -345,10 +349,12 @@
 							</div>
 							<div class="my-1"><Pill size="xs" tone={lane.ready ? 'success' : lane.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(lane.status)}</Pill></div>
 							{#if !compact}
-								{@render meter(t('timeline.cpu'), reading(series, 'cpu'))}
-								{@render meter(t('timeline.memory'), reading(series, 'memory'))}
-								{@render meter('GPU', gpu)}
-								{@render meter(t('timeline.gpuMem'), vram)}
+								{@render meter(t('timeline.cpu'), reading(series?.metrics, 'cpu'))}
+								{@render meter(t('timeline.memory'), reading(series?.metrics, 'memory'))}
+								{#if lane.gpu_count === 1}
+									{@render meter('GPU', reading(series?.metrics, 'gpu_util'))}
+									{@render meter(t('timeline.gpuMem'), reading(series?.metrics, 'gpu_mem'))}
+								{/if}
 							{/if}
 							<div class="mt-1 flex flex-wrap gap-1">
 								<Pill size="xs">{lane.gpu_profile} ×{lane.gpu_count}</Pill>
@@ -359,61 +365,16 @@
 							</div>
 						</div>
 					</div>
-					<div class="lane-summary flex flex-col justify-center">
-						<strong class="text-sm text-ink-0">GPU</strong>
-						<span>{t('timeline.use')} {formatPercent(gpu)}</span>
-						<span>{t('timeline.gpuMem')} {formatPercent(vram)}</span>
-					</div>
-					<div class="track" role="group" aria-label={t('timeline.lane', { name: lane.name })}>
-						{#each ticks as tick (tick.at)}<span class="track-line" class:track-major={tick.major} style:left="{percentAt(tick.at, view)}%" aria-hidden="true"></span>{/each}
-						<span class="track-future" style:left="{Math.min(Math.max(nowPercent, 0), 100)}%" aria-hidden="true"></span>
-						<svg class="chart" viewBox="0 0 {CHART_WIDTH} {CHART_HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
-							{#each util.area as path}<path d={path} class="area-util" />{/each}
-							{#each mem.line as path}<path d={path} class="line-mem" vector-effect="non-scaling-stroke" />{/each}
-							{#each util.line as path}<path d={path} class="line-util" vector-effect="non-scaling-stroke" />{/each}
-						</svg>
-						{#if !series || !series.metrics.gpu_util?.series.length}
-							<p class="no-data">{t('timeline.noMetrics')}</p>
-						{/if}
-						{#if canRegister && lane.status !== 'removing'}
-							<button type="button" class="track-create" aria-haspopup="dialog" aria-label={t('timeline.registerLane', { name: lane.name })}
-								onpointerdown={(event) => startDrag(event, lane.resident_id)} onpointermove={moveDrag} onpointerup={finishDrag}
-								onpointerleave={() => (preview = null)} onpointercancel={() => (drag = null)} onlostpointercapture={() => (drag = null)}
-								onclick={(event) => clickTrack(event, lane.resident_id)}
-							></button>
-						{/if}
-						{#if drag?.residentId === lane.resident_id && drag.selection}
-							{@const left = percentAt(drag.selection.start, view)}
-							{@const right = percentAt(drag.selection.end, view)}
-							<span class="selection" class:selection-taken={residentWindowTaken(reservations, lane.resident_id, drag.selection.start, drag.selection.end)}
-								style:left="{left}%" style:width="{right - left}%" aria-hidden="true"></span>
-						{/if}
-						{#each laneBlocks(lane.resident_id) as item (item.row.reservation_id)}
-							{@const own = item.row.can_manage}
-							{@const who = own ? username || t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
-							{@const caption = item.row.note ? `${who} · ${item.row.note}` : who}
-							{@const duration = durationFormat.format((Date.parse(item.row.ends_at) - Date.parse(item.row.starts_at)) / HOUR_MS)}
-							{@const description = t('timeline.blockLabel', { status: caption, start: timeFormat.format(Date.parse(item.row.starts_at)), end: timeFormat.format(Date.parse(item.row.ends_at)) })}
-							<button
-								type="button"
-								class="block"
-								class:block-own={own}
-								class:block-selected={selectedId === item.row.reservation_id}
-								class:block-cut-start={item.block.clippedStart}
-								class:block-cut-end={item.block.clippedEnd}
-								style:left="{item.block.left}%"
-								style:width="{item.block.width}%"
-								aria-pressed={selectedId === item.row.reservation_id}
-								aria-haspopup="dialog"
-								aria-label={`${description} · ${duration}`}
-								title={`${description} · ${duration} · ${statusLabel(item.row.status)}`}
-								onclick={() => onselect(item.row.reservation_id)}
-							>
-								<span class="block-text">{caption}</span>
-							</button>
+					{#if lane.gpu_count > 1}
+						<div class="lane-summary"></div>
+						<div class="track" aria-hidden="true">{@render gridlines()}</div>
+						{#each gpuIndexes(lane.gpu_count) as index (index)}
+							<div class="timeline-label gpu-lane-label">GPU {index}</div>
+							{@render gpuTrack(lane, series?.gpu_metrics?.[index], index)}
 						{/each}
-						{#if nowInView}<span class="track-now" style:left="{nowPercent}%" aria-hidden="true"></span>{/if}
-					</div>
+					{:else}
+						{@render gpuTrack(lane, series?.metrics)}
+					{/if}
 				{/each}
 			</div>
 		</div>
@@ -426,6 +387,74 @@
 		{/if}
 	{/if}
 </section>
+
+{#snippet gridlines()}
+	{#each ticks as tick (tick.at)}<span class="track-line" class:track-major={tick.major} style:left="{percentAt(tick.at, view)}%" aria-hidden="true"></span>{/each}
+	<span class="track-future" style:left="{Math.min(Math.max(nowPercent, 0), 100)}%" aria-hidden="true"></span>
+	{#if nowInView}<span class="track-now" style:left="{nowPercent}%" aria-hidden="true"></span>{/if}
+{/snippet}
+
+{#snippet gpuTrack(lane: ResidentInstance, series: TimelineMetrics | undefined, index?: number)}
+	{@const gpuLabel = index === undefined ? 'GPU' : `GPU ${index}`}
+	{@const trackName = index === undefined ? lane.name : `${lane.name} · ${gpuLabel}`}
+	{@const gpu = reading(series, 'gpu_util')}
+	{@const vram = reading(series, 'gpu_mem')}
+	{@const util = sparkline(series?.gpu_util?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
+	{@const mem = sparkline(series?.gpu_mem?.series ?? [], view, CHART_WIDTH, CHART_HEIGHT, { stepSeconds })}
+	<div class="lane-summary flex flex-col justify-center">
+		{#if index === undefined}<strong class="text-sm text-ink-0">GPU</strong>{/if}
+		<span>{t('timeline.use')} {gpu === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(gpu)}</span>
+		<span>{t('timeline.gpuMem')} {vram === null && index !== undefined ? t('timeline.metricUnavailable') : formatPercent(vram)}</span>
+	</div>
+	<div class="track" role="group" aria-label={t('timeline.lane', { name: trackName })}>
+		{@render gridlines()}
+		<svg class="chart" viewBox="0 0 {CHART_WIDTH} {CHART_HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
+			{#each util.area as path}<path d={path} class="area-util" />{/each}
+			{#each mem.line as path}<path d={path} class="line-mem" vector-effect="non-scaling-stroke" />{/each}
+			{#each util.line as path}<path d={path} class="line-util" vector-effect="non-scaling-stroke" />{/each}
+		</svg>
+		{#if !series?.gpu_util?.series.length && !series?.gpu_mem?.series.length}
+			<p class="no-data">{t('timeline.noMetrics')}</p>
+		{/if}
+		{#if canRegister && lane.status !== 'removing'}
+			<button type="button" class="track-create" aria-haspopup="dialog" aria-label={t('timeline.registerLane', { name: trackName })}
+				onpointerdown={(event) => startDrag(event, lane.resident_id, index)} onpointermove={moveDrag} onpointerup={finishDrag}
+				onpointerleave={() => (preview = null)} onpointercancel={() => (drag = null)} onlostpointercapture={() => (drag = null)}
+				onclick={(event) => clickTrack(event, lane.resident_id, index)}
+			></button>
+		{/if}
+		{#if drag?.residentId === lane.resident_id && drag.gpuIndex === index && drag.selection}
+			{@const left = percentAt(drag.selection.start, view)}
+			{@const right = percentAt(drag.selection.end, view)}
+			<span class="selection" class:selection-taken={residentWindowTaken(reservations, lane.resident_id, drag.selection.start, drag.selection.end, undefined, index === undefined ? undefined : [index])}
+				style:left="{left}%" style:width="{right - left}%" aria-hidden="true"></span>
+		{/if}
+		{#each laneBlocks(lane.resident_id, index) as item (item.row.reservation_id)}
+			{@const own = item.row.can_manage}
+			{@const who = own ? username || t('timeline.ownReservation') : item.row.booked_by || t('timeline.otherReservation')}
+			{@const caption = item.row.note ? `${who} · ${item.row.note}` : who}
+			{@const duration = durationFormat.format((Date.parse(item.row.ends_at) - Date.parse(item.row.starts_at)) / HOUR_MS)}
+			{@const description = t('timeline.blockLabel', { status: caption, start: timeFormat.format(Date.parse(item.row.starts_at)), end: timeFormat.format(Date.parse(item.row.ends_at)) })}
+			<button
+				type="button"
+				class="block"
+				class:block-own={own}
+				class:block-selected={selectedId === item.row.reservation_id}
+				class:block-cut-start={item.block.clippedStart}
+				class:block-cut-end={item.block.clippedEnd}
+				style:left="{item.block.left}%"
+				style:width="{item.block.width}%"
+				aria-pressed={selectedId === item.row.reservation_id}
+				aria-haspopup="dialog"
+				aria-label={`${description} · ${duration}`}
+				title={`${description} · ${duration} · ${statusLabel(item.row.status)}`}
+				onclick={() => onselect(item.row.reservation_id)}
+			>
+				<span class="block-text">{caption}</span>
+			</button>
+		{/each}
+	</div>
+{/snippet}
 
 {#snippet meter(label: string, value: number | null)}
 	<div class="mini-meter">
@@ -456,6 +485,8 @@
 		background: var(--color-surface-base);
 	}
 	.timeline-label { left: 0; padding: 0.25rem; }
+	.gpu-lane-label { align-content: center; padding-inline-start: 1rem; color: var(--color-ink-1); }
+	.lane-summary span { overflow-wrap: anywhere; }
 	.lane-summary {
 		left: var(--lane-width);
 		padding: 0.375rem;

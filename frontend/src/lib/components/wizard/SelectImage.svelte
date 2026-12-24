@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import type { ImageInfo } from '$lib/types/compute';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import { hasGpuImageMetadata, imageFlavorProfile, imageRecommendations } from '$lib/utils/imageRecommendation';
 	import { createImageCatalog, currentImagesByReference, imageReferenceParts, imageUploadInstant } from '$lib/stores/imageCatalog.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import type { ImageTagGroup } from '$lib/stores/imageCatalog.svelte';
 	import { formatSize } from '$lib/utils/format';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -116,12 +115,10 @@
 
 </script>
 
-<RegexSearch id="vm-image-search" bind:value={catalog.searchQuery} label={t('image.searchLabel')} placeholder={t('image.searchPlaceholder')} />
-<TableViewControls view={catalog.view} class="" />
+<TableControls view={catalog.view} id="vm-image-search" bind:search={catalog.searchQuery} label={t('image.searchLabel')} placeholder={t('image.searchPlaceholder')} />
 {#if !openGroup && retainedTagConditions}
 	<section aria-label={t('image.columns.tag')} class="mb-4 space-y-3">
-		<RegexSearch id={`${chooserId}-retained-tag-search`} bind:value={tagSearch} label={t('image.columns.tag')} placeholder={t('image.tagSearchPlaceholder')} />
-		<TableViewControls view={tagView} class="" />
+		<TableControls view={tagView} id={`${chooserId}-retained-tag-search`} bind:search={tagSearch} label={t('image.columns.tag')} placeholder={t('image.tagSearchPlaceholder')} />
 		<p class="text-sm text-ink-2">{t('image.tagSearchEmpty')}</p>
 	</section>
 {/if}
@@ -201,8 +198,7 @@
 			{#if expanded}
 				<section id={panelId} aria-label={t('image.tagsTitle', { name: group.repository })} class="min-w-0 border-t border-[var(--color-line)] p-3 @lg/panel:p-4">
 					<p class="mb-3 text-xs text-[var(--color-ink-2)]">{t('image.tagsHelp')}</p>
-					<RegexSearch id={`${panelId}-search`} bind:value={tagSearch} label={t('image.tagSearchLabel', { name: group.repository })} placeholder={t('image.tagSearchPlaceholder')} />
-					<TableViewControls view={tagView} />
+					<TableControls view={tagView} id={`${panelId}-search`} label={t('image.tagSearchLabel', { name: group.repository })} placeholder={t('image.tagSearchPlaceholder')} bind:search={tagSearch} class="lg:hidden" />
 					{#if visibleTags.length === 0}<p role="status" class="py-6 text-center text-sm text-ink-2">{t('image.tagSearchEmpty')}</p>{/if}
 						<ResponsiveTable>
 							{#snippet cards()}

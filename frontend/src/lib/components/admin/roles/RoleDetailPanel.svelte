@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { untrack } from 'svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableView } from '$lib/utils/tableView.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -83,8 +82,7 @@
 		<section aria-label={t('roleDetail.directChildrenLabel')} class="space-y-3">
 			<h3 class="text-sm font-semibold text-ink-0">{t('roleDetail.directChildrenHeading', { count: direct.size })}</h3>
 			<p class="text-xs text-ink-2">{t('roleDetail.directChildrenHelp')}</p>
-			<RegexSearch id="role-child-search" bind:value={query} label={t('roleDetail.searchChildren')} />
-			<TableViewControls view={candidateView} class="" />
+			<TableControls view={candidateView} id="role-child-search" bind:search={query} label={t('roleDetail.searchChildren')} />
 			<ul class="divide-y divide-line" aria-label={t('roleDetail.candidatesLabel')}>
 				{#each candidates as candidate (candidate.id)}
 					{@const checked = direct.has(candidate.id)}
@@ -124,14 +122,12 @@
 		<section aria-label={t('roleDetail.indirectChildrenLabel')} class="space-y-2">
 			<h3 class="text-sm font-semibold text-ink-0">{t('roleDetail.indirectHeading', { count: inherited.length })}</h3>
 			<p class="text-xs text-ink-2">{t('roleDetail.indirectHelp')}</p>
-			<RegexSearch id="role-inherited-search" bind:value={inheritedQuery} label={t('roleDetail.indirectChildrenLabel')} />
-			<TableViewControls view={inheritedView} class="" />
+			<TableControls view={inheritedView} id="role-inherited-search" bind:search={inheritedQuery} label={t('roleDetail.indirectChildrenLabel')} />
 			{@render related(inheritedView, inherited.length, t('roleDetail.noIndirect'))}
 		</section>
 		<section aria-label={t('roleDetail.directParentsLabel')} class="space-y-2">
 			<h3 class="text-sm font-semibold text-ink-0">{t('roleDetail.directParentsHeading', { count: role.parent_role_ids.length })}</h3>
-			<RegexSearch id="role-parent-search" bind:value={parentQuery} label={t('roleDetail.directParentsLabel')} />
-			<TableViewControls view={parentView} class="" />
+			<TableControls view={parentView} id="role-parent-search" bind:search={parentQuery} label={t('roleDetail.directParentsLabel')} />
 			{@render related(parentView, role.parent_role_ids.length, t('roleDetail.noParents'))}
 		</section>
 	</div>

@@ -12,7 +12,6 @@
 	import { t as tl } from '$lib/i18n/ns/common';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
   let {
     instances,
@@ -57,7 +56,6 @@
   const backupTourOpenId = $derived(view.rows.find((inst) => inst.status === 'ACTIVE')?.id ?? null);
 </script>
 
-<TableViewControls {view} />
 {#if instances.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2" role="status">{tl('table.noMatches')}</p>{/if}
 <ResponsiveTable>
   {#snippet cards()}

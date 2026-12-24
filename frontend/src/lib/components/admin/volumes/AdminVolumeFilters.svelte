@@ -1,6 +1,7 @@
-<script lang="ts">
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	let { nameSearch = $bindable('') }: { nameSearch: string } = $props();
+<script lang="ts" generics="Row">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import type { TableView } from '$lib/utils/tableView.svelte';
+	let { view, nameSearch = $bindable(''), class: className = 'lg:hidden' }: { view: TableView<Row>; nameSearch: string; class?: string } = $props();
 </script>
 
-<RegexSearch id="admin-volume-search" bind:value={nameSearch} class="min-w-0 w-full md:flex-1" />
+<TableControls {view} id="admin-volume-search" bind:search={nameSearch} class={className} />

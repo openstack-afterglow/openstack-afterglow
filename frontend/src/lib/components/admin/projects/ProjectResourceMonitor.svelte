@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '$lib/api/client';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
@@ -187,7 +186,7 @@
 		</Field></div>
 		<Button variant="secondary" class="min-h-11" disabled={!ready || !scope || loading || submitting} onclick={() => { if (scope) { selected = null; confirmation = ''; void load(scope, true); } }}>{t('resourceMonitor.refresh')}</Button>
 	</div>
-	<RegexSearch id={`${id}-search`} bind:value={tableSearch} /><TableViewControls view={tableView} class="" />
+	<TableControls view={tableView} id={`${id}-search`} bind:search={tableSearch} />
 	{#if ready}
 		{#if notice}<Alert tone="warning">{t(`resourceMonitor.${notice}`)}</Alert>{/if}
 		{#if error}<Alert tone="danger">{error}</Alert>{/if}

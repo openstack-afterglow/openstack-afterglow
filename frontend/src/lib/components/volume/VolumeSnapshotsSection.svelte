@@ -5,8 +5,7 @@
  import { t as storageCommonT } from '$lib/i18n/ns/common';
  import type { VolumeSnapshot } from '$lib/types/volume';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+ import TableControls from '$lib/components/ui/TableControls.svelte';
 
   import { t } from '$lib/i18n/ns/volume';
   import { useVolumeDetailController, statusColor } from '$lib/stores/volumeDetailController.svelte';
@@ -67,8 +66,7 @@
     </div>
   {/if}
 
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} class="" />
+<TableControls {view} id={searchId} bind:search compact />
 {#if s.snapshots.length > 0 && view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{storageCommonT('table.noMatches')}</p>{/if}
   {#if s.snapshots.length === 0}
     <p class="text-xs text-ink-2">{t('snapshotsSection.empty')}</p>

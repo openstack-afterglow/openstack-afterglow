@@ -11,7 +11,6 @@
 	import { t as tl } from '$lib/i18n/ns/common';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
   let {
     backups,
@@ -80,7 +79,6 @@
 	{/if}
 {/snippet}
 
-<TableViewControls {view} />
 <ResponsiveTable>
   {#snippet cards()}
    {#if view.rows.length === 0}<div class="col-span-full">{@render tableState()}</div>{/if}

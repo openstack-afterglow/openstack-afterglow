@@ -1,10 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import type { SystemAccountIdentity } from '$lib/types/common';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import { untrack } from 'svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth } from '$lib/stores/auth';
@@ -298,7 +298,7 @@
 								placeholder={accessTab === 'users' ? t('projectAccess.searchUsers') : t('projectAccess.searchGroups')}
 								bind:value={userSearchFilter}
 							/>
-							{#if accessTab === 'users'}<TableViewControls view={userView} class="" />{:else}<TableViewControls view={groupView} class="" />{/if}
+							{#if accessTab === 'users'}<TableControls view={userView} class="" />{:else}<TableControls view={groupView} class="" />{/if}
 						</div>
 						<div class="overflow-y-auto flex-1">
 							{#if accessTab === 'users'}
@@ -332,8 +332,7 @@
 					<div class="md:w-1/2 flex flex-col min-h-0 flex-1 md:flex-none">
 						<div class="p-4 border-b border-line">
 							<div class="text-xs text-ink-2 uppercase tracking-wide">{t('projectAccess.membersHeading')}</div>
-							<RegexSearch id={`${componentId}-principal-search`} bind:value={principalSearch} />
-							<TableViewControls view={principalView} class="" />
+							<TableControls view={principalView} id={`${componentId}-principal-search`} bind:search={principalSearch} />
 						</div>
 						<div class="overflow-y-auto flex-1">
 							{#if principalView.rows.length === 0}

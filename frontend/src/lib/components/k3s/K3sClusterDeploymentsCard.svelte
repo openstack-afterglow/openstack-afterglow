@@ -1,11 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t } from '$lib/i18n/ns/drover';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { untrack } from 'svelte';
@@ -85,8 +84,7 @@
 <!-- Deployments -->
 <div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 	<SectionHeader title="Deployment" meta={t('deployments.count', { count: s.deployments.length })} />
-	<RegexSearch id="cluster-deployments-search" bind:value={tableState.search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="cluster-deployments-search" bind:search={tableState.search} class="lg:hidden" />
 
   <ResponsiveTable>
    {#snippet cards()}
@@ -152,8 +150,7 @@
 <!-- ReplicaSets -->
 	<div class="bg-surface-base border border-line rounded-lg p-5 mb-4">
 		<SectionHeader title="ReplicaSet" meta={t('deployments.count', { count: s.replicasets.length })} />
-	<RegexSearch id="cluster-replicas-search" bind:value={replicaState.search} />
-	<TableViewControls view={replicaView} />
+	<TableControls view={replicaView} id="cluster-replicas-search" bind:search={replicaState.search} class="lg:hidden" />
   <ResponsiveTable>
    {#snippet cards()}
     {#if loading || !!loadError || replicaView.rows.length === 0}<div class="col-span-full">{@render replicaPlaceholder()}</div>{/if}

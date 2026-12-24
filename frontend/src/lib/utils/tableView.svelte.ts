@@ -36,6 +36,8 @@ export interface TableViewState {
 export interface TableView<Row> {
 	setSort(sort: TableSort | null): void;
 	readonly rows: Row[];
+	/** Rows before search and filters; zero means there is nothing to search. */
+	readonly total: number;
 	readonly columns: TableColumn<Row>[];
 	readonly error: boolean;
 	readonly sort: TableSort | null;
@@ -149,6 +151,7 @@ export function createTableView<Row>({
 
 	return {
 		get rows() { return projected; },
+		get total() { return source().length; },
 		orderRows(rows) { return sortRows([...rows]); },
 		get columns() { return columns; },
 		get error() { return compiled.error; },

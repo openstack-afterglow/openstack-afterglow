@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import RichText from '$lib/i18n/RichText.svelte';
@@ -16,8 +17,6 @@
 	import Pill from '$lib/components/ui/Pill.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	let {
 		open = $bindable(false),
@@ -213,8 +212,7 @@
 				<!-- 카탈로그 목록 -->
 				<div>
 					<div class="text-xs text-ink-2 uppercase tracking-wide mb-2">{t('gpuCatalog.devices', { count: devices.length })}</div>
-					<RegexSearch id="gpu-catalog-search" bind:value={search} />
-					<TableViewControls {view} />
+					<TableControls {view} id="gpu-catalog-search" bind:search class="lg:hidden" />
 					{#if loading && view.rows.length}<LoadingState variant="inline" label={t('flavors.loading')} />{/if}
 					{#snippet catalogState()}
 						{#if error}

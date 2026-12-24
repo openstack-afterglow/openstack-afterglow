@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import RequestedQuotaTable from './RequestedQuotaTable.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -40,7 +39,7 @@
 	<Alert tone="info">{t('allocationHelp')}</Alert>
 	{#if data.drift}<Alert tone="warning">{t('drift')}</Alert>{/if}
 	{#if quotaBlocked(data)}<Alert tone="warning">{t('durableBlocker')}{#if data.blocking_operation_id}<code class="mt-1 block text-xs [overflow-wrap:anywhere]">{data.blocking_operation_id}</code>{/if}</Alert>{/if}
-	<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+	<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as [key, metric]}{#if metric}<CompactResourceCard>
@@ -56,7 +55,7 @@
 	</ResponsiveTable>
 	<section class="space-y-2">
 		<h3 class="text-sm font-semibold text-ink-0">{t('operations')}</h3>
-		<RegexSearch id={`${tableSearchId}-operations`} bind:value={operationsSearch} /><TableViewControls view={operationsView} class="" />
+		<TableControls view={operationsView} id={`${tableSearchId}-operations`} bind:search={operationsSearch} compact />
 		{#if !data.operations.length}<p class="text-sm text-ink-2">{t('noOperations')}</p>{/if}
 		{#each operationsView.rows as operation (operation.id)}
 			<details class="rounded-lg border border-line p-3">

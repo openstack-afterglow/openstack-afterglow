@@ -277,6 +277,20 @@ describe('consumer instance list lifecycle safety', () => {
 		expect(mocks.post).not.toHaveBeenCalled();
 	});
 
+	it('offers only the bulk actions the selected statuses allow', async () => {
+		rows[1] = instance('vm-b', 'ACTIVE');
+		await mount();
+		const names = () => within(screen.getByRole('region', { name: t('list.bulkActions') })).getAllByRole('button').map(b => b.textContent?.trim());
+		await select('vm-a');
+		expect(names()).toEqual(expect.arrayContaining([t('list.start'), t('list.delete')]));
+		expect(names()).not.toContain(t('list.stop'));
+		await select('vm-a');
+		await select('vm-b');
+		expect(names()).toContain(t('list.stop'));
+		expect(names()).not.toContain(t('list.start'));
+		expect(names()).not.toContain(t('list.delete'));
+	});
+
 	it('deletes the entire exact stopped selection without filtering', async () => {
 		await mount();
 		await select('vm-a');

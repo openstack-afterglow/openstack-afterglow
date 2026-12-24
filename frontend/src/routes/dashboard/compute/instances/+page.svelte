@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { page } from '$app/stores';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/instance';
@@ -30,8 +31,6 @@
 	import { consumerInstanceFlavorLabel } from '$lib/utils/flavorDisplay';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { getStatusLabel } from '$lib/config/statusColors';
 	import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 
@@ -87,6 +86,8 @@
 			return row.status === 'SHUTOFF';
 		});
 	}
+	const canBulkStart = $derived(targetsAllowed([...selection.ids], 'start'));
+	const canBulkStop = $derived(targetsAllowed([...selection.ids], 'stop'));
 	const canBulkDelete = $derived(targetsAllowed([...selection.ids], 'delete'));
 	const selectionHasWaygate = $derived([...selection.ids].some((id) => instances.find((instance) => instance.id === id)?.waygate_managed));
 
@@ -489,7 +490,7 @@
 	{/if}
 	<ResourceToolbar label={t('list.toolbar')}>
 		{#snippet filters()}
-			<RegexSearch id="project-instance-search" bind:value={search} label={t('list.search')} placeholder={t('list.search')} />
+			<TableControls {view} id="project-instance-search" bind:search label={t('list.search')} placeholder={t('list.search')} class="lg:hidden" />
 		{/snippet}
 		{#snippet actions()}
 			<AutoRefreshControl
@@ -501,7 +502,6 @@
 			/>
 		{/snippet}
 	</ResourceToolbar>
-	<TableViewControls {view} />
 
 	{#if error}
 		<Alert tone="danger">{error}</Alert>
@@ -540,8 +540,8 @@
 		count={selection.count}
 		ariaLabel={t('list.bulkActions')}
 		actions={[
-			{ key: 'start', label: t('list.start'), tone: 'success', onAction: () => bulkAction('start') },
-			{ key: 'stop', label: t('list.stop'), tone: 'warning', onAction: () => bulkAction('stop') },
+			...(canBulkStart ? [{ key: 'start', label: t('list.start'), tone: 'success' as const, onAction: () => bulkAction('start') }] : []),
+			...(canBulkStop ? [{ key: 'stop', label: t('list.stop'), tone: 'warning' as const, onAction: () => bulkAction('stop') }] : []),
 			...(canBulkDelete ? [{ key: 'delete', label: t('list.delete'), tone: 'danger' as const, onAction: () => bulkAction('delete') }] : []),
 		]}
 		busy={bulkActioning}

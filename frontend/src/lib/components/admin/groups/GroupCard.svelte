@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -28,8 +29,6 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -226,8 +225,7 @@
 
 	{#if expanded}
 		<div class="border-t border-line bg-surface-base/50 px-4 py-4">
-			<RegexSearch id={`group-member-search-${group.id}`} bind:value={viewState.memberSearch} label={t('groupCard.membersHeading')} />
-			<TableViewControls view={memberView} class="" />
+			<TableControls view={memberView} id={`group-member-search-${group.id}`} bind:search={viewState.memberSearch} label={t('groupCard.membersHeading')} />
 			{#if membersLoading}
 				<div class="text-xs text-ink-2 py-2"><LoadingState variant="inline" label={t('state.loading')} /></div>
 			{:else if membersError}
@@ -266,8 +264,7 @@
 							</Alert>
 						{/if}
 					</div>
-					<RegexSearch id={`group-user-search-${group.id}`} bind:value={viewState.candidateSearch} label={t('groupCard.userSearch')} />
-					<TableViewControls view={candidateView} class="" />
+					<TableControls view={candidateView} id={`group-user-search-${group.id}`} bind:search={viewState.candidateSearch} label={t('groupCard.userSearch')} persistent />
 					{#if addSaving}<div class="mt-2"><LoadingState variant="inline" label={t('groupCard.addingMember')} /></div>{/if}
 					{#if usersLoading}
 						<div class="mt-2" role="status"><LoadingState variant="inline" label={t('groupCard.usersLoading')} /></div>

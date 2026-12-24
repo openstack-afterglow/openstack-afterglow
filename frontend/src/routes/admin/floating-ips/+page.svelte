@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { t as tNetwork } from '$lib/i18n/ns/network-pages';
@@ -27,8 +28,6 @@
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	let search = $state('');
 	const columns: TableColumn<FloatingIpInfo>[] = $derived([
@@ -148,8 +147,7 @@
 		{/snippet}
 	</PageHeader>
 
-	<RegexSearch id="floating-ip-search" bind:value={search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="floating-ip-search" bind:search class="lg:hidden" />
 	{#if inventoryError && view.rows.length}<Alert tone="danger">{inventoryError}</Alert>{/if}
 		<ResponsiveTable>
 			{#snippet cards()}

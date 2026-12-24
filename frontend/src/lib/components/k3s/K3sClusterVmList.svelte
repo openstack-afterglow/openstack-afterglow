@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/drover';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { useK3sClusterDetailController } from '$lib/stores/k3sClusterDetailController.svelte';
 	import { Button, CompactResourceCard, ResponsiveTable } from '$lib/components/ui';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 
 	const s = useK3sClusterDetailController();
@@ -25,8 +24,7 @@
 
 <div class="bg-surface-base border border-line rounded-xl p-4">
 	<h3 class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('overview.vms.title')}</h3>
-	<RegexSearch id="k3s-vms-search" bind:value={tableState.search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="k3s-vms-search" bind:search={tableState.search} class="lg:hidden" />
 	<ResponsiveTable embedded>
 		{#snippet cards()}
 			{#each view.rows as row (row.id)}

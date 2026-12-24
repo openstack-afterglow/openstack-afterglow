@@ -4,6 +4,7 @@
 		id?: string;
 		value?: string;
 		name?: string;
+		list?: string;
 		type?: 'text' | 'password' | 'number' | 'email' | 'search' | 'url';
 		placeholder?: string;
 		disabled?: boolean;
@@ -29,6 +30,7 @@
 		id,
 		value = $bindable(''),
 		name,
+		list,
 		type = 'text',
 		placeholder,
 		disabled = false,
@@ -55,6 +57,7 @@
 <input
 	bind:this={element}
 	{name}
+	{list}
 	{id}
 	{type}
 	bind:value

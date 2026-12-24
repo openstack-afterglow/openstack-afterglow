@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
  import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
@@ -30,8 +31,6 @@
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
   import { betaFeatures } from '$lib/stores/betaFeatures';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import type { Volume, VolumeSnapshot } from '$lib/types/volume';
   import { sortResources } from '$lib/utils/resourceSort';
   import { page } from '$app/state';
@@ -240,11 +239,10 @@
   <VolumesTabs tab={ctrl.tab} onChange={changeTab} volumeCount={ctrl.loading || ctrl.error ? null : ctrl.volumes.length} snapshotCount={ctrl.snapshotsLoading || ctrl.snapshotsError ? null : ctrl.snapshots.length} showSnapshots={$betaFeatures.volumeSnapshots} />
   <ResourceToolbar label={t('page.toolbar')}>
     {#snippet filters()}
-      <RegexSearch id="project-volume-search" bind:value={search} label={t('page.search')} />
       {#if ctrl.tab === 'volumes'}
-        <TableViewControls view={volumeView} class={ctrl.volumes.length === 0 ? '' : 'lg:hidden'} />
+        <TableControls view={volumeView} id="project-volume-search" bind:search label={t('page.search')} class="lg:hidden" />
       {:else}
-        <TableViewControls view={snapshotView} class={ctrl.snapshots.length === 0 ? '' : 'lg:hidden'} />
+        <TableControls view={snapshotView} id="project-volume-search" bind:search label={t('page.search')} class="lg:hidden" />
       {/if}
     {/snippet}
     {#snippet actions()}
