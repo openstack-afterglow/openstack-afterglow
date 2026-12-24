@@ -29,7 +29,6 @@
 </script>
 
 <div class="flex items-center gap-2 flex-wrap" aria-label={t('volumeActions.actions')}>
-  <Button onclick={() => s.openRenameModal()} size="sm" variant="secondary">{t('volumeActions.rename')}</Button>
   {#if s.volume!.status === 'available'}
     <Button onclick={() => s.openAttachModal()} size="sm">{t('volumeActions.attach')}</Button>
   {/if}
@@ -41,7 +40,6 @@
     <VolumeOperationItems
       volume={s.volume!}
       onclose={() => menuOpen = false}
-      onRename={() => s.openRenameModal()}
       onBoot={bootFromVolume}
       {onExtend}
       {onBackup}

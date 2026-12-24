@@ -4,8 +4,7 @@
  import { intlLocale } from '$lib/i18n/runtime.svelte';
  import { t as commonT } from '$lib/i18n/ns/common';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
+ import TableControls from '$lib/components/ui/TableControls.svelte';
 
   import { t } from '$lib/i18n/ns/volume';
   import { attachmentServerId, useVolumeDetailController } from '$lib/stores/volumeDetailController.svelte';
@@ -32,8 +31,7 @@
 {#if s.volume!.attachments.length > 0 || search || Object.keys(view.filters).length > 0 || view.sort}
   <div class="mb-4">
     <h3 class="text-xs text-ink-2 uppercase tracking-wide mb-2">{t('attachmentsList.title')}</h3>
-    <RegexSearch id={searchId} bind:value={search} />
-    <TableViewControls {view} class="" />
+    <TableControls {view} id={searchId} bind:search compact />
 {#if view.rows.length === 0}<p role="status" class="py-4 text-sm text-ink-2">{commonT('table.noMatches')}</p>{/if}
     <ResponsiveTable>
       {#snippet cards()}

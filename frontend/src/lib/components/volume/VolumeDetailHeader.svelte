@@ -2,6 +2,7 @@
   import { t } from '$lib/i18n/ns/volume';
   import { useVolumeDetailController } from '$lib/stores/volumeDetailController.svelte';
   import DetailHeader from '$lib/components/ui/DetailHeader.svelte';
+  import Button from '$lib/components/ui/Button.svelte';
   import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
   import type { AutoRefreshController } from '$lib/utils/autoRefresh.svelte';
 
@@ -20,6 +21,8 @@
   statusKind="volume"
 >
   {#snippet actions()}
+    <div class="flex min-w-0 flex-col items-end gap-2">
+    {#if s.volume}<Button onclick={() => s.openRenameModal()} size="sm" variant="secondary">{t('volumeActions.rename')}</Button>{/if}
     <AutoRefreshControl
       bind:active={ar.active}
       bind:intervalSeconds={ar.intervalSeconds}
@@ -27,6 +30,7 @@
       refreshing={s.loading}
       onManualRefresh={ar.refresh}
     />
+    </div>
     <!-- 닫기는 SlidePanel(`[data-slide-panel-close]`) 또는 전체 화면 라우트의 목록 링크가 제공한다 -->
   {/snippet}
 </DetailHeader>
