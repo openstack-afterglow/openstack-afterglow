@@ -43,6 +43,8 @@ const KNOWN: ReadonlySet<string> = new Set([
 
 export function reservationErrorCodeText(code: string): string | undefined {
 	if (code === 'gpu_resident_has_volumes') return resident('volumes.hasVolumes');
+	if (code === 'gpu_resident_resizing' || code === 'gpu_resident_resize_in_progress') return resident('resize.inProgress');
+	if (code === 'gpu_resident_resize_attention') return resident('resize.attention');
 	if (KNOWN.has(code)) return t(`error.${code}` as ErrorKey);
 }
 

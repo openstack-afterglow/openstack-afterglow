@@ -262,13 +262,25 @@ def servers(conn, resident, facts):
     return rows[0] if rows else None
 
 
+def assert_disks_outlive(conn, server_id):
+    """No disk that is still attached goes with the server; an unfinished deletion may have detached some."""
+    if any(item.get("delete_on_termination") is not False for item in attachments(conn, server_id)):
+        raise Unsafe("delete_on_termination")
+
+
+def delete_again(conn, resident, facts):
+    """Repeat a deletion without a visible result, for the same server ID and after the same proof."""
+    assert_disks_outlive(conn, facts["old_server"])
+    ports(conn, resident, facts, "")
+    nova.delete_server(conn, facts["old_server"])
+
+
 def delete_failed(conn, resident, facts, server):
     """Delete a failed server of this operation after proving that no disk goes with it."""
     owned_server(server, resident, server.id)
     if server.id == facts["old_server"] or server.metadata.get(ATTEMPT) not in facts.get("attempts", []):
         raise Unsafe("server_identity")
-    if any(item.get("delete_on_termination") is not False for item in attachments(conn, server.id)):
-        raise Unsafe("delete_on_termination")
+    assert_disks_outlive(conn, server.id)
     # Nova only unbinds ports that were passed to it; unbinding them first does not depend on that.
     for port in ports(conn, resident, facts, "", server.id):
         if port.device_id:

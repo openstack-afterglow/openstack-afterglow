@@ -352,9 +352,8 @@ async def _deleting(conn, resident, row, now):
     if server is not None:
         native.owned_server(server, resident, row.facts["old_server"])
         if not server.task_state and _elapsed(row, now) >= SETTLE:
-            # The same ID again, never another server. A port that is bound to it would be deleted with it.
-            await run_native(native.ports, conn, resident, row.facts, "")
-            await run_native(nova.delete_server, conn, server.id)
+            # Its disks and ports may have been changed since: one that is bound to it could be deleted with it.
+            await run_native(native.delete_again, conn, resident, row.facts)
         await _wait(row, now)
     elif await run_native(native.released, conn, resident, row.facts):
         await _save(row, now, "create")

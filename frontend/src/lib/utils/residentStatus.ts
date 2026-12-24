@@ -16,8 +16,48 @@ export function residentErrorText(code: string): string {
 	return reservationErrorCodeText(code) ?? code;
 }
 
+/** A CPU and memory change that needs a person. The disks are the only copy, so never advise removing it. */
+export function residentResizeUnfinished(resident: { status: string; last_error_code?: string | null }): boolean {
+	return resident.status === 'resizing' || resident.last_error_code === 'gpu_resident_resize_attention';
+}
+
+/** For the person who booked: why the instance is not available although the booking runs. */
+export function bookingResizeNotice(code: string | null | undefined): string | undefined {
+	if (code === 'gpu_resident_resizing') return tr('resize.bookingWorking');
+	if (code === 'gpu_resident_resize_attention') return tr('resize.bookingAttention');
+}
+
+/** Why a CPU and memory change was refused, or went back. Internal codes are never shown. */
+export function residentResizeErrorText(code: string | null): string {
+	switch (code?.replace(/^gpu_resident_resize_/, '')) {
+		case 'confirmation': case 'changed': return tr('resize.errorChanged');
+		case 'in_progress': return tr('resize.inProgress');
+		case 'not_ready': return tr('resize.unavailable');
+		case 'flavor_unavailable': return tr('resize.errorFlavor');
+		case 'quota': return tr('resize.errorQuota');
+		case 'capacity': return tr('resize.errorCapacity');
+		case 'quota_unavailable': case 'capacity_unavailable': return tr('resize.errorUnchecked');
+		case 'volume_busy': return tr('resize.errorVolumeBusy');
+		case 'grant_busy': return tr('resize.errorGrantBusy');
+		case 'storage_attached': return tr('resize.errorShares');
+		case 'local_disk': return tr('resize.errorLocalDisk');
+		case 'delete_on_termination': return tr('resize.errorTermination');
+		case 'guest_unsupported': return tr('resize.errorGuest');
+		case 'old_flavor_missing': case 'old_flavor_changed': return tr('resize.errorOldFlavor');
+		case 'network_unsupported': return tr('resize.errorNetwork');
+		case 'server_identity': case 'server_missing': case 'old_server_exists': case 'duplicate_servers':
+		case 'boot_identity': case 'volume_identity': case 'network_identity': case 'port_missing': case 'port_in_use':
+			return tr('resize.errorIdentity');
+		case 'create_failed': case 'create_rejected': case 'create_unconfirmed': case 'building_timeout': case 'verify_timeout':
+			return tr('resize.errorNewServer');
+		case 'gpu_resident_host_key_mismatch': return t('error.gpu_resident_host_key_mismatch');
+		default: return tr('resize.errorOther');
+	}
+}
+
 export function residentStatusLabel(status: string): string {
 	switch (status) {
+		case 'resizing': return tr('resize.status');
 		case 'pending': return t('resident.status.pending');
 		case 'provisioning': return t('resident.status.provisioning');
 		case 'starting': return t('resident.status.starting');

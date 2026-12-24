@@ -5,6 +5,7 @@
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { GpuReservation } from '$lib/types/gpuReservation';
+	import { bookingResizeNotice } from '$lib/utils/residentStatus';
 
 	interface Props {
 		reservation: GpuReservation;
@@ -35,6 +36,7 @@
 		if (reservation.status === 'active') return 'active';
 		return 'waiting';
 	});
+	const resizeNotice = $derived(phase === 'ended' || phase === 'terminal' ? undefined : bookingResizeNotice(reservation.last_error_code));
 	const phaseLabel = $derived(
 		phase === 'ended' ? t('access.phaseEnded')
 			: phase === 'scheduled' ? t('access.phaseScheduled')
@@ -132,6 +134,8 @@
 		{/if}
 		{#if reservation.status === 'failed'}
 			<Alert tone="warning" class="mt-2">{t('access.failed')}</Alert>
+		{:else if resizeNotice}
+			<Alert tone="warning" class="mt-2">{resizeNotice}</Alert>
 		{:else if phase === 'waiting'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
 		{:else if phase !== 'terminal'}
