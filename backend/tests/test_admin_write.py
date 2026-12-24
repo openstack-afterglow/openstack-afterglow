@@ -13,6 +13,7 @@ import pytest
     [
         ("get", "/api/v1/admin/overview", None),
         ("get", "/api/v1/admin/all-instances", None),
+        ("get", "/api/v1/admin/all-instances?ip=10.0.0.1&ip_cidr=10.0.0.0/24", None),
         ("get", "/api/v1/admin/all-volumes", None),
         ("get", "/api/v1/admin/hypervisors", None),
         ("get", "/api/v1/admin/quotas/some-project-id?domain_id=default", None),
