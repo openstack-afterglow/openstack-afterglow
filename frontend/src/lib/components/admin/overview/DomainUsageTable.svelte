@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
@@ -7,7 +8,6 @@
 	import { Alert, CompactResourceCard, ResourceIdentifier, ResponsiveTable, TableShell } from '$lib/components/ui';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 
@@ -45,7 +45,7 @@
 	<p class="mb-3 text-xs text-ink-2">{t('overview.domains.description')}</p>
 	{#if error && view.rows.length}<Alert tone="danger">{error}</Alert>{/if}
 	{#if loading && domains.length}<LoadingState variant="inline" label={t('overview.domains.loading')} />{/if}
-	<TableViewControls {view} class="lg:hidden" />
+	<TableControls {view} class="lg:hidden" />
 
 	{#snippet placeholder()}
 		{#if error}<Alert tone="danger">{error}</Alert>{/if}

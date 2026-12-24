@@ -1,11 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/account';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as tp } from '$lib/i18n/ns/public-entry';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { McpClientObservation } from './McpAccessSection.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { untrack } from 'svelte';
 	import type { TableViewState } from '$lib/utils/tableView.svelte';
@@ -42,8 +41,7 @@
 	{:else}
 		<p>{t('mcp.observationHelp')}</p>
 		<p>{tp('mcpClients.count', { count: observations.length })}</p>
-		<RegexSearch id={`${uid}-search`} bind:value={state.search} />
-		<TableViewControls {view} class="" />
+		<TableControls {view} id={`${uid}-search`} bind:search={state.search} compact />
 		{#if view.rows.length === 0}<p role="status">{tc('table.noMatches')}</p>{/if}
 		<ul>
 			{#each view.rows as observation}

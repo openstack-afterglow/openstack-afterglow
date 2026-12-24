@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -34,8 +35,6 @@
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	let search = $state('');
 	const columns: TableColumn<LoadBalancer>[] = $derived([
@@ -169,8 +168,7 @@
 		{/snippet}
 	</PageHeader>
 
-	<RegexSearch id="loadbalancer-search" bind:value={search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="loadbalancer-search" bind:search class="lg:hidden" />
 	{#if error && view.rows.length}{@render inventoryState()}{/if}
 		<div class="flex justify-end mb-3">
 			<SelectionToolbar

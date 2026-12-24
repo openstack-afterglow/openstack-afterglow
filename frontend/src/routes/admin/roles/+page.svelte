@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { onMount } from 'svelte';
 	import { derived, get } from 'svelte/store';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
@@ -13,9 +14,7 @@
 	import TableShell from '$lib/components/ui/TableShell.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
@@ -256,7 +255,6 @@
 	{/if}
 {/snippet}
 
-
 {#if scope && scope === loadedScope}
 	<PageShell class="min-w-0">
 		<PageHeader breadcrumb={t('rolePage.breadcrumb')} title={t('rolePage.title')}>
@@ -270,14 +268,14 @@
 		<div class="space-y-4 min-w-0">
 			<Card surface="base" padding="md" class="min-w-0">
 				<div class="flex min-w-0 flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
-					<div class="min-w-0 flex-1"><RegexSearch id="admin-role-search" bind:value={query} label={t('rolePage.searchLabel')} /></div>
+					<div class="min-w-0 flex-1"><TableControls view={roleView} id="admin-role-search" bind:search={query} label={t('rolePage.searchLabel')} class={view === 'tree' ? '' : 'lg:hidden'} /></div>
 					<ToggleGroup value={view} options={[{ value: 'list', label: t('rolePage.viewList') }, { value: 'tree', label: t('rolePage.viewTree') }]} onchange={(value) => { view = value; }} ariaLabel={t('rolePage.viewLabel')} />
 				</div>
 				<div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-2" data-tour="admin-roles-summary">
 					<span aria-live="polite">{t('rolePage.count', { shown: filtered.length, total: roles.length })}</span>
 				</div>
 			</Card>
-			<TableViewControls view={roleView} class={view === 'tree' ? '' : 'lg:hidden'} />
+			
 			<p class="text-xs text-ink-2">{tc('table.loadedScope')}</p>
 			{#if loadError && (view === 'tree' || filtered.length)}{@render roleLoadError()}{/if}
 			{#if actionError && !editor && !deleteId && !selected}<Alert tone="danger">{actionError}</Alert>{/if}
@@ -344,14 +342,13 @@
 			<div class="space-y-4 min-w-0">
 				<Alert tone="info">{t('rolePresets.previewHelp')}</Alert>
 				{#if actionError || loadError}<Alert tone="danger">{actionError || loadError}</Alert>{/if}
-				<RegexSearch id="role-preset-search" bind:value={presetQuery} label={tc('table.search')} />
-				<TableViewControls view={presetRoleView} class="" />
+				<TableControls view={presetRoleView} id="role-preset-search" label={tc('table.search')} bind:search={presetQuery} />
 				<ul class="space-y-2 text-sm">{#each presetRoleView.rows as item (item.name)}<li class="[overflow-wrap:anywhere]"><code>{item.name}</code><span class="text-ink-2"> — {item.description}</span></li>{:else}<li class="text-ink-2">{tc('table.noMatches')}</li>{/each}</ul>
 				<h3 class="text-sm font-semibold">{t('rolePresets.directImplications')}</h3>
-				<TableViewControls view={presetEdgeView} class="" />
+				<TableControls view={presetEdgeView} compact />
 				<ul class="space-y-1 text-xs font-mono text-ink-2">{#each presetEdgeView.rows as edge (`${edge.prior}:${edge.implied}`)}<li class="[overflow-wrap:anywhere]">{edge.prior} → {edge.implied}</li>{:else}<li>{tc('table.noMatches')}</li>{/each}</ul>
 				<h3 class="text-sm font-semibold">{t('rolePresets.retiredImplications')}</h3>
-				<TableViewControls view={retiredEdgeView} class="" />
+				<TableControls view={retiredEdgeView} compact />
 				<ul class="space-y-1 text-xs font-mono text-ink-2">{#each retiredEdgeView.rows as edge (`${edge.prior}:${edge.implied}`)}<li class="[overflow-wrap:anywhere]">{edge.prior} → {edge.implied}</li>{:else}<li>{tc('table.noMatches')}</li>{/each}</ul>
 			</div>
 			{#snippet actions()}

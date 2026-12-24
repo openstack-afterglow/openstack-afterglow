@@ -1,6 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -228,7 +228,7 @@
 	</PageHeader>
 
 	<ResourceToolbar label={t('projectPage.filters')} class="mb-3">
-		<RegexSearch id="admin-project-search" bind:value={search} />
+		<TableControls view={tableView} id="admin-project-search" bind:search class="lg:hidden" />
 		<Button variant="ghost" size="sm" disabled={!hasFilters} onclick={clearFilters}>{t('projectPage.reset')}</Button>
 	</ResourceToolbar>
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2 mb-3" data-tour="admin-projects-results">

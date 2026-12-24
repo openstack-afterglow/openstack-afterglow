@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import { ApiError } from '$lib/api/client';
 	import type { IamSession } from '$lib/api/domainIam';
@@ -80,7 +79,7 @@
 			{:else}<p>{t('monitoringForecastUnavailable')}</p>{/if}
 			{#if entry.error}<code class="text-xs [overflow-wrap:anywhere]">{entry.error}</code>{/if}
 		{/snippet}
-		<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>
 			{#snippet cards()}
 				{#each tableView.rows as entry}<CompactResourceCard>

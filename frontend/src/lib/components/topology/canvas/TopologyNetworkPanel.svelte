@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -25,7 +26,6 @@
 	import { untrack } from 'svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 
 	interface Props {
@@ -257,7 +257,7 @@
 
 		<section class="space-y-2">
 			<SectionHeader title={t('resource.subnet')} meta={t('panel.count', { count: net.subnet_details.length })} />
-			<TableViewControls {view} class={net.subnet_details.length ? 'lg:hidden' : ''} />
+			<TableControls {view} class={net.subnet_details.length ? 'lg:hidden' : ''} />
 				<ResponsiveTable>{#snippet cards()}{#if view.rows.length === 0}<div class="col-span-full"><p class="text-sm text-ink-2">{net.subnet_details.length ? tc('table.noMatches') : t('empty.subnets')}</p></div>{/if}{#each view.rows as sub (sub.id)}<CompactResourceCard>
 					<h3 class="text-sm font-medium">{sub.name || sub.id}</h3><p class="font-mono text-xs">{sub.cidr}</p>
 					{#snippet details()}<p class="text-xs">{t('panel.gateway')}: <code>{sub.gateway_ip ?? '—'}</code></p><p class="text-xs">DHCP: {sub.dhcp_enabled ? t('panel.enabled') : t('panel.disabled')}</p>{/snippet}

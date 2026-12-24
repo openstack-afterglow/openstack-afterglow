@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
@@ -13,8 +14,6 @@
 	import type { SecurityGroupRule, SecurityGroup } from '$lib/types/securityGroup';
 	import { toast } from '$lib/stores/toast';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { untrack } from 'svelte';
 	import { t as tp } from '$lib/i18n/ns/network-pages';
 
@@ -129,8 +128,7 @@
 		>{t('securityGroup.page.create')}</button>
 	</div>
 
-	<RegexSearch id="legacy-security-group-search" bind:value={search} />
-	<TableViewControls {view} class="" />
+	<TableControls {view} id="legacy-security-group-search" bind:search />
 	{#if securityGroups.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 	{#if sgError}
 		<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{sgError}</div>

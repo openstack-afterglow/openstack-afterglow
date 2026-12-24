@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { t as scopeT } from '$lib/i18n/ns/domain-admin';
 	let inventoryError = $state('');
@@ -24,8 +25,6 @@
 	import AdminFileStorageDetailPanel from '$lib/components/admin/file-storage/AdminFileStorageDetailPanel.svelte';
 	import { t } from '$lib/i18n/ns/admin-storage';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let fileStorages = $state<AdminFileStorage[]>([]);
 	let loading = $state(true);
@@ -148,8 +147,7 @@
 		{/snippet}
 	</PageHeader>
 
-	<RegexSearch id="admin-file-storage-search" bind:value={search} />
-	<TableViewControls {view} class={loading || inventoryError ? '' : 'lg:hidden'} />
+	<TableControls {view} id="admin-file-storage-search" bind:search class={loading || inventoryError ? '' : 'lg:hidden'} />
 	{#if !api.scoped}
 	<div class="mb-6">
 		<AdminFileStorageTimeseries

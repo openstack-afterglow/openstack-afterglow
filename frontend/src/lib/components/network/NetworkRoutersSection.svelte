@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { useNetworkDetailController } from '$lib/stores/networkDetailController.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
@@ -6,7 +7,6 @@
 	import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 
 	const s = useNetworkDetailController();
@@ -51,7 +51,7 @@
 		</div>
 	{/if}
 
-	<TableViewControls view={s.routerView} class="" />
+	<TableControls view={s.routerView} compact />
 	{#if s.network!.routers.length > 0 && s.routerView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if s.network!.routers.length > 0}
 		<ResponsiveTable>

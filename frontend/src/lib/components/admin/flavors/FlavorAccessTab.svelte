@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { auth } from '$lib/stores/auth';
@@ -10,8 +11,6 @@
 	import AdminProjectPicker from '$lib/components/admin/domains/AdminProjectPicker.svelte';
 	import { isManagedFlavor } from '$lib/api/computePools';
 	import { createTableView } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	interface Flavor {
 		id: string;
@@ -223,8 +222,7 @@
 	{/if}
 
 	<div class="text-sm text-ink-2 mb-2">{t('flavors.access.projects')}</div>
-	<RegexSearch id="flavor-access-search" bind:value={search} />
-	<TableViewControls {view} class="" />
+	<TableControls {view} id="flavor-access-search" bind:search compact />
 	{#if accessLoading}
 		<LoadingState variant="section" label={t('flavors.loading')} />
 	{:else if view.rows.length === 0 && !accessError}

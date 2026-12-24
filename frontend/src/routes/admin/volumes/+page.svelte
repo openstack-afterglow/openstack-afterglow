@@ -47,7 +47,6 @@
 	import { t } from '$lib/i18n/ns/admin-storage';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { coalesceReload } from '$lib/utils/coalesceReload';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import type { ResourceSort } from '$lib/utils/resourceSort';
 	import Tabs from '$lib/components/ui/Tabs.svelte';
@@ -461,7 +460,7 @@
 	<Tabs id="admin-volume-tabs" value={view} items={[{ value: 'volumes', label: t('volumeList.resourceTab'), panelId: 'admin-volume-list-panel' }, { value: 'capacity', label: t('volumeList.capacityTab'), panelId: 'admin-volume-capacity-panel' }]} onchange={changeView} ariaLabel={t('volumeList.views')} />
 	<div data-tour="admin-storage-filters">
 	{#snippet volumeFilters()}
-		<AdminVolumeFilters bind:nameSearch />
+		<AdminVolumeFilters view={tableView} bind:nameSearch class={loading || inventoryError ? '' : 'lg:hidden'} />
 	{/snippet}
 	<ResourceToolbar label={volumeT('page.toolbar')} class="mb-4" filters={volumeFilters} controlsHidden={view !== 'volumes'}>
 	{#snippet actions()}
@@ -472,7 +471,6 @@
 	<div id="admin-volume-list-panel" role="tabpanel" aria-labelledby="admin-volume-tabs-volumes" tabindex="0" hidden={view !== 'volumes'}>
 
 	<p class="text-xs text-ink-2">{commonT('table.mixedScope')}</p>
-	<TableViewControls view={tableView} class={loading || inventoryError ? '' : 'lg:hidden'} />
 	{#if creationDeleteFailures.length}
 		<Alert tone="warning">
 			<p>{t('volumeList.bulkDelete.creationFailure', { count: creationDeleteFailures.length })}</p>

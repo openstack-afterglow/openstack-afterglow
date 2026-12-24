@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { isSystemAccount } from '$lib/utils/systemAccount';
   import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import { onMount, untrack } from 'svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -363,7 +362,7 @@
         <section aria-labelledby="admin-user-permissions-title" aria-busy={permissionsStatus === 'loading'} class="min-w-0">
           <h3 id="admin-user-permissions-title" class="text-sm font-medium text-ink-0 mb-2">{t('userEdit.permissionsTitle')}</h3>
           <p class="text-xs text-ink-2 mb-3">{t('userEdit.permissionsHelp')}</p>
-          <RegexSearch id={`${viewUid}-permissions`} bind:value={permissionsSearch} /><TableViewControls view={permissionsView} class="" />
+          <TableControls view={permissionsView} id={`${viewUid}-permissions`} bind:search={permissionsSearch} />
           {#if permissionsStatus === 'loading'}
             <LoadingState variant="inline" label={t('userEdit.permissionsLoading')} />
           {:else if permissionsStatus === 'error'}
@@ -396,7 +395,7 @@
               <span class="text-xs text-ink-2">{t('userEdit.sessionCount', { count: sessions.length })}</span>
             {/if}
           </div>
-          <RegexSearch id={`${viewUid}-sessions`} bind:value={sessionsSearch} /><TableViewControls view={sessionsView} />
+          <TableControls view={sessionsView} id={`${viewUid}-sessions`} bind:search={sessionsSearch} class="lg:hidden" />
           {#if loadingSessions && sessions.length}<LoadingState variant="inline" label={t('userEdit.loading')} />{/if}
           {#if sessionsError && sessionsView.rows.length}{@render sessionsFailure()}{/if}
             <ResponsiveTable>

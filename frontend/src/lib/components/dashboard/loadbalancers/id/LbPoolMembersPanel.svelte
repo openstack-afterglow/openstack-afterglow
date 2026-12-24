@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import type { Member } from '$lib/types/loadbalancer';
@@ -6,7 +7,6 @@
 	import { createPendingAction } from '$lib/components/network/pendingAction.svelte';
 	import { CompactResourceCard, Button, StatusChip } from '$lib/components/ui';
 	import type { TableView } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 
 	let {
 		members,
@@ -56,7 +56,7 @@
 		</div>
 	{/if}
 
-	<TableViewControls {view} class="" />
+	<TableControls {view} compact />
 	{#if members.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if membersLoading}<LoadingState variant="inline" label={tc('state.loading')} />{/if}
 	{#if members.length === 0 && !membersLoading}

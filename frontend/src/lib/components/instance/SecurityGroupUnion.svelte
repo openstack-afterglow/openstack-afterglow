@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import Button from '$lib/components/ui/Button.svelte';
 	import TableShell from '$lib/components/ui/TableShell.svelte';
@@ -9,7 +10,6 @@
 	import { CompactResourceCard, ResponsiveTable } from '$lib/components/ui';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 
 	interface Props {
@@ -54,7 +54,7 @@
 			</Button>
 		</h4>
 		{#if expanded}
-			<TableViewControls {view} />
+			<TableControls {view} class="lg:hidden" />
 			<ResponsiveTable embedded>
 				{#snippet cards()}
 					{#each view.rows as row (row.key)}

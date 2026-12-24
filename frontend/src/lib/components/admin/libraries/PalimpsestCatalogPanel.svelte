@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { onMount, tick } from 'svelte';
   import { createPalimpsestCatalogController } from '$lib/stores/palimpsestCatalogController.svelte';
   import type { CatalogLayer, CatalogSource } from '$lib/api/palimpsestCatalog';
@@ -15,9 +16,7 @@
   import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as commonText } from '$lib/i18n/ns/common';
   import { auth } from '$lib/stores/auth';
   import { sessionScopeKey } from '$lib/utils/authSession';
@@ -125,9 +124,9 @@
       <p class="text-xs text-ink-2">{t(catalog.source === 'managed' ? 'source.managedHelp' : 'source.hubHelp')}</p>
     </div>
   </Card>
-  <RegexSearch id="palimpsest-catalog-regex" bind:value={localSearch} />
+  <TableControls {view} id="palimpsest-catalog-regex" bind:search={localSearch} class="lg:hidden" />
   <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
-  <TableViewControls {view} class="lg:hidden" />
+  
   {#if !catalog.authorized}
     <Alert tone="info">{t('authority')}</Alert>
   {:else}

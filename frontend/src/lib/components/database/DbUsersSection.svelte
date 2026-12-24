@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 	import { t as tr } from '$lib/i18n/ns/database';
 	import { useDbInstanceDetailController } from '$lib/stores/dbInstanceDetailController.svelte';
@@ -7,8 +8,6 @@
  import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { t as tl } from '$lib/i18n/ns/common';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
 
 	const s = useDbInstanceDetailController();
@@ -70,8 +69,7 @@
 			</button>
 		</div>
 	{/if}
-	<RegexSearch id="database-detail-users-search" bind:value={s.userSearch} />
-	<TableViewControls view={s.userView} />
+	<TableControls view={s.userView} id="database-detail-users-search" bind:search={s.userSearch} class="lg:hidden" />
 	{#if s.users.length === 0}
 		<div class="text-ink-2 text-xs">{tr('users.empty')}</div>
 	{:else if s.userView.rows.length === 0}

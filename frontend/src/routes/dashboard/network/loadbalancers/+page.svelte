@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import PageShell from '$lib/components/ui/PageShell.svelte';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -26,8 +27,6 @@
   import { CompactResourceCard, Button } from '$lib/components/ui';
   import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
   import { t as tr } from '$lib/i18n/ns/network-resources';
   import { t as tc } from '$lib/i18n/ns/common';
@@ -168,8 +167,7 @@
     {/snippet}
   </PageHeader>
 
-  <RegexSearch id="load-balancer-search" bind:value={search} />
-  <TableViewControls {view} class="" />
+  <TableControls {view} id="load-balancer-search" bind:search />
   {#if loadbalancers.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
   {#if error}<div class="bg-red-900/40 border border-red-700 text-red-300 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>{/if}
 

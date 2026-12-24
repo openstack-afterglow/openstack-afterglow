@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
   import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
@@ -33,9 +34,7 @@
   import SearchSelect from '$lib/components/ui/SearchSelect.svelte';
   import { sessionScopeKey } from '$lib/utils/authSession';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as commonText } from '$lib/i18n/ns/common';
 
   // ---------------------------------------------------------------------------
@@ -1575,8 +1574,7 @@
             <p>{t('profiles.timestamps', { created: fmtDate(selectedHistoricalProfile.created_at), updated: fmtDate(selectedHistoricalProfile.updated_at) })}</p>
           </div>
         {/if}
-        <RegexSearch id="library-profile-regex" bind:value={profileSearch} />
-        <TableViewControls view={profileView} class={profiles.length ? 'lg:hidden' : ''} />
+        <TableControls view={profileView} id="library-profile-regex" bind:search={profileSearch} class={profiles.length ? 'lg:hidden' : ''} />
         <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
               <div class="pt-3 border-t border-line-2">
                 <p class="text-xs text-ink-2 mb-2">{t('summary.profiles')}</p>
@@ -1648,8 +1646,7 @@
     {#if workspace === 'artifacts'}
     <div id="library-artifacts" role="tabpanel" tabindex="0" aria-labelledby="library-workspace-tabs-artifacts" class="mb-6" data-tour="admin-library-artifacts">
       <h3 class="text-xs font-semibold text-ink-2 uppercase tracking-wide mb-2">{t('artifacts.title')}</h3>
-      <RegexSearch id="library-artifact-regex" bind:value={artifactSearch} />
-      <TableViewControls view={artifactView} class={artifacts.length ? 'lg:hidden' : ''} />
+      <TableControls view={artifactView} id="library-artifact-regex" bind:search={artifactSearch} class={artifacts.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
         <ResponsiveTable>{#snippet cards()}{#if !artifactView.rows.length}{@render libraryTableState(artifacts.length, t('artifacts.empty'))}{/if}{#each artifactView.rows as a (a.id)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">#{a.id} {a.name}</h4><span class="text-xs">{a.is_sealed ? t('artifacts.sealed') : t('artifacts.unsealed')}</span></div><p class="text-xs">{a.kind}{#if a.python_version} · py{a.python_version}{/if} · {a.can_delete ? t('artifacts.deletable') : t('artifacts.blocked', { count: a.delete_blockers.length })}</p>
@@ -1783,8 +1780,7 @@
               {/each}
             </section>
           {/if}
-          <RegexSearch id="library-import-regex" bind:value={importSearch} />
-          <TableViewControls view={importView} class={importJobs.length ? 'lg:hidden' : ''} />
+          <TableControls view={importView} id="library-import-regex" bind:search={importSearch} class={importJobs.length ? 'lg:hidden' : ''} />
           <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
             <ResponsiveTable class="mt-3">{#snippet cards()}{#if !importView.rows.length}{@render libraryTableState(importJobs.length, undefined, importLoadError)}{/if}{#each importView.rows as job (job.id)}<CompactResourceCard>
               <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">#{job.id} {job.profile_name}</h3><StatusChip status={job.status} /></div><p class="text-xs">{job.progress_step || job.status} · {job.progress_pct}%</p>
@@ -1819,8 +1815,7 @@
           <span class="ml-2 text-warm-text normal-case">{t('builds.autoRefresh')}</span>
         {/if}
       </h3>
-      <RegexSearch id="library-build-regex" bind:value={buildSearch} />
-      <TableViewControls view={buildView} class={builds.length ? 'lg:hidden' : ''} />
+      <TableControls view={buildView} id="library-build-regex" bind:search={buildSearch} class={builds.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
         <ResponsiveTable>{#snippet cards()}{#if !buildView.rows.length}{@render libraryTableState(builds.length, t('builds.empty'))}{/if}{#each buildView.rows as build (build.id)}{@const isDone = TERMINAL.has(build.status)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{build.layer_name}</h4><StatusChip status={build.status} /></div><p class="text-xs">{build.progress_step || '—'} · {build.progress_pct}%</p>
@@ -1907,8 +1902,7 @@
     {#if workspace === 'instances'}
     <div id="library-instances" role="tabpanel" tabindex="0" aria-labelledby="library-workspace-tabs-instances" data-tour="admin-library-consumes">
       <h3 class="text-xs font-semibold text-ink-2 uppercase tracking-wide mb-2">{t('consumes.title')}</h3>
-      <RegexSearch id="library-consume-regex" bind:value={consumeSearch} />
-      <TableViewControls view={consumeView} class={consumes.length ? 'lg:hidden' : ''} />
+      <TableControls view={consumeView} id="library-consume-regex" bind:search={consumeSearch} class={consumes.length ? 'lg:hidden' : ''} />
       <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
         <ResponsiveTable>{#snippet cards()}{#if !consumeView.rows.length}{@render libraryTableState(consumes.length, t('consumes.empty'))}{/if}{#each consumeView.rows as c (c.id)}<CompactResourceCard>
           <div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{c.server_name ?? '—'}</h4><StatusChip status={c.status} /></div><p class="text-xs">{c.profile_name}</p>

@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t } from '$lib/i18n/ns/images-keys';
 	import { useImageDetailController } from '$lib/stores/imageDetailController.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -158,8 +157,7 @@
 
 						<div class="space-y-2 text-xs" data-testid="windows-setup-preview">
 							<h4 class="font-semibold text-ink-1">{t('windowsSetup.changesTitle')}</h4>
-	<RegexSearch id="image-windows-changes-search" bind:value={tableState.search} />
-	<TableViewControls view={view} />
+	<TableControls view={view} id="image-windows-changes-search" bind:search={tableState.search} class="lg:hidden" />
 								<ResponsiveTable>
 									{#snippet cards()}
 										{#if view.rows.length === 0}<div class="col-span-full">{@render emptyTable()}</div>{/if}

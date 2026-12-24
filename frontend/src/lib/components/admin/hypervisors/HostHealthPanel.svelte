@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
@@ -15,7 +16,6 @@
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 
@@ -126,7 +126,7 @@
 		</div>
 	</div>
 	<p class="text-xs text-ink-2">{t('hostHealth.evidence')}</p>
-	<TableViewControls {view} />
+	<TableControls {view} class="lg:hidden" />
 	{#snippet healthState()}
 		{#if loadFailed}<Alert tone="danger">{t('hostHealth.loadFailed')}</Alert>{/if}
 		{#if snapshot?.error}<Alert tone="warning">{t('hostHealth.collectionFailed')} <code>{snapshot.error}</code></Alert>{/if}

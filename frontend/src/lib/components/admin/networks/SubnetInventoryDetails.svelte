@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/admin-network';
@@ -9,8 +10,6 @@
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	const id = $props.id();
 	let poolSearch = $state('');
@@ -205,8 +204,7 @@
 					meta={t('subnetDetailPage.totalCount', { count: subnet.allocation_pools.length })}
 					class="mb-3"
 				/>
-				<RegexSearch id="{id}-pool-search" bind:value={poolSearch} />
-				<TableViewControls view={poolView} />
+				<TableControls view={poolView} id="{id}-pool-search" bind:search={poolSearch} class="lg:hidden" />
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each poolView.rows as pool}
@@ -249,8 +247,7 @@
 				{#if !subnet.dhcp_agent_data_available && dhcpView.rows.length}
 					{@render schedulerWarning()}
 				{/if}
-				<RegexSearch id="{id}-dhcp-search" bind:value={dhcpSearch} />
-				<TableViewControls view={dhcpView} />
+				<TableControls view={dhcpView} id="{id}-dhcp-search" bind:search={dhcpSearch} class="lg:hidden" />
 					<ResponsiveTable>
 						{#snippet cards()}
 							{#each dhcpView.rows as binding}
@@ -341,8 +338,7 @@
 						meta={t('subnetDetailPage.totalCount', { count: subnet.allocations.length })}
 						class="mb-3"
 					/>
-					<RegexSearch id="{id}-allocation-search" bind:value={allocationSearch} />
-					<TableViewControls view={allocationView} />
+					<TableControls view={allocationView} id="{id}-allocation-search" bind:search={allocationSearch} class="lg:hidden" />
 						<ResponsiveTable>
 							{#snippet cards()}
 								{#each visibleAllocations as alloc}
@@ -396,8 +392,7 @@
 						meta={t('subnetDetailPage.totalCount', { count: subnet.ports.length })}
 						class="mb-3"
 					/>
-					<RegexSearch id="{id}-port-search" bind:value={portSearch} />
-					<TableViewControls view={portView} />
+					<TableControls view={portView} id="{id}-port-search" bind:search={portSearch} class="lg:hidden" />
 						<ResponsiveTable>
 							{#snippet cards()}
 								{#each visiblePorts as port (port.id)}

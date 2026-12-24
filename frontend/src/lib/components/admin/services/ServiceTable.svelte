@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/admin-ops';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
@@ -10,8 +11,6 @@
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import type { Service } from '$lib/types/adminServices';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import { fmtTime, type ServiceColumn } from './serviceColumns.js';
 	import { serviceTimestamp } from './serviceList';
@@ -55,8 +54,7 @@
 	const displayedServices = $derived(view.rows);
 </script>
 
-<RegexSearch id="{id}-search" bind:value={search} placeholder={t('services.table.searchPlaceholder')} />
-<TableViewControls {view} />
+<TableControls {view} id="{id}-search" placeholder={t('services.table.searchPlaceholder')} bind:search class="lg:hidden" />
 
 {#snippet placeholder()}
 	{#if loading && services.length === 0}

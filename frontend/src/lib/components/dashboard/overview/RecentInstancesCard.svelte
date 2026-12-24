@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t } from '$lib/i18n/ns/dashboard-home';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -62,8 +61,7 @@
 		<a href="/dashboard/compute/instances" class="ml-auto text-[13px] text-[var(--color-ink-2)] hover:text-[var(--color-ink-0)] transition-colors">{t('recentInstances.viewAll')}</a>
 	</div>
 
-	<RegexSearch id="recent-instance-search" bind:value={search} />
-	<TableViewControls {view} />
+	<TableControls {view} id="recent-instance-search" bind:search class="lg:hidden" />
 	{#if error && instances.length > 0 && view.rows.length > 0}
 		<Alert tone="danger" class="mb-3">
 			<span>{t('recentInstances.loadFailed')}</span>

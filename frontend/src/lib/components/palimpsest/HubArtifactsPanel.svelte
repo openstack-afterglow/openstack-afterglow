@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -21,9 +22,7 @@
   import type { HubLayer } from '$lib/api/palimpsestHub';
   import type { HubBuild, HubExport } from '$lib/api/palimpsestHub';
   import type { HubFilters } from '$lib/api/palimpsestHub';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
   import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import { t as commonText } from '$lib/i18n/ns/common';
 
   let { identity }: { identity: PackageIdentity | null } = $props();
@@ -170,7 +169,6 @@
   {/if}
 {/snippet}
 
-
 <section class="space-y-4 min-w-0" aria-label={t('heading')}>
   <Card surface="base">
     <div class="flex flex-wrap items-start justify-between gap-4">
@@ -202,10 +200,10 @@
       {#if !hub.canInventory}
         <Alert tone="warning">{t('denied')}</Alert>
       {:else}
-        <RegexSearch id="hub-artifact-regex" bind:value={localSearch} />
+        <TableControls {view} id="hub-artifact-regex" bind:search={localSearch} class={hub.inventory?.length ? 'lg:hidden' : ''} />
         <p class="text-xs text-ink-2">{commonText('table.mixedScope')}</p>
         <p class="text-xs text-ink-2">{t('filter.help')}</p>
-        <TableViewControls {view} class={hub.inventory?.length ? 'lg:hidden' : ''} />
+        
         <p class="text-xs text-ink-2">{hub.observed.inventory ? t('observed', { time: timestamp(hub.observed.inventory) }) : t('neverObserved')}</p>
         {#if hub.errors.inventory && view.rows.length}<Alert>{hub.errors.inventory}</Alert><Button variant="secondary" size="sm" disabled={hub.busy.inventory} onclick={() => hub.loadInventory()}>{t('retry')}</Button>{/if}
         {#if hub.busy.inventory && hub.inventory?.length}<LoadingState variant="inline" label={t('loading')} />{/if}
@@ -261,9 +259,9 @@
           <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-semibold">{t('builds')}</h3><Button variant="ghost" size="sm" disabled={!hub.canBuilds || hub.busy.builds} onclick={() => hub.loadBuilds()}>{t('refresh')}</Button></div>
           <p class="text-xs text-ink-2">{hub.observed.builds ? t('observed', { time: timestamp(hub.observed.builds) }) : t('neverObserved')}</p>
           {#if !hub.canBuilds}<Alert tone="warning">{t('denied')}</Alert>{:else}
-            <RegexSearch id="hub-build-regex" bind:value={buildSearch} />
+            <TableControls view={buildView} id="hub-build-regex" bind:search={buildSearch} />
             <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-            <TableViewControls view={buildView} class="" />
+            
             {#if hub.builds?.length && !buildView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if hub.errors.builds}<Alert>{hub.errors.builds}</Alert>{/if}
             {#if hub.busy.builds}<LoadingState variant={hub.builds ? 'inline' : 'section'} label={t('loading')} />{/if}
@@ -281,9 +279,9 @@
           <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-semibold">{t('exports')}</h3><Button variant="ghost" size="sm" disabled={!hub.canInventory || hub.busy.exports} onclick={() => hub.loadExports()}>{t('refresh')}</Button></div>
           <p class="text-xs text-ink-2">{hub.observed.exports ? t('observed', { time: timestamp(hub.observed.exports) }) : t('neverObserved')}</p>
           {#if !hub.canInventory}<Alert tone="warning">{t('denied')}</Alert>{:else}
-            <RegexSearch id="hub-export-regex" bind:value={exportSearch} />
+            <TableControls view={exportView} id="hub-export-regex" bind:search={exportSearch} />
             <p class="text-xs text-ink-2">{commonText('table.loadedScope')}</p>
-            <TableViewControls view={exportView} class="" />
+            
             {#if hub.exports?.length && !exportView.rows.length}<p class="text-sm text-ink-2">{commonText('table.noMatches')}</p>{/if}
             {#if hub.errors.exports}<Alert>{hub.errors.exports}</Alert>{/if}
             {#if hub.busy.exports}<LoadingState variant={hub.exports ? 'inline' : 'section'} label={t('loading')} />{/if}

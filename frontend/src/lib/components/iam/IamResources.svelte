@@ -1,10 +1,9 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { onDestroy, untrack } from 'svelte';
@@ -92,7 +91,7 @@
 		<details class="space-y-2" open={!data}>
 			<summary class="cursor-pointer text-sm font-semibold text-ink-0">{t('inventory')}</summary>
 			<p class="text-sm text-ink-2">{t('inventoryHelp')}</p>
-			<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+			<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>{#snippet cards()}
 				{#each tableView.rows as row}<CompactResourceCard>
 					<div class="flex flex-wrap justify-between gap-2"><h4 class="text-sm font-medium">{row.name || '—'}</h4><span class="text-xs">{row.status ?? t('unknown')}</span></div><p class="text-xs">{resourceLabel(row.category)} · {data?.projects.find(project => project.id === row.project_id)?.name || row.project_id}</p>

@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { createObservationView, nativeObservationFilter, observationOptions } from '$lib/components/admin/observation/observationView.svelte';
 	import ObservationTable from '$lib/components/admin/observation/ObservationTable.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import type { TableOption } from '$lib/utils/tableView.svelte';
 	import { coalesceReload } from '$lib/utils/coalesceReload';
 	import { onDestroy, untrack } from 'svelte';
@@ -470,8 +469,7 @@
 						{#if timelineLoading}<LoadingState variant="section" label={t('events.detailLoading')} />{/if}
 						{#if timelineError}<Alert tone="danger" title={t('events.timelineFailed')}>{timelineError} <Button variant="secondary" size="sm" onclick={() => selected && showDetail(selected)}>{t('events.retry')}</Button></Alert>{/if}
 						{#if !timelineLoading && !timelineError}
-							<RegexSearch id="timeline-search" bind:value={timelineView.search} />
-							<TableViewControls view={timelineView.view} class="" />
+							<TableControls view={timelineView.view} id="timeline-search" bind:search={timelineView.search} />
 							<p class="text-xs text-ink-2">{common('table.loadedScope')}</p>
 							{#if !visibleTimeline.length}<p class="mt-3 text-sm text-ink-2">{t('events.noTimeline')}</p>
 							{:else}<div class="mt-3 max-h-96 overflow-auto rounded-md border border-line p-3" role="region" aria-label={t('events.timeline')}>

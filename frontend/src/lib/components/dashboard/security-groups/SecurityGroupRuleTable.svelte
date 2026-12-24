@@ -1,11 +1,11 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t } from '$lib/i18n/ns/network-resources';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	interface SecurityGroupRule {
 		id: string;
@@ -37,7 +37,7 @@
 </script>
 
 <div class="motion-enter border-t border-line-2">
-	<TableViewControls {view} class={rules.length ? 'lg:hidden' : ''} />
+	<TableControls {view} class={rules.length ? 'lg:hidden' : ''} />
 	{#if rules.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 	{#if rules.length === 0}
 		<p class="text-xs text-ink-2 px-4 py-3 italic">{t('securityGroup.rules.empty')}</p>

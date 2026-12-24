@@ -1,13 +1,16 @@
-<script lang="ts">
+<script lang="ts" generics="Row">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
+	import type { TableView } from '$lib/utils/tableView.svelte';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import type { Snippet } from 'svelte';
 	import ResourceToolbar from '$lib/components/ui/ResourceToolbar.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { Button, Field, TextInput } from '$lib/components/ui';
 	import { t as commonT } from '$lib/i18n/ns/common';
 	let {
-		nameSearch = $bindable(''), ip = $bindable(''), cidr = $bindable(''), cidrs, ipError, onApply, actions,
+		view, controlsClass = 'lg:hidden', nameSearch = $bindable(''), ip = $bindable(''), cidr = $bindable(''), cidrs, ipError, onApply, actions,
 	}: {
+		view: TableView<Row>;
+		controlsClass?: string;
 		nameSearch: string;
 		ip: string;
 		cidr: string;
@@ -20,7 +23,7 @@
 
 <ResourceToolbar label={t('instances.filters.toolbar')} {actions}>
 	{#snippet filters()}
-		<RegexSearch id="admin-instance-search" bind:value={nameSearch} class="min-w-0 w-full md:flex-1" />
+		<TableControls {view} id="admin-instance-search" bind:search={nameSearch} class={controlsClass} />
 		<form class="flex w-full flex-wrap items-end gap-2" onsubmit={(event) => { event.preventDefault(); onApply(); }}>
 			<Field class="min-w-0 flex-[1_1_10rem]" label={t('instances.filters.exactIp')} for="admin-instance-ip" error={ipError === 'ip' ? t('instances.filters.invalidIp') : undefined}>
 				<TextInput id="admin-instance-ip" bind:value={ip} placeholder="10.0.0.1" autocomplete="off" ariaInvalid={ipError === 'ip'} />

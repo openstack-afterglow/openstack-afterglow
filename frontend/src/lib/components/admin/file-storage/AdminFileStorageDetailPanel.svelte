@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -21,8 +22,6 @@
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t as commonT } from '$lib/i18n/ns/common';
 
 	let {
@@ -373,8 +372,7 @@
 
 		<section class="bg-surface-base border border-line rounded-lg p-5">
 			<h3 class="text-sm font-semibold text-ink-0 mb-4">{t('fileDetail.exportLocations')}</h3>
-			<RegexSearch id="admin-share-export-search" bind:value={exportSearch} />
-			<TableViewControls view={exportView} class="" />
+			<TableControls view={exportView} id="admin-share-export-search" bind:search={exportSearch} compact />
 			{#if exportView.rows.length > 0}
 				<div class="space-y-3">
 					{#each exportView.rows as loc, i}
@@ -409,8 +407,7 @@
 					<div class="text-sm text-ink-2">{t('fileDetail.noAccessRules')}</div>
 				{/if}
 			{/snippet}
-			<RegexSearch id="admin-share-access-search" bind:value={accessSearch} />
-			<TableViewControls view={accessView} />
+			<TableControls view={accessView} id="admin-share-access-search" bind:search={accessSearch} class="lg:hidden" />
 				<ResponsiveTable>
 					{#snippet cards()}
 						{#if accessError || accessView.rows.length === 0}{@render accessState()}{/if}
@@ -456,8 +453,7 @@
 
 		<section class="bg-surface-base border border-line rounded-lg p-5">
 			<h3 class="text-sm font-semibold text-ink-0 mb-4">{t('fileDetail.metadata')}</h3>
-			<RegexSearch id="admin-share-metadata-search" bind:value={metadataSearch} />
-			<TableViewControls view={metadataView} />
+			<TableControls view={metadataView} id="admin-share-metadata-search" bind:search={metadataSearch} class="lg:hidden" />
 			<div class="hidden gap-3 lg:flex">{#each metadataView.columns as column (column.key)}<TableColumnControl view={metadataView} columnKey={column.key} />{/each}</div>
 			{#if metadataView.rows.length > 0}
 				<div class="space-y-2 text-sm">

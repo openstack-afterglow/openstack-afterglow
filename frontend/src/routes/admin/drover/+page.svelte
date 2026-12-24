@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
 	import { t } from '$lib/i18n/ns/drover-pages';
@@ -21,9 +22,7 @@
  import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import ClusterFailure from '$lib/components/dashboard/drover/ClusterFailure.svelte';
 	import { Alert, Button } from '$lib/components/ui';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -167,8 +166,7 @@
 		{/snippet}
 	</PageHeader>
 	<div class="mb-4 space-y-3">
-		<RegexSearch id="admin-drover-search" bind:value={search} label={tc('table.search')} />
-		<TableViewControls {view} class={view.rows.length ? 'lg:hidden' : ''} />
+		<TableControls {view} id="admin-drover-search" label={tc('table.search')} bind:search class={view.rows.length ? 'lg:hidden' : ''} />
 	</div>
 
 	{#if error && view.rows.length}{@render clusterState()}{/if}

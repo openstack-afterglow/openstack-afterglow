@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import { t } from '$lib/i18n/ns/admin-storage';
 	import type { AdminVolumeDetail } from '$lib/types/volume';
@@ -6,8 +7,6 @@
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	let { attachments }: { attachments: AdminVolumeDetail['attachments'] } = $props();
 	let search = $state('');
@@ -23,8 +22,7 @@
 {#if attachments.length > 0}
 	<div class="bg-surface-base border border-line rounded-xl p-4 mb-4">
 		<h3 class="text-xs text-ink-2 uppercase tracking-wide mb-3">{t('volumeDetail.attachments')}</h3>
-		<RegexSearch id="admin-volume-attachments-search" bind:value={search} />
-		<TableViewControls {view} />
+		<TableControls {view} id="admin-volume-attachments-search" bind:search class="lg:hidden" />
 		<ResponsiveTable>
 			{#snippet cards()}
 				{#each view.rows as att}

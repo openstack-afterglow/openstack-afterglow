@@ -1,10 +1,10 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/network-pages';
 	import type { TopologyLoadBalancer } from '$lib/types/topology';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t as tr } from '$lib/i18n/ns/network-resources';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { untrack } from 'svelte';
 	import { createTopologyLoadBalancerStatus } from '$lib/stores/topologyLoadBalancerStatus.svelte';
 
@@ -60,7 +60,7 @@
 	{#if lb.listeners.length > 0 || Object.keys(listenerView.filters).length || listenerView.sort}
 		<div>
 			<h3 class="text-sm font-medium text-ink-2 mb-2">{t('topologyLoadBalancer.listeners')}</h3>
-			<TableViewControls view={listenerView} class="" />
+			<TableControls view={listenerView} compact />
 			{#if lb.listeners.length > 0 && listenerView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 			<div class="space-y-1.5">
 				{#each listenerView.rows as li (li.id)}
@@ -75,7 +75,7 @@
 	{#if lb.members.length > 0 || Object.keys(memberView.filters).length || memberView.sort}
 		<div>
 			<h3 class="text-sm font-medium text-ink-2 mb-2">{t('topologyLoadBalancer.members', { count: lb.members.length })}</h3>
-			<TableViewControls view={memberView} class="" />
+			<TableControls view={memberView} compact />
 			{#if lb.members.length > 0 && memberView.rows.length === 0}<p class="text-sm text-ink-2">{tc('table.noMatches')}</p>{/if}
 			<div class="space-y-1.5">
 				{#each memberView.rows as m (m.id)}

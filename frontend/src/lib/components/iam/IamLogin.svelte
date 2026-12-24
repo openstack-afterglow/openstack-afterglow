@@ -1,9 +1,8 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { createTableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
 	import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
@@ -186,7 +185,7 @@
 		<Alert tone="info">{t('federationHelp')}</Alert>
 		{#if policy}<p class="my-3 text-sm text-ink-2">{t('usableProviders', { count: policy.usable_provider_count })}</p>{/if}
 		<p class="mb-3 text-sm text-ink-2">{t('verificationHelp')}</p>
-		<RegexSearch id={tableSearchId} bind:value={tableSearch} /><TableViewControls view={tableView} />
+		<TableControls view={tableView} id={tableSearchId} bind:search={tableSearch} class="lg:hidden" />
 <ResponsiveTable>{#snippet cards()}
 			{#each tableView.rows as provider (provider.id)}<CompactResourceCard>
 				<div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-medium">{provider.name}</h3><span class="text-xs">{provider.enabled ? t('enabled') : t('disabled')}</span></div><p class="text-xs">{provider.kind === 'oidc' ? t('oidc') : t('github')} · {provider.verified && provider.verified_revision === provider.revision ? t('verifiedProvider') : t('unverifiedProvider')}</p>

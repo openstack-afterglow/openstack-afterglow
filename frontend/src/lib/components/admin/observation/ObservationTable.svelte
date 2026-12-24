@@ -1,8 +1,7 @@
 <script lang="ts" generics="Row">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import type { Snippet } from 'svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { t } from '$lib/i18n/ns/common';
 	import type { ObservationView } from './observationView.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -22,9 +21,9 @@
 </script>
 
 <div class="min-w-0 space-y-3">
-	<RegexSearch id={`${id}-search`} bind:value={() => model?.search ?? search, (value) => { if (model) model.search = value; else search = value; }} />
+	<TableControls {view} id={`${id}-search`} bind:search={() => model?.search ?? search, (value) => { if (model) model.search = value; else search = value; }} class="lg:hidden" />
 	{#if loaded}<p class="text-xs text-ink-2">{t(view.columns.some(column => column.onFilterChange || column.rangeFilter) ? 'table.mixedScope' : 'table.loadedScope')}</p>{/if}
-	<TableViewControls {view} />
+	
 	{#if renderNoMatches && (model?.sourceCount ?? rows.length) > 0 && !view.rows.length}<p class="text-sm text-ink-2" role="status">{t('table.noMatches')}</p>{/if}
 	{@render children(view)}
 </div>

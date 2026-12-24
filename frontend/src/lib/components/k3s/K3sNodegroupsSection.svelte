@@ -1,7 +1,6 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { t as tableT } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/drover';
 	import RichText from '$lib/i18n/RichText.svelte';
@@ -85,8 +84,7 @@
 		>{t('overview.nodegroups.add')}</button>
 	</div>
 
-	<RegexSearch id="k3s-nodegroups-search" bind:value={tableState.search} />
-	<TableViewControls {view} class="" />
+	<TableControls {view} id="k3s-nodegroups-search" bind:search={tableState.search} compact />
 	{#if loading && nodegroups.length === 0}
 		<div class="text-xs text-ink-2 py-2"><LoadingState variant="control" label={t('overview.nodegroups.loading')} /></div>
 	{:else if nodegroups.length === 0}

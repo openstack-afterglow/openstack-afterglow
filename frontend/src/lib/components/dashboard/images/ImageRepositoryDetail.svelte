@@ -1,8 +1,7 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { untrack } from 'svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 	import { AnimatedNumber, Button, Card, CompactResourceCard, Pill, ResponsiveTable, StatusChip } from '$lib/components/ui';
 	import { createImageCatalog, imageUploadTime, imageVerificationStatus, type ImageRepositoryGroup, type ImageCatalogState } from '$lib/stores/imageCatalog.svelte';
 	import ImageDigest from '$lib/components/image/ImageDigest.svelte';
@@ -101,8 +100,7 @@
 		</div>
 	</div>
 
-	<RegexSearch id="repository-detail-search" bind:value={catalog.searchQuery} />
-	<TableViewControls view={catalog.view} />
+	<TableControls view={catalog.view} id="repository-detail-search" bind:search={catalog.searchQuery} class="lg:hidden" />
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each versions as version (version.tag)}

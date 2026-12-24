@@ -39,6 +39,7 @@
 </script>
 
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { t } from '$lib/i18n/ns/account';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { getLocale, intlLocale } from '$lib/i18n/runtime.svelte';
@@ -63,8 +64,6 @@
 	import McpPermissionPreview from './McpPermissionPreview.svelte';
 	import type { McpConsentProject } from '$lib/utils/mcpConsentPermissions';
 	import { t as tp } from '$lib/i18n/ns/public-entry';
-	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
 	import { createTableView, type TableColumn, type TableViewState } from '$lib/utils/tableView.svelte';
 	import McpClientList from './McpClientList.svelte';
 	import { sessionScopeKey } from '$lib/utils/authSession';
@@ -946,8 +945,7 @@
 				<h3 id="mcp-personal-tokens-heading">{t('mcp.personal')}</h3>
 				{#if tokensScope === owner && !tokensError}<span><AnimatedNumber value={tokens.length} format={(n) => t('mcp.count', { count: Math.round(n) })} /></span>{/if}
 			</div>
-			<RegexSearch id={`${uid}-token-search`} bind:value={tokenSearch} />
-			<TableViewControls view={tokenView} class="" />
+			<TableControls view={tokenView} id={`${uid}-token-search`} bind:search={tokenSearch} compact />
 			{#if tokensLoading && tokensScope === owner}<LoadingState variant="inline" label={t('mcp.loadingAccess')} />{/if}
 			{#if tokensError}
 				{@render listFailure(tokensError)}
@@ -990,8 +988,7 @@
 
 		<section aria-labelledby="mcp-oauth-grants-heading">
 			<div class="subheading"><h3 id="mcp-oauth-grants-heading">{t('mcp.oauth')}</h3>{#if grantsScope === owner && !grantsError}<span><AnimatedNumber value={oauthGrants.length} format={(n) => t('mcp.count', { count: Math.round(n) })} /></span>{/if}</div>
-			<RegexSearch id={`${uid}-grant-search`} bind:value={grantSearch} />
-			<TableViewControls view={grantView} class="" />
+			<TableControls view={grantView} id={`${uid}-grant-search`} bind:search={grantSearch} compact />
 			{#if grantsLoading && grantsScope === owner}<LoadingState variant="inline" label={t('mcp.loadingAccess')} />{/if}
 			{#if grantsError}
 				{@render listFailure(grantsError)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { rowChanged, rowEnter, rowExit, rowReflow } from '$lib/utils/rowMotion';
 	import { t as tl } from '$lib/i18n/ns/common';
   import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -24,8 +25,6 @@
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
   import CompactResourceCard from '$lib/components/ui/CompactResourceCard.svelte';
   import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
-  import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-  import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
   import TableColumnControl from '$lib/components/ui/TableColumnControl.svelte';
   import Button from '$lib/components/ui/Button.svelte';
   import FloatingIpAllocateModal from '$lib/components/network/FloatingIpAllocateModal.svelte';
@@ -175,8 +174,7 @@
     {/snippet}
     <RichText segments={t.rich('floatingIps.allocationHelp')} tags={{ network: networkLink }} />
   </div>
-  <RegexSearch id="floating-ip-search" bind:value={search} />
-  <TableViewControls {view} />
+  <TableControls {view} id="floating-ip-search" bind:search class="lg:hidden" />
   {#if fips.length > 0 && view.rows.length === 0}<p class="text-sm text-ink-2">{tl('table.noMatches')}</p>{/if}
 
   {#if error}

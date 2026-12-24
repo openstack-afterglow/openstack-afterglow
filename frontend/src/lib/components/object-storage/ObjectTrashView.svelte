@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TableControls from '$lib/components/ui/TableControls.svelte';
  import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
  import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
  import { authDisplayContext } from '$lib/stores/authDisplayContext';
@@ -6,8 +7,6 @@
  import { untrack } from 'svelte';
  import { createTableView, type TableColumn } from '$lib/utils/tableView.svelte';
  import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
- import TableViewControls from '$lib/components/ui/TableViewControls.svelte';
- import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
 
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -168,8 +167,7 @@
 {/snippet}
 
 <div class="mt-2">
-<RegexSearch id={searchId} bind:value={search} />
-<TableViewControls {view} class={items.length === 0 ? '' : 'lg:hidden'} />
+<TableControls {view} id={searchId} bind:search class={items.length === 0 ? '' : 'lg:hidden'} />
 	{#if !loading && items.length > 0}
 		<div class="text-xs text-ink-2 mb-2">{t('dialogs.trash.summary', { count: items.length })}</div>
 		{#if selectionEnabled}
