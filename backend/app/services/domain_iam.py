@@ -200,6 +200,7 @@ async def directory_users(domain_id, *, ks=None, skip_missing=False):
         ids.update(uid for source in sources for uid in source["users"] if uid in effective_ids)
     # Domain-scope managers join the domain without needing any project grant.
     ids.update(await _provider_call(domain_projects._manager_users, ks, domain_id, catalog, raw=raw))
+    ids.update(await _provider_call(domain_projects._access_users, ks, domain_id, catalog))
     if any(not isinstance(uid, str) or not uid for uid in ids):
         raise HTTPException(503, "Domain directory identity is unavailable")
 

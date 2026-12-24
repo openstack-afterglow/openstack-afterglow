@@ -23,6 +23,9 @@ from app.services.native_operation import memo_identity
 from app.services.parallel import run_parallel
 
 _field = identity_roles._field
+# Marks "may enter this domain" and nothing else. The role implies no other role, so the
+# grant opens no project and no native domain administration.
+ACCESS_ROLE = "domain_access"
 _PROJECTION_PREFIX = "afterglow-default-managers-"
 _PROJECTION_MARKER = "afterglow:default-manager-reader:v1:"
 
@@ -563,6 +566,32 @@ def accessible_domains(user_id, *, ks=None, operation=None):
     return _accessible_domains(ks, user_id, user, reads, operation=operation)
 
 
+def _access_users(ks, domain_id, catalog, *, reads=None, operation=None):
+    """Users invited with domain access only: their own direct ``domain_access`` grant on the domain."""
+    ks, reads = _read_context(ks, reads, operation)
+    role_ids = {r["id"] for r in catalog if r["domain_id"] is None and r["name"] == ACCESS_ROLE}
+    if not role_ids:
+        return set()
+    return {
+        meta["user_id"]
+        for meta in _raw(ks, catalog, reads=reads)
+        if meta["kind"] == "domain"
+        and meta["scope_id"] == domain_id
+        and not meta["inherited"]
+        and meta["user_id"]
+        and meta["role_id"] in role_ids
+    }
+
+
+def _access_only(user_id, domain_id, *, operation):
+    """An access grant means login must not add the Default project reader by itself."""
+    ks, reads = _read_context(None, operation=operation)
+    catalog = _catalog(ks, operation=operation)
+    return user_id in _access_users(ks, domain_id, catalog, reads=reads) and user_id not in _manager_users(
+        ks, domain_id, catalog, reads=reads
+    )
+
+
 def _accessible_domains(ks, user_id, user, reads, *, operation=None):
     key = ("domain_projects", "accessible_domains", user_id)
     if key in reads:
@@ -646,7 +675,10 @@ def _accessible_domains(ks, user_id, user, reads, *, operation=None):
         if (
             _enabled(domain)
             and kind not in {"account", "personal"}
-            and user_id in _manager_users(ks, domain_id, catalog, reads=reads)
+            and (
+                user_id in _access_users(ks, domain_id, catalog, reads=reads)
+                or user_id in _manager_users(ks, domain_id, catalog, reads=reads)
+            )
         ):
             domains[domain_id] = {"id": domain_id, "name": domain_display.display_name(domain), "kind": kind}
     if any(not isinstance(d["name"], str) or not d["name"] for d in domains.values()):
@@ -1152,6 +1184,8 @@ async def ensure_login_access(user_id, domain_id, *, operation=None):
             await operation.run(assert_membership, user_id, domain_id, operation=operation)
             return
         await asyncio.to_thread(assert_membership, user_id, domain_id, operation=operation)
+        if await asyncio.to_thread(_access_only, user_id, domain_id, operation=operation):
+            return
         project = await asyncio.to_thread(default_project, domain_id, operation=operation)
         if project is not None and await asyncio.to_thread(
             _login_access_current, user_id, domain_id, project, operation=operation
