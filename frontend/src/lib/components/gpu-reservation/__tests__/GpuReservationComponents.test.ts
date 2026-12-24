@@ -70,11 +70,12 @@ const sshKey: GpuSshKey = {
 	key_id: 'a'.repeat(64), key_type: 'ssh-ed25519', fingerprint: 'SHA256:example1', comment: 'Lab key', created_at: iso(-HOUR),
 };
 
-function openBooking(editing: GpuReservation | null, draft?: ReservationSelection & { residentId?: string }, reservations: GpuReservation[] = [], registeredKeys: GpuSshKey[] = []) {
+function openBooking(editing: GpuReservation | null, draft?: ReservationSelection & { residentId?: string }, reservations: GpuReservation[] = [], registeredKeys: GpuSshKey[] = [],
+	residents = [lane('lane-1', 'gpu-a'), lane('lane-2', 'gpu-b')]) {
 	const onsaved = vi.fn();
 	const onkeyregistered = vi.fn();
 	const view = render(GpuResidentReservationForm, { props: {
-		residents: [lane('lane-1', 'gpu-a'), lane('lane-2', 'gpu-b')], reservations, keypairs,
+		residents, reservations, keypairs,
 		registeredKeys, onopenkeys: vi.fn(), onkeyregistered,
 		editing, draft, loading: false, now: NOW, timezone: 'UTC', statusLabel: label, onsaved, oncancel: vi.fn(),
 	} });
@@ -217,19 +218,19 @@ describe('GpuResidentTimeline', () => {
 		expect(endInput().value).toBe(toLocalDateTime(iso(11.25 * HOUR)));
 	});
 
+	async function drag(track: HTMLElement) {
+		const pointer = (type: string, clientX: number) => Object.assign(
+			new MouseEvent(type, { bubbles: true, button: 0, clientX }),
+			{ pointerId: 1, pointerType: 'mouse' },
+		);
+		await fireEvent(track, pointer('pointerdown', 272));
+		await fireEvent(track, pointer('pointermove', 311));
+		await fireEvent(track, pointer('pointerup', 311));
+	}
 	it('rejects a drag across another owner’s booking, but opens the same window on a free lane', async () => {
 		mount({
 			onregister: (residentId: string, window: ReservationSelection) => openBooking(null, { ...window, residentId }),
 		});
-		async function drag(track: HTMLElement) {
-			const pointer = (type: string, clientX: number) => Object.assign(
-				new MouseEvent(type, { bubbles: true, button: 0, clientX }),
-				{ pointerId: 1, pointerType: 'mouse' },
-			);
-			await fireEvent(track, pointer('pointerdown', 272));
-			await fireEvent(track, pointer('pointermove', 311));
-			await fireEvent(track, pointer('pointerup', 311));
-		}
 		await drag(scheduleTrack('gpu-a'));
 		expect(screen.getByText(t('error.gpu_resident_window_taken'))).toBeTruthy();
 		expect(screen.queryByRole('dialog')).toBeNull();
@@ -237,6 +238,41 @@ describe('GpuResidentTimeline', () => {
 		expect(screen.getByRole('dialog', { name: t('reserve.title') })).toBeTruthy();
 		expect(startInput().value).toBe(toLocalDateTime(iso(3.25 * HOUR)));
 		expect(endInput().value).toBe(toLocalDateTime(iso(7 * HOUR)));
+	});
+
+	it('shows bookings and measurements per GPU and preselects a free GPU on drag', async () => {
+		const multi = { ...lanes[0], gpu_count: 3 };
+		const gpu0 = metrics[0].metrics.gpu_util!;
+		mount({
+			lanes: [multi],
+			metrics: [{ ...metrics[0], gpu_count: 3, gpu_metrics: { 0: { gpu_util: gpu0 }, 2: { gpu_util: { ...gpu0, series: [{ ts: NOW / 1000, value: 0 }] } } } }],
+			reservations: [
+				reservation({ can_manage: false, booked_by: 'alice', gpu_count: 3, gpu_indices: [0], starts_at: iso(4 * HOUR), ends_at: iso(6 * HOUR) }),
+				reservation({ reservation_id: 'legacy', can_manage: false, booked_by: 'legacy', gpu_count: 3, gpu_indices: null }),
+			],
+			onregister: (residentId: string, window: ReservationSelection) => openBooking(null, { ...window, residentId }, [], [], [multi]),
+		});
+		expect(within(laneTrack('gpu-a · GPU 0')).getByText('alice')).toBeTruthy();
+		expect(within(laneTrack('gpu-a · GPU 1')).queryByText('alice')).toBeNull();
+		for (const index of [0, 1, 2]) expect(within(laneTrack(`gpu-a · GPU ${index}`)).getByText('legacy')).toBeTruthy();
+		expect(screen.getByText(`${t('timeline.use')} 50%`)).toBeTruthy();
+		expect(screen.getByText(`${t('timeline.use')} ${t('timeline.metricUnavailable')}`)).toBeTruthy();
+		expect(screen.getByText(`${t('timeline.use')} 0%`)).toBeTruthy();
+		await drag(scheduleTrack('gpu-a · GPU 1'));
+		const dialog = within(screen.getByRole('dialog', { name: t('reserve.title') }));
+		expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: 'GPU 1' }).checked).toBe(true);
+		expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: 'GPU 0' }).checked).toBe(false);
+		expect(dialog.getByText(t('reserve.gpuAdvisory'))).toBeTruthy();
+	});
+
+	it('preselects a GPU on touch-style taps and on keyboard activation', async () => {
+		const props = mount({ lanes: [{ ...lanes[0], gpu_count: 2 }], reservations: [] });
+		const track = scheduleTrack('gpu-a · GPU 1');
+		await fireEvent(track, Object.assign(new MouseEvent('pointerdown', { bubbles: true, clientX: 320 }), { pointerType: 'touch' }));
+		await fireEvent.click(track, { clientX: 320, detail: 1 });
+		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', expect.objectContaining({ gpuIndices: [1] }));
+		await fireEvent.click(track, { detail: 0 });
+		expect(props.onregister).toHaveBeenLastCalledWith('lane-1', { ...defaultResidentSelection(NOW), gpuIndices: [1] });
 	});
 
 	it('opens the default next-hour window without pointing at a time', async () => {
@@ -336,6 +372,32 @@ describe('Resident booking dialog', () => {
 		await waitFor(() => expect(onsaved).toHaveBeenCalled());
 		expect(mockPost.mock.calls[0][1]).toMatchObject({ key_name: 'research-key' });
 		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('key_id');
+		expect(mockPost.mock.calls[0][1]).not.toHaveProperty('gpu_indices');
+		expect(screen.queryByRole('checkbox', { name: 'GPU 0' })).toBeNull();
+	});
+
+	it('submits multiple checked GPUs and rejects an empty selection', async () => {
+		mockPost.mockResolvedValue({});
+		const multi = { ...lane('lane-1', 'gpu-a'), gpu_count: 3 };
+		const draft = { ...defaultResidentSelection(NOW + HOUR), residentId: multi.resident_id, gpuIndices: [1] };
+		const { onsaved } = openBooking(null, draft, [], [], [multi]);
+		const gpu = (index: number) => screen.getByRole<HTMLInputElement>('checkbox', { name: `GPU ${index}` });
+		await fireEvent.click(gpu(1));
+		expect(saveButton().disabled).toBe(true);
+		expect(screen.getByText(t('error.gpu_resident_gpu_indices_invalid'))).toBeTruthy();
+		await fireEvent.click(gpu(2));
+		await fireEvent.click(gpu(0));
+		await fireEvent.click(saveButton());
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+		expect(mockPost.mock.calls[0][1]).toMatchObject({ gpu_indices: [0, 2] });
+	});
+
+	it('asks the user to combine overlapping bookings even on different GPUs', () => {
+		const multi = { ...lane('lane-1', 'gpu-a'), gpu_count: 2 };
+		const draft = { ...defaultResidentSelection(NOW + HOUR), residentId: multi.resident_id, gpuIndices: [1] };
+		openBooking(null, draft, [reservation({ gpu_count: 2, gpu_indices: [0], ends_at: iso(6 * HOUR) })], [], [multi]);
+		expect(screen.getByText(t('error.gpu_resident_user_window_taken'))).toBeTruthy();
+		expect(saveButton().disabled).toBe(true);
 	});
 
 	it('sends the registered key ID when an extra key is picked', async () => {

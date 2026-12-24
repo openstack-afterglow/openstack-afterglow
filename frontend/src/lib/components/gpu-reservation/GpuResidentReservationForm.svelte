@@ -13,10 +13,10 @@
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
 	import {
 		HOUR_MS, MAX_HORIZON_MS, MAX_RESERVATION_MS, isValidSshPublicKey,
-		residentMutationLevel, residentWindowTaken, type ReservationSelection,
+		residentMutationLevel, residentWindowConflict, type ReservationSelection,
 	} from '$lib/utils/gpuReservationWindow';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
-	import { residentIpSuffix } from '$lib/utils/gpuTimeline';
+	import { bookingGpuLabels, gpuIndexes, residentIpSuffix } from '$lib/utils/gpuTimeline';
 	import GpuAccessPanel from './GpuAccessPanel.svelte';
 	import { registerGpuSshKey } from './gpuSshKeys';
 
@@ -48,6 +48,7 @@
 		end: editing?.ends_at ?? (draft ? new Date(draft.end).toISOString() : ''),
 	}));
 	let residentId = $state(initial.residentId);
+	let gpuSelection = $state<number[] | null>(untrack(() => editing ? editing.gpu_indices ?? null : draft?.gpuIndices ?? null));
 	let startsLocal = $state(toLocalDateTime(initial.start));
 	let endsLocal = $state(toLocalDateTime(initial.end));
 	let note = $state(initial.note);
@@ -73,6 +74,9 @@
 	const start = $derived(Date.parse(fromLocalDateTime(startsLocal) ?? ''));
 	const end = $derived(Date.parse(fromLocalDateTime(endsLocal) ?? ''));
 	const laneAvailable = $derived(Boolean(editing || residents.some((row) => row.resident_id === residentId && row.status !== 'removing')));
+	const gpuCount = $derived(editing?.gpu_count ?? residents.find((row) => row.resident_id === residentId)?.gpu_count ?? 1);
+	const choices = $derived(gpuIndexes(gpuCount));
+	const indices = $derived(gpuSelection ?? choices);
 	const blocked = $derived(loading || saving);
 	const endMax = $derived(Number.isFinite(start) ? toLocalDateTime(new Date(start + MAX_RESERVATION_MS).toISOString()) : undefined);
 	const validationKey = $derived(windowError(now));
@@ -98,8 +102,13 @@
 		if (end - start > MAX_RESERVATION_MS) return 'reserve.maxDuration';
 		if (start < Math.floor(at / 60_000) * 60_000) return 'error.gpu_reservation_start_must_be_future';
 		if (start > at + MAX_HORIZON_MS) return 'error.gpu_reservation_start_too_far';
-		if (residentWindowTaken(reservations, residentId, start, end, editing?.reservation_id)) return 'error.gpu_resident_window_taken';
-		return null;
+		if (gpuCount > 1 && !indices.length) return 'error.gpu_resident_gpu_indices_invalid';
+		const conflict = residentWindowConflict(reservations, residentId, start, end, editing?.reservation_id, gpuCount > 1 ? indices : null);
+		return conflict ? `error.${conflict}` as const : null;
+	}
+
+	function toggleGpu(index: number, checked: boolean): void {
+		gpuSelection = checked ? [...indices, index].sort((a, b) => a - b) : indices.filter((gpu) => gpu !== index);
 	}
 
 	function quickDuration(hour: number): void {
@@ -145,7 +154,7 @@
 			document.getElementById('gpu-resident-public-key')?.focus();
 			return;
 		}
-		const window = { starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), note: cleanNote || null };
+		const window = { starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), note: cleanNote || null, ...(gpuCount > 1 ? { gpu_indices: indices } : {}) };
 		const source = keySource;
 		const registerPasted = source === 'paste' && savePastedKey;
 		const pasted = source === 'paste' ? publicKey.trim() : '';
@@ -202,7 +211,7 @@
 				</Field>
 			{/if}
 			<Field label={t('reserve.lane')} for="gpu-resident-lane" required={editable && !editing}>
-				<SelectInput id="gpu-resident-lane" name="resident_id" bind:value={residentId} required disabled={!editable || blocked || Boolean(editing)}>
+				<SelectInput id="gpu-resident-lane" name="resident_id" bind:value={residentId} onchange={() => (gpuSelection = null)} required disabled={!editable || blocked || Boolean(editing)}>
 					{#if !residents.some((row) => row.resident_id === residentId)}
 						<option value={residentId}>{residentId || t('reserve.selectLane')}</option>
 					{/if}
@@ -214,10 +223,21 @@
 					{/each}
 				</SelectInput>
 			</Field>
-			<fieldset>
-				<legend class="text-sm text-ink-2">{t('reserve.resource')}</legend>
-				<label class="flex min-h-8 items-center gap-2 text-sm text-ink-1"><input type="checkbox" checked disabled />GPU</label>
-			</fieldset>
+			{#if gpuCount > 1}
+				{#if editable}
+					<fieldset disabled={blocked}>
+						<legend class="text-sm font-medium text-ink-1">{t('reserve.resource')}</legend>
+						<div class="flex flex-wrap gap-x-4">
+							{#each choices as index (index)}
+								<label class="flex min-h-11 items-center gap-2 text-sm text-ink-1"><input type="checkbox" checked={indices.includes(index)} onchange={(event) => toggleGpu(index, event.currentTarget.checked)} />GPU {index}</label>
+							{/each}
+						</div>
+					</fieldset>
+				{:else if editing}
+					<p class="text-sm text-ink-1">{bookingGpuLabels(editing)}</p>
+				{/if}
+				<p class="text-xs text-ink-2">{t('reserve.gpuAdvisory')}</p>
+			{/if}
 			<div class="grid gap-4 sm:grid-cols-2">
 				<Field label={t('reserve.start')} for="gpu-resident-start" required={editable}>
 					<input id="gpu-resident-start" type="datetime-local" bind:value={startsLocal} class="booking-time"

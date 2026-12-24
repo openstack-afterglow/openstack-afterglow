@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipBlock, formatPercent, latestValue, sparkline, timelineTicks, timelineWindow } from './gpuTimeline';
+import { clipBlock, formatPercent, latestValue, mergeResidentMetrics, sparkline, timelineTicks, timelineWindow } from './gpuTimeline';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 
@@ -110,5 +110,20 @@ describe('latest reading', () => {
 		expect(latestValue([])).toBeNull();
 		expect(formatPercent(null)).toBe('—');
 		expect(formatPercent(latestValue([{ ts: 1, value: 41.6 }]))).toBe('42%');
+	});
+});
+
+it('merges split history by resident, GPU index and metric without filling gaps', () => {
+	const resident = { resident_id: 'one', name: 'lab', status: 'ready', gpu_count: 3, gpu_profile: 'H100', metrics: {} };
+	const missing = { status: 'unavailable', unit: '%', series: [] };
+	const metric = (ts: number, value: number) => ({ status: 'available', unit: '%', series: [{ ts, value }] });
+	const merged = mergeResidentMetrics(
+		[{ ...resident, gpu_metrics: { 0: { gpu_util: metric(100, 42) }, 2: { gpu_mem: metric(100, 30) } } }],
+		[{ ...resident, gpu_metrics: { 0: { gpu_util: metric(300, 0) }, 1: { gpu_util: missing }, 2: { gpu_mem: missing } } }],
+	);
+	expect(merged[0].gpu_metrics).toEqual({
+		0: { gpu_util: { status: 'available', unit: '%', series: [{ ts: 100, value: 42 }, { ts: 300, value: 0 }] } },
+		1: { gpu_util: missing },
+		2: { gpu_mem: metric(100, 30) },
 	});
 });
