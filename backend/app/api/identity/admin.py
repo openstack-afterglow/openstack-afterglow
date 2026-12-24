@@ -6,6 +6,7 @@ import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
@@ -1464,6 +1465,28 @@ def _sort_resource_items(items: list[dict], sort: ResourceSort) -> list[dict]:
     return items
 
 
+def _server_ips(server: dict) -> dict[str, list[IPv4Address | IPv6Address]] | None:
+    """Only a valid Nova addresses map can establish that an instance has no IPs."""
+    networks = server.get("addresses")
+    if not isinstance(networks, dict):
+        return None
+    ips: dict[str, list[IPv4Address | IPv6Address]] = {"fixed": [], "floating": []}
+    for addresses in networks.values():
+        if not isinstance(addresses, list):
+            return None
+        for entry in addresses:
+            if not isinstance(entry, dict):
+                return None
+            kind, address = entry.get("OS-EXT-IPS:type"), entry.get("addr")
+            if kind not in ("fixed", "floating") or not isinstance(address, str) or "%" in address:
+                return None
+            try:
+                ips[kind].append(ip_address(address))
+            except ValueError:
+                return None
+    return ips
+
+
 @router.get("/all-instances", dependencies=[Depends(require_admin)])
 async def list_all_instances(
     limit: int = Query(default=20, ge=1, le=100),
@@ -1474,10 +1497,27 @@ async def list_all_instances(
     host: str | None = Query(default=None),
     status: str | None = Query(default=None),
     name: str | None = Query(default=None),
+    ip: str | None = Query(default=None),
+    ip_cidr: str | None = Query(default=None),
     sort: ResourceSort = Query(default="created_desc"),
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
 ):
     """전체 프로젝트의 인스턴스 목록 (페이지네이션)."""
+    try:
+        if ip is not None and "%" in ip:
+            raise ValueError
+        address = ip_address(ip.strip()) if ip is not None else None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="inventory_invalid_ip") from None
+    try:
+        if ip_cidr is not None:
+            prefix = ip_cidr.strip().partition("/")[2]
+            if not prefix.isascii() or not prefix.isdecimal() or "%" in ip_cidr:
+                raise ValueError
+        network = ip_network(ip_cidr.strip()) if ip_cidr is not None else None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="inventory_invalid_ip_cidr") from None
+
     try:
 
         def _list():
@@ -1505,6 +1545,15 @@ async def list_all_instances(
             ]
             items = []
             for s in servers:
+                ips = _server_ips(s)
+                if address is not None or network is not None:
+                    if ips is None:
+                        raise HTTPException(status_code=502, detail="inventory_instance_ips_unavailable")
+                    addresses = ips["fixed"] + ips["floating"]
+                    if address is not None and address not in addresses:
+                        continue
+                    if network is not None and not any(candidate in network for candidate in addresses):
+                        continue
                 fault_info = None
                 if (s.get("status") or "").upper() == "ERROR":
                     fault = s.get("fault") or {}
@@ -1526,6 +1575,8 @@ async def list_all_instances(
                         "created_at": s.get("created"),
                         "usage_expires_at": instance_usage.inventory_expiry(s),
                         "fault": fault_info,
+                        "fixed_ips": list(dict.fromkeys(map(str, ips["fixed"]))) if ips is not None else None,
+                        "floating_ips": list(dict.fromkeys(map(str, ips["floating"]))) if ips is not None else None,
                     }
                 )
             return page(_sort_resource_items(items, sort), limit, marker)

@@ -37,6 +37,9 @@ _SQL111_SHA256 = "6025fc86642c165e1e7d8c4b7d14b3324c17a444359604cb130749b3234721
 _SQL122_ID = "122-oidc-signup-approval"
 _SQL122_PATH = "backend/migrations/122_oidc_signup_approval.sql"
 _SQL122_SHA256 = "4e45e09a20f9a998da4fc2dabd684569bbc9c02c4f3f9c96ea0162540db61efa"
+_SQL124_ID = "124-gpu-resident-gpu-indices"
+_SQL124_PATH = "backend/migrations/124_gpu_resident_gpu_indices.sql"
+_SQL124_SHA256 = "003fe0865d7f8c43808fee3c3dd12c42e11211a3f0352ed080ac045f230f7204"
 _SQL122_TABLE = "native_mapping_rules"
 _SQL122_TABLE_COLUMNS = frozenset(
     {"id", "provider_id", "mapping_id", "email", "username", "user_id", "request_id", "rule", "created_at"}
@@ -204,6 +207,41 @@ async def ensure_sql122(conn: AsyncConnection) -> None:
         if not present:
             await conn.exec_driver_sql(statement)
     await conn.run_sync(_verify_sql122)
+
+
+def load_sql124() -> str:
+    """Pin the nullable JSON column; no rewrite of existing bookings."""
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL124_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL124_PATH, _SQL124_SHA256):
+        raise MigrationLedgerError("SQL124 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "124_gpu_resident_gpu_indices.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL124_SHA256:
+        raise MigrationLedgerError("SQL124 immutable payload checksum does not match")
+    statement = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--")).strip()
+    if statement != "ALTER TABLE gpu_reservations ADD COLUMN gpu_indices JSON NULL;":
+        raise MigrationLedgerError("SQL124 contains unsupported DDL")
+    return statement
+
+
+def _verify_sql124(sync) -> None:
+    columns = inspect(sync).get_columns("gpu_reservations") if inspect(sync).has_table("gpu_reservations") else []
+    column = next((column for column in columns if column["name"] == "gpu_indices"), None)
+    if column is None:
+        raise MigrationLedgerError("SQL124 gpu_reservations.gpu_indices is missing")
+    if not column["nullable"]:
+        raise MigrationLedgerError("SQL124 gpu_reservations.gpu_indices must be nullable")
+    # MariaDB exposes JSON as LONGTEXT, its native representation for the JSON alias.
+    if str(column["type"]).upper() not in {"JSON", "LONGTEXT"}:
+        raise MigrationLedgerError("SQL124 gpu_reservations.gpu_indices has the wrong type")
+
+
+async def ensure_sql124(conn: AsyncConnection) -> None:
+    statement = load_sql124()
+    if not await conn.run_sync(
+        lambda sync: any(c["name"] == "gpu_indices" for c in inspect(sync).get_columns("gpu_reservations"))
+    ):
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql124)
 
 
 def load_sql125() -> str:
@@ -817,6 +855,7 @@ async def bootstrap_database(
         load_sql108()
         load_sql111()
         load_sql122()
+        load_sql124()
         load_sql125()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -836,6 +875,7 @@ async def bootstrap_database(
                 await ensure_sql108(conn, registered)
                 # OIDC signup approval: a backend must never start on a schema without it.
                 await ensure_sql122(conn)
+                await ensure_sql124(conn)
                 await ensure_sql125(conn)
             return changed
     finally:
@@ -851,6 +891,7 @@ async def verify_database(database_url: str) -> None:
     load_sql108()
     load_sql111()
     load_sql122()
+    load_sql124()
     load_sql125()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
@@ -873,6 +914,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(lambda sync: _verify_sql107(sync, metadata))
             await conn.run_sync(lambda sync: _verify_sql107(sync, metadata, tables=_USAGE_GOVERNANCE_TABLES))
             await conn.run_sync(_verify_sql122)
+            await conn.run_sync(_verify_sql124)
             await conn.run_sync(_verify_sql125)
     finally:
         await engine.dispose()

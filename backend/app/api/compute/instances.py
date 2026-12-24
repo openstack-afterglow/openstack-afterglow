@@ -1481,8 +1481,8 @@ async def get_console(
     try:
         url = await asyncio.to_thread(nova.get_console_url, conn, instance_id)
         return {"url": url}
-    except Exception:
-        raise HTTPException(status_code=500, detail="작업 실패")
+    except Exception as exc:
+        raise _action_failure(exc) from None
 
 
 @router.get("/{instance_id}/log")
@@ -1500,9 +1500,9 @@ async def get_console_log(
         # distinct from an Afterglow server failure.
         if exc.status_code in (403, 404, 409):
             raise HTTPException(status_code=exc.status_code, detail="console_log_unavailable") from exc
-        raise HTTPException(status_code=500, detail="작업 실패") from exc
-    except Exception:
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(exc) from None
+    except Exception as exc:
+        raise _action_failure(exc) from None
 
 
 @router.get("/{instance_id}/interfaces")
@@ -1517,8 +1517,8 @@ async def list_interfaces(
             ttl_normal(),
             lambda: neutron.list_instance_ports(conn, instance_id),
         )
-    except Exception:
-        raise HTTPException(status_code=500, detail="작업 실패")
+    except Exception as exc:
+        raise _action_failure(exc) from None
 
 
 @router.get("/{instance_id}/volumes")
@@ -1548,8 +1548,8 @@ async def list_instance_volumes(
             enabled=cm.enabled,
             refresh=cm.refresh,
         )
-    except Exception:
-        raise HTTPException(status_code=500, detail="작업 실패")
+    except Exception as exc:
+        raise _action_failure(exc) from None
 
 
 @router.post("/{instance_id}/volumes", status_code=201)
@@ -1592,7 +1592,7 @@ async def attach_volume_to_instance(
             error_message=str(e)[:500],
             extra={"volume_id": volume_id},
         )
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(e) from None
 
 
 @router.delete("/{instance_id}/volumes/{volume_id}", status_code=204)
@@ -1644,7 +1644,7 @@ async def detach_volume_from_instance(
             error_message=str(e)[:500],
         )
         logger.error("볼륨 분리 실패", exc_info=True)
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(e) from None
 
 
 @router.patch("/{instance_id}/volumes/{volume_id}", status_code=204)
@@ -1674,9 +1674,9 @@ async def update_volume_attachment(
         raise
     except HttpException as e:
         raise HTTPException(status_code=e.http_status or 500, detail=e.message or str(e))
-    except Exception:
+    except Exception as exc:
         logger.error("볼륨 연결 정보 업데이트 실패", exc_info=True)
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(exc) from None
 
 
 @router.get("/{instance_id}/security-groups")
@@ -1693,8 +1693,8 @@ async def list_instance_security_groups(
 
     try:
         return await cached_call(f"afterglow:neutron:{pid}:sgs:{instance_id}", ttl_slow(), _fetch)
-    except Exception:
-        raise HTTPException(status_code=500, detail="작업 실패")
+    except Exception as exc:
+        raise _action_failure(exc) from None
 
 
 @router.get("/{instance_id}/owner")
@@ -1758,7 +1758,7 @@ async def attach_interface(
             resource_id=instance_id,
             error_message=str(e)[:500],
         )
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(e) from None
 
 
 @router.delete("/{instance_id}/interfaces/{port_id}", status_code=204)
@@ -1794,7 +1794,7 @@ async def detach_interface(
             resource_id=instance_id,
             error_message=str(e)[:500],
         )
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(e) from None
 
 
 @router.post("/{instance_id}/ports/{port_id}/security-groups")
@@ -1830,7 +1830,7 @@ async def update_port_security_groups(
             resource_id=instance_id,
             error_message=str(e)[:500],
         )
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(e) from None
 
 
 # ---------------------------------------------------------------------------
@@ -1921,6 +1921,18 @@ async def _record_instance_deletion(conn, token_info: dict, server, instance_id:
     )
 
 
+def _action_failure(exc: Exception) -> HTTPException:
+    """A native permission denial is the caller's missing role, not a server failure."""
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, HttpException) and exc.status_code == 403:
+        return HTTPException(
+            status_code=403,
+            detail="이 프로젝트에서 이 작업을 할 OpenStack 권한이 없습니다. 프로젝트 역할을 확인하세요",
+        )
+    return HTTPException(status_code=500, detail="작업 실패")
+
+
 async def _simple_action(
     conn: openstack.connection.Connection,
     token_info: dict,
@@ -1975,7 +1987,7 @@ async def _simple_action(
                 status_code=409,
                 detail="인스턴스가 이미 다른 작업을 진행 중이거나 현재 상태에서 실행할 수 없습니다. 상태를 새로고침한 뒤 다시 시도하세요",
             ) from None
-        raise HTTPException(status_code=500, detail="작업 실패")
+        raise _action_failure(e) from None
 
 
 def _resolve_project_subnet_cidrs(conn, network_id: str) -> list[str]:

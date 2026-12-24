@@ -3,11 +3,36 @@
 	import type { Snippet } from 'svelte';
 	import ResourceToolbar from '$lib/components/ui/ResourceToolbar.svelte';
 	import RegexSearch from '$lib/components/ui/RegexSearch.svelte';
-	let { nameSearch = $bindable(''), actions }: { nameSearch: string; actions?: Snippet } = $props();
+	import { Button, Field, TextInput } from '$lib/components/ui';
+	import { t as commonT } from '$lib/i18n/ns/common';
+	let {
+		nameSearch = $bindable(''), ip = $bindable(''), cidr = $bindable(''), cidrs, ipError, onApply, actions,
+	}: {
+		nameSearch: string;
+		ip: string;
+		cidr: string;
+		cidrs: string[];
+		ipError: 'ip' | 'ip_cidr' | null;
+		onApply: () => void;
+		actions?: Snippet;
+	} = $props();
 </script>
 
 <ResourceToolbar label={t('instances.filters.toolbar')} {actions}>
 	{#snippet filters()}
 		<RegexSearch id="admin-instance-search" bind:value={nameSearch} class="min-w-0 w-full md:flex-1" />
+		<form class="flex w-full flex-wrap items-end gap-2" onsubmit={(event) => { event.preventDefault(); onApply(); }}>
+			<Field class="min-w-0 flex-[1_1_10rem]" label={t('instances.filters.exactIp')} for="admin-instance-ip" error={ipError === 'ip' ? t('instances.filters.invalidIp') : undefined}>
+				<TextInput id="admin-instance-ip" bind:value={ip} placeholder="10.0.0.1" autocomplete="off" ariaInvalid={ipError === 'ip'} />
+			</Field>
+			<Field class="min-w-0 flex-[1_1_10rem]" label={t('instances.filters.ipRange')} for="admin-instance-cidr" error={ipError === 'ip_cidr' ? t('instances.filters.invalidCidr') : undefined}>
+				<TextInput id="admin-instance-cidr" bind:value={cidr} list={cidrs.length ? 'admin-instance-cidrs' : undefined} placeholder="10.0.0.0/24" autocomplete="off" ariaInvalid={ipError === 'ip_cidr'} />
+				<datalist id="admin-instance-cidrs">
+					{#each cidrs as value (value)}<option {value}></option>{/each}
+				</datalist>
+			</Field>
+			<Button type="submit" variant="secondary" size="sm">{commonT('table.apply')}</Button>
+		</form>
+		<p class="w-full text-xs text-ink-2">{t('instances.filters.ipScope')}</p>
 	{/snippet}
 </ResourceToolbar>

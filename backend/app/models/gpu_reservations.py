@@ -10,7 +10,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from app.models.instance_usage import aware_timestamp
 from app.services.instance_names import normalize_requested_instance_name
@@ -332,6 +332,7 @@ MAX_NOTE_LENGTH = 120
 class ResidentBooking(ResidentAccessKey):
     """A resident reservation's access key plus the short label shown on the timeline."""
 
+    gpu_indices: list[StrictInt] | None = None
     note: str | None = None
 
     @field_validator("note")

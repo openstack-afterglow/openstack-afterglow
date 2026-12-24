@@ -526,27 +526,50 @@ async def test_legacy_default_manager_moves_to_domain_without_losing_authority(d
     )
     gid = "projection-tenant-a"
     assert n.members[gid] == {"creator"}
-    assert n.assignments(group=gid) == [grant("project_reader", group=gid, domain="tenant-a", inherited=True)]
+    assert n.assignments(group=gid) == [grant("project_member", group=gid, domain="tenant-a", inherited=True)]
 
 
 @pytest.mark.asyncio
-async def test_login_replaces_old_manager_projection_with_inherited_project_reader(domain_native):
+@pytest.mark.parametrize("previous", ["manager", "project_reader"])
+async def test_login_replaces_an_earlier_projection_with_inherited_project_member(domain_native, previous):
     n = domain_native
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     gid = "projection-tenant-a"
-    wanted = grant("project_reader", group=gid, domain="tenant-a", inherited=True)
+    wanted = grant("project_member", group=gid, domain="tenant-a", inherited=True)
     n.raw.remove(wanted)
-    n.raw.append(grant("manager", group=gid, domain="tenant-a", inherited=True))
+    n.raw.append(grant(previous, group=gid, domain="tenant-a", inherited=True))
     n.calls.clear()
     await domain_projects.ensure_login_access("ordinary", "tenant-a")
     assert n.calls == [
-        ("revoke", "manager", None, gid, None, "tenant-a", True),
-        ("grant", "project_reader", None, gid, None, "tenant-a", True),
+        ("revoke", previous, None, gid, None, "tenant-a", True),
+        ("grant", "project_member", None, gid, None, "tenant-a", True),
     ]
     assert n.assignments(group=gid) == [wanted]
     assert n.members[gid] == {"creator"}
     assert domain_projects.has_manager("creator", "tenant-a")
     domain_projects.assert_project_membership("creator", "work-a")
+
+
+@pytest.mark.asyncio
+async def test_interrupted_projection_migration_is_completed_by_the_next_login(domain_native):
+    n = domain_native
+    await domain_projects.ensure_login_access("ordinary", "tenant-a")
+    gid = "projection-tenant-a"
+    wanted = grant("project_member", group=gid, domain="tenant-a", inherited=True)
+    n.raw.remove(wanted)
+    n.raw.append(grant("project_reader", group=gid, domain="tenant-a", inherited=True))
+    assign = n.roles.grant
+
+    def lost(*args, **kwargs):
+        raise RuntimeError("provider unavailable")
+
+    n.roles.grant = lost
+    with pytest.raises(HTTPException):
+        await domain_projects.ensure_login_access("ordinary", "tenant-a")
+    assert n.assignments(group=gid) == []
+    n.roles.grant = assign
+    await domain_projects.ensure_login_access("ordinary", "tenant-a")
+    assert n.assignments(group=gid) == [wanted]
 
 
 @pytest.mark.asyncio
@@ -596,11 +619,11 @@ async def test_login_grants_only_reader_then_projection_covers_existing_and_futu
     assert not domain_projects.has_manager("ordinary", "tenant-a")
     for target in ("work-a", "default-a"):
         assert any(
-            r.user["id"] == "creator" and r.role["id"] == "project_reader"
+            r.user["id"] == "creator" and r.role["id"] == "project_member"
             for r in n.assignments(project=target, effective=True)
         )
     n.project_rows["future"] = row(id="future", name="Future", enabled=True, domain_id="tenant-a", parent_id="tenant-a")
-    assert [r.role["id"] for r in n.assignments(project="future", user="creator", effective=True)] == ["project_reader"]
+    assert [r.role["id"] for r in n.assignments(project="future", user="creator", effective=True)] == ["project_member"]
     assert not n.assignments(project="work-b", user="creator", effective=True)
     assert [r for r in n.raw if r.role["id"] == "manager"] == [grant("manager", user="creator", domain="tenant-a")]
 
@@ -666,7 +689,7 @@ async def test_projection_resync_removes_revoked_managers_and_live_project_fence
     n = domain_native
     await domain_projects.ensure_login_access("creator", "tenant-a")
     await login_proofs.store("creator")
-    assert await login_proofs.roles("creator", "work-a") == ["project_reader", "reader"]
+    assert await login_proofs.roles("creator", "work-a") == ["member", "project_member", "project_reader", "reader"]
     assert await login_proofs.manager("creator")
     n.raw = [r for r in n.raw if r.role["id"] != "manager"]
     assert n.members["projection-tenant-a"] == {"creator"}
@@ -796,7 +819,7 @@ async def test_projection_sync_external_manager_changes_preserve_stored_login(do
     assert n.members["projection-tenant-a"] == ({"creator", "second"} if domain_authority else {"creator"})
     assert await login_proofs.manager("second") is domain_authority
     if domain_authority:
-        assert await login_proofs.roles("second", "work-a") == ["project_reader", "reader"]
+        assert await login_proofs.roles("second", "work-a") == ["member", "project_member", "project_reader", "reader"]
         domain_projects.assert_project_membership("second", "work-a")
     else:
         assert project_service._expanded_role_ids(
@@ -1334,7 +1357,7 @@ async def test_manager_change_native_readback_and_last_manager_are_protected(dom
     assert await login_proofs.manager("creator")
     assert not await login_proofs.manager("second")
     assert "reader" in await login_proofs.roles("second")
-    assert await login_proofs.roles("creator") == ["project_reader", "reader"]
+    assert await login_proofs.roles("creator") == ["member", "project_member", "project_reader", "reader"]
     with pytest.raises(HTTPException) as error:
         await domain_projects.change_manager("tenant-a", "creator", "manager", remove=True, actor={})
     assert error.value.detail == "last_domain_manager"
@@ -1342,7 +1365,7 @@ async def test_manager_change_native_readback_and_last_manager_are_protected(dom
     await domain_projects.change_manager("tenant-a", "second", "manager", remove=False, actor={})
     assert await login_proofs.manager("second")
     assert grant("manager", user="second", domain="tenant-a") in n.raw
-    assert await login_proofs.roles("second") == ["project_reader", "reader"]
+    assert await login_proofs.roles("second") == ["member", "project_member", "project_reader", "reader"]
     domain_projects.assert_project_membership("second", "work-a")
     await login_proofs.preserved()
     await domain_projects.change_manager("tenant-a", "creator", "manager", remove=True, actor={})
@@ -2091,7 +2114,7 @@ async def test_login_repairs_entire_stale_projection_not_only_login_user(
     assert n.calls
     assert n.members[gid] == expected
     assert [vars(r) for r in n.assignments(group=gid)] == [
-        vars(grant("project_reader", group=gid, domain="tenant-a", inherited=True))
+        vars(grant("project_member", group=gid, domain="tenant-a", inherited=True))
     ]
     for uid in ("creator", "second", "other"):
         assert domain_projects.has_manager(uid, "tenant-a") is (uid in expected)
@@ -2118,7 +2141,7 @@ async def test_current_reader_cannot_bypass_tampered_projection(domain_native, t
     elif tamper == "foreign-grant":
         n.raw.append(grant("admin", group=gid, project="work-b"))
     elif tamper == "duplicate-grant":
-        n.raw.append(grant("project_reader", group=gid, domain="tenant-a", inherited=True))
+        n.raw.append(grant("project_member", group=gid, domain="tenant-a", inherited=True))
     else:
         n.members[gid].add("second")
         n.user_rows["second"].id = ""

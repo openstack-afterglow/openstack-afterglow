@@ -18,6 +18,7 @@ export function statusHoldsResidentWindow(status: string): boolean {
 export interface ReservationSelection {
 	start: number;
 	end: number;
+	gpuIndices?: number[];
 }
 
 export function defaultResidentSelection(now: number): ReservationSelection {
@@ -28,16 +29,23 @@ export function defaultResidentSelection(now: number): ReservationSelection {
 }
 
 /** Half-open windows: adjacent bookings can share a boundary. */
-export function residentWindowTaken(
+export function residentWindowConflict(
 	reservations: GpuReservation[],
 	residentId: string,
 	start: number,
 	end: number,
 	excludeId?: string,
-): boolean {
-	return reservations.some((row) => row.resident_id === residentId && row.reservation_id !== excludeId
-		&& statusHoldsResidentWindow(row.status)
-		&& Date.parse(row.starts_at) < end && Date.parse(row.ends_at) > start);
+	gpuIndices?: number[] | null,
+): 'gpu_resident_user_window_taken' | 'gpu_resident_window_taken' | null {
+	const overlapping = reservations.filter((row) => row.resident_id === residentId && row.reservation_id !== excludeId
+		&& statusHoldsResidentWindow(row.status) && Date.parse(row.starts_at) < end && Date.parse(row.ends_at) > start);
+	if (overlapping.some((row) => row.can_manage)) return 'gpu_resident_user_window_taken';
+	return overlapping.some((row) => !gpuIndices || !row.gpu_indices || gpuIndices.some((index) => row.gpu_indices?.includes(index)))
+		? 'gpu_resident_window_taken' : null;
+}
+
+export function residentWindowTaken(...args: Parameters<typeof residentWindowConflict>): boolean {
+	return residentWindowConflict(...args) !== null;
 }
 
 export function selectResidentWindow(anchor: number, cursor: number, now: number, dragging: boolean): ReservationSelection {
@@ -56,7 +64,8 @@ export function selectResidentWindow(anchor: number, cursor: number, now: number
 export function residentMutationLevel(row: GpuReservation, now: number): 0 | 1 | 2 {
 	if (!row.can_manage || Date.parse(row.ends_at) <= now) return 2;
 	if (Date.parse(row.starts_at) <= now) {
-		return row.instance_id && (row.status === 'active' || row.status === 'starting') ? 1 : 2;
+		const inUse = row.instance_id && (row.status === 'active' || row.status === 'starting');
+		return inUse || row.status === 'scheduled' || row.status === 'waiting_capacity' ? 1 : 2;
 	}
 	return row.revision && !row.instance_id && (row.status === 'scheduled' || row.status === 'waiting_capacity') ? 0 : 2;
 }

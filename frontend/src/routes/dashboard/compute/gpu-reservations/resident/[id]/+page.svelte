@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bookingGpuLabels } from '$lib/utils/gpuTimeline';
 	import { untrack } from 'svelte';
 	import { page } from '$app/stores';
 	import { api } from '$lib/api/client';
@@ -181,6 +182,7 @@
 									<Pill tone={booking.status === 'active' ? 'success' : 'neutral'}>{reservationStatusLabel(booking.status)}</Pill>
 								</div>
 								<p class="text-sm text-ink-2"><time datetime={booking.starts_at}>{date.format(new Date(booking.starts_at))}</time> – <time datetime={booking.ends_at}>{date.format(new Date(booking.ends_at))}</time></p>
+								{#if booking.gpu_count > 1}<p class="text-sm text-ink-2">{bookingGpuLabels(booking)}</p>{/if}
 								{#if booking.note}<p class="whitespace-pre-wrap break-words text-sm text-ink-2">{booking.note}</p>{/if}
 							</li>
 						{/each}

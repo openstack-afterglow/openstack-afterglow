@@ -929,6 +929,18 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 | `internal_ip` | string \| null | 인스턴스 NIC의 고정 IPv4. 조회할 수 없거나 아직 기록되지 않은 경우 `null` |
 | `command` | string \| null | `host`로 접속하는 SSH 명령. `internal_ip`는 이 명령에 사용하지 않습니다. |
 
+### 상주 인스턴스의 GPU 선택과 타임라인
+
+`POST /api/v1/gpu-reservations/resident`와 `PUT /api/v1/gpu-reservations/resident/{reservation_id}`는 선택적으로 `gpu_indices`(예: `[0, 2]`)를 받습니다. 인덱스는 `0`부터 `gpu_count - 1`까지의 정수이며, 비어 있거나 범위를 벗어나면 `422 gpu_resident_gpu_indices_invalid`입니다. 서버는 중복을 제거하고 정렬합니다. 선택을 생략하거나 `null`을 보내면 모든 GPU를 예약합니다. SQL 124의 nullable JSON 열은 기존 예약을 바꾸지 않으며 `NULL`은 전체 GPU를 뜻합니다. 예약 응답과 목록에 `gpu_indices`가 추가되고 `gpu_count`는 인스턴스의 총 장수로 유지됩니다.
+
+예약 시간은 `[시작, 종료)`입니다. 같은 VM에서 시간이 겹쳐도 서로 다른 사용자의 GPU 집합이 겹치지 않으면 예약할 수 있습니다. GPU가 겹치면 `409 gpu_resident_window_taken`, 같은 사용자나 같은 게스트 계정의 예약이 겹치면 `409 gpu_resident_user_window_taken`입니다. 같은 시간에 GPU 여러 장이 필요하면 한 예약에 선택하세요. 같은 예약 ID의 재시도는 GPU 집합까지 같아야 멱등입니다.
+
+`GET /api/v1/gpu-reservations/resident-metrics`의 `lanes[].metrics`에는 기존 CPU·RAM과 GPU 사용률·VRAM 집계가 유지됩니다. 다중 GPU 인스턴스의 `lanes[].gpu_metrics`는 DCGM `gpu` 라벨(문자열 인덱스)을 키로 하며 각 값에 `gpu_util`, `gpu_mem`이 있습니다. 두 항목 모두 `series: [{ts, value}]`, `unit: "%"`, `status` 형식입니다. 수집되지 않은 장치/항목은 `status: "unavailable"`, `series: []`이며 0으로 채우지 않습니다. 단일 GPU의 `gpu_metrics`는 빈 객체입니다.
+
+다중 GPU VM은 예약 계정에만 적용되는 root 소유 OpenSSH `Match User`/`SetEnv` 조각으로 `CUDA_VISIBLE_DEVICES`, `NVIDIA_VISIBLE_DEVICES`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`를 설정합니다. 대화형 SSH와 명령 실행 SSH 모두 새 세션에서 적용됩니다. 연결형 VM은 `/etc/ssh/sshd_config.d/*.conf` 포함, `Match`에서 `SetEnv` 지원, `ssh.service` 또는 `sshd.service` 재로드가 필요합니다. 회수 시 해당 계정의 키와 조각만 제거하며 기존 로그인이나 프로세스는 종료하지 않습니다. **이는 권고용 설정이지 장치 접근 제한이나 사용자 간 보안 격리가 아닙니다.** `NVIDIA_VISIBLE_DEVICES`를 무시하는 도구도 있습니다.
+
+예약 인덱스는 DCGM exporter의 물리 GPU 인덱스가 게스트의 CUDA PCI 버스 순서와 동일하다는 가정에 의존합니다. DCGM/NVML 인덱스 순서는 PCI 순서와의 일치가 보장되지 않으며, MIG·장치 필터링·재부팅 등으로 달라질 수 있습니다. 공유 등록 전에 관리자 계정에서 `nvidia-smi --query-gpu=index,pci.bus_id,uuid --format=csv`로 인덱스/PCI 순서를 확인하고, DCGM의 `gpu`→GPU UUID 및 CUDA(`CUDA_DEVICE_ORDER=PCI_BUS_ID`) 장치 순서와 비교하세요. 일치하지 않는 VM에는 이 매핑을 신뢰하지 마세요.
+
 ### 상주 인스턴스 데이터 볼륨
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/volumes`.

@@ -8,6 +8,8 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_reservation_domain_window_full',
 	'gpu_reservation_project_window_full',
 	'gpu_resident_window_taken',
+	'gpu_resident_user_window_taken',
+	'gpu_resident_gpu_indices_invalid',
 	'gpu_reservation_user_limit_reached',
 	'gpu_reservation_mode_has_open_reservations',
 	'gpu_reservation_mode_has_resident_instances',

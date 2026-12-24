@@ -1258,3 +1258,40 @@ async def test_project_owner_lists_external_group_member_without_identity_author
     assert external["domain_id"] == "other" and external["identity_read_only"]
     assert external["source"] == "group" and external["roles"] == ["project_reader", "reader"]
     assert not external["is_manager"] and not external["is_owner"]
+
+
+def _manager_above(*implied):
+    names = ["admin", "manager", "member", "reader", *(row["name"] for row in ROLE_PRESETS)]
+    edges = [("admin", "manager"), ("manager", "member"), *(("manager", name) for name in implied), *ROLE_IMPLICATIONS]
+    return identity_roles._catalog(
+        [{"id": rid(name), "name": name} for name in names],
+        [{"prior_role": {"id": rid(prior)}, "implies": [{"id": rid(child)}]} for prior, child in edges],
+    )
+
+
+@pytest.mark.asyncio
+async def test_members_list_when_native_manager_includes_project_admin(membership):
+    """Production Keystone maps manager -> project_admin and the operator holds native admin on a project."""
+    membership.catalog = _manager_above("project_admin")
+    membership.direct.append(assignment("operator", "admin"))
+    result = await service.list_members(PROJECT, token("owner"))
+    operator = next(item for item in result["items"] if item["user_id"] == "operator")
+    assert {"admin", "manager", "project_admin"} <= set(operator["roles"])
+
+
+@pytest.mark.parametrize("implied", ["project_owner", "admin"])
+def test_manager_above_owner_or_admin_is_still_unsafe(implied):
+    catalog = _manager_above(implied) if implied != "admin" else None
+    if catalog is None:
+        names = ["admin", "manager", "member", "reader", *(row["name"] for row in ROLE_PRESETS)]
+        catalog = identity_roles._catalog(
+            [{"id": rid(name), "name": name} for name in names],
+            [
+                {"prior_role": {"id": rid(prior)}, "implies": [{"id": rid(child)}]}
+                for prior, child in [("manager", "admin"), *ROLE_IMPLICATIONS]
+            ],
+        )
+    assert rid("manager") not in service._managed_roles(catalog)
+    with pytest.raises(HTTPException) as unsafe:
+        service._access([assignment("person", "manager")], catalog, "person")
+    assert unsafe.value.status_code == 503
