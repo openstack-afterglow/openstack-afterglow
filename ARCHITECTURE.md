@@ -2537,9 +2537,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "336ecfe91d64c1439a8e953ee489158cfd629377e052e9716d1764a0d32f3a5b",
-  "reviewed_at": "2026-12-24T09:19:55Z",
-  "summary": "Admin instance fixed/floating IP display, exact IP search and CIDR filter"
+  "source_sha256": "6db4beffe5a3a21d007cf7e01a2d7047ca6f6da7dab91e3b342af278222e201a",
+  "reviewed_at": "2026-12-24T09:14:04Z",
+  "summary": "GPU booking refresh and early completion"
 }
 ```
 <!-- architecture-review:end -->
