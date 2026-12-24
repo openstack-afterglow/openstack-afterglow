@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b73a18eb883c734c1697c69f09fe4d4082844c256c459e89aa94cf1effab8085",
-  "reviewed_at": "2026-12-24T08:37:50Z",
-  "summary": "Status-aware bulk instance actions"
+  "source_sha256": "c86d63d7a5df6bf14ad30176278ea091340e08b725dddcd589c6e8f98fb4c14b",
+  "reviewed_at": "2026-12-24T08:37:25Z",
+  "summary": "Domain managers write in every project of their domain; native manager may include project_admin"
 }
 ```
 <!-- architecture-review:end -->
