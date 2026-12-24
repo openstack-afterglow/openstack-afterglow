@@ -110,6 +110,13 @@ def _roles(catalog):
     return manager, baseline
 
 
+def _projection_role(catalog):
+    """What domain managers get on every project of their domain: a manager includes a member."""
+    from app.services.project_service import _required_project_role
+
+    return _required_project_role(catalog, "project_member", require_hierarchy=True)
+
+
 def _exact(manager, object_id, *, reads=None, operation=None):
     reads = operation.reads if operation is not None else reads
     key = (memo_identity(reads, manager), object_id)
@@ -1049,12 +1056,13 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
         if backup_system_account.system_account_marker(user):
             await backup_system_account.assert_not_system_account(uid, conn=ks, user=user)
     grants = list(await asyncio.to_thread(ks.role_assignments.list, group=gid))
-    wanted = _projection_grant(reader["id"], domain_id, gid)
-    # The v2 projection granted manager on every project; only that exact grant may be migrated to the
-    # read-only projection. Any other shape is tampering or foreign authority.
-    legacy = _projection_grant(manager["id"], domain_id, gid)
+    member = _projection_role(catalog)
+    wanted = _projection_grant(member["id"], domain_id, gid)
+    # Earlier projections granted manager, then project_reader, on every project; only those exact single
+    # grants may be migrated. Any other shape is tampering or foreign authority.
+    legacy = [_projection_grant(role["id"], domain_id, gid) for role in (manager, reader)]
     parsed = [_assignment(row, catalog) for row in grants]
-    if parsed not in ([], [wanted], [legacy]):
+    if parsed not in ([], [wanted], *([grant] for grant in legacy)):
         raise _unavailable()
     changed = members != managers or parsed != [wanted]
     if changed:
@@ -1064,13 +1072,19 @@ async def _sync(domain_id, lease, ks, catalog, *, created_groups=None, staged_pr
             await identity_roles._write(lease, ks.users.remove_from_group, uid, gid)
         for uid in sorted(managers - members):
             await identity_roles._write(lease, ks.users.add_to_group, uid, gid)
-        if parsed == [legacy]:
+        # Revoke first: an interruption then leaves no grant, which the next repair accepts and completes.
+        if parsed and parsed != [wanted]:
             await identity_roles._write(
-                lease, ks.roles.revoke, manager["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
+                lease,
+                ks.roles.revoke,
+                parsed[0]["role_id"],
+                group=gid,
+                domain=domain_id,
+                os_inherit_extension_inherited=True,
             )
         if parsed != [wanted]:
             await identity_roles._write(
-                lease, ks.roles.grant, reader["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
+                lease, ks.roles.grant, member["id"], group=gid, domain=domain_id, os_inherit_extension_inherited=True
             )
         checked_members = {_field(u, "id") for u in await asyncio.to_thread(ks.users.list, group=gid)}
         checked_grants = [_assignment(r, catalog) for r in await asyncio.to_thread(ks.role_assignments.list, group=gid)]
@@ -1127,11 +1141,12 @@ def _login_access_current(user_id, domain_id, project, *, operation):
     if group is None:
         return False
     gid = _field(group, "id")
-    wanted_projection = _projection_grant(reader["id"], domain_id, gid)
+    wanted_projection = _projection_grant(_projection_role(catalog)["id"], domain_id, gid)
     key = ("domain_projects", "projection_grants", gid, memo_identity(reads, catalog))
     if key not in reads:
         grants = [_assignment(row, catalog) for row in _call(ks.role_assignments.list, group=gid)]
-        if grants not in ([], [wanted_projection], [_projection_grant(manager["id"], domain_id, gid)]):
+        legacy = ([_projection_grant(role["id"], domain_id, gid)] for role in (manager, reader))
+        if grants not in ([], [wanted_projection], *legacy):
             raise _unavailable()
         reads[key] = grants
     return reads[key] == [wanted_projection] and _group_users(ks, gid, reads=reads) == managers
@@ -1294,7 +1309,7 @@ async def _bootstrap(domain_id, creator_id, lease, ks, catalog, *, grant_manager
                         meta["kind"] != "domain"
                         or meta["scope_id"] != domain_id
                         or not meta["inherited"]
-                        or meta["role_id"] != _roles(catalog)[1]["id"]
+                        or meta["role_id"] != _projection_role(catalog)["id"]
                         or meta["group_id"] != gid
                     ):
                         raise _unavailable()

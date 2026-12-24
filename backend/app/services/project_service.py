@@ -542,7 +542,8 @@ def _managed_roles(catalog):
             if name == "project_reader":
                 allowed.discard("member")
         elif name == "manager":
-            allowed = {"member", "reader"}
+            # An operator may place manager above the project grades it administers, never above owner or admin.
+            allowed = {"project_admin", "project_member", "project_reader", "member", "reader"}
         elif name == "member":
             allowed = {"reader"}
         else:
@@ -558,7 +559,7 @@ def _managed_roles(catalog):
             rid == row["id"] or row["id"] in by_id[rid]["inherited_role_ids"] for rid in row["implied_role_ids"]
         )
         # Canonical ``manager`` is system_only only because it names the core persona; its bounded
-        # descendants (member/reader) keep administrator authority out of the project manager grade.
+        # descendants (project_admin and below) keep administrator authority out of the project manager grade.
         if (row["system_only"] and name != "manager") or cyclic or not bounded_descendants <= allowed:
             continue
         # Reject a domain-specific/duplicate descendant, even when its label is safe.
