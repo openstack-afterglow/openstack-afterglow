@@ -1,4 +1,4 @@
-import type { MetricPoint } from '$lib/types/gpuReservation';
+import type { GpuReservation, MetricPoint, ResidentLaneMetrics, TimelineMetricKey, TimelineMetrics } from '$lib/types/gpuReservation';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -136,4 +136,44 @@ export function latestValue(series: MetricPoint[] | undefined): number | null {
 
 export function formatPercent(value: number | null): string {
 	return value === null ? '—' : `${Math.round(value)}%`;
+}
+
+export function gpuIndexes(count: number): number[] {
+	return Array.from({ length: count }, (_, index) => index);
+}
+
+export function bookingGpuLabels(row: GpuReservation): string {
+	return (row.gpu_indices ?? gpuIndexes(row.gpu_count)).map((index) => `GPU ${index}`).join(', ');
+}
+
+function mergeMetrics(earlier: TimelineMetrics, later: TimelineMetrics): TimelineMetrics {
+	const merged = { ...earlier };
+	for (const key of Object.keys(later) as TimelineMetricKey[]) {
+		const next = later[key];
+		const prior = earlier[key]?.series;
+		if (!next) continue;
+		if (!prior?.length) merged[key] = next;
+		else if (next.series.length) {
+			const last = prior[prior.length - 1].ts;
+			merged[key] = { ...next, series: [...prior, ...next.series.filter((point) => point.ts > last)] };
+		}
+	}
+	return merged;
+}
+
+export function mergeResidentMetrics(earlier: ResidentLaneMetrics[], later: ResidentLaneMetrics[]): ResidentLaneMetrics[] {
+	const byResident = new Map(earlier.map((lane) => [lane.resident_id, lane]));
+	for (const lane of later) {
+		const prior = byResident.get(lane.resident_id);
+		if (!prior) {
+			byResident.set(lane.resident_id, lane);
+			continue;
+		}
+		const gpuMetrics = { ...prior.gpu_metrics };
+		for (const [index, device] of Object.entries(lane.gpu_metrics ?? {})) {
+			gpuMetrics[Number(index)] = mergeMetrics(gpuMetrics[Number(index)] ?? {}, device);
+		}
+		byResident.set(lane.resident_id, { ...lane, metrics: mergeMetrics(prior.metrics, lane.metrics), gpu_metrics: gpuMetrics });
+	}
+	return [...byResident.values()];
 }

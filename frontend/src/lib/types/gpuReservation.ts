@@ -38,6 +38,8 @@ export interface GpuReservation {
 	resident_id: string | null;
 	gpu_profile: string;
 	gpu_count: number;
+	/** Null or omitted means every GPU on the resident. */
+	gpu_indices?: number[] | null;
 	starts_at: string;
 	ends_at: string;
 	note: string | null;
@@ -97,13 +99,16 @@ export interface TimelineMetric {
 	status: string;
 }
 
+export type TimelineMetrics = Partial<Record<TimelineMetricKey, TimelineMetric>>;
+
 export interface ResidentLaneMetrics {
 	resident_id: string;
 	name: string;
 	gpu_profile: string;
 	gpu_count: number;
 	status: string;
-	metrics: Partial<Record<TimelineMetricKey, TimelineMetric>>;
+	metrics: TimelineMetrics;
+	gpu_metrics?: Record<number, TimelineMetrics>;
 }
 
 export interface ResidentMetricsResponse {

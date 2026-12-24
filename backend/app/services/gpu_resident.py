@@ -583,11 +583,7 @@ async def update_resident_reservation(
         ):
             raise HTTPException(404, "gpu_reservation_not_found")
         await base._lock_profiles(session, domain_id, {_resident_lock(preview.resident_id)})
-        row = (
-            await session.execute(
-                select(GpuReservation).where(GpuReservation.reservation_id == reservation_id).with_for_update()
-            )
-        ).scalar_one_or_none()
+        row = await session.get(GpuReservation, reservation_id, with_for_update=True, populate_existing=True)
         if row is None or row.user_id != user_id or row.project_id != project_id:
             raise HTTPException(404, "gpu_reservation_not_found")
         if row.revision != request.revision:

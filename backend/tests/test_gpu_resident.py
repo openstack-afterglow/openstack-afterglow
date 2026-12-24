@@ -1475,3 +1475,36 @@ async def test_resident_metrics_parse_gpu_labels_and_keep_missing_gpu_unavailabl
         assert lane["gpu_metrics"][2][metric]["series"] == [{"ts": ts, "value": 0.0}]
     assert devices.await_count == 2
     assert all("by (instance_id, gpu)" in call.args[0] for call in devices.await_args_list)
+
+
+async def test_update_reloads_the_revision_after_waiting_for_the_resident_lock(store, monkeypatch):
+    await _seed_mode(store)
+    lane = await _seed_resident(store, gpu_count=2)
+    start = NOW + timedelta(hours=1)
+    original = await gpu_resident.create_resident_reservation(
+        None, TOKEN, _request(lane.resident_id, start=start, indices=[0])
+    )
+
+    async def lock_after_other_edit(session, domain, profiles):
+        assert gpu_resident._resident_lock(lane.resident_id) in profiles
+        async with store() as prior:
+            stored = await prior.get(GpuReservation, original["reservation_id"])
+            stored.revision = "e" * 32
+            stored.gpu_indices = [1]
+            await prior.commit()
+
+    monkeypatch.setattr(base, "_lock_profiles", lock_after_other_edit)
+    with pytest.raises(HTTPException, match="gpu_reservation_changed"):
+        await gpu_resident.update_resident_reservation(
+            None,
+            TOKEN,
+            original["reservation_id"],
+            UpdateResidentReservationRequest(
+                revision=original["revision"],
+                starts_at=start,
+                ends_at=start + timedelta(hours=1),
+                ssh_public_key=ED25519,
+                gpu_indices=[0],
+            ),
+        )
+    assert (await base._read_reservation(original["reservation_id"])).gpu_indices == [1]
