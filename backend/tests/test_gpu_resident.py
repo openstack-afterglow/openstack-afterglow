@@ -1422,7 +1422,8 @@ async def test_simultaneous_gpu_bookings_serialize_on_the_profile_lock(store, mo
 async def test_worker_grants_both_users_and_revokes_only_the_expired_booking(store, vm):
     await _seed_mode(store)
     lane = await _pin_vm(await _seed_resident(store, gpu_count=2), vm)
-    start = NOW.replace(microsecond=0)
+    # NOW is the import time; a full run gets here later than the one-minute start grace allows.
+    start = datetime.now(UTC).replace(microsecond=0)
     a = await gpu_resident.create_resident_reservation(
         None, TOKEN, _request(lane.resident_id, start=start, indices=[0], hours=1)
     )
