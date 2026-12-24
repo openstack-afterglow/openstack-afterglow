@@ -2539,9 +2539,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b7d5d66085af36572360c512618227da5bf68a28becd7f51271164ed62bf6743",
-  "reviewed_at": "2026-12-24T09:45:44Z",
-  "summary": "Per-GPU resident metrics and bookings; whole-VM bookings leave guest sshd unchanged"
+  "source_sha256": "25e14773dc9edffc747fcdefc9634deee23b603c5d8ec621930378e53feae237",
+  "reviewed_at": "2026-12-24T10:07:21Z",
+  "summary": "One TableControls format for table search and filters"
 }
 ```
 <!-- architecture-review:end -->
