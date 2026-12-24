@@ -972,7 +972,7 @@ Mapping pin은 운영자 문서에 대해 엄격하게 유지된다. `native_oid
 
 TOTP 2단계 인증 핵심(2026-12-24, SQL 123, slice 1/3): `services/totp.py`는 RFC 6238 계산·복구 코드 순수 함수이고 `services/second_factor.py`가 정책(`requirement` → `not_required`/`required`/`must_enrol`), 사용자당 시간당 15회 Redis 시도 예산, `last_step` 조건부 UPDATE 재사용 방지, `revision` CAS 복구 코드 사용, 등록 상태를 소유한다. 활성 비밀은 Keystone `totp` credential에만 두고 `user_totp_factors`에는 그 ID와 복구 코드 salted hash만 저장한다. 확인 전 비밀만 HKDF sub-key AES-GCM(AAD `user_id:factor_id`)으로 봉인하며 활성화 때 지운다. `[security].totp_enabled`는 기본 false이고 **아직 어떤 로그인 경로도 이 모듈을 호출하지 않으므로** 로그인 동작은 같다. SQL·Redis·관리자 확인 실패는 503이다. 연결 지점과 Keystone MFA 규칙 주의점은 `openspec/changes/2026-12-24-totp-second-factor/`에 있다. Slice 2a(2026-12-24): `services/second_factor_enrolment.py`가 등록·해제·관리자 초기화를 소유하고 `api/identity/second_factor.py`가 `/api/v1/profile/second-factor*`와 `/api/v1/admin/users/{user_id}/second-factor*`로 노출한다. Keystone 쓰기는 서비스 admin client의 `totp` credential과 user options(`multi_factor_auth_enabled`·`multi_factor_auth_rules`)뿐이다. 순서는 등록이 credential→SQL 활성화→규칙, 제거가 규칙→SQL→credential이라 credential 없는 규칙이 생기지 않는다. 스위치가 꺼지면 모든 endpoint가 `second_factor_disabled`이다. Slice 2b(2026-12-24): `services/second_factor_login.py`가 로그인 연결을 소유한다. 비밀번호 로그인(`auth.py::_login` → `_second_factor_step`)은 ticket 없이 같은 요청의 `code`를 받고, Keystone의 401 receipt(`MissingAuthMethods`)로 비밀번호가 증명된 뒤에만 정책을 읽으며, Afterglow가 코드를 검증한 다음 `keystone.authenticate(passcode=…)`가 `v3.MultiFactor`(`password`+`totp`)로 인증한다. Provider 로그인은 `domain_auth.py::_finish_provider_login` 맨 앞의 `federated_gate`가 native token을 AES-GCM으로 봉인한 5분 일회용·브라우저 결속 Redis ticket(`afterglow:second_factor:ticket:{login|enrol}:`) 뒤에 두고 `POST /api/v1/auth/providers/second-factor`가 소비한다. 요소 없는 시스템 관리자는 세션 없이 등록 전용 ticket(`/providers/second-factor/enrolment*`)만 받는다. `second_factor_enrolment.ready`가 인증 없는 `totp` probe로 Keystone 준비를 확인(60초 cache)하고 준비되지 않으면 등록과 요소 있는 사용자의 로그인이 503 `second_factor_not_ready`다. 등록·해제·초기화는 `session_store.revoke_user_sessions`로 사용자의 세션을 모두 끝낸다. Host 복구는 `backend/scripts/reset_second_factor.py`다. 스위치가 꺼져 있으면 로그인 경로는 이 모듈의 `enabled()`만 읽고 SQL·Redis·Keystone 호출이 늘지 않는다.
 
-비밀번호·이메일 변경은 기존 세션에 더해 현재 비밀번호를 Keystone에서 확인하고, 활성 요소가 있으면 로그인과 동일한 코드 검증 및 복수 인증을 거친다. 첫 요소만 증명한 토큰은 필요한 요소를 대신할 수 없고, 등록이 필요한 사용자는 일반 로그인에서 먼저 등록한다. 별도 ticket·세션은 발급하지 않는다.
+비밀번호·이메일 변경은 기존 세션에 더해 현재 비밀번호를 Keystone에서 확인하고, 활성 요소가 있으면 로그인과 동일한 코드 검증 및 복수 인증을 거친다. 첫 요소만 증명한 토큰은 필요한 요소를 대신할 수 없고, 등록이 필요한 사용자는 일반 로그인에서 먼저 등록한다. 별도 ticket·세션은 발급하지 않는다. 두 계정 폼은 같은 폼에서 코드 입력으로 전환하고, 재시도용 비밀번호는 메모리에만 보관한다. 완료·취소·세션 범위 변경·unmount 때 값을 지우고 늦은 응답은 무시한다.
 
 TOTP 화면(slice 3): `LoginPage`와 `/auth/callback`은 공용 코드 입력·등록 화면을 사용한다. 비밀번호는 같은 폼의 메모리에서만 재제출하고, provider 오류가 돌려준 다음 ticket으로만 재시도한다. 등록 QR은 기존 `qrcode`로 브라우저에서 그리며 복구 코드를 저장했다고 확인한 뒤 다시 로그인한다. 계정 설정은 상태 조회, 등록·해제·복구 코드 교체를 제공한다. 코드나 해제 결과를 확인하는 동안에는 내비게이션을 수반하는 전역 401 처리와 자동 갱신을 보류하고, 등록·해제 후 확인에서 로컬 세션을 정리한다. 관리자 사용자 상세는 시스템 관리자에게만 상태와 확인이 필요한 초기화를 제공하며, 기능 꺼짐 응답은 계정·관리자 섹션을 숨긴다.
 
@@ -2541,9 +2541,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cab6f7911efac5356ef0b4163b24940977e1528079a83b5f39261b8ca26d1199",
-  "reviewed_at": "2026-12-24T08:01:34Z",
-  "summary": "Keep revoking outstanding provider proofs when second-factor authentication is disabled"
+  "source_sha256": "67404d08df0019b46af42dbf43a3102b009712ddabba7bba5252787ec6fffac9",
+  "reviewed_at": "2026-12-24T08:04:32Z",
+  "summary": "Retry account changes with the login second factor without persisting the draft"
 }
 ```
 <!-- architecture-review:end -->

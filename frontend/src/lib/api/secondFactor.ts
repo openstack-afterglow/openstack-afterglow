@@ -38,6 +38,7 @@ const messages: Record<string, Parameters<typeof t>[0]> = {
 	second_factor_ticket_invalid: 'secondFactor.error.ticket',
 	second_factor_setup_expired: 'secondFactor.error.expired',
 	second_factor_required_for_admin: 'secondFactor.required',
+	second_factor_enrolment_required: 'secondFactor.required',
 	second_factor_rules_conflict: 'secondFactor.error.rules',
 	second_factor_exempt: 'secondFactor.error.exempt',
 	second_factor_self_reset: 'secondFactor.error.selfReset',
