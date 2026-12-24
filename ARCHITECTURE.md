@@ -2535,9 +2535,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "0fc79ce85bc30ec6305e6d197e28529dd15aa505ca38e19476f2c66a8203c9e8",
-  "reviewed_at": "2026-12-24T08:00:57Z",
-  "summary": "Administrator subnet editing: PATCH /admin/subnets/{id}, revision precondition and edit dialog"
+  "source_sha256": "7cd02a25c16ae9a34aeb6a9d04a4b6ae6bd5634f3e94890aa6da5872ac119c23",
+  "reviewed_at": "2026-12-24T08:23:07Z",
+  "summary": "Report native permission denials of instance actions and volume rename as 403"
 }
 ```
 <!-- architecture-review:end -->

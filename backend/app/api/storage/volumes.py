@@ -176,7 +176,12 @@ async def rename_volume(
             status = exc.status_code
             if status == 404:
                 raise HTTPException(status_code=404, detail="볼륨을 찾을 수 없습니다") from exc
-            if status in (400, 403, 409):
+            if status == 403:
+                raise HTTPException(
+                    status_code=403,
+                    detail="이 프로젝트에서 볼륨 이름을 바꿀 OpenStack 권한이 없습니다. 프로젝트 쓰기 권한이 필요합니다",
+                ) from exc
+            if status in (400, 409):
                 raise HTTPException(status_code=status, detail="볼륨 이름 변경이 거부되었습니다") from exc
             raise HTTPException(status_code=502, detail="볼륨 서비스 오류") from exc
         logger.warning("볼륨 이름 변경 실패 (volume=%s)", volume_id, exc_info=True)
