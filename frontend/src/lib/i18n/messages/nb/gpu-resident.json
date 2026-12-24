@@ -17,6 +17,7 @@
 	"detail.action": "Detaljer",
 	"detail.title": "Detaljer for fast instans",
 	"detail.back": "Tilbake til GPU-planen",
+	"detail.openPage": "Åpne hele siden",
 	"detail.instance": "Vis instansdetaljer",
 	"detail.projectMismatch": "Bytt til prosjektet {project} for å se instansdetaljene.",
 	"detail.notFound": "Fant ikke den faste instansen.",

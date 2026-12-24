@@ -1,0 +1,226 @@
+import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { get } from 'svelte/store';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('$lib/api/client', () => ({
+	api: { get: mocks.get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), withExperience() { return this; } },
+	ApiError: class extends Error { status = 500; },
+}));
+vi.mock('$app/state', () => import('../../../../../__mocks__/sveltekit/shallow-history.svelte'));
+vi.mock('$app/navigation', () => import('../../../../../__mocks__/sveltekit/shallow-history.svelte'));
+
+import { loadDocument, page } from '../../../../../__mocks__/sveltekit/shallow-history.svelte';
+import { t as td } from '$lib/i18n/ns/gpu-resident';
+import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+import { auth, authReady } from '$lib/stores/auth';
+import Page from '../+page.svelte';
+
+const base = '/dashboard/compute/gpu-reservations';
+const initialAuth = get(auth);
+const lane = (id: string, name: string) => ({
+	resident_id: id, name, project_id: 'alpha', instance_id: `srv-${id}`, gpu_profile: 'H100', gpu_count: 1,
+	status: 'ready', ready: true, flavor_id: null, image_id: null, network_id: null, boot_volume_size_gb: null,
+	floating_ip: `ip-${id}`, last_error_code: null,
+});
+const settings = { mode: 'resident', can_manage: true, resident_instances: [lane('one', 'Lab one'), lane('two', 'Lab two')], management_account: null, management_public_key: null };
+const volumePath = (id: string) => `/api/v1/gpu-reservations/resident-instances/${id}/volumes`;
+const volumeReads = (id: string) => mocks.get.mock.calls.filter(([path]) => path === volumePath(id)).length;
+const settingsReads = () => mocks.get.mock.calls.filter(([path]) => path === '/api/v1/gpu-reservations/settings').length;
+
+const panel = () => screen.queryByRole('dialog', { name: td('detail.title') });
+const openedPanel = () => screen.findByRole('dialog', { name: td('detail.title') });
+// `hidden` because the schedule is inert behind the open panel.
+const names = (name: string) => screen.findAllByRole('link', { name, hidden: true });
+const timelineName = async (name: string) => (await names(name)).find((link) => link.closest('.lane-card'))!;
+const listName = async (name: string) => (await names(name)).find((link) => !link.closest('.lane-card'))!;
+
+function signIn(projectId = 'alpha') {
+	auth.set({ ...initialAuth, token: 'test', userId: 'user', sessionId: 'session', projectId, projectName: projectId, canWrite: true, availableProjects: [{ id: projectId, name: projectId }] });
+	authReady.set(true);
+}
+
+beforeEach(() => {
+	loadDocument(base);
+	signIn();
+	mocks.get.mockReset().mockImplementation(async (path: string) => {
+		if (path === '/api/v1/gpu-reservations/settings') return structuredClone(settings);
+		if (path === '/api/v1/gpu-reservations/capacity') return { profiles: [] };
+		if (path.startsWith('/api/v1/gpu-reservations/resident-metrics')) return { lanes: [], step_s: 60 };
+		if (path.startsWith('/api/v1/gpu-reservations/keys')) return { keys: [] };
+		if (path.endsWith('/volumes')) return { volumes: [], can_write: true };
+		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [], next_cursor: null };
+		return [];
+	});
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); authReady.set(false); auth.set(initialAuth); });
+
+describe('resident detail panel on the GPU schedule', () => {
+	it.each([['schedule', timelineName], ['management list', listName]])('opens from the %s and returns focus on Escape', async (_where, find) => {
+		render(Page);
+		const link = await find('Lab one');
+		expect(link.getAttribute('href')).toBe(`${base}/resident/one`);
+		await fireEvent.click(link);
+
+		const dialog = await openedPanel();
+		expect(await within(dialog).findByRole('heading', { name: 'Lab one' })).toBeTruthy();
+		expect(window.location.search).toBe('?resident=one');
+		expect(within(dialog).getByRole('link', { name: td('detail.openPage') }).getAttribute('href')).toBe(`${base}/resident/one`);
+		expect(within(dialog).queryByRole('link', { name: td('detail.back') })).toBeNull();
+		await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+		// Neither a drag nor a click on the name may start a booking.
+		expect(screen.getAllByRole('dialog')).toHaveLength(1);
+
+		await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+		await waitFor(() => expect(panel()).toBeNull());
+		expect(window.location.pathname + window.location.search).toBe(base);
+		await waitFor(() => expect(document.activeElement).toBe(link));
+	});
+
+	it('leaves modified and middle clicks to the browser', async () => {
+		render(Page);
+		const intercepted: boolean[] = [];
+		const record = (event: Event) => { intercepted.push(event.defaultPrevented); event.preventDefault(); };
+		window.addEventListener('click', record);
+		for (const link of [await timelineName('Lab one'), await listName('Lab one')]) {
+			for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+				await fireEvent(link, createEvent.click(link, init));
+			}
+		}
+		window.removeEventListener('click', record);
+		expect(intercepted).toEqual(Array(10).fill(false));
+		expect(panel()).toBeNull();
+		expect(window.location.search).toBe('');
+	});
+
+	it('closes on Back and reopens on Forward', async () => {
+		render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		await openedPanel();
+		history.back();
+		await waitFor(() => expect(panel()).toBeNull());
+		history.forward();
+		expect(await within(await openedPanel()).findByRole('heading', { name: 'Lab one' })).toBeTruthy();
+	});
+
+	it('goes back once when Escape repeats before the history event arrives', async () => {
+		render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		const back = vi.spyOn(history, 'back');
+		const dialog = await openedPanel();
+		await fireEvent.keyDown(dialog, { key: 'Escape' });
+		await fireEvent.keyDown(dialog, { key: 'Escape' });
+		expect(back).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(panel()).toBeNull());
+	});
+
+	it('restores the panel after a reload, even when sign-in settles later, and closes in place', async () => {
+		authReady.set(false);
+		auth.set(initialAuth);
+		loadDocument(`${base}?resident=two`);
+		render(Page);
+		expect(panel()).toBeNull();
+		signIn();
+		const dialog = await openedPanel();
+		expect(await within(dialog).findByRole('heading', { name: 'Lab two' })).toBeTruthy();
+		await waitFor(() => expect(page.state.gpuResidentDetail?.owner).toBeTruthy());
+		expect(panel()).toBeTruthy();
+
+		const back = vi.spyOn(history, 'back');
+		await fireEvent.keyDown(dialog, { key: 'Escape' });
+		await waitFor(() => expect(panel()).toBeNull());
+		expect(back).not.toHaveBeenCalled();
+		expect(window.location.search).toBe('');
+	});
+
+	it('keeps range, filter and scroll while the panel opens, refreshes and closes', async () => {
+		const { container } = render(Page);
+		const link = await timelineName('Lab one');
+		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.zoomOut') }));
+		await fireEvent.click(screen.getByRole('button', { name: tr('timeline.previous') }));
+		const search = screen.getByRole('searchbox') as HTMLInputElement;
+		await fireEvent.input(search, { target: { value: 'Lab' } });
+		const scroller = container.querySelector('.timeline-grid')!.parentElement!;
+		await tick();
+		scroller.scrollLeft = 240;
+		const axis = () => [...container.querySelectorAll('.timeline-grid .axis-label, .timeline-grid .axis')].map((node) => node.textContent).join('|');
+		const before = axis();
+		expect(before).not.toBe('');
+		const reads = settingsReads();
+
+		await fireEvent.click(link);
+		await within(await openedPanel()).findByRole('heading', { name: 'Lab one' });
+		expect(scroller.scrollLeft).toBe(240);
+		// Only the detail reads settings; the schedule itself is neither reloaded nor remounted.
+		expect(settingsReads()).toBe(reads + 1);
+		await fireEvent.click(screen.getByRole('button', { name: '지금 새로고침', hidden: true }));
+		await waitFor(() => expect(settingsReads()).toBe(reads + 2));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(scroller.scrollLeft).toBe(240);
+
+		history.back();
+		await waitFor(() => expect(panel()).toBeNull());
+		expect(scroller.isConnected).toBe(true);
+		expect(scroller.scrollLeft).toBe(240);
+		expect(search.value).toBe('Lab');
+		expect(axis()).toBe(before);
+	});
+
+	it('replaces the content without the previous instance and adds no history entry', async () => {
+		render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		await within(await openedPanel()).findByText('ip-one');
+		const depth = history.length;
+		const pending = Promise.withResolvers<typeof settings>();
+		mocks.get.mockImplementationOnce(() => pending.promise);
+		await fireEvent.click(await timelineName('Lab two'));
+		expect(within(panel()!).queryByText('Lab one')).toBeNull();
+		expect(within(panel()!).queryByText('ip-one')).toBeNull();
+		pending.resolve(structuredClone(settings));
+		expect(await within(panel()!).findByText('ip-two')).toBeTruthy();
+		expect(window.location.search).toBe('?resident=two');
+		expect(history.length).toBe(depth);
+	});
+
+	it('stops polling when the panel closes', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+		render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		await waitFor(() => expect(volumeReads('one')).toBe(1));
+		await vi.advanceTimersByTimeAsync(31_000);
+		expect(volumeReads('one')).toBe(2);
+		history.back();
+		await waitFor(() => expect(panel()).toBeNull());
+		await vi.advanceTimersByTimeAsync(120_000);
+		expect(volumeReads('one')).toBe(2);
+	});
+
+	it.each([
+		['in place', false, { projectId: 'beta' }],
+		['with the dashboard remounting the page', true, { projectId: 'beta' }],
+		['after another sign-in', true, { sessionId: 'next' }],
+	])('closes on a project or session change %s', async (_how, remount, change) => {
+		const view = render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		await within(await openedPanel()).findByText('ip-one');
+		if (remount) view.unmount();
+		auth.update((state) => ({ ...state, ...change }));
+		// The auth store drops readiness until the changed session is verified.
+		authReady.set(true);
+		if (remount) render(Page);
+		await waitFor(() => expect(window.location.search).toBe(''));
+		expect(panel()).toBeNull();
+	});
+
+	it('stays open when only the access token is renewed', async () => {
+		render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		await within(await openedPanel()).findByText('ip-one');
+		auth.update((state) => ({ ...state, token: 'renewed' }));
+		// The auth store drops readiness until the changed session is verified.
+		authReady.set(true);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(within(panel()!).getByText('ip-one')).toBeTruthy();
+	});
+});

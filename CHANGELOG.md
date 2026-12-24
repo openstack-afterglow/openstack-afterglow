@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- GPU 예약 일정과 관리 목록에서 상주 인스턴스 이름을 누르면 일정 상태를 유지한 채 오른쪽 상세 패널이 열립니다. 패널에서 전체 페이지로 이동할 수 있습니다.
+- GPU 예약 일정을 새로고침해도 가로 스크롤 위치가 현재 시각으로 돌아가지 않습니다.
+
+### Changed (English)
+
+- Resident instance names in the GPU schedule and management list now open a right-hand detail panel without resetting the schedule. A standalone detail page is still available.
+- Refreshing the GPU schedule no longer moves its horizontal scroll back to the current time.
+
 ## [1.58.5] - 2026-12-24 (UTC)
 
 ### Added

@@ -73,7 +73,7 @@
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     queueMicrotask(() => panelEl?.querySelector<HTMLElement>('[data-slide-panel-close]')?.focus());
     return () => {
-      if (opener?.isConnected && !opener.inert) opener.focus();
+      if (opener?.isConnected && !opener.inert) opener.focus({ preventScroll: true });
     };
   });
 
