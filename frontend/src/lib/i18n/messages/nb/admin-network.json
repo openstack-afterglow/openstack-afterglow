@@ -335,5 +335,20 @@
 	"subnetDetailPage.attachmentFloatingIp": "Tjeneste for flytende IP",
 	"subnetDetailPage.attachmentOther": "Annen enhet",
 	"subnetDetailPage.attachmentUnattached": "Ikke tilkoblet",
-	"networksPage.timeseriesWarning": "Nettverkshistorikk er utilgjengelig"
+	"networksPage.timeseriesWarning": "Nettverkshistorikk er utilgjengelig",
+	"subnetEdit.action": "Rediger",
+	"subnetEdit.title": "Rediger undernett",
+	"subnetEdit.cidrFixed": "CIDR kan ikke endres etter oppretting.",
+	"subnetEdit.gatewayHelp": "La feltet stå tomt for å fjerne nettverksporten.",
+	"subnetEdit.poolsHelp": "IP-områder for automatisk tildeling. Adresser som allerede er tildelt, endres ikke.",
+	"subnetEdit.addPool": "Legg til område",
+	"subnetEdit.removePool": "Fjern område",
+	"subnetEdit.dns": "DNS-tjenere",
+	"subnetEdit.dnsHelp": "Skriv inn én adresse per linje.",
+	"subnetEdit.warning": "Endring av nettverksport eller DHCP kan påvirke tilkoblingen til instanser i dette undernettet.",
+	"subnetEdit.save": "Lagre",
+	"subnetEdit.conflict": "Undernettet ble endret et annet sted mens du redigerte. Lukk, oppdater og prøv igjen.",
+	"subnetEdit.reserved": "Nettverksporten ligger i et område reservert for VPN.",
+	"subnetEdit.invalid": "Kontroller IP-adressene og områdene.",
+	"subnetEdit.unknown": "Resultatet kunne ikke bekreftes. Lukk og oppdater for å se gjeldende verdier."
 }

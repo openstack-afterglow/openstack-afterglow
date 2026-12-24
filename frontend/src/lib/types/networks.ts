@@ -90,6 +90,8 @@ export interface AdminSubnetDetail {
   ip_version: number;
   dhcp_enabled: boolean;
   allocation_pools: SubnetAllocationPool[];
+  dns_nameservers: string[];
+  revision_number: number | null;
   ports: SubnetPort[];
   allocations: SubnetAllocation[];
   dhcp_bindings: SubnetDhcpBinding[];

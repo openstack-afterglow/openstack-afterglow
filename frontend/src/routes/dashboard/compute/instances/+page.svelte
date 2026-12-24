@@ -87,6 +87,8 @@
 			return row.status === 'SHUTOFF';
 		});
 	}
+	const canBulkStart = $derived(targetsAllowed([...selection.ids], 'start'));
+	const canBulkStop = $derived(targetsAllowed([...selection.ids], 'stop'));
 	const canBulkDelete = $derived(targetsAllowed([...selection.ids], 'delete'));
 	const selectionHasWaygate = $derived([...selection.ids].some((id) => instances.find((instance) => instance.id === id)?.waygate_managed));
 
@@ -540,8 +542,8 @@
 		count={selection.count}
 		ariaLabel={t('list.bulkActions')}
 		actions={[
-			{ key: 'start', label: t('list.start'), tone: 'success', onAction: () => bulkAction('start') },
-			{ key: 'stop', label: t('list.stop'), tone: 'warning', onAction: () => bulkAction('stop') },
+			...(canBulkStart ? [{ key: 'start', label: t('list.start'), tone: 'success' as const, onAction: () => bulkAction('start') }] : []),
+			...(canBulkStop ? [{ key: 'stop', label: t('list.stop'), tone: 'warning' as const, onAction: () => bulkAction('stop') }] : []),
 			...(canBulkDelete ? [{ key: 'delete', label: t('list.delete'), tone: 'danger' as const, onAction: () => bulkAction('delete') }] : []),
 		]}
 		busy={bulkActioning}

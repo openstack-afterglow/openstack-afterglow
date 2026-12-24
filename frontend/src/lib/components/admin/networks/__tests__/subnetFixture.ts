@@ -13,6 +13,8 @@ export const subnetFixture: AdminSubnetDetail = {
 	allocation_pools: [
 		{ start: '10.200.0.10', end: '10.200.0.250' },
 	],
+	dns_nameservers: ['1.1.1.1'],
+	revision_number: 7,
 	ports: [
 		{
 			id: 'port-1',

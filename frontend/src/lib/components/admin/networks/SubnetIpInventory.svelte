@@ -7,6 +7,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { Alert, Button, Card, PageHeader } from '$lib/components/ui';
 	import SubnetInventoryDetails from './SubnetInventoryDetails.svelte';
+	import SubnetEditModal from './SubnetEditModal.svelte';
 
 	let { subnetId, standalone = false }: { subnetId: string; standalone?: boolean } = $props();
 	type Scope = { id: string; token: string | null; userId: string | null; projectId: string | null };
@@ -20,6 +21,7 @@
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let generation = 0;
+	let editing = $state(false);
 
 	function sameScope(a: Scope, b: Scope | null): boolean {
 		return b !== null && a.id === b.id && a.token === b.token && a.userId === b.userId && a.projectId === b.projectId;
@@ -58,7 +60,7 @@
 
 	$effect(() => {
 		const target = scope;
-		untrack(() => { void loadSubnet(target); });
+		untrack(() => { if (!sameOwner(target, requestScope)) editing = false; void loadSubnet(target); });
 		return () => { generation += 1; };
 	});
 </script>
@@ -72,6 +74,7 @@
 		>
 			{#snippet actions()}
 				<Button href={subnet?.network_id ? `/admin/networks/${subnet.network_id}` : '/admin/networks'} variant="outline" size="sm">{t('subnetDetailPage.networkDetail')}</Button>
+				<Button onclick={() => { editing = true; }} variant="outline" size="sm" disabled={busy || !subnet}>{t('subnetEdit.action')}</Button>
 				<Button onclick={() => loadSubnet(scope, true)} variant="subtle" size="sm" disabled={busy || !scope.token}>{t('subnetDetailPage.refresh')}</Button>
 			{/snippet}
 		</PageHeader>
@@ -94,5 +97,8 @@
 		{#key scopeKey}
 			<SubnetInventoryDetails {subnet} showOverview={standalone} />
 		{/key}
+		{#if editing}
+			<SubnetEditModal {subnet} onClose={() => { editing = false; }} onSaved={() => { editing = false; void loadSubnet(scope, true); }} />
+		{/if}
 	{/if}
 </div>

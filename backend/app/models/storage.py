@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, IPvAnyAddress, model_validator
 
 
 class ExportLocation(BaseModel):
@@ -389,6 +389,8 @@ class AdminSubnetDetail(BaseModel):
     dhcp_enabled: bool
     ip_usage: SubnetIpUsage
     allocation_pools: list[AllocationPool] = []
+    dns_nameservers: list[str] = []
+    revision_number: int | None = None
     ports: list[AdminSubnetPort] = []
     allocations: list[SubnetIpAllocation] = []
     dhcp_bindings: list[DhcpBindingInfo] = []
@@ -490,6 +492,33 @@ class UpdateSubnetRequest(BaseModel):
     name: str | None = None
     gateway_ip: str | None = None
     enable_dhcp: bool | None = None
+
+
+class SubnetPoolRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: IPvAnyAddress
+    end: IPvAnyAddress
+
+
+class AdminUpdateSubnetRequest(BaseModel):
+    """Only fields present in the request change; ``gateway_ip: null`` removes the gateway."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=255)
+    gateway_ip: IPvAnyAddress | None = None
+    enable_dhcp: bool | None = None
+    allocation_pools: list[SubnetPoolRange] | None = Field(default=None, max_length=64)
+    dns_nameservers: list[IPvAnyAddress] | None = Field(default=None, max_length=16)
+    expected_revision: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _has_change(self):
+        changed = self.model_fields_set - {"expected_revision"}
+        if not changed:
+            raise ValueError("At least one subnet field is required")
+        if any(getattr(self, field) is None for field in changed - {"gateway_ip"}):
+            raise ValueError("Only gateway_ip may be null")
+        return self
 
 
 class CreateNetworkSubnetSpec(BaseModel):

@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import DomainScope from '$lib/components/admin/domains/DomainScope.svelte';
   import DomainManagers from '$lib/components/admin/domains/DomainManagers.svelte';
+  import DomainMembers from '$lib/components/admin/domains/DomainMembers.svelte';
   import DomainMonitoring from '$lib/components/admin/domains/DomainMonitoring.svelte';
   import DomainBudgetEditor from '$lib/components/admin/domains/DomainBudgetEditor.svelte';
   import ComputePoolPanel from '$lib/components/iam/ComputePoolPanel.svelte';
@@ -12,7 +13,7 @@
   import { t } from '$lib/i18n/ns/domain-admin';
 
   const id = $props.id();
-  const sections = ['overview', 'managers', 'observation', 'compute', 'vpn', 'budget'] as const;
+  const sections = ['overview', 'members', 'managers', 'observation', 'compute', 'vpn', 'budget'] as const;
   const observationAnchors = ['#domain-observation-summary', '#domain-resource-observations', '#domain-request-observations'];
   const requested = $derived(page.url.searchParams.get('tab') ?? (observationAnchors.includes(page.url.hash) ? 'observation' : 'overview'));
   function select(value: string) {
@@ -25,7 +26,7 @@
 
 <DomainScope initialDomainId={page.params.id}>
   {#snippet children(domainId, domainName, domain)}
-    {@const items = sections.filter(key => key !== 'managers' || (domain.kind !== 'account' && domain.kind !== 'personal'))
+    {@const items = sections.filter(key => !['members', 'managers'].includes(key) || (domain.kind !== 'account' && domain.kind !== 'personal'))
       .map(value => ({ value, label: t(`tabs.${value}`), panelId: `${id}-panel-${value}` }))}
     {@const active = items.find(item => item.value === requested)?.value ?? 'overview'}
     <PageShell>
@@ -41,6 +42,8 @@
               <p class="break-all text-sm text-ink-1">{domainId} · {domain.enabled ? t('state.enabled') : t('state.disabled')}</p>
               {#if domain.description}<p class="text-sm text-ink-2">{domain.description}</p>{/if}
             </PageShell>
+          {:else if active === 'members'}
+            <PageShell><DomainMembers {domainId} enabled={domain.enabled} /></PageShell>
           {:else if active === 'managers'}
             <PageShell><DomainManagers {domainId} enabled={domain.enabled} /></PageShell>
           {:else if active === 'observation'}

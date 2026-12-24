@@ -769,6 +769,7 @@ Recovery는 볼륨별 Redis `NX EX=600` lock을 잡습니다. 같은 볼륨의 �
 |--------|------|------|-----------|
 | `GET` | `/api/v1/admin/networks/{network_id}` | 네트워크 상세 | - |
 | `GET` | `/api/v1/admin/subnets/{subnet_id}` | 서브넷의 IP 사용량·할당·포트·DHCP 배치 | - |
+| `PATCH` | `/api/v1/admin/subnets/{subnet_id}` | 서브넷 수정 (`204`) | `name`, `gateway_ip`(`null`이면 제거), `enable_dhcp`, `allocation_pools`, `dns_nameservers`, `expected_revision` (보낸 필드만 변경) |
 | `POST` | `/api/v1/admin/networks` | 네트워크 생성 (`201`) | `name`(필수), `is_external`, `is_shared`, `cidr`, `enable_dhcp` |
 | `PUT` | `/api/v1/admin/networks/{network_id}` | 네트워크 수정 | `name`, `is_shared` (선택) |
 | `DELETE` | `/api/v1/admin/networks/{network_id}` | 네트워크 삭제 (`204`) | - |
@@ -783,6 +784,8 @@ Recovery는 볼륨별 Redis `NX EX=600` lock을 잡습니다. 같은 볼륨의 �
 | `DELETE` | `/api/v1/admin/ports/{port_id}` | 포트 삭제 (`204`) | - |
 
 `cidr`을 지정하면 네트워크와 함께 서브넷도 생성됩니다. 이 `cidr`은 provider/공유 네트워크가 모든 도메인에 보일 수 있으므로 **모든 도메인의 저장된 VPN 예약 대역과 기본 `10.8.0.0/24`의 합집합**과 비교하며, 겹치면 native 호출 전에 `422 vpn_reserved_cidr`(`requested`, `reserved_cidr` 포함), 정책 조회 불가는 `503 vpn_reserved_ranges_unavailable`입니다([도메인별 VPN 예약 대역](#도메인별-vpn-예약-대역)). `PUT /admin/networks/{network_id}`의 `is_shared` 전환은 이 검사를 하지 않습니다.
+
+`PATCH /admin/subnets/{subnet_id}`는 CIDR과 IP 버전을 바꿀 수 없습니다(Neutron 제약). `allocation_pools`와 `dns_nameservers`는 목록 전체를 교체합니다. 상세 조회의 `revision_number`를 `expected_revision`으로 보내면 그 사이 서브넷이 바뀐 경우 `409 subnet_revision_conflict`로 거부합니다. 겹치는 풀, 라우터가 사용 중인 게이트웨이 등 Neutron의 `400`/`403`/`409` 사유는 그대로 전달합니다. 새 게이트웨이가 VPN 예약 대역이면 `422 vpn_reserved_cidr`, Neutron 응답을 확인할 수 없으면 `502 subnet_update_outcome_unknown`이므로 다시 조회해 결과를 확인합니다.
 
 ### 서브넷 IP 사용량과 연결 대상
 
@@ -895,6 +898,8 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `PATCH /api/v1/admin/domains/{domain_id}` | `{name?,description?,enabled?}` | 200 Domain |
 | `GET /api/v1/admin/domains/{domain_id}/monitoring` | `window=24h\|7d\|30d`, 기본24h | 200 monitoring DTO |
 | `GET /api/v1/admin/domains/{domain_id}/members` | 없음 | 200 `{domain_id,items:[{id,name,email,enabled,domain_id}]}`; 활성 home/joined membership 후보 |
+| `GET /api/v1/admin/domains/{domain_id}/invite-options` | 없음 | 200 `{domain_id,users,projects,project_roles,default_available}`; 다른 도메인의 활성 사용자(`joined` 포함)와 Default를 뺀 활성 프로젝트 |
+| `POST /api/v1/admin/domains/{domain_id}/members` | `{user_id,access,projects:[{project_id,role}]}` | 201; `access`는 `default_reader` 또는 `domain_only`, `role`은 `project_reader`/`project_member`/`project_admin` |
 | `GET /api/v1/admin/domains/{domain_id}/managers` | 없음 | 200 `{items,roles,default_project_id,owner_user_id}`; `owner_user_id`는 현재 manager인 owner 또는 `null` |
 | `PUT /api/v1/admin/domains/{domain_id}/owner` | `{user_id}` (현재 domain manager) | 200 `{domain_id,owner_user_id}`; owner가 없는 도메인의 최초 지정과 복구용 |
 | `POST /api/v1/admin/domains/{domain_id}/managers` | `{user_id,role_id}` | 201 `{items,roles,default_project_id,owner_user_id}`; 도메인 자체에 대한 직접 `manager` grant를 부여하고 Default reader를 보장. 남은 legacy Default `manager` grant는 먼저 도메인 grant로 이전 |
@@ -906,6 +911,8 @@ Email 승인은 공개 가입 enabled이면 **새 검증 메일**, invitation-on
 | `PUT /api/v1/admin/domains/{domain_id}/vpn-reserved-ranges` | `{vpn_reserved_cidrs,revision}` | 200 갱신된 VpnReservedRanges |
 
 관리자 도메인 상세에서는 현재 매니저 중 `owner_user_id`와 일치하는 사용자에게 소유자 배지를 표시합니다. 소유자가 없으면 기존 매니저를 첫 소유자로 지정할 수 있습니다. 직접 부여한 역할만 회수할 수 있고, 현재 소유자를 회수하면 `409 domain_owner_transfer_required`가 반환됩니다. 소유권 이전은 이전 소유자의 매니저 역할을 회수하지 않습니다.
+
+다른 도메인 사용자의 초대(`POST /domains/{domain_id}/members`)는 계정을 옮기지 않고 권한만 더합니다. `default_reader`는 Default 프로젝트의 `project_reader`를 부여합니다. `domain_only`는 다른 역할을 포함하지 않는 전역 역할 `domain_access`(없으면 처음 초대할 때 생성)를 도메인에 직접 부여하며, 이 grant가 있는 비관리자는 로그인해도 Default reader가 자동으로 추가되지 않습니다. 모든 검증은 첫 쓰기 전에 끝나고 이미 있는 grant는 건너뛰므로, 중간에 실패하면 같은 요청을 다시 보내 완료합니다. 거부 코드는 `domain_user_is_home`, `domain_user_disabled`, `domain_disabled`, `domain_default_bootstrap_required`, `domain_invite_project_invalid`, `domain_access_role_not_empty`입니다. Accounts·Personal 도메인에는 초대할 수 없습니다.
 
 `GET /domains/{domain_id}/members`는 verified system admin용 membership 후보 directory이며 `Cache-Control: no-store, private`입니다. 공통 `domain_iam.directory_users`의 fresh native home/joined 목록에서 enabled 사용자만 반환하고 pagination/query 필터는 없습니다. 최상위 `domain_id`는 선택한 working domain, 각 item의 `domain_id`는 계정의 immutable native home입니다. `protected` 필드·credential metadata·blob·secret은 반환하지 않습니다. 이 목록은 project/group 역할·membership 후보를 위한 것이며 `/admin/users?domain_id=...`의 home-only profile 관리나 credential owner/project 검증을 확장하지 않습니다. 단순 후보 응답은 실제 mutation 인가를 대신하지 않습니다.
 

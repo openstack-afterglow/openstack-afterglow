@@ -2537,9 +2537,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "e2dc8c413d9d1c5a5c8c3372fca6d6487ccedf10b7eb29621f9019eb31d59e06",
-  "reviewed_at": "2026-12-24T09:05:59Z",
-  "summary": "관리자 인스턴스 표·모바일의 Nova IP 표시, 전체 IPv4/IPv6 검색 및 CIDR 필터, 검증 오류와 스코프·페이지네이션 계약 검토"
+  "source_sha256": "336ecfe91d64c1439a8e953ee489158cfd629377e052e9716d1764a0d32f3a5b",
+  "reviewed_at": "2026-12-24T09:19:55Z",
+  "summary": "Admin instance fixed/floating IP display, exact IP search and CIDR filter"
 }
 ```
 <!-- architecture-review:end -->

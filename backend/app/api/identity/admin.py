@@ -25,6 +25,7 @@ from app.api.common.admin_resource_scope import (
     inventory_directory,
     page,
 )
+from app.api.common.errors import public_service_error
 from app.api.deps import (
     CacheMode,
     cache_mode,
@@ -47,6 +48,7 @@ from app.models.storage import (
     AdminNetworkDetail,
     AdminSubnetDetail,
     AdminTopologyData,
+    AdminUpdateSubnetRequest,
     FileStorageDeleteDiagnostic,
     FileStorageForceDeleteResult,
     FileStorageInfo,
@@ -3380,6 +3382,38 @@ async def get_admin_subnet(subnet_id: str, conn: openstack.connection.Connection
     except Exception as exc:
         _logger.error("Unexpected error fetching admin subnet detail for %s: %s", subnet_id, exc, exc_info=True)
         raise HTTPException(status_code=500, detail="서브넷 상세 조회 실패")
+
+
+@router.patch("/subnets/{subnet_id}", status_code=204)
+async def update_admin_subnet(
+    subnet_id: str,
+    req: AdminUpdateSubnetRequest,
+    conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    _admin: dict = Depends(require_admin),
+):
+    """서브넷 수정 (관리자). 요청에 있는 필드만 바꾼다."""
+    from openstack.exceptions import HttpException
+
+    if req.gateway_ip is not None:
+        await vpn_reserved_ranges.require_platform_subnet_allowed(gateway_ip=str(req.gateway_ip))
+    activity = {"resource_type": "subnet", "action": "admin_update", "resource_id": subnet_id}
+    try:
+        await asyncio.to_thread(neutron.update_admin_subnet, conn, subnet_id, req)
+    except Exception as exc:
+        await rec(_admin, conn, **activity, status="failed", error_message=str(exc)[:500])
+        status = getattr(exc, "status_code", None) if isinstance(exc, HttpException) else None
+        if status == 404:
+            raise HTTPException(404, "서브넷을 찾을 수 없습니다") from None
+        if status == 412:
+            raise HTTPException(
+                409, {"code": "subnet_revision_conflict", "message": "The subnet changed; reload and retry"}
+            ) from None
+        if status in (400, 403, 409):
+            # Neutron explains which address, pool or router blocks the change.
+            raise HTTPException(status, str(exc.details or exc)[:500]) from None
+        _logger.warning("Admin subnet update failed for %s: %s", subnet_id, type(exc).__name__)
+        raise public_service_error(502, "subnet_update_outcome_unknown") from None
+    await rec(_admin, conn, **activity, extra={"fields": sorted(req.model_fields_set - {"expected_revision"})})
 
 
 @router.post("/networks", dependencies=[Depends(require_admin)], status_code=201)
