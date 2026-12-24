@@ -162,7 +162,9 @@ class _HostKeyPolicy(asyncssh.SSHClient):
         return True
 
 
-async def _run(resident: GpuResidentInstance, address: str, command: str, *, stdin: str = "") -> str:
+async def _run(
+    resident: GpuResidentInstance, address: str, command: str, *, stdin: str = "", return_status: bool = False
+) -> str | int:
     policy = _HostKeyPolicy(resident.ssh_host_key)
     try:
         host = str(ip_address(address))
@@ -180,16 +182,30 @@ async def _run(resident: GpuResidentInstance, address: str, command: str, *, std
                 config=None,
             ) as connection:
                 # Do not buffer guest-controlled output or log any command payload.
-                await connection.run(command, input=stdin, stdout=asyncssh.DEVNULL, stderr=asyncssh.DEVNULL, check=True)
+                result = await connection.run(
+                    command, input=stdin, stdout=asyncssh.DEVNULL, stderr=asyncssh.DEVNULL, check=not return_status
+                )
         if policy.accepted is not None:
-            return policy.accepted
+            if return_status and result.exit_status is not None and result.exit_status >= 0:
+                return result.exit_status
+            if not return_status:
+                return policy.accepted
     except (asyncssh.Error, ValueError, OSError, HTTPException):
         pass
     raise ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else UNAVAILABLE)
 
 
 async def probe(resident: GpuResidentInstance, address: str) -> str:
-    return await _run(resident, address, "sudo -n true")
+    result = await _run(resident, address, "sudo -n true")
+    assert isinstance(result, str)
+    return result
+
+
+async def run_status(resident: GpuResidentInstance, address: str, command: str) -> int:
+    """Return the guest exit status only, with no captured stdout or stderr."""
+    result = await _run(resident, address, command, return_status=True)
+    assert isinstance(result, int)
+    return result
 
 
 def _access_command(resident: GpuResidentInstance, action: str, user: str, reservation_id: str, expires: str) -> str:

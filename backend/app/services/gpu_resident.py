@@ -395,6 +395,9 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
         ).scalar_one_or_none()
         if row is None:
             raise HTTPException(404, "gpu_resident_not_found")
+        from app.services.gpu_resident_volumes import assert_empty
+
+        await assert_empty(session, resident_id)
         held_status = GpuReservation.status.in_(base._HELD)
         if row.management == "linked":
             # Unlinking leaves the guest intact, so do not abandon an unconfirmed revoke.
@@ -1259,4 +1262,7 @@ async def resident_tick(*, now: datetime | None = None) -> int:
         except Exception:
             _logger.warning("GPU resident grant failed (reservation=%s)", reservation.reservation_id, exc_info=True)
         processed += 1
+    from app.services.gpu_resident_volume_worker import tick as volume_tick
+
+    processed += await volume_tick(now=clock)
     return processed

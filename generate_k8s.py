@@ -832,6 +832,8 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
 
     # [gpu] (디바이스 맵은 config.gpu.toml로 분리)
     lines.append("[gpu]")
+    if "resident_volume_user_gb_limit" in gpu:
+        lines.append(f"resident_volume_user_gb_limit = {int(gpu['resident_volume_user_gb_limit'])}")
     if "available_visible" in gpu:
         lines.append(f"available_visible = {_toml_bool(gpu['available_visible'])}")
     lines.append("# GPU 디바이스 맵은 config.gpu.toml에서 관리됩니다")

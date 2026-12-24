@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import AwareDatetime
 
+from app.api.compute import gpu_resident_volumes
 from app.api.deps import (
     get_os_conn,
     get_os_conn_write,
@@ -31,6 +32,7 @@ def _private(response: Response) -> None:
 
 
 router = APIRouter(dependencies=[Depends(_private)])
+router.include_router(gpu_resident_volumes.router)
 
 
 @router.get("/gpu-reservations/capacity")
