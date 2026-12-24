@@ -224,6 +224,104 @@ async def test_all_instances_name_filter_escapes_metachar(admin_client, mock_con
     assert "name" not in mock_conn.session.get.call_args.kwargs["params"]
 
 
+@pytest.fixture
+def instance_ip_inventory(mock_conn):
+    rows = [_make_servers_response(vid=identifier)["servers"][0] for identifier in ("both", "similar", "unassigned")]
+    rows[0]["addresses"] = {
+        "private": [{"addr": "10.0.0.1", "OS-EXT-IPS:type": "fixed"}],
+        "other": [
+            {"addr": "2001:db8:1::1", "OS-EXT-IPS:type": "fixed"},
+            {"addr": "203.0.113.5", "OS-EXT-IPS:type": "floating"},
+            {"addr": "2001:db8:2::5", "OS-EXT-IPS:type": "floating"},
+        ],
+    }
+    rows[1]["addresses"] = {"private": [{"addr": "10.0.0.10", "OS-EXT-IPS:type": "fixed"}]}
+    rows[2]["addresses"] = {}
+    mock_conn.compute.get_endpoint.return_value = "http://nova"
+    mock_conn.session.get.return_value = _make_session_response({"servers": rows})
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_all_instances_projects_nova_addresses_without_extra_calls(
+    admin_client, mock_conn, instance_ip_inventory
+):
+    response = await admin_client.get("/api/v1/admin/all-instances")
+    assert response.status_code == 200
+    rows = {row["id"]: row for row in response.json()["items"]}
+    assert rows["both"]["fixed_ips"] == ["10.0.0.1", "2001:db8:1::1"]
+    assert rows["both"]["floating_ips"] == ["203.0.113.5", "2001:db8:2::5"]
+    assert rows["unassigned"]["fixed_ips"] == rows["unassigned"]["floating_ips"] == []
+    mock_conn.session.get.assert_called_once()
+    mock_conn.network.ports.assert_not_called()
+    mock_conn.network.ips.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("params", "ids"),
+    [
+        ({"ip": "10.0.0.1"}, ["both"]),
+        ({"ip": "10.0.0.10"}, ["similar"]),
+        ({"ip": "203.0.113.5"}, ["both"]),
+        ({"ip": "2001:0DB8:0001:0000:0000:0000:0000:0001"}, ["both"]),
+        ({"ip": "2001:db8:2::5"}, ["both"]),
+        ({"ip_cidr": "10.0.0.0/24"}, ["both", "similar"]),
+        ({"ip_cidr": "203.0.113.0/24"}, ["both"]),
+        ({"ip_cidr": "2001:db8:1::/64"}, ["both"]),
+        ({"ip_cidr": "2001:db8:2::/64"}, ["both"]),
+        ({"ip": "10.0.0.1", "ip_cidr": "2001:db8:2::/64"}, ["both"]),
+        ({"ip": "10.0.0.10", "ip_cidr": "2001:db8:2::/64"}, []),
+    ],
+)
+async def test_all_instances_matches_fixed_and_floating_ips(admin_client, instance_ip_inventory, params, ids):
+    response = await admin_client.get("/api/v1/admin/all-instances", params=params)
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["items"]] == ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("ip", "10.0.0"),
+        ("ip", "2001:db8:::1"),
+        ("ip", "10.0.0.1/32"),
+        ("ip", ""),
+        ("ip_cidr", "10.0.0.1"),
+        ("ip_cidr", "10.0.0.1/24"),
+        ("ip_cidr", "10.0.0.0/255.255.255.0"),
+        ("ip_cidr", "2001:db8::/129"),
+        ("ip_cidr", ""),
+    ],
+)
+async def test_all_instances_rejects_invalid_ip_filters(admin_client, mock_conn, field, value):
+    response = await admin_client.get("/api/v1/admin/all-instances", params={field: value})
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"inventory_invalid_{field}"
+    mock_conn.session.get.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("addresses", [None, {"private": [{"addr": "10.0.0.5"}]}])
+async def test_all_instances_distinguishes_unavailable_from_empty(admin_client, instance_ip_inventory, addresses):
+    instance_ip_inventory[0]["addresses"] = addresses
+    response = await admin_client.get("/api/v1/admin/all-instances")
+    assert response.status_code == 200
+    row = response.json()["items"][0]
+    assert row["fixed_ips"] is None and row["floating_ips"] is None
+
+    response = await admin_client.get("/api/v1/admin/all-instances", params={"ip": "10.0.0.5"})
+    assert response.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_all_instances_nova_failure_is_not_empty_inventory(admin_client, mock_conn, instance_ip_inventory):
+    mock_conn.session.get.return_value.raise_for_status.side_effect = RuntimeError("Nova unavailable")
+    response = await admin_client.get("/api/v1/admin/all-instances", params={"ip_cidr": "10.0.0.0/24"})
+    assert response.status_code == 500
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # topology — instance.project_id 필드
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

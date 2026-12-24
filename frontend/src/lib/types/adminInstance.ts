@@ -11,6 +11,8 @@ export interface AdminInstance {
 	created_at: string | null;
 	usage_expires_at?: string | null;
 	fault?: string | null;
+	fixed_ips?: string[] | null;
+	floating_ips?: string[] | null;
 }
 
 export interface PagedResponse<T> {

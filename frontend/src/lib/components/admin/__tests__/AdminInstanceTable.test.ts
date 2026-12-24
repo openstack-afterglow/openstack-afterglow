@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import type { AdminInstance } from '$lib/types/adminInstance';
 import { t } from '$lib/i18n/ns/admin-compute';
 import { t as instanceT } from '$lib/i18n/ns/instance';
@@ -9,7 +9,33 @@ import AdminInstanceTable from '../instances/AdminInstanceTable.svelte';
 import { createTableView } from '$lib/utils/tableView.svelte';
 const view = () => createTableView<AdminInstance>({ rows: () => [], columns: () => [{ key: 'name', label: t('instances.table.name'), value: row => row.name }] });
 
+vi.mock('$lib/utils/tableBreakpoint', () => ({ tableDesktop: { current: true } }));
+
 describe('AdminInstanceTable', () => {
+	it('puts fixed and floating IPs in separate desktop columns and distinguishes empty from unavailable', () => {
+		const base = { status: 'ACTIVE', project_id: 'p-one', user_id: null, flavor: 'small', host: 'host', created_at: null };
+		render(AdminInstanceTable, {
+			view: view(),
+			instances: [
+				{ ...base, id: 'one', name: 'vm-one', fixed_ips: ['10.0.0.1', '2001:db8::1'], floating_ips: ['203.0.113.5', '2001:db8:2::5'] },
+				{ ...base, id: 'two', name: 'vm-two', fixed_ips: [], floating_ips: [] },
+				{ ...base, id: 'three', name: 'vm-three', fixed_ips: null, floating_ips: null },
+			],
+			selectedIds: new Set<string>(), onOpen: vi.fn(), onToggleSelect: vi.fn(), onToggleAll: vi.fn(),
+		});
+		const table = within(screen.getByRole('table'));
+		const header = table.getAllByRole('columnheader');
+		expect(header.at(-2)?.textContent).toBe(t('instances.table.fixedIp'));
+		expect(header.at(-1)?.textContent).toBe(t('instances.table.floatingIp'));
+		const [, first, empty, unavailable] = table.getAllByRole('row');
+		const ips = (row: HTMLElement) => within(row).getAllByRole('cell').slice(-2);
+		const [fixed, floating] = ips(first);
+		for (const address of ['10.0.0.1', '2001:db8::1']) expect(within(fixed).getByText(address)).toBeTruthy();
+		for (const address of ['203.0.113.5', '2001:db8:2::5']) expect(within(floating).getByText(address)).toBeTruthy();
+		expect(ips(empty).map(cell => cell.textContent?.trim())).toEqual(['-', '-']);
+		expect(ips(unavailable).map(cell => cell.textContent?.trim())).toEqual(Array(2).fill(t('instances.table.ipsUnavailable')));
+	});
+
 	it('opens the selected resource from its name', async () => {
 		const instance: AdminInstance = {
 			id: 'inst-1',
