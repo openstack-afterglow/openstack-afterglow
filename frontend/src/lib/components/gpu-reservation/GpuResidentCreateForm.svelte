@@ -9,6 +9,7 @@
 	import SelectImage from '$lib/components/wizard/SelectImage.svelte';
 	import { t } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+	import { t as tv } from '$lib/i18n/ns/gpu-vpn';
 	import { t as tw } from '$lib/i18n/ns/vm-wizard';
 	import { auth } from '$lib/stores/auth';
 	import { createFlavorComposer } from '$lib/stores/flavorComposer';
@@ -30,13 +31,15 @@
 	const SSH_USER = /^[a-z_][a-z0-9_\-]{0,31}$/;
 	const ownId = $props.id();
 
-	let { projectId, management, managementAccount, residents, loading, labelledBy, onchanged, oncatalog, saving = $bindable(false) }: {
+	let { projectId, management, managementAccount, residents, loading, labelledBy, vpnAvailable = false, onchanged, oncatalog, saving = $bindable(false) }: {
 		projectId: string;
 		management: ResidentManagement;
 		managementAccount?: string | null;
 		residents: ResidentInstance[];
 		loading: boolean;
 		labelledBy: string;
+		/** Offers private-only instances: the reservation VPN can enforce who reaches them. */
+		vpnAvailable?: boolean;
 		onchanged: () => void | Promise<void>;
 		oncatalog: (catalog: Catalog) => void;
 		saving?: boolean;
@@ -53,7 +56,9 @@
 			if (instance.status !== 'ACTIVE' || instance.task_state || registered.has(instance.id)) return [];
 			const address = instance.ip_addresses.find(ip => ip.type === 'floating')?.addr
 				|| instance.ip_addresses.find(ip => ip.type === 'fixed' && externalNetworks.has(ip.network_name))?.addr;
-			return address ? [{ instance, address }] : [];
+			if (address) return [{ instance, address }];
+			const inside = vpnAvailable && instance.ip_addresses.find(ip => ip.type === 'fixed' && !ip.addr.includes(':'))?.addr;
+			return inside ? [{ instance, address: tv('create.privateAddress', { address: inside }) }] : [];
 		});
 	});
 	let composed = $state.raw<FlavorOption | null>(null);
@@ -67,6 +72,7 @@
 	let flavorId = $state<string | null>(null);
 	let imageId = $state<string | null>(null);
 	let networkId = $state('');
+	let vpnOnly = $state(false);
 	let disk = $state(20);
 	let error = $state('');
 	let pendingRequest: { fingerprint: string; id: string } | null = null;
@@ -219,6 +225,7 @@
 			availability_zone: null,
 			security_groups: [],
 			boot_volume_size_gb: disk,
+			...(vpnAvailable && vpnOnly ? { vpn_only: true } : {}),
 		};
 		const previousFlavorId = selected?.id;
 		let admitted: FlavorOption | null | undefined;
@@ -269,6 +276,7 @@
 				return;
 			}
 			name = '';
+			vpnOnly = false;
 			composer.setMode('compose');
 			composer.edit({ vcpus: 2, ram_mb: 1024, gpu_profile_id: null, gpu_count: 0 });
 			flavorId = null;
@@ -334,6 +342,14 @@
 					</SelectInput>
 				</Field>
 			</div>
+			{#if vpnAvailable}
+				<div>
+					<label class="inline-flex min-h-11 items-center gap-2 text-sm text-ink-0">
+						<input type="checkbox" name="vpn_only" class="accent-accent" bind:checked={vpnOnly} disabled={saving} aria-describedby={`${ownId}-vpn-only-help`} />{tv('create.vpnOnly')}
+					</label>
+					<p id={`${ownId}-vpn-only-help`} class="max-w-3xl text-sm text-ink-2">{tv('create.vpnOnlyHelp')}</p>
+				</div>
+			{/if}
 			<fieldset class="min-w-0 space-y-3" disabled={saving} inert={saving}>
 				<legend class="mb-2 font-medium text-ink-0">{t('column.spec')}</legend>
 				{#key composerReset}
