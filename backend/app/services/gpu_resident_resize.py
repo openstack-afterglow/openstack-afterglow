@@ -248,7 +248,12 @@ def _of_size(offered, old, vcpus, ram_mb):
     )
 
 
-async def _publish(conn, resident, principal, size: FlavorComposition, fits) -> bool:
+def _target(old) -> instance_resize.ResizeTarget:
+    # The boot volume stays, so the flavor's root disk does not matter.
+    return instance_resize.ResizeTarget(current=old, image_backed=False)
+
+
+async def _publish(conn, resident, principal, old, size: FlavorComposition, zone, fits) -> bool:
     """Create the flavor or make it usable by the project. False: not usable yet, to be tried again."""
     try:
         await flavor_composition.save(
@@ -257,13 +262,15 @@ async def _publish(conn, resident, principal, size: FlavorComposition, fits) -> 
             # The composition service proves the caller's own write role in this project with Keystone again.
             {**principal, "project_id": resident.project_id},
             size,
+            availability_zone=zone,
+            resize=_target(old),
             fits=fits,
         )
     except HTTPException as exc:
         if exc.detail in PUBLISH_AGAIN:
             return False
         LOG.warning("Resident size could not be provided (resident=%s, %s)", resident.resident_id, exc.detail)
-        if exc.status_code == 401:
+        if exc.status_code in (401, 403):
             raise
         if exc.status_code >= 500:
             raise error("capacity_unavailable", 503) from None
@@ -303,7 +310,7 @@ async def resolve_size(conn, resident, principal, facts, vcpus, ram_mb) -> str:
 
     deadline = time.monotonic() + PUBLISH_WAIT
     while True:
-        if await _publish(conn, resident, principal, size, fits):
+        if await _publish(conn, resident, principal, old, size, zone, fits):
             _, offered = await _candidates(conn, resident, server_id, boot_size)
             if any(flavor.id == target.id for flavor in offered):
                 return target.id
@@ -398,8 +405,7 @@ async def size_options(principal, resident_id) -> ResidentSizeOptions:
                 conn,
                 resident.project_id,
                 availability_zone=server.availability_zone,
-                # The boot volume stays, so the flavor's disk does not matter here.
-                resize=instance_resize.ResizeTarget(current=old, image_backed=False),
+                resize=_target(old),
                 fixed_gpu=flavor_composition.FixedGpu(
                     profile_id=resident.gpu_profile,
                     count=resident.gpu_count,
