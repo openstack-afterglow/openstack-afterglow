@@ -2579,9 +2579,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1ffdcfabbadd00a37d962964a65394903d1a41505734ba65e6a710259c0a5a44",
-  "reviewed_at": "2026-12-25T15:08:04Z",
-  "summary": "Management path of private-only GPU instances merged with borrowed-volume source access (SQL 132)"
+  "source_sha256": "13626b93a1c47be0f04d635d9702c45b13183e26947c5dbc0f711ae5b116eb11",
+  "reviewed_at": "2026-12-25T15:36:34Z",
+  "summary": "Release 1.58.9: management path of private-only GPU instances, borrowed-volume source access"
 }
 ```
 <!-- architecture-review:end -->
