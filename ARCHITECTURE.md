@@ -1448,6 +1448,8 @@ Afterglow 부분 통합의 cleanup 순서는 exact managed-rule GET → 부재�
 
 Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 caller-scoped Keystone SDK·native policy를 사용한다. 애플리케이션 자격은 현재 실제 인증 사용자·프로젝트와 token 역할의 부분집합으로만 발급하고 반환 scope/역할/expiry를 검증한다. 목록·상세 metadata에 secret을 저장하지 않으며 생성 secret은 한 번만, 사용자 credential blob은 명시적 sensitive 조회에서만 공개한다. 모든 credential 응답은 no-store이고 frontend는 사용자·프로젝트·인증 전환 시 이전 응답과 열린 비밀을 폐기한다.
 
+**관리자 자격 증명 전체 목록:** 두 화면은 `services/credential_inventory.py`와 `…/all` 경로로 모든 도메인을 한 표에 보여 준다. 애플리케이션 자격은 Keystone이 사용자별로만 나열하므로 사용자 200명 묶음을 최대 8개 동시 호출로 읽고, 브라우저가 `next`를 끝까지 따라간 뒤에만 완전한 목록으로 본다. 읽지 못한 도메인·사용자는 `failures`로 남고 완전한 결과만 짧게(이름 60초, 목록 30초) 캐시하며 모든 쓰기가 캐시를 비운다. 단건 읽기·수정·삭제는 행의 사용자·프로젝트와 각 도메인을 서버가 다시 증명한다. 내부 유형(TOTP·복구·패스키·API 키·Afterglow 기록)과 시스템 계정의 자격은 개수만 노출한다. 필터는 `TableColumnHeader`/`TableControls` 한 벌이고 예전 `domain_id`·`user_id` 링크는 필터가 된다.
+
 `host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
 `/admin/infrastructure-topology`는 per-host token을 가진 비특권 Linux `scripts/host_observer.py`의 NIC counter·route·neighbor·선택 LLDP 보고와 허용된 source→destination TCP probe를 받는다. 관측기는 verified HTTPS로 10초마다 보고하며 trace worker가 busy여도 peer probe를 계속한다. 별도 권한 경계의 BPF socket-filter collector는 등록 주소·검토된 physical NIC에서 헤더와 `skb->len`만 계수하고 bounded 파일로 observer에 전달한다. 서버는 uint64 문자열을 정수로 차감한 뒤 연속 표본만 rate로 투영한다. 공개 snapshot은 `hosts`, 방향별 `flows`, 독립된 `fabric`을 함께 반환하고 원본 flow counter·collector ID는 `host.observation`에서 제거한다. `linux_skb_header_counter`는 GRO/GSO·offload·관측 지점의 영향을 받는 Linux skb 관측이지 wire packet 수나 NIC 전체 traffic이 아니다. `snmp_if_mib`는 별도 lifecycle/Redis lease·설정 generation으로 수집하는 명시적 SNMPv3 authPriv 대상의 switch port RX/TX이며 host NIC 합계로 대체하지 않는다. Snapshot GET은 저장된 증거만 읽고 SNMP poll을 시작하지 않는다.
@@ -2573,9 +2575,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "48a6fd1fe9a9d3fa53ee9d5b90e59ed0a77ab5f18c50a110ecaa18ada58df8a3",
-  "reviewed_at": "2026-12-25T11:27:18Z",
-  "summary": "Register the resident resize model for bootstrap; no topology change"
+  "source_sha256": "3165cc59b8014047cbe77d969ba0cdc6683dd871e2c5d5a41198ca744bcf7055",
+  "reviewed_at": "2026-12-25T18:06:45Z",
+  "summary": "Administrator identity inventory lists every domain with explicit gaps, exact-owner writes and table filters; no schema change"
 }
 ```
 <!-- architecture-review:end -->

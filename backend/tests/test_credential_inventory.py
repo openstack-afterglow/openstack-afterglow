@@ -241,7 +241,11 @@ async def test_issue_for_a_project_of_another_domain_with_implied_roles(world):
         member = next(role for role in context["roles"] if role["name"] == "member")
         assert member["implies"] == ["reader-id"]
         assert (context["domain_id"], context["project_domain_id"]) == ("default", "tenant")
-        assert (context["user_name"], context["project_name"], context["project_domain_name"]) == ("root", "lab", "Tenant")
+        assert (context["user_name"], context["project_name"], context["project_domain_name"]) == (
+            "root",
+            "lab",
+            "Tenant",
+        )
         response = await client.post(APPS, json={"name": "robot", "role_ids": ["member-id"]})
     assert response.status_code == 201, response.text
     assert response.json()["secret"] == "ISSUED-APP-SECRET"

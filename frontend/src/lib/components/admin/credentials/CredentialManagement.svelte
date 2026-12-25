@@ -295,7 +295,7 @@
         <Field label={t('form.description')}><TextareaInput bind:value={ctrl.draft.description} ariaLabel={t('form.description')} disabled={ctrl.busy} /></Field>
         <Field label={t('credentials.expiry')} help={t('credentials.optionalExpiry')}><input type="datetime-local" bind:value={ctrl.draft.expires_at} aria-label={t('credentials.expiry')} disabled={ctrl.busy} class="w-full rounded-md border border-line-2 bg-surface-sunken px-3 py-2 text-sm text-ink-0" /></Field>
         <fieldset class="space-y-2" data-tour={ctrl.context ? 'admin-app-credentials-roles' : undefined}><legend class="text-sm text-ink-1 mb-2">{t('credentials.roles')}</legend>
-          {#each ctrl.context?.roles ?? [] as role (role.id)}<label class="flex items-center gap-2 text-sm min-h-11"><input type="checkbox" value={role.id} bind:group={ctrl.draft.role_ids} disabled={ctrl.busy} />{role.name || role.id}{#if role.implies?.length}<span class="text-ink-2">{t('credentials.implies', { roles: role.implies.join(', ') })}</span>{/if}</label>{/each}
+          {#each ctrl.context?.roles ?? [] as role (role.id)}<label class="flex items-center gap-2 text-sm min-h-11"><input type="checkbox" value={role.id} bind:group={ctrl.draft.role_ids} disabled={ctrl.busy} />{role.name || role.id}{#if role.implies?.length}<span class="text-ink-2">{t('credentials.implies', { roles: role.implies.map(id => ctrl.context?.roles.find(item => item.id === id)?.name || id).join(', ') })}</span>{/if}</label>{/each}
         </fieldset>
       {:else}
         <div data-tour="admin-user-credentials-fields" class="space-y-4">
