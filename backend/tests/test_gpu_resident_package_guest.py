@@ -15,6 +15,7 @@ import pytest
 from app.services import gpu_resident_package_guest as guest
 
 IMAGES = os.environ.get("AFTERGLOW_TEST_PACKAGE_IMAGES", "").split()
+LABEL = ("--label", "description=AgentOS test of Afterglow resident packages")
 
 
 @pytest.mark.parametrize(
@@ -244,15 +245,15 @@ CLEAN = (
 
 class Guest:
     def __init__(self, image):
-        self.name = f"ag-packages-{uuid4().hex[:12]}"
-        base = f"ag-packages-base:{image.replace(':', '-').replace('/', '-')}"
+        self.name = f"tarsus-packages-{uuid4().hex[:12]}"
+        base = f"tarsus-packages-base:{image.replace(':', '-').replace('/', '-')}"
         if subprocess.run(["docker", "image", "inspect", base], capture_output=True).returncode:
             build = f"{self.name}-build"
-            subprocess.run(["docker", "run", "--name", build, image, "bash", "-c", SETUP], check=True)
+            subprocess.run(["docker", "run", "--name", build, *LABEL, image, "bash", "-c", SETUP], check=True)
             subprocess.run(["docker", "commit", build, base], check=True, capture_output=True)
             subprocess.run(["docker", "rm", build], check=True, capture_output=True)
         subprocess.run(
-            ["docker", "run", "-d", "--name", self.name, "--privileged", "--cgroupns=private"]
+            ["docker", "run", "-d", "--name", self.name, *LABEL, "--privileged", "--cgroupns=private"]
             + ["--tmpfs", "/run", "--tmpfs", "/run/lock", "-e", "container=docker", base, "/sbin/init"],
             check=True,
             capture_output=True,

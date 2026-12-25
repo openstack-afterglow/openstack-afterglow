@@ -439,7 +439,7 @@ async def view(principal) -> dict:
                 .order_by(GpuResidentInstance.name)
             )
         ).all()
-        # The two newest operations per instance: the running one, and the last one that reported the guest's state.
+        # The newest operation, and the last one that reported the guest's state; the ones between ended in the queue.
         rank = (
             func.row_number()
             .over(partition_by=Operation.resident_id, order_by=(Operation.created_at.desc(), Operation.id.desc()))

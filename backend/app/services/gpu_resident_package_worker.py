@@ -75,7 +75,7 @@ async def _finish(row, now, outcome, *, code=None, report=None, log=None) -> Non
         if current is None or resident is None:
             return
         current.outcome, current.active_resident_id = outcome, None
-        current.error_code = packages.PREFIX + code if code and not code.startswith("gpu_") else code
+        current.error_code = packages.PREFIX + code if code else None
         current.report, current.log = report, log
         current.phase = None
         current.finished_at = current.due_at = at
