@@ -177,5 +177,6 @@
 	"search.noServices": "Hakuna huduma zinazolingana.",
 	"search.resultCount": "Matokeo {count}",
 	"items.userStats": "Takwimu za watumiaji",
-	"items.domainStats": "Takwimu za vikoa"
+	"items.domainStats": "Takwimu za vikoa",
+	"items.accountApiAccess": "Vitambulisho vya API"
 }

@@ -925,6 +925,8 @@ def ensure_ec2_credentials(token: str, user_id: str, project_id: str) -> dict:
     """
     import httpx
 
+    from app.models.self_credentials import WEB_ACCESS_KEY_PREFIX
+
     settings = get_settings()
     base = settings.os_auth_url.rstrip("/")
     # /v3/... 형태이면 그대로, 없으면 /v3 붙이기
@@ -942,7 +944,15 @@ def ensure_ec2_credentials(token: str, user_id: str, project_id: str) -> dict:
         _logger.warning("EC2 credentials 조회 실패, 신규 발급 시도", exc_info=True)
         existing = []
 
-    cred = next((c for c in existing if c.get("tenant_id") == project_id), None)
+    # A key that a person issued on the web is theirs to delete at any time; never depend on it.
+    cred = next(
+        (
+            c
+            for c in existing
+            if c.get("tenant_id") == project_id and not str(c.get("access", "")).startswith(WEB_ACCESS_KEY_PREFIX)
+        ),
+        None,
+    )
 
     if not cred:
         try:

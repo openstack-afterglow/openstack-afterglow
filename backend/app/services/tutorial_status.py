@@ -64,6 +64,7 @@ TOUR_IDS: tuple[str, ...] = (
     "admin-application-credentials",
     "admin-object-storage",
     "account-mcp",
+    "account-api-access",
 )
 STATUSES: tuple[str, ...] = ("completed", "dismissed")
 

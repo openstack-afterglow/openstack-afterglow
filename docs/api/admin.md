@@ -209,6 +209,28 @@ UI: [애플리케이션 자격 증명](/admin/application-credentials), [사용�
 **아래 모든 credential route는 non-empty query `domain_id`가 필수**입니다(context·list·get·create·patch·delete 모두). 생략/빈 값은 `422 credential_invalid_input`이며 no-store입니다. 이름이 아니라 정확한 Keystone domain ID를 확인합니다. 본문으로 domain을 바꾸지 않으며 user/project를 native directory에서 검증해 같은 도메인에만 접근합니다. 다른 도메인이나 소유권 metadata 불일치는 `403 credential_scope_denied`; native operation 오류는 아래 매핑을 유지합니다.
 
 Explicit owner/project native lookup는404를 반환할 수 있고 목록의 소유권을 입증하지 못한 credential row는 제외합니다. PATCH 반환 owner/project 불일치는 `credential_scope_denied`로 결과 공개를 거부하지만 기존 credential을 파괴할 수 있는 보상 삭제/되돌리기는 하지 않습니다. 보상 삭제는 새로 생성한 credential에만 적용됩니다.
+### 모든 도메인 목록 (`…/all`)
+
+두 관리자 화면은 도메인이나 사용자를 먼저 고르지 않고 모든 도메인의 자격 증명을 보여 줍니다. 이 경로는 시스템 관리자만 쓸 수 있고 모든 응답은 `no-store`입니다.
+
+| Method | Path | 계약 |
+|---|---|---|
+| `GET` | `/api/v1/admin/application-credentials/all` | 사용자 200명 단위 묶음. 선택 query `after`(앞 응답의 `next`), `refresh=true`. `{items,managed,failures,scanned,total,next}` |
+| `GET` | `/api/v1/admin/application-credentials/all/context` | 본인 발급 화면용 사용자·프로젝트·역할(`implies` 포함) |
+| `POST` | `/api/v1/admin/application-credentials/all` | 로그인한 본인의 현재 프로젝트용 발급. 아래 단일 도메인 발급과 같은 규칙 |
+| `GET` · `DELETE` | `/api/v1/admin/application-credentials/all/{id}` | 행의 정확한 소유자 query 필요 |
+| `GET` · `POST` | `/api/v1/admin/user-credentials/all` | 전체 목록 `{items,managed,failures,next:null}` · 등록 |
+| `GET` | `/api/v1/admin/user-credentials/all/owners` | 등록 화면의 사용자·프로젝트 이름과 도메인 |
+| `GET` · `PATCH` · `DELETE` | `/api/v1/admin/user-credentials/all/{id}` | 행의 정확한 소유자 query 필요. `GET`은 `sensitive=true`일 때만 `blob` 포함 |
+
+- **소유자 query**: `user_id`, `user_domain_id`, `project_id`, `project_domain_id`. 서버가 Keystone에서 다시 읽어 행과 비교하고, 하나라도 다르면 `403 credential_scope_denied`이며 아무것도 바꾸지 않습니다. 도메인을 생략하면 "소유자가 삭제됐다"는 주장이 되며, 소유자가 실제로 있으면 거부합니다.
+- **읽는 방식**: Keystone 2025.2는 애플리케이션 자격 증명을 사용자별로만 나열합니다. 서버는 한 묶음을 최대 8개 동시 호출로 읽고, 화면은 `scanned/total`로 진행 상황을 보여 줍니다. 사용자 자격 증명은 한 번에 읽습니다.
+- **빠진 부분**: 읽지 못했거나 Keystone이 일부만 준 부분은 `failures[{kind,id,name,reason}]`에 들어갑니다. `reason`은 `unavailable`, `truncated`, `inconsistent`입니다. 하나라도 있으면 화면은 목록이 완전하지 않다고 알리고 "없음"으로 표시하지 않습니다.
+- **소유자 상태**: `user_state`와 `project_state`는 `ok`, `deleted`(Keystone이 없다고 확인), `unknown`(확인하지 못함)입니다. `unknown` 행은 삭제할 수 없습니다.
+- **시스템 관리 기록**: TOTP·MFA·복구·패스키·API 키·Afterglow 내부 기록과 시스템 계정의 자격 증명은 `managed`에 유형별 개수만 나옵니다. 열기·등록·수정·삭제는 `403 credential_managed`로 거부합니다.
+- **캐시**: 이름 목록 60초, 자격 증명 30초이며 완전한 결과만 저장합니다. Afterglow에서 만들거나 바꾸거나 지우면 즉시 비웁니다. 다른 도구로 바꾼 내용은 최대 30초 뒤 또는 새로고침에서 보입니다. 비밀값과 `blob`은 저장하지 않습니다.
+- **화면 주소**: `domain_id`(사용자의 도메인), `user_id`, `project_id`가 있는 예전 링크는 표 필터로 바뀝니다.
+
 ### 애플리케이션 자격 증명 (`application-credentials`)
 
 | 메서드 | 경로 | 입력·응답 |

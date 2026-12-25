@@ -92,6 +92,7 @@ export const accountNavSection: NavSection = withLabel('sections.account', {
   items: [
     withLabel('items.accountProfile', { href: '/dashboard/account', icon: navIcons.user, service: null }),
     withLabel('items.accountSshKeys', { href: '/dashboard/account/keypairs', icon: navIcons.key, service: null }),
+    withLabel('items.accountApiAccess', { href: '/dashboard/account/api-access', icon: navIcons.proxy, service: null }),
     withLabel('items.accountBeta', { href: '/dashboard/account/beta', icon: navIcons.sliders, service: null }),
     withLabel('items.accountSessions', { href: '/dashboard/account/sessions', icon: navIcons.monitor, service: null }),
     { label: 'MCP', href: '/dashboard/account/mcp', icon: navIcons.tools, service: null },

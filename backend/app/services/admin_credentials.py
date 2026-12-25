@@ -208,23 +208,67 @@ def delete_user_credential(conn, domain_id, credential_id):
     conn.identity.delete_credential(credential_id, ignore_missing=False)
 
 
-def creation_context(conn, token_info, domain_id):
+def implied_roles(directory, role_ids) -> dict:
+    """What each role brings along, by ID, as Keystone expands it; empty when unreadable.
+
+    Only administrators may read this, so callers pass an administrator directory. It
+    decides nothing by itself: an extra role that is not proven here is refused.
+    """
+    try:
+        response = directory.identity.get("/role_inferences")
+        sdk_exc.raise_from_response(response)
+        rules = {
+            rule["prior_role"]["id"]: [role["id"] for role in rule["implies"]]
+            for rule in response.json()["role_inferences"]
+        }
+    except Exception:
+        return {}
+    expanded = {}
+    for role_id in role_ids:
+        pending, seen = list(rules.get(role_id, [])), set()
+        while pending:
+            implied = pending.pop()
+            if implied != role_id and implied not in seen:
+                seen.add(implied)
+                pending.extend(rules.get(implied, []))
+        if seen:
+            expanded[role_id] = sorted(seen)
+    return expanded
+
+
+def describe_implied(context, directory):
+    """Tell the person which roles come with a choice before they choose it."""
+    implied = implied_roles(directory, [role["id"] for role in context["roles"]])
+    for role in context["roles"]:
+        role["implies"] = implied.get(role["id"], [])
+    return context
+
+
+def creation_context(conn, token_info, domain_id=None):
+    """The user, project and roles that this session's own token can delegate.
+
+    ``domain_id`` keeps the older one-domain contract. Without it the token alone
+    decides, so a member of a project in another domain can issue as Keystone allows.
+    """
     # The logical X-Project-Id may differ from a system administrator's home
     # token. Never grant foreign-project roles using that home connection.
     authenticated = token_info.get("connection_project_id") or token_info.get("project_id")
     if not authenticated or authenticated != token_info.get("project_id"):
+        if domain_id is None:
+            raise HTTPException(409, "credential_project_required")
         raise ScopeDenied
     access = conn.session.auth.get_access(conn.session)
     if access.project_id != authenticated or access.user_id != token_info.get("user_id"):
         raise ScopeDenied
-    require_domain(conn, domain_id)
-    require_owner(conn, domain_id, access.user_id, authenticated, project_required=True)
+    if domain_id is not None:
+        require_domain(conn, domain_id)
+        require_owner(conn, domain_id, access.user_id, authenticated, project_required=True)
     role_ids = access.role_ids or []
     role_names = access.role_names or []
     if not role_ids:
         raise ScopeDenied
-    return {
-        "domain_id": domain_id,
+    context = {
+        "domain_id": domain_id if domain_id is not None else access.user_domain_id,
         "user_id": access.user_id,
         "project_id": authenticated,
         "roles": [
@@ -233,9 +277,18 @@ def creation_context(conn, token_info, domain_id):
             if index >= len(role_names) or role_names[index].casefold() not in RETIRED_SERVICE_ROLE_NAMES
         ],
     }
+    if domain_id is None:
+        context.update(
+            user_name=access.username,
+            domain_name=access.user_domain_name,
+            project_name=access.project_name,
+            project_domain_id=access.project_domain_id,
+            project_domain_name=access.project_domain_name,
+        )
+    return context
 
 
-def create_application(conn, token_info, body: ApplicationCredentialCreate, domain_id):
+def create_application(conn, token_info, body: ApplicationCredentialCreate, domain_id=None, *, directory=None):
     context = creation_context(conn, token_info, domain_id)
     if not set(body.role_ids) <= {role["id"] for role in context["roles"]}:
         raise ScopeDenied
@@ -248,8 +301,14 @@ def create_application(conn, token_info, body: ApplicationCredentialCreate, doma
         attrs["expires_at"] = body.expires_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
     # Do not send project_id: Keystone derives it from this authenticated token.
     resource = conn.identity.create_application_credential(context["user_id"], body.name, **attrs)
-    result = application_metadata(resource, context["user_id"], domain_id)
+    result = application_metadata(resource, context["user_id"], context["domain_id"])
     returned_roles = {role["id"] for role in result["roles"]}
+    # Keystone adds the roles that a chosen role implies (member adds reader). Only such
+    # proven roles, and only ones this token holds, may come on top of the choice.
+    extra = returned_roles - set(body.role_ids)
+    if extra and extra <= {role["id"] for role in context["roles"]}:
+        for implied in implied_roles(directory or conn, body.role_ids).values():
+            extra -= set(implied)
     expiry_within_scope = True
     if body.expires_at is not None:
         try:
@@ -264,7 +323,8 @@ def create_application(conn, token_info, body: ApplicationCredentialCreate, doma
     if (
         result["project_id"] != context["project_id"]
         or value(resource, "user_id", context["user_id"]) != context["user_id"]
-        or returned_roles != set(body.role_ids)
+        or not set(body.role_ids) <= returned_roles
+        or extra
         or not expiry_within_scope
         or value(resource, "unrestricted") is not False
         or not result["id"]

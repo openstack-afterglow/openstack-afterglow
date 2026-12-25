@@ -177,5 +177,6 @@
 	"search.noServices": "Không có dịch vụ phù hợp.",
 	"search.resultCount": "{count} kết quả",
 	"items.userStats": "Thống kê người dùng",
-	"items.domainStats": "Thống kê miền"
+	"items.domainStats": "Thống kê miền",
+	"items.accountApiAccess": "Thông tin xác thực API"
 }
