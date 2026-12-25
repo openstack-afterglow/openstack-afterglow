@@ -230,6 +230,8 @@ GPU shape의 모델 allocation이 허용하는 enabled domain의 **모든 enable
 
 Aggregate metadata의 쉼표 구분 값은 공백을 제거한 후보 값으로 나눠 Nova와 같은 방식으로 비교합니다. PCI 장치 수의 합계는 numbered-group 한도 16을 list 할당 전에 확인하며 초과하면 `unavailable`로 반환합니다.
 
+한 카드의 GPU와 오디오 기능은 IOMMU 그룹을 공유합니다. Placement가 GPU를 비어 있다고 보고해도 다른 서버가 같은 슬롯의 오디오 기능을 쓰고 있으면(또는 그 반대이면) 그 후보를 제외합니다. 판단 근거는 Nova가 만든 provider 이름(`<host>_<PCI 주소>`)과 같은 응답의 `provider_summaries` 사용량입니다. 카탈로그에 있는 GPU와 오디오에만 적용하고 네트워크 카드에는 적용하지 않습니다. 슬롯이 다른 장치가 같은 IOMMU 그룹에 있는 경우와 Nova가 추적하지 않는 호스트 드라이버의 점유는 알 수 없습니다. 또한 한 호스트에 쓸 수 있는 카드와 막힌 카드가 함께 있으면 `available`이지만, 어느 카드를 고를지는 Nova와 Placement가 정하므로 시작에 실패할 수 있습니다.
+
 Placement capacity는 `(total − reserved) × allocation_ratio`입니다. VM 하나는 `max_unit`(Nova가 보고하는 물리 thread/메모리 총량)을 넘을 수 없습니다. 예를 들어 VCPU total 24, ratio 2.0인 호스트는 VM들에 48까지 할당할 수 있지만 VM 하나는 24를 넘지 못합니다. dedicated CPU 및 emulator isolate 추가 PCPU를 구분합니다. 부트 볼륨을 사용하는 생성에서는 flavor disk를 임의의 `DISK_GB` 수요로 더하지 않으며 명시적인 `resources:DISK_GB`는 반영합니다.
 
 **NUMA 경계**: Placement는 호스트 합계만 제공하고 NUMA 셀별 여유를 노출하지 않습니다. 모든 생성은 NUMA 정책과 무관하게 Placement 호스트 할당을 먼저 통과해야 하므로, 호스트 합계 부족이면 어떤 셀에도 배치할 수 없습니다. 따라서 단일 셀 요청은 일반 flavor와 같은 Placement query로 평가하고 `numa_unverified=true`를 붙입니다. 합계 부족은 `insufficient`로 막고, 합계가 충분하면 선택·생성을 허용하되 Nova `NUMATopologyFilter`가 최종 거부할 수 있습니다. 호스트 셀 구조가 필요한 `hw:numa_nodes>1`, hugepage pool이 필요한 `large`/명시 page size, mixed CPU, `hw:numa_cpus.*`/`hw:numa_mem.*`은 경계를 정할 수 없으므로 `unavailable`입니다. 매핑할 수 없는 PCI alias, granular request group, operator가 있는 aggregate/capability 조건도 마찬가지입니다. 이미지 정책·PCI NUMA affinity·scheduler weight·server group을 포함한 Nova 전체 scheduler를 복제하지 않습니다.

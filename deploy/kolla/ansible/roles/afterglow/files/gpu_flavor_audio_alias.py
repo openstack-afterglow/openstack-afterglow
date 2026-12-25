@@ -7,8 +7,8 @@ requires a fresh preflight report for EVERY expected compute host and plans per 
 
 * manual GPU flavors of ready models can be edited in place (``apply``), with a backup file that
   ``restore`` replays;
-* Afterglow-managed flavors are never edited in Nova. They are listed so an administrator saves the
-  profile without audio; reconciliation then publishes GPU-only flavors and retires the old ones.
+* Afterglow-managed flavors are never edited by this tool. They are listed so an administrator removes
+  the audio function of that GPU model in Afterglow, which edits them in place and can undo it.
 """
 
 from __future__ import annotations

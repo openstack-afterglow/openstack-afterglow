@@ -1338,3 +1338,22 @@ async def test_http_contract(env):
         assert (view["operation"]["step"], view["can_start"]) == ("preflight", False)
     for route in routes.router.routes:
         assert any(item.call is routes.require_domain_manager for item in route.dependant.dependencies)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_a_resident_with_audio_moves_to_flavors_that_lost_it_and_back(env, fails):
+    """The server keeps the request it was created with; the flavors were edited since."""
+    gpu_only = {"pci_passthrough:alias": "h100:1"}
+    env.cloud.catalog = [
+        item.model_copy(update={"extra_specs": gpu_only}) if item.id in (CURRENT.id, BIGGER.id) else item
+        for item in env.cloud.catalog
+    ]
+    if fails:
+        env.cloud.outcomes[BIGGER.id] = "reject"
+    offered = await resize.options(MANAGER, RID)
+    assert offered["current"]["id"] == CURRENT.id and BIGGER.id in {item["id"] for item in offered["flavors"]}
+    await request()
+    row = await drive(env)
+    assert row.result == ("restored" if fails else "succeeded")
+    assert next(iter(env.cloud.live.values())).flavor_id == (CURRENT.id if fails else BIGGER.id)
+    env.cloud.assert_kept()

@@ -416,6 +416,7 @@ const targets = {
 				"tests/test_compute_pool_consumers.py",
 				"tests/test_domain_pool_flavor_eligibility.py",
 				"tests/test_managed_flavors.py",
+				"tests/test_gpu_audio_migration.py",
 				"tests/test_manual_cpu_executor.py",
 				"tests/test_managed_flavor_inventory.py",
 				"tests/test_managed_flavor_ownership.py",

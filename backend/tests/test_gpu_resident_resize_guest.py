@@ -151,3 +151,48 @@ async def test_guest_commands_use_the_pinned_management_connection(monkeypatch):
     assert await guest.prepare(resident) == await guest.verify(resident, ["/mnt/a b"]) == 0
     assert all(address == "203.0.113.7" and command.startswith("sudo -n /bin/bash -c") for address, command in calls)
     assert calls[1][1].endswith("bash '/mnt/a b'")
+
+
+def _gpu(alias, **specs):
+    return CURRENT.model_copy(update={"extra_specs": {"pci_passthrough:alias": alias, **specs}})
+
+
+@pytest.mark.parametrize(
+    "left,right,same",
+    [
+        ("h100:1,h100-audio:1", "h100:1", True),
+        ("h100:1,h100-audio:1", "h100-audio:1,h100:1", True),
+        ("h100:1", "h100:1,h100-audio:1", False),  # The change never adds an audio function.
+        ("h100:2,h100-audio:2", "h100:2,h100-audio:1", False),
+        ("h100:1,h100-audio:1", "h100:2", False),
+        ("h100:1,h100-audio:1", "a100:1", False),
+        ("h100:1,h100-audio:1,nic:1", "h100:1", False),
+        ("h100:1,h100-audio:1", "h100:1,nic:1", False),
+    ],
+)
+def test_only_the_audio_function_may_be_missing_in_the_new_size(left, right, same):
+    assert native.same_gpu(_gpu(left), _gpu(right)) is same
+    assert not native.same_gpu(_gpu(left), _gpu(right, **{"trait:CUSTOM_X": "required"}))
+
+
+@pytest.mark.parametrize("target,same", [("RTX-3090ti:1", True), ("RTX-3090ti:2", False), ("RTX-4090:1", False)])
+def test_own_host_capacity_accepts_a_target_without_audio(target, same):
+    old = _gpu("RTX-3090ti:1,GA102-audio:1")
+    new = _gpu(target).model_copy(update={"id": "new"})
+    demands, _ = native.capacity._parse_all([old, new])
+    assert native._same_devices(old, new, demands[old.id].shape, demands["new"].shape) is same
+
+
+def test_the_current_flavor_may_have_lost_only_its_audio_function():
+    def current(embedded, catalog):
+        snapshot = {"vcpus": 8, "ram": 65536, "disk": 40, "extra_specs": embedded.extra_specs}
+        info = SimpleNamespace(flavor_id="", flavor_name=CURRENT.name, _flavor_snapshot=snapshot)
+        return native.current_flavor(info, [catalog])
+
+    held = _gpu("h100:1,h100-audio:1")
+    found = current(held, _gpu("h100:1"))
+    # The ID leads back to the edited flavor; the request is what the server holds in Placement.
+    assert (found.id, found.extra_specs) == (CURRENT.id, held.extra_specs)
+    for changed in (_gpu("h100:2"), _gpu("a100:1"), _gpu("h100:1", **{"hw:cpu_policy": "dedicated"})):
+        with pytest.raises(native.Unsafe, match="old_flavor_changed"):
+            current(held, changed)
