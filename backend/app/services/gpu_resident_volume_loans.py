@@ -126,9 +126,8 @@ async def list_loans(principal, resident_id):
         # Never hide an unresolved return, even if there are many historical rows.
         active_query = query.where(Loan.active_volume_id.is_not(None)).order_by(Loan.created_at.desc())
         active = list(await session.scalars(active_query))
-        can_borrow = (
-            resident.status == "ready"
-            and bool(await owned._booking(session, resident, user, base._db_time(base._clock())))
+        can_borrow = resident.status == "ready" and bool(
+            await owned._booking(session, resident, user, base._db_time(base._clock()))
         )
         return {
             "loans": [

@@ -678,6 +678,7 @@ async def test_refusals_happen_before_any_change(env, change, code):
 async def test_volume_of_the_instances_own_project_is_attached_without_a_transfer(env):
     live, principal = env.cloud.live, dict(OWNER, project_id=VM)
     live.project_id = VM
+    env.cloud.identity.direct[BORROWER, VM] = {"member-id"}
     # Neither matters when the volume does not change hands.
     env.cloud.snapshots = [object()]
     setattr(live, "is_" + CIPHERED, True)
@@ -699,6 +700,7 @@ async def test_volume_of_the_instances_own_project_is_attached_without_a_transfe
 @pytest.mark.parametrize("before", [True, False])
 async def test_direct_attachment_resumes_after_a_crash(env, call, before):
     env.cloud.live.project_id = VM
+    env.cloud.identity.direct[BORROWER, VM] = {"member-id"}
     ident = (await loans.borrow(dict(OWNER, project_id=VM), RID, env.cloud.live.id))["id"]
     returning = call in ("borrow_unmount", "detach")
     if returning:
@@ -726,6 +728,7 @@ async def test_direct_attachment_resumes_after_a_crash(env, call, before):
 )
 async def test_direct_attachment_refuses_unsuitable_volumes(env, change, code):
     env.cloud.live.project_id = VM
+    env.cloud.identity.direct[BORROWER, VM] = {"member-id"}
     for name, value in change.items():
         setattr(env.cloud.live, name, value)
     with pytest.raises(HTTPException) as caught:
