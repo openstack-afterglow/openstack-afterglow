@@ -982,6 +982,6 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 삭제 전 단계에서 실패하면 `resume`이 포트를 되돌리고 기존 서버를 시작합니다. 새 서버가 실패하면 `discard`로 그 서버만 지우고 기존 사양으로 다시 만듭니다. 기존 사양도 실패하면 더 지우지 않고 `attention`으로 멈춥니다. 응답이 유실되면 요청마다 저장한 표식으로 서버를 찾으며, 디스크와 포트가 비어 있을 때만 다시 요청합니다.
 
-변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 들어간 인스턴스·볼륨·네트워크·관리자·MCP 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
+변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
 
 `gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
