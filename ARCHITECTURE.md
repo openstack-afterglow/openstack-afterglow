@@ -2575,9 +2575,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "48a6fd1fe9a9d3fa53ee9d5b90e59ed0a77ab5f18c50a110ecaa18ada58df8a3",
-  "reviewed_at": "2026-12-25T11:27:18Z",
-  "summary": "Register the resident resize model for bootstrap; no topology change"
+  "source_sha256": "cd806f1114a2a8ccf04e87349becd8800cd84d1ee7d61a529298f2bfce62ebdd",
+  "reviewed_at": "2026-12-25T13:46:31Z",
+  "summary": "SQL132: borrowed volumes reach their source project through the borrower's Keystone trust, with a one-step role fallback for the return."
 }
 ```
 <!-- architecture-review:end -->
