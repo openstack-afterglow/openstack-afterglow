@@ -4,23 +4,28 @@ The change deletes the server and creates it again from the same volumes and por
 Nova, Cinder or Neutron; ``gpu_resident_resize_worker`` does, from the journal row committed here.
 """
 
+import asyncio
 import logging
+import time
 from datetime import timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import and_, or_, select, update
 
 from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.flavor_composition import FlavorComposition, ResidentSizeOptions
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.services import (
     flavor_automation_policy,
     flavor_capacity,
+    flavor_composition,
     flavor_eligibility,
     gpu_resident,
     identity_roles,
+    instance_resize,
     nova,
 )
 from app.services import gpu_reservations as base
@@ -35,14 +40,43 @@ BOOKING_NOTICE = "gpu_resident_resizing"
 ATTENTION = PREFIX + "attention"
 # A booking that starts while the server may still be down is shown and confirmed like a running one.
 IMMINENT = timedelta(hours=2)
+# How long one request waits for a new size to become usable; the caller repeats it after ``preparing``.
+PUBLISH_WAIT = 30
+PUBLISH_POLL = 3
+# Publication outcomes that another attempt settles. Nothing has happened to the instance yet.
+PUBLISH_AGAIN = {
+    "flavor_composition_readback_unavailable",
+    "flavor_composition_native_outcome_unknown",
+    "flavor_composition_publication_changed",
+    "flavor_composition_policy_changed",
+    "flavor_automation_policy_changed",
+    "flavor_automation_revision_conflict",
+    "Another role change is in progress",
+}
+PUBLISH_REFUSED = {
+    "flavor_composition_not_selectable": "capacity",
+    "flavor_composition_unsupported": "size_unsupported",
+    "flavor_composition_profile_unavailable": "profile_changed",
+}
 
 
 class ResizeRequest(BaseModel):
+    """Either ``vcpus`` and ``ram_mb``, or the ``flavor_id`` that earlier clients send."""
+
     model_config = ConfigDict(extra="forbid")
 
-    flavor_id: str = Field(min_length=1, max_length=255)
+    flavor_id: str | None = Field(default=None, min_length=1, max_length=255)
+    vcpus: int | None = Field(default=None, ge=1, le=1024, strict=True)
+    ram_mb: int | None = Field(default=None, ge=1, le=2**31 - 1, strict=True)
     confirmation: str = Field(max_length=255)
     affected_ids: set[UUID] = Field(default_factory=set, max_length=64)
+
+    @model_validator(mode="after")
+    def one_target(self):
+        given = [value is not None for value in (self.flavor_id, self.vcpus, self.ram_mb)]
+        if given not in ([True, False, False], [False, True, True]):
+            raise ValueError("Give vcpus and ram_mb, or flavor_id")
+        return self
 
 
 def error(code: str, status: int = 409) -> HTTPException:
@@ -169,13 +203,8 @@ async def host_fits(resident, server_id, old, target, zone) -> bool:
     return False
 
 
-async def inspect(conn, resident, facts, flavor_id) -> dict:
-    """Every check that must pass while the existing server still runs. Reads only."""
-    observed = await run_native(native.snapshot, conn, resident, facts)
-    old, offered = await _candidates(conn, resident, facts["old_server"], observed["boot_size"])
-    target = next((flavor for flavor in offered if flavor.id == flavor_id), None)
-    if target is None:
-        raise error("flavor_unavailable")
+async def _check_target(conn, resident, server_id, old, target, zone) -> None:
+    """The same approved GPUs, quota for the increase, and a host with room."""
     for flavor in (old, target):
         _, _, profile, resource_class, count, fingerprint, _, _ = await base._profile_for_flavor(
             conn, resident.project_id, flavor.id, resident.domain_id, native_flavor=flavor
@@ -194,10 +223,93 @@ async def inspect(conn, resident, facts, flavor_id) -> dict:
         raise error("quota") from None
     except flavor_eligibility.FlavorEligibilityUnavailable:
         raise error("quota_unavailable", 503) from None
-    if not await host_fits(resident, facts["old_server"], old, target, observed["zone"]):
+    if not await host_fits(resident, server_id, old, target, zone):
         raise error("capacity")
+
+
+async def inspect(conn, resident, facts, flavor_id) -> dict:
+    """Every check that must pass while the existing server still runs. Reads only."""
+    observed = await run_native(native.snapshot, conn, resident, facts)
+    old, offered = await _candidates(conn, resident, facts["old_server"], observed["boot_size"])
+    target = next((flavor for flavor in offered if flavor.id == flavor_id), None)
+    if target is None:
+        raise error("flavor_unavailable")
+    await _check_target(conn, resident, facts["old_server"], old, target, observed["zone"])
     observed.update(old_flavor=old.id, target_flavor=target.id, previous=_size(old), target=_size(target))
     return observed
+
+
+def _of_size(offered, old, vcpus, ram_mb):
+    """The offered flavor of this size that is most like the current one; they all have the same GPUs."""
+    return min(
+        (flavor for flavor in offered if (flavor.vcpus, flavor.ram) == (vcpus, ram_mb)),
+        key=lambda flavor: (flavor.extra_specs != old.extra_specs, flavor.name, flavor.id),
+        default=None,
+    )
+
+
+async def _publish(conn, resident, principal, size: FlavorComposition, fits) -> bool:
+    """Create the flavor or make it usable by the project. False: not usable yet, to be tried again."""
+    try:
+        await flavor_composition.save(
+            conn,
+            resident.project_id,
+            # The composition service proves the caller's own write role in this project with Keystone again.
+            {**principal, "project_id": resident.project_id},
+            size,
+            fits=fits,
+        )
+    except HTTPException as exc:
+        if exc.detail in PUBLISH_AGAIN:
+            return False
+        LOG.warning("Resident size could not be provided (resident=%s, %s)", resident.resident_id, exc.detail)
+        if exc.status_code == 401:
+            raise
+        if exc.status_code >= 500:
+            raise error("capacity_unavailable", 503) from None
+        raise error(PUBLISH_REFUSED.get(exc.detail, "flavor_unavailable")) from None
+    return True
+
+
+async def resolve_size(conn, resident, principal, facts, vcpus, ram_mb) -> str:
+    """The flavor for a size, created when it does not exist yet. Nothing happens to the instance meanwhile."""
+    observed = await run_native(native.snapshot, conn, resident, facts)
+    server_id, boot_size, zone = facts["old_server"], observed["boot_size"], observed["zone"]
+    old, offered = await _candidates(conn, resident, server_id, boot_size)
+    if (vcpus, ram_mb) == (old.vcpus, old.ram):
+        raise error("unchanged")
+    found = _of_size(offered, old, vcpus, ram_mb)
+    if found is not None and await flavor_composition.retained(found):
+        return found.id
+    try:
+        size = FlavorComposition(
+            vcpus=vcpus, ram_mb=ram_mb, gpu_profile_id=resident.gpu_profile, gpu_count=resident.gpu_count
+        )
+        target = await flavor_composition.compose(size)
+    except ValidationError:
+        target = None
+    if target is None or not native.same_gpu(old, target):
+        if found is not None:
+            return found.id
+        raise error("size_unsupported")
+    # Never publish a size that the change would refuse afterwards.
+    await _check_target(conn, resident, server_id, old, target, zone)
+
+    async def fits(flavor) -> bool:
+        try:
+            return await host_fits(resident, server_id, old, flavor, zone)
+        except HTTPException:
+            return False
+
+    deadline = time.monotonic() + PUBLISH_WAIT
+    while True:
+        if await _publish(conn, resident, principal, size, fits):
+            _, offered = await _candidates(conn, resident, server_id, boot_size)
+            if any(flavor.id == target.id for flavor in offered):
+                return target.id
+        if time.monotonic() >= deadline:
+            raise error("preparing")
+        await asyncio.sleep(PUBLISH_POLL)
 
 
 def _size(flavor) -> dict:
@@ -257,6 +369,72 @@ async def options(principal, resident_id) -> dict:
     }
 
 
+async def size_options(principal, resident_id) -> ResidentSizeOptions:
+    """The vCPU and memory ranges for the instance's own GPUs, evaluated by the flavor composer."""
+    _, domain, _ = gpu_resident._scope(principal)
+    async with base._storage() as session:
+        resident = await _resident(session, domain, resident_id)
+    _check_ready(resident)
+    server_id = resident.instance_id
+    try:
+        async with gpu_resident._resident_connection(resident) as conn:
+            server = await run_native(conn.compute.get_server, server_id)
+            native.owned_server(server, resident, server_id)
+            old, offered = await _candidates(conn, resident, server_id)
+
+            async def own_host(probe):
+                try:
+                    policy = await flavor_automation_policy.load_policy()
+                    return await run_native(
+                        native.own_host_region, resident, server_id, old, probe, policy, server.availability_zone
+                    )
+                except DispatcherUnavailable:
+                    raise
+                except Exception:
+                    LOG.warning("Resident host range is unavailable (resident=%s)", resident_id, exc_info=True)
+                    return None
+
+            result = await flavor_composition.options(
+                conn,
+                resident.project_id,
+                availability_zone=server.availability_zone,
+                # The boot volume stays, so the flavor's disk does not matter here.
+                resize=instance_resize.ResizeTarget(current=old, image_backed=False),
+                fixed_gpu=flavor_composition.FixedGpu(
+                    profile_id=resident.gpu_profile,
+                    count=resident.gpu_count,
+                    own_host=own_host,
+                    same_gpu=lambda probe: native.same_gpu(old, probe),
+                    existing=tuple((flavor.vcpus, flavor.ram) for flavor in offered),
+                ),
+            )
+    except native.Unsafe as exc:
+        raise error(str(exc)) from None
+    except gpu_resident.ResidentDelegationMissing:
+        raise HTTPException(409, "gpu_resident_delegation_missing") from None
+    eligibility = next((row.preview.eligibility for row in result.variants if row.preview), None)
+    quota = None
+    if eligibility is not None and not any("unavailable" in item.code for item in eligibility.blockers):
+        # The instance gives its own allocation back.
+        quota = {
+            axis: None if left == -1 else left + used
+            for axis, left, used in (
+                ("vcpus", eligibility.remaining.cores, old.vcpus),
+                ("ram_mb", eligibility.remaining.ram_mb, old.ram),
+            )
+        }
+    return ResidentSizeOptions(
+        **result.model_dump(),
+        current={
+            "vcpus": old.vcpus,
+            "ram_mb": old.ram,
+            "gpu_profile_id": resident.gpu_profile,
+            "gpu_count": resident.gpu_count,
+        },
+        quota=quota,
+    )
+
+
 async def _admit(session, resident, request: ResizeRequest, now):
     """Database conditions; evaluated again under the resident lock when the change is recorded."""
     _check_ready(resident)
@@ -290,7 +468,11 @@ async def start(principal, resident_id, request: ResizeRequest) -> dict:
     facts = {"old_server": resident.instance_id, "recorded_volumes": [volume for volume, _ in volumes]}
     try:
         async with gpu_resident._resident_connection(resident) as conn:
-            observed = await inspect(conn, resident, facts, request.flavor_id)
+            flavor_id = request.flavor_id
+            if flavor_id is None:
+                flavor_id = await resolve_size(conn, resident, principal, facts, request.vcpus, request.ram_mb)
+                facts["composed"] = True
+            observed = await inspect(conn, resident, facts, flavor_id)
     except native.Unsafe as exc:
         raise error(str(exc)) from None
     except gpu_resident.ResidentDelegationMissing:
