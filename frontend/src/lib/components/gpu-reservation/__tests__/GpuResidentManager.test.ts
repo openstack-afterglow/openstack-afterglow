@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/gpu-resident';
+import { t as tp } from '$lib/i18n/ns/gpu-protection';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { t as tv } from '$lib/i18n/ns/gpu-vpn';
 import { t as tw } from '$lib/i18n/ns/vm-wizard';
@@ -307,7 +308,8 @@ describe('resident GPU manager', () => {
 		expect(table.queryByText('gpu_resident_management_ssh_unavailable')).toBeNull();
 		await fireEvent.click(table.getByRole('button', { name: `${t('management.unlink')} ${resident.name}` }));
 		expect(screen.getByText(t('management.unlinkConfirm', { name: resident.name }))).toBeTruthy();
-		expect(screen.queryByText(tr('resident.removeConfirm', { name: resident.name }))).toBeNull();
+		expect(screen.queryByRole('dialog', { name: tp('removal.title', { name: resident.name }) })).toBeNull();
+		expect(screen.queryByText(tp('removal.deleteOption'))).toBeNull();
 		await fireEvent.input(screen.getByRole('textbox', { name: /Lab station/ }), { target: { value: resident.name } });
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha'));
@@ -331,19 +333,54 @@ describe('resident GPU manager', () => {
 		expect(table.getByRole('link', { name: 'Pending station' }).getAttribute('href')).toBe('/dashboard/compute/gpu-reservations/resident/resident-pending');
 	});
 
-	it('requires the exact instance name before calling remove', async () => {
+	it('requires the exact instance name before calling remove, and keeps the boot disk', async () => {
 		const onchanged = vi.fn();
-		render(ConfirmDialog);
+		mocks.get.mockImplementation(async (...args: [string, string, string]) => args[0] === `${endpoint}/resident-one/removal` ? {
+			project_id: 'alpha', confirmation_name: 'Lab station', can_delete_disk: true, kept_name: 'Lab station-boot-removed-20261225-disk',
+			boot_volume: { id: 'disk', name: 'Lab station-boot-3f2a', size_gb: 1000 }, snapshots: [], backups: [],
+		} : options(...args));
 		render(GpuResidentManager, { residents: [resident], canManage: true, loading: false, onchanged });
 		await fireEvent.click(screen.getByRole('button', { name: `${tr('resident.remove')} Lab station` }));
-		const input = screen.getByRole('textbox', { name: /Lab station/ });
-		const confirm = screen.getByRole<HTMLButtonElement>('button', { name: tc('actions.confirm') });
+		const dialog = within(await screen.findByRole('dialog', { name: tp('removal.title', { name: 'Lab station' }) }));
+		await dialog.findByText(tp('removal.kept', { disk: 'Lab station-boot-3f2a', size: '1,000', project: 'Research' }));
+		const input = dialog.getByRole('textbox');
+		const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: tp('removal.submitKeep') });
 		await fireEvent.input(input, { target: { value: 'Lab' } });
 		expect(confirm.disabled).toBe(true);
 		expect(mocks.delete).not.toHaveBeenCalled();
 		await fireEvent.input(input, { target: { value: 'Lab station' } });
 		await fireEvent.click(confirm);
 		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
-		expect(mocks.delete).toHaveBeenCalledWith(`${endpoint}/resident-one`, 'access', 'alpha');
+		expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha', { jsonBody: { delete_boot_disk: false } });
+	});
+
+	it('proposes protection for a new instance and sends it only after the consent', async () => {
+		const plan = { projects: [{ project_id: 'alpha', fits: true, rows: [] }], refused: [], fits: true };
+		mocks.get.mockImplementation(async (...args: [string, string, string]) => args[0].endsWith('/resident-protection') ? {
+			defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' }, residents: [],
+		} : options(...args));
+		mocks.post.mockImplementation(async (path, body, _token, _project, opts) => {
+			if (path.endsWith('/resident-protection/plan')) return plan;
+			if (path === endpoint) return {};
+			opts.beforeDispatch();
+			saved = [flavor('managed-native', body)];
+			return saved[0];
+		});
+		const onchanged = vi.fn();
+		render(GpuResidentManager, { residents: [], canManage: true, loading: false, onchanged });
+		await fireEvent.input(await nameInput(), { target: { value: 'Protected station' } });
+		await selectGpu();
+		await selectImage('alpha');
+		await fireEvent.change(screen.getByRole('combobox', { name: tw('config.network.label') }), { target: { value: 'net-alpha' } });
+		await fireEvent.input(screen.getByRole('spinbutton', { name: t('create.disk') }), { target: { value: '96' } });
+		expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: tp('create.enable') })).checked).toBe(true);
+		await screen.findByText(tp('plan.fits'));
+		expect(add().disabled).toBe(true);
+		await fireEvent.click(screen.getByRole('checkbox', { name: tp('form.consent') }));
+		await waitFor(() => expect(add().disabled).toBe(false));
+		await fireEvent.click(add());
+		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+		expect(mocks.post.mock.calls.filter(([url]) => url.endsWith('/plan')).at(-1)?.[1]).toEqual({ snapshot_daily: 3, backup_weekly: 2, resident_ids: [], new_disk_gb: 96 });
+		expect(mocks.post.mock.calls.find(([url]) => url === endpoint)?.[1].protection).toEqual({ snapshot_daily: 3, backup_weekly: 2, force: true });
 	});
 });
