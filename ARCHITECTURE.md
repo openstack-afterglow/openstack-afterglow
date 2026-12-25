@@ -2579,9 +2579,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "13626b93a1c47be0f04d635d9702c45b13183e26947c5dbc0f711ae5b116eb11",
-  "reviewed_at": "2026-12-25T15:36:34Z",
-  "summary": "Release 1.58.9: management path of private-only GPU instances, borrowed-volume source access"
+  "source_sha256": "533c337dac1fd78ec2749a42d287be56a90f6d10d62b92cc72db5c28db3afbd5",
+  "reviewed_at": "2026-12-25T17:07:08Z",
+  "summary": "Guest volume jobs run from a root-only file instead of systemd-run arguments"
 }
 ```
 <!-- architecture-review:end -->
