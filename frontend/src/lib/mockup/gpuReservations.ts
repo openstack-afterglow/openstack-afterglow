@@ -34,7 +34,7 @@ function data(): Store {
 	const slot = Math.floor(now / (15 * MINUTE)) * 15 * MINUTE;
 	const example = (id: string, over: Partial<Example>): Example => ({
 		id: `mock-resident-${id}`, name: `gpu-lab-${id}`, created: now - 72 * HOUR, ip: null, inside: `10.0.0.${40 + Number(id)}`, vpn: false,
-		linked: false, state: 'ready', project: 'mock-project-1', disk: 160, ...over,
+		linked: false, state: 'ready', project: 'mock-admin-project', disk: 160, ...over,
 	});
 	store = {
 		revision: getMockupRevision(), downloaded: false,
@@ -44,10 +44,11 @@ function data(): Store {
 			example('3', { ip: '203.0.113.23', created: now - 40 * MINUTE, state: 'stuck' }),
 			example('4', { ip: '203.0.113.24', linked: true, state: 'failed' }),
 		],
+		// The first instance stays free from now on: the booking tutorial accepts the time that the form suggests.
 		bookings: [
-			{ id: 'mock-booking-1', resident: 'mock-resident-1', user: 'alex', start: slot - 2 * HOUR, end: slot + 3 * HOUR, mine: false, note: null },
+			{ id: 'mock-booking-1', resident: 'mock-resident-1', user: 'alex', start: slot - 5 * HOUR, end: slot - 2 * HOUR, mine: false, note: null },
 			{ id: 'mock-booking-2', resident: 'mock-resident-2', user: 'demo-user', start: slot - HOUR, end: slot + 4 * HOUR, mine: true, note: null },
-			{ id: 'mock-booking-3', resident: 'mock-resident-1', user: 'sam', start: slot + 6 * HOUR, end: slot + 9 * HOUR, mine: false, note: null },
+			{ id: 'mock-booking-3', resident: 'mock-resident-2', user: 'sam', start: slot + 6 * HOUR, end: slot + 9 * HOUR, mine: false, note: null },
 		],
 	};
 	return store;
@@ -222,7 +223,7 @@ export function mockGpuReservations(method: string, path: string, params: URLSea
 			const inside = payload.vpn_only === true;
 			current.examples.push({
 				id, name, created: now, ip: inside ? null : `203.0.113.${suffix}`, inside: `10.0.0.${suffix}`, vpn: inside, linked, state: 'creating',
-				project: 'mock-project-1', disk: typeof payload.boot_volume_size_gb === 'number' ? payload.boot_volume_size_gb : 160,
+				project: 'mock-admin-project', disk: typeof payload.boot_volume_size_gb === 'number' ? payload.boot_volume_size_gb : 160,
 			});
 		}
 		return instance(current.examples.find((example) => example.id === id)!, now);
