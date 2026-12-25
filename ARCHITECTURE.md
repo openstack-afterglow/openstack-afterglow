@@ -2601,9 +2601,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d0e58fdeff252d70fae9b06b44dfdf739aee9891ad84a825ee78a809560e540e",
-  "reviewed_at": "2026-12-25T19:15:18Z",
-  "summary": "Resident size, domain quota delegation, GitHub booking keys and gateway preparation"
+  "source_sha256": "17680aed1a378871e008316256cc1f791526d1cc881f0e7c64c025f5cde47db5",
+  "reviewed_at": "2026-12-25T19:21:27Z",
+  "summary": "Release 1.58.11"
 }
 ```
 <!-- architecture-review:end -->
