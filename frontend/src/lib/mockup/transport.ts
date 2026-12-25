@@ -1170,7 +1170,9 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 		if (!category || !(category in state.admin.services)) mockUnsupported();
 		return { [category]: state.admin.services[category as keyof typeof state.admin.services] };
 	}
-	if (profile === 'admin' && ['/api/v1/admin/users', '/api/v1/admin/users/activity', '/api/v1/admin/users/stats'].includes(pathname)) {
+	if (profile === 'admin' && ['/api/v1/admin/users', '/api/v1/admin/users/activity', '/api/v1/admin/users/stats'].includes(pathname)
+		// Only the change log also answers for every domain at once.
+		&& (params.has('domain_id') || pathname !== '/api/v1/admin/users/activity')) {
 		if (!params.get('domain_id')) throw new ApiError(422, 'Select a domain');
 		if (params.get('domain_id') !== 'mock-domain') throw new ApiError(404, 'Domain not found');
 	}

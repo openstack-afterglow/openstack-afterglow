@@ -3,6 +3,7 @@
 	import { get } from 'svelte/store';
 	import { api } from '$lib/api/client';
 	import { secondFactorCode, secondFactorMessage, secondFactorRequest, type SecondFactorStatus as Status } from '$lib/api/secondFactor';
+	import { domainPath } from '$lib/api/domains';
 	import { auth } from '$lib/stores/auth';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { t } from '$lib/i18n/ns/domain-auth';
@@ -10,7 +11,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import SecondFactorStatus from '$lib/components/auth/SecondFactorStatus.svelte';
 
-	let { userId, owns, disabled = false }: { userId: string; owns: () => boolean; disabled?: boolean } = $props();
+	let { userId, domainId, owns, disabled = false }: { userId: string; domainId: string; owns: () => boolean; disabled?: boolean } = $props();
 	let mounted = false;
 	let status = $state.raw<Status>();
 	let error = $state('');
@@ -40,7 +41,7 @@
 			if (!await confirmDialog(t('secondFactor.resetConfirm'), { confirmLabel: t('secondFactor.reset') })) return;
 			if (!current() || disabled || userId === get(auth).userId) return;
 			error = ''; success = false;
-			await api.post(`${path}/reset`, {}, get(auth).token ?? undefined, undefined, secondFactorRequest);
+			await api.post(domainPath(`${path}/reset`, domainId), {}, get(auth).token ?? undefined, undefined, secondFactorRequest);
 			if (!current()) return;
 			success = true;
 			await load();
