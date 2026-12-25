@@ -176,6 +176,6 @@ async def get_switch():
 
 @admin_router.put("/self-service-credentials")
 async def put_switch(body: IssuingSwitch, token_info=Depends(get_token_info)):
-    value = await service.write_switch(body.model_dump(), user_id=token_info["user_id"])
+    value = await service.write_switch(body.model_dump(exclude_none=True), user_id=token_info["user_id"])
     await rec(token_info, None, resource_type="self_service_credentials", action="update", extra=value)
     return value

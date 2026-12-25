@@ -45,6 +45,10 @@ NOT_FOUND = "credential_not_found"
 # ── administrator switch ────────────────────────────────────────────────────
 
 
+def _choice(stored: dict) -> dict:
+    return {kind: stored.get(kind, True) is True for kind in ("applications", "access_keys")}
+
+
 async def read_switch() -> dict:
     """Both kinds are on until an administrator turns them off; an unreadable choice is an error."""
     if not is_db_available():
@@ -57,18 +61,22 @@ async def read_switch() -> dict:
         raise HTTPException(503, "credential_switch_unavailable") from None
     if not isinstance(stored, dict):
         raise HTTPException(503, "credential_switch_unavailable")
-    return {kind: stored.get(kind, True) is True for kind in ("applications", "access_keys")}
+    return _choice(stored)
 
 
-async def write_switch(value: dict, *, user_id: str) -> dict:
+async def write_switch(changes: dict, *, user_id: str) -> dict:
+    """Store the named kinds and return the whole choice as it is now."""
     if not is_db_available():
         raise HTTPException(503, "credential_switch_unavailable")
     try:
         async with get_session_factory()() as session, session.begin():
             row = await session.get(RuntimeSetting, SWITCH_KEY, with_for_update=True)
             if row is None:
+                value = _choice(changes)
                 session.add(RuntimeSetting(setting_key=SWITCH_KEY, value_json=value, updated_by_user_id=user_id))
             else:
+                stored = row.value_json if isinstance(row.value_json, dict) else {}
+                value = _choice({**stored, **changes})
                 row.value_json, row.updated_by_user_id = value, user_id
     except Exception:
         raise HTTPException(503, "credential_switch_unavailable") from None

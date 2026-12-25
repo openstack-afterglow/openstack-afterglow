@@ -445,8 +445,11 @@ async def test_an_administrator_turns_issuing_off_but_never_the_deletion(world):
     assert (await world.client.get(SWITCH)).status_code == 403
     world.caller = administrator
     assert (await world.client.get(SWITCH)).json() == {"applications": True, "access_keys": True}
-    changed = await world.client.put(SWITCH, json={"applications": True, "access_keys": False})
-    assert changed.status_code == 200
+    changed = await world.client.put(SWITCH, json={"access_keys": False})
+    # Only the named kind changes; naming none is refused instead of meaning something.
+    assert (changed.status_code, changed.json()) == (200, {"applications": True, "access_keys": False})
+    assert (await world.client.put(SWITCH, json={"applications": True})).json()["access_keys"] is False
+    assert (await world.client.put(SWITCH, json={})).status_code == 422
     world.caller = member
     assert (await world.client.get(f"{BASE}/options")).json()["enabled"] == {"applications": True, "access_keys": False}
     refused = await world.client.post(KEYS, json={"name": "k"})

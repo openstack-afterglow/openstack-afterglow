@@ -80,7 +80,9 @@ export function createApiAccessController() {
 	function setAuthority(next: CredentialAuthority, key: string) {
 		authority = { ...next };
 		if (next.ready === ready && key === owner) return;
-		owner = key; ++epoch; close();
+		// A short verification pause must not take away a secret that cannot be shown again.
+		const held = key === owner ? issued : null;
+		owner = key; ++epoch; close(); issued = held;
 		ready = next.ready; options = null; optionsError = ''; rows = {}; listErrors = {}; deleting = null; actionError = '';
 		if (ready) void load();
 	}

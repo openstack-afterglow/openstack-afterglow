@@ -68,6 +68,14 @@ class AccessKeyCreate(BaseModel):
 
 
 class IssuingSwitch(BaseModel):
+    """Only the kinds that are named change, so two administrators do not undo each other."""
+
     model_config = ConfigDict(extra="forbid")
-    applications: bool
-    access_keys: bool
+    applications: bool | None = None
+    access_keys: bool | None = None
+
+    @model_validator(mode="after")
+    def names_a_kind(self):
+        if self.applications is None and self.access_keys is None:
+            raise ValueError("Name at least one kind")
+        return self
