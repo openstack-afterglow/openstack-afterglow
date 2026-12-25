@@ -37,6 +37,12 @@ export function filteredDomain(state: TableViewState): string {
 	return values.length === 1 ? values[0] : '';
 }
 
+/** Moves an active domain filter to the domain of a row that was just created, so the row is not hidden. */
+export function showDomain(state: TableViewState, id: string): void {
+	const values = state.filters[KEY];
+	if (values && !values.includes(id)) state.filters = { ...state.filters, [KEY]: [id] };
+}
+
 /**
  * Keeps the `domain_id` of the address and the domain filter equal, so older links open filtered
  * and a filtered table can be shared. Call during component initialization.

@@ -20,7 +20,7 @@
 		domains: DirectoryDomain[];
 		/** Preselected when the table is already filtered to one domain. */
 		initialDomainId?: string;
-		onCreated: (project: { id: string | null; name: string }) => void;
+		onCreated: (project: { id: string | null; name: string; domain_id: string }) => void;
 	} = $props();
 
 	const token = $derived($auth.token ?? undefined);
@@ -68,7 +68,7 @@
 			projectNames.invalidate(namesScope);
 			if (!owns()) return;
 			open = false;
-			onCreated({ id: typeof created?.id === 'string' ? created.id : null, name: requestName });
+			onCreated({ id: typeof created?.id === 'string' ? created.id : null, name: requestName, domain_id: requestDomain });
 		} catch (e) {
 			if (owns()) createError = e instanceof ApiError ? e.message : t('projectCreate.failed');
 		} finally {

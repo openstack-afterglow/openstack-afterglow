@@ -2,7 +2,7 @@
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { isSystemAccount } from '$lib/utils/systemAccount';
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
-	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter } from '$lib/utils/domainFilter.svelte';
+	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter, showDomain } from '$lib/utils/domainFilter.svelte';
 	import { ROLE_SCOPES, ROLE_SCOPE_LABELS, creationDateColumn, creationPathColumn, creationPathLabel, roleColumn } from '$lib/utils/userDirectory';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -208,6 +208,7 @@
 			);
 			if (!owns()) return td('scope.invalid');
 			if (isTourActive()) tourCreatedId = result.user_id;
+			showDomain(tableState, form.domain_id);
 			await loadAll(true);
 			return owns() ? result : td('scope.invalid');
 		} catch (e) {
@@ -335,8 +336,8 @@
 				intervalOptions={ar.intervalOptions}
 				refreshing={loading || refreshing}
 				onManualRefresh={() => {
-					loadAll();
-					loadActivity();
+					loadAll(true);
+					loadActivity(true);
 				}}
 			/>
 		{/snippet}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import TableControls from '$lib/components/ui/TableControls.svelte';
 	import { createTableView, type TableViewState } from '$lib/utils/tableView.svelte';
-	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter } from '$lib/utils/domainFilter.svelte';
+	import { domainColumn, domainLabeler, filteredDomain, linkDomainFilter, showDomain } from '$lib/utils/domainFilter.svelte';
 	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import PageShell from '$lib/components/ui/PageShell.svelte';
@@ -43,18 +43,16 @@
 
 	let error = $state('');
 
-	const hasFilters = $derived(Boolean(search || Object.keys(tableView.filters).length));
-
 	let showCreate = $state(false);
 	let editProject = $state<Project | null>(null);
 	let deleteProject = $state<Project | null>(null);
 	let accessProject = $state<Project | null>(null);
 	// Only the project this page just created carries the tutorial delete anchor.
-	let createdProject = $state<{ id: string | null; name: string } | null>(null);
+	let createdProject = $state<{ id: string | null; name: string; domain_id: string } | null>(null);
 	const createdProjectId = $derived.by(() => {
 		const created = createdProject;
 		if (!created) return null;
-		return projects.find((p) => (created.id ? p.id === created.id : p.name === created.name))?.id ?? null;
+		return projects.find((p) => (created.id ? p.id === created.id : p.name === created.name && p.domain_id === created.domain_id))?.id ?? null;
 	});
 
 	let copiedId = $state<string | null>(null);
@@ -143,6 +141,7 @@
 		{ key: 'id', label: t('projectDetail.projectId'), value: row => row.id, filterable: false },
 		{ key: 'created', label: t('projectTable.createdAt'), value: row => (row.created_at ? Date.parse(row.created_at) : null), filterable: false }
 	] });
+	const hasFilters = $derived(Boolean(search || Object.keys(tableView.filters).length));
 	const totalPages = $derived(Math.max(1, Math.ceil(tableView.rows.length / pageSize)));
 	const pagedProjects = $derived(tableView.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize));
 	$effect(() => {
@@ -223,7 +222,7 @@
 	{/if}
 </PageShell>
 
-<AdminProjectCreateModal {domains} initialDomainId={filteredDomain(tableState)} bind:open={showCreate} onCreated={(project) => { createdProject = project; load(true); }} />
+<AdminProjectCreateModal {domains} initialDomainId={filteredDomain(tableState)} bind:open={showCreate} onCreated={(project) => { createdProject = project; showDomain(tableState, project.domain_id); load(true); }} />
 <AdminProjectEditModal domainId={editProject?.domain_id ?? ''} project={editProject} onClose={() => (editProject = null)} onSuccess={() => load(true)} />
 <AdminProjectDeleteModal domainId={deleteProject?.domain_id ?? ''} project={deleteProject} onClose={() => (deleteProject = null)} onSuccess={() => load(true)} />
 <AdminProjectAccessModal domainId={accessProject?.domain_id ?? ''} project={accessProject} onClose={() => (accessProject = null)} />
