@@ -2612,8 +2612,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "123c2787874cd7a4697e3c85eb2b06119e9680a4b1a66748c5a3b8873fa3333d",
-  "reviewed_at": "2026-12-25T20:40:22Z",
+  "source_sha256": "d474bb4855090820ac2ff3dc922849995282bef869d538bc6b818a93b7351f7f",
+  "reviewed_at": "2026-12-25T21:08:48Z",
   "summary": "Shared OCFS2 volumes for several resident instances (SQL134, off by default), ~/data links and direct attachment of a volume of the signed-in project."
 }
 ```
