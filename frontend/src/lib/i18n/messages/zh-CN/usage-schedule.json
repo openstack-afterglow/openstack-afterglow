@@ -25,6 +25,8 @@
 	"refresh": "刷新使用期限",
 	"openExtend": "延长期限",
 	"expiryDate": "到期日",
+	"never": "永不过期",
+	"neverHelp": "用于预约的常驻 GPU 实例会持续运行且不会过期。管理员可以设置到期时间。",
 	"close": "关闭",
 	"loading": "正在加载使用期限…",
 	"loadFailed": "无法加载使用期限。修改前请刷新。",

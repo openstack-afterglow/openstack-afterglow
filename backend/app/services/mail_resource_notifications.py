@@ -52,7 +52,7 @@ def _urgency(schedule, clock):
     # Same thresholds/order as the existing usageScheduleBell/scheduleUrgency.
     if schedule.last_error or schedule.state not in {"active", "complete"}:
         return "attention"
-    if schedule.state == "complete":
+    if schedule.state == "complete" or schedule.expires_at is None:
         return None
     remaining = (aware_timestamp(schedule.expires_at) - clock).total_seconds()
     if remaining <= 0:

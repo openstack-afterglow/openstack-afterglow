@@ -68,5 +68,28 @@ class ComposerOptions(BaseModel):
     status: Literal["available", "insufficient", "unavailable"]
 
 
+class CurrentSize(BaseModel):
+    """What the instance really has, which may not be a size that can be composed."""
+
+    vcpus: int
+    ram_mb: int
+    gpu_profile_id: str
+    gpu_count: int
+
+
+class ResourceLimit(BaseModel):
+    """The largest total that the project's quota allows; None is unlimited."""
+
+    vcpus: int | None
+    ram_mb: int | None
+
+
+class ResidentSizeOptions(ComposerOptions):
+    """Choices for an instance that keeps its GPUs. Its own allocation counts as available."""
+
+    current: CurrentSize
+    quota: ResourceLimit | None
+
+
 class SavedCompositions(BaseModel):
     items: list[FlavorInfo]

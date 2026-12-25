@@ -5,11 +5,10 @@
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Card from '$lib/components/ui/Card.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
-	import TextInput from '$lib/components/ui/TextInput.svelte';
+	import ConfirmTextField from '$lib/components/ui/ConfirmTextField.svelte';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import RichText from '$lib/i18n/RichText.svelte';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -353,9 +352,7 @@
 								{/each}
 							</ol>
 						</section>
-						<Field for={`${uid}-confirmation`} label={t('instances.recovery.confirmLabel')} help={t('instances.recovery.confirm', { name: targetName })} required>
-							<TextInput id={`${uid}-confirmation`} bind:value={confirmation} autocomplete="off" disabled={phase === 'executing'} required />
-						</Field>
+						<ConfirmTextField id={`${uid}-confirmation`} expected={targetName} bind:value={confirmation} label={t('instances.recovery.confirmLabel')} help={t('instances.recovery.confirm')} disabled={phase === 'executing'} />
 					{/if}
 				{/if}
 			</div>

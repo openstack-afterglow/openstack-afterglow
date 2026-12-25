@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "次の月",
 	"dateTimePicker.calendar": "日付",
 	"dateTimePicker.hour": "時",
-	"dateTimePicker.minute": "分"
+	"dateTimePicker.minute": "分",
+	"confirmText.label": "下のテキストをそのまま入力してください",
+	"confirmText.copy": "コピー",
+	"confirmText.copyLabel": "確認用テキストをコピー",
+	"confirmText.copied": "コピーしました",
+	"confirmText.copyFailed": "コピーできませんでした。選択されたテキストを手動でコピーするか、入力してください。"
 }

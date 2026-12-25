@@ -395,4 +395,17 @@ describe('ProjectQuotaForm', () => {
     expect(onSaveSection).toHaveBeenCalledTimes(1);
     expect(onSaveSection).toHaveBeenCalledWith('compute', { cores: 31 });
   });
+
+	it('edits the backup count and the size of one volume, and shows the derived backup capacity read-only', async () => {
+		const onSaveSection = vi.fn(async () => ({ success: true, status: 'updated', updated: ['volume'], errors: {} }));
+		render(ProjectQuotaForm, { projectId: 'proj-123', onSaveSection, quotas: { ...sampleQuotas, volume: { ...sampleQuotas.volume, backups: { limit: 10, in_use: 4 }, per_volume_gigabytes: { limit: -1, in_use: 0 }, backup_gigabytes: { limit: 3000, in_use: 80 } } } });
+		const section = within(screen.getByTestId('quota-section-volume'));
+		expect(section.getByText(t('quotaForm.usage', { usage: '4' }))).toBeTruthy();
+		expect(section.getByTestId('derived-backup-capacity').textContent).toContain('80');
+		expect(section.queryByTestId('quota-volume-backup_gigabytes')).toBeNull();
+		await fireEvent.input(section.getByTestId('quota-volume-backups'), { target: { value: '25' } });
+		await fireEvent.input(section.getByTestId('quota-volume-per_volume_gigabytes'), { target: { value: '500' } });
+		await fireEvent.click(section.getByTestId('save-volume-btn'));
+		await waitFor(() => expect(onSaveSection).toHaveBeenCalledExactlyOnceWith('volume', { backups: 25, per_volume_gigabytes: 500 }));
+	});
 });
