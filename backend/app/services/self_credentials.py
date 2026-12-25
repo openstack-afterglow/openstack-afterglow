@@ -401,7 +401,7 @@ def delete_access_key(conn, token_info, item_id) -> dict:
     context = caller(conn, token_info)
     path = f"/credentials/{quote(item_id, safe='')}"
     response = conn.identity.get(path, log=False)
-    if response.status_code in (401, 403, 404):
+    if response.status_code in (403, 404):
         raise HTTPException(404, NOT_FOUND)
     sdk_exc.raise_from_response(response)
     row = response.json().get("credential") or {}

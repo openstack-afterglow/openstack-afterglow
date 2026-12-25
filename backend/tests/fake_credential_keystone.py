@@ -219,6 +219,11 @@ class FakeKeystone:
             return 200, {"credentials": rows, "links": {}, **extra}
         if method == "POST":
             row = {"project_id": None, **body["credential"], "id": uuid.uuid4().hex}
+            if row["type"] == "ec2":
+                # Keystone derives the ID of an EC2 row from its access key.
+                row["id"] = hashlib.sha256(json.loads(row["blob"])["access"].encode()).hexdigest()
+                if row["id"] in self.credentials:
+                    return 409, {}
             self.credentials[row["id"]] = row
             return 201, {"credential": row}
         row = self.credentials.get(rest[0])

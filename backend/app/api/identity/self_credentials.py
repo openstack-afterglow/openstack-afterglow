@@ -2,7 +2,9 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from keystoneauth1 import exceptions as auth_exc
+from openstack import exceptions as sdk_exc
 
 from app.api.common.activity_recorder import rec
 from app.api.deps import get_os_conn, get_token_info, require_admin
@@ -24,6 +26,22 @@ router = APIRouter(route_class=CredentialRoute)
 admin_router = APIRouter(route_class=CredentialRoute, dependencies=[Depends(require_admin)])
 
 APPLICATION, ACCESS_KEY = "application_credential", "access_key"
+
+
+async def own(call):
+    """Run one native call. An expired native token means "sign in again", not "refused"."""
+
+    def run():
+        try:
+            return call()
+        except auth_exc.Unauthorized:
+            raise HTTPException(401, "credential_sign_in_expired") from None
+        except sdk_exc.HttpException as exc:
+            if exc.status_code == 401:
+                raise HTTPException(401, "credential_sign_in_expired") from None
+            raise
+
+    return await native(run)
 
 
 async def _settled(token_info, conn, *, kind, action, row, extra=None) -> None:
@@ -59,7 +77,7 @@ async def _settled(token_info, conn, *, kind, action, row, extra=None) -> None:
 async def options(conn=Depends(get_os_conn), token_info=Depends(get_token_info)):
     """Everything the forms need: what is allowed, the roles, limits and public addresses."""
     return {
-        **await native(lambda: service.options(conn, token_info)),
+        **await own(lambda: service.options(conn, token_info)),
         "enabled": await service.read_switch(),
         "confirmation": await recent_sign_in.describe(token_info),
         "limits": {
@@ -80,7 +98,7 @@ async def _admit(kind, token_info, confirmation) -> str:
 
 @router.get("/applications")
 async def list_applications(conn=Depends(get_os_conn), token_info=Depends(get_token_info)):
-    return {"items": await native(lambda: service.list_applications(conn, token_info))}
+    return {"items": await own(lambda: service.list_applications(conn, token_info))}
 
 
 @router.post("/applications", status_code=201)
@@ -93,7 +111,7 @@ async def create_application(
 ):
     proof = await _admit("applications", token_info, body.confirmation)
     async with service.issuing(token_info["user_id"]):
-        created = await native(lambda: service.create_application(conn, token_info, body))
+        created = await own(lambda: service.create_application(conn, token_info, body))
     extra = {
         "roles": [role["name"] for role in created["roles"]],
         "expires_at": created["expires_at"],
@@ -107,7 +125,7 @@ async def create_application(
 
 @router.get("/applications/{item_id}")
 async def get_application(item_id: Identifier, conn=Depends(get_os_conn), token_info=Depends(get_token_info)):
-    return await native(lambda: service.get_application(conn, token_info, item_id))
+    return await own(lambda: service.get_application(conn, token_info, item_id))
 
 
 @router.delete("/applications/{item_id}", status_code=204)
@@ -116,14 +134,14 @@ async def delete_application(
     request: Request, item_id: Identifier, conn=Depends(get_os_conn), token_info=Depends(get_token_info)
 ):
     """Deleting stays possible when issuing is turned off: it only takes access away."""
-    row = await native(lambda: service.delete_application(conn, token_info, item_id))
+    row = await own(lambda: service.delete_application(conn, token_info, item_id))
     await _settled(token_info, conn, kind=APPLICATION, action="delete", row=row)
     return Response(status_code=204, headers=NO_STORE)
 
 
 @router.get("/access-keys")
 async def list_access_keys(conn=Depends(get_os_conn), token_info=Depends(get_token_info)):
-    return {"items": await native(lambda: service.list_access_keys(conn, token_info))}
+    return {"items": await own(lambda: service.list_access_keys(conn, token_info))}
 
 
 @router.post("/access-keys", status_code=201)
@@ -133,7 +151,7 @@ async def create_access_key(
 ):
     proof = await _admit("access_keys", token_info, body.confirmation)
     async with service.issuing(token_info["user_id"]):
-        created = await native(lambda: service.create_access_key(conn, token_info, body.name))
+        created = await own(lambda: service.create_access_key(conn, token_info, body.name))
     await _settled(token_info, conn, kind=ACCESS_KEY, action="create", row=created, extra={"confirmed_by": proof})
     return created
 
@@ -143,7 +161,7 @@ async def create_access_key(
 async def delete_access_key(
     request: Request, item_id: Identifier, conn=Depends(get_os_conn), token_info=Depends(get_token_info)
 ):
-    row = await native(lambda: service.delete_access_key(conn, token_info, item_id))
+    row = await own(lambda: service.delete_access_key(conn, token_info, item_id))
     await _settled(token_info, conn, kind=ACCESS_KEY, action="delete", row=row)
     return Response(status_code=204, headers=NO_STORE)
 
