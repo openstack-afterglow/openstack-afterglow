@@ -15,6 +15,11 @@
 - 현재 로그인한 프로젝트의 볼륨을 상주 GPU 인스턴스에 연결할 수 있습니다. 인스턴스와 같은 프로젝트의 볼륨은 바로 연결하고, 다른 프로젝트의 볼륨은 예약하는 동안 빌려 옵니다.
 - 여러 상주 GPU 인스턴스에서 동시에 읽고 쓰는 공유 볼륨을 추가했습니다(OCFS2, SQL 134). 기본값은 꺼짐이며 `[gpu] resident_shared_volumes_enabled`로 켭니다. 저장소나 인스턴스 사이의 네트워크가 30분 넘게 끊기면 인스턴스가 재시작되어 GPU 작업이 종료되고, 같은 파일에 동시에 쓰면 내용이 사라질 수 있으므로 켜기 전에 [평가 문서](docs/adr/0002-shared-volume-file-system.md)를 확인하세요.
 
+### Fixed
+
+- 패키지 일괄 관리가 기다리는 동안 Ubuntu 자동 업데이트 등 다른 프로그램이 바꾼 패키지를 자신의 변경으로 집계하고, 시작하지 못한 작업을 "일부 완료"로 표시하던 문제를 고쳤습니다.
+- A package operation no longer counts packages that another program, such as unattended-upgrades, changed while it waited for the package lock, and an operation that changed nothing is reported as failed instead of partly done.
+
 ## [1.58.16] - 2026-12-25 (UTC)
 
 ### Added

@@ -58,11 +58,14 @@ def valid_name(value: str) -> bool:
 
 # apt runs this directly before dpkg, while it holds the lock. It is the final word on removals and protected
 # packages: whatever was planned, dpkg does not start with a change the manager did not agree to.
+# It also notes what this operation is about to change. Only that is reported as its work: other programs, such as
+# unattended-upgrades, may change packages while the operation waits for the lock.
 GUARD = r"""#!/bin/bash
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 dir=${0%/*}
-awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v native="$(dpkg --print-architecture)" '
+awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v ours="$dir/ours" \
+    -v native="$(dpkg --print-architecture)" '
     BEGIN { while ((getline line < agreed) > 0) ok[line] = 1 }
     !body { if ($0 == "") body = 1; next }
     NF != 9 { print "Afterglow: unexpected package list"; bad = 1; next }
@@ -70,11 +73,16 @@ awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v native="$(dpkg -
         seen = 1
         arch = $6 == "-" ? $3 : $7
         name = $1 (arch == native || arch == "all" || arch == "-" ? "" : ":" arch)
+        if (!(name in noted)) { noted[name] = 1; notes = notes name " " $2 "\n" }
         if ($9 == "**REMOVE**" && !(name in ok)) { print "Afterglow: removal not agreed: " name; bad = 1 }
         if (with_gpu != 1 && $1 ~ /@PROTECTED@/) { print "Afterglow: protected package: " name; bad = 1 }
     }
-    END { if (bad || !body || !seen) { print "AFTERGLOW-GUARD-REFUSED"; exit 1 } }
+    END {
+        if (bad || !body || !seen) { print "AFTERGLOW-GUARD-REFUSED"; exit 1 }
+        printf "%s", notes >> ours
+    }
 ' >&2
+sync "$dir/ours"
 """.replace("@PROTECTED@", PROTECTED)
 
 JOB = r"""#!/bin/bash
@@ -257,15 +265,17 @@ finish() {
     local outcome=$1 state before_state
     phase finish
     release_holds
-    if [[ -e $dir/before ]]; then
+    if [[ -s $dir/ours ]]; then
         installed >"$dir/after"
+        # The first note of a package has the version from before this operation.
         awk '
-            NR == FNR { old[$1] = $2; next }
+            NR == FNR { if (!($1 in old)) old[$1] = $2; next }
             { now[$1] = 1 }
-            !($1 in old) { print "changed installed", $1, "-", $2; next }
+            !($1 in old) { next }
+            old[$1] == "-" { print "changed installed", $1, "-", $2; next }
             old[$1] != $2 { print "changed upgraded", $1, old[$1], $2 }
-            END { for (name in old) if (!(name in now)) print "changed removed", name, old[name], "-" }
-        ' "$dir/before" "$dir/after" | sort >"$dir/changed"
+            END { for (name in old) if (old[name] != "-" && !(name in now)) print "changed removed", name, old[name], "-" }
+        ' "$dir/ours" "$dir/after" | sort >"$dir/changed"
         cat "$dir/changed" >>"$dir/report"
         if [[ -s $dir/changed && $outcome != succeeded ]]; then outcome=partial; fi
     fi
@@ -303,7 +313,7 @@ finish() {
     sync "$dir/result.new"
     mv -fT -- "$dir/result.new" "$dir/result"
     sync "$dir"
-    rm -f -- "$dir"/{out,status,smi,smi.rc,upgradable,security,held,after,before,pending,changed,sizes}
+    rm -f -- "$dir"/{out,status,smi,smi.rc,upgradable,security,held,after,before,ours,pending,changed,sizes}
     if (( $(stat -c %s "$dir/log") > 1048576 )); then
         tail -c 1048576 "$dir/log" >"$dir/log.new" && mv -fT -- "$dir/log.new" "$dir/log"
     fi
