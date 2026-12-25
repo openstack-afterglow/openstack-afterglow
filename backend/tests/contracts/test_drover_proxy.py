@@ -1,11 +1,12 @@
 """Afterglow compatibility contracts for the extracted Drover service."""
 
+import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from httpx import ASGITransport, AsyncClient, MockTransport, ReadError, Response
+from httpx import ASGITransport, AsyncClient, ByteStream, MockTransport, ReadError, Response
 
 from app.api.deps import get_token_info, require_admin
 from app.main import app
@@ -251,7 +252,8 @@ async def test_application_worker_error_codes_reach_the_browser(api_client, code
     body = {"detail": code}
     if status == 200:
         body = {"state": "FAILED", "step": "check_user_data", "error_code": code}
-    transport = MockTransport(lambda _: Response(status, json=body))
+    # The proxy relays unread upstream bytes, so the mock must not preload its body.
+    transport = MockTransport(lambda _: Response(status, stream=ByteStream(json.dumps(body).encode())))
     with (
         patch("app.services.service_authorization.current_service_principal", new=AsyncMock(return_value={})),
         patch("app.services.service_proxy._get_internal_endpoint", return_value="https://drover.test"),
