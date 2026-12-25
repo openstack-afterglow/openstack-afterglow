@@ -2579,9 +2579,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "13626b93a1c47be0f04d635d9702c45b13183e26947c5dbc0f711ae5b116eb11",
-  "reviewed_at": "2026-12-25T15:36:34Z",
-  "summary": "Release 1.58.9: management path of private-only GPU instances, borrowed-volume source access"
+  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
+  "reviewed_at": "2026-12-25T17:36:10Z",
+  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
 }
 ```
 <!-- architecture-review:end -->
