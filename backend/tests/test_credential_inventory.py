@@ -149,10 +149,8 @@ async def test_user_list_hides_blobs_and_counts_internal_types(world):
 
 
 async def test_system_account_rows_are_counted_but_never_opened(world):
-    from app.config import get_settings
-
-    world.domain("svc", get_settings().os_user_domain_name)
-    world.user("machine", "afterglow-auto-backup", "svc")
+    # The service domain is "Default" by default; a second one of that name would be ambiguous.
+    world.user("machine", "afterglow-auto-backup", "default")
     world.application("m1", "machine", "lab-default")
     world.credential("m2", "machine", "lab-default")
     async with world.client() as client:
@@ -161,7 +159,7 @@ async def test_system_account_rows_are_counted_but_never_opened(world):
         assert (await client.get(USERS)).json()["managed"] == {"system-account": 1}
         owner = {
             "user_id": "machine",
-            "user_domain_id": "svc",
+            "user_domain_id": "default",
             "project_id": "lab-default",
             "project_domain_id": "default",
         }
