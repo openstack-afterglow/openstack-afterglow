@@ -17,6 +17,12 @@
 - Changing the CPU and memory of a resident GPU instance now has separate vCPU and memory choices instead of a list of sizes. They start at the current values, current and new values are shown side by side, and only values that the quota and the hosts can provide are offered; other values explain why they are not possible. A new combination is prepared automatically. The API accepts `vcpus` and `ram_mb`; existing `flavor_id` requests keep working.
 - Every dialog that asks you to type a name or phrase now shows it in a code box with a **Copy** button. Whitespace that a paste adds around the text is dropped.
 
+## [1.58.10] - 2026-12-25 (UTC)
+
+### Fixed
+
+- 상주 GPU 인스턴스에서 데이터 볼륨 추가·확장과 빌려온 볼륨 마운트가 실패하던 문제를 고쳤습니다. 게스트 스크립트를 `systemd-run` 인자로 넘기면 systemd가 `${...}`를 빈 값으로 바꿉니다. 이제 root 전용 파일로 저장해 실행합니다. 이 문제로 돌려보내지 못한 볼륨은 업그레이드하면 자동으로 이어서 반환합니다.
+
 ## [1.58.9] - 2026-12-25 (UTC)
 
 ### Added
