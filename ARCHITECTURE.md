@@ -2613,9 +2613,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "58e617ea5bf03727ad0a3b8916c74347f1e7b7038c6234dad933ab498771c9e3",
-  "reviewed_at": "2026-12-25T19:51:27Z",
-  "summary": "Reopened booking accounts keep every key"
+  "source_sha256": "48229c476582c799cf3f1725d127b0d9051c0130e4c33ca8cd7546c5f007bea8",
+  "reviewed_at": "2026-12-25T19:54:01Z",
+  "summary": "Release 1.58.12"
 }
 ```
 <!-- architecture-review:end -->
