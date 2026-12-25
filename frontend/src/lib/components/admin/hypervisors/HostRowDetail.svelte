@@ -8,7 +8,7 @@
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import HostMetricCell from './HostMetricCell.svelte';
 	import { observationTime } from './observationTime';
-	import { allocated, gpuFor, type HostRow, type HostSources } from './hostInventory';
+	import { allocated, gpuFor, sendsHeartbeat, type HostRow, type HostSources } from './hostInventory';
 
 	/** Everything the two former tables knew about one host, shared by the opened row and the phone card. */
 	let { row, sources, onSelect }: { row: HostRow; sources: HostSources; onSelect: (id: string) => void } = $props();
@@ -61,7 +61,7 @@
 					<div class="host-signal"><span>{t('hostHealth.probe')}</span><Pill dot tone={tone(reach)}>{t(`hostHealth.connection.${reach}`)}</Pill></div>
 					<p class="tabular-nums">{observationTime(host.reachability.checked_at)}{#if sources.verified && host.reachability.latency_ms !== null} · {t('hostHealth.latency', { value: host.reachability.latency_ms.toLocaleString(intlLocale(), { maximumFractionDigits: 1 }) })}{/if}</p>
 					{#if host.reachability.error}<p class="break-words"><code>{host.reachability.error}</code></p>{/if}
-					<div class="host-signal"><span>{t('hostHealth.service')}</span><Pill dot tone={tone(beat)}>{t(`hostHealth.heartbeat.${beat}`)}</Pill></div>
+					<div class="host-signal"><span>{t('hostHealth.service')}</span><Pill dot tone={tone(beat)}>{t(sendsHeartbeat(host) ? `hostHealth.heartbeat.${beat}` : 'hostTable.notReported')}</Pill></div>
 					<p class="break-words tabular-nums">{#if host.heartbeat.source}{host.heartbeat.source} · {/if}{observationTime(host.heartbeat.updated_at)}</p>
 				</div>
 			{:else}<p>{sources.observation === 'loading' ? t('hostTable.pendingObservation') : t(sources.observation === 'current' ? 'hostTable.gap.notObserved' : `hostTable.sourceState.${sources.observation}`)}</p>{/each}

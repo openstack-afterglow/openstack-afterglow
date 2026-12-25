@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "不在实测范围",
 	"hostTable.gap.notAllocated": "不在分配列表中",
 	"hostTable.gap.sharedServiceHost": "服务主机名重复",
+	"hostTable.emptyUnverified": "无法读取主机列表。这并不表示没有主机。",
 	"hostTable.gapHelp.notObserved": "Nova 中有此主机，但采集器未观测到其服务主机名或地址。采集对象最多 64 台，来自 nova-compute 服务和 monitoring.host_healthcheck_targets。",
 	"hostTable.gapHelp.notAllocated": "此主机有实测数据，但 Nova 虚拟机管理器列表中没有相同的服务主机名或地址。可能已移除注册，或目标配置使用了其他名称。",
 	"hostTable.gapHelp.sharedServiceHost": "多个虚拟机管理器使用同一 Nova 服务主机，无法确定实测属于哪一行。分配与实测分别显示。",

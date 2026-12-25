@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "পরিমাপ করা হয় না",
 	"hostTable.gap.notAllocated": "বরাদ্দ তালিকায় নেই",
 	"hostTable.gap.sharedServiceHost": "পরিষেবা হোস্টের নাম অভিন্ন",
+	"hostTable.emptyUnverified": "হোস্টের তালিকা পড়া যায়নি। এর মানে এই নয় যে কোনো হোস্ট নেই।",
 	"hostTable.gapHelp.notObserved": "Nova-তে এই হোস্ট আছে, কিন্তু সংগ্রাহক এর সার্ভিস হোস্ট নাম বা ঠিকানা পর্যবেক্ষণ করেনি। সর্বোচ্চ ৬৪টি হোস্ট দেখা হয়, nova-compute সেবা ও monitoring.host_healthcheck_targets থেকে।",
 	"hostTable.gapHelp.notAllocated": "এই হোস্ট পরিমাপ করা হয়, কিন্তু একই সার্ভিস হোস্ট নাম বা ঠিকানার কোনো Nova হাইপারভাইজর নেই। নিবন্ধন সরানো হয়ে থাকতে পারে, অথবা লক্ষ্যটি অন্য নামে কনফিগার করা।",
 	"hostTable.gapHelp.sharedServiceHost": "একাধিক হাইপারভাইজর একই Nova সার্ভিস হোস্ট ব্যবহার করে, তাই পরিমাপটি কোনটির তা নিশ্চিত করা যায় না। বরাদ্দ ও পরিমাপ আলাদাভাবে দেখানো হয়।",

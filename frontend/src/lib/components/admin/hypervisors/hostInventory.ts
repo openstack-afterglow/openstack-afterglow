@@ -137,6 +137,9 @@ export interface HostSources {
 	verified: boolean;
 }
 
+/** Storage nodes run no Nova service: a heartbeat nobody sends is "not reported", not an unverified service. */
+export const sendsHeartbeat = (host: MonitoredHost) => host.role !== 'storage' || host.heartbeat.source !== null;
+
 export type HostOverall = 'down' | 'unknown' | 'blocked' | 'ok';
 
 /**
@@ -146,7 +149,7 @@ export type HostOverall = 'down' | 'unknown' | 'blocked' | 'ok';
 export function hostOverall(row: HostRow, sources: HostSources): HostOverall | null {
 	const nova = sources.allocation === 'current' ? row.allocation : null;
 	const observed = sources.verified ? row.observations : [];
-	const signals = observed.flatMap((host) => [host.reachability.status, host.heartbeat.status]);
+	const signals = observed.flatMap((host) => sendsHeartbeat(host) ? [host.reachability.status, host.heartbeat.status] : [host.reachability.status]);
 	if (nova?.state === 'down' || signals.includes('down')) return 'down';
 	if (sources.allocation === 'loading' || sources.observation === 'loading') return null;
 	const measured = sources.observation === 'disabled' || (observed.length > 0 && !signals.includes('unknown'));

@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "실측 대상에 없음",
 	"hostTable.gap.notAllocated": "할당 목록에 없음",
 	"hostTable.gap.sharedServiceHost": "서비스 호스트 이름 중복",
+	"hostTable.emptyUnverified": "호스트 목록을 확인하지 못했습니다. 호스트가 없다는 뜻이 아닙니다.",
 	"hostTable.gapHelp.notObserved": "Nova에는 있지만 실측 수집기가 이 서비스 호스트 이름이나 주소를 관측하지 않았습니다. 수집 대상은 최대 64대이며 nova-compute 서비스와 monitoring.host_healthcheck_targets에서 정해집니다.",
 	"hostTable.gapHelp.notAllocated": "실측은 되지만 Nova 하이퍼바이저 목록에 같은 서비스 호스트 이름이나 주소가 없습니다. 등록이 제거되었거나 대상 설정의 이름이 다를 수 있습니다.",
 	"hostTable.gapHelp.sharedServiceHost": "여러 하이퍼바이저가 같은 Nova 서비스 호스트를 사용해 어느 행의 실측인지 확정할 수 없습니다. 할당과 실측을 따로 표시합니다.",

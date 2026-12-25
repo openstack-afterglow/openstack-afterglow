@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "Not measured",
 	"hostTable.gap.notAllocated": "Not in the allocation list",
 	"hostTable.gap.sharedServiceHost": "Shared service host name",
+	"hostTable.emptyUnverified": "The host list could not be read. This does not mean there are no hosts.",
 	"hostTable.gapHelp.notObserved": "Nova lists this host, but the collector did not observe its service host name or address. It watches at most 64 hosts, taken from nova-compute services and monitoring.host_healthcheck_targets.",
 	"hostTable.gapHelp.notAllocated": "This host is measured, but no Nova hypervisor has the same service host name or address. Its registration may have been removed, or the configured target may use another name.",
 	"hostTable.gapHelp.sharedServiceHost": "Several hypervisors use the same Nova service host, so the measurement cannot be assigned to one of them. Allocation and measurement are shown separately.",

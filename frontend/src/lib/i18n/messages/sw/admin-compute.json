@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "Haipimwi",
 	"hostTable.gap.notAllocated": "Haipo kwenye orodha ya mgao",
 	"hostTable.gap.sharedServiceHost": "Jina la seva ya huduma linarudiwa",
+	"hostTable.emptyUnverified": "Orodha ya seva haikuweza kusomwa. Hii haimaanishi kuwa hakuna seva.",
 	"hostTable.gapHelp.notObserved": "Nova ina seva hii, lakini mkusanyaji hakuona jina la seva ya huduma wala anwani yake. Hufuatilia seva 64 pekee, kutoka huduma za nova-compute na monitoring.host_healthcheck_targets.",
 	"hostTable.gapHelp.notAllocated": "Seva hii inapimwa, lakini hakuna hypervisor ya Nova yenye jina sawa la seva ya huduma au anwani. Huenda usajili umeondolewa, au lengo lililowekwa linatumia jina lingine.",
 	"hostTable.gapHelp.sharedServiceHost": "Hypervisor kadhaa zinatumia seva moja ya huduma ya Nova, hivyo kipimo hakiwezi kupewa mojawapo. Mgao na vipimo vinaonyeshwa kando.",

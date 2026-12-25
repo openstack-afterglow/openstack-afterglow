@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "実測対象外",
 	"hostTable.gap.notAllocated": "割り当て一覧にありません",
 	"hostTable.gap.sharedServiceHost": "サービスホスト名が重複",
+	"hostTable.emptyUnverified": "ホスト一覧を確認できませんでした。ホストがないという意味ではありません。",
 	"hostTable.gapHelp.notObserved": "Novaには存在しますが、収集器がこのサービスホスト名またはアドレスを観測していません。対象は最大64台で、nova-computeサービスとmonitoring.host_healthcheck_targetsから決まります。",
 	"hostTable.gapHelp.notAllocated": "実測されていますが、Novaのハイパーバイザー一覧に同じサービスホスト名またはアドレスがありません。登録が削除されたか、設定した対象名が異なる可能性があります。",
 	"hostTable.gapHelp.sharedServiceHost": "複数のハイパーバイザーが同じNovaサービスホストを使用しているため、実測がどの行のものか確定できません。割り当てと実測を別々に表示します。",

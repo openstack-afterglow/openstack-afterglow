@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "Måles ikke",
 	"hostTable.gap.notAllocated": "Ikke i tildelingslisten",
 	"hostTable.gap.sharedServiceHost": "Delt vertsnavn for tjeneste",
+	"hostTable.emptyUnverified": "Vertslisten kunne ikke leses. Det betyr ikke at det ikke finnes verter.",
 	"hostTable.gapHelp.notObserved": "Nova har denne verten, men innsamleren har ikke observert tjenestevertens navn eller adresse. Den følger høyst 64 verter, fra nova-compute-tjenester og monitoring.host_healthcheck_targets.",
 	"hostTable.gapHelp.notAllocated": "Verten måles, men ingen Nova-hypervisor har samme tjenestevertsnavn eller adresse. Registreringen kan være fjernet, eller målet kan være satt opp med et annet navn.",
 	"hostTable.gapHelp.sharedServiceHost": "Flere hypervisorer bruker samme Nova-tjenestevert, så målingen kan ikke knyttes til én av dem. Tildeling og måling vises hver for seg.",

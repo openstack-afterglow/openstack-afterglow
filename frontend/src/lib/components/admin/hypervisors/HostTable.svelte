@@ -18,7 +18,7 @@
 	import HostMetricCell from './HostMetricCell.svelte';
 	import HostRowDetail from './HostRowDetail.svelte';
 	import HypervisorUsageBar from './HypervisorUsageBar.svelte';
-	import { allocated, gpuFor, hostOverall, type HostRow, type HostSources, type HypervisorRow } from './hostInventory';
+	import { allocated, gpuFor, hostOverall, sendsHeartbeat, type HostRow, type HostSources, type HypervisorRow } from './hostInventory';
 
 	let { rows, sources, expectedRows, selectedId, onSelect }: {
 		rows: HostRow[];
@@ -45,9 +45,10 @@
 	const metricReady = (row: HostRow) => sources.verified && row.observation?.reachability.status === 'up';
 	const worst = (row: HostRow, kind: 'reachability' | 'heartbeat') => {
 		if (!sources.verified) return 'unknown';
-		const states = row.observations.map((host) => host[kind].status);
+		const states = row.observations.filter((host) => kind === 'reachability' || sendsHeartbeat(host)).map((host) => host[kind].status);
 		return states.includes('down') ? 'down' : states.length && states.every((state) => state === 'up') ? 'up' : 'unknown';
 	};
+	const serviceText = (row: HostRow) => t(row.observations.some(sendsHeartbeat) ? `hostHealth.heartbeat.${worst(row, 'heartbeat')}` : 'hostTable.notReported');
 	const gpuOf = (row: HostRow) => row.allocation ? gpuFor(row.allocation, sources.gpu) : null;
 	const gpuModels = (row: HostRow) => gpuOf(row)?.host?.gpu_groups.map((group) => group.device_name) ?? [];
 	const vcpuOf = (row: HypervisorRow) => allocated(row.vcpus_used, row.vcpus_allowed, row.vcpus);
@@ -70,7 +71,7 @@
 		{ key: 'state', label: t('hypervisors.connection.label'), value: (row) => row.allocation && t(row.allocation.state === 'up' ? 'hypervisors.connection.up' : 'hypervisors.connection.down') },
 		{ key: 'status', label: t('hypervisors.scheduling.label'), value: (row) => row.allocation && t(row.allocation.status === 'enabled' ? 'hypervisors.scheduling.enabled' : 'hypervisors.scheduling.disabled') },
 		{ key: 'probe', label: t('hostHealth.probe'), value: (row) => row.observations.length ? t(`hostHealth.connection.${worst(row, 'reachability')}`) : null },
-		{ key: 'service', label: t('hostHealth.service'), value: (row) => row.observations.length ? t(`hostHealth.heartbeat.${worst(row, 'heartbeat')}`) : null },
+		{ key: 'service', label: t('hostHealth.service'), value: (row) => row.observations.length ? serviceText(row) : null },
 		{ key: 'cpu_model', label: t('hypervisors.cpuModel'), value: (row) => row.allocation?.cpu_model },
 		{ key: 'gpu_model', label: t('hypervisors.table.gpuModel'), value: (row) => gpuModels(row).join(', ') || null, filterValues: gpuModels },
 	]);
@@ -93,6 +94,9 @@
 		if (sources.observation !== 'current') return t(sources.observation === 'loading' ? 'hostTable.pendingObservation' : `hostTable.sourceState.${sources.observation}`);
 		return t(row.gap ? `hostTable.gap.${row.gap}` : 'hostTable.overall.unknown');
 	}
+	/** An empty list proves there are no hosts only when neither source is missing. */
+	const emptyText = $derived(rows.length ? tc('table.noMatches')
+		: t(sources.allocation === 'current' && (sources.observation === 'current' || sources.observation === 'disabled') ? 'hypervisors.page.empty' : 'hostTable.emptyUnverified'));
 	/** Rows flash only for a change of state or allocation; measurements move on every cycle. */
 	const changeKey = (row: HostRow) => [row.allocation?.state, row.allocation?.status, row.allocation?.running_vms, row.allocation?.vcpus_used, row.allocation?.memory_used_mb, sources.verified && row.observations.map((host) => [host.reachability.status, host.heartbeat.status])];
 	const DOT = { up: 'success', down: 'danger', unknown: 'neutral' } as const;
@@ -108,7 +112,7 @@
 	<ul class="signals">
 		{#if row.observations.length}
 			{@render signal(t('hostTable.signal.node'), t(`hostHealth.connection.${reach}`), DOT[reach])}
-			{@render signal(t('hostTable.signal.service'), t(`hostHealth.heartbeat.${beat}`), DOT[beat])}
+			{@render signal(t('hostTable.signal.service'), serviceText(row), DOT[beat])}
 		{:else if sources.observation === 'loading'}
 			<li><HostCellPending label={t('hostTable.pendingObservation')} /></li><li><HostCellPending label="" offset={3} /></li>
 		{:else}{@render signal(t('hostTable.signal.node'), observationGap(row), 'neutral')}{/if}
@@ -190,7 +194,7 @@
 		{#each { length: placeholders } as _, index (index)}
 			<div class="host-card-pending" data-host-placeholder aria-hidden="true"><HostCellPending label="" offset={index} /></div>
 		{/each}
-		{#if !view.rows.length && !placeholders}<p class="py-4 text-sm text-ink-2">{rows.length ? tc('table.noMatches') : t('hypervisors.page.empty')}</p>{/if}
+		{#if !view.rows.length && !placeholders}<p class="py-4 text-sm text-ink-2">{emptyText}</p>{/if}
 	{/snippet}
 	<TableShell density="compact">
 		<table aria-label={t('hostTable.title')} style="table-layout: fixed; min-width: 60rem;">
@@ -222,7 +226,7 @@
 					<tr class="host-row" data-host-placeholder aria-hidden="true">{#each { length: COLUMN_COUNT } as _, column (column)}<td><HostCellPending label="" offset={index * COLUMN_COUNT + column} /></td>{/each}</tr>
 				{/each}
 				{#if !view.rows.length && !placeholders}
-					<TablePlaceholderRow colspan={COLUMN_COUNT}><p class="p-4 text-sm text-ink-2">{rows.length ? tc('table.noMatches') : t('hypervisors.page.empty')}</p></TablePlaceholderRow>
+					<TablePlaceholderRow colspan={COLUMN_COUNT}><p class="p-4 text-sm text-ink-2">{emptyText}</p></TablePlaceholderRow>
 				{/if}
 			</tbody>
 		</table>

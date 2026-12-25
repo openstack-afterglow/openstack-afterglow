@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "Tidak diukur",
 	"hostTable.gap.notAllocated": "Tiada dalam senarai peruntukan",
 	"hostTable.gap.sharedServiceHost": "Nama hos servis dikongsi",
+	"hostTable.emptyUnverified": "Senarai hos tidak dapat dibaca. Ini tidak bermaksud tiada hos.",
 	"hostTable.gapHelp.notObserved": "Nova menyenaraikan hos ini, tetapi pengumpul tidak memerhati nama hos servis atau alamatnya. Paling banyak 64 hos dipantau, daripada servis nova-compute dan monitoring.host_healthcheck_targets.",
 	"hostTable.gapHelp.notAllocated": "Hos ini diukur, tetapi tiada hipervisor Nova dengan nama hos servis atau alamat yang sama. Pendaftarannya mungkin telah dibuang, atau sasaran dikonfigurasi dengan nama lain.",
 	"hostTable.gapHelp.sharedServiceHost": "Beberapa hipervisor menggunakan hos servis Nova yang sama, jadi ukuran tidak dapat dipadankan dengan satu daripadanya. Peruntukan dan ukuran dipaparkan berasingan.",

@@ -738,6 +738,7 @@
 	"hostTable.gap.notObserved": "Không được đo",
 	"hostTable.gap.notAllocated": "Không có trong danh sách phân bổ",
 	"hostTable.gap.sharedServiceHost": "Trùng tên máy chủ dịch vụ",
+	"hostTable.emptyUnverified": "Không đọc được danh sách máy chủ. Điều này không có nghĩa là không có máy chủ nào.",
 	"hostTable.gapHelp.notObserved": "Nova có máy chủ này nhưng bộ thu thập không quan sát được tên máy chủ dịch vụ hoặc địa chỉ của nó. Tối đa 64 máy chủ được theo dõi, lấy từ dịch vụ nova-compute và monitoring.host_healthcheck_targets.",
 	"hostTable.gapHelp.notAllocated": "Máy chủ này được đo nhưng không có trình giám sát máy ảo Nova nào trùng tên máy chủ dịch vụ hoặc địa chỉ. Có thể đăng ký đã bị gỡ hoặc mục tiêu được cấu hình bằng tên khác.",
 	"hostTable.gapHelp.sharedServiceHost": "Nhiều trình giám sát máy ảo dùng chung một máy chủ dịch vụ Nova nên không thể gán số đo cho một máy. Phân bổ và số đo được hiển thị riêng.",
