@@ -180,6 +180,7 @@
 	"resize.errorCapacity": "Ingen vert har nok plass til den valgte størrelsen.",
 	"resize.errorUnchecked": "Kunne ikke kontrollere kvoten eller vertskapasiteten. Prøv igjen senere.",
 	"resize.errorVolumeBusy": "Prøv igjen når datavolumoperasjonen er ferdig.",
+	"resize.errorCopying": "Et øyeblikksbilde eller en sikkerhetskopi av en disk blir laget nå. Prøv igjen når det er ferdig.",
 	"resize.errorBorrowed": "Lever først tilbake volumene som er lånt fra andre prosjekter. Prøv igjen når tilbakeleveringen er fullført.",
 	"resize.errorGrantBusy": "Tilgangen for en reservasjon behandles. Prøv igjen om litt.",
 	"resize.errorShares": "Koble først fillagringen fra denne instansen.",

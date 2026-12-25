@@ -2603,9 +2603,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "1d7242e20ff9732fd24d0ef5168a0cbc43893d2e579ee2816ea74c4dad6946d9",
-  "reviewed_at": "2026-12-25T20:13:03Z",
-  "summary": "Merge 1.58.11 into the resident disk protection: a running copy also refuses preparing a new resident size, and the removal dialog uses the shared confirmation field; no schema, dependency or topology change"
+  "source_sha256": "4df5a037e58c932b2f742fd22cc11ff5a6e2bf395c2c28c1b90f2472d0095cd9",
+  "reviewed_at": "2026-12-25T20:20:27Z",
+  "summary": "Merge 1.58.11 into the resident disk protection: a running copy also refuses preparing a new resident size and names the reason, and the removal dialog uses the shared confirmation field; no schema, dependency or topology change"
 }
 ```
 <!-- architecture-review:end -->

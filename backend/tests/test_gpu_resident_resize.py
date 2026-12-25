@@ -996,6 +996,7 @@ async def test_only_flavors_with_the_same_gpus_and_room_for_the_disk_are_offered
         ("multiattach", "volume_identity"),
         ("foreign_disk", "volume_identity"),
         ("detached_disk", "volume_identity"),
+        ("copied_disk", "backup_running"),
         ("other_image", "boot_identity"),
         ("image_boot", "boot_identity"),
         ("foreign_server", "server_identity"),
@@ -1025,6 +1026,8 @@ async def test_refuses_before_anything_changes(env, fault, code):
         cloud.disks[DATA].project_id = "foreign"
     elif fault == "detached_disk":
         cloud.disks[DATA].attachments = []
+    elif fault == "copied_disk":  # A manual backup, which no schedule knows about.
+        cloud.disks[ROOT].status = "backing-up"
     elif fault == "other_image":
         cloud.disks[ROOT].volume_image_metadata = {"image_id": "image-2"}
     elif fault == "image_boot":

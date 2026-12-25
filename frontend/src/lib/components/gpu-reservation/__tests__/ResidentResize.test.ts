@@ -266,6 +266,7 @@ it('polls while it works and reports the end to the page', async () => {
 });
 
 it('never shows an internal code and never advises removing an unfinished instance', () => {
+	expect(residentResizeErrorText('gpu_resident_resize_backup_running')).toBe(t('resize.errorCopying'));
 	expect(residentResizeErrorText('gpu_resident_resize_something_new')).toBe(t('resize.errorOther'));
 	expect(residentResizeErrorText(null)).toBe(t('resize.errorOther'));
 	expect(bookingResizeNotice({ status: 'active', last_error_code: 'gpu_resident_resizing' })).toBe(t('resize.bookingWorking'));
