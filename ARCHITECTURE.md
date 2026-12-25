@@ -2636,9 +2636,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5836334ddc6f422af2ed4607b8696401fc5d631447ad89a9f8cd2f7e6e27703c",
-  "reviewed_at": "2026-12-25T21:53:02Z",
-  "summary": "GPU 예약 탭·상주 생성 마법사·진행 카드·상태 관측 API를 1.58.15와 합쳤다. migration은 없다."
+  "source_sha256": "4ae3ccf8a8e466718bf1d3866e80718fce06f79be07bd7a6240d3b701c307c6b",
+  "reviewed_at": "2026-12-25T22:12:13Z",
+  "summary": "Reservation tabs, resident wizard and progress card merged with 1.58.15"
 }
 ```
 <!-- architecture-review:end -->
