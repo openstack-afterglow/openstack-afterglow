@@ -7,6 +7,7 @@
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { t } from '$lib/i18n/ns/compute-pools';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
+	import GpuAudioFunctions from './GpuAudioFunctions.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { Alert, Button, Card, Field, TextInput, TextareaInput, SearchSelect } from '$lib/components/ui';
 	let { onChanged }: { onChanged?: () => void } = $props();
@@ -56,6 +57,12 @@
 		try { const policy = await owner.client.policy(); if (owner.current()) accept(policy); }
 		catch (cause) { if (owner.current()) fail(cause); }
 		finally { if (owner.current()) loading = false; }
+	}
+	/** The audio function change saves the policy itself; keep the panel open and show the new revision. */
+	async function reloadPolicy() {
+		const owner = capture();
+		try { const policy = await owner.client.policy(); if (owner.current() && !dirty) accept(policy); }
+		catch (cause) { if (owner.current()) { fail(cause); reloadRequired = true; } }
 	}
 	async function mutate(kind: 'profiles' | 'discover' | 'host', host?: AutomationHost) {
 		if (!allowed() || loading || busy || reloadRequired || !data) return;
@@ -184,6 +191,7 @@
 				{#if dirty}<p class="text-sm text-ink-2">{t('unsavedProfiles')}</p>{/if}
 				<Button variant="primary" disabled={locked || !dirty || parsed === null} onclick={() => mutate('profiles')}>{#if busy}<LoadingState variant="control" label="" aria-hidden="true" />{/if}{busy ? t('saving') : t('saveProfiles')}</Button>
 			</section>
+			{#if data.gpu_profiles.length}<GpuAudioFunctions profiles={data.gpu_profiles} locked={locked || dirty} {capture} onChanged={() => { void reloadPolicy(); onChanged?.(); }} />{/if}
 		{/if}
 	</section>
 </Card>
