@@ -417,8 +417,7 @@ async def test_unmount_follows_the_end_of_the_users_processes_but_not_forever(en
     # A withdrawal that cannot finish does not hold the volume: the unmount is an ordinary one either way.
     await booking(resource_released_at=None)
     assert (await step(env, ident, minutes=0)).step == "unmount"
-    env.cloud.guest_status = None
-    assert (await step(env, ident, minutes=1)).step != "unmount"
+    assert (await step(env, ident, minutes=1)).step == "detach"
 
 
 @pytest.mark.parametrize("change", ["ended", "completed", "deleted"])

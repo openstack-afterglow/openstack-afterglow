@@ -5,7 +5,6 @@ import base64
 import json
 import re
 import shlex
-import subprocess
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -402,7 +401,7 @@ async def test_management_key_and_account_are_domain_isolated(store, vm):
     booking = await _reservation_row(store, lane, status="scheduled", start=NOW, end=NOW + timedelta(hours=1))
     await gpu_resident._grant(booking, NOW)
     await gpu_resident._revoke(await base._read_reservation(booking.reservation_id), NOW + timedelta(hours=1))
-    assert vm.ssh_auth == [(lane.floating_ip, lane.ssh_user, public_b)] * 3
+    assert vm.ssh_auth == [(lane.floating_ip, lane.ssh_user, public_b)] * 4  # probe, sync, grant, revoke
     async with store() as session:
         key_b = await session.get(GpuResidentManagementKey, domain_b)
         assert "PRIVATE KEY" not in key_b.encrypted_private_key
