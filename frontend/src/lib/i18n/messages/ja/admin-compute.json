@@ -731,7 +731,7 @@
 	"hostTable.signal.up": "正常",
 	"hostTable.signal.down": "障害",
 	"hostTable.signal.allowed": "許可",
-	"hostTable.signal.blocked": "ブロック",
+	"hostTable.signal.blocked": "停止",
 	"hostTable.lastKnown": "以前の値",
 	"hostTable.lastKnownState": "以前 {state}",
 	"hostTable.notApplicable": "割り当て対象外",

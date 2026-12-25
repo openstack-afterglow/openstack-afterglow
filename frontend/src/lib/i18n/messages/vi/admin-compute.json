@@ -724,7 +724,7 @@
 	"hostTable.signal.node.up": "Có phản hồi",
 	"hostTable.signal.node.down": "Không phản hồi",
 	"hostTable.signal.service": "Dịch vụ",
-	"hostTable.signal.service.up": "Báo bình thường",
+	"hostTable.signal.service.up": "Báo hoạt động",
 	"hostTable.signal.service.down": "Báo ngừng",
 	"hostTable.signal.nova": "Nova",
 	"hostTable.signal.scheduling": "Lập lịch",

@@ -735,7 +735,7 @@
 	"hostTable.lastKnown": "Sist kjent",
 	"hostTable.lastKnownState": "Var {state}",
 	"hostTable.notApplicable": "Gjelder ikke",
-	"hostTable.notReported": "Ikke rapportert",
+	"hostTable.notReported": "Ikke meldt",
 	"hostTable.noGpu": "Ingen GPU",
 	"hostTable.pendingAllocation": "Laster tildeling",
 	"hostTable.pendingObservation": "Laster målinger",

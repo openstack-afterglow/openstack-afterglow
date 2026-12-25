@@ -730,7 +730,7 @@
 	"hostTable.signal.scheduling": "Penjadualan",
 	"hostTable.signal.up": "Sihat",
 	"hostTable.signal.down": "Tergendala",
-	"hostTable.signal.allowed": "Dibenarkan",
+	"hostTable.signal.allowed": "Diizinkan",
 	"hostTable.signal.blocked": "Disekat",
 	"hostTable.lastKnown": "Nilai terakhir",
 	"hostTable.lastKnownState": "Sebelum ini {state}",

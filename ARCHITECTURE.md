@@ -2581,8 +2581,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "82a0423d7e005800e6d807b70ba800e0c3201ea7b80b6ffacdf4acd9a508d9e1",
-  "reviewed_at": "2026-12-25T19:18:31Z",
+  "source_sha256": "18ba450a45497ef5d4f58ecc8df2890e11da66fded01299147c5aed1871cc771",
+  "reviewed_at": "2026-12-25T19:23:38Z",
   "summary": "Unified hypervisor page: one host row joins Nova allocation, Placement GPU and host-health measurement; hypervisors and gpu-hosts add read time, join identity and unread hosts; no topology or schema change"
 }
 ```
