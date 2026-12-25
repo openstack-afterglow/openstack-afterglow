@@ -780,7 +780,7 @@
 									<p class="text-sm text-ink-2">{bookingGpuLabels(row)}</p>
 								{/if}
 								{#if row.booked_by}<p class="mt-1 text-sm text-ink-2">{row.booked_by}</p>{/if}
-								{#if bookingResizeNotice(row.last_error_code)}<p class="mt-1 text-sm text-ink-1">{bookingResizeNotice(row.last_error_code)}</p>{/if}
+								{#if bookingResizeNotice(row)}<p class="mt-1 text-sm text-ink-1">{bookingResizeNotice(row)}</p>{/if}
 								{#if row.note}<p class="mt-1 break-words text-sm text-ink-1">{row.note}</p>{/if}
 								{#if row.mode === 'on_demand' && row.can_manage && row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
 							</div>

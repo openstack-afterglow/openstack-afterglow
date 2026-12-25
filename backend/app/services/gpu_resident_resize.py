@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
@@ -342,6 +342,12 @@ async def retry(principal, resident_id) -> dict:
         row.revision += 1
         row.step_at = row.due_at = now
         resident.status, resident.last_error_code, resident.updated_at = STATUS, None, now
+        # The people waiting see that it is being worked on again, not that it is stuck.
+        await session.execute(
+            update(GpuReservation)
+            .where(GpuReservation.resident_id == resident_id, GpuReservation.last_error_code == ATTENTION)
+            .values(last_error_code=BOOKING_NOTICE)
+        )
         await session.commit()
         return dto(row)
 
@@ -399,6 +405,30 @@ async def holds(arguments) -> bool:
     return bool(held) and not held.isdisjoint(_strings(arguments))
 
 
+def busy() -> HTTPException:
+    return HTTPException(
+        409,
+        {
+            "code": PREFIX + "in_progress",
+            "message": "상주 GPU 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
+        },
+    )
+
+
+async def changing(server) -> bool:
+    """Whether a server belongs to a resident with an unfinished resize, also before its ID has been recorded.
+
+    For background work that reads servers itself: schedules must not stop, shelve or delete one of them.
+    """
+    labels = server.get("metadata") if isinstance(server, dict) else getattr(server, "metadata", None)
+    resident_id = labels.get(native.RESIDENT) if isinstance(labels, dict) else None
+    if not resident_id or base.get_session_factory() is None:
+        return False
+    async with base._storage() as session:
+        row = await session.get(Resize, resident_id)
+    return row is not None and unresolved(row)
+
+
 async def guard_resources(request: Request) -> None:
     """Router dependency: refuse a write whose path or JSON body names a held resource."""
     if request.method in {"GET", "HEAD", "OPTIONS"}:
@@ -412,10 +442,4 @@ async def guard_resources(request: Request) -> None:
     except ValueError:
         pass  # No JSON body: an ID can only be in the path.
     if named & held:
-        raise HTTPException(
-            409,
-            {
-                "code": PREFIX + "in_progress",
-                "message": "상주 GPU 인스턴스의 CPU·메모리를 변경하는 중입니다. 완료된 뒤 다시 시도하세요",
-            },
-        )
+        raise busy()

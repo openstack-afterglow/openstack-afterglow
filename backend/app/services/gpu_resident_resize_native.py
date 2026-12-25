@@ -42,6 +42,10 @@ def owned_server(server, resident, server_id):
         raise Unsafe("server_identity")
 
 
+def _labels(server):
+    return {key: value for key, value in server.metadata.items() if key != ATTEMPT}
+
+
 def attachments(conn, server_id):
     # 2.79 is the first Nova attachment API version that returns the delete flag.
     # A missing or null flag is never interpreted as False.
@@ -138,7 +142,7 @@ def snapshot(conn, resident, facts):
         "name": server.name,
         "zone": server.availability_zone,
         "key_name": server.key_name,
-        "metadata": {key: value for key, value in server.metadata.items() if key != ATTEMPT},
+        "metadata": _labels(server),
         "ports": ports,
     }
 
@@ -229,6 +233,8 @@ def assert_deletable(conn, resident, facts):
     owned_server(server, resident, facts["old_server"])
     if server.status != "SHUTOFF" or server.task_state:
         raise Unsafe("not_ready")
+    if _labels(server) != facts["metadata"]:
+        raise Unsafe("changed")  # The new server would get the old labels, for example an earlier expiry.
     disks(conn, resident, server, expected=facts)
     ports(conn, resident, facts, "")
     if list(conn.network.ports(device_id=server.id)):

@@ -36,7 +36,7 @@
 		if (reservation.status === 'active') return 'active';
 		return 'waiting';
 	});
-	const resizeNotice = $derived(phase === 'ended' || phase === 'terminal' ? undefined : bookingResizeNotice(reservation.last_error_code));
+	const resizeNotice = $derived(phase === 'ended' || phase === 'terminal' ? undefined : bookingResizeNotice(reservation));
 	const phaseLabel = $derived(
 		phase === 'ended' ? t('access.phaseEnded')
 			: phase === 'scheduled' ? t('access.phaseScheduled')

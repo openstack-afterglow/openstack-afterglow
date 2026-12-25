@@ -22,7 +22,10 @@ export function residentResizeUnfinished(resident: { status: string; last_error_
 }
 
 /** For the person who booked: why the instance is not available although the booking runs. */
-export function bookingResizeNotice(code: string | null | undefined): string | undefined {
+export function bookingResizeNotice(booking: { status: string; last_error_code?: string | null }): string | undefined {
+	const code = booking.last_error_code;
+	// An ended booking can wait for its key to be withdrawn: nobody will connect with it again.
+	if (['completed', 'cancelled', 'failed', 'closed'].includes(booking.status)) return;
 	if (code === 'gpu_resident_resizing') return tr('resize.bookingWorking');
 	if (code === 'gpu_resident_resize_attention') return tr('resize.bookingAttention');
 }

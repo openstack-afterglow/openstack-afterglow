@@ -456,6 +456,10 @@ async def _cycle(conn, project_id, server_id, clock, redis):
             return  # Exact scoped native 404 only; no inventory row is an authority.
         if info and datetime.fromisoformat(info.expires_at.replace("Z", "+00:00")) > clock:
             return
+        from app.services import gpu_resident_resize
+
+        if await gpu_resident_resize.changing(server):
+            return  # Its schedule moves to the new server and stays due.
         status = _value(server, "status")
         key = f"{lease.key}:vm-state:{status}:{info.revision if info else 'adoption'}"
         if await redis.exists(key):

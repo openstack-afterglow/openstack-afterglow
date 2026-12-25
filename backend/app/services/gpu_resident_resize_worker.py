@@ -147,7 +147,7 @@ async def _end(row, at, result, *, code, server_id, status, flavor_id) -> tuple[
                 .where(
                     Extension.project_id == resident.project_id,
                     Extension.instance_id == facts["old_server"],
-                    Extension.status.in_(("pending", "deferred")),
+                    Extension.status.in_(("pending", "deferred", "applying", "uncertain")),
                 )
                 .values(instance_id=server_id)
             )
