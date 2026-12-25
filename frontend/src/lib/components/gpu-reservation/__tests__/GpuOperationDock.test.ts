@@ -73,7 +73,7 @@ describe('progress card', () => {
 	});
 
 	it('keeps several operations small: only the newest is open until the person decides otherwise', async () => {
-		answer = () => ({ residents: [status(), status({ resident_id: 'two', name: 'Second' })] });
+		answer = () => ({ residents: [status({}), status({ resident_id: 'two', name: 'Second' })] });
 		render(GpuOperationDock);
 		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
 		gpuOperations.track({ id: 'two', kind: 'create', name: 'Second' });
