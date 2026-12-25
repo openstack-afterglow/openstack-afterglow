@@ -169,8 +169,9 @@ async def test_package_operations_take_the_database_character_set(canonical_sche
     """Production has a utf8mb3 default: a foreign key to a table of another character set would be refused."""
     url, engine, _ = canonical_schema
     async with engine.begin() as conn:
-        before = (await conn.execute(text("SELECT @@character_set_database"))).scalar_one()
-        await conn.exec_driver_sql("ALTER DATABASE CHARACTER SET utf8mb3")
+        before = (await conn.execute(text("SELECT @@character_set_database, @@collation_database"))).one()
+        # MariaDB 11.8 would otherwise choose uca1400, which other tables of the schema do not support.
+        await conn.exec_driver_sql("ALTER DATABASE CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci")
     try:
         assert await bootstrap_database(url) is False
         await verify_database(url)
@@ -190,7 +191,7 @@ async def test_package_operations_take_the_database_character_set(canonical_sche
         await verify_database(url)
     finally:
         async with engine.begin() as conn:
-            await conn.exec_driver_sql(f"ALTER DATABASE CHARACTER SET {before}")
+            await conn.exec_driver_sql(f"ALTER DATABASE CHARACTER SET {before[0]} COLLATE {before[1]}")
 
 
 async def test_read_only_verifier_rejects_missing_and_incompatible_schema_without_repair(canonical_schema):
