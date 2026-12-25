@@ -232,6 +232,21 @@ def user_credentials(conn, source) -> dict:
     return result
 
 
+def owners(source) -> dict:
+    """The users and projects that a new row can name. Machine accounts are not offered."""
+    system = set(source["system_users"])
+
+    def rows(kind):
+        found = [
+            {"id": key, "name": name, "domain_id": domain_id, "domain_name": source["domains"].get(domain_id, "")}
+            for key, (name, domain_id) in source[kind].items()
+            if key not in system
+        ]
+        return sorted(found, key=lambda row: (row["name"].casefold(), row["domain_name"].casefold(), row["id"]))
+
+    return {"users": rows("users"), "projects": rows("projects"), "failures": source["failures"]}
+
+
 # ── one exact row ───────────────────────────────────────────────────────────
 
 

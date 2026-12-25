@@ -176,6 +176,16 @@ async def list_all_user_credentials(refresh: bool = Query(False), conn=Depends(g
     return await _awaited(load())
 
 
+@router.get("/user-credentials/all/owners")
+async def list_owners(conn=Depends(get_admin_os_conn)):
+    """Names and IDs for the creation form, from the same short-lived directory as the list."""
+
+    async def load():
+        return inventory.owners(await _directory(conn, False))
+
+    return await _awaited(load())
+
+
 @router.get("/application-credentials/all/context")
 async def own_application_context(
     conn=Depends(get_os_conn), directory=Depends(get_admin_os_conn), token_info=Depends(get_token_info)

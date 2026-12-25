@@ -278,7 +278,13 @@ def creation_context(conn, token_info, domain_id=None):
         ],
     }
     if domain_id is None:
-        context.update(project_domain_id=access.project_domain_id, project_name=access.project_name)
+        context.update(
+            user_name=access.username,
+            domain_name=access.user_domain_name,
+            project_name=access.project_name,
+            project_domain_id=access.project_domain_id,
+            project_domain_name=access.project_domain_name,
+        )
     return context
 
 

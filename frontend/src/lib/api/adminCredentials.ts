@@ -6,16 +6,13 @@ import type { ExperienceContext } from '$lib/utils/experience';
 /** Bypass the ordinary GET cache: even explicit sensitive details stay ephemeral.
  * Native Keystone 403 is not evidence that platform system-admin was revoked.
  */
-export async function credentialRequest<T>(path: string, domainId: string, authority: CredentialAuthority, method = 'GET', body?: unknown, experience?: ExperienceContext): Promise<T> {
-  if (!domainId.trim()) throw new ApiError(403, 'credential_scope_denied', 'credential_scope_denied');
-  const [pathname, query = ''] = path.split('?');
-  const params = new URLSearchParams(query);
-  params.set('domain_id', domainId);
-  const response = await fetchWithAuth(`${pathname}?${params}`, {
+export async function credentialRequest<T>(path: string, authority: CredentialAuthority, method = 'GET', body?: unknown, experience?: ExperienceContext): Promise<T> {
+  const response = await fetchWithAuth(path, {
     method, cache: 'no-store', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
+    // One batch reads up to 200 users, a few at a time.
+    signal: AbortSignal.timeout(60_000),
   }, authority.token, authority.projectId, { experience });
   if (!response.ok) {
     // Do not display arbitrary upstream error payloads in a sensitive surface.

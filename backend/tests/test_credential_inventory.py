@@ -220,6 +220,18 @@ async def test_leftover_of_a_deleted_owner_can_be_deleted_as_such(world):
     assert world.credentials == {}
 
 
+async def test_creation_form_names_owners_of_every_domain_without_machine_accounts(world):
+    world.user("machine", "afterglow-auto-backup", "default")
+    async with world.client() as client:
+        body = (await client.get(f"{USERS}/owners")).json()
+    assert [(row["id"], row["domain_name"]) for row in body["users"]] == [
+        ("kim-default", "Default"),
+        ("kim-tenant", "Tenant"),
+        ("root", "Default"),
+    ]
+    assert {row["id"] for row in body["projects"]} == {"lab-default", "lab-tenant"} and body["failures"] == []
+
+
 async def test_issue_for_a_project_of_another_domain_with_implied_roles(world):
     """Both blocked issuing before: a foreign-domain project, and a role that implies another."""
     world.tokens["admin-token"]["project"] = "lab-tenant"
@@ -229,6 +241,7 @@ async def test_issue_for_a_project_of_another_domain_with_implied_roles(world):
         member = next(role for role in context["roles"] if role["name"] == "member")
         assert member["implies"] == ["reader-id"]
         assert (context["domain_id"], context["project_domain_id"]) == ("default", "tenant")
+        assert (context["user_name"], context["project_name"], context["project_domain_name"]) == ("root", "lab", "Tenant")
         response = await client.post(APPS, json={"name": "robot", "role_ids": ["member-id"]})
     assert response.status_code == 201, response.text
     assert response.json()["secret"] == "ISSUED-APP-SECRET"
@@ -270,6 +283,7 @@ async def test_administrator_creates_and_edits_for_a_named_user(world):
         ("GET", APPS),
         ("GET", USERS),
         ("GET", f"{APPS}/context"),
+        ("GET", f"{USERS}/owners"),
         ("POST", APPS),
         ("POST", USERS),
         ("GET", f"{APPS}/x"),
