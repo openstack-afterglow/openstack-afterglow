@@ -18,7 +18,7 @@
 		onClose?: () => void;
 	} = $props();
 	const locked = $derived(!!controller.schedule && !['active', 'blocked', 'complete'].includes(controller.schedule.state));
-	const draftError = $derived(usageDraftError(controller.draft, controller.schedule?.expires_at ?? undefined, Date.now(), controller.schedule?.starts_at));
+	const draftError = $derived(usageDraftError(controller.draft, controller.schedule?.expires_at, Date.now(), controller.schedule?.starts_at));
 	const resumeError = $derived.by(() => {
 		if (!controller.schedule || !['blocked', 'complete'].includes(controller.schedule.state)) return null;
 		const expires = fromLocalDateTime(controller.draft.expiresLocal);

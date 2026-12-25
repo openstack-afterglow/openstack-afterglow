@@ -52,7 +52,7 @@ describe('usage schedule edit on a Waygate gateway', () => {
 		const [path, payload] = transport.post.mock.calls[0];
 		expect(path).toBe('/api/v1/instances/vm-a/usage-schedule/extend');
 		expect(payload).toEqual({ expires_at: expect.any(String), reason: 'VPN still in use', revision: 'revision-a' });
-		expect(Date.parse(payload.expires_at)).toBeGreaterThan(Date.parse(schedule.expires_at));
+		expect(Date.parse(payload.expires_at)).toBeGreaterThan(Date.parse(schedule.expires_at!));
 		expect(transport.put).not.toHaveBeenCalled();
 	});
 

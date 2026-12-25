@@ -76,7 +76,7 @@ export function scheduleDraft(schedule: UsageScheduleInfo): UsageScheduleDraft {
 }
 
 export type UsageDraftError = 'invalidDate' | 'pastDate' | 'shorterDate' | 'beforeStart' | 'reasonRequired' | 'reasonInvalid' | 'invalidConsent';
-export function usageDraftError(draft: UsageScheduleDraft, currentExpiry?: string, now = Date.now(), startsAt?: string): UsageDraftError | null {
+export function usageDraftError(draft: UsageScheduleDraft, currentExpiry?: string | null, now = Date.now(), startsAt?: string): UsageDraftError | null {
 	const expires = fromLocalDateTime(draft.expiresLocal);
 	if (!expires) return 'invalidDate';
 	const changed = !currentExpiry || draft.expiresLocal !== toLocalDateTime(currentExpiry);
@@ -90,7 +90,7 @@ export function usageDraftError(draft: UsageScheduleDraft, currentExpiry?: strin
 	return null;
 }
 
-export function usagePayload(draft: UsageScheduleDraft, currentExpiry?: string): UsageScheduleRequest {
+export function usagePayload(draft: UsageScheduleDraft, currentExpiry?: string | null): UsageScheduleRequest {
 	const expires = fromLocalDateTime(draft.expiresLocal);
 	if (!expires) throw new Error('Invalid usage schedule date');
 	// null preserves native expiry on edits and uses the server clock for untouched initial defaults.

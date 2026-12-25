@@ -113,14 +113,14 @@ export function createInstanceUsageController(options: {
 		const owner = snapshot();
 		const previous = schedule;
 		if (!owner.token || !owner.project || !options.canWrite() || !confirmed || loading || saving
-			|| !previous || !['active', 'blocked', 'complete'].includes(previous.state) || usageDraftError(draft, previous.expires_at ?? undefined, Date.now(), previous.starts_at)) return;
+			|| !previous || !['active', 'blocked', 'complete'].includes(previous.state) || usageDraftError(draft, previous.expires_at, Date.now(), previous.starts_at)) return;
 		const extensionOnly = options.extensionOnly?.() ?? false;
 		// An administrator who limits a resident GPU instance changes only its expiry; without one, the date is always explicit.
 		const expires_at = previous.expires_at === null
 			? fromLocalDateTime(draft.expiresLocal) : usagePayload(draft, previous.expires_at).expires_at;
 		const payload = extensionOnly || previous.source === 'gpu-reservation'
 			? { expires_at, reason: draft.reason.trim(), revision: previous.revision }
-			: { ...usagePayload(draft, previous.expires_at ?? undefined), revision: previous.revision };
+			: { ...usagePayload(draft, previous.expires_at), revision: previous.revision };
 		const effectiveExpiry = payload.expires_at ?? previous.expires_at ?? '';
 		if (['blocked', 'complete'].includes(previous.state) && Date.parse(effectiveExpiry) <= Date.now()) {
 			error = t('pastDate');
