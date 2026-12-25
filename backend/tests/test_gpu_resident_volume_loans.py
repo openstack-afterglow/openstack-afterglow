@@ -180,6 +180,9 @@ async def env(monkeypatch, tmp_path):
 
         access = AsyncMock(return_value={"roles": ["member"]})
         mail = AsyncMock()
+        # NOW is fixed at import; a slow suite must not see the wall clock run ahead of it.
+        real_clock = worker.base._clock
+        monkeypatch.setattr(worker.base, "_clock", lambda now=None: real_clock(now or NOW))
         monkeypatch.setattr(loans, "open_connection", open_connection)
         for module in (loans, worker, owned_worker):
             monkeypatch.setattr(module, "run_native", native)
