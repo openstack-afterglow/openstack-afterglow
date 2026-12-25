@@ -9,6 +9,7 @@ import { fileStorageSteps, volumeSnapshotSteps } from './steps/storage-files';
 import { loadBalancerSteps, routerSteps } from './steps/network-lb-router';
 import { containerClusterSteps, databaseInstanceSteps } from './steps/database-containers';
 import { databaseBackupSteps } from './steps/database-backups';
+import { gpuReservationSteps, gpuResidentCreateSteps } from './steps/gpu-reservations';
 import { instanceDetailDeleteSteps } from './steps/compute-instances';
 import { adminProjectSteps, adminFlavorSteps, adminNetworkLifecycleSteps, adminRouterSteps, adminFloatingIpSteps } from './steps/admin-resources';
 import { adminAnnouncementSteps } from './steps/admin-announcements';
@@ -27,6 +28,8 @@ import { adminSettingsSteps } from './steps/admin-settings';
 export const TOUR_IDS = [
 	'vm-create',
 	'instance-detail-delete',
+	'gpu-reservation',
+	'gpu-resident-create',
 	'volume',
 	'buckets',
 	'secrets',
@@ -136,6 +139,8 @@ export interface TourDefinition {
 const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'vm-create': { get label() { return t('tours.vmCreate.label'); }, get summary() { return t('tours.vmCreate.summary'); } },
 	'instance-detail-delete': { get label() { return t('tours.instanceDetailDelete.label'); }, get summary() { return t('tours.instanceDetailDelete.summary'); } },
+	'gpu-reservation': { get label() { return t('tours.gpuReservation.label'); }, get summary() { return t('tours.gpuReservation.summary'); } },
+	'gpu-resident-create': { get label() { return t('tours.gpuResidentCreate.label'); }, get summary() { return t('tours.gpuResidentCreate.summary'); } },
 	volume: { get label() { return t('tours.volume.label'); }, get summary() { return t('tours.volume.summary'); } },
 	buckets: { get label() { return t('tours.buckets.label'); }, get summary() { return t('tours.buckets.summary'); } },
 	secrets: { get label() { return t('tours.secrets.label'); }, get summary() { return t('tours.secrets.summary'); } },
@@ -846,6 +851,8 @@ function imageSteps(admin: boolean): TourStep[] {
 const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	'vm-create': vmCreateSteps,
 	'instance-detail-delete': () => instanceDetailDeleteSteps(vmCreateSteps()),
+	'gpu-reservation': gpuReservationSteps,
+	'gpu-resident-create': gpuResidentCreateSteps,
 	volume: volumeSteps,
 	drover: droverSteps,
 	buckets: bucketSteps,

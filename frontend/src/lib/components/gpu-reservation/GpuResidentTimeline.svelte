@@ -259,7 +259,7 @@
 
 <section aria-labelledby="gpu-timeline-title" class="min-w-0 space-y-2">
 	<div class="flex flex-wrap items-center gap-2.5">
-		<h1 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h1>
+		<h2 id="gpu-timeline-title" class="me-1 text-lg font-semibold text-ink-0">{t('timeline.title')}</h2>
 		<div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('timeline.navigation')}>
 			<Button variant="secondary" size="sm" ariaLabel={t('timeline.previous')} title={t('timeline.previous')} disabled={view.start <= now - historyMs} onclick={() => navigate(-1)}>◀</Button>
 			<Button variant="secondary" size="sm" onclick={() => navigate(0)}>{t('timeline.today')}</Button>
@@ -273,7 +273,7 @@
 		</div>
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{#if canRegister}
-				<Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button>
+				<span data-tour="gpu-booking-open"><Button size="sm" class="register-pill" ariaLabel={t('reserve.title')} disabled={!firstBookableLane} onclick={() => { selectionError = ''; onregister(firstBookableLane?.resident_id); }}>+ {t('reserve.title')}</Button></span>
 			{/if}
 			{#if refresh}{@render refresh()}{/if}
 			{#if onopenkeys}<Button variant="link" size="sm" onclick={onopenkeys}>{t('keys.title')}</Button>{/if}

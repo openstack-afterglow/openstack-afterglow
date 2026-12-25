@@ -866,6 +866,12 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 관리자가 정한 만료일은 날짜·사유나 `extended_at/by` 기록이 기본값과 달라 덮어쓰지 않는다. 만료 없는 일정에는 연장 요청이 409이고, 만료일 없이 만료 동작만 바꾸는 요청은 422다. 연결한(`linked`) 인스턴스는 사용자 소유이며 상주 등록은 예약 일정만 빌려 쓰므로 일반 인스턴스의 일정 규칙을 그대로 따른다. 연결을 해제한 뒤 만료 없는 서버가 사용자에게 남는 일도 막는다.
 
+**상주 상태 관측.** 워커는 값이 바뀔 때만 `gpu_resident_instances`를 쓰므로 행만으로는 정상과 "한 시간째 아무도 보지 않음"을 구분할 수 없다. 워커는 점검을 마칠 때마다 `gpu_resident_status.record_check`로 시각을 공용 캐시(`afterglow:gpu-resident:check:<id>`, TTL 7일)에 남긴다. 캐시 실패는 워커를 멈추지 않으며, 기록이 없거나 5분보다 오래되면 정상으로 보고하지 않는다. migration은 없다. `GET …/resident-instances/status`(`require_domain_manager`)는 이 기록과 예약·크기 변경·볼륨·VPN 행을 합치고, `GET /gpu-reservations/{id}`는 본인 예약만 돌려준다. `gpu_resident_preflight`는 등록 전 조건을 읽기만 하며, 사설 전용은 등록과 같은 `gpu_management.check_request`로 판정한다.
+
+**GPU 예약 화면.** `gpu-reservations/+page.svelte`가 `?tab=reservations|vpn|manage`를 소유한다. `settings.can_manage`를 받기 전에는 기본 탭만 있고, 볼 수 없는 탭은 `replaceState`로 기본 탭이 된다. `ReservationVpn`은 모든 탭에서 mount된 채 VPN 탭의 필요 여부(`relevance`)를 알린다. `stores/residentCreate.svelte.ts`가 마법사의 초안·단계 검증·차단 조건·제출을 소유하고 `create/ResidentCreatePanel.svelte`는 VM 마법사 부품으로 그리기만 한다. 부팅 디스크 보호는 이름과 디스크 단계의 `ResidentProtectionCreate`가 맡고, 동의와 할당량 확인이 끝난 선택만 생성 요청의 `protection`에 넣는다. 단계를 오가도 선택은 남고 프로젝트를 바꾸면 동의를 지운다. 관리 탭은 상태 목록, 제거 창(`ResidentRemoval`), 보호 개요(`ResidentProtectionOverview`), 패키지 작업(`ResidentPackages`)을 함께 보여 준다. 같은 요청은 같은 `resident_id`를 idempotency key로 재사용한다.
+
+`stores/gpuOperations.svelte.ts`는 접수된 생성·연결·예약을 추적한다. 상태는 위 두 GET에서만 오며, 항목마다 API 주소·세션·사용자·도메인·프로젝트 owner를 기록해 다른 범위에서는 보여 주지도 묻지도 않는다. 진행 중 4초, 사람이나 시각을 기다리면 30초 간격이며 끝난 항목만 남으면 멈춘다. `sessionStorage`에 저장해 새로고침 뒤 이어 가고 로그아웃하면 지운다. `GpuOperationDock`은 루트 layout의 `data-background-operation-stack`에 있다. 투어 `gpu-reservation`과 `gpu-resident-create`는 `mockup/gpuReservations.ts`의 예시 데이터로만 진행되며, 후자는 튜토리얼 관리자 화면에서만 시작한다.
+
 상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
 
 상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 예약이 끝나면 계정을 닫고 그 UID의 프로세스를 모두 끝낸다.
@@ -2630,9 +2636,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ab9be6fa93d7280c6c47c592b5b003ea8a12a7543fc9887c9489a3ccc643bf74",
-  "reviewed_at": "2026-12-25T22:10:41Z",
-  "summary": "Package guard works with GNU awk"
+  "source_sha256": "5836334ddc6f422af2ed4607b8696401fc5d631447ad89a9f8cd2f7e6e27703c",
+  "reviewed_at": "2026-12-25T21:53:02Z",
+  "summary": "GPU 예약 탭·상주 생성 마법사·진행 카드·상태 관측 API를 1.58.15와 합쳤다. migration은 없다."
 }
 ```
 <!-- architecture-review:end -->

@@ -1,21 +1,23 @@
 <script lang="ts">
-	import { SvelteMap } from 'svelte/reactivity';
+	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
-	import { Alert, Button, Field, SelectInput } from '$lib/components/ui';
+	import { Alert, Button } from '$lib/components/ui';
+	import { t as tc } from '$lib/i18n/ns/common';
+	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { ImageInfo } from '$lib/types/compute';
-	import type { FlavorOption } from '$lib/types/flavor';
-	import type { ResidentInstance, ResidentManagement } from '$lib/types/gpuReservation';
-	import type { NetworkInfo } from '$lib/types/networks';
+	import type { ResidentInstance, ResidentLaneMetrics, ResidentMetricsResponse, ResidentStatus, ResidentStatusResponse } from '$lib/types/gpuReservation';
 	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
-	import { residentManagementLabel, residentRemovalLabel } from '$lib/utils/residentStatus';
-	import GpuResidentCreateForm from './GpuResidentCreateForm.svelte';
+	import { READ_STALE_MS } from '$lib/utils/residentState';
+	import { residentRemovalLabel } from '$lib/utils/residentStatus';
+	import ResidentCreatePanel from './create/ResidentCreatePanel.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
+	import GpuTutorialStart from './GpuTutorialStart.svelte';
 	import ResidentPackages from './ResidentPackages.svelte';
 	import ResidentProtectionOverview from './ResidentProtectionOverview.svelte';
 	import ResidentRemoval from './ResidentRemoval.svelte';
@@ -23,7 +25,6 @@
 	interface Props {
 		residents: ResidentInstance[];
 		canManage: boolean;
-		loading: boolean;
 		onopendetail?: (id: string) => void;
 		onchanged: () => void | Promise<void>;
 		managementAccount?: string | null;
@@ -31,43 +32,101 @@
 		vpnAvailable?: boolean;
 		vpnOnlyAvailable?: boolean;
 	}
-	let { residents, canManage, loading, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false }: Props = $props();
+	let { residents, canManage, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false }: Props = $props();
+
+	const BASE = '/api/v1/gpu-reservations';
+	const BUSY_POLL_MS = 5000;
+	const IDLE_POLL_MS = 20_000;
+	const USAGE_WINDOW_MS = 15 * 60_000;
 	const id = $props.id();
 	const scope = $derived(sessionScopeKey($auth));
 	const authorized = $derived(canManage && $authReady && !$logoutInProgress && !$projectSwitching);
 	const projects = $derived.by(() => {
 		const { availableProjects, projectId, projectName } = $auth;
-		if (!projectId || availableProjects.some(project => project.id === projectId)) return availableProjects;
+		if (!projectId || availableProjects.some((project) => project.id === projectId)) return availableProjects;
 		return [{ id: projectId, name: projectName || projectId }, ...availableProjects];
 	});
-	let requested = $state<{ scope: string; id: string } | null>(null);
-	const projectId = $derived(requested?.scope === scope && projects.some(project => project.id === requested?.id)
-		? requested.id : $auth.projectId ?? projects[0]?.id ?? '');
-	const catalogs = $derived.by(() => {
-		if (!authorized || !scope) return null;
-		return new SvelteMap<string, { flavors: FlavorOption[]; images: ImageInfo[]; networks: NetworkInfo[] }>();
-	});
-	const managementChoices: readonly ResidentManagement[] = ['managed', 'linked'];
-	let management = $state<ResidentManagement>('managed');
-	let copyFeedback = $state<{ scope: string; field: 'account' | 'publicKey'; copied: boolean } | null>(null);
-	let saving = $state(false);
-	let removing = $state<string | null>(null);
-	let removeError = $state<{ scope: string; message: string } | null>(null);
-	let removal = $state<ResidentInstance | null>(null);
 
-	async function copy(field: 'account' | 'publicKey', value: string): Promise<void> {
-		const owner = scope;
-		let copied = false;
-		try {
-			await navigator.clipboard.writeText(value);
-			copied = true;
-		} catch {
-			// The displayed value remains selectable if clipboard access is denied.
-		}
-		if (scope === owner) copyFeedback = { scope: owner, field, copied };
+	let rows = $state.raw<ResidentStatus[] | null>(null);
+	let usage = $state.raw<ReadonlyMap<string, ResidentLaneMetrics>>(new Map());
+	let readAt = $state<number | null>(null);
+	let readFailed = $state(false);
+	let reading = $state(false);
+	let now = $state(Date.now());
+	let creating = $state(false);
+	let removing = $state<string | null>(null);
+	let removal = $state<ResidentInstance | null>(null);
+	let removeError = $state('');
+	interface Session { controller: AbortController; read: number; timer?: ReturnType<typeof setTimeout> }
+	let current: Session | undefined;
+
+	const fresh = $derived(readAt !== null && !readFailed && now - readAt < READ_STALE_MS);
+	const time = $derived(new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+
+	$effect(() => {
+		if (!authorized || !scope) return;
+		const session: Session = { controller: new AbortController(), read: 0 };
+		current = session;
+		// Another person or project must never see what was loaded before.
+		rows = null;
+		usage = new Map();
+		readAt = null;
+		readFailed = false;
+		creating = false;
+		removal = null;
+		removeError = '';
+		untrack(() => void refresh());
+		const clock = setInterval(() => { now = Date.now(); }, 5000);
+		const wake = (): void => { if (document.visibilityState === 'visible') void refresh(); };
+		document.addEventListener('visibilitychange', wake);
+		return () => {
+			session.controller.abort();
+			clearTimeout(session.timer);
+			clearInterval(clock);
+			document.removeEventListener('visibilitychange', wake);
+		};
+	});
+
+	function busy(row: ResidentStatus): boolean {
+		return !['ready', 'error'].includes(row.status) || Boolean(row.resize && !row.resize.result) || row.volumes.working > 0;
 	}
 
-	async function remove(resident: ResidentInstance): Promise<void> {
+	async function refresh(): Promise<void> {
+		const session = current;
+		const { token, projectId } = $auth;
+		if (!session || session.controller.signal.aborted || !token || !projectId) return;
+		clearTimeout(session.timer);
+		const read = ++session.read;
+		const options = { signal: session.controller.signal, refresh: true };
+		const live = (): boolean => !session.controller.signal.aborted && read === session.read;
+		reading = true;
+		const params = new URLSearchParams({ from: new Date(Date.now() - USAGE_WINDOW_MS).toISOString(), to: new Date().toISOString() });
+		// Usage is an extra: when it cannot be read the row says so, and the state still shows.
+		void api.get<ResidentMetricsResponse>(`${BASE}/resident-metrics?${params}`, token, projectId, options)
+			.then((answer) => { if (live()) usage = new Map(answer.lanes.map((lane) => [lane.resident_id, lane])); })
+			.catch(() => { if (live()) usage = new Map(); });
+		try {
+			const answer = await api.get<ResidentStatusResponse>(`${BASE}/resident-instances/status`, token, projectId, options);
+			if (!live()) return;
+			rows = answer.residents;
+			readAt = now = Date.now();
+			readFailed = false;
+		} catch {
+			if (live()) readFailed = true;
+		} finally {
+			if (live()) {
+				reading = false;
+				session.timer = setTimeout(() => { if (document.visibilityState === 'visible') void refresh(); },
+					rows?.some(busy) ? BUSY_POLL_MS : IDLE_POLL_MS);
+			}
+		}
+	}
+
+	async function changed(): Promise<void> {
+		await Promise.all([refresh(), onchanged()]);
+	}
+
+	async function remove(resident: ResidentStatus): Promise<void> {
 		const { token, projectId } = $auth;
 		const owner = scope;
 		if (!authorized || !token || !projectId || removing) return;
@@ -80,15 +139,13 @@
 		try {
 			if (!(await confirmDialog(t('management.unlinkConfirm', { name: resident.name }), { requiredText: resident.name }))) return;
 			if (!authorized || scope !== owner || !$auth.token) return;
-			removeError = null;
+			removeError = '';
 			await apiMut(residentRemovalLabel(resident.management), () => withLocalizedReservationErrors(() => api.delete(
-				`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(resident.resident_id)}`,
-				$auth.token!,
-				projectId,
+				`${BASE}/resident-instances/${encodeURIComponent(resident.resident_id)}`, $auth.token!, projectId,
 			)), { successMessage: t('management.unlinked') });
-			if (scope === owner) await onchanged();
+			if (scope === owner) await changed();
 		} catch (caught) {
-			if (scope === owner) removeError = { scope: owner, message: reservationErrorText(caught, tr('error.generic')) };
+			if (scope === owner) removeError = reservationErrorText(caught, tr('error.generic'));
 		} finally {
 			removing = null;
 		}
@@ -96,72 +153,44 @@
 </script>
 
 {#if canManage}
-	<section aria-labelledby={`${id}-title`} class="min-w-0 space-y-4 rounded-lg border border-line bg-surface-base p-4 md:p-6">
-		<div>
-			<h2 id={`${id}-title`} class="text-lg font-semibold text-ink-0">{tr('resident.title')}</h2>
-			<p class="mt-1 max-w-3xl text-sm text-ink-2">{tr('resident.description')}</p>
-		</div>
-		{#if removeError?.scope === scope}<Alert flat tone="danger">{removeError.message}</Alert>{/if}
-		<ResidentRemoval bind:resident={removal} {projects} {onchanged} />
-		<GpuResidentList {residents} {projects} catalogs={catalogs ?? new Map()} {loading} {removing} onremove={remove} {onopendetail} />
-		{#if authorized && $auth.token && $auth.projectId}<ResidentProtectionOverview {residents} {projects} token={$auth.token} projectId={$auth.projectId} />{/if}
-
-		<div class="space-y-4 border-t border-line pt-5">
-			<div>
-				<h3 id={`${id}-create`} class="font-medium text-ink-0">{tr('resident.add')}</h3>
-				<p class="mt-1 max-w-3xl text-sm text-ink-2">{t('create.help')}</p>
+	<section aria-labelledby={`${id}-title`} aria-busy={reading && rows === null} class="min-w-0 space-y-4 rounded-lg border border-line bg-surface-base p-4 md:p-6">
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="min-w-0">
+				<h2 id={`${id}-title`} class="text-lg font-semibold text-ink-0">{tr('resident.title')}</h2>
+				<p class="mt-1 max-w-3xl text-sm text-ink-2">{tr('resident.description')}</p>
 			</div>
-			<fieldset class="min-w-0" disabled={!authorized || saving}>
-				<legend class="font-medium text-ink-0">{t('management.label')}</legend>
-				<div class="flex flex-wrap gap-x-4">
-					{#each managementChoices as choice (choice)}
-						<label class="inline-flex min-h-11 items-center gap-2 text-sm text-ink-0">
-							<input type="radio" name={`${id}-management`} value={choice} bind:group={management} class="accent-accent" />
-							{residentManagementLabel(choice)}
-						</label>
-					{/each}
-				</div>
-			</fieldset>
-			{#if authorized && managementAccount && managementPublicKey}
-				<div class="min-w-0 space-y-2 border-y border-line py-3">
-					<p class="text-sm text-ink-2">{management === 'linked'
-						? t('management.linkedHelp', { account: managementAccount })
-						: t('management.managedHelp', { account: managementAccount })}</p>
-					<dl class="space-y-2">
-						{@render copyValue('account', t('management.account'), t('management.copyAccount'), managementAccount)}
-						{@render copyValue('publicKey', t('management.publicKey'), t('management.copyPublicKey'), managementPublicKey)}
-					</dl>
-				</div>
-			{/if}
-			<Field label={t('column.project')} for={`${id}-project`} required>
-				<SelectInput id={`${id}-project`} name="project_id" value={projectId} required disabled={!authorized || saving || projects.length === 0} onchange={(event) => {
-					if (event.currentTarget instanceof HTMLSelectElement) requested = { scope, id: event.currentTarget.value };
-				}}>
-					{#if projects.length === 0}<option value="">{t('create.noProjects')}</option>{/if}
-					{#each projects as project (project.id)}<option value={project.id}>{project.name}</option>{/each}
-				</SelectInput>
-			</Field>
-			{#if authorized && $auth.token && projectId && catalogs}
-				{#key JSON.stringify([scope, projectId, management])}
-					<GpuResidentCreateForm {projectId} {management} {managementAccount} {residents} {loading} {vpnAvailable} {vpnOnlyAvailable} labelledBy={`${id}-create`} {onchanged} bind:saving oncatalog={(catalog) => catalogs?.set(projectId, catalog)} />
-				{/key}
-			{/if}
+			<div class="flex flex-wrap items-start gap-2">
+				<GpuTutorialStart tour="gpu-resident-create" />
+				<span data-tour="gpu-resident-open"><Button variant="primary" disabled={!authorized || !projects.length} onclick={() => { creating = true; }}>{to('list.create')}</Button></span>
+			</div>
 		</div>
+		{#if removeError}<Alert flat tone="danger">{removeError}</Alert>{/if}
+		<ResidentRemoval bind:resident={removal} {projects} onchanged={changed} />
+		{#if readFailed}
+			<Alert tone="warning">
+				{readAt === null ? to('list.readFailed') : to('list.readStale', { time: time.format(readAt) })}
+				{#snippet actions()}<Button variant="secondary" size="sm" disabled={reading} onclick={() => void refresh()}>{tc('autoRefresh.refreshNow')}</Button>{/snippet}
+			</Alert>
+		{/if}
+		{#if rows !== null || !readFailed}
+			<div class="min-w-0" data-tour="gpu-resident-list">
+				<GpuResidentList {rows} {usage} {projects} {now} {fresh} {removing} onremove={remove} {onopendetail} />
+			</div>
+		{/if}
+		{#if readAt !== null && !readFailed}
+			<div class="flex flex-wrap items-center gap-3 text-sm text-ink-2">
+				<span class="tabular-nums">{to('list.readAt', { time: time.format(readAt) })}</span>
+				<Button variant="subtle" size="sm" disabled={reading} onclick={() => void refresh()}>{tc('autoRefresh.refreshNow')}</Button>
+			</div>
+		{/if}
+		{#if authorized && $auth.token && $auth.projectId}<ResidentProtectionOverview residents={rows ?? residents} {projects} token={$auth.token} projectId={$auth.projectId} />{/if}
 	</section>
 	{#if authorized && residents.length && $auth.token && $auth.projectId}{#key scope}<ResidentPackages token={$auth.token} projectId={$auth.projectId} />{/key}{/if}
 {/if}
 
-{#snippet copyValue(field: 'account' | 'publicKey', label: string, action: string, value: string)}
-	<div class="min-w-0">
-		<dt class="text-sm font-medium text-ink-0">{label}</dt>
-		<dd class="flex flex-wrap items-center gap-x-3 gap-y-1">
-			<code class="min-w-0 break-all text-sm text-ink-2">{value}</code>
-			<Button type="button" variant="secondary" size="sm" onclick={() => copy(field, value)}>{action}</Button>
-		</dd>
-		<p role="status" class="text-sm text-ink-2">
-			{#if copyFeedback?.scope === scope && copyFeedback.field === field}
-				{copyFeedback.copied ? t('management.copied') : t('management.copyFailed')}
-			{/if}
-		</p>
-	</div>
-{/snippet}
+{#if creating && authorized}
+	{#key scope}
+		<ResidentCreatePanel {projects} projectId={$auth.projectId ?? projects[0]?.id ?? ''} residents={rows ?? residents} {vpnAvailable} {vpnOnlyAvailable} {managementAccount} {managementPublicKey}
+			onclose={() => { creating = false; }} onaccepted={() => void changed()} ondetail={(residentId) => { creating = false; onopendetail?.(residentId); }} />
+	{/key}
+{/if}

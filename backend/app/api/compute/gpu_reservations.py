@@ -12,6 +12,7 @@ from app.api.compute import (
     gpu_resident_packages,
     gpu_resident_protection,
     gpu_resident_resize,
+    gpu_resident_status,
     gpu_resident_volumes,
     gpu_vpn,
 )
@@ -34,6 +35,7 @@ from app.models.gpu_reservations import (
 )
 from app.rate_limit import limiter
 from app.services import gpu_github_keys, gpu_keys, gpu_reservations, gpu_resident, gpu_resident_removal
+from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
 
 
@@ -44,6 +46,7 @@ def _private(response: Response) -> None:
 router = APIRouter(dependencies=[Depends(_private)])
 router.include_router(gpu_resident_volumes.router)
 router.include_router(gpu_resident_resize.router)
+router.include_router(gpu_resident_status.router)
 router.include_router(gpu_resident_protection.router)
 router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
@@ -229,3 +232,11 @@ async def update_gpu_reservation(
     token_info: dict = Depends(require_project_write),
 ):
     return await gpu_reservations.update_reservation(conn, token_info, reservation_id, request)
+
+
+@router.get("/gpu-reservations/{reservation_id}")
+async def get_own_gpu_reservation(
+    reservation_id: UUID,
+    token_info: dict = Depends(get_token_info),
+):
+    return await resident_status_service.own_reservation(token_info, str(reservation_id))

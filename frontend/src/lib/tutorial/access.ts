@@ -11,6 +11,9 @@ export const REAL_ADMIN_TOUR_IDS: Readonly<Record<string, true>> = {
 	'admin-settings': true,
 };
 
+/** Tours whose example data only exists in the tutorial's administrator view. */
+const EXAMPLE_ADMIN_TOUR_IDS: Readonly<Record<string, true>> = { 'gpu-resident-create': true };
+
 /** A live, verified system administrator session (never the tutorial profile). */
 export function isRealAdminSession(): boolean {
 	if (!Object.hasOwn(authStores, 'isMockAuthActive') || authStores.isMockAuthActive()) return false;
@@ -34,7 +37,9 @@ export function isRealAdminSession(): boolean {
 export function canStartTour(tourId: string): boolean {
 	const realAdminTour = Object.hasOwn(REAL_ADMIN_TOUR_IDS, tourId);
 	const mockAuth = Object.hasOwn(authStores, 'isMockAuthActive') ? authStores.isMockAuthActive() : true;
-	return mockAuth ? !realAdminTour : realAdminTour && isRealAdminSession();
+	if (!mockAuth) return realAdminTour && isRealAdminSession();
+	if (Object.hasOwn(EXAMPLE_ADMIN_TOUR_IDS, tourId) && Object.hasOwn(authStores, 'auth') && !get(authStores.auth).isSystemAdmin) return false;
+	return !realAdminTour;
 }
 
 /** Reactive presentation gate shared by launchers and route-level layout wrappers. */

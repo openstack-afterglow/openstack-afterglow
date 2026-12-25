@@ -16,6 +16,8 @@ vi.mock('$lib/api/client', () => ({
 	api: { get: vi.fn(async () => ({ accounts: [] })), put: mockPut, post: mockPost, delete: mockDelete },
 	ApiError: class ApiError extends Error {},
 }));
+const track = vi.hoisted(() => vi.fn());
+vi.mock('$lib/stores/gpuOperations.svelte', () => ({ gpuOperations: { track } }));
 vi.mock('$lib/stores/auth', () => ({
 	auth: writable({ token: 'test-token', projectId: 'test-project', userId: 'test-user' }),
 	canWrite: writable(true),

@@ -9,8 +9,11 @@
 	import ResidentProtectionFields from './ResidentProtectionFields.svelte';
 
 	/** The boot disk policy of an instance that is about to be created: on by default, sent only with consent. */
-	let { value = $bindable({ ready: false }), diskGb, token, projectId, disabled = false }: {
+	let { value = $bindable({ ready: false }), enabled = $bindable(true), choice = $bindable(null), diskGb, token, projectId, disabled = false }: {
 		value?: ProtectionCreation;
+		/** What the person set. Bound, so that it survives when a wizard step is left and opened again. */
+		enabled?: boolean;
+		choice?: ProtectionChoice | null;
 		diskGb?: number;
 		token: string;
 		projectId: string;
@@ -19,9 +22,7 @@
 	let options = $state.raw<ProtectionOptions | null>(null);
 	let failed = $state(false);
 	let reload = $state(0);
-	let enabled = $state(true);
 	let ready = $state(false);
-	let choice = $state.raw<ProtectionChoice>({ snapshotDaily: 0, backupWeekly: 0, consent: false });
 
 	$effect(() => {
 		void reload;
@@ -30,7 +31,7 @@
 		api.get<ProtectionOptions>('/api/v1/gpu-reservations/resident-protection', token, projectId, { signal: controller.signal, refresh: true })
 			.then(next => {
 				if (controller.signal.aborted) return;
-				choice = { ...choice, snapshotDaily: next.defaults.snapshot_daily, backupWeekly: next.defaults.backup_weekly };
+				choice ??= { snapshotDaily: next.defaults.snapshot_daily, backupWeekly: next.defaults.backup_weekly, consent: false };
 				options = next;
 			})
 			.catch(() => { if (!controller.signal.aborted) failed = true; });
@@ -39,7 +40,7 @@
 	$effect(() => {
 		// Without readable settings the instance can still be created; the warning says that nothing is scheduled.
 		if (failed || (options && !enabled)) value = { ready: true };
-		else value = options && ready ? { ready, body: { ...choiceBody(choice), force: choice.consent } } : { ready: false };
+		else value = options && choice && ready ? { ready, body: { ...choiceBody(choice), force: choice.consent } } : { ready: false };
 	});
 </script>
 
@@ -50,7 +51,7 @@
 			{t('create.unavailable')}
 			{#snippet actions()}<Button type="button" size="sm" variant="secondary" onclick={() => { reload += 1; }}>{tc('autoRefresh.refreshNow')}</Button>{/snippet}
 		</Alert>
-	{:else if !options}
+	{:else if !options || !choice}
 		<LoadingState variant="inline" />
 	{:else}
 		<label class="inline-flex min-h-11 items-center gap-2 text-sm text-ink-0">

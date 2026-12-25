@@ -21,7 +21,8 @@
 	import type { NetworkInfo } from '$lib/types/networks';
 	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
-	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentAddress, residentManagementLabel, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentAddress, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { residentOriginLabel } from '$lib/utils/residentState';
 
 	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
 
@@ -126,7 +127,7 @@
 	<PageHeader breadcrumb={ti('gpuReservation.breadcrumb')} title={resident?.name ?? t('detail.title')} class="break-words">
 		{#snippet actions()}
 			{#if resident}
-				{#if resident.management}<Pill tone="neutral">{residentManagementLabel(resident.management)}</Pill>{/if}
+				{#if resident.management}<Pill tone="neutral">{residentOriginLabel(resident.management)}</Pill>{/if}
 				<Pill tone={resident.ready ? 'success' : residentShownStatus(resident) === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(residentShownStatus(resident))}</Pill>
 			{/if}
 			{#if details?.canManage && sameProject && resident?.instance_id}

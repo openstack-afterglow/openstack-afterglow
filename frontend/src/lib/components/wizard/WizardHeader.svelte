@@ -4,7 +4,9 @@
 	import { experiencePresentation } from '$lib/utils/experiencePresentation';
 	import type { ExperienceContext } from '$lib/utils/experience';
 	import type { ExperienceMessageMetadata } from '$lib/i18n/experienceMessages';
-	let { step, totalSteps, stepName, adminMode = false, adminProjectName = null, onReset, onClose, experience, experienceMessage }: {
+	let { title, step, totalSteps, stepName, adminMode = false, adminProjectName = null, onReset, onClose, experience, experienceMessage }: {
+		/** Defaults to the VM creation title. */
+		title?: string;
 		step: number;
 		totalSteps: number;
 		stepName: string;
@@ -20,7 +22,7 @@
 <div class="flex items-start justify-between mb-6">
 	<div>
 		<h1 class="text-2xl font-bold text-ink-0 tracking-tight leading-tight">
-			{t('header.title')}
+			{title ?? t('header.title')}
 			{#if adminMode}
 				<span class="text-sm font-normal text-warm-text ml-2">{t('header.adminProject', { name: adminProjectName ?? '' })}</span>
 			{/if}

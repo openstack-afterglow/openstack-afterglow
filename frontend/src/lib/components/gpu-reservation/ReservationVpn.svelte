@@ -1,3 +1,12 @@
+<script module lang="ts">
+	export interface VpnRelevance {
+		/** The panel has something for this person to do or to manage. */
+		shown: boolean;
+		/** Instances in the viewer's open bookings that are only reachable through the VPN. */
+		required: { id: string; name: string }[];
+	}
+</script>
+
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
@@ -17,12 +26,14 @@
 	const IDLE_POLL_MS = 30_000;
 	const id = $props.id();
 
-	let { refreshKey = '', available = $bindable(false), privateOnlyAvailable = $bindable(false) }: {
+	let { refreshKey = '', available = $bindable(false), privateOnlyAvailable = $bindable(false), relevance = $bindable(null) }: {
 		/** Changes whenever the viewer's bookings change, so new or ended access shows without waiting for the timer. */
 		refreshKey?: string;
 		available?: boolean;
 		/** Whether a manager may register an instance that has a private IP only. */
 		privateOnlyAvailable?: boolean;
+		/** What the page may say about the VPN before this panel is opened; null until the first answer. */
+		relevance?: VpnRelevance | null;
 	} = $props();
 
 	let view = $state.raw<VpnOverview | null>(null);
@@ -46,6 +57,7 @@
 		// Another person or project must never see what was loaded before.
 		view = null;
 		available = privateOnlyAvailable = false;
+		relevance = null;
 		stale = sending = editOpen = false;
 		error = '';
 		drafts = {};
@@ -93,6 +105,7 @@
 			if (scope.controller.signal.aborted || read !== scope.read) return;
 			// Before the first answer the feature simply stays hidden: bookings work without it.
 			stale = view !== null;
+			relevance ??= { shown: false, required: [] };
 		} finally {
 			if (!scope.controller.signal.aborted && read === scope.read) {
 				scope.timer = setTimeout(() => void refresh(scope), busy(view) ? BUSY_POLL_MS : IDLE_POLL_MS);
@@ -105,6 +118,11 @@
 		view = next.available ? next : null;
 		available = Boolean(next.available);
 		privateOnlyAvailable = available && Boolean(next.private_only_available);
+		relevance = {
+			// Bookings that are reachable directly need no VPN, so they alone do not open the tab.
+			shown: Boolean(view) && (unprepared.length > 0 || gateways.length > 0 || next.can_manage && (next.residents.length > 0 || managed.length > 0)),
+			required: view ? bookable.filter(row => row.required).map(row => ({ id: row.resident_id, name: row.name })) : [],
+		};
 		stale = false;
 	}
 
