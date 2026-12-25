@@ -2589,9 +2589,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "53633efaa312524a40ad54f574d2d8f0acc3a04dbe108912c6f4730f6df39513",
-  "reviewed_at": "2026-12-25T18:41:14Z",
-  "summary": "Resident size by vCPU and memory merged with domain quota delegation"
+  "source_sha256": "d950a4c1eb7406a1c4153881f52efad0634b4756e6329cba5aa2a1e3f22d5a82",
+  "reviewed_at": "2026-12-25T19:13:04Z",
+  "summary": "Preparation connects a slowly booting gateway"
 }
 ```
 <!-- architecture-review:end -->
