@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 from app.models.compute import FlavorInfo, InstanceInfo, InstanceStatus, IpAddress
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.image_refs import image_reference_fields
+from app.services.managed_address import MANAGEMENT_ADDRESS_KEY, user_addresses
 from app.services.ssh_access import GITHUB_LOGIN_METADATA_KEY, SSH_ACCESS_MODE_METADATA_KEY
 
 _logger = logging.getLogger(__name__)
@@ -1048,8 +1049,9 @@ def server_status(server) -> InstanceStatus:
 
 
 def _server_to_info(s) -> InstanceInfo:
+    meta = dict(s.metadata) if s.metadata else {}
     ips = []
-    for net_name, net_addrs in (s.addresses or {}).items():
+    for net_name, net_addrs in (user_addresses(s.addresses, meta) or {}).items():
         for addr in net_addrs:
             ips.append(
                 IpAddress(
@@ -1059,7 +1061,7 @@ def _server_to_info(s) -> InstanceInfo:
                 )
             )
 
-    meta = dict(s.metadata) if s.metadata else {}
+    meta.pop(MANAGEMENT_ADDRESS_KEY, None)
 
     image_id = s.image.get("id") if isinstance(s.image, dict) else None
     flavor_id = None

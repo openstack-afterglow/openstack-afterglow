@@ -79,6 +79,10 @@ _SQL129_ID = "129-gpu-resident-vpn"
 _SQL129_PATH = "backend/migrations/129_gpu_resident_vpn.sql"
 _SQL129_SHA256 = "4be09ab3ea0e4779613b72a50494abdb60c12301deb7162809ba88b8bc3bd5a9"
 _SQL129_TABLES = ("gpu_resident_vpn", "gpu_vpn_gateways", "gpu_vpn_profiles")
+_SQL132_ID = "132-gpu-volume-loan-access"
+_SQL132_PATH = "backend/migrations/132_gpu_volume_loan_access.sql"
+_SQL132_SHA256 = "1676eae3374ad756391a57e5447ad5d56b48f6dd44a92f2d91c9ebce8f75dfea"
+_SQL132_TABLE = "gpu_volume_loan_access"
 _USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
@@ -533,6 +537,38 @@ async def ensure_sql129(conn: AsyncConnection) -> None:
     for statement in load_sql129():
         await conn.exec_driver_sql(statement)
     await conn.run_sync(_verify_sql129)
+
+
+def load_sql132() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL132_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL132_PATH, _SQL132_SHA256):
+        raise MigrationLedgerError("SQL132 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "132_gpu_volume_loan_access.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL132_SHA256:
+        raise MigrationLedgerError("SQL132 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--")).strip()
+    if not sql.startswith(f"CREATE TABLE IF NOT EXISTS {_SQL132_TABLE} (") or sql.count(";") != 1:
+        raise MigrationLedgerError("SQL132 contains unsupported DDL")
+    return sql.removesuffix(";")
+
+
+def _verify_sql132(sync) -> None:
+    from app.models.gpu_resident_volume import GpuVolumeLoanAccess
+
+    schema = inspect(sync)
+    table = GpuVolumeLoanAccess.__table__
+    if not schema.has_table(table.name):
+        raise MigrationLedgerError("SQL132 table is missing")
+    actual = {column["name"]: column for column in schema.get_columns(table.name)}
+    if any(name not in actual or actual[name]["nullable"] != col.nullable for name, col in table.columns.items()) or (
+        schema.get_pk_constraint(table.name)["constrained_columns"] != ["loan_id"]
+    ):
+        raise MigrationLedgerError("SQL132 schema verification failed: columns or primary key differ")
+
+
+async def ensure_sql132(conn: AsyncConnection) -> None:
+    await conn.exec_driver_sql(load_sql132())
+    await conn.run_sync(_verify_sql132)
 
 
 def _check_signature(expression: str) -> tuple:
@@ -1115,6 +1151,7 @@ async def bootstrap_database(
         load_sql127()
         load_sql128()
         load_sql129()
+        load_sql132()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1140,6 +1177,7 @@ async def bootstrap_database(
                 await ensure_sql127(conn)
                 await ensure_sql128(conn)
                 await ensure_sql129(conn)
+                await ensure_sql132(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1161,6 +1199,7 @@ async def verify_database(database_url: str) -> None:
     load_sql127()
     load_sql128()
     load_sql129()
+    load_sql132()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1189,6 +1228,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql127)
             await conn.run_sync(_verify_sql128)
             await conn.run_sync(_verify_sql129)
+            await conn.run_sync(_verify_sql132)
     finally:
         await engine.dispose()
 

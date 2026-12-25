@@ -117,6 +117,8 @@
 	"loans.countLimit": "Du har nådd grensen for lånte volumer på denne instansen. Lever tilbake ett og prøv igjen.",
 	"loans.permission": "Du har ikke tillatelse til å administrere volumer i prosjektet som har dette volumet.",
 	"loans.unavailable": "Volumet kan ikke lånes akkurat nå. Kontroller statusen og prøv igjen.",
+	"loans.returnUnavailable": "Volumet ble ikke lånt fordi Afterglow ikke kunne bekrefte at det kan leveres tilbake. Det ligger fortsatt i sitt eget prosjekt. Prøv igjen om litt. Hvis feilen vedvarer, be administratoren kontrollere Afterglows delegerte tilgang til prosjektet.",
+	"loans.sourceQuota": "Prosjektet volumet tilhører, har allerede overskredet volumkvoten og kan ikke ta volumet tilbake. Slett volumer du ikke trenger, eller be om større kvote, og prøv igjen.",
 	"loans.transferWait": "Venter på Cinder eller instansen. Nye forsøk skjer automatisk.",
 	"loans.transferRefused": "Prosjektet til instansen kunne ikke ta imot volumet. Det blir værende i det opprinnelige prosjektet.",
 	"loans.mountFailed": "Volumet kunne ikke kobles til eller monteres. Dataene er uendret, og volumet flyttes tilbake til det opprinnelige prosjektet.",

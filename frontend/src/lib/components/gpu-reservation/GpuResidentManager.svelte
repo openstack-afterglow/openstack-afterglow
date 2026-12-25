@@ -26,8 +26,9 @@
 		managementAccount?: string | null;
 		managementPublicKey?: string | null;
 		vpnAvailable?: boolean;
+		vpnOnlyAvailable?: boolean;
 	}
-	let { residents, canManage, loading, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false }: Props = $props();
+	let { residents, canManage, loading, onchanged, onopendetail, managementAccount, managementPublicKey, vpnAvailable = false, vpnOnlyAvailable = false }: Props = $props();
 	const id = $props.id();
 	const scope = $derived(sessionScopeKey($auth));
 	const authorized = $derived(canManage && $authReady && !$logoutInProgress && !$projectSwitching);
@@ -134,7 +135,7 @@
 			</Field>
 			{#if authorized && $auth.token && projectId && catalogs}
 				{#key JSON.stringify([scope, projectId, management])}
-					<GpuResidentCreateForm {projectId} {management} {managementAccount} {residents} {loading} {vpnAvailable} labelledBy={`${id}-create`} {onchanged} bind:saving oncatalog={(catalog) => catalogs?.set(projectId, catalog)} />
+					<GpuResidentCreateForm {projectId} {management} {managementAccount} {residents} {loading} {vpnAvailable} {vpnOnlyAvailable} labelledBy={`${id}-create`} {onchanged} bind:saving oncatalog={(catalog) => catalogs?.set(projectId, catalog)} />
 				{/key}
 			{/if}
 		</div>
