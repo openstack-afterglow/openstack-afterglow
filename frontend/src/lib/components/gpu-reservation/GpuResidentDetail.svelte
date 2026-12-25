@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import ResidentResize from './ResidentResize.svelte';
 	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
 	import ResidentVolumes from './ResidentVolumes.svelte';
 	import { residentDetailHref } from './residentDetailLink';
@@ -19,7 +20,7 @@
 	import type { NetworkInfo } from '$lib/types/networks';
 	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
-	import { reservationStatusLabel, residentErrorText, residentManagementLabel, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentManagementLabel, residentStatusLabel } from '$lib/utils/residentStatus';
 
 	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
 
@@ -176,6 +177,9 @@
 		</Card>
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
+				{#if details.canManage && resident.management === 'managed'}
+					<ResidentResize residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} onchanged={() => { reload += 1; }} />
+				{/if}
 				<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
 				<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
 					instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
@@ -194,6 +198,7 @@
 								</div>
 								<p class="text-sm text-ink-2"><time datetime={booking.starts_at}>{date.format(new Date(booking.starts_at))}</time> – <time datetime={booking.ends_at}>{date.format(new Date(booking.ends_at))}</time></p>
 								{#if booking.gpu_count > 1}<p class="text-sm text-ink-2">{bookingGpuLabels(booking)}</p>{/if}
+								{#if bookingResizeNotice(booking)}<Alert tone="warning">{bookingResizeNotice(booking)}</Alert>{/if}
 								{#if booking.note}<p class="whitespace-pre-wrap break-words text-sm text-ink-2">{booking.note}</p>{/if}
 							</li>
 						{/each}

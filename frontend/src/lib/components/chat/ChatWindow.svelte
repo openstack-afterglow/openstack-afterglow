@@ -53,6 +53,8 @@
 		pendingApprovals?: readonly PendingChatToolApproval[];
 		onApprovalDecision?: (runId: string, callId: string, decision: 'approve' | 'deny') => void;
 		error?: string | null;
+		/** Follow-up for the shown error, such as the limits behind a refused message. */
+		errorLink?: { href: string; label: string } | null;
 		empty?: boolean;
 		starterPrompts?: readonly StarterPrompt[];
 		onStarterPrompt?: (prompt: string) => void;
@@ -96,6 +98,7 @@
 		pendingApprovals = [],
 		onApprovalDecision,
 		error = null,
+		errorLink = null,
 		empty = false,
 		starterPrompts = [],
 		onStarterPrompt,
@@ -536,7 +539,7 @@
 	{/if}
 
 	{#if error}
-		<div class="error-bar" role="alert">{error}</div>
+		<div class="error-bar" role="alert">{error}{#if errorLink}{' '}<Button href={errorLink.href} variant="link" size="sm">{errorLink.label}</Button>{/if}</div>
 	{/if}
 </div>
 

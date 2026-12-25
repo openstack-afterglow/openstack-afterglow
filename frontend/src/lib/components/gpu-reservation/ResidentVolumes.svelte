@@ -87,6 +87,7 @@
 
 	function errorText(code: string | null) {
 		switch (code) {
+			case 'gpu_resident_resize_in_progress': return t('resize.inProgress');
 			case 'gpu_resident_volume_busy': return t('volumes.busy');
 			case 'gpu_resident_volume_quota': return t('volumes.quota');
 			case 'gpu_resident_volume_quota_unavailable': return t('volumes.quotaUnavailable');

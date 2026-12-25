@@ -6,6 +6,8 @@ import { get } from 'svelte/store';
 import { auth, projectSwitching } from '$lib/stores/auth';
 import { initSiteConfig } from '$lib/config/site';
 import { t } from '$lib/i18n/ns/chat-settings';
+import { t as limitsT } from '$lib/i18n/ns/chat-limits';
+import { formatLimitTime, limitLabel } from '$lib/api/chatLimits';
 import { initLocale, intlLocale } from '$lib/i18n/runtime.svelte';
 import { ApiError } from '$lib/api/client';
 
@@ -107,6 +109,45 @@ function examples(container: HTMLElement): string {
 }
 
 describe('ChatApiKeysManager', () => {
+	it.each([
+		['blocked key', 'api_key_monthly', 17], ['blocked account', 'user_weekly', null]
+	] as const)('shows limit status and guidance from Lumen: %s', async (_name, kind, id) => {
+		grantLumen('lumen-keys_editor');
+		const resets_at = '2027-01-01T00:00:00Z';
+		mocks.get.mockImplementation(async (path: string) => path.includes('/usage/rates') ? {
+			generated_at: '2026-12-25T03:00:00Z', current: { minute: {}, hour: {}, day: {} }, peak: {}, series: [], models: [], provider_limits: [],
+			limits: [
+				{ kind, api_key_id: id, label: null, used: 100, reserved: 2, limit: 100, unit: 'credits', resets_at, blocked: true },
+				{ kind: 'api_key_weekly', api_key_id: 17, label: null, used: 1, reserved: 2, limit: 100, unit: 'credits', resets_at, blocked: false }
+			]
+		} : response(path));
+		const { container } = render(ChatApiKeysManager);
+		const when = limitsT('keys.resets', { time: formatLimitTime(resets_at) });
+		const item = (await screen.findByText('내 CLI')).closest('li') as HTMLElement;
+		if (id === null) {
+			const alert = await screen.findByRole('alert');
+			expect(alert.textContent).toContain(`${limitsT('keys.accountBlocked', { limit: limitLabel(kind) })} ${when}`);
+			expect(within(item).getByText(limitsT('keys.available'))).toBeTruthy();
+		} else {
+			expect(await within(item).findByText(limitsT('keys.blocked', { limit: limitLabel(kind) }))).toBeTruthy();
+			expect(within(item).getByText(when)).toBeTruthy();
+		}
+		expect(within(item).getByText(limitsT('keys.reserved', { value: '2' }))).toBeTruthy();
+		expect(await screen.findByRole('heading', { name: limitsT('guide.title') })).toBeTruthy();
+		expect(examples(container)).toContain("'https://inference.example/tenant/v1/limits'");
+	});
+	it('adds nothing when Lumen has no rates route', async () => {
+		grantLumen('lumen-keys_editor');
+		mocks.get.mockImplementation(async (path: string) => {
+			if (path.includes('/usage/rates')) throw new ApiError(404, 'Not Found');
+			return response(path);
+		});
+		render(ChatApiKeysManager);
+		await screen.findByText('내 CLI');
+		await screen.findByText(t('apiKeys.guide.checkTitle'));
+		expect(screen.queryByText(limitsT('guide.title'))).toBeNull();
+		expect(screen.queryByText(limitsT('keys.available'))).toBeNull();
+	});
 	it('opens a creation modal and issues only scopes allowed by the current project grants', async () => {
 		grantLumen('lumen-keys_editor', 'lumen-chat_user');
 		mocks.get.mockImplementation((path: string, _token: string, project: string) => Promise.resolve(

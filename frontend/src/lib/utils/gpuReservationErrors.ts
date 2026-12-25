@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as resident } from '$lib/i18n/ns/gpu-resident';
+import { isVpnErrorCode, vpnErrorText } from './gpuVpnErrors';
 
 type ErrorKey = Parameters<typeof t>[0];
 
@@ -43,6 +44,9 @@ const KNOWN: ReadonlySet<string> = new Set([
 
 export function reservationErrorCodeText(code: string): string | undefined {
 	if (code === 'gpu_resident_has_volumes') return resident('volumes.hasVolumes');
+	if (code === 'gpu_resident_resizing' || code === 'gpu_resident_resize_in_progress') return resident('resize.inProgress');
+	if (code === 'gpu_resident_resize_attention') return resident('resize.attention');
+	if (isVpnErrorCode(code)) return vpnErrorText(code);
 	if (KNOWN.has(code)) return t(`error.${code}` as ErrorKey);
 }
 

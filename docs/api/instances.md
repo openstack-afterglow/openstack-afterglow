@@ -970,3 +970,53 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 `gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`입니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
 
 반환이 끝나지 않은 볼륨을 일반 볼륨·인스턴스 API로 삭제·확장·연결·분리·이전하면 `409`를 반환합니다. 볼륨을 빌려준 프로젝트의 삭제와 상주 VM 제거도 거부됩니다.
+### 상주 인스턴스 CPU·메모리 변경
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 응답 |
+|---|---|---|
+| GET | 기본 경로 | `{operation, can_start, confirmation_name, affected}`. DB만 읽으므로 서버가 없는 동안에도 조회할 수 있습니다. |
+| GET | `/flavors` | `{current, flavors}`. 같은 GPU 구성의 사양만 반환합니다. `selectable: false`이면 `blockers`에 이유가 있습니다. |
+| POST | 기본 경로 | `{"flavor_id":"…","confirmation":"인스턴스 이름","affected_ids":["예약 ID"]}`. `202`와 작업을 반환합니다. |
+| POST | `/retry` | `attention` 상태의 작업을 현재 남아 있는 서버·디스크·포트를 확인한 뒤 이어서 진행합니다. `202`. |
+
+`affected`는 진행 중인 예약과 2시간 안에 시작할 예약입니다. `affected_ids`는 이 목록과 정확히 같아야 하며, 그사이 목록이 바뀌면 `409 gpu_resident_resize_confirmation`입니다. 작업의 `status`는 `working`, `succeeded`, `restored`(기존 사양으로 다시 만듦), `failed`(삭제 전에 중단하고 기존 서버 유지), `attention`(담당자 확인 필요, 디스크와 포트는 모두 보존)입니다.
+
+워커는 다음 순서로 진행하며 각 단계를 요청 전에 SQL 128 `gpu_resident_resizes`에 저장합니다.
+
+1. `preflight`: 디스크·포트·사양·할당량·호스트 여유를 다시 확인하고 예약자에게 알립니다.
+2. `prepare`: 다시 만든 서버에서 cloud-init이 호스트 키와 계정을 바꾸지 않도록 게스트의 cloud-init을 끕니다. 변경이 끝난 뒤에도 꺼진 상태로 남습니다.
+3. `stop`: 기존 서버를 정상 종료합니다.
+4. `release`: Nova가 서버와 함께 포트를 지우지 않도록 포트의 연결 정보를 비웁니다.
+5. `delete`, `deleting`: 부팅 디스크와 모든 데이터 볼륨의 `delete_on_termination`이 `false`인지, 포트가 분리되었는지 다시 확인한 뒤 서버를 삭제합니다.
+6. `create`, `creating`, `building`: 같은 디스크와 포트로 새 서버를 만듭니다.
+7. `verify`: 사양, 디스크, 포트, 고정된 SSH 호스트 키, 데이터 볼륨 마운트를 확인합니다.
+
+삭제 전 단계에서 실패하면 `resume`이 포트를 되돌리고 기존 서버를 시작합니다. 새 서버가 실패하면 `discard`로 그 서버만 지우고 기존 사양으로 다시 만듭니다. 기존 사양도 실패하면 더 지우지 않고 `attention`으로 멈춥니다. 응답이 유실되면 요청마다 저장한 표식으로 서버를 찾으며, 디스크와 포트가 비어 있을 때만 다시 요청합니다. `retry`는 `recover`에서 남아 있는 자원을 확인해 이어갑니다. 기존 서버가 있으면 `resume`, 기존 사양으로 되돌리던 중 남은 새 사양 서버나 `ERROR` 서버가 있으면 `discard`, 정상 서버가 있으면 `building`, 서버가 없으면 `create`로 갑니다.
+
+다른 프로젝트에서 빌린 볼륨이 반환되지 않았으면 `volumes_borrowed`로 거부합니다. 예약이 끝나 볼륨이 원래 프로젝트로 돌아가면 서버를 다시 만들 수 없기 때문입니다.
+
+변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업과 새 대여, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
+
+`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
+
+### 예약 VPN
+
+기본 경로: `/api/v1/gpu-reservations`. 모든 응답은 `Cache-Control: no-store`입니다. 설정 파일 요청을 뺀 모든 요청은 아래 GET과 같은 현황을 반환합니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 권한 |
+|---|---|---|
+| GET | `/vpn` | 본인 예약과 본인 프로필만 반환합니다. 주소는 예약자와 도메인 매니저에게만 보입니다. |
+| POST | `/vpn/gateways` | `{"resident_id":"<UUID>"}`. 예약자 또는 도메인 매니저가 게이트웨이를 만들거나 이어서 준비합니다(`202`). 실패한 게이트웨이의 교체는 매니저만 할 수 있습니다. |
+| DELETE | `/vpn/gateways/{gateway_id}` | 도메인 매니저. 쓰는 인스턴스가 없거나 접속 제한을 확인할 수 없는 게이트웨이만 삭제합니다(`202`). |
+| PUT | `/vpn/gateways/{gateway_id}/profile` | `{"resident_ids":["<UUID>"]}`. 접속할 인스턴스를 고릅니다(`202`, 최대 32개). 본인 예약이 있는 인스턴스만 새로 추가할 수 있습니다. |
+| POST | `/vpn/gateways/{gateway_id}/profile/configuration` | 본인의 WireGuard 파일을 한 번만 반환합니다: `{"filename","config"}`. 두 번째 요청은 `409 gpu_vpn_already_issued`입니다. |
+| POST | `/vpn/gateways/{gateway_id}/profile/reissue` | 이전 키를 폐기하고 새 키를 준비합니다(`202`). |
+| PUT | `/resident-instances/{resident_id}/vpn` | `{"enabled":true,"ports":[8888]}`. 도메인 매니저가 공인 IP 인스턴스에도 VPN을 허용하거나 TCP 포트를 최대 10개 추가합니다. SSH(22)는 항상 포함됩니다. |
+
+GET 응답은 `{available, can_manage, residents, gateways}`입니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
+
+상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 floating IP를 할당하지 않습니다. 연결형(`linked`)에는 쓸 수 없습니다.
+
+`gpu_vpn_` 접두사의 주요 오류는 `waygate_disabled`, `waygate_too_old`, `waygate_unavailable`, `project_membership_required`, `reservation_required`, `network_pending`, `gateway_in_use`, `destination_policy_unsupported`, `enforcement_unconfirmed`, `profile_not_ready`, `already_issued`, `changed`입니다. 상태에만 나오는 코드는 `withdrawal_unconfirmed`, `destination_refused`, `owner_not_eligible`, `delegation_unavailable`입니다. 동작과 한계는 [예약 VPN](../reservation-vpn.md)을 참고하세요.

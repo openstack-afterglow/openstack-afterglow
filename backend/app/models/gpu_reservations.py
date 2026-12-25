@@ -250,6 +250,8 @@ class GpuResidentInstanceRequest(BaseModel):
     availability_zone: str | None = None
     security_groups: list[str] = Field(default_factory=list, max_length=8)
     boot_volume_size_gb: int | None = Field(default=None, ge=1, le=16384)
+    # Keep the VM on its private address: no floating IP is allocated and users connect through the reservation VPN.
+    vpn_only: bool = Field(default=False, strict=True)
 
     @field_validator("name")
     @classmethod
@@ -283,6 +285,7 @@ class GpuResidentInstanceRequest(BaseModel):
                 "availability_zone",
                 "security_groups",
                 "boot_volume_size_gb",
+                "vpn_only",
             }:
                 raise ValueError("VM creation fields are not allowed for linked management")
         else:

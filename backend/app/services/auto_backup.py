@@ -1149,6 +1149,10 @@ async def _execute_tick(dispatcher: WorkDispatcher, clock: datetime, connection_
                     or _time(config["next_run_at"]) > clock
                 ):
                     continue
+                from app.services import gpu_resident_resize
+
+                if not active and await gpu_resident_resize.holds([volume_id]):
+                    continue  # A busy volume cannot be given to the new server; the slot stays due.
                 raw = _text(await redis.get(_key("config", project_id, volume_id)))
                 if config and (not raw or json.loads(raw).get("revision") != config["revision"]):
                     continue

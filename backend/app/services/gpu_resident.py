@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import HTTPException
 from openstack.exceptions import ResourceNotFound
 from pydantic import ValidationError
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
@@ -29,7 +29,18 @@ from app.models.gpu_reservations import (
     GpuResidentInstanceRequest,
     UpdateResidentReservationRequest,
 )
-from app.services import compute_pools, gpu_access, gpu_keys, gpu_resident_ssh, identity_roles, instance_resize, nova
+from app.models.gpu_vpn import GpuResidentVpn
+from app.services import (
+    compute_pools,
+    gpu_access,
+    gpu_keys,
+    gpu_resident_ssh,
+    gpu_vpn,
+    gpu_vpn_reconcile,
+    identity_roles,
+    instance_resize,
+    nova,
+)
 from app.services import gpu_reservations as base
 from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
 
@@ -283,12 +294,16 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
     default_ssh_user = gpu_resident_ssh.management_account(domain_id)
     ssh_user = request.ssh_user or default_ssh_user
     linked = request.management == "linked"
+    if request.vpn_only:
+        await gpu_vpn.require_usable()
     if not linked and ssh_user != default_ssh_user:
         raise HTTPException(422, "gpu_resident_management_account_invalid")
     try:
         async with compute_pools._operator() as operator, identity_roles._graph_lock(operator) as lease:
             resident_id = str(request.resident_id)
-            manifest = request.model_dump(mode="json", exclude={"resident_id", "management", "ssh_user", "instance_id"})
+            manifest = request.model_dump(
+                mode="json", exclude={"resident_id", "management", "ssh_user", "instance_id", "vpn_only"}
+            )
             if linked:
                 manifest = {}
             async with base._storage() as session:
@@ -366,6 +381,9 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                 session.add(row)
                 try:
                     await session.flush()
+                    if request.vpn_only:
+                        session.add(gpu_vpn.new_settings(row, now, private_only=True, network_id=request.network_id))
+                        await session.flush()
                     await lease.assert_owned()
                     result = _resident_dto(row, manager=True)
                     await session.commit()
@@ -395,8 +413,10 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
         ).scalar_one_or_none()
         if row is None:
             raise HTTPException(404, "gpu_resident_not_found")
+        from app.services.gpu_resident_resize import assert_idle
         from app.services.gpu_resident_volumes import assert_empty
 
+        await assert_idle(session, resident_id)
         await assert_empty(session, resident_id)
         held_status = GpuReservation.status.in_(base._HELD)
         if row.management == "linked":
@@ -560,6 +580,7 @@ async def create_resident_reservation(
         )
         session.add(row)
         await session.flush()
+        await gpu_vpn.include_booking(session, row, now)
         result = base._dto(row, project_id=project_id, user_id=user_id, now=now)
         await session.commit()
         return result
@@ -633,7 +654,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
         raise HTTPException(422, "gpu_reservation_window_invalid")
     await base._verify_project_domain(project_id, domain_id)
     async with base._storage() as session:
-        rows = (
+        rows = list(
             (
                 await session.execute(
                     select(GpuResidentInstance)
@@ -644,6 +665,19 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             .scalars()
             .all()
         )
+        from app.models.gpu_resident_resize import GpuResidentResize
+
+        # A resident without a server while its size changes stays on the timeline, with the old server's series.
+        resizing = await session.execute(
+            select(GpuResidentInstance, GpuResidentResize.facts)
+            .join(GpuResidentResize, GpuResidentResize.resident_id == GpuResidentInstance.resident_id)
+            .where(GpuResidentInstance.domain_id == domain_id, GpuResidentInstance.instance_id.is_(None))
+        )
+        servers = {row.resident_id: row.instance_id for row in rows}
+        for resident, facts in resizing.all():
+            rows.append(resident)
+            servers[resident.resident_id] = facts.get("new_server") or facts["old_server"]
+    rows.sort(key=lambda row: row.name)
     step_s = max(60, math.ceil((end - start).total_seconds() / 360 / 60) * 60)
     gate = asyncio.Semaphore(_TIMELINE_CONCURRENCY)
 
@@ -654,7 +688,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             async with gate:
                 result = await _metric_series(
                     metric,
-                    row.instance_id,
+                    servers[row.resident_id],
                     None,
                     start_ts=int(start.timestamp()),
                     end_ts=int(end.timestamp()),
@@ -670,7 +704,7 @@ async def resident_metrics(token_info: dict, starts_at: datetime, ends_at: datet
             async with gate:
                 return await resident_gpu_series(
                     metric,
-                    row.instance_id,
+                    servers[row.resident_id],
                     row.gpu_count,
                     start_ts=int(start.timestamp()),
                     end_ts=int(end.timestamp()),
@@ -978,17 +1012,30 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             await _set_resident(row.resident_id, {row.status}, "starting", now=now)
         elif state == "ACTIVE":
             address = row.floating_ip
+            vpn = await gpu_vpn.resident_settings(row.resident_id)
+            private, port = False, None
             try:
                 if row.management == "linked":
                     address = await gpu_access.linked_ssh_address(conn, row.instance_id)
-                elif not address:
+                    # Without the VPN nobody could reach a private address, so it stays unreachable as before.
+                    private = address is None and ((vpn is not None and vpn.private_only) or await gpu_vpn.usable())
+                else:
+                    private = vpn is not None and vpn.private_only
+                if private or (vpn is not None and vpn.enabled):
+                    port = await gpu_access.private_port(conn, row.instance_id)
+                if private:
+                    # floating_ip holds the management SSH address; here it is the private one.
+                    address = port[0] if port else None
+                elif not address and row.management != "linked":
                     address = await gpu_access.ensure_floating_ip(conn, row.instance_id)
+                if port is not None or (vpn is not None and not private):
+                    await gpu_vpn.record_address(row, port, private_only=private, now=now)
             except Exception:
                 address = None
             if not address:
                 code = (
                     "gpu_resident_no_reachable_address"
-                    if row.management == "linked"
+                    if row.management == "linked" or private
                     else "gpu_resident_floating_ip_unavailable"
                 )
                 await _set_resident(
@@ -1001,6 +1048,10 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             try:
                 host_key = await gpu_resident_ssh.probe(row, address)
             except gpu_resident_ssh.ManagementSshError as exc:
+                # The worker connects to the address directly, so a network it has no route to stays not ready.
+                code = str(exc)
+                if private and code == gpu_resident_ssh.UNAVAILABLE:
+                    code = "gpu_resident_private_address_unreachable"
                 await _set_resident(
                     row.resident_id,
                     {row.status},
@@ -1008,7 +1059,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                     now=now,
                     floating_ip=address,
                     fixed_ip=fixed_ip,
-                    error_code=str(exc),
+                    error_code=code,
                 )
                 return
             await _set_resident(
@@ -1025,6 +1076,12 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
 
 
 async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) -> None:
+    if not await gpu_vpn.withdrawn(row):
+        # Its address may be reused after removal, so wait until no VPN profile can reach it.
+        await _set_resident(
+            row.resident_id, {"removing"}, "removing", now=now, error_code="gpu_resident_vpn_release_pending"
+        )
+        return
     try:
         if row.management == "managed" and row.instance_id:
             async with _resident_connection(row) as conn:
@@ -1053,6 +1110,10 @@ async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) ->
         async with base._storage() as session:
             stored = await session.get(GpuResidentInstance, row.resident_id)
             if stored is not None and stored.status == "removing":
+                from app.models.gpu_resident_resize import GpuResidentResize
+
+                await session.execute(delete(GpuResidentResize).where(GpuResidentResize.resident_id == row.resident_id))
+                await session.execute(delete(GpuResidentVpn).where(GpuResidentVpn.resident_id == row.resident_id))
                 await session.delete(stored)
                 await session.commit()
                 await _delete_trust(row.trust_id)
@@ -1091,6 +1152,15 @@ async def _mark_revocation_pending(row: GpuReservation, now: datetime, code: str
 
 async def _revoke(row: GpuReservation, now: datetime) -> None:
     resident = await _read_resident(row.resident_id) if row.resident_id else None
+    if resident is not None and resident.instance_id is None:
+        from app.services import gpu_resident_resize
+
+        async with base._storage() as session:
+            resizing = await session.get(gpu_resident_resize.Resize, resident.resident_id)
+        if resizing is not None and gpu_resident_resize.unresolved(resizing):
+            # The key is still on the boot disk; withdraw it once the server is back. sshd refuses it after its expiry.
+            await _mark_revocation_pending(row, now, gpu_resident_resize.BOOKING_NOTICE)
+            return
     try:
         if resident is not None and resident.domain_id == row.domain_id and resident.instance_id and row.access_user:
             async with _resident_connection(resident) as conn:
@@ -1129,6 +1199,10 @@ async def _claim_grant(row: GpuReservation, resident: GpuResidentInstance, now: 
     """Freeze the key/window before SSH so an ambiguous reply can still be revoked."""
     async with base._storage() as session:
         await base._lock_profiles(session, row.domain_id, {_resident_lock(resident.resident_id)})
+        # A resize may have been accepted, or finished on another server, since the resident was read.
+        current = await session.get(GpuResidentInstance, resident.resident_id, with_for_update=True)
+        if current is None or (current.status, current.instance_id) != ("ready", resident.instance_id):
+            return False
         stored = await session.get(GpuReservation, row.reservation_id, with_for_update=True)
         if (
             stored is None
@@ -1182,9 +1256,10 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         )
         return
     if resident.status != "ready" or not resident.instance_id or not resident.floating_ip:
-        await base._transition(
-            row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code="gpu_resident_not_ready"
-        )
+        code = "gpu_resident_resizing" if resident.status == "resizing" else "gpu_resident_not_ready"
+        if resident.status == "error" and resident.last_error_code == "gpu_resident_resize_attention":
+            code = resident.last_error_code
+        await base._transition(row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=code)
         return
     try:
         await base._verify_project_writer(row.project_id, row.user_id)
@@ -1255,7 +1330,10 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
 async def resident_tick(*, now: datetime | None = None) -> int:
     """Advance resident VMs, then withdraw finished grants before issuing the next ones on the same VM."""
     clock = base._clock(now)
-    processed = 0
+    from app.services.gpu_resident_resize_worker import tick as resize_tick
+
+    # First, so that bookings waiting for a resized server can start in the same pass.
+    processed = await resize_tick(now=now)
     async with base._storage() as session:
         resident_domains = (
             (
@@ -1331,6 +1409,8 @@ async def resident_tick(*, now: datetime | None = None) -> int:
             .scalars()
             .all()
         )
+    # Close expired VPN access first: guest SSH below can wait on unreachable instances.
+    processed += await _vpn_tick(now)
     for resident in residents:
         try:
             await _advance_resident(resident, clock)
@@ -1355,4 +1435,16 @@ async def resident_tick(*, now: datetime | None = None) -> int:
 
     processed += await volume_tick(now=clock)
     processed += await loan_tick(now=clock)
+    # Open access for the bookings granted above without waiting for the next tick.
+    processed += await _vpn_tick(now)
     return processed
+
+
+async def _vpn_tick(now: datetime | None) -> int:
+    try:
+        return await gpu_vpn_reconcile.tick(now=now)
+    except DispatcherUnavailable:
+        raise
+    except Exception:
+        _logger.warning("GPU VPN tick failed", exc_info=True)
+        return 0

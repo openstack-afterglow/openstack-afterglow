@@ -151,3 +151,18 @@ it('offers retry on a load failure without claiming the resident is missing', as
 	await fireEvent.click(within(alert).getByRole('button', { name: tc('autoRefresh.refreshNow') }));
 	expect(await screen.findByRole('heading', { name: 'Lab station' })).toBeTruthy();
 });
+
+it('shows managers the size change and the owner the notice on the booking', async () => {
+	const load = mocks.get.getMockImplementation()!;
+	mocks.get.mockImplementation(async (path: string) => {
+		if (path.endsWith('/resize')) return { operation: null, can_start: false, confirmation_name: 'Lab station', affected: [] };
+		if (path.endsWith('/volumes')) return { volumes: [], can_write: false };
+		if (path === settingsPath) return { mode: 'resident', can_manage: true, resident_instances: [{ ...resident, management: 'managed', status: 'resizing', last_error_code: null }] };
+		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [{ ...booking, last_error_code: 'gpu_resident_resizing' }], next_cursor: null };
+		return load(path);
+	});
+	render(Detail);
+	expect(await screen.findByRole('heading', { name: t('resize.title') })).toBeTruthy();
+	expect(screen.getByText(t('resize.status'))).toBeTruthy();
+	expect(within(screen.getByRole('region', { name: t('detail.bookings') })).getByText(t('resize.bookingWorking'))).toBeTruthy();
+});

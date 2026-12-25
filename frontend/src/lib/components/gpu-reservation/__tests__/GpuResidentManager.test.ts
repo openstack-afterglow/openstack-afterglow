@@ -5,6 +5,7 @@ import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 import { t as tc } from '$lib/i18n/ns/common';
 import { t } from '$lib/i18n/ns/gpu-resident';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
+import { t as tv } from '$lib/i18n/ns/gpu-vpn';
 import { t as tw } from '$lib/i18n/ns/vm-wizard';
 import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 import type { FlavorComposition, FlavorComposerSnapshot, FlavorOption } from '$lib/types/flavor';
@@ -240,6 +241,36 @@ describe('resident GPU manager', () => {
 		}, 'access', 'beta', expect.objectContaining({ idempotencyKey: residentId }));
 		expect(account.value).toBe(managementAccount);
 		expect(choices.queryByRole('option', { name: /beta GPU/ })).toBeNull();
+	});
+
+	it('offers private instances only while the VPN can limit access', async () => {
+		const props = { residents: [], managementAccount, managementPublicKey, canManage: true, loading: false, onchanged: vi.fn() };
+		const { rerender } = render(GpuResidentManager, { ...props, vpnAvailable: true });
+		const vpnOnly = await screen.findByRole<HTMLInputElement>('checkbox', { name: tv('create.vpnOnly') });
+		expect(vpnOnly.checked).toBe(false);
+		await rerender({ ...props, vpnAvailable: false });
+		expect(screen.queryByRole('checkbox', { name: tv('create.vpnOnly') })).toBeNull();
+		await fireEvent.click(screen.getByRole('radio', { name: t('management.linked') }));
+		await screen.findByRole('option', { name: /alpha GPU/ });
+		expect(screen.queryByRole('option', { name: /Private GPU/ })).toBeNull();
+		await rerender({ ...props, vpnAvailable: true });
+		expect(screen.getByRole('option', { name: new RegExp(`Private GPU.*${tv('create.privateAddress', { address: '10.0.0.5' }).replace(/[()]/g, '\\$&')}`) })).toBeTruthy();
+	});
+
+	it('asks for a VPN-only instance only when the manager chose it', async () => {
+		const onchanged = vi.fn();
+		render(GpuResidentManager, { residents: [], canManage: true, loading: false, onchanged, vpnAvailable: true });
+		await fireEvent.input(await nameInput(), { target: { value: 'Private station' } });
+		await selectGpu();
+		await selectImage('alpha');
+		await fireEvent.change(screen.getByRole('combobox', { name: tw('config.network.label') }), { target: { value: 'net-alpha' } });
+		await fireEvent.click(screen.getByRole('checkbox', { name: tv('create.vpnOnly') }));
+		await fireEvent.input(screen.getByRole('spinbutton', { name: t('create.disk') }), { target: { value: '96' } });
+		await waitFor(() => expect(add().disabled).toBe(false));
+		await fireEvent.click(add());
+		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+		expect(mocks.post.mock.calls.at(-1)?.[1]).toMatchObject({ management: 'managed', network_id: 'net-alpha', vpn_only: true });
+		expect(screen.getByRole<HTMLInputElement>('checkbox', { name: tv('create.vpnOnly') }).checked).toBe(false);
 	});
 
 	it('displays and copies the domain account and key in either management mode', async () => {

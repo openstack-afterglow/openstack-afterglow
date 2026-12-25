@@ -29,6 +29,7 @@ from pydantic.json_schema import SkipJsonSchema
 from app.config import get_settings
 from app.database import get_session_factory
 from app.models.instance_usage import UsageScheduleRequest
+from app.services import gpu_resident_resize
 from app.services.mcp_control_plane import (
     tools_compute_extra,
     tools_dns,
@@ -3644,10 +3645,18 @@ async def dispatch(
     try:
         with sdk_deadline(entry.timeout_seconds):
             async with asyncio.timeout(entry.timeout_seconds):
+                if entry.effect == "external_mutation":  # It may have been approved before the resize started.
+                    await _refuse_held_resources(arguments)
                 result = await entry.handler(context, arguments)
     except TimeoutError as exc:
         raise ValueError("MCP tool timed out") from exc
     return entry.output.model_validate(result)
+
+
+async def _refuse_held_resources(arguments: McpDomainArguments) -> None:
+    """The same rule as the HTTP routes: nothing may change what an unfinished resident resize depends on."""
+    if await gpu_resident_resize.holds(arguments.model_dump(mode="json")):
+        raise ValueError("A resident GPU instance is being resized; try again when it has finished")
 
 
 async def build_mutation_preview(
@@ -3663,6 +3672,7 @@ async def build_mutation_preview(
     try:
         with sdk_deadline(entry.timeout_seconds):
             async with asyncio.timeout(entry.timeout_seconds):
+                await _refuse_held_resources(arguments)
                 preview = await entry.preview_builder(context, arguments)
     except TimeoutError as exc:
         raise ValueError("MCP mutation preview timed out") from exc

@@ -731,6 +731,11 @@ async def review_request(conn, token_info, request_id, req, *, system_admin=Fals
             await graph.assert_owned()
             await _commit_request(session)
             return request_dto(row)
+        from app.services import gpu_resident_resize
+
+        if await gpu_resident_resize.holds([row.instance_id]):
+            # The old server may be gone for now, which must not close the request; it moves to the new one.
+            raise gpu_resident_resize.busy()
         target = await usage.sdk_call(keystone.get_admin_project_connection)
         try:
             await usage.sdk_call(usage.bind_operator_scope, target, row.project_id)

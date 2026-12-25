@@ -125,6 +125,23 @@ describe('durable chat SSE framing', () => {
 			fetchMock.mockRestore();
 		}
 	});
+	it('keeps the limit code, reset time and Retry-After of a refused message, never its text', async () => {
+		const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+			new Response(JSON.stringify({ detail: { code: 'user_monthly_limit', message: 'private text', resets_at: '2027-01-01T00:00:00Z' } }), { status: 402, headers: { 'X-Lumen-Limit-Source': 'lumen' } })
+		).mockResolvedValueOnce(
+			new Response(JSON.stringify({ detail: 'private text' }), { status: 429, headers: { 'X-Lumen-Limit-Source': 'provider', 'Retry-After': '12' } })
+		);
+		try {
+			await expect(createChatRun('/api/v1/chat/runs', {})).rejects.toMatchObject({
+				status: 402, code: 'user_monthly_limit', refusal: { resetsAt: '2027-01-01T00:00:00Z' }, message: expect.not.stringContaining('private text')
+			});
+			await expect(createChatRun('/api/v1/chat/runs', {})).rejects.toMatchObject({
+				status: 429, refusal: { code: 'provider_rate_limited', retryAfterSeconds: 12 }, message: expect.not.stringContaining('private text')
+			});
+		} finally {
+			fetchMock.mockRestore();
+		}
+	});
 	it('shows only a bounded structured detail on admission failures, with status fallback otherwise', async () => {
 		const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
 			new Response(JSON.stringify({ detail: 'Model quota exceeded' }), { status: 429 })

@@ -21,6 +21,7 @@ vi.mock('$lib/stores/auth', () => ({
 	canWrite: writable(true),
 }));
 
+import { t as tResident } from '$lib/i18n/ns/gpu-resident';
 import GpuAccessPanel from '../GpuAccessPanel.svelte';
 import GpuModeSettings from '../GpuModeSettings.svelte';
 import GpuResidentReservationForm from '../GpuResidentReservationForm.svelte';
@@ -591,6 +592,14 @@ describe('GpuAccessPanel', () => {
 		booking.access = { ...booking.access!, internal_ip: internalIp };
 		render(GpuAccessPanel, { props: { reservation: booking, statusLabel: label, embedded: true } });
 		expect(screen.getByText(t('access.internalIp')).nextElementSibling?.textContent?.trim()).toBe(expected);
+	});
+
+	it.each([
+		['gpu_resident_resizing', 'resize.bookingWorking'],
+		['gpu_resident_resize_attention', 'resize.bookingAttention'],
+	] as const)('explains that the instance is being changed (%s)', (last_error_code, key) => {
+		render(GpuAccessPanel, { props: { reservation: reservation({ last_error_code }), statusLabel: label } });
+		expect(screen.getByText(tResident(key))).toBeTruthy();
 	});
 
 	it('tells the owner to copy by hand when the clipboard is refused', async () => {

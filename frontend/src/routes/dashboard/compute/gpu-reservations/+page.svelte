@@ -13,6 +13,7 @@
 	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
 	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
 	import GpuSshKeysDialog from '$lib/components/gpu-reservation/GpuSshKeysDialog.svelte';
+	import ReservationVpn from '$lib/components/gpu-reservation/ReservationVpn.svelte';
 	import { GPU_SSH_KEYS_PATH } from '$lib/components/gpu-reservation/gpuSshKeys';
 	import { Alert, Button, DateTimePicker, Field, Modal, PageHeader, PageShell, Pill, SelectInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -48,7 +49,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { bookingGpuLabels, mergeResidentMetrics, timelineWindow, type TimelineRange } from '$lib/utils/gpuTimeline';
 	import { isValidGithubUsername } from '$lib/utils/instanceCreate';
-	import { reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
+	import { bookingResizeNotice, reservationStatusLabel as statusLabel } from '$lib/utils/residentStatus';
 
 	interface CapacityProfile {
 		name: string;
@@ -129,6 +130,9 @@
 
 	const mode = $derived(settings?.mode ?? 'on_demand');
 	const residents = $derived(settings?.resident_instances ?? []);
+	let vpnAvailable = $state(false);
+	const vpnBookings = $derived(reservations.filter((row) => row.mode === 'resident' && row.can_manage)
+		.map((row) => [row.reservation_id, row.status, row.starts_at, row.ends_at].join()).join(';'));
 	const residentReservations = $derived(reservations.filter((row) => row.mode === 'resident'));
 	const selected = $derived(reservations.find((row) => row.reservation_id === selectedId) ?? null);
 	const profileNames = $derived(new Set(
@@ -703,8 +707,9 @@
 			onregister={openRegistration}
 			onselect={selectReservation}
 		/>
+		<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} />
 		{#if settings?.can_manage}
-			<GpuResidentManager {residents} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} onopendetail={$authReady ? openResidentDetail : undefined} />
+			<GpuResidentManager {residents} {vpnAvailable} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} onopendetail={$authReady ? openResidentDetail : undefined} />
 		{/if}
 	{:else}
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
@@ -844,6 +849,7 @@
 									<p class="text-sm text-ink-2">{bookingGpuLabels(row)}</p>
 								{/if}
 								{#if row.booked_by}<p class="mt-1 text-sm text-ink-2">{row.booked_by}</p>{/if}
+								{#if bookingResizeNotice(row)}<p class="mt-1 text-sm text-ink-1">{bookingResizeNotice(row)}</p>{/if}
 								{#if row.note}<p class="mt-1 break-words text-sm text-ink-1">{row.note}</p>{/if}
 								{#if row.mode === 'on_demand' && row.can_manage && row.access?.command}<p class="mt-1 break-all font-mono text-xs text-ink-2">{row.access.command}</p>{/if}
 							</div>

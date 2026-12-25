@@ -5,6 +5,7 @@
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import type { GpuReservation } from '$lib/types/gpuReservation';
+	import { bookingResizeNotice } from '$lib/utils/residentStatus';
 
 	interface Props {
 		reservation: GpuReservation;
@@ -35,6 +36,7 @@
 		if (reservation.status === 'active') return 'active';
 		return 'waiting';
 	});
+	const resizeNotice = $derived(phase === 'ended' || phase === 'terminal' ? undefined : bookingResizeNotice(reservation));
 	const phaseLabel = $derived(
 		phase === 'ended' ? t('access.phaseEnded')
 			: phase === 'scheduled' ? t('access.phaseScheduled')
@@ -121,7 +123,7 @@
 					</div>
 					{@render row(t('access.internalIp'), access?.internal_ip)}
 				{/if}
-				{@render row(t(embedded ? 'access.externalIp' : 'access.host'), access?.host)}
+				{@render row(t(embedded && access?.host !== access?.internal_ip ? 'access.externalIp' : 'access.host'), access?.host)}
 				{#if access?.command}{@render row(t('access.command'), access.command, t('access.copy'))}{/if}
 			</dl>
 			{#if access?.user || access?.command}
@@ -132,6 +134,8 @@
 		{/if}
 		{#if reservation.status === 'failed'}
 			<Alert tone="warning" class="mt-2">{t('access.failed')}</Alert>
+		{:else if resizeNotice}
+			<Alert tone="warning" class="mt-2">{resizeNotice}</Alert>
 		{:else if phase === 'waiting'}
 			<p class="mt-2 text-sm text-ink-2">{t('access.waiting')}</p>
 		{:else if phase !== 'terminal'}

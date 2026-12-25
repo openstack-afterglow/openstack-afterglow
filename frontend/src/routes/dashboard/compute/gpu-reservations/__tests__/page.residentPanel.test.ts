@@ -79,6 +79,25 @@ describe('resident detail panel on the GPU schedule', () => {
 		await waitFor(() => expect(document.activeElement).toBe(link));
 	});
 
+	it('changes CPU and memory in the panel, and Escape closes only that dialog', async () => {
+		const load = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation(async (path: string) => {
+			if (path === '/api/v1/gpu-reservations/settings') return { ...settings, resident_instances: [{ ...lane('one', 'Lab one'), management: 'managed' }] };
+			if (path.endsWith('/one/resize')) return { operation: null, can_start: true, confirmation_name: 'Lab one', affected: [] };
+			if (path.endsWith('/one/resize/flavors')) return { current: { name: 'small', vcpus: 8, ram_mb: 16384 }, flavors: [] };
+			return load(path);
+		});
+		render(Page);
+		await fireEvent.click(await timelineName('Lab one'));
+		const action = await within(await openedPanel()).findByRole('button', { name: td('resize.action') });
+		await waitFor(() => expect((action as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(action);
+		await screen.findByRole('dialog', { name: td('resize.action') });
+		await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: td('resize.action') })).toBeNull());
+		expect(panel()).toBeTruthy();
+	});
+
 	it('leaves modified and middle clicks to the browser', async () => {
 		render(Page);
 		const intercepted: boolean[] = [];

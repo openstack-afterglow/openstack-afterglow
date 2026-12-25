@@ -389,9 +389,13 @@ print(final.choices[0].message.content)
 | `403 server_tool_not_allowed_for_key` | The request includes a server or hosted tool (web search, code execution, MCP and similar) | Remove that tool and use client-executed function tools. See [Tool calling](#tool-calling). |
 | `409 model_route_ambiguous` | The model ID matches more than one provider | Send the `X-Lumen-Provider` header. |
 | `domain_credit_insufficient` | The service key's domain prepaid balance or limit is exhausted. OpenAI-compatible responses use `429` | Ask a domain manager or system administrator for a top-up or limit change. |
-| `429` (other) | User limit or provider rate limit | Check usage and retry later. |
+| `api_key_monthly_limit`, `api_key_weekly_limit`, `user_monthly_limit`, `user_weekly_limit` | Not enough Lumen credits left. `429` with `X-Lumen-Limit-Source: lumen`. Lumen reserves the highest possible cost before a call, so a large request can be refused while credits remain | Wait for the reset time or raise the limit. If some credits remain, lower the maximum output tokens. Do not retry the same request at once. |
+| `provider_rate_limited` | The model provider is rate limiting. `429` with `X-Lumen-Limit-Source: provider` | Wait the number of seconds in `Retry-After` when present; otherwise retry with increasing delays. |
+| `429` (other) | User limit or provider rate limit from an older Lumen that sends no code | Check usage and retry later. |
 | `501` | Unsupported feature (such as Gemini `countTokens`) | Do not call that feature. |
 | `422 … domain_billing (<reason>)` | **Dashboard chat only.** The model is not ready for domain billing (`pricing_unavailable`, `output_budget_unenforced`, `context_limit_unknown`). The dashboard model picker shows it disabled with this reason | Ask an administrator to configure the model's price, output limit or context limit, or pick another model. Key requests never return it. |
+
+`GET /v1/limits` returns the calling key's limits, usage and reset times. It costs nothing and works even when the key is over its limit. The route and the codes above exist only on Lumen releases that support them. Lumen enforces no per-minute request or token limit.
 
 Automatic SDK retries can repeat billed requests. The examples disable them with `max_retries=0` / `maxRetries: 0`. Choose a production retry policy with idempotency and cost in mind.
 
