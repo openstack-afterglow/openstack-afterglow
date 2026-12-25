@@ -208,12 +208,14 @@ async def test_auth_error_clears_after_success_without_changing_due_or_history(p
     await ab.scheduler_tick(now=due(config), connection_factory=denied)
     failed = await ab.get_auto_backup_config(PROJECT, VOLUME)
     assert failed["last_status"] == "error" and failed["last_error"] == ab._AUTH_ERROR
+    assert failed["last_error_code"] == "account"
     assert failed["revision"] == config["revision"]
     assert failed["next_run_at"] == config["next_run_at"]
     cloud = TokenOwnedCloud(PROJECT)
     await ab.scheduler_tick(now=due(config) + timedelta(seconds=300), connection_factory=lambda _: cloud)
     recovered = await ab.get_auto_backup_config(PROJECT, VOLUME)
     assert recovered["last_status"] == "creating" and recovered["last_error"] is None
+    assert recovered["last_error_code"] is None
     assert not await policy_redis.exists(ab._key("retry", PROJECT, VOLUME))
     assert len(cloud.submissions) == 1
 

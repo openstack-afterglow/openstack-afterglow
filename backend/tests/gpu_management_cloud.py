@@ -49,6 +49,7 @@ class Cloud:
         self.clock = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
         self.counter = 0
         self.slow_delete = False
+        self.labels, self.goes_with_server = {}, set()  # Disks that Nova deletes together with their server.
         self.add_group("default", ingress=[self.rule(remote_group_id="self")])
         self.events.clear()
 
@@ -252,14 +253,28 @@ class Cloud:
 
     def create_volume(self, **values):
         volume = Volume.new(id=str(uuid4()), status="available", project_id=PROJECT, attachments=[], **values)
+        volume.is_multiattach, volume.is_bootable = False, bool(values.get("image_id") or values.get("imageRef"))
         self.disks[volume.id] = volume
         return volume
+
+    def get_volume(self, volume_id):
+        if volume_id not in self.disks:
+            raise ResourceNotFound
+        return self.disks[volume_id]
+
+    def set_volume_metadata(self, volume_id, **labels):
+        self.write("volume:label", lambda: self.labels.setdefault(volume_id, {}).update(labels))
 
     def wait_for_status(self, volume, **_):
         return volume
 
-    def update_volume(self, volume_id, *, name):
+    def update_volume(self, volume_id, *, name, description=None):
         self.disks[volume_id].name = name
+
+    def snapshots(self, **_):
+        return []
+
+    backups = snapshots
 
     def delete_volume(self, volume_id, *, ignore_missing):
         self.disks.pop(volume_id, None)
@@ -299,6 +314,10 @@ class Cloud:
                 created_at=self.stamp(),
             )
             self.port_rows[port.id] = port
+            for disk in body.get("block_device_mapping_v2") or []:
+                self.disks[disk["uuid"]].attachments = [{"server_id": server_id}]
+                if disk["delete_on_termination"]:
+                    self.goes_with_server.add(disk["uuid"])
             created = self.stamp()
             self.live[server_id] = Server.new(
                 id=server_id,
@@ -313,6 +332,21 @@ class Cloud:
             return self.live[server_id]
 
         return self.write("server:create", change)
+
+    def get(self, path, *, microversion):
+        server_id = path.split("/")[2]
+        assert path == f"/servers/{server_id}/os-volume_attachments" and microversion == "2.79"
+        rows = [
+            {
+                "serverId": server_id,
+                "volumeId": disk.id,
+                "device": "/dev/vda",
+                "delete_on_termination": disk.id in self.goes_with_server,
+            }
+            for disk in self.disks.values()
+            if disk.attachments == [{"server_id": server_id}]
+        ]
+        return SimpleNamespace(status_code=200, headers={}, json=lambda: {"volumeAttachments": rows})
 
     def wait_for_server(self, server, **_):
         return server
@@ -329,6 +363,10 @@ class Cloud:
 
     def finish_delete(self, server_id):
         self.live.pop(server_id, None)
+        for disk in [disk for disk in self.disks.values() if disk.attachments == [{"server_id": server_id}]]:
+            disk.attachments = []
+            if disk.id in self.goes_with_server:
+                del self.disks[disk.id]
         for port in [port for port in self.port_rows.values() if port.device_id == server_id]:
             del self.port_rows[port.id]
             for item in self.floating.values():

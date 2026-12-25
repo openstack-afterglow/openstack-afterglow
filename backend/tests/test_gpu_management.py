@@ -30,6 +30,7 @@ from app.services import (
     domain_scope,
     flavor_eligibility,
     gpu_resident,
+    gpu_resident_removal,
     gpu_resident_ssh,
     gpu_vpn,
     instance_orchestration,
@@ -490,6 +491,7 @@ async def test_removal_deletes_only_what_afterglow_created(env):
     cloud = env.cloud
     cloud.add_group("web")
     row = await ready(env, security_groups=["web"])
+    (disk,) = cloud.disks
     other = cloud.add_floating(PUBLIC)
     cloud.slow_delete = True
     await gpu_resident.remove_resident(MANAGER, row.resident_id)
@@ -501,6 +503,20 @@ async def test_removal_deletes_only_what_afterglow_created(env):
     await tick()
     assert await read(env, row.resident_id) is None
     assert group_names(cloud) == ["default", "web"]
+    assert set(cloud.disks) == {disk} and "-boot-removed-" in cloud.disks[disk].name
+    assert cloud.labels[disk]["afterglow_former_resident_id"] == row.resident_id
+
+
+async def test_a_private_instance_can_be_removed_together_with_its_disk(env):
+    row = await ready(env)
+    (disk,) = env.cloud.disks
+    request = gpu_resident_removal.RemoveResidentRequest(
+        delete_boot_disk=True, confirmation=row.name, boot_volume_id=disk
+    )
+    await gpu_resident.remove_resident(MANAGER, row.resident_id, request)
+    await tick(2)
+    assert await read(env, row.resident_id) is None
+    assert (env.cloud.disks, env.cloud.floating, group_names(env.cloud)) == ({}, {}, ["default"])
 
 
 async def test_removal_survives_a_crash_at_any_write(env):
@@ -515,6 +531,7 @@ async def test_removal_survives_a_crash_at_any_write(env):
     await tick(2)
     assert await read(env, row.resident_id) is None
     assert (env.cloud.live, env.cloud.floating, group_names(env.cloud)) == ({}, {}, ["default"])
+    assert len(env.cloud.disks) == 1
 
 
 async def test_removal_finds_a_server_whose_creation_was_never_confirmed(env):
@@ -524,10 +541,16 @@ async def test_removal_finds_a_server_whose_creation_was_never_confirmed(env):
         await tick()
     env.cloud.crash_at = None
     assert (await read(env, resident_id)).instance_id is None and env.cloud.live
+    (disk,) = env.cloud.disks
+    env.cloud.goes_with_server.add(disk)  # Its disk is protected although nothing was recorded about it.
+    env.monkeypatch.setattr(
+        nova, "update_volume_attachment_delete_flag", lambda conn, server, volume, flag: conn.goes_with_server.clear()
+    )
     await gpu_resident.remove_resident(MANAGER, resident_id)
     await tick(2)
     assert await read(env, resident_id) is None
     assert (env.cloud.live, group_names(env.cloud)) == ({}, ["default"])
+    assert "-boot-removed-" in env.cloud.disks[disk].name
 
 
 async def test_a_group_that_another_instance_uses_is_named_and_left(env):
@@ -689,7 +712,7 @@ async def test_an_ordinary_managed_instance_is_created_and_removed_as_before(env
     await gpu_resident.remove_resident(MANAGER, row.resident_id)
     await tick()
     assert await read(env, row.resident_id) is None
-    assert cloud.events[3:] == ["fip:delete", "server:delete"]
+    assert cloud.events[3:] == ["fip:delete", "server:delete", "volume:label"]
 
 
 async def test_a_closed_ssh_port_is_named_and_not_opened(env):

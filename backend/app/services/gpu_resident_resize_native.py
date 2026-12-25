@@ -79,6 +79,9 @@ def disks(conn, resident, server, *, expected=None):
         if item.get("delete_on_termination") is not False:
             raise Unsafe("delete_on_termination")
         v = volume(conn, resident.project_id, vid)
+        if v.status in {"backing-up", "creating-snapshot"}:
+            # Cinder would keep the disk from the new server until the copy ends, which can take hours.
+            raise Unsafe("backup_running")
         if (
             v.status != "in-use"
             or not isinstance(v.attachments, list)

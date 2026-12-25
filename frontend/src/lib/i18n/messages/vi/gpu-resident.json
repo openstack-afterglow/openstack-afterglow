@@ -180,6 +180,7 @@
 	"resize.errorCapacity": "Không có máy chủ vật lý nào đủ chỗ cho cấu hình đã chọn.",
 	"resize.errorUnchecked": "Không xác minh được hạn mức hoặc dung lượng máy chủ vật lý. Hãy thử lại sau.",
 	"resize.errorVolumeBusy": "Hãy thử lại khi thao tác trên ổ đĩa dữ liệu hoàn tất.",
+	"resize.errorCopying": "Đang tạo bản chụp nhanh hoặc bản sao lưu của ổ đĩa. Hãy thử lại khi hoàn tất.",
 	"resize.errorBorrowed": "Hãy trả lại các ổ đĩa mượn từ dự án khác trước. Thử lại sau khi trả xong.",
 	"resize.errorGrantBusy": "Đang xử lý quyền truy cập của một lượt đặt chỗ. Hãy thử lại sau ít phút.",
 	"resize.errorShares": "Hãy ngắt kết nối kho lưu trữ tệp khỏi máy này trước.",

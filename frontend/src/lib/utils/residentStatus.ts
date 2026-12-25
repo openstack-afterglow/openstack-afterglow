@@ -22,6 +22,11 @@ export function residentResizeUnfinished(resident: { status: string; last_error_
 	return resident.status === 'resizing' || resident.last_error_code === 'gpu_resident_resize_attention';
 }
 
+/** The boot disk that was to be deleted is still there. The choice can be changed while Cinder has not been asked. */
+export function residentRemovalStuck(resident: { status: string; last_error_code?: string | null }): boolean {
+	return resident.status === 'removing' && resident.last_error_code === 'gpu_resident_disk_delete_failed';
+}
+
 /** For the person who booked: why the instance is not available although the booking runs. */
 export function bookingResizeNotice(booking: { status: string; last_error_code?: string | null }): string | undefined {
 	const code = booking.last_error_code;
@@ -46,6 +51,7 @@ export function residentResizeErrorText(code: string | null): string {
 		case 'capacity': return tr('resize.errorCapacity');
 		case 'quota_unavailable': case 'capacity_unavailable': return tr('resize.errorUnchecked');
 		case 'volume_busy': return tr('resize.errorVolumeBusy');
+		case 'backup_running': return tr('resize.errorCopying');
 		case 'volumes_borrowed': return tr('resize.errorBorrowed');
 		case 'grant_busy': return tr('resize.errorGrantBusy');
 		case 'storage_attached': return tr('resize.errorShares');

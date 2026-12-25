@@ -881,7 +881,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 관리 접속은 **도메인마다 분리된** Ed25519 키쌍(migration `117` `gpu_resident_management_keys`, PK `domain_id`, 개인 키는 `k3s_crypto` 키로 AES-GCM 암호화하고 연관 데이터에 도메인 ID를 넣어 다른 도메인 행으로 바꿔치기할 수 없다)과 도메인별 관리 계정 `agm_` + `sha256(domain_id)` 앞 10자리를 쓴다. 키는 매니저가 처음 조회하거나 추가할 때 만들어지고, 상주 인스턴스 행의 `domain_id`로만 조회한다. 매니저 `settings` 응답에 `management_public_key`와 `management_account`가 나가며 개인 키는 어떤 응답에도 나가지 않는다. 첫 접속에서 받은 호스트 키를 `ssh_host_key`에 고정(TOFU)하고 이후 달라지면 `gpu_resident_host_key_mismatch`로 멈춘다. 상주 인스턴스는 `sudo -n true` 확인이 성공해야 `ready`가 되고, 실패하면 `starting`/`gpu_resident_management_ssh_unavailable`이다.
 
-**관리 모드(`management`).** `managed`: Afterglow가 VM을 만들고(Keystone trust), `config_drive=True`와 cloud-config로 도메인 관리 계정(비밀번호 잠금, `NOPASSWD` sudo)과 관리 공개 키를 넣는다. 제거하면 VM과 Afterglow가 만든 floating IP를 지운다. `linked`: 같은 도메인 프로젝트에 이미 있는 OpenStack 인스턴스를 연결해 스케줄러만 돌린다. 추가할 때 trust 연결로 서버 존재·프로젝트·GPU flavor(서버에 내장된 flavor 스냅샷 기준)·중복 연결을 확인하고, 이후 Afterglow는 VM을 만들거나 켜거나 끄거나 지우지 않고 floating IP도 만들지 않는다(주소는 기존 floating IP, 없으면 외부 네트워크 고정 IP, 둘 다 없으면 `gpu_resident_no_reachable_address`). 제거는 연결만 해제한다. 매니저는 인스턴스에 `management_account` 계정을 만들고 비밀번호 없는 sudo와 관리 공개 키를 넣어야 한다. 기존 행은 migration 117에서 `management='managed'`, `ssh_user`=도메인 관리 계정으로 채워지며, 그 전에 만든 VM에는 관리 계정이 없으므로 다시 만들어야 한다.
+**관리 모드(`management`).** `managed`: Afterglow가 VM을 만들고(Keystone trust), `config_drive=True`와 cloud-config로 도메인 관리 계정(비밀번호 잠금, `NOPASSWD` sudo)과 관리 공개 키를 넣는다. 제거하면 VM과 Afterglow가 만든 floating IP를 지우고, 부팅 디스크는 삭제를 명시하지 않는 한 남긴다. `linked`: 같은 도메인 프로젝트에 이미 있는 OpenStack 인스턴스를 연결해 스케줄러만 돌린다. 추가할 때 trust 연결로 서버 존재·프로젝트·GPU flavor(서버에 내장된 flavor 스냅샷 기준)·중복 연결을 확인하고, 이후 Afterglow는 VM을 만들거나 켜거나 끄거나 지우지 않고 floating IP도 만들지 않는다(주소는 기존 floating IP, 없으면 외부 네트워크 고정 IP, 둘 다 없으면 `gpu_resident_no_reachable_address`). 제거는 연결만 해제한다. 매니저는 인스턴스에 `management_account` 계정을 만들고 비밀번호 없는 sudo와 관리 공개 키를 넣어야 한다. 기존 행은 migration 117에서 `management='managed'`, `ssh_user`=도메인 관리 계정으로 채워지며, 그 전에 만든 VM에는 관리 계정이 없으므로 다시 만들어야 한다.
 
 비상주형은 cloud-config `users:`로 요청자 계정과 키를 만들고 예약 인스턴스에 floating IP를 연결한다. 한계: Windows 이미지는 지원하지 않는다.
 
@@ -901,6 +901,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
 **상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 활성 볼륨 대여(SQL127)가 있으면 접수를 거부한다. 대여 반환이 분리된 볼륨을 다른 프로젝트로 옮길 수 있고, 새 대여는 `ready` 상태만 허용하므로 진행 중에는 생기지 않는다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
+
+**상주 부팅 디스크의 보존과 보호.** 새 SQL은 없다. 제거 의도와 진행은 `gpu_resident_instances.instance_request`의 `removal`에, 서버가 살아 있을 때 증명한 부팅 볼륨은 `proven_boot_volume_id`에 저장한다. 이전 버전은 이 키를 무시하고 디스크를 남긴다. `gpu_resident_removal`은 정책 해제 → 부팅 볼륨 증명·저장 → `delete_on_termination=false` 확인 → 서버 삭제 → 디스크 이름 변경 또는 확인된 스냅샷·디스크 삭제 순으로 진행한다. 각 provider 쓰기 전에 단계를 커밋하고 매 pass에서 남은 자원을 다시 관측한다. 디스크 삭제를 선택한 행은 Cinder가 404를 돌려줄 때까지 `removing`으로 남는다. 데이터 볼륨(SQL126)·대여 볼륨(SQL127)·`linked` 인스턴스는 삭제 대상이 될 수 없다. 사설 전용 인스턴스도 같은 경로로 디스크를 증명·보호한 뒤 서버를 삭제하고, 이어서 관리 주소와 보안 그룹을 회수한다. `gpu_resident_protection`은 별도 스케줄러 없이 `volume_protection`과 두 engine의 정책을 만든다. 정책의 `quiet`(시작 금지 시간대)와 `queue`(같은 이름의 정책을 전체 프로젝트에서 하나씩 실행)는 engine의 선택 필드이며 slot claim Lua에서 원자적으로 판정하고, 없는 정책의 동작은 바뀌지 않는다. 이 필드를 모르는 이전 버전 process가 leader나 실행자로 섞이면 제한이 적용되지 않는다. 할당량은 `quota_plan`이 이번 선택·다른 정책의 미충족분·교체 여유를 합산해 켜기 전에 거부하고, 이후 Cinder 413은 정책의 `last_error_code=quota`로 남긴다. CPU·메모리 변경은 진행 중인 복사가 있으면 거부하고, slot claim 뒤에는 변경 여부를 다시 확인해 둘 중 하나만 진행한다. [API](docs/api/instances.md#상주-인스턴스-제거와-부팅-디스크).
 
 **vCPU·메모리로 고르는 상주 사양.** 화면은 flavor 이름이나 ID를 다루지 않는다. `GET …/resize/composer-options`는 `flavor_composition.options(…, fixed_gpu=FixedGpu(…))`로 기존 composer 평가를 그대로 쓰되 variant를 그 인스턴스의 GPU 하나로 줄이고, `instance_resize.ResizeTarget`으로 할당량에 현재 사용량을 되돌려 준다. 상주 변경은 서버를 먼저 지우므로, 다른 호스트의 region에 `gpu_resident_resize_native.own_host_region`(자기 호스트에서 자기 할당을 뺀 여유)을 더한다. 이 계산은 기존 `same_host_capacity`와 같은 `_own_host` 증명을 공유하며, 하나라도 증명하지 못하면 region을 내지 않는다. composer가 꺼져 있거나 현재 정책의 GPU 요청이 인스턴스와 다르면(`same_gpu`) 이미 있는 flavor의 크기만 낸다.
 
@@ -2613,9 +2615,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "48229c476582c799cf3f1725d127b0d9051c0130e4c33ca8cd7546c5f007bea8",
-  "reviewed_at": "2026-12-25T19:54:01Z",
-  "summary": "Release 1.58.12"
+  "source_sha256": "4df5a037e58c932b2f742fd22cc11ff5a6e2bf395c2c28c1b90f2472d0095cd9",
+  "reviewed_at": "2026-12-25T20:20:27Z",
+  "summary": "Merge 1.58.11 into the resident disk protection: a running copy also refuses preparing a new resident size and names the reason, and the removal dialog uses the shared confirmation field; no schema, dependency or topology change"
 }
 ```
 <!-- architecture-review:end -->
