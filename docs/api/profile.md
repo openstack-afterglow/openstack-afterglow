@@ -42,6 +42,77 @@ nav_order: 11
 | `PUT` | `/api/v1/profile/login-preference` | `remember_last_workspace:true`는 현재 검증된 scope를 저장; `false`는 필수 `domain_id`·`project_id`를 검증해 고정 |
 | `GET` | `/api/v1/profile/email-notifications` | 현재 immutable user/home의 이메일 알림 선호 조회 |
 | `PUT` | `/api/v1/profile/email-notifications` | `{announcements:boolean,resource_alerts:boolean}` strict 저장 |
+| `GET` | `/api/v1/profile/credentials/options` | 셀프서비스 발급 화면에 필요한 역할·한도·주소·확인 방법 |
+| `GET` · `POST` | `/api/v1/profile/credentials/applications` | 내 애플리케이션 자격 증명 목록 · 발급 |
+| `GET` · `DELETE` | `/api/v1/profile/credentials/applications/{id}` | 내 자격 증명 하나 조회 · 삭제 |
+| `GET` · `POST` | `/api/v1/profile/credentials/access-keys` | 내 S3 액세스 키 목록 · 발급 |
+| `DELETE` | `/api/v1/profile/credentials/access-keys/{id}` | 여기서 발급한 내 키 삭제 |
+
+---
+## 셀프서비스 API 자격 증명
+
+UI: [계정 → API 자격 증명](/dashboard/account/api-access). 로그인한 모든 사용자가 **현재 프로젝트**의 자기 자격 증명을 발급·조회·삭제합니다. DB migration은 없습니다.
+
+- **소유자**: 사용자와 프로젝트는 요청에 쓰는 Keystone 토큰에서만 정합니다. 요청에는 사용자·프로젝트 필드가 없고, 넣으면 `422`입니다. 다른 사용자·다른 프로젝트·내부 유형의 항목은 모두 `404 credential_not_found`입니다.
+- **신원**: 모든 Keystone 호출은 본인 토큰으로 합니다. Keystone이 거부해도 관리자나 서비스 계정으로 대신하지 않습니다.
+- **응답**: 전부 `Cache-Control: no-store`입니다. 비밀 값은 발급 응답에 한 번만 있고 목록·상세·활동 기록·메일·로그·캐시에는 없습니다.
+
+### 애플리케이션 자격 증명 발급
+
+`POST …/applications` → `201`
+
+| 필드 | 규칙 |
+|---|---|
+| `name` | 1~100자, 필수 |
+| `description` | 최대 1000자 |
+| `role_ids` | 현재 토큰이 가진 역할의 부분집합, 1개 이상. 포함 관계의 역할은 Keystone이 추가하며 응답에 표시 |
+| `expires_at` | 시간대가 있는 미래 시각. 생략하면 90일 |
+| `never_expires` | `true`여야만 만료 없음 |
+| `unrestricted` | 기본 `false`. `true`면 이 자격 증명으로 다른 자격 증명과 trust를 만들 수 있음 |
+| `access_rules` | `[{service,method,path}]` 최대 20개. `unrestricted`와 함께 쓸 수 없음 |
+| `confirmation` | `{password,code}`. 최근 로그인이 아니면 필요 |
+
+Keystone이 요청보다 넓은 결과를 돌려주면 즉시 삭제하고 `502 credential_scope_denied`로 답합니다. 삭제까지 실패하면 `credential_rollback_failed`이며 목록에서 직접 지워야 합니다.
+
+### S3 액세스 키
+
+`POST …/access-keys` 본문은 `{name, confirmation?}`입니다. 여기서 만든 키는 ID가 `agw`로 시작합니다. 목록에는 현재 프로젝트의 내 `ec2` 유형 키만 나오며, Afterglow의 업로드 기능이나 다른 도구가 만든 키는 `deletable:false`로 표시하고 삭제를 `409 credential_key_in_use`로 거부합니다. TOTP 같은 다른 유형은 나타나지 않습니다.
+
+### 본인 확인과 한도
+
+- 로그인한 지 10분 이내면 추가 확인이 없습니다. 토큰 갱신이나 프로젝트 전환은 로그인 시각을 바꾸지 않습니다.
+- 10분이 지난 비밀번호 계정은 비밀번호를 다시 입력하고, 2단계 인증이 있으면 코드도 입력합니다. 외부 로그인 계정은 다시 로그인합니다(`403 credential_sign_in_again`).
+- 발급 시도는 사용자당 1시간에 10번이고 틀린 비밀번호도 셉니다(`429`). 개수는 사용자당 애플리케이션 자격 증명 20개, S3 액세스 키 10개이며 다른 프로젝트의 것도 포함합니다. Redis가 없으면 발급하지 않습니다.
+
+### 로그인 방식별 발급 가능 여부
+
+| 로그인 | 결과 |
+|---|---|
+| 비밀번호, 비밀번호+TOTP | 가능 |
+| 외부 로그인(OIDC) | Keystone에 저장된 역할(계정·그룹에 직접 배정)만 가능. 로그인할 때만 받은 역할은 `409 credential_roles_not_assigned` |
+| 다른 자격 증명·trust·OAuth1로 만든 토큰 | 불가. Keystone에 묻기 전에 `403 credential_delegated_sign_in` |
+| 만료된 토큰 | `401 credential_sign_in_expired` |
+
+### 역할·비밀번호·계정이 바뀔 때
+
+Keystone `master` 소스를 읽어 확인한 내용입니다. 운영 중인 버전과 실제 서버에서는 확인하지 않았습니다.
+
+- **역할이나 멤버십 제거**: 애플리케이션 자격 증명은 사용할 때마다 현재 역할과의 교집합만 받고, 남는 역할이 없으면 거부됩니다. S3 키는 현재 역할 전체를 받으며 역할이 없으면 거부됩니다. 역할 정의 자체를 삭제하면 그 역할을 가진 사용자의 해당 프로젝트 자격 증명이 삭제됩니다.
+- **비밀번호 변경**: 발급된 토큰만 폐기됩니다. 애플리케이션 자격 증명과 S3 키는 계속 동작하므로 유출이 의심되면 직접 삭제해야 합니다.
+- **계정 비활성화**: 인증이 거부됩니다. 다시 활성화하면 남아 있는 항목이 다시 동작할 수 있습니다. 계정을 삭제하면 함께 삭제됩니다.
+- Ceph RGW가 S3 키 검증 결과를 캐시하는 시간은 배포 설정에 달려 있어 확인하지 않았습니다.
+
+### 내려받는 파일의 주소
+
+`[openstack] public_auth_url`과 `public_s3_endpoint`를 우선 씁니다. 비어 있으면 서비스 카탈로그의 `public` identity 주소와 `s3_endpoint`를 쓰되 호스트가 외부용일 때만 씁니다. 사설 IP, `.local`·`.internal`·`.svc` 같은 이름, 점 없는 이름은 쓰지 않습니다. 쓸 주소가 없으면 `null`이고, 화면은 파일 대신 안내를 보여 줍니다.
+
+### 기록과 알림
+
+발급과 삭제는 활동 기록에 `application_credential` 또는 `access_key`로 남습니다. 메일은 관리자가 리소스 알림을 켰고 **사용자도 "리소스 알림"을 켠 경우에만** 갑니다. 기본값은 꺼짐입니다.
+
+### 관리자 스위치
+
+`GET` · `PUT /api/v1/admin/self-service-credentials` — `{applications?, access_keys?}`. 시스템 관리자만 쓸 수 있고 적은 종류만 바뀝니다. 기본은 둘 다 켜짐이며 `runtime_settings`에 저장합니다. 꺼도 기존 자격 증명은 동작하고 조회·삭제는 가능합니다. 값을 읽을 수 없으면 발급을 거부합니다.
 
 ---
 ## 이메일 알림 선호

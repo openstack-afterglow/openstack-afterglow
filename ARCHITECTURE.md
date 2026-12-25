@@ -393,7 +393,9 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 ## 계정·크로스 프로젝트 inventory·공통 page shell
 
-계정 설정은 `accountNavSection`의 프로필(`/dashboard/account`)·SSH 키(`/keypairs`)·Beta 기능(`/beta`)·세션(`/sessions`)·MCP(`/mcp`)·활동(`/activity`) 여섯 목적지로 나뉜다. 하위 경로는 모두 `/dashboard/account` 기준이다. 기존 `ConsoleNavigation`이 tablet/desktop의 contextual sidebar·접힌 icon rail, mobile global drawer와 command palette의 동일 목적지를 제공하며 계정 화면에는 VM 생성 action을 넣지 않는다. 계정 `+layout.svelte` 하나가 PageShell·header를 소유하고 경로별 기존 section만 mount한다. 프로필에는 비밀번호와 로그인 작업 공간 설정을 유지한다. 탐색은 workspace나 권한을 바꾸지 않으며 기존 section의 요청·권한·일회 secret 정리 경계를 재사용한다. 새 backend/API·DB/schema·설정·서비스/배포 구조 변화는 없다.
+계정 설정은 `accountNavSection`의 프로필(`/dashboard/account`)·SSH 키(`/keypairs`)·API 자격 증명(`/api-access`)·Beta 기능(`/beta`)·세션(`/sessions`)·MCP(`/mcp`)·활동(`/activity`) 일곱 목적지로 나뉜다. 하위 경로는 모두 `/dashboard/account` 기준이다. 기존 `ConsoleNavigation`이 tablet/desktop의 contextual sidebar·접힌 icon rail, mobile global drawer와 command palette의 동일 목적지를 제공하며 계정 화면에는 VM 생성 action을 넣지 않는다. 계정 `+layout.svelte` 하나가 PageShell·header를 소유하고 경로별 기존 section만 mount한다. 프로필에는 비밀번호와 로그인 작업 공간 설정을 유지한다. 탐색은 workspace나 권한을 바꾸지 않으며 기존 section의 요청·권한·일회 secret 정리 경계를 재사용한다. 새 backend/API·DB/schema·설정·서비스/배포 구조 변화는 없다.
+
+셀프서비스 API 자격 증명은 `api/identity/self_credentials.py`(`/api/v1/profile/credentials`)가 맡고 `services/self_credentials.py`가 **호출자 토큰만으로** Keystone을 부른다. 사용자·프로젝트는 토큰의 access 정보에서만 정하며 관리자 identity로 대신하지 않는다. 발급 전에는 `services/recent_sign_in.py`가 10분 이내 로그인 또는 `second_factor_login`의 비밀번호·2단계 재확인을 요구하고, Redis가 시도 횟수(시간당 10)와 사용자별 단일 발급 잠금을 맡는다. 비밀 값은 발급 응답에만 있고 해당 HTTP 호출은 SDK debug log에서 제외한다. 여기서 만든 S3 키는 ID가 `agw`로 시작하며 `services/s3.py`가 만든 키와 구분해 후자는 삭제하지 않는다. 관리자 스위치는 `runtime_settings`의 `identity.self_service_credentials`(새 migration 없음), 내려받는 파일의 공개 주소는 `[openstack] public_auth_url`·`public_s3_endpoint`다.
 
 로그인 작업 공간은 기본적으로 마지막 접근 도메인·프로젝트를 기억한다. 사용자가 해제하면 fresh native 멤버십을 검증한 고정 domain/project pair를 저장해야 하며, Redis 원자 갱신은 고정 선택과 legacy opt-out을 이후 작업 공간 전환의 `record()`로 덮어쓰지 않는다. 로그인 시 저장 대상의 403/404만 개인 프로젝트로 fallback하고 native exchange 거부는 terminal로 유지한다.
 
@@ -2575,9 +2577,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3165cc59b8014047cbe77d969ba0cdc6683dd871e2c5d5a41198ca744bcf7055",
-  "reviewed_at": "2026-12-25T18:06:45Z",
-  "summary": "Administrator identity inventory lists every domain with explicit gaps, exact-owner writes and table filters; no schema change"
+  "source_sha256": "6ea501130d757b8a975ba7855c073b8de0c4dd7172f966e1ab83f5d6e2307995",
+  "reviewed_at": "2026-12-25T20:46:01Z",
+  "summary": "Self-service API access on the account page and a cross-domain administrator list"
 }
 ```
 <!-- architecture-review:end -->
