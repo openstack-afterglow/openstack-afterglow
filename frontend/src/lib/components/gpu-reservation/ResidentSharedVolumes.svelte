@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
 	import { ApiError } from '$lib/api/errors';
-	import { Alert, Button, Card, Field, FormModal, Pill, TextInput } from '$lib/components/ui';
+	import { Alert, Button, Card, ConfirmTextField, Field, FormModal, Pill, TextInput } from '$lib/components/ui';
 	import { t as tc } from '$lib/i18n/ns/common';
 	import { t } from '$lib/i18n/ns/gpu-resident';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -298,16 +298,16 @@
 				{:else}
 					<p class="text-sm text-ink-2">{t('resize.noAffected')}</p>
 				{/if}
+			{:else if action === 'remove'}
+				<Alert tone="danger">{t('volumes.removeWarning', { name: dialog.volume?.name ?? '' })}</Alert>
+				<ConfirmTextField id={`${id}-name`} expected={dialog.volume?.name ?? ''} bind:value={name} label={t('volumes.confirmation')} disabled={sending} />
 			{:else}
-				{#if action === 'remove'}<Alert tone="danger">{t('volumes.removeWarning', { name: dialog.volume?.name ?? '' })}</Alert>{/if}
-				<Field label={action === 'remove' ? t('volumes.confirmation') : t('volumes.name')} for={`${id}-name`} help={action === 'add' ? t('volumes.nameRules') : undefined}>
+				<Field label={t('volumes.name')} for={`${id}-name`} help={t('volumes.nameRules')}>
 					<TextInput id={`${id}-name`} bind:value={name} maxlength={48} disabled={sending} />
 				</Field>
-				{#if action === 'add'}
-					<Field label={t('volumes.size')} for={`${id}-size`}>
-						<TextInput id={`${id}-size`} bind:value={size} inputmode="numeric" disabled={sending} />
-					</Field>
-				{/if}
+				<Field label={t('volumes.size')} for={`${id}-size`}>
+					<TextInput id={`${id}-size`} bind:value={size} inputmode="numeric" disabled={sending} />
+				</Field>
 			{/if}
 			{#if dialogError}<Alert tone="danger">{dialogError}</Alert>{/if}
 		</div>
