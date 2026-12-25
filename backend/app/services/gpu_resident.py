@@ -289,6 +289,14 @@ async def _linked_profile(conn, row: GpuResidentInstance):
     return server, profile
 
 
+def _requested_manifest(row: GpuResidentInstance) -> dict[str, Any]:
+    """What was requested, without what Afterglow recorded about the instance afterwards."""
+    from app.services import gpu_resident_protection, gpu_resident_removal
+
+    recorded = {gpu_resident_protection.KEY, gpu_resident_removal.BOOT, gpu_resident_removal.KEY}
+    return {key: value for key, value in row.instance_request.items() if key not in recorded}
+
+
 @identity_roles._complete_mutation
 async def add_resident(conn, token_info: dict, request: GpuResidentInstanceRequest) -> dict[str, Any]:
     project_id, domain_id, user_id = _scope(token_info)
@@ -301,12 +309,19 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
         await gpu_vpn.require_usable()
     if not linked and ssh_user != default_ssh_user:
         raise HTTPException(422, "gpu_resident_management_account_invalid")
+    from app.services import gpu_resident_protection
+
+    async with base._storage() as session:
+        replayed = await session.get(GpuResidentInstance, str(request.resident_id)) is not None
+    if not replayed:
+        await gpu_resident_protection.require_creation_fits(conn, project_id, request)
     try:
         async with compute_pools._operator() as operator, identity_roles._graph_lock(operator) as lease:
             resident_id = str(request.resident_id)
             manifest = request.model_dump(
                 mode="json", exclude={"resident_id", "management", "ssh_user", "instance_id", "vpn_only"}
             )
+            protection = manifest.pop("protection")
             if linked:
                 manifest = {}
             async with base._storage() as session:
@@ -322,7 +337,7 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                         and existing.ssh_user == ssh_user
                         and (
                             (linked and existing.instance_id == request.instance_id and existing.name == request.name)
-                            or (not linked and existing.instance_request == manifest)
+                            or (not linked and _requested_manifest(existing) == manifest)
                         )
                     ):
                         return _resident_dto(existing, manager=True)
@@ -376,6 +391,9 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                     row.resource_class = resource_class
                     row.gpu_count = amount
                     row.profile_fingerprint = fingerprint
+                    if protection:
+                        protection = {**protection, "state": "pending"}
+                        manifest = {**manifest, gpu_resident_protection.KEY: protection}
                     row.instance_request = manifest
                     await gpu_resident_ssh.ensure_management_key_in_transaction(session, domain_id)
                 except BaseException:
@@ -1317,6 +1335,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
 async def resident_tick(*, now: datetime | None = None) -> int:
     """Advance resident VMs, then withdraw finished grants before issuing the next ones on the same VM."""
     clock = base._clock(now)
+    from app.services import gpu_resident_protection
     from app.services.gpu_resident_resize_worker import tick as resize_tick
 
     # First, so that bookings waiting for a resized server can start in the same pass.
@@ -1401,6 +1420,8 @@ async def resident_tick(*, now: datetime | None = None) -> int:
     for resident in residents:
         try:
             await _advance_resident(resident, clock)
+            if resident.status == "ready":
+                await gpu_resident_protection.settle(resident, clock)
         except DispatcherUnavailable:
             raise
         except Exception:

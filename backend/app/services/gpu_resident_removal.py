@@ -29,7 +29,7 @@ from app.services.work_dispatcher import DispatcherUnavailable, checkpoint, run_
 
 LOG = logging.getLogger(__name__)
 KEY = "removal"
-BOOT = "boot_volume_id"
+BOOT = "proven_boot_volume_id"  # Not the ``boot_volume_id`` of an instance request, which means "reuse this disk".
 ROOT_DEVICES = {"/dev/vda", "/dev/sda", "/dev/hda"}
 # A deletion without a visible result is repeated, first quickly and then every half hour, until the disk is gone.
 BACKOFF = timedelta(seconds=20)

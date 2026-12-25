@@ -16,6 +16,8 @@ class DiskCloud(Cloud):
         self.points, self.copies = {}, {}
         self.stuck = set()  # IDs that Cinder accepts for deletion and then keeps.
         self.calls = []
+        self.created_points = []
+        self.quota = {"snapshots": 100, "gigabytes": 50_000, "backups": 10, "backup_gigabytes": 50_000}
         self.kill, self.kill_before = set(), True  # Each named write kills the process once.
         setattr(self, "set_volume_" + LABELS, self.label)
         for vid, disk in self.disks.items():
@@ -78,6 +80,36 @@ class DiskCloud(Cloud):
 
         self.calls.append(("volume", vid))
         self.write("delete:volume", change)
+
+    # Recovery points and limits
+
+    def create_snapshot(self, *, volume_id, name, is_forced, description, **labels):
+        assert is_forced and self.disks[volume_id].status in {"in-use", "available"}
+        self.created_points.append(("snapshot", volume_id))
+        return self.points[self.add_point(volume_id, name, labels=labels[LABELS], status="creating")]
+
+    def create_backup(self, *, volume_id, name, is_incremental, force, description):
+        assert force and self.disks[volume_id].status in {"in-use", "available"}
+        self.created_points.append(("backup", volume_id))
+        row = self.copies[self.add_point(volume_id, name, copy=True, status="creating")]
+        row.is_incremental = is_incremental
+        return row
+
+    def get_limits(self):
+        def size(rows):
+            return sum(row.size for row in rows.values())
+
+        used = {
+            "max_total_snapshots": self.quota["snapshots"],
+            "max_total_volume_gigabytes": self.quota["gigabytes"],
+            "max_total_backups": self.quota["backups"],
+            "max_total_backup_gigabytes": self.quota["backup_gigabytes"],
+            "total_snapshots_used": len(self.points),
+            "total_gigabytes_used": size(self.disks) + size(self.points),
+            "total_backups_used": len(self.copies),
+            "total_backup_gigabytes_used": size(self.copies),
+        }
+        return SimpleNamespace(absolute=SimpleNamespace(**used))
 
     def update_volume(self, vid, *, name, description):
         self.write("rename", lambda: vars(self.disks[vid]).update(name=name, description=description))

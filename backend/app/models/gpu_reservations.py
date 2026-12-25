@@ -234,6 +234,25 @@ class UpdateGpuReservationSettingsRequest(BaseModel):
     mode: GpuReservationMode
 
 
+class ResidentProtectionChoice(BaseModel):
+    """Periodic recovery points of a resident's boot disk: how many daily snapshots and weekly full backups to keep."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    snapshot_daily: int = Field(ge=0, le=30, strict=True)
+    backup_weekly: int = Field(ge=0, le=30, strict=True)
+    # The disk of a running instance is copied while it is in use; this must be agreed to, never assumed.
+    force: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def validate_choice(self):
+        if not self.force:
+            raise ValueError("force consent is required because the boot disk is in use")
+        if not self.snapshot_daily and not self.backup_weekly:
+            raise ValueError("keep at least one snapshot or backup")
+        return self
+
+
 class GpuResidentInstanceRequest(BaseModel):
     """Non-secret VM shape for one always-on pooled GPU instance."""
 
@@ -252,6 +271,8 @@ class GpuResidentInstanceRequest(BaseModel):
     boot_volume_size_gb: int | None = Field(default=None, ge=1, le=16384)
     # Keep the VM on its private address: no floating IP is allocated and users connect through the reservation VPN.
     vpn_only: bool = Field(default=False, strict=True)
+    # Without it, as from older clients, nothing is scheduled: copying a disk in use needs an explicit choice.
+    protection: ResidentProtectionChoice | None = None
 
     @field_validator("name")
     @classmethod
@@ -286,6 +307,7 @@ class GpuResidentInstanceRequest(BaseModel):
                 "security_groups",
                 "boot_volume_size_gb",
                 "vpn_only",
+                "protection",
             }:
                 raise ValueError("VM creation fields are not allowed for linked management")
         else:
