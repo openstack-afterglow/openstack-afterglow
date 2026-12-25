@@ -45,17 +45,17 @@
 <section class="host-sources" aria-label={t('hostTable.sources')}>
 	<div class="host-sources-line">
 		<p class="host-sources-time tabular-nums" title={t('hostTable.lastCollectedHelp')}>{t('hostTable.lastCollected', { time: oldest ? observationTime(oldest) : '—' })}</p>
-		<ul>
-			{#each entries as entry (entry.key)}
-				<li data-source={entry.key} data-state={entry.state}>
-					<span>{t(`hostTable.source.${entry.key}`)}</span>
-					<Pill dot tone={tone(entry.state)}>{t(`hostTable.sourceState.${entry.state}`)}</Pill>
-					{#if entry.state !== 'current' && valid(entry.time)}<span class="tabular-nums" title={observationTime(entry.time)}>{observationTime(entry.time)}</span>{/if}
-				</li>
-			{/each}
-		</ul>
 		<Button variant="outline" size="sm" href="/admin/infrastructure-topology">{t('hostHealth.topology')}</Button>
 	</div>
+	<ul>
+		{#each entries as entry (entry.key)}
+			<li data-source={entry.key} data-state={entry.state}>
+				<span>{t(`hostTable.source.${entry.key}`)}</span>
+				<Pill dot tone={tone(entry.state)}>{t(`hostTable.sourceState.${entry.state}`)}</Pill>
+				{#if entry.state !== 'current' && valid(entry.time)}<span class="tabular-nums" title={observationTime(entry.time)}>{observationTime(entry.time)}</span>{/if}
+			</li>
+		{/each}
+	</ul>
 	<div class="host-sources-message">
 		<p class="reserve" aria-hidden="true" data-text={reserve}></p>
 		<p class:covered={problems.length > 0} aria-hidden={problems.length > 0}>{t('hostTable.explain')}</p>
@@ -67,20 +67,18 @@
 
 <style>
 	.host-sources { margin-bottom: 0.75rem; font-size: 0.75rem; line-height: 1.125rem; color: var(--color-ink-2); }
-	.host-sources-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; min-height: var(--control-height); }
+	.host-sources-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1.25rem; min-height: var(--control-height); }
 	/* Equal columns: a state word that changes length moves nothing beside it. */
-	.host-sources-line ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1 1 32rem; gap: 0.25rem 1.25rem; margin: 0; padding: 0; list-style: none; }
-	.host-sources-line li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: 1.5rem; white-space: nowrap; }
-	.host-sources-line li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-	.host-sources-line li :global(.pill) { font-size: 0.75rem; }
-	.host-sources-time { flex: none; min-width: 13.5rem; margin: 0; color: var(--color-ink-1); }
+	.host-sources ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem 1.25rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+	.host-sources li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: 1.5rem; white-space: nowrap; }
+	.host-sources li > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.host-sources li :global(.pill) { font-size: 0.75rem; }
+	.host-sources-time { margin: 0; color: var(--color-ink-1); }
 	/* Both texts share one cell: the resting text keeps reserving its height while a problem is shown. */
 	.host-sources-message { display: grid; margin-top: 0.5rem; }
 	.host-sources-message > * { grid-area: 1 / 1; margin: 0; min-width: 0; }
 	.host-sources-message .covered, .host-sources-message .reserve { visibility: hidden; }
 	.host-sources-message .reserve::before { content: attr(data-text); }
 	.host-sources-message .problem { color: var(--color-ink-0); overflow-wrap: anywhere; }
-	@media (max-width: 767px) {
-		.host-sources-line ul { grid-template-columns: minmax(0, 1fr); flex-basis: 100%; }
-	}
+	@media (max-width: 1023px) { .host-sources ul { grid-template-columns: minmax(0, 1fr); } }
 </style>

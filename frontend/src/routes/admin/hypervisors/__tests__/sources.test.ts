@@ -121,10 +121,12 @@ describe('one host table from two sources', () => {
 		const count = () => document.querySelectorAll('tbody tr.host-row').length;
 		expect(count()).toBe(3);
 		await waitFor(() => expect(answer).toBeTypeOf('function'));
+		const held = [...document.querySelectorAll('[data-host-placeholder]')];
 		answer([nova('hv-1', 'compute-1.example', 'compute-1')]);
 		await waitFor(() => expect(rowOf('compute-1.example')).toBeTruthy());
 		expect(count()).toBe(3);
-		expect(document.querySelectorAll('[data-host-placeholder]')).toHaveLength(2);
+		// The host takes the first place; the places below it are the same elements, so they do not move.
+		expect([...document.querySelectorAll('[data-host-placeholder]')]).toEqual(held.slice(1));
 	});
 });
 
@@ -160,7 +162,7 @@ describe('a source that fails or stops updating', () => {
 		expect(screen.getByText(t('hostHealth.loadFailed'))).toBeTruthy();
 		expect(names()).toEqual(['compute-1.example', 'control-1', 'store-1']);
 		expect(cell('compute-1.example', CPU)).toBe(t('hostTable.overall.unknown'));
-		expect(cell('compute-1.example', STATE)).not.toContain(t('hostHealth.connection.up'));
+		expect(cell('compute-1.example', STATE)).not.toContain(t('hostTable.signal.node.up'));
 		expect(cell('compute-1.example', VCPU)).toContain('48 / 64');
 	});
 
@@ -173,7 +175,7 @@ describe('a source that fails or stops updating', () => {
 		await waitFor(() => expect(source('observation')).toBe('stale'));
 		await waitFor(() => expect(rowOf('compute-1.example')).toBeTruthy());
 		expect(screen.queryByText('25%')).toBeNull();
-		expect(cell('compute-1.example', STATE)).not.toContain(t('hostHealth.heartbeat.up'));
+		expect(cell('compute-1.example', STATE)).not.toContain(t('hostTable.signal.service.up'));
 		expect(screen.getByText(t('hostHealth.stale'))).toBeTruthy();
 	});
 
@@ -270,6 +272,26 @@ describe('refreshing, filtering and details', () => {
 		admin('user-b', false);
 		await waitFor(() => expect(names()).toEqual([]));
 		expect(source('observation')).toBe('unavailable');
+	});
+
+	it('holds phone cards open with the structure of a real card, outside the accessibility tree and tab order', async () => {
+		viewport.desktop = false;
+		localStorage.setItem('admin-hypervisors.hostCount', '3');
+		answers[NOVA] = () => [nova('hv-1', 'compute-1.example', 'compute-1')];
+		answers[HEALTH] = never;
+		render(Page);
+		await waitFor(() => expect(screen.getAllByText('48 / 64').length).toBeGreaterThan(0));
+		const held = [...document.querySelectorAll('[data-host-placeholder]')];
+		expect(held).toHaveLength(2);
+		const parts = (card: Element) => ['article', '.host-name', '.signals li', '.host-card-value', 'summary'].map((selector) => card.querySelectorAll(selector).length);
+		const real = [...document.querySelectorAll('article')].find((card) => !card.closest('[data-host-placeholder]'))!.parentElement!;
+		for (const card of held) {
+			expect(card.getAttribute('aria-hidden')).toBe('true');
+			expect(card.hasAttribute('inert')).toBe(true);
+			expect(parts(card)).toEqual([1, 1, 4, 6, 1]);
+			expect(card.textContent).not.toMatch(/\d/);
+		}
+		expect(real.querySelectorAll('article:not([data-host-placeholder] article) .host-card-value')).toHaveLength(6);
 	});
 
 	it('gives the phone cards the same values', async () => {

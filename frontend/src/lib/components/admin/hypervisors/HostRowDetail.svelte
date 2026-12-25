@@ -35,6 +35,7 @@
 			{#if allocation}
 				{#if sources.allocation !== 'current'}<p class="text-state-warning-text">{t('hostTable.allocationKept')}</p>{/if}
 				<dl class="host-facts">
+					<dt>{t('hostHealth.host')}</dt><dd class="font-mono">{allocation.name}</dd>
 					<dt>ID</dt><dd class="font-mono">{allocation.id}</dd>
 					<dt>{t('hostTable.serviceHost')}</dt><dd class="font-mono">{allocation.service_host ?? '—'}</dd>
 					<dt>{t('hostTable.address')}</dt><dd class="font-mono">{allocation.host_ip ?? '—'}</dd>

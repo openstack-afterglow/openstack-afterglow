@@ -30,7 +30,9 @@
 	} = $props();
 
 	const uid = $props.id();
-	const COLUMN_COUNT = 9;
+	/** Name, state, VMs, three allocated and three measured values. */
+	const COLUMN_WIDTHS = [17, 15.5, 8, 10, 10.5, 10.5, 8.75, 9.75, 10];
+	const COLUMN_COUNT = COLUMN_WIDTHS.length;
 	const rowMetrics: HostMetricKey[] = ['cpu', 'memory', 'disk'];
 	const metricKeys: HostMetricKey[] = [...rowMetrics, 'network_rx', 'network_tx'];
 	let search = $state('');
@@ -48,7 +50,11 @@
 		const states = row.observations.filter((host) => kind === 'reachability' || sendsHeartbeat(host)).map((host) => host[kind].status);
 		return states.includes('down') ? 'down' : states.length && states.every((state) => state === 'up') ? 'up' : 'unknown';
 	};
-	const serviceText = (row: HostRow) => t(row.observations.some(sendsHeartbeat) ? `hostHealth.heartbeat.${worst(row, 'heartbeat')}` : 'hostTable.notReported');
+	const serviceText = (row: HostRow) => {
+		if (!row.observations.some(sendsHeartbeat)) return t('hostTable.notReported');
+		const state = worst(row, 'heartbeat');
+		return t(state === 'unknown' ? 'hostTable.overall.unknown' : `hostTable.signal.service.${state}`);
+	};
 	const gpuOf = (row: HostRow) => row.allocation ? gpuFor(row.allocation, sources.gpu) : null;
 	const gpuModels = (row: HostRow) => gpuOf(row)?.host?.gpu_groups.map((group) => group.device_name) ?? [];
 	const vcpuOf = (row: HypervisorRow) => allocated(row.vcpus_used, row.vcpus_allowed, row.vcpus);
@@ -70,7 +76,7 @@
 		})),
 		{ key: 'state', label: t('hypervisors.connection.label'), value: (row) => row.allocation && t(row.allocation.state === 'up' ? 'hypervisors.connection.up' : 'hypervisors.connection.down') },
 		{ key: 'status', label: t('hypervisors.scheduling.label'), value: (row) => row.allocation && t(row.allocation.status === 'enabled' ? 'hypervisors.scheduling.enabled' : 'hypervisors.scheduling.disabled') },
-		{ key: 'probe', label: t('hostHealth.probe'), value: (row) => row.observations.length ? t(`hostHealth.connection.${worst(row, 'reachability')}`) : null },
+		{ key: 'probe', label: t('hostHealth.probe'), value: (row) => row.observations.length ? nodeText(row) : null },
 		{ key: 'service', label: t('hostHealth.service'), value: (row) => row.observations.length ? serviceText(row) : null },
 		{ key: 'cpu_model', label: t('hypervisors.cpuModel'), value: (row) => row.allocation?.cpu_model },
 		{ key: 'gpu_model', label: t('hypervisors.table.gpuModel'), value: (row) => gpuModels(row).join(', ') || null, filterValues: gpuModels },
@@ -104,11 +110,12 @@
 		: t(sources.allocation === 'current' && (sources.observation === 'current' || sources.observation === 'disabled') ? 'hypervisors.page.empty' : 'hostTable.emptyUnverified'));
 	/** Rows flash only for a change of state or allocation; measurements move on every cycle. */
 	const changeKey = (row: HostRow) => [row.allocation?.state, row.allocation?.status, row.allocation?.running_vms, row.allocation?.vcpus_used, row.allocation?.memory_used_mb, sources.verified && row.observations.map((host) => [host.reachability.status, host.heartbeat.status])];
+	const nodeText = (row: HostRow) => { const state = worst(row, 'reachability'); return t(state === 'unknown' ? 'hostTable.overall.unknown' : `hostTable.signal.node.${state}`); };
 	const DOT = { up: 'success', down: 'danger', unknown: 'neutral' } as const;
 </script>
 
 {#snippet signal(label: string, text: string, tone: 'success' | 'warning' | 'danger' | 'neutral')}
-	<li class="signal-{tone}"><span class="signal-label">{label}</span> <span class="signal-text">{text}</span></li>
+	<li class="signal-{tone}" title={`${label} ${text}`}><span class="signal-label">{label}</span> <span class="signal-text">{text}</span></li>
 {/snippet}
 
 {#snippet signals(row: HostRow)}
@@ -116,7 +123,7 @@
 	{@const beat = worst(row, 'heartbeat')}
 	<ul class="signals">
 		{#if row.observations.length}
-			{@render signal(t('hostTable.signal.node'), t(`hostHealth.connection.${reach}`), DOT[reach])}
+			{@render signal(t('hostTable.signal.node'), nodeText(row), DOT[reach])}
 			{@render signal(t('hostTable.signal.service'), serviceText(row), DOT[beat])}
 		{:else if awaits(row, 'observation')}
 			<li><HostCellPending label={t('hostTable.pendingObservation')} /></li><li><HostCellPending label="" offset={3} /></li>
@@ -175,8 +182,8 @@
 {/snippet}
 {#snippet identity(row: HostRow)}
 	{#if row === PENDING_ROW}<span class="host-role w-full"><HostCellPending label="" offset={2} /></span>
-	{:else}<span class="host-role">{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
-	{#if row.gap}<span class="host-gap">{t(`hostTable.gap.${row.gap}`)}</span>{:else}<span class="host-address">{row.address ?? '—'}</span>{/if}{/if}
+	{:else}<span class="host-role" title={row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}>{row.roles.map((role) => t(`hostHealth.role.${role}`)).join(' · ')}</span>
+	{#if row.gap}<span class="host-gap" title={t(`hostTable.gap.${row.gap}`)}>{t(`hostTable.gap.${row.gap}`)}</span>{:else}<span class="host-address" title={row.address}>{row.address ?? '—'}</span>{/if}{/if}
 {/snippet}
 {#snippet card(row: HostRow)}
 	<CompactResourceCard selected={selectedId !== null && selectedId === row.allocation?.id}>
@@ -211,7 +218,7 @@
 	{/snippet}
 	<TableShell density="compact">
 		<table aria-label={t('hostTable.title')} style="table-layout: fixed; min-width: 60rem;">
-			<colgroup><col style="width: 19%" /><col style="width: 15.5%" /><col style="width: 7.5%" /><col style="width: 9.5%" /><col style="width: 10.5%" /><col style="width: 10.5%" /><col style="width: 9%" /><col style="width: 9%" /><col style="width: 9.5%" /></colgroup>
+			<colgroup>{#each COLUMN_WIDTHS as width, index (index)}<col style="width: {width}%" />{/each}</colgroup>
 			<thead><tr>
 				<th scope="col" aria-sort={view.direction('name')}><TableColumnControl {view} columnKey="name" /><TableColumnControl {view} columnKey="role" /></th>
 				{#each ['overall', 'running_vms', 'vcpus_used', 'memory_used_mb', 'gpu_used', ...rowMetrics] as key (key)}<TableColumnHeader {view} columnKey={key} />{/each}
@@ -249,9 +256,13 @@
 
 <style>
 	/* Four text lines, padding and the divider: a row has the same height while loading, loaded and failed. */
-	.host-table .host-row.host-row > td { height: 4.8125rem; padding: 0.375rem 0.5rem; vertical-align: top; }
+	.host-table .host-row.host-row > td { height: 4.8125rem; padding: 0.375rem 0.5rem; vertical-align: top; overflow-wrap: anywhere; }
 	.host-table .host-detail.host-detail > td { height: auto; padding: 0.75rem 1rem 1rem 2.75rem; background: var(--color-surface-sunken); vertical-align: top; }
-	.host-table :global(thead th) { padding-inline: 0.25rem; vertical-align: bottom; }
+	.host-table :global(thead th) { padding-inline: 0; vertical-align: bottom; }
+	/* Nine narrow columns: a filter button drops below its title instead of covering the next column. */
+	.host-table :global(thead .table-column-control) { flex-wrap: wrap; }
+	.host-table :global(thead .table-column-control > .btn) { min-width: 0; padding-inline: 0.25rem; }
+	.host-table :global(thead .column-label) { min-width: 0; overflow-wrap: anywhere; }
 	.host-table .measured-start { border-left: 1px solid var(--color-line); }
 	.host-cell { display: flex; align-items: flex-start; gap: 0.25rem; min-width: 0; }
 	.host-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; margin-top: -0.25rem; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--color-ink-2); cursor: pointer; }
@@ -260,11 +271,12 @@
 	button.host-name { cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-line-2); text-underline-offset: 0.2em; }
 	button.host-name:hover { text-decoration-color: currentColor; }
 	.host-toggle:focus-visible, .host-name:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-	.host-role, .host-address, .host-gap { display: block; min-width: 0; font-size: 0.75rem; line-height: 1rem; color: var(--color-ink-2); overflow-wrap: anywhere; }
+	.host-role, .host-address, .host-gap { display: block; min-width: 0; max-width: 100%; overflow: hidden; font-size: 0.75rem; line-height: 1rem; color: var(--color-ink-2); text-overflow: ellipsis; white-space: nowrap; }
 	.host-address { font-family: var(--font-mono); }
 	.host-gap { color: var(--color-state-warning-text); }
 	.signals { margin: 0; padding: 0; list-style: none; font-size: 0.75rem; line-height: 1rem; color: var(--color-ink-1); }
-	.signals li { position: relative; padding-left: 0.75rem; overflow-wrap: anywhere; }
+	/* One line per signal in every language; the full text is in the tooltip and the opened row. */
+	.signals li { position: relative; padding-left: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.signals li[class]::before { content: ''; position: absolute; left: 0; top: 0.3125rem; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: currentColor; }
 	.signal-label { color: var(--color-ink-2); }
 	.signal-success::before { color: var(--color-state-success); }
