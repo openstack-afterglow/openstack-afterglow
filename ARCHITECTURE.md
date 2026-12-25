@@ -2581,9 +2581,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "13626b93a1c47be0f04d635d9702c45b13183e26947c5dbc0f711ae5b116eb11",
-  "reviewed_at": "2026-12-25T15:36:34Z",
-  "summary": "Release 1.58.9: management path of private-only GPU instances, borrowed-volume source access"
+  "source_sha256": "546783f9b2adcfc41e79facb335897087f0ea4dc22c8477ccd922a59ec6a6586",
+  "reviewed_at": "2026-12-25T18:34:22Z",
+  "summary": "Two-level quotas: domain limits bound the sum of project limits, growth-only checks, explicit retry, backup counts; no new table or migration"
 }
 ```
 <!-- architecture-review:end -->
