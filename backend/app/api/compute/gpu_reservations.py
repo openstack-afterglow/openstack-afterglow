@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Response
 from pydantic import AwareDatetime
 
 from app.api.compute import gpu_resident_resize, gpu_resident_volumes, gpu_vpn
@@ -24,7 +25,7 @@ from app.models.gpu_reservations import (
     UpdateGpuReservationSettingsRequest,
     UpdateResidentReservationRequest,
 )
-from app.services import gpu_keys, gpu_reservations, gpu_resident
+from app.services import gpu_keys, gpu_reservations, gpu_resident, gpu_resident_removal
 from app.services import gpu_vpn as gpu_vpn_service
 
 
@@ -117,9 +118,15 @@ async def add_gpu_resident_instance(
 @router.delete("/gpu-reservations/resident-instances/{resident_id}")
 async def remove_gpu_resident_instance(
     resident_id: str,
+    request: gpu_resident_removal.RemoveResidentRequest | None = Body(default=None),
     token_info: dict = Depends(require_domain_manager),
 ):
-    return await gpu_resident.remove_resident(token_info, resident_id)
+    return await gpu_resident.remove_resident(token_info, resident_id, request)
+
+
+@router.get("/gpu-reservations/resident-instances/{resident_id}/removal")
+async def preview_gpu_resident_removal(resident_id: UUID, principal: dict = Depends(require_domain_manager)):
+    return await gpu_resident_removal.preview(principal, str(resident_id))
 
 
 @router.get("/gpu-reservations/resident-metrics")

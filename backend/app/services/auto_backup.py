@@ -35,6 +35,10 @@ _POLL_SECONDS = 15
 _LEASE_SECONDS = 90
 _FAILURE_BACKOFF_SECONDS = 300
 _RETENTION_DRAIN_SECONDS = 300
+# A claimed submission shows in the volume's own state within this time; afterwards that state decides.
+_SUBMISSION_SECONDS = 600
+# How long an operation without a confirmed end keeps other policies of the same queue waiting.
+_QUEUE_SECONDS = 12 * 3600
 _AUTH_ERROR = "Scheduled protection cannot authenticate to this project; operator authorization is required."
 
 
@@ -109,6 +113,11 @@ if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call('get', KEYS[2]) ~= ARGV[2] then return 0 end
 if redis.call('exists', KEYS[3]) == 1 or redis.call('exists', KEYS[4]) == 1 then return 0 end
 if redis.call('exists', KEYS[5]) == 1 then return 0 end
+if KEYS[6] then
+  local holder = redis.call('get', KEYS[6])
+  if holder and holder ~= ARGV[5] and redis.call('exists', ARGV[6] .. holder) == 1 then return 0 end
+  redis.call('set', KEYS[6], ARGV[5], 'EX', ARGV[7])
+end
 redis.call('set', KEYS[3], ARGV[3])
 redis.call('set', KEYS[4], ARGV[3])
 redis.call('set', KEYS[1], ARGV[4])
@@ -221,6 +230,19 @@ def next_event(config: dict, now: datetime) -> tuple[str | None, str | None]:
     return event.isoformat(), tier
 
 
+def in_quiet_hours(config: dict, now: datetime) -> bool:
+    """Whether a policy with ``quiet`` hours must keep a due slot waiting, for example during storage scrubbing."""
+    quiet = config.get("quiet")
+    if not isinstance(quiet, dict):
+        return False
+    try:
+        start, end = quiet["start"], quiet["end"]
+        local = _now(now).astimezone(ZoneInfo(quiet["timezone"])).strftime("%H:%M")
+    except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
+        return False
+    return start <= local < end if start <= end else local >= start or local < end
+
+
 def _key(kind: str, project_id: str, volume_id: str) -> str:
     return f"{_prefix()}:{kind}:{project_id}:{volume_id}"
 
@@ -249,6 +271,7 @@ def _normalize(raw: str, project_id: str, volume_id: str, now: datetime) -> dict
     config.setdefault("last_status", "never")
     config.setdefault(f"last_{_id_field()}", None)
     config.setdefault("last_error", None)
+    config.setdefault("last_error_code", None)
     if not isinstance(config.get("revision"), str) or not config["revision"]:
         raise ValueError("Policy revision is invalid")
     if config["enabled"]:
@@ -260,11 +283,14 @@ def _normalize(raw: str, project_id: str, volume_id: str, now: datetime) -> dict
     return config
 
 
-def build_policy(project_id: str, volume_id: str, *, now: datetime | None = None, **settings) -> dict:
+def build_policy(
+    project_id: str, volume_id: str, *, now: datetime | None = None, extra: dict | None = None, **settings
+) -> dict:
     """Build a fresh durable policy without writing; registration can atomically save both lanes."""
     clock = _now(now)
     config = PolicySettings(**settings).model_dump()
     config.update(
+        extra or {},
         project_id=project_id,
         volume_id=volume_id,
         schema_version=2,
@@ -274,6 +300,7 @@ def build_policy(project_id: str, volume_id: str, *, now: datetime | None = None
         last_run_at=None,
         last_status="never",
         last_error=None,
+        last_error_code=None,
     )
     config[f"last_{_id_field()}"] = None
     config["next_run_at"], config["next_tier"] = next_event(config, clock)
@@ -340,9 +367,13 @@ async def enable_auto_backup(
     weekly_day: int = 0,
     monthly_day: int = 1,
     force: bool = False,
+    extra: dict | None = None,
     now: datetime | None = None,
 ) -> dict:
-    """Upsert a policy, preserving history and beginning at the next future event."""
+    """Upsert a policy, preserving history and beginning at the next future event.
+
+    ``extra`` holds scheduling limits of the owner of the policy (``quiet``, ``queue``); an edit without it keeps them.
+    """
     settings = PolicySettings(
         max_daily=max_daily,
         max_weekly=max_weekly,
@@ -368,7 +399,7 @@ async def enable_auto_backup(
         # An explicit policy edit supersedes instance-creation compensation ownership.
         config.pop("registration_id", None)
         config.update(
-            settings,
+            {**settings, **(extra or {})},
             volume_id=volume_id,
             project_id=project_id,
             schema_version=2,
@@ -381,6 +412,7 @@ async def enable_auto_backup(
             ("last_status", "never"),
             (f"last_{_id_field()}", None),
             ("last_error", None),
+            ("last_error_code", None),
         ):
             config.setdefault(field, default)
         config["next_run_at"], config["next_tier"] = next_event(config, clock)
@@ -414,6 +446,41 @@ async def list_auto_backup_configs(project_id: str) -> list[dict]:
             if config is not None:
                 configs.append(config)
     return configs
+
+
+async def list_policies() -> list[dict]:
+    """Every readable policy of this lane, of all projects, to spread start times. Never returned to a user."""
+    redis = await _get_redis()
+    policies = []
+    for member in await redis.smembers(_all_key()):
+        project_id, _, volume_id = _text(member).partition(":")
+        try:
+            config = json.loads(_text(await redis.get(_key("config", project_id, volume_id))) or "null")
+        except ValueError:
+            continue
+        if isinstance(config, dict) and (config.get("project_id"), config.get("volume_id")) == (project_id, volume_id):
+            policies.append(config)
+    return policies
+
+
+async def in_flight(project_id: str, volume_id: str, *, now: datetime | None = None) -> bool:
+    """Whether an automatic backup or snapshot of this volume was just requested or is known to be running."""
+    from app.services import auto_snapshot
+
+    redis = await _get_redis()
+    clock = _now(now)
+    for prefix in (_PREFIX, auto_snapshot._PREFIX):
+        raw = _text(await redis.get(f"{prefix}:active:{project_id}:{volume_id}"))
+        if not raw:
+            continue
+        operation = json.loads(raw)
+        if operation["status"] == "creating":
+            return True
+        if operation["status"] == "unknown" and clock - _time(operation["submitted_at"]) < timedelta(
+            seconds=_SUBMISSION_SECONDS
+        ):
+            return True
+    return False
 
 
 class VolumeLease:
@@ -556,6 +623,7 @@ async def _result(redis, lease, project_id, volume_id, operation, *, done=False)
                 last_status=operation["status"],
                 **{f"last_{_id_field()}": operation.get(_id_field())},
                 last_error=operation.get("error"),
+                last_error_code=operation.get("error_code"),
             )
             if _resource() == "backup":
                 config.update(
@@ -878,6 +946,7 @@ async def _reconcile(conn, redis, lease, project_id, volume_id, operation, now):
                 raise ValueError(f"{_resource().title()} identity is not confirmed")
             operation[_id_field()] = backup["id"]
             status = backup.get("status")
+            operation["error_code"] = "failed" if status == "error" else None
             operation["status"] = (
                 "available"
                 if status == "available"
@@ -927,6 +996,25 @@ def _peer_active_key(project_id: str, volume_id: str) -> str:
     return f"{prefix}:active:{project_id}:{volume_id}"
 
 
+async def _waiting(redis, member: str, config: dict, now: datetime) -> bool:
+    """Avoid opening a project connection on every scan for a slot that cannot start yet; the claim decides."""
+    if in_quiet_hours(config, now):
+        return True
+    queue = config.get("queue")
+    holder = _text(await redis.get(f"{_prefix()}:queue:{queue}")) if queue else ""
+    return holder not in ("", member) and bool(await redis.exists(f"{_prefix()}:active:{holder}"))
+
+
+async def _held_by_resize(volume_id: str) -> bool:
+    from app.services import gpu_resident_resize
+
+    try:
+        return await gpu_resident_resize.holds([volume_id])
+    except Exception:
+        _logger.warning("Resident changes could not be checked before a recovery point", exc_info=True)
+        return True
+
+
 async def _cycle(conn, redis, lease, project_id, volume_id, now):
     active = _text(await redis.get(_key("active", project_id, volume_id)))
     if active:
@@ -949,6 +1037,8 @@ async def _cycle(conn, redis, lease, project_id, volume_id, now):
     config = await get_auto_backup_config(project_id, volume_id, now=now)
     if not config or not config["enabled"] or _time(config["next_run_at"]) > now:
         return
+    if in_quiet_hours(config, now):
+        return  # The slot stays due and is used when the quiet hours end.
     peer_active_key = _peer_active_key(project_id, volume_id)
     if await redis.exists(peer_active_key):
         # A claimed peer may already have reached Cinder even when its response
@@ -989,6 +1079,7 @@ async def _cycle(conn, redis, lease, project_id, volume_id, now):
         _id_field(): None,
         "status": "skipped" if reason else "unknown",
         "error": reason,
+        "error_code": "source" if reason else None,
     }
     if _resource() == "backup":
         incremental = (
@@ -1007,23 +1098,38 @@ async def _cycle(conn, redis, lease, project_id, volume_id, now):
         last_status=operation["status"],
         **{f"last_{_id_field()}": None},
         last_error=reason or f"{_resource().title()} submission is awaiting confirmation.",
+        last_error_code=operation["error_code"],
     )
+    # Policies of one queue run one after another, so that several large volumes are never copied together.
+    queue = config.get("queue")
+    queued = isinstance(queue, str) and bool(queue) and not reason
     claimed = await redis.eval(
         _CLAIM,
-        5,
+        6 if queued else 5,
         _key("config", project_id, volume_id),
         lease.key,
         _key("active", project_id, volume_id),
         slot,
         peer_active_key,
+        *([f"{_prefix()}:queue:{queue}"] if queued else []),
         raw,
         lease.owner,
         _dump(operation),
         _dump(advanced),
+        *([f"{project_id}:{volume_id}", f"{_prefix()}:active:", _QUEUE_SECONDS] if queued else []),
     )
     if not claimed:
         return
     if reason:
+        await _result(redis, lease, project_id, volume_id, operation, done=True)
+        return
+    # A resident change checks the journal claimed above after it recorded itself, so one of the two always yields.
+    if await _held_by_resize(volume_id):
+        operation.update(
+            status="skipped",
+            error="The instance was being changed; the next scheduled run is not affected.",
+            error_code="instance_changing",
+        )
         await _result(redis, lease, project_id, volume_id, operation, done=True)
         return
     if not await lease.current(project_id, volume_id, config["revision"]):
@@ -1053,7 +1159,14 @@ async def _cycle(conn, redis, lease, project_id, volume_id, now):
         operation.update({_id_field(): backup["id"], "status": "creating", "error": None})
     except HttpException as exc:
         if exc.status_code in (400, 401, 403, 404, 405, 409, 413, 422, 429):
-            operation.update(status="error", error=f"Cinder rejected the scheduled {_resource()} request.")
+            quota = exc.status_code == 413
+            operation.update(
+                status="error",
+                error=f"The project's storage quota does not allow another {_resource()}."
+                if quota
+                else f"Cinder rejected the scheduled {_resource()} request.",
+                error_code="quota" if quota else "rejected",
+            )
         else:
             operation.update(
                 status="unknown",
@@ -1112,7 +1225,11 @@ async def _schedule_tick(dispatcher: WorkDispatcher, clock: datetime) -> None:
                 config = await get_auto_backup_config(project_id, volume_id, now=clock)
                 active = await redis.exists(_key("active", project_id, volume_id))
                 if active or (
-                    config and config["enabled"] and config["next_run_at"] and _time(config["next_run_at"]) <= clock
+                    config
+                    and config["enabled"]
+                    and config["next_run_at"]
+                    and _time(config["next_run_at"]) <= clock
+                    and not await _waiting(redis, member, config, clock)
                 ):
                     runnable.append(member)
             except Exception:

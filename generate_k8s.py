@@ -834,6 +834,16 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append("[gpu]")
     if "resident_volume_user_gb_limit" in gpu:
         lines.append(f"resident_volume_user_gb_limit = {int(gpu['resident_volume_user_gb_limit'])}")
+    for key in ("resident_protection_snapshot_daily", "resident_protection_backup_weekly"):
+        if key in gpu:
+            lines.append(f"{key} = {int(gpu[key])}")
+    for key in (
+        "resident_protection_window_start",
+        "resident_protection_window_end",
+        "resident_protection_timezone",
+    ):
+        if key in gpu:
+            lines.append(f"{key} = {_toml_str(gpu[key])}")
     if "available_visible" in gpu:
         lines.append(f"available_visible = {_toml_bool(gpu['available_visible'])}")
     lines.append("# GPU 디바이스 맵은 config.gpu.toml에서 관리됩니다")

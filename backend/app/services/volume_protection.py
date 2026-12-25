@@ -56,12 +56,14 @@ async def register_volume_protection(
     auto_snapshot: bool,
     auto_backup: bool,
     registration_id: str,
+    policies: dict[str, dict] | None = None,
 ) -> None:
     """Preflight using existing worker authority, then create all or none.
 
     Callers must retain registration_id before awaiting and compensate on any
     exception, including Redis response loss. Existing policies/active journals
     are conflicts, never upserted. No Cinder mutation happens here.
+    ``policies`` replaces the generic settings of the "snapshot" and "backup" lane.
     """
     if not registration_id:
         raise ValueError("A protection registration ID is required")
@@ -80,14 +82,16 @@ async def register_volume_protection(
     if cinder._extension_field(volume, "status") not in ("available", "in-use"):
         raise ValueError("Source volume is not in a safe protection state")
     keys = []
-    policies = []
+    settings = policies or {}
+    configs = []
     for module in modules:
-        config = module.build_policy(project_id, volume_id, force=True)
+        chosen = settings.get("snapshot" if module is snapshot_service else "backup", {})
+        config = module.build_policy(project_id, volume_id, **{**chosen, "force": True})
         config["registration_id"] = registration_id
         keys.extend(_keys(module, project_id, volume_id))
-        policies.append(backup_service._dump(config))
+        configs.append(backup_service._dump(config))
     redis = await backup_service._get_redis()
-    if not await redis.eval(_REGISTER, len(keys), *keys, f"{project_id}:{volume_id}", *policies):
+    if not await redis.eval(_REGISTER, len(keys), *keys, f"{project_id}:{volume_id}", *configs):
         raise ValueError("A selected protection policy or active operation already exists")
     from app.services.backup_system_account import ensure_project
 

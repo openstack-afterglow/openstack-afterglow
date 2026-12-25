@@ -16,6 +16,7 @@ from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.services import (
+    auto_backup,
     flavor_automation_policy,
     flavor_capacity,
     flavor_eligibility,
@@ -172,6 +173,10 @@ async def host_fits(resident, server_id, old, target, zone) -> bool:
 async def inspect(conn, resident, facts, flavor_id) -> dict:
     """Every check that must pass while the existing server still runs. Reads only."""
     observed = await run_native(native.snapshot, conn, resident, facts)
+    # The volume's own state follows an accepted request only after a moment.
+    for volume_id in (observed["boot_volume"], *observed["volume_ids"]):
+        if await auto_backup.in_flight(resident.project_id, volume_id):
+            raise error("backup_running")
     old, offered = await _candidates(conn, resident, facts["old_server"], observed["boot_size"])
     target = next((flavor for flavor in offered if flavor.id == flavor_id), None)
     if target is None:

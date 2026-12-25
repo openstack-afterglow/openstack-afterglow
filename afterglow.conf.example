@@ -637,6 +637,16 @@ kvm_state_dir = "/var/lib/palimpsest/domains"
 available_visible = false
 # Total resident data volume GiB per user and domain; 0 defers to Cinder quota.
 resident_volume_user_gb_limit = 1024
+# Proposed protection of resident GPU instance boot disks: daily snapshots and weekly full backups to keep.
+# Managers confirm or change it per instance. Check the project's backup and gigabyte quota first: every
+# snapshot counts with the full disk size.
+resident_protection_snapshot_daily = 3
+resident_protection_backup_weekly = 2
+# Runs start only inside this window (leave the Ceph scrubbing hours out). The window must be longer than 6 hours;
+# backups start at least 4 hours before it ends.
+resident_protection_window_start = "07:00"
+resident_protection_window_end = "23:00"
+resident_protection_timezone = "Asia/Seoul"
 
 
 [database]
