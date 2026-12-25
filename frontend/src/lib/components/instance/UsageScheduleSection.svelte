@@ -18,13 +18,17 @@
 		onClose?: () => void;
 	} = $props();
 	const locked = $derived(!!controller.schedule && !['active', 'blocked', 'complete'].includes(controller.schedule.state));
-	const draftError = $derived(usageDraftError(controller.draft, controller.schedule?.expires_at, Date.now(), controller.schedule?.starts_at));
+	const draftError = $derived(usageDraftError(controller.draft, controller.schedule?.expires_at ?? undefined, Date.now(), controller.schedule?.starts_at));
 	const resumeError = $derived.by(() => {
 		if (!controller.schedule || !['blocked', 'complete'].includes(controller.schedule.state)) return null;
 		const expires = fromLocalDateTime(controller.draft.expiresLocal);
 		if (!expires || Date.parse(expires) <= Date.now()) return 'pastDate';
-		return Date.parse(expires) <= Date.parse(controller.schedule.expires_at) ? 'shorterDate' : null;
+		return controller.schedule.expires_at && Date.parse(expires) <= Date.parse(controller.schedule.expires_at) ? 'shorterDate' : null;
 	});
+
+	// Only an explicit change is attributed, and a scheduled booking refuses one: this is a resident GPU instance.
+	const residentLimit = $derived(adminMode && canWrite && controller.schedule?.source === 'gpu-reservation'
+		&& (controller.schedule.expires_at === null || !!controller.schedule.extended_by));
 
 	function formatDate(value: string) {
 		return new Intl.DateTimeFormat(intlLocale(), {
@@ -34,7 +38,7 @@
 
 	function extendDraft() {
 		if (!controller.editable) return;
-		if (!controller.schedule) return;
+		if (!controller.schedule?.expires_at) return;
 		controller.draft = { ...controller.draft, expiresLocal: toLocalDateTime(calendarMonthAfter(new Date(controller.schedule.expires_at)).toISOString()) };
 	}
 </script>
@@ -72,39 +76,40 @@
 				<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('starts')}</dt>
 					<dd class="tabular-nums text-ink-0"><time datetime={schedule.starts_at}>{formatDate(schedule.starts_at)}</time></dd></div>
 				<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('expires')}</dt>
-					<dd class="tabular-nums text-ink-0"><time datetime={schedule.expires_at}>{formatDate(schedule.expires_at)}</time></dd></div>
-				<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('action')}</dt>
-					<dd class="text-ink-0">{t(schedule.expiry_action === 'delete' ? 'delete' : schedule.expiry_action === 'warn' ? 'warn' : 'shelve')}</dd></div>
+					<dd class="tabular-nums text-ink-0">{#if schedule.expires_at}<time datetime={schedule.expires_at}>{formatDate(schedule.expires_at)}</time>{:else}{t('never')}{/if}</dd></div>
+				{#if schedule.expires_at}<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('action')}</dt>
+					<dd class="text-ink-0">{t(schedule.expiry_action === 'delete' ? 'delete' : schedule.expiry_action === 'warn' ? 'warn' : 'shelve')}</dd></div>{/if}
 				{#if schedule.reason}<div class="min-w-0"><dt class="mb-1 text-xs text-ink-2">{t('lastReason')}</dt>
 					<dd class="whitespace-pre-wrap text-ink-0">{schedule.reason}</dd></div>{/if}
 			</dl>
 			{#if schedule.delete_volumes}<Alert flat tone="warning">{t('deleteVolumes')}<br />{t('destructive')}</Alert>
 			{:else}<p class="text-sm text-ink-2">{t('retain')}</p>{/if}
 			{#if schedule.expiry_action === 'delete'}<p class="text-xs leading-relaxed text-ink-2">{t('storageScope')}</p>{/if}
-			<p class="text-sm text-ink-2">{t('noResume')}</p>
+			{#if schedule.expires_at}<p class="text-sm text-ink-2">{t('noResume')}</p>{/if}
 			{#if schedule.archived}<Alert flat tone="info">{t('archivedHint')}</Alert>{/if}
-			{#if !adminMode}
+			{#if !adminMode && schedule.expires_at}
 				<p class="text-sm text-ink-2">{t('policyHelp')}</p>
 				<a href="/dashboard/usage#usage-extension-review" class="inline-flex min-h-11 items-center text-sm text-accent underline underline-offset-4">{t('reviewTitle')}</a>
 			{/if}
 			{#if schedule.last_error}<Alert flat tone="danger">{schedule.last_error}</Alert>{/if}
 			{#if locked}<Alert flat tone="danger">{t('locked')}</Alert>{/if}
-			{#if schedule.source === 'gpu-reservation'}
-				<Alert flat tone="info">{t('reservationManaged')}</Alert>
+			{#if schedule.source === 'gpu-reservation' && !residentLimit}
+				<Alert flat tone="info">{t(schedule.expires_at ? 'reservationManaged' : 'neverHelp')}</Alert>
 				<Button href="/dashboard/compute/gpu-reservations" variant="outline" size="sm" class="min-h-11 whitespace-normal">{t('reservationManage')}</Button>
 			{:else if !canWrite}
 				<p class="text-sm text-ink-2">{t('readonly')}</p>
 			{:else}
 				{#if waygateLocked}<WaygateManagedNote flat />{/if}
+				{#if !schedule.expires_at}<Alert flat tone="info">{t('neverHelp')}</Alert>{/if}
 				<form class="min-w-0 space-y-4 border-t border-line pt-4" aria-label={t('edit')}
 					onsubmit={(event) => { event.preventDefault(); void controller.save(); }}>
 					<UsageScheduleFields flat admin={adminMode} value={controller.draft} onchange={(value) => { controller.draft = value; }}
-						disabled={!controller.editable} currentExpiry={schedule.expires_at} startsAt={schedule.starts_at} idPrefix="usage-schedule-edit"
-						extensionOnly={waygateLocked} />
+						disabled={!controller.editable} currentExpiry={schedule.expires_at ?? undefined} startsAt={schedule.starts_at} idPrefix="usage-schedule-edit"
+						extensionOnly={waygateLocked || residentLimit} />
 					{#if resumeError && !draftError}<Alert flat tone="danger">{t(resumeError)}</Alert>{/if}
 					<div class="flex min-w-0 flex-wrap gap-2">
-						<Button variant="secondary" class="min-h-11 max-w-full whitespace-normal" disabled={!controller.editable}
-							onclick={extendDraft}>{t('extend')}</Button>
+						{#if schedule.expires_at}<Button variant="secondary" class="min-h-11 max-w-full whitespace-normal" disabled={!controller.editable}
+							onclick={extendDraft}>{t('extend')}</Button>{/if}
 						<Button type="submit" class="min-h-11 max-w-full whitespace-normal" disabled={!controller.editable || !!draftError || !!resumeError}
 							ariaBusy={controller.saving}>{#if controller.saving}<LoadingState variant="control" label="" />{/if}{t(controller.saving ? 'saving' : 'save')}</Button>
 					</div>

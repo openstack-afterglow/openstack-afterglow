@@ -86,6 +86,31 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(onUpdated).toHaveBeenCalledTimes(1);
 	});
 
+	it('shows a resident GPU instance without expiry and offers nothing to extend', async () => {
+		transport.get.mockResolvedValue(schedule({ source: 'gpu-reservation', expiry_action: 'warn', expires_at: null }));
+		render(UsageScheduleSection, props);
+		expect(await screen.findByText(t('never'))).toBeTruthy();
+		expect(screen.getByText(t('neverHelp'))).toBeTruthy();
+		expect(screen.queryByText(t('warn'))).toBeNull();
+		expect(screen.queryByRole('button', { name: t('extend') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('save') })).toBeNull();
+	});
+
+	it('lets an administrator set an explicit expiry without choosing another action', async () => {
+		const resident = { source: 'gpu-reservation', expiry_action: 'warn', expires_at: null } as const;
+		transport.get.mockResolvedValue(schedule({ ...resident, starts_at: '2026-01-01T00:00:00Z' }));
+		transport.put.mockImplementation(async (_path, payload) => schedule({ ...resident, starts_at: '2026-01-01T00:00:00Z', expires_at: payload.expires_at, extended_by: 'actor-a' }));
+		render(UsageScheduleSection, { ...props, adminMode: true });
+		await ready();
+		expect(expiryActionButtons()).toHaveLength(0);
+		const expected = fromLocalDateTime(pickedDateTime(EXPIRES));
+		await fireEvent.click(saveButton());
+		await screen.findByText(t('saved'));
+		expect(transport.put.mock.calls[0][1]).toEqual({ expires_at: expected, reason: '', revision: 'revision-a' });
+		expect(expected).not.toBeNull();
+		expect(screen.queryByText(t('never'))).toBeNull();
+	});
+
 	it('changes a calendar-month draft without saving, then requires a reason and uses the current revision', async () => {
 		render(UsageScheduleSection, props);
 		await ready();

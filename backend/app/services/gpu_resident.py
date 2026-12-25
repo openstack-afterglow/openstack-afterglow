@@ -34,6 +34,7 @@ from app.services import (
     compute_pools,
     gpu_access,
     gpu_keys,
+    gpu_resident_expiry,
     gpu_resident_ssh,
     gpu_vpn,
     gpu_vpn_reconcile,
@@ -812,11 +813,11 @@ async def _find_resident_servers(conn, resident_id: str) -> list[Any]:
     ]
 
 
-RESIDENT_USAGE_REASON = "GPU resident instance; kept running for scheduled reservations."
+RESIDENT_USAGE_REASON = gpu_resident_expiry.REASON
 
 
 def _resident_usage_schedule():
-    """Warning-only native usage schedule for an always-on resident VM.
+    """Native usage schedule without expiry for an always-on resident VM.
 
     ``model_construct`` skips validation because ``warn`` is reserved for worker-created GPU VMs, so every field must
     already be a valid native metadata value: Nova stores what it is given and ``parse_schedule`` rejects anything
@@ -995,6 +996,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_instance_identity_unverified"
             )
             return
+        await gpu_resident_expiry.remove_default(conn, row, server)
         state = str(base._native_field(server, "status", "")).upper()
         if row.management == "linked" and state != "ACTIVE":
             await _set_resident(

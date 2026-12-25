@@ -1575,6 +1575,7 @@ async def list_all_instances(
                         "host": server_host,
                         "created_at": s.get("created"),
                         "usage_expires_at": instance_usage.inventory_expiry(s),
+                        "usage_never_expires": instance_usage.inventory_never_expires(s),
                         "fault": fault_info,
                         "fixed_ips": list(dict.fromkeys(map(str, ips["fixed"]))) if ips is not None else None,
                         "floating_ips": list(dict.fromkeys(map(str, ips["floating"]))) if ips is not None else None,

@@ -10,7 +10,7 @@ export function validUsageSchedule(row: UsageScheduleInfo): boolean {
 	if (!row || typeof row.instance_id !== 'string' || !row.instance_id) return false;
 	const awareDate = (value: unknown) => typeof value === 'string'
 		&& /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
-	return awareDate(row.starts_at) && awareDate(row.expires_at)
+	return awareDate(row.starts_at) && (row.expires_at === null || awareDate(row.expires_at))
 		&& USAGE_STATES.includes(row.state)
 		&& ['created', 'adopted', 'gpu-reservation'].includes(row.source)
 		&& ['shelve', 'delete', 'warn'].includes(row.expiry_action)
@@ -70,6 +70,7 @@ export function defaultUsageDraft(now = new Date()): UsageScheduleDraft {
 }
 
 export function scheduleDraft(schedule: UsageScheduleInfo): UsageScheduleDraft {
+	if (schedule.expires_at === null) return defaultUsageDraft();
 	return { expiresLocal: toLocalDateTime(schedule.expires_at), defaultExpiresAt: schedule.expires_at,
 		expiryAction: schedule.expiry_action, deleteVolumes: schedule.delete_volumes, reason: '' };
 }
@@ -100,7 +101,7 @@ export function usagePayload(draft: UsageScheduleDraft, currentExpiry?: string):
 export type UsageUrgency = 'week' | 'threeDays' | 'oneDay' | 'expired' | 'attention';
 export function scheduleUrgency(schedule: UsageScheduleInfo, now = Date.now()): UsageUrgency | null {
 	if (schedule.last_error || !['active', 'complete'].includes(schedule.state)) return 'attention';
-	if (schedule.state === 'complete') return null;
+	if (schedule.state === 'complete' || schedule.expires_at === null) return null;
 	return expiryUrgency(schedule.expires_at, now);
 }
 
