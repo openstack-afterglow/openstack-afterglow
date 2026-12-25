@@ -2553,9 +2553,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "78cca7a157d047c385b7eb691b2895cfe85011b9e821c11134a213ec1dbc866e",
-  "reviewed_at": "2026-12-25T05:57:44Z",
-  "summary": "Resident GPU detail slide-over; k3s recovery notice for ERROR clusters; merged with the application template UI"
+  "source_sha256": "a98fe4448d34c8281aa39d69640e0ab12480d967c8515412332b6f1ce0fb20d6",
+  "reviewed_at": "2026-12-25T06:15:18Z",
+  "summary": "Release 1.58.6; no topology change"
 }
 ```
 <!-- architecture-review:end -->
