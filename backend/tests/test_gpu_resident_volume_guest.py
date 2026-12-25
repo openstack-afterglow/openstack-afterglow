@@ -11,12 +11,12 @@ import pytest
 from app.services.gpu_resident_volume_guest import BORROW_SCRIPT, HOME_LINK, SCRIPT
 
 
-@pytest.mark.parametrize("script", [SCRIPT, BORROW_SCRIPT])
+@pytest.mark.parametrize("script", [SCRIPT, BORROW_SCRIPT], ids=["owned", "borrowed"])
 def test_only_the_user_account_touches_the_home_directory(script):
     assert subprocess.run(["bash", "-n", "-c", script], capture_output=True).returncode == 0
     assert HOME_LINK in script
     # Root learns the home directory only inside the function that hands it to runuser.
-    assert not re.search(r"\$home|/home|~", re.sub(r"(?m)^\s*#.*$", "", script.replace(HOME_LINK, "")))
+    assert not re.search(r"\$home|/home|~", re.sub(r"(?m)^\s*#.*$|=~", "", script.replace(HOME_LINK, "")))
     before, inside = HOME_LINK.split("runuser -u", 1)
     assert not re.search(r"\b(mkdir|ln|rm|mount|chown|chmod|mv)\b", before)
     assert re.search(r"\bln -sT\b", inside)

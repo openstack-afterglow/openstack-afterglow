@@ -397,7 +397,8 @@ async def test_round_trip_records_each_step_and_never_changes_the_source(env):
         seen.append(row.step)
     assert seen == ["out_create_pending", "out_accept_pending", "attach", "attach_pending", "mount", "mounted"]
     listed = (await loans.list_loans(OWNER, RID))["loans"][0]
-    assert listed["mount_path"] == f"/mnt/afterglow/resident_owner/loan-{ident}/data"
+    assert listed["mount_path"] == f"/mnt/afterglow/resident_owner/loan-{ident}/dataset"
+    assert (listed["home_path"], listed["direct"]) == ("~/data/dataset", False)
     # Idle while in use: the scheduler does not touch a mounted loan.
     assert await worker.tick(now=NOW + timedelta(hours=1)) == 0
     await release(ident)
@@ -674,6 +675,84 @@ async def test_refusals_happen_before_any_change(env, change, code):
 
 
 @pytest.mark.asyncio
+async def test_volume_of_the_instances_own_project_is_attached_without_a_transfer(env):
+    live, principal = env.cloud.live, dict(OWNER, project_id=VM)
+    live.project_id = VM
+    # Neither matters when the volume does not change hands.
+    env.cloud.snapshots = [object()]
+    setattr(live, "is_" + CIPHERED, True)
+    env.quota["gigabytes"] = {"limit": 1, "in_use": 1}
+    row = await loans.borrow(principal, RID, live.id)
+    assert (row["step"], row["direct"]) == ("attach", True)
+    assert not (await access_rows(env))  # No trust is needed to come back.
+    ident = row["id"]
+    await drive(env, ident, "mounted")
+    assert env.cloud.calls == ["attach", "borrow_mount"]
+    await release(ident)
+    row = await drive(env, ident, "returned")
+    assert env.cloud.calls == ["attach", "borrow_mount", "borrow_unmount", "detach"]
+    assert (row.active_volume_id, live.project_id, live.status, live.attachments) == (None, VM, "available", [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", ["attach", "borrow_mount", "borrow_unmount", "detach"])
+@pytest.mark.parametrize("before", [True, False])
+async def test_direct_attachment_resumes_after_a_crash(env, call, before):
+    env.cloud.live.project_id = VM
+    ident = (await loans.borrow(dict(OWNER, project_id=VM), RID, env.cloud.live.id))["id"]
+    returning = call in ("borrow_unmount", "detach")
+    if returning:
+        await drive(env, ident, "mounted")
+        await release(ident)
+    env.cloud.crash = (call, before)
+    with pytest.raises(Crash):
+        await drive(env, ident, "returned" if returning else "mounted")
+    env.cloud.crash = None
+    if not returning:
+        await release(ident)
+    await drive(env, ident, "returned")
+    assert env.cloud.live.attachments == [] and not env.cloud.mounted and env.cloud.live.project_id == VM
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change,code",
+    [
+        ({"is_bootable": True}, "bootable"),
+        ({"is_multiattach": True}, "multiattach"),
+        ({"status": "in-use", "attachments": [{"server_id": "x"}]}, "attached"),
+        ({"project_id": SOURCE}, "not_found"),
+    ],
+)
+async def test_direct_attachment_refuses_unsuitable_volumes(env, change, code):
+    env.cloud.live.project_id = VM
+    for name, value in change.items():
+        setattr(env.cloud.live, name, value)
+    with pytest.raises(HTTPException) as caught:
+        await loans.borrow(dict(OWNER, project_id=VM), RID, env.cloud.live.id)
+    assert caught.value.detail == "gpu_volume_loan_" + code and env.cloud.calls == []
+
+
+@pytest.mark.asyncio
+async def test_taken_name_in_the_home_directory_keeps_the_volume_usable(env):
+    env.cloud.guest_rc = 74
+    ident = await borrow(env)
+    row = await drive(env, ident, "mounted")
+    assert row.last_error_code == "gpu_volume_loan_home_blocked"
+    listed = (await loans.list_loans(OWNER, RID))["loans"][0]
+    assert listed["mount_path"] and listed["home_path"] is None
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [("results", "results"), ("My data (v2)", "My-data-v2"), ("../../etc", "etc"), ("taken", "taken-0123abcd")]
+    + [("한글", "volume-0123abcd"), ("", "volume-0123abcd"), ("-rf", "rf"), ("a" * 80, "a" * 38)],
+)
+def test_link_name_is_a_plain_file_name(name, expected):
+    assert loans.link_name(name, "0123abcd-0000", {"taken"}) == expected
+
+
+@pytest.mark.asyncio
 async def test_snapshot_created_after_the_request_is_refused(env):
     ident = await borrow(env)
     env.cloud.snapshots = [object()]
@@ -707,7 +786,7 @@ async def test_isolation_limits_and_http_contract(env):
         assert (await client.get(url)).json() == {"loans": [], "can_borrow": False, "same_project": False}
         principal = dict(OWNER, project_id=VM)
         listing = (await client.get(url)).json()
-        assert listing["same_project"] and not listing["can_borrow"]
+        assert listing["same_project"] and listing["can_borrow"]
         principal = OTHER
         assert (await client.post(f"{url}/{ident}/release")).status_code == 404
         foreign = await client.post(url, json=body)
