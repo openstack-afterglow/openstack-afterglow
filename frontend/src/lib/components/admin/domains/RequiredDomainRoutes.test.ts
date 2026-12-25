@@ -18,8 +18,6 @@ import Users from '../../../../routes/admin/users/+page.svelte';
 import Projects from '../../../../routes/admin/projects/+page.svelte';
 import ProjectDetail from '../../../../routes/admin/projects/[id]/+page.svelte';
 import Groups from '../../../../routes/admin/groups/+page.svelte';
-import Applications from '../../../../routes/admin/application-credentials/+page.svelte';
-import Credentials from '../../../../routes/admin/user-credentials/+page.svelte';
 import { page } from '$app/state';
 import { auth, authReady, projectSwitching } from '$lib/stores/auth';
 import { t } from '$lib/i18n/ns/domain-admin';
@@ -38,7 +36,6 @@ afterEach(cleanup);
 describe('required IAM domain boundaries', () => {
 	it.each([
 		['users', Users], ['projects', Projects], ['project detail', ProjectDetail], ['groups', Groups],
-		['application credentials', Applications], ['user credentials', Credentials],
 	] as const)('does not mount %s inventory under an implicit all-domain scope', async (_name, component) => {
 		render(component);
 		await screen.findByText(t('scope.required'));

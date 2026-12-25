@@ -174,12 +174,16 @@ export function createAdminCredentialsController(kind: 'application' | 'user') {
     busy = true; modalError = '';
     experienceState(experience, 'loading');
     try {
-      const result = await credentialRequest<UserCredentialDetail>(itemPath(item, '&sensitive=true'), a, 'GET', undefined, experience);
+      // The form can move the credential to another owner, so it needs the same choices as creation.
+      const [result, choices] = await Promise.all([
+        credentialRequest<UserCredentialDetail>(itemPath(item, '&sensitive=true'), a, 'GET', undefined, experience),
+        edit ? credentialRequest<CredentialOwners>(`${base}/owners`, a, 'GET', undefined, experience) : null,
+      ]);
       if (!current()) { experienceDiscarded(experience, disposed ? 'unmounted' : 'stale'); return; }
       assertSame(result, item);
       detail = { ...item, ...result };
       if (edit) {
-        mode = 'edit'; draft.user_id = result.user_id; draft.project_id = result.project_id ?? ''; draft.type = result.type; draft.blob = result.blob ?? '';
+        owners = choices; mode = 'edit'; draft.user_id = result.user_id; draft.project_id = result.project_id ?? ''; draft.type = result.type; draft.blob = result.blob ?? '';
       }
       // Only lifecycle metadata is collected: credential detail and issued material never enter replay.
       experienceState(experience, 'ready');
@@ -212,7 +216,7 @@ export function createAdminCredentialsController(kind: 'application' | 'user') {
     if (mode !== 'create' && (!detail || !canManageCredential(detail))) return;
     const { a, owns } = capture(), ticket = modalTicket, action = mode, item = detail;
     if (kind === 'application' && action === 'create' && (!context || !draft.role_ids.length || draft.role_ids.some(id => !context!.roles.some(role => role.id === id)))) { modalError = t('credentials.chooseRoles'); return; }
-    if (kind === 'user' && action === 'create' && !draft.user_id) { modalError = dt('credentials.chooseUser'); return; }
+    if (kind === 'user' && action === 'create' && !draft.user_id) { modalError = t('credentials.chooseOwner'); return; }
     busy = true; modalError = '';
     const experience = beginExperienceAction('admin', action === 'edit' ? 'update' : action, 'resource.detail');
     experienceState(experience, 'loading');
