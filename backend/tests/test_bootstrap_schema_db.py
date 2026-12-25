@@ -153,6 +153,26 @@ async def test_canonical_bootstrap_upgrades_legacy_approval_and_repeats_without_
     assert await _governance_snapshot(engine) == before
 
 
+async def test_package_operations_take_the_database_character_set(canonical_schema):
+    """Production has a utf8mb3 default: a foreign key to a table of another character set would be refused."""
+    url, engine, _ = canonical_schema
+    async with engine.begin() as conn:
+        before = (await conn.execute(text("SELECT @@character_set_database"))).scalar_one()
+        await conn.exec_driver_sql("ALTER DATABASE CHARACTER SET utf8mb3")
+    try:
+        assert await bootstrap_database(url) is False
+        await verify_database(url)
+        assert await bootstrap_database(url) is False
+        async with engine.connect() as conn:
+            for table in ("gpu_resident_instances", "gpu_resident_package_operations"):
+                ddl = (await conn.exec_driver_sql(f"SHOW CREATE TABLE `{table}`")).one()[1]
+                assert "CHARSET=utf8mb3" in ddl
+            assert "fk_gpu_resident_package_resident" in ddl and "uq_gpu_resident_package_active" in ddl
+    finally:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql(f"ALTER DATABASE CHARACTER SET {before}")
+
+
 async def test_read_only_verifier_rejects_missing_and_incompatible_schema_without_repair(canonical_schema):
     url, engine, metadata = canonical_schema
     with pytest.raises(MigrationLedgerError):

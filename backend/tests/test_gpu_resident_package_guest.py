@@ -326,6 +326,7 @@ def machine(request):
 def box(machine):
     """The small archive, with every test package back at its first version."""
     machine.run(
+        "pkill -f '[l]ock-frontend';"
         "while systemctl list-units --plain --no-legend 'afterglow-resident-packages-*' | grep -q .; do sleep 1; done;"
         "rm -f /usr/bin/nvidia-smi /run/reboot-required /tmp/slow-* /var/lib/dpkg/updates/[0-9]*;"
         "apt-mark unhold $(apt-mark showhold) >/dev/null 2>&1; " + CLEAN + "rm -rf /etc/ag"

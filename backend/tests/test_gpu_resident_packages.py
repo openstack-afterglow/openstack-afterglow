@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -27,7 +28,7 @@ from app.services import gpu_resident_package_guest as guest
 from app.services import gpu_resident_package_worker as worker
 from app.services import gpu_resident_packages as packages
 
-DOMAIN = "domain-1"
+DOMAIN = "packages-domain"
 MANAGER = {"domain_id": DOMAIN, "project_id": "manager-project", "user_id": "manager", "username": "Kim"}
 NOW = datetime.now(UTC)
 CODE = packages.PREFIX
@@ -86,28 +87,29 @@ class Guests:
         return "done", report, "finished\n"
 
 
-@pytest_asyncio.fixture
-async def env(monkeypatch, tmp_path):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'packages.sqlite'}")
-    async with engine.begin() as conn:
-        for model in (
-            GpuReservation,
-            GpuReservationDomainSettings,
-            GpuResidentInstance,
-            Volume,
-            Loan,
-            Resize,
-            Operation,
-            ActivityLog,
-        ):
-            await conn.run_sync(model.__table__.create)
+MODELS = (
+    GpuReservation,
+    GpuReservationDomainSettings,
+    GpuResidentInstance,
+    Volume,
+    Loan,
+    Resize,
+    Operation,
+    ActivityLog,
+)
+
+
+@asynccontextmanager
+async def prepared(monkeypatch, engine):
+    """Also used with a real MariaDB by ``test_gpu_resident_packages_db``."""
     factory = async_sessionmaker(engine, expire_on_commit=False)
     state = SimpleNamespace(factory=factory, now=NOW, guests=Guests(), mails=[])
     clock = base._clock
     monkeypatch.setattr(base, "_clock", lambda now=None: clock(now or state.now))
 
     def number(mapper, connection, target):  # SQLite numbers INTEGER keys only, not BIGINT.
-        target.id = target.id or uuid4().int >> 80
+        if engine.dialect.name == "sqlite":
+            target.id = target.id or uuid4().int >> 80
 
     async def mail(*, user_id, project_id, event_key, subject, body):
         state.mails.append((user_id, event_key.split(":")[2], body))
@@ -115,7 +117,8 @@ async def env(monkeypatch, tmp_path):
     event.listen(ActivityLog, "before_insert", number)
     monkeypatch.setattr(base, "get_session_factory", lambda: factory)
     monkeypatch.setattr(base, "is_db_available", lambda: True)
-    monkeypatch.setattr(base, "_lock_profiles", AsyncMock())
+    if engine.dialect.name == "sqlite":
+        monkeypatch.setattr(base, "_lock_profiles", AsyncMock())
     monkeypatch.setattr(guest, "sync", state.guests.sync)
     monkeypatch.setattr(mail_delivery, "enqueue_notification", mail)
     async with factory() as session:
@@ -142,8 +145,20 @@ async def env(monkeypatch, tmp_path):
                 )
             )
         await session.commit()
-    yield state
-    event.remove(ActivityLog, "before_insert", number)
+    try:
+        yield state
+    finally:
+        event.remove(ActivityLog, "before_insert", number)
+
+
+@pytest_asyncio.fixture
+async def env(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'packages.sqlite'}")
+    async with engine.begin() as conn:
+        for model in MODELS:
+            await conn.run_sync(model.__table__.create)
+    async with prepared(monkeypatch, engine) as state:
+        yield state
     await engine.dispose()
 
 
@@ -636,9 +651,11 @@ async def test_a_cancellation_is_passed_on_and_the_guest_decides(env):
 
 async def test_instances_work_in_parallel_with_a_limit_and_do_not_stop_each_other(env):
     await change(env, GpuResidentInstance, LANES[5], status="error")
-    answer = await packages.check(MANAGER, packages.CheckRequest(resident_ids=LANES, update="all"))
-    assert [bool(item["operation"]) for item in answer["items"]] == [True] * 5 + [False]
-    assert answer["items"][5]["error_code"] == CODE + "not_ready"
+    answer = await packages.check(MANAGER, packages.CheckRequest(resident_ids=LANES[:4], update="all"))
+    assert all(item["operation"] for item in answer["items"])
+    env.now += timedelta(seconds=1)
+    first, second = (await packages.check(MANAGER, packages.CheckRequest(resident_ids=LANES[:3:-1])))["items"]
+    assert (first["error_code"], bool(second["operation"])) == (CODE + "not_ready", True)
     env.guests.outcome = None
     env.guests.fail[LANES[1]] = RuntimeError("boom")
     await tick(env)
@@ -657,7 +674,9 @@ async def test_a_lost_guest_does_not_keep_the_others_waiting(env):
     env.guests.outcome = None
     for resident in LANES[:4]:
         env.guests.fail[resident] = gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
-    await packages.check(MANAGER, packages.CheckRequest(resident_ids=LANES[:5]))
+    await packages.check(MANAGER, packages.CheckRequest(resident_ids=LANES[:4]))
+    env.now += timedelta(seconds=1)
+    await packages.check(MANAGER, packages.CheckRequest(resident_ids=[LANES[4]]))
     await tick(env)
     assert env.guests.started == []
     for _ in range(4):
