@@ -502,3 +502,20 @@ Choose an optional **Application template** when creating a Drover k3s cluster, 
 GitHub Actions runners need an organization URL, an organization runner group, a scale set name used in `runs-on`, and an installed GitHub App with the organization permission `Self-hosted runners: read and write`. Supply the App and installation IDs and the PEM key. For public repositories, restrict the group to trusted workflows. Container mode defaults to `none`; `dind` runs privileged Docker containers.
 
 The existing k3s BFF forwards `/v1/application-templates` and `/v1/clusters/{cluster_id}/applications/{template_id}` (including `/retry`). Only an opt-in create request adds `application_template: {id, inputs}`. The UI checks known node counts and the selected agent flavor; Drover checks actual ready node capacity. Write-only fields are transient and cleared on submit, cancel, or scope changes. Drover owns installation storage; Afterglow has no migration for this feature.
+
+### Argo CD, Ray, Slurm and Kubeflow Trainer
+
+These need a Drover version that ships the four templates. The UI shows only what the catalogue returns; a template without known copy uses its ID and the schema's titles and descriptions. All Services are `ClusterIP` without an Ingress, so connect using `kubectl` with cluster administrator access.
+
+| Template | Minimum | After installation |
+|---|---|---|
+| Argo CD | 1 server (2 vCPU, 3584 MiB) | `kubectl -n drover-argo-cd port-forward svc/argocd-server 8080:443` |
+| Ray | 1 server (4 vCPU, 7168 MiB) | `kubectl -n drover-ray port-forward svc/ray-cluster-head-svc 8265:8265` (no login; do not expose) |
+| Slurm | 1 server and 1 agent (4 vCPU, 7168 MiB each), default StorageClass | `kubectl -n drover-slurm exec deploy/slurm-login-main -it -- bash` |
+| Kubeflow Trainer | 1 server (4 vCPU, 7168 MiB), Kubernetes 1.31 or later | No web interface; create a training runtime, then submit a `TrainJob` with `kubectl` |
+
+**Removal and data:** **Remove** never sends `delete_data`. If the dedicated namespace has persistent volumes or custom resources you created, Drover stops with `application_data_present` before deleting anything. The UI then offers **Remove with data**, which requires typing the template name and sends `DELETE …?delete_data=true`. Slurm always has a state volume, so it offers only **Remove with data** from the start. Other objects in the dedicated namespace, such as Secrets and ConfigMaps, and running work are not part of the data check; a plain removal deletes them.
+
+`application_external_custom_resources` means custom resources of the same kinds exist in other namespaces or at cluster scope. Delete them yourself and retry; `delete_data=true` does not delete them. `chart_download_failed` and `chart_checksum_mismatch` report a failed chart download or checksum check.
+
+On application routes the BFF accepts only `delete_data=true` or `delete_data=false`, and only on removal. It rejects any other query with HTTP 400 without contacting Drover. To cancel a refused removal and return to `READY`, repeat the install request with the original inputs through the Drover API; the UI does not offer this yet.

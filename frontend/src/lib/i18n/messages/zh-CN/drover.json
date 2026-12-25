@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Stampede 自动扩缩容、状态调和与来宾云插件没有当前用户的权限。在集群管理员重新授权之前，这些操作会暂停；重新授权后将改用该管理员自己的受限凭据。",
 	"authorization.adminRequired": "重新授权需要 drover-clusters_admin 权限。",
 	"authorization.activeRequired": "只有 ACTIVE 状态的集群可以重新授权。",
+	"authorization.recoverBody": "状态检查失败，集群处于错误状态。重新授权会签发新凭据，下次检查成功后集群将恢复为活动状态。",
+	"authorization.recoverTitle": "需要重新连接集群",
 	"authorization.reauthorize": "重新授权",
 	"authorization.started": "已开始重新授权（第 {generation} 代）",
 	"authorization.inProgressTitle": "正在重新授权",

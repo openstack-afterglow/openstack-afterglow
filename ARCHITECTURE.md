@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
 
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
 
@@ -854,6 +854,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
 
+상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
+
 상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 실행 중인 프로세스는 종료하지 않는다.
 
 **상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_ssh.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키 한 줄만(`expiry-time` 옵션 포함) 사용자 권한으로 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 그 사용자의 `authorized_keys`를 비우고(키만, 프로세스·홈 유지) 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
@@ -872,7 +874,7 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 상세의 `ResidentVolumes`는 현재 세션 범위에서만 볼륨과 마운트 경로를 표시한다. 진행 중에는 4초 간격으로 새 상태를 확인하고, 작업 완료 뒤에는 예약 시작·종료를 알 수 있도록 30초 간격으로 조회한다. 화면 이동·세션 전환 시 이전 응답을 폐기한다. DELETE의 JSON 확인문은 공용 API 클라이언트의 선택 필드로 보내며, 볼륨 쓰기를 401 후 자동 재전송하지 않는다.
 
-**상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
+**상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
 
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
@@ -2553,9 +2555,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46995cfce856dcafd53e1f1a512a8988669dc0820a10a74fc6be9c3163929bff",
-  "reviewed_at": "2026-12-24T15:42:03Z",
-  "summary": "Drover 애플리케이션 템플릿: 기존 k3s BFF 경로 허용 목록·오류 제한, 스키마 기반 생성/상세 UI"
+  "source_sha256": "2ce51d08fe10fd8e2ad994c275b449bdfb893d5b3403494939942de9e417c6e0",
+  "reviewed_at": "2026-12-25T08:26:08Z",
+  "summary": "Resident GPU CPU/memory change: SQL128 journal, guarded delete-and-recreate worker, recovery of leftover new-size servers, shown in the shared resident detail (page and slide-over)"
 }
 ```
 <!-- architecture-review:end -->

@@ -61,9 +61,13 @@ export async function applicationStatus(cluster: string, template: string, scope
     throw error;
   }
 }
-export function changeApplication(cluster: string, template: string, scope: ApplicationScope, action: 'install' | 'retry' | 'remove', inputs?: ApplicationInputs) {
+// Only `removeWithData` may delete user data; a plain removal never sends the parameter.
+export type ApplicationAction = 'install' | 'retry' | 'remove' | 'removeWithData';
+export function changeApplication(cluster: string, template: string, scope: ApplicationScope, action: ApplicationAction, inputs?: ApplicationInputs) {
   const body = action === 'install' ? JSON.stringify({ inputs }) : undefined;
-  return request<ApplicationStatus>(installation(cluster, template) + (action === 'retry' ? '/retry' : ''), scope, action === 'remove' ? 'DELETE' : 'POST', body);
+  const suffix = action === 'retry' ? '/retry' : action === 'removeWithData' ? '?delete_data=true' : '';
+  const method = action === 'remove' || action === 'removeWithData' ? 'DELETE' : 'POST';
+  return request<ApplicationStatus>(installation(cluster, template) + suffix, scope, method, body);
 }
 
 export function defaultInputs(template: ApplicationTemplate): ApplicationInputs {

@@ -21,11 +21,12 @@
 		residents: ResidentInstance[];
 		canManage: boolean;
 		loading: boolean;
+		onopendetail?: (id: string) => void;
 		onchanged: () => void | Promise<void>;
 		managementAccount?: string | null;
 		managementPublicKey?: string | null;
 	}
-	let { residents, canManage, loading, onchanged, managementAccount, managementPublicKey }: Props = $props();
+	let { residents, canManage, loading, onchanged, onopendetail, managementAccount, managementPublicKey }: Props = $props();
 	const id = $props.id();
 	const scope = $derived(sessionScopeKey($auth));
 	const authorized = $derived(canManage && $authReady && !$logoutInProgress && !$projectSwitching);
@@ -93,7 +94,7 @@
 			<p class="mt-1 max-w-3xl text-sm text-ink-2">{tr('resident.description')}</p>
 		</div>
 		{#if removeError?.scope === scope}<Alert flat tone="danger">{removeError.message}</Alert>{/if}
-		<GpuResidentList {residents} {projects} catalogs={catalogs ?? new Map()} {loading} {removing} onremove={remove} />
+		<GpuResidentList {residents} {projects} catalogs={catalogs ?? new Map()} {loading} {removing} onremove={remove} {onopendetail} />
 
 		<div class="space-y-4 border-t border-line pt-5">
 			<div>

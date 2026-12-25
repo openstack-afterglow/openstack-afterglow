@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { interceptResidentDetail, residentDetailHref } from './residentDetailLink';
 	import { Button, CompactResourceCard, Pill, ResponsiveTable, TableShell } from '$lib/components/ui';
 	import TablePlaceholderRow from '$lib/components/ui/TablePlaceholderRow.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -17,12 +18,13 @@
 		images: ImageInfo[];
 		networks: NetworkInfo[];
 	}
-	let { residents, projects, catalogs, loading, removing, onremove }: {
+	let { residents, projects, catalogs, loading, removing, onremove, onopendetail }: {
 		residents: ResidentInstance[];
 		projects: Project[];
 		catalogs: ReadonlyMap<string, Catalog>;
 		loading: boolean;
 		removing: string | null;
+		onopendetail?: (id: string) => void;
 		onremove: (resident: ResidentInstance) => void;
 	} = $props();
 
@@ -45,9 +47,6 @@
 		};
 	}));
 
-	function detailHref(resident: ResidentInstance): string {
-		return `/dashboard/compute/gpu-reservations/resident/${encodeURIComponent(resident.resident_id)}`;
-	}
 </script>
 
 {#snippet tableState()}
@@ -59,7 +58,7 @@
 {/snippet}
 
 {#snippet instanceName(resident: ResidentInstance)}
-	<a class="break-words font-medium text-accent underline underline-offset-2" href={detailHref(resident)}>{resident.name}</a>
+	<a class="break-words font-medium text-accent underline underline-offset-2" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)}>{resident.name}</a>
 {/snippet}
 
 {#snippet status(resident: ResidentInstance)}
@@ -76,7 +75,7 @@
 {#snippet residentActions(resident: ResidentInstance)}
 	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2">
-		<Button variant="secondary" size="sm" href={detailHref(resident)} ariaLabel={`${t('detail.action')}: ${resident.name}`}>{t('detail.action')}</Button>
+		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${t('detail.action')}: ${resident.name}`}>{t('detail.action')}</Button>
 		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || resident.status === 'removing' || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>
 {/snippet}

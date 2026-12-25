@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Các chức năng tự động mở rộng quy mô, điều chỉnh trạng thái và phần bổ trợ đám mây khách của Stampede hiện không có thông tin xác thực người dùng để sử dụng. Các chức năng này vẫn tạm dừng cho đến khi một quản trị viên cụm cấp quyền lại, thay thế thông tin xác thực hiện tại bằng thông tin xác thực có quyền hạn chế của chính quản trị viên đó.",
 	"authorization.adminRequired": "Việc cấp quyền lại yêu cầu quyền drover-clusters_admin.",
 	"authorization.activeRequired": "Chỉ có thể cấp quyền lại cho các cụm ở trạng thái ACTIVE.",
+	"authorization.recoverBody": "Kiểm tra trạng thái thất bại nên cụm đang ở trạng thái lỗi. Cấp quyền lại sẽ phát hành thông tin xác thực mới và cụm sẽ hoạt động trở lại sau lần kiểm tra thành công tiếp theo.",
+	"authorization.recoverTitle": "Cần kết nối lại cụm",
 	"authorization.reauthorize": "Cấp quyền lại",
 	"authorization.started": "Đã bắt đầu cấp quyền lại (thế hệ {generation})",
 	"authorization.inProgressTitle": "Đang cấp quyền lại",

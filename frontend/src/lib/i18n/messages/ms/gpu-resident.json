@@ -17,6 +17,7 @@
 	"detail.action": "Butiran",
 	"detail.title": "Butiran tika pemastautin",
 	"detail.back": "Kembali ke jadual GPU",
+	"detail.openPage": "Buka halaman penuh",
 	"detail.instance": "Lihat butiran tika",
 	"detail.projectMismatch": "Tukar ke projek {project} untuk melihat butiran tika.",
 	"detail.notFound": "Tika pemastautin tidak ditemui.",

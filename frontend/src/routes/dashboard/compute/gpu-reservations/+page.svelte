@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, pushState, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import { api } from '$lib/api/client';
 	import { apiMut } from '$lib/api/mutations';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
 	import GpuAccessPanel from '$lib/components/gpu-reservation/GpuAccessPanel.svelte';
 	import GpuModeSettings from '$lib/components/gpu-reservation/GpuModeSettings.svelte';
+	import SlidePanel from '$lib/components/SlidePanel.svelte';
+	import GpuResidentDetail from '$lib/components/gpu-reservation/GpuResidentDetail.svelte';
 	import GpuResidentManager from '$lib/components/gpu-reservation/GpuResidentManager.svelte';
 	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
 	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
@@ -14,10 +17,11 @@
 	import { Alert, Button, DateTimePicker, Field, Modal, PageHeader, PageShell, Pill, SelectInput, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
+	import { t as td } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 	import { t } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
-	import { auth, canWrite } from '$lib/stores/auth';
+	import { auth, authReady, canWrite } from '$lib/stores/auth';
 	import type { ImageInfo } from '$lib/types/compute';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import type {
@@ -31,6 +35,7 @@
 	} from '$lib/types/gpuReservation';
 	import type { Keypair } from '$lib/types/keypair';
 	import type { NetworkInfo } from '$lib/types/networks';
+	import { sessionScopeKey } from '$lib/utils/authSession';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
@@ -565,6 +570,64 @@
 		void goto(`/dashboard/compute/instances?instance=${encodeURIComponent(instanceId)}`);
 	}
 
+	// The dashboard remounts this page on a project or session change while the history entry survives,
+	// so each entry records its owner. A direct link or reload has no state yet and is stamped below.
+	const detailOwner = $derived(sessionScopeKey($auth));
+	const residentDetail = $derived.by(() => {
+		if (page.state.gpuResidentDetail !== undefined) return page.state.gpuResidentDetail;
+		const id = page.url.searchParams.get('resident');
+		return id ? { id, owner: null, pushed: false } : null;
+	});
+	const residentDetailId = $derived($authReady && residentDetail && (residentDetail.owner ?? detailOwner) === detailOwner
+		? residentDetail.id : null);
+	let closingDetail = false;
+
+	function residentUrl(id?: string): URL {
+		// Kit keeps page.url at the loaded route during shallow navigation.
+		const url = new URL(window.location.href);
+		if (id) url.searchParams.set('resident', id);
+		else url.searchParams.delete('resident');
+		return url;
+	}
+
+	function openResidentDetail(id: string): void {
+		if (id === residentDetailId) return;
+		const state = { ...page.state, gpuResidentDetail: {
+			id, owner: detailOwner, pushed: residentDetailId ? !!residentDetail?.pushed : true,
+		} };
+		if (residentDetailId) replaceState(residentUrl(id), state);
+		else pushState(residentUrl(id), state);
+	}
+
+	function clearResidentDetail(): void {
+		replaceState(residentUrl(), { ...page.state, gpuResidentDetail: null });
+	}
+
+	function closeResidentDetail(): void {
+		if (!residentDetail?.pushed) return clearResidentDetail();
+		// history.back() is asynchronous; a second Escape must not leave the schedule.
+		if (closingDetail) return;
+		closingDetail = true;
+		history.back();
+	}
+
+	$effect(() => {
+		void residentDetailId;
+		closingDetail = false;
+	});
+
+	$effect(() => {
+		const detail = residentDetail;
+		const owner = detailOwner;
+		if (!$authReady || !detail || detail.owner === owner) return;
+		// Deferred because Kit rejects replaceState until its router has started.
+		const timer = setTimeout(() => {
+			if (detail.owner === null) replaceState(residentUrl(detail.id), { ...page.state, gpuResidentDetail: { ...detail, owner } });
+			else clearResidentDetail();
+		});
+		return () => clearTimeout(timer);
+	});
+
 	onMount(() => {
 		unsubscribeAuth = auth.subscribe((value) => {
 			const nextScope = `${value.userId ?? ''}:${value.projectId ?? ''}:${value.token ?? ''}`;
@@ -622,6 +685,7 @@
 			username={$auth.username}
 			list={reservationList}
 			refresh={refreshControl}
+			onopendetail={$authReady ? openResidentDetail : undefined}
 			onopenkeys={$auth.token && $auth.projectId ? openPersonalKeys : undefined}
 			{metrics}
 			{metricsError}
@@ -640,7 +704,7 @@
 			onselect={selectReservation}
 		/>
 		{#if settings?.can_manage}
-			<GpuResidentManager {residents} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} />
+			<GpuResidentManager {residents} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} onopendetail={$authReady ? openResidentDetail : undefined} />
 		{/if}
 	{:else}
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
@@ -857,4 +921,12 @@
 		onadded={recordRegisteredKey}
 		onremoved={removeRegisteredKey}
 	/>
+{/if}
+
+{#if residentDetailId}
+	<SlidePanel onClose={closeResidentDetail} ariaLabel={td('detail.title')}>
+		{#key residentDetailId}
+			<GpuResidentDetail residentId={residentDetailId} inPanel />
+		{/key}
+	</SlidePanel>
 {/if}

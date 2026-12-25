@@ -17,6 +17,7 @@
 	"detail.action": "বিবরণ",
 	"detail.title": "স্থায়ী ইনস্ট্যান্সের বিবরণ",
 	"detail.back": "GPU সময়সূচিতে ফিরুন",
+	"detail.openPage": "পূর্ণ পৃষ্ঠায় খুলুন",
 	"detail.instance": "ইনস্ট্যান্সের বিবরণ দেখুন",
 	"detail.projectMismatch": "ইনস্ট্যান্সের বিবরণ দেখতে {project} প্রকল্পে যান।",
 	"detail.notFound": "স্থায়ী ইনস্ট্যান্সটি পাওয়া যায়নি।",
