@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
-import type { FlavorComposerRegion } from '$lib/types/flavor';
 import { checkResidentSize, type ResidentSizeOptions } from '../residentSize';
 
+type Region = ResidentSizeOptions['variants'][number]['regions'][number];
+
 const GIB = 1024;
-const region = (vcpus: number, gib: number): FlavorComposerRegion => ({
+const region = (vcpus: number, gib: number): Region => ({
 	vcpus: { min: 2, max: vcpus, step: 2 }, ram_mb: { min: GIB, max: gib * GIB, step: GIB },
 });
-function options(regions: FlavorComposerRegion[], changes: Partial<ResidentSizeOptions> = {}): ResidentSizeOptions {
+function options(regions: Region[], changes: Partial<ResidentSizeOptions> = {}): ResidentSizeOptions {
 	const status = regions.length ? 'available' : 'insufficient';
 	return {
 		checked_at: '2026-12-06T10:00:00Z', status,
