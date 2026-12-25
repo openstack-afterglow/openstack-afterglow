@@ -2,6 +2,7 @@
 	import { Button } from '$lib/components/ui';
 	import { t } from '$lib/i18n/ns/gpu-resident';
 	import type { ResidentManagement } from '$lib/types/gpuReservation';
+	import { copyText } from '$lib/utils/clipboard';
 
 	let { management, account, publicKey }: {
 		management: ResidentManagement;
@@ -11,14 +12,7 @@
 	let feedback = $state<{ field: 'account' | 'publicKey'; copied: boolean } | null>(null);
 
 	async function copy(field: 'account' | 'publicKey', value: string): Promise<void> {
-		let copied = false;
-		try {
-			await navigator.clipboard.writeText(value);
-			copied = true;
-		} catch {
-			// The displayed value stays selectable when clipboard access is denied.
-		}
-		feedback = { field, copied };
+		feedback = { field, copied: await copyText(value) };
 	}
 </script>
 

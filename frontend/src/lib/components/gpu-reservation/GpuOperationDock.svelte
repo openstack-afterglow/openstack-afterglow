@@ -5,6 +5,7 @@
 	import { t } from '$lib/i18n/ns/gpu-operations';
 	import { auth, authReady, logoutInProgress, projectSwitching } from '$lib/stores/auth';
 	import { gpuOperations, type GpuOperation } from '$lib/stores/gpuOperations.svelte';
+	import { copyText } from '$lib/utils/clipboard';
 	import { operationView } from '$lib/utils/gpuOperationView';
 
 	let minimized = $state<string[]>([]);
@@ -34,14 +35,7 @@
 	}
 	async function copy(operation: GpuOperation): Promise<void> {
 		if (!operation.command) return;
-		let ok = false;
-		try {
-			await navigator.clipboard.writeText(operation.command);
-			ok = true;
-		} catch {
-			// The command stays selectable when clipboard access is denied.
-		}
-		copied = { id: operation.id, ok };
+		copied = { id: operation.id, ok: await copyText(operation.command) };
 	}
 </script>
 

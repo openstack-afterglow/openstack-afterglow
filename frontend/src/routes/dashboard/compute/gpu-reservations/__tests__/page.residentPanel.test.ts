@@ -7,12 +7,14 @@ const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
 	api: { get: mocks.get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), withExperience() { return this; } },
 	ApiError: class extends Error { status = 500; },
+	getBaseUrl: () => 'http://localhost:8000',
 }));
 vi.mock('$app/state', () => import('../../../../../__mocks__/sveltekit/shallow-history.svelte'));
 vi.mock('$app/navigation', () => import('../../../../../__mocks__/sveltekit/shallow-history.svelte'));
 
 import { loadDocument, page } from '../../../../../__mocks__/sveltekit/shallow-history.svelte';
 import { t as td } from '$lib/i18n/ns/gpu-resident';
+import { t as to } from '$lib/i18n/ns/gpu-operations';
 import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 import { auth, authReady } from '$lib/stores/auth';
 import Page from '../+page.svelte';
@@ -25,6 +27,11 @@ const lane = (id: string, name: string) => ({
 	floating_ip: `ip-${id}`, last_error_code: null,
 });
 const settings = { mode: 'resident', can_manage: true, resident_instances: [lane('one', 'Lab one'), lane('two', 'Lab two')], management_account: null, management_public_key: null };
+const observed = (row: ReturnType<typeof lane>) => ({
+	...row, management: 'managed', phase: 'ready', created_at: new Date().toISOString(), changed_at: new Date().toISOString(),
+	check: { checked_at: new Date().toISOString(), state: 'current' }, ssh: 'ok', fixed_ip: null, access_mode: 'public',
+	bookings: { current: [], next: null, count: 0 }, resize: null, volumes: { total: 0, working: 0, failed: 0 }, vpn: { enabled: false, gateway: null, last_error_code: null },
+});
 const volumePath = (id: string) => `/api/v1/gpu-reservations/resident-instances/${id}/volumes`;
 const volumeReads = (id: string) => mocks.get.mock.calls.filter(([path]) => path === volumePath(id)).length;
 const settingsReads = () => mocks.get.mock.calls.filter(([path]) => path === '/api/v1/gpu-reservations/settings').length;
@@ -34,7 +41,10 @@ const openedPanel = () => screen.findByRole('dialog', { name: td('detail.title')
 // `hidden` because the schedule is inert behind the open panel.
 const names = (name: string) => screen.findAllByRole('link', { name, hidden: true });
 const timelineName = async (name: string) => (await names(name)).find((link) => link.closest('.lane-card'))!;
-const listName = async (name: string) => (await names(name)).find((link) => !link.closest('.lane-card'))!;
+const listName = async (name: string) => {
+	await fireEvent.click(await screen.findByRole('tab', { name: to('tab.manage') }));
+	return (await names(name)).find((link) => !link.closest('.lane-card'))!;
+};
 
 function signIn(projectId = 'alpha') {
 	auth.set({ ...initialAuth, token: 'test', userId: 'user', sessionId: 'session', projectId, projectName: projectId, canWrite: true, availableProjects: [{ id: projectId, name: projectId }] });
@@ -47,6 +57,7 @@ beforeEach(() => {
 	mocks.get.mockReset().mockImplementation(async (path: string) => {
 		if (path === '/api/v1/gpu-reservations/settings') return structuredClone(settings);
 		if (path === '/api/v1/gpu-reservations/capacity') return { profiles: [] };
+		if (path.endsWith('/resident-instances/status')) return { observed_at: new Date().toISOString(), residents: settings.resident_instances.map(observed) };
 		if (path.startsWith('/api/v1/gpu-reservations/resident-metrics')) return { lanes: [], step_s: 60 };
 		if (path.startsWith('/api/v1/gpu-reservations/keys')) return { keys: [] };
 		if (path.endsWith('/volumes/loans')) return { loans: [], can_borrow: false, same_project: true };
@@ -58,7 +69,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); authReady.set(false); auth.set(initialAuth); });
 
 describe('resident detail panel on the GPU schedule', () => {
-	it.each([['schedule', timelineName], ['management list', listName]])('opens from the %s and returns focus on Escape', async (_where, find) => {
+	it.each([['schedule', timelineName, ''], ['management list', listName, 'tab=manage']])('opens from the %s and returns focus on Escape', async (_where, find, tab) => {
 		render(Page);
 		const link = await find('Lab one');
 		expect(link.getAttribute('href')).toBe(`${base}/resident/one`);
@@ -66,7 +77,7 @@ describe('resident detail panel on the GPU schedule', () => {
 
 		const dialog = await openedPanel();
 		expect(await within(dialog).findByRole('heading', { name: 'Lab one' })).toBeTruthy();
-		expect(window.location.search).toBe('?resident=one');
+		expect(window.location.search).toBe(tab ? `?${tab}&resident=one` : '?resident=one');
 		expect(within(dialog).getByRole('link', { name: td('detail.openPage') }).getAttribute('href')).toBe(`${base}/resident/one`);
 		expect(within(dialog).queryByRole('link', { name: td('detail.back') })).toBeNull();
 		await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
@@ -75,7 +86,7 @@ describe('resident detail panel on the GPU schedule', () => {
 
 		await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 		await waitFor(() => expect(panel()).toBeNull());
-		expect(window.location.pathname + window.location.search).toBe(base);
+		expect(window.location.pathname + window.location.search).toBe(tab ? `${base}?${tab}` : base);
 		await waitFor(() => expect(document.activeElement).toBe(link));
 	});
 
@@ -103,15 +114,17 @@ describe('resident detail panel on the GPU schedule', () => {
 		const intercepted: boolean[] = [];
 		const record = (event: Event) => { intercepted.push(event.defaultPrevented); event.preventDefault(); };
 		window.addEventListener('click', record);
-		for (const link of [await timelineName('Lab one'), await listName('Lab one')]) {
+		for (const find of [timelineName, listName]) {
+			const link = await find('Lab one');
+			intercepted.length = 0;
 			for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
 				await fireEvent(link, createEvent.click(link, init));
 			}
+			expect(intercepted).toEqual(Array(5).fill(false));
+			expect(panel()).toBeNull();
+			expect(window.location.search).not.toContain('resident');
 		}
 		window.removeEventListener('click', record);
-		expect(intercepted).toEqual(Array(10).fill(false));
-		expect(panel()).toBeNull();
-		expect(window.location.search).toBe('');
 	});
 
 	it('closes on Back and reopens on Forward', async () => {
