@@ -421,7 +421,7 @@
 	"apiAccess.issued.secret": "비밀 값",
 	"apiAccess.issued.secretKey": "비밀 액세스 키",
 	"apiAccess.issued.copy": "{label} 복사",
-	"apiAccess.issued.copied": "{label}을(를) 복사했습니다.",
+	"apiAccess.issued.copied": "복사했습니다: {label}",
 	"apiAccess.issued.copyFailed": "복사하지 못했습니다. 값을 직접 선택해 복사하세요.",
 	"apiAccess.issued.download": "{file} 내려받기",
 	"apiAccess.issued.fileWarning": "파일에 비밀 값이 들어 있습니다. 나만 읽을 수 있는 곳에 두고 저장소에 올리지 마세요.",

@@ -8,13 +8,14 @@ import { acceptAuthVerification, auth, authReady, getAuthVerificationEpoch, proj
 import { t } from '$lib/i18n/ns/admin-identity';
 import { t as dt } from '$lib/i18n/ns/domain-admin';
 
-const { request, page, goto } = vi.hoisted(() => ({
-  request: vi.fn(), goto: vi.fn(),
+const { request, choice, page, goto } = vi.hoisted(() => ({
+  request: vi.fn(), choice: vi.fn(), goto: vi.fn(),
   page: { url: new URL('https://afterglow.test/admin/application-credentials'), state: {} },
 }));
 vi.mock('$app/state', () => ({ page }));
 vi.mock('$app/navigation', () => ({ goto }));
-vi.mock('$lib/api/adminCredentials', () => ({ credentialRequest: request }));
+const SWITCH = '/api/v1/admin/self-service-credentials';
+vi.mock('$lib/api/adminCredentials', () => ({ credentialRequest: (path: string, ...rest: unknown[]) => (path === SWITCH ? choice : request)(path, ...rest) }));
 const initialAuth = get(auth);
 const DAY = 86_400_000;
 
@@ -37,6 +38,7 @@ function open(component: typeof ApplicationCredentialsPage, path: string) {
 }
 beforeEach(() => {
   request.mockReset().mockResolvedValue(answer([]));
+  choice.mockReset().mockResolvedValue({ applications: true, access_keys: false });
   goto.mockReset().mockImplementation(async (url: URL) => { page.url.search = url.search; });
   auth.set({ ...initialAuth, token: 'token', userId: 'caller', username: 'Caller', projectId: 'project-a', projectName: 'Project A', domainId: 'a', domainName: 'Domain A', isSystemAdmin: true });
   expect(acceptAuthVerification(getAuthVerificationEpoch(), {})).toBe(true); projectSwitching.set(false);
@@ -103,5 +105,25 @@ describe('filters over the whole list', () => {
     open(UserCredentialsPage, '/admin/user-credentials'); await vi.waitFor(() => expect(names()).toHaveLength(20));
     await fireEvent.input(screen.getAllByRole('searchbox')[0] ?? screen.getAllByRole('textbox')[0], { target: { value: 'user2999' } });
     await vi.waitFor(() => expect(names()).toEqual(['rare']));
+  });
+});
+
+describe('the self-service switch', () => {
+  const box = (label: string) => screen.getByRole('checkbox', { name: label }) as HTMLInputElement;
+  it('shows the stored choice of its own kind and changes only that', async () => {
+    open(ApplicationCredentialsPage, '/admin/application-credentials');
+    const label = t('credentials.selfService.application');
+    await vi.waitFor(() => expect(box(label).disabled).toBe(false)); expect(box(label).checked).toBe(true);
+    choice.mockResolvedValue({ applications: false, access_keys: false });
+    await fireEvent.click(box(label));
+    await vi.waitFor(() => expect(box(label).disabled).toBe(false)); expect(box(label).checked).toBe(false);
+    expect(choice.mock.calls.map(([, , method, body]) => [method, body])).toEqual([['GET', undefined], ['PUT', { applications: false }]]);
+    cleanup(); open(UserCredentialsPage, '/admin/user-credentials');
+    await vi.waitFor(() => expect(box(t('credentials.selfService.user')).disabled).toBe(false));
+  });
+  it('shows no position as real when the choice cannot be read or saved', async () => {
+    choice.mockRejectedValueOnce(new Error('offline')); open(UserCredentialsPage, '/admin/user-credentials');
+    await vi.waitFor(() => expect(screen.getByText(new RegExp(t('credentials.selfService.failed').slice(0, 12)))).toBeTruthy());
+    expect(box(t('credentials.selfService.user')).disabled).toBe(true);
   });
 });

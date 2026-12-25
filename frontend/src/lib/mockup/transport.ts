@@ -794,7 +794,7 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	const computePolicy = mockComputePolicy(method, pathname, params, body, profile);
 	if (computePolicy !== undefined) return computePolicy;
 	const apiAccess = mockApiAccess(method, pathname, body, profile, requestProjectId);
-	if (apiAccess !== undefined) return apiAccess as T;
+	if (apiAccess !== undefined) return apiAccess;
 	const identityAdmin = mockIdentityAdmin(method, pathname, params, body, profile, requestProjectId);
 	if (identityAdmin !== undefined) return identityAdmin;
 	const adminResources = mockAdminResources(method, pathname, params, body, profile);
