@@ -4,7 +4,7 @@ docs/adr/0002-shared-volume-file-system.md explains the choices and what the lab
 """
 
 import shlex
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from app.services import gpu_access, gpu_resident_ssh
 from app.services.gpu_resident_volume_guest import FIND_DISK, HOME_LINK, LAUNCH
@@ -88,7 +88,9 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 umask 077
 action=$1 table=$2 self=$3 user=$4 member=$5 leaf=$6 serial=$7 uuid=$8 size=$9
 [[ $action =~ ^(nodes|format|mount|unmount|status)$ && $self =~ ^[0-9]{1,3}$ ]]
-[[ $table =~ ^[0-9]{1,3}=[0-9.]{7,15}(,[0-9]{1,3}=[0-9.]{7,15})*$ && ,$table =~ ,$self= ]]
+[[ $table =~ ^[0-9]{1,9}:[0-9]{1,3}=[0-9.]{7,15}(,[0-9]{1,3}=[0-9.]{7,15})*$ ]]
+generation=${table%%:*} table=${table#*:}
+[[ ,$table == *",$self="* ]]
 """
     + f"cluster={CLUSTER} threshold={THRESHOLD} slots={MAX_MEMBERS}\n"
     + r"""root_dir() {
@@ -112,6 +114,9 @@ own_address() { # Behind a floating IP the others see an address that this machi
     fi
 }
 apply_nodes() {
+    # A job that started late must not bring back an older list and drop a member that has joined since.
+    local seen=/run/afterglow-shared-volumes.generation
+    if [[ -f $seen ]] && (( $(<"$seen") > generation )); then exit 76; fi
     modinfo ocfs2 >/dev/null 2>&1 && command -v mkfs.ocfs2 debugfs.ocfs2 setfacl nft >/dev/null || exit 89
     modprobe -a configfs ocfs2_nodemanager ocfs2_stack_o2cb ocfs2 || exit 89
     mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
@@ -169,6 +174,7 @@ apply_nodes() {
         fi
         if [[ $number == "$self" && $(<"$entry/local") != 1 ]]; then echo 1 > "$entry/local"; fi
     done
+    echo "$generation" > "$seen"
 }
 if [[ $action == nodes ]]; then
     apply_nodes
@@ -278,12 +284,14 @@ home_link add "$leaf" "$path" || exit 74
 )
 
 
-def table(nodes) -> str:
-    """Every instance prepared for shared volumes in the domain, as number=address."""
-    return ",".join(f"{node.number}={node.address}" for node in sorted(nodes, key=lambda node: node.number))
+def table(nodes) -> tuple[int, str]:
+    """The members' list with a generation that only grows, so that an older list never replaces a newer one."""
+    generation = sum(node.changes for node in nodes)
+    listed = sorted((node.number, node.address) for node in nodes if node.enrolled and not node.retired)
+    return generation, f"{generation}:" + ",".join(f"{number}={address}" for number, address in listed)
 
 
-async def _job(resident, job_id: str, revision: int, script: str, *args: str) -> int:
+async def _job(resident, job_id: str, revision: int | str, script: str, *args: str) -> int:
     command = ["sudo", "-n", "/bin/bash", "-c", LAUNCH, "bash", str(UUID(job_id)), str(revision)]
     command += ["/bin/bash", "-c", script, "bash", *args]
     return await gpu_resident_ssh.run_status(resident, resident.floating_ip, shlex.join(command))
@@ -298,17 +306,19 @@ async def reboot(resident) -> int:
     return await gpu_resident_ssh.run_status(resident, resident.floating_ip, command)
 
 
-async def apply_nodes(resident, node, nodes: str, job_revision: int) -> int:
-    return await _job(resident, node.id, job_revision, SCRIPT, "nodes", nodes, str(node.number), "", "", "", "", "", "")
+async def apply_nodes(resident, node, nodes: str) -> int:
+    # Its own job: a running preparation or mount must not hide the result.
+    job, revision = str(uuid5(UUID(node.id), "nodes")), f"{nodes.split(':')[0]}-{node.revision}"
+    return await _job(resident, job, revision, SCRIPT, "nodes", nodes, str(node.number), *[""] * 6)
 
 
-async def run(resident, node, nodes: str, member, volume, action: str, job_revision: int) -> int:
+async def run(resident, node, nodes: str, member, volume, action: str, *, check: str = "") -> int:
     if gpu_access.is_protected_linux_username(member.access_user) or member.access_user == resident.ssh_user:
         raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
     return await _job(
         resident,
-        member.id,
-        job_revision,
+        str(uuid5(UUID(member.id), "status")) if check else member.id,
+        check or member.revision,
         SCRIPT,
         action,
         nodes,
