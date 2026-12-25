@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { t } from '$lib/i18n/ns/drover-pages';
+  import { applicationText, t } from '$lib/i18n/ns/drover-pages';
   import { defaultInputs, validInputs, type ApplicationTemplate, type InputValue } from '$lib/api/k3sApplications';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Field from '$lib/components/ui/Field.svelte';
   import SelectInput from '$lib/components/ui/SelectInput.svelte';
   import TextareaInput from '$lib/components/ui/TextareaInput.svelte';
   import TextInput from '$lib/components/ui/TextInput.svelte';
+
+  import ApplicationAccess from './ApplicationAccess.svelte';
 
   // The parent keys this form by template and scope. Never hydrate write-only values.
   let { template, valid = $bindable(false) }: { template: ApplicationTemplate; valid?: boolean } = $props();
@@ -26,6 +28,24 @@
     'apps.scaleSet': 'apps.scaleSetHelp', 'apps.maxRunners': 'apps.maxRunnersHelp', 'apps.appId': 'apps.appIdHelp',
     'apps.installationId': 'apps.installationIdHelp', 'apps.privateKey': 'apps.privateKeyHelp',
   } as const;
+  type Copy = { label: Parameters<typeof t>[0]; help: Parameters<typeof t>[0] };
+  const workerMemory: Copy = { label: 'apps.workerMemory', help: 'apps.workerMemoryHelp' };
+  const fieldCopy: Record<string, Record<string, Copy>> = {
+    'argo-cd': { server_replicas: { label: 'apps.serverReplicas', help: 'apps.serverReplicasHelp' } },
+    ray: { worker_replicas: { label: 'apps.rayWorkers', help: 'apps.rayWorkersHelp' }, worker_memory: workerMemory },
+    slurm: {
+      worker_replicas: { label: 'apps.slurmWorkers', help: 'apps.slurmWorkersHelp' },
+      worker_cpu: { label: 'apps.workerCpu', help: 'apps.workerCpuHelp' }, worker_memory: workerMemory,
+    },
+  };
+  const copyFor = (key: string) => {
+    const fields = Object.hasOwn(fieldCopy, template.id) ? fieldCopy[template.id] : {};
+    return Object.hasOwn(fields, key) ? fields[key] : undefined;
+  };
+  const description = $derived(applicationText(template, 'description'));
+  const requirements = $derived(applicationText(template, 'requirements'));
+  const deleteData = $derived(applicationText(template, 'deleteData'));
+  const serversOnly = $derived(min.agents === 0 && min.agent_cpu === 0 && min.agent_memory_mib === 0);
   function update(key: string, value: InputValue | undefined) {
     const next = { ...values };
     if (value === undefined || value === '') delete next[key];
@@ -54,16 +74,21 @@
 </script>
 
 <div class="space-y-3">
-  <p class="text-sm text-ink-2">{t('apps.minimum', { ...min, serverCpu: min.server_cpu, serverMemory: min.server_memory_mib, agentCpu: min.agent_cpu, agentMemory: min.agent_memory_mib })}</p>
+  {#if description}<p class="text-sm text-ink-1">{description}</p>{/if}
+  <p class="text-sm text-ink-2">{t(serversOnly ? 'apps.minimumServers' : 'apps.minimum', { ...min, serverCpu: min.server_cpu, serverMemory: min.server_memory_mib, agentCpu: min.agent_cpu, agentMemory: min.agent_memory_mib })}</p>
   {#if github}
     <p class="text-sm text-ink-2">{t('apps.githubSetup')}</p>
     <Alert tone="warning">{t('apps.publicWarning')}</Alert>
   {/if}
+  {#if requirements}<p class="text-sm text-ink-2">{requirements}</p>{/if}
+  <ApplicationAccess {template} />
+  {#if template.id === 'slurm' && deleteData}<Alert tone="warning">{deleteData}</Alert>{/if}
   {#each entries as [key, field], index (key)}
     {@const id = `${uid}-${index}`}
     {@const known = github ? githubLabels[key as keyof typeof githubLabels] : undefined}
-    {@const label = known ? t(known) : field.title ?? key}
-    {@const knownHelp = known && Object.hasOwn(githubHelp, known) ? t(githubHelp[known as keyof typeof githubHelp]) : undefined}
+    {@const copy = copyFor(key)}
+    {@const label = known ? t(known) : copy ? t(copy.label) : field.title ?? key}
+    {@const knownHelp = known && Object.hasOwn(githubHelp, known) ? t(githubHelp[known as keyof typeof githubHelp]) : copy ? t(copy.help) : undefined}
     {@const required = template.input_schema.required?.includes(key) ?? false}
     {@const complex = field.type === 'array' || field.type === 'object'}
     {@const numeric = field.type === 'integer' || field.type === 'number'}

@@ -1,14 +1,15 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { applicationTitle, t } from '$lib/i18n/ns/drover-pages';
+  import { applicationText, applicationTitle, t } from '$lib/i18n/ns/drover-pages';
   import { applicationStatus, applicationTemplates, changeApplication, tooSmall, unavailable, working,
-    ApplicationHttpError, type ApplicationInputs as Inputs, type ApplicationScope,
+    ApplicationHttpError, type ApplicationAction, type ApplicationInputs as Inputs, type ApplicationScope,
     type ApplicationStatus, type ApplicationTemplate } from '$lib/api/k3sApplications';
   import type { K3sCluster } from '$lib/types/k3s';
   import { confirmDialog } from '$lib/stores/confirm.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import Button from '$lib/components/ui/Button.svelte';
   import StatusChip from '$lib/components/ui/StatusChip.svelte';
+  import ApplicationAccess from './ApplicationAccess.svelte';
   import ApplicationInputs from './ApplicationInputs.svelte';
 
   let { cluster, token, projectId, editable }: { cluster: K3sCluster; token?: string; projectId?: string; editable: boolean } = $props();
@@ -26,18 +27,34 @@
     FAILED: 'apps.failed', REMOVING: 'apps.removing', REMOVED: 'apps.removed' } as const;
   const steps: Record<string, string> = { queued: 'apps.pending', preflight: 'apps.preflight', prepare_guest: 'apps.prepare',
     'arc-controller': 'apps.controller', 'arc-runners': 'apps.runners', health_checks: 'apps.verifying',
-    remove_namespaces: 'apps.namespaces', complete: 'apps.complete' };
+    check_user_data: 'apps.checkData', remove_namespaces: 'apps.namespaces', complete: 'apps.complete' };
 
   function safeError(code: string | null) {
     switch (code) {
       case 'application_minimum_capacity': case 'application_minimum_nodes': return t('apps.tooSmall');
       case 'application_health_timeout': return t('apps.healthTimeout');
       case 'application_removal_timeout': return t('apps.removalTimeout');
+      case 'application_data_present': return t('apps.dataPresent');
+      case 'application_external_custom_resources': return t('apps.externalResources');
+      case 'chart_download_failed': return t('apps.chartDownload');
+      case 'chart_checksum_mismatch': return t('apps.chartChecksum');
       case 'invalid_application_inputs': return t('apps.invalid');
       case 'cluster_not_active': return t('apps.clusterInactive');
       case 'namespace_conflict': case 'helm_release_conflict': return t('apps.conflict');
       default: return t('apps.requestFailed');
     }
+  }
+  // Slurm always owns a state volume, so Drover would refuse every plain removal.
+  const needsDataRemoval = (template: ApplicationTemplate, status: ApplicationStatus) =>
+    template.id === 'slurm' || (status.state === 'FAILED' && status.error_code === 'application_data_present');
+  function confirmRemoval(template: ApplicationTemplate, withData: boolean) {
+    const name = applicationTitle(template);
+    if (withData) {
+      const message = [t('apps.confirmRemoveData', { name }), applicationText(template, 'deleteData')].filter(Boolean).join('\n\n');
+      return confirmDialog(message, { confirmLabel: t('apps.removeData'), requiredText: name, requiredTextLabel: t('apps.typeName', { name }) });
+    }
+    const message = t('apps.confirmRemove', { name });
+    return confirmDialog(applicationText(template, 'description') ? `${message}\n\n${t('apps.removeKeepsData')}` : message);
   }
   function hide() { templates = []; statuses = {}; editor = ''; failure = ''; }
   function schedule(id: string, owner: ApplicationScope) {
@@ -82,7 +99,7 @@
     return () => { controller.abort(); clearTimeout(timer); };
   });
 
-  async function mutate(template: ApplicationTemplate, action: 'install' | 'retry' | 'remove') {
+  async function mutate(template: ApplicationTemplate, action: ApplicationAction) {
     const owner = scope;
     const id = cluster.id;
     if (!owner || owner.signal.aborted || pending || !editable || cluster.status !== 'ACTIVE') return;
@@ -91,7 +108,7 @@
     failure = '';
     clearTimeout(timer);
     try {
-      if (action === 'remove' && !await confirmDialog(t('apps.confirmRemove', { name: applicationTitle(template) }))) return;
+      if ((action === 'remove' || action === 'removeWithData') && !await confirmRemoval(template, action === 'removeWithData')) return;
       if (owner.signal.aborted || !editable || cluster.status !== 'ACTIVE') return;
       const response = changeApplication(id, template.id, { ...owner, token }, action, action === 'install' ? form?.take() : undefined);
       editor = '';
@@ -137,6 +154,7 @@
           <p class="text-sm text-ink-2">{t('apps.step', { step: step ? t(step) : template.charts?.find(chart => chart.id === status.step)?.id ?? t('apps.unknown') })}</p>
         {/if}
         {#if status?.state === 'FAILED'}<Alert>{safeError(status.error_code)}</Alert>{/if}
+        {#if status?.state === 'READY'}<ApplicationAccess {template} />{/if}
         {#if editable && cluster.status === 'ACTIVE' && status !== undefined}
           {#if !status || status.state === 'REMOVED'}
             {#if editor === template.id}
@@ -156,7 +174,11 @@
               {#if status.state === 'FAILED'}
                 <Button variant="secondary" disabled={!!pending} onclick={() => void mutate(template, 'retry')}>{t('apps.retry')}</Button>
               {/if}
-              <Button variant="danger-outline" disabled={!!pending} onclick={() => void mutate(template, 'remove')}>{t('apps.remove')}</Button>
+              {#if needsDataRemoval(template, status)}
+                <Button variant="danger-outline" disabled={!!pending} onclick={() => void mutate(template, 'removeWithData')}>{t('apps.removeData')}</Button>
+              {:else}
+                <Button variant="danger-outline" disabled={!!pending} onclick={() => void mutate(template, 'remove')}>{t('apps.remove')}</Button>
+              {/if}
             </div>
           {/if}
         {/if}

@@ -11,3 +11,9 @@ export function applicationTitle(template: { id: string; title_key?: string }): 
 	const key = template.title_key;
 	return key?.startsWith('applications.') && Object.hasOwn(source, key) ? t(key as keyof typeof source) : template.id;
 }
+
+/** Localised copy for a known template; undefined lets unknown templates use the generic fallback. */
+export function applicationText(template: { id: string }, part: 'description' | 'requirements' | 'access' | 'deleteData'): string | undefined {
+	const key = `applications.${template.id.replaceAll('-', '_')}.${part}`;
+	return Object.hasOwn(source, key) ? t(key as keyof typeof source) : undefined;
+}
