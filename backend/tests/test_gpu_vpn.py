@@ -54,6 +54,7 @@ class FakeWaygate:
         self.schema = True  # Whether the API publishes destination policies; None means it does not answer.
         self.boot_status = "ACTIVE"
         self.agent_alive = True  # Whether the gateway VM polls and applies the stored state.
+        self.agent_ok = True  # Whether its last attempt to apply that state succeeded.
         self.slow_delete = False  # Whether a deleted server stays listed until ``finish_deletes``.
         self.counter = 0
 
@@ -97,7 +98,7 @@ class FakeWaygate:
             "verdict": "ok" if self.agent_alive else "not_polling",
             "last_desired_state_at": seen.isoformat(),
             "last_status_at": (seen + timedelta(seconds=1)).isoformat(),
-            "last_status": {"diagnostics": {"reconcile_ok": True}},
+            "last_status": {"diagnostics": {"reconcile_ok": self.agent_ok}},
         }
 
     def view(self, server):
@@ -154,6 +155,8 @@ class FakeWaygate:
         if op == "PATCH client":
             if self.policy is not True and "allowed_destinations" in body:
                 return 409, {"detail": "destination_policy_unsupported"}
+            if any(item["cidr"].startswith("10.8.0.") for item in body.get("allowed_destinations") or []):
+                return 422, {"detail": "destination CIDRs must not overlap the tunnel subnet"}
             client.update(body)
             return 200, client
         assert op == "DELETE client"
@@ -1173,3 +1176,73 @@ async def test_a_private_instance_is_offered_only_when_destinations_can_be_enfor
     if schema is not True:
         with pytest.raises(HTTPException, match="gpu_vpn_waygate_"):
             await gpu_vpn.require_usable()
+
+
+@pytest.mark.parametrize("broken", ["agent_alive", "agent_ok"])
+async def test_a_gateway_that_stopped_or_cannot_apply_rules_gives_no_file_and_can_be_replaced(env, broken):
+    """The support flag stays true after the agent stops, so its own reports have to agree."""
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    gateway_id = await ready_profile(env, resident_id)
+    assert env.waygate.policy is True
+    setattr(env.waygate, broken, False)
+    # The stored state still says "ready": the download asks the gateway's own reports.
+    with pytest.raises(HTTPException, match="gpu_vpn_enforcement_unconfirmed"):
+        await gpu_vpn.configuration(ALICE, gateway_id)
+    assert env.waygate.writes("GET client") == 2 and (await rows(env, GpuVpnProfile))[0].issued_addresses is None
+    with pytest.raises(HTTPException, match="gpu_vpn_gateway_in_use"):
+        await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    await worker.tick(now=NOW + LATER)
+    view = (await gpu_vpn.overview(ALICE))["gateways"][0]
+    assert (view["state"], view["last_error_code"]) == ("unsupported", "gpu_vpn_enforcement_unconfirmed")
+    assert not view["profile"]["can_download"] and not view["profile"]["active"]
+    setattr(env.waygate, broken, True)
+    await worker.tick(now=NOW + LATER)
+    assert (await gpu_vpn.overview(ALICE))["gateways"][0]["state"] == "ready"
+    setattr(env.waygate, broken, False)
+    await worker.tick(now=NOW + LATER)
+    await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    await worker.tick(now=NOW + LATER)
+    assert env.waygate.servers == {} and await rows(env, GpuVpnGateway) == []
+
+
+async def test_a_refused_address_neither_keeps_ended_access_open_nor_closes_other_access(env):
+    ended, kept = await add_resident(env, "vm-a", "10.0.0.11"), await add_resident(env, "vm-b", "10.0.0.12")
+    conflict = await add_resident(env, "vm-c", "10.8.0.5")  # Inside the tunnel subnet, which Waygate refuses.
+    booking = await book(env, ended)
+    await book(env, kept)
+    gateway_id = await gateway(env, ended)
+    await gpu_vpn.choose(ALICE, gateway_id, [ended, kept])
+    await worker.tick(now=NOW)
+    (client,) = env.waygate.clients.values()
+    assert cidrs(client) == ["10.0.0.11/32", "10.0.0.12/32"] or cidrs(client) == ["10.0.0.12/32", "10.0.0.11/32"]
+    await book(env, conflict)
+    await gpu_vpn.choose(ALICE, gateway_id, [ended, kept, conflict])
+    await change(env, GpuReservation, booking, status="cancelled")
+    for _ in range(2):
+        await worker.tick(now=NOW)
+        assert cidrs(client) == ["10.0.0.12/32"] and client["enabled"]
+        (row,) = await rows(env, GpuVpnProfile)
+        assert [item["cidr"] for item in row.applied] == ["10.0.0.12/32"]
+        assert row.last_error_code == "gpu_vpn_destination_refused"
+    await gpu_vpn.choose(ALICE, gateway_id, [kept])
+    await worker.tick(now=NOW)
+    assert (await rows(env, GpuVpnProfile))[0].last_error_code is None
+
+
+async def test_an_answer_that_does_not_show_the_requested_limits_confirms_nothing(env, monkeypatch):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    await ready_profile(env, resident_id)
+    (resident,) = await rows(env, GpuResidentInstance)
+    (client,) = env.waygate.clients.values()
+    apply = env.waygate.apply
+    monkeypatch.setattr(
+        env.waygate, "apply", lambda op, *rest: (200, client) if op == "PATCH client" else apply(op, *rest)
+    )
+    ended = NOW + timedelta(hours=3)
+    await worker.tick(now=ended)
+    assert client["enabled"] and await gpu_vpn.withdrawn(resident) is False
+    monkeypatch.setattr(env.waygate, "apply", apply)
+    await worker.tick(now=ended)
+    assert not client["enabled"] and await gpu_vpn.withdrawn(resident) is True

@@ -177,10 +177,10 @@ def _gateway_state(row: GpuVpnGateway) -> str:
         return "failed"
     if row.step in {"create", "attach"}:
         return "action"
-    if row.step == "ready" and row.policy_supported is not None:
-        return "ready" if row.policy_supported else "unsupported"
     if row.last_error_code == reconcile.ENFORCEMENT_UNCONFIRMED:
         return "unsupported"
+    if row.step == "ready" and row.policy_supported is not None:
+        return "ready" if row.policy_supported else "unsupported"
     return "working"
 
 
@@ -307,8 +307,9 @@ async def overview(principal: dict) -> dict:
             {
                 "gateway_id": row.id,
                 "state": _gateway_state(row),
-                "last_error_code": row.last_error_code
-                or (reconcile.WITHDRAWAL_UNCONFIRMED if row.id in unconfirmed else None),
+                "last_error_code": reconcile.WITHDRAWAL_UNCONFIRMED
+                if row.id in unconfirmed and row.last_error_code in {None, reconcile.ENFORCEMENT_UNCONFIRMED}
+                else row.last_error_code,
                 "unused": manager and (row.project_id, row.network_id) not in used,
                 "profile": _profile_dto(
                     profiles[row.id],
@@ -605,6 +606,9 @@ async def configuration(principal: dict, gateway_id: str) -> dict:
         if server.get("supports_destination_policy") is not True or client.get("allowed_destinations") is None:
             # Never hand out a profile whose reach is decided only by the file.
             raise error(409, "destination_policy_unsupported")
+        if not reconcile.enforcing(await wg.diagnostics(gateway.server_id)):
+            # The support flag outlives an agent that stopped or fails to apply its rules.
+            raise error(409, "enforcement_unconfirmed")
         config = await wg.client_config(gateway.server_id, row.client_id)
         config = _route_file(config, str(server.get("tunnel_cidr")), addresses)
     except Rejected as exc:

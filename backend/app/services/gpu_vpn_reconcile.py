@@ -152,8 +152,11 @@ async def _gateway_step(wg: Waygate, row: GpuVpnGateway, now: datetime, own_toke
         if row.step != "ready":
             await save(row, now, step="ready", last_error_code=None)
         else:
-            # An agent without destination policies never says so: Waygate just keeps answering null.
-            silent = row.policy_supported is None and settled(row, now)
+            # An agent without destination policies never says so: Waygate just keeps answering null. An agent that
+            # stopped or cannot apply its rules leaves the last answer standing, so its own reports decide.
+            silent = row.policy_supported is not False and settled(row, now)
+            if silent and row.policy_supported:
+                silent = not enforcing(await wg.diagnostics(row.server_id))
             await save(row, now, last_error_code=ENFORCEMENT_UNCONFIRMED if silent else None)
         return False
     if row.step == "ready":
@@ -403,18 +406,32 @@ async def _push(
         body["allowed_destinations"] = wanted
     if bool(client.get("enabled")) != enabled:
         body["enabled"] = enabled
+    error = None
     if body:
         # Record the widest set this write can leave behind before sending it.
         if not await save(row, now, applied=[*wanted, *(item for item in row.applied if item not in wanted)]):
             return
         try:
-            client = await wg.update_client(server_id, client_id, body)
+            client = _stored(await wg.update_client(server_id, client_id, body), wanted, enabled)
         except Rejected as exc:
-            if not exc.policy_unsupported:
-                raise
-            client = await wg.update_client(server_id, client_id, {"enabled": False})
-            wanted = []
-    await _narrow(wg, gateway, row, wanted, client.get("updated_at"), now)
+            if exc.policy_unsupported:
+                client = await wg.update_client(server_id, client_id, {"enabled": False})
+                wanted = []
+            else:
+                # The refusal kept everything as it was, including access that has ended. Close that part anyway.
+                error, current = "gpu_vpn_destination_refused", _normal(client.get("allowed_destinations")) or []
+                wanted = [item for item in wanted if _normal([item])[0] in current]
+                if client.get("allowed_destinations") is None or len(wanted) != len(current) or "enabled" in body:
+                    body = {"allowed_destinations": wanted, "enabled": enabled}
+                    client = _stored(await wg.update_client(server_id, client_id, body), wanted, enabled)
+    await _narrow(wg, gateway, row, wanted, client.get("updated_at"), now, error)
+
+
+def _stored(client: dict, wanted: list, enabled: bool) -> dict:
+    """A success that does not show the requested limits confirms nothing; the next pass tries again."""
+    if _normal(client.get("allowed_destinations")) != _normal(wanted) or bool(client.get("enabled")) != enabled:
+        raise Unknown
+    return client
 
 
 def _time(value) -> datetime | None:
@@ -424,6 +441,13 @@ def _time(value) -> datetime | None:
     except (TypeError, ValueError):
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def enforcing(seen: dict) -> bool:
+    """Whether the gateway VM keeps polling and reporting, and could apply the state it fetched last."""
+    outcome = (seen.get("last_status") or {}).get("diagnostics") or {}
+    # A peer mismatch is normal for a moment after every change; the other verdicts mean that nobody knows.
+    return seen.get("verdict") in {"ok", "peer_mismatch"} and outcome.get("reconcile_ok") is True
 
 
 async def _gateway_applied(wg: Waygate, server_id: str, changed_at: datetime | None) -> bool:
@@ -440,13 +464,21 @@ async def _gateway_applied(wg: Waygate, server_id: str, changed_at: datetime | N
     )
 
 
-async def _narrow(wg: Waygate, gateway: GpuVpnGateway, row: GpuVpnProfile, wanted: list, changed_at, now: datetime):
+async def _narrow(
+    wg: Waygate,
+    gateway: GpuVpnGateway,
+    row: GpuVpnProfile,
+    wanted: list,
+    changed_at,
+    now: datetime,
+    error: str | None = None,
+) -> None:
     """Forget destinations that Waygate closed only when the gateway VM itself confirmed it.
 
     Waygate stores a change at once, but its agent applies it with the next poll. An agent that stopped would keep the
     old rules, so until then the destinations count as open and every pass looks again.
     """
-    error = None if row.step == "ready" else row.last_error_code
+    error = error or (None if row.step == "ready" else row.last_error_code)
     changed_at = _time(changed_at)
     if not {str(item) for item in _normal(row.applied)} <= {str(item) for item in _normal(wanted)}:
         try:
