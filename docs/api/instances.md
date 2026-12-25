@@ -956,3 +956,23 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 `{volume}`은 Cinder ID가 아닌 목록의 `id`입니다. GET은 `{volumes, can_write}`를 반환합니다. 쓰기는 볼륨 행(`id`, `name`, `size_gb`, `target_size_gb`, `access_user`, `is_owner`, `mount_path`, `operation`, `step`, `status`, `revision`, `last_error_code`)과 `202`를 반환합니다. 실제 처리는 워커가 하므로 `working`이면 GET으로 진행을 확인하세요. 성공적으로 삭제된 행은 목록에서 사라집니다. `mount_path`는 `ready` 상태에서 사용할 수 있습니다. `size_gb` 단위는 GiB입니다. 이름은 영문 소문자·숫자로 시작하며 소문자·숫자·`-`·`_`를 최대 48자까지 사용할 수 있습니다.
 
 `gpu_resident_volume_` 접두사의 주요 오류는 `active_booking_required`, `resident_unavailable`, `not_found`, `confirmation_required`, `name_taken`, `in_progress`, `revision_conflict`, `size_not_larger`, `limit`, `count_limit`, `quota`, `quota_unavailable`입니다. 워커의 `busy`는 볼륨이 마운트된 상태로 남았다는 뜻입니다. `create_unconfirmed`의 재시도는 Cinder에서 기존 볼륨만 찾으며 새로 생성하지 않습니다. `identity_unverified`는 소유·연결을 증명할 수 없음을, `restore_failed`는 Cinder 상태로 인해 이전 구성을 자동으로 복구하지 못했음을 뜻합니다. 상주 VM 제거는 관리 중인 볼륨이 있으면 `409 gpu_resident_has_volumes`를 반환합니다.
+
+### 예약 VPN
+
+기본 경로: `/api/v1/gpu-reservations`. 모든 응답은 `Cache-Control: no-store`입니다. 설정 파일 요청을 뺀 모든 요청은 아래 GET과 같은 현황을 반환합니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 권한 |
+|---|---|---|
+| GET | `/vpn` | 본인 예약과 본인 프로필만 반환합니다. 주소는 예약자와 도메인 매니저에게만 보입니다. |
+| POST | `/vpn/gateways` | `{"resident_id":"<UUID>"}`. 예약자 또는 도메인 매니저가 게이트웨이를 만들거나 이어서 준비합니다(`202`). 실패한 게이트웨이의 교체는 매니저만 할 수 있습니다. |
+| DELETE | `/vpn/gateways/{gateway_id}` | 도메인 매니저. 쓰는 인스턴스가 없거나 접속 제한을 확인할 수 없는 게이트웨이만 삭제합니다(`202`). |
+| PUT | `/vpn/gateways/{gateway_id}/profile` | `{"resident_ids":["<UUID>"]}`. 접속할 인스턴스를 고릅니다(`202`, 최대 32개). 본인 예약이 있는 인스턴스만 새로 추가할 수 있습니다. |
+| POST | `/vpn/gateways/{gateway_id}/profile/configuration` | 본인의 WireGuard 파일을 한 번만 반환합니다: `{"filename","config"}`. 두 번째 요청은 `409 gpu_vpn_already_issued`입니다. |
+| POST | `/vpn/gateways/{gateway_id}/profile/reissue` | 이전 키를 폐기하고 새 키를 준비합니다(`202`). |
+| PUT | `/resident-instances/{resident_id}/vpn` | `{"enabled":true,"ports":[8888]}`. 도메인 매니저가 공인 IP 인스턴스에도 VPN을 허용하거나 TCP 포트를 최대 10개 추가합니다. SSH(22)는 항상 포함됩니다. |
+
+GET 응답은 `{available, can_manage, residents, gateways}`입니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
+
+상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 floating IP를 할당하지 않습니다. 연결형(`linked`)에는 쓸 수 없습니다.
+
+`gpu_vpn_` 접두사의 주요 오류는 `waygate_disabled`, `waygate_too_old`, `waygate_unavailable`, `project_membership_required`, `reservation_required`, `network_pending`, `gateway_in_use`, `destination_policy_unsupported`, `enforcement_unconfirmed`, `profile_not_ready`, `already_issued`, `changed`입니다. 상태에만 나오는 코드는 `withdrawal_unconfirmed`, `destination_refused`, `owner_not_eligible`, `delegation_unavailable`입니다. 동작과 한계는 [예약 VPN](../reservation-vpn.md)을 참고하세요.
