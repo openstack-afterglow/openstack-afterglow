@@ -106,6 +106,8 @@ async def test_ready_is_only_shown_as_reachable_after_a_recent_check(store, note
         ("error", "srv", "gpu_resident_instance_build_failed", "booting", "unknown"),
         ("removing", "srv", None, "removing", "unknown"),
         ("starting", "srv", "gpu_resident_ssh_port_closed", "ssh", "failed"),
+        ("starting", "srv", "gpu_resident_ssh_config_unsupported", "ssh", "failed"),
+        ("starting", "srv", "gpu_resident_ssh_config_invalid", "ssh", "failed"),
         ("starting", "srv", "gpu_resident_management_address_unreachable", "ssh", "failed"),
         ("starting", "srv", "gpu_vpn_security_group_open", "address", "waiting"),
         ("pending", None, "gpu_vpn_management_unconfigured", "queued", "waiting"),
