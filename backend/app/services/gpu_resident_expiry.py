@@ -1,6 +1,6 @@
 """A managed resident GPU instance never expires unless somebody chose an expiry.
 
-Releases up to 1.58.9 filled in one calendar month for a resident instance. That default is recognised by its exact
+Releases up to 1.58.10 filled in one calendar month for a resident instance. That default is recognised by its exact
 values and replaced once; afterwards it cannot match again. A linked instance belongs to a user and keeps the schedule
 of an ordinary instance. The identity proof is the registry row, never the label on the server alone.
 """
