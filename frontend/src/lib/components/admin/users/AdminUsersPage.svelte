@@ -146,7 +146,7 @@
 		const boundary = creationRevision;
 		const requestToken = token;
 		const requestProject = projectId;
-		const owns = () => alive && generation === loadGeneration && requestToken === token && requestProject === projectId && boundary === creationRevision;
+		const owns = () => alive && generation === loadGeneration && requestProject === projectId && boundary === creationRevision;
 		loadError = '';
 		if (allUsers.length === 0) loading = true;
 		else refreshing = true;
@@ -176,7 +176,7 @@
 		const requestToken = token;
 		const requestProject = projectId;
 		const requestDomain = selectedDomain;
-		const owns = () => alive && generation === activityGeneration && requestToken === token && requestProject === projectId && requestDomain === selectedDomain && boundary === creationRevision;
+		const owns = () => alive && generation === activityGeneration && requestProject === projectId && requestDomain === selectedDomain && boundary === creationRevision;
 		activityError = '';
 		const activityScope = `${requestDomain}:${requestProject}:${boundary}`;
 		// Only a refresh of the same scope keeps its rows; another domain/project starts from the loader.

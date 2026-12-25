@@ -258,6 +258,17 @@ describe('access', () => {
 		expect(screen.getByText(td('scope.denied'))).toBeTruthy();
 	});
 
+	it('finishes a pending listing when the bearer is renewed for the same caller', async () => {
+		const pending = Promise.withResolvers<UserDirectory>();
+		mocks.get.mockImplementation(async (path: string) => (path.endsWith('/directory') ? pending.promise : []));
+		render(Route); await tick();
+		auth.update(state => ({ ...state, token: 'bearer-2' }));
+		pending.resolve(answer);
+		await loaded();
+		expect(listingReads()).toBe(1);
+		expect(results()).toBe('4 of 4 users');
+	});
+
 	it('shows a failed listing as an error, not as an empty directory', async () => {
 		mocks.get.mockImplementation(async (path: string) => { if (path.endsWith('/directory')) throw new ApiError(503, 'Identity is unavailable'); return []; });
 		render(Route);
