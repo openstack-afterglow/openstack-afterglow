@@ -685,6 +685,9 @@ def _render_toml_for_k8s(cfg: dict, namespace: str | None = None) -> str:
     lines.append("")
     lines.append("# Swift 설정")
     lines.append(f"swift_endpoint = {_toml_str(os_cfg.get('swift_endpoint', ''))}")
+    for key in ("public_auth_url", "public_s3_endpoint"):
+        if os_cfg.get(key):
+            lines.append(f"{key} = {_toml_str(os_cfg[key])}")
     lines.append(f"swift_upload_timeout = {os_cfg.get('swift_upload_timeout', 600)}")
     lines.append(f"trash_retention_days = {os_cfg.get('trash_retention_days', 30)}")
     lines.append("")

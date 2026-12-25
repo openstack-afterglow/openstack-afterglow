@@ -114,6 +114,8 @@ def _load_toml() -> dict:
     flat["os_cacert"] = ost.get("cacert", "")
     flat["os_manila_endpoint"] = ost.get("manila_endpoint", "")
     flat["os_swift_endpoint"] = ost.get("swift_endpoint", "")
+    flat["os_public_auth_url"] = ost.get("public_auth_url", "")
+    flat["os_public_s3_endpoint"] = ost.get("public_s3_endpoint", "")
     flat["os_swift_upload_timeout"] = ost.get("swift_upload_timeout", 1800)
     flat["os_trash_retention_days"] = ost.get("trash_retention_days", 30)
     flat["os_manila_share_network_id"] = ost.get("manila_share_network_id", "")
@@ -529,6 +531,9 @@ class Settings(BaseSettings):
     os_trash_retention_days: int = 30  # 휴지통 보관 기간 (일). 만료 후 자동 영구 삭제.
     # S3 Direct Upload 설정 (Ceph RGW S3 endpoint 대상)
     os_s3_endpoint: str = "https://s3.dmslab.re.kr"
+    # 사용자가 내려받는 설정 파일에 넣을 공개 주소. 비우면 공개 카탈로그/S3 주소가 외부용일 때만 사용한다.
+    os_public_auth_url: str = ""
+    os_public_s3_endpoint: str = ""
     upload_part_size_mb: int = 50
     upload_url_expires_sec: int = 3600
     upload_tx_ttl_sec: int = 86400
@@ -862,6 +867,8 @@ class Settings(BaseSettings):
     @field_validator(
         "os_manila_endpoint",
         "os_swift_endpoint",
+        "os_public_auth_url",
+        "os_public_s3_endpoint",
         "service_waygate_internal_url",
         "service_drover_internal_url",
         "service_lumen_internal_url",

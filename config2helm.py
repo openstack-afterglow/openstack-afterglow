@@ -216,6 +216,8 @@ def convert(cfg: dict, include_secrets: bool) -> dict:
         "ceph_monitors",
         "service_project_id",
         "swift_endpoint",
+        "public_auth_url",
+        "public_s3_endpoint",
         "swift_upload_timeout",
         "trash_retention_days",
         "s3_endpoint",
