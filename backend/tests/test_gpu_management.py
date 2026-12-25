@@ -146,7 +146,7 @@ async def env(tmp_path, monkeypatch, request):
     monkeypatch.setattr(instance_orchestration, "resolve_availability_zones", AsyncMock(return_value=("nova", "nova")))
     monkeypatch.setattr(nova, "find_project_flavor", lambda *_, **__: SimpleNamespace(id="flavor-1", extra_specs={}))
 
-    async def run(resident, address, command, *, stdin="", return_status=False):
+    async def run(resident, address, command, *, stdin="", return_status=False, limit=12):
         if not env.booted or not cloud.listens(address, CONTROLLER):
             raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
         env.ssh.append((address, command))

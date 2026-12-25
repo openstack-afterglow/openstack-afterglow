@@ -865,9 +865,18 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
 
-상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 실행 중인 프로세스는 종료하지 않는다.
+상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 예약이 끝나면 계정을 닫고 그 UID의 프로세스를 모두 끝낸다.
 
-**상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_ssh.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키 한 줄만(`expiry-time` 옵션 포함) 사용자 권한으로 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 그 사용자의 `authorized_keys`를 비우고(키만, 프로세스·홈 유지) 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
+**상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_access_guest.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키만(`expiry-time` 옵션 포함, 한 줄에 하나) root 소유 파일에 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 수행하므로 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
+
+**예약 계정의 격리와 종료.** 스크립트의 동작은 `grant`·`revoke`·`sync` 세 가지이며 게스트의 `flock`으로 직렬화된다. `sync`는 상주 점검(`_maintain_resident`)마다 DB의 미회수 예약 목록을 받아 이전 릴리스의 계정을 옮기고, 예약이 없는 계정을 닫는다. 이전 릴리스의 활성 예약은 실행 중인 것을 끊지 않고 다시 grant한다. 불변식은 다음과 같다.
+
+- 예약 계정의 키는 `/etc/ssh/afterglow-resident-keys/<user>`에만 있고 계정마다 `00-afterglow-resident-<user>.conf`의 `Match User` 블록이 이 파일과 공개 키 인증만 허용한다. 블록은 회수 뒤에도 남겨 홈의 키가 다시 쓰이지 않게 한다. sshd는 처음 일치한 값을 쓰므로 앞선 `Match`가 있거나 `sshd_config.d`를 포함하지 않는 구성은 `gpu_resident_ssh_config_unsupported`로 거부한다.
+- 새 설정은 별도 파일에서 `sshd -t`를 통과한 뒤 설치하고, 그 계정의 `sshd -T` 결과가 기대와 같으며 root와 관리 계정의 결과가 바뀌지 않았을 때만 reload한다. 실패하면 이전 파일로 되돌린다.
+- 회수는 계정 만료(`usermod --expiredate`)와 키 삭제로 새 로그인을 먼저 막고 프로세스를 끝낸다. PID를 찾아 죽이지 않고 그 UID로 내려간 프로세스가 `kill -- -1`을 호출하므로 커널이 대상을 그 UID로 제한한다. 앞 단계가 실패해도 뒤 단계를 시도하고, 모두 확인된 뒤에만 `resource_released_at`을 기록한다. 남은 프로세스(`gpu_resident_processes_remain`)는 인스턴스를 `ready`에서 내리지 않는다.
+- **볼륨 순서:** 접속 차단 → 프로세스 종료 → 일반 umount → detach → 반환. 대여 worker는 예약 종료로 인한 반환에서 `resource_released_at`을 최대 2분 기다린다. 사용자의 프로세스가 끝나 파일이 닫히므로 일반 umount가 가능해지며, 강제·지연 umount는 여전히 하지 않는다. 다른 계정이 파일을 쓰고 있으면 마운트를 유지하고 재시도한다. 소유 데이터 볼륨(SQL126)은 예약 종료로 해제하지 않는다.
+
+실제 sshd와 systemd를 쓰는 검증은 `backend/tests/guest/resident_ssh_access.sh`에 있으며 `AFTERGLOW_TEST_GUEST_DOCKER=1`에서만 실행된다. [게스트 요구 사항과 막을 수 없는 것](docs/api/instances.md#예약-계정의-접속과-종료).
 
 관리 접속은 **도메인마다 분리된** Ed25519 키쌍(migration `117` `gpu_resident_management_keys`, PK `domain_id`, 개인 키는 `k3s_crypto` 키로 AES-GCM 암호화하고 연관 데이터에 도메인 ID를 넣어 다른 도메인 행으로 바꿔치기할 수 없다)과 도메인별 관리 계정 `agm_` + `sha256(domain_id)` 앞 10자리를 쓴다. 키는 매니저가 처음 조회하거나 추가할 때 만들어지고, 상주 인스턴스 행의 `domain_id`로만 조회한다. 매니저 `settings` 응답에 `management_public_key`와 `management_account`가 나가며 개인 키는 어떤 응답에도 나가지 않는다. 첫 접속에서 받은 호스트 키를 `ssh_host_key`에 고정(TOFU)하고 이후 달라지면 `gpu_resident_host_key_mismatch`로 멈춘다. 상주 인스턴스는 `sudo -n true` 확인이 성공해야 `ready`가 되고, 실패하면 `starting`/`gpu_resident_management_ssh_unavailable`이다.
 
@@ -2603,9 +2612,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "07788adb85a6c2e9e9810c47b6cc0a59f160e2b10d94031f2cafa95621f9a338",
-  "reviewed_at": "2026-12-25T19:48:38Z",
-  "summary": "One hypervisor table per host, merged with 1.58.11"
+  "source_sha256": "a683546b2594252aa5a4ee8fbd382dae2f8e48c5990d89b6e9f48bf072162f3a",
+  "reviewed_at": "2026-12-25T19:49:02Z",
+  "summary": "Reservation SSH access closes fully, merged with 1.58.11"
 }
 ```
 <!-- architecture-review:end -->
