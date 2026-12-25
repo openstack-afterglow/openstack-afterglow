@@ -2627,7 +2627,7 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "63348893e534b5937c16f204907c2f7446cc26f46220026289b8bbab4fbcbc2f",
-  "reviewed_at": "2026-12-25T20:55:50Z",
+  "reviewed_at": "2026-12-25T20:56:39Z",
   "summary": "GPU audio function per model merged with 1.58.13"
 }
 ```
