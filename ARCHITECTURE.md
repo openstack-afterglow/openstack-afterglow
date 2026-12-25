@@ -2559,9 +2559,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "192f1a44e6e1b2203ded0eabef0a99898ca398f579a6b2d9b77080b74a6b1ff9",
-  "reviewed_at": "2026-12-25T08:58:56Z",
-  "summary": "OTP setup: a losing concurrent confirm keeps the activated Keystone entry"
+  "source_sha256": "f1e1389551f83e99a07f8191cbbc3f5213de59887c54be71c9fa7b27ee1b69a2",
+  "reviewed_at": "2026-12-25T09:10:45Z",
+  "summary": "Release 1.58.7; no topology change"
 }
 ```
 <!-- architecture-review:end -->
