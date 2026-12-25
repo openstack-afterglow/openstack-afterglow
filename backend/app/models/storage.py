@@ -550,6 +550,8 @@ class FloatingIpInfo(BaseModel):
     project_id: str | None = None
     instance_id: str | None = None
     instance_name: str | None = None
+    # Used only for Afterglow's own SSH to a private-only GPU instance; never offer it as an address to connect to.
+    management_only: bool = False
 
 
 class AssociateFipRequest(BaseModel):

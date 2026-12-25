@@ -38,7 +38,7 @@ from app.models.gpu_reservations import (
     normalize_ssh_public_key,
 )
 from app.models.gpu_resident_resize import GpuResidentResize
-from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
+from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
 from app.services import domain_scope, gpu_access, gpu_keys, gpu_resident, gpu_resident_ssh
 from app.services import gpu_reservations as base
@@ -71,6 +71,7 @@ async def store(tmp_path, monkeypatch):
             GpuResidentInstance,
             GpuResidentVolume,
             GpuResidentVolumeLoan,
+            GpuVolumeLoanAccess,
             GpuResidentResize,
             GpuResidentVpn,
             GpuVpnGateway,
@@ -895,41 +896,18 @@ async def test_managed_provision_passes_domain_cloud_config_and_waits_for_ssh(st
     assert (lane.status, lane.ssh_user, lane.instance_id) == ("starting", account, "native-instance")
 
 
-async def test_a_vpn_only_instance_keeps_its_private_address(store, registry, monkeypatch):
-    from app.api.compute import instances
-    from app.services import flavor_eligibility, gpu_vpn, instance_orchestration
+async def test_a_vpn_only_instance_needs_a_usable_waygate(store, registry, monkeypatch):
+    # The creation and the way in are covered by test_gpu_management.py.
+    from app.services import gpu_vpn
 
     await _seed_mode(store)
-    profile = AsyncMock(return_value=(None, None, {"name": "h100"}, "CUSTOM_GPU", 1, "a" * 64, 2, 2))
-    monkeypatch.setattr(base, "_profile_for_flavor", profile)
-    monkeypatch.setattr(instance_orchestration, "resolve_availability_zones", AsyncMock(return_value=("", "")))
-    monkeypatch.setattr(flavor_eligibility, "require_flavor_eligible", AsyncMock())
-    create = AsyncMock(return_value={"id": "native-instance"})
-    monkeypatch.setattr(instances, "create_instance_for_gpu_reservation", create)
-    allocate = AsyncMock()
-    monkeypatch.setattr(gpu_access, "ensure_floating_ip", allocate)
-    monkeypatch.setattr(gpu_access, "private_port", AsyncMock(return_value=("10.0.0.7", "net-1", "subnet-1")))
+    monkeypatch.setattr(gpu_vpn, "require_usable", AsyncMock(side_effect=HTTPException(409, "gpu_vpn_waygate_too_old")))
     request = GpuResidentInstanceRequest(
         name="Private lane", image_id="image-1", flavor_id="flavor-1", network_id="net-1", vpn_only=True
     )
-    usable = AsyncMock(side_effect=HTTPException(409, "gpu_vpn_waygate_too_old"))
-    monkeypatch.setattr(gpu_vpn, "require_usable", usable)
     with pytest.raises(HTTPException, match="gpu_vpn_waygate_too_old"):
         await gpu_resident.add_resident(object(), TOKEN, request)
     assert await gpu_resident._read_resident(str(request.resident_id)) is None
-
-    usable.side_effect = None
-    resident_id = (await gpu_resident.add_resident(object(), TOKEN, request))["resident_id"]
-    settings = await gpu_vpn.resident_settings(resident_id)
-    assert (settings.private_only, settings.network_id, settings.address) == (True, "net-1", None)
-    await gpu_resident.resident_tick(now=NOW)
-    registry.server.metadata = {"afterglow_gpu_resident_id": resident_id}
-    await gpu_resident.resident_tick(now=NOW)
-    lane = await gpu_resident._read_resident(resident_id)
-    assert (lane.status, lane.floating_ip) == ("ready", "10.0.0.7")
-    settings = await gpu_vpn.resident_settings(resident_id)
-    assert (settings.address, settings.subnet_id) == ("10.0.0.7", "subnet-1")
-    allocate.assert_not_awaited()
 
 
 @pytest.mark.parametrize("usable", [True, False])

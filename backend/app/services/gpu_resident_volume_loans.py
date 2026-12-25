@@ -1,6 +1,6 @@
 """Borrow intents. The request project comes from authenticated scope, never the body."""
 
-from contextlib import asynccontextmanager
+import logging
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -12,19 +12,18 @@ from app.database import get_session_factory
 from app.models.db import GpuReservation
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
-from app.services import cinder, domain_scope, gpu_resident, keystone, project_service, volume_transfers
+from app.services import cinder, domain_scope, gpu_resident, identity_roles, project_service, volume_transfers
 from app.services import gpu_reservations as base
+from app.services import gpu_resident_volume_loan_access as source_access
 from app.services import gpu_resident_volumes as owned
+from app.services.gpu_resident_volume_loan_access import Refused, connection, prove_scope  # noqa: F401 — worker API
 from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
-from app.services.work_dispatcher import close_connection, open_connection, run_native
+from app.services.work_dispatcher import run_native
 
+LOG = logging.getLogger(__name__)
 PREFIX = "gpu_volume_loan_"
 MAX_USER_LOANS = 4
 RETURN_PROBLEMS = ("busy", "return_quota", "return_blocked", "unmount_blocked", "volume_missing")
-
-
-class Refused(Exception):
-    """Only static, local codes may enter this boundary."""
 
 
 def error(status, code):
@@ -45,27 +44,12 @@ def dto(row):
     }
 
 
-@asynccontextmanager
-async def connection(factory, *args):
-    conn = await open_connection(factory, *args)
-    try:
-        yield conn
-    finally:
-        await close_connection(conn)  # Unfenced, like the resident connection.
-
-
 async def source_write(domain_id, project_id, user_id):
     await run_native(domain_scope.assert_project_domain, domain_id, project_id)
     access = await project_service.get_project_access(project_id, user_id)
     if not PROJECT_WRITE_ROLE_NAMES.intersection(access["roles"]):
         raise Refused("permission")
-
-
-def prove_scope(conn, project_id, domain_id):
-    # Authenticate the actual SDK session, not just the requested constructor scope.
-    access = conn.session.auth.get_access(conn.session)
-    if access.project_id != project_id or access.project_domain_id != domain_id:
-        raise Refused("identity")
+    return access["roles"]
 
 
 def scoped_volume(conn, volume_id, project_id):
@@ -104,6 +88,13 @@ def eligibility(conn, volume):
         raise Refused("unavailable")
 
 
+def return_quota(conn, project_id):
+    # Lending frees exactly what the return needs, unless the project is already over its limit.
+    quota = cinder.get_volume_quota(conn, project_id, strict=True)
+    if any(0 <= quota[key]["limit"] < quota[key]["in_use"] for key in ("volumes", "gigabytes")):
+        raise Refused("source_quota")
+
+
 async def list_loans(principal, resident_id):
     source, domain, user = gpu_resident._scope(principal)
     manager = await domain_scope.principal_is_domain_manager(principal)
@@ -133,10 +124,11 @@ async def list_loans(principal, resident_id):
         }
 
 
+@identity_roles._complete_mutation
 async def borrow(principal, resident_id, volume_id):
     source, domain, user = gpu_resident._scope(principal)
     try:
-        await source_write(domain, source, user)
+        roles = await source_write(domain, source, user)
 
         # The caller must see this exact volume themselves, even if a credential
         # with wider operator visibility later executes the durable journal.
@@ -145,12 +137,11 @@ async def borrow(principal, resident_id, volume_id):
                 prove_scope(conn, source, domain)
                 volume = scoped_volume(conn, volume_id, source)
                 eligibility(conn, volume)
+                return_quota(conn, source)
                 return volume
 
         volume = await run_native(inspect_caller)
         await volume_transfers.assert_unmanaged(volume, source)
-        async with connection(keystone.get_admin_connection_for_project, source) as conn:
-            await run_native(prove_scope, conn, source, domain)
     except Refused as exc:
         raise error(403 if str(exc) == "permission" else 404 if str(exc) == "not_found" else 409, str(exc)) from None
     except ResourceNotFound:
@@ -162,6 +153,30 @@ async def borrow(principal, resident_id, volume_id):
     except Exception:
         raise error(503, "source_unavailable") from None
 
+    identifier = str(uuid4())
+    try:
+        # Prove the way back while the volume is still at home.
+        await source_access.delegate(
+            principal,
+            identifier,
+            project_id=source,
+            domain_id=domain,
+            user_id=user,
+            roles=roles,
+            check=lambda conn: scoped_volume(conn, volume_id, source),
+        )
+    except Exception as exc:
+        LOG.warning("Volume loan return path unavailable (project=%s, type=%s)", source, type(exc).__name__)
+        await source_access.forget(identifier)
+        raise error(503, "return_unavailable") from None
+    try:
+        return await _record(resident_id, source, domain, user, volume_id, volume, identifier)
+    except BaseException:
+        await source_access.forget(identifier)
+        raise
+
+
+async def _record(resident_id, source, domain, user, volume_id, volume, identifier):
     async with base._storage() as session:
         await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
         resident = await owned._resident(session, domain, resident_id, lock=True)
@@ -201,7 +216,6 @@ async def borrow(principal, resident_id, volume_id):
         if len(list(held)) >= MAX_USER_LOANS:
             raise error(409, "count_limit")
         await owned._check_quota(session, resident, volume.size)
-        identifier = str(uuid4())
         row = Loan(
             id=identifier,
             resident_id=resident_id,
