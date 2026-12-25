@@ -141,6 +141,8 @@ export interface FloatingIp {
   project_id?: string | null;
   router_id?: string | null;
   floating_network_id?: string | null;
+  /** Used only for Afterglow's own SSH; not an address to connect to. */
+  management_only?: boolean;
 }
 
 export type FloatingIpInfo = FloatingIp;

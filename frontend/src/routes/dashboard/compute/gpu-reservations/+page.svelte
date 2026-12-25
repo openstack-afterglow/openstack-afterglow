@@ -131,6 +131,7 @@
 	const mode = $derived(settings?.mode ?? 'on_demand');
 	const residents = $derived(settings?.resident_instances ?? []);
 	let vpnAvailable = $state(false);
+	let vpnOnlyAvailable = $state(false);
 	const vpnBookings = $derived(reservations.filter((row) => row.mode === 'resident' && row.can_manage)
 		.map((row) => [row.reservation_id, row.status, row.starts_at, row.ends_at].join()).join(';'));
 	const residentReservations = $derived(reservations.filter((row) => row.mode === 'resident'));
@@ -707,9 +708,9 @@
 			onregister={openRegistration}
 			onselect={selectReservation}
 		/>
-		<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} />
+		<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} bind:privateOnlyAvailable={vpnOnlyAvailable} />
 		{#if settings?.can_manage}
-			<GpuResidentManager {residents} {vpnAvailable} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} onopendetail={$authReady ? openResidentDetail : undefined} />
+			<GpuResidentManager {residents} {vpnAvailable} {vpnOnlyAvailable} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} onopendetail={$authReady ? openResidentDetail : undefined} />
 		{/if}
 	{:else}
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">

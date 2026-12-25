@@ -12,6 +12,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from keystoneauth1.exceptions import ConnectFailure
+from keystoneauth1.exceptions.http import Forbidden, NotFound, Unauthorized
 from openstack.exceptions import BadRequestException, HttpException, ResourceNotFound
 from sqlalchemy import func, select
 
@@ -22,19 +24,23 @@ from app.api.storage import volumes
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
+from app.models.gpu_resident_volume import GpuVolumeLoanAccess as Access
 from app.services import (
     cinder,
     domain_scope,
     gpu_resident,
     gpu_resident_volume_guest,
+    identity_roles,
     instance_usage_cleanup,
     instance_usage_scheduler,
+    keystone,
     nova,
     project_deletion,
     project_ownership_journal,
     project_service,
     volume_transfers,
 )
+from app.services import gpu_resident_volume_loan_access as source_access
 from app.services import gpu_resident_volume_loan_worker as worker
 from app.services import gpu_resident_volume_loans as loans
 from app.services import gpu_resident_volume_worker as owned_worker
@@ -43,24 +49,118 @@ from tests.test_gpu_resident_volumes import MANAGER, NOW, OTHER, OWNER, RID, SER
 from tests.test_gpu_resident_volumes import environment as owned_environment
 
 SOURCE, VM = "booking-project", "vm-project"
+BORROWER, SERVICE = OWNER["user_id"], "afterglow-service"
 KEY = "native-one-time-key"
 CIPHERED = "encrypt" + "ed"
 FLAGS = {"is_bootable": False, "is_multiattach": False, "is_" + CIPHERED: False}
 CALLS = ["out_create", "out_accept", "attach", "borrow_mount", "borrow_unmount", "detach", "back_create", "back_accept"]
 
 
-class Session:
-    """One project-scoped SDK connection to the shared fake cloud."""
+class Identity:
+    """Keystone's own rules: a token needs a role now, and a trust needs its trustor's role now."""
 
-    def __init__(self, cloud, project):
+    CATALOG = [
+        {"id": f"{name}-id", "name": name, "domain_id": None, "implied_role_ids": implied}
+        for name, implied in (("admin", ["member-id"]), ("member", ["reader-id"]), ("reader", []))
+    ]
+
+    def __init__(self):
+        self.roles = self.role_assignments = self.trusts = self
+        self.identity = self
+        # As in production: the source project was created by the user, so the service account is not in it.
+        self.direct = {
+            (BORROWER, SOURCE): {"member-id"},
+            (OTHER["user_id"], SOURCE): {"member-id"},
+            (SERVICE, "admin"): {"admin-id"},
+        }
+        self.live_trusts, self.log, self.down, self.fail = {}, [], False, {}
+
+    def effective(self, user, project):
+        implied = {role["id"]: role["implied_role_ids"] for role in self.CATALOG}
+        found, queue = set(), list(self.direct.get((user, project), ()))
+        while queue:
+            role = queue.pop()
+            found.add(role)
+            queue += implied[role]
+        return found
+
+    def authorize(self, user, project, trust_id=None):
+        if self.down:
+            raise ConnectFailure("identity service is down")
+        if trust_id is not None:
+            trust = self.live_trusts.get(trust_id)
+            if trust is None:
+                raise Unauthorized("trust not found")
+            if (trust["trustee"], trust["project"]) != (user, project):
+                raise Unauthorized("not the trustee")
+            if not trust["roles"] <= self.effective(trust["trustor"], project):
+                raise Forbidden("Trustee has no delegated roles.")
+        elif not self.effective(user, project):
+            raise Unauthorized("The request you have made requires authentication.")
+
+    def record(self, call):
+        if self.down:
+            raise ConnectFailure("identity service is down")
+        if call in self.fail:
+            raise self.fail[call]
+        self.log.append(call)
+
+    def create_trust(self, *, trustor_user_id, trustee_user_id, project_id, roles, impersonation, allow_redelegation):
+        assert impersonation and not allow_redelegation
+        names = {role["name"] + "-id" for role in roles}
+        if not names <= self.effective(trustor_user_id, project_id):
+            raise Forbidden("The trustor does not have these roles")
+        self.record("trust")
+        trust = {"trustor": trustor_user_id, "trustee": trustee_user_id, "project": project_id, "roles": names}
+        trust_id = uuid4().hex
+        self.live_trusts[trust_id] = trust
+        return {"id": trust_id}
+
+    def delete(self, trust_id):
+        if trust_id not in self.live_trusts:
+            raise NotFound("trust")
+        self.record("untrust")
+        del self.live_trusts[trust_id]
+
+    def grant(self, role, *, user, project):
+        self.record("grant")
+        self.direct.setdefault((user, project), set()).add(role)
+
+    def revoke(self, role, *, user, project):
+        if role not in self.direct.get((user, project), ()):
+            raise NotFound("role assignment")
+        self.record("revoke")
+        self.direct[user, project].remove(role)
+
+    def list(self, *, project, effective=False, user=None):
+        if self.down:
+            raise ConnectFailure("identity service is down")
+        return [
+            {"role": {"id": role}, "user": {"id": holder}, "scope": {"project": {"id": project}}}
+            for (holder, scope), direct in self.direct.items()
+            if scope == project and user in (None, holder)
+            for role in (self.effective(holder, scope) if effective else direct)
+        ]
+
+
+class Session:
+    """One project-scoped SDK connection to the shared fake cloud. Every call presents its token."""
+
+    def __init__(self, cloud, project, user=None, trust_id=None):
         self.cloud, self.project, self.block_storage = cloud, project, self
-        access = SimpleNamespace(project_id=project, project_domain_id="d")
-        self.session = SimpleNamespace(auth=SimpleNamespace(get_access=lambda _: access))
+        self.user, self.trust_id, self.identity = user, trust_id, cloud.identity
+        self.session = SimpleNamespace(auth=SimpleNamespace(get_access=lambda _: self.access()))
+
+    def access(self):
+        if self.user:
+            self.cloud.identity.authorize(self.user, self.project, self.trust_id)
+        return SimpleNamespace(project_id=self.project, project_domain_id="d")
 
     def close(self):
         self.cloud.closed += 1
 
     def get_volume(self, volume_id):
+        self.access()
         if self.cloud.live is None or self.cloud.live.id != volume_id:
             raise ResourceNotFound
         return self.cloud.live
@@ -75,6 +175,7 @@ class Session:
 
 class Cloud:
     def __init__(self):
+        self.identity = Identity()
         self.live = SimpleNamespace(
             id=str(uuid4()),
             name="dataset",
@@ -102,6 +203,7 @@ class Cloud:
             raise error
 
     def create(self, conn, volume_id, name):
+        conn.access()
         assert self.live.status == "available" and not self.live.attachments
         assert conn.project == self.live.project_id
         item = {"id": str(uuid4()), "name": name, "volume_id": volume_id}
@@ -114,6 +216,7 @@ class Cloud:
         return dict(item, auth_key=KEY + item["id"])
 
     def accept(self, conn, transfer_id, key):
+        conn.access()
         assert key == KEY + transfer_id and self.live.status == "awaiting-transfer"
         assert conn.project != self.live.project_id
 
@@ -124,6 +227,8 @@ class Cloud:
         self.do("back_accept" if conn.project == SOURCE else "out_accept", change)
 
     def cancel(self, conn, transfer_id):
+        conn.access()
+
         def change():
             del self.transfers[transfer_id]
             self.live.status = "available"
@@ -163,9 +268,18 @@ async def env(monkeypatch, tmp_path):
     async for shared in source(monkeypatch, tmp_path):
         cloud = Cloud()
 
-        async def open_connection(factory, *args):
-            # Same shape as the real coroutine: it is not an async context manager.
-            return Session(cloud, args[0] if args else "admin")
+        identity = cloud.identity
+
+        def trust_connection(trust_id):
+            trust = identity.live_trusts.get(trust_id, {"project": None})
+            return Session(cloud, trust["project"], SERVICE, trust_id)
+
+        graph = asyncio.Lock()
+
+        @asynccontextmanager
+        async def graph_lock(conn, *, wait=True):
+            async with graph:
+                yield SimpleNamespace(assert_owned=AsyncMock())
 
         @asynccontextmanager
         async def resident_connection(resident):
@@ -173,7 +287,7 @@ async def env(monkeypatch, tmp_path):
 
         @contextmanager
         def caller(principal):
-            yield Session(cloud, principal["project_id"])
+            yield Session(cloud, principal["project_id"], principal["user_id"])
 
         async def native(call, *args, **kwargs):
             return call(*args, **kwargs)
@@ -183,8 +297,17 @@ async def env(monkeypatch, tmp_path):
         # NOW is fixed at import; a slow suite must not see the wall clock run ahead of it.
         real_clock = worker.base._clock
         monkeypatch.setattr(worker.base, "_clock", lambda now=None: real_clock(now or NOW))
-        monkeypatch.setattr(loans, "open_connection", open_connection)
-        for module in (loans, worker, owned_worker):
+        monkeypatch.setattr(keystone, "service_user_id", lambda: SERVICE)
+        monkeypatch.setattr(keystone, "get_admin_project_connection", lambda: Session(cloud, "admin", SERVICE))
+        monkeypatch.setattr(
+            keystone, "get_admin_connection_for_project", lambda project: Session(cloud, project, SERVICE)
+        )
+        monkeypatch.setattr(keystone, "get_trust_connection", trust_connection)
+        monkeypatch.setattr(keystone, "_get_admin_ks_client", lambda: identity)
+        monkeypatch.setattr(identity_roles, "_graph_lock", graph_lock)
+        monkeypatch.setattr(identity_roles, "load_catalog", lambda conn: identity.CATALOG)
+        monkeypatch.setattr(identity_roles, "_trusted_catalog", lambda: identity.CATALOG)
+        for module in (loans, source_access, worker, owned_worker):
             monkeypatch.setattr(module, "run_native", native)
         monkeypatch.setattr(gpu_resident, "_resident_connection", resident_connection)
         monkeypatch.setattr(volume_transfers, "caller_connection", caller)
@@ -197,12 +320,25 @@ async def env(monkeypatch, tmp_path):
         monkeypatch.setattr(cinder, "accept_volume_transfer", cloud.accept)
         monkeypatch.setattr(cinder, "delete_volume_transfer", cloud.cancel)
         monkeypatch.setattr(cinder, "list_volume_transfers", lambda conn: list(cloud.transfers.values()))
+        source_quota = {key: {"limit": -1, "in_use": 0} for key in ("volumes", "gigabytes")}
+        monkeypatch.setattr(
+            cinder,
+            "get_volume_quota",
+            lambda conn, project, **_: source_quota if project == SOURCE else shared.quota,
+        )
         monkeypatch.setattr(nova, "attach_volume", cloud.attach)
         monkeypatch.setattr(nova, "detach_volume", cloud.detach)
         monkeypatch.setattr(nova, "list_volume_attachments", lambda *_: cloud.live.attachments)
         monkeypatch.setattr(gpu_resident_volume_guest, "run", cloud.guest)
         yield SimpleNamespace(
-            factory=shared.factory, cloud=cloud, quota=shared.quota, access=access, mail=mail, minutes=0
+            factory=shared.factory,
+            cloud=cloud,
+            identity=identity,
+            quota=shared.quota,
+            source_quota=source_quota,
+            access=access,
+            mail=mail,
+            minutes=0,
         )
 
 
@@ -729,16 +865,17 @@ async def test_project_that_lent_a_volume_cannot_be_deleted_until_it_is_back(env
     monkeypatch.setattr(project_deletion, "inspect_project_resources", empty)
     monkeypatch.setattr(project_ownership_journal, "assert_resolved", AsyncMock())
     monkeypatch.setattr(project_service, "_provider_call", provider)
-    for name in ("get_admin_project_connection", "_get_admin_ks_client"):
-        monkeypatch.setattr(loans.keystone, name, lambda: provider_connection)
     skipped = {"kind": "child_projects", "status": "skipped", "count": None}
     monkeypatch.setattr(project_service, "inspect_child_projects", lambda *_: skipped)
 
     async def reports(project):
-        return (
-            await admin_identity._project_deletion_report(None, project),
-            await project_service.inspect_project_empty(project),
-        )
+        with monkeypatch.context() as patch:
+            for name in ("get_admin_project_connection", "_get_admin_ks_client"):
+                patch.setattr(keystone, name, lambda: provider_connection)
+            return (
+                await admin_identity._project_deletion_report(None, project),
+                await project_service.inspect_project_empty(project),
+            )
 
     ident = await borrow(env)
     await drive(env, ident, "mounted")
@@ -826,3 +963,216 @@ async def test_return_key_rejected_every_time_still_backs_off_and_reports(env):
     env.cloud.fail.clear()
     row = await drive(env, ident, "returned")
     assert home(env) and row.last_error_code is None
+
+
+# --- Access to the source project -------------------------------------------------
+
+
+async def access_rows(env):
+    async with env.factory() as session:
+        return list(await session.scalars(select(Access)))
+
+
+async def tidy(env, minutes=15):
+    """The end of a later scheduler pass."""
+    env.minutes += minutes
+    await worker.tick(now=NOW + timedelta(minutes=env.minutes))
+
+
+def service_roles(env):
+    return env.identity.direct.get((SERVICE, SOURCE), set())
+
+
+async def _to_back(env, ident):
+    await drive(env, ident, "mounted")
+    await release(ident)
+
+
+@pytest.mark.asyncio
+async def test_borrower_trust_carries_the_loan_and_is_removed_afterwards(env):
+    ident = await borrow(env)
+    ((trust_id, trust),) = env.identity.live_trusts.items()
+    assert trust == {"trustor": BORROWER, "trustee": SERVICE, "project": SOURCE, "roles": {"member-id"}}
+    assert [(row.loan_id, row.trust_id, row.role_id) for row in await access_rows(env)] == [(ident, trust_id, None)]
+    assert trust_id not in str(await loans.list_loans(OWNER, RID))
+    await drive(env, ident, "mounted")
+    await tidy(env)
+    assert list(env.identity.live_trusts) == [trust_id]  # Kept for as long as the volume is away.
+    await release(ident)
+    await drive(env, ident, "returned")
+    await tidy(env)
+    assert home(env) and not env.identity.live_trusts and not await access_rows(env)
+    await tidy(env)
+    # The service account never joined the project: a Personal project tolerates no second member.
+    assert env.identity.log == ["trust", "untrust"]
+
+
+def lose_role(env):
+    env.identity.direct[BORROWER, SOURCE] = set()
+
+
+def lose_trust(env):
+    env.identity.live_trusts.clear()
+
+
+def lose_account(env):
+    lose_role(env)
+    lose_trust(env)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lose", [lose_role, lose_trust, lose_account])
+async def test_volume_returns_after_the_borrower_lost_the_source_project(env, lose):
+    ident = await borrow(env)
+    await drive(env, ident, "mounted")
+    lose(env)
+    env.access.return_value = {"roles": []}
+    env.minutes += 60 * 30  # Long after any user token, and past the end of the reservation.
+    await drive(env, ident, "returned")
+    assert home(env) and not service_roles(env)
+    assert env.identity.log.count("grant") == env.identity.log.count("revoke") > 0
+    await tidy(env)
+    assert not env.identity.live_trusts and not await access_rows(env)
+
+
+@pytest.mark.asyncio
+async def test_pending_hand_over_is_cancelled_after_the_borrower_lost_the_source_project(env):
+    ident = await borrow(env)
+    await drive(env, ident, "out_create_pending")
+    lose_account(env)
+    env.access.return_value = {"roles": []}
+    row = await drive(env, ident, "refused")
+    assert row.last_error_code == "gpu_volume_loan_permission" and home(env)
+    assert "out_accept" not in env.cloud.calls and not service_roles(env)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("standing", [False, True])
+async def test_loan_made_before_delegation_still_returns(env, standing):
+    ident = await borrow(env)
+    await drive(env, ident, "mounted")
+    async with env.factory() as session:
+        await session.delete(await session.get(Access, ident))
+        await session.commit()
+    if standing:
+        env.identity.direct[SERVICE, SOURCE] = {"member-id"}
+    env.identity.log.clear()
+    await release(ident)
+    await drive(env, ident, "returned")
+    await tidy(env)
+    assert home(env) and not await access_rows(env)
+    # A role an operator gave is neither repeated nor removed.
+    assert service_roles(env) == ({"member-id"} if standing else set())
+    assert ("grant" in env.identity.log) is not standing
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("granted", [False, True])
+async def test_interrupted_role_is_recorded_first_and_removed_later(env, monkeypatch, granted):
+    ident = await borrow(env)
+    await _to_back(env, ident)
+    await drive(env, ident, "back_create")
+    lose_account(env)
+    grant = env.identity.grant
+
+    def killed(*args, **kwargs):
+        if granted:
+            grant(*args, **kwargs)
+        raise Crash
+
+    removal = source_access._release_role
+    monkeypatch.setattr(env.identity, "grant", killed)
+    monkeypatch.setattr(source_access, "_release_role", AsyncMock(side_effect=RuntimeError("process killed")))
+    with pytest.raises(Crash):
+        await step(env, ident)
+    assert [row.role_id for row in await access_rows(env)] == ["member-id"]
+    monkeypatch.setattr(env.identity, "grant", grant)
+    monkeypatch.setattr(source_access, "_release_role", removal)
+    await source_access.cleanup(NOW + timedelta(minutes=env.minutes + 5))
+    assert not service_roles(env) and [row.role_id for row in await access_rows(env)] == [None]
+    await drive(env, ident, "returned")
+    assert home(env) and not service_roles(env)
+
+
+@pytest.mark.asyncio
+async def test_loans_from_one_project_share_the_role(env):
+    first, second = (SimpleNamespace(id=str(uuid4()), source_project_id=SOURCE, domain_id="d") for _ in range(2))
+    async with source_access.source_connection(first, fallback=True) as one:
+        async with source_access.source_connection(second, fallback=True) as two:
+            two.access()
+        one.access()  # The other loan finished; this one still works.
+    assert env.identity.log == ["grant", "revoke"] and not service_roles(env)
+
+
+@pytest.mark.asyncio
+async def test_identity_outage_is_retried_and_grants_nothing(env):
+    ident = await borrow(env)
+    await _to_back(env, ident)
+    await drive(env, ident, "back_create")
+    env.identity.down = True
+    row = await step(env, ident)
+    assert row.step == "back_create" and row.last_error_code == "gpu_volume_loan_return_blocked"
+    env.identity.down = False
+    await drive(env, ident, "returned")
+    assert home(env) and "grant" not in env.identity.log
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["trust refused", "trust unusable", "no member role"])
+async def test_borrow_is_refused_when_the_volume_could_not_come_back(env, monkeypatch, broken):
+    if broken == "trust refused":
+        env.identity.fail["trust"] = Forbidden("trusts are disabled")
+    elif broken == "trust unusable":
+        monkeypatch.setattr(source_access, "_open", AsyncMock(return_value=None))
+    else:
+        monkeypatch.setattr(identity_roles, "_trusted_catalog", lambda: [])
+    with pytest.raises(HTTPException) as caught:
+        await borrow(env)
+    assert (caught.value.status_code, caught.value.detail) == (503, "gpu_volume_loan_return_unavailable")
+    async with env.factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Loan)) == 0
+    assert env.cloud.calls == [] and not env.identity.live_trusts and not await access_rows(env)
+
+
+@pytest.mark.asyncio
+async def test_volume_does_not_leave_through_a_trust_that_stopped_working(env):
+    ident = await borrow(env)
+    lose_trust(env)
+    row = await step(env, ident)
+    assert (row.step, row.last_error_code) == ("refused", "gpu_volume_loan_return_unavailable")
+    assert env.cloud.calls == [] and home(env) and row.active_volume_id is None
+    assert "grant" not in env.identity.log
+    await tidy(env)
+    assert not await access_rows(env)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["volumes", "gigabytes"])
+async def test_source_project_over_its_quota_could_not_take_the_volume_back(env, key):
+    env.source_quota[key] = {"limit": 5, "in_use": 6}
+    with pytest.raises(HTTPException, match="gpu_volume_loan_source_quota"):
+        await borrow(env)
+    env.source_quota[key] = {"limit": 5, "in_use": 5}  # Exactly full: lending frees the room it needs.
+    ident = await borrow(env)
+    env.source_quota[key] = {"limit": 4, "in_use": 5}
+    row = await step(env, ident)
+    assert (row.step, row.last_error_code, env.cloud.calls) == ("refused", "gpu_volume_loan_source_quota", [])
+
+
+@pytest.mark.asyncio
+async def test_refused_or_abandoned_request_leaves_no_trust(env):
+    with pytest.raises(HTTPException, match="active_booking_required"):
+        await loans.borrow(OTHER, RID, env.cloud.live.id)
+    assert env.identity.log == ["trust", "untrust"] and not await access_rows(env)
+    # The removal can fail too; the record stays until it succeeds.
+    env.identity.fail["untrust"] = ConnectFailure("down")
+    with pytest.raises(HTTPException, match="active_booking_required"):
+        await loans.borrow(OTHER, RID, env.cloud.live.id)
+    assert len(env.identity.live_trusts) == len(await access_rows(env)) == 1
+    await tidy(env, minutes=5)  # It might still belong to a request in progress.
+    await tidy(env, minutes=6)  # Tried, failed, and postponed.
+    env.identity.fail.clear()
+    await tidy(env, minutes=1)
+    assert len(env.identity.live_trusts) == 1
+    await tidy(env, minutes=5)
+    assert not env.identity.live_trusts and not await access_rows(env)

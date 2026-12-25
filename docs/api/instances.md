@@ -991,9 +991,12 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 쓰기는 `202`와 대여 행(`id`, `volume_id`, `name`, `size_gb`, `source_project_id`, `mount_path`, `step`, `release_requested`, `last_error_code`, `is_owner`)을 반환합니다. `step`은 `out_*` → `attach` → `mount` → `mounted` → `unmount` → `detach` → `back_*` → `returned` 순서이며, 빌리지 못하면 `refused`로 끝납니다. `mount_path`는 `mounted`이고 반환 요청이 없을 때만 있습니다.
 
-`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`입니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
+`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`, `return_unavailable`, `source_quota`입니다. `return_unavailable`(`503`)은 볼륨을 원래 프로젝트로 돌려보낼 경로를 확인하지 못했다는 뜻이고, `source_quota`는 원래 프로젝트가 이미 할당량을 넘어 볼륨을 다시 받을 수 없다는 뜻입니다. 두 경우 모두 볼륨은 이동하지 않으며, 요청 뒤 이동 직전에 발견되면 대여가 `refused`로 끝나고 `last_error_code`에 표시됩니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
 
 반환이 끝나지 않은 볼륨을 일반 볼륨·인스턴스 API로 삭제·확장·연결·분리·이전하면 `409`를 반환합니다. 볼륨을 빌려준 프로젝트의 삭제와 상주 VM 제거도 거부됩니다.
+
+대여를 요청하면 요청자가 원래 프로젝트의 `member` 역할(없으면 `admin`)을 Keystone trust로 Afterglow 서비스 계정에 위임합니다. trust는 볼륨이 돌아온 뒤 삭제합니다. 요청자가 역할이나 계정을 잃어 trust를 쓸 수 없으면, 서비스 계정에 원래 프로젝트의 `member` 역할을 작업 한 단계 동안만 부여하고 바로 회수해 볼륨을 돌려보냅니다. 이때 서비스 계정이 프로젝트 구성원 목록에 잠시 보일 수 있습니다.
+
 ### 상주 인스턴스 CPU·메모리 변경
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
@@ -1039,8 +1042,17 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 | POST | `/vpn/gateways/{gateway_id}/profile/reissue` | 이전 키를 폐기하고 새 키를 준비합니다(`202`). |
 | PUT | `/resident-instances/{resident_id}/vpn` | `{"enabled":true,"ports":[8888]}`. 도메인 매니저가 공인 IP 인스턴스에도 VPN을 허용하거나 TCP 포트를 최대 10개 추가합니다. SSH(22)는 항상 포함됩니다. |
 
-GET 응답은 `{available, can_manage, residents, gateways}`입니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
+GET 응답은 `{available, private_only_available, can_manage, residents, gateways}`입니다. `private_only_available=false`이면 관리 네트워크가 설정되지 않아 `vpn_only` 등록을 받지 않습니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
 
-상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 floating IP를 할당하지 않습니다. 연결형(`linked`)에는 쓸 수 없습니다.
+상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 예약 VPN으로만 접속하는 인스턴스를 만듭니다. 연결형(`linked`)에는 쓸 수 없습니다. Afterglow는 관리 SSH에만 쓰는 floating IP를 따로 만들며 어떤 예약 응답에도 넣지 않습니다. 이런 인스턴스의 `resident_instances[].floating_ip`는 접속할 사설 IP이고 `private_only`가 `true`입니다. 등록은 다음 경우에 거부합니다.
+
+| 응답 | 이유 |
+|---|---|
+| `409 gpu_vpn_management_unconfigured` | 관리 네트워크 또는 출발지 주소가 설정되지 않음 |
+| `409 gpu_vpn_management_network_unrouted` | 네트워크의 라우터가 관리 네트워크에 연결되지 않음 |
+| `422 gpu_vpn_private_network_required` | 외부 네트워크를 골랐거나 네트워크를 찾을 수 없음 |
+| `422 gpu_vpn_security_group_open` | 고른 보안 그룹이 VPN 밖에 SSH를 엶 |
+
+`GET /api/v1/instances`의 주소와 프로젝트 토폴로지에서는 관리용 floating IP를 뺍니다. `GET /api/v1/networks/floating-ips`에는 남기고 `management_only: true`로 표시합니다.
 
 `gpu_vpn_` 접두사의 주요 오류는 `waygate_disabled`, `waygate_too_old`, `waygate_unavailable`, `project_membership_required`, `reservation_required`, `network_pending`, `gateway_in_use`, `destination_policy_unsupported`, `enforcement_unconfirmed`, `profile_not_ready`, `already_issued`, `changed`입니다. 상태에만 나오는 코드는 `withdrawal_unconfirmed`, `destination_refused`, `owner_not_eligible`, `delegation_unavailable`입니다. 동작과 한계는 [예약 VPN](../reservation-vpn.md)을 참고하세요.

@@ -99,6 +99,10 @@ lumen_ingress_secret = {{ (lumen_afterglow_ingress_secret if lumen_afterglow_ing
 palimpsest_internal_url = {{ afterglow_service_palimpsest_internal_url | to_json }}
 {% endif %}
 
+[reservation_vpn]
+management_network_id = {{ afterglow_reservation_vpn_management_network_id | to_json }}
+management_source_cidrs = {{ afterglow_reservation_vpn_management_source_cidrs | to_json }}
+
 [instance_health]
 callback_base_url = {{ afterglow_instance_health_callback_base_url | to_json }}
 

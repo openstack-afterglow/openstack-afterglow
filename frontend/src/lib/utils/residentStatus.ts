@@ -1,7 +1,8 @@
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as ti } from '$lib/i18n/ns/instance';
-import type { ResidentManagement } from '$lib/types/gpuReservation';
+import type { ResidentInstance, ResidentManagement } from '$lib/types/gpuReservation';
+import { t as tv } from '$lib/i18n/ns/gpu-vpn';
 import { reservationErrorCodeText } from './gpuReservationErrors';
 
 export function residentManagementLabel(management: ResidentManagement = 'managed'): string {
@@ -57,6 +58,26 @@ export function residentResizeErrorText(code: string | null): string {
 		case 'gpu_resident_host_key_mismatch': return t('error.gpu_resident_host_key_mismatch');
 		default: return tr('resize.errorOther');
 	}
+}
+
+/** Causes that only a person can remove. The worker keeps looking, so the stored status stays ``starting``. */
+const BLOCKED: ReadonlySet<string> = new Set([
+	'gpu_resident_ssh_port_closed',
+	'gpu_vpn_security_group_open',
+	'gpu_vpn_management_network_unrouted',
+	'gpu_vpn_management_unconfigured',
+]);
+
+/** The status to show: an instance that waits for a person is an error, not one that is about to start. */
+export function residentShownStatus(resident: { status: string; last_error_code?: string | null }): string {
+	const waits = resident.status === 'starting' || resident.status === 'pending';
+	return waits && BLOCKED.has(resident.last_error_code ?? '') ? 'error' : resident.status;
+}
+
+/** Where people connect. A private address says so: it is of no use without the VPN. */
+export function residentAddress(resident: Pick<ResidentInstance, 'floating_ip' | 'private_only'>): string | null {
+	if (!resident.floating_ip) return null;
+	return resident.private_only ? tv('create.privateAddress', { address: resident.floating_ip }) : resident.floating_ip;
 }
 
 export function residentStatusLabel(status: string): string {

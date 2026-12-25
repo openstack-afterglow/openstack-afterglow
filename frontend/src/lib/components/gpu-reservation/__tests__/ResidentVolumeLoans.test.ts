@@ -72,6 +72,7 @@ it('refuses a volume attached elsewhere with an explanation', async () => {
 
 it.each([
 	['gpu_volume_loan_attached', 'attached'], ['gpu_volume_loan_permission', 'permission'],
+	['gpu_volume_loan_return_unavailable', 'returnUnavailable'], ['gpu_volume_loan_source_quota', 'sourceQuota'],
 	['gpu_volume_loan_snapshots', 'unsupported'], ['gpu_volume_loan_managed', 'managed'],
 	['gpu_resident_volume_quota', null], ['something unexpected', 'failed'],
 ] as const)('keeps the dialog open and explains %s', async (code, key) => {

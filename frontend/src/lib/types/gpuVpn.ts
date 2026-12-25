@@ -38,6 +38,8 @@ export interface VpnGateway {
 export interface VpnOverview {
 	/** False when Waygate is off or cannot enforce destinations: the feature is hidden. */
 	available: boolean;
+	/** False until an administrator has set the management network that private-only instances need. */
+	private_only_available: boolean;
 	can_manage: boolean;
 	residents: VpnResident[];
 	gateways: VpnGateway[];
