@@ -14,7 +14,14 @@ from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from scripts.baseline_migrations import MigrationLedgerError
-from scripts.bootstrap_schema import bootstrap_database, load_sql108, load_sql132, load_sql134, model_metadata, verify_database
+from scripts.bootstrap_schema import (
+    bootstrap_database,
+    load_sql108,
+    load_sql132,
+    load_sql134,
+    model_metadata,
+    verify_database,
+)
 from tests.db_target_safety import assert_isolated_test_database
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]

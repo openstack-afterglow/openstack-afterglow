@@ -322,7 +322,7 @@ async def _managed_prepare(conn, server, info, lease):
     protected = await prepare_managed_delete(conn, server, info.delete_volumes, lease)
     if not isinstance(protected, set) or any(not _identifier(item) for item in protected):
         raise RuntimeError("Managed source-volume protection proof is invalid")
-    # A borrowed volume belongs to another project: expiry must never delete it.
+    # A borrowed volume belongs to another project, a shared one to other instances too: expiry must never delete it.
     return protected | await borrowed_volume_ids(_project(server))
 
 

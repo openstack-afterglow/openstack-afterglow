@@ -717,6 +717,9 @@ async def test_other_screens_and_volumes_leave_a_shared_volume_alone(env, monkey
     with pytest.raises(HTTPException, match="공유 볼륨"):
         await gpu_resident_volume_loans.assert_not_borrowed(env.cloud.live.id)
     await gpu_resident_volume_loans.assert_not_borrowed(str(uuid4()))
+    # An instance that expires with its volumes does not take the shared one along.
+    assert await gpu_resident_volume_loans.borrowed_volume_ids("vm-project") == {env.cloud.live.id}
+    assert await gpu_resident_volume_loans.borrowed_volume_ids("booking-project") == set()
     with pytest.raises(HTTPException, match="name_taken"):
         await owned.request(OWNER, RID[A], "create", name="sets", size=1)
     with pytest.raises(HTTPException, match="gpu_resident_volume_limit"):

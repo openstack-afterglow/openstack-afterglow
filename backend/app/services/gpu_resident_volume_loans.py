@@ -324,13 +324,16 @@ async def assert_not_borrowed(volume_id):
 
 
 async def borrowed_volume_ids(project_id):
-    """Volumes this project only holds on loan; a ledger failure stops the caller."""
+    """Volumes this project only holds on loan, and those that several instances share; a ledger failure stops the caller."""
     factory = get_session_factory()
     if factory is None:
         return set()
+    from app.models.gpu_shared_volume import GpuSharedVolume as Shared
+
     async with factory() as session:
         query = select(Loan.active_volume_id).where(Loan.project_id == project_id, Loan.active_volume_id.is_not(None))
-        return set(await session.scalars(query))
+        shared = select(Shared.volume_id).where(Shared.project_id == project_id, Shared.volume_id.is_not(None))
+        return {*await session.scalars(query), *await session.scalars(shared)}
 
 
 async def lent_volumes(project_id):
