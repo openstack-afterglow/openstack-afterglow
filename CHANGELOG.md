@@ -13,20 +13,31 @@
 - 상주 인스턴스 생성과 GPU 예약의 진행 상황을 오른쪽 아래의 작은 카드로 보여 줍니다. 실제 서버 상태로 단계를 표시하고, 다른 화면으로 옮기거나 새로고침해도 유지되며, 접속할 수 있게 되면 SSH 명령을 복사할 수 있습니다.
 - GPU 예약과 접속, 상주 인스턴스 생성 튜토리얼을 추가했습니다. 예시 데이터로만 진행되어 실제 자원을 만들지 않습니다.
 - A resident GPU instance is now created in a step-by-step wizard like a VM, conditions that would stop it are shown before you create it, and a small card at the bottom right follows creations and bookings with the real server state. Two tutorials with example data show how to book and how to create an instance.
-- 계정 설정의 "API 자격 증명" 화면에서 누구나 자신의 애플리케이션 자격 증명과 S3 액세스 키를 발급하고 삭제할 수 있습니다. 비밀 값은 한 번만 보여 주며 `clouds.yaml`, `openrc.sh`, AWS 프로필 파일로 내려받을 수 있습니다. 로그인한 지 10분이 지났으면 비밀번호와 2단계 인증 코드를 다시 확인합니다.
-- 관리자는 자격 증명 화면에서 사용자의 직접 발급을 종류별로 끌 수 있습니다. 내려받는 파일에 넣을 공개 주소는 `[openstack] public_auth_url`과 `public_s3_endpoint`로 지정합니다.
 
 ### Changed
 
 - GPU 예약 화면을 **예약**, **접속 VPN**, **인스턴스 관리** 탭으로 나눴습니다. 접속 VPN 탭은 필요한 사용자에게만 보이고, VPN이 필요한 예약에서 바로 열 수 있습니다.
 - 상주 인스턴스 목록이 실제 상태를 보여 줍니다. 진행 단계, 문제의 이유와 해결 방법, 관리 SSH 접속 여부, 주소, 지금과 다음 예약, 사용량, 볼륨·VPN 상태와 마지막 점검 시각이 표시되며, 오래되었거나 확인하지 못한 상태는 정상으로 표시하지 않습니다.
 - The GPU reservation page is split into tabs, and the resident instance list shows the observed state of every instance. Old or unread states are never shown as healthy.
+
+### Fixed
+
+- 튜토리얼 중에 GPU 종류 같은 선택 메뉴를 마우스로 고를 수 없던 문제를 고쳤습니다.
+
+## [1.58.15] - 2026-12-25 (UTC)
+
+### Added
+
+- 계정 설정의 "API 자격 증명" 화면에서 누구나 자신의 애플리케이션 자격 증명과 S3 액세스 키를 발급하고 삭제할 수 있습니다. 비밀 값은 한 번만 보여 주며 `clouds.yaml`, `openrc.sh`, AWS 프로필 파일로 내려받을 수 있습니다. 로그인한 지 10분이 지났으면 비밀번호와 2단계 인증 코드를 다시 확인합니다.
+- 관리자는 자격 증명 화면에서 사용자의 직접 발급을 종류별로 끌 수 있습니다. 내려받는 파일에 넣을 공개 주소는 `[openstack] public_auth_url`과 `public_s3_endpoint`로 지정합니다.
+
+### Changed
+
 - 관리자의 "애플리케이션 자격 증명"과 "사용자 자격 증명" 화면이 도메인이나 사용자를 고르지 않아도 모든 도메인의 자격 증명을 보여 줍니다. 표에서 사용자, 사용자 도메인, 프로젝트, 프로젝트 도메인, 유형, 만료 상태로 좁힐 수 있고 검색·정렬·개수는 전체 목록에 적용됩니다. 읽지 못한 부분이 있으면 어디가 빠졌는지 알려 줍니다.
 - 관리자 화면에서 TOTP처럼 시스템이 관리하는 자격 증명은 개수만 보여 주며, 열거나 수정하거나 삭제할 수 없습니다. 삭제는 행의 사용자와 도메인을 서버가 다시 확인한 뒤에만 실행합니다.
 
 ### Fixed
 
-- 튜토리얼 중에 GPU 종류 같은 선택 메뉴를 마우스로 고를 수 없던 문제를 고쳤습니다.
 - `admin`처럼 다른 역할을 포함하는 역할로 애플리케이션 자격 증명을 발급하면, 정상 발급된 자격 증명을 잘못된 결과로 보고 취소하던 문제를 고쳤습니다.
 
 ## [1.58.14] - 2026-12-25 (UTC)
