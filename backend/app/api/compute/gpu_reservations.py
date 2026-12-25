@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Response
 from pydantic import AwareDatetime
 
-from app.api.compute import gpu_resident_resize, gpu_resident_volumes
+from app.api.compute import gpu_resident_resize, gpu_resident_volumes, gpu_vpn
 from app.api.deps import (
     get_os_conn,
     get_os_conn_write,
@@ -25,6 +25,7 @@ from app.models.gpu_reservations import (
     UpdateResidentReservationRequest,
 )
 from app.services import gpu_keys, gpu_reservations, gpu_resident
+from app.services import gpu_vpn as gpu_vpn_service
 
 
 def _private(response: Response) -> None:
@@ -34,6 +35,7 @@ def _private(response: Response) -> None:
 router = APIRouter(dependencies=[Depends(_private)])
 router.include_router(gpu_resident_volumes.router)
 router.include_router(gpu_resident_resize.router)
+router.include_router(gpu_vpn.router)
 
 
 @router.get("/gpu-reservations/capacity")
@@ -137,10 +139,13 @@ async def get_gpu_resident_metrics(
 @router.post("/gpu-reservations/resident", status_code=201)
 async def create_gpu_resident_reservation(
     request: CreateResidentReservationRequest,
+    background_tasks: BackgroundTasks,
     conn=Depends(get_os_conn_write),
     token_info: dict = Depends(require_project_write),
 ):
-    return await gpu_resident.create_resident_reservation(conn, token_info, request)
+    booking = await gpu_resident.create_resident_reservation(conn, token_info, request)
+    background_tasks.add_task(gpu_vpn_service.prepare, token_info, str(request.resident_id))
+    return booking
 
 
 @router.put("/gpu-reservations/resident/{reservation_id}")

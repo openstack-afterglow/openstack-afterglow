@@ -881,6 +881,18 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
 **상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 활성 볼륨 대여(SQL127)가 있으면 접수를 거부한다. 대여 반환이 분리된 볼륨을 다른 프로젝트로 옮길 수 있고, 새 대여는 `ready` 상태만 허용하므로 진행 중에는 생기지 않는다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
 
+**예약 VPN.** 사설 IP만 있는 상주 인스턴스는 Waygate 게이트웨이로 접속한다. SQL129는 세 테이블을 더한다. `gpu_resident_vpn`(인스턴스별 설정과 관측한 사설 포트), `gpu_vpn_gateways`(프로젝트·네트워크마다 하나), `gpu_vpn_profiles`(게이트웨이·사용자마다 하나)이며 WireGuard 키와 설정 파일은 저장하지 않는다. `gpu_vpn.py`가 요청을, `gpu_vpn_reconcile.py`가 worker 단계를, `gpu_vpn_waygate.py`가 HTTP 호출을 맡는다.
+
+- **권한 분리:** Waygate는 trust 토큰의 게이트웨이·네트워크 쓰기를 거부한다. 그래서 게이트웨이 생성·연결·삭제는 예약자나 도메인 매니저의 프로젝트 토큰으로 하고, worker는 상주 인스턴스 trust로 상태를 관측하며 client만 바꾼다. 상주 예약 `POST`는 응답 뒤 `BackgroundTasks`로 게이트웨이를 준비하고, 실패해도 예약은 유지된다.
+- **접속 범위:** worker는 30초마다 "본인이 선택했고, 본인 예약이 지금 활성인 인스턴스"의 `/32`와 TCP 22(매니저가 추가한 포트 최대 10개 포함)만 `allowed_destinations`로 보낸다. client는 항상 빈 목록으로 만들고, 예약이 하나도 남지 않으면 끈다. 연장·변경·취소·만료와 Waygate에서 직접 바꾼 값도 같은 비교로 맞춘다. 제한은 게이트웨이 VM의 필터가 강제하며 파일의 `AllowedIPs`는 경로 설정일 뿐이다.
+- **강제 확인:** 서버의 `supports_destination_policy=true`와 함께 에이전트가 폴링·보고를 계속하고 마지막 적용에 성공했다는 진단(`reconcile_ok`)이 있어야 파일을 내준다. 확인되지 않으면 화면 상태는 `unsupported`이고 매니저가 게이트웨이를 지우고 다시 만들 수 있다.
+- **닫힘 확인:** `gpu_vpn_profiles.applied`는 열려 있을 수 있는 목적지다. 쓰기 전에 넓히고, 에이전트가 변경 시각 이후의 상태를 받아 적용했다고 보고한 뒤에만 좁힌다. 그 전에는 매 tick 다시 확인하고 `gpu_vpn_withdrawal_unconfirmed`로 표시한다. 상주 인스턴스 제거는 주소가 재사용될 수 있으므로 `withdrawn()`이 참이 될 때까지 기다린다. Waygate가 새 목적지를 거부해도 끝난 접속은 따로 닫는다.
+- **재개:** 생성 전에 `*_pending` 단계를 커밋하고 이름을 행 ID에서 만든다. 중단이나 응답 유실 뒤에는 그 이름을 찾아 이어 가고, 2분 안에는 다시 만들지 않는다. 모든 행은 revision compare-and-swap으로 바꾼다.
+- **개인 키:** `POST .../profile/configuration`만 `no-store`로 파일을 한 번 돌려준다. 사용자 토큰으로 Waygate에서 읽어 전달하고, `issued_addresses`를 원자적으로 기록한 요청만 파일을 받는다. 재발급은 이전 client를 지운 뒤 새 키를 만든다.
+- **호환:** `service_waygate_enabled`가 꺼졌거나 Waygate의 `openapi.json`에 정책 필드가 없으면 화면과 새 사설 전용 등록을 숨기고 예약은 그대로 동작한다. 꺼진 뒤에도 이미 연 접속은 worker가 닫는다. SQL129는 추가 전용이라 이전 writer는 새 테이블을 무시하지만, 이전 버전으로 되돌리면 닫는 worker가 없으므로 먼저 게이트웨이를 삭제해야 한다.
+
+자세한 운영 조건과 한계는 [`docs/reservation-vpn.md`](docs/reservation-vpn.md)를 따른다.
+
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
@@ -2560,9 +2572,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b6586410342440175cb0830ca79a28116d6aa5fa2957386e1fcf358d82a950d8",
-  "reviewed_at": "2026-12-25T09:59:26Z",
-  "summary": "Resident CPU and memory change (SQL 128) merged with 1.58.7"
+  "source_sha256": "0be35c222fc213baf8971af062b11965e126e61fdf5f73e189719cf002ab430b",
+  "reviewed_at": "2026-12-25T09:19:18Z",
+  "summary": "Reservation VPN through Waygate (SQL 129) merged with 1.58.7"
 }
 ```
 <!-- architecture-review:end -->

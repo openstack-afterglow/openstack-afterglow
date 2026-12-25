@@ -123,7 +123,7 @@
 					</div>
 					{@render row(t('access.internalIp'), access?.internal_ip)}
 				{/if}
-				{@render row(t(embedded ? 'access.externalIp' : 'access.host'), access?.host)}
+				{@render row(t(embedded && access?.host !== access?.internal_ip ? 'access.externalIp' : 'access.host'), access?.host)}
 				{#if access?.command}{@render row(t('access.command'), access.command, t('access.copy'))}{/if}
 			</dl>
 			{#if access?.user || access?.command}
