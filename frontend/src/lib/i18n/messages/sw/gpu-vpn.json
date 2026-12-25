@@ -44,7 +44,8 @@
 	"manage.remove": "Futa lango",
 	"manage.removeConfirm": "Hii inafuta lango la VPN na faili zake zote za usanidi. Haiwezi kutenduliwa.",
 	"create.vpnOnly": "Tumia IP ya faragha pekee na uunganishe kupitia VPN",
-	"create.vpnOnlyHelp": "Hakuna IP ya umma inayotolewa. Instansi inaweza kuhifadhiwa tu ikiwa seva ya Afterglow yenyewe inafikia SSH kwenye mtandao huu.",
+	"create.vpnOnlyHelp": "Instansi hii inafikiwa kupitia VPN ya uhifadhi pekee. Afterglow hutunza anwani tofauti ya usimamizi inayotumika kusimamia akaunti na funguo tu; hakuna mtu mwingine anayeweza kuunganisha nayo.",
+	"create.vpnOnlyNeedsSetup": "Itapatikana msimamizi wa wingu atakapoweka mtandao wa usimamizi wa VPN ya uhifadhi.",
 	"create.privateAddress": "{address} (IP ya faragha, inahitaji VPN)",
 	"error.load": "Hali ya VPN haikuweza kusasishwa. Unachoona huenda kimepitwa na wakati.",
 	"error.generic": "Badiliko la VPN halikukamilika. Jaribu tena baada ya muda mfupi.",
@@ -60,5 +61,13 @@
 	"error.replacing": "Lango la zamani bado linafutwa. Liunde upya tena litakapoondoka.",
 	"error.delegation": "VPN haiwezi kusasishwa kwa sababu ruhusa iliyokabidhiwa ya instansi ya kudumu haifanyi kazi. Msimamizi wa kikoa lazima akague instansi.",
 	"error.privateUnreachable": "Seva ya Afterglow haiwezi kufikia SSH kwenye mtandao huu wa faragha. Kagua njia na kikundi cha usalama.",
+	"error.managementSetup": "Mtandao wa usimamizi unaohitajika kwa instansi zenye IP ya faragha pekee haujawekwa. Wasiliana na msimamizi wa wingu.",
+	"error.managementRoute": "Kipanga njia cha mtandao huu hakijaunganishwa na mtandao wa usimamizi wa Afterglow. Kagua mtandao wa nje wa kipanga njia au chagua mtandao mwingine.",
+	"error.managementUnreachable": "Afterglow haiwezi kufikia SSH kwenye anwani yake ya usimamizi. Hali hii ikiendelea baada ya instansi kuwaka, msimamizi wa wingu anapaswa kukagua mtandao wa usimamizi na anwani za chanzo.",
+	"error.floatingIp": "IP inayoelea haikuweza kuandaliwa. Kagua mgao wa mradi na mtandao. Jaribio litarudiwa kiotomatiki.",
+	"error.groupOpen": "Kikundi cha usalama au mpangilio wa usalama wa mlango unaruhusu SSH au mlango wa ziada kufikiwa kutoka nje ya VPN. Ondoa kanuni hiyo au chagua kikundi kingine cha usalama.",
+	"error.privateNetwork": "Ili kutumia IP ya faragha pekee, chagua mtandao wa mradi badala ya mtandao wa nje.",
+	"error.sshClosed": "Hakuna kanuni ya kikundi cha usalama inayofungua mlango wa SSH (TCP 22). Ruhusu ufikiaji kutoka seva ya Afterglow na kwa wanaohifadhi; maandalizi yataendelea kiotomatiki.",
+	"error.groupInUse": "Instansi nyingine inatumia kikundi cha usalama cha instansi hii, kwa hiyo uondoaji hauwezi kukamilika. Ondoa kikundi hicho kwenye instansi hiyo.",
 	"error.releasePending": "Instansi itaondolewa ikithibitishwa kuwa ufikiaji wake wa VPN umefungwa."
 }

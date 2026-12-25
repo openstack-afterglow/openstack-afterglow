@@ -73,6 +73,7 @@ async def collect_instance_data(
     from app.config import get_settings
     from app.services import native_transport, notion_sync
     from app.services.gpu_inventory import build_alias_to_device_name_map, resolve_alias_to_device_name
+    from app.services.managed_address import user_addresses
 
     settings = get_settings()
     alias_to_device_name = build_alias_to_device_name_map()
@@ -164,7 +165,7 @@ async def collect_instance_data(
                 # IP 주소
                 fixed_ips = []
                 floating_ips = []
-                addresses = s.addresses or {}
+                addresses = user_addresses(s.addresses, getattr(s, "metadata", None)) or {}
                 for _net_name, addrs in addresses.items():
                     for addr in addrs:
                         if addr.get("OS-EXT-IPS:type") == "floating":

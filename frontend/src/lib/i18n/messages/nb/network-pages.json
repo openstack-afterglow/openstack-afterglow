@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "Ingen flytende IP-adresser",
 	"floatingIpCard.select": "Velg {address}",
 	"floatingIpCard.unassigned": "Ikke tildelt",
+	"floatingIpCard.managementOnly": "Bare for administrasjon i Afterglow, ikke en adresse å koble til",
 	"networks.loadFailed": "Kunne ikke laste inn nettverk ({status})",
 	"networks.serverError": "Serverfeil",
 	"networks.onlyOwnedDefault": "Bare nettverk som eies av gjeldende prosjekt, kan angis som standardnettverk.",

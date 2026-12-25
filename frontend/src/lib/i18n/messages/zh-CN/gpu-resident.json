@@ -117,6 +117,8 @@
 	"loans.countLimit": "在此实例上借用的卷数量已达上限。请先归还一个再重试。",
 	"loans.permission": "您没有权限管理此卷所在项目中的卷。",
 	"loans.unavailable": "目前无法借用此卷。请检查卷的状态后重试。",
+	"loans.returnUnavailable": "无法确认此卷能够归还，因此未借用。卷仍在原项目中。请稍后重试；如果问题持续，请让管理员检查 Afterglow 对该项目的委托访问权限。",
+	"loans.sourceQuota": "原项目已超出卷配额，无法收回此卷。请删除不再需要的卷或申请增加配额，然后重试。",
 	"loans.transferWait": "正在等待 Cinder 或实例响应，系统会自动重试。",
 	"loans.transferRefused": "实例所在项目未能接收此卷，卷仍留在原项目中。",
 	"loans.mountFailed": "无法连接或挂载此卷。数据未改变，卷将转回原项目。",

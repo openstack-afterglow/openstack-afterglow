@@ -458,6 +458,12 @@ def test_render_toml_includes_worker_runtime_defaults():
     assert "manage_deployments = false" in result
 
 
+def test_render_toml_includes_the_reservation_vpn_management_path_only_when_set():
+    values = {"management_network_id": "net-1", "management_source_cidrs": "172.30.0.11/32,172.30.0.12/32"}
+    assert tomllib.loads(_render_toml_for_k8s({"reservation_vpn": values}))["reservation_vpn"] == values
+    assert "[reservation_vpn]" not in _render_toml_for_k8s({})
+
+
 def test_render_toml_includes_logging_config():
     result = _render_toml_for_k8s({"logging": {"log_directory": "/app/logs", "max_bytes": 52428800}})
 

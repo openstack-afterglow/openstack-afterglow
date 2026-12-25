@@ -41,7 +41,9 @@ async def env(monkeypatch, request):
         ddl = (await conn.exec_driver_sql(f"SHOW CREATE TABLE {Operation.__tablename__}")).one()[1]
         before = "utf8mb4" if "CHARSET=utf8mb4" in ddl else "utf8mb3"
         # Rows and lines must fit the older character set too; the ID columns change with their parent elsewhere.
-        await conn.execute(text(f"ALTER TABLE {Operation.__tablename__} MODIFY log MEDIUMTEXT CHARACTER SET {request.param}"))
+        await conn.execute(
+            text(f"ALTER TABLE {Operation.__tablename__} MODIFY log MEDIUMTEXT CHARACTER SET {request.param}")
+        )
     await purge()
     try:
         async with scenarios.prepared(monkeypatch, engine) as state:
@@ -49,7 +51,9 @@ async def env(monkeypatch, request):
     finally:
         await purge()
         async with engine.begin() as conn:
-            await conn.execute(text(f"ALTER TABLE {Operation.__tablename__} MODIFY log MEDIUMTEXT CHARACTER SET {before}"))
+            await conn.execute(
+                text(f"ALTER TABLE {Operation.__tablename__} MODIFY log MEDIUMTEXT CHARACTER SET {before}")
+            )
         await engine.dispose()
 
 

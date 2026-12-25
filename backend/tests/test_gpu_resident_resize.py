@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.compute import gpu_resident_resize as routes
 from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
@@ -80,6 +81,7 @@ async def env(monkeypatch, tmp_path):
             Volume,
             Loan,
             Resize,
+            GpuResidentPackageOperation,
             ActivityLog,
             Extension,
         ):

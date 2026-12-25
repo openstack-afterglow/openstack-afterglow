@@ -117,6 +117,8 @@
 	"loans.countLimit": "Had bilangan volum yang dipinjam pada tika ini telah dicapai. Pulangkan satu dan cuba lagi.",
 	"loans.permission": "Anda tiada kebenaran untuk mengurus volum dalam projek yang memiliki volum ini.",
 	"loans.unavailable": "Volum ini tidak boleh dipinjam sekarang. Semak statusnya dan cuba lagi.",
+	"loans.returnUnavailable": "Volum tidak dipinjam kerana Afterglow tidak dapat mengesahkan bahawa volum boleh dipulangkan. Volum masih berada dalam projek asalnya. Cuba lagi sebentar lagi. Jika masalah berterusan, minta pentadbir menyemak akses yang diwakilkan kepada Afterglow untuk projek itu.",
+	"loans.sourceQuota": "Projek asal sudah melebihi kuota volum, jadi projek itu tidak dapat menerima volum ini semula. Padam volum yang tidak diperlukan atau minta kuota tambahan, kemudian cuba lagi.",
 	"loans.transferWait": "Menunggu Cinder atau tika. Percubaan semula dibuat secara automatik.",
 	"loans.transferRefused": "Projek tika tidak dapat menerima volum. Volum kekal dalam projek asal.",
 	"loans.mountFailed": "Volum tidak dapat disambungkan atau dilekapkan. Datanya tidak berubah dan volum sedang dikembalikan ke projek asal.",
