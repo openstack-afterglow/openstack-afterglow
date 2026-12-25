@@ -8,6 +8,8 @@ function copyBySelection(text: string, boundary: HTMLElement): boolean {
 	field.className = 'fixed inset-0 size-px opacity-0 pointer-events-none';
 	boundary.append(field);
 	try {
+		// Not every browser moves the focus with the selection, and only the focused selection is copied.
+		field.focus({ preventScroll: true });
 		field.select();
 		return document.execCommand('copy');
 	} catch {

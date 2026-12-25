@@ -69,7 +69,6 @@
     <div class="space-y-4" data-tour="admin-users-delete-fields">
     <dl class="space-y-3 text-sm">
       <div><dt class="text-ink-2">{t('userTable.name')}</dt><dd class="break-all text-ink-0">{user.name}</dd></div>
-      <div><dt class="text-ink-2">{t('userTable.id')}</dt><dd class="break-all font-mono text-ink-0">{user.id}</dd></div>
       <div><dt class="text-ink-2">{t('userDelete.domain')}</dt><dd class="break-all text-ink-0">{domainName}</dd><dd class="break-all font-mono text-ink-1">{domainId}</dd></div>
     </dl>
     {#if error}<Alert>{error}</Alert>{/if}
