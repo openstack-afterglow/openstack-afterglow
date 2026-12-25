@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import get_token_info, require_domain_manager
+from app.api.deps import get_token_info, require_domain_manager, require_project_write
 from app.services import gpu_vpn
 
 
@@ -50,7 +50,7 @@ async def update_resident_vpn(
 
 
 @router.post("/vpn/gateways", status_code=202)
-async def ensure_gateway(body: EnsureGateway, principal: dict = Depends(get_token_info)):
+async def ensure_gateway(body: EnsureGateway, principal: dict = Depends(require_project_write)):
     return await gpu_vpn.ensure_gateway(principal, str(body.resident_id))
 
 
@@ -60,16 +60,16 @@ async def remove_gateway(gateway_id: UUID, principal: dict = Depends(require_dom
 
 
 @router.put("/vpn/gateways/{gateway_id}/profile", status_code=202)
-async def choose_instances(gateway_id: UUID, body: ChooseInstances, principal: dict = Depends(get_token_info)):
+async def choose_instances(gateway_id: UUID, body: ChooseInstances, principal: dict = Depends(require_project_write)):
     return await gpu_vpn.choose(principal, str(gateway_id), [str(item) for item in body.resident_ids])
 
 
 @router.post("/vpn/gateways/{gateway_id}/profile/reissue", status_code=202)
-async def reissue_profile(gateway_id: UUID, principal: dict = Depends(get_token_info)):
+async def reissue_profile(gateway_id: UUID, principal: dict = Depends(require_project_write)):
     return await gpu_vpn.reissue(principal, str(gateway_id))
 
 
 # POST, not GET: the answer contains a private key and must never be cached, prefetched or retried by a browser.
 @router.post("/vpn/gateways/{gateway_id}/profile/configuration")
-async def get_configuration(gateway_id: UUID, principal: dict = Depends(get_token_info)):
+async def get_configuration(gateway_id: UUID, principal: dict = Depends(require_project_write)):
     return await gpu_vpn.configuration(principal, str(gateway_id))

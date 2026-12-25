@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import select, update
@@ -28,6 +28,8 @@ LOG = logging.getLogger(__name__)
 SETTLE = timedelta(minutes=2)
 SSH_PORT = 22
 DELETE_STEPS = ("delete_pending", "deleting")
+WITHDRAWAL_UNCONFIRMED = "gpu_vpn_withdrawal_unconfirmed"
+_CLOCK_MARGIN = timedelta(seconds=5)
 
 
 def gateway_prefix(row: GpuVpnGateway) -> str:
@@ -117,7 +119,12 @@ async def _gateway_step(wg: Waygate, row: GpuVpnGateway, now: datetime, own_toke
             if not str(server.get("name", "")).startswith(gateway_prefix(row)):
                 await save(row, now, last_error_code="gpu_vpn_gateway_identity_unverified")
                 return False
-            await wg.delete_server(row.server_id)
+            if server.get("status") != "DELETING":
+                await wg.delete_server(row.server_id)
+            if await wg.server(row.server_id) is not None:
+                # Its VM may still pass traffic. Forgetting it now would leave access that nobody closes.
+                await save(row, now, last_error_code="gpu_vpn_gateway_removing")
+                return False
         return await _restart_gateway(row, now)
 
     server = await wg.server(row.server_id) if row.server_id else None
@@ -189,32 +196,63 @@ async def _restart_gateway(row: GpuVpnGateway, now: datetime) -> bool:
     )
 
 
+async def _own_servers(wg: Waygate, row: GpuVpnGateway) -> list[dict]:
+    """Only servers named after this row."""
+    return [item for item in await wg.servers() if str(item.get("name", "")).startswith(gateway_prefix(row))]
+
+
 async def delete_gateway(wg: Waygate, row: GpuVpnGateway, now: datetime) -> None:
-    """Delete only servers named after this row, then the row itself once Waygate no longer lists them."""
+    """Delete our servers with a manager's own token. The wish is stored first, so a lost reply is not forgotten."""
+    before = row.step
+    if before not in DELETE_STEPS:
+        # Only an unconfirmed create can still produce a server that is not listed yet.
+        step = "delete_pending" if before == "create_pending" else "deleting"
+        if not await save(row, now, step=step, last_error_code=None):
+            return
     try:
-        servers = [item for item in await wg.servers() if str(item.get("name", "")).startswith(gateway_prefix(row))]
+        servers = await _own_servers(wg, row)
         for server in servers:
             if server.get("status") != "DELETING":
                 await wg.delete_server(str(server["id"]))
         if servers:
-            if row.step != "deleting":
-                await save(row, now, step="deleting", last_error_code=None)
-            return
-        if row.step == "delete_pending" and not settled(row, now):
-            return  # An unconfirmed create may still appear.
-        async with base._storage() as session:
-            current = await session.get(GpuVpnGateway, row.id, with_for_update=True)
-            if current is None or current.revision != row.revision:
-                return
-            for profile in await session.scalars(select(GpuVpnProfile).where(GpuVpnProfile.gateway_id == row.id)):
-                await session.delete(profile)
-            await session.flush()
-            await session.delete(current)
-            await session.commit()
+            await save(row, now, step="deleting", last_error_code=None)
+        else:
+            await _forget_gateway(row, now)
     except Unknown:
-        return
+        return  # The worker watches the result.
     except Rejected as exc:
-        await save(row, now, last_error_code=_refusal(exc))
+        # Refused for good, so the gateway keeps serving; an unconfirmed create stays marked for deletion.
+        back = before if before not in {*DELETE_STEPS, "create_pending"} else row.step
+        await save(row, now, step=back, last_error_code=_refusal(exc))
+
+
+async def observe_deletion(wg: Waygate, row: GpuVpnGateway, now: datetime) -> bool:
+    """Finish a requested deletion once Waygate no longer lists the server; return whether the row is gone."""
+    try:
+        servers = await _own_servers(wg, row)
+    except (Unknown, Rejected):
+        return False
+    if not servers:
+        return await _forget_gateway(row, now)
+    if settled(row, now) and any(server.get("status") != "DELETING" for server in servers):
+        # A delegation may not delete a gateway, so a manager has to ask again.
+        await save(row, now, last_error_code="gpu_vpn_gateway_delete_unconfirmed")
+    return False
+
+
+async def _forget_gateway(row: GpuVpnGateway, now: datetime) -> bool:
+    if row.step == "delete_pending" and not settled(row, now):
+        return False  # An unconfirmed create may still appear.
+    async with base._storage() as session:
+        current = await session.get(GpuVpnGateway, row.id, with_for_update=True)
+        if current is None or current.revision != row.revision:
+            return False
+        for profile in await session.scalars(select(GpuVpnProfile).where(GpuVpnProfile.gateway_id == row.id)):
+            await session.delete(profile)
+        await session.flush()
+        await session.delete(current)
+        await session.commit()
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +291,8 @@ async def plan_profiles(session, gateway: GpuVpnGateway, now: datetime) -> dict[
             GpuResidentVpn.network_id == gateway.network_id,
         )
     )
-    residents = {vpn.resident_id: vpn for vpn, status in rows if vpn.enabled and status != "removing"}
+    # After an error the VM may be gone and its address may already belong to another one.
+    residents = {vpn.resident_id: vpn for vpn, status in rows if vpn.enabled and status not in {"removing", "error"}}
     bookings = (
         await session.execute(
             select(
@@ -299,15 +338,14 @@ async def advance_profile(
         for stale in mine:
             if stale is not client:
                 await wg.delete_client(server_id, str(stale["id"]))
-        if row.step == "replace" and not await save(
-            row, now, step="create", client_id=None, applied=[], last_error_code=None
-        ):
+        if row.step == "replace" and not await save(row, now, step="create", client_id=None, last_error_code=None):
             return
         if row.step in {"create", "create_pending"}:
             if client is None:
                 if row.step == "create_pending" and not settled(row, now):
                     return
                 if not plan.needed or gateway.policy_supported is not True:
+                    await _narrow(wg, gateway, row, [], row.step_at, now)
                     return
                 if not await save(row, now, step="create_pending", last_error_code=None):
                     return
@@ -318,12 +356,11 @@ async def advance_profile(
                 return
         if client is None:
             # Someone removed it in Waygate. Its key is gone, so only the user may ask for a new file.
-            if row.step == "ready":
-                await save(
-                    row, now, step="blocked", client_id=None, applied=[], last_error_code="gpu_vpn_profile_missing"
-                )
-            elif row.applied:
-                await save(row, now, applied=[])
+            if row.step == "ready" and not await save(
+                row, now, step="blocked", client_id=None, last_error_code="gpu_vpn_profile_missing"
+            ):
+                return
+            await _narrow(wg, gateway, row, [], row.step_at, now)
             return
         ready = row.step == "ready"
         await _push(wg, gateway, row, client, plan.destinations if ready else [], ready and plan.needed, now)
@@ -352,8 +389,8 @@ async def _push(
     if gateway.policy_supported is not True:
         # Without enforcement on the gateway a profile must not work at all.
         if client.get("enabled"):
-            await wg.update_client(server_id, client_id, {"enabled": False})
-        await save(row, now, applied=[])
+            client = await wg.update_client(server_id, client_id, {"enabled": False})
+        await _narrow(wg, gateway, row, [], client.get("updated_at"), now)
         return
     body: dict = {}
     if _normal(client.get("allowed_destinations")) != _normal(wanted):
@@ -365,14 +402,58 @@ async def _push(
         if not await save(row, now, applied=[*wanted, *(item for item in row.applied if item not in wanted)]):
             return
         try:
-            await wg.update_client(server_id, client_id, body)
+            client = await wg.update_client(server_id, client_id, body)
         except Rejected as exc:
             if not exc.policy_unsupported:
                 raise
-            await wg.update_client(server_id, client_id, {"enabled": False})
-            await save(row, now, applied=[])
+            client = await wg.update_client(server_id, client_id, {"enabled": False})
+            wanted = []
+    await _narrow(wg, gateway, row, wanted, client.get("updated_at"), now)
+
+
+def _time(value) -> datetime | None:
+    """Waygate and our own rows both keep UTC; either may leave the offset out."""
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+async def _gateway_applied(wg: Waygate, server_id: str, changed_at: datetime | None) -> bool:
+    """Whether the agent fetched its state after this change and then reported that it applied it."""
+    seen = await wg.diagnostics(server_id)
+    fetched, reported = _time(seen.get("last_desired_state_at")), _time(seen.get("last_status_at"))
+    outcome = (seen.get("last_status") or {}).get("diagnostics") or {}
+    return bool(
+        changed_at
+        and fetched
+        and reported
+        and reported >= fetched > changed_at + _CLOCK_MARGIN
+        and outcome.get("reconcile_ok") is True
+    )
+
+
+async def _narrow(wg: Waygate, gateway: GpuVpnGateway, row: GpuVpnProfile, wanted: list, changed_at, now: datetime):
+    """Forget destinations that Waygate closed only when the gateway VM itself confirmed it.
+
+    Waygate stores a change at once, but its agent applies it with the next poll. An agent that stopped would keep the
+    old rules, so until then the destinations count as open and every pass looks again.
+    """
+    error = None if row.step == "ready" else row.last_error_code
+    changed_at = _time(changed_at)
+    if not {str(item) for item in _normal(row.applied)} <= {str(item) for item in _normal(wanted)}:
+        try:
+            confirmed = await _gateway_applied(wg, gateway.server_id, changed_at)
+        except (Unknown, Rejected):
+            confirmed = False
+        if not confirmed:
+            late = changed_at is None or now - changed_at >= SETTLE
+            await save(row, now, last_error_code=WITHDRAWAL_UNCONFIRMED if late else error)
             return
-    await save(row, now, applied=wanted, last_error_code=None if row.step == "ready" else row.last_error_code)
+    if error == WITHDRAWAL_UNCONFIRMED:
+        error = None
+    await save(row, now, applied=wanted, last_error_code=error)
 
 
 # ---------------------------------------------------------------------------
@@ -473,13 +554,17 @@ async def _one(gateway: GpuVpnGateway, now: datetime, closing: bool) -> None:
     if wg is None:
         await save(gateway, now, last_error_code="gpu_vpn_delegation_unavailable")
         return
-    if not closing:
+    deleting = gateway.step in DELETE_STEPS
+    if deleting:
+        if await observe_deletion(wg, gateway, now):
+            return
+    elif not closing:
         await advance_gateway(wg, gateway, now, own_token=False)
         if gateway.step == "ready" and gateway.policy_supported is True:
             await _add_booked_profiles(gateway, now)
     async with base._storage() as session:
         profiles = (await session.scalars(select(GpuVpnProfile).where(GpuVpnProfile.gateway_id == gateway.id))).all()
-        plans = {} if closing else await plan_profiles(session, gateway, now)
+        plans = {} if closing or deleting else await plan_profiles(session, gateway, now)
     if not profiles or not gateway.server_id:
         return
     clients: list[dict] | None = None
@@ -502,11 +587,7 @@ async def tick(*, now: datetime | None = None) -> int:
     closing = not get_settings().service_waygate_enabled
     clock = base._clock(now)
     async with base._storage() as session:
-        gateways = (
-            await session.scalars(
-                select(GpuVpnGateway).where(GpuVpnGateway.step.not_in(DELETE_STEPS)).order_by(GpuVpnGateway.id)
-            )
-        ).all()
+        gateways = (await session.scalars(select(GpuVpnGateway).order_by(GpuVpnGateway.id))).all()
         if closing and gateways:
             rows = await session.execute(select(GpuVpnProfile.gateway_id, GpuVpnProfile.applied))
             still_open = {gateway_id for gateway_id, applied in rows if applied}

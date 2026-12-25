@@ -53,6 +53,8 @@ class FakeWaygate:
         self.policy = True
         self.schema = True  # Whether the API publishes destination policies; None means it does not answer.
         self.boot_status = "ACTIVE"
+        self.agent_alive = True  # Whether the gateway VM polls and applies the stored state.
+        self.slow_delete = False  # Whether a deleted server stays listed until ``finish_deletes``.
         self.counter = 0
 
     def add_server(self, name, **values):
@@ -78,9 +80,25 @@ class FakeWaygate:
             "owner_user_id": owner,
             "enabled": True,
             "allowed_destinations": destinations,
+            "updated_at": NOW.isoformat(),
         }
         self.clients[client["id"]] = client
         return client
+
+    def finish_deletes(self):
+        for server_id in [key for key, item in self.servers.items() if item["status"] == "DELETING"]:
+            del self.servers[server_id]
+            self.networks.pop(server_id, None)
+            self.clients = {k: v for k, v in self.clients.items() if v["server_id"] != server_id}
+
+    def diagnostics(self):
+        seen = NOW + (timedelta(days=1) if self.agent_alive else -timedelta(minutes=1))
+        return {
+            "verdict": "ok" if self.agent_alive else "not_polling",
+            "last_desired_state_at": seen.isoformat(),
+            "last_status_at": (seen + timedelta(seconds=1)).isoformat(),
+            "last_status": {"diagnostics": {"reconcile_ok": True}},
+        }
 
     def view(self, server):
         return {**server, "supports_destination_policy": self.policy}
@@ -96,10 +114,12 @@ class FakeWaygate:
         if op == "POST server":
             return 201, self.view(self.add_server(body["name"]))
         if op == "DELETE server":
-            del self.servers[server["id"]]
-            self.networks.pop(server["id"], None)
-            self.clients = {k: v for k, v in self.clients.items() if v["server_id"] != server["id"]}
+            server["status"] = "DELETING"
+            if not self.slow_delete:
+                self.finish_deletes()
             return 202, {"ok": True}
+        if op == "GET diagnostics":
+            return 200, self.diagnostics()
         if op == "GET network":
             return 200, self.networks.get(server["id"], [])
         if op == "POST network":
@@ -148,7 +168,11 @@ class FakeWaygate:
             info = {"WaygateServerInfo": {"properties": fields}}
             return httpx.Response(200, json={"components": {"schemas": info}})
         parts = [part for part in request.url.path.split("/") if part][2:]
-        kind = {"networks": "network", "clients": "client"}.get(parts[1]) if len(parts) > 1 else "server"
+        kind = (
+            {"networks": "network", "clients": "client", "diagnostics": "diagnostics"}.get(parts[1])
+            if len(parts) > 1
+            else "server"
+        )
         op = f"{request.method} {kind}"
         token = request.headers["x-auth-token"]
         trust, (user, project) = token.startswith("trust:"), token.removeprefix("trust:").split("@")
@@ -683,6 +707,7 @@ async def test_keys_are_only_in_the_no_store_answer(env, caplog):
     app = FastAPI()
     app.include_router(routes.router, prefix="/api/v1")
     app.dependency_overrides[deps.get_token_info] = lambda: ALICE
+    app.dependency_overrides[deps.require_project_write] = lambda: ALICE
     url = f"/api/v1/gpu-reservations/vpn/gateways/{gateway_id}/profile"
     async with RealClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         env.waygate.fail = {"GET client": "lost-after"}
@@ -896,3 +921,212 @@ async def test_booking_route_starts_the_gateway_after_answering(env, monkeypatch
         answer = await client.post("/api/v1/gpu-reservations/resident", json=body)
         assert answer.status_code == 201, answer.text
     assert [row.step for row in await rows(env, GpuVpnGateway)] == ["ready"]
+
+
+# Confirmation by the gateway itself ---------------------------------------------------------------------------------
+
+
+async def test_closing_counts_only_after_the_gateway_vm_applied_it(env):
+    """Waygate answering 200 is not enough: a stopped agent keeps the old rules on the VM."""
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    await ready_profile(env, resident_id)
+    (resident,) = await rows(env, GpuResidentInstance)
+    env.waygate.agent_alive = False
+    ended = NOW + timedelta(hours=3)
+    await worker.tick(now=ended)
+    (client,) = env.waygate.clients.values()
+    assert not client["enabled"] and client["allowed_destinations"] == []
+    (row,) = await rows(env, GpuVpnProfile)
+    assert row.applied and row.last_error_code == "gpu_vpn_withdrawal_unconfirmed"
+    assert await gpu_vpn.withdrawn(resident) is False
+    seen = (await gpu_vpn.overview(MANAGER))["gateways"][0]["last_error_code"]
+    assert seen == "gpu_vpn_withdrawal_unconfirmed"
+    patches = env.waygate.writes("PATCH client")
+    env.waygate.fail = {"GET diagnostics": "lost-before"}
+    await worker.tick(now=ended)
+    assert await gpu_vpn.withdrawn(resident) is False  # Not knowing is not a confirmation either.
+    env.waygate.fail, env.waygate.agent_alive = {}, True
+    await worker.tick(now=ended)
+    assert await gpu_vpn.withdrawn(resident) is True
+    assert env.waygate.writes("PATCH client") == patches
+    assert (await rows(env, GpuVpnProfile))[0].last_error_code is None
+
+
+@pytest.mark.parametrize(
+    ("fetched", "reported", "ok", "confirmed"),
+    [
+        (30, 31, True, True),
+        (30, 31, False, False),  # The agent could not apply it.
+        (30, 29, True, False),  # The report is about an earlier poll.
+        (2, 40, True, False),  # Too close to the change to know which state was fetched.
+        (None, 40, True, False),
+    ],
+)
+async def test_what_counts_as_applied_by_the_gateway(env, fetched, reported, ok, confirmed):
+    def at(seconds):
+        return None if seconds is None else (NOW + timedelta(seconds=seconds)).isoformat()
+
+    env.waygate.diagnostics = lambda: {
+        "last_desired_state_at": at(fetched),
+        "last_status_at": at(reported),
+        "last_status": {"diagnostics": {"reconcile_ok": ok}},
+    }
+    server = env.waygate.add_server("any")
+    wg = gpu_vpn_waygate.Waygate(f"trust:manager@{VM_PROJECT}", VM_PROJECT)
+    assert await worker._gateway_applied(wg, server["id"], NOW) is confirmed
+
+
+async def test_an_old_address_blocks_removal_until_it_is_closed(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    await ready_profile(env, resident_id)
+    (resident,) = await rows(env, GpuResidentInstance)
+    await change(env, GpuResidentVpn, resident_id, address="10.0.0.99")
+    assert await gpu_vpn.withdrawn(resident) is False
+
+
+async def test_an_instance_in_error_loses_access_because_its_address_may_be_reused(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    await ready_profile(env, resident_id)
+    await change(env, GpuResidentInstance, resident_id, status="error")
+    await worker.tick(now=NOW)
+    (client,) = env.waygate.clients.values()
+    assert client["allowed_destinations"] == []
+
+
+async def test_reissue_keeps_the_old_access_on_record_until_the_gateway_dropped_the_old_key(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    gateway_id = await ready_profile(env, resident_id)
+    env.waygate.agent_alive = False
+    await gpu_vpn.reissue(ALICE, gateway_id)
+    env.waygate.fail = {"POST client": "lost-before"}
+    await worker.tick(now=NOW)
+    assert env.waygate.clients == {}
+    assert (await rows(env, GpuVpnProfile))[0].applied != []
+
+
+# Gateway deletion ----------------------------------------------------------------------------------------------------
+
+
+async def unused_gateway(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    gateway_id = await ready_profile(env, resident_id)
+    await change(env, GpuResidentVpn, resident_id, private_only=False)
+    return resident_id, gateway_id
+
+
+@pytest.mark.parametrize("mode", ["crash-before", "crash-after", "lost-before", "lost-after"])
+async def test_a_requested_deletion_is_remembered_and_finished(env, mode):
+    _, gateway_id = await unused_gateway(env)
+    env.waygate.slow_delete = True
+    env.waygate.fail = {"DELETE server": mode}
+    if mode.startswith("crash"):
+        with pytest.raises(Crash):
+            await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    else:
+        await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    env.waygate.fail = {}
+    view = (await gpu_vpn.overview(MANAGER))["gateways"][0]
+    assert view["state"] == "deleting"
+    await worker.tick(now=NOW + LATER)
+    (client,) = env.waygate.clients.values()
+    assert client["allowed_destinations"] == []  # Access is closed although the VM still exists.
+    view = (await gpu_vpn.overview(MANAGER))["gateways"][0]
+    if mode.endswith("before"):
+        # The worker may not delete a gateway itself, so it says that a manager has to repeat it.
+        assert view["last_error_code"] == "gpu_vpn_gateway_delete_unconfirmed"
+        await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    assert env.waygate.writes("DELETE server") == (2 if mode.endswith("before") else 1)
+    env.waygate.finish_deletes()
+    await worker.tick(now=NOW + LATER)
+    assert await rows(env, GpuVpnGateway) == await rows(env, GpuVpnProfile) == []
+
+
+async def test_a_refused_deletion_leaves_the_gateway_working(env, monkeypatch):
+    _, gateway_id = await unused_gateway(env)
+    apply = env.waygate.apply
+    monkeypatch.setattr(
+        env.waygate, "apply", lambda op, *args: (403, {"detail": "no"}) if op == "DELETE server" else apply(op, *args)
+    )
+    view = await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    assert view["gateways"][0]["state"] == "ready"
+    assert view["gateways"][0]["last_error_code"] == "gpu_vpn_gateway_forbidden"
+
+
+async def test_a_gateway_that_cannot_enforce_may_be_removed_and_set_up_again(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    env.waygate.policy = False
+    gateway_id = await gateway(env, resident_id)
+    assert (await gpu_vpn.overview(ALICE))["gateways"][0]["state"] == "unsupported"
+    await gpu_vpn.remove_gateway(MANAGER, gateway_id)
+    await worker.tick(now=NOW)
+    assert await rows(env, GpuVpnGateway) == []
+    env.waygate.policy = True
+    assert await gateway(env, resident_id) != gateway_id
+    assert (await gpu_vpn.overview(ALICE))["gateways"][0]["state"] == "ready"
+
+
+async def test_a_failed_gateway_is_replaced_only_after_the_old_one_is_gone(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    await ready_profile(env, resident_id)
+    env.waygate.servers["server-1"]["status"] = "ERROR"
+    await worker.tick(now=NOW)
+    env.waygate.slow_delete = True
+    await gateway(env, resident_id)
+    (row,) = await rows(env, GpuVpnGateway)
+    assert (row.step, row.server_id, row.last_error_code) == ("failed", "server-1", "gpu_vpn_gateway_removing")
+    assert env.waygate.writes("POST server") == 1
+    env.waygate.finish_deletes()
+    env.waygate.slow_delete = False
+    await gateway(env, resident_id)
+    assert (await rows(env, GpuVpnGateway))[0].step == "ready" and len(env.waygate.servers) == 1
+
+
+# Access rules of the routes and readiness ----------------------------------------------------------------------------
+
+
+async def test_every_route_uses_only_the_callers_own_profile(env):
+    """Bob, with his own booking on the same gateway, never reaches Alice's profile through HTTP."""
+    first, second = await add_resident(env), await add_resident(env, "vm-b", "10.0.0.12")
+    await book(env, first)
+    await book(env, second, user="bob")
+    gateway_id = await ready_profile(env, first)
+    await worker.tick(now=NOW)
+    who = {"now": BOB}
+    app = FastAPI()
+    app.include_router(routes.router, prefix="/api/v1")
+    for dependency in (deps.get_token_info, deps.require_project_write):
+        app.dependency_overrides[dependency] = lambda: who["now"]
+    path = f"/api/v1/gpu-reservations/vpn/gateways/{gateway_id}/profile"
+    async with RealClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        view = (await client.get("/api/v1/gpu-reservations/vpn")).json()
+        assert [item["resident_id"] for item in view["residents"] if item["address"]] == [second]
+        assert view["gateways"][0]["profile"]["resident_ids"] == [second]
+        assert first not in json.dumps(view["gateways"])
+        assert (await client.put(path, json={"resident_ids": [first]})).status_code == 409
+        answer = await client.post(f"{path}/configuration")
+        assert answer.status_code == 200 and "10.0.0.11" not in answer.text
+        assert answer.headers["cache-control"] == "no-store"
+        assert (await client.post(f"{path}/configuration")).status_code == 409  # Shown once.
+        assert (await client.post(f"{path}/reissue")).status_code == 202
+        await worker.tick(now=NOW)
+        who["now"] = ALICE
+        answer = await client.post(f"{path}/configuration")
+        assert answer.status_code == 200 and "10.0.0.12" not in answer.text
+    owners = {c["owner_user_id"]: cidrs(c) for c in env.waygate.clients.values()}
+    assert owners == {"alice": ["10.0.0.11/32"], "bob": ["10.0.0.12/32"]}
+
+
+@pytest.mark.parametrize("schema", [True, False, None])
+async def test_a_private_instance_is_offered_only_when_destinations_can_be_enforced(env, schema):
+    env.waygate.schema = schema
+    assert await gpu_vpn.usable() is (schema is True)
+    if schema is not True:
+        with pytest.raises(HTTPException, match="gpu_vpn_waygate_"):
+            await gpu_vpn.require_usable()

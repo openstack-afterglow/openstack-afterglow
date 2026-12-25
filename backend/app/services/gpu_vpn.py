@@ -39,6 +39,18 @@ def enabled() -> bool:
     return get_settings().service_waygate_enabled
 
 
+async def usable() -> bool:
+    """Whether private-only instances can be offered: Waygate is on and can enforce destinations."""
+    return enabled() and await supports_policy() is True
+
+
+async def require_usable() -> None:
+    _require_waygate()
+    supported = await supports_policy()
+    if supported is not True:
+        raise error(503, "waygate_unavailable") if supported is None else error(409, "waygate_too_old")
+
+
 def _require_waygate() -> None:
     if not enabled():
         raise error(409, "waygate_disabled")
@@ -109,18 +121,29 @@ async def record_address(
 async def withdrawn(resident: GpuResidentInstance) -> bool:
     """Whether no profile can still reach this instance, so its address may be reused by someone else.
 
+    Any open address that no other instance has now counts too: it can be an earlier address of this one, and the
+    delegation that closes it may disappear with the last instance.
     Turning Waygate off in the configuration does not close a tunnel, so it is no reason to answer yes.
     """
     async with base._storage() as session:
         vpn = await session.get(GpuResidentVpn, resident.resident_id)
-        if vpn is None or not vpn.address:
+        if vpn is None or not vpn.network_id:
             return True
+        others = await session.scalars(
+            select(GpuResidentVpn.address).where(
+                GpuResidentVpn.project_id == vpn.project_id,
+                GpuResidentVpn.network_id == vpn.network_id,
+                GpuResidentVpn.resident_id != vpn.resident_id,
+                GpuResidentVpn.address.is_not(None),
+            )
+        )
+        kept = {f"{address}/32" for address in others} - {f"{vpn.address}/32"}
         applied = await session.scalars(
             select(GpuVpnProfile.applied)
             .join(GpuVpnGateway, GpuVpnGateway.id == GpuVpnProfile.gateway_id)
             .where(GpuVpnGateway.project_id == vpn.project_id, GpuVpnGateway.network_id == vpn.network_id)
         )
-        return all(item.get("cidr") != f"{vpn.address}/32" for items in applied for item in items)
+        return all(item.get("cidr") in kept for items in applied for item in items)
 
 
 async def update_resident(principal: dict, resident_id: str, enabled: bool, ports: list[int]) -> dict:
@@ -229,7 +252,18 @@ async def overview(principal: dict) -> dict:
     vpns = {row.resident_id: settings[row.resident_id] for row in residents if row.resident_id in settings}
     vpns = {key: row for key, row in vpns.items() if row.enabled}
     by_network = {(row.project_id, row.network_id): row for row in gateways}
-    used = {(row.project_id, row.network_id) for row in all_vpns if row.enabled}
+    used = {(row.project_id, row.network_id) for row in vpns.values()}
+    unconfirmed = set()
+    if manager and gateways:
+        async with base._storage() as session:
+            unconfirmed = set(
+                await session.scalars(
+                    select(GpuVpnProfile.gateway_id).where(
+                        GpuVpnProfile.gateway_id.in_([row.id for row in gateways]),
+                        GpuVpnProfile.last_error_code == reconcile.WITHDRAWAL_UNCONFIRMED,
+                    )
+                )
+            )
 
     items = []
     for resident in residents:
@@ -271,7 +305,8 @@ async def overview(principal: dict) -> dict:
             {
                 "gateway_id": row.id,
                 "state": _gateway_state(row),
-                "last_error_code": row.last_error_code,
+                "last_error_code": row.last_error_code
+                or (reconcile.WITHDRAWAL_UNCONFIRMED if row.id in unconfirmed else None),
                 "unused": manager and (row.project_id, row.network_id) not in used,
                 "profile": _profile_dto(
                     profiles[row.id],
@@ -313,10 +348,7 @@ async def ensure_gateway(principal: dict, resident_id: str) -> dict:
         raise error(409, "not_enabled")
     if not vpn.network_id:
         raise error(409, "network_pending")
-    supported = await supports_policy()
-    if supported is not True:
-        # Never create a gateway that could not limit who reaches what.
-        raise error(503, "waygate_unavailable") if supported is None else error(409, "waygate_too_old")
+    await require_usable()  # Never create a gateway that could not limit who reaches what.
     wg = await _own_waygate(principal, vpn.project_id)
     now = base._clock()
     async with base._storage() as session:
@@ -376,7 +408,10 @@ async def _gateway(session, domain: str, gateway_id: str) -> GpuVpnGateway:
 
 
 async def remove_gateway(principal: dict, gateway_id: str) -> dict:
-    """Remove a managed gateway that no resident instance uses. Repeat to observe a running deletion."""
+    """Remove a managed gateway that no instance uses, or one whose agent cannot enforce destinations.
+
+    The worker finishes the deletion. Repeating the call asks Waygate again.
+    """
     domain, _ = _principal(principal)
     _require_waygate()
     now = base._clock()
@@ -384,15 +419,17 @@ async def remove_gateway(principal: dict, gateway_id: str) -> dict:
         row = await _gateway(session, domain, gateway_id)
         await base._lock_profiles(session, domain, {f"vpn:{row.project_id[:32]}"})
         users = await session.scalars(
-            select(GpuResidentVpn).where(
-                GpuResidentVpn.project_id == row.project_id, GpuResidentVpn.network_id == row.network_id
+            select(GpuResidentVpn)
+            .join(GpuResidentInstance, GpuResidentInstance.resident_id == GpuResidentVpn.resident_id)
+            .where(
+                GpuResidentVpn.project_id == row.project_id,
+                GpuResidentVpn.network_id == row.network_id,
+                GpuResidentInstance.status != "removing",
             )
         )
-        if any(item.enabled for item in users):
+        if any(item.enabled for item in users) and _gateway_state(row) not in {"unsupported", "deleting"}:
             raise error(409, "gateway_in_use")
     wg = await _own_waygate(principal, row.project_id)
-    if row.step == "create_pending" and not await reconcile.save(row, now, step="delete_pending"):
-        raise error(409, "changed")
     await reconcile.delete_gateway(wg, row, now)
     return await overview(principal)
 

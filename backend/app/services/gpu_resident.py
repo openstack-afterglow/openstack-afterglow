@@ -294,8 +294,8 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
     default_ssh_user = gpu_resident_ssh.management_account(domain_id)
     ssh_user = request.ssh_user or default_ssh_user
     linked = request.management == "linked"
-    if request.vpn_only and not gpu_vpn.enabled():
-        raise gpu_vpn.error(409, "waygate_disabled")
+    if request.vpn_only:
+        await gpu_vpn.require_usable()
     if not linked and ssh_user != default_ssh_user:
         raise HTTPException(422, "gpu_resident_management_account_invalid")
     try:
@@ -1003,7 +1003,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 if row.management == "linked":
                     address = await gpu_access.linked_ssh_address(conn, row.instance_id)
                     # Without the VPN nobody could reach a private address, so it stays unreachable as before.
-                    private = address is None and (gpu_vpn.enabled() or (vpn is not None and vpn.private_only))
+                    private = address is None and ((vpn is not None and vpn.private_only) or await gpu_vpn.usable())
                 else:
                     private = vpn is not None and vpn.private_only
                 if private or (vpn is not None and vpn.enabled):
@@ -1011,7 +1011,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 if private:
                     # floating_ip holds the management SSH address; here it is the private one.
                     address = port[0] if port else None
-                elif not address:
+                elif not address and row.management != "linked":
                     address = await gpu_access.ensure_floating_ip(conn, row.instance_id)
                 if port is not None or (vpn is not None and not private):
                     await gpu_vpn.record_address(row, port, private_only=private, now=now)

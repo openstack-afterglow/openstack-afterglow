@@ -138,6 +138,12 @@ class Waygate:
     async def detach(self, server_id: str, attachment_id: int) -> None:
         await self._delete(f"/{server_id}/networks/{attachment_id}")
 
+    async def diagnostics(self, server_id: str) -> dict:
+        answer = await self._call("GET", f"/{server_id}/diagnostics")
+        if not isinstance(answer, dict):
+            raise Unknown
+        return answer
+
     async def clients(self, server_id: str) -> list[dict]:
         return self._owned(await self._call("GET", f"/{server_id}/clients"))
 
