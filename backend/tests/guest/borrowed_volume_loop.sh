@@ -112,7 +112,10 @@ disk; mkswap -q "$image" >/dev/null 2>&1 || mkswap "$image" >/dev/null; refuse s
 disk; mkfs.ext2 -q "$image"; refuse ext2
 disk; printf ',100M,L\n,,L\n' | sfdisk -q --label gpt "$image"; refuse two-partitions
 disk; echo ',,L' | sfdisk -q --label gpt "$image"; refuse empty-partition
-disk; mkfs.ext4 -q "$image"; printf 'SWAPSPACE2' | dd of="$image" bs=1 seek=4086 conv=notrunc status=none
+# A valid XFS superblock in the area ext4 leaves free: both signatures are real.
+disk; mkfs.xfs -q "$image"; head -c 512 "$image" > /w/xfs-superblock
+disk; mkfs.ext4 -q "$image"; dd if=/w/xfs-superblock of="$image" conv=notrunc status=none
+[[ $(wipefs --noheadings --output TYPE "$image" | sort -u | wc -l) == 2 ]]
 connect; before=$(sum); rc=0
 bash -c "$(cat "$script")" bash borrow_mount booker "$name" "$serial" - 1 2>/dev/null || rc=$?
 [[ $rc != 0 && $(sum) == "$before" ]]; run 0 borrow_unmount
