@@ -892,6 +892,7 @@ def model_metadata() -> MetaData:
         enrollment_policy,
         experience,
         gpu_quota_requests,
+        gpu_resident_resize,
         gpu_resident_volume,
         gpu_vpn,
         instance_usage_governance,
