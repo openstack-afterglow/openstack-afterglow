@@ -14,7 +14,14 @@ from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from scripts.baseline_migrations import MigrationLedgerError
-from scripts.bootstrap_schema import bootstrap_database, load_sql108, load_sql132, model_metadata, verify_database
+from scripts.bootstrap_schema import (
+    bootstrap_database,
+    load_sql108,
+    load_sql131,
+    load_sql132,
+    model_metadata,
+    verify_database,
+)
 from tests.db_target_safety import assert_isolated_test_database
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -153,6 +160,11 @@ async def test_canonical_bootstrap_upgrades_legacy_approval_and_repeats_without_
     assert await _governance_snapshot(engine) == before
 
 
+def _column_types(ddl):
+    rows = (line.strip().split() for line in ddl.splitlines() if line.strip().startswith("`"))
+    return {row[0]: row[1].rstrip(",") for row in rows}
+
+
 async def test_package_operations_take_the_database_character_set(canonical_schema):
     """Production has a utf8mb3 default: a foreign key to a table of another character set would be refused."""
     url, engine, _ = canonical_schema
@@ -168,6 +180,14 @@ async def test_package_operations_take_the_database_character_set(canonical_sche
                 ddl = (await conn.exec_driver_sql(f"SHOW CREATE TABLE `{table}`")).one()[1]
                 assert "CHARSET=utf8mb3" in ddl
             assert "fk_gpu_resident_package_resident" in ddl and "uq_gpu_resident_package_active" in ddl
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("DROP TABLE gpu_resident_package_operations")
+            await conn.exec_driver_sql(load_sql131())
+            applied = (await conn.exec_driver_sql("SHOW CREATE TABLE gpu_resident_package_operations")).one()[1]
+        # Applying the SQL file by itself gives the same table; only the order of indexes and defaults may differ.
+        assert "CHARSET=utf8mb3" in applied
+        assert _column_types(applied) == _column_types(ddl)
+        await verify_database(url)
     finally:
         async with engine.begin() as conn:
             await conn.exec_driver_sql(f"ALTER DATABASE CHARACTER SET {before}")

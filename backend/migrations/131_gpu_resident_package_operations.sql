@@ -1,4 +1,5 @@
 -- Durable package operations of resident GPU instances. active_resident_id allows one unfinished operation each.
+-- No CHARSET: like the registered model, the table takes the database default, as the foreign key requires.
 CREATE TABLE IF NOT EXISTS gpu_resident_package_operations (
     id CHAR(36) NOT NULL PRIMARY KEY,
     resident_id CHAR(36) NOT NULL,
@@ -25,4 +26,4 @@ CREATE TABLE IF NOT EXISTS gpu_resident_package_operations (
     CONSTRAINT fk_gpu_resident_package_resident FOREIGN KEY (resident_id) REFERENCES gpu_resident_instances (resident_id),
     INDEX idx_gpu_resident_package_resident (resident_id, created_at),
     INDEX idx_gpu_resident_package_work (outcome, due_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB;
