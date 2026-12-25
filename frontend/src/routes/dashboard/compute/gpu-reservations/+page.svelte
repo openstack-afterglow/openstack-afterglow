@@ -13,16 +13,19 @@
 	import GpuResidentReservationForm from '$lib/components/gpu-reservation/GpuResidentReservationForm.svelte';
 	import GpuResidentTimeline from '$lib/components/gpu-reservation/GpuResidentTimeline.svelte';
 	import GpuSshKeysDialog from '$lib/components/gpu-reservation/GpuSshKeysDialog.svelte';
-	import ReservationVpn from '$lib/components/gpu-reservation/ReservationVpn.svelte';
+	import ReservationVpn, { type VpnRelevance } from '$lib/components/gpu-reservation/ReservationVpn.svelte';
 	import { GPU_SSH_KEYS_PATH } from '$lib/components/gpu-reservation/gpuSshKeys';
-	import { Alert, Button, DateTimePicker, Field, Modal, PageHeader, PageShell, Pill, SelectInput, TextInput } from '$lib/components/ui';
+	import { Alert, Button, DateTimePicker, Field, Modal, PageHeader, PageShell, Pill, SelectInput, Tabs, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
+	import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
+	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t as td } from '$lib/i18n/ns/gpu-resident';
 	import { t as tr } from '$lib/i18n/ns/gpu-reservation';
 	import { t } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
 	import { auth, authReady, canWrite } from '$lib/stores/auth';
+	import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 	import type { ImageInfo } from '$lib/types/compute';
 	import type { FlavorOption } from '$lib/types/flavor';
 	import type {
@@ -131,6 +134,20 @@
 	const mode = $derived(settings?.mode ?? 'on_demand');
 	const residents = $derived(settings?.resident_instances ?? []);
 	let vpnAvailable = $state(false);
+	let vpnRelevance = $state<VpnRelevance | null>(null);
+	type PageTab = 'reservations' | 'vpn' | 'manage';
+	const canManage = $derived(Boolean(settings?.can_manage));
+	const resident = $derived(mode === 'resident');
+	const tabItems = $derived([
+		{ value: 'reservations', label: to('tab.reservations'), panelId: 'gpu-panel-reservations' },
+		...(resident && vpnRelevance?.shown ? [{ value: 'vpn', label: to('tab.vpn'), panelId: 'gpu-panel-vpn', dataTour: 'gpu-tab-vpn' }] : []),
+		...(canManage ? [{ value: 'manage', label: to('tab.manage'), panelId: 'gpu-panel-manage', dataTour: 'gpu-tab-manage' }] : []),
+	]);
+	const requestedTab = $derived(page.url.searchParams.get('tab'));
+	/** A tab this person cannot see is never shown, not even for a moment: until the role is known only the default exists. */
+	const tab = $derived((tabItems.find((item) => item.value === requestedTab)?.value ?? 'reservations') as PageTab);
+	const vpnRequired = $derived(vpnRelevance?.required ?? []);
+	const vpnResidents = $derived(vpnRequired.map((row) => row.id));
 	const vpnBookings = $derived(reservations.filter((row) => row.mode === 'resident' && row.can_manage)
 		.map((row) => [row.reservation_id, row.status, row.starts_at, row.ends_at].join()).join(';'));
 	const residentReservations = $derived(reservations.filter((row) => row.mode === 'resident'));
@@ -508,6 +525,7 @@
 					projectId,
 					{ idempotencyKey: reservationId },
 				)));
+				gpuOperations.track({ id: reservationId, kind: 'booking', startsAt, name: instanceName.trim() || (flavors.find((flavor) => flavor.id === flavorId)?.gpu_primary_aliases?.[0]?.profile_name ?? '') });
 			}
 			resetForm();
 			await loadData();
@@ -569,6 +587,50 @@
 		metricsError = false;
 		void loadMetrics();
 	}
+
+	function tabUrl(next: PageTab): URL {
+		// Kit keeps page.url at the loaded route during shallow navigation, so read the address itself.
+		const url = new URL(window.location.href);
+		if (next === 'reservations') url.searchParams.delete('tab');
+		else url.searchParams.set('tab', next);
+		return url;
+	}
+
+	function openTab(next: string): void {
+		if (next === tab) return;
+		const url = tabUrl(next as PageTab);
+		url.searchParams.delete('resident');
+		void goto(url, { noScroll: true, keepFocus: true });
+	}
+
+	function openVpn(): void {
+		closeBooking();
+		openTab('vpn');
+	}
+
+	// A link to a tab that this person may not see, or that does not exist, leads to the default tab.
+	$effect(() => {
+		if (!settings || !requestedTab || requestedTab === tab) return;
+		if (requestedTab === 'vpn' && resident && vpnRelevance === null) return; // Not known yet.
+		const timer = setTimeout(() => void goto(tabUrl('reservations'), { replaceState: true, noScroll: true, keepFocus: true, state: page.state }));
+		return () => clearTimeout(timer);
+	});
+
+	// The progress card links to one booking.
+	let openedBooking = '';
+	$effect(() => {
+		const id = page.url.searchParams.get('booking');
+		if (!id || id === openedBooking || !reservations.some((row) => row.reservation_id === id)) return;
+		openedBooking = id;
+		selectReservation(id);
+		const timer = setTimeout(() => {
+			const url = new URL(window.location.href);
+			url.searchParams.delete('booking');
+			openedBooking = '';
+			void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+		});
+		return () => clearTimeout(timer);
+	});
 
 	function openInstance(instanceId: string): void {
 		void goto(`/dashboard/compute/instances?instance=${encodeURIComponent(instanceId)}`);
@@ -658,15 +720,18 @@
 </svelte:head>
 
 <PageShell class="space-y-5 pb-24">
-	{#if settings && mode !== 'resident'}
-	<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
-		{#snippet actions()}
-			{#if $auth.token && $auth.projectId}
-				<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
-			{/if}
-		{/snippet}
-	</PageHeader>
-		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
+	{#if settings}
+		<PageHeader breadcrumb={t('gpuReservation.breadcrumb')} title={t('gpuReservation.title')}>
+			{#snippet actions()}
+				{#if !resident && $auth.token && $auth.projectId}
+					<Button variant="secondary" onclick={openPersonalKeys}>{tr('keys.title')}</Button>
+				{/if}
+				{#if resident && tab !== 'manage'}<TutorialStartButton tour="gpu-reservation" />{/if}
+			{/snippet}
+		</PageHeader>
+		{#if tabItems.length > 1}
+			<Tabs id="gpu-tabs" value={tab} items={tabItems} onchange={openTab} ariaLabel={to('tab.label')} />
+		{/if}
 	{/if}
 
 	{#if error}
@@ -682,7 +747,32 @@
 				<LoadingState variant="surface" label={tc('state.loading')} />
 			</section>
 		{/if}
-	{:else if mode === 'resident'}
+	{:else}
+	{#if resident}
+		<!-- Mounted in every tab: it is what knows whether a VPN tab is needed at all. -->
+		<div id="gpu-panel-vpn" role="tabpanel" aria-labelledby="gpu-tabs-vpn" tabindex="0" hidden={tab !== 'vpn'} data-tour="gpu-vpn-panel">
+			<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} bind:relevance={vpnRelevance} />
+		</div>
+	{/if}
+	{#if canManage && tab === 'manage'}
+		<div id="gpu-panel-manage" role="tabpanel" aria-labelledby="gpu-tabs-manage" tabindex="0" class="space-y-5">
+			{#if resident}
+				<GpuResidentManager {residents} {vpnAvailable} {canManage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} onchanged={() => refreshBookings()} onopendetail={$authReady ? openResidentDetail : undefined} />
+			{/if}
+			<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+		</div>
+	{/if}
+	{#if tab === 'reservations'}
+	<div id="gpu-panel-reservations" class="space-y-5" {...(tabItems.length > 1 ? { role: 'tabpanel', 'aria-labelledby': 'gpu-tabs-reservations', tabindex: 0 } : {})}>
+	{#if resident}
+		{#if vpnRequired.length}
+			<div data-tour="gpu-vpn-pointer">
+				<Alert tone="info">
+					{to('vpn.needed', { names: vpnRequired.map((row) => row.name).join(', ') })}
+					{#snippet actions()}<Button variant="secondary" size="sm" onclick={openVpn}>{to('vpn.open')}</Button>{/snippet}
+				</Alert>
+			</div>
+		{/if}
 		<GpuResidentTimeline
 			lanes={residents}
 			{flavors}
@@ -707,11 +797,8 @@
 			onregister={openRegistration}
 			onselect={selectReservation}
 		/>
-		<ReservationVpn refreshKey={vpnBookings} bind:available={vpnAvailable} />
-		{#if settings?.can_manage}
-			<GpuResidentManager {residents} {vpnAvailable} canManage={settings.can_manage} managementAccount={settings.management_account} managementPublicKey={settings.management_public_key} {loading} onchanged={loadData} onopendetail={$authReady ? openResidentDetail : undefined} />
-		{/if}
 	{:else}
+		<p class="max-w-3xl text-sm leading-relaxed text-ink-2">{t('gpuReservation.intro')}</p>
 		<section aria-labelledby="gpu-capacity-title" aria-busy={loading} class="min-w-0 rounded-lg border border-line bg-surface-base p-4 md:p-6">
 			<h2 id="gpu-capacity-title" class="mb-3 text-lg font-semibold text-ink-0">{t('gpuReservation.capacity')}</h2>
 			{#if loading}
@@ -811,12 +898,11 @@
 				</form>
 			</section>
 		{/if}
+		{@render reservationList()}
 	{/if}
-	{#if settings?.can_manage}
-		<GpuModeSettings mode={settings.mode} onchanged={loadData} />
+	</div>
 	{/if}
-
-	{#if settings && mode !== 'resident'}{@render reservationList()}{/if}
+	{/if}
 </PageShell>
 
 {#snippet refreshControl()}
@@ -907,6 +993,8 @@
 			{statusLabel}
 			onsaved={async () => { closeBooking(); await loadData(); }}
 			oncancel={closeBooking}
+			{vpnResidents}
+			onopenvpn={openVpn}
 		/>
 	{/key}
 {:else if selected?.can_manage}

@@ -104,6 +104,7 @@ function restoreEntry(value: unknown): Entry | null {
 
 export function createGpuOperations() {
 	let entries = $state.raw<Entry[]>([]);
+	let holders = $state(0);
 	let mounted = false;
 	let restored = false;
 	let signedIn = false;
@@ -214,6 +215,13 @@ export function createGpuOperations() {
 		/** Only the current account's operations in the current project. */
 		get list(): readonly GpuOperation[] { void entries; return mine(); },
 		find(id: string): GpuOperation | null { void entries; return mine().find((entry) => entry.id === id) ?? null; },
+		/** True while a wizard shows the same progress itself; the small cards must not cover its footer. */
+		get held(): boolean { return holders > 0; },
+		hold(): () => void {
+			holders += 1;
+			let held = true;
+			return () => { if (held) holders -= 1; held = false; };
+		},
 		/** Call only after the server accepted the request. */
 		track(operation: Pick<GpuOperation, 'id' | 'kind' | 'name'> & Partial<Pick<GpuOperation, 'residentId' | 'startsAt'>>): void {
 			if (!available()) return;

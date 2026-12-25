@@ -2,6 +2,7 @@ import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as tr } from '$lib/i18n/ns/gpu-resident';
 import { t as ti } from '$lib/i18n/ns/instance';
 import type { ResidentManagement } from '$lib/types/gpuReservation';
+import { gpuProblem } from './gpuProblems';
 import { reservationErrorCodeText } from './gpuReservationErrors';
 
 export function residentManagementLabel(management: ResidentManagement = 'managed'): string {
@@ -13,7 +14,7 @@ export function residentRemovalLabel(management?: ResidentManagement): string {
 }
 
 export function residentErrorText(code: string): string {
-	return reservationErrorCodeText(code) ?? code;
+	return reservationErrorCodeText(code) ?? gpuProblem(code).reason;
 }
 
 /** A CPU and memory change that needs a person. The disks are the only copy, so never advise removing it. */

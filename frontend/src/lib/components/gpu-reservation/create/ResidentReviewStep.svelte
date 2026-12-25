@@ -1,0 +1,58 @@
+<script lang="ts">
+	import { Alert, Button, Card } from '$lib/components/ui';
+	import { t } from '$lib/i18n/ns/gpu-create';
+	import { t as tr } from '$lib/i18n/ns/gpu-resident';
+	import { t as tn } from '$lib/i18n/ns/gpu-reservation';
+	import { t as tv } from '$lib/i18n/ns/gpu-vpn';
+	import { t as tw } from '$lib/i18n/ns/vm-wizard';
+	import type { Project } from '$lib/stores/auth';
+	import type { ResidentDraft, ResidentStep } from '$lib/stores/residentCreate.svelte';
+	import { consumerFlavorLabel } from '$lib/utils/flavorDisplay';
+	import { residentManagementLabel } from '$lib/utils/residentStatus';
+	import ResidentChecks from './ResidentChecks.svelte';
+
+	let { draft, projects }: { draft: ResidentDraft; projects: Project[] } = $props();
+
+	interface Row { step: ResidentStep; label: string; value: string; detail?: string }
+	const rows = $derived.by((): Row[] => {
+		const project = projects.find((entry) => entry.id === draft.projectId)?.name ?? draft.projectId;
+		const first: Row = { step: 'method', label: tr('management.label'), value: residentManagementLabel(draft.management), detail: `${tr('column.project')}: ${project}` };
+		if (draft.management === 'linked') {
+			return [first, { step: 'instance', label: tr('management.instance'), value: draft.linkChoice?.instance.name ?? '—', detail: `${draft.linkChoice?.address ?? '—'} · ${tr('management.sshUser')}: ${draft.sshUser}` }];
+		}
+		const flavor = draft.flavor;
+		const aliases = flavor?.gpu_primary_aliases ?? [];
+		return [
+			first,
+			{ step: 'image', label: tw('review.image'), value: draft.image?.name || draft.image?.id || '—' },
+			{ step: 'flavor', label: t('step.flavor'), value: consumerFlavorLabel(flavor ?? undefined), detail: aliases.length ? tr('row.gpu', { profile: aliases[0].profile_name ?? '—', count: aliases.reduce((sum, alias) => sum + alias.count, 0) }) : undefined },
+			{
+				step: 'network', label: t('step.network'), value: draft.network?.name || tw('config.network.default'),
+				detail: `${draft.vpnOnly ? tv('create.vpnOnly') : t('review.publicAddress')} · ${tw('config.securityGroup.label')}: ${draft.securityGroups.join(', ') || tw('config.securityGroup.default')}`,
+			},
+			{ step: 'disk', label: tn('resident.name'), value: draft.name.trim() },
+			{ step: 'disk', label: tr('create.disk'), value: `${draft.disk} GB` },
+		];
+	});
+</script>
+
+<div class="space-y-4">
+	<h2 class="text-lg font-semibold text-ink-0">{tw('review.title')}</h2>
+	<ResidentChecks {draft} />
+	{#if draft.error}<Alert tone="danger">{draft.error}</Alert>{/if}
+	<Card>
+		<dl class="divide-y divide-line">
+			{#each rows as row (row.label)}
+				<div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+					<div class="min-w-0">
+						<dt class="text-xs text-ink-2">{row.label}</dt>
+						<dd class="break-words text-sm font-medium text-ink-0 [overflow-wrap:anywhere]">{row.value}</dd>
+						{#if row.detail}<dd class="mt-1 break-words text-xs text-ink-2 [overflow-wrap:anywhere]">{row.detail}</dd>{/if}
+					</div>
+					<Button variant="secondary" size="sm" ariaLabel={`${tw('review.edit')}: ${row.label}`} disabled={draft.saving} onclick={() => draft.goTo(row.step)}>{tw('review.edit')}</Button>
+				</div>
+			{/each}
+		</dl>
+	</Card>
+	<p class="text-sm text-ink-2">{draft.management === 'linked' ? t('review.linkedHelp') : t('review.managedHelp')}</p>
+</div>

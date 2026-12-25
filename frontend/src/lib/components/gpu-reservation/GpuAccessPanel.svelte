@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { Alert, Button, Pill } from '$lib/components/ui';
+	import { t as to } from '$lib/i18n/ns/gpu-operations';
 	import { t } from '$lib/i18n/ns/gpu-reservation';
 	import { t as ti } from '$lib/i18n/ns/instance';
 	import { intlLocale } from '$lib/i18n/runtime.svelte';
@@ -15,9 +16,11 @@
 		embedded?: boolean;
 		onopeninstance?: (instanceId: string) => void;
 		onopenkeys?: () => void;
+		/** Set when this booking is only reachable through the VPN. */
+		onopenvpn?: () => void;
 	}
 
-	let { reservation, statusLabel, onclose, onopeninstance, onopenkeys, now = Date.now(), embedded = false }: Props = $props();
+	let { reservation, statusLabel, onclose, onopeninstance, onopenkeys, onopenvpn, now = Date.now(), embedded = false }: Props = $props();
 
 	const titleId = $props.id();
 	let copyState = $state<'idle' | 'copied' | 'failed'>('idle');
@@ -142,6 +145,12 @@
 			<p class="mt-2 text-sm text-ink-2">{t(phase === 'scheduled' ? 'access.scheduled' : phase === 'active' ? 'access.active' : 'access.ended')}</p>
 		{/if}
 		{#if phase !== 'terminal' && !access?.host}<Alert tone="info" class="mt-2">{t('access.noHost')}</Alert>{/if}
+		{#if onopenvpn && phase !== 'terminal' && phase !== 'ended'}
+			<Alert tone="info" class="mt-2">
+				{to('vpn.thisBooking')}
+				{#snippet actions()}<Button variant="secondary" size="sm" onclick={onopenvpn}>{to('vpn.open')}</Button>{/snippet}
+			</Alert>
+		{/if}
 		{#if reservation.mode === 'on_demand' && access}
 			<p class="mt-2 text-sm text-ink-2">{t('access.onDemand')}</p>
 		{/if}

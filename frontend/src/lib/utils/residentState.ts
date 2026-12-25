@@ -1,6 +1,6 @@
 import type { DesignTone } from '$lib/design/tokens';
 import { t } from '$lib/i18n/ns/gpu-operations';
-import type { ResidentPhase, ResidentStatus } from '$lib/types/gpuReservation';
+import type { ResidentManagement, ResidentPhase, ResidentStatus } from '$lib/types/gpuReservation';
 import { gpuProblem } from './gpuProblems';
 import { residentStatusLabel } from './residentStatus';
 
@@ -14,6 +14,11 @@ export const BOOKING_STEPS: readonly OperationStep[] = ['accepted', 'waiting', '
 export const SSH_GRACE_MS = 5 * 60_000;
 /** An answer older than this no longer describes the present. */
 export const READ_STALE_MS = 90_000;
+
+/** How the instance got here. Unlike the choices in the wizard this never reads like something to press. */
+export function residentOriginLabel(management: ResidentManagement = 'managed'): string {
+	return t(`origin.${management}`);
+}
 
 export function operationStepLabel(step: OperationStep): string {
 	return t(`step.${step}`);

@@ -17,6 +17,7 @@
 	} from '$lib/utils/gpuReservationWindow';
 	import { fromLocalDateTime, toLocalDateTime } from '$lib/utils/instanceUsage';
 	import { bookingGpuLabels, gpuIndexes, residentIpSuffix } from '$lib/utils/gpuTimeline';
+	import { gpuOperations } from '$lib/stores/gpuOperations.svelte';
 	import GpuAccessPanel from './GpuAccessPanel.svelte';
 	import { registerGpuSshKey } from './gpuSshKeys';
 
@@ -34,10 +35,13 @@
 		timezone: string;
 		statusLabel: (status: string) => string;
 		onsaved: () => void | Promise<void>;
+		/** Resident instances that this person can only reach through the VPN. */
+		vpnResidents?: readonly string[];
+		onopenvpn?: () => void;
 		oncancel: () => void;
 	}
 
-	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel }: Props = $props();
+	let { residents, reservations, keypairs, registeredKeys, onopenkeys, onkeyregistered, editing, draft, loading, now, timezone, statusLabel, onsaved, oncancel, vpnResidents = [], onopenvpn }: Props = $props();
 
 	// The parent mounts a fresh dialog per selection; refreshes must not overwrite its draft or revision.
 	const initial = untrack(() => ({
@@ -184,7 +188,8 @@
 				const fingerprint = JSON.stringify(body);
 				if (lastCreate?.body !== fingerprint) lastCreate = { body: fingerprint, id: reservationId() };
 				const id = lastCreate.id;
-				return api.post('/api/v1/gpu-reservations/resident', { reservation_id: id, ...body }, token, projectId, { idempotencyKey: id });
+				return api.post('/api/v1/gpu-reservations/resident', { reservation_id: id, ...body }, token, projectId, { idempotencyKey: id })
+					.then(() => gpuOperations.track({ id, kind: 'booking', residentId: lane, startsAt: window.starts_at, name: residents.find((entry) => entry.resident_id === lane)?.name ?? '' }));
 			}), { successMessage: t('reserve.done') });
 		});
 	}
@@ -203,7 +208,7 @@
 	<Card surface="modal" padding="md" class="w-[min(33rem,calc(100vw_-_2rem))]">
 		<h2 id={titleId} class="text-lg font-semibold text-ink-0">{editing ? t('reserve.editTitle') : t('reserve.title')}</h2>
 		<p class="mt-1 text-sm text-ink-2">{ti('gpuReservation.timezone', { zone: timezone })}</p>
-		<form class="mt-4 space-y-3" aria-busy={saving} onsubmit={submit}>
+		<form class="mt-4 space-y-3" data-tour="gpu-booking-form" aria-busy={saving} onsubmit={submit}>
 			{#if !editing && !hasReadyLane && !loading}<Alert tone="warning">{t('reserve.noLanes')}</Alert>{/if}
 			{#if bookerName}
 				<Field label={t('reserve.username')} for="gpu-resident-username">
@@ -304,7 +309,7 @@
 				<p class="text-sm text-ink-2">{t(finishable ? 'reserve.finishOnly' : 'reserve.readOnly')}</p>
 			{/if}
 			{#if editing?.can_manage}
-				<GpuAccessPanel reservation={editing} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} embedded />
+				<GpuAccessPanel reservation={editing} onopenvpn={editing.resident_id && vpnResidents.includes(editing.resident_id) ? onopenvpn : undefined} {statusLabel} {now} onopenkeys={editable ? undefined : onopenkeys} embedded />
 			{/if}
 			{#if error}<Alert tone="danger">{error}</Alert>{/if}
 			{#if confirming}
