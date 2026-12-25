@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Penskalaan automatik Stampede, penyelarasan keadaan dan pemalam awan tetamu tidak mempunyai kuasa pengguna semasa. Operasi ini kekal dijeda sehingga pentadbir kluster memberikan kuasa semula, yang menggantikan kelayakan tersebut dengan kelayakan terhad milik pentadbir itu sendiri.",
 	"authorization.adminRequired": "Pemberian kuasa semula memerlukan keupayaan drover-clusters_admin.",
 	"authorization.activeRequired": "Hanya kluster berstatus ACTIVE boleh diberikan kuasa semula.",
+	"authorization.recoverBody": "Semakan status gagal dan kluster berada dalam keadaan ralat. Kebenaran semula mengeluarkan kelayakan baharu, dan kluster akan aktif semula selepas semakan seterusnya berjaya.",
+	"authorization.recoverTitle": "Kluster ini perlu disambung semula",
 	"authorization.reauthorize": "Berikan kuasa semula",
 	"authorization.started": "Pemberian kuasa semula dimulakan (generasi {generation})",
 	"authorization.inProgressTitle": "Pemberian kuasa semula sedang berlangsung",

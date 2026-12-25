@@ -17,6 +17,7 @@
 	"detail.action": "Details",
 	"detail.title": "Resident instance details",
 	"detail.back": "Back to GPU schedule",
+	"detail.openPage": "Open full page",
 	"detail.instance": "View instance details",
 	"detail.projectMismatch": "Switch to the {project} project to view instance details.",
 	"detail.notFound": "Resident instance not found.",

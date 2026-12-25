@@ -17,6 +17,7 @@
 	"detail.action": "Chi tiết",
 	"detail.title": "Chi tiết máy ảo thường trực",
 	"detail.back": "Quay lại lịch GPU",
+	"detail.openPage": "Mở trang đầy đủ",
 	"detail.instance": "Xem chi tiết máy ảo",
 	"detail.projectMismatch": "Chuyển sang dự án {project} để xem chi tiết máy ảo.",
 	"detail.notFound": "Không tìm thấy máy ảo thường trực.",

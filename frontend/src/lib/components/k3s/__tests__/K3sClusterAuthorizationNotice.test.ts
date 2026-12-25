@@ -94,6 +94,24 @@ describe('K3sClusterAuthorizationNotice', () => {
 		expect(screen.getByText('ACTIVE 상태의 클러스터만 재인가할 수 있습니다.')).toBeTruthy();
 	});
 
+	it('offers recovery for an ERROR cluster only when Drover admits it', async () => {
+		grant('drover-inventory_reader', 'drover-clusters_admin');
+		mocks.getClusterAuthorization.mockResolvedValueOnce(statusOf({ authorized: true, active_generation: 1, can_reauthorize: true }));
+		mocks.reauthorizeCluster.mockRejectedValue(new ApiError(409, 'busy'));
+		const recoverable = renderNotice('ERROR');
+		const button = (await screen.findByRole('button', { name: '재인가' })) as HTMLButtonElement;
+		expect(button.disabled).toBe(false);
+		expect(screen.getByText('클러스터를 다시 연결해야 합니다')).toBeTruthy();
+		await fireEvent.click(button);
+		expect(await screen.findAllByText('요청 실패: busy')).toHaveLength(1);
+		recoverable.unmount();
+
+		mocks.getClusterAuthorization.mockResolvedValueOnce(statusOf({ authorized: true, active_generation: 1, can_reauthorize: false }));
+		const failedCreate = renderNotice('ERROR');
+		await waitFor(() => expect(mocks.getClusterAuthorization).toHaveBeenCalledTimes(2));
+		expect(failedCreate.container.textContent?.trim()).toBe('');
+	});
+
 	it('shows the native refusal reason when reauthorization is rejected', async () => {
 		grant('drover-inventory_reader', 'drover-clusters_admin');
 		mocks.getClusterAuthorization.mockResolvedValue(statusOf());
