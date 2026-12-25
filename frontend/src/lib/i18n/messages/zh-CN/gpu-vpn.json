@@ -53,6 +53,7 @@
 	"error.booking": "您需要拥有该实例当前或即将开始的预约。",
 	"error.closing": "网关尚未确认先前的访问已关闭，系统会自动重试直到确认。",
 	"error.profile": "无法验证您的 VPN 配置，请签发新文件。",
+	"error.addressRefused": "网关未接受部分所选实例的私有 IP，因此未开放对其的访问。请联系域管理员检查该 IP 是否与 VPN 内部网段重叠。",
 	"error.changed": "VPN 状态已发生变化，请确认后重试。",
 	"error.inUse": "仍有实例使用此网关，无法删除。",
 	"error.deleteUnconfirmed": "网关删除尚未开始，请再次删除。",

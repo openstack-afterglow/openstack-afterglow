@@ -53,6 +53,7 @@
 	"error.booking": "Du må ha en egen pågående eller kommende reservasjon for denne instansen.",
 	"error.closing": "Gatewayen har ennå ikke bekreftet at tidligere tilgang er stengt. Dette prøves på nytt til den gjør det.",
 	"error.profile": "VPN-konfigurasjonen din kan ikke bekreftes. Utsted en ny fil.",
+	"error.addressRefused": "Gatewayen avviste den private IP-adressen til minst én valgt instans, så tilgangen til den ble ikke åpnet. Be en domeneansvarlig sjekke om adressen overlapper med VPN-ets interne nettverk.",
 	"error.changed": "VPN-statusen ble endret i mellomtiden. Kontroller den og prøv igjen.",
 	"error.inUse": "En instans bruker fortsatt denne gatewayen, så den kan ikke slettes.",
 	"error.deleteUnconfirmed": "Slettingen av gatewayen startet ikke. Slett den på nytt.",

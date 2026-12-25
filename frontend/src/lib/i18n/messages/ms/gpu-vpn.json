@@ -53,6 +53,7 @@
 	"error.booking": "Anda memerlukan tempahan semasa atau akan datang anda sendiri untuk instans ini.",
 	"error.closing": "Get laluan belum mengesahkan bahawa akses terdahulu telah ditutup. Percubaan diulang sehingga disahkan.",
 	"error.profile": "Konfigurasi VPN anda tidak dapat disahkan. Keluarkan fail baharu.",
+	"error.addressRefused": "Get laluan menolak IP peribadi bagi sekurang-kurangnya satu instans yang dipilih, jadi akses kepadanya tidak dibuka. Minta pengurus domain memeriksa sama ada IP itu bertindih dengan rangkaian dalaman VPN.",
 	"error.changed": "Status VPN telah berubah. Semak dan cuba lagi.",
 	"error.inUse": "Masih ada instans yang menggunakan get laluan ini, jadi ia tidak boleh dipadam.",
 	"error.deleteUnconfirmed": "Pemadaman get laluan tidak bermula. Padam sekali lagi.",

@@ -24,6 +24,8 @@ export function vpnErrorText(code: string): string {
 		case 'gpu_vpn_profile_identity_unverified':
 		case 'gpu_vpn_configuration_invalid':
 			return t('error.profile');
+		case 'gpu_vpn_destination_refused':
+			return t('error.addressRefused');
 		case 'gpu_vpn_already_issued':
 			return t('profile.downloaded');
 		case 'gpu_vpn_changed':

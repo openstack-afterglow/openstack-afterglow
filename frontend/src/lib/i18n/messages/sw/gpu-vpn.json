@@ -53,6 +53,7 @@
 	"error.booking": "Unahitaji uhifadhi wako mwenyewe wa sasa au ujao kwa instansi hii.",
 	"error.closing": "Lango bado halijathibitisha kuwa ufikiaji wa awali umefungwa. Hii itajaribiwa tena hadi lithibitishe.",
 	"error.profile": "Usanidi wako wa VPN hauwezi kuthibitishwa. Toa faili mpya.",
+	"error.addressRefused": "Lango limekataa IP ya faragha ya angalau instansi moja uliyochagua, kwa hivyo ufikiaji wake haukufunguliwa. Mwombe msimamizi wa kikoa aangalie kama IP hiyo inaingiliana na mtandao wa ndani wa VPN.",
 	"error.changed": "Hali ya VPN imebadilika kwa sasa. Ikague kisha ujaribu tena.",
 	"error.inUse": "Instansi bado inatumia lango hili, kwa hivyo haliwezi kufutwa.",
 	"error.deleteUnconfirmed": "Ufutaji wa lango haukuanza. Lifute tena.",

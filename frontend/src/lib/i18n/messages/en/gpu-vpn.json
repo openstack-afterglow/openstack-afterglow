@@ -53,6 +53,7 @@
 	"error.booking": "You need your own current or upcoming booking for this instance.",
 	"error.closing": "The gateway has not confirmed yet that earlier connections are closed. This is retried until it does.",
 	"error.profile": "Your VPN configuration cannot be verified. Issue a new file.",
+	"error.addressRefused": "The gateway refused the private IP of at least one chosen instance, so access to it was not opened. Ask a domain manager to check whether that IP overlaps the VPN's internal network.",
 	"error.changed": "The VPN status changed in the meantime. Check it and try again.",
 	"error.inUse": "An instance still uses this gateway, so it cannot be deleted.",
 	"error.deleteUnconfirmed": "The gateway deletion did not start. Delete it again.",

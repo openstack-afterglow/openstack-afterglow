@@ -189,6 +189,24 @@ it('lets a manager delete an unused gateway after confirmation', async () => {
 	expect(confirm).toHaveBeenCalledWith(t('manage.removeConfirm'), { confirmLabel: t('manage.remove') });
 });
 
+it('lets a manager replace a gateway in use that stopped confirming its limits', async () => {
+	api.get.mockResolvedValue(overview({
+		can_manage: true, residents: [resident({ access: null })],
+		gateways: [gateway({ state: 'unsupported', last_error_code: 'gpu_vpn_withdrawal_unconfirmed', profile: null })],
+	}));
+	render(ReservationVpn);
+	expect(await screen.findByText(t('error.closing'))).toBeTruthy();
+	expect(screen.getByText(t('gateway.unsupported'))).toBeTruthy();
+	expect(button(t('manage.remove')).disabled).toBe(false);
+});
+
+it('explains an instance address that the gateway refused', async () => {
+	api.get.mockResolvedValue(overview({ gateways: [gateway({ profile: profile({ last_error_code: 'gpu_vpn_destination_refused' }) })] }));
+	render(ReservationVpn);
+	expect(await screen.findByText(t('error.addressRefused'))).toBeTruthy();
+	expect(document.body.textContent).not.toContain('gpu_vpn_');
+});
+
 it('looks again when the bookings change and faster while work is in progress', async () => {
 	vi.useFakeTimers();
 	api.get.mockResolvedValue(overview({ gateways: [gateway({ state: 'working', profile: null })] }));

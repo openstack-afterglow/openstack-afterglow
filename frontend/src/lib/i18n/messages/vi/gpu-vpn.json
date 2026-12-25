@@ -53,6 +53,7 @@
 	"error.booking": "Bạn cần có đặt chỗ hiện tại hoặc sắp tới của chính mình cho máy ảo này.",
 	"error.closing": "Cổng chưa xác nhận đã đóng quyền truy cập trước đó. Hệ thống sẽ thử lại cho đến khi được xác nhận.",
 	"error.profile": "Không thể xác minh cấu hình VPN của bạn. Hãy cấp tệp mới.",
+	"error.addressRefused": "Cổng đã từ chối IP riêng của ít nhất một máy ảo đã chọn nên chưa mở truy cập vào máy ảo đó. Hãy nhờ người quản lý miền kiểm tra xem IP này có trùng với mạng nội bộ của VPN hay không.",
 	"error.changed": "Trạng thái VPN đã thay đổi trong lúc đó. Hãy kiểm tra rồi thử lại.",
 	"error.inUse": "Vẫn còn máy ảo dùng cổng này nên không thể xóa.",
 	"error.deleteUnconfirmed": "Việc xóa cổng chưa bắt đầu. Hãy xóa lại.",
