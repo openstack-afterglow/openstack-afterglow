@@ -75,6 +75,8 @@ export interface ResidentInstance {
 	network_id?: string | null;
 	boot_volume_size_gb?: number | null;
 	last_error_code?: string | null;
+	/** Managers only: the removal that was requested. */
+	removal?: { delete_boot_disk: boolean; boot_volume_id: string | null; requested_at: string } | null;
 }
 
 export interface GpuReservationSettings {

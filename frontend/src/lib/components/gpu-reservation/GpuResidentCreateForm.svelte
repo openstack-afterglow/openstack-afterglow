@@ -17,7 +17,9 @@
 	import { flavorCreateBlock, type FlavorOption } from '$lib/types/flavor';
 	import type { ResidentInstance, ResidentManagement } from '$lib/types/gpuReservation';
 	import type { NetworkInfo } from '$lib/types/networks';
+	import type { ProtectionCreation } from '$lib/types/residentProtection';
 	import { reservationErrorText, withLocalizedReservationErrors } from '$lib/utils/gpuReservationErrors';
+	import ResidentProtectionCreate from './ResidentProtectionCreate.svelte';
 
 	interface Catalog { flavors: FlavorOption[]; images: ImageInfo[]; networks: NetworkInfo[]; }
 	interface QuotaPair { limit: number; in_use: number; }
@@ -74,6 +76,7 @@
 	let networkId = $state('');
 	let vpnOnly = $state(false);
 	let disk = $state(20);
+	let protection = $state.raw<ProtectionCreation>({ ready: false });
 	let error = $state('');
 	let pendingRequest: { fingerprint: string; id: string } | null = null;
 	let reload = $state(0);
@@ -169,7 +172,7 @@
 	const canSubmit = $derived(canWrite && !loading && !optionsLoading && !optionsError && !saving && (
 		management === 'linked'
 			? instanceOptions.some(({ instance }) => instance.id === instanceId) && SSH_USER.test(sshUser)
-			: !refreshing && !refreshError && Boolean(name.trim() && selectedImage) && validDisk && !volumeQuotaShort && flavorReady
+			: !refreshing && !refreshError && Boolean(name.trim() && selectedImage) && validDisk && !volumeQuotaShort && flavorReady && protection.ready
 	));
 
 	function isGpuFlavor(flavor: FlavorOption): boolean {
@@ -226,6 +229,7 @@
 			security_groups: [],
 			boot_volume_size_gb: disk,
 			...(vpnAvailable && vpnOnly ? { vpn_only: true } : {}),
+			...(protection.body ? { protection: protection.body } : {}),
 		};
 		const previousFlavorId = selected?.id;
 		let admitted: FlavorOption | null | undefined;
@@ -372,6 +376,9 @@
 				</Field>
 				{#if volumeQuotaShort}<Alert flat tone="warning">{tw('flavor.block.quota')}</Alert>{/if}
 			</fieldset>
+			{#key composerReset}
+				{#if $auth.token}<ResidentProtectionCreate bind:value={protection} diskGb={validDisk ? disk : undefined} token={$auth.token} {projectId} disabled={saving} />{/if}
+			{/key}
 		{/if}
 		<Button type="submit" disabled={!canSubmit} ariaBusy={saving}>{management === 'linked' ? t('management.link') : tr('resident.add')}</Button>
 	</form>

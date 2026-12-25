@@ -160,6 +160,7 @@ async def preview(principal, resident_id) -> dict:
         "project_id": resident.project_id,
         "confirmation_name": resident.name,
         "can_delete_disk": False,
+        "kept_name": None,
         "boot_volume": None,
         "snapshots": [],
         "backups": [],
@@ -184,6 +185,7 @@ async def preview(principal, resident_id) -> dict:
         data = await is_data_volume(session, volume.id)
     result.update(
         can_delete_disk=not data,
+        kept_name=kept_name(resident, volume.id, base._clock()),
         boot_volume={"id": volume.id, "name": volume.name or "", "size_gb": volume.size},
         snapshots=[point(row) for row in snapshots],
         backups=[point(row) for row in backups if row["volume_id"] == volume.id],

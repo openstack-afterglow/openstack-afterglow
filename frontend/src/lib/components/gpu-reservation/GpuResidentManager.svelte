@@ -16,6 +16,8 @@
 	import { residentManagementLabel, residentRemovalLabel } from '$lib/utils/residentStatus';
 	import GpuResidentCreateForm from './GpuResidentCreateForm.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
+	import ResidentProtectionOverview from './ResidentProtectionOverview.svelte';
+	import ResidentRemoval from './ResidentRemoval.svelte';
 
 	interface Props {
 		residents: ResidentInstance[];
@@ -49,6 +51,7 @@
 	let saving = $state(false);
 	let removing = $state<string | null>(null);
 	let removeError = $state<{ scope: string; message: string } | null>(null);
+	let removal = $state<ResidentInstance | null>(null);
 
 	async function copy(field: 'account' | 'publicKey', value: string): Promise<void> {
 		const owner = scope;
@@ -65,20 +68,22 @@
 	async function remove(resident: ResidentInstance): Promise<void> {
 		const { token, projectId } = $auth;
 		const owner = scope;
-		if (!authorized || !token || !projectId || removing || resident.status === 'removing') return;
+		if (!authorized || !token || !projectId || removing) return;
+		if (resident.management !== 'linked') {
+			removal = resident;
+			return;
+		}
+		if (resident.status === 'removing') return;
 		removing = resident.resident_id;
 		try {
-			const text = resident.management === 'linked'
-				? t('management.unlinkConfirm', { name: resident.name })
-				: tr('resident.removeConfirm', { name: resident.name });
-			if (!(await confirmDialog(text, { requiredText: resident.name }))) return;
+			if (!(await confirmDialog(t('management.unlinkConfirm', { name: resident.name }), { requiredText: resident.name }))) return;
 			if (!authorized || scope !== owner || !$auth.token) return;
 			removeError = null;
 			await apiMut(residentRemovalLabel(resident.management), () => withLocalizedReservationErrors(() => api.delete(
 				`/api/v1/gpu-reservations/resident-instances/${encodeURIComponent(resident.resident_id)}`,
 				$auth.token!,
 				projectId,
-			)), { successMessage: resident.management === 'linked' ? t('management.unlinked') : tr('resident.removed') });
+			)), { successMessage: t('management.unlinked') });
 			if (scope === owner) await onchanged();
 		} catch (caught) {
 			if (scope === owner) removeError = { scope: owner, message: reservationErrorText(caught, tr('error.generic')) };
@@ -95,7 +100,9 @@
 			<p class="mt-1 max-w-3xl text-sm text-ink-2">{tr('resident.description')}</p>
 		</div>
 		{#if removeError?.scope === scope}<Alert flat tone="danger">{removeError.message}</Alert>{/if}
+		<ResidentRemoval bind:resident={removal} {projects} {onchanged} />
 		<GpuResidentList {residents} {projects} catalogs={catalogs ?? new Map()} {loading} {removing} onremove={remove} {onopendetail} />
+		{#if authorized && $auth.token && $auth.projectId}<ResidentProtectionOverview {residents} {projects} token={$auth.token} projectId={$auth.projectId} />{/if}
 
 		<div class="space-y-4 border-t border-line pt-5">
 			<div>
