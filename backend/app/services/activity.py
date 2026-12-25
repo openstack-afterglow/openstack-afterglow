@@ -127,6 +127,7 @@ _USER_MUTATION_OPERATIONS = (
     "default",
     "managers",
     "reconcile",
+    "retry",
     "usage-schedule",
     "usage-extension-policy",
     "rotate-cephx",

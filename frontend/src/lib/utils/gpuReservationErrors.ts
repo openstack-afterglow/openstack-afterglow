@@ -40,6 +40,13 @@ const KNOWN: ReadonlySet<string> = new Set([
 	'gpu_reservation_policy_unavailable',
 	'gpu_ssh_key_limit_reached',
 	'gpu_ssh_key_not_found',
+	'gpu_ssh_key_github_rate_limited',
+	'gpu_ssh_key_github_unavailable',
+	'gpu_ssh_key_github_not_found',
+	'gpu_ssh_key_github_no_keys',
+	'gpu_ssh_key_github_unsupported',
+	'gpu_ssh_key_github_too_many',
+	'gpu_ssh_key_github_account_changed',
 ]);
 
 export function reservationErrorCodeText(code: string): string | undefined {

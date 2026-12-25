@@ -43,7 +43,8 @@ def test_quota_fields_cover_every_existing_request_field():
     assert tuple(fields) == SECTIONS
     request_keys = [key for section in fields.values() for key in section]
     assert len(request_keys) == len(set(request_keys))
-    assert set(request_keys) == set(admin_identity.QuotaUpdateRequest.model_fields)
+    project_only = {key for section in quota_native.PROJECT_ONLY_FIELDS.values() for key in section}
+    assert set(request_keys) | project_only == set(admin_identity.QuotaUpdateRequest.model_fields)
     assert fields["file_storage"] == {
         "shares": "shares",
         "share_gigabytes": "gigabytes",
@@ -464,6 +465,7 @@ def test_volume_read_exposes_actual_backup_capacity_without_deriving_or_typed_pr
     }
     assert quota_native.get_section(conn, TARGET, "volume") == {
         "gigabytes": {"limit": 10, "in_use": 2},
+        "backups": {"limit": 4, "in_use": 1},
         "backup_gigabytes": {"limit": 999, "in_use": 9, "reserved": 1},
     }
 

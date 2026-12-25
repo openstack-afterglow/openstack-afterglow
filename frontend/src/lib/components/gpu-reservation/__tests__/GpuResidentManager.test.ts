@@ -332,7 +332,7 @@ describe('resident GPU manager', () => {
 		await fireEvent.click(table.getByRole('button', { name: `${t('management.unlink')} ${resident.name}` }));
 		expect(screen.getByText(t('management.unlinkConfirm', { name: resident.name }))).toBeTruthy();
 		expect(screen.queryByText(tr('resident.removeConfirm', { name: resident.name }))).toBeNull();
-		await fireEvent.input(screen.getByRole('textbox', { name: /Lab station/ }), { target: { value: resident.name } });
+		await fireEvent.input(screen.getByRole('textbox', { name: tc('confirmText.label') }), { target: { value: resident.name } });
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha'));
 	});
@@ -360,7 +360,7 @@ describe('resident GPU manager', () => {
 		render(ConfirmDialog);
 		render(GpuResidentManager, { residents: [resident], canManage: true, loading: false, onchanged });
 		await fireEvent.click(screen.getByRole('button', { name: `${tr('resident.remove')} Lab station` }));
-		const input = screen.getByRole('textbox', { name: /Lab station/ });
+		const input = screen.getByRole('textbox', { name: tc('confirmText.label') });
 		const confirm = screen.getByRole<HTMLButtonElement>('button', { name: tc('actions.confirm') });
 		await fireEvent.input(input, { target: { value: 'Lab' } });
 		expect(confirm.disabled).toBe(true);

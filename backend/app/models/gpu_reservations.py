@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, fie
 
 from app.models.instance_usage import aware_timestamp
 from app.services.instance_names import normalize_requested_instance_name
+from app.services.ssh_access import normalize_github_username
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _REVISION = re.compile(r"^[0-9a-f]{32}$")
@@ -85,10 +86,6 @@ class GpuReservationInstanceRequest(BaseModel):
     @field_validator("github_username")
     @classmethod
     def validate_github_username(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        from app.services.github_ssh import normalize_github_username
-
         return normalize_github_username(value)
 
     @model_validator(mode="after")
@@ -172,6 +169,11 @@ def normalize_ssh_public_key(value: str) -> str:
     return normalized
 
 
+def normalize_ssh_public_keys(value: str) -> str:
+    """Normalize one key per line; at least one, each ended by a newline."""
+    return "".join(normalize_ssh_public_key(line) + "\n" for line in value.splitlines() or [""])
+
+
 _KEY_ID = re.compile(r"^[0-9a-f]{64}$")
 MAX_SSH_KEYS_PER_USER = 20
 
@@ -189,6 +191,20 @@ def ssh_key_identity(normalized: str) -> tuple[str, str, str]:
         raise ValueError("ssh_public_key is not valid base64") from None
     digest = hashlib.sha256(blob).digest()
     return digest.hex(), key_type, "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+
+
+class GpuGithubAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    username: str
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        normalized = normalize_github_username(value)
+        if normalized is None:
+            raise ValueError("username is required")
+        return normalized
 
 
 class AddGpuSshKeyRequest(BaseModel):
@@ -297,13 +313,15 @@ class GpuResidentInstanceRequest(BaseModel):
 
 
 class ResidentAccessKey(BaseModel):
-    """SSH identity for a pooled VM: a registered key, an existing Nova key pair name or a pasted public key."""
+    """SSH identity for a pooled VM: a registered key, an existing Nova key pair name, a pasted public key or the public
+    keys of a GitHub account."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     key_id: str | None = None
     key_name: str | None = None
     ssh_public_key: str | None = None
+    github_username: str | None = None
 
     @field_validator("key_id")
     @classmethod
@@ -322,10 +340,15 @@ class ResidentAccessKey(BaseModel):
     def validate_public_key(cls, value: str | None) -> str | None:
         return normalize_ssh_public_key(value) if value is not None else None
 
+    @field_validator("github_username")
+    @classmethod
+    def validate_github_username(cls, value: str | None) -> str | None:
+        return normalize_github_username(value)
+
     @model_validator(mode="after")
     def require_one_key(self) -> ResidentAccessKey:
-        if sum(bool(value) for value in (self.key_id, self.key_name, self.ssh_public_key)) != 1:
-            raise ValueError("Provide exactly one of key_id, key_name or ssh_public_key")
+        if sum(bool(value) for value in (self.key_id, self.key_name, self.ssh_public_key, self.github_username)) != 1:
+            raise ValueError("Provide exactly one of key_id, key_name, ssh_public_key or github_username")
         return self
 
 

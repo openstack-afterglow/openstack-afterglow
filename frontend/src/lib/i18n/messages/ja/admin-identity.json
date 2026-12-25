@@ -548,7 +548,7 @@
 	"quotaForm.compute.injectedFilePathBytes.label": "挿入ファイルのパス（バイト）",
 	"quotaForm.compute.injectedFilePathBytes.help": "挿入ファイルのパスの最大バイト長",
 	"quotaForm.volume.label": "ボリュームクォータ",
-	"quotaForm.volume.description": "ブロックストレージのボリューム、スナップショットおよび総容量の上限",
+	"quotaForm.volume.description": "ブロックストレージのボリューム、スナップショット、バックアップおよび総容量の上限",
 	"quotaForm.volume.volumes.label": "ボリューム",
 	"quotaForm.volume.volumes.help": "作成できるボリューム数",
 	"quotaForm.volume.snapshots.label": "スナップショット",
@@ -669,5 +669,17 @@
 	"userEdit.resetEmailExternalAccount": "SSOアカウントのパスワード作成・再設定に必要なKeystone拡張が利用できないか、アカウントの状態を安全に確認できませんでした。パスワードとセッションは変更されず、メールも送信されていません。管理者が拡張とアカウントの状態を確認してください。",
 	"userEdit.resetEmailRejected": "リクエストは拒否されました。変更と配信の成功は確認されていません。権限と登録アカウントの状態を確認してください。自動再試行しません。",
 	"userEdit.resetEmailUnavailable": "登録メールがある有効なアカウントが必要です。",
-	"userEdit.resetEmailSending": "パスワード再設定とメール配信を処理中…"
+	"userEdit.resetEmailSending": "パスワード再設定とメール配信を処理中…",
+	"quotaForm.volume.backups.label": "バックアップ",
+	"quotaForm.volume.backups.help": "保持できるボリュームバックアップ数",
+	"quotaForm.volume.perVolumeGigabytes.label": "ボリューム 1 個の最大サイズ（GB）",
+	"quotaForm.volume.perVolumeGigabytes.help": "1 個のボリュームを作成・拡張できる最大サイズ（-1 は制限なし）",
+	"quotaForm.volume.backupCapacity": "バックアップ容量: {limit} GiB。常にボリューム容量の 3 倍に自動計算され、個別には編集できません。",
+	"quotaForm.volume.backupCapacityUse": "バックアップ容量: {limit} GiB · 使用中 {used} GiB。常にボリューム容量の 3 倍に自動計算され、個別には編集できません。",
+	"quotaPage.domainFirst": "まずドメインを選び、上限、プロジェクトへの割り当て合計、実際の使用量を確認して上限を設定します。各プロジェクトへの配分はドメイン管理者が行います。",
+	"quotaPage.domainNotManaged": "個人・アカウントドメインにはドメイン上限がありません。必要な場合はプロジェクトを例外として編集してください。",
+	"quotaPage.exceptionTitle": "1 つのプロジェクトを例外として編集",
+	"quotaPage.exceptionHelp": "通常、プロジェクトの上限はドメイン管理者が決めます。ここで直接変更すると、変更者と以前・新しい上限がアクティビティログに例外として記録されます。ドメイン上限はそのまま適用されます。",
+	"quotaPage.exceptionOpen": "例外編集を開く",
+	"quotaPage.exceptionClose": "例外編集を閉じる"
 }

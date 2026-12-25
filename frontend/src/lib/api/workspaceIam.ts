@@ -4,12 +4,14 @@ import type { DomainMonitoring, AdminDomain } from './domains';
 
 export const quotaFields = {
 	compute: ['instances', 'cores', 'ram', 'key_pairs', 'server_groups', 'server_group_members', 'injected_files', 'injected_file_content_bytes', 'injected_file_path_bytes', 'metadata_items'],
-	volume: ['volumes', 'snapshots', 'gigabytes'],
+	volume: ['volumes', 'snapshots', 'backups', 'gigabytes'],
 	network: ['network', 'subnet', 'port', 'router', 'floatingip', 'security_group', 'security_group_rule'],
 	file_storage: ['shares', 'share_gigabytes', 'share_snapshots', 'share_snapshot_gigabytes', 'share_networks', 'share_groups', 'share_group_snapshots']
 } as const;
+// The size limit of one volume cannot be divided between projects, so it is never part of a domain policy.
+export const projectQuotaFields = { ...quotaFields, volume: [...quotaFields.volume, 'per_volume_gigabytes'] } as const;
 export type QuotaSection = keyof typeof quotaFields;
-export type QuotaField = (typeof quotaFields)[QuotaSection][number];
+export type QuotaField = (typeof projectQuotaFields)[QuotaSection][number];
 export type QuotaMap = Partial<Record<QuotaField, number>>;
 export interface QuotaEntry { limit: number; in_use: number; reserved?: number }
 export interface ProjectQuotas {
@@ -24,6 +26,8 @@ export interface ProjectQuotas {
 export interface QuotaOperation {
 	id: string; project_id: string; status: string; requested: QuotaMap; created_at: string;
 	sections: Record<string, { status: string; error?: string; observed?: Record<string, number> }>;
+	/** Only the latest unfinished operation of a project can be repeated. */
+	retryable?: boolean; retry_after_seconds?: number;
 }
 export interface DomainBudgets {
 	domain_id: string; revision: number; ceilings: QuotaMap; defaults: QuotaMap;
@@ -32,6 +36,12 @@ export interface DomainBudgets {
 	projects: Array<{ id: string; name: string; enabled: boolean }>;
 	operations: QuotaOperation[];
 	allocation_blocked: boolean; blocking_operation_id: string | null;
+	/** Real use of all projects. A null value was not observed; it is not zero. */
+	usage?: Partial<Record<QuotaField, { in_use: number | null; reserved: number | null; status: string }>>;
+	/** Amount above the domain limit, or null when a project is unlimited. */
+	over_allocated?: Partial<Record<QuotaField, number | null>>;
+	derived?: { backup_gigabytes: { ceiling: number | null; limit: number | null; status: string; in_use: number | null; reserved: number | null } };
+	project_allocations?: Record<string, Partial<Record<QuotaField, QuotaEntry>>>;
 }
 export interface QuotaResult { domain_id: string; project_id: string; operation_id: string | null; status: string; updated: string[]; errors: Record<string, string> }
 export type WorkspaceMetric = DomainMonitoring['resources'][number];
@@ -49,6 +59,19 @@ export interface DomainForecast {
 		metric: string; unit: string; status: string; error: string | null; current: number | null; limit: number | null;
 		trend: { current_pct: number | null; slope_per_day: number | null; projected_pct: number | null; days_to_limit: number | null; trend_available: boolean; series: number[] } | null;
 	}>;
+}
+/** Cinder backup capacity follows the volume capacity; the server applies the same factor. */
+export const derivedBackupGigabytes = (gigabytes: number) => gigabytes === -1 ? -1 : gigabytes * 3;
+/** Later policy fields survive an omission, so removing one has to be explicit. */
+const LATE_POLICY_FIELDS: readonly QuotaField[] = ['backups'];
+export const clearedFields = (stored: QuotaMap, next: QuotaMap) => LATE_POLICY_FIELDS.filter(field => stored[field] != null && next[field] == null);
+/** The most one project can hold inside the domain limit; undefined without a limit, null when it cannot be proven. */
+export function domainRoom(data: DomainBudgets, projectId: string, field: QuotaField): number | null | undefined {
+	const ceiling = data.ceilings[field];
+	if (ceiling == null || ceiling === -1) return undefined;
+	const allocated = data.allocations[field], own = data.project_allocations?.[projectId]?.[field]?.limit;
+	if (allocated?.status !== 'ready' || allocated.limit == null || own == null) return null;
+	return Math.max(0, ceiling - (allocated.limit - own));
 }
 export const quotaBlocked = (snapshot: DomainBudgets) => snapshot.allocation_blocked || snapshot.operations.some(operation => ['applying', 'unknown'].includes(operation.status));
 export function nativeQuotaKey(field: QuotaField): string {
@@ -76,7 +99,8 @@ export function workspaceIam(session: IamSession) {
 		budgets: () => dispatch(() => api.get<DomainBudgets>(root + '/quotas', session.token(), undefined, { cache: 'no-store' })),
 		resources: () => dispatch(() => api.get<IamResourceWorkspace>(root + '/monitoring', session.token(), undefined, { cache: 'no-store' })),
 		forecast: () => dispatch(() => api.get<DomainForecast>(root + '/monitoring/forecast', session.token(), undefined, { cache: 'no-store' })),
-		defaults: (revision: number, defaults: QuotaMap) => dispatch(() => api.put<DomainBudgets>(root + '/quotas/defaults', { revision, defaults }, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true),
+		retry: (operationId: string) => dispatch(() => api.post<QuotaResult>(`${root}/quotas/operations/${encodeURIComponent(operationId)}/retry`, {}, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true),
+		defaults: (revision: number, defaults: QuotaMap, cleared: QuotaField[] = []) => dispatch(() => api.put<DomainBudgets>(root + '/quotas/defaults', { revision, defaults, ...(cleared.length ? { cleared } : {}) }, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true),
 		project: (projectId: string) => dispatch(() => api.get<ProjectQuotas>(`${root}/projects/${encodeURIComponent(projectId)}/quotas`, session.token(), undefined, { cache: 'no-store' })),
 		saveProject: (projectId: string, limits: QuotaMap) => dispatch(() => api.put<QuotaResult>(`${root}/projects/${encodeURIComponent(projectId)}/quotas`, limits, session.token(), undefined, { replayOnUnauthorized: false, beforeDispatch }), true)
 	};
@@ -101,7 +125,8 @@ export function adminDomainBudgets(domainId: string, authority: BudgetAuthority)
 	};
 	return {
 		load: () => dispatch(() => api.get<DomainBudgets>(path, authority.token(), authority.projectId(), { refresh: true })),
-		save: (revision: number, ceilings: QuotaMap) => dispatch(() => api.put<DomainBudgets>(path, { revision, ceilings }, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch })),
+		save: (revision: number, ceilings: QuotaMap, { confirmOverAllocation = false, cleared = [] }: { confirmOverAllocation?: boolean; cleared?: QuotaField[] } = {}) => dispatch(() => api.put<DomainBudgets>(path, { revision, ceilings, ...(confirmOverAllocation ? { confirm_over_allocation: true } : {}), ...(cleared.length ? { cleared } : {}) }, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch })),
+		retry: (operationId: string) => dispatch(() => api.post<QuotaResult>(`${path}/operations/${encodeURIComponent(operationId)}/retry`, {}, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch })),
 		reconcile: (operationId: string) => dispatch(() => api.post<DomainBudgets>(`${path}/operations/${encodeURIComponent(operationId)}/reconcile`, { native_calls_settled: true }, authority.token(), authority.projectId(), { replayOnUnauthorized: false, beforeDispatch }))
 	};
 }

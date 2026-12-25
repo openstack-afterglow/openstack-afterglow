@@ -398,8 +398,11 @@ def _inventory_fits(inventory, used, returned, wanted):
     )
 
 
-def same_host_capacity(resident, server_id, old, target, policy, zone):
+def _own_host(resident, server_id, old, target, policy, zone):
     """Conservative credit only on the resident's proven provider tree.
+
+    Returns the root provider, the demand of ``target`` and, for CPU and then memory, the inventory, its use and
+    what the resident gives back; or None when any of it is not proven.
 
     The old realized GPU groups are reused, never added to another host or
     assumed from a flavor name. Placement isn't a hold; Nova remains authoritative.
@@ -416,49 +419,98 @@ def same_host_capacity(resident, server_id, old, target, policy, zone):
         or before.numa_unverified
         or after.numa_unverified
     ):
-        return False
+        return None
     host_facts = capacity._HostFacts.fetch(client, deadline)
     hosts = host_facts.classify(project_id=resident.project_id, availability_zone=zone)
     alloc = client.placement(f"/allocations/{server_id}", None, deadline) or {}
     if alloc.get("project_id") != resident.project_id:
-        return False
+        return None
     allocations = alloc["allocations"]
     cpu, ram = before.shape.cpu_class, "MEMORY_MB"
     # No sharing/multi-root credit; every credited unit must be observed on its own supplier.
     totals = Counter()
     roots = set()
+    sizes = {}
     fits = True
     for provider, allocation in allocations.items():
         if not _id(provider):
-            return False
+            return None
         path = f"/resource_providers/{provider}"
         rp = client.placement(path, None, deadline)
         inv = client.placement(path + "/inventories", None, deadline)
         usage = client.placement(path + "/usages", None, deadline)
         if rp is None or inv is None or usage is None:
-            return False
+            return None
         if inv.get("resource_provider_generation") != usage.get("resource_provider_generation"):
-            return False
+            return None
         root = rp.get("root_provider_uuid")
         roots.add(root)
         for rc, amount in allocation["resources"].items():
             if type(amount) is not int or amount <= 0 or (rc in (cpu, ram) and provider != root):
-                return False
+                return None
             totals[rc] += amount
-            wanted = after.cpu if rc == cpu else after.ram if rc == ram else amount
-            fits &= _inventory_fits(inv["inventories"].get(rc, {}), usage["usages"].get(rc), amount, wanted)
+            supply = inv["inventories"].get(rc, {}), usage["usages"].get(rc), amount
+            if rc in (cpu, ram):
+                sizes[rc] = supply
+            else:
+                fits &= _inventory_fits(*supply, amount)
     required = before.shape.expected()
     required[cpu], required[ram] = before.cpu, before.ram
     if not fits or totals != required or len(roots) != 1:
-        return False
+        return None
     (root,) = roots
     if capacity._admits(hosts.get(root), after) != "eligible":
-        return False
+        return None
     # Re-read the consumer after the inventory/usage reads: no credit after a move.
-    return client.placement(f"/allocations/{server_id}", None, deadline) == alloc
+    if client.placement(f"/allocations/{server_id}", None, deadline) != alloc:
+        return None
+    return root, after, sizes[cpu], sizes[ram]
 
 
-def _without_audio(flavor):
+def same_host_capacity(resident, server_id, old, target, policy, zone):
+    """Whether ``target`` fits on the resident's own host once the resident has left it."""
+    own = _own_host(resident, server_id, old, target, policy, zone)
+    if own is None:
+        return False
+    _, wanted, cpu, ram = own
+    return _inventory_fits(*cpu, wanted.cpu) and _inventory_fits(*ram, wanted.ram)
+
+
+def own_host_region(resident, server_id, old, probe, policy, zone):
+    """Every size with the GPUs of ``probe`` that fits on the resident's own host once the resident has left it."""
+    own = _own_host(resident, server_id, old, probe, policy, zone)
+    if own is None:
+        return None
+    root, demand, *supplies = own
+    host = next((row for row in policy["hosts"] if row["id"] == root and not row["removed"]), None)
+    if host is None or any(
+        host["gpu"].get(rc, 0) < amount
+        for rc, amount in demand.shape.expected().items()
+        if rc.startswith("CUSTOM_PCI_")
+    ):
+        return None
+    bound = []
+    for inventory, used, returned in supplies:
+        # Nova reports whole units; anything else is left to the exact check of one size.
+        if inventory.get("step_size") != 1 or not _inventory_fits(inventory, used, returned, inventory.get("min_unit")):
+            return None
+        free = int((inventory["total"] - inventory["reserved"]) * inventory["allocation_ratio"]) - used + returned
+        bound.append(min(free, inventory["max_unit"]))
+    region = capacity.size_region(host, demand.shape.cpu_class, tuple(bound))
+    if region is None or any(
+        inventory["min_unit"] > region[axis]["min"]
+        for axis, (inventory, _, _) in zip(("vcpus", "ram_mb"), supplies, strict=True)
+    ):
+        return None
+    return region
+
+
+def has_audio(flavor):
+    return bool(_gpu_shape(flavor)[1])
+
+
+def without_audio(flavor):
+    """The extra specs of a flavor without its audio function."""
     specs = dict(flavor.extra_specs or {})
     alias = specs.get(gpu_audio.ALIAS_SPEC)
     if isinstance(alias, str):
@@ -477,6 +529,6 @@ def current_flavor(info, flavors):
     flavor = next((item for item in flavors if item.name == actual.name), None)
     if flavor is None:
         raise Unsafe("old_flavor_missing")
-    if (actual.vcpus, actual.ram, _without_audio(actual)) != (flavor.vcpus, flavor.ram, _without_audio(flavor)):
+    if (actual.vcpus, actual.ram, without_audio(actual)) != (flavor.vcpus, flavor.ram, without_audio(flavor)):
         raise Unsafe("old_flavor_changed")
     return flavor.model_copy(update={"extra_specs": actual.extra_specs})

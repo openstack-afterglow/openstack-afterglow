@@ -25,6 +25,8 @@
 	"refresh": "Refresh schedule",
 	"openExtend": "Extend period",
 	"expiryDate": "Expires",
+	"never": "No expiry",
+	"neverHelp": "This resident GPU instance stays on for reservations and never expires. An administrator can set an expiry.",
 	"close": "Close",
 	"loading": "Loading usage schedule…",
 	"loadFailed": "The schedule could not be loaded. Refresh before making changes.",

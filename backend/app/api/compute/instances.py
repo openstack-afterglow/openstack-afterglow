@@ -235,6 +235,7 @@ def _resolve_names(servers: list, conn) -> list[dict]:
     for s in servers:
         d = s.model_dump()
         d["usage_expires_at"] = instance_usage.inventory_expiry(s)
+        d["usage_never_expires"] = instance_usage.inventory_never_expires(s)
         # flavor_name: _server_to_info에서 original_name으로 이미 설정된 경우 유지,
         # 없으면 flavor_id로 lookup (구형 마이크로버전)
         if not d.get("flavor_name") and s.flavor_id:

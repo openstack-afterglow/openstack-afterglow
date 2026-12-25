@@ -939,6 +939,23 @@ def _unavailable(demand: _Demand | None, checked_at: str) -> FlavorCapacityInfo:
     )
 
 
+def size_region(retained: dict, cpu_class: str, bound: tuple[int, int]) -> dict | None:
+    """The vCPU and memory range that one approved host provides for ``bound`` free units, or None."""
+    cpu = retained.get("pcpu" if cpu_class == _PCPU else "cpu", {"capacity": 0, "min": 1, "step": 1})
+    region = {}
+    for key, inventory, available, floor, ceiling, step in (
+        ("vcpus", cpu, bound[0], 2, 128, 2),
+        ("ram_mb", retained["ram"], bound[1], 1024, 2097152, 1024),
+    ):
+        stride = math.lcm(step, inventory["step"])
+        minimum = ((max(floor, inventory["min"]) + stride - 1) // stride) * stride
+        maximum = (min(ceiling, inventory["capacity"], available) // stride) * stride
+        if minimum > maximum:
+            return None
+        region[key] = {"min": minimum, "max": maximum, "step": stride}
+    return region
+
+
 def _verdict(
     demand: _Demand,
     hosts: dict[str, _Host],
@@ -1012,19 +1029,8 @@ def _verdict(
                     for capacity, used in [summary(provider, rc)]
                 ):
                     continue
-                cpu = retained.get("pcpu" if cpu_class == _PCPU else "cpu", {"capacity": 0, "min": 1, "step": 1})
-                region = {}
-                for key, inventory, available, floor, ceiling, step in (
-                    ("vcpus", cpu, bound[0], 2, 128, 2),
-                    ("ram_mb", retained["ram"], bound[1], 1024, 2097152, 1024),
-                ):
-                    stride = math.lcm(step, inventory["step"])
-                    minimum = ((max(floor, inventory["min"]) + stride - 1) // stride) * stride
-                    maximum = (min(ceiling, inventory["capacity"], available) // stride) * stride
-                    if minimum > maximum:
-                        break
-                    region[key] = {"min": minimum, "max": maximum, "step": stride}
-                if len(region) == 2:
+                region = size_region(retained, cpu_class, bound)
+                if region is not None:
                     key = tuple(region[axis][field] for axis in ("vcpus", "ram_mb") for field in ("min", "max", "step"))
                     if key not in region_keys:
                         regions.append(region)
