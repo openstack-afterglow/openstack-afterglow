@@ -714,7 +714,7 @@ async def save(
             items, _ = await managed_flavors._reconcile(
                 operator, lease, state, {}, requested_shapes=[shape], policy=policy
             )
-            if len(items) != 1 or items[0]["status"] not in {"created", "unchanged"}:
+            if len(items) != 1 or items[0]["status"] not in {"created", "unchanged", "updated"}:
                 raise HTTPException(409, "flavor_composition_native_conflict")
             # Re-prove native visibility and capacity before recording personal history.
             visible = {flavor.id: flavor for flavor in await asyncio.to_thread(nova.list_flavors, conn)}

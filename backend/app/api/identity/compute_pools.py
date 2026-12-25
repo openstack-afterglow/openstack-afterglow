@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from app.api.deps import get_admin_os_conn, require_admin, require_domain_manager
 from app.api.identity.iam import IamRoute
 from app.models.compute_pools import MAX_AMOUNT, PoolUpdate, ProjectLimitsUpdate
-from app.models.flavor_automation import HostUpdate, PolicyUpdate
-from app.services import compute_pools, domain_iam, flavor_automation_policy, pci_device_inventory
+from app.models.flavor_automation import HostUpdate, PolicyUpdate, ProfileAudioChange
+from app.services import compute_pools, domain_iam, flavor_automation_policy, gpu_audio_migration, pci_device_inventory
 
 router = APIRouter(route_class=IamRoute)
 NativeId = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")]
+ProfileName = Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
 RevisionQuery = Annotated[int, Query(ge=0, le=MAX_AMOUNT)]
 
 
@@ -111,6 +112,26 @@ async def put_automation_policy(
         revision=req.revision,
         gpu_profiles=[profile.model_dump() for profile in req.gpu_profiles],
         token_info=token_info,
+    )
+
+
+@router.get("/admin/flavor-automation/profiles/{name}/audio")
+async def preview_profile_audio(
+    name: ProfileName, attach: bool = False, _admin: dict = Depends(require_admin), conn=Depends(get_admin_os_conn)
+):
+    """What removing (or restoring) one GPU model's audio function would change. Reads only."""
+    return await gpu_audio_migration.preview(conn, name, attach=attach)
+
+
+@router.post("/admin/flavor-automation/profiles/{name}/audio")
+async def change_profile_audio(
+    name: ProfileName,
+    req: ProfileAudioChange,
+    admin: dict = Depends(require_admin),
+    conn=Depends(get_admin_os_conn),
+):
+    return await gpu_audio_migration.apply(
+        conn, name, revision=req.revision, attach=req.attach, manual=req.flavors, admin=admin
     )
 
 

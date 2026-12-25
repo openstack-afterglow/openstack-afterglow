@@ -64,6 +64,7 @@ _TENANT_KEY_PREFIX = "filter_tenant_id"
 
 _NAME_RE = re.compile(r"^[A-Z0-9_]{1,255}$")
 _PCI_ID_RE = re.compile(r"^[0-9A-F]{4}$")
+_CARD_RE = re.compile(r"(.+_[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[01][0-9A-Fa-f])\.[0-7]")
 _COUNT_RE = re.compile(r"^[0-9]{1,9}$")
 _GROUPED_KEY_RE = re.compile(r"^(?:resources|trait)[^:]+:")
 _SPEC_OPERATORS = frozenset(
@@ -243,8 +244,10 @@ class _ApprovedAliasCatalog:
         self.resources = set()
         for profile in profiles:
             if profile["enabled"]:
-                self.resources.update(profile["resource_requirements"])
-                for alias, resource in profile.get("alias_resource_classes", {}).items():
+                # Servers created before their profile lost the audio function still have it.
+                audio = profile.get("detached_audio", {}).get("alias_resource_classes", {})
+                self.resources.update(profile["resource_requirements"], audio.values())
+                for alias, resource in (profile.get("alias_resource_classes", {}) | audio).items():
                     if alias in self.aliases and self.aliases[alias] != resource:
                         raise _Unsupported("approved PCI alias identity conflict")
                     self.aliases[alias] = resource
@@ -732,6 +735,27 @@ def _admits(host: _Host | None, demand: _Demand) -> str:
     return "eligible"
 
 
+def _is_card_class(resource_class: str) -> bool:
+    """A GPU or its audio function, by the catalog. Ports of one network card can be used separately."""
+    vendor, _, device = resource_class.removeprefix("CUSTOM_PCI_").partition("_")
+    return device in gpu_inventory.PCI_DEVICE_MAP.get(vendor, {})
+
+
+def _card_mates(body: dict) -> dict[str, frozenset[str]]:
+    """PCI provider -> providers of the other functions of the same card.
+
+    Nova names a PCI provider ``<host>_<domain:bus:slot.function>``. Functions of one slot share an IOMMU group:
+    while a server holds one of them, another server cannot start with the others. A function that Nova does not
+    track is not listed, but then no server can hold it either.
+    """
+    cards: dict[tuple[Any, str], set[str]] = {}
+    for provider in _list(body, "resource_providers"):
+        name = _CARD_RE.fullmatch(str(provider.get("name") or ""))
+        if name:
+            cards.setdefault((provider.get("root_provider_uuid"), name[1].upper()), set()).add(provider["uuid"])
+    return {provider: frozenset(card - {provider}) for card in cards.values() for provider in card}
+
+
 def _provider_roots(body: dict) -> dict[str, str]:
     """Provider -> root map from one /resource_providers read, validated for consistency."""
     roots: dict[str, str] = {}
@@ -779,6 +803,7 @@ class _Snapshot:
     def __init__(self) -> None:
         self._facts: _HostFacts | None = None
         self._roots: dict[str, str] | None = None
+        self._card_mates: dict[str, frozenset[str]] = {}
         self._max_units: dict[str, dict[str, int]] = {}
         self._shapes: dict[_Shape, _ShapeView] = {}
         # A failed shape stays failed for this snapshot: polls during an outage do not hammer Placement.
@@ -794,7 +819,9 @@ class _Snapshot:
         if self._roots is None:
             body = client.placement("/resource_providers", None, deadline)
             assert body is not None
-            self._roots = _provider_roots(body)
+            roots = _provider_roots(body)
+            self._card_mates = _card_mates(body)
+            self._roots = roots
         return self._roots
 
     def max_unit(self, client: _Client, deadline: float, provider: str, resource_class: str) -> int:
@@ -859,6 +886,27 @@ class _Snapshot:
             roots.setdefault(root, []).append(amounts)
 
         raw_summaries = _dict(body.get("provider_summaries"), "provider summaries")
+
+        def mate_in_use(amounts: dict[tuple[str, str], int]) -> bool:
+            # Placement reports the use of every provider of a candidate's host, requested or not.
+            return any(
+                _int(_dict(record, "provider summary resource"), "used", 0) > 0
+                for provider, resource_class in amounts
+                if _is_card_class(resource_class)
+                for mate in self._card_mates.get(provider, ())
+                for record in _dict(raw_summaries.get(mate, {}).get("resources", {}), "resources").values()
+            )
+
+        # Placement sees a free GPU although another server holds the audio function of the same card, or the
+        # reverse. Such a server cannot start, so the card is not free.
+        blocked = False
+        for root, candidates in list(roots.items()):
+            usable = [amounts for amounts in candidates if not mate_in_use(amounts)]
+            blocked = blocked or len(usable) < len(candidates)
+            if usable:
+                roots[root] = usable
+            else:
+                del roots[root]
         summaries: dict[str, dict[str, tuple[int, int]]] = {}
         for provider in {
             provider for candidates in roots.values() for amounts in candidates for provider, _ in amounts
@@ -870,7 +918,7 @@ class _Snapshot:
                 for rc, record in resources.items()
             }
         missing_class = False
-        if not roots and not unexplained:
+        if not roots and not unexplained and not blocked:
             # Live Placement already rejects unregistered classes with HTTP 400; this covers empty answers too.
             missing_class = not all(self.class_exists(client, deadline, rc) for rc in sorted(shape.custom_classes()))
         return _ShapeView(

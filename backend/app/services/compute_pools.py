@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.models.compute_pools import IDENTIFIER_PATTERN, MAX_AMOUNT, MAX_PROJECTS, NativePoolPolicy
-from app.services import flavor_automation_policy, identity_roles, keystone
+from app.services import flavor_automation_policy, gpu_audio, identity_roles, keystone
 
 POLICY_KEY = "afterglow_compute_pool"
 _MAX_BYTES = 1_048_576
@@ -692,16 +692,17 @@ async def approved_gpu_projection(extra_specs, capabilities):
             if not profile.get("enabled") or not count or len(requirements) != 1:
                 continue
             expected = dict(profile["extra_specs"])
-            try:
-                expected_aliases = alias_counts(expected)
-            except ValueError as exc:
-                raise ComputePoolUnavailable("compute_pool_gpu_accounting_unqualified") from exc
-            scaled_aliases = {name: amount * count for name, amount in expected_aliases.items()}
+            # The same GPUs with and without their audio function: flavors change one after another, and a
+            # running server keeps the request it was created with.
+            scaled_aliases = [
+                {name: amount * count for name, amount in alias_counts({gpu_audio.ALIAS_SPEC: alias}).items()}
+                for alias in gpu_audio.alias_requests(profile)
+            ] or [{}]
             for key in expected:
                 if RESOURCE_SPEC_PATTERN.fullmatch(key):
                     expected[key] = str(int(expected[key]) * count)
             # Alias ordering is not identity; each exact name and quantity is.
-            if requested_aliases != scaled_aliases:
+            if requested_aliases not in scaled_aliases:
                 continue
             if {key: value for key, value in request.items() if key != "pci_passthrough:alias"} != {
                 key: value for key, value in expected.items() if key != "pci_passthrough:alias"

@@ -25,7 +25,7 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     UpdateGpuReservationRequest,
 )
-from app.services import compute_pools, gpu_access, identity_roles, nova
+from app.services import compute_pools, gpu_access, gpu_audio, identity_roles, nova
 from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
 
 _logger = logging.getLogger(__name__)
@@ -74,6 +74,8 @@ async def _storage():
 
 
 def _profile_fingerprint(profile: dict[str, Any]) -> str:
+    # Removing the audio function does not change which GPUs were promised, so it does not change the digest.
+    profile = gpu_audio.with_audio(profile)
     evidence = {
         key: profile.get(key)
         for key in ("name", "resource_class", "resource_requirements", "extra_specs", "alias_resource_classes")
