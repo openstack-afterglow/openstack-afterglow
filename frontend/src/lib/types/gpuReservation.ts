@@ -117,3 +117,52 @@ export interface ResidentMetricsResponse {
 	step_s: number;
 	lanes: ResidentLaneMetrics[];
 }
+
+export type ResidentPhase = 'queued' | 'creating' | 'booting' | 'address' | 'ssh' | 'ready' | 'removing' | 'resizing';
+
+export interface ResidentBookingSummary {
+	reservation_id: string;
+	/** Linux account name, like `booked_by`. */
+	user: string | null;
+	status: string;
+	gpu_indices: number[] | null;
+	starts_at: string;
+	ends_at: string;
+}
+
+/** What the server has observed about one resident instance. Managers only. */
+export interface ResidentStatus extends ResidentInstance {
+	phase: ResidentPhase;
+	created_at: string;
+	changed_at: string;
+	/** `stopped`: the worker leaves instances in `error` alone, so its last check is history. */
+	check: { checked_at: string | null; state: 'current' | 'stale' | 'unknown' | 'stopped' };
+	ssh: 'ok' | 'failed' | 'waiting' | 'unknown';
+	fixed_ip: string | null;
+	access_mode: 'public' | 'private';
+	bookings: { current: ResidentBookingSummary[]; next: ResidentBookingSummary | null; count: number };
+	resize: { step: string; result: string | null; error_code: string | null } | null;
+	volumes: { total: number; working: number; failed: number };
+	vpn: { enabled: boolean; gateway: string | null; last_error_code: string | null };
+}
+
+export interface ResidentStatusResponse {
+	observed_at: string;
+	residents: ResidentStatus[];
+}
+
+export type SshReach = 'open' | 'limited' | 'closed' | 'unknown';
+
+export interface ResidentPreflight {
+	limit_reached: boolean;
+	limit: number;
+	/** Null when the groups could not be read: say so instead of claiming that SSH gets through. */
+	security_groups: { id: string; name: string; ssh: SshReach }[] | null;
+	default_always_attached: boolean;
+	instance_ssh: SshReach | null;
+}
+
+/** `GET /gpu-reservations/{id}`: one booking of the caller. */
+export interface OwnGpuReservation extends GpuReservation {
+	vpn_required: boolean;
+}
