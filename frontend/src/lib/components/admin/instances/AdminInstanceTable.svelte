@@ -80,7 +80,7 @@
 					<button type="button" data-tour={index === 0 ? 'admin-compute-row-open' : undefined} class="min-h-11 min-w-0 flex-1 line-clamp-2 break-words text-left font-medium text-ink-0 underline-offset-4 hover:text-warm-text-hover hover:underline" title={s.name || s.id} onclick={() => onOpen(s)}>{s.name || s.id.slice(0, 8)}</button><StatusChip status={s.status} kind="server" />
 				</div>
 				<ResourceIdentifier id={s.id} />
-				{#if s.usage_expires_at}<UsageExpiryNotice expiresAt={s.usage_expires_at} />{/if}
+				{#if s.usage_expires_at || s.usage_never_expires}<UsageExpiryNotice expiresAt={s.usage_expires_at ?? null} />{/if}
 				<div class="space-y-1 break-words text-xs text-ink-2"><p>{t('instances.table.flavor')}: {s.flavor_display_name ?? (s.flavor || '—')}</p><p>{t('instances.table.host')}: {s.host || '—'}</p><div>{t('instances.table.fixedIp')}: {@render ipAddresses(s.fixed_ips)}</div><div>{t('instances.table.floatingIp')}: {@render ipAddresses(s.floating_ips)}</div><p>{t('instances.table.project')}</p>{@render ownership(s)}</div>
 				{#snippet actions()}{#if s.status === 'ERROR' && onRecover}<Button variant="secondary" size="sm" onclick={() => onRecover(s)}>{t('instances.table.recover')}</Button>{/if}{/snippet}
 				{#snippet details()}<div class="space-y-2 break-words text-xs text-ink-2"><ResourceIdentifier id={s.id} compact={false} /><p>{t('instances.table.createdAt')}: {s.created_at?.slice(0, 10) ?? '—'}</p>{#if s.fault}<p>{s.fault}</p>{/if}</div>{/snippet}
@@ -128,7 +128,7 @@
 					<td class="p-0">
 						<button type="button" data-tour={index === 0 ? 'admin-compute-row-open' : undefined} onclick={() => onOpen(s)} class="block w-full py-1 pr-4 font-medium text-ink-0 underline-offset-4 hover:text-warm-text-hover hover:underline transition-colors text-left" title={s.name || s.id}><span class="block max-w-56 truncate">{s.name || s.id.slice(0, 8)}</span></button>
 						<ResourceIdentifier id={s.id} />
-						{#if s.usage_expires_at}<UsageExpiryNotice expiresAt={s.usage_expires_at} />{/if}
+						{#if s.usage_expires_at || s.usage_never_expires}<UsageExpiryNotice expiresAt={s.usage_expires_at ?? null} />{/if}
 					</td>
 					<td class="py-2 pr-4">
 						<div class="flex items-center gap-1.5">

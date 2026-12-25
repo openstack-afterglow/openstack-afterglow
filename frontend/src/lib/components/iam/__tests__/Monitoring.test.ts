@@ -289,4 +289,28 @@ describe('unified current-domain monitoring', () => {
 		expect(within(inventory).queryByText(t('noObservations'))).toBeNull();
 		expect(search.isConnected).toBe(true);
 	});
+	it('shows a manager the room inside the domain ceiling and which service of a partial save is still open', async () => {
+		const volume = { backups: { limit: 3, in_use: 1, reserved: 0 }, gigabytes: { limit: 10, in_use: 2, reserved: 0 } };
+		api.get.mockImplementation((path: string) => path.endsWith('/projects/project-a/quotas') ? Promise.resolve({ ...quota, volume, availability: { ...quota.availability, volume: true }, errors: {} })
+			: path.endsWith('/quotas') ? Promise.resolve({ ...budgets, ceilings: { backups: 10, gigabytes: 50 }, allocations: { backups: { limit: 8, status: 'ready', within_budget: true }, gigabytes: { limit: -1, status: 'unlimited', within_budget: false } }, project_allocations: { 'project-a': volume } })
+			: Promise.resolve(fixture(path)));
+		api.put.mockResolvedValue({ domain_id: 'domain-a', project_id: 'project-a', operation_id: 'op', status: 'partial', updated: [], errors: { volume: 'native_request_refused' } });
+		render(IamQuotas, { session, onDenied: vi.fn() });
+		await fireEvent.click(await screen.findByRole('button', { name: t('editProject') }));
+		const backups = await screen.findByLabelText(t('field.backups')) as HTMLInputElement;
+		expect(backups.value).toBe('3');
+		expect(screen.getByText(t('roomWithin', { value: '5' }))).toBeTruthy();
+		expect(screen.getByText(t('roomUnknown'))).toBeTruthy();
+		await fireEvent.input(backups, { target: { value: '5' } });
+		await fireEvent.click(screen.getByRole('button', { name: t('save') }));
+		await screen.findByText(`${t('service.volume')}: ${t('problem.native_request_refused', { field: '' })}`);
+		expect(api.put.mock.calls[0].slice(0, 2)).toEqual(['/api/v1/iam/projects/project-a/quotas', { backups: 5 }]);
+	});
+	it('explains a refusal by the domain ceiling instead of showing its code', async () => {
+		api.put.mockRejectedValue(new ApiError(409, 'quota_unlimited_not_allowed:cores'));
+		render(IamQuotas, { session, onDenied: vi.fn() });
+		await fireEvent.input(await screen.findByLabelText(t('field.cores')), { target: { value: '-1' } });
+		await fireEvent.click(screen.getByRole('button', { name: t('save') }));
+		await screen.findByText(t('problem.quota_unlimited_not_allowed', { field: t('field.cores') }));
+	});
 });

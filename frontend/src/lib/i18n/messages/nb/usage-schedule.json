@@ -25,6 +25,8 @@
 	"refresh": "Oppdater bruksperiode",
 	"openExtend": "Forleng perioden",
 	"expiryDate": "Utløper",
+	"never": "Utløper ikke",
+	"neverHelp": "Denne faste GPU-instansen holdes i gang for reservasjoner og utløper ikke. En administrator kan angi en utløpsdato.",
 	"close": "Lukk",
 	"loading": "Laster bruksperiode…",
 	"loadFailed": "Bruksperioden kunne ikke lastes. Oppdater før du gjør endringer.",

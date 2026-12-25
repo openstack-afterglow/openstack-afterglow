@@ -120,7 +120,7 @@ describe('instance recovery dialog', () => {
 		const callbacks = openModal();
 		await screen.findByText(/without rebooting the guest/);
 		expect(screen.queryByText('Request a hard guest restart')).toBeNull();
-		expect(screen.getByText(/Type “Recovery test VM” exactly/)).toBeTruthy();
+		expect(screen.getByText(serverName, { selector: 'code' })).toBeTruthy();
 		const textbox = screen.getByRole('textbox', { name: 'Confirm instance name' });
 		const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Run recovery' });
 		expect(button.disabled).toBe(true);

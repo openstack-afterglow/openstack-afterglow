@@ -956,6 +956,7 @@ def test_ssh_command_is_visible_only_to_the_reservation_owner():
         resource_released_at=None,
         revision="b" * 32,
         access_user="alice",
+        ssh_public_key=ED25519,
         floating_ip="203.0.113.7",
         fixed_ip="10.0.0.7",
         note=None,

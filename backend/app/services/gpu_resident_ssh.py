@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.db import GpuResidentInstance, GpuResidentManagementKey
-from app.models.gpu_reservations import normalize_ssh_public_key
+from app.models.gpu_reservations import normalize_ssh_public_keys
 from app.services import gpu_access, k3s_crypto
 from app.services import gpu_reservations as base
 from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
@@ -191,16 +191,19 @@ async def grant(
     address: str,
     reservation_id: str,
     user: str,
-    public_key: str,
+    public_keys: str,
     expires_at: datetime,
     gpu_indices: list[int] | None = None,
 ) -> None:
-    """Open the account for this booking. Repeating it for the same booking ends nothing that runs."""
+    """Open the account for this booking. ``public_keys`` has one key per line; all of them work.
+
+    Repeating it for the same booking ends nothing that runs.
+    """
     expires = (expires_at.astimezone(UTC) if expires_at.tzinfo else expires_at).strftime("%Y%m%d%H%M%SZ")
     arguments = ["grant", _booking_account(resident, user), str(UUID(reservation_id)), expires]
     if gpu_indices:
         arguments.append(",".join(map(str, gpu_indices)))
-    await _access(resident, address, *arguments, stdin=normalize_ssh_public_key(public_key) + "\n")
+    await _access(resident, address, *arguments, stdin=normalize_ssh_public_keys(public_keys))
 
 
 async def revoke(resident: GpuResidentInstance, address: str, reservation_id: str, user: str) -> None:

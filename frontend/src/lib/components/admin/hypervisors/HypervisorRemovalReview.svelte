@@ -6,7 +6,7 @@
 	import Card from '$lib/components/ui/Card.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import StatusChip from '$lib/components/ui/StatusChip.svelte';
-	import TextInput from '$lib/components/ui/TextInput.svelte';
+	import ConfirmTextField from '$lib/components/ui/ConfirmTextField.svelte';
 	import TextareaInput from '$lib/components/ui/TextareaInput.svelte';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import {
@@ -383,9 +383,7 @@
 					<input type="checkbox" required bind:checked={computeStopped} disabled={busy || !usableReview} />
 					<span>{t('hypervisors.removal.computeStopped')}</span>
 				</label>
-				<Field label={t('hypervisors.removal.exactHostname')} for={hostnameId} required help={t('hypervisors.removal.hostnameHelp', { hostname: report.hostname })} error={hostnameError} class="min-w-0">
-					<TextInput id={hostnameId} required bind:value={confirmHostname} disabled={busy || !usableReview} ariaInvalid={!!hostnameError} />
-				</Field>
+				<ConfirmTextField id={hostnameId} expected={report.hostname} bind:value={confirmHostname} label={t('hypervisors.removal.exactHostname')} help={t('hypervisors.removal.hostnameHelp')} error={hostnameError} disabled={busy || !usableReview} />
 				<Field label={t('hypervisors.removal.reason')} for={reasonId} required help={t('hypervisors.removal.reasonHelp')} error={reasonError}>
 					<TextareaInput id={reasonId} rows={3} required bind:value={reason} disabled={busy || !usableReview} ariaInvalid={!!reasonError} />
 				</Field>

@@ -86,3 +86,24 @@ it.each([true, false])('keeps consecutive edits bound to the same field while li
 	await fireEvent.click(screen.getByRole('button', { name: t('save') }));
 	expect(onSave).toHaveBeenCalledExactlyOnceWith({ instances: 1, cores: 200, ram: 3 });
 });
+
+it('edits the backup count with its use and only shows the derived backup capacity', async () => {
+	const onSave = vi.fn();
+	const { container } = render(QuotaEditor, { projectMode: true, onSave, notes: { backups: 'room note' },
+		values: { backups: 10, gigabytes: 100, per_volume_gigabytes: -1 },
+		native: { project_id: 'project-a', compute: null, network: null, file_storage: null, availability: { volume: true }, errors: {},
+			volume: { backups: { limit: 10, in_use: 4, reserved: 0 }, gigabytes: { limit: 100, in_use: 50 }, per_volume_gigabytes: { limit: -1, in_use: 0 }, backup_gigabytes: { limit: 300, in_use: 80 } } } });
+	expect(screen.getByTestId('derived-backup-capacity').textContent).toBe(t('backupCapacityUse', { limit: '300', used: '80' }));
+	expect(container.querySelector('input[id$="-backup_gigabytes"]')).toBeNull();
+	expect(screen.getByText('room note')).toBeTruthy();
+	await fireEvent.input(container.querySelector('input[id$="-gigabytes"]:not([id*="share"]):not([id*="per_volume"])')!, { target: { value: '200' } });
+	expect(screen.getByTestId('derived-backup-capacity').textContent).toBe(t('backupCapacityUse', { limit: '600', used: '80' }));
+	await fireEvent.input(screen.getByLabelText(t('field.backups')), { target: { value: '25' } });
+	await fireEvent.click(screen.getByRole('button', { name: t('save') }));
+	expect(onSave).toHaveBeenCalledExactlyOnceWith({ backups: 25, gigabytes: 200 });
+});
+it('keeps the size of one volume out of domain policies', () => {
+	render(QuotaEditor, { values: {}, onSave: vi.fn() });
+	expect(screen.queryByText(t('field.per_volume_gigabytes'))).toBeNull();
+	expect(screen.getByLabelText(t('field.backups'))).toBeTruthy();
+});
