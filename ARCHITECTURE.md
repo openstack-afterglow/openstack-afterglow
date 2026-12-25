@@ -2587,9 +2587,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
-  "reviewed_at": "2026-12-25T17:36:10Z",
-  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
+  "source_sha256": "c510bcd66ffaabbddad94d12aaaecf546df3c7cc2c26b01b5211f1e37d3eb9ed",
+  "reviewed_at": "2026-12-25T18:34:08Z",
+  "summary": "Resident size by vCPU and memory through the flavor composer, and one shared field for typed confirmations"
 }
 ```
 <!-- architecture-review:end -->
