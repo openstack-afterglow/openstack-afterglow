@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import time
 from datetime import UTC, datetime
 from urllib.parse import quote, urlsplit
@@ -12,12 +14,17 @@ from sqlalchemy import delete, select
 
 from app.database import get_session_factory
 from app.models.db import VmGithubSshUser
+from app.models.gpu_reservations import normalize_ssh_public_key, ssh_key_identity
 from app.services.cache import cached_call
 from app.services.ssh_access import normalize_github_username
 
 _API_ORIGIN = "https://api.github.com"
 _CACHE_TTL_SECONDS = 600
 _HISTORY_LIMIT = 20
+# Long enough for a booking right after its preview, short enough to see a key that was just added on GitHub.
+_KEYS_CACHE_TTL_SECONDS = 60
+_KEYS_DEADLINE_SECONDS = 12
+MAX_KEYS = 30
 _MAX_RESPONSE_BYTES = 262_144
 _TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 _HEADERS = {
@@ -40,6 +47,22 @@ class GitHubSshInvalid(ValueError):
 
 
 class GitHubSshNotFound(GitHubSshInvalid):
+    pass
+
+
+class GitHubSshMoved(GitHubSshUnavailable):
+    """GitHub answered with a redirect, for example for a renamed account."""
+
+
+class GitHubSshNoKeys(GitHubSshInvalid):
+    pass
+
+
+class GitHubSshNoSupportedKeys(GitHubSshNoKeys):
+    pass
+
+
+class GitHubSshTooManyKeys(GitHubSshInvalid):
     pass
 
 
@@ -79,7 +102,7 @@ async def _json_get(client: httpx.AsyncClient, path: str) -> object:
     try:
         async with client.stream("GET", path) as response:
             if response.is_redirect:
-                raise GitHubSshUnavailable("GitHub 조회가 안전하지 않은 리디렉션을 반환했습니다.")
+                raise GitHubSshMoved("GitHub 조회가 안전하지 않은 리디렉션을 반환했습니다.")
             if response.status_code in {403, 429}:
                 raise GitHubSshRateLimited(_retry_after(response.headers))
             if response.status_code == 404:
@@ -172,24 +195,56 @@ def _validate_public_keys(payload: object) -> None:
     if not isinstance(payload, list):
         raise GitHubSshUnavailable("GitHub 응답이 유효하지 않습니다.")
     if not payload:
-        raise GitHubSshInvalid("GitHub 계정에 공개 SSH 키가 없습니다.")
-    record = payload[0]
+        raise GitHubSshNoKeys("GitHub 계정에 공개 SSH 키가 없습니다.")
+    _key_text(payload[0])
+
+
+def _key_text(record: object) -> str:
     if not isinstance(record, dict):
         raise GitHubSshUnavailable("GitHub 응답이 유효하지 않습니다.")
     key = record.get("key")
     if not isinstance(key, str) or not key.strip() or any(char in key for char in ("\r", "\n", "\x00")):
         raise GitHubSshUnavailable("GitHub 응답이 유효하지 않습니다.")
+    return key
 
 
-async def _resolve_origin(username: str) -> dict[str, object]:
-    encoded = quote(username, safe="")
-    async with httpx.AsyncClient(
+def _supported_keys(payload: object) -> dict[str, object]:
+    """The keys an account can log in with, and the types that are left out."""
+    _validate_public_keys(payload)
+    if len(payload) > MAX_KEYS:
+        raise GitHubSshTooManyKeys("GitHub 계정의 공개 SSH 키가 너무 많습니다.")
+    keys: dict[str, dict[str, object]] = {}
+    skipped: list[str] = []
+    for record in payload:
+        parts = _key_text(record).split(None, 2)
+        try:
+            public_key = normalize_ssh_public_key(" ".join(parts[:2]))
+            ssh_key_identity(public_key)
+        except ValueError:
+            skipped.append(parts[0] if re.fullmatch(r"[a-z0-9@.-]{1,64}", parts[0]) else "unknown")
+            continue
+        comment = parts[2].strip()[:128] if len(parts) == 3 else ""
+        keys.setdefault(
+            public_key, {"public_key": public_key, "comment": comment if comment and comment.isprintable() else None}
+        )
+    if not keys:
+        raise GitHubSshNoSupportedKeys("GitHub 계정에 지원하는 형식의 공개 SSH 키가 없습니다.")
+    return {"keys": list(keys.values()), "skipped": sorted(set(skipped))}
+
+
+def _client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
         base_url=_API_ORIGIN,
         timeout=_TIMEOUT,
         follow_redirects=False,
         trust_env=False,
         headers=_HEADERS,
-    ) as client:
+    )
+
+
+async def _resolve_origin(username: str) -> dict[str, object]:
+    encoded = quote(username, safe="")
+    async with _client() as client:
         profile = _parse_profile(await _json_get(client, f"/users/{encoded}"))
         _validate_public_keys(await _json_get(client, f"/users/{encoded}/keys?per_page=1"))
     return profile
@@ -205,6 +260,26 @@ async def resolve_profile(username: str) -> dict[str, object]:
         f"afterglow:github_ssh:{normalized.lower()}",
         _CACHE_TTL_SECONDS,
         load,
+    )
+
+
+async def resolve_keys(username: str, *, refresh: bool = False) -> dict[str, object]:
+    """Every supported public key of a personal account, in GitHub's order, with the account's permanent ID."""
+    normalized = _normalize_username(username)
+    encoded = quote(normalized, safe="")
+
+    async def load() -> dict[str, object]:
+        try:
+            async with asyncio.timeout(_KEYS_DEADLINE_SECONDS), _client() as client:
+                profile = _parse_profile(await _json_get(client, f"/users/{encoded}"))
+                # One more than the limit shows that there are too many.
+                payload = await _json_get(client, f"/users/{encoded}/keys?per_page={MAX_KEYS + 1}")
+        except TimeoutError as exc:
+            raise GitHubSshUnavailable("GitHub 공개키 조회 시간이 초과되었습니다.") from exc
+        return {"id": profile["id"], "login": profile["login"], **_supported_keys(payload)}
+
+    return await cached_call(
+        f"afterglow:github_ssh_keys:{normalized.lower()}", _KEYS_CACHE_TTL_SECONDS, load, refresh=refresh
     )
 
 
@@ -262,6 +337,26 @@ async def verify_and_record(*, user_id: str, username: str) -> dict[str, object]
     profile = await resolve_profile(username)
     verified_at = await _upsert_history(user_id=user_id, profile=profile)
     return {**profile, "verified_at": verified_at}
+
+
+async def record_verified(*, user_id: str, account: dict[str, object]) -> None:
+    """Add an account that ``resolve_keys`` returned to the user's verified accounts."""
+    await _upsert_history(user_id=user_id, profile=account)
+
+
+async def delete_history(*, user_id: str, github_user_id: int) -> None:
+    factory = get_session_factory()
+    if factory is None:
+        raise GitHubSshHistoryUnavailable("GitHub 사용자 기록 저장소를 사용할 수 없습니다.")
+    try:
+        async with factory() as session, session.begin():
+            await session.execute(
+                delete(VmGithubSshUser).where(
+                    VmGithubSshUser.user_id == user_id, VmGithubSshUser.github_user_id == github_user_id
+                )
+            )
+    except Exception as exc:
+        raise GitHubSshHistoryUnavailable("GitHub 사용자 기록을 삭제하지 못했습니다.") from exc
 
 
 async def list_history(*, user_id: str) -> list[dict[str, object]]:
