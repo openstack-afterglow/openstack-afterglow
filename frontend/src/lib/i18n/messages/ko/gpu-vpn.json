@@ -44,7 +44,8 @@
 	"manage.remove": "게이트웨이 삭제",
 	"manage.removeConfirm": "VPN 게이트웨이와 이 게이트웨이의 모든 설정 파일을 삭제합니다. 되돌릴 수 없습니다.",
 	"create.vpnOnly": "사설 IP만 쓰고 VPN으로 접속",
-	"create.vpnOnlyHelp": "공인 IP를 할당하지 않습니다. Afterglow 서버가 이 네트워크의 SSH에 직접 접속할 수 있어야 인스턴스를 예약에 쓸 수 있습니다.",
+	"create.vpnOnlyHelp": "이 인스턴스는 예약 VPN으로만 접속할 수 있습니다. Afterglow는 계정과 키 관리에만 쓰는 관리용 주소를 따로 만들며, 이 주소로는 다른 사람이 접속할 수 없습니다.",
+	"create.vpnOnlyNeedsSetup": "클라우드 관리자가 예약 VPN의 관리 네트워크를 설정하면 사용할 수 있습니다.",
 	"create.privateAddress": "{address} (사설 IP, VPN 필요)",
 	"error.load": "VPN 상태를 새로 고치지 못했습니다. 아래 내용은 최신이 아닐 수 있습니다.",
 	"error.generic": "VPN 작업을 완료하지 못했습니다. 잠시 후 다시 시도하세요.",
@@ -60,5 +61,13 @@
 	"error.replacing": "이전 게이트웨이를 삭제하고 있습니다. 삭제된 뒤 다시 만들기를 한 번 더 누르세요.",
 	"error.delegation": "상주 인스턴스의 위임 권한을 쓸 수 없어 VPN을 갱신하지 못합니다. 도메인 매니저가 인스턴스를 확인해야 합니다.",
 	"error.privateUnreachable": "Afterglow 서버가 이 사설 네트워크의 SSH에 접속하지 못합니다. 네트워크 경로와 보안 그룹을 확인하세요.",
+	"error.managementSetup": "사설 IP만 쓰는 인스턴스에 필요한 관리 네트워크가 설정되지 않았습니다. 클라우드 관리자에게 요청하세요.",
+	"error.managementRoute": "이 네트워크의 라우터가 Afterglow 관리 네트워크에 연결되어 있지 않습니다. 라우터의 외부 네트워크를 확인하거나 다른 네트워크를 선택하세요.",
+	"error.managementUnreachable": "Afterglow가 관리용 주소로 SSH에 접속하지 못했습니다. 부팅이 끝난 뒤에도 계속되면 클라우드 관리자가 관리 네트워크와 출발지 주소 설정을 확인해야 합니다.",
+	"error.floatingIp": "Floating IP를 준비하지 못했습니다. 프로젝트 할당량과 네트워크를 확인하세요. 자동으로 다시 시도합니다.",
+	"error.groupOpen": "보안 그룹이나 포트 보안 설정 때문에 VPN 밖에서도 SSH 또는 추가 포트에 접속할 수 있습니다. 해당 규칙을 제거하거나 다른 보안 그룹을 선택하세요.",
+	"error.privateNetwork": "사설 IP만 쓰려면 외부 네트워크가 아닌 프로젝트 네트워크를 선택하세요.",
+	"error.sshClosed": "SSH 포트(TCP 22)를 여는 보안 그룹 규칙이 없습니다. Afterglow 서버와 예약자의 접속을 허용하면 자동으로 준비를 이어 갑니다.",
+	"error.groupInUse": "이 인스턴스의 보안 그룹을 다른 인스턴스가 쓰고 있어 제거를 마치지 못했습니다. 그 인스턴스에서 보안 그룹을 해제하세요.",
 	"error.releasePending": "VPN 접속이 닫힌 것을 확인한 뒤 인스턴스를 제거합니다."
 }

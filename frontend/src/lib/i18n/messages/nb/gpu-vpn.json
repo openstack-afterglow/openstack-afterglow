@@ -44,7 +44,8 @@
 	"manage.remove": "Slett gateway",
 	"manage.removeConfirm": "Dette sletter VPN-gatewayen og alle konfigurasjonsfilene for den. Det kan ikke angres.",
 	"create.vpnOnly": "Bruk bare privat IP og koble til via VPN",
-	"create.vpnOnlyHelp": "Ingen offentlig IP tildeles. Instansen kan bare reserveres hvis Afterglow-serveren selv når SSH på dette nettverket.",
+	"create.vpnOnlyHelp": "Instansen kan bare nås gjennom reservasjons-VPN-et. Afterglow har en egen administrasjonsadresse som bare brukes til å administrere kontoer og nøkler; ingen andre kan koble til den.",
+	"create.vpnOnlyNeedsSetup": "Tilgjengelig når en skyadministrator har satt opp administrasjonsnettverket for reservasjons-VPN-et.",
 	"create.privateAddress": "{address} (privat IP, krever VPN)",
 	"error.load": "VPN-statusen kunne ikke oppdateres. Det du ser, kan være utdatert.",
 	"error.generic": "VPN-endringen kunne ikke fullføres. Prøv igjen om litt.",
@@ -60,5 +61,13 @@
 	"error.replacing": "Den gamle gatewayen slettes fortsatt. Opprett den på nytt når den er borte.",
 	"error.delegation": "VPN kan ikke oppdateres fordi den delegerte tilgangen til den faste instansen ikke virker. En domeneansvarlig må sjekke instansen.",
 	"error.privateUnreachable": "Afterglow-serveren når ikke SSH på dette private nettverket. Kontroller ruten og sikkerhetsgruppen.",
+	"error.managementSetup": "Administrasjonsnettverket som trengs for instanser med bare privat IP, er ikke satt opp. Kontakt en skyadministrator.",
+	"error.managementRoute": "Ruteren i dette nettverket er ikke koblet til administrasjonsnettverket til Afterglow. Kontroller ruterens eksterne nettverk, eller velg et annet nettverk.",
+	"error.managementUnreachable": "Afterglow når ikke SSH på administrasjonsadressen. Hvis dette fortsetter etter at instansen har startet, må en skyadministrator kontrollere administrasjonsnettverket og kildeadressene.",
+	"error.floatingIp": "Den flytende IP-en kunne ikke klargjøres. Kontroller prosjektkvoten og nettverket. Dette prøves på nytt automatisk.",
+	"error.groupOpen": "En sikkerhetsgruppe eller innstillingen for portsikkerhet gjør at SSH eller en ekstra port kan nås utenfor VPN-et. Fjern regelen, eller velg en annen sikkerhetsgruppe.",
+	"error.privateNetwork": "Velg et prosjektnettverk i stedet for et eksternt nettverk for å bruke bare privat IP.",
+	"error.sshClosed": "Ingen sikkerhetsgrupperegel åpner SSH-porten (TCP 22). Tillat tilgang fra Afterglow-serveren og fra dem som reserverer, så fortsetter klargjøringen automatisk.",
+	"error.groupInUse": "En annen instans bruker sikkerhetsgruppen til denne instansen, så fjerningen kan ikke fullføres. Fjern gruppen fra den andre instansen.",
 	"error.releasePending": "Instansen fjernes når det er bekreftet at VPN-tilgangen er stengt."
 }

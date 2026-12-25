@@ -33,7 +33,7 @@ const gateway = (values: Partial<VpnGateway> = {}): VpnGateway => ({
 	gateway_id: 'gw', state: 'ready', last_error_code: null, unused: false, profile: profile(), ...values,
 });
 const overview = (values: Partial<VpnOverview> = {}): VpnOverview => ({
-	available: true, can_manage: false, residents: [resident()], gateways: [gateway()], ...values,
+	available: true, private_only_available: true, can_manage: false, residents: [resident()], gateways: [gateway()], ...values,
 });
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const title = () => screen.queryByRole('heading', { name: t('title') });
