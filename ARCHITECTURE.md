@@ -2636,9 +2636,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "4ae3ccf8a8e466718bf1d3866e80718fce06f79be07bd7a6240d3b701c307c6b",
-  "reviewed_at": "2026-12-25T22:12:13Z",
-  "summary": "Reservation tabs, resident wizard and progress card merged with 1.58.15"
+  "source_sha256": "025b891d2313d8e7ae46623f0d607676c8fa3eb53ce16834a17dd3a1aecb722a",
+  "reviewed_at": "2026-12-25T22:13:33Z",
+  "summary": "Release 1.58.16"
 }
 ```
 <!-- architecture-review:end -->
