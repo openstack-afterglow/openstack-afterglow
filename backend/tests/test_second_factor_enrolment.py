@@ -270,6 +270,22 @@ async def test_concurrent_confirms_leave_one_factor_and_one_credential(env):
     assert (await enrolment.status(USER))["enforced"] is True
 
 
+async def test_losing_confirm_keeps_the_credential_the_winner_activated(env, monkeypatch):
+    secret = (await enrolment.begin(USER, "someone"))["secret"]
+    code = _code(env, secret)
+    activate = second_factor.activate
+
+    async def overtaken(user_id, confirmed, credential_id):
+        # Another confirm finds the credential this call created and activates it first.
+        await activate(user_id, confirmed, credential_id)
+        return await activate(user_id, confirmed, credential_id)
+
+    monkeypatch.setattr(second_factor, "activate", overtaken)
+    with pytest.raises(svc.DomainAuthConflict):
+        await enrolment.confirm(USER, code)
+    assert list(env.ks.items) == [(await _row(env)).credential_id]
+
+
 async def test_service_accounts_cannot_enrol(env):
     assert await _code_error(enrolment.begin("afterglow-service", "svc")) == "second_factor_exempt"
     assert await _code_error(enrolment.begin("backup-account", "svc")) == "second_factor_exempt"

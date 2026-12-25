@@ -2560,9 +2560,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "05e9bf2dae5052a722e7f1c8337f56365fd94c7201645c29dac7a246934aad14",
-  "reviewed_at": "2026-12-25T09:15:23Z",
-  "summary": "Resident GPU CPU/memory change (SQL 128) merged with borrowed volumes (SQL 127): a change is refused while a borrowed volume is unreturned"
+  "source_sha256": "b6586410342440175cb0830ca79a28116d6aa5fa2957386e1fcf358d82a950d8",
+  "reviewed_at": "2026-12-25T09:59:26Z",
+  "summary": "Resident CPU and memory change (SQL 128) merged with 1.58.7"
 }
 ```
 <!-- architecture-review:end -->
