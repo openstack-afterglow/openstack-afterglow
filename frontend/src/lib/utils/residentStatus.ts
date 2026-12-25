@@ -41,6 +41,7 @@ export function residentResizeErrorText(code: string | null): string {
 		case 'preparing': return tr('resize.errorPreparing');
 		case 'size_unsupported': return tr('resize.errorSize');
 		case 'unchanged': return tr('resize.errorUnchanged');
+		case 'project_role': return tr('resize.errorRole');
 		case 'quota': return tr('resize.errorQuota');
 		case 'capacity': return tr('resize.errorCapacity');
 		case 'quota_unavailable': case 'capacity_unavailable': return tr('resize.errorUnchecked');

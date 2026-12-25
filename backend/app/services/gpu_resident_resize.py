@@ -272,7 +272,11 @@ async def _publish(conn, resident, principal, old, size: FlavorComposition, zone
         if code in PUBLISH_AGAIN:
             return False
         LOG.warning("Resident size could not be provided (resident=%s, %s)", resident.resident_id, exc.detail)
-        if exc.status_code in (401, 403):
+        # Keystone answers 401 when a manager of the domain has no role in the resident's project. The login is fine.
+        elsewhere = principal["project_id"] != resident.project_id
+        if exc.status_code == 403 or (elsewhere and code == "flavor_composition_native_session_invalid"):
+            raise error("project_role", 403) from None
+        if exc.status_code == 401:
             raise
         if exc.status_code >= 500:
             raise error("capacity_unavailable", 503) from None

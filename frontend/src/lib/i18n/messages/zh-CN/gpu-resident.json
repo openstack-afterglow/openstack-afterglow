@@ -175,6 +175,7 @@
 	"resize.errorPreparing": "新规格尚未就绪。实例未作任何更改。请稍后重试。",
 	"resize.errorSize": "此实例的 GPU 配置不支持该 vCPU 和内存组合。请选择其他值。",
 	"resize.errorUnchanged": "与当前规格相同。请选择其他值。",
+	"resize.errorRole": "准备此新规格需要该实例所属项目的写入权限。请联系项目管理员，或选择其他规格。",
 	"resize.errorQuota": "项目的 vCPU 或内存配额不足。",
 	"resize.errorCapacity": "没有主机有足够的空间运行所选规格。",
 	"resize.errorUnchecked": "无法确认配额或主机容量。请稍后重试。",

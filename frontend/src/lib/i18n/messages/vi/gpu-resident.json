@@ -175,6 +175,7 @@
 	"resize.errorPreparing": "Cấu hình mới chưa sẵn sàng. Máy chưa bị thay đổi. Hãy thử lại sau ít phút.",
 	"resize.errorSize": "Tổ hợp vCPU và bộ nhớ này không dùng được với GPU của máy. Hãy chọn giá trị khác.",
 	"resize.errorUnchanged": "Đây là cấu hình hiện tại. Hãy chọn giá trị khác.",
+	"resize.errorRole": "Để chuẩn bị cấu hình mới này, bạn cần quyền ghi trong dự án của máy ảo này. Hãy nhờ người quản lý dự án hoặc chọn cấu hình khác.",
 	"resize.errorQuota": "Dự án không đủ hạn mức vCPU hoặc bộ nhớ.",
 	"resize.errorCapacity": "Không có máy chủ vật lý nào đủ chỗ cho cấu hình đã chọn.",
 	"resize.errorUnchecked": "Không xác minh được hạn mức hoặc dung lượng máy chủ vật lý. Hãy thử lại sau.",

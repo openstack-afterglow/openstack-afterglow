@@ -175,6 +175,7 @@
 	"resize.errorPreparing": "Saiz baharu belum sedia. Tika tidak diubah. Cuba lagi sebentar lagi.",
 	"resize.errorSize": "Gabungan vCPU dan memori ini tidak boleh digunakan dengan GPU tika ini. Pilih nilai lain.",
 	"resize.errorUnchanged": "Ini ialah saiz semasa. Pilih nilai lain.",
+	"resize.errorRole": "Menyediakan saiz baharu ini memerlukan akses tulis pada projek tika ini. Minta pengurus projek atau pilih saiz lain.",
 	"resize.errorQuota": "Kuota vCPU atau memori projek tidak mencukupi.",
 	"resize.errorCapacity": "Tiada hos yang mempunyai ruang mencukupi untuk saiz yang dipilih.",
 	"resize.errorUnchecked": "Kuota atau kapasiti hos tidak dapat disahkan. Cuba lagi kemudian.",

@@ -175,6 +175,7 @@
 	"resize.errorPreparing": "The new size is not ready yet. The instance was not changed. Try again shortly.",
 	"resize.errorSize": "This combination of vCPU and memory is not possible with the GPUs of this instance. Choose other values.",
 	"resize.errorUnchanged": "This is the current size. Choose other values.",
+	"resize.errorRole": "Preparing this new size needs write access to the project of this instance. Ask a project manager or choose another size.",
 	"resize.errorQuota": "The project does not have enough vCPU or memory quota.",
 	"resize.errorCapacity": "No host has enough room for the selected size.",
 	"resize.errorUnchecked": "Could not verify the quota or host capacity. Try again later.",

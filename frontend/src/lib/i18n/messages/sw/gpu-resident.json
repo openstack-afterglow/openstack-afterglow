@@ -175,6 +175,7 @@
 	"resize.errorPreparing": "Ukubwa mpya bado haujawa tayari. Instansi haijabadilishwa. Jaribu tena baada ya muda mfupi.",
 	"resize.errorSize": "Mchanganyiko huu wa vCPU na kumbukumbu hauwezekani kwa GPU za instansi hii. Chagua thamani nyingine.",
 	"resize.errorUnchanged": "Huu ndio ukubwa wa sasa. Chagua thamani nyingine.",
+	"resize.errorRole": "Kuandaa ukubwa huu mpya kunahitaji ruhusa ya kuandika katika mradi wa instansi hii. Muulize msimamizi wa mradi au chagua ukubwa mwingine.",
 	"resize.errorQuota": "Mradi hauna kiwango cha kutosha cha vCPU au kumbukumbu.",
 	"resize.errorCapacity": "Hakuna seva mwenyeji yenye nafasi ya kutosha kwa ukubwa uliochaguliwa.",
 	"resize.errorUnchecked": "Imeshindwa kuthibitisha kiwango cha mradi au nafasi ya seva mwenyeji. Jaribu tena baadaye.",

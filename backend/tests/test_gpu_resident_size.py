@@ -419,10 +419,21 @@ async def test_an_interrupted_publication_is_completed_before_the_flavor_is_used
     assert list(sizes.managed.state["custom_intents"]) == [fid]
 
 
-async def test_losing_the_project_role_while_publishing_is_refused(sizes, monkeypatch):
-    monkeypatch.setattr(
-        flavor_composition, "_authorize", AsyncMock(side_effect=HTTPException(403, "project_write_required"))
-    )
+@pytest.mark.parametrize(
+    "status, detail, project, expected",
+    [
+        (403, "project_write_required", PROJECT, (403, CODE + "project_role")),
+        # A manager of the domain without a role in the resident's project: Keystone refuses to scope the login there.
+        (401, "flavor_composition_native_session_invalid", "manager-project", (403, CODE + "project_role")),
+        # In the project of the login itself the same answer means that the login ended.
+        (401, "flavor_composition_native_session_invalid", PROJECT, (401, "flavor_composition_native_session_invalid")),
+        (401, "flavor_composition_session_changed", "manager-project", (401, "flavor_composition_session_changed")),
+    ],
+)
+async def test_a_new_size_needs_a_role_in_the_project(sizes, monkeypatch, status, detail, project, expected):
+    monkeypatch.setitem(MANAGER, "project_id", project)
+    monkeypatch.setattr(flavor_composition, "_authorize", AsyncMock(side_effect=HTTPException(status, detail)))
     refused = await ask(sizes, 18, 65 * GIB)
-    assert refused.status_code == 403 and sizes.managed.compute.rows == {}
+    assert (refused.status_code, refused.json()["detail"]) == expected
+    assert sizes.managed.compute.rows == {}
     await untouched(sizes)

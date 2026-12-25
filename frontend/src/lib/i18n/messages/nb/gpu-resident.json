@@ -175,6 +175,7 @@
 	"resize.errorPreparing": "Den nye størrelsen er ikke klar ennå. Instansen er ikke endret. Prøv igjen om litt.",
 	"resize.errorSize": "Denne kombinasjonen av vCPU og minne er ikke mulig med GPU-ene til instansen. Velg andre verdier.",
 	"resize.errorUnchanged": "Dette er gjeldende størrelse. Velg andre verdier.",
+	"resize.errorRole": "For å klargjøre denne nye størrelsen kreves skrivetilgang til prosjektet instansen tilhører. Spør en prosjektleder, eller velg en annen størrelse.",
 	"resize.errorQuota": "Prosjektet har ikke nok vCPU- eller minnekvote.",
 	"resize.errorCapacity": "Ingen vert har nok plass til den valgte størrelsen.",
 	"resize.errorUnchecked": "Kunne ikke kontrollere kvoten eller vertskapasiteten. Prøv igjen senere.",
