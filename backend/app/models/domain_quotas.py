@@ -24,15 +24,22 @@ def _known_keys(values: dict[str, int]) -> dict[str, int]:
 QuotaMap = Annotated[dict[str, QuotaLimit], AfterValidator(_known_keys)]
 
 
-class PolicyUpdate(BaseModel):
+class _PolicyWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(strict=True, ge=0)
+    # Fields added later (``backups``) keep their stored value when a client
+    # omits them; a client that knows them removes one by naming it here.
+    cleared: list[str] = Field(default_factory=list, max_length=64)
+
+
+class PolicyUpdate(_PolicyWrite):
     ceilings: QuotaMap
+    # Required only when a changed limit is below what projects already hold.
+    # Omitted by older clients, which keep receiving the 409 conflict.
+    confirm_over_allocation: bool = Field(default=False, strict=True)
 
 
-class DefaultsUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: int = Field(strict=True, ge=0)
+class DefaultsUpdate(_PolicyWrite):
     defaults: QuotaMap
 
 
@@ -51,7 +58,10 @@ class ProjectQuotaUpdate(BaseModel):
     def known_fields(self):
         if not self.__pydantic_extra__:
             raise ValueError("Supply quota limits")
-        _known_keys(self.__pydantic_extra__)
+        from app.services.quota_native import PROJECT_FIELDS
+
+        if set(self.__pydantic_extra__) - {key for fields in PROJECT_FIELDS.values() for key in fields}:
+            raise ValueError("Unknown quota field")
         return self
 
     def limits(self) -> dict[str, int]:

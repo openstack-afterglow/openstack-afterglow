@@ -1,6 +1,7 @@
 <script lang="ts">
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import type { ComponentProps } from 'svelte';
+	import ComputeQuantities from './ComputeQuantities.svelte';
 	import SelectFlavor from './SelectFlavor.svelte';
 	import { Alert, Button, Field, SearchSelect, ToggleGroup } from '$lib/components/ui';
 	import ResourceQuantityInput from '$lib/components/ui/ResourceQuantityInput.svelte';
@@ -68,8 +69,10 @@
 	{#if $controller.mode === 'compose'}
 		<p class="text-sm text-ink-2">{t('composer.help')}</p>
 		<div class="grid min-w-0 grid-cols-1 gap-5">
-			<ResourceQuantityInput id="flavor-composer-cores" label={t('composer.cores')} unit="vCPU" value={tuple.vcpus} values={options?.vcpus} min={2} max={128} step={2} disabled={editLocked} invalid={cpuInvalid} unavailable={t('composer.unavailable')} resetKey={quantityResetKey} bind:pending={() => $controller.quantityPending.vcpus, pending => controller.setQuantityPending('vcpus', pending)} onvalue={vcpus => controller.edit({ vcpus })} />
-			<ResourceQuantityInput id="flavor-composer-ram" label={t('composer.ram')} unit="GiB" value={tuple.ram_mb / 1024} values={options?.ram_mb.map(value => value / 1024)} min={1} max={2048} disabled={editLocked} invalid={ramInvalid} unavailable={t('composer.unavailable')} resetKey={quantityResetKey} bind:pending={() => $controller.quantityPending.ram_mb, pending => controller.setQuantityPending('ram_mb', pending)} onvalue={value => controller.edit({ ram_mb: value * 1024 })} />
+			<ComputeQuantities id="flavor-composer" vcpus={tuple.vcpus} ramMb={tuple.ram_mb} choices={options} disabled={editLocked} {cpuInvalid} {ramInvalid} resetKey={quantityResetKey}
+				bind:cpuPending={() => $controller.quantityPending.vcpus, pending => controller.setQuantityPending('vcpus', pending)}
+				bind:ramPending={() => $controller.quantityPending.ram_mb, pending => controller.setQuantityPending('ram_mb', pending)}
+				onvcpus={vcpus => controller.edit({ vcpus })} onram={ram_mb => controller.edit({ ram_mb })} />
 			<div class="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
 			<Field label={t('composer.gpuType')} for="flavor-composer-gpu" error={profileInvalid ? `${retainedGpu} — ${t('composer.unavailable')}` : undefined}>
 				<SearchSelect id="flavor-composer-gpu" value={tuple.gpu_profile_id ?? ''} options={gpuChoices} placeholder={profileInvalid ? `${retainedGpu} — ${t('composer.unavailable')}` : t(gpuOnly ? 'composer.gpuType' : 'composer.noGpu')} ariaLabel={t('composer.gpuType')} disabled={editLocked} onchange={id => controller.selectGpu(id || null)} />

@@ -825,6 +825,8 @@ Mounted chooser의 알려진 대상은 domain directory와 workspace를 병행 �
 
 관리자 도메인 상세는 DomainScope 권한 검증 후 `?tab=`으로 개요·매니저·관측·컴퓨트 풀·VPN 대역·예산 중 하나만 마운트한다. 그래프 lease는 foreground FIFO 대기가 기본이며 주기적 managed flavor reconcile만 `wait=False`로 진입한다. 도메인 매니저·소유자·멤버 변경도 기존 15초 한도 내에서 대기한다.
 
+**도메인 할당량 위임.** 시스템 관리자는 도메인 상한(`domain_quota_policies.ceilings`)을, 그 도메인의 관리자는 프로젝트 한도와 새 프로젝트 기본값을 정한다. 집행자는 계속 native 서비스의 프로젝트 quota이고, `domain_quotas`는 graph lease 안에서 프로젝트 한도의 합계만 제한한다. 증가만 검사하므로 이미 초과한 도메인에서도 감소는 항상 통과한다. 유한 상한 아래의 무제한 증가는 거부한다. 현재 배분보다 낮은 상한은 `confirm_over_allocation`으로만 저장하고 native 한도를 바꾸지 않는다. 서비스의 명확한 4xx 거부는 `failed`로 기록하고 도메인을 막지 않으며, `retry_operation`은 최신 작업의 끝나지 않은 서비스만 새 journal 행으로 반복한다(`unknown`은 180초 뒤). `backups`처럼 나중에 추가한 정책 key는 이를 모르는 클라이언트의 전체 교체에서 보존한다. GPU·공용 풀은 별도 계약이다: 도메인 한도가 실제 사용량을 admission에서 제한하고 프로젝트 cap은 합산하지 않는다. 새 테이블과 migration은 없다.
+
 Admin·manager 쿼터 writer(`domain_quotas.update_project`)는 graph lease를 대기자(`wait=True`)로 잡는다. 관리 대상 flavor 자동 reconcile 같은 백그라운드 holder는 전체 pass 동안 lease를 보유하고 대기자에게만 settled boundary에서 양보하므로, fail-fast writer는 pass마다 `409 Another role change is in progress`로 거부됐다. 대기는 최대 15초이며 그 뒤에도 점유 중이면 같은 409로 실패한다.
 
 Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 active/paused/GPU-only pool에서도 모두 유지한다. Pool metadata로 cores/ram을 숨기거나 제거하지 않고 disabled 신규 프로젝트에 native defaults를 적용/readback한 뒤 enable한다. Native quota와 Afterglow usage cap은 별도 권위이므로 pool 조회 실패는 검증된 native quota editor를 막지 않는다. 기존 예산/사용량·reservation/unknown journal·exact caller/domain·revision·native readback 안전장치는 유지하며 자동 quota 증액이나 pool metadata 변경은 없다.
@@ -853,7 +855,13 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
 
-상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
+상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
+
+**상주 인스턴스의 만료 없음.** 워커가 만드는(`managed`) 상주 인스턴스의 일정은 `source=gpu-reservation`, `action=warn`, `expires_at=9999-12-31T00:00:00+00:00`으로 Nova metadata에 저장하고 API에서는 `expires_at: null`로 읽는다. 이 세 값이 모두 맞을 때만 만료 없음이며 다른 일정의 같은 날짜는 평범한 날짜다. 일정 metadata를 비우지 않는 이유는 두 가지다. 일정이 없는 GPU 서버는 scheduler가 한 달 일정으로 다시 등록하고, rolling update나 rollback 중의 이전 버전도 이 값을 유효한 날짜로 읽어야 한다. 1.58.10까지는 `_creation_schedule`이 `expires_at=None`을 일반 요청의 "기본 한 달"로 해석해 상주 인스턴스에도 한 달을 채웠다.
+
+`gpu_resident_expiry`가 이전 버전이 채운 기본값을 고친다. 대상은 SQL registry의 행이 `managed`이고 서버 ID·프로젝트·marker가 모두 그 행과 같은 서버이며, 일정이 이전 기본값과 정확히 같을 때(`gpu-reservation`, `warn`, 기본 사유, 연장 기록 없음, 시작일의 정확히 한 달 뒤) 또는 일정이 없을 때뿐이다. 사용 일정과 같은 usage lease 아래에서 서버를 다시 읽고 쓴다. 고친 뒤에는 조건이 맞지 않으므로 인스턴스마다 한 번만 바뀌고, 실패하면 다음 tick이 다시 시도한다. CPU·메모리 변경 중에는 건너뛰며 새 서버는 이전 서버의 metadata를 그대로 받는다. 진입점은 상주 워커의 유지 tick과 만료를 처리하는 scheduler 두 곳이다. 유지 tick은 `error` 상태의 행을 건너뛰므로 그 인스턴스의 기본값은 만료일이 되었을 때 scheduler가 고친다. 열려 있던 연장 요청은 `stale`로 닫는다.
+
+관리자가 정한 만료일은 날짜·사유나 `extended_at/by` 기록이 기본값과 달라 덮어쓰지 않는다. 만료 없는 일정에는 연장 요청이 409이고, 만료일 없이 만료 동작만 바꾸는 요청은 422다. 연결한(`linked`) 인스턴스는 사용자 소유이며 상주 등록은 예약 일정만 빌려 쓰므로 일반 인스턴스의 일정 규칙을 그대로 따른다. 연결을 해제한 뒤 만료 없는 서버가 사용자에게 남는 일도 막는다.
 
 상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
 
@@ -884,6 +892,14 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
 **상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 활성 볼륨 대여(SQL127)가 있으면 접수를 거부한다. 대여 반환이 분리된 볼륨을 다른 프로젝트로 옮길 수 있고, 새 대여는 `ready` 상태만 허용하므로 진행 중에는 생기지 않는다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
 
+**vCPU·메모리로 고르는 상주 사양.** 화면은 flavor 이름이나 ID를 다루지 않는다. `GET …/resize/composer-options`는 `flavor_composition.options(…, fixed_gpu=FixedGpu(…))`로 기존 composer 평가를 그대로 쓰되 variant를 그 인스턴스의 GPU 하나로 줄이고, `instance_resize.ResizeTarget`으로 할당량에 현재 사용량을 되돌려 준다. 상주 변경은 서버를 먼저 지우므로, 다른 호스트의 region에 `gpu_resident_resize_native.own_host_region`(자기 호스트에서 자기 할당을 뺀 여유)을 더한다. 이 계산은 기존 `same_host_capacity`와 같은 `_own_host` 증명을 공유하며, 하나라도 증명하지 못하면 region을 내지 않는다. composer가 꺼져 있거나 현재 정책의 GPU 요청이 인스턴스와 다르면(`same_gpu`) 이미 있는 flavor의 크기만 낸다.
+
+접수의 `vcpus`·`ram_mb`는 `resolve_size`가 `flavor_id`로 바꾸고, 그 뒤는 기존 `flavor_id` 경로(`inspect` → 저널 → 워커)와 같다. 같은 크기의 flavor가 있으면 그것을 쓰고, 없으면 쓰기 없는 `compose`로 만든 flavor를 `_check_target`(GPU 동일성·할당량·호스트)으로 먼저 검사한 다음 `flavor_composition.save(…, fits=host_fits)`로 발행한다. `fits`는 호스트 여유 판정만 대신하며 할당량과 권한 판정은 바꾸지 않는다. 발행이 중간에 끊긴 관리형 flavor는 다음 reconcile이 회수하므로 `retained`가 아니면 발행을 다시 끝낸다. 한 요청은 `PUBLISH_WAIT`(30초)까지 기다리고 `preparing`을 돌려주며, 화면이 최대 5번 다시 보낸다. 새 flavor는 워커의 `preflight`에서도 3분까지 기다린다. 이 모든 대기는 서버를 건드리기 전이다. 발행 권한은 composer가 요청자의 토큰으로 인스턴스의 프로젝트에서 다시 증명한다.
+
+프런트엔드의 `utils/residentSize.ts`는 `flavorComposer.deriveOptions`로 가능한 값과 불가능한 이유(할당량·호스트·조합·단위)를 계산하고, `wizard/ComputeQuantities.svelte`는 `FlavorComposer`와 공용이다. `ResourceQuantityInput`의 `current`는 단위에 맞지 않는 현재 값을 그대로 유지한다.
+
+**입력 확인 문구.** 이름이나 문구를 입력해 확인하는 화면은 모두 `ui/ConfirmTextField`를 쓴다(`ConfirmDialog`의 `requiredText` 포함). 복사는 `utils/clipboard.copyText`가 맡고 Clipboard API가 없으면 선택 영역 복사로 대신한다. 붙여넣기는 나머지가 문구와 정확히 같을 때만 앞뒤 공백을 뺀다. 입력한 공백은 고치지 않으며, 비교는 호출한 화면과 서버가 정확히 한다.
+
 **예약 VPN.** 사설 IP만 있는 상주 인스턴스는 Waygate 게이트웨이로 접속한다. SQL129는 세 테이블을 더한다. `gpu_resident_vpn`(인스턴스별 설정과 관측한 사설 포트), `gpu_vpn_gateways`(프로젝트·네트워크마다 하나), `gpu_vpn_profiles`(게이트웨이·사용자마다 하나)이며 WireGuard 키와 설정 파일은 저장하지 않는다. `gpu_vpn.py`가 요청을, `gpu_vpn_reconcile.py`가 worker 단계를, `gpu_vpn_waygate.py`가 HTTP 호출을 맡는다.
 
 - **관리 경로:** 컨트롤러는 테넌트 네트워크로 가는 경로가 없다. `gpu_management.py`가 사설 전용(managed, `private_only`) 상주마다 관리 네트워크의 floating IP와 보안 그룹을 하나씩 소유한다. `gpu_resident_instances.floating_ip`는 Afterglow가 접속하는 주소이고, 사용자에게 줄 주소는 `gpu_management.user_address()`(사설 전용이면 `gpu_resident_vpn.address`)만 쓴다. `[reservation_vpn] management_network_id`와 `management_source_cidrs`가 모두 없으면 등록을 `409 gpu_vpn_management_unconfigured`로 거부하며 외부 네트워크를 추정하지 않는다.
@@ -904,7 +920,13 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
 
-**사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 한계: 등록한 키 전체를 한 계정에 모두 싣는 방식은 기존 VM에 배포된 에이전트를 바꿔야 해서 구현하지 않았다.
+**사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key`·`github_username` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 등록한 키 전체를 한 계정에 모두 싣지는 않는다.
+
+**GitHub 계정으로 예약.** `gpu_github_keys`가 `ssh-import-id gh:<user>`와 같은 결과를 서버에서 만든다. 게스트는 GitHub에 접속하지 않으며, 게스트 안에서 `ssh-import-id`를 실행하지도 않는다. `github_ssh.resolve_keys`가 고정 origin `api.github.com`에서 개인 계정과 공개 키를 읽고(전체 제한 12초, 응답 256 KiB, 키 30개, 60초 cache) 각 키를 `normalize_ssh_public_key`로 검증한다. option과 comment는 게스트로 가지 않고, 지원하지 않는 형식은 제외하고 이름을 알려 준다. 검증한 계정은 VM 생성과 같은 `vm_github_ssh_users`(사용자별 최근 20개)에 남아 **내 SSH 키**에서 관리한다.
+
+예약은 확인한 키 묶음(`id`, `login`, `keys`, `skipped`, `source`, `verified_at`)을 `gpu_reservations.instance_request.github`에 저장하고 `ssh_public_key`에는 첫 키를 둔다. 그래서 새 열이 없고, rollback한 이전 버전도 첫 키로 접속을 연다. 응답의 `ssh_access`는 예약한 본인에게 방식·계정·형식·지문만 보여 주고 키 본문은 돌려주지 않는다. 접속 grant의 stdin은 한 줄에 키 하나이며, 게스트는 받은 키를 모두 같은 만료 시각으로 등록하고 이전 묶음을 교체한다.
+
+워커는 시작할 때 cache를 건너뛰고 키를 다시 읽는다. `source`는 `booking`, `start`, `fallback`(GitHub 장애·요청 한도로 예약 때의 키를 사용) 중 하나다. 계정이나 키가 없어졌거나 같은 이름이 다른 계정(영구 ID가 다름)의 것이 되면 아무것도 열지 않고 `waiting_capacity`와 `gpu_ssh_key_github_*` 코드로 표시하며 5분마다 다시 확인한다. 시작한 뒤의 GitHub 변경은 이 예약에 반영하지 않는다. 사용 중에 접속이 끊기거나 새 키가 들어오지 않고 GitHub 장애가 진행 중인 예약에 영향을 주지 않게 하기 위해서이며, 유출된 키는 예약을 끝내서 막는다. 첫 grant 전에 키 묶음을 SQL에 고정하므로 응답이 불명확한 grant를 다시 보내도 같은 키를 쓴다.
 
 **상주 인스턴스 위임(trust).** 상주 인스턴스의 생성·유지·접속 grant·제거는 사용자 요청 밖의 worker가 수행한다. 서비스 계정을 테넌트 프로젝트에 password-scope로 로그인시키면 멤버가 아니므로 Keystone이 401을 돌려주고(운영 2026-12-10 `GPU resident provisioning failed`의 원인), 서비스 계정을 멤버로 추가하는 방식은 프로젝트 멤버 목록과 상시 권한을 바꾸므로 쓰지 않는다. 대신 매니저가 상주 인스턴스를 추가하는 요청 안에서 그 매니저의 토큰으로 Keystone trust(trustor=매니저, trustee=서비스 계정, 해당 프로젝트, 매니저가 가진 `member` 역할 하나 또는 없으면 매니저 역할 그대로, `impersonation=true`, 재위임 금지, 만료 없음)를 만들고 migration `116`의 `gpu_resident_instances.trust_id`에 저장한다. Worker는 `keystone.get_trust_connection`으로 trust-scope 토큰을 받아 그 프로젝트에서 매니저로서 동작하므로 VM 소유자는 매니저다. Trust를 만들지 못하면 상주 인스턴스를 저장하지 않고 409 `gpu_resident_delegation_unavailable`을 돌려준다. `trust_id`가 없는 이전 행은 `error`/`gpu_resident_delegation_missing`으로 멈추고, VM이 없으면 제거할 수 있다. 제거가 끝나면 서비스 관리자 클라이언트로 trust 삭제를 시도하되 실패해도 제거를 막지 않는다. 매니저의 역할이 회수되면 trust 토큰 발급이 거부되어 worker 작업이 실패한다. 비상주(on-demand) 예약의 worker 연결은 이번 변경 범위가 아니다.
 
@@ -2137,7 +2159,7 @@ Instance TOP의 lane 순번·개수는 동일 `edge.netId` 안에서만 계산�
 
 ### 관리자 프로젝트별 리소스 쿼터
 
-`/admin/quotas`는 Nova 인스턴스·vCPU·RAM 및 지원하는 서버/주입 리소스, Cinder 볼륨·스냅샷·총 GiB, Neutron 네트워크·서브넷·포트·라우터·Floating IP·보안 그룹/규칙, Manila share·용량·스냅샷·연결 네트워크·그룹 관련 쿼터를 서비스별로 편집한다. `/api/v1/admin/quotas/{project_id}`는 권한을 가진 관리자만 대상 프로젝트의 상세 `limit/in_use`를 조회한다. 미지원 개별 항목은 입력을 비활성화하고, 서비스 조회 실패나 비활성 Manila는 null/availability/errors로 구분하므로 조회 불능을 남은 쿼터 0으로 취급하지 않는다. 수정은 저장한 섹션의 변경 필드만 전달하며 멀티서비스 요청은 원자적이지 않다. API는 성공한 섹션과 실패 코드를 구분해 돌려주고 관리자 화면은 성공을 재조회 후에만 표시한다. 쿼터 예산 fence의 409 응답은 도메인 ceiling 초과·검증 불가·미정산 작업 사유를 localized message로 표시한다. 사용자 보안 그룹 쿼터도 Neutron 상세 응답을 다시 읽으며 GPU/flavor 정책은 독립 경로로 남긴다.
+`/admin/quotas`는 도메인 선택에서 시작해 `DomainBudgetEditor`(도메인 상한·배분 합계·실제 사용량·초과)를 보이고, 프로젝트 하나의 편집은 명시적으로 여는 예외이며 활동 기록에 남는다. 예외 편집은 Nova 인스턴스·vCPU·RAM 및 지원하는 서버/주입 리소스, Cinder 볼륨·스냅샷·백업 개수·총 GiB·볼륨 하나의 최대 GiB(백업 용량은 총 GiB의 3배로 파생한 읽기 전용 값), Neutron 네트워크·서브넷·포트·라우터·Floating IP·보안 그룹/규칙, Manila share·용량·스냅샷·연결 네트워크·그룹 관련 쿼터를 서비스별로 편집한다. `/api/v1/admin/quotas/{project_id}`는 권한을 가진 관리자만 대상 프로젝트의 상세 `limit/in_use`를 조회한다. 미지원 개별 항목은 입력을 비활성화하고, 서비스 조회 실패나 비활성 Manila는 null/availability/errors로 구분하므로 조회 불능을 남은 쿼터 0으로 취급하지 않는다. 수정은 저장한 섹션의 변경 필드만 전달하며 멀티서비스 요청은 원자적이지 않다. API는 성공한 섹션과 실패 코드를 구분해 돌려주고 관리자 화면은 성공을 재조회 후에만 표시한다. 쿼터 예산 fence의 409 응답은 도메인 ceiling 초과·검증 불가·미정산 작업 사유를 localized message로 표시한다. 사용자 보안 그룹 쿼터도 Neutron 상세 응답을 다시 읽으며 GPU/flavor 정책은 독립 경로로 남긴다.
 
 ## Data and contracts
 
@@ -2579,9 +2601,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
-  "reviewed_at": "2026-12-25T17:36:10Z",
-  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
+  "source_sha256": "0fa3fcbab796f98df80e7a60cb71c0940aa15cc4a1107968b360436f0499e64e",
+  "reviewed_at": "2026-12-25T19:37:36Z",
+  "summary": "Merged 1.58.11 into resident package operations; documentation follows"
 }
 ```
 <!-- architecture-review:end -->

@@ -36,7 +36,7 @@ QUOTA_FIELDS = {
             "metadata_items",
         )
     },
-    "volume": {key: key for key in ("volumes", "snapshots", "gigabytes")},
+    "volume": {key: key for key in ("volumes", "snapshots", "backups", "gigabytes")},
     "network": {
         key: key
         for key in ("network", "subnet", "port", "router", "floatingip", "security_group", "security_group_rule")
@@ -50,6 +50,14 @@ QUOTA_FIELDS = {
         "share_groups": "share_groups",
         "share_group_snapshots": "share_group_snapshots",
     },
+}
+
+
+# Limits of one object, not a quantity that can be divided between projects.
+# They are editable per project but never part of a domain budget or default.
+PROJECT_ONLY_FIELDS = {"volume": {"per_volume_gigabytes": "per_volume_gigabytes"}}
+PROJECT_FIELDS = {
+    section: {**fields, **PROJECT_ONLY_FIELDS.get(section, {})} for section, fields in QUOTA_FIELDS.items()
 }
 
 
@@ -128,7 +136,7 @@ def get_section(conn, project_id: str, section: str) -> dict:
         # get_client performs catalog/override discovery and refuses missing endpoints.
         payload = manila.get_client(conn).get(f"quota-sets/{project_id}/detail")
         raw = payload.get("quota_set") if isinstance(payload, dict) else None
-    keys = tuple(QUOTA_FIELDS[section].values())
+    keys = tuple(PROJECT_FIELDS[section].values())
     if section == "volume":
         keys += ("backup_gigabytes",)
     return _quota_entries(raw, keys)
@@ -142,7 +150,7 @@ def update_section(conn, project_id: str, section: str, values: dict[str, int]) 
     after errors because the service may already have committed the mutation.
     """
     _check_section(section)
-    allowed = set(QUOTA_FIELDS[section].values())
+    allowed = set(PROJECT_FIELDS[section].values())
     if section == "volume":
         allowed.add("backup_gigabytes")
     if not values or any(key not in allowed or type(value) is not int or value < -1 for key, value in values.items()):

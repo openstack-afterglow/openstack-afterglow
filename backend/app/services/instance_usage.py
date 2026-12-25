@@ -34,6 +34,9 @@ from app.services.gpu_inventory import is_gpu_flavor
 
 METADATA_PREFIX = "afterglow_usage_"
 LEASE_SECONDS = 90
+# Stored for a resident GPU instance without expiry, and read as such only for the worker's warning-only schedule.
+# A missing schedule would be enrolled again, and an earlier release (rolling update, rollback) must still accept it.
+NEVER = "9999-12-31T00:00:00+00:00"
 _REQUIRED = frozenset(
     {"version", "starts_at", "expires_at", "action", "delete_volumes", "reason", "revision", "state", "source"}
 )
@@ -90,7 +93,7 @@ def _metadata(*, now, expires_at, request, source):
     return {
         METADATA_PREFIX + "version": "1",
         METADATA_PREFIX + "starts_at": now.isoformat(),
-        METADATA_PREFIX + "expires_at": expires_at.isoformat(),
+        METADATA_PREFIX + "expires_at": NEVER if expires_at is None else expires_at.isoformat(),
         METADATA_PREFIX + "action": request.expiry_action,
         METADATA_PREFIX + "delete_volumes": "true" if request.delete_volumes else "false",
         METADATA_PREFIX + "reason": request.reason,
@@ -121,6 +124,9 @@ def _creation_schedule(flavor, request, *, now, direct):
     if not isinstance(request, UsageScheduleRequest):
         raise HTTPException(422, "Invalid usage schedule")
     clock = _clock(now)
+    if request.expires_at is None and request.expiry_action == "warn":
+        # Public requests cannot select "warn": this is the worker's schedule for a resident GPU instance.
+        return _metadata(now=clock, expires_at=None, request=request, source="gpu-reservation"), None
     default_expiry = calendar_month_after(clock)
     expiry = request.expires_at or default_expiry
     if expiry <= clock:
@@ -163,6 +169,7 @@ def parse_schedule(server) -> UsageScheduleInfo | None:
     if not owned:
         return None
     values = {key[len(METADATA_PREFIX) :]: value for key, value in owned.items()}
+    never = tuple(values.get(key) for key in ("expires_at", "action", "source")) == (NEVER, "warn", "gpu-reservation")
     try:
         if not _REQUIRED.issubset(values) or set(values) - (_REQUIRED | _OPTIONAL):
             raise ValueError("Incomplete or unsupported native usage schedule")
@@ -173,7 +180,7 @@ def parse_schedule(server) -> UsageScheduleInfo | None:
         return UsageScheduleInfo(
             instance_id=_field(server, "id"),
             starts_at=values["starts_at"],
-            expires_at=values["expires_at"],
+            expires_at=None if never else values["expires_at"],
             expiry_action=values["action"],
             delete_volumes=values["delete_volumes"] == "true",
             reason=values["reason"],
@@ -199,6 +206,19 @@ def inventory_expiry(server) -> str | None:
     return schedule.expires_at if schedule and schedule.state == "active" else None
 
 
+def inventory_never_expires(server) -> bool:
+    """Tell an instance without expiry from one without a schedule in inventory rows."""
+    try:
+        schedule = parse_schedule(server)
+    except HTTPException:
+        return False
+    return schedule is not None and schedule.expires_at is None
+
+
+def is_expired(schedule: UsageScheduleInfo, now: datetime) -> bool:
+    return schedule.expires_at is not None and aware_timestamp(schedule.expires_at) <= now
+
+
 def require_creation_schedule_current(metadata: Mapping, *, now: datetime | None = None) -> None:
     """Revalidate frozen enrollment immediately before the first Nova create."""
     schedule = parse_schedule({"id": "pending-instance", "metadata": metadata})
@@ -207,7 +227,7 @@ def require_creation_schedule_current(metadata: Mapping, *, now: datetime | None
     # The worker-owned GPU paths label their schedule "gpu-reservation" before this check; it is still a creation.
     if schedule.state != "active" or schedule.source not in {"created", "gpu-reservation"}:
         raise HTTPException(422, "Instance creation requires its original active creation schedule")
-    if aware_timestamp(schedule.expires_at) <= _clock(now):
+    if is_expired(schedule, _clock(now)):
         raise HTTPException(422, "Usage schedule expired while preparing creation; select a future expiry")
 
 
@@ -218,7 +238,7 @@ def require_resume_schedule(server, *, now: datetime | None = None) -> None:
         return
     if schedule.state != "active":
         raise HTTPException(409, "Extend the usage schedule before resuming this instance")
-    if aware_timestamp(schedule.expires_at) <= _clock(now):
+    if is_expired(schedule, _clock(now)):
         raise HTTPException(409, "Usage schedule has expired; extend it before resuming this instance")
 
 
@@ -652,7 +672,7 @@ def validate_schedule_update(
     now=None,
     extension_only=False,
     allow_beyond_month=False,
-) -> datetime:
+) -> datetime | None:
     """Validate effective expiry before either requesting review or mutating Nova."""
     if schedule is None:
         raise HTTPException(409, "This instance has no native usage schedule")
@@ -661,6 +681,8 @@ def validate_schedule_update(
     if schedule.state not in {"active", "blocked", "complete"}:
         raise HTTPException(409, "A native expiry operation may already be executing")
     clock = _clock(now)
+    if schedule.expires_at is None:
+        return _validate_never_expiring(schedule, request, clock, extension_only)
     previous = aware_timestamp(schedule.expires_at)
     expiry = request.expires_at if request.expires_at is not None else previous
     if expiry != previous and (expiry <= clock or expiry <= aware_timestamp(schedule.starts_at)):
@@ -681,6 +703,19 @@ def validate_schedule_update(
     return expiry
 
 
+def _validate_never_expiring(schedule, request, clock, extension_only) -> datetime | None:
+    """Nothing can be extended; an explicit expiry may still be set, and every other action needs one."""
+    if extension_only:
+        raise HTTPException(409, "This instance has no expiry; there is nothing to extend")
+    if request.expires_at is not None:
+        if request.expires_at <= clock or request.expires_at <= aware_timestamp(schedule.starts_at):
+            raise HTTPException(422, "Usage schedule expiry must be in the future and after schedule enrollment")
+        return request.expires_at
+    if "expiry_action" in request.model_fields_set and request.expiry_action != "warn":
+        raise HTTPException(422, "Set an expiry before choosing what happens at expiry")
+    return None
+
+
 async def _update_locked(
     conn, server, request, *, user_id, now, lease, extension_only=False, allow_beyond_month=False, restoring=False
 ):
@@ -695,7 +730,8 @@ async def _update_locked(
     expiry = validate_schedule_update(
         schedule, request, now=clock, extension_only=extension_only, allow_beyond_month=allow_beyond_month
     )
-    extending = expiry > aware_timestamp(schedule.expires_at)
+    # Attribute the first explicit expiry too: it marks the schedule as somebody's choice, not a default.
+    chosen = expiry is not None and (schedule.expires_at is None or expiry > aware_timestamp(schedule.expires_at))
     try:
         actor = metadata_text(user_id)
         if not actor or actor != actor.strip():
@@ -705,7 +741,7 @@ async def _update_locked(
     action = request.expiry_action if "expiry_action" in request.model_fields_set else schedule.expiry_action
     delete_volumes = request.delete_volumes if "delete_volumes" in request.model_fields_set else schedule.delete_volumes
     changes = {
-        METADATA_PREFIX + "expires_at": expiry.isoformat(),
+        METADATA_PREFIX + "expires_at": NEVER if expiry is None else expiry.isoformat(),
         METADATA_PREFIX + "action": action,
         METADATA_PREFIX + "delete_volumes": "true" if delete_volumes else "false",
         METADATA_PREFIX + "revision": secrets.token_hex(16),
@@ -714,7 +750,7 @@ async def _update_locked(
     }
     if request.reason:
         changes[METADATA_PREFIX + "reason"] = request.reason
-    if extending:
+    if chosen and (request.reason or schedule.reason):
         changes.update({METADATA_PREFIX + "extended_at": clock.isoformat(), METADATA_PREFIX + "extended_by": actor})
     refreshed = await write_schedule_metadata(conn, fresh, changes, lease=lease)
     return parse_schedule(refreshed)

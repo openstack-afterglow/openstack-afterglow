@@ -13,7 +13,7 @@
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import SelectInput from '$lib/components/ui/SelectInput.svelte';
-	import TextInput from '$lib/components/ui/TextInput.svelte';
+	import ConfirmTextField from '$lib/components/ui/ConfirmTextField.svelte';
 	import FormModal from '$lib/components/ui/FormModal.svelte';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import Pill from '$lib/components/ui/Pill.svelte';
@@ -220,10 +220,7 @@
 		<div class="min-w-0 space-y-3">
 			<Alert tone="warning">{t('resourceMonitor.confirmHelp')}</Alert>
 			{#if selected.name}<p class="break-words text-sm font-medium">{selected.name}</p>{/if}
-			<p class="break-all font-mono text-sm">{selected.id}</p>
-			<Field for={`${id}-confirm`} label={t('resourceMonitor.confirmId')} help={t('resourceMonitor.confirmIdHelp')}>
-				<TextInput id={`${id}-confirm`} bind:value={confirmation} disabled={submitting} />
-			</Field>
+			<ConfirmTextField id={`${id}-confirm`} expected={selected.id} bind:value={confirmation} label={t('resourceMonitor.confirmId')} help={t('resourceMonitor.confirmIdHelp')} disabled={submitting} />
 		</div>
 		{#snippet actions()}
 			<Button variant="secondary" class="min-h-11" disabled={submitting} onclick={close}>{tc('actions.cancel')}</Button>

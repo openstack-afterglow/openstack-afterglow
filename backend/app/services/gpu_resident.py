@@ -33,8 +33,10 @@ from app.models.gpu_vpn import GpuResidentVpn
 from app.services import (
     compute_pools,
     gpu_access,
+    gpu_github_keys,
     gpu_keys,
     gpu_management,
+    gpu_resident_expiry,
     gpu_resident_ssh,
     gpu_vpn,
     gpu_vpn_reconcile,
@@ -459,6 +461,15 @@ async def remove_resident(token_info: dict, resident_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+async def _resolve_access(conn, token_info: dict, request, reservation_id: str) -> tuple[str, dict[str, Any] | None]:
+    """The public key of a booking and, for a GitHub account, all its verified keys."""
+    if request.github_username:
+        booking = await base._read_reservation(reservation_id)
+        github = await gpu_github_keys.at_booking(token_info, request.github_username, booking)
+        return github["keys"][0], github
+    return await _resolve_key(conn, token_info, request), None
+
+
 async def _resolve_key(conn, token_info: dict, request) -> str:
     if request.key_id:
         return await gpu_keys.resolve_key(token_info, request.key_id)
@@ -532,7 +543,7 @@ async def create_resident_reservation(
     start, end = _window(request, now)
     await base._verify_project_writer(project_id, user_id)
     await base._verify_project_domain(project_id, domain_id)
-    public_key = await _resolve_key(conn, token_info, request)
+    public_key, github = await _resolve_access(conn, token_info, request, str(request.reservation_id))
     access_user = gpu_access.linux_username(token_info.get("username"), user_id)
     reservation_id, resident_id = str(request.reservation_id), str(request.resident_id)
     async with base._storage() as session:
@@ -551,7 +562,7 @@ async def create_resident_reservation(
                 and existing.resident_id == resident_id
                 and existing.starts_at == base._db_time(start)
                 and existing.ends_at == base._db_time(end)
-                and existing.ssh_public_key == public_key
+                and gpu_github_keys.same_access(existing, public_key, github)
                 and existing.note == request.note
                 and _gpu_set(existing.gpu_indices, resident.gpu_count) == _gpu_set(indices, resident.gpu_count)
             ):
@@ -575,7 +586,7 @@ async def create_resident_reservation(
             ends_at=base._db_time(end),
             status="scheduled",
             instance_id=None,
-            instance_request={"resident_id": resident_id},
+            instance_request=gpu_github_keys.request_with({"resident_id": resident_id}, github),
             last_error_code=None,
             resource_released_at=None,
             mode="resident",
@@ -606,7 +617,7 @@ async def update_resident_reservation(
     now = base._clock()
     start, end = _window(request, now)
     await base._verify_project_writer(project_id, user_id)
-    public_key = await _resolve_key(conn, token_info, request)
+    public_key, github = await _resolve_access(conn, token_info, request, reservation_id)
     async with base._storage() as session:
         preview = await session.get(GpuReservation, reservation_id)
         if (
@@ -645,6 +656,8 @@ async def update_resident_reservation(
         row.starts_at = base._db_time(start)
         row.ends_at = base._db_time(end)
         row.ssh_public_key = public_key
+        row.instance_request = gpu_github_keys.request_with(row.instance_request, github)
+        row.last_error_code = None  # It may be about the access that is replaced here.
         row.note = request.note
         row.access_user = access_user
         row.revision = secrets.token_hex(16)
@@ -824,11 +837,11 @@ async def _find_resident_servers(conn, resident_id: str) -> list[Any]:
     ]
 
 
-RESIDENT_USAGE_REASON = "GPU resident instance; kept running for scheduled reservations."
+RESIDENT_USAGE_REASON = gpu_resident_expiry.REASON
 
 
 def _resident_usage_schedule():
-    """Warning-only native usage schedule for an always-on resident VM.
+    """Native usage schedule without expiry for an always-on resident VM.
 
     ``model_construct`` skips validation because ``warn`` is reserved for worker-created GPU VMs, so every field must
     already be a valid native metadata value: Nova stores what it is given and ``parse_schedule`` rejects anything
@@ -1041,6 +1054,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                 row.resident_id, {row.status}, "error", now=now, error_code="gpu_resident_instance_identity_unverified"
             )
             return
+        await gpu_resident_expiry.remove_default(conn, row, server)
         state = str(base._native_field(server, "status", "")).upper()
         if row.management == "linked" and state != "ACTIVE":
             await _set_resident(
@@ -1291,7 +1305,9 @@ async def _revoke(row: GpuReservation, now: datetime) -> None:
         await _mark_revocation_pending(row, now, "gpu_resident_access_unavailable")
 
 
-async def _claim_grant(row: GpuReservation, resident: GpuResidentInstance, now: datetime) -> bool:
+async def _claim_grant(
+    row: GpuReservation, resident: GpuResidentInstance, now: datetime, github: dict[str, Any] | None = None
+) -> bool:
     """Freeze the key/window before SSH so an ambiguous reply can still be revoked."""
     async with base._storage() as session:
         await base._lock_profiles(session, row.domain_id, {_resident_lock(resident.resident_id)})
@@ -1326,6 +1342,9 @@ async def _claim_grant(row: GpuReservation, resident: GpuResidentInstance, now: 
         ):
             return False
         stored.instance_id = resident.instance_id
+        if github:
+            stored.ssh_public_key = github["keys"][0]
+            stored.instance_request = gpu_github_keys.request_with(stored.instance_request, github)
         stored.updated_at = base._db_time(now)
         await session.commit()
         return True
@@ -1344,6 +1363,8 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         await base._transition(
             row.reservation_id, {row.status}, "failed", now=now, error_code="gpu_reservation_key_invalid"
         )
+        return
+    if gpu_github_keys.checked_recently(row, base._db_time(now)):
         return
     resident = await _read_resident(row.resident_id) if row.resident_id else None
     if resident is None or resident.domain_id != row.domain_id or resident.status == "removing":
@@ -1384,14 +1405,22 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
                     row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code="gpu_resident_not_ready"
                 )
                 return
-            if not await _claim_grant(row, resident, now):
+            github = gpu_github_keys.stored(row)
+            if github and row.instance_id is None:
+                github, refused = await gpu_github_keys.at_start(github)
+                if refused:
+                    await base._transition(
+                        row.reservation_id, {row.status}, "waiting_capacity", now=now, error_code=refused
+                    )
+                    return
+            if not await _claim_grant(row, resident, now, github):
                 return
             await gpu_resident_ssh.grant(
                 resident,
                 resident.floating_ip,
                 row.reservation_id,
                 row.access_user,
-                row.ssh_public_key,
+                gpu_github_keys.granted_keys(row, github),
                 row.ends_at,
                 # A whole-VM booking needs no device hint, so it must not depend on the guest's sshd supporting one.
                 sorted(chosen)

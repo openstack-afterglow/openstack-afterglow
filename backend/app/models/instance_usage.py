@@ -118,7 +118,8 @@ class UsageScheduleInfo(BaseModel):
 
     instance_id: str = Field(strict=True, min_length=1)
     starts_at: str
-    expires_at: str
+    # None: the instance never expires. Only the worker writes that, for a resident GPU instance.
+    expires_at: str | None
     expiry_action: UsageAction
     delete_volumes: bool = Field(strict=True)
     reason: str
@@ -151,7 +152,10 @@ class UsageScheduleInfo(BaseModel):
 
     @model_validator(mode="after")
     def consistent_schedule(self):
-        if aware_timestamp(self.expires_at) <= aware_timestamp(self.starts_at):
+        if self.expires_at is None:
+            if self.expiry_action != "warn" or self.source != "gpu-reservation" or self.state != "active":
+                raise ValueError("Only a resident GPU instance may have no expiry")
+        elif aware_timestamp(self.expires_at) <= aware_timestamp(self.starts_at):
             raise ValueError("Expiry must follow schedule enrollment")
         if self.delete_volumes and self.expiry_action != "delete":
             raise ValueError("Invalid native volume deletion consent")

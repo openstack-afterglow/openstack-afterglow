@@ -63,6 +63,7 @@ IAM JSON body는 알 수 없는 필드를 거부합니다. Project quota PATCH�
 | `PUT /quotas/defaults` | `{revision,defaults}` | 갱신된 DomainQuotaSnapshot; 미래 프로젝트 기본값 전체 교체 |
 | `GET /projects/{project_id}/quotas` | 없음 | ProjectQuota; 같은 작업 도메인의 정확한 프로젝트 |
 | `PUT /projects/{project_id}/quotas` | flat nonempty QuotaMap | QuotaWrite; HTTP200이어도 partial/unknown 가능 |
+| `POST /quotas/operations/{operation_id}/retry` | 없음 | QuotaWrite; 해당 프로젝트의 최신 작업에서 끝나지 않은 서비스만 다시 적용 |
 | `GET /vpn-reserved-ranges` | 없음 | VpnReservedRanges; 저장 행이 없으면 기본 `["10.8.0.0/24"]` |
 | `PUT /vpn-reserved-ranges` | `{vpn_reserved_cidrs,revision}` | 갱신된 VpnReservedRanges; 목록 전체 교체 |
 | `GET /compute-pool` | 없음 | 현재 domain 공용 CPU/RAM/승인 GPU 정책·usage·잔여량·policy_ready·control_scope=afterglow |
@@ -210,7 +211,7 @@ Canonical email 소유권·provider stable issuer/sub 연결은 global입니다.
 
 ### Route와 요청
 
-다음 다섯 route도 `/api/v1/iam`과 같은 live Default manager authority를 사용합니다. System-admin-only ceiling/reconciliation은 별도 경계이며 이 IAM API로 ceiling을 변경하거나 unknown 작업의 fence를 해제할 수 없습니다. Quota 대상 프로젝트는 native 작업 도메인 일치를 요구하지만 **disabled 프로젝트도 조회·할당 계산·quota 갱신 대상**입니다. 일반 멤버 편집의 enabled-only 조건과 다릅니다.
+다음 여섯 route도 `/api/v1/iam`과 같은 live Default manager authority를 사용합니다. System-admin-only ceiling/reconciliation은 별도 경계이며 이 IAM API로 ceiling을 변경하거나 unknown 작업의 fence를 해제할 수 없습니다. Quota 대상 프로젝트는 native 작업 도메인 일치를 요구하지만 **disabled 프로젝트도 조회·할당 계산·quota 갱신 대상**입니다. 일반 멤버 편집의 enabled-only 조건과 다릅니다.
 
 | 메서드·경로 | 정확한 요청 | HTTP200 응답 |
 |---|---|---|
@@ -218,6 +219,7 @@ Canonical email 소유권·provider stable issuer/sub 연결은 global입니다.
 | `PUT /quotas/defaults` | `{ "revision": 0, "defaults": { "instances": 2, "cores": 4 } }` | 갱신된 DomainQuotaSnapshot |
 | `GET /projects/{project_id}/quotas` | body/query 없음 | ProjectQuota |
 | `PUT /projects/{project_id}/quotas` | `{ "instances": 3, "cores": 6 }`; `limits` wrapper 없음 | QuotaWrite; status를 반드시 확인 |
+| `POST /quotas/operations/{operation_id}/retry` | body/query 없음 | QuotaWrite; 자기 도메인의 작업만, 다른 도메인의 ID는404 `quota_operation_not_found` |
 | `GET /monitoring` | body/query 없음 | 아래 ManagerMonitoring |
 
 **QuotaMap**은 알려진 key → strict integer(최소-1) object입니다. Boolean·float·문자열 숫자·null·알 수 없는 key는422입니다. Project PUT은 **nonempty 부분 갱신**으로 생략 key는 그대로 둡니다. Defaults PUT은 strict nonnegative `revision`과 `defaults`가 모두 필수이며 extra field는 금지합니다. Defaults는 **전체 교체**이고 `{}`로 지울 수 있습니다. Revision은 ceilings/defaults가 공유하며 초기0, 저장마다1 증가합니다. 오래된 revision은409 `quota_policy_revision_conflict`입니다. Project PUT에는 revision 입력이 없습니다.
@@ -225,9 +227,13 @@ Canonical email 소유권·provider stable issuer/sub 연결은 global입니다.
 | Section | 요청·정책 key | native 응답 key·단위 |
 |---|---|---|
 | `compute` | `instances`, `cores`, `ram`, `key_pairs`, `server_groups`, `server_group_members`, `injected_files`, `injected_file_content_bytes`, `injected_file_path_bytes`, `metadata_items` | 같은 이름; cores는 vCPU, ram은 MiB, `*_bytes`는 byte, 나머지는 count |
-| `volume` | `volumes`, `snapshots`, `gigabytes` | 같은 이름; gigabytes는 GiB, 나머지는 count |
+| `volume` | `volumes`, `snapshots`, `backups`, `gigabytes` | 같은 이름; gigabytes는 GiB, 나머지는 count |
 | `network` | `network`, `subnet`, `port`, `router`, `floatingip`, `security_group`, `security_group_rule` | 같은 이름; count |
 | `file_storage` | `shares`, `share_gigabytes`, `share_snapshots`, `share_snapshot_gigabytes`, `share_networks`, `share_groups`, `share_group_snapshots` | 순서대로 `shares`, `gigabytes`, `snapshots`, `snapshot_gigabytes`, `share_networks`, `share_groups`, `share_group_snapshots`; gigabytes 계열은 GiB, 나머지는 count |
+
+Project PUT은 위 key에 더해 `per_volume_gigabytes`(볼륨 하나의 최대 GiB)를 받습니다. 한 개체의 크기 제한이라 프로젝트끼리 나눌 수 없으므로 ceilings·defaults에 넣으면422입니다. **백업 용량**(`backup_gigabytes`)은 항상 `gigabytes`의3배로 서버가 계산하며 어떤 요청에서도 받지 않습니다. 볼륨 타입별 key(`gigabytes_<type>` 등)도 받지 않습니다.
+
+나중에 추가한 `backups`는 이 key를 모르는 이전 클라이언트가 map 전체를 저장해도 지워지지 않습니다. 지우려면 ceilings/defaults PUT에 `"cleared":["backups"]`를 함께 보냅니다.
 
 GPU ledger·provider/model quota·다른 서비스별 한도는 이 QuotaMap에 없습니다. File-storage 요청의 prefix는 Cinder의 동명 key와 구별하기 위한 것으로 native 응답에서는 위 mapping을 사용합니다.
 
@@ -258,8 +264,9 @@ GPU ledger·provider/model quota·다른 서비스별 한도는 이 QuotaMap에 
 - Ceiling 미지정 key 또는 ceiling=-1은 Afterglow 예산 제한 없음입니다. Native 프로젝트 limit=-1도 unlimited이지만 **유한 ceiling 아래에서는 할당 합계를 증명할 수 없어 거부**합니다. 0은 실제 zero limit이지 unknown/unlimited가 아닙니다.
 - Allocations의 `limit`는 알려진 유한 limit들의 합계(`status:"ready"`), 하나라도 native unlimited면-1(`"unlimited"`), 하나라도 읽기 불가/필드 누락이면 null(`"unavailable",error:"quota_unavailable"`)입니다. Unknown이 unlimited보다 우선합니다. 프로젝트가 없으면 유한 합계0입니다.
 - `within_budget`는 unavailable이면 null, ceiling 없음/-1이면 알려진 allocation에 true, finite ceiling이면 유한 합계와 비교한 boolean입니다. `drift`는 하나라도 within_budget=false인 경우만 true이므로 **drift=false가 관측 완전성을 뜻하지 않습니다.**
+- Snapshot은 위 필드에 더해 `usage[key]={in_use,reserved,status}`(전체 프로젝트의 실제 사용량 합계, 하나라도 관측 불가면 null), `over_allocated[key]`(상한 초과량, 무제한 프로젝트가 있으면 null), `derived.backup_gigabytes={ceiling,limit,status,in_use,reserved}`, `project_allocations[project_id][key]={limit,in_use,reserved?}`를 반환합니다. 조회는 정책 행을 잠그지 않습니다.
 - Defaults는 **앞으로 생성하는 프로젝트만** 사용하며 기존 프로젝트를 덮어쓰지 않습니다. 각 default 자체가 해당 finite ceiling보다 크거나 unlimited이면409 `quota_default_exceeds_ceiling:<key>`입니다. Defaults 저장은 미래 여러 프로젝트 몫을 예약하지 않으며, 실제 생성 시 기존 disabled 프로젝트까지 포함한 allocation을 다시 검증합니다. 새 프로젝트는 quota/default readback을 확인하기 전 enable하지 않습니다. 생략 default key는 native 기본 limit를 그대로 예산 계산에 포함합니다.
-- 동시 Afterglow allocation/policy 변경은 공유 graph mutation lease와 SQL journal 경계를 사용합니다. 변경 대상 limit를 제안값으로 **치환한 뒤** 합산하므로 기존 target limit를 이중 계산하지 않습니다. Finite ceiling의 다른 프로젝트가 unknown/unlimited면409 `quota_budget_unverifiable:<key>`, 초과이면409 `quota_budget_exceeded:<key>`입니다. 외부 drift를 줄이는 명시적 target limit 감소는 아직 예산 초과여도 허용될 수 있지만 unrelated 초과 항목이나 증가는 허용하지 않습니다.
+- 동시 Afterglow allocation/policy 변경은 공유 graph mutation lease와 SQL journal 경계를 사용합니다. 변경 대상 limit를 제안값으로 **치환한 뒤** 합산하므로 기존 target limit를 이중 계산하지 않습니다. Finite ceiling의 다른 프로젝트가 unknown/unlimited면409 `quota_budget_unverifiable:<key>`, 초과이면409 `quota_budget_exceeded:<key>`입니다. 유한 ceiling 아래에서 프로젝트를 무제한으로 올리면409 `quota_unlimited_not_allowed:<key>`입니다. **증가만 검사합니다.** 감소와 같은 값(무제한에서 유한 값으로 바꾸는 것 포함)은 도메인이 이미 초과했거나 다른 프로젝트가 unknown/unlimited여도 허용하고, 이번 요청에 없는 key의 초과는 막지 않습니다. 생성·enable은 프로젝트 전체를 증가로 보며 defaults에 없는 key의 native 기본 한도도 검사합니다.
 - 요청 key의 native section/필드를 사전 관측할 수 없으면503 `quota_native_preflight_unavailable`이며 쓰기하지 않습니다. 도메인 불일치는403 `quota_domain_mismatch`/`quota_project_domain_mismatch`, 프로젝트 부재는404 `project_not_found`, native/정책 storage 확인 불가는503입니다. 응답 오류는 IamRoute의 `{detail:"고정 오류 code 또는 메시지"}` 형식이며 이 quota API에 별도 top-level code 필드는 없습니다.
 
 ### ProjectQuota와 native usage
@@ -275,12 +282,14 @@ QuotaWrite는 `{project_id,domain_id,operation_id,status,updated,errors}`입니�
 | Write `status` | 의미 |
 |---|---|
 | `updated` | 요청한 모든 section이 native 성공 응답 뒤 readback 일치 |
-| `partial` | native 호출은 반환했지만 일부 readback이 요청과 다름; `native_readback_mismatch` |
-| `unknown` | native 호출 실패/timeout 또는 readback 불가; `native_outcome_unknown`/`native_readback_unavailable` |
+| `partial` | 일부 readback이 요청과 다르거나(`native_readback_mismatch`), 서비스가4xx로 명확히 거부함(`native_request_refused`); 나머지 서비스는 계속 적용하고 도메인을 막지 않음 |
+| `unknown` | 거부가 아닌 native 호출 실패/timeout/5xx 또는 readback 불가; `native_outcome_unknown`/`native_readback_unavailable` |
 
-각 section의 intent를 SQL에 저장한 후 native PUT을 한 번 호출하고, **예외가 나도 readback**합니다. 단, 호출 실패 뒤 현재 값이 요청과 같아도 원래 controller가 종료됐다는 증거가 아니므로 unknown입니다. Unknown이 나오면 뒤 section은 실행하지 않고 errors=`not_attempted`로 남깁니다. 부분 쓰기를 자동 rollback/retry하지 않습니다. 각 응답 후 프로젝트 quota cache를 무효화합니다.
+각 section의 intent를 SQL에 저장한 후 native PUT을 한 번 호출하고, **예외가 나도 readback**합니다. 단, 호출 실패 뒤 현재 값이 요청과 같아도 원래 controller가 종료됐다는 증거가 아니므로 unknown입니다. Unknown이 나오면 뒤 section은 실행하지 않고 errors=`not_attempted`로 남깁니다. 부분 쓰기를 자동 rollback/retry하지 않습니다. 각 응답 후 프로젝트 quota cache를 무효화합니다. QuotaWrite의 `previous`는 변경 전 한도이며 활동 기록에도 남습니다.
 
-`GET /quotas`의 operations는 최대50개이며 applying/unknown을 우선하고 그 안에서 최신 created_at 순입니다. 각 항목은 `{id,project_id,status,requested,sections,created_at}`이고 requested는 원래 flat QuotaMap입니다. Sections는 native key 기반 observed limit와 phase를 보존합니다. Phase는 `pending`, `writing`, `verified`, `partial`, `unknown`이고 error/observed는 가용한 경우만 있습니다. Operation status는 실행 중 `applying`, 완료 `updated/partial/unknown`, 운영자 readback 정리 후 `reconciled`입니다. Reconciliation section은 `observed`, `not_attempted`, `project_deleted`일 수 있습니다.
+**다시 시도**는 사용자가 명시적으로 요청할 때만 실행합니다. 그 프로젝트의 최신 작업이고 `partial`/`applying`/`unknown`이어야 하며, verified가 아닌 서비스만 새 작업으로 적용하고 이전 작업은 `superseded`가 됩니다. 그 사이 바뀐 ceiling과 다른 프로젝트 한도로 예산을 다시 검사합니다. `applying`/`unknown`은 마지막 변경 뒤180초가 지나야 하고 그 전에는409 `quota_operation_retry_too_early`입니다. 더 새로운 작업이 있으면409 `quota_operation_not_latest`, 끝난 작업이면409 `quota_operation_not_retryable`입니다. Snapshot의 각 작업은 `retryable`과 `retry_after_seconds`를 반환합니다.
+
+`GET /quotas`의 operations는 최대50개이며 applying/unknown을 우선하고 그 안에서 최신 created_at 순입니다. 각 항목은 `{id,project_id,status,requested,sections,created_at}`이고 requested는 원래 flat QuotaMap입니다. Sections는 native key 기반 observed limit와 phase를 보존합니다. Phase는 `pending`, `writing`, `verified`, `partial`, `failed`, `unknown`이고 error/observed는 가용한 경우만 있습니다. Operation status는 실행 중 `applying`, 완료 `updated/partial/unknown`, 운영자 readback 정리 후 `reconciled`, 다시 시도로 대체되면 `superseded`입니다. Reconciliation section은 `observed`, `not_attempted`, `project_deleted`일 수 있습니다.
 
 **Applying/unknown 작업 하나라도 있으면** domain의 후속 allocation/default/policy 변경을409 `quota_native_operation_unresolved`로 막고 snapshot의 allocation_blocked=true 및 blocking_operation_id로 표시합니다. 이 journal은 enrollment의 `GET /operations`와 **다릅니다**. Enrollment DELETE로 quota 작업을 지우거나 원래 quota PUT을 반복하지 않습니다. System operator가 원 native 호출의 종료를 별도로 확인한 뒤 전용 system-admin reconciliation에서 strict `native_calls_settled:true`와 현재 readback을 기록해야 합니다. 이는 요청값 달성/rollback을 보장하지 않고 현재 실제 limit를 수용하는 recovery이며, provider write/replay를 수행하지 않습니다. 새 disabled 프로젝트가 생성 보상으로 삭제됐다면 native GET 부재와 domain directory 부재를 함께 확인해야 fence를 해제합니다. Readback 불가이면503으로 fence를 유지하고, 성공 후에도 남은 drift는 표시·예산 검증됩니다.
 

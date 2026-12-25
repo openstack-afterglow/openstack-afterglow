@@ -25,7 +25,7 @@ from app.models.gpu_reservations import (
     CreateGpuReservationRequest,
     UpdateGpuReservationRequest,
 )
-from app.services import compute_pools, gpu_access, identity_roles, nova
+from app.services import compute_pools, gpu_access, gpu_github_keys, identity_roles, nova
 from app.services.work_dispatcher import DispatcherUnavailable, close_connection, open_connection, run_native
 
 _logger = logging.getLogger(__name__)
@@ -213,13 +213,16 @@ def _dto(row: GpuReservation, *, project_id: str, user_id: str, now: datetime | 
         "status": row.status if own_project else ("reserved" if row.status in _HELD else "closed"),
         "revision": row.revision if own_reservation else None,
         "instance_id": row.instance_id if own_project else None,
-        "instance_request": row.instance_request if own_reservation and row.status in _EDITABLE else None,
+        "instance_request": gpu_github_keys.request_with(row.instance_request, None)
+        if own_reservation and row.status in _EDITABLE
+        else None,
         "last_error_code": row.last_error_code if own_reservation else None,
         "running_after_end": bool(
             own_project and row.mode == "on_demand" and ended and row.instance_id and row.resource_released_at is None
         ),
         "can_manage": own_reservation,
         "access": _access_dto(row) if own_reservation and row.status not in {"cancelled", "failed"} else None,
+        "ssh_access": gpu_github_keys.access_dto(row) if own_reservation and row.mode == "resident" else None,
     }
 
 

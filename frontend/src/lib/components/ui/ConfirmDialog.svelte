@@ -3,8 +3,7 @@
 	import { dialogFocus } from '$lib/utils/dialogFocus';
 	import Button from './Button.svelte';
 	import Card from './Card.svelte';
-	import Field from './Field.svelte';
-	import TextInput from './TextInput.svelte';
+	import ConfirmTextField from './ConfirmTextField.svelte';
 	import { t } from '$lib/i18n/ns/common';
 
 	let requiredValue = $state('');
@@ -25,7 +24,7 @@
 
 {#if dialogState.open}
 	<div
-		use:dialogFocus={{ enabled: dialogState.open, onEscape: dialogState.reject }}
+		use:dialogFocus={{ enabled: dialogState.open, onEscape: dialogState.reject, initialFocus: '#confirm-dialog-required-text' }}
 		class="confirm-overlay material-scrim motion-fade"
 		role="dialog"
 		aria-modal="true"
@@ -37,15 +36,14 @@
 				<p id="confirm-dialog-message" class="confirm-message">{dialogState.message}</p>
 				{#if dialogState.requiredText !== undefined}
 					<div class="confirm-required">
-						<Field for="confirm-dialog-required-text" label={dialogState.requiredTextLabel ?? dialogState.requiredText} required>
-							<TextInput
-								id="confirm-dialog-required-text"
-								bind:value={requiredValue}
-								autocomplete="off"
-								ariaDescribedBy="confirm-dialog-message"
-								onkeydown={handleInputKeydown}
-							/>
-						</Field>
+						<ConfirmTextField
+							id="confirm-dialog-required-text"
+							expected={dialogState.requiredText}
+							bind:value={requiredValue}
+							label={dialogState.requiredTextLabel}
+							ariaDescribedBy="confirm-dialog-message"
+							onkeydown={handleInputKeydown}
+						/>
 					</div>
 				{/if}
 				<div class="confirm-actions">

@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.models.db import GpuResidentInstance, GpuResidentManagementKey
-from app.models.gpu_reservations import normalize_ssh_public_key
+from app.models.gpu_reservations import normalize_ssh_public_keys
 from app.services import gpu_access, k3s_crypto
 from app.services import gpu_reservations as base
 
@@ -78,9 +78,9 @@ home=${BASH_REMATCH[3]}
 [ -f "$managed" ] && [ "$(cat -- "$managed")" = "$uid" ] || exit 1
 line=''
 if [ "$action" = grant ]; then
-    IFS= read -r key
+    line=$(while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$expires" "$key"; done)
+    [ -n "$line" ]
     usermod --lock -- "$user"
-    line=$(printf 'expiry-time="%s" %s' "$expires" "$key")
     printf '%s\n' "$reservation" > "$active.new"
     mv -fT -- "$active.new" "$active"
     if [ -n "$devices" ]; then
@@ -313,13 +313,14 @@ async def grant(
     address: str,
     reservation_id: str,
     user: str,
-    public_key: str,
+    public_keys: str,
     expires_at: datetime,
     gpu_indices: list[int] | None = None,
 ) -> None:
+    """``public_keys`` has one key per line; all of them open the account."""
     expires = (expires_at.astimezone(UTC) if expires_at.tzinfo else expires_at).strftime("%Y%m%d%H%M%SZ")
     command = _access_command(resident, "grant", user, reservation_id, expires, ",".join(map(str, gpu_indices or [])))
-    await _run(resident, address, command, stdin=normalize_ssh_public_key(public_key) + "\n")
+    await _run(resident, address, command, stdin=normalize_ssh_public_keys(public_keys))
 
 
 async def revoke(resident: GpuResidentInstance, address: str, reservation_id: str, user: str) -> None:

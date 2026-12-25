@@ -198,6 +198,7 @@ const targets = {
 				"tests/test_organization_provisioning.py",
 				"tests/test_admin_enrollment_recovery.py",
 				"tests/test_domain_quotas.py",
+				"tests/test_domain_quota_delegation.py",
 				"tests/test_gpu_quota_requests.py",
 				"tests/test_domain_quota_native.py",
 				"tests/test_domain_quota_monitoring.py",

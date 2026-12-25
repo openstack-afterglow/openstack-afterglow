@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "Mwezi ujao",
 	"dateTimePicker.calendar": "Tarehe",
 	"dateTimePicker.hour": "Saa",
-	"dateTimePicker.minute": "Dakika"
+	"dateTimePicker.minute": "Dakika",
+	"confirmText.label": "Andika maandishi yaliyo hapa chini kama yalivyo",
+	"confirmText.copy": "Nakili",
+	"confirmText.copyLabel": "Nakili maandishi ya uthibitisho",
+	"confirmText.copied": "Imenakiliwa",
+	"confirmText.copyFailed": "Imeshindwa kunakili. Nakili mwenyewe maandishi yaliyoangaziwa au yaandike."
 }
