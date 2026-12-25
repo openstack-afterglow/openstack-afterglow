@@ -864,6 +864,56 @@ async def test_continuing_decides_from_what_exists(env, monkeypatch, found):
     env.cloud.assert_kept()
 
 
+@pytest.mark.parametrize("status", ["ACTIVE", "SHUTOFF", "ERROR"])
+async def test_continuing_replaces_a_failed_new_server_that_could_not_be_removed(env, monkeypatch, status):
+    """Going back had begun: what is left of the new flavor is not the server with the old one."""
+    await request()
+    with monkeypatch.context() as patch:
+        patch.setattr(guest, "verify", AsyncMock(return_value=1))
+        delete = env.cloud.delete_server
+        patch.setattr(env.cloud, "delete_server", lambda sid, **kw: delete(sid, **kw) if sid == OLD else None)
+        row = await drive(env)
+    assert (row.result, row.error_code) == ("attention", CODE + "discard_timeout")
+    (left,) = env.cloud.live.values()
+    assert left.flavor_id == BIGGER.id
+    left.status = status
+    await resize.retry(MANAGER, RID)
+    row = await drive(env)
+    assert (row.result, row.error_code) == ("restored", CODE + "verify_timeout")
+    env.cloud.assert_kept()
+    (server,) = env.cloud.live.values()
+    assert (server.flavor_id, env.cloud.created) == (CURRENT.id, [BIGGER.id, CURRENT.id])
+    assert (await read(env, GpuResidentInstance)).instance_id == server.id
+
+
+async def test_a_new_server_that_appears_after_going_back_began_is_removed(env, monkeypatch):
+    """Its request was given up, but Nova carried it out late."""
+    await request()
+    late, create = [], env.cloud.create_server
+
+    def slow(**body):
+        if body["flavorRef"] == BIGGER.id:
+            late.append(body)
+            raise TimeoutError
+        return create(**body)
+
+    monkeypatch.setattr(env.cloud, "create_server", slow)
+    save = worker._save
+
+    async def appear(row, now, step=None, **facts):
+        await save(row, now, step, **facts)
+        if step == "create" and row.facts.get("restoring") and late:
+            create(**late.pop())
+            late.clear()
+
+    monkeypatch.setattr(worker, "_save", appear)
+    row = await drive(env)
+    assert (row.result, row.error_code) == ("restored", CODE + "create_unconfirmed")
+    env.cloud.assert_kept()
+    (server,) = env.cloud.live.values()
+    assert (server.flavor_id, env.cloud.created) == (CURRENT.id, [BIGGER.id, CURRENT.id])
+
+
 async def test_a_crash_while_continuing_resumes_with_one_server(env, monkeypatch):
     checkpoint, count, crash_at = worker.checkpoint, 0, None
 

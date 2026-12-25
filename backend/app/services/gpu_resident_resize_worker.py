@@ -260,7 +260,8 @@ async def _creation_failed(row, now, code) -> None:
         await _finish(row, now, "attention", code=code)
     else:
         LOG.warning("Resident server is created again with its old flavor (resident=%s, %s)", row.resident_id, code)
-        await _save(row, now, "discard", restoring=True, failure=code, tried=len(row.facts["attempts"]))
+        attempts = row.facts["attempts"]
+        await _save(row, now, "discard", restoring=True, failure=code, tried=len(attempts), given_up=attempts)
 
 
 async def _wait(row, now) -> None:
@@ -283,6 +284,11 @@ def _flavor(row) -> str:
 
 def _elapsed(row, now) -> timedelta:
     return base._db_time(now) - row.step_at
+
+
+def _given_up(row, server) -> bool:
+    """Requested with the new flavor before going back began: to be removed, however late it appears."""
+    return server.metadata.get(native.ATTEMPT) in row.facts.get("given_up", [])
 
 
 async def _server(conn, server_id):
@@ -383,10 +389,17 @@ async def _resume(conn, resident, row, now):
     await _wait(row, now)
 
 
+async def _found(row, now, server) -> None:
+    if _given_up(row, server):
+        await _save(row, now, "discard")
+    else:
+        await _save(row, now, "building", new_server=server.id)
+
+
 async def _create(conn, resident, row, now):
     existing = await run_native(native.servers, conn, resident, row.facts)
     if existing is not None:
-        await _save(row, now, "building", new_server=existing.id)
+        await _found(row, now, existing)
         return
     if await _server(conn, row.facts["old_server"]) is not None:
         raise Stop("old_server_exists")
@@ -415,7 +428,7 @@ async def _creating(conn, resident, row, now):
     """The answer to the request was lost."""
     server = await run_native(native.servers, conn, resident, row.facts)
     if server is not None:
-        await _save(row, now, "building", new_server=server.id)
+        await _found(row, now, server)
     elif _elapsed(row, now) >= SETTLE and await run_native(native.released, conn, resident, row.facts):
         await _save(row, now, "create")
     else:
@@ -497,7 +510,7 @@ async def _recover(conn, resident, row, now):
     server = await run_native(native.servers, conn, resident, row.facts)
     if server is None:
         await _save(row, now, "create", tried=tried)
-    elif server.status == "ERROR":
+    elif server.status == "ERROR" or _given_up(row, server):
         await _save(row, now, "discard", tried=tried)
     else:
         if server.status == "SHUTOFF" and not server.task_state:
