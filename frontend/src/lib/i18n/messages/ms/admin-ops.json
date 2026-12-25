@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "Kluster menunggu atau gagal: {count}",
 	"overview.notices.clustersUnavailable": "Status kluster gagal dimuatkan.",
 	"overview.notices.network": "Kumpulan IP terapung diperuntuk sekurang-kurangnya90%: {count}",
+	"overview.notices.volumeLoans": "Volum yang dipinjam oleh tika kekal dan lewat dipulangkan: {count}",
 	"overview.availability.disabled": "Dilumpuhkan",
 	"overview.availability.unknown": "Tidak tersedia",
 	"overview.availability.partial": "Sesetengah sumber inventori gagal dibaca:",

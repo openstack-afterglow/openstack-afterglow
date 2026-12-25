@@ -957,6 +957,19 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 `gpu_resident_volume_` 접두사의 주요 오류는 `active_booking_required`, `resident_unavailable`, `not_found`, `confirmation_required`, `name_taken`, `in_progress`, `revision_conflict`, `size_not_larger`, `limit`, `count_limit`, `quota`, `quota_unavailable`입니다. 워커의 `busy`는 볼륨이 마운트된 상태로 남았다는 뜻입니다. `create_unconfirmed`의 재시도는 Cinder에서 기존 볼륨만 찾으며 새로 생성하지 않습니다. `identity_unverified`는 소유·연결을 증명할 수 없음을, `restore_failed`는 Cinder 상태로 인해 이전 구성을 자동으로 복구하지 못했음을 뜻합니다. 상주 VM 제거는 관리 중인 볼륨이 있으면 `409 gpu_resident_has_volumes`를 반환합니다.
 
+#### 다른 프로젝트 볼륨 대여
+
+| 메서드 | 상대 경로 | 요청 본문 및 권한 |
+|---|---|---|
+| GET | `/loans` | `{loans, can_borrow, same_project}`. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
+| POST | `/loans` | `{"volume_id":"<Cinder UUID>"}`. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. |
+| POST | `/loans/{loan}/release` | 본인 또는 도메인 매니저. 반환을 요청하며, 반복하면 지연된 반환을 바로 다시 시도합니다. 활성 예약은 필요하지 않습니다. |
+
+쓰기는 `202`와 대여 행(`id`, `volume_id`, `name`, `size_gb`, `source_project_id`, `mount_path`, `step`, `release_requested`, `last_error_code`, `is_owner`)을 반환합니다. `step`은 `out_*` → `attach` → `mount` → `mounted` → `unmount` → `detach` → `back_*` → `returned` 순서이며, 빌리지 못하면 `refused`로 끝납니다. `mount_path`는 `mounted`이고 반환 요청이 없을 때만 있습니다.
+
+`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`입니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
+
+반환이 끝나지 않은 볼륨을 일반 볼륨·인스턴스 API로 삭제·확장·연결·분리·이전하면 `409`를 반환합니다. 볼륨을 빌려준 프로젝트의 삭제와 상주 VM 제거도 거부됩니다.
 ### 상주 인스턴스 CPU·메모리 변경
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
@@ -982,6 +995,8 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 삭제 전 단계에서 실패하면 `resume`이 포트를 되돌리고 기존 서버를 시작합니다. 새 서버가 실패하면 `discard`로 그 서버만 지우고 기존 사양으로 다시 만듭니다. 기존 사양도 실패하면 더 지우지 않고 `attention`으로 멈춥니다. 응답이 유실되면 요청마다 저장한 표식으로 서버를 찾으며, 디스크와 포트가 비어 있을 때만 다시 요청합니다. `retry`는 `recover`에서 남아 있는 자원을 확인해 이어갑니다. 기존 서버가 있으면 `resume`, 기존 사양으로 되돌리던 중 남은 새 사양 서버나 `ERROR` 서버가 있으면 `discard`, 정상 서버가 있으면 `building`, 서버가 없으면 `create`로 갑니다.
 
-변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
+다른 프로젝트에서 빌린 볼륨이 반환되지 않았으면 `volumes_borrowed`로 거부합니다. 예약이 끝나 볼륨이 원래 프로젝트로 돌아가면 서버를 다시 만들 수 없기 때문입니다.
 
-`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
+변경 중이거나 `attention`이면 상주 인스턴스 제거, 데이터 볼륨 작업과 새 대여, 접속 권한 부여를 막습니다. 관련 서버·디스크·포트·유동 IP의 ID가 경로, 쿼리, JSON 본문에 들어간 인스턴스·볼륨·네트워크·관리자 쓰기도 `409 gpu_resident_resize_in_progress`로 거부합니다. MCP 변경은 미리 보기와 승인 뒤 실행할 때 모두 확인해 거부하고, 만료 일정과 자동 백업은 끝날 때까지 미룹니다. Horizon이나 OpenStack CLI의 직접 변경은 막을 수 없습니다.
+
+`gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `flavor_unavailable`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.

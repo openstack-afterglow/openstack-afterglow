@@ -1012,6 +1012,16 @@ def _project_deletion_inventory(conn, project_id):
     return check
 
 
+async def _project_deletion_report(provider_conn, project_id):
+    from app.services.gpu_resident_volume_loans import lent_volumes
+
+    check = await _settled_project_deletion_call(_project_deletion_inventory, provider_conn, project_id)
+    if lent := await lent_volumes(project_id):
+        check["resources"] += lent
+        check["can_delete"] = False
+    return check
+
+
 @router.get("/projects/{project_id}/resources", dependencies=[Depends(require_admin), Depends(_selected_objects)])
 async def list_project_cleanup_resources(
     project_id: str,
@@ -1096,7 +1106,7 @@ async def _delete_project_under_lease(
         raise HTTPException(403, "project_resource_parent_mismatch")
     domain_projects.assert_default_immutable(project_id, delete=True, project=project)
     await project_ownership_journal.assert_resolved(project_id)
-    check = await _settled_project_deletion_call(_project_deletion_inventory, provider_conn, project_id)
+    check = await _project_deletion_report(provider_conn, project_id)
     if any(item["status"] == "unavailable" for item in check["resources"]):
         error = HTTPException(
             status_code=503,
@@ -1149,7 +1159,7 @@ async def get_project_deletion_check(
     project = await _settled_project_deletion_call(_native_object, conn, "project", project_id)
     domain_projects.assert_default_immutable(project_id, delete=True, project=project)
     await project_ownership_journal.assert_resolved(project_id)
-    return await _settled_project_deletion_call(_project_deletion_inventory, provider_conn, project_id)
+    return await _project_deletion_report(provider_conn, project_id)
 
 
 @router.delete(

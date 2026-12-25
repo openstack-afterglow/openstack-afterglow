@@ -604,7 +604,9 @@ def create_volume_transfer(
 ) -> dict:
     """Issue the native key once; never retry an ambiguous POST."""
     proxy = copy(conn.block_storage)
-    proxy.request = partial(proxy.request, connect_retries=0, status_code_retries=0, allow_reauth=False, redirect=False)
+    proxy.request = partial(
+        proxy.request, connect_retries=0, status_code_retries=0, allow_reauth=False, redirect=False, log=False
+    )
     attrs = {"volume_id": volume_id}
     if name:
         attrs["name"] = name
@@ -618,7 +620,9 @@ def accept_volume_transfer(
 ) -> dict:
     """Use the verified recipient credential; never reauthenticate/replay a POST."""
     proxy = copy(conn.block_storage)
-    proxy.request = partial(proxy.request, connect_retries=0, status_code_retries=0, allow_reauth=False, redirect=False)
+    proxy.request = partial(
+        proxy.request, connect_retries=0, status_code_retries=0, allow_reauth=False, redirect=False, log=False
+    )
     return _transfer_result(proxy.accept_transfer(transfer_id, auth_key))
 
 

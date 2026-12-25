@@ -874,7 +874,12 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 상세의 `ResidentVolumes`는 현재 세션 범위에서만 볼륨과 마운트 경로를 표시한다. 진행 중에는 4초 간격으로 새 상태를 확인하고, 작업 완료 뒤에는 예약 시작·종료를 알 수 있도록 30초 간격으로 조회한다. 화면 이동·세션 전환 시 이전 응답을 폐기한다. DELETE의 JSON 확인문은 공용 API 클라이언트의 선택 필드로 보내며, 볼륨 쓰기를 401 후 자동 재전송하지 않는다.
 
-**상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
+**프로젝트 볼륨 대여.** SQL127 `gpu_resident_volume_loans`는 소유 볼륨(SQL126)과 분리된 이전 원장이다. 이전 버전 worker는 이 행을 처리하지 않으며, `active_volume_id` UNIQUE가 한 볼륨의 동시 대여를 막는다. `gpu_resident_volume_loans` API는 요청자의 인증 범위를 원래 프로젝트로 삼아 쓰기 역할, 요청자 토큰으로 본 볼륨의 소유·상태·연결·스냅샷·기존 transfer와 활성 예약을 확인한다. 할당량은 기존 VM·프로젝트 lock 안에서 이동 중인 대여까지 합산한다.
+
+`gpu_resident_volume_loan_worker`는 상주 tick에서 행마다 한 단계씩 진행한다. Cinder transfer 생성·수락, Nova 연결·분리와 게스트 작업 전에 pending 단계를 커밋하고, 재시작 뒤에는 Cinder 소유 프로젝트·transfer 이름과 Nova attachment를 관측해 이어 간다. transfer 키는 행에 묶인 AES-GCM 암호문으로만 저장하며, 키를 잃으면 이름과 볼륨이 일치하는 자기 transfer만 취소하고 다시 만든다. 예약 종료·취소·반환 요청은 모두 unmount → detach → 역방향 transfer를 거치고, 소유 프로젝트가 원래대로 확인된 뒤에만 `active_volume_id`를 비운다. 반환 실패는 행을 유지한 채 최대 30분 간격으로 재시도하고 예약자·등록 매니저 메일과 관리자 알림으로 알린다.
+
+게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
+**상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 활성 볼륨 대여(SQL127)가 있으면 접수를 거부한다. 대여 반환이 분리된 볼륨을 다른 프로젝트로 옮길 수 있고, 새 대여는 `ready` 상태만 허용하므로 진행 중에는 생기지 않는다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
 
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
@@ -2555,9 +2560,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "2ce51d08fe10fd8e2ad994c275b449bdfb893d5b3403494939942de9e417c6e0",
-  "reviewed_at": "2026-12-25T08:26:08Z",
-  "summary": "Resident GPU CPU/memory change: SQL128 journal, guarded delete-and-recreate worker, recovery of leftover new-size servers, shown in the shared resident detail (page and slide-over)"
+  "source_sha256": "05e9bf2dae5052a722e7f1c8337f56365fd94c7201645c29dac7a246934aad14",
+  "reviewed_at": "2026-12-25T09:15:23Z",
+  "summary": "Resident GPU CPU/memory change (SQL 128) merged with borrowed volumes (SQL 127): a change is refused while a borrowed volume is unreturned"
 }
 ```
 <!-- architecture-review:end -->

@@ -1,0 +1,179 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '$lib/api/errors';
+import { t } from '$lib/i18n/ns/gpu-resident';
+import ResidentVolumeLoans from '../ResidentVolumeLoans.svelte';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
+vi.mock('$lib/api/client', () => ({ api }));
+const path = '/api/v1/gpu-reservations/resident-instances/vm/volumes/loans';
+const loan = {
+	id: 'loan-id', volume_id: 'free', name: 'dataset', size_gb: 100, source_project_id: 'mine',
+	mount_path: '/mnt/afterglow/user/loan-loan-id/data', step: 'mounted', release_requested: false,
+	last_error_code: null as string | null, is_owner: true,
+};
+const working = { ...loan, mount_path: null };
+const disks = [
+	{ id: 'free', name: 'dataset', size: 100, status: 'available', attachments: [] },
+	{ id: 'used', name: 'other', size: 5, status: 'in-use', attachments: [{ server_id: 'elsewhere' }] },
+];
+let listing: object;
+const answer = (loans: object[], extra: object = {}) => { listing = { loans, can_borrow: true, same_project: false, ...extra }; };
+const view = (props: object = {}) => render(ResidentVolumeLoans, {
+	residentId: 'vm', token: 'test', projectId: 'mine', instanceProjectId: 'lab',
+	projects: [{ id: 'mine', name: 'My research' }, { id: 'lab', name: 'GPU lab' }], ...props,
+});
+const button = (key: 'borrow' | 'release' | 'retryNow', scope: HTMLElement = document.body) =>
+	within(scope).queryByRole('button', { name: t(`loans.${key}`) }) as HTMLButtonElement | null;
+
+async function openDialog(volume: string) {
+	await waitFor(() => expect(button('borrow')?.disabled).toBe(false));
+	await fireEvent.click(button('borrow')!);
+	const dialog = await screen.findByRole('dialog', { name: t('loans.borrow') });
+	await fireEvent.change(await within(dialog).findByRole('combobox'), { target: { value: volume } });
+	return dialog;
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	answer([]);
+	api.get.mockImplementation(async (url: string) => url === '/api/v1/volumes' ? disks : listing);
+	api.post.mockResolvedValue({ ...working, step: 'out_create' });
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+it('states the quota and visibility effect, then borrows from the current project', async () => {
+	view();
+	expect(screen.getByText(t('loans.quotaNotice', { project: 'GPU lab' }))).toBeTruthy();
+	const dialog = await openDialog('free');
+	expect(within(dialog).getByText(t('loans.quotaNotice', { project: 'GPU lab' }))).toBeTruthy();
+	answer([{ ...working, step: 'out_accept_pending' }]);
+	await fireEvent.click(button('borrow', dialog)!);
+	expect(api.post).toHaveBeenCalledWith(path, { volume_id: 'free' }, 'test', 'mine',
+		expect.objectContaining({ replayOnUnauthorized: false }));
+	await screen.findByText(t('loans.stepTransfer'));
+	expect(screen.getByText(t('loans.source', { project: 'My research' }))).toBeTruthy();
+	expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('explains the effect without a project name when the server does not name the project', async () => {
+	view({ instanceProjectId: undefined });
+	expect(screen.getByText(t('loans.quotaNoticeGeneric'))).toBeTruthy();
+});
+
+it('refuses a volume attached elsewhere with an explanation', async () => {
+	view();
+	const dialog = await openDialog('used');
+	expect(within(dialog).getByText(t('loans.attached'))).toBeTruthy();
+	expect(button('borrow', dialog)!.disabled).toBe(true);
+	expect(api.post).not.toHaveBeenCalled();
+});
+
+it.each([
+	['gpu_volume_loan_attached', 'attached'], ['gpu_volume_loan_permission', 'permission'],
+	['gpu_volume_loan_snapshots', 'unsupported'], ['gpu_volume_loan_managed', 'managed'],
+	['gpu_resident_volume_quota', null], ['something unexpected', 'failed'],
+] as const)('keeps the dialog open and explains %s', async (code, key) => {
+	api.post.mockRejectedValueOnce(new ApiError(409, code));
+	view();
+	const dialog = await openDialog('free');
+	await fireEvent.click(button('borrow', dialog)!);
+	await within(dialog).findByText(key ? t(`loans.${key}`) : t('volumes.quota'));
+	expect(button('borrow', dialog)!.disabled).toBe(false);
+});
+
+it('shows the path once mounted, offers only a return and never a deletion', async () => {
+	answer([loan]);
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+	view();
+	await screen.findByText(loan.mount_path);
+	expect(screen.getByText(t('loans.inUse'))).toBeTruthy();
+	expect(screen.queryByRole('button', { name: t('volumes.remove') })).toBeNull();
+	await fireEvent.click(screen.getByRole('button', { name: t('volumes.copy') }));
+	await screen.findByRole('button', { name: t('volumes.copied') });
+	expect(writeText).toHaveBeenCalledWith(loan.mount_path);
+	api.post.mockResolvedValue({ ...working, release_requested: true });
+	answer([{ ...working, release_requested: true }]);
+	await fireEvent.click(button('release')!);
+	expect(api.post).toHaveBeenCalledWith(`${path}/loan-id/release`, {}, 'test', 'mine', expect.any(Object));
+	await screen.findByText(t('loans.returning'));
+	expect(button('release')).toBeNull();
+	expect(api.delete).not.toHaveBeenCalled();
+});
+
+it.each([
+	['busy', 'unmount', 'busy'], ['return_quota', 'back_accept_pending', 'returnQuota'],
+	['return_blocked', 'detach', 'returnBlocked'], ['volume_missing', 'back_create', 'volumeMissing'],
+] as const)('keeps a delayed return (%s) visible with a manual retry', async (code, step, key) => {
+	answer([{ ...working, step, release_requested: true, last_error_code: `gpu_volume_loan_${code}` }], { can_borrow: false });
+	view();
+	await screen.findByText(t(`loans.${key}`));
+	expect(screen.getByText(t('loans.returning'))).toBeTruthy();
+	await fireEvent.click(button('retryNow')!);
+	expect(api.post).toHaveBeenCalledWith(`${path}/loan-id/release`, {}, 'test', 'mine', expect.any(Object));
+});
+
+it('keeps the reason of a finished loan and offers no action', async () => {
+	answer([
+		{ ...working, step: 'returned', last_error_code: 'gpu_volume_loan_filesystem' },
+		{ ...working, id: 'two', step: 'refused', last_error_code: 'gpu_volume_loan_transfer_refused' },
+	]);
+	view();
+	await screen.findByText(t('loans.filesystem'));
+	expect(screen.getByText(t('loans.returned'))).toBeTruthy();
+	expect(screen.getByText(t('loans.refused'))).toBeTruthy();
+	expect(screen.getByText(t('loans.transferRefused'))).toBeTruthy();
+	expect(button('release')).toBeNull();
+	expect(button('retryNow')).toBeNull();
+});
+
+it('explains why nothing can be borrowed', async () => {
+	answer([], { can_borrow: false, same_project: true });
+	const instance = view();
+	await screen.findByText(t('loans.switchProject'));
+	expect(button('borrow')!.disabled).toBe(true);
+	answer([], { can_borrow: false });
+	await instance.rerender({ residentId: 'next' });
+	await screen.findByText(t('loans.booking'));
+});
+
+it('polls quickly while moving and slowly while mounted, and stops after leaving', async () => {
+	vi.useFakeTimers();
+	const listed = () => api.get.mock.calls.length;
+	answer([{ ...working, step: 'attach_pending' }]);
+	const instance = view();
+	await vi.advanceTimersByTimeAsync(0);
+	await tick();
+	expect(screen.getByText(t('volumes.stepAttach'))).toBeTruthy();
+	answer([loan]);
+	await vi.advanceTimersByTimeAsync(4000);
+	await tick();
+	expect(screen.getByText(loan.mount_path)).toBeTruthy();
+	const calls = listed();
+	await vi.advanceTimersByTimeAsync(4000);
+	expect(listed()).toBe(calls);
+	// The booking ended meanwhile; the page notices without any action.
+	answer([{ ...working, step: 'unmount_pending' }], { can_borrow: false });
+	await vi.advanceTimersByTimeAsync(26000);
+	await tick();
+	expect(screen.getByText(t('loans.returning'))).toBeTruthy();
+	instance.unmount();
+	const last = listed();
+	await vi.advanceTimersByTimeAsync(31000);
+	expect(listed()).toBe(last);
+});
+
+it('keeps the last known loans when a refresh fails', async () => {
+	vi.useFakeTimers();
+	answer([loan]);
+	view();
+	await vi.advanceTimersByTimeAsync(0);
+	await tick();
+	api.get.mockRejectedValueOnce(new Error('offline'));
+	await vi.advanceTimersByTimeAsync(30000);
+	await tick();
+	expect(screen.getByText(t('loans.loadFailed'))).toBeTruthy();
+	expect(screen.getByText(loan.mount_path)).toBeTruthy();
+});

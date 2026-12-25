@@ -195,6 +195,7 @@
 	"projectDelete.resources.instances": "インスタンス",
 	"projectDelete.resources.server_groups": "サーバーグループ",
 	"projectDelete.resources.volumes": "ボリューム",
+	"projectDelete.resources.lent_volumes": "GPU 常駐インスタンスに貸し出し中のボリューム",
 	"projectDelete.resources.volume_snapshots": "ボリュームスナップショット",
 	"projectDelete.resources.volume_backups": "ボリュームバックアップ",
 	"projectDelete.resources.networks": "ネットワーク",

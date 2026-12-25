@@ -313,6 +313,7 @@ def _attachment_proxy(conn):
 
 
 async def _managed_prepare(conn, server, info, lease):
+    from app.services.gpu_resident_volume_loans import borrowed_volume_ids
     from app.services.instance_usage_cleanup import prepare_managed_delete
 
     await checkpoint()
@@ -321,7 +322,8 @@ async def _managed_prepare(conn, server, info, lease):
     protected = await prepare_managed_delete(conn, server, info.delete_volumes, lease)
     if not isinstance(protected, set) or any(not _identifier(item) for item in protected):
         raise RuntimeError("Managed source-volume protection proof is invalid")
-    return protected
+    # A borrowed volume belongs to another project: expiry must never delete it.
+    return protected | await borrowed_volume_ids(_project(server))
 
 
 async def _prepare_volumes(conn, server, info, lease, project_id, server_id, clock):

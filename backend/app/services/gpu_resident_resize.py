@@ -14,7 +14,7 @@ from sqlalchemy import and_, or_, select, update
 
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
-from app.models.gpu_resident_volume import GpuResidentVolume
+from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.services import (
     flavor_automation_policy,
     flavor_capacity,
@@ -101,6 +101,17 @@ async def recorded_volumes(session, resident) -> list[tuple[str, str]]:
         raise error("volume_busy")
     if any((row.domain_id, row.project_id) != (resident.domain_id, resident.project_id) for row in rows):
         raise error("volume_identity")
+    # A borrowed volume goes back to its project when the booking ends, also in the middle of the change, and is not
+    # mounted again after a boot. None can be added meanwhile: that needs a resident that is ready.
+    if await session.scalar(
+        select(GpuResidentVolumeLoan.id)
+        .where(
+            GpuResidentVolumeLoan.resident_id == resident.resident_id,
+            GpuResidentVolumeLoan.active_volume_id.is_not(None),
+        )
+        .limit(1)
+    ):
+        raise error("volumes_borrowed")
     return sorted((row.volume_id, row.mount_path) for row in rows)
 
 

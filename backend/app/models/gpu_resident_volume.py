@@ -48,3 +48,42 @@ class GpuResidentVolume(Base):
         self.last_error_code = error
         self.revision += 1
         self.updated_at = self.step_at = now.astimezone(UTC).replace(tzinfo=None)
+
+
+class GpuResidentVolumeLoan(Base):
+    """Separate from owned volumes: older workers must never handle these rows."""
+
+    __tablename__ = "gpu_resident_volume_loans"
+
+    id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
+    resident_id: Mapped[str] = mapped_column(
+        CHAR(36),
+        ForeignKey("gpu_resident_instances.resident_id", name="fk_gpu_volume_loan_resident", ondelete="CASCADE"),
+    )
+    reservation_id: Mapped[str] = mapped_column(CHAR(36))
+    domain_id: Mapped[str] = mapped_column(VARCHAR(64))
+    project_id: Mapped[str] = mapped_column(VARCHAR(64))
+    source_project_id: Mapped[str] = mapped_column(VARCHAR(64))
+    user_id: Mapped[str] = mapped_column(VARCHAR(64))
+    access_user: Mapped[str] = mapped_column(VARCHAR(32))
+    name: Mapped[str] = mapped_column(VARCHAR(255))
+    size_gb: Mapped[int] = mapped_column(INT)
+    volume_id: Mapped[str] = mapped_column(CHAR(36))
+    active_volume_id: Mapped[str | None] = mapped_column(CHAR(36))
+    mount_path: Mapped[str] = mapped_column(VARCHAR(128))
+    step: Mapped[str] = mapped_column(VARCHAR(32))
+    release_requested: Mapped[bool] = mapped_column(default=False)
+    transfer_id: Mapped[str | None] = mapped_column(CHAR(36))
+    transfer_ciphertext: Mapped[str | None] = mapped_column(VARCHAR(512))
+    last_error_code: Mapped[str | None] = mapped_column(VARCHAR(96))
+    attempts: Mapped[int] = mapped_column(INT, default=0)
+    revision: Mapped[int] = mapped_column(INT, default=1)
+    created_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+    step_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+    next_at: Mapped[datetime] = mapped_column(DATETIME(fsp=6))
+
+    __table_args__ = (
+        UniqueConstraint("active_volume_id", name="uq_gpu_volume_loan_active"),
+        Index("idx_gpu_volume_loan_resident", "resident_id", "user_id", "source_project_id"),
+        Index("idx_gpu_volume_loan_work", "next_at", "step"),
+    )

@@ -1385,7 +1385,9 @@ async def resident_tick(*, now: datetime | None = None) -> int:
         except Exception:
             _logger.warning("GPU resident grant failed (reservation=%s)", reservation.reservation_id, exc_info=True)
         processed += 1
+    from app.services.gpu_resident_volume_loan_worker import tick as loan_tick
     from app.services.gpu_resident_volume_worker import tick as volume_tick
 
     processed += await volume_tick(now=clock)
+    processed += await loan_tick(now=clock)
     return processed

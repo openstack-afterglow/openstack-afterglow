@@ -330,7 +330,11 @@ async def assert_deletion_safe(conn: Any, project_id: str, kind: str, resource_i
         resource = await asyncio.to_thread(_detail, conn, project_id, kind, resource_id)
         _assert_native_unmanaged(resource)
         if kind in _STORAGE:
+            from app.services.gpu_resident_volume_loans import assert_not_borrowed
             from app.services.volume_transfers import assert_unmanaged, assert_unmanaged_id
+
+            if kind == "volumes":
+                await assert_not_borrowed(resource_id)
 
             if kind != "volumes":
                 parent_id = identifier(field(resource, "volume_id"))

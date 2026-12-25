@@ -20,6 +20,7 @@ from app.models.activity import ActivityLog
 from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
+from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
 from app.models.instance_usage_governance import InstanceUsageExtensionRequest as Extension
 from app.services import (
     flavor_automation_policy,
@@ -77,6 +78,7 @@ async def env(monkeypatch, tmp_path):
             GpuReservationDomainSettings,
             GpuResidentInstance,
             Volume,
+            Loan,
             Resize,
             ActivityLog,
             Extension,
@@ -1070,6 +1072,45 @@ async def test_a_volume_that_is_changing_or_a_linked_instance_is_refused(env):
     for call in (request(), resize.options(MANAGER, RID)):
         with pytest.raises(HTTPException, match=CODE + "linked"):
             await call
+
+
+@pytest.mark.parametrize("step", ["out_create", "mounted", "back_accept"])
+async def test_a_borrowed_volume_must_be_returned_first(env, step):
+    """Its return would take a disk away from the change, and it is not mounted again after a boot."""
+    async with env.factory() as session:
+        loan = Loan(
+            id=str(uuid4()),
+            resident_id=RID,
+            reservation_id=str(uuid4()),
+            domain_id=DOMAIN,
+            project_id=PROJECT,
+            source_project_id="alice-project",
+            user_id="alice",
+            access_user="alice",
+            name="dataset",
+            size_gb=10,
+            volume_id=str(uuid4()),
+            mount_path="/mnt/afterglow/alice/loan-1/data",
+            step=step,
+            created_at=NOW,
+            step_at=NOW,
+            next_at=NOW,
+        )
+        loan.active_volume_id = loan.volume_id
+        session.add(loan)
+        await session.commit()
+    with pytest.raises(HTTPException) as refused:
+        await request()
+    assert (refused.value.status_code, refused.value.detail) == (409, CODE + "volumes_borrowed")
+    assert await read(env) is None and env.cloud.events == []
+    assert (await read(env, GpuResidentInstance)).status == "ready"
+
+    async with env.factory() as session:
+        loan = await session.get(Loan, loan.id)
+        loan.step, loan.active_volume_id = "returned", None
+        await session.commit()
+    await request()
+    assert (await drive(env)).result == "succeeded"
 
 
 async def test_active_and_imminent_bookings_must_be_named_exactly(env):

@@ -195,6 +195,7 @@
 	"projectDelete.resources.instances": "Instanser",
 	"projectDelete.resources.server_groups": "Servergrupper",
 	"projectDelete.resources.volumes": "Volumer",
+	"projectDelete.resources.lent_volumes": "Volumer lånt ut til en fast GPU-instans",
 	"projectDelete.resources.volume_snapshots": "Volumøyeblikksbilder",
 	"projectDelete.resources.volume_backups": "Volumsikkerhetskopier",
 	"projectDelete.resources.networks": "Nettverk",

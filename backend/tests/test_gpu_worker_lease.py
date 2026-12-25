@@ -2,11 +2,11 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services import gpu_reservations, gpu_resident, keystone
+from app.services import gpu_reservations, gpu_resident, gpu_resident_resize_worker, keystone
 from app.services.work_dispatcher import DispatcherUnavailable, _current_lease
 
 
@@ -105,6 +105,7 @@ async def test_resident_tick_stops_at_lease_loss_but_survives_one_resident_failu
 
     monkeypatch.setattr(gpu_reservations, "_storage", lambda: _Storage())
     monkeypatch.setattr(gpu_resident, "_advance_resident", advance)
+    monkeypatch.setattr(gpu_resident_resize_worker, "tick", AsyncMock(return_value=0))
     with pytest.raises(DispatcherUnavailable):
         await gpu_resident.resident_tick()
     assert seen == ["r0", "r1"]
