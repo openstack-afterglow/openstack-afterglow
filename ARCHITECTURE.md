@@ -2559,8 +2559,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b88cfec489c6e506a792b1764b0a70f936e6a3a640b456faf6684f4996159530",
-  "reviewed_at": "2026-12-25T08:08:58Z",
+  "source_sha256": "7ee4ed08b49b6079faf6c3f368978c7200777da405e7c95962fa1585a03e82f1",
+  "reviewed_at": "2026-12-25T08:19:22Z",
   "summary": "Borrowed resident volumes (SQL 127) merged with the k3s template UI"
 }
 ```

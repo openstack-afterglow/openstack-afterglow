@@ -49,6 +49,7 @@ beforeEach(() => {
 		if (path === '/api/v1/gpu-reservations/capacity') return { profiles: [] };
 		if (path.startsWith('/api/v1/gpu-reservations/resident-metrics')) return { lanes: [], step_s: 60 };
 		if (path.startsWith('/api/v1/gpu-reservations/keys')) return { keys: [] };
+		if (path.endsWith('/volumes/loans')) return { loans: [], can_borrow: false, same_project: true };
 		if (path.endsWith('/volumes')) return { volumes: [], can_write: true };
 		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [], next_cursor: null };
 		return [];
