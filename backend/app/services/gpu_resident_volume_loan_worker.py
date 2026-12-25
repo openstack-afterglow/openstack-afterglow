@@ -326,8 +326,10 @@ async def _guest_step(row, resident, now, *, mount):
     rc = await gpu_resident_volume_guest.run(
         resident, row, row.volume_id, "borrow_mount" if mount else "borrow_unmount", row.size_gb
     )
-    if rc == 0:
-        await _save(row, now, "mounted" if mount else "detach", error=None if mount else _KEEP)
+    if rc == 0 or (rc == 74 and mount):
+        # 74: mounted, but the name is already taken in the user's home directory.
+        note = "home_blocked" if rc else None
+        await _save(row, now, "mounted" if mount else "detach", error=note if mount else _KEEP)
     elif rc == 78 or (rc == 76 and mount):
         if mount and _expired_step(row, now):
             # Do not wait forever for udev. Unmount reconciles even if mount starts late.
@@ -338,6 +340,14 @@ async def _guest_step(row, resident, now, *, mount):
         await _attention(row, now, "busy" if rc == 75 else "unmount_blocked", step="unmount")
     else:
         await _save(row, now, "unmount", error="filesystem" if rc == 79 else "mount_failed")
+
+
+async def _home(row, now, **kwargs):
+    """The unattached volume goes back; one that never changed project is already there."""
+    if row.source_project_id == row.project_id:
+        await _terminal(row, now, "returned", **kwargs)
+    else:
+        await _save(row, now, "back_create", **kwargs)
 
 
 async def _advance(row, resident, now, releasing):
@@ -364,7 +374,7 @@ async def _advance(row, resident, now, releasing):
     detaching = row.step in ("unmount", "unmount_pending", "detach", "detach_pending")
     if detaching and volume.status == "available" and volume.attachments == []:
         # Also covers a server that was deleted: Cinder itself shows nothing attached.
-        await _save(row, now, "back_create")
+        await _home(row, now)
         return
     async with gpu_resident._resident_connection(resident) as conn:
         await run_native(loans.prove_scope, conn, row.project_id, row.domain_id)
@@ -379,11 +389,11 @@ async def _advance(row, resident, now, releasing):
                 if row.step == "attach_pending" and not _expired_step(row, now):
                     await _save(row, now)
                 elif releasing:
-                    await _save(row, now, "back_create")
+                    await _home(row, now)
                 elif row.step == "attach_pending":
                     # A timeout/rejection plus a settled, unattached observation
                     # is a failed loan, not a reason to keep trying to attach.
-                    await _save(row, now, "back_create", error="attach_failed")
+                    await _home(row, now, error="attach_failed")
                 elif await _save(row, now, "attach_pending", outbound=True):
                     await run_native(nova.attach_volume, conn, resident.instance_id, row.volume_id)
             else:

@@ -1035,13 +1035,13 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 | 메서드 | 상대 경로 | 요청 본문 및 권한 |
 |---|---|---|
-| GET | `/loans` | `{loans, can_borrow, same_project}`. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
-| POST | `/loans` | `{"volume_id":"<Cinder UUID>"}`. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. |
+| GET | `/loans` | `{loans, can_borrow, same_project}`. 각 행의 `home_path`는 `~/data` 링크(없으면 `null`), `direct`는 같은 프로젝트의 볼륨을 옮기지 않고 연결했는지를 뜻합니다. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
+| POST | `/loans` | `{"volume_id":"<Cinder UUID>"}`. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. 인스턴스와 같은 프로젝트면 바로 연결하고, 다른 프로젝트면 대여합니다. |
 | POST | `/loans/{loan}/release` | 본인 또는 도메인 매니저. 반환을 요청하며, 반복하면 지연된 반환을 바로 다시 시도합니다. 활성 예약은 필요하지 않습니다. |
 
 쓰기는 `202`와 대여 행(`id`, `volume_id`, `name`, `size_gb`, `source_project_id`, `mount_path`, `step`, `release_requested`, `last_error_code`, `is_owner`)을 반환합니다. `step`은 `out_*` → `attach` → `mount` → `mounted` → `unmount` → `detach` → `back_*` → `returned` 순서이며, 빌리지 못하면 `refused`로 끝납니다. `mount_path`는 `mounted`이고 반환 요청이 없을 때만 있습니다.
 
-`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`, `return_unavailable`, `source_quota`입니다. `return_unavailable`(`503`)은 볼륨을 원래 프로젝트로 돌려보낼 경로를 확인하지 못했다는 뜻이고, `source_quota`는 원래 프로젝트가 이미 할당량을 넘어 볼륨을 다시 받을 수 없다는 뜻입니다. 두 경우 모두 볼륨은 이동하지 않으며, 요청 뒤 이동 직전에 발견되면 대여가 `refused`로 끝나고 `last_error_code`에 표시됩니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
+`gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `already_borrowed`, `count_limit`, `source_unavailable`, `return_unavailable`, `source_quota`입니다. `return_unavailable`(`503`)은 볼륨을 원래 프로젝트로 돌려보낼 경로를 확인하지 못했다는 뜻이고, `source_quota`는 원래 프로젝트가 이미 할당량을 넘어 볼륨을 다시 받을 수 없다는 뜻입니다. 두 경우 모두 볼륨은 이동하지 않으며, 요청 뒤 이동 직전에 발견되면 대여가 `refused`로 끝나고 `last_error_code`에 표시됩니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
 
 반환이 끝나지 않은 볼륨을 일반 볼륨·인스턴스 API로 삭제·확장·연결·분리·이전하면 `409`를 반환합니다. 볼륨을 빌려준 프로젝트의 삭제와 상주 VM 제거도 거부됩니다.
 
@@ -1086,6 +1086,23 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 기본값과 시간대는 `afterglow.conf`의 `[gpu]`에서 바꿉니다: `resident_protection_snapshot_daily`(3), `resident_protection_backup_weekly`(2), `resident_protection_window_start`(`07:00`), `resident_protection_window_end`(`23:00`), `resident_protection_timezone`(`Asia/Seoul`). 시간대는 6시간보다 길어야 합니다.
 
 복원은 [백업 복원 API](volumes.md#post-apiv1volumesbackupsbackup_idrestore)로 새 볼륨을 만듭니다. 스냅샷에서 볼륨을 만드는 Afterglow API는 없으며 `openstack volume create --snapshot <스냅샷 ID> <이름>`을 사용합니다. 인스턴스의 디스크를 제자리에서 되돌리는 기능은 없습니다.
+
+### 상주 인스턴스 공유 볼륨
+
+기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/shared-volumes`. `[gpu] resident_shared_volumes_enabled`가 꺼져 있으면(기본값) 만들기·연결·준비를 `409 gpu_shared_volume_disabled`로 거부합니다. 조회·연결 해제·삭제는 계속 사용할 수 있습니다. 재시작 위험과 파일 쓰기 제한은 [평가 문서](../adr/0002-shared-volume-file-system.md)를 참고하세요.
+
+| 메서드 | 상대 경로 | 요청 본문 및 권한 |
+|---|---|---|
+| GET | 기본 경로 | `{enabled, node, can_prepare, can_write, max_members, volumes, affected}`. 본인의 공유 볼륨을 반환하며, 도메인 매니저는 프로젝트의 모든 공유 볼륨과 재시작의 영향을 받는 예약(`affected`)을 조회할 수 있습니다. |
+| POST | 기본 경로 | `{"name":"sets","size_gb":100}`. 새 Cinder 볼륨을 만들어 한 번 포맷하고 이 인스턴스에 연결합니다. 프로젝트 쓰기 권한, 이 인스턴스의 활성 예약, 준비된 인스턴스가 필요합니다. `202`. |
+| POST | `/node` | `{"allow_restart":false,"affected_ids":["예약 ID"]}`. 도메인 매니저 전용. 모듈과 도구를 설치합니다. 예약이 있으면 `affected`의 ID를 모두 보내야 합니다. `202`. |
+| POST | `/{shared}/join` | 소유자만 가능. 이 인스턴스에 연결합니다. `202`. |
+| POST | `/{shared}/leave` | 소유자 또는 도메인 매니저. 마운트를 해제하고 분리합니다. 활성 예약은 필요하지 않습니다. `202`. |
+| DELETE | `/{shared}` | `{"confirmation":"볼륨 이름"}`. 소유자 또는 도메인 매니저. 연결된 인스턴스가 없을 때만 삭제합니다. `202`. |
+
+`node`는 `{ready, status, step, last_error_code}`이며 `ready`가 `true`일 때만 공유 볼륨을 쓸 수 있습니다. 볼륨 행은 `id`, `name`, `size_gb`, `is_owner`, `formatted`, `step`, `status`, `last_error_code`, `members`이고, 구성원의 `step`은 `wait` → `attach` → `format`(첫 구성원만) → `mount` → `mounted` → `unmount` → `detach` 순서입니다. 실패한 구성원은 볼륨을 돌려준 뒤 `left`로 남아 이유를 알려 줍니다.
+
+`gpu_shared_volume_` 접두사의 주요 오류는 `disabled`, `active_booking_required`, `not_prepared`, `booking_confirmation`, `in_use`, `in_progress`, `name_taken`, `count_limit`, `member_limit`, `not_formatted`, `type`(다중 연결 유형이 아님), `outside_attachment`(Cinder에 구성원이 아닌 서버의 연결이 있음), `confirmation_required`입니다. 준비 결과는 `unsupported_system`, `install_failed`, `kernel_needed`, `no_kernel`, `driver_mismatch`, `restart_failed`, `booking_started`, 마운트 결과는 `not_empty`(데이터가 있어 포맷하지 않음), `not_ours`, `peer_unreachable`, `unknown_member`, `no_connection`, `detached_outside`, `busy`로 표시됩니다.
 
 ### 상주 인스턴스 CPU·메모리 변경
 
@@ -1184,7 +1201,7 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 | 시점 | `gpu_resident_packages_` 접두사의 코드 |
 |---|---|
-| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `reboot_not_required` |
+| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `volumes_shared`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `reboot_not_required` |
 | 진행 중 | `unreachable`, `reply_invalid`, `slow` |
 | 결과 | `cancelled`, `interrupted`, `state_lost`, `dpkg_interrupted`, `dpkg_failed`, `locked`, `disk_space`, `download_failed`, `refresh_incomplete`, `unauthenticated`, `dependencies`, `held_changed`, `downgrade`, `package_unknown`, `version_unknown`, `protected_package`, `protected_dependency`, `plan_changed`, `gpu_broken`, `reboot_failed`, `unsupported_os`, `unsupported_guest`, `request_invalid`, `apt_failed` |
 

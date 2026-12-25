@@ -4,7 +4,7 @@
 set -euo pipefail
 script=$1
 export LC_ALL=C
-mount -t devtmpfs devtmpfs /dev
+[[ $(findmnt -rn -M /dev -o FSTYPE) == devtmpfs ]] || mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/disk/by-id /var/lib/afterglow-resident-access /mnt/afterglow /w
 useradd --create-home --uid 1500 booker
 echo 1500 > /var/lib/afterglow-resident-access/booker.uid
@@ -20,17 +20,26 @@ disk() { # sets $image $loop $serial $name $path
     image=/w/$n.img
     serial=$(cat /proc/sys/kernel/random/uuid)
     name=loan-$serial
-    path=/mnt/afterglow/booker/$name/data
+    leaf=set-$n
+    path=/mnt/afterglow/booker/$name/$leaf
     truncate -s 1G "$image"
 }
 connect() {
     loop=$(losetup --show -fP "$image")
     loops+=("$loop")
+    # udev may hold the new device while losetup reads its partitions; then they are missing until read again.
+    local wanted
+    wanted=$({ partx --show --noheadings --output NR "$image" 2>/dev/null || :; } | wc -l)
+    for _ in $(seq 50); do
+        [[ $(lsblk -nro TYPE "$loop" | grep -c part) != "$wanted" ]] || break
+        partx --update "$loop" 2>/dev/null || :
+        sleep 0.1
+    done
     ln -sfn "$loop" "/dev/disk/by-id/virtio-${serial:0:20}"
 }
 run() { # expected exit status, action
     local rc=0
-    bash -c "$(cat "$script")" bash "$2" booker "$name" "$serial" - "${3:-1}" 2>/w/log || rc=$?
+    bash -c "$(cat "$script")" bash "$2" booker "$name" "$serial" "$leaf" "${3:-1}" 2>/w/log || rc=$?
     if [[ $rc != "$1" ]]; then echo "FAIL: $2 returned $rc, wanted $1"; cat /w/log; exit 1; fi
 }
 sum() { sha256sum < "$loop"; }
@@ -70,12 +79,13 @@ for fs in ext4 xfs; do
         [[ $opts == *,nosuid,* && $opts == *,nodev,* ]]
         run 0 borrow_mount # A lost answer repeats the step.
         # The only non-root owner is presented as the reservation user.
-        [[ $(runuser -u booker -- cat "$path/project/file") == data ]]
+        [[ $(runuser -u booker -- cat "/home/booker/data/$leaf/project/file") == data ]]
+        [[ $(stat -c %U "/home/booker/data" "/home/booker/data/$leaf" | sort -u) == booker ]]
         runuser -u booker -- bash -c 'echo new > "$1/project/new"' _ "$path"
         ! runuser -u nobody -- ls "$path" 2>/dev/null
         run 0 borrow_unmount
         run 0 borrow_unmount
-        [[ ! -e /mnt/afterglow/booker/$name ]]
+        [[ ! -e /mnt/afterglow/booker/$name && ! -L /home/booker/data/$leaf ]]
         after=$(listing "$device")
         [[ $(grep -v project/new <<< "$after" | sed -E 's#(\./project) (.*) d [0-9]+$#\1 \2 d#') == \
             $(sed -E 's#(\./project) (.*) d [0-9]+$#\1 \2 d#' <<< "$before") ]]
@@ -117,7 +127,7 @@ disk; mkfs.xfs -q "$image"; head -c 512 "$image" > /w/xfs-superblock
 disk; mkfs.ext4 -q "$image"; dd if=/w/xfs-superblock of="$image" conv=notrunc status=none
 [[ $(wipefs --noheadings --output TYPE "$image" | sort -u | wc -l) == 2 ]]
 connect; before=$(sum); rc=0
-bash -c "$(cat "$script")" bash borrow_mount booker "$name" "$serial" - 1 2>/dev/null || rc=$?
+bash -c "$(cat "$script")" bash borrow_mount booker "$name" "$serial" "$leaf" 1 2>/dev/null || rc=$?
 [[ $rc != 0 && $(sum) == "$before" ]]; run 0 borrow_unmount
 echo "ok refused ambiguous signatures"
 
@@ -145,11 +155,26 @@ run 0 borrow_unmount
 rm -r "/mnt/afterglow/booker/$name"
 echo "ok stray files after a reboot"
 
-# Without setfacl the wrapper falls back to the user's group.
+# Without setfacl the wrapper falls back to the user's group. A new Ubuntu machine has none, so there everything
+# above already ran this way; with the acl package it ran with an access list.
 disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
-mv "$(command -v setfacl)" /w/setfacl
+setfacl=$(command -v setfacl || :)
+if [[ $setfacl ]]; then mv "$setfacl" /w/setfacl; fi
 run 0 borrow_mount
 [[ $(runuser -u booker -- cat "$path/project/file") == data ]]
 run 0 borrow_unmount
-echo "ok without setfacl"
+if [[ $setfacl ]]; then mv /w/setfacl "$setfacl"; fi
+echo "ok without setfacl (installed: ${setfacl:-no})"
+# The user owns the home directory: a taken name or a planted link never makes root write there.
+disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
+runuser -u booker -- bash -c 'echo mine > ~/data/'"$leaf"
+run 74 borrow_mount
+[[ $(cat "/home/booker/data/$leaf") == mine && $(cat "$path/project/file") == data ]]
+run 0 borrow_unmount
+[[ $(cat "/home/booker/data/$leaf") == mine ]]
+runuser -u booker -- bash -c 'mv ~/data ~/kept; ln -s /etc ~/data'
+run 74 borrow_mount
+run 0 borrow_unmount
+[[ ! -e /etc/$leaf && ! -L /etc/$leaf ]]
+echo "ok hostile home directory"
 echo ALL-OK

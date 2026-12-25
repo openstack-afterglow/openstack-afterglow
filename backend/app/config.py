@@ -270,6 +270,8 @@ def _load_toml() -> dict:
 
     gpu = data.get("gpu", {})
     flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
+    flat["gpu_resident_shared_volumes_enabled"] = gpu.get("resident_shared_volumes_enabled", False)
+    flat["gpu_resident_shared_volume_type"] = gpu.get("resident_shared_volume_type", "multiattach")
     for key, default in (
         ("snapshot_daily", 3),
         ("backup_weekly", 2),
@@ -793,6 +795,9 @@ class Settings(BaseSettings):
 
     # GPU
     gpu_resident_volume_user_gb_limit: int = Field(default=1024, ge=0)
+    # Off by default: a member restarts itself after 30 minutes without storage or contact to the others.
+    gpu_resident_shared_volumes_enabled: bool = False
+    gpu_resident_shared_volume_type: str = "multiattach"
     # Proposed boot disk protection of resident instances; each manager's choice is stored with the volume.
     gpu_resident_protection_snapshot_daily: int = Field(default=3, ge=0, le=30)
     gpu_resident_protection_backup_weekly: int = Field(default=2, ge=0, le=30)

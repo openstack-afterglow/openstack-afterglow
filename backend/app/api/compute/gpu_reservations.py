@@ -14,6 +14,7 @@ from app.api.compute import (
     gpu_resident_resize,
     gpu_resident_status,
     gpu_resident_volumes,
+    gpu_shared_volumes,
     gpu_vpn,
 )
 from app.api.deps import (
@@ -45,6 +46,7 @@ def _private(response: Response) -> None:
 
 router = APIRouter(dependencies=[Depends(_private)])
 router.include_router(gpu_resident_volumes.router)
+router.include_router(gpu_shared_volumes.router)
 router.include_router(gpu_resident_resize.router)
 router.include_router(gpu_resident_status.router)
 router.include_router(gpu_resident_protection.router)

@@ -111,6 +111,7 @@
 	"error.notReady": "Instansi haiko tayari.",
 	"error.volumeBusy": "Operesheni ya volumu inaendelea. Jaribu tena itakapokamilika.",
 	"error.borrowed": "Volumu ya mradi iliyoazimwa imeunganishwa, kwa hiyo instansi haiwezi kuanzishwa upya. Rudisha volumu kwanza.",
+	"error.shared": "Tenganisha volumu za pamoja kutoka kwa instansi hii kwanza. Ikiwa inaandaliwa kwa volumu za pamoja, jaribu tena maandalizi yakikamilika.",
 	"error.unreachable": "Instansi haijibu. Operesheni inaweza kuwa bado inaendelea; hali yake itakaguliwa tena kiotomatiki.",
 	"error.slow": "Hii imechukua zaidi ya saa 2. Kagua kumbukumbu.",
 	"error.cancelled": "Imeghairiwa. Hatua zilizosalia hazikuendeshwa.",

@@ -128,7 +128,11 @@ async def boot_volume(conn, resident):
 
 
 async def is_data_volume(session, volume_id) -> bool:
-    """Whether Afterglow knows this volume as a data volume or a borrowed one: never a boot disk to delete."""
+    """Whether Afterglow knows this volume as a data, borrowed or shared volume: never a boot disk to delete."""
+    from app.services.gpu_shared_volumes import is_shared
+
+    if await is_shared(session, volume_id):
+        return True
     owned = select(GpuResidentVolume.id).where(GpuResidentVolume.volume_id == volume_id).limit(1)
     borrowed = (
         select(GpuResidentVolumeLoan.id)

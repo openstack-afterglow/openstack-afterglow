@@ -145,6 +145,7 @@ export function packageErrorText(code: string | null): string {
 		case 'not_ready': return t('error.notReady');
 		case 'volume_busy': return t('error.volumeBusy');
 		case 'volumes_borrowed': return t('error.borrowed');
+		case 'volumes_shared': return t('error.shared');
 		case 'unreachable': case 'reply_invalid': return t('error.unreachable');
 		case 'slow': return t('error.slow');
 		case 'cancelled': return t('error.cancelled');

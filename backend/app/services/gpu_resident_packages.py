@@ -207,7 +207,10 @@ async def volumes_blocker(session, resident_id: str, *, reboot: bool) -> str | N
     # A borrowed volume is not mounted again after a boot.
     if reboot and await session.scalar(loans.limit(1)):
         return "volumes_borrowed"
-    return None
+    from app.services.gpu_shared_volumes import busy
+
+    # An instance that stops without an orderly unmount holds up the other members for up to 30 minutes.
+    return "volumes_shared" if await busy(session, resident_id) else None
 
 
 def resident_blocker(resident: GpuResidentInstance) -> str | None:

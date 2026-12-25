@@ -111,6 +111,7 @@
 	"error.notReady": "The instance is not ready.",
 	"error.volumeBusy": "A volume operation is running. Try again when it has finished.",
 	"error.borrowed": "A borrowed project volume is attached, so the instance cannot restart. Return the volume first.",
+	"error.shared": "Detach the shared volumes from this instance first. If it is being prepared for shared volumes, try again when that is finished.",
 	"error.unreachable": "The instance does not answer. The operation may still be running; its status is checked again automatically.",
 	"error.slow": "This is taking more than 2 hours. Check the log.",
 	"error.cancelled": "Cancelled. The remaining steps did not run.",

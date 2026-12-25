@@ -111,6 +111,7 @@
 	"error.notReady": "Tika belum sedia.",
 	"error.volumeBusy": "Operasi volum sedang berjalan. Cuba lagi selepas selesai.",
 	"error.borrowed": "Volum projek yang dipinjam masih dipasang, jadi tika tidak boleh dimulakan semula. Pulangkan volum dahulu.",
+	"error.shared": "Tanggalkan volum kongsi daripada tika ini dahulu. Jika tika sedang disediakan untuk volum kongsi, cuba lagi selepas selesai.",
 	"error.unreachable": "Tika tidak menjawab. Operasi mungkin masih berjalan; statusnya akan disemak semula secara automatik.",
 	"error.slow": "Ini mengambil masa lebih daripada 2 jam. Semak log.",
 	"error.cancelled": "Dibatalkan. Langkah yang selebihnya tidak dijalankan.",

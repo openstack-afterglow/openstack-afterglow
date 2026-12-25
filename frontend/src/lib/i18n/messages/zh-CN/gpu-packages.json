@@ -111,6 +111,7 @@
 	"error.notReady": "实例尚未就绪。",
 	"error.volumeBusy": "正在进行卷操作。请在完成后重试。",
 	"error.borrowed": "实例挂载了借用的项目卷，因此无法重启。请先归还该卷。",
+	"error.shared": "请先从此实例分离共享卷。如果正在为共享卷做准备，请在完成后重试。",
 	"error.unreachable": "实例没有响应。操作可能仍在进行，系统会自动再次检查状态。",
 	"error.slow": "已经超过 2 小时。请查看日志。",
 	"error.cancelled": "已取消，其余步骤没有执行。",

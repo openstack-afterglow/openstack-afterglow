@@ -57,6 +57,7 @@ export function residentResizeErrorText(code: string | null): string {
 		case 'volume_busy': return tr('resize.errorVolumeBusy');
 		case 'backup_running': return tr('resize.errorCopying');
 		case 'volumes_borrowed': return tr('resize.errorBorrowed');
+		case 'volumes_shared': return tr('resize.errorShared');
 		case 'grant_busy': return tr('resize.errorGrantBusy');
 		case 'storage_attached': return tr('resize.errorShares');
 		case 'local_disk': return tr('resize.errorLocalDisk');
