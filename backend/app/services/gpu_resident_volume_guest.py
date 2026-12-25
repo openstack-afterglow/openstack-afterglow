@@ -182,8 +182,10 @@ mounts=$(findmnt -rno MAJ:MIN,TARGET)
 if [[ -e $wrapper ]]; then root_dir "$wrapper"; fi
 actual=$(awk -v p="$path" '$2==p {print $1}' <<<"$mounts")
 cleanup() {
-    if [[ -d $path ]]; then root_dir "$path"; rmdir -- "$path"; fi
-    if [[ -d $wrapper ]]; then rmdir -- "$wrapper"; fi
+    # Only empty, unmounted directories go. Files written here while nothing was
+    # mounted (after a guest reboot) stay, and must not hold the volume back.
+    if [[ -d $path ]]; then rmdir -- "$path" || :; fi
+    if [[ -d $wrapper ]]; then rmdir -- "$wrapper" || :; fi
 }
 """
     + FIND_DISK

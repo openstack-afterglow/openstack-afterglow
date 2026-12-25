@@ -131,6 +131,17 @@ exec 7<&-
 run 0 borrow_unmount
 echo "ok size, missing disk, busy"
 
+# After a guest reboot nothing is mounted; stray files on the root disk must not
+# block the return, and must not be deleted either.
+disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
+run 0 borrow_mount
+umount "$path"
+echo stray > "$path/stray"
+run 0 borrow_unmount
+[[ $(cat "$path/stray") == stray ]]
+rm -r "/mnt/afterglow/booker/$name"
+echo "ok stray files after a reboot"
+
 # Without setfacl the wrapper falls back to the user's group.
 disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
 mv "$(command -v setfacl)" /w/setfacl
