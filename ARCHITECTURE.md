@@ -977,6 +977,8 @@ Native project 삭제는 같은 graph lease 안에서 cap cleanup 가능성을 �
 
 Managed flavor의 관리자 목록과 사용자 생성/검토는 현재 승인 profile의 정확한 스펙과 primary alias만으로 GPU 개수·그룹명을 투영한다. 승인이나 스펙이 불명·퇴역이면 해당 표시를 null로 남기고 수동 flavor의 기존 표시를 유지한다. 이미 native flavor 카탈로그에 없는 VM의 대시보드 수량은 이름의 수량을 참고 표시로만 복원하며 admission에 사용하지 않는다.
 
+**GPU 오디오 요청 제거.** `services/gpu_audio.py`는 프로필의 오디오 alias를 구분하고 `detached_audio`(제거 전 요청)로 이전 계약을 복원하는 순수 함수다. 표준 flavor ID(`managed_flavors._compose_shape`), 예약 지문(`gpu_reservations._profile_fingerprint`), 쿼터 요청 지문(`gpu_quota_requests._profile`)은 제거 전 계약으로 계산하므로 제거해도 바뀌지 않는다. `capabilities()`와 `flavor_capacity._ApprovedAliasCatalog`는 제거한 alias를 companion으로 계속 알아야 한다. 오디오를 가진 기존 서버의 Placement 사용량을 분류하지 못하면 pool 전체가 unavailable이 된다. `services/gpu_audio_migration.py`가 graph lease 안에서 정책을 먼저 저장하고 flavor의 alias 키 하나씩을 제자리에서 바꾼다. 진행 상태는 저장하지 않고 정책(목표)과 Nova(현재)를 비교해 이어 간다. 관리하지 않는 flavor의 이전 요청만 `runtime_settings`의 `compute.gpu_audio_flavors`에 변경 전에 기록한다. `_reconcile`은 제거 방향만 이어서 끝내며, 되돌린 프로필에는 기록이 남지 않아 이전 릴리스가 다시 읽을 수 있다. `flavor_capacity`는 같은 슬롯의 GPU·오디오 중 하나라도 다른 서버가 쓰는 후보를 제외한다.
+
 검증된 비가속 CPU-only flavor의 표준 표시는 실제 RAM/vCPU가4GiB 이상이면 `mem.{vcpus}c_{ram_gib}g`, 미만이면 `cpu.{vcpus}c_{ram_gib}g`이다. 신규 관리 native 이름도 이 구분을 사용한다. 기존4/8GiB shape의 UUID identity/spec은 바꾸지 않고 exact ID/hardware의 기존 `cpu.*`/`cpu.ag.*` 이름·claim을 인정하므로 flavor·VM snapshot을 rename/delete/recreate하지 않는다. API는 검증된 native spec의 별도 `display_name`/`flavor_display_name`을 제공하고 원래 `name`과 ID를 native 조회·선택·쿼터·인가 권위로 유지한다. 누락·가속기·미확인 snapshot에는 표시명을 추정하지 않는다. 자동화가 활성화되면 기존/신규 수동 CPU-only flavor도 exact ID·native baseline·소유 token과 durable mutation 기록으로 편입하고, 완전한 domain directory에서 확인한 private 프로젝트 접근만 조정한다. Public flavor는 native 공개 상태를 유지하며 직접 Nova 요청에는 Afterglow 도메인 제한을 주장하지 않는다. Spec·권한·응답 불명은 보류하고 수동 flavor·VM을 삭제하지 않는다. 동일 DB의 구형·신규 automation writer는 혼용하지 않는다. Wizard memory 분류는 GPU를 우선한 뒤 실제 양수의 유한 RAM/vCPU 비율을 검사하며 legacy 이름 접두사만으로 CPU에 고정하거나 memory로 추정하지 않는다. Schema/config/endpoint는 추가하지 않는다.
 
 자동 편입의 graph lease는 Afterglow 내부 writer만 fence한다. Stock Nova에는 spec/ACL 조건부 CAS가 없어 외부 관리자·직접 Nova writer와의 경쟁을 원자적으로 차단한다고 주장하지 않는다. 배포 전 구형 writer drain과 외부 동일 리소스 mutation의 운영상 직렬화가 필요하다.
@@ -2624,9 +2626,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "3d1cd8a3a0d415dc855af5fb741d73e9204a43a4293584a0e467df4c057bd187",
-  "reviewed_at": "2026-12-25T20:50:27Z",
-  "summary": "Release 1.58.13"
+  "source_sha256": "f58990125c92c0702aac7f445e4d67ecadad0942b8321f3dee78f4fa45c65e7c",
+  "reviewed_at": "2026-12-25T21:06:11Z",
+  "summary": "Release 1.58.14"
 }
 ```
 <!-- architecture-review:end -->

@@ -249,11 +249,20 @@ async def inspect(conn, resident, facts, flavor_id) -> dict:
     return observed
 
 
-def _of_size(offered, old, vcpus, ram_mb):
-    """The offered flavor of this size that is most like the current one; they all have the same GPUs."""
+def _of_size(offered, old, vcpus, ram_mb, *, audio=True):
+    """The offered flavor of this size that is most like the current one; they all have the same GPUs.
+
+    Without ``audio`` the GPU model lost its audio function, so a flavor that still requests it comes last.
+    """
     return min(
         (flavor for flavor in offered if (flavor.vcpus, flavor.ram) == (vcpus, ram_mb)),
-        key=lambda flavor: (flavor.extra_specs != old.extra_specs, flavor.name, flavor.id),
+        key=lambda flavor: (
+            not audio and native.has_audio(flavor),
+            flavor.extra_specs != old.extra_specs,
+            native.without_audio(flavor) != native.without_audio(old),
+            flavor.name,
+            flavor.id,
+        ),
         default=None,
     )
 
@@ -301,7 +310,9 @@ async def resolve_size(conn, resident, principal, facts, vcpus, ram_mb) -> str:
     old, offered = await _candidates(conn, resident, server_id, boot_size)
     if (vcpus, ram_mb) == (old.vcpus, old.ram):
         raise error("unchanged")
-    found = _of_size(offered, old, vcpus, ram_mb)
+    policy = await flavor_automation_policy.load_policy()
+    detached = {profile["name"] for profile in policy["gpu_profiles"] if profile.get("detached_audio")}
+    found = _of_size(offered, old, vcpus, ram_mb, audio=resident.gpu_profile not in detached)
     if found is not None and await flavor_composition.retained(found):
         return found.id
     try:

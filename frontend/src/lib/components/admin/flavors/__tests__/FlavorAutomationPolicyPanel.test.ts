@@ -345,3 +345,45 @@ describe('retained host and GPU approval controls', () => {
 		expect(mocks.put.mock.calls[0][1].gpu_profiles[0].resource_class).toBe('CUSTOM_PCI_10DE_2504');
 	});
 });
+describe('audio function of one GPU model', () => {
+	const alias = 'pci_passthrough:alias';
+	const profile = (name: string, detached = false) => ({ name, display_name: name.toUpperCase(), enabled: true, resource_class: 'CUSTOM_PCI_10DE_2504', resource_requirements: { CUSTOM_PCI_10DE_2504: 1 }, extra_specs: { [alias]: detached ? 'g:1' : 'g:1,g-audio:1' }, alias_resource_classes: {} });
+	const row = (id: string, status: 'change' | 'done' | 'conflict', before = 'g:1,g-audio:1') => ({ id, name: id, vcpus: 4, ram: 8192, before, after: status === 'change' ? 'g:1' : before, status });
+	const plan = (extra = {}) => ({ profile: 'rtx-3060', display_name: 'RTX-3060', revision: 7, attach: false, audio: 'attached', request: { before: 'g:1,g-audio:1', after: 'g:1' }, policy_change: true, managed: [row('managed-1', 'change'), row('managed-2', 'done', 'g:1')], manual: [row('hand-1', 'change'), row('hand-2', 'change'), row('hand-3', 'conflict')], ...extra });
+	beforeEach(() => {
+		mocks.get.mockImplementation(path => Promise.resolve(path.endsWith('/pci-devices') ? pciSnapshot() : path.includes('/audio?') ? plan({ attach: path.endsWith('true') }) : { ...snapshot(), gpu_profiles: [profile('rtx-3060'), profile('rtx-4090')] }));
+	});
+	const check = async (key: 'audioCheckRemove' | 'audioCheckRestore') => fireEvent.click(await screen.findByRole('button', { name: `RTX-3060: ${t(key)}` }));
+	it('shows the changes first and sends only the chosen flavors with the request that was shown', async () => {
+		render(FlavorAutomationPolicyPanel); await check('audioCheckRemove');
+		await screen.findByText(t('audioManaged', { count: 1, total: 2 }));
+		expect(mocks.get).toHaveBeenCalledWith(root + '/profiles/rtx-3060/audio?attach=false', 'token', 'admin-project', { cache: 'no-store' });
+		expect(mocks.post).not.toHaveBeenCalled();
+		expect((screen.getByRole('checkbox', { name: 'hand-1' }) as HTMLInputElement).checked).toBe(false);
+		expect((screen.getByRole('checkbox', { name: 'hand-3' }) as HTMLInputElement).disabled).toBe(true);
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'hand-2' }));
+		mocks.confirm.mockResolvedValueOnce(false);
+		await fireEvent.click(screen.getByRole('button', { name: t('audioRemove') }));
+		expect(mocks.post).not.toHaveBeenCalled();
+		mocks.post.mockResolvedValue(plan({ policy_change: false, audio: 'detached', managed: [row('managed-1', 'done', 'g:1')], manual: [], revision: 8, failed: [] }));
+		await fireEvent.click(screen.getByRole('button', { name: t('audioRemove') }));
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+		expect(mocks.confirm).toHaveBeenLastCalledWith(t('audioConfirmRemove', { name: 'RTX-3060', count: 2 }), expect.anything());
+		expect(mocks.post.mock.calls[0].slice(0, 2)).toEqual([root + '/profiles/rtx-3060/audio', { revision: 7, attach: false, flavors: { 'hand-2': 'g:1,g-audio:1' } }]);
+		await screen.findByText(t('audioNothing'));
+	});
+	it('asks for a new check after an unknown outcome and never sends the change again by itself', async () => {
+		render(FlavorAutomationPolicyPanel); await check('audioCheckRestore');
+		mocks.post.mockRejectedValue(new ApiError(503, 'gpu_audio_incomplete'));
+		await fireEvent.click(await screen.findByRole('button', { name: t('audioRestore') }));
+		await screen.findByText(t('audioRetry'));
+		expect(mocks.post.mock.calls[0][1]).toMatchObject({ attach: true, flavors: {} });
+		expect(mocks.post).toHaveBeenCalledTimes(1);
+		expect(screen.queryByRole('button', { name: t('audioRestore') })).toBeNull();
+	});
+	it('waits until profile edits are saved', async () => {
+		render(FlavorAutomationPolicyPanel); await screen.findByRole('button', { name: `RTX-3060: ${t('audioCheckRemove')}` });
+		await fireEvent.input(screen.getAllByLabelText(t('profileDisplayName'))[0], { target: { value: 'Renamed' } });
+		expect((screen.getByRole('button', { name: `RTX-3060: ${t('audioCheckRemove')}` }) as HTMLButtonElement).disabled).toBe(true);
+	});
+});

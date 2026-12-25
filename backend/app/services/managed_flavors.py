@@ -27,7 +27,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import get_session_factory, is_db_available
 from app.models.compute import CPU_CONTROL_SPEC
 from app.models.db import RuntimeSetting
-from app.services import flavor_automation_policy, flavor_capacity, identity_roles
+from app.services import flavor_automation_policy, flavor_capacity, gpu_audio, identity_roles
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.nova import native_flavor_extra_specs
 from app.services.parallel import run_parallel
@@ -545,17 +545,18 @@ def _compose_shape(hosts, approved, *, vcpus, ram_mb, gpu_profile_id=None, gpu_c
         for host in hosts
     ):
         return None
-    specs.update(
-        {
-            MARKER: OWNER,
-            "afterglow:access_mode": "gpu_quota" if profile else "domain_quota",
-            "afterglow:frontend_visible": "true",
-        }
-    )
+    markers = {
+        MARKER: OWNER,
+        "afterglow:access_mode": "gpu_quota" if profile else "domain_quota",
+        "afterglow:frontend_visible": "true",
+    }
+    specs.update(markers)
+    # Removing the audio function edits a flavor in place, so the ID stays the digest of the earlier request.
+    identified = {**_scaled_specs(gpu_audio.with_audio(profile), gpu_count), **markers} if profile else specs
     rc = profile["resource_class"] if profile else None
     slug = profile["name"] if profile else None
     identity = json.dumps(
-        [vcpus, ram_mb, rc, gpu_count, specs] + ([slug] if profile else []), sort_keys=True, separators=(",", ":")
+        [vcpus, ram_mb, rc, gpu_count, identified] + ([slug] if profile else []), sort_keys=True, separators=(",", ":")
     )
     flavor_id = str(uuid.uuid5(_NAMESPACE, identity))
     if profile:
@@ -1224,6 +1225,11 @@ async def _reconcile(
     )
     await _yield_to_foreground(lease, cooperative_yield)
     hosts = [host for host in policy["hosts"] if not host["removed"]]
+    detached = {
+        profile["resource_class"]: profile["detached_audio"]["alias"]
+        for profile in policy["gpu_profiles"]
+        if profile.get("detached_audio")
+    }
     narrow = requested_shapes is not None
     shapes = requested_shapes if narrow else standard_shapes(hosts, policy["gpu_profiles"])
     if not narrow:
@@ -1388,6 +1394,12 @@ async def _reconcile(
         if annotation is not None:
             expected["afterglow:usage_schedule_required"] = annotation
         visibility = specs.pop("afterglow:frontend_visible", None)
+        # A migration that was interrupted, or a profile saved without its audio function: finish it here.
+        stale_audio = shape["gpu_resource_class"] in detached and specs.get(gpu_audio.ALIAS_SPEC) == gpu_audio.scaled(
+            detached[shape["gpu_resource_class"]], shape["gpu_count"]
+        )
+        if stale_audio:
+            specs[gpu_audio.ALIAS_SPEC] = expected[gpu_audio.ALIAS_SPEC]
         if (
             specs
             != {
@@ -1403,6 +1415,17 @@ async def _reconcile(
             )
             report.append(item)
             continue
+        if stale_audio:
+            await _write(
+                lease,
+                state["revision"],
+                compute.create_flavor_extra_specs,
+                fid,
+                {gpu_audio.ALIAS_SPEC: expected[gpu_audio.ALIAS_SPEC]},
+            )
+            if (await run_sync(_specs, compute, flavor)).get(gpu_audio.ALIAS_SPEC) != expected[gpu_audio.ALIAS_SPEC]:
+                raise ValueError("managed audio function removal readback failed")
+            item["status"] = "updated"
         if visibility == "false":
             await _write(
                 lease, state["revision"], compute.create_flavor_extra_specs, fid, {"afterglow:frontend_visible": "true"}
