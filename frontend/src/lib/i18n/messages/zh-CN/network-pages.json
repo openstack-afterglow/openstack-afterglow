@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "没有浮动 IP",
 	"floatingIpCard.select": "选择 {address}",
 	"floatingIpCard.unassigned": "未分配",
+	"floatingIpCard.managementOnly": "仅供 Afterglow 管理使用，不是连接地址",
 	"networks.loadFailed": "查询失败（{status}）",
 	"networks.serverError": "服务器错误",
 	"networks.onlyOwnedDefault": "只能将当前项目拥有的网络设为默认网络。",

@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "No floating IPs",
 	"floatingIpCard.select": "Select {address}",
 	"floatingIpCard.unassigned": "Unassigned",
+	"floatingIpCard.managementOnly": "For Afterglow management only, not an address to connect to",
 	"networks.loadFailed": "Couldn't load networks ({status})",
 	"networks.serverError": "Server error",
 	"networks.onlyOwnedDefault": "Only networks owned by the current project can be set as the default network.",
