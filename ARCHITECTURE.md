@@ -2603,9 +2603,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "17680aed1a378871e008316256cc1f791526d1cc881f0e7c64c025f5cde47db5",
-  "reviewed_at": "2026-12-25T19:21:27Z",
-  "summary": "Release 1.58.11"
+  "source_sha256": "c5603f83904f6460b09875e86de3595c21dc39bb26f8e858e52085b2e41873b8",
+  "reviewed_at": "2026-12-25T20:30:43Z",
+  "summary": "1.58.11 병합 후 GPU 오디오 요청 제거와 상주 인스턴스 크기 선택의 결합을 검토하고 기록함"
 }
 ```
 <!-- architecture-review:end -->
