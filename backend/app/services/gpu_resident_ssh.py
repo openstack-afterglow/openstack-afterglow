@@ -200,8 +200,14 @@ class _HostKeyPolicy(asyncssh.SSHClient):
 
 
 async def _run(
-    resident: GpuResidentInstance, address: str, command: str, *, stdin: str = "", return_status: bool = False
-) -> str | int:
+    resident: GpuResidentInstance,
+    address: str,
+    command: str,
+    *,
+    stdin: str = "",
+    return_status: bool = False,
+    capture: int = 0,
+) -> str | int | tuple[int, bytes]:
     policy = _HostKeyPolicy(resident.ssh_host_key)
     try:
         host = str(ip_address(address))
@@ -218,6 +224,9 @@ async def _run(
                 agent_path=None,
                 config=None,
             ) as connection:
+                if capture:
+                    captured = await _capture(connection, command, stdin, capture)
+                    return captured if policy.accepted is not None else (-1, b"")
                 # Do not buffer guest-controlled output or log any command payload.
                 result = await connection.run(
                     command, input=stdin, stdout=asyncssh.DEVNULL, stderr=asyncssh.DEVNULL, check=not return_status
@@ -232,6 +241,22 @@ async def _run(
     raise ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else UNAVAILABLE)
 
 
+async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[int, bytes]:
+    """Read at most ``limit`` bytes; a guest that prints more is refused instead of filling our memory."""
+    async with connection.create_process(command, encoding=None, stderr=asyncssh.DEVNULL) as process:
+        process.stdin.write(stdin.encode())
+        process.stdin.write_eof()
+        output = bytearray()
+        while chunk := await process.stdout.read(65536):
+            output += chunk
+            if len(output) > limit:
+                raise ValueError("guest output is too long")
+        await process.wait_closed()
+        if process.exit_status is None or process.exit_status < 0:
+            raise ValueError("guest command has no exit status")
+        return process.exit_status, bytes(output)
+
+
 async def probe(resident: GpuResidentInstance, address: str) -> str:
     result = await _run(resident, address, "sudo -n true")
     assert isinstance(result, str)
@@ -242,6 +267,17 @@ async def run_status(resident: GpuResidentInstance, address: str, command: str) 
     """Return the guest exit status only, with no captured stdout or stderr."""
     result = await _run(resident, address, command, return_status=True)
     assert isinstance(result, int)
+    return result
+
+
+async def run_output(
+    resident: GpuResidentInstance, address: str, command: str, *, stdin: str, limit: int
+) -> tuple[int, bytes]:
+    """Exit status and bounded standard output. The output is untrusted: never log it, and parse it strictly."""
+    if not resident.ssh_host_key:
+        raise ManagementSshError(UNAVAILABLE)
+    result = await _run(resident, address, command, stdin=stdin, capture=limit)
+    assert isinstance(result, tuple)
     return result
 
 
