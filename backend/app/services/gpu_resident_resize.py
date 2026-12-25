@@ -430,16 +430,16 @@ async def changing(server) -> bool:
 
 
 async def guard_resources(request: Request) -> None:
-    """Router dependency: refuse a write whose path or JSON body names a held resource."""
+    """Router dependency: refuse a write whose path, query or JSON body names a held resource."""
     if request.method in {"GET", "HEAD", "OPTIONS"}:
         return
     held = await _held()
     if not held:
         return
-    named = set(_strings(dict(request.path_params)))
+    named = {*_strings(dict(request.path_params)), *request.query_params.values()}
     try:
         named.update(_strings(await request.json()))
     except ValueError:
-        pass  # No JSON body: an ID can only be in the path.
+        pass  # No JSON body: an ID can only be in the URL.
     if named & held:
         raise busy()

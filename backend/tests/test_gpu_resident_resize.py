@@ -87,6 +87,10 @@ async def env(monkeypatch, tmp_path):
         cloud=Cloud(), factory=factory, path=path, now=NOW, mails=[], quota=None, capacity="available"
     )
 
+    # A slow run must not reach the end of a booking: only ``env.now`` moves the clock.
+    clock = base._clock
+    monkeypatch.setattr(base, "_clock", lambda now=None: clock(now or state.now))
+
     def number(mapper, connection, target):  # SQLite numbers INTEGER keys only, not BIGINT.
         target.id = target.id or uuid4().int >> 80
 
@@ -1160,6 +1164,7 @@ async def test_writes_that_name_a_held_resource_are_refused(env):
         for held in (OLD, ROOT, DATA, PORT, FIP):
             assert (await client.delete(f"/items/{held}")).status_code == 409
             assert (await client.get(f"/items/{held}")).status_code == 200
+            assert (await client.post("/items/free", params={"port_id": held})).status_code == 409
             response = await client.post("/bulk", json={"nested": [{"ids": ["free", held]}]})
             assert response.json()["detail"]["code"] == CODE + "in_progress"
             assert await resize.holds({"volume_id": held})
@@ -1196,17 +1201,24 @@ async def test_assistant_tools_cannot_change_a_held_resource(env, monkeypatch):
     entry = SimpleNamespace(
         effect="external_mutation",
         preview_builder=AsyncMock(side_effect=LookupError),
+        handler=AsyncMock(side_effect=LookupError),
         allowed_for=lambda principal: True,
         timeout_seconds=5,
     )
     monkeypatch.setattr(registry, "bind_entry_target", AsyncMock(return_value=(None, arguments)))
     monkeypatch.setattr(registry, "replace", lambda context, **_: context)
     context = SimpleNamespace(principal=None)
-    with pytest.raises(LookupError):
-        await registry.build_mutation_preview(context, entry=entry, arguments=arguments)
+    # An approved change is checked again when it runs.
+    for call in (registry.build_mutation_preview, registry.dispatch):
+        with pytest.raises(LookupError):
+            await call(context, entry=entry, arguments=arguments)
     await request()
-    with pytest.raises(ValueError, match="being resized"):
-        await registry.build_mutation_preview(context, entry=entry, arguments=arguments)
+    for call in (registry.build_mutation_preview, registry.dispatch):
+        with pytest.raises(ValueError, match="being resized"):
+            await call(context, entry=entry, arguments=arguments)
+    entry.effect = "read"
+    with pytest.raises(LookupError):
+        await registry.dispatch(context, entry=entry, arguments=arguments)
 
 
 async def test_http_contract(env):

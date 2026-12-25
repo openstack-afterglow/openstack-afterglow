@@ -29,6 +29,7 @@ from pydantic.json_schema import SkipJsonSchema
 from app.config import get_settings
 from app.database import get_session_factory
 from app.models.instance_usage import UsageScheduleRequest
+from app.services import gpu_resident_resize
 from app.services.mcp_control_plane import (
     tools_compute_extra,
     tools_dns,
@@ -3644,6 +3645,8 @@ async def dispatch(
     try:
         with sdk_deadline(entry.timeout_seconds):
             async with asyncio.timeout(entry.timeout_seconds):
+                if entry.effect == "external_mutation":  # It may have been approved before the resize started.
+                    await _refuse_held_resources(arguments)
                 result = await entry.handler(context, arguments)
     except TimeoutError as exc:
         raise ValueError("MCP tool timed out") from exc
@@ -3652,9 +3655,7 @@ async def dispatch(
 
 async def _refuse_held_resources(arguments: McpDomainArguments) -> None:
     """The same rule as the HTTP routes: nothing may change what an unfinished resident resize depends on."""
-    from app.services.gpu_resident_resize import holds
-
-    if await holds(arguments.model_dump(mode="json")):
+    if await gpu_resident_resize.holds(arguments.model_dump(mode="json")):
         raise ValueError("A resident GPU instance is being resized; try again when it has finished")
 
 
