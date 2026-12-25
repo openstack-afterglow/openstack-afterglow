@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 사설 IP만 쓰는 상주 GPU 인스턴스가 준비되지 않던 문제를 고쳤습니다. 컨트롤러에서 테넌트 네트워크로 가는 경로가 없어도 됩니다. Afterglow가 관리 SSH에만 쓰는 floating IP와 보안 그룹을 따로 두고, 예약자는 Waygate 게이트웨이로만 접속합니다. 화면과 API에는 사설 IP만 표시합니다. 1.58.8에서 멈춘 인스턴스는 자동으로 이어서 준비하거나 그대로 제거할 수 있습니다.
+- SSH 포트가 닫힌 일반 상주 인스턴스가 계속 "시작 중"으로만 보이던 문제를 고쳤습니다. 이유를 오류로 표시하고, 매니저가 포트를 열면 이어서 준비합니다.
+
+### Changed
+
+- 사설 IP 전용 인스턴스를 등록하려면 `[reservation_vpn]`의 `management_network_id`와 `management_source_cidrs`가 필요합니다. 없으면 등록을 거부합니다. DB migration은 없습니다. 설정 방법은 [예약 VPN](docs/reservation-vpn.md#관리-경로-설정)을 참고하세요.
+- 사설 IP 전용 인스턴스는 VPN 밖에 SSH나 추가 포트를 여는 보안 그룹을 받지 않습니다.
+
 ## [1.58.8] - 2026-12-25 (UTC)
 
 ### Added
