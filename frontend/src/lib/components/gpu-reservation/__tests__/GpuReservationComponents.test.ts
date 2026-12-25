@@ -623,7 +623,7 @@ describe('GpuAccessPanel', () => {
 			props: { reservation: reservation({ status: 'scheduled', starts_at: iso(HOUR), ends_at: iso(3 * HOUR), access: null }), statusLabel: label },
 		});
 		expect(screen.getByText(t('access.phaseScheduled'))).toBeTruthy();
-		expect(screen.getByText(t('access.scheduled'))).toBeTruthy();
+		expect(screen.getByText(`${t('access.scheduled')} ${t('reserve.residentRules')}`)).toBeTruthy();
 		expect(screen.getByText(t('access.noHost'))).toBeTruthy();
 	});
 });
