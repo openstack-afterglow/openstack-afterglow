@@ -290,6 +290,31 @@ async def test_both_requests_count_as_the_same_gpus_in_a_mixed_policy(env, migra
         await compute_pools.approved_gpu_projection({**specs, ALIAS: "3060lhr:2,3060lhr-audio:1"}, capabilities)
 
 
+@pytest.mark.parametrize("migrated", ["3060lhr", "4090"])
+async def test_two_models_that_share_one_audio_alias_are_changed_separately(env, migrated):
+    """Two models can have the same audio function ID, so Nova has a single alias for both."""
+    env.policy["gpu_profiles"] = [
+        json.loads(json.dumps(item).replace(f"{item['name']}-audio", "shared-audio"))
+        for item in env.policy["gpu_profiles"]
+    ]
+    for fid, specs in env.compute.specs.items():
+        if "audio" in specs.get(ALIAS, ""):
+            env.compute.specs[fid][ALIAS] = (
+                specs[ALIAS].replace("3060lhr-audio", "shared-audio").replace("4090-audio", "shared-audio")
+            )
+    other = ({"3060lhr", "4090"} - {migrated}).pop()
+    untouched = requests(env, other)
+    result = await change(env, migrated)
+    assert {row["status"] for row in result["managed"]} == {"done"}
+    assert not any("audio" in request for request in requests(env, migrated).values())
+    assert requests(env, other) == untouched and all("shared-audio" in request for request in untouched.values())
+    capabilities = await policies.capabilities()
+    assert compute_pools._resource_kinds(capabilities)[AUDIO] == "companion"
+    for alias in (f"{migrated}:1", f"{migrated}:1,shared-audio:1", f"{other}:1,shared-audio:1"):
+        specs = {**env.compute.specs[next(iter(requests(env, alias.partition(":")[0])))], ALIAS: alias}
+        assert (await compute_pools.approved_gpu_projection(specs, capabilities))["gpu_count"] == 1
+
+
 # --- saving the policy ------------------------------------------------------------
 
 

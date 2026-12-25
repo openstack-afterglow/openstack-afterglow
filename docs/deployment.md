@@ -145,13 +145,12 @@ GPU 모델 하나씩 실행합니다. DB migration은 없습니다.
 
 | 작업 | 사용하는 요청 |
 |---|---|
-| 실행 중인 서버, 재구축 | 서버에 저장된 플레이버 사본. 오디오가 그대로 있음 |
+| 실행 중인 서버, 재구축, 호스트 이전(migrate) | 서버에 저장된 플레이버 사본. 오디오가 그대로 있음 |
 | 보류 해제(unshelve) | 서버의 저장된 `RequestSpec`. 오디오가 그대로 있음 |
 | 크기 변경 | 대상 플레이버의 현재 요청. 같은 플레이버로는 변경할 수 없음 |
 | 새 서버 | 플레이버의 현재 요청 |
 
 따라서 기존 서버는 다른 플레이버로 크기를 바꾸거나 다시 만들어야 오디오를 놓습니다. 그 전까지 같은 호스트의 다른 카드가 막힐 수 있습니다.
-
 
 Keystone `afterglow_compute_pool`은 Afterglow 정책 권위입니다. CPU/RAM 한도 부재는 추가 domain 제한 없음이며 native project quota는 여전히 검사합니다. Explicit disabled pool은 Afterglow 신규 요청을 차단하지만 직접 CLI/API나 다른 서비스를 전역 집행하지 않습니다. 동시 외부 요청까지 원자적 domain quota를 보장하지 않으며 Placement allocations를 직접 쓰거나 실패 작업의 allocation을 추정 삭제하지 않습니다. 일시적인 가용량 부족은 카탈로그 삭제/ACL 회수 근거가 아닙니다.
 
