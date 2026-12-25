@@ -65,12 +65,16 @@ class Guests:
         self.code: str | None = None
         self.fail: dict[str, Exception] = {}
         self.busy = self.most_busy = 0
+        self.meet = 1
 
     async def sync(self, resident, row, *, cancel, started):
         self.calls.append((row.id, cancel, started))
         self.busy += 1
         self.most_busy = max(self.most_busy, self.busy)
-        await asyncio.sleep(0.01)
+        for _ in range(500):  # A test that expects guests to work at the same time lets them meet here.
+            if self.most_busy >= self.meet:
+                break
+            await asyncio.sleep(0.01)
         self.busy -= 1
         if resident.resident_id in self.fail:
             raise self.fail[resident.resident_id]
@@ -658,10 +662,11 @@ async def test_instances_work_in_parallel_with_a_limit_and_do_not_stop_each_othe
     assert (first["error_code"], bool(second["operation"])) == (CODE + "not_ready", True)
     env.guests.outcome = None
     env.guests.fail[LANES[1]] = RuntimeError("boom")
+    env.guests.meet = 4
     await tick(env)
     # Four at once, one of which cannot be asked; the fifth waits.
     assert {resident for resident, _, _ in env.guests.started} == {LANES[0], LANES[2], LANES[3]}
-    assert 1 < env.guests.most_busy <= worker.PARALLEL
+    assert env.guests.most_busy == worker.PARALLEL
     env.guests.outcome = "succeeded"
     await tick(env)
     await tick(env)
