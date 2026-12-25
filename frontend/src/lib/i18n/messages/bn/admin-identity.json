@@ -548,7 +548,7 @@
 	"quotaForm.compute.injectedFilePathBytes.label": "ইনজেক্ট করা ফাইলের পাথ (বাইট)",
 	"quotaForm.compute.injectedFilePathBytes.help": "ইনজেক্ট করা ফাইলের পাথের সর্বোচ্চ বাইট দৈর্ঘ্য",
 	"quotaForm.volume.label": "Volume কোটা",
-	"quotaForm.volume.description": "ব্লক স্টোরেজ ভলিউম, স্ন্যাপশট এবং মোট ধারণক্ষমতার সীমা",
+	"quotaForm.volume.description": "ব্লক স্টোরেজ ভলিউম, স্ন্যাপশট, ব্যাকআপ এবং মোট ধারণক্ষমতার সীমা",
 	"quotaForm.volume.volumes.label": "ভলিউম",
 	"quotaForm.volume.volumes.help": "তৈরি করা যায় এমন ভলিউমের সংখ্যা",
 	"quotaForm.volume.snapshots.label": "স্ন্যাপশট",
@@ -669,5 +669,17 @@
 	"userEdit.resetEmailExternalAccount": "SSO অ্যাকাউন্টের পাসওয়ার্ড তৈরি বা রিসেটের জন্য প্রয়োজনীয় Keystone এক্সটেনশন অনুপলব্ধ, অথবা অ্যাকাউন্টের অবস্থা নিরাপদে যাচাই করা যায়নি। কোনো পাসওয়ার্ড বা সেশন বদলানো হয়নি এবং কোনো ইমেল পাঠানো হয়নি। প্রশাসককে এক্সটেনশন ও অ্যাকাউন্টের অবস্থা পরীক্ষা করতে হবে।",
 	"userEdit.resetEmailRejected": "অনুরোধ প্রত্যাখ্যাত হয়েছে। পরিবর্তন ও পৌঁছানোর সফলতা নিশ্চিত নয়। অনুমতি ও নিবন্ধিত অ্যাকাউন্টের অবস্থা পরীক্ষা করুন। স্বয়ংক্রিয় পুনরায় চেষ্টা নেই।",
 	"userEdit.resetEmailUnavailable": "নিবন্ধিত ইমেইলসহ সক্রিয় অ্যাকাউন্ট প্রয়োজন।",
-	"userEdit.resetEmailSending": "পাসওয়ার্ড পুনরায় সেট এবং ইমেইল পাঠানো হচ্ছে…"
+	"userEdit.resetEmailSending": "পাসওয়ার্ড পুনরায় সেট এবং ইমেইল পাঠানো হচ্ছে…",
+	"quotaForm.volume.backups.label": "ব্যাকআপ",
+	"quotaForm.volume.backups.help": "যতগুলো ভলিউম ব্যাকআপ রাখা যায়",
+	"quotaForm.volume.perVolumeGigabytes.label": "একটি ভলিউমের সর্বোচ্চ আকার (GB)",
+	"quotaForm.volume.perVolumeGigabytes.help": "একটি ভলিউম তৈরি বা বাড়ানোর সর্বোচ্চ আকার (-1 মানে সীমা নেই)",
+	"quotaForm.volume.backupCapacity": "ব্যাকআপ ধারণক্ষমতা: {limit} GiB। এটি সবসময় ভলিউম ধারণক্ষমতার ৩ গুণ এবং আলাদাভাবে সম্পাদনা করা যায় না।",
+	"quotaForm.volume.backupCapacityUse": "ব্যাকআপ ধারণক্ষমতা: {limit} GiB · ব্যবহৃত {used} GiB। এটি সবসময় ভলিউম ধারণক্ষমতার ৩ গুণ এবং আলাদাভাবে সম্পাদনা করা যায় না।",
+	"quotaPage.domainFirst": "প্রথমে একটি ডোমেন বেছে তার সীমা, প্রকল্পে মোট বরাদ্দ ও প্রকৃত ব্যবহার দেখুন এবং সীমা ঠিক করুন। প্রকল্পে ভাগ করেন ডোমেন পরিচালক।",
+	"quotaPage.domainNotManaged": "ব্যক্তিগত ও অ্যাকাউন্ট ডোমেনের কোনো ডোমেন সীমা নেই। প্রয়োজনে ব্যতিক্রম হিসেবে প্রকল্প সম্পাদনা করুন।",
+	"quotaPage.exceptionTitle": "ব্যতিক্রম হিসেবে একটি প্রকল্প সম্পাদনা",
+	"quotaPage.exceptionHelp": "সাধারণত প্রকল্পের সীমা ডোমেন পরিচালক ঠিক করেন। এখানে সরাসরি পরিবর্তন করলে কে করেছেন এবং পুরোনো ও নতুন সীমা ব্যতিক্রম হিসেবে কার্যকলাপ লগে লেখা হয়। ডোমেনের সীমা তখনও প্রযোজ্য।",
+	"quotaPage.exceptionOpen": "ব্যতিক্রম সম্পাদনা খুলুন",
+	"quotaPage.exceptionClose": "ব্যতিক্রম সম্পাদনা বন্ধ করুন"
 }
