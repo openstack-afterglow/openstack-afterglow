@@ -4,6 +4,7 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -19,7 +20,7 @@ from app.config import get_settings
 from app.models.activity import ActivityLog
 from app.models.db import GpuResidentInstance
 from app.models.gpu_reservations import GpuResidentInstanceRequest, ResidentProtectionChoice
-from app.services import auto_backup, auto_snapshot, gpu_resident, nova, volume_protection
+from app.services import auto_backup, auto_snapshot, backup_system_account, gpu_resident, nova, volume_protection
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_protection as protection
 from app.services import gpu_resident_removal as removal
@@ -46,6 +47,8 @@ async def env(removal_env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(auto_backup, "_sdk", call)
     protection._tried.clear()
     env.cloud._afterglow_project_id = PROJECT
+    monkeypatch.setattr(get_settings(), "backup_system_account_enabled", True)
+    monkeypatch.setattr(backup_system_account, "ensure_project", AsyncMock())
     yield env
     protection._tried.clear()
 
@@ -250,6 +253,30 @@ async def test_an_unreadable_quota_is_not_taken_for_an_unlimited_one(env, monkey
         await protect()
     assert (caught.value.status_code, caught.value.detail) == (503, CODE + "quota_unavailable")
     assert await lanes() == (None, None)
+
+
+async def test_nothing_is_turned_on_that_could_never_run(env, monkeypatch):
+    """The schedulers need the operator's backup account."""
+    await protect()
+    monkeypatch.setattr(get_settings(), "backup_system_account_enabled", False)
+    plan = protection.PlanRequest(resident_ids=[RID], snapshot_daily=3, backup_weekly=2)
+    new = GpuResidentInstanceRequest.model_validate(
+        {
+            "name": "lane",
+            "image_id": "image-1",
+            "flavor_id": "flavor-1",
+            "protection": {"snapshot_daily": 3, "backup_weekly": 2, "force": True},
+        }
+    )
+    for refused in (
+        protection.plan(MANAGER, plan),
+        protect(),
+        protection.require_creation_fits(env.cloud, PROJECT, new),
+    ):
+        with pytest.raises(HTTPException, match=CODE + "account"):
+            await refused
+    await protect(enabled=False)  # What is on can still be paused and turned off.
+    assert (await shown())["state"] == "paused"
 
 
 async def test_an_unlimited_quota_is_accepted(env):

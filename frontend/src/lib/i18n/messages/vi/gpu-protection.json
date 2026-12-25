@@ -107,6 +107,7 @@
 	"error.diskLinked": "Ổ đĩa khởi động của máy ảo được liên kết không được quản lý tại đây.",
 	"error.quota": "Hạn mức của dự án không đủ. Hãy giữ ít điểm khôi phục hơn hoặc tăng hạn mức.",
 	"error.quotaUnavailable": "Không kiểm tra được hạn mức của dự án. Chưa thể bật bảo vệ cho đến khi biết hạn mức.",
+	"error.account": "Tài khoản sao lưu của người vận hành dùng để tạo bản chụp nhanh và bản sao lưu tự động đang tắt hoặc không có quyền truy cập dự án này. Hãy liên hệ người vận hành.",
 	"error.windowInvalid": "Khung giờ chạy do người vận hành đặt không hợp lệ.",
 	"error.runQuota": "Đã hết hạn mức của dự án nên không tạo được điểm khôi phục. Hãy giải phóng dung lượng hoặc giữ ít bản hơn.",
 	"error.runRejected": "Hệ thống lưu trữ đã từ chối yêu cầu tạo điểm khôi phục.",

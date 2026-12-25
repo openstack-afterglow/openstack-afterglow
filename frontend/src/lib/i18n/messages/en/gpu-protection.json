@@ -107,6 +107,7 @@
 	"error.diskLinked": "The boot disk of a linked instance is not managed here.",
 	"error.quota": "The project quota is too small. Keep fewer recovery points, or raise the quota.",
 	"error.quotaUnavailable": "The project quota could not be checked. Protection cannot be turned on until it is known.",
+	"error.account": "The operator’s backup account, which makes the automatic snapshots and backups, is turned off or has no access to this project. Contact the operator.",
 	"error.windowInvalid": "The run hours configured by the operator are not valid.",
 	"error.runQuota": "The project quota was reached, so no recovery point was made. Free some space or keep fewer.",
 	"error.runRejected": "The storage refused the request for a recovery point.",

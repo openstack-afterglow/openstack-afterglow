@@ -107,6 +107,7 @@
 	"error.diskLinked": "Cakera but tika yang dipautkan tidak diurus di sini.",
 	"error.quota": "Kuota projek tidak mencukupi. Simpan lebih sedikit titik pemulihan atau naikkan kuota.",
 	"error.quotaUnavailable": "Kuota projek tidak dapat diperiksa. Perlindungan tidak boleh dihidupkan sehingga kuota diketahui.",
+	"error.account": "Akaun sandaran pengendali yang membuat petikan dan sandaran automatik dimatikan atau tiada akses ke projek ini. Hubungi pengendali.",
 	"error.windowInvalid": "Waktu larian yang ditetapkan oleh pengendali tidak sah.",
 	"error.runQuota": "Kuota projek telah dicapai, jadi tiada titik pemulihan dibuat. Kosongkan ruang atau simpan lebih sedikit.",
 	"error.runRejected": "Storan menolak permintaan titik pemulihan.",

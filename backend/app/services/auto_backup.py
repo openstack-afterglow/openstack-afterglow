@@ -553,7 +553,7 @@ async def _record_auth_failure(redis, lease, project_id, volume_id, raw, clock, 
     retry_at = clock + timedelta(seconds=_FAILURE_BACKOFF_SECONDS)
     config = json.loads(raw) if raw else None
     if config is not None:
-        config.update(last_status="error", last_error=_AUTH_ERROR)
+        config.update(last_status="error", last_error=_AUTH_ERROR, last_error_code="account")
     if not lease.lost and await redis.eval(
         _AUTH_FAILURE,
         3,
@@ -585,7 +585,9 @@ async def _clear_auth_failure(redis, lease, project_id, volume_id, revision):
     if lease.lost or not config or config["revision"] != revision or config.get("last_error") != _AUTH_ERROR:
         return
     # Do not invent a completed recovery point if this cycle only deferred its slot.
-    config.update(last_status="never" if config.get("last_run_at") is None else "unknown", last_error=None)
+    config.update(
+        last_status="never" if config.get("last_run_at") is None else "unknown", last_error=None, last_error_code=None
+    )
     await redis.eval(
         _AUTH_CLEAR,
         2,

@@ -19,6 +19,7 @@ export function residentDiskErrorText(code: string): string | undefined {
 		case 'protection_quota': return t('error.quota');
 		case 'protection_quota_unavailable': return t('error.quotaUnavailable');
 		case 'protection_window_invalid': return t('error.windowInvalid');
+		case 'protection_account': return t('error.account');
 	}
 }
 
@@ -26,6 +27,7 @@ export function residentDiskErrorText(code: string): string | undefined {
 export function protectionRunErrorText(code: string): string {
 	switch (code) {
 		case 'quota': return t('error.runQuota');
+		case 'account': return t('error.account');
 		case 'rejected': return t('error.runRejected');
 		case 'source': return t('error.runSource');
 		case 'instance_changing': return t('error.runInstanceChanging');

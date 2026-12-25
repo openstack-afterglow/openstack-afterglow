@@ -94,6 +94,17 @@ it('does not allow turning on when the quota cannot be checked, or when the serv
 	await dialog.findByText(t('error.quota'));
 });
 
+it('says that the backup account of the operator is missing, before and after turning on', async () => {
+	api.post.mockRejectedValue(new ApiError(503, 'gpu_resident_protection_account'));
+	detail = { ...on, error_code: 'account', snapshot: { ...lane, last_run_at: null, last_status: 'error', last_error_code: 'account', waiting: true } };
+	show();
+	await screen.findByText(t('error.account'));
+	await fireEvent.click(button(t('detail.change')));
+	const dialog = within(await screen.findByRole('dialog'));
+	await dialog.findByText(t('error.account'));
+	expect(dialog.queryByText(t('error.quotaUnavailable'))).toBeNull();
+});
+
 it('shows the schedule, the last result, a quota failure and the recovery points', async () => {
 	detail = {
 		...on, error_code: 'quota', backup: { ...backup, last_status: 'error', last_error_code: 'quota' },

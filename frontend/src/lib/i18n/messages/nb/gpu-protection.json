@@ -107,6 +107,7 @@
 	"error.diskLinked": "Oppstartsdisken til en tilkoblet instans administreres ikke her.",
 	"error.quota": "Prosjektkvoten er for liten. Behold færre gjenopprettingspunkter, eller øk kvoten.",
 	"error.quotaUnavailable": "Prosjektkvoten kunne ikke kontrolleres. Beskyttelsen kan ikke slås på før den er kjent.",
+	"error.account": "Sikkerhetskopikontoen til driftsansvarlig, som lager de automatiske øyeblikksbildene og sikkerhetskopiene, er slått av eller har ikke tilgang til dette prosjektet. Kontakt driftsansvarlig.",
 	"error.windowInvalid": "Kjøretidsrommet som driftsansvarlig har angitt, er ikke gyldig.",
 	"error.runQuota": "Prosjektkvoten er nådd, så det ble ikke laget noe gjenopprettingspunkt. Frigjør plass eller behold færre.",
 	"error.runRejected": "Lagringen avslo forespørselen om et gjenopprettingspunkt.",

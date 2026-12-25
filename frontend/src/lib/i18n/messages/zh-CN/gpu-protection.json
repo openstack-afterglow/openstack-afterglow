@@ -107,6 +107,7 @@
 	"error.diskLinked": "关联实例的启动盘不在此处管理。",
 	"error.quota": "项目配额不足。请减少保留数量，或提高配额。",
 	"error.quotaUnavailable": "无法检查项目配额。确认配额之前无法开启保护。",
+	"error.account": "用于自动快照和备份的运营者备份账号已关闭，或无权访问此项目。请联系运营者。",
 	"error.windowInvalid": "运营者设置的运行时段无效。",
 	"error.runQuota": "已达到项目配额，因此未创建恢复点。请释放空间或减少保留数量。",
 	"error.runRejected": "存储拒绝了创建恢复点的请求。",

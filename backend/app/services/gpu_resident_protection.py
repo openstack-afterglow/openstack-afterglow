@@ -67,6 +67,12 @@ def error(code: str, status: int = 409) -> HTTPException:
     return HTTPException(status, PREFIX + code)
 
 
+def _require_account() -> None:
+    """The schedulers work as the operator's backup account: without it no policy would ever run."""
+    if not get_settings().backup_system_account_enabled:
+        raise error("account", 503)
+
+
 # ---------------------------------------------------------------------------
 # Start times
 # ---------------------------------------------------------------------------
@@ -257,6 +263,7 @@ async def require_creation_fits(conn, project_id: str, request) -> None:
     """Before a new resident with protection is accepted."""
     if request.protection is None:
         return
+    _require_account()
     for lane in LANES:
         window(lane)
     size = boot_disk_gb(request.boot_volume_size_gb)
@@ -434,6 +441,7 @@ async def _prove(principal, resident_ids) -> tuple[dict[str, list], list[dict]]:
 
 async def plan(principal, request: PlanRequest, conn=None) -> dict:
     """What the choice needs in each project. Reads only."""
+    _require_account()
     projects, refused = await _prove(principal, request.resident_ids)
     plans = []
     for project_id, rows in projects.items():
@@ -488,6 +496,8 @@ async def _note(row, user_id: str, action: str, volume_id: str, **extra) -> None
 async def configure(principal, request: ProtectionRequest) -> dict:
     """Nothing is saved unless every disk is proven and every project has room; then one resident after another."""
     _, _, user_id = gpu_resident._scope(principal)
+    if request.enabled:
+        _require_account()
     for lane in LANES:
         window(lane)
     projects, refused = await _prove(principal, request.resident_ids)

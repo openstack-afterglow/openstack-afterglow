@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api } from '$lib/api/client';
+	import { ApiError } from '$lib/api/errors';
 	import { Alert, Button, Field, TextInput } from '$lib/components/ui';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
 	import { t as tc } from '$lib/i18n/ns/common';
@@ -29,7 +30,7 @@
 	const request = $derived(valid && (residentIds.length || newDiskGb) ? JSON.stringify({
 		...choiceBody(choice), resident_ids: residentIds, ...(newDiskGb ? { new_disk_gb: newDiskGb } : {}),
 	}) : '');
-	let answer = $state.raw<{ request: string; plan: ProtectionPlan | null } | null>(null);
+	let answer = $state.raw<{ request: string; plan: ProtectionPlan | null; problem?: string } | null>(null);
 	let retry = $state(0);
 	const current = $derived(answer?.request === request ? answer : null);
 	const plan = $derived(current?.plan);
@@ -42,13 +43,15 @@
 		const controller = new AbortController();
 		const timer = setTimeout(async () => {
 			let next: ProtectionPlan | null = null;
+			let problem: string | undefined;
 			try {
 				next = await api.post<ProtectionPlan>('/api/v1/gpu-reservations/resident-protection/plan', JSON.parse(body),
 					token, projectId, { signal: controller.signal });
-			} catch {
-				// Shown as "could not be checked"; nothing can be turned on without the plan.
+			} catch (caught) {
+				// Nothing can be turned on without the plan.
+				if (caught instanceof ApiError) problem = reservationErrorCodeText(caught.message);
 			}
-			if (!controller.signal.aborted) answer = { request: body, plan: next };
+			if (!controller.signal.aborted) answer = { request: body, plan: next, problem };
 		}, 400);
 		return () => { clearTimeout(timer); controller.abort(); };
 	});
@@ -94,7 +97,7 @@
 				<LoadingState variant="inline" />
 			{:else if !plan}
 				<Alert flat tone="danger">
-					{t('error.quotaUnavailable')}
+					{current.problem ?? t('error.quotaUnavailable')}
 					{#snippet actions()}<Button size="sm" variant="secondary" onclick={() => { answer = null; retry += 1; }}>{tc('autoRefresh.refreshNow')}</Button>{/snippet}
 				</Alert>
 			{:else}

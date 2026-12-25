@@ -107,6 +107,7 @@
 	"error.diskLinked": "Diski ya kuwasha ya instansi iliyounganishwa haisimamiwi hapa.",
 	"error.quota": "Kiwango cha mradi hakitoshi. Hifadhi sehemu chache za kurejesha, au ongeza kiwango.",
 	"error.quotaUnavailable": "Kiwango cha mradi hakikuweza kukaguliwa. Ulinzi hauwezi kuwashwa hadi kijulikane.",
+	"error.account": "Akaunti ya mwendeshaji ya nakala rudufu, inayotengeneza nakala za kiotomatiki, imezimwa au haina ruhusa kwenye mradi huu. Wasiliana na mwendeshaji.",
 	"error.windowInvalid": "Saa za utekelezaji zilizowekwa na mwendeshaji si sahihi.",
 	"error.runQuota": "Kiwango cha mradi kimefikiwa, kwa hiyo hakuna sehemu ya kurejesha iliyotengenezwa. Achia nafasi au hifadhi chache.",
 	"error.runRejected": "Hifadhi ilikataa ombi la sehemu ya kurejesha.",

@@ -970,6 +970,47 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 `gpu_volume_loan_` 접두사의 거부 코드는 `permission`, `not_found`, `attached`, `unavailable`, `bootable`, `multiattach`, `encrypted`, `snapshots`, `pending_transfer`, `managed`, `same_project`, `already_borrowed`, `count_limit`, `source_unavailable`입니다. 준비 중에는 `transfer_wait`, `transfer_refused`, `attach_failed`, `mount_failed`, `filesystem`, 반환 중에는 `busy`, `return_quota`, `return_blocked`, `unmount_blocked`, `volume_missing`이 표시될 수 있습니다. 반환 오류는 볼륨을 보존한 채 최대 30분 간격으로 계속 다시 시도합니다. 할당량과 예약 오류는 위의 `gpu_resident_volume_` 코드를 사용합니다.
 
 반환이 끝나지 않은 볼륨을 일반 볼륨·인스턴스 API로 삭제·확장·연결·분리·이전하면 `409`를 반환합니다. 볼륨을 빌려준 프로젝트의 삭제와 상주 VM 제거도 거부됩니다.
+
+### 상주 인스턴스 제거와 부팅 디스크
+
+모든 요청에 도메인 매니저 권한이 필요합니다. 경로는 `/api/v1/gpu-reservations/resident-instances/{resident_id}`를 기준으로 합니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 응답 |
+|---|---|---|
+| GET | `/removal` | 변경 없이 `{project_id, confirmation_name, can_delete_disk, kept_name, boot_volume, snapshots, backups}`를 반환합니다. 부팅 디스크를 증명하지 못했거나 연결한 인스턴스이면 `can_delete_disk=false`입니다. |
+| DELETE | 기본 경로 | 본문이 없거나 `{"delete_boot_disk":false}`이면 디스크를 남깁니다. 이전 클라이언트도 디스크를 남깁니다. |
+| DELETE | 기본 경로 | `{"delete_boot_disk":true,"confirmation":"인스턴스 이름","boot_volume_id":"…","snapshot_ids":["…"]}`. 디스크와 스냅샷 목록은 미리 보기와 정확히 같아야 합니다. 다르면 `409 gpu_resident_removal_changed`입니다. |
+
+응답은 상주 인스턴스이며 매니저에게는 `removal: {delete_boot_disk, boot_volume_id, requested_at}`가 포함됩니다. 응답은 접수를 뜻합니다. `status=removing`인 행이 목록에서 사라져야 서버와 삭제하기로 한 디스크가 모두 없어진 것입니다.
+
+워커는 자동 정책을 끄고, 살아 있는 서버의 Nova 연결과 Cinder 볼륨에서 부팅 디스크 하나를 증명해 ID를 저장한 뒤, 모든 디스크의 `delete_on_termination`을 `false`로 만들고 서버를 삭제합니다. 증명은 프로젝트, 서버, 루트 장치, `bootable`, 단독 연결, 이미지 출처를 확인하며 데이터 볼륨과 빌린 볼륨은 항상 제외합니다. 남기는 디스크는 `<이름>-boot-removed-<YYYYMMDD>-<볼륨 ID 앞 8자>`로 바꾸고 볼륨 메타데이터에 `afterglow_former_instance`, `afterglow_former_instance_id`, `afterglow_former_resident_id`, `afterglow_removed_at`을 기록합니다. 삭제를 선택했으면 확인한 스냅샷과 이 볼륨의 자동 스냅샷만 지운 뒤 디스크를 삭제합니다. 백업은 지우지 않습니다.
+
+진행 상태는 `last_error_code`에 나타납니다. `gpu_resident_removal_retrying`(서버 제거 재시도), `gpu_resident_disk_busy`(스냅샷·백업이 끝나기를 기다림), `gpu_resident_disk_delete_pending`, `gpu_resident_disk_delete_failed`는 20초부터 최대 30분 간격으로 자동 재시도합니다. `gpu_resident_disk_unproven`, `gpu_resident_disk_snapshots_changed`, `gpu_resident_disk_not_protected`, `gpu_resident_instance_identity_unverified`는 `status=error`로 멈추므로 다시 제거를 요청해 선택해야 합니다. Cinder에 디스크 삭제를 보내기 전에는 다시 DELETE를 보내 남기기로 바꿀 수 있고, 보낸 뒤에는 되돌릴 수 없습니다.
+
+### 상주 인스턴스 부팅 디스크 자동 스냅샷·백업
+
+기본 경로는 `/api/v1/gpu-reservations`이며 도메인 매니저 권한이 필요합니다. 정책은 기존 `auto_snapshot`·`auto_backup` 정책으로 저장되고 같은 스케줄러가 실행합니다. [볼륨 API](volumes.md)의 자동 정책 화면에서도 보입니다.
+
+| 메서드 | 상대 경로 | 요청 본문 및 응답 |
+|---|---|---|
+| GET | `/resident-protection` | `{defaults, window, residents}`. 모든 상주 인스턴스의 상태, 보관 개수, 다음 실행과 마지막 결과입니다. |
+| POST | `/resident-protection/plan` | `{"snapshot_daily":3,"backup_weekly":2,"resident_ids":["…"]}` 또는 새 인스턴스용 `new_disk_gb`. 변경 없이 프로젝트별 `rows[{resource, limit, used, other_policies, needed, spare, fits}]`를 계산합니다. |
+| PUT | `/resident-protection` | `{"resident_ids":["…"],"snapshot_daily":3,"backup_weekly":2,"force":true,"enabled":true}`. 1~64개에 같은 정책을 켜거나 바꿉니다. `enabled=false`는 일시 중지입니다. 인스턴스별 `results[{resident_id, name, error_code}]`를 반환합니다. |
+| GET | `/resident-instances/{resident_id}/protection` | 정책 상태와 Cinder에서 읽은 `boot_volume`, `snapshots`, `backups`. Cinder를 읽지 못하면 `points_available=false`입니다. |
+| DELETE | `/resident-instances/{resident_id}/protection` | 정책만 제거하며 복구 지점은 남깁니다. |
+
+`force=true`는 사용 중인 디스크를 복사하는 데 동의한다는 뜻이며 빠지거나 `false`이면 `422`입니다. 생성 요청 `POST /resident-instances`는 선택적으로 `protection: {snapshot_daily, backup_weekly, force}`를 받습니다. 생략하면 아무것도 예약하지 않습니다. 값이 있으면 생성 전에 할당량을 확인하고, 인스턴스가 준비되어 부팅 디스크가 증명된 뒤 정책을 등록합니다.
+
+하나라도 디스크를 증명하지 못하거나 할당량이 부족하면 아무것도 저장하지 않습니다(`409 gpu_resident_protection_disk_unproven`, `409 gpu_resident_protection_quota`). 할당량을 읽지 못하면 `503 gpu_resident_protection_quota_unavailable`이며 무제한으로 간주하지 않습니다. 자동 실행에는 [자동 백업 시스템 계정](../deployment.md#자동-백업-시스템-계정-활성화-계획)이 필요하며, `[backup_system_account].enabled=false`이면 `503 gpu_resident_protection_account`로 켜기를 거부합니다. 계산은 이 정책이 채울 개수, 같은 프로젝트의 다른 정책이 아직 채우지 않은 개수, 교체용 여유 1개를 더합니다. 이전 복구 지점은 새 복구 지점이 완료된 뒤 삭제하기 때문입니다.
+
+시작 시각은 다른 모든 정책에서 가장 먼 시각으로 자동 배정합니다. 실행은 설정한 시간대 안에서만 시작하고, 백업은 시간대가 끝나기 4시간 전까지만 시작합니다. 이미 시작한 복사는 시간대가 끝나도 중단하지 않습니다. 상주 인스턴스 백업은 전체에서 한 번에 하나, 스냅샷도 한 번에 하나만 실행합니다. 매주 백업은 항상 전체 백업으로 요청합니다. 증분 백업은 매일 백업 정책에서만 사용하며 이 정책에는 없습니다.
+
+마지막 실행의 `last_error_code`는 `quota`, `rejected`, `source`(복사할 수 없는 상태), `instance_changing`(CPU·메모리 변경 중), `account`(시스템 계정이 꺼져 있거나 프로젝트 권한이 없음), `failed`입니다. CPU·메모리 변경은 스냅샷이 있어도 가능합니다. 디스크를 복사하는 중이면 `backup_running`으로 거부하며, 변경 중에 돌아온 실행은 건너뜁니다.
+
+기본값과 시간대는 `afterglow.conf`의 `[gpu]`에서 바꿉니다: `resident_protection_snapshot_daily`(3), `resident_protection_backup_weekly`(2), `resident_protection_window_start`(`07:00`), `resident_protection_window_end`(`23:00`), `resident_protection_timezone`(`Asia/Seoul`). 시간대는 6시간보다 길어야 합니다.
+
+복원은 [백업 복원 API](volumes.md#post-apiv1volumesbackupsbackup_idrestore)로 새 볼륨을 만듭니다. 스냅샷에서 볼륨을 만드는 Afterglow API는 없으며 `openstack volume create --snapshot <스냅샷 ID> <이름>`을 사용합니다. 인스턴스의 디스크를 제자리에서 되돌리는 기능은 없습니다.
+
 ### 상주 인스턴스 CPU·메모리 변경
 
 기본 경로: `/api/v1/gpu-reservations/resident-instances/{resident_id}/resize`. 모든 요청에 도메인 매니저 권한이 필요하며 Afterglow가 만든(`managed`) 상주 인스턴스에만 사용할 수 있습니다. GPU 종류와 개수는 바꿀 수 없습니다.
