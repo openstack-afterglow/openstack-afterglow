@@ -370,9 +370,7 @@ async def run(principal, request: RunRequest) -> dict:
             if planned["update"] == "none" and not planned["packages"]:
                 raise error("nothing_requested")
             removals = sorted(set(item.removals))
-            if not removals and any(
-                step["code"] == "removal_required" for step in checked.report["steps"].values()
-            ):
+            if not removals and any(step["code"] == "removal_required" for step in checked.report["steps"].values()):
                 raise error("removal_required")
             if removals and removals != sorted({row["name"] for row in checked.report["removals"]}):
                 raise error("removals_changed")

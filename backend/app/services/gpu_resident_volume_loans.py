@@ -12,9 +12,16 @@ from app.database import get_session_factory
 from app.models.db import GpuReservation
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
-from app.services import cinder, domain_scope, gpu_resident, keystone, project_service, volume_transfers
+from app.services import (
+    cinder,
+    domain_scope,
+    gpu_resident,
+    gpu_resident_packages,
+    keystone,
+    project_service,
+    volume_transfers,
+)
 from app.services import gpu_reservations as base
-from app.services import gpu_resident_packages
 from app.services import gpu_resident_volumes as owned
 from app.services.service_permissions import PROJECT_WRITE_ROLE_NAMES
 from app.services.work_dispatcher import close_connection, open_connection, run_native

@@ -92,7 +92,9 @@ async def _finish(row, now, outcome, *, code=None, report=None, log=None) -> Non
     LOG.info("Resident package operation ended (operation=%s, kind=%s, %s)", row.id, row.kind, outcome)
     if row.kind == "reboot" and outcome == "succeeded":
         name = resize.display_name(resident)
-        await _mail(row, "finished", f"GPU instance {name} was restarted. Log in with the same address, account and key.")
+        await _mail(
+            row, "finished", f"GPU instance {name} was restarted. Log in with the same address, account and key."
+        )
 
 
 async def _mail(row, event, message) -> None:
@@ -171,15 +173,15 @@ async def _unreachable(row, now, code=None) -> None:
 async def _one(row, resident, now) -> None:
     if row.step == "queued" and not await _begin(row, resident, now):
         return
-    if not resident.floating_ip or not resident.ssh_host_key or resident.ssh_user != (
-        gpu_resident_ssh.management_account(resident.domain_id)
+    if (
+        not resident.floating_ip
+        or not resident.ssh_host_key
+        or resident.ssh_user != (gpu_resident_ssh.management_account(resident.domain_id))
     ):
         await _unreachable(row, now)
         return
     try:
-        phase, report, log = await guest.sync(
-            resident, row, cancel=row.cancel_requested, started=row.step == "running"
-        )
+        phase, report, log = await guest.sync(resident, row, cancel=row.cancel_requested, started=row.step == "running")
     except gpu_resident_ssh.ManagementSshError as exc:
         mismatch = str(exc) == gpu_resident_ssh.HOST_KEY_MISMATCH
         await _unreachable(row, now, str(exc) if mismatch else None)
@@ -243,7 +245,9 @@ async def tick(*, now=None) -> int:
     now = base._clock(now)
     work = await _work(now)
     for offset in range(0, len(work), PARALLEL):
-        results = await asyncio.gather(*(_one(*item, now) for item in work[offset : offset + PARALLEL]), return_exceptions=True)
+        results = await asyncio.gather(
+            *(_one(*item, now) for item in work[offset : offset + PARALLEL]), return_exceptions=True
+        )
         for (row, _), result in zip(work[offset : offset + PARALLEL], results, strict=True):
             if isinstance(result, (DispatcherUnavailable, asyncio.CancelledError)):
                 raise result

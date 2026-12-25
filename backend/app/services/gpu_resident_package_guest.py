@@ -734,10 +734,13 @@ def parse(output: bytes) -> tuple[str, dict, str]:
                 report["kernel"] = value
             case ["reboot", ("0" | "1") as value]:
                 report["reboot_required"] = value == "1"
-            case [("gpu" | "gpu_before") as key, state, kernel, library, count] if (
-                state in {"ok", "absent", "mismatch", "failed", "timeout"}
-                and re.fullmatch(r"[0-9.-]{1,32} [0-9.-]{1,32} [0-9]{1,3}", f"{kernel} {library} {count}")
-            ):
+            case [("gpu" | "gpu_before") as key, state, kernel, library, count] if state in {
+                "ok",
+                "absent",
+                "mismatch",
+                "failed",
+                "timeout",
+            } and re.fullmatch(r"[0-9.-]{1,32} [0-9.-]{1,32} [0-9]{1,3}", f"{kernel} {library} {count}"):
                 report[key] = {
                     "state": state,
                     "kernel_version": None if kernel == "-" else kernel,
@@ -751,9 +754,11 @@ def parse(output: bytes) -> tuple[str, dict, str]:
                 "failed",
             } and (code == "-" or code in CODES):
                 report["steps"][label] = {"state": state, "code": None if code == "-" else code}
-            case ["pending", name, old, new, security, hold] if (
-                _package(name, old, new, security) and hold in {"-", "protected", "system"}
-            ):
+            case ["pending", name, old, new, security, hold] if _package(name, old, new, security) and hold in {
+                "-",
+                "protected",
+                "system",
+            }:
                 totals["pending"] += 1
                 totals["security"] += security != "-"
                 totals["held"] += hold != "-"
@@ -767,8 +772,8 @@ def parse(output: bytes) -> tuple[str, dict, str]:
                         "hold": None if hold == "-" else hold,
                     },
                 )
-            case ["changed", action, name, old, new] if (
-                action in {"installed", "upgraded", "removed"} and _package(name, old, new)
+            case ["changed", action, name, old, new] if action in {"installed", "upgraded", "removed"} and _package(
+                name, old, new
             ):
                 totals["changed"] += 1
                 add(

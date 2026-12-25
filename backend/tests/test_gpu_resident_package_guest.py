@@ -395,7 +395,11 @@ def test_gpu_packages_are_changed_only_when_included(box):
 
 def test_refuses_protected_and_unknown_names(box):
     report = box.perform(packages=["nvidia-ag-extra"])
-    assert (report["outcome"], report["code"], report["blocked"]) == ("failed", "protected_package", ["nvidia-ag-extra"])
+    assert (report["outcome"], report["code"], report["blocked"]) == (
+        "failed",
+        "protected_package",
+        ["nvidia-ag-extra"],
+    )
     report = box.perform(packages=["ag-wants-gpu"])
     assert (report["code"], report["blocked"]) == ("protected_dependency", ["nvidia-ag-extra"]), box.log
     # apt would take "ag.new" as a regular expression.
@@ -435,7 +439,9 @@ def test_the_guard_stops_dpkg_itself(box):
         "chmod 700 /tmp/guard/guard; apt-get update -q",
         stdin=guest.GUARD,
     )
-    apt = "apt-get -y -o DPkg::Pre-Install-Pkgs::=/tmp/guard/guard -o DPkg::Tools::Options::/tmp/guard/guard::Version=3 "
+    apt = (
+        "apt-get -y -o DPkg::Pre-Install-Pkgs::=/tmp/guard/guard -o DPkg::Tools::Options::/tmp/guard/guard::Version=3 "
+    )
     refused = box.run(apt + "install ag-replacer", check=False)
     assert refused.returncode and "removal not agreed: ag-old" in refused.stderr
     refused = box.run(apt + "install nvidia-ag-driver", check=False)
