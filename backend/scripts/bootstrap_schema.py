@@ -79,6 +79,10 @@ _SQL129_ID = "129-gpu-resident-vpn"
 _SQL129_PATH = "backend/migrations/129_gpu_resident_vpn.sql"
 _SQL129_SHA256 = "4be09ab3ea0e4779613b72a50494abdb60c12301deb7162809ba88b8bc3bd5a9"
 _SQL129_TABLES = ("gpu_resident_vpn", "gpu_vpn_gateways", "gpu_vpn_profiles")
+_SQL135_ID = "135-identity-user-observations"
+_SQL135_PATH = "backend/migrations/135_identity_user_observations.sql"
+_SQL135_SHA256 = "e71f2174091b66d8c357fc33ff2ebc4133a4eb18e7fa8527c972324f15ce4901"
+_SQL135_TABLES = ("identity_user_observations", "identity_observation_state")
 _USAGE_REQUESTS = "instance_usage_extension_requests"
 _USAGE_GOVERNANCE_TABLES = frozenset({"instance_usage_policies", "instance_usage_extension_requests"})
 _EXPERIENCE_TABLES = frozenset(
@@ -535,6 +539,44 @@ async def ensure_sql129(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql129)
 
 
+def load_sql135() -> list[str]:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL135_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL135_PATH, _SQL135_SHA256):
+        raise MigrationLedgerError("SQL135 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "135_identity_user_observations.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL135_SHA256:
+        raise MigrationLedgerError("SQL135 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--"))
+    statements = [statement.strip() for statement in sql.split(";") if statement.strip()]
+    if len(statements) != len(_SQL135_TABLES) or any(
+        not statement.startswith(f"CREATE TABLE IF NOT EXISTS {table} (")
+        for statement, table in zip(statements, _SQL135_TABLES, strict=False)
+    ):
+        raise MigrationLedgerError("SQL135 contains unsupported DDL")
+    return statements
+
+
+def _verify_sql135(sync) -> None:
+    from app.models.identity_observation import IdentityObservationState, IdentityUserObservation
+
+    schema = inspect(sync)
+    for model in (IdentityUserObservation, IdentityObservationState):
+        table = model.__table__
+        if not schema.has_table(table.name):
+            raise MigrationLedgerError(f"SQL135 table is missing: {table.name}")
+        actual = {column["name"]: column for column in schema.get_columns(table.name)}
+        if any(
+            name not in actual or actual[name]["nullable"] != col.nullable for name, col in table.columns.items()
+        ) or schema.get_pk_constraint(table.name)["constrained_columns"] != [c.name for c in table.primary_key]:
+            raise MigrationLedgerError(f"SQL135 schema verification failed: {table.name} differs")
+
+
+async def ensure_sql135(conn: AsyncConnection) -> None:
+    for statement in load_sql135():
+        await conn.exec_driver_sql(statement)
+    await conn.run_sync(_verify_sql135)
+
+
 def _check_signature(expression: str) -> tuple:
     """Preserve grouping, accepting only known server spelling differences."""
     # Tokenize SQL, not a lowercased/unescaped string: literal content is part
@@ -895,6 +937,7 @@ def model_metadata() -> MetaData:
         gpu_resident_resize,
         gpu_resident_volume,
         gpu_vpn,
+        identity_observation,
         instance_usage_governance,
         mcp_authority,
         organization_provisioning,
@@ -1115,6 +1158,7 @@ async def bootstrap_database(
         load_sql127()
         load_sql128()
         load_sql129()
+        load_sql135()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn, schema_lock(conn):
@@ -1140,6 +1184,7 @@ async def bootstrap_database(
                 await ensure_sql127(conn)
                 await ensure_sql128(conn)
                 await ensure_sql129(conn)
+                await ensure_sql135(conn)
             return changed
     finally:
         await engine.dispose()
@@ -1161,6 +1206,7 @@ async def verify_database(database_url: str) -> None:
     load_sql127()
     load_sql128()
     load_sql129()
+    load_sql135()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
     try:
         async with engine.connect() as conn:
@@ -1189,6 +1235,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql127)
             await conn.run_sync(_verify_sql128)
             await conn.run_sync(_verify_sql129)
+            await conn.run_sync(_verify_sql135)
     finally:
         await engine.dispose()
 

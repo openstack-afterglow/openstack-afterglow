@@ -15,6 +15,7 @@ from app.api.identity.iam import StrictBody
 from app.services import activity, keystone
 from app.services import domain_auth as svc
 from app.services import second_factor_enrolment as enrolment
+from app.services.identity_directory import home_domain_guard
 
 router = APIRouter(route_class=RecoveryRoute)
 admin_router = APIRouter(route_class=RecoveryRoute)
@@ -116,7 +117,7 @@ async def admin_status(user_id: str = UserId, actor: dict = Depends(require_admi
     return await _answer(enrolment.status(user_id))
 
 
-@admin_router.post("/users/{user_id}/second-factor/reset")
+@admin_router.post("/users/{user_id}/second-factor/reset", dependencies=[Depends(require_admin), Depends(home_domain_guard)])
 async def admin_reset(user_id: str = UserId, actor: dict = Depends(require_admin)):
     async def work():
         await enrolment.admin_reset(actor.get("user_id", ""), user_id)
