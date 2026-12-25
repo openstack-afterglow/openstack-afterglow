@@ -57,6 +57,10 @@ password = "change-me-in-production"
 
 # Swift (Object Storage) 설정
 swift_endpoint = ""               # 서비스 카탈로그 대신 직접 지정할 경우 (예: https://s3.example.com/swift/v1/AUTH_%(project_id)s)
+# 사용자가 내려받는 clouds.yaml·openrc·AWS 프로필에 넣을, 외부에서 접속 가능한 주소.
+# 비우면 서비스 카탈로그의 public identity 주소와 S3 주소가 외부용일 때만 쓰고, 아니면 파일 대신 안내를 보여 줍니다.
+public_auth_url = ""              # 예: https://identity.example.com:5000/v3
+public_s3_endpoint = ""           # 예: https://s3.example.com
 swift_upload_timeout = 600  # Swift 업로드 타임아웃 (초)
 trash_retention_days = 30   # 휴지통 보관 기간 (일). 이 기간 이후 오브젝트·버킷이 자동 영구 삭제됨.
 
@@ -653,6 +657,16 @@ resident_volume_user_gb_limit = 1024
 resident_shared_volumes_enabled = false
 # Cinder volume type with multiattach="<is> True".
 resident_shared_volume_type = "multiattach"
+# Proposed protection of resident GPU instance boot disks: daily snapshots and weekly full backups to keep.
+# Managers confirm or change it per instance. Check the project's backup and gigabyte quota first: every
+# snapshot counts with the full disk size.
+resident_protection_snapshot_daily = 3
+resident_protection_backup_weekly = 2
+# Runs start only inside this window (leave the Ceph scrubbing hours out). The window must be longer than 6 hours;
+# backups start at least 4 hours before it ends.
+resident_protection_window_start = "07:00"
+resident_protection_window_end = "23:00"
+resident_protection_timezone = "Asia/Seoul"
 
 
 [database]

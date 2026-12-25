@@ -12,7 +12,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from openstack.exceptions import HttpException, ResourceNotFound
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
@@ -22,6 +22,7 @@ from app.models.gpu_shared_volume import GpuSharedVolumeNode as Node
 from app.services import gpu_reservations as base
 from app.services import (
     gpu_resident,
+    gpu_resident_packages,
     gpu_resident_ssh,
     gpu_shared_volume_guest,
     gpu_shared_volume_network,
@@ -74,6 +75,8 @@ class Work:
     volumes: dict
     members: list
     bookings: set
+    closing: set
+    changing: set
 
     def project_nodes(self, project_id):
         return [node for node in self.nodes if node.project_id == project_id]
@@ -609,8 +612,12 @@ async def _member(member, work, now):
 
 def _due(member, work, now):
     volume = work.volumes.get(member.shared_id)
-    leaving = member.leaving or volume is None or (member.resident_id, volume.user_id) not in work.bookings
-    if volume is None or member.step == LEFT:
+    if volume is None or member.step == LEFT or member.resident_id in work.changing:
+        return False
+    use = (member.resident_id, volume.user_id)
+    leaving = member.leaving or use not in work.bookings
+    if member.step in {"mounted", "unmount"} and not member.leaving and use in work.closing:
+        # Withdrawing the account first ends the user's programs, which closes their files.
         return False
     idle = base._db_time(now) - member.updated_at
     if member.step == "mounted" and not leaving:
@@ -642,16 +649,30 @@ async def _read(now) -> Work | None:
                 )
             )
         }
-        bookings = await session.execute(
-            select(GpuReservation.resident_id, GpuReservation.user_id).where(
-                GpuReservation.resident_id.in_([row.resident_id for row in members]),
-                GpuReservation.mode == "resident",
-                GpuReservation.status == "active",
-                GpuReservation.starts_at <= at,
-                GpuReservation.ends_at > at,
-            )
+        used = select(GpuReservation.resident_id, GpuReservation.user_id).where(
+            GpuReservation.resident_id.in_([row.resident_id for row in members]),
+            GpuReservation.mode == "resident",
+            GpuReservation.starts_at <= at,
         )
-        return Work(nodes, residents, volumes, members, {tuple(row) for row in bookings})
+        current = and_(GpuReservation.status == "active", GpuReservation.ends_at > at)
+        # Ended, but the account is not withdrawn yet. That only delays an unmount for a while, because an
+        # ordinary unmount is safe without it too.
+        closing = used.where(
+            ~current,
+            GpuReservation.instance_id.is_not(None),
+            GpuReservation.resource_released_at.is_(None),
+            GpuReservation.ends_at > base._db_time(now - SETTLE),
+        )
+        changing = select(Node.resident_id).where(gpu_resident_packages.changing(Node.resident_id))
+        return Work(
+            nodes,
+            residents,
+            volumes,
+            members,
+            bookings={tuple(row) for row in await session.execute(used.where(current))},
+            closing={tuple(row) for row in await session.execute(closing)},
+            changing=set(await session.scalars(changing)),
+        )
 
 
 async def tick(*, now=None) -> int:
@@ -660,7 +681,8 @@ async def tick(*, now=None) -> int:
     work = await _read(now)
     if work is None:
         return 0
-    jobs = [(_node, node) for node in work.nodes if not node.retired]
+    # Package work and volume steps on one instance take turns, like the other volumes.
+    jobs = [(_node, node) for node in work.nodes if not node.retired and node.resident_id not in work.changing]
     jobs += [(_volume, row) for row in work.volumes.values() if row.status == "working"]
     jobs += [(_member, row) for row in work.members if _due(row, work, now)]
     for offset in range(0, len(jobs), 4):

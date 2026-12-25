@@ -52,6 +52,7 @@ beforeEach(() => {
 		if (path.endsWith('/volumes/loans')) return { loans: [], can_borrow: false, same_project: true };
 		if (path.endsWith('/volumes')) return { volumes: [], can_write: true };
 		if (path.endsWith('/shared-volumes')) return { enabled: false, node: { ready: false, status: 'none' }, volumes: [], affected: [] };
+		if (path === '/api/v1/gpu-reservations/resident-protection') return { defaults: { snapshot_daily: 3, backup_weekly: 2 }, window: { start: '07:00', end: '23:00', timezone: 'Asia/Seoul' }, residents: [] };
 		if (path.startsWith('/api/v1/gpu-reservations?')) return { items: [], next_cursor: null };
 		return [];
 	});

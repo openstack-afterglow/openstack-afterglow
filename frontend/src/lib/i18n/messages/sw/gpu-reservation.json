@@ -1,5 +1,5 @@
 {
-	"intro.resident": "Mifano ya kudumu hubaki ikifanya kazi. Uhifadhi wako unapoanza, akaunti yako na ufunguo wa SSH huwekwa kwenye mfano; unapoisha, kuingia mpya kunazuiwa. Kazi zinazoendelea hazisimamishwi na diski zinabaki.",
+	"intro.resident": "Mifano ya kudumu hubaki ikifanya kazi. Uhifadhi wako unapoanza, akaunti yako na ufunguo wa SSH huwekwa kwenye mfano. Unapoisha, huwezi kuingia tena na programu zako zote zinazoendelea husitishwa. Faili zako zinabaki.",
 	"mode.title": "Njia ya uhifadhi",
 	"mode.description": "Msimamizi wa kikoa huchagua jinsi uhifadhi wa GPU katika kikoa hiki unavyotolewa.",
 	"mode.onDemand.name": "Kwa mahitaji",
@@ -27,9 +27,7 @@
 	"resident.status.removing": "Inaondolewa",
 	"resident.floatingIp": "Floating IP",
 	"resident.remove": "Ondoa",
-	"resident.removeConfirm": "Futa mfano {name}? Data iliyo ndani haiwezi kurejeshwa. Endelea?",
 	"resident.added": "Mfano wa kudumu umeongezwa. Kuuunda na kuuwasha huchukua dakika chache.",
-	"resident.removed": "Uondoaji wa mfano wa kudumu umeanza.",
 	"resident.needsAttention": "Mfano wenye hitilafu haurekebishwi wala kuundwa upya kiotomatiki. Angalia sababu, kisha uuondoe na kuuongeza tena.",
 	"timeline.title": "Ratiba ya mifano ya kudumu",
 	"timeline.description": "Chagua hifadhi ili kuona maelezo na taarifa za muunganisho.",
@@ -225,5 +223,10 @@
 	"error.gpu_resident_no_reachable_address": "Instansi haina anwani ya IP inayoweza kufikiwa. Inahitaji IP inayoelea au IP isiyobadilika kwenye mtandao wa nje.",
 	"error.gpu_resident_management_account_invalid": "Tumia akaunti ya usimamizi wa kikoa hiki.",
 	"error.gpu_resident_management_ssh_unavailable": "SSH ya usimamizi haipatikani. Kagua anwani, akaunti, ufunguo wa umma na ruhusa ya sudo bila nenosiri.",
-	"error.gpu_resident_host_key_mismatch": "Ufunguo wa seva ya SSH wa instansi umebadilika. Thibitisha utambulisho wa instansi na ufunguo wa seva."
+	"error.gpu_resident_host_key_mismatch": "Ufunguo wa seva ya SSH wa instansi umebadilika. Thibitisha utambulisho wa instansi na ufunguo wa seva.",
+	"reserve.residentRules": "Ufunguo wa SSH uliochaguliwa kwa uhifadhi pekee ndio unaofanya kazi; funguo unazoongeza mwenyewe kwenye mfano hazifanyi kazi. Programu zako zote zinazoendelea, pamoja na kazi za chinichini na zilizoratibiwa, husitishwa uhifadhi unapoisha. Faili zinabaki.",
+	"access.residentEnded": "Uhifadhi umeisha. Huwezi kuingia tena na programu zako zilizokuwa zikiendelea zimesitishwa. Faili zako zinabaki.",
+	"error.gpu_resident_ssh_config_unsupported": "Mipangilio ya seva ya SSH ya mfano haiauni ufikiaji salama wa uhifadhi. /etc/ssh/sshd_config lazima ijumuishe (Include) /etc/ssh/sshd_config.d/*.conf kabla ya bloku yoyote ya Match.",
+	"error.gpu_resident_ssh_config_invalid": "Mipangilio ya seva ya SSH kwenye mfano si sahihi au haikuweza kutumika. Mipangilio ya awali imehifadhiwa. Ikague kwa “sshd -t”.",
+	"error.gpu_resident_processes_remain": "Akaunti imefungwa, lakini baadhi ya programu zake bado hazijaisha. Majaribio yanaendelea."
 }

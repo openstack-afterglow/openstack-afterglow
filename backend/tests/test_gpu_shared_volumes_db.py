@@ -7,6 +7,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
@@ -22,6 +23,7 @@ TABLES = (
     GpuSharedVolumeNode,
     GpuSharedVolume,
     GpuSharedVolumeMember,
+    GpuResidentPackageOperation,
 )
 
 
@@ -73,3 +75,11 @@ async def test_a_left_member_can_join_again(env):
 
 async def test_a_new_member_waits_for_the_others(env):
     await scenarios.test_a_new_member_waits_until_every_mounted_member_knows_it(env)
+
+
+async def test_package_work_takes_turns(env):
+    await scenarios.test_package_work_and_shared_volumes_take_turns(env)
+
+
+async def test_programs_end_before_the_unmount(env):
+    await scenarios.test_the_end_of_a_booking_ends_its_programs_before_the_unmount(env, True)

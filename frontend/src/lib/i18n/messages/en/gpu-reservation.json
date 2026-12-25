@@ -1,5 +1,5 @@
 {
-	"intro.resident": "Resident instances stay running. When your reservation starts, your account and SSH key are set up on the instance; when it ends, new logins are blocked. Running work is never stopped and disks are kept.",
+	"intro.resident": "Resident instances stay running. When your reservation starts, your account and SSH key are set up on the instance. When it ends, you can no longer sign in and all your running programs end. Your files are kept.",
 	"mode.title": "Reservation mode",
 	"mode.description": "A domain manager chooses how GPU reservations in this domain are served.",
 	"mode.onDemand.name": "On-demand",
@@ -27,9 +27,7 @@
 	"resident.status.removing": "Removing",
 	"resident.floatingIp": "Floating IP",
 	"resident.remove": "Remove",
-	"resident.removeConfirm": "Delete instance {name}? Data inside the instance cannot be recovered. Continue?",
 	"resident.added": "Resident instance added. Creating and starting it takes a few minutes.",
-	"resident.removed": "Removal of the resident instance has started.",
 	"resident.needsAttention": "An instance in error is never repaired or recreated automatically. Check the cause, then remove it and add it again.",
 	"timeline.title": "Resident instance schedule",
 	"timeline.description": "Select a booking to see its details and connection information.",
@@ -225,5 +223,10 @@
 	"error.gpu_resident_no_reachable_address": "The instance has no reachable IP address. It needs a floating IP or a fixed IP on an external network.",
 	"error.gpu_resident_management_account_invalid": "Use this domain’s management account.",
 	"error.gpu_resident_management_ssh_unavailable": "Management SSH is unavailable. Check the address, account, public key, and passwordless sudo.",
-	"error.gpu_resident_host_key_mismatch": "The instance’s SSH host key has changed. Verify the instance identity and host key."
+	"error.gpu_resident_host_key_mismatch": "The instance’s SSH host key has changed. Verify the instance identity and host key.",
+	"reserve.residentRules": "Only the SSH key chosen for the reservation works; keys you add on the instance do not. All your running programs, including background and scheduled jobs, end with the reservation. Files are kept.",
+	"access.residentEnded": "The reservation ended. You can no longer sign in and your running programs were ended. Your files are kept.",
+	"error.gpu_resident_ssh_config_unsupported": "The instance’s SSH server settings do not support secure reservation access. /etc/ssh/sshd_config must include /etc/ssh/sshd_config.d/*.conf before any Match block.",
+	"error.gpu_resident_ssh_config_invalid": "The SSH server settings on the instance are invalid or could not be applied. The previous settings were kept. Check them with “sshd -t”.",
+	"error.gpu_resident_processes_remain": "The account is closed, but some of its programs have not ended yet. Afterglow keeps trying."
 }

@@ -177,5 +177,6 @@
 	"search.noServices": "没有匹配的服务。",
 	"search.resultCount": "{count} 个结果",
 	"items.userStats": "用户统计",
-	"items.domainStats": "域统计"
+	"items.domainStats": "域统计",
+	"items.accountApiAccess": "API 凭据"
 }

@@ -2,12 +2,13 @@
 
 import time
 from collections import Counter
+from dataclasses import replace
 from uuid import UUID
 
 from openstack.exceptions import ResourceNotFound, raise_from_response
 
 from app.services import flavor_capacity as capacity
-from app.services import flavor_eligibility, instance_resize, manila, nova
+from app.services import flavor_eligibility, gpu_audio, instance_resize, manila, nova
 
 RESIDENT = "afterglow_gpu_resident_id"
 ATTEMPT = "afterglow_gpu_resident_resize_attempt"
@@ -79,6 +80,9 @@ def disks(conn, resident, server, *, expected=None):
         if item.get("delete_on_termination") is not False:
             raise Unsafe("delete_on_termination")
         v = volume(conn, resident.project_id, vid)
+        if v.status in {"backing-up", "creating-snapshot"}:
+            # Cinder would keep the disk from the new server until the copy ends, which can take hours.
+            raise Unsafe("backup_running")
         if (
             v.status != "in-use"
             or not isinstance(v.attachments, list)
@@ -336,18 +340,37 @@ def assert_new_server(conn, resident, facts, flavor_id):
 
 
 def _gpu_shape(flavor):
+    """GPU and other PCI aliases, audio aliases, and Placement requests."""
     specs = flavor.extra_specs or {}
-    aliases = Counter()
+    aliases, audio = Counter(), Counter()
     for entry in str(specs.get("pci_passthrough:alias", "")).split(","):
         name, _, count = entry.strip().partition(":")
         if name:
-            aliases[name] += int(count) if count.strip().isdigit() else 1
-    return aliases, {key: str(value) for key, value in specs.items() if key.startswith(("resources", "trait"))}
+            kind = audio if gpu_audio.is_audio(name) else aliases
+            kind[name] += int(count) if count.strip().isdigit() else 1
+    return aliases, audio, {key: str(value) for key, value in specs.items() if key.startswith(("resources", "trait"))}
 
 
 def same_gpu(left, right):
-    """The same PCI aliases with the same counts, companions included, and the same Placement requests."""
-    return bool(flavor_eligibility.parse_gpu_demand(left)) and _gpu_shape(left) == _gpu_shape(right)
+    """The same PCI aliases with the same counts and the same Placement requests.
+
+    ``right`` may lack the audio function that ``left`` has, but never adds one (see ``gpu_audio``).
+    """
+    (gpus, audio, requests), (other_gpus, other_audio, other_requests) = _gpu_shape(left), _gpu_shape(right)
+    return (
+        bool(flavor_eligibility.parse_gpu_demand(left))
+        and (gpus, requests) == (other_gpus, other_requests)
+        and (not other_audio or audio == other_audio)
+    )
+
+
+def _same_devices(old, target, before, after):
+    """The Placement shapes agree, apart from the audio functions that ``target`` no longer requests."""
+    return before == after or (
+        same_gpu(old, target)
+        and replace(before, pci_groups=()) == replace(after, pci_groups=())
+        and not Counter(after.pci_groups) - Counter(before.pci_groups)
+    )
 
 
 def disk_fits(flavor, current, boot_size):
@@ -392,7 +415,13 @@ def _own_host(resident, server_id, old, target, policy, zone):
     profiles = [p for p in policy["gpu_profiles"] if p["enabled"]]
     demands, _ = capacity._parse_all([old, target], profiles)
     before, after = demands[old.id], demands[target.id]
-    if not before or not after or before.shape != after.shape or before.numa_unverified or after.numa_unverified:
+    if (
+        not before
+        or not after
+        or not _same_devices(old, target, before.shape, after.shape)
+        or before.numa_unverified
+        or after.numa_unverified
+    ):
         return None
     host_facts = capacity._HostFacts.fetch(client, deadline)
     hosts = host_facts.classify(project_id=resident.project_id, availability_zone=zone)
@@ -479,12 +508,30 @@ def own_host_region(resident, server_id, old, probe, policy, zone):
     return region
 
 
+def has_audio(flavor):
+    return bool(_gpu_shape(flavor)[1])
+
+
+def without_audio(flavor):
+    """The extra specs of a flavor without its audio function."""
+    specs = dict(flavor.extra_specs or {})
+    alias = specs.get(gpu_audio.ALIAS_SPEC)
+    if isinstance(alias, str):
+        names = {entry.strip().partition(":")[0] for entry in alias.split(",")}
+        specs[gpu_audio.ALIAS_SPEC] = gpu_audio.without(alias, {name for name in names if gpu_audio.is_audio(name)})
+    return specs
+
+
 def current_flavor(info, flavors):
-    """The flavor the server really has, which must still exist unchanged for the way back."""
+    """The flavor the server really has, which must still exist for the way back.
+
+    Only its audio function may have been removed or restored since: the way back then has the same GPUs. The
+    result keeps the request of the server itself, because that is what the server holds now.
+    """
     actual = instance_resize.current_flavor(info, flavors)
     flavor = next((item for item in flavors if item.name == actual.name), None)
     if flavor is None:
         raise Unsafe("old_flavor_missing")
-    if (actual.vcpus, actual.ram, actual.extra_specs) != (flavor.vcpus, flavor.ram, flavor.extra_specs):
+    if (actual.vcpus, actual.ram, without_audio(actual)) != (flavor.vcpus, flavor.ram, without_audio(flavor)):
         raise Unsafe("old_flavor_changed")
-    return flavor
+    return flavor.model_copy(update={"extra_specs": actual.extra_specs})

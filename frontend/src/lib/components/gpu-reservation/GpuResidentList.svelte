@@ -11,7 +11,7 @@
 	import type { FlavorOption } from '$lib/types/flavor';
 	import type { ResidentInstance } from '$lib/types/gpuReservation';
 	import type { NetworkInfo } from '$lib/types/networks';
-	import { residentErrorText, residentManagementLabel, residentRemovalLabel, residentAddress, residentResizeUnfinished, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { residentAddress, residentErrorText, residentManagementLabel, residentRemovalLabel, residentRemovalStuck, residentResizeUnfinished, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
 
 	interface Catalog {
 		flavors: FlavorOption[];
@@ -68,7 +68,7 @@
 	{#if resident.last_error_code}
 		<p class="mt-1 max-w-52 break-words text-xs text-ink-2">{residentErrorText(resident.last_error_code)}</p>
 	{/if}
-	{#if resident.status === 'error' && resident.management !== 'linked' && !residentResizeUnfinished(resident)}
+	{#if resident.status === 'error' && resident.management !== 'linked' && !resident.removal && !residentResizeUnfinished(resident)}
 		<p class="mt-1 max-w-52 text-xs text-ink-2">{tr('resident.needsAttention')}</p>
 	{/if}
 {/snippet}
@@ -77,7 +77,7 @@
 	{@const label = residentRemovalLabel(resident.management)}
 	<div class="flex flex-wrap items-center gap-2">
 		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${t('detail.action')}: ${resident.name}`}>{t('detail.action')}</Button>
-		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || resident.status === 'removing' || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
+		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || (resident.status === 'removing' && !residentRemovalStuck(resident)) || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>
 {/snippet}
 

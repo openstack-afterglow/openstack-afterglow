@@ -93,6 +93,25 @@ HOME_LINK = r"""home_link() { # action, link name, target; 74 = the name is take
 }
 """
 
+# Volumes made before ~/data existed. Their next booking gets the links; nothing is mounted or changed.
+LINK_SCRIPT = (
+    r"""set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+user=$1
+[[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]
+marker=/var/lib/afterglow-resident-access/$user.uid
+[[ -f $marker && ! -L $marker && $(cat -- "$marker") == "$(id -u -- "$user")" ]]
+exec 9>/run/afterglow-resident-volumes.lock
+flock -w 5 9
+"""
+    + HOME_LINK
+    + r"""
+for path in "/mnt/afterglow/$user"/*; do
+    if [[ ! -L $path ]] && mountpoint -q -- "$path"; then home_link add "${path##*/}" "$path" || :; fi
+done
+"""
+)
+
 SCRIPT += (
     HOME_LINK
     + FIND_DISK
@@ -396,4 +415,11 @@ async def run(resident, row, volume_id: str, action: str, size: int) -> int:
             str(size),
         ]
     )
+    return await gpu_resident_ssh.run_status(resident, resident.floating_ip, command)
+
+
+async def link_home(resident, user: str) -> int:
+    if gpu_access.is_protected_linux_username(user) or user == resident.ssh_user:
+        raise gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+    command = shlex.join(["sudo", "-n", "/bin/bash", "-c", LINK_SCRIPT, "bash", user])
     return await gpu_resident_ssh.run_status(resident, resident.floating_ip, command)

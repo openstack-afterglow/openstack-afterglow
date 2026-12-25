@@ -14,7 +14,15 @@ from sqlalchemy import and_, or_, select, update
 from app.database import get_session_factory, is_db_available
 from app.models.compute_pools import IDENTIFIER_PATTERN, MAX_AMOUNT
 from app.models.gpu_quota_requests import GpuQuotaRequest
-from app.services import compute_pools, domain_iam, flavor_automation_policy, identity_roles, keystone, session_store
+from app.services import (
+    compute_pools,
+    domain_iam,
+    flavor_automation_policy,
+    gpu_audio,
+    identity_roles,
+    keystone,
+    session_store,
+)
 from app.services.native_operation import NativeOperation
 
 PAGE_SIZE = 50
@@ -172,8 +180,10 @@ def _profile(capabilities, resource_class, *, name=None, fingerprint=None):
     profile = profiles[0]
     # Display labels are not identity. Preserve the actual approved attachment
     # contract so a deleted/replaced profile cannot fulfill an older request.
+    # Removing the audio function keeps the GPU contract, so requests filed before it can still be fulfilled.
+    contract = gpu_audio.with_audio(profile)
     evidence = {
-        key: profile[key]
+        key: contract[key]
         for key in (
             "name",
             "resource_class",

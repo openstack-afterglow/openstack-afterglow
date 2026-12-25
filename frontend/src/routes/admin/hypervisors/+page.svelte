@@ -3,33 +3,34 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { auth } from '$lib/stores/auth';
 	import { api } from '$lib/api/client';
-	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-	import { formatNumber, formatStorage } from '$lib/utils/format';
+	import { formatNumber } from '$lib/utils/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { createAutoRefresh } from '$lib/utils/autoRefresh.svelte';
 	import AutoRefreshControl from '$lib/components/AutoRefreshControl.svelte';
-	import HypervisorTable from '$lib/components/admin/hypervisors/HypervisorTable.svelte';
+	import HostTable from '$lib/components/admin/hypervisors/HostTable.svelte';
+	import HostSourceStrip from '$lib/components/admin/hypervisors/HostSourceStrip.svelte';
+	import { createHostObservations } from '$lib/components/admin/hypervisors/hostObservations.svelte';
+	import { joinHosts, type HostSources, type HypervisorRow, type SourceState } from '$lib/components/admin/hypervisors/hostInventory';
 	import SlidePanel from '$lib/components/SlidePanel.svelte';
 	import InstanceDetailPanel from '$lib/components/InstanceDetailPanel.svelte';
 	import { invalidateInstanceDetailSelection } from '$lib/stores/instanceDetailController.svelte';
-	import type { HypervisorRow } from '$lib/components/admin/hypervisors/HypervisorTable.svelte';
 	import HypervisorDetailPanel from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import type { HypervisorDetail } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import type { HostRelocationResult, RelocationProgress } from '$lib/components/admin/hypervisors/HypervisorDetailPanel.svelte';
 	import HypervisorMigrateModal from '$lib/components/admin/hypervisors/HypervisorMigrateModal.svelte';
-	import type { AggregatedHost, GpuResponse, GpuType } from '$lib/types/gpu';
+	import type { GpuResponse } from '$lib/types/gpu';
 	import { t } from '$lib/i18n/ns/admin-compute';
 	import Alert from '$lib/components/ui/Alert.svelte';
 	import { hasValidRemovalReview, isVerifiedRemoval } from '$lib/components/admin/hypervisors/removal';
 	import type { RemovalInspection, RemovalApproval, RemovalResult } from '$lib/components/admin/hypervisors/removal';
-	import HostHealthPanel from '$lib/components/admin/hypervisors/HostHealthPanel.svelte';
 
 	let hypervisors = $state<HypervisorRow[]>([]);
-	let gpuHostMap = $state<Map<string, AggregatedHost>>(new Map());
-	let gpuTypes = $state<GpuType[]>([]);
+	let gpuData = $state<GpuResponse | null>(null);
+	let gpuFailed = $state(false);
 	let hasLoaded = $state(false);
-	let loading = $state(true);
-	let refreshing = $state(false);
+	let refreshing = $state(true);
+	let manualRefresh = $state(false);
+	let clock = $state(Date.now());
 
 	let selectedDetail = $state<HypervisorDetail | null>(null);
 	let detailLoading = $state(false);
@@ -85,7 +86,7 @@
 	let approvalRevision = $state(0);
 	let invalidReason = $state('');
 	let detailError = $state('');
-	let listError = $state('');
+	let listFailed = $state(false);
 	let listRequest = 0;
 	let detailRequest = 0;
 	let actionRequest = 0;
@@ -141,9 +142,10 @@
 			actionRequest += 1;
 			actionPending = false;
 			hypervisors = [];
-			gpuHostMap = new Map();
-			gpuTypes = [];
+			gpuData = null;
+			gpuFailed = false;
 			hasLoaded = false;
+			listFailed = false;
 			selectedInstanceId = null;
 			selectedProjectId = null;
 			showMigrateModal = false;
@@ -163,44 +165,40 @@
 		return () => clearTimeout(timer);
 	});
 
+	/** Each source settles on its own, so the first answer is shown without waiting for the slower one. */
 	async function load(fresh = false): Promise<boolean> {
 		const request = ++listRequest;
 		const scope = scopeKey;
-		if (hypervisors.length === 0) loading = true;
-		else refreshing = true;
-		const [hvResult, gpuResult] = await Promise.allSettled([
-			api.get<HypervisorRow[]>('/api/v1/admin/hypervisors', token, projectId, { refresh: fresh }),
-			api.get<GpuResponse>('/api/v1/admin/gpu-hosts', token, projectId, { refresh: fresh }),
+		const current = () => request === listRequest && scope === scopeKey;
+		refreshing = true;
+		const [listed] = await Promise.all([
+			api.get<HypervisorRow[]>('/api/v1/admin/hypervisors', token, projectId, { refresh: fresh }).then(
+				(rows) => {
+					if (!current()) return false;
+					hypervisors = rows;
+					clock = Date.now();
+					hasLoaded = true;
+					listFailed = false;
+					return true;
+				},
+				() => { if (current()) listFailed = true; return false; }),
+			api.get<GpuResponse>('/api/v1/admin/gpu-hosts', token, projectId, { refresh: fresh }).then(
+				(data) => { if (current()) { gpuData = data; gpuFailed = false; } },
+				// The last inventory stays, marked as a previous value; an empty one would read as "no GPUs".
+				() => { if (current()) gpuFailed = true; }),
 		]);
-		if (request !== listRequest || scope !== scopeKey) return false;
-		if (hvResult.status === 'fulfilled') {
-			hypervisors = hvResult.value;
-			hasLoaded = true;
-			listError = '';
-		} else listError = t('hypervisors.page.listRefreshFailed');
-		if (gpuResult.status === 'fulfilled') {
-			gpuHostMap = new Map((gpuResult.value.aggregated_hosts ?? []).map((h) => [h.name, h]));
-			gpuTypes = gpuResult.value.gpu_types ?? [];
-		} else {
-			gpuHostMap = new Map();
-			gpuTypes = [];
-		}
-		loading = false;
+		if (!current()) return false;
 		refreshing = false;
-		return hvResult.status === 'fulfilled';
+		return listed;
 	}
 
-	// 하이퍼바이저 행에 GPU 사용량·모델 결합 (gpu-hosts 호스트명 = hypervisor_hostname)
-	let joinedHypervisors = $derived(
-		hypervisors.map((h) => {
-			const g = gpuHostMap.get(h.name);
-			if (!g) return h;
-			const gpu_models = g.gpu_groups.map((group) => group.device_name);
-			const gpu_model = gpu_models.join(', ') || null;
-			return { ...h, gpu_total: g.gpu_total, gpu_used: g.gpu_used, gpu_model, gpu_models };
-		})
-	);
-
+	/** Allocation is polled at least every 60 seconds and cached briefly: 5 minutes means it stopped updating. */
+	const ALLOCATION_STALE_MS = 5 * 60_000;
+	const allocationAt = $derived(hypervisors.map((row) => row.collected_at).find(Boolean) ?? null);
+	const tooOld = (value: string | null | undefined) => Boolean(value && clock - Date.parse(value) > ALLOCATION_STALE_MS);
+	const allocationState = $derived<SourceState>(listFailed ? 'failed' : !hasLoaded ? 'loading' : tooOld(allocationAt) ? 'stale' : 'current');
+	const gpuState = $derived<SourceState>(gpuFailed ? 'failed' : !gpuData ? 'loading' : tooOld(gpuData.collected_at) ? 'stale' : gpuData.unread_hosts?.length ? 'partial' : 'current');
+	const gpuTypes = $derived(gpuData?.gpu_types ?? []);
 
 	async function loadDetail(hvId: string, reset = true): Promise<boolean> {
 		if (reset) {
@@ -236,8 +234,11 @@
 		if (actionPending) return false;
 		if (manual && selectedId) invalidateApproval(t('hypervisors.page.removal.refreshReset'));
 		const hvId = selectedId;
-		const [listOk, detailOk] = await Promise.all([load(manual), hvId ? loadDetail(hvId, false) : Promise.resolve(true)]);
-		return listOk && detailOk;
+		if (manual) manualRefresh = true;
+		try {
+			const [listOk, detailOk] = await Promise.all([load(manual), hvId ? loadDetail(hvId, false) : Promise.resolve(true), manual ? observations.refresh() : undefined]);
+			return listOk && detailOk;
+		} finally { if (manual) manualRefresh = false; }
 	}
 
 	async function refreshHost(hvId: string) {
@@ -386,8 +387,34 @@
 		intervalOptions: [15, 30, 60]
 	});
 
+	const observations = createHostObservations(() => ar.active);
+	const sources = $derived<HostSources>({
+		allocation: allocationState,
+		allocationKnown: hasLoaded,
+		gpu: { data: gpuData, failed: gpuFailed, state: gpuState },
+		observation: observations.state,
+		verified: observations.verified,
+	});
+	const hosts = $derived(joinHosts(hypervisors, observations.hosts, {
+		allocation: allocationState === 'current', observation: observations.verified,
+	}));
+
+	// The previous host count holds the table's height until both sources answer.
+	const HOST_COUNT_KEY = 'admin-hypervisors.hostCount';
+	let expectedHosts = $state(6);
+	try {
+		const saved = Number(localStorage.getItem(HOST_COUNT_KEY));
+		if (Number.isInteger(saved) && saved > 0) expectedHosts = Math.min(saved, 128);
+	} catch { /* Storage can be blocked; the default height is used. */ }
+	$effect(() => {
+		if (!hosts.length || allocationState !== 'current' || !observations.verified) return;
+		try { localStorage.setItem(HOST_COUNT_KEY, String(hosts.length)); } catch { /* Optional. */ }
+	});
+
 	onMount(() => {
-		load();
+		void load();
+		const timer = setInterval(() => { clock = Date.now(); }, 15_000);
+		return () => clearInterval(timer);
 	});
 </script>
 
@@ -399,34 +426,37 @@
 				bind:active={ar.active}
 				bind:intervalSeconds={ar.intervalSeconds}
 				intervalOptions={ar.intervalOptions}
-				refreshing={loading || refreshing}
+				refreshing={refreshing || manualRefresh}
 				onManualRefresh={() => refreshViews(true)}
 			/>
 		{/snippet}
 	</PageHeader>
-	{#if listError}<Alert tone="danger">{listError}</Alert>{/if}
 	{#if removalNotice}<Alert tone="success" title={t('hypervisors.page.removal.verifiedTitle')}>{removalNotice}</Alert>{/if}
 
-	{#if loading}
-		<LoadingState variant="surface" />
-	{/if}
-	{#if gpuTypes.length > 0}
-		<div class="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-2">
+	<HostSourceStrip {sources} times={{ allocation: allocationAt, gpu: gpuData?.collected_at ?? null, observation: observations.snapshot?.collected_at ?? null }} snapshot={observations.snapshot} paused={!ar.active} />
+	<!-- One line that scrolls sideways: GPU models that arrive later must not push the table down. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div class="gpu-totals" role="group" aria-label={t('hostTable.gpuTotals')} tabindex="0">
+		<span>{t('hostTable.gpuTotals')}</span>
+		{#if gpuData}
+			{#if gpuState !== 'current'}<span class="text-state-warning-text">{t(`hostTable.sourceState.${gpuState}`)}</span>{/if}
 			{#each gpuTypes as type (type.device_name)}
-				<p>{type.device_name} <span class="tabular-nums">{formatNumber(type.used)}/{formatNumber(type.total)}</span></p>
-			{/each}
+				<span class="text-ink-1">{type.device_name} <span class="tabular-nums">{formatNumber(type.used)}/{formatNumber(type.total)}</span></span>
+			{:else}{#if gpuState === 'current'}<span>{t('hostTable.gpuNone')}</span>{/if}{/each}
+		{:else}<span>{t(gpuFailed ? 'hostTable.sourceState.failed' : 'hostTable.sourceState.loading')}</span>{/if}
+	</div>
+	<details class="host-help">
+		<summary>{t('hostTable.help')}</summary>
+		<div>
+			<p>{t('hostTable.explain')}</p>
+			<p>{t('hostHealth.evidence')}</p>
+			<p>{t('hostHealth.trendNote')}</p>
+			<p>{t('hostHealth.cadence')}</p>
 		</div>
-	{/if}
-	{#if hasLoaded}
-		{#key scopeKey}
-			<HypervisorTable
-				hypervisors={joinedHypervisors}
-				selectedId={selectedId}
-				onSelect={(id) => { if (!actionPending) void loadDetail(id); }}
-			/>
-		{/key}
-	{/if}
-	<HostHealthPanel />
+	</details>
+	{#key scopeKey}
+		<HostTable rows={hosts} {sources} expectedRows={expectedHosts} {selectedId} onSelect={(id) => { if (!actionPending) void loadDetail(id); }} />
+	{/key}
 </div>
 
 {#if selectedId !== null}
@@ -442,7 +472,7 @@
 		onRemove={removeHost}
 		detail={selectedDetail}
 		loading={detailLoading}
-		gpus={selectedDetail ? (gpuHostMap.get(selectedDetail.hypervisor_hostname)?.gpus ?? []) : []}
+		gpus={gpuData?.aggregated_hosts?.find((host) => host.name === selectedDetail?.hypervisor_hostname)?.gpus ?? []}
 		pending={actionPending}
 		error={actionError}
 		result={relocationResult}
@@ -472,3 +502,12 @@
 		onMigrated={() => selectedDetail && loadDetail(selectedDetail.id, false)}
 	/>
 {/if}
+
+<style>
+	.gpu-totals { display: flex; gap: 1rem; height: 2rem; align-items: center; overflow-x: auto; overflow-y: hidden; white-space: nowrap; font-size: 0.75rem; color: var(--color-ink-2); scrollbar-width: thin; }
+	.gpu-totals:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+	.host-help { font-size: 0.75rem; color: var(--color-ink-2); }
+	.host-help > summary { width: fit-content; min-height: 2rem; line-height: 2rem; cursor: pointer; }
+	.host-help > div { display: grid; gap: 0.5rem; max-width: 60rem; padding-block: 0.25rem 0.75rem; }
+	@media (pointer: coarse) { .host-help > summary { min-height: 2.75rem; line-height: 2.75rem; } }
+</style>

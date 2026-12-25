@@ -4,7 +4,10 @@
   import SystemAccountNotice from '$lib/components/identity/SystemAccountNotice.svelte';
 	import type { TableView } from '$lib/utils/tableView.svelte';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
-  import type { User } from '$lib/types/common';
+  import type { DirectoryUser as User, RoleScope } from '$lib/types/adminDirectory';
+  import { ROLE_SCOPES, ROLE_SCOPE_LABELS, creationPathLabel } from '$lib/utils/userDirectory';
+  import UserRoleList from './UserRoleList.svelte';
+  import UserCreatedDate from './UserCreatedDate.svelte';
   import Pagination from '$lib/components/ui/Pagination.svelte';
   import { t } from '$lib/i18n/ns/admin-identity';
   import Button from '$lib/components/ui/Button.svelte';
@@ -15,6 +18,9 @@
   let {
     users,
     view,
+    domainName,
+    rolesUnchecked,
+    totalPages,
     refreshing,
     page,
     hasPrev,
@@ -30,6 +36,9 @@
   }: {
     users: User[];
     view: TableView<User>;
+    domainName: (id: string) => string;
+    rolesUnchecked: readonly RoleScope[];
+    totalPages: number;
     refreshing: boolean;
     page: number;
     hasPrev: boolean;
@@ -54,12 +63,17 @@
             <Pill tone={u.enabled ? 'success' : 'danger'}>{u.enabled ? t('userTable.enabled') : t('userTable.disabled')}</Pill>
           </div>
           <p class="break-all text-sm text-ink-2">{u.email || '-'}</p>
+          <p class="break-words text-sm text-ink-2">{domainName(u.domain_id)}</p>
           <SystemAccountNotice identity={u} />
           <Button variant="danger-outline" size="sm" class="min-h-11 justify-self-start" disabled={deleteDisabled || isSystemAccount(u) || u.id === actorId} ariaLabel={u.id === actorId ? t('userDelete.selfProtected') : t('userDelete.actionLabel', { name: u.name })} dataTour={u.id === tourDeleteId ? 'admin-users-delete' : undefined} onclick={() => { if (!isSystemAccount(u)) onDelete(u); }}>{t('actions.delete')}</Button>
           {#snippet details()}
             <dl class="space-y-2 text-xs">
               <div><dt class="text-ink-2">{t('userTable.id')}</dt><dd class="break-all font-mono">{u.id}</dd></div>
-              <div><dt class="text-ink-2">{t('userTable.firstActivity')}</dt><dd>{(u.first_seen ?? u.created_at)?.slice(0, 10) ?? '-'}</dd></div>
+              {#each ROLE_SCOPES as scope (scope)}
+                <div><dt class="text-ink-2">{t(ROLE_SCOPE_LABELS[scope])}</dt><dd><UserRoleList roles={u.roles[scope]} unchecked={rolesUnchecked.includes(scope)} /></dd></div>
+              {/each}
+              <div><dt class="text-ink-2">{t('userOrigin.label')}</dt><dd class="break-words">{creationPathLabel(u)}</dd></div>
+              <div><dt class="text-ink-2">{t('userCreated.label')}</dt><dd><UserCreatedDate user={u} /></dd></div>
             </dl>
           {/snippet}
         </CompactResourceCard>
@@ -71,9 +85,14 @@
         <tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 <TableColumnHeader {view} columnKey="name" />
 <TableColumnHeader {view} columnKey="email" />
+<TableColumnHeader {view} columnKey="domain" />
 <TableColumnHeader {view} columnKey="status" />
+{#each ROLE_SCOPES as scope (scope)}
+<TableColumnHeader {view} columnKey={`${scope}Roles`} />
+{/each}
+<TableColumnHeader {view} columnKey="creationPath" />
+<TableColumnHeader {view} columnKey="created" />
 <TableColumnHeader {view} columnKey="id" />
-<TableColumnHeader {view} columnKey="firstActivity" />
           <th class="text-right py-2">{t('userDelete.actions')}</th>
         </tr>
       </thead>
@@ -86,11 +105,16 @@
           >
             <td class="py-2 pr-4 text-ink-0">{#if isSystemAccount(u)}<span class="text-sm">{u.name}</span>{:else}<Button variant="link" size="sm" onclick={() => onEdit(u)}>{u.name}</Button>{/if}<SystemAccountNotice identity={u} /></td>
             <td class="py-2 pr-4 text-ink-2">{u.email || '-'}</td>
+            <td class="py-2 pr-4 text-ink-2" title={u.domain_id}>{domainName(u.domain_id)}</td>
             <td class="py-2 pr-4">
               <span class="px-1.5 py-0.5 rounded text-xs font-medium {u.enabled ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}">{u.enabled ? t('userTable.enabled') : t('userTable.disabled')}</span>
             </td>
-            <td class="py-2 pr-4 text-ink-2 font-mono text-xs">{u.id.slice(0, 8)}</td>
-            <td class="py-2 text-ink-2">{(u.first_seen ?? u.created_at)?.slice(0, 10) ?? '-'}</td>
+            {#each ROLE_SCOPES as scope (scope)}
+              <td class="py-2 pr-4 align-top"><UserRoleList roles={u.roles[scope]} unchecked={rolesUnchecked.includes(scope)} /></td>
+            {/each}
+            <td class="py-2 pr-4 text-ink-2">{creationPathLabel(u)}</td>
+            <td class="py-2 pr-4 text-ink-2"><UserCreatedDate user={u} /></td>
+            <td class="py-2 pr-4 text-ink-2 font-mono text-xs" title={u.id}>{u.id.slice(0, 8)}</td>
             <td class="py-2 text-right"><Button variant="danger-outline" size="sm" disabled={deleteDisabled || isSystemAccount(u) || u.id === actorId} ariaLabel={u.id === actorId ? t('userDelete.selfProtected') : t('userDelete.actionLabel', { name: u.name })} dataTour={u.id === tourDeleteId ? 'admin-users-delete' : undefined} onclick={() => { if (!isSystemAccount(u)) onDelete(u); }}>{t('actions.delete')}</Button></td>
           </tr>
         {/each}
@@ -100,6 +124,7 @@
   </ResponsiveTable>
   <Pagination
     {page}
+    {totalPages}
     {hasPrev}
     {hasNext}
     {onPrev}

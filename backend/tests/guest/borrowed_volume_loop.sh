@@ -147,13 +147,16 @@ run 0 borrow_unmount
 rm -r "/mnt/afterglow/booker/$name"
 echo "ok stray files after a reboot"
 
-# Without setfacl the wrapper falls back to the user's group.
+# Without setfacl the wrapper falls back to the user's group. A new Ubuntu machine has none, so there everything
+# above already ran this way; with the acl package it ran with an access list.
 disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
-mv "$(command -v setfacl)" /w/setfacl
+setfacl=$(command -v setfacl || :)
+if [[ $setfacl ]]; then mv "$setfacl" /w/setfacl; fi
 run 0 borrow_mount
 [[ $(runuser -u booker -- cat "$path/project/file") == data ]]
 run 0 borrow_unmount
-echo "ok without setfacl"
+if [[ $setfacl ]]; then mv /w/setfacl "$setfacl"; fi
+echo "ok without setfacl (installed: ${setfacl:-no})"
 # The user owns the home directory: a taken name or a planted link never makes root write there.
 disk; mkfs.ext4 -q "$image"; connect; seed "$loop" 1500:1500 1500:1500
 runuser -u booker -- bash -c 'echo mine > ~/data/'"$leaf"

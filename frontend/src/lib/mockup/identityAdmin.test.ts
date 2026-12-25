@@ -5,8 +5,8 @@ import { mockIdentityAdmin } from './identityAdmin';
 import { getMockupState, resetMockupState } from './state';
 
 const TOKENS = '/api/v1/auth/mcp-tokens';
-const CREDS = '/api/v1/admin/application-credentials';
-const DOMAIN = new URLSearchParams({ domain_id: 'mock-domain' });
+const CREDS = '/api/v1/admin/application-credentials/all';
+const OWNER = new URLSearchParams({ user_id: 'mock-admin-1', user_domain_id: 'mock-domain', project_id: 'mock-admin-project', project_domain_id: 'mock-domain' });
 const inMonths = (months: number) => new Date(Date.now() + months * 30 * 86_400_000).toISOString();
 const token = (overrides: Record<string, unknown> = {}) => ({ name: 'tutorial-agent', access_level: 'read', project_scope: 'selected', project_ids: ['mock-project-1'], expires_at: inMonths(1), ...overrides });
 const credential = (overrides: Record<string, unknown> = {}) => ({ name: 'tutorial-deploy', description: '', role_ids: ['mock-role-member'], ...overrides });
@@ -14,7 +14,7 @@ const credential = (overrides: Record<string, unknown> = {}) => ({ name: 'tutori
 function tutorial(method: string, path: string, body: unknown = null) {
 	return mockIdentityAdmin(method, path, new URLSearchParams(), body, 'on', 'mock-project-1');
 }
-function admin(method: string, path: string, body: unknown = null, params = DOMAIN) {
+function admin(method: string, path: string, body: unknown = null, params = OWNER) {
 	return mockIdentityAdmin(method, path, params, body, 'admin');
 }
 function codeOf(run: () => unknown): string | undefined {
@@ -79,10 +79,10 @@ describe('mockIdentityAdmin personal MCP keys', () => {
 });
 
 describe('mockIdentityAdmin application credentials', () => {
-	it('serves the caller context and lists only the selected user', () => {
+	it('serves the caller context and one complete list with named owners', () => {
 		expect(admin('GET', `${CREDS}/context`)).toMatchObject({ domain_id: 'mock-domain', user_id: 'mock-admin-1', project_id: 'mock-admin-project', roles: expect.arrayContaining([{ id: 'mock-role-member', name: 'member' }]) });
 		expect((admin('GET', CREDS) as { items: ApplicationCredential[] }).items.map((item) => item.name)).toEqual(['ci-deploy']);
-		expect((admin('GET', CREDS, null, new URLSearchParams({ domain_id: 'mock-domain', user_id: 'mock-user-2' })) as { items: unknown[] }).items).toEqual([]);
+		expect(admin('GET', CREDS)).toMatchObject({ failures: [], next: null, items: [{ user_name: 'demo-admin', user_domain_id: 'mock-domain', project_domain_id: 'mock-domain' }] });
 	});
 
 	it('creates a credential with a one-time secret, rejects duplicates and deletes only it', () => {
@@ -96,15 +96,17 @@ describe('mockIdentityAdmin application credentials', () => {
 		expect(codeOf(() => admin('DELETE', `${CREDS}/${created.id}`))).toBe('credential_not_found');
 	});
 
-	it('rejects invalid input, foreign roles, domains and users with credential codes', () => {
+	it('rejects invalid input, foreign roles and an owner that does not match the row with credential codes', () => {
 		for (const payload of [
 			credential({ name: '' }), credential({ role_ids: [] }), credential({ role_ids: ['bad id'] }), credential({ description: 'x'.repeat(4097) }),
 			credential({ expires_at: '2020-01-01T00:00:00Z' }), credential({ expires_at: '2027-01-01T00:00:00' }), credential({ unrestricted: true }), null,
 		]) expect(codeOf(() => admin('POST', CREDS, payload)), JSON.stringify(payload)).toBe('credential_invalid_input');
 		expect(codeOf(() => admin('POST', CREDS, credential({ role_ids: ['mock-role-owner'] })))).toBe('credential_scope_denied');
-		expect(codeOf(() => admin('GET', CREDS, null, new URLSearchParams()))).toBe('credential_invalid_input');
-		expect(codeOf(() => admin('GET', CREDS, null, new URLSearchParams({ domain_id: 'other-domain' })))).toBe('credential_not_found');
-		expect(codeOf(() => admin('GET', CREDS, null, new URLSearchParams({ domain_id: 'mock-domain', user_id: 'stranger' })))).toBe('credential_scope_denied');
+		expect(codeOf(() => admin('DELETE', `${CREDS}/mock-app-cred-1`, null, new URLSearchParams()))).toBe('credential_invalid_input');
+		for (const [field, value] of [['user_id', 'mock-user-2'], ['user_domain_id', 'other-domain'], ['project_id', 'mock-project-2'], ['project_domain_id', 'other-domain']]) {
+			const params = new URLSearchParams(OWNER); params.set(field, value);
+			expect(codeOf(() => admin('DELETE', `${CREDS}/mock-app-cred-1`, null, params)), field).toBe('credential_scope_denied');
+		}
 		expect((admin('GET', CREDS) as { items: unknown[] }).items).toHaveLength(1);
 	});
 
@@ -112,6 +114,6 @@ describe('mockIdentityAdmin application credentials', () => {
 		expect(admin('GET', '/api/v1/admin/user-credentials')).toBeUndefined();
 		expect(admin('PATCH', `${CREDS}/mock-app-cred-1`, {})).toBeUndefined();
 		expect(admin('GET', '/api/v1/admin/users')).toBeUndefined();
-		expect(mockIdentityAdmin('GET', CREDS, DOMAIN, null, 'on')).toBeUndefined();
+		expect(mockIdentityAdmin('GET', CREDS, OWNER, null, 'on')).toBeUndefined();
 	});
 });

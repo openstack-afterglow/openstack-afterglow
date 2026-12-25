@@ -333,5 +333,7 @@ async def invalidate_authority(*, operation=None) -> None:
         "afterglow:identity:system-admin:*",
         "afterglow:identity:project-domain:*",
         "afterglow:identity:workspace-directory:*",
+        # The administrators' complete user listing, with every user's roles and creation path.
+        "afterglow:admin:users:*",
     ):
         await invalidate(pattern)

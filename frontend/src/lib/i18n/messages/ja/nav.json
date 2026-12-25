@@ -177,5 +177,6 @@
 	"search.noServices": "一致するサービスはありません。",
 	"search.resultCount": "{count}件の結果",
 	"items.userStats": "ユーザー統計",
-	"items.domainStats": "ドメイン統計"
+	"items.domainStats": "ドメイン統計",
+	"items.accountApiAccess": "API資格情報"
 }

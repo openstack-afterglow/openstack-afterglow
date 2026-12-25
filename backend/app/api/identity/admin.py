@@ -702,6 +702,8 @@ async def get_monitoring_summary(
 
 def _collect_hypervisors(conn) -> list[dict]:
     data = _fetch_hypervisors_raw(conn)
+    # The rows are cached, so the page can only tell their real age from the read time stored with them.
+    collected_at = datetime.now(UTC).isoformat()
     # Placement API에서 allocation_ratio 수집 (root RP만)
     ratios: dict[str, dict] = {}
     try:
@@ -722,6 +724,11 @@ def _collect_hypervisors(conn) -> list[dict]:
         {
             "id": h.get("id", ""),
             "name": h.get("hypervisor_hostname", ""),
+            # host-health names compute nodes by this Nova service host and probes this host_ip;
+            # hypervisor_hostname may be the full name while the service host is the short one.
+            "service_host": (h.get("service") or {}).get("host"),
+            "host_ip": h.get("host_ip"),
+            "collected_at": collected_at,
             "state": h.get("state", ""),
             "status": h.get("status", ""),
             "disabled_reason": (h.get("service") or {}).get("disabled_reason"),

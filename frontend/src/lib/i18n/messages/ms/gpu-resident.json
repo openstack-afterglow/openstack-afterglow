@@ -183,6 +183,7 @@
 	"resize.errorCapacity": "Tiada hos yang mempunyai ruang mencukupi untuk saiz yang dipilih.",
 	"resize.errorUnchecked": "Kuota atau kapasiti hos tidak dapat disahkan. Cuba lagi kemudian.",
 	"resize.errorVolumeBusy": "Cuba lagi selepas operasi volum data selesai.",
+	"resize.errorCopying": "Petikan atau sandaran cakera sedang dibuat. Cuba lagi selepas selesai.",
 	"resize.errorBorrowed": "Pulangkan volum yang dipinjam daripada projek lain dahulu. Cuba lagi selepas pemulangan selesai.",
 	"resize.errorGrantBusy": "Akses untuk satu tempahan sedang diproses. Cuba lagi sebentar lagi.",
 	"resize.errorShares": "Putuskan sambungan storan fail daripada tika ini dahulu.",

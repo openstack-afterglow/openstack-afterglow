@@ -153,14 +153,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 		count: 18,
 		tokens: ["bg-cyan-600","bg-cyan-700","bg-gray-600","bg-gray-700","bg-gray-800","bg-gray-900","bg-red-900/40","border-blue-500","border-gray-600","border-gray-700","border-red-700","text-gray-300","text-gray-400","text-gray-500","text-gray-600","text-red-300"],
 	},
-	"frontend/src/lib/components/admin/hypervisors/HypervisorTable.svelte": {
-		count: 19,
-		tokens: ["bg-gray-800/70","border-gray-800","border-gray-800/50","text-blue-400","text-gray-400","text-gray-600","text-green-400","text-red-400"],
-	},
-	"frontend/src/lib/components/admin/hypervisors/HypervisorUsageBar.svelte": {
-		count: 3,
-		tokens: ["#374151","bg-gray-800","text-gray-400"],
-	},
 	"frontend/src/lib/components/admin/images/ImageEditModal.svelte": {
 		count: 20,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-800","bg-gray-900","bg-red-900/40","border-blue-500","border-gray-600","border-gray-700","border-red-700","text-gray-400","text-red-300"],
@@ -1545,10 +1537,6 @@ export const LEGACY_VISUAL_DEBT: VisualDebtBaseline = {
 	"frontend/src/routes/admin/groups/+page.svelte": {
 		count: 8,
 		tokens: ["bg-blue-500","bg-blue-600","bg-gray-900","bg-red-900/40","border-gray-800","border-red-700","text-gray-500","text-red-300"],
-	},
-	"frontend/src/routes/admin/hypervisors/+page.svelte": {
-		count: 9,
-		tokens: ["bg-blue-900/50","border-blue-500/50","border-gray-800","text-blue-300","text-gray-400","text-gray-500","text-gray-600"],
 	},
 	"frontend/src/routes/admin/instances/+page.svelte": {
 		count: 7,

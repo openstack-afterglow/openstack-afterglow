@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the real owned-volume script against a loop device; root in a disposable container only. $1 = the script.
+# Runs the real owned-volume script against a loop device; root in a disposable container only. $1 = the script, $2 = the link script.
 set -euo pipefail
 export LC_ALL=C
 [[ $(findmnt -rn -M /dev -o FSTYPE) == devtmpfs ]] || mount -t devtmpfs devtmpfs /dev
@@ -18,7 +18,7 @@ run() { # expected exit status, action
     bash -c "$(cat "$script")" bash "$2" booker results "$serial" "$fs" "${3:-1}" 2>/w/log || rc=$?
     if [[ $rc != "$1" ]]; then echo "FAIL: $2 returned $rc, wanted $1"; cat /w/log; exit 1; fi
 }
-script=$1
+script=$1 link_script=$2
 run 0 create
 runuser -u booker -- bash -c 'echo kept > ~/data/results/file'
 [[ $(stat -c %U /home/booker/data "$link" | sort -u) == booker && $(stat -c %u /mnt/afterglow/booker) == 0 ]]
@@ -50,10 +50,23 @@ kill "$racer"; wait "$racer" 2>/dev/null || :
 rm -rf /home/booker/data
 echo "ok hostile home directory"
 
-# A volume from an earlier release has no link; the access grant adds it.
+# A link to a volume that is gone gives way to a new volume of that name.
 runuser -u booker -- bash -c 'mkdir -p ~/data; ln -s /mnt/afterglow/booker/gone ~/data/results'
 run 0 mount 2
 [[ $(readlink "$link") == "$path" ]]
+# A volume from an earlier release has no link; the start of the next booking adds it, and never over a file.
+rm -r /home/booker/data
+links() { bash -c "$(cat "$link_script")" bash booker; }
+links; links
+[[ $(readlink "$link") == "$path" && $(stat -c %U /home/booker/data "$link" | sort -u) == booker ]]
+runuser -u booker -- bash -c 'rm ~/data/results; echo mine > ~/data/results'
+links
+[[ $(cat "$link") == mine && $(cat "$path/file") == kept ]]
+rm "$link"; rmdir /home/booker/data; runuser -u booker -- ln -s /etc /home/booker/data
+links
+[[ ! -e /etc/results && ! -L /etc/results ]]
+rm /home/booker/data
+echo "ok links for a volume from an earlier release"
 run 0 cleanup 2
 [[ ! -L $link && ! -e $path ]]
 ! grep -q afterglow /etc/fstab

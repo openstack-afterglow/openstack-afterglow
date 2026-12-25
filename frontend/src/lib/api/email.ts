@@ -85,7 +85,8 @@ export const emailApi = {
 	reset: (revision: number, a: MailAuthority) => api.delete<MailSettings>(`${root}/settings?revision=${revision}`, a.token, a.project, options),
 	check: (a: MailAuthority) => api.post<MailConnectionCheck>(`${root}/connection-check`, {}, a.token, a.project, { ...options, timeoutMs: 75_000 }),
 	test: (operation_id: string, recipient_email: string, a: MailAuthority) => api.post<MailOperation>(`${root}/test-message`, { operation_id, recipient_email }, a.token, a.project, options),
-	message: (operation_id: string, user_ids: string[], subject: string, body: string, a: MailAuthority) => api.post<MailOperation>(`${root}/messages`, { operation_id, user_ids, subject, body }, a.token, a.project, options),
+	/** With a domain the server refuses recipients that live elsewhere. */
+	message: (operation_id: string, user_ids: string[], subject: string, body: string, a: MailAuthority, domain_id?: string) => api.post<MailOperation>(`${root}/messages`, { operation_id, user_ids, subject, body, ...(domain_id ? { domain_id } : {}) }, a.token, a.project, options),
 	history: (offset: number, a: MailAuthority) => api.get<MailHistory>(`${root}/deliveries?limit=50&offset=${offset}`, a.token, a.project, { ...options, refresh: true }),
 	receipt: (delivery_id: string, a: MailAuthority) => api.post<MailReceipt>(`${root}/receipt-check`, { delivery_id }, a.token, a.project, { ...options, timeoutMs: 45_000 }),
 	announcement: (id: number, operation_id: string, a: MailAuthority) => api.post<MailOperation>(`/api/v1/admin/announcements/${id}/email`, { operation_id }, a.token, a.project, options),

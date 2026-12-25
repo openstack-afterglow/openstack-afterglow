@@ -183,6 +183,7 @@
 	"resize.errorCapacity": "没有主机有足够的空间运行所选规格。",
 	"resize.errorUnchecked": "无法确认配额或主机容量。请稍后重试。",
 	"resize.errorVolumeBusy": "请在数据卷操作完成后重试。",
+	"resize.errorCopying": "正在创建磁盘的快照或备份。请在完成后重试。",
 	"resize.errorBorrowed": "请先归还从其他项目借用的卷。归还完成后再重试。",
 	"resize.errorGrantBusy": "正在处理预约的访问权限。请稍后重试。",
 	"resize.errorShares": "请先断开此实例的文件存储。",

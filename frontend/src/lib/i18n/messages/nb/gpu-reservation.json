@@ -1,5 +1,5 @@
 {
-	"intro.resident": "Faste instanser kjører hele tiden. Når reservasjonen din starter, settes kontoen og SSH-nøkkelen din opp på instansen, og når den slutter blokkeres nye pålogginger. Pågående arbeid stoppes aldri, og diskene beholdes.",
+	"intro.resident": "Faste instanser kjører hele tiden. Når reservasjonen din starter, settes kontoen og SSH-nøkkelen din opp på instansen. Når den slutter, kan du ikke lenger logge på, og alle programmene du kjører, avsluttes. Filene dine beholdes.",
 	"mode.title": "Reservasjonsmodus",
 	"mode.description": "En domeneleder velger hvordan GPU-reservasjoner i dette domenet leveres.",
 	"mode.onDemand.name": "På forespørsel",
@@ -27,9 +27,7 @@
 	"resident.status.removing": "Fjernes",
 	"resident.floatingIp": "Floating IP",
 	"resident.remove": "Fjern",
-	"resident.removeConfirm": "Slette instansen {name}? Data i instansen kan ikke gjenopprettes. Fortsette?",
 	"resident.added": "Fast instans er lagt til. Opprettelse og oppstart tar noen minutter.",
-	"resident.removed": "Fjerning av den faste instansen er startet.",
 	"resident.needsAttention": "En instans i feiltilstand repareres eller gjenopprettes aldri automatisk. Sjekk årsaken, fjern den og legg den til på nytt.",
 	"timeline.title": "Tidsplan for faste instanser",
 	"timeline.description": "Velg en reservasjon for å se detaljene og tilkoblingsinformasjonen.",
@@ -225,5 +223,10 @@
 	"error.gpu_resident_no_reachable_address": "Instansen mangler en tilgjengelig IP-adresse. Den trenger en flytende IP eller en fast IP på et eksternt nettverk.",
 	"error.gpu_resident_management_account_invalid": "Bruk administrasjonskontoen for dette domenet.",
 	"error.gpu_resident_management_ssh_unavailable": "SSH for administrasjon er utilgjengelig. Kontroller adresse, konto, offentlig nøkkel og sudo-tilgang uten passord.",
-	"error.gpu_resident_host_key_mismatch": "Instansens SSH-vertsnøkkel er endret. Kontroller instansens identitet og vertsnøkkel."
+	"error.gpu_resident_host_key_mismatch": "Instansens SSH-vertsnøkkel er endret. Kontroller instansens identitet og vertsnøkkel.",
+	"reserve.residentRules": "Bare SSH-nøkkelen som er valgt for reservasjonen, virker. Nøkler du selv legger til på instansen, virker ikke. Alle programmene du kjører, også bakgrunnsjobber og planlagte jobber, avsluttes sammen med reservasjonen. Filene beholdes.",
+	"access.residentEnded": "Reservasjonen er avsluttet. Du kan ikke lenger logge på, og programmene du kjørte, er avsluttet. Filene dine beholdes.",
+	"error.gpu_resident_ssh_config_unsupported": "SSH-serverinnstillingene på instansen støtter ikke sikker reservasjonstilgang. /etc/ssh/sshd_config må inkludere (Include) /etc/ssh/sshd_config.d/*.conf før en eventuell Match-blokk.",
+	"error.gpu_resident_ssh_config_invalid": "SSH-serverinnstillingene på instansen er ugyldige eller kunne ikke tas i bruk. De forrige innstillingene ble beholdt. Kontroller dem med «sshd -t».",
+	"error.gpu_resident_processes_remain": "Kontoen er stengt, men noen av programmene er ikke avsluttet ennå. Afterglow fortsetter å prøve."
 }

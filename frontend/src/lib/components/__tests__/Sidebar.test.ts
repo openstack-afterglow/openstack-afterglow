@@ -39,7 +39,7 @@ const initialAuth = get(auth);
 const initialBetaFeatures = get(betaFeatures);
 const preferenceKey = navigationPreferenceKey('home', 'sidebar-user', 'user');
 const accountDestinations = [
-	'/dashboard/account', '/dashboard/account/keypairs', '/dashboard/account/beta',
+	'/dashboard/account', '/dashboard/account/keypairs', '/dashboard/account/api-access', '/dashboard/account/beta',
 	'/dashboard/account/sessions', '/dashboard/account/mcp', '/dashboard/account/activity',
 ];
 type LinkScope = Pick<typeof screen, 'queryAllByRole'>;

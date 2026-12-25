@@ -19,6 +19,7 @@ from app.models.flavor_composition import FlavorComposition, ResidentSizeOptions
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.services import (
+    auto_backup,
     flavor_automation_policy,
     flavor_capacity,
     flavor_composition,
@@ -207,6 +208,15 @@ async def host_fits(resident, server_id, old, target, zone) -> bool:
     return False
 
 
+async def _observe(conn, resident, facts) -> dict:
+    observed = await run_native(native.snapshot, conn, resident, facts)
+    # The volume's own state follows an accepted request only after a moment.
+    for volume_id in (observed["boot_volume"], *observed["volume_ids"]):
+        if await auto_backup.in_flight(resident.project_id, volume_id):
+            raise error("backup_running")
+    return observed
+
+
 async def _check_target(conn, resident, server_id, old, target, zone) -> None:
     """The same approved GPUs, quota for the increase, and a host with room."""
     for flavor in (old, target):
@@ -233,7 +243,7 @@ async def _check_target(conn, resident, server_id, old, target, zone) -> None:
 
 async def inspect(conn, resident, facts, flavor_id) -> dict:
     """Every check that must pass while the existing server still runs. Reads only."""
-    observed = await run_native(native.snapshot, conn, resident, facts)
+    observed = await _observe(conn, resident, facts)
     old, offered = await _candidates(conn, resident, facts["old_server"], observed["boot_size"])
     target = next((flavor for flavor in offered if flavor.id == flavor_id), None)
     if target is None:
@@ -243,11 +253,20 @@ async def inspect(conn, resident, facts, flavor_id) -> dict:
     return observed
 
 
-def _of_size(offered, old, vcpus, ram_mb):
-    """The offered flavor of this size that is most like the current one; they all have the same GPUs."""
+def _of_size(offered, old, vcpus, ram_mb, *, audio=True):
+    """The offered flavor of this size that is most like the current one; they all have the same GPUs.
+
+    Without ``audio`` the GPU model lost its audio function, so a flavor that still requests it comes last.
+    """
     return min(
         (flavor for flavor in offered if (flavor.vcpus, flavor.ram) == (vcpus, ram_mb)),
-        key=lambda flavor: (flavor.extra_specs != old.extra_specs, flavor.name, flavor.id),
+        key=lambda flavor: (
+            not audio and native.has_audio(flavor),
+            flavor.extra_specs != old.extra_specs,
+            native.without_audio(flavor) != native.without_audio(old),
+            flavor.name,
+            flavor.id,
+        ),
         default=None,
     )
 
@@ -290,12 +309,14 @@ async def _publish(conn, resident, principal, old, size: FlavorComposition, zone
 
 async def resolve_size(conn, resident, principal, facts, vcpus, ram_mb) -> str:
     """The flavor for a size, created when it does not exist yet. Nothing happens to the instance meanwhile."""
-    observed = await run_native(native.snapshot, conn, resident, facts)
+    observed = await _observe(conn, resident, facts)
     server_id, boot_size, zone = facts["old_server"], observed["boot_size"], observed["zone"]
     old, offered = await _candidates(conn, resident, server_id, boot_size)
     if (vcpus, ram_mb) == (old.vcpus, old.ram):
         raise error("unchanged")
-    found = _of_size(offered, old, vcpus, ram_mb)
+    policy = await flavor_automation_policy.load_policy()
+    detached = {profile["name"] for profile in policy["gpu_profiles"] if profile.get("detached_audio")}
+    found = _of_size(offered, old, vcpus, ram_mb, audio=resident.gpu_profile not in detached)
     if found is not None and await flavor_composition.retained(found):
         return found.id
     try:
@@ -454,6 +475,9 @@ async def size_options(principal, resident_id) -> ResidentSizeOptions:
 async def _admit(session, resident, request: ResizeRequest, now):
     """Database conditions; evaluated again under the resident lock when the change is recorded."""
     _check_ready(resident)
+    from app.services import gpu_resident_packages
+
+    await gpu_resident_packages.assert_idle(session, resident.resident_id)
     affected = await affected_reservations(session, resident.resident_id, now)
     if request.confirmation != display_name(resident) or {str(item) for item in request.affected_ids} != {
         row.reservation_id for row in affected

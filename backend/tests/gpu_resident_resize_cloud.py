@@ -31,6 +31,7 @@ class Cloud:
 
     def __init__(self):
         self.compute = self.block_storage = self.network = self
+        self.roots = {ROOT}
         self._afterglow_project_id = PROJECT
         self.catalog = [
             CURRENT,
@@ -130,7 +131,7 @@ class Cloud:
             {
                 "serverId": sid,
                 "volumeId": vid,
-                "device": "/dev/vda" if vid == ROOT else "/dev/vdb",
+                "device": "/dev/vda" if vid in self.roots else "/dev/vdb",
                 "delete_on_termination": not self.live[sid].keep,
             }
             for vid, disk in self.disks.items()

@@ -37,6 +37,13 @@ def alias_counts(specs):
     return result
 
 
+class DetachedAudio(StrictBody):
+    """The PCI request of a profile before its audio function was removed; written by the server only."""
+
+    alias: str = Field(min_length=1, max_length=4096)
+    alias_resource_classes: dict[str, str] = Field(min_length=1, max_length=15)
+
+
 class GpuProfile(StrictBody):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
     display_name: str = Field(min_length=1, max_length=128)
@@ -47,6 +54,7 @@ class GpuProfile(StrictBody):
     # Multiple aliases with equal quantities cannot be mapped from counts or labels.
     # This optional exact map makes their administrator authority explicit.
     alias_resource_classes: dict[str, str] = Field(default_factory=dict, max_length=16)
+    detached_audio: DetachedAudio | None = None
 
     @model_validator(mode="after")
     def scheduling_contract(self):
@@ -104,6 +112,18 @@ class GpuProfile(StrictBody):
         # Every physical function must therefore be represented by Nova aliases.
         if alias_resources != self.resource_requirements:
             raise ValueError("Every physical GPU and companion requires an exact PCI attachment alias")
+        if self.detached_audio is not None:
+            before = alias_counts({"pci_passthrough:alias": self.detached_audio.alias})
+            audio = self.detached_audio.alias_resource_classes
+            if (
+                not set(audio) <= set(before)
+                or {name: count for name, count in before.items() if name not in audio} != aliases
+                or any(
+                    not RC_PATTERN.fullmatch(resource) or resource in self.resource_requirements
+                    for resource in audio.values()
+                )
+            ):
+                raise ValueError("Detached audio request does not belong to this profile")
         return self
 
 
@@ -111,15 +131,19 @@ def validate_profiles(values):
     profiles = [GpuProfile.model_validate(value).model_dump() for value in values]
     names, primaries, aliases, kinds = set(), set(), {}, {}
     for profile in profiles:
+        # Absent, not null: a policy without a migrated profile stays readable by earlier releases.
+        if profile["detached_audio"] is None:
+            del profile["detached_audio"]
+        detached = profile.get("detached_audio", {}).get("alias_resource_classes", {})
         if profile["name"] in names or profile["resource_class"] in primaries:
             raise ValueError("Duplicate GPU profile identity")
         names.add(profile["name"])
         primaries.add(profile["resource_class"])
-        for alias, resource in profile["alias_resource_classes"].items():
+        for alias, resource in (profile["alias_resource_classes"] | detached).items():
             if alias in aliases and aliases[alias] != resource:
                 raise ValueError("Ambiguous PCI alias identity")
             aliases[alias] = resource
-        for resource in profile["resource_requirements"]:
+        for resource in (*profile["resource_requirements"], *detached.values()):
             kind = "gpu" if resource == profile["resource_class"] else "companion"
             if resource in kinds and kinds[resource] != kind:
                 raise ValueError("Ambiguous GPU and companion classification")
@@ -140,3 +164,10 @@ class PolicyUpdate(StrictBody):
 class HostUpdate(StrictBody):
     revision: Revision
     removed: bool
+
+
+class ProfileAudioChange(StrictBody):
+    revision: Revision
+    attach: bool = False
+    # Flavors that Afterglow does not manage: ID and the PCI request the administrator was shown.
+    flavors: dict[str, str] = Field(default_factory=dict, max_length=4096)

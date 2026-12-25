@@ -12,6 +12,7 @@ import { databaseBackupSteps } from './steps/database-backups';
 import { instanceDetailDeleteSteps } from './steps/compute-instances';
 import { adminProjectSteps, adminFlavorSteps, adminNetworkLifecycleSteps, adminRouterSteps, adminFloatingIpSteps } from './steps/admin-resources';
 import { adminAnnouncementSteps } from './steps/admin-announcements';
+import { accountApiAccessSteps } from './steps/account-api-access';
 import { accountMcpSteps, adminApplicationCredentialSteps } from './steps/identity-admin';
 import { adminObjectStorageSteps } from './steps/admin-object-storage';
 import { adminPortSteps } from './steps/admin-ports';
@@ -72,6 +73,7 @@ export const TOUR_IDS = [
 	'admin-application-credentials',
 	'admin-object-storage',
 	'account-mcp',
+	'account-api-access',
 ] as const;
 
 export type TourId = (typeof TOUR_IDS)[number];
@@ -204,6 +206,7 @@ const TOUR_META: Record<TourId, { label: string; summary: string }> = {
 	'admin-application-credentials': { get label() { return t('tours.adminApplicationCredentials.label'); }, get summary() { return t('tours.adminApplicationCredentials.summary'); } },
 	'admin-object-storage': { get label() { return t('tours.adminObjectStorage.label'); }, get summary() { return t('tours.adminObjectStorage.summary'); } },
 	'account-mcp': { get label() { return t('tours.accountMcp.label'); }, get summary() { return t('tours.accountMcp.summary'); } },
+	'account-api-access': { get label() { return t('tours.accountApiAccess.label'); }, get summary() { return t('tours.accountApiAccess.summary'); } },
 };
 
 /** VM 생성 투어 — Flavor → 이미지 → 설정 → 배포의 raw 단계 2, 1, 5, 6을 따라 진행한다. */
@@ -889,6 +892,7 @@ const STEP_BUILDERS: Record<TourId, () => TourStep[]> = {
 	'admin-application-credentials': adminApplicationCredentialSteps,
 	'admin-object-storage': adminObjectStorageSteps,
 	'account-mcp': accountMcpSteps,
+	'account-api-access': accountApiAccessSteps,
 };
 
 /** 시작 버튼 등에서 시나리오 메타를 나열할 때 사용 (steps는 시작 시점에 빌드) */

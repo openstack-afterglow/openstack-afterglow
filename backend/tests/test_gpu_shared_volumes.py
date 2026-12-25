@@ -14,12 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from app.services import (
     domain_scope,
     gpu_resident,
+    gpu_resident_packages,
+    gpu_resident_removal,
     gpu_resident_volume_loans,
     gpu_shared_volume_guest,
     gpu_shared_volume_network,
@@ -219,7 +222,7 @@ class Cloud:
 async def env(monkeypatch, tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'shared.sqlite'}")
     models = (GpuReservation, GpuResidentInstance, GpuResidentResize, GpuResidentVolume, GpuResidentVolumeLoan)
-    models += (GpuSharedVolumeNode, GpuSharedVolume, GpuSharedVolumeMember)
+    models += (GpuSharedVolumeNode, GpuSharedVolume, GpuSharedVolumeMember, GpuResidentPackageOperation)
     async with engine.begin() as conn:
         for model in models:
             await conn.run_sync(model.__table__.create)
@@ -536,6 +539,76 @@ async def test_the_end_of_the_booking_unmounts_and_waits_for_open_files(env):
     assert await member(env, A) is None and len(env.cloud.live.attachments) == 1
     with refuses("active_booking_required"):
         await api.join(OWNER, RID[A], volume)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdrawn", [True, False])
+async def test_the_end_of_a_booking_ends_its_programs_before_the_unmount(env, withdrawn):
+    await shared(env, A, B)
+    booked = GpuReservation.resident_id == RID[A]
+    await change(env, GpuReservation, booked, instance_id=SERVER[A], ends_at=base._db_time(env.now))
+    env.cloud.calls.clear()
+    await tick(env, 3, minutes=0.5)
+    assert f"unmount:{A}" not in env.cloud.calls and env.cloud.machines[A].mounted
+    if withdrawn:
+        await change(env, GpuReservation, booked, status="completed", resource_released_at=base._db_time(env.now))
+    else:
+        # A withdrawal that does not finish delays the ordinary unmount for two minutes only.
+        env.now += timedelta(minutes=1)
+    await tick(env, 2, minutes=0)
+    assert f"unmount:{A}" in env.cloud.calls and not env.cloud.machines[A].mounted
+    assert env.cloud.machines[B].mounted
+
+
+@pytest.mark.asyncio
+async def test_leaving_during_a_booking_does_not_wait_for_its_end(env):
+    volume = await shared(env, A)
+    await change(env, GpuReservation, GpuReservation.resident_id == RID[A], instance_id=SERVER[A])
+    await api.leave(OWNER, RID[A], volume)
+    await tick(env, 2, minutes=0)
+    assert not env.cloud.machines[A].mounted
+
+
+def operation(key, **changes):
+    now = base._db_time(NOW)
+    values = dict(id=str(uuid4()), resident_id=RID[key], active_resident_id=RID[key], domain_id="d", actor_id="manager")
+    values |= dict(kind="run", step="running", request={}, affected=[], created_at=now, due_at=now)
+    return GpuResidentPackageOperation(**{**values, **changes})
+
+
+@pytest.mark.asyncio
+async def test_package_work_and_shared_volumes_take_turns(env):
+    async with env.factory() as session:
+        session.add(operation(A))
+        await session.commit()
+    for call in (
+        api.create(OWNER, RID[A], "sets", 10),
+        api.prepare(MANAGER, RID[A], api.PrepareRequest(affected_ids=await bookings_of(env, A))),
+    ):
+        with pytest.raises(HTTPException, match="gpu_resident_packages_in_progress"):
+            await call
+    await change(env, GpuResidentPackageOperation, GpuResidentPackageOperation.id.is_not(None), active_resident_id=None)
+    volume = await shared(env, A, B)
+    async with env.factory() as session:
+        for reboot in (False, True):
+            assert await gpu_resident_packages.volumes_blocker(session, RID[A], reboot=reboot) == "volumes_shared"
+            assert await gpu_resident_packages.volumes_blocker(session, RID[C], reboot=reboot) is None
+        assert await gpu_resident_removal.is_data_volume(session, env.cloud.live.id)
+        # Not reachable through the requests; the worker still keeps its hands off a guest that is changing.
+        session.add(operation(A))
+        await session.commit()
+    await api.leave(OWNER, RID[A], volume)
+    env.cloud.calls.clear()
+    await tick(env, 3)
+    assert not [call for call in env.cloud.calls if call.endswith(f":{A}")] and env.cloud.machines[A].mounted
+    await change(
+        env,
+        GpuResidentPackageOperation,
+        GpuResidentPackageOperation.active_resident_id == RID[A],
+        active_resident_id=None,
+    )
+    await tick(env, 4)
+    assert await member(env, A) is None and env.cloud.machines[B].mounted
 
 
 @pytest.mark.asyncio

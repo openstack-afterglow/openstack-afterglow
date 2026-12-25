@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from app.services.gpu_resident_volume_guest import BORROW_SCRIPT, HOME_LINK, SCRIPT
+from app.services.gpu_resident_volume_guest import BORROW_SCRIPT, HOME_LINK, LINK_SCRIPT, SCRIPT
 
 
-@pytest.mark.parametrize("script", [SCRIPT, BORROW_SCRIPT], ids=["owned", "borrowed"])
+@pytest.mark.parametrize("script", [SCRIPT, BORROW_SCRIPT, LINK_SCRIPT], ids=["owned", "borrowed", "link"])
 def test_only_the_user_account_touches_the_home_directory(script):
     assert subprocess.run(["bash", "-n", "-c", script], capture_output=True).returncode == 0
     assert HOME_LINK in script
@@ -28,10 +28,11 @@ def test_only_the_user_account_touches_the_home_directory(script):
 )
 def test_owned_script_on_a_loop_device(tmp_path):
     (tmp_path / "owned.sh").write_text(SCRIPT)
+    (tmp_path / "link.sh").write_text(LINK_SCRIPT)
     shutil.copy(Path(__file__).parent / "guest" / "owned_volume_loop.sh", tmp_path / "loop.sh")
     result = subprocess.run(
         ["docker", "run", "--rm", "--privileged", "--label", "purpose=agentos-test", "-v", f"{tmp_path}:/t:ro"]
-        + ["ubuntu:24.04", "bash", "/t/loop.sh", "/t/owned.sh"],
+        + ["ubuntu:24.04", "bash", "/t/loop.sh", "/t/owned.sh", "/t/link.sh"],
         capture_output=True,
         text=True,
         timeout=600,

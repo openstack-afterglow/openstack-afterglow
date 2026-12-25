@@ -1,17 +1,15 @@
 <script lang="ts">
   import CredentialManagement from '$lib/components/admin/credentials/CredentialManagement.svelte';
-  import DomainScope from '$lib/components/admin/domains/DomainScope.svelte';
-  import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
+  import SelfServiceSwitch from '$lib/components/admin/credentials/SelfServiceSwitch.svelte';
   import { isAdmin, authReady, isMockAuthActive } from '$lib/stores/auth';
+  import TutorialStartButton from '$lib/tutorial/TutorialStartButton.svelte';
 </script>
 
-<DomainScope>
+<CredentialManagement kind="user">
   {#snippet actions()}
     {#if !isMockAuthActive() && $authReady && $isAdmin}
       <TutorialStartButton tour="admin-user-credentials" compactOnMobile />
     {/if}
   {/snippet}
-  {#snippet children(domainId, domainName)}
-    <CredentialManagement kind="user" {domainId} {domainName} />
-  {/snippet}
-</DomainScope>
+  {#snippet settings()}<SelfServiceSwitch kind="user" />{/snippet}
+</CredentialManagement>

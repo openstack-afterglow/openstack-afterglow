@@ -304,6 +304,13 @@ async def test_the_start_reads_the_keys_again_and_later_changes_do_not_matter(la
     assert await _tick(vm, start + timedelta(hours=2)) == [("revoke", "")]
 
 
+async def test_an_account_that_has_to_be_opened_again_gets_every_key(lane, github, vm):  # noqa: F811
+    start, _ = await _booked(lane)
+    assert await _tick(vm, start) == [("grant", f"{A}\n{B}\n{C}\n")]
+    vm.exit_status = {"sync": 65}  # The guest lost its root-owned files, for example after an upgrade.
+    assert await _tick(vm, start + timedelta(minutes=30)) == [("grant", f"{A}\n{B}\n{C}\n")]
+
+
 @pytest.mark.parametrize("fail", [403, 500, httpx.ConnectError("no route")])
 async def test_without_github_the_verified_keys_are_used_and_it_is_said(lane, github, vm, fail):  # noqa: F811
     start, booking = await _booked(lane)

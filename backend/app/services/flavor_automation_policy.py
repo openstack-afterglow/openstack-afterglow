@@ -19,8 +19,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import get_session_factory, is_db_available
 from app.models.compute_pools import MAX_AMOUNT
 from app.models.db import RuntimeSetting
-from app.models.flavor_automation import RC_PATTERN, validate_profiles
-from app.services import identity_roles
+from app.models.flavor_automation import RC_PATTERN, alias_counts, validate_profiles
+from app.services import gpu_audio, identity_roles
 from app.services.work_dispatcher import run_sync
 
 KEY = "compute.flavor_automation_policy"
@@ -132,17 +132,6 @@ def _revision(policy, expected):
         raise HTTPException(409, "flavor_automation_revision_exhausted")
 
 
-def _audio_companion(name, resource):
-    """A companion is not automatically an audio function."""
-    if "audio" in name.lower():
-        return True
-    from app.services.gpu_inventory import PCI_DEVICE_MAP
-
-    parts = resource.split("_")
-    device = PCI_DEVICE_MAP.get(parts[2], {}).get(parts[3])
-    return isinstance(device, dict) and device.get("is_audio") is True
-
-
 async def capabilities():
     policy = await load_policy()
     profiles = [profile for profile in policy["gpu_profiles"] if profile["enabled"]]
@@ -159,7 +148,7 @@ async def capabilities():
                 "resource_class": resource,
                 "is_gpu": gpu,
                 "is_companion": not gpu,
-                "is_audio": not gpu and _audio_companion(name, resource),
+                "is_audio": not gpu and gpu_audio.is_audio(name, resource),
                 "classification_verified": True,
                 "companions_verified": True,
                 "companion_aliases": companions if gpu else [],
@@ -178,7 +167,7 @@ async def capabilities():
                 "resource_class": resource,
                 "is_gpu": gpu,
                 "is_companion": not gpu,
-                "is_audio": not gpu and _audio_companion("", resource),
+                "is_audio": not gpu and gpu_audio.is_audio("", resource),
                 "classification_verified": True,
                 "companions_verified": True,
                 "companion_aliases": [],
@@ -189,6 +178,27 @@ async def capabilities():
             pci.append(row)
             if gpu:
                 primary.append(dict(row))
+    # Servers and flavors created before a profile lost its audio function still request it. It stays a known
+    # companion, so that their usage can be counted; an active row for the same alias takes precedence.
+    detached = [
+        {
+            "name": name,
+            "resource_class": resource,
+            "is_gpu": False,
+            "is_companion": True,
+            "is_audio": True,
+            "classification_verified": True,
+            "companions_verified": True,
+            "companion_aliases": [],
+            "resource_requirements": dict(profile["resource_requirements"]),
+            "profile_name": profile["name"],
+        }
+        for profile in profiles
+        for name, resource in profile.get("detached_audio", {}).get("alias_resource_classes", {}).items()
+    ]
+    for row in detached:
+        kinds.setdefault(row["resource_class"], "companion")
+    pci = [*detached, *pci]
     pci = list({(row["name"], row["resource_class"], row.get("display_only", False)): row for row in pci}.values())
     return {
         "schema": 1,
@@ -209,24 +219,51 @@ async def _authorize(token_info):
     return await require_admin(token_info)
 
 
+def _with_saved_audio(saved, profiles):
+    """Refuse audio functions that the saved policy does not have; remember the ones that are removed.
+
+    A GPU's audio function never needs to be attached (see ``gpu_audio``), but models are migrated one at a time:
+    a profile that still has it must not block saving the others.
+    """
+    before = {profile["name"]: profile for profile in saved}
+    result = []
+    for profile in profiles:
+        # The record is the server's own evidence. What a client sends is ignored.
+        profile = {key: value for key, value in profile.items() if key != "detached_audio"}
+        old = before.get(profile["name"])
+        if old is not None and old["resource_class"] != profile["resource_class"]:
+            old = None
+        audio = gpu_audio.attached(profile)
+        if audio:
+            requested = alias_counts(profile["extra_specs"])
+            allowed = gpu_audio.attached(old) if old else {}
+            counts = alias_counts(old["extra_specs"]) if old else {}
+            if any(
+                allowed.get(name) != resource or counts[name] != requested[name] for name, resource in audio.items()
+            ):
+                raise HTTPException(422, "flavor_automation_audio_companion_rejected")
+        elif old is not None:
+            record = gpu_audio.detach(gpu_audio.with_audio(old)).get("detached_audio")
+            # A different GPU request is a different contract: its flavors get new IDs, as they always did.
+            if record and alias_counts(
+                {gpu_audio.ALIAS_SPEC: gpu_audio.without(record["alias"], record["alias_resource_classes"])}
+            ) == alias_counts(profile["extra_specs"]):
+                profile["detached_audio"] = record
+        result.append(profile)
+    return validate_profiles(result)
+
+
 @identity_roles._complete_mutation
 async def update_profiles(conn, *, revision, gpu_profiles, token_info):
     try:
         profiles = validate_profiles(gpu_profiles)
     except (ValueError, ValidationError):
         raise HTTPException(422, "flavor_automation_profiles_invalid") from None
-    # A GPU's HDMI audio function never needs to be attached: only the GPU function is passed through,
-    # and a separate audio alias request lets Nova allocate it from a different physical card.
-    if any(
-        resource != profile["resource_class"] and _audio_companion(alias, resource)
-        for profile in profiles
-        for alias, resource in profile["alias_resource_classes"].items()
-    ):
-        raise HTTPException(422, "flavor_automation_audio_companion_rejected")
     async with identity_roles._graph_lock(conn) as lease:
         await _authorize(token_info)
         policy = await load_policy()
         _revision(policy, revision)
+        profiles = _with_saved_audio(policy["gpu_profiles"], profiles)
         policy.update(gpu_profiles=profiles, revision=revision + 1)
         await lease.assert_owned()
         await _authorize(token_info)

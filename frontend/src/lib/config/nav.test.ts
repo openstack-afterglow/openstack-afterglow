@@ -130,7 +130,7 @@ describe('allNavItems service inheritance', () => {
 });
 
 describe('project-independent authenticated routes', () => {
-	it.each(['/select-domain', '/select-project', '/dashboard/iam', '/dashboard/iam/users', '/dashboard/iam/projects', '/dashboard/iam/groups', '/dashboard/account', '/dashboard/account/mcp', '/dashboard/account/keypairs', '/dashboard/account/sessions', '/dashboard/account/beta', '/dashboard/account/activity'])('does not require a selected project for %s', (path) => {
+	it.each(['/select-domain', '/select-project', '/dashboard/iam', '/dashboard/iam/users', '/dashboard/iam/projects', '/dashboard/iam/groups', '/dashboard/account', '/dashboard/account/mcp', '/dashboard/account/keypairs', '/dashboard/account/api-access', '/dashboard/account/sessions', '/dashboard/account/beta', '/dashboard/account/activity'])('does not require a selected project for %s', (path) => {
 		expect(isProjectAgnosticPath(path, false, false)).toBe(true);
 	});
 	it.each(['/admin', '/admin/domains'])('keeps the project exemption on %s system-admin-only', (path) => {

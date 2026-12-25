@@ -16,6 +16,7 @@ describe('mockAdminResources projects', () => {
 	function projects(): Project[] {
 		// The mock returns the backend paged shape for this route.
 		const page = admin('GET', '/api/v1/admin/projects', null, new URLSearchParams({ domain_id: 'mock-domain', limit: '20' })) as { items: Project[] };
+		expect(admin('GET', '/api/v1/admin/projects/directory')).toMatchObject({ complete: true, items: page.items, domains: [{ id: 'mock-domain' }] });
 		return page.items;
 	}
 

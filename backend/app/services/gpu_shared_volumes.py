@@ -144,11 +144,13 @@ async def list_shared(principal: dict, resident_id: str) -> dict:
 
 async def _open(session, domain: str, resident_id: str, user: str) -> GpuResidentInstance:
     """Lock the instance and its project, in the same order as the other volume requests."""
+    from app.services import gpu_resident_packages
     from app.services.gpu_resident_resize import assert_idle
 
     await base._lock_profiles(session, domain, {gpu_resident._resident_lock(resident_id)})
     resident = await owned._resident(session, domain, resident_id, lock=True)
     await assert_idle(session, resident_id)
+    await gpu_resident_packages.assert_idle(session, resident_id)
     await base._lock_profiles(session, domain, {f"volume-project:{resident.project_id}", f"volume-user:{user}"})
     return resident
 

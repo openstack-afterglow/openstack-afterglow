@@ -20,122 +20,18 @@ from app.models.db import GpuResidentInstance, GpuResidentManagementKey
 from app.models.gpu_reservations import normalize_ssh_public_keys
 from app.services import gpu_access, k3s_crypto
 from app.services import gpu_reservations as base
+from app.services.gpu_resident_access_guest import ACCESS_SCRIPT
 
 UNAVAILABLE = "gpu_resident_management_ssh_unavailable"
 HOST_KEY_MISMATCH = "gpu_resident_host_key_mismatch"
 
-# Run all home-directory operations with the booking user's privileges, never as root.
-# The root-owned state binds an account to its UID and a grant to its reservation.
-ACCESS_SCRIPT = r"""set -eu
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
-umask 077
-action=$1
-user=$2
-reservation=$3
-expires=$4
-devices=${5-}
-state=/var/lib/afterglow-resident-access
-install -d -m 0700 -- "$state"
-exec 9>"$state/lock"
-flock -x 9
-managed="$state/$user.uid"
-active="$state/$user.reservation"
-config_dir=/etc/ssh/sshd_config.d
-env_file="$config_dir/90-afterglow-resident-$user.conf"
-removed_env="$state/$user.env-removed"
-reload_sshd() {
-    sshd -t && { systemctl reload ssh.service || systemctl reload sshd.service; }
-}
-clear_environment() {
-    if [ -f "$env_file" ]; then mv -fT -- "$env_file" "$removed_env"; fi
-    # Retain the removal marker if reload fails, so the next revoke retries it.
-    if [ -f "$removed_env" ]; then
-        reload_sshd
-        rm -f -- "$removed_env"
-    fi
-}
-if [ "$action" = revoke ]; then
-    [ -f "$active" ] && [ "$(cat -- "$active")" = "$reservation" ] || exit 0
-elif [ -f "$active" ]; then
-    [ "$(cat -- "$active")" = "$reservation" ] || exit 1
-fi
-if ! entry=$(getent passwd "$user"); then
-    if [ "$action" = revoke ]; then
-        clear_environment
-        rm -f -- "$active"
-        exit 0
-    fi
-    useradd --create-home --shell /bin/bash -- "$user"
-    uid=$(id -u -- "$user")
-    [ "$uid" -ge 1000 ]
-    printf '%s\n' "$uid" > "$managed"
-    entry=$(getent passwd "$user")
-fi
-[[ $entry =~ ^([^:]+):[^:]*:([0-9]+):[0-9]+:[^:]*:(/[^:]*):[^:]*$ ]]
-uid=${BASH_REMATCH[2]}
-home=${BASH_REMATCH[3]}
-[ "${BASH_REMATCH[1]}" = "$user" ] && [ "$uid" -ge 1000 ] || exit 1
-[ -f "$managed" ] && [ "$(cat -- "$managed")" = "$uid" ] || exit 1
-line=''
-if [ "$action" = grant ]; then
-    line=$(while IFS= read -r key; do printf 'expiry-time="%s" %s\n' "$expires" "$key"; done)
-    [ -n "$line" ]
-    usermod --lock -- "$user"
-    printf '%s\n' "$reservation" > "$active.new"
-    mv -fT -- "$active.new" "$active"
-    if [ -n "$devices" ]; then
-        [[ $devices =~ ^[0-9]+(,[0-9]+)*$ ]]
-        # SetEnv applies to all SSH session types, without a user-writable shell profile.
-        tmp_env=$(mktemp -- "$config_dir/.afterglow-resident.XXXXXXXX")
-        trap 'rm -f -- "$tmp_env"' EXIT
-        printf 'Match User %s\n    SetEnv CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=%s NVIDIA_VISIBLE_DEVICES=%s\n' \
-            "$user" "$devices" "$devices" > "$tmp_env"
-        mv -fT -- "$tmp_env" "$env_file"
-        if ! effective=$(sshd -T -C "user=$user,host=localhost,addr=127.0.0.1") || ! printf '%s\n' "$effective" | awk \
-            -v devices="$devices" 'tolower($1) == "setenv" { for (i = 2; i <= NF; i++) { seen[$i] = 1 } }
-            END { exit !(seen["CUDA_DEVICE_ORDER=PCI_BUS_ID"] && seen["CUDA_VISIBLE_DEVICES=" devices] && seen["NVIDIA_VISIBLE_DEVICES=" devices]) }'; then
-            rm -f -- "$env_file"
-            exit 1
-        fi
-        reload_sshd
-    fi
-fi
-printf '%s' "$line" | runuser -u "$user" -- /bin/bash -c '
-    set -eu
-    umask 077
-    cd -- "$1"
-    if [ "$2" = revoke ] && [ ! -d .ssh ]; then exit 0; fi
-    [ ! -L .ssh ]
-    mkdir -p -- .ssh
-    cd -- .ssh
-    chmod 0700 .
-    tmp=$(mktemp -- .afterglow-key.XXXXXXXX)
-    trap '\''rm -f -- "$tmp"'\'' EXIT
-    cat > "$tmp"
-    if [ -s "$tmp" ]; then printf "\n" >> "$tmp"; fi
-    mv -fT -- "$tmp" authorized_keys
-' bash "$home" "$action"
-if [ "$action" = grant ]; then
-    # Volumes made before ~/data existed: link them as the user, never as root and never over a file.
-    for path in "/mnt/afterglow/$user"/*; do
-        if [ ! -L "$path" ] && mountpoint -q -- "$path"; then
-            runuser -u "$user" -- timeout -k 5 10 /bin/bash -c '
-                set -eu
-                umask 077
-                cd -- "$1"
-                [ ! -L data ]
-                mkdir -p -- data
-                cd -- data
-                if [ ! -e "${2##*/}" ] && [ ! -L "${2##*/}" ]; then ln -sT -- "$2" "${2##*/}"; fi
-            ' bash "$home" "$path" </dev/null >/dev/null 2>&1 || :
-        fi
-    done
-fi
-if [ "$action" = revoke ]; then
-    clear_environment
-    rm -f -- "$active"
-fi
-"""
+CONFIG_UNSUPPORTED = "gpu_resident_ssh_config_unsupported"
+CONFIG_INVALID = "gpu_resident_ssh_config_invalid"
+PROCESSES_REMAIN = "gpu_resident_processes_remain"
+_ACCESS_FAILURES = {64: CONFIG_UNSUPPORTED, 66: CONFIG_INVALID, 75: PROCESSES_REMAIN}
+_GRANT_AGAIN = 65
+# Ending a booking gives its programs five seconds and may wait for another change of accounts on the same guest.
+_ACCESS_TIMEOUT = 75
 
 
 class ManagementSshError(Exception):
@@ -216,12 +112,19 @@ class _HostKeyPolicy(asyncssh.SSHClient):
 
 
 async def _run(
-    resident: GpuResidentInstance, address: str, command: str, *, stdin: str = "", return_status: bool = False
-) -> str | int:
+    resident: GpuResidentInstance,
+    address: str,
+    command: str,
+    *,
+    stdin: str = "",
+    return_status: bool = False,
+    limit: int = 12,
+    capture: int = 0,
+) -> str | int | tuple[int, bytes]:
     policy = _HostKeyPolicy(resident.ssh_host_key)
     try:
         host = str(ip_address(address))
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(12) as deadline:
             key = await _private_key(resident.domain_id)
             async with asyncssh.connect(
                 host,
@@ -234,6 +137,11 @@ async def _run(
                 agent_path=None,
                 config=None,
             ) as connection:
+                # An unreachable guest fails early; only the command itself may take longer.
+                deadline.reschedule(asyncio.get_running_loop().time() + limit)
+                if capture:
+                    captured = await _capture(connection, command, stdin, capture)
+                    return captured if policy.accepted is not None else (-1, b"")
                 # Do not buffer guest-controlled output or log any command payload.
                 result = await connection.run(
                     command, input=stdin, stdout=asyncssh.DEVNULL, stderr=asyncssh.DEVNULL, check=not return_status
@@ -246,6 +154,22 @@ async def _run(
     except (asyncssh.Error, ValueError, OSError, HTTPException):
         pass
     raise ManagementSshError(HOST_KEY_MISMATCH if policy.mismatch else UNAVAILABLE)
+
+
+async def _capture(connection, command: str, stdin: str, limit: int) -> tuple[int, bytes]:
+    """Read at most ``limit`` bytes; a guest that prints more is refused instead of filling our memory."""
+    async with connection.create_process(command, encoding=None, stderr=asyncssh.DEVNULL) as process:
+        process.stdin.write(stdin.encode())
+        process.stdin.write_eof()
+        output = bytearray()
+        while chunk := await process.stdout.read(65536):
+            output += chunk
+            if len(output) > limit:
+                raise ValueError("guest output is too long")
+        await process.wait_closed()
+        if process.exit_status is None or process.exit_status < 0:
+            raise ValueError("guest command has no exit status")
+        return process.exit_status, bytes(output)
 
 
 async def probe(resident: GpuResidentInstance, address: str) -> str:
@@ -261,31 +185,36 @@ async def run_status(resident: GpuResidentInstance, address: str, command: str) 
     return result
 
 
-def _access_command(
-    resident: GpuResidentInstance, action: str, user: str, reservation_id: str, expires: str, devices: str = ""
-) -> str:
+async def run_output(
+    resident: GpuResidentInstance, address: str, command: str, *, stdin: str, limit: int
+) -> tuple[int, bytes]:
+    """Exit status and bounded standard output. The output is untrusted: never log it, and parse it strictly."""
+    if not resident.ssh_host_key:
+        raise ManagementSshError(UNAVAILABLE)
+    result = await _run(resident, address, command, stdin=stdin, capture=limit)
+    assert isinstance(result, tuple)
+    return result
+
+
+async def _access(resident: GpuResidentInstance, address: str, *arguments: str, stdin: str = "") -> int:
+    """Run the account script; a failure has a stable code and never carries guest output."""
+    if not resident.ssh_host_key:
+        raise ManagementSshError(UNAVAILABLE)
+    command = shlex.join(["sudo", "-n", "/bin/bash", "-c", ACCESS_SCRIPT, "bash", *arguments])
+    status = await _run(resident, address, command, stdin=stdin, return_status=True, limit=_ACCESS_TIMEOUT)
+    if status not in (0, _GRANT_AGAIN):
+        raise ManagementSshError(_ACCESS_FAILURES.get(status, UNAVAILABLE))
+    return status
+
+
+def _booking_account(resident: GpuResidentInstance, user: str) -> str:
     if (
-        not resident.ssh_host_key
-        or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user)
+        not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user)
         or user == resident.ssh_user
         or gpu_access.is_protected_linux_username(user)
     ):
         raise ManagementSshError(UNAVAILABLE)
-    return shlex.join(
-        [
-            "sudo",
-            "-n",
-            "/bin/bash",
-            "-c",
-            ACCESS_SCRIPT,
-            "bash",
-            action,
-            user,
-            str(UUID(reservation_id)),
-            expires,
-        ]
-        + ([devices] if devices else [])
-    )
+    return user
 
 
 async def grant(
@@ -297,11 +226,29 @@ async def grant(
     expires_at: datetime,
     gpu_indices: list[int] | None = None,
 ) -> None:
-    """``public_keys`` has one key per line; all of them open the account."""
+    """Open the account for this booking. ``public_keys`` has one key per line; all of them work.
+
+    Repeating it for the same booking ends nothing that runs.
+    """
     expires = (expires_at.astimezone(UTC) if expires_at.tzinfo else expires_at).strftime("%Y%m%d%H%M%SZ")
-    command = _access_command(resident, "grant", user, reservation_id, expires, ",".join(map(str, gpu_indices or [])))
-    await _run(resident, address, command, stdin=normalize_ssh_public_keys(public_keys))
+    arguments = ["grant", _booking_account(resident, user), str(UUID(reservation_id)), expires]
+    if gpu_indices:
+        arguments.append(",".join(map(str, gpu_indices)))
+    await _access(resident, address, *arguments, stdin=normalize_ssh_public_keys(public_keys))
 
 
 async def revoke(resident: GpuResidentInstance, address: str, reservation_id: str, user: str) -> None:
-    await _run(resident, address, _access_command(resident, "revoke", user, reservation_id, ""))
+    """Close the account and end everything that runs as its UID."""
+    await _access(resident, address, "revoke", _booking_account(resident, user), str(UUID(reservation_id)))
+
+
+async def sync(resident: GpuResidentInstance, address: str, bookings: list[tuple[str, str, bool]]) -> bool:
+    """Close every account without a booking; ``bookings`` are (user, reservation, active) not withdrawn yet.
+
+    Returns True when the access of an active booking is not in place as root-owned files and must be granted again.
+    """
+    entries = [
+        f"{'active' if active else 'held'}:{_booking_account(resident, user)}:{UUID(reservation_id)}"
+        for user, reservation_id, active in bookings
+    ]
+    return await _access(resident, address, "sync", *entries) == _GRANT_AGAIN
