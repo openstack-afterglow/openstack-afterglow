@@ -14,6 +14,7 @@ from app.database import get_session_factory
 from app.models.db import GpuReservation
 from app.models.gpu_resident_volume import GpuResidentVolume as OwnedVolume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
+from app.models.gpu_shared_volume import GpuSharedVolumeMember as SharedMember
 from app.services import cinder, domain_scope, gpu_resident, identity_roles, project_service, volume_transfers
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_volume_loan_access as source_access
@@ -226,7 +227,11 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
         )
         if not booking:
             raise owned.error(409, "active_booking_required")
-        if await session.scalar(select(OwnedVolume.id).where(OwnedVolume.volume_id == volume_id)):
+        from app.services.gpu_shared_volumes import is_shared
+
+        if await session.scalar(
+            select(OwnedVolume.id).where(OwnedVolume.volume_id == volume_id)
+        ) or await is_shared(session, volume_id):
             raise error(409, "managed")
         if await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id)):
             raise error(409, "already_borrowed")
@@ -242,6 +247,11 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
         if moves:
             await owned._check_quota(session, resident, volume.size)
         names = select(OwnedVolume.name).where(OwnedVolume.resident_id == resident_id, OwnedVolume.user_id == user)
+        paths += await session.scalars(
+            select(SharedMember.mount_path).where(
+                SharedMember.resident_id == resident_id, SharedMember.access_user == booking.access_user
+            )
+        )
         taken = {path.rsplit("/", 1)[1] for path in paths} | set(await session.scalars(names))
         leaf = link_name(volume.name, volume_id, taken)
         row = Loan(
@@ -301,11 +311,16 @@ async def assert_not_borrowed(volume_id):
         return  # Loans cannot exist without the database.
     try:
         async with factory() as session:
+            from app.services.gpu_shared_volumes import is_shared
+
             active = await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id).limit(1))
+            shared = await is_shared(session, volume_id)
     except Exception:
         raise HTTPException(503, "볼륨 대여 상태를 확인할 수 없습니다. 잠시 후 다시 시도하세요") from None
     if active:
         raise HTTPException(409, "GPU 상주 인스턴스가 빌려 쓰는 볼륨입니다. 반환이 끝난 뒤 다시 시도하세요")
+    if shared:
+        raise HTTPException(409, "여러 GPU 상주 인스턴스가 함께 쓰는 공유 볼륨입니다. GPU 예약 화면에서 관리하세요")
 
 
 async def borrowed_volume_ids(project_id):

@@ -267,6 +267,10 @@ if [[ ! $actual ]]; then
         while read -r number _; do
             [[ $number ]] || continue
             [[ $number != "$self" && ,$table == *",$number="* ]] || exit 90
+            # A member that writes the heartbeat but cannot talk to the others makes them wait and restarts itself
+            # after half an hour. Find a closed port before the mount. The kernel closes this test connection.
+            address=,$table address=${address#*",$number="} address=${address%%,*}
+            timeout 5 /bin/bash -c ': < "/dev/tcp/$1/7777"' bash "$address" 2>/dev/null || exit 91
         done < <(comm -13 <(sort <<<"$before") <(beats | sort))
     fi
     mount -t ocfs2 -o nosuid,nodev,noatime,acl -- "$disk" "$path"

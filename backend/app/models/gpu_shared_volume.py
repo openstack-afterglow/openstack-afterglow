@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import CHAR, INT, VARCHAR, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import CHAR, INT, JSON, VARCHAR, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,6 +33,7 @@ class GpuSharedVolumeNode(_Journal, Base):
     id: Mapped[str] = mapped_column(CHAR(36), primary_key=True)
     resident_id: Mapped[str] = mapped_column(CHAR(36))
     domain_id: Mapped[str] = mapped_column(VARCHAR(64))
+    project_id: Mapped[str] = mapped_column(VARCHAR(64))  # Nova attaches a volume only inside its own project.
     number: Mapped[int] = mapped_column(INT)
     address: Mapped[str] = mapped_column(VARCHAR(45))
     enrolled: Mapped[bool] = mapped_column(default=False)
@@ -40,11 +41,11 @@ class GpuSharedVolumeNode(_Journal, Base):
     changes: Mapped[int] = mapped_column(INT, default=0)
     table_ack: Mapped[int] = mapped_column(INT, default=0)
     allow_restart: Mapped[bool] = mapped_column(default=False)
-    confirmed: Mapped[bool] = mapped_column(default=False)
+    confirmed_ids: Mapped[list] = mapped_column(JSON)  # Bookings that the manager agreed to interrupt.
 
     __table_args__ = (
         UniqueConstraint("resident_id", name="uq_gpu_shared_node_resident"),
-        UniqueConstraint("domain_id", "number", name="uq_gpu_shared_node_number"),
+        UniqueConstraint("project_id", "number", name="uq_gpu_shared_node_number"),
     )
 
 

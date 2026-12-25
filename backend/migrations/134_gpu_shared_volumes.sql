@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS gpu_shared_volume_nodes (
     id CHAR(36) NOT NULL PRIMARY KEY,
     resident_id CHAR(36) NOT NULL,
     domain_id VARCHAR(64) NOT NULL,
+    project_id VARCHAR(64) NOT NULL,
     number INT NOT NULL,
     address VARCHAR(45) NOT NULL,
     enrolled TINYINT(1) NOT NULL DEFAULT 0,
@@ -11,7 +12,7 @@ CREATE TABLE IF NOT EXISTS gpu_shared_volume_nodes (
     changes INT NOT NULL DEFAULT 0,
     table_ack INT NOT NULL DEFAULT 0,
     allow_restart TINYINT(1) NOT NULL DEFAULT 0,
-    confirmed TINYINT(1) NOT NULL DEFAULT 0,
+    confirmed_ids JSON NOT NULL,
     status VARCHAR(8) NOT NULL,
     step VARCHAR(32) NOT NULL,
     last_error_code VARCHAR(96) NULL,
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS gpu_shared_volume_nodes (
     updated_at DATETIME(6) NOT NULL,
     step_at DATETIME(6) NOT NULL,
     CONSTRAINT uq_gpu_shared_node_resident UNIQUE (resident_id),
-    CONSTRAINT uq_gpu_shared_node_number UNIQUE (domain_id, number)
+    CONSTRAINT uq_gpu_shared_node_number UNIQUE (project_id, number)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS gpu_shared_volumes (
     id CHAR(36) NOT NULL PRIMARY KEY,

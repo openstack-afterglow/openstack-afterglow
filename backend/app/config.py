@@ -264,6 +264,8 @@ def _load_toml() -> dict:
 
     gpu = data.get("gpu", {})
     flat["gpu_resident_volume_user_gb_limit"] = gpu.get("resident_volume_user_gb_limit", 1024)
+    flat["gpu_resident_shared_volumes_enabled"] = gpu.get("resident_shared_volumes_enabled", False)
+    flat["gpu_resident_shared_volume_type"] = gpu.get("resident_shared_volume_type", "multiattach")
     flat["gpu_available_visible"] = gpu.get("available_visible", False)
 
     sess = data.get("session", {})
@@ -771,6 +773,9 @@ class Settings(BaseSettings):
 
     # GPU
     gpu_resident_volume_user_gb_limit: int = Field(default=1024, ge=0)
+    # Off by default: a member restarts itself after 30 minutes without storage or contact to the others.
+    gpu_resident_shared_volumes_enabled: bool = False
+    gpu_resident_shared_volume_type: str = "multiattach"
     gpu_available_visible: bool = False  # true 시 사용자에게 GPU 가용량 API 노출
 
     # 세션 관리

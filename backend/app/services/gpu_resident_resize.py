@@ -112,6 +112,10 @@ async def recorded_volumes(session, resident) -> list[tuple[str, str]]:
         .limit(1)
     ):
         raise error("volumes_borrowed")
+    from app.services.gpu_shared_volumes import busy
+
+    if await busy(session, resident.resident_id):
+        raise error("volumes_shared")
     return sorted((row.volume_id, row.mount_path) for row in rows)
 
 
