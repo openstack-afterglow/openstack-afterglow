@@ -637,6 +637,12 @@ kvm_state_dir = "/var/lib/palimpsest/domains"
 available_visible = false
 # Total resident data volume GiB per user and domain; 0 defers to Cinder quota.
 resident_volume_user_gb_limit = 1024
+# Volumes that several resident instances mount at the same time (OCFS2). Off by default: an instance that uses one
+# restarts itself, which ends all GPU jobs on it, when its storage or its network to the other instances fails for
+# more than 30 minutes. Read docs/adr/0002-shared-volume-file-system.md before you switch this on.
+resident_shared_volumes_enabled = false
+# Cinder volume type with multiattach="<is> True".
+resident_shared_volume_type = "multiattach"
 
 
 [database]
