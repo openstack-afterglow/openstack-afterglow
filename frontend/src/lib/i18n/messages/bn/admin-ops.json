@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "অপেক্ষমাণ বা ব্যর্থ ক্লাস্টার: {count}",
 	"overview.notices.clustersUnavailable": "ক্লাস্টারের অবস্থা লোড করা যায়নি।",
 	"overview.notices.network": "অন্তত90% বরাদ্দ হওয়া ফ্লোটিং IP পুল: {count}",
+	"overview.notices.volumeLoans": "স্থায়ী ইনস্ট্যান্সের ধার নেওয়া {count}টি ভলিউম ফেরত দিতে দেরি হচ্ছে।",
 	"overview.availability.disabled": "নিষ্ক্রিয়",
 	"overview.availability.unknown": "অনুপলব্ধ",
 	"overview.availability.partial": "কিছু ইনভেন্টরি উৎস পড়া যায়নি:",

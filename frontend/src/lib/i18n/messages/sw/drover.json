@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Ubadilishaji wa ukubwa kiotomatiki wa Stampede, ulinganishaji wa hali na viendelezi vya wingu vya mifumo migeni havina mamlaka ya sasa ya mtumiaji. Vinasalia vimesitishwa hadi msimamizi wa kundi atoe idhini upya, na hivyo kubadilisha mamlaka hayo kwa kutumia vitambulisho vyake mwenyewe vya ufikiaji vyenye ruhusa zilizowekewa mipaka.",
 	"authorization.adminRequired": "Uidhinishaji upya unahitaji uwezo wa drover-clusters_admin.",
 	"authorization.activeRequired": "Makundi yaliyo katika hali ya ACTIVE pekee ndiyo yanayoweza kuidhinishwa upya.",
+	"authorization.recoverBody": "Ukaguzi wa hali ulishindwa na klasta iko katika hali ya hitilafu. Kuidhinisha upya hutoa vitambulisho vipya, na klasta itarudi kuwa hai baada ya ukaguzi unaofuata kufaulu.",
+	"authorization.recoverTitle": "Klasta inahitaji kuunganishwa upya",
 	"authorization.reauthorize": "Idhinisha upya",
 	"authorization.started": "Uidhinishaji upya umeanza (kizazi {generation})",
 	"authorization.inProgressTitle": "Uidhinishaji upya unaendelea",

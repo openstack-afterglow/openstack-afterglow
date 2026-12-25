@@ -195,6 +195,7 @@
 	"projectDelete.resources.instances": "Instansi",
 	"projectDelete.resources.server_groups": "Vikundi vya seva",
 	"projectDelete.resources.volumes": "Volumu",
+	"projectDelete.resources.lent_volumes": "Volumu zilizoazimwa kwa instansi ya kudumu ya GPU",
 	"projectDelete.resources.volume_snapshots": "Nakala za muda za volumu",
 	"projectDelete.resources.volume_backups": "Nakala rudufu za volumu",
 	"projectDelete.resources.networks": "Mitandao",

@@ -195,6 +195,7 @@
 	"projectDelete.resources.instances": "实例",
 	"projectDelete.resources.server_groups": "服务器组",
 	"projectDelete.resources.volumes": "卷",
+	"projectDelete.resources.lent_volumes": "借给 GPU 常驻实例的卷",
 	"projectDelete.resources.volume_snapshots": "卷快照",
 	"projectDelete.resources.volume_backups": "卷备份",
 	"projectDelete.resources.networks": "网络",

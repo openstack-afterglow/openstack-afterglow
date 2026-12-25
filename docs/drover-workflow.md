@@ -497,3 +497,28 @@ SSE 요청 시작
 ## 9. 한 줄 요약
 
 Drover의 현재 생성 흐름은 "프론트가 SSE 생성 요청을 보내고, 백엔드가 OpenStack 리소스와 서버 VM을 만든 뒤, 서버 VM의 self-callback이 kubeconfig와 node token을 돌려주면 백엔드가 agent VM을 백그라운드로 만들고 최종 ACTIVE로 전환하는 2단계 프로비저닝"이다. 기존 계획의 핵심인 Magnum-free k3s provisioning은 구현되어 있지만, 현재 UI 생성 경로에는 HA `master_count` 전달 누락과 마스터 플레이버/보안 그룹 직접 선택 부재 같은 계획 대비 차이가 남아 있다.
+
+## k3s 애플리케이션 템플릿 (Drover 0.4.21)
+
+Drover 대시보드에서 클러스터를 만들 때 **애플리케이션 템플릿 (선택 사항)**을 고르거나, 기존 클러스터의 개요에서 **애플리케이션**을 설치할 수 있습니다. 기존 클러스터에 대한 변경은 활성 상태와 클러스터 편집 권한이 필요합니다. 설치·검증·제거 중에는 개요가 상태를 자동 갱신합니다. 실패한 작업은 **다시 시도**, 설치된 애플리케이션은 확인 후 **제거**할 수 있습니다. 카탈로그가 없거나 접근이 거부되면 UI에 표시하지 않습니다.
+
+GitHub Actions 러너에는 조직 URL, 조직 러너 그룹, `runs-on`에 쓸 스케일 세트 이름, 조직 권한 `Self-hosted runners: read and write`가 있는 GitHub App과 설치 정보·PEM 키가 필요합니다. 공개 저장소를 허용할 때는 그룹을 신뢰하는 워크플로로 제한하세요. 기본 컨테이너 모드는 `none`이며, `dind`는 특권 Docker 컨테이너를 실행합니다.
+
+Drover의 `/v1/application-templates`와 `/v1/clusters/{cluster_id}/applications/{template_id}` (및 `/retry`)를 기존 k3s BFF로 전달합니다. 생성은 선택했을 때만 `application_template: {id, inputs}`를 추가합니다. UI는 알려진 노드 수와 선택한 에이전트 플레이버를 검사하며, 실제 서버 및 에이전트의 준비 상태와 용량은 Drover가 확인합니다. 쓰기 전용 입력은 화면 초안에만 보관하고 제출·취소·범위 변경과 함께 지웁니다. Drover의 자체 설치 저장소 설정은 Drover 문서를 따르며 Afterglow에는 migration이 없습니다.
+
+### Argo CD, Ray, Slurm, Kubeflow Trainer
+
+이 네 템플릿을 포함하는 Drover 버전이 필요합니다. UI는 카탈로그에 있는 템플릿만 표시하며, 문구를 모르는 템플릿은 ID와 스키마의 제목·설명으로 표시합니다. 서비스는 모두 `ClusterIP`이고 Ingress를 만들지 않으므로 클러스터 관리자 권한의 `kubectl`로 접속합니다.
+
+| 템플릿 | 최소 사양 | 설치 후 접속 |
+|---|---|---|
+| Argo CD | 서버 1대(2 vCPU, 3584 MiB) | `kubectl -n drover-argo-cd port-forward svc/argocd-server 8080:443` |
+| Ray | 서버 1대(4 vCPU, 7168 MiB) | `kubectl -n drover-ray port-forward svc/ray-cluster-head-svc 8265:8265` (로그인 없음, 외부 공개 금지) |
+| Slurm | 서버와 에이전트 각 1대(각 4 vCPU, 7168 MiB), 기본 StorageClass | `kubectl -n drover-slurm exec deploy/slurm-login-main -it -- bash` |
+| Kubeflow Trainer | 서버 1대(4 vCPU, 7168 MiB), Kubernetes 1.31 이상 | 웹 화면 없음. 학습 런타임을 만든 뒤 `kubectl`로 `TrainJob` 제출 |
+
+**제거와 데이터:** **제거**는 `delete_data`를 보내지 않습니다. 전용 네임스페이스에 영구 볼륨이나 직접 만든 사용자 지정 리소스가 있으면 Drover가 아무것도 삭제하지 않고 `application_data_present`로 중단합니다. 이때 표시되는 **데이터까지 제거**는 템플릿 이름을 입력해야 실행되며 `DELETE …?delete_data=true`를 보냅니다. Slurm은 항상 상태 볼륨이 있으므로 처음부터 **데이터까지 제거**만 제공합니다. 전용 네임스페이스의 Secret·ConfigMap 등 다른 리소스와 실행 중인 작업은 데이터 검사 대상이 아니며 기본 제거에서도 삭제됩니다.
+
+`application_external_custom_resources`는 다른 네임스페이스나 클러스터 범위에 같은 종류의 사용자 지정 리소스가 있다는 뜻입니다. 직접 삭제한 뒤 다시 시도해야 하며 `delete_data=true`로도 삭제되지 않습니다. `chart_download_failed`와 `chart_checksum_mismatch`는 각각 차트 다운로드와 체크섬 검증 실패입니다.
+
+BFF는 애플리케이션 경로에서 제거 요청의 `delete_data=true` 또는 `delete_data=false`만 허용하고, 다른 쿼리는 Drover로 보내지 않고 HTTP 400으로 거부합니다. 거부된 제거를 취소하고 `READY`로 되돌리려면 Drover API에 처음과 같은 입력으로 설치를 다시 요청해야 하며, 현재 UI에는 이 동작이 없습니다.

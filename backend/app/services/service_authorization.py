@@ -81,6 +81,21 @@ async def authorize_service_request(service_type: str, request: Request, upstrea
             service_type == "waygate" and "agent" in parts
         ):
             raise HTTPException(status_code=403, detail="Machine route is not a browser operation")
+        if service_type == "drover" and parts:
+            catalogue = parts[0] == "application-templates"
+            applications = len(parts) >= 3 and parts[0] == "clusters" and parts[2] == "applications"
+            if catalogue and (len(parts) > 2 or request.method not in {"GET", "HEAD"}):
+                raise HTTPException(status_code=404, detail="Unknown application route")
+            if applications and not (
+                (len(parts) == 4 and request.method in {"GET", "POST", "DELETE"})
+                or (len(parts) == 5 and parts[-1] == "retry" and request.method == "POST")
+            ):
+                raise HTTPException(status_code=404, detail="Unknown application route")
+            # Data deletion is the only application query option; anything else must not reach Drover.
+            removal = applications and len(parts) == 4 and request.method == "DELETE"
+            allowed_queries = {"", "delete_data=true", "delete_data=false"} if removal else {""}
+            if (catalogue or applications) and request.url.query not in allowed_queries:
+                raise HTTPException(status_code=400, detail="Unknown application query")
         system_route = parts and (
             parts[0] == "admin"
             or (service_type == "drover" and parts[0] == "cluster-templates" and request.method not in {"GET", "HEAD"})

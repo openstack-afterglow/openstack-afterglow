@@ -62,6 +62,7 @@
 		if (notification.type === 'resource') return t('overview.notices.memory', { count });
 		if (notification.type === 'k3s') return t('overview.notices.clusters', { count });
 		if (notification.type === 'network') return t('overview.notices.network', { count });
+		if (notification.type === 'volume_loan') return t('overview.notices.volumeLoans', { count });
 		return notification.message;
 	}
 	function notificationHref(notification: Notification): string {
@@ -69,6 +70,7 @@
 		if (notification.type === 'resource') return '/admin/hypervisors';
 		if (notification.type === 'k3s') return '/admin/drover';
 		if (notification.type === 'network') return '/admin/floating-ips';
+		if (notification.type === 'volume_loan') return '/admin/volumes';
 		return notification.href || '/admin/monitoring';
 	}
 

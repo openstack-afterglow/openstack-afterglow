@@ -2,6 +2,8 @@
 
 ## Overview
 
+**Drover 애플리케이션 템플릿 (source/local):** 프로젝트 k3s 생성과 상세 개요는 기존 `/api/v1/k3s` BFF 및 Drover 0.4.21 카탈로그·설치 상태를 사용한다. 권한과 설치 실행은 Drover가 소유하고, Afterglow에는 입력 저장소를 두지 않는다. BFF는 입력을 담은 요청의 upstream HTTP 오류를 고정 코드로 제한하며 활동 기록은 구조적 상태만 남긴다. 애플리케이션 경로의 쿼리는 제거 요청의 `delete_data=true|false`만 전달하고 나머지는 거부한다. 데이터 삭제는 템플릿 이름을 입력한 별도 확인 뒤에만 요청한다. 기존 템플릿 없는 생성 본문과 Magnum Containers API는 변경하지 않는다.
+
 **Kolla backend file descriptors — source/local:** Afterglow의 실제 `community.docker.docker_container` 시작 루프는 `afterglow-backend`에만 Docker `ulimits`의 `nofile:65536:65536`을 전달하고 나머지 서비스에는 옵션을 생략한다. deploy·reconfigure·upgrade가 같은 시작 태스크를 사용하며, 기존 컨테이너의 불일치는 재생성과 연결 중단을 수반할 수 있다. 운영 반영은 별도 승인과 설치된 역할 갱신·호스트별 프로세스 검증이 필요하다.
 
 Afterglow는 OpenStack 프로젝트를 관리하는 대시보드이자, 독립 배포된 Drover·Lumen·Waygate·Palimpsest 서비스로 가는 인증된 BFF(gateway)이다. 브라우저 UI는 SvelteKit이 제공하지만 OpenStack 자원 생성과 권한 검사는 FastAPI 백엔드가 소유한다. 저장소 URL은 <https://github.com/openstack-afterglow/openstack-afterglow>이다.
@@ -853,6 +855,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
 
+상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
+
 상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 실행 중인 프로세스는 종료하지 않는다.
 
 **상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_ssh.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키 한 줄만(`expiry-time` 옵션 포함) 사용자 권한으로 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 그 사용자의 `authorized_keys`를 비우고(키만, 프로세스·홈 유지) 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
@@ -870,6 +874,12 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 `gpu_resident_volume_worker`는 상주 tick마다 한 단계씩 진행한다. Cinder/Nova 쓰기 전에 pending 상태를 커밋하고, 응답 유실 시 trust 프로젝트의 Cinder 이름·행 태그와 Nova attachment를 다시 확인한다. Cinder 생성 POST는 결과를 증명하지 못하면 재전송하지 않는다. 게스트 쓰기는 고정된 관리 호스트 키와 root 소유 systemd 작업을 통해 수행하고 SSH로는 종료 상태만 확인한다. 빈 디스크에만 ext4를 만들고 관리 계정 UID와 UUID를 검증한 뒤 `/mnt/afterglow/<user>/<name>`에 마운트한다. 일반 umount가 바쁘면 기존 마운트를 유지한다. Cinder 확장 실패 후 기존 크기의 볼륨이 attach 가능한 경우 이전 마운트를 복구한다. Cinder가 attach 불가능한 오류 상태를 유지하면 provider 상태를 강제로 고치지 않는다.
 
 상주 상세의 `ResidentVolumes`는 현재 세션 범위에서만 볼륨과 마운트 경로를 표시한다. 진행 중에는 4초 간격으로 새 상태를 확인하고, 작업 완료 뒤에는 예약 시작·종료를 알 수 있도록 30초 간격으로 조회한다. 화면 이동·세션 전환 시 이전 응답을 폐기한다. DELETE의 JSON 확인문은 공용 API 클라이언트의 선택 필드로 보내며, 볼륨 쓰기를 401 후 자동 재전송하지 않는다.
+
+**프로젝트 볼륨 대여.** SQL127 `gpu_resident_volume_loans`는 소유 볼륨(SQL126)과 분리된 이전 원장이다. 이전 버전 worker는 이 행을 처리하지 않으며, `active_volume_id` UNIQUE가 한 볼륨의 동시 대여를 막는다. `gpu_resident_volume_loans` API는 요청자의 인증 범위를 원래 프로젝트로 삼아 쓰기 역할, 요청자 토큰으로 본 볼륨의 소유·상태·연결·스냅샷·기존 transfer와 활성 예약을 확인한다. 할당량은 기존 VM·프로젝트 lock 안에서 이동 중인 대여까지 합산한다.
+
+`gpu_resident_volume_loan_worker`는 상주 tick에서 행마다 한 단계씩 진행한다. Cinder transfer 생성·수락, Nova 연결·분리와 게스트 작업 전에 pending 단계를 커밋하고, 재시작 뒤에는 Cinder 소유 프로젝트·transfer 이름과 Nova attachment를 관측해 이어 간다. transfer 키는 행에 묶인 AES-GCM 암호문으로만 저장하며, 키를 잃으면 이름과 볼륨이 일치하는 자기 transfer만 취소하고 다시 만든다. 예약 종료·취소·반환 요청은 모두 unmount → detach → 역방향 transfer를 거치고, 소유 프로젝트가 원래대로 확인된 뒤에만 `active_volume_id`를 비운다. 반환 실패는 행을 유지한 채 최대 30분 간격으로 재시도하고 예약자·등록 매니저 메일과 관리자 알림으로 알린다.
+
+게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
 
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
@@ -2550,9 +2560,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "9e591030d773551b2f52faf3cfe93b69dcb20ab05d599700e90abec073c97ef5",
-  "reviewed_at": "2026-12-24T12:11:41Z",
-  "summary": "Merge second-factor SQL123/125 with resident volumes SQL126"
+  "source_sha256": "a188977927f5d56fe99f0339cf1e6f91b2380bfed1da7203a050fc026adfa0a1",
+  "reviewed_at": "2026-12-25T09:13:40Z",
+  "summary": "Lumen rate and limit view, refusal messages; no topology change"
 }
 ```
 <!-- architecture-review:end -->

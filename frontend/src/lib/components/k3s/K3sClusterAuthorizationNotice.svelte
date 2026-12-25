@@ -33,7 +33,10 @@
 	const projectId = $derived($auth.projectId ?? undefined);
 	const userId = $derived($auth.userId ?? null);
 	const enabled = $derived(!s.adminMode && $k3sPermissions.inventory && clusterId !== '' && !!token);
-	const isActive = $derived(s.cluster?.status === 'ACTIVE');
+	// Older Drover versions do not report can_reauthorize; they accept ACTIVE clusters only.
+	const canReauthorize = $derived(status?.can_reauthorize ?? s.cluster?.status === 'ACTIVE');
+	// Drover still records the generation as active when Keystone stopped honoring it.
+	const recoverable = $derived(s.cluster?.status === 'ERROR' && status?.can_reauthorize === true);
 	const rolling = $derived((status?.staged_generations?.length ?? 0) > 0);
 	const ownRetiring = $derived(
 		userId ? (status?.owner_revocation_required ?? []).filter((item) => item.owner_user_id === userId) : [],
@@ -85,7 +88,7 @@
 	}, { storageKey: 'k3s-authorization-rollout', defaultInterval: POLL_INTERVAL_MS / 1000, invokeOnMount: false });
 
 	async function reauthorize() {
-		if (busy || !$k3sPermissions.administerClusters || !isActive || !clusterId) return;
+		if (busy || !$k3sPermissions.administerClusters || !canReauthorize || !clusterId) return;
 		const fence = scopeGeneration;
 		busy = 'reauthorize';
 		actionError = '';
@@ -129,12 +132,12 @@
 				{t('authorization.inProgressBody')}
 			</span>
 		</Alert>
-	{:else if status && !status.authorized}
-		<Alert tone="warning" title={t('authorization.requiredTitle')} class="mb-3">
-			<p>{t('authorization.requiredBody')}</p>
+	{:else if status && (!status.authorized || recoverable)}
+		<Alert tone="warning" title={t(recoverable ? 'authorization.recoverTitle' : 'authorization.requiredTitle')} class="mb-3">
+			<p>{t(recoverable ? 'authorization.recoverBody' : 'authorization.requiredBody')}</p>
 			{#if !$k3sPermissions.administerClusters}
 				<p class="mt-1">{t('authorization.adminRequired')}</p>
-			{:else if !isActive}
+			{:else if !canReauthorize}
 				<p class="mt-1">{t('authorization.activeRequired')}</p>
 			{/if}
 			{#if actionError}<p class="mt-1" role="alert">{actionError}</p>{/if}
@@ -143,7 +146,7 @@
 					<Button
 						variant="secondary"
 						size="sm"
-						disabled={busy !== null || !isActive}
+						disabled={busy !== null || !canReauthorize}
 						ariaBusy={busy === 'reauthorize'}
 						onclick={reauthorize}
 					>
@@ -156,7 +159,7 @@
 	{#if status && ownRetiring.length > 0}
 		<Alert tone="neutral" title={t('authorization.retireTitle')} class="mb-3">
 			<p>{t('authorization.retireBody', { count: ownRetiring.length })}</p>
-			{#if actionError && status.authorized}<p class="mt-1" role="alert">{actionError}</p>{/if}
+			{#if actionError && status.authorized && !recoverable}<p class="mt-1" role="alert">{actionError}</p>{/if}
 			{#snippet actions()}
 				<Button
 					variant="subtle"

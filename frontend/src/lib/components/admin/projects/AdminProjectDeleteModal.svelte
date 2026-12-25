@@ -86,6 +86,8 @@
 	} as const;
 	function resourceLabel(kind: string) {
 		if (kind === 'child_projects') return td('childProjects');
+		// No cleanup link: a lent volume is returned from the instance page, never deleted here.
+		if (kind === 'lent_volumes') return t('projectDelete.resources.lent_volumes');
 		return Object.hasOwn(resourceKeys, kind) ? t(resourceKeys[kind as keyof typeof resourceKeys]) : t('projectDelete.resources.other');
 	}
 	function serviceLabel(service: string) {
