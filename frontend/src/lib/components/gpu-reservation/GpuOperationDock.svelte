@@ -40,7 +40,7 @@
 </script>
 
 {#if entries.length}
-	<section class="relative flex w-full shrink-0 flex-col gap-2" aria-label={t('dock.label')} data-tour="gpu-operation-card">
+	<section class="operations relative flex w-full shrink-0 flex-col gap-2" aria-label={t('dock.label')} data-tour="gpu-operation-card">
 		{#each entries as entry (entry.id)}
 			{@const view = operationView(entry, now)}
 			{@const small = minimized.includes(entry.id)}
@@ -89,3 +89,10 @@
 		{/each}
 	</section>
 {/if}
+
+<style>
+	/* On a phone the card sits where dialogs and wizards have their buttons. It returns when they close. */
+	@media (max-width: 767px) {
+		:global(body:has([role='dialog'][aria-modal='true'])) .operations { display: none; }
+	}
+</style>

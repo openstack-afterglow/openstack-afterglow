@@ -101,6 +101,7 @@
 {/snippet}
 
 {#snippet connection({ resident }: Row)}
+	<span class="text-ink-2">{t('list.ssh')}:</span>
 	<span class={fresh && resident.ssh === 'failed' ? 'text-state-danger-text' : 'text-ink-1'}>{sshText(resident)}</span>
 	<p class="text-xs text-ink-2">{checkedText(resident)}</p>
 {/snippet}
@@ -119,8 +120,8 @@
 {#snippet load({ resident }: Row)}
 	{@const gpu = reading(resident, 'gpu_util')}
 	{@const memory = reading(resident, 'gpu_mem')}
-	{#if gpu === null && memory === null}<span class="text-ink-2">{t('usage.none')}</span>
-	{:else}<p class="tabular-nums">GPU {formatPercent(gpu)}</p><p class="text-xs tabular-nums text-ink-2">VRAM {formatPercent(memory)}</p>{/if}
+	{#if gpu === null && memory === null}<span class="text-xs text-ink-2">{t('usage.none')}</span>
+	{:else}<p class="text-xs tabular-nums text-ink-2">GPU {formatPercent(gpu)}</p><p class="text-xs tabular-nums text-ink-2">VRAM {formatPercent(memory)}</p>{/if}
 {/snippet}
 
 {#snippet extras({ resident }: Row)}
@@ -129,7 +130,7 @@
 
 {#snippet residentActions({ resident }: Row)}
 	{@const label = residentRemovalLabel(resident.management)}
-	<div class="flex flex-wrap items-center gap-2">
+	<div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
 		<Button variant="secondary" size="sm" href={residentDetailHref(resident.resident_id)} onclick={(event) => interceptResidentDetail(event, resident.resident_id, onopendetail)} ariaLabel={`${tg('detail.action')}: ${resident.name}`}>{tg('detail.action')}</Button>
 		<Button variant="danger-outline" size="sm" ariaLabel={`${label} ${resident.name}`} disabled={removing !== null || resident.status === 'removing' || residentResizeUnfinished(resident)} ariaBusy={removing === resident.resident_id} onclick={() => onremove(resident)}>{label}</Button>
 	</div>
@@ -144,8 +145,7 @@
 				<h3>{@render instanceName(row)}</h3>
 				<div>{@render status(row)}</div>
 				<dl>
-					<div><dt>{t('list.ssh')}</dt><dd>{@render connection(row)}</dd></div>
-					<div><dt>{t('list.address')}</dt><dd>{@render address(row)}</dd></div>
+					<div><dt>{t('list.address')}</dt><dd>{@render address(row)}{@render connection(row)}</dd></div>
 					<div><dt>{t('list.bookings')}</dt><dd>{@render bookings(row)}</dd></div>
 				</dl>
 				{#snippet details()}
@@ -165,30 +165,22 @@
 			<thead>
 				<tr>
 					<TableColumnHeader {view} columnKey="name" />
-					<TableColumnHeader {view} columnKey="project" />
 					<TableColumnHeader {view} columnKey="gpu" />
 					<TableColumnHeader {view} columnKey="state" />
-					<th scope="col">{t('list.ssh')}</th>
 					<TableColumnHeader {view} columnKey="access" />
 					<th scope="col">{t('list.bookings')}</th>
-					<th scope="col">{t('list.usage')}</th>
-					<th scope="col">{t('list.work')}</th>
 					<th scope="col"><span class="sr-only">{tg('detail.action')} / {tr('resident.remove')}</span></th>
 				</tr>
 			</thead>
 			<tbody>
-				{#if view.rows.length === 0}<TablePlaceholderRow colspan={10}>{@render tableState()}</TablePlaceholderRow>{/if}
+				{#if view.rows.length === 0}<TablePlaceholderRow colspan={6}>{@render tableState()}</TablePlaceholderRow>{/if}
 				{#each view.rows as row (row.resident.resident_id)}
 					<tr>
-						<th scope="row">{@render instanceName(row)}</th>
-						<td class="max-w-44 break-all">{row.project}</td>
-						<td class="whitespace-nowrap">{tg('row.gpu', { profile: row.resident.gpu_profile, count: row.resident.gpu_count })}</td>
-						<td>{@render status(row)}</td>
-						<td>{@render connection(row)}</td>
-						<td>{@render address(row)}</td>
-						<td>{@render bookings(row)}</td>
-						<td>{@render load(row)}</td>
-						<td>{@render extras(row)}</td>
+						<th scope="row" class="min-w-32 max-w-44 whitespace-normal">{@render instanceName(row)}<span class="block break-words text-xs font-normal text-ink-2">{tg('column.project')}: {row.project}</span></th>
+						<td class="whitespace-nowrap"><p>{tg('row.gpu', { profile: row.resident.gpu_profile, count: row.resident.gpu_count })}</p>{@render load(row)}</td>
+						<td class="min-w-56 max-w-64 whitespace-normal">{@render status(row)}{#if work(row.resident).length}<div class="mt-1 text-xs">{@render extras(row)}</div>{/if}</td>
+						<td class="min-w-44 max-w-52 whitespace-normal">{@render address(row)}<div class="mt-1 text-xs">{@render connection(row)}</div></td>
+						<td class="min-w-36 max-w-44 whitespace-normal">{@render bookings(row)}</td>
 						<td>{@render residentActions(row)}</td>
 					</tr>
 				{/each}

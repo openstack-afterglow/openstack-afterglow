@@ -75,7 +75,7 @@ describe('resident GPU manager', () => {
 		})];
 		open();
 		const row = await rowOf('Lab station');
-		for (const text of ['Research', '203.0.113.4', tr('resident.status.ready'), to('ssh.ok'), to('access.public'), to('work.volumes', { count: 2 }), to('work.volumesWorking', { count: 1 }), to('work.vpnReady')]) {
+		for (const text of [`${t('column.project')}: Research`, '203.0.113.4', tr('resident.status.ready'), to('ssh.ok'), to('access.public'), to('work.volumes', { count: 2 }), to('work.volumesWorking', { count: 1 }), to('work.vpnReady')]) {
 			expect(row.getByText(text), text).toBeTruthy();
 		}
 		expect(row.getByText(/kim/)).toBeTruthy();
