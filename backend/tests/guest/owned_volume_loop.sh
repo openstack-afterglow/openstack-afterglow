@@ -2,7 +2,7 @@
 # Runs the real owned-volume script against a loop device; root in a disposable container only. $1 = the script.
 set -euo pipefail
 export LC_ALL=C
-mount -t devtmpfs devtmpfs /dev
+[[ $(findmnt -rn -M /dev -o FSTYPE) == devtmpfs ]] || mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/disk/by-id /var/lib/afterglow-resident-access /w
 useradd --create-home --uid 1500 booker
 echo 1500 > /var/lib/afterglow-resident-access/booker.uid

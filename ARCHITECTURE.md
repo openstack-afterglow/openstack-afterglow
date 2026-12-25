@@ -882,6 +882,9 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 **원래 프로젝트 접근.** 서비스 계정은 관리 프로젝트의 역할만 가지며, 사용자가 만든 프로젝트에는 역할이 없어 Keystone이 해당 범위의 토큰을 거부한다. `gpu_resident_volume_loan_access`는 대여 요청 때 요청자의 토큰으로 원래 프로젝트의 trust(`member`, 없으면 `admin`)를 만들어 SQL132 `gpu_volume_loan_access`에 기록하고, 그 trust로 볼륨을 읽어 반환 경로를 확인한 뒤에만 대여를 만든다. 원래 프로젝트가 이미 할당량을 넘었는지도 접수와 이동 직전에 확인한다. 워커는 원래 프로젝트 쪽 단계마다 trust를 다시 인증하며, 아직 보내지 않은 볼륨은 trust가 거부되면 `return_unavailable`로 끝낸다. 볼륨이 떠났거나 transfer가 열린 뒤 trust가 401·403·404로 거부되면(역할·계정·trust 상실, 또는 trust가 없는 이전 버전의 대여) 서비스 계정에 `member`를 한 단계 동안만 부여한다. 부여 전에 `role_id`를 커밋하고 identity graph lock 안에서 부여·회수하므로 같은 프로젝트의 다른 대여가 쓰는 역할과 운영자가 준 기존 역할은 제거하지 않는다. Keystone 장애(5xx·연결 실패)는 역할을 부여하지 않고 다시 시도한다. tick 끝의 `cleanup`이 끝난 대여의 trust, 중단된 단계의 역할, 10분 넘게 대여가 만들어지지 않은 요청의 trust를 지우고 실패하면 5분 뒤 다시 시도한다. Personal 프로젝트는 소유자 외 구성원이 보이면 소유자의 접근까지 거부하므로 역할 부여를 기본 경로로 쓰지 않는다. Cinder transfer 수락은 토큰의 프로젝트로만 소유권을 옮기므로 관리자 범위로 대신할 수 없다. 이 표에는 외래 키가 없어 상주 행이 지워져도 정리가 끝날 때까지 남는다.
 
 게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
+
+**홈 디렉터리 링크와 같은 프로젝트 연결.** 마운트 위치는 root만 바꿀 수 있는 `/mnt/afterglow` 아래 그대로이고, `~/data/<이름>`은 예약 계정 권한(`runuser`)으로 만드는 심볼릭 링크다. root는 사용자가 바꿀 수 있는 경로에서 마운트·생성·삭제를 하지 않으므로 링크 바꿔치기로 root 동작을 유도할 수 없다. `~/data`가 링크이거나 같은 이름이 있으면 덮어쓰지 않고 종료 코드 74로 알리며 볼륨은 계속 사용할 수 있다. 이전 버전에서 만든 볼륨은 다음 접근 권한 부여 때 링크가 생긴다. 인스턴스와 같은 프로젝트의 볼륨은 대여 원장의 같은 행으로 `attach`부터 시작하고 `detach` 뒤 바로 끝나며, transfer·trust·할당량 이동이 없다(`source_project_id == project_id`).
+
 **상주 CPU·메모리 변경.** SQL128 `gpu_resident_resizes`는 상주 인스턴스당 한 행으로 의도·단계·revision과 복구에 필요한 사실(디스크·포트·존·이름·기존 flavor·영향 예약)을 저장한다. `gpu_resident_resize`가 도메인 매니저의 접수·확인·guard를, `gpu_resident_resize_worker`가 상주 tick에서 `preflight → prepare → stop → release → delete → deleting → create → creating → building → verify`를, `gpu_resident_resize_native`가 provider 신원 확인과 쓰기를, `gpu_resident_resize_guest`가 고정된 호스트 키로 게스트 준비·검증을 맡는다. 접수와 첫 단계에서 quota·호스트 여유를 확인하고, 삭제 직전(재삭제 포함)에 `delete_on_termination=false`와 포트 분리를 확인한다. 단계는 provider 쓰기 전에 커밋한다. 생성은 이 작업의 서버가 없고 디스크·포트가 비어 있을 때만 요청하므로 재시작해도 서버가 둘이 되지 않는다. 삭제 전 실패는 기존 서버로, 삭제 뒤 실패는 기존 flavor로 돌아가고 그것도 실패하면 아무것도 지우지 않고 `attention`으로 멈춘다. 활성 볼륨 대여(SQL127)가 있으면 접수를 거부한다. 대여 반환이 분리된 볼륨을 다른 프로젝트로 옮길 수 있고, 새 대여는 `ready` 상태만 허용하므로 진행 중에는 생기지 않는다. 매니저의 재시도는 `recover`에서 실제로 남은 자원을 보고 이어가며, 되돌리기 전에 요청한 새 사양 서버는 저장한 표식(`given_up`)으로 구분해 제거한다. 완료 트랜잭션이 상주 행·활성 예약·사용 연장 요청의 서버 ID를 함께 옮긴다. 미완료 작업의 서버·디스크·포트·유동 IP를 이름에 담은 HTTP 쓰기와 MCP 변경은 거부한다. [API와 단계](docs/api/instances.md#상주-인스턴스-cpu메모리-변경).
 
 **예약 VPN.** 사설 IP만 있는 상주 인스턴스는 Waygate 게이트웨이로 접속한다. SQL129는 세 테이블을 더한다. `gpu_resident_vpn`(인스턴스별 설정과 관측한 사설 포트), `gpu_vpn_gateways`(프로젝트·네트워크마다 하나), `gpu_vpn_profiles`(게이트웨이·사용자마다 하나)이며 WireGuard 키와 설정 파일은 저장하지 않는다. `gpu_vpn.py`가 요청을, `gpu_vpn_reconcile.py`가 worker 단계를, `gpu_vpn_waygate.py`가 HTTP 호출을 맡는다.
@@ -2575,9 +2578,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cd806f1114a2a8ccf04e87349becd8800cd84d1ee7d61a529298f2bfce62ebdd",
-  "reviewed_at": "2026-12-25T13:46:31Z",
-  "summary": "SQL132: borrowed volumes reach their source project through the borrower's Keystone trust, with a one-step role fallback for the return."
+  "source_sha256": "afd9dd7f51d1948488d93998c2ddc2fa32d8c994dd3aaa1dfd01416b80c1dc52",
+  "reviewed_at": "2026-12-25T18:05:46Z",
+  "summary": "Links in the user's home for resident volumes and direct attachment of a volume of the instance's own project; evaluation of a shared file system."
 }
 ```
 <!-- architecture-review:end -->

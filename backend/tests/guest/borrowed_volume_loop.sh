@@ -4,7 +4,7 @@
 set -euo pipefail
 script=$1
 export LC_ALL=C
-mount -t devtmpfs devtmpfs /dev
+[[ $(findmnt -rn -M /dev -o FSTYPE) == devtmpfs ]] || mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/disk/by-id /var/lib/afterglow-resident-access /mnt/afterglow /w
 useradd --create-home --uid 1500 booker
 echo 1500 > /var/lib/afterglow-resident-access/booker.uid

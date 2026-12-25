@@ -961,8 +961,8 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 
 | 메서드 | 상대 경로 | 요청 본문 및 권한 |
 |---|---|---|
-| GET | `/loans` | `{loans, can_borrow, same_project}`. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
-| POST | `/loans` | `{"volume_id":"<Cinder UUID>"}`. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. |
+| GET | `/loans` | `{loans, can_borrow, same_project}`. 각 행의 `home_path`는 `~/data` 링크(없으면 `null`), `direct`는 같은 프로젝트의 볼륨을 옮기지 않고 연결했는지를 뜻합니다. 본인의 대여만 반환하며, 도메인 매니저는 이 VM의 모든 대여를 조회할 수 있습니다. |
+| POST | `/loans` | `{"volume_id":"<Cinder UUID>"}`. 원래 프로젝트는 본문이 아니라 인증된 `X-Project-Id` 범위로 정합니다. 그 프로젝트의 쓰기 권한과 이 VM의 활성 예약이 필요합니다. 인스턴스와 같은 프로젝트면 바로 연결하고, 다른 프로젝트면 대여합니다. |
 | POST | `/loans/{loan}/release` | 본인 또는 도메인 매니저. 반환을 요청하며, 반복하면 지연된 반환을 바로 다시 시도합니다. 활성 예약은 필요하지 않습니다. |
 
 쓰기는 `202`와 대여 행(`id`, `volume_id`, `name`, `size_gb`, `source_project_id`, `mount_path`, `step`, `release_requested`, `last_error_code`, `is_owner`)을 반환합니다. `step`은 `out_*` → `attach` → `mount` → `mounted` → `unmount` → `detach` → `back_*` → `returned` 순서이며, 빌리지 못하면 `refused`로 끝납니다. `mount_path`는 `mounted`이고 반환 요청이 없을 때만 있습니다.
