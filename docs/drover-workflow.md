@@ -497,3 +497,11 @@ SSE 요청 시작
 ## 9. 한 줄 요약
 
 Drover의 현재 생성 흐름은 "프론트가 SSE 생성 요청을 보내고, 백엔드가 OpenStack 리소스와 서버 VM을 만든 뒤, 서버 VM의 self-callback이 kubeconfig와 node token을 돌려주면 백엔드가 agent VM을 백그라운드로 만들고 최종 ACTIVE로 전환하는 2단계 프로비저닝"이다. 기존 계획의 핵심인 Magnum-free k3s provisioning은 구현되어 있지만, 현재 UI 생성 경로에는 HA `master_count` 전달 누락과 마스터 플레이버/보안 그룹 직접 선택 부재 같은 계획 대비 차이가 남아 있다.
+
+## k3s 애플리케이션 템플릿 (Drover 0.4.21)
+
+Drover 대시보드에서 클러스터를 만들 때 **애플리케이션 템플릿 (선택 사항)**을 고르거나, 기존 클러스터의 개요에서 **애플리케이션**을 설치할 수 있습니다. 기존 클러스터에 대한 변경은 활성 상태와 클러스터 편집 권한이 필요합니다. 설치·검증·제거 중에는 개요가 상태를 자동 갱신합니다. 실패한 작업은 **다시 시도**, 설치된 애플리케이션은 확인 후 **제거**할 수 있습니다. 카탈로그가 없거나 접근이 거부되면 UI에 표시하지 않습니다.
+
+GitHub Actions 러너에는 조직 URL, 조직 러너 그룹, `runs-on`에 쓸 스케일 세트 이름, 조직 권한 `Self-hosted runners: read and write`가 있는 GitHub App과 설치 정보·PEM 키가 필요합니다. 공개 저장소를 허용할 때는 그룹을 신뢰하는 워크플로로 제한하세요. 기본 컨테이너 모드는 `none`이며, `dind`는 특권 Docker 컨테이너를 실행합니다.
+
+Drover의 `/v1/application-templates`와 `/v1/clusters/{cluster_id}/applications/{template_id}` (및 `/retry`)를 기존 k3s BFF로 전달합니다. 생성은 선택했을 때만 `application_template: {id, inputs}`를 추가합니다. UI는 알려진 노드 수와 선택한 에이전트 플레이버를 검사하며, 실제 서버 및 에이전트의 준비 상태와 용량은 Drover가 확인합니다. 쓰기 전용 입력은 화면 초안에만 보관하고 제출·취소·범위 변경과 함께 지웁니다. Drover의 자체 설치 저장소 설정은 Drover 문서를 따르며 Afterglow에는 migration이 없습니다.

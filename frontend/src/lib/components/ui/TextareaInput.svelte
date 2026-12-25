@@ -3,6 +3,8 @@
 		value?: string;
 		id?: string;
 		rows?: number;
+		masked?: boolean;
+		oninput?: (event: Event) => void;
 		placeholder?: string;
 		disabled?: boolean;
 		required?: boolean;
@@ -17,6 +19,8 @@
 		value = $bindable(''),
 		id,
 		rows = 4,
+		masked = false,
+		oninput,
 		placeholder,
 		disabled = false,
 		required = false,
@@ -29,7 +33,7 @@
 	const describedBy = $derived(ariaDescribedBy ?? (id ? `${id}-message` : undefined));
 </script>
 
-<textarea {id} {rows} bind:value {placeholder} {disabled} {required} {maxlength} aria-label={ariaLabel} aria-describedby={describedBy} aria-invalid={ariaInvalid || undefined} class="control textarea-input {className}"></textarea>
+<textarea class:masked autocomplete={masked ? "off" : undefined} spellcheck={masked ? false : undefined} autocapitalize={masked ? "off" : undefined} {id} {rows} bind:value {oninput} {placeholder} {disabled} {required} {maxlength} aria-label={ariaLabel} aria-describedby={describedBy} aria-invalid={ariaInvalid || undefined} class="control textarea-input {className}"></textarea>
 
 <style>
 	.control {
@@ -43,6 +47,15 @@
 		line-height: 1.45;
 		transition: border-color var(--motion-duration-fast) var(--motion-ease-standard), box-shadow var(--motion-duration-fast) var(--motion-ease-standard), background var(--motion-duration-fast) var(--motion-ease-standard);
 		resize: vertical;
+	}
+	.masked {
+		forced-color-adjust: none;
+		color: transparent;
+		caret-color: var(--color-ink-0);
+	}
+	.masked::selection { color: transparent; }
+	@supports (-webkit-text-security: disc) {
+		.masked { color: var(--color-ink-0); -webkit-text-security: disc; }
 	}
 	.control::placeholder { color: var(--color-ink-2); }
 	.control:focus-visible {

@@ -494,3 +494,11 @@ If the server VM never calls back, the stale cluster checker can mark `CREATING`
 ## 9. One-line summary
 
 Drover today is a two-stage provisioning flow: the frontend starts an SSE create request, the backend creates OpenStack resources and the server VM, the server VM self-callback returns kubeconfig and node token, then the backend creates agent VMs in the background and marks the cluster `ACTIVE`. The original Magnum-free k3s provisioning goal is implemented, but current UI creation still differs from the plan in HA `master_count` delivery, master flavor selection, and direct security group selection.
+
+## k3s application templates (Drover 0.4.21)
+
+Choose an optional **Application template** when creating a Drover k3s cluster, or install one in **Applications** on an existing cluster's overview. Changes to an existing cluster require an active cluster and cluster editing permission. The overview refreshes status during installation, verification, and removal. Use **Retry** after a failure or confirm **Remove** to uninstall. The feature is hidden when the catalogue is unavailable or access is denied.
+
+GitHub Actions runners need an organization URL, an organization runner group, a scale set name used in `runs-on`, and an installed GitHub App with the organization permission `Self-hosted runners: read and write`. Supply the App and installation IDs and the PEM key. For public repositories, restrict the group to trusted workflows. Container mode defaults to `none`; `dind` runs privileged Docker containers.
+
+The existing k3s BFF forwards `/v1/application-templates` and `/v1/clusters/{cluster_id}/applications/{template_id}` (including `/retry`). Only an opt-in create request adds `application_template: {id, inputs}`. The UI checks known node counts and the selected agent flavor; Drover checks actual ready node capacity. Write-only fields are transient and cleared on submit, cancel, or scope changes. Drover owns installation storage; Afterglow has no migration for this feature.
