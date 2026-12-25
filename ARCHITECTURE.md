@@ -2575,9 +2575,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "48a6fd1fe9a9d3fa53ee9d5b90e59ed0a77ab5f18c50a110ecaa18ada58df8a3",
-  "reviewed_at": "2026-12-25T11:27:18Z",
-  "summary": "Register the resident resize model for bootstrap; no topology change"
+  "source_sha256": "9b4bd92b9b81431a0f1bcd936195f9f5405625d524d0257fbb10136031bbf539",
+  "reviewed_at": "2026-12-25T18:32:12Z",
+  "summary": "Keep the boot disk of a removed resident, delete it only when chosen, and schedule its recovery points in the existing engines with quiet hours and a queue; no schema, dependency or topology change"
 }
 ```
 <!-- architecture-review:end -->
