@@ -184,6 +184,13 @@ sed -i '1i Match User nobody\n    X11Forwarding no\nMatch all' /etc/ssh/sshd_con
 check "a Match block before the directory is reported" status 64 grant alice "$D" alice
 cp /w/sshd_config /etc/ssh/sshd_config
 check "an expired key is refused" bash -c "$(declare -f grant manage login); $(declare -p options script later); grant alice $D alice 20200101000000Z && ! login alice alice true"
+check "a key that is still valid for a minute works" grant alice "$D" alice "$(date -u -d '+60 seconds' +%Y%m%d%H%M%SZ)"
+check "with its login" login alice alice true
+ln -sf /usr/share/zoneinfo/Asia/Seoul /etc/localtime
+check "the end of a booking does not depend on the time zone" bash -c "$(declare -f grant manage login); $(declare -p options script later)
+    grant alice $D alice $(date -u -d '+60 seconds' +%Y%m%d%H%M%SZ) && login alice alice true &&
+    grant alice $D alice $(date -u -d '-60 seconds' +%Y%m%d%H%M%SZ) && ! login alice alice true"
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 check "revoke" revoke alice "$D"
 
 echo "# accounts that are not ours"
@@ -204,7 +211,7 @@ old_account() { # user key reservation
     useradd --create-home --shell /bin/bash "$1"
     usermod --lock "$1"
     install -d -m 0700 -o "$1" "/home/$1/.ssh"
-    printf 'expiry-time="%s" %s\n' "$later" "$(cat "/w/$2.pub")" > "/home/$1/.ssh/authorized_keys"
+    printf 'expiry-time="%s" %s\n' "${later%Z}" "$(cat "/w/$2.pub")" > "/home/$1/.ssh/authorized_keys"
     cp /w/extra.pub "/home/$1/.ssh/authorized_keys2"
     chown "$1" "/home/$1/.ssh/"*
     id -u "$1" > "$state/$1.uid"

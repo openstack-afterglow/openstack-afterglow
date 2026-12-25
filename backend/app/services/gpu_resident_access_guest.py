@@ -100,6 +100,18 @@ config_text() { # devices
     fi
 }
 
+# Before OpenSSH 9.1 a key with a UTC time is refused outright; the time has to be in the time zone of the guest.
+key_expiry() {
+    local version
+    version=$(sshd -V 2>&1 | sed -n 's/.*OpenSSH_\([0-9]*\)\.\([0-9]*\).*/\1 \2/p' | head -n 1)
+    [[ $version =~ ^([0-9]+)\ ([0-9]+)$ ]] || return 1
+    if (( BASH_REMATCH[1] > 9 || (BASH_REMATCH[1] == 9 && BASH_REMATCH[2] >= 1) )); then
+        printf '%s' "$1"
+    else
+        date -d "${1:0:8} ${1:8:2}:${1:10:2}:${1:12:2} UTC" +%Y%m%d%H%M%S
+    fi
+}
+
 effective() { sshd -T -C "user=$1,host=localhost,addr=127.0.0.1" 2>/dev/null; }
 
 config_effective() { # devices
@@ -297,7 +309,8 @@ grant)
     fi
     printf '%s\n' "$expires" | put "$ends" 0600
     install -d -m 0711 -o root -g root -- "$keys"
-    printf 'expiry-time="%s" %s\n' "$expires" "$key" | put "$key_file" 0644
+    until=$(key_expiry "$expires")
+    printf 'expiry-time="%s" %s\n' "$until" "$key" | put "$key_file" 0644
     rc=0
     install_config "$devices" || rc=$?
     if [ "$rc" != 0 ]; then

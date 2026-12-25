@@ -35,11 +35,15 @@ sshd() {
         local name=${3#user=}
         name=${name%%,*}
         if [ -f "$config_dir/00-afterglow-resident-$name.conf" ]; then sed -n 's/^    //p' "$config_dir/00-afterglow-resident-$name.conf"; fi
+    elif [ "$1" = -V ]; then
+        echo "OpenSSH_$(cat "$T/version")p1 Ubuntu" >&2
+        return 1
     else
         [ ! -e "$T/sshd-broken" ]
     fi
 }
 systemctl() { :; }
+date() { if [ "$1" = -d ]; then echo "local<$2>"; else command date "$@"; fi; }
 flock() { :; }
 sleep() { :; }
 find() { :; }
@@ -57,6 +61,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     (guest / "conf.d").mkdir(parents=True)
     (guest / "sshd_config").write_text("Include /etc/ssh/sshd_config.d/*.conf\n")
     (tmp_path / "passwd").write_text("stranger:x:1001:1001::/home:/bin/bash\n")
+    (tmp_path / "version").write_text("9.6")
     log = tmp_path / "log"
     script = ACCESS_SCRIPT
     for old, new in {
@@ -89,6 +94,9 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
     config = guest / "conf.d" / "00-afterglow-resident-alice.conf"
     assert f"AuthorizedKeysFile {alice_key}\n" in config.read_text()
     assert run(*grant, stdin=key + "\n") == (0, ["expire= key=yes"])
+    (tmp_path / "version").write_text("8.9")
+    assert run(*grant, stdin=key + "\n")[0] == 0
+    assert alice_key.read_text() == f'expiry-time="local<20990101 00:00:00 UTC>" {key}\n'
     assert run("grant", "alice", other, *grant[3:], stdin=key + "\n")[0] == 1
     assert run("revoke", "alice", other) == (0, [])
     assert run("sync", f"active:alice:{ours}") == (0, [])
@@ -116,7 +124,7 @@ def test_only_the_bound_account_and_booking_are_opened_and_closed(tmp_path):
 def test_script_with_real_logins(tmp_path):
     (tmp_path / "access.sh").write_text(ACCESS_SCRIPT)
     shutil.copy(GUEST / "resident_ssh_access.sh", tmp_path / "harness.sh")
-    name = f"afterglow-test-access-{uuid4().hex[:12]}"
+    name = f"tarsus-resident-access-{uuid4().hex[:12]}"
 
     def docker(*arguments, check=True, timeout=900):
         return subprocess.run(["docker", *arguments], check=check, capture_output=True, text=True, timeout=timeout)
@@ -125,7 +133,7 @@ def test_script_with_real_logins(tmp_path):
     docker("build", "-q", "-t", name, "-f", str(dockerfile), str(tmp_path))
     try:
         docker(
-            *("run", "-d", "--name", name, "--network", "none", "--cgroupns", "private", "--cap-add", "SYS_ADMIN"),
+            *("run", "-d", "--name", name, "--label", "purpose=AgentOS test", "--network", "none", "--cgroupns", "private", "--cap-add", "SYS_ADMIN"),
             *("--security-opt", "apparmor=unconfined", "--security-opt", "seccomp=unconfined"),
             *("--tmpfs", "/run", "--tmpfs", "/run/lock", "-v", f"{tmp_path}:/t:ro", name),
         )
