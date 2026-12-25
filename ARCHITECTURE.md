@@ -2573,9 +2573,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "6dbb0b7b936311ddf7ba3927faee176c7ec62be515f46940ea6a711a1f57f252",
-  "reviewed_at": "2026-12-25T10:53:37Z",
-  "summary": "Tests restore the global session factory; no topology change"
+  "source_sha256": "48a6fd1fe9a9d3fa53ee9d5b90e59ed0a77ab5f18c50a110ecaa18ada58df8a3",
+  "reviewed_at": "2026-12-25T11:27:18Z",
+  "summary": "Register the resident resize model for bootstrap; no topology change"
 }
 ```
 <!-- architecture-review:end -->
