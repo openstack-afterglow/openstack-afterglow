@@ -886,6 +886,10 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **예약 VPN.** 사설 IP만 있는 상주 인스턴스는 Waygate 게이트웨이로 접속한다. SQL129는 세 테이블을 더한다. `gpu_resident_vpn`(인스턴스별 설정과 관측한 사설 포트), `gpu_vpn_gateways`(프로젝트·네트워크마다 하나), `gpu_vpn_profiles`(게이트웨이·사용자마다 하나)이며 WireGuard 키와 설정 파일은 저장하지 않는다. `gpu_vpn.py`가 요청을, `gpu_vpn_reconcile.py`가 worker 단계를, `gpu_vpn_waygate.py`가 HTTP 호출을 맡는다.
 
+- **관리 경로:** 컨트롤러는 테넌트 네트워크로 가는 경로가 없다. `gpu_management.py`가 사설 전용(managed, `private_only`) 상주마다 관리 네트워크의 floating IP와 보안 그룹을 하나씩 소유한다. `gpu_resident_instances.floating_ip`는 Afterglow가 접속하는 주소이고, 사용자에게 줄 주소는 `gpu_management.user_address()`(사설 전용이면 `gpu_resident_vpn.address`)만 쓴다. `[reservation_vpn] management_network_id`와 `management_source_cidrs`가 모두 없으면 등록을 `409 gpu_vpn_management_unconfigured`로 거부하며 외부 네트워크를 추정하지 않는다.
+- **노출 순서:** 그룹(관리 출발지의 TCP 22)을 먼저 만들고 서버를 그 그룹과 함께 생성한다. `create_instance`는 `request.state.gpu_management_group`이 있으면 floating IP를 만들지 않고, VPN 밖에 SSH를 여는 기본 그룹을 뺀다. 이후 tick이 서브넷 규칙을 더하고, 다른 그룹이 열려 있지 않은지 확인한 뒤에만 `create_ip` 한 번으로 주소를 만들어 붙인다. 정상 상태의 tick은 쓰지 않는다.
+- **소유권:** 새 migration은 없다. 그룹 이름과 floating IP 설명의 상주 ID가 소유 표식이고, 모든 tick과 제거가 이것으로 찾아 재시작 뒤 이어 가며 중복을 지운다. 제거는 서버가 사라져 그룹이 삭제된 뒤에만 행을 지운다. 서버 메타데이터 `afterglow_gpu_management_address`는 `managed_address.user_addresses()`가 인스턴스 응답과 토폴로지에서 이 주소를 빼는 기준이며, 키가 없고 시작 직후 생긴 무설명 주소만 1.58.8의 잔여물로 이어받거나 지운다. SQL128 크기 변경은 같은 포트와 메타데이터를 옮기므로 둘 다 유지된다.
+- **닫힌 SSH:** 일반 managed 상주는 이전과 같이 생성한다. 관리 SSH가 실패하고 포트의 어떤 그룹도 주소에서 오는 TCP 22를 허용하지 않으면 `gpu_resident_ssh_port_closed`로 표시하며 포트를 열지 않는다.
 - **권한 분리:** Waygate는 trust 토큰의 게이트웨이·네트워크 쓰기를 거부한다. 그래서 게이트웨이 생성·연결·삭제는 예약자나 도메인 매니저의 프로젝트 토큰으로 하고, worker는 상주 인스턴스 trust로 상태를 관측하며 client만 바꾼다. 상주 예약 `POST`는 응답 뒤 `BackgroundTasks`로 게이트웨이를 준비하고, 실패해도 예약은 유지된다.
 - **접속 범위:** worker는 30초마다 "본인이 선택했고, 본인 예약이 지금 활성인 인스턴스"의 `/32`와 TCP 22(매니저가 추가한 포트 최대 10개 포함)만 `allowed_destinations`로 보낸다. client는 항상 빈 목록으로 만들고, 예약이 하나도 남지 않으면 끈다. 연장·변경·취소·만료와 Waygate에서 직접 바꾼 값도 같은 비교로 맞춘다. 제한은 게이트웨이 VM의 필터가 강제하며 파일의 `AllowedIPs`는 경로 설정일 뿐이다.
 - **강제 확인:** 서버의 `supports_destination_policy=true`와 함께 에이전트가 폴링·보고를 계속하고 마지막 적용에 성공했다는 진단(`reconcile_ok`)이 있어야 파일을 내준다. 확인되지 않으면 화면 상태는 `unsupported`이고 매니저가 게이트웨이를 지우고 다시 만들 수 있다.
@@ -2575,9 +2579,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cd806f1114a2a8ccf04e87349becd8800cd84d1ee7d61a529298f2bfce62ebdd",
-  "reviewed_at": "2026-12-25T13:46:31Z",
-  "summary": "SQL132: borrowed volumes reach their source project through the borrower's Keystone trust, with a one-step role fallback for the return."
+  "source_sha256": "13626b93a1c47be0f04d635d9702c45b13183e26947c5dbc0f711ae5b116eb11",
+  "reviewed_at": "2026-12-25T15:36:34Z",
+  "summary": "Release 1.58.9: management path of private-only GPU instances, borrowed-volume source access"
 }
 ```
 <!-- architecture-review:end -->

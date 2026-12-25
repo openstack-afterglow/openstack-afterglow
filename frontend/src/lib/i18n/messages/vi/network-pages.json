@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "Không có IP nổi",
 	"floatingIpCard.select": "Chọn {address}",
 	"floatingIpCard.unassigned": "Chưa được gán",
+	"floatingIpCard.managementOnly": "Chỉ dành cho Afterglow quản lý, không phải địa chỉ kết nối",
 	"networks.loadFailed": "Không thể tải các mạng ({status})",
 	"networks.serverError": "Lỗi máy chủ",
 	"networks.onlyOwnedDefault": "Chỉ có thể đặt các mạng thuộc sở hữu của dự án hiện tại làm mạng mặc định.",

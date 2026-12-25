@@ -44,7 +44,8 @@
 	"manage.remove": "删除网关",
 	"manage.removeConfirm": "将删除 VPN 网关及其所有配置文件，此操作无法撤销。",
 	"create.vpnOnly": "仅使用私有 IP，通过 VPN 连接",
-	"create.vpnOnlyHelp": "不分配公网 IP。只有 Afterglow 服务器能直接访问该网络中的 SSH 时，实例才可用于预约。",
+	"create.vpnOnlyHelp": "该实例只能通过预约 VPN 访问。Afterglow 会另外保留一个仅用于管理账号和密钥的管理地址，其他人无法连接该地址。",
+	"create.vpnOnlyNeedsSetup": "云管理员配置预约 VPN 的管理网络后即可使用。",
 	"create.privateAddress": "{address}（私有 IP，需要 VPN）",
 	"error.load": "无法刷新 VPN 状态，显示内容可能不是最新的。",
 	"error.generic": "未能完成 VPN 操作，请稍后重试。",
@@ -60,5 +61,13 @@
 	"error.replacing": "旧网关仍在删除中，删除完成后请再次点击重新创建。",
 	"error.delegation": "常驻实例的委派权限无法使用，因此无法更新 VPN。需要由域管理员检查该实例。",
 	"error.privateUnreachable": "Afterglow 服务器无法访问该私有网络中的 SSH，请检查路由和安全组。",
+	"error.managementSetup": "仅使用私有 IP 的实例所需的管理网络尚未配置，请联系云管理员。",
+	"error.managementRoute": "该网络的路由器未连接到 Afterglow 管理网络。请检查路由器的外部网络，或选择其他网络。",
+	"error.managementUnreachable": "Afterglow 无法通过管理地址连接 SSH。如果实例启动后仍然如此，云管理员需要检查管理网络和源地址配置。",
+	"error.floatingIp": "无法准备浮动 IP。请检查项目配额和网络，系统会自动重试。",
+	"error.groupOpen": "安全组或端口安全设置允许从 VPN 之外访问 SSH 或附加端口。请删除相应规则，或选择其他安全组。",
+	"error.privateNetwork": "如需仅使用私有 IP，请选择项目网络，而不是外部网络。",
+	"error.sshClosed": "没有安全组规则开放 SSH 端口（TCP 22）。允许 Afterglow 服务器和预约者访问后，系统会自动继续准备。",
+	"error.groupInUse": "另一个实例正在使用该实例的安全组，因此无法完成移除。请从那个实例上解除该安全组。",
 	"error.releasePending": "确认 VPN 访问已关闭后将移除该实例。"
 }

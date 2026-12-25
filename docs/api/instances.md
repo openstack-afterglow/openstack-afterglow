@@ -1018,8 +1018,17 @@ Waygate는 요청 프로젝트 안에 VPN 게이트웨이 VM을 만들고 자체
 | POST | `/vpn/gateways/{gateway_id}/profile/reissue` | 이전 키를 폐기하고 새 키를 준비합니다(`202`). |
 | PUT | `/resident-instances/{resident_id}/vpn` | `{"enabled":true,"ports":[8888]}`. 도메인 매니저가 공인 IP 인스턴스에도 VPN을 허용하거나 TCP 포트를 최대 10개 추가합니다. SSH(22)는 항상 포함됩니다. |
 
-GET 응답은 `{available, can_manage, residents, gateways}`입니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
+GET 응답은 `{available, private_only_available, can_manage, residents, gateways}`입니다. `private_only_available=false`이면 관리 네트워크가 설정되지 않아 `vpn_only` 등록을 받지 않습니다. `available=false`이면 Waygate가 꺼져 있거나 목적지 제한을 지원하지 않는 것이며, 예약 기능은 영향을 받지 않습니다. 게이트웨이 `state`는 `working`, `action`, `ready`, `unsupported`, `failed`, `deleting`, 프로필 `state`는 `working`, `ready`, `blocked`입니다. `residents[].required=false`이고 `enabled=false`이면 VPN 없이 접속합니다.
 
-상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 floating IP를 할당하지 않습니다. 연결형(`linked`)에는 쓸 수 없습니다.
+상주 인스턴스 추가 요청에 `"vpn_only": true`를 넣으면 예약 VPN으로만 접속하는 인스턴스를 만듭니다. 연결형(`linked`)에는 쓸 수 없습니다. Afterglow는 관리 SSH에만 쓰는 floating IP를 따로 만들며 어떤 예약 응답에도 넣지 않습니다. 이런 인스턴스의 `resident_instances[].floating_ip`는 접속할 사설 IP이고 `private_only`가 `true`입니다. 등록은 다음 경우에 거부합니다.
+
+| 응답 | 이유 |
+|---|---|
+| `409 gpu_vpn_management_unconfigured` | 관리 네트워크 또는 출발지 주소가 설정되지 않음 |
+| `409 gpu_vpn_management_network_unrouted` | 네트워크의 라우터가 관리 네트워크에 연결되지 않음 |
+| `422 gpu_vpn_private_network_required` | 외부 네트워크를 골랐거나 네트워크를 찾을 수 없음 |
+| `422 gpu_vpn_security_group_open` | 고른 보안 그룹이 VPN 밖에 SSH를 엶 |
+
+`GET /api/v1/instances`의 주소와 프로젝트 토폴로지에서는 관리용 floating IP를 뺍니다. `GET /api/v1/networks/floating-ips`에는 남기고 `management_only: true`로 표시합니다.
 
 `gpu_vpn_` 접두사의 주요 오류는 `waygate_disabled`, `waygate_too_old`, `waygate_unavailable`, `project_membership_required`, `reservation_required`, `network_pending`, `gateway_in_use`, `destination_policy_unsupported`, `enforcement_unconfirmed`, `profile_not_ready`, `already_issued`, `changed`입니다. 상태에만 나오는 코드는 `withdrawal_unconfirmed`, `destination_refused`, `owner_not_eligible`, `delegation_unavailable`입니다. 동작과 한계는 [예약 VPN](../reservation-vpn.md)을 참고하세요.

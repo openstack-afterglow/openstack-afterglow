@@ -44,7 +44,8 @@
 	"manage.remove": "Xóa cổng",
 	"manage.removeConfirm": "Thao tác này xóa cổng VPN và mọi tệp cấu hình của cổng. Không thể hoàn tác.",
 	"create.vpnOnly": "Chỉ dùng IP riêng và kết nối qua VPN",
-	"create.vpnOnlyHelp": "Không cấp IP công khai. Chỉ có thể đặt chỗ máy ảo nếu chính máy chủ Afterglow truy cập được SSH trên mạng này.",
+	"create.vpnOnlyHelp": "Chỉ có thể truy cập máy ảo này qua VPN đặt chỗ. Afterglow giữ riêng một địa chỉ quản lý chỉ dùng để quản lý tài khoản và khóa; không ai khác kết nối được đến địa chỉ này.",
+	"create.vpnOnlyNeedsSetup": "Có thể dùng sau khi quản trị viên đám mây thiết lập mạng quản lý của VPN đặt chỗ.",
 	"create.privateAddress": "{address} (IP riêng, cần VPN)",
 	"error.load": "Không thể làm mới trạng thái VPN. Nội dung hiển thị có thể đã cũ.",
 	"error.generic": "Không thể hoàn tất thay đổi VPN. Hãy thử lại sau ít phút.",
@@ -60,5 +61,13 @@
 	"error.replacing": "Cổng cũ vẫn đang bị xóa. Hãy tạo lại khi cổng đã được xóa.",
 	"error.delegation": "Không thể cập nhật VPN vì quyền ủy quyền của máy ảo thường trú không hoạt động. Người quản lý miền cần kiểm tra máy ảo.",
 	"error.privateUnreachable": "Máy chủ Afterglow không truy cập được SSH trên mạng riêng này. Hãy kiểm tra tuyến mạng và nhóm bảo mật.",
+	"error.managementSetup": "Chưa thiết lập mạng quản lý cần cho máy ảo chỉ dùng IP riêng. Hãy liên hệ quản trị viên đám mây.",
+	"error.managementRoute": "Bộ định tuyến của mạng này chưa kết nối với mạng quản lý của Afterglow. Hãy kiểm tra mạng ngoài của bộ định tuyến hoặc chọn mạng khác.",
+	"error.managementUnreachable": "Afterglow không truy cập được SSH qua địa chỉ quản lý. Nếu tình trạng này vẫn tiếp diễn sau khi máy ảo khởi động, quản trị viên đám mây cần kiểm tra mạng quản lý và địa chỉ nguồn.",
+	"error.floatingIp": "Không chuẩn bị được IP động. Hãy kiểm tra hạn mức của dự án và mạng. Hệ thống sẽ tự động thử lại.",
+	"error.groupOpen": "Nhóm bảo mật hoặc thiết lập bảo mật cổng cho phép truy cập SSH hoặc cổng bổ sung từ bên ngoài VPN. Hãy xóa quy tắc đó hoặc chọn nhóm bảo mật khác.",
+	"error.privateNetwork": "Để chỉ dùng IP riêng, hãy chọn mạng của dự án thay vì mạng ngoài.",
+	"error.sshClosed": "Không có quy tắc nhóm bảo mật nào mở cổng SSH (TCP 22). Hãy cho phép máy chủ Afterglow và người đặt chỗ truy cập; việc chuẩn bị sẽ tự động tiếp tục.",
+	"error.groupInUse": "Một máy ảo khác đang dùng nhóm bảo mật của máy ảo này nên chưa thể gỡ xong. Hãy bỏ nhóm đó khỏi máy ảo kia.",
 	"error.releasePending": "Máy ảo sẽ được gỡ sau khi xác nhận quyền truy cập VPN đã đóng."
 }

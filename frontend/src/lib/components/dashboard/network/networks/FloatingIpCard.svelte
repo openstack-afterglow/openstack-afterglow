@@ -73,6 +73,7 @@
             <div class="text-xs text-ink-2 mt-0.5 truncate">
               {fip.fixed_ip_address ? '→ ' + fip.fixed_ip_address : t('floatingIpCard.unassigned')}
             </div>
+            {#if fip.management_only}<div class="mt-0.5 text-xs text-ink-2">{t('floatingIpCard.managementOnly')}</div>{/if}
           </div>
           <StatusChip status={fip.status} />
         </div>

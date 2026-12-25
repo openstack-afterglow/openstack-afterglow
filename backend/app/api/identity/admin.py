@@ -85,6 +85,7 @@ from app.services.cache import invalidation as cache_invalidation
 from app.services.flavor_presentation import canonical_cpu_display_name
 from app.services.gpu_resident_volume_loans import assert_not_borrowed
 from app.services.keystone import get_drover_proxy
+from app.services.managed_address import user_addresses
 from app.services.octavia import TopologyLoadBalancersUnavailable, get_topology_lbs
 
 # FastAPI-free 인벤토리 유틸리티로 이동됨 — admin.py 내부 호출 + 하위 호환 재export.
@@ -1468,7 +1469,7 @@ def _sort_resource_items(items: list[dict], sort: ResourceSort) -> list[dict]:
 
 def _server_ips(server: dict) -> dict[str, list[IPv4Address | IPv6Address]] | None:
     """Only a valid Nova addresses map can establish that an instance has no IPs."""
-    networks = server.get("addresses")
+    networks = user_addresses(server.get("addresses"), server.get("metadata"))
     if not isinstance(networks, dict):
         return None
     ips: dict[str, list[IPv4Address | IPv6Address]] = {"fixed": [], "floating": []}
@@ -1853,7 +1854,7 @@ async def admin_topology(
 
         instances = []
         for s in servers:
-            addresses = getattr(s, "addresses", {}) or {}
+            addresses = user_addresses(getattr(s, "addresses", None), getattr(s, "metadata", None)) or {}
             flavor = getattr(s, "flavor", None)
             image = getattr(s, "image", None)
             ip_entries = [_ip_entry(s.id, net_name, addr) for net_name, addrs in addresses.items() for addr in addrs]
