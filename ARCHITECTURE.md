@@ -2630,9 +2630,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c8c79d54401b81c9c293bc5c81f5948f16884540e498a839e06d064ed125a25d",
-  "reviewed_at": "2026-12-25T21:11:19Z",
-  "summary": "Self-service API access and the full list merged with 1.58.14"
+  "source_sha256": "63e2e6d7dce47d6e1cca4dcda6f07cfc2b1b668f57faab559865d0a8a75b5399",
+  "reviewed_at": "2026-12-25T21:23:34Z",
+  "summary": "Release 1.58.15: API access lists and self-service issuing"
 }
 ```
 <!-- architecture-review:end -->
