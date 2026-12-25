@@ -1,5 +1,6 @@
 """Private-only residents through the real creation path, against a Neutron and Nova that keep their rules."""
 
+import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -13,7 +14,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings, get_settings
-from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResidentInstance, GpuResidentManagementKey
+from app.database import Base
+from app.models.db import (
+    GpuReservation,
+    GpuReservationCapacityLock,
+    GpuReservationDomainSettings,
+    GpuResidentInstance,
+    GpuResidentManagementKey,
+)
 from app.models.gpu_reservations import CreateResidentReservationRequest, GpuResidentInstanceRequest
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
@@ -55,27 +63,40 @@ MANAGER = {
 KEY = "ssh-ed25519 " + "A" * 68
 
 
+TABLES = [
+    model.__table__
+    for model in (
+        GpuReservationCapacityLock,
+        GpuReservation,
+        GpuResidentInstance,
+        GpuResidentVolume,
+        GpuResidentVolumeLoan,
+        GpuResidentResize,
+        GpuResidentVpn,
+        GpuVpnGateway,
+        GpuVpnProfile,
+        GpuReservationDomainSettings,
+        GpuResidentManagementKey,
+    )
+]
+
+
 @pytest_asyncio.fixture
-async def env(tmp_path, monkeypatch):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'gpu.sqlite'}")
+async def env(tmp_path, monkeypatch, request):
+    live = request.node.get_closest_marker("db") is not None
+    url = os.environ.get("AFTERGLOW_TEST_DATABASE_URL") if live else f"sqlite+aiosqlite:///{tmp_path / 'gpu.sqlite'}"
+    if not url:
+        pytest.skip("AFTERGLOW_TEST_DATABASE_URL is not set")
+    engine = create_async_engine(url)
     async with engine.begin() as conn:
-        for model in (
-            GpuReservation,
-            GpuResidentInstance,
-            GpuResidentVolume,
-            GpuResidentVolumeLoan,
-            GpuResidentResize,
-            GpuResidentVpn,
-            GpuVpnGateway,
-            GpuVpnProfile,
-            GpuReservationDomainSettings,
-            GpuResidentManagementKey,
-        ):
-            await conn.run_sync(model.__table__.create)
+        if live:
+            await conn.run_sync(Base.metadata.drop_all, tables=TABLES)
+        await conn.run_sync(Base.metadata.create_all, tables=TABLES)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(base, "get_session_factory", lambda: factory)
     monkeypatch.setattr(base, "is_db_available", lambda: True)
-    monkeypatch.setattr(base, "_lock_profiles", AsyncMock())
+    if not live:
+        monkeypatch.setattr(base, "_lock_profiles", AsyncMock())  # Its upsert is MySQL syntax.
     monkeypatch.setattr(base, "_verify_project_writer", AsyncMock(return_value={"roles": ["member"]}))
     monkeypatch.setattr(base, "_verify_project_domain", AsyncMock())
     monkeypatch.setattr(base, "_clock", lambda value=None: value or NOW)
@@ -136,6 +157,9 @@ async def env(tmp_path, monkeypatch):
         session.add(GpuReservationDomainSettings(domain_id=DOMAIN, mode="resident"))
         await session.commit()
     yield env
+    if live:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all, tables=TABLES)
     await engine.dispose()
 
 
@@ -249,6 +273,27 @@ async def test_a_booking_shows_the_private_address_while_afterglow_uses_its_own(
         stored = await session.scalar(select(GpuReservation))
     assert stored.resource_released_at is not None
     assert env.ssh[-1][0] == row.floating_ip and "revoke" in env.ssh[-1][1]
+
+
+@pytest.mark.db
+async def test_the_whole_life_of_a_private_instance_with_the_locks_of_mariadb(env):
+    row = await ready(env)
+    private = env.cloud.only_port().fixed_ips[0]["ip_address"]
+    booking = CreateResidentReservationRequest(
+        resident_id=row.resident_id, starts_at=NOW, ends_at=NOW + timedelta(hours=2), ssh_public_key=KEY
+    )
+    alice = {**MANAGER, "user_id": "alice", "username": "alice"}
+    created = await gpu_resident.create_resident_reservation(env.cloud, alice, booking)
+    assert created["access"]["host"] == private
+    await tick()
+    async with env.factory() as session:
+        stored = await session.scalar(select(GpuReservation))
+    assert (stored.status, stored.floating_ip) == ("active", private)
+    await tick(start=NOW + timedelta(hours=3))
+    await gpu_resident.remove_resident(MANAGER, row.resident_id)
+    await tick(2, start=NOW + timedelta(hours=3))
+    assert await read(env, row.resident_id) is None
+    assert (env.cloud.live, env.cloud.floating, group_names(env.cloud)) == ({}, {}, ["default"])
 
 
 async def test_the_managers_ports_open_for_the_gateway_only(env):

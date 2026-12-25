@@ -2577,9 +2577,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "48a6fd1fe9a9d3fa53ee9d5b90e59ed0a77ab5f18c50a110ecaa18ada58df8a3",
-  "reviewed_at": "2026-12-25T11:27:18Z",
-  "summary": "Register the resident resize model for bootstrap; no topology change"
+  "source_sha256": "218349713fcd4891f85c85d104ddccb0dfb068d08ba31c023643a12f544885c5",
+  "reviewed_at": "2026-12-25T13:26:51Z",
+  "summary": "예약 VPN의 관리 경로를 분리: 사설 전용 상주마다 관리 네트워크 floating IP와 보안 그룹을 Neutron의 상주 ID로 소유하고, 사용자 주소와 관리 주소를 나눔. [reservation_vpn] 설정 추가, DB migration 없음"
 }
 ```
 <!-- architecture-review:end -->
