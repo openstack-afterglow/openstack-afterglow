@@ -2613,9 +2613,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "406de26685656ae65a2ddaa7b4d5b478a0271ef72354c12903fcc272a5abb559",
-  "reviewed_at": "2026-12-25T19:47:29Z",
-  "summary": "Users and projects of every domain, merged with 1.58.11"
+  "source_sha256": "c8c395b95c5ad0c250162d8d45194f35489106613f7ea276ac61126429f3ed1c",
+  "reviewed_at": "2026-12-25T19:50:05Z",
+  "summary": "One host table, closed reservation SSH, identity lists of every domain"
 }
 ```
 <!-- architecture-review:end -->
