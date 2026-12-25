@@ -2589,9 +2589,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "546783f9b2adcfc41e79facb335897087f0ea4dc22c8477ccd922a59ec6a6586",
-  "reviewed_at": "2026-12-25T18:34:22Z",
-  "summary": "Two-level quotas: domain limits bound the sum of project limits, growth-only checks, explicit retry, backup counts; no new table or migration"
+  "source_sha256": "53633efaa312524a40ad54f574d2d8f0acc3a04dbe108912c6f4730f6df39513",
+  "reviewed_at": "2026-12-25T18:41:14Z",
+  "summary": "Resident size by vCPU and memory merged with domain quota delegation"
 }
 ```
 <!-- architecture-review:end -->
