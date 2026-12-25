@@ -2574,8 +2574,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f9072946a9fcf62df3cd8bc86d330c74c93c8264a0b33b9dad064b703b350c32",
-  "reviewed_at": "2026-12-25T18:33:51Z",
+  "source_sha256": "ded4113e4fde2e0262b4d9827986ea5a5390890250d78918cb0ed18a9073ca4f",
+  "reviewed_at": "2026-12-25T18:52:17Z",
   "summary": "Cross-domain administrator user and project directories with bulk role reads, SQL 135 account observations and the identity-user-observation background role"
 }
 ```
