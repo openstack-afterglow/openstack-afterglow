@@ -676,3 +676,22 @@ async def test_hidden_owner_attribute_without_proven_scope_is_never_adopted(poli
     cloud.records["new-backup"].status = "available"
     await ab.run_backup_cycle(cloud, PROJECT, VOLUME, now=due(config))
     assert cloud.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_a_volume_that_waits_for_its_new_server_is_backed_up_later(policy_redis, monkeypatch):
+    from app.services import gpu_resident_resize
+
+    held = {VOLUME}
+
+    async def holds(names):
+        return not held.isdisjoint(names)
+
+    monkeypatch.setattr(gpu_resident_resize, "holds", holds)
+    cloud = BackupCloud()
+    config = await save()
+    await ab.scheduler_tick(now=due(config), connection_factory=lambda _: cloud)
+    assert cloud.submissions == [] and due(await current()) == due(config)
+    held.clear()
+    await ab.scheduler_tick(now=due(config) + timedelta(seconds=30), connection_factory=lambda _: cloud)
+    assert len(cloud.submissions) == 1

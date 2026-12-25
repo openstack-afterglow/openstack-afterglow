@@ -1182,3 +1182,21 @@ async def test_deleted_instance_closes_even_when_requester_authority_is_gone(
     assert response.status_code == 410, response.text
     async with governance_store() as session:
         assert (await session.get(Extension, row["id"])).status == governance.INSTANCE_DELETED
+
+
+@pytest.mark.asyncio
+async def test_approval_waits_while_the_instance_is_created_again(
+    client, mock_conn, usage_cloud, governance_store, monkeypatch
+):
+    from app.services import gpu_resident_resize
+
+    await manual(governance_store)
+    row = await pending(client, usage_cloud)
+    monkeypatch.setattr(governance, "live_access", AsyncMock(return_value=access(manager=True)))
+    monkeypatch.setattr(gpu_resident_resize, "holds", AsyncMock(return_value=True))
+    response = await review(client, row)
+    assert response.status_code == 409, response.text
+    assert "gpu_resident_resize_in_progress" in response.text
+    async with governance_store() as session:
+        assert (await session.get(Extension, row["id"])).status == "pending"
+    mock_conn.compute.set_server_metadata.assert_not_called()

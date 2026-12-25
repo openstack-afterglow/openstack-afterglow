@@ -297,7 +297,7 @@ async def test_moves_the_resident_to_a_new_server_in_a_fixed_order(env, target):
     booking = await book(env)
     done = await book(env, status="completed", start=-9, user="bob", instance_id=OLD, resource_released_at=NOW)
     async with env.factory() as session:
-        for status in ("pending", "approved"):
+        for status in ("pending", "uncertain", "approved"):
             session.add(
                 Extension(
                     id=uuid4().hex,
@@ -336,7 +336,7 @@ async def test_moves_the_resident_to_a_new_server_in_a_fixed_order(env, target):
     assert (await read(env, GpuReservation, done)).instance_id == OLD
     async with env.factory() as session:
         extensions = {item.status: item.instance_id for item in await session.scalars(select(Extension))}
-    assert extensions == {"pending": server.id, "approved": OLD}
+    assert extensions == {"pending": server.id, "uncertain": server.id, "approved": OLD}
     (activity,) = await activities(env)
     assert (activity.status, activity.resource_id, activity.user_id) == ("success", server.id, "manager")
     assert [(user, name) for user, name, _ in env.mails] == [("alice", "started"), ("alice", "succeeded")]
@@ -595,6 +595,7 @@ async def test_when_the_old_flavor_fails_too_everything_is_kept_and_marked(env, 
     env.cloud.outcomes = {}
     again = await resize.retry(MANAGER, RID)
     assert (again["status"], again["step"]) == ("working", "recover")
+    assert (await read(env, GpuReservation, booking)).last_error_code == resize.BOOKING_NOTICE
     assert (await drive(env)).result == "restored"
     env.cloud.assert_kept()
     assert (await read(env, GpuResidentInstance)).status == "ready"
@@ -635,6 +636,8 @@ async def test_after_the_deletion_an_unexpected_resource_stops_everything(env, m
         ("port", "network_identity"),
         ("termination", "delete_on_termination"),
         ("disk", "volume_identity"),
+        ("labels", "changed"),
+        ("server", "not_ready"),
         ("denied", "delete_rejected"),
     ],
 )
@@ -653,10 +656,16 @@ async def test_a_failure_before_the_deletion_returns_to_the_same_server(env, mon
             env.cloud.live[OLD].keep = False
         elif fault == "disk":
             env.cloud.disks[DATA].attachments = []
+        elif fault == "labels":  # For example an expiry that was extended meanwhile.
+            env.cloud.live[OLD].metadata["note"] = "newer"
+        elif fault == "server":
+            env.cloud.live[OLD].status = "PAUSED"
 
     monkeypatch.setattr(env.cloud, "stop_server", broken)
     await step_to(env, "resume")
     env.cloud.port.mac_address = MAC
+    if fault == "server":
+        env.cloud.live[OLD].status = "SHUTOFF"
     row = await drive(env)
     assert (row.result, row.error_code) == ("failed", CODE + code)
     assert not any(item.startswith("delete") for item in env.cloud.events)
@@ -743,6 +752,164 @@ async def test_a_provider_outage_is_waited_for_and_then_given_up(env, monkeypatc
     row = await drive(env)
     assert (row.result, row.error_code) == ("attention", CODE + "create_timeout")
     env.cloud.assert_kept()
+
+
+def _nothing(*args, **kwargs):
+    return None
+
+
+@pytest.mark.parametrize("step", ["preflight", "prepare", "stop", "release", "delete"])
+async def test_a_step_before_the_deletion_that_never_ends_keeps_the_same_server(env, monkeypatch, step):
+    booking = await book(env)
+    await request(booking)
+    outage = _raise(TimeoutError())
+    if step == "preflight":
+        monkeypatch.setattr(native, "snapshot", outage)
+    elif step == "prepare":
+        error = gpu_resident_ssh.ManagementSshError(gpu_resident_ssh.UNAVAILABLE)
+        monkeypatch.setattr(guest, "prepare", AsyncMock(side_effect=error))
+    elif step == "stop":
+        monkeypatch.setattr(env.cloud, "stop_server", _nothing)
+    else:
+        monkeypatch.setattr(native, {"release": "release_ports", "delete": "assert_deletable"}[step], outage)
+    row = await drive(env)
+    assert (row.result, row.error_code) == ("failed", f"{CODE}{step}_timeout")
+    assert not any(item.startswith(("delete", "create")) for item in env.cloud.events)
+    assert env.cloud.live[OLD].status == "ACTIVE"
+    env.cloud.assert_kept()
+    assert (await read(env, GpuResidentInstance)).instance_id == OLD
+    assert (await read(env, GpuReservation, booking)).last_error_code is None
+
+
+@pytest.mark.parametrize("step", ["resume", "deleting", "creating", "discard", "recover"])
+async def test_a_later_step_that_never_ends_keeps_everything_and_can_be_continued(env, monkeypatch, step):
+    booking = await book(env)
+    await request(booking)
+    with monkeypatch.context() as patch:
+        if step == "resume":
+            prepare_scenario(env, patch, "resume")
+            patch.setattr(env.cloud, "start_server", _nothing)
+        elif step == "deleting":
+            patch.setattr(env.cloud, "delete_server", _nothing)
+        elif step == "creating":
+            create = env.cloud.create_server
+
+            def lost(**body):
+                create(**body)
+                patch.setattr(env.cloud, "servers", _raise(TimeoutError()))
+                raise TimeoutError
+
+            patch.setattr(env.cloud, "create_server", lost)
+        else:
+            env.cloud.outcomes[BIGGER.id] = "ERROR"
+            delete = env.cloud.delete_server
+            patch.setattr(env.cloud, "delete_server", lambda sid, **kw: delete(sid, **kw) if sid == OLD else None)
+            if step == "recover":
+                await drive(env)
+                await resize.retry(MANAGER, RID)
+                patch.setattr(env.cloud, "get_server", _raise(TimeoutError()))
+        row = await drive(env)
+    assert (row.result, row.error_code) == ("attention", f"{CODE}{step}_timeout")
+    assert set(env.cloud.disks) == {ROOT, DATA} and env.cloud.port.id == PORT and len(env.cloud.live) == 1
+    assert (await read(env, GpuReservation, booking)).last_error_code == resize.ATTENTION
+    assert env.mails[-1][:2] == ("alice", "attention")
+
+    await resize.retry(MANAGER, RID)
+    expected = {"creating": "succeeded", "discard": "restored", "recover": "restored"}.get(step, "failed")
+    assert (await drive(env)).result == expected
+    env.cloud.assert_kept()
+    (server,) = env.cloud.live.values()
+    assert server.status == "ACTIVE" and (server.id == OLD) == (expected == "failed")
+
+
+@pytest.mark.parametrize("found", ["nothing", "ACTIVE", "SHUTOFF", "ERROR", "old-deleting", "old-ERROR"])
+async def test_continuing_decides_from_what_exists(env, monkeypatch, found):
+    """Whatever a person did meanwhile, continuing neither creates a second server nor starts over."""
+    await request()
+    if found.startswith("old"):
+        with monkeypatch.context() as patch:
+            patch.setattr(env.cloud, "delete_server", _nothing)
+            await drive(env)
+        env.cloud.live[OLD].status = "ERROR"
+        if found == "old-ERROR":  # A deletion that was never requested is not started by continuing.
+            async with env.factory() as session:
+                row = await session.get(Resize, RID)
+                row.facts = {**row.facts, "delete_requested": False}
+                await session.commit()
+    else:
+        with monkeypatch.context() as patch:
+            patch.setattr(native, "assert_new_server", _raise(native.Unsafe("port_in_use")))
+            assert (await drive(env)).result == "attention"
+        (server,) = env.cloud.live.values()
+        if found == "nothing":
+            env.cloud.delete_server(server.id, force=True) if server.id == OLD else env.cloud.live.clear()
+            env.cloud.port.device_id = ""
+            for disk in env.cloud.disks.values():
+                disk.attachments, disk.status = [], "available"
+        else:
+            server.status = found
+    created = len(env.cloud.created)
+    await resize.retry(MANAGER, RID)
+    row = await drive(env)
+    if found == "old-ERROR":
+        assert (row.result, row.error_code) == ("attention", CODE + "server_error")
+        assert list(env.cloud.live) == [OLD] and not any(item.startswith("delete") for item in env.cloud.events)
+        return
+    assert row.result == "succeeded"
+    assert len(env.cloud.created) - created == (0 if found in {"ACTIVE", "SHUTOFF"} else 1)
+    env.cloud.assert_kept()
+
+
+async def test_a_crash_while_continuing_resumes_with_one_server(env, monkeypatch):
+    checkpoint, count, crash_at = worker.checkpoint, 0, None
+
+    async def counted():
+        nonlocal count
+        count += 1
+        if count == crash_at:
+            raise Crash
+        await checkpoint()
+
+    monkeypatch.setattr(worker, "checkpoint", counted)
+    for crash_at in range(1, 50):
+        env.cloud = Cloud()
+        env.cloud.outcomes = {BIGGER.id: "ERROR", CURRENT.id: "ERROR"}
+        async with env.factory() as session:
+            resident = await session.get(GpuResidentInstance, RID)
+            resident.status, resident.instance_id = "ready", OLD
+            await session.commit()
+        count = -10_000
+        await request()
+        assert (await drive(env)).result == "attention"
+        env.cloud.outcomes = {}
+        await resize.retry(MANAGER, RID)
+        count = 0
+        try:
+            await drive(env)
+        except Crash:
+            assert (await drive(env)).result == "restored", crash_at
+            env.cloud.assert_kept()
+            assert env.cloud.created == [BIGGER.id, CURRENT.id, CURRENT.id], crash_at
+        else:
+            assert crash_at > 5
+            return
+    pytest.fail("the change never ended")
+
+
+async def test_a_crash_after_the_end_was_recorded_changes_nothing_more(env, monkeypatch):
+    booking = await book(env)
+    await request(booking)
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "_forget_caches", AsyncMock(side_effect=Crash))
+        with pytest.raises(Crash):
+            await drive(env)
+    events = list(env.cloud.events)
+    row = await read(env)
+    assert row.result == "succeeded"
+    await worker.tick(now=env.now + timedelta(hours=1))
+    assert env.cloud.events == events
+    assert (await read(env, GpuResidentInstance)).instance_id == row.facts["new_server"]
+    assert (await read(env, GpuReservation, booking)).instance_id == row.facts["new_server"]
 
 
 # --- admission ----------------------------------------------------------------
@@ -936,6 +1103,43 @@ async def test_monitoring_follows_the_server(env, monkeypatch):
     assert await lane() == {OLD}
     row = await drive(env)
     assert await lane() == {row.facts["new_server"]}
+
+
+async def test_an_expiry_schedule_leaves_both_servers_alone(env, monkeypatch):
+    from app.services import instance_usage_scheduler as scheduler
+
+    @asynccontextmanager
+    async def lease(*args, **kwargs):
+        yield SimpleNamespace(key="lease")
+
+    async def current(conn, lease, project, server_id):
+        return env.cloud.live[server_id], None
+
+    due = AsyncMock()
+    monkeypatch.setattr(scheduler.usage, "sdk_call", AsyncMock())
+    monkeypatch.setattr(scheduler.usage, "usage_lease", lease)
+    monkeypatch.setattr(scheduler, "_current", current)
+    monkeypatch.setattr(scheduler, "_apply_due", due)
+    redis = SimpleNamespace(exists=AsyncMock(return_value=False))
+
+    async def cycle():
+        (server_id,) = env.cloud.live
+        await scheduler._cycle(None, PROJECT, server_id, NOW, redis)
+
+    await cycle()
+    assert due.await_count == 1
+    await request()
+    await cycle()
+    env.cloud.lose_reply = True
+    await step_to(env, "creating")
+    while (await read(env)).result is None:  # Also a new server whose ID is not known yet.
+        if env.cloud.live:
+            await cycle()
+        env.now += timedelta(seconds=30)
+        await worker.tick(now=env.now)
+    assert due.await_count == 1
+    await cycle()
+    assert due.await_count == 2
 
 
 async def test_writes_that_name_a_held_resource_are_refused(env):
