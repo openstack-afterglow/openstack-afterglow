@@ -874,6 +874,12 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 상세의 `ResidentVolumes`는 현재 세션 범위에서만 볼륨과 마운트 경로를 표시한다. 진행 중에는 4초 간격으로 새 상태를 확인하고, 작업 완료 뒤에는 예약 시작·종료를 알 수 있도록 30초 간격으로 조회한다. 화면 이동·세션 전환 시 이전 응답을 폐기한다. DELETE의 JSON 확인문은 공용 API 클라이언트의 선택 필드로 보내며, 볼륨 쓰기를 401 후 자동 재전송하지 않는다.
 
+**프로젝트 볼륨 대여.** SQL127 `gpu_resident_volume_loans`는 소유 볼륨(SQL126)과 분리된 이전 원장이다. 이전 버전 worker는 이 행을 처리하지 않으며, `active_volume_id` UNIQUE가 한 볼륨의 동시 대여를 막는다. `gpu_resident_volume_loans` API는 요청자의 인증 범위를 원래 프로젝트로 삼아 쓰기 역할, 요청자 토큰으로 본 볼륨의 소유·상태·연결·스냅샷·기존 transfer와 활성 예약을 확인한다. 할당량은 기존 VM·프로젝트 lock 안에서 이동 중인 대여까지 합산한다.
+
+`gpu_resident_volume_loan_worker`는 상주 tick에서 행마다 한 단계씩 진행한다. Cinder transfer 생성·수락, Nova 연결·분리와 게스트 작업 전에 pending 단계를 커밋하고, 재시작 뒤에는 Cinder 소유 프로젝트·transfer 이름과 Nova attachment를 관측해 이어 간다. transfer 키는 행에 묶인 AES-GCM 암호문으로만 저장하며, 키를 잃으면 이름과 볼륨이 일치하는 자기 transfer만 취소하고 다시 만든다. 예약 종료·취소·반환 요청은 모두 unmount → detach → 역방향 transfer를 거치고, 소유 프로젝트가 원래대로 확인된 뒤에만 `active_volume_id`를 비운다. 반환 실패는 행을 유지한 채 최대 30분 간격으로 재시도하고 예약자·등록 매니저 메일과 관리자 알림으로 알린다.
+
+게스트의 `BORROW_SCRIPT`는 단일 ext4/XFS만 `nosuid,nodev`로 마운트한다. 포맷·fsck·크기 변경·소유권 변경·강제 또는 지연 umount는 하지 않는다. 비 root 소유자가 하나면 가능한 커널에서 idmapped mount로 예약 계정에 대응시킨다. fstab을 쓰지 않으므로 게스트 재부팅 뒤에는 자동으로 다시 마운트되지 않으며, 반환은 정상 진행한다. `assert_not_borrowed`는 일반·관리자·MCP의 볼륨 삭제·확장·연결·분리·이전을 막고, 사용 만료 삭제는 대여 볼륨을 보호 목록에 넣는다. 빌려준 볼륨이 있는 프로젝트의 삭제도 막는다. 관리자의 볼륨 상태 초기화는 복구용으로 남겨 둔다.
+
 **GPU 예약 화면의 권한과 사양 선택.** `settings` 응답의 `can_manage`(도메인 매니저; 도메인 scope manager grant로 검증)일 때만 화면이 예약 방식 선택과 상주 인스턴스 관리를 그린다. 설정 응답이 오기 전에는 로딩 표시만 그리며, 일반 예약 모드의 머리말·안내문·도메인 예약 일정 목록을 포함한 모드별 화면을 표시하지 않는다. 쓰기는 서버의 `require_domain_manager`가 막으므로 화면 숨김은 표시 계약이다. 상주 인스턴스의 프로젝트는 요청의 `X-Project-Id`(선택한 프로젝트)이며 `require_project_write`·`_verify_project_writer`가 현재 멤버십과 쓰기 권한을 확인한다. 사양은 VM 생성과 같은 `FlavorComposer`(`createFlavorComposer(…, { projectScoped: true })`, `gpuOnly`)로 저장한 관리형 GPU flavor와 `boot_volume_size_gb`·이미지·네트워크이며, 임베드된 composer는 VM wizard의 영속 draft와 reset 방송을 공유하지 않는다. 관리자 응답(`_resident_dto`)은 `project_id`·`flavor_id`·`image_id`·`network_id`·`boot_volume_size_gb`를 더한다.
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
@@ -2553,9 +2559,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "977ed8f994d2bc910f12e93bf3287e9799d9dbdaef0e029f2e1489422bf72e3b",
-  "reviewed_at": "2026-12-25T07:51:16Z",
-  "summary": "Four more k3s application templates in the UI; explicit data deletion query"
+  "source_sha256": "7ee4ed08b49b6079faf6c3f368978c7200777da405e7c95962fa1585a03e82f1",
+  "reviewed_at": "2026-12-25T08:19:22Z",
+  "summary": "Borrowed resident volumes (SQL 127) merged with the k3s template UI"
 }
 ```
 <!-- architecture-review:end -->

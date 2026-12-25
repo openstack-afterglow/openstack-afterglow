@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "대기 또는 오류 클러스터: {count}",
 	"overview.notices.clustersUnavailable": "클러스터 상태를 불러오지 못했습니다.",
 	"overview.notices.network": "Floating IP 할당90% 이상 풀: {count}",
+	"overview.notices.volumeLoans": "상주 인스턴스가 빌린 볼륨 {count}개의 반환이 지연되고 있습니다.",
 	"overview.availability.disabled": "비활성",
 	"overview.availability.unknown": "조회 불가",
 	"overview.availability.partial": "일부 인벤토리 소스를 조회하지 못했습니다:",

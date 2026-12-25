@@ -41,6 +41,7 @@ from app.services import instance_orchestration as instance_orch
 from app.services.cache import invalidate
 from app.services.cache import invalidation as cache_invalidation
 from app.services.experience_context import capture_experience_context
+from app.services.gpu_resident_volume_loans import assert_not_borrowed
 from app.services.instance_names import ensure_unique_instance_name
 from app.services.instance_password import (
     PASSWORD_METADATA_ERROR,
@@ -1101,6 +1102,7 @@ async def attach_admin_instance_volume(instance_id: str, body: AttachVolumeReque
     server = await asyncio.to_thread(_server, conn, instance_id)
     volume = await asyncio.to_thread(conn.block_storage.get_volume, body.volume_id)
     _exact(volume, body.volume_id, server.project_id)
+    await assert_not_borrowed(body.volume_id)
     async with instance_usage.volume_mutation_lease(conn, server) as lease:
         if not await lease.current():
             raise HTTPException(409, "인스턴스 볼륨 변경 잠금을 잃었습니다")
@@ -1122,6 +1124,7 @@ async def _attached_volume(conn, instance_id, volume_id):
 )
 async def detach_admin_instance_volume(instance_id: str, volume_id: str, conn=Depends(get_admin_os_conn)):
     server = await _attached_volume(conn, instance_id, volume_id)
+    await assert_not_borrowed(volume_id)
     async with instance_usage.volume_mutation_lease(conn, server) as lease:
         if not await lease.current():
             raise HTTPException(409, "인스턴스 볼륨 변경 잠금을 잃었습니다")
@@ -1136,6 +1139,7 @@ async def update_admin_instance_volume(
     instance_id: str, volume_id: str, body: UpdateVolumeAttachmentRequest, conn=Depends(get_admin_os_conn)
 ):
     server = await _attached_volume(conn, instance_id, volume_id)
+    await assert_not_borrowed(volume_id)
     async with instance_usage.volume_mutation_lease(conn, server) as lease:
         if not await lease.current():
             raise HTTPException(409, "인스턴스 볼륨 변경 잠금을 잃었습니다")
@@ -1373,6 +1377,7 @@ async def extend_admin_instance_volume(
     instance_id: str, volume_id: str, body: ExtendVolumeRequest, conn=Depends(get_admin_os_conn)
 ):
     server = await _attached_volume(conn, instance_id, volume_id)
+    await assert_not_borrowed(volume_id)
     try:
         result = await asyncio.to_thread(
             cinder._extend_volume_for_project, conn, volume_id, body.new_size, server.project_id

@@ -143,6 +143,23 @@ async def get_admin_notifications(
                     "available": False,
                 }
             )
+    # Borrowed volumes that could not be returned; kept safe in the resident project.
+    try:
+        from app.services.gpu_resident_volume_loans import delayed_returns
+
+        delayed = await delayed_returns()
+        if delayed:
+            notifications.append(
+                {
+                    "type": "volume_loan",
+                    "severity": "warning",
+                    "message": f"반환이 지연된 GPU 상주 인스턴스 대여 볼륨 {delayed}개",
+                    "count": delayed,
+                }
+            )
+    except Exception:
+        _logger.debug("대여 볼륨 반환 알림 조회 실패", exc_info=True)
+
     # FIP 풀 고갈 경고
     try:
 

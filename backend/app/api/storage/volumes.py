@@ -30,6 +30,7 @@ from app.rate_limit import limiter
 from app.services import cinder, volume_transfers
 from app.services.cache import cached_call, invalidate, invalidate_project, invalidation, ttl_fast
 from app.services.experience_context import capture_experience_context, emit_experience
+from app.services.gpu_resident_volume_loans import assert_not_borrowed
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,7 @@ async def extend_volume(
 ):
     """소유 볼륨 확장. 연결된 모든 인스턴스의 전원 종료를 확인한다."""
     pid = conn._afterglow_project_id
+    await assert_not_borrowed(volume_id)
     try:
         result = await asyncio.to_thread(cinder.extend_volume, conn, volume_id, req.new_size)
         await invalidate(f"afterglow:cinder:{pid}:volumes:v3")
@@ -299,6 +301,7 @@ async def delete_volume(
 ):
     pid = conn._afterglow_project_id
     await _assert_volume_owner(conn, volume_id, token_info)
+    await assert_not_borrowed(volume_id)
     try:
         await asyncio.to_thread(cinder.delete_volume, conn, volume_id)
         await invalidate(f"afterglow:cinder:{pid}:volumes:v3")
@@ -327,6 +330,7 @@ async def force_delete_volume(
 ):
     """error/error_deleting 상태 볼륨을 강제 삭제한다. 관리자 전용."""
     pid = conn._afterglow_project_id
+    await assert_not_borrowed(volume_id)
     try:
         # reset_status → error 상태로 전환 후 force delete
         await asyncio.to_thread(cinder.reset_volume_status, conn, volume_id, "error")
@@ -406,6 +410,7 @@ async def create_volume_transfer(
     token_info: dict = Depends(require_project_write),
 ):
     """Issue a transfer only for an owned, available and unattached volume."""
+    await assert_not_borrowed(volume_id)
     result = await _transfer_call(volume_transfers.create, token_info, volume_id, req.name if req else None)
     await invalidate(f"afterglow:cinder:{token_info['project_id']}:volumes*")
     await rec(

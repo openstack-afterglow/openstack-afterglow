@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "Pending or failed clusters: {count}",
 	"overview.notices.clustersUnavailable": "Cluster status could not be loaded.",
 	"overview.notices.network": "Floating IP pools at least90% allocated: {count}",
+	"overview.notices.volumeLoans": "Volumes borrowed by resident instances with a delayed return: {count}",
 	"overview.availability.disabled": "Disabled",
 	"overview.availability.unknown": "Unavailable",
 	"overview.availability.partial": "Some inventory sources could not be read:",

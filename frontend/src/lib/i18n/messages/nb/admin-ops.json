@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "Ventende eller mislykkede klynger: {count}",
 	"overview.notices.clustersUnavailable": "Klyngestatus kunne ikke lastes.",
 	"overview.notices.network": "Flytende IP-bassenger minst90% tildelt: {count}",
+	"overview.notices.volumeLoans": "Volumer lånt av faste instanser med forsinket tilbakelevering: {count}",
 	"overview.availability.disabled": "Deaktivert",
 	"overview.availability.unknown": "Utilgjengelig",
 	"overview.availability.partial": "Noen inventarkilder kunne ikke leses:",

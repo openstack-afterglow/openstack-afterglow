@@ -25,6 +25,7 @@ from app.models.orphans import (
     OrphanScanResponse,
 )
 from app.services import orphans
+from app.services.gpu_resident_volume_loans import assert_not_borrowed
 
 if TYPE_CHECKING:
     import openstack
@@ -66,6 +67,8 @@ async def cleanup_orphans(
     if req.kind == "floating_ip":
         deleted, failed = orphans.cleanup_floating_ips(conn, req.ids)
     elif req.kind == "volume":
+        for volume_id in req.ids:
+            await assert_not_borrowed(volume_id)
         deleted, failed = orphans.cleanup_volumes(conn, req.ids)
     elif req.kind == "manila_share":
         deleted, failed = orphans.cleanup_manila_shares(conn, req.ids)

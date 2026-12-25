@@ -186,6 +186,7 @@
 	"overview.notices.clusters": "Cụm đang chờ hoặc lỗi: {count}",
 	"overview.notices.clustersUnavailable": "Không tải được trạng thái cụm.",
 	"overview.notices.network": "Pool IP động được cấp ít nhất90%: {count}",
+	"overview.notices.volumeLoans": "Có {count} ổ đĩa máy thường trực đã mượn đang chậm được trả lại.",
 	"overview.availability.disabled": "Đã tắt",
 	"overview.availability.unknown": "Không khả dụng",
 	"overview.availability.partial": "Không đọc được một số nguồn kiểm kê:",

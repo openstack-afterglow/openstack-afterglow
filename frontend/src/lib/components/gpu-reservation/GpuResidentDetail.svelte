@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api/client';
 	import { Alert, Button, Card, PageHeader, PageShell, Pill } from '$lib/components/ui';
+	import ResidentVolumeLoans from './ResidentVolumeLoans.svelte';
 	import ResidentVolumes from './ResidentVolumes.svelte';
 	import { residentDetailHref } from './residentDetailLink';
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
@@ -176,6 +177,8 @@
 		{#if $auth.token && $auth.projectId}
 			{#key $scope}
 				<ResidentVolumes residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId} />
+				<ResidentVolumeLoans residentId={resident.resident_id} token={$auth.token} projectId={$auth.projectId}
+					instanceProjectId={resident.project_id} projects={$auth.availableProjects} />
 			{/key}
 		{/if}
 		<section aria-labelledby="resident-bookings-title">
