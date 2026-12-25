@@ -72,6 +72,20 @@ describe('progress card', () => {
 		await waitFor(() => expect(stack()).toBeNull());
 	});
 
+	it('keeps several operations small: only the newest is open until the person decides otherwise', async () => {
+		answer = () => ({ residents: [status(), status({ resident_id: 'two', name: 'Second' })] });
+		render(GpuOperationDock);
+		gpuOperations.track({ id: 'one', kind: 'create', name: 'Lab' });
+		gpuOperations.track({ id: 'two', kind: 'create', name: 'Second' });
+		const card = async (name: string) => within(await screen.findByRole('article', { name: `${t('dock.title.create')}: ${name}` }));
+		const first = await card('Lab');
+		expect(first.getByRole('button', { name: t('dock.expand') })).toBeTruthy();
+		expect(await first.findByText(t('step.creating'))).toBeTruthy();
+		expect((await card('Second')).getByRole('button', { name: t('dock.collapse') })).toBeTruthy();
+		await fireEvent.click(first.getByRole('button', { name: t('dock.expand') }));
+		expect(first.getByText(t('dock.position', { current: 2, total: 5 }))).toBeTruthy();
+	});
+
 	it('explains a failure and the next step', async () => {
 		answer = () => ({ residents: [status({ status: 'error', phase: 'booting', instance_id: 'srv', last_error_code: 'gpu_resident_instance_build_failed' })] });
 		render(GpuOperationDock);

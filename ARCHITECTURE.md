@@ -2636,8 +2636,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "c6a6df753891296f9bc42206654d6399804612eb9bb890c8e88b0c5ebd6c45b7",
-  "reviewed_at": "2026-12-25T21:23:04Z",
+  "source_sha256": "12529827c511c5bb49a2c61d06635904929d267f053d0821c0e0d4b379d148ff",
+  "reviewed_at": "2026-12-25T21:29:20Z",
   "summary": "GPU 예약 탭·상주 생성 마법사·진행 카드·상태 관측 API를 1.58.15의 부팅 디스크 보호·패키지 작업·API 자격 증명과 합쳤다. migration은 없다."
 }
 ```

@@ -8,7 +8,8 @@
 	import { copyText } from '$lib/utils/clipboard';
 	import { operationView } from '$lib/utils/gpuOperationView';
 
-	let minimized = $state<string[]>([]);
+	/** Only what the person changed. By default the newest operation is open and the ones before it are folded. */
+	let folded = $state<Record<string, boolean>>({});
 	let now = $state(Date.now());
 	let copied = $state<{ id: string; ok: boolean } | null>(null);
 	onMount(() => gpuOperations.mount());
@@ -30,8 +31,11 @@
 		if (operation.vpnRequired && operation.state === 'done') return '/dashboard/compute/gpu-reservations?tab=vpn';
 		return `/dashboard/compute/gpu-reservations?booking=${encodeURIComponent(operation.id)}`;
 	}
+	function isFolded(id: string): boolean {
+		return folded[id] ?? id !== entries.at(-1)?.id;
+	}
 	function toggle(id: string): void {
-		minimized = minimized.includes(id) ? minimized.filter((entry) => entry !== id) : [...minimized, id];
+		folded = { ...folded, [id]: !isFolded(id) };
 	}
 	async function copy(operation: GpuOperation): Promise<void> {
 		if (!operation.command) return;
@@ -43,7 +47,7 @@
 	<section class="operations relative flex w-full shrink-0 flex-col gap-2" aria-label={t('dock.label')} data-tour="gpu-operation-card">
 		{#each entries as entry (entry.id)}
 			{@const view = operationView(entry, now)}
-			{@const small = minimized.includes(entry.id)}
+			{@const small = isFolded(entry.id)}
 			<article class="rounded-xl border border-line-2 bg-surface-raised p-4 text-sm text-ink-0 shadow-[var(--shadow-restraint)]" aria-label={`${view.title}: ${entry.name}`} data-state={entry.state}>
 				<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
 					<div class="min-w-0">
