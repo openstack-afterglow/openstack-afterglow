@@ -9,6 +9,9 @@
 
 ### Changed
 
+- 현재 배분보다 낮은 도메인 상한은 확인한 뒤에만 저장됩니다. 이때 기존 프로젝트 한도와 자원은 줄어들지 않고 늘리는 것만 막힙니다. 줄이는 변경은 도메인이 이미 상한을 넘었거나 다른 프로젝트가 무제한이어도 항상 가능합니다.
+- 유한한 도메인 상한 아래에서는 프로젝트를 무제한(-1)으로 둘 수 없고 이유를 따로 알립니다. 새 프로젝트의 서비스 기본 한도가 상한에 맞지 않아 생성이 거부되면 원인 항목을 표시합니다.
+- 서비스가 명확히 거부한(HTTP 4xx) 할당량 변경은 도메인의 다른 할당량 작업을 더 이상 막지 않습니다. DB migration은 없으며 상한이 없는 도메인과 기존 한도는 그대로입니다.
 - 상주 GPU 인스턴스의 CPU·메모리 변경에서 사양 목록 대신 vCPU와 메모리를 따로 고릅니다. 현재 값에서 시작하고 현재 값과 변경할 값을 나란히 보여 주며, 할당량과 호스트 여유로 가능한 값만 고를 수 있습니다. 선택할 수 없는 값에는 이유를 표시합니다. 없는 조합은 자동으로 준비하고 기다립니다. API는 `vcpus`와 `ram_mb`를 받으며 기존 `flavor_id` 요청도 그대로 동작합니다.
 - 이름이나 문구를 입력해 확인하는 모든 창에서 입력할 문구를 코드 상자로 보여 주고 **복사** 버튼을 제공합니다. 붙여 넣을 때 딸려 온 앞뒤 공백은 자동으로 뺍니다.
 
@@ -17,23 +20,17 @@
 - Changing the CPU and memory of a resident GPU instance now has separate vCPU and memory choices instead of a list of sizes. They start at the current values, current and new values are shown side by side, and only values that the quota and the hosts can provide are offered; other values explain why they are not possible. A new combination is prepared automatically. The API accepts `vcpus` and `ram_mb`; existing `flavor_id` requests keep working.
 - Every dialog that asks you to type a name or phrase now shows it in a code box with a **Copy** button. Whitespace that a paste adds around the text is dropped.
 
-## [1.58.10] - 2026-12-25 (UTC)
-
-### Fixed
-
-- 상주 GPU 인스턴스에서 데이터 볼륨 추가·확장과 빌려온 볼륨 마운트가 실패하던 문제를 고쳤습니다. 게스트 스크립트를 `systemd-run` 인자로 넘기면 systemd가 `${...}`를 빈 값으로 바꿉니다. 이제 root 전용 파일로 저장해 실행합니다. 이 문제로 돌려보내지 못한 볼륨은 업그레이드하면 자동으로 이어서 반환합니다.
-
 ### Added
 
 - 볼륨 백업 개수 한도를 볼륨·스냅샷·용량과 함께 편집하고 사용량을 볼 수 있습니다. 관리자, 도메인 관리자, 새 프로젝트 기본값, 개인 프로젝트 정책에 모두 적용됩니다. 백업 용량은 볼륨 용량의 3배로 자동 계산되어 읽기 전용으로 표시합니다. 프로젝트별로 볼륨 하나의 최대 크기도 정할 수 있습니다.
 - 관리자 할당량 화면이 도메인부터 시작합니다. 도메인 상한, 프로젝트 배분 합계, 실제 사용량, 초과분을 함께 보여 줍니다. 프로젝트 하나를 직접 고치는 일은 "예외 편집 열기"를 눌러야 하며, 이전 한도와 새 한도를 활동 로그에 남깁니다.
 - 도메인 관리자는 프로젝트 한도를 고칠 때 도메인 상한 안에서 더 줄 수 있는 양을 봅니다. 일부 서비스가 거부한 변경은 서비스별로 표시되고, 끝나지 않은 서비스만 다시 시도할 수 있습니다.
 
-### Changed
+## [1.58.10] - 2026-12-25 (UTC)
 
-- 현재 배분보다 낮은 도메인 상한은 확인한 뒤에만 저장됩니다. 이때 기존 프로젝트 한도와 자원은 줄어들지 않고 늘리는 것만 막힙니다. 줄이는 변경은 도메인이 이미 상한을 넘었거나 다른 프로젝트가 무제한이어도 항상 가능합니다.
-- 유한한 도메인 상한 아래에서는 프로젝트를 무제한(-1)으로 둘 수 없고 이유를 따로 알립니다. 새 프로젝트의 서비스 기본 한도가 상한에 맞지 않아 생성이 거부되면 원인 항목을 표시합니다.
-- 서비스가 명확히 거부한(HTTP 4xx) 할당량 변경은 도메인의 다른 할당량 작업을 더 이상 막지 않습니다. DB migration은 없으며 상한이 없는 도메인과 기존 한도는 그대로입니다.
+### Fixed
+
+- 상주 GPU 인스턴스에서 데이터 볼륨 추가·확장과 빌려온 볼륨 마운트가 실패하던 문제를 고쳤습니다. 게스트 스크립트를 `systemd-run` 인자로 넘기면 systemd가 `${...}`를 빈 값으로 바꿉니다. 이제 root 전용 파일로 저장해 실행합니다. 이 문제로 돌려보내지 못한 볼륨은 업그레이드하면 자동으로 이어서 반환합니다.
 
 ## [1.58.9] - 2026-12-25 (UTC)
 
