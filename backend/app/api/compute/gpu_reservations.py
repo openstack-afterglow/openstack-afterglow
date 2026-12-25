@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Response
 from pydantic import AwareDatetime
 
-from app.api.compute import gpu_resident_resize, gpu_resident_volumes, gpu_vpn
+from app.api.compute import gpu_resident_resize, gpu_resident_status, gpu_resident_volumes, gpu_vpn
 from app.api.deps import (
     get_os_conn,
     get_os_conn_write,
@@ -25,6 +26,7 @@ from app.models.gpu_reservations import (
     UpdateResidentReservationRequest,
 )
 from app.services import gpu_keys, gpu_reservations, gpu_resident
+from app.services import gpu_resident_status as resident_status_service
 from app.services import gpu_vpn as gpu_vpn_service
 
 
@@ -35,6 +37,7 @@ def _private(response: Response) -> None:
 router = APIRouter(dependencies=[Depends(_private)])
 router.include_router(gpu_resident_volumes.router)
 router.include_router(gpu_resident_resize.router)
+router.include_router(gpu_resident_status.router)
 router.include_router(gpu_vpn.router)
 
 
@@ -188,3 +191,11 @@ async def update_gpu_reservation(
     token_info: dict = Depends(require_project_write),
 ):
     return await gpu_reservations.update_reservation(conn, token_info, reservation_id, request)
+
+
+@router.get("/gpu-reservations/{reservation_id}")
+async def get_own_gpu_reservation(
+    reservation_id: UUID,
+    token_info: dict = Depends(get_token_info),
+):
+    return await resident_status_service.own_reservation(token_info, str(reservation_id))
