@@ -2642,9 +2642,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ce011f624a94201e942807248f617d4fbc6a87730e92e1dcf69c9d8f911f7d3e",
-  "reviewed_at": "2026-12-25T21:31:55Z",
-  "summary": "Shared OCFS2 volumes (SQL134, off by default), ~/data links and direct attachment merged with 1.58.15: account withdrawal before unmount, package work and shared volumes take turns"
+  "source_sha256": "bed08de58e734939f59ddc141eac14837d5b4f8df8f535a798082565d8e52e6d",
+  "reviewed_at": "2026-12-25T21:52:16Z",
+  "summary": "Shared OCFS2 volumes (SQL134, off by default), ~/data links and direct attachment on 1.58.15: account withdrawal before unmount, package work and shared volumes take turns"
 }
 ```
 <!-- architecture-review:end -->
