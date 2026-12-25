@@ -267,14 +267,16 @@ async def _publish(conn, resident, principal, old, size: FlavorComposition, zone
             fits=fits,
         )
     except HTTPException as exc:
-        if exc.detail in PUBLISH_AGAIN:
+        # Some details are objects, which cannot be looked up.
+        code = exc.detail if isinstance(exc.detail, str) else ""
+        if code in PUBLISH_AGAIN:
             return False
         LOG.warning("Resident size could not be provided (resident=%s, %s)", resident.resident_id, exc.detail)
         if exc.status_code in (401, 403):
             raise
         if exc.status_code >= 500:
             raise error("capacity_unavailable", 503) from None
-        raise error(PUBLISH_REFUSED.get(exc.detail, "flavor_unavailable")) from None
+        raise error(PUBLISH_REFUSED.get(code, "flavor_unavailable")) from None
     return True
 
 
