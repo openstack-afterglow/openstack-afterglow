@@ -19,7 +19,7 @@ from app.config import get_settings
 from app.models.activity import ActivityLog
 from app.models.db import GpuResidentInstance
 from app.models.gpu_reservations import GpuResidentInstanceRequest, ResidentProtectionChoice
-from app.services import auto_backup, auto_snapshot, gpu_resident, volume_protection
+from app.services import auto_backup, auto_snapshot, gpu_resident, nova, volume_protection
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_protection as protection
 from app.services import gpu_resident_removal as removal
@@ -74,9 +74,8 @@ async def add_lane(env, index, *, size=1000):
     first = await resident(env)
     async with env.factory() as session:
         columns = {column.key: getattr(first, column.key) for column in GpuResidentInstance.__table__.columns}
-        session.add(
-            GpuResidentInstance(**{**columns, "resident_id": rid, "instance_id": sid, "name": f"lane-{index}"})
-        )
+        columns["instance_request"] = {k: v for k, v in first.instance_request.items() if k != removal.BOOT}
+        session.add(GpuResidentInstance(**{**columns, "resident_id": rid, "instance_id": sid, "name": f"lane-{index}"}))
         await session.commit()
     return rid, vid
 
@@ -304,7 +303,8 @@ async def test_a_window_without_room_for_backups_is_refused(env, monkeypatch):
 # --- the schedulers -----------------------------------------------------------
 
 
-async def test_the_existing_schedulers_run_the_policy_and_the_result_is_visible(env):
+async def test_the_existing_schedulers_run_the_policy_and_the_result_is_visible(env, monkeypatch):
+    monkeypatch.setattr(nova, "get_server", env.cloud.info)
     await protect(daily=1, weekly=1)
     configs = await lanes()
     runs = (auto_snapshot.run_snapshot_cycle, env.cloud.points), (auto_backup.run_backup_cycle, env.cloud.copies)
@@ -328,8 +328,6 @@ async def test_the_existing_schedulers_run_the_policy_and_the_result_is_visible(
 
 async def test_weekly_backups_are_full_copies_so_an_old_one_can_go(env):
     await protect(daily=0, weekly=1)
-    env.cloud.get_backup = env.cloud.copies.__getitem__
-    env.cloud.delete_backup = lambda bid, **_: env.cloud.copies.pop(bid)
     seen = set()
     for _ in range(3):
         at = due((await lanes())[1])
@@ -344,7 +342,8 @@ async def test_weekly_backups_are_full_copies_so_an_old_one_can_go(env):
     assert len(seen) == 3
 
 
-async def test_a_resize_works_with_snapshots_present_and_the_schedule_yields(env):
+async def test_a_resize_works_with_snapshots_present_and_the_schedule_yields(env, monkeypatch):
+    monkeypatch.setattr(nova, "get_server", env.cloud.info)
     await protect()
     env.cloud.add_point()
     env.cloud.add_point(copy=True)

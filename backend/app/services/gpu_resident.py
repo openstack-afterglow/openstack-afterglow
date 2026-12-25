@@ -1119,7 +1119,8 @@ async def _remove_resident_resources(row: GpuResidentInstance, now: datetime) ->
             stored is not None
             and stored.status == "removing"
             # Not when the manager changed the choice about the boot disk just now.
-            and stored.instance_request.get(gpu_resident_removal.KEY) == row.instance_request.get(gpu_resident_removal.KEY)
+            and stored.instance_request.get(gpu_resident_removal.KEY)
+            == row.instance_request.get(gpu_resident_removal.KEY)
         ):
             from app.models.gpu_resident_resize import GpuResidentResize
 

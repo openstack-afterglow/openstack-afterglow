@@ -102,9 +102,9 @@ def recorded_volume(resident) -> str | None:
 
 async def boot_volume(conn, resident):
     """The boot volume of a live server, or the recorded one when the server is gone. None: it no longer exists."""
-    if resident.instance_id:
-        if await run_native(native.optional, conn.compute.get_server, resident.instance_id) is not None:
-            return await run_native(attached_boot_volume, conn, resident, resident.instance_id)
+    server_id = resident.instance_id
+    if server_id and await run_native(native.optional, conn.compute.get_server, server_id) is not None:
+        return await run_native(attached_boot_volume, conn, resident, server_id)
     recorded = recorded_volume(resident)
     if not recorded:
         raise native.Unsafe("boot_identity")

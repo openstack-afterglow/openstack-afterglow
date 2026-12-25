@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from uuid import uuid4
 
-from openstack.exceptions import BadRequestException
+from openstack.exceptions import BadRequestException, ResourceNotFound
 
 from tests.gpu_resident_resize_cloud import DATA, PROJECT, ROOT, Cloud, Crash
 
@@ -94,6 +94,21 @@ class DiskCloud(Cloud):
         row = self.copies[self.add_point(volume_id, name, copy=True, status="creating")]
         row.is_incremental = is_incremental
         return row
+
+    def get_snapshot(self, sid):
+        return self._read(self.points, sid)
+
+    def get_backup(self, bid):
+        return self._read(self.copies, bid)
+
+    def _read(self, rows, key):
+        if key not in rows:
+            raise ResourceNotFound
+        return rows[key]
+
+    def delete_backup(self, bid, *, ignore_missing=True):
+        self.calls.append(("backup", bid))
+        self.copies.pop(bid)
 
     def get_limits(self):
         def size(rows):

@@ -388,7 +388,7 @@ async def _record(row: GpuResidentInstance, volume_id: str, *, drop: bool = Fals
     """Save the proven boot disk and settle the choice made at creation. False when the resident is being removed."""
     async with base._storage() as session:
         current = await session.get(GpuResidentInstance, row.resident_id, with_for_update=True)
-        if current is None or current.status == "removing" or current.instance_id != row.instance_id:
+        if current is None or current.status == "removing" or (volume_id and current.instance_id != row.instance_id):
             return False
         request = {**current.instance_request, **({removal.BOOT: volume_id} if volume_id else {})}
         if failed and KEY not in request:
@@ -613,8 +613,8 @@ async def _settled(row, volume_id: str) -> bool:
     """Take back what was just registered when the manager removed the instance or turned protection off meanwhile."""
     async with base._storage() as session:
         current = await session.get(GpuResidentInstance, row.resident_id)
-    if current is not None and current.status != "removing" and current.instance_request.get(KEY):
-        if await _record(row, volume_id, drop=True):
-            return True
+    chosen = current is not None and current.status != "removing" and current.instance_request.get(KEY)
+    if chosen and await _record(row, volume_id, drop=True):
+        return True
     await volume_protection.rollback_volume_protection(row.project_id, volume_id, _registration(row))
     return False
