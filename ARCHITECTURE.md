@@ -393,7 +393,9 @@ Resampled counter/vCPU는 bounded native-granularity window로 내부 reset/gap/
 
 ## 계정·크로스 프로젝트 inventory·공통 page shell
 
-계정 설정은 `accountNavSection`의 프로필(`/dashboard/account`)·SSH 키(`/keypairs`)·Beta 기능(`/beta`)·세션(`/sessions`)·MCP(`/mcp`)·활동(`/activity`) 여섯 목적지로 나뉜다. 하위 경로는 모두 `/dashboard/account` 기준이다. 기존 `ConsoleNavigation`이 tablet/desktop의 contextual sidebar·접힌 icon rail, mobile global drawer와 command palette의 동일 목적지를 제공하며 계정 화면에는 VM 생성 action을 넣지 않는다. 계정 `+layout.svelte` 하나가 PageShell·header를 소유하고 경로별 기존 section만 mount한다. 프로필에는 비밀번호와 로그인 작업 공간 설정을 유지한다. 탐색은 workspace나 권한을 바꾸지 않으며 기존 section의 요청·권한·일회 secret 정리 경계를 재사용한다. 새 backend/API·DB/schema·설정·서비스/배포 구조 변화는 없다.
+계정 설정은 `accountNavSection`의 프로필(`/dashboard/account`)·SSH 키(`/keypairs`)·API 자격 증명(`/api-access`)·Beta 기능(`/beta`)·세션(`/sessions`)·MCP(`/mcp`)·활동(`/activity`) 일곱 목적지로 나뉜다. 하위 경로는 모두 `/dashboard/account` 기준이다. 기존 `ConsoleNavigation`이 tablet/desktop의 contextual sidebar·접힌 icon rail, mobile global drawer와 command palette의 동일 목적지를 제공하며 계정 화면에는 VM 생성 action을 넣지 않는다. 계정 `+layout.svelte` 하나가 PageShell·header를 소유하고 경로별 기존 section만 mount한다. 프로필에는 비밀번호와 로그인 작업 공간 설정을 유지한다. 탐색은 workspace나 권한을 바꾸지 않으며 기존 section의 요청·권한·일회 secret 정리 경계를 재사용한다. 새 backend/API·DB/schema·설정·서비스/배포 구조 변화는 없다.
+
+셀프서비스 API 자격 증명은 `api/identity/self_credentials.py`(`/api/v1/profile/credentials`)가 맡고 `services/self_credentials.py`가 **호출자 토큰만으로** Keystone을 부른다. 사용자·프로젝트는 토큰의 access 정보에서만 정하며 관리자 identity로 대신하지 않는다. 발급 전에는 `services/recent_sign_in.py`가 10분 이내 로그인 또는 `second_factor_login`의 비밀번호·2단계 재확인을 요구하고, Redis가 시도 횟수(시간당 10)와 사용자별 단일 발급 잠금을 맡는다. 비밀 값은 발급 응답에만 있고 해당 HTTP 호출은 SDK debug log에서 제외한다. 여기서 만든 S3 키는 ID가 `agw`로 시작하며 `services/s3.py`가 만든 키와 구분해 후자는 삭제하지 않는다. 관리자 스위치는 `runtime_settings`의 `identity.self_service_credentials`(새 migration 없음), 내려받는 파일의 공개 주소는 `[openstack] public_auth_url`·`public_s3_endpoint`다.
 
 로그인 작업 공간은 기본적으로 마지막 접근 도메인·프로젝트를 기억한다. 사용자가 해제하면 fresh native 멤버십을 검증한 고정 domain/project pair를 저장해야 하며, Redis 원자 갱신은 고정 선택과 legacy opt-out을 이후 작업 공간 전환의 `record()`로 덮어쓰지 않는다. 로그인 시 저장 대상의 403/404만 개인 프로젝트로 fallback하고 native exchange 거부는 terminal로 유지한다.
 
@@ -1498,6 +1500,8 @@ Afterglow 부분 통합의 cleanup 순서는 exact managed-rule GET → 부재�
 ### 관리자 자격 증명·호스트·트래픽 관측
 
 Identity의 `/admin/application-credentials`와 `/admin/user-credentials`는 caller-scoped Keystone SDK·native policy를 사용한다. 애플리케이션 자격은 현재 실제 인증 사용자·프로젝트와 token 역할의 부분집합으로만 발급하고 반환 scope/역할/expiry를 검증한다. 목록·상세 metadata에 secret을 저장하지 않으며 생성 secret은 한 번만, 사용자 credential blob은 명시적 sensitive 조회에서만 공개한다. 모든 credential 응답은 no-store이고 frontend는 사용자·프로젝트·인증 전환 시 이전 응답과 열린 비밀을 폐기한다.
+
+**관리자 자격 증명 전체 목록:** 두 화면은 `services/credential_inventory.py`와 `…/all` 경로로 모든 도메인을 한 표에 보여 준다. 애플리케이션 자격은 Keystone이 사용자별로만 나열하므로 사용자 200명 묶음을 최대 8개 동시 호출로 읽고, 브라우저가 `next`를 끝까지 따라간 뒤에만 완전한 목록으로 본다. 읽지 못한 도메인·사용자는 `failures`로 남고 완전한 결과만 짧게(이름 60초, 목록 30초) 캐시하며 모든 쓰기가 캐시를 비운다. 단건 읽기·수정·삭제는 행의 사용자·프로젝트와 각 도메인을 서버가 다시 증명한다. 내부 유형(TOTP·복구·패스키·API 키·Afterglow 기록)과 시스템 계정의 자격은 개수만 노출한다. 필터는 `TableColumnHeader`/`TableControls` 한 벌이고 예전 `domain_id`·`user_id` 링크는 필터가 된다.
 
 `host_health`는 opt-in lifecycle loop와 Redis lease로 10초마다 Nova inventory/관리자 설정의 node exporter를 probe한다. DNS 검증·연결 IP pinning·bounded raw response를 적용하고 실제 목적지 IP/port 변경·재시작·counter reset 뒤 rate baseline을 재설정한다. Hypervisors의 backend→exporter 도달성·Nova heartbeat·CPU/메모리/파일시스템/RX/TX history는 별개 근거다. Exporter 성공만으로 모든 호스트 간 통신이 정상이라고 선언하지 않는다. 파싱은 순수 Python이라 GIL을 쥐므로 lease를 가진 worker의 event loop가 10초마다 멈춘다(2026-12-13 c2: 같은 worker의 `/api/v1/monitoring/traffic/events` 503 원인). 대응은 네 가지다. `parse_metrics`는 읽는 시계열 12종만 추려(전체 샘플 수 상한 `MAX_SAMPLES`는 본문 전체에 유지) node_exporter의 평범한 줄은 직접 파싱하고, 이스케이프·exemplar·특이한 TYPE 선언이 있으면 `prometheus_client` 파서로 되돌아간다. `INLINE_PARSE_BYTES`(256KB) 이하 본문은 스레드 없이 event loop에서 호스트마다 양보하며 하나씩 파싱하고(CPU를 쓰는 스레드가 있으면 loop의 소켓 호출마다 GIL 대기가 쌓여 모든 요청이 느려진다), 더 큰 본문만 스레드 하나로 보낸다(probe는 `MAX_PARALLEL`개 병렬 유지). 소유자는 직전에 게시한 상태를 다음 baseline으로 재사용하고(Redis 디코딩은 lease를 얻은 첫 주기만), 게시용 JSON은 호스트별로 쪼개 만들며 이미 검증된 호스트를 스냅샷 모델로 다시 검증하지 않는다.
 
@@ -2626,9 +2630,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f58990125c92c0702aac7f445e4d67ecadad0942b8321f3dee78f4fa45c65e7c",
-  "reviewed_at": "2026-12-25T21:06:11Z",
-  "summary": "Release 1.58.14"
+  "source_sha256": "ab9be6fa93d7280c6c47c592b5b003ea8a12a7543fc9887c9489a3ccc643bf74",
+  "reviewed_at": "2026-12-25T22:10:41Z",
+  "summary": "Package guard works with GNU awk"
 }
 ```
 <!-- architecture-review:end -->

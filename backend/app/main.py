@@ -147,6 +147,8 @@ from app.api.identity.projects import router as projects_router
 from app.api.identity.second_factor import admin_router as admin_second_factor_router
 from app.api.identity.second_factor import router as second_factor_router
 from app.api.identity.second_factor_policy import router as second_factor_policy_router
+from app.api.identity.self_credentials import admin_router as admin_self_credentials_router
+from app.api.identity.self_credentials import router as self_credentials_router
 from app.api.identity.vpn_reserved_ranges import router as vpn_reserved_ranges_router
 from app.api.mcp import auth_router as mcp_oauth_router
 from app.api.mcp import root_router as mcp_root_router
@@ -429,6 +431,8 @@ _AUDIT_PREFIX_MAP: list[tuple[str, str]] = [
     ("/api/v1/instances", "instance"),
     ("/api/v1/gpu-reservations", "gpu_reservation"),
     ("/api/v1/keypairs", "keypair"),
+    ("/api/v1/profile/credentials/applications", "application_credential"),
+    ("/api/v1/profile/credentials/access-keys", "access_key"),
     ("/api/v1/networks", "network"),
     ("/api/v1/libraries", "library"),
     ("/api/v1/volumes", "volume"),
@@ -862,6 +866,8 @@ app.include_router(second_factor_router, prefix="/api/v1/profile", tags=["profil
 app.include_router(admin_second_factor_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_profile_password_router, prefix="/api/v1/admin/identity", tags=["admin-identity"])
 app.include_router(profile_activity_router, prefix="/api/v1/profile/activity", tags=["profile-activity"])
+app.include_router(self_credentials_router, prefix="/api/v1/profile/credentials", tags=["profile"])
+app.include_router(admin_self_credentials_router, prefix="/api/v1/admin", tags=["admin-identity"])
 app.include_router(admin_activity_router, prefix="/api/v1/admin", tags=["admin-activity"])
 app.include_router(interactions_router, prefix="/api/v1/activity", tags=["activity"])
 app.include_router(experience_router, prefix="/api/v1/activity", tags=["experience"])

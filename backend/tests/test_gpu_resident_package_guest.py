@@ -1,10 +1,11 @@
 """Package work in a resident guest: the reply parser, and the scripts in real containers with systemd and apt.
 
 The container part needs Docker and is opt-in, because it builds images from the distribution archives:
-``AFTERGLOW_TEST_PACKAGE_IMAGES="ubuntu:22.04 ubuntu:24.04" pytest tests/test_gpu_resident_package_guest.py``
+``AFTERGLOW_TEST_PACKAGE_IMAGES="ubuntu:22.04 ubuntu:24.04 ubuntu:24.04+gawk" pytest tests/test_gpu_resident_package_guest.py``
 """
 
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -167,6 +168,12 @@ def test_log_has_no_control_characters_or_logins():
     assert len(guest.clean_log(b"x" * 100_000)) == guest.MAX_LOG
 
 
+def test_awk_variables_are_not_words_that_gnu_awk_reserves():
+    reserved = {"include", "load", "namespace", "func", "function", "switch", "case", "default", "BEGINFILE", "ENDFILE"}
+    for script in (guest.GUARD, guest.JOB):
+        assert not reserved & set(re.findall(r"-v ([A-Za-z_]+)=", script))
+
+
 def test_names_never_reach_the_command_line():
     command = guest.command(str(uuid4()), "run", cancel=False, started=False)
     assert command.startswith("sudo -n /bin/bash -c ")
@@ -246,10 +253,13 @@ CLEAN = (
 class Guest:
     def __init__(self, image):
         self.name = f"tarsus-packages-{uuid4().hex[:12]}"
-        base = f"tarsus-packages-base:{image.replace(':', '-').replace('/', '-')}"
+        # "ubuntu:24.04+gawk" is the image with GNU awk, which reserves words that mawk accepts as variables.
+        image, _, extra = image.partition("+")
+        base = f"tarsus-packages-base:{image.replace(':', '-').replace('/', '-')}{'-' + extra if extra else ''}"
         if subprocess.run(["docker", "image", "inspect", base], capture_output=True).returncode:
             build = f"{self.name}-build"
-            subprocess.run(["docker", "run", "--name", build, *LABEL, image, "bash", "-c", SETUP], check=True)
+            setup = SETUP.replace("apt-get install -y -q", f"apt-get install -y -q {extra}", 1)
+            subprocess.run(["docker", "run", "--name", build, *LABEL, image, "bash", "-c", setup], check=True)
             subprocess.run(["docker", "commit", build, base], check=True, capture_output=True)
             subprocess.run(["docker", "rm", build], check=True, capture_output=True)
         subprocess.run(

@@ -68,6 +68,8 @@ data:
 
     # Swift 설정
     swift_endpoint = {{ .Values.openstack.swiftEndpoint | quote }}
+    public_auth_url = {{ .Values.openstack.publicAuthUrl | default "" | quote }}
+    public_s3_endpoint = {{ .Values.openstack.publicS3Endpoint | default "" | quote }}
     swift_upload_timeout = {{ .Values.openstack.swiftUploadTimeout }}
     trash_retention_days = {{ .Values.openstack.trashRetentionDays }}
 

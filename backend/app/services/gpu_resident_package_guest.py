@@ -62,7 +62,7 @@ GUARD = r"""#!/bin/bash
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 dir=${0%/*}
-awk -v include="$(<"$dir/include")" -v agreed="$dir/agreed" -v native="$(dpkg --print-architecture)" '
+awk -v with_gpu="$(<"$dir/include")" -v agreed="$dir/agreed" -v native="$(dpkg --print-architecture)" '
     BEGIN { while ((getline line < agreed) > 0) ok[line] = 1 }
     !body { if ($0 == "") body = 1; next }
     NF != 9 { print "Afterglow: unexpected package list"; bad = 1; next }
@@ -71,7 +71,7 @@ awk -v include="$(<"$dir/include")" -v agreed="$dir/agreed" -v native="$(dpkg --
         arch = $6 == "-" ? $3 : $7
         name = $1 (arch == native || arch == "all" || arch == "-" ? "" : ":" arch)
         if ($9 == "**REMOVE**" && !(name in ok)) { print "Afterglow: removal not agreed: " name; bad = 1 }
-        if (include != 1 && $1 ~ /@PROTECTED@/) { print "Afterglow: protected package: " name; bad = 1 }
+        if (with_gpu != 1 && $1 ~ /@PROTECTED@/) { print "Afterglow: protected package: " name; bad = 1 }
     }
     END { if (bad || !body || !seen) { print "AFTERGLOW-GUARD-REFUSED"; exit 1 } }
 ' >&2
@@ -172,9 +172,9 @@ classify() {
 
 # A copy of the package database in which protected packages are on hold: used to plan without changing the guest.
 plan_status() {
-    awk -v include="$include" '
+    awk -v with_gpu="$include" '
         /^Package: / { name = $2 }
-        /^Status: / && include != 1 && name ~ /@PROTECTED@/ { sub(/^Status: install /, "Status: hold ") }
+        /^Status: / && with_gpu != 1 && name ~ /@PROTECTED@/ { sub(/^Status: install /, "Status: hold ") }
         { print }
     ' /var/lib/dpkg/status >"$dir/status"
 }
@@ -332,7 +332,7 @@ transaction() {
     local label=$1 rc sizes download new old
     shift
     phase plan
-    plan_status
+    plan_status || fail apt_failed
     apt-get "${apt_options[@]}" "${plan_options[@]}" -s "$@" >"$dir/out" 2>&1; rc=$?
     if (( rc )); then
         cat "$dir/out"
@@ -468,7 +468,7 @@ if [[ $update == all ]]; then
         transaction upgrade --with-new-pkgs upgrade
         if [[ $kind == check ]]; then
             # What a full upgrade would remove, so that the manager can agree to exactly that.
-            plan_status
+            plan_status || fail apt_failed
             apt-get "${apt_options[@]}" "${plan_options[@]}" -s dist-upgrade 2>/dev/null |
                 awk -v native=":$native" '$1 == "Remv" { sub(native "$", "", $2); print "removal upgrade", $2 }' |
                 sort -u >>"$dir/report"
