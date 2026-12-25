@@ -33,7 +33,8 @@ const writeRevision = writable(0);
 const initial = (): ComposerState => ({ mode: 'compose', composition: defaultFlavorComposition(), quantityPending: { vcpus: false, ram_mb: false, gpu_count: false }, quantityRevision: 0, draftScope: '', selectedId: null, options: null, history: [], loading: false, refreshing: false, error: null, backgroundError: null, historyLoading: false, historyError: null, saving: false, saveError: null, unknown: false, ready: false, canWrite: false });
 const tupleKey = (value: FlavorComposition) => JSON.stringify([value.vcpus, value.ram_mb, value.gpu_profile_id, value.gpu_count]);
 
-function deriveOptions(snapshot: FlavorComposerSnapshot, tuple: FlavorComposition): FlavorComposerOptions {
+/** What a snapshot allows for one size: the choices of each resource while the others stay as they are. */
+export function deriveOptions(snapshot: FlavorComposerSnapshot, tuple: FlavorComposition): FlavorComposerOptions {
 	type Variant = FlavorComposerSnapshot['variants'][number];
 	type Region = Variant['regions'][number];
 	const axisFits = (value: number, axis: Region['vcpus']) => Number.isInteger(value) && axis.step > 0 && value >= axis.min && value <= axis.max && value % axis.step === 0;

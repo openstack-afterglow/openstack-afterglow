@@ -8,7 +8,9 @@ import json
 import math
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
@@ -51,6 +53,20 @@ _SESSION_FIELDS = (
 )
 _OPTIONS_TIMEOUT = 45
 _OPERATION_TTL = 86400
+
+
+@dataclass(frozen=True)
+class FixedGpu:
+    """A resize that keeps its GPUs and whose server leaves its host before the new one is created."""
+
+    profile_id: str
+    count: int
+    # The free range on the instance's own host, given a probe flavor. None: there is none that is proven.
+    own_host: Callable[[FlavorInfo], Awaitable[dict | None]]
+    # Whether a flavor composed from the current policy asks for exactly the same GPUs as the instance has.
+    same_gpu: Callable[[FlavorInfo], bool]
+    # Sizes that already exist, the only ones when nothing can be composed.
+    existing: tuple[tuple[int, int], ...] = ()
 
 
 def _digest(value):
@@ -252,6 +268,7 @@ async def options(
     availability_zone=None,
     resize: instance_resize.ResizeTarget | None = None,
     resize_pending: asyncio.Future | None = None,
+    fixed_gpu: FixedGpu | None = None,
 ):
     """``resize_pending`` is a resize target still being resolved. Everything that does not need it (policy,
     directory, state, probes) runs meanwhile and it is awaited just before the evaluation. A rejection here
@@ -266,6 +283,7 @@ async def options(
                 deadline=asyncio.get_running_loop().time() + _OPTIONS_TIMEOUT - 1,
                 resize=resize,
                 resize_pending=resize_pending,
+                fixed_gpu=fixed_gpu,
             )
     except (TimeoutError, HTTPException):
         return ComposerOptions(
@@ -405,7 +423,29 @@ def _variant(profile_id, count, flavor, regions, policy, *, enabled, publication
     return ComposerVariant(**values, status="available")
 
 
-async def _options(conn, project_id, *, availability_zone=None, deadline=None, resize=None, resize_pending=None):
+def _existing_only(regions, sizes):
+    """The sizes that exist and lie in a region, each as a region of its own."""
+
+    def inside(value, axis):
+        return axis["min"] <= value <= axis["max"] and value % axis["step"] == 0
+
+    return [
+        {key: {"min": value, "max": value, "step": value} for key, value in (("vcpus", vcpus), ("ram_mb", ram_mb))}
+        for vcpus, ram_mb in dict.fromkeys(sizes)
+        if any(inside(vcpus, region["vcpus"]) and inside(ram_mb, region["ram_mb"]) for region in regions)
+    ]
+
+
+async def _options(
+    conn,
+    project_id,
+    *,
+    availability_zone=None,
+    deadline=None,
+    resize=None,
+    resize_pending=None,
+    fixed_gpu: FixedGpu | None = None,
+):
     with request_phases.phase("policy"):
         policy = await flavor_automation_policy.load_policy()
     try:
@@ -424,7 +464,11 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
         if active and (limits.get(profile["resource_class"], 0) == -1 or limits.get(profile["resource_class"], 0) >= 1)
     ]
     hosts = [host for host in policy["hosts"] if not host["removed"]]
-    variants = [(None, 0), *((profile, count) for count in range(1, 17) for profile in profiles)]
+    if fixed_gpu is not None:
+        profiles = [profile for profile in profiles if profile["name"] == fixed_gpu.profile_id]
+        variants = [(profile, fixed_gpu.count) for profile in profiles]
+    else:
+        variants = [(None, 0), *((profile, count) for count in range(1, 17) for profile in profiles)]
     try:
         state_deadline = deadline if deadline is not None else asyncio.get_running_loop().time() + _OPTIONS_TIMEOUT - 1
         async with asyncio.timeout_at(state_deadline):
@@ -466,7 +510,9 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
     regions = {}
     evaluated = {}
     evaluation_failed = False
-    if state["enabled"]:
+    # Without composition an existing size can still be used by an instance that keeps its GPUs.
+    usable = state["enabled"] or fixed_gpu is not None
+    if usable:
         with request_phases.phase("evaluate"):
             try:
                 remaining = (
@@ -489,6 +535,15 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
                             same_flavor=False,
                         )
                     }
+                    for probe in probes if fixed_gpu is not None else ():
+                        if probe is None:
+                            continue
+                        found = regions.setdefault(probe.id, [])
+                        own = await fixed_gpu.own_host(probe)
+                        if own is not None:
+                            found.append(own)
+                        if not state["enabled"] or not fixed_gpu.same_gpu(probe):
+                            regions[probe.id] = _existing_only(found, fixed_gpu.existing)
             except (TimeoutError, HTTPException):
                 evaluation_failed = True
     results = [
@@ -498,7 +553,7 @@ async def _options(conn, project_id, *, availability_zone=None, deadline=None, r
             evaluated.get(probe.id) if probe else None,
             regions.get(probe.id, []) if probe else [],
             policy,
-            enabled=state["enabled"] and not evaluation_failed,
+            enabled=usable and not evaluation_failed,
             publication_limits=limits,
             credit={"vcpus": resize.current.vcpus, "ram_mb": resize.current.ram} if resize else None,
         )
@@ -627,6 +682,40 @@ async def resolve(conn, project_id, info, operation_id, *, admin=False, availabi
     return evaluated[0]
 
 
+async def compose(request: FlavorComposition) -> FlavorInfo | None:
+    """The flavor that ``save`` would publish for these coordinates, without any write; None when it cannot."""
+    if not (await managed_flavors._load())["enabled"]:
+        return None
+    coordinates = request.model_dump()
+    try:
+        shape = _shape(await flavor_automation_policy.load_policy(), coordinates)
+    except ValueError:
+        return None
+    return _flavor(shape, coordinates) if shape is not None else None
+
+
+async def retained(flavor: FlavorInfo) -> bool:
+    """Whether reconciliation keeps this flavor published. One whose publication was interrupted is withdrawn."""
+    if flavor.extra_specs.get(managed_flavors.MARKER) != managed_flavors.OWNER:
+        return True
+    state = await managed_flavors._load()
+    if not state["enabled"] or flavor.id in state["custom_intents"]:
+        return True
+    policy = await flavor_automation_policy.load_policy()
+    hosts = [host for host in policy["hosts"] if not host["removed"]]
+    return any(shape["id"] == flavor.id for shape in managed_flavors.standard_shapes(hosts, policy["gpu_profiles"]))
+
+
+async def _admitted(flavor, fits) -> str:
+    """Like ``_status``; a caller that frees room first decides about hosts itself, never about quota."""
+    status = _status(flavor)
+    if status == "available" or fits is None or flavor is None or flavor.eligibility is None:
+        return status
+    if any(not blocker.code.startswith("host_capacity_") for blocker in flavor.eligibility.blockers):
+        return status
+    return "available" if await fits(flavor) else status
+
+
 @identity_roles._complete_mutation
 async def save(
     conn,
@@ -638,7 +727,9 @@ async def save(
     admin=False,
     availability_zone=None,
     resize=None,
+    fits: Callable[[FlavorInfo], Awaitable[bool]] | None = None,
 ):
+    """``fits`` replaces the free-host check for a resize whose server leaves its host first."""
     signature = await _authorize(info, project_id, admin=admin, write=True)
     actor = _actor(info, project_id)
     coordinates = request.model_dump()
@@ -684,9 +775,10 @@ async def save(
         if resize and evaluated and any(blocker.code == "same_flavor" for blocker in evaluated[0].eligibility.blockers):
             # Before any native write: publishing the current shape cannot change the VM.
             raise HTTPException(409, "flavor_composition_same_as_current")
-        if not evaluated or _status(evaluated[0]) != "available":
+        status = await _admitted(evaluated[0], fits) if evaluated else "unavailable"
+        if status != "available":
             raise HTTPException(
-                409 if evaluated and _status(evaluated[0]) == "insufficient" else 503,
+                409 if status == "insufficient" else 503,
                 "flavor_composition_not_selectable",
             )
         directory = await managed_flavors._pool_projects()
@@ -722,7 +814,7 @@ async def save(
                 raise HTTPException(503, "flavor_composition_readback_unavailable")
             item = visible[fid].model_copy(update={"composition": coordinates})
             evaluated = await _evaluate(conn, project_id, [item], availability_zone, resize=resize)
-            if not evaluated or _status(evaluated[0]) != "available":
+            if not evaluated or await _admitted(evaluated[0], fits) != "available":
                 raise HTTPException(409, "flavor_composition_not_selectable")
             await managed_flavors._fence(lease, state["revision"])
             # Only positively read-back publication becomes a durable reusable intent.

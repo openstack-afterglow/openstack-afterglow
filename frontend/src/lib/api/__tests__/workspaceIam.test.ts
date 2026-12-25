@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { api } = vi.hoisted(() => ({ api: { get: vi.fn(), put: vi.fn(), post: vi.fn() } }));
 vi.mock('../client', () => ({ api }));
-import { workspaceIam, adminDomainBudgets, quotaBlocked, type DomainBudgets } from '../workspaceIam';
+import { workspaceIam, adminDomainBudgets, clearedFields, derivedBackupGigabytes, domainRoom, quotaBlocked, type DomainBudgets } from '../workspaceIam';
 import type { IamSession } from '../domainIam';
 
 const session = (overrides: Partial<IamSession> = {}): IamSession => ({ token: () => 'token', domainId: 'domain', userId: 'user', isCurrent: () => true, canSubmit: () => true, ...overrides });
@@ -58,5 +58,18 @@ describe('workspace quota API authority and mutation contracts', () => {
 		const data = { allocation_blocked: true, operations: [] } as unknown as DomainBudgets;
 		expect(quotaBlocked(data)).toBe(true);
 		expect(quotaBlocked({ ...data, allocation_blocked: false })).toBe(false);
+	});
+	it('derives the room of a project without guessing unknown or unlimited values', () => {
+		const data = { ceilings: { backups: 10, cores: -1 }, allocations: { backups: { limit: 8, status: 'ready' } }, project_allocations: { a: { backups: { limit: 3, in_use: 1 } } } } as unknown as DomainBudgets;
+		expect(domainRoom(data, 'a', 'backups')).toBe(5);
+		expect(domainRoom(data, 'a', 'cores')).toBeUndefined();
+		expect(domainRoom(data, 'b', 'backups')).toBeNull();
+		expect(domainRoom({ ...data, allocations: { backups: { limit: -1, status: 'unlimited', within_budget: false } } }, 'a', 'backups')).toBeNull();
+		expect(domainRoom({ ...data, allocations: { backups: { limit: 40, status: 'ready', within_budget: false } } }, 'a', 'backups')).toBe(0);
+	});
+	it('names only later policy fields that a save removes and derives the backup capacity', () => {
+		expect(clearedFields({ backups: 5, cores: 1 }, {})).toEqual(['backups']);
+		expect(clearedFields({ backups: 5 }, { backups: 0 })).toEqual([]);
+		expect([derivedBackupGigabytes(-1), derivedBackupGigabytes(0), derivedBackupGigabytes(10)]).toEqual([-1, 0, 30]);
 	});
 });

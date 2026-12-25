@@ -8,6 +8,7 @@ import { refreshAuthState } from '$lib/utils/authSession';
 import { t } from '$lib/i18n/ns/admin-identity';
 import { t as td } from '$lib/i18n/ns/domain-admin';
 import { t as tp } from '$lib/i18n/ns/compute-pools';
+import { t as tw } from '$lib/i18n/ns/workspace-iam';
 import { t as gpuT } from '$lib/i18n/ns/gpu-quota-requests';
 import QuotasPage from '../../../../../routes/admin/quotas/+page.svelte';
 
@@ -18,6 +19,11 @@ vi.mock('$lib/api/client', () => ({
 }));
 vi.mock('$lib/stores/projectNames', () => ({ projectNames: { loadMetadata: mocks.metadata } }));
 const originalAuth = get(auth);
+
+const budgets = (domain: string, extra = {}) => ({ domain_id: domain, revision: 4, ceilings: {}, defaults: {}, enforcement_scope: 'afterglow_project_allocations', defaults_future_only: true, drift: false, allocations: {}, projects: [], operations: [], allocation_blocked: false, blocking_operation_id: null, ...extra });
+const budgetDomain = (path: string) => path.match(/^\/api\/v1\/admin\/domains\/([^/]+)\/quotas$/)?.[1];
+/** Editing one project is an explicit exception, so its picker is closed at first. */
+const openException = async () => fireEvent.click(await screen.findByRole('button', { name: t('quotaPage.exceptionOpen') }));
 
 describe('quota domain and dependent project pickers', () => {
 	beforeEach(() => {
@@ -33,6 +39,7 @@ describe('quota domain and dependent project pickers', () => {
 		mocks.get.mockImplementation((path: string) => {
 			if (path.startsWith('/api/v1/admin/gpu-quota-requests?')) return Promise.resolve({ items: [], next_cursor: null });
 			if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true }, { id: 'd-b', name: 'Domain B', enabled: true }] });
+			if (budgetDomain(path)) return Promise.resolve(budgets(budgetDomain(path)!));
 			const poolDomain = path.match(/^\/api\/v1\/admin\/domains\/([^/]+)\/compute-pool$/)?.[1];
 			if (poolDomain) return Promise.resolve({ domain_id: poolDomain, state: 'unmanaged', revision: 0, enabled: false, limits: {}, project_limits: {}, usage: {}, available: {}, projects: [], policy_ready: false, control_scope: 'afterglow', gpu_profiles: [] });
 			return Promise.resolve({ compute: { cores: { limit: 8, in_use: 2 } }, volume: null, network: null, file_storage: null });
@@ -60,6 +67,7 @@ describe('quota domain and dependent project pickers', () => {
 		expect(domainPicker.textContent).toContain(td('scope.choose'));
 		await fireEvent.click(domainPicker);
 		await fireEvent.click(await screen.findByRole('option', { name: /Domain A/ }));
+		await openException();
 		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
 		expect(await screen.findByRole('option', { name: /p-a/ })).toBeTruthy();
 		expect(screen.queryByRole('option', { name: /p-b/ })).toBeNull();
@@ -85,6 +93,7 @@ describe('quota domain and dependent project pickers', () => {
 		await waitFor(() => expect(mocks.metadata).toHaveBeenLastCalledWith('fresh-token', 'admin-project', 'admin'));
 		await waitFor(() => expect(mocks.get).toHaveBeenCalledWith('/api/v1/admin/domains', 'fresh-token', 'admin-project'));
 		await screen.findByRole('button', { name: td('scope.domain') });
+		await openException();
 		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
 		expect(await screen.findByRole('option', { name: /p-a/ })).toBeTruthy();
 	});
@@ -92,6 +101,7 @@ describe('quota domain and dependent project pickers', () => {
 	it('preserves picker selection and unsaved project quota inputs through a same-session bearer refresh', async () => {
 		render(QuotasPage);
 		await screen.findByRole('button', { name: td('scope.domain') });
+		await openException();
 		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
 		await fireEvent.click(await screen.findByRole('option', { name: /p-a/ }));
 		const cores = await screen.findByTestId('quota-compute-cores');
@@ -113,6 +123,7 @@ describe('quota domain and dependent project pickers', () => {
 		mocks.get.mockImplementation((path: string) => {
 			if (path.startsWith('/api/v1/admin/gpu-quota-requests?')) return Promise.resolve({ items: [], next_cursor: null });
 			if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true }] });
+			if (budgetDomain(path)) return Promise.resolve(budgets(budgetDomain(path)!));
 			if (path.endsWith('/compute-pool')) return state === 'failed' ? Promise.reject(new Error('pool lookup failed')) : state === 'pending' ? new Promise(() => {}) : Promise.resolve({ domain_id: 'd-a', state, enabled: state === 'active', revision: 3, limits: { CPU: 100, MEMORY_MB: 999999 }, project_limits: {}, usage: {}, available: {}, projects: [], policy_ready: true, control_scope: 'afterglow', gpu_profiles: [] });
 			if (path === '/api/v1/admin/quotas/p-a') return Promise.resolve({ compute: { cores: { limit: limits.cores, in_use: 2, reserved: 1 }, ram: { limit: limits.ram, in_use: 2048, reserved: 1024 } }, volume: null, network: null, file_storage: null });
 			throw new Error(`Unexpected path: ${path}`);
@@ -121,6 +132,7 @@ describe('quota domain and dependent project pickers', () => {
 		render(QuotasPage);
 		await fireEvent.click(await screen.findByRole('button', { name: td('scope.domain') }));
 		await fireEvent.click(await screen.findByRole('option', { name: /Domain A/ }));
+		await openException();
 		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
 		await fireEvent.click(await screen.findByRole('option', { name: /p-a/ }));
 		const cores = await screen.findByTestId('quota-compute-cores') as HTMLInputElement;
@@ -146,6 +158,7 @@ describe('quota domain and dependent project pickers', () => {
 		mocks.get.mockImplementation((path: string) => {
 			if (path.startsWith('/api/v1/admin/gpu-quota-requests?')) return Promise.resolve({ items: [], next_cursor: null });
 			if (path === '/api/v1/admin/domains') return Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true }] });
+			if (budgetDomain(path)) return Promise.resolve(budgets(budgetDomain(path)!));
 			if (path.endsWith('/compute-pool')) return Promise.resolve({ domain_id: 'd-a', state: 'unmanaged', revision: 0, enabled: false, limits: {}, project_limits: {}, usage: {}, available: {}, projects: [], policy_ready: false, control_scope: 'afterglow' });
 			if (path === '/api/v1/admin/quotas/p-a') return Promise.resolve({ compute: null, volume: null, network: { port: { limit: 10, in_use: 0 }, network: { limit: 5, in_use: 0 }, subnet: { limit: 5, in_use: 0 }, router: { limit: 5, in_use: 0 }, floatingip: { limit: 5, in_use: 0 }, security_group: { limit: 5, in_use: 0 }, security_group_rule: { limit: 50, in_use: 0 } }, file_storage: null });
 			return Promise.resolve({});
@@ -154,6 +167,7 @@ describe('quota domain and dependent project pickers', () => {
 		render(QuotasPage);
 		await fireEvent.click(await screen.findByRole('button', { name: td('scope.domain') }));
 		await fireEvent.click(await screen.findByRole('option', { name: /Domain A/ }));
+		await openException();
 		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
 		await fireEvent.click(await screen.findByRole('option', { name: /p-a/ }));
 		const port = await screen.findByTestId('quota-network-port');
@@ -161,5 +175,39 @@ describe('quota domain and dependent project pickers', () => {
 		await fireEvent.click(screen.getByTestId('save-network-btn'));
 		await screen.findByText(expected());
 		expect(screen.queryByText(t('quotaForm.saveFailed'))).toBeNull();
+	});
+
+	it('starts from the domain limits and opens project editing only as an explicit exception', async () => {
+		const previous = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => budgetDomain(path) ? Promise.resolve(budgets('d-a', {
+			ceilings: { backups: 10, gigabytes: 100 }, drift: true, over_allocated: { backups: 5 },
+			allocations: { backups: { limit: 15, status: 'ready', within_budget: false }, gigabytes: { limit: 60, status: 'ready', within_budget: true } },
+			usage: { backups: { in_use: 7, reserved: 0, status: 'ready' }, gigabytes: { in_use: 40, reserved: 0, status: 'ready' } },
+			derived: { backup_gigabytes: { ceiling: 300, limit: 180, status: 'ready', in_use: 25, reserved: 0 } },
+		})) : previous(path));
+		render(QuotasPage);
+		await fireEvent.click(await screen.findByRole('button', { name: td('scope.domain') }));
+		await fireEvent.click(await screen.findByRole('option', { name: /Domain A/ }));
+		expect((await screen.findAllByText(tw('overBy', { value: '5' }))).length).toBeGreaterThan(0);
+		expect((screen.getByLabelText(tw('field.backups')) as HTMLInputElement).value).toBe('10');
+		expect(screen.getByTestId('domain-backup-capacity').textContent).toBe(tw('domainBackupCapacity', { ceiling: '300', allocated: '180', used: '25' }));
+		expect(screen.queryByRole('button', { name: t('quotaSelector.label') })).toBeNull();
+		expect(screen.queryByText(tw('field.per_volume_gigabytes'))).toBeNull();
+		await openException();
+		await fireEvent.click(screen.getByRole('button', { name: t('quotaSelector.label') }));
+		await fireEvent.click(await screen.findByRole('option', { name: /p-a/ }));
+		await screen.findByTestId('quota-compute-cores');
+		await fireEvent.click(screen.getByRole('button', { name: t('quotaPage.exceptionClose') }));
+		expect(screen.queryByTestId('quota-compute-cores')).toBeNull();
+		expect(mocks.put).not.toHaveBeenCalled();
+	});
+	it('does not offer a domain limit for a personal domain', async () => {
+		const previous = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string) => path === '/api/v1/admin/domains' ? Promise.resolve({ items: [{ id: 'd-a', name: 'Domain A', enabled: true, kind: 'personal' }] }) : previous(path));
+		render(QuotasPage);
+		await fireEvent.click(await screen.findByRole('button', { name: td('scope.domain') }));
+		await fireEvent.click(await screen.findByRole('option', { name: /Domain A/ }));
+		await screen.findByText(t('quotaPage.domainNotManaged'));
+		expect(mocks.get.mock.calls.some(([path]) => budgetDomain(path))).toBe(false);
 	});
 });

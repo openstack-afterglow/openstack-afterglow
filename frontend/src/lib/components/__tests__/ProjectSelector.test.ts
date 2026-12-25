@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api/errors';
 import type * as ClientModule from '$lib/api/client';
 import ProjectSelector from '../ProjectSelector.svelte';
+import { t as tq } from '$lib/i18n/ns/workspace-iam';
 import CreateProjectModal from '../projects/CreateProjectModal.svelte';
 import IamProjects from '../iam/IamProjects.svelte';
 import { api } from '$lib/api/client';
@@ -397,6 +398,17 @@ describe('authorized workspace selector', () => {
 		await fireEvent.click(submit);
 		await screen.findByText(t('createRejected'));
 		expect(submit.disabled).toBe(false); expect(api.post).toHaveBeenCalledOnce();
+	});
+
+	it('names the domain limit that refused a new project', async () => {
+		vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, 'quota_unlimited_not_allowed:backups'));
+		render(CreateProjectModal, { domainId: home.id, domainName: home.name, onClose: vi.fn(), onSuccess: vi.fn() });
+		const input = screen.getByRole('textbox', { name: t('projectName') }) as HTMLInputElement;
+		await waitFor(() => expect(input.disabled).toBe(false));
+		await fireEvent.input(input, { target: { value: 'New project' } });
+		await fireEvent.click(screen.getByRole('button', { name: t('create') }));
+		await screen.findByText(tq('problem.quota_unlimited_not_allowed', { field: tq('field.backups') }));
+		expect(screen.queryByText(t('createRejected'))).toBeNull();
 	});
 
 	it.each(['login', 'aba', 'unmount'] as const)('does not publish a late nested project create after %s', async (kind) => {

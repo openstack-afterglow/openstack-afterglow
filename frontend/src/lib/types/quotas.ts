@@ -16,7 +16,11 @@ export interface ComputeQuotas {
 export interface VolumeQuotas {
 	volumes?: QuotaLimit;
 	snapshots?: QuotaLimit;
+	backups?: QuotaLimit;
 	gigabytes?: QuotaLimit;
+	per_volume_gigabytes?: QuotaLimit;
+	/** Read only: always derived from `gigabytes` by the server. */
+	backup_gigabytes?: QuotaLimit;
 	[key: string]: QuotaLimit | undefined;
 }
 export interface NetworkQuotas {
@@ -49,7 +53,7 @@ export interface Quotas {
 	errors?: Record<string, string>;
 }
 export interface QuotaUpdateResponse {
-	status: 'updated' | 'partial';
+	status: 'updated' | 'partial' | 'unknown';
 	updated: string[];
 	errors: Record<string, string>;
 }

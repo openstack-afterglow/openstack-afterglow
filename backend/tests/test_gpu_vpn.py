@@ -780,6 +780,66 @@ async def test_a_booking_prepares_the_gateway_and_client_without_a_manager(env):
     }
 
 
+async def _prepared(env, monkeypatch, principal, resident_id, on_sleep):
+    """Run a booking's preparation to its end; ``on_sleep`` changes the world between two passes."""
+    passes = []
+
+    async def sleep(_):
+        passes.append(None)
+        assert len(passes) < 20, "the preparation never stops"
+        on_sleep(len(passes))
+
+    monkeypatch.setattr(gpu_vpn, "asyncio", SimpleNamespace(create_task=asyncio.create_task, sleep=sleep))
+    await gpu_vpn.prepare(principal, resident_id)
+    while gpu_vpn._preparing:
+        await asyncio.gather(*gpu_vpn._preparing.values())
+        await asyncio.sleep(0)
+    return len(passes)
+
+
+async def test_a_booking_connects_a_gateway_that_boots_slowly_without_another_request(env, monkeypatch):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    env.waygate.boot_status = "PROVISIONING"
+
+    def boot(count):
+        if count == 3:
+            for server in env.waygate.servers.values():
+                server["status"] = "ACTIVE"
+
+    assert await _prepared(env, monkeypatch, ALICE, resident_id, boot) == 3
+    (row,) = await rows(env, GpuVpnGateway)
+    assert row.step == "ready"
+    assert env.waygate.writes("POST server") == 1
+
+
+async def test_preparation_stops_when_the_gateway_fails_and_does_not_replace_it(env, monkeypatch):
+    resident_id = await add_resident(env)
+    await book(env, resident_id, user="manager")
+    env.waygate.boot_status = "PROVISIONING"
+
+    def fail(count):
+        for server in env.waygate.servers.values():
+            server["status"] = "ERROR"
+
+    assert await _prepared(env, monkeypatch, MANAGER, resident_id, fail) == 1
+    (row,) = await rows(env, GpuVpnGateway)
+    assert row.step == "failed" and env.waygate.writes("POST server") == 1
+
+
+async def test_preparation_stops_when_the_booking_ends(env, monkeypatch):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    env.waygate.boot_status = "PROVISIONING"
+    ended = AsyncMock(return_value={})
+    assert (
+        await _prepared(
+            env, monkeypatch, ALICE, resident_id, lambda _: monkeypatch.setattr(gpu_vpn, "_bookings", ended)
+        )
+        == 1
+    )
+
+
 async def test_only_someone_with_a_booking_or_a_manager_may_start_a_gateway(env):
     resident_id = await add_resident(env)
     with pytest.raises(HTTPException, match="gpu_vpn_reservation_required"):
