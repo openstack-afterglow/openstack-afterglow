@@ -2557,9 +2557,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "46995cfce856dcafd53e1f1a512a8988669dc0820a10a74fc6be9c3163929bff",
-  "reviewed_at": "2026-12-24T15:42:03Z",
-  "summary": "Drover 애플리케이션 템플릿: 기존 k3s BFF 경로 허용 목록·오류 제한, 스키마 기반 생성/상세 UI"
+  "source_sha256": "57195b27ec173e59efd3ecf645bc046c38050f949174e03d7ac04083ab265739",
+  "reviewed_at": "2026-12-25T07:44:08Z",
+  "summary": "SQL127 상주 인스턴스 볼륨 대여: 이전 원장·worker·게스트 마운트·삭제 차단 경계를 검토하고 문서화"
 }
 ```
 <!-- architecture-review:end -->

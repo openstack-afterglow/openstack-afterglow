@@ -1,3 +1,0 @@
-- [ ] Add migration, restore-safe worker and guest operations.
-- [ ] Add current-project volume selection and visible release/recovery status.
-- [ ] Verify targeted suites and update rollout and user documentation.
