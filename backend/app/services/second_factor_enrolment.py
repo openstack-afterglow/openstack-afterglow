@@ -344,9 +344,12 @@ async def confirm(user_id: str, code: object) -> list[str]:
     try:
         codes = await second_factor.activate(user_id, confirmed, credential_id)
     except svc.DomainAuthConflict:
-        # A concurrent confirm won or the setup was restarted; drop only what this call made.
+        # A concurrent confirm won or the setup was restarted. Drop only what this call made,
+        # and never the credential the winner found and activated: that would lock the user out.
         if created:
-            await _ks(_delete_credential, credential_id)
+            winner = await _active(user_id)
+            if winner is None or winner.credential_id != credential_id:
+                await _ks(_delete_credential, credential_id)
         raise
     await _ks(_enforce, user_id, credential_id)
     await end_sessions(user_id)
