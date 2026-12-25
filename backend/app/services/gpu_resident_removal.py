@@ -20,7 +20,17 @@ from sqlalchemy import or_, select
 from app.config import get_settings
 from app.models.db import GpuResidentInstance
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
-from app.services import activity, auto_backup, auto_snapshot, cinder, gpu_access, gpu_resident, nova
+from app.services import (
+    activity,
+    auto_backup,
+    auto_snapshot,
+    cinder,
+    gpu_access,
+    gpu_management,
+    gpu_resident,
+    gpu_vpn,
+    nova,
+)
 from app.services import gpu_reservations as base
 from app.services import gpu_resident_resize as resize
 from app.services import gpu_resident_resize_native as native
@@ -289,11 +299,11 @@ async def stop_schedule(project_id, volume_id) -> None:
     await auto_backup.disable_auto_backup(project_id, volume_id)
 
 
-async def _prepare(conn, row, now) -> None:
+async def _prepare(conn, row, server_id, now) -> None:
     """Everything that must hold before the server, and with it the proof of its boot disk, is deleted."""
     removal = _removal(row)
     try:
-        volume = await run_native(attached_boot_volume, conn, row, row.instance_id)
+        volume = await run_native(attached_boot_volume, conn, row, server_id)
     except native.Unsafe:
         if removal.get("delete_disk"):
             raise Stop(UNPROVEN) from None
@@ -314,35 +324,47 @@ async def _prepare(conn, row, now) -> None:
             await _save(row, now, code=BUSY)
             raise Waiting
     # Nova deletes a disk with this flag together with the server, whatever the manager chose here.
-    for item in await run_native(native.attachments, conn, row.instance_id):
+    for item in await run_native(native.attachments, conn, server_id):
         if item.get("delete_on_termination") is not False:
             await checkpoint()
-            await run_native(nova.update_volume_attachment_delete_flag, conn, row.instance_id, item["volumeId"], False)
+            await run_native(nova.update_volume_attachment_delete_flag, conn, server_id, item["volumeId"], False)
     try:
-        await run_native(native.assert_disks_outlive, conn, row.instance_id)
+        await run_native(native.assert_disks_outlive, conn, server_id)
     except native.Unsafe:
         raise Stop("gpu_resident_disk_not_protected") from None
 
 
-async def _delete_server(conn, row, now) -> None:
-    """Returns when the server is gone."""
-    try:
-        server = await run_native(nova.get_server, conn, row.instance_id)
-    except ResourceNotFound:
-        return
-    if not gpu_resident._server_matches(row, server):
+async def _servers(conn, row, private) -> list:
+    if row.instance_id:
+        try:
+            return [await run_native(nova.get_server, conn, row.instance_id)]
+        except ResourceNotFound:
+            return []
+    # A crash or a lost answer may have left a private server whose ID was never recorded.
+    return await gpu_resident._find_resident_servers(conn, row.resident_id) if private else []
+
+
+async def _delete_server(conn, row, now, private) -> None:
+    """Returns when the server, and what Afterglow created for the management path of a private one, are gone."""
+    servers = await _servers(conn, row, private)
+    if not all(gpu_resident._server_matches(row, server) for server in servers):
         raise Stop("gpu_resident_instance_identity_unverified")
-    if getattr(server, "task_state", None) != "deleting":
-        await _prepare(conn, row, now)
-        if row.floating_ip:
-            await gpu_access.release_floating_ip(conn, row.instance_id, row.floating_ip)
+    for server in servers:
+        server_id = base._native_field(server, "id")
+        if getattr(server, "task_state", None) == "deleting":
+            continue
+        await _prepare(conn, row, server_id, now)
+        if private:
+            await gpu_management.release_addresses(conn, row, server_id)
+        elif row.floating_ip:
+            await gpu_access.release_floating_ip(conn, server_id, row.floating_ip)
         await _save(row, now)
-        await run_native(nova.delete_server, conn, row.instance_id)
-    try:
-        await run_native(nova.get_server, conn, row.instance_id)
-    except ResourceNotFound:
-        return
-    raise Waiting
+        await run_native(nova.delete_server, conn, server_id)
+    if servers and await _servers(conn, row, private):
+        raise Waiting
+    if private:
+        await gpu_management.release_addresses(conn, row, None)
+        await gpu_management.release_group(conn, row)
 
 
 def kept_name(row, volume_id, now) -> str:
@@ -443,13 +465,16 @@ async def _disk(conn, row, now) -> str:
 
 async def advance(row: GpuResidentInstance, now) -> bool:
     """One pass. True when the server, and the disk if that was chosen, are proven gone."""
-    if row.management != "managed" or not (row.instance_id or recorded_volume(row)):
+    if row.management != "managed":
+        return True
+    vpn = await gpu_vpn.resident_settings(row.resident_id)
+    private = vpn is not None and vpn.private_only
+    if not (private or row.instance_id or recorded_volume(row)):
         return True
     outcome = None
     try:
         async with gpu_resident._resident_connection(row) as conn:
-            if row.instance_id:
-                await _delete_server(conn, row, now)
+            await _delete_server(conn, row, now, private)
             outcome = await _disk(conn, row, now)
     except (Waiting, Superseded):
         return False
@@ -461,6 +486,8 @@ async def advance(row: GpuResidentInstance, now) -> bool:
             code, status = str(exc), "error"
         elif isinstance(exc, native.Unsafe):
             code, status = UNPROVEN, "error"
+        elif isinstance(exc, gpu_management.Unusable):
+            code = str(exc)
         else:
             LOG.warning("GPU resident removal remains unresolved (resident=%s)", row.resident_id, exc_info=True)
         try:
@@ -468,7 +495,8 @@ async def advance(row: GpuResidentInstance, now) -> bool:
         except Superseded:
             pass
         return False
-    await _report(row, outcome, now)
+    if row.instance_id or recorded_volume(row):
+        await _report(row, outcome, now)
     return True
 
 

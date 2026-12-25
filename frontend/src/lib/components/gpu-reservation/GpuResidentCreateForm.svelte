@@ -33,7 +33,7 @@
 	const SSH_USER = /^[a-z_][a-z0-9_\-]{0,31}$/;
 	const ownId = $props.id();
 
-	let { projectId, management, managementAccount, residents, loading, labelledBy, vpnAvailable = false, onchanged, oncatalog, saving = $bindable(false) }: {
+	let { projectId, management, managementAccount, residents, loading, labelledBy, vpnAvailable = false, vpnOnlyAvailable = false, onchanged, oncatalog, saving = $bindable(false) }: {
 		projectId: string;
 		management: ResidentManagement;
 		managementAccount?: string | null;
@@ -42,6 +42,8 @@
 		labelledBy: string;
 		/** Offers private-only instances: the reservation VPN can enforce who reaches them. */
 		vpnAvailable?: boolean;
+		/** Whether the management network that private-only instances need is set up. */
+		vpnOnlyAvailable?: boolean;
 		onchanged: () => void | Promise<void>;
 		oncatalog: (catalog: Catalog) => void;
 		saving?: boolean;
@@ -228,7 +230,7 @@
 			availability_zone: null,
 			security_groups: [],
 			boot_volume_size_gb: disk,
-			...(vpnAvailable && vpnOnly ? { vpn_only: true } : {}),
+			...(vpnAvailable && vpnOnlyAvailable && vpnOnly ? { vpn_only: true } : {}),
 			...(protection.body ? { protection: protection.body } : {}),
 		};
 		const previousFlavorId = selected?.id;
@@ -349,9 +351,9 @@
 			{#if vpnAvailable}
 				<div>
 					<label class="inline-flex min-h-11 items-center gap-2 text-sm text-ink-0">
-						<input type="checkbox" name="vpn_only" class="accent-accent" bind:checked={vpnOnly} disabled={saving} aria-describedby={`${ownId}-vpn-only-help`} />{tv('create.vpnOnly')}
+						<input type="checkbox" name="vpn_only" class="accent-accent" bind:checked={vpnOnly} disabled={saving || !vpnOnlyAvailable} aria-describedby={`${ownId}-vpn-only-help`} />{tv('create.vpnOnly')}
 					</label>
-					<p id={`${ownId}-vpn-only-help`} class="max-w-3xl text-sm text-ink-2">{tv('create.vpnOnlyHelp')}</p>
+					<p id={`${ownId}-vpn-only-help`} class="max-w-3xl text-sm text-ink-2">{vpnOnlyAvailable ? tv('create.vpnOnlyHelp') : tv('create.vpnOnlyNeedsSetup')}</p>
 				</div>
 			{/if}
 			<fieldset class="min-w-0 space-y-3" disabled={saving} inert={saving}>

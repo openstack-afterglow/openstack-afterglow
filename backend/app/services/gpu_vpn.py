@@ -14,7 +14,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.models.db import GpuReservation, GpuResidentInstance
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
-from app.services import domain_scope, gpu_access
+from app.services import domain_scope, gpu_access, gpu_management
 from app.services import gpu_reservations as base
 from app.services import gpu_vpn_reconcile as reconcile
 from app.services.gpu_vpn_waygate import Rejected, Unknown, Waygate, supports_policy
@@ -301,6 +301,7 @@ async def overview(principal: dict) -> dict:
     ]
     return {
         "available": await _available(gateways),
+        "private_only_available": gpu_management.configured(),
         "can_manage": manager,
         "residents": items,
         "gateways": [

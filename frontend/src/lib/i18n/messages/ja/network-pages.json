@@ -45,6 +45,7 @@
 	"floatingIpCard.empty": "Floating IPがありません",
 	"floatingIpCard.select": "{address}を選択",
 	"floatingIpCard.unassigned": "未割り当て",
+	"floatingIpCard.managementOnly": "Afterglowの管理専用で、接続先ではありません",
 	"networks.loadFailed": "取得に失敗しました（{status}）",
 	"networks.serverError": "サーバーエラー",
 	"networks.onlyOwnedDefault": "現在のプロジェクトが所有するネットワークのみデフォルトネットワークに設定できます。",

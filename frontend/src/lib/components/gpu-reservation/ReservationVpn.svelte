@@ -17,10 +17,12 @@
 	const IDLE_POLL_MS = 30_000;
 	const id = $props.id();
 
-	let { refreshKey = '', available = $bindable(false) }: {
+	let { refreshKey = '', available = $bindable(false), privateOnlyAvailable = $bindable(false) }: {
 		/** Changes whenever the viewer's bookings change, so new or ended access shows without waiting for the timer. */
 		refreshKey?: string;
 		available?: boolean;
+		/** Whether a manager may register an instance that has a private IP only. */
+		privateOnlyAvailable?: boolean;
 	} = $props();
 
 	let view = $state.raw<VpnOverview | null>(null);
@@ -43,7 +45,7 @@
 		active = scope;
 		// Another person or project must never see what was loaded before.
 		view = null;
-		available = false;
+		available = privateOnlyAvailable = false;
 		stale = sending = editOpen = false;
 		error = '';
 		drafts = {};
@@ -102,6 +104,7 @@
 		// Waygate is off or cannot enforce destinations: hide everything.
 		view = next.available ? next : null;
 		available = Boolean(next.available);
+		privateOnlyAvailable = available && Boolean(next.private_only_available);
 		stale = false;
 	}
 

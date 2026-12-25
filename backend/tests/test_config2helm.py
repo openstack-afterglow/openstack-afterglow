@@ -86,6 +86,14 @@ def cfg():
     }
 
 
+def test_reservation_vpn_management_path_reaches_the_values(cfg):
+    cfg["reservation_vpn"] = {"management_network_id": "net-1", "management_source_cidrs": "172.30.0.11/32"}
+    assert config2helm.convert(cfg, False)["reservationVpn"] == {
+        "managementNetworkId": "net-1",
+        "managementSourceCidrs": "172.30.0.11/32",
+    }
+
+
 def test_public_values_exclude_all_private_fields(cfg):
     cfg["logging"] = {"log_level": "WARNING", "password": "private-logging"}
     cfg["smtp"]["invitation"] = {"token_expiry_days": 3, "secret": "private-invitation"}

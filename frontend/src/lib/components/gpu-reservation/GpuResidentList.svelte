@@ -11,7 +11,7 @@
 	import type { FlavorOption } from '$lib/types/flavor';
 	import type { ResidentInstance } from '$lib/types/gpuReservation';
 	import type { NetworkInfo } from '$lib/types/networks';
-	import { residentErrorText, residentManagementLabel, residentRemovalLabel, residentRemovalStuck, residentResizeUnfinished, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { residentAddress, residentErrorText, residentManagementLabel, residentRemovalLabel, residentRemovalStuck, residentResizeUnfinished, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
 
 	interface Catalog {
 		flavors: FlavorOption[];
@@ -63,7 +63,8 @@
 
 {#snippet status(resident: ResidentInstance)}
 	<Pill tone="neutral">{residentManagementLabel(resident.management)}</Pill>
-	<Pill tone={resident.ready ? 'success' : resident.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(resident.status)}</Pill>
+	{@const shown = residentShownStatus(resident)}
+	<Pill tone={resident.ready ? 'success' : shown === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(shown)}</Pill>
 	{#if resident.last_error_code}
 		<p class="mt-1 max-w-52 break-words text-xs text-ink-2">{residentErrorText(resident.last_error_code)}</p>
 	{/if}
@@ -92,7 +93,7 @@
 					<dl>
 						<div><dt>{t('column.project')}</dt><dd>{row.project ?? '—'}</dd></div>
 						<div><dt>{t('column.spec')}</dt><dd>{row.gpu}</dd>{#if row.spec}<dd>{row.spec}</dd>{/if}</div>
-						<div><dt>{tr('resident.floatingIp')}</dt><dd class="font-mono">{row.resident.floating_ip ?? '—'}</dd></div>
+						<div><dt>{tr('resident.floatingIp')}</dt><dd class="font-mono">{residentAddress(row.resident) ?? '—'}</dd></div>
 					</dl>
 					{#snippet details()}
 						<dl>
@@ -130,7 +131,7 @@
 							<td class="max-w-44 break-all">{row.image ?? '—'}</td>
 							<td class="max-w-44 break-all">{row.network ?? '—'}</td>
 							<td>{@render status(row.resident)}</td>
-							<td class="font-mono">{row.resident.floating_ip ?? '—'}</td>
+							<td class="font-mono">{residentAddress(row.resident) ?? '—'}</td>
 							<td>{@render residentActions(row.resident)}</td>
 						</tr>
 					{/each}

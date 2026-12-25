@@ -34,6 +34,7 @@ from app.services import (
     compute_pools,
     gpu_access,
     gpu_keys,
+    gpu_management,
     gpu_resident_ssh,
     gpu_vpn,
     gpu_vpn_reconcile,
@@ -67,7 +68,7 @@ def _scope(token_info: dict) -> tuple[str, str, str]:
     return project_id, domain_id, user_id
 
 
-def _resident_dto(row: GpuResidentInstance, *, manager: bool) -> dict[str, Any]:
+def _resident_dto(row: GpuResidentInstance, *, manager: bool, vpn: GpuResidentVpn | None = None) -> dict[str, Any]:
     data: dict[str, Any] = {
         "resident_id": row.resident_id,
         "name": row.name,
@@ -84,7 +85,9 @@ def _resident_dto(row: GpuResidentInstance, *, manager: bool) -> dict[str, Any]:
                 "management": row.management,
                 "ssh_user": row.ssh_user,
                 "instance_name": row.instance_request.get("instance_name"),
-                "floating_ip": row.floating_ip,
+                # The address people connect to, never the one kept for Afterglow's own SSH.
+                "floating_ip": gpu_management.user_address(row, vpn),
+                "private_only": vpn is not None and vpn.private_only,
                 "flavor_id": row.instance_request.get("flavor_id"),
                 "image_id": row.instance_request.get("image_id"),
                 "network_id": row.instance_request.get("network_id"),
@@ -202,11 +205,15 @@ async def get_settings(token_info: dict) -> dict[str, Any]:
             .scalars()
             .all()
         )
+        vpns = {
+            vpn.resident_id: vpn
+            for vpn in await session.scalars(select(GpuResidentVpn).where(GpuResidentVpn.domain_id == domain_id))
+        }
     result = {
         "domain_id": domain_id,
         "mode": mode,
         "can_manage": manager,
-        "resident_instances": [_resident_dto(row, manager=manager) for row in rows],
+        "resident_instances": [_resident_dto(row, manager=manager, vpn=vpns.get(row.resident_id)) for row in rows],
     }
     if manager:
         result["management_account"] = gpu_resident_ssh.management_account(domain_id)
@@ -307,6 +314,7 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
     linked = request.management == "linked"
     if request.vpn_only:
         await gpu_vpn.require_usable()
+        await gpu_management.check_request(conn, project_id, request.network_id, request.security_groups)
     if not linked and ssh_user != default_ssh_user:
         raise HTTPException(422, "gpu_resident_management_account_invalid")
     from app.services import gpu_resident_protection
@@ -340,7 +348,7 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                             or (not linked and _requested_manifest(existing) == manifest)
                         )
                     ):
-                        return _resident_dto(existing, manager=True)
+                        return _resident_dto(existing, manager=True, vpn=await session.get(GpuResidentVpn, resident_id))
                     raise HTTPException(409, "gpu_resident_idempotency_conflict")
                 count = await session.scalar(
                     select(func.count())
@@ -402,11 +410,13 @@ async def add_resident(conn, token_info: dict, request: GpuResidentInstanceReque
                 session.add(row)
                 try:
                     await session.flush()
+                    vpn = None
                     if request.vpn_only:
-                        session.add(gpu_vpn.new_settings(row, now, private_only=True, network_id=request.network_id))
+                        vpn = gpu_vpn.new_settings(row, now, private_only=True, network_id=request.network_id)
+                        session.add(vpn)
                         await session.flush()
                     await lease.assert_owned()
-                    result = _resident_dto(row, manager=True)
+                    result = _resident_dto(row, manager=True, vpn=vpn)
                     await session.commit()
                 except IntegrityError:
                     await _delete_trust(trust_id)
@@ -463,7 +473,7 @@ async def remove_resident(token_info: dict, resident_id: str, request=None) -> d
         row.status = "removing"
         row.last_error_code = None
         row.updated_at = base._db_time(now)
-        result = _resident_dto(row, manager=True)
+        result = _resident_dto(row, manager=True, vpn=await session.get(GpuResidentVpn, resident_id))
         await session.commit()
         return result
 
@@ -598,7 +608,7 @@ async def create_resident_reservation(
             gpu_indices=indices,
             ssh_public_key=public_key,
             note=request.note,
-            floating_ip=resident.floating_ip,
+            floating_ip=gpu_management.user_address(resident, await session.get(GpuResidentVpn, resident_id)),
             fixed_ip=resident.fixed_ip,
             revision=secrets.token_hex(16),
             created_at=base._db_time(now),
@@ -858,6 +868,16 @@ def _resident_usage_schedule():
     )
 
 
+async def _management_group(conn, row: GpuResidentInstance, vpn: GpuResidentVpn) -> str:
+    try:
+        return await gpu_management.prepare_group(conn, row, vpn)
+    except (gpu_management.Unusable, DispatcherUnavailable):
+        raise
+    except Exception:
+        _logger.warning("GPU resident security group unavailable (resident=%s)", row.resident_id, exc_info=True)
+        raise gpu_management.Unusable("gpu_resident_policy_unavailable") from None
+
+
 async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
     from app.api.compute.instances import create_instance_for_gpu_reservation
     from app.models.compute import CreateInstanceRequest
@@ -933,9 +953,13 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
                     row.resident_id, {"provisioning"}, "error", now=now, error_code="gpu_resident_manifest_invalid"
                 )
                 return
+            vpn = await gpu_vpn.resident_settings(row.resident_id)
+            private = {}
+            if vpn is not None and vpn.private_only:
+                private["management_group"] = await _management_group(conn, row, vpn)
             try:
                 response = await create_instance_for_gpu_reservation(
-                    request, conn, actor, None, resident_id=row.resident_id
+                    request, conn, actor, None, resident_id=row.resident_id, **private
                 )
             except Exception:
                 await _set_resident(
@@ -961,6 +985,9 @@ async def _provision_resident(row: GpuResidentInstance, now: datetime) -> None:
         await _set_resident(
             row.resident_id, {"provisioning"}, "error", now=now, error_code="gpu_resident_delegation_missing"
         )
+    except gpu_management.Unusable as exc:
+        # Nothing was created yet, and the manager or an administrator can put it right.
+        await _set_resident(row.resident_id, {"provisioning"}, "pending", now=now, error_code=str(exc))
     except HTTPException as exc:
         await _set_resident(
             row.resident_id,
@@ -1007,6 +1034,23 @@ def _server_matches(row: GpuResidentInstance, server: Any) -> bool:
     return isinstance(metadata, dict) and metadata.get("afterglow_gpu_resident_id") == row.resident_id
 
 
+async def _unreachable_code(conn, row: GpuResidentInstance, address: str, private: bool, managed_path: bool) -> str:
+    """Why management SSH may have failed, as far as it can be told from outside the guest."""
+    if managed_path:
+        return gpu_management.ADDRESS_UNREACHABLE
+    if private:
+        return "gpu_resident_private_address_unreachable" if row.management == "linked" else gpu_management.UNCONFIGURED
+    if row.management != "linked":
+        try:
+            if await run_native(gpu_management.ssh_closed, conn, row.instance_id, address):
+                return "gpu_resident_ssh_port_closed"
+        except DispatcherUnavailable:
+            raise
+        except Exception:
+            _logger.warning("Security groups could not be read (resident=%s)", row.resident_id, exc_info=True)
+    return gpu_resident_ssh.UNAVAILABLE
+
+
 async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
     """Keep the registered VM running and reachable; never replace it silently."""
     async with _resident_connection(row) as conn:
@@ -1039,7 +1083,7 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
         elif state == "ACTIVE":
             address = row.floating_ip
             vpn = await gpu_vpn.resident_settings(row.resident_id)
-            private, port = False, None
+            private, port, managed_path = False, None, False
             try:
                 if row.management == "linked":
                     address = await gpu_access.linked_ssh_address(conn, row.instance_id)
@@ -1049,13 +1093,20 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
                     private = vpn is not None and vpn.private_only
                 if private or (vpn is not None and vpn.enabled):
                     port = await gpu_access.private_port(conn, row.instance_id)
-                if private:
-                    # floating_ip holds the management SSH address; here it is the private one.
+                managed_path = private and row.management != "linked" and gpu_management.configured()
+                if private and not managed_path:
+                    # Without a management network only a controller that is routed to the tenant network gets in.
                     address = port[0] if port else None
-                elif not address and row.management != "linked":
+                elif not private and not address and row.management != "linked":
                     address = await gpu_access.ensure_floating_ip(conn, row.instance_id)
                 if port is not None or (vpn is not None and not private):
                     await gpu_vpn.record_address(row, port, private_only=private, now=now)
+                if managed_path:
+                    address = await gpu_management.ensure(conn, row, vpn) if port else None
+            except gpu_management.Unusable as exc:
+                # Keep an address that worked before: ended bookings are still revoked through it.
+                await _set_resident(row.resident_id, {row.status}, "starting", now=now, error_code=str(exc))
+                return
             except Exception:
                 address = None
             if not address:
@@ -1074,10 +1125,9 @@ async def _maintain_resident(row: GpuResidentInstance, now: datetime) -> None:
             try:
                 host_key = await gpu_resident_ssh.probe(row, address)
             except gpu_resident_ssh.ManagementSshError as exc:
-                # The worker connects to the address directly, so a network it has no route to stays not ready.
                 code = str(exc)
-                if private and code == gpu_resident_ssh.UNAVAILABLE:
-                    code = "gpu_resident_private_address_unreachable"
+                if code == gpu_resident_ssh.UNAVAILABLE:
+                    code = await _unreachable_code(conn, row, address, private, managed_path)
                 await _set_resident(
                     row.resident_id,
                     {row.status},
@@ -1328,7 +1378,7 @@ async def _grant(row: GpuReservation, now: datetime) -> None:
         "active",
         now=now,
         instance_id=resident.instance_id,
-        floating_ip=resident.floating_ip,
+        floating_ip=gpu_management.user_address(resident, await gpu_vpn.resident_settings(resident.resident_id)),
         fixed_ip=resident.fixed_ip,
     )
 

@@ -21,7 +21,7 @@
 	import type { NetworkInfo } from '$lib/types/networks';
 	import { MAX_HORIZON_MS, statusHoldsResidentWindow } from '$lib/utils/gpuReservationWindow';
 	import { createPrivateViewScope } from '$lib/utils/privateViewScope';
-	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentManagementLabel, residentStatusLabel } from '$lib/utils/residentStatus';
+	import { bookingResizeNotice, reservationStatusLabel, residentErrorText, residentAddress, residentManagementLabel, residentShownStatus, residentStatusLabel } from '$lib/utils/residentStatus';
 
 	let { residentId, inPanel = false }: { residentId: string; inPanel?: boolean } = $props();
 
@@ -127,7 +127,7 @@
 		{#snippet actions()}
 			{#if resident}
 				{#if resident.management}<Pill tone="neutral">{residentManagementLabel(resident.management)}</Pill>{/if}
-				<Pill tone={resident.ready ? 'success' : resident.status === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(resident.status)}</Pill>
+				<Pill tone={resident.ready ? 'success' : residentShownStatus(resident) === 'error' ? 'danger' : 'neutral'}>{residentStatusLabel(residentShownStatus(resident))}</Pill>
 			{/if}
 			{#if details?.canManage && sameProject && resident?.instance_id}
 				<Button href={`/dashboard/compute/instances/${encodeURIComponent(resident.instance_id)}`}>{t('detail.instance')}</Button>
@@ -166,7 +166,7 @@
 					</div>
 					{@render summaryRow(t('column.image'), details.image)}
 					{@render summaryRow(t('column.network'), details.network)}
-					{@render summaryRow(tr('resident.floatingIp'), resident.floating_ip)}
+					{@render summaryRow(tr('resident.floatingIp'), residentAddress(resident))}
 					{#if resident.last_error_code}
 						{@render summaryRow(t('management.error'), residentErrorText(resident.last_error_code))}
 					{/if}

@@ -69,7 +69,9 @@ export interface ResidentInstance {
 	management?: ResidentManagement;
 	ssh_user?: string;
 	instance_name?: string | null;
+	/** The address people connect to: public, or private when ``private_only``. */
 	floating_ip?: string | null;
+	private_only?: boolean;
 	flavor_id?: string | null;
 	image_id?: string | null;
 	network_id?: string | null;
