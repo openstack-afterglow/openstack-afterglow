@@ -1582,6 +1582,7 @@ async def test_lumen_key_billing_transport_does_not_log_private_exception(api_cl
         "usage/timeseries?bucket=day&range=30d&scope=domain",
         "usage/keys?scope=domain",
         "usage/records?limit=50&source=api&scope=domain",
+        "usage/rates?window=hour&scope=domain&api_key_id=4&model=claude%2Fopus",
     ],
 )
 async def test_lumen_usage_forwards_domain_scope_and_refusal(api_client, path):
@@ -1608,6 +1609,56 @@ async def test_lumen_usage_forwards_domain_scope_and_refusal(api_client, path):
     assert response.status_code == 403
     assert response.json() == {"detail": "domain_manager_required"}
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,body", [(200, b'{"window":"hour","limits":[]}'), (404, b'{"detail":"Not Found"}')])
+async def test_lumen_usage_rates_keep_the_answer_private_and_unchanged(api_client, status, body):
+    """A 404 reaches the browser as is: this Lumen release has no rates route."""
+    app.dependency_overrides[get_token_info] = _authenticated
+
+    async def handler(request):
+        assert str(request.url) == "http://isolated.test/v1/usage/rates?window=hour"
+        return HttpxResponse(
+            status,
+            headers={"content-type": "application/json", "cache-control": "public, max-age=60"},
+            stream=httpx.ByteStream(body),
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.get("/api/v1/chat/usage/rates?window=hour")
+    assert response.status_code == status
+    assert response.content == body
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_lumen_refusal_keeps_its_code_source_and_retry_after(api_client):
+    """The browser tells a Lumen limit from a provider limit by these exact values."""
+    app.dependency_overrides[get_token_info] = _authenticated
+    body = b'{"detail":{"code":"provider_rate_limited"}}'
+
+    async def handler(request):
+        return HttpxResponse(
+            429,
+            headers={"content-type": "application/json", "retry-after": "12", "x-lumen-limit-source": "provider"},
+            stream=httpx.ByteStream(body),
+        )
+
+    upstream = AsyncClient(transport=httpx.MockTransport(handler))
+    with (
+        patch("app.services.service_proxy._get_internal_endpoint", return_value="http://isolated.test/v1"),
+        patch("app.services.service_proxy.httpx.AsyncClient", return_value=upstream),
+    ):
+        response = await api_client.post("/api/v1/chat/runs", json={})
+    assert response.status_code == 429
+    assert response.content == body
+    assert response.headers["retry-after"] == "12"
+    assert response.headers["x-lumen-limit-source"] == "provider"
 
 
 @pytest.mark.asyncio

@@ -17,6 +17,11 @@
 	import { t as mcpT } from '$lib/i18n/ns/mcp-gallery';
 	import { api, ApiError } from '$lib/api/client';
 	import { dashboardCreditMessage, domainBillingErrorMessage } from '$lib/api/chatDomainBilling';
+	import {
+		formatLimitTime, limitRefusal, limitRefusalMessage, parseUsageRates, RATES_VIEW_HREF, ratesPath, refusalResetTime,
+		type LimitRefusal
+	} from '$lib/api/chatLimits';
+	import { t as limitsT } from '$lib/i18n/ns/chat-limits';
 	import { personalWorkspace } from '$lib/stores/personalWorkspace';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { toast } from '$lib/stores/toast';
@@ -297,6 +302,8 @@
 	let activeLeafId = $state<string | null>(null);
 	let input = $state('');
 	let error = $state<string | null>(null);
+	/** The shown error when it is a limit refusal: that message links to the limits. */
+	let limitError = $state<string | null>(null);
 	let pendingToolApprovals = $state<PendingToolApproval[]>([]);
 	let resolvingToolApprovalId = $state<string | null>(null);
 	let toolActivity = $state<string | null>(null);
@@ -1833,7 +1840,7 @@
 			} else if (status === 404) {
 				contextError = t('panel.context.notFound');
 			} else if (status === 429) {
-				contextError = t('panel.context.rateLimited');
+				contextError = limitFailureMessage(caught) ?? t('panel.context.rateLimited');
 			} else if (status !== null && status >= 500) {
 				contextError = t('panel.context.unavailable');
 			} else {
@@ -2352,8 +2359,37 @@
 		return null;
 	}
 
+	/** Names the limit now; its reset time follows when the refusal did not carry one. */
+	function limitFailureMessage(caught: unknown): string | undefined {
+		const refusal = limitRefusal(caught);
+		if (!refusal) return;
+		if (refusal.code === 'domain_credit_insufficient') {
+			// An empty pool and a spent domain limit share this code; keep the top-up guidance.
+			const message = dashboardCreditMessage(caught);
+			if (message && !$personalWorkspace) void explainLimit(refusal, message);
+			return message;
+		}
+		const message = limitRefusalMessage(refusal);
+		limitError = message;
+		if (refusal.code !== 'provider_rate_limited' && !refusal.resetsAt) void explainLimit(refusal, message);
+		return message;
+	}
+
+	async function explainLimit(refusal: LimitRefusal, message: string) {
+		try {
+			const { limits } = parseUsageRates(await api.get<unknown>(ratesPath('hour'), $auth.token ?? undefined, $auth.projectId ?? undefined, { refresh: true }));
+			const resetsAt = refusal.resetsAt ?? refusalResetTime(refusal.code, limits);
+			const explained = resetsAt ? `${message} ${limitsT('chat.resets', { time: formatLimitTime(resetsAt) })}` : message;
+			if (destroyed) return;
+			if (error === message) { error = explained; limitError = explained; }
+			if (contextError === message) contextError = explained;
+		} catch {
+			// The refusal already names the limit; an older Lumen has no rates route.
+		}
+	}
+
 	function chatFailureMessage(caught: unknown, fallback: string): string {
-		const billingMessage = dashboardCreditMessage(caught) ?? domainBillingErrorMessage(caught) ?? domainBillingAdmissionMessage(caught);
+		const billingMessage = limitFailureMessage(caught) ?? domainBillingErrorMessage(caught) ?? domainBillingAdmissionMessage(caught);
 		if (billingMessage) return billingMessage;
 		if (caught instanceof ManagedSandboxSelectionError) return managedSandboxIssueMessage(caught.code, caught.names);
 		if (caught instanceof ChatHttpError) return sandboxNativeErrorMessage(caught.message.trim()) ?? t('panel.errors.httpFailure', { status: caught.status, detail: caught.message });
@@ -2362,7 +2398,7 @@
 	}
 
 	function runFailureMessage(payload: { error_code: string; safe_message: string }, runId: string): string {
-		const sandboxMessage = dashboardCreditMessage(payload.error_code) ?? domainBillingErrorMessage(payload.error_code) ?? sandboxNativeErrorMessage(payload.error_code);
+		const sandboxMessage = limitFailureMessage(payload.error_code) ?? domainBillingErrorMessage(payload.error_code) ?? sandboxNativeErrorMessage(payload.error_code);
 		if (sandboxMessage) return sandboxMessage;
 		const code = /^[\w.-]{1,80}$/.test(payload.error_code) ? payload.error_code : 'run_failed';
 		const detail = payload.safe_message.trim();
@@ -3345,6 +3381,7 @@
 				if (approval) void resolveToolApproval(approval, decision);
 			}}
 			error={error && tempRunHistoryError ? `${error}\n${tempRunHistoryError}` : error ?? tempRunHistoryError}
+			errorLink={error && error === limitError ? { href: RATES_VIEW_HREF, label: limitsT('chat.open') } : null}
 			empty={isEmpty}
 			starterPrompts={lumenStarterPrompts}
 			onStarterPrompt={insertLumenStarterPrompt}

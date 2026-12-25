@@ -8,22 +8,41 @@
 	import ChatExtensionsManager from './ChatExtensionsManager.svelte';
 	import ChatApiKeysManager from './ChatApiKeysManager.svelte';
 	import ChatUsagePanel from './ChatUsagePanel.svelte';
+	import ChatRatesPanel from './ChatRatesPanel.svelte';
+	import { ratesPath, ratesRouteMissing } from '$lib/api/chatLimits';
+	import { t as limitsT } from '$lib/i18n/ns/chat-limits';
 	import type { ChatUsage } from '$lib/api/chatTree';
 	import { domainViewDenied, usagePath, type BillingScope, type UsageView } from '$lib/api/chatUsage';
 	import { currentDomainPool, displayDomainCredit } from '$lib/api/chatDomainBilling';
 	import Alert from '$lib/components/ui/Alert.svelte';
+	import Tabs from '$lib/components/ui/Tabs.svelte';
 
 	export type ChatSettingsSection = 'usage' | 'apikeys' | 'memory' | 'mcp' | 'tools' | 'skills';
 
+	/** Second view of the usage section; absent means the usage totals. */
+	export type ChatUsageTab = 'usage' | 'rates';
+
 	interface Props {
 		initialSection?: ChatSettingsSection;
+		initialUsageTab?: ChatUsageTab;
 	}
-	let { initialSection = 'usage' }: Props = $props();
+	let { initialSection = 'usage', initialUsageTab = 'usage' }: Props = $props();
 	let section = $state<ChatSettingsSection>('usage');
 
 	$effect(() => {
 		section = initialSection;
 	});
+
+	let requestedTab = $state<ChatUsageTab>('usage');
+	$effect(() => { requestedTab = initialUsageTab; });
+	// An older Lumen answers 404: then the page is exactly the usage totals, without tabs.
+	let ratesRoute = $state<'unknown' | 'available' | 'missing'>('unknown');
+	const ratesOffered = $derived(ratesRoute === 'available' || (ratesRoute === 'unknown' && requestedTab === 'rates'));
+	const usageTab = $derived<ChatUsageTab>(ratesOffered ? requestedTab : 'usage');
+	const usageTabs = $derived([
+		{ value: 'usage', label: limitsT('tabs.usage'), panelId: 'lumen-usage-panel' },
+		{ value: 'rates', label: limitsT('title'), panelId: 'lumen-rates-panel' }
+	]);
 
 	const sections: { key: ChatSettingsSection; label: string }[] = [
 		{ key: 'usage', get label() { return t('settings.sections.usage'); } },
@@ -77,6 +96,25 @@
 		}
 	}
 
+	async function probeRates(expectedToken: string, expectedProjectId: string | undefined, current: () => boolean) {
+		try {
+			await api.get(ratesPath('hour'), expectedToken, expectedProjectId);
+			if (current()) ratesRoute = 'available';
+		} catch (cause) {
+			// Any other failure still proves nothing is missing; the view itself reports it.
+			if (current()) ratesRoute = ratesRouteMissing(cause) ? 'missing' : 'available';
+		}
+	}
+
+	function selectUsageTab(next: ChatUsageTab) {
+		requestedTab = next;
+		void goto(`/dashboard/chat/settings?section=usage${next === 'rates' ? '&view=rates' : ''}`, {
+			replaceState: true,
+			keepFocus: true,
+			noScroll: true
+		});
+	}
+
 	function selectSection(nextSection: ChatSettingsSection) {
 		section = nextSection;
 		void goto(`/dashboard/chat/settings?section=${nextSection}`, {
@@ -93,6 +131,15 @@
 		const generation = ++usageGeneration;
 		usage = null;
 		if (currentToken) void loadUsage(currentToken, currentProjectId, currentView, generation);
+	});
+
+	$effect(() => {
+		const currentToken = token;
+		const currentProjectId = projectId;
+		if (section !== 'usage' || !currentToken) return;
+		let live = true;
+		void probeRates(currentToken, currentProjectId, () => live);
+		return () => { live = false; };
 	});
 
 	// --- 사용량 ---
@@ -143,7 +190,17 @@
 			<div class="content">
 				{#if section === 'usage'}
 					<section class="sec">
-						<h2 class="sec-title">{t('settings.usage.title')}</h2>
+						<h2 class="sec-title">{usageTab === 'rates' ? limitsT('title') : t('settings.usage.title')}</h2>
+						{#if ratesOffered}
+							<Tabs
+								id="lumen-usage-tabs"
+								value={usageTab}
+								items={usageTabs}
+								onchange={(value) => selectUsageTab(value as ChatUsageTab)}
+								ariaLabel={limitsT('tabs.label')}
+								class="mb-3"
+							/>
+						{/if}
 						{#if canViewDomain}
 							<div class="mb-3 flex gap-1" role="group" aria-label={t('usage.viewLabel')}>
 								{#each VIEWS as v (v.key)}
@@ -159,6 +216,15 @@
 							</div>
 						{/if}
 						{#if domainViewRefused}<Alert class="mb-3" flat tone="warning">{t('usage.domainViewDenied')}</Alert>{/if}
+						{#if usageTab === 'rates'}
+							<div id="lumen-rates-panel" role="tabpanel" aria-labelledby="lumen-usage-tabs-rates">
+								<!-- Filters belong to one caller, project and scope. -->
+								{#key `${$auth.userId}:${projectId}:${usageView}`}
+									<ChatRatesPanel view={usageView} ondenied={refuseDomainView} onmissing={() => { ratesRoute = 'missing'; }} />
+								{/key}
+							</div>
+						{:else}
+						<div id="lumen-usage-panel" role={ratesOffered ? 'tabpanel' : undefined} aria-labelledby={ratesOffered ? 'lumen-usage-tabs-usage' : undefined}>
 						<div class="stats">
 							<div class="stat">
 								<span class="stat-val">{fmt(monthTokens)}</span>
@@ -221,6 +287,8 @@
 						<div class="mt-4">
 							<ChatUsagePanel view={usageView} ondenied={refuseDomainView} />
 						</div>
+						</div>
+						{/if}
 					</section>
 				{:else if section === 'apikeys'}
 					<section class="sec">

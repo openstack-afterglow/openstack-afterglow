@@ -1389,6 +1389,15 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 			quota_max: 0
 		};
 	}
+	if (method === 'GET' && pathname === '/api/v1/chat/usage/rates') {
+		const counters = { requests: 0, limited: 0, errors: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
+		const window = params.get('window') ?? 'hour';
+		return {
+			generated_at: new Date().toISOString(), window, bucket: window === 'month' ? 'day' : window === 'day' ? 'hour' : 'minute', view: 'self',
+			current: { minute: counters, hour: counters, day: counters }, peak: { rpm: 0, tpm: 0, at: null }, series: [], models: [], limits: [],
+			request_limits: { rpm: null, tpm: null, enforced: false }, provider_limits: [], history_starts_at: null
+		};
+	}
 	if (method === 'GET' && pathname === '/api/v1/dashboard/usage-stats') {
 		return {
 			range: params.get('range') ?? '7d',

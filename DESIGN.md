@@ -625,6 +625,8 @@ Native axis density follows panel width, endpoint labels stay inside the plot, a
 
 Metric tooltip and expanded data-table timestamps retain the full localized date and time through the shared chart formatter; a clock-only override must not make observations on different days indistinguishable. Locale changes update these labels without translating raw measured values or exact source timestamps.
 
+The Lumen **Rate and limits** view is a tab of the existing usage section, never a second usage page. Its stacked bars keep successes, Lumen refusals, provider refusals and errors as four series, each repeated as a labeled total and in the expandable source table. Credit limits use `UsageBar` with used plus reserved, and a blocked limit adds a danger pill, its name and its local reset time. Provider limits always say they are organization-wide and shared, show the observation time and carry a warning pill once older than five minutes. Without the Lumen route the tab list disappears and the usage totals are unchanged.
+
 Keep editable topology/role/dependency canvases and external Grafana displays intact. Task progress, status icons, public artwork and user-authored Mermaid are not numerical charts. Country flow/site overlays use the native geographic projection with explicit logical-flow disclosure. Natural Earth provenance, missing/small-country selection and measured-zero versus unobserved coloring remain visible.
 
 ## Motion

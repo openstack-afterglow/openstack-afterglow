@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '$lib/stores/auth';
 import { t } from '$lib/i18n/ns/chat-settings';
 import { ApiError } from '$lib/api/errors';
+import { t as limitsT } from '$lib/i18n/ns/chat-limits';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), goto: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
@@ -215,5 +216,50 @@ describe('ChatSettings usage views', () => {
 		render(ChatSettings);
 		await screen.findByRole('heading', { level: 3, name: t('usage.byPayerTitle') });
 		expect(screen.queryByRole('heading', { name: t('domainBilling.title') })).toBeNull();
+	});
+});
+
+describe('ChatSettings rate and limits tab', () => {
+	const counters = { requests: 3, limited: 0, errors: 0, input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
+	const rates = {
+		generated_at: '2026-12-25T03:00:00Z', window: 'hour', bucket: 'minute', view: 'self',
+		current: { minute: counters, hour: counters, day: counters }, peak: { rpm: 1, tpm: 1, at: null }, series: [], models: [],
+		limits: [], request_limits: { rpm: null, tpm: null, enforced: false }, provider_limits: [], history_starts_at: null
+	};
+	function serve(ratesAnswer: () => unknown) {
+		mocks.goto.mockReset();
+		mocks.get.mockReset();
+		mocks.get.mockImplementation(async (path: string) => path.includes('/usage/rates') ? ratesAnswer()
+			: path.includes('/usage/') ? { keys: [], models: [], series: [], group_by: 'model' } : { by_source: [] });
+	}
+	afterEach(cleanup);
+	beforeEach(() => auth.update((state) => ({ ...state, token: 'token', userId: 'user-1', projectId: 'project-1', domainId: 'domain-1', isDomainManager: false })));
+
+	it('opens inside the usage section and keeps a deep link', async () => {
+		serve(() => rates);
+		render(ChatSettings);
+		await fireEvent.click(await screen.findByRole('tab', { name: limitsT('title') }));
+		expect(mocks.goto).toHaveBeenCalledWith('/dashboard/chat/settings?section=usage&view=rates', { replaceState: true, keepFocus: true, noScroll: true });
+		expect(await screen.findByRole('heading', { name: limitsT('current.title') })).toBeTruthy();
+		expect(screen.getByRole('heading', { level: 2, name: limitsT('title') })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('tab', { name: limitsT('tabs.usage') }));
+		expect(screen.getByRole('heading', { level: 2, name: t('settings.usage.title') })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: limitsT('current.title') })).toBeNull();
+	});
+
+	it.each(['usage', 'rates'] as const)('shows only the usage totals when Lumen has no rates route (opened on %s)', async (initialUsageTab) => {
+		serve(() => { throw new ApiError(404, 'Not Found'); });
+		render(ChatSettings, { initialUsageTab });
+		expect(await screen.findByText(t('usage.sourcesTitle'))).toBeTruthy();
+		await waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
+		expect(screen.getByRole('heading', { level: 2, name: t('settings.usage.title') })).toBeTruthy();
+		expect(screen.queryByText(limitsT('title'))).toBeNull();
+	});
+
+	it('keeps the view offered when Lumen is only temporarily failing', async () => {
+		serve(() => { throw new ApiError(503, 'down'); });
+		render(ChatSettings, { initialUsageTab: 'rates' });
+		expect(await screen.findByText(limitsT('loadFailed'))).toBeTruthy();
+		expect(screen.getByRole('tab', { name: limitsT('title') })).toBeTruthy();
 	});
 });

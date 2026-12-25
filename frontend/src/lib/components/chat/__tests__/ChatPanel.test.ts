@@ -15,6 +15,8 @@ import { experienceHealth, installExperienceCollector, type ExperienceCollectorC
 
 import { managedSandboxTools, setManagedSandboxTools } from '$lib/stores/managedSandboxTools';
 import type { McpSettingsPage } from '$lib/api/mcpCatalog';
+import { t as limitsT } from '$lib/i18n/ns/chat-limits';
+import { formatLimitTime, limitLabel } from '$lib/api/chatLimits';
 import { t as mcpT } from '$lib/i18n/ns/mcp-gallery';
 import { t as studioT } from '$lib/i18n/ns/chat-studio';
 const mocks = vi.hoisted(() => ({
@@ -1942,6 +1944,41 @@ describe('ChatPanel', () => {
 		await fireEvent.input(screen.getByRole('textbox'), { target: { value: '테스트' } });
 		await fireEvent.click(screen.getByRole('button', { name: '전송' }));
 		expect(await screen.findByText('HTTP 429: Model quota exceeded')).toBeTruthy();
+	});
+
+	async function sendTemporary() {
+		render(ChatPanel);
+		await screen.findByRole('button', { name: 'Model 1' });
+		await fireEvent.click(screen.getByTitle('저장되지 않는 임시 채팅'));
+		await fireEvent.input(screen.getByRole('textbox'), { target: { value: '테스트' } });
+		await fireEvent.click(screen.getByRole('button', { name: '전송' }));
+	}
+
+	it.each(['admission', 'run'] as const)('names the exact limit and its reset time for a refused message (%s)', async (stage) => {
+		const resets_at = '2027-01-01T00:00:00Z';
+		const routes = mocks.get.getMockImplementation()!;
+		mocks.get.mockImplementation((path: string, ...rest: unknown[]) => path.includes('/usage/rates') ? Promise.resolve({
+			generated_at: at, current: { minute: {}, hour: {}, day: {} }, peak: {}, series: [], models: [], provider_limits: [],
+			limits: [{ kind: 'user_monthly', api_key_id: null, label: null, used: 5, reserved: 0, limit: 5, unit: 'credits', resets_at, blocked: true }]
+		}) : routes(path, ...rest));
+		if (stage === 'admission') mocks.createRun.mockRejectedValue(Object.assign(new mocks.ChatHttpError('Request failed', 402), { code: 'user_monthly_limit' }));
+		else mocks.followRun.mockImplementation(async function* () {
+			yield event(1, 'run.failed', { status: 'failed', message_id: null, error_code: 'user_monthly_limit', safe_message: 'limit' });
+		});
+		await sendTemporary();
+		const link = await screen.findByRole('link', { name: limitsT('chat.open') });
+		expect(link.getAttribute('href')).toBe('/dashboard/chat/settings?section=usage&view=rates');
+		const alert = link.closest('[role="alert"]') as HTMLElement;
+		expect(alert.textContent).toContain(limitsT('chat.refused', { limit: limitLabel('user_monthly') }));
+		await waitFor(() => expect(screen.getByRole('link', { name: limitsT('chat.open') }).closest('[role="alert"]')?.textContent)
+			.toContain(limitsT('chat.resets', { time: formatLimitTime(resets_at) })));
+	});
+
+	it('says the provider is rate limiting and when to retry', async () => {
+		mocks.createRun.mockRejectedValue(Object.assign(new mocks.ChatHttpError('Request failed', 429), { refusal: { code: 'provider_rate_limited', retryAfterSeconds: 20 } }));
+		await sendTemporary();
+		expect(await screen.findByText(`${limitsT('chat.provider')} ${limitsT('chat.retryAfter', { seconds: 20 })}`)).toBeTruthy();
+		expect(screen.getByRole('link', { name: limitsT('chat.open') })).toBeTruthy();
 	});
 
 	it('shows the safe failure code and detail after an accepted run, without an HTTP status', async () => {
