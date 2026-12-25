@@ -2649,7 +2649,7 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "4e85e30236778829bf251166ac77893054461029171646f80e2fdbe76ad60d1a",
-  "reviewed_at": "2026-12-25T23:37:53Z",
+  "reviewed_at": "2026-12-25T23:43:26Z",
   "summary": "Package operations report only their own changes"
 }
 ```
