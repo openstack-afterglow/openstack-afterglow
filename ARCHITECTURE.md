@@ -2601,9 +2601,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "5c4c466b19b7b1ae71b7e41244185401ed36d279f695b3da5439d11d6d2a2053",
-  "reviewed_at": "2026-12-25T18:51:02Z",
-  "summary": "GitHub accounts as resident booking access (keys resolved on the server) and managed resident instances without expiry; no migration"
+  "source_sha256": "d0e58fdeff252d70fae9b06b44dfdf739aee9891ad84a825ee78a809560e540e",
+  "reviewed_at": "2026-12-25T19:15:18Z",
+  "summary": "Resident size, domain quota delegation, GitHub booking keys and gateway preparation"
 }
 ```
 <!-- architecture-review:end -->
