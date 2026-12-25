@@ -268,6 +268,8 @@ Nova `nova-compute`와 hypervisor의 정확한 `host_ip`를 매핑하고, schedu
 
 30초보다 오래된 snapshot/probe는 현재 값과 NIC 관측을 비우고 exporter 상태를 `unknown`으로 바꾸며 과거 history는 과거 관측으로 남깁니다. Nova inventory 관측이 오래되면 heartbeat도 `unknown`입니다. `not_collected`, `redis_unavailable`, `snapshot_invalid`, `snapshot_stale`, `discovery_failed`, `target_limit` 등은 `error`로 표시하며 **빈 응답·null은 건강함의 증거가 아닙니다**. Exporter HTTP 200이어도 metrics parsing/완전성은 별도입니다. Nova heartbeat와 Afterglow→exporter reachability는 서로 다른 관측이며 실제 ping, host 간 통신, 데이터 plane 정상 또는 물리 장비 생존을 보장하지 않습니다.
 
+하이퍼바이저 화면은 이 실측을 `hypervisors`·`gpu-hosts`의 할당과 호스트별 한 행으로 합칩니다. 대응 순서는 (1) `service_host`와 관측된 compute 이름, (2) 하이퍼바이저 이름, (3) `host_ip`와 관측 주소이며 대소문자만 무시합니다. 짧은 이름과 전체 도메인 이름을 추측으로 잇지 않고, 여러 하이퍼바이저가 공유하는 값은 어느 쪽에도 대응하지 않습니다. 대응하지 않는 compute 호스트는 이유와 함께 별도 행으로 남습니다. 스토리지 노드는 Nova heartbeat가 없으므로 "보고 없음"으로 표시합니다.
+
 ---
 
 ## 인프라 토폴로지와 호스트 관측
@@ -501,7 +503,7 @@ UI: [로그인 모니터링](/admin/monitoring/logins).
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/api/v1/admin/hypervisors` | 컴퓨트 하이퍼바이저 상세 목록(호스트별 vCPU/RAM/디스크/VM 수) |
+| `GET` | `/api/v1/admin/hypervisors` | 컴퓨트 하이퍼바이저 상세 목록(호스트별 vCPU/RAM/디스크/VM 수). `service_host`(Nova `service.host`)와 `host_ip`는 [`host-health`](#호스트-건강-관측-host-health)의 compute 이름·주소와 대응하고, `collected_at`은 캐시된 응답이라도 Nova를 실제로 읽은 UTC 시각 |
 | `GET` | `/api/v1/admin/hypervisors/{hypervisor_id}` | 특정 하이퍼바이저 상세 |
 | `GET` | `/api/v1/admin/compute-hosts` | 마이그레이션 대상 선택용 컴퓨트 호스트 목록 |
 | `PUT` | `/api/v1/admin/hypervisors/{hypervisor_id}/service` | 연결 상태와 별개로 해당 호스트의 `nova-compute` 스케줄링 변경. 본문 `{ "status": "enabled" }` 또는 `{ "status": "disabled", "reason": "점검 사유" }`; 비활성화 사유 필수 |
@@ -1329,9 +1331,9 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 | `GET` | `/api/v1/admin/gpu-hosts` | Placement 기반 호스트별 GPU 집계(개별/병합/요약/타입) |
 | `GET` | `/api/v1/admin/gpu-hosts/raw` | Placement 원본 데이터(디버깅용) |
 
-`gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다.
+`gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다. `collected_at`은 Placement를 읽은 UTC 시각이고, `unread_hosts`는 inventory 조회에 실패한 호스트 이름입니다. 이 호스트의 GPU 수는 0이 아니라 **알 수 없음**입니다.
 
-`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다. 응답 형식은 바뀌지 않았습니다.
+`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다.
 
 ### GPU 디바이스 카탈로그
 

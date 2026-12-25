@@ -313,7 +313,7 @@ const targets = {
 				"src/routes/admin/monitoring/aodh/settings/page.test.ts",
 				"src/lib/config/nav.test.ts",
 				"src/lib/components/__tests__/AdminSidebar.test.ts",
-				"src/lib/components/admin/hypervisors/HostHealthPanel.test.ts",
+				"src/lib/components/admin/hypervisors/__tests__/hostInventory.test.ts",
 				"src/lib/components/admin/infrastructure-topology/__tests__",
 				"src/lib/stores/__tests__/infrastructureTopologyController.test.ts",
 				"src/lib/components/admin/traffic/__tests__",
