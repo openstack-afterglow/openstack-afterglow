@@ -117,6 +117,8 @@
 	"loans.countLimit": "Umefikia kikomo cha volumu zilizoazimwa kwenye instansi hii. Rudisha moja kisha ujaribu tena.",
 	"loans.permission": "Huna ruhusa ya kusimamia volumu katika mradi wenye volumu hii.",
 	"loans.unavailable": "Volumu hii haiwezi kuazimwa kwa sasa. Angalia hali yake kisha ujaribu tena.",
+	"loans.returnUnavailable": "Volumu haikuazimwa kwa sababu Afterglow haikuweza kuthibitisha kuwa inaweza kurudishwa. Bado iko katika mradi wake wa awali. Jaribu tena baada ya muda mfupi. Tatizo likiendelea, mwombe msimamizi akague ufikiaji uliokabidhiwa Afterglow kwa mradi huo.",
+	"loans.sourceQuota": "Mradi wa awali tayari umezidi kiwango chake cha volumu, kwa hiyo hauwezi kuipokea tena. Futa volumu usizohitaji au omba kiwango kikubwa zaidi, kisha ujaribu tena.",
 	"loans.transferWait": "Inasubiri Cinder au instansi. Itajaribiwa tena kiotomatiki.",
 	"loans.transferRefused": "Mradi wa instansi haukuweza kupokea volumu. Inabaki kwenye mradi wa awali.",
 	"loans.mountFailed": "Volumu haikuweza kuunganishwa au kupachikwa. Data haijabadilika, na volumu inarudishwa kwenye mradi wa awali.",
