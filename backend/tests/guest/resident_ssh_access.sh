@@ -94,6 +94,13 @@ setsid -f setpriv --reuid alice --regid alice --init-groups --inh-caps=+sys_admi
     unshare --user --map-root-user --map-auto setpriv --reuid 33 --regid 33 --clear-groups sleep 7110 >/w/unshare 2>&1
 check "a process with a subordinate UID runs" retry bash -c 'ps -o uid=,args= -C sleep | grep 7110 | grep -vw "$(id -u alice)"'
 login alice alice 'cp /bin/sleep /tmp/alice-sleep; chmod 4755 /tmp/alice-sleep'
+# Volumes that alice and bob work on.
+for user in alice bob; do
+    install -d "/mnt/afterglow/$user/data"
+    mount -t tmpfs -o nosuid,nodev,mode=0700,uid="$(id -u "$user")" tmpfs "/mnt/afterglow/$user/data"
+    login "$user" "$user" "cd /mnt/afterglow/$user/data && echo kept > result && setsid -f sleep 7302 >/dev/null 2>&1 3>>result"
+done
+check "a volume in use is not unmounted" bash -c '! umount /mnt/afterglow/alice/data && mountpoint -q /mnt/afterglow/alice/data'
 check "a multiplexed session works" ssh -S /w/mux "${options[@]}" alice@127.0.0.1 true
 check "a repeated grant ends nothing" grant alice "$A" alice "$later" 0,2
 check "the user services run" retry pgrep -u alice -f 'sleep 710[78]'
@@ -114,6 +121,9 @@ check "the forwarded port is closed" not timeout 3 bash -c 'read -r -n 3 x < /de
 check "no cron or at job is left" bash -c '[ -z "$(find /var/spool/cron -type f -user alice)" ] && [ ! -e /var/spool/cron/crontabs/alice ]'
 check "lingering is off" not test -e /var/lib/systemd/linger/alice
 check "files are kept" grep -q kept /home/alice/data
+check "files on the volume are kept" grep -q kept /mnt/afterglow/alice/data/result
+check "an ordinary unmount works after the withdrawal" umount /mnt/afterglow/alice/data
+check "a volume another user works on stays mounted" bash -c '! umount /mnt/afterglow/bob/data && grep -q kept /mnt/afterglow/bob/data/result'
 check "home files are kept" grep -q ExecStart /home/alice/.config/systemd/user/back.service
 check "another booking, management, ubuntu and root work" others_work
 check "the other booking's process and cron job are kept" bash -c "pgrep -u bob -f 'sleep 7301' && crontab -u bob -l"
