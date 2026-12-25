@@ -126,7 +126,32 @@ Memory 자동 사양 확장은 GPU 없는CPU당4/8/16GiB와 신규 `mem.*` 이�
 
 저장 이력과 native flavor는 같은 원자적 transaction이 아닙니다. Native 요청 이후 오류·응답 불명은 생성 실패의 증거가 아니며 exact UUID·claim·native spec/ACL을 먼저 읽어 확인하고 blind replay/삭제로 복구하지 마세요. Graph lease는 협조하는 Afterglow writer만 조정하며 외부 Nova writer와 SQL/Redis/native 사이의 원자적 commit은 제공하지 않습니다. Browser 자원 초안은 이 브라우저의 actor/home/target/surface에 속하고 권한·비밀·사용 일정 동의는 저장하지 않습니다. 이 source 변경은 운영 서비스 교체·공유 DB/native 쓰기·실제 GPU guest scheduling qualification을 수행하지 않습니다.
 
-별도 GPU/audio alias 요청은 Nova가 같은 물리 카드의 두 기능을 함께 선택한다는 보장이 없으므로 managed GPU flavor는 GPU alias만 요청합니다. Canonical OpenStack 예시도 단일 GPU alias를 설정하고 guest에서 GPU PCI function만 확인합니다. 같은 IOMMU group의 오디오 function은 guest alias에서 제외해도 host VFIO 바인딩·group viability 검토가 필요할 수 있습니다. 기존 저장 프로필의 audio companion은 관리자 정책 화면에서 해제하고 다시 저장하세요. 이 source 변경은 기존 Nova flavor나 운영 host 설정을 자동 변경하지 않으며 실제 guest scheduling은 운영 환경에서 별도 검증해야 합니다.
+별도 GPU/audio alias 요청은 Nova가 같은 물리 카드의 두 기능을 함께 선택한다는 보장이 없으므로 managed GPU flavor는 GPU alias만 요청합니다. Canonical OpenStack 예시도 단일 GPU alias를 설정하고 guest에서 GPU PCI function만 확인합니다. 같은 IOMMU group의 오디오 function은 guest alias에서 제외해도 host VFIO 바인딩·group viability 검토가 필요할 수 있습니다. 기존 저장 프로필의 오디오 요청은 아래 절차로 모델마다 제거합니다.
+
+#### GPU 오디오 요청 제거
+
+GPU 모델 하나씩 실행합니다. DB migration은 없습니다.
+
+1. 모든 컨트롤러를 이 버전으로 올립니다. 이전 버전은 제거 기록이 있는 정책을 읽지 못하고 `flavor_automation_policy_unavailable`(503)로 멈춥니다. 이전 버전으로 내리려면 먼저 모든 모델을 되돌립니다.
+2. 해당 모델이 있는 모든 호스트에서 `gpu_group_preflight` 점검과 GPU만 요청하는 실제 VM 시험을 마칩니다([Kolla 문서](../deploy/kolla/README.md)).
+3. **관리자 → 플레이버 → 호스트·GPU 자동화 정책 → GPU 오디오 기능**에서 모델의 **제거 내용 확인**을 누릅니다. 바뀔 정책 요청, 관리형 플레이버, 관리하지 않는 플레이버가 나옵니다. 이 단계는 읽기만 합니다.
+4. 관리하지 않는 플레이버 중 함께 바꿀 것을 고르고 **오디오 제거**를 누릅니다. 고르지 않은 플레이버는 그대로입니다.
+5. 다시 확인해 모든 관리형 플레이버가 **반영됨**인지 봅니다. 오류나 중단이 있었으면 3번부터 다시 하면 남은 것만 바꿉니다. 자동화가 켜져 있으면 60초 주기의 조정도 남은 표준·저장된 플레이버를 마저 바꿉니다.
+6. 새 VM을 만들어 확인합니다. 문제가 있으면 **되돌리기 확인 → 오디오 되돌리기**를 누릅니다. 되돌리기가 중단되면 조정이 대신 끝내지 않으므로 다시 실행하세요.
+
+`gpu_flavor_audio_alias.py`로 이미 바꾼 플레이버는 **반영됨**으로 표시됩니다. 이전 요청을 Afterglow가 모르므로 그 도구의 백업 파일로 되돌려야 합니다.
+
+플레이버를 새로 만들지 않고 제자리에서 바꾸는 이유는 이름·ID·접근 권한과 상주 인스턴스가 되돌아갈 플레이버를 유지하기 위해서입니다. Nova 2025.2 소스에서 확인한 동작은 다음과 같습니다.
+
+| 작업 | 사용하는 요청 |
+|---|---|
+| 실행 중인 서버, 재구축 | 서버에 저장된 플레이버 사본. 오디오가 그대로 있음 |
+| 보류 해제(unshelve) | 서버의 저장된 `RequestSpec`. 오디오가 그대로 있음 |
+| 크기 변경 | 대상 플레이버의 현재 요청. 같은 플레이버로는 변경할 수 없음 |
+| 새 서버 | 플레이버의 현재 요청 |
+
+따라서 기존 서버는 다른 플레이버로 크기를 바꾸거나 다시 만들어야 오디오를 놓습니다. 그 전까지 같은 호스트의 다른 카드가 막힐 수 있습니다.
+
 
 Keystone `afterglow_compute_pool`은 Afterglow 정책 권위입니다. CPU/RAM 한도 부재는 추가 domain 제한 없음이며 native project quota는 여전히 검사합니다. Explicit disabled pool은 Afterglow 신규 요청을 차단하지만 직접 CLI/API나 다른 서비스를 전역 집행하지 않습니다. 동시 외부 요청까지 원자적 domain quota를 보장하지 않으며 Placement allocations를 직접 쓰거나 실패 작업의 allocation을 추정 삭제하지 않습니다. 일시적인 가용량 부족은 카탈로그 삭제/ACL 회수 근거가 아닙니다.
 

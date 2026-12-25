@@ -140,6 +140,17 @@ GPU profile은 `{name,display_name,enabled,resource_class,resource_requirements,
 
 관리자는 관측된 정확한 주 GPU alias와 동반 alias를 선택해 위 profile을 만들 수 있습니다. Kolla snapshot은 controller의 **effective nova-api 설정 파일**에서 PCI alias 필드만 추출한 시점 관측이며 실행 프로세스의 reload 또는 모든 compute 설정 일치를 증명하지 않습니다. Alias source/Placement inventory의 `ready`, `partial`, `unavailable`을 구분하고 조회 실패의 usage는 `null`입니다. Placement에 보고되지 않은 모든 물리 PCI 장치를 열거한다고 주장하지 않습니다. GPU와 audio alias를 함께 요청해도 Nova의 독립 할당이 같은 물리 카드임을 보장하지 않습니다. Pool/쿼터 표시는 profile `name`을 사용하지만 할당 계산의 키는 여전히 정확한 primary resource class입니다.
 
+**GPU 오디오 요청 제거·되돌리기** (시스템 관리자)
+
+| 요청 | 동작 |
+|---|---|
+| `GET /api/v1/admin/flavor-automation/profiles/{name}/audio?attach=false` | 읽기 전용 미리 보기. `attach=true`는 되돌리기 |
+| `POST /api/v1/admin/flavor-automation/profiles/{name}/audio` | `{revision, attach, flavors}` 적용. `flavors`는 관리하지 않는 플레이버의 `{ID: 미리 보기의 before 값}` |
+
+응답은 두 요청이 같습니다: `revision`, `audio`(`attached`/`detached`/`none`), `request.before/after`, `policy_change`, `managed[]`, `manual[]`. 각 플레이버의 `status`는 `change`, `done`, `conflict`입니다. POST는 바꾸지 못한 ID를 `failed[]`로 더 돌려줍니다. 정책을 먼저 저장하고 플레이버의 `pci_passthrough:alias`만 제자리에서 바꾸며 매번 다시 읽어 확인합니다. 진행 상태를 따로 저장하지 않으므로 응답 유실이나 503 `gpu_audio_incomplete` 뒤에는 GET으로 새 `revision`을 읽고 다시 POST하면 남은 것만 바꿉니다. 409는 `flavor_automation_revision_conflict`(정책이 바뀜) 또는 `gpu_audio_flavors_changed`(선택한 플레이버가 바뀜)입니다.
+
+제거한 프로필에는 서버가 `detached_audio`(이전 요청)를 기록합니다. 플레이버 ID와 예약·쿼터 요청의 프로필 지문은 이 이전 요청으로 계산하므로 바뀌지 않습니다. 정책 PUT에서 보낸 `detached_audio`는 무시합니다. PUT은 저장된 프로필에 이미 있던 오디오 요청만 받아들이고, 새 요청은 422 `flavor_automation_audio_companion_rejected`로 거부합니다. PUT으로 오디오를 빼도 같은 방식으로 기록하며, 자동화가 켜져 있으면 다음 조정에서 플레이버를 바꿉니다.
+
 Host registry는 단절/down/maintenance/목록 누락/축소 관측으로 마지막 지원 사양을 지우지 않습니다. Exact 관리자 제거만 inventory를 제외하고 존재하는 service는 Nova disable/readback을 먼저 수행합니다. 재발견은 제거를 취소하지 않고 다시 포함도 native service를 자동 enable하지 않습니다. VM·provider·flavor 삭제는 없습니다.
 
 자동 생성 flavor는 private staging→immutable shape·approved specs readback→**모델별 domain allocation이 허용하는 모든 enabled 소속 프로젝트** ACL 순서입니다. 새 프로젝트도 다음 reconcile에 포함하고 transient usage/project cap은 공개 권한을 줄이지 않습니다. 기존/신규 수동 CPU flavor는 충분한 native spec·ownership 검증 뒤 ID·원래 이름/설명·하드웨어를 보존하며 자동 편입합니다. Private은 확인된 domain 프로젝트 접근이 조정되고 Public은 native 공개 상태가 유지됩니다. GPU/모호한 수동 flavor와 확인되지 않은 ACL은 수정하지 않습니다. 관리 대상 수동 DELETE/specs/access/visibility는409이며 별도 사용 일정 지정은 유지합니다. 상태 unavailable/conflict는 완료가 아니고 unknown mutation은 blind replay하지 않습니다. [운영 절차](../deployment.md#afterglow-도메인-정책표준-flavor-자동화-source-only), [규격·적격성](flavors.md)을 따릅니다.
