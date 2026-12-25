@@ -2648,9 +2648,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "ce3743310bd6803726884df10a954ed4870c9618d78c7699f513ae223f79e037",
-  "reviewed_at": "2026-12-25T22:13:55Z",
-  "summary": "Shared volumes for resident GPU instances merged with 1.58.16"
+  "source_sha256": "e72ca4b179b93913df040a58397e8f4eae4671f7945f239a1ed577fc7b6a32f5",
+  "reviewed_at": "2026-12-25T22:37:19Z",
+  "summary": "Release 1.58.17; shared volumes for resident GPU instances, off by default"
 }
 ```
 <!-- architecture-review:end -->
