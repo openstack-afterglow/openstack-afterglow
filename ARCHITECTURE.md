@@ -2588,9 +2588,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
-  "reviewed_at": "2026-12-25T17:36:10Z",
-  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
+  "source_sha256": "529718533c202b301c862407c7449b08c8393d0e08f6fa9ca557c8e6037aa929",
+  "reviewed_at": "2026-12-25T18:56:08Z",
+  "summary": "Resident booking accounts use only root-owned keys and are closed with all their processes when a booking ends; loans wait for that before the ordinary unmount"
 }
 ```
 <!-- architecture-review:end -->
