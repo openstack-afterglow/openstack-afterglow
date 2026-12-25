@@ -117,6 +117,8 @@
 			case 'gpu_volume_loan_identity':
 			case 'gpu_volume_loan_unavailable':
 			case 'gpu_volume_loan_source_unavailable': return t('loans.unavailable');
+			case 'gpu_volume_loan_return_unavailable': return t('loans.returnUnavailable');
+			case 'gpu_volume_loan_source_quota': return t('loans.sourceQuota');
 			case 'gpu_volume_loan_transfer_wait': return t('loans.transferWait');
 			case 'gpu_volume_loan_transfer_refused': return t('loans.transferRefused');
 			case 'gpu_volume_loan_attach_failed':

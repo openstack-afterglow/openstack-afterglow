@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "Next month",
 	"dateTimePicker.calendar": "Date",
 	"dateTimePicker.hour": "Hour",
-	"dateTimePicker.minute": "Minute"
+	"dateTimePicker.minute": "Minute",
+	"confirmText.label": "Type the text below exactly",
+	"confirmText.copy": "Copy",
+	"confirmText.copyLabel": "Copy the confirmation text",
+	"confirmText.copied": "Copied",
+	"confirmText.copyFailed": "Could not copy. Copy the highlighted text yourself or type it."
 }

@@ -86,11 +86,36 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(onUpdated).toHaveBeenCalledTimes(1);
 	});
 
+	it('shows a resident GPU instance without expiry and offers nothing to extend', async () => {
+		transport.get.mockResolvedValue(schedule({ source: 'gpu-reservation', expiry_action: 'warn', expires_at: null }));
+		render(UsageScheduleSection, props);
+		expect(await screen.findByText(t('never'))).toBeTruthy();
+		expect(screen.getByText(t('neverHelp'))).toBeTruthy();
+		expect(screen.queryByText(t('warn'))).toBeNull();
+		expect(screen.queryByRole('button', { name: t('extend') })).toBeNull();
+		expect(screen.queryByRole('button', { name: t('save') })).toBeNull();
+	});
+
+	it('lets an administrator set an explicit expiry without choosing another action', async () => {
+		const resident = { source: 'gpu-reservation', expiry_action: 'warn', expires_at: null } as const;
+		transport.get.mockResolvedValue(schedule({ ...resident, starts_at: '2026-01-01T00:00:00Z' }));
+		transport.put.mockImplementation(async (_path, payload) => schedule({ ...resident, starts_at: '2026-01-01T00:00:00Z', expires_at: payload.expires_at, extended_by: 'actor-a' }));
+		render(UsageScheduleSection, { ...props, adminMode: true });
+		await ready();
+		expect(document.getElementById('usage-schedule-edit-action')).toBeNull();
+		const expected = fromLocalDateTime(pickedDateTime(EXPIRES) ?? '');
+		await fireEvent.click(saveButton());
+		await screen.findByText(t('saved'));
+		expect(transport.put.mock.calls[0][1]).toEqual({ expires_at: expected, reason: '', revision: 'revision-a' });
+		expect(expected).not.toBeNull();
+		expect(screen.queryByText(t('never'))).toBeNull();
+	});
+
 	it('changes a calendar-month draft without saving, then requires a reason and uses the current revision', async () => {
 		render(UsageScheduleSection, props);
 		await ready();
 		await fireEvent.click(screen.getByRole('button', { name: t('extend') }));
-		const expected = toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at)).toISOString());
+		const expected = toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at!)).toISOString());
 		expect(pickedDateTime(EXPIRES)).toBe(expected);
 		expect(saveButton().disabled).toBe(true);
 		expect(screen.getByText(t('reasonRequired'))).toBeTruthy();
@@ -111,7 +136,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		const button = screen.getByRole('button', { name: t('extend') });
 		await fireEvent.click(button);
 		await fireEvent.click(button);
-		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at)).toISOString()));
+		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(calendarMonthAfter(new Date(schedule().expires_at!)).toISOString()));
 		expect(screen.getByText(t('reasonFollowup'))).toBeTruthy();
 	});
 
@@ -154,7 +179,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		await screen.findByText(t(approval === 'system' ? 'pendingSystem' : 'pendingSubmitted'), { exact: false });
 		expect(screen.getByText(t('pendingWarning'), { exact: false })).toBeTruthy();
 		expect(screen.queryByText(t('saved'))).toBeNull();
-		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(schedule().expires_at));
+		expect(pickedDateTime(EXPIRES)).toBe(toLocalDateTime(schedule().expires_at!));
 		expect(document.querySelector(`time[datetime=\"${schedule().expires_at}\"]`)).toBeTruthy();
 		expect(screen.getByRole('link', { name: t('reviewTitle') }).getAttribute('href')).toBe('/dashboard/usage#usage-extension-review');
 		expect(onUpdated).not.toHaveBeenCalled();
@@ -229,7 +254,7 @@ describe('usage schedule detail with its real controller and fields', () => {
 		expect(payload.revision).toBe('revision-a');
 		expect(options.replayOnUnauthorized).toBe(false);
 		if (state !== 'active') {
-			expect(Date.parse(payload.expires_at)).toBeGreaterThan(Date.parse(schedule().expires_at));
+			expect(Date.parse(payload.expires_at)).toBeGreaterThan(Date.parse(schedule().expires_at!));
 			expect(payload.reason).toBe('Resume the project allocation');
 		}
 	});

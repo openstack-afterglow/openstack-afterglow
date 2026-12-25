@@ -259,7 +259,7 @@ describe('resident GPU manager', () => {
 
 	it('asks for a VPN-only instance only when the manager chose it', async () => {
 		const onchanged = vi.fn();
-		render(GpuResidentManager, { residents: [], canManage: true, loading: false, onchanged, vpnAvailable: true });
+		render(GpuResidentManager, { residents: [], canManage: true, loading: false, onchanged, vpnAvailable: true, vpnOnlyAvailable: true });
 		await fireEvent.input(await nameInput(), { target: { value: 'Private station' } });
 		await selectGpu();
 		await selectImage('alpha');
@@ -271,6 +271,30 @@ describe('resident GPU manager', () => {
 		await waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
 		expect(mocks.post.mock.calls.at(-1)?.[1]).toMatchObject({ management: 'managed', network_id: 'net-alpha', vpn_only: true });
 		expect(screen.getByRole<HTMLInputElement>('checkbox', { name: tv('create.vpnOnly') }).checked).toBe(false);
+	});
+
+	it('explains why private instances cannot be created before the management network is set up', async () => {
+		render(GpuResidentManager, { residents: [], canManage: true, loading: false, onchanged: vi.fn(), vpnAvailable: true });
+		const vpnOnly = await screen.findByRole<HTMLInputElement>('checkbox', { name: tv('create.vpnOnly') });
+		expect(vpnOnly.disabled).toBe(true);
+		expect(document.getElementById(vpnOnly.getAttribute('aria-describedby') ?? '')?.textContent).toBe(tv('create.vpnOnlyNeedsSetup'));
+	});
+
+	it('shows an instance that waits for a person as an error and a private address as private', () => {
+		render(GpuResidentManager, {
+			residents: [
+				{ ...resident, status: 'starting', last_error_code: 'gpu_resident_ssh_port_closed' },
+				{ ...resident, resident_id: 'two', name: 'Private lab', status: 'ready', ready: true, last_error_code: null, floating_ip: '192.168.0.20', private_only: true },
+			],
+			canManage: true, loading: false, onchanged: vi.fn(),
+		});
+		const table = within(screen.getByRole('table', { name: tr('resident.title') }));
+		expect(table.getByText(tr('resident.status.error'))).toBeTruthy();
+		expect(table.queryByText(tr('resident.status.starting'))).toBeNull();
+		expect(table.getByText(tv('error.sshClosed'))).toBeTruthy();
+		// The advice to remove it and add it again is wrong here: it continues once the port is open.
+		expect(table.queryByText(tr('resident.needsAttention'))).toBeNull();
+		expect(table.getByText(tv('create.privateAddress', { address: '192.168.0.20' }))).toBeTruthy();
 	});
 
 	it('displays and copies the domain account and key in either management mode', async () => {
@@ -308,7 +332,7 @@ describe('resident GPU manager', () => {
 		await fireEvent.click(table.getByRole('button', { name: `${t('management.unlink')} ${resident.name}` }));
 		expect(screen.getByText(t('management.unlinkConfirm', { name: resident.name }))).toBeTruthy();
 		expect(screen.queryByText(tr('resident.removeConfirm', { name: resident.name }))).toBeNull();
-		await fireEvent.input(screen.getByRole('textbox', { name: /Lab station/ }), { target: { value: resident.name } });
+		await fireEvent.input(screen.getByRole('textbox', { name: tc('confirmText.label') }), { target: { value: resident.name } });
 		await fireEvent.click(screen.getByRole('button', { name: tc('actions.confirm') }));
 		await waitFor(() => expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(`${endpoint}/resident-one`, 'access', 'alpha'));
 	});
@@ -336,7 +360,7 @@ describe('resident GPU manager', () => {
 		render(ConfirmDialog);
 		render(GpuResidentManager, { residents: [resident], canManage: true, loading: false, onchanged });
 		await fireEvent.click(screen.getByRole('button', { name: `${tr('resident.remove')} Lab station` }));
-		const input = screen.getByRole('textbox', { name: /Lab station/ });
+		const input = screen.getByRole('textbox', { name: tc('confirmText.label') });
 		const confirm = screen.getByRole<HTMLButtonElement>('button', { name: tc('actions.confirm') });
 		await fireEvent.input(input, { target: { value: 'Lab' } });
 		expect(confirm.disabled).toBe(true);

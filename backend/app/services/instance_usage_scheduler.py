@@ -197,7 +197,7 @@ def _census(conn, now=None):
             if not due and _needs_flavor_identity(server, catalog):
                 candidates.add((project_id, server_id))
         else:
-            due = datetime.fromisoformat(schedule.expires_at.replace("Z", "+00:00")) <= clock
+            due = usage.is_expired(schedule, clock)
             if schedule.state == "complete":
                 # A native resume without changing the expired schedule is a
                 # fresh shelve intent, not a retry of an unknown old request.
@@ -229,7 +229,7 @@ async def _current(conn, lease, project_id, server_id, *, revision=None, due=Non
     info = usage.parse_schedule(server)
     if revision is not None and (info is None or info.revision != revision):
         raise RuntimeError("Usage schedule changed before operation")
-    if due is not None and (info is None or datetime.fromisoformat(info.expires_at.replace("Z", "+00:00")) > due):
+    if due is not None and (info is None or not usage.is_expired(info, due)):
         raise RuntimeError("Usage schedule is no longer expired")
     await checkpoint()
     if not await lease.current():
@@ -456,7 +456,7 @@ async def _cycle(conn, project_id, server_id, clock, redis):
 
             await finish_managed_delete(conn, server_id, project_id, lease=lease)
             return  # Exact scoped native 404 only; no inventory row is an authority.
-        if info and datetime.fromisoformat(info.expires_at.replace("Z", "+00:00")) > clock:
+        if info and not usage.is_expired(info, clock):
             return
         from app.services import gpu_resident_resize
 
@@ -485,6 +485,10 @@ async def _cycle(conn, project_id, server_id, clock, redis):
 
 
 async def _apply_due(conn, project_id, server_id, clock, lease, server, info):
+    from app.services import gpu_resident_expiry
+
+    if await gpu_resident_expiry.apply_locked(conn, server, lease):
+        return  # A resident GPU instance never expires by default.
     if info is None:
         catalog = await usage.sdk_call(_catalog, conn)
         if not await usage.sdk_call(_resolve_required, conn, server, catalog):

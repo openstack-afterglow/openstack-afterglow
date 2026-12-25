@@ -1313,7 +1313,9 @@ class QuotaUpdateRequest(ComputeQuotaRequest):
     metadata_items: QuotaLimit | None = None
     volumes: QuotaLimit | None = None
     snapshots: QuotaLimit | None = None
+    backups: QuotaLimit | None = None
     gigabytes: QuotaLimit | None = None
+    per_volume_gigabytes: QuotaLimit | None = None
     network: QuotaLimit | None = None
     subnet: QuotaLimit | None = None
     port: QuotaLimit | None = None
@@ -1340,6 +1342,7 @@ async def update_project_compute_policy(
     project_id: str,
     req: ComputePolicyUpdateRequest,
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    token_info: dict = Depends(require_admin),
 ):
     """Apply compute and GPU quotas without changing native flavor access."""
     from app.services.gpu_quota import (
@@ -1356,11 +1359,13 @@ async def update_project_compute_policy(
         }.items()
         if value is not None
     }
+    from app.api.identity.domain_quotas import record_project_change
     from app.services import domain_quotas
 
     native_quotas = None
     if compute_kwargs:
         native_quotas = await domain_quotas.update_project(conn, project_id, compute_kwargs)
+        await record_project_change(token_info, project_id, native_quotas, compute_kwargs, exception=True)
         if native_quotas["status"] != "updated":
             # Native services and the GPU ledger are not one transaction. Do
             # not continue subsequent policy effects after uncertain Nova.
@@ -1408,12 +1413,20 @@ async def update_project_quotas(
     project_id: str,
     req: QuotaUpdateRequest,
     conn: openstack.connection.Connection = Depends(get_admin_os_conn),
+    token_info: dict = Depends(require_admin),
 ):
-    """All first-party native quota writers share the domain allocation fence."""
+    """Administrator exception for one project, inside the same domain allocation fence.
+
+    Distribution normally belongs to the domain manager, so every use of this
+    route is recorded with the old and new limits.
+    """
+    from app.api.identity.domain_quotas import record_project_change
     from app.services import domain_quotas
 
     supplied = req.model_dump(exclude_unset=True)
-    return await domain_quotas.update_project(conn, project_id, supplied)
+    result = await domain_quotas.update_project(conn, project_id, supplied)
+    await record_project_change(token_info, project_id, result, supplied, exception=True)
+    return result
 
 
 # ============================================================================

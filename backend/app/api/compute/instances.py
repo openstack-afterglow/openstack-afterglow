@@ -97,6 +97,7 @@ from app.services.cache import invalidation as cache_invalidation
 from app.services.experience_context import capture_experience_context, emit_experience, emit_experience_cleanup
 from app.services.gpu_resident_volume_loans import assert_not_borrowed
 from app.services.instance_password import PASSWORD_PROVISIONING_ERROR, preflight_password
+from app.services.managed_address import MANAGEMENT_ADDRESS_KEY
 from app.services.resource_policies import ResourcePolicyValidationError
 from app.services.resource_policy_store import ResourcePolicyStorageUnavailable
 from app.services.ssh_access import github_ssh_metadata
@@ -234,6 +235,7 @@ def _resolve_names(servers: list, conn) -> list[dict]:
     for s in servers:
         d = s.model_dump()
         d["usage_expires_at"] = instance_usage.inventory_expiry(s)
+        d["usage_never_expires"] = instance_usage.inventory_never_expires(s)
         # flavor_name: _server_to_info에서 original_name으로 이미 설정된 경우 유지,
         # 없으면 flavor_id로 lookup (구형 마이크로버전)
         if not d.get("flavor_name") and s.flavor_id:
@@ -692,6 +694,8 @@ async def create_instance(
         except (TypeError, ValueError):
             raise HTTPException(status_code=500, detail="Invalid internal GPU resident context") from None
         usage_metadata[instance_usage.METADATA_PREFIX + "source"] = "gpu-reservation"
+    # Set for a private-only resident: its server gets this security group and never a floating IP here.
+    management_group = request_state.get("gpu_management_group") if isinstance(request_state, dict) else None
     req, compute_availability_zone, volume_availability_zone = await _resolve_create_placement(
         req,
         conn,
@@ -787,6 +791,12 @@ async def create_instance(
             gpu_available,
             list(req.security_groups or []),
         )
+        if management_group is not None:
+            from app.services import gpu_management
+
+            effective_sgs = await gpu_management.creation_groups(
+                conn, project_id, req.network_id, management_group, effective_sgs
+            )
         req = req.model_copy(update={"security_groups": effective_sgs})
 
         meta = github_ssh_metadata(req.github_username)
@@ -795,6 +805,9 @@ async def create_instance(
             meta["afterglow_gpu_reservation_id"] = reservation_id
         if resident_id is not None:
             meta["afterglow_gpu_resident_id"] = resident_id
+        if management_group is not None:
+            # Tells this server from one whose floating IP an earlier release attached; the worker fills it in.
+            meta[MANAGEMENT_ADDRESS_KEY] = ""
 
         if data_mounts_info:
             meta[_DATA_SHARE_METADATA_KEY] = ",".join(dm["file_storage_id"] for dm in data_mounts_info)
@@ -821,8 +834,8 @@ async def create_instance(
         )
         server_id = server.id
 
-        # Floating IP 자동 생성 (tenant 네트워크 선택 시)
-        if req.network_id:
+        # Floating IP 자동 생성 (tenant 네트워크 선택 시). 사설 IP 전용 상주 인스턴스에는 만들지 않는다.
+        if req.network_id and management_group is None:
             all_nets = await run_native(neutron.list_networks, conn, experience=experience)
             selected_net = next((n for n in all_nets if n.id == req.network_id), None)
             if selected_net and not selected_net.is_external:
@@ -943,6 +956,7 @@ async def create_instance_for_gpu_reservation(
     reservation_id: str | None,
     *,
     resident_id: str | None = None,
+    management_group: str | None = None,
 ):
     """Run the standard create safeguards from a trusted reservation worker."""
     from inspect import unwrap
@@ -967,6 +981,8 @@ async def create_instance_for_gpu_reservation(
         request.state.gpu_reservation_id = reservation_id
     if resident_id is not None:
         request.state.gpu_resident_id = resident_id
+    if management_group is not None:
+        request.state.gpu_management_group = management_group
     endpoint = unwrap(create_instance)
     return await endpoint(request, req, Response(), conn, token_info)
 

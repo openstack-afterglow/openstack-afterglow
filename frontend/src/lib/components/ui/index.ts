@@ -13,6 +13,7 @@ export { default as ChatBubble } from './ChatBubble.svelte';
 export type { ChatBubbleAlignment } from './ChatBubble.svelte';
 export { default as CompactResourceCard } from './CompactResourceCard.svelte';
 export { default as ConfirmDialog } from './ConfirmDialog.svelte';
+export { default as ConfirmTextField } from './ConfirmTextField.svelte';
 export { default as DateTimePicker } from './DateTimePicker.svelte';
 export type { LocalDateTime } from './DateTimePicker.svelte';
 export { default as DetailHeader } from './DetailHeader.svelte';

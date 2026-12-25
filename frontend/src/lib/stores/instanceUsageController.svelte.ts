@@ -4,7 +4,7 @@ import { api, ApiError } from '$lib/api/client';
 import { auth } from '$lib/stores/auth';
 import { t } from '$lib/i18n/ns/usage-schedule';
 import type { UsageExtensionPending, UsageExtensionRequest, UsageScheduleDraft, UsageScheduleInfo } from '$lib/types/instanceUsage';
-import { defaultUsageDraft, scheduleDraft, usageDraftError, usagePayload } from '$lib/utils/instanceUsage';
+import { defaultUsageDraft, fromLocalDateTime, scheduleDraft, usageDraftError, usagePayload } from '$lib/utils/instanceUsage';
 import { sessionScopeKey } from '$lib/utils/authSession';
 import { beginExperienceAction, beginExperienceLoad, experienceApplied, experienceDiscarded, experienceState, type ExperienceContext } from '$lib/utils/experience';
 
@@ -115,15 +115,18 @@ export function createInstanceUsageController(options: {
 		if (!owner.token || !owner.project || !options.canWrite() || !confirmed || loading || saving
 			|| !previous || !['active', 'blocked', 'complete'].includes(previous.state) || usageDraftError(draft, previous.expires_at, Date.now(), previous.starts_at)) return;
 		const extensionOnly = options.extensionOnly?.() ?? false;
-		const payload = extensionOnly
-			? { expires_at: usagePayload(draft, previous.expires_at).expires_at, reason: draft.reason.trim(), revision: previous.revision }
+		// An administrator who limits a resident GPU instance changes only its expiry; without one, the date is always explicit.
+		const expires_at = previous.expires_at === null
+			? fromLocalDateTime(draft.expiresLocal) : usagePayload(draft, previous.expires_at).expires_at;
+		const payload = extensionOnly || previous.source === 'gpu-reservation'
+			? { expires_at, reason: draft.reason.trim(), revision: previous.revision }
 			: { ...usagePayload(draft, previous.expires_at), revision: previous.revision };
-		const effectiveExpiry = payload.expires_at ?? previous.expires_at;
+		const effectiveExpiry = payload.expires_at ?? previous.expires_at ?? '';
 		if (['blocked', 'complete'].includes(previous.state) && Date.parse(effectiveExpiry) <= Date.now()) {
 			error = t('pastDate');
 			return;
 		}
-		if ((extensionOnly || ['blocked', 'complete'].includes(previous.state)) && Date.parse(effectiveExpiry) <= Date.parse(previous.expires_at)) {
+		if ((extensionOnly || ['blocked', 'complete'].includes(previous.state)) && previous.expires_at !== null && Date.parse(effectiveExpiry) <= Date.parse(previous.expires_at)) {
 			error = t('shorterDate');
 			return;
 		}

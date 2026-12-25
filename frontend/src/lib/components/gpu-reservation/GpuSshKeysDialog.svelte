@@ -10,6 +10,7 @@
 	import type { Keypair } from '$lib/types/keypair';
 	import { reservationErrorText } from '$lib/utils/gpuReservationErrors';
 	import { isValidSshPublicKey } from '$lib/utils/gpuReservationWindow';
+	import GpuGithubKeys from './GpuGithubKeys.svelte';
 	import { GPU_SSH_KEYS_PATH, registerGpuSshKey } from './gpuSshKeys';
 
 	interface Props {
@@ -185,6 +186,10 @@
 				<p id={`${id}-key-help`} class="text-xs leading-relaxed text-ink-2">{t('keys.copyHelp')}</p>
 			</section>
 		{/if}
+		<section aria-labelledby={`${id}-github`} class="mt-3 space-y-2 rounded-md border border-line p-3">
+			<h3 id={`${id}-github`} class="text-sm font-semibold text-ink-0">{t('github.accounts')}</h3>
+			<GpuGithubKeys id={`${id}-github-username`} manage disabled={busy || !!confirming} />
+		</section>
 		{#if error}<Alert tone="danger" class="mt-3">{error}</Alert>{/if}
 		<div class="mt-5 flex flex-wrap justify-end gap-2">
 			<Button variant="subtle" disabled={loading || busy} onclick={onreload}>{tc('autoRefresh.refreshNow')}</Button>

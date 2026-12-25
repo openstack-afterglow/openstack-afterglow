@@ -25,6 +25,8 @@
 	"refresh": "Tải lại thời hạn",
 	"openExtend": "Gia hạn",
 	"expiryDate": "Ngày hết hạn",
+	"never": "Không hết hạn",
+	"neverHelp": "Phiên bản GPU thường trú dùng cho đặt chỗ luôn chạy và không hết hạn. Quản trị viên có thể đặt ngày hết hạn.",
 	"close": "Đóng",
 	"loading": "Đang tải thời hạn…",
 	"loadFailed": "Không tải được thời hạn. Hãy tải lại trước khi thay đổi.",
