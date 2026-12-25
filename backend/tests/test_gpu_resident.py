@@ -36,6 +36,7 @@ from app.models.gpu_reservations import (
     UpdateResidentReservationRequest,
     normalize_ssh_public_key,
 )
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
@@ -72,6 +73,7 @@ async def store(tmp_path, monkeypatch):
             GpuResidentVolumeLoan,
             GpuVolumeLoanAccess,
             GpuResidentResize,
+            GpuResidentPackageOperation,
             GpuResidentVpn,
             GpuVpnGateway,
             GpuVpnProfile,

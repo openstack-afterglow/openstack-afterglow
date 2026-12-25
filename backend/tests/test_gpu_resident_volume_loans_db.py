@@ -7,6 +7,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.models.db import GpuReservation, GpuResidentInstance
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan, GpuVolumeLoanAccess
 from tests import test_gpu_resident_volume_loans as scenarios
@@ -17,6 +18,7 @@ TABLES = (
     GpuReservation,
     GpuResidentInstance,
     GpuResidentResize,
+    GpuResidentPackageOperation,
     GpuResidentVolume,
     GpuResidentVolumeLoan,
     GpuVolumeLoanAccess,

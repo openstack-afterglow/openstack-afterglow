@@ -1132,6 +1132,44 @@ GPU 일부만 예약하면 예약 계정에만 적용되는 root 소유 OpenSSH 
 
 `gpu_resident_resize_` 접두사의 주요 오류는 `linked`, `not_ready`, `in_progress`, `confirmation`, `changed`, `unchanged`, `flavor_unavailable`, `size_unsupported`, `preparing`, `project_role`, `quota`, `quota_unavailable`, `capacity`, `capacity_unavailable`, `volume_busy`, `volumes_borrowed`, `grant_busy`, `storage_attached`, `local_disk`, `delete_on_termination`, `guest_unsupported`, `old_flavor_missing`, `old_flavor_changed`, `network_unsupported`, `nothing_to_retry`입니다. 할당량과 호스트 여유는 예약이 아니라 `preflight` 시점의 확인입니다. 이후 다른 요청이 자원을 차지하면 생성이 실패할 수 있습니다.
 
+### 상주 인스턴스 패키지
+
+기본 경로: `/api/v1/gpu-reservations/resident-packages`. 모든 요청에 도메인 매니저 권한이 필요하고 자기 도메인의 인스턴스만 다룹니다. 응답은 `Cache-Control: no-store`입니다. 운영 조건과 복구 방법은 [상주 인스턴스 패키지 관리](../resident-packages.md)를 참고하세요.
+
+| 메서드 | 상대 경로 | 요청 본문 및 동작 |
+|---|---|---|
+| GET | (기본 경로) | `{instances, max_packages}`. DB의 상태만 읽고 게스트에 접속하지 않습니다. |
+| GET | `/{operation_id}` | 작업 하나의 상세, 패키지 목록과 로그 마지막 부분 |
+| POST | `/check` | `{"resident_ids":["…"],"update":"security","packages":["htop"],"include_gpu":false}` |
+| POST | `/run` | `{"instances":[{"resident_id":"…","check_id":"…","affected_ids":["…"],"removals":[]}]}` |
+| POST | `/reboot` | `{"instances":[{"resident_id":"…","affected_ids":["…"]}]}` |
+| POST | `/{operation_id}/cancel` | 본문 없음. 다음 단계 전에 멈추도록 요청합니다. |
+
+`POST`는 `202`를 반환합니다. `/check`, `/run`, `/reboot`의 응답은 `{"items":[{"resident_id","operation","error_code"}]}`이며 인스턴스마다 따로 접수합니다. **일부가 거부되어도 `202`이므로 각 항목의 `error_code`를 확인하세요.** 같은 인스턴스를 `/run`이나 `/reboot`에 두 번 넣으면 `422`입니다. 한 번에 최대 32대까지 보낼 수 있습니다.
+
+**확인.** `update`는 `none`(기본), `all`, `security`입니다. `packages`는 최대 32개의 `이름[:아키텍처][=버전]`이며 파일, URL, apt 옵션은 `422`로 거부합니다. 커널이나 GPU 패키지를 적으려면 `include_gpu`가 `true`여야 합니다. `update: "none"`이고 `packages`가 비어 있으면 상태만 확인하며, 이 확인으로는 실행할 수 없습니다.
+
+**실행.** `check_id`는 그 인스턴스의 가장 최근 보고여야 하고, 끝난 지 2시간이 지나지 않은 `succeeded` 또는 `partial` 확인이어야 합니다. GET 목록의 `check_id`가 `null`이 아니면 쓸 수 있습니다. 실행 내용은 확인할 때의 `update`, `packages`, `include_gpu`를 그대로 쓰며 다시 보내지 않습니다.
+
+- `affected_ids`는 GET의 `affected`에 있는 예약 ID 전체와 정확히 같아야 합니다. 진행 중인 예약과 2시간 안에 시작할 예약이 들어갑니다. 다르면 `confirmation`입니다.
+- `removals`는 비우거나 GET의 `removals` 전체와 정확히 같아야 합니다. 비우면 패키지를 제거하지 않습니다. 제거 없이는 실행할 수 없는 계획이면 `removal_required`, 목록이 다르면 `removals_changed`입니다.
+
+**다시 시작.** 마지막 보고의 `reboot_required`가 `true`일 때만 받습니다. 실행이 끝나도 자동으로 다시 시작하지 않습니다.
+
+**작업.** `operation`은 `id`, `resident_id`, `kind`(`check`/`run`/`reboot`), `status`(`working`/`succeeded`/`partial`/`failed`/`cancelled`), `step`(`queued`/`starting`/`running`), `phase`, `error_code`, `cancel_requested`, `request`, `actor`, `created_at`, `started_at`, `finished_at`, `report`를 포함합니다. `report`는 끝난 뒤에 채워지며 `os`, `kernel`, `totals`, `steps`, `warnings`, `gpu`, `gpu_before`, `reboot_required`를 담습니다. 상세 응답은 여기에 `pending`, `changed`, `plan`, `removals`, `blocked`, `unknown`, `space_kib`, `log`를 더합니다. 목록은 종류별로 최대 1,000개이고 전체 개수는 `totals`에 있습니다. `log`는 마지막 16 KiB이며 제어 문자와 저장소 URL의 로그인 정보를 지웁니다.
+
+`phase`는 `queued`, `prepare`, `refresh`, `waiting_lock`, `plan`, `download`, `upgrade`, `install`, `finish`, `reboot`입니다. `status`가 `working`인 동안 GET으로 진행을 확인하세요. `working`이면서 `error_code`가 있으면 게스트와 연결하지 못했거나 오래 걸리는 것이며, 워커가 계속 다시 확인합니다.
+
+| 시점 | `gpu_resident_packages_` 접두사의 코드 |
+|---|---|
+| 접수 거부 | `account`, `not_ready`, `in_progress`, `volume_busy`, `volumes_borrowed`, `confirmation`, `check_required`, `nothing_requested`, `removal_required`, `removals_changed`, `reboot_not_required` |
+| 진행 중 | `unreachable`, `reply_invalid`, `slow` |
+| 결과 | `cancelled`, `interrupted`, `state_lost`, `dpkg_interrupted`, `dpkg_failed`, `locked`, `disk_space`, `download_failed`, `refresh_incomplete`, `unauthenticated`, `dependencies`, `held_changed`, `downgrade`, `package_unknown`, `version_unknown`, `protected_package`, `protected_dependency`, `plan_changed`, `gpu_broken`, `reboot_failed`, `unsupported_os`, `unsupported_guest`, `request_invalid`, `apt_failed` |
+
+CPU·메모리 변경 중이면 `gpu_resident_resize_in_progress`, SSH 호스트 키가 다르면 `gpu_resident_host_key_mismatch`가 나옵니다. 다른 도메인의 작업이나 없는 작업은 `404 gpu_resident_packages_not_found`입니다.
+
+실행이나 다시 시작이 진행되는 동안 영향을 받는 예약의 `last_error_code`는 `gpu_resident_packages_running` 또는 `gpu_resident_packages_rebooting`입니다. 예약의 다른 오류를 덮어쓰지 않으며 작업이 끝나면 지웁니다.
+
 ### 예약 VPN
 
 기본 경로: `/api/v1/gpu-reservations`. 모든 응답은 `Cache-Control: no-store`입니다. 설정 파일 요청을 뺀 모든 요청은 아래 GET과 같은 현황을 반환합니다.

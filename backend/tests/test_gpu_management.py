@@ -23,6 +23,7 @@ from app.models.db import (
     GpuResidentManagementKey,
 )
 from app.models.gpu_reservations import CreateResidentReservationRequest, GpuResidentInstanceRequest
+from app.models.gpu_resident_package import GpuResidentPackageOperation
 from app.models.gpu_resident_resize import GpuResidentResize
 from app.models.gpu_resident_volume import GpuResidentVolume, GpuResidentVolumeLoan
 from app.models.gpu_vpn import GpuResidentVpn, GpuVpnGateway, GpuVpnProfile
@@ -73,6 +74,7 @@ TABLES = [
         GpuResidentVolume,
         GpuResidentVolumeLoan,
         GpuResidentResize,
+        GpuResidentPackageOperation,
         GpuResidentVpn,
         GpuVpnGateway,
         GpuVpnProfile,

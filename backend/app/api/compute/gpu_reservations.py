@@ -8,7 +8,13 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Path, Query, Request, Response
 from pydantic import AwareDatetime
 
-from app.api.compute import gpu_resident_protection, gpu_resident_resize, gpu_resident_volumes, gpu_vpn
+from app.api.compute import (
+    gpu_resident_packages,
+    gpu_resident_protection,
+    gpu_resident_resize,
+    gpu_resident_volumes,
+    gpu_vpn,
+)
 from app.api.deps import (
     get_os_conn,
     get_os_conn_write,
@@ -39,6 +45,7 @@ router = APIRouter(dependencies=[Depends(_private)])
 router.include_router(gpu_resident_volumes.router)
 router.include_router(gpu_resident_resize.router)
 router.include_router(gpu_resident_protection.router)
+router.include_router(gpu_resident_packages.router)
 router.include_router(gpu_vpn.router)
 
 

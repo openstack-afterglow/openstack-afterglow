@@ -75,6 +75,10 @@ _SQL127_ID = "127-gpu-resident-volume-loans"
 _SQL127_PATH = "backend/migrations/127_gpu_resident_volume_loans.sql"
 _SQL127_SHA256 = "6c77eaf5f4e74473e33f5c9dc281396d2bf87fbe29fee18cccb34a453e696ccd"
 _SQL127_TABLE = "gpu_resident_volume_loans"
+_SQL131_ID = "131-gpu-resident-package-operations"
+_SQL131_PATH = "backend/migrations/131_gpu_resident_package_operations.sql"
+_SQL131_SHA256 = "1ebc00d676cebaf37238558cc6137b5220f2fe01d6ccc75e265635789968a2b3"
+_SQL131_TABLE = "gpu_resident_package_operations"
 _SQL129_ID = "129-gpu-resident-vpn"
 _SQL129_PATH = "backend/migrations/129_gpu_resident_vpn.sql"
 _SQL129_SHA256 = "4be09ab3ea0e4779613b72a50494abdb60c12301deb7162809ba88b8bc3bd5a9"
@@ -543,6 +547,53 @@ async def ensure_sql129(conn: AsyncConnection) -> None:
     await conn.run_sync(_verify_sql129)
 
 
+def load_sql131() -> str:
+    migration = next((item for item in load_manifest() if item.logical_id == _SQL131_ID), None)
+    if migration is None or (migration.relative_path, migration.sha256) != (_SQL131_PATH, _SQL131_SHA256):
+        raise MigrationLedgerError("SQL131 immutable manifest identity does not match")
+    payload = (MIGRATIONS / "131_gpu_resident_package_operations.sql").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != _SQL131_SHA256:
+        raise MigrationLedgerError("SQL131 immutable payload checksum does not match")
+    sql = "\n".join(line for line in payload.decode().splitlines() if not line.startswith("--")).strip()
+    if not sql.startswith(f"CREATE TABLE IF NOT EXISTS {_SQL131_TABLE} (") or sql.count(";") != 1:
+        raise MigrationLedgerError("SQL131 contains unsupported DDL")
+    return sql.removesuffix(";")
+
+
+def _verify_sql131(sync) -> None:
+    from app.models.gpu_resident_package import GpuResidentPackageOperation
+
+    schema = inspect(sync)
+    table = GpuResidentPackageOperation.__table__
+    if not schema.has_table(table.name):
+        raise MigrationLedgerError("SQL131 table is missing")
+    actual = {column["name"]: column for column in schema.get_columns(table.name)}
+    columns_ok = all(name in actual and actual[name]["nullable"] == col.nullable for name, col in table.columns.items())
+    foreign = schema.get_foreign_keys(table.name)
+    if (
+        not columns_ok
+        or schema.get_pk_constraint(table.name)["constrained_columns"] != ["id"]
+        or not any(
+            key["referred_table"] == "gpu_resident_instances"
+            and key["constrained_columns"] == key["referred_columns"] == ["resident_id"]
+            for key in foreign
+        )
+        or not any(
+            index["unique"] and index["column_names"] == ["active_resident_id"]
+            for index in schema.get_indexes(table.name)
+        )
+        and not any(
+            unique["column_names"] == ["active_resident_id"] for unique in schema.get_unique_constraints(table.name)
+        )
+    ):
+        raise MigrationLedgerError("SQL131 schema verification failed: columns or constraints differ")
+
+
+async def ensure_sql131(conn: AsyncConnection) -> None:
+    await conn.exec_driver_sql(load_sql131())
+    await conn.run_sync(_verify_sql131)
+
+
 def load_sql132() -> str:
     migration = next((item for item in load_manifest() if item.logical_id == _SQL132_ID), None)
     if migration is None or (migration.relative_path, migration.sha256) != (_SQL132_PATH, _SQL132_SHA256):
@@ -970,6 +1021,7 @@ def model_metadata() -> MetaData:
         enrollment_policy,
         experience,
         gpu_quota_requests,
+        gpu_resident_package,
         gpu_resident_resize,
         gpu_resident_volume,
         gpu_vpn,
@@ -1194,6 +1246,7 @@ async def bootstrap_database(
         load_sql127()
         load_sql128()
         load_sql129()
+        load_sql131()
         load_sql132()
         load_sql135()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
@@ -1221,6 +1274,7 @@ async def bootstrap_database(
                 await ensure_sql127(conn)
                 await ensure_sql128(conn)
                 await ensure_sql129(conn)
+                await ensure_sql131(conn)
                 await ensure_sql132(conn)
                 await ensure_sql135(conn)
             return changed
@@ -1244,6 +1298,7 @@ async def verify_database(database_url: str) -> None:
     load_sql127()
     load_sql128()
     load_sql129()
+    load_sql131()
     load_sql132()
     load_sql135()
     engine = create_async_engine(database_url, connect_args={"connect_timeout": 10}, hide_parameters=True)
@@ -1274,6 +1329,7 @@ async def verify_database(database_url: str) -> None:
             await conn.run_sync(_verify_sql127)
             await conn.run_sync(_verify_sql128)
             await conn.run_sync(_verify_sql129)
+            await conn.run_sync(_verify_sql131)
             await conn.run_sync(_verify_sql132)
             await conn.run_sync(_verify_sql135)
     finally:

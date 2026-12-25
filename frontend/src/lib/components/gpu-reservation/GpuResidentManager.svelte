@@ -16,6 +16,7 @@
 	import { residentManagementLabel, residentRemovalLabel } from '$lib/utils/residentStatus';
 	import GpuResidentCreateForm from './GpuResidentCreateForm.svelte';
 	import GpuResidentList from './GpuResidentList.svelte';
+	import ResidentPackages from './ResidentPackages.svelte';
 	import ResidentProtectionOverview from './ResidentProtectionOverview.svelte';
 	import ResidentRemoval from './ResidentRemoval.svelte';
 
@@ -147,6 +148,7 @@
 			{/if}
 		</div>
 	</section>
+	{#if authorized && residents.length && $auth.token && $auth.projectId}{#key scope}<ResidentPackages token={$auth.token} projectId={$auth.projectId} />{/key}{/if}
 {/if}
 
 {#snippet copyValue(field: 'account' | 'publicKey', label: string, action: string, value: string)}

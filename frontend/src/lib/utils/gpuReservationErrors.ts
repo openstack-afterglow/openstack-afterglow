@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/gpu-reservation';
 import { t as resident } from '$lib/i18n/ns/gpu-resident';
+import { packageErrorText } from './gpuPackages';
 import { isVpnErrorCode, vpnErrorText } from './gpuVpnErrors';
 import { residentDiskErrorText } from './residentProtection';
 
@@ -57,6 +58,8 @@ export function reservationErrorCodeText(code: string): string | undefined {
 	if (code === 'gpu_resident_has_volumes') return resident('volumes.hasVolumes');
 	if (code === 'gpu_resident_resizing' || code === 'gpu_resident_resize_in_progress') return resident('resize.inProgress');
 	if (code === 'gpu_resident_resize_attention') return resident('resize.attention');
+	// Another manager action, such as a resize or a removal, meets a package operation.
+	if (code.startsWith('gpu_resident_packages_')) return packageErrorText(code);
 	if (isVpnErrorCode(code)) return vpnErrorText(code);
 	if (KNOWN.has(code)) return t(`error.${code}` as ErrorKey);
 	return residentDiskErrorText(code);
