@@ -175,6 +175,14 @@ def make_token_info(
     }
 
 
+@pytest.fixture(autouse=True)
+def _restore_global_session_factory(monkeypatch):
+    """`close_db` keeps the factory, so a test that called `init_db` would hand its database to later tests."""
+    from app import database
+
+    monkeypatch.setattr(database, "_session_factory", database._session_factory)
+
+
 @pytest.fixture
 def auth_directory(monkeypatch):
     """Synthetic Keystone directory for browser-session transition regressions.

@@ -2573,9 +2573,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f42818da170442268bf99a89939a1e9296a9c459229c775c410ce516e55dc552",
-  "reviewed_at": "2026-12-25T10:16:56Z",
-  "summary": "Release 1.58.8: resident CPU and memory change, reservation VPN, Lumen rate view"
+  "source_sha256": "6dbb0b7b936311ddf7ba3927faee176c7ec62be515f46940ea6a711a1f57f252",
+  "reviewed_at": "2026-12-25T10:53:37Z",
+  "summary": "Tests restore the global session factory; no topology change"
 }
 ```
 <!-- architecture-review:end -->
