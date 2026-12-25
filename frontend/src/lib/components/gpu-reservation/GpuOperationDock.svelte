@@ -91,8 +91,10 @@
 {/if}
 
 <style>
-	/* On a phone the card sits where dialogs and wizards have their buttons. It returns when they close. */
-	@media (max-width: 767px) {
+	/* The card must not cover the buttons of a wizard or, where there is no room beside it, of a dialog.
+	   Tracking goes on, and the card returns when they close. */
+	:global(body:has([data-tour='wizard-nav'])) .operations { display: none; }
+	@media (max-width: 1279px) {
 		:global(body:has([role='dialog'][aria-modal='true'])) .operations { display: none; }
 	}
 </style>
