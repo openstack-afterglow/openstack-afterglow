@@ -2617,9 +2617,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "280d83a27897c4ed2c931362dd242fd3e2fd258cee3a53c90557ade14a02f2ff",
-  "reviewed_at": "2026-12-25T20:50:05Z",
-  "summary": "Self-service API access on the account page and a cross-domain administrator list"
+  "source_sha256": "da9c0ac89bf51f480a846a0cc607f3a0c64228ccd360faf27b66cb40ee0b4c9e",
+  "reviewed_at": "2026-12-25T21:11:03Z",
+  "summary": "Self-service API access; stable test names"
 }
 ```
 <!-- architecture-review:end -->

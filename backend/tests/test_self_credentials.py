@@ -390,7 +390,10 @@ async def test_a_federated_account_signs_in_again_instead_of_typing_a_password(w
     assert (await world.client.post(APPS, json=APP_BODY)).status_code == 201
 
 
-@pytest.mark.parametrize("started_at", [None, "nan", float("inf"), time.time() + 86400 * 365])
+# Fixed names: a time in the name differs between parallel test processes, which then refuse to run.
+@pytest.mark.parametrize(
+    "started_at", [None, "nan", float("inf"), time.time() + 86400 * 365], ids=["none", "nan", "inf", "future"]
+)
 async def test_an_unusable_session_start_is_not_recent(world, started_at):
     old_sign_in(world, started_at=started_at)
     refused = await world.client.post(APPS, json=APP_BODY)
