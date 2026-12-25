@@ -236,6 +236,7 @@ async def test_application_routes_reject_other_queries(api_client, method, path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 409])
 @pytest.mark.parametrize(
     "code",
     [
@@ -245,16 +246,18 @@ async def test_application_routes_reject_other_queries(api_client, method, path)
         "chart_download_failed",
     ],
 )
-async def test_application_status_keeps_worker_error_codes(api_client, code):
+async def test_application_worker_error_codes_reach_the_browser(api_client, code, status):
     app.dependency_overrides[get_token_info] = _member
-    body = {"state": "FAILED", "step": "check_user_data", "error_code": code}
-    transport = MockTransport(lambda _: Response(200, json=body))
+    body = {"detail": code}
+    if status == 200:
+        body = {"state": "FAILED", "step": "check_user_data", "error_code": code}
+    transport = MockTransport(lambda _: Response(status, json=body))
     with (
         patch("app.services.service_authorization.current_service_principal", new=AsyncMock(return_value={})),
         patch("app.services.service_proxy._get_internal_endpoint", return_value="https://drover.test"),
         patch("app.services.service_proxy.httpx.AsyncClient", return_value=AsyncClient(transport=transport)),
     ):
         response = await api_client.get("/api/v1/k3s/clusters/c/applications/app")
-    assert response.status_code == 200
+    assert response.status_code == status
     assert response.json() == body
     assert response.headers["cache-control"] == "no-store"

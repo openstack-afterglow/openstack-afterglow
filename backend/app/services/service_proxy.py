@@ -190,6 +190,10 @@ _DROVER_APPLICATION_ERRORS = frozenset(
         "application_already_installed",
         "application_not_failed",
         "application_installation_busy",
+        "application_data_present",
+        "application_external_custom_resources",
+        "chart_checksum_mismatch",
+        "chart_download_failed",
     }
 )
 
