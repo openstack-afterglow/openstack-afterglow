@@ -23,8 +23,11 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-async def observe(user_ids: list[str], started: datetime) -> None:
-    """Record accounts missing from earlier complete listings. Never fails the listing itself."""
+async def observe(user_ids: list[str], started: datetime, *, existing: set[str] = frozenset()) -> None:
+    """Record accounts missing from earlier complete listings. Never fails the listing itself.
+
+    ``existing`` names accounts whose first appearance says nothing about their age.
+    """
     factory = get_session_factory() if is_db_available() else None
     if factory is None or not user_ids:
         return
@@ -47,7 +50,7 @@ async def observe(user_ids: list[str], started: datetime) -> None:
             rows = [
                 {
                     "user_id": user_id,
-                    "baseline": previous is None,
+                    "baseline": previous is None or user_id in existing,
                     "first_observed_at": started,
                     "absent_at": previous,
                 }

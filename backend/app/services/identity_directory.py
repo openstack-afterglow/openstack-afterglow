@@ -185,7 +185,9 @@ async def read_and_observe_users(run) -> dict:
     result = await run(_read_users)
     if result["complete"]:
         # From now on a new account gets a bounded creation window even without an Afterglow record.
-        await identity_observations.observe([user["id"] for user in result["items"]], started)
+        # A separate directory may have been connected just now, so its accounts are never called new.
+        existing = {user["id"] for user in result["items"] if user["separate_directory"]}
+        await identity_observations.observe([user["id"] for user in result["items"]], started, existing=existing)
     return result
 
 
@@ -228,7 +230,11 @@ def _assignment(row: dict) -> tuple | None:
     if not target or scope.get(_INHERITED, "projects") != "projects":
         return None
     # An inherited grant never applies to the domain or project that carries it, only to projects below.
-    return ("project", target, True, role, user, group) if _INHERITED in scope else (kind, target, False, role, user, group)
+    return (
+        ("project", target, True, role, user, group)
+        if _INHERITED in scope
+        else (kind, target, False, role, user, group)
+    )
 
 
 def _role_names(conn, role_ids: set[str]) -> dict[str, str]:
@@ -435,7 +441,7 @@ def _creation_path(user, *, record, system_account, operational, roles, federati
         return "unchecked", None
     seen = evidence["observed"].get(user["id"])
     # It appeared between two complete listings and neither Afterglow nor an identity provider made it.
-    if seen and not seen["baseline"] and not user["marker"] and not linked and not user["separate_directory"]:
+    if seen and not seen["baseline"] and not user["marker"] and not linked:
         return "keystone", None
     return "unknown", None
 
@@ -482,7 +488,9 @@ async def user_directory(conn, *, refresh: bool = False) -> dict:
     roles, federation, domains, evidence = await asyncio.gather(
         _roles(conn, refresh=refresh),
         _federation(
-            conn, sorted({user["domain_id"] for user in listing["items"] if user["separate_directory"]}), refresh=refresh
+            conn,
+            sorted({user["domain_id"] for user in listing["items"] if user["separate_directory"]}),
+            refresh=refresh,
         ),
         asyncio.to_thread(read_domains, conn),
         _evidence(),
