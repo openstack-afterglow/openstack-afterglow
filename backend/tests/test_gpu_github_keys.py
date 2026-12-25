@@ -14,8 +14,9 @@ import pytest
 import pytest_asyncio
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import Integer, MetaData, update
 
-from app.models.db import VmGithubSshUser
+from app.models.db import GpuReservation, VmGithubSshUser
 from app.models.gpu_reservations import (
     CreateResidentReservationRequest,
     UpdateResidentReservationRequest,
@@ -93,9 +94,12 @@ def github(monkeypatch):
 
 @pytest_asyncio.fixture
 async def lane(store, vm, github, monkeypatch):  # noqa: F811
+    # MySQL BIGINT AUTO_INCREMENT is not SQLite INTEGER PRIMARY KEY.
+    accounts = VmGithubSshUser.__table__.to_metadata(MetaData())
+    accounts.c.id.type = Integer()
     async with store() as session:
         connection = await session.connection()
-        await connection.run_sync(VmGithubSshUser.__table__.create)
+        await connection.run_sync(accounts.create)
         await session.commit()
     monkeypatch.setattr(github_ssh, "get_session_factory", lambda: store)
     await _seed_mode(store)
@@ -363,12 +367,16 @@ async def test_a_refused_booking_ends_without_access(lane, github, vm):  # noqa:
 
 
 async def test_bookings_from_before_this_release_work_as_they_did(lane, github, vm, store):  # noqa: F811
-    now = datetime.now(UTC)
+    now = datetime.fromtimestamp(int(datetime.now(UTC).timestamp()), UTC)
     row = await _reservation_row(store, lane, status="scheduled", start=now, end=now + timedelta(hours=1))
+    async with store() as session:
+        await session.execute(update(GpuReservation).values(ssh_public_key=A))
+        await session.commit()
+    row = await base._read_reservation(row.reservation_id)
     shown = base._dto(row, project_id=row.project_id, user_id=USER)["ssh_access"]
-    fingerprint = _fingerprints(ED25519)[0]
+    fingerprint = _fingerprints(A)[0]
     assert shown == {"method": "key", "keys": [{"key_type": "ssh-ed25519", "fingerprint": fingerprint}]}
-    assert await _tick(vm, now) == [("grant", f"{ED25519}\n")]
+    assert await _tick(vm, now) == [("grant", f"{A}\n")]
     assert github.requests == []
 
 

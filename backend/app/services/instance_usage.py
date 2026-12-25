@@ -731,9 +731,7 @@ async def _update_locked(
         schedule, request, now=clock, extension_only=extension_only, allow_beyond_month=allow_beyond_month
     )
     # Attribute the first explicit expiry too: it marks the schedule as somebody's choice, not a default.
-    chosen = expiry is not None and (
-        schedule.expires_at is None or expiry > aware_timestamp(schedule.expires_at)
-    )
+    chosen = expiry is not None and (schedule.expires_at is None or expiry > aware_timestamp(schedule.expires_at))
     try:
         actor = metadata_text(user_id)
         if not actor or actor != actor.strip():
