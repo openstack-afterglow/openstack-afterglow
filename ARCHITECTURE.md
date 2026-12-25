@@ -2579,9 +2579,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "533c337dac1fd78ec2749a42d287be56a90f6d10d62b92cc72db5c28db3afbd5",
-  "reviewed_at": "2026-12-25T17:07:08Z",
-  "summary": "Guest volume jobs run from a root-only file instead of systemd-run arguments"
+  "source_sha256": "b307edd8b950098180105fa58f97f5ecf459e8b7c2272c18b65ed0b03cafbac1",
+  "reviewed_at": "2026-12-25T17:36:10Z",
+  "summary": "Release 1.58.10; guest volume scripts run from a root-only file"
 }
 ```
 <!-- architecture-review:end -->
