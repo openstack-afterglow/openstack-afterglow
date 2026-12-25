@@ -1071,6 +1071,49 @@ async def test_a_gateway_that_cannot_enforce_may_be_removed_and_set_up_again(env
     assert (await gpu_vpn.overview(ALICE))["gateways"][0]["state"] == "ready"
 
 
+async def test_a_gateway_whose_agent_never_confirms_enforcement_is_reported_and_replaceable(env):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    env.waygate.policy = None
+    gateway_id = await gateway(env, resident_id)
+    await worker.tick(now=NOW)
+    assert (await gpu_vpn.overview(ALICE))["gateways"][0]["state"] == "working"
+    await worker.tick(now=NOW + LATER)
+    view = (await gpu_vpn.overview(ALICE))["gateways"][0]
+    assert (view["state"], view["last_error_code"]) == ("unsupported", "gpu_vpn_enforcement_unconfirmed")
+    with pytest.raises(HTTPException):
+        await gpu_vpn.configuration(ALICE, gateway_id)
+    assert env.waygate.clients == {}
+    env.waygate.policy = True
+    await worker.tick(now=NOW + LATER)
+    view = (await gpu_vpn.overview(ALICE))["gateways"][0]
+    assert (view["state"], view["last_error_code"]) == ("ready", None)
+
+
+async def test_a_slow_pass_does_not_take_an_earlier_agent_poll_as_proof_of_removal(env, monkeypatch):
+    resident_id = await add_resident(env)
+    await book(env, resident_id)
+    gateway_id = await ready_profile(env, resident_id)
+    await gpu_vpn.configuration(ALICE, gateway_id)
+    await gpu_vpn.reissue(ALICE, gateway_id)
+    # The pass started at NOW, the agent polled 30 seconds later and the old key was removed a minute after the start.
+    poll = (NOW + timedelta(seconds=30)).isoformat()
+    monkeypatch.setattr(
+        env.waygate,
+        "diagnostics",
+        lambda: {
+            "last_desired_state_at": poll,
+            "last_status_at": poll,
+            "last_status": {"diagnostics": {"reconcile_ok": True}},
+        },
+    )
+    clock = base._clock
+    monkeypatch.setattr(base, "_clock", lambda now=None: clock(now or NOW + timedelta(minutes=1)))
+    env.waygate.policy = False  # Nothing new is opened, so only the removal is judged.
+    await worker.tick(now=NOW)
+    assert (await rows(env, GpuVpnProfile))[0].applied
+
+
 async def test_a_failed_gateway_is_replaced_only_after_the_old_one_is_gone(env):
     resident_id = await add_resident(env)
     await book(env, resident_id)

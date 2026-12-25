@@ -29,6 +29,7 @@ SETTLE = timedelta(minutes=2)
 SSH_PORT = 22
 DELETE_STEPS = ("delete_pending", "deleting")
 WITHDRAWAL_UNCONFIRMED = "gpu_vpn_withdrawal_unconfirmed"
+ENFORCEMENT_UNCONFIRMED = "gpu_vpn_enforcement_unconfirmed"
 _CLOCK_MARGIN = timedelta(seconds=5)
 
 
@@ -151,7 +152,9 @@ async def _gateway_step(wg: Waygate, row: GpuVpnGateway, now: datetime, own_toke
         if row.step != "ready":
             await save(row, now, step="ready", last_error_code=None)
         else:
-            await save(row, now, last_error_code=None)
+            # An agent without destination policies never says so: Waygate just keeps answering null.
+            silent = row.policy_supported is None and settled(row, now)
+            await save(row, now, last_error_code=ENFORCEMENT_UNCONFIRMED if silent else None)
         return False
     if row.step == "ready":
         return await save(row, now, step="attach", last_error_code="gpu_vpn_network_detached")
@@ -338,6 +341,9 @@ async def advance_profile(
         for stale in mine:
             if stale is not client:
                 await wg.delete_client(server_id, str(stale["id"]))
+        # A pass can take long. Stamp a removal with the time after it, or an agent poll made between the start of the
+        # pass and the removal would count as proof that the old key is gone.
+        now = max(now, base._clock())
         if row.step == "replace" and not await save(row, now, step="create", client_id=None, last_error_code=None):
             return
         if row.step in {"create", "create_pending"}:

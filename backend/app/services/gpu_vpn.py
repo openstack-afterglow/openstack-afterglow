@@ -179,6 +179,8 @@ def _gateway_state(row: GpuVpnGateway) -> str:
         return "action"
     if row.step == "ready" and row.policy_supported is not None:
         return "ready" if row.policy_supported else "unsupported"
+    if row.last_error_code == reconcile.ENFORCEMENT_UNCONFIRMED:
+        return "unsupported"
     return "working"
 
 
