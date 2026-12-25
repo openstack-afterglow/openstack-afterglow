@@ -105,14 +105,13 @@
 	code {
 		flex: 1;
 		min-width: 0;
-		max-height: 8rem;
-		overflow-y: auto;
 		color: var(--color-ink-0);
 		font-family: var(--font-mono);
 		font-size: var(--type-body);
 		/* Repeated spaces are part of the text, and a long name has no other place to break. */
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+		-webkit-user-select: all;
 		user-select: all;
 	}
 	.feedback { margin: 0; color: var(--color-state-danger-text); font-size: var(--type-support); }

@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "Neste måned",
 	"dateTimePicker.calendar": "Dato",
 	"dateTimePicker.hour": "Time",
-	"dateTimePicker.minute": "Minutt"
+	"dateTimePicker.minute": "Minutt",
+	"confirmText.label": "Skriv inn teksten nedenfor nøyaktig",
+	"confirmText.copy": "Kopier",
+	"confirmText.copyLabel": "Kopier bekreftelsesteksten",
+	"confirmText.copied": "Kopiert",
+	"confirmText.copyFailed": "Kunne ikke kopiere. Kopier den markerte teksten selv, eller skriv den inn."
 }

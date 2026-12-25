@@ -4,8 +4,7 @@
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
   import { onDestroy } from 'svelte';
   import FormModal from '$lib/components/ui/FormModal.svelte';
-  import Field from '$lib/components/ui/Field.svelte';
-  import TextInput from '$lib/components/ui/TextInput.svelte';
+  import ConfirmTextField from '$lib/components/ui/ConfirmTextField.svelte';
   import Button from '$lib/components/ui/Button.svelte';
   import Alert from '$lib/components/ui/Alert.svelte';
   import type { User } from '$lib/types/common';
@@ -76,9 +75,7 @@
     {#if error}<Alert>{error}</Alert>{/if}
     {#if rereadRequired}<Alert tone="warning">{t('userDelete.rereadRequired')}</Alert>{/if}
     <form onsubmit={(event) => { event.preventDefault(); confirmHost?.querySelector('button')?.click(); }}>
-      <Field for={confirmationId} label={t('userDelete.confirmId')} help={t('userDelete.confirmHelp')} required>
-        <TextInput id={confirmationId} bind:value={confirmation} autocomplete="off" disabled={submitting || rereadRequired} required />
-      </Field>
+      <ConfirmTextField id={confirmationId} expected={user.id} bind:value={confirmation} label={t('userDelete.confirmId')} help={t('userDelete.confirmHelp')} disabled={submitting || rereadRequired} />
     </form>
     </div>
   </div>

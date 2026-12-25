@@ -8,7 +8,7 @@ export interface ConfirmDialogOptions {
 	confirmVariant?: ButtonVariant;
 	/** 지정한 문자열과 정확히 일치하는 입력이 있어야 확인할 수 있다. */
 	requiredText?: string;
-	/** 필수 입력의 표시 레이블. 생략하면 requiredText 를 사용한다. */
+	/** 필수 입력의 표시 레이블. 생략하면 공용 안내 문구를 사용한다. 문구 자체는 항상 복사할 수 있는 코드로 따로 보인다. */
 	requiredTextLabel?: string;
 }
 

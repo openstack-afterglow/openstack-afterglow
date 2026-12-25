@@ -125,5 +125,10 @@
 	"dateTimePicker.nextMonth": "Tháng sau",
 	"dateTimePicker.calendar": "Ngày",
 	"dateTimePicker.hour": "Giờ",
-	"dateTimePicker.minute": "Phút"
+	"dateTimePicker.minute": "Phút",
+	"confirmText.label": "Nhập chính xác văn bản bên dưới",
+	"confirmText.copy": "Sao chép",
+	"confirmText.copyLabel": "Sao chép văn bản xác nhận",
+	"confirmText.copied": "Đã sao chép",
+	"confirmText.copyFailed": "Không thể sao chép. Hãy tự sao chép văn bản đang được chọn hoặc nhập văn bản đó."
 }
