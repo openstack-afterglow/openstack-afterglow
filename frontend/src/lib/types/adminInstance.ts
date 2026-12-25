@@ -10,6 +10,7 @@ export interface AdminInstance {
 	host: string | null;
 	created_at: string | null;
 	usage_expires_at?: string | null;
+	usage_never_expires?: boolean;
 	fault?: string | null;
 	fixed_ips?: string[] | null;
 	floating_ips?: string[] | null;

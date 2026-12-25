@@ -13,7 +13,7 @@ vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_API_BASE: 'http://localhos
 
 const { mockPut, mockPost, mockDelete } = vi.hoisted(() => ({ mockPut: vi.fn(), mockPost: vi.fn(), mockDelete: vi.fn() }));
 vi.mock('$lib/api/client', () => ({
-	api: { put: mockPut, post: mockPost, delete: mockDelete },
+	api: { get: vi.fn(async () => ({ accounts: [] })), put: mockPut, post: mockPost, delete: mockDelete },
 	ApiError: class ApiError extends Error {},
 }));
 vi.mock('$lib/stores/auth', () => ({

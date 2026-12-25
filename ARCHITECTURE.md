@@ -855,7 +855,13 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **상주형 모드와 SSH 접속.** 도메인 매니저는 `gpu_reservation_domain_settings`에서 예약 방식을 `on_demand`(기본, 예약마다 인스턴스 생성) 또는 `resident`(상주형)로 고른다. 전환은 domain 단위 SQL lock 아래에서 다른 방식의 진행 중·예정 예약이나 상주 인스턴스가 남아 있으면 409로 거부한다. Migration `113`은 `gpu_reservation_domain_settings`·`gpu_resident_instances`와 `gpu_reservations`의 `mode`·`resident_id`·`access_user`·`ssh_public_key`·`floating_ip`를 추가한다. 비상주형 SQL 조회(용량 검사, 선점 후보, 미발사 claim, 스케줄러)는 `mode='on_demand'` 행만 본다.
 
-상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
+상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스는 기본으로 만료되지 않는다(아래 "상주 인스턴스의 만료 없음").
+
+**상주 인스턴스의 만료 없음.** 워커가 만드는(`managed`) 상주 인스턴스의 일정은 `source=gpu-reservation`, `action=warn`, `expires_at=9999-12-31T00:00:00+00:00`으로 Nova metadata에 저장하고 API에서는 `expires_at: null`로 읽는다. 이 세 값이 모두 맞을 때만 만료 없음이며 다른 일정의 같은 날짜는 평범한 날짜다. 일정 metadata를 비우지 않는 이유는 두 가지다. 일정이 없는 GPU 서버는 scheduler가 한 달 일정으로 다시 등록하고, rolling update나 rollback 중의 이전 버전도 이 값을 유효한 날짜로 읽어야 한다. 1.58.10까지는 `_creation_schedule`이 `expires_at=None`을 일반 요청의 "기본 한 달"로 해석해 상주 인스턴스에도 한 달을 채웠다.
+
+`gpu_resident_expiry`가 이전 버전이 채운 기본값을 고친다. 대상은 SQL registry의 행이 `managed`이고 서버 ID·프로젝트·marker가 모두 그 행과 같은 서버이며, 일정이 이전 기본값과 정확히 같을 때(`gpu-reservation`, `warn`, 기본 사유, 연장 기록 없음, 시작일의 정확히 한 달 뒤) 또는 일정이 없을 때뿐이다. 사용 일정과 같은 usage lease 아래에서 서버를 다시 읽고 쓴다. 고친 뒤에는 조건이 맞지 않으므로 인스턴스마다 한 번만 바뀌고, 실패하면 다음 tick이 다시 시도한다. CPU·메모리 변경 중에는 건너뛰며 새 서버는 이전 서버의 metadata를 그대로 받는다. 진입점은 상주 워커의 유지 tick과 만료를 처리하는 scheduler 두 곳이다. 유지 tick은 `error` 상태의 행을 건너뛰므로 그 인스턴스의 기본값은 만료일이 되었을 때 scheduler가 고친다. 열려 있던 연장 요청은 `stale`로 닫는다.
+
+관리자가 정한 만료일은 날짜·사유나 `extended_at/by` 기록이 기본값과 달라 덮어쓰지 않는다. 만료 없는 일정에는 연장 요청이 409이고, 만료일 없이 만료 동작만 바꾸는 요청은 422다. 연결한(`linked`) 인스턴스는 사용자 소유이며 상주 등록은 예약 일정만 빌려 쓰므로 일반 인스턴스의 일정 규칙을 그대로 따른다. 연결을 해제한 뒤 만료 없는 서버가 사용자에게 남는 일도 막는다.
 
 상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
 
@@ -914,7 +920,13 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 프로젝트별 사용자·그룹 역할 할당/회수는 공유 role-graph lease를 대기자로 획득해 백그라운드 reconcile과 겹칠 때도 정해진 최대 대기 시간 내에서 처리한다. lease가 해제되지 않으면 기존 409 `Another role change is in progress`를 반환한다.
 
-**사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 한계: 등록한 키 전체를 한 계정에 모두 싣는 방식은 기존 VM에 배포된 에이전트를 바꿔야 해서 구현하지 않았다.
+**사용자 SSH 키 저장소.** Migration `114`의 `gpu_user_ssh_keys`(PK `user_id`+`key_id`)는 사용자별 공개 키(최대 20개)만 저장하며 `key_id`는 키 blob의 SHA-256 hex, `fingerprint`는 `ssh-keygen -lf` 형식이다. `GET/POST /api/v1/gpu-reservations/keys`·`DELETE …/keys/{key_id}`는 본인 키만 다루고(매니저 권한 불필요) 목록은 키 본문을 돌려주지 않으며, 거부된 입력은 422 본문에 되돌려 보내지 않는다. 상주 예약 `POST/PUT`은 `key_id`·`key_name`·`ssh_public_key`·`github_username` 중 정확히 하나를 받고, 저장 시점에 키를 예약 행(`ssh_public_key`)으로 복사한다. 따라서 키를 삭제해도 이미 만든 예약의 grant는 유지되고, VM 안 에이전트의 단일 키 계약(`afterglow_access_key_*` chunk를 이어 붙인 한 줄)은 바뀌지 않는다. 등록한 키 전체를 한 계정에 모두 싣지는 않는다.
+
+**GitHub 계정으로 예약.** `gpu_github_keys`가 `ssh-import-id gh:<user>`와 같은 결과를 서버에서 만든다. 게스트는 GitHub에 접속하지 않으며, 게스트 안에서 `ssh-import-id`를 실행하지도 않는다. `github_ssh.resolve_keys`가 고정 origin `api.github.com`에서 개인 계정과 공개 키를 읽고(전체 제한 12초, 응답 256 KiB, 키 30개, 60초 cache) 각 키를 `normalize_ssh_public_key`로 검증한다. option과 comment는 게스트로 가지 않고, 지원하지 않는 형식은 제외하고 이름을 알려 준다. 검증한 계정은 VM 생성과 같은 `vm_github_ssh_users`(사용자별 최근 20개)에 남아 **내 SSH 키**에서 관리한다.
+
+예약은 확인한 키 묶음(`id`, `login`, `keys`, `skipped`, `source`, `verified_at`)을 `gpu_reservations.instance_request.github`에 저장하고 `ssh_public_key`에는 첫 키를 둔다. 그래서 새 열이 없고, rollback한 이전 버전도 첫 키로 접속을 연다. 응답의 `ssh_access`는 예약한 본인에게 방식·계정·형식·지문만 보여 주고 키 본문은 돌려주지 않는다. 접속 grant의 stdin은 한 줄에 키 하나이며, 게스트는 받은 키를 모두 같은 만료 시각으로 등록하고 이전 묶음을 교체한다.
+
+워커는 시작할 때 cache를 건너뛰고 키를 다시 읽는다. `source`는 `booking`, `start`, `fallback`(GitHub 장애·요청 한도로 예약 때의 키를 사용) 중 하나다. 계정이나 키가 없어졌거나 같은 이름이 다른 계정(영구 ID가 다름)의 것이 되면 아무것도 열지 않고 `waiting_capacity`와 `gpu_ssh_key_github_*` 코드로 표시하며 5분마다 다시 확인한다. 시작한 뒤의 GitHub 변경은 이 예약에 반영하지 않는다. 사용 중에 접속이 끊기거나 새 키가 들어오지 않고 GitHub 장애가 진행 중인 예약에 영향을 주지 않게 하기 위해서이며, 유출된 키는 예약을 끝내서 막는다. 첫 grant 전에 키 묶음을 SQL에 고정하므로 응답이 불명확한 grant를 다시 보내도 같은 키를 쓴다.
 
 **상주 인스턴스 위임(trust).** 상주 인스턴스의 생성·유지·접속 grant·제거는 사용자 요청 밖의 worker가 수행한다. 서비스 계정을 테넌트 프로젝트에 password-scope로 로그인시키면 멤버가 아니므로 Keystone이 401을 돌려주고(운영 2026-12-10 `GPU resident provisioning failed`의 원인), 서비스 계정을 멤버로 추가하는 방식은 프로젝트 멤버 목록과 상시 권한을 바꾸므로 쓰지 않는다. 대신 매니저가 상주 인스턴스를 추가하는 요청 안에서 그 매니저의 토큰으로 Keystone trust(trustor=매니저, trustee=서비스 계정, 해당 프로젝트, 매니저가 가진 `member` 역할 하나 또는 없으면 매니저 역할 그대로, `impersonation=true`, 재위임 금지, 만료 없음)를 만들고 migration `116`의 `gpu_resident_instances.trust_id`에 저장한다. Worker는 `keystone.get_trust_connection`으로 trust-scope 토큰을 받아 그 프로젝트에서 매니저로서 동작하므로 VM 소유자는 매니저다. Trust를 만들지 못하면 상주 인스턴스를 저장하지 않고 409 `gpu_resident_delegation_unavailable`을 돌려준다. `trust_id`가 없는 이전 행은 `error`/`gpu_resident_delegation_missing`으로 멈추고, VM이 없으면 제거할 수 있다. 제거가 끝나면 서비스 관리자 클라이언트로 trust 삭제를 시도하되 실패해도 제거를 막지 않는다. 매니저의 역할이 회수되면 trust 토큰 발급이 거부되어 worker 작업이 실패한다. 비상주(on-demand) 예약의 worker 연결은 이번 변경 범위가 아니다.
 
@@ -2589,9 +2601,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d950a4c1eb7406a1c4153881f52efad0634b4756e6329cba5aa2a1e3f22d5a82",
-  "reviewed_at": "2026-12-25T19:13:04Z",
-  "summary": "Preparation connects a slowly booting gateway"
+  "source_sha256": "5c4c466b19b7b1ae71b7e41244185401ed36d279f695b3da5439d11d6d2a2053",
+  "reviewed_at": "2026-12-25T18:51:02Z",
+  "summary": "GitHub accounts as resident booking access (keys resolved on the server) and managed resident instances without expiry; no migration"
 }
 ```
 <!-- architecture-review:end -->
