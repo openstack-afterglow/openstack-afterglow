@@ -71,11 +71,11 @@ echo "ok format once, mount, access"
 
 run 0 nodes "2:$two"
 [[ -d $config/node/n2 && $(<"$config/node/n2/ipv4_address") == 192.0.2.2 ]]
-nft list table inet afterglow_shared | grep -q 'ip saddr 192.0.2.2'
+[[ $(nft list table inet afterglow_shared) == *'ip saddr 192.0.2.2'* ]]
 run 76 nodes "1:$one" # A job that comes late does not bring the old list back.
 [[ -d $config/node/n2 ]]
 run 0 nodes "3:$one"
-[[ ! -d $config/node/n2 ]] && nft list table inet afterglow_shared | grep -c saddr | grep -qx 0
+[[ ! -d $config/node/n2 && $(nft list table inet afterglow_shared) != *saddr* ]]
 findmnt -rn -M "$path" >/dev/null
 echo "ok member list"
 

@@ -567,7 +567,9 @@ async def _native(member, now, call, *args):
         if _definite(exc) and member.step == "attach_pending":
             await _fail(member, now, "attach_failed")
         # Otherwise the next observation decides; a member is never lost by a wrong guess.
-        LOG.warning("Shared volume call failed (member=%s, step=%s, type=%s)", member.id, member.step, type(exc).__name__)
+        LOG.warning(
+            "Shared volume call failed (member=%s, step=%s, type=%s)", member.id, member.step, type(exc).__name__
+        )
 
 
 async def _unmount(member, volume, node, resident, work, now):

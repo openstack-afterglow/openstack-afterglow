@@ -229,9 +229,9 @@ async def _record(resident_id, source, domain, user, volume_id, volume, identifi
             raise owned.error(409, "active_booking_required")
         from app.services.gpu_shared_volumes import is_shared
 
-        if await session.scalar(
-            select(OwnedVolume.id).where(OwnedVolume.volume_id == volume_id)
-        ) or await is_shared(session, volume_id):
+        if await session.scalar(select(OwnedVolume.id).where(OwnedVolume.volume_id == volume_id)) or await is_shared(
+            session, volume_id
+        ):
             raise error(409, "managed")
         if await session.scalar(select(Loan.id).where(Loan.active_volume_id == volume_id)):
             raise error(409, "already_borrowed")

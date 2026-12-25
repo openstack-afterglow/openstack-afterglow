@@ -21,6 +21,7 @@ from app.models.db import GpuReservation, GpuReservationDomainSettings, GpuResid
 from app.models.gpu_resident_resize import GpuResidentResize as Resize
 from app.models.gpu_resident_volume import GpuResidentVolume as Volume
 from app.models.gpu_resident_volume import GpuResidentVolumeLoan as Loan
+from app.models.gpu_shared_volume import GpuSharedVolume, GpuSharedVolumeMember, GpuSharedVolumeNode
 from app.models.instance_usage_governance import InstanceUsageExtensionRequest as Extension
 from app.services import (
     flavor_automation_policy,
@@ -79,6 +80,9 @@ async def env(monkeypatch, tmp_path):
             GpuResidentInstance,
             Volume,
             Loan,
+            GpuSharedVolumeNode,
+            GpuSharedVolume,
+            GpuSharedVolumeMember,
             Resize,
             ActivityLog,
             Extension,
@@ -1072,6 +1076,52 @@ async def test_a_volume_that_is_changing_or_a_linked_instance_is_refused(env):
     for call in (request(), resize.options(MANAGER, RID)):
         with pytest.raises(HTTPException, match=CODE + "linked"):
             await call
+
+
+async def test_a_shared_volume_must_leave_first(env):
+    """The other members would wait for the journal of a server that disappears."""
+    times = {"created_at": NOW, "updated_at": NOW, "step_at": NOW, "revision": 1}
+    shared, member = str(uuid4()), str(uuid4())
+    async with env.factory() as session:
+        session.add(
+            GpuSharedVolume(
+                id=shared,
+                domain_id=DOMAIN,
+                project_id=PROJECT,
+                user_id="alice",
+                name="sets",
+                size_gb=10,
+                volume_id=str(uuid4()),
+                formatted=True,
+                status="ready",
+                step="ready",
+                **times,
+            )
+        )
+        await session.flush()
+        session.add(
+            GpuSharedVolumeMember(
+                id=member,
+                shared_id=shared,
+                resident_id=RID,
+                access_user="alice",
+                mount_path=f"/mnt/afterglow/alice/shared-{member}/sets",
+                leaving=False,
+                status="ready",
+                step="mounted",
+                **times,
+            )
+        )
+        await session.commit()
+    with pytest.raises(HTTPException) as refused:
+        await request()
+    assert (refused.value.status_code, refused.value.detail) == (409, CODE + "volumes_shared")
+    assert await read(env) is None and env.cloud.events == []
+
+    async with env.factory() as session:
+        (await session.get(GpuSharedVolumeMember, member)).step = "left"
+        await session.commit()
+    await request()
 
 
 @pytest.mark.parametrize("step", ["out_create", "mounted", "back_accept"])
