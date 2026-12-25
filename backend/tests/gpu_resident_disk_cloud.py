@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from openstack.exceptions import BadRequestException
 
-from tests.gpu_resident_resize_cloud import DATA, PROJECT, ROOT, Cloud
+from tests.gpu_resident_resize_cloud import DATA, PROJECT, ROOT, Cloud, Crash
 
 LABELS = "meta" + "data"
 
@@ -16,6 +16,7 @@ class DiskCloud(Cloud):
         self.points, self.copies = {}, {}
         self.stuck = set()  # IDs that Cinder accepts for deletion and then keeps.
         self.calls = []
+        self.kill, self.kill_before = set(), True  # Each named write kills the process once.
         setattr(self, "set_volume_" + LABELS, self.label)
         for vid, disk in self.disks.items():
             disk.name = "lab-gpu-boot-1234" if vid == ROOT else "data"
@@ -37,6 +38,16 @@ class DiskCloud(Cloud):
         setattr(row, LABELS, labels or {})
         (self.copies if copy else self.points)[row.id] = row
         return row.id
+
+    def write(self, name, change):
+        kill = name in self.kill
+        self.kill.discard(name)
+        if kill and self.kill_before:
+            raise Crash
+        result = super().write(name, change)
+        if kill:
+            raise Crash
+        return result
 
     # The filters are ignored on purpose: the callers must not depend on them.
 

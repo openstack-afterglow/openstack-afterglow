@@ -427,25 +427,20 @@ async def test_a_sent_disk_deletion_is_not_reported_as_kept(env):
 async def test_a_crash_at_any_provider_write_ends_the_same(env, deletes, before):
     env.cloud.live[OLD].keep = False
     env.cloud.add_point()
-    last = ["delete:snapshot", "delete:volume"] if deletes else ["label", "rename"]
+    writes = {"protect", "delete:old", *(["delete:snapshot", "delete:volume"] if deletes else ["label", "rename"])}
     await remove(**(confirmed(env) if deletes else {}))
+    env.cloud.kill, env.cloud.kill_before = set(writes), before
     crashes = 0
     while await resident(env):
-        # Every write that was not made before kills the process once.
-        seen = len(set(env.cloud.events))
-        env.cloud.crash_at, env.cloud.crash_before = len(env.cloud.events), before
         try:
             await drive(env)
         except Crash:
             crashes += 1
             assert (await resident(env)).status == "removing"
-            env.cloud.crash_at = None
-            await tick(env)
-        assert len(set(env.cloud.events)) >= seen
-        assert crashes < 10
-    assert crashes >= 2
+            assert await reports(env) == []
+    assert crashes == len(writes)
     assert (ROOT in env.cloud.disks) is not deletes
-    assert set(env.cloud.events) == {"protect", "delete:old", *last}
+    assert set(env.cloud.events) == writes
     env.cloud.assert_other_disks_kept()
 
 
