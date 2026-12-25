@@ -2,6 +2,7 @@ import { ApiError } from '$lib/api/errors';
 import { t } from '$lib/i18n/ns/tutorial';
 import type { DomainAccountResult } from '$lib/types/auth';
 import type { User } from '$lib/types/common';
+import type { DirectoryRole, DirectoryUser, UserDirectory } from '$lib/types/adminDirectory';
 import type { MockupProfileId } from './contracts';
 import { getMockupState } from './state';
 
@@ -10,17 +11,42 @@ const ACTOR_ID = 'mock-admin-1';
 const CREATE = '/api/v1/admin/users';
 const FIELDS: Record<string, true> = { domain_id: true, name: true, email: true, password: true, enabled: true };
 
-// Explicit synthetic admin state for the user administration page: create and delete.
-// Listing, stats and activity stay in transport.ts and read state.admin.users, where created users are added.
+// Explicit synthetic admin state for the user administration page: directory, create and delete.
+// The paged listing, stats and activity stay in transport.ts and read state.admin.users, where created users are added.
 // The synthetic Demo domain is also the accounts identity domain, so a created user is listed there.
 // Passwords are validated and never stored or echoed. Only users created here are deletable.
 // Admin profile only; returns undefined for every path this module does not own.
 export function mockAdminUsers(method: string, path: string, params: URLSearchParams, body: unknown, profile: MockupProfileId): unknown | undefined {
 	if (profile !== 'admin') return undefined;
 	if (path === CREATE && method === 'POST') return createUser(body);
+	if (path === `${CREATE}/directory` && method === 'GET') return directory();
 	const item = path.match(/^\/api\/v1\/admin\/users\/([^/]+)$/);
 	if (item && method === 'DELETE') return deleteUser(decodeURIComponent(item[1]), params);
 	return undefined;
+}
+
+const role = (name: string, marks: Partial<DirectoryRole> = {}): DirectoryRole => ({ name, targets: 1, direct: true, group: false, inherited: false, ...marks });
+// Seed accounts show each kind of evidence once; everything else is a user this tutorial created just now.
+const SEEDS: Record<string, Pick<DirectoryUser, 'roles' | 'creation_path' | 'creation_provider' | 'created_at_source'>> = {
+	'mock-user-1': { roles: { system: [], domain: [], project: [role('member', { targets: 2, group: true })] }, creation_path: 'email_signup', creation_provider: null, created_at_source: 'record' },
+	'mock-user-2': { roles: { system: [], domain: [], project: [role('member'), role('reader', { targets: 0, direct: false, inherited: true })] }, creation_path: 'oidc', creation_provider: 'sample-idp', created_at_source: 'record' },
+	'mock-user-3': { roles: { system: [], domain: [], project: [] }, creation_path: 'unknown', creation_provider: null, created_at_source: 'first_activity' },
+	[ACTOR_ID]: { roles: { system: [role('admin')], domain: [role('admin')], project: [role('admin')] }, creation_path: 'administrator', creation_provider: null, created_at_source: 'record' },
+};
+
+function directory(): UserDirectory {
+	const items = getMockupState().admin.users.map((user): DirectoryUser => {
+		const seed = SEEDS[user.id];
+		return {
+			id: user.id, name: user.name, email: user.email, enabled: user.enabled, domain_id: DOMAIN.id, default_project_id: user.default_project_id,
+			created_at: seed ? user.created_at : new Date().toISOString(), created_after: null,
+			...(seed ?? { roles: { system: [], domain: [], project: [] }, creation_path: 'administrator', creation_provider: null, created_at_source: 'record' }),
+		};
+	});
+	return {
+		items, total: items.length, complete: true, roles_unchecked: [], creation_unchecked: false,
+		domains: [{ ...DOMAIN, enabled: true, kind: 'organization' }], domains_complete: true,
+	};
 }
 
 function text(value: unknown, min: number, max: number): value is string {

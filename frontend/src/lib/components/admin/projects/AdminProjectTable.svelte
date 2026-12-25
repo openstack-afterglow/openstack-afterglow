@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { rowChanged, rowEnter, rowExit } from '$lib/utils/rowMotion';
 	import type { TableView } from '$lib/utils/tableView.svelte';
+	import type { DirectoryProject as Project } from '$lib/types/adminDirectory';
 	import TableColumnHeader from '$lib/components/ui/TableColumnHeader.svelte';
 	import { t } from '$lib/i18n/ns/admin-identity';
   import ResponsiveTable from '$lib/components/ui/ResponsiveTable.svelte';
@@ -8,19 +9,10 @@
   import Button from '$lib/components/ui/Button.svelte';
   import Pill from '$lib/components/ui/Pill.svelte';
 
-	interface Project {
-		id: string;
-		name: string;
-		description: string;
-		enabled: boolean;
-		domain_id: string | null;
-		created_at: string | null;
-	}
-
 	let {
 		projects,
 		view,
-		domainId,
+		domainName,
 		copiedId,
 		onCopyId,
 		onEdit,
@@ -30,7 +22,7 @@
 	}: {
 		projects: Project[];
 		view: TableView<Project>;
-		domainId: string;
+		domainName: (id: string) => string;
 		copiedId: string | null;
 		onCopyId: (id: string) => void;
 		onEdit: (p: Project) => void;
@@ -45,9 +37,10 @@
     {#each projects as p (p.id)}
       <CompactResourceCard>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <a class="min-w-0 break-words font-medium text-ink-0" href={`/admin/projects/${encodeURIComponent(p.id)}?domain_id=${encodeURIComponent(domainId)}`}>{p.name}</a>
+          <a class="min-w-0 break-words font-medium text-ink-0" href={`/admin/projects/${encodeURIComponent(p.id)}?domain_id=${encodeURIComponent(p.domain_id)}`}>{p.name}</a>
           <Pill tone={p.enabled ? 'success' : 'danger'}>{p.enabled ? t('state.enabled') : t('state.disabled')}</Pill>
         </div>
+        <p class="break-words text-sm text-ink-2">{domainName(p.domain_id)}</p>
         <p class="line-clamp-2 text-sm text-ink-2">{p.description || '-'}</p>
         {#snippet actions()}
           <Button variant="secondary" size="sm" onclick={() => onEdit(p)}>{t('actions.edit')}</Button>
@@ -69,6 +62,7 @@
 		<thead>
 			<tr class="border-b border-line text-ink-2 text-xs uppercase tracking-wide">
 				<TableColumnHeader {view} columnKey="name" />
+				<TableColumnHeader {view} columnKey="domain" />
 				<TableColumnHeader {view} columnKey="description" />
 				<TableColumnHeader {view} columnKey="status" />
 				<TableColumnHeader {view} columnKey="id" />
@@ -80,8 +74,9 @@
 			{#each projects as p (p.id)}
 				<tr class="border-b border-line/50 text-xs hover:bg-surface-sunken/50 transition-colors" in:rowEnter out:rowExit use:rowChanged={p}>
 					<td class="py-2 pr-4 text-ink-0">
-						<a href={`/admin/projects/${encodeURIComponent(p.id)}?domain_id=${encodeURIComponent(domainId)}`} class="hover:text-warm-text-hover transition-colors max-md:block max-md:max-w-[66vw] max-md:truncate" title={p.name}>{p.name}</a>
+						<a href={`/admin/projects/${encodeURIComponent(p.id)}?domain_id=${encodeURIComponent(p.domain_id)}`} class="hover:text-warm-text-hover transition-colors max-md:block max-md:max-w-[66vw] max-md:truncate" title={p.name}>{p.name}</a>
 					</td>
+					<td class="py-2 pr-4 text-ink-2" title={p.domain_id}>{domainName(p.domain_id)}</td>
 					<td class="py-2 pr-4 text-ink-2">{p.description || '-'}</td>
 					<td class="py-2 pr-4">
 						<span class="px-1.5 py-0.5 rounded text-xs font-medium {p.enabled ? 'bg-green-900/30 text-green-400' : 'bg-red-900/30 text-red-400'}">

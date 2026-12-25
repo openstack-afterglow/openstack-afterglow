@@ -99,7 +99,7 @@
 - `frontend/src/lib/components/admin/groups/GroupCreateModal.svelte`
 - `frontend/src/lib/components/admin/groups/GroupDeleteConfirmModal.svelte`
 - `frontend/src/lib/components/admin/groups/GroupEditModal.svelte`
-- `frontend/src/lib/components/admin/hypervisors/HostHealthPanel.svelte`
+- `frontend/src/lib/components/admin/hypervisors/HostSourceStrip.svelte`
 - `frontend/src/lib/components/admin/hypervisors/HypervisorDetailPanel.svelte`
 - `frontend/src/lib/components/admin/hypervisors/HypervisorMigrateModal.svelte`
 - `frontend/src/lib/components/admin/hypervisors/HypervisorRemovalReview.svelte`

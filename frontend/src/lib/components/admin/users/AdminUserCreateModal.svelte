@@ -1,6 +1,10 @@
+<script lang="ts" module>
+  export interface NewUser { domain_id: string; name: string; email: string; password: string; enabled: boolean }
+</script>
+
 <script lang="ts">
 	import LoadingState from '$lib/components/ui/LoadingState.svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import FormModal from '$lib/components/ui/FormModal.svelte';
   import Field from '$lib/components/ui/Field.svelte';
   import TextInput from '$lib/components/ui/TextInput.svelte';
@@ -10,13 +14,19 @@
   import { t as tc } from '$lib/i18n/ns/common';
   import { t as ta } from '$lib/i18n/ns/domain-auth';
   import type { DomainAccountResult } from '$lib/types/auth';
+  import type { DirectoryDomain } from '$lib/types/adminDirectory';
+  import TargetDomainField from '$lib/components/admin/domains/TargetDomainField.svelte';
   import AccountResultDetails from '$lib/components/auth/AccountResultDetails.svelte';
-  let { open = $bindable(false), domainId, onCreate }: {
+  let { open = $bindable(false), domains, initialDomainId = '', onCreate }: {
     open: boolean;
-    domainId: string;
-    onCreate: (form: { name: string; email: string; password: string; enabled: boolean }) => Promise<string | DomainAccountResult>;
+    domains: DirectoryDomain[];
+    /** Preselected when the table is already filtered to one domain. */
+    initialDomainId?: string;
+    onCreate: (form: NewUser) => Promise<string | DomainAccountResult>;
   } = $props();
   let form = $state({ name: '', email: '', password: '', enabled: true });
+  const targets = $derived(domains.filter(domain => domain.enabled));
+  let domainId = $state('');
   let formElement = $state<HTMLFormElement>();
   // Enter in a field presses the real Create button, so click guards (tutorial steps) see it like a click.
   let submitHost = $state<HTMLElement>();
@@ -35,20 +45,24 @@
       creating = false;
     }
   });
+  $effect(() => {
+    if (!open) return;
+    untrack(() => { domainId = targets.some(domain => domain.id === initialDomainId) ? initialDomainId : ''; });
+  });
   const passwordError = $derived(form.password && form.password.length < 12 ? ta('onboarding.passwordTooShort') : '');
   // Tutorial readiness: the submit anchor exists only once submit() would actually send the request.
   const complete = $derived.by(() => {
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     form.email;
     // Browsers accept `a@b`; the tour waits for a dotted domain so Next never appears mid-address.
-    return !!form.name.trim() && form.password.length >= 12 && /@[^@\s]+\.[^@\s]{2,}$/.test(form.email) && !!formElement?.checkValidity();
+    return !!domainId && !!form.name.trim() && form.password.length >= 12 && /@[^@\s]+\.[^@\s]{2,}$/.test(form.email) && !!formElement?.checkValidity();
   });
   async function submit() {
     if (creating || created || !domainId || !form.name.trim() || form.password.length < 12 || !formElement?.reportValidity()) return;
     const request = ++generation;
     creating = true;
     error = '';
-    const body = { ...form, name: form.name.trim() };
+    const body = { ...form, domain_id: domainId, name: form.name.trim() };
     form.password = '';
     const result = await onCreate(body);
     if (!alive || request !== generation || !open) return;
@@ -68,6 +82,7 @@
       <Alert tone="info">{t('userCreate.accountSpacesHelp')}</Alert>
       <form bind:this={formElement} class="space-y-4" data-tour="admin-users-create-fields" onsubmit={(event) => { event.preventDefault(); submitHost?.querySelector('button')?.click(); }}>
         {#if error}<Alert>{error}</Alert>{/if}
+        <TargetDomainField id="admin-user-create-domain" bind:value={domainId} domains={targets} help={t('directory.userTargetHelp')} disabled={creating} />
         <Field for="admin-user-create-name" label={t('userCreate.name')} required><TextInput id="admin-user-create-name" bind:value={form.name} disabled={creating} required /></Field>
         <Field for="admin-user-create-email" label={t('userCreate.email')} required><TextInput id="admin-user-create-email" type="email" bind:value={form.email} disabled={creating} required /></Field>
         <Field for="admin-user-create-password" label={ta('onboarding.password')} help={ta('onboarding.passwordHelp')} error={passwordError} required><TextInput id="admin-user-create-password" type="password" bind:value={form.password} maxlength={1024} ariaInvalid={!!passwordError} disabled={creating} required /></Field>

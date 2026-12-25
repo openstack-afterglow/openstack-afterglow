@@ -268,6 +268,8 @@ Nova `nova-compute`와 hypervisor의 정확한 `host_ip`를 매핑하고, schedu
 
 30초보다 오래된 snapshot/probe는 현재 값과 NIC 관측을 비우고 exporter 상태를 `unknown`으로 바꾸며 과거 history는 과거 관측으로 남깁니다. Nova inventory 관측이 오래되면 heartbeat도 `unknown`입니다. `not_collected`, `redis_unavailable`, `snapshot_invalid`, `snapshot_stale`, `discovery_failed`, `target_limit` 등은 `error`로 표시하며 **빈 응답·null은 건강함의 증거가 아닙니다**. Exporter HTTP 200이어도 metrics parsing/완전성은 별도입니다. Nova heartbeat와 Afterglow→exporter reachability는 서로 다른 관측이며 실제 ping, host 간 통신, 데이터 plane 정상 또는 물리 장비 생존을 보장하지 않습니다.
 
+하이퍼바이저 화면은 이 실측을 `hypervisors`·`gpu-hosts`의 할당과 호스트별 한 행으로 합칩니다. 대응 순서는 (1) `service_host`와 관측된 compute 이름, (2) 하이퍼바이저 이름, (3) `host_ip`와 관측 주소이며 대소문자만 무시합니다. 짧은 이름과 전체 도메인 이름을 추측으로 잇지 않고, 여러 하이퍼바이저가 공유하는 값은 어느 쪽에도 대응하지 않습니다. 대응하지 않는 compute 호스트는 이유와 함께 별도 행으로 남습니다. 스토리지 노드는 Nova heartbeat가 없으므로 "보고 없음"으로 표시합니다.
+
 ---
 
 ## 인프라 토폴로지와 호스트 관측
@@ -501,7 +503,7 @@ UI: [로그인 모니터링](/admin/monitoring/logins).
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| `GET` | `/api/v1/admin/hypervisors` | 컴퓨트 하이퍼바이저 상세 목록(호스트별 vCPU/RAM/디스크/VM 수) |
+| `GET` | `/api/v1/admin/hypervisors` | 컴퓨트 하이퍼바이저 상세 목록(호스트별 vCPU/RAM/디스크/VM 수). `service_host`(Nova `service.host`)와 `host_ip`는 [`host-health`](#호스트-건강-관측-host-health)의 compute 이름·주소와 대응하고, `collected_at`은 캐시된 응답이라도 Nova를 실제로 읽은 UTC 시각 |
 | `GET` | `/api/v1/admin/hypervisors/{hypervisor_id}` | 특정 하이퍼바이저 상세 |
 | `GET` | `/api/v1/admin/compute-hosts` | 마이그레이션 대상 선택용 컴퓨트 호스트 목록 |
 | `PUT` | `/api/v1/admin/hypervisors/{hypervisor_id}/service` | 연결 상태와 별개로 해당 호스트의 `nova-compute` 스케줄링 변경. 본문 `{ "status": "enabled" }` 또는 `{ "status": "disabled", "reason": "점검 사유" }`; 비활성화 사유 필수 |
@@ -985,7 +987,11 @@ IAM monitoring 응답은 `{domain,projects,users,resources,inventory,coverage}`�
 
 | 경로·메서드 (`/api/v1/admin` 기준) | `domain_id` 계약 |
 |---|---|
-| `GET /users`, `/users/stats`, `/users/activity`, `/projects`, `/groups` | non-empty query 필수; 생략/빈 값422 |
+| `GET /users/directory`, `/projects/directory` | domain 선택 없음; 시스템 관리자 전용으로 모든 도메인을 한 번에 반환 |
+| `GET /users/activity` | 선택 non-empty query; 생략하면 모든 도메인 |
+| `GET /users`, `/users/stats`, `/projects`, `/groups` | non-empty query 필수; 생략/빈 값422 |
+| `POST /users/{user_id}/second-factor/reset`, `POST /users/{user_id}/password/reset-email` | 선택 non-empty query; 지정하면 Keystone에서 새로 읽은 사용자의 native home과 비교 |
+| `POST /email/messages` | 선택 body `domain_id`; 지정하면 모든 수신자의 native home과 비교 |
 | `GET /users/lock-status` | `username` 및 non-empty domain_id query 필수 |
 | `POST /users`, `/projects`, `/groups` | non-empty body domain_id 필수 |
 | `POST /users/unlock-account` | `{username,domain_id}` 필수 |
@@ -1005,9 +1011,10 @@ Project/group member 관계는 다른 home의 principal을 목록에서 숨기�
 
 | 메서드 | 경로 | 설명 | 요청 본문 |
 |--------|------|------|-----------|
+| `GET` | `/api/v1/admin/users/directory` | 모든 도메인의 사용자, 범위별 역할, 생성 경로와 생성일. 최신 생성순, 날짜를 모르는 사용자는 마지막 | - |
 | `GET` | `/api/v1/admin/users` | 선택 domain **native home** 사용자 목록 (페이지네이션; joined 외부 사용자 목록 아님) | 필수 query `domain_id` |
 | `GET` | `/api/v1/admin/users/stats` | 선택 native home domain 사용자 통계 `{total,enabled,disabled}` | 필수 query `domain_id` |
-| `GET` | `/api/v1/admin/users/activity` | 선택 native home domain 사용자 변경 로그; limit 기본50·1–200, before_id 선택 | 필수 query `domain_id` |
+| `GET` | `/api/v1/admin/users/activity` | 사용자 변경 로그; `domain_id`를 지정하면 그 native home domain만, 생략하면 모든 도메인. limit 기본50·1–200, before_id 선택 | 선택 query `domain_id` |
 | `POST` | `/api/v1/admin/users` | Accounts identity 생성; personal member primary는 첫 성공 로그인까지 deferred, 관측 domain 자동 admission 없음 (`201`) | `name`, `email`, `password`, `domain_id` 필수; `enabled` 기본true |
 | `PATCH` | `/api/v1/admin/users/{user_id}` | 사용자 수정 | `name`, `email`, `enabled`, `password` (선택) |
 | `DELETE` | `/api/v1/admin/users/{user_id}` | 단일 native 계정 영구 삭제 (`204`), 세션 폐기·inventory 무효화; 프로젝트/자원 cascade 없음 | 필수 query `domain_id` |
@@ -1022,6 +1029,45 @@ Project/group member 관계는 다른 home의 principal을 목록에서 숨기�
 생성 body는 extra field 금지이며 name1–255자, email3–255자, password12–1024자, domain_id non-empty입니다. domain_id는 관측 context로 존재만 확인하고 home/admission target으로 사용하지 않습니다. 요청 enabled 값의 Accounts identity와 accepted managed_create enrollment·같은 token/name·동결 quota의 deferred personal intent를 함께 commit하며 이 요청은 프로젝트/grant를 만들지 않습니다. 응답은 id/name/email/enabled/protected:true·user_id, **Accounts domain_id/domain_name**과 identity_domain_id/identity_domain_name, personal_domain_id, personal_project_deferred:true, personal_project_id:null 및 **예약된 personal_project_name**입니다. enabled:false는 명시 활성화 뒤 실제 로그인 proof가 필요합니다. 첫 로그인은 Personal disabled staging에 본인 직접 member 하나·동결 quota·native provenance를 확인한 뒤 활성화합니다. 기존 ID/home/credentials/grants·리소스 및 관측 domain의 Default는 변경하지 않습니다. Journal의 관측 domain_id는null이고 unknown 작업은 system-only settlement 전 재전송하지 않습니다. 조직 참여는 별도 초대/신뢰된 OIDC admission입니다.
 
 마지막 enabled effective system admin을 비활성화하는 PATCH는 공유 role-graph lease 아래 재검증해 `422`로 거부합니다. 권한 회수와 동시 비활성화도 같은 보호를 사용합니다. 현재 project owner는 먼저 소유권을 이전해야 하며 비활성화는 `409`입니다. 관련 unresolved ownership operation이 있어도 user/domain disable을 차단합니다. 이는 단순한 마지막 manager 보호와 별도입니다.
+
+### 모든 도메인의 사용자 목록
+
+`GET /api/v1/admin/users/directory`는 시스템 관리자만 호출할 수 있고 `Cache-Control: no-store, private`로 응답합니다. 도메인 매니저의 IAM 경로와 권한은 바뀌지 않습니다.
+
+```
+{items, total, complete, roles_unchecked, creation_unchecked, domains, domains_complete}
+```
+
+- `items[]`: `id, name, email, enabled, domain_id, default_project_id, system_account, roles, creation_path, creation_provider, created_at, created_at_source, created_after`
+- `roles`: `{system, domain, project}`이며 각 항목은 `{name, targets, direct, group, inherited}`입니다. `targets`는 역할이 부여된 도메인·프로젝트 수이고 상속으로 닿는 프로젝트는 세지 않습니다. 상속 할당은 하위 프로젝트에만 적용되므로 `project`에 `inherited:true`로 표시합니다. 역할 암시(implied role)는 펼치지 않습니다. 암시까지 포함한 유효 역할은 `/users/{user_id}/permissions`에서 확인합니다.
+- `roles_unchecked`: 완전히 읽지 못한 범위 이름입니다. 이 범위의 빈 목록은 "역할 없음"이 아니라 "확인하지 못함"입니다.
+- `complete`, `domains_complete`: Keystone이 목록을 자르거나 도메인 이름을 모두 읽지 못하면 `false`입니다. 사용자 목록 자체를 읽지 못하면 503 `identity_unavailable`입니다.
+
+**조회 비용.** 전체 목록을 한 번에 반환하고 브라우저가 검색·필터·정렬·개수를 계산하므로 결과가 페이지 일부에 한정되지 않습니다. Keystone 호출은 사용자·도메인·역할·역할 할당(일반, `scope.system=all`) 목록, 역할을 가진 그룹마다 구성원 1회, ID 공급자마다 1회입니다. 사용자 수에는 비례하지 않습니다. 결과는 60초 동안 캐시하며 사용자·역할·그룹·도메인 변경이 캐시를 지웁니다. 새로고침 버튼은 캐시를 건너뜁니다. Horizon이나 CLI에서 바꾼 내용과 사용자가 직접 바꾼 본인 이름은 최대 60초 뒤에 보입니다. 불완전한 결과는 캐시하지 않습니다.
+
+**생성 경로** (`creation_path`)는 근거가 있을 때만 값을 갖습니다.
+
+| 값 | 근거 |
+|---|---|
+| `email_signup`, `invitation`, `administrator`, `oidc` | Afterglow의 가입·초대·관리자 생성·OIDC 가입 기록 |
+| `federation` | Keystone에 federated identity가 있고, 나중에 연결했다는 기록과 로컬 로그인이 없음 |
+| `service_account` | 자동 백업 시스템 계정, Afterglow 운영 계정, `service` 역할을 가진 계정 |
+| `keystone` | 두 번의 완전한 목록 사이에 나타났고 Afterglow 기록과 외부 인증 정보가 없음 |
+| `unknown` | 모든 근거를 읽었지만 알 수 없음 |
+| `unchecked` | 근거 일부를 읽지 못함 |
+
+**생성일.** Keystone은 사용자의 생성 시각을 저장하지 않습니다. `created_at_source`가 날짜의 근거를 알려 줍니다.
+
+| 값 | 뜻 |
+|---|---|
+| `record` | 계정을 만든 Afterglow 기록의 시각 |
+| `observed` | `created_after`와 `created_at` 사이에 생성됨. `created_after`가 `null`이면 `created_at` 이전에 생성됨 |
+| `first_activity` | 첫 활동 시각으로 추정. 화면에 추정이라고 표시함 |
+| `null` | 알 수 없음 |
+
+관측 시각은 SQL 135 `identity_user_observations`에 기록합니다. 백그라운드 역할 `identity-user-observation`이 10분마다, 그리고 목록을 새로 읽을 때마다 완전한 목록만 근거로 사용합니다. 첫 관측에 있던 기존 계정은 새 계정으로 보지 않으므로, 기능을 켜기 전에 Afterglow 밖에서 만든 계정의 생성일은 계속 추정값이거나 알 수 없음입니다.
+
+화면은 `domain_id` query가 있는 기존 링크를 도메인 필터로 바꾸고, 필터가 도메인 하나일 때 주소에 반영합니다. 수정·삭제·세션 폐기·비밀번호 메일·2단계 인증 초기화·메일 발송은 모두 해당 행의 도메인을 함께 보내며 서버가 Keystone에서 다시 확인합니다. 다르면 403 `identity_domain_mismatch`입니다.
 
 ### 명시적 사용자 계정 삭제
 
@@ -1053,6 +1099,7 @@ Native 삭제는 `ignore_missing=False`입니다. 대상 부재404를 성공으�
 | 메서드 | 경로 | 설명 | 요청 본문 |
 |--------|------|------|-----------|
 | `GET` | `/api/v1/admin/projects` | 선택 domain inventory 검색·필터·최신 생성순 후 marker 페이지네이션 | 필수 query `domain_id` |
+| `GET` | `/api/v1/admin/projects/directory` | 모든 도메인의 프로젝트, 최신 생성순. `{items,total,complete,domains,domains_complete}`; 시스템 관리자 전용, `no-store, private` | - |
 | `GET` | `/api/v1/admin/projects/names` | project id/name picker (페이지네이션 없음) | 선택 query `domain_id` |
 | `POST` | `/api/v1/admin/projects` | 프로젝트 생성 (`201`) | `name`, `domain_id` 필수; `description`, `enabled` 선택 |
 | `GET` | `/api/v1/admin/projects/{project_id}` | 프로젝트 상세 | - |
@@ -1069,7 +1116,7 @@ Native 삭제는 `ignore_missing=False`입니다. 대상 부재404를 성공으�
 
 프로젝트·그룹 `created_at`은 Keystone의 유효한 시각을 우선하고, 없으면 해당 resource ID의 성공한 `project.create`/`project_create`/`identity.project.created` 또는 대응 group 생성 이벤트의 가장 이른 UTC 시각을 사용합니다. 수정·실패·단순 최초 활동 시각은 생성일로 사용하지 않습니다. UTC 마이크로초를 보존해 생성일 내림차순, 동률은 ID 내림차순으로 정렬하며 기록이 없거나 activity DB를 읽을 수 없으면 `null` 항목을 마지막에 둡니다. Afterglow 이전 또는 외부에서 생성된 항목, 수집되지 않았거나 보존기간 밖의 생성 이벤트는 생성 순서를 복원할 수 없습니다.
 
-관리자 생성은 새 resource ID를 포함한 성공 이벤트를 기록합니다. 프로젝트 생성·수정·삭제와 셀프서비스 생성은 프로젝트 inventory 및 이름 cache를 무효화합니다. UI의 검색·상태·도메인 변경은 첫 페이지로 돌아가고, 백그라운드 갱신과 다음 페이지 prefetch는 현재 조건을 유지합니다.
+관리자 생성은 새 resource ID를 포함한 성공 이벤트를 기록합니다. 프로젝트 생성·수정·삭제와 셀프서비스 생성은 프로젝트 inventory 및 이름 cache를 무효화합니다. 관리자 프로젝트 화면은 `/projects/directory`의 전체 목록을 한 번 읽고 검색·상태·도메인 필터·정렬·개수를 브라우저에서 계산합니다. 조건을 바꾸면 첫 페이지로 돌아가고 백그라운드 갱신은 현재 조건을 유지합니다.
 
 같은 backend 프로세스·event loop에서는 mutation의 cache 무효화가 이전 조회 flight를 분리하고 늦은 snapshot의 cache 재저장을 막습니다. 무효화 이전 호출자는 이전 결과를 받을 수 있으나 이후 목록 조회는 그 작업에 합류하지 않습니다. 정상 cache I/O에 대한 국소 순서 보장이며 다른 worker의 진행 중 조회까지 fence하는 분산 보장은 아닙니다.
 
@@ -1330,9 +1377,9 @@ Snapshot은 `{domain_id,revision,ceilings,defaults,enforcement_scope,allocations
 | `GET` | `/api/v1/admin/gpu-hosts` | Placement 기반 호스트별 GPU 집계(개별/병합/요약/타입) |
 | `GET` | `/api/v1/admin/gpu-hosts/raw` | Placement 원본 데이터(디버깅용) |
 
-`gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다.
+`gpu-hosts` 응답은 `hosts`(PCI 주소 단위) · `aggregated_hosts`(호스트명 병합) · `summary`(total/used/available) · `gpu_types`(모델별 집계)로 구성됩니다. `collected_at`은 Placement를 읽은 UTC 시각이고, `unread_hosts`는 inventory 조회에 실패한 호스트 이름입니다. 이 호스트의 GPU 수는 0이 아니라 **알 수 없음**입니다.
 
-`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다. 응답 형식은 바뀌지 않았습니다.
+`gpu-hosts`와 `hypervisors`(`GET /api/v1/admin/hypervisors`)는 모든 관리자가 같은 snapshot을 보므로 `?cache=true`(클라이언트 기본값) 조회에서 캐시 TTL(`ttl_normal`)이 지난 뒤에도 같은 길이의 유예 시간 동안 직전 snapshot을 즉시 응답하고, 갱신은 서비스 계정 연결로 백그라운드에서 한 번만 수행합니다. 따라서 TTL 직후 폴링이 Nova/Placement 조회를 기다리지 않으며, 응답 데이터의 나이는 최대 TTL의 두 배입니다. `?refresh=true`와 호스트 변경 작업(서비스 활성/비활성 등)의 캐시 무효화 뒤에는 오래된 snapshot을 응답하지 않고 새로 조회합니다.
 
 ### GPU 디바이스 카탈로그
 
