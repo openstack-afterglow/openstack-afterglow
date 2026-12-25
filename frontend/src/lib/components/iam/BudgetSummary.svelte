@@ -17,7 +17,7 @@
 		const known = ['applying', 'unknown', 'partial', 'updated', 'reconciled', 'pending', 'writing', 'verified', 'observed', 'not_attempted', 'failed', 'superseded', 'project_deleted'] as const;
 		return known.includes(value as typeof known[number]) ? t(`operation.${value as typeof known[number]}`) : `${t('unknown')} (${value})`;
 	}
-	function state(key: string, within: boolean | null | undefined) {
+	function budgetState(key: string, within: boolean | null | undefined) {
 		if (within == null) return t('unknown');
 		if (within) return t('withinBudget');
 		const over = data.over_allocated?.[key as QuotaField];
@@ -33,7 +33,7 @@
 		{ key: 'allocated', label: t('allocated'), value: row => row[1]?.limit },
 		{ key: 'inUse', label: t('inUse'), value: row => used(row[0]) },
 		{ key: 'default', label: t('default'), value: row => data.defaults[row[0] as QuotaField] },
-		{ key: 'budgetState', label: t('budgetState'), value: row => state(row[0], row[1]?.within_budget) }
+		{ key: 'budgetState', label: t('budgetState'), value: row => budgetState(row[0], row[1]?.within_budget) }
 	] });
 	let operationsSearch = $state('');
 	const operationsView = createTableView<DomainBudgets['operations'][number]>({ rows: () => data.operations, locale: () => intlLocale(), search: () => operationsSearch, columns: () => [
@@ -52,13 +52,13 @@
 	<ResponsiveTable>
 		{#snippet cards()}
 			{#each tableView.rows as [key, metric]}{#if metric}<CompactResourceCard>
-				<h3 class="text-sm font-medium">{t(`field.${key as QuotaField}`)}</h3><p class="text-sm">{t('ceiling')}: {key in data.ceilings ? amount(data.ceilings[key as QuotaField]) : t('notConfigured')}</p><p class="text-sm">{t('allocated')}: {amount(metric.limit)} · {t('inUse')}: {amount(used(key))}</p><p class="text-xs">{state(key, metric.within_budget)}</p>
+				<h3 class="text-sm font-medium">{t(`field.${key as QuotaField}`)}</h3><p class="text-sm">{t('ceiling')}: {key in data.ceilings ? amount(data.ceilings[key as QuotaField]) : t('notConfigured')}</p><p class="text-sm">{t('allocated')}: {amount(metric.limit)} · {t('inUse')}: {amount(used(key))}</p><p class="text-xs">{budgetState(key, metric.within_budget)}</p>
 				{#snippet details()}<dl class="space-y-1 text-xs"><div>{t('default')}: {key in data.defaults ? amount(data.defaults[key as QuotaField]) : t('notConfigured')}</div></dl><code class="text-xs">{key}</code>{#if metric.error}<code class="block text-xs">{metric.error}</code>{/if}{/snippet}
 			</CompactResourceCard>{/if}{/each}
 		{/snippet}
 	<TableShell><table><thead><tr><TableColumnHeader view={tableView} columnKey="metric" /><TableColumnHeader view={tableView} columnKey="ceiling" /><TableColumnHeader view={tableView} columnKey="allocated" /><TableColumnHeader view={tableView} columnKey="inUse" /><TableColumnHeader view={tableView} columnKey="default" /><TableColumnHeader view={tableView} columnKey="budgetState" /></tr></thead><tbody>
 		{#each tableView.rows as [key, metric]}
-			{#if metric}<tr><td>{t(`field.${key as QuotaField}`)}<code class="block text-xs text-ink-2">{key}</code></td><td>{key in data.ceilings ? amount(data.ceilings[key as QuotaField]) : t('notConfigured')}</td><td>{amount(metric.limit)}{#if metric.error}<code class="block text-xs text-ink-2">{metric.error}</code>{/if}</td><td>{amount(used(key))}</td><td>{key in data.defaults ? amount(data.defaults[key as QuotaField]) : t('notConfigured')}</td><td>{state(key, metric.within_budget)}</td></tr>{/if}
+			{#if metric}<tr><td>{t(`field.${key as QuotaField}`)}<code class="block text-xs text-ink-2">{key}</code></td><td>{key in data.ceilings ? amount(data.ceilings[key as QuotaField]) : t('notConfigured')}</td><td>{amount(metric.limit)}{#if metric.error}<code class="block text-xs text-ink-2">{metric.error}</code>{/if}</td><td>{amount(used(key))}</td><td>{key in data.defaults ? amount(data.defaults[key as QuotaField]) : t('notConfigured')}</td><td>{budgetState(key, metric.within_budget)}</td></tr>{/if}
 		{/each}
 	</tbody></table></TableShell>
 	</ResponsiveTable>
