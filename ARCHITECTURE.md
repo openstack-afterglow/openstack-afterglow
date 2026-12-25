@@ -2615,9 +2615,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "48229c476582c799cf3f1725d127b0d9051c0130e4c33ca8cd7546c5f007bea8",
-  "reviewed_at": "2026-12-25T19:54:01Z",
-  "summary": "Release 1.58.12"
+  "source_sha256": "5fd87d48296018f2e2638d597fbac5188fcdc8a0cbcbccaf09201fae9cce198f",
+  "reviewed_at": "2026-12-25T20:50:35Z",
+  "summary": "1.58.12 병합 후 GPU 오디오 요청 제거 경로를 다시 검토하고 기록함"
 }
 ```
 <!-- architecture-review:end -->
