@@ -2603,9 +2603,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "cfcf3a32d758f5fba8067c0f0dcf1022ac6f9fa8358e0c874b494352335d41f8",
-  "reviewed_at": "2026-12-25T19:55:42Z",
-  "summary": "Merge 1.58.10 into the resident disk protection: a private-only resident goes through the same removal, which proves and keeps its boot disk before the server is deleted and releases its management address and group afterwards; no schema, dependency or topology change"
+  "source_sha256": "1d7242e20ff9732fd24d0ef5168a0cbc43893d2e579ee2816ea74c4dad6946d9",
+  "reviewed_at": "2026-12-25T20:13:03Z",
+  "summary": "Merge 1.58.11 into the resident disk protection: a running copy also refuses preparing a new resident size, and the removal dialog uses the shared confirmation field; no schema, dependency or topology change"
 }
 ```
 <!-- architecture-review:end -->
