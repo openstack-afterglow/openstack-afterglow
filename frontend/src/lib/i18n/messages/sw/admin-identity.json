@@ -697,5 +697,9 @@
 	"userEdit.resetEmailExternalAccount": "Kiendelezi cha Keystone kinachohitajika kuunda au kuweka upya nenosiri la akaunti ya SSO hakipatikani, au hali ya akaunti haikuweza kuthibitishwa kwa usalama. Hakuna nenosiri wala kipindi kilichobadilishwa na hakuna barua pepe iliyotumwa. Msimamizi akague kiendelezi na hali ya akaunti.",
 	"userEdit.resetEmailRejected": "Ombi limekataliwa. Mabadiliko na uwasilishaji wenye mafanikio havijathibitishwa. Kagua ruhusa na hali ya akaunti iliyosajiliwa. Hakuna jaribio la kiotomatiki.",
 	"userEdit.resetEmailUnavailable": "Akaunti iliyowezeshwa yenye barua pepe iliyosajiliwa inahitajika.",
-	"userEdit.resetEmailSending": "Inaweka upya nenosiri na kuwasilisha barua pepe…"
+	"userEdit.resetEmailSending": "Inaweka upya nenosiri na kuwasilisha barua pepe…",
+	"credentials.selfService.application": "Waruhusu watumiaji kutoa vitambulisho vyao vya programu",
+	"credentials.selfService.user": "Waruhusu watumiaji kutoa funguo zao za ufikiaji za S3",
+	"credentials.selfService.help": "Inatumika kwa \"Vitambulisho vya API\" katika mipangilio ya akaunti. Ukizima, vilivyopo vitaendelea kufanya kazi na watumiaji bado wanaweza kuvifuta.",
+	"credentials.selfService.failed": "Mpangilio huu haukusomeka au kuhifadhiwa. Hadi usomeke, hakuna kipya kitakachotolewa."
 }

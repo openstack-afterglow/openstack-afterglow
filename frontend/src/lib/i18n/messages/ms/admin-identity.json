@@ -697,5 +697,9 @@
 	"userEdit.resetEmailExternalAccount": "Sambungan Keystone yang diperlukan untuk mencipta atau menetapkan semula kata laluan akaun SSO tidak tersedia, atau keadaan akaun tidak dapat disahkan dengan selamat. Tiada kata laluan atau sesi diubah dan tiada e-mel dihantar. Pentadbir perlu menyemak sambungan dan keadaan akaun.",
 	"userEdit.resetEmailRejected": "Permintaan ditolak. Kejayaan perubahan dan penghantaran tidak disahkan. Semak kebenaran dan keadaan akaun berdaftar. Tiada cubaan semula automatik.",
 	"userEdit.resetEmailUnavailable": "Akaun yang didayakan dengan e-mel berdaftar diperlukan.",
-	"userEdit.resetEmailSending": "Menetapkan semula kata laluan dan menghantar e-mel…"
+	"userEdit.resetEmailSending": "Menetapkan semula kata laluan dan menghantar e-mel…",
+	"credentials.selfService.application": "Benarkan pengguna mengeluarkan kelayakan aplikasi sendiri",
+	"credentials.selfService.user": "Benarkan pengguna mengeluarkan kunci akses S3 sendiri",
+	"credentials.selfService.help": "Terpakai pada \"Kelayakan API\" dalam tetapan akaun. Jika dimatikan, yang sedia ada masih berfungsi dan pengguna masih boleh memadamnya.",
+	"credentials.selfService.failed": "Tetapan ini tidak dapat dibaca atau disimpan. Sehingga ia dapat dibaca, tiada yang baharu dikeluarkan."
 }

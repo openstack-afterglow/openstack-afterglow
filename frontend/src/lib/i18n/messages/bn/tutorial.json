@@ -656,5 +656,19 @@
 	"tours.adminSystemAdmins.step2.title": "কর্তৃত্ব নীতি",
 	"tours.adminSystemAdmins.step2.description": "বর্তমান সিস্টেম প্রশাসকের সংখ্যা ও কর্তৃত্বের পরিধি দেখায়। শুধু একজন প্রশাসক থাকলে প্রত্যাহার আটকানো থাকে।",
 	"tours.adminSystemAdmins.step3.title": "সিস্টেম প্রশাসকের তালিকা",
-	"tours.adminSystemAdmins.step3.description": "এরা বর্তমান সিস্টেম প্রশাসক। সারির প্রত্যাহার সঙ্গে সঙ্গে অনুমতি সরায়, নিজেকে প্রত্যাহার করলে নিশ্চিতকরণ আসে। ট্যুর কিছুই চাপেনি এবং কিছুই বদলায়নি।"
+	"tours.adminSystemAdmins.step3.description": "এরা বর্তমান সিস্টেম প্রশাসক। সারির প্রত্যাহার সঙ্গে সঙ্গে অনুমতি সরায়, নিজেকে প্রত্যাহার করলে নিশ্চিতকরণ আসে। ট্যুর কিছুই চাপেনি এবং কিছুই বদলায়নি।",
+	"tours.accountApiAccess.label": "API ক্রেডেনশিয়াল তৈরি ও মুছা",
+	"tours.accountApiAccess.summary": "ভূমিকা ও মেয়াদ ঠিক করে অ্যাপ্লিকেশন ক্রেডেনশিয়াল তৈরি করুন, গোপন মান একবার সংরক্ষণ করুন, তারপর তালিকা থেকে মুছুন।",
+	"tours.accountApiAccess.step1.title": "ফর্ম খুলুন",
+	"tours.accountApiAccess.step1.description": "\"অ্যাপ্লিকেশন ক্রেডেনশিয়াল তৈরি করুন\" চাপুন। এটি শুধু বর্তমান প্রকল্পে কাজ করবে।",
+	"tours.accountApiAccess.step2.title": "নাম, ভূমিকা ও মেয়াদ দিন",
+	"tours.accountApiAccess.step2.description": "একটি নাম (যেমন tutorial-cli) লিখুন এবং টুলের দরকারি ভূমিকাই বেছে নিন। ডিফল্ট মেয়াদ ৯০ দিন। তারপর \"তৈরি করুন\" চাপুন।",
+	"tours.accountApiAccess.step3.title": "গোপন মান সংরক্ষণ",
+	"tours.accountApiAccess.step3.description": "গোপন মান শুধু এখনই দেখা যায়। কপি করুন বা clouds.yaml ডাউনলোড করে \"আমি সংরক্ষণ করেছি\" চাপুন।",
+	"tours.accountApiAccess.step4.title": "তৈরি করাটি মুছুন",
+	"tours.accountApiAccess.step4.description": "এইমাত্র তৈরি করাটি তালিকায় আছে। এটি অনুশীলনের জন্য, তাই সেই সারিতে \"মুছে ফেলুন\" চাপুন।",
+	"tours.accountApiAccess.step5.title": "মোছা নিশ্চিত করুন",
+	"tours.accountApiAccess.step5.description": "ডায়ালগে নিশ্চিত করুন। এটি ব্যবহার করা টুল আর সাইন ইন করতে পারবে না।",
+	"tours.accountApiAccess.step6.title": "ফলাফল দেখুন",
+	"tours.accountApiAccess.step6.description": "তালিকা থেকে সরেছে কি না দেখুন। নিচের S3 অ্যাক্সেস কী-ও একইভাবে তৈরি ও মোছা হয়।"
 }

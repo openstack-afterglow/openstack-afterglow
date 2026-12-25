@@ -697,5 +697,9 @@
 	"userEdit.resetEmailExternalAccount": "SSOアカウントのパスワード作成・再設定に必要なKeystone拡張が利用できないか、アカウントの状態を安全に確認できませんでした。パスワードとセッションは変更されず、メールも送信されていません。管理者が拡張とアカウントの状態を確認してください。",
 	"userEdit.resetEmailRejected": "リクエストは拒否されました。変更と配信の成功は確認されていません。権限と登録アカウントの状態を確認してください。自動再試行しません。",
 	"userEdit.resetEmailUnavailable": "登録メールがある有効なアカウントが必要です。",
-	"userEdit.resetEmailSending": "パスワード再設定とメール配信を処理中…"
+	"userEdit.resetEmailSending": "パスワード再設定とメール配信を処理中…",
+	"credentials.selfService.application": "ユーザーによる自分のアプリケーション資格情報の発行を許可",
+	"credentials.selfService.user": "ユーザーによる自分のS3アクセスキーの発行を許可",
+	"credentials.selfService.help": "アカウント設定の「API資格情報」に適用されます。無効にしても既存の資格情報は動作し続け、ユーザーは削除できます。",
+	"credentials.selfService.failed": "この設定を読み取りまたは保存できませんでした。確認できるまで新規発行されないことがあります。"
 }

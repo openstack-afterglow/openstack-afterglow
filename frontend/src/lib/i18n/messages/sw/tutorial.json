@@ -656,5 +656,19 @@
 	"tours.adminSystemAdmins.step2.title": "Sera ya mamlaka",
 	"tours.adminSystemAdmins.step2.description": "Inaonyesha idadi ya sasa ya wasimamizi wa mfumo na wigo wa mamlaka. Kubatilisha huzuiwa ikibaki msimamizi mmoja tu.",
 	"tours.adminSystemAdmins.step3.title": "Orodha ya wasimamizi wa mfumo",
-	"tours.adminSystemAdmins.step3.description": "Hawa ni wasimamizi wa sasa wa mfumo. Batilisha kwenye safu huondoa mamlaka mara moja, kukiwa na uthibitisho ukijibatilisha mwenyewe. Ziara haikubonyeza chochote wala kubadilisha chochote."
+	"tours.adminSystemAdmins.step3.description": "Hawa ni wasimamizi wa sasa wa mfumo. Batilisha kwenye safu huondoa mamlaka mara moja, kukiwa na uthibitisho ukijibatilisha mwenyewe. Ziara haikubonyeza chochote wala kubadilisha chochote.",
+	"tours.accountApiAccess.label": "Unda na ufute kitambulisho cha API",
+	"tours.accountApiAccess.summary": "Unda kitambulisho cha programu chenye majukumu na muda wa kuisha, hifadhi siri mara moja, kisha ukifute kwenye orodha.",
+	"tours.accountApiAccess.step1.title": "Fungua fomu",
+	"tours.accountApiAccess.step1.description": "Bonyeza \"Unda kitambulisho cha programu\". Kitafanya kazi katika mradi wa sasa tu.",
+	"tours.accountApiAccess.step2.title": "Weka jina, majukumu na muda",
+	"tours.accountApiAccess.step2.description": "Weka jina (kwa mfano tutorial-cli) na uchague majukumu ambayo zana inahitaji tu. Muda wa kawaida ni siku 90. Kisha bonyeza \"Unda\".",
+	"tours.accountApiAccess.step3.title": "Hifadhi siri",
+	"tours.accountApiAccess.step3.description": "Unaweza kuona siri sasa tu. Inakili au upakue clouds.yaml, kisha bonyeza \"Nimeihifadhi\".",
+	"tours.accountApiAccess.step4.title": "Futa ulichounda",
+	"tours.accountApiAccess.step4.description": "Ulichounda sasa hivi kiko kwenye orodha. Kilikuwa cha mazoezi, kwa hivyo bonyeza \"Futa\" kwenye safu yake.",
+	"tours.accountApiAccess.step5.title": "Thibitisha ufutaji",
+	"tours.accountApiAccess.step5.description": "Thibitisha kwenye kidirisha. Zana zilizokitumia haziwezi kuingia tena.",
+	"tours.accountApiAccess.step6.title": "Kagua matokeo",
+	"tours.accountApiAccess.step6.description": "Hakikisha kimeondoka kwenye orodha. Funguo za ufikiaji za S3 hapa chini huundwa na kufutwa vivyo hivyo."
 }

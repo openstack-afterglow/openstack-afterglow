@@ -656,5 +656,19 @@
 	"tours.adminSystemAdmins.step2.title": "权限策略",
 	"tours.adminSystemAdmins.step2.description": "显示当前系统管理员数量和权限范围。只剩一名管理员时无法撤销。",
 	"tours.adminSystemAdmins.step3.title": "系统管理员列表",
-	"tours.adminSystemAdmins.step3.description": "这些是当前的系统管理员。行内“撤销”会立即移除权限，撤销自己时会先确认。导览没有点击任何内容，也没有更改任何东西。"
+	"tours.adminSystemAdmins.step3.description": "这些是当前的系统管理员。行内“撤销”会立即移除权限，撤销自己时会先确认。导览没有点击任何内容，也没有更改任何东西。",
+	"tours.accountApiAccess.label": "创建和删除 API 凭据",
+	"tours.accountApiAccess.summary": "选择角色和到期时间创建应用凭据，保存仅显示一次的密钥，然后从列表中删除。",
+	"tours.accountApiAccess.step1.title": "打开创建窗口",
+	"tours.accountApiAccess.step1.description": "点击“创建应用凭据”。它只能在当前项目中使用。",
+	"tours.accountApiAccess.step2.title": "设置名称、角色和到期时间",
+	"tours.accountApiAccess.step2.description": "输入名称（例如 tutorial-cli），只选择工具需要的角色。默认 90 天后到期。然后点击“创建”。",
+	"tours.accountApiAccess.step3.title": "保存密钥",
+	"tours.accountApiAccess.step3.description": "密钥只有现在可见。请复制或下载 clouds.yaml，然后点击“我已保存”。",
+	"tours.accountApiAccess.step4.title": "删除刚创建的凭据",
+	"tours.accountApiAccess.step4.description": "刚创建的凭据在列表中。这只是练习，请点击该行的“删除”。",
+	"tours.accountApiAccess.step5.title": "确认删除",
+	"tours.accountApiAccess.step5.description": "在对话框中确认。使用它的工具将无法再登录。",
+	"tours.accountApiAccess.step6.title": "查看结果",
+	"tours.accountApiAccess.step6.description": "确认它已从列表中消失。下方的 S3 访问密钥也用同样方式创建和删除。"
 }

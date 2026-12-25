@@ -35,7 +35,7 @@
   import { intlLocale } from '$lib/i18n/runtime.svelte';
 
   type Row = ApplicationCredential | UserCredential;
-  let { kind, actions: pageActions }: { kind: 'application' | 'user'; actions?: Snippet } = $props();
+  let { kind, actions: pageActions, settings }: { kind: 'application' | 'user'; actions?: Snippet; settings?: Snippet } = $props();
   // Each route mounts its own instance, so the kind never changes during its life.
   // svelte-ignore state_referenced_locally
   const ctrl = createAdminCredentialsController(kind);
@@ -206,6 +206,7 @@
   {#if $authReady && !$projectSwitching && !ctrl.allowed}
     <Alert>{dt('scope.denied')}</Alert>
   {:else if ctrl.allowed}
+    {@render settings?.()}
     <ResourceToolbar label={t('credentials.filters')} class="mb-4">
       <TableControls view={tableView} id="credential-search" bind:search label={t('credentials.search')} class="lg:hidden" />
     </ResourceToolbar>

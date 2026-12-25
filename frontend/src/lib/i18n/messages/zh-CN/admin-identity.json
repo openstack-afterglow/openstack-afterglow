@@ -697,5 +697,9 @@
 	"userEdit.resetEmailExternalAccount": "创建或重置 SSO 账户密码所需的 Keystone 扩展不可用，或无法安全确认账户状态。密码和会话均未更改，也未发送邮件。请管理员检查扩展及账户状态。",
 	"userEdit.resetEmailRejected": "请求被拒绝。尚未确认修改和送达成功。请检查权限和注册账户状态。不会自动重试。",
 	"userEdit.resetEmailUnavailable": "需要已启用且有注册邮箱的账户。",
-	"userEdit.resetEmailSending": "正在重置密码并发送邮件…"
+	"userEdit.resetEmailSending": "正在重置密码并发送邮件…",
+	"credentials.selfService.application": "允许用户签发自己的应用凭据",
+	"credentials.selfService.user": "允许用户签发自己的 S3 访问密钥",
+	"credentials.selfService.help": "适用于账户设置中的“API 凭据”。关闭后现有凭据仍然有效，用户仍可删除它们。",
+	"credentials.selfService.failed": "无法读取或保存此设置。在可以读取之前，可能不会签发新凭据。"
 }

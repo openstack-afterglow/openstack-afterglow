@@ -177,5 +177,6 @@
 	"search.noServices": "Ingen samsvarende tjenester.",
 	"search.resultCount": "{count} treff",
 	"items.userStats": "Brukerstatistikk",
-	"items.domainStats": "Domenestatistikk"
+	"items.domainStats": "Domenestatistikk",
+	"items.accountApiAccess": "API-legitimasjon"
 }

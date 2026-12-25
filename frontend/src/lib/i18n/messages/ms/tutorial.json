@@ -656,5 +656,19 @@
 	"tours.adminSystemAdmins.step2.title": "Dasar kuasa",
 	"tours.adminSystemAdmins.step2.description": "Menunjukkan bilangan pentadbir sistem semasa dan skop kuasa. Pembatalan disekat apabila hanya tinggal seorang pentadbir.",
 	"tours.adminSystemAdmins.step3.title": "Senarai pentadbir sistem",
-	"tours.adminSystemAdmins.step3.description": "Ini ialah pentadbir sistem semasa. Batalkan pada baris membuang kuasa serta-merta, dengan pengesahan jika anda membatalkan diri sendiri. Lawatan tidak menekan apa-apa dan tidak mengubah apa-apa."
+	"tours.adminSystemAdmins.step3.description": "Ini ialah pentadbir sistem semasa. Batalkan pada baris membuang kuasa serta-merta, dengan pengesahan jika anda membatalkan diri sendiri. Lawatan tidak menekan apa-apa dan tidak mengubah apa-apa.",
+	"tours.accountApiAccess.label": "Cipta dan padam kelayakan API",
+	"tours.accountApiAccess.summary": "Cipta kelayakan aplikasi dengan peranan dan tarikh tamat, simpan rahsia sekali, kemudian padam daripada senarai.",
+	"tours.accountApiAccess.step1.title": "Buka borang",
+	"tours.accountApiAccess.step1.description": "Tekan \"Cipta kelayakan aplikasi\". Ia hanya berfungsi dalam projek semasa.",
+	"tours.accountApiAccess.step2.title": "Tetapkan nama, peranan dan tarikh tamat",
+	"tours.accountApiAccess.step2.description": "Masukkan nama (contohnya tutorial-cli) dan pilih hanya peranan yang diperlukan. Tempoh lalai ialah 90 hari. Kemudian tekan \"Cipta\".",
+	"tours.accountApiAccess.step3.title": "Simpan rahsia",
+	"tours.accountApiAccess.step3.description": "Rahsia hanya boleh dilihat sekarang. Salin atau muat turun clouds.yaml, kemudian tekan \"Saya sudah menyimpannya\".",
+	"tours.accountApiAccess.step4.title": "Padam yang anda cipta",
+	"tours.accountApiAccess.step4.description": "Yang baru dicipta ada dalam senarai. Ia untuk latihan, jadi tekan \"Padam\" pada barisnya.",
+	"tours.accountApiAccess.step5.title": "Sahkan pemadaman",
+	"tours.accountApiAccess.step5.description": "Sahkan dalam dialog. Alat yang menggunakannya tidak lagi boleh log masuk.",
+	"tours.accountApiAccess.step6.title": "Semak hasil",
+	"tours.accountApiAccess.step6.description": "Pastikan ia telah hilang daripada senarai. Kunci akses S3 di bawah dicipta dan dipadam dengan cara yang sama."
 }

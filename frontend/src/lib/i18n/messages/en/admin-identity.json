@@ -697,5 +697,9 @@
 	"userEdit.resetEmailExternalAccount": "The Keystone extension required to create or reset an SSO account password is unavailable, or the account state could not be safely verified. No password or session was changed and no email was sent. An administrator must check the extension and account state.",
 	"userEdit.resetEmailRejected": "The request was rejected. A successful change and delivery were not confirmed. Check permissions and the registered account state. No automatic retry.",
 	"userEdit.resetEmailUnavailable": "An enabled account with a registered email is required.",
-	"userEdit.resetEmailSending": "Resetting password and delivering email…"
+	"userEdit.resetEmailSending": "Resetting password and delivering email…",
+	"credentials.selfService.application": "Let people issue their own application credentials",
+	"credentials.selfService.user": "Let people issue their own S3 access keys",
+	"credentials.selfService.help": "Applies to \"API credentials\" in the account settings. Turning it off leaves existing ones working, and people can still delete them.",
+	"credentials.selfService.failed": "This setting could not be read or saved. Until it can be read, nothing new is issued."
 }

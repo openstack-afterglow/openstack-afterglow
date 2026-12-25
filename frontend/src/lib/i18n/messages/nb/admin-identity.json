@@ -697,5 +697,9 @@
 	"userEdit.resetEmailExternalAccount": "Keystone-utvidelsen som kreves for å opprette eller tilbakestille passordet til en SSO-konto er utilgjengelig, eller kontostatusen kunne ikke bekreftes sikkert. Ingen passord eller økter ble endret, og ingen e-post ble sendt. En administrator må kontrollere utvidelsen og kontostatusen.",
 	"userEdit.resetEmailRejected": "Forespørselen ble avvist. Vellykket endring og levering er ikke bekreftet. Kontroller tillatelser og registrert kontostatus. Ingen automatisk gjentakelse.",
 	"userEdit.resetEmailUnavailable": "En aktivert konto med registrert e-post kreves.",
-	"userEdit.resetEmailSending": "Tilbakestiller passord og leverer e-post…"
+	"userEdit.resetEmailSending": "Tilbakestiller passord og leverer e-post…",
+	"credentials.selfService.application": "La brukere utstede egen applikasjonslegitimasjon",
+	"credentials.selfService.user": "La brukere utstede egne S3-tilgangsnøkler",
+	"credentials.selfService.help": "Gjelder «API-legitimasjon» i kontoinnstillingene. Slår du det av, virker eksisterende fortsatt, og brukere kan slette dem.",
+	"credentials.selfService.failed": "Innstillingen kunne ikke leses eller lagres. Før den kan leses, utstedes ikke noe nytt."
 }

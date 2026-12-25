@@ -656,5 +656,19 @@
 	"tours.adminSystemAdmins.step2.title": "Chính sách quyền",
 	"tours.adminSystemAdmins.step2.description": "Hiển thị số quản trị viên hệ thống hiện tại và phạm vi quyền. Không thể thu hồi khi chỉ còn một quản trị viên.",
 	"tours.adminSystemAdmins.step3.title": "Danh sách quản trị viên hệ thống",
-	"tours.adminSystemAdmins.step3.description": "Đây là các quản trị viên hệ thống hiện tại. Thu hồi trên một dòng sẽ gỡ quyền ngay, có xác nhận nếu bạn tự thu hồi. Hướng dẫn không bấm gì và không thay đổi gì."
+	"tours.adminSystemAdmins.step3.description": "Đây là các quản trị viên hệ thống hiện tại. Thu hồi trên một dòng sẽ gỡ quyền ngay, có xác nhận nếu bạn tự thu hồi. Hướng dẫn không bấm gì và không thay đổi gì.",
+	"tours.accountApiAccess.label": "Tạo và xóa thông tin xác thực API",
+	"tours.accountApiAccess.summary": "Tạo thông tin xác thực ứng dụng với vai trò và thời hạn, lưu bí mật một lần, rồi xóa khỏi danh sách.",
+	"tours.accountApiAccess.step1.title": "Mở biểu mẫu",
+	"tours.accountApiAccess.step1.description": "Nhấn \"Tạo thông tin xác thực ứng dụng\". Nó chỉ dùng được trong dự án hiện tại.",
+	"tours.accountApiAccess.step2.title": "Đặt tên, vai trò và thời hạn",
+	"tours.accountApiAccess.step2.description": "Nhập tên (ví dụ tutorial-cli) và chỉ chọn vai trò công cụ cần. Thời hạn mặc định là 90 ngày. Sau đó nhấn \"Tạo\".",
+	"tours.accountApiAccess.step3.title": "Lưu bí mật",
+	"tours.accountApiAccess.step3.description": "Bạn chỉ xem được bí mật lúc này. Hãy sao chép hoặc tải clouds.yaml, rồi nhấn \"Tôi đã lưu\".",
+	"tours.accountApiAccess.step4.title": "Xóa mục vừa tạo",
+	"tours.accountApiAccess.step4.description": "Mục vừa tạo có trong danh sách. Đây là để thực hành, hãy nhấn \"Xóa\" ở dòng đó.",
+	"tours.accountApiAccess.step5.title": "Xác nhận xóa",
+	"tours.accountApiAccess.step5.description": "Xác nhận trong hộp thoại. Công cụ đã dùng nó không đăng nhập được nữa.",
+	"tours.accountApiAccess.step6.title": "Kiểm tra kết quả",
+	"tours.accountApiAccess.step6.description": "Kiểm tra mục đó đã biến mất khỏi danh sách. Khóa truy cập S3 bên dưới cũng được tạo và xóa theo cách tương tự."
 }

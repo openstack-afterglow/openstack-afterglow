@@ -19,6 +19,7 @@ import { mockStorageSecrets } from '$lib/mockup/storageSecrets';
 import { mockIdentity } from '$lib/mockup/identity';
 import { mockAdminAnnouncements } from '$lib/mockup/adminAnnouncements';
 import { mockIdentityAdmin } from '$lib/mockup/identityAdmin';
+import { mockApiAccess } from '$lib/mockup/apiAccess';
 import { mockAdminResources } from '$lib/mockup/adminResources';
 import { mockAdminFloatingIps } from '$lib/mockup/adminFloatingIps';
 import { mockAdminPorts } from '$lib/mockup/adminPorts';
@@ -792,6 +793,8 @@ function jsonFixture(method: string, normalized: string, body: unknown, profile:
 	if (mcpCatalog !== symbolNoMatch) return mcpCatalog;
 	const computePolicy = mockComputePolicy(method, pathname, params, body, profile);
 	if (computePolicy !== undefined) return computePolicy;
+	const apiAccess = mockApiAccess(method, pathname, body, profile, requestProjectId);
+	if (apiAccess !== undefined) return apiAccess as T;
 	const identityAdmin = mockIdentityAdmin(method, pathname, params, body, profile, requestProjectId);
 	if (identityAdmin !== undefined) return identityAdmin;
 	const adminResources = mockAdminResources(method, pathname, params, body, profile);

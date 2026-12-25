@@ -1,3 +1,4 @@
+import type { ApiAccessOptions, OwnAccessKey, OwnApplication } from '$lib/types/apiAccess';
 import type { ApplicationCredential } from '$lib/types/adminCredential';
 import type { FileStorage } from '$lib/types/fileStorage';
 import type { VolumeSnapshot } from '$lib/types/volume';
@@ -81,6 +82,8 @@ interface MockupState {
 	keypairs: Keypair[];
 	securityGroups: SecurityGroup[];
 	adminApplicationCredentials: ApplicationCredential[];
+	/** Self-service API access of the signed-in tutorial person, and the administrator's switch for it. */
+	apiAccess: { applications: OwnApplication[]; keys: OwnAccessKey[]; enabled: ApiAccessOptions['enabled']; issued: number };
 	fileShares: FileStorage[];
 	volumeSnapshots: VolumeSnapshot[];
 	dbInstances: DbInstance[];
@@ -343,6 +346,12 @@ function seedState(): MockupState {
 		adminObjectContainers: [],
 		keypairs: [{ name: 'demo-keypair', fingerprint: 'd4:1f:3a:9c:52:7e:08:b1:6d:2a:94:c3:5f:e0:17:8b', type: 'ssh' }],
 		securityGroups: [{ id: 'mock-sg-default', name: 'default', description: 'Mock default SG', rules: [{ id: 'mock-rule-ssh', direction: 'ingress', protocol: 'tcp', port_range_min: 22, port_range_max: 22, remote_ip_prefix: '0.0.0.0/0', remote_group_id: null, ethertype: 'IPv4' }, { id: 'mock-rule-v6', direction: 'egress', protocol: null, port_range_min: null, port_range_max: null, remote_ip_prefix: '::/0', remote_group_id: null, ethertype: 'IPv6' }] }],
+		apiAccess: {
+			applications: [],
+			keys: [{ id: 'mock-own-key-managed', project_id: PROJECT_ID, access: 'mock0f3a9c527e08', name: '', created_at: null, deletable: false }],
+			enabled: { applications: true, access_keys: true },
+			issued: 0,
+		},
 		adminApplicationCredentials: [{ id: 'mock-app-cred-1', domain_id: 'mock-domain', user_id: 'mock-admin-1', user_name: 'demo-admin', user_domain_id: 'mock-domain', user_domain_name: 'Default', user_state: 'ok', project_name: 'admin', project_domain_id: 'mock-domain', project_domain_name: 'Default', project_state: 'ok', name: 'ci-deploy', description: 'Sample CI deployment credential', project_id: 'mock-admin-project', expires_at: '2027-01-31T00:00:00.000Z', unrestricted: false, roles: [{ id: 'mock-role-member', name: 'member' }] }],
 		fileShares: [{ id: 'mock-share-1', name: 'demo-dataset', status: 'available', size: 200, share_proto: 'CEPHFS', export_locations: ['192.0.2.10:6789:/volumes/demo-dataset'], metadata: {}, project_id: PROJECT_ID, created_at: NOW, is_public: false, library_name: null, library_version: null, built_at: null, progress: '100%', user_id: 'mock-user-1', user_name: 'demo-user', access_rules_status: 'active', host: 'sample-manila-host', availability_zone: 'nova', share_type_name: 'cephfs', share_network_id: null, export_location_details: [{ path: '192.0.2.10:6789:/volumes/demo-dataset', preferred: true, share_instance_id: null }] }],
 		volumeSnapshots: [{ id: 'mock-volume-snapshot-1', name: 'root-disk-before-upgrade', status: 'available', volume_id: 'mock-volume-1', size: 80, description: '', created_at: '2026-07-08T20:00:00Z', project_id: PROJECT_ID }],

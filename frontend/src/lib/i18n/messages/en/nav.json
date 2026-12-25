@@ -177,5 +177,6 @@
 	"search.noServices": "No matching services.",
 	"search.resultCount": "{count} results",
 	"items.userStats": "User statistics",
-	"items.domainStats": "Domain statistics"
+	"items.domainStats": "Domain statistics",
+	"items.accountApiAccess": "API credentials"
 }
