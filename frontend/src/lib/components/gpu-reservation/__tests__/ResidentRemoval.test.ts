@@ -33,7 +33,7 @@ async function open(): Promise<ReturnType<typeof within>> {
 	return within(await screen.findByRole('dialog', { name: t('removal.title', { name: 'lane-1' }) }));
 }
 const type = (dialog: ReturnType<typeof within>, name: string) => fireEvent.input(dialog.getByRole('textbox'), { target: { value: name } });
-const button = (dialog: ReturnType<typeof within>, name: string) => dialog.getByRole<HTMLButtonElement>('button', { name });
+const button = (dialog: ReturnType<typeof within>, name: string) => dialog.getByRole('button', { name }) as HTMLButtonElement;
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -51,7 +51,7 @@ it('keeps the boot disk by default and says where it stays', async () => {
 	await dialog.findByText(keepText());
 	expect(dialog.getByText(t('removal.keptName', { name: seen.kept_name! }))).toBeTruthy();
 	expect(dialog.getByText(t('removal.schedule', { snapshots: 1, backups: 1 }))).toBeTruthy();
-	expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: t('removal.deleteOption') }).checked).toBe(false);
+	expect((dialog.getByRole('checkbox', { name: t('removal.deleteOption') }) as HTMLInputElement).checked).toBe(false);
 	expect(button(dialog, t('removal.submitKeep')).disabled).toBe(true);
 	await type(dialog, 'lane-1');
 	await fireEvent.click(button(dialog, t('removal.submitKeep')));
@@ -68,7 +68,7 @@ it('deletes the disk only after the option and the name, with exactly the snapsh
 	await type(dialog, 'lane-1');
 	await fireEvent.click(dialog.getByRole('checkbox', { name: t('removal.deleteOption') }));
 	// A name that was typed for keeping the disk does not confirm its deletion.
-	expect(dialog.getByRole<HTMLInputElement>('textbox').value).toBe('');
+	expect((dialog.getByRole('textbox') as HTMLInputElement).value).toBe('');
 	expect(button(dialog, t('removal.submitDelete')).disabled).toBe(true);
 	expect(dialog.queryByText(keepText())).toBeNull();
 	expect(dialog.getByText(t('removal.deleteWarning', { disk: 'lane-1-boot-3f2a', size: '1,000' }))).toBeTruthy();
@@ -96,7 +96,7 @@ it('shows the disk again and withdraws the choice when it changed meanwhile', as
 	await fireEvent.click(button(dialog, t('removal.submitDelete')));
 	await dialog.findByText(t('error.removalChanged'));
 	await dialog.findByText(t('removal.schedule', { snapshots: 2, backups: 1 }));
-	expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: t('removal.deleteOption') }).checked).toBe(false);
+	expect((dialog.getByRole('checkbox', { name: t('removal.deleteOption') }) as HTMLInputElement).checked).toBe(false);
 	expect(button(dialog, t('removal.submitKeep')).disabled).toBe(true);
 	expect(onchanged).not.toHaveBeenCalled();
 });

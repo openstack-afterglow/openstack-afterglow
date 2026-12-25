@@ -2581,8 +2581,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "f5402b7d3ed2ff8378aa88b0d4911706a6e21b3ed485c204e416c775e0666a8f",
-  "reviewed_at": "2026-12-25T19:24:27Z",
+  "source_sha256": "cfcf3a32d758f5fba8067c0f0dcf1022ac6f9fa8358e0c874b494352335d41f8",
+  "reviewed_at": "2026-12-25T19:55:42Z",
   "summary": "Merge 1.58.10 into the resident disk protection: a private-only resident goes through the same removal, which proves and keeps its boot disk before the server is deleted and releases its management address and group afterwards; no schema, dependency or topology change"
 }
 ```
