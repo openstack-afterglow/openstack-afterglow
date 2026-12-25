@@ -7,6 +7,25 @@
 
 ## [Unreleased]
 
+### Added
+
+- 관리자 사용자 목록에서 시스템·도메인·프로젝트 역할과 생성 경로(이메일 가입, 초대, 관리자 생성, OIDC, 외부 인증 연동, 서비스 계정, Keystone 직접 생성)를 확인하고 필터링할 수 있습니다. 그룹이나 상속으로 받은 역할을 구분해 표시하며, 조회하지 못한 역할은 "역할 없음"이 아니라 "확인하지 못함"으로 표시합니다.
+- 새 계정이 처음 확인된 시점을 기록해 Afterglow 밖에서 만든 사용자의 생성 시기도 표시합니다(SQL 135).
+
+### Changed
+
+- 관리자 사용자·프로젝트 페이지가 도메인을 먼저 고르지 않아도 모든 도메인의 목록을 최신 생성순으로 보여 줍니다. 도메인은 표의 필터로 고르며 검색·필터·정렬·개수는 전체 목록에 적용됩니다. 도메인이 들어 있는 기존 링크는 해당 도메인으로 필터링된 상태로 열립니다.
+- 사용자와 프로젝트를 만들 때 생성 창에서 대상 도메인을 선택합니다.
+
+### Fixed
+
+- 사용자 목록이 첫 활동일을 근거 표시 없이 생성일 대신 사용하던 문제를 고쳤습니다. 이제 추정한 날짜에는 추정이라고 표시합니다.
+
+### Changed (English)
+
+- The administrator users and projects pages list every domain, newest first, without choosing a domain first. The domain is a table filter, and search, filters, order and counts cover the whole list.
+- Users can be filtered by system, domain and project role and by creation path. Roles from groups and inheritance are marked, and roles that could not be read are shown as "could not be checked". Estimated creation dates are marked (SQL 135).
+
 ## [1.58.8] - 2026-12-25 (UTC)
 
 ### Added
