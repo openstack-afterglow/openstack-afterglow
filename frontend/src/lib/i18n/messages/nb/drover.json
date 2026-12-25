@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Automatisk skalering med Stampede, tilstandsavstemming og skyprogramtillegg for gjester har ingen gjeldende brukertilgang. De forblir satt på pause til en klyngeadministrator autoriserer på nytt. Da erstattes tilgangen med administratorens egen begrensede påloggingsinformasjon.",
 	"authorization.adminRequired": "Ny autorisering krever rettigheten drover-clusters_admin.",
 	"authorization.activeRequired": "Bare klynger med status ACTIVE kan autoriseres på nytt.",
+	"authorization.recoverBody": "En mislykket statuskontroll har satt klyngen i feiltilstand. Ny autorisering utsteder ny legitimasjon, og klyngen blir aktiv igjen etter neste vellykkede kontroll.",
+	"authorization.recoverTitle": "Klyngen må kobles til på nytt",
 	"authorization.reauthorize": "Autoriser på nytt",
 	"authorization.started": "Ny autorisering startet (generasjon {generation})",
 	"authorization.inProgressTitle": "Ny autorisering pågår",

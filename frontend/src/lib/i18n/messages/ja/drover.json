@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Stampede の自動スケール、状態調整、ゲストのクラウドプラグインが使う現在のユーザー権限がありません。クラスター管理者が再認可すると、その管理者自身の制限付き資格情報に置き換わり、それまでこれらの処理は停止します。",
 	"authorization.adminRequired": "再認可には drover-clusters_admin 権限が必要です。",
 	"authorization.activeRequired": "ACTIVE 状態のクラスターのみ再認可できます。",
+	"authorization.recoverBody": "状態チェックに失敗したため、クラスターがエラー状態です。再認可すると新しい認証情報が発行され、次のチェックが正常に終わるとアクティブに戻ります。",
+	"authorization.recoverTitle": "クラスターの再接続が必要です",
 	"authorization.reauthorize": "再認可",
 	"authorization.started": "再認可を開始しました (世代 {generation})",
 	"authorization.inProgressTitle": "再認可を実行中",

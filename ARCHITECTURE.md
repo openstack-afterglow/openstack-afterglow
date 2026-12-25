@@ -854,6 +854,8 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 상주 인스턴스는 매니저가 현재 프로젝트에 등록한다. 등록은 같은 profile·graph lease 검증을 거치고 `gpu_resident` worker가 표준 `create_instance` 경로에 `afterglow_gpu_resident_id` marker를 달아 생성한다. Worker는 SHUTOFF를 시작하고 보관 상태를 복원하며 ACTIVE에서 floating IP를 연결한다. 생성 outcome이 불명확하면 `unknown`으로 두고 marker로 reconcile하며 자동 재전송하지 않는다. `error`(인스턴스 오류·사라짐·identity 불일치)는 자동 복구하거나 재생성하지 않고 매니저가 제거·재등록한다. 제거는 예약이 없을 때만 가능하며 marker를 검증한 뒤 floating IP와 서버를 삭제한다. 상주 인스턴스의 사용 일정은 한 달 `warn`뿐이며 자동 stop/delete가 없다.
 
+상주 일정과 관리 목록의 이름은 `/dashboard/compute/gpu-reservations/resident/[id]`로 가는 실제 링크다. 수정 키 없는 클릭만 일정 route 위에 shallow `?resident=` history entry를 쌓고 기존 `SlidePanel`을 연다. 두 화면은 같은 `GpuResidentDetail`을 렌더링한다. Dashboard layout은 프로젝트·세션 변경 때 page를 다시 mount하지만 history entry는 남으므로, 각 entry는 `sessionScopeKey` owner를 기록하고 현재 owner와 다르면 열지 않고 URL에서 제거한다. 직접 링크·새로고침은 인증 준비 뒤 현재 owner를 받는다. 일정은 mount된 채 유지되고, 상세를 바꾸거나 닫으면 그 상세의 요청과 볼륨 polling이 끝난다.
+
 상주 예약은 인스턴스(`resident_id`)별 lock 아래에서 겹침을 검사하고 요청자 Linux 계정(`linux_username`: 유효한 OpenStack 사용자 이름은 그대로, 그 밖에는 사용자 ID 해시 접미사)과 SSH 공개 키를 저장한다. 키는 요청자의 Nova key pair에서 읽거나 붙여 넣으며 `<type> <base64>`만 남겨 authorized_keys 옵션·개행·주석이 통과하지 못한다. 실행 중인 프로세스는 종료하지 않는다.
 
 **상주 접근: SSH push와 도메인별 관리 계정·키.** 시작 시각에 worker(API 프로세스의 `gpu-reservations` dispatcher 역할, `asyncssh`)가 먼저 끝난 예약의 grant를 회수한 뒤 인스턴스 주소로 SSH 접속해 고정된 스크립트(`gpu_resident_ssh.ACCESS_SCRIPT`, `sudo -n /bin/bash -c`)를 실행한다. 스크립트는 자신이 만든 계정(UID를 `/var/lib/afterglow-resident-access`에 기록)만 다루고 UID 1000 미만·보호 계정·관리 계정을 거부하며, 비밀번호를 잠그고 예약 키 한 줄만(`expiry-time` 옵션 포함) 사용자 권한으로 원자적으로 기록한다. 회수는 기록된 예약 ID가 일치할 때만 그 사용자의 `authorized_keys`를 비우고(키만, 프로세스·홈 유지) 후속 예약을 건드리지 않는다. Nova metadata(`afterglow_access_*`)와 VM 안 폴링 에이전트는 더 이상 쓰지 않는다. 메타데이터 서비스가 없는 네트워크에서도 동작하게 하려는 것이다(2026-12-11 운영에서 `private_provider` VM이 메타데이터에 닿지 못해 에이전트가 설치되지 않았다).
@@ -2551,9 +2553,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "d996a0df89a92f190cd8e458d03122430326fca410a8df773a7cf79f5c665acd",
-  "reviewed_at": "2026-12-25T06:14:23Z",
-  "summary": "Drover 추가 애플리케이션 템플릿 UI, 데이터 삭제 확인, delete_data 쿼리 제한과 신규 오류 코드 허용 목록 검토"
+  "source_sha256": "977ed8f994d2bc910f12e93bf3287e9799d9dbdaef0e029f2e1489422bf72e3b",
+  "reviewed_at": "2026-12-25T07:51:16Z",
+  "summary": "Four more k3s application templates in the UI; explicit data deletion query"
 }
 ```
 <!-- architecture-review:end -->

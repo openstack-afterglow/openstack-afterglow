@@ -17,6 +17,7 @@
 	"detail.action": "详情",
 	"detail.title": "常驻实例详情",
 	"detail.back": "返回 GPU 排期",
+	"detail.openPage": "打开完整页面",
 	"detail.instance": "查看实例详情",
 	"detail.projectMismatch": "切换到 {project} 项目即可查看实例详情。",
 	"detail.notFound": "未找到常驻实例。",

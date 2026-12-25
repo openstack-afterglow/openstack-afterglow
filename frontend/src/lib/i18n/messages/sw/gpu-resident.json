@@ -17,6 +17,7 @@
 	"detail.action": "Maelezo",
 	"detail.title": "Maelezo ya instansi ya kudumu",
 	"detail.back": "Rudi kwenye ratiba ya GPU",
+	"detail.openPage": "Fungua ukurasa kamili",
 	"detail.instance": "Tazama maelezo ya instansi",
 	"detail.projectMismatch": "Badili hadi mradi wa {project} ili kuona maelezo ya instansi.",
 	"detail.notFound": "Instansi ya kudumu haikupatikana.",
