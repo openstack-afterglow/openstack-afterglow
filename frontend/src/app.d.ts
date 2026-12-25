@@ -20,6 +20,7 @@ declare global {
 		// interface PageData {}
 		interface PageState {
 			chatWorkspacePath?: string;
+			gpuResidentDetail?: { id: string; owner: string | null; pushed: boolean } | null;
 			dbDetail?: { id: string; tab: DbDetailTab };
 		}
 		// interface Platform {}

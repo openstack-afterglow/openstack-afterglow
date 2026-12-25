@@ -7,9 +7,26 @@
 
 ## [Unreleased]
 
+## [1.58.6] - 2026-12-25 (UTC)
+
 ### Added
 
+- 상주 GPU 인스턴스에 예약자별 데이터 볼륨을 추가·확장·삭제할 수 있습니다. 데이터는 예약 종료 후에도 남으며, 볼륨이 남아 있으면 상주 인스턴스를 제거할 수 없습니다.
 - Drover 0.4.21의 k3s 애플리케이션 템플릿을 생성 시 선택하거나 기존 클러스터에서 설치, 상태 확인, 다시 시도, 제거할 수 있습니다. 첫 템플릿은 GitHub Actions 러너이며 개인 키 등 쓰기 전용 입력은 브라우저 초안이나 활동 기록에 보존하지 않습니다.
+
+### Fixed
+
+- 상태 점검 실패로 `ERROR`가 된 k3s 클러스터에도 재인가 안내와 버튼이 나옵니다(Drover 0.4.22 이상).
+
+### Changed
+
+- GPU 예약 일정과 관리 목록에서 상주 인스턴스 이름을 누르면 일정 상태를 유지한 채 오른쪽 상세 패널이 열립니다. 패널에서 전체 페이지로 이동할 수 있습니다.
+- GPU 예약 일정을 새로고침해도 가로 스크롤 위치가 현재 시각으로 돌아가지 않습니다.
+
+### Changed (English)
+
+- Resident instance names in the GPU schedule and management list now open a right-hand detail panel without resetting the schedule. A standalone detail page is still available.
+- Refreshing the GPU schedule no longer moves its horizontal scroll back to the current time.
 
 ## [1.58.5] - 2026-12-24 (UTC)
 
@@ -21,7 +38,6 @@
 
 ### Added
 
-- 상주 GPU 인스턴스에 예약자별 데이터 볼륨을 추가·확장·삭제할 수 있습니다. 데이터는 예약 종료 후에도 남으며, 볼륨이 남아 있으면 상주 인스턴스를 제거할 수 없습니다.
 - 다중 GPU 상주 인스턴스의 장치별 사용률·VRAM과 예약 레인을 표시하고, 서로 다른 사용자가 겹치지 않는 GPU를 동시에 예약할 수 있습니다. 기존 예약은 전체 GPU를 사용하며, 게스트 GPU 표시 설정은 권고용입니다(SQL 124).
 - 관리자 전체 인스턴스의 표와 모바일 카드에서 고정·유동 IPv4/IPv6 주소를 각각 보여줍니다. 정확한 IP 주소와 CIDR 범위로 전체 목록을 검색할 수 있습니다.
 - GPU 예약 화면에 새로고침 버튼과 자동 갱신을 추가했습니다. 일정표, 목록, 상주 인스턴스 상태를 다시 읽으며 작성 중인 입력은 유지합니다.

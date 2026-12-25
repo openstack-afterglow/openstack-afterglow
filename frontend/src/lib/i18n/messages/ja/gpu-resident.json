@@ -17,6 +17,7 @@
 	"detail.action": "詳細",
 	"detail.title": "常駐インスタンスの詳細",
 	"detail.back": "GPU スケジュールに戻る",
+	"detail.openPage": "全画面ページで開く",
 	"detail.instance": "インスタンスの詳細を表示",
 	"detail.projectMismatch": "インスタンスの詳細を表示するには、プロジェクト「{project}」に切り替えてください。",
 	"detail.notFound": "常駐インスタンスが見つかりませんでした。",

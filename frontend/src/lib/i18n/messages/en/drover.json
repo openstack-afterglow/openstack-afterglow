@@ -353,6 +353,8 @@
 	"authorization.requiredBody": "Stampede autoscaling, reconciliation and guest cloud plugins have no current user authority. They stay paused until a cluster administrator reauthorizes, which replaces it with that administrator's own restricted credentials.",
 	"authorization.adminRequired": "Reauthorization requires the drover-clusters_admin capability.",
 	"authorization.activeRequired": "Only ACTIVE clusters can be reauthorized.",
+	"authorization.recoverBody": "A failed status check put this cluster in an error state. Reauthorizing issues new credentials, and the cluster becomes active again after the next successful check.",
+	"authorization.recoverTitle": "This cluster needs to be reconnected",
 	"authorization.reauthorize": "Reauthorize",
 	"authorization.started": "Reauthorization started (generation {generation})",
 	"authorization.inProgressTitle": "Reauthorization in progress",
