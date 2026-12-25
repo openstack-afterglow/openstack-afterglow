@@ -1063,7 +1063,7 @@ async def _sync_accounts(row: GpuResidentInstance, address: str, host_key: str, 
                 address,
                 item.reservation_id,
                 item.access_user,
-                item.ssh_public_key,
+                gpu_github_keys.granted_keys(item),
                 item.ends_at,
                 _chosen_gpus(item, row),
             )
