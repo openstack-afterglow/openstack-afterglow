@@ -900,6 +900,15 @@ Native CPU/RAM quota writer·allocation ceiling·future-project defaults는 acti
 
 **입력 확인 문구.** 이름이나 문구를 입력해 확인하는 화면은 모두 `ui/ConfirmTextField`를 쓴다(`ConfirmDialog`의 `requiredText` 포함). 복사는 `utils/clipboard.copyText`가 맡고 Clipboard API가 없으면 선택 영역 복사로 대신한다. 붙여넣기는 나머지가 문구와 정확히 같을 때만 앞뒤 공백을 뺀다. 입력한 공백은 고치지 않으며, 비교는 호출한 화면과 서버가 정확히 한다.
 
+**상주 패키지 작업.** SQL131 `gpu_resident_package_operations`는 `check`·`run`·`reboot` 한 건이 한 행이고, `active_resident_id` UNIQUE가 인스턴스마다 끝나지 않은 작업을 하나로 제한한다. `gpu_resident_packages`가 도메인 매니저의 접수·목록·guard를, `gpu_resident_package_worker`가 상주 tick에서 `queued → starting → running → outcome`을, `gpu_resident_package_guest`가 고정된 호스트 키의 관리 SSH로 게스트 명령과 응답 해석을 맡는다. 접수는 인스턴스마다 resident lock과 트랜잭션이 따로이며, 실행은 2시간 이내의 최근 확인을 가리키고 영향 예약과 제거 패키지가 정확히 같을 때만 그 확인의 요청을 반복한다. 워커는 큐를 떠날 때 예약과 볼륨을 다시 확인하고, 도메인마다 4대까지만 시작한다. `starting`을 첫 SSH 전에 커밋하고 매 tick 같은 멱등 명령을 보낸다.
+
+- **게스트:** `/var/lib/afterglow-resident-packages/<작업 ID>`(root 전용)가 게스트 쪽 정본이고 `systemd-run`의 이름 있는 unit이 일하므로 연결 유실이나 Afterglow 재시작이 작업을 끊거나 두 번 시작하지 않는다. 시작을 확인한 뒤 기록이 없으면 `state_lost`, unit이 결과 없이 사라지면 `interrupted`로 끝내고 자동 재실행이나 dpkg 복구는 하지 않는다. 취소는 단계 사이에서만 적용되고 dpkg는 끝까지 마친다.
+- **보호:** `include_gpu` 없이는 커널·NVIDIA·CUDA 이름의 패키지를 계획용 상태 사본과 `apt-mark hold`로 묶고, apt의 `DPkg::Pre-Install-Pkgs` guard가 dpkg 직전에 보호 대상과 동의하지 않은 제거를 거부한다. 패키지 이름은 명령줄이 아니라 표준 입력으로 보내며 게스트가 다시 검증한다. 다시 시작은 항상 별도 요청이다.
+- **신뢰 경계:** 게스트 출력은 512 KiB로 제한하고 정해진 필드와 패턴만 받는다. 어긋나면 내용을 기록하지 않고 `reply_invalid`로 다시 확인한다. 로그는 제어 문자와 URL 로그인 정보를 지운 마지막 16 KiB만 매니저에게 보이고, 활동 로그에는 요청과 코드만 남는다.
+- **상호 배제:** 끝나지 않은 작업은 다른 패키지 작업, CPU·메모리 변경, 데이터 볼륨 작업, 새 대여와 제거를 막는다. 실행·다시 시작 중에는 대여 worker의 단계가 기다린다. `unreachable`이면 대여 단계는 진행하고, 마지막 응답 뒤 1시간이 지나면 제거를 허용한다. 호스트 키 불일치와 `reply_invalid`에는 이 예외가 없다. 예약 접수와 접속 부여는 막지 않는다.
+
+운영과 복구는 [상주 인스턴스 패키지 관리](docs/resident-packages.md)에 있다.
+
 **예약 VPN.** 사설 IP만 있는 상주 인스턴스는 Waygate 게이트웨이로 접속한다. SQL129는 세 테이블을 더한다. `gpu_resident_vpn`(인스턴스별 설정과 관측한 사설 포트), `gpu_vpn_gateways`(프로젝트·네트워크마다 하나), `gpu_vpn_profiles`(게이트웨이·사용자마다 하나)이며 WireGuard 키와 설정 파일은 저장하지 않는다. `gpu_vpn.py`가 요청을, `gpu_vpn_reconcile.py`가 worker 단계를, `gpu_vpn_waygate.py`가 HTTP 호출을 맡는다.
 
 - **관리 경로:** 컨트롤러는 테넌트 네트워크로 가는 경로가 없다. `gpu_management.py`가 사설 전용(managed, `private_only`) 상주마다 관리 네트워크의 floating IP와 보안 그룹을 하나씩 소유한다. `gpu_resident_instances.floating_ip`는 Afterglow가 접속하는 주소이고, 사용자에게 줄 주소는 `gpu_management.user_address()`(사설 전용이면 `gpu_resident_vpn.address`)만 쓴다. `[reservation_vpn] management_network_id`와 `management_source_cidrs`가 모두 없으면 등록을 `409 gpu_vpn_management_unconfigured`로 거부하며 외부 네트워크를 추정하지 않는다.
@@ -2602,8 +2611,8 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 {
   "schema_version": 1,
   "source_sha256": "0fa3fcbab796f98df80e7a60cb71c0940aa15cc4a1107968b360436f0499e64e",
-  "reviewed_at": "2026-12-25T19:37:36Z",
-  "summary": "Merged 1.58.11 into resident package operations; documentation follows"
+  "reviewed_at": "2026-12-25T19:42:14Z",
+  "summary": "Resident package operations (SQL 131): admission, worker, guest unit, exclusions and operations guide"
 }
 ```
 <!-- architecture-review:end -->
