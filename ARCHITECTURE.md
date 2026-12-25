@@ -2624,9 +2624,9 @@ Historical fetched-dev marker provenance (not a review of this merge): `source_s
 ```json
 {
   "schema_version": 1,
-  "source_sha256": "36f88a5779712fe65f277a1cc179e47865d110e66830bdecb8ad72a842003f15",
-  "reviewed_at": "2026-12-25T20:34:55Z",
-  "summary": "Resident disk protection and package operations merged with 1.58.12"
+  "source_sha256": "3d1cd8a3a0d415dc855af5fb741d73e9204a43a4293584a0e467df4c057bd187",
+  "reviewed_at": "2026-12-25T20:50:27Z",
+  "summary": "Release 1.58.13"
 }
 ```
 <!-- architecture-review:end -->
